@@ -39,9 +39,28 @@ class LintThrowNonExceptionMain {
 		var report = TypedLint.find("throw-non-exception", [mainPath], "/");
 		function thrown(line:Int, type:String):String
 			return '$mainPath:$line: throw of $type, not an Exception: throw an Exception';
-		expect("Main.hx", report.lines, [thrown(8, "String"), thrown(11, "Int"), thrown(13, "Dynamic")]);
+		// In pure Haxeon (no compat=["haxe"]), `throw "text"` lowers directly to `new Exception("text")`, so only
+		// non-String, non-Exception throws (`Int`, `Dynamic`) are reported.
+		expect("Main.hx", report.lines, [thrown(11, "Int"), thrown(13, "Dynamic")]);
 		if (report.failed)
 			throw "Main.hx types, but the rule says it failed";
+
+		// Under compat = ["haxe"], raw String throws are preserved and still reported.
+		var compatBase = Path.join([base, "compat-app"]);
+		write(compatBase, "haxeon.toml",
+			'version = 1\nentry = "app.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "compat_app"\n');
+		var compatMainPath = Path.join([compatBase, "src/app/Main.hx"]);
+		write(compatBase, "src/app/Main.hx", [
+			'package app;',
+			'function main() {',
+			'	if (std.process.Environment.arguments().length > 3)',
+			'		throw "legacy";',
+			'}',
+			''
+		].join("\n"));
+		var compatReport = TypedLint.find("throw-non-exception", [compatMainPath], "/");
+		expect("compat Main.hx", compatReport.lines,
+			['$compatMainPath:4: throw of String, not an Exception: throw an Exception']);
 
 		// The option: off by default, run through the typed-rule tool only when `--only throw-non-exception` names it.
 		var ran:Null<String> = null;

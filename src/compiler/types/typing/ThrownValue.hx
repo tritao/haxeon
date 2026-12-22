@@ -8,8 +8,11 @@ import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.ScopeMetadata;
+import compiler.types.CompilerTypes;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
@@ -31,6 +34,25 @@ class ThrownValue {
 			span:SourceSpan):TypedExprId {
 		var valueType = b.exprTypeAt(valueId);
 		session.nullSafety.checkThrowId(b, valueId, span);
+		// In pure Haxeon (outside `compat = ["haxe"]`), throwing a String lowers directly to `new Exception(expr)`
+		// at the throw site: real stack trace, no `ValueException` double-wrapping, and no `W1010` warning.
+		if (!session.env.compatHaxe && isString(valueType) && session.hasClass(StdlibNames.EXCEPTION)
+			&& !inAbstractMethod(session) && session.currentContext.generatedDepth == 0) {
+			var constructor = session.signatureOf(StdlibNames.EXCEPTION + ".new");
+			if (constructor != null && constructor.arguments.length >= 1) {
+				var declared = bodyTyper.argumentTypesOf(constructor),
+					exceptionType = CompilerTypes.bareInstance(NominalKind.Class,
+						DeclarationId.of(StdlibNames.EXCEPTION)),
+					args:Array<TypedExprId> = [
+						bodyTyper.coerceArgumentId(valueId, declared[0], StdlibNames.EXCEPTION + ".new", 1)
+					];
+				for (i in 1...declared.length)
+					args.push(bodyTyper.coerceId(b.emitNullLiteral(TNull, span), declared[i],
+						'default argument ${i + 1} to "${StdlibNames.EXCEPTION}.new"'));
+				return b.emitNewIds(StdlibNames.EXCEPTION, true, b.commitExprIds(args), args.length, exceptionType,
+					span);
+			}
+		}
 		if (!isException(session, valueType) && !inAbstractMethod(session)
 			&& session.currentContext.generatedDepth == 0) {
 			var thrown = SemanticSignature.display(Monomorphs.follow(valueType));
@@ -48,6 +70,13 @@ class ThrownValue {
 		return TypeRelations.equals(valueType, TNull) ? bodyTyper.coerceId(valueId, TDynamic, "thrown value",
 			DiagnosticCode.COVERAGE_THROW_OR_EXTERN) : valueId;
 	}
+
+	/** Whether `type` is statically a non-nullable `String`. */
+	static function isString(type:CompilerType):Bool
+		return switch Monomorphs.follow(type) {
+			case TString: true;
+			default: false;
+		};
 
 	/** Whether the body is an abstract method's, whose throw the parser wrote, not its author. */
 	static function inAbstractMethod(session:TypingSession):Bool {

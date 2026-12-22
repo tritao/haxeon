@@ -55,7 +55,7 @@ class LintCompilerServerMain {
 			'	trace(Settings.hits + app.Locals.unassigned() + app.Text.size("a/b"));',
 			'	#if hl',
 			'	if (std.process.Environment.arguments().length > 3)',
-			'		throw "text";',
+			'		throw 42;',
 			'	#end',
 			'	throw new Exception("done");',
 			'}',

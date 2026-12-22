@@ -71,6 +71,9 @@ typedef TypingRequest = {
 	/** `CompileOptions.lambdaTrailingValues`. */
 	final ?lambdaTrailingValues:Bool;
 
+	/** Whether legacy Haxe 4 compatibility (`compat = ["haxe"]`) is active. */
+	final ?compatHaxe:Bool;
+
 	/**
 	 * Whether every member of an owner specialization is typed, as a live layout keeps every declared method
 	 * (docs/design/LIVE_PRUNING.md), and not only those the program reaches (`SpecializationMembers`).
@@ -108,6 +111,7 @@ class Typer {
 	public static function type(semantic:SemanticProgram, request:TypingRequest):MeasuredTypedProgram {
 		var session = new compiler.types.typing.TypingSession(request.externals, request.specializations,
 			request.nativeAbiTarget, null, request.syntaxResolutions);
+		session.env.compatHaxe = request.compatHaxe == true;
 		var typer = new ProgramTyper(BodyTyper.fromSession(session),
 			request.reverseTypingOrder == true, request.nullSafety,
 			request.lambdaTrailingValues == true, request.everyMember == true);

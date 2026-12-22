@@ -121,6 +121,9 @@ class ProgramTypeEnv {
 	/** Whether to record `UnitRecords.lambdaTrailingValues`: `CompileOptions.lambdaTrailingValues`. */
 	public var recordsLambdaTrailingValues = false;
 
+	/** Whether legacy Haxe 4 compatibility (`compat = ["haxe"]` / `--compat=haxe`) is active. */
+	public var compatHaxe = false;
+
 	/** The helpers the last build made that this one may keep (`keptHelper`). */
 	public var keptHelpers:Null<Map<String, TypedFunction>> = null;
 

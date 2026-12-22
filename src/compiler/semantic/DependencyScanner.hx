@@ -77,7 +77,10 @@ class DependencyScanner {
 				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
 			case SDeclaredAssignment:
 				scanColumnarExpr(body, body.stmtArg2At(id), dependencies, typeParameters);
-			case SReturn | SThrow | SExpression:
+			case SReturn | SExpression:
+				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
+			case SThrow:
+				dependencies.optional.set(StdlibNames.EXCEPTION, true);
 				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
 			case SDefer:
 				scanColumnarBlock(body, body.stmtArg0At(id), body.stmtArg1At(id), dependencies, typeParameters);
@@ -190,7 +193,10 @@ class DependencyScanner {
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
 				dependencies.inPattern = inPattern;
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
-			case KNot | KPropagate | KAwait | KNegate | KThrowExpression | KSpread | KTextOf | KPostfixIncrement:
+			case KNot | KPropagate | KAwait | KNegate | KSpread | KTextOf | KPostfixIncrement:
+				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
+			case KThrowExpression:
+				dependencies.optional.set(StdlibNames.EXCEPTION, true);
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
 			case KCapture | KNamedArgument:
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
@@ -443,7 +449,10 @@ class DependencyScanner {
 			case Assignment(name, e, _):
 				referenced(name, dependencies);
 				scanExpression(e, dependencies, typeParameters);
-			case TemporaryAssignment(_, e, _), DeclaredAssignment(_, _, e, _), Return(e, _), Throw(e, _):
+			case TemporaryAssignment(_, e, _), DeclaredAssignment(_, _, e, _), Return(e, _):
+				scanExpression(e, dependencies, typeParameters);
+			case Throw(e, _):
+				dependencies.optional.set(StdlibNames.EXCEPTION, true);
 				scanExpression(e, dependencies, typeParameters);
 			case Defer(body, _):
 				for (statement in body)
@@ -551,7 +560,10 @@ class DependencyScanner {
 				scanExpression(value, dependencies, typeParameters);
 			case AssignmentValue(store, _):
 				scanStatement(store, dependencies, typeParameters);
-			case ThrowExpression(value, _), Capture(_, value, _), Spread(value, _), NamedArgument(_, value, _):
+			case ThrowExpression(value, _):
+				dependencies.optional.set(StdlibNames.EXCEPTION, true);
+				scanExpression(value, dependencies, typeParameters);
+			case Capture(_, value, _), Spread(value, _), NamedArgument(_, value, _):
 				scanExpression(value, dependencies, typeParameters);
 			case Extractor(expression, pattern, _):
 				var inPattern = dependencies.inPattern;

@@ -311,6 +311,7 @@ class FrontendTypingPhase {
 				reverseTypingOrder: context.options.reverseTypingOrder,
 				nullSafety: context.options.nullSafety,
 				lambdaTrailingValues: context.options.lambdaTrailingValues,
+				compatHaxe: context.options.compatHaxe,
 				everyMember: context.livePatching,
 				defaults: selectedDefaults(build),
 				// The editor indexes the bodies checked alone, and lint reads them.
@@ -460,6 +461,7 @@ class FrontendTypingPhase {
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
 					lambdaTrailingValues: context.options.lambdaTrailingValues,
+					compatHaxe: context.options.compatHaxe,
 					everyMember: context.livePatching,
 					defaults: selectedDefaults(build),
 					keepCheckedBodies: build.indexSemantics || context.readsBodies,

@@ -117,8 +117,10 @@ class WarningSettingMain {
 	 * Haxe 4.2, so it does not warn. Each warning's level follows its name's rules.
 	 */
 	static function testExceptionWarnings():Void {
-		function compileWarnings(source:String, ?rules:Array<WarningRule>):Array<Diagnostic> {
+		function compileWarnings(source:String, ?rules:Array<WarningRule>, compatHaxe:Bool = false):Array<Diagnostic> {
 			var compiler = new Compiler("stdlib");
+			if (compatHaxe)
+				compiler.options = compiler.options.withCompatHaxe(true);
 			if (rules != null)
 				compiler.options = compiler.options.withWarnings(rules);
 			compiler.update("Main.hx", source);
@@ -128,14 +130,24 @@ class WarningSettingMain {
 			return '@:nullSafety(Strict) class Main {\n  public static function main():Int {\n$body\n    return 0;\n  }\n}';
 		function codes(warnings:Array<Diagnostic>):String
 			return [for (warning in warnings) warning.code].join(" ");
-		var throwsString = strict('    if (std.process.Environment.arguments().length > 99) throw "bad";'),
-			thrown = compileWarnings(throwsString);
-		expect(codes(thrown) == "W1010" && thrown[0].message.indexOf("non-Exception value (String)") >= 0,
-			"throwing a String in strict code warns W1010: " + describe(thrown));
+		// In pure Haxeon, throwing a String lowers directly to `new Exception(...)` with zero W1010 warnings.
+		var throwsString = strict('    if (std.process.Environment.arguments().length > 99) throw "bad";');
+		expect(compileWarnings(throwsString).length == 0,
+			"throwing a String in pure Haxeon auto-lowers to Exception and does not warn");
+		// Under compat=haxe, raw String throws are preserved and still warn W1010 in strict code.
+		var compatStringThrown = compileWarnings(throwsString, null, true);
+		expect(codes(compatStringThrown) == "W1010"
+			&& compatStringThrown[0].message.indexOf("non-Exception value (String)") >= 0,
+			"throwing a String under compat=haxe still warns W1010: " + describe(compatStringThrown));
+		// Throwing a non-String, non-Exception value (e.g. Int) warns W1010 in pure Haxeon strict code.
+		var throwsInt = strict('    if (std.process.Environment.arguments().length > 99) throw 42;'),
+			thrown = compileWarnings(throwsInt);
+		expect(codes(thrown) == "W1010" && thrown[0].message.indexOf("non-Exception value (Int)") >= 0,
+			"throwing an Int in strict code warns W1010: " + describe(thrown));
 		expect(compileWarnings(strict('    if (std.process.Environment.arguments().length > 99) throw new Exception("bad");'))
 			.length == 0,
 			"throwing an Exception does not warn");
-		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { if (std.process.Environment.arguments().length > 99) throw "bad"; return 0; } }')
+		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { if (std.process.Environment.arguments().length > 99) throw 42; return 0; } }')
 			.length == 0, "code that is not strict does not warn");
 		var catchesDynamic =
 			strict('    try std.process.Environment.arguments() catch (e:Dynamic) trace(e);\n    try std.process.Environment.arguments() catch (_:Dynamic) {}'),
@@ -144,7 +156,7 @@ class WarningSettingMain {
 			"a catch of Dynamic warns W1011, ignored binding or not: " + describe(caught));
 		expect(compileWarnings('@:nullSafety(Off) class Main { public static function main():Int { try std.process.Environment.arguments() catch (e:Dynamic) trace(e); return 0; } }')
 			.length == 0, "a catch of Dynamic in code that is not strict does not warn");
-		// A bare catch is an Exception catch: it reads Exception's fields, and a String throw it catches warns only as a throw.
+		// A bare catch is an Exception catch: it reads Exception's fields, and does not warn.
 		expect(codes(compileWarnings(strict('    var message:String = try throw new Exception("x") catch (e) e.message;\n'
 			+ '    try std.process.Environment.arguments() catch (_) {}\n    if (message != "x") return 1;'))) == "",
 			"a bare catch catches Exception and does not warn");
@@ -155,7 +167,7 @@ class WarningSettingMain {
 		expect(notDynamic.indexOf("noSuchField") >= 0,
 			'a bare catch binding is typed Exception, not Dynamic: $notDynamic');
 		// The rules set each warning's level by name.
-		expect(compileWarnings(throwsString,
+		expect(compileWarnings(throwsInt,
 			[Needed.present(WarningRule.parse("throw-non-exception=off"), "warning rule")]).length == 0,
 			"throw-non-exception=off leaves W1010 out");
 		expect(compileWarnings(catchesDynamic,
@@ -165,7 +177,7 @@ class WarningSettingMain {
 			[Needed.present(WarningRule.parse("catch-dynamic=error"), "warning rule")]);
 		expect(raised.length == 2 && raised[0].severity.match(Error) && raised[0].code == "W1011",
 			"catch-dynamic=error raises W1011 to an error: " + describe(raised));
-		var raisedThrow = compileWarnings(throwsString, [
+		var raisedThrow = compileWarnings(throwsInt, [
 			Needed.present(WarningRule.parse("all=off"), "warning rule"),
 			Needed.present(WarningRule.parse("throw-non-exception=error"), "warning rule")
 		]);

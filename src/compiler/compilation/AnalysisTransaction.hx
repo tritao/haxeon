@@ -403,6 +403,7 @@ class AnalysisTransaction {
 			var typingSession = new TypingSession(context.natives.signatures(), snapshot.genericSpecializations.copy(),
 				context.nativeLayoutTarget());
 			typingSession.recordsLambdaTrailingValues = context.options.lambdaTrailingValues;
+			typingSession.env.compatHaxe = context.options.compatHaxe;
 			typingSession.nullSafety.rules = context.options.nullSafety;
 			typingSession.keepsCheckedBodies = true;
 			typingSession.keepsPartialBodies = true;

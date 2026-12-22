@@ -26,8 +26,16 @@ This follows the decisions made earlier for exceptions:
   runtime modules throws `RuntimeError`. Haxe's IO classes keep Haxe's catch forms: `haxe.io.Eof` is an `Exception`, and
   a `haxe.io.Error` is thrown as a `haxe.io.IoException`, whose `unwrap` is the error, so `catch (e:haxe.io.Error)`
   still binds it.
-- The lint rule `throw-non-exception` names a `throw` whose value is not an `Exception`
-  ([CLI lint rules](../reference/cli/test-quality.md#lint)). It is opt-in, so code ported from Haxe that throws strings still builds.
+- **String throws lower directly to `Exception` in pure Haxeon.** Outside Haxe 4 compatibility mode (`compat = ["haxe"]`),
+  `throw expr` where `expr` has static type `String` (string literals, interpolations, or any `String`-typed expression)
+  constructs `new Exception(expr)` directly at the throw site (`ThrownValue.ofId`). This captures a real stack trace at
+  the throw site, avoids `ValueException` double-wrapping when caught as `Exception`, and emits no `W1010` warning.
+  Throwing any other non-`Exception` value (an `Int`, object, enum, or `Dynamic`) still warns `W1010`
+  (`throw-non-exception`). When `compat = ["haxe"]` is active, raw `String` throws are preserved for legacy Haxe
+  `catch (s:String)` compatibility.
+- The lint rule `throw-non-exception` names a `throw` whose value is not an `Exception` (and, in pure Haxeon, not an
+  auto-lowered `String`) ([CLI lint rules](../reference/cli/test-quality.md#lint)). The opt-in lint rule
+  `catch-exception` (`--only catch-exception --fix`) rewrites legacy `catch (e:Dynamic)` clauses to `catch (e:Exception)`.
 
 Code the compiler generates for a program (wire codecs, flags, FFI bindings) and the IR interpreter throw what the
 program's own code would; the policy does not apply to them.
