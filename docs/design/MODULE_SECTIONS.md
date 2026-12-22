@@ -146,8 +146,8 @@ NUL-terminated strings, then each length).
 - **Debug.** Each function carries its lines and assignments as in HLB 8, with section-local files. After its functions a
   section has its debug sub-sections: a count, then each as HLB 8's debug sections are (kind, version, flags, size,
   payload), never compressed on their own since the section's LZ4 covers them. Development builds write two:
-  the opcode source spans of its functions (kind 2 version 2, the function numbered by its index among the section's
-  functions) and source snapshots (kind 3 version 1). A file's snapshot is in its module's section, else in the first
+  the opcode source spans of its functions (kind 2 version 3, the function numbered by its index among the section's
+  functions) and source snapshots (kind 3 version 2). A file's snapshot is in its module's section, else in the first
   section whose code shows it. Any build writes a third, the lifetime groups of the types the section defines (kind 4 version 1),
   when a type names a group. There is no function-identity sub-section: a function's identity is its key. The loader reads the
   lifetime groups, and checks the others and steps over them; tools read those through the static link (section 5). A patch's
@@ -370,9 +370,10 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
 
 ## 4. Live patching
 
-- **Patch format.** A patch (HLP 12) holds:
+- **Patch format.** A patch (HLP 13) holds:
   - the base and target revisions;
   - the sections it replaces, in the same encoding as HLB 9;
+  - the hashes of the texts of the files those sections have code in (section 10);
   - the sections it removes;
   - renames: `X → X~retired<rev>` for a moved signature (`HlModuleAssembler.moveChangedSignatures`), so the old slot keeps
     its closures and its adapter;
@@ -410,7 +411,7 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
 | JIT, `module.c`, `debugger.c`, `prof.c`, hlprof, `jit_gdb.c` | None: they read the linked `hl_code`. Function names come from keys |
 | hashlink-debugger (`hld/Module.hx`) | Reads the `.hl` file itself (`format.hl.Reader`), and a runtime module's bytes through `debug_hlb`. Done in slice 2: `Module.load` links an HLB 9 file with `HlStaticLink` (it imports only `haxe`, so it runs on JavaScript) and reads the dense module, with identities, spans and snapshots |
 | HLD3 protocol, DAP | Unchanged fields. The findex is the runtime's, and the stable id is minted by the loader |
-| Patch loader (`hlpatch.c`) | HLP 12 (see 4) |
+| Patch loader (`hlpatch.c`) | HLP 13 (see 4) |
 | AOT (`CImage`, `CModule`, `native/aot/hlc_main.c`) | Gets its indices from a compiler-side link (`HlStaticLink`: the loader's algorithm in Haxe, one pass in a cold build) and keeps writing a dense image. Slice 2 leaves it on the dense module the lowering still makes; it moves to the static link when that module goes (slice 3) |
 | Stock HL/C (`hl2c`) | Not in use. It could read a statically linked HLB 8 if ever needed |
 | `HlModuleReader`, `haxeon hl-stat`, `scripts/analysis/report-binary-size.py`, `vendor/hashlink/tools/hldump.c` | Read sections. Table statistics come from `HlStaticLink`. Done in slice 2: `HlModuleReader` reads an HLB 9 file through `HlStaticLink.linkWithParts`, with the bytes of each part of the sections; `hl-stat --link OUT` writes the linked HLB 8 module; a sectioned build's size census (`HAXEON_IR_CENSUS=1`) gives those parts, which the report accounts for; hldump reads HLB 9 through the loader |
@@ -643,35 +644,36 @@ Decided by the user on 2026-11-25:
    entries for little gain.
 3. **A JIT cache by section digest** across full reloads is **out of scope**. It comes later, with the deferred lazy JIT.
 
-## 10. Positions from an anchor table (designed, not built)
+## 10. Positions from an anchor table (stage 1 built)
 
 **Problem.** A section's bytes hold where its code stands in files: each function's debug rows hold absolute lines, and in a
 development build each opcode span also holds absolute offsets and the 32-bit hash of its whole file. So a section changes when
 nothing of its code did:
 
 - Lines moved above a declaration rewrite the rows and spans of every function after it.
-- Any edit of a file changes its hash, and with it every span that names the file, in every section. A generic class's code is in
-  the sections of the units that specialize it, so editing the class's file rewrites all of them.
-
-With 3,000 units that use one generic class, a field added to it encodes 3,001 sections again. A probe that left the hash out of
-the spans, and with it the rule that lowers a function again when its file changed, allocated 114 MiB less for that edit, of about
-540. That is the ceiling of both stages for such an edit.
+- Before stage 1, any edit of a file changed its hash, and with it every span that names the file, in every section. A generic
+  class's code is in the sections of the units that specialize it, so editing the class's file rewrote all of them.
 
 **Design.** Positions are written as they are held in memory, relative to an anchor, and a table resolves the anchors. In two stages,
 each a new version of the parts it changes:
 
-1. **The hash leaves the spans.** The span payload's table of source paths gives each path its file's hash, once, and a mapping names
-   the path alone; generated text, whose hash is 0 today, takes a flag. An edit of a file then changes one table row a section
-   instead of every span. The table has to stand outside the bytes the section's digest covers, or the section still counts as
-   changed and a patch still carries it.
+1. **The hash leaves the spans (built).** A section's spans name the text of a file by its path alone, and the module's snapshot of
+   that path has the hash. A file's snapshot is in its module's section, which an edit of the file rewrites anyway, so no table
+   is added and no other section changes: a section left as it is has every offset it had, and they hold in the new text. A row
+   of the table of span files says so, or names an older text by its hash, or none
+   ([HLB_DEBUG_SECTIONS.md](../internals/HLB_DEBUG_SECTIONS.md), `2:3` and `3:2`).
+   - **Patches.** A patch may replace a section without that of a file its code is in, so HLP 13 lists the hashes of its sections'
+     files. A function it does not carry keeps the hash and the snapshot it was compiled from, which its positions are right in.
+   - **Readers.** The loader steps over the spans of a module. The static link resolves the hashes, so a dense module, and the
+     debugger that reads it, has them in each mapping as before.
 2. **Rows and spans count from an anchor.** A section lists its anchors, each a file, a line and an offset; a function names the ones
    it counts from. Moving a declaration changes its row of the table and no function.
 
-**What it takes**, and why it is not a change to the writer alone:
+**What stage 2 takes**, and why it is not a change to the writer alone:
 
 - **The VM.** `link.c` builds each function's `debug` rows at load (`read_debug`), and stack traces, the profiler and the debugger read
   them as absolute lines. The loader resolves the anchors there, for modules and for patches.
-- **Patches.** HLP 12 carries whole sections, renames, guards and migrations. It has no place for an anchor table that changed while
+- **Patches.** HLP 13 carries whole sections, renames, guards and migrations. It has no place for an anchor table that changed while
   its section did not, so the running module's lines would go stale: a patch needs one, and the VM has to apply it to code it does
   not compile again.
 - **Snapshots.** A hash belongs to an anchor, not to a path: a live session's functions kept from before an edit show the text they

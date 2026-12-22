@@ -13,12 +13,14 @@ typedef HlSectionKey = {
 }
 
 /**
- * What HLP 12 carries besides the module's identity and revisions: the sections whose bytes changed, in the HLB 9 encoding, the
- * paths of the sections the module no longer has, the functions that take other names, the functions no stored closure may still
+ * What HLP 13 carries besides the module's identity and revisions: the sections whose bytes changed, in the HLB 9 encoding, the
+ * hashes of the texts of the files their code is in, which the sections leave to the module's snapshots and a patch may not carry,
+ * the paths of the sections the module no longer has, the functions that take other names, the functions no stored closure may still
  * reach, and the classes whose existing instances run their live initializer, bases first.
  */
 typedef HlSectionPatchContent = {
 	final replaced:Array<{path:String, bytes:Bytes}>;
+	final sources:Array<{path:String, hash:Int}>;
 	final removed:Array<String>;
 	final renames:Array<{module:String, from:String, to:String}>;
 	final guards:Array<{key:HlSectionKey, description:String}>;
@@ -26,13 +28,13 @@ typedef HlSectionPatchContent = {
 }
 
 /**
- * Encodes HLP 12, a patch made of module sections, which the runtime links against the link state the loader kept for the
+ * Encodes HLP 13, a patch made of module sections, which the runtime links against the link state the loader kept for the
  * running module (`hl_module_link_patch`, docs/design/MODULE_SECTIONS.md, "As built in slice 4a"): a key the module has keeps its
  * slot, a new one takes the next, and a function whose linked code is the running one's is not compiled again.
  */
 class HlSectionPatch {
 	public static inline final MAGIC = "HLP";
-	public static inline final VERSION = 12;
+	public static inline final VERSION = 13;
 
 	public static function encode(moduleId:Bytes, baseRevision:Int, revision:Int, content:HlSectionPatchContent):Bytes {
 		if (moduleId.length != 16)
@@ -51,6 +53,11 @@ class HlSectionPatch {
 			text(out, section.path);
 			out.writeInt32(section.bytes.length);
 			out.write(section.bytes);
+		}
+		count(out, content.sources.length);
+		for (source in content.sources) {
+			text(out, source.path);
+			out.writeInt32(source.hash);
 		}
 		count(out, content.removed.length);
 		for (path in content.removed)
@@ -74,7 +81,7 @@ class HlSectionPatch {
 		return out.getBytes();
 	}
 
-	/** Reads HLP 12 back, for tools and tests; malformed bytes are an `InternalError`. */
+	/** Reads HLP 13 back, for tools and tests; malformed bytes are an `InternalError`. */
 	public static function decode(bytes:Bytes):{
 		moduleId:Bytes,
 		baseRevision:Int,
@@ -85,12 +92,18 @@ class HlSectionPatch {
 		input.bigEndian = false;
 		try {
 			if (input.readString(3) != MAGIC || input.readByte() != VERSION)
-				throw new InternalError("Not an HLP 12 patch");
+				throw new InternalError("Not an HLP 13 patch");
 			var moduleId = input.read(16), baseRevision = readCount(input), revision = readCount(input);
 			var replaced = [for (_ in 0...readCount(input)) {
 				var path = readText(input), size = input.readInt32();
 				{
 					path:path, bytes:input.read(size)
+				};
+			}];
+			var sources = [for (_ in 0...readCount(input)) {
+				var path = readText(input);
+				{
+					path:path, hash:input.readInt32()
 				};
 			}];
 			var removed = [for (_ in 0...readCount(input)) readText(input)];
@@ -113,13 +126,14 @@ class HlSectionPatch {
 				};
 			}];
 			if (input.position != bytes.length)
-				throw new InternalError("Trailing HLP 12 data");
+				throw new InternalError("Trailing HLP 13 data");
 			return {
 				moduleId: moduleId,
 				baseRevision: baseRevision,
 				revision: revision,
 				content: {
 					replaced: replaced,
+					sources: sources,
 					removed: removed,
 					renames: renames,
 					guards: guards,
@@ -127,7 +141,7 @@ class HlSectionPatch {
 				}
 			};
 		} catch (_:haxe.io.Eof)
-			throw new InternalError("Truncated HLP 12 patch");
+			throw new InternalError("Truncated HLP 13 patch");
 	}
 
 	static function readCount(input:BytesInput):Int

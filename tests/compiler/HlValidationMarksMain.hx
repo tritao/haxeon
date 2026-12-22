@@ -26,7 +26,7 @@ class HlValidationMarksMain {
 		for (index in 0...content.length)
 			hash = (hash ^ content.get(index)) * 16777619;
 		var tampered = HlLower.lower(Frontend.compile("function main():Int return 1;"));
-		tampered.sourceSnapshots = [{sourceHash: hash, content: content}];
+		tampered.sourceSnapshots = [{sourceHash: hash, paths: ["A.hx"], content: content}];
 		tampered.debugSections.push(HlDebugSection.of(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 			haxe.io.Bytes.ofString("not the model")));
 		HlValidator.validate(tampered, null, false);
@@ -43,7 +43,7 @@ class HlValidationMarksMain {
 		var text = haxe.io.Bytes.ofString("class B {}"),
 			kept = HlLower.lower(Frontend.compile("function main():Int return 1;")),
 			keptMarks = new HlValidationMarks();
-		kept.sourceSnapshots = [{sourceHash: hashOf(text), content: text}];
+		kept.sourceSnapshots = [{sourceHash: hashOf(text), paths: ["B.hx"], content: text}];
 		kept.debugSections.push(HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 			() -> HlWriter.encodeSourceSnapshots(kept.sourceSnapshots)));
 		HlValidator.validate(kept, keptMarks);
@@ -52,7 +52,11 @@ class HlValidationMarksMain {
 		expect(invalidSnapshot(() -> HlValidator.validate(kept, keptMarks, true)),
 			"a compile that checks its reuse must hash a marked snapshot again");
 		var other = haxe.io.Bytes.ofString("klass B {}");
-		kept.sourceSnapshots = [{sourceHash: hashOf(haxe.io.Bytes.ofString("class B {}")), content: other}];
+		kept.sourceSnapshots = [{
+			sourceHash: hashOf(haxe.io.Bytes.ofString("class B {}")),
+			paths: ["B.hx"],
+			content: other
+		}];
 		expect(invalidSnapshot(() -> HlValidator.validate(kept, keptMarks)),
 			"another content object under a marked hash must be hashed");
 		Sys.println("PASS: a marked snapshot is hashed again only for another content object or when checking");

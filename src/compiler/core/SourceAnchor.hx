@@ -302,6 +302,15 @@ class SourceAnchors {
 		return file == null ? 0 : file.contentHash();
 	}
 
+	/**
+	 * Whether an anchor is placed in the build's text of its file: false for one placed in an older text (`SourceAnchorHistory`),
+	 * and for one whose file has no text.
+	 */
+	public function inCurrentText(anchor:Int):Bool {
+		var placed = hash(anchor);
+		return placed != 0 && placed == fileHash(anchor);
+	}
+
 	static function growChunks(existing:Null<Array<Null<Array<Int>>>>, needed:Int):Array<Null<Array<Int>>> {
 		var size = existing == null ? INITIAL_CHUNKS : existing.length;
 		while (size <= needed)

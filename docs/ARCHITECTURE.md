@@ -42,7 +42,7 @@ The implementation uses three short format names:
   live builds. Use the bundled VM: its loader links these sections
   (`vendor/hashlink/src/link.c`). Stock HashLink cannot read this format.
 - **HLI 4** records the module identity, revision and initializer name.
-- **HLP 12** carries the identity and revisions, changed and removed sections,
+- **HLP 13** carries the identity and revisions, changed and removed sections,
   renames, stored-closure guards and migrations (`HlSectionPatch`).
 
 The frontend is divided into parsing, declaration and type checking, and IR

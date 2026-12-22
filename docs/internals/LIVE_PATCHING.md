@@ -6,7 +6,7 @@ See the [live patching reference](../reference/LIVE_PATCHING.md) for edit and re
 Haxeon treats hot replacement as a transaction, not a best-effort reload:
 
 - Every live module has a 128-bit identity.
-- A live module is a module of sections (HLB 9), and a patch is the sections whose bytes changed (HLP 12), which name
+- A live module is a module of sections (HLB 9), and a patch is the sections whose bytes changed (HLP 13), which name
   everything by key: the loader links them against the link state it kept for the running module, so a known key keeps
   its slot and a new one takes the next ([MODULE_SECTIONS.md](../design/MODULE_SECTIONS.md), "As built in slice 4b").
 - The loader gives each function its stable ID, its slot, which a rename keeps; hosts find a function's ID by name.
@@ -108,7 +108,7 @@ changes or deletes its function. Keeping the old body behind it would let the ap
 patch never does that silently:
 
 - A function whose signature changed gets an adapter (above).
-- A function the build drops, and a changed function no adapter can bridge, is a **guard** of the patch (by key in HLP 12,
+- A function the build drops, and a changed function no adapter can bridge, is a **guard** of the patch (by key in HLP 13,
   `HlModuleAssembler.dropGuards`): functions and lambdas the last build had and this one lacks, lambdas a rename retires
   among them. With every other thread stopped and before anything commits, the runtime looks for live closures to each
   guard in one heap scan (`check_patch_guards` in hlpatch.c): GC closures by their code address, and the closures the
@@ -277,7 +277,7 @@ state. A declaration initializer depends on none of that, so Haxeon runs it, whi
 `var items:Array<T> = []` from starting as `null`.
 
 The compiler generates `Class.__liveinit` for each published class with initialized fields the running module lacks
-(`IrProgramAssembler.liveInitializersFrom`). The patch names it as the class's **migration** (by key in HLP 12); after the
+(`IrProgramAssembler.liveInitializersFrom`). The patch names it as the class's **migration** (by key in HLP 13); after the
 commit, and before any other code runs, the runtime collects the live instances of the class and its subclasses with
 one full mark (`hl_gc_live_instances`) and calls the function on each (`migrate_patch_instances` in hlpatch.c). Bases
 migrate before subclasses. An initializer that throws leaves its instance's field at the zero value; the patch stays

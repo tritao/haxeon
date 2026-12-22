@@ -3,8 +3,8 @@
 Since HLB version 7 a dense module (now at 11, `HlCode.VERSION`: the image an AOT build links and the modules tests lower by
 themselves) carries a versioned debug-section stream after the constant table. A module of sections (HLB 9, which plain and live
 builds write) carries the
-opcode source spans and source snapshots as sub-sections of each module's section instead, in the same encodings
-([MODULE_SECTIONS.md](../design/MODULE_SECTIONS.md), section 1). The stream starts with an unsigned section count. Each section contains
+opcode source spans and source snapshots as sub-sections of each module's section instead, in encodings of their own, `2:3` and `3:2`
+below ([MODULE_SECTIONS.md](../design/MODULE_SECTIONS.md), section 1). The stream starts with an unsigned section count. Each section contains
 an unsigned kind, version, flags, payload length, and exactly that many payload
 bytes. Readers must reject malformed known sections and skip unknown kinds or
 versions by payload length.
@@ -33,10 +33,17 @@ Section kinds are independently versioned:
   line/column, a 32-bit FNV-1a hash of the UTF-8 source contents (0 for
   generated text), and flags. Offsets and lines are absolute in the file; the
   design that would make them relative is section 10 of the module sections note.
+- `2:3` — the opcode source spans of a module section. As `2:2`, but a mapping has no hash: each row of the table of
+  source paths says which text of the file its mappings are in. After the path comes 0 for the text the module was built
+  from, whose hash the module's snapshot of that path has; 1 and a 32-bit hash for an older text, that of code a live
+  module keeps after an edit removed its declaration; or 2 for no text (generated code). An edit of a file so leaves
+  the sections of other modules that hold its code as they were, unless their code moved. The static link writes `2:2`.
 - `3:1` — compiled source snapshots. The payload contains entries ordered by
   signed 32-bit source hash. Each entry stores the hash followed by the length
   and exact UTF-8 bytes of the compiled source. Hashes are unique and zero is
   reserved for debug locations whose source snapshot is unavailable.
+- `3:2` — the source snapshots of a module section. As `3:1`, with the paths of the files that have the text (a count,
+  then each path) between the hash and the length.
 - `4:1` — lifetime groups (docs/adr/0037). A group count, then each group's
   name (its UTF-8 length and bytes), its type count and its types' indices: in
   a dense module the module's, in a module section the section's local ones,

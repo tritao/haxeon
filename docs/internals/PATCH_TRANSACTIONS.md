@@ -6,7 +6,7 @@ resolution and remain locked until the call returns. Two patches based on the
 same revision therefore serialize; the first may publish and the second observes
 the new revision and fails as stale.
 
-The compiler writes HLP 12 (`HlSectionPatch`), made of module sections, which the runtime first
+The compiler writes HLP 13 (`HlSectionPatch`), made of module sections, which the runtime first
 links against the link state the loader kept for the module (`hl_module_link_patch`,
 docs/design/MODULE_SECTIONS.md, "As built in slice 4a" and "As built in slice 4b"): every key
 is resolved to its slot, and what the patch adds is staged after the module's tables. What the

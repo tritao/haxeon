@@ -174,6 +174,12 @@ class HlStaticLink {
 	final spanGroups:Array<{id:Int, body:Bytes}> = [];
 	final snapshots:Map<Int, Bytes> = [];
 
+	/** By file path, the hash of the text the module was built from, from the snapshots of every section. */
+	final textHashes:Map<String, Int> = [];
+
+	/** Where each section's opcode spans are: they are read once every section's snapshots have been (`readSpans`). */
+	final spanSections:Array<{section:Int, data:Bytes, from:Int, to:Int}> = [];
+
 	function new(file:Bytes) {
 		this.file = file;
 		data = file;
@@ -367,6 +373,11 @@ class HlStaticLink {
 		checkImports();
 		for (index in 0...sections.length)
 			readCode(index);
+		for (spans in spanSections) {
+			current = spans.section;
+			data = spans.data;
+			readSpans(sections[current], spans.from, spans.to);
+		}
 		current = -1;
 		var entry = find(KEY_FUNCTION, entryModule, entryMember);
 		if (entry < 0)
@@ -1083,7 +1094,7 @@ class HlStaticLink {
 		}
 	}
 
-	/** The section's debug sub-sections: its opcode spans join the module's, by linked function index; its snapshots too. */
+	/** The section's debug sub-sections: its snapshots join the module's, and its opcode spans are left for `readSpans`. */
 	function readDebugSections(s:Section):Void
 		for (_ in 0...count()) {
 			var kind = uindex(), version = uindex(), flags = uindex(), size = uindex();
@@ -1092,17 +1103,38 @@ class HlStaticLink {
 			if (flags != 0)
 				malformed("a compressed debug section");
 			var at = raw(size);
-			if (kind == OPCODE_SOURCE_SPANS && version == 2)
-				readSpans(s, at, at + size);
-			else if (kind == SOURCE_SNAPSHOTS && version == 1)
+			if (kind == OPCODE_SOURCE_SPANS && version == 3)
+				spanSections.push({
+					section: current,
+					data: data,
+					from: at,
+					to: at + size
+				});
+			else if (kind == SOURCE_SNAPSHOTS && version == 2)
 				readSnapshots(at, at + size);
 		}
 
+	/**
+	 * A section's opcode spans join the module's, by linked function index, each with the hash of its file's text, which the
+	 * section names by the file alone when it is the text the module was built from.
+	 */
 	function readSpans(s:Section, from:Int, to:Int):Void {
-		var outer = end;
 		pos = from;
 		end = to;
-		var sectionFiles = [for (_ in 0...uindex()) text()];
+		var sectionFiles:Array<String> = [], hashes:Array<Int> = [];
+		for (_ in 0...uindex()) {
+			var path = text(),
+				kind = uindex(),
+				hash:Null<Int> = kind == 0 ? textHashes.get(path) : kind == 1 ? i32() : 0;
+			if (kind > 2)
+				malformed("invalid opcode source-span text");
+			if (hash == null)
+				malformed('opcode source spans in `$path`, which has no snapshot');
+			else {
+				sectionFiles.push(path);
+				hashes.push(hash);
+			}
+		}
 		for (_ in 0...uindex()) {
 			var fn = uindex();
 			if (fn >= s.nfunctions)
@@ -1126,14 +1158,13 @@ class HlStaticLink {
 				body.index(index());
 				for (_ in 0...4)
 					body.index(uindex());
-				body.raw(data, raw(4), 4);
+				body.int32(hashes[f]);
 				body.index(uindex());
 			}
 			spanGroups.push({id: s.firstFunction + fn, body: body.bytes()});
 		}
 		if (pos != to)
 			malformed("trailing opcode source spans");
-		end = outer;
 	}
 
 	function readSnapshots(from:Int, to:Int):Void {
@@ -1141,7 +1172,10 @@ class HlStaticLink {
 		pos = from;
 		end = to;
 		for (_ in 0...uindex()) {
-			var hash = i32(), length = uindex(), content = data.sub(raw(length), length), known = snapshots.get(hash);
+			var hash = i32();
+			for (_ in 0...uindex())
+				textHashes.set(text(), hash);
+			var length = uindex(), content = data.sub(raw(length), length), known = snapshots.get(hash);
 			if (known != null && known.compare(content) != 0)
 				malformed('two source snapshots of hash $hash differ');
 			snapshots.set(hash, content);

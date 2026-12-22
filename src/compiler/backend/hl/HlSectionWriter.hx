@@ -65,6 +65,9 @@ typedef HlWrittenSection = {
 	final path:String;
 	final bytes:Bytes;
 	final digest:String;
+
+	/** The content hashes of the files its functions' lines are in (`HlSectionEntry.files`). */
+	final files:Array<Int>;
 }
 
 /** A 128-bit process-independent fingerprint of everything a section's encoding read (`readOwn` and `readNamed`). */
@@ -783,6 +786,13 @@ class HlSectionWriter {
 				var hash = at < now.length ? now[at].sourceHash : 0,
 					old = was < before.length ? before[was].sourceHash : 0;
 				if (at < now.length && was < before.length && hash == old) {
+					// The same text, in other files than before: its snapshot names them.
+					if (!sameStrings(now[at].paths, before[was].paths)) {
+						place(hash);
+						var home = snapshotHomes.get(hash);
+						if (home != null)
+							marks[home] = true;
+					}
 					at++;
 					was++;
 				} else if (was >= before.length || at < now.length && hash < old) {
@@ -852,7 +862,8 @@ class HlSectionWriter {
 		if (left.length != right.length)
 			return false;
 		for (index in 0...left.length)
-			if (left[index].sourceHash != right[index].sourceHash)
+			if (left[index].sourceHash != right[index].sourceHash
+				|| !sameStrings(left[index].paths, right[index].paths))
 				return false;
 		return true;
 	}
@@ -1142,7 +1153,8 @@ class HlSectionWriter {
 			written: [for (id in 0...paths.length) {
 				path: paths[id],
 				bytes: written[id].bytes,
-				digest: written[id].digest
+				digest: written[id].digest,
+				files: laidOut || !memoize ? written[id].files : filesOf(ownedFunctions[id])
 			}],
 			sections: paths.length,
 			encoded: encoded,
@@ -1196,7 +1208,8 @@ class HlSectionWriter {
 			written: [for (id in 0...paths.length) {
 				path: paths[id],
 				bytes: written[id].bytes,
-				digest: written[id].digest
+				digest: written[id].digest,
+				files: manifest.sections[id].files
 			}],
 			sections: paths.length,
 			encoded: 0,
@@ -2004,22 +2017,30 @@ private class SectionEncoder {
 			var fn = code.functions[position];
 			reads.object(fn, writer.spans);
 			reads.string(code.functionNames[position]);
-			// Lines count from their anchor's line in its file; opcode spans add its offset and its file's hash.
+			// Lines count from their anchor's line in its file; opcode spans add its offset, and the hash of a text that is not the
+			// file's current one, whose hash the module's snapshots have.
 			if (writer.hasDebug)
 				for (anchor in fn.anchors()) {
 					reads.int(sources.line(anchor));
 					reads.string(sources.path(anchor));
 					if (writer.spans) {
 						reads.int(sources.offset(anchor));
-						reads.int(sources.hash(anchor));
+						var current = sources.inCurrentText(anchor);
+						reads.int(current ? 1 : 0);
+						if (!current)
+							reads.int(sources.hash(anchor));
 					}
 				}
 			if (!reads.same)
 				return false;
 		}
 		reads.int(snapshots.length);
-		for (snapshot in snapshots)
+		for (snapshot in snapshots) {
 			reads.int(snapshot.sourceHash);
+			reads.int(snapshot.paths.length);
+			for (path in snapshot.paths)
+				reads.string(path);
+		}
 		return reads.same;
 	}
 
@@ -2392,16 +2413,16 @@ private class SectionEncoder {
 		var payload = debugWriter;
 		if (spans.length > 0) {
 			payload.sources = code.sources;
-			payload.writeOpcodeSourceSpanGroups(spans);
-			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 2);
+			payload.writeOpcodeSourceSpanGroups(spans, true);
+			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 3);
 		}
 		if (lifetimes.length > 0) {
 			payload.writeLifetimes(lifetimes, type -> local.types[type]);
 			writeDebugSection(w, HlWriter.LIFETIME_GROUPS, 1);
 		}
 		if (snapshots.length > 0) {
-			payload.writeSourceSnapshots(snapshots, false);
-			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 1);
+			payload.writeSourceSnapshots(snapshots, false, true);
+			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 2);
 		}
 		// The functions' locations and bodies are the module's: the lists name them only while the section is written.
 		spans.truncate(0);

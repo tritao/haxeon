@@ -426,7 +426,7 @@ class HashLinkBackendSession implements BackendSession {
 		var patchBytes = reloadReasons.length > 0 || assembly.requiresReload
 			|| assembly.changedFunctions.length == 0 ? null : sectionPatch(context, assembly,
 			baseAssembler.sectionDigests,
-			written.written, declarations, modules);
+			written.written, assembly.module.sourceSnapshots, declarations, modules);
 		if (patchBytes != null && context.options.checkReuse)
 			checkFirstReach(baseAssembler, candidateAssembler, written.written, declarations, modules);
 		var allocationAfterPatch = AllocationMeter.sample();
@@ -496,25 +496,39 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/**
-	 * HLP 12 from the running module's sections (`acknowledged`, their digests by path) to `written`: the sections whose bytes
-	 * changed, the paths the build no longer has, and the renames, guards and migrations, each keyed by the section of its name.
+	 * HLP 13 from the running module's sections (`acknowledged`, their digests by path) to `written`: the sections whose bytes
+	 * changed, the hashes of the files their code is in, the paths the build no longer has, and the renames, guards and
+	 * migrations, each keyed by the section of its name.
 	 */
 	static function sectionPatch(context:CompilationContext,
 			assembly:compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblyResult,
 			acknowledged:Map<String, String>, written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>,
-			declarations:compiler.semantic.DeclarationOwners, modules:Map<String, Int>):Bytes {
+			snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
+			declarations:compiler.semantic.DeclarationOwners,
+			modules:Map<String, Int>):Bytes {
 		inline function key(name:String):compiler.backend.hl.HlSectionPatch.HlSectionKey
 			return {module: compiler.backend.hl.HlSectionWriter.homeOf(name, declarations, modules), member: name};
 		var present:Map<String, Bool> = [for (section in written) section.path => true],
 			removed = [for (path in acknowledged.keys()) if (!present.exists(path)) path],
-			layout = assembly.objectLayout;
+			layout = assembly.objectLayout,
+			replaced = [for (section in written) if (acknowledged.get(section.path) != section.digest) section],
+			files:Map<Int, Bool> = [],
+			sources:Array<{path:String, hash:Int}> = [];
 		removed.sort(Reflect.compare);
+		for (section in replaced)
+			for (hash in section.files)
+				files.set(hash, true);
+		for (snapshot in snapshots)
+			if (files.exists(snapshot.sourceHash))
+				for (path in snapshot.paths)
+					sources.push({path: path, hash: snapshot.sourceHash});
 		return compiler.backend.hl.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
 			assembly.revision,
-			{replaced: [for (section in written) if (acknowledged.get(section.path) != section.digest) {
+			{replaced: [for (section in replaced) {
 				path: section.path,
 				bytes: section.bytes
 			}],
+			sources: sources,
 			removed: removed,
 			renames: [for (rename in assembly.renames) {
 		// A class value is in the section of its class.
@@ -687,7 +701,7 @@ class HashLinkBackendSession implements BackendSession {
 					referenced.set(hash, true);
 			}
 		}
-		var byHash:Map<Int, Bytes> = [];
+		var byHash:Map<Int, Bytes> = [], pathsByHash:Map<Int, Array<String>> = [];
 		for (state in context.state.modules) {
 			var source = state.source, hash = source.contentHash();
 			if (!referenced.exists(hash))
@@ -696,9 +710,16 @@ class HashLinkBackendSession implements BackendSession {
 			if (existing != null && existing.compare(content) != 0)
 				throw new InternalError('Source snapshot hash collision for ${source.path}');
 			byHash.set(hash, content);
+			var paths = pathsByHash.get(hash);
+			if (paths == null)
+				pathsByHash.set(hash, [source.path]);
+			else {
+				paths.push(source.path);
+				paths.sort(Reflect.compare);
+			}
 		}
 		code.sourceSnapshots = [for (hash => content in byHash) {
-			sourceHash: hash, content: content
+			sourceHash: hash, paths: pathsByHash.get(hash) ?? [], content: content
 		}];
 		code.sourceSnapshots.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash
 			> right.sourceHash ? 1 : 0);

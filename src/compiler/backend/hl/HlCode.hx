@@ -151,6 +151,9 @@ class HlDebugSection {
 /** UTF-8 source contents addressed by the hash carried in debug locations. */
 typedef HlSourceSnapshot = {
 	final sourceHash:Int;
+
+	/** The files of the build that hold this text, in order: a module section's spans name a file alone, and find its hash here. */
+	final paths:Array<String>;
 	final content:haxe.io.Bytes;
 }
 

@@ -7,7 +7,7 @@
 	The HLB 9 section linker (vendor/hashlink/src/link.c, docs/design/MODULE_SECTIONS.md). The compiler does not write
 	sectioned files yet, so these tests build them here, with a writer for both encodings: a program split into sections
 	links into the tables a dense HLB 8 file of the same program reads into, and runs. Every load error is checked to name
-	the section and the key involved. Patches made of sections (HLP 12) link against the state a patchable load keeps
+	the section and the key involved. Patches made of sections (HLP 13) link against the state a patchable load keeps
 	(`hl_module_link_patch`); they are checked to apply, to compile only what changed, and to leave the module as it was when
 	refused.
 
@@ -1436,7 +1436,7 @@ static void time_loads( const char *what, buf b, int runs ) {
 	printf("bench: %s: first load %.1f ms, best of %d %.1f ms\n", what, first * 1000, runs, best * 1000);
 }
 
-// ---- patches of sections (HLP 12)
+// ---- patches of sections (HLP 13)
 
 /*
 	A module of two sections, app.Main and lib.Point, loaded to take patches. Main.main returns Point.value(); each patch
@@ -1563,11 +1563,11 @@ typedef struct {
 	const char *module, *from, *to;
 } test_rename;
 
-/* An HLP 12 patch from `base` to `revision` that replaces the sections of `units`. */
+/* An HLP 13 patch from `base` to `revision` that replaces the sections of `units`. */
 static buf patch_image( int base, int revision, unit **units, int n, const test_rename *renames, int nrenames, const char *guard ) {
 	buf out = { 0 };
 	b_raw(&out, "HLP", 3);
-	b_byte(&out, 12);
+	b_byte(&out, 13);
 	b_raw(&out, patch_module_id, 16);
 	b_index(&out, base);
 	b_index(&out, revision);
@@ -1580,6 +1580,7 @@ static buf patch_image( int base, int revision, unit **units, int n, const test_
 		b_buf(&out, &section);
 		free(section.d);
 	}
+	b_index(&out, 0);
 	b_index(&out, 0);
 	b_index(&out, nrenames);
 	for(int i=0;i<nrenames;i++) { b_text(&out, renames[i].module); b_text(&out, renames[i].from); b_text(&out, renames[i].to); }
@@ -1795,7 +1796,7 @@ static void test_patch_runtime( void ) {
 	patch = patch_image(0, 1, &point, 1, NULL, 0, NULL);
 	status = hl_runtime_module_apply_hlp(runtime, patch.d, patch.len);
 	check(status == HL_RUNTIME_OK, "the runtime applies a patch of sections (%d)", status);
-	// HLP 12 is the only patch: one of another version is refused before it is linked.
+	// HLP 13 is the only patch: one of another version is refused before it is linked.
 	patch.d[3] = 11;
 	check(hl_runtime_module_apply_hlp(runtime, patch.d, patch.len) == HL_RUNTIME_BAD_FORMAT, "a patch of another version is refused");
 	patch.d[3] = 12;

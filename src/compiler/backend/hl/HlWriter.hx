@@ -22,6 +22,14 @@ typedef HlOpcodeSourceSpanGroup = {
 	final body:HlBody;
 }
 
+/** A file of a module section's opcode spans (`HlWriter.spanFile`): the text of it they place code in, and that text's hash if older. */
+private typedef HlSpanFile = {
+	final key:String;
+	final path:String;
+	final text:Int;
+	final hash:Int;
+}
+
 /** A debug section's header flags and payload as a module stores them. */
 private typedef HlStoredSection = {
 	final flags:Int;
@@ -34,6 +42,15 @@ class HlWriter {
 	public static inline final FUNCTION_IDENTITIES = 1;
 	public static inline final OPCODE_SOURCE_SPANS = 2;
 	public static inline final SOURCE_SNAPSHOTS = 3;
+
+	/** In a module section's spans, a file's text is the one the module was built from, whose hash its snapshot has. */
+	public static inline final SPAN_CURRENT_TEXT = 0;
+
+	/** An older text, whose hash follows: that of code a live module keeps after an edit removed its declaration. */
+	public static inline final SPAN_OLDER_TEXT = 1;
+
+	/** No text: the code is of text the compiler wrote, or of a file whose text the build does not have. */
+	public static inline final SPAN_NO_TEXT = 2;
 
 	/** The lifetime groups of types (docs/adr/0037): a placement hint the VM reads at load, which other readers skip. */
 	public static inline final LIFETIME_GROUPS = 4;
@@ -419,19 +436,23 @@ class HlWriter {
 			sources:SourceAnchors):SegmentedBytes {
 		var writer = new HlWriter();
 		writer.sources = sources;
-		writer.writeOpcodeSourceSpanGroups(groups);
+		writer.writeOpcodeSourceSpanGroups(groups, false);
 		return writer.output.finish();
 	}
 
 	/**
 	 * Writes what `encodeOpcodeSourceSpanGroups` encodes, for locations whose anchors are of this writer's `sources`. A writer kept
 	 * for the payloads it writes one after the other grows its buffers once.
+	 *
+	 * With `textByFile`, a module section's encoding (version 3): the table of files says which text of each file its mappings
+	 * place code in, and a mapping names its file alone. The file's current text is not named by its hash, which the module's
+	 * snapshots have, so an edit that leaves the section's code where it was leaves its bytes too.
 	 */
-	public function writeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>):Void {
-		var files:Array<String> = [],
+	public function writeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>, textByFile:Bool):Void {
+		var files:Array<HlSpanFile> = [],
 			fileIndices:Map<String, Int> = [],
 			rising = true;
-		var previousAnchor = -1;
+		var previousAnchor = -1, previousGenerated = false;
 		for (position in 0...groups.length) {
 			var group = groups[position];
 			if (group.index < 0)
@@ -450,15 +471,15 @@ class HlWriter {
 					|| location.flags < 0
 					|| !validRange)
 					throw new InternalError("Invalid HLB opcode source span");
-				if (location.anchor != previousAnchor) {
+				if (location.anchor != previousAnchor || textByFile && location.generatedText != previousGenerated) {
 					previousAnchor = location.anchor;
-					var path = sources.path(previousAnchor), fileIndex = fileIndices.get(path);
-					if (fileIndex == null) {
-						if (path == "")
+					previousGenerated = location.generatedText;
+					var file = spanFile(previousAnchor, previousGenerated, textByFile);
+					if (!fileIndices.exists(file.key)) {
+						if (file.path == "")
 							throw new InternalError("Invalid HLB opcode source span");
-						fileIndex = files.length;
-						fileIndices.set(path, fileIndex);
-						files.push(path);
+						fileIndices.set(file.key, files.length);
+						files.push(file);
 					}
 				}
 			}
@@ -473,27 +494,58 @@ class HlWriter {
 					throw new InternalError("Invalid HLB opcode source-span function");
 		}
 		writeUnsignedIndex(files.length);
-		for (file in files)
-			writeSizedString(file);
+		for (file in files) {
+			writeSizedString(file.path);
+			if (textByFile) {
+				writeUnsignedIndex(file.text);
+				if (file.text == SPAN_OLDER_TEXT)
+					output.writeInt32(file.hash);
+			}
+		}
 		writeUnsignedIndex(ordered.length);
 		for (group in ordered)
-			writeSpanGroup(group, fileIndices);
+			writeSpanGroup(group, fileIndices, textByFile);
 	}
 
-	function writeSpanGroup(group:HlOpcodeSourceSpanGroup, fileIndices:Map<String, Int>):Void {
+	/** The row of the table of files that code counted from `anchor` names. */
+	function spanFile(anchor:Int, generated:Bool, textByFile:Bool):HlSpanFile {
+		var path = sources.path(anchor);
+		if (!textByFile || !generated && sources.inCurrentText(anchor))
+			return {
+				key: path,
+				path: path,
+				text: SPAN_CURRENT_TEXT,
+				hash: 0
+			};
+		var hash = generated ? 0 : sources.hash(anchor);
+		return {
+			key: path + "\n" + hash,
+			path: path,
+			text: hash == 0 ? SPAN_NO_TEXT : SPAN_OLDER_TEXT,
+			hash: hash
+		};
+	}
+
+	function writeSpanGroup(group:HlOpcodeSourceSpanGroup, fileIndices:Map<String, Int>, textByFile:Bool):Void {
 		var positions = scratch().positions;
 		layoutBodyInto(group.body, positions, scratch().labelIndices, scratch().loopHeads);
 		writeUnsignedIndex(group.index);
 		writeUnsignedIndex(positions[group.body.length]);
-		var previousAnchor = -1, previousFileIndex = -1, offset = 0, line = 0, hash = 0;
+		var previousAnchor = -1,
+			previousFileIndex = -1,
+			offset = 0,
+			line = 0,
+			hash = 0,
+			previousGenerated = false;
 		for (index in 0...group.locations.length) {
 			if (positions[index + 1] == positions[index])
 				continue;
 			var location = group.locations[index];
 			writeUnsignedIndex(positions[index]);
-			if (location.anchor != previousAnchor) {
+			if (location.anchor != previousAnchor || textByFile && location.generatedText != previousGenerated) {
 				previousAnchor = location.anchor;
-				previousFileIndex = cast fileIndices.get(sources.path(previousAnchor));
+				previousGenerated = location.generatedText;
+				previousFileIndex = cast fileIndices.get(spanFile(previousAnchor, previousGenerated, textByFile).key);
 				offset = sources.offset(previousAnchor);
 				line = sources.line(previousAnchor);
 				hash = sources.hash(previousAnchor);
@@ -505,7 +557,8 @@ class HlWriter {
 			writeUnsignedIndex(location.column);
 			writeUnsignedIndex(line + location.endLine);
 			writeUnsignedIndex(location.endColumn);
-			output.writeInt32(location.generatedText ? 0 : hash);
+			if (!textByFile)
+				output.writeInt32(location.generatedText ? 0 : hash);
 			writeUnsignedIndex(location.flags);
 		}
 	}
@@ -534,16 +587,17 @@ class HlWriter {
 
 	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {
 		var writer = new HlWriter();
-		writer.writeSourceSnapshots(snapshots, true);
+		writer.writeSourceSnapshots(snapshots, true, false);
 		return writer.output.finish();
 	}
 
 	/**
 	 * Writes what `encodeSourceSnapshots` encodes. Source contents are never changed after they are read, so a result that is kept
 	 * takes them `shared`, without copying them; a writer that is emptied into another one copies them, which leaves it its buffer.
+	 * With `named`, a module section's encoding (version 2), each has the paths of its files after its hash.
 	 */
 	public function writeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
-			shared:Bool):Void {
+			shared:Bool, named:Bool):Void {
 		var ordered = snapshots;
 		if (snapshots.length > 1) {
 			ordered = snapshots.copy();
@@ -556,6 +610,11 @@ class HlWriter {
 			if (snapshot.sourceHash == 0 || position > 0 && ordered[position - 1].sourceHash == snapshot.sourceHash)
 				throw new InternalError("Invalid HLB source snapshot");
 			output.writeInt32(snapshot.sourceHash);
+			if (named) {
+				writeUnsignedIndex(snapshot.paths.length);
+				for (path in snapshot.paths)
+					writeSizedString(path);
+			}
 			writeUnsignedIndex(snapshot.content.length);
 			if (shared)
 				writeShared(snapshot.content);

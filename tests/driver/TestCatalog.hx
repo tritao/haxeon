@@ -80,6 +80,7 @@ class TestCatalog {
 		"KeptDemandScanMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
+		"SectionSpanTextsMain",
 		"SourceAnchorReuseMain",
 		"WarmEditCatalogueMain",
 		"TyperStateMain",

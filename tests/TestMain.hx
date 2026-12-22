@@ -517,6 +517,7 @@ class TestMain {
 		var testModuleId = haxe.io.Bytes.alloc(16),
 			patchBytes = HlSectionPatch.encode(testModuleId, 7, 8, {
 				replaced: [{path: "app.Main", bytes: haxe.io.Bytes.ofString("section")}],
+				sources: [{path: "app/Main.hx", hash: -7}],
 				removed: ["app.Gone"],
 				renames: [{module: "app.Main", from: "app.Main.run", to: "app.Main.run~retired8"}],
 				guards: [{
@@ -534,6 +535,7 @@ class TestMain {
 		var content = patch.content;
 		if (content.replaced.length != 1 || content.replaced[0].path != "app.Main"
 			|| content.replaced[0].bytes.toString() != "section" || content.removed.join(",") != "app.Gone"
+			|| content.sources.length != 1 || content.sources[0].path != "app/Main.hx" || content.sources[0].hash != -7
 			|| content.renames.length != 1 || content.renames[0].to != "app.Main.run~retired8"
 			|| content.guards.length != 1 || content.guards[0].description != "run changed signature"
 			|| content.migrations.length != 1 || content.migrations[0].initializer.member != "app.Main.__liveinit")
@@ -542,10 +544,10 @@ class TestMain {
 			HlSectionPatch.decode(patchBytes.sub(0, patchBytes.length - 1));
 			throw "truncated HLP was accepted";
 		} catch (error:InternalError) {
-			if (error.message != "Truncated HLP 12 patch")
+			if (error.message != "Truncated HLP 13 patch")
 				throw error;
 		}
-		Sys.println("PASS: HLP 12 sections, renames, guards and migrations round trip strictly");
+		Sys.println("PASS: HLP 13 sections, renames, guards and migrations round trip strictly");
 
 		var ir = new IrProgram("main");
 		var builder = new IrBuilder();
