@@ -82,8 +82,13 @@ jobs:
             platform: windows
             os: windows
             runs_on: windows-2022
+            timeout: 90
+          - name: windows-programs
+            platform: windows-programs
+            os: windows
+            runs_on: windows-2022
             # With room for the project templates step, which builds the app's native packages twice.
-            timeout: 120
+            timeout: 90
           - name: windows-debug-crt
             platform: windows-debug-crt
             os: windows
@@ -168,16 +173,21 @@ jobs:
         timeout-minutes: 10
         run: ./tests/integration/test-windows-worker-start.ps1
 
-      - name: Run cross-platform core tests
+      - name: Run cross-platform core tests (compiler, runtime, tooling)
         if: matrix.platform == 'windows'
         shell: pwsh
         # Through the pinned Haxe, as the Debug CRT step below: `haxeon.ps1 dev test-driver` ran silent past the job's hour.
-        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4
+        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4 --suite compiler,runtime,tooling
+
+      - name: Run cross-platform program tests
+        if: matrix.platform == 'windows-programs'
+        shell: pwsh
+        run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4 --suite programs
 
       # Builds go through a compile server on Windows too: a second build of a project reuses the first one's. Without one
       # every build falls back to a one-shot compile and live edits reload instead of patching, which nothing else reports.
       - name: Compile server on Windows
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-programs'
         shell: pwsh
         timeout-minutes: 15
         run: |
@@ -215,7 +225,7 @@ jobs:
           }
 
       - name: LSP end-to-end on Windows
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-programs'
         shell: pwsh
         timeout-minutes: 10
         run: |
@@ -225,7 +235,7 @@ jobs:
       # The haxeon path on Windows (the launcher's build check, haxeon.exe, the tool cache, the driver), on two tests and with
       # every stage's output shown as it happens, until it can run the step above. It does not fail the job.
       - name: Test driver through haxeon (diagnostic)
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-programs'
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 15
@@ -249,7 +259,7 @@ jobs:
         run: ./.tools/haxe/haxe.exe --cwd . common.hxml --run cli.dev.BuildMain test 4
 
       - name: C++ CMake FFI integration
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-programs'
         shell: bash
         run: bash tests/integration/test-cxx-project-ffi-cmake.sh
 
@@ -276,6 +286,25 @@ jobs:
       - name: Fast checks (format, type-check, docs, boundaries)
         if: matrix.platform == 'linux-fast'
         run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
+
+      - name: Linux GC_DEBUG native tests
+        if: matrix.platform == 'linux-fast'
+        run: |
+          cmake -S . -B out/cmake/gc-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-DGC_DEBUG"
+          cmake --build out/cmake/gc-debug --parallel --target \
+            haxeon-native-test-gc_free_block \
+            haxeon-native-test-gc_empty_pages \
+            haxeon-native-test-gc_owner_pages \
+            haxeon-native-test-gc_owner_tlab \
+            haxeon-native-test-gc_owner_classes \
+            haxeon-native-test-gc_mark_completion \
+            haxeon-native-test-gc_stack_boundary \
+            haxeon-native-test-gc_block_sizes \
+            haxeon-native-test-gc_trigger
+          for test in gc_free_block gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion gc_stack_boundary gc_block_sizes gc_trigger; do
+            echo "Running GC_DEBUG native test: $test"
+            ./out/cmake/gc-debug/native-tests/$test
+          done
 
       - name: Test driver (compiler, runtime, programs, tooling)
         if: matrix.platform == 'linux-driver' || matrix.platform == 'macos-driver' || matrix.platform == 'macos-arm64-driver'
@@ -315,14 +344,14 @@ jobs:
 
       # The haxeon-cli suite, which scripts/test.sh runs on the other platforms.
       - name: Project CLI smoke test
-        if: matrix.platform == 'windows'
+        if: matrix.platform == 'windows-programs'
         shell: pwsh
         run: ./scripts/haxeon.ps1 tests/integration/test-cli.hx
 
       # The project templates suite, which scripts/test.sh runs on the other platforms: the app through its Windows runner. It
       # needs none of the steps above but the setup, so it reports even when one of them fails.
       - name: Project templates
-        if: ${{ !cancelled() && matrix.platform == 'windows' }}
+        if: ${{ !cancelled() && matrix.platform == 'windows-programs' }}
         shell: pwsh
         run: ./scripts/haxeon.ps1 tests/integration/test-project-templates.hx
 

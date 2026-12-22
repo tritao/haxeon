@@ -302,10 +302,8 @@ class InlineEnumPayloadsMain {
 			IrVerifier.verify(vmProgram);
 			var hlCode = HlLower.lower(IrArrayFactory.physical(vmProgram));
 			HlValidator.validate(hlCode);
-			var tempDir = Sys.getEnv("TMPDIR");
-			if (tempDir == null || tempDir == "")
-				tempDir = Sys.getEnv("TEMP");
-			if (tempDir == null || tempDir == "")
+			var tempDir = driver.TestPaths.tempRoot();
+			if (!sys.FileSystem.exists(tempDir))
 				tempDir = "out";
 			var hlPath = '$tempDir/haxeon-inline-enum-payloads-${inlining ? "inline" : "noinline"}.hl';
 			HlWriter.writeFile(hlCode, hlPath);

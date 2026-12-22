@@ -140,6 +140,32 @@ class QueryStoreFiles {
 	}
 
 	/**
+	 * Opens the segment at `path`, passes its bytes to `use`, and deterministically releases any OS memory mapping before
+	 * returning or rethrowing. Returns `null` when the segment cannot be opened.
+	 */
+	public static function withSegment<T>(path:String, use:Bytes->T):Null<T> {
+		var bytes:Null<Bytes> = try segment(path) catch (_:haxe.Exception) null;
+		if (bytes == null)
+			return null;
+		try {
+			var result = use(bytes);
+			portable.StoreNatives.unmap(bytes);
+			return result;
+		} catch (error:haxe.Exception) {
+			portable.StoreNatives.unmap(bytes);
+			throw error;
+		}
+	}
+
+	/** Deterministically releases any OS memory mappings backing `segments`. */
+	public static function unmapAll(segments:Null<Array<Bytes>>):Void {
+		if (segments == null)
+			return;
+		for (bytes in segments)
+			portable.StoreNatives.unmap(bytes);
+	}
+
+	/**
 	 * How many bytes of segments the process maps now: a segment is unmapped once nothing read from it in place is left, which the
 	 * collector finds. 0 where segments are read into memory instead.
 	 */

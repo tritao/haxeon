@@ -461,6 +461,8 @@ class TestCatalog {
 		"ProtocolMain",
 		"LspProtocolMain",
 		"BuildSystemMain",
+		"PackageRegistryMain",
+		"WorkspaceGeneratorMain",
 		"FfiAuditSyncMain",
 		"NullSafetySettingMain",
 		"WarningSettingMain",

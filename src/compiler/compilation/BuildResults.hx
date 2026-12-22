@@ -77,29 +77,24 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public static function answer(identity:String, segments:Array<String>, entry:String, manifest:Array<String>,
 			output:String):Null<StoredBuild> {
-		for (path in segments) {
-			// Read without the store's lock: another process's compaction may have removed it since it was listed.
-			var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path)
-				catch (_:haxe.Exception) null;
-			if (bytes == null)
-				return null;
-			var result:Null<StoredBuild> = null;
-			var done = false;
-			try {
-				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
-				if (input == null)
-					done = true;
-				else if (input.flag()) {
-					result = read(input, entry, manifestText(manifest), output);
-					done = true;
-				}
-			} catch (_:compiler.query.QueryStore.StoreUnreadable) {
-				done = true;
+		try {
+			for (path in segments) {
+				var answered:Null<{done:Bool,
+					value:Null<StoredBuild>}> = compiler.driver.QueryStoreFiles.withSegment(path,
+					bytes -> {
+						var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
+						if (input == null)
+							return {done: true, value: null};
+						if (input.flag())
+							return {done: true, value: read(input, entry, manifestText(manifest), output)};
+						return {done: false, value: null};
+					});
+				if (answered == null)
+					return null;
+				if (answered.done)
+					return answered.value;
 			}
-			portable.StoreNatives.unmap(bytes);
-			if (done)
-				return result;
-		}
+		} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
 		return null;
 	}
 

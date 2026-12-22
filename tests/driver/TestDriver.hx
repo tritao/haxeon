@@ -156,10 +156,8 @@ class TestDriver {
 
 	/** Every driver run owns its scratch directory, including direct Windows invocations. */
 	static function createTemporaryDirectory():String {
-		var parent = Sys.getEnv("TMPDIR");
-		if (parent == null || parent == "")
-			parent = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
-		if (parent == null || parent == "" || !FileSystem.exists(parent) || !FileSystem.isDirectory(parent))
+		var parent = TestPaths.tempRoot();
+		if (!FileSystem.exists(parent) || !FileSystem.isDirectory(parent))
 			throw new haxe.Exception("No system temporary directory was found");
 		for (_ in 0...100) {
 			var path = haxe.io.Path.join([parent, 'haxeon-test-${Std.random(1000000000)}-${Std.random(1000000000)}']);

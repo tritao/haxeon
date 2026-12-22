@@ -755,9 +755,7 @@ class CompilerSession {
 			queryStoreTip = created.storeLoaded ? read.tip : 0;
 			return created;
 		} catch (error:StoreUnreadable) {
-			if (segments != null)
-				for (segment in segments)
-					portable.StoreNatives.unmap(segment);
+			QueryStoreFiles.unmapAll(segments);
 			report("query store discarded: " + error.message);
 			QueryStoreFiles.discard(store);
 			queryStoreTip = 0;

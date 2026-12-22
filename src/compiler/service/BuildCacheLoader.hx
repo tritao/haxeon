@@ -248,10 +248,12 @@ class BuildCacheLoader {
 			if (read.segments.length == 0)
 				continue;
 			var storedIdentity = QueryStoreIdentity.readIdentity(read.segments[0]);
-			if (storedIdentity == null)
+			if (storedIdentity == null
+				|| !isCompatible(storedIdentity, compilerVersion, target, effectiveDefines, ffiInterfaces,
+				ffiProjections)) {
+				QueryStoreFiles.unmapAll(read.segments);
 				continue;
-			if (!isCompatible(storedIdentity, compilerVersion, target, effectiveDefines, ffiInterfaces, ffiProjections))
-				continue;
+			}
 			return new StoredQueries(storedIdentity, read.segments, false, false);
 		}
 		return null;

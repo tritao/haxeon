@@ -114,13 +114,8 @@ class TestRunner {
 	function compileWorkers():CompileWorkers {
 		var current = workers;
 		if (current == null) {
-			var temp = Sys.getEnv("TMPDIR");
-			if (temp == null || temp == "")
-				temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
-			if (temp == null || temp == "")
-				temp = "/tmp";
 			current = new CompileWorkers(serverCommand, Path.join([
-				temp,
+				TestPaths.tempRoot(),
 				'haxeon-compile-workers-${Std.random(0x3fffffff)}'
 			]));
 			workers = current;
@@ -766,7 +761,11 @@ class TestRunner {
 						break;
 					var index = pending[position], run = runs[index];
 					pending.splice(position, 1);
-					active.push({index: index, run: run, command: drain(startProgram(runOutput(root, run)))});
+					active.push({
+						index: index,
+						run: run,
+						command: drain(startProgram(runOutput(root, run)), PROGRAM_TIMEOUT_SECONDS)
+					});
 				}
 				var job = active.shift() ?? throw new haxe.Exception("no program is running");
 				setWaiting('run ${runName(job.run)} (${executed + 1}/${compiled.length})');
@@ -805,7 +804,7 @@ class TestRunner {
 				output: compilation.output + 'FAIL: ${runName(run)} failed to compile\n'
 			};
 		}
-		var execution = finishCommand(startProgram(output));
+		var execution = finishCommand(startProgram(output), PROGRAM_TIMEOUT_SECONDS);
 		if (execution.status != test.expectedExit) {
 			return {
 				index: index,
@@ -822,35 +821,61 @@ class TestRunner {
 		};
 	}
 
+	static inline final DEFAULT_PROCESS_TIMEOUT_SECONDS = 600.0;
+	static inline final PROGRAM_TIMEOUT_SECONDS = 180.0;
+
 	function runCommand(command:String, arguments:Array<String>):CommandResult {
 		return finishCommand(new Process(command, arguments));
 	}
 
-	function finishCommand(process:Process):CommandResult
-		return drain(process).finish();
+	function finishCommand(process:Process, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):CommandResult
+		return drain(process, timeoutSeconds).finish();
 
 	/**
 	 * Drains both of `process`'s streams from now until it exits. Reading one to its end while the process fills the other
 	 * would wait forever once that pipe is full (on Windows a pipe holds 4 KB), and so would a process started alongside
-	 * others whose streams are read only when the driver comes to collect it.
+	 * others whose streams are read only when the driver comes to collect it. Kills the process if it exceeds `timeoutSeconds`.
 	 */
-	static function drain(process:Process):RunningCommand {
+	static function drain(process:Process, timeoutSeconds:Float = DEFAULT_PROCESS_TIMEOUT_SECONDS):RunningCommand {
 		var stdout = "", stderr = "", drained = new sys.thread.Lock();
+		var deadline = Sys.time() + timeoutSeconds;
 		sys.thread.Thread.create(() -> {
-			stdout = process.stdout.readAll().toString();
+			stdout = try process.stdout.readAll().toString() catch (_:haxe.Exception) "";
 			drained.release();
 		});
 		sys.thread.Thread.create(() -> {
-			stderr = process.stderr.readAll().toString();
+			stderr = try process.stderr.readAll().toString() catch (_:haxe.Exception) "";
 			drained.release();
 		});
 		return {finish: () -> {
-			drained.wait();
-			drained.wait();
+			var timedOut = false;
+			for (_ in 0...2) {
+				var remaining = deadline - Sys.time();
+				if (remaining <= 0 || !drained.wait(remaining)) {
+					timedOut = true;
+					break;
+				}
+			}
+			if (timedOut) {
+				try
+					process.kill()
+				catch (_:haxe.Exception) {}
+				drained.wait(5);
+				drained.wait(5);
+				try
+					process.close()
+				catch (_:haxe.Exception) {}
+				return {
+					status: 124,
+					output: stdout + stderr
+						+ '\nTIMEOUT: test process exceeded ${Std.int(timeoutSeconds)}s and was killed\n'
+				};
+			}
 			var status = build.execution.ProcessStatus.wait(process);
 			process.close();
 			{
-				status:status, output:stdout + stderr
+				status:status,
+					output:stdout + stderr
 			};
 		}
 		};
