@@ -18,6 +18,7 @@ internal extern function byteSlice(text:String, start:Int, end:Int):String;
  * built on top of the minimal string representation primitives (`__string_length`, `__string_char_code_at`,
  * `__string_utf8_length`, `__string_byte_at`, `__string_byte_slice`).
  */
+@:pure
 class WasmStrings {
 	/** Lexicographic UTF-8 / code-point comparison of two strings; null sorts before non-null. */
 	public static function compare(left:Null<String>, right:Null<String>):Int {

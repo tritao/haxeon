@@ -1513,9 +1513,11 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 *
 	 * The unit being typed reads the answer (`FactAspect.Purity`): typed bodies are cached between incremental compiles, so a
 	 * later compile whose purity answer for `name` changed types this body again, even though its own source did not change.
+	 * A specialization, as a typed call names its callee, answers as the generic function it is made from.
 	 */
-	public inline function isPureCall(name:String):Bool
-		return env.isPureCall(name, signatures, classDecls, reads());
+	public function isPureCall(name:String):Bool
+		return env.isPureCall(compiler.semantic.GeneratedNames.specializationOrigin(name), signatures, classDecls,
+			reads());
 
 	/**
 	 * Records that the unit being typed read what `unit` gave an unannotated declaration: its result and arguments, or its field's

@@ -7,7 +7,7 @@ package runtime;
  */
 class WasmArrays {
 	/** `values.join(separator)` for `Array<String>`; null elements and a null separator concatenate as `"null"`. */
-	public static function joinStrings(values:Array<String>, separator:String):String {
+	@:pure public static function joinStrings(values:Array<String>, separator:String):String {
 		var len = values.length;
 		var result = "";
 		for (index in 0...len) {
@@ -19,7 +19,7 @@ class WasmArrays {
 	}
 
 	/** `values.indexOf(value)`: first index of an element equal to `value`, or `-1`. */
-	public static function indexOf<T>(values:Array<T>, value:T):Int {
+	@:pure public static function indexOf<T>(values:Array<T>, value:T):Int {
 		var len = values.length;
 		for (index in 0...len)
 			if (values[index] == value)

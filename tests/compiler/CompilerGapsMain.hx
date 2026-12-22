@@ -38,7 +38,10 @@ class CompilerGapsMain {
 		'function main():Int { var a=[1,2];return !a.exists(x->x==42)?42:1; }',
 		'function main():Int { var d:Dynamic={value:42}; var x:{value:Int}=d; x.value=9;return d.value==9?42:1; }',
 		'typedef Node={value:Int,?next:Node};function main():Int{var d:Dynamic={value:42};var x:Node=d;return x.next==null?x.value:1;}',
-		'function main():Int { var d:Dynamic={f:(x:Int)->x+1};var x:{f:Int->Int}=d;return x.f(41); }'
+		'function main():Int { var d:Dynamic={f:(x:Int)->x+1};var x:{f:Int->Int}=d;return x.f(41); }',
+		// A built-in array method forgets no null check, whichever function a target implements it with.
+		'typedef Rule={?names:Array<String>};function main():Int {var r:Rule={names:["a"]};return r.names!=null && r.names.indexOf("b")<0 && r.names.indexOf("a")==0?42:1;}',
+		'typedef Rule={?name:String,values:Array<Int>};@:pure function count<T>(values:Array<T>):Int return values.length;function main():Int {var r:Rule={name:"ab",values:[1]};return r.name!=null && count(r.values)==1 && r.values.contains(1) && r.name.length==2?42:1;}'
 	];
 
 	static function create(target:BackendTarget):Compiler {

@@ -661,7 +661,7 @@ class BuiltinMethodCalls {
 			return TypedExprId.NONE;
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.WASM_ARRAYS);
 		return genericInstantiation.specializeId(functionName, method, argumentIds, span, scope,
-			StdlibNames.WASM_ARRAYS, true, ["T" => element]);
+			StdlibNames.WASM_ARRAYS, true, ["T" => element], TypedExprId.NONE, true);
 	}
 
 	/** Whether `id` is the null an omitted optional argument of a declared built-in method takes. */

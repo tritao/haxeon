@@ -42,9 +42,14 @@ class GenericInstantiation {
 		this.bodyTyper = bodyTyper;
 	}
 
+	/**
+	 * The call of `fn`, specialized for its arguments. `implementsBuiltin` is for a library function a target runs in place of
+	 * a built-in operation: the operation says what it can change (`BuiltinMethodCalls`), the same on every target, so the
+	 * function's own body forgets nothing in `scope`.
+	 */
 	public function specializeId(baseName:String, fn:AstFunction, argumentIds:Array<TypedExprId>, span:SourceSpan,
 			scope:Scope, owner:Null<String>, isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>,
-			receiverId:TypedExprId = -1):TypedExprId {
+			receiverId:TypedExprId = -1, implementsBuiltin = false):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var substitutions:Map<String, CompilerType> = presetSubstitutions == null
 			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions)
@@ -132,7 +137,8 @@ class GenericInstantiation {
 				var opStart = b.commitExprs(opMark);
 				b.emitParameterOperationIds(GenericCall(call), opStart, 1, result, span);
 			} else makeCallId(call, callArgumentIds, span, null);
-		session.invalidateCallEffects(baseName, scope);
+		if (!implementsBuiltin)
+			session.invalidateCallEffects(baseName, scope);
 		return madeId;
 	}
 
