@@ -280,6 +280,10 @@ class HlSectionWriter {
 	/** By source hash, the section that places the text's declarations and carries the snapshot of it. */
 	var snapshotHomes:Map<Int, Int> = [];
 
+	/** Whether `anchor` is in a current text that a section of this build places (so it can be encoded as `ANCHOR_NAMED`). */
+	public inline function anchorNamed(anchor:Int):Bool
+		return code.sources.inCurrentText(anchor) && snapshotHomes.exists(code.sources.fileHash(anchor));
+
 	/** By path symbol id, the section's position in `paths`. */
 	var sectionIds = new SymbolMap<Int>();
 
@@ -2026,7 +2030,7 @@ private class SectionEncoder {
 			// Positions count from their anchor, which the section of its file places, or this one for an anchor no text has any more.
 			if (writer.hasDebug)
 				for (anchor in fn.anchors()) {
-					var place = SourceAnchor.at(anchor), current = sources.inCurrentText(anchor);
+					var place = SourceAnchor.at(anchor), current = writer.anchorNamed(anchor);
 					reads.string(place.path);
 					reads.int(current ? 1 : 0);
 					if (current)
@@ -2384,7 +2388,7 @@ private class SectionEncoder {
 	function writeAnchors(heads:HlWriter, texts:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Int {
 		var t = tables, sources = code.sources, spans = writer.spans, files = 0;
 		for (anchor in t.anchors) {
-			var place = SourceAnchor.at(anchor), current = sources.inCurrentText(anchor);
+			var place = SourceAnchor.at(anchor), current = writer.anchorNamed(anchor);
 			heads.writeUnsignedIndex(current ? HlSectionWriter.ANCHOR_NAMED : HlSectionWriter.ANCHOR_PLACED);
 			heads.writeUnsignedIndex(t.name(place.path));
 			if (current)

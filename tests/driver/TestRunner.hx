@@ -851,7 +851,7 @@ class TestRunner {
 			var timedOut = false;
 			for (_ in 0...2) {
 				var remaining = deadline - Sys.time();
-				if (remaining <= 0 || !drained.wait(remaining)) {
+				if (!drained.wait(remaining > 0 ? remaining : 0)) {
 					timedOut = true;
 					break;
 				}
