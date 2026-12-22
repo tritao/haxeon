@@ -26,6 +26,7 @@ static void **held = NULL;
 int main(int argc, char **argv) {
 	int marker = 0;
 	hl_global_init();
+	hl_sys_init();
 	hl_register_thread(&marker);
 	if(argc == 2 && !strcmp(argv[1],"feedback")) {
 		for(int i=0;i<8192;i++) hl_gc_alloc_noptr(4096);

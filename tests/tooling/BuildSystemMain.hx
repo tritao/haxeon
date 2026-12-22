@@ -2571,7 +2571,8 @@ class BuildSystemMain {
 			'{"version":1,"package":{"name":"extra2"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"extra2_lib","library":"extra2_lib"}}}',
 			["src/Extra2.hx", "native/CMakeLists.txt"]);
 		ensureDirectory(Path.join([root, "shared-native"]));
-		File.saveContent(Path.join([root, "shared-native", "CMakeLists.txt"]), "cmake_minimum_required(VERSION 3.21)\n");
+		File.saveContent(Path.join([root, "shared-native", "CMakeLists.txt"]),
+			"cmake_minimum_required(VERSION 3.21)\n");
 		// app1 and app2 both point at ../shared-native (shared_target) and depend on common -> base,
 		// while each also pulls in a different unrelated CMake package (extra1 vs extra2).
 		writePackage(Path.join([root, "app1"]),
@@ -2602,7 +2603,8 @@ class BuildSystemMain {
 				for (a in lowered.plan.actions)
 					if (StringTools.startsWith(a.id.key(), 'native-cmake-configure:$identity:')) a
 			];
-			expect(matches.length == 1, 'expected exactly one native-cmake-configure for $identity, got ${matches.length}');
+			expect(matches.length == 1,
+				'expected exactly one native-cmake-configure for $identity, got ${matches.length}');
 			return matches[0];
 		}
 		function prefixPath(action:ExecutionAction):String {
@@ -3050,12 +3052,18 @@ class BuildSystemMain {
 			["src/Main.hx"]);
 		var project = ProjectDiscovery.resolve(Path.join([app, "haxeon.toml"]));
 		var preview = project.packages.get("tools-preview"), plain = project.packages.get("tools");
-		expect(preview != null && preview.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.preview.toml"]))
-			&& preview.sourceRoots.length == 1 && StringTools.endsWith(preview.sourceRoots[0], "/preview"),
+		expect(preview != null
+			&& Path.normalize(preview.manifestPath) == Path.normalize(FileSystem.fullPath(Path.join([
+				tools,
+				"haxeon.preview.toml"
+			])))
+			&& preview.sourceRoots.length == 1
+			&& StringTools.endsWith(Path.normalize(preview.sourceRoots[0]), "/preview"),
 			"a path dependency naming a manifest file resolves that manifest");
 		expect(plain != null && preview != null
-			&& plain.manifestPath == FileSystem.fullPath(Path.join([tools, "haxeon.toml"]))
-			&& plain.root == preview.root,
+			&& Path.normalize(plain.manifestPath)
+			== Path.normalize(FileSystem.fullPath(Path.join([tools, "haxeon.toml"])))
+			&& Path.normalize(plain.root) == Path.normalize(preview.root),
 			"the directory's default manifest stays a package of its own");
 		File.saveContent(Path.join([app, "haxeon.toml"]),
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\ntools-preview = { path = "../tools/missing.toml" }\n');
@@ -3428,7 +3436,8 @@ class BuildSystemMain {
 	}
 
 	static function testHxdSchemaGeneratorCodegen():Void {
-		var schema = '
+		var schema =
+			'
 // Sample schema with quantities, optionals, defaults, lists, Any, and recursive children
 schema "rig" {
   block "rig" {
@@ -3485,11 +3494,14 @@ schema "rig" {
 			"custom prefix must apply directly to every block kind");
 
 		// Validation errors
-		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { field "header" { type = "String" } } }',
+		expectThrows(() -> build.generator.HxdSchemaGenerator
+			.generate('schema "a" { block "a" { field "header" { type = "String" } } }',
 			"bad.schema.hxd", "demo", "BadGen"), "reserved header field must be rejected");
-		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { children = ["missing"] } }',
+		expectThrows(() -> build.generator.HxdSchemaGenerator
+			.generate('schema "a" { block "a" { children = ["missing"] } }',
 			"bad.schema.hxd", "demo", "BadGen"), "unknown child block must be rejected");
-		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { field "x" { type = "Int" required = true default = 1 } } }',
+		expectThrows(() -> build.generator.HxdSchemaGenerator
+			.generate('schema "a" { block "a" { field "x" { type = "Int" required = true default = 1 } } }',
 			"bad.schema.hxd", "demo", "BadGen"), "required field with default must be rejected");
 	}
 
@@ -3511,7 +3523,8 @@ schema "rig" {
 		File.saveContent(Path.join([libDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/widget.schema.hxd"\npackage = "schemalib.gen"\nname = "WidgetHxdGenerated"\n');
 
-		var mainSource = 'import schemalib.gen.WidgetHxdGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxdGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
+		var mainSource =
+			'import schemalib.gen.WidgetHxdGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxdGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
 		for (appInfo in [{dir: app1Dir, name: "app1"}, {dir: app2Dir, name: "app2"}]) {
 			ensureDirectory(Path.join([appInfo.dir, "src"]));
 			File.saveContent(Path.join([appInfo.dir, "src", "Main.hx"]), mainSource);
@@ -3561,7 +3574,8 @@ schema "rig" {
 
 		// Modify .schema.hxd -> fingerprint invalidates and regenerates with new field.
 		File.saveContent(schemaPath,
-			File.getContent(schemaPath).split('field "note"').join('field "revision" { type = "Int" default = 1 }\n    field "note"'));
+			File.getContent(schemaPath).split('field "note"')
+			.join('field "revision" { type = "Int" default = 1 }\n    field "note"'));
 		var thirdRun = executor.execute(genOnlyPlan);
 		expect(thirdRun.exitCode == 0 && thirdRun.actions[0].succeeded() && !thirdRun.actions[0].skipped,
 			"edited .schema.hxd must invalidate cache and re-run generator");

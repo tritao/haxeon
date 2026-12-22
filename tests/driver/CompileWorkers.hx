@@ -21,6 +21,9 @@ typedef CompileOutcome = {
 class CompileWorker {
 	final process:Process;
 	final rendezvous:String;
+	final drained = new sys.thread.Lock();
+	var stdoutText = "";
+	var stderrText = "";
 
 	/** How to reach the server, once it has published it (`ready`); null until then. */
 	var port:Null<Int> = null;
@@ -33,10 +36,17 @@ class CompileWorker {
 	 */
 	public function new(command:Array<String>, rendezvous:String) {
 		this.rendezvous = rendezvous;
-		// The server answers through its socket and prints only when it fails, which is when its output is read (`printed`): no
-		// thread waits on its pipes, as a thread blocked in a read would hold up every collection of this process.
 		// Owned by this driver: a worker exits once the driver is gone, even in the middle of a compile that never ends.
+		// Drain stdout and stderr concurrently so the worker can never block on a full OS pipe buffer (4 KB on Windows).
 		process = new Process(command[0], command.slice(1).concat([rendezvous, '--owner=${driverProcessId()}']));
+		sys.thread.Thread.create(() -> {
+			stdoutText = try process.stdout.readAll().toString() catch (_:haxe.Exception) "";
+			drained.release();
+		});
+		sys.thread.Thread.create(() -> {
+			stderrText = try process.stderr.readAll().toString() catch (_:haxe.Exception) "";
+			drained.release();
+		});
 	}
 
 	// Stock Haxe type-checks the driver with the build tool it runs in, but only Haxeon builds it to run.
@@ -75,7 +85,7 @@ class CompileWorker {
 		if (auth == null)
 			throw "compile server missing auth token";
 		socket.connect(new Host("127.0.0.1"), port);
-		socket.setTimeout(3600);
+		socket.setTimeout(300);
 		CompilerServerProtocol.writeRequest(socket.output, auth, Compile(arguments));
 		return socket;
 	}
@@ -132,20 +142,14 @@ class CompileWorker {
 				socket.close();
 			} catch (_:Dynamic) {}
 		process.exitCode();
+		drained.wait();
+		drained.wait();
 		process.close();
 	}
 
-	/** What the server printed, once it has stopped; nothing while it runs, as reading its pipes then would wait for it. */
-	function printed():String {
-		if (process.exitCode(false) == null)
-			return "";
-		var text = "";
-		for (stream in [process.stdout, process.stderr])
-			try
-				text += stream.readAll().toString()
-			catch (_:Dynamic) {}
-		return text;
-	}
+	/** What the server printed so far. */
+	function printed():String
+		return stdoutText + stderrText;
 
 }
 

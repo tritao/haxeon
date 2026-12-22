@@ -518,6 +518,8 @@ class QueryStoreMain {
 		hl.Gc.major();
 		expect(QueryStoreFiles.mappedBytes() <= mappedBefore, "a segment nothing holds is unmapped");
 		#end
+		e.database.close();
+		f.database.close();
 		for (name in sys.FileSystem.readDirectory(directory))
 			sys.FileSystem.deleteFile(directory + "/" + name);
 		sys.FileSystem.deleteDirectory(directory);

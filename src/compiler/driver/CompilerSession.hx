@@ -746,13 +746,18 @@ class CompilerSession {
 	 * data that read whole is the compiler's, and is not hidden.
 	 */
 	function storedCompiler(request:CompilerRequest, store:String, identity:String, report:String->Void):Compiler {
+		var segments:Null<Array<Bytes>> = null;
 		try {
 			var read = QueryStoreFiles.read(store);
+			segments = read.segments;
 			var created = new Compiler(request.stdlib, null, null,
 				new StoredQueries(storeIdentity(identity), read.segments, request.options.shiftStoreIds));
 			queryStoreTip = created.storeLoaded ? read.tip : 0;
 			return created;
 		} catch (error:StoreUnreadable) {
+			if (segments != null)
+				for (segment in segments)
+					portable.StoreNatives.unmap(segment);
 			report("query store discarded: " + error.message);
 			QueryStoreFiles.discard(store);
 			queryStoreTip = 0;

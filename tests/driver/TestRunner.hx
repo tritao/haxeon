@@ -699,65 +699,95 @@ class TestRunner {
 		var compiled:Array<Int> = [];
 		var next = 0;
 		var compiling:Array<ActiveCompile> = [];
-		while (next < runs.length || compiling.length > 0) {
-			while (next < runs.length && compiling.length < jobs) {
-				var run = runs[next];
-				var source = Path.join([root, "tests", "programs", run.test.name + ".hx"]);
-				compiling.push({
-					index: next,
-					run: run,
-					compile: compileProgram(source, runOutput(root, run), run)
-				});
-				next++;
+		var compileStarted = Sys.time();
+		var progressLock = new sys.thread.Mutex();
+		var waitingOn = "starting program compiles";
+		var stopWatch = new sys.thread.Lock();
+		function setWaiting(label:String):Void {
+			progressLock.acquire();
+			waitingOn = label;
+			progressLock.release();
+		}
+		sys.thread.Thread.create(() -> {
+			while (!stopWatch.wait(60)) {
+				progressLock.acquire();
+				var label = waitingOn;
+				progressLock.release();
+				Sys.println('PROGRESS: test-driver programs waiting on: $label');
+				Sys.stdout().flush();
 			}
-			var job = compiling.shift() ?? throw new haxe.Exception("no program is compiling");
-			var compilation = job.compile.finish();
-			compileOutput[job.index] = compilation.output;
-			var known = knownWarmFailure(job.run, compilation);
-			if (known != null)
-				results[job.index] = {index: job.index, passed: known.passed, output: known.output};
-			else if (compilation.status == 0)
-				compiled.push(job.index);
-			else
+		});
+		try {
+			while (next < runs.length || compiling.length > 0) {
+				while (next < runs.length && compiling.length < jobs) {
+					var run = runs[next];
+					var source = Path.join([root, "tests", "programs", run.test.name + ".hx"]);
+					compiling.push({
+						index: next,
+						run: run,
+						compile: compileProgram(source, runOutput(root, run), run)
+					});
+					next++;
+				}
+				var job = compiling.shift() ?? throw new haxe.Exception("no program is compiling");
+				setWaiting('compile ${runName(job.run)} (${job.index + 1}/${runs.length})');
+				var compilation = job.compile.finish();
+				compileOutput[job.index] = compilation.output;
+				var known = knownWarmFailure(job.run, compilation);
+				if (known != null)
+					results[job.index] = {index: job.index, passed: known.passed, output: known.output};
+				else if (compilation.status == 0)
+					compiled.push(job.index);
+				else
+					results[job.index] = {
+						index: job.index,
+						passed: false,
+						output: compilation.output + 'FAIL: ${runName(job.run)} failed to compile\n'
+					};
+			}
+			Sys.println('TIMING: test-driver program compiles: ${Math.round((Sys.time() - compileStarted) * 1000)}ms (${compiled.length}/${runs.length})');
+			Sys.stdout().flush();
+
+			// A program's builds run one at a time: a program writes the files it names (out/<name>...), and on Windows its runs
+			// share one directory, where they would race on them; other programs run alongside.
+			var pending = compiled.copy(), active:Array<ActiveProgram> = [];
+			var executed = 0;
+			while (pending.length > 0 || active.length > 0) {
+				while (active.length < jobs) {
+					var position = -1;
+					for (candidate in 0...pending.length) {
+						var name = runs[pending[candidate]].test.name;
+						if (!Lambda.exists(active, running -> running.run.test.name == name)) {
+							position = candidate;
+							break;
+						}
+					}
+					if (position < 0)
+						break;
+					var index = pending[position], run = runs[index];
+					pending.splice(position, 1);
+					active.push({index: index, run: run, command: drain(startProgram(runOutput(root, run)))});
+				}
+				var job = active.shift() ?? throw new haxe.Exception("no program is running");
+				setWaiting('run ${runName(job.run)} (${executed + 1}/${compiled.length})');
+				var execution = job.command.finish();
+				executed++;
+				var expected = job.run.test.expectedExit;
+				var passed = execution.status == expected;
+				var message = passed ? 'PASS: ${runName(job.run)} source compiled and executed (exit $expected)\n'
+					: 'FAIL: ${runName(job.run)} expected exit $expected, got ${execution.status}\n';
 				results[job.index] = {
 					index: job.index,
-					passed: false,
-					output: compilation.output + 'FAIL: ${runName(job.run)} failed to compile\n'
+					passed: passed,
+					output: (compileOutput[job.index] ?? throw new haxe.Exception("a program ran before it compiled"))
+						+ execution.output + message
 				};
-		}
-
-		// A program's builds run one at a time: a program writes the files it names (out/<name>...), and on Windows its runs
-		// share one directory, where they would race on them; other programs run alongside.
-		var pending = compiled.copy(), active:Array<ActiveProgram> = [];
-		while (pending.length > 0 || active.length > 0) {
-			while (active.length < jobs) {
-				var position = -1;
-				for (candidate in 0...pending.length) {
-					var name = runs[pending[candidate]].test.name;
-					if (!Lambda.exists(active, running -> running.run.test.name == name)) {
-						position = candidate;
-						break;
-					}
-				}
-				if (position < 0)
-					break;
-				var index = pending[position], run = runs[index];
-				pending.splice(position, 1);
-				active.push({index: index, run: run, command: drain(startProgram(runOutput(root, run)))});
 			}
-			var job = active.shift() ?? throw new haxe.Exception("no program is running");
-			var execution = job.command.finish();
-			var expected = job.run.test.expectedExit;
-			var passed = execution.status == expected;
-			var message = passed ? 'PASS: ${runName(job.run)} source compiled and executed (exit $expected)\n'
-				: 'FAIL: ${runName(job.run)} expected exit $expected, got ${execution.status}\n';
-			results[job.index] = {
-				index: job.index,
-				passed: passed,
-				output: (compileOutput[job.index] ?? throw new haxe.Exception("a program ran before it compiled"))
-					+ execution.output + message
-			};
+		} catch (error:haxe.Exception) {
+			stopWatch.release();
+			throw error;
 		}
+		stopWatch.release();
 		return finished(results);
 	}
 

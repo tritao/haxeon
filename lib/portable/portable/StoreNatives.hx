@@ -47,8 +47,14 @@ class StoreNatives {
 	public static inline function mappedBytes():Float
 		return nativeMappedBytes();
 
-	/** Deterministically releases a store memory mapping backing `bytes` (safe no-op for non-mapped bytes). */
+	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
+	static function nativeMappedBytes():Float
+		return 0;
+	#end
+
+	/** Deterministically releases a store memory mapping backing `bytes` (safe no-op for non-mapped bytes or non-HL targets). */
 	public static function unmap(bytes:Null<Bytes>):Void {
+		#if hl
 		if (bytes == null)
 			return;
 		#if haxeon
@@ -57,12 +63,8 @@ class StoreNatives {
 		if (Std.isOfType(bytes, MappedBytes))
 			nativeUnmapRaw((cast bytes:MappedBytes).owner);
 		#end
+		#end
 	}
-
-	@:hlNative("haxeon_runtime", "__store_mapped_bytes")
-	static function nativeMappedBytes():Float
-		return 0;
-	#end
 
 	#if (haxeon && hl)
 	@:hlNative("haxeon_runtime", "__store_map")

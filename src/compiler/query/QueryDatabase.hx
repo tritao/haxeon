@@ -303,18 +303,28 @@ class QueryDatabase {
 			independentSegments:Bool = false):Bool {
 		if (revision != 1 || computations != 0 || lastCommit != 0)
 			throw new compiler.core.InternalError("a query store is loaded into a new database");
+		function unmapAll():Void {
+			for (bytes in segments)
+				portable.StoreNatives.unmap(bytes);
+		}
 		var readers:Array<compiler.query.QueryStore.QueryStoreReader> = [], last = 0, maxRev = 0, maxInputRev = 1;
 		for (bytes in segments) {
 			var input = compiler.query.QueryStore.QueryStoreReader.open(bytes);
-			if (input == null)
+			if (input == null) {
+				unmapAll();
 				return false;
+			}
 			var header = input.header;
-			if (header.length != 2 || header[1] < 1 || header[1] > header[0])
+			if (header.length != 2 || header[1] < 1 || header[1] > header[0]) {
+				unmapAll();
 				throw new compiler.core.InternalError("invalid query store header");
+			}
 			var storedIdentity = input.text();
 			var matches = QueryStoreIdentity.matchesIdentity(identity, storedIdentity, prefixMatch);
-			if ((!independentSegments && header[0] <= last) || !matches)
+			if ((!independentSegments && header[0] <= last) || !matches) {
+				unmapAll();
 				return false;
+			}
 			last = header[0];
 			if (header[0] > maxRev)
 				maxRev = header[0];
@@ -322,8 +332,10 @@ class QueryDatabase {
 				maxInputRev = header[1];
 			readers.push(input);
 		}
-		if (readers.length == 0)
+		if (readers.length == 0) {
+			unmapAll();
 			return false;
+		}
 		mappedSegments = segments.copy();
 		loadedIndependent = independentSegments;
 		var byName = new Map<String, QueryKindBase>(),
@@ -604,10 +616,8 @@ class QueryDatabase {
 		tablesLoadedCount = 0;
 		var segments = mappedSegments;
 		mappedSegments = [];
-		#if hl
 		for (bytes in segments)
 			portable.StoreNatives.unmap(bytes);
-		#end
 	}
 
 	/**

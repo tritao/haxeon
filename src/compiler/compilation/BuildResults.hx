@@ -77,20 +77,29 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public static function answer(identity:String, segments:Array<String>, entry:String, manifest:Array<String>,
 			output:String):Null<StoredBuild> {
-		try {
-			for (path in segments) {
-				// Read without the store's lock: another process's compaction may have removed it since it was listed.
-				var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path)
-					catch (_:haxe.Exception) null;
-				if (bytes == null)
-					return null;
+		for (path in segments) {
+			// Read without the store's lock: another process's compaction may have removed it since it was listed.
+			var bytes:Null<haxe.io.Bytes> = try compiler.driver.QueryStoreFiles.segment(path)
+				catch (_:haxe.Exception) null;
+			if (bytes == null)
+				return null;
+			var result:Null<StoredBuild> = null;
+			var done = false;
+			try {
 				var input = compiler.query.QueryDatabase.storedSection(identity, bytes, KIND);
 				if (input == null)
-					return null;
-				if (input.flag())
-					return read(input, entry, manifestText(manifest), output);
+					done = true;
+				else if (input.flag()) {
+					result = read(input, entry, manifestText(manifest), output);
+					done = true;
+				}
+			} catch (_:compiler.query.QueryStore.StoreUnreadable) {
+				done = true;
 			}
-		} catch (_:compiler.query.QueryStore.StoreUnreadable) {}
+			portable.StoreNatives.unmap(bytes);
+			if (done)
+				return result;
+		}
 		return null;
 	}
 
