@@ -1,8 +1,8 @@
 # Threads
 
 `std.thread` runs functions on threads of their own and shares state between them: `Thread`, `Mutex`, `Condition`,
-`Semaphore` and `ThreadLocal`. Wasm runs on one thread: importing `std.thread.Thread` or
-`std.thread.ThreadLocal` there is a compile error. On Wasm a mutex always acquires immediately.
+`Semaphore` and `ThreadLocal`. Wasm runs on one thread: importing `std.thread.Thread` there is a
+compile error. On Wasm a mutex always acquires immediately, and a `ThreadLocal` holds the one thread's value.
 A condition wait or a semaphore acquisition that cannot proceed throws instead of blocking indefinitely;
 `Condition.wait` with a nonnegative timeout and `Semaphore.tryAcquire` return false immediately in that case.
 

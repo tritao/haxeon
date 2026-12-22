@@ -1,9 +1,18 @@
 package std.thread;
 
-#if wasm
-#error "std.thread is not available on Wasm: a Wasm module runs on one thread"
-#end
 import runtime.NativeHandle;
+
+#if wasm
+/** A value each thread has its own of, on a Wasm module, which runs on one thread: that thread's value, null until it sets one. */
+@:threadSafe
+class ThreadLocal<T> {
+	/** The thread's value, or null before it sets one. */
+	public var value:Null<T> = null;
+
+	/** A value the thread has not set yet. */
+	public function new() {}
+}
+#else
 
 /** A value each thread has its own of: null for a thread until it sets one. A thread's value is kept alive while it holds it. */
 @:threadSafe
@@ -34,3 +43,4 @@ internal extern function nativeTlsGet<T>(tls:runtime.NativeHandle<"hl_tls">):Nul
 
 @:hlNative("std", "tls_set")
 internal extern function nativeTlsSet<T>(tls:runtime.NativeHandle<"hl_tls">, value:Null<T>):Void;
+#end
