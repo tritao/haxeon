@@ -80,6 +80,7 @@ class StoredModulesRestartMain {
 		editedPurityAfterRestart();
 		plainOverrideMovesPurity();
 		bodyEditReadsInferredResultAfterRestart();
+		editedFunctionsStayLazyAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -965,6 +966,87 @@ class StoredModulesRestartMain {
 		fresh.livePatching = false;
 		expect(sameBytes(fresh.compile("Main", null, false), restarted.compile("Main", null, false)),
 			"a restarted body edit calling an inferred result wrote other bytes than a fresh build");
+	}
+
+	/**
+	 * A function added or given another signature after a restart loads its module and those that read it, and builds or fails as a
+	 * fresh build does; one whose change reaches declarations no reader names loads the program, with the same result.
+	 */
+	static function editedFunctionsStayLazyAfterRestart():Void {
+		var lib =
+			"class Lib { public static function twice(x:Int):Int return x * 2; public static function count() return 1; }",
+			base =
+				"class Base { public var n:Int; public function new(n:Int) this.n = n; public function size():Int return n; }",
+			box =
+				"class Box<T> { public var item:T; public function new(item:T) this.item = item; public function get():T return item; }",
+			calls = [for (index in 0...12) ' + Far$index.run()'].join(""),
+			sources = [
+				"Lib.hx" => lib,
+				"Base.hx" => base,
+				"Sub.hx" => "class Sub extends Base { public function extra():Int return n + size(); }",
+				"Box.hx" => box,
+				"Free.hx" => "function helper(x:Int):Int return Lib.twice(x) + 1;",
+				"User.hx" => "class User { public static function run():Int { var f = Lib.twice; "
+					+ "return new Sub(3).extra() + new Box<Int>(Lib.count()).get() + f(2) + Free.helper(2); } }",
+				"Main.hx" => 'function main():Int return User.run()$calls;'
+			];
+		for (index in 0...12)
+			sources.set('Far$index.hx', 'class Far$index { public static function run():Int return $index; }');
+		var first = compiler(sources);
+		first.livePatching = false;
+		first.compile("Main", null, false);
+		var segments = [save(first, true)];
+		function attempt(target:Compiler):{result:Null<compiler.Compiler.CompileResult>, error:String} {
+			target.livePatching = false;
+			return try {
+				result:target.compile("Main", null, false), error:""
+			} catch (error:haxe.Exception)
+				{result: null, error: error.message};
+		}
+		function edit(path:String, text:String, maxParsed:Int):Void {
+			var edited = sources.copy();
+			edited.set(path, text);
+			var restarted = loaded(segments);
+			update(restarted, edited);
+			var fresh = attempt(compiler(edited)),
+				after = attempt(restarted),
+				expected = fresh.result,
+				result = after.result;
+			expect(fresh.error == after.error,
+				'"$text" after a restart failed with "${after.error}", and a fresh build with "${fresh.error}"');
+			if (expected == null || result == null)
+				return;
+			expect(sameBytes(expected, result), '"$text" after a restart wrote other bytes than a fresh build');
+			expect(result.metrics.modulesParsed <= maxParsed,
+				'"$text" after a restart parsed ${result.metrics.modulesParsed} modules');
+		}
+		function change(text:String, from:String, to:String):String {
+			expect(text.indexOf(from) >= 0, 'the source has "$from"');
+			return StringTools.replace(text, from, to);
+		}
+		function add(text:String, member:String):String
+			return text.substr(0, text.lastIndexOf("}")) + member + " }";
+		var all = 1000;
+		edit("Lib.hx", add(lib, "public static function thrice(x:Int):Int return x * 3;"), 1);
+		// Its module and those of the three functions that call it.
+		edit("Lib.hx", change(lib, "twice(x:Int)", "twice(x:Int, by:Int = 2)"), 9);
+		edit("Lib.hx", change(lib, "twice(x:Int):Int return x * 2", "twice(x:String):Int return 2"), all);
+		edit("Lib.hx", change(lib, "count() return 1", "count() return 1.5"), all);
+		edit("Lib.hx", change(lib, "public static function twice", "@:pure public static function twice"), all);
+		edit("Lib.hx", change(lib, "public static function twice", "static function twice"), all);
+		edit("Base.hx", add(base, "public function other():Int return 7;"), 2);
+		edit("Base.hx", add(base, "public function extra():Int return 7;"), all);
+		edit("Base.hx", change(base, "size():Int return n", "size(by:Int = 1):Int return n * by"), 2);
+		edit("Base.hx", change(base, "new(n:Int)", "new(n:Int, label:String)"), all);
+		edit("Sub.hx",
+			"class Sub extends Base { public function extra():Int return n; public function size():Int return 9; }",
+			all);
+		edit("Sub.hx",
+			"class Sub extends Base { public function new(n:Int) super(n + 1); public function extra():Int return n; }",
+			all);
+		edit("Box.hx", add(box, "public function count():Int return 1;"), 2);
+		edit("Box.hx", change(box, "get():T return item", "get(again:Bool = false):T return item"), all);
+		edit("Free.hx", "function helper(x:Int, by:Int = 2):Int return Lib.twice(x) + by;", 9);
 	}
 
 	/**

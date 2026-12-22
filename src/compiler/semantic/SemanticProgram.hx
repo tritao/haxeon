@@ -181,6 +181,22 @@ class SemanticProgram {
 	}
 
 	/**
+	 * Checks the signatures of the declarations a lazy program holds so far, as `analyzeThrough` does every one's: for a restart that
+	 * loaded the modules a changed function reaches. What the checks load is as the last build checked it.
+	 */
+	public function validateLoaded(checks:compiler.types.DeclarationIndex.RecordedChecks):Void
+		declarations.validateSignatures({
+			packageName: null,
+			imports: [],
+			aliases: program.aliases.copy(),
+			enums: program.enums.copy(),
+			abstracts: program.abstracts.copy(),
+			interfaces: program.interfaces.copy(),
+			classes: program.classes.copy(),
+			functions: program.functions.copy()
+		}, checks);
+
+	/**
 	 * Registers a lazily materialized module's declarations, function signatures, method metadata, and lifetime groups
 	 * into this semantic program (ADR 0025, F5.3b).
 	 */

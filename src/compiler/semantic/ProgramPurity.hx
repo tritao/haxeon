@@ -625,14 +625,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/**
-	 * Brings answers restored from the store up to date with a build whose edits changed bodies alone, in the modules `edited`,
-	 * without loading the program: the stored nodes that read what changed, and the edited functions the store holds no node of (a
-	 * compilation unit's holds its own modules'), are walked again, loading what they name (`moduleOf`, `canonicalOf`), and the
-	 * fixpoint is settled over the stored graph when one depends on other functions than it did. Gives false, keeping the answers
+	 * Brings answers restored from the store up to date with a build whose edits, in the modules `edited`, changed bodies and
+	 * functions alone (`SemanticAssembly.onlyFunctionsChanged`, `added` naming the new ones), without loading the program: the
+	 * stored nodes that read what changed, and the edited functions the store holds no node of (a compilation unit's holds its
+	 * own modules'), are walked again, loading what they name (`moduleOf`, `canonicalOf`), and the fixpoint is settled over the stored graph when one depends on other functions than it did. Gives false, keeping the answers
 	 * restored, when an answer a typed body may have read moved or cannot be told without the whole program: `update` then works
 	 * them out over it, and moves them.
 	 */
-	public function updateRestored(edited:Array<String>, @:escaping moduleOf:String->Null<String>,
+	public function updateRestored(edited:Array<String>, added:Map<String, Bool>,
+			@:escaping moduleOf:String->Null<String>,
 			@:escaping canonicalOf:String->Null<CanonicalModule>):Bool {
 		var prev = answersKind.value(0), tables = prev == null ? null : prev.restoredTables;
 		if (prev == null || tables == null || !stored.hasNodes())
@@ -640,6 +641,45 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var loaded = new LoadedDeclarations(prev.annotatedPure, moduleOf, canonicalOf);
 		var local = PurityInference.createLocal(loaded.signatures, loaded.classes, loaded, tables);
 		var moved:Map<String, Bool> = [], walked:Map<Int, PurityNodeRecord> = [], otherwise = false, count = 0;
+		// A method added beside one it overrides or that overrides it joins that one's family (`PurityTables.overrideFamilies`), which
+		// the methods calling it depend on; any other only occupies its name in the classes it extends.
+		var occupied:Array<String> = [];
+		for (name in added.keys()) {
+			var owner = QualifiedName.parentOrEmpty(name),
+				method = QualifiedName.last(name),
+				declaration = loaded.classes.entry(owner);
+			if (declaration == null || !declaresInstance(declaration, method))
+				continue;
+			if (tables.overridden.exists(name))
+				return false;
+			var seen:Map<String, Bool> = [owner => true], base = declaration.base;
+			while (base != null) {
+				var baseName = switch base {
+					case NamedType(name) | AppliedType(name, _): name;
+					default: null;
+				};
+				var parent = baseName == null || seen.exists(baseName) ? null : loaded.classes.entry(baseName);
+				if (baseName == null || parent == null)
+					break;
+				seen.set(baseName, true);
+				if (declaresInstance(parent, method))
+					return false;
+				occupied.push(baseName + "." + method);
+				base = parent.base;
+			}
+		}
+		if (occupied.length > 0) {
+			var overridden = tables.overridden.copy();
+			for (name in occupied)
+				overridden.set(name, true);
+			tables = {
+				overridden: overridden,
+				overrideFamilies: tables.overrideFamilies,
+				getters: tables.getters,
+				setters: tables.setters,
+				constructors: tables.constructors
+			};
+		}
 		var reached:Array<String> = [], construction = PurityInference.constructorFact("");
 		// Walks node `name`, `before` as stored; false when what it depends on cannot be told.
 		function walk(name:String, module:String, before:Null<PurityNodeRecord>):Bool {
@@ -670,7 +710,14 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				return false;
 			var told = true;
 			eachKey(new Contribution(canonical), false, key -> {
-				if (stored.nodeByName(key) == null)
+				if (!told)
+					return false;
+				var fn = loaded.signatures.entry(key);
+				if (fn != null && (NoReturnDeclarations.has(fn) != prev.noReturn.exists(key)
+					|| PurityAnnotations.hasPureAnnotation(key, loaded.signatures.loadedEntries(),
+					loaded.classes.loadedEntries()) != prev.annotatedPure.exists(key)))
+					told = false;
+				else if (stored.nodeByName(key) == null)
 					told = walk(key, module, null);
 				return told;
 			});
@@ -719,10 +766,19 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				else
 					pure.remove(name);
 		}
-		if (count > 0)
+		if (count > 0 || occupied.length > 0)
 			answersKind.write(0, new PurityAnswers(pure, prev.noReturn, prev.outsidePure, prev.outsideNoReturn,
 				prev.annotatedPure, true, tables, count, 0, -1, ++versionCounter));
 		return true;
+	}
+
+	/** Whether `declaration` declares the instance method `method`, other than its constructor. */
+	static function declaresInstance(declaration:AstClass, method:String):Bool {
+		if (method != "new")
+			for (declared in declaration.methods)
+				if (declared.name == method && !declared.isStatic)
+					return true;
+		return false;
 	}
 
 	/**

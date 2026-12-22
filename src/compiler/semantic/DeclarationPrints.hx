@@ -39,8 +39,8 @@ typedef PrintsUpdate = {
 	 */
 	final beyondFunctions:Bool;
 
-	/** Whether the module declares a function it did not: one a walk that keeps its result knows no edge to. */
-	final addedFunction:Bool;
+	/** The functions the module declares and did not: those a walk that keeps its result knows no edge to. Empty for a new module. */
+	final addedFunctions:Array<String>;
 }
 
 /**
@@ -445,8 +445,8 @@ class DeclarationPrints {
 	/** Whether more changed than functions (`PrintsUpdate.beyondFunctions`). */
 	var beyondFunctions = false;
 
-	/** Whether a function is new to the module (`PrintsUpdate.addedFunction`). */
-	var addedFunction = false;
+	/** The functions new to the module (`PrintsUpdate.addedFunctions`). */
+	final addedFunctions:Array<String> = [];
 
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
@@ -493,7 +493,7 @@ class DeclarationPrints {
 			prints: current,
 			changed: prints.declarationsChanged,
 			beyondFunctions: prints.beyondFunctions,
-			addedFunction: prints.addedFunction
+			addedFunctions: prints.addedFunctions
 		};
 	}
 
@@ -556,8 +556,9 @@ class DeclarationPrints {
 				moved(rightKey, current.tags[right]);
 				if (declares(rightKey, current.tags[right]))
 					beyondFunctions = true;
-				if ((rightKey & 3) == FACT && facts.aspect(rightKey >> 2) == FactAspect.Signature)
-					addedFunction = true;
+				if ((rightKey & 3) == FACT && before != ModulePrints.EMPTY
+					&& facts.aspect(rightKey >> 2) == FactAspect.Signature)
+					addedFunctions.push(facts.name(rightKey >> 2));
 				right++;
 			}
 		}

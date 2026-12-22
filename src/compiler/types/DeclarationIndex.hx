@@ -794,6 +794,12 @@ class DeclarationIndex {
 	 * with `recorded` what they read is recorded under its unit, and a declaration whose record holds is not checked again.
 	 */
 	public function validateProgramSignatures(program:AstProgram, ?recorded:RecordedChecks):Void {
+		validateSignatures(program, recorded);
+		conversions.validate();
+	}
+
+	/** `validateProgramSignatures` without the check of the abstracts' conversions together, which are every abstract's. */
+	public function validateSignatures(program:AstProgram, recorded:Null<RecordedChecks>):Void {
 		for (decl in program.abstracts) {
 			var substitutions = declarationSubstitutions(decl.name, decl.typeParameters);
 			resolve(decl.underlying, decl.span, substitutions);
@@ -821,7 +827,6 @@ class DeclarationIndex {
 		var exposure = internalExposure();
 		if (exposure != null)
 			exposure.others(program);
-		conversions.validate();
 	}
 
 	function checkRecorded(program:AstProgram, recorded:RecordedChecks):Void {

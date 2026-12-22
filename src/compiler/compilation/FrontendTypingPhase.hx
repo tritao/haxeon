@@ -183,6 +183,9 @@ class FrontendTypingPhase {
 					leftOut, context.tolerateUnresolved, fallbackSpan);
 				lazySemantic = madeLazy;
 				semantic = madeLazy;
+				var facts = context.state.declarationFacts;
+				if (facts.declarationsChangedAt >= facts.buildRevision)
+					madeLazy.validateLoaded(recordedChecks(build, reads));
 				for (name => group in context.state.lifetimeGroups)
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
@@ -211,10 +214,11 @@ class FrontendTypingPhase {
 			var unkeptSources:Null<Map<String, Bool>> = null;
 			var nativeOrder:Null<Array<String>> = null;
 			var lazySlots:Null<compiler.types.typing.ProgramTyper.LazyDeclarationSlots> = null;
+			var typedAgain:Null<Map<String, Bool>> = lazyRestart ? declarationsTypedAgain(build) : null;
 			if (keptTyped == null && !context.tolerateUnresolved
 				&& semanticAssembly.restoredDeclarationsValid == true && context.state.typedDeclarations != null
 				&& !(context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))) {
-				var assembled = assembleRestoredKeptDeclarations(build, false, !lazyRestart);
+				var assembled = assembleRestoredKeptDeclarations(build, false, !lazyRestart, typedAgain);
 				keptTyped = assembled.declarations;
 				unkeptSources = assembled.unkeptSources;
 				nativeOrder = context.state.lastBuild.nativeOrder;
@@ -224,18 +228,10 @@ class FrontendTypingPhase {
 			// After a declaration changed, the session's typed declarations still hold for every module whose source is as it was
 			// and none of whose types read, as a declaration, a fact that changed (`DeclarationUnit`): the others are typed again,
 			// and so are the natives and each declaration's checks, which are the whole program's.
-			var invalidDeclarations = semanticAssembly.invalidDeclarations,
-				sessionTyped = context.state.typedDeclarations,
-				setupAgain = false,
-				typedAgain:Null<Map<String, Bool>> = null;
+			var sessionTyped = context.state.typedDeclarations, setupAgain = false;
 			if (keptTyped == null && context.session != null && !context.tolerateUnresolved && !lazyRestart
-				&& invalidDeclarations != null && sessionTyped != null) {
-				var again:Map<String, Bool> = [];
-				for (name in names) {
-					var state = context.state.modules.get(name);
-					if (state != null && (state.lastGoodRevision != state.revision || invalidDeclarations.exists(name)))
-						again.set(state.source.path, true);
-				}
+				&& semanticAssembly.invalidDeclarations != null && sessionTyped != null) {
+				var again = declarationsTypedAgain(build);
 				// A session restored from a store holds the generated declarations alone: the others are on their modules.
 				if (context.state.storedModules.holdsRestoredDeclarations(context.state)) {
 					var assembled = assembleRestoredKeptDeclarations(build, false, true, again);
@@ -645,6 +641,21 @@ class FrontendTypingPhase {
 	}
 
 	/**
+	 * The source paths of the modules whose declarations are typed again: those whose source is not as the last good build had it,
+	 * and those a declaration of which read a fact that changed (`SemanticAssembly.invalidDeclarations`).
+	 */
+	static function declarationsTypedAgain(build:FrontendBuild):Map<String, Bool> {
+		var again:Map<String, Bool> = [],
+			invalid = build.semanticAssembly.invalidDeclarations;
+		for (name in build.names) {
+			var state = build.context.state.modules.get(name);
+			if (state != null && (state.lastGoodRevision != state.revision || invalid != null && invalid.exists(name)))
+				again.set(state.source.path, true);
+		}
+		return again;
+	}
+
+	/**
 	 * How analysis checks the program's classes, enums and interfaces: each under its declaration's unit in `reads`. A
 	 * declaration is not checked again when its module's source is as the last good build had it, no declaration of the module
 	 * read a fact that changed (`SemanticAssembly.invalidDeclarations`), and it has a record, which its checks' reads are part
@@ -657,12 +668,7 @@ class FrontendTypingPhase {
 			invalid = build.semanticAssembly.invalidDeclarations;
 		var kept:(String, String) -> Bool = (_, _) -> false;
 		if (invalid != null && context.session != null && !context.tolerateUnresolved && !reads.unitsOnly) {
-			var again:Map<String, Bool> = [];
-			for (name in build.names) {
-				var state = context.state.modules.get(name);
-				if (state != null && (state.lastGoodRevision != state.revision || invalid.exists(name)))
-					again.set(state.source.path, true);
-			}
+			var again = declarationsTypedAgain(build);
 			kept = (name, path) -> !again.exists(path)
 				&& facts.unitRecord(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit,
 				compiler.semantic.DeclarationUnit.of(name))) != null;

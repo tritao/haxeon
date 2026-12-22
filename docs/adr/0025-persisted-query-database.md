@@ -1068,13 +1068,19 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - **Next F5.3 follow-up (lazy parsing on restarted edits):** Extend `DeclarationIndex` / `SemanticProgram` to materialize
   unchanged modules on demand from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the
   edited module and its lazily inspected dependencies.
-- **What keeps a restarted edit lazy:** that no *declaration* changed. A unit the edited module can no longer give (the body of
+- **What keeps a restarted edit lazy:** that no *declaration* changed, or only functions did (below). A unit the edited module can no longer give (the body of
   a generic's specialization) is a unit to make again, for which its readers' modules are parsed. An enum's members are printed
   without positions, so text above an enum changes none.
 - **Purity answers of an edited body:** a restart restores the program's purity answers, and an edited body can move one, whose
   readers are then typed again (`ProgramPurity.updateRestored`). The stored nodes that read what changed are walked again, loading
   the declarations they name alone (`LoadedDeclarations`), and the fixpoint is settled over the stored graph. The build loads the
   whole program only when an answer something read moved. A compilation unit's artifact holds its modules' nodes for this.
+- **Functions added or given another signature:** the units' records name what read a changed function, so a restart loads the
+  edited modules and those readers' modules, checks and types again the declarations among them that read it, and keeps the rest as
+  the store has them. It loads the whole program when the change reaches what no reader names
+  (`SemanticAssembly.onlyFunctionsChanged`, `ProgramPurity.updateRestored`): a native, an accessor, a new constructor, a method that
+  joins an override family, a generic class's changed method, any member of an interface or an abstract, a function gone, or a
+  library's.
 
 #### Slice C3 & Lazy Store Loading (format v24)
 
