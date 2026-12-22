@@ -301,7 +301,7 @@ class CliHelp {
 						"                               correctness: unbound-local, unreachable, throw-non-exception,",
 						"                                 integer-text, missing-import, shadowed-local",
 						"                               opt-in: module-namespace, object-initializer, shared-mutable-static,",
-						"                                 class-view, layering, split-packages, no-compat",
+						"                                 class-view, catch-exception, layering, split-packages, no-compat",
 						"  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)",
 						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception and integer-text",
 						"                               in a process of their own, not in the compile server haxeon check",

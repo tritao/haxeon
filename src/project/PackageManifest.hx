@@ -312,8 +312,13 @@ class LintManifest {
 	];
 
 	/** Opt-in rules not included in `all` (must be enabled explicitly). */
-	public static final OPT_IN_RULES = ["module-namespace", "object-initializer", "shared-mutable-static",
-		"class-view"];
+	public static final OPT_IN_RULES = [
+		"module-namespace",
+		"object-initializer",
+		"shared-mutable-static",
+		"class-view",
+		"catch-exception"
+	];
 
 	/** Valid preset / group names. */
 	public static final PRESETS = ["default", "style", "correctness", "all"];
@@ -343,7 +348,8 @@ class LintManifest {
 		"shadowed-local",
 		"object-initializer",
 		"shared-mutable-static",
-		"class-view"
+		"class-view",
+		"catch-exception"
 	];
 
 	public final preset:String;

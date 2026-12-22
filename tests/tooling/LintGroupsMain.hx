@@ -24,6 +24,7 @@ class LintGroupsMain {
 			testCorrectnessGroupAndAll(base);
 			testRepeatableAndExcludeFlags(base);
 			testManifestLintSection(base);
+			testCatchExceptionOptInRule(base);
 			testValidationErrors(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
@@ -280,6 +281,100 @@ class LintGroupsMain {
 		// CLI `--exclude` adds to manifest exclusions -> silences both -> exit 0.
 		if (LintCommand.run(["--exclude", "shared-mutable-static,redundant-new", staticAndNew]) != 0)
 			throw new Exception("CLI --exclude did not add to manifest [lint] exclusions");
+	}
+
+	static function testCatchExceptionOptInRule(base:String):Void {
+		var dir = Path.join([base, "catch-exception"]);
+		FileSystem.createDirectory(dir);
+		var sample = Path.join([dir, "Sample.hx"]);
+		File.saveContent(sample, [
+			'function handle(work:() -> Void):String {',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (e:Dynamic) {',
+			'\t\tif (e.message == "rethrow") throw e;',
+			"\t\treturn Std.string(e) + '$e';",
+			'\t}',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (_:Dynamic) {}',
+			"\ttry work() catch ( err : Dynamic ) return '$err';",
+			'\t// Already catches Exception -> sibling catch (d:Dynamic) must be skipped to avoid duplicate arms.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (ex:Exception) {',
+			'\t\treturn ex.message;',
+			'\t} catch (d:Dynamic) {',
+			'\t\treturn Std.string(d);',
+			'\t}',
+			'\t// Non-Dynamic catches stay untouched.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (s:String) {',
+			'\t\treturn s;',
+			'\t} catch (e) {',
+			'\t\treturn e.message;',
+			'\t}',
+			'\treturn "ok";',
+			'}',
+			''
+		].join("\n"));
+
+		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		if (LintCommand.run([sample]) != 0)
+			throw new Exception("default lint must not run opt-in catch-exception");
+		if (LintCommand.run(["--only", "style", sample]) != 0)
+			throw new Exception("--only style must not run opt-in catch-exception");
+		if (LintCommand.run(["--all", sample], null, mockTyped) != 0)
+			throw new Exception("--all must not run opt-in catch-exception");
+
+		// Explicit `--only catch-exception` reports the 3 eligible `catch (*:Dynamic)` clauses.
+		if (LintCommand.run(["--only", "catch-exception", sample]) != 1)
+			throw new Exception("--only catch-exception did not report catch (e:Dynamic)");
+
+		// `--fix --only catch-exception` rewrites eligible catches and skips the sibling-Exception catch.
+		if (LintCommand.run(["--fix", "--only", "catch-exception", sample]) != 0)
+			throw new Exception("--fix --only catch-exception returned non-zero");
+		var fixed = File.getContent(sample);
+		if (fixed.indexOf("catch (e:Exception)") < 0)
+			throw new Exception('expected catch (e:Exception):\n$fixed');
+		if (fixed.indexOf("catch (_:Exception)") < 0)
+			throw new Exception('expected catch (_:Exception):\n$fixed');
+		if (fixed.indexOf("catch ( err : Exception )") < 0 && fixed.indexOf("catch (err:Exception)") < 0)
+			throw new Exception('expected whitespace-preserving or formatted catch (err:Exception):\n$fixed');
+		if (fixed.indexOf("catch (d:Dynamic)") < 0)
+			throw new Exception('expected sibling catch (d:Dynamic) after catch (ex:Exception) to be left alone:\n$fixed');
+		if (fixed.indexOf("catch (s:String)") < 0)
+			throw new Exception('expected catch (s:String) to remain untouched:\n$fixed');
+
+		// Idempotent after `--fix`.
+		if (LintCommand.run(["--only", "catch-exception", sample]) != 0)
+			throw new Exception('--only catch-exception still reported findings after --fix:\n$fixed');
+
+		// When a file shadows `Exception`, `--fix` qualifies the replacement as `std.Exception`.
+		var shadowed = Path.join([dir, "Shadowed.hx"]);
+		File.saveContent(shadowed, [
+			'class Exception {}',
+			'function run(work:() -> Void):Void {',
+			'\ttry work() catch (e:Dynamic) {}',
+			'}',
+			''
+		].join("\n"));
+		if (LintCommand.run(["--fix", "--only", "catch-exception", shadowed]) != 0)
+			throw new Exception("--fix --only catch-exception failed on shadowed Exception");
+		var shadowedFixed = File.getContent(shadowed);
+		if (shadowedFixed.indexOf("catch (e:std.Exception)") < 0)
+			throw new Exception('expected std.Exception when Exception is shadowed:\n$shadowedFixed');
+		if (LintCommand.run(["--only", "catch-exception", shadowed]) != 0)
+			throw new Exception("expected idempotency on shadowed Exception file");
+
+		// Respects `// @lint:off catch-exception`.
+		var suppressed = Path.join([dir, "Suppressed.hx"]);
+		File.saveContent(suppressed,
+			'// @lint:off catch-exception\nfunction f():Void { try {} catch (e:Dynamic) {} }\n');
+		if (LintCommand.run(["--only", "catch-exception", suppressed]) != 0)
+			throw new Exception("expected @lint:off catch-exception to suppress rule");
 	}
 
 	static function testValidationErrors(base:String):Void {

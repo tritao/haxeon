@@ -80,7 +80,7 @@ class LintCommand {
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
+		+ "catch-exception, unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat";
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
@@ -296,11 +296,12 @@ class LintCommand {
 				checkObjectInitShorthand = selected.exists("object-init-shorthand"),
 				checkConstructorParams = selected.exists("constructor-params"),
 				checkSingleArmSwitch = selected.exists("single-arm-switch"),
-				checkResultTry = selected.exists("result-try");
+				checkResultTry = selected.exists("result-try"),
+				checkCatchException = selected.exists("catch-exception");
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
 				&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
-				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry)
+				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -320,7 +321,7 @@ class LintCommand {
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics || checkClassViews || checkLegacyProperties || checkRedundantNew
 				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
-				|| checkResultTry)
+				|| checkResultTry || checkCatchException)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
@@ -349,6 +350,8 @@ class LintCommand {
 				&& code != null ? SingleArmSwitchLint.find(path, source, code) : [];
 			var resultTrySwitches = checkResultTry && !off.exists("result-try")
 				&& code != null ? ResultTryLint.find(path, source, code) : [];
+			var catchExceptions = checkCatchException && !off.exists("catch-exception")
+				&& code != null ? CatchExceptionLint.find(code) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -359,13 +362,14 @@ class LintCommand {
 				&& classViews.length == 0 && legacyProperties.length == 0 && redundantNews.length == 0
 				&& escapingMetas.length == 0
 				&& objectInitShorthands.length == 0 && constructorParams.length == 0 && singleArmSwitches.length == 0
-				&& resultTrySwitches.length == 0 && finals.length == 0 && shadows.length == 0)
+				&& resultTrySwitches.length == 0 && catchExceptions.length == 0 && finals.length == 0
+				&& shadows.length == 0)
 				continue;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
-				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length + finals.length
-				+ shadows.length;
+				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length
+				+ catchExceptions.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + shadows.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
@@ -399,6 +403,8 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: single-arm switch can be written "if (${item.subject} is ${item.pattern})"');
 			for (item in resultTrySwitches)
 				Sys.println('$path:${file.lineAt(item.start)}: Result propagation switch can be written "${item.replacement}"');
+			for (item in catchExceptions)
+				Sys.println('$path:${file.lineAt(item.start)}: catch (${item.binding}:Dynamic) catches Dynamic; catch ${item.replacement} instead');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1
@@ -417,8 +423,8 @@ class LintCommand {
 					+ (redundantNews.length > 0 ? 1 : 0) + (escapingMetas.length > 0 ? 1 : 0)
 					+ (objectInitShorthands.length > 0 ? 1 : 0) + (constructorParams.length > 0 ? 1 : 0)
 					+ (singleArmSwitches.length > 0 ? 1 : 0) + (resultTrySwitches.length > 0 ? 1 : 0)
-					+ (legacyProperties.length > 0 ? 1 : 0) + (finals.length > 0 ? 1 : 0)
-					+ (lambdas.length > 0 ? 1 : 0);
+					+ (catchExceptions.length > 0 ? 1 : 0) + (legacyProperties.length > 0 ? 1 : 0)
+					+ (finals.length > 0 ? 1 : 0) + (lambdas.length > 0 ? 1 : 0);
 				if (fixableCount == 0 && unordered.length == 0)
 					continue;
 				var config = projects.forFile(path),
@@ -448,6 +454,8 @@ class LintCommand {
 					for (item in singleArmSwitches)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in resultTrySwitches)
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in catchExceptions)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					if (legacyProperties.length > 0 && code != null)
 						LegacyPropertyLint.applyFixes(edits, code, source);
@@ -654,6 +662,13 @@ class LintCommand {
 		if (selected.exists("escaping-metadata") && !off.exists("escaping-metadata"))
 			applyStep((_, code, edits) -> {
 				var items = code == null ? [] : EscapingMetadataLint.find(code);
+				for (item in items)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("catch-exception") && !off.exists("catch-exception"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : CatchExceptionLint.find(code);
 				for (item in items)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				return items.length > 0;
