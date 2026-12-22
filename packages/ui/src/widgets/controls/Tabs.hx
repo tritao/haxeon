@@ -246,7 +246,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight)),
 			direction = LayoutDirection.LeftToRight,
-			childGap = 2.0
+			childGap = 0.0
 		};
 		var strip = context.createNode(context.rootId("tab-strip"), LayoutVisualKind.Box, stripStyle);
 		var buttonNodes:Array<ViewRoot> = [];
@@ -311,7 +311,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				return context.withSlot(Key(tabKey), () -> context.build(button, buttonModifier));
 			});
 			var headerStyle = LayoutStyle {
-				direction = LayoutDirection.TopToBottom,
+				direction = LayoutDirection.LeftToRight,
 				height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight))
 			};
 			var header = context.createNode(context.rootId("tab-header:" + tabKey), LayoutVisualKind.Box, headerStyle);
@@ -348,6 +348,14 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				indicator.hitTestSelf = false;
 				header.add(indicator);
 			}
+			var sepStyle = LayoutStyle {
+				width = LayoutAxis.fixed(1.0),
+				height = LayoutAxis.grow(),
+				background = context.theme.tokens.border
+			};
+			var sep = context.createNode(context.rootId("tab-sep:" + tabKey), LayoutVisualKind.Box, sepStyle);
+			sep.hitTestSelf = false;
+			header.add(sep);
 			strip.add(header);
 			buttonNodes.push(buttonNode);
 			// The header is the strip's own node around the button: hosts may add to it.
