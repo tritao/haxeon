@@ -18,9 +18,9 @@ class Binding<T> {
 	public final value:T;
 	public final document:Document;
 	public final model:Evaluator;
-	final schema:Schema;
-	final context:Context;
-	final path:Block->String;
+	public final schema:Schema;
+	public final context:Context;
+	public final path:Block->String;
 	final decode:JsonValue->Result<T, String>;
 	final blocks:Map<String, Block>;
 
@@ -72,6 +72,19 @@ class Binding<T> {
 	/** Recheck host capabilities. Explicitly invalidate fields reading changed captured state. */
 	public function refresh(?invalidate:Array<String>):Result<Binding<T>, String>
 		return build(document, schema, context, path, decode, model, invalidate);
+
+	/** Rebind a modified document snapshot using this binding's schema, context, path mapping, and decoder. */
+	public function rebind(nextDocument:Document, incremental:Bool = true):Result<Binding<T>, String>
+		return build(nextDocument, schema, context, path, decode, incremental ? model : null);
+
+	/** Rebind raw HXD source text using this binding's schema, context, path mapping, and decoder. */
+	public function rebindSource(nextSource:String, incremental:Bool = true):Result<Binding<T>, String> {
+		final doc = switch Document.parse(nextSource) {
+			case Ok(parsed): parsed;
+			case Err(problem): return Err(problem.describe(nextSource));
+		}
+		return build(doc, schema, context, path, decode, incremental ? model : null);
+	}
 
 	/** Apply all structural changes together and publish only a completely rebound tree. */
 	public function restructure(changes:Array<StructureEdit>):Result<Binding<T>, String> {

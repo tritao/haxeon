@@ -1,0 +1,190 @@
+package std.schema;
+
+import std.document.Block;
+import std.document.Document;
+import std.document.Field;
+import std.document.StructureEdit;
+import std.expression.Context;
+import std.expression.Evaluator;
+import std.expression.Value;
+import std.schema.Hxd;
+
+/**
+ * Immutable, typed HXD document snapshot wrapping `Binding<T>` with high-level
+ * lossless field editing and reference-safe structural operations.
+ */
+class HxdDocument<T> {
+	public final binding:Binding<T>;
+
+	public function new(binding:Binding<T>) {
+		this.binding = binding;
+	}
+
+	/** Parse and bind an HXD source string using the default 2-segment `HxdPath.blockPath` mapping. */
+	@:generic public static function open<R>(source:String, schema:Schema, context:Context,
+			?path:Block->String):Result<HxdDocument<R>, String> {
+		final bound = try Hxd.bind<R>(source, schema, context, path ?? HxdPath.blockPath);
+		return Ok(new HxdDocument(bound));
+	}
+
+	/** Convenience alias for `HxdPath.blockPath`. */
+	public static function blockPathOf(block:Block):String return HxdPath.blockPath(block);
+
+	/** Convenience alias for `HxdPath.slug`. */
+	public static function slug(label:String):String return HxdPath.slug(label);
+
+	/** Lossless HXD source text of this snapshot. */
+	public var source(get, never):String;
+
+	function get_source():String return binding.document.source;
+
+	/** Strongly-typed bound root value. */
+	public var value(get, never):T;
+
+	function get_value():T return binding.value;
+
+	/** Underlying parsed `std.document.Document`. */
+	public var document(get, never):Document;
+
+	function get_document():Document return binding.document;
+
+	/** Underlying incremental `std.expression.Evaluator`. */
+	public var model(get, never):Evaluator;
+
+	function get_model():Evaluator return binding.model;
+
+	/** Schema contract governing this document. */
+	public var schema(get, never):Schema;
+
+	function get_schema():Schema return binding.schema;
+
+	/** Expression capability context (units and functions). */
+	public var context(get, never):Context;
+
+	function get_context():Context return binding.context;
+
+	/** Look up an authored block by its explicit `#id`. */
+	public function blockById(id:String):Null<Block> return binding.document.byId(id);
+
+	/** Look up a block by explicit `#id`, falling back to its resolved block path. */
+	public function findBlock(idOrPath:String):Null<Block> {
+		final byId = binding.document.byId(idOrPath);
+		if (byId != null) return byId;
+		final pending = binding.document.roots.copy();
+		var cursor = 0;
+		while (cursor < pending.length) {
+			final node = pending[cursor++];
+			if (binding.path(node) == idOrPath) return node;
+			for (child in node.children) pending.push(child);
+		}
+		return null;
+	}
+
+	/** Resolve the reference path for `block` using this binding's path mapping. */
+	public function blockPath(block:Block):String return binding.path(block);
+
+	/** Look up the source block owning a resolved field key, including defaulted fields. */
+	public function owner(key:String):Null<Block> return binding.owner(key);
+
+	/** Replace scalar literals in a single lossless transaction. */
+	public function edit(changes:Array<{field:Field, value:Value}>):Result<HxdDocument<T>, String> {
+		final next = try binding.edit(changes);
+		return Ok(new HxdDocument(next));
+	}
+
+	/** Replace scalar literals with an optional trusted incremental projector. */
+	public function editProjected(changes:Array<{field:Field, value:Value}>,
+			project:Null<Evaluator->Null<T>>):Result<HxdDocument<T>, String> {
+		final next = try binding.editProjected(changes, project);
+		return Ok(new HxdDocument(next));
+	}
+
+	/** Losslessly edit a single literal field by block `#id` (or block path) and field name. */
+	public function editField(blockId:String, fieldName:String, value:Value):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		final field = block.field(fieldName);
+		if (field == null) return Err('Missing field $fieldName on block #$blockId');
+		return edit([{field: field, value: value}]);
+	}
+
+	/** Losslessly insert an unset optional field or replace an existing field's expression. */
+	public function setField(blockId:String, fieldName:String, exprText:String,
+			?replace:String):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		final nextDoc = switch binding.document.setField(block, fieldName, exprText, replace) {
+			case Ok(updated): updated;
+			case Err(problem): return Err(problem.describe(binding.document.source));
+		}
+		final nextBinding = try binding.rebind(nextDoc);
+		return Ok(new HxdDocument(nextBinding));
+	}
+
+	/** Losslessly remove an optional field assignment and rebind. */
+	public function removeField(blockId:String, fieldName:String):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		final field = block.field(fieldName);
+		if (field == null) return Err('Missing field $fieldName on block #$blockId');
+		final nextDoc = switch binding.document.removeField(field) {
+			case Ok(updated): updated;
+			case Err(problem): return Err(problem.describe(binding.document.source));
+		}
+		final nextBinding = try binding.rebind(nextDoc);
+		return Ok(new HxdDocument(nextBinding));
+	}
+
+	/** Apply coordinated structural edits (`Rename`, `Move`, `Insert`, `Delete`) atomically. */
+	public function restructure(changes:Array<StructureEdit>):Result<HxdDocument<T>, String> {
+		final nextBinding = try binding.restructure(changes);
+		return Ok(new HxdDocument(nextBinding));
+	}
+
+	/** Rename a block label atomically via `StructureEdit.Rename`, rewriting all references. */
+	public function renameBlock(blockId:String, newLabel:String, labelIndex:Int = 0):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		return restructure([StructureEdit.Rename(block, labelIndex, newLabel)]);
+	}
+
+	/** Reparent a block atomically via `StructureEdit.Move`, preserving `#id` and internal source. */
+	public function moveBlock(blockId:String, targetParentId:String):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		final targetParent = findBlock(targetParentId);
+		if (targetParent == null) return Err('Unknown target parent block ID #$targetParentId');
+		return restructure([StructureEdit.Move(block, targetParent)]);
+	}
+
+	/** Insert a new child block fragment into `parentBlockId` atomically via `StructureEdit.Insert`. */
+	public function insertBlock(parentBlockId:String, blockSource:String):Result<HxdDocument<T>, String> {
+		final parent = findBlock(parentBlockId);
+		if (parent == null) return Err('Unknown parent block ID #$parentBlockId');
+		return restructure([StructureEdit.Insert(parent, blockSource)]);
+	}
+
+	/**
+	 * Delete a block atomically via `StructureEdit.Delete`.
+	 *
+	 * Rejects root deletion and any deletion that would leave dangling formula or schema-default
+	 * references, leaving this snapshot unchanged.
+	 */
+	public function deleteBlock(blockId:String):Result<HxdDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		return restructure([StructureEdit.Delete(block)]);
+	}
+
+	/** Recheck host capabilities, optionally invalidating keys reading changed external state. */
+	public function refresh(?invalidate:Array<String>):Result<HxdDocument<T>, String> {
+		final nextBinding = try binding.refresh(invalidate);
+		return Ok(new HxdDocument(nextBinding));
+	}
+
+	/** Rebind raw HXD source text using this document's schema, context, path mapping, and decoder. */
+	public function rebindSource(nextSource:String, incremental:Bool = true):Result<HxdDocument<T>, String> {
+		final nextBinding = try binding.rebindSource(nextSource, incremental);
+		return Ok(new HxdDocument(nextBinding));
+	}
+}
