@@ -153,6 +153,13 @@ class CompilerProvider {
 				inputs.push(projectionManifest);
 			}
 		}
+		// Build-graph generated sources (`[[generate]]`), emitted before compilation.
+		for (gen in compilerInputs.generatedSources) {
+			arguments.push("--root=" + gen.sourceRoot);
+			arguments.push("--sources-file=" + gen.manifestPath);
+			inputs.push(gen.manifestPath);
+			inputs.push(gen.outputPath);
+		}
 		// Keep the process command line short on Windows; CompilerArguments already supports
 		// newline-delimited source manifests, as used by the compiler bootstrap.
 		var sourceManifest = output + ".sources.txt";
@@ -383,6 +390,16 @@ class CompilerProvider {
 					arguments.push("--sources-file=" + projManifest);
 					inputs.push(projManifest);
 				}
+			}
+			for (gen in pkg.generators) {
+				var genRoot = context.layout.generatorSourcesRoot(pkg.name, gen.config.name),
+					genManifest = context.layout.generatorManifestPath(pkg.name, gen.config.name),
+					genOutput = context.layout.generatorOutputPath(pkg.name, gen.config.name, gen.config.packageName);
+				arguments.push("--root=" + genRoot);
+				arguments.push("--dependency-root=" + genRoot);
+				arguments.push("--sources-file=" + genManifest);
+				inputs.push(genManifest);
+				inputs.push(genOutput);
 			}
 			for (src in pkg.sources) {
 				sourcePaths.push(src);

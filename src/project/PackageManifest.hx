@@ -331,6 +331,33 @@ class LintManifest {
 }
 
 /**
+ * A Tier-1 build-graph source generator entry declared as `[[generate]]` in `haxeon.toml`:
+ *
+ *   [[generate]]
+ *   kind = "hxd-schema"
+ *   input = "schemas/parametric.schema.hxd"
+ *   package = "cadkit.parametric"
+ *   name = "ParametricHxdGenerated"
+ */
+class GenerateManifest {
+	public static final KINDS = ["hxd-schema"];
+
+	public final kind:String;
+	public final input:String;
+	public final packageName:String;
+	public final name:String;
+	public final prefix:Null<String>;
+
+	public function new(kind:String, input:String, packageName:String, name:String, ?prefix:String) {
+		this.kind = kind;
+		this.input = input;
+		this.packageName = packageName;
+		this.name = name;
+		this.prefix = prefix;
+	}
+}
+
+/**
  * Parsed package metadata, from a project's haxeon.toml (legacy haxeon.json files can be converted via `haxeon migrate`,
  * docs/reference/MANIFEST.md). Paths remain package-relative until acquisition.
  */
@@ -434,6 +461,9 @@ class PackageManifest {
 	/** The `[lint]` section, or null when the manifest leaves lint configuration to defaults. */
 	public final lint:Null<LintManifest>;
 
+	/** Build-graph source generators declared via `[[generate]]`. */
+	public final generators:Array<GenerateManifest>;
+
 	function new(version:Int, packageName:String, entry:Null<String>, legacySources:Array<String>,
 			sourceRoots:Array<String>,
 			unscopedSourceRoots:Array<String>, scopeSourceRoots:Bool, rootPackage:Null<String>, workspace:Array<String>,
@@ -445,7 +475,8 @@ class PackageManifest {
 			?app:AppManifest, ?packageVersion:String, ?publish:PublishManifest,
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
 			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
-			?closureParameters:ClosureParameters, ?compat:Array<String>, ?lint:LintManifest) {
+			?closureParameters:ClosureParameters, ?compat:Array<String>, ?lint:LintManifest,
+			?generators:Array<GenerateManifest>) {
 		this.version = version;
 		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
@@ -478,6 +509,7 @@ class PackageManifest {
 		this.publish = publish == null ? new PublishManifest(true) : publish;
 		this.patches = patches == null ? [] : patches;
 		this.lint = lint;
+		this.generators = generators == null ? [] : generators.copy();
 	}
 
 	/**
@@ -491,7 +523,7 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint, generators);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
@@ -499,7 +531,7 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings, closureParameters, compat, lint);
+			documentationRequired, warnings, closureParameters, compat, lint, generators);
 
 	/** This manifest with Haxe 4 compatibility (`compat = ["haxe"]`, ADR 0047) enabled or disabled. */
 	public function withCompatHaxe(enabled:Bool):PackageManifest {
@@ -510,7 +542,7 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility,
 			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint, generators);
 	}
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
@@ -583,6 +615,7 @@ class PackageManifest {
 		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
 		"dependencies", "patch", "native",
 		"ffi",
+		"generate",
 		"format", "lint", "compatibility", "publish", "instrument", "shaderVariants"
 	];
 
@@ -725,7 +758,59 @@ class PackageManifest {
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
-			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path));
+			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path),
+			parseGenerators(raw, path));
+	}
+
+	static function parseGenerators(raw:ManifestObject, path:String):Array<GenerateManifest> {
+		var entries = raw.optionalArray("generate");
+		if (entries == null)
+			return [];
+		var result:Array<GenerateManifest> = [];
+		var seenNames = new Map<String, Bool>();
+		var seenOutputs = new Map<String, Bool>();
+		for (index in 0...entries.length) {
+			var context = '$path generate[$index]';
+			var table = ManifestObject.tryOf(entries[index], context);
+			if (table == null)
+				throw new UsageError('$context must be a table');
+			for (key in table.keys())
+				if (key != "kind" && key != "input" && key != "package" && key != "name" && key != "prefix")
+					throw new UsageError('$context has unknown setting "$key" (known: kind, input, package, name, prefix)');
+			var kind = try table.requiredString("kind") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (GenerateManifest.KINDS.indexOf(kind) < 0)
+				throw new UsageError('$context "kind" must be one of '
+					+ [for (k in GenerateManifest.KINDS) '"$k"'].join(", ") + ', not "$kind"');
+			var input = try table.requiredString("input") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			var pkg = try table.requiredString("package") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (!isDottedPackagePath(pkg))
+				throw new UsageError('$context "package" must be a valid dotted Haxe package path, not "$pkg"');
+			var name = try table.requiredString("name") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (!~/^[A-Z][A-Za-z0-9_]*$/.match(name))
+				throw new UsageError('$context "name" must be a valid uppercase Haxe type name, not "$name"');
+			var prefix = try table.optionalNullableString("prefix") catch (error:InternalError) {
+				throw new UsageError(error.message);
+			};
+			if (prefix != null && !~/^[A-Z][A-Za-z0-9_]*$/.match(prefix))
+				throw new UsageError('$context "prefix" must be a valid uppercase Haxe identifier prefix, not "$prefix"');
+			if (seenNames.exists(name))
+				throw new UsageError('$path "generate" declares duplicate generator name "$name"');
+			seenNames.set(name, true);
+			var fullOutput = pkg + "." + name;
+			if (seenOutputs.exists(fullOutput))
+				throw new UsageError('$path "generate" declares duplicate target module "$fullOutput"');
+			seenOutputs.set(fullOutput, true);
+			result.push(new GenerateManifest(kind, input, pkg, name, prefix));
+		}
+		return result;
 	}
 
 	/** Parses and validates only the `[lint]` section of a manifest file, or returns null when absent. */

@@ -113,6 +113,27 @@ class TargetLayout {
 			"lib" + safeFfiName(name) + environment.toolchain.sharedLibrarySuffix
 		]);
 
+	public function generatorRoot(packageName:String, name:String):String
+		return Path.join([
+			environment.buildRoot,
+			targetDirectory(),
+			"generators",
+			safeFfiName(packageName),
+			safeFfiName(name)
+		]);
+
+	public function generatorSourcesRoot(packageName:String, name:String):String
+		return Path.join([generatorRoot(packageName, name), "src"]);
+
+	public function generatorManifestPath(packageName:String, name:String):String
+		return Path.join([generatorRoot(packageName, name), "generated.sources"]);
+
+	public function generatorOutputPath(packageName:String, name:String, packagePath:String):String {
+		var segments = [generatorSourcesRoot(packageName, name)].concat(packagePath.split("."));
+		segments.push(name + ".hx");
+		return Path.join(segments);
+	}
+
 	public function targetDirectory():String
 		return directoryFor(environment.target);
 

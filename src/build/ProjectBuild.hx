@@ -10,6 +10,7 @@ import build.execution.ExecutionAction;
 import build.execution.ExecutionBackend.ExecutionBackendFactory;
 import build.execution.ExecutionPlan;
 import build.native.NativeCache;
+import build.provider.GeneratorProvider;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
 import compiler.driver.ReportStyle;
@@ -255,9 +256,10 @@ class ProjectBuild {
 		for (action in plan.actions)
 			switch action.action {
 				case Compiler(_, _, _, _, _):
-					var dependencies = action.dependencies.filter(ShaderProvider.owns);
+					var dependencies = action.dependencies.filter(id -> ShaderProvider.owns(id)
+						|| GeneratorProvider.owns(id));
 					actions.push(action.with({dependencies: dependencies, fingerprintDependencies: false}));
-				case Process(_, _, _, _) if (ShaderProvider.owns(action.id)):
+				case Process(_, _, _, _) if (ShaderProvider.owns(action.id) || GeneratorProvider.owns(action.id)):
 					actions.push(action);
 				case Process(_, _, _, _):
 			}

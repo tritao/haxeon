@@ -1,0 +1,709 @@
+package build.generator;
+
+import compiler.core.UsageError;
+import haxe.Json;
+import haxe.io.Bytes;
+
+private typedef ParsedField = {
+	final name:String;
+	final type:String;
+	final required:Bool;
+	final hasDefault:Bool;
+}
+
+private typedef ParsedBlock = {
+	final kind:String;
+	final labels:Null<Int>;
+	final children:Array<String>;
+	final fields:Array<ParsedField>;
+}
+
+private typedef ParsedSchema = {
+	final root:String;
+	final blocks:Array<ParsedBlock>;
+	final byKind:Map<String, ParsedBlock>;
+}
+
+private enum HxdExpr {
+	Decimal(spelling:String, suffix:String);
+	Text(value:String);
+	Boolean(value:Bool);
+	Nil;
+	Path(parts:Array<String>);
+	Items(values:Array<HxdExpr>);
+	Record(fields:Map<String, HxdExpr>);
+	Call(name:String, arguments:Array<HxdExpr>);
+	Negative(operand:HxdExpr);
+	Binary(op:String, left:HxdExpr, right:HxdExpr);
+}
+
+private typedef RawBlock = {
+	final start:Int;
+	final kind:String;
+	final labels:Array<String>;
+	final id:Null<String>;
+	final fields:Array<{name:String, expression:HxdExpr}>;
+	final children:Array<RawBlock>;
+}
+
+/**
+ * Generates strict-null-safe Haxeon typed structs and schema/binding entrypoints from an `.schema.hxd` contract.
+ */
+class HxdSchemaGenerator {
+	static final RESERVED_IDENTIFIERS:Map<String, Bool> = [
+		"abstract" => true, "break" => true, "case" => true, "cast" => true, "catch" => true, "class" => true,
+		"continue" => true, "default" => true, "do" => true, "dynamic" => true, "else" => true, "enum" => true,
+		"extends" => true, "extern" => true, "false" => true, "final" => true, "for" => true, "function" => true,
+		"if" => true, "implements" => true, "import" => true, "in" => true, "inline" => true, "interface" => true,
+		"internal" => true, "macro" => true, "new" => true, "null" => true, "operator" => true, "overload" => true,
+		"override" => true, "package" => true, "private" => true, "public" => true, "return" => true, "static" => true,
+		"struct" => true, "super" => true, "switch" => true, "this" => true, "throw" => true, "true" => true,
+		"try" => true, "typedef" => true, "untyped" => true, "using" => true, "var" => true, "while" => true
+	];
+
+	/** Parse `schemaSource` and emit a deterministic, strict-null-safe `.hx` module. */
+	public static function generate(schemaSource:String, sourceLabel:String, packageName:String, className:String,
+			?prefix:String):String {
+		var parsed = parseSchema(schemaSource, sourceLabel);
+		var structNames = new Map<String, String>();
+		var usedStructNames = new Map<String, String>();
+		var rootPascal = pascalCase(parsed.root);
+		for (block in parsed.blocks) {
+			var structName = if (prefix != null) {
+				prefix + pascalCase(block.kind);
+			} else if (block.kind == parsed.root) {
+				"Hxd" + rootPascal;
+			} else {
+				"Hxd" + rootPascal + pascalCase(block.kind);
+			};
+			if (structName == className)
+				throw new UsageError('$sourceLabel: generated struct "$structName" for block "${block.kind}" collides with generated class "$className"; choose a different "name" or "prefix"');
+			var priorKind = usedStructNames.get(structName);
+			if (priorKind != null)
+				throw new UsageError('$sourceLabel: block kinds "$priorKind" and "${block.kind}" both map to struct "$structName"');
+			usedStructNames.set(structName, block.kind);
+			structNames.set(block.kind, structName);
+		}
+
+		// Order structs bottom-up (children before parents) deterministically, tolerating recursive block graphs.
+		var orderedBlocks:Array<ParsedBlock> = [];
+		var visited = new Map<String, Bool>();
+		function visit(kind:String):Void {
+			if (visited.exists(kind))
+				return;
+			visited.set(kind, true);
+			var block = parsed.byKind.get(kind);
+			if (block == null)
+				return;
+			for (childKind in block.children)
+				visit(childKind);
+			orderedBlocks.push(block);
+		}
+		visit(parsed.root);
+		for (block in parsed.blocks)
+			visit(block.kind);
+
+		var needsQuantity = false;
+		var needsJsonValue = false;
+		function mapBaseType(schemaType:String):String {
+			if (StringTools.startsWith(schemaType, "List<") && StringTools.endsWith(schemaType, ">"))
+				return "Array<" + mapBaseType(schemaType.substr(5, schemaType.length - 6)) + ">";
+			if (StringTools.startsWith(schemaType, "Null<") && StringTools.endsWith(schemaType, ">")) {
+				var inner = mapBaseType(schemaType.substr(5, schemaType.length - 6));
+				return StringTools.startsWith(inner, "Null<") ? inner : 'Null<$inner>';
+			}
+			return switch schemaType {
+				case "String": "String";
+				case "Bool": "Bool";
+				case "Int": "Int";
+				case "Float": "Float";
+				case "Any", "Record":
+					needsJsonValue = true;
+					"JsonValue";
+				default:
+					if (StringTools.startsWith(schemaType, "quantity:") && schemaType.length > 9) {
+						needsQuantity = true;
+						"Quantity";
+					} else
+						throw new UsageError('$sourceLabel: unsupported HXD schema type "$schemaType"');
+			};
+		}
+
+		var structLines:Array<String> = [];
+		for (block in orderedBlocks) {
+			var structName = structNames.get(block.kind);
+			if (structName == null)
+				continue;
+			structLines.push('struct $structName {');
+			structLines.push('\tpublic final header:BlockHeader;');
+			for (field in block.fields) {
+				var fieldType = mapBaseType(field.type);
+				if (!field.required && !field.hasDefault && !StringTools.startsWith(fieldType, "Null<"))
+					fieldType = 'Null<$fieldType>';
+				structLines.push('\tpublic final ${field.name}:$fieldType;');
+			}
+			for (childKind in block.children) {
+				var childStruct = structNames.get(childKind);
+				structLines.push('\tpublic final $childKind:Array<$childStruct>;');
+			}
+			structLines.push("}");
+			structLines.push("");
+		}
+
+		var rootStruct = structNames.get(parsed.root);
+		var imports = [
+			"std.document.Block",
+			"std.expression.Context",
+			"std.schema.Binding",
+			"std.schema.BlockHeader",
+			"std.schema.Hxd",
+			"std.schema.HxdDocument",
+			"std.schema.HxdPath",
+			"std.schema.HxdSession",
+			"std.schema.Schema"
+		];
+		if (needsJsonValue)
+			imports.push("std.json.JsonValue");
+		if (needsQuantity)
+			imports.push("std.schema.Quantity");
+		imports.sort(Reflect.compare);
+
+		var out:Array<String> = [];
+		out.push('// Generated by haxeon (hxd-schema) from $sourceLabel. Do not edit.');
+		out.push('package $packageName;');
+		out.push("");
+		for (imp in imports)
+			out.push('import $imp;');
+		out.push("");
+		for (line in structLines)
+			out.push(line);
+
+		out.push('class $className {');
+		out.push('\tpublic static inline var SCHEMA_SOURCE:String = ${escapeStringLiteral(schemaSource)};');
+		out.push("");
+		out.push("\tstatic var cachedSchema:Null<Schema> = null;");
+		out.push("");
+		out.push("\t/** Raw embedded HXD schema source. */");
+		out.push("\tpublic static function source():String return SCHEMA_SOURCE;");
+		out.push("");
+		out.push("\t/** Parse and return the cached `std.schema.Schema`. */");
+		out.push("\tpublic static function schema():Result<Schema, String> {");
+		out.push("\t\tfinal existing = cachedSchema;");
+		out.push("\t\tif (existing != null) return Ok(existing);");
+		out.push("\t\treturn switch Schema.parse(SCHEMA_SOURCE) {");
+		out.push("\t\t\tcase Ok(parsed):");
+		out.push("\t\t\t\tcachedSchema = parsed;");
+		out.push("\t\t\t\tOk(parsed);");
+		out.push("\t\t\tcase Err(error):");
+		out.push("\t\t\t\tErr(error);");
+		out.push("\t\t};");
+		out.push("\t}");
+		out.push("");
+		out.push('\t/** Bind an HXD document source to a typed `Binding<$rootStruct>` snapshot. */');
+		out.push('\tpublic static function bind(source:String, context:Context,');
+		out.push('\t\t\t?path:Block->String):Result<Binding<$rootStruct>, String> {');
+		out.push("\t\tfinal contract = try schema();");
+		out.push('\t\treturn Hxd.bind<$rootStruct>(source, contract, context, path ?? HxdPath.blockPath);');
+		out.push("\t}");
+		out.push("");
+		out.push('\t/** Open an HXD document source as a typed `HxdDocument<$rootStruct>`. */');
+		out.push('\tpublic static function open(source:String, context:Context,');
+		out.push('\t\t\t?path:Block->String):Result<HxdDocument<$rootStruct>, String> {');
+		out.push("\t\tfinal bound = try bind(source, context, path);");
+		out.push("\t\treturn Ok(new HxdDocument(bound));");
+		out.push("\t}");
+		out.push("");
+		out.push('\t/** Open an HXD document source as a typed interactive `HxdSession<$rootStruct>`. */');
+		out.push('\tpublic static function openSession(source:String, context:Context, ?path:Block->String,');
+		out.push('\t\t\t?filePath:String, ?hooks:HxdSessionHooks<$rootStruct>,');
+		out.push('\t\t\tmaxHistory:Int = 256):Result<HxdSession<$rootStruct>, String> {');
+		out.push("\t\tfinal doc = try open(source, context, path);");
+		out.push("\t\treturn Ok(new HxdSession(doc, filePath, hooks, maxHistory));");
+		out.push("\t}");
+		out.push("}");
+		out.push("");
+		return out.join("\n");
+	}
+
+	static function parseSchema(source:String, label:String):ParsedSchema {
+		var roots = new HxdParser(source, label).parseDocument();
+		if (roots.length != 1 || roots[0].kind != "schema" || roots[0].labels.length != 1)
+			throw new UsageError('$label: expected a single labeled schema "<root>" block');
+		var top = roots[0];
+		if (top.fields.length > 0)
+			throw new UsageError('$label: unexpected field "${top.fields[0].name}" on schema block');
+		var rootKind = top.labels[0];
+		var blocks:Array<ParsedBlock> = [];
+		var byKind = new Map<String, ParsedBlock>();
+
+		for (node in top.children) {
+			if (node.kind != "block" || node.labels.length != 1)
+				throw new UsageError('$label: expected block "<kind>" inside schema');
+			var kind = node.labels[0];
+			if (!isValidIdentifier(kind))
+				throw new UsageError('$label: block kind "$kind" is not a valid HXD identifier');
+			if (byKind.exists(kind))
+				throw new UsageError('$label: duplicate block rule "$kind"');
+			for (field in node.fields)
+				if (field.name != "labels" && field.name != "children")
+					throw new UsageError('$label: unknown field "${field.name}" on block "$kind"');
+
+			var labels:Null<Int> = null;
+			var labelsField = findField(node, "labels");
+			if (labelsField != null) {
+				switch labelsField.expression {
+					case Decimal(text, ""):
+						var parsedInt = parseNonNegativeInt(text);
+						if (parsedInt == null)
+							throw new UsageError('$label: invalid label count "$text" on block "$kind"');
+						labels = parsedInt;
+					default:
+						throw new UsageError('$label: expected nonnegative integer label count on block "$kind"');
+				}
+			}
+
+			var children:Array<String> = [];
+			var seenChildren = new Map<String, Bool>();
+			var childrenField = findField(node, "children");
+			if (childrenField != null) {
+				switch childrenField.expression {
+					case Items(items):
+						for (item in items)
+							switch item {
+								case Text(child):
+									if (!isValidHaxeFieldName(child))
+										throw new UsageError('$label: child block kind "$child" in "$kind" cannot be bound as a struct field');
+									if (child == "header")
+										throw new UsageError('$label: child block kind "header" in "$kind" conflicts with reserved BlockHeader field');
+									if (seenChildren.exists(child))
+										throw new UsageError('$label: duplicate child kind "$child" on block "$kind"');
+									seenChildren.set(child, true);
+									children.push(child);
+								default:
+									throw new UsageError('$label: child kind must be a string literal in block "$kind"');
+							}
+					default:
+						throw new UsageError('$label: expected literal child list on block "$kind"');
+				}
+			}
+
+			var fields:Array<ParsedField> = [];
+			var seenFields = new Map<String, Bool>();
+			for (attr in node.children) {
+				if (attr.kind != "field" || attr.labels.length != 1)
+					throw new UsageError('$label: expected field "<name>" inside block "$kind"');
+				if (attr.children.length > 0)
+					throw new UsageError('$label: field "${attr.labels[0]}" in block "$kind" cannot contain child blocks');
+				var fieldName = attr.labels[0];
+				if (!isValidHaxeFieldName(fieldName))
+					throw new UsageError('$label: field "$kind.$fieldName" cannot be bound as a Haxe struct field');
+				if (fieldName == "header")
+					throw new UsageError('$label: field "$kind.header" conflicts with reserved BlockHeader field');
+				if (seenFields.exists(fieldName))
+					throw new UsageError('$label: duplicate field rule "$kind.$fieldName"');
+				if (seenChildren.exists(fieldName))
+					throw new UsageError('$label: field "$kind.$fieldName" collides with child block kind "$fieldName"');
+				for (metaField in attr.fields)
+					if (metaField.name != "type" && metaField.name != "required" && metaField.name != "default")
+						throw new UsageError('$label: unknown attribute "${metaField.name}" on field "$kind.$fieldName"');
+
+				var typeField = findField(attr, "type");
+				var fieldType = switch (typeField == null ? null : typeField.expression) {
+					case Text(text): text;
+					default: throw new UsageError('$label: missing literal type for "$kind.$fieldName"');
+				};
+				if (!knownType(fieldType, 0))
+					throw new UsageError('$label: unknown type "$fieldType" on field "$kind.$fieldName"');
+
+				var defaultField = findField(attr, "default");
+				var hasDefault = defaultField != null;
+				var requiredField = findField(attr, "required");
+				var required = switch (requiredField == null ? null : requiredField.expression) {
+					case null: !hasDefault;
+					case Boolean(flag): flag;
+					default: throw new UsageError('$label: expected literal boolean for required on "$kind.$fieldName"');
+				};
+				if (required && hasDefault)
+					throw new UsageError('$label: required field "$kind.$fieldName" cannot also declare a default');
+
+				seenFields.set(fieldName, true);
+				fields.push({
+					name: fieldName,
+					type: fieldType,
+					required: required,
+					hasDefault: hasDefault
+				});
+			}
+
+			var parsedBlock:ParsedBlock = {
+				kind: kind,
+				labels: labels,
+				children: children,
+				fields: fields
+			};
+			blocks.push(parsedBlock);
+			byKind.set(kind, parsedBlock);
+		}
+
+		if (!byKind.exists(rootKind))
+			throw new UsageError('$label: missing root block rule "$rootKind"');
+		for (block in blocks)
+			for (child in block.children)
+				if (!byKind.exists(child))
+					throw new UsageError('$label: unknown child block rule "$child" referenced by "${block.kind}"');
+
+		return {root: rootKind, blocks: blocks, byKind: byKind};
+	}
+
+	static function findField(block:RawBlock, name:String):Null<{name:String, expression:HxdExpr}> {
+		for (field in block.fields)
+			if (field.name == name)
+				return field;
+		return null;
+	}
+
+	static function knownType(type:String, depth:Int):Bool {
+		if (depth >= 64)
+			return false;
+		if ((StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<"))
+			&& StringTools.endsWith(type, ">"))
+			return knownType(type.substr(5, type.length - 6), depth + 1);
+		return switch type {
+			case "String", "Bool", "Float", "Int", "Any", "Record": true;
+			default: StringTools.startsWith(type, "quantity:") && type.length > 9;
+		};
+	}
+
+	static function parseNonNegativeInt(text:String):Null<Int> {
+		if (text.length == 0)
+			return null;
+		for (i in 0...text.length) {
+			var c = text.charCodeAt(i);
+			if (c == null || c < 48 || c > 57)
+				return null;
+		}
+		var value = Std.parseInt(text);
+		return value != null && value >= 0 ? value : null;
+	}
+
+	static function isValidIdentifier(name:String):Bool {
+		if (name.length == 0)
+			return false;
+		var first = name.charCodeAt(0);
+		if (first == null || !(first == 95 || (first >= 65 && first <= 90) || (first >= 97 && first <= 122)))
+			return false;
+		for (i in 1...name.length) {
+			var c = name.charCodeAt(i);
+			if (c == null
+				|| !(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)))
+				return false;
+		}
+		return true;
+	}
+
+	static function isValidHaxeFieldName(name:String):Bool
+		return isValidIdentifier(name) && !RESERVED_IDENTIFIERS.exists(name);
+
+	static function pascalCase(ident:String):String {
+		var parts = ident.split("_");
+		var out = new StringBuf();
+		for (part in parts) {
+			if (part.length == 0)
+				continue;
+			out.add(part.charAt(0).toUpperCase());
+			if (part.length > 1)
+				out.add(part.substr(1));
+		}
+		var result = out.toString();
+		return result.length == 0 ? "Block" : result;
+	}
+
+	static function escapeStringLiteral(text:String):String {
+		var out = new StringBuf();
+		out.addChar('"'.code);
+		for (i in 0...text.length) {
+			var c = text.charCodeAt(i);
+			if (c == null)
+				continue;
+			switch c {
+				case 34: out.add('\\"');
+				case 92: out.add("\\\\");
+				case 10: out.add("\\n");
+				case 13: out.add("\\r");
+				case 9: out.add("\\t");
+				default:
+					if (c < 0x20) {
+						out.add("\\x");
+						out.add(StringTools.hex(c, 2).toLowerCase());
+					} else
+						out.addChar(c);
+			}
+		}
+		out.addChar('"'.code);
+		return out.toString();
+	}
+}
+
+/** Exact HXD document parser matching `packages/document/src/Parser.hx`. */
+private class HxdParser {
+	final bytes:Bytes;
+	final label:String;
+	final ids:Map<String, Bool> = [];
+	var pos = 0;
+	var last = 0;
+
+	public function new(source:String, label:String) {
+		this.bytes = Bytes.ofString(source);
+		this.label = label;
+	}
+
+	function fail(message:String):Dynamic
+		throw new UsageError('$label: byte $pos: $message');
+
+	inline function at(i:Int):Int
+		return i < bytes.length ? bytes.get(i) : -1;
+
+	inline function peek():Int
+		return at(pos);
+
+	inline function slice(start:Int):String
+		return bytes.getString(start, pos - start);
+
+	static inline function digit(c:Int):Bool
+		return c >= 48 && c <= 57;
+
+	static inline function letter(c:Int):Bool
+		return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+
+	function skip():Void {
+		last = pos;
+		while (true) {
+			var c = peek();
+			if (c == 32 || c == 9 || c == 10 || c == 13)
+				pos++;
+			else if (c == "/".code && at(pos + 1) == "/".code) {
+				while (peek() >= 0 && peek() != 10 && peek() != 13)
+					pos++;
+			} else if (c == "/".code && at(pos + 1) == "*".code) {
+				pos += 2;
+				while (peek() != "*".code || at(pos + 1) != "/".code) {
+					if (peek() < 0)
+						fail("Unclosed comment");
+					pos++;
+				}
+				pos += 2;
+			} else
+				break;
+		}
+	}
+
+	function take(c:Int):Bool {
+		if (peek() != c)
+			return false;
+		pos++;
+		skip();
+		return true;
+	}
+
+	function require(token:Int):Void {
+		if (!take(token))
+			fail('Expected ${String.fromCharCode(token)}');
+	}
+
+	function name():String {
+		if (!letter(peek()))
+			fail("Expected identifier");
+		var start = pos;
+		while (letter(peek()) || digit(peek()))
+			pos++;
+		var value = slice(start);
+		skip();
+		return value;
+	}
+
+	function quoted():String {
+		var start = pos++;
+		while (peek() != 34) {
+			if (peek() == 92)
+				pos++;
+			if (peek() < 0)
+				fail("Unclosed string");
+			pos++;
+		}
+		pos++;
+		var raw = slice(start);
+		var decoded:Dynamic;
+		try {
+			decoded = Json.parse(raw);
+		} catch (_:haxe.Exception) {
+			fail("Invalid string");
+			return "";
+		}
+		if (!(decoded is String))
+			fail("Invalid string");
+		skip();
+		return cast decoded;
+	}
+
+	public function parseDocument():Array<RawBlock> {
+		var roots:Array<RawBlock> = [];
+		skip();
+		if (peek() < 0)
+			fail("Empty HXD document");
+		do {
+			var start = pos;
+			roots.push(block(start, name(), 0));
+		} while (peek() >= 0);
+		return roots;
+	}
+
+	function block(offset:Int, kind:String, depth:Int):RawBlock {
+		if (depth >= 64)
+			fail("Block nesting limit");
+		var labels:Array<String> = [];
+		while (peek() == 34)
+			labels.push(quoted());
+		var id:Null<String> = null;
+		if (peek() == "#".code) {
+			var start = ++pos;
+			while (digit(peek()) || (peek() >= 97 && peek() <= 102))
+				pos++;
+			if (pos == start || pos - start > 16)
+				fail("Invalid block ID");
+			id = slice(start);
+			if (ids.exists(id))
+				fail("Duplicate block ID");
+			ids.set(id, true);
+			skip();
+		}
+		require("{".code);
+		var seen:Map<String, Bool> = [];
+		var fields:Array<{name:String, expression:HxdExpr}> = [];
+		var children:Array<RawBlock> = [];
+		while (!take("}".code)) {
+			var keyStart = pos;
+			var key = name();
+			if (take("=".code)) {
+				if (seen.exists(key))
+					fail('Duplicate field $key');
+				seen.set(key, true);
+				var value = expression(0, 0);
+				if (pos == last && letter(peek()))
+					fail("Expected separator after expression");
+				fields.push({name: key, expression: value});
+			} else
+				children.push(block(keyStart, key, depth + 1));
+		}
+		return {
+			start: offset,
+			kind: kind,
+			labels: labels,
+			id: id,
+			fields: fields,
+			children: children
+		};
+	}
+
+	static function precedence(c:Int):Int {
+		if (c == "+".code || c == "-".code)
+			return 1;
+		if (c == "*".code || c == "/".code)
+			return 2;
+		return 0;
+	}
+
+	function expression(minimum:Int, depth:Int):HxdExpr {
+		if (depth >= 64)
+			fail("Expression nesting limit");
+		var left = primary(depth);
+		while (precedence(peek()) > minimum) {
+			var p = precedence(peek());
+			var op = bytes.getString(pos, 1);
+			pos++;
+			skip();
+			left = Binary(op, left, expression(p, depth + 1));
+		}
+		return left;
+	}
+
+	function argumentsUntil(close:Int, depth:Int):Array<HxdExpr> {
+		var values:Array<HxdExpr> = [];
+		if (!take(close)) {
+			do {
+				values.push(expression(0, depth + 1));
+			} while (take(",".code));
+			require(close);
+		}
+		return values;
+	}
+
+	function primary(depth:Int):HxdExpr {
+		if (peek() == 34)
+			return Text(quoted());
+		if (take("-".code))
+			return Negative(expression(2, depth + 1));
+		if (take("(".code)) {
+			var value = expression(0, depth + 1);
+			require(")".code);
+			return value;
+		}
+		if (take("[".code))
+			return Items(argumentsUntil("]".code, depth));
+		if (take("{".code)) {
+			var entries:Map<String, HxdExpr> = [];
+			if (!take("}".code)) {
+				do {
+					var key = name();
+					if (entries.exists(key))
+						fail('Duplicate record key $key');
+					require("=".code);
+					entries.set(key, expression(0, depth + 1));
+				} while (take(",".code));
+				require("}".code);
+			}
+			return Record(entries);
+		}
+		if (digit(peek())) {
+			var start = pos;
+			while (digit(peek()))
+				pos++;
+			if (peek() == ".".code) {
+				pos++;
+				if (!digit(peek()))
+					fail("Expected decimal digits");
+				while (digit(peek()))
+					pos++;
+			}
+			if (peek() == "e".code || peek() == "E".code) {
+				var following = at(pos + 1);
+				if (digit(following) || following == "+".code || following == "-".code) {
+					pos++;
+					if (!digit(peek()))
+						pos++;
+					if (!digit(peek()))
+						fail("Expected exponent digits");
+					while (digit(peek()))
+						pos++;
+				}
+			}
+			var spelling = slice(start);
+			if (letter(peek()))
+				return Decimal(spelling, name());
+			skip();
+			return Decimal(spelling, "");
+		}
+		var key = name();
+		return switch key {
+			case "true": Boolean(true);
+			case "false": Boolean(false);
+			case "null": Nil;
+			default:
+				if (take("(".code))
+					return Call(key, argumentsUntil(")".code, depth));
+				var path = [key];
+				while (take(".".code))
+					path.push(name());
+				Path(path);
+		};
+	}
+}

@@ -1,7 +1,13 @@
 package project;
 
 import project.FfiManifest.ResolvedFfiImport;
+import project.PackageManifest.GenerateManifest;
 import project.sources.PackageSource;
+
+typedef ResolvedGenerator = {
+	final config:GenerateManifest;
+	final inputPath:String;
+}
 
 /** Paths in a resolved package have already been canonicalized. */
 class ResolvedPackage {
@@ -24,6 +30,7 @@ class ResolvedPackage {
 	public final ffiInterfaces:Array<String>;
 	public final ffiProjections:Array<String>;
 	public final ffiImports:Array<ResolvedFfiImport>;
+	public final generators:Array<ResolvedGenerator>;
 
 	public function new(name:String, root:String, manifest:PackageManifest, manifestPath:String,
 			sourceRoots:Array<String>,
@@ -31,7 +38,8 @@ class ResolvedPackage {
 			sources:Array<String>, dependencies:Array<String>, nativeSources:Array<String>, includeDirs:Array<String>,
 			nativeCMakeInputs:Array<String>,
 			ffiInterfaces:Array<String>, ffiProjections:Array<String>, ?ffiImports:Array<ResolvedFfiImport>,
-			?source:PackageSource, ?nativeCargoManifest:String, ?nativeCargoInputs:Array<String>) {
+			?source:PackageSource, ?nativeCargoManifest:String, ?nativeCargoInputs:Array<String>,
+			?generators:Array<ResolvedGenerator>) {
 		this.id = manifest.packageId;
 		this.name = name;
 		this.root = root;
@@ -50,5 +58,6 @@ class ResolvedPackage {
 		this.ffiInterfaces = ffiInterfaces.copy();
 		this.ffiProjections = ffiProjections.copy();
 		this.ffiImports = ffiImports == null ? [] : ffiImports.copy();
+		this.generators = generators == null ? [] : generators.copy();
 	}
 }

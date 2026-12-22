@@ -6,6 +6,7 @@ import compiler.core.UsageError;
 import haxe.io.Path;
 import project.FfiManifest.FfiImportManifest;
 import project.FfiManifest.ResolvedFfiImport;
+import project.ResolvedPackage.ResolvedGenerator;
 import project.PackageLockfile.PackageLockEntry;
 import project.sources.AcquiredSource;
 import project.sources.PackageSourceCodec;
@@ -157,6 +158,12 @@ class PackageResolver {
 					[for (ffiImport in ffiImports) ffiImport.interfaceName()]);
 			}
 			ffiImports.sort((left, right) -> Reflect.compare(left.config.name, right.config.name));
+			var generators:Array<ResolvedGenerator> = [];
+			for (gen in manifest.generators) {
+				var inputPath = resolveFiles(resolvedRoot, [gen.input], manifest.packageName, "generator input")[0];
+				generators.push({config: gen, inputPath: inputPath});
+			}
+			generators.sort((left, right) -> Reflect.compare(left.config.name, right.config.name));
 
 			var dependencyNames = [for (name in manifest.dependencies.keys()) name];
 			dependencyNames.sort(Reflect.compare);
@@ -234,7 +241,7 @@ class PackageResolver {
 				sourceRoots,
 				unscopedSourceRoots, sources,
 				resolvedDependencies, nativeSources, includeDirs, nativeCMakeInputs, ffiInterfaces, ffiProjections,
-				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs);
+				ffiImports, acquired.source, nativeCargoManifest, nativeCargoInputs, generators);
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.

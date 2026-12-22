@@ -152,6 +152,9 @@ class BuildSystemMain {
 		testWorkspaceManifestToml();
 		testWorkspaceUnitCanonicalOrdering();
 		testWorkspaceSharedCMakePrefixPathScope();
+		testGenerateManifestValidation();
+		testHxdSchemaGeneratorCodegen();
+		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
 	}
 
@@ -3393,6 +3396,189 @@ class BuildSystemMain {
 				case project.sources.PackageSource.Git(_, revision): revision == fooEntry.resolvedRevision;
 				case _: false;
 			}, "lockfiles should round-trip immutable Git revisions and dependency edges");
+	}
+
+	static function testGenerateManifestValidation():Void {
+		var valid = PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/part.schema.hxd"\npackage = "cad.parametric"\nname = "PartHxdGenerated"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/bim.schema.hxd"\npackage = "cad.bim"\nname = "BimHxdGenerated"\nprefix = "Hxd"\n');
+		expect(valid.generators.length == 2, "manifest must parse both [[generate]] entries");
+		expect(valid.generators[0].kind == "hxd-schema"
+			&& valid.generators[0].input == "schemas/part.schema.hxd"
+			&& valid.generators[0].packageName == "cad.parametric"
+			&& valid.generators[0].name == "PartHxdGenerated"
+			&& valid.generators[0].prefix == null,
+			"first [[generate]] entry must preserve kind, input, package, name, and null prefix");
+		expect(valid.generators[1].prefix == "Hxd", "optional prefix must be preserved");
+
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "unknown"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\n'),
+			"unsupported generator kind must fail validation");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "BadPkg"\nname = "Gen"\n'),
+			"invalid package path in [[generate]] must fail validation");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "lowercase"\n'),
+			"lowercase class name in [[generate]] must fail validation");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nextra = true\n'),
+			"unknown setting in [[generate]] must fail validation");
+		expectThrows(() -> PackageManifest.parse("haxeon.toml",
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\n[[generate]]\nkind = "hxd-schema"\ninput = "b.hxd"\npackage = "cad.sub"\nname = "Gen"\n'),
+			"duplicate generator name within one package must fail validation");
+	}
+
+	static function testHxdSchemaGeneratorCodegen():Void {
+		var schema = '
+// Sample schema with quantities, optionals, defaults, lists, Any, and recursive children
+schema "rig" {
+  block "rig" {
+    labels = 1
+    children = ["param", "group"]
+    field "version" { type = "Int" default = 2 }
+    field "note" { type = "String" required = false }
+  }
+  block "param" {
+    labels = 1
+    field "value" { type = "Any" required = false }
+    field "scale" { type = "Float" default = 1.0 }
+  }
+  block "group" {
+    labels = 1
+    children = ["group", "joint_axis"]
+    field "tags" { type = "List<String>" required = false }
+  }
+  block "joint_axis" {
+    labels = 1
+    field "offset" { type = "quantity:length" default = 0mm }
+    field "limit" { type = "quantity:angle" required = false }
+    field "axis" { type = "List<Float>" default = [0, 0, 1] }
+  }
+}
+';
+		var code = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
+			"RigHxdGenerated");
+		expect(code.indexOf("package demo.hxd;") >= 0, "generated code must declare target package");
+		expect(code.indexOf("import std.json.JsonValue;") >= 0, "Any field must import std.json.JsonValue");
+		expect(code.indexOf("import std.schema.Quantity;") >= 0, "quantity field must import std.schema.Quantity");
+		expect(code.indexOf("struct HxdRigJointAxis {") >= 0, "snake_case child kind must map to PascalCase struct");
+		expect(code.indexOf("public final value:Null<JsonValue>;") >= 0,
+			"optional Any field must map to Null<JsonValue>");
+		expect(code.indexOf("public final version:Int;") >= 0, "defaulted field must be non-null");
+		expect(code.indexOf("public final note:Null<String>;") >= 0,
+			"optional field without default must be Null<T>");
+		expect(code.indexOf("public final tags:Null<Array<String>>;") >= 0,
+			"optional List<String> must map to Null<Array<String>>");
+		expect(code.indexOf("public final offset:Quantity;") >= 0, "defaulted quantity must be non-null Quantity");
+		expect(code.indexOf("public final limit:Null<Quantity>;") >= 0,
+			"optional quantity must be Null<Quantity>");
+		expect(code.indexOf("public final group:Array<HxdRigGroup>;") >= 0,
+			"recursive child block must bind cleanly");
+		expect(code.indexOf("struct HxdRig {") >= 0, "root block must map to Hxd<Root>");
+		expect(code.indexOf("class RigHxdGenerated {") >= 0, "generated entrypoint class must match requested name");
+		expect(code.indexOf("public static function bind(") >= 0 && code.indexOf("public static function open(") >= 0,
+			"generated class must expose bind() and open() entrypoints");
+
+		// Custom prefix mode
+		var prefixed = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
+			"RigHxdGenerated", "Hxd");
+		expect(prefixed.indexOf("struct HxdJointAxis {") >= 0 && prefixed.indexOf("struct HxdRig {") >= 0,
+			"custom prefix must apply directly to every block kind");
+
+		// Validation errors
+		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { field "header" { type = "String" } } }',
+			"bad.schema.hxd", "demo", "BadGen"), "reserved header field must be rejected");
+		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { children = ["missing"] } }',
+			"bad.schema.hxd", "demo", "BadGen"), "unknown child block must be rejected");
+		expectThrows(() -> build.generator.HxdSchemaGenerator.generate('schema "a" { block "a" { field "x" { type = "Int" required = true default = 1 } } }',
+			"bad.schema.hxd", "demo", "BadGen"), "required field with default must be rejected");
+	}
+
+	static function testGeneratorBuildGraphIncrementalAndWorkspaceMerge():Void {
+		var root = temporaryDirectory("generator-build-graph"),
+			repoRoot = FileSystem.fullPath("."),
+			exprPkg = Path.join([repoRoot, "packages", "expression"]),
+			docPkg = Path.join([repoRoot, "packages", "document"]),
+			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
+			libDir = Path.join([root, "schemalib"]),
+			app1Dir = Path.join([root, "app1"]),
+			app2Dir = Path.join([root, "app2"]);
+
+		ensureDirectory(Path.join([libDir, "schemas"]));
+		ensureDirectory(Path.join([libDir, "src"]));
+		var schemaPath = Path.join([libDir, "schemas", "widget.schema.hxd"]);
+		File.saveContent(schemaPath,
+			'schema "widget" {\n  block "widget" {\n    labels = 1\n    children = ["part"]\n    field "title" { type = "String" default = "Box" }\n    field "note" { type = "String" required = false }\n  }\n  block "part" {\n    labels = 1\n    field "width" { type = "quantity:length" }\n    field "meta" { type = "Any" required = false }\n  }\n}\n');
+		File.saveContent(Path.join([libDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/widget.schema.hxd"\npackage = "schemalib.gen"\nname = "WidgetHxdGenerated"\n');
+
+		var mainSource = 'import schemalib.gen.WidgetHxdGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxdGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
+		for (appInfo in [{dir: app1Dir, name: "app1"}, {dir: app2Dir, name: "app2"}]) {
+			ensureDirectory(Path.join([appInfo.dir, "src"]));
+			File.saveContent(Path.join([appInfo.dir, "src", "Main.hx"]), mainSource);
+			File.saveContent(Path.join([appInfo.dir, "haxeon.toml"]),
+				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${appInfo.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\nschemalib = { path = "../schemalib" }\n');
+		}
+
+		// 1. Workspace lowering deduplicates the shared generator action across app1 and app2.
+		var wsPath = Path.join([root, "gen.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n');
+		var wsManifest = build.WorkspaceManifest.load(wsPath);
+		var lowered = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
+		var genActions = [
+			for (a in lowered.plan.actions)
+				if (StringTools.startsWith(a.id.key(), "generate:schemalib:")) a
+		];
+		expect(genActions.length == 1,
+			'WorkspaceBuild.lower must deduplicate shared generator action across members (got ${genActions.length})');
+		var requesters = lowered.requestedBy.get(genActions[0].id.key());
+		expect(requesters != null && requesters.length == 2,
+			"shared generator action must be requested by both app1 and app2");
+		var libUnits = [
+			for (a in lowered.plan.actions)
+				if (StringTools.startsWith(a.id.key(), "compile-unit:schemalib:")) a
+		];
+		expect(libUnits.length == 1
+			&& Lambda.exists(libUnits[0].dependencies, dep -> dep.key() == genActions[0].id.key()),
+			"schemalib CompilationUnit must depend on its GeneratedSource action");
+
+		// 2. Execute generator action, verify incremental cache skip on second run, and invalidation on input edit.
+		var executor = new Executor(lowered.environment, 1);
+		var genOnlyPlan = new ExecutionPlan([genActions[0]]);
+		var firstRun = executor.execute(genOnlyPlan);
+		expect(firstRun.exitCode == 0 && firstRun.actions[0].succeeded() && !firstRun.actions[0].skipped,
+			"first generator run must execute");
+		var emittedHx = genActions[0].outputs[0];
+		for (out in genActions[0].outputs)
+			if (StringTools.endsWith(out, ".hx"))
+				emittedHx = out;
+		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).indexOf("struct HxdWidgetPart {") >= 0,
+			"generator must emit typed HxdWidgetPart struct");
+
+		var secondRun = executor.execute(genOnlyPlan);
+		expect(secondRun.exitCode == 0 && secondRun.actions[0].skipped,
+			"unchanged generator input must skip via fingerprint cache");
+
+		// Modify .schema.hxd -> fingerprint invalidates and regenerates with new field.
+		File.saveContent(schemaPath,
+			File.getContent(schemaPath).split('field "note"').join('field "revision" { type = "Int" default = 1 }\n    field "note"'));
+		var thirdRun = executor.execute(genOnlyPlan);
+		expect(thirdRun.exitCode == 0 && thirdRun.actions[0].succeeded() && !thirdRun.actions[0].skipped,
+			"edited .schema.hxd must invalidate cache and re-run generator");
+		expect(File.getContent(emittedHx).indexOf("public final revision:Int;") >= 0,
+			"regenerated .hx must include newly added schema field");
+
+		// 3. Full ProjectBuild.build under strict null safety + run compiled HL module.
+		var resolvedApp1 = ProjectDiscovery.discover(Path.join([app1Dir, "haxeon.toml"]));
+		var appOutput = Path.join([app1Dir, "build", "host", "main.hl"]);
+		var status = ProjectBuild.build(resolvedApp1, sdk(), appOutput, {jobs: 2});
+		expect(status == 0 && FileSystem.exists(appOutput),
+			'ProjectBuild.build with [[generate]] must compile cleanly under strict null safety (status=$status)');
+		var hl = Path.join([build.HashLinkPath.directory(sdk()), "hl"]);
+		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
+		expect(runStatus == 0,
+			'Compiled module using generated WidgetHxdGenerated must run cleanly (exit=$runStatus)');
+		FileTree.remove(root);
 	}
 
 	static function action(id:String, dependencies:Array<ActionId>, description:String,

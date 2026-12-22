@@ -762,6 +762,10 @@ class ProjectWorkspace {
 			if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
 				roots.push(local(projectionRoot));
 		}
+		for (gen in inputs.generatedSources) {
+			if (FileSystem.exists(gen.outputPath) && roots.indexOf(local(gen.sourceRoot)) < 0)
+				roots.push(local(gen.sourceRoot));
+		}
 		var generatedShaders = ShaderInputs.output(ProjectBuild.outputDirectory(resolved, false), target);
 		if (ShaderInputs.roots(resolved).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders)))
 			roots.push(local(generatedShaders));

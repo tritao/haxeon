@@ -6,6 +6,7 @@ import build.Artifact.ArtifactKind.Diagnostics;
 import build.Artifact.ArtifactKind.Executable;
 import build.Artifact.ArtifactKind.FfiInterface;
 import build.Artifact.ArtifactKind.FfiNativeSharedLibrary;
+import build.Artifact.ArtifactKind.GeneratedSource;
 import build.Artifact.ArtifactKind.HashLinkModule;
 import build.Artifact.ArtifactKind.NativeObject;
 import build.Artifact.ArtifactKind.NativeRuntime;
@@ -44,8 +45,10 @@ class BuildPlanner {
 			nativeStatic = new Map<String, ArtifactId>(),
 			ffiByPackage = new Map<String, Array<ArtifactId>>(),
 			ffiArtifacts:Array<ArtifactId> = [],
+			generatedByPackage = new Map<String, Array<ArtifactId>>(),
+			generatedArtifacts:Array<ArtifactId> = [],
 			ffiNativeLibraries:Array<ArtifactId> = [];
-		for (resolvedPackage in project.packages.packages)
+		for (resolvedPackage in project.packages.packages) {
 			for (ffi in resolvedPackage.ffiImports) {
 				var ffiId = new ArtifactId(resolvedPackage.name, FfiInterface, target, ffi.config.name);
 				artifacts.push(new Artifact(ffiId, [], [
@@ -60,6 +63,23 @@ class BuildPlanner {
 				}
 				pkgFfi.push(ffiId);
 			}
+			for (gen in resolvedPackage.generators) {
+				var genId = new ArtifactId(resolvedPackage.name, GeneratedSource, target, gen.config.name);
+				artifacts.push(new Artifact(genId, [], [
+					"kind" => gen.config.kind,
+					"input" => relativePath(resolvedPackage.root, gen.inputPath),
+					"package" => gen.config.packageName,
+					"name" => gen.config.name
+				]));
+				generatedArtifacts.push(genId);
+				var pkgGen = generatedByPackage.get(resolvedPackage.name);
+				if (pkgGen == null) {
+					pkgGen = [];
+					generatedByPackage.set(resolvedPackage.name, pkgGen);
+				}
+				pkgGen.push(genId);
+			}
+		}
 		for (resolvedPackage in project.packages.packages) {
 			var thunkImports = [for (ffi in resolvedPackage.ffiImports) if (ffi.config.cxxThunks) ffi];
 			if (resolvedPackage.nativeSources.length == 0 && resolvedPackage.manifest.native == null
@@ -174,6 +194,10 @@ class BuildPlanner {
 				if (ownFfi != null)
 					for (ffiId in ownFfi)
 						unitDeps.push(ffiId);
+				var ownGen = generatedByPackage.get(resolvedPackage.name);
+				if (ownGen != null)
+					for (genId in ownGen)
+						unitDeps.push(genId);
 				var unitId = new ArtifactId(resolvedPackage.name, CompilationUnit, target);
 				artifacts.push(new Artifact(unitId, unitDeps, ["unit" => resolvedPackage.name]));
 				unitIds.set(resolvedPackage.name, unitId);
@@ -181,7 +205,8 @@ class BuildPlanner {
 			}
 		}
 		var moduleId = new ArtifactId(project.rootPackage.name, kind, target);
-		artifacts.push(new Artifact(moduleId, libraryRequirements.concat(ffiArtifacts).concat(unitArtifacts),
+		artifacts.push(new Artifact(moduleId,
+			libraryRequirements.concat(ffiArtifacts).concat(generatedArtifacts).concat(unitArtifacts),
 			["entry" => project.manifest.entry == null ? "" : project.manifest.entry]));
 		if (kind == CModule && consoleProgram) {
 			var executable = new ArtifactId(project.rootPackage.name, Executable, target);
@@ -200,7 +225,8 @@ class BuildPlanner {
 	public static function unitPackages(resolved:ResolvedProject):Array<project.ResolvedPackage> {
 		var units:Array<project.ResolvedPackage> = [], withProject = new Map<String, Bool>();
 		for (resolvedPackage in resolved.packages.packages) {
-			if (resolvedPackage.name == resolved.rootPackage.name || resolvedPackage.sources.length == 0)
+			if (resolvedPackage.name == resolved.rootPackage.name
+				|| (resolvedPackage.sources.length == 0 && resolvedPackage.generators.length == 0))
 				continue;
 			if (ShaderInputs.packageRoots(resolvedPackage).length > 0
 				|| Lambda.exists(resolvedPackage.dependencies, name -> withProject.exists(name))) {

@@ -559,6 +559,8 @@ class WatchRun {
 			for (list in [item.ffiInterfaces, item.ffiProjections, item.nativeSources, item.nativeCMakeInputs])
 				for (path in list)
 					declared.set(normalize(path), true);
+			for (gen in item.generators)
+				declared.set(normalize(gen.inputPath), true);
 		}
 		var shaderRoots = ShaderInputs.roots(project);
 		for (root in shaderRoots)

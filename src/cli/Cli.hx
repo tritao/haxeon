@@ -7,6 +7,7 @@ import build.Target;
 import build.execution.DigestStore;
 import build.execution.ProcessRunner;
 import build.execution.ProcessStatus;
+import build.generator.GeneratorBuild;
 import build.shader.ShaderBuild;
 import cli.diagnostics.AllocationReport;
 import cli.diagnostics.HeapInspector;
@@ -100,6 +101,7 @@ class Cli {
 				case "lsp": languageServer(arguments);
 				case "ffi": ffi(arguments);
 				case "dev": cli.dev.DevCommand.run(arguments, haxeonHome());
+				case "__generate": GeneratorBuild.run(arguments);
 				case "__generate-shaders": ShaderBuild.run(arguments, haxeonHome());
 				case "version", "--version": version();
 				case "help" if (arguments.length > 0): commandHelp(arguments.join(" "));

@@ -15,6 +15,7 @@ enum ArtifactKind {
 	NativeSharedLibrary;
 	FfiNativeSharedLibrary;
 	FfiInterface;
+	GeneratedSource;
 	Executable;
 	NativeRuntime;
 }
@@ -48,6 +49,7 @@ class Artifact {
 			case NativeSharedLibrary: "NativeSharedLibrary";
 			case FfiNativeSharedLibrary: "FfiNativeSharedLibrary";
 			case FfiInterface: "FfiInterface";
+			case GeneratedSource: "GeneratedSource";
 			case Executable: "Executable";
 			case NativeRuntime: "NativeRuntime";
 		};

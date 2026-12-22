@@ -13,6 +13,7 @@ import build.native.NativeCargoProvider;
 import build.native.NativeSourcesProvider;
 import build.provider.CompilerProvider;
 import build.provider.FfiProvider;
+import build.provider.GeneratorProvider;
 import build.provider.RuntimeProvider;
 import build.provider.ShaderProvider;
 import compiler.core.InternalError;
@@ -50,6 +51,17 @@ class PlanLowerer {
 					var output = context.layout.ffiInterfacePath(resolvedPackage.name, name),
 						actionId = new ActionId("ffi-import:" + artifact.id.key());
 					actions.push(FfiProvider.action(resolvedPackage, imports[0], context, actionId, output));
+					artifactActions.set(artifact.id.key(), [actionId]);
+				} else if (artifact.id.kind == ArtifactKind.GeneratedSource) {
+					var resolvedPackage = project.packages.get(artifact.id.packageId),
+						name = artifact.details.get("name"),
+						matches = resolvedPackage == null
+							? [] : [for (gen in resolvedPackage.generators) if (gen.config.name == name) gen];
+					if (resolvedPackage == null || name == null || matches.length != 1)
+						throw new InternalError("No resolved generator " + name + " for package "
+							+ artifact.id.packageId);
+					var actionId = new ActionId("generate:" + artifact.id.key());
+					actions.push(GeneratorProvider.action(resolvedPackage, matches[0], context, actionId));
 					artifactActions.set(artifact.id.key(), [actionId]);
 				}
 			// The packages whose directories under `native/` this plan writes.
@@ -115,7 +127,8 @@ class PlanLowerer {
 						if (loweredDependency == null)
 							throw new InternalError('No lowered action for required artifact $dependency');
 						if (dependency.kind == ArtifactKind.CompilationUnit
-							|| dependency.kind == ArtifactKind.FfiInterface)
+							|| dependency.kind == ArtifactKind.FfiInterface
+							|| dependency.kind == ArtifactKind.GeneratedSource)
 							unitDeps = unitDeps.concat(loweredDependency);
 					}
 					var actionId = new ActionId('compile-unit:${artifact.id.key()}');
@@ -143,6 +156,7 @@ class PlanLowerer {
 							if (loweredDependency == null)
 								throw new InternalError('No lowered action for required artifact $dependency');
 							if (dependency.kind == ArtifactKind.FfiInterface
+								|| dependency.kind == ArtifactKind.GeneratedSource
 								|| dependency.kind == ArtifactKind.CompilationUnit)
 								dependencies = dependencies.concat(loweredDependency);
 						}
@@ -156,7 +170,7 @@ class PlanLowerer {
 						actions.push(CompilerProvider.action(project, context, actionId, dependencies,
 							destination, artifact.id.kind == ArtifactKind.CModule,
 							shaders == null ? null : shaderRoot, unitStamps.length > 0 ? unitStamps : null));
-					case FfiInterface | CompilationUnit | Executable:
+					case FfiInterface | GeneratedSource | CompilationUnit | Executable:
 					default:
 						if (artifact.id.kind != ArtifactKind.NativeRuntime
 							&& artifact.id.kind != ArtifactKind.NativeObject
