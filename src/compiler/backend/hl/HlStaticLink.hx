@@ -23,10 +23,10 @@ class HlStaticLink {
 	static inline final FILE_DEBUG = 1;
 	static inline final SECTION_CODE = 1;
 	/**
-	 * Version 2 gives each object and struct type its class id, version 3 the interfaces it implements; version 1 sections (an older
-	 * seed's) still link, without either.
+	 * Version 2 gives each object and struct type its class id, version 3 the interfaces it implements, version 4 counts positions from
+	 * anchors; the sections of an older seed still link, without what they lack.
 	 */
-	static inline final SECTION_CODE_VERSION = 3;
+	static inline final SECTION_CODE_VERSION = 4;
 	static inline final SECTION_LZ4 = 1;
 	static inline final ROLE_STRUCTURAL = 0;
 	static inline final ROLE_OWNED = 1;
@@ -174,11 +174,8 @@ class HlStaticLink {
 	final spanGroups:Array<{id:Int, body:Bytes}> = [];
 	final snapshots:Map<Int, Bytes> = [];
 
-	/** By file path, the hash of the text the module was built from, from the snapshots of every section. */
-	final textHashes:Map<String, Int> = [];
-
-	/** Where each section's opcode spans are: they are read once every section's snapshots have been (`readSpans`). */
-	final spanSections:Array<{section:Int, data:Bytes, from:Int, to:Int}> = [];
+	/** By file path, the text the module was built from, as the section of the file places it (`readAnchors`). */
+	final texts:Map<String, PlacedText> = [];
 
 	function new(file:Bytes) {
 		this.file = file;
@@ -373,11 +370,6 @@ class HlStaticLink {
 		checkImports();
 		for (index in 0...sections.length)
 			readCode(index);
-		for (spans in spanSections) {
-			current = spans.section;
-			data = spans.data;
-			readSpans(sections[current], spans.from, spans.to);
-		}
 		current = -1;
 		var entry = find(KEY_FUNCTION, entryModule, entryMember);
 		if (entry < 0)
@@ -447,8 +439,13 @@ class HlStaticLink {
 		s.nstrings = count();
 		s.nbytes = count();
 		s.nconstants = count();
-		s.ndebugfiles = count();
-		if (s.ndebugfiles > 0 && !debug)
+		var placed = 0;
+		if (version >= 4) {
+			s.nanchors = count();
+			placed = count();
+		} else
+			s.ndebugfiles = count();
+		if (s.ndebugfiles + s.nanchors + placed > 0 && !debug)
 			malformed("debug files in a file without debug information");
 		var mark = pos;
 		s.names = stringTable(s.nnames);
@@ -515,6 +512,8 @@ class HlStaticLink {
 			}
 			native.resolved = id;
 		}
+		if (version >= 4)
+			readAnchors(s, placed);
 		parts[3] += pos - mark;
 		s.typesPos = pos;
 	}
@@ -588,8 +587,11 @@ class HlStaticLink {
 		}
 		parts[4] += pos - mark;
 		mark = pos;
-		for (value in stringTable(s.ndebugfiles))
-			s.dmap.push(internFile(value));
+		if (s.version >= 4)
+			resolveAnchors(s);
+		else
+			for (value in stringTable(s.ndebugfiles))
+				s.dmap.push(internFile(value));
 		parts[5] += pos - mark;
 		mark = pos;
 		var positions:Array<Int> = [];
@@ -1035,12 +1037,73 @@ class HlStaticLink {
 				out.index(v);
 	}
 
+	/**
+	 * The anchors the section's positions count from, then the declarations of the `placed` files it places, each counted from the
+	 * one before it. A file whose hash is 0 has no snapshot, and its declarations no offsets.
+	 */
+	function readAnchors(s:Section, placed:Int):Void {
+		for (_ in 0...s.nanchors) {
+			var kind = uindex(), path = s.names[local(s.nnames, "invalid name index")];
+			if (kind > 1)
+				malformed("invalid anchor");
+			if (kind == 0)
+				s.anchors.push(new Anchor(path, s.names[local(s.nnames, "invalid name index")]));
+			else {
+				var anchor = new Anchor(path, null);
+				anchor.hash = i32();
+				anchor.line = uindex();
+				if (anchor.hash != 0)
+					anchor.offset = uindex();
+				s.anchors.push(anchor);
+			}
+		}
+		for (_ in 0...placed) {
+			var path = s.names[local(s.nnames, "invalid name index")],
+				hash = i32(),
+				line = 1,
+				offset = 0,
+				declarations:Map<String, {line:Int, offset:Int}> = ["" => {
+					line:1, offset:0
+				}];
+			for (_ in 0...count()) {
+				var name = s.names[local(s.nnames, "invalid name index")];
+				line += uindex();
+				if (hash != 0)
+					offset += uindex();
+				declarations.set(name, {line: line, offset: offset});
+			}
+			texts.set(path, {hash: hash, declarations: declarations});
+		}
+	}
+
+	/** Finds the place of each of the section's anchors, once every section has placed its files' declarations. */
+	function resolveAnchors(s:Section):Void
+		for (anchor in s.anchors) {
+			anchor.file = internFile(anchor.path);
+			var name = anchor.key;
+			if (name == null)
+				continue;
+			var text = texts.get(anchor.path), place = text == null ? null : text.declarations.get(name);
+			if (text == null || place == null)
+				fail('`${s.path}` has code of `$name` in ${anchor.path}, which no section places');
+			else {
+				anchor.hash = text.hash;
+				anchor.line = place.line;
+				anchor.offset = place.offset;
+			}
+		}
+
 	/** The function's lines as HLB 11 encodes them, the files mapped: read as `read_debug` does, written as the compiler does. */
 	function readLines(s:Section, nops:Int, out:Output):Void {
-		var lineFiles:Array<Int> = [], lines:Array<Int> = [], file = -1, line = 0;
+		var lineFiles:Array<Int> = [], lines:Array<Int> = [], file = -1, line = 0, base = 0;
 		while (lineFiles.length < nops) {
 			var b = byte();
-			if (b & 1 != 0) {
+			if (b & 1 != 0 && s.version >= 4) {
+				var anchor = s.anchors[local(s.nanchors, "invalid anchor")];
+				file = anchor.file;
+				base = anchor.line;
+				line = 0;
+			} else if (b & 1 != 0) {
 				var f = ((b >> 1) << 8) | byte();
 				if (f >= s.ndebugfiles)
 					malformed("invalid debug file");
@@ -1051,7 +1114,7 @@ class HlStaticLink {
 					malformed("debug lines past the function's end");
 				for (_ in 0...run) {
 					lineFiles.push(file);
-					lines.push(line);
+					lines.push(base + line);
 				}
 				line += delta;
 			} else {
@@ -1062,7 +1125,7 @@ class HlStaticLink {
 					line = (b >> 3) | (b2 << 5) | (b3 << 13);
 				}
 				lineFiles.push(file);
-				lines.push(line);
+				lines.push(base + line);
 			}
 		}
 		var currentFile = -1, currentLine = 0, i = 0;
@@ -1094,7 +1157,7 @@ class HlStaticLink {
 		}
 	}
 
-	/** The section's debug sub-sections: its snapshots join the module's, and its opcode spans are left for `readSpans`. */
+	/** The section's debug sub-sections: its opcode spans and its snapshots join the module's. */
 	function readDebugSections(s:Section):Void
 		for (_ in 0...count()) {
 			var kind = uindex(), version = uindex(), flags = uindex(), size = uindex();
@@ -1103,38 +1166,17 @@ class HlStaticLink {
 			if (flags != 0)
 				malformed("a compressed debug section");
 			var at = raw(size);
-			if (kind == OPCODE_SOURCE_SPANS && version == 3)
-				spanSections.push({
-					section: current,
-					data: data,
-					from: at,
-					to: at + size
-				});
-			else if (kind == SOURCE_SNAPSHOTS && version == 2)
+			if (kind == OPCODE_SOURCE_SPANS && version == 4)
+				readSpans(s, at, at + size);
+			else if (kind == SOURCE_SNAPSHOTS && version == 1)
 				readSnapshots(at, at + size);
 		}
 
-	/**
-	 * A section's opcode spans join the module's, by linked function index, each with the hash of its file's text, which the
-	 * section names by the file alone when it is the text the module was built from.
-	 */
+	/** A section's opcode spans join the module's, by linked function index, each placed in its file, with the hash of its text. */
 	function readSpans(s:Section, from:Int, to:Int):Void {
+		var outer = end;
 		pos = from;
 		end = to;
-		var sectionFiles:Array<String> = [], hashes:Array<Int> = [];
-		for (_ in 0...uindex()) {
-			var path = text(),
-				kind = uindex(),
-				hash:Null<Int> = kind == 0 ? textHashes.get(path) : kind == 1 ? i32() : 0;
-			if (kind > 2)
-				malformed("invalid opcode source-span text");
-			if (hash == null)
-				malformed('opcode source spans in `$path`, which has no snapshot');
-			else {
-				sectionFiles.push(path);
-				hashes.push(hash);
-			}
-		}
 		for (_ in 0...uindex()) {
 			var fn = uindex();
 			if (fn >= s.nfunctions)
@@ -1144,27 +1186,30 @@ class HlStaticLink {
 			body.index(n);
 			for (_ in 0...n) {
 				body.index(uindex());
-				var f = uindex();
-				if (f >= sectionFiles.length)
-					malformed("invalid opcode source-span file");
-				var id = spanFileIds.get(sectionFiles[f]);
+				var anchor = s.anchors[local(s.nanchors, "invalid anchor")], id = spanFileIds.get(anchor.path);
 				if (id == null) {
 					id = spanFiles.length;
-					spanFiles.push(sectionFiles[f]);
-					spanFileIds.set(sectionFiles[f], id);
+					spanFiles.push(anchor.path);
+					spanFileIds.set(anchor.path, id);
 				}
 				body.index(id);
-				body.index(index());
-				body.index(index());
-				for (_ in 0...4)
+				for (_ in 0...2) {
+					var at = index();
+					body.index(at <= 0 ? at : anchor.offset + at);
+				}
+				for (_ in 0...2) {
+					body.index(anchor.line + uindex());
 					body.index(uindex());
-				body.int32(hashes[f]);
-				body.index(uindex());
+				}
+				var flags = uindex();
+				body.int32(flags & 1 != 0 ? 0 : anchor.hash);
+				body.index(flags >> 1);
 			}
 			spanGroups.push({id: s.firstFunction + fn, body: body.bytes()});
 		}
 		if (pos != to)
 			malformed("trailing opcode source spans");
+		end = outer;
 	}
 
 	function readSnapshots(from:Int, to:Int):Void {
@@ -1172,10 +1217,10 @@ class HlStaticLink {
 		pos = from;
 		end = to;
 		for (_ in 0...uindex()) {
-			var hash = i32();
-			for (_ in 0...uindex())
-				textHashes.set(text(), hash);
-			var length = uindex(), content = data.sub(raw(length), length), known = snapshots.get(hash);
+			var hash = i32(),
+				length = uindex(),
+				content = data.sub(raw(length), length),
+				known = snapshots.get(hash);
 			if (known != null && known.compare(content) != 0)
 				malformed('two source snapshots of hash $hash differ');
 			snapshots.set(hash, content);
@@ -1319,6 +1364,27 @@ private typedef Import = {
 	var resolved:Int;
 }
 
+/** A text as its file's section places it: its hash, 0 without snapshots, and each declaration's place by its name in the file. */
+private typedef PlacedText = {
+	final hash:Int;
+	final declarations:Map<String, {line:Int, offset:Int}>;
+}
+
+/** What a section's positions count from: a declaration of a file by its name in it, or a place, whose `key` is null. */
+private class Anchor {
+	public final path:String;
+	public final key:Null<String>;
+	public var file = -1;
+	public var hash = 0;
+	public var line = 1;
+	public var offset = 0;
+
+	public function new(path:String, key:Null<String>) {
+		this.path = path;
+		this.key = key;
+	}
+}
+
 private class Section {
 	public final path:String;
 	public var offset = 0;
@@ -1326,7 +1392,7 @@ private class Section {
 	public var data:Bytes;
 	public var start = 0;
 	public var end = 0;
-	/** The section's code version: 2 carries class ids. */
+	/** The section's code version (`SECTION_CODE_VERSION`). */
 	public var version = 0;
 	public var typesPos = 0;
 	public var codePos = 0;
@@ -1344,6 +1410,8 @@ private class Section {
 	public var nbytes = 0;
 	public var nconstants = 0;
 	public var ndebugfiles = 0;
+	public var nanchors = 0;
+	public final anchors:Array<Anchor> = [];
 	public var names:Array<String> = [];
 	public var fimports:Array<Import> = [];
 	public var gimports:Array<Import> = [];

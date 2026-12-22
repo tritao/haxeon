@@ -28,8 +28,8 @@ typedef HlManifestSection = {
 	/** Distinct source file paths placed by this section's debug locations (`HashLinkBackendSession.placedFiles`). */
 	final filePaths:Array<String>;
 
-	/** Source hashes of snapshots carried by this section (empty unless `spans` is enabled). */
-	final snapshotHashes:Array<Int>;
+	/** The hashes of the texts whose declarations this section places (`HlCode.sourceTexts`). */
+	final textHashes:Array<Int>;
 
 	/** Globals demanded by this section, including local uses. Ownership alone does not imply demand. */
 	final lazyGlobals:Array<String>;
@@ -89,8 +89,8 @@ class HlSectionManifest {
 	/** Module path -> source content hash of the stored build. */
 	public final moduleHashes:Map<String, Int>;
 
-	/** All source hashes that had a source snapshot carried by some section of the stored build. */
-	public final allSnapshotHashes:Map<Int, Bool>;
+	/** The hashes of the texts some section of the stored build places: the ones its snapshots were of, when it carried any. */
+	public final allTextHashes:Map<Int, Bool>;
 
 	public function new(format:String, hasDebug:Bool, spans:Bool, declarationsDigest:HlSectionFingerprint,
 			homesDigest:HlSectionFingerprint, functionLayoutDigest:HlSectionFingerprint, entrySection:Int,
@@ -110,9 +110,9 @@ class HlSectionManifest {
 		this.moduleHashes = moduleHashes;
 		var snaps:Map<Int, Bool> = [];
 		for (section in sections)
-			for (hash in section.snapshotHashes)
+			for (hash in section.textHashes)
 				snaps.set(hash, true);
-		allSnapshotHashes = snaps;
+		allTextHashes = snaps;
 	}
 
 	public static inline function sameFingerprint(left:HlSectionFingerprint, right:HlSectionFingerprint):Bool
@@ -466,8 +466,8 @@ class HlSectionManifest {
 			output.count(section.filePaths.length);
 			for (path in section.filePaths)
 				output.text(path);
-			output.count(section.snapshotHashes.length);
-			for (hash in section.snapshotHashes)
+			output.count(section.textHashes.length);
+			for (hash in section.textHashes)
 				output.scalar(hash);
 			output.count(section.lazyGlobals.length);
 			for (globalName in section.lazyGlobals)
@@ -513,7 +513,7 @@ class HlSectionManifest {
 					pathCount = input.count(),
 					filePaths:Array<String> = [for (_ in 0...pathCount) input.text()],
 					snapCount = input.count(),
-					snapshotHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
+					textHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
 					lazyGlobalCount = input.count(),
 					lazyGlobals:Array<String> = [for (_ in 0...lazyGlobalCount) input.text()];
 			sections.push({
@@ -522,7 +522,7 @@ class HlSectionManifest {
 				nativeOrder: nativeOrder,
 				files: files,
 				filePaths: filePaths,
-				snapshotHashes: snapshotHashes,
+				textHashes: textHashes,
 				lazyGlobals: lazyGlobals
 			});
 		}

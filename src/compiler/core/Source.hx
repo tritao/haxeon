@@ -254,6 +254,10 @@ class SourceFile {
 		};
 	}
 
+	/** How many member declarations the file has (`anchorId` and the others take an index below it). */
+	public function anchorCount():Int
+		return origin.anchorIds.length;
+
 	/** The anchor id of declaration `index`. */
 	public function anchorId(index:Int):Int {
 		if (origin != this)

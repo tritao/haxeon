@@ -110,7 +110,6 @@ class HotReloadMain {
 		unreadable.set(0, 9);
 		var corrupt = HlSectionPatch.encode(decoded.moduleId, decoded.baseRevision, decoded.revision, {
 			replaced: [{path: decoded.content.replaced[0].path, bytes: unreadable}],
-			sources: decoded.content.sources,
 			removed: [],
 			renames: [],
 			guards: [],

@@ -15,7 +15,7 @@ typedef HlArtifact = {
 	/** HLI 4: the module identity, the revision and the initializer's name. */
 	final runtimeIdentity:Bytes;
 
-	/** HLP 13: the patch from the build's base revision to this one, or null when the build is not delivered as a patch. */
+	/** HLP 14: the patch from the build's base revision to this one, or null when the build is not delivered as a patch. */
 	final patchBytes:Null<Bytes>;
 
 	/** The module as HLB 9 module sections (`HlSectionWriter`), whose function indices are the ones the loader's link gives. */

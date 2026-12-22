@@ -846,14 +846,14 @@ class HlLower {
 									dirtySections[id] = true;
 									break;
 								}
-							if (!dirtySections[id] && stored.spans)
-								for (snapHash in sec.snapshotHashes)
+							if (!dirtySections[id] && stored.hasDebug)
+								for (snapHash in sec.textHashes)
 									if (changedFileHashes.exists(snapHash)) {
 										dirtySections[id] = true;
 										break;
 									}
 						}
-						if (stored.spans) {
+						if (stored.hasDebug) {
 							for (mod => oldHash in stored.moduleHashes) {
 								var nowHash = mInputs.modules.get(mod);
 								if (nowHash != oldHash) {
