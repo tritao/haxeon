@@ -546,8 +546,19 @@ class QueryStoreMain {
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
 		#if hl
 		// A segment is unmapped once nothing read from it in place is left: a server does not keep the segments it replaced.
+		// Read on a worker thread so no stale pointer on this thread's conservative stack keeps the mapped segment alive.
 		var mappedBefore = QueryStoreFiles.mappedBytes();
-		expect(segmentsRead(directory) > 0 && QueryStoreFiles.mappedBytes() > mappedBefore, "a segment read is mapped");
+		var readCount = 0;
+		var mappedDuring = 0.0;
+		var done = new sys.thread.Lock();
+		sys.thread.Thread.create(() -> {
+			readCount = segmentsRead(directory);
+			mappedDuring = QueryStoreFiles.mappedBytes();
+			done.release();
+		});
+		done.wait();
+		expect(readCount > 0 && mappedDuring > mappedBefore, "a segment read is mapped");
+		hl.Gc.major();
 		hl.Gc.major();
 		expect(QueryStoreFiles.mappedBytes() <= mappedBefore, "a segment nothing holds is unmapped");
 		#end

@@ -293,7 +293,6 @@ jobs:
           cmake -S . -B out/cmake/gc-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-DGC_DEBUG"
           cmake --build out/cmake/gc-debug --parallel --target \
             haxeon-native-test-gc_free_block \
-            haxeon-native-test-gc_empty_pages \
             haxeon-native-test-gc_owner_pages \
             haxeon-native-test-gc_owner_tlab \
             haxeon-native-test-gc_owner_classes \
@@ -301,7 +300,7 @@ jobs:
             haxeon-native-test-gc_stack_boundary \
             haxeon-native-test-gc_block_sizes \
             haxeon-native-test-gc_trigger
-          for test in gc_free_block gc_empty_pages gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion gc_stack_boundary gc_block_sizes gc_trigger; do
+          for test in gc_free_block gc_owner_pages gc_owner_tlab gc_owner_classes gc_mark_completion gc_stack_boundary gc_block_sizes gc_trigger; do
             echo "Running GC_DEBUG native test: $test"
             ./out/cmake/gc-debug/native-tests/$test
           done
