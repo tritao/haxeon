@@ -638,6 +638,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		var prev = answersKind.value(0), tables = prev == null ? null : prev.restoredTables;
 		if (prev == null || tables == null || !stored.hasNodes())
 			return false;
+		final prior = prev;
 		var loaded = new LoadedDeclarations(prev.annotatedPure, moduleOf, canonicalOf);
 		var local = PurityInference.createLocal(loaded.signatures, loaded.classes, loaded, tables);
 		var moved:Map<String, Bool> = [], walked:Map<Int, PurityNodeRecord> = [], otherwise = false, count = 0;
@@ -713,9 +714,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				if (!told)
 					return false;
 				var fn = loaded.signatures.entry(key);
-				if (fn != null && (NoReturnDeclarations.has(fn) != prev.noReturn.exists(key)
+				if (fn != null && (NoReturnDeclarations.has(fn) != prior.noReturn.exists(key)
 					|| PurityAnnotations.hasPureAnnotation(key, loaded.signatures.loadedEntries(),
-					loaded.classes.loadedEntries()) != prev.annotatedPure.exists(key)))
+					loaded.classes.loadedEntries()) != prior.annotatedPure.exists(key)))
 					told = false;
 				else if (stored.nodeByName(key) == null)
 					told = walk(key, module, null);
