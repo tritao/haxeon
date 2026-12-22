@@ -30,7 +30,6 @@ internal class DesktopWindowSetup {
 	final openWidth:Int;
 	final openHeight:Int;
 	final customChrome:Bool;
-	final deferShow:Bool;
 	var window:WindowHandle = WindowHandle.invalid();
 	/** The bounds a maximized window restores to: the last ones read while it was not maximized. */
 	var restoredPlacement:Null<WindowPlacement> = null;
@@ -41,8 +40,6 @@ internal class DesktopWindowSetup {
 		openHeight = host.height;
 		customChrome = options.customTitlebar
 			&& NativeKit.nk_get_capabilities().contains(Capabilities.WindowCustomDecorations);
-		// Windows creates the taskbar button when the window shows, so the icons are set before that.
-		deferShow = options.icons != null && Environment.operatingSystem() == OperatingSystem.Windows;
 	}
 
 	/** The window's opening width: at least the minimum. */
@@ -53,12 +50,12 @@ internal class DesktopWindowSetup {
 	public function height():Int
 		return openHeight.max(options.minimumHeight);
 
-	/** The flags the window is created with. */
+	/** The flags the window is created with. It opens hidden: `show` follows once there is something to draw in it. */
 	public function flags():WindowFlags
-		return WindowFlags.Resizable | (customChrome ? WindowFlags.Borderless : WindowFlags.empty())
-			| (deferShow ? WindowFlags.Hidden : WindowFlags.empty());
+		return WindowFlags.Resizable | WindowFlags.Hidden
+			| (customChrome ? WindowFlags.Borderless : WindowFlags.empty());
 
-	/** Applies the size limits, icons and placement to the new `window`, shows it and gives `context` its hooks. */
+	/** Applies the size limits, icons and placement to the new, still hidden `window` and gives `context` its hooks. */
 	public function apply(window:WindowHandle, context:DesktopUiHostContext):Void {
 		this.window = window;
 		applySizeLimits(context.zoom);
@@ -81,7 +78,7 @@ internal class DesktopWindowSetup {
 			if (NativeKit.nk_window_set_icons(window, pixels, images) != Result.Ok)
 				throw Exception("Window icons failed: " + NativeKit.nk_last_error());
 		}
-		// A saved placement is applied while the window is still hidden (Windows), so it opens there without a jump.
+		// A saved placement is applied while the window is still hidden, so it opens there without a jump.
 		// One that cannot be applied, or lies on no monitor, is ignored. It was saved at the scale of the monitor the
 		// window was on; moving there can change the scale, so the bounds are set once more at the new one.
 		var placement = options.placement;
@@ -94,13 +91,6 @@ internal class DesktopWindowSetup {
 		}
 		// A window maximized from the start still has the bounds it opened with to save.
 		restoredPlacement = readPlacement();
-		if (deferShow && NativeKit.nk_window_show(window, true) != Result.Ok)
-			throw Exception("Window show failed: " + NativeKit.nk_last_error());
-		if (placement != null && placement.maximized)
-			NativeKit.nk_window_maximize(window);
-		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
-		if (options.activate)
-			NativeKit.nk_window_activate(window);
 		if (customChrome)
 			context.windowControls = WindowControls(window, context);
 		context.windowActive = () -> {
@@ -108,6 +98,21 @@ internal class DesktopWindowSetup {
 			return state.status == Result.Ok && state.out_state.flags.contains(WindowStateFlags.Active);
 		};
 		context.windowPlacement = currentPlacement;
+	}
+
+	/**
+	 * Shows the window. Building the application holds the UI thread, so a window shown before that stays blank until
+	 * the application is ready to draw.
+	 */
+	public function show():Void {
+		if (NativeKit.nk_window_show(window, true) != Result.Ok)
+			throw Exception("Window show failed: " + NativeKit.nk_last_error());
+		var placement = options.placement;
+		if (placement != null && placement.maximized)
+			NativeKit.nk_window_maximize(window);
+		// Windows does not bring a new window forward by itself; without this a reopened window lands behind.
+		if (options.activate)
+			NativeKit.nk_window_activate(window);
 	}
 
 	/** Keeps the custom title bar current: call it with each event the host receives. */
