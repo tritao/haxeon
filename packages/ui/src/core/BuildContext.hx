@@ -1456,20 +1456,26 @@ class BuildContext {
 	function explainRebuild(kind:String, blocker:String, before:View, after:ScopedView):Void {
 		var comparable = before is Equatable && after is Equatable;
 		var cause = if (blocker != "inputs") ':$blocker' else if (!comparable) ":not-equatable" else {
+			#if haxeon_ui_explain_rebuilds
 			var field = DescriptionFields.firstUnequal(before, after);
 			if (field == null) {
 				disagree('$kind:equal', '$kind built its body again although every field of its description is equal');
 				":equal";
 			} else '.$field';
+			#else
+			":inputs";
+			#end
 		}
 		var key = kind + cause;
 		unequalByComponent.set(key, (unequalByComponent.get(key) ?? 0) + 1);
 	}
 
 	function explainKept(kind:String, before:View, after:ScopedView):Void {
+		#if haxeon_ui_explain_rebuilds
 		var field = DescriptionFields.firstUnequal(before, after);
 		if (field != null) disagree('$kind.$field',
 			'$kind kept its body although field $field of its description differs');
+		#end
 	}
 
 	function disagree(key:String, message:String):Void {

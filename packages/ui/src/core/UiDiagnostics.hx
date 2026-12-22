@@ -1,5 +1,8 @@
 package haxeon.ui.core;
 
+#if !haxeon_ui_explain_rebuilds
+import std.io.Stdio;
+#end
 
 /**
 	The UI's own checks and cost reports, all off unless a host or a test turns them on with
@@ -7,6 +10,10 @@ package haxeon.ui.core;
 	(`UiDiagnostics.parse(Environment.variable)`), and a Wasm module, which has none, runs without them.
 **/
 class UiDiagnostics {
+	#if !haxeon_ui_explain_rebuilds
+	static var warnedExplainRebuilds:Bool = false;
+	#end
+
 	/** Each retained layout solve compared with a full one (`HAXEON_UI_VERIFY_LAYOUT=1`). */
 	public var verifyLayout:Bool = false;
 
@@ -22,6 +29,7 @@ class UiDiagnostics {
 	/**
 		Why each component body was built again, by the first field of its description that differs, and where a
 		description's equality disagrees with its fields (`HAXEON_UI_EXPLAIN_REBUILDS=1`, `BuildContext.explainRebuilds`).
+		Field comparison requires building with `-D haxeon_ui_explain_rebuilds`.
 	**/
 	public var explainRebuilds:Bool = false;
 
@@ -46,7 +54,16 @@ class UiDiagnostics {
 			case _:
 		}
 		diagnostics.checkComponentRoots = variable("HAXEON_UI_CHECK_COMPONENT_ROOTS") == "1";
-		diagnostics.explainRebuilds = variable("HAXEON_UI_EXPLAIN_REBUILDS") == "1";
+		var wantsExplainRebuilds = variable("HAXEON_UI_EXPLAIN_REBUILDS") == "1";
+		#if haxeon_ui_explain_rebuilds
+		diagnostics.explainRebuilds = wantsExplainRebuilds;
+		#else
+		if (wantsExplainRebuilds && !warnedExplainRebuilds) {
+			warnedExplainRebuilds = true;
+			_ = Stdio.stderr()
+				.writeText("explain-rebuilds: HAXEON_UI_EXPLAIN_REBUILDS=1 requires compiling with -D haxeon_ui_explain_rebuilds\n");
+		}
+		#end
 		diagnostics.layoutCost = variable("HAXEON_UI_LAYOUT_COST") == "1";
 		diagnostics.renderCost = variable("HAXEON_UI_RENDER_COST") == "1";
 		return diagnostics;
