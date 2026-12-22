@@ -221,6 +221,7 @@ class CompilationUnitReuseMain {
 			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
 			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
 			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
+			testStoredFieldInitializerHydration(Path.join([tmpRoot, "stored-field-inits"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -1390,6 +1391,69 @@ class CompilationUnitReuseMain {
 		var afterNoKeep = CompilerDriver.compile(CompilerArguments.parse(baseArgs), _ -> {}, sharedSession);
 		assert(hasWireString(afterNoKeep, "msg") && hasWireString(afterNoKeep, "2:p"),
 			"warm compile after --no-keep-session on the same session must preserve @:id and @:rename metadata");
+	}
+
+	/**
+	 * Restoring a class from a stored compilation unit strips its field initializer bodies (`hasStoredInitializer = true`,
+	 * `initializer = null`) and seeds unannotated fields as `Known(type)`. When a downstream project types that class's
+	 * constructor, both annotated and unannotated stripped field initializers must hydrate cleanly and run at construction.
+	 */
+	static function testStoredFieldInitializerHydration(workDir:String):Void {
+		var libDir = Path.join([workDir, "initlib"]),
+			appDir = Path.join([workDir, "app"]),
+			cacheDir = Path.join([workDir, "cache"]),
+			stamp = Path.join([workDir, "initlib.hxcu.stamp"]),
+			unusedOut = Path.join([workDir, "unused.hl"]);
+		for (dir in [workDir, libDir, appDir])
+			FileSystem.createDirectory(dir);
+		var libPath = Path.join([libDir, "Cursor.hx"]),
+			appPath = Path.join([appDir, "Main.hx"]);
+		File.saveContent(libPath,
+			"package initlib;\n\n"
+			+ "class Cursor {\n"
+			+ "\tpublic var low:Int = -1;\n"
+			+ "\tpublic var pos = 43;\n"
+			+ "\tpublic final tag:Int;\n"
+			+ "\tpublic function new(tag:Int) {\n"
+			+ "\t\tthis.tag = tag;\n"
+			+ "\t}\n"
+			+ "}\n");
+		File.saveContent(appPath,
+			"import initlib.Cursor;\n"
+			+ "class Main {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar c = new Cursor(0);\n"
+			+ "\t\treturn c.low + c.pos + c.tag;\n"
+			+ "\t}\n"
+			+ "}\n");
+		var packageFlags = [
+			"--build-mode=development",
+			'--root=$libDir',
+			'--package-root=initlib=$libDir',
+			'--dependency-root=$libDir'
+		];
+		CompilerDriver.compileUnit(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			"--compile-unit=initlib",
+			'--unit-cache=$cacheDir',
+			'--unit-stamp=$stamp',
+			'--output=$unusedOut'
+		].concat(packageFlags).concat([libPath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+
+		var result = CompilerDriver.compile(CompilerArguments.parse([
+			"--stdlib=stdlib",
+			'--root=$appDir',
+			"--entry=Main",
+			'--output=${Path.join([workDir, "app.hl"])}',
+			'--unit-cache=$cacheDir',
+			'--unit-input=$stamp'
+		].concat(packageFlags).concat([
+			libPath,
+			appPath
+		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(restoredModules(result) > 0, "app must restore initlib from unit cache");
+		assert(runIr(result) == 42,
+			"hydrating annotated (low=-1) and unannotated (pos=43) stored field initializers must produce 42");
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

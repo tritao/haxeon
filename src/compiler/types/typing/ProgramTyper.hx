@@ -3494,7 +3494,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 								break;
 							}
 						if (astField != null && astField.initializer != null) {
-							var initUnit = requiredTypes().fieldInitializer(classDecl, astField, field.type);
+							var initUnit = requiredTypes().hydrateStoredFieldInitializer(classDecl, astField,
+								field.type);
 							if (initUnit.initializer != null) {
 								if (initUnit.output != null && units != null)
 									units.push(initUnit.output);

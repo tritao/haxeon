@@ -448,6 +448,14 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	/**
+	 * Hydrates a stripped field initializer whose resolved `type` was already restored from a stored module (whether the
+	 * source declaration had an explicit type annotation or was inferred and seeded as `Known(type)`).
+	 */
+	public function hydrateStoredFieldInitializer(owner:AstClass, field:AstField,
+			type:CompilerType):FieldInitializerUnit
+		return typeUnit(owner, field, type);
+
+	/**
 	 * `field`'s initializer typed in its own unit, for its slot in `ProgramTyper.typeClass`: typed now when it is annotated (with
 	 * type `type`); for an unannotated field the unit the query typed it in, typed now if nothing has read its type yet.
 	 */
