@@ -76,6 +76,7 @@ class StoredModulesRestartMain {
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		manifestTracksEnumConstantUses();
 		movedInlinedDeclarationAfterRestart();
+		movedDeclarationsStayLazyAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -807,6 +808,48 @@ class StoredModulesRestartMain {
 		var moved = rebuilt("// one line\n// and another\n" + lib, "a file with moved lines after a restart");
 		expect(moved == 0, 'a file with moved lines after a restart made $moved functions of other files again');
 		rebuilt(StringTools.replace(lib, "n + n", "n + n + 1"), "an edited inline function after a restart");
+	}
+
+	/**
+	 * Lines moved above an enum, its methods and a generic function change no declaration, though the generic's specialized body
+	 * is made again: a restarted build parses the modules that takes, not the program. A running session builds the same.
+	 */
+	static function movedDeclarationsStayLazyAfterRestart():Void {
+		var lib = "enum Shape { Dot; Box(size:Int); public function area():Int { return switch this { case Dot: 0; "
+			+ "case Box(size): size * size; }; } }\n"
+			+ "class Lib { public static function pick<T>(a:T, b:T, first:Bool):T { var f = () -> first ? a : b; return f(); } }",
+			sources = [
+				"Lib.hx" => lib,
+				"Near.hx" => "class Near { public static function run():Int "
+					+ "return Lib.pick(1, 2, true) + Lib.Shape.Box(3).area(); }",
+				"Text.hx"
+					=> "class Text { public static function run():Int return Lib.pick('ab', 'c', false).length; }",
+				"Main.hx" => "function main():Int return Near.run() + Text.run();"
+			];
+		for (index in 0...12)
+			sources.set('Far$index.hx', 'class Far$index { public static function run():Int return $index; }');
+		sources.set("Main.hx",
+			"function main():Int return Near.run() + Text.run()" + [for (index in 0...12) ' + Far$index.run()'].join("")
+			+ ";");
+		// Built as the driver builds: plain, and with no semantic index, which reads every module.
+		function build(target:Compiler):compiler.Compiler.CompileResult {
+			target.livePatching = false;
+			return target.compile("Main", null, false);
+		}
+		var first = compiler(sources);
+		build(first);
+		var segments = [save(first, true)], edited = sources.copy();
+		edited.set("Lib.hx", "// one line\n// and another\n" + lib);
+		var fresh = build(compiler(edited)), restarted = loaded(segments);
+		update(restarted, edited);
+		var result = build(restarted);
+		expect(sameBytes(fresh, result), "moved declarations after a restart wrote other bytes than a fresh build");
+		// The edited module and the two that read its generic at most.
+		expect(result.metrics.modulesParsed <= 3,
+			'moved declarations after a restart parsed ${result.metrics.modulesParsed} modules');
+		first.update("Lib.hx", edited.get("Lib.hx") ?? "");
+		expect(sameBytes(fresh, build(first)),
+			"moved declarations in a running session wrote other bytes than a fresh build");
 	}
 
 	/**

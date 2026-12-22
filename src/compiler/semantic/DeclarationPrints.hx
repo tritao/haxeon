@@ -750,8 +750,9 @@ class DeclarationPrints {
 	}
 
 	/**
-	 * An enum's shape (its type parameters, metadata and conformances), its members (its constructors, and its methods with their
-	 * lines) and each constructor alone: its index and parameters, and the shape.
+	 * An enum's shape (its type parameters, metadata and conformances), its members (its constructors and methods, wherever they
+	 * are: what copies a method's code reads the method's own facts) and each constructor alone: its index and parameters, and the
+	 * shape.
 	 */
 	function enumPrints(decl:AstEnum):Void {
 		var name = decl.name,
@@ -762,7 +763,7 @@ class DeclarationPrints {
 		entry(shapeId, FACT, 0);
 		var shape = new MemberSums();
 		shape.add(digest);
-		canonical.enumDeclaration(decl, PositionsCount.Lines);
+		canonical.enumDeclaration(decl, PositionsCount.Ignored);
 		entry(membersId, FACT, ENUMS);
 		canonical.enumDeclaration(decl, PositionsCount.Ignored, ENUM_WIRE_PARTS);
 		// Recursion and constructor lookup depend on exactly the parts the wire shape includes.

@@ -1068,6 +1068,9 @@ require parsing and canonicalizing every module on restart are in `SemanticAssem
 - **Next F5.3 follow-up (lazy parsing on restarted edits):** Extend `DeclarationIndex` / `SemanticProgram` to materialize
   unchanged modules on demand from `ModuleTypedDeclarations` + `ModuleOutline` so a restarted 1-file edit parses only the
   edited module and its lazily inspected dependencies.
+- **What keeps a restarted edit lazy:** that no *declaration* changed. A unit the edited module can no longer give (the body of
+  a generic's specialization) is a unit to make again, for which its readers' modules are parsed. An enum's members are printed
+  without positions, so text above an enum changes none.
 
 #### Slice C3 & Lazy Store Loading (format v24)
 

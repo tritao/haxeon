@@ -270,6 +270,7 @@ python3 scripts/perf-guard.py --only=incremental        # one part, when the fai
 python3 tests/integration/test-edit-replay.py 16        # the same edits; its logs are in out/edit-replay
 bash tests/integration/test-store-restart.sh
 python3 tests/integration/test-edit-replay.py --restart 8
+python3 tests/integration/test-edit-replay.py --restart --unchecked 4   # as a user builds: what the checks make a build read is skipped
 ```
 
 The metrics that fail the job came out the same on Intel and AMD runners. A local checkout measures them a little differently

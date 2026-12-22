@@ -416,7 +416,8 @@ class SemanticAssembly {
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop
-			&& !facts.changedInBuild() && (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
+			&& facts.declarationsChangedAt < facts.buildRevision
+			&& (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
 		var lazySet = new SymbolMap<Bool>();
 		if (canTryLazy) {
 			for (name in names) {
