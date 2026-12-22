@@ -393,7 +393,8 @@ class TypedProgramAssembler {
 			natives: natives,
 			unboundLocals: lint.unboundLocals.copy(),
 			nonExceptionThrows: lint.nonExceptionThrows.copy(),
-			lambdaTrailingValues: lint.lambdaTrailingValues.copy()
+			lambdaTrailingValues: lint.lambdaTrailingValues.copy(),
+			typedefMutations: lint.typedefMutations.copy()
 		};
 	}
 

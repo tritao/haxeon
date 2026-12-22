@@ -892,7 +892,8 @@ class FrontendTypingPhase {
 			natives: kept.natives,
 			unboundLocals: [],
 			nonExceptionThrows: [],
-			lambdaTrailingValues: []
+			lambdaTrailingValues: [],
+			typedefMutations: []
 		};
 	}
 

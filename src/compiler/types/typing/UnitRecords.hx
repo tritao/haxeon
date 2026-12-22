@@ -10,6 +10,7 @@ typedef LintFactCounts = {
 	final nonExceptionThrows:Int;
 	final lambdaTrailingValues:Int;
 	final integerTextUses:Int;
+	final typedefMutations:Int;
 }
 
 /** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
@@ -33,11 +34,14 @@ class UnitLintFacts {
 	 */
 	public final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
 
+	/** In-place field mutations on anonymous structural types (`TAnonymous`), in typing order; kept only for bodies that typed. */
+	public final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [];
+
 	public function new() {}
 
 	public function isEmpty():Bool
 		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0
-			&& integerTextUses.length == 0;
+			&& integerTextUses.length == 0 && typedefMutations.length == 0;
 
 	/** These facts by the unit that recorded each, in recording order. */
 	public function byUnit():Map<String, Array<LintFact>> {
@@ -56,6 +60,8 @@ class UnitLintFacts {
 			add(lambda.unit, TrailingValue(lambda));
 		for (use in integerTextUses)
 			add(use.unit, IntegerText(use));
+		for (mutation in typedefMutations)
+			add(mutation.unit, TypedefMutated(mutation));
 		return result;
 	}
 }
@@ -86,7 +92,8 @@ class UnitRecords {
 		unboundLocals: 0,
 		nonExceptionThrows: 0,
 		lambdaTrailingValues: 0,
-		integerTextUses: 0
+		integerTextUses: 0,
+		typedefMutations: 0
 	};
 
 	/** The units whose bodies this session typed. */
@@ -184,7 +191,8 @@ class UnitRecords {
 			unboundLocals: facts.unboundLocals.length,
 			nonExceptionThrows: facts.nonExceptionThrows.length,
 			lambdaTrailingValues: facts.lambdaTrailingValues.length,
-			integerTextUses: facts.integerTextUses.length
+			integerTextUses: facts.integerTextUses.length,
+			typedefMutations: facts.typedefMutations.length
 		};
 	}
 
@@ -196,7 +204,8 @@ class UnitRecords {
 		var unboundLocals = facts.unboundLocals,
 			nonExceptionThrows = facts.nonExceptionThrows,
 			lambdaTrailingValues = facts.lambdaTrailingValues,
-			integerTextUses = facts.integerTextUses;
+			integerTextUses = facts.integerTextUses,
+			typedefMutations = facts.typedefMutations;
 		if (unboundLocals.length > counts.unboundLocals)
 			unboundLocals.splice(counts.unboundLocals, unboundLocals.length - counts.unboundLocals);
 		if (nonExceptionThrows.length > counts.nonExceptionThrows)
@@ -206,6 +215,8 @@ class UnitRecords {
 				lambdaTrailingValues.length - counts.lambdaTrailingValues);
 		if (integerTextUses.length > counts.integerTextUses)
 			integerTextUses.splice(counts.integerTextUses, integerTextUses.length - counts.integerTextUses);
+		if (typedefMutations.length > counts.typedefMutations)
+			typedefMutations.splice(counts.typedefMutations, typedefMutations.length - counts.typedefMutations);
 	}
 
 	public function recordAnonymousUse(unit:String, name:String, fields:Array<AnonymousField>):Void {
@@ -317,6 +328,13 @@ class UnitRecords {
 			});
 		for (use in facts.integerTextUses)
 			into.integerTextUses.push({span: use.span, operation: use.operation, unit: rename(use.unit)});
+		for (mutation in facts.typedefMutations)
+			into.typedefMutations.push({
+				span: mutation.span,
+				typeName: mutation.typeName,
+				field: mutation.field,
+				unit: rename(mutation.unit)
+			});
 	}
 
 	/** Takes the lint facts recorded, leaving none: what a typing worker recorded outside its units, for the program's. */
@@ -339,6 +357,8 @@ class UnitRecords {
 			into.lambdaTrailingValues.push(lambda);
 		for (use in facts.integerTextUses)
 			into.integerTextUses.push(use);
+		for (mutation in facts.typedefMutations)
+			into.typedefMutations.push(mutation);
 	}
 
 	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void {

@@ -18,6 +18,7 @@ import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
+import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.typing.TypingFailure;
 import editor.lsp.EditorSources;
@@ -59,6 +60,8 @@ typedef TypedLintReport = {
  *   The files of one project are typed in one analysis with every file's module a root, which finds the uses in the program's
  *   bodies and in those it types for their errors alone, such as an abstract's member nothing calls
  *   (`AnalysisResult.integerTextUses`).
+ * - `no-typedef-mutation`: each in-place field mutation (`x.field = ...`, `x.field += ...`, `x.field++`, `--x.field`) on an
+ *   anonymous structural `typedef` (`TAnonymous`), which emits structural field dispatch on HashLink (`AnalysisResult.typedefMutations`).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
@@ -102,6 +105,7 @@ class TypedLint {
 		"throw-non-exception",
 		"function-lambda",
 		"integer-text",
+		"no-typedef-mutation",
 		"unreachable",
 		"missing-import"
 	];
@@ -458,6 +462,7 @@ class TypedLint {
 		switch rule {
 			case "unbound-local": collect(unbound(failure.unboundLocals));
 			case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+			case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
 			default:
 		}
 
@@ -501,6 +506,7 @@ class TypedLint {
 			switch rule {
 				case "unbound-local": collect(unbound(failure.unboundLocals));
 				case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
+				case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
 				// Its bodies that typed are kept for the next analysis, which types them no more: their lambdas count now.
 				case "function-lambda": recordLambdas(failure.lambdaTrailingValues);
 				default:
@@ -583,6 +589,7 @@ class TypedLint {
 			case "unbound-local": unbound(result.unboundLocals);
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
 			case "integer-text": integerText(result.integerTextUses);
+			case "no-typedef-mutation": typedefMutations(result.typedefMutations);
 			case "module-namespace": namespaceUses(result.moduleNamespaceUses);
 			default: [];
 		};
@@ -606,6 +613,15 @@ class TypedLint {
 			{
 				span: thrown.span,
 				message: 'throw of ${thrown.thrown}, not an Exception: throw an Exception'
+			}];
+
+	static function typedefMutations(mutations:Array<TypedefMutation>):Array<TypedFinding>
+		return [for (mutation in mutations)
+			{
+				span: mutation.span,
+				message: 'mutating field "${mutation.field}" on anonymous typedef "${mutation.typeName}" '
+					+ 'in place uses structural field dispatch: convert the typedef to a class or struct, '
+					+ 'or return a new value instead'
 			}];
 
 	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>

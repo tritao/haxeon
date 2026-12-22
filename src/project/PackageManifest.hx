@@ -321,7 +321,8 @@ class LintManifest {
 		"catch-string",
 		"unwrap-in-try",
 		"silent-catch",
-		"catch-cleanup-defer"
+		"catch-cleanup-defer",
+		"no-typedef-mutation"
 	];
 
 	/** Valid preset / group names. */
@@ -357,7 +358,8 @@ class LintManifest {
 		"catch-string",
 		"unwrap-in-try",
 		"silent-catch",
-		"catch-cleanup-defer"
+		"catch-cleanup-defer",
+		"no-typedef-mutation"
 	];
 
 	public final preset:String;

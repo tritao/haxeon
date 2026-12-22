@@ -1100,6 +1100,9 @@ typedef TypedProgram = {
 	 * `CompileOptions.lambdaTrailingValues` asks for them; empty otherwise.
 	 */
 	final lambdaTrailingValues:Array<LambdaTrailingValue>;
+
+	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
+	final typedefMutations:Array<TypedefMutation>;
 }
 
 /**
@@ -1168,6 +1171,26 @@ typedef IntegerTextUse = {
 }
 
 /**
+ * An in-place field mutation (`x.field = ...`, `x.field += ...`, `x.field++`, `--x.field`) on an anonymous structural type
+ * (`TAnonymous`), which emits structural field dispatch (`$structure:set` / `__reflect_set_field*`) on HashLink.
+ * `haxeon lint --only no-typedef-mutation` reports these so callers can convert the `typedef` to a `class` or `struct`,
+ * or return a new value instead of mutating in place.
+ */
+typedef TypedefMutation = {
+	/** The assignment or increment expression/statement. */
+	final span:SourceSpan;
+
+	/** The anonymous structural type name (`TAnonymous.name`). */
+	final typeName:String;
+
+	/** The mutated field name. */
+	final field:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
+}
+
+/**
  * What a typed body tells lint, kept with the unit that recorded it (`ModuleUnit.lintFacts`): a build that keeps a session keeps
  * each unit's with its module, so an analysis reports those of the units it did not type again as a fresh one would
  * (`AnalysisResult.unboundLocals`).
@@ -1177,6 +1200,7 @@ enum LintFact {
 	NonExceptionThrown(thrown:NonExceptionThrow);
 	TrailingValue(lambda:LambdaTrailingValue);
 	IntegerText(use:IntegerTextUse);
+	TypedefMutated(mutation:TypedefMutation);
 }
 
 /** A source-declared target function with no generated body. */

@@ -445,6 +445,7 @@ class TestCatalog {
 		"LintModuleNamespaceMain",
 		"LintThrowNonExceptionMain",
 		"LintIntegerTextMain",
+		"LintNoTypedefMutationMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
 		"LintLegacyPropertyMain",

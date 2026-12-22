@@ -215,6 +215,9 @@ typedef AnalysisResult = {
 	/** The uses of String's integer API (`IntegerTextUses`), found only in a compiler that keeps a session; none otherwise. */
 	final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>;
 
+	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
+	final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>;
+
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
 

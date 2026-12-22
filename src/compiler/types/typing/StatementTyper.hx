@@ -1101,6 +1101,7 @@ class StatementTyper {
 			if (expected != null)
 				valId = observableStoredId(objectType, valId, expected, span);
 			valId = session.representation.storedFieldId(builder, objectType, fieldName, valId, span);
+			recordTypedefMutation(session, objectType, fieldName, span);
 			builder.emitFieldAssignId(objectId, fieldName, valId, span);
 		};
 		if (setter != null) session.invalidateUnknownCall(scope);
@@ -1871,6 +1872,25 @@ class StatementTyper {
 			case TBool | TNullable(TBool): true;
 			default: false;
 		};
+
+	/**
+	 * Records an in-place field mutation on an anonymous structural type (`TAnonymous`) as a `no-typedef-mutation` lint fact.
+	 */
+	public static function recordTypedefMutation(session:TypingSession, objectType:CompilerType, fieldName:String,
+			span:SourceSpan):Void {
+		if (session.currentContext == null || session.currentContext.generatedDepth != 0)
+			return;
+		switch TypeRelations.abstractRepresentation(Monomorphs.follow(objectType)) {
+			case TAnonymous(name, _):
+				session.output.records.lintFacts().typedefMutations.push({
+					span: span,
+					typeName: name,
+					field: fieldName,
+					unit: session.currentContext.name
+				});
+			default:
+		}
+	}
 
 	static function rejectFinalAnonymousFieldMutation(type:CompilerType, name:String, span:SourceSpan):Void
 		switch type {

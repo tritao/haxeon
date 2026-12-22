@@ -22,7 +22,13 @@ private typedef Answer = {
 }
 
 class LintCompilerServerMain {
-	static final RULES = ["unbound-local", "module-namespace", "throw-non-exception", "integer-text"];
+	static final RULES = [
+		"unbound-local",
+		"module-namespace",
+		"throw-non-exception",
+		"integer-text",
+		"no-typedef-mutation"
+	];
 
 	static function main():Void {
 		var base = Path.join([FileSystem.absolutePath("out"), "lint-compiler-server-" + Std.random(0x7fffffff)]),
@@ -80,6 +86,11 @@ class LintCompilerServerMain {
 			'	public function size():Int',
 			'		return this.charCodeAt(0);',
 			'}',
+			'',
+			'typedef Point = {x:Int}',
+			'',
+			'function bump(p:Point):Void',
+			'	p.x = 1;',
 			''
 		]);
 		var sources = [for (name in ["Main", "Settings", "Locals", "Text"]) Path.join([app, 'src/app/$name.hx'])],
@@ -129,6 +140,11 @@ class LintCompilerServerMain {
 			'	public function size():Int',
 			'		return this.charCodeAt(0);',
 			'}',
+			'',
+			'typedef Point = {x:Int}',
+			'',
+			'function bump(p:Point):Void',
+			'	p.x = 1;',
 			''
 		]);
 		agree("the session after an edit that moves bodies", statePath, check, files);

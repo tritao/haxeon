@@ -448,6 +448,8 @@ class FrontendLoweringPhase {
 			case [NonExceptionThrown(a), NonExceptionThrown(b)]: a.thrown == b.thrown && sameSpan(a.span, b.span);
 			case [TrailingValue(a), TrailingValue(b)]: a.arrowAgrees == b.arrowAgrees && sameSpan(a.span, b.span);
 			case [IntegerText(a), IntegerText(b)]: a.operation == b.operation && sameSpan(a.span, b.span);
+			case [TypedefMutated(a), TypedefMutated(b)]:
+				a.typeName == b.typeName && a.field == b.field && sameSpan(a.span, b.span);
 			default: false;
 		};
 

@@ -5,6 +5,7 @@ import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
+import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.UnboundLocal;
 
@@ -30,6 +31,9 @@ class TypingFailure extends CompileError {
 	/** The lambdas ending in an expression of the bodies that typed (`TypedProgram.lambdaTrailingValues`); none of a failed body's. */
 	public final lambdaTrailingValues:Array<LambdaTrailingValue>;
 
+	/** The anonymous-typedef field mutations of the bodies that typed (`TypedProgram.typedefMutations`); none of a failed body's. */
+	public final typedefMutations:Array<TypedefMutation>;
+
 	/**
 	 * The types the table gave the unannotated fields that typed, by key (`DeclarationTypeTable.knownFieldTypes`), so the editor keeps
 	 * them next to the error.
@@ -52,7 +56,8 @@ class TypingFailure extends CompileError {
 			nonExceptionThrows:Array<NonExceptionThrow>, lambdaTrailingValues:Array<LambdaTrailingValue>,
 			inferredFieldTypes:Map<String, CompilerType>,
 			inferredSignatures:Map<String, InferredSignature>,
-			?checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>, ?partial:Array<TypedFunction>) {
+			?checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>, ?partial:Array<TypedFunction>,
+			?typedefMutations:Array<TypedefMutation>) {
 		super(diagnostics[0], diagnostics.slice(1));
 		this.typed = typed;
 		this.inferredFieldTypes = inferredFieldTypes;
@@ -60,6 +65,7 @@ class TypingFailure extends CompileError {
 		this.unboundLocals = unboundLocals;
 		this.nonExceptionThrows = nonExceptionThrows;
 		this.lambdaTrailingValues = lambdaTrailingValues;
+		this.typedefMutations = typedefMutations ?? [];
 		this.checkedBodies = checkedBodies ?? [];
 		this.partial = partial ?? [];
 	}
