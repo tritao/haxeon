@@ -230,8 +230,8 @@ class ProjectBuild {
 		return result;
 	}
 
-	/** The compile and every action it depends on (the FFI imports it reads), without the native libraries. */
-	static function checkExecution(plan:ExecutionPlan):ExecutionPlan {
+	/** The compile and every action it depends on (the FFI imports and generators it reads), without the native libraries. */
+	public static function checkExecution(plan:ExecutionPlan):ExecutionPlan {
 		var needed:Map<String, Bool> = [], pending = [];
 		for (action in plan.actions)
 			if (action.action.match(Compiler(_, _, _, _, _)))

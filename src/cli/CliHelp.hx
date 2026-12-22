@@ -52,7 +52,7 @@ class CliHelp {
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
 	static final PACKAGE_CHECK_USAGE = "Usage: haxeon package check [--project PATH]";
 
-	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
+	static final WORKSPACE_COMMANDS = ["plan", "build", "test", "check"];
 
 	static final SUBCOMMAND_HELP = [
 		"package check" => PACKAGE_CHECK_USAGE,
@@ -238,7 +238,7 @@ class CliHelp {
 				},
 				{
 					name: "workspace",
-					summary: "Build or test many projects as one build graph",
+					summary: "Build, test, or type-check many projects as one build graph",
 					details: [
 						"Usage: haxeon workspace " + WORKSPACE_COMMANDS.join("|") + " [options]",
 						"",

@@ -86,7 +86,8 @@ class WorkspaceGeneratorMain {
 		testGenerateManifestValidation();
 		testHxdSchemaGeneratorCodegen();
 		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
-		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, and HXD schema codegen");
+		testWorkspaceCheckSubcommand();
+		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXD schema codegen, and workspace check");
 	}
 
 	static function testWorkspaceUnitCanonicalOrdering():Void {
@@ -604,6 +605,134 @@ schema "rig" {
 		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
 		expect(runStatus == 0,
 			'Compiled module using generated WidgetHxdGenerated must run cleanly (exit=$runStatus)');
+		FileTree.remove(root);
+	}
+
+	static function testWorkspaceCheckSubcommand():Void {
+		var root = temporaryDirectory("workspace-check"),
+			repoRoot = FileSystem.fullPath("."),
+			exprPkg = Path.join([repoRoot, "packages", "expression"]),
+			docPkg = Path.join([repoRoot, "packages", "document"]),
+			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
+			genLibDir = Path.join([root, "genlib"]),
+			nativeLibDir = Path.join([root, "nativelib"]),
+			okDir = Path.join([root, "app_ok"]),
+			taggedDir = Path.join([root, "app_tagged"]),
+			badDir = Path.join([root, "app_bad"]),
+			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
+
+		// Shared library with [[generate]] hxd-schema.
+		ensureDirectory(Path.join([genLibDir, "schemas"]));
+		ensureDirectory(Path.join([genLibDir, "src"]));
+		File.saveContent(Path.join([genLibDir, "schemas", "item.schema.hxd"]),
+			'schema "item" {\n  block "item" {\n    labels = 1\n    field "count" { type = "Int" default = 1 }\n  }\n}\n');
+		File.saveContent(Path.join([genLibDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/item.schema.hxd"\npackage = "genlib.gen"\nname = "ItemHxdGenerated"\n');
+
+		// Native CMake package whose CMakeLists.txt fails if ever configured (workspace check must skip it).
+		ensureDirectory(Path.join([nativeLibDir, "src", "nativelib"]));
+		ensureDirectory(Path.join([nativeLibDir, "native"]));
+		File.saveContent(Path.join([nativeLibDir, "src", "nativelib", "NativeHelper.hx"]),
+			"package nativelib;\nclass NativeHelper {\n\tpublic static function answer():Int return 7;\n}\n");
+		File.saveContent(Path.join([nativeLibDir, "native", "CMakeLists.txt"]),
+			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "workspace check must not configure CMake")\n');
+		File.saveContent(Path.join([nativeLibDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "nativelib"\n\n[native.cmake]\nsource = "native"\ntarget = "nativelib_lib"\nlibrary = "nativelib_lib"\n');
+
+		var okSource =
+			'import genlib.gen.ItemHxdGenerated;\nimport nativelib.NativeHelper;\nimport std.expression.Units;\nclass Main {\n\tpublic static function main():Void {\n\t\tfinal s = ItemHxdGenerated.openSession(\'item "A" #i0 {}\', Units.metricMm()).unwrap();\n\t\tif (s.value.count + NativeHelper.answer() != 8) throw "bad";\n\t}\n}\n';
+		for (info in [
+			{dir: okDir, name: "app_ok", source: okSource},
+			{dir: taggedDir, name: "app_tagged",
+				source: okSource}
+		]) {
+			ensureDirectory(Path.join([info.dir, "src"]));
+			File.saveContent(Path.join([info.dir, "src", "Main.hx"]), info.source);
+			File.saveContent(Path.join([info.dir, "haxeon.toml"]),
+				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${info.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\ngenlib = { path = "../genlib" }\nnativelib = { path = "../nativelib" }\n');
+		}
+		ensureDirectory(Path.join([badDir, "src"]));
+		File.saveContent(Path.join([badDir, "src", "Main.hx"]),
+			'class Main {\n\tpublic static function main():Void {\n\t\tvar x:Int = "type-error";\n\t}\n}\n');
+		File.saveContent(Path.join([badDir, "haxeon.toml"]),
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "app_bad"\n');
+
+		var wsPath = Path.join([root, "check.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n'
+			+ '[[projects]]\nname = "app_ok"\npath = "app_ok/haxeon.toml"\n'
+			+ '[[projects]]\nname = "app_tagged"\npath = "app_tagged/haxeon.toml"\ntags = ["slow"]\n'
+			+ '[[projects]]\nname = "app_bad"\npath = "app_bad/haxeon.toml"\ntags = ["broken"]\n');
+
+		// 1. Lowering in checkOnly mode deduplicates [[generate]], omits native CMake and compilation units, and passes --no-output.
+		var wsManifest = build.WorkspaceManifest.load(wsPath),
+			lowered = WorkspaceBuild.lower(wsManifest, [wsManifest.projects[0], wsManifest.projects[1]],
+				ProjectDiscovery.discover, sdk(), [], true),
+			genActions = [
+				for (a in lowered.plan.actions)
+					if (StringTools.startsWith(a.id.key(), "generate:genlib:")) a
+			];
+		expect(genActions.length == 1,
+			'workspace check must deduplicate shared [[generate]] action (got ${genActions.length})');
+		for (a in lowered.plan.actions) {
+			expect(!StringTools.startsWith(a.id.key(), "native-cmake-"),
+				'workspace check must not emit native CMake action ${a.id.key()}');
+			expect(!StringTools.startsWith(a.id.key(), "compile-unit:"),
+				'workspace check must not emit compilation unit action ${a.id.key()}');
+			if (StringTools.startsWith(a.id.key(), "compile-project:")) {
+				var args = switch a.action {
+					case Compiler(_, aargs, _, _, _): aargs;
+					case _: [];
+				};
+				expect(args.indexOf("--no-output") >= 0,
+					'workspace check compile action ${a.id.key()} must pass --no-output');
+				expect(Lambda.exists(a.dependencies, dep -> dep.key() == genActions[0].id.key()),
+					'workspace check compile action ${a.id.key()} must depend on shared [[generate]] action');
+			}
+		}
+
+		// 2. End-to-end CLI: valid workspace subset with --skip-tag passes and skips failing CMake.
+		var okRun = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--skip-tag",
+			"broken",
+			"--jobs",
+			"2"
+		], root);
+		expect(okRun.status == 0,
+			'haxeon workspace check --skip-tag broken must pass (exit=${okRun.status}):\n${okRun.stdout.toString()}${okRun.stderr.toString()}');
+
+		// 3. End-to-end CLI: --only app_ok passes.
+		var onlyOk = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--only",
+			"app_ok",
+			"--jobs",
+			"2"
+		], root);
+		expect(onlyOk.status == 0,
+			'haxeon workspace check --only app_ok must pass (exit=${onlyOk.status}):\n${onlyOk.stdout.toString()}${onlyOk.stderr.toString()}');
+
+		// 4. End-to-end CLI: --only app_bad fails with exit code != 0.
+		var badRun = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--only",
+			"app_bad",
+			"--jobs",
+			"2"
+		], root);
+		expect(badRun.status != 0,
+			'haxeon workspace check --only app_bad must fail when a member has a type error');
+
 		FileTree.remove(root);
 	}
 

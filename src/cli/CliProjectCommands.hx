@@ -360,7 +360,7 @@ class CliProjectCommands {
 		}];
 	}
 
-	/** `haxeon workspace plan`: lower every member project onto one graph and report what the merge saves. */
+	/** `haxeon workspace plan|build|test|check`: lower member projects onto one graph and run, test, or type-check them. */
 	public static function workspaceCommand(arguments:Array<String>):Int {
 		var subcommand = arguments.length == 0 ? "" : arguments.shift(),
 			path:Null<String> = null,
@@ -371,8 +371,8 @@ class CliProjectCommands {
 			compilers = 3,
 			noTestCache = false,
 			frozenFfi = false;
-		if (subcommand != "plan" && subcommand != "build" && subcommand != "test")
-			throw new UsageError('Usage: haxeon workspace plan|build|test [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--actions]');
+		if (subcommand != "plan" && subcommand != "build" && subcommand != "test" && subcommand != "check")
+			throw new UsageError('Usage: haxeon workspace plan|build|test|check [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--actions]');
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -422,9 +422,10 @@ class CliProjectCommands {
 			}];
 		if (selected.length == 0)
 			throw new InternalError("No workspace projects selected");
-		var started = Sys.time() * 1000.0,
+		var checkOnly = subcommand == "check",
+			started = Sys.time() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected, manifest -> Cli.discoverProject(manifest),
-				Cli.haxeonHome(), []),
+				Cli.haxeonHome(), [], checkOnly),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
@@ -434,14 +435,15 @@ class CliProjectCommands {
 				!noTestCache) : lowered.plan,
 				executor = new Executor(lowered.environment, jobs);
 			executor.maxConcurrentCompilers = compilers;
-			var ninja = NativeCMakeProvider.ninjaExecutable(Cli.haxeonHome()),
+			var ninja = checkOnly ? "" : NativeCMakeProvider.ninjaExecutable(Cli.haxeonHome()),
 				server:Null<JobServer> = null;
-			if (NativeCMakeProvider.ninjaSupportsJobserver(ninja))
+			if (!checkOnly && NativeCMakeProvider.ninjaSupportsJobserver(ninja))
 				server = JobServer.start(Path.join([lowered.environment.buildRoot, ".haxeon"]), jobs);
 			executor.jobServer = server;
 			Sys.println('Workspace ${subcommand}: ${selected.length} projects, ${execution.actions.length} actions, $jobs jobs (planned in ${Std.int(elapsed)} ms)');
-			Sys.println(server != null ? 'Job server: $jobs tokens shared with Ninja'
-				: 'Job server: off (needs Ninja 1.13+; native builds use their own parallelism)');
+			if (!checkOnly)
+				Sys.println(server != null ? 'Job server: $jobs tokens shared with Ninja'
+					: 'Job server: off (needs Ninja 1.13+; native builds use their own parallelism)');
 			var result:build.execution.ActionResult.ExecutionResult;
 			try {
 				result = executor.execute(execution);
