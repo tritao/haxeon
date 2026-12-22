@@ -202,3 +202,10 @@ import std.test.Expect;
 	final nodes = sameLine.roots[0].children;
 	Expect.that(sameLine.swapSiblings(nodes[0], nodes[1]).isErr());
 }
+
+@:test function reorderSiblings():Void {
+	final doc = Document.parse("root { a {} fixed {} b {} c {} }").unwrap();
+	final n = doc.roots[0].children;
+	Expect.equal(doc.reorderSiblings([n[3], n[0], n[2]]).unwrap().source, "root { c {} fixed {} a {} b {} }");
+	Expect.that(doc.reorderSiblings([n[0], n[1], n[0]]).isErr());
+}

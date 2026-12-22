@@ -33,12 +33,27 @@ class Document {
 
 	/** Exchange two sibling subtrees. Contiguous leading and trailing // comments travel with them. */
 	public function swapSiblings(first:Block, second:Block):Result<Document, Problem> {
+		return reorderSiblings(first.start < second.start ? [second, first] : [first, second]);
+	}
+
+	/** Fill the selected siblings' source slots in the given order, leaving other nodes in place. */
+	public function reorderSiblings(order:Array<Block>):Result<Document, Problem> {
+		if (order.length < 2) return Ok(this);
+		final first = order[0];
 		function siblings(nodes:Array<Block>):Bool {
-			if (nodes.indexOf(first) >= 0) return nodes.indexOf(second) >= 0;
+			if (nodes.indexOf(first) >= 0) {
+				final members = new Map<Int, Block>();
+				for (node in nodes) members.set(node.start, node);
+				for (node in order) {
+					if (members.get(node.start) != node) return false;
+					members.remove(node.start);
+				}
+				return true;
+			}
 			for (node in nodes) if (siblings(node.children)) return true;
 			return false;
 		}
-		if (first == second || !siblings(roots)) return Err(new Problem(first.start, "Expected distinct current siblings"));
+		if (!siblings(roots)) return Err(new Problem(first.start, "Expected distinct current siblings"));
 		final bytes = Bytes.ofString(source);
 		function span(node:Block) {
 			var start = node.start;
@@ -63,10 +78,17 @@ class Document {
 			return {start:start, end:end, text:bytes.getString(start, end - start),
 				comment:end != node.end, sameLine:sameLine && end == node.end};
 		}
-		final a = span(first), b = span(second);
-		if ((a.comment && b.sameLine) || (b.comment && a.sameLine))
-			return Err(new Problem(first.start, "A line comment would hide adjacent source"));
-		return splice([{start:a.start, end:a.end, text:b.text}, {start:b.start, end:b.end, text:a.text}]);
+		final inputs = [for (node in order) span(node)];
+		final slots = inputs.copy();
+		slots.sort((a, b) -> a.start - b.start);
+		final changes:Array<Patch> = [];
+		for (i in 0...slots.length) {
+			final slot = slots[i];
+			if (inputs[i].comment && slot.sameLine)
+				return Err(new Problem(slot.start, "A line comment would hide adjacent source"));
+			changes.push({start:slot.start, end:slot.end, text:inputs[i].text});
+		}
+		return splice(changes);
 	}
 
 	/** Normalize indentation of blocks and fields without rewriting expressions or comments. */
