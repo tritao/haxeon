@@ -26,17 +26,26 @@ private class LayeringUnit {
 	/** Absolute, normalized, each with a trailing slash. */
 	public final roots:Array<String>;
 
+	/** Optional `rootPackage` declared by the manifest (prepended to package-less/root-scoped files). */
+	public final rootPackage:Null<String>;
+
+	/** Friend package names declared in `[package] friends = [...]` (authorized targets for `@:allow`). */
+	public final friends:Array<String>;
+
 	/** The path dependencies it declares, sorted by name. */
 	public final dependencies:Array<{name:String, manifest:String}> = [];
 
 	/** Index into the policy's layers, -1 when no layer names the unit. */
 	public var layer = -1;
 
-	public function new(manifest:String, name:String, library:Bool, roots:Array<String>) {
+	public function new(manifest:String, name:String, library:Bool, roots:Array<String>, ?rootPackage:String,
+			?friends:Array<String>) {
 		this.manifest = manifest;
 		this.name = name;
 		this.library = library;
 		this.roots = roots;
+		this.rootPackage = rootPackage;
+		this.friends = friends == null ? [] : friends.copy();
 	}
 
 	public function declares(other:LayeringUnit):Bool {
@@ -96,6 +105,7 @@ class LayeringLint {
 
 	final visibleRoots:Map<String, Array<String>> = [];
 	final closures:Map<String, Map<String, Bool>> = [];
+	final allowedSplitPackages:Map<String, Bool> = [];
 	final findings:Array<{path:String, line:Int, message:String}> = [];
 
 	function new() {}
@@ -108,6 +118,26 @@ class LayeringLint {
 		return findings.length > 0 ? 1 : 0;
 	}
 
+	/** Checks only split packages across workspace units, prints each finding, and returns 1 if any. */
+	public static function runSplitPackages(workspacePath:String, ?policyPath:String):Int {
+		var findings = checkSplitPackagesOnly(workspacePath, policyPath);
+		for (finding in findings)
+			Sys.println(finding);
+		return findings.length > 0 ? 1 : 0;
+	}
+
+	/** Checks only split packages across workspace units (no `[layering].layers` required). */
+	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
+		var lint = new LayeringLint(), workspace = WorkspaceManifest.load(workspacePath);
+		for (project in workspace.projects)
+			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
+		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
+		lint.loadSplitPackageAllowlist(workspacePath, policyPath ?? workspacePath);
+		lint.assignFiles();
+		lint.checkSplitPackages();
+		return lint.sortedFindings();
+	}
+
 	/** Each finding as `path:line: message`, by path and line. */
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
 		var lint = new LayeringLint(), workspace = WorkspaceManifest.load(workspacePath);
@@ -115,17 +145,22 @@ class LayeringLint {
 			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
+		lint.loadSplitPackageAllowlist(workspacePath, policyPath);
 		lint.assignFiles();
 		lint.checkDependencies(applicationOnly);
 		lint.checkSplitPackages();
 		for (file => unit in lint.owners)
 			lint.checkFile(file, unit);
-		lint.findings.sort((left, right) -> {
+		return lint.sortedFindings();
+	}
+
+	function sortedFindings():Array<String> {
+		findings.sort((left, right) -> {
 			if (left.path != right.path)
 				return Reflect.compare(left.path, right.path);
 			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
 		});
-		return [for (finding in lint.findings) '${finding.path}:${finding.line}: ${finding.message}'];
+		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
 	}
 
 	function addUnit(manifest:String):LayeringUnit {
@@ -137,7 +172,7 @@ class LayeringLint {
 			unit = new LayeringUnit(manifest, parsed.packageName, parsed.entry == null, [
 				for (root in parsed.sourceRoots)
 					Path.addTrailingSlash(Path.normalize(Path.join([directory, root])))
-			]);
+			], parsed.rootPackage, parsed.friends);
 		unitByManifest.set(manifest, unit);
 		units.push(unit);
 		var names = [for (name in parsed.dependencies.keys()) name];
@@ -187,6 +222,27 @@ class LayeringLint {
 		return applicationOnly;
 	}
 
+	/** Loads optional `allowSplitPackages` entries from `[layering]` or `[lint]` in `policyPath` / `workspacePath`. */
+	function loadSplitPackageAllowlist(workspacePath:String, policyPath:String):Void {
+		var paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
+		for (path in paths) {
+			var document:Dynamic = try {
+				var content = File.getContent(path);
+				WorkspaceManifest.isToml(path) ? TomlParser.parse(content) : Json.parse(content);
+			} catch (error:haxe.Exception)
+				throw new InternalError('Invalid layering policy $path: $error');
+			for (sectionName in ["layering", "lint"]) {
+				var section:Dynamic = Reflect.field(document, sectionName);
+				if (section == null)
+					continue;
+				var allowed = NoCompatLint.readOptionalStringArray(section, "allowSplitPackages", path);
+				if (allowed != null)
+					for (pkg in allowed)
+						allowedSplitPackages.set(pkg, true);
+			}
+		}
+	}
+
 	/** The units a policy name matches: the package name, or any name with the prefix before a trailing `*`. */
 	function matching(pattern:String, policyPath:String):Array<LayeringUnit> {
 		var star = pattern.indexOf("*");
@@ -230,15 +286,18 @@ class LayeringLint {
 					modules.set(module, withModule = []);
 				if (withModule.indexOf(owner.unit) < 0)
 					withModule.push(owner.unit);
-				if (pass && relative.length > 1) {
-					var name = relative.slice(0, relative.length - 1).join("."), inPackage = packages.get(name);
-					if (inPackage == null)
-						packages.set(name, inPackage = []);
-					var entry = Lambda.find(inPackage, entry -> entry.unit == owner.unit);
-					if (entry == null)
-						inPackage.push({unit: owner.unit, file: file});
-					else if (file < entry.file)
-						entry.file = file;
+				if (pass) {
+					var pkgName = packageNameOf(file, owner.unit, relative);
+					if (pkgName != null && pkgName != "") {
+						var inPackage = packages.get(pkgName);
+						if (inPackage == null)
+							packages.set(pkgName, inPackage = []);
+						var entry = Lambda.find(inPackage, entry -> entry.unit == owner.unit);
+						if (entry == null)
+							inPackage.push({unit: owner.unit, file: file});
+						else if (file < entry.file)
+							entry.file = file;
+					}
 				}
 			}
 		}
@@ -285,12 +344,75 @@ class LayeringLint {
 
 	function checkSplitPackages():Void {
 		for (name => entries in packages)
-			if (entries.length > 1) {
+			if (entries.length > 1 && !allowedSplitPackages.exists(name)) {
 				entries.sort((left, right) -> Reflect.compare(left.unit.manifest, right.unit.manifest));
 				report(entries[1].file, 1,
 					'package $name is split across '
 					+ [for (entry in entries) '${entry.unit.name} (${entry.unit.manifest})'].join(", "));
 			}
+	}
+
+	/**
+	 * Determines a library file's Haxe package name: uses its explicit `package foo.bar;` header when present, else
+	 * combines the unit's `rootPackage` (if any) with the file's directory relative to its source root.
+	 */
+	static function packageNameOf(file:String, unit:LayeringUnit, relative:Array<String>):Null<String> {
+		var declared = declaredPackage(file);
+		if (declared != null)
+			return declared;
+		var dirs = relative.length > 1 ? relative.slice(0, relative.length - 1).join(".") : "";
+		if (unit.rootPackage != null && unit.rootPackage != "")
+			return dirs == "" ? unit.rootPackage : unit.rootPackage + "." + dirs;
+		return dirs == "" ? null : dirs;
+	}
+
+	/** Reads the leading `package a.b;` header of `file`, returning `""` for `package;`, or null when absent. */
+	static function declaredPackage(path:String):Null<String> {
+		var source:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
+		if (source == null)
+			return null;
+		var i = 0, len = source.length;
+		// Skip UTF-8 BOM if present.
+		if (len > 0 && source.charCodeAt(0) == 0xFEFF)
+			i = 1;
+		while (i < len) {
+			var c = source.charCodeAt(i);
+			if (c == 32 || c == 9 || c == 10 || c == 13) {
+				i++;
+			} else if (c == "/".code && i + 1 < len && source.charCodeAt(i + 1) == "/".code) {
+				i += 2;
+				while (i < len && source.charCodeAt(i) != 10)
+					i++;
+			} else if (c == "/".code && i + 1 < len && source.charCodeAt(i + 1) == "*".code) {
+				i += 2;
+				while (i + 1 < len && !(source.charCodeAt(i) == "*".code && source.charCodeAt(i + 1) == "/".code))
+					i++;
+				i = i + 2 <= len ? i + 2 : len;
+			} else
+				break;
+		}
+		if (i + 7 > len || source.substr(i, 7) != "package")
+			return null;
+		var after = i + 7 < len ? source.charCodeAt(i + 7) : -1;
+		if (after != null && (after == "_".code || (after >= "a".code && after <= "z".code)
+			|| (after >= "A".code && after <= "Z".code) || (after >= "0".code && after <= "9".code)))
+			return null;
+		i += 7;
+		var semi = source.indexOf(";", i);
+		if (semi < 0)
+			return null;
+		var raw = source.substring(i, semi), buf = new StringBuf();
+		for (k in 0...raw.length) {
+			var ch = raw.charCodeAt(k);
+			if (ch == null || ch == 32 || ch == 9 || ch == 10 || ch == 13)
+				continue;
+			if (ch == ".".code || ch == "_".code || (ch >= "a".code && ch <= "z".code)
+				|| (ch >= "A".code && ch <= "Z".code) || (ch >= "0".code && ch <= "9".code))
+				buf.addChar(ch);
+			else
+				return null;
+		}
+		return buf.toString();
 	}
 
 	function checkFile(file:String, unit:LayeringUnit):Void {
@@ -312,7 +434,7 @@ class LayeringLint {
 					'${unit.name} ${reference.verb} $path from ${target.name}, which it does not declare as a dependency');
 		}
 		for (grant in references.grants) {
-			var target = grantTarget(unit, grant.name);
+			var target = grantTarget(unit, grant.name, grant.metadata == "allow");
 			if (target != null)
 				report(file, grant.line,
 					'@:${grant.metadata}(${grant.name}) in ${unit.name} names ${target.name}, which ${unit.name} does not depend on');
@@ -346,9 +468,10 @@ class LayeringLint {
 
 	/**
 	 * The unit outside `unit`'s dependency closure that an `@:allow` or `@:access` name points at, or null when the name is the
-	 * unit's own, in its closure, or nothing the workspace defines. The longest prefix that is a module or a package decides.
+	 * unit's own, in its closure, a declared `[package] friends` target of `@:allow`, or nothing the workspace defines. The
+	 * longest prefix that is a module or a package decides.
 	 */
-	function grantTarget(unit:LayeringUnit, name:String):Null<LayeringUnit> {
+	function grantTarget(unit:LayeringUnit, name:String, isAllow:Bool):Null<LayeringUnit> {
 		var parts = name.split("."), reach = closure(unit);
 		var count = parts.length;
 		while (count > 0) {
@@ -356,7 +479,8 @@ class LayeringLint {
 				candidates = modules.get(prefix) ?? [for (entry in packages.get(prefix) ?? []) entry.unit];
 			if (candidates.length > 0) {
 				for (candidate in candidates)
-					if (reach.exists(candidate.manifest))
+					if (reach.exists(candidate.manifest)
+						|| (isAllow && unit.friends.indexOf(candidate.name) >= 0))
 						return null;
 				return candidates[0];
 			}

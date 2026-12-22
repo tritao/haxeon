@@ -75,8 +75,9 @@ class WorkspaceManifest {
 
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
-		"version", "buildDir", "format", "indent", "indentWidth", "lineWidth", "layering", "layers", "applicationOnly",
-		"projects", "path", "name", "tags", "cache", "inputs", "shards"
+		"version", "buildDir", "format", "indent", "indentWidth", "lineWidth", "lint", "forbidCompat", "exclude",
+		"allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path", "name", "tags", "cache",
+		"inputs", "shards"
 	];
 
 	public final path:String;

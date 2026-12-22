@@ -80,7 +80,10 @@ class LintCommand {
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, layering";
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
+		+ "layering, split-packages, no-compat";
+
+	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
 
 	/** Typed rules in check order (report mode). */
 	static final TYPED_RULES_ORDER = [
@@ -113,7 +116,8 @@ class LintCommand {
 			all = false,
 			hasOnly = false,
 			hasExclude = false,
-			onlyLayering = false,
+			workspaceRules:Map<String, Bool> = [],
+			hasWorkspaceRule = false,
 			onlyTokens:Array<String> = [],
 			onlyRules:Map<String, Bool> = [],
 			excludedRules:Map<String, Bool> = [],
@@ -139,8 +143,9 @@ class LintCommand {
 				hasOnly = true;
 				for (part in splitRuleList("--only", arguments[index++])) {
 					onlyTokens.push(part);
-					if (part == "layering") {
-						onlyLayering = true;
+					if (WORKSPACE_RULES.indexOf(part) >= 0) {
+						hasWorkspaceRule = true;
+						workspaceRules.set(part, true);
 					} else {
 						var expanded = LintManifest.expandRuleOrGroup(part);
 						if (expanded == null)
@@ -178,18 +183,36 @@ class LintCommand {
 		}
 		if (all && hasOnly)
 			throw new UsageError('Cannot combine "--all" with "--only"');
-		if (onlyLayering) {
-			if (onlyTokens.length != 1 || hasExclude)
-				throw new UsageError("Usage: haxeon lint --only layering --workspace FILE [--layering FILE]");
+		if (hasWorkspaceRule) {
+			var hasFileRule = false;
+			for (_ in onlyRules.keys()) {
+				hasFileRule = true;
+				break;
+			}
+			if (hasFileRule || hasExclude)
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
 			if (fix)
-				throw new InternalError('Rule "layering" has no fix: move each reference it names, or the policy');
+				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			var workspaceFile = workspace;
 			if (workspaceFile == null || paths.length != 0 || manifests.length != 0 || pinWire != null)
-				throw new UsageError("Usage: haxeon lint --only layering --workspace FILE [--layering FILE]");
-			return LayeringLint.run(workspaceFile, policy ?? workspaceFile);
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
+			var policyFile = policy ?? workspaceFile,
+				findings:Array<String> = [];
+			if (workspaceRules.exists("layering"))
+				for (finding in LayeringLint.check(workspaceFile, policyFile))
+					findings.push(finding);
+			else if (workspaceRules.exists("split-packages"))
+				for (finding in LayeringLint.checkSplitPackagesOnly(workspaceFile, policyFile))
+					findings.push(finding);
+			if (workspaceRules.exists("no-compat"))
+				for (finding in NoCompatLint.check(workspaceFile, policyFile))
+					findings.push(finding);
+			for (finding in findings)
+				Sys.println(finding);
+			return findings.length > 0 ? 1 : 0;
 		}
 		if (workspace != null || policy != null)
-			throw new UsageError('Options "--workspace" and "--layering" belong to rule "layering"');
+			throw new UsageError('Options "--workspace" and "--layering" belong to workspace rules (layering, split-packages, no-compat)');
 		if (paths.length == 0)
 			throw new UsageError("haxeon lint requires at least one file");
 		if (pinWire != null) {
