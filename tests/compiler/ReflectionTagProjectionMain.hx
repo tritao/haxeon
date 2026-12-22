@@ -7,9 +7,131 @@ import compiler.ir.IrFunction;
 class ReflectionTagProjectionMain {
 	static function main():Void {
 		checkHelpers();
+		checkGuardOnlyCompaction();
 		for (target in ["hl", "wasm32", "wasm-gc"])
 			for (inlining in [false, true])
 				checkExecution(target, inlining);
+	}
+
+	/** Guard-only HashLink setters/deleters chain own non-null checks and reuse parent guards. */
+	static function checkGuardOnlyCompaction():Void {
+		var objects:Array<IrObject> = [
+			{
+				name: "Base",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				methods: [],
+				fields: ([
+					{name: "label", type: Bytes, nonNull: true},
+					{name: "note", type: Bytes, nonNull: false}
+				]: Array<IrObjectField>).concat(compiler.ir.passes.nullability.IrNullableScalarFlow.splitFields("score",
+					Nullable(F64)))
+			},
+			{
+				name: "Child",
+				isValue: false,
+				base: "Base",
+				interfaces: [],
+				methods: [],
+				fields: [{name: "title", type: Bytes, nonNull: true}]
+			},
+			{
+				name: "LeafNoNewNonNull",
+				isValue: false,
+				base: "Child",
+				interfaces: [],
+				methods: [],
+				fields: [{name: "extra", type: Bytes, nonNull: false}]
+			}
+		];
+		var natives:Array<IrNative> = [
+			{
+				name: "write",
+				library: "haxeon_runtime",
+				symbol: "__reflect_set_field",
+				arguments: [Dyn, Bytes, Dyn],
+				result: Void
+			},
+			{
+				name: "del",
+				library: "haxeon_runtime",
+				symbol: "__reflect_delete_field",
+				arguments: [Dyn, Bytes],
+				result: Bool
+			}
+		];
+		var generated:Array<IrFunction> = [];
+		compiler.ir.passes.objects.IrObjectReflection.generate(compiler.ir.pipeline.ProgramFacts.empty(),
+			natives, objects, ["Base", "Child", "LeafNoNewNonNull"], generated, false, null, true);
+		var names = [for (fn in generated) fn.name => true];
+		if (!names.exists("write.Base") || !names.exists("write.Child"))
+			throw "Expected chained guard helpers for Base and Child";
+		if (names.exists("write.LeafNoNewNonNull") || names.exists("del.LeafNoNewNonNull"))
+			throw "Expected LeafNoNewNonNull to reuse Child's guard helper instead of emitting its own";
+		for (fn in generated)
+			if (StringTools.startsWith(fn.name, "write.") || StringTools.startsWith(fn.name, "del.")) {
+				var body = fn.encodedBody();
+				for (row in body.rows())
+					if (body.opcode(row) == compiler.ir.IrOpcode.FieldSet)
+						throw 'Guard-only reflection helper ${fn.name} must not emit FieldSet';
+			}
+		// Runtime check on HL: own/inherited non-null writes/deletes throw, split nullable scalar writes succeed.
+		var session = new compiler.Compiler("stdlib");
+		session.configure("reflection-guard-compaction-hl", "reflection-guard-compaction",
+			compiler.backend.BackendTargets.defines("hl"));
+		session.options = new CompileOptions({inlining: true, compatHaxe: true});
+		session.update("Main.hx",
+			'class Base { public var label:String = "a"; public var note:Null<String> = null; public var score:Null<Float> = null; public function new() {} }\n'
+			+ 'class Child extends Base { public var title:String = "b"; public function new() { super(); } }\n'
+			+ 'class Leaf extends Child { public var extra:Null<String> = null; public function new() { super(); } }\n'
+			+ 'function main():Int {\n'
+			+ '  var objs:Array<Dynamic> = [new Base(), new Child(), new Leaf()];\n'
+			+ '  var classes:Array<Class<Dynamic>> = [Base, Child, Leaf];\n'
+			+ '  for (i in 0...3) {\n'
+			+ '    if (!Std.isOfType(objs[i], classes[i]) || !Std.isExactType(objs[i], classes[i])) return 1;\n'
+			+ '    if (Type.getClass(objs[i]) != classes[i]) return 2;\n'
+			+ '  }\n'
+			+ '  var leaf:Dynamic = objs[2];\n'
+			+ '  var caught = 0;\n'
+			+ '  try { Reflect.setField(leaf, "label", null); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { Reflect.setField(leaf, "title", null); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { Reflect.deleteField(leaf, "label"); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  try { Reflect.deleteField(leaf, "title"); } catch (_:haxe.Exception) { caught++; }\n'
+			+ '  if (caught != 4) return 3;\n'
+			+ '  Reflect.setField(leaf, "score", 3.5);\n'
+			+ '  if (Reflect.field(leaf, "score") != 3.5) return 4;\n'
+			+ '  Reflect.setField(leaf, "score", null);\n'
+			+ '  if (Reflect.field(leaf, "score") != null) return 5;\n'
+			+ '  Reflect.setField(leaf, "extra", "ok");\n'
+			+ '  if (Reflect.field(leaf, "extra") != "ok") return 6;\n'
+			+ '  Reflect.setField(leaf, "extra", null);\n'
+			+ '  if (Reflect.field(leaf, "extra") != null) return 7;\n'
+			+ '  return 42;\n'
+			+ '}\n');
+		var program = session.compile("Main").ir;
+		var binary = new compiler.backend.hl.HlBackend().compile(program, {
+			target: HashLink,
+			debugNames: true,
+			sources: session.sourceAnchors()
+		}).bytes;
+		var temp = Sys.getEnv("TMPDIR") ?? "out";
+		var path = temp + "/reflection-guard-compaction-" + Std.random(0x7fffffff) + ".hl";
+		sys.io.File.saveBytes(path, binary);
+		try {
+			var child = new sys.io.Process(TestHashLink.vm(), [path]);
+			var output = child.stdout.readAll().toString(),
+				error = child.stderr.readAll().toString(),
+				status = child.exitCode();
+			child.close();
+			if (status != 42)
+				throw 'reflection guard compaction exited $status: $output$error';
+		} catch (error:haxe.Exception) {
+			sys.FileSystem.deleteFile(path);
+			throw error;
+		}
+		sys.FileSystem.deleteFile(path);
+		Sys.println("PASS: guard-only reflection helpers chain own non-null checks and preserve runtime semantics");
 	}
 
 	static function checkHelpers():Void {

@@ -128,14 +128,15 @@ class IrTypeDescriptors {
 		var builder = new IrBuilder(),
 			value = builder.argument("value", Dyn),
 			type = builder.argument("type", Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))),
-			exact = builder.argument("exact", Bool);
+			exact = builder.argument("exact", Bool),
+			notExact:Null<compiler.ir.IrBlockId> = null;
 		for (descriptor in descriptors) {
 			var target = typeOf(descriptor.name);
 			if (target == null)
 				continue;
-			var matched = builder.createBlock(),
+			var isClass = target.match(TInstance(NominalKind.Class, _, _)),
+				matched = builder.createBlock(),
 				next = builder.createBlock(),
-				exactly = builder.createBlock(),
 				instance = builder.createBlock();
 			builder.branch(builder.callSymbol(IrReferenceIdentity.symbol(), [
 				type,
@@ -144,15 +145,27 @@ class IrTypeDescriptors {
 				Bool),
 				matched, next);
 			builder.select(matched);
-			builder.branch(exact, exactly, instance);
-			builder.select(exactly);
-			builder.returnValue(target.match(TInstance(NominalKind.Class, _, _)) ? test(builder, value, target,
-				Exact) : builder.constBool(false));
+			if (isClass) {
+				var exactly = builder.createBlock();
+				builder.branch(exact, exactly, instance);
+				builder.select(exactly);
+				builder.returnValue(test(builder, value, target, Exact));
+			} else {
+				var sharedNotExact = notExact;
+				if (sharedNotExact == null)
+					notExact = sharedNotExact = builder.createBlock();
+				builder.branch(exact, sharedNotExact, instance);
+			}
 			builder.select(instance);
 			builder.returnValue(test(builder, value, target, Instance));
 			builder.select(next);
 		}
 		builder.returnValue(builder.constBool(false));
+		var sharedNotExact = notExact;
+		if (sharedNotExact != null) {
+			builder.select(sharedNotExact);
+			builder.returnValue(builder.constBool(false));
+		}
 		return {
 			natives: [for (other in natives) if (other != native) other],
 			fn: builder.finish(native.name, native.result, Ordinary)

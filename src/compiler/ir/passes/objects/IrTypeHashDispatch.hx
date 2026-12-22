@@ -22,20 +22,36 @@ class IrTypeHashDispatch {
 				builder.jump(missing);
 				return;
 			}
+			// A single entry needs only one equality test and no range split.
+			if (high - low == 1) {
+				var value = ordered[low], matched = builder.createBlock();
+				builder.branch(builder.equal(hash, builder.constInt(value)), matched, missing);
+				builder.select(matched);
+				arm(value);
+				return;
+			}
 			var mid = (low + high) >> 1,
 				value = ordered[mid],
+				pivot = builder.constInt(value),
 				matched = builder.createBlock(),
 				different = builder.createBlock();
-			builder.branch(builder.equal(hash, builder.constInt(value)), matched, different);
+			builder.branch(builder.equal(hash, pivot), matched, different);
 			builder.select(matched);
 			arm(value);
 			builder.select(different);
-			var lower = builder.createBlock(), higher = builder.createBlock();
-			builder.branch(builder.less(hash, builder.constInt(value)), lower, higher);
-			builder.select(lower);
-			branch(low, mid);
-			builder.select(higher);
-			branch(mid + 1, high);
+			var hasLeft = low < mid,
+				hasRight = mid + 1 < high,
+				lower = hasLeft ? builder.createBlock() : missing,
+				higher = hasRight ? builder.createBlock() : missing;
+			builder.branch(builder.less(hash, pivot), lower, higher);
+			if (hasLeft) {
+				builder.select(lower);
+				branch(low, mid);
+			}
+			if (hasRight) {
+				builder.select(higher);
+				branch(mid + 1, high);
+			}
 		}
 		branch(0, ordered.length);
 	}
