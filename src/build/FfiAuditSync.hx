@@ -10,7 +10,6 @@ import project.FfiManifest.ResolvedFfiAudit;
 import project.MissingPath;
 import project.PackageManifest;
 import project.ResolvedProject;
-import project.sources.PackageSource;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -299,7 +298,7 @@ class FfiAuditSync {
 			outputToIndex.set(normalizeSlashes(rawPlanned[i].audit.output), i);
 			ifaceToIndex.set(rawPlanned[i].audit.interfaceName(), i);
 		}
-		var dependents:Array<Array<Int>> = [for (_ in 0...count) []],
+		var dependents:Array<Array<Int>> = [for (_ in 0...count)[]],
 			inDegree:Array<Int> = [for (_ in 0...count) 0];
 		for (i in 0...count) {
 			var addedEdge = new Map<Int, Bool>();
@@ -500,7 +499,7 @@ class FfiAuditSync {
 			if (dep == null)
 				continue;
 			switch dep.source {
-				case PackageSource.Path(relPath) | PackageSource.Workspace(relPath):
+				case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
 					var target = resolveMaybeExisting(root, relPath),
 						depManifest = FileSystem.exists(target) && FileSystem.isDirectory(target)
 							? PackageManifest.find(target) : target;
