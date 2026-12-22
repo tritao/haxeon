@@ -3748,7 +3748,7 @@ class BodyTyper implements BodyTyping {
 			objectId = b.emitCastId(objectId, refinedObject, b.exprSpanAt(objectId));
 		session.nullSafety.checkReceiverId(b, objectId, name, span);
 		if (session.nullSafety.active())
-			objectId = unwrapNullableId(b, objectId);
+			objectId = unwrapNullableId(b, objectId, session.relations);
 		switch b.exprTypeAt(objectId) {
 			case TNullable(_): explainNullableReceiverId(b, objectId, name, span, scope);
 			default:
@@ -3804,7 +3804,7 @@ class BodyTyper implements BodyTyping {
 
 	/** Columnar version of `writeReceiver`. */
 	public function writeReceiverId(objectId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId
-		return unwrapNullableId(activeBuilder, memberReceiverId(objectId, name, span, scope));
+		return unwrapNullableId(activeBuilder, memberReceiverId(objectId, name, span, scope), session.relations);
 
 	/** Resolve and memoize an inline field so every use shares its typed value. */
 	function resolveInlineConstant(owner:String, name:String, span:SourceSpan):Null<ResolvedInlineConstant>
@@ -3932,13 +3932,15 @@ class BodyTyper implements BodyTyping {
 		};
 
 	/**
-	 * `valueId` as its non-null type, for a use that reads it (a receiver, an iterable, an array). A nullable scalar, or an
-	 * abstract over one, is a box that holds the value, so it is converted out of the box; any other nullable is the same
-	 * reference as its plain type, and only its type changes.
+	 * `valueId` as its non-null type, for a use that reads it (a receiver, an iterable, an array). A nullable scalar, a nullable
+	 * value struct, or an abstract over either has a boxed/optional representation that differs from its plain type, so it is
+	 * unwrapped with a cast; any other nullable is the same reference as its plain type, and only its type changes.
 	 */
-	public static function unwrapNullableId(b:TypedBodyBuilder, valueId:TypedExprId):TypedExprId
+	public static function unwrapNullableId(b:TypedBodyBuilder, valueId:TypedExprId,
+			relations:TypeRelations):TypedExprId
 		return switch b.exprTypeAt(valueId) {
-			case TNullable(element) if (boxedWhenNullable(element)):
+			case TNullable(element) if (boxedWhenNullable(element)
+				|| relations.isValueClass(TypeRelations.abstractRepresentation(element))):
 				b.emitCastId(valueId, element, b.exprSpanAt(valueId));
 			case TNullable(element):
 				b.cloneExprWithType(valueId, element);
@@ -3963,7 +3965,7 @@ class BodyTyper implements BodyTyping {
 				return coerceId(declaredId, element, "method receiver");
 			default:
 		}
-		return unwrapNullableId(b, declaredId);
+		return unwrapNullableId(b, declaredId, session.relations);
 	}
 
 	static function boxedWhenNullable(type:CompilerType):Bool

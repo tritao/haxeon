@@ -106,9 +106,62 @@ class ValueArrayAccessMain {
 		Sys.println("PASS: generated IR names no empty array storage; the array factory resolves its requests");
 	}
 
+	/**
+	 * Accessing a property getter or field on a nullable struct field of a struct array element (e.g. `actions[1].onSelect.call()`,
+	 * `arr[0].pt.x`, or `box.pt.x` under non-strict null safety) must unwrap `Null<Struct>` with a cast rather than cloning the
+	 * field expression with a non-nullable struct type, avoiding `IrValueArrayPlaceRewrite` place-escape and IR verifier ICEs.
+	 */
+	static function nullableStructFieldArrayCall():Void {
+		var source =
+			'class HandlerCell<F> { public var target:F; public function new(target:F) this.target = target; }\n'
+			+ 'struct Handler<F> { final cell:HandlerCell<F>; public var call:F { get return cell.target; } '
+			+ 'public function new(call:F) cell = HandlerCell(call); }\n'
+			+ 'struct Point { public var x:Int; public function new(x:Int) this.x = x; }\n'
+			+ 'struct MenuItem { public final key:String; public final onSelect:Null<Handler<Void->Void>>; '
+			+ 'public final pt:Null<Point>; '
+			+ 'public function new(key:String, @:escaping ?onSelect:Void->Void, ?pt:Point) { '
+			+ 'this.key = key; this.onSelect = onSelect == null ? null : Handler(onSelect); this.pt = pt; } }\n'
+			+ 'class Main {\n'
+			+ '  static function make(@:escaping cb:Void->Void):Array<MenuItem> return [MenuItem("a", null, null), MenuItem("b", cb, Point(28))];\n'
+			+ '  static function main():Int {\n'
+			+ '    var total = 0;\n'
+			+ '    var actions = make(() -> total += 7);\n'
+			+ '    actions[1].onSelect.call();\n'
+			+ '    if (actions[1].onSelect != null) actions[1].onSelect.call();\n'
+			+ '    var item = actions[1];\n'
+			+ '    var threwCall = false;\n'
+			+ '    try { actions[0].onSelect.call(); } catch (_:Exception) { threwCall = true; }\n'
+			+ '    var threwField = false;\n'
+			+ '    try { var _ = actions[0].pt.x; } catch (_:Exception) { threwField = true; }\n'
+			+ '    return threwCall && threwField && item.pt.x == 28 ? total + actions[1].pt.x : 1;\n'
+			+ '  }\n'
+			+ '}\n';
+		var c = new compiler.Compiler("stdlib");
+		c.options = new CompileOptions({
+			nullSafety: [new compiler.NullSafetyRule("", compiler.NullSafetyRule.NullSafetyMode.Warn, true)]
+		});
+		c.update("Main.hx", source);
+		var result = c.compile("Main", null, false);
+		IrVerifier.verify(result.ir);
+		var path = "out/nullable-struct-array-call-test-" + Std.random(0x7fffffff) + ".hl";
+		try {
+			var ran = run(result.ir, path);
+			if (ran.status != 42)
+				throw 'Nullable struct field array call returned ${ran.status}: ${ran.error}';
+		} catch (error:Dynamic) {
+			if (sys.FileSystem.exists(path))
+				sys.FileSystem.deleteFile(path);
+			throw error;
+		}
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		Sys.println("PASS: nullable struct fields on struct array elements unwrap cleanly for calls and field reads");
+	}
+
 	static function main():Void {
 		logicalOperations();
 		emptyArrays();
+		nullableStructFieldArrayCall();
 		var boxedRangeSource = 'struct BoxedPoint { public var x:Int; public function new(x:Int) this.x=x; } '
 			+ 'function main():Int { var source:Array<BoxedPoint>=[new BoxedPoint(1),new BoxedPoint(2)]; '
 			+ 'var copied=source.copy(); var sliced=source.slice(0,1); var joined=source.concat(source); source[0].x=9; '

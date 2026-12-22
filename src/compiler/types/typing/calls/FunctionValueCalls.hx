@@ -62,7 +62,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var b = bodyTyper.activeBuilder;
 		if (b.exprKindAt(receiverId) == KClassRef)
 			return TypedExprId.NONE;
-		var valueId = BodyTyper.unwrapNullableId(b, receiverId),
+		var valueId = BodyTyper.unwrapNullableId(b, receiverId, session.relations),
 			extension = calls.staticExtensions.find(b.exprTypeAt(receiverId), name, span);
 		if (extension == null && valueId != receiverId)
 			extension = calls.staticExtensions.find(b.exprTypeAt(valueId), name, span);
@@ -85,7 +85,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	public function boundBuiltinMethodId(receiverId:TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var valueId = BodyTyper.unwrapNullableId(b, receiverId),
+		var valueId = BodyTyper.unwrapNullableId(b, receiverId, session.relations),
 			library = builtinMethodModule(b.exprTypeAt(valueId), name);
 		if (library == null)
 			return TypedExprId.NONE;
@@ -176,7 +176,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			calleeId = b.emitCastId(calleeId, refined, span);
 		if (session.nullSafety.active() && b.exprTypeAt(calleeId).match(TNullable(TFunction(_, _, _)))) {
 			session.nullSafety.checkCalleeId(b, calleeId);
-			calleeId = BodyTyper.unwrapNullableId(b, calleeId);
+			calleeId = BodyTyper.unwrapNullableId(b, calleeId, session.relations);
 		} else
 			session.nullSafety.checkCalleeId(b, calleeId);
 		return switch b.exprTypeAt(calleeId) {
@@ -229,7 +229,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			discarded ? CompilerTypes.VOID_VOID_FUNCTION : null);
 		if (session.nullSafety.active() && b.exprTypeAt(typedCalleeId).match(TNullable(TFunction(_, _, _)))) {
 			session.nullSafety.checkCalleeId(b, typedCalleeId);
-			typedCalleeId = BodyTyper.unwrapNullableId(b, typedCalleeId);
+			typedCalleeId = BodyTyper.unwrapNullableId(b, typedCalleeId, session.relations);
 		} else
 			session.nullSafety.checkCalleeId(b, typedCalleeId);
 		var calleeType = b.exprTypeAt(typedCalleeId);
@@ -276,7 +276,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		// Where null safety checks, calling a nullable function value is its finding, as in Haxe; elsewhere it is no function.
 		if (session.nullSafety.active() && b.exprTypeAt(typedCalleeId).match(TNullable(TFunction(_, _, _)))) {
 			session.nullSafety.checkCalleeId(b, typedCalleeId);
-			typedCalleeId = BodyTyper.unwrapNullableId(b, typedCalleeId);
+			typedCalleeId = BodyTyper.unwrapNullableId(b, typedCalleeId, session.relations);
 		} else
 			session.nullSafety.checkCalleeId(b, typedCalleeId);
 		var calleeType = b.exprTypeAt(typedCalleeId);

@@ -2351,7 +2351,7 @@ class ExpressionTyper {
 			valueSpan:Null<SourceSpan>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
-			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId);
+			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
 		var declared = IterationProtocol.declaredBy(session.declarations, b.exprTypeAt(typedIterableId),
 			valueName != null);
@@ -2373,7 +2373,7 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(b.exprTypeAt(typedIterableId))
 			&& IterationProtocol.method(session.declarations, b.exprTypeAt(typedIterableId), "iterator") != null)
 			typedIterableId = BodyTyper.unwrapNullableId(b,
-				IterationProtocol.callId(session, b, typedIterableId, "iterator"));
+				IterationProtocol.callId(session, b, typedIterableId, "iterator"), session.relations);
 		typedIterableId = BuiltinMethodCalls.iterationParameterSourceId(b, typedIterableId, scope);
 		var originalIterableId = typedIterableId,
 			walk = BuiltinMethodCalls.mapLoopSourceId(b, typedIterableId, valueName),
@@ -2530,7 +2530,7 @@ class ExpressionTyper {
 			valueSpan:Null<SourceSpan>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
-			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId);
+			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
 		var declared = IterationProtocol.declaredBy(session.declarations, b.exprTypeAt(typedIterableId),
 			valueName != null);
@@ -2552,7 +2552,7 @@ class ExpressionTyper {
 			&& IterationProtocol.structuralIterator(b.exprTypeAt(typedIterableId))
 			&& IterationProtocol.method(session.declarations, b.exprTypeAt(typedIterableId), "iterator") != null)
 			typedIterableId = BodyTyper.unwrapNullableId(b,
-				IterationProtocol.callId(session, b, typedIterableId, "iterator"));
+				IterationProtocol.callId(session, b, typedIterableId, "iterator"), session.relations);
 		typedIterableId = BuiltinMethodCalls.iterationParameterSourceId(b, typedIterableId, scope);
 		var originalIterableId = typedIterableId,
 			walk = BuiltinMethodCalls.mapLoopSourceId(b, typedIterableId, valueName),
@@ -2681,7 +2681,7 @@ class ExpressionTyper {
 	function typeIndexOnTypedId(declaredArrayId:TypedExprId, pretypedIndexId:TypedExprId, body:AstBody,
 			offsetExprId:AstExprId, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var typedArrayId = BodyTyper.unwrapNullableId(b, declaredArrayId);
+		var typedArrayId = BodyTyper.unwrapNullableId(b, declaredArrayId, session.relations);
 		session.nullSafety.checkArrayAccessId(b, declaredArrayId, span);
 		var accessedId = pretypedIndexId == TypedExprId.NONE ? bodyTyper.abstractIndexCallId(typedArrayId,
 			new compiler.syntax.AstExprRef(body, offsetExprId), null, span, scope) : TypedExprId.NONE;

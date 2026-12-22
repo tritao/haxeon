@@ -879,7 +879,7 @@ class StatementTyper {
 	function typeIndexAssignmentOnArrayId(declaredArrayId:TypedExprId, array:AstExprRef, offset:AstExprRef,
 			valueExpr:AstExprRef, span:SourceSpan, scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var builder = b();
-		var typedArrayId = BodyTyper.unwrapNullableId(builder, declaredArrayId),
+		var typedArrayId = BodyTyper.unwrapNullableId(builder, declaredArrayId, session.relations),
 			accessSpan = new SourceSpan(span.file, array.span().start, offset.span().end + 1);
 		session.nullSafety.checkArrayAccessId(builder, declaredArrayId, accessSpan);
 		var setterId = bodyTyper.abstractIndexCallId(typedArrayId, offset, valueExpr, span, scope);
@@ -1459,7 +1459,7 @@ class StatementTyper {
 			iterExprId:AstExprId, body:AstBody, start:Int, count:Int, span:SourceSpan, keySpan:SourceSpan,
 			valueSpan:Null<SourceSpan>, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var builder = b();
-		var typedIterableId = BodyTyper.unwrapNullableId(builder, declaredIterableId);
+		var typedIterableId = BodyTyper.unwrapNullableId(builder, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(builder, declaredIterableId);
 		var typedIterableType = builder.exprTypeAt(typedIterableId);
 		// Haxe iterates an abstract through the `iterator()` or `keyValueIterator()` it declares: the loop runs over that call.
@@ -1486,7 +1486,7 @@ class StatementTyper {
 			&& IterationProtocol.structuralIterator(typedIterableType)
 			&& IterationProtocol.method(session.declarations, typedIterableType, "iterator") != null) {
 			typedIterableId = BodyTyper.unwrapNullableId(builder,
-				IterationProtocol.callId(session, builder, typedIterableId, "iterator"));
+				IterationProtocol.callId(session, builder, typedIterableId, "iterator"), session.relations);
 			typedIterableType = builder.exprTypeAt(typedIterableId);
 		}
 		// `for (index => element in array)` is a loop over the indices that binds each element.
