@@ -17,6 +17,15 @@ import compiler.core.InternalError;
 import haxe.io.Path;
 import project.FfiManifest.ResolvedFfiImport;
 import project.ResolvedPackage;
+import project.ResolvedProject;
+
+/** Resolved identity and directories of a package's CMake tree. */
+typedef CMakeTree = {
+	final identity:String;
+	final source:String;
+	final root:Null<String>;
+	final buildDirectory:String;
+}
 
 /** Delegates an existing CMake project as one coarse native provider. */
 class NativeCMakeProvider {
@@ -47,7 +56,15 @@ class NativeCMakeProvider {
 			// The packages whose CMake projects this one builds on (the UI package on nativekit's): each is built in its own
 			// tree first, and this one finds it there with find_package, as an app's graph has its targets.
 			dependencies = cmakeDependencies(resolvedPackage, context),
-			dependencyTrees = [for (dependency in dependencies) tree(dependency, context)],
+			dependencyTrees = if (shared) {
+				var sharedDeps = context.sharedCMakeDependencies;
+				if (sharedDeps != null)
+					sharedDeps.get(identity) ?? [];
+				else {
+					var project = context.project;
+					project == null ? [] : (sharedCMakeDependencies([project], context).get(identity) ?? []);
+				}
+			} else [for (dependency in dependencies) tree(dependency, context)],
 			libraryPrefix = context.environment.target.os == TargetOs.Windows ? "" : "lib",
 			cmakeLibrary = cmake.library,
 			legacyOutput = if (shared) {
@@ -359,12 +376,7 @@ class NativeCMakeProvider {
 	 * own tree beside its libraries. A shared tree is named and configured with real paths, so every route to a directory
 	 * gives the same arguments.
 	 */
-	static function tree(resolvedPackage:ResolvedPackage, context:LoweringContext):{
-		identity:String,
-		source:String,
-		root:Null<String>,
-		buildDirectory:String
-	} {
+	static function tree(resolvedPackage:ResolvedPackage, context:LoweringContext):CMakeTree {
 		var native = resolvedPackage.manifest.native,
 			cmake = native == null ? null : native.cmake;
 		if (cmake == null)
@@ -530,11 +542,71 @@ class NativeCMakeProvider {
 		], context.environment.projectRoot, new Map()), new ActionFlags().delegated());
 	}
 
+	/**
+	 * Computes the canonical dependency trees for every shared `(source, target)` CMake tree across `projects`.
+	 *
+	 * Multiple packages may request the same shared `(source, target)` CMake tree (for instance, workspace test projects
+	 * sharing a native test fixture, or a test project depending on a package that points at the same CMake tree) while
+	 * carrying different unrelated sibling CMake packages in their Haxe dependency graphs. Any CMake dependency that the
+	 * shared tree actually requires via `find_package` must be present in every package that uses it; intersecting per
+	 * shared tree identity (and excluding self-dependencies) yields canonical, sorted `CMAKE_PREFIX_PATH` entries and
+	 * action dependencies so `ActionMerge` deduplicates the shared tree cleanly.
+	 */
+	public static function sharedCMakeDependencies(projects:Array<ResolvedProject>,
+			context:LoweringContext):Map<String, Array<CMakeTree>> {
+		var treeByIdentity = new Map<String, CMakeTree>(),
+			commonByIdentity = new Map<String, Map<String, Bool>>();
+		for (project in projects)
+			for (resolvedPackage in project.packages.packages) {
+				var native = resolvedPackage.manifest.native;
+				if (native == null || native.cmake == null)
+					continue;
+				var ownTree = tree(resolvedPackage, context),
+					depSet = new Map<String, Bool>();
+				for (dependency in cmakeDependenciesOf(resolvedPackage, project)) {
+					var depTree = tree(dependency, context);
+					if (depTree.identity == ownTree.identity)
+						continue;
+					depSet.set(depTree.identity, true);
+					if (!treeByIdentity.exists(depTree.identity))
+						treeByIdentity.set(depTree.identity, depTree);
+				}
+				var existing = commonByIdentity.get(ownTree.identity);
+				if (existing == null)
+					commonByIdentity.set(ownTree.identity, depSet);
+				else {
+					var intersected = new Map<String, Bool>();
+					for (depId in existing.keys())
+						if (depSet.exists(depId))
+							intersected.set(depId, true);
+					commonByIdentity.set(ownTree.identity, intersected);
+				}
+			}
+		var result = new Map<String, Array<CMakeTree>>();
+		for (identity => depSet in commonByIdentity) {
+			var depIds = [for (depId in depSet.keys()) depId];
+			depIds.sort(Reflect.compare);
+			var trees:Array<CMakeTree> = [];
+			for (depId in depIds) {
+				var depTree = treeByIdentity.get(depId);
+				if (depTree != null)
+					trees.push(depTree);
+			}
+			result.set(identity, trees);
+		}
+		return result;
+	}
+
 	/** The packages with a CMake project that `resolvedPackage` depends on, directly or not, by name. */
 	static function cmakeDependencies(resolvedPackage:ResolvedPackage, context:LoweringContext):Array<ResolvedPackage> {
 		var project = context.project;
 		if (project == null)
 			throw new InternalError('Package "${resolvedPackage.name}" is lowered without its project');
+		return cmakeDependenciesOf(resolvedPackage, project);
+	}
+
+	static function cmakeDependenciesOf(resolvedPackage:ResolvedPackage,
+			project:ResolvedProject):Array<ResolvedPackage> {
 		var packages = project.packages;
 		var found:Map<String, ResolvedPackage> = [], seen:Map<String, Bool> = [];
 		function visit(names:Array<String>) {
@@ -590,7 +662,7 @@ class NativeCMakeProvider {
 	 * sibling entries remain as fallback for copied layouts.
 	 */
 	static function publishedRunPath(context:LoweringContext, dependencies:Array<ResolvedPackage>,
-			dependencyTrees:Array<{root:Null<String>}>):Array<String> {
+			dependencyTrees:Array<CMakeTree>):Array<String> {
 		var origin = switch context.environment.target.os {
 			case TargetOs.Linux: "$ORIGIN";
 			case TargetOs.MacOS: "@loader_path";

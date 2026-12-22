@@ -151,6 +151,7 @@ class BuildSystemMain {
 		testRootPackage();
 		testWorkspaceManifestToml();
 		testWorkspaceUnitCanonicalOrdering();
+		testWorkspaceSharedCMakePrefixPathScope();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
 	}
 
@@ -2543,6 +2544,124 @@ class BuildSystemMain {
 		}
 		expect(gpuIdx >= 0 && spatialIdx > gpuIdx && sceneIdx > spatialIdx,
 			'compile-unit:scene must emit transitive packages in canonical dependency-first order (gpu=$gpuIdx, spatial=$spatialIdx, scene=$sceneIdx)');
+		FileTree.remove(root);
+	}
+
+	/**
+	 * Workspace projects that share a CMake library package or point directly at the same `(source, target)` CMake tree
+	 * while carrying different unrelated sibling CMake packages (or depending on another package that points at the same
+	 * CMake tree) must emit canonical, self-free `CMAKE_PREFIX_PATH` entries so `WorkspaceBuild.lower` merges their
+	 * `native-cmake-configure` and `native-cmake-build` actions cleanly.
+	 */
+	static function testWorkspaceSharedCMakePrefixPathScope():Void {
+		var root = temporaryDirectory("workspace-cmake-prefix-scope");
+		writePackage(Path.join([root, "base"]),
+			'{"version":1,"package":{"name":"base"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"base_lib","library":"base_lib"}}}',
+			["src/Base.hx", "native/CMakeLists.txt"]);
+		writePackage(Path.join([root, "common"]),
+			'{"version":1,"package":{"name":"common"},"sourceRoots":["src"],"dependencies":{"base":{"path":"../base"}},"native":{"cmake":{"source":"native","target":"common_lib","library":"common_lib"}}}',
+			["src/Common.hx", "native/CMakeLists.txt"]);
+		writePackage(Path.join([root, "extra1"]),
+			'{"version":1,"package":{"name":"extra1"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"extra1_lib","library":"extra1_lib"}}}',
+			["src/Extra1.hx", "native/CMakeLists.txt"]);
+		writePackage(Path.join([root, "extra2"]),
+			'{"version":1,"package":{"name":"extra2"},"sourceRoots":["src"],"native":{"cmake":{"source":"native","target":"extra2_lib","library":"extra2_lib"}}}',
+			["src/Extra2.hx", "native/CMakeLists.txt"]);
+		ensureDirectory(Path.join([root, "shared-native"]));
+		File.saveContent(Path.join([root, "shared-native", "CMakeLists.txt"]), "cmake_minimum_required(VERSION 3.21)\n");
+		// app1 and app2 both point at ../shared-native (shared_target) and depend on common -> base,
+		// while each also pulls in a different unrelated CMake package (extra1 vs extra2).
+		writePackage(Path.join([root, "app1"]),
+			'{"version":1,"package":{"name":"app1"},"entry":"Main","sourceRoots":["src"],"dependencies":{"common":{"path":"../common"},"extra1":{"path":"../extra1"}},"native":{"cmake":{"source":"../shared-native","target":"shared_target","libraries":["shared_target"]}}}',
+			["src/Main.hx"]);
+		writePackage(Path.join([root, "app2"]),
+			'{"version":1,"package":{"name":"app2"},"entry":"Main","sourceRoots":["src"],"dependencies":{"common":{"path":"../common"},"extra2":{"path":"../extra2"}},"native":{"cmake":{"source":"../shared-native","target":"shared_target","libraries":["shared_target"]}}}',
+			["src/Main.hx"]);
+		// daemon and integration both point at daemon/native (daemon_target), and integration depends on daemon + extra1.
+		writePackage(Path.join([root, "daemon"]),
+			'{"version":1,"package":{"name":"daemon"},"sourceRoots":["src"],"dependencies":{"base":{"path":"../base"}},"native":{"cmake":{"source":"native","target":"daemon_target","libraries":["daemon_target"]}}}',
+			["src/Daemon.hx", "native/CMakeLists.txt"]);
+		writePackage(Path.join([root, "integration"]),
+			'{"version":1,"package":{"name":"integration"},"entry":"Main","sourceRoots":["src"],"dependencies":{"daemon":{"path":"../daemon"},"extra1":{"path":"../extra1"}},"native":{"cmake":{"source":"../daemon/native","target":"daemon_target","libraries":["daemon_target"]}}}',
+			["src/Main.hx"]);
+
+		var wsPath = Path.join([root, "cmake.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n'
+			+ '[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n'
+			+ '[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n'
+			+ '[[projects]]\nname = "integration"\npath = "integration/haxeon.toml"\n');
+		var wsManifest = build.WorkspaceManifest.load(wsPath),
+			lowered = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
+
+		function findConfigure(identity:String):ExecutionAction {
+			var matches = [
+				for (a in lowered.plan.actions)
+					if (StringTools.startsWith(a.id.key(), 'native-cmake-configure:$identity:')) a
+			];
+			expect(matches.length == 1, 'expected exactly one native-cmake-configure for $identity, got ${matches.length}');
+			return matches[0];
+		}
+		function prefixPath(action:ExecutionAction):String {
+			var args = switch action.action {
+				case Process(_, arguments, _, _): arguments;
+				case _: [];
+			};
+			for (arg in args)
+				if (StringTools.startsWith(arg, "-DCMAKE_PREFIX_PATH="))
+					return arg.substr("-DCMAKE_PREFIX_PATH=".length);
+			return "";
+		}
+
+		// common_lib depends on base only, unaffected by app1's extra1 or app2's extra2.
+		var commonCfg = findConfigure("common-native--common_lib"),
+			commonPrefix = prefixPath(commonCfg);
+		expect(commonPrefix.indexOf("base-native--base_lib") >= 0
+			&& commonPrefix.indexOf("extra1") < 0 && commonPrefix.indexOf("extra2") < 0,
+			'common_lib CMAKE_PREFIX_PATH must contain base_lib only, got "$commonPrefix"');
+
+		// shared-native--shared_target is shared by app1 and app2: keeps their common transitive deps (base, common)
+		// in canonical sorted order and excludes unrelated sibling deps (extra1, extra2).
+		var sharedCfg = findConfigure("shared-native--shared_target"),
+			sharedPrefix = prefixPath(sharedCfg),
+			basePos = sharedPrefix.indexOf("base-native--base_lib"),
+			commonPos = sharedPrefix.indexOf("common-native--common_lib");
+		expect(basePos >= 0 && commonPos > basePos
+			&& sharedPrefix.indexOf("extra1") < 0 && sharedPrefix.indexOf("extra2") < 0,
+			'shared_target CMAKE_PREFIX_PATH must have sorted common deps only, got "$sharedPrefix"');
+
+		// daemon-native--daemon_target is shared by daemon and integration (which depends on daemon):
+		// must have base_lib only, no extra1, and no self-dependency.
+		var daemonCfg = findConfigure("daemon-native--daemon_target"),
+			daemonPrefix = prefixPath(daemonCfg),
+			daemonDeps = [for (dep in daemonCfg.dependencies) dep.key()];
+		expect(daemonPrefix.indexOf("base-native--base_lib") >= 0
+			&& daemonPrefix.indexOf("extra1") < 0
+			&& daemonPrefix.indexOf("daemon-native--daemon_target") < 0,
+			'daemon_target CMAKE_PREFIX_PATH must contain base_lib only without self, got "$daemonPrefix"');
+		expect(daemonDeps.indexOf(daemonCfg.id.key()) < 0,
+			'daemon_target configure must not depend on itself: ${daemonDeps.join(", ")}');
+
+		// Single-project lowering of integration alone (sharedNative: true without WorkspaceBuild) must also succeed
+		// cleanly without self-dependency or ActionMerge conflict.
+		var integrationProject = ProjectDiscovery.discover(Path.join([root, "integration", "haxeon.toml"])),
+			singleEnv = new BuildEnvironment(root, Path.join([root, "ws-build-single"])),
+			singlePlan = BuildPlanner.project(integrationProject, BuildIntent.Build, singleEnv.target,
+				NativeArtifactDemand.Shared),
+			singleLowered = PlanLowerer.lower(singlePlan, new LoweringContext(singleEnv, {
+				project: integrationProject,
+				output: Path.join([integrationProject.buildDirectory, "host", "main.hl"]),
+				compilerHome: sdk(),
+				sharedNative: true
+			})),
+			singleDaemon = [
+				for (a in singleLowered.actions)
+					if (StringTools.startsWith(a.id.key(), "native-cmake-configure:daemon-native--daemon_target:")) a
+			];
+		expect(singleDaemon.length == 1
+			&& [for (dep in singleDaemon[0].dependencies) dep.key()].indexOf(singleDaemon[0].id.key()) < 0,
+			"single-project sharedNative lowering must deduplicate intra-project shared CMake tree without self-dependency");
+
 		FileTree.remove(root);
 	}
 

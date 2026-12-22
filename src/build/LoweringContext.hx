@@ -4,6 +4,7 @@ import build.BuildEnvironment;
 import build.BuildSession;
 import build.Sdk;
 import build.TargetLayout;
+import build.native.NativeCMakeProvider.CMakeTree;
 import project.ResolvedProject;
 
 /** What a check describes, and where it writes the API model (`haxeon doc`). */
@@ -29,6 +30,7 @@ typedef LoweringOptions = {
 	final ?compilerProfilePort:Int;
 	final ?selfHosted:Bool;
 	final ?sharedNative:Bool;
+	final ?sharedCMakeDependencies:Map<String, Array<CMakeTree>>;
 	final ?live:Bool;
 	final ?session:BuildSession;
 	final ?nativeCache:String;
@@ -80,6 +82,12 @@ class LoweringContext {
 
 	/** Lower CMake packages onto workspace-wide trees keyed by (source, target) instead of per package. */
 	public final sharedNative:Bool;
+
+	/**
+	 * Canonical dependency trees per shared `(source, target)` identity, computed across all workspace projects before
+	 * per-project lowering so every package sharing a tree emits the same `CMAKE_PREFIX_PATH` and action dependencies.
+	 */
+	public final sharedCMakeDependencies:Null<Map<String, Array<CMakeTree>>>;
 
 	/** Directory of the CMake trees that project builds share (NativeCache), or null when each project builds its own. */
 	public final nativeCache:Null<String>;
@@ -144,6 +152,7 @@ class LoweringContext {
 		this.compilerProfilePort = given.compilerProfilePort;
 		this.selfHosted = given.selfHosted == true;
 		this.sharedNative = given.sharedNative == true;
+		this.sharedCMakeDependencies = given.sharedCMakeDependencies;
 		this.live = given.live == true;
 		this.session = given.session;
 		this.nativeCache = given.nativeCache;

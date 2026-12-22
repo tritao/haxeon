@@ -76,16 +76,25 @@ class WorkspaceBuild {
 			resolve:String->ResolvedProject, home:String,
 			defines:Array<String>):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),
+			resolvedMembers:Array<{member:WorkspaceProject, project:ResolvedProject}> = [];
+		for (member in projects) {
+			var project = resolve(member.manifestPath);
+			if (project.manifest.target != "host")
+				throw new InternalError('Workspace project "${member.name}" targets "${project.manifest.target}"; workspace builds support "host" only');
+			resolvedMembers.push({member: member, project: project});
+		}
+		var sharedCMakeDependencies = NativeCMakeProvider.sharedCMakeDependencies(
+			[for (entry in resolvedMembers) entry.project],
+			new LoweringContext(environment, {compilerHome: home, sharedNative: true})),
 			merged = new Map<String, ExecutionAction>(),
 			order:Array<String> = [],
 			requestedBy = new Map<String, Array<String>>(),
 			lowered:Array<LoweredWorkspaceProject> = [],
 			raw = 0;
-		for (member in projects) {
-			var project = resolve(member.manifestPath);
-			if (project.manifest.target != "host")
-				throw new InternalError('Workspace project "${member.name}" targets "${project.manifest.target}"; workspace builds support "host" only');
-			var output = Path.join([project.buildDirectory, "host", "main.hl"]),
+		for (entry in resolvedMembers) {
+			var member = entry.member,
+				project = entry.project,
+				output = Path.join([project.buildDirectory, "host", "main.hl"]),
 				plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 					NativeArtifactDemand.Shared),
 				execution = PlanLowerer.lower(plan,
@@ -94,7 +103,8 @@ class WorkspaceBuild {
 						output: output,
 						compilerHome: home,
 						extraDefines: defines,
-						sharedNative: true
+						sharedNative: true,
+						sharedCMakeDependencies: sharedCMakeDependencies
 					})),
 				ids:Array<ActionId> = [];
 			for (action in execution.actions) {
