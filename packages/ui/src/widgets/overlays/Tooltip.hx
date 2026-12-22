@@ -340,7 +340,9 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			else if (d != null) d.cancel();
 			else tip.visible = false;
 		});
-		headerModifier.on(UiEventKind.PointerDown, _ -> {
+		// Listen on the tooltip's wrapper root in capture phase so PointerDown always fires even when
+		// the anchor itself is the hit target (capture does not run on target) or a child stops propagation.
+		root.on(UiEventKind.PointerDown, _ -> {
 			tip.focused = false;
 			var d = delay, group = hoverGroup;
 			if (group != null) group.cancel();

@@ -233,6 +233,12 @@ class TooltipContentTests {
 					&& bounds.y + bounds.height <= 192.5,
 					"a " + placement + " tooltip is outside the viewport");
 			}
+			// Clicking the anchor directly must dismiss its visible tooltip immediately (even when the anchor itself is the hit target).
+			ui.pointerDown(anchor.x + 1, anchor.y + 1, 0);
+			ui.pointerUp(anchor.x + 1, anchor.y + 1, 0);
+			root = ui.submit(side, frame);
+			check(hints(root) == 0, "clicking the anchor left its " + placement + " tooltip visible");
+			ui.clearFocus();
 			ui.pointerMove(250.0, 190.0);
 			root = settle(ui, side, frame, 0.2, 6, tree -> hints(tree) == 0);
 			check(hints(root) == 0, "a " + placement + " tooltip kept its content after the pointer left");
