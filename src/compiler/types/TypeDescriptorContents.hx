@@ -65,6 +65,24 @@ class TypeDescriptorContents {
 	public static function empty(name:String):TypeDescriptorContents
 		return new TypeDescriptorContents(name, null, [], [], []);
 
+	/**
+	 * Whether `validated` lists the members of `written`, the same class, in the order `written` does, statics of both kinds
+	 * together. `validated` may have members of its own between them: the accessors and defaults its interfaces gave it.
+	 */
+	public static function keepsMemberOrder(validated:AstClass, written:AstClass):Bool
+		return inOrder(written.methods, validated.methods, method -> method.name)
+			&& inOrder(written.fields, validated.fields, field -> field.name)
+			&& inOrder(classFieldsOf(written), classFieldsOf(validated), name -> name);
+
+	/** Whether the names of `part` are among those of `all`, in that order. */
+	static function inOrder<T>(part:Array<T>, all:Array<T>, nameOf:T->String):Bool {
+		var next = 0;
+		for (item in all)
+			if (next < part.length && nameOf(item) == nameOf(part[next]))
+				next++;
+		return next == part.length;
+	}
+
 	/** `declaration`'s instance fields, without its bases'. */
 	static function ownInstanceFieldsOf(declaration:AstClass):Array<String> {
 		var fields:Array<String> = [];

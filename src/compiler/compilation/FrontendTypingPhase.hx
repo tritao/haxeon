@@ -22,6 +22,7 @@ import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticSignature;
+import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.CanonicalDigest.PositionsCount;
 import compiler.types.Type.CompilerType;
@@ -2597,7 +2598,36 @@ class FrontendTypingPhase {
 		}
 		return sameNamedDecls(previous.interfaces, current.interfaces, decl -> decl.name)
 			&& sameNamedDecls(previous.classes, current.classes, decl -> decl.name)
+			&& sameMemberOrders(previous.classes, current.classes)
 			&& sameNamedDecls(previous.functions, current.functions, decl -> decl.name);
+	}
+
+	/**
+	 * Whether each class of `current` lists its members in the order `previous` does. The prints leave the order out, as members
+	 * are found by name, but the runtime descriptors and object tables are made from the declarations in it.
+	 */
+	static function sameMemberOrders(previous:Array<AstClass>, current:Array<AstClass>):Bool {
+		if (previous == current)
+			return true;
+		var byName:Null<SymbolMap<AstClass>> = null;
+		for (index in 0...current.length) {
+			var decl = current[index], before:Null<AstClass> = previous[index];
+			if (before == decl)
+				continue;
+			if (before == null || before.name != decl.name) {
+				var named = byName;
+				if (named == null) {
+					named = new SymbolMap<AstClass>();
+					for (other in previous)
+						named.set(SymbolTable.intern(other.name), other);
+					byName = named;
+				}
+				before = named.get(SymbolTable.intern(decl.name));
+			}
+			if (before == null || !compiler.types.TypeDescriptorContents.keepsMemberOrder(before, decl))
+				return false;
+		}
+		return true;
 	}
 
 	static function sameNamedDecls<T>(previous:Array<T>, current:Array<T>, nameOf:T->String):Bool {
