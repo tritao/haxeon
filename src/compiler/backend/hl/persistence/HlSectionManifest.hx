@@ -22,10 +22,7 @@ typedef HlManifestSection = {
 	/** Natives used by this section in order of first use (`library + "\n" + name`), for `HlSectionWriter.link`. */
 	final nativeOrder:Array<String>;
 
-	/** Distinct non-zero content hashes of source files referenced by this section's debug locations. */
-	final files:Array<Int>;
-
-	/** Distinct source file paths placed by this section's debug locations (`HashLinkBackendSession.placedFiles`). */
+	/** The paths of the files this section's lines are in (`HashLinkBackendSession.placedFiles`). */
 	final filePaths:Array<String>;
 
 	/** The hashes of the texts whose declarations this section places (`HlCode.sourceTexts`). */
@@ -65,8 +62,9 @@ typedef HlManifestPlan = {
 /**
  * Persisted build-level manifest for `StoredHlSections`: structural digests of declarations, home mappings, and the function
  * layout, plus each function's `IrFunction` identity and per-section metadata. When all three digests match on a restarted or
- * subsequent plain build, only sections whose functions, lowering facts, or referenced source files changed need decoding,
- * lowering, validation, and encoding (`O(changed)`).
+ * subsequent plain build, only sections whose functions, lowering facts, or placed texts changed need decoding, lowering,
+ * validation, and encoding (`O(changed)`). A section's lines count from declarations, which the section of their file places, so
+ * a change to a text its lines are in leaves it as it is.
  */
 class HlSectionManifest {
 	public final format:String;
@@ -460,9 +458,6 @@ class HlSectionManifest {
 			output.count(section.nativeOrder.length);
 			for (nativeKey in section.nativeOrder)
 				output.text(nativeKey);
-			output.count(section.files.length);
-			for (hash in section.files)
-				output.scalar(hash);
 			output.count(section.filePaths.length);
 			for (path in section.filePaths)
 				output.text(path);
@@ -508,8 +503,6 @@ class HlSectionManifest {
 				}],
 					nativeCount = input.count(),
 					nativeOrder:Array<String> = [for (_ in 0...nativeCount) input.text()],
-					fileCount = input.count(),
-					files:Array<Int> = [for (_ in 0...fileCount) input.scalar()],
 					pathCount = input.count(),
 					filePaths:Array<String> = [for (_ in 0...pathCount) input.text()],
 					snapCount = input.count(),
@@ -520,7 +513,6 @@ class HlSectionManifest {
 				path: path,
 				ownedFunctions: ownedFunctions,
 				nativeOrder: nativeOrder,
-				files: files,
 				filePaths: filePaths,
 				textHashes: textHashes,
 				lazyGlobals: lazyGlobals

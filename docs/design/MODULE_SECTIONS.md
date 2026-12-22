@@ -290,6 +290,8 @@ None of these can come from a correct compiler. The compiler-side linker (see 5)
     A skipped section still contributes its uses. When a global gains its first use or loses its last, the compiler
     rebuilds the section that defines it, even if its source is unchanged. Recording local uses separately from
     ownership lets the last caller disappear without leaving a stale definition.
+    Which sections it makes again follows the same rule as a running session: those whose functions' IR changed and the one
+    that places a changed text. A section whose lines are in that text, by inlining, names declarations and stays as it is.
   - **An index names one thing.** A session's plain builds go on from the last one's tables (`HlLoweredTables`): a function, a
     type and a global keep their index for as long as the session has them, and no other ever gets it. A changed class is defined
     again at its index, and one that is gone leaves it empty. So a function nothing changed for keeps its code when functions,

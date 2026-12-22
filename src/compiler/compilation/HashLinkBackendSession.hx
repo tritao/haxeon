@@ -615,7 +615,7 @@ class HashLinkBackendSession implements BackendSession {
 			?cache:HlSnapshotAnchorCache):Null<HlSnapshotAnchorCache> {
 		if (plan != null && plan.dirtyCount == 0)
 			return cache;
-		var referenced:Map<Int, Bool> = [], sources = code.sources;
+		var referenced:Map<Int, Bool> = [], referencedPaths:Map<String, Bool> = [], sources = code.sources;
 		var nextCache = cache;
 		// A function keeps its anchors (`HlFunction.anchors`), so a function kept from the last build
 		// adds its few anchors, not a walk of its locations.
@@ -628,8 +628,8 @@ class HashLinkBackendSession implements BackendSession {
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
 				if (!plan.dirtySections[id])
-					for (hash in plan.manifest.sections[id].files)
-						referenced.set(hash, true);
+					for (path in plan.manifest.sections[id].filePaths)
+						referencedPaths.set(path, true);
 			for (position in plan.dirtyPositions)
 				reference(code.functions[position]);
 		} else {
@@ -693,7 +693,7 @@ class HashLinkBackendSession implements BackendSession {
 		var byHash:Map<Int, Bytes> = [], pathsByHash:Map<Int, Array<String>> = [];
 		for (state in context.state.modules) {
 			var source = state.source, hash = source.contentHash();
-			if (!referenced.exists(hash))
+			if (!referenced.exists(hash) && !referencedPaths.exists(source.path))
 				continue;
 			var content = source.bytes, existing = byHash.get(hash);
 			if (existing != null && existing.compare(content) != 0)

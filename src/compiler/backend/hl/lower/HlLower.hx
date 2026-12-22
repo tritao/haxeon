@@ -827,46 +827,28 @@ class HlLower {
 					// All HlLoweringView facts (OBJECT, TYPED, NON_NULL, SETTINGS, ARGUMENTS) are covered by `declarationsDigest`,
 					// so clean sections need neither `hl-lowered` nor `HlLoweredStore` to be loaded.
 					var dirtySections = [for (_ in 0...stored.sections.length) false];
-					var changedFileHashes:Null<Map<Int, Bool>> = null;
-					for (mod => oldHash in stored.moduleHashes) {
-						var nowHash = mInputs.modules.get(mod);
-						if (nowHash != oldHash) {
-							if (changedFileHashes == null)
-								changedFileHashes = [];
-							changedFileHashes.set(oldHash, true);
+					// Lines count from declarations, whose places one section holds: a changed text reaches no other section but
+					// through a function it changes. Files of one text share the section placing it.
+					if (stored.hasDebug) {
+						var sectionIds:Map<String, Int> =
+							[for (id in 0...stored.sections.length) stored.sections[id].path => id],
+							changedTexts:Map<Int, Bool> = [];
+						for (mod => oldHash in stored.moduleHashes) {
+							var nowHash = mInputs.modules.get(mod);
+							if (nowHash == oldHash)
+								continue;
+							changedTexts.set(oldHash, true);
 							if (nowHash != null)
-								changedFileHashes.set(nowHash, true);
+								changedTexts.set(nowHash, true);
+							var home = sectionIds.get(compiler.backend.hl.HlSectionWriter.homeOf(mod,
+								mInputs.declarations, mInputs.modules));
+							if (home != null)
+								dirtySections[home] = true;
 						}
-					}
-					if (changedFileHashes != null) {
-						for (id in 0...stored.sections.length) {
-							var sec = stored.sections[id];
-							for (fileHash in sec.files)
-								if (changedFileHashes.exists(fileHash)) {
+						for (id in 0...stored.sections.length)
+							for (hash in stored.sections[id].textHashes)
+								if (changedTexts.exists(hash))
 									dirtySections[id] = true;
-									break;
-								}
-							if (!dirtySections[id] && stored.hasDebug)
-								for (snapHash in sec.textHashes)
-									if (changedFileHashes.exists(snapHash)) {
-										dirtySections[id] = true;
-										break;
-									}
-						}
-						if (stored.hasDebug) {
-							for (mod => oldHash in stored.moduleHashes) {
-								var nowHash = mInputs.modules.get(mod);
-								if (nowHash != oldHash) {
-									var homePath = compiler.backend.hl.HlSectionWriter.homeOf(mod, mInputs.declarations,
-										mInputs.modules);
-									for (id in 0...stored.sections.length)
-										if (stored.sections[id].path == homePath) {
-											dirtySections[id] = true;
-											break;
-										}
-								}
-							}
-						}
 					}
 					for (position in 0...program.functions.length) {
 						var home = stored.functionHomes[position];

@@ -75,6 +75,7 @@ class StoredModulesRestartMain {
 		packageCodeStaticClosureEditAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		manifestTracksEnumConstantUses();
+		movedInlinedDeclarationAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -769,6 +770,43 @@ class StoredModulesRestartMain {
 		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
 		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
 			"manifest Direction B warm build");
+	}
+
+	/**
+	 * Lines moved in a file whose code others inline leave those others as they are after a restart: only the sections of the
+	 * file and of the functions an edit changes are made again.
+	 */
+	static function movedInlinedDeclarationAfterRestart():Void {
+		var lib = "class Lib { public static inline function twice(n:Int):Int { var m = n + n; return m; } "
+			+ "public static function own():Int return 1; }",
+			sources = [
+				"Lib.hx" => lib,
+				"Aside.hx"
+					=> "class Aside { public static function text(n:Int):String return n > 0 ? 'first' : 'second'; }",
+				"User.hx" => "class User { public static function text(n:Int):String "
+					+ "return Lib.twice(n) > 3 ? 'third' : 'fourth'; }",
+				"Zone.hx"
+					=> "class Zone { public static function text(n:Int):String return n > 0 ? 'fifth' : 'sixth'; }",
+				"Main.hx"
+					=> "function main():Int return Aside.text(1).length + User.text(2).length + Zone.text(3).length "
+					+ "+ Lib.own();"
+			];
+		var first = compiler(sources);
+		first.compile("Main");
+		var segments = [save(first, true)];
+
+		function rebuilt(text:String, what:String):Int {
+			var restarted = loaded(segments), edited = sources.copy();
+			edited.set("Lib.hx", text);
+			update(restarted, edited);
+			var result = restarted.compile("Main");
+			matchesFresh(restarted, result, edited, what);
+			// Lowered again, or given other indices.
+			return result.metrics.moduleFunctions - result.metrics.linkedFunctions + result.metrics.movedFunctions;
+		}
+		var moved = rebuilt("// one line\n// and another\n" + lib, "a file with moved lines after a restart");
+		expect(moved == 0, 'a file with moved lines after a restart made $moved functions of other files again');
+		rebuilt(StringTools.replace(lib, "n + n", "n + n + 1"), "an edited inline function after a restart");
 	}
 
 	/**
