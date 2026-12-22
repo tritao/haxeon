@@ -135,7 +135,7 @@ class WindowsWorkerStartMain {
 		var held = false;
 		try
 			FileSystem.rename(built, artifact)
-		catch (_:Dynamic)
+		catch (_:haxe.Exception)
 			held = true;
 		expect(held, "a rename succeeded while the helper held the file, so this test shows nothing");
 		var began = Sys.time();

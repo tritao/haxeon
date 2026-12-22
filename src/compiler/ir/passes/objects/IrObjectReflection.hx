@@ -598,16 +598,18 @@ class IrObjectReflection {
 				var targetFn = guardTarget.get(layout.name);
 				if (targetFn == null || emittedGuards.exists(targetFn))
 					continue;
-				emittedGuards.set(targetFn, true);
+				final guardInfo = info;
+				final guardFn = targetFn;
+				emittedGuards.set(guardFn, true);
 				var messagePrefix = native.symbol == "__reflect_set_field"
 					? "Cannot set null on non-nullable field"
 					: "Cannot delete non-nullable field";
-				functions.push(derived.make(targetFn, reader -> {
+				functions.push(derived.make(guardFn, reader -> {
 					reader.read(NATIVE, native.name);
 					reader.read(LAYOUT, layout.name);
 					var inner = new IrBuilder(),
 						fieldName = inner.argument("field", Bytes);
-					for (field in info.ownNonNull) {
+					for (field in guardInfo.ownNonNull) {
 						var matched = inner.createBlock(), next = inner.createBlock();
 						inner.branch(inner.call("__string_equal", [fieldName, inner.constString(field.name)], Bool),
 							matched, next);
@@ -615,11 +617,11 @@ class IrObjectReflection {
 						inner.throwValue(inner.toDyn(inner.constString('$messagePrefix "${layout.name}.${field.name}"')));
 						inner.select(next);
 					}
-					var parentFn = info.parent;
+					var parentFn = guardInfo.parent;
 					if (parentFn != null)
 						inner.call(parentFn, [fieldName], Void);
 					inner.returnVoid();
-					inner.finish(targetFn, Void, Ordinary);
+					inner.finish(guardFn, Void, Ordinary);
 				}));
 				continue;
 			}
@@ -709,8 +711,9 @@ class IrObjectReflection {
 				return created;
 			}
 			if (splitGuardDispatch) {
-				var specialDispatch = classIds == null ? null : dispatchOf(specialLayouts, classIds, objects,
-					byObjectName);
+				final resolvedClassIds = classIds;
+				var specialDispatch = resolvedClassIds == null ? null : dispatchOf(specialLayouts, resolvedClassIds,
+					objects, byObjectName);
 				forEachLayout(builder, object, specialLayouts, specialDispatch,
 					(layout,
 					typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
@@ -719,8 +722,8 @@ class IrObjectReflection {
 				var checkNull = builder.createBlock();
 				builder.branch(builder.equal(arguments[1], builder.constNull(Dyn)), checkNull, sharedFallback());
 				builder.select(checkNull);
-				var guardDispatch = classIds == null ? null : dispatchOf(guardLayouts, classIds, objects,
-					byObjectName);
+				var guardDispatch = resolvedClassIds == null ? null : dispatchOf(guardLayouts, resolvedClassIds,
+					objects, byObjectName);
 				forEachLayout(builder, object, guardLayouts, guardDispatch, (layout, _) -> {
 					var targetFn = guardTarget.get(layout.name);
 					if (targetFn != null)
