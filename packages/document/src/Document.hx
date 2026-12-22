@@ -55,13 +55,17 @@ class Document {
 			var end = node.end;
 			var i = end;
 			while (i < bytes.length && (bytes.get(i) == 32 || bytes.get(i) == 9)) i++;
+			final sameLine = i < bytes.length && bytes.get(i) != 10 && bytes.get(i) != 13;
 			if (i + 1 < bytes.length && bytes.get(i) == 47 && bytes.get(i + 1) == 47) {
 				while (i < bytes.length && bytes.get(i) != 10 && bytes.get(i) != 13) i++;
 				end = i;
 			}
-			return {start:start, end:end, text:bytes.getString(start, end - start)};
+			return {start:start, end:end, text:bytes.getString(start, end - start),
+				comment:end != node.end, sameLine:sameLine && end == node.end};
 		}
 		final a = span(first), b = span(second);
+		if ((a.comment && b.sameLine) || (b.comment && a.sameLine))
+			return Err(new Problem(first.start, "A line comment would hide adjacent source"));
 		return splice([{start:a.start, end:a.end, text:b.text}, {start:b.start, end:b.end, text:a.text}]);
 	}
 

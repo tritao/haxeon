@@ -198,4 +198,7 @@ import std.test.Expect;
 	Expect.equal(next.source, 'root {\r\n  $b\r\n\r\n  $a\r\n}');
 	Expect.that(next.swapSiblings(children[0], children[1]).isErr());
 	Expect.that(doc.swapSiblings(children[0].children[0], children[1]).isErr());
+	final sameLine = Document.parse('root { a {} // note\n b {} c {}\n}').unwrap();
+	final nodes = sameLine.roots[0].children;
+	Expect.that(sameLine.swapSiblings(nodes[0], nodes[1]).isErr());
 }
