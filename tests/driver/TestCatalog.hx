@@ -378,6 +378,7 @@ class TestCatalog {
 		"WasmStringFinalizationMain",
 		"WasmClosureReceiverRuntimeMain",
 		"ReflectionTagProjectionMain",
+		"FreshDynamicObjectSetFieldMain",
 		"EnumTagReleaseSizeMain",
 		"EnumEscapeReachMain",
 		"WasmDeepStructureMain",

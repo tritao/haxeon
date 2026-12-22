@@ -921,7 +921,7 @@ private class IrTypeAwareWalkState {
 			var called:Array<String> = [];
 			for (id in calledNatives.keys()) {
 				var native = natives.get(id.toInt());
-				if (native == null)
+				if (native == null || native.name == compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD)
 					continue;
 				var symbol = SymbolTable.intern(native.symbol);
 				if (dependencySymbolsDone.exists(symbol) || dependencies.symbols.indexOf(native.symbol) < 0)

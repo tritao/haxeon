@@ -444,19 +444,27 @@ class IrObjectReflection {
 		if (reached == null)
 			return usesObjectLayouts(program.natives);
 		for (native in program.natives)
-			if ((isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"))
-				&& reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name)))
-				return true;
+			if (isObjectLayoutNative(native)) {
+				var name = StringTools.startsWith(native.name, OPTIONAL_PREFIX)
+					? native.name.substr(OPTIONAL_PREFIX.length) : native.name;
+				if (reached.exists(compiler.core.Symbol.SymbolTable.intern(name)))
+					return true;
+			}
 		return false;
 	}
 
 	/** Whether assembly will generate object-layout reflection helpers from this native surface. */
 	public static function usesObjectLayouts(natives:Array<IrNative>):Bool {
 		for (native in natives)
-			if (isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"))
+			if (isObjectLayoutNative(native))
 				return true;
 		return false;
 	}
+
+	/** Whether `native` is replaced with generated object-layout reflection code (excluding literal-only stores). */
+	static inline function isObjectLayoutNative(native:IrNative):Bool
+		return native.name != compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
+			&& (isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"));
 
 	static function isHashLinkReflection(symbol:String):Bool
 		return switch symbol {

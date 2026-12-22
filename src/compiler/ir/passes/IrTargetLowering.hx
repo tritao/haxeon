@@ -41,7 +41,8 @@ import compiler.ir.reuse.IrFactReader;
  *   concatenation is a chain of pairs;
  * - dynamic objects of the runtime's own (`dynamicObjectLiterals`): a Dynamic object literal is one of those
  *   (`__reflect_dynamic_object`) rather than the standard library's `runtime.DynamicObject`, and its fields are stored by the
- *   runtime's store for it (`__dynamic_object_set_field`), which no class's field reflection stands in for;
+ *   runtime's store for it (`__dynamic_object_set_field`), which no class's field reflection stands in for; calls to
+ *   `__reflect_set_field` on a provably fresh dynamic object literal are lowered to the same store;
  * - value classes without a header (`headerlessValueClasses`): an array native hands one back as the element pointer it is, as
  *   it cannot box it into a Dynamic or cast it back;
  * - HashLink frame storage: `RawPtr.frameBytes` (`FRAME_BYTES`) is `IrHlFrameStorage.FRAME_BYTES`.
@@ -71,6 +72,10 @@ class IrTargetLowering extends IrFunctionPass {
 	static inline final ARRAY_ALLOC_REF = "__array_alloc_ref";
 	static inline final ARRAY_CHECK_CAST = "__array_check_cast";
 	static inline final DYNAMIC_OBJECT_NATIVE = "__reflect_dynamic_object";
+	static inline final REFLECT_SET_FIELD = "__reflect_set_field";
+	static inline final DYNAMIC_ACCESS_NATIVE_SET_FIELD = "runtime.DynamicAccess.nativeSetField";
+	static inline final REFLECT_SET_FIELD_COMPAT = "Reflect.setField";
+	static inline final OBSERVABLE_STATE_FIELD = "$haxeonObservableState";
 	/** The runtime's store of a Dynamic object literal's own field, which field reflection leaves alone (`IrObjectReflection`). */
 	public static inline final DYNAMIC_OBJECT_SET_FIELD = "__dynamic_object_set_field";
 
@@ -211,6 +216,13 @@ class IrTargetLowering extends IrFunctionPass {
 					profile.nativeStringFastPaths && textOperand(body, row) != null ? InPlace : Unchanged;
 				else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
 					profile.dynamicObjectLiterals ? InPlace : Unchanged;
+				else if (isDirectDynamicSetField(name))
+					profile.dynamicObjectLiterals && body.operandCount(row) == 3
+						&& isFreshDynamicObject(body, body.operand(row, 0)) ? InPlace : Unchanged;
+				else if (isGuardedDynamicSetField(name))
+					profile.dynamicObjectLiterals && body.operandCount(row) == 3
+						&& isFreshDynamicObject(body, body.operand(row, 0))
+						? (constStringOperand(body, body.operand(row, 1)) != null ? InPlace : Appending) : Unchanged;
 				else if (name == FRAME_BYTES)
 					profile.kind == TargetKind.HashLink ? InPlace : Unchanged;
 				else if (name == ARRAY_ALLOC_REF)
@@ -328,11 +340,72 @@ class IrTargetLowering extends IrFunctionPass {
 			&& StringTools.endsWith(name, "_ref");
 	}
 
+	/** Whether `name` is a direct reflective field store without the observable-state guard. */
+	static inline function isDirectDynamicSetField(name:String):Bool
+		return name == REFLECT_SET_FIELD || name == DYNAMIC_ACCESS_NATIVE_SET_FIELD;
+
+	/** Whether `name` is a dynamic field store that skips `$haxeonObservableState`. */
+	static inline function isGuardedDynamicSetField(name:String):Bool
+		return name == StdlibNames.DYNAMIC_ACCESS_SET_FIELD || name == REFLECT_SET_FIELD_COMPAT;
+
+	/** The constant string held by `value`, or null if `value` is not a `ConstString`. */
+	static function constStringOperand(body:IrBody, value:IrValueId):Null<String> {
+		var made = body.definingRow(body.resolve(value));
+		return made >= 0 && body.opcode(made) == IrOpcode.ConstString ? body.string(made) : null;
+	}
+
 	/** Whether `value` is made by a Dynamic object literal's `runtime.DynamicObject.create`. */
 	static function isDynamicObject(body:IrBody, value:IrValueId):Bool {
 		var made = body.definingRow(value);
 		return made >= 0 && body.opcode(made) == IrOpcode.Call
 			&& body.symbol(made).name == StdlibNames.DYNAMIC_OBJECT_CREATE;
+	}
+
+	/**
+	 * Whether `value` is provably a fresh anonymous dynamic object created in this function by
+	 * `runtime.DynamicObject.create` or `__reflect_dynamic_object` (possibly flowing through `ToDyn` or `Phi` nodes
+	 * whose incoming values are all likewise fresh dynamic objects), never a class instance or parameter.
+	 */
+	static function isFreshDynamicObject(body:IrBody, value:IrValueId):Bool {
+		var start = body.resolve(value);
+		var seen:Map<Int, Bool> = [start => true];
+		var work:Array<IrValueId> = [start];
+		var cursor = 0;
+		var foundCreate = false;
+		while (cursor < work.length) {
+			var current = body.resolve(work[cursor++]);
+			var made = body.definingRow(current);
+			if (made < 0)
+				return false;
+			switch body.opcode(made) {
+				case IrOpcode.Call:
+					var name = body.symbol(made).name;
+					if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == DYNAMIC_OBJECT_NATIVE)
+						foundCreate = true;
+					else
+						return false;
+				case IrOpcode.ToDyn:
+					var inner = body.resolve(body.operand(made, 0));
+					if (!seen.exists(inner)) {
+						seen.set(inner, true);
+						work.push(inner);
+					}
+				case IrOpcode.Phi:
+					var count = body.operandCount(made);
+					if (count == 0)
+						return false;
+					for (index in 0...count) {
+						var incoming = body.resolve(body.operand(made, index));
+						if (!seen.exists(incoming)) {
+							seen.set(incoming, true);
+							work.push(incoming);
+						}
+					}
+				default:
+					return false;
+			}
+		}
+		return foundCreate;
 	}
 }
 
@@ -355,6 +428,8 @@ private class IrTargetBodyLowering {
 	var uses:Null<Array<Int>> = null;
 	final literalCreates:Array<Int> = [];
 	var aliased = false;
+	var currentBlock = 0;
+	var nextBlockId = -1;
 
 	public function new(lowering:IrTargetLowering, body:IrBody, reader:IrFactReader) {
 		this.lowering = lowering;
@@ -365,16 +440,16 @@ private class IrTargetBodyLowering {
 	}
 
 	public function run():Void {
-		var block = 0;
-		while (block < body.blockCount()) {
-			var row = body.firstRow(block);
+		currentBlock = 0;
+		while (currentBlock < body.blockCount()) {
+			var row = body.firstRow(currentBlock);
 			while (row >= 0) {
 				var next = body.nextRow(row);
 				if (row < rowLimit && lowering.rewriteKind(body, row, reader) != Unchanged)
-					lower(block, row);
+					lower(currentBlock, row);
 				row = next;
 			}
-			block++;
+			currentBlock++;
 		}
 		// Keep create symbols visible while matching their boxes, regardless of block order.
 		for (row in literalCreates)
@@ -423,8 +498,10 @@ private class IrTargetBodyLowering {
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE) {
 			literalCreates.push(row);
 			body.setValueType(body.output(row), body.typeId(Dyn));
-		} else if (name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
+		} else if (name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE || IrTargetLowering.isDirectDynamicSetField(name))
 			body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD));
+		else if (IrTargetLowering.isGuardedDynamicSetField(name))
+			lowerGuardedDynamicSetField(block, row);
 		else if (name == IrTargetLowering.FRAME_BYTES)
 			body.setOperation(row, IrOpcode.Call, symbol(IrHlFrameStorage.FRAME_BYTES));
 		else if (name == "__array_alloc_ref")
@@ -433,6 +510,103 @@ private class IrTargetBodyLowering {
 			body.setOperation(row, IrOpcode.Call, symbol(IrArrayFactory.EMPTY_TYPED));
 		else
 			lowerAnyArrayNative(block, row);
+	}
+
+	/**
+	 * Lowers `runtime.DynamicAccess.setField` / `Reflect.setField` on a proven fresh dynamic object to
+	 * `__dynamic_object_set_field`, keeping the `$haxeonObservableState` skip check identical to the runtime helper.
+	 */
+	function lowerGuardedDynamicSetField(head:Int, row:Int):Void {
+		var field = body.operand(row, 1);
+		var constantName = IrTargetLowering.constStringOperand(body, field);
+		if (constantName != null) {
+			if (constantName == IrTargetLowering.OBSERVABLE_STATE_FIELD)
+				replace(head, row, IrOpcode.ConstVoid, 0, []);
+			else
+				body.setOperation(row, IrOpcode.Call, symbol(IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD));
+			return;
+		}
+		var obj = body.operand(row, 0),
+			value = body.operand(row, 2),
+			where = body.position(row),
+			output = body.output(row),
+			headId = body.blockId(head),
+			tail = body.nextRow(row),
+			storeId = allocateBlockId(),
+			continuationId = allocateBlockId();
+		var headTerminator = body.terminatorRow(head);
+		var successors:Array<Int> = [];
+		if (headTerminator >= 0)
+			switch body.opcode(headTerminator) {
+				case IrOpcode.Jump:
+					successors.push(body.aux(headTerminator));
+				case IrOpcode.Branch:
+					successors.push(body.auxInt(headTerminator, 0));
+					successors.push(body.auxInt(headTerminator, 1));
+				case IrOpcode.Switch:
+					successors.push(body.auxInt(headTerminator, 0));
+					var caseCount = body.auxInt(headTerminator, 1);
+					for (index in 0...caseCount)
+						successors.push(body.auxInt(headTerminator, 2 + index));
+				default:
+			}
+		var scan = tail;
+		while (scan >= 0) {
+			if (body.opcode(scan) == IrOpcode.BeginTry) {
+				successors.push(body.auxInt(scan, 0));
+				successors.push(body.auxInt(scan, 1));
+			}
+			scan = body.nextRow(scan);
+		}
+		for (index in 0...body.blockCount())
+			if (successors.indexOf(body.blockId(index)) >= 0) {
+				var phiRow = body.firstRow(index);
+				var stop = index == head ? row : -1;
+				while (phiRow >= 0 && phiRow != stop) {
+					if (body.opcode(phiRow) == IrOpcode.Phi)
+						for (op in 0...body.operandCount(phiRow))
+							if (body.auxInt(phiRow, op) == headId)
+								body.setAuxInt(phiRow, op, continuationId);
+					phiRow = body.nextRow(phiRow);
+				}
+			}
+		var storeBlock = head + 1, continuationBlock = head + 2;
+		body.addBlock(storeBlock, storeId);
+		body.addBlock(continuationBlock, continuationId);
+		if (output.exists()) {
+			body.beginRow();
+			body.linkBefore(continuationBlock, -1, body.endRow(IrOpcode.ConstVoid, output, 0, where));
+		}
+		if (tail >= 0)
+			body.moveTail(head, tail, continuationBlock);
+		body.removeRow(head, row);
+		var hidden = emit(head, -1, IrOpcode.ConstString, Bytes,
+			body.addString(IrTargetLowering.OBSERVABLE_STATE_FIELD), [], where);
+		var isHidden = emit(head, -1, IrOpcode.Call, Bool, symbol("__string_equal"), [field, hidden], where);
+		body.beginRow();
+		body.pushOperand(isHidden);
+		var targets = body.pushInt(continuationId);
+		body.pushInt(storeId);
+		body.linkBefore(head, -1, body.endRow(IrOpcode.Branch, IrValueId.of(-1), targets, where));
+		emit(storeBlock, -1, IrOpcode.Call, Void, symbol(IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD),
+			[obj, field, value], where);
+		body.beginRow();
+		body.linkBefore(storeBlock, -1, body.endRow(IrOpcode.Jump, IrValueId.of(-1), continuationId, where));
+		currentBlock = continuationBlock;
+	}
+
+	function allocateBlockId():Int {
+		var next = nextBlockId;
+		if (next < 0) {
+			next = 0;
+			for (index in 0...body.blockCount()) {
+				var id = body.blockId(index);
+				if (id >= next)
+					next = id + 1;
+			}
+		}
+		nextBlockId = next + 1;
+		return next;
 	}
 
 	/** A concatenation of N parts: concatenations of up to eight from the first part on where the runtime has them, else pairs. */
