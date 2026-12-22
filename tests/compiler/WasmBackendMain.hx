@@ -53,6 +53,31 @@ import sys.io.File;
 class WasmBackendMain {
 	static final scalarScratch = new compiler.ir.IrPassScratch();
 
+	/** Closure adapters grow with the signatures cast to, not with the pairs of a signature made and one cast to. */
+	static function checkClosureAdapterCount():Void {
+		var signatures = 12, source = new StringBuf(), body = new StringBuf();
+		for (index in 0...signatures) {
+			source.add('class C$index { public function new() {} } function f$index(value:C$index):C$index return value; ');
+			body.add('var erased$index:Dynamic = f$index; var cast$index:C$index->C$index = cast erased$index; ');
+			body.add('if (cast$index(new C$index()) == null) return 1; ');
+		}
+		source.add('function main():Int { ${body.toString()} return 42; }');
+		for (target in [Wasm32, WasmGc]) {
+			var bytes = new WasmBackend().compile(Frontend.compile(source.toString(),
+				target == Wasm32 ? "wasm32" : "wasm-gc"), {
+					target: target,
+					debugNames: true,
+					developmentMetadata: false
+				}).bytes;
+			var text = bytes.toHex(),
+				prefix = haxe.io.Bytes.ofString(compiler.backend.wasm.WasmClosureAdapterSupport.ADAPTER_PREFIX).toHex();
+			var adapters = text.split(prefix).length - 1;
+			// The entry's own closures have a few signatures more.
+			if (adapters < signatures || adapters > signatures * 2)
+				throw 'Wasm $target made $adapters closure adapters for $signatures signatures';
+		}
+	}
+
 	static function main():Void {
 		var deadClosure = Frontend.compile("function deadSource(value:String):String return value; "
 			+ "function dead():Int { var erased:Dynamic = deadSource; var casted:Bool->Bool = cast erased; return 0; } "
@@ -69,6 +94,7 @@ class WasmBackendMain {
 					throw 'unreachable closure casts must not generate adapters: ${fn.name}';
 				default:
 			}
+		checkClosureAdapterCount();
 		for (target in [Wasm32, WasmGc]) {
 			var modeProgram = Frontend.compile("function main():Int return 42;",
 				target == Wasm32 ? "wasm32" : "wasm-gc");

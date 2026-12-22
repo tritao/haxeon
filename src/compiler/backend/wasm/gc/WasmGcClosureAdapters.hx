@@ -33,6 +33,11 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * type's cast function, which wraps the closure in an adapter: an instance closure that converts the arguments,
  * calls the original at its own Wasm signature and converts the result. Two source signatures can share a Wasm
  * signature while requiring different Dynamic boxes for a varargs call or different closure-cast behavior.
+ *
+ * The code is linear in the signatures rather than in their pairs, as on Wasm32 (`WasmLinearClosureAdapters.generate`). A
+ * target has ONE adapter, which boxes its arguments to Dynamic and calls the dispatcher of its arity; that switches on the
+ * original's signature to the signature's invoker, which unboxes the arguments, calls the original and boxes its result.
+ * Only a signature with a part that has no Dynamic form (`hasDynamicForm`) has an adapter for each pair it is in.
  */
 class WasmGcClosureAdapters {
 	final plan:WasmGcTypePlan;
@@ -41,6 +46,13 @@ class WasmGcClosureAdapters {
 	final targetTypes:Map<Int, IrType> = [];
 	final targets:Array<Int> = [];
 	final sources:Array<Int> = [];
+	/** The signatures with a part that has no Dynamic form, which no invoker or dispatcher can carry. */
+	final direct:Map<Int, Bool> = [];
+	/** The payload-free enums whose tags convert to Dynamic and back. */
+	final boxedTags:Map<String, Bool> = [];
+
+	/** The generated function from a closure's signature to its arity, or -1 for a signature without an invoker. */
+	static inline final ARITY_FUNCTION = "__haxeon_closure_arity";
 
 	function new(module:WasmModule, plan:WasmGcTypePlan) {
 		this.module = module;
@@ -50,7 +62,10 @@ class WasmGcClosureAdapters {
 	public static inline function castName(signature:Int):String
 		return WasmClosureAdapterSupport.castName(signature);
 
-	static inline function adapterName(source:Int, target:Int):String
+	static inline function adapterName(target:Int):String
+		return WasmClosureAdapterSupport.adapterName(target);
+
+	static inline function pairAdapterName(source:Int, target:Int):String
 		return WasmClosureAdapterSupport.pairAdapterName(source, target);
 
 	/** The Wasm function type a closure of this type is called with, which identifies its signature. */
@@ -79,11 +94,6 @@ class WasmGcClosureAdapters {
 			default: throw new InternalError('Wasm GC closure has a non-function type ${compiler.ir.IrTypeIdentity.text(type)}');
 		};
 
-	/**
-	 * Reserves a cast function for every function type a reachable function casts to, and an adapter for every
-	 * signature a closure of the same arity may have been created with. Adapters take table slots, so this runs
-	 * before the table is built; `define` fills the bodies.
-	 */
 	/** The conversion of a Dynamic argument to a struct that implements interfaces (`argumentConversions`), by its name. */
 	public static inline final ARGUMENT_CONVERSION_PREFIX = "$wasm-gc:closure-argument:";
 
@@ -130,6 +140,11 @@ class WasmGcClosureAdapters {
 		}];
 	}
 
+	/**
+	 * Reserves the functions of every closure cast a reachable function makes: a cast function and an adapter for each
+	 * function type cast to, an invoker for each signature a closure of its arity may have been created with, and what
+	 * chooses among them. Adapters take table slots, so this runs before the table is built; `define` fills the bodies.
+	 */
 	public static function reserve(module:WasmModule, plan:WasmGcTypePlan, functions:Map<String, Int>,
 			program:IrProgram,
 			reachable:compiler.core.Symbol.SymbolMap<Bool>):WasmGcClosureAdapters {
@@ -162,29 +177,77 @@ class WasmGcClosureAdapters {
 			adapters.sources.push(key);
 		adapters.targets.sort((left, right) -> left - right);
 		adapters.sources.sort((left, right) -> left - right);
-		var closure = plan.valueType(Function([], Void));
-		if (adapters.targets.length > 0)
-			functions.set(WasmClosureIdentity.FUNCTION,
-				module.addFunction(new WasmFunction(WasmClosureIdentity.FUNCTION, {
-					parameters: [Ref({nullable: true, heap: Any})],
-					results: [Ref({nullable: true, heap: Any})]
-				})));
-		for (target in adapters.targets) {
-			functions.set(castName(target), module.addFunction(new WasmFunction(castName(target), {
-				parameters: [closure],
-				results: [closure]
-			})));
-			for (source in adapters.adaptable(target)) {
-				var name = adapterName(source, target);
-				functions.set(name,
-					source == -1 ? WasmModuleSupport.requiredFunctionIndex(functions,
-					WasmDynamicCalls.varargsAdapterName(adapters.requireTargetType(target)))
-					: module.addFunction(new WasmFunction(name,
-					module.functionTypeAt(instanceType(module, plan, adapters.requireTargetType(target))))));
+		for (fn in program.functions)
+			switch fn.kind {
+				case EnumTagAdapter(EnumTag(tag), _): adapters.boxedTags.set(tag.name(), true);
+				default:
 			}
+		for (key => type in adapters.types)
+			if (key != -1 && !adapters.hasDynamicForm(type))
+				adapters.direct.set(key, true);
+		function add(name:String, type:WasmFunctionType):Void
+			functions.set(name, module.addFunction(new WasmFunction(name, type)));
+		var closure = plan.valueType(Function([], Void)), any = plan.valueType(Dyn);
+		if (adapters.targets.length > 0) {
+			add(WasmClosureIdentity.FUNCTION, {parameters: [any], results: [any]});
+			add(ARITY_FUNCTION, {parameters: [I32], results: [I32]});
+		}
+		for (arity in adapters.dispatchedArities()) {
+			var boxed:WasmFunctionType = {parameters: [for (_ in 0...arity + 1) any], results: [any]};
+			add(WasmClosureAdapterSupport.dispatcherName(arity), boxed);
+			for (source in adapters.dispatched(arity))
+				add(WasmClosureAdapterSupport.invokerName(source), boxed);
+		}
+		for (target in adapters.targets) {
+			var type = adapters.requireTargetType(target),
+				instance = module.functionTypeAt(instanceType(module, plan, type));
+			add(castName(target), {parameters: [closure], results: [closure]});
+			if (adapters.sources.indexOf(-1) >= 0)
+				WasmModuleSupport.requiredFunctionIndex(functions, WasmDynamicCalls.varargsAdapterName(type));
+			if (!adapters.direct.exists(target))
+				add(adapterName(target), instance);
+			for (source in adapters.directSources(target))
+				add(pairAdapterName(source, target), instance);
 		}
 		return adapters;
 	}
+
+	/** Whether a value of `type`, or each part of a closure of it, converts to Dynamic and back. */
+	function hasDynamicForm(type:IrType):Bool
+		return switch type {
+			case Function(arguments, result): partHasDynamicForm(result)
+				&& Lambda.foreach(arguments, partHasDynamicForm);
+			default: partHasDynamicForm(type);
+		};
+
+	function partHasDynamicForm(type:IrType):Bool
+		return switch type {
+			case EnumTag(tag): boxedTags.exists(tag.name());
+			default: true;
+		};
+
+	/** The arities of the targets that have an adapter of their own, in order. */
+	function dispatchedArities():Array<Int> {
+		var found:Array<Int> = [];
+		for (target in targets)
+			if (!direct.exists(target) && found.indexOf(targetArity(target)) < 0)
+				found.push(targetArity(target));
+		found.sort((left, right) -> left - right);
+		return found;
+	}
+
+	/** The signatures the dispatcher of `arity` finds an invoker for, in order. */
+	function dispatched(arity:Int):Array<Int>
+		return [for (source in sources) if (source != -1 && !direct.exists(source)
+			&& this.arity(source) == arity) source];
+
+	/** The signatures `target` has an adapter of the pair for: those of its arity when either has no Dynamic form. */
+	function directSources(target:Int):Array<Int>
+		return [
+			for (source in sources)
+				if (source != target && source != -1 && arity(source) == targetArity(target)
+				&& (direct.exists(source) || direct.exists(target))) source
+		];
 
 	function requireType(key:Int):IrType {
 		var type = types.get(key);
@@ -200,13 +263,6 @@ class WasmGcClosureAdapters {
 		return type;
 	}
 
-	/** Created signatures a closure cast to `target` may have and needs adapting from: other ones of the same arity. */
-	function adaptable(target:Int):Array<Int>
-		return [
-			for (source in sources)
-				if (source != target && (source == -1 || arity(source) == targetArity(target))) source
-		];
-
 	function targetArity(key:Int):Int
 		return WasmClosureAdapterSupport.closureArity(targetTypes.get(key));
 
@@ -215,15 +271,154 @@ class WasmGcClosureAdapters {
 
 	public function define(functions:Map<String, Int>, representation:WasmGcRepresentation,
 			tableSlots:Map<String, Int>):Void {
-		if (targets.length > 0)
+		if (targets.length > 0) {
 			defineIdentity(functions, tableSlots);
+			defineArity(functions);
+		}
+		for (arity in dispatchedArities()) {
+			defineDispatcher(arity, functions);
+			for (source in dispatched(arity))
+				defineInvoker(source, functions, representation);
+		}
 		for (target in targets) {
 			defineCast(target, functions, tableSlots);
-			for (source in adaptable(target))
-				if (source != -1)
-					defineAdapter(source, target, functions, representation);
+			if (!direct.exists(target))
+				defineAdapter(target, functions, representation);
+			for (source in directSources(target))
+				definePairAdapter(source, target, functions, representation);
 		}
 	}
+
+	function setBody(name:String, functions:Map<String, Int>, locals:Array<WasmLocal>,
+			body:Array<WasmInstruction>):Void {
+		var index = WasmModuleSupport.requiredFunctionIndex(functions, name);
+		module.setFunction(index, new WasmFunction(name, module.functionType(index), locals, body));
+	}
+
+	/**
+	 * Jumps on `key` (instructions that push a signature) to the code of the case that lists it: `cases[i]` must not fall
+	 * through, and a signature none lists leaves the switch.
+	 */
+	static function switchOn(key:Array<WasmInstruction>,
+			cases:Array<{signatures:Array<Int>, body:Array<WasmInstruction>}>):Array<WasmInstruction> {
+		var first = 0, last = -1;
+		for (entry in cases)
+			for (signature in entry.signatures) {
+				first = last < 0 || signature < first ? signature : first;
+				last = signature > last ? signature : last;
+			}
+		if (last < 0)
+			return [];
+		var depths = [for (_ in first...last + 1) cases.length];
+		for (index in 0...cases.length)
+			for (signature in cases[index].signatures)
+				depths[signature - first] = index;
+		var code:Array<WasmInstruction> = [for (_ in 0...cases.length + 1) Block(null)];
+		for (instruction in key)
+			code.push(instruction);
+		code.push(I32Const(first));
+		code.push(I32Sub);
+		code.push(BrTable(depths, cases.length));
+		for (entry in cases) {
+			code.push(End);
+			for (instruction in entry.body)
+				code.push(instruction);
+		}
+		code.push(End);
+		return code;
+	}
+
+	function defineArity(functions:Map<String, Int>):Void {
+		var body = switchOn([LocalGet(0)], [
+			for (arity in dispatchedArities())
+				{signatures: dispatched(arity), body: [I32Const(arity), Return]}
+		]);
+		body.push(I32Const(-1));
+		setBody(ARITY_FUNCTION, functions, [], body);
+	}
+
+	/** Calls a closure with boxed arguments through the invoker of its signature. */
+	function defineDispatcher(arity:Int, functions:Map<String, Int>):Void {
+		var arguments:Array<WasmInstruction> = [for (index in 0...arity + 1) LocalGet(index)],
+			body = switchOn([
+				LocalGet(0),
+				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
+				StructGet(plan.closureTypeIndex, WasmGcTypePlan.CLOSURE_SIGNATURE_FIELD)
+			], [
+				for (source in dispatched(arity)) {
+					signatures: [source],
+					body: arguments.concat([
+						Call(WasmModuleSupport.requiredFunctionIndex(functions,
+							WasmClosureAdapterSupport.invokerName(source))),
+						Return
+					])
+				}
+			]);
+		// A cast adapts only the signatures the arity function lists.
+		body.push(Unreachable);
+		setBody(WasmClosureAdapterSupport.dispatcherName(arity), functions, [], body);
+	}
+
+	/** Unboxes the arguments to the source signature, calls the closure at it and boxes the result (null for Void). */
+	function defineInvoker(source:Int, functions:Map<String, Int>, representation:WasmGcRepresentation):Void {
+		var arguments = WasmClosureAdapterSupport.closureArguments(requireType(source)),
+			locals:Array<WasmLocal> = [];
+		function allocateLocal(valueType:WasmValueType):Int {
+			locals.push({type: valueType});
+			return arguments.length + locals.length;
+		}
+		var lowering = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null, body: null}),
+			result = WasmClosureAdapterSupport.closureResult(requireType(source)),
+			body:Array<WasmInstruction> = [],
+			converted = [
+				for (index in 0...arguments.length)
+					unbox(lowering, functions, allocateLocal, body, arguments[index], index + 1)
+			],
+			called = callOriginal(lowering, allocateLocal, body, source, converted);
+		body.push(called < 0 ? RefNull(Any) : LocalGet(convert(lowering, functions, allocateLocal, body, result, Dyn,
+			called)));
+		setBody(WasmClosureAdapterSupport.invokerName(source), functions, locals, body);
+	}
+
+	/** Receives the original closure and the target's arguments; calls it through the dispatcher with them boxed. */
+	function defineAdapter(target:Int, functions:Map<String, Int>, representation:WasmGcRepresentation):Void {
+		var type = requireTargetType(target),
+			arguments = WasmClosureAdapterSupport.closureArguments(type),
+			result = WasmClosureAdapterSupport.closureResult(type),
+			locals:Array<WasmLocal> = [];
+		function allocateLocal(valueType:WasmValueType):Int {
+			locals.push({type: valueType});
+			return arguments.length + locals.length;
+		}
+		var lowering = representation.forFunction({allocateLocal: allocateLocal, exceptionTag: null, body: null}),
+			body:Array<WasmInstruction> = [],
+			boxed = [
+				for (index in 0...arguments.length)
+					convert(lowering, functions, allocateLocal, body, arguments[index], Dyn, index + 1)
+			];
+		body.push(LocalGet(0));
+		for (local in boxed)
+			body.push(LocalGet(local));
+		body.push(Call(WasmModuleSupport.requiredFunctionIndex(functions,
+			WasmClosureAdapterSupport.dispatcherName(arguments.length))));
+		if (WasmClosureAdapterSupport.isVoid(result))
+			body.push(Drop);
+		else {
+			var called = allocateLocal(plan.valueType(Dyn));
+			body.push(LocalSet(called));
+			body.push(LocalGet(unbox(lowering, functions, allocateLocal, body, result, called)));
+		}
+		setBody(adapterName(target), functions, locals, body);
+	}
+
+	/** Converts a boxed value to `type`. A Bool goes through Int, as `convert` gives one from an Int. */
+	function unbox(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:WasmValueType->Int,
+			body:Array<WasmInstruction>, type:IrType, local:Int):Int
+		return switch type {
+			case Bool: convert(lowering, functions, allocateLocal, body, I32, Bool,
+				convert(lowering, functions, allocateLocal, body, Dyn, I32, local));
+			default: convert(lowering, functions, allocateLocal, body, Dyn, type, local);
+		};
 
 	/** A value's identity (`WasmClosureIdentity`): while it is a closure in an adapter's slot, the closure it adapts. */
 	function defineIdentity(functions:Map<String, Int>, tableSlots:Map<String, Int>):Void {
@@ -274,15 +469,12 @@ class WasmGcClosureAdapters {
 				Return,
 				End
 			];
-		for (source in adaptable(target)) {
-			var slot = tableSlots.get(source == -1
-				? WasmDynamicCalls.varargsAdapterName(requireTargetType(target)) : adapterName(source, target));
+		/** When `condition` holds, returns the closure in the adapter `adapter`. */
+		function wrapWhen(condition:Array<WasmInstruction>, adapter:String):Void {
+			var slot = tableSlots.get(adapter);
 			if (slot == null)
-				throw new InternalError('Wasm GC closure adapter ${adapterName(source, target)} has no table slot');
-			body = body.concat([
-				LocalGet(signatureLocal),
-				I32Const(source),
-				I32Eq,
+				throw new InternalError('Wasm GC closure adapter $adapter has no table slot');
+			body = body.concat(condition).concat([
 				If(null),
 				I32Const(slot * 2),
 				LocalGet(0),
@@ -292,21 +484,27 @@ class WasmGcClosureAdapters {
 				End
 			]);
 		}
+		if (sources.indexOf(-1) >= 0)
+			wrapWhen([LocalGet(signatureLocal), I32Const(-1), I32Eq],
+				WasmDynamicCalls.varargsAdapterName(requireTargetType(target)));
+		for (source in directSources(target))
+			wrapWhen([LocalGet(signatureLocal), I32Const(source), I32Eq], pairAdapterName(source, target));
+		if (!direct.exists(target))
+			wrapWhen([
+				LocalGet(signatureLocal),
+				Call(WasmModuleSupport.requiredFunctionIndex(functions, ARITY_FUNCTION)),
+				I32Const(targetArity(target)),
+				I32Eq
+			], adapterName(target));
 		// No closure of this arity can be converted, as a failed reference cast traps.
 		body.push(Unreachable);
-		var name = castName(target);
-		module.setFunction(WasmModuleSupport.requiredFunctionIndex(functions, name),
-			new WasmFunction(name, module.functionType(WasmModuleSupport.requiredFunctionIndex(functions, name)), [
-				{
-					type: I32
-				}
-			], body));
+		setBody(castName(target), functions, [{type: I32}], body);
 	}
 
 	/** Receives the original closure and the target's arguments; converts each way through Dynamic where they differ. */
-	function defineAdapter(source:Int, target:Int, functions:Map<String, Int>,
+	function definePairAdapter(source:Int, target:Int, functions:Map<String, Int>,
 			representation:WasmGcRepresentation):Void {
-		var name = adapterName(source, target),
+		var name = pairAdapterName(source, target),
 			type:WasmFunctionType = module.functionType(WasmModuleSupport.requiredFunctionIndex(functions, name)),
 			sourceType = types.get(source),
 			targetType = targetTypes.get(target);
@@ -334,7 +532,7 @@ class WasmGcClosureAdapters {
 				targetArguments,
 				targetResult);
 		} catch (_:InternalError) {
-			// A value with no Dynamic form (a borrowed native pointer) cannot cross; such a cast traps.
+			// A part with no Dynamic form converts to nothing but itself; a call at such a pair traps.
 			locals = [];
 			body = [Unreachable];
 		}
@@ -346,26 +544,17 @@ class WasmGcClosureAdapters {
 			source:Int,
 			sourceArguments:Array<IrType>, sourceResult:IrType,
 			targetArguments:Array<IrType>, targetResult:IrType):Array<WasmInstruction> {
-		var closure = allocateLocal(plan.valueType(Function([], Void))),
-			body:Array<WasmInstruction> = [
-				LocalGet(0),
-				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
-				LocalSet(closure)
-			];
-		var converted = [
-			for (index in 0...sourceArguments.length)
-				convert(lowering, functions, allocateLocal, body, targetArguments[index], sourceArguments[index],
-				index + 1)
-		];
-		var result = WasmClosureAdapterSupport.isVoid(sourceResult)
-			? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
-		var sourceType = requireType(source);
-		body = body.concat(handled(lowering.callClosure(signature(module, plan, sourceType),
-			instanceType(module, plan, sourceType),
-			[for (argument in sourceArguments) value(argument)], closure, result, converted)));
+		var body:Array<WasmInstruction> = [],
+			converted = [
+				for (index in 0...sourceArguments.length)
+					convert(lowering, functions, allocateLocal, body, targetArguments[index], sourceArguments[index],
+					index + 1)
+			],
+			result = callOriginal(lowering, allocateLocal, body, source, converted);
 		if (!WasmClosureAdapterSupport.isVoid(targetResult)) {
 			if (WasmClosureAdapterSupport.isVoid(sourceResult))
-				body = body.concat(lowering.zeroValue(targetResult));
+				for (instruction in lowering.zeroValue(targetResult))
+					body.push(instruction);
 			else
 				body.push(LocalGet(convert(lowering, functions, allocateLocal, body, sourceResult,
 					IrTypeTools.valueType(targetResult),
@@ -373,6 +562,25 @@ class WasmGcClosureAdapters {
 		}
 		body.push(Return);
 		return body;
+	}
+
+	/** Calls the closure in local 0 at its own signature `source`; the local that holds the result, or -1 for Void. */
+	function callOriginal(lowering:WasmGcRepresentation, allocateLocal:WasmValueType->Int,
+			body:Array<WasmInstruction>, source:Int, arguments:Array<Int>):Int {
+		var type = requireType(source),
+			sourceResult = WasmClosureAdapterSupport.closureResult(type),
+			closure = allocateLocal(plan.valueType(Function([], Void))),
+			result = WasmClosureAdapterSupport.isVoid(sourceResult)
+				? -1 : allocateLocal(plan.valueType(IrTypeTools.valueType(sourceResult)));
+		body.push(LocalGet(0));
+		body.push(RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}));
+		body.push(LocalSet(closure));
+		for (instruction in handled(lowering.callClosure(signature(module, plan, type),
+			instanceType(module, plan, type),
+			[for (argument in WasmClosureAdapterSupport.closureArguments(type)) value(argument)], closure, result,
+			arguments)))
+			body.push(instruction);
+		return result;
 	}
 
 	/** Converts a value between closure parameter or result types, through Dynamic when their Wasm types differ. */

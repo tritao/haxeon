@@ -1,4 +1,4 @@
-/** Closure casts between signatures of one arity, each adapted through its target's one adapter (wasm32). */
+/** Closure casts between signatures of one arity, each adapted through its target's one adapter (Wasm). */
 class AdapterReceiver {
 	public var base:Int;
 	public function new(base:Int) this.base = base;
@@ -10,6 +10,23 @@ function half(value:Float):Float return value / 2;
 function shout(text:String):String return text + "!";
 function apply(callback:Int->Int):Int return callback(20);
 function pair(left:Int, right:String):String return right + left;
+
+interface AdapterSized {
+	function size():Int;
+}
+
+/** A value that Dynamic holds in a box when it came through its interface. */
+struct AdapterSpan implements AdapterSized {
+	public final length:Int;
+	public final scale:Float;
+
+	public function new(length:Int, scale:Float) {
+		this.length = length;
+		this.scale = scale;
+	}
+
+	public function size():Int return length;
+}
 
 enum AdapterColor {
 	Red;
@@ -29,6 +46,41 @@ function sharedAbstract(first:Int,
 	? value : null;
 function sharedTag(first:Int, value:AdapterColor):AdapterColor return first == 1 ? value : Red;
 function sharedInt64(first:Int, value:Int64):Int64 return value + first;
+function sharedSpan(first:Int, value:AdapterSpan):AdapterSpan return new AdapterSpan(value.length + first, value.scale);
+function sharedSized(first:Int, value:AdapterSized):AdapterSized return value.size() == first
+	? value : new AdapterSpan(first, 0);
+function sharedBool(first:Int, value:Bool):Bool return first == 1 ? value : !value;
+function sharedNested(first:Int, @:escaping value:Int->Int):Int->Int return first == 1 ? value : twice;
+function sharedNumbers(first:Int, value:Array<Int>):Array<Int> return first == value.length ? value : [first];
+function sharedNullable(first:Int, value:Null<Float>):Null<Float> return first == 1 ? value : null;
+
+function sharedValues():Int {
+	var dynamicSpan:Dynamic = sharedSpan;
+	var spanView:(Dynamic, AdapterSpan) -> AdapterSpan = cast dynamicSpan;
+	var span = spanView(2, new AdapterSpan(3, 1.5));
+	if (span.length != 5 || span.scale != 1.5) return 30;
+	var dynamicSized:Dynamic = sharedSized;
+	var sizedView:(Dynamic, AdapterSized) -> AdapterSized = cast dynamicSized;
+	if (sizedView(4, new AdapterSpan(4, 1)).size() != 4 || sizedView(6, new AdapterSpan(4, 1)).size() != 6) return 31;
+	var dynamicBool:Dynamic = sharedBool;
+	var boolView:(Dynamic, Bool) -> Bool = cast dynamicBool;
+	if (!boolView(1, true) || boolView(1, false) || boolView(2, true)) return 32;
+	var dynamicNested:Dynamic = sharedNested;
+	var nestedView:(Dynamic, Int -> Int) -> (Int -> Int) = cast dynamicNested;
+	if (nestedView(1, value -> value + 1)(4) != 5 || nestedView(2, value -> value + 1)(4) != 8) return 33;
+	var dynamicNumbers:Dynamic = sharedNumbers;
+	var numbersView:(Dynamic, Array<Int>) -> Array<Int> = cast dynamicNumbers;
+	var numbers = [5, 6];
+	if (numbersView(2, numbers) != numbers || numbersView(9, numbers)[0] != 9) return 34;
+	var dynamicNullable:Dynamic = sharedNullable;
+	var nullableView:(Dynamic, Null<Float>) -> Null<Float> = cast dynamicNullable;
+	if (nullableView(1, 2.5) != 2.5 || nullableView(1, null) != null || nullableView(2, 2.5) != null) return 35;
+	// A result the target does not return.
+	var dynamicTwice:Dynamic = twice;
+	var silent:Dynamic->Void = cast dynamicTwice;
+	silent(3);
+	return 42;
+}
 
 function sharedTypes():Int {
 	var bytes = std.bytes.Bytes.alloc(3);
@@ -63,6 +115,8 @@ function sharedTypes():Int {
 function main():Int {
 	var shared = sharedTypes();
 	if (shared != 42) return shared;
+	var values = sharedValues();
+	if (values != 42) return values;
 	// Int result read as Float.
 	var source:Dynamic = twice;
 	var asFloat:Int->Float = cast source;
