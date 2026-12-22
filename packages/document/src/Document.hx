@@ -31,6 +31,40 @@ class Document {
 	}
 	public function byId(id:String):Null<Block> return ids.get(id);
 
+	/** Exchange two sibling subtrees. Contiguous leading and trailing // comments travel with them. */
+	public function swapSiblings(first:Block, second:Block):Result<Document, Problem> {
+		function siblings(nodes:Array<Block>):Bool {
+			if (nodes.indexOf(first) >= 0) return nodes.indexOf(second) >= 0;
+			for (node in nodes) if (siblings(node.children)) return true;
+			return false;
+		}
+		if (first == second || !siblings(roots)) return Err(new Problem(first.start, "Expected distinct current siblings"));
+		final bytes = Bytes.ofString(source);
+		function span(node:Block) {
+			var start = node.start;
+			while (start > 0) {
+				var i = start;
+				while (i > 0 && (bytes.get(i - 1) == 32 || bytes.get(i - 1) == 9)) i--;
+				if (i == 0 || bytes.get(i - 1) != 10) break;
+				i--;
+				while (i > 0 && bytes.get(i - 1) != 10) i--;
+				while (bytes.get(i) == 32 || bytes.get(i) == 9) i++;
+				if (bytes.get(i) != 47 || bytes.get(i + 1) != 47) break;
+				start = i;
+			}
+			var end = node.end;
+			var i = end;
+			while (i < bytes.length && (bytes.get(i) == 32 || bytes.get(i) == 9)) i++;
+			if (i + 1 < bytes.length && bytes.get(i) == 47 && bytes.get(i + 1) == 47) {
+				while (i < bytes.length && bytes.get(i) != 10 && bytes.get(i) != 13) i++;
+				end = i;
+			}
+			return {start:start, end:end, text:bytes.getString(start, end - start)};
+		}
+		final a = span(first), b = span(second);
+		return splice([{start:a.start, end:a.end, text:b.text}, {start:b.start, end:b.end, text:a.text}]);
+	}
+
 	/** Normalize indentation of blocks and fields without rewriting expressions or comments. */
 	public function format():Result<Document, Problem> {
 		final bytes = Bytes.ofString(source);

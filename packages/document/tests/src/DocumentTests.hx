@@ -187,3 +187,15 @@ import std.test.Expect;
 	Expect.equal(next.source, 'room "Café" {  // keep\n depth = 1m }');
 	Expect.that(next.removeField(field).isErr());
 }
+
+@:test function swapSiblings():Void {
+	final a = 'part "João" #a { detail #c {} } // α';
+	final b = '// β\r\n  part "Two" #b {}';
+	final source = 'root {\r\n  $a\r\n\r\n  $b\r\n}';
+	final doc = Document.parse(source).unwrap();
+	final children = doc.roots[0].children;
+	final next = doc.swapSiblings(children[1], children[0]).unwrap();
+	Expect.equal(next.source, 'root {\r\n  $b\r\n\r\n  $a\r\n}');
+	Expect.that(next.swapSiblings(children[0], children[1]).isErr());
+	Expect.that(doc.swapSiblings(children[0].children[0], children[1]).isErr());
+}
