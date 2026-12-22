@@ -445,22 +445,28 @@ class CompilerProvider {
 			new ActionFlags().orderOnly().content(contentInputs));
 	}
 
-	/** Returns `resolvedPackage` and its transitive dependencies in deterministic dependency-first order. */
+	/**
+	 * Returns `resolvedPackage` and its transitive dependencies in canonical dependency-first order, derived solely from
+	 * `resolvedPackage`'s dependency subgraph so every workspace member produces identical `compile-unit` commands.
+	 */
 	static function transitiveUnitPackages(resolvedPackage:project.ResolvedPackage,
 			project:ResolvedProject):Array<project.ResolvedPackage> {
-		var needed = new Map<String, Bool>();
-		var queue:Array<String> = [resolvedPackage.name];
-		while (queue.length > 0) {
-			var name = queue.shift();
-			if (name == null || needed.exists(name))
-				continue;
-			needed.set(name, true);
+		var visited = new Map<String, Bool>(),
+			ordered:Array<project.ResolvedPackage> = [];
+		function visit(name:String):Void {
+			if (visited.exists(name))
+				return;
+			visited.set(name, true);
 			var pkg = project.packages.get(name);
-			if (pkg != null)
-				for (dep in pkg.dependencies)
-					if (!needed.exists(dep))
-						queue.push(dep);
+			if (pkg == null)
+				return;
+			var dependencies = pkg.dependencies.copy();
+			dependencies.sort(Reflect.compare);
+			for (dep in dependencies)
+				visit(dep);
+			ordered.push(pkg);
 		}
-		return [for (pkg in project.packages.packages) if (needed.exists(pkg.name)) pkg];
+		visit(resolvedPackage.name);
+		return ordered;
 	}
 }

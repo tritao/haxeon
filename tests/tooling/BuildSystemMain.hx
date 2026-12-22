@@ -150,6 +150,7 @@ class BuildSystemMain {
 		testZigToolchain();
 		testRootPackage();
 		testWorkspaceManifestToml();
+		testWorkspaceUnitCanonicalOrdering();
 		Sys.println("PASS: build model, executor, fingerprints, target toolchains, demand-driven native outputs, and package discovery");
 	}
 
@@ -2492,6 +2493,56 @@ class BuildSystemMain {
 		];
 		expect(coreWsUnits.length == 1,
 			'WorkspaceBuild.lower must deduplicate shared core CompilationUnit action (got ${coreWsUnits.length})');
+		FileTree.remove(root);
+	}
+
+	/**
+	 * Two workspace projects that traverse a shared library's dependencies in opposite DFS orders must still emit identical
+	 * canonical `compile-unit` commands so `WorkspaceBuild.lower` merges them without conflict.
+	 */
+	static function testWorkspaceUnitCanonicalOrdering():Void {
+		var root = temporaryDirectory("workspace-unit-order");
+		writePackage(Path.join([root, "gpu"]), '{"version":1,"package":{"name":"gpu"}}', ["src/Gpu.hx"]);
+		writePackage(Path.join([root, "spatial"]), '{"version":1,"package":{"name":"spatial"}}', ["src/Spatial.hx"]);
+		writePackage(Path.join([root, "alpha"]),
+			'{"version":1,"package":{"name":"alpha"},"dependencies":{"spatial":{"path":"../spatial"}}}',
+			["src/Alpha.hx"]);
+		writePackage(Path.join([root, "scene"]),
+			'{"version":1,"package":{"name":"scene"},"dependencies":{"gpu":{"path":"../gpu"},"spatial":{"path":"../spatial"}}}',
+			["src/Scene.hx"]);
+		// app1 visits gpu before spatial; app2 visits alpha -> spatial before scene -> gpu.
+		writePackage(Path.join([root, "app1"]),
+			'{"version":1,"package":{"name":"app1"},"entry":"Main","dependencies":{"gpu":{"path":"../gpu"},"scene":{"path":"../scene"}}}',
+			["src/Main.hx"]);
+		writePackage(Path.join([root, "app2"]),
+			'{"version":1,"package":{"name":"app2"},"entry":"Main","dependencies":{"alpha":{"path":"../alpha"},"scene":{"path":"../scene"}}}',
+			["src/Main.hx"]);
+		var wsPath = Path.join([root, "order.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n[[projects]]\nname = "app1"\npath = "app1/haxeon.toml"\n[[projects]]\nname = "app2"\npath = "app2/haxeon.toml"\n');
+		var wsManifest = build.WorkspaceManifest.load(wsPath);
+		var lowered = WorkspaceBuild.lower(wsManifest, wsManifest.projects, ProjectDiscovery.discover, sdk(), []);
+		var sceneUnits = [
+			for (a in lowered.plan.actions)
+				if (StringTools.startsWith(a.id.key(), "compile-unit:scene:")) a
+		];
+		expect(sceneUnits.length == 1,
+			'WorkspaceBuild.lower must deduplicate shared scene CompilationUnit despite opposite root DFS orders (got ${sceneUnits.length})');
+		var sceneArgs = switch sceneUnits[0].action {
+			case Compiler(_, args, _, _, _): args;
+			case _: [];
+		};
+		var gpuIdx = -1, spatialIdx = -1, sceneIdx = -1;
+		for (i in 0...sceneArgs.length) {
+			if (StringTools.startsWith(sceneArgs[i], "--source-package=gpu="))
+				gpuIdx = i;
+			else if (StringTools.startsWith(sceneArgs[i], "--source-package=spatial="))
+				spatialIdx = i;
+			else if (StringTools.startsWith(sceneArgs[i], "--source-package=scene="))
+				sceneIdx = i;
+		}
+		expect(gpuIdx >= 0 && spatialIdx > gpuIdx && sceneIdx > spatialIdx,
+			'compile-unit:scene must emit transitive packages in canonical dependency-first order (gpu=$gpuIdx, spatial=$spatialIdx, scene=$sceneIdx)');
 		FileTree.remove(root);
 	}
 
