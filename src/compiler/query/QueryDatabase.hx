@@ -507,16 +507,27 @@ class QueryDatabase {
 				restoreSegmentKeys(kind, segIdx);
 			return;
 		}
-		var start = seg.sectionStarts[kind.index];
-		if (start < 0)
+		if (seg.sectionStarts[kind.index] < 0)
 			return;
-		var input = seg.input, savedPos = input.tell();
-		input.seek(start);
-		kind.loadKeys(input);
+		var savedPos = seg.input.tell();
+		loadSegmentKeys(kind, seg);
+		seg.input.seek(savedPos);
+	}
+
+	/** Loads the keys `seg` holds of `kind`, over those of the segment before it where they are written as what changed. */
+	function loadSegmentKeys(kind:QueryKindBase, seg:LoadedSegment):Void {
+		if (!loadedIndependent && kind.keysFollowEarlierSegments()) {
+			var before = seg.index - 1;
+			while (before >= 0 && loadedSegments[before].sectionStarts[kind.index] < 0)
+				before--;
+			if (before >= 0)
+				ensureKeysLoaded(kind, before);
+		}
+		seg.input.seek(seg.sectionStarts[kind.index]);
+		kind.loadKeys(seg.input);
 		seg.keysLoaded[kind.index] = true;
-		if (multi)
-			saveSegmentKeys(kind, segIdx);
-		input.seek(savedPos);
+		if (loadedSegments.length > 1)
+			saveSegmentKeys(kind, seg.index);
 	}
 
 	/** Loads `kind`'s deferred keys and memos across all segments of the loaded store, then runs `finishLoad`. */
@@ -546,13 +557,9 @@ class QueryDatabase {
 			// Keep checksum verification, but avoid decoding a snapshot that will be discarded.
 			if (seg.index < latest)
 				continue;
-			if (!seg.keysLoaded[kind.index]) {
-				input.seek(start);
-				kind.loadKeys(input);
-				seg.keysLoaded[kind.index] = true;
-				if (multi)
-					saveSegmentKeys(kind, seg.index);
-			} else if (multi)
+			if (!seg.keysLoaded[kind.index])
+				loadSegmentKeys(kind, seg);
+			else if (multi)
 				restoreSegmentKeys(kind, seg.index);
 			if (reqTables > 0 && multi)
 				bindSegmentTables(seg, reqTables);

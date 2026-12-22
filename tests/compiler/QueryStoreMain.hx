@@ -504,6 +504,39 @@ class QueryStoreMain {
 		union.build([1, 2, 3]);
 		expect(union.totalAt(0) == 3 && union.totalAt(1) == 5 && union.callsOf("total") == 0,
 			"a reused slot keeps both loaded keys distinct");
+
+		// A process that loaded segments whose slots differ from its own writes the next over their table: a key dropped, one
+		// given its slot, and new ones, all found by a process that loads the three.
+		@:privateAccess union.total.drop(union.total.slotOf(0));
+		union.database.newRevision(false);
+		for (key in 3...8)
+			union.database.set(union.source, key, key + 1);
+		for (key in [4, 5, 6])
+			union.totalAt(key);
+		var chained = union.database.save(IDENTITY, false).bytes();
+		var last = new Process(30, 2, true);
+		expect(last.database.load(IDENTITY, [original, replacement, chained]), "a chain of slot tables loads");
+		last.build([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect([for (key in [1, 4, 5, 6]) last.totalAt(key)].join(",") == "5,11,13,15" && last.callsOf("total") == 0,
+			"every key of a chain is found where it was moved");
+		last.build([1, 2, 3, 4, 5, 6, 7, 9]);
+		expect(last.totalAt(6) == 16 && last.totalAt(5) == 13 && last.callsOf("total") == 1,
+			"a chain's memos still name what they read");
+
+		// A segment names the keys that changed place since the last, not every key.
+		var many = new Process(0, 0, false);
+		many.build([for (index in 0...300) index]);
+		for (key in 0...299)
+			many.totalAt(key);
+		many.database.save(IDENTITY, true);
+		var wrote = many.database.savedAt;
+		many.build([for (index in 0...300) index == 7 ? 70 : index]);
+		for (key in 0...299)
+			many.totalAt(key);
+		var section = @:privateAccess new compiler.query.QueryStore.QueryStoreWriter();
+		@:privateAccess many.total.save(section, wrote);
+		expect((@:privateAccess section.finish([])).bytes().length < 300,
+			"a segment repeats no key that kept its slot");
 		var d = new Process(0, 0, false);
 		expect(!d.database.load(IDENTITY, [delta, base]), "segments out of order load nothing");
 		expect(!d.database.load("compiler 2, configuration 1", [base]), "a store of another compiler loads nothing");
