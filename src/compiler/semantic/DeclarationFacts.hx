@@ -167,8 +167,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public static inline final KIND_ACCESSORS = "accessors";
 
-	/** Which classes override which methods: the override methods of every class (their bases are `KIND_CLASSES`). */
-	public static inline final KIND_OVERRIDES = "overrides";
+	/**
+	 * The kind of what can override a method named `method`: the instance methods of that name of every class with a base, whether
+	 * they are written `override` or not (the bases are `KIND_CLASSES`).
+	 */
+	public static inline function overridesOf(method:String):String
+		return "overrides:" + method;
 
 	/** The revision of the build in progress: the database's. */
 	public var revision(get, never):Int;

@@ -78,6 +78,7 @@ class StoredModulesRestartMain {
 		movedInlinedDeclarationAfterRestart();
 		movedDeclarationsStayLazyAfterRestart();
 		editedPurityAfterRestart();
+		plainOverrideMovesPurity();
 		bodyEditReadsInferredResultAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
@@ -908,6 +909,42 @@ class StoredModulesRestartMain {
 				'a restarted build of "$body" wrote other bytes than a fresh build');
 			expect(result.metrics.modulesParsed <= 5,
 				'a restarted build of "$body" parsed ${result.metrics.modulesParsed} modules');
+		}
+	}
+
+	/**
+	 * A method that overrides an inherited one without saying so (`override` may be left out) takes away the inherited one's purity: what
+	 * read it is typed again, in a running session and after a restart.
+	 */
+	static function plainOverrideMovesPurity():Void {
+		var sources = [
+			"Box.hx" => "class Box { public var text:Null<String>; public function new() text = 'a'; }",
+			"Base.hx"
+				=> "class Base { public function new() {} public function visit(box:Box):Void { var text = box.text; } }",
+			"Sub.hx" => "class Sub extends Base { public function other():Int return 1; }",
+			"User.hx"
+				=> "@:nullSafety(Strict) class User { public static function run(base:Base):Int { var box = new Box(); "
+				+ "if (box.text != null) { base.visit(box); return box.text.length; } return 0; } }",
+			"Main.hx" => "function main():Int return User.run(new Sub()) + new Sub().other();"
+		];
+		function rejected(target:Compiler):Bool {
+			target.livePatching = false;
+			return try {
+				target.compile("Main", null, false);
+				false;
+			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+		}
+		for (modifier in ["", "override "]) {
+			var first = compiler(sources), edited = sources.copy();
+			expect(!rejected(first), "a pure method keeps the narrowing across a call of it");
+			edited.set("Sub.hx", "class Sub extends Base { public function other():Int return 1; "
+				+ modifier + "public function visit(box:Box):Void box.text = null; }");
+			var restarted = loaded([save(first, true)]);
+			update(restarted, edited);
+			update(first, edited);
+			expect(rejected(compiler(edited)), "a fresh build keeps the narrowing across a call an override can take");
+			expect(rejected(first), 'a running session missed an "$modifier" override that writes');
+			expect(rejected(restarted), 'a restarted session missed an "$modifier" override that writes');
 		}
 	}
 

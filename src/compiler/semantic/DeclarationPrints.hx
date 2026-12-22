@@ -46,7 +46,7 @@ typedef PrintsUpdate = {
 /**
  * The prints of a module's declarations (`DeclarationPrints`): for each fact they make, the 128-bit digest of its canonical form,
  * so that the module's next declarations are compared with these and not with the trees they were made from. An entry is keyed
- * by its fact's id and a slot: the fact itself, two prints that only move kinds (`DeclarationFacts.KIND_*`), and the text of a
+ * by its fact's id and a slot: the fact itself, a print that only moves kinds (`DeclarationFacts.KIND_*`), and the text of a
  * body or an initializer, which lets an unchanged one keep its print without a walk. Keys are sorted. Never changed once made: a
  * module's next prints are another object (`ModulePrintTables`).
  */
@@ -376,7 +376,7 @@ class DeclarationPrints {
 	static final KINDS = [
 		DeclarationFacts.KIND_CLASSES, DeclarationFacts.KIND_ENUMS, DeclarationFacts.KIND_ABSTRACTS,
 		DeclarationFacts.KIND_ENUM_ABSTRACTS, DeclarationFacts.KIND_INTERFACES, DeclarationFacts.KIND_ALIASES,
-		DeclarationFacts.KIND_ACCESSORS, DeclarationFacts.KIND_OVERRIDES, KIND_FUNCTIONS
+		DeclarationFacts.KIND_ACCESSORS, KIND_FUNCTIONS
 	];
 
 	static inline final CLASSES = 1;
@@ -386,11 +386,10 @@ class DeclarationPrints {
 	static inline final INTERFACES = 16;
 	static inline final ALIASES = 32;
 	static inline final ACCESSORS = 64;
-	static inline final OVERRIDES = 128;
-	static inline final FUNCTIONS = 256;
-	// The next two bits are already used by body tags in stored prints.
+	static inline final FUNCTIONS = 128;
+	// The next bits are already used by body tags in stored prints.
 	static inline final ENUM_SHAPES = 2048;
-	static inline final KIND_MASK = 511 | ENUM_SHAPES;
+	static inline final KIND_MASK = 255 | ENUM_SHAPES;
 
 	/**
 	 * A body entry's tag bit: the function leaves its signature, in part, to its body (`AstFunctions.leavesSignatureToInference`),
@@ -411,11 +410,8 @@ class DeclarationPrints {
 	/** The entry of the fact itself. */
 	static inline final FACT = 0;
 
-	/** Prints whose change moves only their kinds: which fields have accessors (or which functions are setters)... */
-	static inline final FIRST_KINDS = 1;
-
-	/** ...and which methods override. */
-	static inline final SECOND_KINDS = 2;
+	/** A print whose change moves only its kinds: which fields have accessors, or which functions are setters. */
+	static inline final KINDS_ONLY = 1;
 
 	/** An initializer's print without its positions, which moves nothing: text above the initializer moves its fact and not this. */
 	static inline final UNPLACED = 1;
@@ -512,7 +508,8 @@ class DeclarationPrints {
 		for (index in 0...prints.keys.length) {
 			kinds |= prints.tags[index] & KIND_MASK;
 			var key = prints.keys[index];
-			if (since >= 0 && (key & 3) == FACT && facts.changedRevision(key >> 2) >= since)
+			if ((key & 3) == FACT && (facts.aspect(key >> 2) == FactAspect.Kind
+				|| since >= 0 && facts.changedRevision(key >> 2) >= since))
 				facts.changed(key >> 2);
 		}
 		for (bit in 0...KINDS.length)
@@ -809,8 +806,7 @@ class DeclarationPrints {
 			genericFields = decl.typeParameters.length == 0 ? null : new MemberSums(),
 			genericMethods = new MemberSums(),
 			methods = new MemberSums(),
-			accessors = new MemberSums(),
-			overrides = new MemberSums();
+			accessors = new MemberSums();
 		for (field in decl.fields) {
 			canonical.field(field, PositionsCount.Ignored, MEMBER_PARTS);
 			digest.finish();
@@ -835,11 +831,6 @@ class DeclarationPrints {
 			methods.add(digest);
 			if (genericFields != null && GenericOwnerMembers.method(decl, method))
 				genericMethods.add(digest);
-			if (method.isOverride == true) {
-				digest.string(method.name);
-				digest.finish();
-				overrides.add(digest);
-			}
 		}
 		shape.feed(digest);
 		fields.feed(digest);
@@ -852,12 +843,14 @@ class DeclarationPrints {
 		}
 		if (accessors.count > 0) {
 			accessors.feed(digest);
-			entry(membersId, FIRST_KINDS, ACCESSORS);
+			entry(membersId, KINDS_ONLY, ACCESSORS);
 		}
-		if (overrides.count > 0) {
-			overrides.feed(digest);
-			entry(membersId, SECOND_KINDS, OVERRIDES);
-		}
+		if (decl.base != null)
+			for (method in decl.methods)
+				if (!method.isStatic && method.name != "new") {
+					digest.string(name);
+					entry(facts.id(FactAspect.Kind, DeclarationFacts.overridesOf(method.name)), FACT, 0);
+				}
 		var named = decl.interfaces.concat([for (field in decl.fields) if (field.type != null) field.type]);
 		if (decl.base != null)
 			named.push(decl.base);
@@ -915,7 +908,7 @@ class DeclarationPrints {
 		entry(signatureId, FACT, FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0));
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
-			record(signatureId, FIRST_KINDS, ACCESSORS, 0, 0, 0, 0);
+			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
 		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
 		var methods = ownerMethods;
 		body(facts.id(FactAspect.Body, name), fn, methods != null && methods.exists(name) ? OWNER_BODY : 0);
