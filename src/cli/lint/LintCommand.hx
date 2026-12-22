@@ -80,7 +80,8 @@ class LintCommand {
 		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
 		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
-		+ "catch-exception, unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
+		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat";
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
@@ -245,12 +246,25 @@ class LintCommand {
 		var expandedPaths = SourceFiles.expand(paths);
 		var rulesForFile:Map<String, Map<String, Bool>> = [];
 		var manifestLintCache:Map<String, Null<LintManifest>> = [];
+		var manifestCompatHaxeCache:Map<String, Bool> = [];
+		var fileCompatHaxe:Map<String, Bool> = [];
 		for (path in expandedPaths) {
+			var manifest = nearestManifest(path);
+			var compatHaxe = false;
+			if (manifest != null) {
+				var key = FileSystem.absolutePath(manifest);
+				if (manifestCompatHaxeCache.exists(key))
+					compatHaxe = manifestCompatHaxeCache.get(key) ?? false;
+				else {
+					compatHaxe = isManifestCompatHaxe(key);
+					manifestCompatHaxeCache.set(key, compatHaxe);
+				}
+			}
+			fileCompatHaxe.set(path, compatHaxe);
 			if (cliSelected != null) {
 				rulesForFile.set(path, cliSelected);
 			} else {
 				var selected:Map<String, Bool>;
-				var manifest = nearestManifest(path);
 				if (manifest != null) {
 					var key = FileSystem.absolutePath(manifest);
 					var lintManifest:Null<LintManifest>;
@@ -297,11 +311,17 @@ class LintCommand {
 				checkConstructorParams = selected.exists("constructor-params"),
 				checkSingleArmSwitch = selected.exists("single-arm-switch"),
 				checkResultTry = selected.exists("result-try"),
-				checkCatchException = selected.exists("catch-exception");
+				checkCatchException = selected.exists("catch-exception"),
+				checkCatchString = selected.exists("catch-string"),
+				checkUnwrapInTry = selected.exists("unwrap-in-try"),
+				checkSilentCatch = selected.exists("silent-catch"),
+				checkCatchCleanupDefer = selected.exists("catch-cleanup-defer"),
+				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
 				&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
-				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException)
+				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException
+				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -321,7 +341,7 @@ class LintCommand {
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics || checkClassViews || checkLegacyProperties || checkRedundantNew
 				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
-				|| checkResultTry || checkCatchException)
+				|| checkResultTry || checkCatchException || (checkCatchString && !compatHaxe))
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
@@ -352,6 +372,18 @@ class LintCommand {
 				&& code != null ? ResultTryLint.find(path, source, code) : [];
 			var catchExceptions = checkCatchException && !off.exists("catch-exception")
 				&& code != null ? CatchExceptionLint.find(code) : [];
+			var catchStrings = checkCatchString && !compatHaxe && !off.exists("catch-string")
+				&& code != null ? CatchStringLint.find(path, source, code) : [];
+			var needsErrorAst = (checkUnwrapInTry && !off.exists("unwrap-in-try"))
+				|| (checkSilentCatch && !off.exists("silent-catch"))
+				|| (checkCatchCleanupDefer && !off.exists("catch-cleanup-defer"));
+			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
+			var unwrapInTries = checkUnwrapInTry && !off.exists("unwrap-in-try")
+				&& errorProgram != null ? UnwrapInTryLint.findInProgram(errorProgram) : [];
+			var silentCatches = checkSilentCatch && !off.exists("silent-catch")
+				&& errorProgram != null ? SilentCatchLint.findInProgram(file, errorProgram) : [];
+			var catchCleanupDefers = checkCatchCleanupDefer && !off.exists("catch-cleanup-defer")
+				&& errorProgram != null ? CatchCleanupDeferLint.findInProgram(file, errorProgram) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -362,15 +394,20 @@ class LintCommand {
 				&& classViews.length == 0 && legacyProperties.length == 0 && redundantNews.length == 0
 				&& escapingMetas.length == 0
 				&& objectInitShorthands.length == 0 && constructorParams.length == 0 && singleArmSwitches.length == 0
-				&& resultTrySwitches.length == 0 && catchExceptions.length == 0 && finals.length == 0
-				&& shadows.length == 0)
+				&& resultTrySwitches.length == 0 && catchExceptions.length == 0 && catchStrings.length == 0
+				&& unwrapInTries.length == 0 && silentCatches.length == 0 && catchCleanupDefers.length == 0
+				&& finals.length == 0 && shadows.length == 0)
 				continue;
+			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
+			var unfixableCatchStrings = catchStrings.length - fixableCatchStrings.length;
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
 				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length
-				+ catchExceptions.length + finals.length + shadows.length;
-			unfixableFound += statics.length + classViews.length + shadows.length;
+				+ catchExceptions.length + catchStrings.length + unwrapInTries.length + silentCatches.length
+				+ catchCleanupDefers.length + finals.length + shadows.length;
+			unfixableFound += statics.length + classViews.length + shadows.length + unwrapInTries.length
+				+ silentCatches.length + catchCleanupDefers.length + unfixableCatchStrings;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -405,6 +442,18 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: Result propagation switch can be written "${item.replacement}"');
 			for (item in catchExceptions)
 				Sys.println('$path:${file.lineAt(item.start)}: catch (${item.binding}:Dynamic) catches Dynamic; catch ${item.replacement} instead');
+			for (item in catchStrings) {
+				var detail = item.unsafeReason != null
+					? '; cannot auto-fix (${item.unsafeReason})'
+					: '';
+				Sys.println('$path:${file.lineAt(item.start)}: catch (${item.binding}:String) is unreachable outside compat = ["haxe"] because thrown Strings are wrapped in Exception; catch ${item.replacement} instead$detail');
+			}
+			for (item in unwrapInTries)
+				Sys.println('$path:${file.lineAt(item.start)}: Avoid calling .unwrap() inside try/catch; match the Result with switch or unwrapOr() instead');
+			for (item in silentCatches)
+				Sys.println('$path:${file.lineAt(item.start)}: Empty catch block silently swallows exceptions; log, handle, rethrow, or add a comment explaining why ignoring is safe');
+			for (item in catchCleanupDefers)
+				Sys.println('$path:${file.lineAt(item.start)}: Duplicate cleanup in try/catch-rethrow (${item.preview}) can be replaced with defer');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1
@@ -423,8 +472,9 @@ class LintCommand {
 					+ (redundantNews.length > 0 ? 1 : 0) + (escapingMetas.length > 0 ? 1 : 0)
 					+ (objectInitShorthands.length > 0 ? 1 : 0) + (constructorParams.length > 0 ? 1 : 0)
 					+ (singleArmSwitches.length > 0 ? 1 : 0) + (resultTrySwitches.length > 0 ? 1 : 0)
-					+ (catchExceptions.length > 0 ? 1 : 0) + (legacyProperties.length > 0 ? 1 : 0)
-					+ (finals.length > 0 ? 1 : 0) + (lambdas.length > 0 ? 1 : 0);
+					+ (catchExceptions.length > 0 ? 1 : 0) + (fixableCatchStrings.length > 0 ? 1 : 0)
+					+ (legacyProperties.length > 0 ? 1 : 0) + (finals.length > 0 ? 1 : 0)
+					+ (lambdas.length > 0 ? 1 : 0);
 				if (fixableCount == 0 && unordered.length == 0)
 					continue;
 				var config = projects.forFile(path),
@@ -457,6 +507,10 @@ class LintCommand {
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in catchExceptions)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in fixableCatchStrings)
+						if (item.edits != null)
+							for (edit in item.edits)
+								edits.replace(edit.start, edit.end, edit.text);
 					if (legacyProperties.length > 0 && code != null)
 						LegacyPropertyLint.applyFixes(edits, code, source);
 					for (candidate in finals)
@@ -469,7 +523,7 @@ class LintCommand {
 					edited = edits.apply();
 				} else {
 					// Apply multiple fixable syntax rules sequentially in outer-to-inner order so edits never overlap.
-					var multi = applyMultiRuleFixes(path, source, selected, off, resolve, typedLambdaFiles);
+					var multi = applyMultiRuleFixes(path, source, selected, off, compatHaxe, resolve, typedLambdaFiles);
 					edited = multi.edited;
 					hadResultTry = hadResultTry || multi.hadResultTry;
 				}
@@ -563,6 +617,12 @@ class LintCommand {
 				throw new InternalError('Rule "integer-text" has no fix: read the text through TextIndex, a view or a search');
 			case "module-namespace":
 				throw new InternalError('Rule "module-namespace" has no fix: import each member it names, or write it in full');
+			case "unwrap-in-try":
+				throw new InternalError('Rule "unwrap-in-try" has no fix: match the Result with switch or unwrapOr() instead of unwrapping inside try/catch');
+			case "silent-catch":
+				throw new InternalError('Rule "silent-catch" has no fix: log, handle, rethrow, or add a comment explaining why ignoring the exception is safe');
+			case "catch-cleanup-defer":
+				throw new InternalError('Rule "catch-cleanup-defer" has no fix: replace the duplicated try/catch-rethrow cleanup with defer');
 			default:
 		}
 	}
@@ -572,7 +632,7 @@ class LintCommand {
 	 * modified the source so token offsets stay exact and edits never overlap.
 	 */
 	static function applyMultiRuleFixes(path:String, source:String, selected:Map<String, Bool>, off:Map<String, Bool>,
-			resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):{
+			compatHaxe:Bool, resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):{
 				edited:String,
 				hadResultTry:Bool
 			} {
@@ -672,6 +732,18 @@ class LintCommand {
 				for (item in items)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				return items.length > 0;
+			}, true);
+		if (selected.exists("catch-string") && !compatHaxe && !off.exists("catch-string"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : CatchStringLint.find(path, edited, code);
+				var applied = false;
+				for (item in items)
+					if (item.edits != null) {
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+						applied = true;
+					}
+				return applied;
 			}, true);
 		if (selected.exists("redundant-argument-name") && !off.exists("redundant-argument-name"))
 			applyStep((_, code, edits) -> {
@@ -852,6 +924,19 @@ class LintCommand {
 		for (shared in sharedRoots)
 			addTo(roots, shared);
 		return roots;
+	}
+
+	/** Whether the manifest at `manifestPath` enables `compat = ["haxe"]`. */
+	static function isManifestCompatHaxe(manifestPath:String):Bool {
+		try {
+			var raw:Dynamic = PackageManifest.decode(manifestPath, File.getContent(manifestPath));
+			var compat:Dynamic = raw == null ? null : raw.compat;
+			if (compat is Array)
+				for (entry in (cast compat:Array<Dynamic>))
+					if (entry == "haxe")
+						return true;
+		} catch (_:haxe.Exception) {}
+		return false;
 	}
 
 	/** The manifest (haxeon.toml) in the file's directory or the nearest one above it. */

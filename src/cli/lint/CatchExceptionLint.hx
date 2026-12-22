@@ -64,7 +64,7 @@ class CatchExceptionLint {
 	 * Whether the file declares its own type named `Exception` or imports a non-standard `*.Exception` (or alias
 	 * `as Exception`), in which case the fix qualifies the prelude type as `std.Exception`.
 	 */
-	static function shadowsException(code:Array<FormatToken>):Bool {
+	public static function shadowsException(code:Array<FormatToken>):Bool {
 		var i = 0;
 		while (i < code.length) {
 			var kind = FormatTokenTools.syntaxKind(code[i]);
@@ -114,7 +114,8 @@ class CatchExceptionLint {
 	 * Whether another `catch` arm on the same `try` statement already catches `Exception` (explicitly or as a bare
 	 * `catch (e)`).
 	 */
-	static function hasSiblingExceptionCatch(code:Array<FormatToken>, catchIdx:Int):Bool {
+	public static function hasSiblingExceptionCatch(code:Array<FormatToken>, catchIdx:Int,
+			?closeParenIdx:Int):Bool {
 		// Walk backward over preceding sibling `catch (...) { ... }` arms.
 		var cursor = catchIdx - 1;
 		while (cursor >= 0 && FormatTokenTools.syntaxKind(code[cursor]) == TokenKind.RightBrace) {
@@ -133,7 +134,7 @@ class CatchExceptionLint {
 			cursor = prevCatch - 1;
 		}
 		// Walk forward over following sibling `catch (...) { ... }` arms.
-		var closeParen = catchIdx + 5;
+		var closeParen = closeParenIdx ?? (catchIdx + 5);
 		var next = closeParen + 1;
 		if (next < code.length && FormatTokenTools.syntaxKind(code[next]) == TokenKind.LeftBrace) {
 			var bodyClose = matchClosingBrace(code, next);
@@ -195,7 +196,8 @@ class CatchExceptionLint {
 	static function matchClosingParen(code:Array<FormatToken>, openIdx:Int):Int
 		return matchClosing(code, openIdx, TokenKind.LeftParen, TokenKind.RightParen);
 
-	static function matchOpening(code:Array<FormatToken>, closeIdx:Int, openKind:TokenKind, closeKind:TokenKind):Int {
+	public static function matchOpening(code:Array<FormatToken>, closeIdx:Int, openKind:TokenKind,
+			closeKind:TokenKind):Int {
 		var depth = 0, i = closeIdx;
 		while (i >= 0) {
 			var k = FormatTokenTools.syntaxKind(code[i]);
@@ -211,7 +213,8 @@ class CatchExceptionLint {
 		return -1;
 	}
 
-	static function matchClosing(code:Array<FormatToken>, openIdx:Int, openKind:TokenKind, closeKind:TokenKind):Int {
+	public static function matchClosing(code:Array<FormatToken>, openIdx:Int, openKind:TokenKind,
+			closeKind:TokenKind):Int {
 		var depth = 0;
 		for (i in openIdx...code.length) {
 			var k = FormatTokenTools.syntaxKind(code[i]);

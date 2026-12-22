@@ -317,7 +317,11 @@ class LintManifest {
 		"object-initializer",
 		"shared-mutable-static",
 		"class-view",
-		"catch-exception"
+		"catch-exception",
+		"catch-string",
+		"unwrap-in-try",
+		"silent-catch",
+		"catch-cleanup-defer"
 	];
 
 	/** Valid preset / group names. */
@@ -349,7 +353,11 @@ class LintManifest {
 		"object-initializer",
 		"shared-mutable-static",
 		"class-view",
-		"catch-exception"
+		"catch-exception",
+		"catch-string",
+		"unwrap-in-try",
+		"silent-catch",
+		"catch-cleanup-defer"
 	];
 
 	public final preset:String;

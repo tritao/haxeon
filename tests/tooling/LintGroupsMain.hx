@@ -1,5 +1,9 @@
+import cli.lint.CatchCleanupDeferLint;
+import cli.lint.CatchStringLint;
 import cli.lint.LintCommand;
+import cli.lint.SilentCatchLint;
 import cli.lint.TypedLint;
+import cli.lint.UnwrapInTryLint;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import haxe.Exception;
@@ -25,6 +29,10 @@ class LintGroupsMain {
 			testRepeatableAndExcludeFlags(base);
 			testManifestLintSection(base);
 			testCatchExceptionOptInRule(base);
+			testCatchStringOptInRule(base);
+			testUnwrapInTryOptInRule(base);
+			testSilentCatchOptInRule(base);
+			testCatchCleanupDeferOptInRule(base);
 			testValidationErrors(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
@@ -375,6 +383,395 @@ class LintGroupsMain {
 			'// @lint:off catch-exception\nfunction f():Void { try {} catch (e:Dynamic) {} }\n');
 		if (LintCommand.run(["--only", "catch-exception", suppressed]) != 0)
 			throw new Exception("expected @lint:off catch-exception to suppress rule");
+	}
+
+	static function testCatchStringOptInRule(base:String):Void {
+		var dir = Path.join([base, "catch-string"]);
+		FileSystem.createDirectory(dir);
+		var sample = Path.join([dir, "Sample.hx"]);
+		File.saveContent(sample, [
+			'function report(code:String, msg:String):Void {}',
+			'function named(err:String):Void {}',
+			'function handle(work:() -> Void, obj:{err:String}):Bool {',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (_:String) {}',
+			'\ttry work() catch (err:String) report("cycle", err);',
+			'\ttry work() catch (err:String) return err.indexOf("boom") >= 0;',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (err:String) {',
+			'\t\tfinal copy = obj.err;',
+			'\t\tfinal record = {err: copy};',
+			'\t\tnamed(err: copy);',
+			"\t\treport('bad: $err / ${err}', record.err);",
+			'\t\tif (err.length > 10) throw err;',
+			'\t}',
+			'\treturn false;',
+			'}',
+			''
+		].join("\n"));
+
+		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		if (LintCommand.run([sample]) != 0)
+			throw new Exception("default lint must not run opt-in catch-string");
+		if (LintCommand.run(["--only", "style", sample]) != 0)
+			throw new Exception("--only style must not run opt-in catch-string");
+		if (LintCommand.run(["--all", sample], null, mockTyped) != 0)
+			throw new Exception("--all must not run opt-in catch-string");
+
+		// Explicit `--only catch-string` reports all 4 catches.
+		if (LintCommand.run(["--only", "catch-string", sample]) != 1)
+			throw new Exception("--only catch-string did not report catch (*:String)");
+
+		// `--fix --only catch-string` safely rewrites header + simple body references.
+		if (LintCommand.run(["--fix", "--only", "catch-string", sample]) != 0)
+			throw new Exception("--fix --only catch-string returned non-zero on safe file");
+		var fixed = File.getContent(sample);
+		if (fixed.indexOf("catch (_:Exception)") < 0)
+			throw new Exception('expected catch (_:Exception):\n$fixed');
+		if (fixed.indexOf('catch (err:Exception) report("cycle", err.message);') < 0)
+			throw new Exception('expected report(..., err.message):\n$fixed');
+		if (fixed.indexOf('catch (err:Exception) return err.message.indexOf("boom") >= 0;') < 0)
+			throw new Exception('expected err.message.indexOf(...):\n$fixed');
+		if (fixed.indexOf("final copy = obj.err;") < 0)
+			throw new Exception('expected obj.err property access untouched:\n$fixed');
+		if (fixed.indexOf("final record = {err: copy};") < 0)
+			throw new Exception('expected object literal key untouched:\n$fixed');
+		if (fixed.indexOf("named(err: copy);") < 0)
+			throw new Exception('expected named argument untouched:\n$fixed');
+		if (fixed.indexOf("'bad: ${err.message} / ${err.message}'") < 0)
+			throw new Exception("expected interpolated $err / ${err} rewritten to ${err.message}:\n" + fixed);
+		if (fixed.indexOf("if (err.message.length > 10) throw err;") < 0)
+			throw new Exception('expected err.message.length and bare throw err preserved:\n$fixed');
+
+		// Idempotent after `--fix`.
+		if (LintCommand.run(["--only", "catch-string", sample]) != 0)
+			throw new Exception('--only catch-string still reported findings after --fix:\n$fixed');
+
+		// Unsafe cases: sibling Exception catch, reassignment, and shadowing are reported but NOT corrupted by `--fix`.
+		var unsafePath = Path.join([dir, "Unsafe.hx"]);
+		var unsafeSource = [
+			'function tricky(work:() -> Void):String {',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (e:Exception) {',
+			'\t\treturn e.message;',
+			'\t} catch (s:String) {',
+			'\t\treturn s;',
+			'\t}',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (err:String) {',
+			'\t\terr = "mutated";',
+			'\t\treturn err;',
+			'\t}',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (msg:String) {',
+			'\t\tvar msg = "shadowed";',
+			'\t\treturn msg;',
+			'\t}',
+			'\treturn "";',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(unsafePath, unsafeSource);
+		if (LintCommand.run(["--fix", "--only", "catch-string", unsafePath]) != 1)
+			throw new Exception("--fix --only catch-string should return 1 when unsafe catches remain");
+		if (File.getContent(unsafePath) != unsafeSource)
+			throw new Exception("unsafe catch-string cases must not be modified by --fix");
+
+		// Shadowed `Exception` uses `std.Exception`.
+		var shadowed = Path.join([dir, "Shadowed.hx"]);
+		File.saveContent(shadowed,
+			'class Exception {}\nfunction f(w:() -> Void):Void { try w() catch (_:String) {} }\n');
+		if (LintCommand.run(["--fix", "--only", "catch-string", shadowed]) != 0)
+			throw new Exception("--fix --only catch-string failed on shadowed Exception");
+		if (File.getContent(shadowed).indexOf("catch (_:std.Exception)") < 0)
+			throw new Exception("expected std.Exception when Exception is shadowed");
+
+		// `compat = ["haxe"]` project is exempt from `catch-string`.
+		var compatDir = Path.join([dir, "compat-proj"]);
+		var compatSrc = Path.join([compatDir, "src"]);
+		FileSystem.createDirectory(compatDir);
+		FileSystem.createDirectory(compatSrc);
+		File.saveContent(Path.join([compatDir, "haxeon.toml"]), 'version = 1\ncompat = ["haxe"]\n');
+		var compatFile = Path.join([compatSrc, "Legacy.hx"]);
+		File.saveContent(compatFile, 'function f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
+		if (LintCommand.run(["--only", "catch-string", compatFile]) != 0)
+			throw new Exception('expected compat = ["haxe"] project to be exempt from catch-string');
+
+		// Respects `// @lint:off catch-string`.
+		var suppressed = Path.join([dir, "Suppressed.hx"]);
+		File.saveContent(suppressed,
+			'// @lint:off catch-string\nfunction f(w:() -> Void):Void { try w() catch (s:String) {} }\n');
+		if (LintCommand.run(["--only", "catch-string", suppressed]) != 0)
+			throw new Exception("expected @lint:off catch-string to suppress rule");
+	}
+
+	static function testUnwrapInTryOptInRule(base:String):Void {
+		var dir = Path.join([base, "unwrap-in-try"]);
+		FileSystem.createDirectory(dir);
+		var sample = Path.join([dir, "Sample.hx"]);
+		var source = [
+			'function bad(r:Result<Int, String>):Int {',
+			'\ttry {',
+			'\t\treturn r.unwrap();',
+			'\t} catch (_:Exception) {',
+			'\t\treturn 0;',
+			'\t}',
+			'}',
+			'function badExpr(r:Result<Int, String>):Int {',
+			'\treturn try r.unwrap() catch (_:Exception) 0;',
+			'}',
+			'function okCases(r:Result<Int, String>):Result<Int, String> {',
+			'\t// Result propagation `try expr` (no catch) is NOT a try/catch.',
+			'\tfinal v = try r;',
+			'\t// Nested closure inside try is not caught by the outer try.',
+			'\ttry {',
+			'\t\tfinal lazy = () -> r.unwrap();',
+			'\t\tfunction named() return r.unwrap();',
+			'\t} catch (_:Exception) {',
+			'\t\t// Unwrap inside catch handler (not inside try) is not flagged.',
+			'\t\tfinal fallback = r.unwrap();',
+			'\t}',
+			'\t// Unwrap inside manual cleanup-and-rethrow try (rethrows caught e untouched) is not flagged.',
+			'\ttry {',
+			'\t\tfinal used = r.unwrap();',
+			'\t} catch (e:Exception) {',
+			'\t\tthrow e;',
+			'\t}',
+			'\treturn Ok(v);',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(sample, source);
+
+		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		if (LintCommand.run([sample]) != 0)
+			throw new Exception("default lint must not run opt-in unwrap-in-try");
+		if (LintCommand.run(["--only", "style", sample]) != 0)
+			throw new Exception("--only style must not run opt-in unwrap-in-try");
+		if (LintCommand.run(["--all", sample], null, mockTyped) != 0)
+			throw new Exception("--all must not run opt-in unwrap-in-try");
+
+		var findings = UnwrapInTryLint.find(sample, source);
+		if (findings.length != 2)
+			throw new Exception('expected exactly 2 unwrap-in-try findings, got ${findings.length}');
+		if (LintCommand.run(["--only", "unwrap-in-try", sample]) != 1)
+			throw new Exception("--only unwrap-in-try did not report findings");
+
+		// Clean file with only safe patterns passes.
+		var clean = Path.join([dir, "Clean.hx"]);
+		File.saveContent(clean, [
+			'function ok(r:Result<Int, String>):Result<Int, String> {',
+			'\tvar v = try r;',
+			'\ttry {',
+			'\t\tvar cb = () -> r.unwrap();',
+			'\t} catch (_:Exception) {}',
+			'\t// Unwrap inside manual cleanup-and-rethrow try (rethrows caught e untouched) is not flagged.',
+			'\ttry {',
+			'\t\tfinal used = r.unwrap();',
+			'\t} catch (e:Exception) {',
+			'\t\tthrow e;',
+			'\t}',
+			'\treturn Ok(v);',
+			'}',
+			''
+		].join("\n"));
+		if (LintCommand.run(["--only", "unwrap-in-try", clean]) != 0)
+			throw new Exception("expected clean file to pass unwrap-in-try");
+
+		// Respects `// @lint:off unwrap-in-try`.
+		var suppressed = Path.join([dir, "Suppressed.hx"]);
+		File.saveContent(suppressed,
+			'// @lint:off unwrap-in-try\nfunction f(r:Result<Int, String>):Int { try return r.unwrap() catch (_:Exception) return 0; }\n');
+		if (LintCommand.run(["--only", "unwrap-in-try", suppressed]) != 0)
+			throw new Exception("expected @lint:off unwrap-in-try to suppress rule");
+
+		expectUnfixable("unwrap-in-try", clean);
+	}
+
+	static function testSilentCatchOptInRule(base:String):Void {
+		var dir = Path.join([base, "silent-catch"]);
+		FileSystem.createDirectory(dir);
+		var sample = Path.join([dir, "Sample.hx"]);
+		var source = [
+			'function makeObj():Dynamic return { a: 1 };',
+			'function f(work:() -> Void, h:{close:() -> Void, dispose:() -> Void, cancel:() -> Void, stop:() -> Void}):Void {',
+			'\t// Flagged: real silent swallow.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (_:Exception) {}',
+			'\t// Flagged: multiple statements in try, not a single cleanup call.',
+			'\ttry {',
+			'\t\twork();',
+			'\t\th.close();',
+			'\t} catch (e:Exception) {}',
+			'\t// Excluded: single cleanup calls.',
+			'\ttry h.close() catch (_:Exception) {}',
+			'\ttry { h.dispose(); } catch (_:Exception) {}',
+			'\ttry h.cancel() catch (_:Exception) {}',
+			'\ttry h.stop() catch (_:Exception) {}',
+			'\ttry h?.close() catch (_:Exception) {}',
+			'\t// Excluded: explanatory comments.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (_:Exception) {',
+			'\t\t// Best-effort probe on unsupported platform.',
+			'\t}',
+			'\ttry work() catch (_:Exception) { /* intentionally ignored */ }',
+			'\t// Excluded: non-empty catch handler.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (e:Exception) {',
+			'\t\tthrow e;',
+			'\t}',
+			'\t// Excluded: expression-position empty object literal.',
+			'\tfinal obj = try makeObj() catch (_:Exception) ({});',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(sample, source);
+
+		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		if (LintCommand.run([sample]) != 0)
+			throw new Exception("default lint must not run opt-in silent-catch");
+		if (LintCommand.run(["--only", "style", sample]) != 0)
+			throw new Exception("--only style must not run opt-in silent-catch");
+		if (LintCommand.run(["--all", sample], null, mockTyped) != 0)
+			throw new Exception("--all must not run opt-in silent-catch");
+
+		var findings = SilentCatchLint.find(sample, source);
+		if (findings.length != 2)
+			throw new Exception('expected exactly 2 silent-catch findings, got ${findings.length}');
+		if (LintCommand.run(["--only", "silent-catch", sample]) != 1)
+			throw new Exception("--only silent-catch did not report findings");
+
+		// Respects `// @lint:off silent-catch`.
+		var suppressed = Path.join([dir, "Suppressed.hx"]);
+		File.saveContent(suppressed,
+			'// @lint:off silent-catch\nfunction f(w:() -> Void):Void { try w() catch (_:Exception) {} }\n');
+		if (LintCommand.run(["--only", "silent-catch", suppressed]) != 0)
+			throw new Exception("expected @lint:off silent-catch to suppress rule");
+
+		expectUnfixable("silent-catch", suppressed);
+	}
+
+	static function testCatchCleanupDeferOptInRule(base:String):Void {
+		var dir = Path.join([base, "catch-cleanup-defer"]);
+		FileSystem.createDirectory(dir);
+		var sample = Path.join([dir, "Sample.hx"]);
+		var source = [
+			'function patterns(work:() -> Int, h:{close:() -> Void}, lock:{release:() -> Void}, a:{dispose:() -> Void}, b:{dispose:() -> Void}):Int {',
+			'\t// Pattern A: duplicated cleanup immediately after try/catch.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (e:Exception) {',
+			'\t\th.close();',
+			'\t\tthrow e;',
+			'\t}',
+			'\th.close();',
+			'\t// Pattern B1: duplicated cleanup right before return inside try.',
+			'\tfinal x = (() -> {',
+			'\t\ttry {',
+			'\t\t\tfinal result = work();',
+			'\t\t\tlock.release();',
+			'\t\t\treturn result;',
+			'\t\t} catch (err:Exception) {',
+			'\t\t\tlock.release();',
+			'\t\t\tthrow err;',
+			'\t\t}',
+			'\t})();',
+			'\t// Pattern B2: duplicated multi-statement cleanup at end of try.',
+			'\ttry {',
+			'\t\twork();',
+			'\t\ta.dispose();',
+			'\t\tb.dispose();',
+			'\t} catch (err:Exception) {',
+			'\t\ta.dispose();',
+			'\t\tb.dispose();',
+			'\t\tthrow err;',
+			'\t}',
+			'\t// NOT flagged: error-only rollback (resource returned on success, NOT closed on success).',
+			'\tfinal kept = (() -> {',
+			'\t\tfinal res = h;',
+			'\t\ttry {',
+			'\t\t\twork();',
+			'\t\t\treturn res;',
+			'\t\t} catch (err:Exception) {',
+			'\t\t\tres.close();',
+			'\t\t\tthrow err;',
+			'\t\t}',
+			'\t})();',
+			'\t// NOT flagged: catch inspects e before rethrowing.',
+			'\ttry {',
+			'\t\twork();',
+			'\t} catch (err:Exception) {',
+			'\t\tfinal msg = err.message;',
+			'\t\th.close();',
+			'\t\tthrow err;',
+			'\t}',
+			'\th.close();',
+			'\t// NOT flagged: early return skips post-try cleanup.',
+			'\ttry {',
+			'\t\tif (x == 0) return 0;',
+			'\t\twork();',
+			'\t} catch (err:Exception) {',
+			'\t\th.close();',
+			'\t\tthrow err;',
+			'\t}',
+			'\th.close();',
+			'\treturn x;',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(sample, source);
+
+		// Opt-in: NOT enabled by default, `--only style`, or `--all`.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		if (LintCommand.run([sample]) != 0)
+			throw new Exception("default lint must not run opt-in catch-cleanup-defer");
+		if (LintCommand.run(["--only", "style", sample]) != 0)
+			throw new Exception("--only style must not run opt-in catch-cleanup-defer");
+		if (LintCommand.run(["--all", sample], null, mockTyped) != 0)
+			throw new Exception("--all must not run opt-in catch-cleanup-defer");
+
+		var findings = CatchCleanupDeferLint.find(sample, source);
+		if (findings.length != 3)
+			throw new Exception('expected exactly 3 catch-cleanup-defer findings, got ${findings.length}');
+		if (LintCommand.run(["--only", "catch-cleanup-defer", sample]) != 1)
+			throw new Exception("--only catch-cleanup-defer did not report findings");
+
+		// Respects `// @lint:off catch-cleanup-defer`.
+		var suppressed = Path.join([dir, "Suppressed.hx"]);
+		File.saveContent(suppressed, [
+			'// @lint:off catch-cleanup-defer',
+			'function f(w:() -> Void, h:{close:() -> Void}):Void {',
+			'\ttry { w(); } catch (e:Exception) { h.close(); throw e; }',
+			'\th.close();',
+			'}',
+			''
+		].join("\n"));
+		if (LintCommand.run(["--only", "catch-cleanup-defer", suppressed]) != 0)
+			throw new Exception("expected @lint:off catch-cleanup-defer to suppress rule");
+
+		expectUnfixable("catch-cleanup-defer", suppressed);
+	}
+
+	static function expectUnfixable(rule:String, path:String):Void {
+		var threw = false;
+		try {
+			LintCommand.run(["--fix", "--only", rule, path]);
+		} catch (e:InternalError) {
+			threw = e.message.indexOf("has no fix") >= 0;
+		}
+		if (!threw)
+			throw new Exception('expected --fix --only $rule to throw InternalError');
 	}
 
 	static function testValidationErrors(base:String):Void {
