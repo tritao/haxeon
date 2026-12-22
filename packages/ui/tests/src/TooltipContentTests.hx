@@ -10,6 +10,8 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.core.UiEvent;
+import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.host.UiHostRuntime.UiHostFrameState;
@@ -234,7 +236,9 @@ class TooltipContentTests {
 			ui.pointerMove(250.0, 190.0);
 			root = settle(ui, side, frame, 0.2, 6, tree -> hints(tree) == 0);
 			check(hints(root) == 0, "a " + placement + " tooltip kept its content after the pointer left");
-			check(ui.focusWidget(root.children[0].id), "the tooltip anchor cannot receive keyboard focus");
+			ui.key(UiEventKind.KeyDown, UiKey.Tab);
+			check(ui.focus.focusedId != null && ui.focus.focusedId.equals(root.children[0].id),
+				"the tooltip anchor cannot receive keyboard focus");
 			root = ui.submit(side, frame);
 			check(hints(root) == 1, "keyboard focus did not show the tooltip");
 			ui.clearFocus();

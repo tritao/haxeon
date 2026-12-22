@@ -232,7 +232,8 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		});
 		anchorModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
-			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
+			var states = context.interactionStates.peek(event.target);
+			tip.focused = states.contains(StyleState.FocusVisible) && !states.contains(StyleState.Hovered)
 				&& shows(anchorRoot);
 		}, UiEventPhase.Capture);
 		anchorModifier.on(UiEventKind.Blur, _ -> {
@@ -300,7 +301,8 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 		if (fillAnchor) headerModifier.width = LayoutAxis.stretch();
 		headerModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
-			tip.focused = !context.interactionStates.peek(event.target).contains(StyleState.Hovered)
+			var states = context.interactionStates.peek(event.target);
+			tip.focused = states.contains(StyleState.FocusVisible) && !states.contains(StyleState.Hovered)
 				&& shows(header);
 		}, UiEventPhase.Capture);
 		headerModifier.on(UiEventKind.Blur, _ -> {
@@ -339,6 +341,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			else tip.visible = false;
 		});
 		headerModifier.on(UiEventKind.PointerDown, _ -> {
+			tip.focused = false;
 			var d = delay, group = hoverGroup;
 			if (group != null) group.cancel();
 			else if (d != null) d.cancel();
