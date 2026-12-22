@@ -83,7 +83,7 @@ class CompileWorker {
 		var port = ready();
 		var auth = token;
 		if (auth == null)
-			throw "compile server missing auth token";
+			throw new haxe.Exception("compile server missing auth token");
 		socket.connect(new Host("127.0.0.1"), port);
 		socket.setTimeout(300);
 		CompilerServerProtocol.writeRequest(socket.output, auth, Compile(arguments));
@@ -103,7 +103,7 @@ class CompileWorker {
 						socket.close();
 						return {status: code, output: output.toString()};
 				}
-		} catch (error:Dynamic) {
+		} catch (error:haxe.Exception) {
 			socket.close();
 			return {status: 1,
 				output: output.toString() + 'the compile server stopped answering: $error\n${printed()}'};
@@ -140,7 +140,7 @@ class CompileWorker {
 				socket.connect(new Host("127.0.0.1"), listening);
 				CompilerServerProtocol.writeRequest(socket.output, auth, Shutdown);
 				socket.close();
-			} catch (_:Dynamic) {}
+			} catch (_:haxe.Exception) {}
 		process.exitCode();
 		drained.wait();
 		drained.wait();
@@ -234,7 +234,7 @@ class CompileWorkers {
 		lock.release();
 		var worker = new CompileWorker(command, path);
 		return {finish: () -> {
-			var outcome = try worker.compile(arguments) catch (error:Dynamic) {
+			var outcome = try worker.compile(arguments) catch (error:haxe.Exception) {
 				status: 1, output: 'the isolated compile server failed: $error\n'
 			};
 			worker.shutdown();

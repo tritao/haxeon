@@ -127,3 +127,6 @@ internal extern function failedRetirementCount():Int;
 
 @:hlNative("haxeon_runtime", "inspect_patch")
 internal extern function inspectPatch(bytes:runtime.RawBytes, length:Int):Int;
+
+@:hlNative("haxeon_runtime", "patch_has_guards")
+internal extern function patchHasGuards(bytes:runtime.RawBytes, length:Int):Int;
