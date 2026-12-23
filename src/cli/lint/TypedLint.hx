@@ -5,7 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.Target;
 import build.TargetLayout;
 import build.WorkspaceManifest;
-import build.generator.GeneratorBuild;
+import cli.lint.SharedLint.LintMember;
 import cli.live.LiveEntryPoints;
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
@@ -36,11 +36,9 @@ import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import haxe.io.Path;
-import project.CompilerInputs;
 import project.ProjectDiscovery;
 import project.ResolvedPackage;
 import project.ResolvedProject;
-import project.ShaderInputs;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -54,6 +52,9 @@ typedef TypedFinding = {
 typedef TypedLintReport = {
 	final lines:Array<String>;
 	final failed:Bool;
+
+	/** Of a workspace: the projects typed with others and found to have nothing to report (`SharedLint`). */
+	final ?cleared:Array<String>;
 }
 
 /**
@@ -248,10 +249,11 @@ class TypedLint {
 	 * (respecting `[lint].exclude` from `policyFile` / `workspaceFile` and optional `filterPaths`) is assigned to a single
 	 * owning project (preferring its root package, otherwise the smallest project whose transitive dependencies include it),
 	 * and each project with owned files is analyzed once with full transitive dependencies, package scoping, generated sources,
-	 * and FFI declarations.
+	 * and FFI declarations. The projects are first typed together, which clears those with nothing to report (`SharedLint`); only
+	 * the others get a compiler of their own, as every one does without `shareTyping`, which reports the same.
 	 */
 	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
-			stdlib:String = "stdlib", ?policyFile:String):TypedLintReport {
+			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true):TypedLintReport {
 		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0)
 			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.join(", ")})');
 		var lint = new TypedLint(rule, stdlib);
@@ -359,86 +361,44 @@ class TypedLint {
 			allLintedPaths.push(abs);
 		}
 		allLintedPaths.sort(Reflect.compare);
-		var failed = false;
-		for (memberIndex in 0...members.length) {
-			var owned = ownedByMember[memberIndex];
-			if (owned.length == 0)
-				continue;
-			owned.sort((left, right) -> Reflect.compare(left.path, right.path));
-			var entry = members[memberIndex],
-				project = entry.project,
-				layout = entry.layout,
-				target = entry.target,
-				inputs = CompilerInputs.of(project, layout);
-			if (inputs.generatedSources.length > 0)
-				GeneratorBuild.materialize(project, layout);
-			var interfaces:Map<String, String> = [],
-				projections:Map<String, String> = [],
-				extraRoots:Array<String> = [];
-			for (path in inputs.ffiInterfaces)
-				interfaces.set(path, File.getContent(path));
-			for (path in inputs.ffiProjections)
-				projections.set(path, File.getContent(path));
-			for (ffi in inputs.generatedFfi) {
-				if (!FileSystem.exists(ffi.interfacePath))
-					continue;
-				interfaces.set(ffi.interfacePath, File.getContent(ffi.interfacePath));
-				var projRoot = ffi.projectionRoot;
-				if (projRoot != null && FileSystem.exists(projRoot) && extraRoots.indexOf(projRoot) < 0)
-					extraRoots.push(projRoot);
-			}
-			for (gen in inputs.generatedSources)
-				if (FileSystem.exists(gen.outputPath) && extraRoots.indexOf(gen.sourceRoot) < 0)
-					extraRoots.push(gen.sourceRoot);
-			var generatedShaders = ShaderInputs.output(project.buildDirectory, target);
-			if (ShaderInputs.roots(project).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders))
-				&& extraRoots.indexOf(generatedShaders) < 0)
-				extraRoots.push(generatedShaders);
-			var interfacePaths = [for (p in interfaces.keys()) p],
-				projectionPaths = [for (p in projections.keys()) p];
-			interfacePaths.sort(Reflect.compare);
-			projectionPaths.sort(Reflect.compare);
-			var ffiConfig =
-				new compiler.ffi.FfiRegistry.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder.dependenciesFirst([
-					for (p in interfacePaths)
-						{path: p, text: interfaces.get(p) ?? ""}
-				]),
-				[for (p in projectionPaths) {path: p, text: projections.get(p) ?? ""}]);
-			var defines = inputs.defines.concat(BackendTargets.defines(inputs.target)),
-				compiler = new Compiler(stdlib, null, ffiConfig);
-			compiler.configure(entry.name, entry.name, defines);
-			compiler.options = compiler.options.withNullSafety(inputs.nullSafety)
-				.withSourcePackages(inputs.sourcePackages)
-				.withWarnings(inputs.warnings([]))
-				.withEscapingClosures(inputs.escapingClosures)
-				.withCompatHaxe(inputs.compatHaxe);
-			var depSet:Map<String, Bool> = [for (r in inputs.dependencyRoots) r => true];
-			for (root in inputs.roots)
-				if (FileSystem.exists(root) && FileSystem.isDirectory(root))
-					compiler.addSourceRoot(root, depSet.exists(root));
-			for (root in extraRoots)
-				if (FileSystem.exists(root) && FileSystem.isDirectory(root))
-					compiler.addSourceRoot(root);
-			for (pkgRoot in inputs.packageRoots)
-				if (FileSystem.exists(pkgRoot.path) && FileSystem.isDirectory(pkgRoot.path))
-					compiler.addPackageSourceRoot(pkgRoot.packageName, pkgRoot.path, true);
-			var roots:Array<String> = [];
-			for (item in owned) {
+		function prepare(memberIndex:Int):LintMember {
+			var entry = members[memberIndex], project = entry.project, owned = ownedByMember[memberIndex];
+			return new LintMember(entry.name, project, entry.layout, inputs -> [for (item in owned) {
 				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
 					project.manifest.entry);
-				compiler.update(info.relPath, info.source, info.module, item.path, !item.isRoot);
-				if (roots.indexOf(info.module) < 0)
-					roots.push(info.module);
-			}
-			if (roots.length == 0)
+				{
+					path:item.path, relPath:info.relPath, source:info.source, module:info.module,
+						dependency:!item.isRoot
+				};
+			}]);
+		}
+		var failed = false,
+			prepared:Map<Int, LintMember> = [];
+		for (memberIndex in 0...members.length) {
+			var owned = ownedByMember[memberIndex];
+			owned.sort((left, right) -> Reflect.compare(left.path, right.path));
+			if (owned.length > 0)
+				try
+					prepared.set(memberIndex, prepare(memberIndex))
+				catch (_:haxe.Exception) {
+					// Reported below, when the member's turn comes.
+				}
+		}
+		var clean = !shareTyping ? [] : SharedLint.clean([for (memberIndex in 0...members.length) {
+			var member = prepared.get(memberIndex);
+			if (member != null) member;
+		}], stdlib, result -> [for (finding in lint.findings(result)) {
+			var path = lint.diskPathOf(finding.span.file);
+			if (lint.linted.exists(path)) path;
+		}]);
+		for (memberIndex in 0...members.length) {
+			if (ownedByMember[memberIndex].length == 0)
+				continue;
+			var member = prepared.get(memberIndex) ?? prepare(memberIndex);
+			if (clean.indexOf(member) >= 0)
 				continue;
 			try {
-				lint.collect(lint.findings(compiler.analyze(roots[0], null, {
-					requireEntry: false,
-					roots: roots,
-					repairsSyntax: true,
-					indexSemantics: false
-				})));
+				lint.collect(lint.findings(LintMember.analyze(member.compiler(stdlib), member.modules)));
 			} catch (failure:TypingFailure) {
 				lint.collectFailed(failure);
 				lint.reportErrors(failure);
@@ -451,7 +411,7 @@ class TypedLint {
 		if (rule == "discarded-result")
 			failed = lint.errorLines.length > 0;
 		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
-		return {lines: lint.lines(files), failed: failed};
+		return {lines: lint.lines(files), failed: failed, cleared: [for (member in clean) member.name]};
 	}
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
@@ -499,8 +459,8 @@ class TypedLint {
 				return {relPath: relPath, source: source, module: relative};
 		var prefix = pkg.manifest.rootPackage != null ? pkg.manifest.rootPackage
 			: (pkg.manifest.scopeSourceRoots
-				&& (!isRoot || entry == null || entry == pkg.name || StringTools.startsWith(entry, pkg.name + "."))
-				? pkg.name : null);
+			&& (!isRoot || entry == null || entry == pkg.name || StringTools.startsWith(entry, pkg.name + "."))
+			? pkg.name : null);
 		if (prefix == null)
 			return {relPath: relPath, source: source, module: relative};
 		var declared = ModulePath.declaredPackage(source);

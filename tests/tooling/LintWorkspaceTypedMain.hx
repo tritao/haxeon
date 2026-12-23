@@ -225,6 +225,8 @@ class LintWorkspaceTypedMain {
 		if (!StringTools.startsWith(flatReport.lines[0], expectedRoofPrefix))
 			throw new haxe.Exception('Expected flat-layout finding starting with "$expectedRoofPrefix", got "${flatReport.lines[0]}"');
 
+		sharedAsAlone(Path.join([base, "shared"]));
+
 		// 5. LintCommand CLI routing checks.
 		var calls:Array<String> = [];
 		function wsTyped(rule:String, file:String, filters:Array<String>, policy:Null<String>):Int {
@@ -246,6 +248,72 @@ class LintWorkspaceTypedMain {
 			null, wsTyped), "has no fix");
 		expectThrows(() -> LintCommand.run(["--only", "layering", "--exclude", "shadowed-local", "--workspace", wsPath],
 			null, null, wsTyped), "Usage:");
+	}
+
+	/**
+	 * Projects typed together (`SharedLint`) are reported as each is by a compiler of its own: with findings, with a project that
+	 * does not type, with one module name in two projects, and with a name that is another project's module and one's own value.
+	 */
+	static function sharedAsAlone(base:String):Void {
+		function library(name:String, dependencies:Array<String>):Void
+			write(base, '$name/haxeon.toml',
+				'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "$name"\n\n[dependencies]\n'
+				+ [for (dependency in dependencies) '$dependency = { path = "../$dependency" }\n'].join(""));
+		library("shapes", []);
+		write(base, "shapes/src/shapes/Kind.hx",
+			"package shapes;\n\nenum Kind {\n	Press;\n	Lathe;\n}\n\nfunction isPress(kind:Kind):Bool\n	return switch kind {\n		case Press: true;\n		case Lathe: false;\n	};\n");
+		for (name in ["first", "second", "third"]) {
+			library(name, ["shapes"]);
+			write(base, '$name/src/$name/Use.hx',
+				'package $name;\n\nimport shapes.Kind;\n\nfunction use():Bool\n	return Kind.isPress(Press);\n');
+			// The same module name in each, of no package.
+			write(base, '$name/tests/haxeon.toml',
+				'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\n\n[package]\nname = "$name-tests"\n\n[dependencies]\n$name = { path = ".." }\n');
+			write(base, '$name/tests/src/UseTests.hx',
+				'import $name.Use;\n\n@:test function uses():Void\n	std.test.Expect.equal(Use.use(), true);\n');
+		}
+		// A module of no package named as a constructor the others match on.
+		write(base, "press/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\n\n[package]\nname = "press"\n\n[dependencies]\nshapes = { path = "../shapes" }\n');
+		write(base, "press/src/Press.hx",
+			"class Press {\n	public static function kind():shapes.Kind\n		return shapes.Kind.Lathe;\n}\n");
+		var listed = ["first", "first/tests", "second/tests", "third/tests", "press"],
+			workspace = Path.join([base, "shared.workspace.toml"]);
+		function writeWorkspace():Void
+			write(base, "shared.workspace.toml", 'version = 1\nbuildDir = "build/workspace"\n\n'
+				+ [for (path in listed)
+				'[[projects]]\npath = "$path/haxeon.toml"\nname = "${StringTools.replace(path, "/", "-")}"\n']
+				.join("\n"));
+		writeWorkspace();
+
+		/** Compares the two ways, and returns the projects the shared one cleared. */
+		function cleared(label:String, findings:Int, failed:Bool):Array<String> {
+			var alone = TypedLint.findWorkspace("no-typedef-mutation", workspace, [], base, "stdlib", null, false),
+				together = TypedLint.findWorkspace("no-typedef-mutation", workspace, [], base, "stdlib"),
+				names = together.cleared ?? [];
+			if (alone.failed != failed || alone.lines.length != findings || (alone.cleared ?? []).length != 0)
+				throw new haxe.Exception('$label: expected $findings findings and failed=$failed, got failed=${alone.failed}:\n${alone.lines.join("\n")}');
+			if (together.failed != alone.failed || together.lines.join("\n") != alone.lines.join("\n"))
+				throw new haxe.Exception('$label: typed together, failed=${together.failed} and:\n${together.lines.join("\n")}\nalone, failed=${alone.failed} and:\n${alone.lines.join("\n")}');
+			names.sort(Reflect.compare);
+			return names;
+		}
+		var clean = cleared("clean", 0, false);
+		if (clean.length < 2)
+			throw new haxe.Exception('Expected clean projects to be typed together, got $clean');
+
+		write(base, "second/src/second/Use.hx",
+			"package second;\n\ntypedef Counter = { n:Int }\n\nfunction use():Bool {\n	var counter:Counter = {n: 0};\n	counter.n = 1;\n	return true;\n}\n");
+		if (cleared("a finding", 1, false).indexOf("second-tests") >= 0)
+			throw new haxe.Exception("A project with a finding was cleared");
+
+		write(base, "wrong/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "wrong"\n');
+		write(base, "wrong/src/wrong/Wrong.hx",
+			'package wrong;\n\nimport nowhere.Missing;\n\nfunction wrong():Int\n	return "text";\n');
+		listed.push("wrong");
+		writeWorkspace();
+		if (cleared("a project that does not type", 1, true).indexOf("wrong") >= 0)
+			throw new haxe.Exception("A project that does not type was cleared");
 	}
 
 	static function expectThrows(action:() -> Int, fragment:String):Void {
