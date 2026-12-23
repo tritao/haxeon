@@ -374,7 +374,7 @@ class LayeringLint {
 
 	final sourceLists:Map<String, Array<String>> = [];
 
-	/** The `.hx` files under `root`, skipping hidden directories. */
+	/** The `.hx` files under `root`, skipping hidden directories and build outputs. */
 	function sources(root:String):Array<String> {
 		var cached = sourceLists.get(root);
 		if (cached != null)
@@ -390,7 +390,7 @@ class LayeringLint {
 		for (name in FileSystem.readDirectory(directory)) {
 			var path = directory + "/" + name;
 			if (FileSystem.isDirectory(path)) {
-				if (!StringTools.startsWith(name, "."))
+				if (!StringTools.startsWith(name, ".") && name != "build" && name != "out")
 					collect(path, into);
 			} else if (StringTools.endsWith(name, ".hx"))
 				into.push(path);
