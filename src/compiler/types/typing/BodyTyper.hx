@@ -5668,7 +5668,7 @@ class BodyTyper implements BodyTyping {
 			receiverType = b.exprTypeAt(receiverId),
 			store = stored != null;
 		var method = AbstractForwarding.accessMethod(session, receiverType, store);
-		if (method == null && store && AbstractForwarding.accessMethod(session, receiverType, false) != null)
+		if (method == null && store && AbstractForwarding.readsByIndex(session, receiverType))
 			fail(DiagnosticCode.ARRAY_REQUIRED,
 				'"${compiler.semantic.SemanticSignature.display(receiverType)}" is indexed for reads only: a store needs an @:arrayAccess method taking the index and the value',
 				span);

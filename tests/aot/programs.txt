@@ -696,6 +696,8 @@ wire-final-record
 wire-named-record
 wire-pinned-record
 wire-readonly-array
+wire-readonly-map
+readonly-map
 wire-nested-value
 wire-scalar-abstracts
 wire-struct-defaults

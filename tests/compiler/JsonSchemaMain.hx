@@ -21,6 +21,7 @@ class JsonSchemaMain {
 		expectSchemaError("", "Int -> Int", "JsonSchema does not support type");
 		expectSchemaError("", "Map<Bool, Int>", "JsonSchema does not support type");
 		expectSchemaError("", "std.collections.ReadonlyArray<Int -> Int>", "has unsupported underlying type");
+		expectSchemaError("", "std.collections.ReadonlyMap<String, Int -> Int>", "has unsupported underlying type");
 		expectSchemaError("class Holder { public var call:Int -> Int; public function new() call = x -> x; }", "Holder",
 			'record field "Holder.call" has unsupported type');
 		expectSchemaError("class Node { public var next:Null<Node>; public function new() next = null; }", "Node",
@@ -200,6 +201,8 @@ function main():Int {
 		check("Array<Int>", "[3, 4]", "none", "[3,4]");
 		check("std.collections.ReadonlyArray<Int>", "[3, 4]", "none", "[3,4]");
 		check("Map<String, Int>", '["a" => 1]', "none", '{"a":1}');
+		check("std.collections.ReadonlyMap<String, Int>", '["a" => 1]', "none", '{"a":1}');
+		check("std.collections.ReadonlyMap<String, Int>", '["a" => 2]', "none", '{"a":2}');
 		check("State", "State.Ready(1)", "none", '{"Ready":[1]}');
 		check("State", "State.Ready(2)", "none", '{"Ready":[2]}');
 		for (value in ["[for (index in 0...3) index]", "[1 + 2]"])

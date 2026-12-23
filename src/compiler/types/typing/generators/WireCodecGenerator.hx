@@ -549,12 +549,25 @@ class WireCodecGenerator {
 			default: false;
 		};
 
-	/** Whether `type` is `std.collections.ReadonlyArray`, which the wire has as the `Array` it is a view of, not as an abstract. */
-	static function isReadonlyArray(type:CompilerType):Bool
+	/**
+	 * Whether `type` is `std.collections.ReadonlyArray` or `ReadonlyMap`, which the wire has as the `Array` or `Map` it is a view of,
+	 * not as an abstract.
+	 */
+	static function isReadonlyView(type:CompilerType):Bool
 		return switch type {
-			case TAbstract(name, _, _): name.name == StdlibNames.READONLY_ARRAY;
+			case TAbstract(name, _, _): name.name == StdlibNames.READONLY_ARRAY
+				|| name.name == StdlibNames.READONLY_MAP;
 			default: false;
 		};
+
+	/** The collection `type` is or is a read-only view of, null aside; any other type itself. */
+	static function viewedCollection(type:CompilerType):CompilerType {
+		var value = nonNull(type);
+		return switch value {
+			case TAbstract(_, _, representation) if (isReadonlyView(value)): representation;
+			default: value;
+		};
+	}
 
 	static function isWireScalarRepresentation(type:CompilerType):Bool
 		return switch type {
@@ -673,15 +686,13 @@ class WireCodecGenerator {
 				StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_): true;
 			case Negate(inner, _): isPlainDefault(session, inner, type);
 			case ArrayLiteral(values, _):
-				var element = switch type {
-					case TNullable(TArray(element)), TArray(element): element;
-					case TNullable(TAbstract(_, [element], _)), TAbstract(_, [element],
-						_) if (isReadonlyArray(nonNull(type))): element;
+				var element = switch viewedCollection(type) {
+					case TArray(element): element;
 					default: type;
 				};
 				Lambda.foreach(values, value -> isPlainDefault(session, value, element));
 			case MapLiteral(entries, _):
-				switch nonNull(type) {
+				switch viewedCollection(type) {
 					case TMap(key, element):
 						Lambda.foreach(entries, entry -> isPlainDefault(session, entry.key, key)
 							&& isPlainDefault(session, entry.value, element));
@@ -1485,7 +1496,7 @@ class WireCodecGenerator {
 			case TAbstract(_, _, representation):
 				var castVal = session.representation.boundaryCastId(b, valueId, representation);
 				switch representation {
-					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _) if (!isReadonlyArray(type)):
+					case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _) if (!isReadonlyView(type)):
 						var thenStart = b.commitStmtIds([
 							b.emitExpressionStmtId(writerCall0(writerId, "writeNil", TVoid, span), span)
 						]);
@@ -1777,7 +1788,7 @@ class WireCodecGenerator {
 						resultStmt = b.emitReturnId(session.representation.boundaryCastId(b, decoded, type),
 							request.span);
 					switch representation {
-						case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _) if (!isReadonlyArray(type)):
+						case TArray(_), TMap(_, _), TAnonymous(_, _), TInstance(_, _, _) if (!isReadonlyView(type)):
 							var thenStart = b.commitStmtIds([
 								b.emitExpressionStmtId(readerCall0(reader, "readNil", TVoid, request.span),
 									request.span),
@@ -2233,7 +2244,7 @@ class WireCodecGenerator {
 			case TNullable(_): nullValue(type, span);
 			case TArray(element): b.emitNewArrayId(element, intLiteral(0, span), type, span);
 			case TMap(key, value): b.emitNewMapId(key, value, type, span);
-			case TAbstract(_, _, representation) if (isReadonlyArray(type)):
+			case TAbstract(_, _, representation) if (isReadonlyView(type)):
 				b.emitCastId(defaultValue(representation, span), type, span);
 			default: throw new InternalError('No MessagePack default for "$type"');
 		};
@@ -2251,7 +2262,7 @@ class WireCodecGenerator {
 	function requiresWirePresence(type:CompilerType):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, _, _), TInstance(NominalKind.Enum, _, _), TAnonymous(_, _): true;
-			case TAbstract(_, _, _): !isReadonlyArray(type);
+			case TAbstract(_, _, _): !isReadonlyView(type);
 			default: false;
 		};
 

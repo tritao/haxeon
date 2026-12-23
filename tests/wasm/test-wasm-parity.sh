@@ -20,6 +20,7 @@ cases=(objects arrays enums closures dynamic exceptions strings)
 inline_cases=(
 	array-spans
 	readonly-array
+	readonly-map
 	intersection-narrowing
 	flattened-comprehension-sources
 	record-update
@@ -32,6 +33,7 @@ inline_cases=(
 	wire-nested-value
 	wire-scalar-abstracts
 	wire-readonly-array
+	wire-readonly-map
 	wire-struct-defaults
 	readonly-array-context
 	equality-array-conformance
@@ -265,6 +267,10 @@ for inline in 0 1; do
 			--export=ScalarMapCensus.prepare --export=ScalarMapCensus.perform \
 			--output="$parity_output_dir/wasm-parity-$target-scalar-map-census-inline-$inline.wasm" \
 			--entry=specialized-map-scalar-keys --root=tests/programs tests/programs/specialized-map-scalar-keys.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=ReadonlyMapCensus.prepare --export=ReadonlyMapCensus.perform \
+			--output="$parity_output_dir/wasm-parity-$target-readonly-map-census-inline-$inline.wasm" \
+			--entry=readonly-map --root=tests/programs tests/programs/readonly-map.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=FloatHashCensus.prepare --export=FloatHashCensus.perform \
 			--output="$parity_output_dir/wasm-parity-$target-float-hash-census-inline-$inline.wasm" \
@@ -1039,6 +1045,16 @@ async function run(name, target, program = name) {
 	    if (result !== n || allocations !== 0)
 	      failures.push(`scalar map census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: scalar map census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  const readonlyMapBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-readonly-map-census-inline-${inline}.wasm`));
+	  const readonlyMap = (await WebAssembly.instantiate(readonlyMapBytes, {haxeon_runtime: runtime, std})).instance;
+	  readonlyMap.exports["ReadonlyMapCensus.prepare"]();
+	  const readonlyMapCount = target === "wasm32" ? readonlyMap.exports["haxeon.memory.allocation_count"] : readonlyMap.exports.__allocation_count;
+	  for (const n of [8, 1024]) {
+	    const before = readonlyMapCount(), result = readonlyMap.exports["ReadonlyMapCensus.perform"](n), allocations = readonlyMapCount() - before;
+	    if (result !== n || allocations !== 0)
+	      failures.push(`read-only map census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
+	    else console.log(`PASS: read-only map census on ${target}, inline=${inline}, n=${n}`);
 	  }
 	  const floatHashBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-float-hash-census-inline-${inline}.wasm`));
 	  const floatHash = (await WebAssembly.instantiate(floatHashBytes, {haxeon_runtime: runtime, std})).instance;

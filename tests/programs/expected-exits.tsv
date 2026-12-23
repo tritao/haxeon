@@ -721,6 +721,7 @@ readonly-array-context	42
 wire-nested-value	42
 wire-scalar-abstracts	42
 wire-readonly-array	42
+wire-readonly-map	42
 wire-struct-defaults	42
 scalar-closure-boundaries	42
 map-comprehension-value-storage	42
@@ -967,6 +968,7 @@ interface-cast-value-boxes	42
 record-update	42
 flattened-comprehension-sources	42
 readonly-array	42
+readonly-map	42
 array-spans	42
 is-narrowing	42
 intersection-narrowing	42

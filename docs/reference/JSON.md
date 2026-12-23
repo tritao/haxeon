@@ -70,7 +70,7 @@ final text = JsonSchema.toJson<Query>(); // a constant String
 | `Int`, `Int64`; `Float`; `Bool`; `String` | `integer`; `number`; `boolean`; `string` |
 | `Null<T>` | `anyOf` the schema of `T` and `null` |
 | `Array<T>`, `std.collections.ReadonlyArray<T>` | `array` with `items` |
-| `Map<K, V>` | `object` with `additionalProperties` |
+| `Map<K, V>`, `std.collections.ReadonlyMap<K, V>` | `object` with `additionalProperties` |
 | class, struct or typedef | `object` with `properties`, `required` and `additionalProperties: false` |
 | raw-value enum, closed enum abstract | its type with an `enum` of its values |
 | enum marked `@:wire(string)` | `string` with an `enum` of its constructors' names |

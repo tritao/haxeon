@@ -91,7 +91,8 @@ instantiation has a codec of its own. A `Void` payload, as `Ok()` of
 `Result<Void, E>`, is not written: the case's payload array leaves it out. Fields must have direct storage and can use
 `Int`, `Int64`, `Float`, `Bool`, `String`, `Bytes`, supported abstracts,
 nullable values, arrays, maps, and other supported records and enums. A
-`std.collections.ReadonlyArray<T>` is written and read as an `Array<T>`. Fields
+`std.collections.ReadonlyArray<T>` is written and read as an `Array<T>`, and a
+`std.collections.ReadonlyMap<K, V>` as a `Map<K, V>`. Fields
 may be final or mutable. An unsupported member type is a compile error.
 
 A record without IDs is a map keyed by field-name strings, ordered

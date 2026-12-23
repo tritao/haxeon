@@ -321,6 +321,9 @@ class StdlibNames {
 	/** The read-only array view, whose empty literal is one shared array per element, as `haxe.ds.ReadOnlyArray`'s is. */
 	public static inline final READONLY_ARRAY = "std.collections.ReadonlyArray";
 
+	/** The read-only map view, which a wire format has as the `Map` it is. */
+	public static inline final READONLY_MAP = "std.collections.ReadonlyMap";
+
 	/** The views of part of an array, which a loop walks by index rather than through their iterators (`IterationProtocol.indexed`). */
 	public static inline final ARRAY_SPAN = "std.collections.Span";
 	public static inline final READONLY_ARRAY_SPAN = "std.collections.ReadonlySpan";
@@ -640,6 +643,7 @@ class StdlibNames {
 		MAP_METHODS,
 		HASH_MAP,
 		READONLY_ARRAY,
+		READONLY_MAP,
 		ARRAY_SPAN,
 		READONLY_ARRAY_SPAN,
 		SHARED_REFERENCE,

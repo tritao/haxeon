@@ -149,7 +149,7 @@ class JsonSchemaGenerator {
 			case TArray(element):
 				typed("array").concat([{name: "items", json: object(schema(element, span))}]);
 			case TMap(key, value): mapSchema(key, value, span);
-			case TAbstract(_, _, representation) if (WireCodecGenerator.isReadonlyArray(type)):
+			case TAbstract(_, _, representation) if (WireCodecGenerator.isReadonlyView(type)):
 				schema(representation, span);
 			case TAbstract(name, _, representation):
 				var declaration = session.declarations.abstracts.entryById(name.symbol),

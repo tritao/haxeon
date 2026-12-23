@@ -49,6 +49,11 @@ class AbstractForwarding {
 		};
 	}
 
+	/** Whether `value[index]` reads a value of `type`, an abstract: by its method, or by forwarding to the collection it is over. */
+	public static function readsByIndex(session:TypingSession, type:CompilerType):Bool
+		return accessMethod(session, type, false) != null || arrayStorage(session, type, null) != null
+			|| mapStorage(session, type, null) != null;
+
 	/**
 	 * The method an abstract declares `@:arrayAccess` for indexing a value of `type`: the read `value[index]` with one argument,
 	 * the store `value[index] = stored` with two, as Haxe has them. Null when it declares none. The declaration has at most

@@ -3,8 +3,8 @@ import compiler.Compiler;
 import compiler.core.Diagnostic;
 
 /**
- * What `std.collections.ReadonlyArray` and `ReadonlySpan` do not allow: writing an element, changing the length and
- * converting back to what does. `tests/programs/readonly-array.hx` and `array-spans.hx` run what they do allow. Also that an
+ * What `std.collections.ReadonlyArray`, `ReadonlyMap` and `ReadonlySpan` do not allow: writing an element or entry, changing the
+ * length and converting back to what does. `tests/programs/readonly-array.hx`, `readonly-map.hx` and `array-spans.hx` run what they do allow. Also that an
  * abstract's receiver decides the types its method's arguments convert to, and that a type parameter is inferred through an
  * implicit conversion, on which passing arrays and spans as views depends.
  */
@@ -38,6 +38,19 @@ class ReadonlyViewsMain {
 		// sources, compiled without packages, share.)
 		rejects("v:ReadonlyArray<Int>", "return v.storage().length;", "E1030");
 
+		// A map's entries, by index and by method, and its own type.
+		accepts("m:Map<String, Int>",
+			"var view:ReadonlyMap<String, Int> = m; return view.exists('a') ? view['a'] + view.size() : 0;");
+		for (write in ["m['a'] = 1", "m['a'] += 1", "m['a']++"])
+			rejects("m:ReadonlyMap<String, Int>", '$write; return 0;', "is indexed for reads only");
+		for (call in ["set('a', 1)", "remove('a')", "clear()"])
+			rejects("m:ReadonlyMap<String, Int>", 'm.$call; return 0;',
+				'has no field ${call.substring(0, call.indexOf("("))}');
+		rejects("m:ReadonlyMap<String, Int>", "var w:Map<String, Int> = m; return w.size();", "E1002");
+		rejects("m:ReadonlyMap<String, Int>", "return m['a'];", "E1005 Null safety");
+		rejects("m:ReadonlyMap<String, Int>", "return m.exists(1) ? 1 : 0;", "E1009");
+		rejects("m:Map<String, Int>", "var w:ReadonlyMap<Int, Int> = m; return w.size();", "E1002");
+
 		// The receiver's type arguments stand: a wider value is refused, a narrower one converts.
 		accepts("v:Span<Float>", "v[0] = 1; v.set(0, 2); v.fill(3); return 0;");
 		rejects("v:Span<Int>", "v[0] = 1.5; return 0;", "E1009");
@@ -46,8 +59,9 @@ class ReadonlyViewsMain {
 
 		// Inference through `from` and `@:to`.
 		accepts("a:Array<String>, s:Span<Float>", "return count(a) + size(s) + size(ReadonlySpan.empty<Int>());");
+		accepts("m:Map<String, Array<Int>>", "return entries(m) + entries([1 => 'a']);");
 		rejects("s:String", "return count(s);", "E1003");
-		Sys.println("PASS: read-only arrays and spans reject writes and conversions back");
+		Sys.println("PASS: read-only arrays, maps and spans reject writes and conversions back");
 	}
 
 	static function rejects(parameters:String, body:String, expected:String):Void {
@@ -70,9 +84,11 @@ class ReadonlyViewsMain {
 		compiler.options = new CompileOptions({});
 		compiler.update("app/Main.hx",
 			'package app;\n'
-			+ [for (name in ["ReadonlyArray", "ReadonlySpan", "Span"]) 'import std.collections.$name;\n'].join("")
+			+ [for (name in ["ReadonlyArray", "ReadonlyMap", "ReadonlySpan", "Span"]) 'import std.collections.$name;\n']
+			.join("")
 			+ 'function count<T>(values:ReadonlyArray<T>):Int return values.length;\n'
 			+ 'function size<T>(values:ReadonlySpan<T>):Int return values.length;\n'
+			+ 'function entries<K, V>(values:ReadonlyMap<K, V>):Int return values.size();\n'
 			+ 'function check($parameters):Int { $body }\nfunction main():Void {}\n');
 		try {
 			compiler.analyze("app.Main");
