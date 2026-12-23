@@ -168,6 +168,53 @@ assert area["overrides"] == "measured.Measured", area
 assert area["inherited"]["from"] == "measured.Measured", area
 assert area["inherited"]["documentation"]["markdown"] == "The area, in square units.", area
 PY
+# A flat-layout library package (dotted name, no entry, no rootPackage, default scopeSourceRoots = true) scopes its own
+# source roots so cross-file imports resolve under its package name.
+mkdir -p "$work/flatlib/src"
+cat > "$work/flatlib/haxeon.toml" <<'TOML'
+version = 1
+sourceRoots = ["src"]
+
+[package]
+name = "foo.bar"
+TOML
+cat > "$work/flatlib/src/Types.hx" <<'HAXE'
+package foo.bar;
+
+/** A two-dimensional point. */
+struct Point {
+	public final x:Float;
+	public final y:Float;
+}
+HAXE
+cat > "$work/flatlib/src/Api.hx" <<'HAXE'
+package foo.bar;
+
+import foo.bar.Types.Point;
+
+/** Operations over points. */
+class Api {
+	/** Returns the origin point. */
+	public static function origin():Point {
+		return new Point(0.0, 0.0);
+	}
+}
+HAXE
+cd "$work/flatlib"
+"$haxeon" doc --output "$work/flatlib-api.json"
+python3 - "$work/flatlib-api.json" <<'PY'
+import json
+import sys
+
+model = json.load(open(sys.argv[1]))
+assert model["described"] == ["foo.bar.Api", "foo.bar.Types"], model["described"]
+types = {entry["path"]: entry for entry in model["types"]}
+assert "foo.bar.Api" in types, types.keys()
+assert "foo.bar.Types.Point" in types or "foo.bar.Point" in types, types.keys()
+api = types["foo.bar.Api"]
+assert (api["package"], api["source"]["position"]["file"]) == ("foo.bar", "src/Api.hx"), api["source"]
+PY
+
 # --standard-library describes each module of the standard library for the target, with no project, each source relative to
 # the directory the standard library is in; the Wasm host's interface is not the host target's. The standard library requires
 # its documentation, on every target: the description of each fails on an undocumented declaration.

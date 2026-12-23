@@ -175,11 +175,13 @@ class CompilerInputs {
 					if (resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 						packageRoots.push({packageName: rootPackage, path: sourceRoot});
 			} else {
-				// A dependency's files belong to its package; the root package's do only when the entry is one of them.
+				// A dependency's files belong to its package; the root package's do when it has no entry (a library)
+				// or when the entry is one of them.
 				var scoped = resolvedPackage.manifest.scopeSourceRoots
 					&& (resolvedPackage.name != project.rootPackage.name
+					|| entry == null
 					|| entry == resolvedPackage.name
-					|| (entry != null && StringTools.startsWith(entry, resolvedPackage.name + ".")));
+					|| StringTools.startsWith(entry, resolvedPackage.name + "."));
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 						packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
