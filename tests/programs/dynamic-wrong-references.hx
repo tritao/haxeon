@@ -2,7 +2,8 @@ import haxe.io.Bytes;
 
 // A Dynamic that is no array, bytes, function or instance of the type it is stored or converted to throws an exception a `catch`
 // receives, on every target. Wasm32 once stored any value in an array or bytes field, whose reads then took the value's memory
-// for an array's, and Wasm GC trapped on a function of another arity.
+// for an array's, and Wasm GC trapped on a function of another arity. No target compared the element types of an array stored by
+// name in a field, and a nullable function field refused null.
 struct Point {
 	public var x:Float;
 	public var y:Float;
@@ -41,6 +42,7 @@ class Holder {
 	public var shape:Shape = Circle(2);
 	public var text:String = "text";
 	public var call:Int->Int = value -> value + 1;
+	public var maybeCall:Null<Int->Int> = value -> value + 2;
 	public function new() {}
 
 	/** Whether every field still holds what the class gives it. */
@@ -49,7 +51,37 @@ class Holder {
 			&& points[0].y == 2.5 && nodes.length == 1 && nodes[0].id == 1 && anything.length == 2 && anything[1] == "b"
 			&& nested.length == 2 && nested[1][0] == 2 && maybeInts == null && bytes.length == 3 && bytes.get(1) == 98
 			&& maybeBytes == null && node.id == 7 && point.y == 4.5 && shape.match(Circle(2)) && text == "text"
-			&& call(1) == 2;
+			&& call(1) == 2 && maybeCall != null;
+}
+
+/** No struct field: HashLink's own store writes these, once the field's guard has passed. */
+class Plain {
+	public var ints:Array<Int> = [1, 2];
+	public var maybeInts:Null<Array<Int>> = [3];
+	public var call:Int->Int = value -> value + 1;
+	public var maybeCall:Null<Int->Int> = value -> value + 2;
+	public function new() {}
+}
+
+/** Its own guarded field, and those of the class it extends. */
+class Extended extends Plain {
+	public var names:Array<String> = ["a"];
+	public function new() super();
+}
+
+class Unguarded extends Extended {
+	public var count:Int = 0;
+	public function new() super();
+}
+
+class Generic<T> {
+	public var values:Array<T>;
+	public function new(values:Array<T>) this.values = values;
+}
+
+struct Lists {
+	public var ints:Array<Int>;
+	public var names:Array<String>;
 }
 
 /** Whether `action` throws an exception a `catch` receives. */
@@ -63,6 +95,16 @@ function refuses(action:() -> Void):Bool {
 }
 
 var sink:Dynamic = null;
+
+/** Whether `action` throws the runtime's invalid cast. */
+function refusesCast(action:() -> Void):Bool {
+	try {
+		action();
+	} catch (error:std.RuntimeError) {
+		return error.kind == InvalidCast;
+	}
+	return false;
+}
 
 /** Keeps a converted value, so no target drops its conversion. */
 function keep(value:Dynamic):Void
@@ -87,14 +129,9 @@ function kinds():Map<String, Dynamic>
 		"wide" => (left:Int, right:Int) -> left * right
 	];
 
-/**
- * Every kind but `accepted` is refused by the field, set by reflection, which keeps its value. `skipped` is a kind left out: a
- * reflected store does not compare the element types of two arrays.
- */
-function fieldRefuses(field:String, accepted:String, skipped:String = ""):Bool {
+/** Every kind but `accepted` is refused by the field, set by reflection, which keeps its value. */
+function fieldRefuses(field:String, accepted:String):Bool {
 	for (kind => value in kinds()) {
-		if (kind == skipped)
-			continue;
 		var holder = new Holder(), refused = refuses(() -> Reflect.setField(holder, field, value));
 		if (refused == (kind == accepted) || refused && !holder.untouched())
 			return false;
@@ -107,7 +144,7 @@ function reflectedStores():Int {
 	if (!fieldRefuses("anything", "array")) return 2;
 	var others = ["strings", "nodes", "nested"];
 	for (index in 0...others.length)
-		if (!fieldRefuses(others[index], "none", "array")) return index + 3;
+		if (!fieldRefuses(others[index], "none")) return index + 3;
 	// An array of structs holds them inline, so an array of anything else is refused too.
 	if (!fieldRefuses("points", "none")) return 10;
 	if (!fieldRefuses("bytes", "bytes") || !fieldRefuses("maybeBytes", "bytes")) return 11;
@@ -117,7 +154,7 @@ function reflectedStores():Int {
 	for (kind => value in kinds())
 		if (refuses(() -> Reflect.setField(new Holder(), "shape", value)) == (kind == "enum" || kind == "case"))
 			return 16;
-	return fieldRefuses("call", "function") ? 0 : 14;
+	return fieldRefuses("call", "function") && fieldRefuses("maybeCall", "function") ? 0 : 14;
 }
 
 /** The same stores written `d.field = value`. */
@@ -137,6 +174,90 @@ function dynamicStores():Int {
 		d.bytes = null;
 	})) return 8;
 	return holder.untouched() ? 0 : 9;
+}
+
+/** Arrays of each element type, by a name for it. */
+function arrays():Map<String, Dynamic> {
+	var ints:Array<Int> = [4, 5], floats:Array<Float> = [1.5, 2.5], strings:Array<String> = ["x", "y"];
+	var bools:Array<Bool> = [true], wide:Array<haxe.Int64> = [haxe.Int64.ofInt(6)], shapes:Array<Shape> = [Circle(1)];
+	var nodes:Array<Node> = [new Node(9)], points:Array<Point> = [new Point(0.5, 1.5)];
+	var nestedInts:Array<Array<Int>> = [[7]], nestedStrings:Array<Array<String>> = [["z"]];
+	return [
+		"ints" => ints,
+		"floats" => floats,
+		"strings" => strings,
+		"bools" => bools,
+		"wide" => wide,
+		"shapes" => shapes,
+		"nodes" => nodes,
+		"points" => points,
+		"nested" => nestedInts,
+		"nestedStrings" => nestedStrings
+	];
+}
+
+/** An array is stored by name only in a field of its element type, whatever class or value has the field. */
+function arrayElements():Int {
+	for (field in ["ints", "strings", "nodes", "points", "nested"])
+		for (kind => value in arrays()) {
+			var holder = new Holder(), d:Dynamic = holder;
+			if (kind == field) {
+				Reflect.setField(d, field, value);
+				if (Reflect.field(d, field).length != value.length) return 1;
+			} else if (!refusesCast(() -> Reflect.setField(d, field, value)) || !holder.untouched())
+				return 2;
+		}
+	var strings = arrays()["strings"], floats = arrays()["floats"], ints = arrays()["ints"];
+	for (made in 0...3) {
+		var plain:Plain = made == 0 ? new Plain() : made == 1 ? new Extended() : new Unguarded(), d:Dynamic = plain;
+		if (!refusesCast(() -> d.ints = floats) || !refusesCast(() -> d.maybeInts = strings)) return 3;
+		if (made > 0 && (!refusesCast(() -> d.names = ints) || Reflect.field(d, "names")[0] != "a")) return 4;
+		var maybeInts = plain.maybeInts;
+		if (plain.ints[1] != 2 || maybeInts == null || maybeInts[0] != 3) return 5;
+		d.ints = ints;
+		d.maybeInts = null;
+		if (made > 0) d.names = strings;
+		if (plain.ints[1] != 5 || plain.maybeInts != null) return 6;
+		if (!refuses(() -> d.ints = null) || plain.ints[1] != 5) return 7;
+	}
+	var record = {ints: [1, 2], name: "record"}, open:Dynamic = record;
+	if (!refusesCast(() -> open.ints = floats) || record.ints[1] != 2) return 8;
+	open.ints = ints;
+	if (record.ints[1] != 5) return 9;
+	var generic = new Generic<Int>([1, 2]), genericView:Dynamic = generic;
+	// The class does not know its `T`, so a store cannot check for it: reading the array as the instance's type does.
+	genericView.values = strings;
+	if (!refusesCast(() -> keep(generic.values[1]))) return 10;
+	genericView.values = ints;
+	if (generic.values[1] != 5) return 10;
+	var boxed:Dynamic = new Lists([1], ["a"]);
+	if (!refusesCast(() -> boxed.names = ints) || !refusesCast(() -> boxed.ints = floats)) return 11;
+	boxed.ints = ints;
+	var lists:Lists = boxed;
+	if (lists.ints[1] != 5 || lists.names[0] != "a") return 12;
+	// An array made for Dynamic values takes the element type of the field it is stored in when it holds only such values.
+	var plain = new Plain(), d:Dynamic = plain, untyped:Array<Dynamic> = [8, 9], mixed:Array<Dynamic> = [8, "nine"];
+	d.ints = untyped;
+	untyped.push(10);
+	if (plain.ints.length != 3 || plain.ints[2] != 10) return 13;
+	return refusesCast(() -> d.ints = mixed) && plain.ints.length == 3 && mixed[1] == "nine" ? 0 : 14;
+}
+
+/** A nullable function field takes null and a function of its arity; no function field takes one of another. */
+function functionFields():Int {
+	for (made in 0...2) {
+		var d:Dynamic = made == 0 ? new Holder() : new Plain();
+		Reflect.setField(d, "maybeCall", null);
+		if (Reflect.field(d, "maybeCall") != null) return 1;
+		d.maybeCall = (value:Int) -> value * 5;
+		if (d.maybeCall(2) != 10) return 2;
+		if (!refuses(() -> d.maybeCall = (left:Int, right:Int) -> left) || d.maybeCall(2) != 10) return 3;
+		d.maybeCall = null;
+		if (d.maybeCall != null) return 4;
+		if (!refuses(() -> d.call = null) || !refuses(() -> Reflect.setField(d, "call", null))) return 5;
+		if (!refuses(() -> d.call = (left:Int, right:Int) -> left) || d.call(1) != 2) return 6;
+	}
+	return 0;
 }
 
 /** A Dynamic converted to a typed local, by its declaration or by a cast. */
@@ -235,7 +356,7 @@ function validStores():Int {
 }
 
 function main():Int {
-	var groups = [reflectedStores, dynamicStores, conversions, elements, validStores];
+	var groups = [reflectedStores, dynamicStores, conversions, elements, validStores, arrayElements, functionFields];
 	for (index in 0...groups.length) {
 		var failed = groups[index]();
 		if (failed != 0)

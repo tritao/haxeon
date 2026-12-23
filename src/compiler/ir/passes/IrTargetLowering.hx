@@ -159,7 +159,7 @@ class IrTargetLowering extends IrFunctionPass {
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
 
-	/** Lowers a single synthesized function (e.g. a structure reader) through this stage's rules. */
+	/** Lowers a single synthesized function (a structure reader, a reflection helper) through this stage's rules. */
 	public static function lowerFunction(fn:IrFunction, profile:TargetProfile, index:IrProgramIndex,
 			?builder:IrBodyBuilder):IrFunction {
 		var pass = new IrTargetLowering(profile, index, false);
@@ -307,17 +307,24 @@ class IrTargetLowering extends IrFunctionPass {
 		var source = body.operand(row, 0);
 		if (!IrTypeTools.isDynamic(body.valueType(source)))
 			return false;
-		// Structure arrays use dynamic storage, but a cast to one must still reject incompatible typed storage.
-		switch body.valueType(body.output(row)) {
-			case Array(element) if (!IrTypeTools.isDynamic(element)):
-			default: return false;
-		}
+		if (!isCheckedArray(body.valueType(body.output(row))))
+			return false;
 		var box = body.definingRow(source);
 		if (box < 0 || body.opcode(box) != IrOpcode.ToDyn)
 			return true;
 		var checked = body.definingRow(body.operand(box, 0));
 		return checked < 0 || body.opcode(checked) != IrOpcode.Call || body.symbol(checked).name != ARRAY_CHECK_CAST;
 	}
+
+	/**
+	 * Whether a Dynamic that becomes `type` has its elements checked: an array of elements that are neither Dynamic nor nullable.
+	 * Structure arrays use dynamic storage, but a cast to one must still reject incompatible typed storage.
+	 */
+	public static function isCheckedArray(type:IrType):Bool
+		return switch type {
+			case Array(element): !IrTypeTools.isDynamic(element);
+			default: false;
+		};
 
 	/** The value class `type` holds (itself, or its `Null`), read through the fact; null for any other type. */
 	static function valueClassOf(type:IrType, reader:IrFactReader):Null<String>

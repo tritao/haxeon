@@ -491,7 +491,9 @@ alias, nested records and arrays of records included. A field access reads the s
 place; any other object, such as a dynamic object from `Json.parse` or a record of another shape, is read and
 written by field name. A field the object lacks reads as its type's default (`0`, `false` or `null`); a field
 that holds a value of another type throws a `RuntimeError` of kind `InvalidCast`, and reading a field of a null
-structure throws one of kind `NullAccess`. These conversions, dynamic object literals, and field reflection
+structure throws one of kind `NullAccess`. A field written by name, through `Dynamic` or `Reflect.setField`, takes
+what a cast to its type takes: an array of other elements, or a function of another arity, throws, and a nullable field
+takes `null`. In a generic class a field's `T` is not known there, so the value is checked where it is read. These conversions, dynamic object literals, and field reflection
 are tested on HashLink, Wasm32, and Wasm GC.
 
 A structure, class instance or interface value stands for a structure as Haxe's unification allows, and the result is

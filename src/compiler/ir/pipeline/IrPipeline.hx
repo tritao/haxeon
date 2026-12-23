@@ -990,7 +990,7 @@ class IrPipeline {
 			cache = memos != null ? memos.objectReflectionCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& ProgramFacts.sameObservableFieldBits(cache.facts, generator.facts)
-			&& cache.tableDispatch == context.profile.nativeReflectionDispatch
+			&& cache.profile == context.profile.key()
 			&& cache.classIds == classIds
 			&& IrDeclarationEquality.sameNatives(cache.nativesIn, natives)
 			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)
@@ -1046,7 +1046,7 @@ class IrPipeline {
 			functionsIn = canCache ? functions.copy() : null;
 		assembly.generatedStart = start;
 		assembly.natives = IrObjectReflection.generate(generator.facts, natives, objects,
-			reflectable, functions, context.profile.nativeReflectionDispatch,
+			reflectable, functions, context.profile, IrProgramIndex.ofAssembly(assembly),
 			assembly.reachedNatives, context.options.checkReuse,
 			derivedHelpers(IrObjectReflection.STAGE, context), classIds);
 		freezeKept(functions, context);
@@ -1076,7 +1076,7 @@ class IrPipeline {
 				nativesIn: nativesIn,
 				objectsIn: objectsIn,
 				reflectableIn: reflectableIn,
-				tableDispatch: context.profile.nativeReflectionDispatch,
+				profile: context.profile.key(),
 				classIds: classIds,
 				reachedIn: assembly.reachedNatives == null ? null : assembly.reachedNatives.copy(),
 				functionsIn: functionsIn,

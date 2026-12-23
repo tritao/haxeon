@@ -63,7 +63,9 @@ class ReflectionTagProjectionMain {
 		];
 		var generated:Array<IrFunction> = [];
 		compiler.ir.passes.objects.IrObjectReflection.generate(compiler.ir.pipeline.ProgramFacts.empty(),
-			natives, objects, ["Base", "Child", "LeafNoNewNonNull"], generated, false, null, true);
+			natives, objects, ["Base", "Child", "LeafNoNewNonNull"], generated,
+			compiler.ir.pipeline.TargetProfile.hashLink, compiler.ir.IrProgramIndex.ofTables(objects),
+			null, true);
 		var names = [for (fn in generated) fn.name => true];
 		if (!names.exists("write.Base") || !names.exists("write.Child"))
 			throw "Expected chained guard helpers for Base and Child";
@@ -200,7 +202,8 @@ class ReflectionTagProjectionMain {
 			remaining =
 				compiler.ir.passes.objects.IrObjectReflection.generate(compiler.ir.pipeline.ProgramFacts.empty(),
 				natives, objects,
-				["Holder"], functions);
+				["Holder"], functions, compiler.ir.pipeline.TargetProfile.hashLink,
+				compiler.ir.IrProgramIndex.ofTables(objects));
 		var generated = [for (fn in functions) fn.name => true];
 		for (name in ["read", "write", "count", "name", "has", "delete", "copy"])
 			if (generated.exists(name)
@@ -212,7 +215,9 @@ class ReflectionTagProjectionMain {
 			objects[0].fields.push(slot);
 		var checked:Array<IrFunction> = [];
 		compiler.ir.passes.objects.IrObjectReflection.generate(compiler.ir.pipeline.ProgramFacts.empty(),
-			natives, objects, ["Holder"], checked, false, null, true);
+			natives, objects, ["Holder"], checked, compiler.ir.pipeline.TargetProfile.hashLink,
+			compiler.ir.IrProgramIndex.ofTables(objects),
+			null, true);
 		if (!Lambda.exists(checked, fn -> fn.name == "write"))
 			throw "Expected a checked setter for the split-field layout";
 		Sys.println("PASS: tag-only layouts share native checked field operations and listing");

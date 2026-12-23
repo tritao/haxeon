@@ -13,12 +13,14 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeTools;
+import compiler.ir.passes.IrTargetLowering;
 import compiler.ir.passes.nullability.IrNullableScalarFlow;
 import compiler.ir.passes.values.IrInlineValueLayout;
 import compiler.ir.passes.values.IrValueInterfaceBoxes;
 import compiler.ir.pipeline.IrDerivedHelpers;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.ProgramFacts;
+import compiler.ir.pipeline.TargetProfile;
 
 private typedef ReflectedLayout = {
 	final name:String;
@@ -36,6 +38,33 @@ private typedef ReflectedLayout = {
 	final payload:Null<String>;
 	final observable:Bool;
 	final observableBits:Null<compiler.core.Symbol.SymbolMap<Int>>;
+}
+
+/** What a store or a delete by name must not do to a field, which HashLink's runtime does not know. */
+private class StoreGuards {
+	/** Whether the native writes fields at all: a store or a delete. */
+	public final any:Bool;
+
+	final checksArrays:Bool;
+
+	function new(any:Bool, checksArrays:Bool) {
+		this.any = any;
+		this.checksArrays = checksArrays;
+	}
+
+	/** The guards of the native with `symbol`; `arrayChecks` where the target's arrays record their element type. */
+	public static function of(symbol:String, arrayChecks:Bool):StoreGuards {
+		var isSet = symbol == "__reflect_set_field";
+		return new StoreGuards(isSet || symbol == "__reflect_delete_field", isSet && arrayChecks);
+	}
+
+	/** Whether `field` does not take every value of its runtime type, or null. */
+	public function guarded(field:IrObjectField):Bool
+		return (any && field.nonNull == true) || checksElements(field);
+
+	/** Whether a store into `field` checks the elements of the array it stores. */
+	public function checksElements(field:IrObjectField):Bool
+		return checksArrays && IrTargetLowering.isCheckedArray(IrTypeTools.valueType(field.type));
 }
 
 /**
@@ -77,29 +106,37 @@ class IrObjectReflection {
 	/** What a helper reads: the layouts a native's dispatcher tests, in order, and how it finds them by class id, by the native's name. */
 	static inline final LAYOUTS = 2;
 
+	/** What a HashLink guard checks and which one it goes on to, by its name; and which guard a dispatcher calls for each layout, by the native's. */
+	static inline final GUARDS = 3;
+
 	/**
-	 * With `tableDispatch`, only the per-layout functions are generated and each native stays declared, listing them as
-	 * the functions its backend implementation calls: the backend finds a value's layout from the type id in its header
-	 * (linear Wasm), which costs the same however many layouts the program has. Each helper is made through `helpers`
+	 * With `profile.nativeReflectionDispatch`, only the per-layout functions are generated and each native stays declared, listing
+	 * them as the functions its backend implementation calls: the backend finds a value's layout from the type id in its header
+	 * (linear Wasm), which costs the same however many layouts the program has. The helpers are lowered for `profile`'s target as
+	 * the program's functions were before (`IrTargetLowering`), so a store by name checks an array's elements as a cast does. Each helper is made through `helpers`
 	 * (`IrDerivedHelpers`), which a session gives so a helper whose declarations are unchanged is last build's. `classIds`, when they
 	 * are the program's and numbered from the class tree (`IrClassIdState.subtrees`), let HashLink's dispatchers search by class id.
 	 */
 	public static function generate(facts:ProgramFacts, natives:Array<IrNative>, objects:Array<IrObject>,
-			reflectable:Array<String>, functions:Array<IrFunction>, tableDispatch:Bool = false,
+			reflectable:Array<String>, functions:Array<IrFunction>, profile:TargetProfile, index:IrProgramIndex,
 			?reached:compiler.core.Symbol.SymbolMap<Bool>,
 			checking:Bool = false, ?helpers:IrDerivedHelpers, ?classIds:IrClassIdState):Array<IrNative> {
-		var derived = helpers ?? new IrDerivedHelpers(STAGE),
+		var tableDispatch = profile.nativeReflectionDispatch,
+			derived = helpers ?? new IrDerivedHelpers(STAGE),
 			nativesByName:Map<String, IrNative> = [for (native in natives) native.name => native],
 			layoutsByName:Map<String, ReflectedLayout> = [],
 			dispatched:Map<String, Array<ReflectedLayout>> = [],
-			dispatches:Map<String, LayoutDispatch> = [];
+			dispatches:Map<String, LayoutDispatch> = [],
+			guardPrints:Map<String, String> = [];
+		derived.lower = fn -> IrTargetLowering.lowerFunction(fn, profile, index, derived.builder);
 		derived.print = (kind, key) -> switch kind {
 			case NATIVE:
 				var native = nativesByName.get(key);
-				native == null ? "" : nativePrint(native, tableDispatch);
+				native == null ? "" : nativePrint(native, profile);
 			case LAYOUT:
 				var layout = layoutsByName.get(key);
 				layout == null ? "" : layoutPrint(layout);
+			case GUARDS: guardPrints.get(key) ?? "";
 			case _:
 				var used = dispatched.get(key), dispatch = dispatches.get(key);
 				used == null ? "" : [for (layout in used) layout.name].join("\n")
@@ -126,7 +163,7 @@ class IrObjectReflection {
 			// A helper is generated for a native that reached code calls, which is also the native whose dependencies the walk reached; a native
 			// nothing calls stays a declaration.
 			// A literal's own store is the runtime's, for the runtime's own object (`IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD`).
-			if (native.name == compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
+			if (native.name == IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
 				|| (reached != null && symbols.indexOf(native.symbol) >= 0
 				&& !reached.exists(compiler.core.Symbol.SymbolTable.intern(native.name)))) {
 				remaining.push(native);
@@ -138,16 +175,16 @@ class IrObjectReflection {
 				case "__reflect_field", "__reflect_set_field", "__reflect_field_count", "__reflect_field_name": true;
 				default: false;
 			};
-			var checkNonNull = native.symbol == "__reflect_set_field" || native.symbol == "__reflect_delete_field";
+			var guards = StoreGuards.of(native.symbol, profile.nativeArrayChecks);
 			var listsFields = switch native.symbol {
 				case "__reflect_has_field", "__reflect_field_count", "__reflect_field_name": true;
 				default: false;
 			};
 			if (isHashLinkReflection(native.symbol)
-				&& hasSpecialFields(objects, projectValues, checkNonNull, listsFields)) {
+				&& hasSpecialFields(objects, projectValues, guards, listsFields)) {
 				if (layouts == null)
 					layouts = layoutsOf(facts, objects, reflectable, functions, layoutsByName);
-				var affected = affectedLayouts(layouts, objects, projectValues, checkNonNull, listsFields);
+				var affected = affectedLayouts(layouts, objects, projectValues, guards, listsFields);
 				if (affected.length > 0) {
 					var fallback = OPTIONAL_PREFIX + native.name;
 					remaining.push({
@@ -163,7 +200,7 @@ class IrObjectReflection {
 						dispatches.set(native.name, dispatch);
 					var guardOnly = new Map<String, Bool>();
 					functions.push(hashLinkReflection(native, fallback, affected, objects, objectsByName(),
-						projectValues, functions, derived, dispatch, guardOnly, classIds));
+						projectValues, functions, derived, dispatch, guards, guardOnly, guardPrints, classIds));
 					verify(native, affected, start, guardOnly);
 					continue;
 				}
@@ -205,14 +242,14 @@ class IrObjectReflection {
 		return remaining;
 	}
 
-	/** The text of what a helper reads of `native`: its declaration, and whether its backend dispatches it itself. */
-	static function nativePrint(native:IrNative, tableDispatch:Bool):String
+	/** The text of what a helper reads of `native`: its declaration, and the target it is made for. */
+	static function nativePrint(native:IrNative, profile:TargetProfile):String
 		return [
 			native.name,
 			native.symbol,
 			[for (argument in native.arguments) IrTypeIdentity.text(argument)].join(","),
 			IrTypeIdentity.text(native.result),
-			tableDispatch ? "table" : "dispatch"
+			profile.key()
 		].join("\n");
 
 	/** The text of everything a helper reads of `layout`. */
@@ -463,7 +500,7 @@ class IrObjectReflection {
 
 	/** Whether `native` is replaced with generated object-layout reflection code (excluding literal-only stores). */
 	static inline function isObjectLayoutNative(native:IrNative):Bool
-		return native.name != compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
+		return native.name != IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD
 			&& (isHashLinkReflection(native.symbol) || StringTools.startsWith(native.symbol, "__reflect_object_"));
 
 	static function isHashLinkReflection(symbol:String):Bool
@@ -478,14 +515,14 @@ class IrObjectReflection {
 	 * Whether HashLink's runtime reflection would show some object other than as Haxe does. With `listsFields` (the natives that
 	 * list or test fields), a structure's record with optional fields is one: the runtime lists every field it stores.
 	 */
-	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, checkNonNull:Bool,
+	static function hasSpecialFields(objects:Array<IrObject>, projectValues:Bool, guards:StoreGuards,
 			listsFields:Bool):Bool {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		for (object in objects) {
 			if (object.boxedValue != null || (listsFields && object.optionalFields != null))
 				return true;
 			for (field in object.fields)
-				if (field.name == "$haxeonObservableState" || (checkNonNull && field.nonNull == true)
+				if (field.name == "$haxeonObservableState" || guards.guarded(field)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					return true;
 		}
@@ -505,20 +542,21 @@ class IrObjectReflection {
 		};
 
 	static function affectedLayouts(layouts:Array<ReflectedLayout>, objects:Array<IrObject>,
-			projectValues:Bool, checkNonNull:Bool, listsFields:Bool):Array<ReflectedLayout> {
+			projectValues:Bool, guards:StoreGuards, listsFields:Bool):Array<ReflectedLayout> {
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
 		return [for (layout in layouts) {
 			var affected = layout.payload != null || layout.observable
 				|| (listsFields && layout.optional.iterator().hasNext());
 			for (field in layout.fields)
-				if ((checkNonNull && field.nonNull == true)
+				if (guards.guarded(field)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					affected = true;
 			if (affected) layout;
 		}];
 	}
 
-	static function needsOnlyNonNullGuard(layout:ReflectedLayout, values:Map<String, Bool>,
+	/** Whether HashLink's own store or delete does for `layout` once its fields are guarded (`StoreGuards`). */
+	static function needsOnlyGuard(layout:ReflectedLayout, values:Map<String, Bool>,
 			projectValues:Bool):Bool {
 		// Split nullable scalar fields are handled natively by reflection.c (`reflect_split_field`), so only
 		// observable, boxed-value, or value-class field layouts need full per-layout field read/write stubs.
@@ -530,28 +568,35 @@ class IrObjectReflection {
 		return true;
 	}
 
-	/** Preserve logical fields when HashLink storage uses inline values or scalar closure ABIs. */
+	/**
+	 * Preserve logical fields when HashLink storage uses inline values or scalar closure ABIs. The runtime's own store and delete do
+	 * for the other layouts, once a guard has thrown for what their fields do not take (`StoreGuards`): null, or an array of other
+	 * elements, which the runtime cannot tell, as a field's type there does not name an array's element type.
+	 */
 	static function hashLinkReflection(native:IrNative, fallback:String, layouts:Array<ReflectedLayout>,
 			objects:Array<IrObject>, byObjectName:IrObjectTable, projectValues:Bool,
 			functions:Array<IrFunction>, derived:IrDerivedHelpers, dispatch:Null<LayoutDispatch>,
-			guardOnly:Map<String, Bool>, classIds:Null<IrClassIdState>):IrFunction {
-		var isNonNullCheck = native.symbol == "__reflect_set_field" || native.symbol == "__reflect_delete_field";
+			guards:StoreGuards, guardOnly:Map<String, Bool>, guardPrints:Map<String, String>,
+			classIds:Null<IrClassIdState>):IrFunction {
+		var isSet = native.symbol == "__reflect_set_field";
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
-		var allGuardOnly = isNonNullCheck && layouts.length > 0;
-		if (isNonNullCheck)
+		var allGuardOnly = guards.any && layouts.length > 0, checksArrays = false;
+		if (guards.any)
 			for (layout in layouts) {
-				var only = needsOnlyNonNullGuard(layout, values, projectValues);
-				if (only)
+				var only = needsOnlyGuard(layout, values, projectValues);
+				if (only) {
 					guardOnly.set(layout.name, true);
-				else
+					if (Lambda.exists(layout.fields, guards.checksElements))
+						checksArrays = true;
+				} else
 					allGuardOnly = false;
 			}
 				else
 				allGuardOnly = false;
-		// For guard-only layouts, each class checks only the non-null fields it declares and chains to its nearest
+		// For guard-only layouts, each class checks only the guarded fields it declares and chains to its nearest
 		// guard-only base class's helper, turning O(depth) duplicated checks per subclass into O(own fields).
 		var guardTarget = new Map<String, String>();
-		var guardChain = new Map<String, {ownNonNull:Array<IrObjectField>, parent:Null<String>}>();
+		var guardChain = new Map<String, {ownGuarded:Array<IrObjectField>, parent:Null<String>}>();
 		if (guardOnly.iterator().hasNext()) {
 			var byLayoutName = [for (layout in layouts) layout.name => layout];
 			function resolveGuard(name:String):Null<String> {
@@ -572,22 +617,32 @@ class IrObjectReflection {
 				if (layout == null)
 					return parentName;
 				var ownNames = [for (field in obj.fields) field.name => true];
-				var ownNonNull = [
+				var ownGuarded = [
 					for (field in layout.fields)
-						if (field.nonNull == true && ownNames.exists(field.name)) field
+						if (guards.guarded(field) && ownNames.exists(field.name)) field
 				];
-				if (ownNonNull.length == 0 && parentName != null) {
+				if (ownGuarded.length == 0 && parentName != null) {
 					guardTarget.set(name, parentName);
 					return parentName;
 				}
 				var targetName = layoutName(native, layout);
 				guardTarget.set(name, targetName);
-				guardChain.set(name, {ownNonNull: ownNonNull, parent: parentName});
+				guardChain.set(name, {ownGuarded: ownGuarded, parent: parentName});
 				return targetName;
 			}
 			for (layout in layouts)
 				if (guardOnly.exists(layout.name))
 					resolveGuard(layout.name);
+			for (name => chain in guardChain) {
+				var targetFn = guardTarget.get(name);
+				if (targetFn != null)
+					guardPrints.set(targetFn,
+						[for (field in chain.ownGuarded) field.name].join(",") + ">" + (chain.parent ?? ""));
+			}
+			guardPrints.set(native.name, [
+				for (layout in layouts)
+					guardOnly.exists(layout.name) ? guardTarget.get(layout.name) ?? "" : ""
+			].join("\n") + (checksArrays ? "\narrays" : ""));
 		}
 		var emittedGuards = new Map<String, Bool>();
 		for (layout in layouts) {
@@ -601,25 +656,33 @@ class IrObjectReflection {
 				final guardInfo = info;
 				final guardFn = targetFn;
 				emittedGuards.set(guardFn, true);
-				var messagePrefix = native.symbol == "__reflect_set_field"
-					? "Cannot set null on non-nullable field"
-					: "Cannot delete non-nullable field";
 				functions.push(derived.make(guardFn, reader -> {
 					reader.read(NATIVE, native.name);
 					reader.read(LAYOUT, layout.name);
+					reader.read(GUARDS, guardFn);
 					var inner = new IrBuilder(),
-						fieldName = inner.argument("field", Bytes);
-					for (field in guardInfo.ownNonNull) {
+						fieldName = inner.argument("field", Bytes),
+						value = isSet ? inner.argument("value", Dyn) : null;
+					for (field in guardInfo.ownGuarded) {
 						var matched = inner.createBlock(), next = inner.createBlock();
 						inner.branch(inner.call("__string_equal", [fieldName, inner.constString(field.name)], Bool),
 							matched, next);
 						inner.select(matched);
-						inner.throwValue(inner.toDyn(inner.constString('$messagePrefix "${layout.name}.${field.name}"')));
+						if (value == null)
+							throwNonNullDelete(inner, layout.name, field.name);
+						else {
+							if (field.nonNull == true)
+								guardNonNullWrite(inner, layout.name, field.name, value);
+							// The cast throws for an array of other elements, and gives an array whose storage is still open the field's.
+							if (guards.checksElements(field))
+								inner.safeCast(value, IrTypeTools.valueType(field.type));
+							inner.returnVoid();
+						}
 						inner.select(next);
 					}
 					var parentFn = guardInfo.parent;
 					if (parentFn != null)
-						inner.call(parentFn, [fieldName], Void);
+						inner.call(parentFn, value == null ? [fieldName] : [fieldName, value], Void);
 					inner.returnVoid();
 					inner.finish(guardFn, Void, Ordinary);
 				}));
@@ -677,20 +740,41 @@ class IrObjectReflection {
 		return derived.make(native.name, reader -> {
 			reader.read(NATIVE, native.name);
 			reader.read(LAYOUTS, native.name);
+			reader.read(GUARDS, native.name);
 			var builder = new IrBuilder(),
 				object = builder.argument("object", Dyn),
 				arguments = [
 					for (index in 1...native.arguments.length)
 						builder.argument('argument$index', native.arguments[index])
 				];
-			if (allGuardOnly && native.symbol == "__reflect_set_field") {
-				var checkNull = builder.createBlock(), fastFallback = builder.createBlock();
-				builder.branch(builder.equal(arguments[1], builder.constNull(Dyn)), checkNull, fastFallback);
+			// A store needs its guard only for a value that some guarded field does not take: null, or an array where one checks its
+			// elements. Goes on in a block of its own for one, and to `other` for any other value.
+			function branchGuarded(other:IrBlockId):Void {
+				var guarded = builder.createBlock(),
+					notNull = checksArrays ? builder.createBlock() : other;
+				builder.branch(builder.equal(arguments[1], builder.constNull(Dyn)), guarded, notNull);
+				if (checksArrays) {
+					builder.select(notNull);
+					builder.branch(builder.call("__std_is_of_type", [arguments[1], builder.typeValue(Array(Dyn))],
+						Bool),
+						guarded, other);
+				}
+				builder.select(guarded);
+			}
+			function callGuard(layout:ReflectedLayout):Void {
+				var targetFn = guardTarget.get(layout.name);
+				if (targetFn != null)
+					builder.call(targetFn, arguments, Void);
+			}
+			if (allGuardOnly && isSet) {
+				var fastFallback = builder.createBlock();
+				branchGuarded(fastFallback);
+				var guarded = builder.currentBlock();
 				builder.select(fastFallback);
 				builder.returnValue(builder.call(fallback, [object].concat(arguments), native.result));
-				builder.select(checkNull);
+				builder.select(guarded);
 			}
-			var splitGuardDispatch = !allGuardOnly && native.symbol == "__reflect_set_field"
+			var splitGuardDispatch = !allGuardOnly && isSet
 				&& guardOnly.iterator().hasNext();
 			var specialLayouts:Array<ReflectedLayout> = [], guardLayouts:Array<ReflectedLayout> = [];
 			if (splitGuardDispatch) {
@@ -718,30 +802,20 @@ class IrObjectReflection {
 					(layout,
 					typed) -> builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
 					native.result)));
-				// Check null once for all guard-only layouts instead of repeating the branch in every dispatch arm.
-				var checkNull = builder.createBlock();
-				builder.branch(builder.equal(arguments[1], builder.constNull(Dyn)), checkNull, sharedFallback());
-				builder.select(checkNull);
+				// Test the value once for all guard-only layouts instead of repeating the branch in every dispatch arm.
+				branchGuarded(sharedFallback());
 				var guardDispatch = resolvedClassIds == null ? null : dispatchOf(guardLayouts, resolvedClassIds,
 					objects, byObjectName);
 				forEachLayout(builder, object, guardLayouts, guardDispatch, (layout, _) -> {
-					var targetFn = guardTarget.get(layout.name);
-					if (targetFn != null)
-						builder.call(targetFn, [arguments[0]], Void);
+					callGuard(layout);
 					builder.jump(sharedFallback());
 				}, _ -> false);
 			} else {
 				forEachLayout(builder, object, layouts, dispatch, (layout, typed) -> {
 					if (guardOnly.exists(layout.name)) {
-						var targetFn = guardTarget.get(layout.name);
-						if (targetFn != null) {
-							if (!allGuardOnly && native.symbol == "__reflect_set_field") {
-								var check = builder.createBlock(), skip = sharedFallback();
-								builder.branch(builder.equal(arguments[1], builder.constNull(Dyn)), check, skip);
-								builder.select(check);
-							}
-							builder.call(targetFn, [arguments[0]], Void);
-						}
+						if (!allGuardOnly && isSet)
+							branchGuarded(sharedFallback());
+						callGuard(layout);
 						builder.jump(sharedFallback());
 					} else
 						builder.returnValue(builder.call(layoutName(native, layout), [typed].concat(arguments),
@@ -908,7 +982,7 @@ class IrObjectReflection {
 		forEachField(builder, arguments[0], layout, field -> {
 			guardObservableWrite(builder, layout, typed, field.name);
 			if (field.nonNull == true) {
-				builder.throwValue(builder.toDyn(builder.constString('Cannot delete non-nullable field "${layout.name}.${field.name}"')));
+				throwNonNullDelete(builder, layout.name, field.name);
 			} else {
 				writeField(builder, layout, logicalObject(builder, layout, typed), field,
 					IrInstructions.zero(builder, field.type));
@@ -917,6 +991,9 @@ class IrObjectReflection {
 		});
 		builder.returnValue(builder.constBool(false));
 	}
+
+	static function throwNonNullDelete(builder:IrBuilder, owner:String, field:String):Void
+		builder.throwValue(builder.toDyn(builder.constString('Cannot delete non-nullable field "$owner.$field"')));
 
 	static function guardNonNullWrite(builder:IrBuilder, owner:String, field:String, value:IrValue):Void {
 		var allowed = builder.createBlock(), denied = builder.createBlock();

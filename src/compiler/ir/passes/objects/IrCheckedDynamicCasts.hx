@@ -289,8 +289,9 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				} : null;
 			case RawPtr:
 				{checked: type, name: StdlibNames.RAW_BYTES, allowNull: true};
+			// Null passes, as for every reference: what may not hold it is guarded where it is stored (`IrObjectReflection`).
 			case Function(_, _) if (checkFunctionCasts):
-				{checked: type, name: IrTypeIdentity.text(type), allowNull: false};
+				{checked: type, name: IrTypeIdentity.text(type), allowNull: true};
 			case Nullable(inner = Function(_, _)) if (checkFunctionCasts):
 				{checked: inner, name: IrTypeIdentity.text(inner), allowNull: true};
 			case Virtual(nameSym): var name = nameSym.name();

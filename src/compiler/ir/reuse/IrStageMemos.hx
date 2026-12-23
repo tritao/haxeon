@@ -2023,7 +2023,9 @@ typedef IrObjectReflectionCache = {
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final reflectableIn:Array<String>;
-	final tableDispatch:Bool;
+	/** The target the helpers were made for (`TargetProfile.key`). */
+	final profile:String;
+
 	/** The class ids the dispatchers searched (`IrObjectReflection.generate`), or null when they tested each layout. */
 	final classIds:Null<compiler.ir.Ir.IrClassIdState>;
 	final reachedIn:Null<compiler.core.Symbol.SymbolMap<Bool>>;

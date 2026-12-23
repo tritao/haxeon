@@ -21,6 +21,12 @@ class IrDerivedHelpers extends IrFunctionPass {
 	/** The text of the declaration of `kind` (the stage's numbering) and `key`, which the stage sets before it makes a helper. */
 	public var print:(kind:Int, key:String) -> String = (_, _) -> "";
 
+	/**
+	 * What each helper made goes through, for a stage that runs after the target lowering: its helpers are generated IR too, whose
+	 * target rules (`IrTargetLowering.lowerFunction`) no later stage applies. It reads nothing but the build's profile.
+	 */
+	public var lower:Null<IrFunction->IrFunction> = null;
+
 	/** Helpers for `stage`; in a session with `stageMemos`, frozen past the encode point. */
 	public function new(stage:String, ?stageMemos:IrStageMemos, ?builder:IrBodyBuilder) {
 		this.stage = stage;
@@ -40,7 +46,10 @@ class IrDerivedHelpers extends IrFunctionPass {
 	 */
 	public function make(name:String, make:IrFactReader->IrFunction, ?input:Int):IrFunction
 		return IrFunctionStages.derived(stage, name, this, input ?? IrFunctionStages.FROM_NAME, stageMemos, builder,
-			make);
+			reader -> {
+				var made = make(reader), lowering = lower;
+				lowering == null ? made : lowering(made);
+			});
 
 	override public function fact(kind:Int, key:String):Int {
 		var known = stageMemos;

@@ -330,6 +330,7 @@ class TestCatalog {
 		"PrimitiveMapEffectsMain",
 		"FieldAssignmentContextMain",
 		"DynamicStoreValueMain",
+		"DynamicFieldStoreMain",
 		"NullArrayContextMain",
 		"DiagnosticLocationMain",
 		"MissingImportMain",
