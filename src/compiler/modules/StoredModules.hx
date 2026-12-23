@@ -68,6 +68,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	var restoredRecords = 0;
 
+	/** Whether this session took any module from the loaded store. */
+	public function restoredAny():Bool
+		return restoredRecords > 0;
+
 	/** "restored of loaded", or null for a session no store started. */
 	public function restoredReport():Null<String>
 		return loadedRecords == 0 ? null : restoredRecords + " of " + loadedRecords;
@@ -204,7 +208,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		function inUnit(name:String):Bool
 			return subset.exists(name);
 		return state.queries.snapshot(storeIdentity, [
-			state.declarationFacts.snapshotModules(inUnit),
+			state.declarationFacts.snapshotModules(inUnit, state.purity.stored),
+			state.purity.stored.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotValidation(inUnit),
 			{kind: state.loweringFacts.openness},
@@ -426,6 +431,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			return null;
 		// The module's static extension key, which `restore` reads.
 		input.text();
+		input.enterSection();
 		var outline = ModuleOutline.read(input);
 		return outline == null ? null : new StoredOutline(outline, StoredParse.read(input));
 	}
@@ -514,7 +520,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (contentHash == module.source.contentHash() && secondContentHash == module.source.secondContentHash()
 				&& length == module.source.bytes.length)
 				try {
-					var read = readModule(input, fileOf, staticExtensionKey);
+					var read = readModule(input, fileOf, staticExtensionKey, module.outline);
 					// The units also read the files `@:embed` read, which the source hash does not cover.
 					if (!read.parse.embeddedChanged())
 						stored = read;
@@ -524,7 +530,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					// records read. Specializations additionally validate their declaration span. Facts still govern reuse.
 					var helpers:Array<RestoredUnit> = [];
 					try {
-						ModuleOutline.read(input);
+						input.skipSection(); // the outline
 						StoredParse.read(input);
 						input.text(); // canonical scope
 						readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
@@ -612,6 +618,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		record.bodyReferences = stored.bodyReferences;
 		record.structures = stored.structures;
 		module.typingWarnings = stored.typingWarnings;
+		module.parseWarnings = stored.parseWarnings;
 	}
 
 	/** Structural equality on persisted source-declaration headers (forwards to `StoredModuleCodec.sameModuleDeclarations`). */
@@ -631,7 +638,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
 		output.text(state.staticExtensionKey());
+		// In a section of its own: the module graph reads it, and what restores the module then steps over it.
+		var outlineStart = output.beginSection();
 		ModuleOutline.write(output, state.outline);
+		output.endSection(outlineStart);
 		StoredParse.write(output, state);
 		output.text(state.canonicalScope());
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
@@ -721,6 +731,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.text(key);
 			writer.diagnostics(state.typingWarnings.get(key));
 		}
+		writer.diagnostics(state.parseWarnings);
 		var referencing = [for (key in bodyReferences.keys()) key];
 		referencing.sort(Reflect.compare);
 		output.count(referencing.length);
@@ -795,6 +806,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					output.count(3);
 					writer.span(use.span);
 					output.text(use.operation);
+				case TypedefMutated(mutation):
+					output.count(4);
+					writer.span(mutation.span);
+					output.text(mutation.typeName);
+					output.text(mutation.field);
 			}
 	}
 
@@ -811,6 +827,9 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				case 1: NonExceptionThrown({span: span, thrown: input.text(), unit: unit});
 				case 2: TrailingValue({span: span, arrowAgrees: input.flag(), unit: unit});
 				case 3: IntegerText({span: span, operation: input.text(), unit: unit});
+				case 4:
+					var typeName = input.text();
+					TypedefMutated({span: span, typeName: typeName, field: input.text(), unit: unit});
 				case _: throw new compiler.core.InternalError("invalid lint fact in a module record");
 			}
 		}];
@@ -852,10 +871,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	/** The module's record; `outline` when the build already has it, else read from the record. */
 	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
-			staticExtensionKey:String):RestoredModule {
+			staticExtensionKey:String, outline:Null<ModuleOutline>):RestoredModule {
+		if (outline != null)
+			input.skipSection();
+		else {
+			input.enterSection();
+			outline = ModuleOutline.read(input);
+		}
 		var reader = new ModuleRecordReader(input, fileOf),
-			outline = ModuleOutline.read(input),
 			parse = StoredParse.read(input),
 			canonicalScope = input.text();
 		var units:Array<RestoredUnit> = [];
@@ -879,6 +904,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var key = input.text();
 			typingWarnings.set(key, reader.diagnostics() ?? []);
 		}
+		var parseWarnings = reader.diagnostics() ?? [];
 		var bodyReferences:Map<String, StoredReferences> = [];
 		for (_ in 0...input.count()) {
 			var key = input.text(), values = reader.texts(), typesStart = input.count();
@@ -919,7 +945,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			anchorKeys.push(input.text());
 		}
 		return new RestoredModule(outline, parse, moduleDeclarations, canonicalScope, staticExtensionKey, units,
-			inferredSignatures, declarationTypeDigests, typingWarnings, bodyReferences, structures, anchorStarts,
+			inferredSignatures, declarationTypeDigests, typingWarnings, parseWarnings, bodyReferences, structures,
+			anchorStarts,
 			anchorEnds, anchorKeys);
 	}
 }
@@ -1026,6 +1053,7 @@ private class RestoredModule {
 	public final inferredSignatures:Map<String, InferredSignature>;
 	public final declarationTypeDigests:Map<String, String>;
 	public final typingWarnings:Map<String, Array<Diagnostic>>;
+	public final parseWarnings:Array<Diagnostic>;
 	public final bodyReferences:Map<String, StoredReferences>;
 	public final structures:Null<ModuleStructures>;
 	public final anchorStarts:Array<Int>;
@@ -1036,6 +1064,7 @@ private class RestoredModule {
 			canonicalScope:String, staticExtensionKey:String, units:Array<RestoredUnit>,
 			inferredSignatures:Map<String, InferredSignature>,
 			declarationTypeDigests:Map<String, String>, typingWarnings:Map<String, Array<Diagnostic>>,
+			parseWarnings:Array<Diagnostic>,
 			bodyReferences:Map<String, StoredReferences>, structures:Null<ModuleStructures>,
 			anchorStarts:Array<Int>, anchorEnds:Array<Int>, anchorKeys:Array<String>) {
 		this.outline = outline;
@@ -1047,6 +1076,7 @@ private class RestoredModule {
 		this.inferredSignatures = inferredSignatures;
 		this.declarationTypeDigests = declarationTypeDigests;
 		this.typingWarnings = typingWarnings;
+		this.parseWarnings = parseWarnings;
 		this.bodyReferences = bodyReferences;
 		this.structures = structures;
 		this.anchorStarts = anchorStarts;

@@ -10,7 +10,7 @@ function value():Int { // @formatter:off: the debugger test addresses this file 
 		throw "patched-probe";
 	} catch (error:Int) {
 		result = 0;
-	} catch (error:String) {
+	} catch (error:std.Exception) {
 		result = result + 0;
 	}
 	return result;

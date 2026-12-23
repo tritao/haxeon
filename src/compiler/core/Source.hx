@@ -176,10 +176,16 @@ class SourceFile {
 		}
 		if (anchorsDeclared)
 			return;
-		var order = [for (index in 0...starts.length) index];
-		// A total order: of two declarations with one range, the one kept must not depend on the sort.
-		order.sort((a, b) -> starts[a] != starts[b] ? starts[a] - starts[b] : ends[a] != ends[b] ? ends[b]
-			- ends[a] : Reflect.compare(keys[a], keys[b]));
+		var order = [for (index in 0...starts.length) index], ordered = true;
+		for (index in 1...starts.length)
+			if (starts[index] <= starts[index - 1]) {
+				ordered = false;
+				break;
+			}
+		// A total order: of two declarations with one range, the one kept must not depend on the sort. A store gives them in order.
+		if (!ordered)
+			order.sort((a, b) -> starts[a] != starts[b] ? starts[a] - starts[b] : ends[a] != ends[b] ? ends[b]
+				- ends[a] : Reflect.compare(keys[a], keys[b]));
 		var indices:Map<Int, Int> = [],
 			kept:Array<Int> = [],
 			keptEnds:Array<Int> = [],
@@ -253,6 +259,10 @@ class SourceFile {
 			keys: [for (i in 0...count) SourceAnchor.at(anchorIds[i]).key]
 		};
 	}
+
+	/** How many member declarations the file has (`anchorId` and the others take an index below it). */
+	public function anchorCount():Int
+		return origin.anchorIds.length;
 
 	/** The anchor id of declaration `index`. */
 	public function anchorId(index:Int):Int {

@@ -5,6 +5,7 @@ import compiler.query.QueryErrors.QueryCycle;
 import compiler.query.QueryErrors.QueryReuseMismatch;
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.query.QueryStoreFormat.QueryStoreFormat;
 
 typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, Int) -> V;
 
@@ -52,6 +53,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	var given = 0;
 	var free:Array<Int> = [];
+
+	/** What the store's last segment lacks of the slots' keys (`writeKeys`). */
+	final storedKeys = new StoredKeys();
 
 	// The memos, by slot, besides `verifiedAt` and `changes`: the value, the revision it was computed at, and where in `pool` what
 	// its computation read starts (0 for nothing).
@@ -199,9 +203,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return false;
 	}
 
+	override function keysFollowEarlierSegments():Bool
+		return true;
+
 	/**
-	 * Writes the key of every slot that holds a memo, so that a read of it in this segment or a later one can be found again, and
-	 * the memos computed after revision `since`, with their values. Dense key tables and uniform revisions/empty reads are packed
+	 * Writes the key of every slot, as what changed since the last segment when there is one, so that a read of a slot in this
+	 * segment or a later one can be found again, and the memos computed after revision `since`, with their values. Dense key tables and uniform revisions/empty reads are packed
 	 * into a single tag word per memo.
 	 */
 	override function save(output:compiler.query.QueryStore.QueryStoreWriter, since:Int):Void
@@ -216,34 +223,12 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
 		if (identity == null || codec == null && fingerprint == null)
 			return;
-		var allPresent = include == null;
-		if (allPresent) {
-			for (slot in 0...given)
-				if (keys[slot] < 0 || verifiedAt[slot] == 0) {
-					allPresent = false;
-					break;
-				}
-		}
-		output.int(allPresent ? ~given : given);
+		writeKeys(output, identity, since != 0, include);
 		var written = [];
-		if (allPresent) {
-			for (slot in 0...given) {
-				identity.write(keys[slot], output);
-				if (computedAt[slot] > since)
-					written.push(slot);
-			}
-		} else {
-			for (slot in 0...given) {
-				var key = keys[slot];
-				if (key < 0 || verifiedAt[slot] == 0 || (include != null && !include(key)))
-					output.int(0);
-				else {
-					output.int(1);
-					identity.write(key, output);
-					if (computedAt[slot] > since)
-						written.push(slot);
-				}
-			}
+		for (slot in 0...given) {
+			var key = keys[slot];
+			if (key >= 0 && verifiedAt[slot] != 0 && computedAt[slot] > since && (include == null || include(key)))
+				written.push(slot);
 		}
 		output.int(written.length);
 		if (written.length == 0)
@@ -325,6 +310,38 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		}
 	}
 
+	/**
+	 * Writes which key each slot holds: all of them, or, for a `delta`, those that changed since the last segment, whose table a load
+	 * has when it reads this one. With `include`, the keys it leaves out are written as slots without one.
+	 */
+	function writeKeys(output:compiler.query.QueryStore.QueryStoreWriter,
+			identity:compiler.query.QueryStore.QueryKeyIdentity, delta:Bool, include:Null<Int->Bool>):Void {
+		if (delta && storedKeys.writeChanges(output, given, slot -> writeKey(output, identity, slot, include)))
+			return;
+		var dense = include == null && free.length == 0;
+		output.int(dense ? QueryStoreFormat.KEYS_DENSE : QueryStoreFormat.KEYS_SPARSE);
+		output.int(given);
+		for (slot in 0...given)
+			if (dense)
+				identity.write(keys[slot], output);
+			else
+				writeKey(output, identity, slot, include);
+		if (include == null)
+			storedKeys.wrote(given);
+	}
+
+	/** Writes the key `slot` holds, or that it holds none `include` takes. */
+	function writeKey(output:compiler.query.QueryStore.QueryStoreWriter,
+			identity:compiler.query.QueryStore.QueryKeyIdentity, slot:Int, include:Null<Int->Bool>):Void {
+		var key = keys[slot];
+		if (key < 0 || include != null && !include(key))
+			output.int(0);
+		else {
+			output.int(1);
+			identity.write(key, output);
+		}
+	}
+
 	inline function writeMemoHeader(output:compiler.query.QueryStore.QueryStoreWriter, slot:Int, previousSlot:Int,
 			commonVerified:Int, commonChanged:Int, commonComputed:Int):Int {
 		var nextSlot = slot == previousSlot + 1,
@@ -354,8 +371,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/**
-	 * By the slot the segment being loaded held, the slot its key has in this process; -1 for none. A loaded key takes a slot of
-	 * this process (`slotFor`): its readers recorded the segment's slot, which `loadedRead` turns into it.
+	 * By the slot the segment being loaded held, the slot its key has in this process; -1 for none. The first segment's keys take the
+	 * slots they had, so the next segment this process writes has few to name; a key of a later one takes a slot of this process. Its
+	 * readers recorded the segment's slot, which `loadedRead` turns into it.
 	 */
 	var loadedSlotOf:Array<Int> = [];
 
@@ -363,74 +381,61 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
-		var rawCount = input.int(), allPresent = rawCount < 0, count = allPresent ? ~rawCount : rawCount;
-		if (count < 0 || count > QueryRead.KEY_MASK + 1)
+		var form = input.int(), count = input.int();
+		if (form < QueryStoreFormat.KEYS_DENSE || form > QueryStoreFormat.KEYS_CHANGED || count < 0
+			|| count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
-		var names = identity.names;
-		loadedSlotOf = [];
-		if (count > 0) {
-			loadedSlotOf.resize(count);
-			// A delta lists the whole key table again. Reserve for that table once and let
-			// rawSlotFor grow the columns if earlier segments retained other keys too.
-			if (count > keys.length)
-				grow(count);
-			var hintFn = names != null ? names.maxKeyHint : null;
-			var hint = hintFn != null ? hintFn() : count;
-			var targetSlots = hint > count ? hint : count;
-			if (slots.length < targetSlots)
-				QueryRead.extend(slots, targetSlots);
-		}
-		var slots = this.slots, keys = this.keys, loadedSlotOf = this.loadedSlotOf;
-		var noFree = free.length == 0;
-		if (allPresent) {
-			if (names != null) {
-				if (count > 0) {
-					input.readNamedBatch(names, count, loadedSlotOf);
-					for (i in 0...count) {
-						var key = loadedSlotOf[i];
-						if (key < 0)
-							loadedSlotOf[i] = -1;
-						else if (noFree && given < keys.length && key < slots.length && slots[key] == 0) {
-							var slot = given++;
-							keys[slot] = key;
-							slots[key] = slot + 1;
-							loadedSlotOf[i] = slot;
-						} else {
-							loadedSlotOf[i] = rawSlotFor(key);
-							slots = this.slots;
-							noFree = free.length == 0;
-						}
-					}
-				}
-			} else {
-				for (i in 0...count) {
-					var key = identity.read(input);
-					if (key < 0)
-						loadedSlotOf[i] = -1;
-					else if (noFree && given < keys.length && key < slots.length && slots[key] == 0) {
-						var slot = given++;
-						keys[slot] = key;
-						slots[key] = slot + 1;
-						loadedSlotOf[i] = slot;
-					} else {
-						loadedSlotOf[i] = rawSlotFor(key);
-						slots = this.slots;
-						noFree = free.length == 0;
-					}
-				}
-			}
-		} else {
-			var pages = names != null ? input.resolvePages(names) : null;
+		if (form == QueryStoreFormat.KEYS_CHANGED)
+			loadedSlotOf = StoredKeys.readChanges(input, loadedSlotOf, count, () -> {
+				var key = identity.read(input);
+				key < 0 ? -1 : rawSlotFor(key);
+			});
+		else
+			loadAllKeys(input, identity, count, form == QueryStoreFormat.KEYS_DENSE);
+		loadedMemosAt = input.tell();
+	}
+
+	function loadAllKeys(input:compiler.query.QueryStore.QueryStoreReader,
+			identity:compiler.query.QueryStore.QueryKeyIdentity, count:Int, dense:Bool):Void {
+		var names = identity.names, first = given == 0 && free.length == 0, loadedSlotOf:Array<Int> = [];
+		loadedSlotOf.resize(count);
+		this.loadedSlotOf = loadedSlotOf;
+		if (count == 0)
+			return;
+		if (count > keys.length)
+			grow(count);
+		var hintFn = names != null ? names.maxKeyHint : null, hint = hintFn != null ? hintFn() : count;
+		var targetSlots = hint > count ? hint : count;
+		if (slots.length < targetSlots)
+			QueryRead.extend(slots, targetSlots);
+		// The keys are read into the list first, then replaced by their slots.
+		if (dense && names != null)
+			input.readNamedBatch(names, count, loadedSlotOf);
+		else
+			for (i in 0...count)
+				loadedSlotOf[i] = dense || input.int() != 0 ? identity.read(input) : -1;
+		if (!first) {
 			for (i in 0...count) {
-				if (input.int() == 0) {
-					loadedSlotOf[i] = -1;
-					continue;
-				}
-				var key = names != null && pages != null ? input.namedWithPages(names, pages) : identity.read(input);
+				var key = loadedSlotOf[i];
 				loadedSlotOf[i] = key < 0 ? -1 : rawSlotFor(key);
 			}
+			return;
 		}
-		loadedMemosAt = input.tell();
+		given = count;
+		for (i in 0...count) {
+			var key = loadedSlotOf[i];
+			if (key >= slots.length)
+				QueryRead.extend(slots, key + 1 + (key >> 1));
+			if (key >= 0 && slots[key] == 0) {
+				keys[i] = key;
+				slots[key] = i + 1;
+				loadedSlotOf[i] = i;
+			} else {
+				loadedSlotOf[i] = key < 0 ? -1 : slots[key] - 1;
+				keys[i] = -1;
+				free.push(i);
+			}
+		}
 	}
 
 	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
@@ -541,6 +546,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		for (slot in 0...given)
 			if (keys[slot] >= 0 && verifiedAt[slot] == 0)
 				drop(slot);
+		storedKeys.follow(loadedSlotOf, keys, given);
 		if (garbage > pool.length >> 1)
 			compact();
 	}
@@ -593,6 +599,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		if (free.length > 0) {
 			slot = free[free.length - 1];
 			free.resize(free.length - 1);
+			storedKeys.note(slot);
 		} else {
 			slot = given++;
 			if (slot >= keys.length)
@@ -930,6 +937,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		keys = [];
 		given = 0;
 		free = [];
+		storedKeys.forget();
 		values = [];
 		lazyReaders = [];
 		lazyOffsets = [];
@@ -1048,6 +1056,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		slots[keys[slot]] = 0;
 		keys[slot] = -1;
 		free.push(slot);
+		storedKeys.note(slot);
 	}
 
 	inline function forgetReads(slot:Int):Void {

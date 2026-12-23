@@ -1,0 +1,86 @@
+package compiler.ir.codec;
+
+import compiler.query.WideDigest;
+import haxe.io.Bytes;
+import haxe.io.BytesOutput;
+import haxe.io.Encoding;
+
+/**
+ * An output for the IR's codecs that digests what they write and keeps none of it: two values whose encodings have the same digest
+ * are taken to be the same, whatever the codec writes of them. Used again after `reset`, it allocates nothing.
+ */
+class DigestOutput extends BytesOutput {
+	final digest = new WideDigest();
+
+	/** The bytes written since the last whole word, and how many bits they fill. */
+	var word = 0;
+
+	var filled = 0;
+
+	public function new() {
+		super();
+		bigEndian = false;
+	}
+
+	/** Starts another value. */
+	public function reset():Void {
+		digest.reset();
+		word = 0;
+		filled = 0;
+	}
+
+	override public function writeByte(value:Int):Void {
+		word |= (value & 0xFF) << filled;
+		filled += 8;
+		if (filled == 32) {
+			digest.int(word);
+			word = 0;
+			filled = 0;
+		}
+	}
+
+	override public function writeInt32(value:Int):Void {
+		if (filled == 0) {
+			digest.int(value);
+			return;
+		}
+		writeByte(value);
+		writeByte(value >>> 8);
+		writeByte(value >>> 16);
+		writeByte(value >>> 24);
+	}
+
+	override public function writeBytes(bytes:Bytes, position:Int, length:Int):Int {
+		for (index in position...position + length)
+			writeByte(bytes.get(index));
+		return length;
+	}
+
+	override public function writeString(value:String, ?encoding:Encoding):Void {
+		var bytes = Bytes.ofString(value, encoding);
+		writeBytes(bytes, 0, bytes.length);
+	}
+
+	/** A text, with its length first. */
+	public function text(value:String):Void {
+		endWord();
+		digest.string(value);
+	}
+
+	/** Ends the value, giving its digest, which holds until the next `reset`. */
+	public function finish():WideDigest {
+		endWord();
+		digest.finish();
+		return digest;
+	}
+
+	/** Pads the word under way, with how much of it was written, so what follows cannot run into it. */
+	function endWord():Void {
+		digest.int(filled);
+		if (filled > 0) {
+			digest.int(word);
+			word = 0;
+			filled = 0;
+		}
+	}
+}

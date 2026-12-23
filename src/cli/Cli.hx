@@ -187,8 +187,9 @@ class Cli {
 		return StringTools.startsWith(normalized, base + "/") ? normalized.substr(base.length + 1) : normalized;
 	}
 
-	public static function discoverProject(manifestPath:String, ?target:Target):ResolvedProject
-		return ProjectDiscovery.resolve(manifestPath, target);
+	public static function discoverProject(manifestPath:String, ?target:Target,
+			requireNativeInputs:Bool = true):ResolvedProject
+		return ProjectDiscovery.resolve(manifestPath, target, false, null, requireNativeInputs);
 
 	public static function lockfilePath(manifestPath:String):String
 		return ProjectDiscovery.lockfilePath(manifestPath);

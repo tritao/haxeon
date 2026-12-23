@@ -302,6 +302,16 @@ class SourceAnchors {
 		return file == null ? 0 : file.contentHash();
 	}
 
+	/** The declarations of the build's text of the file at `path`, in order of start: what the anchors in it count from. */
+	public function declarations(path:String):Array<{key:String, offset:Int, line:Int}> {
+		var file = files.get(path);
+		return file == null ? [] : [for (index in 0...file.anchorCount()) {
+			key: SourceAnchor.at(file.anchorId(index)).key,
+			offset: file.anchorOffset(index),
+			line: file.anchorLine(index)
+		}];
+	}
+
 	/**
 	 * Whether an anchor is placed in the build's text of its file: false for one placed in an older text (`SourceAnchorHistory`),
 	 * and for one whose file has no text.

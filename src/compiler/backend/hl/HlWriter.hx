@@ -22,14 +22,6 @@ typedef HlOpcodeSourceSpanGroup = {
 	final body:HlBody;
 }
 
-/** A file of a module section's opcode spans (`HlWriter.spanFile`): the text of it they place code in, and that text's hash if older. */
-private typedef HlSpanFile = {
-	final key:String;
-	final path:String;
-	final text:Int;
-	final hash:Int;
-}
-
 /** A debug section's header flags and payload as a module stores them. */
 private typedef HlStoredSection = {
 	final flags:Int;
@@ -42,15 +34,6 @@ class HlWriter {
 	public static inline final FUNCTION_IDENTITIES = 1;
 	public static inline final OPCODE_SOURCE_SPANS = 2;
 	public static inline final SOURCE_SNAPSHOTS = 3;
-
-	/** In a module section's spans, a file's text is the one the module was built from, whose hash its snapshot has. */
-	public static inline final SPAN_CURRENT_TEXT = 0;
-
-	/** An older text, whose hash follows: that of code a live module keeps after an edit removed its declaration. */
-	public static inline final SPAN_OLDER_TEXT = 1;
-
-	/** No text: the code is of text the compiler wrote, or of a file whose text the build does not have. */
-	public static inline final SPAN_NO_TEXT = 2;
 
 	/** The lifetime groups of types (docs/adr/0037): a placement hint the VM reads at load, which other readers skip. */
 	public static inline final LIFETIME_GROUPS = 4;
@@ -69,7 +52,7 @@ class HlWriter {
 	/** Where the module's debug locations count from (`HlCode.sources`). */
 	var sources:SourceAnchors = EMPTY_SOURCES;
 
-	/** By anchor id, the index of its file in `debugFiles` once looked up, else -1. */
+	/** By anchor id, the index of its file in `debugFiles` once looked up, else -1; in a module section, the index of the anchor. */
 	var anchorFiles:Array<Int> = [];
 
 	var functionScratch:Null<HlFunctionScratch>;
@@ -436,23 +419,80 @@ class HlWriter {
 			sources:SourceAnchors):SegmentedBytes {
 		var writer = new HlWriter();
 		writer.sources = sources;
-		writer.writeOpcodeSourceSpanGroups(groups, false);
+		writer.writeOpcodeSourceSpanGroups(groups);
 		return writer.output.finish();
 	}
 
-	/**
-	 * Writes what `encodeOpcodeSourceSpanGroups` encodes, for locations whose anchors are of this writer's `sources`. A writer kept
-	 * for the payloads it writes one after the other grows its buffers once.
-	 *
-	 * With `textByFile`, a module section's encoding (version 3): the table of files says which text of each file its mappings
-	 * place code in, and a mapping names its file alone. The file's current text is not named by its hash, which the module's
-	 * snapshots have, so an edit that leaves the section's code where it was leaves its bytes too.
-	 */
-	public function writeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>, textByFile:Bool):Void {
-		var files:Array<HlSpanFile> = [],
+	/** Writes what `encodeOpcodeSourceSpanGroups` encodes, for locations whose anchors are of this writer's `sources`. */
+	function writeOpcodeSourceSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>):Void {
+		var files:Array<String> = [],
 			fileIndices:Map<String, Int> = [],
-			rising = true;
-		var previousAnchor = -1, previousGenerated = false;
+			previousAnchor = -1;
+		for (group in groups)
+			for (location in group.locations)
+				if (location.anchor != previousAnchor) {
+					previousAnchor = location.anchor;
+					var file = sources.path(previousAnchor);
+					if (!fileIndices.exists(file)) {
+						if (file == "")
+							throw new InternalError("Invalid HLB opcode source span");
+						fileIndices.set(file, files.length);
+						files.push(file);
+					}
+				}
+		var ordered = orderedSpanGroups(groups);
+		writeUnsignedIndex(files.length);
+		for (file in files)
+			writeSizedString(file);
+		writeUnsignedIndex(ordered.length);
+		for (group in ordered) {
+			var positions = startSpanGroup(group), fileIndex = -1, offset = 0, line = 0, hash = 0;
+			previousAnchor = -1;
+			for (index in 0...group.locations.length) {
+				if (positions[index + 1] == positions[index])
+					continue;
+				var location = group.locations[index];
+				if (location.anchor != previousAnchor) {
+					previousAnchor = location.anchor;
+					fileIndex = cast fileIndices.get(sources.path(previousAnchor));
+					offset = sources.offset(previousAnchor);
+					line = sources.line(previousAnchor);
+					hash = sources.hash(previousAnchor);
+				}
+				writeUnsignedIndex(positions[index]);
+				writeUnsignedIndex(fileIndex);
+				writeSpanPlace(location, offset, line);
+				output.writeInt32(location.generatedText ? 0 : hash);
+				writeUnsignedIndex(location.flags);
+			}
+		}
+	}
+
+	/**
+	 * A module section's opcode spans (version 4): as a dense module's, but each names its anchor by the section's index
+	 * (`anchorFiles`) in place of a file and the hash of its text, and its offsets and lines count from the anchor's. The lowest
+	 * bit of the flags says that the text is the compiler's, of which no snapshot is carried (`HlDebugLocation.generatedText`).
+	 */
+	public function writeAnchoredSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>):Void {
+		var ordered = orderedSpanGroups(groups);
+		writeUnsignedIndex(ordered.length);
+		for (group in ordered) {
+			var positions = startSpanGroup(group);
+			for (index in 0...group.locations.length) {
+				if (positions[index + 1] == positions[index])
+					continue;
+				var location = group.locations[index];
+				writeUnsignedIndex(positions[index]);
+				writeUnsignedIndex(anchorFiles[location.anchor]);
+				writeSpanPlace(location, 0, 0);
+				writeUnsignedIndex(location.flags << 1 | (location.generatedText ? 1 : 0));
+			}
+		}
+	}
+
+	/** `groups`, checked, by rising function index: lowering and a section's encoder give them so, and only another order is sorted. */
+	static function orderedSpanGroups(groups:Array<HlOpcodeSourceSpanGroup>):Array<HlOpcodeSourceSpanGroup> {
+		var rising = true;
 		for (position in 0...groups.length) {
 			var group = groups[position];
 			if (group.index < 0)
@@ -471,96 +511,35 @@ class HlWriter {
 					|| location.flags < 0
 					|| !validRange)
 					throw new InternalError("Invalid HLB opcode source span");
-				if (location.anchor != previousAnchor || textByFile && location.generatedText != previousGenerated) {
-					previousAnchor = location.anchor;
-					previousGenerated = location.generatedText;
-					var file = spanFile(previousAnchor, previousGenerated, textByFile);
-					if (!fileIndices.exists(file.key)) {
-						if (file.path == "")
-							throw new InternalError("Invalid HLB opcode source span");
-						fileIndices.set(file.key, files.length);
-						files.push(file);
-					}
-				}
 			}
 		}
-		// Lowering and a section's encoder give the groups by rising function index: only another order is sorted.
-		var ordered = groups;
-		if (!rising) {
-			ordered = groups.copy();
-			ordered.sort((left, right) -> left.index - right.index);
-			for (position in 1...ordered.length)
-				if (ordered[position].index == ordered[position - 1].index)
-					throw new InternalError("Invalid HLB opcode source-span function");
-		}
-		writeUnsignedIndex(files.length);
-		for (file in files) {
-			writeSizedString(file.path);
-			if (textByFile) {
-				writeUnsignedIndex(file.text);
-				if (file.text == SPAN_OLDER_TEXT)
-					output.writeInt32(file.hash);
-			}
-		}
-		writeUnsignedIndex(ordered.length);
-		for (group in ordered)
-			writeSpanGroup(group, fileIndices, textByFile);
+		if (rising)
+			return groups;
+		var ordered = groups.copy();
+		ordered.sort((left, right) -> left.index - right.index);
+		for (position in 1...ordered.length)
+			if (ordered[position].index == ordered[position - 1].index)
+				throw new InternalError("Invalid HLB opcode source-span function");
+		return ordered;
 	}
 
-	/** The row of the table of files that code counted from `anchor` names. */
-	function spanFile(anchor:Int, generated:Bool, textByFile:Bool):HlSpanFile {
-		var path = sources.path(anchor);
-		if (!textByFile || !generated && sources.inCurrentText(anchor))
-			return {
-				key: path,
-				path: path,
-				text: SPAN_CURRENT_TEXT,
-				hash: 0
-			};
-		var hash = generated ? 0 : sources.hash(anchor);
-		return {
-			key: path + "\n" + hash,
-			path: path,
-			text: hash == 0 ? SPAN_NO_TEXT : SPAN_OLDER_TEXT,
-			hash: hash
-		};
-	}
-
-	function writeSpanGroup(group:HlOpcodeSourceSpanGroup, fileIndices:Map<String, Int>, textByFile:Bool):Void {
+	/** Writes a group's function and opcode count; returns the position of each of its instructions. */
+	function startSpanGroup(group:HlOpcodeSourceSpanGroup):Array<Int> {
 		var positions = scratch().positions;
 		layoutBodyInto(group.body, positions, scratch().labelIndices, scratch().loopHeads);
 		writeUnsignedIndex(group.index);
 		writeUnsignedIndex(positions[group.body.length]);
-		var previousAnchor = -1,
-			previousFileIndex = -1,
-			offset = 0,
-			line = 0,
-			hash = 0,
-			previousGenerated = false;
-		for (index in 0...group.locations.length) {
-			if (positions[index + 1] == positions[index])
-				continue;
-			var location = group.locations[index];
-			writeUnsignedIndex(positions[index]);
-			if (location.anchor != previousAnchor || textByFile && location.generatedText != previousGenerated) {
-				previousAnchor = location.anchor;
-				previousGenerated = location.generatedText;
-				previousFileIndex = cast fileIndices.get(spanFile(previousAnchor, previousGenerated, textByFile).key);
-				offset = sources.offset(previousAnchor);
-				line = sources.line(previousAnchor);
-				hash = sources.hash(previousAnchor);
-			}
-			writeUnsignedIndex(previousFileIndex);
-			writeIndex(location.start < 0 ? 0 : offset + location.start + 1);
-			writeIndex(location.end < 0 ? 0 : offset + location.end + 1);
-			writeUnsignedIndex(line + location.line);
-			writeUnsignedIndex(location.column);
-			writeUnsignedIndex(line + location.endLine);
-			writeUnsignedIndex(location.endColumn);
-			if (!textByFile)
-				output.writeInt32(location.generatedText ? 0 : hash);
-			writeUnsignedIndex(location.flags);
-		}
+		return positions;
+	}
+
+	/** A location's offsets, lines and columns, counted from an anchor at `offset` and `line`. */
+	function writeSpanPlace(location:HlDebugLocation, offset:Int, line:Int):Void {
+		writeIndex(location.start < 0 ? 0 : offset + location.start + 1);
+		writeIndex(location.end < 0 ? 0 : offset + location.end + 1);
+		writeUnsignedIndex(line + location.line);
+		writeUnsignedIndex(location.column);
+		writeUnsignedIndex(line + location.endLine);
+		writeUnsignedIndex(location.endColumn);
 	}
 
 	/**
@@ -587,17 +566,16 @@ class HlWriter {
 
 	public static function encodeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):SegmentedBytes {
 		var writer = new HlWriter();
-		writer.writeSourceSnapshots(snapshots, true, false);
+		writer.writeSourceSnapshots(snapshots, true);
 		return writer.output.finish();
 	}
 
 	/**
 	 * Writes what `encodeSourceSnapshots` encodes. Source contents are never changed after they are read, so a result that is kept
 	 * takes them `shared`, without copying them; a writer that is emptied into another one copies them, which leaves it its buffer.
-	 * With `named`, a module section's encoding (version 2), each has the paths of its files after its hash.
 	 */
 	public function writeSourceSnapshots(snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
-			shared:Bool, named:Bool):Void {
+			shared:Bool):Void {
 		var ordered = snapshots;
 		if (snapshots.length > 1) {
 			ordered = snapshots.copy();
@@ -610,11 +588,6 @@ class HlWriter {
 			if (snapshot.sourceHash == 0 || position > 0 && ordered[position - 1].sourceHash == snapshot.sourceHash)
 				throw new InternalError("Invalid HLB source snapshot");
 			output.writeInt32(snapshot.sourceHash);
-			if (named) {
-				writeUnsignedIndex(snapshot.paths.length);
-				for (path in snapshot.paths)
-					writeSizedString(path);
-			}
 			writeUnsignedIndex(snapshot.content.length);
 			if (shared)
 				writeShared(snapshot.content);
@@ -977,28 +950,39 @@ class HlWriter {
 		return file;
 	}
 
+	/**
+	 * The line of each opcode, in runs: a file is given when it changes, and a line as the distance from the last. In a module
+	 * section an anchor stands for its file, whose lines count from the anchor's.
+	 */
 	function writeDebugLocations(fn:HlFunction, positions:Array<Int>, located:Array<HlDebugLocation>):Void {
 		located.truncate(0);
 		for (index in 0...fn.body.length)
 			if (positions[index + 1] != positions[index])
 				located.push(fn.debugLocations.length == 0 ? generatedLocation : fn.debugLocations[index]);
-		var currentFile = -1, currentLine = 0, index = 0;
+		var anchored = local != null, currentFile = -1, currentLine = 0, index = 0;
 		while (index < located.length) {
 			var location:HlDebugLocation = located[index],
-				line = sources.line(location.anchor) + location.line;
+				line = anchored ? location.line : sources.line(location.anchor) + location.line;
 			if (line > 0x1FFFFF)
 				throw new InternalError('Debug line $line exceeds the HashLink format limit');
 			var file = anchorFile(location.anchor);
 			if (file != currentFile) {
-				output.writeByte(((file >> 8) << 1) | 1);
-				output.writeByte(file & 0xFF);
+				if (anchored) {
+					output.writeByte(1);
+					writeUnsignedIndex(file);
+					currentLine = 0;
+				} else {
+					output.writeByte(((file >> 8) << 1) | 1);
+					output.writeByte(file & 0xFF);
+				}
 				currentFile = file;
 			}
 			if (line == currentLine) {
 				var count = 1;
 				while (count < 15 && index + count < located.length) {
 					var next = located[index + count];
-					if (anchorFile(next.anchor) != file || sources.line(next.anchor) + next.line != currentLine)
+					if (anchorFile(next.anchor) != file
+						|| (anchored ? next.line : sources.line(next.anchor) + next.line) != currentLine)
 						break;
 					count++;
 				}

@@ -74,7 +74,8 @@ class LoweredWorkspace {
 class WorkspaceBuild {
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
 			resolve:String->ResolvedProject, home:String,
-			defines:Array<String>):LoweredWorkspace {
+			defines:Array<String>, checkOnly:Bool = false,
+			warningsAsErrors:Bool = false):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),
 			resolvedMembers:Array<{member:WorkspaceProject, project:ResolvedProject}> = [];
 		for (member in projects) {
@@ -83,8 +84,8 @@ class WorkspaceBuild {
 				throw new InternalError('Workspace project "${member.name}" targets "${project.manifest.target}"; workspace builds support "host" only');
 			resolvedMembers.push({member: member, project: project});
 		}
-		var sharedCMakeDependencies = NativeCMakeProvider.sharedCMakeDependencies(
-			[for (entry in resolvedMembers) entry.project],
+		var sharedCMakeDependencies = checkOnly
+			? null : NativeCMakeProvider.sharedCMakeDependencies([for (entry in resolvedMembers) entry.project],
 			new LoweringContext(environment, {compilerHome: home, sharedNative: true})),
 			merged = new Map<String, ExecutionAction>(),
 			order:Array<String> = [],
@@ -94,19 +95,25 @@ class WorkspaceBuild {
 		for (entry in resolvedMembers) {
 			var member = entry.member,
 				project = entry.project,
-				output = Path.join([project.buildDirectory, "host", "main.hl"]),
+				output = checkOnly ? Path.join([project.buildDirectory, "check", "main"])
+					: Path.join([project.buildDirectory, "host", "main.hl"]),
 				plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
-					NativeArtifactDemand.Shared),
+					checkOnly ? NativeArtifactDemand.None : NativeArtifactDemand.Shared),
 				execution = PlanLowerer.lower(plan,
 					new LoweringContext(environment, {
 						project: project,
 						output: output,
 						compilerHome: home,
 						extraDefines: defines,
-						sharedNative: true,
+						warningsAsErrors: warningsAsErrors,
+						checkOnly: checkOnly,
+						nativesFromHost: checkOnly,
+						sharedNative: !checkOnly,
 						sharedCMakeDependencies: sharedCMakeDependencies
 					})),
 				ids:Array<ActionId> = [];
+			if (checkOnly)
+				execution = ProjectBuild.checkExecution(execution);
 			for (action in execution.actions) {
 				var key = action.id.key(), existing = merged.get(key);
 				if (existing == null) {

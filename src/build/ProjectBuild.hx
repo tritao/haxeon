@@ -27,6 +27,9 @@ typedef ProjectBuildOptions = {
 	/** The command line's warning rules (`-W`), after the packages' own. */
 	final ?warnings:Array<compiler.WarningRule>;
 
+	/** Fail on any emitted warning (`--warnings-as-errors`). */
+	final ?warningsAsErrors:Bool;
+
 	/** Build cache directory or `"off"` (`--build-cache=<dir>|off`); null uses the default under the build directory. */
 	final ?buildCache:String;
 
@@ -142,7 +145,8 @@ class ProjectBuild {
 			buildTarget, null,
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
-				nativesFromHost ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
+				nativesFromHost || scope == Check
+				|| scope == CompilerOnly ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
 			lowerStarted = Sys.time() * 1000.0;
 		var execution = PlanLowerer.lower(plan,
@@ -152,6 +156,7 @@ class ProjectBuild {
 				compilerHome: home,
 				extraDefines: defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				unitCache: options.unitCache,
 				compilerProfilePort: options.compilerProfilePort,
@@ -165,6 +170,7 @@ class ProjectBuild {
 				// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.
 				reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
 				checkOnly: scope == Check,
+				skipNative: scope == CompilerOnly,
 				scriptModule: options.scriptModule,
 				webHost: webHost,
 				webRunner: options.webRunner,
@@ -230,8 +236,8 @@ class ProjectBuild {
 		return result;
 	}
 
-	/** The compile and every action it depends on (the FFI imports it reads), without the native libraries. */
-	static function checkExecution(plan:ExecutionPlan):ExecutionPlan {
+	/** The compile and every action it depends on (the FFI imports and generators it reads), without the native libraries. */
+	public static function checkExecution(plan:ExecutionPlan):ExecutionPlan {
 		var needed:Map<String, Bool> = [], pending = [];
 		for (action in plan.actions)
 			if (action.action.match(Compiler(_, _, _, _, _)))

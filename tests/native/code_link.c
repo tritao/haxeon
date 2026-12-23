@@ -7,7 +7,7 @@
 	The HLB 9 section linker (vendor/hashlink/src/link.c, docs/design/MODULE_SECTIONS.md). The compiler does not write
 	sectioned files yet, so these tests build them here, with a writer for both encodings: a program split into sections
 	links into the tables a dense HLB 8 file of the same program reads into, and runs. Every load error is checked to name
-	the section and the key involved. Patches made of sections (HLP 13) link against the state a patchable load keeps
+	the section and the key involved. Patches made of sections (HLP 14) link against the state a patchable load keeps
 	(`hl_module_link_patch`); they are checked to apply, to compile only what changed, and to leave the module as it was when
 	refused.
 
@@ -130,6 +130,10 @@ typedef struct {
 	buf dense_globals, dense_natives;
 	unit_fn fns[64];
 	int nfns;
+	/* A section whose positions count from anchors (version 4): `op` then takes an anchor in place of a file. */
+	bool anchored;
+	buf anchors, placed;
+	int nanchors, nplaced;
 	/* Debug sub-sections after the functions: kind, version, flags, size and payload each. */
 	buf debug_sections;
 	int ndebug_sections;
@@ -149,6 +153,27 @@ static int lit_int( unit *u, int v ) { b_i32(&u->ints, v); return u->nints++; }
 static int lit_float( unit *u, double v ) { b_raw(&u->floats, &v, 8); return u->nfloats++; }
 static int lit_bytes( unit *u, const char *data, int len ) { b_index(&u->bytes, len); b_raw(&u->bytes, data, len); return u->nbytes++; }
 static int debug_file( unit *u, const char *path ) { return list_intern(&u->files, path); }
+
+/* An anchor of a version 4 section: a declaration of a file, which the section of the file places. */
+static int anchor( unit *u, const char *path, const char *key ) {
+	u->anchored = true;
+	b_index(&u->anchors, 0);
+	b_index(&u->anchors, nm(u, path));
+	b_index(&u->anchors, nm(u, key));
+	return u->nanchors++;
+}
+
+/* The section places the declaration `key` of the file at `path`, whose text has `hash`, at `line` and `offset`. */
+static void place_file( unit *u, const char *path, int hash, const char *key, int line, int offset ) {
+	u->anchored = true;
+	b_index(&u->placed, nm(u, path));
+	b_i32(&u->placed, hash);
+	b_index(&u->placed, 1);
+	b_index(&u->placed, nm(u, key));
+	b_index(&u->placed, line - 1);
+	if( hash ) b_index(&u->placed, offset);
+	u->nplaced++;
+}
 
 /* Imports come before the tables they share an index space with. */
 static int import_fn( unit *u, const char *module, const char *member, int type ) {
@@ -296,8 +321,13 @@ static void op( unit *u, unit_fn *f, int file, int line, int code, int n, ... ) 
 	f->nops++;
 	if( !u->debug ) return;
 	if( file != f->file ) {
-		b_byte(&f->debug, ((file >> 8) << 1) | 1);
-		b_byte(&f->debug, file & 0xFF);
+		if( u->anchored ) {
+			b_byte(&f->debug, 1);
+			b_index(&f->debug, file);
+		} else {
+			b_byte(&f->debug, ((file >> 8) << 1) | 1);
+			b_byte(&f->debug, file & 0xFF);
+		}
 		f->file = file;
 	}
 	b_byte(&f->debug, (line & 31) << 3);
@@ -327,8 +357,9 @@ static void fn_body( unit *u, buf *b, unit_fn *f ) {
 /* A section's payload, after its kind, version and flags. */
 static void section_payload( unit *u, buf *b ) {
 	int counts[] = { u->names.count, u->nfimports, u->ngimports, u->ntimports, u->nnatives, u->ntypes, u->nglobals, u->nfns,
-		u->nints, u->nfloats, u->strings.count, u->nbytes, u->nconstants, u->files.count };
+		u->nints, u->nfloats, u->strings.count, u->nbytes, u->nconstants, u->anchored ? u->nanchors : u->files.count };
 	for(int i=0;i<14;i++) b_index(b, counts[i]);
+	if( u->anchored ) b_index(b, u->nplaced);
 	b_strings(b, &u->names);
 	b_buf(b, &u->fimports);
 	b_buf(b, &u->gimports);
@@ -337,16 +368,37 @@ static void section_payload( unit *u, buf *b ) {
 	b_buf(b, &u->type_heads);
 	b_buf(b, &u->global_heads);
 	for(int i=0;i<u->nfns;i++) { b_index(b, u->fns[i].key); b_index(b, u->fns[i].type); }
+	b_buf(b, &u->anchors);
+	b_buf(b, &u->placed);
 	b_buf(b, &u->ints);
 	b_buf(b, &u->floats);
 	b_strings(b, &u->strings);
 	b_buf(b, &u->bytes);
-	b_strings(b, &u->files);
+	if( !u->anchored ) b_strings(b, &u->files);
 	b_buf(b, &u->types);
 	b_buf(b, &u->constants);
 	for(int i=0;i<u->nfns;i++) fn_body(u, b, u->fns + i);
 	b_index(b, u->ndebug_sections);
 	b_buf(b, &u->debug_sections);
+}
+
+/* Spans of the section's first function (kind 2 version 4): each of its opcodes at `line` and `offset` of an anchor. */
+static void anchored_spans( unit *u, int nops, int a, int line, int offset ) {
+	buf payload = { 0 };
+	b_index(&payload, 1);
+	b_index(&payload, 0);
+	b_index(&payload, nops);
+	for(int k=0;k<nops;k++) {
+		int row[] = { k, a, offset + 1, offset + 2, line, 1, line, 2, 1 << 1 };
+		for(int i=0;i<9;i++) b_index(&payload, row[i]);
+	}
+	b_index(&u->debug_sections, 2);
+	b_index(&u->debug_sections, 4);
+	b_index(&u->debug_sections, 0);
+	b_index(&u->debug_sections, payload.len);
+	b_buf(&u->debug_sections, &payload);
+	u->ndebug_sections++;
+	free(payload.d);
 }
 
 static void debug_section( unit *u, int kind, int flags, const char *payload ) {
@@ -362,7 +414,7 @@ static void section_bytes( unit *u, buf *b, bool lz4 ) {
 	buf payload = { 0 };
 	section_payload(u, &payload);
 	b_index(b, 1);
-	b_index(b, 1);
+	b_index(b, u->anchored ? 4 : 1);
 	b_index(b, lz4 ? 1 : 0);
 	if( lz4 ) {
 		int bound = LZ4_compressBound(payload.len);
@@ -595,8 +647,14 @@ static void same_code( const char *what, hl_code *l, hl_code *d ) {
 			if( ok && extra_count(p) ) ok = memcmp(p->extra, q->extra, sizeof(int) * extra_count(p)) == 0;
 			else if( ok && p->op == OCall2 ) ok = p->extra == q->extra;
 		}
-		if( ok && l->hasdebug ) ok = memcmp(x->debug, y->debug, sizeof(int) * 2 * x->nops) == 0
-			&& memcmp(x->assigns, y->assigns, sizeof(int) * 3 * x->nassigns) == 0;
+		for(int k=0;ok && l->hasdebug && k<x->nops;k++) {
+			// The files are the same (checked above), but not what the rows count from.
+			int file = -1, line = -1, dense_file = -1, dense_line = -1;
+			hl_function_position(l, x, k, &file, &line);
+			hl_function_position(d, y, k, &dense_file, &dense_line);
+			ok = file == dense_file && line == dense_line;
+		}
+		if( ok && l->hasdebug ) ok = memcmp(x->assigns, y->assigns, sizeof(int) * 3 * x->nassigns) == 0;
 		check(ok, "%s: function %d", what, i);
 	}
 	if( failures == before ) printf("ok: %s\n", what);
@@ -1436,7 +1494,7 @@ static void time_loads( const char *what, buf b, int runs ) {
 	printf("bench: %s: first load %.1f ms, best of %d %.1f ms\n", what, first * 1000, runs, best * 1000);
 }
 
-// ---- patches of sections (HLP 13)
+// ---- patches of sections (HLP 14)
 
 /*
 	A module of two sections, app.Main and lib.Point, loaded to take patches. Main.main returns Point.value(); each patch
@@ -1563,11 +1621,11 @@ typedef struct {
 	const char *module, *from, *to;
 } test_rename;
 
-/* An HLP 13 patch from `base` to `revision` that replaces the sections of `units`. */
+/* An HLP 14 patch from `base` to `revision` that replaces the sections of `units`. */
 static buf patch_image( int base, int revision, unit **units, int n, const test_rename *renames, int nrenames, const char *guard ) {
 	buf out = { 0 };
 	b_raw(&out, "HLP", 3);
-	b_byte(&out, 13);
+	b_byte(&out, 14);
 	b_raw(&out, patch_module_id, 16);
 	b_index(&out, base);
 	b_index(&out, revision);
@@ -1581,7 +1639,6 @@ static buf patch_image( int base, int revision, unit **units, int n, const test_
 		free(section.d);
 	}
 	b_index(&out, 0);
-	b_index(&out, 0);
 	b_index(&out, nrenames);
 	for(int i=0;i<nrenames;i++) { b_text(&out, renames[i].module); b_text(&out, renames[i].from); b_text(&out, renames[i].to); }
 	b_index(&out, guard ? 1 : 0);
@@ -1590,8 +1647,8 @@ static buf patch_image( int base, int revision, unit **units, int n, const test_
 	return out;
 }
 
-static hl_module *patch_load( void ) {
-	unit *units[] = { patch_main_section(), patch_point_section(POINT_BASE) };
+static hl_module *patch_load_units( unit *main, unit *point ) {
+	unit *units[] = { main, point };
 	buf b = image(units, 2, true, "app.Main", "Main.main", false);
 	char *error = NULL;
 	hl_code *code = hl_code_read_patchable(b.d, b.len, &error);
@@ -1605,6 +1662,10 @@ static hl_module *patch_load( void ) {
 	hl_code_free_function_data(code);
 	m->revision = 0;
 	return m;
+}
+
+static hl_module *patch_load( void ) {
+	return patch_load_units(patch_main_section(), patch_point_section(POINT_BASE));
 }
 
 static int patch_call( hl_module *m, int slot ) {
@@ -1708,6 +1769,128 @@ static void test_patch_rename( void ) {
 	if( failures == 0 ) printf("ok: patches of sections: a renamed slot keeps its code\n");
 }
 
+/* Main.main, which has a line of lib/Point.hx's `value` inlined, and returns Point.value() + `add`. */
+static unit *anchored_main( int add ) {
+	unit *u = unit_new("app.Main", true);
+	int i32 = t_prim(u, HI32), tvalue = t_fun(u, 0, no_args, i32);
+	int value = import_fn(u, "lib.Point", "Point.value", tvalue);
+	int inlined = anchor(u, "lib/Point.hx", "value"), own = anchor(u, "app/Main.hx", "main");
+	int regs[] = { i32, i32 };
+	unit_fn *f;
+	place_file(u, "app/Main.hx", 77, "main", 3, 30);
+	f = fn_begin(u, "Main.main", tvalue, 2, regs);
+	op(u, f, inlined, 2, OInt, 2, 1, lit_int(u, add));
+	op(u, f, own, 0, OCall0, 2, 0, value);
+	op(u, f, own, 1, OAdd, 3, 0, 0, 1);
+	op(u, f, own, 1, ORet, 1, 0);
+	anchored_spans(u, 4, inlined, 2, 5);
+	return u;
+}
+
+/* Point.value, which returns `result`, in a text of lib/Point.hx with `hash` that has it at `line` and `offset`,
+   with `inner` lines added before its last. */
+static unit *anchored_point( int result, int hash, int line, int offset, bool broken, int inner ) {
+	unit *u = unit_new("lib.Point", true);
+	int i32 = t_prim(u, HI32), tvalue = t_fun(u, 0, no_args, i32);
+	int missing = broken ? import_fn(u, "lib.Missing", "nothing", tvalue) : -1;
+	int own = anchor(u, "lib/Point.hx", "value");
+	int regs[] = { i32 };
+	unit_fn *f;
+	place_file(u, "lib/Point.hx", hash, "value", line, offset);
+	f = fn_begin(u, "Point.value", tvalue, 1, regs);
+	op(u, f, own, 0, OInt, 2, 0, lit_int(u, result));
+	if( broken ) op(u, f, own, 1, OCall0, 2, 0, missing);
+	op(u, f, own, 1 + inner, ORet, 1, 0);
+	return u;
+}
+
+/* The line an opcode of `f` shows, or -1. */
+static int line_of( hl_code *c, hl_function *f, int opcode ) {
+	int file, line;
+	return f && f->debug && hl_function_position(c, f, opcode, &file, &line) ? line : -1;
+}
+
+/* The line of an opcode the patch to the module's revision gave the function in `slot`, and its span; -1 when it has no such
+   function. */
+static int patched_line( hl_module *m, int slot, int opcode, hl_source_span *span ) {
+	for(int region=0;region<hl_module_patch_debug_region_count(m);region++) {
+		hl_patch_debug_region r;
+		if( !hl_module_patch_debug_region_get(m, region, &r) || r.revision != m->revision ) continue;
+		for(int i=0;i<r.function_count;i++) {
+			int index = -1;
+			hl_function *f = NULL;
+			hl_debug_infos *infos = NULL;
+			if( !hl_module_patch_debug_function_get(m, region, i, &index, &f, &infos) || f->findex != slot || f->debug == NULL ) continue;
+			if( span && !hl_module_patch_debug_source_span_get(m, region, i, opcode, span) ) return -1;
+			return line_of(m->code, f, opcode);
+		}
+	}
+	return -1;
+}
+
+/* Positions count from the declarations the section of their file places: at load, in a patch without that section, and as they
+   were when a patch that placed them elsewhere is refused. */
+static void test_anchors( void ) {
+	unit *units[] = { anchored_main(1), anchored_point(4, 88, 10, 100, false, 0) }, *u;
+	buf b = image(units, 2, true, "app.Main", "Main.main", false);
+	char *load_error = NULL;
+	hl_code *c = hl_code_read(b.d, b.len, &load_error);
+	hl_module *m;
+	hl_source_span span;
+	const char *error;
+	int line;
+#	define RUNNING_LINE(slot, opcode) line_of(m->code, hl_module_running_function(m, slot), opcode)
+	check(c != NULL, "a module of anchored sections loads: %s", load_error ? load_error : "");
+	if( c == NULL ) return;
+	check(c->ndebugfiles == 2 && strcmp(c->debugfiles[0], "lib/Point.hx") == 0, "files are numbered in order of first use");
+	check(line_of(c, c->functions, 0) == 12, "an inlined line counts from its declaration (%d)", line_of(c, c->functions, 0));
+	check(line_of(c, c->functions, 1) == 3 && line_of(c, c->functions, 2) == 4, "and the ones after it from theirs");
+	check(line_of(c, c->functions + 1, 0) == 10 && line_of(c, c->functions + 1, 1) == 11, "a function's own lines count from its declaration");
+	hl_code_destroy(c);
+	free(b.d);
+	// A name no section places.
+	units[1] = patch_point_section(POINT_BASE);
+	b = image(units, 2, true, "app.Main", "Main.main", false);
+	c = hl_code_read(b.d, b.len, &load_error);
+	check(c == NULL && load_error && strstr(load_error, "which no section places"), "an anchor no section places is refused: %s", load_error ? load_error : "");
+	free(b.d);
+
+	m = patch_load_units(anchored_main(1), anchored_point(4, 88, 10, 100, false, 0));
+	if( m == NULL ) return;
+	check(patch_call(m, 0) == 5, "the module returns 5 (got %d)", patch_call(m, 0));
+	// The same code, further down: the section of the file alone, and nothing is compiled.
+	{
+		int jit = m->patch_jit_count, places = m->code->ndebugplaces;
+		u = anchored_point(4, 91, 20, 200, false, 0);
+		error = patch_apply(m, 0, 1, &u, 1, NULL, 0, NULL);
+		check(error == NULL && m->patch_jit_count == jit && m->code->ndebugplaces == places, "a patch that moves code compiles nothing: %s", error ? error : "");
+		check(RUNNING_LINE(1, 0) == 20 && RUNNING_LINE(1, 1) == 21, "a running function shows where its code is now (%d)", RUNNING_LINE(1, 0));
+		check(RUNNING_LINE(0, 0) == 22 && RUNNING_LINE(0, 1) == 3, "and so does one of another section that has it inlined (%d)", RUNNING_LINE(0, 0));
+		// A line added inside the function moves its last alone.
+		u = anchored_point(4, 92, 20, 200, false, 2);
+		error = patch_apply(m, 1, 2, &u, 1, NULL, 0, NULL);
+		check(error == NULL && m->patch_jit_count == jit, "a line added inside a function compiles nothing: %s", error ? error : "");
+		check(RUNNING_LINE(1, 0) == 20 && RUNNING_LINE(1, 1) == 23, "and shows in it (%d)", RUNNING_LINE(1, 1));
+	}
+	u = anchored_point(6, 89, 13, 130, false, 0);
+	error = patch_apply(m, 2, 3, &u, 1, NULL, 0, NULL);
+	check(error == NULL && patch_call(m, 0) == 7, "a patch of anchored sections applies: %s", error ? error : "");
+	line = patched_line(m, 1, 1, NULL);
+	check(line == 14, "its lines count from where it places them (%d)", line);
+	u = anchored_point(8, 90, 50, 500, true, 0);
+	error = patch_apply(m, 3, 4, &u, 1, NULL, 0, NULL);
+	check(error != NULL, "a patch with a missing import is refused");
+	check(RUNNING_LINE(1, 1) == 14 && RUNNING_LINE(0, 0) == 15, "and moves no lines (%d, %d)", RUNNING_LINE(1, 1), RUNNING_LINE(0, 0));
+	u = anchored_main(2);
+	error = patch_apply(m, 3, 4, &u, 1, NULL, 0, NULL);
+	check(error == NULL && patch_call(m, 0) == 8, "a patch without the section of a file applies: %s", error ? error : "");
+	line = patched_line(m, 0, 0, &span);
+	check(line == 15 && span.line == 15 && span.start == 135 && span.source_hash == 89 && span.flags == 1,
+		"its lines count from where the last patch that applied placed them (%d, span %d at %d of %d)", line, span.line, span.start, span.source_hash);
+#	undef RUNNING_LINE
+	if( failures == 0 ) printf("ok: positions count from the declarations of their files\n");
+}
+
 /* A type key renamed, as a lambda's environment is with its lambda: the type keeps its slot, and the key it freed is a new class. */
 static void test_patch_type_rename( void ) {
 	hl_module *m = patch_load();
@@ -1796,10 +1979,10 @@ static void test_patch_runtime( void ) {
 	patch = patch_image(0, 1, &point, 1, NULL, 0, NULL);
 	status = hl_runtime_module_apply_hlp(runtime, patch.d, patch.len);
 	check(status == HL_RUNTIME_OK, "the runtime applies a patch of sections (%d)", status);
-	// HLP 13 is the only patch: one of another version is refused before it is linked.
+	// HLP 14 is the only patch: one of another version is refused before it is linked.
 	patch.d[3] = 11;
 	check(hl_runtime_module_apply_hlp(runtime, patch.d, patch.len) == HL_RUNTIME_BAD_FORMAT, "a patch of another version is refused");
-	patch.d[3] = 12;
+	patch.d[3] = 14;
 	status = hl_runtime_module_call_i32(runtime, main_id, &result, &exception);
 	check(status == HL_RUNTIME_OK && result == 5, "the patched module returns 5 (got %d)", result);
 	check(hl_runtime_module_function_id(runtime, "Point.helper") == 3, "an added function is found by name");
@@ -1855,6 +2038,7 @@ int main( int argc, char **argv ) {
 	test_unification();
 	test_errors();
 	test_corruption();
+	test_anchors();
 	test_patch_edits();
 	test_patch_rename();
 	test_patch_type_rename();

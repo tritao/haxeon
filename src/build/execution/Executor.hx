@@ -295,9 +295,17 @@ class Executor implements ExecutionBackend {
 				}
 			}
 			mutex.release();
+			var readyProcesses = 0;
+			for (action in ready)
+				if (!isCompiler(action))
+					readyProcesses++;
 			for (action in ready) {
 				var compiler = isCompiler(action);
 				if (compiler && maxConcurrentCompilers > 0 && runningCompilers >= maxConcurrentCompilers)
+					continue;
+				// With multiple workers, keep one slot available for a ready non-compiler action (e.g. CMake/Ninja) so
+				// long queues of compilation units do not starve native builds until Haxe compilation finishes.
+				if (compiler && workerCount > 1 && runningCompilers >= workerCount - 1 && readyProcesses > 0)
 					continue;
 				mutex.acquire();
 				var free = slotted < workerCount && slotRequests.length == 0;
@@ -310,6 +318,8 @@ class Executor implements ExecutionBackend {
 				running++;
 				if (compiler)
 					runningCompilers++;
+				else
+					readyProcesses--;
 				announce(action);
 				var currentAction = action,
 					dependencyFingerprints =

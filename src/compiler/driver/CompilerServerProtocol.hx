@@ -428,7 +428,13 @@ class CompilerServerProtocol {
 	 * file's projects whole, without inlining, and the fixes write files and type them again, so those run in a lint process
 	 * of their own (`LintMain`).
 	 */
-	public static final LINT_RULES = ["unbound-local", "module-namespace", "throw-non-exception", "integer-text"];
+	public static final LINT_RULES = [
+		"unbound-local",
+		"module-namespace",
+		"throw-non-exception",
+		"integer-text",
+		"no-typedef-mutation"
+	];
 
 	/**
 	 * The status a lint answers when a file it names is not a source of the program the session checks, without linting: the

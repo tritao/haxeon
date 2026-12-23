@@ -753,6 +753,10 @@ class QueryStoreReader {
 		return start;
 	}
 
+	/** Goes to the start of a section, to read it. */
+	public inline function enterSection():Void
+		sectionLength();
+
 	/** Where the reader is, which `seek` returns to: a kind reads its memos after every kind's keys (`QueryKindBase.loadKeys`). */
 	public inline function tell():Int
 		return position;

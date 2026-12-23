@@ -86,7 +86,9 @@ class WorkspaceGeneratorMain {
 		testGenerateManifestValidation();
 		testHxdSchemaGeneratorCodegen();
 		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
-		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, and HXD schema codegen");
+		testWorkspaceCheckSubcommand();
+		testCheckSkipsMissingNativeInputs();
+		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXD schema codegen, and workspace check");
 	}
 
 	static function testWorkspaceUnitCanonicalOrdering():Void {
@@ -604,6 +606,326 @@ schema "rig" {
 		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
 		expect(runStatus == 0,
 			'Compiled module using generated WidgetHxdGenerated must run cleanly (exit=$runStatus)');
+		FileTree.remove(root);
+	}
+
+	static function testWorkspaceCheckSubcommand():Void {
+		var root = temporaryDirectory("workspace-check"),
+			repoRoot = FileSystem.fullPath("."),
+			exprPkg = Path.join([repoRoot, "packages", "expression"]),
+			docPkg = Path.join([repoRoot, "packages", "document"]),
+			schemaPkg = Path.join([repoRoot, "packages", "schema"]),
+			genLibDir = Path.join([root, "genlib"]),
+			nativeLibDir = Path.join([root, "nativelib"]),
+			okDir = Path.join([root, "app_ok"]),
+			taggedDir = Path.join([root, "app_tagged"]),
+			badDir = Path.join([root, "app_bad"]),
+			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
+
+		// Shared library with [[generate]] hxd-schema.
+		ensureDirectory(Path.join([genLibDir, "schemas"]));
+		ensureDirectory(Path.join([genLibDir, "src"]));
+		File.saveContent(Path.join([genLibDir, "schemas", "item.schema.hxd"]),
+			'schema "item" {\n  block "item" {\n    labels = 1\n    field "count" { type = "Int" default = 1 }\n  }\n}\n');
+		File.saveContent(Path.join([genLibDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/item.schema.hxd"\npackage = "genlib.gen"\nname = "ItemHxdGenerated"\n');
+
+		// Native CMake package whose CMakeLists.txt fails if ever configured (workspace check must skip it).
+		ensureDirectory(Path.join([nativeLibDir, "src", "nativelib"]));
+		ensureDirectory(Path.join([nativeLibDir, "native"]));
+		File.saveContent(Path.join([nativeLibDir, "src", "nativelib", "NativeHelper.hx"]),
+			"package nativelib;\nclass NativeHelper {\n\tpublic static function answer():Int return 7;\n}\n");
+		File.saveContent(Path.join([nativeLibDir, "native", "CMakeLists.txt"]),
+			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "workspace check must not configure CMake")\n');
+		File.saveContent(Path.join([nativeLibDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "nativelib"\n\n[native.cmake]\nsource = "native"\ntarget = "nativelib_lib"\nlibrary = "nativelib_lib"\n');
+
+		var okSource =
+			'import genlib.gen.ItemHxdGenerated;\nimport nativelib.NativeHelper;\nimport std.expression.Units;\nclass Main {\n\tpublic static function main():Void {\n\t\tfinal s = ItemHxdGenerated.openSession(\'item "A" #i0 {}\', Units.metricMm()).unwrap();\n\t\tif (s.value.count + NativeHelper.answer() != 8) throw "bad";\n\t}\n}\n';
+		for (info in [
+			{dir: okDir, name: "app_ok", source: okSource},
+			{dir: taggedDir, name: "app_tagged",
+				source: okSource}
+		]) {
+			ensureDirectory(Path.join([info.dir, "src"]));
+			File.saveContent(Path.join([info.dir, "src", "Main.hx"]), info.source);
+			File.saveContent(Path.join([info.dir, "haxeon.toml"]),
+				'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "${info.name}"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\ngenlib = { path = "../genlib" }\nnativelib = { path = "../nativelib" }\n');
+		}
+		ensureDirectory(Path.join([badDir, "src"]));
+		File.saveContent(Path.join([badDir, "src", "Main.hx"]),
+			'class Main {\n\tpublic static function main():Void {\n\t\tvar x:Int = "type-error";\n\t}\n}\n');
+		File.saveContent(Path.join([badDir, "haxeon.toml"]),
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "app_bad"\n');
+
+		var wsPath = Path.join([root, "check.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n'
+			+ '[[projects]]\nname = "app_ok"\npath = "app_ok/haxeon.toml"\n'
+			+ '[[projects]]\nname = "app_tagged"\npath = "app_tagged/haxeon.toml"\ntags = ["slow"]\n'
+			+ '[[projects]]\nname = "app_bad"\npath = "app_bad/haxeon.toml"\ntags = ["broken"]\n');
+
+		// 1. Lowering in checkOnly mode deduplicates [[generate]], omits native CMake and compilation units, and passes --no-output.
+		var wsManifest = build.WorkspaceManifest.load(wsPath),
+			lowered = WorkspaceBuild.lower(wsManifest, [wsManifest.projects[0], wsManifest.projects[1]],
+				ProjectDiscovery.discover, sdk(), [], true),
+			genActions = [
+				for (a in lowered.plan.actions)
+					if (StringTools.startsWith(a.id.key(), "generate:genlib:")) a
+			];
+		expect(genActions.length == 1,
+			'workspace check must deduplicate shared [[generate]] action (got ${genActions.length})');
+		for (a in lowered.plan.actions) {
+			expect(!StringTools.startsWith(a.id.key(), "native-cmake-"),
+				'workspace check must not emit native CMake action ${a.id.key()}');
+			expect(!StringTools.startsWith(a.id.key(), "compile-unit:"),
+				'workspace check must not emit compilation unit action ${a.id.key()}');
+			if (StringTools.startsWith(a.id.key(), "compile-project:")) {
+				var args = switch a.action {
+					case Compiler(_, aargs, _, _, _): aargs;
+					case _: [];
+				};
+				expect(args.indexOf("--no-output") >= 0,
+					'workspace check compile action ${a.id.key()} must pass --no-output');
+				expect(Lambda.exists(a.dependencies, dep -> dep.key() == genActions[0].id.key()),
+					'workspace check compile action ${a.id.key()} must depend on shared [[generate]] action');
+			}
+		}
+
+		// 2. End-to-end CLI: valid workspace subset with --skip-tag passes and skips failing CMake.
+		var okRun = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--skip-tag",
+			"broken",
+			"--jobs",
+			"2"
+		], root);
+		expect(okRun.status == 0,
+			'haxeon workspace check --skip-tag broken must pass (exit=${okRun.status}):\n${okRun.stdout.toString()}${okRun.stderr.toString()}');
+
+		// 3. End-to-end CLI: --only app_ok passes.
+		var onlyOk = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--only",
+			"app_ok",
+			"--jobs",
+			"2"
+		], root);
+		expect(onlyOk.status == 0,
+			'haxeon workspace check --only app_ok must pass (exit=${onlyOk.status}):\n${onlyOk.stdout.toString()}${onlyOk.stderr.toString()}');
+
+		// 4. End-to-end CLI: --only app_bad fails with exit code != 0.
+		var badRun = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--only",
+			"app_bad",
+			"--jobs",
+			"2"
+		], root);
+		expect(badRun.status != 0,
+			'haxeon workspace check --only app_bad must fail when a member has a type error');
+
+		FileTree.remove(root);
+	}
+
+	static function testCheckSkipsMissingNativeInputs():Void {
+		var root = temporaryDirectory("check-skip-native-inputs"),
+			cmakeLib = Path.join([root, "cmake_lib"]),
+			cargoLib = Path.join([root, "cargo_lib"]),
+			sourcesLib = Path.join([root, "sources_lib"]),
+			appDir = Path.join([root, "app"]),
+			badHaxeDir = Path.join([root, "bad_haxe"]),
+			badGenDir = Path.join([root, "bad_gen"]),
+			badFfiDir = Path.join([root, "bad_ffi"]),
+			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
+			resolver = new PackageResolver(new PathSourceAcquirer());
+
+		// CMake package with missing source directory and uninitialized vendor input, plus valid Haxe source and .hxi.
+		ensureDirectory(Path.join([cmakeLib, "src", "cmakelib"]));
+		ensureDirectory(Path.join([cmakeLib, "ffi"]));
+		File.saveContent(Path.join([cmakeLib, "src", "cmakelib", "CmakeApi.hx"]),
+			"package cmakelib;\nclass CmakeApi {\n\tpublic static function value():Int return 10;\n}\n");
+		File.saveContent(Path.join([cmakeLib, "ffi", "cmakelib.hxi"]),
+			'interface CmakeLib @target("portable") @library("cmakelib_native") {\n\textern fn value() -> i32 @symbol("cmakelib_value");\n}\n');
+		File.saveContent(Path.join([cmakeLib, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "cmakelib"\n\n'
+			+ '[native.cmake]\nsource = "native/missing-dir"\ntarget = "cmakelib_native"\nlibrary = "cmakelib_native"\n'
+			+ 'inputs = ["native/vendor/proxsuite/include"]\n\n'
+			+ '[ffi]\ninterfaces = ["ffi/cmakelib.hxi"]\n');
+
+		// Cargo package with missing Cargo.toml and inputs.
+		ensureDirectory(Path.join([cargoLib, "src", "cargolib"]));
+		File.saveContent(Path.join([cargoLib, "src", "cargolib", "CargoApi.hx"]),
+			"package cargolib;\nclass CargoApi {\n\tpublic static function value():Int return 20;\n}\n");
+		File.saveContent(Path.join([cargoLib, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "cargolib"\n\n'
+			+ '[native.cargo]\nmanifest = "rust/Cargo.toml"\nlibrary = "cargolib_native"\n'
+			+ 'inputs = ["rust/src/lib.rs"]\n');
+
+		// Native sources package with missing C file and include directory.
+		ensureDirectory(Path.join([sourcesLib, "src", "sourceslib"]));
+		File.saveContent(Path.join([sourcesLib, "src", "sourceslib", "SourcesApi.hx"]),
+			"package sourceslib;\nclass SourcesApi {\n\tpublic static function value():Int return 12;\n}\n");
+		File.saveContent(Path.join([sourcesLib, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "sourceslib"\n\n'
+			+ '[native]\nsources = ["native/missing.c"]\nincludeDirs = ["native/include"]\n');
+
+		// App depending on all three native packages.
+		ensureDirectory(Path.join([appDir, "src"]));
+		File.saveContent(Path.join([appDir, "src", "Main.hx"]),
+			'import cmakelib.CmakeApi;\nimport cargolib.CargoApi;\nimport sourceslib.SourcesApi;\n'
+			+ 'class Main {\n\tpublic static function main():Void {\n'
+			+ '\t\tif (CmakeApi.value() + CargoApi.value() + SourcesApi.value() != 42) throw "bad";\n'
+			+ '\t}\n}\n');
+		var appManifest = Path.join([appDir, "haxeon.toml"]);
+		File.saveContent(appManifest,
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "native_check_app"\n\n'
+			+ '[dependencies]\ncmakelib = { path = "../cmake_lib" }\ncargolib = { path = "../cargo_lib" }\n'
+			+ 'sourceslib = { path = "../sources_lib" }\n');
+
+		// 1. PackageResolver: default (true) rejects missing native inputs; false accepts them and preserves normalized paths.
+		expectThrows(() -> resolver.resolve(appManifest), "native");
+		expectThrows(() -> resolver.resolve(Path.join([cmakeLib, "haxeon.toml"])), "native CMake");
+		expectThrows(() -> resolver.resolve(Path.join([cargoLib, "haxeon.toml"])), "native Cargo");
+		expectThrows(() -> resolver.resolve(Path.join([sourcesLib, "haxeon.toml"])), "native source");
+
+		var resolved = resolver.resolve(appManifest, null, false, null, null, false, false);
+		var resolvedCmake = resolved.packages.get("cmakelib"),
+			resolvedCargo = resolved.packages.get("cargolib"),
+			resolvedSources = resolved.packages.get("sourceslib");
+		expect(resolvedCmake != null && resolvedCmake.nativeCMakeInputs.length == 1
+			&& StringTools.endsWith(resolvedCmake.nativeCMakeInputs[0], "native/vendor/proxsuite/include"),
+			"requireNativeInputs=false should preserve normalized nativeCMakeInputs");
+		expect(resolvedCargo != null && resolvedCargo.nativeCargoManifest != null
+			&& StringTools.endsWith(resolvedCargo.nativeCargoManifest, "rust/Cargo.toml")
+			&& resolvedCargo.nativeCargoInputs.length == 1,
+			"requireNativeInputs=false should preserve normalized Cargo manifest and inputs");
+		expect(resolvedSources != null && resolvedSources.nativeSources.length == 1
+			&& resolvedSources.includeDirs.length == 1,
+			"requireNativeInputs=false should preserve normalized native sources and includeDirs");
+
+		// 2. Even with requireNativeInputs=false, Haxe sourceRoots, [[generate]] inputs, and checked-in .hxi must still exist.
+		ensureDirectory(badHaxeDir);
+		File.saveContent(Path.join([badHaxeDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["missing-src"]\n\n[package]\nname = "bad_haxe"\n');
+		expectThrows(() -> resolver.resolve(Path.join([badHaxeDir, "haxeon.toml"]), null, false, null, null, false,
+			false), "source root");
+
+		ensureDirectory(Path.join([badGenDir, "src"]));
+		File.saveContent(Path.join([badGenDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "bad_gen"\n\n'
+			+ '[[generate]]\nkind = "hxd-schema"\ninput = "schemas/missing.schema.hxd"\npackage = "bad"\nname = "Missing"\n');
+		expectThrows(() -> resolver.resolve(Path.join([badGenDir, "haxeon.toml"]), null, false, null, null, false,
+			false), "generator input");
+
+		ensureDirectory(Path.join([badFfiDir, "src"]));
+		File.saveContent(Path.join([badFfiDir, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "bad_ffi"\n\n'
+			+ '[ffi]\ninterfaces = ["ffi/missing.hxi"]\n');
+		expectThrows(() -> resolver.resolve(Path.join([badFfiDir, "haxeon.toml"]), null, false, null, null, false,
+			false), "FFI interface");
+
+		// 3. Only missing native.cmake.inputs (existing CMake source dir) — realistic uninitialized submodule case.
+		var cmakeSubmoduleDir = Path.join([cmakeLib, "native"]);
+		ensureDirectory(cmakeSubmoduleDir);
+		File.saveContent(Path.join([cmakeSubmoduleDir, "CMakeLists.txt"]),
+			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "check must not configure CMake")\n');
+		File.saveContent(Path.join([cmakeLib, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "cmakelib"\n\n'
+			+ '[native.cmake]\nsource = "native"\ntarget = "cmakelib_native"\nlibrary = "cmakelib_native"\n'
+			+ 'inputs = ["native/vendor/proxsuite/include"]\n\n'
+			+ '[ffi]\ninterfaces = ["ffi/cmakelib.hxi"]\n');
+
+		var wsPath = Path.join([root, "native-inputs.workspace.toml"]);
+		File.saveContent(wsPath,
+			'version = 1\nbuildDir = "ws-build"\n'
+			+ '[[projects]]\nname = "native_check_app"\npath = "app/haxeon.toml"\n');
+
+		// haxeon workspace check succeeds despite missing native CMake input, Cargo manifest, and C source.
+		var wsCheck = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"check",
+			"--workspace",
+			wsPath,
+			"--jobs",
+			"2"
+		], root);
+		expect(wsCheck.status == 0,
+			'haxeon workspace check must succeed with missing native inputs (exit=${wsCheck.status}):\n${wsCheck.stdout.toString()}${wsCheck.stderr.toString()}');
+
+		// haxeon check succeeds despite missing native inputs (and does not invoke NativeDependencyScanner on missing.c).
+		var singleCheck = ProcessRunner.captureBytes(launcher, [
+			"check",
+			"--project",
+			appDir
+		], root);
+		expect(singleCheck.status == 0,
+			'haxeon check must succeed with missing native inputs (exit=${singleCheck.status}):\n${singleCheck.stdout.toString()}${singleCheck.stderr.toString()}');
+
+		// haxeon workspace plan still fails with clear missing native input error (cargolib sorts before cmakelib).
+		var wsPlanCargo = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"plan",
+			"--workspace",
+			wsPath
+		], root);
+		var wsPlanCargoErr = wsPlanCargo.stderr.toString() + wsPlanCargo.stdout.toString();
+		expect(wsPlanCargo.status != 0 && wsPlanCargoErr.indexOf("native Cargo manifest") >= 0,
+			'haxeon workspace plan must fail with missing native Cargo manifest error (exit=${wsPlanCargo.status}):\n$wsPlanCargoErr');
+
+		// Restore Cargo and C-source placeholders so the next plan/build checks hit the missing native CMake input directly.
+		ensureDirectory(Path.join([cargoLib, "rust", "src"]));
+		File.saveContent(Path.join([cargoLib, "rust", "Cargo.toml"]), "");
+		File.saveContent(Path.join([cargoLib, "rust", "src", "lib.rs"]), "");
+		ensureDirectory(Path.join([sourcesLib, "native", "include"]));
+		File.saveContent(Path.join([sourcesLib, "native", "missing.c"]), "");
+
+		// haxeon workspace plan still fails with clear missing native CMake input error.
+		var wsPlan = ProcessRunner.captureBytes(launcher, [
+			"workspace",
+			"plan",
+			"--workspace",
+			wsPath
+		], root);
+		var wsPlanErr = wsPlan.stderr.toString() + wsPlan.stdout.toString();
+		expect(wsPlan.status != 0 && wsPlanErr.indexOf("native CMake input") >= 0,
+			'haxeon workspace plan must fail with missing native CMake input error (exit=${wsPlan.status}):\n$wsPlanErr');
+
+		// haxeon build --compiler-only succeeds even when native CMake/Cargo inputs are absent.
+		var buildCompilerOnly = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--compiler-only",
+			"--project",
+			appDir
+		], root);
+		expect(buildCompilerOnly.status == 0,
+			'haxeon build --compiler-only should succeed with missing native inputs (exit=${buildCompilerOnly.status}):\n${buildCompilerOnly.stderr.toString()}\n${buildCompilerOnly.stdout.toString()}');
+
+		// haxeon build --plan still fails with clear missing native CMake input error.
+		var buildPlan = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--plan",
+			"--project",
+			appDir
+		], root);
+		var buildPlanErr = buildPlan.stderr.toString() + buildPlan.stdout.toString();
+		expect(buildPlan.status != 0 && buildPlanErr.indexOf("native CMake input") >= 0,
+			'haxeon build --plan must fail with missing native CMake input error (exit=${buildPlan.status}):\n$buildPlanErr');
+
 		FileTree.remove(root);
 	}
 

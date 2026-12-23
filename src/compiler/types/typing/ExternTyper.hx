@@ -148,6 +148,15 @@ class ExternTyper {
 			default: false;
 		};
 
+	/** Whether a declaration with `metadata` binds each of its functions to a native library. */
+	public static function bindsLibrary(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "hlNative")
+					return true;
+		return false;
+	}
+
 	public function nativeLibrary(owner:String, metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Null<String> {
 		var binding:Null<compiler.syntax.Ast.AstMetadata> = null;
 		if (metadata != null)

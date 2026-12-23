@@ -168,7 +168,8 @@ class AnalysisTransaction {
 				unboundLocals: typed.unboundLocals,
 				nonExceptionThrows: typed.nonExceptionThrows,
 				lambdaTrailingValues: typed.lambdaTrailingValues,
-				integerTextUses: []
+				integerTextUses: [],
+				typedefMutations: typed.typedefMutations
 			};
 			return {
 				moduleNames: frontend.moduleNames,
@@ -179,6 +180,7 @@ class AnalysisTransaction {
 				nonExceptionThrows: lint.nonExceptionThrows,
 				lambdaTrailingValues: lint.lambdaTrailingValues,
 				integerTextUses: lint.integerTextUses,
+				typedefMutations: lint.typedefMutations,
 				moduleNamespaceUses: namespaceUses,
 				checkedBodies: [for (body in frontend.checkedBodies) body.typed],
 				frontendTypedFunctions: context.frontendTypedFunctions,
@@ -315,6 +317,7 @@ class AnalysisTransaction {
 			nonExceptionThrows: lint.nonExceptionThrows,
 			lambdaTrailingValues: lint.lambdaTrailingValues,
 			integerTextUses: lint.integerTextUses,
+			typedefMutations: lint.typedefMutations,
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: 0,
@@ -617,6 +620,7 @@ class AnalysisTransaction {
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
 			integerTextUses: [],
+			typedefMutations: [],
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: typedCount,
@@ -632,12 +636,14 @@ class AnalysisTransaction {
 		unboundLocals:Array<compiler.types.TypedAst.UnboundLocal>,
 		nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow>,
 		lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue>,
-		integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>
+		integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>,
+		typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>
 	} {
 		var unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [],
 			nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [],
 			lambdaTrailingValues:Array<compiler.types.TypedAst.LambdaTrailingValue> = [],
-			integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
+			integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [],
+			typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [];
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null || !module.units.anyLintFacts())
@@ -660,6 +666,7 @@ class AnalysisTransaction {
 						case NonExceptionThrown(thrown): nonExceptionThrows.push(thrown);
 						case TrailingValue(lambda): lambdaTrailingValues.push(lambda);
 						case IntegerText(use): integerTextUses.push(use);
+						case TypedefMutated(mutation): typedefMutations.push(mutation);
 					}
 			}
 		}
@@ -667,7 +674,8 @@ class AnalysisTransaction {
 			unboundLocals: unboundLocals,
 			nonExceptionThrows: nonExceptionThrows,
 			lambdaTrailingValues: lambdaTrailingValues,
-			integerTextUses: integerTextUses
+			integerTextUses: integerTextUses,
+			typedefMutations: typedefMutations
 		};
 	}
 

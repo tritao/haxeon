@@ -228,6 +228,7 @@ internal class HostedUiApp implements App {
 			app.context().coalesceScrollAccessibility = true;
 			#if !wasm
 			app.context().diagnose(diagnostics);
+			windowSetup.show();
 			#end
 		}
 		surface.requestFrame();

@@ -93,6 +93,9 @@ class SemanticProgram {
 	/** Whether this semantic program was constructed lazily for demand-loaded materialization (ADR 0025, F5.3c). */
 	public var isLazy(default, null):Bool = false;
 
+	/** What each module loaded since this program was made declares (`registerModule`), in the order they were. */
+	public final registered:Array<AstProgram> = [];
+
 	/** Cached `@:parallel` parameter and thread-safe declaration metadata across declaration-preserving body edits. */
 	public var parallelSafetyMetadata:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelMetadata> = null;
 
@@ -178,12 +181,29 @@ class SemanticProgram {
 	}
 
 	/**
+	 * Checks the signatures of the declarations a lazy program holds so far, as `analyzeThrough` does every one's: for a restart that
+	 * loaded the modules a changed function reaches. What the checks load is as the last build checked it.
+	 */
+	public function validateLoaded(checks:compiler.types.DeclarationIndex.RecordedChecks):Void
+		declarations.validateSignatures({
+			packageName: null,
+			imports: [],
+			aliases: program.aliases.copy(),
+			enums: program.enums.copy(),
+			abstracts: program.abstracts.copy(),
+			interfaces: program.interfaces.copy(),
+			classes: program.classes.copy(),
+			functions: program.functions.copy()
+		}, checks);
+
+	/**
 	 * Registers a lazily materialized module's declarations, function signatures, method metadata, and lifetime groups
 	 * into this semantic program (ADR 0025, F5.3b).
 	 */
 	public function registerModule(moduleProgram:AstProgram):Void {
 		var inferred = AccessorSignatures.withPropertyTypes(moduleProgram);
 		declarations.registerProgram(inferred);
+		registered.push(inferred);
 		for (fn in inferred.functions)
 			program.functions.push(fn);
 		for (abs in inferred.abstracts)

@@ -22,14 +22,11 @@ typedef HlManifestSection = {
 	/** Natives used by this section in order of first use (`library + "\n" + name`), for `HlSectionWriter.link`. */
 	final nativeOrder:Array<String>;
 
-	/** Distinct non-zero content hashes of source files referenced by this section's debug locations. */
-	final files:Array<Int>;
-
-	/** Distinct source file paths placed by this section's debug locations (`HashLinkBackendSession.placedFiles`). */
+	/** The paths of the files this section's lines are in (`HashLinkBackendSession.placedFiles`). */
 	final filePaths:Array<String>;
 
-	/** Source hashes of snapshots carried by this section (empty unless `spans` is enabled). */
-	final snapshotHashes:Array<Int>;
+	/** The hashes of the texts whose declarations this section places (`HlCode.sourceTexts`). */
+	final textHashes:Array<Int>;
 
 	/** Globals demanded by this section, including local uses. Ownership alone does not imply demand. */
 	final lazyGlobals:Array<String>;
@@ -65,8 +62,9 @@ typedef HlManifestPlan = {
 /**
  * Persisted build-level manifest for `StoredHlSections`: structural digests of declarations, home mappings, and the function
  * layout, plus each function's `IrFunction` identity and per-section metadata. When all three digests match on a restarted or
- * subsequent plain build, only sections whose functions, lowering facts, or referenced source files changed need decoding,
- * lowering, validation, and encoding (`O(changed)`).
+ * subsequent plain build, only sections whose functions, lowering facts, or placed texts changed need decoding, lowering,
+ * validation, and encoding (`O(changed)`). A section's lines count from declarations, which the section of their file places, so
+ * a change to a text its lines are in leaves it as it is.
  */
 class HlSectionManifest {
 	public final format:String;
@@ -89,8 +87,8 @@ class HlSectionManifest {
 	/** Module path -> source content hash of the stored build. */
 	public final moduleHashes:Map<String, Int>;
 
-	/** All source hashes that had a source snapshot carried by some section of the stored build. */
-	public final allSnapshotHashes:Map<Int, Bool>;
+	/** The hashes of the texts some section of the stored build places: the ones its snapshots were of, when it carried any. */
+	public final allTextHashes:Map<Int, Bool>;
 
 	public function new(format:String, hasDebug:Bool, spans:Bool, declarationsDigest:HlSectionFingerprint,
 			homesDigest:HlSectionFingerprint, functionLayoutDigest:HlSectionFingerprint, entrySection:Int,
@@ -110,9 +108,9 @@ class HlSectionManifest {
 		this.moduleHashes = moduleHashes;
 		var snaps:Map<Int, Bool> = [];
 		for (section in sections)
-			for (hash in section.snapshotHashes)
+			for (hash in section.textHashes)
 				snaps.set(hash, true);
-		allSnapshotHashes = snaps;
+		allTextHashes = snaps;
 	}
 
 	public static inline function sameFingerprint(left:HlSectionFingerprint, right:HlSectionFingerprint):Bool
@@ -460,14 +458,11 @@ class HlSectionManifest {
 			output.count(section.nativeOrder.length);
 			for (nativeKey in section.nativeOrder)
 				output.text(nativeKey);
-			output.count(section.files.length);
-			for (hash in section.files)
-				output.scalar(hash);
 			output.count(section.filePaths.length);
 			for (path in section.filePaths)
 				output.text(path);
-			output.count(section.snapshotHashes.length);
-			for (hash in section.snapshotHashes)
+			output.count(section.textHashes.length);
+			for (hash in section.textHashes)
 				output.scalar(hash);
 			output.count(section.lazyGlobals.length);
 			for (globalName in section.lazyGlobals)
@@ -508,21 +503,18 @@ class HlSectionManifest {
 				}],
 					nativeCount = input.count(),
 					nativeOrder:Array<String> = [for (_ in 0...nativeCount) input.text()],
-					fileCount = input.count(),
-					files:Array<Int> = [for (_ in 0...fileCount) input.scalar()],
 					pathCount = input.count(),
 					filePaths:Array<String> = [for (_ in 0...pathCount) input.text()],
 					snapCount = input.count(),
-					snapshotHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
+					textHashes:Array<Int> = [for (_ in 0...snapCount) input.scalar()],
 					lazyGlobalCount = input.count(),
 					lazyGlobals:Array<String> = [for (_ in 0...lazyGlobalCount) input.text()];
 			sections.push({
 				path: path,
 				ownedFunctions: ownedFunctions,
 				nativeOrder: nativeOrder,
-				files: files,
 				filePaths: filePaths,
-				snapshotHashes: snapshotHashes,
+				textHashes: textHashes,
 				lazyGlobals: lazyGlobals
 			});
 		}

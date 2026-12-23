@@ -41,6 +41,8 @@ class HotReloadMain {
 		testLiveAbiPatchMatrix();
 		testLiveReachability();
 		testLivePrunedReach();
+		testMovedLines();
+		testEscapedException();
 		testRetainedPatchedClosure();
 		if (LoadedModule.retryRetirements() != 0)
 			throw "released closure kept module retirement blocked after its frame unwound";
@@ -58,7 +60,7 @@ class HotReloadMain {
 		compiler.update("Seed.hx",
 			"function ratio():Float { return 1.0 + 0.5; } function label():String { return \"initial\"; }");
 		compiler.update("ExceptionProbe.hx",
-			"function probe():Int { try { throw \"probe\"; } catch (error:Int) { return 0; } catch (error:String) { return 41; } }");
+			"function probe():Int { var thrown:Dynamic = \"probe\"; try { throw thrown; } catch (error:Int) { return 0; } catch (error:String) { return 41; } }");
 		compiler.update("Main.hx",
 			"function main():Int { var result = Probe.read() + ExceptionProbe.probe() - 41; if (result < 0) return Worker.run(); return result; }");
 		var initial = compiler.compile("Main");
@@ -110,7 +112,6 @@ class HotReloadMain {
 		unreadable.set(0, 9);
 		var corrupt = HlSectionPatch.encode(decoded.moduleId, decoded.baseRevision, decoded.revision, {
 			replaced: [{path: decoded.content.replaced[0].path, bytes: unreadable}],
-			sources: decoded.content.sources,
 			removed: [],
 			renames: [],
 			guards: [],
@@ -140,7 +141,7 @@ class HotReloadMain {
 			throw "initial patch retained an unexpected number of code allocations";
 
 		compiler.update("ExceptionProbe.hx",
-			"function probe():Int { try { throw \"probe\"; } catch (error:Int) { return 0; } catch (error:String) { return 42; } }");
+			"function probe():Int { var thrown:Dynamic = \"probe\"; try { throw thrown; } catch (error:Int) { return 0; } catch (error:String) { return 42; } }");
 		var exceptionPatch = compiler.compile("Main"),
 			exceptionModule = exceptionPatch.artifact.hashLink().module,
 			hasTrap = false,
@@ -611,6 +612,60 @@ class HotReloadMain {
 			if (loaded.callInt(loaded.requireFunctionId("Main.main")) != 42)
 				throw 'step $step: the patched module does not run the edited program';
 		}
+		loaded.dispose();
+	}
+
+	/** An exception nothing in the module catches reaches the host with its text, though nothing in the module prints it. */
+	static function testEscapedException():Void {
+		for (thrown in ["new Exception(\"boom\")", "new Odd()"]) {
+			var compiler = liveCompiler();
+			compiler.update("Main.hx",
+				"class Odd { public function new() {} public function toString():String return \"boom\"; } "
+				+ 'function fail():Int { throw $thrown; } function main():Int { return fail(); }');
+			var result = compiler.compile("Main").artifact.hashLink(),
+				loaded = LoadedModule.load(result.hashLinkBytes().flatten(), result.runtimeIdentity).unwrap(),
+				text = "";
+			try
+				loaded.callInt(loaded.requireFunctionId("Main.fail"))
+			catch (error:Exception)
+				text = error.message;
+			if (text.indexOf("boom") < 0)
+				throw 'the host got "$text" for an escaped $thrown';
+			loaded.dispose();
+		}
+	}
+
+	/**
+	 * A function that runs on shows where its code is in the file as the last patch left it, though its own code is not compiled
+	 * again: a comment above it makes no patch of its own, and the next edit's brings the lines.
+	 */
+	static function testMovedLines():Void {
+		var shift =
+			"import std.StackTrace;\nclass Shift {\n\tpublic static function line():Int {\n\t\tvar trace = StackTrace.callStack();\n"
+			+ "\t\treturn trace[0].line ?? -1;\n\t}\n}\n",
+			compiler = liveCompiler();
+		compiler.update("Shift.hx", shift);
+		compiler.update("Main.hx", "function main():Int { return Shift.line(); }");
+		var first = compiler.compile("Main"),
+			loaded = LoadedModule.load(first.artifact.hashLink().hashLinkBytes().flatten(),
+				first.artifact.hashLink().runtimeIdentity).unwrap();
+		function expectLine(expected:Int, step:String):Void {
+			var line = loaded.callInt(loaded.requireFunctionId("Main.main"));
+			if (line != expected)
+				throw '$step: the running function shows line $line, not $expected';
+		}
+		expectLine(4, "at load");
+		compiler.update("Shift.hx", "// One.\n// Two.\n// Three.\n" + shift);
+		var moved = compiler.compile("Main");
+		if (!moved.unchanged || moved.artifact.hashLink().patchBytes != null)
+			throw "a comment made a patch";
+		compiler.update("Main.hx", "function main():Int { return Shift.line() + 100; }");
+		var edited = compiler.compile("Main"), jits = loaded.stats().patchJits;
+		loaded.apply(new Patch(first.revision, edited.revision, edited.artifact.hashLink().patchBytes,
+			edited.changedFunctions)).unwrap();
+		if (loaded.stats().patchJits != jits + 1)
+			throw "a moved function was compiled again";
+		expectLine(107, "after a patch of another module");
 		loaded.dispose();
 	}
 

@@ -62,7 +62,8 @@ The roots are the plain build's (`IrProgramAssembler.assemble`, `IrEntryPrune.wa
 - **Live host entry points.** `start`, `tick`, `saveState`, `restoreState`, `close` and, when declared, `liveRelease` and
   `liveRebuild` of the entry class (`tools.LiveEntryPoints`). The CLI puts them in the live request's `exports`; the
   compiler learns no host names.
-- **Native callbacks and `toString`** for dynamic stringification, as the walk adds them now.
+- **Native callbacks and `toString`** for dynamic stringification, as the walk adds them now. The runtime prints what nothing
+  catches, so a throw also reaches the `toString` of what it throws (`IrEdges.addThrows`), in every kind of build.
 
 Edges are the type-aware walk's ([REACHABILITY_WALK.md](REACHABILITY_WALK.md)): direct calls and closures; method calls
 over created classes and their created subclasses; **interface dispatch** to created implementors only; typed operations to

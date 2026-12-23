@@ -3,6 +3,7 @@ package compiler.backend.hl;
 import portable.Lz4;
 import compiler.core.InternalError;
 import compiler.core.Parallel;
+import compiler.core.SourceAnchor;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -65,9 +66,6 @@ typedef HlWrittenSection = {
 	final path:String;
 	final bytes:Bytes;
 	final digest:String;
-
-	/** The content hashes of the files its functions' lines are in (`HlSectionEntry.files`). */
-	final files:Array<Int>;
 }
 
 /** A 128-bit process-independent fingerprint of everything a section's encoding read (`readOwn` and `readNamed`). */
@@ -100,7 +98,7 @@ typedef HlStoredSection = {
  *   anonymous structures are shared definitions, which every section that uses them defines.
  * - A class value or enum constant global goes with its type, a static with its declaration. A literal constant is no one's:
  *   each section has the ones it uses.
- * - A source snapshot goes with the module of its file.
+ * - A source text, with the places of its declarations and the snapshot of it, goes with the module of its file.
  * So homes depend on declarations alone, never on what code uses what, and an edit changes only the sections whose content it
  * changes.
  *
@@ -124,8 +122,15 @@ class HlSectionWriter {
 	static inline final FILE_DEBUG = 1;
 	static inline final SECTION_CODE = 1;
 	/** Version 2 gives object types their class id, version 3 the interfaces they implement (the HLB 11 type layout). */
-	static inline final SECTION_CODE_VERSION = 3;
+	static inline final SECTION_CODE_VERSION = 4;
 	static inline final SECTION_LZ4 = 1;
+
+	/** An anchor the section of its file places, by its name in it. */
+	static inline final ANCHOR_NAMED = 0;
+
+	/** An anchor in an older text, whose declaration an edit removed, or in none, placed where it is named. */
+	static inline final ANCHOR_PLACED = 1;
+
 	static inline final ROLE_STRUCTURAL = 0;
 	static inline final ROLE_OWNED = 1;
 	static inline final ROLE_SHARED = 2;
@@ -272,8 +277,12 @@ class HlSectionWriter {
 	/** By global index: the type whose class value it holds, or -1. */
 	final valueOfGlobal:Array<Int>;
 
-	/** By source hash, the section that carries the snapshot. */
+	/** By source hash, the section that places the text's declarations and carries the snapshot of it. */
 	var snapshotHomes:Map<Int, Int> = [];
+
+	/** Whether `anchor` is in a current text that a section of this build places (so it can be encoded as `ANCHOR_NAMED`). */
+	public inline function anchorNamed(anchor:Int):Bool
+		return code.sources.inCurrentText(anchor) && snapshotHomes.exists(code.sources.fileHash(anchor));
 
 	/** By path symbol id, the section's position in `paths`. */
 	var sectionIds = new SymbolMap<Int>();
@@ -446,9 +455,9 @@ class HlSectionWriter {
 		placeTypes(0, section, cache, modules, declarations);
 		placeGlobals(0, 0, section, cache, modules, declarations);
 		snapshotHomes = [];
-		if (spans) {
+		if (hasDebug) {
 			var byHash = modulesByHash(modules);
-			for (snapshot in code.sourceSnapshots)
+			for (snapshot in code.sourceTexts)
 				snapshotHomes.set(snapshot.sourceHash,
 					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules,
 					declarations));
@@ -767,7 +776,7 @@ class HlSectionWriter {
 							marks[id] = true;
 							break;
 						}
-		if (spans && (rehashed.length > 0 || !sameSnapshots(code.sourceSnapshots, last.snapshots))) {
+		if (hasDebug && (rehashed.length > 0 || !sameSnapshots(code.sourceTexts, last.snapshots))) {
 			var byHash = modulesByHash(modules);
 			snapshotHomes = snapshotHomes.copy();
 			function place(hash:Int):Void {
@@ -781,7 +790,7 @@ class HlSectionWriter {
 				}
 			}
 			// Both in order of hash: a snapshot one has and the other has not changes its section.
-			var now = code.sourceSnapshots, before = last.snapshots, at = 0, was = 0;
+			var now = code.sourceTexts, before = last.snapshots, at = 0, was = 0;
 			while (at < now.length || was < before.length) {
 				var hash = at < now.length ? now[at].sourceHash : 0,
 					old = was < before.length ? before[was].sourceHash : 0;
@@ -946,7 +955,7 @@ class HlSectionWriter {
 				globals: 0,
 				changed: manifestPlan.dirtyPositions,
 				redefined: []
-			}, manifestPlan.manifest.allSnapshotHashes, true);
+			}, manifestPlan.manifest.allTextHashes, true);
 		else
 			HlValidator.validate(code, cache.validation, checkReuse, last == null ? null : {
 				types: last.types,
@@ -967,7 +976,7 @@ class HlSectionWriter {
 		// Most sections carry no snapshot, and share one empty list.
 		var none:Array<compiler.backend.hl.HlCode.HlSourceSnapshot> = [],
 			snapshots = [for (_ in paths) none];
-		for (snapshot in code.sourceSnapshots) {
+		for (snapshot in code.sourceTexts) {
 			var home = snapshotHomes.get(snapshot.sourceHash);
 			if (home != null) {
 				if (snapshots[home] == none)
@@ -1098,7 +1107,7 @@ class HlSectionWriter {
 			relocations.functionTypes, paths, sectionIds,
 			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives,
 			code.constants.length, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
-			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceSnapshots, modules, written,
+			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceTexts, modules, written,
 			linked, typeGroups) : null;
 		var nextManifest:Null<compiler.backend.hl.persistence.HlSectionManifest> = null;
 		if (memoize) {
@@ -1112,9 +1121,8 @@ class HlSectionWriter {
 							path: paths[id],
 							ownedFunctions: ownedFunctions[id],
 							nativeOrder: collected == null ? noFilePaths : collected.nativeOrder,
-							files: filesOf(ownedFunctions[id]),
 							filePaths: filePathsOf(ownedFunctions[id]),
-							snapshotHashes: snapshots[id].length == 0
+							textHashes: snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash],
 							lazyGlobals: collected == null ? noFilePaths : collected.lazyGlobals
 						};
@@ -1131,9 +1139,8 @@ class HlSectionWriter {
 							path:paths[id],
 								ownedFunctions:ownedFunctions[id],
 								nativeOrder:collected == null ? noFilePaths : collected.nativeOrder,
-								files:laidOut ? written[id].files : filesOf(ownedFunctions[id]),
 								filePaths:filePathsOf(ownedFunctions[id]),
-								snapshotHashes:snapshots[id].length == 0
+								textHashes:snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash],
 								lazyGlobals:collected == null ? noFilePaths : collected.lazyGlobals
 						};
@@ -1153,8 +1160,7 @@ class HlSectionWriter {
 			written: [for (id in 0...paths.length) {
 				path: paths[id],
 				bytes: written[id].bytes,
-				digest: written[id].digest,
-				files: laidOut || !memoize ? written[id].files : filesOf(ownedFunctions[id])
+				digest: written[id].digest
 			}],
 			sections: paths.length,
 			encoded: encoded,
@@ -1208,8 +1214,7 @@ class HlSectionWriter {
 			written: [for (id in 0...paths.length) {
 				path: paths[id],
 				bytes: written[id].bytes,
-				digest: written[id].digest,
-				files: manifest.sections[id].files
+				digest: written[id].digest
 			}],
 			sections: paths.length,
 			encoded: 0,
@@ -1238,9 +1243,9 @@ class HlSectionWriter {
 		placeTypes(0, section, cache, modules, declarations);
 		placeGlobals(0, 0, section, cache, modules, declarations);
 		snapshotHomes = [];
-		if (spans) {
+		if (hasDebug) {
 			var byHash = modulesByHash(modules);
-			for (snapshot in code.sourceSnapshots)
+			for (snapshot in code.sourceTexts)
 				snapshotHomes.set(snapshot.sourceHash,
 					snapshotSection(snapshot.sourceHash, byHash, section, cache, modules, declarations));
 		}
@@ -1455,10 +1460,10 @@ private class SectionEncoder {
 	final nativeSlots:Array<Int> = [];
 
 	/**
-	 * By anchor id, the index of its file in the section being written (`placeAnchor`): `collect` sets it for every anchor the
-	 * section's functions name, so what another section left is never read.
+	 * By anchor id, its index in the section being written (`placeAnchor`), -1 for one it does not name: `forget` takes back the
+	 * last section's.
 	 */
-	final anchorFiles:Array<Int> = [];
+	final anchorIndices:Array<Int> = [];
 
 	final local = new HlSectionIndices();
 	final tables = new HlSectionTables();
@@ -1925,7 +1930,7 @@ private class SectionEncoder {
 				var fn = code.functions[position];
 				if (fn.debugLocations.length == 0)
 					placeAnchor(HlWriter.generatedLocation.anchor);
-				// Its files in order of first use, as its lines name them.
+				// Its anchors in order of first use, as its lines name them.
 				for (anchor in fn.anchors())
 					placeAnchor(anchor);
 				// The debug names last, as the encoding writes them.
@@ -1943,9 +1948,12 @@ private class SectionEncoder {
 			useDefinition(tables.definitions[next++]);
 	}
 
-	/** Gives `anchor` the section's index of its file, which is added to the section's files when new. */
+	/** Adds `anchor` to the section's anchors when new. */
 	function placeAnchor(anchor:Int):Void
-		HlSectionWriter.setAt(anchorFiles, anchor, tables.file(code.sources.path(anchor)));
+		if (anchor >= anchorIndices.length || anchorIndices[anchor] < 0) {
+			HlSectionWriter.setAt(anchorIndices, anchor, tables.anchors.length);
+			tables.anchors.push(anchor);
+		}
 
 	/** Takes back the indices in `local` of what the last section collected named: every entry is -1 again. */
 	function forget():Void {
@@ -1972,6 +1980,8 @@ private class SectionEncoder {
 			local.functions[relocations.functionIndices[position]] = -1;
 		for (functionIndex in t.nativeFunctions)
 			local.functions[functionIndex] = -1;
+		for (anchor in t.anchors)
+			anchorIndices[anchor] = -1;
 	}
 
 	/** The section's index of entry `index` of the dense table `kind` names, once `settleIndices` gave them. */
@@ -2006,8 +2016,8 @@ private class SectionEncoder {
 
 	/**
 	 * Records into `reads`, or checks against them, what the encoding of the section owning the functions at `owned` reads of
-	 * them and of the sources: the functions, their names and the places of the anchors their lines count from, and the
-	 * snapshots it carries. Returns whether they still read the same (always, when recording).
+	 * them and of the sources: the functions, their names, the anchors their lines count from with the places of those the
+	 * build's texts do not place, and the texts whose declarations it places. Returns whether they still read the same (always, when recording).
 	 */
 	function readOwn(reads:HlSectionReads, owned:Array<Int>,
 			snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Bool {
@@ -2017,18 +2027,20 @@ private class SectionEncoder {
 			var fn = code.functions[position];
 			reads.object(fn, writer.spans);
 			reads.string(code.functionNames[position]);
-			// Lines count from their anchor's line in its file; opcode spans add its offset, and the hash of a text that is not the
-			// file's current one, whose hash the module's snapshots have.
+			// Positions count from their anchor, which the section of its file places, or this one for an anchor no text has any more.
 			if (writer.hasDebug)
 				for (anchor in fn.anchors()) {
-					reads.int(sources.line(anchor));
-					reads.string(sources.path(anchor));
-					if (writer.spans) {
-						reads.int(sources.offset(anchor));
-						var current = sources.inCurrentText(anchor);
-						reads.int(current ? 1 : 0);
-						if (!current)
+					var place = SourceAnchor.at(anchor), current = writer.anchorNamed(anchor);
+					reads.string(place.path);
+					reads.int(current ? 1 : 0);
+					if (current)
+						reads.string(place.key);
+					else {
+						reads.int(sources.line(anchor));
+						if (writer.spans) {
+							reads.int(sources.offset(anchor));
 							reads.int(sources.hash(anchor));
+						}
 					}
 				}
 			if (!reads.same)
@@ -2065,7 +2077,7 @@ private class SectionEncoder {
 		reads.int(t.ints.length);
 		reads.int(t.floats.length);
 		reads.int(t.strings.length);
-		reads.int(t.files.length);
+		reads.int(t.anchors.length);
 		reads.int(t.types.length);
 		reads.int(t.typeImports.length);
 		reads.int(t.globals.length);
@@ -2085,10 +2097,6 @@ private class SectionEncoder {
 			return false;
 		for (index in t.strings)
 			reads.string(strings[index]);
-		if (!reads.same)
-			return false;
-		for (file in t.files)
-			reads.string(file);
 		if (!reads.same)
 			return false;
 		var defined = reads.isChecking() ? null : sectionTypes();
@@ -2265,8 +2273,7 @@ private class SectionEncoder {
 		var t = tables, w = bodyWriter, out = w.output, path = writer.paths[section];
 		w.hasDebug = writer.hasDebug;
 		w.sources = code.sources;
-		w.debugFileIndices = t.fileIndices;
-		w.anchorFiles = anchorFiles;
+		w.anchorFiles = anchorIndices;
 		w.local = local;
 		if (writer.compression == null) {
 			w.writeUnsignedIndex(HlSectionWriter.SECTION_CODE);
@@ -2313,10 +2320,11 @@ private class SectionEncoder {
 			heads.writeUnsignedIndex(t.name(writer.functionKey(position)));
 			heads.writeUnsignedIndex(local.types[writer.functionType(position)]);
 		}
+		var places = writeAnchors(heads, snapshots);
 		for (count in [
 			t.names.length, t.functionImports.length, t.globalImports.length, t.typeImports.length, t.natives.length,
 			t.types.length, t.globals.length, t.functions.length, t.ints.length, t.floats.length, t.strings.length, 0,
-			t.constants.length, t.files.length
+			t.constants.length, t.anchors.length, places
 		])
 			w.writeUnsignedIndex(count);
 		w.writeStrings(t.names);
@@ -2326,7 +2334,6 @@ private class SectionEncoder {
 		for (index in t.floats)
 			out.writeDouble(code.floats[index]);
 		w.writeEncodedStrings([for (index in t.strings) encodedString(index)]);
-		w.writeStrings(t.files);
 		for (type in sectionTypes())
 			w.writeType(type);
 		for (constant in t.constants) {
@@ -2372,6 +2379,47 @@ private class SectionEncoder {
 		return encoded;
 	}
 
+	/**
+	 * The anchors the section's positions count from: each by its file and its name in it, which the section of the file places, or
+	 * placed here when the build's texts do not. Then the declarations of the `texts` the section places, each counted from the one
+	 * before it. Offsets, and the hashes of texts, serve opcode spans alone: without them each hash is 0 and no offset is written.
+	 * Returns how many files it places.
+	 */
+	function writeAnchors(heads:HlWriter, texts:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):Int {
+		var t = tables, sources = code.sources, spans = writer.spans, files = 0;
+		for (anchor in t.anchors) {
+			var place = SourceAnchor.at(anchor), current = writer.anchorNamed(anchor);
+			heads.writeUnsignedIndex(current ? HlSectionWriter.ANCHOR_NAMED : HlSectionWriter.ANCHOR_PLACED);
+			heads.writeUnsignedIndex(t.name(place.path));
+			if (current)
+				heads.writeUnsignedIndex(t.name(place.key));
+			else {
+				var hash = spans ? sources.hash(anchor) : 0;
+				heads.output.writeInt32(hash);
+				heads.writeUnsignedIndex(sources.line(anchor));
+				if (hash != 0)
+					heads.writeUnsignedIndex(sources.offset(anchor));
+			}
+		}
+		for (text in texts)
+			for (path in text.paths) {
+				var declarations = sources.declarations(path), line = 1, offset = 0;
+				files++;
+				heads.writeUnsignedIndex(t.name(path));
+				heads.output.writeInt32(spans ? text.sourceHash : 0);
+				heads.writeUnsignedIndex(declarations.length);
+				for (declaration in declarations) {
+					heads.writeUnsignedIndex(t.name(declaration.key));
+					heads.writeUnsignedIndex(declaration.line - line);
+					if (spans)
+						heads.writeUnsignedIndex(declaration.offset - offset);
+					line = declaration.line;
+					offset = declaration.offset;
+				}
+			}
+		return files;
+	}
+
 	/** Drops the scratch `sectionBytes` grew. */
 	public function releaseScratch():Void {
 		payloadScratch = NO_SCRATCH;
@@ -2408,21 +2456,21 @@ private class SectionEncoder {
 				lifetimes.push({group: entry.group, types: nonNullTypes});
 			}
 		}
-		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0)
-			+ (snapshots.length > 0 ? 1 : 0));
+		var carried = writer.spans && snapshots.length > 0;
+		w.writeUnsignedIndex((spans.length > 0 ? 1 : 0) + (lifetimes.length > 0 ? 1 : 0) + (carried ? 1 : 0));
 		var payload = debugWriter;
 		if (spans.length > 0) {
-			payload.sources = code.sources;
-			payload.writeOpcodeSourceSpanGroups(spans, true);
-			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 3);
+			payload.anchorFiles = anchorIndices;
+			payload.writeAnchoredSpanGroups(spans);
+			writeDebugSection(w, HlWriter.OPCODE_SOURCE_SPANS, 4);
 		}
 		if (lifetimes.length > 0) {
 			payload.writeLifetimes(lifetimes, type -> local.types[type]);
 			writeDebugSection(w, HlWriter.LIFETIME_GROUPS, 1);
 		}
-		if (snapshots.length > 0) {
-			payload.writeSourceSnapshots(snapshots, false, true);
-			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 2);
+		if (carried) {
+			payload.writeSourceSnapshots(snapshots, false);
+			writeDebugSection(w, HlWriter.SOURCE_SNAPSHOTS, 1);
 		}
 		// The functions' locations and bodies are the module's: the lists name them only while the section is written.
 		spans.truncate(0);
@@ -2539,8 +2587,9 @@ private class HlSectionTables {
 	public final ints:Array<Int> = [];
 	public final floats:Array<Int> = [];
 	public final strings:Array<Int> = [];
-	public final files:Array<String> = [];
-	public final fileIndices:Map<String, Int> = [];
+
+	/** The anchors its functions' positions count from, by id, in order of first use. */
+	public final anchors:Array<Int> = [];
 
 	/** The use pairs for this section only. A one-shot build drops them when the section is done. */
 	public final functionUses:Array<Array<Int>> = [];
@@ -2574,8 +2623,7 @@ private class HlSectionTables {
 		ints.truncate(0);
 		floats.truncate(0);
 		strings.truncate(0);
-		files.truncate(0);
-		fileIndices.clear();
+		anchors.truncate(0);
 		functionUses.truncate(0);
 		useStarts.truncate(0);
 		uses.truncate(0);
@@ -2589,17 +2637,6 @@ private class HlSectionTables {
 			known = names.length;
 			names.push(text);
 			nameIndices.set(textId, known);
-		}
-		return known;
-	}
-
-	/** The section's index of the file at `path`, added when new. */
-	public function file(path:String):Int {
-		var known = fileIndices.get(path);
-		if (known == null) {
-			known = files.length;
-			fileIndices.set(path, known);
-			files.push(path);
 		}
 		return known;
 	}

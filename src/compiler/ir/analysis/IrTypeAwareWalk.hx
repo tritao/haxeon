@@ -738,6 +738,8 @@ private class IrTypeAwareWalkState {
 				site(edge, false);
 			case IrEdgeKind.InterfaceSite:
 				site(edge, true);
+			case IrEdgeKind.Thrown:
+				stringUsed = true;
 			default:
 				throw new compiler.core
 					.InternalError('The type-aware walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
@@ -921,7 +923,7 @@ private class IrTypeAwareWalkState {
 			var called:Array<String> = [];
 			for (id in calledNatives.keys()) {
 				var native = natives.get(id.toInt());
-				if (native == null)
+				if (native == null || native.name == compiler.ir.passes.IrTargetLowering.DYNAMIC_OBJECT_SET_FIELD)
 					continue;
 				var symbol = SymbolTable.intern(native.symbol);
 				if (dependencySymbolsDone.exists(symbol) || dependencies.symbols.indexOf(native.symbol) < 0)
@@ -934,8 +936,22 @@ private class IrTypeAwareWalkState {
 				for (object in index.objects())
 					reachDependencies(object, called);
 		}
-		if (stringUsed)
-			for (id in createdClassIds.keys()) {
+		// Dynamic stringification calls `__string` on any created class; the VM also calls `__string`
+		// directly when formatting thrown exceptions, even when the module never calls `Std.string`.
+		var bases = index.objectBaseIds(),
+			exceptionId = SymbolTable.intern(StdlibNames.EXCEPTION);
+		function isExceptionClass(id:SymbolId):Bool {
+			var cur = id;
+			while (!cur.isNone()) {
+				if (cur == exceptionId)
+					return true;
+				var base = bases.get(cur);
+				cur = base != null ? base : compiler.core.Symbol.SymbolId.NONE;
+			}
+			return false;
+		}
+		for (id in createdClassIds.keys())
+			if (stringUsed || isExceptionClass(id)) {
 				var method = index.findMethodSymbol(id.name(), "__string");
 				if (method != null)
 					reach(method, false);

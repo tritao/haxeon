@@ -96,7 +96,7 @@ class CxxProjection {
 		output.add('\tfinal __owner:$rawOwnedType;\n\n');
 		output.add('\tprivate function new(owner:$rawOwnedType) this.__owner = owner;\n');
 		output.add('\tpublic static function adopt(owner:$rawOwnedType):$ownerType return new $ownerType(owner);\n');
-		output.add('\tpublic function borrow():$typeName { if (isClosed()) throw "C++ owned object is closed"; return $typeName.fromNative(__owner.borrow()); }\n');
+		output.add('\tpublic function borrow():$typeName { if (isClosed()) throw new std.Exception("C++ owned object is closed"); return $typeName.fromNative(__owner.borrow()); }\n');
 		output.add('\tpublic function nativeHandle():$typeName return borrow();\n');
 		output.add('\tpublic function isClosed():Bool return __owner.isClosed();\n');
 		output.add('\tpublic function close():Bool return __owner.close();\n');
@@ -157,7 +157,7 @@ class CxxProjection {
 		output.add('\t}\n\n');
 		output.add('\tpublic static inline function fromNative(native:$nativeType):$typeName return new $typeName(native, false);\n');
 		output.add('\tpublic inline function nativeHandle():$nativeType {\n');
-		output.add('\t\tif (__closed) throw "C++ object is closed";\n');
+		output.add('\t\tif (__closed) throw new std.Exception("C++ object is closed");\n');
 		output.add('\t\treturn __native;\n');
 		output.add('\t}\n');
 		output.add('\tpublic inline function isClosed():Bool return __closed;\n');
@@ -252,7 +252,7 @@ class CxxProjection {
 			}
 			var destructorFunction = HxiHaxeEmitter.projectedFunctionName(destructorLowered, profile);
 			output.add('\tpublic function close():Void {\n');
-			output.add('\t\tif (!__owned) throw "Cannot close a borrowed C++ object";\n');
+			output.add('\t\tif (!__owned) throw new std.Exception("Cannot close a borrowed C++ object");\n');
 			output.add('\t\tif (!__closed) {\n');
 			output.add('\t\t\t${hxi.name}.$destructorFunction(__native);\n');
 			output.add('\t\t\t$memoryHelper.native_pointer_close(cast __native);\n');
@@ -440,7 +440,7 @@ class CxxProjection {
 		output.add('@:noCompletion\nprivate class $helperName {\n');
 		output.add('\tpublic static function throwIfFailed(library:String):Void {\n');
 		output.add('\t\tvar error = $nativeHelperName.native_cxx_last_error(library);\n');
-		output.add('\t\tif (error != null && error.length > 0) throw "C++ exception: " + error;\n');
+		output.add('\t\tif (error != null && error.length > 0) throw new std.Exception("C++ exception: " + error);\n');
 		output.add('\t}\n');
 		output.add('}\n\n');
 	}

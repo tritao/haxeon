@@ -133,20 +133,22 @@ class CliBuildCommands {
 			projectConfigPath = testProject(projectConfigPath);
 		if (program == null && !FileSystem.exists(projectConfigPath))
 			throw new UsageError('Project file not found: $projectConfigPath (run "haxeon create . --template console" to create one)');
-		var requestedTarget:Null<Target> = options.target == null ? null : CliBuildOptions.parseTarget(options.target);
+		var requestedTarget:Null<Target> = options.target == null ? null : CliBuildOptions.parseTarget(options.target),
+			requireNativeInputs = command != Check && command != Doc && !options.compilerOnly;
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
 		function resolveProject():ResolvedProject {
 			var currentProgram = program;
 			var resolved = currentProgram != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-				currentProgram.manifest) : Cli.discoverProject(projectConfigPath, requestedTarget);
+				currentProgram.manifest, requireNativeInputs) : Cli.discoverProject(projectConfigPath,
+				requestedTarget, requireNativeInputs);
 			// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
 			if (options.noInline || options.debugPort != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withInlining(false));
+					resolved.manifest.withInlining(false), requireNativeInputs);
 			if (options.compatHaxe != null)
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withCompatHaxe(options.compatHaxe));
+					resolved.manifest.withCompatHaxe(options.compatHaxe), requireNativeInputs);
 			if (options.buildDirectory != null)
 				resolved = resolved.withBuildDirectory(options.buildDirectory);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
@@ -155,7 +157,7 @@ class CliBuildCommands {
 				var root = TestEntry.write(resolved, Path.join([resolved.buildDirectory, "test-entry"]),
 					options.defines, testTarget, testTarget.isWasm() ? wasmTestFilter(options.runtimeArguments) : "");
 				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root));
+					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root), requireNativeInputs);
 				if (options.buildDirectory != null)
 					resolved = resolved.withBuildDirectory(options.buildDirectory);
 			}
@@ -250,8 +252,11 @@ class CliBuildCommands {
 				throw new UsageError("Profiling an app through its runner is not supported yet");
 			if (app != null && options.gcConcurrentMark)
 				throw new UsageError('Option "--gc-concurrent-mark" is not supported with app runners yet');
-			if (app != null && !options.plan && !options.compilerOnly)
-				AppRunner.runnerDirectory(project, app, home, AppRunner.hostPlatform());
+			var hostPlatform = AppRunner.hostPlatform();
+			if (app != null && !options.plan && !options.compilerOnly) {
+				AppRunner.runnerDirectory(project, app, home, hostPlatform);
+				AppRunner.ensureToolchain(hostPlatform);
+			}
 			var appScope = app != null && !options.compilerOnly ? BuildScope.Module : scope(options);
 			// A release build is compiled ahead of time: its program is C, which an app's runner compiles into the app's
 			// executable (docs/design/PROJECT_BUILDS.md) and which a console program's build compiles into one that ships with
@@ -288,9 +293,34 @@ class CliBuildCommands {
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, "host", options.buildMode);
+			// For HL bytecode app builds, native package targets do not depend on main.hl, so configure and build them
+			// concurrently with Haxe compilation when multiple jobs are allowed. The final AppRunner.build step runs after
+			// both finish to link/copy the executable, module, and build id.
+			#if (target.threaded && !eval)
+			var overlapNative = app != null && !options.plan && !options.compilerOnly && !aheadOfTime
+				&& options.jobs > 1 && AppRunner.nativeTargets(project).length > 0;
+			var nativeDone:Null<sys.thread.Lock> = null;
+			var nativeStatus = 0;
+			var nativeError:Null<haxe.Exception> = null;
+			if (overlapNative) {
+				var done = new sys.thread.Lock();
+				nativeDone = done;
+				sys.thread.Thread.create(() -> {
+					portable.CurrentThread.setName("haxeon.build.native");
+					try {
+						nativeStatus = AppRunner.prepareNative(project, home, hostPlatform, output, options.quiet);
+					} catch (error:haxe.Exception) {
+						nativeError = error;
+						nativeStatus = 1;
+					}
+					done.release();
+				});
+			}
+			#end
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
@@ -309,11 +339,27 @@ class CliBuildCommands {
 				scriptModule: program == null ? null : program.scriptModule,
 				consoleProgram: consoleRelease
 			}) catch (error:haxe.Exception) {
+				#if (target.threaded && !eval)
+				if (nativeDone != null)
+					nativeDone.wait();
+				#end
 				releaseQuietOutput(options, true);
 				throw error;
 			}
+			#if (target.threaded && !eval)
+			if (nativeDone != null) {
+				nativeDone.wait();
+				var error = nativeError;
+				if (buildStatus == 0 && error != null) {
+					releaseQuietOutput(options, true);
+					throw error;
+				}
+				if (buildStatus == 0 && nativeStatus != 0)
+					buildStatus = nativeStatus;
+			}
+			#end
 			if (app != null && buildStatus == 0 && !options.plan && !options.compilerOnly)
-				buildStatus = AppRunner.build(project, home, AppRunner.hostPlatform(), output, aheadOfTime,
+				buildStatus = AppRunner.build(project, home, hostPlatform, output, aheadOfTime,
 					options.quiet);
 			var publishTo = program == null ? null : program.publishTo;
 			if (buildStatus == 0 && publishTo != null && !options.plan) {
@@ -455,6 +501,7 @@ class CliBuildCommands {
 							var status = ProjectBuild.build(candidate, home, output, {
 								defines: options.defines,
 								warnings: options.warnings,
+								warningsAsErrors: options.warningsAsErrors,
 								buildCache: options.buildCache,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
@@ -522,6 +569,7 @@ class CliBuildCommands {
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
@@ -578,6 +626,7 @@ class CliBuildCommands {
 		var buildStatus = try ProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
+			warningsAsErrors: options.warningsAsErrors,
 			buildCache: options.buildCache,
 			compilerProfilePort: options.compilerProfilePort,
 			jobs: options.jobs,

@@ -24,11 +24,13 @@ function main():Int {
 	var module = LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(build.artifact)).flatten(),
 		BackendArtifacts.hashLink(build.artifact).runtimeIdentity).unwrap();
 	var id = module.functionId("Probe.main");
-	if (id == null) throw "compiled entry has no stable function ID";
+	if (id == null)
+		throw new std.Exception("compiled entry has no stable function ID");
 	var answer = module.callInt(id);
 	module.dispose();
 	compiler.acknowledgePublication(build.revision);
-	if (answer != 42) throw "embedded compiler/runtime returned the wrong answer";
+	if (answer != 42)
+		throw new std.Exception("embedded compiler/runtime returned the wrong answer");
 	compiler.update("Probe.hx",
 		"class Box { public static function answer():Int return 43; } function main():Int return Box.answer() + Helper.answer(0);");
 	var completion = new Completion();
@@ -37,9 +39,9 @@ function main():Int {
 			var generated = compiler.compile("Probe");
 			completion.mutex.acquire();
 			completion.build = generated;
-		} catch (error:Dynamic) {
+		} catch (error:std.Exception) {
 			completion.mutex.acquire();
-			completion.error = Std.string(error);
+			completion.error = error.message;
 		}
 		completion.done = true;
 		completion.mutex.release();
@@ -49,21 +51,27 @@ function main():Int {
 		completion.mutex.acquire();
 		var done = completion.done;
 		completion.mutex.release();
-		if (done) break;
-		if (waited++ > 10000) throw "incremental compiler thread timed out";
+		if (done)
+			break;
+		if (waited++ > 10000)
+			throw new std.Exception("incremental compiler thread timed out");
 		Sys.sleep(0.001);
 	}
-	if (completion.error != null) throw completion.error;
+	if (completion.error != null)
+		throw new std.Exception(completion.error);
 	var next = completion.build;
-	if (next == null) throw "incremental thread produced no compile result";
+	if (next == null)
+		throw new std.Exception("incremental thread produced no compile result");
 	var replacement =
 		LoadedModule.load(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(next.artifact)).flatten(),
 		BackendArtifacts.hashLink(next.artifact).runtimeIdentity).unwrap();
 	var nextId = replacement.functionId("Probe.main");
-	if (nextId == null) throw "incremental entry lost its function ID";
+	if (nextId == null)
+		throw new std.Exception("incremental entry lost its function ID");
 	var updated = replacement.callInt(nextId);
 	replacement.dispose();
-	if (updated != 43) throw "incremental guest code did not update";
+	if (updated != 43)
+		throw new std.Exception("incremental guest code did not update");
 	Sys.println("PASS: package embeds compiler and executes incremental generated code");
 	return 0;
 }

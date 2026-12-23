@@ -41,7 +41,7 @@ class DirectCallPatchMain {
 			+ "@:keep function callFact():Int { return Calc.fact(4); }\n"
 			+ "@:keep function callClosure():Int { return Calc.viaClosure(); }\n"
 			+ "@:keep function callBox():Int { return new Box().get(3); }\n"
-			+ "@:keep function callCatch():Int { try { return Calc.fail(1); } catch (e:String) { return e.length * 100 + "
+			+ "@:keep function callCatch():Int { try { return Calc.fail(1); } catch (e:std.Exception) { return e.message.length * 100 + "
 			+ v
 			+ "; } }\n"
 			+ "function main():Int { return callLeaf(); }\n";

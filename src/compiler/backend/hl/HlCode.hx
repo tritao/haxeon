@@ -53,6 +53,12 @@ class HlCode {
 	/** The lifetime group of each type that names one (docs/adr/0037), written as an optional section (`HlWriter.LIFETIME_GROUPS`). */
 	public var typeLifetimes:Array<HlTypeLifetimes> = [];
 	public var sourceSnapshots:Array<HlSourceSnapshot> = [];
+
+	/**
+	 * The build's texts the module's lines are in, by hash: its snapshots, when it carries them. The module's sections place the
+	 * declarations of each (`HlSectionWriter`).
+	 */
+	public var sourceTexts:Array<HlSourceSnapshot> = [];
 	public var entryPoint:Int = 0;
 
 	/** The sources the functions' debug locations count from (`HlDebugLocation`): the build's, or none for a module made without. */
@@ -152,7 +158,7 @@ class HlDebugSection {
 typedef HlSourceSnapshot = {
 	final sourceHash:Int;
 
-	/** The files of the build that hold this text, in order: a module section's spans name a file alone, and find its hash here. */
+	/** The files of the build that hold this text, in order. */
 	final paths:Array<String>;
 	final content:haxe.io.Bytes;
 }

@@ -75,6 +75,13 @@ class StoredModulesRestartMain {
 		packageCodeStaticClosureEditAfterRestart();
 		manifestDirtySharedPreservesAndAddsLazyGlobals();
 		manifestTracksEnumConstantUses();
+		movedInlinedDeclarationAfterRestart();
+		movedDeclarationsStayLazyAfterRestart();
+		editedPurityAfterRestart();
+		plainOverrideMovesPurity();
+		warningsStandAfterRestart();
+		bodyEditReadsInferredResultAfterRestart();
+		editedFunctionsStayLazyAfterRestart();
 		checkedRestartKeepsOpenedStructures();
 		bodyEditAfterRestartKeepsStaticExtensions();
 		bodyEditKeepsReflectedEnum();
@@ -769,6 +776,301 @@ class StoredModulesRestartMain {
 		HlStaticLink.link(BackendArtifacts.hashLinkBytes(BackendArtifacts.hashLink(builtB2.artifact)).flatten());
 		matchesFresh(restartB, builtB2, ["Edited.hx" => dirBV2, "Main.hx" => mainB],
 			"manifest Direction B warm build");
+	}
+
+	/**
+	 * Lines moved in a file whose code others inline leave those others as they are after a restart: only the sections of the
+	 * file and of the functions an edit changes are made again.
+	 */
+	static function movedInlinedDeclarationAfterRestart():Void {
+		var lib = "class Lib { public static inline function twice(n:Int):Int { var m = n + n; return m; } "
+			+ "public static function own():Int return 1; }",
+			sources = [
+				"Lib.hx" => lib,
+				"Aside.hx"
+					=> "class Aside { public static function text(n:Int):String return n > 0 ? 'first' : 'second'; }",
+				"User.hx" => "class User { public static function text(n:Int):String "
+					+ "return Lib.twice(n) > 3 ? 'third' : 'fourth'; }",
+				"Zone.hx"
+					=> "class Zone { public static function text(n:Int):String return n > 0 ? 'fifth' : 'sixth'; }",
+				"Main.hx"
+					=> "function main():Int return Aside.text(1).length + User.text(2).length + Zone.text(3).length "
+					+ "+ Lib.own();"
+			];
+		var first = compiler(sources);
+		first.compile("Main");
+		var segments = [save(first, true)];
+
+		function rebuilt(text:String, what:String):Int {
+			var restarted = loaded(segments), edited = sources.copy();
+			edited.set("Lib.hx", text);
+			update(restarted, edited);
+			var result = restarted.compile("Main");
+			matchesFresh(restarted, result, edited, what);
+			// Lowered again, or given other indices.
+			return result.metrics.moduleFunctions - result.metrics.linkedFunctions + result.metrics.movedFunctions;
+		}
+		var moved = rebuilt("// one line\n// and another\n" + lib, "a file with moved lines after a restart");
+		expect(moved == 0, 'a file with moved lines after a restart made $moved functions of other files again');
+		rebuilt(StringTools.replace(lib, "n + n", "n + n + 1"), "an edited inline function after a restart");
+	}
+
+	/**
+	 * Lines moved above an enum, its methods and a generic function change no declaration, though the generic's specialized body
+	 * is made again: a restarted build parses the modules that takes, not the program. A running session builds the same.
+	 */
+	static function movedDeclarationsStayLazyAfterRestart():Void {
+		var lib = "enum Shape { Dot; Box(size:Int); public function area():Int { return switch this { case Dot: 0; "
+			+ "case Box(size): size * size; }; } }\n"
+			+ "class Lib { public static function pick<T>(a:T, b:T, first:Bool):T { var f = () -> first ? a : b; return f(); } }",
+			sources = [
+				"Lib.hx" => lib,
+				"Near.hx" => "class Near { public static function run():Int "
+					+ "return Lib.pick(1, 2, true) + Lib.Shape.Box(3).area(); }",
+				"Text.hx"
+					=> "class Text { public static function run():Int return Lib.pick('ab', 'c', false).length; }",
+				"Main.hx" => "function main():Int return Near.run() + Text.run();"
+			];
+		for (index in 0...12)
+			sources.set('Far$index.hx', 'class Far$index { public static function run():Int return $index; }');
+		sources.set("Main.hx",
+			"function main():Int return Near.run() + Text.run()" + [for (index in 0...12) ' + Far$index.run()'].join("")
+			+ ";");
+		// Built as the driver builds: plain, and with no semantic index, which reads every module.
+		function build(target:Compiler):compiler.Compiler.CompileResult {
+			target.livePatching = false;
+			return target.compile("Main", null, false);
+		}
+		var first = compiler(sources);
+		build(first);
+		var segments = [save(first, true)], edited = sources.copy();
+		edited.set("Lib.hx", "// one line\n// and another\n" + lib);
+		var fresh = build(compiler(edited)), restarted = loaded(segments);
+		update(restarted, edited);
+		var result = build(restarted);
+		expect(sameBytes(fresh, result), "moved declarations after a restart wrote other bytes than a fresh build");
+		// The edited module and the two that read its generic at most.
+		expect(result.metrics.modulesParsed <= 3,
+			'moved declarations after a restart parsed ${result.metrics.modulesParsed} modules');
+		first.update("Lib.hx", edited.get("Lib.hx") ?? "");
+		expect(sameBytes(fresh, build(first)),
+			"moved declarations in a running session wrote other bytes than a fresh build");
+	}
+
+	/**
+	 * A body edited after a restart that changes whether its function is pure types again what read that answer, in modules the
+	 * restart has not loaded too; one that leaves the answers as they are loads what the edited body names alone.
+	 */
+	static function editedPurityAfterRestart():Void {
+		var user = "class Box { public var text:Null<String>; public function new() text = 'a'; }\n"
+			+ "@:nullSafety(Strict) class User { public static function run():Int { var box = new Box(); "
+			+ "if (box.text != null) { Lib.touch(box); new Made().visit(box); return box.text.length; } return 0; } }",
+			mid = "class Mid { public static function writes(box:User.Box):Void box.text = null;\n"
+				+ "public static function reads(box:User.Box):Void { var text = box.text; } }",
+			entry = "function main():Int { Mid.writes(new User.Box()); Mid.reads(new User.Box()); return User.run(); }";
+		// The edited body is also an interface's default, which a class of another module is given a copy of.
+		function touching(body:String, ?visited:String):Map<String, String>
+			return [
+				"Lib.hx" => 'class Lib { public static function touch(box:User.Box):Void { $body } }\n'
+					+ 'interface Visitor { function visit(box:User.Box):Void { ${visited ?? "var seen = box.text;"} } }',
+				"Made.hx" => "class Made implements Lib.Visitor { public function new() {} }",
+				"Mid.hx" => mid,
+				"User.hx" => user,
+				"Main.hx" => entry
+			];
+		function build(target:Compiler):compiler.Compiler.CompileResult {
+			target.livePatching = false;
+			return target.compile("Main", null, false);
+		}
+		function rejected(target:Compiler):Bool
+			return try {
+				build(target);
+				false;
+			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+		var first = compiler(touching("var text = box.text;"));
+		build(first);
+		var segments = [save(first, true)];
+		function restart(body:String, ?visited:String):Compiler {
+			var restarted = loaded(segments);
+			update(restarted, touching(body, visited));
+			return restarted;
+		}
+		for (body in ["box.text = null;", "Mid.writes(box);"]) {
+			expect(rejected(compiler(touching(body))),
+				'a fresh build keeps the narrowing across a call that does "$body"');
+			expect(rejected(restart(body)), 'a restarted build keeps the narrowing across a call edited to do "$body"');
+		}
+		var reads = "var text = box.text;", writes = "box.text = null;";
+		expect(rejected(compiler(touching(reads, writes))),
+			"a fresh build keeps the narrowing across a default that writes");
+		expect(rejected(restart(reads, writes)),
+			"a restarted build keeps the narrowing across a default edited to write");
+		for (body in ["var text = box.text; var again = text;", "Mid.reads(box);"]) {
+			var result = build(restart(body));
+			expect(sameBytes(build(compiler(touching(body))), result),
+				'a restarted build of "$body" wrote other bytes than a fresh build');
+			expect(result.metrics.modulesParsed <= 5,
+				'a restarted build of "$body" parsed ${result.metrics.modulesParsed} modules');
+		}
+	}
+
+	/**
+	 * A method that overrides an inherited one without saying so (`override` may be left out) takes away the inherited one's purity: what
+	 * read it is typed again, in a running session and after a restart.
+	 */
+	static function plainOverrideMovesPurity():Void {
+		var sources = [
+			"Box.hx" => "class Box { public var text:Null<String>; public function new() text = 'a'; }",
+			"Base.hx"
+				=> "class Base { public function new() {} public function visit(box:Box):Void { var text = box.text; } }",
+			"Sub.hx" => "class Sub extends Base { public function other():Int return 1; }",
+			"User.hx"
+				=> "@:nullSafety(Strict) class User { public static function run(base:Base):Int { var box = new Box(); "
+				+ "if (box.text != null) { base.visit(box); return box.text.length; } return 0; } }",
+			"Main.hx" => "function main():Int return User.run(new Sub()) + new Sub().other();"
+		];
+		function rejected(target:Compiler):Bool {
+			target.livePatching = false;
+			return try {
+				target.compile("Main", null, false);
+				false;
+			} catch (error:Dynamic) Std.string(error).indexOf("nullable") >= 0;
+		}
+		for (modifier in ["", "override "]) {
+			var first = compiler(sources), edited = sources.copy();
+			expect(!rejected(first), "a pure method keeps the narrowing across a call of it");
+			edited.set("Sub.hx", "class Sub extends Base { public function other():Int return 1; "
+				+ modifier + "public function visit(box:Box):Void box.text = null; }");
+			var restarted = loaded([save(first, true)]);
+			update(restarted, edited);
+			update(first, edited);
+			expect(rejected(compiler(edited)), "a fresh build keeps the narrowing across a call an override can take");
+			expect(rejected(first), 'a running session missed an "$modifier" override that writes');
+			expect(rejected(restarted), 'a restarted session missed an "$modifier" override that writes');
+		}
+	}
+
+	/** The warnings of modules a restart does not load, their parse's and their typing's, are those a fresh build gives. */
+	static function warningsStandAfterRestart():Void {
+		var sources = [
+			"Lib.hx"
+				=> "class Lib { public static function unused():Int { var left = 1; return 2; } public static function fail():Int throw 'x'; }",
+			"Main.hx" => "function main():Int return Lib.unused() + Lib.fail();"
+		];
+		var first = compiler(sources);
+		first.livePatching = false;
+		var built = first.compile("Main", null, false),
+			given = warnings(first, built),
+			segments = [save(first, true)];
+		expect(given.indexOf("left") >= 0 && given.indexOf("non-Exception") >= 0, 'the first build warns: $given');
+		for (main in [sources.get("Main.hx") ?? "", "function main():Int return Lib.unused() + Lib.fail() + 1;"]) {
+			sources.set("Main.hx", main);
+			var restarted = loaded(segments);
+			restarted.livePatching = false;
+			update(restarted, sources);
+			var after = warnings(restarted, restarted.compile("Main", null, false));
+			expect(after == given, 'a restarted build of "$main" gave other warnings: $after');
+		}
+	}
+
+	/** A body edited after a restart that calls a function whose result is inferred, in a module the restart has not loaded. */
+	static function bodyEditReadsInferredResultAfterRestart():Void {
+		var sources = [
+			"Lib.hx" => "class Lib { public static function count() return 3; }",
+			"Main.hx" => "function main():Int return Lib.count() + 1;"
+		];
+		var first = compiler(sources);
+		first.livePatching = false;
+		first.compile("Main", null, false);
+		var restarted = loaded([save(first, true)]);
+		restarted.livePatching = false;
+		sources.set("Main.hx", "function main():Int return Lib.count() + 2;");
+		update(restarted, sources);
+		var fresh = compiler(sources);
+		fresh.livePatching = false;
+		expect(sameBytes(fresh.compile("Main", null, false), restarted.compile("Main", null, false)),
+			"a restarted body edit calling an inferred result wrote other bytes than a fresh build");
+	}
+
+	/**
+	 * A function added or given another signature after a restart loads its module and those that read it, and builds or fails as a
+	 * fresh build does; one whose change reaches declarations no reader names loads the program, with the same result.
+	 */
+	static function editedFunctionsStayLazyAfterRestart():Void {
+		var lib =
+			"class Lib { public static function twice(x:Int):Int return x * 2; public static function count() return 1; }",
+			base =
+				"class Base { public var n:Int; public function new(n:Int) this.n = n; public function size():Int return n; }",
+			box =
+				"class Box<T> { public var item:T; public function new(item:T) this.item = item; public function get():T return item; }",
+			calls = [for (index in 0...12) ' + Far$index.run()'].join(""),
+			sources = [
+				"Lib.hx" => lib,
+				"Base.hx" => base,
+				"Sub.hx" => "class Sub extends Base { public function extra():Int return n + size(); }",
+				"Box.hx" => box,
+				"Free.hx" => "function helper(x:Int):Int return Lib.twice(x) + 1;",
+				"User.hx" => "class User { public static function run():Int { var f = Lib.twice; "
+					+ "return new Sub(3).extra() + new Box<Int>(Lib.count()).get() + f(2) + Free.helper(2); } }",
+				"Main.hx" => 'function main():Int return User.run()$calls;'
+			];
+		for (index in 0...12)
+			sources.set('Far$index.hx', 'class Far$index { public static function run():Int return $index; }');
+		var first = compiler(sources);
+		first.livePatching = false;
+		first.compile("Main", null, false);
+		var segments = [save(first, true)];
+		function attempt(target:Compiler):{result:Null<compiler.Compiler.CompileResult>, error:String} {
+			target.livePatching = false;
+			return try {
+				result:target.compile("Main", null, false), error:""
+			} catch (error:haxe.Exception)
+				{result: null, error: error.message};
+		}
+		function edit(path:String, text:String, maxParsed:Int):Void {
+			var edited = sources.copy();
+			edited.set(path, text);
+			var restarted = loaded(segments);
+			update(restarted, edited);
+			var fresh = attempt(compiler(edited)),
+				after = attempt(restarted),
+				expected = fresh.result,
+				result = after.result;
+			expect(fresh.error == after.error,
+				'"$text" after a restart failed with "${after.error}", and a fresh build with "${fresh.error}"');
+			if (expected == null || result == null)
+				return;
+			expect(sameBytes(expected, result), '"$text" after a restart wrote other bytes than a fresh build');
+			expect(result.metrics.modulesParsed <= maxParsed,
+				'"$text" after a restart parsed ${result.metrics.modulesParsed} modules');
+		}
+		function change(text:String, from:String, to:String):String {
+			expect(text.indexOf(from) >= 0, 'the source has "$from"');
+			return StringTools.replace(text, from, to);
+		}
+		function add(text:String, member:String):String
+			return text.substr(0, text.lastIndexOf("}")) + member + " }";
+		var all = 1000;
+		edit("Lib.hx", add(lib, "public static function thrice(x:Int):Int return x * 3;"), 1);
+		// Its module and those of the three functions that call it.
+		edit("Lib.hx", change(lib, "twice(x:Int)", "twice(x:Int, by:Int = 2)"), 9);
+		edit("Lib.hx", change(lib, "twice(x:Int):Int return x * 2", "twice(x:String):Int return 2"), all);
+		edit("Lib.hx", change(lib, "count() return 1", "count() return 1.5"), all);
+		edit("Lib.hx", change(lib, "public static function twice", "@:pure public static function twice"), all);
+		edit("Lib.hx", change(lib, "public static function twice", "static function twice"), all);
+		edit("Base.hx", add(base, "public function other():Int return 7;"), 2);
+		edit("Base.hx", add(base, "public function extra():Int return 7;"), all);
+		edit("Base.hx", change(base, "size():Int return n", "size(by:Int = 1):Int return n * by"), 2);
+		edit("Base.hx", change(base, "new(n:Int)", "new(n:Int, label:String)"), all);
+		edit("Sub.hx",
+			"class Sub extends Base { public function extra():Int return n; public function size():Int return 9; }",
+			all);
+		edit("Sub.hx",
+			"class Sub extends Base { public function new(n:Int) super(n + 1); public function extra():Int return n; }",
+			all);
+		edit("Box.hx", add(box, "public function count():Int return 1;"), 2);
+		edit("Box.hx", change(box, "get():T return item", "get(again:Bool = false):T return item"), all);
+		edit("Free.hx", "function helper(x:Int, by:Int = 2):Int return Lib.twice(x) + by;", 9);
 	}
 
 	/**

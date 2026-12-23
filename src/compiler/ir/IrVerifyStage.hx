@@ -6,6 +6,9 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrVerifier.IrVerifyProgram;
+import compiler.ir.codec.CanonicalIrCodec;
+import compiler.ir.codec.DigestOutput;
+import compiler.ir.codec.IrTypeCodec;
 import compiler.ir.pipeline.IrFunctionPass;
 import compiler.ir.reuse.IrFactReader;
 
@@ -193,21 +196,24 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	/** The verifier's space of the session's facts (`IrStageFacts.run`), the stage's name. */
 	public static inline final SPACE = "verifier";
 
-	final signatures = new IrVerifyAnswerColumn<IrVerifier.IrSignature>(IrVerifier.sameSignature, signaturePrint);
+	final signatures = new IrVerifyAnswerColumn<IrVerifier.IrSignature>(IrVerifier.sameSignature, printSignature);
 	final objects = new IrVerifyAnswerColumn<IrObject>(IrDeclarationEquality.sameObject,
-		o -> compiler.ir.codec.CanonicalIrCodec.encodeObject(o).toHex());
+		(answer, output) -> CanonicalIrCodec.writeObjectEntry(output, answer));
 	final shapes = new IrVerifyAnswerColumn<IrObject>(compiler.ir.Ir.IrObjectTools.sameBesideFields,
-		compiler.ir.Ir.IrObjectTools.printBesideFields);
+		(answer, output) -> CanonicalIrCodec.writeObjectBesideFields(output, answer));
 	final fields = new IrVerifyAnswerColumn<compiler.ir.Ir.IrObjectField>(IrDeclarationEquality.sameField,
-		compiler.ir.Ir.IrObjectTools.printField);
+		(answer, output) -> CanonicalIrCodec.writeObjectField(output, answer));
 	final interfaces = new IrVerifyAnswerColumn<IrInterface>(IrDeclarationEquality.sameInterface,
-		i -> compiler.ir.codec.CanonicalIrCodec.encodeInterface(i).toHex());
+		(answer, output) -> CanonicalIrCodec.writeInterfaceEntry(output, answer));
 	final enums = new IrVerifyAnswerColumn<IrEnum>(IrDeclarationEquality.sameEnum,
-		e -> compiler.ir.codec.CanonicalIrCodec.encodeEnum(e).toHex());
-	final globals = new IrVerifyAnswerColumn<IrType>(IrTypeIdentity.same, t -> "=" + IrTypeIdentity.text(t));
-	final flags = new IrVerifyAnswerColumn<Bool>((last, now) -> last == now, v -> "=" + Std.string(v));
-	final texts = new IrVerifyAnswerColumn<String>((last, now) -> last == now, v -> "=" + v);
-	final numbers = new IrVerifyAnswerColumn<Int>((last, now) -> last == now, v -> "=" + Std.string(v));
+		(answer, output) -> CanonicalIrCodec.writeEnumEntry(output, answer));
+	final globals = new IrVerifyAnswerColumn<IrType>(IrTypeIdentity.same,
+		(answer, output) -> IrTypeCodec.writeType(output, answer, 0));
+	final flags = new IrVerifyAnswerColumn<Bool>((last, now) -> last == now,
+		(answer, output) -> output.writeByte(answer ? 1 : 0));
+	final texts = new IrVerifyAnswerColumn<String>((last, now) -> last == now, (answer, output) -> output.text(answer));
+	final numbers = new IrVerifyAnswerColumn<Int>((last, now) -> last == now,
+		(answer, output) -> output.writeInt32(answer));
 
 	/** By fact, its place in its kind's column plus one, once it has one. */
 	final places:Array<Int> = [];
@@ -343,35 +349,26 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	 * same, else another; for a fact loaded from a store, of which there is no answer yet, the same when the answer prints the same.
 	 */
 	public function settle(id:Int, kind:Int, program:IrVerifyProgram, key:String, known:Bool, last:Int):Int {
-		var held = holds(id);
+		var loaded = known && !holds(id);
 		while (answered.length <= id)
 			answered.push(false);
 		answered[id] = true;
-		return switch kind {
+		var same = switch kind {
 			case IrVerifyProgram.SIGNATURES: signatures.settle(placeIn(signatures, id), takeSignature(id),
-				program.signature(key), known, held, last, facts);
-			case IrVerifyProgram.OBJECTS: objects.settle(placeIn(objects, id), null, program.object(key), known, held,
-				last,
-				facts);
-			case IrVerifyProgram.OBJECT_SHAPES: shapes.settle(placeIn(shapes, id), null, program.object(key), known,
-				held, last, facts);
-			case IrVerifyProgram.OBJECT_FIELDS: fields.settle(placeIn(fields, id), null, program.objectField(key),
-				known, held, last, facts);
+				program.signature(key));
+			case IrVerifyProgram.OBJECTS: objects.settle(placeIn(objects, id), null, program.object(key));
+			case IrVerifyProgram.OBJECT_SHAPES: shapes.settle(placeIn(shapes, id), null, program.object(key));
+			case IrVerifyProgram.OBJECT_FIELDS: fields.settle(placeIn(fields, id), null, program.objectField(key));
 			case IrVerifyProgram.INTERFACES: interfaces.settle(placeIn(interfaces, id), null,
-				program.interfaceAnswer(key), known, held, last, facts);
-			case IrVerifyProgram.ENUMS: enums.settle(placeIn(enums, id), null, program.enumAnswer(key), known, held,
-				last,
-				facts);
-			case IrVerifyProgram.GLOBALS: globals.settle(placeIn(globals, id), null, program.global(key), known, held,
-				last,
-				facts);
+				program.interfaceAnswer(key));
+			case IrVerifyProgram.ENUMS: enums.settle(placeIn(enums, id), null, program.enumAnswer(key));
+			case IrVerifyProgram.GLOBALS: globals.settle(placeIn(globals, id), null, program.global(key));
 			case IrVerifyProgram.CLOSURE_CASTS | IrVerifyProgram.INLINE_ENUMS: texts.settle(placeIn(texts, id), null,
-				program.text(kind, key), known, held, last, facts);
-			case IrVerifyProgram.CLASS_IDS: numbers.settle(placeIn(numbers, id), null, program.classId(key), known,
-				held,
-				last, facts);
-			case _: flags.settle(placeIn(flags, id), null, program.flag(kind, key), known, held, last, facts);
+				program.text(kind, key));
+			case IrVerifyProgram.CLASS_IDS: numbers.settle(placeIn(numbers, id), null, program.classId(key));
+			case _: flags.settle(placeIn(flags, id), null, program.flag(kind, key));
 		};
+		return loaded ? facts.settlePrinted(this, id, kind, last) : known && same ? last : last + 1;
 	}
 
 	/** The value of signature fact `id`, whose answer is the function `fn`, as `settle`'s. */
@@ -388,7 +385,7 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		if (id < answered.length)
 			answered[id] = false;
 		if (known && !had)
-			return facts.internedAs(signaturePrint(IrVerifier.signatureOf(fn))) == last ? last : last + 1;
+			return facts.settlePrinted(this, id, IrVerifyProgram.SIGNATURES, last);
 		return known && before != null
 			&& IrVerifier.sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
 	}
@@ -397,25 +394,29 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 	function holds(id:Int):Bool
 		return id < functions.length && functions[id] != null || id < answered.length && answered[id];
 
-	public function printOf(id:Int, kind:Int):Null<String> {
+	public function printOf(id:Int, kind:Int, output:DigestOutput):Bool {
 		var fn = id < functions.length ? functions[id] : null;
-		if (fn != null)
-			return signaturePrint(IrVerifier.signatureOf(fn));
+		if (fn != null) {
+			output.writeByte(1);
+			printSignature(IrVerifier.signatureOf(fn), output);
+			return true;
+		}
 		if (id >= answered.length || !answered[id] || id >= places.length || places[id] == 0)
-			return null;
+			return false;
 		var place = places[id] - 1;
-		return switch kind {
-			case IrVerifyProgram.SIGNATURES: signatures.printAt(place);
-			case IrVerifyProgram.OBJECTS: objects.printAt(place);
-			case IrVerifyProgram.OBJECT_SHAPES: shapes.printAt(place);
-			case IrVerifyProgram.OBJECT_FIELDS: fields.printAt(place);
-			case IrVerifyProgram.INTERFACES: interfaces.printAt(place);
-			case IrVerifyProgram.ENUMS: enums.printAt(place);
-			case IrVerifyProgram.GLOBALS: globals.printAt(place);
-			case IrVerifyProgram.CLOSURE_CASTS | IrVerifyProgram.INLINE_ENUMS: texts.printAt(place);
-			case IrVerifyProgram.CLASS_IDS: numbers.printAt(place);
-			case _: flags.printAt(place);
-		};
+		switch kind {
+			case IrVerifyProgram.SIGNATURES: signatures.printAt(place, output);
+			case IrVerifyProgram.OBJECTS: objects.printAt(place, output);
+			case IrVerifyProgram.OBJECT_SHAPES: shapes.printAt(place, output);
+			case IrVerifyProgram.OBJECT_FIELDS: fields.printAt(place, output);
+			case IrVerifyProgram.INTERFACES: interfaces.printAt(place, output);
+			case IrVerifyProgram.ENUMS: enums.printAt(place, output);
+			case IrVerifyProgram.GLOBALS: globals.printAt(place, output);
+			case IrVerifyProgram.CLOSURE_CASTS | IrVerifyProgram.INLINE_ENUMS: texts.printAt(place, output);
+			case IrVerifyProgram.CLASS_IDS: numbers.printAt(place, output);
+			case _: flags.printAt(place, output);
+		}
+		return true;
 	}
 
 	/** The stage sweeps fact ids independently of the verifier's per-kind answer columns. */
@@ -483,14 +484,12 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		prepareCache = null;
 	}
 
-	static function signaturePrint(signature:IrVerifier.IrSignature):String {
-		var text = new StringBuf();
-		text.add(signature.arguments.length);
+	static function printSignature(signature:IrVerifier.IrSignature, output:DigestOutput):Void {
+		output.writeInt32(signature.arguments.length);
 		for (argument in signature.arguments)
-			part(text, IrTypeIdentity.text(argument));
-		part(text, IrTypeIdentity.text(signature.result));
-		part(text, kindPrint(signature.kind));
-		return text.toString();
+			IrTypeCodec.writeType(output, argument, 0);
+		IrTypeCodec.writeType(output, signature.result, 0);
+		output.text(kindPrint(signature.kind));
 	}
 
 	public static function kindPrint(kind:IrFunctionKind):String
@@ -587,9 +586,9 @@ class IrVerifyAnswerColumn<V> {
 	final answers:Array<Null<V>> = [];
 	final free:Array<Int> = [];
 	final same:(V, V) -> Bool;
-	final printer:(V) -> String;
+	final printer:(V, DigestOutput) -> Void;
 
-	public function new(@:escaping same:(V, V) -> Bool, @:escaping printer:(V) -> String) {
+	public function new(@:escaping same:(V, V) -> Bool, @:escaping printer:(V, DigestOutput) -> Void) {
 		this.same = same;
 		this.printer = printer;
 	}
@@ -603,26 +602,20 @@ class IrVerifyAnswerColumn<V> {
 		return answers.length - 1;
 	}
 
-	/**
-	 * Keeps `now` at `place`, returning `last` when `known` and it matches the previous answer (or its stored print when not held
-	 * in this process), else `last + 1`.
-	 */
-	public function settle(place:Int, taken:Null<V>, now:Null<V>, known:Bool, held:Bool, last:Int,
-			facts:compiler.ir.reuse.IrStageFacts):Int {
+	/** Keeps `now` at `place`, returning whether it is the same as the answer there, or as `taken` in its place. */
+	public function settle(place:Int, taken:Null<V>, now:Null<V>):Bool {
 		var before = taken != null ? taken : answers[place];
 		answers[place] = now;
-		if (known && !held)
-			return facts.internedAs(printValue(now)) == last ? last : last + 1;
-		var equal = before == null ? now == null : now != null && same(before, now);
-		return known && equal ? last : last + 1;
+		return before == null ? now == null : now != null && same(before, now);
 	}
 
-	/** The print of the answer at `place`, or `"-"` when null. */
-	public function printAt(place:Int):String
-		return printValue(answers[place]);
-
-	inline function printValue(answer:Null<V>):String
-		return answer == null ? "-" : printer(answer);
+	/** Prints the answer at `place`, which may be null, to `output`. */
+	public function printAt(place:Int, output:DigestOutput):Void {
+		var answer = answers[place];
+		output.writeByte(answer == null ? 0 : 1);
+		if (answer != null)
+			printer(answer, output);
+	}
 
 	/** The answer at `place`, which the column no longer holds. */
 	public function take(place:Int):Null<V> {

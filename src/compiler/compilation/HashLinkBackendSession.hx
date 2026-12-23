@@ -50,7 +50,7 @@ class HashLinkBackendSession implements BackendSession {
 	/** The last build's sources (`HlCode.sources`), whose placements the next build takes for the files whose text is the same. */
 	var placedSources:Null<compiler.core.SourceAnchor.SourceAnchors> = null;
 
-	/** Incremental reference counts of `HlFunction.snapshotAnchors()` across non-manifest warm builds. */
+	/** Incremental reference counts of `HlFunction.anchors()` across non-manifest warm builds. */
 	var snapshotCache:Null<HlSnapshotAnchorCache> = null;
 
 	/** Under `--check-reuse`, the build id of each module this session wrote, by its bytes' SHA-256, and the reverse. */
@@ -300,35 +300,34 @@ class HashLinkBackendSession implements BackendSession {
 		// may assemble again still needs it.
 		var manifestPlan = assembly.manifestPlan;
 		var releases = plainBuild && !context.options.checkReuse,
-			mayAssembleAgain = candidateAssembler.developmentMetadata && manifestPlan != null
-				&& manifestPlan.dirtyCount > 0;
+			mayAssembleAgain = manifestPlan != null && manifestPlan.dirtyCount > 0;
 		if (releases && !mayAssembleAgain)
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
 		var assembledAt = Sys.time() * 1000.0;
 		PeakProbe.mark("backend-assembled");
 		PhaseCollections.end("backend", context.options.phaseCollections, context.options.keepSession,
-			!context.state.compiledOnce);
+			context.state.buildsFromNothing());
 		var allocationAfterAssembly = AllocationMeter.sample();
-		if (candidateAssembler.developmentMetadata) {
-			snapshotCache = attachSourceSnapshots(context, assembly.module, manifestPlan, snapshotCache);
-			if (manifestPlan != null && manifestPlan.dirtyCount > 0
-				&& cleanSectionSnapshotsChanged(assembly.module, manifestPlan, modules, declarations)) {
-				// Ultra-rare: a dirty section added or removed a source snapshot owned by a clean section.
-				// Fall back to a full assembly so that clean section is re-encoded with the updated snapshot.
-				var fallback = new HlModuleAssembler();
-				fallback.fieldReserve = candidateAssembler.fieldReserve;
-				fallback.developmentMetadata = candidateAssembler.developmentMetadata;
-				fallback.sources = candidateAssembler.sources;
-				fallback.checkReuse = candidateAssembler.checkReuse;
-				fallback.irVerified = candidateAssembler.irVerified;
-				fallback.livePatching = false;
-				fallback.queries = queries;
-				assembly = fallback.assemble(assemblyIr, regenerated, decision, null,
-					context.state.rehydrationBaseline);
-				candidateAssembler = fallback;
-				manifestPlan = null;
-				snapshotCache = attachSourceSnapshots(context, assembly.module, null, snapshotCache);
-			}
+		snapshotCache = attachSourceTexts(context, assembly.module, candidateAssembler.developmentMetadata,
+			manifestPlan, snapshotCache);
+		if (manifestPlan != null && manifestPlan.dirtyCount > 0
+			&& cleanSectionTextsChanged(assembly.module, manifestPlan, modules, declarations)) {
+			// Ultra-rare: a dirty section began or ceased to name a source text whose declarations a clean section places.
+			// Fall back to a full assembly so that clean section is encoded again.
+			var fallback = new HlModuleAssembler();
+			fallback.fieldReserve = candidateAssembler.fieldReserve;
+			fallback.developmentMetadata = candidateAssembler.developmentMetadata;
+			fallback.sources = candidateAssembler.sources;
+			fallback.checkReuse = candidateAssembler.checkReuse;
+			fallback.irVerified = candidateAssembler.irVerified;
+			fallback.livePatching = false;
+			fallback.queries = queries;
+			assembly = fallback.assemble(assemblyIr, regenerated, decision, null,
+				context.state.rehydrationBaseline);
+			candidateAssembler = fallback;
+			manifestPlan = null;
+			snapshotCache = attachSourceTexts(context, assembly.module, candidateAssembler.developmentMetadata, null,
+				snapshotCache);
 		}
 		if (releases && mayAssembleAgain)
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
@@ -347,8 +346,7 @@ class HashLinkBackendSession implements BackendSession {
 			fresh.irVerified = candidateAssembler.irVerified;
 			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, dispatched,
 				context.state.rehydrationBaseline);
-			if (fresh.developmentMetadata)
-				attachSourceSnapshots(context, freshAssembly.module);
+			attachSourceTexts(context, freshAssembly.module, fresh.developmentMetadata);
 			freshAssembly.module
 				.assignLifetimes(name -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups, name));
 			freshModule = freshAssembly.module;
@@ -374,7 +372,7 @@ class HashLinkBackendSession implements BackendSession {
 			else
 				queries.storedManifest.invalidate();
 		}
-		candidateAssembler.wroteSections(written.cache, written.written);
+		candidateAssembler.wroteSections(assembly.unchanged, written.cache, written.written);
 		if (context.options.checkReuse)
 			checkBuildId(written.bytes, written.buildId);
 		if (freshModule != null) {
@@ -427,7 +425,7 @@ class HashLinkBackendSession implements BackendSession {
 		var patchBytes = reloadReasons.length > 0 || assembly.requiresReload
 			|| assembly.changedFunctions.length == 0 ? null : sectionPatch(context, assembly,
 			baseAssembler.sectionDigests,
-			written.written, assembly.module.sourceSnapshots, declarations, modules);
+			written.written, declarations, modules);
 		if (patchBytes != null && context.options.checkReuse)
 			checkFirstReach(baseAssembler, candidateAssembler, written.written, declarations, modules);
 		var allocationAfterPatch = AllocationMeter.sample();
@@ -497,14 +495,13 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/**
-	 * HLP 13 from the running module's sections (`acknowledged`, their digests by path) to `written`: the sections whose bytes
-	 * changed, the hashes of the files their code is in, the paths the build no longer has, and the renames, guards and
+	 * HLP 14 from the running module's sections (`acknowledged`, their digests by path) to `written`: the sections whose bytes
+	 * changed, the paths the build no longer has, and the renames, guards and
 	 * migrations, each keyed by the section of its name.
 	 */
 	static function sectionPatch(context:CompilationContext,
 			assembly:compiler.backend.hl.incremental.HlModuleAssembler.HlAssemblyResult,
 			acknowledged:Map<String, String>, written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>,
-			snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
 			declarations:compiler.semantic.DeclarationOwners,
 			modules:Map<String, Int>):Bytes {
 		inline function key(name:String):compiler.backend.hl.HlSectionPatch.HlSectionKey
@@ -512,24 +509,14 @@ class HashLinkBackendSession implements BackendSession {
 		var present:Map<String, Bool> = [for (section in written) section.path => true],
 			removed = [for (path in acknowledged.keys()) if (!present.exists(path)) path],
 			layout = assembly.objectLayout,
-			replaced = [for (section in written) if (acknowledged.get(section.path) != section.digest) section],
-			files:Map<Int, Bool> = [],
-			sources:Array<{path:String, hash:Int}> = [];
+			replaced = [for (section in written) if (acknowledged.get(section.path) != section.digest) section];
 		removed.sort(Reflect.compare);
-		for (section in replaced)
-			for (hash in section.files)
-				files.set(hash, true);
-		for (snapshot in snapshots)
-			if (files.exists(snapshot.sourceHash))
-				for (path in snapshot.paths)
-					sources.push({path: path, hash: snapshot.sourceHash});
 		return compiler.backend.hl.HlSectionPatch.encode(context.moduleId, assembly.baseRevision,
 			assembly.revision,
 			{replaced: [for (section in replaced) {
 				path: section.path,
 				bytes: section.bytes
 			}],
-			sources: sources,
 			removed: removed,
 			renames: [for (rename in assembly.renames) {
 		// A class value is in the section of its class.
@@ -622,17 +609,18 @@ class HashLinkBackendSession implements BackendSession {
 		placedFiles = files;
 	}
 
-	static function attachSourceSnapshots(context:CompilationContext, code:HlCode,
+	/** Gives `code` the build's texts its lines are in (`HlCode.sourceTexts`), and with `snapshots` its snapshots of them. */
+	static function attachSourceTexts(context:CompilationContext, code:HlCode, snapshots:Bool,
 			?plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan,
 			?cache:HlSnapshotAnchorCache):Null<HlSnapshotAnchorCache> {
 		if (plan != null && plan.dirtyCount == 0)
 			return cache;
-		var referenced:Map<Int, Bool> = [], sources = code.sources;
+		var referenced:Map<Int, Bool> = [], referencedPaths:Map<String, Bool> = [], sources = code.sources;
 		var nextCache = cache;
-		// A function keeps the anchors of its source text (`HlFunction.snapshotAnchors`), so a function kept from the last build
+		// A function keeps its anchors (`HlFunction.anchors`), so a function kept from the last build
 		// adds its few anchors, not a walk of its locations.
 		inline function reference(fn:compiler.backend.hl.HlFunction):Void
-			for (anchor in fn.snapshotAnchors()) {
+			for (anchor in fn.anchors()) {
 				var hash = sources.hash(anchor);
 				if (hash != 0)
 					referenced.set(hash, true);
@@ -640,8 +628,8 @@ class HashLinkBackendSession implements BackendSession {
 		if (plan != null) {
 			for (id in 0...plan.manifest.sections.length)
 				if (!plan.dirtySections[id])
-					for (hash in plan.manifest.sections[id].files)
-						referenced.set(hash, true);
+					for (path in plan.manifest.sections[id].filePaths)
+						referencedPaths.set(path, true);
 			for (position in plan.dirtyPositions)
 				reference(code.functions[position]);
 		} else {
@@ -662,10 +650,10 @@ class HashLinkBackendSession implements BackendSession {
 				} else {
 					counts = cache.anchorCounts.copy();
 					inline function addAnchors(fn:compiler.backend.hl.HlFunction):Void
-						for (anchor in fn.snapshotAnchors())
+						for (anchor in fn.anchors())
 							counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
 					inline function removeAnchors(fn:compiler.backend.hl.HlFunction):Void
-						for (anchor in fn.snapshotAnchors()) {
+						for (anchor in fn.anchors()) {
 							var next = (counts.get(anchor) ?? 0) - 1;
 							if (next <= 0)
 								counts.remove(anchor);
@@ -689,7 +677,7 @@ class HashLinkBackendSession implements BackendSession {
 			} else {
 				counts = [];
 				for (fn in fns)
-					for (anchor in fn.snapshotAnchors())
+					for (anchor in fn.anchors())
 						counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
 				nextCache = {
 					functions: fns.copy(),
@@ -705,7 +693,7 @@ class HashLinkBackendSession implements BackendSession {
 		var byHash:Map<Int, Bytes> = [], pathsByHash:Map<Int, Array<String>> = [];
 		for (state in context.state.modules) {
 			var source = state.source, hash = source.contentHash();
-			if (!referenced.exists(hash))
+			if (!referenced.exists(hash) && !referencedPaths.exists(source.path))
 				continue;
 			var content = source.bytes, existing = byHash.get(hash);
 			if (existing != null && existing.compare(content) != 0)
@@ -719,14 +707,16 @@ class HashLinkBackendSession implements BackendSession {
 				paths.sort(Reflect.compare);
 			}
 		}
-		code.sourceSnapshots = [for (hash => content in byHash) {
+		code.sourceTexts = [for (hash => content in byHash) {
 			sourceHash: hash, paths: pathsByHash.get(hash) ?? [], content: content
 		}];
-		code.sourceSnapshots.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash
+		code.sourceTexts.sort((left, right) -> left.sourceHash < right.sourceHash ? -1 : left.sourceHash
 			> right.sourceHash ? 1 : 0);
-		if (code.sourceSnapshots.length > 0)
+		if (snapshots && code.sourceTexts.length > 0) {
+			code.sourceSnapshots = code.sourceTexts;
 			code.debugSections.push(compiler.backend.hl.HlCode.HlDebugSection.lazy(HlWriter.SOURCE_SNAPSHOTS, 1, 0,
 				() -> HlWriter.encodeSourceSnapshots(code.sourceSnapshots), portable.Lz4.FAST));
+		}
 		return nextCache;
 	}
 
@@ -748,10 +738,10 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/**
-	 * Whether any clean section in `plan` gained or lost a source snapshot in `code.sourceSnapshots` compared to what the
-	 * stored manifest recorded for it.
+	 * Whether any clean section in `plan` gained or lost a text of `code.sourceTexts` compared to what the stored manifest
+	 * recorded for it.
 	 */
-	static function cleanSectionSnapshotsChanged(code:HlCode,
+	static function cleanSectionTextsChanged(code:HlCode,
 			plan:compiler.backend.hl.persistence.HlSectionManifest.HlManifestPlan, modules:Map<String, Int>,
 			declarations:compiler.semantic.DeclarationOwners):Bool {
 		var byHash:Map<Int, String> = [];
@@ -764,7 +754,7 @@ class HashLinkBackendSession implements BackendSession {
 		var manifest = plan.manifest;
 		var sectionIds:Map<String, Int> = [for (id in 0...manifest.sections.length) manifest.sections[id].path => id];
 		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length)[]];
-		for (snapshot in code.sourceSnapshots) {
+		for (snapshot in code.sourceTexts) {
 			var mod = byHash.get(snapshot.sourceHash),
 				path = mod == null ? compiler.backend.hl.HlSectionWriter.SHARED_SECTION
 					: compiler.backend.hl.HlSectionWriter.homeOf(mod, declarations, modules),
@@ -776,7 +766,7 @@ class HashLinkBackendSession implements BackendSession {
 		for (id in 0...manifest.sections.length) {
 			if (plan.dirtySections[id])
 				continue;
-			var expected = manifest.sections[id].snapshotHashes, got = actual[id];
+			var expected = manifest.sections[id].textHashes, got = actual[id];
 			if (expected.length != got.length)
 				return true;
 			for (i in 0...expected.length)

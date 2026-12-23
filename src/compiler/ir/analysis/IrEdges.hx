@@ -54,6 +54,9 @@ enum abstract IrEdgeKind(Int) from Int to Int {
 
 	/** A block of it ends unreachable, which a module lowers to a call of the fatal native. */
 	var Fatal = 12;
+
+	/** It throws a value whose class it does not tell, which the runtime may print (`IrEdges.addThrows`). */
+	var Thrown = 13;
 }
 
 /**
@@ -68,6 +71,9 @@ class IrEdges {
 
 	/** Parts the class or interface from the method in a site's name. */
 	static inline final SITE_SEPARATOR = "\u0001";
+
+	/** The method the runtime makes a value's text with: a class's `toString()`, under HashLink's name for it. */
+	static inline final STRING_METHOD = "__string";
 
 	/** Past this many edges a repeat is found by a map, not by looking through the list. */
 	static inline final SCANNED = 32;
@@ -188,6 +194,7 @@ class IrEdges {
 					edges.addReference(body, row, opcode);
 			}
 		});
+		edges.addThrows(body);
 		return edges.finished();
 	}
 
@@ -198,6 +205,7 @@ class IrEdges {
 	public static function ofDispatch(body:IrBody, ?into:IrEdges):IrEdges {
 		var edges = emptied(into);
 		eachRow(body, (row, opcode) -> edges.addDispatchRow(body, row, opcode));
+		edges.addThrows(body);
 		return edges.finished();
 	}
 
@@ -269,6 +277,29 @@ class IrEdges {
 				addSite(body, row);
 			default:
 				addReference(body, row, opcode);
+		}
+
+	/**
+	 * What nothing catches the runtime prints, for a program or for the host that called a live module: a throw is a call of
+	 * `toString` through the class of the value. A value thrown again is one thrown before.
+	 */
+	function addThrows(body:IrBody):Void
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block);
+			if (terminator < 0 || body.opcode(terminator) != IrOpcode.Throw)
+				continue;
+			var boxed = body.definingRow(body.operand(terminator, 0));
+			if (boxed < 0 || body.opcode(boxed) != IrOpcode.ToDyn) {
+				add(Thrown, 0);
+				continue;
+			}
+			switch body.valueType(body.operand(boxed, 0)) {
+				case Obj(name):
+					addEdge(site(name.name(), STRING_METHOD, false));
+				case Dyn, Virtual(_):
+					add(Thrown, 0);
+				default:
+			}
 		}
 
 	inline function addReference(body:IrBody, row:Int, opcode:IrOpcode):Void
@@ -368,7 +399,7 @@ class IrEdges {
 		var edges = new IrEdges();
 		for (_ in 0...input.count()) {
 			var kind:IrEdgeKind = input.int();
-			if ((kind:Int) < 0 || (kind:Int) > (Fatal:Int))
+			if ((kind:Int) < 0 || (kind:Int) > (Thrown:Int))
 				throw new InternalError("invalid walk edge in query store");
 			edges.list.push(edge(kind,
 				namesType(kind)

@@ -321,7 +321,8 @@ class LintManifest {
 		"catch-string",
 		"unwrap-in-try",
 		"silent-catch",
-		"catch-cleanup-defer"
+		"catch-cleanup-defer",
+		"no-typedef-mutation"
 	];
 
 	/** Valid preset / group names. */
@@ -357,7 +358,8 @@ class LintManifest {
 		"catch-string",
 		"unwrap-in-try",
 		"silent-catch",
-		"catch-cleanup-defer"
+		"catch-cleanup-defer",
+		"no-typedef-mutation"
 	];
 
 	public final preset:String;
@@ -504,6 +506,9 @@ class PackageManifest {
 	 */
 	public final warnings:Array<compiler.WarningRule>;
 
+	/** Fail the compile/check when any non-suppressed warning is emitted (`warningsAsErrors = true`). */
+	public final warningsAsErrors:Bool;
+
 	/**
 	 * Compatibility profiles enabled for this package (`compat = ["haxe"]`, ADR 0047).
 	 * Empty by default, so legacy Haxe 4 `haxe.*` and `sys.*` modules are opt-in.
@@ -560,10 +565,11 @@ class PackageManifest {
 			?patches:Map<String, Map<String, String>>, ?shaderVariants:Map<String, Map<String, Array<String>>>,
 			?friends:Array<String>, documentationRequired:Bool = false, ?warnings:Array<compiler.WarningRule>,
 			?closureParameters:ClosureParameters, ?compat:Array<String>, ?lint:LintManifest,
-			?generators:Array<GenerateManifest>) {
+			?generators:Array<GenerateManifest>, warningsAsErrors:Bool = false) {
 		this.version = version;
 		this.closureParameters = closureParameters ?? ClosureParameters.Escaping;
 		this.warnings = warnings == null ? [] : warnings.copy();
+		this.warningsAsErrors = warningsAsErrors;
 		this.compat = compat == null ? [] : compat.copy();
 		this.packageName = packageName;
 		this.friends = friends == null ? [] : friends.copy();
@@ -607,7 +613,8 @@ class PackageManifest {
 			native, ffi,
 			compatibility, inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish,
 			patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint, generators);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, compat, lint, generators,
+			warningsAsErrors);
 
 	/** This manifest with inlining on or off, as `inline` sets it. */
 	public function withInlining(enabled:Bool):PackageManifest
@@ -615,7 +622,7 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility, enabled,
 			nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches, shaderVariants, friends,
-			documentationRequired, warnings, closureParameters, compat, lint, generators);
+			documentationRequired, warnings, closureParameters, compat, lint, generators, warningsAsErrors);
 
 	/** This manifest with Haxe 4 compatibility (`compat = ["haxe"]`, ADR 0047) enabled or disabled. */
 	public function withCompatHaxe(enabled:Bool):PackageManifest {
@@ -626,7 +633,8 @@ class PackageManifest {
 			scopeSourceRoots, rootPackage, workspace, target, defines, outputDir, dependencies, native, ffi,
 			compatibility,
 			inlineEnabled, nullSafety, nullSafetyRules, instrument, app, packageVersion, publish, patches,
-			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint, generators);
+			shaderVariants, friends, documentationRequired, warnings, closureParameters, next, lint, generators,
+			warningsAsErrors);
 	}
 
 	/** The manifest `haxeon create` writes and every lookup prefers. */
@@ -696,7 +704,8 @@ class PackageManifest {
 		"version", "name", "entry", "sources", "sourceRoots", "unscopedSourceRoots", "scopeSourceRoots", "rootPackage",
 		"workspace",
 		"target",
-		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "outputDir", "package", "app",
+		"defines", "compat", "inline", "nullSafety", "closureParameters", "warnings", "warningsAsErrors",
+		"outputDir", "package", "app",
 		"dependencies", "patch", "native",
 		"ffi",
 		"generate",
@@ -844,7 +853,7 @@ class PackageManifest {
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
 			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path),
-			parseGenerators(raw, path));
+			parseGenerators(raw, path), raw.optionalBool("warningsAsErrors", false));
 	}
 
 	static function parseGenerators(raw:ManifestObject, path:String):Array<GenerateManifest> {

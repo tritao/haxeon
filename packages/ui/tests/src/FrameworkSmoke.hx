@@ -4923,18 +4923,26 @@ class FrameworkSmoke {
 			&& inactive.alpha == 0.0 && indicator.red == theme.tokens.accent.red
 			&& indicator.green == theme.tokens.accent.green
 			&& first.children[1].style.positionY == tabHeight - 2.0
-			&& second.children.length == 1;
+			&& endsWithDivider(first, 3, theme) && endsWithDivider(second, 2, theme);
 		var bounds = second.children[0].globalBounds();
 		context.pointerDown(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 		context.pointerUp(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.5, 0);
 		root = context.submit(tabs, new LayoutFrame(300.0, 120.0));
 		first = tabStrip(root).children[0];
 		second = tabStrip(root).children[1];
-		result = result && first.children.length == 1
-			&& second.children.length == 2 && second.children[1].style.background.red == theme.tokens.accent.red
+		result = result && endsWithDivider(first, 2, theme)
+			&& endsWithDivider(second, 3, theme) && second.children[1].style.background.red == theme.tokens.accent.red
 			&& second.children[1].style.background.green == theme.tokens.accent.green;
 		context.dispose();
 		return result;
+	}
+
+	/** Whether a tab's header has `parts` parts, the last of them the divider after it. */
+	static function endsWithDivider(header:RenderNode, parts:Int, theme:Theme):Bool {
+		if (header.children.length != parts) return false;
+		var divider = header.children[parts - 1], border = theme.tokens.border, color = divider.style.background;
+		return divider.style.width == LayoutAxis.fixed(1.0)
+			&& color.red == border.red && color.green == border.green && color.blue == border.blue;
 	}
 
 	static function contrastRatio(a:Color, b:Color):Float {

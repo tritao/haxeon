@@ -58,17 +58,16 @@ class GitSourceAcquirer implements SourceAcquirer {
 	function checkout(url:String, revision:String, destination:String, packageId:PackageId):Void {
 		var parent = Path.directory(destination);
 		ensureDirectory(parent);
-		// Milliseconds overflow Std.int, which saturated every name to the same one; a random part keeps two clones started in
-		// the same millisecond apart.
-		var temporary = destination + '.checkout-${Math.ffloor(Date.now().getTime())}-${Std.random(0x7FFFFFFF)}';
+		// A short temporary sibling keeps paths under Windows' 260-character limit during clone before renaming to the 64-character
+		// hash; `-c core.longpaths=true` before `clone` enables long paths during `.git` initialization as well as in the new repo.
+		var temporary = Path.join([parent, '.tmp-${Std.random(0x7FFFFFFF)}']);
 		if (FileSystem.exists(temporary))
 			throw new InternalError('Temporary Git checkout already exists: $temporary');
-		// The checkout is named by a 64-character hash under the cache, and with Git's own object paths under it that passes
-		// Windows' 260-character limit from a moderately deep cache ("Filename too long"). core.longpaths, set in the new
-		// repository before it fetches, lets Git for Windows write longer paths; other Gits ignore it.
 		validateGitArg(url, "URL");
 		validateGitArg(revision, "revision");
 		var cloneStatus = ProcessRunner.run("git", [
+			"-c",
+			"core.longpaths=true",
 			"clone",
 			"-c",
 			"core.longpaths=true",

@@ -99,11 +99,11 @@ class TestRunner {
 		var suffix = Sys.systemName() == "Windows" ? ".exe" : "";
 		var sdk = Sys.getEnv("HAXEON_SDK");
 		if (sdk == null || sdk == "")
-			throw "HAXEON_SDK is not set";
+			throw new haxe.Exception("HAXEON_SDK is not set");
 		hl = Path.join([sdk, "bin", "hl" + suffix]);
 		var server = Sys.getEnv("HAXEON_COMPILER_SERVER_HL");
 		if (server == null || !FileSystem.exists(server))
-			throw 'HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`';
+			throw new haxe.Exception('HAXEON_COMPILER_SERVER_HL names no compile server build ($server); run the driver through `haxeon dev test-driver`');
 		serverCommand = [hl, server];
 		configureRuntimeLibraryPath();
 	}
@@ -163,7 +163,7 @@ class TestRunner {
 			compileWorkers();
 			var result:Null<CommandResult> = null, done = new sys.thread.Lock();
 			sys.thread.Thread.create(() -> {
-				result = try warmEdit(source, output, run) catch (error:Dynamic) {
+				result = try warmEdit(source, output, run) catch (error:haxe.Exception) {
 					status: 1, output: 'the warm edit rebuilds of $source failed: $error\n'
 				};
 				done.release();
@@ -851,7 +851,7 @@ class TestRunner {
 			var timedOut = false;
 			for (_ in 0...2) {
 				var remaining = deadline - Sys.time();
-				if (remaining <= 0 || !drained.wait(remaining)) {
+				if (!drained.wait(remaining > 0 ? remaining : 0)) {
 					timedOut = true;
 					break;
 				}

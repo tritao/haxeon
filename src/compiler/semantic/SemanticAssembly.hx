@@ -137,12 +137,15 @@ typedef SemanticAssemblyResult = {
 	 * changed since it was typed. Null when the build did not check its units against what changed (a first build).
 	 */
 	final ?invalidDeclarations:Null<Map<String, Bool>>;
+
+	/** Whether the declarations restored with the modules hold, but for the edited modules' and `invalidDeclarations`. */
 	final ?restoredDeclarationsValid:Bool;
 
 	/**
-	 * When true, `canonicalProgram` holds only the eagerly parsed/canonicalized modules on a restarted build with no
-	 * declaration changes (ADR 0025, F5.2/F5.3c — including 0-file settled restarts where all modules stay lazy), and
-	 * `materializeName` / `materializeAll` demand-load remaining restored modules on lookup misses.
+	 * When true, `canonicalProgram` holds only the eagerly parsed/canonicalized modules on a restarted build whose edits changed no
+	 * declaration but functions (ADR 0025, F5.2/F5.3 — including 0-file settled restarts where all modules stay lazy): the
+	 * edited modules and those that read a changed function. `materializeName` / `materializeAll` demand-load the others on lookup
+	 * misses.
 	 */
 	final ?lazyRestart:Bool;
 
@@ -416,7 +419,8 @@ class SemanticAssembly {
 		var canTryLazy = reuseRestartEligible
 			&& canReuseRestoredDeclarations && ensureParsed != null && arriving == null
 			&& demandRoots == session.lastBuild.demandRoots && !reachMayDrop
-			&& !facts.changedInBuild() && (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
+			&& facts.declarationsChangedAt < facts.buildRevision
+			&& (lastUnitCheck == null || lastUnitCheck.pending.length == 0);
 		var lazySet = new SymbolMap<Bool>();
 		if (canTryLazy) {
 			for (name in names) {
@@ -542,7 +546,7 @@ class SemanticAssembly {
 			}
 			return batchResults;
 		}
-		var missingBeforePrints = false;
+		var missingBeforePrints = false, addedFunctions:Map<String, Bool> = [];
 		// Pass the cache explicitly. Lazy callbacks can outlive typing and must not capture it.
 		function commitCanonicalModule(name:String, state:ModuleState, built:CanonicalModule,
 				?resolutions:compiler.types.typing.SyntaxResolutions, alreadyStored:Bool = false):Void {
@@ -568,9 +572,11 @@ class SemanticAssembly {
 					var update = DeclarationPrints.update(facts, before, built.contribution(), sameScope,
 						state.source, resolutions);
 					facts.prints.set(name, update.prints, reads);
+					for (added in update.addedFunctions)
+						addedFunctions.set(added, true);
 					// The walk starts from every function of the project's own modules, and from a library's only where it is reached.
 					if (before != null && (update.beyondFunctions || update.changed && state.packageCode)) {
-						if (update.addedFunction && state.packageCode)
+						if (update.addedFunctions.length > 0 && state.packageCode)
 							reachMayDrop = true;
 						else
 							declarationsAgain.push(name);
@@ -650,10 +656,54 @@ class SemanticAssembly {
 				}
 			}
 		}
-		// Decide whether we can stay lazy: no declaration fact changed, no reach drop, and all eager modules have
-		// restored prints and unchanged static extensions.
-		var stayLazy = lazyActive && !missingBeforePrints && facts.declarationsChangedAt < facts.buildRevision
-			&& !reachMayDrop && declarationsAgain.length == 0;
+		// Parses and canonicalizes `loading`, modules held lazily, which are the build's as any other from then on.
+		function loadModules(loading:Array<String>):Void {
+			var startedAt = Sys.time() * 1000.0,
+				parseFn = ensureParsed,
+				unparsed:Array<ModuleState> = [],
+				loadJobs:Array<CanonicalModuleJob> = [];
+			for (name in loading) {
+				lazySet.remove(SymbolTable.known(name));
+				var state = modules.get(name);
+				if (state != null && state.ast == null)
+					unparsed.push(state);
+			}
+			if (parseFn != null && unparsed.length > 0)
+				parseFn(unparsed);
+			for (name in loading) {
+				var state = modules.get(name);
+				if (state != null)
+					loadJobs.push(makeCanonicalJob(name, state));
+			}
+			var loaded = runCanonicalJobs(loadJobs);
+			for (index in 0...loadJobs.length) {
+				var name = loadJobs[index].name, state = modules.get(name), built = loaded[index];
+				if (state != null && built != null)
+					commitCanonicalModule(name, state, built, syntaxResolutions);
+			}
+			contributionRebuildMs += Sys.time() * 1000.0 - startedAt;
+		}
+		// If we cannot stay lazy, eagerly parse and canonicalize all remaining lazy modules and proceed on the eager path.
+		function materializeAllEager():Void {
+			var remaining = [for (name in names) if (lazySet.exists(SymbolTable.known(name))) name];
+			if (remaining.length > 0)
+				loadModules(remaining);
+		}
+		// Decide whether we can stay lazy: no declaration changed but functions a restart follows to what read them
+		// (`onlyFunctionsChanged`), no reach drop, and all eager modules have restored prints and unchanged static extensions.
+		var declarationsChanged = facts.declarationsChangedAt >= facts.buildRevision,
+			editedModules = lazyActive ? [for (name in names) if (!lazySet.exists(SymbolTable.known(name))) name] : [],
+			readerDeclarations:Map<String, Bool> = [];
+		var stayLazy = lazyActive && !missingBeforePrints && !reachMayDrop && declarationsAgain.length == 0
+			&& (!declarationsChanged
+			|| onlyFunctionsChanged(facts, editedModules, addedFunctions, session.canonicalOf));
+		// What read a changed function is typed again, wherever it is: its module is loaded with the edited ones.
+		if (stayLazy && declarationsChanged) {
+			var readers = changedReaders(facts, unitsToCheck(facts, lastUnitCheck, names), modules);
+			readerDeclarations = readers.declarations;
+			loadModules([for (name in names)
+				if (readers.modules.exists(name) && lazySet.exists(SymbolTable.known(name))) name]);
+		}
 		if (stayLazy && lowers) {
 			var anyEagerStaticInit = false,
 				dynamicMethodCount = 0;
@@ -665,7 +715,8 @@ class SemanticAssembly {
 					stayLazy = false;
 					break;
 				}
-				var keptDecls = state.lastGoodRevision == state.revision ? state.typedDeclarations : null;
+				var keptDecls = state.lastGoodRevision == state.revision && !readerDeclarations.exists(name)
+					? state.typedDeclarations : null;
 				if (keptDecls != null) {
 					if (compiler.compilation.FrontendTypingPhase.hasMissingBootIr(context.state, keptDecls.classes)) {
 						stayLazy = false;
@@ -726,6 +777,14 @@ class SemanticAssembly {
 						break;
 					}
 				}
+		// The edited bodies' purity answers (ADR 0025 F5.3): one that moves types its readers again, which can be in any module.
+		if (stayLazy) {
+			var purity = context.state.purity;
+			stayLazy = purity.updateRestored(editedModules, addedFunctions,
+				name -> programNames.moduleDeclaring(name, module -> modules.exists(module)),
+				name -> session.queries.untracked(() -> session.canonicalModules.get(session.queries,
+				session.inputs.moduleId(name))));
+		}
 		// Materialize any lazy module whose class/interface is inherited by an eager class so derived methods are exact.
 		if (stayLazy) {
 			var depQueue:Array<String> = [];
@@ -776,40 +835,6 @@ class SemanticAssembly {
 			}
 			if (lazySet.isEmpty())
 				stayLazy = false;
-		}
-		// If we cannot stay lazy, eagerly parse and canonicalize all remaining lazy modules and proceed on the eager path.
-		function materializeAllEager():Void {
-			if (lazySet.isEmpty())
-				return;
-			var remainingNames = [for (name in names) if (lazySet.exists(SymbolTable.known(name))) name];
-			lazySet.clear();
-			var parseFn = ensureParsed;
-			if (parseFn != null) {
-				var unparsedRemaining:Array<ModuleState> = [];
-				for (name in remainingNames) {
-					var state = modules.get(name);
-					if (state != null && state.ast == null)
-						unparsedRemaining.push(state);
-				}
-				if (unparsedRemaining.length > 0)
-					parseFn(unparsedRemaining);
-			}
-			var fallbackStartedAt = Sys.time() * 1000.0;
-			var extraJobs:Array<CanonicalModuleJob> = [];
-			for (name in remainingNames) {
-				var state = modules.get(name);
-				if (state != null)
-					extraJobs.push(makeCanonicalJob(name, state));
-			}
-			var extraResults = runCanonicalJobs(extraJobs);
-			for (idx in 0...extraJobs.length) {
-				var name = extraJobs[idx].name;
-				var state = modules.get(name);
-				var built = extraResults[idx];
-				if (state != null && built != null)
-					commitCanonicalModule(name, state, built, syntaxResolutions);
-			}
-			contributionRebuildMs += Sys.time() * 1000.0 - fallbackStartedAt;
 		}
 		if (lazyActive && !stayLazy) {
 			materializeAllEager();
@@ -1295,7 +1320,7 @@ class SemanticAssembly {
 
 		// Purity and no-return are whole-program facts over the canonical program, kept up to date with it: each answer a typed body
 		// read (`FactAspect.Purity`, `FactAspect.NoReturn`) that moves moves its readers, which are typed again.
-		// On a lazy body-only restart, restored purity and no-return answers are kept without parsing unchanged modules (ADR 0025, F5.3c).
+		// A build that stays lazy brought them up to date already (`ProgramPurity.updateRestored`).
 		var purity = context.state.purity,
 			keepPurityNodes = context.session != null;
 		if (!stayLazy) {
@@ -1307,7 +1332,7 @@ class SemanticAssembly {
 
 		// The modules a class of which read, when its declaration was last typed, a fact that changed since; whether the units
 		// were checked at all, without which nothing says which declarations still hold.
-		var invalidDeclarations:Map<String, Bool> = [], declarationsChecked = false;
+		var invalidDeclarations = readerDeclarations, declarationsChecked = false;
 		var invalid:Map<String, Bool> = [],
 			recordInvalidations = context.session != null || context.options.checkReuse
 				|| Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null,
@@ -1333,24 +1358,7 @@ class SemanticAssembly {
 			// not part of this program, and are checked when a build has it again. Every unit was current when the units of the
 			// modules last checked were, so only those that read a fact changed since can have changed (`unitsReading`).
 			var inBuild:Map<String, Bool> = [for (moduleName in names) moduleName => true];
-			var candidates:Null<Array<Int>> = null, pending:Array<Int> = [];
-			if (lastUnitCheck != null) {
-				var sinceChecked = true;
-				for (moduleName in names)
-					if (!lastUnitCheck.modules.exists(moduleName))
-						sinceChecked = false;
-				// A unit found changed and not typed again since (an initializer whose field is gone) is changed still.
-				if (sinceChecked)
-					candidates = facts.unitsReading(lastUnitCheck.at);
-				pending = lastUnitCheck.pending;
-			}
-			if (candidates != null && pending.length > 0) {
-				var listed:Map<Int, Bool> = [for (id in candidates) id => true];
-				for (id in pending)
-					if (!listed.exists(id))
-						candidates.push(id);
-				candidates.sort((left, right) -> left - right);
-			}
+			var candidates = unitsToCheck(facts, lastUnitCheck, names);
 			var changedUnits:Array<Int> = [], changes:Array<Int> = [];
 			declarationsChecked = true;
 			if (context.options.checkReuse && candidates != null)
@@ -1807,34 +1815,7 @@ class SemanticAssembly {
 				var mod = owners.get(target);
 				if (mod != null && lazySet.exists(SymbolTable.known(mod)))
 					return mod;
-				mod = programNames.declarationModule(target);
-				if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-					return mod;
-				var other = programNames.otherNameTargets.get(target);
-				if (other != null) {
-					mod = programNames.declarationModule(other);
-					if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-						return mod;
-				}
-				if (lazySet.exists(SymbolTable.known(target)))
-					return target;
-				var dot = target.lastIndexOf(".");
-				while (dot > 0) {
-					var parent = target.substr(0, dot);
-					mod = programNames.declarationModule(parent);
-					if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-						return mod;
-					other = programNames.otherNameTargets.get(parent);
-					if (other != null) {
-						mod = programNames.declarationModule(other);
-						if (mod != null && lazySet.exists(SymbolTable.known(mod)))
-							return mod;
-					}
-					if (lazySet.exists(SymbolTable.known(parent)))
-						return parent;
-					dot = parent.lastIndexOf(".");
-				}
-				return null;
+				return programNames.moduleDeclaring(target, module -> lazySet.exists(SymbolTable.known(module)));
 			}
 			function materializeLazyModule(semantic:SemanticProgram, moduleName:String):Void {
 				var modSym = SymbolTable.known(moduleName);
@@ -2084,7 +2065,8 @@ class SemanticAssembly {
 			staleModules: invalidModules,
 			invalidated: invalidated,
 			invalidDeclarations: declarationsChecked ? invalidDeclarations : null,
-			restoredDeclarationsValid: canReuseRestoredDeclarations && facts.declarationsChangedAt < facts.buildRevision
+			restoredDeclarationsValid: canReuseRestoredDeclarations
+				&& (stayLazy || facts.declarationsChangedAt < facts.buildRevision)
 				&& !reachMayDrop && declarationsAgain.length == 0,
 			lazyRestart: stayLazy,
 			materializeName: materializeNameFn,
@@ -2492,13 +2474,97 @@ class SemanticAssembly {
 		return parts.join(";");
 	}
 
-	/** Whether the program still has unit `unit`, whose reads `state` holds: a function, a field initializer or an inline constant. */
+	/**
+	 * The units that can have read a fact changed since they were typed, in fact order, or null when that may be any of them: those
+	 * reading what changed since `last`, the last check, and those it left changed, when it checked every module of `names`.
+	 */
+	static function unitsToCheck(facts:DeclarationFacts, last:Null<UnitCheck>, names:Array<String>):Null<Array<Int>> {
+		if (last == null)
+			return null;
+		for (name in names)
+			if (!last.modules.exists(name))
+				return null;
+		var candidates = facts.unitsReading(last.at);
+		if (candidates == null || last.pending.length == 0)
+			return candidates;
+		// A unit found changed and not typed again since (an initializer whose field is gone) is changed still.
+		var listed:Map<Int, Bool> = [for (id in candidates) id => true];
+		for (id in last.pending)
+			if (!listed.exists(id))
+				candidates.push(id);
+		candidates.sort((left, right) -> left - right);
+		return candidates;
+	}
+
+	/**
+	 * The modules of `modules` a unit of which, one of `candidates` (all when null), read a fact that changed since it was typed, and
+	 * those of them where that unit is a declaration (`DeclarationUnit`) or a field's initializer, which a restart types with it.
+	 */
+	static function changedReaders(facts:DeclarationFacts, candidates:Null<Array<Int>>,
+			modules:Map<String, ModuleState>):{
+				modules:Map<String, Bool>,
+				declarations:Map<String, Bool>
+			} {
+		var readers:Map<String, Bool> = [], declarations:Map<String, Bool> = [];
+		for (index in 0...(candidates == null ? facts.resultLimit : candidates.length)) {
+			var id = candidates == null ? index : candidates[index], record = facts.unitRecord(id);
+			if (record == null || !modules.exists(record.module) || facts.firstChanged(record) < 0)
+				continue;
+			readers.set(record.module, true);
+			var unit = facts.name(id);
+			if (DeclarationUnit.declared(unit) != null || InitializerUnit.ownerClass(unit) != null)
+				declarations.set(record.module, true);
+		}
+		return {modules: readers, declarations: declarations};
+	}
+
+	/**
+	 * Whether the declarations that changed in the modules `edited` are functions whose change reaches only what read them, so
+	 * that a restart need not load the program for it (ADR 0025 F5.3); a declaration that is no function, or a method of an
+	 * interface or an abstract, was found already (`PrintsUpdate.beyondFunctions`). The program's table of accessors holds every
+	 * class's, and what follows from a native or from a constructor its class did not have is made for declarations no unit
+	 * reading it names. A generic class's specializations hold the methods they had, so one may only be added (`added` names the
+	 * functions that are new), and only one that does not decide how the class holds its parameters (`FactAspect.GenericMembers`).
+	 */
+	static function onlyFunctionsChanged(facts:DeclarationFacts, edited:Array<String>, added:Map<String, Bool>,
+			canonicalOf:String->Null<CanonicalModule>):Bool {
+		function changed(aspect:FactAspect, name:String):Bool {
+			var id = facts.existing(aspect, name);
+			return id >= 0 && facts.changedRevision(id) >= facts.buildRevision;
+		}
+		if (changed(FactAspect.Kind, DeclarationFacts.KIND_ACCESSORS))
+			return false;
+		for (module in edited) {
+			var canonical = canonicalOf(module);
+			if (canonical == null)
+				return false;
+			for (fn in canonical.programFunctions)
+				if (fn.isExtern == true && changed(FactAspect.Signature, fn.name))
+					return false;
+			for (declaration in canonical.classes) {
+				if (changed(FactAspect.GenericMembers, declaration.name))
+					return false;
+				var bound = declaration.isExtern == true
+					|| compiler.types.typing.ExternTyper.bindsLibrary(declaration.metadata);
+				for (method in declaration.methods) {
+					var name = declaration.name + "." + method.name;
+					if (changed(FactAspect.Signature, name)
+						&& (bound || method.isExtern == true
+						|| (added.exists(name) ? method.name == "new" : declaration.typeParameters.length > 0)))
+						return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** Whether `module`'s state holds a record of what unit `unit` read. */
 	static function hasUnitRecord(facts:DeclarationFacts, unit:String, module:String):Bool {
 		var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit));
 		return record != null && record.module == module;
 	}
 
+	/** Whether the program still has unit `unit`, whose reads `state` holds: a function, a field initializer or an inline constant. */
 	static function unitExists(unit:String, owners:Map<String, String>, state:ModuleState):Bool {
 		// A generic owner's specialization stays while the program asks for it; its record goes with its methods.
 		if (owners.exists(unit) || state.units.hasTyped(unit) || GeneratedNames.isOwnerSpecialization(unit))

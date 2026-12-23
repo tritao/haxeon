@@ -3245,6 +3245,7 @@ class ExpressionTyper {
 				}
 				FinalFieldRules.rejectInstanceMutationId(session, b, objectId, name, span);
 				ValuePlaceRules.requireWritableId(session, b, objectId, span);
+				StatementTyper.recordTypedefMutation(session, objectType, name, span);
 				scope.invalidateField(name);
 				b.emitPostfixFieldId(objectId, name, delta, targetType, span);
 			case KIndex:

@@ -341,8 +341,8 @@ class LazyDeclarationTableMain {
 		expect(sameBytes(expected, rebuilt),
 			"restarted 1-file body edit must produce byte-identical output to a fresh cold build");
 
-		// Restart and change a signature in Used.hx: must fall back cleanly to eager, reuse persisted purity nodes
-		// for unchanged modules, and match cold output (both plain and under --check-reuse with shifted store IDs).
+		// Restart and change a signature in Used.hx: must load only the modules that read the function and match
+		// cold output (both plain and under --check-reuse with shifted store IDs).
 		var sigSources = [for (k => v in sources) k => v];
 		sigSources.set("Used.hx", StringTools.replace(usedSource, "compute(x:Int):Int", "compute(x:Int, y:Int = 2):Int")
 			.split("helper(n) + 1").join("helper(n) + y"));
@@ -353,10 +353,11 @@ class LazyDeclarationTableMain {
 		var sigRebuilt = sigRestart.compile("Main", null, false);
 		expect(new IrInterpreter(sigRebuilt.ir).run("Main.main") == 158,
 			'signature edit after restart should return 158, got ${new IrInterpreter(sigRebuilt.ir).run("Main.main")}');
-		expect(sigRestart.state.purity.reusedNodes > 0,
-			'restarted signature edit should reuse persisted purity nodes for unchanged modules, got ${sigRestart.state.purity.reusedNodes}');
-		expect(sigRestart.state.purity.walkedNodes < sigRestart.state.purity.reusedNodes,
-			'restarted signature edit should walk fewer purity nodes (${sigRestart.state.purity.walkedNodes}) than it reuses (${sigRestart.state.purity.reusedNodes})');
+		for (name in ["UnrelatedPayload", "UnrelatedGeneric", "UnrelatedEnum"]) {
+			var state = sigRestart.state.modules.get(name);
+			expect(state != null && state.ast == null,
+				'neither the edited module nor its reader names $name: a signature edit leaves it unparsed');
+		}
 		var expectedSig = buildFresh(sigSources);
 		expect(sameBytes(expectedSig, sigRebuilt),
 			"signature edit after restart must produce byte-identical output to a fresh cold build");

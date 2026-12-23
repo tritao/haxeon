@@ -107,13 +107,14 @@ class DeclarationChangesMain {
 	/** An abandoned source build must return the external fingerprint to its comparison-only role. */
 	static function validationRollback():Void {
 		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var purity = database.register(new compiler.semantic.StoredPurity(database, facts));
 		facts.beginBuild(false);
 		var external = facts.id(Body, "App.run"), owned = facts.id(Body, "Lib.run");
 		facts.prints.set("App", new ModulePrints([external * 4 + 3, owned * 4], [2048, 512], [1, 2, 3, 4, 5, 6, 7, 8]));
 		facts.prints.set("Lib", new ModulePrints([owned * 4], [512], [5, 6, 7, 8]));
 		database.commit();
 		var bytes = database.snapshot("validation", [
-			facts.snapshotModules(name -> name == "Lib"),
+			facts.snapshotModules(name -> name == "Lib", purity),
 			facts.prints.snapshotModules(name -> name == "Lib"),
 			facts.prints.snapshotValidation(name -> name == "Lib")
 		]).bytes();
@@ -142,6 +143,7 @@ class DeclarationChangesMain {
 	/** A package may depend on a cycle of helpers owned by another module. */
 	static function projectedUnitReads():Void {
 		var database = new QueryDatabase(), facts = new DeclarationFacts(database);
+		var purity = database.register(new compiler.semantic.StoredPurity(database, facts));
 		var at = facts.beginBuild(false),
 			root = facts.id(Unit, "Lib.run"),
 			first = facts.id(Unit, "Shared.first"),
@@ -158,7 +160,7 @@ class DeclarationChangesMain {
 		facts.recordUnit(second, new UnitReads(at, [first, body], "Shared"));
 		facts.recordUnit(unused, new UnitReads(at, [], "Shared"));
 		database.commit();
-		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib")]).bytes();
+		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib", purity)]).bytes();
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("selected", [bytes]))
 			throw new InternalError("failed to restore selected unit reads");

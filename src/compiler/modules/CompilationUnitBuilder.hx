@@ -619,91 +619,10 @@ class CompilationUnitBuilder {
 			+ SemanticSignature.type(entry.result);
 	}
 
+	/** What each of `unitModules` declares of the program's `declarations`, null for a module without an outline. */
 	static function indexModuleDeclarations(unitModules:Array<ModuleState>,
-			declarations:Null<compiler.types.TypedDeclarations>):Array<Null<ModuleTypedDeclarations>> {
-		var count = unitModules.length;
-		var result:Array<Null<ModuleTypedDeclarations>> = [for (_ in 0...count) null];
-		if (declarations == null || count == 0)
-			return result;
-		var owners:Map<String, Array<Int>> = [];
-		var perModuleClasses:Array<Null<Array<TypedClass>>> = [for (_ in 0...count) null];
-		var perModuleEnums:Array<Null<Array<TypedEnum>>> = [for (_ in 0...count) null];
-		var perModuleInterfaces:Array<Null<Array<TypedInterface>>> = [for (_ in 0...count) null];
-		var perModuleNatives:Array<Null<Array<TypedNative>>> = [for (_ in 0...count) null];
-		function registerOwner(declName:String, index:Int):Void {
-			var list = owners.get(declName);
-			if (list == null) {
-				list = [index];
-				owners.set(declName, list);
-			} else if (list[list.length - 1] != index)
-				list.push(index);
-		}
-		for (index in 0...count) {
-			var mod = unitModules[index];
-			var outline = mod.outline;
-			if (outline == null)
-				continue;
-			perModuleClasses[index] = [];
-			perModuleEnums[index] = [];
-			perModuleInterfaces[index] = [];
-			var declared:Map<String, Bool> = [];
-			for (name in outline.classes) {
-				declared.set(name, true);
-				registerOwner(name, index);
-			}
-			for (alias in outline.nameParts.aliases) {
-				declared.set(alias.declarationName, true);
-				registerOwner(alias.declarationName, index);
-			}
-			for (name in outline.nameParts.privateTypes) {
-				declared.set(name, true);
-				registerOwner(name, index);
-			}
-			declared.set(mod.name, true);
-			perModuleNatives[index] = declarations.nativesOf(declared);
-		}
-		for (entry in declarations.classes) {
-			if (entry.specializationOrigin != null
-				|| compiler.compilation.ModuleFunctionEdges.generatedTypeName(entry.name))
-				continue;
-			var indices = owners.get(entry.name);
-			if (indices != null)
-				for (index in indices) {
-					var bucket = perModuleClasses[index];
-					if (bucket != null)
-						bucket.push(entry);
-				}
-		}
-		for (entry in declarations.enums) {
-			if (entry.specializationOrigin != null)
-				continue;
-			var indices = owners.get(entry.name);
-			if (indices != null)
-				for (index in indices) {
-					var bucket = perModuleEnums[index];
-					if (bucket != null)
-						bucket.push(entry);
-				}
-		}
-		for (entry in declarations.interfaces) {
-			var indices = owners.get(entry.name);
-			if (indices != null)
-				for (index in indices) {
-					var bucket = perModuleInterfaces[index];
-					if (bucket != null)
-						bucket.push(entry);
-				}
-		}
-		for (index in 0...count) {
-			var classes = perModuleClasses[index];
-			var enums = perModuleEnums[index];
-			var interfaces = perModuleInterfaces[index];
-			var natives = perModuleNatives[index];
-			if (classes != null && enums != null && interfaces != null && natives != null)
-				result[index] = new ModuleTypedDeclarations(classes, enums, interfaces, natives);
-		}
-		return result;
-	}
+			declarations:Null<compiler.types.TypedDeclarations>):Array<Null<ModuleTypedDeclarations>>
+		return [for (state in unitModules) ModuleTypedDeclarations.forModule(state.name, state.outline, declarations)];
 
 	static inline function digestString(digest:WideDigest, text:String):UnitDigest {
 		digest.reset();

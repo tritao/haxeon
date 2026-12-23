@@ -25,6 +25,7 @@ class CliHelp {
 		"  --build-mode MODE            development (default) or release",
 		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
 		"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable; -W error fails on any)",
+		"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
 		"  --output PATH                Write the module to PATH",
 		"  --build-dir PATH             Keep the build's state and outputs in PATH instead of the project's outputDir",
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
@@ -52,7 +53,7 @@ class CliHelp {
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
 	static final PACKAGE_CHECK_USAGE = "Usage: haxeon package check [--project PATH]";
 
-	static final WORKSPACE_COMMANDS = ["plan", "build", "test"];
+	static final WORKSPACE_COMMANDS = ["plan", "build", "test", "check"];
 
 	static final SUBCOMMAND_HELP = [
 		"package check" => PACKAGE_CHECK_USAGE,
@@ -238,7 +239,7 @@ class CliHelp {
 				},
 				{
 					name: "workspace",
-					summary: "Build or test many projects as one build graph",
+					summary: "Build, test, or type-check many projects as one build graph",
 					details: [
 						"Usage: haxeon workspace " + WORKSPACE_COMMANDS.join("|") + " [options]",
 						"",
@@ -246,6 +247,7 @@ class CliHelp {
 						"  --skip-tag TAG, --only NAME  Choose the projects",
 						"  --jobs N, --compilers N      Job limit and simultaneous compiles",
 						"  --no-test-cache              Run every test, cached or not",
+						"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
 						"  --actions                    With plan, list every action"
 					]
 				}
@@ -302,11 +304,11 @@ class CliHelp {
 						"                                 integer-text, missing-import, shadowed-local",
 						"                               opt-in: module-namespace, object-initializer, shared-mutable-static,",
 						"                                 class-view, catch-exception, catch-string, unwrap-in-try, silent-catch,",
-						"                                 catch-cleanup-defer, layering, split-packages, no-compat",
+						"                                 catch-cleanup-defer, no-typedef-mutation, layering, split-packages, no-compat",
 						"  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)",
-						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception and integer-text",
-						"                               in a process of their own, not in the compile server haxeon check",
-						"                               keeps for the files' project",
+						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception, integer-text",
+						"                               and no-typedef-mutation in a process of their own, not in the compile",
+						"                               server haxeon check keeps for the files' project",
 						"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
 						"  --workspace FILE             The workspace whose units workspace lint rules check",
 						"  --layering FILE              Read the layering/lint policy from FILE instead of the workspace file",

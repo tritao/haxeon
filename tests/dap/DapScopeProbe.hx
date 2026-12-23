@@ -14,8 +14,8 @@ function main():Int { // @formatter:off: the debugger test addresses this file b
 	println("post-loop");
 	try {
 		throw "boom";
-	} catch (error:String) {
-		var catchOnly = error;
+	} catch (error:std.Exception) {
+		var catchOnly = error.message;
 		println("catch");
 	}
 	println("post-catch");

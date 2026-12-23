@@ -25,6 +25,7 @@ typedef LoweringOptions = {
 	final ?compilerHome:String;
 	final ?extraDefines:Array<String>;
 	final ?warnings:Array<compiler.WarningRule>;
+	final ?warningsAsErrors:Bool;
 	final ?buildCache:String;
 	final ?unitCache:String;
 	final ?compilerProfilePort:Int;
@@ -38,6 +39,7 @@ typedef LoweringOptions = {
 	final ?baseline:String;
 	final ?reportStyle:compiler.driver.ReportStyle;
 	final ?checkOnly:Bool;
+	final ?skipNative:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
 	final ?webRunner:String;
@@ -65,6 +67,9 @@ class LoweringContext {
 
 	/** The command line's warning rules (`haxeon build -W`), applied after the packages' own (`CompilerInputs.warnings`). */
 	public final warnings:Array<compiler.WarningRule>;
+
+	/** Fail on any emitted warning (`--warnings-as-errors`). */
+	public final warningsAsErrors:Bool;
 
 	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the shared user cache default. */
 	public final buildCache:Null<String>;
@@ -112,6 +117,7 @@ class LoweringContext {
 
 	/** Type the program without writing a module (`BuildScope.Check`): the compile is a `--no-output` request with no outputs. */
 	public final checkOnly:Bool;
+	public final skipNative:Bool;
 
 	public final scriptModule:Null<String>;
 
@@ -147,6 +153,7 @@ class LoweringContext {
 			? Sdk.ofCheckout(environment.projectRoot) : given.compilerHome;
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
+		this.warningsAsErrors = given.warningsAsErrors == true;
 		this.buildCache = given.buildCache;
 		this.unitCache = given.unitCache;
 		this.compilerProfilePort = given.compilerProfilePort;
@@ -160,6 +167,7 @@ class LoweringContext {
 		this.baseline = given.baseline;
 		this.reportStyle = given.reportStyle == null ? compiler.driver.ReportStyle.DEFAULT : given.reportStyle;
 		this.checkOnly = given.checkOnly == true;
+		this.skipNative = given.skipNative == true;
 		this.scriptModule = given.scriptModule;
 		this.webHost = given.webHost;
 		this.webRunner = given.webRunner;

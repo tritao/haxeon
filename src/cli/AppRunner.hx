@@ -102,6 +102,49 @@ class AppRunner {
 		};
 	}
 
+	/** Ensures the host platform's native toolchain environment is initialized (must run before spawning threads). */
+	public static function ensureToolchain(platform:String):Void {
+		if (platform == "windows" && !MsvcEnvironment.ensure(Target.detectHost().arch))
+			throw new UsageError("Building a Windows app needs MSVC: install Visual Studio's C++ tools");
+	}
+
+	/** CMake target names for every native package in `project`, matching `fragmentText`. */
+	public static function nativeTargets(project:ResolvedProject):Array<String> {
+		var targets:Array<String> = [];
+		for (resolved in project.packages.packages) {
+			var native = resolved.manifest.native;
+			if (native == null)
+				continue;
+			if (native.cmake != null)
+				targets.push(native.cmake.target);
+			else if (resolved.nativeSources.length > 0)
+				targets.push(sourceTarget(resolved.name));
+		}
+		return targets;
+	}
+
+	/**
+	 * Configures the runner and builds its native package targets only, without touching the app's module or executable link.
+	 * Safe to run concurrently with HL bytecode compilation because native targets do not read `main.hl`.
+	 */
+	public static function prepareNative(project:ResolvedProject, home:String, platform:String, module:String,
+			quiet:Bool):Int {
+		var app = project.manifest.app;
+		if (app == null)
+			return 0;
+		var targets = nativeTargets(project);
+		if (targets.length == 0)
+			return 0;
+		var runner = runnerDirectory(project, app, home, platform),
+			fragment = writeFragment(project, app, home, platform, module, false),
+			binary = buildDirectory(project, platform),
+			configured = configureIfNeeded(project, runner, binary, fragment, platform, home, quiet);
+		if (configured != 0)
+			return configured;
+		return ProcessRunner.run("cmake", ["--build", binary, "--target"].concat(targets), project.root, new Map(),
+			!quiet);
+	}
+
 	/**
 	 * Writes the fragment for `platform` and builds the runner: configured once, then built by CMake, which decides what is out of
 	 * date. `module` is the compiled program: bytecode the VM runs, or with `aheadOfTime` the C written at `module.c/`, which the
@@ -116,32 +159,35 @@ class AppRunner {
 			fragment = writeFragment(project, app, home, platform, module, aheadOfTime);
 		// The SDK's Windows libraries are MSVC's (HaxeonConfig.cmake selects lib/windows-ARCH-msvc), so the runner builds with
 		// MSVC, in its developer environment, whatever compiler comes first on PATH.
-		var msvc = platform == "windows";
-		if (msvc && !MsvcEnvironment.ensure(Target.detectHost().arch))
-			throw new UsageError("Building a Windows app needs MSVC: install Visual Studio's C++ tools");
-		var ninja = NativeCMakeProvider.ninjaExecutable(home);
+		ensureToolchain(platform);
 		// A configure that failed leaves the cache without Ninja's graph, and switching between the SDK-managed runner and an
 		// ejected runner changes CMAKE_HOME_DIRECTORY; either way, configure fresh.
 		var binary = buildDirectory(project, platform),
-			configure = needsReconfigure(binary, runner);
-		if (configure) {
-			var status = ProcessRunner.run("cmake", [
-				"-S",
-				runner,
-				"-B",
-				binary,
-				"-G",
-				"Ninja",
-				"-DCMAKE_BUILD_TYPE=Release",
-				'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
-			].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
-				.concat(msvc ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
-				.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
-				project.root, new Map(), !quiet);
-			if (status != 0)
-				return status;
-		}
+			configured = configureIfNeeded(project, runner, binary, fragment, platform, home, quiet);
+		if (configured != 0)
+			return configured;
 		return ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet);
+	}
+
+	static function configureIfNeeded(project:ResolvedProject, runner:String, binary:String, fragment:String,
+			platform:String, home:String, quiet:Bool):Int {
+		if (!needsReconfigure(binary, runner))
+			return 0;
+		var msvc = platform == "windows",
+			ninja = NativeCMakeProvider.ninjaExecutable(home);
+		return ProcessRunner.run("cmake", [
+			"-S",
+			runner,
+			"-B",
+			binary,
+			"-G",
+			"Ninja",
+			"-DCMAKE_BUILD_TYPE=Release",
+			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
+		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
+			.concat(msvc ? ["-DCMAKE_C_COMPILER=cl", "-DCMAKE_CXX_COMPILER=cl"] : [])
+			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
+			project.root, new Map(), !quiet);
 	}
 
 	public static function writeFragment(project:ResolvedProject, app:AppManifest, home:String, platform:String,

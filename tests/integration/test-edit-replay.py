@@ -14,6 +14,8 @@ both ways. The compile server and its protocol are scripts/perf-guard.py's; the 
 With `--restart` the session keeps a query store (ADR 0025), and each edit is built by a new compile server that loads the store
 the last one wrote, its identity tables numbered otherwise (`--shift-store-ids`): what a restart takes from the store must build
 what a fresh compile builds, edit after edit. The first successful build seeds the store, even when earlier revisions failed.
+With `--unchecked` the builds leave out `--check-reuse`, as a user's do: the checks make a build read what it would otherwise keep
+(a restarted one parses every module), so what a build skips is compared with a fresh build's output only here.
 
 The compiler of the checkout builds every tree, so no tree older than a change of what the compiler and the standard library
 agree on (a runtime layout such as Span's) is replayed: such a commit carries the trailer `Edit-Replay-Base: <why>` in its
@@ -94,7 +96,8 @@ def advance(tree, previous, revision):
 
 def main(arguments):
     restart = "--restart" in arguments
-    arguments = [argument for argument in arguments if argument != "--restart"]
+    unchecked = "--unchecked" in arguments
+    arguments = [argument for argument in arguments if argument not in ("--restart", "--unchecked")]
     count = int(arguments[0]) if arguments else 4
     hl = guard.hashlink()
 
@@ -111,7 +114,7 @@ def main(arguments):
     extract(base, tree, None)
     guard.list_sources(tree, os.path.join(tree, "sources.txt"))
 
-    warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ["--check-reuse"]
+    warm_arguments = guard.compiler_arguments("sources.txt", "warm.hl") + ([] if unchecked else ["--check-reuse"])
     if restart:
         # Each restart numbers the identity tables otherwise than the server that wrote the store: an id the store leaks fails.
         warm_arguments += ["--build-cache=" + os.path.abspath(os.path.join(out, "store")), "--shift-store-ids",
@@ -178,7 +181,8 @@ def main(arguments):
     if failures:
         return 1
     how = "by a compile server restarted from the query store" if restart else "warm"
-    print(f"PASS: {max(0, successful - 1)} edits rebuilt {how} with the reuse checks, each as a fresh build"
+    checks = "without" if unchecked else "with"
+    print(f"PASS: {max(0, successful - 1)} edits rebuilt {how} {checks} the reuse checks, each as a fresh build"
           f" ({len(edits) + 1 - successful} revisions failed both ways)")
     return 0
 

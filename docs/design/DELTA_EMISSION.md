@@ -13,7 +13,7 @@ and writes the whole HLB 9 file. The question is how much of that gap is the out
 - A plain build (`haxeon build`) encodes only the sections whose encoding changed (`HlSectionWriter.write` with the
   previous build's section cache), then assembles and writes the whole `build/host/main.hl` from the section bytes, then
   its sidecars: `.functions`, `.hli`, `.live.*`, `.build-id`, the inputs report (`.inputs.json`), `.descriptors`.
-- A live build (`haxeon run --watch`) emits HLP 13: the sections whose digests differ from the build the running module
+- A live build (`haxeon run --watch`) emits HLP 14: the sections whose digests differ from the build the running module
   acknowledged, with renames, guards and migrations by key ([MODULE_SECTIONS.md](MODULE_SECTIONS.md), section 4). It
   publishes the patch and its stamp first and writes the whole module and the sidecars afterwards (`deferFullModule`); the
   compile server answers the request before it writes the module, its build id and its `.live.full` marker, so the full
@@ -101,7 +101,7 @@ two servers (the live host's build has its own) and the running program, 5.3 GB 
 output is a file other tools read whole (the VM, the debugger, the AOT step, Android's HXR on a reload), and writing it is
 2% of a body edit. The edit→run loop already has a delta that is applied without restarting.
 
-**(b) Plain builds emit a patch (HLP 13) and write the whole file on demand.** One format, no second one: the patch of a
+**(b) Plain builds emit a patch (HLP 14) and write the whole file on demand.** One format, no second one: the patch of a
 plain build would be the sections whose digests differ from the last written file's, with no renames, guards or
 migrations (a plain build has no running module), and the base named by its build id. Applying it to its base must give
 the whole build byte for byte, which the build can check as `--check-reuse` checks reuse: under that option it writes the
@@ -110,9 +110,9 @@ file, a fresh checkout, a `--build-mode` change) falls back to the whole file. C
 
 - `haxeon run` and the VM: the loader reads one file; it would read base plus patch, or the CLI applies the patch first,
   which is the write a delta was meant to save.
-- Hot reload: already HLP 13, from the live build's layout (identity relocations, reserved slots, a shared section that
+- Hot reload: already HLP 14, from the live build's layout (identity relocations, reserved slots, a shared section that
   declares every native). A plain build's sections are laid out afresh, so its patch could not be applied to a running
-  module: it would be a file delta in HLP 13's encoding, not a live patch.
+  module: it would be a file delta in HLP 14's encoding, not a live patch.
 - Debugger (`hld`, DAP): reads the `.hl` file and links it with `HlStaticLink`; it would need the whole file.
 - AOT: builds from the compiler's own static link, not from the file; unaffected.
 - Android HXR: sends the whole HLB and HLI on a reload and `.hlp` on a patch; unaffected.

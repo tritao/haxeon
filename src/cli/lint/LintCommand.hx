@@ -81,7 +81,7 @@ class LintCommand {
 		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, unreachable, missing-import, "
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat";
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
@@ -92,6 +92,7 @@ class LintCommand {
 		"unreachable",
 		"throw-non-exception",
 		"integer-text",
+		"no-typedef-mutation",
 		"module-namespace",
 		"missing-import"
 	];
@@ -103,6 +104,7 @@ class LintCommand {
 		"unreachable",
 		"throw-non-exception",
 		"integer-text",
+		"no-typedef-mutation",
 		"module-namespace"
 	];
 
@@ -615,6 +617,8 @@ class LintCommand {
 				throw new InternalError('Rule "unreachable" has no fix: remove each function it names, or call it');
 			case "integer-text":
 				throw new InternalError('Rule "integer-text" has no fix: read the text through TextIndex, a view or a search');
+			case "no-typedef-mutation":
+				throw new InternalError('Rule "no-typedef-mutation" has no fix: convert the typedef to a class or struct, or return a new value instead of mutating in place');
 			case "module-namespace":
 				throw new InternalError('Rule "module-namespace" has no fix: import each member it names, or write it in full');
 			case "unwrap-in-try":

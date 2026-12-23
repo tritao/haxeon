@@ -215,6 +215,9 @@ typedef AnalysisResult = {
 	/** The uses of String's integer API (`IntegerTextUses`), found only in a compiler that keeps a session; none otherwise. */
 	final integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>;
 
+	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
+	final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>;
+
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
 
@@ -969,46 +972,56 @@ class Compiler {
 		return switch compiler.WarningRule.levelOf(rules, module, diagnostic.code) {
 			case Off: null;
 			case Warn: diagnostic;
-			case Error:
-				var raised = new Diagnostic(diagnostic.code, diagnostic.message, diagnostic.span,
-					DiagnosticSeverity.Error,
-					diagnostic.fixes, diagnostic.unresolvedName);
-				for (note in diagnostic.notes)
-					raised.notes.push(note);
-				for (path in diagnostic.importCandidates)
-					raised.importCandidates.push(path);
-				raised;
+			case Error: raiseToError(diagnostic);
 		};
+	}
+
+	/** `diagnostic` with error severity, keeping its code, message, span, fixes, notes and import candidates. */
+	static function raiseToError(diagnostic:Diagnostic):Diagnostic {
+		var raised = new Diagnostic(diagnostic.code, diagnostic.message, diagnostic.span,
+			DiagnosticSeverity.Error,
+			diagnostic.fixes, diagnostic.unresolvedName);
+		for (note in diagnostic.notes)
+			raised.notes.push(note);
+		for (path in diagnostic.importCandidates)
+			raised.importCandidates.push(path);
+		return raised;
 	}
 
 	/**
 	 * Reports the given modules' warnings (`warnings`) through `report`, all at once and only when there are some, and throws the
-	 * ones the rules raise to errors, which fail the compile as any error does.
+	 * ones the rules raise to errors (or every emitted warning when `CompileOptions.warningsAsErrors` is true), which fail the
+	 * compile as any error does.
 	 */
 	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void
-		reportLeveled(warnings(moduleNames), report);
+		reportLeveled(warnings(moduleNames), report, options.warningsAsErrors);
 
 	/**
 	 * Reports, as `reportWarnings` does, the warnings a stored build result gave (`BuildResults.answer`), at the levels `rules`
 	 * give them: a build the store answers has no compiler.
 	 */
 	public static function reportStoredWarnings(rules:Array<compiler.WarningRule>,
-			stored:Array<{module:String, diagnostic:Diagnostic}>, report:Array<Diagnostic>->Void):Void {
+			stored:Array<{module:String, diagnostic:Diagnostic}>, report:Array<Diagnostic>->Void,
+			warningsAsErrors:Bool = false):Void {
 		var leveled:Array<Diagnostic> = [];
 		for (warning in stored) {
 			var diagnostic = warningAtLevel(rules, warning.module, warning.diagnostic);
 			if (diagnostic != null)
 				leveled.push(diagnostic);
 		}
-		reportLeveled(leveled, report);
+		reportLeveled(leveled, report, warningsAsErrors);
 	}
 
-	static function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void):Void {
+	static function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void,
+			warningsAsErrors:Bool = false):Void {
 		var shown:Array<Diagnostic> = [], errors:Array<Diagnostic> = [];
 		for (warning in leveled)
-			if (warning.severity.match(Warning))
-				shown.push(warning);
-			else
+			if (warning.severity.match(Warning)) {
+				if (warningsAsErrors)
+					errors.push(raiseToError(warning));
+				else
+					shown.push(warning);
+			} else
 				errors.push(warning);
 		if (shown.length > 0)
 			report(shown);

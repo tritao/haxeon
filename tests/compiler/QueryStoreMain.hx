@@ -348,7 +348,40 @@ class QueryStoreMain {
 		expect(table.names.length == names.length, "duplicate names do not extend the table");
 	}
 
+	/** `DigestNumbers` finds each number by what it stands for, after its table grew, after some were dropped and from a store. */
+	static function checkDigestNumbers():Void {
+		var count = 1000, digest = new WideDigest(), numbers = new compiler.query.DigestNumbers();
+		function of(index:Int):WideDigest {
+			digest.reset();
+			digest.string("text " + index);
+			digest.finish();
+			return digest;
+		}
+		function holds(table:compiler.query.DigestNumbers, what:String, expected:Int->Int):Void
+			for (index in 0...count)
+				expect(table.get(of(index)) == expected(index), '$what: number of text $index');
+		holds(numbers, "an empty table", _ -> 0);
+		for (index in 0...count)
+			numbers.set(of(index), index + 1);
+		holds(numbers, "a grown table", index -> index + 1);
+		numbers.set(of(7), count + 1);
+		numbers.retain(number -> number % 2 == 1);
+		holds(numbers, "a table with half dropped", index -> index == 7 ? count + 1 : index % 2 == 0 ? index + 1 : 0);
+		var writer = @:privateAccess new QueryStoreWriter();
+		numbers.write(writer, count >> 1);
+		var reader = @:privateAccess QueryStoreReader.open(writer.finish([1, 1]).bytes()),
+			loaded = new compiler.query.DigestNumbers();
+		if (reader == null)
+			throw "a segment of numbers opens";
+		loaded.set(of(7), 3);
+		loaded.set(of(1), 2);
+		loaded.read(reader);
+		holds(loaded, "a table read from a store", index -> index == 7 ? count + 1 : index == 1 ? 2
+			: index % 2 == 0 && index + 1 > count >> 1 ? index + 1 : 0);
+	}
+
 	static function main():Void {
+		checkDigestNumbers();
 		checkStringIds();
 		checkOwnedBytes();
 		var names = ["", "café", "🐝", "ascii", "café", "終"];
@@ -471,6 +504,39 @@ class QueryStoreMain {
 		union.build([1, 2, 3]);
 		expect(union.totalAt(0) == 3 && union.totalAt(1) == 5 && union.callsOf("total") == 0,
 			"a reused slot keeps both loaded keys distinct");
+
+		// A process that loaded segments whose slots differ from its own writes the next over their table: a key dropped, one
+		// given its slot, and new ones, all found by a process that loads the three.
+		@:privateAccess union.total.drop(union.total.slotOf(0));
+		union.database.newRevision(false);
+		for (key in 3...8)
+			union.database.set(union.source, key, key + 1);
+		for (key in [4, 5, 6])
+			union.totalAt(key);
+		var chained = union.database.save(IDENTITY, false).bytes();
+		var last = new Process(30, 2, true);
+		expect(last.database.load(IDENTITY, [original, replacement, chained]), "a chain of slot tables loads");
+		last.build([1, 2, 3, 4, 5, 6, 7, 8]);
+		expect([for (key in [1, 4, 5, 6]) last.totalAt(key)].join(",") == "5,11,13,15" && last.callsOf("total") == 0,
+			"every key of a chain is found where it was moved");
+		last.build([1, 2, 3, 4, 5, 6, 7, 9]);
+		expect(last.totalAt(6) == 16 && last.totalAt(5) == 13 && last.callsOf("total") == 1,
+			"a chain's memos still name what they read");
+
+		// A segment names the keys that changed place since the last, not every key.
+		var many = new Process(0, 0, false);
+		many.build([for (index in 0...300) index]);
+		for (key in 0...299)
+			many.totalAt(key);
+		many.database.save(IDENTITY, true);
+		var wrote = many.database.savedAt;
+		many.build([for (index in 0...300) index == 7 ? 70 : index]);
+		for (key in 0...299)
+			many.totalAt(key);
+		var section = @:privateAccess new compiler.query.QueryStore.QueryStoreWriter();
+		@:privateAccess many.total.save(section, wrote);
+		expect((@:privateAccess section.finish([])).bytes().length < 300,
+			"a segment repeats no key that kept its slot");
 		var d = new Process(0, 0, false);
 		expect(!d.database.load(IDENTITY, [delta, base]), "segments out of order load nothing");
 		expect(!d.database.load("compiler 2, configuration 1", [base]), "a store of another compiler loads nothing");
@@ -513,8 +579,19 @@ class QueryStoreMain {
 		expect(f.totalAt(0) == 6 && f.database.computations == fBefore, "the compacted store holds the last build");
 		#if hl
 		// A segment is unmapped once nothing read from it in place is left: a server does not keep the segments it replaced.
+		// Read on a worker thread so no stale pointer on this thread's conservative stack keeps the mapped segment alive.
 		var mappedBefore = QueryStoreFiles.mappedBytes();
-		expect(segmentsRead(directory) > 0 && QueryStoreFiles.mappedBytes() > mappedBefore, "a segment read is mapped");
+		var readCount = 0;
+		var mappedDuring = 0.0;
+		var done = new sys.thread.Lock();
+		sys.thread.Thread.create(() -> {
+			readCount = segmentsRead(directory);
+			mappedDuring = QueryStoreFiles.mappedBytes();
+			done.release();
+		});
+		done.wait();
+		expect(readCount > 0 && mappedDuring > mappedBefore, "a segment read is mapped");
+		hl.Gc.major();
 		hl.Gc.major();
 		expect(QueryStoreFiles.mappedBytes() <= mappedBefore, "a segment nothing holds is unmapped");
 		#end

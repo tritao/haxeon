@@ -2,6 +2,7 @@ version = 1
 sourceRoots = ["src", "support"]
 scopeSourceRoots = false
 target = "host"
+defines = ["haxeon_ui_explain_rebuilds"]
 outputDir = "build"
 
 [package]

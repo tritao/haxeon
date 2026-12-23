@@ -1,8 +1,10 @@
 package compiler.semantic;
 
 import compiler.core.QualifiedName;
+import compiler.query.QueryKind.QueryRead;
 import compiler.query.WrittenQueryKind;
 import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.StoredPurity.PurityNodeRecord;
 import compiler.syntax.Ast;
 import compiler.types.analysis.NoReturnDeclarations;
 import compiler.types.analysis.PurityAnnotations;
@@ -113,7 +115,10 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	static final EMPTY_MAP:Map<String, Bool> = [];
 
 	final facts:DeclarationFacts;
-	final stored:StoredPurity;
+
+	/** The nodes' records; none for a program that declares a name twice, whose every update starts over. */
+	public final stored:StoredPurity;
+
 	final answersKind:WrittenQueryKind<PurityAnswers>;
 
 	/** The inferred-pure functions and constructions, and the value-class methods that write nothing of their receiver. */
@@ -195,6 +200,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	var strings:Map<String, Bool> = [];
 	var operators:Map<String, Bool> = [];
+
+	/** What tells which functions are annotated pure while the program's declarations are not held (`settleRestored`); null otherwise. */
+	var restoredNames:Null<LoadedDeclarations> = null;
 
 	/** Whether the declarations are held by name without two of the same name; otherwise each update starts over. */
 	var unique = false;
@@ -616,6 +624,223 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		clearWork();
 	}
 
+	/**
+	 * Brings answers restored from the store up to date with a build whose edits, in the modules `edited`, changed bodies and
+	 * functions alone (`SemanticAssembly.onlyFunctionsChanged`, `added` naming the new ones), without loading the program: the
+	 * stored nodes that read what changed, and the edited functions the store holds no node of (a compilation unit's holds its
+	 * own modules'), are walked again, loading what they name (`moduleOf`, `canonicalOf`), and the fixpoint is settled over the stored graph when one depends on other functions than it did. Gives false, keeping the answers
+	 * restored, when an answer a typed body may have read moved or cannot be told without the whole program: `update` then works
+	 * them out over it, and moves them.
+	 */
+	public function updateRestored(edited:Array<String>, added:Map<String, Bool>,
+			@:escaping moduleOf:String->Null<String>,
+			@:escaping canonicalOf:String->Null<CanonicalModule>):Bool {
+		var prev = answersKind.value(0), tables = prev == null ? null : prev.restoredTables;
+		if (prev == null || tables == null || !stored.hasNodes())
+			return false;
+		final prior = prev;
+		var loaded = new LoadedDeclarations(prev.annotatedPure, moduleOf, canonicalOf);
+		var local = PurityInference.createLocal(loaded.signatures, loaded.classes, loaded, tables);
+		var moved:Map<String, Bool> = [], walked:Map<Int, PurityNodeRecord> = [], otherwise = false, count = 0;
+		// A method added beside one it overrides or that overrides it joins that one's family (`PurityTables.overrideFamilies`), which
+		// the methods calling it depend on; any other only occupies its name in the classes it extends.
+		var occupied:Array<String> = [];
+		for (name in added.keys()) {
+			var owner = QualifiedName.parentOrEmpty(name),
+				method = QualifiedName.last(name),
+				declaration = loaded.classes.entry(owner);
+			if (declaration == null || !declaresInstance(declaration, method))
+				continue;
+			if (tables.overridden.exists(name))
+				return false;
+			var seen:Map<String, Bool> = [owner => true], base = declaration.base;
+			while (base != null) {
+				var baseName = switch base {
+					case NamedType(name) | AppliedType(name, _): name;
+					default: null;
+				};
+				var parent = baseName == null || seen.exists(baseName) ? null : loaded.classes.entry(baseName);
+				if (baseName == null || parent == null)
+					break;
+				seen.set(baseName, true);
+				if (declaresInstance(parent, method))
+					return false;
+				occupied.push(baseName + "." + method);
+				base = parent.base;
+			}
+		}
+		if (occupied.length > 0) {
+			var overridden = tables.overridden.copy();
+			for (name in occupied)
+				overridden.set(name, true);
+			tables = {
+				overridden: overridden,
+				overrideFamilies: tables.overrideFamilies,
+				getters: tables.getters,
+				setters: tables.setters,
+				constructors: tables.constructors
+			};
+		}
+		var reached:Array<String> = [], construction = PurityInference.constructorFact("");
+		// Walks node `name`, `before` as stored; false when what it depends on cannot be told.
+		function walk(name:String, module:String, before:Null<PurityNodeRecord>):Bool {
+			var record = walkRestored(local, loaded, name, module);
+			if (record == null)
+				return before == null;
+			if (before != null && before.role != record.role || !tellsDependencies(loaded, record))
+				return false;
+			walked.set(stored.idOf(name), record);
+			count++;
+			if (before == null || !sameDependencies(before.dependencies, record.dependencies))
+				otherwise = true;
+			var needs = record.dependencies;
+			if (needs != null)
+				for (needed in needs.keys())
+					reached.push(needed);
+			return true;
+		}
+		for (id in 0...stored.resultLimit) {
+			var record = stored.nodeAt(id);
+			if (record != null && !facts.currentSince(record.reads, record.revision)
+				&& !walk(stored.nameOf(id), record.module, record))
+				return false;
+		}
+		for (module in edited) {
+			var canonical = canonicalOf(module);
+			if (canonical == null)
+				return false;
+			var told = true;
+			eachKey(new Contribution(canonical), false, key -> {
+				if (!told)
+					return false;
+				var fn = loaded.signatures.entry(key);
+				if (fn != null && (NoReturnDeclarations.has(fn) != prior.noReturn.exists(key)
+					|| PurityAnnotations.hasPureAnnotation(key, loaded.signatures.loadedEntries(),
+					loaded.classes.loadedEntries()) != prior.annotatedPure.exists(key)))
+					told = false;
+				else if (stored.nodeByName(key) == null)
+					told = walk(key, module, null);
+				return told;
+			});
+			for (declaration in canonical.classes) {
+				var name = PurityInference.constructorFact(declaration.name);
+				if (told && stored.nodeByName(name) == null)
+					told = walk(name, module, null);
+			}
+			if (!told)
+				return false;
+			for (declaration in canonical.classes)
+				if (PurityInference.isValueClass(declaration)) {
+					for (field in declaration.fields)
+						loaded.loadScalar(field.type);
+					for (method in declaration.methods) {
+						var name = declaration.name + "." + method.name, key = ReceiverMutationInference.PREFIX + name;
+						var answer = PurityInference.readOnlyReceiver(name, method, loaded.classes.loadedEntries(),
+							loaded.abstracts, loaded.aliases);
+						if (answer != prev.pure.exists(key))
+							moved.set(key, answer);
+					}
+				}
+		}
+		// What the walked nodes depend on and the store holds no node of, as the methods made for a unit's classes.
+		while (reached.length > 0) {
+			var name = reached.pop();
+			if (name != null && stored.nodeByName(name) == null && !walked.exists(stored.idOf(name))
+				&& !walk(name,
+				moduleOf(name.substr(StringTools.startsWith(name, construction) ? construction.length : 0)) ?? "",
+				null))
+				return false;
+		}
+		if (otherwise)
+			settleRestored(walked, loaded, prev.pure, moved);
+		for (name in moved.keys())
+			if (facts.existing(FactAspect.Purity, name) >= 0)
+				return false;
+		for (id => record in walked)
+			stored.setNode(stored.nameOf(id), record.role, record.module, record);
+		var pure = prev.pure;
+		if (moved.iterator().hasNext()) {
+			pure = pure.copy();
+			for (name => answer in moved)
+				if (answer)
+					pure.set(name, true);
+				else
+					pure.remove(name);
+		}
+		if (count > 0 || occupied.length > 0)
+			answersKind.write(0, new PurityAnswers(pure, prev.noReturn, prev.outsidePure, prev.outsideNoReturn,
+				prev.annotatedPure, true, tables, count, 0, -1, ++versionCounter));
+		return true;
+	}
+
+	/** Whether `declaration` declares the instance method `method`, other than its constructor. */
+	static function declaresInstance(declaration:AstClass, method:String):Bool {
+		if (method != "new")
+			for (declared in declaration.methods)
+				if (declared.name == method && !declared.isStatic)
+					return true;
+		return false;
+	}
+
+	/**
+	 * What the walk of node `name` of module `module` finds, or null when it is no node.
+	 */
+	function walkRestored(local:PurityInference, loaded:LoadedDeclarations, name:String,
+			module:String):Null<PurityNodeRecord> {
+		var construction = PurityInference.constructorFact(""), role:Int, found:PurityDependencyEntry;
+		if (StringTools.startsWith(name, construction)) {
+			var owner = name.substr(construction.length),
+				declaration = loaded.classes.entry(owner),
+				fn = loaded.signatures.entry(owner + ".new");
+			if (declaration == null || local.freshConstructorKey(owner) == null || fn != null && fn.isExtern == true)
+				return null;
+			role = FRESH;
+			found = local.record(facts, constructionReads(owner),
+				() -> local.constructionDependencies(owner, declaration, fn));
+		} else {
+			var fn = loaded.signatures.entry(name);
+			role = fn == null ? 0 : local.roleOf(name, fn, loaded.abstracts);
+			if (fn == null || role == 0)
+				return null;
+			found = local.record(facts, [FactAspect.Signature, name, FactAspect.Body, defaultBody(fn) ?? name],
+				() -> local.dependenciesOf(fn, name));
+		}
+		return new PurityNodeRecord(role, module, stored.groupOf(module), found.revision, found.reads,
+			found.dependencies);
+	}
+
+	/** Whether `record`'s walk found every function it looked for that is a node: one the loaded declarations miss leaves it unknown. */
+	function tellsDependencies(loaded:LoadedDeclarations, record:PurityNodeRecord):Bool {
+		for (read in record.reads) {
+			var id = QueryRead.key(read);
+			if (QueryRead.kind(read) == facts.index && facts.aspect(id) == FactAspect.Signature) {
+				var name = facts.name(id);
+				if (loaded.signatures.entry(name) == null && stored.nodeByName(name) != null)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	/** Settles the fixpoint over the stored graph with the nodes `walked` in place of theirs, and puts in `moved` each answer not in `pure` as it is. */
+	function settleRestored(walked:Map<Int, PurityNodeRecord>, loaded:LoadedDeclarations,
+			pure:Map<String, Bool>, moved:Map<String, Bool>):Void {
+		reset();
+		restoredNames = loaded;
+		for (id in 0...stored.resultLimit) {
+			var record = stored.nodeAt(id);
+			if (record != null && !walked.exists(id))
+				installRestoredNode(stored.nameOf(id), record.role, record);
+		}
+		for (id => record in walked)
+			installRestoredNode(stored.nameOf(id), record.role, record);
+		updateSets(null);
+		settle(null);
+		restoredNames = null;
+		eachPublished((name, answer) -> if (answer != pure.exists(name)) moved.set(name, answer));
+		reset();
+	}
+
 	/** Infers every answer anew (reusing `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
 	function solveAnew(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool, prev:Null<PurityAnswers>,
@@ -625,11 +850,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			previousOutsidePure = prev == null ? EMPTY_MAP : prev.outsidePure,
 			previousOutsideNoReturn = prev == null ? EMPTY_MAP : prev.outsideNoReturn,
 			previousAnnotated = prev == null ? EMPTY_MAP : prev.annotatedPure,
-			wasAnnotated = (name:String) -> previousAnnotated.exists(name)
-				|| StringTools.startsWith(name, compiler.types.typing.generators.FlagsGenerator.PREFIX)
-				|| StringTools.startsWith(name, compiler.types.typing.enums.RawEnumGenerator.PREFIX)
-				|| compiler.runtime.CompilerIntrinsics.isPure(name)
-				|| compiler.types.typing.DiffIntrinsics.isConstant(name),
+			wasAnnotated = (name:String) -> previousAnnotated.exists(name) || PurityAnnotations.isPureByName(name),
 			moves = prev != null;
 		workPure = [];
 		workPureCopied = true;
@@ -819,10 +1040,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				}
 			}
 			// Remove any persisted/previous nodes that are no longer part of the program.
-			if (useStore)
-				for (storedId in 0...stored.resultLimit)
-					if (stored.nodeAt(storedId) != null && !liveNodes.exists(stored.nameOf(storedId)))
-						stored.write(storedId, null);
+			for (storedId in 0...stored.resultLimit)
+				if (stored.nodeAt(storedId) != null && !liveNodes.exists(stored.nameOf(storedId)))
+					stored.write(storedId, null);
 		}
 		updateSets(null);
 		receivers(null, null);
@@ -1103,7 +1323,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	function walkedOver(key:String, body:String):Bool {
 		var id = ids.get(key), entry = id == null ? null : entries[id], fact = facts.existing(FactAspect.Body, body);
 		return entry != null && fact >= 0
-			&& entry.reads.indexOf(compiler.query.QueryKind.QueryRead.of(facts.index, fact)) >= 0;
+			&& entry.reads.indexOf(QueryRead.of(facts.index, fact)) >= 0;
 	}
 
 	/** The interface's method (`Interface.method`) whose body `fn` is a copy of (`InterfaceDefaults`); null for one with its own. */
@@ -1122,12 +1342,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		return false;
 	}
 
-	/** Walks the construction of class `name` again where it changed, or always (`force`). */
-	function walkConstruction(name:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
-			force:Bool, recordInStore:Bool):Void {
-		var currentInference = requireInference();
-		var declaration = classes.get(name), fn = signatures.get(name + ".new");
-		var own:Array<Dynamic> = [
+	/** The facts a walk of the construction of class `name` reads of its own, as `PurityInference.record` takes them. */
+	static function constructionReads(name:String):Array<Dynamic>
+		return [
 			FactAspect.Shape,
 			name,
 			FactAspect.Members,
@@ -1137,6 +1354,13 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			FactAspect.Body,
 			name + ".new"
 		];
+
+	/** Walks the construction of class `name` again where it changed, or always (`force`). */
+	function walkConstruction(name:String, owners:Map<String, String>, nodesChanged:Null<Map<String, Bool>>,
+			force:Bool, recordInStore:Bool):Void {
+		var currentInference = requireInference();
+		var declaration = classes.get(name), fn = signatures.get(name + ".new");
+		var own = constructionReads(name);
 		if (declaration == null) {
 			setNode(PurityInference.constructorFact(name), 0, own, () -> null, owners.get(name + ".new"), nodesChanged,
 				force, recordInStore);
@@ -1245,7 +1469,9 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** Whether `name` is pure as a dependency: a node in the fixpoint, or else by annotation. */
 	inline function valueOf(name:String):Bool {
 		var id = ids.get(name);
-		return id != null && roles[id] != 0 ? nodePure[id] : isAnnotatedPure(name);
+		var restored = restoredNames;
+		return id != null && roles[id] != 0 ? nodePure[id] : restored != null ? restored.isAnnotatedPure(name)
+			: isAnnotatedPure(name);
 	}
 
 	/**
@@ -1338,6 +1564,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 					if (nodePure[dependent])
 						work.push(dependent);
 		}
+	}
+
+	/** Calls `each` with the answer of each node of the settled fixpoint that is published (`publish`). */
+	function eachPublished(each:(name:String, answer:Bool) -> Void):Void {
+		var operators = ids.get(OPERATORS),
+			operatorsPure = operators != null && nodePure[operators];
+		for (id in 0...names.length)
+			if (roles[id] & (PurityInference.CANDIDATE | FRESH) != 0)
+				each(names[id], operatorsPure && nodePure[id]);
 	}
 
 	/**

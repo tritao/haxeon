@@ -2304,10 +2304,14 @@ class WireCodecGenerator {
 		var rootCount = b.stmtStack.length - rootMark,
 			rootStart = b.commitStmts(rootMark),
 			compactBody = b.finishDirect(rootStart, rootCount);
+		var operation = switch format {
+			case MessagePack: ProviderOperations.detailed(ProviderOperation.Wire, kind);
+			case JsonWire: ProviderOperations.detailed(ProviderOperation.Json, kind);
+			case Json: ProviderOperations.detailed(ProviderOperation.Json, "plain:" + kind);
+			case Toml: ProviderOperations.detailed(ProviderOperation.Json, "toml:" + kind);
+		};
 		return {
-			name: name, role: ProviderFunction(type,
-				ProviderOperations.detailed(format == MessagePack ? ProviderOperation.Wire : ProviderOperation.Json,
-				kind)),
+			name: name, role: ProviderFunction(type, operation),
 			origin: HelperRequests.subjectOrigin(type),
 			originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
 			typeArguments: null,

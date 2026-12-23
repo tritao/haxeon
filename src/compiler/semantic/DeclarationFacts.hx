@@ -167,8 +167,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public static inline final KIND_ACCESSORS = "accessors";
 
-	/** Which classes override which methods: the override methods of every class (their bases are `KIND_CLASSES`). */
-	public static inline final KIND_OVERRIDES = "overrides";
+	/**
+	 * The kind of what can override a method named `method`: the instance methods of that name of every class with a base, whether
+	 * they are written `override` or not (the bases are `KIND_CLASSES`).
+	 */
+	public static inline function overridesOf(method:String):String
+		return "overrides:" + method;
 
 	/** The revision of the build in progress: the database's. */
 	public var revision(get, never):Int;
@@ -221,7 +225,13 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		prints.register();
 	}
 
+	/** What the store's last segment lacks of the facts' names (`save`). */
+	final storedKeys = new compiler.query.StoredKeys();
+
 	override function supportsLazyLoad():Bool
+		return true;
+
+	override function keysFollowEarlierSegments():Bool
 		return true;
 
 	/** A fact in a store: its aspect, then its name, which the facts of every aspect of one declaration share. */
@@ -243,6 +253,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 */
 	public function clear():Void {
 		cancelPendingLoad();
+		storedKeys.forget();
 		ids = [for (_ in 0...ASPECT_COUNT)[]];
 		symbolRows = [];
 		aspectRows = [];
@@ -880,11 +891,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** Keep the unit records of the selected modules and the records their reads reach, including
-	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges. */
-	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
-		return {kind: this, write: output -> writeSelected(output, include)};
+	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges, and by the purity nodes
+	 * of the modules (`StoredPurity.snapshotModules`). */
+	public function snapshotModules(@:escaping include:String->Bool,
+			purity:StoredPurity):compiler.query.QueryDatabase.QuerySnapshotSection
+		return {kind: this, write: output -> writeSelected(output, include, purity)};
 
-	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool):Void {
+	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool,
+			purity:StoredPurity):Void {
 		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
@@ -915,6 +929,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			}
 		}
 		prints.visitKeys(include, retain);
+		purity.visitReads(include, retain);
 		for (id in kept) {
 			var record = unitRecord(id);
 			if (record != null && record.specializations != null)
@@ -929,9 +944,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 					retain(target);
 			}
 		}
-		// Complement the retained count to distinguish sparse units from dense project stores.
 		// Each key packs the original 24-bit query slot and the eight-bit aspect.
-		output.int(~keyCount);
+		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
+		output.int(keyCount);
 		for (id in 0...names.length)
 			if (seen.get(id) != 0) {
 				output.int((id << 8) | aspects[id]);
@@ -941,7 +956,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/**
-	 * Writes every fact's name, then each fact whose print or dependencies changed after revision `since`, then the units' records
+	 * Writes the facts' names (`StoredKeys`), then each fact whose print or dependencies changed after revision `since`, then the units' records
 	 * set, dropped or undone after it (all of them for a whole store, `RecordedQueryKind.storedSince`): a restarted session keeps a
 	 * unit a store restores (`compiler.modules.StoredModules`) until what its record read changes, as the session it restarts from
 	 * would have. The modules' prints are a kind of their own (`prints`).
@@ -950,9 +965,16 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
-		output.int(names.length);
-		for (id in 0...names.length)
+		if (since == 0 || !storedKeys.writeChanges(output, names.length, id -> {
+			output.flag(true);
 			identity.write(id, output);
+		})) {
+			output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_DENSE);
+			output.int(names.length);
+			for (id in 0...names.length)
+				identity.write(id, output);
+			storedKeys.wrote(names.length);
+		}
 		writeMemos(output, since, storedSince(since), null);
 	}
 
@@ -1011,9 +1033,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("the declaration facts are not persisted");
-		var header = input.int(), sparse = header < 0, count = sparse ? ~header : header;
+		var form = input.int(), count = input.count();
 		if (count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
+		if (form == compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_CHANGED) {
+			loadedIds = compiler.query.StoredKeys.readChanges(input, loadedIds, count, () -> readFact(input));
+			loadedMemosAt = input.tell();
+			return;
+		}
 		// The first segment establishes the fact IDs. Later segments reuse most of them.
 		if (names.length == 0) {
 			aspects.reserve(count);
@@ -1023,7 +1050,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			stateChangedAt.reserve(count);
 		}
 		var result:Array<Int> = [];
-		if (sparse) {
+		if (form == compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED) {
 			result.reserve(count);
 			for (_ in 0...count) {
 				var packed = input.int(), slot = packed >>> 8, aspect = packed & 255;
@@ -1111,6 +1138,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (id < 0)
 			throw new compiler.core.InternalError("a fact the query store names is not loaded");
 		return id;
+	}
+
+	override function finishLoad():Void {
+		super.finishLoad();
+		storedKeys.follow(loadedIds, aspects, names.length);
 	}
 
 	override function endSegment():Void

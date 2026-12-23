@@ -407,3 +407,9 @@ HL_PRIM int HL_NAME(inspect_patch)( vbyte *bytes, int length ) {
 
 
 DEFINE_PRIM(_I32,inspect_patch,_BYTES _I32);
+
+/* Non-zero when the HLP patch carries stored-closure guards or cannot be decoded. */
+HL_PRIM int HL_NAME(patch_has_guards)( vbyte *bytes, int length ) {
+	return hl_runtime_hlp_has_guards((const unsigned char*)bytes,length);
+}
+DEFINE_PRIM(_I32,patch_has_guards,_BYTES _I32);

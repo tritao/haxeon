@@ -170,6 +170,14 @@ class QueryKindBase {
 	function replacesEarlierSegments():Bool
 		return false;
 
+	/**
+	 * Whether a segment may hold the kind's keys as what changed since the segment before it: `loadKeys` is then called with that
+	 * segment's key state in place (`captureKeyState`).
+	 */
+	@:allow(compiler.query)
+	function keysFollowEarlierSegments():Bool
+		return false;
+
 	/** The last object table this kind needs loaded before `loadMemos` runs, or null for none (`needsAllTables` when true). */
 	@:allow(compiler.query)
 	function requiredTable():Null<compiler.query.QueryStore.QueryObjectTable>

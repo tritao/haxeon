@@ -617,9 +617,11 @@ class PurityInference {
 		if (!walker.body(fn.body))
 			return null;
 		var result = walker.dependencies;
-		// Which methods override this one: every class's base and override methods.
-		note(FactAspect.Kind, DeclarationFacts.KIND_CLASSES);
-		note(FactAspect.Kind, DeclarationFacts.KIND_OVERRIDES);
+		// Which methods override this one: every class's base and the methods of this name.
+		if (!fn.isStatic) {
+			note(FactAspect.Kind, DeclarationFacts.KIND_CLASSES);
+			note(FactAspect.Kind, DeclarationFacts.overridesOf(compiler.core.QualifiedName.last(name)));
+		}
 		var family = overrideFamilies.get(name);
 		if (family != null)
 			for (overrideKey in family)
