@@ -607,6 +607,7 @@ key-path-semantics	42
 key-path-static-initializer	42
 array-insert-negative-index	42
 struct-array-lane-policy	42
+struct-array-push-growth	42
 struct-array-word-access	42
 reactive-write-scope	42
 struct-array-dynamic-store	42

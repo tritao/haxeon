@@ -22,17 +22,14 @@ static int32_t hx_lane_capacity_for(varray * v0, int32_t v1) {
 	int32_t v6;
 	int32_t v7;
 	int32_t p7;
-	int32_t v8;
-	int32_t p8;
-	bool v9;
+	bool v8;
+	int32_t v9;
+	int32_t p9;
 	int32_t v10;
-	int32_t v11;
+	bool v11;
 	int32_t v12;
 	int32_t v13;
-	bool v14;
-	int32_t v15;
-	int32_t v16;
-	int32_t p16;
+	int32_t p13;
 	goto block_0;
 block_0:
 	v2 = hx_lane_storage_capacity(v0);
@@ -41,35 +38,32 @@ block_0:
 block_1:
 	return v2;
 block_2:
-	v4 = 4;
-	v5 = v2 < v4;
+	v4 = 1073741823;
+	v5 = v4 < v2;
 	if (v5) { goto block_3; } else { goto block_4; }
 block_3:
-	v6 = 4;
-	p7 = v6; v7 = p7; goto block_5;
+	p7 = v1; v7 = p7; goto block_5;
 block_4:
-	p7 = v2; v7 = p7; goto block_5;
+	v6 = (int32_t)((uint32_t)v2 + (uint32_t)v2);
+	p7 = v6; v7 = p7; goto block_5;
 block_5:
-	p8 = v7; v8 = p8; goto block_6;
+	v8 = v7 < v1;
+	if (v8) { goto block_6; } else { goto block_7; }
 block_6:
-	v9 = v8 < v1;
-	if (v9) { goto block_7; } else { goto block_8; }
+	p9 = v1; v9 = p9; goto block_8;
 block_7:
-	v10 = 2;
-	v11 = v8 / v10;
-	v12 = 2147483647;
-	v13 = (int32_t)((uint32_t)v12 - (uint32_t)v11);
-	v14 = v13 < v8;
-	if (v14) { goto block_9; } else { goto block_10; }
+	p9 = v7; v9 = p9; goto block_8;
 block_8:
-	return v8;
+	v10 = 4;
+	v11 = v9 < v10;
+	if (v11) { goto block_9; } else { goto block_10; }
 block_9:
-	p16 = v1; v16 = p16; goto block_11;
+	v12 = 4;
+	p13 = v12; v13 = p13; goto block_11;
 block_10:
-	v15 = (int32_t)((uint32_t)v8 + (uint32_t)v11);
-	p16 = v15; v16 = p16; goto block_11;
+	p13 = v9; v13 = p13; goto block_11;
 block_11:
-	p8 = v16; v8 = p8; goto block_6;
+	return v13;
 }
 
 static void hx_lane_reserve(varray * v0, int32_t v1) {
@@ -323,10 +317,11 @@ static int32_t hx_lane_insert(varray * v0, int32_t v1) {
 	int32_t p16;
 	int32_t v17;
 	int32_t v18;
-	int32_t v21;
+	bool v21;
 	int32_t v22;
 	int32_t v23;
-	int32_t v25;
+	int32_t v24;
+	int32_t v26;
 	goto block_0;
 block_0:
 	v2 = hx_lane_storage_length(v0);
@@ -367,12 +362,17 @@ block_11:
 	v18 = (int32_t)((uint32_t)v2 + (uint32_t)v17);
 	hx_lane_reserve(v0, v18);
 	hx_lane_storage_publish_length(v0, v18);
-	v21 = 1;
-	v22 = (int32_t)((uint32_t)v16 + (uint32_t)v21);
-	v23 = (int32_t)((uint32_t)v2 - (uint32_t)v16);
-	hx_lane_move(v0, v22, v0, v16, v23);
-	v25 = 1;
-	hx_lane_clear_range(v0, v16, v25);
+	v21 = v16 < v2;
+	if (v21) { goto block_12; } else { goto block_13; }
+block_12:
+	v22 = 1;
+	v23 = (int32_t)((uint32_t)v16 + (uint32_t)v22);
+	v24 = (int32_t)((uint32_t)v2 - (uint32_t)v16);
+	hx_lane_move(v0, v23, v0, v16, v24);
+	v26 = 1;
+	hx_lane_clear_range(v0, v16, v26);
+	goto block_13;
+block_13:
 	return v16;
 }
 

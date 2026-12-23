@@ -182,6 +182,11 @@ static void hx_lane_storage_replace_capacity(varray *value, int32_t next, bool r
 	hl_gc_store_ref(&array->pending_references, NULL, &hlt_bytes);
 	hl_gc_store_ref(&array->pending_validity, NULL, &hlt_bytes);
 	hl_endtrap(trap);
+	/* Nothing but the header referred to the old lanes, as in hl_array_reserve: return them now, so an array that grows does not
+	 * leave its earlier lanes for the next collection. */
+	if( old_scalar != NULL ) hl_gc_free_block(old_scalar);
+	if( old_references != NULL ) hl_gc_free_block(old_references);
+	if( old_validity != NULL ) hl_gc_free_block(old_validity);
 	return;
 failed:
 	hl_endtrap(trap);

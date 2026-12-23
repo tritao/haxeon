@@ -118,6 +118,7 @@ inline_cases=(
 	struct-linear-place-alias
 	array-insert-negative-index
 	struct-array-lane-policy
+	struct-array-push-growth
 	struct-array-word-access
 	struct-array-places
 	struct-array-nullable-places

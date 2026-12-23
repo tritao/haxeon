@@ -15,6 +15,7 @@ import compiler.backend.hl.lower.HlLoweringDecisions.HlCallKind;
 import compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot;
 import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
+import compiler.backend.hl.lower.HlLoweringDecisions.ValueArrayAccessSymbols;
 import compiler.ir.IrPosition;
 import compiler.ir.IrArrayNatives;
 import compiler.ir.IrTypeIdentity;
@@ -668,12 +669,12 @@ class HlLower {
 	/** The runtime natives lowering the rows of `fn` calls, each once, in the order they come; they depend on nothing else. */
 	static function functionNatives(fn:IrFunction):haxe.ds.ReadOnlyArray<IrNative> {
 		var own:Array<IrNative> = [],
-			valueArrayRead = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id,
+			accesses = new ValueArrayAccessSymbols(),
 			body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block), terminator = body.terminatorRow(block);
 			while (row >= 0 && row != terminator) {
-				discoverRowNatives(own, body, row, valueArrayRead);
+				discoverRowNatives(own, body, row, accesses);
 				row = body.nextRow(row);
 			}
 		}
@@ -683,7 +684,8 @@ class HlLower {
 	}
 
 	/** The runtime natives lowering row `row` of `body` calls, added to `runtimeNatives`. */
-	static function discoverRowNatives(runtimeNatives:Array<IrNative>, body:IrBody, row:Int, valueArrayRead:Int):Void
+	static function discoverRowNatives(runtimeNatives:Array<IrNative>, body:IrBody, row:Int,
+			accesses:ValueArrayAccessSymbols):Void
 		switch body.opcode(row) {
 			case IrOpcode.CallClosure if ((switch (body.valueType(body.operand(row, 0))) {
 				case IrType.Dyn: true;
@@ -709,8 +711,7 @@ class HlLower {
 				ensureNative(runtimeNatives, "__iterator_has_next",
 					[IrType.Abstract(compiler.ir.IrTypeTools.HX_ITERATOR)],
 					IrType.Bool);
-			case IrOpcode.Call if (body.aux(row) == valueArrayRead && body.operandCount(row) == 5
-				&& HlLoweringDecisions.readsInline(body.valueType(body.operand(row, 0)))):
+			case IrOpcode.Call if (accesses.isInline(body, row)):
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE, [], IrType.TypeRef);
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, [], IrType.TypeRef);
 			case IrOpcode.ArrayGet | IrOpcode.ArraySet:
@@ -2248,6 +2249,47 @@ class HlLower {
 		instructions.emit(HlOp.Label, done);
 	}
 
+	/**
+	 * A scalar write of a value array element, inline as the reads are (`lowerValueArrayRead`): an index out of range, or a header
+	 * that is no value array's, calls the native, which raises. An element is present once its write marks it (`__value_array_mark`),
+	 * so a write asks for no validity bit.
+	 */
+	function lowerValueArrayWrite(row:Int, output:IrValueId, slot:InlineValueSlot, name:String, block:Int,
+			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
+		var body = requireBody();
+		var arrayValue = body.operand(row, 0),
+			indexValue = body.operand(row, 1),
+			index = requireRegister(indexValue, registers),
+			source = requireRegister(body.operand(row, body.operandCount(row) - 1), registers),
+			destination = defineRegister(output, registers, registerTypes),
+			view = valueArrayView(arrayValue, instructions, registers, registerTypes),
+			slow = freshLabel(),
+			done = freshLabel(),
+			data = temporaryRegister(IrType.Bytes, registerTypes),
+			position = temporaryRegister(IrType.I32, registerTypes);
+		instructions.emit(HlOp.JumpNull, view.array, slow);
+		if (!arrayBounds.provenByLoop(arrayValue, indexValue, block)) {
+			var size = temporaryRegister(IrType.I32, registerTypes);
+			instructions.emit(HlOp.GetMem, size, view.array,
+				constantRegister(HlLoweringDecisions.ARRAY_SIZE_OFFSET, instructions, registerTypes));
+			instructions.emit(HlOp.JumpUnsignedGreaterOrEqual, index, size, slow);
+		}
+		instructions.emit(HlOp.GetMem, data, view.array,
+			constantRegister(HlLoweringDecisions.ARRAY_DATA_OFFSET, instructions, registerTypes));
+		instructions.emit(HlOp.Mul, position, index, view.strideBytes);
+		instructions.emit(HlOp.Add, position, position,
+			constantRegister(HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3), instructions, registerTypes));
+		switch slot.width {
+			case 8: instructions.emit(HlOp.SetI8, data, position, source);
+			case 16: instructions.emit(HlOp.SetI16, data, position, source);
+			default: instructions.emit(HlOp.SetMem, data, position, source);
+		}
+		instructions.emit(HlOp.Jump, done);
+		instructions.emit(HlOp.Label, slow);
+		instructions.emitPool(HlOp.CallN, destination, requireFunction(name), operandRegisters(row, 0, registers));
+		instructions.emit(HlOp.Label, done);
+	}
+
 	/** A register holding `value`, loaded where it is asked for. */
 	function constantRegister(value:Int, instructions:HlBodyBuilder, registerTypes:Array<Int>):Int {
 		var register = temporaryRegister(IrType.I32, registerTypes);
@@ -2617,8 +2659,7 @@ class HlLower {
 		viewedArrays.clear();
 		definedViews.clear();
 		hasViewedArrays = false;
-		var valueArrayRead = body.mayContain(IrOpcode.Call)
-			? compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id : -1;
+		var accesses = valueArrayAccesses;
 		for (index in 0...body.argumentCount())
 			defineRegister(body.argument(index), registers, registerTypes);
 		for (block in 0...body.blockCount()) {
@@ -2637,8 +2678,7 @@ class HlLower {
 							hasPointerOffsets = true;
 						case IrOpcode.Catch:
 							catchValues[body.blockId(block)] = output;
-						case IrOpcode.Call if (valueArrayRead >= 0 && body.aux(row) == valueArrayRead
-							&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null):
+						case IrOpcode.Call if (accesses.isInline(body, row)):
 							viewedArrays.set(body.operand(row, 0), true);
 							hasViewedArrays = true;
 						default:
@@ -3633,6 +3673,13 @@ class HlLower {
 					// A field of the element nothing reads; the read beside it checks the element the same way.
 				} else if (inlineSlot != null)
 					lowerValueArrayRead(row, output, inlineSlot, block, instructions, registers, registerTypes);
+				else
+					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
+			case ValueArrayWrite:
+				var inlineStore = HlLoweringDecisions.inlineValueArrayStore(body, row);
+				if (inlineStore != null)
+					lowerValueArrayWrite(row, output, inlineStore, functionName, block, instructions, registers,
+						registerTypes);
 				else
 					lowerPlainCall(row, output, functionSym, instructions, registers, registerTypes);
 			case ValueArrayValidate:
@@ -4701,7 +4748,9 @@ class HlLower {
 	/** The value array each array value's header leads to, resolved in the block being lowered (`valueArrayView`). */
 	final valueArrayViews:Map<Int, ValueArrayView> = [];
 
-	/** The array values of the function being lowered that have inline reads, and their views resolved where defined. */
+	final valueArrayAccesses = new ValueArrayAccessSymbols();
+
+	/** The array values of the function being lowered that have inline accesses, and their views resolved where defined. */
 	final viewedArrays:Map<Int, Bool> = [];
 
 	final definedViews:Map<Int, ValueArrayView> = [];

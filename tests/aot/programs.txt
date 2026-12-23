@@ -564,6 +564,7 @@ struct-array-lane-policy
 struct-array-nested-nullable
 struct-array-nullable-places
 struct-array-places
+struct-array-push-growth
 struct-array-reflection-escape
 struct-array-string-escape
 struct-array-word-access

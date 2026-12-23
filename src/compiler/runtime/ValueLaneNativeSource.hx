@@ -13,8 +13,8 @@ import compiler.ir.passes.values.IrValueLaneRuntime;
  * instruction there requires an explicit, checked native lowering here.
  */
 class ValueLaneNativeSource {
-	public static function generate(roundSparseCapacity:Bool = true):String {
-		var program = IrValueLaneRuntime.program(roundSparseCapacity),
+	public static function generate(roundSmallCapacity:Bool = true):String {
+		var program = IrValueLaneRuntime.program(roundSmallCapacity),
 			out = new StringBuf(),
 			names:Map<String, String> = [];
 		// The C name of each callee, by what it declares: a policy function its role, a primitive its runtime symbol.

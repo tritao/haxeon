@@ -137,7 +137,9 @@ class IrValueArrayElements {
 			push.setArraySize(length, pushArray, "value-array-push");
 			// A set stays inside the array (ADR 0031): a push is an insert at the end.
 			var appended = push.call("__value_array_insert_empty", [pushArray, length], I32);
-			push.call(setName(), [pushArray, appended, pushValue], Void);
+			// The element's index is the one just made, so the write needs none of a set's checks.
+			bridge.writeValue(push, pushArray, appended, pushValue, storage, []);
+			push.call("__value_array_mark", [pushArray, appended], Void);
 			push.returnValue(push.add(length, push.constInt(1)));
 			push.finish(pushName(), I32, Provider(element, ProviderOperation.ValueArrayPush));
 		});

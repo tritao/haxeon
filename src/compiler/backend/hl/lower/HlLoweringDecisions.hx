@@ -83,6 +83,9 @@ enum HlCallKind {
 	/** A value array element's field read: dropped when unused beside another read, inline when it can be. */
 	ValueArrayRead;
 
+	/** A scalar write of a value array's element: inline when its slot is constant. */
+	ValueArrayWrite;
+
 	/** A value array element's check: dropped when a read of the element follows. */
 	ValueArrayValidate;
 
@@ -196,6 +199,8 @@ class HlLoweringDecisions {
 			default:
 				if (StringTools.startsWith(name, VALUE_ARRAY_READ))
 					ValueArrayRead;
+				else if (StringTools.startsWith(name, VALUE_ARRAY_WRITE))
+					ValueArrayWrite;
 				else if (isTypedPush(name))
 					ArrayPush;
 				else
@@ -217,6 +222,9 @@ class HlLoweringDecisions {
 	public static inline final CLASS_ID = "__std_class_id";
 
 	public static inline final VALUE_ARRAY_READ = "__value_array_read_";
+
+	/** The runtime's writes of a value array's lanes, `VALUE_ARRAY_WRITE` and what they store. */
+	public static inline final VALUE_ARRAY_WRITE = "__value_array_write_";
 
 	/**
 	 * Whether a scalar read of the same element as the read at `position`, whose value is used, is beside it, with nothing
@@ -366,6 +374,30 @@ class HlLoweringDecisions {
 			signed = constantBefore(body, row, body.operand(row, 4));
 		return offset >= 0 && offset % 8 == 0 && signed >= 0 && (width == 8 || width == 16 || width == 32)
 			? {offset: offset, width: width, signed: signed == 1} : null;
+	}
+
+	/**
+	 * The slot a value array write at `row` stores a scalar in, when it is written inline (`HlLower.lowerValueArrayWrite`): a
+	 * number or a Bool at a constant offset. Null otherwise, for the writes of pointers, types and references, and for other calls.
+	 */
+	public static function inlineValueArrayStore(body:IrBody, row:Int):Null<InlineValueSlot> {
+		var name = body.symbol(row).name;
+		if (!StringTools.startsWith(name, VALUE_ARRAY_WRITE) || body.operandCount(row) < 4
+			|| !readsInline(body.valueType(body.operand(row, 0))))
+			return null;
+		var offset = constantBefore(body, row, body.operand(row, 2)),
+			width = switch name.substring(VALUE_ARRAY_WRITE.length) {
+				case "i32" | "i64": constantBefore(body, row, body.operand(row, 3));
+				case "f32": 32;
+				case "f64": 64;
+				case "bool": 8;
+				default: -1;
+			};
+		// An Int64 slot is a whole word: a narrower store of one would truncate.
+		if (width == 64 ? name == VALUE_ARRAY_WRITE + "i32" : name == VALUE_ARRAY_WRITE + "i64")
+			return null;
+		return offset >= 0 && offset % 8 == 0 && (width == 8 || width == 16 || width == 32 || width == 64)
+			? {offset: offset, width: width, signed: false} : null;
 	}
 
 	/**
@@ -630,7 +662,26 @@ class HlLoweringDecisions {
 	}
 }
 
-/** A value array scalar slot read inline: its bit offset in the element, its width in bits and whether it is signed. */
+/** The symbols of the value array accesses either backend may lower inline, to tell them from other calls by id. */
+class ValueArrayAccessSymbols {
+	final read:Int;
+	final writes:Array<Int>;
+
+	public function new() {
+		read = compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_READ_I32).id;
+		writes = [for (scalar in ["i32", "i64", "f32", "f64", "bool"])
+			compiler.ir.IrSymbol.of(HlLoweringDecisions.VALUE_ARRAY_WRITE + scalar).id];
+	}
+
+	/** Whether the call at `row` is lowered inline, so its array needs a view (`HlLower.valueArrayView`). */
+	public function isInline(body:IrBody, row:Int):Bool {
+		var symbol = body.aux(row);
+		return symbol == read ? HlLoweringDecisions.inlineValueArraySlot(body, row) != null
+			: writes.contains(symbol) && HlLoweringDecisions.inlineValueArrayStore(body, row) != null;
+	}
+}
+
+/** A value array scalar slot read or written inline: its bit offset in the element, its width in bits and whether it is signed. */
 typedef InlineValueSlot = {
 	final offset:Int;
 	final width:Int;

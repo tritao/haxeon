@@ -46,8 +46,8 @@ class IrValueLaneRuntime {
 	static inline final STORAGE_SYMBOL = "__lane_storage_";
 	static final array:IrType = Array(Dyn);
 
-	public static function functions(roundSparseCapacity:Bool = true):Array<IrFunction> return [
-		capacityFor(roundSparseCapacity), reserve(), prepareWrite(), clearElement(), clearRange(), move(),
+	public static function functions(roundSmallCapacity:Bool = true):Array<IrFunction> return [
+		capacityFor(roundSmallCapacity), reserve(), prepareWrite(), clearElement(), clearRange(), move(),
 		resize(), insert(), removeAt(),
 		copy(), slice(), concat(), splice(), reverse()
 	];
@@ -147,9 +147,9 @@ class IrValueLaneRuntime {
 			}:IrNative);
 		}];
 
-	public static function program(roundSparseCapacity:Bool = true):IrProgram {
+	public static function program(roundSmallCapacity:Bool = true):IrProgram {
 		var result = new IrProgram(name(IrValueLaneRole.Reserve));
-		result.functions = functions(roundSparseCapacity);
+		result.functions = functions(roundSmallCapacity);
 		result.natives = primitives();
 		IrVerifier.verify(result);
 		return result;
@@ -224,7 +224,12 @@ class IrValueLaneRuntime {
 		b.select(done);
 	}
 
-	static function capacityFor(roundSparseCapacity:Bool):IrFunction {
+	/**
+	 * The capacity that holds `required` elements: the one the array has when that is enough, else twice it, or `required` when
+	 * that is more. Appending so copies each element once on average and allocates about two slots for each, and a reservation, a
+	 * copy or a literal, whose size is known, gets the capacity it asks for.
+	 */
+	static function capacityFor(roundSmallCapacity:Bool):IrFunction {
 		var b = new IrBuilder(),
 			a = b.argument("array", array),
 			required = b.argument("capacity", I32),
@@ -235,25 +240,12 @@ class IrValueLaneRuntime {
 		b.select(done);
 		b.returnValue(capacity);
 		b.select(grow);
-		var initial = roundSparseCapacity ? choose(b, b.less(capacity, b.constInt(4)), () -> b.constInt(4),
-			() -> capacity) : capacity,
-			incoming:Array<IrPhiInput> = [{block: b.currentBlock().id, value: initial}],
-			header = b.createBlock(),
-			advance = b.createBlock(),
-			allocate = b.createBlock();
-		b.jump(header);
-		b.select(header);
-		var next = b.phi(I32, incoming);
-		b.branch(b.less(next, required), advance, allocate);
-		b.select(advance);
-		var half = b.div(next, b.constInt(2)),
-			grown = choose(b, b.less(b.sub(b.constInt(0x7fffffff), half), next), () -> required,
-				() -> b.add(next, half));
-		// Wasm allocators jump straight to sparse requests; native retains its established geometric capacities.
-		if (!roundSparseCapacity) grown = choose(b, b.less(grown, required), () -> required, () -> grown);
-		incoming.push({block: b.currentBlock().id, value: grown});
-		b.jump(header);
-		b.select(allocate);
+		// Doubling a capacity past half the range would overflow: the array then grows to what it needs.
+		var doubled = choose(b, b.less(b.constInt(0x3fffffff), capacity), () -> required,
+			() -> b.add(capacity, capacity)),
+			next = choose(b, b.less(doubled, required), () -> required, () -> doubled);
+		// A native lane is a block of its own, so the smallest hold a few elements.
+		if (roundSmallCapacity) next = choose(b, b.less(next, b.constInt(4)), () -> b.constInt(4), () -> next);
 		b.returnValue(next);
 		return finish(b, IrValueLaneRole.CapacityFor, I32);
 	}
@@ -375,8 +367,12 @@ class IrValueLaneRuntime {
 			next = b.add(size, b.constInt(1));
 		call(b, IrValueLaneRole.Reserve, [a, next]);
 		publish(b, a, next);
-		call(b, IrValueLaneRole.Move, [a, b.add(position, b.constInt(1)), a, position, b.sub(size, position)]);
-		call(b, IrValueLaneRole.ClearRange, [a, position, b.constInt(1)]);
+		// The slots past the length are clear (`resize` publishes them as they are), so only an insertion before the end has
+		// elements to move and a slot to clear: an append has neither.
+		when(b, b.less(position, size), () -> {
+			call(b, IrValueLaneRole.Move, [a, b.add(position, b.constInt(1)), a, position, b.sub(size, position)]);
+			call(b, IrValueLaneRole.ClearRange, [a, position, b.constInt(1)]);
+		});
 		b.returnValue(position);
 		return finish(b, IrValueLaneRole.Insert, I32);
 	}

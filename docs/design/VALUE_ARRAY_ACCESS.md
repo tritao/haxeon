@@ -1,7 +1,8 @@
 # Reading value arrays at the cost of a field
 
 Status: steps 1 to 4 are done on HashLink (`HlLower.lowerValueArrayRead`, `valueArrayView`, the validity lane in
-`value_arrays.c`); step 5, reads and writes as IR operations with their layout, is open.
+`value_arrays.c`), and scalar writes to arrays without validity bits are inline too (`lowerValueArrayWrite`), so a push makes
+two native calls and a store for each field; step 5, reads and writes as IR operations with their layout, is open.
 
 ## Problem
 

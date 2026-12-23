@@ -7,6 +7,7 @@ import compiler.backend.hl.incremental.HlSymbolRequest.HlRuntimeHeader;
 import compiler.backend.hl.lower.HlLoweringDecisions;
 import compiler.backend.hl.lower.HlLoweringDecisions.CValueCode;
 import compiler.backend.hl.lower.HlLoweringDecisions.DirectCNative;
+import compiler.backend.hl.lower.HlLoweringDecisions.ValueArrayAccessSymbols;
 import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
@@ -81,8 +82,10 @@ class CFunctionLower {
 	/** The block being lowered, by id. */
 	var currentBlock = -1;
 
-	/** The array values read inline (`HlLoweringDecisions.inlineValueArraySlot`), whose value array view is resolved where they are defined. */
+	/** The array values read or written inline (`ValueArrayAccessSymbols.isInline`), whose value array view is resolved where they are defined. */
 	final viewedArrays:Map<Int, Bool> = [];
+
+	final valueArrayAccesses = new ValueArrayAccessSymbols();
 
 	public function new(module:CModule) {
 		this.module = module;
@@ -277,8 +280,7 @@ class CFunctionLower {
 		viewedArrays.clear();
 		var phis:Map<Int, Bool> = [];
 		eachRow((block, row) -> {
-			if (body.opcode(row) == IrOpcode.Call && body.symbol(row).name == HlLoweringDecisions.VALUE_ARRAY_READ_I32
-				&& HlLoweringDecisions.inlineValueArraySlot(body, row) != null)
+			if (body.opcode(row) == IrOpcode.Call && valueArrayAccesses.isInline(body, row))
 				viewedArrays.set(body.operand(row, 0), true);
 			switch body.opcode(row) {
 				case IrOpcode.ConstNull:
@@ -1273,6 +1275,12 @@ class CFunctionLower {
 					lowerValueArrayRead(row, slot);
 				else
 					lowerPlainCall(row, name);
+			case ValueArrayWrite:
+				var stored = HlLoweringDecisions.inlineValueArrayStore(body, row);
+				if (stored != null)
+					lowerValueArrayWrite(row, stored, name);
+				else
+					lowerPlainCall(row, name);
 			case ValueArrayValidate:
 				// When a read follows, it checks the same element the same way.
 				if (!HlLoweringDecisions.scalarReadFollows(body, row))
@@ -1323,6 +1331,25 @@ class CFunctionLower {
 		var id = temporaries++;
 		line('if( HLC_LIKELY(${conditions.join(" && ")}) ) { $storage e$id; memcpy(&e$id,$address,sizeof(e$id)); ${target(row)}e$id; }');
 		line('else ${target(row)}${callOf(row, module.requireSlot(HlLoweringDecisions.VALUE_ARRAY_READ_I32))};');
+	}
+
+	/** A value array element's scalar write, inline as `HlLower.lowerValueArrayWrite` writes it; the native raises its errors. */
+	function lowerValueArrayWrite(row:Int, slot:compiler.backend.hl.lower.HlLoweringDecisions.InlineValueSlot,
+			name:String):Void {
+		var array = body.operand(row, 0), index = body.operand(row, 1), i = v(index), va = 'va$array';
+		var condition = inRange(array, index)
+			? va : '$va && (unsigned)$i < *(unsigned int*)($va + ${HlLoweringDecisions.ARRAY_SIZE_OFFSET})';
+		var value = body.operand(row, body.operandCount(row) - 1);
+		var storage = switch slot.width {
+			case 8: "unsigned char";
+			case 16: "unsigned short";
+			default: cTypeOf(typeOf(value));
+		};
+		var address =
+			'*(vbyte**)($va + ${HlLoweringDecisions.ARRAY_DATA_OFFSET}) + $i * vs$array + ${HlLoweringDecisions.LANE_HEADER_BYTES + (slot.offset >> 3)}';
+		var id = temporaries++;
+		line('if( HLC_LIKELY($condition) ) { $storage e$id = ($storage)${v(value)}; memcpy($address,&e$id,sizeof(e$id)); }');
+		line('else ${callOf(row, module.requireSlot(name))};');
 	}
 
 	/**
