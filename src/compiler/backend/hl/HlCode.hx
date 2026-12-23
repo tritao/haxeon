@@ -71,7 +71,7 @@ class HlCode {
 		var byGroup:Map<String, Array<Int>> = [], order:Array<String> = [];
 		for (index in 0...types.length) {
 			var group = switch types[index] {
-				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _,
+				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _, _) | Enum(name, _,
 					_): groupOf(strings[name]);
 				default: null;
 			}
@@ -197,7 +197,11 @@ enum HlTypeDef {
 	 */
 	Object(name:Int, base:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>,
 		bindings:Array<Int>, classId:Int, interfaces:Array<Int>);
-	Structure(name:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>, bindings:Array<Int>);
+
+	/** A struct, which a Dynamic holds in a box of this type. `interfaces`: those it implements, as an `Object`'s. */
+	Structure(name:Int, global:Int, fields:Array<HlObjectField>, methods:Array<HlObjectMethod>, bindings:Array<Int>,
+		interfaces:Array<Int>);
+
 	Virtual(name:Int, fields:Array<HlVirtualField>);
 	Enum(name:Int, global:Int, constructors:Array<HlEnumConstructor>);
 }

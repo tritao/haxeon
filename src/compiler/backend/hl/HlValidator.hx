@@ -100,7 +100,7 @@ class HlValidator {
 						&& !StringTools.startsWith(code.strings[method.name], "$typed-method:"))
 						throw new InternalError("Invalid private typed method key");
 				}
-			case Structure(name, global, fields, methods, _):
+			case Structure(name, global, fields, methods, _, _):
 				requireString(code, name, "structure name");
 				if (global > code.globals.length && global != 0)
 					throw new InternalError('Invalid structure global $global');

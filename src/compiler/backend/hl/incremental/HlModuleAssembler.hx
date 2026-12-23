@@ -769,7 +769,7 @@ class HlModuleAssembler {
 	/** Whether `global` is the value slot of the object or struct type it holds (`HlSymbolTable.internObject`). */
 	static function isObjectValueGlobal(code:HlCode, global:Int):Bool
 		return switch code.types[code.globals[global]] {
-			case Object(_, _, value, _, _, _, _, _), Structure(_, value, _, _, _): value == global + 1;
+			case Object(_, _, value, _, _, _, _, _), Structure(_, value, _, _, _, _): value == global + 1;
 			default: false;
 		};
 

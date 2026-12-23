@@ -218,11 +218,11 @@ class HlSymbolTable {
 					&& sameMethods(aMethods, bMethods) && sameInts(aBindings, bBindings)
 					&& sameInts(aInterfaces, bInterfaces);
 			case [
-				Structure(aName, aGlobal, aFields, aMethods, aBindings),
-				Structure(bName, bGlobal, bFields, bMethods, bBindings)
+				Structure(aName, aGlobal, aFields, aMethods, aBindings, aInterfaces),
+				Structure(bName, bGlobal, bFields, bMethods, bBindings, bInterfaces)
 			]:
 				aName == bName && aGlobal == bGlobal && sameFields(aFields, bFields) && sameMethods(aMethods, bMethods)
-					&& sameInts(aBindings, bBindings);
+					&& sameInts(aBindings, bBindings) && sameInts(aInterfaces, bInterfaces);
 			case [Virtual(aName, aFields), Virtual(bName, bFields)]:
 				if (aName != bName || aFields.length != bFields.length) false;
 				else {
@@ -991,7 +991,8 @@ class HlSymbolTable {
 		}
 
 		var definition:HlTypeDef = object.isValue ? Structure(internString(object.name), global, fields, methods,
-			[]) : Object(internString(object.name), base, global, fields, methods, [], classId(object.name),
+			[], implemented) : Object(internString(object.name), base, global, fields, methods, [],
+			classId(object.name),
 			implemented);
 		if (pendingTypes.exists(key)) {
 			types[index] = definition;
@@ -1010,7 +1011,7 @@ class HlSymbolTable {
 	/** The global holding the value of the class or struct `definition` is of, counted from 1, or 0. */
 	static function valueGlobal(definition:HlTypeDef):Int
 		return switch definition {
-			case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _): global;
+			case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _, _): global;
 			default: 0;
 		};
 
@@ -1066,7 +1067,7 @@ class HlSymbolTable {
 			renamed.push({from: name, to: next});
 			// A module of sections keys an object's class value by the object's key (`HlSectionWriter.globalKey`).
 			switch types[index] {
-				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _, _) if (global > 0):
 					renamed.push({from: CLASS_VALUE + name, to: CLASS_VALUE + next});
 				default:
 			}
@@ -1105,7 +1106,8 @@ class HlSymbolTable {
 		for (sym => index in objectIndices) {
 			var name = sym.name();
 			switch types[index] {
-				case Object(defined, _, _, _, _, _, _, _) | Structure(defined, _, _, _, _) if (string(defined) != name):
+				case Object(defined, _, _, _, _, _, _, _) | Structure(defined, _, _, _, _,
+					_) if (string(defined) != name):
 					keys.set(index, name);
 				default:
 			}
@@ -1171,7 +1173,7 @@ class HlSymbolTable {
 		switch found.definition {
 			case Object(_, _, _, own, _, _, _, _):
 				fields = own;
-			case Structure(_, _, own, _, _):
+			case Structure(_, _, own, _, _, _):
 				fields = own;
 			default:
 		}
@@ -1190,7 +1192,7 @@ class HlSymbolTable {
 	function totalFieldCount(definition:HlTypeDef):Int
 		return switch definition {
 			case Object(_, _, _, fields, _, _, _, _): inheritedFieldCount(definition) + fields.length;
-			case Structure(_, _, fields, _, _): fields.length;
+			case Structure(_, _, fields, _, _, _): fields.length;
 			default: 0;
 		};
 

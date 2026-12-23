@@ -192,12 +192,12 @@ class ModuleStatCommand {
 				case Object(_, base, _, fields, _, _, _, _): (base >= 0 ? allFields(base) : []).concat([
 					for (field in fields) module.strings[field.name]
 				]);
-				case Structure(_, _, fields, _, _): [for (field in fields) module.strings[field.name]];
+				case Structure(_, _, fields, _, _, _): [for (field in fields) module.strings[field.name]];
 				default: [];
 			};
 		for (type in 0...module.types.length)
 			switch module.types[type] {
-				case Object(name, _, _, _, methods, bindings, _, _), Structure(name, _, _, methods, bindings):
+				case Object(name, _, _, _, methods, bindings, _, _), Structure(name, _, _, methods, bindings, _):
 					var owner = StringTools.replace(module.strings[name], "$", ""), fields = allFields(type);
 					for (method in methods)
 						if (!names.exists(method.functionIndex))

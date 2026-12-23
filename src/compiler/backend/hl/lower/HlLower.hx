@@ -1265,7 +1265,7 @@ class HlLower {
 			var typeCount = symbols.types.length;
 			for (tIndex in 0...typeCount)
 				switch symbols.types[tIndex] {
-					case Object(name, _, _, _, methods, bindings, _, _) | Structure(name, _, _, methods, bindings):
+					case Object(name, _, _, _, methods, bindings, _, _) | Structure(name, _, _, methods, bindings, _):
 						var typeName = symbols.string(name);
 						if (HlSymbolTable.isSharedDefinition(typeName)
 							|| dirtyPaths.exists(SymbolTable.intern(compiler.backend.hl.HlSectionWriter.homeOf(typeName,

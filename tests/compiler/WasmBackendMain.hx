@@ -1561,7 +1561,7 @@ class WasmBackendMain {
 			switch type {
 				case Object(typeName, _, _, fields, _, _, _, _) if (code.strings[typeName] == name):
 					return [for (field in fields) code.strings[field.name]];
-				case Structure(typeName, _, fields, _, _) if (code.strings[typeName] == name):
+				case Structure(typeName, _, fields, _, _, _) if (code.strings[typeName] == name):
 					return [for (field in fields) code.strings[field.name]];
 				case _:
 			}

@@ -3,15 +3,15 @@
 #include "value_arrays.h"
 #include "arrays.h"
 
-/* Whether an object of `object_type` implements the interface `interface_type`: the type or a base lists it (`hl_type_obj.implements`,
- * closed over interface bases by the compiler). A module-local type pointer is the fast path; a nominal contract identity survives
- * module reloads, so an object an earlier generation made still matches. HashLink's structural virtual-prefix cast would also accept
- * unrelated interfaces. */
+/* Whether an object, or a struct a Dynamic boxes, of `object_type` implements the interface `interface_type`: the type or a base
+ * lists it (`hl_type_obj.implements`, closed over interface bases by the compiler). A module-local type pointer is the fast path;
+ * a nominal contract identity survives module reloads, so an object an earlier generation made still matches. HashLink's
+ * structural virtual-prefix cast would also accept unrelated interfaces. */
 static bool hx_implements( hl_type *object_type, hl_type *interface_type ) {
 	if( interface_type->kind != HVIRTUAL )
 		return false;
 	const uchar *identity = interface_type->virt->nominal_identity;
-	for( hl_type *type = object_type; type != NULL && type->kind == HOBJ; type = type->obj->super ) {
+	for( hl_type *type = object_type; type != NULL && (type->kind == HOBJ || type->kind == HSTRUCT); type = type->obj->super ) {
 		hl_type_obj *object = type->obj;
 		for( int index = 0; index < object->nimplements; index++ ) {
 			hl_type *implemented = object->implements[index];
@@ -59,9 +59,10 @@ static bool hx_is_number( hl_type *type ) {
 
 static bool hx_is_of_type( vdynamic *value, hl_type *type ) {
 	if( value == NULL || type == NULL ) return false;
-	/* No value is a HashLink virtual (an interface or structure value is its object); an interface's type is one. */
+	/* No value is a HashLink virtual (an interface or structure value is its object); an interface's type is one. A struct in a
+	   Dynamic has its own type there, not that of the box an interface view of it is. */
 	if( type->kind == HVIRTUAL )
-		return value->t->kind == HOBJ && hx_implements(value->t, type);
+		return hx_implements(value->t, type);
 	/* A number box is each number type its own type widens to without loss: a boxed Int16 an Int16, an Int and a Float,
 	   a UInt32 a UInt32 and an Int64, not an Int. */
 	if( hx_is_number(value->t) && hx_is_number(type) )

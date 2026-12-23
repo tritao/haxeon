@@ -268,7 +268,7 @@ class HlWriter {
 	static function typeDescription(type:HlTypeDef, strings:Array<String>):String
 		return switch type {
 			case Object(name, _, _, _, _, _, _, _): "object " + strings[name];
-			case Structure(name, _, _, _, _): "struct " + strings[name];
+			case Structure(name, _, _, _, _, _): "struct " + strings[name];
 			case Enum(name, _, _): "enum " + strings[name];
 			case Abstract(name): "abstract " + strings[name];
 			default: Std.string(type);
@@ -277,7 +277,7 @@ class HlWriter {
 	/** Member records within the type table; their names and type headers remain in their own categories. */
 	function writeReflectionMembers(type:HlTypeDef):Void
 		switch type {
-			case Object(_, _, _, fields, methods, bindings, _, _) | Structure(_, _, fields, methods, bindings):
+			case Object(_, _, _, fields, methods, bindings, _, _) | Structure(_, _, fields, methods, bindings, _):
 				writeObjectMembers(fields, methods, bindings);
 			case Virtual(_, fields):
 				writeFields(fields);
@@ -701,9 +701,9 @@ class HlWriter {
 			case Object(name, base, global, fields, methods, bindings, classId, interfaces):
 				output.writeByte(HlType.Obj);
 				writeObjectType(name, classId, base, global, fields, methods, bindings, interfaces);
-			case Structure(name, global, fields, methods, bindings):
+			case Structure(name, global, fields, methods, bindings, interfaces):
 				output.writeByte(HlType.Struct);
-				writeObjectType(name, -1, -1, global, fields, methods, bindings, []);
+				writeObjectType(name, -1, -1, global, fields, methods, bindings, interfaces);
 			case Virtual(name, fields):
 				output.writeByte(HlType.Virtual);
 				writeIndex(name);

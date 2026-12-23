@@ -23,7 +23,8 @@ typedef HlPersistentIdentity = {
 
 /** Encodes runtime manifests and persistent compiler identity state. */
 class HlRuntimeIdentity {
-	/** Version 15: patches are HLP 14, whose sections place their code by anchors; a runtime of an earlier one cannot read it.
+	/** Version 16: struct types list the interfaces they implement, as object types do.
+	 * Version 15: patches are HLP 14, whose sections place their code by anchors; a runtime of an earlier one cannot read it.
 	 * Version 14: patches are HLP 13, which has the hashes of its sections' files.
 	 * Version 13: object types list the interfaces they implement, in place of a cache field each.
 	 * Version 12: the session's class ids, which the running module's types carry.
@@ -33,7 +34,7 @@ class HlRuntimeIdentity {
 	 * Version 8: objects carry an unnamed field per implemented interface to cache its virtual, so earlier type tables cannot be patched.
 	 * Version 7: Strings are HashLink String objects.
 	 */
-	public static inline final VERSION = 15;
+	public static inline final VERSION = 16;
 
 	/**
 	 * HLI 4: the module id, the revision and the name of the module's initializer. The loader gives every function its stable id

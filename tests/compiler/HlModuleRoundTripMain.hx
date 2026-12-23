@@ -115,9 +115,9 @@ class HlModuleRoundTripMain {
 			case [Object(n1, b1, g1, f1, m1, k1, c1, i1), Object(n2, b2, g2, f2, m2, k2, c2, i2)]:
 				n1 == n2 && b1 == b2 && g1 == g2 && c1 == c2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
 					&& k1.join(",") == k2.join(",") && i1.join(",") == i2.join(",");
-			case [Structure(n1, g1, f1, m1, k1), Structure(n2, g2, f2, m2, k2)]:
+			case [Structure(n1, g1, f1, m1, k1, i1), Structure(n2, g2, f2, m2, k2, i2)]:
 				n1 == n2 && g1 == g2 && fields(f1) == fields(f2) && methods(m1) == methods(m2)
-					&& k1.join(",") == k2.join(",");
+					&& k1.join(",") == k2.join(",") && i1.join(",") == i2.join(",");
 			case [Virtual(n1, f1), Virtual(n2, f2)]: n1 == n2 && fields(f1) == fields(f2);
 			case [Enum(n1, g1, c1), Enum(n2, g2, c2)]:
 				n1 == n2 && g1 == g2 && [for (c in c1) c.name + ":" + c.params.join(",")].join(";") == [

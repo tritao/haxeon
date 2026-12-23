@@ -10,8 +10,28 @@ extern vdynamic *hl_obj_copy(vdynamic *object);
 
 static const uchar observable_state_name[] = {'$', 'h', 'a', 'x', 'e', 'o', 'n', 'O', 'b', 's', 'e', 'r', 'v', 'a', 'b', 'l', 'e', 'S', 't', 'a', 't', 'e', 0};
 
+/* Copies the fields of a struct of `type` from `from` to `to`, new storage of that type; a packed field is a struct in place. */
+static void reflect_copy_fields(hl_type *type, char *to, char *from) {
+	hl_runtime_obj *layout = hl_get_obj_rt(type);
+	int first = layout->nfields - type->obj->nfields;
+	for (int index = 0; index < type->obj->nfields; index++) {
+		hl_type *field = type->obj->fields[index].t;
+		int offset = layout->fields_indexes[first + index];
+		if (field->kind == HPACKED) reflect_copy_fields(field->tparam, to + offset, from + offset);
+		else hl_gc_copy_values(to + offset, from + offset, hl_type_size(field), field);
+	}
+}
+
 HL_PRIM vdynamic *HL_NAME(__reflect_copy)(vdynamic *object) {
 	if (!object) return NULL;
+	if (object->t->kind == HSTRUCT) {
+		/* A struct has no header, so its Dynamic is a box that points to it: the copy is a struct of its own in a box of its own. */
+		vdynamic *storage = hl_alloc_obj(object->t);
+		reflect_copy_fields(object->t, (char *)storage, (char *)object->v.ptr);
+		vdynamic *box = hl_alloc_dynamic(object->t);
+		hl_gc_store_ref(&box->v.ptr, storage, object->t);
+		return box;
+	}
 	if (object->t->kind != HOBJ) return hl_obj_copy(object);
 
 	vdynamic *copy = (vdynamic *)hl_alloc_obj(object->t);

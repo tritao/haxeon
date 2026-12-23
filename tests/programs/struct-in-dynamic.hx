@@ -23,6 +23,31 @@ struct Counter {
 	public var scale:Float;
 }
 
+interface Measured {
+	function measure():Float;
+}
+
+interface Named {
+	function name():String;
+}
+
+interface Titled extends Named {
+	function title():String;
+}
+
+struct Span implements Measured {
+	public var from:Float;
+	public var to:Float;
+	public function measure():Float return to - from;
+}
+
+struct Badge implements Titled {
+	public var text:String;
+	public var span:Span;
+	public function name():String return text;
+	public function title():String return "Badge " + text;
+}
+
 struct Labelled {
 	public var label:String;
 	public var at:Null<Point>;
@@ -211,6 +236,51 @@ function unboxingCopies():Int {
 	return fromField.scale == 2.5 && d.counter.scale == 7.5 ? 0 : 2;
 }
 
+/** `Reflect.copy` of a boxed struct is a new box of a copy: its numbers and nested structs its own, its references shared. */
+function reflectCopies():Int {
+	var d:Dynamic = {point: new Point(1.5, 2.5), counter: new Counter(1, 2.5), frame: makeFrame()};
+	if (!isPoint(Reflect.copy(d.point), 1.5, 2.5) || !isFrame(Reflect.copy(d.frame))) return 1;
+	var counter:Dynamic = Reflect.copy(d.counter);
+	if (counter == null || !(counter is Counter) || counter.scale != 2.5) return 2;
+	counter.count = 9;
+	if (counter.count != 9 || d.counter.count != 1) return 3;
+	d.counter.scale = 7.5;
+	if (counter.scale != 2.5) return 4;
+	var shared:Dynamic = {n: 1}, labelled:Dynamic = new Labelled("a", new Point(3.5, 4.5), shared);
+	var copy:Dynamic = Reflect.copy(labelled);
+	copy.label = "b";
+	if (labelled.label != "a" || copy.label != "b" || !isPoint(copy.at, 3.5, 4.5)) return 5;
+	copy.extra.n = 2;
+	if (shared.n != 2 || labelled.extra.n != 2) return 6;
+	var badge:Dynamic = Reflect.copy((new Badge("x", new Span(1.0, 4.0)):Dynamic));
+	if (badge.text != "x" || badge.span.from != 1.0 || badge.span.to != 4.0) return 7;
+	var typed:Badge = badge;
+	return typed.title() == "Badge x" && typed.span.measure() == 3.0 ? 0 : 8;
+}
+
+/** A boxed struct is each interface it implements, inherited ones too, and no other. */
+function interfaces():Int {
+	var d:Dynamic = {span: new Span(1.0, 4.0), badge: new Badge("x", new Span(0.0, 1.0)), point: new Point(1.5, 2.5)};
+	if (!(d.span is Measured) || !Std.isOfType(d.span, Measured)) return 1;
+	if (d.span is Named || Std.isOfType(d.span, Titled)) return 2;
+	if (!(d.badge is Titled) || !(d.badge is Named) || !Std.isOfType(d.badge, Named)) return 3;
+	if (d.badge is Measured || d.point is Measured || Std.isOfType(d.point, Named)) return 4;
+	if (!(d.badge.span is Measured) || !(Reflect.copy(d.span) is Measured)) return 5;
+	var measured:Measured = cast d.span, named:Named = cast d.badge;
+	if (measured.measure() != 3.0 || named.name() != "x") return 6;
+	var values:Array<Dynamic> = [d.span, d.point, d.badge, 1, "text", null, {span: 1}], found = 0;
+	for (value in values) if (value is Measured) found++;
+	if (found != 1) return 7;
+	var refused = false;
+	try {
+		var wrong = cast(d.point, Measured);
+		refused = wrong == null;
+	} catch (_:Exception) {
+		refused = true;
+	}
+	return refused ? 0 : 8;
+}
+
 function main():Int {
 	var groups = [
 		literals,
@@ -221,7 +291,9 @@ function main():Int {
 		nullables,
 		collections,
 		boxingCopies,
-		unboxingCopies
+		unboxingCopies,
+		reflectCopies,
+		interfaces
 	];
 	for (index in 0...groups.length) {
 		var failed = groups[index]();

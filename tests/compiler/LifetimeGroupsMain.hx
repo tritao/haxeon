@@ -43,7 +43,7 @@ class LifetimeGroupsMain {
 		var groupsByName:Map<String, Array<String>> = [];
 		function typeName(index:Int):String {
 			return switch hl.module.types[index] {
-				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _, _):
+				case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _, _) | Enum(name, _, _):
 					hl.module.strings[name];
 				default: "";
 			};

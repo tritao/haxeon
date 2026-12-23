@@ -472,7 +472,7 @@ class CUnitCache {
 					digestSlotRef(bindings[bi + 1], d);
 					bi += 2;
 				}
-			case Structure(name, global, fields, _, _):
+			case Structure(name, global, fields, _, _, _):
 				d.int(9);
 				d.string(strings[name]);
 				d.string(global >= 0 && global < module.globalNames.length ? module.globalNames[global] : "");

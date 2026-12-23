@@ -17,7 +17,7 @@ class ValueStructMain {
 			foundPacked = false;
 		for (type in result.artifact.hashLink().module.types)
 			switch type {
-				case Structure(_, _, _, _, _):
+				case Structure(_, _, _, _, _, _):
 					foundStructure = true;
 				case Parameterized(kind, _):
 					if (kind == HlType.Packed)
@@ -28,7 +28,7 @@ class ValueStructMain {
 			throw "value structures must emit HSTRUCT and packed embedded fields";
 		// The standard library's value classes are structures too: every one must survive the round trip, as it was.
 		function structures(types:Array<HlTypeDef>):Array<String>
-			return [for (type in types) if (type.match(Structure(_, _, _, _, _))) Std.string(type)];
+			return [for (type in types) if (type.match(Structure(_, _, _, _, _, _))) Std.string(type)];
 		var module = result.artifact.hashLink().module,
 			restored = HlTypeDefStateCodec.decode(HlTypeDefStateCodec.encode(module.types), module.strings.length,
 				module.globals.length);

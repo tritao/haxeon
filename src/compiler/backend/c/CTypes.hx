@@ -52,7 +52,7 @@ class CTypes {
 			case Function(_, _): HlType.Fun;
 			case Method(_, _): HlType.Method;
 			case Object(_, _, _, _, _, _, _, _): HlType.Obj;
-			case Structure(_, _, _, _, _): HlType.Struct;
+			case Structure(_, _, _, _, _, _): HlType.Struct;
 			case Virtual(_, _): HlType.Virtual;
 			case Enum(_, _, _): HlType.Enum;
 		};
@@ -67,7 +67,7 @@ class CTypes {
 	/** The C type a value of type `index` is held in, recording the structs it names in `target`. */
 	public function cType(index:Int, target:Null<HlcUsage>):String
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): structName(index, target) + "*";
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _): structName(index, target) + "*";
 			case Parameterized(Ref, parameter): cType(parameter, target) + "*";
 			case Parameterized(Packed, parameter): "struct " + structName(parameter, target);
 			// A signed byte or short reads as its value: a caller widening a result, or a field read, sign-extends it.
@@ -140,7 +140,7 @@ class CTypes {
 
 	public function typeName(index:Int):String
 		return switch code.types[index] {
-			case Object(name, _, _, _, _, _, _, _), Structure(name, _, _, _, _), Virtual(name, _), Enum(name, _, _),
+			case Object(name, _, _, _, _, _, _, _), Structure(name, _, _, _, _, _), Virtual(name, _), Enum(name, _, _),
 				Abstract(name): code.strings[name];
 			default: Std.string(kind(index));
 		};
@@ -152,7 +152,7 @@ class CTypes {
 	public function populateFieldCache():Void {
 		for (index in 0...code.types.length)
 			switch code.types[index] {
-				case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _):
+				case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _):
 					flatten(index);
 				default:
 			}
@@ -177,7 +177,7 @@ class CTypes {
 					result = flatten(base).copy();
 				for (field in own)
 					result.push({index: result.length, name: code.strings[field.name], type: field.type});
-			case Structure(_, _, own, _, _):
+			case Structure(_, _, own, _, _, _):
 				for (field in own)
 					result.push({index: result.length, name: code.strings[field.name], type: field.type});
 			default:
@@ -240,7 +240,7 @@ class CTypes {
 
 	public function isObject(index:Int):Bool
 		return switch code.types[index] {
-			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _): true;
+			case Object(_, _, _, _, _, _, _, _), Structure(_, _, _, _, _, _): true;
 			default: false;
 		};
 

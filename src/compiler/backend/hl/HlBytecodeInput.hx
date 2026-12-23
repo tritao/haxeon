@@ -69,8 +69,8 @@ class HlBytecodeInput {
 	/**
 	 * A type definition. `namedVirtuals`: a virtual type carries its nominal identity first (HLB 8, and every HLP). `classIds`:
 	 * an object or struct type carries its class id after its name (HLB 10). `interfaces`: and the interfaces it implements, a count
-	 * after its binding count and their types after its bindings (HLB 11). A structure is written with a base and a class id of -1 and
-	 * no interfaces, which it does not keep.
+	 * after its binding count and their types after its bindings (HLB 11). A structure is written with a base and a class id of -1,
+	 * which it does not keep.
 	 */
 	public static function type(input:BytesInput, namedVirtuals:Bool, classIds:Bool, interfaces:Bool,
 			format:String):HlTypeDef {
@@ -98,10 +98,7 @@ class HlBytecodeInput {
 					bindings = [for (_ in 0...bindingCount * 2) index(input)],
 					implemented = [for (_ in 0...interfaceCount) index(input)];
 				tag == HlType.Obj ? Object(name, base, global, fields, methods, bindings, classId,
-					implemented) : Structure(name,
-					global,
-					fields,
-					methods, bindings);
+					implemented) : Structure(name, global, fields, methods, bindings, implemented);
 			case HlType.Virtual:
 				var name = namedVirtuals ? index(input) : -1;
 				Virtual(name, [for (_ in 0...unsigned(input, format)) {

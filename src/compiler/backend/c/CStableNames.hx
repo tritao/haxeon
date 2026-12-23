@@ -126,7 +126,7 @@ class CStableNames {
 			case Function(_, _): "fun_" + digest(reference(index));
 			case Method(_, _): "method_" + digest(reference(index));
 			case Object(name, _, _, _, _, _, _, _): part(text(name));
-			case Structure(name, _, _, _, _): part("struct_" + text(name));
+			case Structure(name, _, _, _, _, _): part("struct_" + text(name));
 			case Virtual(name, _): text(name) == ""
 				? "virtual_" + digest(reference(index)) : part("virtual_" + text(name));
 			case Enum(name, _, _): part("enum_" + text(name));
@@ -153,7 +153,7 @@ class CStableNames {
 				result): "method(" + [for (argument in arguments) reference(argument)].join(",") + "):"
 				+ reference(result);
 			case Object(name, _, _, _, _, _, _, _): "object " + text(name);
-			case Structure(name, _, _, _, _): "struct " + text(name);
+			case Structure(name, _, _, _, _, _): "struct " + text(name);
 			case Virtual(name, fields): "virtual " + text(name) + "{"
 				+ [for (field in fields) text(field.name) + ":" + reference(field.type)].join(",") + "}";
 			case Enum(name, _, _): "enum " + text(name);
@@ -169,7 +169,7 @@ class CStableNames {
 			case Object(_, base, _, fields, _, _, _, _):
 				" : " + (base >= 0 ? reference(base) : "") + "{"
 					+ [for (field in fields) text(field.name) + ":" + reference(field.type)].join(",") + "}";
-			case Structure(_, _, fields, _, _):
+			case Structure(_, _, fields, _, _, _):
 				"{" + [for (field in fields) text(field.name) + ":" + reference(field.type)].join(",") + "}";
 			case Enum(_, _, constructors):
 				"{" + [

@@ -399,7 +399,7 @@ class HlSectionWriter {
 			fill(valOf, code.globals.length);
 			for (index in 0...code.types.length)
 				switch code.types[index] {
-					case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) if (global > 0):
+					case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _, _) if (global > 0):
 						valOf[global - 1] = index;
 					default:
 				}
@@ -523,7 +523,7 @@ class HlSectionWriter {
 	function homeOfType(index:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Int
 		return switch code.types[index] {
-			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _):
+			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _, _):
 				HlSymbolTable.isSharedDefinition(code.strings[name])
 					? SHARED_DEFINITION : section(cache.homeOf(typeKey(index), declarations, modules));
 			case Enum(name, _, _) | Virtual(name, _):
@@ -562,7 +562,7 @@ class HlSectionWriter {
 		}
 		function ownedBy(index:Int):Void
 			switch code.types[index] {
-				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _) | Enum(_, global, _):
+				case Object(_, _, global, _, _, _, _, _) | Structure(_, global, _, _, _, _) | Enum(_, global, _):
 					owner(global - 1, index);
 				case EnumTag(_, cacheGlobals):
 					for (global in cacheGlobals)
@@ -639,7 +639,7 @@ class HlSectionWriter {
 				return false;
 		for (index in 0...code.types.length)
 			switch code.types[index] {
-				case Object(_, _, _, _, _, _, _, _) | Structure(_, _, _, _, _) | Enum(_, _, _) | Virtual(_, _):
+				case Object(_, _, _, _, _, _, _, _) | Structure(_, _, _, _, _, _) | Enum(_, _, _) | Virtual(_, _):
 					if (moved.exists(typeKey(index)))
 						return false;
 				default:
@@ -906,7 +906,8 @@ class HlSectionWriter {
 
 	function typeKey(index:Int):String
 		return switch code.types[index] {
-			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _) | Enum(name, _, _) | Virtual(name, _):
+			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _, _) | Enum(name, _, _) | Virtual(name,
+				_):
 				code.typeKeys.get(index) ?? code.strings[name];
 			case EnumTag(boxed, _): "enum-tag:" + typeKey(boxed);
 			default: throw new InternalError('HashLink type $index has no key');
@@ -931,7 +932,7 @@ class HlSectionWriter {
 			case Function(_, _): HlType.Fun;
 			case Method(_, _): HlType.Method;
 			case Object(_, _, _, _, _, _, _, _): HlType.Obj;
-			case Structure(_, _, _, _, _): HlType.Struct;
+			case Structure(_, _, _, _, _, _): HlType.Struct;
 			case Virtual(_, _): HlType.Virtual;
 			case Enum(_, _, _): HlType.Enum;
 			case EnumTag(_, _): HlType.EnumTag;
@@ -1740,7 +1741,7 @@ private class SectionEncoder {
 
 	function constantFields(type:Int):Array<compiler.backend.hl.HlCode.HlObjectField>
 		return switch code.types[type] {
-			case Object(_, _, _, fields, _, _, _, _) | Structure(_, _, fields, _, _): fields;
+			case Object(_, _, _, fields, _, _, _, _) | Structure(_, _, fields, _, _, _): fields;
 			default: throw new InternalError('A HashLink constant of type $type is not an object');
 		};
 
@@ -1819,8 +1820,10 @@ private class SectionEncoder {
 				useObject(name, global, fields, methods, bindings);
 				for (type in interfaces)
 					useType(type);
-			case Structure(name, global, fields, methods, bindings):
+			case Structure(name, global, fields, methods, bindings, interfaces):
 				useObject(name, global, fields, methods, bindings);
+				for (type in interfaces)
+					useType(type);
 			case Virtual(name, fields):
 				useString(name);
 				for (field in fields) {
@@ -2538,8 +2541,9 @@ private class SectionEncoder {
 			case Object(name, base, value, list, methodList, bindingList, classId, interfaces):
 				Object(strings[name], base < 0 ? -1 : types[base], global(value), fields(list), methods(methodList),
 					bindings(bindingList), classId, [for (type in interfaces) types[type]]);
-			case Structure(name, value, list, methodList, bindingList):
-				Structure(strings[name], global(value), fields(list), methods(methodList), bindings(bindingList));
+			case Structure(name, value, list, methodList, bindingList, interfaces):
+				Structure(strings[name], global(value), fields(list), methods(methodList), bindings(bindingList),
+					[for (type in interfaces) types[type]]);
 			case Virtual(name, list): Virtual(strings[name], fields(list));
 			case Enum(name, value, constructors): Enum(strings[name], global(value),
 				[for (constructor in constructors) {
@@ -3359,7 +3363,7 @@ private class HlSectionReads {
 				d.int(interfaces.length);
 				for (iface in interfaces)
 					d.int(iface);
-			case Structure(name, global, fields, methods, bindings):
+			case Structure(name, global, fields, methods, bindings, interfaces):
 				d.int(8);
 				d.int(name);
 				d.int(global);
@@ -3377,6 +3381,9 @@ private class HlSectionReads {
 				d.int(bindings.length);
 				for (entry in bindings)
 					d.int(entry);
+				d.int(interfaces.length);
+				for (iface in interfaces)
+					d.int(iface);
 			case Virtual(name, fields):
 				d.int(9);
 				d.int(name);
@@ -3459,7 +3466,7 @@ private class HlSectionReads {
 				d.int(interfaces.length);
 				for (iface in interfaces)
 					d.int(localTypes[iface]);
-			case Structure(name, global, fields, methods, bindings):
+			case Structure(name, global, fields, methods, bindings, interfaces):
 				d.int(8);
 				d.int(localStrings[name]);
 				d.int(global > 0 ? localGlobals[global - 1] + 1 : 0);
@@ -3477,6 +3484,9 @@ private class HlSectionReads {
 				d.int(bindings.length);
 				for (index in 0...bindings.length)
 					d.int(index % 2 == 1 ? localFunctions[bindings[index]] : bindings[index]);
+				d.int(interfaces.length);
+				for (iface in interfaces)
+					d.int(localTypes[iface]);
 			case Virtual(name, fields):
 				d.int(9);
 				d.int(localStrings[name]);
@@ -3525,13 +3535,14 @@ private class HlSectionReads {
 					&& sameMappedBindings(aBindings, bBindings, localFunctions)
 					&& sameMappedInts(aInterfaces, bInterfaces, localTypes);
 			case [
-				Structure(aName, aGlobal, aFields, aMethods, aBindings),
-				Structure(bName, bGlobal, bFields, bMethods, bBindings)
+				Structure(aName, aGlobal, aFields, aMethods, aBindings, aInterfaces),
+				Structure(bName, bGlobal, bFields, bMethods, bBindings, bInterfaces)
 			]:
 				aName == localStrings[bName] && aGlobal == (bGlobal > 0 ? localGlobals[bGlobal - 1] + 1 : 0)
 					&& sameMappedFields(aFields, bFields, localStrings, localTypes)
 					&& sameMappedMethods(aMethods, bMethods, localStrings, localFunctions)
-					&& sameMappedBindings(aBindings, bBindings, localFunctions);
+					&& sameMappedBindings(aBindings, bBindings, localFunctions)
+					&& sameMappedInts(aInterfaces, bInterfaces, localTypes);
 			case [Virtual(aName, aFields), Virtual(bName, bFields)]:
 				aName == localStrings[bName] && sameMappedFields(aFields, bFields, localStrings, localTypes);
 			case [Enum(aName, aGlobal, aConstructors), Enum(bName, bGlobal, bConstructors)]:
