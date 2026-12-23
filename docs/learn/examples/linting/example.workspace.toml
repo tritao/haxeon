@@ -8,6 +8,10 @@ name = "linting"
 path = "inspector/haxeon.toml"
 name = "inspector"
 
+[[projects]]
+path = "borrowed/haxeon.toml"
+name = "borrowed"
+
 [defaults]
 nullSafety = "strict"
 warningsAsErrors = true

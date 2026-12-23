@@ -1,5 +1,9 @@
 import cli.lint.LintCommand;
 import cli.lint.TypedLint;
+import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -189,8 +193,194 @@ class LintUnclosedDisposableMain {
 		if (cleanReport.failed || cleanReport.lines.length != 0)
 			throw 'Expected clean file to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}';
 
+		checkBorrowed(base);
+
 		removeTree(base);
 		Sys.println("PASS: haxeon lint --only unclosed-disposable flags leaked Disposables with zero false positives");
+	}
+
+	/** `@:borrowed` declarations, downcasts and fields handed on; each line of `leaks` that ends in `// leak: NAME` is reported. */
+	static function checkBorrowed(base:String):Void {
+		write(base, "borrowed/haxeon.toml",
+			'version = 1\nentry = "borrowed.Main"\nsourceRoots = ["src"]\ncompat = ["haxe"]\n\n[package]\nname = "borrowed"\n');
+		var path = Path.join([base, "borrowed/src/borrowed/Main.hx"]);
+		var source = [
+			'package borrowed;',
+			'',
+			'import std.Disposable;',
+			'',
+			'class Handle implements Disposable {',
+			'	public function new() {}',
+			'	public function read():Int return 1;',
+			'	public function dispose():Void {}',
+			'}',
+			'class SubHandle extends Handle {',
+			'	public function new() super();',
+			'}',
+			'interface Source {',
+			'	@:borrowed function current():Handle;',
+			'	@:borrowed var active(get, never):Handle;',
+			'}',
+			'class Document implements Source {',
+			'	final held:Handle = new SubHandle();',
+			'	public function new() {}',
+			'	@:borrowed public function feature(id:String):Null<Handle> return id == "" ? null : held;',
+			'	@:borrowed public static function shared(document:Document):Handle return document.held;',
+			'	@:borrowed public function generic<T>(value:T):Handle return held;',
+			'	@:borrowed public var root(get, never):Handle;',
+			'	function get_root():Handle return held;',
+			'	public var marked(get, never):Handle;',
+			'	@:borrowed function get_marked():Handle return held;',
+			'	public var fresh(get, never):Handle;',
+			'	function get_fresh():Handle return new SubHandle();',
+			'	public function current():Handle return held;',
+			'	public var active(get, never):Handle;',
+			'	function get_active():Handle return held;',
+			'	public function open():Handle return new SubHandle();',
+			'}',
+			'class SubDocument extends Document {',
+			'	override public function feature(id:String):Null<Handle> return super.feature(id);',
+			'}',
+			'class Box<T> {',
+			'	final value:T;',
+			'	public function new(value:T) this.value = value;',
+			'	@:borrowed public function get():T return value;',
+			'}',
+			'class Wrapper implements Disposable {',
+			'	public final shape:Handle;',
+			'	@:borrowed public final lent:Handle;',
+			'	public final count:Int = 1;',
+			'	public function new(shape:Handle) {',
+			'		this.shape = shape;',
+			'		this.lent = shape;',
+			'	}',
+			'	public function dispose():Void shape.dispose();',
+			'}',
+			'class Holder {',
+			'	public var kept:Null<Handle> = null;',
+			'	public function new() {}',
+			'}',
+			'enum Slot { Full(handle:Handle); }',
+			'',
+			'@:borrowed function lookup(document:Document):Handle return Document.shared(document);',
+			'function take(handle:Handle):Int return handle.read();',
+			'',
+			'function borrowed(document:Document, source:Source, box:Box<Handle>, wrapper:Wrapper, handle:Handle, flag:Bool):Int {',
+			'	final method = document.feature("a");',
+			'	final overridden = new SubDocument().feature("a");',
+			'	final isStatic = Document.shared(document);',
+			'	final generic = document.generic(1);',
+			'	final free = lookup(document);',
+			'	final property = document.root;',
+			'	final getter = document.marked;',
+			'	final throughInterface = source.current();',
+			'	final interfaceProperty = source.active;',
+			'	final implementation = document.current();',
+			'	final implementedProperty = document.active;',
+			'	final genericOwner = box.get();',
+			'	final field = wrapper.shape;',
+			'	final alias = free;',
+			'	final cast1 = cast(document.root, SubHandle);',
+			'	final cast2 = cast(alias, SubHandle);',
+			'	final down1 = Std.downcast(document.feature("a"), SubHandle);',
+			'	final down2 = Std.downcast(free, SubHandle);',
+			'	final down3 = (cast SubHandle:Class<SubHandle>).downcast(handle);',
+			'	final down4 = (cast SubHandle:Class<SubHandle>).downcast(document.root);',
+			'	final coalesced = document.feature("") ?? document.root;',
+			'	final chosen = flag ? document.root : free;',
+			'	@:borrowed final local = document.open();',
+			'	return method == null ? 0 : method.read();',
+			'}',
+			'',
+			'function returnsField():Handle {',
+			'	final wrapper = new Wrapper(new Handle());',
+			'	return wrapper.shape;',
+			'}',
+			'function returnsView():Handle {',
+			'	final wrapper = new Wrapper(new Handle());',
+			'	final shape = wrapper.shape;',
+			'	return shape;',
+			'}',
+			'function transfers(holder:Holder):Array<Dynamic> {',
+			'	final passed = new Wrapper(new Handle());',
+			'	take(passed.shape);',
+			'	final assigned = new Handle();',
+			'	holder.kept = assigned;',
+			'	final fieldAssigned = new Wrapper(new Handle());',
+			'	holder.kept = fieldAssigned.shape;',
+			'	final literal = new Handle();',
+			'	final object = {shape: literal};',
+			'	final constructed = new Handle();',
+			'	final wrapper = new Wrapper(constructed);',
+			'	defer wrapper.dispose();',
+			'	final inEnum = new Handle();',
+			'	final slot = Full(inEnum);',
+			'	final inMap = new Handle();',
+			'	final map = ["a" => inMap];',
+			'	final viewed = new SubHandle();',
+			'	final view = Std.downcast((viewed : Handle), SubHandle);',
+			'	view?.dispose();',
+			'	final closedView = new SubHandle();',
+			'	Std.downcast((closedView : Handle), SubHandle)?.dispose();',
+			'	return [object, slot, map];',
+			'}',
+			'',
+			'function leaks(document:Document):Int {',
+			'	final opened = document.open(); // leak: opened',
+			'	final fresh = document.fresh; // leak: fresh',
+			'	final downcast = Std.downcast(document.open(), SubHandle); // leak: downcast',
+			'	final classDowncast = (cast SubHandle:Class<SubHandle>).downcast(document.open()); // leak: classDowncast',
+			'	final owner = document.open(); // leak: owner',
+			'	final view = Std.downcast(owner, SubHandle);',
+			'	final wrapper = new Wrapper(new Handle()); // leak: wrapper',
+			'	final shape = wrapper.shape;',
+			'	final lender = new Wrapper(new Handle()); // leak: lender',
+			'	take(lender.lent);',
+			'	final counted = new Wrapper(new Handle()); // leak: counted',
+			'	final count = counted.count;',
+			'	Sys.println(count);',
+			'	return opened.read() + shape.read();',
+			'}',
+			'',
+			'function main():Void {',
+			'	final document = new Document();',
+			'	final handle = new Handle();',
+			'	defer handle.dispose();',
+			'	final wrapper = new Wrapper(handle);',
+			'	defer wrapper.dispose();',
+			'	borrowed(document, document, new Box(handle), wrapper, handle, true);',
+			'	returnsField().dispose();',
+			'	returnsView().dispose();',
+			'	transfers(new Holder());',
+			'	leaks(document);',
+			'}',
+			''
+		];
+		write(base, "borrowed/src/borrowed/Main.hx", source.join("\n"));
+		var expected:Array<String> = [];
+		for (index in 0...source.length) {
+			var mark = source[index].indexOf("// leak: ");
+			if (mark >= 0)
+				expected.push('$path:${index + 1}: local "${source[index].substr(mark + 9)}"');
+		}
+		var report = TypedLint.find("unclosed-disposable", [path], "/"),
+			found = [for (line in report.lines) line.split(" of Disposable type ")[0]];
+		if (report.failed || found.join("\n") != expected.join("\n"))
+			throw 'Borrowed handles: expected\n${expected.join("\n")}\ngot (failed=${report.failed})\n${report.lines.join("\n")}';
+
+		for (declaration in [
+			'class Main {\n	@:borrowed("owner") public static function f():Int return 1;\n}\nfunction main():Void {}\n',
+			'class Main {\n	@:borrowed(1) public var field:Int = 1;\n	public function new() {}\n}\nfunction main():Void {}\n',
+			'function main():Void {\n	@:borrowed(true) final value = 1;\n	Sys.println(value);\n}\n'
+		]) {
+			var message = "";
+			try
+				new Parser(new Lexer(new SourceFile("Borrowed.hx", declaration)).tokenize()).parseProgram()
+			catch (error:CompileError)
+				message = error.diagnostic.message;
+			if (message.indexOf("@:borrowed does not accept arguments") < 0)
+				throw 'Expected @:borrowed with an argument to be refused in\n$declaration\ngot "$message"';
+		}
 	}
 
 	static function expectThrows(action:() -> Int, fragment:String):Void {

@@ -2016,7 +2016,8 @@ class ExpressionTyper {
 
 	static function isBuiltInMetadata(name:String):Bool
 		return switch name {
-			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "cNative" | "escaping" | "expose"
+			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "borrowed" | "cNative"
+				| "escaping" | "expose"
 				| "flat"
 				| "forward" | "from" | "hiddenUnless" | "hlNative" | "hlType" | "id" | "isVar" | "keep" | "nonBlocking"
 				| "metadata"

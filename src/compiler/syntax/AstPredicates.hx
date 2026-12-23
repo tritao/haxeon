@@ -164,6 +164,16 @@ class AstPredicates {
 	/** The metadata that marks a type or static field as safe for concurrent access across threads (ADR 0039). */
 	public static inline final THREAD_SAFE_METADATA = "threadSafe";
 
+	/**
+	 * The metadata that marks a method, property, field or local whose `std.Disposable` another owner disposes of, without its
+	 * `@:`: `UnclosedDisposables` does not ask whoever holds it to.
+	 */
+	public static inline final BORROWED_METADATA = "borrowed";
+
+	/** Whether `metadata` holds `@:borrowed`. */
+	public static function marksBorrowed(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool
+		return hasMetadata(metadata, BORROWED_METADATA);
+
 	/** Whether `metadata` holds `@:parallel`. */
 	public static function marksParallel(metadata:Null<Array<compiler.syntax.Ast.AstMetadata>>):Bool
 		return hasMetadata(metadata, PARALLEL_METADATA);

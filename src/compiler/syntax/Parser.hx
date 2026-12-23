@@ -650,8 +650,11 @@ class Parser {
 				advance();
 				if (!check(TokenKind.RightParen))
 					do arguments.push(parseExpression()) while (match(TokenKind.Comma));
-				var end = spanOf(consume(TokenKind.RightParen));
-				result.push({name: name, arguments: arguments, span: start.merge(end)});
+				var span = start.merge(spanOf(consume(TokenKind.RightParen)));
+				if (name == AstPredicates.BORROWED_METADATA && arguments.length != 0)
+					throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						"@:borrowed does not accept arguments", span));
+				result.push({name: name, arguments: arguments, span: span});
 			} else
 				result.push({name: name, arguments: arguments, span: spanTo(start, previous())});
 		}
@@ -2536,6 +2539,10 @@ class Parser {
 			default: null;
 		};
 
+	/** `scopeMetadata`, and what `entry` says of the locals a `var` or `final` statement declares. */
+	static function declarationMetadata(entry:compiler.syntax.Ast.AstMetadata):Null<compiler.syntax.Ast.ScopeMetadata>
+		return entry.name == AstPredicates.BORROWED_METADATA ? Borrowed : scopeMetadata(entry);
+
 	function parseStatement():AstStmtId {
 		var b = activeBuilder;
 		if (check(TokenKind.At)) {
@@ -3338,7 +3345,7 @@ class Parser {
 
 	function applyStatementMetadataTree(target:Array<AstStatement>, first:Int, metadata:Array<Ast.AstMetadata>):Void {
 		for (entry in metadata) {
-			var scoped = scopeMetadata(entry);
+			var scoped = declarationMetadata(entry);
 			if (scoped != null)
 				for (index in first...target.length)
 					target[index] = AnnotatedStatement(scoped, target[index],
@@ -3349,7 +3356,7 @@ class Parser {
 	function applyStatementMetadata(first:Int, metadata:Array<Ast.AstMetadata>):Void {
 		var b = activeBuilder;
 		for (entry in metadata) {
-			var scoped = scopeMetadata(entry);
+			var scoped = declarationMetadata(entry);
 			if (scoped != null)
 				for (index in first...stmtStack.length) {
 					var inner = stmtStack[index];

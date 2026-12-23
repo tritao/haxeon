@@ -114,7 +114,21 @@ class LintCompilerServerMain {
 			'}',
 			''
 		]);
-		var sources = [for (name in ["Main", "Settings", "Locals", "Text"]) Path.join([app, 'src/app/$name.hx'])],
+		writeOwners(app, "", "", "");
+		write(app, "src/app/Handles.hx", [
+			'package app;',
+			'',
+			'function handles(owner:Owners.Owner):Void {',
+			'	final method = owner.method();',
+			'	final property = owner.property;',
+			'	trace(method != property);',
+			'}',
+			''
+		]);
+		var sources = [for (name in ["Main", "Settings", "Locals", "Text", "Owners", "Handles"]) Path.join([
+			app,
+			'src/app/$name.hx'
+		])],
 			files = [for (source in sources) {absolute: source, display: source.substr(app.length + 1)}],
 			check = [
 				"--target=hl",
@@ -218,6 +232,23 @@ class LintCompilerServerMain {
 		expectAnswer("a check after the fix", request(statePath, Compile(check)), 0);
 		agree("the session after the fix", statePath, check, files);
 
+		// The locals of one module follow `@:borrowed` on what another declares, whose text is otherwise the same.
+		for (marks in [
+			{method: "@:borrowed ", property: "", base: "", borrowed: ["method"]},
+			{method: "", property: "@:borrowed ", base: "", borrowed: ["property"]},
+			{method: "", property: "", base: "@:borrowed ", borrowed: ["method"]},
+			{method: "", property: "", base: "", borrowed: []}
+		]) {
+			writeOwners(app, marks.method, marks.property, marks.base);
+			var label = 'the session after an edit that marks ${marks.borrowed} @:borrowed';
+			expectAnswer(label, request(statePath, Compile(check)), 0);
+			agree(label, statePath, check, files);
+			var lines = lintThrough(statePath, check, "unclosed-disposable", files).lines.join("\n");
+			for (name in ["method", "property"])
+				expect((lines.indexOf('local "$name"') < 0) == (marks.borrowed.indexOf(name) >= 0),
+					'$label: got\n$lines');
+		}
+
 		// A file outside the session's program is not linted there, nor added to the check's session: the command lints it in a
 		// process of its own.
 		var outside = Path.join([base, "Outside.hx"]);
@@ -249,6 +280,30 @@ class LintCompilerServerMain {
 		expectAnswer("shutdown of the checked server", request(checkedPath, Shutdown), 0);
 		Sys.println("PASS: a compile server lints a project's files in its check's session, as the one-shot lint does");
 	}
+
+	/** The declarations `Handles` takes handles from, each with the metadata given. */
+	static function writeOwners(app:String, method:String, property:String, base:String):Void
+		write(app, "src/app/Owners.hx", [
+			'package app;',
+			'',
+			'class Lent implements std.Disposable {',
+			'	public function new() {}',
+			'	public function dispose():Void {}',
+			'}',
+			'',
+			'class Base {',
+			'	final lent = new Lent();',
+			'	public function new() {}',
+			'	${base}public function method():Lent return lent;',
+			'}',
+			'',
+			'class Owner extends Base {',
+			'	${property}public var property(get, never):Lent;',
+			'	function get_property():Lent return lent;',
+			'	${method}override public function method():Lent return lent;',
+			'}',
+			''
+		]);
 
 	/** Starts a compile server in this process that publishes its state at `statePath`, and waits for it. */
 	static function start(statePath:String):Void {

@@ -111,6 +111,34 @@ missing quantity
   `std.Disposable` values that are never disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`)
   and never escape (returned, stored in a field/array/map/object/enum, passed as an argument, aliased, thrown, or
   captured). Borrowed locals such as `var s = this.session;` are not flagged.
+
+  A method or property that returns a handle its caller must not dispose of says so with `@:borrowed`, which takes no
+  arguments. On a base class or an interface it also covers the overrides and implementations. A single local can be
+  marked instead, where the callee cannot be:
+
+  ```haxe
+  class Document implements Disposable {
+  	// ...
+  	@:borrowed public var root(get, never):Null<Feature>;
+  	// ...
+  	@:borrowed public function feature(id:String):Null<Feature>
+  		return features[id];
+  	// ...
+  }
+
+  function main():Void {
+  	final document = Document();
+  	defer document.dispose();
+  	final feature = document.feature("base"); // the document disposes of it
+  	final root = document.root;
+  	@:borrowed final active = document.activeFeature();
+  	// ...
+  }
+  ```
+
+  A cast or downcast of a borrowed handle is borrowed too. Handing on a disposable field of a local (`return part.shape;`,
+  `Result(part.shape)`) hands on what the local owns, so `part` is not flagged. If the field is `@:borrowed`, `part`
+  still has to be disposed.
 - **`mutex-defer-release`**: type-aware rule that reports zero-argument `<receiver>.acquire()` calls on
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers

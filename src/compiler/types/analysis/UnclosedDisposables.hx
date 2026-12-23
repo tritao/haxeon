@@ -1,6 +1,11 @@
 package compiler.types.analysis;
 
+import compiler.core.QualifiedName;
 import compiler.core.StdlibNames;
+import compiler.semantic.GeneratedNames;
+import compiler.syntax.Ast.AstField;
+import compiler.syntax.Ast.AstType;
+import compiler.syntax.AstPredicates;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -10,6 +15,7 @@ import compiler.types.TypedBody.TypedBodyCapture;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.typing.MissingMember;
+import compiler.types.typing.TypingContext;
 import compiler.types.typing.TypingSession;
 
 /**
@@ -20,22 +26,34 @@ import compiler.types.typing.TypingSession;
  *
  * `haxeon lint --only unclosed-disposable` reports these conservatively so ownership transfer, returns, field storage,
  * borrowed locals (`var s = this.session;`), and deferred cleanup never produce false positives.
+ *
+ * A call is taken to give its caller what it returns, unless the method, or the property it reads, is marked `@:borrowed`, there
+ * or where a base class or an interface declares it. A cast or downcast is the same handle as its operand: a borrowed one stays
+ * borrowed. A local holding a downcast of another local, or a disposable read from a field of one, is a view of it: disposing of
+ * the view, or letting it escape, settles its owner too, as passing `owner.field` on directly does.
  */
 class UnclosedDisposables {
 	static final DISPOSABLE_ID = DeclarationId.of(StdlibNames.DISPOSABLE);
 
+	/** The names of the temporaries `Std.downcast` holds its operand in (`BuiltinFunctionCalls`). */
+	static inline final DOWNCAST_TEMPORARY = "$downcast:";
+
 	/** Scans `body` (already monomorph-settled) and appends any unclosed disposable locals to `out`. */
-	public static function inBody(session:TypingSession, body:TypedBody, unit:String,
+	public static function inBody(session:TypingSession, body:TypedBody, context:TypingContext,
 			out:Array<UnclosedDisposable>):Void {
 		if (!holdsFreshObject(body) || !session.declarations.interfaces.exists(StdlibNames.DISPOSABLE))
 			return;
 		var candidates:Array<{
 			localText:String,
 			sourceName:String,
+			initializer:TypedExprId,
 			typeName:String,
 			span:compiler.core.Source.SourceSpan
 		}> = [];
 		var safeLocal:Map<String, Bool> = [], safeCaptured:Map<String, Bool> = [];
+		var disposableType = TInstance(NominalKind.Interface, DISPOSABLE_ID, []);
+		// Each local that is a view of another, with that one.
+		var views:Array<{view:String, owner:String}> = [];
 		var markEscaped:TypedExprId->Void = _ -> {};
 		var markEscapedExcept:(TypedExprId, Null<String>, Null<String>) -> Void = (_, _, _) -> {};
 
@@ -44,8 +62,37 @@ class UnclosedDisposables {
 				|| StringTools.endsWith(method, ".dispose")
 				|| StringTools.endsWith(method, ".close");
 
+		// The local `rawId` is a view of: a downcast of it, or a disposable read from a member of it that is not `@:borrowed`.
+		function viewedLocal(rawId:TypedExprId):Null<String> {
+			var id = unwrap(body, rawId), viewed = false, members:Array<TypedExprId> = [];
+			while (id != TypedExprId.NONE) {
+				var operand = downcastOperand(body, id);
+				if (operand == TypedExprId.NONE)
+					switch body.exprKindAt(id) {
+						case KLocal:
+							var text = body.locals[body.exprArg0At(id)].text;
+							return viewed && text != "this"
+								&& !Lambda.exists(members, member -> isBorrowed(session, body, member)) ? text : null;
+						case KField | KMethodCall if (body.exprKindAt(id) == KField || isGetterCall(body, id)):
+							if (members.length == 0
+								&& disposableElement(session, body.types[body.exprTypeAt(id)], disposableType) == null)
+								return null;
+							members.push(id);
+							operand = body.exprArg0At(id);
+						default:
+							return null;
+					}
+				viewed = true;
+				id = unwrap(body, operand);
+			}
+			return null;
+		}
+
 		function markReceiverDisposed(rawId:TypedExprId):Void {
-			var id = unwrap(body, rawId);
+			var owner = viewedLocal(rawId);
+			if (owner != null)
+				safeLocal.set(owner, true);
+			var id = unwrapView(body, rawId);
 			switch body.exprKindAt(id) {
 				case KLocal:
 					safeLocal.set(body.locals[body.exprArg0At(id)].text, true);
@@ -58,7 +105,17 @@ class UnclosedDisposables {
 		markEscapedExcept = (rawId:TypedExprId, ignoreLocal:Null<String>, ignoreCaptured:Null<String>) -> {
 			if (rawId == TypedExprId.NONE)
 				return;
-			var id = unwrap(body, rawId, false);
+			var owner = viewedLocal(rawId);
+			if (owner != null) {
+				if (owner != ignoreLocal)
+					safeLocal.set(owner, true);
+				return;
+			}
+			var id = unwrap(body, rawId, false), operand = downcastOperand(body, id);
+			if (operand != TypedExprId.NONE) {
+				markEscapedExcept(operand, ignoreLocal, ignoreCaptured);
+				return;
+			}
 			switch body.exprKindAt(id) {
 				case KLocal:
 					var text = body.locals[body.exprArg0At(id)].text;
@@ -123,25 +180,31 @@ class UnclosedDisposables {
 
 		markEscaped = (id:TypedExprId) -> markEscapedExcept(id, null, null);
 
-		var disposableType = TInstance(NominalKind.Interface, DISPOSABLE_ID, []);
-
 		body.walk(stmtId -> {
 			switch body.stmtKindAt(stmtId) {
 				case SVar:
 					var local = body.locals[body.stmtArg0At(stmtId)];
 					var initId:TypedExprId = body.stmtArg1At(stmtId);
-					markEscapedExcept(initId, local.text, null);
+					// The downcast around this temporary says what becomes of its operand.
+					if (StringTools.startsWith(local.text, DOWNCAST_TEMPORARY))
+						return;
+					var owner = viewedLocal(initId);
+					if (owner == null)
+						markEscapedExcept(initId, local.text, null);
+					else
+						views.push({view: local.text, owner: owner});
 					var sourceName = local.sourceName;
 					var span = body.decodeStmtSpan(stmtId);
 					if (sourceName == null || sourceName == "_" || StringTools.startsWith(sourceName, "__")
 						|| StringTools.startsWith(sourceName, "$") || span.generatedReason != null
-						|| (span.start == 0 && span.end == 0))
+						|| (span.start == 0 && span.end == 0) || context.isBorrowedLocal(span.start))
 						return;
 					var elementType = disposableElement(session, body.types[body.exprTypeAt(initId)], disposableType);
 					if (elementType != null && isFreshOwned(body, initId))
 						candidates.push({
 							localText: local.text,
 							sourceName: sourceName,
+							initializer: initId,
 							typeName: MissingMember.haxeType(elementType),
 							span: span
 						});
@@ -180,7 +243,8 @@ class UnclosedDisposables {
 						for (i in 0...count)
 							markEscaped(body.poolAt(start + i));
 					}
-				case KCall | KCNativeCall | KSuperCall | KClosureCall:
+				case KCall | KCNativeCall | KSuperCall
+					| KClosureCall if (downcastOperand(body, exprId) == TypedExprId.NONE):
 					var start = body.exprArg1At(exprId), count = body.exprAuxAt(exprId);
 					for (i in 0...count)
 						markEscaped(body.poolAt(start + i));
@@ -233,14 +297,25 @@ class UnclosedDisposables {
 			}
 		});
 
+		var settled = false;
+		while (!settled) {
+			settled = true;
+			for (link in views)
+				if (safeLocal.exists(link.view) && !safeLocal.exists(link.owner)) {
+					safeLocal.set(link.owner, true);
+					settled = false;
+				}
+		}
 		for (candidate in candidates) {
-			if (safeLocal.exists(candidate.localText) || safeCaptured.exists(candidate.sourceName))
+			// The callee is asked last: a base class or an interface may have to be loaded to say whether it is marked.
+			if (safeLocal.exists(candidate.localText) || safeCaptured.exists(candidate.sourceName)
+				|| isBorrowed(session, body, unwrapView(body, candidate.initializer)))
 				continue;
 			out.push({
 				span: candidate.span,
 				name: candidate.sourceName,
 				typeName: candidate.typeName,
-				unit: unit
+				unit: context.name
 			});
 		}
 	}
@@ -309,12 +384,123 @@ class UnclosedDisposables {
 		return id;
 	}
 
+	/** `unwrap`, and through downcasts too: the expression that gave the handle `rawId` is. */
+	static function unwrapView(body:TypedBody, rawId:TypedExprId):TypedExprId {
+		var id = unwrap(body, rawId), operand = downcastOperand(body, id);
+		while (operand != TypedExprId.NONE) {
+			id = unwrap(body, operand);
+			operand = downcastOperand(body, id);
+		}
+		return id;
+	}
+
+	/** What `Std.downcast`, `Class.downcast` or `TypeValue.downcast` is given, when `id` is a call of one, else `NONE`. */
+	static function downcastOperand(body:TypedBody, id:TypedExprId):TypedExprId {
+		if (id == TypedExprId.NONE)
+			return TypedExprId.NONE;
+		switch body.exprKindAt(id) {
+			case KBlockExpression if (body.exprArg1At(id) == 1):
+				var stmtId:TypedStmtId = body.poolAt(body.exprArg0At(id));
+				if (body.stmtKindAt(stmtId) == SVar
+					&& StringTools.startsWith(body.locals[body.stmtArg0At(stmtId)].text, DOWNCAST_TEMPORARY))
+					return body.stmtArg1At(stmtId);
+			case KCall if (body.exprAuxAt(id) > 0):
+				var name = body.strings[body.exprArg0At(id)];
+				if (name.indexOf(".downcast") >= 0) {
+					var origin = GeneratedNames.specializationOrigin(name);
+					if (origin == StdlibNames.CLASS + ".downcast" || origin == StdlibNames.TYPE_VALUE + ".downcast")
+						return body.poolAt(body.exprArg1At(id) + body.exprAuxAt(id) - 1);
+				}
+			default:
+		}
+		return TypedExprId.NONE;
+	}
+
+	/** Whether the method call `id` reads a property. */
+	static function isGetterCall(body:TypedBody, id:TypedExprId):Bool {
+		var meta = body.exprAuxAt(id);
+		return (meta < 0 || body.poolAt(meta + 1) == 0)
+			&& propertyOf(QualifiedName.last(body.strings[body.exprArg1At(id)])) != null;
+	}
+
+	/** The property or interface variable the accessor `method` reads (`get_x`, or `$get_x`), or null when it is not one. */
+	static function propertyOf(method:String):Null<String> {
+		var name = StringTools.startsWith(method, "$") ? method.substr(1) : method;
+		return StringTools.startsWith(name, "get_") ? name.substr("get_".length) : null;
+	}
+
+	/** Whether `id`, a call or a field read, gives a handle its declaration marks `@:borrowed`. */
+	static function isBorrowed(session:TypingSession, body:TypedBody, id:TypedExprId):Bool {
+		if (id == TypedExprId.NONE)
+			return false;
+		return switch body.exprKindAt(id) {
+			case KCall | KCNativeCall: isBorrowedMethod(session, body.strings[body.exprArg0At(id)]);
+			case KMethodCall: isBorrowedMethod(session, body.strings[body.exprArg1At(id)]);
+			case KField:
+				var owner = objectType(body.types[body.exprTypeAt(body.exprArg0At(id))]);
+				switch owner {
+					case TInstance(_, name, _): isBorrowedMember(session,
+						GeneratedNames.ownerSpecializationDeclaration(name.name)
+						?? name.name, null, body.strings[body.exprArg1At(id)], []);
+					default: false;
+				}
+			default: false;
+		};
+	}
+
+	static function isBorrowedMethod(session:TypingSession, called:String):Bool {
+		var name = GeneratedNames.specializationOrigin(called),
+			owner = QualifiedName.parent(name),
+			method = QualifiedName.last(name);
+		return owner == null ? AstPredicates.marksBorrowed(session.signatureOf(name)?.metadata)
+			: isBorrowedMember(session, owner, method, propertyOf(method), []);
+	}
+
+	/** Whether `owner`, or a type it extends or implements, marks its method `method` or its field `property`. */
+	static function isBorrowedMember(session:TypingSession, owner:String, method:Null<String>, property:Null<String>,
+			visited:Array<String>):Bool {
+		if (visited.indexOf(owner) >= 0)
+			return false;
+		visited.push(owner);
+		if (method != null && AstPredicates.marksBorrowed(session.signatureOf(owner + "." + method)?.metadata))
+			return true;
+		function marksField(fields:Array<AstField>):Bool
+			return property != null
+				&& Lambda.exists(fields,
+				field -> field.name == property && AstPredicates.marksBorrowed(field.metadata));
+		var bases:Array<AstType> = [];
+		var classDecl = session.classDecls.get(owner);
+		if (classDecl != null) {
+			if (marksField(classDecl.fields))
+				return true;
+			bases = classDecl.interfaces;
+			if (classDecl.base != null)
+				bases = [classDecl.base].concat(bases);
+		} else {
+			var interfaceDecl = session.interfaceDecls.get(owner);
+			if (interfaceDecl != null) {
+				if (marksField(interfaceDecl.fields))
+					return true;
+				bases = interfaceDecl.bases;
+			} else
+				return marksField(session.declarations.abstracts.get(owner)?.fields ?? []);
+		}
+		for (base in bases)
+			switch base {
+				case NamedType(name) | AppliedType(name, _):
+					if (isBorrowedMember(session, name, method, property, visited))
+						return true;
+				default:
+			}
+		return false;
+	}
+
 	/**
 	 * Whether `rawId` creates/returns a fresh owned value (constructor or call) rather than borrowing an existing
 	 * parameter, local, field, static field, or element.
 	 */
 	static function isFreshOwned(body:TypedBody, rawId:TypedExprId):Bool {
-		var id = unwrap(body, rawId);
+		var id = unwrapView(body, rawId);
 		if (id == TypedExprId.NONE)
 			return false;
 		return switch body.exprKindAt(id) {

@@ -585,7 +585,7 @@ class BodyTyper implements BodyTyping {
 				session.warn);
 		if (specializedName == null && !partial && compactBody != null && context.generatedDepth == 0) {
 			var lintFacts = session.output.records.lintFacts();
-			compiler.types.analysis.UnclosedDisposables.inBody(session, compactBody, context.name,
+			compiler.types.analysis.UnclosedDisposables.inBody(session, compactBody, context,
 				lintFacts.unclosedDisposables);
 			compiler.types.analysis.MutexDeferReleases.inBody(session, compactBody, context.name,
 				lintFacts.mutexDeferReleases, physicalOwner ?? owner, fn.name, isStatic);
@@ -1783,6 +1783,8 @@ class BodyTyper implements BodyTyping {
 						return;
 					}
 				}
+				if (meta == Borrowed)
+					session.currentContext.recordBorrowedLocal(body.stmtSpanAt(innerId).start);
 				session.currentContext.scopeMetadata(meta, 1);
 				try {
 					typeColumnarStatement(body, innerId, scope, result);

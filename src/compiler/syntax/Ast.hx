@@ -450,6 +450,9 @@ enum ScopeMetadata {
 	/** `@:nullSafety(Off)`: the null-safety checker does not check it. */
 	NullSafetyOff;
 
+	/** `@:borrowed` on a local declaration: another owner disposes of what it holds (`UnclosedDisposables`). */
+	Borrowed;
+
 	/**
 	 * Generated, never parsed: the `if (value == null)` statement or conditional it marks keeps its null branch only when
 	 * `value`'s type can hold null, and is otherwise its other branch alone (`StructurePatterns.keepsNullBranch`).

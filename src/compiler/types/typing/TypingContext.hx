@@ -86,6 +86,22 @@ class TypingContext {
 		table.set(declaration, true);
 	}
 
+	/** Where the body's `@:borrowed` local declarations start, by offset in its file. */
+	var borrowedLocals:Null<Map<Int, Bool>> = null;
+
+	public function recordBorrowedLocal(start:Int):Void {
+		var table = borrowedLocals;
+		if (table == null)
+			borrowedLocals = table = [];
+		table.set(start, true);
+	}
+
+	/** Whether the local declaration that starts at `start` is marked `@:borrowed`. */
+	public function isBorrowedLocal(start:Int):Bool {
+		var table = borrowedLocals;
+		return table != null && table.exists(start);
+	}
+
 	/** The function's root lexical scope and resolved receiver, when it has one. */
 	public var scope:Null<Scope>;
 
@@ -213,7 +229,7 @@ class TypingContext {
 				nullSafetyOffDepth += delta;
 			case Generated:
 				generatedDepth += delta;
-			case NullableOnly:
+			case NullableOnly, Borrowed:
 		}
 
 	/** How many `Generated` scopes (code the compiler wrote, `ScopeMetadata.Generated`) the expression being typed is in. */

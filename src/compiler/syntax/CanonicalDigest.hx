@@ -794,6 +794,8 @@ class CanonicalDigest {
 				digest.int(2);
 			case Generated:
 				digest.int(3);
+			case Borrowed:
+				digest.int(4);
 		}
 
 	function nativeLayoutQueryKind(node:NativeLayoutQueryKind):Void
