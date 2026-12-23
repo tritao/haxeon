@@ -117,6 +117,37 @@ class MethodCallInvalidationMain {
 		}
 	}
 
+	/**
+	 * A unit that keeps an instance in a variable copies it if it is a value (`ValueCopy`), so it reads whether the class is one;
+	 * what the members are it reads of a value alone.
+	 */
+	static function checkHeldInstances():Void {
+		var compiler = new Compiler("stdlib"),
+			main = "class Main { static function keep(p:Pair):Int { var held = p; return held.a; }"
+				+ " static function main():Int return keep(new Pair(2)); }";
+		compiler.update("Main.hx", main);
+		function edit(label:String, kind:String, extra:String, retypes:Bool):Void {
+			var pair = kind + " Pair { public final a:Int; " + extra + " public function new(a:Int) { this.a = a; } }";
+			compiler.update("Pair.hx", pair);
+			var warm = compiler.compile("Main", null, false),
+				found = warm.retyped.contains("Main.keep");
+			if (found != retypes)
+				throw '$label ${found ? "retyped" : "did not retype"} the unit that holds the instance: ${warm.retyped}';
+			var fresh = new Compiler("stdlib");
+			fresh.update("Pair.hx", pair);
+			fresh.update("Main.hx", main);
+			if (warm.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw '$label: the warm module differs from a fresh one';
+		}
+		edit("the first build", "class", "", true);
+		edit("a method of a class", "class", "public function two():Int return 2;", false);
+		edit("a field of a class", "class", "public var b:Int = 1;", false);
+		edit("a class made a struct", "struct", "public final b:Int = 1;", true);
+		edit("a field of a struct", "struct", "public final b:Int = 1; public final c:Int = 2;", true);
+		edit("a struct made a class", "class", "", true);
+	}
+
 	static function checkMovedGenericMethod():Void {
 		var compiler = new Compiler("stdlib");
 		function update(extra:String, expression:String):Void
@@ -151,6 +182,7 @@ class MethodCallInvalidationMain {
 		checkMovedGenericMethod();
 		checkGenericFields();
 		checkGenericMethods();
+		checkHeldInstances();
 		checkMemberReads();
 		check("local",
 			"class Main { static function main():Int { var gate = new Gate(); return gate.worst() > 0.5 ? 0 : 1; } }",

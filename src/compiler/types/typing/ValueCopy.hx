@@ -48,7 +48,8 @@ class ValueCopy {
 			default:
 				return null;
 		}
-		var declaration = session.declarations.classes.get(name);
+		// Whether it is a value is told by its header: a unit that holds an instance of any other class reads none of its members.
+		var classes = session.declarations.classes, declaration = classes.header(name);
 		if (declaration == null
 			|| (declaration.isStruct != true && !hasMetadata(declaration, "value"))
 			|| hasMetadata(declaration, "repr")
@@ -60,7 +61,7 @@ class ValueCopy {
 		// copies may share it.
 		var generic = declaration.typeParameters.length > 0;
 		var fields:Array<{name:String, type:CompilerType, nested:Null<ValueCopyLayout>}> = [];
-		for (field in declaration.fields) {
+		for (field in classes.required(name).fields) {
 			if (field.isStatic || !hasStorage(field))
 				continue;
 			var fieldType = generic ? session.representation.resolveField(type, field.name,
