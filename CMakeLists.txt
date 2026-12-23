@@ -5,6 +5,7 @@ project(haxeon_native LANGUAGES C CXX)
 # The sampling profiler walks native stacks along frame pointers; the runtime and the other native targets keep them,
 # as the native packages Haxeon builds do.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/haxeon-frame-pointers.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/haxeon-glob.cmake")
 
 # Keep the CRT choice explicit for every MSVC-compatible compiler. This makes
 # the Release and Debug presets use the matching dynamic CRT (/MD and /MDd)
@@ -275,7 +276,7 @@ registry = \"${HAXEON_SDK_DIR}/registry\"
 # The SDK's haxeon registry (docs/design/SDK_LAYOUT.md). A checkout's is this index: each package in packages/ at Haxeon's version,
 # resolved live from its directory (`path`), so an edit to a package shows on the next build; a release publishes the same
 # packages into its own (`haxeon dev package`). A package whose manifest says `publish = false` is in neither.
-file(GLOB _registry_manifests CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/packages/*/haxeon.toml")
+haxeon_glob(_registry_manifests "${CMAKE_SOURCE_DIR}/packages/*/haxeon.toml")
 set(_registry_index "{\"version\": 1, \"packages\": {}}")
 foreach(_registry_manifest IN LISTS _registry_manifests)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_registry_manifest}")
@@ -396,9 +397,9 @@ list(APPEND HAXEON_PROGRAMS haxeon)
 # The CLI's bytecode, a release build (ToolArtifacts.BUILD_MODE) rebuilt when a source of the compiler's class paths, the
 # standard library, the checked-in compiler or the VM changes. The compiler writes files of its own beside the output;
 # only the bytecode is published.
-file(GLOB_RECURSE _haxeon_cli_sources CONFIGURE_DEPENDS
+haxeon_glob(_haxeon_cli_sources RECURSE
   "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx" "${CMAKE_SOURCE_DIR}/stdlib/*.hx")
-file(GLOB_RECURSE _haxeon_cli_compat_sources CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/stdlib/compat/*.hx")
+haxeon_glob(_haxeon_cli_compat_sources RECURSE "${CMAKE_SOURCE_DIR}/stdlib/compat/*.hx")
 list(SORT _haxeon_cli_compat_sources)
 list(JOIN _haxeon_cli_compat_sources "\n" _haxeon_cli_compat_text)
 set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sources.txt")
@@ -443,14 +444,14 @@ if(HAXEON_PREBUILT_WORKER)
   # to the checkout, in byte order.
   set(_haxeon_worker_source_list)
   foreach(_root IN ITEMS src stdlib lib/portable)
-    file(GLOB_RECURSE _root_sources CONFIGURE_DEPENDS RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/${_root}/*.hx")
+    haxeon_glob(_root_sources RECURSE RELATIVE "${CMAKE_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/${_root}/*.hx")
     list(APPEND _haxeon_worker_source_list ${_root_sources})
   endforeach()
   list(SORT _haxeon_worker_source_list)
   list(JOIN _haxeon_worker_source_list "\n" _haxeon_worker_source_text)
   set(_haxeon_worker_sources_file "${CMAKE_BINARY_DIR}/haxeon-worker-sources.txt")
   file(CONFIGURE OUTPUT "${_haxeon_worker_sources_file}" CONTENT "${_haxeon_worker_source_text}\n")
-  file(GLOB_RECURSE _haxeon_worker_inputs CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
+  haxeon_glob(_haxeon_worker_inputs RECURSE "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
     "${CMAKE_SOURCE_DIR}/lib/portable/*")
   set(HAXEON_PREBUILT_WORKER_FILE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")
   set(_worker_dir "${CMAKE_BINARY_DIR}/compiler-server")

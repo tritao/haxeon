@@ -5,16 +5,25 @@
 set -euo pipefail
 
 root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-hashlink_dir=$("$root_dir/scripts/hashlink-path.sh")
-build_dir=$("$root_dir/scripts/hashlink-path.sh" --build-dir)
+# The paths scripts/hashlink-path.sh prints, without starting it for each.
+hashlink_dir=$root_dir/out/sdk/bin
+case $OSTYPE in
+msys* | cygwin*) build_dir=$root_dir/out/cmake/windows-msvc ;;
+*) build_dir=$root_dir/out/cmake/release ;;
+esac
 
 if [[ ${HAXEON_NATIVE_READY:-0} != 1 ]]; then
 	if [[ ! -f $build_dir/CMakeCache.txt ]]; then
 		echo "No native build in $build_dir; run scripts/bootstrap-tools.sh and scripts/build-native.sh first" >&2
 		exit 1
 	fi
+	# Ninja, run as `cmake --build` runs it, without starting CMake to find out which: most commands have nothing to build.
+	ninja=ninja
+	if [[ $(<"$build_dir/CMakeCache.txt") =~ CMAKE_MAKE_PROGRAM:[A-Z]+=([^$'\r\n']+) ]]; then
+		ninja=${BASH_REMATCH[1]}
+	fi
 	# Diagnostics go to stderr only on failure: callers capture stdout (`$(scripts/haxeon dev tool-path ...)`).
-	if ! log=$(cmake --build "$build_dir" --target haxeon-command 2>&1); then
+	if ! log=$("$ninja" -C "$build_dir" haxeon-command 2>&1); then
 		printf '%s\n' "$log" >&2
 		exit 1
 	fi
