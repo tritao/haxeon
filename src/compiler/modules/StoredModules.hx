@@ -431,6 +431,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			return null;
 		// The module's static extension key, which `restore` reads.
 		input.text();
+		input.enterSection();
 		var outline = ModuleOutline.read(input);
 		return outline == null ? null : new StoredOutline(outline, StoredParse.read(input));
 	}
@@ -519,7 +520,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			if (contentHash == module.source.contentHash() && secondContentHash == module.source.secondContentHash()
 				&& length == module.source.bytes.length)
 				try {
-					var read = readModule(input, fileOf, staticExtensionKey);
+					var read = readModule(input, fileOf, staticExtensionKey, module.outline);
 					// The units also read the files `@:embed` read, which the source hash does not cover.
 					if (!read.parse.embeddedChanged())
 						stored = read;
@@ -529,7 +530,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					// records read. Specializations additionally validate their declaration span. Facts still govern reuse.
 					var helpers:Array<RestoredUnit> = [];
 					try {
-						ModuleOutline.read(input);
+						input.skipSection(); // the outline
 						StoredParse.read(input);
 						input.text(); // canonical scope
 						readUnits(input, new ModuleRecordReader(input, fileOf), helpers, true);
@@ -637,7 +638,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		output.scalar(state.source.secondContentHash());
 		output.count(state.source.bytes.length);
 		output.text(state.staticExtensionKey());
+		// In a section of its own: the module graph reads it, and what restores the module then steps over it.
+		var outlineStart = output.beginSection();
 		ModuleOutline.write(output, state.outline);
+		output.endSection(outlineStart);
 		StoredParse.write(output, state);
 		output.text(state.canonicalScope());
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
@@ -867,10 +871,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
+	/** The module's record; `outline` when the build already has it, else read from the record. */
 	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
-			staticExtensionKey:String):RestoredModule {
+			staticExtensionKey:String, outline:Null<ModuleOutline>):RestoredModule {
+		if (outline != null)
+			input.skipSection();
+		else {
+			input.enterSection();
+			outline = ModuleOutline.read(input);
+		}
 		var reader = new ModuleRecordReader(input, fileOf),
-			outline = ModuleOutline.read(input),
 			parse = StoredParse.read(input),
 			canonicalScope = input.text();
 		var units:Array<RestoredUnit> = [];
