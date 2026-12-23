@@ -1466,7 +1466,8 @@ private struct TreeViewRow implements Component implements Equatable {
 				node.add(guideNode);
 			}
 
-			var disclosure:View = entry.hasChildren ? TreeDisclosure(entry.expanded,
+			var disclosure:View = entry.hasChildren ? TreeDisclosure(label,
+				entry.expanded,
 				entry.extent,
 				onToggle) : Spacer(LayoutAxis.fixed(compactLeafIndent ? 0.0 : 20.0),
 				LayoutAxis.fixed(entry.extent));
@@ -1483,7 +1484,7 @@ private struct TreeDisclosure implements View implements Equatable {
 
 	final onToggle:Handler<Void->Void>;
 
-	public function new(final expanded:Bool, final rowHeight:Float, escaping onToggle:Void->Void) {
+	public function new(final label:String, final expanded:Bool, final rowHeight:Float, escaping onToggle:Void->Void) {
 		this.onToggle = Handler(onToggle);
 	}
 
@@ -1500,7 +1501,7 @@ private struct TreeDisclosure implements View implements Equatable {
 			};
 			var node = context.createNode(context.rootId("disclosure"), LayoutVisualKind.Box, style);
 			node.focusable = true;
-			node.semantics = Semantics(AccessibilityRole.Button, expanded ? "Collapse" : "Expand",
+			node.semantics = Semantics(AccessibilityRole.Button, (expanded ? "Collapse " : "Expand ") + label,
 				actions: AccessibilityAction.Activate);
 			var activate = (event:UiEvent) -> {
 				onToggle.call();
