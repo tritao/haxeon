@@ -244,23 +244,22 @@ class SyntaxAnnotator {
 		if (startsObjectInitializer(tokens, syntaxIndexes, position)
 			|| startsRecordUpdate(tokens, syntaxIndexes, position))
 			return false;
+		// No block starts with `name:`, so a brace before one opens an object literal wherever it stands, as Haxe decides it: a case's
+		// value (`case A: {x: 1}`, also after other statements), a lambda's (`x -> {y: x}`), an enum case's (`Pair {components: 2};`).
+		if (startsObjectLiteral(tokens, syntaxIndexes, position))
+			return false;
 		var previous = previousKind(tokens, syntaxIndexes, position);
 		if (previous == null || previous == TokenKind.Try || previous == TokenKind.Catch
 			|| previous == TokenKind.Final)
 			return true;
-		// `case A: {` opens the arm's block, `x -> {` a lambda's body and `if (c) {` or `else {` a branch, unless the brace starts
-		// an object literal (`case A: {x: 1}`, `x -> {y: x}`, `else {x: 1}`), as Haxe decides it: no block starts with `name:`.
-		// After a conditional's `?` the brace is likewise an object literal (`c ? {a: 1} : b`) or a block expression.
-		if ((previous == TokenKind.Colon && endsCaseHeader(tokens, syntaxIndexes, position - 1)
+		// `case A: {` opens the arm's block, `x -> {` a lambda's body, `if (c) {` or `else {` a branch, and a brace after a conditional's
+		// `?` a block expression.
+		if (previous == TokenKind.Colon && endsCaseHeader(tokens, syntaxIndexes, position - 1)
 			|| previous == TokenKind.Arrow
 			|| previous == TokenKind.Question
 			|| previous == TokenKind.RightParen
 			|| previous == TokenKind.Else)
-			&& !startsObjectLiteral(tokens, syntaxIndexes, position))
 			return true;
-		// So is a brace after a name that starts with `name:`: an enum case's constant values (`Pair {components: 2};`).
-		if (previous == TokenKind.Identifier && startsObjectLiteral(tokens, syntaxIndexes, position))
-			return false;
 		// A brace after `case` or between a case's alternatives is a structure pattern (`case {x: 0} | {y: 1}:`), never a block.
 		return switch previous {
 			case TokenKind.Assign, TokenKind.Colon, TokenKind.Comma, TokenKind.LeftParen, TokenKind.LeftBracket,
