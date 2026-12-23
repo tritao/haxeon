@@ -544,7 +544,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			claimedHelpers.set(SymbolTable.intern(view), true);
 			claimedHelpers.set(SymbolTable.intern(unboxName), true);
 			{
-				request:request, box:box, view:view
+				request: request, box: box, view: view
 			};
 		}];
 		for (helpers in named) {

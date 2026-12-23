@@ -199,10 +199,10 @@ class WasmLayout {
 				if (native == null)
 					throw new InternalError('Flat Wasm object "${object.name}" is missing native field layout "${field.name}"');
 				{
-					name:field.name,
-						offset:FLAT_HEADER_SIZE + native.offset,
-						type:IrTypeTools.valueType(field.type),
-						nativeLayout:native
+					name: field.name,
+					offset: FLAT_HEADER_SIZE + native.offset,
+					type: IrTypeTools.valueType(field.type),
+					nativeLayout: native
 				};
 			}];
 			var result:WasmObjectLayout = {

@@ -500,8 +500,8 @@ class GenericInstantiation {
 				var ownerParameters = ownerTypeParameters(owner),
 					own = BodyTyper.ownSubstitutions(owner ?? key, ownerParameters, key, fn);
 				{
-					substitutions:own,
-						receiver:receiver ? ownReceiver(requiredString(owner), ownerParameters, own) : null
+					substitutions: own,
+					receiver: receiver ? ownReceiver(requiredString(owner), ownerParameters, own) : null
 				};
 			}));
 	}

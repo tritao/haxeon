@@ -214,7 +214,7 @@ class CompilerSession {
 						projections.push(full);
 				}
 				{
-					interfaces:interfaces, projections:projections
+					interfaces: interfaces, projections: projections
 				};
 			case _:
 				{interfaces: [], projections: []};

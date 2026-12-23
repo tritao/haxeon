@@ -46,28 +46,30 @@ class StaticInitOrderMain {
 		live.dispose();
 		// A class runs after the classes its static initialization reaches, as in Haxe (StaticInitializationOrder); within a
 		// class, initializers run in declaration order. tests/differential/static-init-order*.hx check the order against Haxe.
-		var forward = ["a class declared later" => {
-			source:"class A { public static final X:Int = B.X; } class B { public static final X:Int = 7; } function main():Int { return A.X; }",
-				expected:7
-		},
+		var forward = [
+			"a class declared later" => {
+				source: "class A { public static final X:Int = B.X; } class B { public static final X:Int = 7; } function main():Int { return A.X; }",
+				expected: 7
+			},
 			"a field declared later in the same class reads its default" => {
-			source:"class A { public static final X:Int = Y; public static final Y:Int = 7; } function main():Int { return A.X; }",
-				expected:0
-		},
+				source: "class A { public static final X:Int = Y; public static final Y:Int = 7; } function main():Int { return A.X; }",
+				expected: 0
+			},
 			"a static read behind a call" => {
-			source:"class A { public static final X:Int = B.get(); } class B { static final V:Int = 7; public static function get():Int return V; } "
-				+ "function main():Int { return A.X; }",
-				expected:7
-		},
+				source: "class A { public static final X:Int = B.get(); } class B { static final V:Int = 7; public static function get():Int return V; } "
+					+ "function main():Int { return A.X; }",
+				expected: 7
+			},
 			"a static read behind an instance method is not followed" => {
-			source:"class A { public static final X:Int = new B().get(); } class B { public function new() {} public function get():Int return C.V; } "
-				+ "class C { public static final V:Int = 7; } function main():Int { return A.X; }",
-				expected:0
-		},
+				source: "class A { public static final X:Int = new B().get(); } class B { public function new() {} public function get():Int return C.V; } "
+					+ "class C { public static final V:Int = 7; } function main():Int { return A.X; }",
+				expected: 0
+			},
 			"a cycle runs in the order the walk found" => {
-			source:"class A { public static final X:Int = B.X + 7; } class B { public static final X:Int = A.X + 1; } function main():Int return A.X * 100 + B.X;",
-				expected:801
-		}];
+				source: "class A { public static final X:Int = B.X + 7; } class B { public static final X:Int = A.X + 1; } function main():Int return A.X * 100 + B.X;",
+				expected: 801
+			}
+		];
 		for (description => test in forward) {
 			compiler = new Compiler("stdlib");
 			compiler.update("Main.hx", test.source);

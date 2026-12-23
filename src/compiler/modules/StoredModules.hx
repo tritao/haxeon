@@ -941,15 +941,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						optional = input.flag(),
 						isFinal = input.flag();
 					{
-						name:fieldName,
-							type:type,
-							optional:optional,
-							isFinal:isFinal,
-							readOnly:input.flag() ? true : null
+						name: fieldName,
+						type: type,
+						optional: optional,
+						isFinal: isFinal,
+						readOnly: input.flag() ? true : null
 					};
 				}];
 				{
-					name:structureName, fields:fields
+					name: structureName, fields: fields
 				};
 			}]];
 			structures = new ModuleStructures(structureUnits, types);

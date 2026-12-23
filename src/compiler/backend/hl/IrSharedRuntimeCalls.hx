@@ -221,7 +221,7 @@ class SharedCalls {
 		var calls:Array<SharedCall> = [for (_ in 0...count) {
 			var name = input.text();
 			{
-				name:name, signature:compiler.ir.IrTypeIds.id(table.typeAt(input.int()))
+				name: name, signature: compiler.ir.IrTypeIds.id(table.typeAt(input.int()))
 			};
 		}];
 		return new SharedCalls(number < 0 ? null : table.loadedAt(number), calls);

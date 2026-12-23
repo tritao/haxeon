@@ -217,29 +217,29 @@ class IrBodyLowering {
 						&& gen.isNullableValueType(innerType)):
 						var local = body.locals[body.exprArg0At(inner)];
 						{
-							ownerKind:2,
-								ownerExpr:TypedExprId.NONE,
-								ownerLocal:local,
-								ownerIrType:null,
-								ownerCellClass:gen.scratch.cells.get(local) ?? "",
-								ownerCaptureName:null,
-								field:"value",
-								path:[],
-								checkedDepth:-1
+							ownerKind: 2,
+							ownerExpr: TypedExprId.NONE,
+							ownerLocal: local,
+							ownerIrType: null,
+							ownerCellClass: gen.scratch.cells.get(local) ?? "",
+							ownerCaptureName: null,
+							field: "value",
+							path: [],
+							checkedDepth: -1
 						};
 					case KCaptured if (gen.scratch.cellCaptures.exists(body.strings[body.exprArg0At(inner)])
 						&& gen.isNullableValueType(innerType)):
 						var name = body.strings[body.exprArg0At(inner)];
 						{
-							ownerKind:3,
-								ownerExpr:TypedExprId.NONE,
-								ownerLocal:null,
-								ownerIrType:null,
-								ownerCellClass:gen.captureCell(name),
-								ownerCaptureName:name,
-								field:"value",
-								path:[],
-								checkedDepth:-1
+							ownerKind: 3,
+							ownerExpr: TypedExprId.NONE,
+							ownerLocal: null,
+							ownerIrType: null,
+							ownerCellClass: gen.captureCell(name),
+							ownerCaptureName: name,
+							field: "value",
+							path: [],
+							checkedDepth: -1
 						};
 					case KField if (gen.isNullableValueType(innerType)):
 						var ownerId:TypedExprId = body.exprArg0At(inner);

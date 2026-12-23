@@ -1023,7 +1023,7 @@ class StoredModulesRestartMain {
 		function attempt(target:Compiler):{result:Null<compiler.Compiler.CompileResult>, error:String} {
 			target.livePatching = false;
 			return try {
-				result:target.compile("Main", null, false), error:""
+				result: target.compile("Main", null, false), error: ""
 			} catch (error:haxe.Exception)
 				{result: null, error: error.message};
 		}

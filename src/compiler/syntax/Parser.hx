@@ -4646,9 +4646,9 @@ class Parser {
 				if (trueResult == null || falseResult == null)
 					return null;
 				{
-					start:stmtsStart,
-						count:stmtsCount - 1,
-						result:b.emitConditional(b.stmtArg0At(last), blockResultExpressionCol(b, trueResult),
+					start: stmtsStart,
+					count: stmtsCount - 1,
+					result: b.emitConditional(b.stmtArg0At(last), blockResultExpressionCol(b, trueResult),
 						blockResultExpressionCol(b, falseResult), b.stmtSpanAt(last))
 				};
 			default: null;

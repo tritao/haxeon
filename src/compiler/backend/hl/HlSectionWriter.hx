@@ -1136,13 +1136,13 @@ class HlSectionWriter {
 					[for (id in 0...paths.length) {
 						var collected = written[id].collected;
 						{
-							path:paths[id],
-								ownedFunctions:ownedFunctions[id],
-								nativeOrder:collected == null ? noFilePaths : collected.nativeOrder,
-								filePaths:filePathsOf(ownedFunctions[id]),
-								textHashes:snapshots[id].length == 0
+							path: paths[id],
+							ownedFunctions: ownedFunctions[id],
+							nativeOrder: collected == null ? noFilePaths : collected.nativeOrder,
+							filePaths: filePathsOf(ownedFunctions[id]),
+							textHashes: snapshots[id].length == 0
 								? noFiles : [for (s in snapshots[id]) s.sourceHash],
-								lazyGlobals:collected == null ? noFilePaths : collected.lazyGlobals
+							lazyGlobals: collected == null ? noFilePaths : collected.lazyGlobals
 						};
 					}];
 				nextManifest = new compiler.backend.hl.persistence.HlSectionManifest(format(), hasDebug, spans,

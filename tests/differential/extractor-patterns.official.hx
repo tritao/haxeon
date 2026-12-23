@@ -25,17 +25,15 @@ class Main {
 	static function main():Void {
 		var described = switch 3 {
 			case split(_) => {
-				a:1, b:b
-			}
-			: "one " + b;
+				a: 1, b: b
+			}: "one " + b;
 			case split(_) => {
-				a:3, b:b
+				a: 3, b: b
 			}
-			if (b > 100): "big";
+				if (b > 100): "big";
 			case split(_) => {
-				a:3, b:b
-			}
-			: "three " + b;
+				a: 3, b: b
+			}: "three " + b;
 			case _: "other";
 		};
 		Sys.println(described + " calls=" + calls);

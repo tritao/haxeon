@@ -76,12 +76,12 @@ class NativeRegistry {
 		return [for (name in sortedNames()) {
 			var native = requireDefinition(name);
 			{
-				name:native.name,
-					library:native.library,
-					symbol:native.symbol,
-					arguments:[for (argument in native.arguments) irType(argument)],
-					result:irType(native.result),
-					generatedFunctionDependencies:native.generatedFunctionDependencies == null
+				name: native.name,
+				library: native.library,
+				symbol: native.symbol,
+				arguments: [for (argument in native.arguments) irType(argument)],
+				result: irType(native.result),
+				generatedFunctionDependencies: native.generatedFunctionDependencies == null
 					? null : native.generatedFunctionDependencies.copy()
 			};
 		}];

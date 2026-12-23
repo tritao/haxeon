@@ -2493,7 +2493,7 @@ class IrVerifier {
 						var arguments:Array<IrType> = [Virtual(SymbolTable.intern(interfaceName))];
 						arguments = arguments.concat(method.arguments);
 						{
-							arguments:arguments, result:method.result, kind:Ordinary
+							arguments: arguments, result: method.result, kind: Ordinary
 						};
 					}
 				}

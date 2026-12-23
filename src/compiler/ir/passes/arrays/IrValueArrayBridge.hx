@@ -236,15 +236,15 @@ class IrValueArrayBridge {
 						actualActive = [for (item in active) if (item.slot == leaf.slot) item.value];
 					if (actual.length != 1) throw new InternalError("Incomplete dynamic value-array snapshot");
 					{
-						slot:leaf.slot,
-							value:b.phi(leaf.value.type, [
-								{block: absentEnd, value: leaf.value},
-								{block: presentEnd, value: actual[0]}
-							]),
-							active:b.phi(Bool, [
-								{block: absentEnd, value: leaf.active},
-								{block: presentEnd, value: actualActive[0]}
-							])
+						slot: leaf.slot,
+						value: b.phi(leaf.value.type, [
+							{block: absentEnd, value: leaf.value},
+							{block: presentEnd, value: actual[0]}
+						]),
+						active: b.phi(Bool, [
+							{block: absentEnd, value: leaf.active},
+							{block: presentEnd, value: actualActive[0]}
+						])
 					};
 				}];
 			case Obj(nameSym) if (isValue(type)): var name = nameSym.name();

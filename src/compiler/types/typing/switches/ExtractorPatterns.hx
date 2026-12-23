@@ -348,7 +348,7 @@ class ExtractorPatterns {
 		default:
 			var held = temporaries.make(name);
 			{
-				declaration:TemporaryDeclaration(held, null, value, span), value:TemporaryVariable(held, span)
+				declaration: TemporaryDeclaration(held, null, value, span), value: TemporaryVariable(held, span)
 			};
 	};
 

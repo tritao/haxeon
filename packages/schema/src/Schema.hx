@@ -153,7 +153,7 @@ class Schema {
 			var i = wrappers.length;
 			while (i-- > 0) resolved = wrappers[i] + "<" + resolved + ">";
 			{
-				name:f.name, type:resolved
+				name: f.name, type: resolved
 			};
 		}]);
 	}

@@ -511,11 +511,11 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 			if (implementation.arguments.length != contract.arguments.length + 1)
 				throw new InternalError('Invalid interface implementation "$valueName.$methodName"');
 			{
-				name:methodName,
-					contract:contract,
-					implementation:implementation.name,
-					arguments:[for (argument in implementation.arguments) argument.type],
-					result:implementation.result
+				name: methodName,
+				contract: contract,
+				implementation: implementation.name,
+				arguments: [for (argument in implementation.arguments) argument.type],
+				result: implementation.result
 			};
 		}];
 	}

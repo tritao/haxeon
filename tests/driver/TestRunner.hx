@@ -487,11 +487,11 @@ class TestRunner {
 		return runPipelines([for (test in tests) {
 			var name = test.name;
 			{
-				steps:[{
+				steps: [{
 					start: () -> startMain(name),
 					failure: status -> status == 0 ? null : 'FAIL: $name exited with $status'
 				}],
-					success:""
+				success: ""
 			};
 		}], jobs);
 
@@ -887,8 +887,8 @@ class TestRunner {
 			var status = build.execution.ProcessStatus.wait(process);
 			process.close();
 			{
-				status:status,
-					output:stdout + stderr
+				status: status,
+				output: stdout + stderr
 			};
 		}
 		};

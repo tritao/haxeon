@@ -153,9 +153,9 @@ class HxiCNativeEmitter {
 						if (resultType == null)
 							throw new InternalError('Missing result type for "${fn.name}"');
 						{
-							size:size,
-								alignment:alignment,
-								pointerFree:pointerFreeValue(resultType, declarations, [])
+							size: size,
+							alignment: alignment,
+							pointerFree: pointerFreeValue(resultType, declarations, [])
 						};
 					case _: null;
 				};
@@ -321,11 +321,10 @@ class HxiCNativeEmitter {
 			};
 			case IntegerValue(bits, sign) if (bits <= 32):
 				var unsigned = sign == Unsigned || sign == PlainChar;
-				{
-					haxeType:"Int",
-						nativePointer:false,
-						nullable:false,
-						code:switch bits {
+				{haxeType: "Int",
+					nativePointer: false,
+					nullable: false,
+					code: switch bits {
 						case 8: unsigned ? 2 : 1;
 						case 16: unsigned ? 4 : 3;
 						default: unsigned ? 6 : 5;
@@ -333,12 +332,11 @@ class HxiCNativeEmitter {
 				};
 			case EnumerationValue(name, bits, sign) if (bits <= 32 || bits == 64):
 				var unsigned = sign == Unsigned || sign == PlainChar;
-				{
-					haxeType:HxiNameValidator.projectedTypeReferenceName(HxiNameValidator.enumTypeName(name, profile),
-						profile),
-						nativePointer:false,
-						nullable:false,
-						code:switch bits {
+				{haxeType: HxiNameValidator.projectedTypeReferenceName(HxiNameValidator.enumTypeName(name, profile),
+					profile),
+					nativePointer: false,
+					nullable: false,
+					code: switch bits {
 						case 8: unsigned ? 2 : 1;
 						case 16: unsigned ? 4 : 3;
 						case 64: sign == Unsigned ? 8 : 7;

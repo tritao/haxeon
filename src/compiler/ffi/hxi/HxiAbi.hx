@@ -205,7 +205,7 @@ class HxiAbi {
 					case IntegerValue(bits, _), EnumerationValue(_, bits, _), FloatValue(bits):
 						var size = Std.int(bits / 8);
 						{
-							size:size, align:size < scalarAlignLimit ? size : scalarAlignLimit
+							size: size, align: size < scalarAlignLimit ? size : scalarAlignLimit
 						};
 					case Boolean32Value: {size: 4, align: 4};
 					case HandleValue(_): {size: 4, align: 4};

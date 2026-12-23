@@ -103,9 +103,9 @@ class LocalBindingLint extends BindingWalker {
 		var parsed:Null<{program:AstProgram, inactive:Array<Int>}> = try {
 			var conditional = ConditionalCompilation.process(file, [], false);
 			{
-				program:new Parser(new Lexer(file, conditional.text).tokenizeTable(), null, conditional.inactive)
+				program: new Parser(new Lexer(file, conditional.text).tokenizeTable(), null, conditional.inactive)
 					.parseProgram(),
-					inactive:conditional.inactive
+				inactive: conditional.inactive
 			};
 		} catch (_:haxe.Exception) null;
 		if (parsed == null)

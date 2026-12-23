@@ -55,9 +55,8 @@ class Main {
 			case {x: 9}: Sys.println("nine");
 		}
 		var label = switch {
-			flag:true, text:"t"
-		}
-		{
+			flag: true, text: "t"
+		} {
 			case {flag: true, text: text}: "on " + text;
 			case {flag: false}: "off";
 		};

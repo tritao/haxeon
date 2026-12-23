@@ -969,15 +969,15 @@ class BodyTyper implements BodyTyping {
 				}));
 				leaveBody(functionContext);
 				{
-					arguments:opened.arguments,
-						result:opened.result,
-						body:compactBody,
-						borrowedExprIds:borrowedIds,
-						isConstructor:opened.isConstructor,
-						context:functionContext,
-						cells:cells,
-						closureParameters:opened.closureParameters,
-						scopedParameters:opened.scopedParameters
+					arguments: opened.arguments,
+					result: opened.result,
+					body: compactBody,
+					borrowedExprIds: borrowedIds,
+					isConstructor: opened.isConstructor,
+					context: functionContext,
+					cells: cells,
+					closureParameters: opened.closureParameters,
+					scopedParameters: opened.scopedParameters
 				};
 			});
 			var made = session.endGenericBody(begun);
@@ -2223,11 +2223,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId:valueId,
-						enumName:info.enumName,
-						index:info.index,
-						bindings:[],
-						predicates:[]
+					valueId: valueId,
+					enumName: info.enumName,
+					index: info.index,
+					bindings: [],
+					predicates: []
 				};
 			case Call(name, written, span, reference):
 				var info = patternConstructor(name, span, reference, expected, scope);
@@ -2248,11 +2248,11 @@ class BodyTyper implements BodyTyping {
 				if (info.aliasName != null)
 					b.attachExprExtra(valueId, TypedExprId.NONE, null, info.aliasName);
 				{
-					valueId:valueId,
-						enumName:info.enumName,
-						index:info.index,
-						bindings:bindings,
-						predicates:predicates
+					valueId: valueId,
+					enumName: info.enumName,
+					index: info.index,
+					bindings: bindings,
+					predicates: predicates
 				};
 			default: null;
 		};
@@ -2505,7 +2505,7 @@ class BodyTyper implements BodyTyping {
 					default:
 				}
 				{
-					local:declarePatternName(name, expected, span, scope).local, pattern:pattern
+					local: declarePatternName(name, expected, span, scope).local, pattern: pattern
 				};
 			default: null;
 		};

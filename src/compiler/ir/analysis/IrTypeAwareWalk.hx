@@ -287,14 +287,14 @@ class IrTypeAwareWalk {
 				calledNatives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
 				readGlobals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input);
 			{
-				reached:reached,
-					createdClasses:createdClasses,
-					demanded:demanded,
-					missingProviders:missingProviders,
-					providersReached:providersReached,
-					declarationOnly:declarationOnly,
-					calledNatives:calledNatives,
-					readGlobals:readGlobals
+				reached: reached,
+				createdClasses: createdClasses,
+				demanded: demanded,
+				missingProviders: missingProviders,
+				providersReached: providersReached,
+				declarationOnly: declarationOnly,
+				calledNatives: calledNatives,
+				readGlobals: readGlobals
 			};
 		});
 

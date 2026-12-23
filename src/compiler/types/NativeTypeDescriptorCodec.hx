@@ -428,7 +428,7 @@ class NativeTypeDescriptorCodec {
 				var marker = '__HAXEON_F32_DEFAULT_${replacements.length}__';
 				replacements.push({marker: marker, number: exactFloat32Decimal(number)});
 				{
-					type:value.type, value:marker
+					type: value.type, value: marker
 				};
 			case _:
 				{type: value.type, value: annotationConstantJson(value.value, replacements)};

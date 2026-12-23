@@ -242,7 +242,7 @@ enum EffectParameterType implements Equatable {
 
 	/** One number. */
 	Float {
-		componentCount:1, label:"float"
+		componentCount: 1, label: "float"
 	};
 
 	/** Two numbers. */

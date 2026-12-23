@@ -174,7 +174,7 @@ class IrOverrideBridges extends IrFunctionPass {
 						}
 						changed = true;
 						{
-							name:entry.name, functionName:compiler.ir.IrSymbol.of(name)
+							name: entry.name, functionName: compiler.ir.IrSymbol.of(name)
 						};
 					}
 				}];

@@ -347,17 +347,17 @@ class StoredModuleCodec {
 			var layoutFields:Array<TypedNativeFieldLayout> = [for (_ in 0...input.count()) {
 				var fieldName = input.text(), offset = input.count(), fieldSize = input.count();
 				{
-					name:fieldName,
-						offset:offset,
-						size:fieldSize,
-						alignment:input.count()
+					name: fieldName,
+					offset: offset,
+					size: fieldSize,
+					alignment: input.count()
 				};
 			}];
 			{
-				target:target,
-					size:size,
-					alignment:alignment,
-					fields:layoutFields
+				target: target,
+				size: size,
+				alignment: alignment,
+				fields: layoutFields
 			};
 		}];
 		var base = reader.optionalText(), interfaces = reader.texts();
@@ -376,21 +376,21 @@ class StoredModuleCodec {
 				at = reader.span(),
 				warnings = reader.diagnostics();
 			{
-				name:fieldName,
-					metadata:metadata,
-					type:type,
-					initializer:null,
-					inlineValue:null,
-					isDynamicMethod:isDynamicMethod,
-					readAccess:readMode,
-					writeAccess:writeMode,
-					isStatic:isStatic,
-					isInline:isInline,
-					isFinal:isFinal,
-					span:at,
-					nullSafetyOff:nullSafetyOff,
-					warnings:warnings,
-					hasStoredInitializer:hasInit
+				name: fieldName,
+				metadata: metadata,
+				type: type,
+				initializer: null,
+				inlineValue: null,
+				isDynamicMethod: isDynamicMethod,
+				readAccess: readMode,
+				writeAccess: writeMode,
+				isStatic: isStatic,
+				isInline: isInline,
+				isFinal: isFinal,
+				span: at,
+				nullSafetyOff: nullSafetyOff,
+				warnings: warnings,
+				hasStoredInitializer: hasInit
 			};
 		}];
 		var methods = [for (_ in 0...input.count()) readMethodSignature(reader)];
@@ -436,7 +436,7 @@ class StoredModuleCodec {
 		var arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (_ in 0...input.count()) {
 			var text = input.text();
 			{
-				local:new TypedLocal(text), type:reader.types.type()
+				local: new TypedLocal(text), type: reader.types.type()
 			};
 		}];
 		var result = reader.types.type(), dispatchEntry = reader.optionalText(), at = reader.span();
@@ -482,10 +482,10 @@ class StoredModuleCodec {
 		var cases:Array<compiler.types.TypedAst.TypedEnumCase> = [for (_ in 0...input.count()) {
 			var caseName = input.text(), caseMetadata = readMetadata(reader), params = reader.types.types();
 			{
-				name:caseName,
-					metadata:caseMetadata,
-					params:params,
-					span:reader.span()
+				name: caseName,
+				metadata: caseMetadata,
+				params: params,
+				span: reader.span()
 			};
 		}];
 		return {
@@ -517,9 +517,9 @@ class StoredModuleCodec {
 			var name = input.text(), at = reader.span();
 			var arguments:Array<AstExpression> = [for (_ in 0...input.count()) readMetadataExpression(reader)];
 			{
-				name:name,
-					arguments:arguments,
-					span:at
+				name: name,
+				arguments: arguments,
+				span: at
 			};
 		}];
 	}
@@ -667,9 +667,9 @@ class StoredModuleCodec {
 				var fields:Array<AstObjectField> = [for (_ in 0...input.count()) {
 					var fieldName = input.text(), value = readMetadataExpression(reader);
 					{
-						name:fieldName,
-							value:value,
-							span:reader.span()
+						name: fieldName,
+						value: value,
+						span: reader.span()
 					};
 				}];
 				ObjectLiteral(fields, reader.span());
@@ -710,9 +710,9 @@ class StoredModuleCodec {
 		var methods:Array<TypedInterfaceMethod> = [for (_ in 0...input.count()) {
 			var methodName = input.text(), arguments = reader.types.types();
 			{
-				name:methodName,
-					arguments:arguments,
-					result:reader.types.type()
+				name: methodName,
+				arguments: arguments,
+				result: reader.types.type()
 			};
 		}];
 		return {
@@ -905,21 +905,21 @@ class StoredModuleCodec {
 			if (input.flag()) {
 				var origin = input.text(), arguments = reader.types.types(), baseClass = readSourceClass(reader);
 				{
-					name:baseClass.name,
-						genericParameters:baseClass.genericParameters,
-						specializationOrigin:origin,
-						specializationArguments:arguments,
-						isValue:baseClass.isValue,
-						isFlat:baseClass.isFlat,
-						isPortable:baseClass.isPortable,
-						isNativeValue:baseClass.isNativeValue,
-						isNullSafe:baseClass.isNullSafe,
-						nativeLayouts:baseClass.nativeLayouts,
-						base:baseClass.base,
-						interfaces:baseClass.interfaces,
-						fields:baseClass.fields,
-						methods:baseClass.methods,
-						span:baseClass.span
+					name: baseClass.name,
+					genericParameters: baseClass.genericParameters,
+					specializationOrigin: origin,
+					specializationArguments: arguments,
+					isValue: baseClass.isValue,
+					isFlat: baseClass.isFlat,
+					isPortable: baseClass.isPortable,
+					isNativeValue: baseClass.isNativeValue,
+					isNullSafe: baseClass.isNullSafe,
+					nativeLayouts: baseClass.nativeLayouts,
+					base: baseClass.base,
+					interfaces: baseClass.interfaces,
+					fields: baseClass.fields,
+					methods: baseClass.methods,
+					span: baseClass.span
 				};
 			} else
 				reader.generatedClass();
@@ -927,15 +927,15 @@ class StoredModuleCodec {
 		var enums:Array<TypedEnum> = [for (_ in 0...input.count()) {
 			var origin = input.text(), arguments = reader.types.types(), baseEnum = readSourceEnum(reader);
 			{
-				name:baseEnum.name,
-					specializationOrigin:origin,
-					specializationArguments:arguments,
-					isRecursive:baseEnum.isRecursive,
-					equatable:baseEnum.equatable,
-					hashable:baseEnum.hashable,
-					metadata:baseEnum.metadata,
-					cases:baseEnum.cases,
-					span:baseEnum.span
+				name: baseEnum.name,
+				specializationOrigin: origin,
+				specializationArguments: arguments,
+				isRecursive: baseEnum.isRecursive,
+				equatable: baseEnum.equatable,
+				hashable: baseEnum.hashable,
+				metadata: baseEnum.metadata,
+				cases: baseEnum.cases,
+				span: baseEnum.span
 			};
 		}];
 		var aliases:Map<String, String> = [];
@@ -970,13 +970,13 @@ class StoredModuleCodec {
 				runtimeKind = input.count(),
 				runtimeArity = input.count();
 			{
-				name:name,
-					base:base,
-					ownInstanceFields:ownInstanceFields,
-					classFields:classFields,
-					cases:cases,
-					runtimeKind:runtimeKind,
-					runtimeArity:runtimeArity
+				name: name,
+				base: base,
+				ownInstanceFields: ownInstanceFields,
+				classFields: classFields,
+				cases: cases,
+				runtimeKind: runtimeKind,
+				runtimeArity: runtimeArity
 			};
 		}];
 		var lifetimeGroups:Map<String, String> = [];
@@ -992,15 +992,15 @@ class StoredModuleCodec {
 					optional = input.flag(),
 					isFinal = input.flag();
 				{
-					name:fieldName,
-						type:type,
-						optional:optional,
-						isFinal:isFinal,
-						readOnly:input.flag() ? true : null
+					name: fieldName,
+					type: type,
+					optional: optional,
+					isFinal: isFinal,
+					readOnly: input.flag() ? true : null
 				};
 			}];
 			{
-				name:structureName, fields:fields
+				name: structureName, fields: fields
 			};
 		}];
 		return {
@@ -1246,7 +1246,7 @@ class StoredParse {
 		var embeddedInputs:Array<compiler.core.EmbeddedText.EmbeddedInput> = [for (_ in 0...input.count()) {
 			var path = input.text();
 			{
-				path:path, digest:input.text()
+				path: path, digest: input.text()
 			};
 		}];
 		var suppressions:Null<compiler.WarningRule.WarningSuppressions> = null;

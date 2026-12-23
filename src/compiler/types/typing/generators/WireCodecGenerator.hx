@@ -2031,11 +2031,11 @@ class WireCodecGenerator {
 				default: TNullable(semantic);
 			} : semantic;
 			{
-				index:index,
-					name:parameter.name,
-					type:wire,
-					storage:storage,
-					span:parameter.span
+				index: index,
+				name: parameter.name,
+				type: wire,
+				storage: storage,
+				span: parameter.span
 			};
 		}];
 	}

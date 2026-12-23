@@ -542,17 +542,17 @@ class SemanticProgram {
 		var arguments:Array<AstArgument> = [for (index in 0...signature.arguments.length) {
 			var argument = signature.arguments[index], current = body.arguments[index];
 			{
-				name:argument.name,
-					type:argument.type,
-					optional:argument.optional,
-					defaultValueSpan:current.defaultValueSpan,
-					nameSpan:current.nameSpan,
-					defaultValue:current.defaultValue,
-					span:current.span,
-					metadata:argument.metadata,
-					escapesByDefault:argument.escapesByDefault,
-					// The body refers to a parameter the compiler made by its identity, which is the current function's.
-					local:current.local
+				name: argument.name,
+				type: argument.type,
+				optional: argument.optional,
+				defaultValueSpan: current.defaultValueSpan,
+				nameSpan: current.nameSpan,
+				defaultValue: current.defaultValue,
+				span: current.span,
+				metadata: argument.metadata,
+				escapesByDefault: argument.escapesByDefault,
+				// The body refers to a parameter the compiler made by its identity, which is the current function's.
+				local: current.local
 			};
 		}];
 		return AstFunctions.copy(signature, signature.name, signature.isStatic, body.metadata, signature.typeParameters,

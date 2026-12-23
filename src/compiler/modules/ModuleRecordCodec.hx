@@ -390,16 +390,14 @@ class ModuleRecordReader {
 				at = span();
 			var fixes:Array<compiler.core.Diagnostic.DiagnosticFix> = [for (_ in 0...input.count()) {
 				var id = input.text(), title = input.text();
-				{
-					id:id,
-						title:title,
-						edits:[for (_ in 0...input.count()) {
-							var editSpan = span();
-							{
-								span:editSpan, replacement:input.text()
-							};
-						}]
-				};
+				{id: id,
+					title: title,
+					edits: [for (_ in 0...input.count()) {
+						var editSpan = span();
+						{
+							span: editSpan, replacement: input.text()
+						};
+					}]};
 			}];
 			var unresolved:Null<compiler.core.Diagnostic.UnresolvedName> = null;
 			if (input.flag()) {
@@ -481,9 +479,9 @@ class ModuleRecordReader {
 		var arguments:Array<compiler.types.TypedAst.TypedArgument> = [for (_ in 0...input.count()) {
 			var text = input.text(), sourceName = optionalText(), type = types.type(), filledByCallee = optionalFlag();
 			{
-				local:new compiler.types.TypedAst.TypedLocal(text, sourceName),
-					type:type,
-					filledByCallee:filledByCallee
+				local: new compiler.types.TypedAst.TypedLocal(text, sourceName),
+				type: type,
+				filledByCallee: filledByCallee
 			};
 		}];
 		var result = types.type(),
@@ -561,19 +559,19 @@ class ModuleRecordReader {
 				nullSafetyOff = input.flag(),
 				at = span();
 			{
-				name:fieldName,
-					metadata:[],
-					type:type,
-					initializer:initialized ? compiler.types.typing.keypaths.KeyPathRuntime.nil(type, at) : null,
-					inlineValue:null,
-					isDynamicMethod:isDynamicMethod,
-					readAccess:readAccess,
-					writeAccess:writeAccess,
-					isStatic:isStatic,
-					isInline:isInline,
-					isFinal:isFinal,
-					span:at,
-					nullSafetyOff:nullSafetyOff
+				name: fieldName,
+				metadata: [],
+				type: type,
+				initializer: initialized ? compiler.types.typing.keypaths.KeyPathRuntime.nil(type, at) : null,
+				inlineValue: null,
+				isDynamicMethod: isDynamicMethod,
+				readAccess: readAccess,
+				writeAccess: writeAccess,
+				isStatic: isStatic,
+				isInline: isInline,
+				isFinal: isFinal,
+				span: at,
+				nullSafetyOff: nullSafetyOff
 			};
 		}];
 		var methods = [for (_ in 0...input.count()) header()];

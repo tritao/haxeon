@@ -52,7 +52,7 @@ class SourcePackages {
 			var root = Path.addTrailingSlash(absolute(entry.root)),
 				key = Paths.key(root);
 			{
-				name:entry.name, root:root, rootKey:StringTools.endsWith(key, "/") ? key : key + "/"
+				name: entry.name, root: root, rootKey: StringTools.endsWith(key, "/") ? key : key + "/"
 			};
 		}];
 		entries.sort((left, right) -> right.root.length - left.root.length);

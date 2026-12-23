@@ -157,10 +157,10 @@ class HlFunctionQueries {
 				globals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
 				classes = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
 			{
-				reachable:reachable,
-					natives:natives,
-					globals:globals,
-					classes:classes
+				reachable: reachable,
+				natives: natives,
+				globals: globals,
+				classes: classes
 			};
 		});
 		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections());

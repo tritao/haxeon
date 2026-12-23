@@ -90,26 +90,26 @@ class HlSectionPatch {
 			var replaced = [for (_ in 0...readCount(input)) {
 				var path = readText(input), size = input.readInt32();
 				{
-					path:path, bytes:input.read(size)
+					path: path, bytes: input.read(size)
 				};
 			}];
 			var removed = [for (_ in 0...readCount(input)) readText(input)];
 			var renames = [for (_ in 0...readCount(input)) {
 				var module = readText(input), from = readText(input);
 				{
-					module:module, from:from, to:readText(input)
+					module: module, from: from, to: readText(input)
 				};
 			}];
 			var guards = [for (_ in 0...readCount(input)) {
 				var key = readKey(input);
 				{
-					key:key, description:readText(input)
+					key: key, description: readText(input)
 				};
 			}];
 			var migrations = [for (_ in 0...readCount(input)) {
 				var type = readKey(input);
 				{
-					type:type, initializer:readKey(input)
+					type: type, initializer: readKey(input)
 				};
 			}];
 			if (input.position != bytes.length)

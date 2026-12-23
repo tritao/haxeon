@@ -251,9 +251,9 @@ class ApiModelBuilder {
 							given = value.value;
 					var valueExpr = given ?? constant.defaultValue;
 					{
-						name:constant.name,
-							value:valueExpr != null ? expressionText(valueExpr) : "",
-							isDefault:given == null
+						name: constant.name,
+						value: valueExpr != null ? expressionText(valueExpr) : "",
+						isDefault: given == null
 					};
 				}]}];
 		// Its static variables are kept in a storage class (`TypeStatics`); its members are private unless written public.
@@ -485,12 +485,12 @@ class ApiModelBuilder {
 			arguments: [for (index in 0...method.arguments.length) {
 				var argument = method.arguments[index], optional = AstPredicates.isOptionalArgument(argument);
 				{
-					name:argument.name,
-						type:typeOf(argument.type,
+					name: argument.name,
+					type: typeOf(argument.type,
 						() -> optional ? declaredOptional(argumentTypes[index]) : argumentTypes[index], argument.span,
 						scope),
-						optional:optional,
-						defaultValue:argument.defaultValue == null ? null
+					optional: optional,
+					defaultValue: argument.defaultValue == null ? null
 						: sourceText(argument.defaultValueSpan ?? Parser.expressionSpan(argument.defaultValue))
 				};
 			}],
@@ -703,14 +703,14 @@ class ApiModelBuilder {
 				var ordered = fields.copy();
 				ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
 				{
-					kind:"anonymous",
-						id:depth,
-						fields:[for (field in ordered) {
-							name: field.name,
-							type: inner(field.type),
-							optional: field.optional,
-							isFinal: field.isFinal
-						}]
+					kind: "anonymous",
+					id: depth,
+					fields: [for (field in ordered) {
+						name: field.name,
+						type: inner(field.type),
+						optional: field.optional,
+						isFinal: field.isFinal
+					}]
 				};
 			case _:
 				ApiTypeEncoder.encode(resolved());

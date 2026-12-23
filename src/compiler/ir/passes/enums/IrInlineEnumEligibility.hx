@@ -96,7 +96,7 @@ class IrInlineEnumEligibility {
 				callableDescriptors.set(name, set);
 			}
 			{
-				allowed:allowed, reasons:reasons, callableDescriptors:callableDescriptors
+				allowed: allowed, reasons: reasons, callableDescriptors: callableDescriptors
 			};
 		});
 

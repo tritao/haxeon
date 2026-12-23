@@ -3440,19 +3440,19 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			if (typedMethods == null) typed else {
 				var nonNullMethods:Array<TypedFunction> = typedMethods;
 				{
-					name:typed.name,
-						genericParameters:typed.genericParameters,
-						isValue:typed.isValue,
-						isFlat:typed.isFlat,
-						isPortable:typed.isPortable,
-						isNativeValue:typed.isNativeValue,
-						isNullSafe:typed.isNullSafe,
-						nativeLayouts:typed.nativeLayouts,
-						base:typed.base,
-						interfaces:typed.interfaces,
-						fields:typed.fields,
-						methods:nonNullMethods,
-						span:typed.span
+					name: typed.name,
+					genericParameters: typed.genericParameters,
+					isValue: typed.isValue,
+					isFlat: typed.isFlat,
+					isPortable: typed.isPortable,
+					isNativeValue: typed.isNativeValue,
+					isNullSafe: typed.isNullSafe,
+					nativeLayouts: typed.nativeLayouts,
+					base: typed.base,
+					interfaces: typed.interfaces,
+					fields: typed.fields,
+					methods: nonNullMethods,
+					span: typed.span
 				};
 			}
 		}];
@@ -3768,19 +3768,19 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				session.registerNativeLayout(classDecl.name,
 					requiredNativeLayout(layoutsByTarget, session.nativeAbiTarget, classDecl.name));
 				{
-					name:classDecl.name,
-						genericParameters:classDecl.genericParameters,
-						isValue:classDecl.isValue,
-						isFlat:classDecl.isFlat,
-						isPortable:classDecl.isPortable,
-						isNativeValue:classDecl.isNativeValue,
-						isNullSafe:classDecl.isNullSafe,
-						nativeLayouts:nativeLayouts,
-						base:classDecl.base,
-						interfaces:classDecl.interfaces,
-						fields:classDecl.fields,
-						methods:classDecl.methods,
-						span:classDecl.span
+					name: classDecl.name,
+					genericParameters: classDecl.genericParameters,
+					isValue: classDecl.isValue,
+					isFlat: classDecl.isFlat,
+					isPortable: classDecl.isPortable,
+					isNativeValue: classDecl.isNativeValue,
+					isNullSafe: classDecl.isNullSafe,
+					nativeLayouts: nativeLayouts,
+					base: classDecl.base,
+					interfaces: classDecl.interfaces,
+					fields: classDecl.fields,
+					methods: classDecl.methods,
+					span: classDecl.span
 				};
 			}
 		}];

@@ -1201,12 +1201,12 @@ class AsyncLowerer {
 							var catchEnv = copyEnv(env);
 							catchEnv.remove(c.name);
 							{
-								name:c.name,
-									nameSpan:c.nameSpan,
-									type:c.type,
-									statements:rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
+								name: c.name,
+								nameSpan: c.nameSpan,
+								type: c.type,
+								statements: rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
 									breakDepth, continueDepth, c.span),
-									span:c.span
+								span: c.span
 							};
 						}], s));
 				} else {
@@ -1424,11 +1424,11 @@ class AsyncLowerer {
 						var caseEnv = copyEnv(env);
 						removePatternVars(c.patterns, caseEnv);
 						{
-							patterns:c.patterns,
-								guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
-								statements:rewriteSyncBlock(c.statements, caseEnv, breakState, continueState,
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
+							statements: rewriteSyncBlock(c.statements, caseEnv, breakState, continueState,
 								breakDepth, continueDepth, c.span),
-								span:c.span
+							span: c.span
 						};
 					}], rewriteSyncBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth,
 						continueDepth, s), hasDefault, s));
@@ -2141,13 +2141,13 @@ class AsyncLowerer {
 						var catchEnv = copyEnv(env);
 						catchEnv.remove(c.name);
 						{
-							name:c.name,
-								nameSpan:c.nameSpan,
-								type:c.type,
-								statements:rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
+							name: c.name,
+							nameSpan: c.nameSpan,
+							type: c.type,
+							statements: rewriteSyncBlock(c.statements, catchEnv, breakState, continueState,
 								breakDepth,
 								continueDepth, c.span),
-								span:c.span
+							span: c.span
 						};
 					}], s));
 
@@ -2194,11 +2194,11 @@ class AsyncLowerer {
 					var caseEnv = copyEnv(env);
 					removePatternVars(c.patterns, caseEnv);
 					{
-						patterns:c.patterns,
-							guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
-							statements:rewriteSyncBlock(c.statements, caseEnv, breakState, continueState, breakDepth,
+						patterns: c.patterns,
+						guard: c.guard == null ? null : rewriteExpr(c.guard, caseEnv),
+						statements: rewriteSyncBlock(c.statements, caseEnv, breakState, continueState, breakDepth,
 							continueDepth, c.span),
-							span:c.span
+						span: c.span
 					};
 				}], rewriteSyncBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth,
 					s), hasDefault, s));
@@ -2350,10 +2350,10 @@ class AsyncLowerer {
 					var caseEnv = copyEnv(env);
 					removePatternVars(c.patterns, caseEnv);
 					{
-						patterns:c.patterns,
-							guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv, inNestedLambda),
-							result:rewriteExpr(c.result, caseEnv, inNestedLambda),
-							span:c.span
+						patterns: c.patterns,
+						guard: c.guard == null ? null : rewriteExpr(c.guard, caseEnv, inNestedLambda),
+						result: rewriteExpr(c.result, caseEnv, inNestedLambda),
+						span: c.span
 					};
 				}], defaultExpr == null ? null : rewriteExpr(defaultExpr, env, inNestedLambda), s);
 
@@ -2472,11 +2472,11 @@ class AsyncLowerer {
 						var cEnv = copyEnv(env);
 						cEnv.remove(c.name);
 						{
-							name:c.name,
-								nameSpan:c.nameSpan,
-								type:c.type,
-								statements:rewriteNestedLambdaStmts(c.statements, cEnv),
-								span:c.span
+							name: c.name,
+							nameSpan: c.nameSpan,
+							type: c.type,
+							statements: rewriteNestedLambdaStmts(c.statements, cEnv),
+							span: c.span
 						};
 					}], s));
 				case If(cond, t, f, s):
@@ -2498,10 +2498,10 @@ class AsyncLowerer {
 						var caseEnv = copyEnv(env);
 						removePatternVars(c.patterns, caseEnv);
 						{
-							patterns:c.patterns,
-								guard:c.guard == null ? null : rewriteExpr(c.guard, caseEnv, true),
-								statements:rewriteNestedLambdaStmts(c.statements, caseEnv),
-								span:c.span
+							patterns: c.patterns,
+							guard: c.guard == null ? null : rewriteExpr(c.guard, caseEnv, true),
+							statements: rewriteNestedLambdaStmts(c.statements, caseEnv),
+							span: c.span
 						};
 					}], rewriteNestedLambdaStmts(def, copyEnv(env)), hasDef, s));
 				case Expression(e, s):

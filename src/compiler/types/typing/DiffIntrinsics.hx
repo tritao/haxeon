@@ -85,7 +85,7 @@ class DiffIntrinsics {
 					case KeyPathLiteral(root, fields, fieldSpan):
 						var resolved = KeyPathTyping.diffField(session, root, fields, fieldSpan);
 						{
-							root:resolved.root, fields:resolved.fields
+							root: resolved.root, fields: resolved.fields
 						};
 					case _:
 						var resolved = pathOf(arguments[0]);

@@ -131,7 +131,7 @@ class IrEnumEscapeReach {
 				asked = compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypes(table, input),
 				answers = [for (_ in 0...input.count()) input.flag()];
 			{
-				results:results, asked:asked, answers:answers
+				results: results, asked: asked, answers: answers
 			};
 		});
 

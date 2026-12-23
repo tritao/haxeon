@@ -294,7 +294,7 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				{checked: inner, name: IrTypeIdentity.text(inner), allowNull: true};
 			case Virtual(nameSym): var name = nameSym.name();
 				{
-					checked:type, name:name, allowNull:true
+					checked: type, name: name, allowNull: true
 				};
 			// Where the target checks no cast itself, every reference a Dynamic can hold is checked as an object is.
 			case Bytes if (checkObjects):
@@ -303,11 +303,11 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 				{checked: Bytes, name: "String", allowNull: true};
 			case Enum(nameSym) if (checkObjects): var name = nameSym.name();
 				{
-					checked:type, name:name, allowNull:true
+					checked: type, name: name, allowNull: true
 				};
 			case Nullable(inner = Enum(nameSym)) if (checkObjects): var name = nameSym.name();
 				{
-					checked:inner, name:name, allowNull:true
+					checked: inner, name: name, allowNull: true
 				};
 			default: null;
 		};

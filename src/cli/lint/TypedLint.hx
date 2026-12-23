@@ -367,8 +367,8 @@ class TypedLint {
 				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
 					project.manifest.entry);
 				{
-					path:item.path, relPath:info.relPath, source:info.source, module:info.module,
-						dependency:!item.isRoot
+					path: item.path, relPath: info.relPath, source: info.source, module: info.module,
+					dependency: !item.isRoot
 				};
 			}]);
 		}

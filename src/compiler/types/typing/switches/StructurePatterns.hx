@@ -205,7 +205,7 @@ class StructurePatterns {
 		default:
 			var held = temporaries.make("__haxeon_structure" + span.start);
 			{
-				temporary:TemporaryDeclaration(held, null, subject, span), value:TemporaryVariable(held, span)
+				temporary: TemporaryDeclaration(held, null, subject, span), value: TemporaryVariable(held, span)
 			};
 	};
 

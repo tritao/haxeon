@@ -99,10 +99,10 @@ class StructProperties {
 			case TNativeScalar(name):
 				var portable = !isTargetDependentScalarName(name);
 				{
-					flat:true,
-						portable:portable,
-						flatPath:null,
-						portablePath:portable ? null : path
+					flat: true,
+					portable: portable,
+					flatPath: null,
+					portablePath: portable ? null : path
 				};
 			case _:
 				invalid(path);

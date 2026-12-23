@@ -59,7 +59,7 @@ function main():Int {
 		failures.push("direct read");
 	// A literal's structure as the type argument.
 	var literal = new Table(["A" => ["f" => {
-		owner:"L"
+		owner: "L"
 	}]]);
 	var made = member(literal, "A", "f");
 	if (made == null || made.owner != "L")

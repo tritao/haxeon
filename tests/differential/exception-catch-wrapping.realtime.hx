@@ -18,8 +18,8 @@ class Main {
 			case 2: throw new MyError("mine");
 			case 3: throw new haxe.Exception("plain");
 			case 4: throw {
-					code:7
-				};
+				code: 7
+			};
 			case _: throw new haxe.ValueException("wrapped", null, null);
 		}
 	}

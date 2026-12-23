@@ -434,38 +434,38 @@ class HxiWrapperEmitter {
 					projectedName = HxiNameValidator.projectedTypeName(name, profile),
 					haxeName = ownedValueHandle ? HxiNameValidator.ownedTypeName(name, profile) : projectedName;
 				{
-					haxeType:haxeName,
-						rawHaxeType:projectedName,
-						code:projected.code,
-						size:4,
-						alignment:4,
-						structure:false,
-						handle:true,
-						flagsMask:null,
-						enumDecoder:null,
-						ownedValueHandle:ownedValueHandle,
-						opaquePointer:false,
-						nullable:false,
-						owned:false
+					haxeType: haxeName,
+					rawHaxeType: projectedName,
+					code: projected.code,
+					size: 4,
+					alignment: 4,
+					structure: false,
+					handle: true,
+					flagsMask: null,
+					enumDecoder: null,
+					ownedValueHandle: ownedValueHandle,
+					opaquePointer: false,
+					nullable: false,
+					owned: false
 				};
 			case IntegerValue(_, _) | EnumerationValue(_, _, _) | Boolean32Value | FloatValue(_):
 				var size = HxiCNativeEmitter.structSize(projected.code);
 				if (size == 0)
 					throw new InternalError("HXI output parameter has an unsupported scalar type");
 				{
-					haxeType:projected.haxeType,
-						rawHaxeType:projected.haxeType,
-						code:projected.code,
-						size:size,
-						alignment:size,
-						structure:false,
-						handle:false,
-						flagsMask:HxiCNativeEmitter.nativeFlagsMask(classified, abi),
-						enumDecoder:HxiCNativeEmitter.nativeEnumDecoder(classified, abi, profile),
-						ownedValueHandle:false,
-						opaquePointer:false,
-						nullable:false,
-						owned:false
+					haxeType: projected.haxeType,
+					rawHaxeType: projected.haxeType,
+					code: projected.code,
+					size: size,
+					alignment: size,
+					structure: false,
+					handle: false,
+					flagsMask: HxiCNativeEmitter.nativeFlagsMask(classified, abi),
+					enumDecoder: HxiCNativeEmitter.nativeEnumDecoder(classified, abi, profile),
+					ownedValueHandle: false,
+					opaquePointer: false,
+					nullable: false,
+					owned: false
 				};
 			case PointerValue(_, nullable, opaquePointee, _) if (opaquePointee != null):
 				var owned = switch parameter.ownership {
@@ -475,20 +475,20 @@ class HxiWrapperEmitter {
 				}, typeName = owned ? HxiNameValidator.ownedTypeName(opaquePointee, profile)
 					: HxiNameValidator.projectedTypeName(opaquePointee, profile);
 				{
-					haxeType:nullable ? 'Null<$typeName>' : typeName,
-						rawHaxeType:nullable ? 'Null<${HxiNameValidator.projectedTypeName(opaquePointee, profile)}>'
+					haxeType: nullable ? 'Null<$typeName>' : typeName,
+					rawHaxeType: nullable ? 'Null<${HxiNameValidator.projectedTypeName(opaquePointee, profile)}>'
 						: HxiNameValidator.projectedTypeName(opaquePointee, profile),
-						code:11,
-						size:Std.int(abi.pointerBits / 8),
-						alignment:Std.int(abi.pointerBits / 8),
-						structure:false,
-						handle:false,
-						flagsMask:null,
-						enumDecoder:null,
-						ownedValueHandle:false,
-						opaquePointer:true,
-						nullable:nullable,
-						owned:owned
+					code: 11,
+					size: Std.int(abi.pointerBits / 8),
+					alignment: Std.int(abi.pointerBits / 8),
+					structure: false,
+					handle: false,
+					flagsMask: null,
+					enumDecoder: null,
+					ownedValueHandle: false,
+					opaquePointer: true,
+					nullable: nullable,
+					owned: owned
 				};
 			case _: throw new InternalError("HXI output parameters currently support scalar, fixed-structure, and typed opaque-pointer pointees");
 		};

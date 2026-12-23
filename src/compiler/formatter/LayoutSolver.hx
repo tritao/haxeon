@@ -128,8 +128,8 @@ class LayoutSolver {
 			case Close:
 				var closing = Std.int(Math.max(line.indent, base - levels));
 				{
-					indent:closing, base:bases.length > 0 ? bases[bases.length - 1] : closing,
-						bases:bases.slice(0, bases.length - 1)
+					indent: closing, base: bases.length > 0 ? bases[bases.length - 1] : closing,
+					bases: bases.slice(0, bases.length - 1)
 				};
 			case At(fixed): {indent: fixed, base: fixed, bases: bases};
 		};

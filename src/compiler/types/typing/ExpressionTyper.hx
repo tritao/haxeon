@@ -3021,8 +3021,8 @@ class ExpressionTyper {
 				resId = deferred == null ? switchCase.resultId : bodyTyper.typeColumnarExpressionId(body, deferred.id,
 					deferred.scope, resolvedResultType);
 			{
-				arms:switchCase.arms,
-					resultId:branchResultId(resId, resolvedResultType, "switch branch")
+				arms: switchCase.arms,
+				resultId: branchResultId(resId, resolvedResultType, "switch branch")
 			};
 		}];
 		if (deferredDefault != null)
@@ -3469,8 +3469,8 @@ class ExpressionTyper {
 				else {
 					var dot = name.lastIndexOf(".");
 					{
-						owner:classReference(Variable(name.substring(0, dot), body.exprSpanAt(targetId)), scope),
-							field:name.substring(dot + 1)
+						owner: classReference(Variable(name.substring(0, dot), body.exprSpanAt(targetId)), scope),
+						field: name.substring(dot + 1)
 					};
 				}
 			case KMember if (body.exprKindAt(body.exprArg0At(targetId)) == KVariable):

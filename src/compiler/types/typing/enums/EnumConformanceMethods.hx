@@ -151,12 +151,12 @@ class EnumConformanceMethods {
 					: typer.typeFunction(method, owner.name, true, substitutions, name(type, method.name, given),
 					method.isStatic ? null : type);
 				{
-					name:typed.name, role:ProviderFunction(type, operation(method.name, given)),
-						origin:HelperRequests.subjectOrigin(type),
-						originKind:Helper, typeArguments:null, owner:null,
-						isStatic:true, isConstructor:false, isInline:typed.isInline, isKept:false, isExposed:false,
-						arguments:typed.arguments, result:typed.result, body:typed.body,
-						cells:typed.cells, cellCaptures:typed.cellCaptures, span:typed.span
+					name: typed.name, role: ProviderFunction(type, operation(method.name, given)),
+					origin: HelperRequests.subjectOrigin(type),
+					originKind: Helper, typeArguments: null, owner: null,
+					isStatic: true, isConstructor: false, isInline: typed.isInline, isKept: false, isExposed: false,
+					arguments: typed.arguments, result: typed.result, body: typed.body,
+					cells: typed.cells, cellCaptures: typed.cellCaptures, span: typed.span
 				};
 			default: throw new InternalError('Invalid enum conformance method receiver "$type"');
 		};

@@ -199,7 +199,7 @@ class CompilationUnitCodec {
 			var depName = reader.readText();
 			var depDigest = reader.readDigest();
 			{
-				unitName:depName, interfaceDigest:depDigest
+				unitName: depName, interfaceDigest: depDigest
 			};
 		}];
 		var interfaceDigest = reader.readDigest();
@@ -247,7 +247,7 @@ class CompilationUnitCodec {
 				var name = reader.readText();
 				var digest = reader.readDigest();
 				{
-					name:name, digest:digest
+					name: name, digest: digest
 				};
 			}];
 			var sigCount = reader.readCount();
@@ -255,16 +255,16 @@ class CompilationUnitCodec {
 				var name = reader.readText();
 				var signature = reader.readText();
 				{
-					name:name, signature:signature
+					name: name, signature: signature
 				};
 			}];
 			var outlineBytes = reader.readBlob();
 			{
-				moduleName:moduleName,
-					outlineDigest:outlineDigest,
-					declarationDigests:declarationDigests,
-					signatures:signatures,
-					outlineBytes:outlineBytes
+				moduleName: moduleName,
+				outlineDigest: outlineDigest,
+				declarationDigests: declarationDigests,
+				signatures: signatures,
+				outlineBytes: outlineBytes
 			};
 		}];
 		var genericDefinitions = readNamedBlobs(reader);
@@ -332,7 +332,7 @@ class CompilationUnitCodec {
 			var typeName = reader.readText();
 			var operation = reader.readText();
 			{
-				typeName:typeName, operation:operation
+				typeName: typeName, operation: operation
 			};
 		}];
 		var rootCount = reader.readCount();
@@ -346,7 +346,7 @@ class CompilationUnitCodec {
 			};
 			var symbol = reader.readText();
 			{
-				kind:kind, symbol:symbol
+				kind: kind, symbol: symbol
 			};
 		}];
 		var nativeCount = reader.readCount();
@@ -355,7 +355,7 @@ class CompilationUnitCodec {
 			var library = reader.readText();
 			var symbol = reader.readText();
 			{
-				name:name, library:library, symbol:symbol
+				name: name, library: library, symbol: symbol
 			};
 		}];
 		var runtimeCount = reader.readCount();
@@ -392,7 +392,7 @@ class CompilationUnitCodec {
 			var name = reader.readText();
 			var payload = reader.readBlob();
 			{
-				name:name, bytes:payload
+				name: name, bytes: payload
 			};
 		}];
 	}

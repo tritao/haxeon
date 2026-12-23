@@ -1063,7 +1063,7 @@ class HlStaticLink {
 				line = 1,
 				offset = 0,
 				declarations:Map<String, {line:Int, offset:Int}> = ["" => {
-					line:1, offset:0
+					line: 1, offset: 0
 				}];
 			for (_ in 0...count()) {
 				var name = s.names[local(s.nnames, "invalid name index")];
