@@ -167,7 +167,8 @@ class WorkspacePathsMain {
 			'version = 1\nsourceRoots = ["src", "$WS/shared/src"]\n[package]\nname = "deep"\n');
 		var resolved = new PackageResolver(new PathSourceAcquirer()).resolve(manifestPath).packages.get("deep");
 		if (resolved == null
-			|| !Lambda.exists(resolved.sources, source -> StringTools.endsWith(source, "shared/src/Shared.hx")))
+			|| !Lambda.exists(resolved.sources,
+			source -> StringTools.endsWith(Path.normalize(source), "shared/src/Shared.hx")))
 			throw 'Expected PackageResolver to collect sources below $WS';
 	}
 

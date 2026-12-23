@@ -201,7 +201,9 @@ class LintExcludeFilesByRuleMain {
 			var report = TypedLint.findWorkspace(rule, file(root), [], root);
 			if (report.failed)
 				throw 'The workspace does not type: ${report.lines.join("\n")}';
-			return [for (line in report.lines) Path.withoutDirectory(line.split(":")[0])].join(",");
+			// Up to the extension, not the first colon: a Windows path has one after its drive.
+			return [for (line in report.lines) Path.withoutDirectory(line.substring(0, line.indexOf(".hx:") + 3))]
+				.join(",");
 		}
 		workspace(root, "");
 		equal(found("mutex-defer-release"), "One.hx,Two.hx", "the files reported without an exclusion");
