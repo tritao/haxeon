@@ -425,6 +425,7 @@ loop-live-across-calls	42
 int-const-divide	42
 ereg-split-offsets	42
 dynamic-unbox	42
+dynamic-value-text	42
 nullable-primitives	42
 nullable-struct-capture	42
 loadstore-array-alias	42

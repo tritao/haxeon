@@ -228,7 +228,11 @@ class WasmGcStrings {
 			Else
 		]);
 		body = body.concat(gc.stringLiteral("Object", outputLocal));
-		body = body.concat(dynamicObjectString(valueLocal, outputLocal));
+		var root = plan.objectRootTypeIndex;
+		if (root >= 0)
+			body = body.concat([LocalGet(valueLocal), RefTest({nullable: false, heap: Type(root)}), If(null)])
+				.concat(dynamicObjectString(valueLocal, outputLocal))
+				.concat([Else]);
 		body = body.concat(dynamicNumberString(valueLocal, outputLocal));
 		body = body.concat(dynamicBooleanString(valueLocal, outputLocal));
 		// Std.string handles arrays in shared Haxeon source; use the same path for nested payloads.
@@ -248,6 +252,8 @@ class WasmGcStrings {
 			]);
 		}
 		body = body.concat(dynamicEnumString(valueLocal, outputLocal));
+		if (root >= 0)
+			body.push(End);
 		return body.concat([End, End]);
 	}
 
@@ -479,42 +485,91 @@ class WasmGcStrings {
 	}
 
 	/**
-	 * Objects print through their class's toString, or their class name without one, as on HL.
-	 * Classes are tested most-derived first so exactly one toString runs.
+	 * Objects print through their class's toString, or their class name without one, as on HL. An object's class id, read
+	 * from its type id, picks its text from a jump table; only a class without an id is found by testing for it.
 	 */
 	function dynamicObjectString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var program = plan.program,
-			depth = WasmRuntimeSupport.objectInheritanceDepth(program),
-			live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> gc.functions.exists(fn.name));
-		var classes = [
-			for (object in program.objects)
-				if (plan.hasObjectType(object.name)
-				&& !WasmModuleSupport.isSyntheticRuntimeObject(object)
-				&& (live.reflects || live.objects.exists(object.name))) object.name
-		];
+			live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> gc.functions.exists(fn.name)),
+			classIds = program.classIds.ids,
+			count = plan.runtimeTypeIds.classHashes.length;
+		var arms:Array<Array<WasmInstruction>> = [], armOf:Map<String, Int> = [], tested:Array<String> = [];
+		for (object in program.objects) {
+			var name = object.name;
+			if (!plan.hasObjectType(name) || WasmModuleSupport.isSyntheticRuntimeObject(object)
+				|| !(live.reflects || live.objects.exists(name)))
+				continue;
+			if (classIds.exists(name)) {
+				armOf.set(name, arms.length);
+				arms.push(classString(name, valueLocal, outputLocal));
+			} else
+				tested.push(name);
+		}
+		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
+		// The arm past the last is for the ids of no class that prints.
+		var other = arms.length, targets = [for (_ in 0...count) other];
+		for (name => id in classIds) {
+			// A class left out above prints as its nearest superclass that is not.
+			var printed:Null<String> = name;
+			while (printed != null && !armOf.exists(printed))
+				printed = bases.get(printed);
+			var arm = printed == null ? null : armOf.get(printed);
+			if (arm != null && id < count)
+				targets[id] = arm;
+		}
+		// Appended in place: there is an arm per class, so rebuilding the array each time is quadratic.
+		var body:Array<WasmInstruction> = [for (_ in 0...arms.length + 2) Block(null)];
+		var root = plan.objectRootTypeIndex;
+		for (instruction in [
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			StructGet(root, 0),
+			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+			I32Sub,
+			BrTable(targets, other),
+			End
+		])
+			body.push(instruction);
+		for (index in 0...arms.length) {
+			for (instruction in arms[index])
+				body.push(instruction);
+			body.push(Br(arms.length - index));
+			body.push(End);
+		}
+		for (instruction in testedObjectString(tested, valueLocal, outputLocal))
+			body.push(instruction);
+		body.push(End);
+		return body;
+	}
+
+	/** The text of an object of one of `classes`, tested most-derived first so exactly one toString runs. */
+	function testedObjectString(classes:Array<String>, valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var depth = WasmRuntimeSupport.objectInheritanceDepth(plan.program);
 		classes.sort((left, right) -> depth(right) - depth(left));
-		// Appended in place: the chain has an arm per class, so rebuilding the array each time is quadratic.
 		var body:Array<WasmInstruction> = [];
 		for (name in classes) {
-			var objectType = plan.objectType(name),
-				method = IrReachability.stringMethod(program, name),
-				methodIndex = method == null ? null : gc.functions.get(method);
 			body.push(LocalGet(valueLocal));
-			body.push(RefTest({nullable: false, heap: Type(objectType)}));
+			body.push(RefTest({nullable: false, heap: Type(plan.objectType(name))}));
 			body.push(If(null));
-			for (instruction in (methodIndex == null
-				? gc.stringLiteral(WasmModuleSupport.runtimeClassName(name), outputLocal) : [
-					LocalGet(valueLocal),
-					RefCast({nullable: false, heap: Type(objectType)}),
-					Call(methodIndex),
-					LocalSet(outputLocal)
-				]))
+			for (instruction in classString(name, valueLocal, outputLocal))
 				body.push(instruction);
 			body.push(Else);
 		}
 		for (_ in classes)
 			body.push(End);
 		return body;
+	}
+
+	/** Sets `outputLocal` to the text of the object of class `name` in `valueLocal`. */
+	function classString(name:String, valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var method = IrReachability.stringMethod(plan.program, name),
+			methodIndex = method == null ? null : gc.functions.get(method);
+		return methodIndex == null ? gc.stringLiteral(WasmModuleSupport.runtimeClassName(name), outputLocal) : [
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(plan.objectType(name))}),
+			Call(methodIndex),
+			LocalSet(outputLocal)
+		];
 	}
 
 	/** The text of a number, by the box reader (`WasmNumberBoxes`): an integer past the Int64 range unsigned. */
