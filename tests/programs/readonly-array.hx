@@ -62,6 +62,10 @@ function main():Int {
 		|| view.find(value -> value > 2) != 4 || view.findIndex(value -> value > 2) != 2
 		|| view.fold(0, (sum, value) -> sum + value) != 22 || view.flatMap(value -> [value, value]).length != 12)
 		return 7;
+	if (!view.exists(value -> value == 9) || view.exists(value -> value > 9) || view.indexOf(1, 2) != 3
+		|| view.indexOf(1, -2) != -1 || view.indexOf(2, -99) != 0 || view.indexOf(9, 6) != -1
+		|| view.lastIndexOf(1, 2) != 1)
+		return 13;
 	var walked = 0;
 	for (index => value in view)
 		walked += index * value;

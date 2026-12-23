@@ -86,6 +86,60 @@ abstract Span<T>(SpanView<T>) {
 	public inline function toArray():Array<T>
 		return this.array.slice(this.offset, this.offset + this.length);
 
+	/** Whether an element equals `value`. */
+	public inline function contains(value:T):Bool
+		return firstIndexIn(this, value, 0) >= 0;
+
+	/**
+	 * The first index of an element equal to `value`, from `fromIndex` on (the start by default; a negative one counts from the
+	 * end), or -1.
+	 */
+	public inline function indexOf(value:T, ?fromIndex:Int):Int
+		return firstIndexIn(this, value, fromIndex ?? 0);
+
+	/**
+	 * The last index of an element equal to `value`, searching back from `fromIndex` (the end by default; a negative one counts
+	 * from the end), or -1.
+	 */
+	public inline function lastIndexOf(value:T, ?fromIndex:Int):Int
+		return lastIndexIn(this, value, fromIndex ?? this.length - 1);
+
+	/** Whether `test` accepts some element; it stops at the first. */
+	public inline function any(test:T->Bool):Bool
+		return findIndexIn(this, test) >= 0;
+
+	/** `any`, by the name `Array` also has for it. */
+	public inline function exists(test:T->Bool):Bool
+		return findIndexIn(this, test) >= 0;
+
+	/** Whether `test` accepts every element, true for an empty span; it stops at the first it rejects. */
+	public inline function all(test:T->Bool):Bool
+		return allIn(this, test);
+
+	/** How many elements `test` accepts. */
+	public inline function count(test:T->Bool):Int
+		return countIn(this, test);
+
+	/** The first element `test` accepts, or null. */
+	public inline function find(test:T->Bool):Null<T>
+		return findIn(this, test);
+
+	/** The index of the first element `test` accepts, or -1. */
+	public inline function findIndex(test:T->Bool):Int
+		return findIndexIn(this, test);
+
+	/** `combine` applied to each element and the result so far, from `initial`, in order. */
+	public inline function fold<R>(initial:R, combine:(R, T) -> R):R
+		return foldIn(this, initial, combine);
+
+	/** A new array of the elements `test` accepts, in order. */
+	public inline function filter(test:T->Bool):Array<T>
+		return filterIn(this, test);
+
+	/** A new array of what `transform` gives for each element, in order. */
+	public inline function map<S>(transform:T->S):Array<S>
+		return mapIn(this, transform);
+
 	/** The elements, in order. */
 	public inline function iterator():SpanIterator<T>
 		return SpanIterator<T>(this.array, this.offset, this.offset + this.length);
@@ -147,6 +201,82 @@ internal inline function sliceOf<T>(view:SpanView<T>, start:Int, length:Null<Int
 	checkRange(start, count, view.length);
 	return SpanView<T>(view.array, view.offset + start, count);
 }
+
+// The queries of both spans. They are functions of the view, not methods: a span also passed to a function would be boxed
+// once to be the receiver of a method that is not inlined.
+
+/** The first index from `from`, counted from the end when negative, of an element equal to `value`, or -1. */
+internal function firstIndexIn<T>(view:SpanView<T>, value:T, from:Int):Int {
+	var index = from >= 0 ? from : from + view.length < 0 ? 0 : from + view.length;
+	while (index < view.length) {
+		if (view.array[view.offset + index] == value)
+			return index;
+		index++;
+	}
+	return -1;
+}
+
+/** The last index up to `from`, counted from the end when negative, of an element equal to `value`, or -1. */
+internal function lastIndexIn<T>(view:SpanView<T>, value:T, from:Int):Int {
+	var index = from < 0 ? from + view.length : from < view.length ? from : view.length - 1;
+	while (index >= 0) {
+		if (view.array[view.offset + index] == value)
+			return index;
+		index--;
+	}
+	return -1;
+}
+
+internal function findIndexIn<T>(view:SpanView<T>, test:T->Bool):Int {
+	for (index in 0...view.length)
+		if (test(view.array[view.offset + index]))
+			return index;
+	return -1;
+}
+
+internal function findIn<T>(view:SpanView<T>, test:T->Bool):Null<T> {
+	for (index in 0...view.length) {
+		final value = view.array[view.offset + index];
+		if (test(value))
+			return value;
+	}
+	return null;
+}
+
+internal function allIn<T>(view:SpanView<T>, test:T->Bool):Bool {
+	for (index in 0...view.length)
+		if (!test(view.array[view.offset + index]))
+			return false;
+	return true;
+}
+
+internal function countIn<T>(view:SpanView<T>, test:T->Bool):Int {
+	var result = 0;
+	for (index in 0...view.length)
+		if (test(view.array[view.offset + index]))
+			result++;
+	return result;
+}
+
+internal function foldIn<T, R>(view:SpanView<T>, initial:R, combine:(R, T) -> R):R {
+	var result = initial;
+	for (index in 0...view.length)
+		result = combine(result, view.array[view.offset + index]);
+	return result;
+}
+
+internal function filterIn<T>(view:SpanView<T>, test:T->Bool):Array<T> {
+	final result:Array<T> = [];
+	for (index in 0...view.length) {
+		final value = view.array[view.offset + index];
+		if (test(value))
+			result.push(value);
+	}
+	return result;
+}
+
+internal function mapIn<T, S>(view:SpanView<T>, transform:T->S):Array<S>
+	return [for (index in 0...view.length) transform(view.array[view.offset + index])];
 
 /** Throws unless `count` elements from `start` lie in `length`; the sum could overflow, so it is not taken. */
 internal inline function checkRange(start:Int, count:Int, length:Int):Void

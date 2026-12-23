@@ -65,7 +65,7 @@ function main():Int {
 | | Made from | Has |
 | --- | --- | --- |
 | `ReadonlyArray<T>` | an `Array<T>`, implicitly | `Array`'s methods that change nothing, `isEmpty()`, `asSpan()`, `subspan(offset, length)` |
-| `Span<T>` | `Span.of(array, ?offset, ?length)` | `length`, `isEmpty()`, `span[i]`, `span[i] = v`, `slice(start, ?length)`, `fill(v)`, `copyFrom(source)`, `toArray()` |
+| `Span<T>` | `Span.of(array, ?offset, ?length)` | `length`, `isEmpty()`, `span[i]`, `span[i] = v`, `slice(start, ?length)`, `fill(v)`, `copyFrom(source)`, `toArray()`, and `Array`'s queries (below) |
 | `ReadonlySpan<T>` | `ReadonlySpan.of(...)`, `ReadonlySpan.empty()`, or a `Span<T>`, implicitly | what `Span` has, without the writes |
 
 - They are views, not snapshots: a write to the array shows in each of them. None converts back to an `Array<T>`; `copy()`
@@ -76,6 +76,9 @@ function main():Int {
 - An index or range outside a span throws `RuntimeError` with kind `IndexOutOfBounds`, as `copyFrom` does for a source
   longer than the span; the two may overlap. A span keeps its bounds when its array grows, and throws for an element that
   a shorter array no longer has.
+- All three have `contains`, `indexOf(value, ?fromIndex)`, `lastIndexOf(value, ?fromIndex)`, `any` (also named `exists`, as on
+  an array), `all`, `count`, `find`, `findIndex` and `fold`, which make no array, and `filter` and `map`, which give a new
+  `Array`. An index is counted from the span's start.
 - `span[i]` of a struct is a copy: change it and store it back.
 - `runtime.memory.Span<T>` is another type, over [native memory](NATIVE_MEMORY.md).
 

@@ -2,6 +2,15 @@ package std.collections;
 
 import std.collections.Span.SpanIterator;
 import std.collections.Span.SpanView;
+import std.collections.Span.allIn;
+import std.collections.Span.countIn;
+import std.collections.Span.filterIn;
+import std.collections.Span.findIn;
+import std.collections.Span.findIndexIn;
+import std.collections.Span.firstIndexIn;
+import std.collections.Span.foldIn;
+import std.collections.Span.lastIndexIn;
+import std.collections.Span.mapIn;
 import std.collections.Span.outsideSpan;
 import std.collections.Span.sliceOf;
 import std.collections.Span.viewOf;
@@ -56,6 +65,60 @@ abstract ReadonlySpan<T>(SpanView<T>) {
 	/** A new array of the elements. */
 	public inline function toArray():Array<T>
 		return this.array.slice(this.offset, this.offset + this.length);
+
+	/** Whether an element equals `value`. */
+	public inline function contains(value:T):Bool
+		return firstIndexIn(this, value, 0) >= 0;
+
+	/**
+	 * The first index of an element equal to `value`, from `fromIndex` on (the start by default; a negative one counts from the
+	 * end), or -1.
+	 */
+	public inline function indexOf(value:T, ?fromIndex:Int):Int
+		return firstIndexIn(this, value, fromIndex ?? 0);
+
+	/**
+	 * The last index of an element equal to `value`, searching back from `fromIndex` (the end by default; a negative one counts
+	 * from the end), or -1.
+	 */
+	public inline function lastIndexOf(value:T, ?fromIndex:Int):Int
+		return lastIndexIn(this, value, fromIndex ?? this.length - 1);
+
+	/** Whether `test` accepts some element; it stops at the first. */
+	public inline function any(test:T->Bool):Bool
+		return findIndexIn(this, test) >= 0;
+
+	/** `any`, by the name `Array` also has for it. */
+	public inline function exists(test:T->Bool):Bool
+		return findIndexIn(this, test) >= 0;
+
+	/** Whether `test` accepts every element, true for an empty span; it stops at the first it rejects. */
+	public inline function all(test:T->Bool):Bool
+		return allIn(this, test);
+
+	/** How many elements `test` accepts. */
+	public inline function count(test:T->Bool):Int
+		return countIn(this, test);
+
+	/** The first element `test` accepts, or null. */
+	public inline function find(test:T->Bool):Null<T>
+		return findIn(this, test);
+
+	/** The index of the first element `test` accepts, or -1. */
+	public inline function findIndex(test:T->Bool):Int
+		return findIndexIn(this, test);
+
+	/** `combine` applied to each element and the result so far, from `initial`, in order. */
+	public inline function fold<R>(initial:R, combine:(R, T) -> R):R
+		return foldIn(this, initial, combine);
+
+	/** A new array of the elements `test` accepts, in order. */
+	public inline function filter(test:T->Bool):Array<T>
+		return filterIn(this, test);
+
+	/** A new array of what `transform` gives for each element, in order. */
+	public inline function map<S>(transform:T->S):Array<S>
+		return mapIn(this, transform);
 
 	/** The elements, in order. */
 	public inline function iterator():SpanIterator<T>

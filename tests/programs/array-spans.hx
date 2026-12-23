@@ -78,6 +78,29 @@ class SpanCensus {
 		points = [for (index in 0...n) Vec2(index, 1.0)];
 		names = [for (_ in 0...n) Named("n", 2.0)];
 		ReadonlySpan.empty<Float>();
+		// The first use of a function that captures nothing makes it, on wasm-gc.
+		queries();
+	}
+
+	/** The queries, with functions that capture nothing, on spans that are also passed to a function. */
+	static function queries():Bool {
+		final n = ints.length,
+			whole = Span.of(ints),
+			some = ReadonlySpan.of(ints, 1),
+			path = Span.of(points, 1),
+			named = ReadonlySpan.of(names),
+			readonlyInts:ReadonlyArray<Int> = ints,
+			part = ReadonlySpan.of(floats, 1);
+		return some.contains(n - 1) && !some.contains(0) && whole.indexOf(3) == 3 && some.lastIndexOf(3) == 2
+			&& some.exists(value -> value == 3) && !whole.any(value -> value < 0) && some.all(value -> value > 0)
+			&& whole.count(value -> value < 4) == 4 && some.findIndex(value -> value == 3) == 2
+			&& whole.fold(0, (total, value) -> total + value) == n * (n - 1) >> 1
+			&& path.exists(point -> point.y != 0) && path.all(point -> point.x != 0)
+			&& path.find(point -> point.x == 0) == null
+			&& named.count(each -> each.weight == 2.0) == n && ReadonlySpan.of(words).indexOf("ab", 2) == 2
+			&& readonlyInts.exists(value -> value == 3) && !readonlyInts.exists(value -> value < 0)
+			&& readonlyInts.indexOf(3) == 3 && readonlyInts.indexOf(3, 4) == -1 && readonlyInts.contains(3)
+			&& sum(part) != -1 && part.indexOf(-1) == -1 && part.count(value -> value < 0) == 0;
 	}
 
 	public static function perform():Int {
@@ -117,6 +140,8 @@ class SpanCensus {
 		path.slice(1).copyFrom(path.slice(0, path.length - 1));
 		if (sum(all) != n * 1.5 || path[0].y != 3.0)
 			return 6;
+		if (!queries())
+			return 9;
 		final view:ReadonlyArray<Float> = floats;
 		if (sum(view.asSpan()) != sum(view.subspan(0, n)) || sum(ReadonlySpan.empty()) != 0)
 			return 7;
@@ -336,6 +361,63 @@ function testLoops():Int {
 	return made == 1 ? 0 : 6;
 }
 
+/** The queries of an array, on part of one: indices count from the span's start, and what lies outside it is not seen. */
+function testQueries():Int {
+	final values = [7, 1, 2, 3, 2, 7], span = Span.of(values, 1, 4), view = span.asReadonly();
+	if (!view.contains(3) || view.contains(7) || !span.contains(2) || span.contains(7))
+		return 1;
+	if (view.indexOf(2) != 1 || view.indexOf(7) != -1 || view.indexOf(2, 2) != 3 || view.indexOf(2, -1) != 3
+		|| view.indexOf(1, -99) != 0 || view.indexOf(2, 4) != -1 || span.indexOf(2, 2) != 3)
+		return 2;
+	if (view.lastIndexOf(2) != 3 || view.lastIndexOf(7) != -1 || view.lastIndexOf(2, 2) != 1
+		|| view.lastIndexOf(2, -2) != 1 || view.lastIndexOf(2, 99) != 3 || view.lastIndexOf(2, -99) != -1
+		|| span.lastIndexOf(2, 2) != 1)
+		return 3;
+	if (!view.any(value -> value == 3) || view.any(value -> value == 7) || !view.exists(value -> value == 3)
+		|| view.exists(value -> value == 7) || !span.exists(value -> value == 3) || span.any(value -> value == 7))
+		return 4;
+	if (!view.all(value -> value < 7) || view.all(value -> value > 1) || !span.all(value -> value < 7)
+		|| view.count(value -> value == 2) != 2 || span.count(value -> value == 7) != 0)
+		return 5;
+	if (view.find(value -> value > 1) != 2 || view.find(value -> value == 7) != null
+		|| span.find(value -> value > 2) != 3
+		|| view.findIndex(value -> value == 3) != 2 || span.findIndex(value -> value == 7) != -1)
+		return 6;
+	if (view.filter(value -> value != 2).join(",") != "1,3" || span.filter(value -> value == 2).length != 2
+		|| view.map(value -> value * 0.5)[2] != 1.5 || span.map(value -> 'n$value').join(",") != "n1,n2,n3,n2"
+		|| view.fold(10, (sum, value) -> sum + value) != 18 || span.fold("", (text, value) -> text + value) != "1232")
+		return 7;
+	// They stop at the element that decides.
+	var asked = 0;
+	view.exists(value -> {
+		asked++;
+		value == 2;
+	});
+	view.all(value -> {
+		asked++;
+		value == 1;
+	});
+	if (asked != 4)
+		return 8;
+	final none:ReadonlySpan<Int> = ReadonlySpan.empty();
+	if (none.contains(0) || none.exists(_ -> true) || !none.all(_ -> false) || none.indexOf(0) != -1
+		|| none.lastIndexOf(0) != -1 || none.find(_ -> true) != null || none.filter(_ -> true).length != 0)
+		return 9;
+	// Strings compare by value, objects by identity; a struct found is a copy.
+	final words = ReadonlySpan.of(["a", "b" + "c", "d"], 1);
+	if (words.indexOf("bc") != 0 || words.contains("a") || words.find(word -> word > "c") != "d")
+		return 10;
+	final animals = [new Animal(4), new Animal(4)], last = ReadonlySpan.of(animals, 1);
+	if (last.contains(animals[0]) || last.indexOf(animals[1]) != 0)
+		return 11;
+	final points = [Vec2(1.0, 2.0), Vec2(3.0, 4.0)];
+	var found = Span.of(points).find(point -> point.x > 2);
+	if (found == null || found.y != 4.0 || !ReadonlySpan.of(points).exists(point -> point.y == 2.0))
+		return 12;
+	found.x = 9.0;
+	return points[1].x == 3.0 ? 0 : 13;
+}
+
 function testAllocations():Int {
 	SpanCensus.prepare(64);
 	final result = SpanCensus.perform();
@@ -361,6 +443,7 @@ function main():Int {
 		testElementTypes(),
 		testReadonly(),
 		testLoops(),
+		testQueries(),
 		testAllocations()
 	];
 	for (index => failure in failures)
