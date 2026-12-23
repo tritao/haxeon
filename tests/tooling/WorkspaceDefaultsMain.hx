@@ -14,7 +14,8 @@ import sys.io.File;
  */
 class WorkspaceDefaultsMain {
 	static function main():Void {
-		var base = Path.join([FileSystem.absolutePath("out"), "workspace-defaults-" + Std.random(0x7fffffff)]);
+		var tmpRoot = Sys.getEnv("TMPDIR") ?? Sys.getEnv("TEMP") ?? "/tmp";
+		var base = Path.join([tmpRoot, "haxeon-workspace-defaults-" + Std.random(0x7fffffff)]);
 
 		write(base, "ws/test.workspace.toml", [
 			'version = 1',
