@@ -50,7 +50,7 @@ share these by calling the same helpers; once the C backend covers the IR, the d
 ## Runtime image and initialization
 
 The runtime builds its `hl_type`s from a module image: the assembled `HlCode` with every function's body empty, encoded by
-`HlWriter` and embedded as a byte array. At startup the generated `main` reads it with `hl_code_read`, allocates the module with the fork's own
+`HlWriter` and embedded as a byte array. At startup the generated `main` reads it with `hl_code_read_image`, allocates the module with the fork's own
 `hl_module_alloc` and initializes it with `hl_module_init_aot`, given the C functions as the module's code: the same
 initialization as the JIT's `hl_module_init` (types, enums, virtuals, enum tags, globals and their GC roots, natives,
 String constants, the module registry), sharing its code in the fork, with nothing compiled. So the type descriptors,

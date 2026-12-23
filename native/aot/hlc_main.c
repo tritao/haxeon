@@ -152,7 +152,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 #endif
 	}
 	hx_set_program_build_id(hlc_build_id);
-	hl_code *code = hl_code_read((const unsigned char*)hlc_image, hlc_image_size, &error);
+	hl_code *code = hl_code_read_image((const unsigned char*)hlc_image, hlc_image_size, &error);
 	if( code == NULL ) {
 		fprintf(stderr, "hlc: invalid module image: %s\n", error ? error : "?");
 		return 70;
@@ -164,6 +164,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 		fprintf(stderr, "hlc: module initialization failed\n");
 		return 70;
 	}
+	hl_code_free_function_data(code);
 	hlc_types = code->types;
 	for(int i=0;i<hlc_type_ref_count;i++)
 		*hlc_type_refs[i] = hlc_types + hlc_type_ref_indices[i];
