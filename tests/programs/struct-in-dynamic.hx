@@ -61,6 +61,7 @@ class Holder {
 	public var maybe:Null<Point> = null;
 	public var counter:Counter = new Counter(1, 2.5);
 	public var frame:Frame = makeFrame();
+	public var points:Array<Point> = [];
 	public function new() {}
 }
 
@@ -281,6 +282,58 @@ function interfaces():Int {
 	return refused ? 0 : 8;
 }
 
+/** Whether `store` throws an exception a `catch` receives. */
+function refuses(store:() -> Void):Bool {
+	try {
+		store();
+	} catch (_:Any) {
+		return true;
+	}
+	return false;
+}
+
+/** A field of a struct type refuses another struct, a boxed value and null with an exception, and keeps what it held. */
+function wrongStores():Int {
+	var holder = new Holder(), d:Dynamic = holder, quat:Dynamic = new Quat(1.0, 2.0, 3.0, 4.0);
+	holder.point = new Point(1.5, 2.5);
+	if (!refuses(() -> d.point = quat) || !refuses(() -> d.point = new Counter(1, 2.5))) return 1;
+	if (!refuses(() -> Reflect.setField(holder, "point", quat))) return 2;
+	if (!refuses(() -> d.point = "text") || !refuses(() -> d.point = 3) || !refuses(() -> {
+		d.point = null;
+	})) return 3;
+	if (!refuses(() -> d.maybe = quat) || holder.maybe != null) return 4;
+	if (!refuses(() -> d.frame = new Point(1.5, 2.5)) || !isTypedFrame(holder.frame)) return 5;
+	if (holder.point.x != 1.5 || holder.point.y != 2.5) return 6;
+	var labelled:Dynamic = new Labelled("a", new Point(3.5, 4.5), null),
+		badge:Dynamic = new Badge("x", new Span(1.0, 4.0));
+	if (!refuses(() -> labelled.at = quat) || !isPoint(labelled.at, 3.5, 4.5)) return 7;
+	if (!refuses(() -> badge.span = quat) || badge.span.to != 4.0) return 8;
+	var record = {p: new Point(1.5, 2.5)}, view:Dynamic = record;
+	if (!refuses(() -> view.p = quat) || record.p.y != 2.5) return 9;
+	d.point = new Point(5.5, 6.5);
+	return holder.point.y == 6.5 ? 0 : 10;
+}
+
+/** A boxed struct is no array and no function: storing or converting it to one throws too, where Wasm GC once trapped. */
+function wrongReferences():Int {
+	var holder = new Holder(), d:Dynamic = holder, quat:Dynamic = new Quat(1.0, 2.0, 3.0, 4.0), used = 0;
+	holder.points = [new Point(1.5, 2.5)];
+	if (!refuses(() -> d.points = quat) || holder.points.length != 1 || holder.points[0].y != 2.5) return 1;
+	if (!refuses(() -> {
+		var numbers:Array<Int> = quat;
+		used += numbers.length;
+	})) return 2;
+	if (!refuses(() -> {
+		var points:Array<Point> = quat;
+		used += points.length;
+	})) return 3;
+	if (!refuses(() -> {
+		var call:Int->Int = quat;
+		used += call(1);
+	})) return 4;
+	return used;
+}
+
 function main():Int {
 	var groups = [
 		literals,
@@ -293,7 +346,9 @@ function main():Int {
 		boxingCopies,
 		unboxingCopies,
 		reflectCopies,
-		interfaces
+		interfaces,
+		wrongStores,
+		wrongReferences
 	];
 	for (index in 0...groups.length) {
 		var failed = groups[index]();

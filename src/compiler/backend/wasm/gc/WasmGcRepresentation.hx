@@ -12,6 +12,7 @@ import compiler.ir.IrTypeIdentity;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
+import compiler.backend.wasm.WasmTypes.WasmRefType;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.WasmClosureIdentity;
 import compiler.backend.wasm.WasmModuleSupport;
@@ -644,9 +645,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		};
 		if (closureCast != null)
 			// A closure created with another signature is wrapped so calls at this type reach it (WasmGcClosureAdapters).
-			return [
-				LocalGet(valueLocal),
-				RefCast({nullable: true, heap: Type(plan.closureTypeIndex)}),
+			return checkedReference(value, {nullable: true, heap: Type(plan.closureTypeIndex)}, valueLocal).concat([
 				LocalTee(destination),
 				RefIsNull,
 				I32Eqz,
@@ -655,7 +654,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				Call(closureCast),
 				LocalSet(destination),
 				End
-			];
+			]);
 		return switch output.type {
 			case Abstract(sym) if (sym == compiler.ir.IrTypeTools.NATIVE_POINTER && (switch (value.type) {
 				case Dyn: true;
@@ -673,7 +672,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					case Ref(reference): reference;
 					default: throw new InternalError('Expected a Wasm GC reference type for $output.type');
 				};
-				[LocalGet(valueLocal), RefCast(target), LocalSet(destination)];
+				switch output.type {
+					// The IR checked these before the cast (`IrCheckedDynamicCasts`), which leaves the others to the target.
+					case Obj(_), Enum(_), Bytes: [LocalGet(valueLocal), RefCast(target), LocalSet(destination)];
+					default: checkedReference(value, target, valueLocal).concat([LocalSet(destination)]);
+				}
 			case Virtual(interfaceNameSym): var interfaceName = interfaceNameSym.name();
 				var implementors = plan.interfaceImplementors(interfaceName),
 					instructions:Array<WasmInstruction> = [
@@ -718,6 +721,20 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			default:
 				throw new InternalError('Wasm GC cannot cast ${IrTypeIdentity.text(value.type)} to ${IrTypeIdentity.text(output.type)} yet');
 		};
+	}
+
+	/**
+	 * Pushes `valueLocal` as `target`. A Dynamic of another type throws, as on HashLink and Wasm32, where `ref.cast` alone would
+	 * trap and no `catch` could receive it; null passes.
+	 */
+	function checkedReference(value:IrValue, target:WasmRefType, valueLocal:Int):Array<WasmInstruction> {
+		var narrowed:Array<WasmInstruction> = [LocalGet(valueLocal), RefCast(target)];
+		if (!value.type.match(Dyn))
+			return narrowed;
+		return [LocalGet(valueLocal), RefTest({nullable: true, heap: target.heap}), I32Eqz, If(null)]
+			.concat(bytes.trapInstructions(InvalidCast))
+			.concat([End])
+			.concat(narrowed);
 	}
 
 	public function toVirtual(value:IrValue, destination:Int, valueLocal:Int):WasmLoweringResult
