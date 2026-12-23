@@ -8,6 +8,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.Ast.AstMetadata;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -385,7 +386,7 @@ class NullSafety {
 	function isFinalField(type:CompilerType, name:String):Bool
 		return switch type {
 			case TInstance(NominalKind.Class, className, _):
-				var declaration = session.classDecls.getById(className.symbol);
+				var declaration = session.classForField(className, name);
 				if (declaration == null) false else {
 					var found = false, isFinal = false;
 					for (field in declaration.fields)
@@ -406,7 +407,7 @@ class NullSafety {
 		};
 
 	function isFinalStatic(owner:String, name:String):Bool {
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classForField(DeclarationId.of(owner), name);
 		if (declaration != null)
 			for (field in declaration.fields)
 				if (field.name == name && field.isStatic)

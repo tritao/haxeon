@@ -61,7 +61,7 @@ class RuntimeTypes {
 			reject(name, "an abstract", span);
 		if (session.hasClass(declaration))
 			return TInstance(NominalKind.Class, DeclarationId.of(declaration),
-				[for (_ in session.classDecls.required(declaration).typeParameters) TDynamic]);
+				[for (_ in session.classDecls.requiredHeader(declaration).typeParameters) TDynamic]);
 		if (session.hasInterface(declaration)) {
 			var found = session.interfaceDecls.required(declaration);
 			if (found.name == StdlibNames.ENUM_VALUE)

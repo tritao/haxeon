@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.DiagnosticCode;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.NullSafety.NullSafetyUse;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
@@ -201,7 +202,7 @@ class ClassProperties {
 	}
 
 	static function staticField(session:TypingSession, owner:String, name:String):Null<AstField> {
-		var declaration = session.classDecls.get(owner);
+		var declaration = session.classForField(DeclarationId.of(owner), name);
 		if (declaration != null)
 			for (field in declaration.fields)
 				if (field.isStatic && field.name == name)

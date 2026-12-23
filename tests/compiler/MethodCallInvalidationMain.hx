@@ -148,6 +148,64 @@ class MethodCallInvalidationMain {
 		edit("a struct made a class", "class", "", true);
 	}
 
+	/** What names a class, or one member of it, is typed again for that alone, not for another member the class gains. */
+	static function checkNarrowUses():Void {
+		var uses = [
+			{label: "a type test", body: "static function use(v:Dynamic):Int return v is Pair ? 1 : 0;"},
+			{
+				label: "an identity test",
+				body: "static function use(v:Dynamic):Int { var p = new Pair(1), q = p; return p == q ? 1 : 0; }"
+			},
+			{label: "a static field", body: "static function use(v:Dynamic):Int return Pair.count;"},
+			{
+				label: "a static field's write",
+				body: "static function use(v:Dynamic):Int { var old = Pair.count; Pair.count = old + 1; return old; }"
+			},
+			{label: "an inline constant", body: "static function use(v:Dynamic):Int return Pair.LIMIT;"},
+			{label: "a final field", body: "static function use(v:Dynamic):Int { var p = new Pair(1); return p.a; }"},
+			{
+				label: "a field's write",
+				body: "static function use(v:Dynamic):Int { var p = new Pair(1); p.b = 3; return p.b; }"
+			}
+		];
+		for (use in uses) {
+			var compiler = new Compiler("stdlib"),
+				main = "class Main { " + use.body + " static function main():Int return use(null); }";
+			compiler.update("Main.hx", main);
+			function edit(label:String, limit:String, extra:String, retypes:Bool):Void {
+				var pair = "class Pair { public static var count:Int = 1; " + limit
+					+ " public final a:Int; public var b:Int = 1; " + extra
+					+ " public function new(a:Int) { this.a = a; } }";
+				compiler.update("Pair.hx", pair);
+				var warm = compiler.compile("Main", null, false),
+					found = warm.retyped.contains("Main.use");
+				if (found != retypes)
+					throw '${use.label}, $label: ${found ? "retyped" : "did not retype"} the use: ${warm.retyped}';
+				var fresh = new Compiler("stdlib");
+				fresh.update("Pair.hx", pair);
+				fresh.update("Main.hx", main);
+				if (warm.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw '${use.label}, $label: the warm module differs from a fresh one';
+			}
+			var limit = "public static inline var LIMIT:Int = 4;";
+			edit("the first build", limit, "", true);
+			edit("another method", limit, "public function two():Int return 2;", false);
+			edit("another static", limit, "public static var other:Int = 2;", false);
+			edit("the constant's value", "public static inline var LIMIT:Int = 5;", "",
+				use.label == "an inline constant");
+		}
+		var compiler = new Compiler("stdlib"),
+			own = "static function helper(v:Int):Int return v + 1; public static function use():Int return helper(1);";
+		compiler.update("Main.hx", "function main():Int return Own.use();");
+		compiler.update("Own.hx", "class Own { " + own + " }");
+		compiler.compile("Main", null, false);
+		compiler.update("Own.hx", "class Own { " + own + " static function more():Int return 3; }");
+		var warm = compiler.compile("Main", null, false).retyped;
+		if (warm.contains("Own.use"))
+			throw 'a method added to a class retyped one that calls another by its bare name: $warm';
+	}
+
 	static function checkMovedGenericMethod():Void {
 		var compiler = new Compiler("stdlib");
 		function update(extra:String, expression:String):Void
@@ -183,6 +241,7 @@ class MethodCallInvalidationMain {
 		checkGenericFields();
 		checkGenericMethods();
 		checkHeldInstances();
+		checkNarrowUses();
 		checkMemberReads();
 		check("local",
 			"class Main { static function main():Int { var gate = new Gate(); return gate.worst() > 0.5 ? 0 : 1; } }",

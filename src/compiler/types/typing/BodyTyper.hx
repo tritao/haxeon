@@ -1319,7 +1319,7 @@ class BodyTyper implements BodyTyping {
 				argMark = db.markExprs();
 			if (!body.isStatic && receiverOwner != null) {
 				// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
-				var declaration = session.classDecls.get(requiredString(body.owner));
+				var declaration = session.classDecls.header(requiredString(body.owner));
 				db.pushExpr(db.emitLocal(TypedLocal.RECEIVER,
 					declaration != null
 					&& declaration.typeParameters.length > 0 ? CompilerTypes.bareInstance(NominalKind.Class,
@@ -2960,7 +2960,7 @@ class BodyTyper implements BodyTyping {
 				&& DynamicMethods.declaration(session, owner, resolvedName, true) == null) {
 				var ownStatic = findStaticFieldNullable(owner, resolvedName);
 				if (ownStatic != null && isFastIdentityType(ownStatic.type)) {
-					var ownerDecl = session.classDecls.get(ownStatic.owner);
+					var ownerDecl = session.classForField(DeclarationId.of(ownStatic.owner), resolvedName);
 					var isPlain = false;
 					if (ownerDecl != null)
 						for (f in ownerDecl.fields)
@@ -3478,7 +3478,7 @@ class BodyTyper implements BodyTyping {
 				var staticField = findStaticFieldNullable(className, name);
 				if (staticField != null && !staticField.type.match(TNullable(_))
 					&& isFastIdentityType(staticField.type)) {
-					var ownerDecl = session.classDecls.get(staticField.owner);
+					var ownerDecl = session.classForField(DeclarationId.of(staticField.owner), name);
 					var isPlain = false;
 					if (ownerDecl != null)
 						for (f in ownerDecl.fields)
@@ -4043,7 +4043,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function rejectInlineFieldMutation(owner:String, name:String, span:SourceSpan):Void {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classForField(DeclarationId.of(owner), name);
 		if (classDecl == null)
 			return;
 		for (field in classDecl.fields)
@@ -4332,7 +4332,7 @@ class BodyTyper implements BodyTyping {
 		} else {
 			var owner = context.lexicalOwner;
 			if (owner != null && !session.declarations.abstracts.exists(owner)) {
-				var ownerDecl = session.classDecls.get(owner);
+				var ownerDecl = session.classDecls.header(owner);
 				if (ownerDecl != null && (ownerDecl.typeParameters == null || ownerDecl.typeParameters.length == 0)) {
 					var receiverType = scope.receiverType();
 					var methodInfo = receiverType == null

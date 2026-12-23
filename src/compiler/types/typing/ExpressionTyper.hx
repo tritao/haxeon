@@ -975,7 +975,7 @@ class ExpressionTyper {
 		if (!simple && sameType(lt, rt))
 			switch lt {
 				case TInstance(NominalKind.Class, name, []):
-					var decl = session.classDecls.getById(name.symbol);
+					var decl = session.classDecls.headerById(name.symbol);
 					simple = decl == null || decl.isStruct != true;
 				case TInstance(NominalKind.Enum, name, []):
 					var decl = session.enumDecls.getById(name.symbol);
@@ -1377,7 +1377,7 @@ class ExpressionTyper {
 		return type.match(TTypeParameter(_, _));
 
 	function isFlatStructById(id:DeclarationId):Bool {
-		var declaration = session.classDecls.getById(id.symbol);
+		var declaration = session.classDecls.headerById(id.symbol);
 		return declaration != null
 			&& (declaration.isStruct == true || hasCRepresentation(declaration))
 			&& StructProperties.satisfies(session.declarations, TInstance(NominalKind.Class, id, []),
@@ -2300,7 +2300,7 @@ class ExpressionTyper {
 		return switch type {
 			case TInstance(NominalKind.NativeValue, name, _): name;
 			case TInstance(NominalKind.Class, name,
-				_) if (isStructDeclaration(session.classDecls.getById(name.symbol))): name;
+				_) if (isStructDeclaration(session.classDecls.headerById(name.symbol))): name;
 			case TNullable(element): descriptorRecordId(element);
 			case TAbstract(_, _, representation): descriptorRecordId(representation);
 			case _: null;

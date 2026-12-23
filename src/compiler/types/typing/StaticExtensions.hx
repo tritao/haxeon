@@ -122,7 +122,7 @@ class StaticExtensions {
 		if (names.indexOf(name) >= 0)
 			return;
 		names.push(name);
-		var classDecl = session.classDecls.getById(id.symbol);
+		var classDecl = session.classDecls.headerById(id.symbol);
 		if (classDecl != null) {
 			if (classDecl.base != null)
 				addSupertype(classDecl.base, names);
@@ -140,7 +140,7 @@ class StaticExtensions {
 		if (names.indexOf(name) >= 0)
 			return;
 		names.push(name);
-		var classDecl = session.classDecls.get(name);
+		var classDecl = session.classDecls.header(name);
 		if (classDecl != null) {
 			if (classDecl.base != null)
 				addSupertype(classDecl.base, names);

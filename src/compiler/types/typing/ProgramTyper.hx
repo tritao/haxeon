@@ -3709,7 +3709,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	function isConstrainedOwnerTemplate(name:String):Bool {
-		var declaration = session.classDecls.get(name);
+		var declaration = session.classDecls.header(name);
 		// A generic struct is never specialized: its one body is the template's (docs/design/STRUCTS.md).
 		return declaration != null
 			&& declaration.isStruct != true

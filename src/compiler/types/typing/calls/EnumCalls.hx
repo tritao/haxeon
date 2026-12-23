@@ -393,7 +393,7 @@ class EnumCalls {
 	 * with one (`static final DEFAULT = Mode.Fast;`, or a bare constructor of an enum in the same file), else -1.
 	 */
 	public function staticFinalConstructor(owner:String, field:String):Int {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classForField(DeclarationId.of(owner), field);
 		if (classDecl == null)
 			return -1;
 		for (candidate in classDecl.fields) {

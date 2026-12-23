@@ -52,7 +52,7 @@ class DynamicMethods {
 			return true;
 		if (method.isStatic || method.isOverride != true)
 			return false;
-		var cls = session.classDecls.get(owner);
+		var cls = session.classDecls.header(owner);
 		return cls != null && inherited(session, cls, compiler.core.QualifiedName.last(method.name));
 	}
 
@@ -61,7 +61,7 @@ class DynamicMethods {
 			return true;
 		if (method.isStatic || method.isOverride != true)
 			return false;
-		var cls = session.classDecls.getById(ownerSymbol);
+		var cls = session.classDecls.headerById(ownerSymbol);
 		return cls != null && inherited(session, cls, compiler.core.QualifiedName.last(method.name));
 	}
 
@@ -210,7 +210,7 @@ class DynamicMethods {
 			};
 		}
 		// The original declaration owns the field, even when the method was overridden in a different generic owner.
-		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.getById(info.ownerSymbol);
+		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.headerById(info.ownerSymbol);
 		while (cls != null && inherited(session, cls, name)) {
 			var base = cls.base;
 			if (base == null)
@@ -220,7 +220,7 @@ class DynamicMethods {
 				throw new InternalError('Missing dynamic method "$name" in base of "$storageOwner"');
 			storageOwner = parent.owner;
 			storageMethod = parent.signature;
-			cls = session.classDecls.getById(parent.ownerSymbol);
+			cls = session.classDecls.headerById(parent.ownerSymbol);
 		}
 		var substitutions = session.representation.methodSubstitutions(receiverType, storageOwner),
 			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));
@@ -280,7 +280,7 @@ class DynamicMethods {
 					session.signatures.required(getter));
 			return {type: result.semantic, storageType: result.physical, setter: setter};
 		}
-		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.getById(info.ownerSymbol);
+		var storageOwner = info.owner, storageMethod = method, cls = session.classDecls.headerById(info.ownerSymbol);
 		while (cls != null && inherited(session, cls, name)) {
 			var base = cls.base;
 			if (base == null)
@@ -290,7 +290,7 @@ class DynamicMethods {
 				throw new InternalError('Missing dynamic method "$name" in base of "$storageOwner"');
 			storageOwner = parent.owner;
 			storageMethod = parent.signature;
-			cls = session.classDecls.getById(parent.ownerSymbol);
+			cls = session.classDecls.headerById(parent.ownerSymbol);
 		}
 		var substitutions = session.representation.methodSubstitutions(receiverType, storageOwner),
 			storageType = functionType(session, storageMethod, eraseParameters(storageMethod, substitutions.physical));

@@ -1016,7 +1016,7 @@ class StatementTyper {
 				var expected = bodyTyper.fieldType(objType, fieldName, span);
 				if (expected != null && !session.relations.isStruct(expected)
 					&& !TypeRepresentation.mentionsTypeParameter(expected)) {
-					var ownerDecl = session.classDecls.getById(className.symbol);
+					var ownerDecl = session.classForField(className, fieldName);
 					var isFinal = false;
 					if (ownerDecl != null)
 						for (f in ownerDecl.fields)

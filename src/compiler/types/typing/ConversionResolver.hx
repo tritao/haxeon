@@ -567,7 +567,7 @@ class ConversionResolver {
 	}
 
 	function isNonGenericClass(name:DeclarationId):Bool {
-		var declaration = session.classDecls.getById(name.symbol);
+		var declaration = session.classDecls.headerById(name.symbol);
 		return declaration != null && !compiler.semantic.GenericSpecializationPolicy.isGeneric(declaration);
 	}
 

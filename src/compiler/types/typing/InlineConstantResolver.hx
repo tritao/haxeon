@@ -5,6 +5,7 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstField;
+import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.typing.InlineConstantState.ResolvedInlineConstant;
 
 /** Resolves inline fields, detects cycles, and memoizes their typed constant values. */
@@ -31,7 +32,7 @@ class InlineConstantResolver {
 	}
 
 	public function resolve(owner:String, name:String, span:SourceSpan):Null<ResolvedInlineConstant> {
-		var classDecl = session.classDecls.get(owner);
+		var classDecl = session.classForField(DeclarationId.of(owner), name);
 		if (classDecl == null)
 			return null;
 		var field:Null<AstField> = null;
