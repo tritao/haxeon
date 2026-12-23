@@ -8,6 +8,7 @@ import build.execution.CompilerClient;
 import build.execution.Directories;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -187,7 +188,7 @@ class StdlibStoreBuild {
 			Directories.ensure(workDir);
 			File.saveContent(seedSource, SEED_SOURCE);
 			Directories.ensure(Path.directory(options.output));
-			removeTree(stagingOutput);
+			FileTree.removeQuietly(stagingOutput);
 			Directories.ensure(stagingOutput);
 			for (target in options.targets) {
 				for (buildMode in options.buildModes) {
@@ -195,7 +196,7 @@ class StdlibStoreBuild {
 					// Stage each (target, buildMode) pair into its own unit cache directory before merging into
 					// `stagingOutput` so per-unit cache pruning (DEFAULT_MAX_ENTRIES_PER_UNIT) never evicts earlier pairs.
 					var pairUnitCache = Path.join([workDir, 'unit-cache-$target-$buildMode']);
-					removeTree(pairUnitCache);
+					FileTree.removeQuietly(pairUnitCache);
 					Directories.ensure(pairUnitCache);
 					var compileArgs = seedCompileArguments(target, buildMode, workDir, stdlib, pairUnitCache,
 						seedSource);
@@ -204,25 +205,25 @@ class StdlibStoreBuild {
 						CompilerClient.runtimeLibraryEnvironment(sdk), () -> 1),
 						null, true);
 					if (status != 0) {
-						removeTree(stagingOutput);
-						removeTree(workDir);
+						FileTree.removeQuietly(stagingOutput);
+						FileTree.removeQuietly(workDir);
 						return status;
 					}
 					mergeUnitCache(pairUnitCache, stagingOutput);
-					removeTree(pairUnitCache);
+					FileTree.removeQuietly(pairUnitCache);
 					var elapsedMs = Math.round((Sys.time() - pairStartedAt) * 1000);
 					Sys.println('  seeded $target ($buildMode) in ${elapsedMs} ms');
 				}
 			}
-			removeTree(options.output);
+			FileTree.removeQuietly(options.output);
 			FileSystem.rename(stagingOutput, options.output);
-			removeTree(workDir);
+			FileTree.removeQuietly(workDir);
 			var totalMs = Math.round((Sys.time() - startedAt) * 1000);
 			Sys.println('Built stdlib unit cache in ${options.output} (targets=${options.targets.join(",")}, build-modes=${options.buildModes.join(",")}, ${totalMs} ms)');
 			return 0;
 		} catch (error:haxe.Exception) {
-			removeTree(stagingOutput);
-			removeTree(workDir);
+			FileTree.removeQuietly(stagingOutput);
+			FileTree.removeQuietly(workDir);
 			throw error;
 		}
 	}
@@ -254,17 +255,4 @@ class StdlibStoreBuild {
 
 	static function absolute(path:String):String
 		return Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
-
-	static function removeTree(path:String):Void {
-		try {
-			if (!FileSystem.exists(path))
-				return;
-			if (FileSystem.isDirectory(path)) {
-				for (entry in FileSystem.readDirectory(path))
-					removeTree(Path.join([path, entry]));
-				FileSystem.deleteDirectory(path);
-			} else
-				FileSystem.deleteFile(path);
-		} catch (_:haxe.Exception) {}
-	}
 }

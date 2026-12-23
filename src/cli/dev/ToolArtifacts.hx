@@ -8,6 +8,7 @@ import compiler.core.InternalError;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import portable.ContentDigest;
+import portable.io.FileTree;
 import sys.FileSystem;
 import sys.io.File;
 import sys.io.Process;
@@ -193,7 +194,7 @@ class ToolArtifacts {
 			try
 				FileSystem.rename(built, output)
 			catch (_:haxe.Exception) {} // Another caller may have built and moved the equivalent output meanwhile.
-		removeTree(work);
+		FileTree.removeQuietly(work);
 		if (status != 0 || !FileSystem.exists(output))
 			throw new InternalError('Building ${request.main} with Haxeon failed (exit $status)');
 	}
@@ -269,7 +270,7 @@ class ToolArtifacts {
 			if (StringTools.startsWith(entry, ".")) {
 				if (now - time > PRUNE_AGE_SECONDS)
 					if (FileSystem.isDirectory(path))
-						removeTree(path);
+						FileTree.removeQuietly(path);
 					else
 						removeQuietly(path);
 			} else if (StringTools.startsWith(entry, main + "-")
@@ -304,19 +305,6 @@ class ToolArtifacts {
 		catch (_:haxe.Exception)
 			if (!FileSystem.exists(path))
 			throw new InternalError('Could not create $path');
-	}
-
-	static function removeTree(path:String):Void {
-		try {
-			for (entry in FileSystem.readDirectory(path)) {
-				var child = Path.join([path, entry]);
-				if (FileSystem.isDirectory(child))
-					removeTree(child);
-				else
-					removeQuietly(child);
-			}
-			FileSystem.deleteDirectory(path);
-		} catch (_:haxe.Exception) {}
 	}
 
 	static function removeQuietly(path:String):Void {

@@ -1061,10 +1061,22 @@ class BuildSystemMain {
 		found.sort(Reflect.compare);
 		expected.sort(Reflect.compare);
 		expect(found.join(" ") == expected.join(" "), 'a listing tells directories, and links to them: $found');
-		// `FileTree.remove` would follow the link to a directory.
+		// A link in the tree is deleted, not what it points to.
+		var outside = temporaryDirectory("directory-entries-outside"), kept = Path.join([outside, "kept"]);
+		File.saveContent(kept, "kept");
 		if (Sys.systemName() != "Windows")
-			FileSystem.deleteFile(Path.join([root, "directory-link"]));
+			expect(Sys.command("ln", ["-s", outside, Path.join([root, "directory", "outside"])]) == 0,
+				"cannot link outside");
 		FileTree.remove(root);
+		expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a tree leaves what its links point to");
+		if (Sys.systemName() != "Windows") {
+			expect(Sys.command("ln", ["-s", outside, root]) == 0, "cannot link the root");
+			FileTree.remove(root);
+			expect(!FileSystem.exists(root) && FileSystem.exists(kept), "removing a link leaves what it points to");
+		}
+		FileTree.remove(root);
+		FileTree.remove(outside);
+		expect(!FileSystem.exists(outside), "a tree is removed whole, and a missing one is no error");
 	}
 
 	static function testSharedDigestsAcrossExecutions():Void {

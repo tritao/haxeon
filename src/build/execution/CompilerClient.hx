@@ -15,6 +15,7 @@ import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import portable.io.FileTree;
 import project.ManifestSchema.ManifestObject;
 import sys.FileSystem;
 import sys.io.File;
@@ -597,7 +598,7 @@ class CompilerClient {
 				File.copy(artifact, temporary);
 				AtomicFile.replaceFile(temporary, artifact, PUBLISH_RETRY_SECONDS);
 			} catch (_:haxe.Exception) {
-				removeTree(temporary);
+				FileTree.removeQuietly(temporary);
 			}
 			return FileSystem.exists(artifact);
 		} catch (_:haxe.Exception) {
@@ -647,25 +648,11 @@ class CompilerClient {
 			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
 			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
-			removeTree(temporary);
+			FileTree.removeQuietly(temporary);
 		} catch (error:haxe.Exception) {
-			removeTree(temporary);
+			FileTree.removeQuietly(temporary);
 			throw error;
 		}
-	}
-
-	/** Deletes `path`, a file or a directory with everything in it, when it exists. */
-	static function removeTree(path:String):Void {
-		try {
-			if (!FileSystem.exists(path))
-				return;
-			if (FileSystem.isDirectory(path)) {
-				for (entry in FileSystem.readDirectory(path))
-					removeTree(Path.join([path, entry]));
-				FileSystem.deleteDirectory(path);
-			} else
-				FileSystem.deleteFile(path);
-		} catch (_:haxe.Exception) {}
 	}
 
 	/**
@@ -1046,14 +1033,14 @@ class CompilerClient {
 				status = poll();
 			}
 			close();
-			removeTree(script);
+			FileTree.removeQuietly(script);
 			return status;
 		} catch (error:haxe.Exception) {
-			removeTree(script);
+			FileTree.removeQuietly(script);
 			throw error;
 		}
 		#else
-		removeTree(script);
+		FileTree.removeQuietly(script);
 		// In stock Haxe's interpreter, which runs the bootstrap driver, `run` compiles one-shot, so nothing starts a worker here.
 		throw new InternalError("Only a HashLink build of the CLI starts a compiler worker on Windows");
 		#end
@@ -1292,7 +1279,7 @@ class CompilerClient {
 					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)
-					removeTree(path);
+					FileTree.removeQuietly(path);
 			} catch (_:haxe.Exception) {}
 		}
 	}
