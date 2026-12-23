@@ -56,3 +56,5 @@ std-aead	gc-linear-memory	C AEAD crypto uses validated linear scratch memory on 
 std-crypto	gc-linear-memory	C crypto and HaxeonHost CSPRNG use validated linear scratch memory on the GC backend
 std-deflate	gc-linear-memory	C Deflate codec uses validated linear scratch memory on the GC backend
 std-kdf	gc-linear-memory	C KDF crypto uses validated linear scratch memory on the GC backend
+json-schema	gc-linear-memory	it prints each value whose schema or text is wrong, which hands text to the host through linear scratch memory on the GC backend
+service-dispatch	gc-linear-memory	it prints each answer that is wrong, which hands text to the host through linear scratch memory on the GC backend
