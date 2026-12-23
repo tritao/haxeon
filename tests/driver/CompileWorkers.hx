@@ -19,6 +19,9 @@ typedef CompileOutcome = {
  * rendezvous file it publishes, a port and a token. It serves one request at a time.
  */
 class CompileWorker {
+	/** How long a server may say nothing before it counts as hung: longer than a slow machine's largest compile takes. */
+	static inline final SILENCE_SECONDS = 900;
+
 	final process:Process;
 	final rendezvous:String;
 	final drained = new sys.thread.Lock();
@@ -85,12 +88,15 @@ class CompileWorker {
 		if (auth == null)
 			throw new haxe.Exception("compile server missing auth token");
 		socket.connect(new Host("127.0.0.1"), port);
-		socket.setTimeout(300);
+		socket.setTimeout(SILENCE_SECONDS);
 		CompilerServerProtocol.writeRequest(socket.output, auth, Compile(arguments));
 		return socket;
 	}
 
-	/** The answer to the request `socket` sent: its messages, one per line, and its status. */
+	/**
+	 * The answer to the request `socket` sent: its messages, one per line, and its status. A server that does not answer is ended,
+	 * for it may still be busy with this request, and the next one sent to it would wait behind it.
+	 */
 	public function answer(socket:Socket):CompileOutcome {
 		var output = new StringBuf();
 		try {
@@ -105,6 +111,9 @@ class CompileWorker {
 				}
 		} catch (error:haxe.Exception) {
 			socket.close();
+			if (alive())
+				process.kill();
+			process.exitCode();
 			return {status: 1,
 				output: output.toString() + 'the compile server stopped answering: $error\n${printed()}'};
 		}

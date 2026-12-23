@@ -71,7 +71,7 @@ class TestDriver {
 
 		var namedCases = TestCatalog.namedCases(), executableCases = TestCatalog.executableCases();
 		if (!options.listOnly) {
-			runner.buildMains(selectedMains(options, namedCases, executableCases));
+			runner.buildMains(selectedMains(options, namedCases, executableCases), options.jobs);
 			printTiming("test mains build", phaseStarted);
 			phaseStarted = Sys.time();
 		}

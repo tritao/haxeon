@@ -384,26 +384,39 @@ class TestRunner {
 	/**
 	 * Builds the test mains a run needs with Haxeon: one program for all of them, which runs the main HAXEON_NAMED_MAIN names,
 	 * so the compiler's sources are typed once, not once per main; and each of TestCatalog.ownProgramMains alone, for they
-	 * measure their own allocation. The builds share the compile workers and run at once. One that does not compile says why,
-	 * and its mains fail.
+	 * measure their own allocation. `jobs` builds run at a time: each holds the whole compiler's sources, so more of them than
+	 * that exhaust a small machine's memory. The servers stop here for the same reason, not once the mains have run. A main that
+	 * does not compile says why, and fails.
 	 */
-	public function buildMains(mains:Array<String>):Void {
+	public function buildMains(mains:Array<String>, jobs:Int):Void {
 		var shared:Array<String> = [], own:Array<String> = [];
 		for (main in mains)
 			if (!shared.contains(main) && !own.contains(main))
 				(TestCatalog.ownProgramMains.contains(main) ? own : shared).push(main);
-		var builds = [for (main in own) {
-			main: main,
-			build: startMainsBuild(Path.join(["own", main]), main + "Program", [main])
-		}];
-		var sharedBuild = shared.length == 0 ? null : startMainsBuild("shared", "TestMains", shared);
-		for (entry in builds) {
-			var output = entry.build.finish();
-			if (output != null)
-				ownPrograms.set(entry.main, output);
+		var running:Array<Void->Void> = [];
+		function start(directory:String, name:String, mains:Array<String>, @:escaping built:String->Void):Void {
+			if (running.length >= jobs)
+				finishOldest(running);
+			var build = startMainsBuild(directory, name, mains);
+			running.push(() -> {
+				var output = build.finish();
+				if (output != null)
+					built(output);
+			});
 		}
-		if (sharedBuild != null)
-			mainsProgram = sharedBuild.finish();
+		for (main in own)
+			start(Path.join(["own", main]), main + "Program", [main], output -> ownPrograms.set(main, output));
+		if (shared.length > 0)
+			start("shared", "TestMains", shared, output -> mainsProgram = output);
+		while (running.length > 0)
+			finishOldest(running);
+		closeCompileWorkers();
+	}
+
+	static function finishOldest(running:Array<Void->Void>):Void {
+		var finish = running.shift();
+		if (finish != null)
+			finish();
 	}
 
 	static inline final NAMED_MAIN = "HAXEON_NAMED_MAIN";
