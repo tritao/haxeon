@@ -160,8 +160,17 @@ imports the compile reads, never the native libraries), for the project's target
 caches, so a check after a build, or a build after a check, reuses cached compilation work. It exits with 1 when the program
 has an error.
 
-Normally a program check visits the modules reached from the entry. Exercise a newly added module through a consumer or
+A program check visits the modules reached from the entry. Exercise a newly added module through a consumer or
 test before relying on a green check.
+
+A library, whose manifest names no `entry`, has every module under its `sourceRoots` checked instead, with its own
+`rootPackage`, `defines`, `nullSafety`, `warnings` and `dependencies`. Of a package it depends on, the check types what the
+library uses. `build` and `run` still need an `entry`. `--project` names the manifest or its directory:
+
+```sh
+haxeon check --project packages/shapes
+haxeon check --project packages/shapes/haxeon.toml -W error
+```
 
 A package whose manifest sets `package.documentation = "required"` also has every public declaration of its own modules
 checked for a doc comment ([E1032](../ERRORS.md#e1032-public-declaration-without-a-doc-comment)). The check then types every

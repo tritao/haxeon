@@ -33,9 +33,13 @@ class CompilerProvider {
 		// package that requires its documentation checks that description.
 		var requireDocs = context.checkOnly && project.manifest.documentationRequired,
 			describe = context.checkOnly && context.api != null || requireDocs,
-			entry = project.manifest.entry;
-		if (entry == null && !describe)
+			entry = project.manifest.entry,
+			// A check of a library, which has no program either, types its own modules the same way.
+			library = context.checkOnly && entry == null && !describe;
+		if (entry == null && !context.checkOnly)
 			throw new InternalError('Root package "${project.rootPackage.name}" must declare an "entry" for a build');
+		if (library && project.rootPackage.sources.length == 0)
+			throw new InternalError('Package "${project.rootPackage.name}" has nothing to check: it names no "entry", and its "sourceRoots" hold no .hx file');
 		// The compiler is built from the sources of the SDK's checkout (or `HAXEON_COMPILER_SOURCE`) by its self-hosted compiler
 		// (`CompilerSources.builder`); a release has neither and runs the compiler it ships (`AotCompiler.program`).
 		var home = context.compilerHome,
@@ -134,10 +138,13 @@ class CompilerProvider {
 			arguments.push("--dependency-root=" + root);
 		// A build compiles these packages whole, each as its own unit on non-Wasm targets: a check types them whole too,
 		// reporting what the build would. Wasm builds compile only reachable modules, not whole dependency units.
-		if (context.checkOnly && !describe && !context.environment.target.isWasm())
+		if (context.checkOnly && !describe && !library && !context.environment.target.isWasm())
 			for (unitPackage in build.BuildPlanner.unitPackages(project))
 				for (root in unitPackage.sourceRoots)
 					arguments.push("--check-root=" + root);
+		if (library)
+			for (root in project.rootPackage.sourceRoots)
+				arguments.push("--check-root=" + root);
 		for (projection in compilerInputs.ffiProjections)
 			arguments.push("--ffi-projection=" + projection);
 		for (interfacePath in compilerInputs.ffiInterfaces)

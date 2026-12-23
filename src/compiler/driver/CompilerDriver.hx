@@ -475,10 +475,11 @@ class CompilerDriver {
 		// library's is typed as a root, or each of the standard library's when it is what is described. Without an entry, those
 		// roots are the whole program.
 		var describes = apiJsonOutput != null || request.options.requireDocumentation,
-			roots = !describes ? checkedPackageModules(request) : request.apiStandardLibrary
+			hasEntry = request.entry != ModuleReachability.NO_ENTRY,
+			roots = !describes ? (hasEntry ? checkedPackageModules(request) : describedModules(compiler,
+				request.checkRoots)) : request.apiStandardLibrary
 				? compiler.loadStandardLibrary() : describedModules(compiler,
 				request.apiSources);
-		var hasEntry = request.entry != ModuleReachability.NO_ENTRY;
 		progressReport(hasEntry ? "checking entry " + request.entry : "checking " + roots.length + " modules");
 		var result = compiler.analyze(request.entry, cancellation, {
 			requireEntry: hasEntry,

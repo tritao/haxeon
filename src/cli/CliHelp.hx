@@ -168,6 +168,7 @@ class CliHelp {
 						"Usage: haxeon check [options]",
 						"",
 						"Reports the diagnostics a build would, without generating or writing a module.",
+						"A library, whose manifest names no entry, has every module under its sourceRoots checked.",
 						""
 					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
 						&& line.indexOf("--self-hosted") < 0))

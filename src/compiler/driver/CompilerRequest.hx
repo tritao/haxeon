@@ -164,7 +164,8 @@ typedef CompilerRequest = {
 
 	/**
 	 * The source roots of the dependency packages a build compiles whole, each as its own compilation unit (`--check-root=`), which
-	 * a check (`--no-output`) types with the entry so that it reports what the build would, not only what the entry reaches.
+	 * a check (`--no-output`) types with the entry so that it reports what the build would, not only what the entry reaches. Without an entry
+	 * they are the roots of the package being checked, a library, and its modules are the whole program.
 	 */
 	final checkRoots:Array<String>;
 

@@ -231,7 +231,8 @@ class CompilerArguments {
 			throw new UsageError("--api-source shapes what --api-json and --require-docs describe: use it with one of them");
 		if (apiStandardLibrary && (!describes || apiSources.length > 0))
 			throw new UsageError("--api-standard-library describes the standard library instead of --api-source: use it with --api-json or --require-docs");
-		if (describes && !entryGiven)
+		// So is a check of the sources of `--check-root` alone: a library's own.
+		if ((describes || noOutput && checkRoots.length > 0) && !entryGiven)
 			entry = compiler.modules.ModuleReachability.NO_ENTRY;
 		if (compileUnit != null) {
 			if (unitCache == null)

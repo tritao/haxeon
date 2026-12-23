@@ -460,6 +460,7 @@ class TestCatalog {
 		"LintMutexDeferReleaseMain",
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
+		"CheckLibraryMain",
 		"WorkspaceDependenciesMain",
 		"WorkspacePathsMain",
 		"LintGeneratedSourcesMain",
