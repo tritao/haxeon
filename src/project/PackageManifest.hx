@@ -10,7 +10,6 @@ import haxe.io.Path;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
-import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;
 import sys.FileSystem;
 
@@ -283,7 +282,7 @@ typedef WorkspaceContext = {
 	final path:String;
 	final root:String;
 	final defaults:Null<WorkspaceDefaults>;
-	final dependencies:Map<String, PackageSource>;
+	final dependencies:Map<String, project.sources.PackageSource>;
 	final error:Null<String>;
 }
 
@@ -1261,8 +1260,9 @@ class PackageManifest {
 	}
 
 	/** Parses and validates an optional `[dependencies]` table from a workspace manifest document. */
-	public static function parseWorkspaceDependencies(document:ManifestObject, path:String):Map<String, PackageSource> {
-		var result:Map<String, PackageSource> = new Map();
+	public static function parseWorkspaceDependencies(document:ManifestObject,
+			path:String):Map<String, project.sources.PackageSource> {
+		var result:Map<String, project.sources.PackageSource> = new Map();
 		var rawDependencies = document.optionalObject("dependencies");
 		if (rawDependencies == null)
 			return result;
@@ -1282,7 +1282,7 @@ class PackageManifest {
 	 * `PackageSource.Workspace(...)` paths from `manifestPath`'s directory so all downstream tools resolve them uniformly.
 	 */
 	public static function resolveDependencySource(rawDependency:Dynamic, name:String, manifestPath:String,
-			?wsContext:WorkspaceContext):PackageSource {
+			?wsContext:WorkspaceContext):project.sources.PackageSource {
 		var dependencyPath = '$manifestPath dependency "$name"';
 		if (!PackageSourceCodec.isWorkspaceInherited(rawDependency, dependencyPath))
 			return PackageSourceCodec.parse(rawDependency, name, dependencyPath);
@@ -1295,12 +1295,12 @@ class PackageManifest {
 		if (wsSource == null)
 			throw new UsageError('$dependencyPath uses workspace = true, but "$name" is not declared in [dependencies] of ${ctx.path}');
 		return switch wsSource {
-			case PackageSource.Path(relPath) | PackageSource.Workspace(relPath):
+			case Path(relPath) | Workspace(relPath):
 				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath])),
 					manifestAbs = Path.normalize(Path.isAbsolute(manifestPath)
 						? manifestPath : Path.join([Sys.getCwd(), manifestPath])),
 					manifestDir = Path.directory(manifestAbs);
-				PackageSource.Workspace(relativePath(manifestDir, targetAbs));
+				project.sources.PackageSource.Workspace(relativePath(manifestDir, targetAbs));
 			case other:
 				other;
 		};
