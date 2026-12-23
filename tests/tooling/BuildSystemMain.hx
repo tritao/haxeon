@@ -101,6 +101,7 @@ class BuildSystemMain {
 		testFingerprintsAndSkipping();
 		testPersistentDigestCache();
 		testDigestStore();
+		testDirectoryEntries();
 		testSharedDigestsAcrossExecutions();
 		testWorkerVersionMemo();
 		testIdleWork();
@@ -1043,6 +1044,26 @@ class BuildSystemMain {
 			has = (key:String) -> trimmed.find(key, "signature", 0, 0, 3.0) != null;
 		expect(has("/file-0") && has("/own") && has("/file-60000") && has("/file-20000") && !has("/file-1")
 			&& !has("/file-10000"), "a save over the limit drops the oldest unused digests");
+		FileTree.remove(root);
+	}
+
+	static function testDirectoryEntries():Void {
+		var root = temporaryDirectory("directory-entries");
+		FileSystem.createDirectory(Path.join([root, "directory"]));
+		File.saveContent(Path.join([root, "file"]), "file");
+		var expected = ["directory:true", "file:false"];
+		if (Sys.systemName() != "Windows") {
+			for (link => target in ["file-link" => "file", "broken-link" => "missing", "directory-link" => "directory"])
+				expect(Sys.command("ln", ["-s", target, Path.join([root, link])]) == 0, 'cannot link $link');
+			expected = expected.concat(["file-link:false", "broken-link:false", "directory-link:true"]);
+		}
+		var found = [for (entry in build.execution.Directories.entries(root)) entry.name + ":" + entry.isDirectory];
+		found.sort(Reflect.compare);
+		expected.sort(Reflect.compare);
+		expect(found.join(" ") == expected.join(" "), 'a listing tells directories, and links to them: $found');
+		// `FileTree.remove` would follow the link to a directory.
+		if (Sys.systemName() != "Windows")
+			FileSystem.deleteFile(Path.join([root, "directory-link"]));
 		FileTree.remove(root);
 	}
 

@@ -1,6 +1,7 @@
 package build;
 
 import build.execution.ContentDigestCache;
+import build.execution.Directories;
 import compiler.core.TextDigest;
 import haxe.io.Path;
 import sys.FileSystem;
@@ -185,11 +186,11 @@ class AotCompiler {
 	}
 
 	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>):Void {
-		var entries = FileSystem.readDirectory(relative == "" ? root : root + "/" + relative);
-		entries.sort((left, right) -> left < right ? -1 : (left > right ? 1 : 0));
+		var entries = Directories.entries(relative == "" ? root : root + "/" + relative);
+		entries.sort((left, right) -> left.name < right.name ? -1 : (left.name > right.name ? 1 : 0));
 		for (entry in entries) {
-			var child = relative == "" ? entry : relative + "/" + entry, path = root + "/" + child;
-			if (FileSystem.isDirectory(path))
+			var child = relative == "" ? entry.name : relative + "/" + entry.name, path = root + "/" + child;
+			if (entry.isDirectory)
 				listTree(root, child, lines, paths);
 			else {
 				lines.push(child);

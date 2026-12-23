@@ -49,9 +49,8 @@ share these by calling the same helpers; once the C backend covers the IR, the d
 
 ## Runtime image and initialization
 
-The runtime builds its `hl_type`s from a module image: the assembled `HlCode` with every function body replaced by a
-one-instruction stub (and the function identities, which name stack frames), encoded by `HlWriter` and embedded as a byte
-array. At startup the generated `main` reads it with `hl_code_read`, allocates the module with the fork's own
+The runtime builds its `hl_type`s from a module image: the assembled `HlCode` with every function's body empty, encoded by
+`HlWriter` and embedded as a byte array. At startup the generated `main` reads it with `hl_code_read`, allocates the module with the fork's own
 `hl_module_alloc` and initializes it with `hl_module_init_aot`, given the C functions as the module's code: the same
 initialization as the JIT's `hl_module_init` (types, enums, virtuals, enum tags, globals and their GC roots, natives,
 String constants, the module registry), sharing its code in the fork, with nothing compiled. So the type descriptors,
@@ -69,7 +68,7 @@ later be emitted as static C data to skip decoding (below).
 of processor time), `hl_code_read` is about 19% and `hl_module_init_aot` about 4%. It needs no IR or `HlLower` change: the
 C backend already has the assembled `HlCode` it encodes, so it can emit the `hl_code` itself as static C data (types with
 their `hl_type_obj`, `hl_type_fun`, `hl_type_enum` and `hl_type_virtual` parts, field and constructor arrays, names as
-UTF-16 literals, globals, natives, constants, strings, the one-instruction function stubs, the function identities) and
+UTF-16 literals, globals, natives, constants, strings, the functions without bodies) and
 give it to `hl_module_alloc` and `hl_module_init_aot` unchanged, which compute the runtime parts (object layouts,
 enum offsets, virtual tables) as now. Two constraints shape it. Field hashes are not a pure function of names:
 `hl_hash_gen` resolves a collision by the order names are first registered, and registers each name for `hl_field_name`;
@@ -209,7 +208,8 @@ the first file only). Functions keep their Haxe names in C (`hx_Point_sum`), whi
 Haxe stack traces (`haxe.CallStack`, uncaught exceptions) are the JIT's, frame for frame (`native/aot/hlc_stack.c`): the
 generated functions are in a section of their own (`hlc_text`), so `capture_stack` (the platform unwinder, `backtrace`)
 keeps exactly the frames whose return address is in it, as the JIT keeps those in its code. `resolve_symbol` names a frame
-by the function's identity in the module image (the `FUNCTION_IDENTITIES` section is kept in the image) and the Haxe file
+by the function's qualified name (`hlc_qualified_names` in `image.c`, read-only data by slot, which nothing decodes at start;
+the function starts are likewise sorted only when a frame is first named) and the Haxe file
 and line of the call from the executable's own DWARF line table (`.debug_line`, read once, on the first resolve). The C
 compiler never turns calls into jumps (`-fno-optimize-sibling-calls`): a jump leaves no record a frame could be restored
 from. Whether it inlines generated functions into each other follows the build mode (`--build-mode`, on the request):
@@ -244,7 +244,7 @@ named.
 **What a release executable keeps.** The generated C is compiled with `-fvisibility=hidden`, so the dynamic symbol table
 lists only what the loader needs, libhl's natives (it resolves them by name in the executable). A release build on Linux then
 drops the symbol table and `.debug_aranges` (`objcopy --strip-all`, keeping the other DWARF sections): traces name frames
-from the module image and read only the line tables and inline records, and gdb and addr2line find functions from the
+from `image.c`'s names and read only the line tables and inline records, and gdb and addr2line find functions from the
 DWARF. A development build keeps all of it, uncompressed.
 
 **Profiling the compiler.** `scripts/analysis/profile-aot.py` profiles `out/aot/haxeon-aot` with perf: as a release build it has no
@@ -289,8 +289,8 @@ Platforms:
   a development build has no inline chains to expand (no inlining, so a return address is one frame) and loads it when a
   frame is first named. clang-cl may
   make a relative `#line` path absolute from its working directory, so a PDB file is matched to the longest directive path
-  that ends it by component, with either separator and in any case. Without the PDB a frame is still named, from the module
-  image, with no file and line, and a release build loses its inlined frames.
+  that ends it by component, with either separator and in any case. Without the PDB a frame is still named, from
+  `image.c`'s names, with no file and line, and a release build loses its inlined frames.
 - **macOS** (not implemented): no machine to test it, so it stays on the unsupported path (no frames). The design: the
   section is `__TEXT,__hlc_text` with the linker's `section$start$__TEXT$__hlc_text` and `section$end$...` symbols; frames
   from `backtrace`; the bias from `_dyld_get_image_vmaddr_slide(0)`. The DWARF is not in the executable: the linker leaves

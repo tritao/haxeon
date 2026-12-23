@@ -26,6 +26,11 @@ typedef struct {
 extern const hlc_function_name hlc_function_names[];
 extern const int hlc_function_name_count;
 
+/* The qualified name of each slot's function, as the JIT's stack traces show it (image.c): where it begins in the names, which end
+ * in a zero each, or -1. Read where they lie, so a program that names no frame pays nothing for them. */
+extern const unsigned long long hlc_qualified_names[];
+extern const int hlc_qualified_name_starts[];
+
 #if defined(__linux__) && defined(__ELF__)
 #define HLC_STACK_ELF
 #elif defined(_WIN32) && defined(__GNUC__)
@@ -78,6 +83,10 @@ typedef struct {
 } hlc_function_start;
 
 static hl_module *hlc_module;
+/* The generated functions by slot, and their starts in address order, which the first frame named sorts: a program has tens of
+ * thousands, and most never name one. */
+static void **hlc_slot_functions;
+static int hlc_slot_function_count;
 static hlc_function_start *hlc_starts;
 static int hlc_start_count;
 
@@ -91,8 +100,22 @@ static int hlc_compare_starts( const void *a, const void *b ) {
 	return x < y ? -1 : x > y ? 1 : 0;
 }
 
-/* The slot of the generated function whose code holds the call before return address `address`, or -1. */
+static void hlc_sort_starts( void ) {
+	hlc_starts = (hlc_function_start*)malloc(sizeof(hlc_function_start) * (hlc_slot_function_count ? hlc_slot_function_count : 1));
+	if( hlc_starts == NULL ) return;
+	for(int i=0;i<hlc_slot_function_count;i++)
+		if( hlc_slot_functions[i] ) {
+			hlc_starts[hlc_start_count].start = (uintptr_t)hlc_slot_functions[i];
+			hlc_starts[hlc_start_count].slot = i;
+			hlc_start_count++;
+		}
+	qsort(hlc_starts, hlc_start_count, sizeof(hlc_function_start), hlc_compare_starts);
+}
+
+/* The slot of the generated function whose code holds the call before return address `address`, or -1. Called under the lock that
+ * serializes the naming of frames. */
 static int hlc_function_at( void *address ) {
+	if( hlc_starts == NULL ) hlc_sort_starts();
 	uintptr_t target = (uintptr_t)address - 1;
 	int low = 0, high = hlc_start_count - 1, found = -1;
 	while( low <= high ) {
@@ -116,9 +139,9 @@ static int hlc_function_named( const char *name ) {
 #endif
 
 static uchar *hlc_frame_name( int slot, const char *file, int line, uchar *out, int *outSize ) {
-	hl_code *code = hlc_module->code;
-	hl_function *f = code->functions + hlc_module->functions_indexes[slot];
-	const char *qualified = hl_code_function_name(code, f);
+	hl_function *f = hlc_module->code->functions + hlc_module->functions_indexes[slot];
+	int name = hlc_qualified_name_starts[slot];
+	const char *qualified = name < 0 ? NULL : (const char*)hlc_qualified_names + name;
 	int size = *outSize, pos = 0;
 	if( size <= 0 ) return NULL;
 	// `size` counts the terminator, which hl_from_utf8 writes after its `outLen` characters: a name longer than the buffer is
@@ -1282,8 +1305,8 @@ static uchar *hlc_resolve_symbol( void *address, uchar *out, int *outSize ) {
 #ifdef HLC_STACK_PDB
 /* MSVC writes no DWARF: the line tables and inline records are in the PDB the link writes beside the executable, read through
  * DbgHelp. It is initialized when first needed (a release build's first expanded stack, a development build's first named frame), and
- * finds the PDB by the path the link recorded or in the executable's directory; without it, frames are named from the module
- * image alone (no file and line, no inlined frames). DbgHelp is single-threaded, so every use holds a lock. */
+ * finds the PDB by the path the link recorded or in the executable's directory; without it, frames are named from
+ * image.c alone (no file and line, no inlined frames). DbgHelp is single-threaded, so every use holds a lock. */
 extern const char *const hlc_source_paths[];
 extern const int hlc_source_path_count;
 
@@ -1398,8 +1421,8 @@ static uchar *hlc_resolve_symbol( void *frame, uchar *out, int *outSize ) {
 			file = hlc_line_in_chain(pc, inlined, context, depth, &line);
 		}
 	}
-	ReleaseSRWLockExclusive(&hlc_dbghelp_lock);
 	if( slot < 0 && depth == 0 ) slot = hlc_function_at(address);
+	ReleaseSRWLockExclusive(&hlc_dbghelp_lock);
 	if( slot < 0 ) return NULL;
 	return hlc_frame_name(slot, file, line, out, outSize);
 }
@@ -1441,14 +1464,8 @@ static int hlc_expand_frames( void **frames, int count, void **out, int size ) {
 
 void hlc_stack_init( hl_module *m, void **functions, int count ) {
 	hlc_module = m;
-	hlc_starts = (hlc_function_start*)malloc(sizeof(hlc_function_start) * (count ? count : 1));
-	for(int i=0;i<count;i++)
-		if( functions[i] ) {
-			hlc_starts[hlc_start_count].start = (uintptr_t)functions[i];
-			hlc_starts[hlc_start_count].slot = i;
-			hlc_start_count++;
-		}
-	qsort(hlc_starts, hlc_start_count, sizeof(hlc_function_start), hlc_compare_starts);
+	hlc_slot_functions = functions;
+	hlc_slot_function_count = count;
 	hl_setup.resolve_symbol = hlc_resolve_symbol;
 	hl_setup.capture_stack = hlc_capture_stack;
 #ifndef HLC_EXACT_FRAMES

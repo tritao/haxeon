@@ -124,32 +124,11 @@ class CImage {
 		buffer.add('NULL};\nconst int hlc_${kind}_ref_indices[] = {${indices.concat([-1]).join(",")}};\n\n');
 	}
 
-	/**
-	 * The module image: this module with every function's body empty, which the runtime decodes into its types, globals,
-	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
-	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
-	 * names is recorded in `usage`.
-	 */
-	public function write(usage:CTypes.HlcUsage):String {
-		var stubbed = new HlCode();
-		stubbed.ints = code.ints;
-		stubbed.floats = code.floats;
-		stubbed.strings = code.strings;
-		stubbed.types = code.types;
-		stubbed.globals = code.globals;
-		stubbed.natives = code.natives;
-		stubbed.constants = code.constants;
-		stubbed.typeLifetimes = code.typeLifetimes;
-		stubbed.entryPoint = code.entryPoint;
-		// The functions' names, which stack traces show as the JIT's do (`HlWriter.encode` writes them).
-		stubbed.functionNames = code.functionNames;
-		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
-		var bytes = HlWriter.encode(stubbed).flatten();
-		var buffer = new StringBuf();
+	/** The definition of `bytes` as the array `name`. */
+	static function words(buffer:StringBuf, name:String, bytes:haxe.io.Bytes):Void {
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
 		// would read as bytes.
-		buffer.add('const int hlc_image_size = ${bytes.length};\n');
-		buffer.add("const unsigned long long hlc_image[] = {");
+		buffer.add('const unsigned long long $name[] = {');
 		var index = 0;
 		while (index < bytes.length) {
 			if (index % 128 == 0)
@@ -170,6 +149,46 @@ class CImage {
 			index += 8;
 		}
 		buffer.add("0};\n\n");
+	}
+
+	/**
+	 * The functions' names, which stack traces show as the JIT's do: `hlc_qualified_names`, a zero after each, and where each slot's
+	 * begins. They are not in the image, which the runtime decodes at every start.
+	 */
+	function qualifiedNames(buffer:StringBuf):Void {
+		var starts = [for (_ in 0...module.slotTypes.length) -1], names = new haxe.io.BytesBuffer();
+		for (position in 0...code.functionNames.length) {
+			starts[code.functions[position].functionIndex] = names.length;
+			names.addString(code.functionNames[position]);
+			names.addByte(0);
+		}
+		words(buffer, "hlc_qualified_names", names.getBytes());
+		buffer.add('const int hlc_qualified_name_starts[] = {${starts.concat([-1]).join(",")}};\n\n');
+	}
+
+	/**
+	 * The module image: this module with every function's body empty, which the runtime decodes into its types, globals,
+	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
+	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
+	 * names is recorded in `usage`.
+	 */
+	public function write(usage:CTypes.HlcUsage):String {
+		var stubbed = new HlCode();
+		stubbed.ints = code.ints;
+		stubbed.floats = code.floats;
+		stubbed.strings = code.strings;
+		stubbed.types = code.types;
+		stubbed.globals = code.globals;
+		stubbed.natives = code.natives;
+		stubbed.constants = code.constants;
+		stubbed.typeLifetimes = code.typeLifetimes;
+		stubbed.entryPoint = code.entryPoint;
+		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
+		var bytes = HlWriter.encode(stubbed).flatten();
+		var buffer = new StringBuf();
+		buffer.add('const int hlc_image_size = ${bytes.length};\n');
+		words(buffer, "hlc_image", bytes);
+		qualifiedNames(buffer);
 		buffer.add('const int hlc_slot_count = ${module.slotTypes.length};\n');
 		buffer.add('const int hlc_entry = ${code.entryPoint};\n');
 		buffer.add("void *hlc_functions[] = {");
