@@ -36,6 +36,9 @@ class HlFunctionQueries {
 	/** Each function's form with its runtime calls through helpers (`IrSharedRuntimeCalls`), and the helpers by name. */
 	public final sharedCalls:IrFunctionValues<SharedCalls>;
 
+	/** The stages' memos, which hold packed between builds the forms the backend makes of functions as they do their own. */
+	final stageMemos:compiler.ir.reuse.IrStageMemos;
+
 	public final sharedHelpers:compiler.ir.reuse.IrNamedHelpers;
 
 	/** The enums each function may need boxed descriptors of (`IrEnumRuntimeTypes.declarations`). */
@@ -100,10 +103,11 @@ class HlFunctionQueries {
 	/** The section manifest of the last plain build, for O(changed) dirty-section skipping across restarts. */
 	public final storedManifest:compiler.backend.hl.persistence.StoredHlManifest;
 
-	public function new(database:QueryDatabase, facts:compiler.ir.reuse.IrStageFacts,
+	public function new(database:QueryDatabase, stageMemos:compiler.ir.reuse.IrStageMemos,
 			table:compiler.ir.codec.IrFunctionTable) {
 		this.database = database;
-		this.facts = facts;
+		this.stageMemos = stageMemos;
+		facts = stageMemos.stageFacts;
 		var store = database.registerTable(new compiler.backend.hl.persistence.HlLoweredStore(requestKeys, table)),
 			name = (key:Int) -> compiler.ir.IrSymbol.ofFunctionKey(key).name;
 		lowered = database.register(new ComputedQueryKind<HlLoweredFunction>("hl-lowered",
@@ -187,6 +191,14 @@ class HlFunctionQueries {
 		loweringRun = facts.runOf(space);
 		var inputs = view.inputs();
 		lastLowering.write(0, inputs == null ? null : new HlLastLowering(inputs, database.revision));
+	}
+
+	/** Keeps `form` as `fn`'s with its runtime calls through helpers (`sharedCalls`), to be held packed between builds. */
+	public function keepSharedCalls(fn:IrFunction, form:SharedCalls):SharedCalls {
+		var kept = sharedCalls.keep(fn, form), result = kept.result;
+		if (result != null)
+			stageMemos.keptFunction(fn, result);
+		return kept;
 	}
 
 	/** Registers the written values (`lastLowering`) with the database, after every other kind of the session (`SessionScope`). */

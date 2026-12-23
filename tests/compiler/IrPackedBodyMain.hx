@@ -10,12 +10,13 @@ import compiler.ir.codec.IrFunctionStateEquality;
 /**
  * A session holds the forms its IR stages made packed between builds (`IrStageMemos.pack`). Each packed form decodes to the body
  * it was made from, word for word, and the function then holds it undecoded: every one where the backend reads only the functions
- * a build changed, all but the forms the program ended with where it reads every function in each build. A warm build after
- * packing, of an edit to a function body or to a value type many functions read, writes the module a fresh build does, as it is
- * and checking its reuse.
+ * a build changed, the forms that backend makes itself among them (`IrSharedRuntimeCalls`), all but the forms the program ended
+ * with where it reads every function in each build. A warm build after packing, of an edit to a function body or to a value type
+ * many functions read, writes the module a fresh build does, as it is and checking its reuse.
  */
 @:access(compiler.ir.IrBody)
 @:access(compiler.ir.reuse.IrStageMemos)
+@:access(compiler.ir.reuse.IrFunctionValues)
 class IrPackedBodyMain {
 	static final posSource =
 		"struct Pos { public final x:Int; public final y:Int; public function new(x:Int, y:Int) { this.x = x; this.y = y; } }";
@@ -24,8 +25,10 @@ class IrPackedBodyMain {
 		+ "for (i in 0...n) total += Sum.of(new Pos(i, n)); return total; } }";
 	static final textSource =
 		"class Text { public static function of(n:Int):Null<String> return n < 0 ? null : 'n=' + n; }";
+	static final listSource = "class List { public static function of(n:Int):Array<Int> { var out:Array<Int> = []; "
+		+ "for (i in 0...n) out.push(i); return out; } }";
 	static final mainSource = "class Main { static function main():Int { var t = Text.of(2); "
-		+ "return Use.run(3) + (t == null ? 0 : t.length); } }";
+		+ "return Use.run(3) + List.of(4).length + (t == null ? 0 : t.length); } }";
 
 	static function initialSources():Map<String, String>
 		return [
@@ -33,6 +36,7 @@ class IrPackedBodyMain {
 			"Sum.hx" => sumSource,
 			"Use.hx" => useSource,
 			"Text.hx" => textSource,
+			"List.hx" => listSource,
 			"Main.hx" => mainSource
 		];
 
@@ -132,6 +136,19 @@ class IrPackedBodyMain {
 			throw '$target: the program ended with no form the build made, so the test left none decoded';
 		if (memos.madeToPack.length != 0)
 			throw "packing left forms to pack";
+		if (target == null) {
+			var shared = 0;
+			for (form in session.sessionScope.hlFunctions.sharedCalls.values) {
+				var fn = form == null ? null : form.result;
+				if (fn == null)
+					continue;
+				shared++;
+				if (fn.bodyDecoded())
+					throw '${fn.name}: after packing, its form with shared runtime calls is held decoded';
+			}
+			if (shared == 0)
+				throw "no function of the program calls a shared runtime helper";
+		}
 	}
 
 	/** After the first build's forms are packed, the build of `path` changed to `text` writes a fresh build's module. */

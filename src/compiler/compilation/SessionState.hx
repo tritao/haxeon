@@ -499,7 +499,7 @@ class SessionState {
 				storedWasmManifest =
 					queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions));
 			// Registered last, as it always was: the database numbers its kinds in order.
-			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos.stageFacts,
+			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos,
 				stageMemos.table);
 			sessionScope = new SessionScope(queries, inputs, stageMemos, hlFunctions, objectPublication,
 				ownerSpecializations, storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits,

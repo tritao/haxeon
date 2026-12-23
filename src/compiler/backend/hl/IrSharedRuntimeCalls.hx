@@ -159,7 +159,7 @@ class IrSharedRuntimeCalls {
 						.InternalError('--check-reuse: the shared runtime calls kept for ${fn.name} differ from its body');
 				made = kept;
 			} else if (queries != null)
-				made = queries.sharedCalls.keep(fn, made);
+				made = queries.keepSharedCalls(fn, made);
 			if (made.result != null)
 				result.functions[index] = made.result;
 		}
