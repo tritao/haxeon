@@ -301,8 +301,10 @@ class Parallel {
 			return;
 		if (chunk < 1)
 			chunk = 1;
-		if (threads > count)
-			threads = count;
+		// A worker past the last chunk would make its state and find no work.
+		var chunks = Std.int((count + chunk - 1) / chunk);
+		if (threads > chunks)
+			threads = chunks;
 		if (threads <= 1) {
 			var state = makeState();
 			for (index in 0...count)
