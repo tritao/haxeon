@@ -117,6 +117,28 @@ class ObjectPublication {
  * verifying pipeline reuse.
  */
 class FrontendIrAssemblyPhase {
+	/**
+	 * The last build's type descriptors a build that did not load every declaration still has, by name: not those of a class or
+	 * enum whose module is typed again, which may have members the last build did not (a restart stays lazy when methods are added).
+	 */
+	static function heldDescriptors(build:FrontendBuild,
+			declarations:compiler.types
+		.DeclarationIndex):Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor> {
+		var again = FrontendTypingPhase.declarationsTypedAgain(build),
+			classes = declarations.classes.loadedEntries(),
+			enums = declarations.enums.loadedEntries(),
+			held:Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor> = [];
+		for (entry in build.context.state.lastBuild.typeDescriptors) {
+			var classDecl = classes.get(entry.name),
+				enumDecl = enums.get(entry.name),
+				edited = classDecl != null ? again.exists(classDecl.span.file.path)
+					: enumDecl != null && again.exists(enumDecl.span.file.path);
+			if (!edited)
+				held.set(entry.name, entry);
+		}
+		return held;
+	}
+
 	public static function skipObjects(build:FrontendBuild):Void {
 		var typedNew = build.typed();
 		build.retyped = [];
@@ -883,9 +905,8 @@ class FrontendIrAssemblyPhase {
 			lazySemantic = semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
-				lazySemantic && state.lastBuild.typeDescriptors.length > 0 ? [
-					for (entry in state.lastBuild.typeDescriptors) entry.name => entry
-				] : null,
+				lazySemantic
+				&& state.lastBuild.typeDescriptors.length > 0 ? heldDescriptors(build, declarations) : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
 		var describedReused = false;
 		if (!lazySemantic && keptDescriptors != null

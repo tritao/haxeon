@@ -644,7 +644,7 @@ class FrontendTypingPhase {
 	 * The source paths of the modules whose declarations are typed again: those whose source is not as the last good build had it,
 	 * and those a declaration of which read a fact that changed (`SemanticAssembly.invalidDeclarations`).
 	 */
-	static function declarationsTypedAgain(build:FrontendBuild):Map<String, Bool> {
+	public static function declarationsTypedAgain(build:FrontendBuild):Map<String, Bool> {
 		var again:Map<String, Bool> = [],
 			invalid = build.semanticAssembly.invalidDeclarations;
 		for (name in build.names) {

@@ -9,6 +9,8 @@ import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.DeclarationPrints.ModulePrints;
 import compiler.semantic.DeclarationReads;
 
+using compiler.compilation.BackendArtifact.BackendArtifacts;
+
 /**
  * Which edits change a declaration, as the facts record it (`DeclarationFacts.declarationsChangedAt`): a build reuses the last
  * semantic program only while none did. A body or a comment changes none, also when it moves the initializers below it; a
@@ -25,6 +27,7 @@ class DeclarationChangesMain {
 		validationRollback();
 		canonicalRollbackConsistency();
 		lazyRestartCanonicalOnDemand();
+		lazyRestartTypeDescriptors();
 		enumShapeChanges();
 		keptChecks();
 		expectChange("a body edit", "function value():Int return 1; function main():Int return value();",
@@ -377,6 +380,54 @@ class DeclarationChangesMain {
 	}
 
 	/** Builds `before`, then `after`, and checks whether the second build changed a declaration. */
+	/**
+	 * A restart stays lazy when an edit adds methods, and takes the last build's type descriptors: the edited class's own must list
+	 * the methods added, its interface's default among the rest.
+	 */
+	static function lazyRestartTypeDescriptors():Void {
+		var identity = "descriptors-lazy-restart",
+			files = [
+				"Sized.hx"
+					=> "interface Sized { public function size():Int; public function twice():Int return size() * 2; }",
+				"Unrelated.hx" => "class Unrelated { public static function value():Int return 10; }",
+				"Between.hx" => "class Between { public static function value():Int return Unrelated.value(); }",
+				"Main.hx" => "function main():Int { var used = new Used(); Between.value();"
+					+ " return Type.getClassFields(Used).length * 10 + Type.getInstanceFields(Used).length + used.twice(); }"
+			];
+		function used(added:String):String
+			return "class Used implements Sized { public function new() {} public function size():Int return 1;"
+				+ ' public static function one():Int return 1; $added }';
+		function setup(?store:StoredQueries):Compiler {
+			var made = new Compiler("stdlib", null, null, store);
+			made.livePatching = false;
+			made.options = new compiler.CompileOptions({compatHaxe: true});
+			for (path => text in files)
+				made.update(path, text);
+			return made;
+		}
+		files.set("Used.hx", used(""));
+		var first = setup();
+		var fields = GeneratedProgramRunner.exitCode(first.compile("Main", null, false));
+		first.state.storedModules.capture(first.state);
+		var restarted = setup(new StoredQueries(identity, [first.state.queries.save(identity, true).bytes()], true));
+		if (!restarted.storeLoaded)
+			throw new InternalError("restarted compiler did not load query store");
+		function edit(added:String, more:Int):Void {
+			files.set("Used.hx", used(added));
+			restarted.update("Used.hx", used(added));
+			var built = restarted.compile("Main", null, false),
+				fresh = setup().compile("Main", null, false),
+				exit = GeneratedProgramRunner.exitCode(built);
+			if (exit != fields + more || built.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw new InternalError('a restart after "$added" describes the class as it was: $exit, not ${fields + more}');
+		}
+		edit("public static function two():Int return 2;", 10);
+		if (restarted.state.canonicalOf("Unrelated") != null)
+			throw new InternalError("the restart loaded every declaration, so it took no stored descriptor");
+		edit("public static function two():Int return 2; public function three():Int return 3;", 11);
+	}
+
 	static function expectChange(what:String, before:String, after:String, changes:Bool):Void {
 		var compiler = new Compiler("stdlib");
 		compiler.update("Main.hx", before);
