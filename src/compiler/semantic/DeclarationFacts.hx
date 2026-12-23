@@ -965,14 +965,15 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var identity = keyIdentity;
 		if (identity == null)
 			return;
+		final resolvedIdentity = identity;
 		if (since == 0 || !storedKeys.writeChanges(output, names.length, id -> {
 			output.flag(true);
-			identity.write(id, output);
+			resolvedIdentity.write(id, output);
 		})) {
 			output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_DENSE);
 			output.int(names.length);
 			for (id in 0...names.length)
-				identity.write(id, output);
+				resolvedIdentity.write(id, output);
 			storedKeys.wrote(names.length);
 		}
 		writeMemos(output, since, storedSince(since), null);
