@@ -83,7 +83,33 @@ class InferredTypeWarmEditMain {
 			"Main.hx" => mainSource
 		];
 
+	/**
+	 * An edit to one method's body leaves the class as the declarations have it, while its other methods are parsed again. The shape
+	 * of a specialization made for its argument (a class that holds an iterator of its parameter) is made of the methods the
+	 * program has now, which the inferred result of an unchanged one is found by.
+	 */
+	static function checkSpecializedOwner():Void {
+		var compiler = new Compiler("stdlib"),
+			main =
+				"class Main { static function main():Int { var held = new Held([\"a\"].iterator()); return held.count() + new Held([1].iterator()).first(); } }";
+		compiler.update("Main.hx", main);
+		for (body in ["return 1;", "return 2;", "var two = 2; return two + 1;"]) {
+			var held =
+				"class Held<T> { final items:Iterator<T>; public function new(items:Iterator<T>) this.items = items; "
+				+ "public function first():T return items.next(); public function count():Int { " + body + " } "
+				+ "public function inferred() return 1.5; public function item() return items.next(); }";
+			compiler.update("Held.hx", held);
+			var warm = compiler.compile("Main", null, false), fresh = new Compiler("stdlib");
+			fresh.update("Main.hx", main);
+			fresh.update("Held.hx", held);
+			if (warm.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw 'a specialized class whose method became "$body" differs from a fresh build';
+		}
+	}
+
 	static function main():Void {
+		checkSpecializedOwner();
 		var failures:Array<String> = [];
 		edit(failures, "an unannotated function's body changes its result, read from another module",
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "value() return 1;", "value() return 1.5;")));

@@ -201,6 +201,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	/** Artifacts invalidated in this build, used to guard per-method reuse of partially invalidated owner specializations. */
 	var invalidatedUnits:Null<Map<String, Bool>> = null;
 
+	/** The program being typed, which has the current declaration of a class whose bodies alone changed (`ownerDeclaration`). */
+	var typedProgram:Null<SemanticProgram> = null;
+
 	/** Reusable empty `TypingOutput` for owner specialization methods that produce no helpers, closures, or type requests. */
 	var scratchOwnerMethodUnit:Null<TypingOutput> = null;
 
@@ -277,6 +280,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		session.keepsPartialBodies = keepCheckedBodies;
 		this.previousSpecialization = previousSpecialization;
 		this.invalidatedUnits = invalidated;
+		this.typedProgram = semantic;
 		this.scratchOwnerMethodUnit = null;
 		try {
 			var typed = typeProgramPhases(semantic, selected, requireMain, entryPoint, keptTyped, facts, retained,
@@ -918,9 +922,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				var carriedSpecs = carriedSpecializations;
 				if (carriedSpecs != null && carriedSpecs.exists(request.name))
 					continue;
-				// Its methods are typed from the bodies the program has now, not the declaration the index validated.
-				var declaration = session.classDecls.exists(request.origin)
-					? semantic.currentClass(session.classDecls.get(request.origin)) : null;
+				var declaration = ownerDeclaration(request.origin);
 				if (declaration == null)
 					throw new InternalError('Missing generic owner declaration "${request.origin}"');
 				final ownerDecl:AstClass = declaration;
@@ -1754,6 +1756,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			|| externTyper.nativeLibrary(declaration.name, declaration.metadata) != null;
 
 	/**
+	 * The generic class `name` as the program has it now, not the declaration the index validated: its specializations are made
+	 * from its current methods, by which their bodies are typed and their inferred signatures are found (`DeclarationKeys`).
+	 */
+	function ownerDeclaration(name:String):Null<AstClass> {
+		var declaration = session.classDecls.entry(name), program = typedProgram;
+		return declaration == null || program == null ? declaration : program.currentClass(declaration);
+	}
+
+	/**
 	 * The shape of the owner specialization `request`, typed when the owner is first requested: its fields' types, base, interfaces
 	 * and method signatures, without initializers or bodies, which the drain types later (ADR 0036).
 	 */
@@ -1763,7 +1774,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var kept = ProgramTyperReuse.keptSpecialization(retained, request);
 		if (kept != null)
 			return kept.typed;
-		var declaration = session.classDecls.entry(request.origin);
+		var declaration = ownerDeclaration(request.origin);
 		if (declaration == null)
 			throw new InternalError('Missing generic owner declaration "${request.origin}"');
 		return session.typeOwnerShape(request.name, declaration, () -> typeClass(declaration, null, true, request));
