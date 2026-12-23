@@ -1,0 +1,25 @@
+version = 1
+
+[[projects]]
+path = "haxeon.toml"
+name = "linting"
+
+[[projects]]
+path = "inspector/haxeon.toml"
+name = "inspector"
+
+[defaults]
+nullSafety = "strict"
+warningsAsErrors = true
+
+[lint]
+exclude = ["third_party", "vendor"]
+forbidNullSafetyDowngrade = true
+allowNullSafetyDowngrade = ["legacy-pkg"]
+forbidWarningsAsErrorsOptOut = true
+allowWarningsAsErrorsOptOut = ["app"]
+forbidScopeSourceRootsFalse = true
+allowScopeSourceRootsFalse = ["ported-lib"]
+
+[defaults.lint]
+enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]

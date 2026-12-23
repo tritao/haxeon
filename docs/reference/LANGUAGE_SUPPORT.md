@@ -395,8 +395,7 @@ The current subset includes:
   Haxeon extension): `size with {h: 3}`, `settings with {theme: settings.theme with {dark: true}}`. The value is
   evaluated once, before the replacements, which run as written; the original is unchanged and an absent optional field
   stays absent. A struct's `final` fields can be replaced. Classes, `Dynamic` and nullable values are rejected, as are
-  unknown and duplicate fields. `with` is a keyword only between a value and `{`, so it stays usable as a name
-  ([RECORD_UPDATES.md](../design/RECORD_UPDATES.md)).
+  unknown and duplicate fields. `with` is a keyword only between a value and `{`, so it stays usable as a name.
 - Object initializers assign writable fields after construction: `new Button("Save") { disabled = true, tooltip = "Save file" }`
   or `new Config { port = 8080 }`. Unlike named arguments, these use `=` and can specify fields in any order.
   Assignments run left to right and call property setters.
