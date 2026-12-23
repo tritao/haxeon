@@ -478,7 +478,9 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	function force(owner:String, field:AstField, key:String):CompilerType {
-		var classDecl = classes.get(owner);
+		// Not a read of the unit that asks: it read the field and the unit its type comes from (`fieldType`), whether or not this
+		// table has the type yet, which depends on what was asked before it.
+		var classDecl = classes.entry(owner);
 		if (typing == null || session == null || classDecl == null || field.initializer == null)
 			throw new InternalError('Unannotated field "$key" has no initializer the typer can type');
 		if (field.isInline) {
