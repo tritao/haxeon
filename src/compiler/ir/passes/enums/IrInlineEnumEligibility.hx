@@ -498,10 +498,17 @@ class IrInlineEnumEligibility {
 			callableDescriptors.set(fn.name, validCallableDescriptors);
 	}
 
+	/**
+	 * Whether an enum may be held inline as far as its own cases go. One that reaches a native layout is not laid out to find out:
+	 * its record's C layout has no room for another enum's inline form, and it is blocked by name.
+	 */
+	function mayHaveShape(name:String):Bool
+		return nativeEnumNames().exists(name) || planner.shape(name) != null;
+
 	function isSelectedEnumDescriptor(type:IrType):Bool
 		return switch type {
 			case Enum(nameSym): var name = nameSym.name();
-				planner.shape(name) != null;
+				mayHaveShape(name);
 			default: false;
 		};
 
@@ -647,8 +654,8 @@ class IrInlineEnumEligibility {
 		var found = false;
 		for (part in parts)
 			switch part {
-				case Enum(nameSym) if (planner.shape(nameSym.name()) != null && isBaseEnum(nameSym.name())
-					&& !nativePayload(Enum(nameSym))):
+				case Enum(nameSym) if (!nativePayload(Enum(nameSym)) && planner.shape(nameSym.name()) != null
+					&& isBaseEnum(nameSym.name())):
 					found = true;
 				default:
 					if (hasSelectedEnum(part, [])) return false;
@@ -664,7 +671,7 @@ class IrInlineEnumEligibility {
 	function hasSelectedEnum(type:IrType, seenValues:Array<String>):Bool
 		return switch type {
 			case Enum(nameSym): var name = nameSym.name();
-				planner.shape(name) != null;
+				mayHaveShape(name);
 			case Nullable(inner), Array(inner), Iterator(inner): hasSelectedEnum(inner, seenValues);
 			case Function(arguments, result): Lambda.exists(arguments,
 				argument -> hasSelectedEnum(argument, seenValues)) || hasSelectedEnum(result, seenValues);
