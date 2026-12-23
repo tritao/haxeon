@@ -90,6 +90,7 @@ class MultiEditRestartReplayMain {
 			runRestartedClassIds(baseRoot + "/class-ids");
 			runRestartedValueLayout(baseRoot + "/value-layout");
 			runRestartedDroppedSpecialization(baseRoot + "/dropped-specialization");
+			runRestartedClosures(baseRoot + "/closures");
 			runMultiEditSequence(baseRoot + "/checked-shifted", true);
 			Sys.println("PASS: MultiEditRestartReplayMain");
 		} catch (error) {
@@ -519,6 +520,43 @@ class MultiEditRestartReplayMain {
 		var kept = specializedClasses(session2), made = specializedClasses(fresh);
 		expect(kept.join(" ") == made.join(" "),
 			'dropped-specialization: the restarted session holds the generic classes $kept, a fresh one $made');
+	}
+
+	/**
+	 * Each edit of a generic class, in a session of its own, types a function of another module again, which the session holds as
+	 * the store had it. What that function's closures and their adapters capture stays in the program with them.
+	 */
+	static function runRestartedClosures(root:String):Void {
+		var src = root + "/src";
+		FileSystem.createDirectory(root);
+		FileSystem.createDirectory(src);
+		function holder(before:String, fields:String):String
+			return before + "class Holder<T> {\n  public var value:T;\n" + fields
+				+ "  public function new(value:T) {\n    this.value = value;\n  }\n"
+				+ "  public function map<U>(f:T->U):Holder<U> return new Holder(f(value));\n}\n";
+		File.saveContent(src + "/Uses.hx",
+			"class Slot<T> {\n  public final value:T;\n  final next:Int->Int = x -> x + 1;\n"
+			+ "  public function new(value:T) this.value = value;\n  public function after(x:Int):Int return next(x);\n}\n"
+			+ "class Uses {\n  final twice:Int->Int = x -> x * 2;\n  final less:Int->Int = x -> x - 1;\n  function new() {}\n"
+			+ "  public static function count(seed:Int):Int {\n    var k = seed;\n"
+			+ "    var moved = new Holder(seed).map(x -> x + k), listed = moved.map(x -> [x, k]);\n"
+			+ "    return moved.value + listed.value.length + new Uses().twice(k) + new Uses().less(k) + new Slot(\"s\").after(k);\n  }\n}\n");
+		File.saveContent(src + "/Main.hx", "class Main {\n  public static function run():Int return Uses.count(2);\n"
+			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
+		var field = "  public var revision:Int = 0;\n";
+		for (edit in [
+			{step: "initial", text: holder("", "")},
+			{step: "line moved", text: holder("// moved\n", "")},
+			{step: "field added", text: holder("// moved\n", field)},
+			{step: "line moved after it", text: holder("// moved\n// again\n", field)},
+			{step: "line moved again", text: holder("// moved\n// again\n\n", field)},
+			{step: "nothing changed", text: holder("// moved\n// again\n\n", field)}
+		]) {
+			File.saveContent(src + "/Holder.hx", edit.text);
+			var session = new CompilerSession();
+			restartedWarm(root, edit.step, session, 14);
+			session.saveQueryStore(restartedRequest(root, true));
+		}
 	}
 
 	/** The generic classes made for their arguments that `session`'s typed program holds, in order of name. */

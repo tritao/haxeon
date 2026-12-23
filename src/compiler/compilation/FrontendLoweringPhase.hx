@@ -190,8 +190,12 @@ class FrontendLoweringPhase {
 			preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null,
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
 		generatedFlags.resize(publishOrder.length);
-		for (pos in 0...publishOrder.length)
-			generatedFlags[pos] = !owners.exists(publishOrder[pos].name);
+		// One made for another function can have an owner already: a lazy restart claims all a module was stored with. Made again, it
+		// is noted as generated all the same, or the prune, which finds its name nowhere in the module's source, drops it.
+		for (pos in 0...publishOrder.length) {
+			var fn = publishOrder[pos];
+			generatedFlags[pos] = fn.origin != null || !owners.exists(fn.name);
+		}
 		if (lowerToIr && threads > 1 && publishOrder.length >= 512) {
 			var pending:Array<Int> = [];
 			for (pos in 0...publishOrder.length) {
