@@ -349,7 +349,7 @@ class CliBuildOptions {
 				diagnosticFormat = parseDiagnosticFormat(argument.substr("--diagnostic-format=".length));
 			else if (argument == "--project" || argument == "--target" || argument == "--build-mode"
 				|| argument == "--output" || argument == "--build-dir" || argument == "--define"
-				|| argument == "--device" || argument == "--jobs" || argument == "--gradle-inputs"
+				|| argument == "--device" || argument == "--jobs" || argument == "-j" || argument == "--gradle-inputs"
 				|| argument == "--debug-port" || argument == "--compiler-profile-port"
 				|| argument == "--diagnostics-port" || argument == "--launch-plan") {
 				if (index >= arguments.length)
@@ -392,7 +392,7 @@ class CliBuildOptions {
 						launchPlan = value;
 					case "--gradle-inputs":
 						gradleInputs = Cli.resolvePath(value, Sys.getCwd());
-					case "--jobs":
+					case "--jobs" | "-j":
 						var parsedJobs = Std.parseInt(value);
 						if (parsedJobs == null || parsedJobs < 1)
 							throw new UsageError('Option "--jobs" requires a positive integer');

@@ -87,6 +87,7 @@ class Cli {
 						.concat(policyFile == null ? [] : ['--layering=$policyFile'])
 						.concat([rule]).concat(filterPaths)));
 				case "build": CliBuildCommands.build(arguments, Build);
+				case "check" if (LibraryCheck.requested(arguments)): LibraryCheck.run(arguments);
 				case "check": CliBuildCommands.build(arguments, Check);
 				case "doc" if (CliWorkspaceDoc.requested(arguments)): CliWorkspaceDoc.run(arguments);
 				case "doc": CliBuildCommands.build(arguments, Doc);

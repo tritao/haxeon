@@ -31,7 +31,7 @@ class CliHelp {
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
 		"  --color WHEN                 Colour diagnostics: auto (default; honours NO_COLOR), always or never",
 		"  --diagnostic-format FORMAT   full (default) or short, one line per diagnostic",
-		"  --jobs COUNT                 Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
+		"  -j, --jobs COUNT             Run up to COUNT independent actions at once (default: a quarter of the processors, 4 to 8)",
 		"  --no-inline                  Compile without inlining, whatever the project says",
 		"  --compat=haxe                Enable legacy Haxe 4 compatibility APIs (haxe.*, sys.*)",
 		"  --no-compat=haxe             Disable legacy Haxe 4 compatibility APIs (override manifest)",
@@ -166,9 +166,19 @@ class CliHelp {
 					summary: "Type-check the project, writing nothing",
 					details: [
 						"Usage: haxeon check [options]",
+						"       haxeon check --workspace FILE [haxeon workspace check options]",
+						"       haxeon check --libraries [--workspace FILE] [-j N] [options]",
 						"",
 						"Reports the diagnostics a build would, without generating or writing a module.",
 						"A library, whose manifest names no entry, has every module under its sourceRoots checked.",
+						"",
+						"  --workspace FILE             Check the projects a workspace file lists, as haxeon workspace check does, with its",
+						"                               options (--tag, --only, --jobs, ...); standalone libraries are not among them",
+						"  --libraries                  Check instead every library below the workspace file (default: the *.workspace.toml",
+						"                               here), listed or not: each haxeon*.toml with a [package] and no entry that its",
+						"                               [lint] exclude does not leave out, -j N at once (default: 3). Reports each as pass,",
+						"                               FAIL or skip (it has no .hx file), and exits with 1 when one fails. The options",
+						"                               below apply to each library, except --project and --build-dir",
 						""
 					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
 						&& line.indexOf("--self-hosted") < 0))

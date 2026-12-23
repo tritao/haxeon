@@ -172,6 +172,38 @@ haxeon check --project packages/shapes
 haxeon check --project packages/shapes/haxeon.toml -W error
 ```
 
+With `--workspace FILE`, `haxeon check` checks a workspace. On its own the option means `haxeon workspace check`
+([workspace](#workspace)), with the same options: the projects the file's `[[projects]]` list, as one build graph. Libraries that
+are not listed are typed only as far as those projects reach them.
+
+`--libraries` checks the libraries instead, whether listed or not: every `haxeon*.toml` that has a `[package]` and no `entry`,
+below the workspace file or reached from its projects by path, but for the directories its `[lint] exclude` leaves out. Each is
+checked as `haxeon check --project` checks it:
+
+```sh
+haxeon check --workspace demo.workspace.toml                      # its [[projects]]
+haxeon check --workspace demo.workspace.toml --libraries -j 4     # its libraries
+haxeon check --libraries --warnings-as-errors                     # of the *.workspace.toml here
+```
+
+```text
+Checking 3 libraries of demo.workspace.toml, 3 at once
+  skip  kit (kit/haxeon.toml)  (no .hx file in src)
+  pass  kit-core (kit/core/haxeon.toml)  0.9s
+  FAIL  shapes (shapes/haxeon.toml)  0.8s
+shapes/src/Circle.hx:5:10: error[E1001]: ...
+1 passed, 1 failed, 1 skipped in 1.0s
+Failed: shapes (shapes/haxeon.toml)
+```
+
+- A package without a `.hx` file, which only names others to depend on, is skipped. A manifest that cannot be read or resolved
+  fails, and the other libraries are still checked. The command exits with 1 when a library fails.
+- `-j N` (`--jobs N`) is how many are checked at once, 3 by default, since each check holds a compiler's heap. Libraries whose
+  manifests name the same `outputDir` are checked one after another.
+- The other options of `check` (`--target`, `--define`, `-W`, `--diagnostic-format`, ...) apply to each library. `--project` and
+  `--build-dir`, which are about one project, are refused.
+- A tests project that names no `entry` is such a library too: its modules are typed, and its tests are not run.
+
 A package whose manifest sets `package.documentation = "required"` also has every public declaration of its own modules
 checked for a doc comment ([E1032](../ERRORS.md#e1032-public-declaration-without-a-doc-comment)). The check then types every
 module of the package, as `haxeon doc` does, not only what the entry reaches. A package that depends on it is not checked
@@ -495,7 +527,7 @@ build passes one for each source root of each package whose `closureParameters` 
 
 ## workspace
 
-`haxeon workspace plan|build|test` merges many projects into one build graph, so shared native code is built
+`haxeon workspace plan|build|test|check` merges many projects into one build graph, so shared native code is built
 once, everything runs from one work queue under one job limit, and tests run as graph nodes.
 
 ```sh
