@@ -63,6 +63,9 @@ class WorkspaceProject {
  *   warnings-as-errors-opt-out = true # `warningsAsErrors = false`
  *   unscoped-source-roots = true      # `scopeSourceRoots = false`
  *   lint-disable = ["no-untyped"]     # these rules or groups in `[lint] disable`
+ *   missing-root-package = true       # a library without `rootPackage`
+ *   cross-package-source-roots = true # a `sourceRoots` entry outside the manifest's directory
+ *   redundant-defaults = true         # a setting that repeats what the manifest inherits
  *
  *   [lint.allow]                      # optional: the manifests each policy leaves alone
  *   unscoped-source-roots = ["legacy-pkg"]
@@ -78,7 +81,10 @@ class WorkspaceLintPolicy {
 		"split-packages",
 		"null-safety-downgrade",
 		"warnings-as-errors-opt-out",
-		"unscoped-source-roots"
+		"unscoped-source-roots",
+		"missing-root-package",
+		"cross-package-source-roots",
+		"redundant-defaults"
 	];
 
 	static final POLICIES = LIST_POLICIES.concat(FLAG_POLICIES);
@@ -93,7 +99,13 @@ class WorkspaceLintPolicy {
 			deny: "forbidWarningsAsErrorsOptOut",
 			allow: "allowWarningsAsErrorsOptOut"
 		},
-		"unscoped-source-roots" => {deny: "forbidScopeSourceRootsFalse", allow: "allowScopeSourceRootsFalse"}
+		"unscoped-source-roots" => {deny: "forbidScopeSourceRootsFalse", allow: "allowScopeSourceRootsFalse"},
+		"missing-root-package" => {deny: "requireRootPackage", allow: "allowMissingRootPackage"},
+		"cross-package-source-roots" => {
+			deny: "forbidCrossPackageSourceRoots",
+			allow: "allowCrossPackageSourceRoots"
+		},
+		"redundant-defaults" => {deny: "forbidRedundantDefaults", allow: "allowRedundantDefaults"}
 	];
 
 	/** The `[lint]` section, null when the file has none. */
@@ -188,10 +200,6 @@ class WorkspaceLintPolicy {
 		return key == null || key == "allowSplitPackages" || section == null ? [] : section.stringArray(key, []);
 	}
 
-	/** `key` of `[lint]` itself, a boolean; false when it is left out. */
-	public function flag(key:String):Bool
-		return section != null && section.optionalBool(key, false);
-
 	/** `key` of `[lint]` itself, a list such as `exclude`; empty when it is left out. */
 	public function list(key:String):Array<String>
 		return section == null ? [] : section.stringArray(key, []);
@@ -251,8 +259,8 @@ class WorkspaceManifest {
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
 		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages", "deny", "allow",
-		"compat", "split-packages",
-		"null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots", "lint-disable", "layering",
+		"compat", "split-packages", "null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots",
+		"lint-disable", "missing-root-package", "cross-package-source-roots", "redundant-defaults", "layering",
 		"layers", "applicationOnly", "projects", "path", "name", "tags", "cache", "inputs", "shards"
 	];
 

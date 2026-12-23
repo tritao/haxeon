@@ -14,10 +14,6 @@ warningsAsErrors = true
 
 [lint]
 exclude = ["third_party", "vendor"]
-requireRootPackage = true
-allowMissingRootPackage = ["app"]
-forbidCrossPackageSourceRoots = true
-forbidRedundantDefaults = true
 
 [lint.deny]
 compat = ["haxe"]
@@ -26,12 +22,16 @@ null-safety-downgrade = true
 warnings-as-errors-opt-out = true
 unscoped-source-roots = true
 lint-disable = ["no-untyped"]
+missing-root-package = true
+cross-package-source-roots = true
+redundant-defaults = true
 
 # Optional: leave it out when there are no exceptions.
 [lint.allow]
 null-safety-downgrade = ["legacy-pkg"]
 warnings-as-errors-opt-out = ["app"]
 unscoped-source-roots = ["ported-lib"]
+missing-root-package = ["app"]
 
 [lint.excludeFilesByRule]
 shadowed-local = ["kit/src/kit/Registration.hx"]

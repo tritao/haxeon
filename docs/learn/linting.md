@@ -126,10 +126,6 @@ missing quantity
 
   [lint]
   exclude = ["third_party", "vendor"]
-  requireRootPackage = true
-  allowMissingRootPackage = ["app"]
-  forbidCrossPackageSourceRoots = true
-  forbidRedundantDefaults = true
 
   [lint.deny]
   compat = ["haxe"]
@@ -138,12 +134,16 @@ missing quantity
   warnings-as-errors-opt-out = true
   unscoped-source-roots = true
   lint-disable = ["no-untyped"]
+  missing-root-package = true
+  cross-package-source-roots = true
+  redundant-defaults = true
 
   # Optional: leave it out when there are no exceptions.
   [lint.allow]
   null-safety-downgrade = ["legacy-pkg"]
   warnings-as-errors-opt-out = ["app"]
   unscoped-source-roots = ["ported-lib"]
+  missing-root-package = ["app"]
   ```
 
   | `[lint.deny]` | Value | Forbids | Checked by |
@@ -154,13 +154,13 @@ missing quantity
   | `warnings-as-errors-opt-out` | boolean | `warningsAsErrors = false`. | `manifest-policy` |
   | `unscoped-source-roots` | boolean | `scopeSourceRoots = false`. | `manifest-policy` |
   | `lint-disable` | list | These rules in a manifest's `[lint]` `disable`, by name or by a group that holds one. | `manifest-policy` |
+  | `missing-root-package` | boolean | A library that declares no `rootPackage`. | `manifest-policy` |
+  | `cross-package-source-roots` | boolean | A `sourceRoots` entry outside the manifest's own directory. | `manifest-policy` |
+  | `redundant-defaults` | boolean | A setting that repeats the value the manifest inherits. | `manifest-policy` |
 
   `[lint.allow]` takes the same keys, each a list of package names, relative manifest paths or relative directories. An entry
   of its `split-packages` may also be the Haxe package that is split. An unknown key or a value of the wrong type in either
   table is an error.
-
-  The settings of `[lint]` itself keep packages uniform: a library declares its `rootPackage`, no manifest takes `sourceRoots`
-  from outside its own directory, and none repeats a value it inherits.
 
   Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, `target`, and
   `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own

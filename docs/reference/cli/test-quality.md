@@ -414,16 +414,11 @@ names, or manifests and directories relative to the workspace file.
 | `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. | `forbidWarningsAsErrorsOptOut`, `allowWarningsAsErrorsOptOut` |
 | `unscoped-source-roots = true` | `manifest-policy` | `scopeSourceRoots = false`. | `forbidScopeSourceRootsFalse`, `allowScopeSourceRootsFalse` |
 | `lint-disable = ["no-untyped"]` | `manifest-policy` | A manifest whose `[lint]` `disable` lists one of these rules, or a group that holds one. | |
+| `missing-root-package = true` | `manifest-policy` | A library (`[package]` and no `entry`) without a `rootPackage`. | `requireRootPackage`, `allowMissingRootPackage` |
+| `cross-package-source-roots = true` | `manifest-policy` | A `sourceRoots` entry outside the manifest's own directory. | `forbidCrossPackageSourceRoots`, `allowCrossPackageSourceRoots` |
+| `redundant-defaults = true` | `manifest-policy` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. | `forbidRedundantDefaults`, `allowRedundantDefaults` |
 
 An older key is read when neither table names its policy; a policy set both ways is an error, as is an unknown key in either table.
-
-`manifest-policy` also checks three settings of `[lint]` itself, each `false` by default:
-
-| Policy | Allowed by | Reports |
-|---|---|---|
-| `requireRootPackage` | `allowMissingRootPackage` | A library (`[package]` and no `entry`) without a `rootPackage`. |
-| `forbidCrossPackageSourceRoots` | `allowCrossPackageSourceRoots` | A `sourceRoots` entry outside the manifest's own directory. |
-| `forbidRedundantDefaults` | `allowRedundantDefaults` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. |
 
 ```sh
 haxeon lint --only manifest-policy --workspace demo.workspace.toml

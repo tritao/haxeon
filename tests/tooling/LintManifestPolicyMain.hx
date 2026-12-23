@@ -164,7 +164,7 @@ class LintManifestPolicyMain {
 		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
 	}
 
-	/** `requireRootPackage`, `forbidCrossPackageSourceRoots` and `forbidRedundantDefaults`, each alone and with its allowlist. */
+	/** `missing-root-package`, `cross-package-source-roots` and `redundant-defaults`, each alone and with its allowlist. */
 	static function checkUniformity(base:String):Void {
 		function workspace(lint:String):String {
 			write(base, "test.workspace.toml", [
@@ -241,22 +241,30 @@ class LintManifestPolicyMain {
 			'version = 1\nrootPackage = "nested"\nwarningsAsErrors = true\n[package]\nname = "nested"\n');
 
 		expect("", []);
-		expect("requireRootPackage = true", ["unrooted/haxeon.toml:3: library manifest declares no rootPackage"]);
-		expect('requireRootPackage = true\nallowMissingRootPackage = ["unrooted"]', []);
+		// By its table keys, and by its older ones.
+		function expectPolicy(policy:String, denied:String, allowed:String, exception:String,
+				findings:Array<String>):Void {
+			expect('$denied = true', findings);
+			expect('$denied = true\n$allowed = ["$exception"]', []);
+			expect('[lint.deny]\n$policy = true', findings);
+			expect('[lint.deny]\n$policy = true\n[lint.allow]\n$policy = ["$exception"]', []);
+			expect('[lint.deny]\n$policy = false', []);
+		}
+		expectPolicy("missing-root-package", "requireRootPackage", "allowMissingRootPackage", "unrooted",
+			["unrooted/haxeon.toml:3: library manifest declares no rootPackage"]);
 		function outside(line:Int, root:String):String
 			return 'reaching/haxeon.toml:$line: manifest takes sourceRoots entry "$root" from outside its own directory; depend on the package that owns it';
-		expect("forbidCrossPackageSourceRoots = true",
+		expectPolicy("cross-package-source-roots", "forbidCrossPackageSourceRoots", "allowCrossPackageSourceRoots",
+			"reaching/haxeon.toml",
 			[outside(5, "../good/src"), outside(6, "${workspace}/shared"), outside(8, "../reaching-too")]);
-		expect('forbidCrossPackageSourceRoots = true\nallowCrossPackageSourceRoots = ["reaching/haxeon.toml"]', []);
 		function repeated(line:Int, setting:String, section:String):String
 			return 'repeating/haxeon.toml:$line: manifest repeats the workspace default $setting; omit it to inherit [$section]';
-		expect("forbidRedundantDefaults = true", [
+		expectPolicy("redundant-defaults", "forbidRedundantDefaults", "allowRedundantDefaults", "repeating", [
 			repeated(3, 'nullSafety = "strict"', "defaults"),
 			repeated(4, "warningsAsErrors = true", "defaults"),
 			repeated(5, 'target = "host"', "defaults"),
 			repeated(9, '[lint] enable = ["no-untyped", "no-dynamic"]', "defaults.lint")
 		]);
-		expect('forbidRedundantDefaults = true\nallowRedundantDefaults = ["repeating"]', []);
 		var error = "";
 		try
 			ManifestPolicyLint.check(workspace('requireRootPackage = "yes"'))
@@ -312,7 +320,8 @@ class LintManifestPolicyMain {
 		expect('[lint]\nforbidNullSafetyDowngrade = true\n$deny', [direct, downgrade, group]);
 
 		var known =
-			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots)";
+			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots, "
+			+ "missing-root-package, cross-package-source-roots, redundant-defaults)";
 		refuse('[lint.deny]\nunscopedSourceRoots = true', [
 			'[lint.deny] has unknown policy "unscopedSourceRoots"',
 			known
@@ -323,7 +332,10 @@ class LintManifestPolicyMain {
 			"split-packages",
 			"null-safety-downgrade",
 			"warnings-as-errors-opt-out",
-			"unscoped-source-roots"
+			"unscoped-source-roots",
+			"missing-root-package",
+			"cross-package-source-roots",
+			"redundant-defaults"
 		])
 			refuse('[lint.deny]\n$policy = "yes"', ['[lint.deny] "$policy" must be a boolean']);
 		for (policy in ["compat", "lint-disable"]) {
@@ -337,7 +349,10 @@ class LintManifestPolicyMain {
 			"null-safety-downgrade",
 			"warnings-as-errors-opt-out",
 			"unscoped-source-roots",
-			"lint-disable"
+			"lint-disable",
+			"missing-root-package",
+			"cross-package-source-roots",
+			"redundant-defaults"
 		])
 			refuse('[lint.allow]\n$policy = true', ['[lint.allow] "$policy" must be an array of strings']);
 
@@ -350,7 +365,13 @@ class LintManifestPolicyMain {
 			{key: "forbidWarningsAsErrorsOptOut", value: "true", policy: "warnings-as-errors-opt-out", denied: "true"},
 			{key: "allowWarningsAsErrorsOptOut", value: "[]", policy: "warnings-as-errors-opt-out", denied: "true"},
 			{key: "forbidScopeSourceRootsFalse", value: "true", policy: "unscoped-source-roots", denied: "true"},
-			{key: "allowScopeSourceRootsFalse", value: "[]", policy: "unscoped-source-roots", denied: "true"}
+			{key: "allowScopeSourceRootsFalse", value: "[]", policy: "unscoped-source-roots", denied: "true"},
+			{key: "requireRootPackage", value: "true", policy: "missing-root-package", denied: "true"},
+			{key: "allowMissingRootPackage", value: "[]", policy: "missing-root-package", denied: "true"},
+			{key: "forbidCrossPackageSourceRoots", value: "true", policy: "cross-package-source-roots", denied: "true"},
+			{key: "allowCrossPackageSourceRoots", value: "[]", policy: "cross-package-source-roots", denied: "true"},
+			{key: "forbidRedundantDefaults", value: "true", policy: "redundant-defaults", denied: "true"},
+			{key: "allowRedundantDefaults", value: "[]", policy: "redundant-defaults", denied: "true"}
 		]) {
 			var older = '[lint]\n${conflict.key} = ${conflict.value}\n';
 			refuse('$older[lint.deny]\n${conflict.policy} = ${conflict.denied}',

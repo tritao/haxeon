@@ -20,11 +20,11 @@ private typedef ManifestPolicies = {
 	final allowUnscopedSourceRoots:Array<String>;
 	final denyLintDisable:Array<String>;
 	final allowLintDisable:Array<String>;
-	final requireRootPackage:Bool;
+	final denyMissingRootPackage:Bool;
 	final allowMissingRootPackage:Array<String>;
-	final forbidCrossPackageSourceRoots:Bool;
+	final denyCrossPackageSourceRoots:Bool;
 	final allowCrossPackageSourceRoots:Array<String>;
-	final forbidRedundantDefaults:Bool;
+	final denyRedundantDefaults:Bool;
 	final allowRedundantDefaults:Array<String>;
 }
 
@@ -38,29 +38,28 @@ private typedef ManifestPolicies = {
  *
  *   [lint]
  *   exclude = ["exosuit", "haxeon", "third_party", "vendor"]
- *   requireRootPackage = true
- *   allowMissingRootPackage = ["legacy-pkg"]
- *   forbidCrossPackageSourceRoots = true
- *   allowCrossPackageSourceRoots = ["tools/bundle"]
- *   forbidRedundantDefaults = true
- *   allowRedundantDefaults = ["template"]
  *
  *   [lint.deny]
  *   null-safety-downgrade = true
  *   warnings-as-errors-opt-out = true
  *   unscoped-source-roots = true
  *   lint-disable = ["no-untyped"]
+ *   missing-root-package = true
+ *   cross-package-source-roots = true
+ *   redundant-defaults = true
  *
  *   [lint.allow]
  *   unscoped-source-roots = ["ported-lib"]
+ *   missing-root-package = ["legacy-pkg"]
+ *   cross-package-source-roots = ["tools/bundle"]
  *
  * - `null-safety-downgrade`: `nullSafety` is not set to `"warn"` or `"off"`, nor to `"strict"` below a workspace whose default is
  *   `"strict-threaded"`.
  * - `lint-disable`: `[lint] disable` names none of these rules, nor a group that holds one.
- * - `requireRootPackage`: a library (a manifest with `[package]` and no `entry`) declares its `rootPackage`.
- * - `forbidCrossPackageSourceRoots`: no `sourceRoots` entry is a directory outside the manifest's own, by `..`, `${workspace}/`
+ * - `missing-root-package`: a library (a manifest with `[package]` and no `entry`) declares its `rootPackage`.
+ * - `cross-package-source-roots`: no `sourceRoots` entry is a directory outside the manifest's own, by `..`, `${workspace}/`
  *   or an absolute path; `src/../lib` is inside it.
- * - `forbidRedundantDefaults`: `nullSafety`, `warningsAsErrors`, `target` and `[lint] enable` are not set to the value the
+ * - `redundant-defaults`: `nullSafety`, `warningsAsErrors`, `target` and `[lint] enable` are not set to the value the
  *   manifest inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file. The rules of `enable` are
  *   compared in any order.
  *
@@ -82,8 +81,8 @@ class ManifestPolicyLint {
 			policy = WorkspaceLintPolicy.select(workspacePath, policyPath),
 			config = readPolicies(policy);
 		if (!config.denyNullSafetyDowngrade && !config.denyWarningsAsErrorsOptOut && !config.denyUnscopedSourceRoots
-			&& config.denyLintDisable.length == 0 && !config.requireRootPackage
-			&& !config.forbidCrossPackageSourceRoots && !config.forbidRedundantDefaults)
+			&& config.denyLintDisable.length == 0 && !config.denyMissingRootPackage
+			&& !config.denyCrossPackageSourceRoots && !config.denyRedundantDefaults)
 			return [];
 		var manifests = new WorkspaceFiles(workspace, policy.list("exclude")).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
@@ -110,12 +109,12 @@ class ManifestPolicyLint {
 			allowUnscopedSourceRoots: policy.allowed("unscoped-source-roots"),
 			denyLintDisable: policy.denied("lint-disable") ?? [],
 			allowLintDisable: policy.allowed("lint-disable"),
-			requireRootPackage: policy.flag("requireRootPackage"),
-			allowMissingRootPackage: policy.list("allowMissingRootPackage"),
-			forbidCrossPackageSourceRoots: policy.flag("forbidCrossPackageSourceRoots"),
-			allowCrossPackageSourceRoots: policy.list("allowCrossPackageSourceRoots"),
-			forbidRedundantDefaults: policy.flag("forbidRedundantDefaults"),
-			allowRedundantDefaults: policy.list("allowRedundantDefaults")
+			denyMissingRootPackage: policy.denies("missing-root-package") ?? false,
+			allowMissingRootPackage: policy.allowed("missing-root-package"),
+			denyCrossPackageSourceRoots: policy.denies("cross-package-source-roots") ?? false,
+			allowCrossPackageSourceRoots: policy.allowed("cross-package-source-roots"),
+			denyRedundantDefaults: policy.denies("redundant-defaults") ?? false,
+			allowRedundantDefaults: policy.allowed("redundant-defaults")
 		};
 	}
 
@@ -186,7 +185,7 @@ class ManifestPolicyLint {
 		if (config.denyLintDisable.length > 0 && !allowed(config.allowLintDisable))
 			checkLintDisable(manifest, doc, content, config.denyLintDisable, findings);
 
-		if (config.requireRootPackage
+		if (config.denyMissingRootPackage
 			&& !allowed(config.allowMissingRootPackage)
 			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null
 			&& Reflect.field(doc, "rootPackage") == null)
@@ -196,11 +195,11 @@ class ManifestPolicyLint {
 				message: "library manifest declares no rootPackage"
 			});
 
-		if (config.forbidCrossPackageSourceRoots
+		if (config.denyCrossPackageSourceRoots
 			&& !allowed(config.allowCrossPackageSourceRoots))
 			checkSourceRoots(manifest, doc, content, findings);
 
-		if (config.forbidRedundantDefaults
+		if (config.denyRedundantDefaults
 			&& !allowed(config.allowRedundantDefaults))
 			checkRedundantDefaults(manifest, doc, content, findings);
 	}
