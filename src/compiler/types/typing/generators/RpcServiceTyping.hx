@@ -27,6 +27,7 @@ import compiler.types.analysis.Scope;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.BodyTyping;
 import compiler.types.typing.TypingSession;
+import compiler.types.typing.generators.WireCodecGenerator.WireConstraint;
 
 /** Lowers service calls to typed descriptors and ordinary closure-backed stub fields. */
 @:access(compiler.types.typing.BodyTyper)
@@ -138,15 +139,18 @@ class RpcServiceTyping {
 	}
 
 	/**
-	 * `ServiceDispatch.of<Service>(implementation)`: an array with a `ServiceMethodInfo` per method of the interface. Its
-	 * `invokeJson` reads the arguments with the codecs `Json.decode` uses, calls the method as any typed call, and writes what it
-	 * returned; the private functions of `std.rpc.ServiceDispatch` do what does not depend on the types.
+	 * `ServiceDispatch.of<Service>(implementation)`: an array with a `ServiceMethodInfo` per method of the interface, or for
+	 * `ofAsync` an `AsyncServiceMethodInfo`. Its `invokeJson` reads the arguments with the codecs `Json.decode` uses, calls the
+	 * method as any typed call, and writes what it returned; the private functions of `std.rpc.ServiceDispatch` do what does not
+	 * depend on the types.
 	 */
 	public static function typeDispatchId(session:TypingSession, body:BodyTyping, serviceType:Null<CompilerType>,
-			arguments:AstExprList, span:SourceSpan, scope:Scope):TypedExprId {
+			arguments:AstExprList, span:SourceSpan, scope:Scope, async:Bool):TypedExprId {
+		var operation = async ? "ofAsync" : "of";
 		if (serviceType == null)
 			BodyTyper.fail(DiagnosticCode.CALL_FORM,
-				"ServiceDispatch.of takes the service interface as a type argument: of<Service>(implementation)", span);
+				'ServiceDispatch.$operation takes the service interface as a type argument: $operation<Service>(implementation)',
+				span);
 		var owner = switch serviceType {
 			case TInstance(NominalKind.Interface, name, []): name.name;
 			default: null;
@@ -154,12 +158,13 @@ class RpcServiceTyping {
 		if (owner == null)
 			throw new compiler.core.Diagnostic
 				.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
-				'ServiceDispatch.of expects a service interface, got ${compiler.semantic.SemanticSignature.display(cast serviceType)}',
+				'ServiceDispatch.$operation expects a service interface, got ${compiler.semantic.SemanticSignature.display(cast serviceType)}',
 				span));
 		if (arguments.length != 1)
-			BodyTyper.fail(DiagnosticCode.CALL_FORM, "ServiceDispatch.of expects the service's implementation", span);
+			BodyTyper.fail(DiagnosticCode.CALL_FORM,
+				'ServiceDispatch.$operation expects the service\'s implementation', span);
 		var service = session.interfaceDecls.required(owner);
-		RpcServiceDeclaration.validateDispatch(service,
+		RpcServiceDeclaration.validateDispatch(service, async, result -> futurePayload(session, result) != null,
 			(message, at) -> BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, message, at));
 		// The descriptors hold the interface's comments, which only its file's text has.
 		var reads = session.declarations.reads;
@@ -180,7 +185,7 @@ class RpcServiceTyping {
 			names.set(name, method.name);
 			methods.push(dispatchMethod(session, method, qualified, name,
 				comments.ofMember(owner, method.name, method.span, metadata),
-				TemporaryVariable(implementation, span), span));
+				TemporaryVariable(implementation, span), span, async));
 		}
 		var typedId = body.typeExpressionId(AnnotatedExpression(PrivateAccess, BlockExpression([
 			TemporaryDeclaration(implementation, NamedType(owner), arguments.syntax(0), span)
@@ -189,9 +194,9 @@ class RpcServiceTyping {
 		return typedId;
 	}
 
-	/** The `ServiceMethodInfo` of `method`, called on `implementation`. */
+	/** The `ServiceMethodInfo` of `method`, or with `async` its `AsyncServiceMethodInfo`, called on `implementation`. */
 	static function dispatchMethod(session:TypingSession, method:AstFunction, qualified:String, name:String,
-			documentation:Documentation, implementation:AstExpression, span:SourceSpan):AstExpression {
+			documentation:Documentation, implementation:AstExpression, span:SourceSpan, async:Bool):AstExpression {
 		var at = InternalAccess.generatedCall(span, qualified),
 			metadata = method.metadata ?? [],
 			input = session.temporary("$rpc:input"),
@@ -203,6 +208,8 @@ class RpcServiceTyping {
 			return session.declarations.resolve(type, method.span);
 		function schema(type:AstType):AstExpression
 			return GenericCall(Call(StdlibNames.JSON_SCHEMA_OF, [], at), [type], at);
+		function parsedSchema(text:String):AstExpression
+			return Call(StdlibNames.JSON_SCHEMA_PARSE, [StringLiteral(text, at)], at);
 		// Reads argument `key`, or the whole object for no key.
 		function read(argument:AstArgument, key:AstExpression, type:AstType):AstExpression {
 			var local = session.temporary("$rpc:argument:" + argument.name),
@@ -211,9 +218,14 @@ class RpcServiceTyping {
 			bindings.push(TemporaryDeclaration(local, type, runtime("argumentValue", [key, decoded], at), at));
 			return TemporaryVariable(local, at);
 		}
+		// What the annotations of a parameter allow, which a record's are not for.
+		function constraints(argument:AstArgument):Array<WireConstraint>
+			return WireCodecGenerator.memberConstraints(argument.metadata ?? [], resolved(argument.type),
+				'$qualified(${argument.name})');
 		var single = method.arguments.length == 1 && !AstPredicates.isOptionalArgument(method.arguments[0])
 			? method.arguments[0] : null;
 		if (single != null && isRecord(resolved(single.type))) {
+			constraints(single);
 			inputSchema = schema(single.type);
 			passed.push(read(single, NullLiteral(at), single.type));
 		} else {
@@ -228,8 +240,14 @@ class RpcServiceTyping {
 						type = NullableType(type);
 				} else if (!nullable)
 					required.push(key);
+				var limits = constraints(argument), described = schema(type);
+				if (limits.length > 0)
+					described = runtime("constrained", [
+						described,
+						parsedSchema("{" + [for (limit in limits) '"${limit.keyword}":${limit.json}'].join(",") + "}")
+					], at);
 				properties.push(runtime("property", [
-					key, StringLiteral(documentation.parameters.get(argument.name) ?? "", at), schema(type)
+					key, StringLiteral(documentation.parameters.get(argument.name) ?? "", at), described
 				], at));
 				var value = read(argument, key, type);
 				if (fallback != null && !fallback.match(NullLiteral(_))) {
@@ -243,10 +261,6 @@ class RpcServiceTyping {
 			}
 			inputSchema = runtime("argumentsSchema", [ArrayLiteral(properties, at), ArrayLiteral(required, at)], at);
 		}
-		if (futurePayload(session, method.result) != null)
-			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-				'Service method "$qualified" returns a Future, but ServiceDispatch answers each call at once',
-				method.span);
 		// A generated lambda is told from others by its span (`ClosureTyper`), so each has one of its own.
 		function lambda(part:String, parameters:Array<AstArgument>, statements:Array<AstStatement>):AstExpression {
 			var subject = qualified + "." + part;
@@ -254,41 +268,64 @@ class RpcServiceTyping {
 				LambdaName.declared(DeclaredLambda.Rpc, subject, span.start, span.end),
 				InternalAccess.generatedCall(span, subject));
 		}
-		var call = MethodCall(implementation, method.name, passed, at),
-			settled = applied(session, method.result, StdlibNames.RESULT, 2),
-			success = settled == null ? method.result : settled[0],
-			returnsNothing = resolved(success).match(TVoid),
-			outcome:AstExpression;
 		function encode(value:AstExpression):AstExpression
 			return Call(StdlibNames.JSON_ENCODE, [value], at);
+		var call = MethodCall(implementation, method.name, passed, at),
+			payload = futurePayload(session, method.result),
+			answer = payload ?? method.result,
+			settled = applied(session, answer, StdlibNames.RESULT, 2),
+			success = settled == null ? answer : settled[0],
+			returnsNothing = resolved(success).match(TVoid),
+			errorSchema:AstExpression = NullLiteral(at);
+		// The answer of the method as JSON text, or its error, of `value`: what it returned, or its future's value.
+		var outcome:AstExpression->AstExpression;
 		if (settled != null) {
 			var error = session.temporary("$rpc:error"),
-				message = lambda("error", [parameter(error, settled[1], at)],
-					[Return(Add(StringLiteral("", at), TextOf(TemporaryVariable(error, at), at), at), at)]);
+				errorValue = TemporaryVariable(error, at),
+				encodable = WireCodecGenerator.hasCodec(session, resolved(settled[1]), Json);
+			if (encodable)
+				errorSchema = schema(settled[1]);
+			var failed = lambda("error", [parameter(error, settled[1], at)], [
+				Return(runtime("failed", [
+					Add(StringLiteral("", at), TextOf(errorValue, at), at), encodable ? encode(errorValue)
+						: NullLiteral(at)
+				], at), at)
+			]);
 			if (returnsNothing)
-				outcome = runtime("settledNothing", [call, message], at);
+				outcome = value -> runtime("settledNothing", [value, failed], at);
 			else {
-				var value = session.temporary("$rpc:value");
-				outcome = runtime("settled", [
-					call,
-					lambda("encode", [parameter(value, success, at)],
-						[Return(encode(TemporaryVariable(value, at)), at)]),
-					message
-				], at);
+				var result = session.temporary("$rpc:value"),
+					encoded = lambda("encode", [parameter(result, success, at)],
+						[Return(encode(TemporaryVariable(result, at)), at)]);
+				outcome = value -> runtime("settled", [value, encoded, failed], at);
 			}
-		} else if (returnsNothing)
-			outcome = BlockExpression([Expression(call, at)], runtime("answered", [StringLiteral("null", at)], at), at);
-		else
-			outcome = runtime("answered", [encode(call)], at);
+		} else
+			outcome = value -> runtime("answered", [encode(value)], at);
+		var nothing = settled == null && returnsNothing, answered:AstExpression;
+		if (payload == null) {
+			answered = nothing ? BlockExpression([Expression(call, at)],
+				runtime("answered", [StringLiteral("null", at)], at), at) : outcome(call);
+			if (async)
+				answered = runtime("immediate", [answered], at);
+		} else if (nothing)
+			answered = runtime("pendingNothing", [call], at);
+		else {
+			var arrived = session.temporary("$rpc:arrived");
+			answered = runtime("pending", [
+				call,
+				lambda("arrived", [parameter(arrived, payload, at)],
+					[Return(outcome(TemporaryVariable(arrived, at)), at)])
+			], at);
+		}
 		var prepare = lambda("prepare", [parameter(input, NamedType(StdlibNames.JSON_VALUE), at)],
-			bindings.concat([Return(lambda("call", [], [Return(outcome, at)]), at)]));
-		return runtime("describe", [
+			bindings.concat([Return(lambda("call", [], [Return(answered, at)]), at)]));
+		return runtime(async ? "describeAsync" : "describe", [
 			StringLiteral(name, at),
 			StringLiteral(DeclarationComments.prose(documentation), at),
 			BoolLiteral(isReadOnly(metadata, qualified), at),
 			inputSchema,
-			returnsNothing ? Call(StdlibNames.JSON_SCHEMA_PARSE, [StringLiteral('{"type":"null"}', at)], at)
-				: schema(success),
+			returnsNothing ? parsedSchema('{"type":"null"}') : schema(success),
+			errorSchema,
 			prepare
 		], at);
 	}

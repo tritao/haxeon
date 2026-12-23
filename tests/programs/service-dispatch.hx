@@ -65,6 +65,17 @@ interface Rooms {
 	@:readOnly function crash():Int;
 
 	function echo(value:JsonValue):JsonValue;
+
+	function lock(door:Int):Result<Int, Lock>;
+
+	function enter(nothing:Nothing):Nothing;
+}
+
+struct Nothing {}
+
+/** An error `Json.encode` does not take: it holds a function, and extends another class. */
+class Lock extends Exception {
+	public final release:() -> Void = () -> {};
 }
 
 class House implements Rooms {
@@ -119,6 +130,12 @@ class House implements Rooms {
 
 	public function echo(value:JsonValue):JsonValue
 		return value;
+
+	public function lock(door:Int):Result<Int, Lock>
+		return door == 0 ? Err(Lock("jammed")) : Ok(door);
+
+	public function enter(nothing:Nothing):Nothing
+		return nothing;
 }
 
 var failures = 0;
@@ -138,11 +155,12 @@ function main():Int {
 	function call(name:String, input:String):String
 		return switch method(name).invokeJson(Json.parse(input).unwrap()) {
 			case Ok(value): value.toString();
-			case Err(message): 'error: $message';
+			case Err(InvalidArgs(message)): 'invalid: $message';
+			case Err(HandlerError(message, data)): 'error: $message ${data == null ? "-" : data.toString()}';
 		}
 
 	expect("names", [for (entry in methods) entry.name].join(","),
-		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo");
+		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo,lock,enter");
 	expect("read only", [for (entry in methods) if (entry.readOnly) entry.name].join(","), "count,find,crash");
 	expect("doc", method("arch.resize_room").doc, "Resizes one room.\n\nFails for a room that does not exist.");
 	expect("one-line doc", method("count").doc, "How many rooms there are.");
@@ -162,6 +180,14 @@ function main():Int {
 	expect("nothing output", method("remove").outputSchema.toString(), '{"type":"null"}');
 	expect("Void output", method("clear").outputSchema.toString(), '{"type":"null"}');
 
+	expect("enum error", method("arch.resize_room").errorSchema?.field("oneOf")?.at(0)?.toString() ?? "",
+		'{"type":"object","properties":{"Unknown":{"type":"array","prefixItems":[{"type":"string"}],"minItems":1,"maxItems":1}},"required":["Unknown"],"additionalProperties":false}');
+	expect("String error", method("remove").errorSchema?.toString() ?? "", '{"type":"string"}');
+	expect("no error", '${method("count").errorSchema == null}', "true");
+	expect("opaque error", '${method("lock").errorSchema == null}', "true");
+	expect("empty input", method("enter").inputSchema.toString(),
+		'{"type":"object","properties":{},"additionalProperties":false}');
+
 	// The implementation gets the caller's own value: no JSON on the way.
 	final request = ResizeRoom("hall", Size(3, 4), null);
 	expect("typed call", switch house.resize(request) {
@@ -171,25 +197,26 @@ function main():Int {
 	expect("same call", call("arch.resize_room", '{"room":"hall","size":{"width":5,"height":4},"note":"n"}'),
 		'{"name":"hall","area":20}');
 	expect("decoded", '${house.received?.note} ${house.received?.snap} ${house.rooms.get("hall")}', "n true 20");
-	expect("Err", call("arch.resize_room", '{"room":"attic","size":{"width":5,"height":4}}'), "error: Unknown(attic)");
+	expect("Err", call("arch.resize_room", '{"room":"attic","size":{"width":5,"height":4}}'),
+		'error: Unknown(attic) {"Unknown":["attic"]}');
 	expect("nullary Err", call("arch.resize_room", '{"room":"hall","size":{"width":0,"height":4}}'),
-		"error: TooSmall");
+		'error: TooSmall {"TooSmall":[]}');
 
 	// A malformed argument never reaches the method.
 	final before = house.calls;
 	expect("wrong type", call("arch.resize_room", '{"room":3,"size":{"width":5,"height":4}}'),
-		"error: Invalid arguments: Expected JSON string");
+		"invalid: Invalid arguments: Expected JSON string");
 	expect("missing", call("arch.resize_room", '{"size":{"width":5,"height":4}}'),
-		'error: Missing required argument "room"');
+		'invalid: Missing required argument "room"');
 	expect("nested missing", call("arch.resize_room", '{"room":"hall","size":{"width":5}}'),
-		'error: Missing required argument "size.height"');
-	expect("not an object", call("arch.resize_room", '[1]'), "error: Expected a JSON object of arguments");
-	expect("no arguments, not an object", call("count", 'null'), "error: Expected a JSON object of arguments");
-	expect("missing parameter", call("add", '{"name":"den"}'), 'error: Missing required argument "width"');
+		'invalid: Missing required argument "size.height"');
+	expect("not an object", call("arch.resize_room", '[1]'), "invalid: Expected a JSON object of arguments");
+	expect("no arguments, not an object", call("count", 'null'), "invalid: Expected a JSON object of arguments");
+	expect("missing parameter", call("add", '{"name":"den"}'), 'invalid: Missing required argument "width"');
 	expect("wrong parameter", call("add", '{"name":"den","width":"wide"}'),
-		'error: Invalid argument "width": Expected JSON integer');
+		'invalid: Invalid argument "width": Expected JSON integer');
 	expect("missing in a list", call("scale", '{"sizes":[{"width":1,"height":1},{"width":1}]}'),
-		'error: Missing required argument "sizes[1].height"');
+		'invalid: Missing required argument "sizes[1].height"');
 	expect("not called", '${house.calls}', '$before');
 
 	expect("defaults", call("add", '{"name":"den","width":3}'), '{"name":"den","area":6}');
@@ -201,9 +228,13 @@ function main():Int {
 	expect("optional scale", call("scale", '{"sizes":[{"width":2,"height":3}]}'), "[6]");
 	expect("scale", call("scale", '{"sizes":[{"width":2,"height":3}],"by":2}'), "[12]");
 	expect("removed", call("remove", '{"name":"den"}'), "null");
-	expect("String Err", call("remove", '{"name":"den"}'), "error: no room den");
+	expect("String Err", call("remove", '{"name":"den"}'), 'error: no room den "no room den"');
 	expect("cleared", call("clear", '{}') + ' ${house.count()}', "null 0");
 	expect("JSON", call("echo", '{"value":{"a":[1,null]}}'), '{"a":[1,null]}');
+	expect("opaque Err", call("lock", '{"door":0}'), "error: jammed -");
+	expect("opaque Ok", call("lock", '{"door":3}'), "3");
+	expect("empty record", call("enter", '{}'), "{}");
+	expect("described", InvalidArgs("one").describe() + HandlerError("two").describe(), "onetwo");
 	expect("exception", try call("crash", '{}') catch (error:Exception) 'thrown: ${error.message}',
 		"thrown: the method's own");
 	return failures == 0 ? 42 : 1;

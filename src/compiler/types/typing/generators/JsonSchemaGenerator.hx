@@ -23,6 +23,7 @@ import compiler.types.typing.HelperRequests;
 import compiler.types.typing.HelperRequests.WireCodecRequest;
 import compiler.types.typing.TypingSession;
 import compiler.types.typing.generators.WireCodecGenerator.CodecFormat;
+import compiler.types.typing.generators.WireCodecGenerator.WireConstraint;
 
 /** The members of one JSON object being written, in order: each its name and its value's JSON text. */
 private typedef JsonMembers = Array<{name:String, json:String}>;
@@ -125,6 +126,18 @@ class JsonSchemaGenerator {
 		if (span.file.origin.byteLength > 0)
 			reads.read(Snapshot, span.file.path);
 
+	/** The schema of `type` that also keeps `constraints`, which are about the value of a nullable one. */
+	function constrained(type:CompilerType, constraints:Array<WireConstraint>, span:SourceSpan):JsonMembers
+		return switch type {
+			case TNullable(element) if (constraints.length > 0):
+				nullable(constrained(element, constraints, span));
+			default:
+				schema(type, span).concat([for (entry in constraints) {name: entry.keyword, json: entry.json}]);
+		};
+
+	static function nullable(members:JsonMembers):JsonMembers
+		return [{name: "anyOf", json: array([object(members), NULL_SCHEMA])}];
+
 	function schema(type:CompilerType, span:SourceSpan):JsonMembers
 		return switch type {
 			case TInt, TInt64: typed("integer");
@@ -132,8 +145,7 @@ class JsonSchemaGenerator {
 			case TBool: typed("boolean");
 			case TString: typed("string");
 			case TBytes: typed("string").concat([{name: "contentEncoding", json: text("base64")}]);
-			case TNullable(element):
-				[{name: "anyOf", json: array([object(schema(element, span)), NULL_SCHEMA])}];
+			case TNullable(element): nullable(schema(element, span));
 			case TArray(element):
 				typed("array").concat([{name: "items", json: object(schema(element, span))}]);
 			case TMap(key, value): mapSchema(key, value, span);
@@ -183,7 +195,7 @@ class JsonSchemaGenerator {
 	function record(type:CompilerType, span:SourceSpan, owner:Null<String>):JsonMembers {
 		var properties:JsonMembers = [], required:Array<String> = [];
 		for (entry in codec.recordFields(session, type, classes, span)) {
-			var field = entry.field, value = schema(field.type, field.span);
+			var field = entry.field, value = constrained(field.type, entry.constraints, field.span);
 			properties.push({
 				name: entry.wireName,
 				json: object(owner == null ? value : describedMember(value, owner, field.name, field.span,
@@ -197,13 +209,21 @@ class JsonSchemaGenerator {
 
 	/**
 	 * An enum as the codec writes it: an object naming the constructor, its payload an array under that name, or, with
-	 * `@:wire(tag = ...)`, the payload's fields beside the tag.
+	 * `@:wire(tag = ...)`, the payload's fields beside the tag. `@:wire(string)` writes the constructor's name, as a closed
+	 * enum abstract of strings writes its value.
 	 */
 	function enumSchema(type:CompilerType, name:String, span:SourceSpan):JsonMembers {
 		var source = session.enumDecls.required(name),
-			tag = WireCodecGenerator.validateWireMarker(source.metadata, true),
+			style = WireCodecGenerator.enumStyle(source),
+			tag = WireCodecGenerator.tagOf(style),
+			wireCases = codec.wireEnumCases(codec.requiredEnum(enums, name, span), span),
 			cases:Array<String> = [];
-		for (entry in codec.wireEnumCases(codec.requiredEnum(enums, name, span), span)) {
+		if (style == Text) {
+			var members = typed("string");
+			members.push({name: "enum", json: array([for (entry in wireCases) text(entry.wireName)])});
+			return describedType(members, name, source.span, source.metadata);
+		}
+		for (entry in wireCases) {
 			var properties:JsonMembers = [], required:Array<String> = [], items:Array<String> = [];
 			if (tag != null) {
 				properties.push({name: tag, json: object([{name: "const", json: text(entry.wireName)}])});

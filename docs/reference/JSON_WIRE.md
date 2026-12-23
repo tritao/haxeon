@@ -39,7 +39,8 @@ each `"id:name"` key is authoritative, so the readable name may change:
 {"version":1,"value":[["1:name","motor"],["2:state",[["2:Moving",[[2,3]]]]]]}
 ```
 
-Each declaration chooses its own shape, so a named record can contain a
+An enum marked `@:wire(string)`, whose constructors have no parameters and no
+IDs, is its constructor's name as a string. Each declaration chooses its own shape, so a named record can contain a
 numbered enum or vice versa. Maps of any supported key type are arrays of
 pairs. Enum map keys are constructor names for named enums and integers for
 numbered enums. The decoder rejects unsupported envelope versions. `Int64`

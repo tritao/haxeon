@@ -1,12 +1,15 @@
 import compiler.Compiler;
 import compiler.core.Diagnostic.CompileError;
 
-/** What `JsonSchema.of` and `ServiceDispatch.of` refuse, and that a warm build's schemas follow edits, comments included. */
+/** What `JsonSchema.of`, `ServiceDispatch.of` and `ofAsync` refuse, and that a warm build's schemas follow edits, comments included. */
 class JsonSchemaMain {
 	static function main():Void {
 		checkSchemaErrors();
+		checkStringEnumErrors();
+		checkConstraintErrors();
 		checkDispatchErrors();
 		checkWarmEdits();
+		checkWarmAnnotations();
 		checkCommentsAlone();
 		Sys.println("PASS: JSON schemas and service dispatch reject what they cannot describe, and follow warm edits");
 	}
@@ -31,11 +34,90 @@ class JsonSchemaMain {
 			"expects 0 arguments, got 1");
 	}
 
+	static function checkStringEnumErrors():Void {
+		expectSchemaError("@:wire(string) enum Mode { Idle; Run(speed:Int); }", "Mode",
+			'@:wire(string) on enum "Mode" requires all constructors to have no parameters');
+		expectSchemaError("@:wire(string) enum Mode { @:id(1) Idle; @:id(2) Run; }", "Mode",
+			"its constructors cannot have @:id");
+		expectSchemaError('@:wire(string, tag = "kind") enum Mode { Idle; }', "Mode",
+			'@:wire on an enum accepts only one of tag = "field" and string');
+		expectSchemaError('@:wire(string) @:wire(tag = "kind") enum Mode { Idle; }', "Mode",
+			"@:wire(string) cannot be combined with @:wire(tag = ...)");
+		expectSchemaError('@:wire(tag = "kind") @:wire(string) enum Mode { Idle; }', "Mode",
+			"@:wire(string) cannot be combined with @:wire(tag = ...)");
+		expectSchemaError("@:wire(string) @:wire(string) enum Mode { Idle; }", "Mode",
+			"@:wire(string) cannot be declared more than once");
+		expectSchemaError('@:wire(tag = "a") @:wire(tag = "b") enum Mode { Idle; }', "Mode",
+			"@:wire(tag = ...) cannot be declared more than once");
+		expectSchemaError("@:wire(text) enum Mode { Idle; }", "Mode", "@:wire on an enum accepts only");
+		expectSchemaError('@:wire(string) enum Mode { @:name("a") Idle; @:name("a") Run; }', "Mode",
+			'duplicate serialized name "a"');
+		expectSchemaError("@:wire(string) enum Mode { Idle; Run(speed:Int); }", "Array<Mode>",
+			"requires all constructors to have no parameters");
+		expectSchemaError("@:wire(string) enum Mode { @:id(1) Idle; }", "Map<Mode, Int>",
+			"its constructors cannot have @:id");
+		expectSchemaError("@:wire(string) typedef Config = { var size:Int; }", "Config",
+			"@:wire does not accept arguments");
+	}
+
+	static function checkConstraintErrors():Void {
+		function expectField(field:String, message:String):Void {
+			expectSchemaError('struct Config { $field; }', "Config", message);
+			expectSchemaError('typedef Config = { $field; }', "Config", message);
+			expectSchemaError('class Config { $field; public function new(value) this.value = value; }', "Config",
+				message);
+		}
+		expectField("@:min(1) var value:String", '@:min on "Config.value" requires a numeric type');
+		expectField("@:max(1) var value:Null<Array<Int>>", '@:max on "Config.value" requires a numeric type');
+		expectField("@:min var value:Int", "@:min requires exactly one numeric literal argument");
+		expectField("@:min(1, 2) var value:Int", "@:min requires exactly one numeric literal argument");
+		expectField('@:max("1") var value:Int', "@:max requires exactly one numeric literal argument");
+		expectField("@:max(1 + 1) var value:Int", "@:max requires exactly one numeric literal argument");
+		expectField("@:min(1) @:min(2) var value:Int", '"Config.value" cannot declare @:min more than once');
+		expectField("@:min(2) @:max(-1.5) var value:Null<Float>",
+			'@:min(2) on "Config.value" is greater than @:max(-1.5)');
+		expectField("@:max(1) @:min(9007199254740993) var value:Int64", "is greater than @:max(1)");
+		expectField("@:minLength(1) var value:Int", '@:minLength on "Config.value" requires a String type');
+		expectField("@:maxLength(1) var value:Array<Int>", '@:maxLength on "Config.value" requires a String type');
+		expectField("@:minLength(-1) var value:String",
+			"@:minLength requires exactly one non-negative integer literal");
+		expectField("@:maxLength(1.5) var value:String",
+			"@:maxLength requires exactly one non-negative integer literal");
+		expectField("@:minLength(3) @:maxLength(2) var value:String", "@:minLength(3) on");
+		expectField('@:pattern("a") var value:Int', '@:pattern on "Config.value" requires a String type');
+		expectField("@:pattern(1) var value:String", "@:pattern requires exactly one string literal argument");
+		expectField("@:minItems(1) var value:String", '@:minItems on "Config.value" requires an Array type');
+		expectField("@:maxItems(-1) var value:Array<Int>",
+			"@:maxItems requires exactly one non-negative integer literal");
+		expectField("@:minItems(3) @:maxItems(2) var value:Null<Array<Int>>", "@:minItems(3) on");
+		expectSchemaError("typedef Low = {@:min(1) var size:Int;}\ntypedef High = {@:min(5) var size:Int;}", "High",
+			'Wire typedefs "Low" and "High" have the same structural type');
+		expectSchemaError("typedef Plain = {var size:Int;}\ntypedef Low = {@:min(\"x\") var size:Int;}", "Plain",
+			"@:min requires exactly one numeric literal argument");
+		expectServiceError("function run(@:min(1) value:String):Int;",
+			'@:min on "Service.run(value)" requires a numeric type');
+		expectServiceError("function run(@:min(5) @:max(4) value:Int = 1):Int;",
+			'@:min(5) on "Service.run(value)" is greater than @:max(4)');
+		expectServiceError("function run(@:maxLength(4) value:{ var size:Int; }):Int;",
+			'@:maxLength on "Service.run(value)" requires a String type');
+	}
+
 	static function checkDispatchErrors():Void {
 		expectServiceError("", "must be a nonempty, non-generic interface with only its own methods");
 		expectServiceError("function run<T>(value:Int):Int;", "must be a non-generic instance method");
 		expectServiceError("function run(...values:Int):Int;", "cannot take rest parameters");
 		expectServiceError("function run():std.async.Future<Int>;", "returns a Future");
+		expectServiceError("function run():Later;",
+			"returns a Future, but ServiceDispatch.of answers each call at once; use ServiceDispatch.ofAsync",
+			"typedef Later = std.async.Future<Int>;");
+		expectError(service("function run():std.async.Future<Dynamic>;", "ServiceDispatch.ofAsync<Service>(service);"),
+			"JsonSchema does not support type");
+		expectError(service("function run<T>():std.async.Future<Int>;", "ServiceDispatch.ofAsync<Service>(service);"),
+			"must be a non-generic instance method");
+		expectError(service("function run():Int;", "ServiceDispatch.ofAsync(service);"),
+			"ServiceDispatch.ofAsync takes the service interface as a type argument: ofAsync<Service>(implementation)");
+		expectError(service("function run():Int;", "ServiceDispatch.ofAsync<Service>();"),
+			"ServiceDispatch.ofAsync expects the service's implementation");
 		expectServiceError("function run(value:Dynamic):Int;", "JsonSchema does not support type");
 		expectServiceError("function run():Dynamic;", "JsonSchema does not support type");
 		expectServiceError("function run(value:Int = 1 + 1):Int;", "must be a literal");
@@ -107,6 +189,51 @@ function main():Int {
 			object('"name":{"type":"string"}', '"name"', ""), "a.b/Two./true");
 	}
 
+	/** Edits of annotations alone, and of what decides whether an error has a schema, with the code that asks left as it is. */
+	static function checkWarmAnnotations():Void {
+		var warm = new Compiler("stdlib"), previous = "";
+		function check(label:String, types:String):Void {
+			var texts = [for (compiler in [warm, new Compiler("stdlib")]) {
+				compiler.update("Types.hx", types);
+				// Exit codes hold little, so each half of a digest is one of two programs' answer.
+				[for (part in 0...2) {
+					compiler.update("Main.hx",
+						'import std.rpc.ServiceDispatch; import std.json.Json; import Types;
+class Implementation implements Service { public function new() {} public function run(config:Null<Config>, limit:Int):Result<Mode, Failure> return Ok(Idle); }
+function main():Int {
+	final method = ServiceDispatch.of<Service>(new Implementation())[0];
+	final text = method.inputSchema.toString() + method.outputSchema.toString() + (method.errorSchema?.toString() ?? "none");
+	var hash = 7;
+	for (code in text.codePoints())
+		hash = (hash * 31 + code) % 62003;
+	return ${part == 0 ? "hash % 251" : "Math.trunc(hash / 251)"};
+}');
+					GeneratedProgramRunner.exitCode(compiler.compile("Main"));
+				}].join(":");
+			}];
+			if (texts[0] != texts[1])
+				throw '$label: the warm build has ${texts[0]}, a fresh one ${texts[1]}';
+			if (texts[0] == previous)
+				throw '$label changed nothing';
+			previous = texts[0];
+		}
+		function types(field:String, parameter:String, mode:String, failure:String):String
+			return 'struct Config { $field public final size:Int; } $mode enum Mode { Idle; Run; }
+class Failure { $failure public function new() {} }
+interface Service { function run(config:Null<Config>, $parameter limit:Int):Result<Mode, Failure>; }';
+		check("first build", types("", "", "", ""));
+		check("a field's constraint", types("@:min(1)", "", "", ""));
+		check("another bound", types("@:min(2)", "", "", ""));
+		check("a parameter's constraint", types("@:min(2)", "@:max(9)", "", ""));
+		check("another parameter bound", types("@:min(2)", "@:max(8)", "", ""));
+		check("an enum as strings", types("@:min(2)", "@:max(8)", "@:wire(string)", ""));
+		check("an error with a field", types("@:min(2)", "@:max(8)", "@:wire(string)", "public var code:Int = 1;"));
+		check("an error without a codec",
+			types("@:min(2)", "@:max(8)", "@:wire(string)", "public var code:Null<Int -> Int> = null;"));
+		check("an error with a codec again",
+			types("@:min(2)", "@:max(8)", "@:wire(string)", "public var code:Int = 2;"));
+	}
+
 	/** Edits of comments alone, of every kind of declaration, with the code that asks for them left as it is. */
 	static function checkCommentsAlone():Void {
 		var warm = new Compiler("stdlib"), previous = -1;
@@ -140,8 +267,8 @@ function main():Int {
 			function build(service:Service):Void { $statement }
 			function main():Int { build(null); return 42; }';
 
-	static function expectServiceError(methods:String, message:String):Void
-		expectError(service(methods, "ServiceDispatch.of<Service>(service);"), message);
+	static function expectServiceError(methods:String, message:String, declarations:String = ""):Void
+		expectError(service(methods, "ServiceDispatch.of<Service>(service);") + declarations, message);
 
 	static function expectSchemaError(declarations:String, type:String, message:String):Void
 		expectError('import std.wire.JsonSchema; $declarations function main():Int { JsonSchema.of<$type>(); return 42; }',

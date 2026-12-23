@@ -95,7 +95,9 @@ may be final or mutable. An unsupported member type is a compile error.
 
 A record without IDs is a map keyed by field-name strings, ordered
 lexicographically by UTF-8 bytes. An enum without IDs is a one-entry map
-from the constructor name string to its array of arguments. Integer keys
+from the constructor name string to its array of arguments. An enum marked
+`@:wire(string)`, whose constructors have no parameters and no IDs, is the
+constructor name alone. A record without fields is an empty map. Integer keys
 identify the original numbered shapes. Each declaration uses a single key
 mode. If any member has an ID, every member must have a positive, unique ID.
 Unknown record keys are skipped in either mode. Missing integers, floats, and booleans receive `0`, `0.0`, and

@@ -73,14 +73,30 @@ final text = JsonSchema.toJson<Query>(); // a constant String
 | `Map<K, V>` | `object` with `additionalProperties` |
 | class, struct or typedef | `object` with `properties`, `required` and `additionalProperties: false` |
 | raw-value enum, closed enum abstract | its type with an `enum` of its values |
+| enum marked `@:wire(string)` | `string` with an `enum` of its constructors' names |
 | other enum | `oneOf` an object per constructor: `{"Name": [payload...]}`, or tagged with `@:wire(tag = "...")` |
 | `JsonValue` | `{}`, which accepts everything |
 
 Names are the codec's (`@:rename("...")` or `@:name("...")`), and `required` leaves out nullable fields and those with a
-default. A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; give the
-enum raw values (`enum Color:String`) to have plain strings. A type the codec refuses, a recursive one among them, is a
+default. A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; mark an enum
+without payloads `@:wire(string)`, or give it raw values (`enum Color:String`), to have plain strings. A type the codec refuses, a recursive one among them, is a
 compile error. Structures do not say which typedef named them: when several typedefs declare the same fields, only one
 marked `@:wire` gives its comments.
+The annotations of one typedef, below included, hold for every typedef with the same fields, and two that both have some are
+a compile error.
+
+Annotations on a field add what its value may be:
+
+| Annotation | On | Keyword |
+| --- | --- | --- |
+| `@:min(n)`, `@:max(n)` | a number | `minimum`, `maximum` |
+| `@:minLength(n)`, `@:maxLength(n)` | a `String` | `minLength`, `maxLength`, in code points |
+| `@:pattern("regex")` | a `String` | `pattern` |
+| `@:minItems(n)`, `@:maxItems(n)` | an `Array` | `minItems`, `maxItems` |
+
+The field may be nullable, and its limits are then about a value that is not null. The arguments are literals; one of the wrong
+kind, an annotation on another type and a minimum above its maximum are compile errors. `Json.decode` does not check the
+limits: [`ServiceDispatch`](RPC.md#limits-on-arguments) does, before it calls a method.
 
 ## Errors
 

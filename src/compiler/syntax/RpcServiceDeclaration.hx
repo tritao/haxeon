@@ -3,6 +3,7 @@ package compiler.syntax;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstInterface;
+import compiler.syntax.Ast.AstType;
 
 class RpcServiceDeclaration {
 	public static function validate(declaration:AstInterface,
@@ -18,10 +19,10 @@ class RpcServiceDeclaration {
 	}
 
 	/**
-	 * What `ServiceDispatch.of` takes, whose arguments are fields of a JSON object: a method may have any number of parameters,
-	 * optional ones among them, and return nothing.
+	 * What `ServiceDispatch` takes, whose arguments are fields of a JSON object: a method may have any number of parameters,
+	 * optional ones among them, and return nothing. `ofAsync` (`allowFuture`) also takes one whose result `isFuture`.
 	 */
-	public static function validateDispatch(declaration:AstInterface,
+	public static function validateDispatch(declaration:AstInterface, allowFuture:Bool, isFuture:AstType->Bool,
 			fail:(String, SourceSpan) -> Void):Void {
 		validateOwner(declaration, fail);
 		for (method in declaration.methods) {
@@ -32,6 +33,9 @@ class RpcServiceDeclaration {
 				if (argument.type.match(AppliedType(StdlibNames.REST, _)))
 					fail('Service method "${declaration.name}.${method.name}" cannot take rest parameters',
 						argument.span);
+			if (!allowFuture && isFuture(method.result))
+				fail('Service method "${declaration.name}.${method.name}" returns a Future, but ServiceDispatch.of answers each call at once; use ServiceDispatch.ofAsync',
+					method.span);
 		}
 	}
 

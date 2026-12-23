@@ -382,6 +382,7 @@ class StdlibNames {
 	public static inline final RPC_METHOD = "std.rpc.RpcMethod";
 	public static inline final RPC_METHOD_WIRE = "std.rpc.RpcMethod.wire";
 	public static inline final SERVICE_DISPATCH_OF = "std.rpc.ServiceDispatch.of";
+	public static inline final SERVICE_DISPATCH_OF_ASYNC = "std.rpc.ServiceDispatch.ofAsync";
 	/** Stackless `async` / `await` runtime types (ADR 0045). */
 	public static inline final FUTURE = "std.async.Future";
 	public static inline final PROMISE = "std.async.Promise";
@@ -433,7 +434,8 @@ class StdlibNames {
 			RPC_OF,
 			JSON_SCHEMA_OF,
 			JSON_SCHEMA_TO_JSON,
-			SERVICE_DISPATCH_OF
+			SERVICE_DISPATCH_OF,
+			SERVICE_DISPATCH_OF_ASYNC
 		])
 			name => true
 	];
@@ -687,6 +689,7 @@ class StdlibNames {
 		JSON_SCHEMA_TO_JSON,
 		JSON_SCHEMA_PARSE,
 		SERVICE_DISPATCH_OF,
+		SERVICE_DISPATCH_OF_ASYNC,
 		RPC_CONNECTION,
 		RPC_SERVE,
 		RPC_OF,

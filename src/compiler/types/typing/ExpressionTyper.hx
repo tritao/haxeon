@@ -61,6 +61,7 @@ import compiler.types.typing.calls.CallResolver;
 import compiler.types.typing.calls.BuiltinMethodCalls;
 import compiler.types.typing.switches.SwitchCaseTyper;
 import compiler.types.typing.generators.ValueEqualityGenerator;
+import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.switches.ExtractorPatterns;
 import compiler.types.typing.keypaths.KeyPathTyping;
 import compiler.types.typing.switches.SwitchNullCoverage;
@@ -1779,6 +1780,10 @@ class ExpressionTyper {
 		var seen:Map<String, Bool> = [];
 		for (annotation in metadata) {
 			if (annotation.name == "annotation" || isBuiltInMetadata(annotation.name))
+				continue;
+			// A struct may declare an annotation with the name of one of these, which is then both.
+			if (!annotationNames.exists(annotation.name)
+				&& (annotation.name == "name" || WireCodecGenerator.isConstraint(annotation.name)))
 				continue;
 			if (!annotationNames.exists(annotation.name))
 				fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Unknown annotation "${annotation.name}" on "$owner"',

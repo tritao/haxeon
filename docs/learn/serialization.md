@@ -15,10 +15,13 @@ Haxeon generates typed codecs directly from your declarations for plain JSON (`s
 - **`@:omitNull`** on a nullable field — or on a whole class, typedef, or enum — omits `null` fields when encoding.
 - **`@:wire(tag = "type")`** on an enum encodes cases as internally-tagged objects (`{"type":"user_joined","user":"Ada"}`),
   with the tag field accepted in any position on decode.
+- **`@:wire(string)`** on an enum whose cases have no payload encodes each as its wire name (`"North"`) instead of
+  `{"North":[]}`, in `JsonWire` and `MessagePack` too.
 - **`JsonValue` passthrough**: a field typed as `JsonValue` embeds or captures arbitrary untyped JSON without losing
   type safety on the surrounding model.
 - **JSON Schema**: `JsonSchema.of<T>()` (`std.wire.JsonSchema`) gives the schema of exactly what `Json.encode` writes for
-  a `T`, and `JsonSchema.toJson<T>()` its text, a constant of the program. `/** */` comments become descriptions.
+  a `T`, and `JsonSchema.toJson<T>()` its text, a constant of the program. `/** */` comments become descriptions, and `@:min`, `@:max`, `@:minLength`,
+  `@:maxLength`, `@:pattern`, `@:minItems` and `@:maxItems` on a field its limits.
 
 ```haxe
 import std.json.Json;

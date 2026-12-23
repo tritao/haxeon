@@ -27,6 +27,8 @@ import compiler.types.TypedBody.TypedStmtId;
 import compiler.types.TypedTypeMap;
 import compiler.types.TypeRelations;
 import compiler.runtime.RuntimeType;
+import compiler.syntax.Ast.AstEnum;
+import compiler.syntax.Ast.AstFieldAccess;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstMetadata;
@@ -51,6 +53,29 @@ private typedef WireField = {
 	final id:Int;
 	final wireName:String;
 	final omitNull:Bool;
+	final constraints:Array<WireConstraint>;
+}
+
+/** A JSON Schema keyword an annotation such as `@:min(1)` gives a record field or service parameter, and its value as JSON. */
+typedef WireConstraint = {
+	final keyword:String;
+	final json:String;
+}
+
+/** The literal a constraint annotation takes: `text` as JSON, and what compares it with the other bound. */
+private typedef WireBound = {
+	final text:String;
+	final integer:Null<haxe.Int64>;
+	final number:Float;
+}
+
+/** What `@:wire(...)` makes of an enum, in place of an object that names the constructor. */
+private enum WireEnumStyle {
+	/** `@:wire(tag = "field")`: in plain formats, an object with the constructor's name in `field` beside the payload. */
+	Tagged(field:String);
+
+	/** `@:wire(string)`: the constructor's name alone. */
+	Text;
 }
 
 private typedef WireEnumCase = {
@@ -573,6 +598,88 @@ class WireCodecGenerator {
 		};
 	}
 
+	/**
+	 * Whether `type` has a codec for `format`, its members included, as their declarations say; what a caller asks that does
+	 * without a codec for a type that has none. A field default other than a literal, an array of them or the name of a
+	 * constructor or value counts as unsupported, though the codec takes a few more. Errors in a type's annotations are left for
+	 * the codec to report.
+	 */
+	public static function hasCodec(session:TypingSession, type:CompilerType, format:CodecFormat):Bool {
+		var visiting:Map<String, Bool> = [];
+		function readShape(name:String):Void {
+			var reads = session.declarations.reads;
+			if (reads != null)
+				reads.read(WireShape, name);
+		}
+		function supported(type:CompilerType):Bool {
+			if (abstractWireViolation(session, type, format) != null || !isRequestType(session, type, format))
+				return false;
+			if (format == Json && isJsonValue(type))
+				return true;
+			var key = typeKey(type);
+			if (visiting.exists(key))
+				return false;
+			visiting.set(key, true);
+			var result = switch type {
+				case TNullable(element), TArray(element), TAbstract(_, _, element): supported(element);
+				case TMap(key, value): supported(key) && supported(value);
+				case TAnonymous(_, fields): Lambda.foreach(fields, field -> supported(field.type));
+				case TInstance(NominalKind.Class, name, _):
+					var declaration = session.classDecls.headerById(name.symbol);
+					readShape(name.name);
+					declaration.base == null && Lambda.foreach(declaration.fields, field -> {
+						if (field.isStatic)
+							return true;
+						var fieldType = session.declarations.types.fieldType(name.name, field);
+						return isDirect(field.readAccess, field.writeAccess) && supported(fieldType)
+							&& isPlainDefault(session, field.initializer, fieldType);
+					});
+				case TInstance(NominalKind.Enum, name, _):
+					var declaration = session.enumDecls.headerById(name.symbol);
+					readShape(name.name);
+					declaration.cases.length > 0 && Lambda.foreach(declaration.cases,
+						constructor -> Lambda.foreach(constructor.params, parameter -> {
+							var payload = session.representation.enumParameterType(declaration.typeParameters,
+								parameter,
+								type);
+							VoidArguments.isVoid(payload) || supported(payload);
+						}));
+				default: true;
+			};
+			visiting.remove(key);
+			return result;
+		}
+		return !VoidArguments.isVoid(type) && supported(type);
+	}
+
+	/** Whether `value`, the default of a field of `type`, is one `isWireDefaultExpression` accepts whatever its names mean. */
+	static function isPlainDefault(session:TypingSession, value:Null<compiler.syntax.Ast.AstExpression>,
+			type:CompilerType):Bool
+		return switch value {
+			case null, IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_): true;
+			case Negate(inner, _): isPlainDefault(session, inner, type);
+			case ArrayLiteral(values, _):
+				var element = switch type {
+					case TNullable(TArray(element)), TArray(element): element;
+					default: type;
+				};
+				Lambda.foreach(values, value -> isPlainDefault(session, value, element));
+			case MapLiteral([], _): true;
+			case Variable(name, _), Member(_, name, _):
+				var last = compiler.core.QualifiedName.last(name);
+				switch type {
+					case TNullable(TInstance(NominalKind.Enum, owner, _)), TInstance(NominalKind.Enum, owner, _):
+						Lambda.exists(session.enumDecls.headerById(owner.symbol).cases, entry -> entry.name == last);
+					case TNullable(TAbstract(owner, _, _)), TAbstract(owner, _, _):
+						var declaration = session.enumAbstractDecls.get(owner.name),
+							values = declaration == null ? null : declaration.values;
+						values != null && Lambda.exists(values, entry -> entry.name == last);
+					default: false;
+				}
+			default: false;
+		};
+
 	static function isMapKeyType(session:TypingSession, type:CompilerType):Bool
 		return switch TypeRelations.abstractRepresentation(type) {
 			case TString, TInt: true;
@@ -689,7 +796,7 @@ class WireCodecGenerator {
 		return Lambda.exists(alias.metadata, meta -> meta.name == "wire" || meta.name == "omitNull")
 			|| Lambda.exists(source,
 			field -> Lambda.exists(field.metadata,
-			meta -> meta.name == "id" || isRename(meta) || meta.name == "omitNull"));
+			meta -> meta.name == "id" || isRename(meta) || meta.name == "omitNull" || isConstraint(meta.name)));
 	}
 
 	function anonymousWireFields(session:TypingSession, type:CompilerType, span:SourceSpan):Array<WireField> {
@@ -757,7 +864,8 @@ class WireCodecGenerator {
 				field: field,
 				id: id,
 				wireName: wireName,
-				omitNull: isNullableType(field.type) && (typeOmitNull || fieldOmitNull)
+				omitNull: isNullableType(field.type) && (typeOmitNull || fieldOmitNull),
+				constraints: memberConstraints(metadata, field.type, owner + "." + field.name)
 			});
 		}
 		return orderFields(result, owner);
@@ -830,17 +938,11 @@ class WireCodecGenerator {
 						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 							'Wire record "$name" requires managed storage',
 							span);
-					var fields = serializableFields(session, declaration);
-					if (fields.length == 0)
-						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-							'MessagePack record "$name" must declare at least one instance field',
-							declaration.span);
-					for (wireField in fields)
+					for (wireField in serializableFields(session, declaration))
 						visit(wireField.field.type, wireField.field.span);
 				}
 			case TInstance(NominalKind.Enum, name, _):
-				var enumMetadata = session.enumDecls.getById(name.symbol).metadata,
-					tagField = validateWireMarker(enumMetadata, true);
+				var tagField = tagOf(enumStyle(session.enumDecls.getById(name.symbol)));
 				var declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
 				if (cases.length == 0)
@@ -872,7 +974,7 @@ class WireCodecGenerator {
 				}
 				switch TypeRelations.abstractRepresentation(keyType) {
 					case TInstance(NominalKind.Enum, name, _):
-						validateWireMarker(session.enumDecls.getById(name.symbol).metadata, true);
+						enumStyle(session.enumDecls.getById(name.symbol));
 						var declaration = requiredEnum(enums, name.name, span),
 							cases = wireEnumCases(declaration, span);
 						if (cases.length == 0)
@@ -951,7 +1053,8 @@ class WireCodecGenerator {
 				field: wireField,
 				id: id,
 				wireName: wireName,
-				omitNull: isNullableType(wireField.type) && (typeOmitNull || fieldOmitNull)
+				omitNull: isNullableType(wireField.type) && (typeOmitNull || fieldOmitNull),
+				constraints: memberConstraints(field.metadata, wireField.type, declaration.name + "." + field.name)
 			});
 		}
 		return orderFields(result, declaration.name);
@@ -1017,6 +1120,105 @@ class WireCodecGenerator {
 			}
 		}
 		return renamed;
+	}
+
+	/** Whether annotation `name` constrains a wire field or service parameter (`memberConstraints`). */
+	public static function isConstraint(name:String):Bool
+		return switch name {
+			case "min" | "max" | "minLength" | "maxLength" | "pattern" | "minItems" | "maxItems": true;
+			default: false;
+		};
+
+	/**
+	 * What the constraint annotations in `metadata` allow of the member `name` of `type`, in the order written. Each fits one kind
+	 * of type, which may be nullable: `@:min` and `@:max` a number, `@:minLength`, `@:maxLength` and `@:pattern` a string,
+	 * `@:minItems` and `@:maxItems` an array.
+	 */
+	public static function memberConstraints(metadata:Array<AstMetadata>, type:CompilerType,
+			name:String):Array<WireConstraint> {
+		var result:Array<WireConstraint> = [], bounds:Map<String, WireBound> = [];
+		for (annotation in metadata) {
+			if (!isConstraint(annotation.name))
+				continue;
+			var shown = "@:" + annotation.name, span = annotation.span;
+			function reject(message:String):Void
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, message, span);
+			if (Lambda.exists(metadata, other -> other != annotation && other.name == annotation.name))
+				reject('"$name" cannot declare $shown more than once');
+			var value = switch type {
+				case TNullable(element): TypeRelations.abstractRepresentation(element);
+				default: TypeRelations.abstractRepresentation(type);
+			}, argument = annotation.arguments.length == 1 ? annotation.arguments[0] : null;
+			switch annotation.name {
+				case "min", "max":
+					if (!value.match(TInt | TInt64 | TFloat))
+						reject('$shown on "$name" requires a numeric type');
+					var bound = argument == null ? null : numericBound(argument);
+					if (bound == null)
+						reject('$shown requires exactly one numeric literal argument');
+					else {
+						bounds.set(annotation.name, bound);
+						result.push({keyword: annotation.name == "min" ? "minimum" : "maximum", json: bound.text});
+					}
+				case "pattern":
+					if (!value.match(TString))
+						reject('$shown on "$name" requires a String type');
+					switch argument {
+						case StringLiteral(pattern, _): result.push({
+							keyword: "pattern",
+							json: haxe.Json.stringify(pattern)
+						});
+						default: reject('$shown requires exactly one string literal argument');
+					}
+				default:
+					var items = StringTools.endsWith(annotation.name, "Items");
+					if (items ? !value.match(TArray(_)) : !value.match(TString))
+						reject('$shown on "$name" requires ${items ? "an Array" : "a String"} type');
+					switch argument {
+						case IntegerLiteral(count, _) if (count >= 0):
+							var bound = integerBound(count);
+							bounds.set(annotation.name, bound);
+							result.push({keyword: annotation.name, json: bound.text});
+						default: reject('$shown requires exactly one non-negative integer literal argument');
+					}
+			}
+			for (suffix in ["", "Length", "Items"]) {
+				var low = bounds.get("min" + suffix), high = bounds.get("max" + suffix);
+				if (low != null && high != null && above(low, high))
+					reject('@:min$suffix(${low.text}) on "$name" is greater than @:max$suffix(${high.text})');
+			}
+		}
+		return result;
+	}
+
+	static function integerBound(value:haxe.Int64):WireBound {
+		var text = haxe.Int64.toStr(value);
+		return {text: text, integer: value, number: Std.parseFloat(text)};
+	}
+
+	/** The bound the numeric literal `value`, negated or not, writes; null for any other expression. */
+	static function numericBound(value:compiler.syntax.Ast.AstExpression, negated:Bool = false):Null<WireBound>
+		return switch value {
+			case IntegerLiteral(number, _), HexBitsLiteral(number, _):
+				var wide:haxe.Int64 = number;
+				integerBound(negated ? haxe.Int64.neg(wide) : wide);
+			case Int64Literal(number, _): integerBound(negated ? haxe.Int64.neg(number) : number);
+			case FloatLiteral(number, _):
+				var signed = negated ? -number : number;
+				// A whole number is written alike by every build of the compiler, `5` for `5.0`.
+				if (signed == Math.ffloor(signed) && Math.abs(signed) < 9007199254740992.0)
+					integerBound(haxe.Int64.fromFloat(signed));
+				else if (Math.isFinite(signed))
+					{text: haxe.Json.stringify(signed), integer: null, number: signed};
+				else
+					null;
+			case Negate(inner, _) if (!negated): numericBound(inner, true);
+			default: null;
+		};
+
+	static function above(left:WireBound, right:WireBound):Bool {
+		var low = left.integer, high = right.integer;
+		return low != null && high != null ? haxe.Int64.compare(low, high) > 0 : left.number > right.number;
 	}
 
 	static function hasOmitNull(metadata:Array<AstMetadata>):Bool {
@@ -1318,10 +1520,14 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeRawJson", printed, TVoid, span), span));
 			case TInstance(NominalKind.Enum, name, _):
 				var enumAst = session.enumDecls.get(name.name),
-					tagField = enumAst == null ? null : validateWireMarker(enumAst.metadata, true),
+					style = enumAst == null ? null : enumStyle(enumAst),
+					tagField = tagOf(style),
 					declaration = requiredEnum(enums, name.name, span),
 					cases = wireEnumCases(declaration, span);
-				if (tagField != null && format == Json) {
+				if (style == Text)
+					b.pushStmt(b.emitExpressionStmtId(writerCall1(writerId, "writeString",
+						enumKeyExpression(valueId, cases, span), TVoid, span), span));
+				else if (tagField != null && format == Json) {
 					var enumOmitNull = enumAst != null && hasOmitNull(enumAst.metadata);
 					var fallbackStmt = b.emitThrowId(stringLiteral('Unknown JSON constructor for enum "$name"', span),
 						span);
@@ -1606,8 +1812,13 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitReturnId(readerCall0(reader, "readJsonValue", type, request.span), request.span));
 			case TInstance(NominalKind.Enum, name, _):
 				var enumAst = session.enumDecls.get(name.name),
-					tagField = enumAst == null ? null : validateWireMarker(enumAst.metadata, true);
-				if (tagField != null && isPlainFormat())
+					style = enumAst == null ? null : enumStyle(enumAst),
+					tagField = tagOf(style);
+				if (style == Text)
+					emitReadEnumName(name.name, type, reader, requiredEnum(enums, name.name, request.span),
+						caseId -> b.emitReturnId(caseId, request.span), 'Unknown constructor for enum "$name"',
+						request.span);
+				else if (tagField != null && isPlainFormat())
 					emitDecodeInternallyTaggedEnum(session, classes, enums, name.name, type, reader, tagField,
 						request.span);
 				else
@@ -2090,25 +2301,30 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitAssignId(keyName,
 					decodeValueExpression(session, classes, enums, readerId, type, span), span));
 			case TInstance(NominalKind.Enum, name, _):
-				var declaration = requiredEnum(enums, name.name, span),
-					cases = wireEnumCases(declaration, span),
-					named = isPlainFormat() || cases[0].id == 0;
-				emitReadMemberKey(readerId, named, span, false);
-				var fallbackStmt = malformed('Unknown MessagePack constructor for map key enum "$name"', span);
-				for (caseIndex in 0...cases.length) {
-					var wireCase = cases[cases.length - caseIndex - 1],
-						condition = matchesMemberKey(named ? 0 : wireCase.id, wireCase.wireName, span),
-						branchStart = b.commitStmtIds([
-							b.emitAssignId(keyName, b.emitEnumConstructIds(name.name, wireCase.index, 0, 0, type, span),
-								span)
-						]),
-						elseStart = b.commitStmtIds([fallbackStmt]);
-					fallbackStmt = b.emitIfId(condition, branchStart, 1, elseStart, 1, span);
-				}
-				b.pushStmt(fallbackStmt);
+				emitReadEnumName(name.name, type, readerId, requiredEnum(enums, name.name, span),
+					caseId -> b.emitAssignId(keyName, caseId, span),
+					'Unknown MessagePack constructor for map key enum "$name"', span);
 			default:
 				b.pushStmt(b.emitAssignId(keyName, readerCall0(readerId, mapKeyMethod(type, false), type, span), span));
 		}
+	}
+
+	/** Reads the name or ID of a constructor of the nullary enum `name` and gives `use` its value; fails with `unknown` for no such one. */
+	function emitReadEnumName(name:String, type:CompilerType, readerId:TypedExprId, declaration:TypedEnum,
+			use:TypedExprId->TypedStmtId, unknown:String, span:SourceSpan):Void {
+		var cases = wireEnumCases(declaration, span), named = isPlainFormat() || cases[0].id == 0;
+		emitReadMemberKey(readerId, named, span, false);
+		var fallbackStmt = malformed(unknown, span);
+		for (caseIndex in 0...cases.length) {
+			var wireCase = cases[cases.length - caseIndex - 1],
+				condition = matchesMemberKey(named ? 0 : wireCase.id, wireCase.wireName, span),
+				branchStart = b.commitStmtIds([
+					use(b.emitEnumConstructIds(name, wireCase.index, 0, 0, type, span))
+				]),
+				elseStart = b.commitStmtIds([fallbackStmt]);
+			fallbackStmt = b.emitIfId(condition, branchStart, 1, elseStart, 1, span);
+		}
+		b.pushStmt(fallbackStmt);
 	}
 
 	function recordHeader(writing:Bool, named:Bool):String {
@@ -2214,30 +2430,61 @@ class WireCodecGenerator {
 	static function nominalKey(name:String):String
 		return StringTools.replace(StringTools.replace(name, "_", "_u"), ".", "_d");
 
-	static function validateWireMarker(annotations:Array<AstMetadata>, allowTag:Bool = false):Null<String> {
-		var tagField:Null<String> = null;
+	/** How `@:wire(...)` on the enum `declaration` has it written, or null for an object that names the constructor. */
+	static function enumStyle(declaration:AstEnum):Null<WireEnumStyle> {
+		var style = validateWireMarker(declaration.metadata, true);
+		if (style == Text)
+			for (constructor in declaration.cases) {
+				if (constructor.params.length != 0)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:wire(string) on enum "${declaration.name}" requires all constructors to have no parameters',
+						constructor.span);
+				if (Lambda.exists(constructor.metadata, metadata -> metadata.name == "id"))
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:wire(string) on enum "${declaration.name}" writes names, so its constructors cannot have @:id',
+						constructor.span);
+			}
+		return style;
+	}
+
+	/** The tag field of an enum written as `style`; null for one without. */
+	static function tagOf(style:Null<WireEnumStyle>):Null<String>
+		return switch style {
+			case Tagged(field): field;
+			default: null;
+		};
+
+	/** Checks the `@:wire` annotations of a type; an enum (`isEnum`) may say how it is written. */
+	static function validateWireMarker(annotations:Array<AstMetadata>, isEnum:Bool = false):Null<WireEnumStyle> {
+		var style:Null<WireEnumStyle> = null;
 		for (metadata in annotations)
 			if (metadata.name == "wire") {
 				if (metadata.arguments.length == 0)
 					continue;
-				if (!allowTag || metadata.arguments.length != 1)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						allowTag ? '@:wire on an enum accepts only tag = "field"' : '@:wire does not accept arguments',
+				if (!isEnum)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:wire does not accept arguments',
 						metadata.span);
-				var parsedTag:Null<String> = switch metadata.arguments[0] {
-					case AssignmentValue(Assignment("tag", StringLiteral(value, _), _), _): value;
-					case NamedArgument("tag", StringLiteral(value, _), _): value;
+				if (metadata.arguments.length != 1)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:wire on an enum accepts only one of tag = "field" and string', metadata.span);
+				var parsed:Null<WireEnumStyle> = switch metadata.arguments[0] {
+					case AssignmentValue(Assignment("tag", StringLiteral(value, _), _), _),
+						NamedArgument("tag", StringLiteral(value, _), _) if (value.length > 0): Tagged(value);
+					case Variable("string", _): Text;
 					default: null;
 				};
-				if (parsedTag == null || parsedTag.length == 0)
+				if (parsed == null)
 					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'@:wire on an enum accepts only tag = "nonEmptyFieldName"', metadata.span);
-				if (tagField != null)
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-						'@:wire(tag = ...) cannot be declared more than once', metadata.span);
-				tagField = parsedTag;
+						'@:wire on an enum accepts only tag = "nonEmptyFieldName" or string', metadata.span);
+				if (style != null)
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, switch [style, parsed] {
+						case [Text, Text]: '@:wire(string) cannot be declared more than once';
+						case [Tagged(_), Tagged(_)]: '@:wire(tag = ...) cannot be declared more than once';
+						default: '@:wire(string) cannot be combined with @:wire(tag = ...)';
+					}, metadata.span);
+				style = parsed;
 			}
-		return tagField;
+		return style;
 	}
 
 	static function isNullaryWireEnum(session:TypingSession, name:String):Bool {
@@ -2269,7 +2516,10 @@ class WireCodecGenerator {
 	}
 
 	function hasDirectStorage(field:TypedField):Bool
-		return switch [field.readAccess, field.writeAccess] {
+		return isDirect(field.readAccess, field.writeAccess);
+
+	static function isDirect(read:Null<AstFieldAccess>, write:Null<AstFieldAccess>):Bool
+		return switch [read, write] {
 			case [GetAccess, _], [_, SetAccess], [NeverAccess, _], [_, NeverAccess]: false;
 			default: true;
 		};

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Code the compiler generates calls `internal` declarations of the standard library, also in the sources of a manifest package,
-# whose own code may not (E1031): ServiceDispatch.of, RpcConnection.serve and of, JsonSchema.of, Json.encode and Json.decode.
+# whose own code may not (E1031): ServiceDispatch.of and ofAsync, RpcConnection.serve and of, JsonSchema.of, Json.encode and Json.decode.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -158,7 +158,7 @@ function invoke(methods:Array<ServiceMethodInfo>, name:String, input:String):Str
 		if (method.name == name)
 			return switch method.invokeJson(Json.parse(input).unwrap()) {
 				case Ok(value): value.toString();
-				case Err(message): 'error: $message';
+				case Err(error): 'error: ${error.describe()}';
 			}
 	return "no method";
 }
@@ -173,6 +173,12 @@ function main():Void {
 		println(invoke(methods, "clear", '{}'));
 	}
 	println(demo.commands.Rooms.roundTrip(ResizeRoom("hall", Size(3, 4), null)));
+
+	for (method in ServiceDispatch.ofAsync<Oracle>(Echo()))
+		method.invokeJson(Json.parse('{"text":"well"}').unwrap()).onComplete(outcome -> println(switch outcome {
+			case Success(Ok(value)): value.toString();
+			case _: "failed";
+		}));
 
 	final time = ManualTime();
 	final pair = MemoryTransport.pair(4096, 16);
@@ -201,7 +207,7 @@ error: Missing required argument "width"
 error: no room attic
 2
 null'
-diff -u <(printf '%s\n%s\nhall 3 described\nasked\npondered\n' "$dispatched" "$dispatched") "$work/out.txt"
+diff -u <(printf '%s\n%s\nhall 3 described\n{"text":"well!"}\n{"text":"well?"}\nasked\npondered\n' "$dispatched" "$dispatched") "$work/out.txt"
 
 # What the package writes itself still may not name them, next to a generated call or as one's argument.
 expect_internal() {

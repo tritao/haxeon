@@ -178,9 +178,10 @@ class BuiltinFunctionCalls {
 		switch name {
 			case StdlibNames.JSON_SCHEMA_OF, StdlibNames.JSON_SCHEMA_TO_JSON:
 				return typeJsonSchemaId(name, method, arguments, span);
-			case StdlibNames.SERVICE_DISPATCH_OF:
+			case StdlibNames.SERVICE_DISPATCH_OF, StdlibNames.SERVICE_DISPATCH_OF_ASYNC:
 				var service = writtenTypeArgument(method, span),
-					dispatchId = RpcServiceTyping.typeDispatchId(session, bodyTyper, service, arguments, span, scope);
+					dispatchId = RpcServiceTyping.typeDispatchId(session, bodyTyper, service, arguments, span, scope,
+						name == StdlibNames.SERVICE_DISPATCH_OF_ASYNC);
 				bodyTyper.activeBuilder.attachExprExtra(dispatchId, -1, null, name);
 				return dispatchId;
 			default:
@@ -360,7 +361,7 @@ class BuiltinFunctionCalls {
 			expectedType:Null<CompilerType> = null):TypedExprId {
 		if (name == StdlibNames.JSON_ENCODE || name == StdlibNames.JSON_DECODE || name == StdlibNames.TOML_DECODE
 			|| name == StdlibNames.JSON_SCHEMA_OF || name == StdlibNames.JSON_SCHEMA_TO_JSON
-			|| name == StdlibNames.SERVICE_DISPATCH_OF) {
+			|| name == StdlibNames.SERVICE_DISPATCH_OF || name == StdlibNames.SERVICE_DISPATCH_OF_ASYNC) {
 			var method = session.signatureOf(name);
 			if (method != null) {
 				var generatedId = typeWireCallId(name, method, arguments, span, scope, expectedType);

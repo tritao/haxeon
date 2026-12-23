@@ -471,6 +471,9 @@ rpc-lifecycle	42
 rpc-service	42
 json-schema	42
 service-dispatch	42
+service-dispatch-async	42
+service-dispatch-constraints	42
+wire-string-enum	42
 rpc-service-result	42
 rpc-service-pinned	42
 rpc-wire-method	42

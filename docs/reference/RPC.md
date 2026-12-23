@@ -102,20 +102,48 @@ interface Files {
 	function count(path:String, skipEmpty:Bool = false):Result<Int, String>;
 }
 
-function call(files:Files, name:String, input:JsonValue):Result<JsonValue, String> {
+function call(files:Files, name:String, input:JsonValue):Result<JsonValue, DispatchError> {
 	for (method in ServiceDispatch.of<Files>(files))
 		if (method.name == name)
 			return method.invokeJson(input);
-	return Err('No method "$name"');
+	return Err(InvalidArgs('No method "$name"'));
 }
 ```
 
 Each `ServiceMethodInfo` has the method's `name`, `doc`, `readOnly` (`@:readOnly`; `@:mutating` states the default),
-`inputSchema`, `outputSchema` and `invokeJson`. The input is always a JSON object: the fields of the one parameter when that
-is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. `invokeJson` answers
-`Err` without calling the method when an argument is missing or malformed, and with the text of the method's own `Err`; an
-exception passes through. Unlike the methods of an `RpcConnection`, these take any number of parameters, and cannot return a
-`Future`.
+`inputSchema`, `outputSchema`, `errorSchema` and `invokeJson`. The input is always a JSON object: the fields of the one parameter when that
+is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. Unlike the methods of
+an `RpcConnection`, these take any number of parameters.
+
+The `Err` of `invokeJson` is a `DispatchError`, whose text `describe()` gives; an exception the method throws passes through:
+
+- `InvalidArgs(message)`: an argument is missing, malformed or outside its limits. The method was not called.
+- `HandlerError(message, data)`: the method returned `Err(error)`. `message` is the error's text and `data` its JSON, which
+  `errorSchema` describes. `data` and `errorSchema` are null for an error type `Json.encode` does not take, such as an exception or a class that
+  holds a function, or one with a field default that is an expression rather than a literal or a constructor.
+
+### Limits on arguments
+
+Annotations on a parameter, or on a field of a record an argument holds, limit its value. They are in the schemas, those of
+`JsonSchema` included ([JSON Schema](JSON.md#json-schema)), and a call with arguments outside them is refused as
+`InvalidArgs` before it reaches the method:
+
+```haxe
+interface Search {
+	function find(@:minLength(1) words:String, @:min(1) @:max(100) limit:Int = 20):Array<String>;
+}
+```
+
+A `@:pattern` is matched by `std.regex` on every target, anywhere in the text unless it has `^` and `$`. `ServiceDispatch.of`
+throws for one that engine does not take, such as one with lookahead.
+
+### Methods that return a Future
+
+`of` answers each call at once, and a method that returns a `Future` is a compile error there. `ServiceDispatch.ofAsync<Service>`
+takes such methods beside the others and gives `AsyncServiceMethodInfo`, whose `invokeJson` returns a
+`Future<Result<JsonValue, DispatchError>>`. The schemas are those of what the future settles with. The answer to refused
+arguments, and that of a method that returns no `Future`, has settled when `invokeJson` returns. Otherwise it settles with
+the method's future, as `Cancelled` or `Stopped` too, and `cancel()` cancels that future.
 
 ## Handshake and reconnect
 

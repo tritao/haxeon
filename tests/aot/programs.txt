@@ -502,6 +502,8 @@ scalar-closure-nested-callback
 sccp-constant-propagation
 scoped-cleanup
 service-dispatch
+service-dispatch-async
+service-dispatch-constraints
 sha256
 short-circuit
 single-argument-lambda
@@ -712,3 +714,4 @@ span-get
 span-methods
 scoped-spans
 interface-view-allocations
+wire-string-enum
