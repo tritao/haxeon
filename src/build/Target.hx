@@ -44,6 +44,17 @@ class Target {
 		this.abi = abi;
 	}
 
+	/** What `uname -m` prints, without starting it; null where the system has no such file. */
+	static function linuxArch():Null<String> {
+		try {
+			var input = sys.io.File.read("/proc/sys/kernel/arch"), name = StringTools.trim(input.readAll().toString());
+			input.close();
+			return name == "" ? null : name;
+		} catch (_:haxe.Exception) {
+			return null;
+		}
+	}
+
 	public static function detectHost():Target {
 		if (cachedHostTarget != null)
 			return cachedHostTarget;
@@ -60,9 +71,12 @@ class Target {
 		if (archName == null || archName == "")
 			archName = Sys.getEnv("MACHTYPE");
 		if ((archName == null || archName == "") && system != "Windows") {
-			var machine = ProcessRunner.capture("uname", ["-m"]);
-			if (machine.status == 0)
-				archName = StringTools.trim(machine.output);
+			archName = linuxArch();
+			if (archName == null) {
+				var machine = ProcessRunner.capture("uname", ["-m"]);
+				if (machine.status == 0)
+					archName = StringTools.trim(machine.output);
+			}
 		}
 		if (archName == null || archName == "")
 			archName = "unknown";

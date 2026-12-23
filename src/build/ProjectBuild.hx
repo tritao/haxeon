@@ -164,7 +164,7 @@ class ProjectBuild {
 				live: options.live,
 				session: session,
 				// Android packages build their own trees, publishing into jniLibs, as Gradle packages them.
-				nativeCache: buildTarget.isAndroid() ? null : NativeCache.root(home, environment),
+				nativeCache: buildTarget.isAndroid() ? null : () -> NativeCache.root(home, environment),
 				developmentMetadata: options.developmentMetadata,
 				baseline: options.baseline,
 				// `--timings` asks for the compiler's reports too: the scripts that measure builds read them.

@@ -251,6 +251,15 @@ class BuildSystemMain {
 		expect(unitArgs.indexOf('--package-root=acme.ui=${libPkg.sourceRoots[1]}') < 0,
 			"unitAction must not emit --package-root for unscopedSourceRoots");
 
+		// A project without a CMake package is planned without looking for CMake's trees, which starts CMake.
+		PlanLowerer.lower(BuildPlanner.project(project, BuildIntent.Build, env.target, NativeArtifactDemand.Shared),
+			new LoweringContext(env, {
+				project: project,
+				output: layout.hashLinkModulePath("main"),
+				compilerHome: sdk(),
+				nativeCache: () -> throw new haxe.Exception("asked for the native cache")
+			}));
+
 		// 5. LintCommand resolves imports across rootPackage (both own and path dependency).
 		var widgetPath = Path.join([lib, "src/Widget.hx"]),
 			appMainPath = Path.join([app, "src/Main.hx"]),
@@ -2076,7 +2085,7 @@ class BuildSystemMain {
 				project: project,
 				output: layout.hashLinkModulePath("main"),
 				compilerHome: sdk(),
-				nativeCache: Path.join([root, "cache"])
+				nativeCache: () -> Path.join([root, "cache"])
 			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared);
 		function prune():Array<ExecutionAction>
@@ -2176,7 +2185,7 @@ class BuildSystemMain {
 				project: project,
 				output: new TargetLayout(environment).hashLinkModulePath("main"),
 				compilerHome: sdk(),
-				nativeCache: Path.join([root, "cache"])
+				nativeCache: () -> Path.join([root, "cache"])
 			}),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target, NativeArtifactDemand.Shared),
 			execution = PlanLowerer.lower(plan, context);

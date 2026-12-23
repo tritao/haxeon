@@ -138,7 +138,8 @@ class Parallel {
 
 	/**
 	 * Logical processors of this machine, or `null` when unavailable: reads `NUMBER_OF_PROCESSORS` on Windows (and
-	 * anywhere it is set), otherwise runs `sysctl -n hw.logicalcpu` on macOS or `nproc` on Linux.
+	 * anywhere it is set), then what Linux lets this process run on, and otherwise runs `sysctl -n hw.logicalcpu` on macOS
+	 * or `nproc` elsewhere.
 	 */
 	public static function logicalProcessors():Null<Int> {
 		var envCount = parsePositiveInt(Sys.getEnv("NUMBER_OF_PROCESSORS"));
@@ -146,6 +147,9 @@ class Parallel {
 			return envCount;
 		if (Sys.systemName() == "Windows")
 			return null;
+		var allowed = allowedProcessors();
+		if (allowed != null)
+			return allowed;
 		var process:Null<sys.io.Process> = null;
 		try {
 			process = new sys.io.Process(Sys.systemName() == "Mac" ? "sysctl" : "nproc",
@@ -163,6 +167,32 @@ class Parallel {
 				catch (_:haxe.Exception) {}
 		}
 		return null;
+	}
+
+	/** The number of processors Linux lets this process run on, as `nproc` counts them, or `null` on another system. */
+	static function allowedProcessors():Null<Int> {
+		try {
+			var input = sys.io.File.read("/proc/self/status"), status = input.readAll().toString();
+			input.close();
+			var list = ~/^Cpus_allowed_list:[ \t]*([0-9,-]+)$/m;
+			return list.match(status) ? countProcessorList(list.matched(1)) : null;
+		} catch (_:haxe.Exception) {
+			return null;
+		}
+	}
+
+	/** The number of processors a Linux list such as `0-3,8` names, or `null` when it is not one. */
+	public static function countProcessorList(list:String):Null<Int> {
+		var count = 0;
+		for (range in list.split(",")) {
+			var ends = range.split("-"),
+				first = Std.parseInt(ends[0]),
+				last = Std.parseInt(ends[ends.length - 1]);
+			if (ends.length > 2 || first == null || last == null || last < first)
+				return null;
+			count += last - first + 1;
+		}
+		return count;
 	}
 
 	/** Parses a strictly decimal positive integer (rejecting trailing junk or overflow), or `null`. */

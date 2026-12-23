@@ -24,14 +24,19 @@ class ToolchainInfo {
 	public final staticLibrarySuffix:String;
 	public final sharedLibrarySuffix:String;
 
-	/** Whether the C compiler is Clang rather than GCC; they take different flags to instrument functions. */
-	public final clang:Bool;
+	/**
+	 * Whether the C compiler is Clang rather than GCC; they take different flags to instrument functions. Where the target does
+	 * not tell, the compiler is asked when this is first read, as only an instrumented build needs to know.
+	 */
+	public var clang(get, never):Bool;
+
+	var knownClang:Null<Bool>;
 
 	public function new(cCompiler:String, cxxCompiler:String, archiver:String, objectSuffix:String,
 			staticLibrarySuffix:String, sharedLibrarySuffix:String,
 			?linker:String, ?targetTriple:String, ?sysroot:String, ?compileFlags:Array<String>,
-			?linkFlags:Array<String>, clang:Bool = false) {
-		this.clang = clang;
+			?linkFlags:Array<String>, ?clang:Bool) {
+		this.knownClang = clang;
 		this.cCompiler = cCompiler;
 		this.cxxCompiler = cxxCompiler;
 		this.linker = linker == null ? cxxCompiler : linker;
@@ -43,6 +48,13 @@ class ToolchainInfo {
 		this.objectSuffix = objectSuffix;
 		this.staticLibrarySuffix = staticLibrarySuffix;
 		this.sharedLibrarySuffix = sharedLibrarySuffix;
+	}
+
+	function get_clang():Bool {
+		var known = knownClang;
+		if (known == null)
+			knownClang = known = isClang(cCompiler);
+		return known;
 	}
 
 	public static function detect(target:Target):ToolchainInfo {
@@ -63,8 +75,7 @@ class ToolchainInfo {
 				if (target.arch == TargetArch.Arm64) new ToolchainInfo("aarch64-linux-gnu-gcc", "aarch64-linux-gnu-g++",
 					"aarch64-linux-gnu-ar", ".o", ".a",
 					".so", "aarch64-linux-gnu-g++", "aarch64-linux-gnu");
-				else new ToolchainInfo("cc", "c++", "ar", ".o", ".a", ".so", null, null, null, null,
-					null, isClang("cc"));
+				else new ToolchainInfo("cc", "c++", "ar", ".o", ".a", ".so");
 			case Android:
 				androidToolchain(target);
 			case Wasm:

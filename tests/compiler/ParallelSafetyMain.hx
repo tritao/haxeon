@@ -212,10 +212,15 @@ class ParallelSafetyMain {
 	}
 
 	static function checkDefaultThreadScaling():Void {
-		function expectThreads(actual:Int, expected:Int, label:String):Void
+		function expectThreads(actual:Null<Int>, expected:Int, label:String):Void
 			if (actual != expected)
 				throw 'Parallel thread scaling "$label": expected $expected, got $actual';
 
+		expectThreads(compiler.core.Parallel.countProcessorList("0-15"), 16, "a range of processors");
+		expectThreads(compiler.core.Parallel.countProcessorList("0,2-3,8"), 4, "a list of processors");
+		if (compiler.core.Parallel.countProcessorList("0-3-5") != null
+			|| compiler.core.Parallel.countProcessorList("") != null)
+			throw "a malformed processor list counts none";
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(null), 4, "null");
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(-4), 4, "negative");
 		expectThreads(compiler.core.Parallel.computeDefaultThreads(0), 4, "zero");

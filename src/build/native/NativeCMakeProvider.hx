@@ -486,7 +486,7 @@ class NativeCMakeProvider {
 	 */
 	public static function pruneAction(context:LoweringContext, kept:Map<String, Bool>,
 			actions:Array<ExecutionAction>):Null<ExecutionAction> {
-		if (context.sharedNative || context.nativeCache == null)
+		if (context.sharedNative)
 			return null;
 		var root = Path.directory(context.layout.packageRoot("package"));
 		if (root.indexOf(";") >= 0 || !sys.FileSystem.exists(root) || !sys.FileSystem.isDirectory(root))
@@ -503,7 +503,7 @@ class NativeCMakeProvider {
 			else if (!publishing.exists(publishAction(name, context).key()))
 				unpublished.push(directory);
 		}
-		if (stale.length == 0 && unpublished.length == 0)
+		if ((stale.length == 0 && unpublished.length == 0) || context.nativeCache == null)
 			return null;
 		stale.sort(Reflect.compare);
 		unpublished.sort(Reflect.compare);

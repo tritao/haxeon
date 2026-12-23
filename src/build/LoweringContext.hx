@@ -40,7 +40,7 @@ typedef LoweringOptions = {
 	final ?sharedCMakeDependencies:Map<String, Array<CMakeTree>>;
 	final ?live:Bool;
 	final ?session:BuildSession;
-	final ?nativeCache:String;
+	final ?nativeCache:() -> Null<String>;
 	final ?developmentMetadata:Bool;
 	final ?baseline:String;
 	final ?reportStyle:compiler.driver.ReportStyle;
@@ -100,8 +100,14 @@ class LoweringContext {
 	 */
 	public final sharedCMakeDependencies:Null<Map<String, Array<CMakeTree>>>;
 
-	/** Directory of the CMake trees that project builds share (NativeCache), or null when each project builds its own. */
-	public final nativeCache:Null<String>;
+	/**
+	 * Directory of the CMake trees that project builds share (NativeCache), or null when each project builds its own. It is
+	 * found when a CMake package first asks: finding it runs CMake, which a project without such a package need not have.
+	 */
+	public var nativeCache(get, never):Null<String>;
+
+	var findNativeCache:Null<() -> Null<String>>;
+	var foundNativeCache:Null<String> = null;
 
 	/**
 	 * Build for a live session (`haxeon run --watch` of an app the live host runs, `build --compiler-only --patchable`): the
@@ -168,7 +174,7 @@ class LoweringContext {
 		this.sharedCMakeDependencies = given.sharedCMakeDependencies;
 		this.live = given.live == true;
 		this.session = given.session;
-		this.nativeCache = given.nativeCache;
+		this.findNativeCache = given.nativeCache;
 		this.developmentMetadata = given.developmentMetadata != false;
 		this.baseline = given.baseline;
 		this.reportStyle = given.reportStyle == null ? compiler.driver.ReportStyle.DEFAULT : given.reportStyle;
@@ -183,4 +189,13 @@ class LoweringContext {
 		this.wasmMemoryStats = given.wasmMemoryStats == true;
 		this.wasmGcAllocationCount = given.wasmGcAllocationCount == true;
 	}
+	function get_nativeCache():Null<String> {
+		var find = findNativeCache;
+		if (find != null) {
+			findNativeCache = null;
+			foundNativeCache = find();
+		}
+		return foundNativeCache;
+	}
+
 }

@@ -172,8 +172,8 @@ class CliBuildOptions {
 	}
 
 	/**
-	 * Logical processors of this machine, or null when they cannot be found out: NUMBER_OF_PROCESSORS on Windows (and wherever
-	 * it is set), otherwise `nproc`, or `sysctl` on macOS. Only called when `--jobs` is not given, as it may start a process.
+	 * Logical processors of this machine, or null when they cannot be found out. Only called when `--jobs` is not given, as it
+	 * may start a process.
 	 */
 	static function logicalProcessors():Null<Int>
 		return compiler.core.Parallel.logicalProcessors();
