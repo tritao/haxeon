@@ -6,8 +6,8 @@ import sys.io.File;
 
 /**
  * `haxeon lint --only manifest-policy --workspace FILE` flags explicit manifest downgrades/opt-outs
- * (`forbidNullSafetyDowngrade`, `forbidWarningsAsErrorsOptOut`, `forbidScopeSourceRootsFalse`) while leaving clean
- * manifests that omit defaults untouched, respecting `[lint].exclude` and package/path allowlists.
+ * (the policies of `[lint.deny]`, or their older camelCase keys) while leaving clean manifests that omit defaults untouched,
+ * respecting `[lint].exclude` and package/path allowlists.
  */
 class LintManifestPolicyMain {
 	static function main():Void {
@@ -96,40 +96,53 @@ class LintManifestPolicyMain {
 		if (offFindings.length != 0)
 			throw 'Expected 0 findings when policies are unset, got:\n${offFindings.join("\n")}';
 
-		// Enable all three downgrade/opt-out policies with allowlists and exclude.
-		write(base, "test.workspace.toml", [
-			'version = 1',
-			'',
-			'[defaults]',
-			'warningsAsErrors = true',
-			'',
-			'[lint]',
-			'exclude = ["ignored"]',
+		// All three downgrade/opt-out policies with allowlists and exclude, by the older keys and by the tables.
+		var legacy = [
 			'forbidNullSafetyDowngrade = true',
 			'allowNullSafetyDowngrade = ["app", "legacy"]',
 			'forbidWarningsAsErrorsOptOut = true',
 			'allowWarningsAsErrorsOptOut = ["app"]',
 			'forbidScopeSourceRootsFalse = true',
-			'allowScopeSourceRootsFalse = ["app"]',
-			'',
-			'[[projects]]',
-			'path = "clean/haxeon.toml"',
-			'name = "clean"',
-			''
-		].join("\n"));
-
-		var findings = ManifestPolicyLint.check(wsPath);
-		if (findings.length != 4)
-			throw 'Expected 4 manifest-policy findings, got ${findings.length}:\n${findings.join("\n")}';
-		var joined = findings.join("\n");
-		for (expected in [
-			"app_tools/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors",
-			"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"warn\"",
-			"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
-			"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
-		])
-			if (joined.indexOf(expected) < 0)
-				throw 'Expected finding containing "$expected", got:\n$joined';
+			'allowScopeSourceRootsFalse = ["app"]'
+		],
+			tables = [
+				'[lint.deny]',
+				'null-safety-downgrade = true',
+				'warnings-as-errors-opt-out = true',
+				'unscoped-source-roots = true',
+				'[lint.allow]',
+				'null-safety-downgrade = ["app", "legacy"]',
+				'warnings-as-errors-opt-out = ["app/haxeon.toml"]',
+				'unscoped-source-roots = ["app"]'
+			];
+		for (policies in [legacy, tables]) {
+			write(base, "test.workspace.toml", [
+				'version = 1',
+				'',
+				'[defaults]',
+				'warningsAsErrors = true',
+				'',
+				'[lint]',
+				'exclude = ["ignored"]'
+			].concat(policies).concat([
+				'',
+				'[[projects]]',
+				'path = "clean/haxeon.toml"',
+				'name = "clean"',
+				''
+			]).join("\n"));
+			var findings = ManifestPolicyLint.check(wsPath), joined = findings.join("\n");
+			if (findings.length != 4)
+				throw 'Expected 4 manifest-policy findings, got ${findings.length}:\n$joined';
+			for (expected in [
+				"app_tools/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors",
+				"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"warn\"",
+				"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
+				"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
+			])
+				if (joined.indexOf(expected) < 0)
+					throw 'Expected finding containing "$expected", got:\n$joined';
+		}
 
 		// CLI invocation returns 1 on violations and accepts combined workspace rules.
 		var status = LintCommand.run(["--only", "manifest-policy,no-compat", "--workspace", wsPath]);
@@ -145,6 +158,7 @@ class LintManifestPolicyMain {
 			throw 'Expected status 0 with permissive --layering policy, got $cleanStatus';
 
 		checkUniformity(Path.join([base, "uniform"]));
+		checkTables(Path.join([base, "tables"]));
 
 		removeTree(base);
 		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
@@ -250,6 +264,100 @@ class LintManifestPolicyMain {
 			error = caught.message;
 		if (error.indexOf('"requireRootPackage" must be a boolean') < 0)
 			throw 'Expected a flag that is no boolean to be refused, got "$error"';
+	}
+
+	/** `lint-disable`, a downgrade from `strict-threaded`, and what `[lint.deny]` and `[lint.allow]` refuse. */
+	static function checkTables(base:String):Void {
+		var path = Path.join([base, "test.workspace.toml"]);
+		function check(lint:String):Array<String> {
+			write(base, "test.workspace.toml",
+				'version = 1\n[defaults]\nnullSafety = "strict-threaded"\n$lint\n[[projects]]\npath = "clean/haxeon.toml"\n');
+			return ManifestPolicyLint.check(path);
+		}
+		function expect(lint:String, expected:Array<String>):Void {
+			var found = check(lint),
+				full = [for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line]))];
+			if (found.join("\n") != full.join("\n"))
+				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
+		}
+		function refuse(lint:String, messages:Array<String>):Void {
+			var error = "";
+			try
+				check(lint)
+			catch (caught:haxe.Exception)
+				error = caught.message;
+			for (message in messages)
+				if (error.indexOf(message) < 0)
+					throw 'manifest-policy with $lint: expected an error saying "$message", got "$error"';
+		}
+		write(base, "clean/haxeon.toml",
+			'version = 1\n[package]\nname = "clean"\n[lint]\nenable = ["no-untyped"]\ndisable = ["no-dynamic"]\n');
+		write(base, "direct/haxeon.toml",
+			'version = 1\n[package]\nname = "direct-pkg"\n[lint]\ndisable = [\n\t"no-dynamic",\n\t"no-untyped",\n]\n');
+		write(base, "group/haxeon.toml",
+			'version = 1\nnullSafety = "strict"\n[package]\nname = "group"\n[lint]\ndisable = ["style"]\n');
+
+		var direct = 'direct/haxeon.toml:7: manifest disables lint "no-untyped", which the workspace forbids',
+			group =
+				'group/haxeon.toml:6: manifest disables lint "style" (which holds redundant-new), which the workspace forbids',
+			deny = '[lint.deny]\nlint-disable = ["no-untyped", "redundant-new"]\n';
+		expect(deny, [direct, group]);
+		expect(deny + '[lint.allow]\nlint-disable = ["direct-pkg"]', [group]);
+		expect(deny + '[lint.allow]\nlint-disable = ["direct/haxeon.toml", "group/"]', []);
+		expect('[lint.deny]\nlint-disable = []', []);
+		var downgrade = 'group/haxeon.toml:2: manifest explicitly downgrades nullSafety to "strict"';
+		expect('[lint.deny]\nnull-safety-downgrade = true', [downgrade]);
+		expect('[lint.deny]\nnull-safety-downgrade = false', []);
+		// One policy by its older key and another by the tables is no conflict.
+		expect('[lint]\nforbidNullSafetyDowngrade = true\n$deny', [direct, downgrade, group]);
+
+		var known =
+			"(known: compat, lint-disable, split-packages, null-safety-downgrade, warnings-as-errors-opt-out, unscoped-source-roots)";
+		refuse('[lint.deny]\nunscopedSourceRoots = true', [
+			'[lint.deny] has unknown policy "unscopedSourceRoots"',
+			known
+		]);
+		refuse('[lint.allow]\nlayering = ["a"]', ['[lint.allow] has unknown policy "layering"', known]);
+		refuse('[lint]\ndeny = true', ['"lint.deny" must be an object']);
+		for (policy in [
+			"split-packages",
+			"null-safety-downgrade",
+			"warnings-as-errors-opt-out",
+			"unscoped-source-roots"
+		])
+			refuse('[lint.deny]\n$policy = "yes"', ['[lint.deny] "$policy" must be a boolean']);
+		for (policy in ["compat", "lint-disable"]) {
+			refuse('[lint.deny]\n$policy = true', ['[lint.deny] "$policy" must be an array of strings']);
+			refuse('[lint.deny]\n$policy = [""]', ['[lint.deny] "$policy" must contain only non-empty strings']);
+		}
+		refuse('[lint.deny]\nlint-disable = ["no-such-rule"]', ['names unknown lint rule or group "no-such-rule"']);
+		for (policy in [
+			"compat",
+			"split-packages",
+			"null-safety-downgrade",
+			"warnings-as-errors-opt-out",
+			"unscoped-source-roots",
+			"lint-disable"
+		])
+			refuse('[lint.allow]\n$policy = true', ['[lint.allow] "$policy" must be an array of strings']);
+
+		// The older key and the table conflict whichever half of the policy each gives.
+		for (conflict in [
+			{key: "forbidCompat", value: '["haxe"]', policy: "compat", denied: '["haxe"]'},
+			{key: "allowSplitPackages", value: "[]", policy: "split-packages", denied: "true"},
+			{key: "forbidNullSafetyDowngrade", value: "true", policy: "null-safety-downgrade", denied: "true"},
+			{key: "allowNullSafetyDowngrade", value: "[]", policy: "null-safety-downgrade", denied: "true"},
+			{key: "forbidWarningsAsErrorsOptOut", value: "true", policy: "warnings-as-errors-opt-out", denied: "true"},
+			{key: "allowWarningsAsErrorsOptOut", value: "[]", policy: "warnings-as-errors-opt-out", denied: "true"},
+			{key: "forbidScopeSourceRootsFalse", value: "true", policy: "unscoped-source-roots", denied: "true"},
+			{key: "allowScopeSourceRootsFalse", value: "[]", policy: "unscoped-source-roots", denied: "true"}
+		]) {
+			var older = '[lint]\n${conflict.key} = ${conflict.value}\n';
+			refuse('$older[lint.deny]\n${conflict.policy} = ${conflict.denied}',
+				['sets the policy "${conflict.policy}" both in [lint.deny] and by the older key "${conflict.key}"']);
+			refuse('$older[lint.allow]\n${conflict.policy} = ["clean"]',
+				['sets the policy "${conflict.policy}" both in [lint.allow] and by the older key "${conflict.key}"']);
+		}
 	}
 
 	static function write(base:String, path:String, content:String):Void {

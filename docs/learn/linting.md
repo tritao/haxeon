@@ -115,8 +115,9 @@ missing quantity
   `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
   body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers
   are not flagged.
-- **`manifest-policy`** (`--only manifest-policy --workspace FILE [--layering FILE]`): flags explicit downgrades or
-  opt-outs across discovered `haxeon*.toml` manifests without requiring clean manifests to repeat defaults:
+- **`no-compat`**, **`split-packages`** and **`manifest-policy`** (`--only RULE --workspace FILE [--layering FILE]`): check
+  the manifests and packages of a workspace against the policies in its `[lint]` section. `[lint.deny]` says what is
+  forbidden, and `[lint.allow]` which packages may do it all the same:
 
   ```toml
   [defaults]
@@ -125,25 +126,48 @@ missing quantity
 
   [lint]
   exclude = ["third_party", "vendor"]
-  forbidNullSafetyDowngrade = true
-  allowNullSafetyDowngrade = ["legacy-pkg"]
-  forbidWarningsAsErrorsOptOut = true
-  allowWarningsAsErrorsOptOut = ["app"]
-  forbidScopeSourceRootsFalse = true
-  allowScopeSourceRootsFalse = ["ported-lib"]
   requireRootPackage = true
   allowMissingRootPackage = ["app"]
   forbidCrossPackageSourceRoots = true
   forbidRedundantDefaults = true
+
+  [lint.deny]
+  compat = ["haxe"]
+  split-packages = true
+  null-safety-downgrade = true
+  warnings-as-errors-opt-out = true
+  unscoped-source-roots = true
+  lint-disable = ["no-untyped"]
+
+  # Optional: leave it out when there are no exceptions.
+  [lint.allow]
+  null-safety-downgrade = ["legacy-pkg"]
+  warnings-as-errors-opt-out = ["app"]
+  unscoped-source-roots = ["ported-lib"]
   ```
 
-  The last three keep packages uniform: a library declares its `rootPackage`, no manifest takes `sourceRoots` from outside
-  its own directory, and none repeats a value it inherits.
+  | `[lint.deny]` | Value | Forbids | Checked by |
+  |---|---|---|---|
+  | `compat` | list | These entries in a manifest's `compat`; `["haxe"]` when left out. | `no-compat` |
+  | `split-packages` | boolean | A Haxe package with sources in more than one library; `true` when left out. | `split-packages`, `layering` |
+  | `null-safety-downgrade` | boolean | `nullSafety` set below the workspace's default, or below `"strict"`. | `manifest-policy` |
+  | `warnings-as-errors-opt-out` | boolean | `warningsAsErrors = false`. | `manifest-policy` |
+  | `unscoped-source-roots` | boolean | `scopeSourceRoots = false`. | `manifest-policy` |
+  | `lint-disable` | list | These rules in a manifest's `[lint]` `disable`, by name or by a group that holds one. | `manifest-policy` |
+
+  `[lint.allow]` takes the same keys, each a list of package names, relative manifest paths or relative directories. An entry
+  of its `split-packages` may also be the Haxe package that is split. An unknown key or a value of the wrong type in either
+  table is an error.
+
+  The settings of `[lint]` itself keep packages uniform: a library declares its `rootPackage`, no manifest takes `sourceRoots`
+  from outside its own directory, and none repeats a value it inherits.
 
   Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, `target`, and
   `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own
-  `haxeon.toml` still override `[defaults]` for gradual migration. Allowlist entries match package names, relative
-  manifest paths, relative directories, or relative path prefixes.
+  `haxeon.toml` still override `[defaults]` for gradual migration, so a clean manifest repeats none of them.
+
+  Older workspaces set these policies by camelCase keys of `[lint]`
+  ([their new names](../reference/cli/test-quality.md#lint)). Those still work, but one policy set both ways is an error.
 
 ## Workspace lint defaults
 

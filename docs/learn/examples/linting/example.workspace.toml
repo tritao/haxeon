@@ -14,16 +14,24 @@ warningsAsErrors = true
 
 [lint]
 exclude = ["third_party", "vendor"]
-forbidNullSafetyDowngrade = true
-allowNullSafetyDowngrade = ["legacy-pkg"]
-forbidWarningsAsErrorsOptOut = true
-allowWarningsAsErrorsOptOut = ["app"]
-forbidScopeSourceRootsFalse = true
-allowScopeSourceRootsFalse = ["ported-lib"]
 requireRootPackage = true
 allowMissingRootPackage = ["app"]
 forbidCrossPackageSourceRoots = true
 forbidRedundantDefaults = true
+
+[lint.deny]
+compat = ["haxe"]
+split-packages = true
+null-safety-downgrade = true
+warnings-as-errors-opt-out = true
+unscoped-source-roots = true
+lint-disable = ["no-untyped"]
+
+# Optional: leave it out when there are no exceptions.
+[lint.allow]
+null-safety-downgrade = ["legacy-pkg"]
+warnings-as-errors-opt-out = ["app"]
+unscoped-source-roots = ["ported-lib"]
 
 [defaults.lint]
 enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]

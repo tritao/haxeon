@@ -545,7 +545,8 @@ inputs = ["../fixtures"]
   `warningsAsErrors`, `scopeSourceRoots` and `target`, and in `[defaults.lint]` the lint rules to `enable`. A manifest that
   sets one keeps its own value. `version` has no default here, since a manifest may leave it out anywhere: it means 1.
 - An optional `[lint]` section says which directories (`exclude`) and source files (`excludeFiles`)
-  `haxeon lint --workspace` and `haxeon fmt --workspace` skip, and which manifests `manifest-policy` accepts
+  `haxeon lint --workspace` and `haxeon fmt --workspace` skip, and in `[lint.deny]` and
+  `[lint.allow]` the policies its manifests and packages keep to
   ([lint](test-quality.md#lint)).
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.

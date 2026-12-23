@@ -1,6 +1,7 @@
 package cli.lint;
 
 import build.WorkspaceManifest;
+import build.WorkspaceManifest.WorkspaceLintPolicy;
 import cli.PathGlob;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
@@ -94,7 +95,8 @@ private typedef LayeringReferences = {
  * - `@:allow` or `@:access` naming a module or package of a unit outside its dependency closure (a bare name is in the file's
  *   own package);
  * - declared dependency on a unit `applicationOnly` names;
- * and each package (a directory holding sources, relative to a source root) whose sources belong to more than one library. Reads
+ * and each package (a directory holding sources, relative to a source root) whose sources belong to more than one library, unless
+ * `[lint.deny] split-packages = false`; `[lint.allow] split-packages` names packages that may be split, or units left out. Reads
  * syntax only, a file the lexer rejects is skipped; conditional compilation keeps every branch, so an import under any `#if` counts.
  */
 class LayeringLint {
@@ -115,7 +117,16 @@ class LayeringLint {
 
 	final visibleRoots:Map<String, Array<String>> = [];
 	final closures:Map<String, Map<String, Bool>> = [];
+
+	/** The Haxe packages that may be split. */
 	final allowedSplitPackages:Map<String, Bool> = [];
+
+	/** The units, by package name or path, whose sources do not count towards a split. */
+	final allowedSplitUnits:Array<String> = [];
+
+	/** Whether split packages are reported, unless `[lint.deny] split-packages = false` says otherwise. */
+	var deniesSplitPackages = true;
+
 	final findings:Array<{path:String, line:Int, message:String}> = [];
 
 	/** The directory of the workspace file, which path entries are relative to, with a trailing slash. */
@@ -146,7 +157,7 @@ class LayeringLint {
 		for (project in workspace.projects)
 			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
-		lint.loadSplitPackageAllowlist(workspacePath, policyPath ?? workspacePath);
+		lint.loadSplitPackagePolicy(workspacePath, policyPath ?? workspacePath);
 		lint.assignFiles();
 		lint.checkSplitPackages();
 		return lint.sortedFindings();
@@ -159,7 +170,7 @@ class LayeringLint {
 			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
 		var applicationOnly = lint.applyPolicy(policyPath);
-		lint.loadSplitPackageAllowlist(workspacePath, policyPath);
+		lint.loadSplitPackagePolicy(workspacePath, policyPath);
 		lint.assignFiles();
 		lint.checkDependencies(applicationOnly);
 		lint.checkSplitPackages();
@@ -261,25 +272,24 @@ class LayeringLint {
 	static function isPath(pattern:String):Bool
 		return pattern.indexOf("/") >= 0;
 
-	/** Loads optional `allowSplitPackages` entries from `[layering]` or `[lint]` in `policyPath` / `workspacePath`. */
-	function loadSplitPackageAllowlist(workspacePath:String, policyPath:String):Void {
-		var paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
+	/**
+	 * Loads the `split-packages` policy: whether it is denied from the first of `policyPath` and `workspacePath` that says, and
+	 * the allowlists of both. An entry of `[lint.allow]` is a Haxe package or a unit, one of `allowSplitPackages` a Haxe package.
+	 */
+	function loadSplitPackagePolicy(workspacePath:String, policyPath:String):Void {
+		var denied:Null<Bool> = null,
+			paths = policyPath == workspacePath ? [workspacePath] : [policyPath, workspacePath];
 		for (path in paths) {
-			var document:Dynamic = try {
-				var content = File.getContent(path);
-				WorkspaceManifest.isToml(path) ? TomlParser.parse(content) : Json.parse(content);
-			} catch (error:haxe.Exception)
-				throw new InternalError('Invalid layering policy $path: $error');
-			for (sectionName in ["layering", "lint"]) {
-				var section:Dynamic = Reflect.field(document, sectionName);
-				if (section == null)
-					continue;
-				var allowed = NoCompatLint.readOptionalStringArray(section, "allowSplitPackages", path);
-				if (allowed != null)
-					for (pkg in allowed)
-						allowedSplitPackages.set(pkg, true);
+			var policy = WorkspaceLintPolicy.load(path);
+			denied = denied ?? policy.denies("split-packages");
+			for (entry in policy.allowed("split-packages")) {
+				allowedSplitPackages.set(entry, true);
+				allowedSplitUnits.push(entry);
 			}
+			for (name in policy.legacySplitPackages())
+				allowedSplitPackages.set(name, true);
 		}
+		deniesSplitPackages = denied ?? true;
 	}
 
 	/**
@@ -402,13 +412,24 @@ class LayeringLint {
 	}
 
 	function checkSplitPackages():Void {
-		for (name => entries in packages)
-			if (entries.length > 1 && !allowedSplitPackages.exists(name)) {
+		if (!deniesSplitPackages)
+			return;
+		for (name => owners in packages) {
+			if (owners.length < 2 || allowedSplitPackages.exists(name))
+				continue;
+			var entries = [
+				for (entry in owners)
+					if (!ManifestPolicyLint.matchesAllowlist(allowedSplitUnits, entry.unit.name, entry.unit.manifest,
+					root))
+					entry
+			];
+			if (entries.length > 1) {
 				entries.sort((left, right) -> Reflect.compare(left.unit.manifest, right.unit.manifest));
 				report(entries[1].file, 1,
 					'package $name is split across '
 					+ [for (entry in entries) '${entry.unit.name} (${entry.unit.manifest})'].join(", "));
 			}
+		}
 	}
 
 	/**

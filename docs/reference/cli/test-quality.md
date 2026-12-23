@@ -389,14 +389,25 @@ low/src/low/Low.hx:4: @:allow(high.High) in low names high, which low does not d
 Conditional compilation keeps every branch, so an import under any `#if` counts. The
 command exits with 1 when it reports anything.
 
-The opt-in rule `manifest-policy` checks the manifests of a workspace by the policies its `[lint]` section turns on, each `false`
-by default and with a list of the manifests it allows, by package name, path or directory:
+The opt-in rules `no-compat`, `split-packages` (also part of `layering`) and `manifest-policy` check a workspace by the
+policies of its `[lint.deny]` table. Each policy has a list of exceptions under the same key in the optional `[lint.allow]`: package
+names, or manifests and directories relative to the workspace file.
+
+| `[lint.deny]` | Rule | Reports | Older keys in `[lint]` |
+|---|---|---|---|
+| `compat = ["haxe"]` | `no-compat` | A manifest whose `compat` lists one of these. `["haxe"]` when left out; `[]` allows all. | `forbidCompat` |
+| `split-packages = true` | `split-packages`, `layering` | A Haxe package with sources in more than one library. `true` when left out. An exception is a library, or the Haxe package. | `allowSplitPackages` (Haxe packages only; also in `[layering]`) |
+| `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"warn"` or `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. | `forbidNullSafetyDowngrade`, `allowNullSafetyDowngrade` |
+| `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. | `forbidWarningsAsErrorsOptOut`, `allowWarningsAsErrorsOptOut` |
+| `unscoped-source-roots = true` | `manifest-policy` | `scopeSourceRoots = false`. | `forbidScopeSourceRootsFalse`, `allowScopeSourceRootsFalse` |
+| `lint-disable = ["no-untyped"]` | `manifest-policy` | A manifest whose `[lint]` `disable` lists one of these rules, or a group that holds one. | |
+
+An older key is read when neither table names its policy; a policy set both ways is an error, as is an unknown key in either table.
+
+`manifest-policy` also checks three settings of `[lint]` itself, each `false` by default:
 
 | Policy | Allowed by | Reports |
 |---|---|---|
-| `forbidNullSafetyDowngrade` | `allowNullSafetyDowngrade` | `nullSafety` set to `"warn"` or `"off"`. |
-| `forbidWarningsAsErrorsOptOut` | `allowWarningsAsErrorsOptOut` | `warningsAsErrors = false`. |
-| `forbidScopeSourceRootsFalse` | `allowScopeSourceRootsFalse` | `scopeSourceRoots = false`. |
 | `requireRootPackage` | `allowMissingRootPackage` | A library (`[package]` and no `entry`) without a `rootPackage`. |
 | `forbidCrossPackageSourceRoots` | `allowCrossPackageSourceRoots` | A `sourceRoots` entry outside the manifest's own directory. |
 | `forbidRedundantDefaults` | `allowRedundantDefaults` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. |

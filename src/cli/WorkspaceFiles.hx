@@ -1,7 +1,7 @@
 package cli;
 
 import build.WorkspaceManifest;
-import cli.lint.NoCompatLint;
+import build.WorkspaceManifest.WorkspaceLintPolicy;
 import compiler.core.InternalError;
 import haxe.io.Path;
 import project.PackageManifest;
@@ -55,14 +55,9 @@ class WorkspaceFiles {
 
 	/** The files of the workspace at `workspacePath`, by the `[lint]` section of `policyPath`, or of the workspace without one. */
 	public static function load(workspacePath:String, ?policyPath:String):WorkspaceFiles {
-		var workspace = WorkspaceManifest.load(workspacePath),
-			path = policyPath ?? workspacePath,
-			section = NoCompatLint.readLintSection(path);
-		if (section == null && path != workspacePath)
-			section = NoCompatLint.readLintSection(workspacePath);
-		return section == null ? new WorkspaceFiles(workspace, []) : new WorkspaceFiles(workspace,
-			NoCompatLint.readOptionalStringArray(section, "exclude", path) ?? [],
-			NoCompatLint.readOptionalStringArray(section, "excludeFiles", path));
+		var policy = WorkspaceLintPolicy.select(workspacePath, policyPath);
+		return new WorkspaceFiles(WorkspaceManifest.load(workspacePath), policy.list("exclude"),
+			policy.list("excludeFiles"));
 	}
 
 	/** Every manifest, sorted, with those outside the directory that the workspace's projects reach by path. */

@@ -1,21 +1,25 @@
 package cli.lint;
 
 import build.WorkspaceManifest;
+import build.WorkspaceManifest.WorkspaceLintPolicy;
 import cli.WorkspaceFiles;
 import compiler.NullSafetyRule.NullSafetyMode;
 import haxe.io.Path;
 import portable.toml.TomlParser;
+import project.ManifestSchema;
 import project.PackageManifest;
+import project.PackageManifest.LintManifest;
 import sys.io.File;
 
 private typedef ManifestPolicies = {
-	final exclude:Array<String>;
-	final forbidNullSafetyDowngrade:Bool;
+	final denyNullSafetyDowngrade:Bool;
 	final allowNullSafetyDowngrade:Array<String>;
-	final forbidWarningsAsErrorsOptOut:Bool;
+	final denyWarningsAsErrorsOptOut:Bool;
 	final allowWarningsAsErrorsOptOut:Array<String>;
-	final forbidScopeSourceRootsFalse:Bool;
-	final allowScopeSourceRootsFalse:Array<String>;
+	final denyUnscopedSourceRoots:Bool;
+	final allowUnscopedSourceRoots:Array<String>;
+	final denyLintDisable:Array<String>;
+	final allowLintDisable:Array<String>;
 	final requireRootPackage:Bool;
 	final allowMissingRootPackage:Array<String>;
 	final forbidCrossPackageSourceRoots:Bool;
@@ -34,12 +38,6 @@ private typedef ManifestPolicies = {
  *
  *   [lint]
  *   exclude = ["exosuit", "haxeon", "third_party", "vendor"]
- *   forbidNullSafetyDowngrade = true
- *   allowNullSafetyDowngrade = ["legacy-pkg"]
- *   forbidWarningsAsErrorsOptOut = true
- *   allowWarningsAsErrorsOptOut = ["app"]
- *   forbidScopeSourceRootsFalse = true
- *   allowScopeSourceRootsFalse = ["ported-lib"]
  *   requireRootPackage = true
  *   allowMissingRootPackage = ["legacy-pkg"]
  *   forbidCrossPackageSourceRoots = true
@@ -47,6 +45,18 @@ private typedef ManifestPolicies = {
  *   forbidRedundantDefaults = true
  *   allowRedundantDefaults = ["template"]
  *
+ *   [lint.deny]
+ *   null-safety-downgrade = true
+ *   warnings-as-errors-opt-out = true
+ *   unscoped-source-roots = true
+ *   lint-disable = ["no-untyped"]
+ *
+ *   [lint.allow]
+ *   unscoped-source-roots = ["ported-lib"]
+ *
+ * - `null-safety-downgrade`: `nullSafety` is not set to `"warn"` or `"off"`, nor to `"strict"` below a workspace whose default is
+ *   `"strict-threaded"`.
+ * - `lint-disable`: `[lint] disable` names none of these rules, nor a group that holds one.
  * - `requireRootPackage`: a library (a manifest with `[package]` and no `entry`) declares its `rootPackage`.
  * - `forbidCrossPackageSourceRoots`: no `sourceRoots` entry is a directory outside the manifest's own, by `..`, `${workspace}/`
  *   or an absolute path; `src/../lib` is inside it.
@@ -54,7 +64,7 @@ private typedef ManifestPolicies = {
  *   manifest inherits anyway, from the `[defaults]` and `[defaults.lint]` of its nearest workspace file. The rules of `enable` are
  *   compared in any order.
  *
- * Every policy defaults to `false` so existing workspaces are unaffected until they opt in. Allowlist entries
+ * Every policy is off by default so existing workspaces are unaffected until they opt in. Allowlist entries
  * match a manifest's package name, its normalized relative path, its relative directory, or a relative path prefix.
  */
 class ManifestPolicyLint {
@@ -69,18 +79,18 @@ class ManifestPolicyLint {
 	/** Each finding as `path:line: message`, sorted by path and line. */
 	public static function check(workspacePath:String, ?policyPath:String):Array<String> {
 		var workspace = WorkspaceManifest.load(workspacePath),
-			config = loadConfig(workspacePath, policyPath ?? workspacePath);
-		if (!config.forbidNullSafetyDowngrade && !config.forbidWarningsAsErrorsOptOut
-			&& !config.forbidScopeSourceRootsFalse && !config.requireRootPackage
+			policy = WorkspaceLintPolicy.select(workspacePath, policyPath),
+			config = readPolicies(policy);
+		if (!config.denyNullSafetyDowngrade && !config.denyWarningsAsErrorsOptOut && !config.denyUnscopedSourceRoots
+			&& config.denyLintDisable.length == 0 && !config.requireRootPackage
 			&& !config.forbidCrossPackageSourceRoots && !config.forbidRedundantDefaults)
 			return [];
-		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root)),
-			manifests = new WorkspaceFiles(workspace, config.exclude).manifests();
+		var manifests = new WorkspaceFiles(workspace, policy.list("exclude")).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
 		for (manifest in manifests) {
 			if (!StringTools.endsWith(manifest, ".toml"))
 				continue;
-			checkManifest(manifest, normalizedRoot, config, findings);
+			checkManifest(manifest, workspace.root, config, findings);
 		}
 		findings.sort((left, right) -> {
 			if (left.path != right.path)
@@ -90,28 +100,22 @@ class ManifestPolicyLint {
 		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
 	}
 
-	static function loadConfig(workspacePath:String, policyPath:String):ManifestPolicies {
-		var lintSection = NoCompatLint.readLintSection(policyPath);
-		if (lintSection == null && policyPath != workspacePath)
-			lintSection = NoCompatLint.readLintSection(workspacePath);
-		function policy(key:String):Bool
-			return lintSection != null && (NoCompatLint.readOptionalBool(lintSection, key, policyPath) ?? false);
-		function names(key:String):Array<String>
-			return lintSection == null ? [] : NoCompatLint.readOptionalStringArray(lintSection, key, policyPath) ?? [];
+	static function readPolicies(policy:WorkspaceLintPolicy):ManifestPolicies {
 		return {
-			exclude: names("exclude"),
-			forbidNullSafetyDowngrade: policy("forbidNullSafetyDowngrade"),
-			allowNullSafetyDowngrade: names("allowNullSafetyDowngrade"),
-			forbidWarningsAsErrorsOptOut: policy("forbidWarningsAsErrorsOptOut"),
-			allowWarningsAsErrorsOptOut: names("allowWarningsAsErrorsOptOut"),
-			forbidScopeSourceRootsFalse: policy("forbidScopeSourceRootsFalse"),
-			allowScopeSourceRootsFalse: names("allowScopeSourceRootsFalse"),
-			requireRootPackage: policy("requireRootPackage"),
-			allowMissingRootPackage: names("allowMissingRootPackage"),
-			forbidCrossPackageSourceRoots: policy("forbidCrossPackageSourceRoots"),
-			allowCrossPackageSourceRoots: names("allowCrossPackageSourceRoots"),
-			forbidRedundantDefaults: policy("forbidRedundantDefaults"),
-			allowRedundantDefaults: names("allowRedundantDefaults")
+			denyNullSafetyDowngrade: policy.denies("null-safety-downgrade") ?? false,
+			allowNullSafetyDowngrade: policy.allowed("null-safety-downgrade"),
+			denyWarningsAsErrorsOptOut: policy.denies("warnings-as-errors-opt-out") ?? false,
+			allowWarningsAsErrorsOptOut: policy.allowed("warnings-as-errors-opt-out"),
+			denyUnscopedSourceRoots: policy.denies("unscoped-source-roots") ?? false,
+			allowUnscopedSourceRoots: policy.allowed("unscoped-source-roots"),
+			denyLintDisable: policy.denied("lint-disable") ?? [],
+			allowLintDisable: policy.allowed("lint-disable"),
+			requireRootPackage: policy.flag("requireRootPackage"),
+			allowMissingRootPackage: policy.list("allowMissingRootPackage"),
+			forbidCrossPackageSourceRoots: policy.flag("forbidCrossPackageSourceRoots"),
+			allowCrossPackageSourceRoots: policy.list("allowCrossPackageSourceRoots"),
+			forbidRedundantDefaults: policy.flag("forbidRedundantDefaults"),
+			allowRedundantDefaults: policy.list("allowRedundantDefaults")
 		};
 	}
 
@@ -134,19 +138,19 @@ class ManifestPolicyLint {
 		if (doc == null || !Reflect.isObject(doc))
 			return;
 
-		var packageName = extractPackageName(doc),
-			normalizedManifest = Path.normalize(manifest),
-			relativePath = StringTools.startsWith(normalizedManifest, root + "/")
-				? normalizedManifest.substr(root.length + 1) : normalizedManifest,
-			relativeDir = Path.removeTrailingSlashes(Path.directory(relativePath));
+		var packageName = extractPackageName(doc);
+		function allowed(allowlist:Array<String>):Bool
+			return matchesAllowlist(allowlist, packageName, manifest, root);
 
-		if (config.forbidNullSafetyDowngrade
-			&& !matchesAllowlist(config.allowNullSafetyDowngrade, packageName, relativePath, relativeDir)
+		if (config.denyNullSafetyDowngrade
+			&& !allowed(config.allowNullSafetyDowngrade)
 			&& Reflect.hasField(doc, "nullSafety")) {
 			var raw:Dynamic = Reflect.field(doc, "nullSafety");
 			if (raw is String) {
 				var mode:String = cast raw;
-				if (mode == "warn" || mode == "off")
+				if (mode == "warn" || mode == "off"
+					|| mode == "strict"
+					&& PackageManifest.inheritedDefaults(manifest)?.nullSafety == NullSafetyMode.StrictThreaded)
 					findings.push({
 						path: manifest,
 						line: keyLine(content, "nullSafety"),
@@ -155,8 +159,8 @@ class ManifestPolicyLint {
 			}
 		}
 
-		if (config.forbidWarningsAsErrorsOptOut
-			&& !matchesAllowlist(config.allowWarningsAsErrorsOptOut, packageName, relativePath, relativeDir)
+		if (config.denyWarningsAsErrorsOptOut
+			&& !allowed(config.allowWarningsAsErrorsOptOut)
 			&& Reflect.hasField(doc, "warningsAsErrors")) {
 			var raw:Dynamic = Reflect.field(doc, "warningsAsErrors");
 			if ((raw is Bool) && !(cast raw:Bool))
@@ -167,8 +171,8 @@ class ManifestPolicyLint {
 				});
 		}
 
-		if (config.forbidScopeSourceRootsFalse
-			&& !matchesAllowlist(config.allowScopeSourceRootsFalse, packageName, relativePath, relativeDir)
+		if (config.denyUnscopedSourceRoots
+			&& !allowed(config.allowUnscopedSourceRoots)
 			&& Reflect.hasField(doc, "scopeSourceRoots")) {
 			var raw:Dynamic = Reflect.field(doc, "scopeSourceRoots");
 			if ((raw is Bool) && !(cast raw:Bool))
@@ -179,8 +183,11 @@ class ManifestPolicyLint {
 				});
 		}
 
+		if (config.denyLintDisable.length > 0 && !allowed(config.allowLintDisable))
+			checkLintDisable(manifest, doc, content, config.denyLintDisable, findings);
+
 		if (config.requireRootPackage
-			&& !matchesAllowlist(config.allowMissingRootPackage, packageName, relativePath, relativeDir)
+			&& !allowed(config.allowMissingRootPackage)
 			&& Reflect.field(doc, "package") != null && Reflect.field(doc, "entry") == null
 			&& Reflect.field(doc, "rootPackage") == null)
 			findings.push({
@@ -190,12 +197,36 @@ class ManifestPolicyLint {
 			});
 
 		if (config.forbidCrossPackageSourceRoots
-			&& !matchesAllowlist(config.allowCrossPackageSourceRoots, packageName, relativePath, relativeDir))
+			&& !allowed(config.allowCrossPackageSourceRoots))
 			checkSourceRoots(manifest, doc, content, findings);
 
 		if (config.forbidRedundantDefaults
-			&& !matchesAllowlist(config.allowRedundantDefaults, packageName, relativePath, relativeDir))
+			&& !allowed(config.allowRedundantDefaults))
 			checkRedundantDefaults(manifest, doc, content, findings);
+	}
+
+	/** The entries of `[lint] disable` that turn off a rule of `denied`, by its name or by a group that holds it. */
+	static function checkLintDisable(manifest:String, doc:Dynamic, content:String, denied:Array<String>,
+			findings:Array<{path:String, line:Int, message:String}>):Void {
+		var lint:Dynamic = Reflect.field(doc, "lint");
+		if (!ManifestSchema.isObject(lint))
+			return;
+		var rules:Array<String> = [];
+		for (name in denied)
+			rules = rules.concat(LintManifest.expandRuleOrGroup(name) ?? []);
+		for (name in strings(Reflect.field(lint, "disable"))) {
+			var disabled = [
+				for (rule in LintManifest.expandRuleOrGroup(name) ?? []) if (rules.indexOf(rule) >= 0) rule
+			];
+			if (disabled.length > 0)
+				findings.push({
+					path: manifest,
+					line: valueLine(content, "disable", name, "lint"),
+					message: 'manifest disables lint "$name"'
+						+ (disabled[0] == name ? "" : ' (which holds ${disabled.join(", ")})')
+						+ ', which the workspace forbids'
+				});
+		}
 	}
 
 	/** The entries of `sourceRoots` that name a directory outside the manifest's own. */
@@ -264,7 +295,7 @@ class ManifestPolicyLint {
 		return [for (item in items)(cast item:String)];
 	}
 
-	static function extractPackageName(doc:Dynamic):Null<String> {
+	public static function extractPackageName(doc:Dynamic):Null<String> {
 		var pkg:Dynamic = Reflect.field(doc, "package");
 		if (pkg != null && Reflect.isObject(pkg) && Reflect.hasField(pkg, "name")) {
 			var name:Dynamic = Reflect.field(pkg, "name");
@@ -279,15 +310,22 @@ class ManifestPolicyLint {
 		return null;
 	}
 
-	static function matchesAllowlist(allowlist:Array<String>, packageName:Null<String>, relativePath:String,
-			relativeDir:String):Bool {
+	/**
+	 * Whether an entry of `allowlist` names the package `packageName`, or the file, directory or a directory above of `manifest`,
+	 * relative to the workspace's directory `root`.
+	 */
+	public static function matchesAllowlist(allowlist:Array<String>, packageName:Null<String>, manifest:String,
+			root:String):Bool {
+		var prefix = Path.addTrailingSlash(Path.normalize(root)), relativePath = Path.normalize(manifest);
+		if (StringTools.startsWith(relativePath, prefix))
+			relativePath = relativePath.substr(prefix.length);
 		for (entry in allowlist) {
 			var normalized = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
 			if (normalized == "")
 				continue;
 			if (packageName != null && normalized == packageName)
 				return true;
-			if (relativePath == normalized || relativeDir == normalized
+			if (relativePath == normalized
 				|| StringTools.startsWith(relativePath, normalized + "/"))
 				return true;
 		}
@@ -315,9 +353,9 @@ class ManifestPolicyLint {
 		return 1;
 	}
 
-	/** The line of the string `value` in the array `key` holds, which may span lines, else the line of `key`. */
-	static function valueLine(content:String, key:String, value:String):Int {
-		var lines = content.split("\n"), start = keyLine(content, key);
+	/** The line of the string `value` in the array `key` holds (`keyLine`), which may span lines, else the line of `key`. */
+	static function valueLine(content:String, key:String, value:String, ?section:String):Int {
+		var lines = content.split("\n"), start = keyLine(content, key, section);
 		for (index in start - 1...lines.length) {
 			if (lines[index].indexOf('"$value"') >= 0 || lines[index].indexOf('\'$value\'') >= 0)
 				return index + 1;

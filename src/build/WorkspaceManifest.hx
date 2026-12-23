@@ -54,6 +54,162 @@ class WorkspaceProject {
 }
 
 /**
+ * The policies on manifests and packages in the `[lint]` section of a workspace file, or of the file `--layering` names:
+ *
+ *   [lint.deny]
+ *   compat = ["haxe"]                 # these `compat` profiles
+ *   split-packages = true             # a package with sources in more than one library
+ *   null-safety-downgrade = true      # a `nullSafety` below the workspace's default, or below "strict"
+ *   warnings-as-errors-opt-out = true # `warningsAsErrors = false`
+ *   unscoped-source-roots = true      # `scopeSourceRoots = false`
+ *   lint-disable = ["no-untyped"]     # these rules or groups in `[lint] disable`
+ *
+ *   [lint.allow]                      # optional: the manifests each policy leaves alone
+ *   unscoped-source-roots = ["legacy-pkg"]
+ *
+ * A policy that neither table names is read from its older camelCase keys (`LEGACY_KEYS`); naming it both ways is an error.
+ */
+class WorkspaceLintPolicy {
+	/** The policies whose `[lint.deny]` value is a list of what is denied. */
+	static final LIST_POLICIES = ["compat", "lint-disable"];
+
+	/** The policies whose `[lint.deny]` value is a boolean. */
+	static final FLAG_POLICIES = [
+		"split-packages",
+		"null-safety-downgrade",
+		"warnings-as-errors-opt-out",
+		"unscoped-source-roots"
+	];
+
+	static final POLICIES = LIST_POLICIES.concat(FLAG_POLICIES);
+
+	/** The older `[lint]` keys of each policy that has any. */
+	static final LEGACY_KEYS:Map<String, {deny:Null<String>, allow:Null<String>}> = [
+		"compat" => {deny: "forbidCompat", allow: null},
+		// It lists Haxe packages, not manifests, so `legacySplitPackages` reads it, not `allowed`.
+		"split-packages" => {deny: null, allow: "allowSplitPackages"},
+		"null-safety-downgrade" => {deny: "forbidNullSafetyDowngrade", allow: "allowNullSafetyDowngrade"},
+		"warnings-as-errors-opt-out" => {
+			deny: "forbidWarningsAsErrorsOptOut",
+			allow: "allowWarningsAsErrorsOptOut"
+		},
+		"unscoped-source-roots" => {deny: "forbidScopeSourceRootsFalse", allow: "allowScopeSourceRootsFalse"}
+	];
+
+	/** The `[lint]` section, null when the file has none. */
+	final section:Null<ManifestObject>;
+
+	final layering:Null<ManifestObject>;
+	final deny:Null<ManifestObject>;
+	final allow:Null<ManifestObject>;
+
+	/** Reads and checks both tables of `document`, the decoded workspace or policy file at `path`. */
+	public function new(document:ManifestObject, path:String) {
+		section = document.optionalObject("lint");
+		// Only `allowSplitPackages` is read from `[layering]`, whose shape the layering rule checks.
+		layering = ManifestObject.tryOf(document.rawField("layering"), path);
+		deny = policyTable("deny", path);
+		allow = policyTable("allow", path);
+		for (policy in POLICIES) {
+			if (deny != null)
+				if (LIST_POLICIES.indexOf(policy) >= 0)
+					checkRules(policy, deny.stringArray(policy, []), path);
+				else
+					deny.optionalBool(policy, false);
+			if (allow != null)
+				allow.stringArray(policy, []);
+			var legacy = LEGACY_KEYS.get(policy);
+			if (legacy == null)
+				continue;
+			var table = names(deny, policy) ? "deny" : names(allow, policy) ? "allow" : null;
+			if (table != null)
+				for (key in [legacy.deny, legacy.allow])
+					if (key != null && (names(section, key) || key == "allowSplitPackages" && names(layering, key)))
+						throw new InternalError('$path sets the policy "$policy" both in [lint.$table] and by the older key "$key"; remove "$key"');
+		}
+	}
+
+	/** The policies of the file at `path`. */
+	public static function load(path:String):WorkspaceLintPolicy {
+		var content = try File.getContent(path) catch (error:haxe.Exception)
+			throw new InternalError('Invalid workspace lint configuration $path: $error');
+		return new WorkspaceLintPolicy(ManifestObject.of(WorkspaceManifest.decode(path, content), path), path);
+	}
+
+	/** The policies of the file at `policyPath` when it has a `[lint]` section, else those of the workspace file. */
+	public static function select(workspacePath:String, ?policyPath:String):WorkspaceLintPolicy {
+		if (policyPath != null && policyPath != workspacePath) {
+			var policy = load(policyPath);
+			if (policy.section != null)
+				return policy;
+		}
+		return load(workspacePath);
+	}
+
+	/** Whether `policy`, a boolean one, is denied; null when the file does not say. */
+	public function denies(policy:String):Null<Bool> {
+		if (deny != null && names(deny, policy))
+			return deny.optionalBool(policy, false);
+		var key = LEGACY_KEYS.get(policy)?.deny;
+		return key != null && section != null && names(section, key) ? section.optionalBool(key, false) : null;
+	}
+
+	/** What `policy`, a list one, denies; null when the file does not say. */
+	public function denied(policy:String):Null<Array<String>> {
+		if (deny != null && names(deny, policy))
+			return deny.stringArray(policy, []);
+		var key = LEGACY_KEYS.get(policy)?.deny;
+		return key != null && section != null && names(section, key) ? section.stringArray(key, []) : null;
+	}
+
+	/** The manifests `policy` leaves alone: package names, or manifests and directories relative to the workspace. */
+	public function allowed(policy:String):Array<String> {
+		if (allow != null && names(allow, policy))
+			return allow.stringArray(policy, []);
+		var key = LEGACY_KEYS.get(policy)?.allow;
+		return key == null || key == "allowSplitPackages" || section == null ? [] : section.stringArray(key, []);
+	}
+
+	/** `key` of `[lint]` itself, a boolean; false when it is left out. */
+	public function flag(key:String):Bool
+		return section != null && section.optionalBool(key, false);
+
+	/** `key` of `[lint]` itself, a list such as `exclude`; empty when it is left out. */
+	public function list(key:String):Array<String>
+		return section == null ? [] : section.stringArray(key, []);
+
+	/** The Haxe packages the older `allowSplitPackages` lists, in `[layering]` and `[lint]`. */
+	public function legacySplitPackages():Array<String> {
+		var found:Array<String> = [];
+		for (table in [layering, section])
+			if (table != null)
+				found = found.concat(table.stringArray("allowSplitPackages", []));
+		return found;
+	}
+
+	function policyTable(name:String, path:String):Null<ManifestObject> {
+		var table = section == null ? null : section.optionalObject(name, 'lint.$name');
+		if (table == null)
+			return null;
+		for (key in table.keys())
+			if (POLICIES.indexOf(key) < 0)
+				throw new InternalError('$path [lint.$name] has unknown policy "$key" (known: ${POLICIES.join(", ")})');
+		return table.within('$path [lint.$name]');
+	}
+
+	static function checkRules(policy:String, rules:Array<String>, path:String):Void {
+		if (policy == "lint-disable")
+			for (rule in rules)
+				if (project.PackageManifest.LintManifest.expandRuleOrGroup(rule) == null)
+					throw new InternalError('$path [lint.deny] "lint-disable" names unknown lint rule or group "$rule"');
+	}
+
+	/** Whether `table` sets `key`; a JSON null means what a missing key means. */
+	static function names(table:Null<ManifestObject>, key:String):Bool
+		return table != null && table.rawField(key) != null;
+}
+
+/**
  * Explicit list of projects that build as one graph, in `NAME.workspace.toml` (or legacy `NAME.workspace.json`):
  *
  *   version = 1
@@ -76,9 +232,9 @@ class WorkspaceManifest {
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
-		"forbidCompat", "exclude", "excludeFiles", "allowSplitPackages", "layering", "layers", "applicationOnly",
-		"projects", "path",
-		"name", "tags", "cache", "inputs", "shards"
+		"forbidCompat", "exclude", "excludeFiles", "allowSplitPackages", "deny", "allow", "compat", "split-packages",
+		"null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots", "lint-disable", "layering",
+		"layers", "applicationOnly", "projects", "path", "name", "tags", "cache", "inputs", "shards"
 	];
 
 	public final path:String;
@@ -225,6 +381,8 @@ class WorkspaceManifest {
 				[for (input in inputs) Path.normalize(Path.join([projectDirectory, input]))],
 				declaredShards == null ? 1 : Std.int(declaredShards)));
 		}
+		// Checked here so that a misspelled policy fails every command, not only the lint rule that would read it.
+		new WorkspaceLintPolicy(document, absolute);
 		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
 			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute);
 		if (validatePaths) {

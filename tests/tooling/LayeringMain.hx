@@ -163,6 +163,36 @@ class LayeringMain {
 		var foundAllowedLayering = cli.lint.LayeringLint.check(allowedLayeringWs, allowedLayeringWs);
 		if (foundAllowedLayering.length != 0)
 			throw 'split-packages allowlist [layering]: expected none, got ${foundAllowedLayering.join("\n")}';
+
+		// `[lint.deny]` and `[lint.allow]`, for `split-packages` alone and within `layering`.
+		function policy(tables:String, splits:Int):Void {
+			write(cleanRoot, "tables.workspace.toml",
+				'version = 1\n$TOML_POLICY$tables\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+			var path = Path.join([cleanRoot, "tables.workspace.toml"]);
+			for (found in [
+				cli.lint.LayeringLint.checkSplitPackagesOnly(path),
+				cli.lint.LayeringLint.check(path, path)
+			])
+				if (found.length != splits)
+					throw 'split-packages with $tables: expected $splits findings, got ${found.join("\n")}';
+		}
+		policy("", 1);
+		policy("[lint]\nallowSplitPackages = []", 1);
+		policy("[lint.deny]\nsplit-packages = true", 1);
+		policy("[lint.deny]\nsplit-packages = false", 0);
+		// By Haxe package, by unit name, and by the unit's manifest; any other unit changes nothing.
+		for (entry in ["low", "high", "high/haxeon.toml", "high/"])
+			policy('[lint.deny]\nsplit-packages = true\n[lint.allow]\nsplit-packages = ["$entry"]', 0);
+		policy('[lint.allow]\nsplit-packages = ["mid"]', 1);
+		// The older key names Haxe packages only.
+		policy('[lint]\nallowSplitPackages = ["high"]', 1);
+		var conflict = "";
+		try
+			policy('allowSplitPackages = ["low"]\n[lint.deny]\nsplit-packages = true', 0)
+		catch (error:compiler.core.InternalError)
+			conflict = error.message;
+		if (conflict.indexOf('by the older key "allowSplitPackages"') < 0)
+			throw 'split-packages by [layering] allowSplitPackages and [lint.deny]: expected a conflict, got "$conflict"';
 	}
 
 	static function checkNoCompatRule(base:String):Void {
@@ -208,6 +238,21 @@ class LayeringMain {
 			'version = 1\n[lint]\nforbidCompat = []\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
 		if (cli.lint.NoCompatLint.check(allowWs).length != 0)
 			throw "no-compat empty forbidCompat should report nothing";
+
+		// The same policy in `[lint.deny]`, with the manifests `[lint.allow]` lets keep a profile.
+		function tables(lint:String, expected:Int):Void {
+			write(root, "tables.workspace.toml",
+				'version = 1\n[lint]\nexclude = ["exosuit", "haxeon"]\n$lint\n[[projects]]\npath = "app/haxeon.toml"\nname = "app"\n');
+			var found = cli.lint.NoCompatLint.check(Path.join([root, "tables.workspace.toml"]));
+			if (found.length != expected)
+				throw 'no-compat with $lint: expected $expected findings, got ${found.join("\n")}';
+		}
+		tables('[lint.deny]\ncompat = ["haxe"]', 2);
+		tables('[lint.deny]\nsplit-packages = true', 2);
+		tables("[lint.deny]\ncompat = []", 0);
+		tables('[lint.deny]\ncompat = ["other"]', 0);
+		tables('[lint.allow]\ncompat = ["app"]', 1);
+		tables('[lint.deny]\ncompat = ["haxe"]\n[lint.allow]\ncompat = ["app/haxeon.live.toml", "examples"]', 0);
 
 		// Malformed manifest is reported as unreadable.
 		write(root, "examples/broken/haxeon.toml", 'version = [unclosed\n');
