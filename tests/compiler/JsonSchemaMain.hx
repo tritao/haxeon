@@ -8,6 +8,7 @@ class JsonSchemaMain {
 		checkStringEnumErrors();
 		checkConstraintErrors();
 		checkDispatchErrors();
+		checkAbstractDefaults();
 		checkWarmEdits();
 		checkWarmAnnotations();
 		checkCommentsAlone();
@@ -18,6 +19,7 @@ class JsonSchemaMain {
 		expectSchemaError("", "Dynamic", "JsonSchema does not support type");
 		expectSchemaError("", "Int -> Int", "JsonSchema does not support type");
 		expectSchemaError("", "Map<Bool, Int>", "JsonSchema does not support type");
+		expectSchemaError("", "std.collections.ReadonlyArray<Int -> Int>", "has unsupported underlying type");
 		expectSchemaError("class Holder { public var call:Int -> Int; public function new() call = x -> x; }", "Holder",
 			'record field "Holder.call" has unsupported type');
 		expectSchemaError("class Node { public var next:Null<Node>; public function new() next = null; }", "Node",
@@ -90,6 +92,10 @@ class JsonSchemaMain {
 		expectField("@:maxItems(-1) var value:Array<Int>",
 			"@:maxItems requires exactly one non-negative integer literal");
 		expectField("@:minItems(3) @:maxItems(2) var value:Null<Array<Int>>", "@:minItems(3) on");
+		expectField("@:minItems(3) @:maxItems(2) var value:Null<std.collections.ReadonlyArray<Int>>",
+			"@:minItems(3) on");
+		expectField("@:minLength(1) var value:std.collections.ReadonlyArray<Int>",
+			'@:minLength on "Config.value" requires a String type');
 		expectSchemaError("typedef Low = {@:min(1) var size:Int;}\ntypedef High = {@:min(5) var size:Int;}", "High",
 			'Wire typedefs "Low" and "High" have the same structural type');
 		expectSchemaError("typedef Plain = {var size:Int;}\ntypedef Low = {@:min(\"x\") var size:Int;}", "Plain",
@@ -130,6 +136,36 @@ class JsonSchemaMain {
 			"ServiceDispatch.of expects the service's implementation");
 		expectError(service("function run():Int;", "ServiceDispatch.of<Array<Int>>([1]);"),
 			"ServiceDispatch.of expects a service interface, got Array<Int>");
+	}
+
+	/** The default of a service parameter converts to its abstract, and is in the schema unless a `@:from` function makes it. */
+	static function checkAbstractDefaults():Void {
+		var metres = "abstract Metres(Float) from Float to Float {}";
+		function check(declarations:String, parameter:String, schema:String, omitted:String, given:String):Void {
+			var compiler = new Compiler("stdlib");
+			compiler.update("Main.hx",
+				'import std.json.Json; import std.rpc.ServiceDispatch; $declarations
+interface Service { function run($parameter):Float; }
+class Implementation implements Service { public function new() {} public function run($parameter):Float { final held:Null<Float> = value; return held ?? -1.0; } }
+function main():Int {
+	final method = ServiceDispatch.of<Service>(new Implementation())[0];
+	function call(input:String):String return method.invokeJson(Json.parse(input).unwrap()).unwrap().toString();
+	if ((method.inputSchema.field("properties")?.field("value")?.field("default")?.toString() ?? "none") != "$schema") return 1;
+	if (call("{}") != "$omitted") return 2;
+	return call(\'{"value":4.5}\') == "$given" ? 42 : 3;
+}');
+			var status = GeneratedProgramRunner.exitCode(compiler.compile("Main"));
+			if (status != 42)
+				throw 'default "$parameter": expected 42, got $status';
+		}
+		check(metres, "value:Metres = 2.5", "2.5", "2.5", "4.5");
+		check(metres, "value:Null<Metres> = -1.5", "-1.5", "-1.5", "4.5");
+		check(metres, "?value:Metres = 1.5", "1.5", "1.5", "4.5");
+		check(metres + " typedef Maybe<T> = Null<T>;", "value:Maybe<Metres> = 0.5", "0.5", "0.5", "4.5");
+		check("abstract Doubled(Float) to Float { inline function new(value:Float) this = value;
+			@:from public static inline function of(value:Float):Doubled return new Doubled(value * 2); }",
+			"value:Doubled = 1.25", "none", "2.5", "4.5");
+		expectServiceError('function run(value:Metres = "a"):Int;', "expected", metres);
 	}
 
 	/** Each edit is of a module `Main` does not change with, and a fresh build must agree with the warm one. */

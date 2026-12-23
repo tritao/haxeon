@@ -259,7 +259,9 @@ class RpcServiceTyping {
 						BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 							'The default of service parameter "$qualified(${argument.name})" must be a literal',
 							argument.span);
-					value = runtime("orDefault", [value, fallback], at);
+					// The literal alone does not give the parameter's type: `2.5` may be of an abstract over Float.
+					value = GenericCall(runtime("orDefault", [value, fallback], at),
+						[presentType(session, argument.type)], at);
 				}
 				passed.push(value);
 			}
@@ -380,9 +382,28 @@ class RpcServiceTyping {
 
 	/** The `count` type arguments `type` gives generic type `target`, through typedefs; null when it is not one of `target`. */
 	static function applied(session:TypingSession, type:AstType, target:String, count:Int):Null<Array<AstType>> {
-		var name:String, arguments:Array<AstType>;
 		switch type {
 			case AppliedType(owner, values) if (owner == target && values.length == count): return values;
+			default:
+		}
+		var aliased = aliasedType(session, type);
+		return aliased == null ? null : applied(session, aliased, target, count);
+	}
+
+	/** The type of a value of `type` that is not null, through typedefs. */
+	static function presentType(session:TypingSession, type:AstType):AstType {
+		switch type {
+			case NullableType(element): return presentType(session, element);
+			default:
+		}
+		var aliased = aliasedType(session, type);
+		return aliased == null ? type : presentType(session, aliased);
+	}
+
+	/** The type that `type`, the use of a typedef, stands for; null for another type. */
+	static function aliasedType(session:TypingSession, type:AstType):Null<AstType> {
+		var name:String, arguments:Array<AstType>;
+		switch type {
 			case AppliedType(owner, parameters): name = owner;
 				arguments = parameters;
 			case NamedType(owner): name = owner;
@@ -393,7 +414,7 @@ class RpcServiceTyping {
 		if (alias == null || alias.typeParameters.length != arguments.length)
 			return null;
 		var substitutions = [for (i in 0...arguments.length) alias.typeParameters[i] => arguments[i]];
-		return applied(session, ImplicitConstructors.substitute(alias.type, substitutions), target, count);
+		return ImplicitConstructors.substitute(alias.type, substitutions);
 	}
 
 	static function parameter(local:TemporaryLocal, type:AstType, span:SourceSpan):AstArgument

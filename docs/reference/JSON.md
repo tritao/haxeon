@@ -69,7 +69,7 @@ final text = JsonSchema.toJson<Query>(); // a constant String
 | --- | --- |
 | `Int`, `Int64`; `Float`; `Bool`; `String` | `integer`; `number`; `boolean`; `string` |
 | `Null<T>` | `anyOf` the schema of `T` and `null` |
-| `Array<T>` | `array` with `items` |
+| `Array<T>`, `std.collections.ReadonlyArray<T>` | `array` with `items` |
 | `Map<K, V>` | `object` with `additionalProperties` |
 | class, struct or typedef | `object` with `properties`, `required` and `additionalProperties: false` |
 | raw-value enum, closed enum abstract | its type with an `enum` of its values |
@@ -93,7 +93,7 @@ Annotations on a field add what its value may be:
 | `@:min(n)`, `@:max(n)` | a number | `minimum`, `maximum` |
 | `@:minLength(n)`, `@:maxLength(n)` | a `String` | `minLength`, `maxLength`, in code points |
 | `@:pattern("regex")` | a `String` | `pattern` |
-| `@:minItems(n)`, `@:maxItems(n)` | an `Array` | `minItems`, `maxItems` |
+| `@:minItems(n)`, `@:maxItems(n)` | an `Array` or `ReadonlyArray` | `minItems`, `maxItems` |
 
 The field may be nullable, and its limits are then about a value that is not null. The arguments are literals; one of the wrong
 kind, an annotation on another type and a minimum above its maximum are compile errors. `Json.decode` does not check the

@@ -691,6 +691,7 @@ while-arithmetic
 wire-final-record
 wire-named-record
 wire-pinned-record
+wire-readonly-array
 wire-nested-value
 wire-scalar-abstracts
 xml-edit-errors

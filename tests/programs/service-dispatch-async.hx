@@ -1,6 +1,7 @@
 import std.async.Future;
 import std.async.Outcome;
 import std.async.Promise;
+import std.collections.ReadonlyArray;
 import std.json.Json;
 import std.json.JsonValue;
 import std.rpc.ServiceDispatch;
@@ -31,6 +32,8 @@ class Opaque {
 		return "opaque";
 }
 
+abstract Metres(Float) from Float to Float {}
+
 typedef Later<T> = Future<Result<T, Fault>>;
 
 interface Shop {
@@ -50,6 +53,7 @@ interface Shop {
 	function ping(nothing:Nothing):Future<Nothing>;
 	function mend(fault:Fault, times:Int = 3):Future<Int>;
 	function stock(counts:Map<String, Int>):Future<Int>;
+	function measure(lengths:ReadonlyArray<Metres>, extra:Metres = 2.5):Later<ReadonlyArray<Metres>>;
 }
 
 class Counter implements Shop {
@@ -106,6 +110,11 @@ class Counter implements Shop {
 
 	public function stock(counts:Map<String, Int>):Future<Int>
 		return Future.resolved([for (name in counts.keys()) name].length);
+
+	public function measure(lengths:ReadonlyArray<Metres>, extra:Metres = 2.5):Later<ReadonlyArray<Metres>> {
+		final longer:ReadonlyArray<Metres> = [for (length in lengths)((length:Float) + (extra:Float):Metres)];
+		return Future.resolved((Ok(longer):Result<ReadonlyArray<Metres>, Fault>));
+	}
 }
 
 var failed = 0;
@@ -167,6 +176,9 @@ function main():Int {
 	expect(27, shown(call("stock", '{"counts":{"any":1,"key":2}}')) == "2");
 	expect(28, method("mend").inputSchema.field("properties")?.field("times")?.toString()
 		== '{"anyOf":[{"type":"integer"},{"type":"null"}],"default":3}');
+	expect(29, shown(call("measure", '{"lengths":[1,2.5]}')) == "[3.5,5]"
+		&& shown(call("measure", '{"lengths":[1],"extra":0.25}')) == "[1.25]"
+		&& shown(call("measure", '{"lengths":null}')) == 'invalid: Invalid argument "lengths": Expected JSON array');
 	shop.calls = 0;
 
 	final sold = call("shop.sell", '{"amount":2}');

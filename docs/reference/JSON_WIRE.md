@@ -21,7 +21,7 @@ decoding, as in the [MessagePack workaround](MESSAGEPACK.md).
 
 The envelope has `version: 1` and then a `value` member, in that order, so the decoder
 knows the version before it reads the value: it streams the text without building a tree.
-Arrays are JSON arrays.
+Arrays are JSON arrays, `std.collections.ReadonlyArray<T>` as `Array<T>`.
 Name-keyed records are JSON objects, with members written in declaration order.
 Structurally identical unannotated typedefs use the same schema and field
 order. Records without a declaration use the compiler's canonical field order.

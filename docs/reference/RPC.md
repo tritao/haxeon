@@ -113,7 +113,8 @@ function call(files:Files, name:String, input:JsonValue):Result<JsonValue, Dispa
 Each `ServiceMethodInfo` has the method's `name`, `doc`, `readOnly` (`@:readOnly`; `@:mutating` states the default),
 `inputSchema`, `outputSchema`, `errorSchema` and `invokeJson`. The input is always a JSON object: the fields of the one parameter when that
 is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. The schema of
-a parameter, or of a record's field, gives a literal default as `default`. Unlike the methods of
+a parameter, or of a record's field, gives a literal default as `default`, one of an abstract over a scalar included unless a
+`@:from` function converts it. Parameters, fields and results may be `std.collections.ReadonlyArray<T>` as well as `Array<T>`. Unlike the methods of
 an `RpcConnection`, these take any number of parameters.
 
 The `Err` of `invokeJson` is a `DispatchError`, whose text `describe()` gives; an exception the method throws passes through:

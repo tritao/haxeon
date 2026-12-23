@@ -32,6 +32,21 @@ enum RoomError {
 
 typedef Outcome<T> = Result<T, RoomError>;
 
+abstract Metres(Float) from Float to Float {}
+
+abstract Title(String) from String to String {}
+
+/** Its literals are converted, so none is the value. */
+abstract Cents(Int) to Int {
+	inline function new(value:Int)
+		this = value;
+
+	@:from public static inline function ofEuros(euros:Int):Cents
+		return new Cents(euros * 100);
+}
+
+typedef MaybeMetres = Null<Metres>;
+
 /** The rooms of a house. */
 interface Rooms {
 	/**
@@ -74,6 +89,10 @@ interface Rooms {
 	function build(segments:Int = 32, label:String = "a \"box\"", enabled:Bool = false, scale:Float = 1.0,
 			offset:Float = -0.5,
 			serial:Int64 = 0xFFFFFFFF, parent:Null<String> = null):String;
+
+	function stretch(length:Metres = 2.5):Result<Metres, String>;
+	function furnish(width:Metres = 2, depth:Null<Metres> = -1.5, height:MaybeMetres = 3.5, title:Title = "desk",
+			price:Cents = 3):String;
 
 	function tally(counts:Map<String, Int>, sizes:Map<String, Size>):Int;
 }
@@ -148,6 +167,13 @@ class House implements Rooms {
 			offset:Float = -0.5, serial:Int64 = 0xFFFFFFFF, parent:Null<String> = null):String
 		return '$segments $label $enabled ${scale == 1.0} $offset $serial $parent';
 
+	public function stretch(length:Metres = 2.5):Result<Metres, String>
+		return (length:Float) > 100 ? Err("too long") : Ok(length);
+
+	public function furnish(width:Metres = 2, depth:Null<Metres> = -1.5, height:MaybeMetres = 3.5,
+			title:Title = "desk", price:Cents = 3):String
+		return '${(width:Float) == 2.0} $depth $height ${(title:String)} ${(price:Int)}';
+
 	public function tally(counts:Map<String, Int>, sizes:Map<String, Size>):Int {
 		calls++;
 		return [for (name in counts.keys()) name].length + [for (name in sizes.keys()) name].length;
@@ -176,7 +202,7 @@ function main():Int {
 		}
 
 	expect("names", [for (entry in methods) entry.name].join(","),
-		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo,lock,enter,build,tally");
+		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo,lock,enter,build,stretch,furnish,tally");
 	expect("read only", [for (entry in methods) if (entry.readOnly) entry.name].join(","), "count,find,crash");
 	expect("doc", method("arch.resize_room").doc, "Resizes one room.\n\nFails for a room that does not exist.");
 	expect("one-line doc", method("count").doc, "How many rooms there are.");
@@ -253,6 +279,17 @@ function main():Int {
 		'{"segments":{"anyOf":[{"type":"integer"},{"type":"null"}],"default":32},"label":{"anyOf":[{"type":"string"},{"type":"null"}],"default":"a \\"box\\"","description":"what it reads"},"enabled":{"anyOf":[{"type":"boolean"},{"type":"null"}],"default":false},"scale":{"anyOf":[{"type":"number"},{"type":"null"}],"default":1},"offset":{"anyOf":[{"type":"number"},{"type":"null"}],"default":-0.5},"serial":{"anyOf":[{"type":"integer"},{"type":"null"}],"default":4294967295},"parent":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null}}');
 	expect("literal defaults used", call("build", '{}'),
 		'"32 a \\"box\\" false true -0.5 4294967295 null"');
+	expect("abstract default", method("stretch").inputSchema.field("properties")?.toString() ?? "",
+		'{"length":{"anyOf":[{"type":"number"},{"type":"null"}],"default":2.5}}');
+	expect("abstract default used", call("stretch", '{}'), "2.5");
+	expect("abstract default overridden", call("stretch", '{"length":4.5}'), "4.5");
+	expect("abstract Err", call("stretch", '{"length":101}'), 'error: too long "too long"');
+	// What `@:from` makes of the literal is not in the schema, but is the default.
+	expect("abstract defaults", method("furnish").inputSchema.field("properties")?.toString() ?? "",
+		'{"width":{"anyOf":[{"type":"number"},{"type":"null"}],"default":2},"depth":{"anyOf":[{"type":"number"},{"type":"null"}],"default":-1.5},"height":{"anyOf":[{"type":"number"},{"type":"null"}],"default":3.5},"title":{"anyOf":[{"type":"string"},{"type":"null"}],"default":"desk"},"price":{"anyOf":[{"type":"integer","description":"Its literals are converted, so none is the value."},{"type":"null"}]}}');
+	expect("abstract defaults used", call("furnish", '{}'), '"true -1.5 3.5 desk 300"');
+	expect("abstract defaults overridden",
+		call("furnish", '{"width":7.5,"depth":1.5,"height":2.5,"title":"bed","price":5}'), '"false 1.5 2.5 bed 5"');
 
 	expect("defaults", call("add", '{"name":"den","width":3}'), '{"name":"den","area":6}');
 	expect("all parameters", call("add", '{"width":3,"height":5,"owner":"Ada","name":"den"}'),

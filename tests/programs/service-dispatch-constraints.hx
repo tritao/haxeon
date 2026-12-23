@@ -40,6 +40,7 @@ interface Finder {
 	function search(request:Search):Int;
 	function page(@:min(1) @:max(50) size:Int = 10, @:minLength(1) ?after:String, @:maxItems(2) tags:Array<String>):Int;
 	function look(window:Window, shape:Null<Shape>):Int;
+	function raise(@:min(0.5) @:max(9) height:Metres = 2.5):Metres;
 }
 
 class Implementation implements Finder {
@@ -61,6 +62,9 @@ class Implementation implements Finder {
 		calls++;
 		return window.from;
 	}
+
+	public function raise(height:Metres = 2.5):Metres
+		return height;
 }
 
 var failed = 0;
@@ -145,5 +149,10 @@ function main():Int {
 	expect(45, call(2, '{"window":{"from":3},"shape":{"name":"a","kind":"Named","spot":{"x":9,"up":1}}}')
 		== 'Invalid argument "shape.spot.x": must be at most 1.5');
 	expect(46, call(2, '{"window":{"from":3},"shape":{"name":"a","kind":"Named","spot":null}}') == "3");
+	expect(49, methods[3].inputSchema.field("properties")?.toString()
+		== '{"height":{"anyOf":[{"type":"number","minimum":0.5,"maximum":9},{"type":"null"}],"default":2.5}}');
+	expect(50, call(3, '{}') == "2.5");
+	expect(51, call(3, '{"height":7.5}') == "7.5");
+	expect(52, call(3, '{"height":0.25}') == 'Invalid argument "height": must be at least 0.5');
 	return failed == 0 ? 42 : failed;
 }

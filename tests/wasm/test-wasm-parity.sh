@@ -30,6 +30,7 @@ inline_cases=(
 	enum-jump-table
 	wire-nested-value
 	wire-scalar-abstracts
+	wire-readonly-array
 	readonly-array-context
 	equality-array-conformance
 	stdlib-fphelper
