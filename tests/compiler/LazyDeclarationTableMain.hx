@@ -33,6 +33,7 @@ class LazyDeclarationTableMain {
 		testDeclarationIndex();
 		testLazySemanticProgramTyping();
 		testEndToEndLazyRestartBodyEdit();
+		testLintFactsLoadNoModule();
 		Sys.println("PASS: demand-loaded DeclarationTable, DeclarationIndex, and SemanticProgram");
 	}
 
@@ -256,6 +257,40 @@ class LazyDeclarationTableMain {
 		var typedAll = Typer.type(semanticAll, {selected: ["main" => true]}).program;
 		expect(typedAll.functions.length >= 1, "Typer with onAll should type main cleanly");
 		expect(allCalls > 0, "whole-table scans in Typer should invoke onAll when bound");
+	}
+
+	/**
+	 * The lint facts of a body typed after a restart (`UnclosedDisposables`, `MutexDeferReleases`) load the declarations of
+	 * `Disposable` and `Mutex` only for a body that uses such a value, though the program has both.
+	 */
+	static function testLintFactsLoadNoModule():Void {
+		var identity = "lint facts restart",
+			used = "class Used { public static function compute(x:Int):Int return x + 1; }",
+			sources = [
+				"Used.hx" => used,
+				"Resource.hx"
+					=> "class Resource implements Disposable { public function new() {} public function dispose():Void {} "
+					+ "public function locked():Int { var m = new std.thread.Mutex(); m.acquire(); m.release(); return 1; } }",
+				"Main.hx"
+					=> "function main():Int { var r = new Resource(); defer r.dispose(); return Used.compute(3) + r.locked(); }"
+			];
+		var first = new Compiler("stdlib");
+		first.livePatching = false;
+		for (path => text in sources)
+			first.update(path, text);
+		first.compile("Main", null, false);
+		first.state.storedModules.capture(first.state);
+		var restarted = new Compiler("stdlib", null, null,
+			new StoredQueries(identity, [first.state.queries.save(identity, true).bytes()], true));
+		restarted.livePatching = false;
+		sources.set("Used.hx", StringTools.replace(used, "x + 1", "x + 2"));
+		for (path => text in sources)
+			restarted.update(path, text);
+		var rebuilt = restarted.compile("Main", null, false);
+		expect(rebuilt.metrics.retypedFunctions == 1,
+			'a body edit beside a Disposable and a Mutex should retype 1 function, got ${rebuilt.metrics.retypedFunctions}');
+		expect(rebuilt.metrics.modulesParsed == 1,
+			'a body edit beside a Disposable and a Mutex should parse 1 module, got ${rebuilt.metrics.modulesParsed}');
 	}
 
 	static function testEndToEndLazyRestartBodyEdit():Void {

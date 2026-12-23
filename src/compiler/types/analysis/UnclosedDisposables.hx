@@ -27,7 +27,7 @@ class UnclosedDisposables {
 	/** Scans `body` (already monomorph-settled) and appends any unclosed disposable locals to `out`. */
 	public static function inBody(session:TypingSession, body:TypedBody, unit:String,
 			out:Array<UnclosedDisposable>):Void {
-		if (!session.declarations.interfaces.exists(StdlibNames.DISPOSABLE))
+		if (!holdsFreshObject(body) || !session.declarations.interfaces.exists(StdlibNames.DISPOSABLE))
 			return;
 		var candidates:Array<{
 			localText:String,
@@ -245,19 +245,38 @@ class UnclosedDisposables {
 		}
 	}
 
-	static function disposableElement(session:TypingSession, rawType:CompilerType,
-			contract:CompilerType):Null<CompilerType> {
+	/**
+	 * Whether `body` declares a local that holds a fresh class or interface value, the only kind reported. The body alone answers:
+	 * asking the program for `Disposable` first would load and parse its module in every restarted build that types a function.
+	 */
+	static function holdsFreshObject(body:TypedBody):Bool {
+		var found = false;
+		body.walk(stmtId -> {
+			if (found || body.stmtKindAt(stmtId) != SVar)
+				return;
+			var initId:TypedExprId = body.stmtArg1At(stmtId);
+			found = objectType(body.types[body.exprTypeAt(initId)]) != null && isFreshOwned(body, initId);
+		}, _ -> {});
+		return found;
+	}
+
+	/** The class or interface type `rawType` is, or is nullable of, or null. */
+	static function objectType(rawType:CompilerType):Null<CompilerType> {
 		var type = compiler.types.Monomorphs.follow(rawType);
 		type = switch type {
 			case TNullable(element): compiler.types.Monomorphs.follow(element);
 			default: type;
 		};
 		return switch type {
-			case TInstance(NominalKind.Class | NominalKind.Interface, _, _):
-				session.relations.satisfiesConstraint(type, contract) ? type : null;
-			default:
-				null;
+			case TInstance(NominalKind.Class | NominalKind.Interface, _, _): type;
+			default: null;
 		};
+	}
+
+	static function disposableElement(session:TypingSession, rawType:CompilerType,
+			contract:CompilerType):Null<CompilerType> {
+		var type = objectType(rawType);
+		return type != null && session.relations.satisfiesConstraint(type, contract) ? type : null;
 	}
 
 	/** Unwraps non-escaping conversion (and optionally single-binding block) wrappers around an expression. */

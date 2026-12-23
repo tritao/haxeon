@@ -30,7 +30,7 @@ class MutexDeferReleases {
 	/** Scans `body` (already monomorph-settled) and appends any unreleased `std.thread.Mutex.acquire()` calls to `out`. */
 	public static function inBody(session:TypingSession, body:TypedBody, unit:String,
 			out:Array<MutexDeferRelease>, ?owner:String, ?fnName:String, isStatic:Bool = false):Void {
-		if (!session.declarations.classes.exists(MUTEX_NAME))
+		if (!mentionsMutex(body))
 			return;
 		var acquires:Array<{
 			key:String,
@@ -201,6 +201,17 @@ class MutexDeferReleases {
 			}
 		}, false);
 		return found;
+	}
+
+	/**
+	 * Whether any type `body` mentions is a `Mutex`. The body alone answers: asking the program for the class would load and parse
+	 * its module in every restarted build that types a function, and make each body read it.
+	 */
+	static function mentionsMutex(body:TypedBody):Bool {
+		for (type in body.types)
+			if (isMutexType(type))
+				return true;
+		return false;
 	}
 
 	static function isMutexType(rawType:CompilerType):Bool {
