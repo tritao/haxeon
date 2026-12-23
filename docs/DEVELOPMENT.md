@@ -215,7 +215,7 @@ workflow's latest finished run on main is red (`scripts/main-guards.sh`, through
 next push meets a failure instead of adding to it: fix it or find its owner, and push the fix, or a change it cannot concern,
 with `SKIP_MAIN_GUARDS=1`. The same holds for CI's NativeKit packages workflow, which builds every package with the compiler
 and runs the web showcase's visual suite: such a push, and one that changes `packages/`, fails while it is red. A build's instructions and memory follow the length of the paths it
-sees, so the guard writes the programs it measures and the trees they compile under `/tmp/haxeon-perf-guard/` and a digest of its
+sees, so the guard writes the programs it measures and the trees they compile under `/var/tmp/haxeon-perf-guard/` and a digest of its
 output directory, whose path has the same length from every checkout; its logs stay in the output directory. The live part's
 trees are still in the output directory: compare it across checkouts with `HAXEON_SUITE_OUT` set to directories whose paths are
 as long as each other. The same compiler on the same input allocates the same blocks, in the same order, from one run to the

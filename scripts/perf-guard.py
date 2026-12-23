@@ -142,8 +142,9 @@ MEASURED = None
 
 def measured_root(out):
     """The directory MEASURED names for the output directory `out`: one of its own, so that guards run from two checkouts do not
-    share one, at a path of the same length whatever `out` is."""
-    root = os.path.join("/tmp", "haxeon-perf-guard", hashlib.sha256(os.path.realpath(out).encode()).hexdigest()[:16])
+    share one, at a path of the same length whatever `out` is. Under /var/tmp, whose few entries change little: the CLI lists each
+    directory above a project for its workspace file, and /tmp holds whatever the machine's other programs left there."""
+    root = os.path.join("/var/tmp", "haxeon-perf-guard", hashlib.sha256(os.path.realpath(out).encode()).hexdigest()[:16])
     os.makedirs(root, exist_ok=True)
     return root
 
