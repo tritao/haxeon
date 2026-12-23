@@ -1584,6 +1584,28 @@ class FrameworkSmoke {
         || pageEditor.selectionFocus != 3) throw new Exception("Shift PageUp did not contract the selection");
       if (pageEditor.text != pageText) throw new Exception("page navigation changed document text");
     }
+    var sourceLine = [for (_ in 0...100) "x"].join("");
+    var sourceText = [for (_ in 0...100) sourceLine].join("\n");
+    var sourceArea = new Keyed("editable-source", new TextField(sourceText, multiline: true, wrap: TextWrap.None));
+    var sourceFrame = new LayoutFrame(256.0, 192.0);
+    var sourceRoot = context.submit(sourceArea, sourceFrame);
+    var sourceState:TextFieldState = context.mountState(sourceRoot.id, TextFieldState);
+    var sourceEditor:TextEditorState = cast sourceState.editor;
+    if (!context.focusWidget(sourceRoot.id)) throw new Exception("source field did not focus");
+    sourceEditor.placeCaret(0, false);
+    sourceEditor.requestCaretReveal();
+    sourceRoot = context.submit(sourceArea, sourceFrame);
+    var initialX = sourceEditor.scrollOffsetX;
+    var initialY = sourceEditor.scrollOffsetY;
+    var sourceBounds = sourceRoot.resolved;
+    if (sourceBounds == null) throw new Exception("source field did not resolve");
+    sourceEditor.requestCaretReveal();
+    context.scroll(sourceBounds.x + sourceBounds.width * 0.5, sourceBounds.y + sourceBounds.height * 0.5, 40, 60);
+    context.submit(sourceArea, sourceFrame);
+    if (sourceEditor.scrollOffsetX != initialX + 40 || sourceEditor.scrollOffsetY != initialY + 60)
+      throw new Exception('editable multiline wheel offsets: ${sourceEditor.scrollOffsetX}, ${sourceEditor.scrollOffsetY}');
+    if (sourceEditor.selectionAnchor != 0 || sourceEditor.selectionFocus != 0 || sourceEditor.text != sourceText)
+      throw new Exception("editable multiline wheel scrolling changed the selection or text");
     var lineArea = new TextField("first line\nsecond\nthird line", multiline: true);
     var lineRoot = context.submit(new Keyed("visual-line-navigation", lineArea), new LayoutFrame(256.0, 192.0));
     var lineState:TextFieldState = context.mountState(lineRoot.id, TextFieldState);
