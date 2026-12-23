@@ -81,6 +81,8 @@ class LintCommand {
 		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
+		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
+		+ "duplicate-branch, mutex-defer-release, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat";
 
@@ -359,12 +361,22 @@ class LintCommand {
 				checkUnwrapInTry = selected.exists("unwrap-in-try"),
 				checkSilentCatch = selected.exists("silent-catch"),
 				checkCatchCleanupDefer = selected.exists("catch-cleanup-defer"),
+				checkNoUnsafeCast = selected.exists("no-unsafe-cast"),
+				checkNoDynamic = selected.exists("no-dynamic"),
+				checkNoUntyped = selected.exists("no-untyped"),
+				checkNoNullSafetyOff = selected.exists("no-null-safety-off"),
+				checkDisposableInterface = selected.exists("disposable-interface"),
+				checkNanComparison = selected.exists("nan-comparison"),
+				checkDuplicateBranch = selected.exists("duplicate-branch"),
+				checkMutexDeferRelease = selected.exists("mutex-defer-release"),
 				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
 				&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
 				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException
-				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer)
+				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer
+				&& !checkNoUnsafeCast && !checkNoDynamic && !checkNoUntyped && !checkNoNullSafetyOff
+				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch && !checkMutexDeferRelease)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -384,7 +396,7 @@ class LintCommand {
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics || checkClassViews || checkLegacyProperties || checkRedundantNew
 				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
-				|| checkResultTry || checkCatchException || (checkCatchString && !compatHaxe))
+				|| checkResultTry || checkCatchException || (checkCatchString && !compatHaxe) || checkNoUntyped)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 			var redundant = checkArguments && !off.exists("redundant-argument-name")
 				&& code != null ? RedundantArgumentNames.find(code) : [];
@@ -419,7 +431,15 @@ class LintCommand {
 				&& code != null ? CatchStringLint.find(path, source, code) : [];
 			var needsErrorAst = (checkUnwrapInTry && !off.exists("unwrap-in-try"))
 				|| (checkSilentCatch && !off.exists("silent-catch"))
-				|| (checkCatchCleanupDefer && !off.exists("catch-cleanup-defer"));
+				|| (checkCatchCleanupDefer && !off.exists("catch-cleanup-defer"))
+				|| (checkNoUnsafeCast && !off.exists("no-unsafe-cast"))
+				|| (checkNoDynamic && !off.exists("no-dynamic"))
+				|| (checkNoUntyped && !off.exists("no-untyped"))
+				|| (checkNoNullSafetyOff && !off.exists("no-null-safety-off"))
+				|| (checkDisposableInterface && !off.exists("disposable-interface"))
+				|| (checkNanComparison && !off.exists("nan-comparison"))
+				|| (checkDuplicateBranch && !off.exists("duplicate-branch"))
+				|| (checkMutexDeferRelease && !off.exists("mutex-defer-release"));
 			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
 			var unwrapInTries = checkUnwrapInTry && !off.exists("unwrap-in-try")
 				&& errorProgram != null ? UnwrapInTryLint.findInProgram(errorProgram) : [];
@@ -427,6 +447,22 @@ class LintCommand {
 				&& errorProgram != null ? SilentCatchLint.findInProgram(file, errorProgram) : [];
 			var catchCleanupDefers = checkCatchCleanupDefer && !off.exists("catch-cleanup-defer")
 				&& errorProgram != null ? CatchCleanupDeferLint.findInProgram(file, errorProgram) : [];
+			var unsafeCasts = checkNoUnsafeCast && !off.exists("no-unsafe-cast")
+				&& errorProgram != null ? NoUnsafeCastLint.findInProgram(errorProgram) : [];
+			var dynamicTypes = checkNoDynamic && !off.exists("no-dynamic")
+				&& errorProgram != null ? NoDynamicLint.findInProgram(errorProgram) : [];
+			var untypedUses = checkNoUntyped && !off.exists("no-untyped")
+				? NoUntypedLint.find(path, source, errorProgram, code) : [];
+			var nullSafetyOffs = checkNoNullSafetyOff && !off.exists("no-null-safety-off")
+				&& errorProgram != null ? NoNullSafetyOffLint.findInProgram(errorProgram) : [];
+			var missingDisposables = checkDisposableInterface && !off.exists("disposable-interface")
+				&& errorProgram != null ? DisposableInterfaceLint.findInProgram(errorProgram) : [];
+			var nanComparisons = checkNanComparison && !off.exists("nan-comparison")
+				&& errorProgram != null ? NanComparisonLint.findInProgram(errorProgram) : [];
+			var duplicateBranches = checkDuplicateBranch && !off.exists("duplicate-branch")
+				&& errorProgram != null ? DuplicateBranchLint.findInProgram(errorProgram) : [];
+			var mutexMissingDefers = checkMutexDeferRelease && !off.exists("mutex-defer-release")
+				&& errorProgram != null ? MutexDeferReleaseLint.findInProgram(errorProgram) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -439,6 +475,9 @@ class LintCommand {
 				&& objectInitShorthands.length == 0 && constructorParams.length == 0 && singleArmSwitches.length == 0
 				&& resultTrySwitches.length == 0 && catchExceptions.length == 0 && catchStrings.length == 0
 				&& unwrapInTries.length == 0 && silentCatches.length == 0 && catchCleanupDefers.length == 0
+				&& unsafeCasts.length == 0 && dynamicTypes.length == 0 && untypedUses.length == 0
+				&& nullSafetyOffs.length == 0 && missingDisposables.length == 0 && nanComparisons.length == 0
+				&& duplicateBranches.length == 0 && mutexMissingDefers.length == 0
 				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
@@ -448,9 +487,13 @@ class LintCommand {
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
 				+ constructorParams.length + singleArmSwitches.length + resultTrySwitches.length
 				+ catchExceptions.length + catchStrings.length + unwrapInTries.length + silentCatches.length
-				+ catchCleanupDefers.length + finals.length + shadows.length;
+				+ catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length + untypedUses.length
+				+ nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
+				+ duplicateBranches.length + mutexMissingDefers.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + shadows.length + unwrapInTries.length
-				+ silentCatches.length + catchCleanupDefers.length + unfixableCatchStrings;
+				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
+				+ untypedUses.length + nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
+				+ duplicateBranches.length + mutexMissingDefers.length + unfixableCatchStrings;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -497,6 +540,22 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: Empty catch block silently swallows exceptions; log, handle, rethrow, or add a comment explaining why ignoring is safe');
 			for (item in catchCleanupDefers)
 				Sys.println('$path:${file.lineAt(item.start)}: Duplicate cleanup in try/catch-rethrow (${item.preview}) can be replaced with defer');
+			for (item in unsafeCasts)
+				Sys.println('$path:${file.lineAt(item.start)}: Unsafe untyped cast; use safe cast(expr, Type) or explicit typing instead');
+			for (item in dynamicTypes)
+				Sys.println('$path:${file.lineAt(item.start)}: Avoid explicit Dynamic type annotation; use a concrete type, type parameter, or interface instead');
+			for (item in untypedUses)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in nullSafetyOffs)
+				Sys.println('$path:${file.lineAt(item.start)}: Avoid ${item.form}; keep null safety enabled and handle nullable values explicitly');
+			for (item in missingDisposables)
+				Sys.println('$path:${file.lineAt(item.start)}: Class "${item.className}" declares public function dispose():Void without implementing std.Disposable');
+			for (item in nanComparisons)
+				Sys.println('$path:${file.lineAt(item.start)}: Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead');
+			for (item in duplicateBranches)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mutexMissingDefers)
+				Sys.println('$path:${file.lineAt(item.start)}: "${item.receiver}.acquire()" has no matching "${item.receiver}.release()" in this scope; add "defer ${item.receiver}.release();"');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1
@@ -668,6 +727,22 @@ class LintCommand {
 				throw new InternalError('Rule "silent-catch" has no fix: log, handle, rethrow, or add a comment explaining why ignoring the exception is safe');
 			case "catch-cleanup-defer":
 				throw new InternalError('Rule "catch-cleanup-defer" has no fix: replace the duplicated try/catch-rethrow cleanup with defer');
+			case "no-unsafe-cast":
+				throw new InternalError('Rule "no-unsafe-cast" has no fix: replace bare cast with cast(expr, Type) or proper typing');
+			case "no-dynamic":
+				throw new InternalError('Rule "no-dynamic" has no fix: replace explicit Dynamic annotations with concrete types, type parameters, or interfaces');
+			case "no-untyped":
+				throw new InternalError('Rule "no-untyped" has no fix: replace untyped/Reflect usage with typed APIs or interfaces');
+			case "no-null-safety-off":
+				throw new InternalError('Rule "no-null-safety-off" has no fix: remove @:nullSafety(Off) and handle nullable values explicitly');
+			case "disposable-interface":
+				throw new InternalError('Rule "disposable-interface" has no fix: add "implements std.Disposable" to each class declaring public function dispose():Void');
+			case "nan-comparison":
+				throw new InternalError('Rule "nan-comparison" has no fix: replace Math.NaN comparisons with Math.isNaN(x)');
+			case "duplicate-branch":
+				throw new InternalError('Rule "duplicate-branch" has no fix: remove or fix the duplicate condition, branch body, or self-assignment');
+			case "mutex-defer-release":
+				throw new InternalError('Rule "mutex-defer-release" has no fix: add "defer <receiver>.release();" after acquire()');
 			default:
 		}
 	}

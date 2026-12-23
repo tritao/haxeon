@@ -456,6 +456,7 @@ class TestCatalog {
 		"LintModernSyntaxMain",
 		"LintResultTryMain",
 		"LintGroupsMain",
+		"LintSyntaxCorrectnessMain",
 		"LspLintMain",
 		"TestEntryUpgradesMain",
 		"LspCheckSessionMain",

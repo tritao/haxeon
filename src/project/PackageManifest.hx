@@ -322,6 +322,14 @@ class LintManifest {
 		"unwrap-in-try",
 		"silent-catch",
 		"catch-cleanup-defer",
+		"no-unsafe-cast",
+		"no-dynamic",
+		"no-untyped",
+		"no-null-safety-off",
+		"disposable-interface",
+		"nan-comparison",
+		"duplicate-branch",
+		"mutex-defer-release",
 		"no-typedef-mutation"
 	];
 
@@ -359,6 +367,14 @@ class LintManifest {
 		"unwrap-in-try",
 		"silent-catch",
 		"catch-cleanup-defer",
+		"no-unsafe-cast",
+		"no-dynamic",
+		"no-untyped",
+		"no-null-safety-off",
+		"disposable-interface",
+		"nan-comparison",
+		"duplicate-branch",
+		"mutex-defer-release",
 		"no-typedef-mutation"
 	];
 

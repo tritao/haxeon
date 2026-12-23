@@ -11,7 +11,24 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
   `integer-text`, `missing-import`, `shadowed-local`).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
-  `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, and workspace-only `layering`).
+  `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, `catch-exception`, `catch-string`,
+  `unwrap-in-try`, `silent-catch`, `catch-cleanup-defer`, `no-unsafe-cast`, `no-dynamic`, `no-untyped`,
+  `no-null-safety-off`, `disposable-interface`, `nan-comparison`, `duplicate-branch`, `mutex-defer-release`,
+  `no-typedef-mutation`, and workspace-only `layering`).
+
+Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
+
+- `no-unsafe-cast`: flags bare untyped `cast expr` not wrapped in `(cast expr : T)`.
+- `no-dynamic`: flags explicit `Dynamic` type annotations (including generic arguments like `Array<Dynamic>`).
+- `no-untyped`: flags `untyped` expressions as well as `import Reflect;`, `using Reflect;`, and `Reflect.*` usage.
+- `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
+- `disposable-interface`: flags classes declaring non-override `public function dispose():Void` (zero required args)
+  without implementing `std.Disposable` or `Disposable`.
+- `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`).
+- `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, and self-assignments
+  (`a = a`, `this.a = this.a`) on simple identifier/field paths.
+- `mutex-defer-release`: flags zero-argument `<receiver>.acquire()` calls with no matching `<receiver>.release()` in
+  the same function/lambda scope (advise `defer <receiver>.release();`).
 
 Select or exclude rules and groups on the command line:
 
