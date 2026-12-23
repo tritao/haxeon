@@ -8,14 +8,29 @@ import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
 
 import compiler.ir.Ir;
 
-/** Boxed enum descriptors are needed by boxed carriers and reflection, never by a nominal I32 tag alone. */
+/**
+ * Which enums need a boxed descriptor at run time.
+ *
+ * HashLink's runtime reads values by their descriptors: it prints the arguments of an enum, reads a field by name and calls a
+ * closure with Dynamic arguments, and boxes a tag it finds there as the case the tag's type names. So an enum stored as a tag
+ * needs its descriptor wherever a type of the program names the tag (`declarations`). A release build has already made plain
+ * integers of the tags that reach no such place (`IrClosedEnumTagAbi`). Wasm reads values through generated functions, whose
+ * adapters name the boxed enums they make, so there a tag alone needs none (`physical`).
+ */
 class IrEnumRuntimeTypes {
 	/**
-	 * The enums whose boxed descriptors the program needs. `uses`, a summary of `database`, keeps each function's part
+	 * The enums whose boxed descriptors HashLink's runtime needs. `uses`, a summary of `database`, keeps each function's part
 	 * (`functionNames`) while the function is the same object; with `checks`, a kept part is read again and compared.
 	 */
 	public static function declarations(program:IrProgram, ?uses:IrContributionSummary<String>,
-			?database:compiler.query.QueryDatabase, checks = false):Array<IrEnum> {
+			?database:compiler.query.QueryDatabase, checks = false):Array<IrEnum>
+		return named(program, descriptor,
+			uses != null && database != null
+			? uses.collect(database, program.functions, functionNames, name -> name, checks, "enum uses") : null);
+
+	/** The enums of `program` with a payload, and those without one that `visit` finds in a type it names. */
+	static function named(program:IrProgram, visit:(IrType, String -> Void) -> Void,
+			functionUses:Null<Iterable<String>>):Array<IrEnum> {
 		var candidates:Map<String, Bool> = [
 			for (entry in program.enums)
 				if (IrEnumTagStorage.eligible(entry)) entry.name => true
@@ -51,27 +66,30 @@ class IrEnumRuntimeTypes {
 				visit(argument, note);
 			visit(entry.result, note);
 		}
-		if (uses != null && database != null)
-			for (name in uses.collect(database, program.functions, functionNames, name -> name, checks, "enum uses"))
+		if (functionUses != null)
+			for (name in functionUses)
 				note(name);
 		else
 			for (fn in program.functions)
-				for (name in functionNames(fn))
-					note(name);
+				visitFunction(fn, visit, note);
 		return [
 			for (entry in program.enums)
 				if (!candidates.exists(entry.name) || required.exists(entry.name)) entry
 		];
 	}
 
-	/** The enums function `fn` may need a boxed descriptor of, which depends on nothing else: each once. */
+	/** The enums function `fn` may need a boxed descriptor of (`declarations`), which depends on nothing else: each once. */
 	public static function functionNames(fn:IrFunction):Array<String> {
 		var names:Array<String> = [], seen:Map<String, Bool> = [];
-		function note(name:String):Void
-			if (!seen.exists(name)) {
-				seen.set(name, true);
-				names.push(name);
-			}
+		visitFunction(fn, descriptor, name -> if (!seen.exists(name)) {
+			seen.set(name, true);
+			names.push(name);
+		});
+		return names;
+	}
+
+	/** Notes the enums `visit` finds in the types of `fn`; a type value describes its tags, whatever `visit` makes of one. */
+	static function visitFunction(fn:IrFunction, visit:(IrType, String -> Void) -> Void, note:String->Void):Void {
 		switch fn.kind {
 			case ClosureAdapter(source, target):
 				descriptor(source, note);
@@ -97,24 +115,23 @@ class IrEnumRuntimeTypes {
 				row = body.nextRow(row);
 			}
 		}
-		return names;
 	}
 
 	/** Notes each enum a value of `type` carries boxed. */
-	static function visit(type:IrType, note:String->Void):Void
+	static function boxed(type:IrType, note:String->Void):Void
 		switch type {
 			case Enum(nameSym): var name = nameSym.name();
 				note(name);
 			case Array(inner), Iterator(inner), Nullable(inner):
-				visit(inner, note);
+				boxed(inner, note);
 			case Function(arguments, result):
 				for (argument in arguments)
-					visit(argument, note);
-				visit(result, note);
+					boxed(argument, note);
+				boxed(result, note);
 			default:
 		}
 
-	/** Notes each enum a type value of `type` describes, its tags included. */
+	/** Notes each enum `type` names, its tags included. */
 	static function descriptor(type:IrType, note:String->Void):Void
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
@@ -126,12 +143,12 @@ class IrEnumRuntimeTypes {
 					descriptor(argument, note);
 				descriptor(result, note);
 			default:
-				visit(type, note);
+				boxed(type, note);
 		}
 
 	/** This is a backend-only view, made after logical IR verification; the original keeps tag declarations for invariants. */
 	public static function physical(program:IrProgram):IrProgram {
-		var declarations = declarations(program);
+		var declarations = named(program, boxed, null);
 		if (declarations.length == program.enums.length)
 			return program;
 		var result = new IrProgram(program.entryPoint);

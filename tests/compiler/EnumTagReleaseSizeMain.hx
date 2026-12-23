@@ -17,7 +17,32 @@ class EnumTagReleaseSizeMain {
 				Sys.println("SIZE " + target + " inline=" + inlining + " Int=" + integer.length + " enum="
 					+ nominal.length);
 				checkReflection(target, inlining);
+				for (reader in readers)
+					checkText(target, inlining, reader);
 			}
+	}
+
+	/**
+	 * Expressions whose text the runtime gives from a tag no code boxes: it finds the tag in an enum's argument, in a field, or as
+	 * what a closure or a method returns to a caller that knows no types. The tag's type must still name its cases there.
+	 */
+	static final readers = [
+		{code: '(Held("x",pick()):Dynamic)', text: "Held(x,On)"},
+		{code: '(Held("x",null):Dynamic)', text: "Held(x,null)"},
+		{code: 'Reflect.field(new Owner(),"mode")', text: "On"},
+		{code: '(pick:Dynamic)()', text: "On"},
+		{code: '(new Owner():Dynamic).go()', text: "On"}
+	];
+
+	static function checkText(target:String, inlining:Bool, reader:{code:String, text:String}):Void {
+		var session = newSession(target, inlining);
+		session.update("Main.hx",
+			'enum Mode { Off; On; Hot; }\nenum Holding { None; Held(name:String,mode:Null<Mode>); }'
+			+ '\nvar picked=1;\nfunction pick():Mode return picked>1 ? Off : On;'
+			+ '\nclass Owner { public var mode:Mode=pick(); public function new() {} public function go():Mode return mode; }'
+			+ '\nfunction main():Int { var found=Std.string(${reader.code}); picked=2; return pick()==Off && found=="${reader.text}" ? 42 : 1; }');
+		run(target, encode(session.compile("Main").ir, target, session.sourceAnchors()));
+		Sys.println('PASS: release tag text $target inline=$inlining: ${reader.code}');
 	}
 
 	static function newSession(target:String, inlining:Bool):Compiler {
