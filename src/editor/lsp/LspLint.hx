@@ -397,8 +397,8 @@ class LspLint {
 						end: item.replaceEnd,
 						severity: 2,
 						unnecessary: false,
-						message: 'single-arm switch can be written "if (${item.subject} is ${item.pattern})"',
-						fixTitle: 'Convert switch to "if (${item.subject} is ${item.pattern})"',
+						message: 'single-arm switch can be written "if (${item.condition})"',
+						fixTitle: 'Convert switch to "if (${item.condition})"',
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
 

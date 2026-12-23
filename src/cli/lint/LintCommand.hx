@@ -575,7 +575,7 @@ class LintCommand {
 			for (item in constructorParams)
 				Sys.println('$path:${file.lineAt(item.start)}: field "${item.field}" assigned in constructor can be a constructor parameter "${item.suggestion}"');
 			for (item in singleArmSwitches)
-				Sys.println('$path:${file.lineAt(item.start)}: single-arm switch can be written "if (${item.subject} is ${item.pattern})"');
+				Sys.println('$path:${file.lineAt(item.start)}: single-arm switch can be written "if (${item.condition})"');
 			for (item in resultTrySwitches)
 				Sys.println('$path:${file.lineAt(item.start)}: Result propagation switch can be written "${item.replacement}"');
 			for (item in catchExceptions)
@@ -636,8 +636,8 @@ class LintCommand {
 				var config = projects.forFile(path),
 					wasFormatted = Formatter.format(source, config) == source,
 					edited:String;
-				// A propagation switch can hold another, which only the step by step rewrite reaches.
-				if (fixableCount <= 1 && resultTrySwitches.length == 0) {
+				// A propagation or single-arm switch can hold another, which only the step by step rewrite reaches.
+				if (fixableCount <= 1 && resultTrySwitches.length == 0 && singleArmSwitches.length == 0) {
 					var edits = new SourceEdits(file);
 					for (item in redundant)
 						edits.replace(item.removeStart, item.removeEnd, "");
@@ -657,8 +657,6 @@ class LintCommand {
 						edits.replace(item.removeStart, item.removeEnd, "");
 					if (constructorParams.length > 0)
 						ConstructorParamsLint.applyFixes(edits, constructorParams);
-					for (item in singleArmSwitches)
-						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in catchExceptions)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in fixableCatchStrings)
@@ -852,12 +850,14 @@ class LintCommand {
 				return items.length > 0;
 			}, true);
 		if (selected.exists("single-arm-switch") && !off.exists("single-arm-switch"))
-			applyStep((_, code, edits) -> {
-				var items = code == null ? [] : SingleArmSwitchLint.find(path, edited, code);
+			// Each pass rewrites the outermost switches, so one nested in another is found by the next.
+			while (applyStep((_, code, edits) -> {
+				var items = code == null
+					? [] : SingleArmSwitchLint.outermost(SingleArmSwitchLint.find(path, edited, code));
 				for (item in items)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 				return items.length > 0;
-			}, true);
+			}, true)) {}
 		if (selected.exists("result-try") && !off.exists("result-try"))
 			// Each pass rewrites the outermost switches, so one inside another's subject is found by the next.
 			while (applyStep((_, code, edits) -> {

@@ -15,6 +15,15 @@ typedef SingleArmSwitch = {
 	final replacement:String;
 	final subject:String;
 	final pattern:String;
+
+	/** The condition the `if` tests: `subject is Pattern(...)`, or `subject == Constructor` for one without a payload. */
+	final condition:String;
+}
+
+/** The comments of a rewritten switch that its subject, pattern and body do not hold, by where the `if` body takes them. */
+private typedef MovedComments = {
+	final leading:Array<FormatToken>;
+	final trailing:Array<FormatToken>;
 }
 
 private typedef SwitchArm = {
@@ -29,12 +38,32 @@ private typedef SwitchArm = {
 /**
  * Opt-in syntax lint rule `single-arm-switch`: detects simple statement-level 1-arm enum `switch` statements whose
  * other arm is empty (`case Ok(v): use(v); case Err(_):` or `default:` with empty body) and rewrites them to
- * `if (<subject> is <Pattern>) { ... }` under `--fix`.
+ * `if (<subject> is <Pattern>) { ... }` under `--fix`. A pattern without a payload is compared, `<subject> == Ready`: after
+ * `is` a bare name is a type, and `.match` is not available on the enum abstracts and constants such a pattern can also name.
+ *
+ * Comments around the subject, the pattern and the body move into the `if` body. A switch with a comment on its empty arm is
+ * skipped, since that arm has no place in the `if`.
  *
  * Skips `switch` expressions, tuple switches, `case A | B:`, guarded arms `if (...)`, extractors `=>`, non-enum
- * patterns, non-empty second/default arms, comments in the empty arm, and switches containing `#if` directives.
+ * patterns, non-empty second/default arms, a switch an `else` follows (it would join the new `if`), and switches containing
+ * `#if` directives or `@formatter:off` regions.
  */
 class SingleArmSwitchLint {
+	/**
+	 * The findings of `found` that no other one holds. Their edits do not overlap; a switch nested in one of them is found again
+	 * once the outer one is rewritten.
+	 */
+	public static function outermost(found:Array<SingleArmSwitch>):Array<SingleArmSwitch> {
+		var result:Array<SingleArmSwitch> = [], end = 0;
+		for (item in found)
+			if (item.replaceStart >= end) {
+				result.push(item);
+				end = item.replaceEnd;
+			}
+		return result;
+	}
+
+	/** The single-arm switches of `source` in source order, an outer one before those nested in it. */
 	public static function find(path:String, source:String, code:Array<FormatToken>):Array<SingleArmSwitch> {
 		var bytes = Bytes.ofString(source);
 		var allTokens = new FormatScanner(new SourceFile(path, source)).scan();
@@ -52,7 +81,7 @@ class SingleArmSwitchLint {
 				continue;
 			if (!isStatementAfterClose(code, bodyClose))
 				continue;
-			if (hasDirectiveInRange(allTokens, code[bodyOpen].start, code[bodyClose].end))
+			if (hasUnmovableInRange(allTokens, code[i].start, code[bodyClose].end))
 				continue;
 			// Skip tuple switch subjects like `switch [a, b]`.
 			if (FormatTokenTools.syntaxKind(code[i + 1]) == TokenKind.LeftBracket)
@@ -80,37 +109,57 @@ class SingleArmSwitchLint {
 				continue;
 			if (!isSimpleEnumPattern(code, activeArm.patternStart, activeArm.patternEnd))
 				continue;
-			// Empty arm must not have a guard (`if (...)`) or comments inside its empty body.
+			// Empty arm must not have a guard (`if (...)`).
 			if (!emptyArm.isDefault && hasGuardInPattern(code, emptyArm.patternStart, emptyArm.patternEnd))
 				continue;
-			var emptyBodySliceEnd = emptyArm.bodyEnd < code.length
-				? code[emptyArm.bodyEnd].start : code[bodyClose].start;
-			var emptyBodySlice = sliceBytes(bytes, code[emptyArm.colonIdx].end, emptyBodySliceEnd);
-			if (hasComment(emptyBodySlice))
-				continue;
 
-			// Extract subject (unwrapping a single outer `(...)` if present).
+			// Extract subject, unwrapping any `(...)` around the whole of it.
 			var subjStart = i + 1;
 			var subjEnd = bodyOpen - 1;
-			if (FormatTokenTools.syntaxKind(code[subjStart]) == TokenKind.LeftParen
-				&& matchClosing(code, subjStart, TokenKind.LeftParen, TokenKind.RightParen) == subjEnd
-				&& subjEnd > subjStart + 1) {
+			while (subjEnd > subjStart + 1 && FormatTokenTools.syntaxKind(code[subjStart]) == TokenKind.LeftParen
+				&& matchClosing(code, subjStart, TokenKind.LeftParen, TokenKind.RightParen) == subjEnd) {
 				subjStart++;
 				subjEnd--;
 			}
+			// Unwrap a single outer `{ ... }` block so we don't emit `if (...) { { ... } }`.
+			var innerStart = activeArm.bodyStart;
+			var innerEnd = activeArm.bodyEnd;
+			if (FormatTokenTools.syntaxKind(code[innerStart]) == TokenKind.LeftBrace
+				&& matchClosing(code, innerStart, TokenKind.LeftBrace, TokenKind.RightBrace) == innerEnd - 1) {
+				innerStart++;
+				innerEnd--;
+			}
+			var contentStart = innerEnd > innerStart ? code[innerStart].start : code[innerStart - 1].end;
+			var contentEnd = innerEnd > innerStart ? code[innerEnd - 1].end : contentStart;
+			var loose = [
+				for (token in allTokens)
+					if (isComment(token) && token.start >= code[i].start && token.end <= code[bodyClose].end
+					&& !isInside(token, code[subjStart].start, code[subjEnd].end)
+					&& !isInside(token, code[activeArm.patternStart].start, code[activeArm.patternEnd - 1].end)
+					&& !isInside(token, contentStart, contentEnd))
+					token
+			];
+			var moved = moveComments(bytes, loose, code[bodyOpen].end, code[activeArm.patternStart - 1].start,
+				code[emptyArm.patternStart - 1].start, contentStart, contentEnd);
+			if (moved == null)
+				continue;
 			var subjectText = sliceBytes(bytes, code[subjStart].start, code[subjEnd].end);
 			var patternText = sliceBytes(bytes, code[activeArm.patternStart].start,
 				code[activeArm.patternEnd - 1].end);
 			var switchIndent = lineIndentAt(bytes, code[i].start);
-			var replacement = buildIfStatement(code, bytes, subjectText, patternText, activeArm.bodyStart,
-				activeArm.bodyEnd, switchIndent);
+			var operand = ResultTryLint.needsParens(code, subjStart, subjEnd) ? '($subjectText)' : subjectText;
+			var hasPayload = FormatTokenTools.syntaxKind(code[activeArm.patternEnd - 1]) == TokenKind.RightParen;
+			var condition = hasPayload ? '$operand is $patternText' : '$operand == $patternText';
+			var replacement = buildIfStatement(bytes, allTokens, condition, contentStart, contentEnd, moved,
+				switchIndent);
 			found.push({
 				start: code[i].start,
 				replaceStart: code[i].start,
 				replaceEnd: code[bodyClose].end,
 				replacement: replacement,
 				subject: subjectText,
-				pattern: patternText
+				pattern: patternText,
+				condition: condition
 			});
 		}
 		return found;
@@ -140,7 +189,10 @@ class SingleArmSwitchLint {
 		};
 	}
 
-	/** Ensures the token after `switch { ... }` does not continue an expression (like `.x`, `==`, `;`, `,`, `)`, `]`). */
+	/**
+	 * Ensures the token after `switch { ... }` does not continue an expression (like `.x`, `==`, `;`, `,`, `)`, `]`) and is not
+	 * the `else` of an `if` around it, which would become the new `if`'s.
+	 */
 	static function isStatementAfterClose(code:Array<FormatToken>, closeBrace:Int):Bool {
 		if (closeBrace + 1 >= code.length)
 			return true;
@@ -150,7 +202,7 @@ class SingleArmSwitchLint {
 				| TokenKind.NullCoalesce | TokenKind.Plus | TokenKind.Minus | TokenKind.Star | TokenKind.Slash
 				| TokenKind.Percent | TokenKind.EqualEqual | TokenKind.NotEqual | TokenKind.Less | TokenKind.Greater
 				| TokenKind.LessEqual | TokenKind.GreaterEqual | TokenKind.AndAnd | TokenKind.OrOr | TokenKind.Pipe
-				| TokenKind.Ampersand | TokenKind.Caret | TokenKind.Semicolon:
+				| TokenKind.Ampersand | TokenKind.Caret | TokenKind.Semicolon | TokenKind.Else:
 				false;
 			default:
 				true;
@@ -346,36 +398,70 @@ class SingleArmSwitchLint {
 		return false;
 	}
 
-	static function buildIfStatement(code:Array<FormatToken>, bytes:Bytes, subject:String, pattern:String,
-			bodyStart:Int, bodyEnd:Int, switchIndent:String):String {
-		// Unwrap a single outer `{ ... }` block so we don't emit `if (...) { { ... } }`.
-		var innerStart = bodyStart;
-		var innerEnd = bodyEnd;
-		if (FormatTokenTools.syntaxKind(code[innerStart]) == TokenKind.LeftBrace
-			&& matchClosing(code, innerStart, TokenKind.LeftBrace, TokenKind.RightBrace) == innerEnd - 1) {
-			innerStart++;
-			innerEnd--;
-		}
-		if (innerEnd <= innerStart)
-			return 'if ($subject is $pattern) {}';
-		var rawBody = sliceBytes(bytes, code[innerStart].start, code[innerEnd - 1].end);
-		var firstBodyIndent = lineIndentAt(bytes, code[innerStart].start);
-		var targetIndent = switchIndent + "\t";
-		var lines = rawBody.split("\n");
-		var out:Array<String> = [];
-		for (idx in 0...lines.length) {
-			var line = lines[idx];
-			if (idx == 0) {
-				out.push(targetIndent + line);
-			} else if (StringTools.trim(line).length == 0) {
-				out.push("");
-			} else if (firstBodyIndent.length > 0 && StringTools.startsWith(line, firstBodyIndent)) {
-				out.push(targetIndent + line.substr(firstBodyIndent.length));
+	/**
+	 * Where the `if` body takes the comments `loose`, or null when one belongs to the empty arm, which the rewrite drops: a
+	 * comment on that arm, or on a line of its own before it that is not indented as the active arm's body.
+	 */
+	static function moveComments(bytes:Bytes, loose:Array<FormatToken>, bodyOpenEnd:Int, activeCase:Int, emptyCase:Int,
+			contentStart:Int, contentEnd:Int):Null<MovedComments> {
+		var leading:Array<FormatToken> = [], trailing:Array<FormatToken> = [];
+		for (comment in loose) {
+			if (comment.start < contentStart) {
+				var beforeActive = emptyCase < activeCase && comment.start >= bodyOpenEnd && comment.start < activeCase;
+				if (beforeActive && (comment.start > emptyCase || hasNewline(bytes, bodyOpenEnd, comment.start)))
+					return null;
+				leading.push(comment);
 			} else {
-				out.push(line);
+				if (emptyCase > activeCase && (comment.start > emptyCase
+					|| hasNewline(bytes, contentEnd, comment.start)
+					&& lineIndentAt(bytes, comment.start).length <= lineIndentAt(bytes, activeCase).length))
+					return null;
+				trailing.push(comment);
 			}
 		}
-		return 'if ($subject is $pattern) {\n' + out.join("\n") + '\n$switchIndent}';
+		return {leading: leading, trailing: trailing};
+	}
+
+	static function buildIfStatement(bytes:Bytes, allTokens:Array<FormatToken>, condition:String, contentStart:Int,
+			contentEnd:Int, moved:MovedComments, switchIndent:String):String {
+		var targetIndent = switchIndent + "\t";
+		var out = [
+			for (comment in moved.leading)
+				targetIndent + reindent(bytes, allTokens, comment.start, comment.end, targetIndent)
+		];
+		if (contentEnd > contentStart)
+			out.push(targetIndent + reindent(bytes, allTokens, contentStart, contentEnd, targetIndent));
+		var previousEnd = contentEnd;
+		for (comment in moved.trailing) {
+			var text = reindent(bytes, allTokens, comment.start, comment.end, targetIndent);
+			// A comment that ends a line of the body stays on it.
+			if (contentEnd > contentStart && !hasNewline(bytes, previousEnd, comment.start))
+				out.push(out.pop() + " " + text);
+			else
+				out.push(targetIndent + text);
+			previousEnd = comment.end;
+		}
+		return out.length == 0 ? 'if ($condition) {}' : 'if ($condition) {\n' + out.join("\n") + '\n$switchIndent}';
+	}
+
+	/** The text of `start...end`, its lines after the first moved from the indentation of the line it starts on to `indent`. */
+	static function reindent(bytes:Bytes, allTokens:Array<FormatToken>, start:Int, end:Int, indent:String):String {
+		var from = lineIndentAt(bytes, start), lines = sliceBytes(bytes, start, end).split("\n"), offset = start;
+		var literals = [
+			for (token in allTokens)
+				if (token.start < end && token.end > start && FormatTokenTools.isSyntax(token)
+				&& hasNewline(bytes, token.start, token.end))
+				token
+		];
+		return [for (index in 0...lines.length) {
+			var line = lines[index], lineStart = offset;
+			offset += Bytes.ofString(line).length + 1;
+			// A line that starts inside a string literal is part of its value.
+			if (index == 0 || Lambda.exists(literals, token -> token.start < lineStart && token.end > lineStart)) line;
+			else if (StringTools.trim(line).length == 0) "";
+			else if (from.length > 0 && StringTools.startsWith(line, from)) indent + line.substr(from.length);
+			else line;
+		}].join("\n");
 	}
 
 	static function lineIndentAt(bytes:Bytes, offset:Int):String {
@@ -395,11 +481,12 @@ class SingleArmSwitchLint {
 		return c != null && c >= "A".code && c <= "Z".code;
 	}
 
-	static function hasDirectiveInRange(allTokens:Array<FormatToken>, start:Int, end:Int):Bool {
+	/** Whether `start...end` holds a directive or a region the formatter leaves alone, whose code the rule does not see. */
+	static function hasUnmovableInRange(allTokens:Array<FormatToken>, start:Int, end:Int):Bool {
 		for (token in allTokens) {
 			if (token.start >= end)
 				break;
-			if (token.start >= start && token.kind == FormatTokenKind.Directive)
+			if (token.end > start && token.kind.match(Directive | FormatterOff))
 				return true;
 		}
 		return false;
@@ -440,6 +527,16 @@ class SingleArmSwitchLint {
 	static function sliceBytes(bytes:Bytes, start:Int, end:Int):String
 		return end > start ? bytes.getString(start, end - start) : "";
 
-	static function hasComment(slice:String):Bool
-		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
+	static function isComment(token:FormatToken):Bool
+		return token.kind.match(LineComment | BlockComment | DocComment);
+
+	static function isInside(token:FormatToken, start:Int, end:Int):Bool
+		return token.start >= start && token.end <= end;
+
+	static function hasNewline(bytes:Bytes, start:Int, end:Int):Bool {
+		for (offset in start...end)
+			if (bytes.get(offset) == "\n".code)
+				return true;
+		return false;
+	}
 }

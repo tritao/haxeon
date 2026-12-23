@@ -3,7 +3,10 @@ import cli.lint.EscapingMetadataLint;
 import cli.lint.LintCommand;
 import cli.lint.ObjectInitShorthandLint;
 import cli.lint.SingleArmSwitchLint;
+import compiler.Compiler;
 import compiler.formatter.FormatToken.FormatTokenTools;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
 import haxe.Exception;
 import haxe.io.Path;
 import portable.io.FileTree;
@@ -29,6 +32,11 @@ class LintModernSyntaxMain {
 			testObjectInitShorthand(base);
 			testConstructorParams(base);
 			testSingleArmSwitch(base);
+			testSingleArmNested(base);
+			testSingleArmComments(base);
+			testSingleArmPayloadless(base);
+			testSingleArmSubjectPrecedence(base);
+			testSingleArmBeforeElse(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
 			throw e;
@@ -371,7 +379,7 @@ class LintModernSyntaxMain {
 			'\t\tvar doubled = value * 2;',
 			'\t\tuse(doubled);',
 			'\t}',
-			'\tif (status is Ready) {',
+			'\tif (status == Ready) {',
 			'\t\tstart();',
 			'\t}',
 			'}',
@@ -446,5 +454,254 @@ class LintModernSyntaxMain {
 			throw new Exception("single-arm-switch --fix returned non-zero on safe-skip file");
 		if (File.getContent(skipPath) != skipSource)
 			throw new Exception('single-arm-switch --fix modified safe-skip file:\n${File.getContent(skipPath)}');
+	}
+
+	static final SINGLE_ARM_TYPES = [
+		'enum State {',
+		'\tFree;',
+		'\tBusy(n:Int);',
+		'}',
+		'',
+		'enum abstract Level(Int) {',
+		'\tvar Low = 1;',
+		'\tvar High = 2;',
+		'}',
+		'',
+		'function use(n:Int):Void {}',
+		'',
+		''
+	].join("\n");
+
+	/**
+	 * `--fix` turns `lines`, statements of a function, into `wanted`: `count` findings are reported before and none after, the
+	 * second run changes nothing, and the result compiles and, where rewritten, is formatted.
+	 */
+	static function checkSingleArmFix(base:String, name:String, count:Int, lines:Array<String>,
+			wanted:Array<String>):Void {
+		function program(body:Array<String>):String
+			return SINGLE_ARM_TYPES
+				+ 'function demo(state:State, other:State, cond:Bool, level:Level, all:Result<State, String>):Void {\n'
+				+ [for (line in body) '\t$line\n'].join("")
+				+ '}\n\nfunction main():Void {}\n';
+		var path = Path.join([base, name + ".hx"]), source = program(lines), expected = program(wanted);
+		File.saveContent(path, source);
+		var found = SingleArmSwitchLint.find(path, source, FormatTokenTools.code(path, source));
+		if (found.length != count)
+			throw new Exception('$name: expected $count findings, got ${found.length}');
+		for (item in found)
+			if (!StringTools.startsWith(item.replacement, 'if (${item.condition}) {'))
+				throw new Exception('$name: the message says "${item.condition}", the fix writes:\n${item.replacement}');
+		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0)
+			throw new Exception('$name: --fix returned non-zero');
+		var fixed = File.getContent(path);
+		if (fixed != expected)
+			throw new Exception('$name: --fix wrote:\n$fixed\nwanted:\n$expected');
+		if (LintCommand.run(["--only", "single-arm-switch", path]) != 0)
+			throw new Exception('$name: still reported after --fix:\n$fixed');
+		if (LintCommand.run(["--fix", "--only", "single-arm-switch", path]) != 0 || File.getContent(path) != fixed)
+			throw new Exception('$name: --fix is not idempotent');
+		if (count > 0 && Formatter.format(fixed, new ProjectFormat().forFile(path)) != fixed)
+			throw new Exception('$name: --fix is not formatted:\n$fixed');
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", fixed);
+		compiler.compile("Main");
+	}
+
+	/** Switches inside a single-arm switch, whose edits would overlap, are rewritten in the same run, three deep. */
+	static function testSingleArmNested(base:String):Void
+		checkSingleArmFix(base, "Nested", 4, [
+			'switch all {',
+			'\tcase Ok(inner):',
+			'\t\tuse(0);',
+			'\t\tswitch inner {',
+			'\t\t\tcase Busy(n):',
+			'\t\t\t\tswitch state {',
+			'\t\t\t\t\tcase Free:',
+			'\t\t\t\t\t\t// deep',
+			'\t\t\t\t\t\tuse(n);',
+			'\t\t\t\t\tcase _:',
+			'\t\t\t\t}',
+			'\t\t\tcase _:',
+			'\t\t}',
+			'\tcase Err(_):',
+			'}',
+			'switch other {',
+			'\tcase Busy(n):',
+			'\t\tuse(n);',
+			'\tdefault:',
+			'}'
+		], [
+			'if (all is Ok(inner)) {',
+			'\tuse(0);',
+			'\tif (inner is Busy(n)) {',
+			'\t\tif (state == Free) {',
+			'\t\t\t// deep',
+			'\t\t\tuse(n);',
+			'\t\t}',
+			'\t}',
+			'}',
+			'if (other is Busy(n)) {',
+			'\tuse(n);',
+			'}'
+		]);
+
+	/** Every comment that is not the empty arm's moves into the `if`; a switch whose empty arm has one is left as it is. */
+	static function testSingleArmComments(base:String):Void {
+		checkSingleArmFix(base, "Comments", 4, [
+			'// above',
+			'switch /* subject */ state { // opens',
+			'\t// before the case',
+			'\tcase Busy(n): // on the case',
+			'\t\t// before the body',
+			'\t\tuse(n); // on the body',
+			'\t\t/*',
+			'\t\t * after the body',
+			'\t\t */',
+			'\tcase _:',
+			'} // closes',
+			'switch state {',
+			'\tcase _:',
+			'\tcase Free: {',
+			'\t\t// in the block',
+			'\t\tuse(1);',
+			'\t\t// ends the block',
+			'\t}',
+			'\t// ends the switch',
+			'}',
+			'switch state {',
+			'\tcase Busy( /* count */n):',
+			'\t\tfinal text = "one',
+			'\t\t\ttwo // not a comment";',
+			'\t\tuse(n + text.length);',
+			'\tcase _:',
+			'}',
+			'switch state {',
+			'\tcase Free: {',
+			'\t\t// nothing yet',
+			'\t}',
+			'\tcase _:',
+			'}'
+		], [
+			'// above',
+			'if (state is Busy(n)) {',
+			'\t/* subject */',
+			'\t// opens',
+			'\t// before the case',
+			'\t// on the case',
+			'\t// before the body',
+			'\tuse(n); // on the body',
+			'\t/*',
+			'\t * after the body',
+			'\t */',
+			'} // closes',
+			'if (state == Free) {',
+			'\t// in the block',
+			'\tuse(1);',
+			'\t// ends the block',
+			'\t// ends the switch',
+			'}',
+			'if (state is Busy( /* count */n)) {',
+			'\tfinal text = "one',
+			'\t\t\ttwo // not a comment";',
+			'\tuse(n + text.length);',
+			'}',
+			'if (state == Free) {',
+			'\t// nothing yet',
+			'}'
+		]);
+		for (arms in [
+			['\tcase Busy(n):', '\t\tuse(n);', '\t// others wait', '\tcase _:'],
+			['\tcase Busy(n):', '\t\tuse(n);', '\tcase _: // others wait'],
+			['\tcase Busy(n):', '\t\tuse(n);', '\tcase _:', '\t\t// others wait'],
+			['\tcase Busy(n):', '\t\tuse(n);', '\tcase /* others wait */ _:'],
+			['\t// others wait', '\tcase Free:', '\tcase Busy(n):', '\t\tuse(n);'],
+			['\tcase Free:', '\t\t// others wait', '\tcase Busy(n):', '\t\tuse(n);']
+		]) {
+			var lines = ['switch state {'].concat(arms).concat(['}']);
+			checkSingleArmFix(base, "EmptyArmComment", 0, lines, lines);
+		}
+	}
+
+	/** A pattern without a payload, qualified or not, of an enum or an enum abstract, is compared: after `is` it would be a type. */
+	static function testSingleArmPayloadless(base:String):Void
+		checkSingleArmFix(base, "Payloadless", 4, [
+			'switch state {',
+			'\tcase Free:',
+			'\t\tuse(1);',
+			'\tcase _:',
+			'}',
+			'switch state {',
+			'\tcase State.Free:',
+			'\t\tuse(2);',
+			'\tcase _:',
+			'}',
+			'switch level {',
+			'\tcase High:',
+			'\t\tuse(3);',
+			'\tcase _:',
+			'}',
+			'switch state {',
+			'\tcase State.Busy(n):',
+			'\t\tuse(n);',
+			'\tcase _:',
+			'}'
+		], [
+			'if (state == Free) {',
+			'\tuse(1);',
+			'}',
+			'if (state == State.Free) {',
+			'\tuse(2);',
+			'}',
+			'if (level == High) {',
+			'\tuse(3);',
+			'}',
+			'if (state is State.Busy(n)) {',
+			'\tuse(n);',
+			'}'
+		]);
+
+	/** A subject that binds looser than the condition's operator is parenthesized, once; any other is not. */
+	static function testSingleArmSubjectPrecedence(base:String):Void {
+		var lines:Array<String> = [], wanted:Array<String> = [], count = 0;
+		for (subject in [
+			{written: "(cond ? state : other)", operand: "(cond ? state : other)"},
+			{written: "cond ? state : other", operand: "(cond ? state : other)"},
+			{written: "((cond ? state : other))", operand: "(cond ? state : other)"},
+			{written: "(state = other)", operand: "(state = other)"},
+			{written: "([state].pop() ?? other)", operand: "([state].pop() ?? other)"},
+			{written: "(state)", operand: "state"},
+			{written: "([state, other][0])", operand: "[state, other][0]"},
+			{written: "all.unwrapOr(cond ? state : other)", operand: "all.unwrapOr(cond ? state : other)"}
+		])
+			for (arm in [
+				{pattern: "Busy(_)", test: "is Busy(_)"},
+				{pattern: "Free", test: "== Free"}
+			]) {
+				lines = lines.concat([
+					'switch ${subject.written} {',
+					'\tcase ${arm.pattern}:',
+					'\t\tuse(1);',
+					'\tcase _:',
+					'}'
+				]);
+				wanted = wanted.concat(['if (${subject.operand} ${arm.test}) {', '\tuse(1);', '}']);
+				count++;
+			}
+		checkSingleArmFix(base, "Precedence", count, lines, wanted);
+	}
+
+	/** The `else` after a switch is that of the `if` around it; an `if` in the switch's place would take it. */
+	static function testSingleArmBeforeElse(base:String):Void {
+		var lines = [
+			'if (cond)',
+			'\tswitch state {',
+			'\t\tcase Busy(n):',
+			'\t\t\tuse(n);',
+			'\t\tcase _:',
+			'\t}',
+			'else',
+			'\tuse(0);'
+		];
+		checkSingleArmFix(base, "BeforeElse", 0, lines, lines);
 	}
 }

@@ -247,7 +247,7 @@ class ResultTryLint {
 	 * Returns true if `<expr>?` requires parentheses around `<expr>` to preserve precedence (binary, ternary,
 	 * assignment, prefix unary, control-flow, lambda, or trailing `?` expressions).
 	 */
-	static function needsParens(code:Array<FormatToken>, start:Int, end:Int):Bool {
+	public static function needsParens(code:Array<FormatToken>, start:Int, end:Int):Bool {
 		if (start > end)
 			return false;
 		// Leading prefix unary or keyword expressions have lower precedence than postfix `?`.
