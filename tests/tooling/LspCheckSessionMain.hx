@@ -4,6 +4,7 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQueryKind;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
 import compiler.driver.CompilerServerProtocol.SourceOverlay;
+import compiler.driver.CompilerServerResponses;
 import compiler.service.LanguageService;
 import editor.lsp.FileUri;
 import editor.lsp.LspProtocol;
@@ -1479,8 +1480,9 @@ class LspCheckSessionMain {
 		var files:Map<String, Array<ServedDiagnostic>> = [],
 			messages:Array<String> = [],
 			query:Null<EditorAnswer> = null;
+		var responses = new CompilerServerResponses(socket.input);
 		while (true)
-			switch CompilerServerProtocol.readResponse(socket.input) {
+			switch responses.next() {
 				case Message(text) | Diagnostics(text):
 					messages.push(text);
 				case FileDiagnostics(file, diagnostics):

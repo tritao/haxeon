@@ -792,9 +792,10 @@ class CompilerServerProtocol {
 		output.flush();
 	}
 
-	/** Reads one response line; throws when the line is neither a message nor a status. */
-	public static function readResponse(input:Input):CompilerServerResponse {
-		var value:Dynamic = Json.parse(input.readLine());
+	/** What a response line says; throws when it is neither a message nor a status. */
+	@:allow(compiler.driver.CompilerServerResponses)
+	static function parseResponse(line:String):CompilerServerResponse {
+		var value:Dynamic = Json.parse(line);
 		if (value.status != null)
 			return Status(value.status);
 		if (value.message != null)

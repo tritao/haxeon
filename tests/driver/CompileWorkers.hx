@@ -1,6 +1,7 @@
 package driver;
 
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerResponses;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -100,8 +101,9 @@ class CompileWorker {
 	public function answer(socket:Socket):CompileOutcome {
 		var output = new StringBuf();
 		try {
+			var responses = new CompilerServerResponses(socket.input);
 			while (true)
-				switch CompilerServerProtocol.readResponse(socket.input) {
+				switch responses.next() {
 					case Message(text) | Diagnostics(text):
 						output.add(text + "\n");
 					case FileDiagnostics(_, _) | QueryAnswer(_):

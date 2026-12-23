@@ -11,6 +11,7 @@ import compiler.driver.CompilerServerProtocol.EditorAnswer;
 import compiler.driver.CompilerServerProtocol.EditorQuery;
 import compiler.driver.CompilerServerProtocol.LintRequest;
 import compiler.driver.CompilerServerProtocol.ServedDiagnostic;
+import compiler.driver.CompilerServerResponses;
 import haxe.Json;
 import haxe.SysTools;
 import haxe.io.Bytes;
@@ -260,8 +261,9 @@ class CompilerClient {
 				if (release != null)
 					release();
 				release = null;
+				var responses = new CompilerServerResponses(socket.input);
 				while (true) {
-					var response = CompilerServerProtocol.readResponse(socket.input);
+					var response = responses.next();
 					received = true;
 					switch response {
 						case Message(text):
@@ -366,8 +368,9 @@ class CompilerClient {
 			socket.setTimeout(600);
 			CompilerServerProtocol.writeRequest(socket.output, connection.token,
 				Compile(withQueryStore(arguments, buildRoot, home)));
+			var responses = new CompilerServerResponses(socket.input);
 			while (true) {
-				switch CompilerServerProtocol.readResponse(socket.input) {
+				switch responses.next() {
 					case Message(text):
 						build.BuildOutput.line(text);
 					case Diagnostics(text):
@@ -807,8 +810,9 @@ class CompilerClient {
 				if (Socket.select([socket], [], [], 0.05).read.length > 0)
 					break;
 			}
+			var responses = new CompilerServerResponses(socket.input);
 			while (true)
-				switch CompilerServerProtocol.readResponse(socket.input) {
+				switch responses.next() {
 					case Status(code):
 						socket.close();
 						return code == 0;
@@ -1311,7 +1315,7 @@ class CompilerClient {
 		try {
 			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Retire);
 			connection.socket.setTimeout(answerSeconds);
-			retired = switch CompilerServerProtocol.readResponse(connection.socket.input) {
+			retired = switch new CompilerServerResponses(connection.socket.input).next() {
 				case Status(0): true;
 				case _: false;
 			};

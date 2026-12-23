@@ -111,7 +111,7 @@ class WindowsWorkerStartMain {
 		try {
 			compiler.driver.CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Ping);
 			connection.socket.setTimeout(5);
-			compiler.driver.CompilerServerProtocol.readResponse(connection.socket.input);
+			new compiler.driver.CompilerServerResponses(connection.socket.input).next();
 		} catch (_:haxe.Exception) {}
 		connection.socket.close();
 		Sys.println("artifact: connected; retiring worker");

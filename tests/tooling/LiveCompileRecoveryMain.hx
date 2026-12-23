@@ -1,5 +1,6 @@
 import cli.CompilerServer;
 import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerResponses;
 import sys.FileSystem;
 import sys.io.File;
 import sys.net.Host;
@@ -27,8 +28,9 @@ class LiveCompileRecoveryMain {
 			socket.connect(new Host("127.0.0.1"), Needed.present(server, "server").port);
 			CompilerServerProtocol.writeRequest(socket.output, Needed.present(server, "server").token, value);
 			var status = -1;
+			var responses = new CompilerServerResponses(socket.input);
 			while (status < 0)
-				switch CompilerServerProtocol.readResponse(socket.input) {
+				switch responses.next() {
 					case Status(code):
 						status = code;
 					case Message(_) | Diagnostics(_) | FileDiagnostics(_, _) | QueryAnswer(_):

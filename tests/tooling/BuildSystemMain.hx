@@ -49,6 +49,8 @@ import cli.live.LiveHostBuild;
 import cli.live.WatchEventLines;
 import cli.live.WatchEvents;
 import cli.live.WatchRun;
+import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerResponses;
 import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
@@ -102,6 +104,7 @@ class BuildSystemMain {
 		testPersistentDigestCache();
 		testDigestStore();
 		testDirectoryEntries();
+		testServerResponses();
 		testSharedDigestsAcrossExecutions();
 		testWorkerVersionMemo();
 		testIdleWork();
@@ -1054,6 +1057,24 @@ class BuildSystemMain {
 		expect(has("/file-0") && has("/own") && has("/file-60000") && has("/file-20000") && !has("/file-1")
 			&& !has("/file-10000"), "a save over the limit drops the oldest unused digests");
 		FileTree.remove(root);
+	}
+
+	/** Responses that arrive together, or in pieces, are read one by one. */
+	static function testServerResponses():Void {
+		var output = new haxe.io.BytesOutput(), long = StringTools.lpad("", "é", 9000);
+		for (response in [Message("first"), Diagnostics(long), Status(3)])
+			CompilerServerProtocol.writeResponse(output, response);
+		var responses = new CompilerServerResponses(new haxe.io.BytesInput(output.getBytes()));
+		expect(responses.next().match(Message("first")), "the first response");
+		expect(switch responses.next() {
+			case Diagnostics(text): text == long;
+			case _: false;
+		}, "a response longer than one read");
+		expect(responses.next().match(Status(3)), "the last response");
+		expect(try {
+			responses.next();
+			false;
+		} catch (_:haxe.io.Eof) true, "the end of the connection");
 	}
 
 	static function testDirectoryEntries():Void {

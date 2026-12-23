@@ -1,6 +1,7 @@
 import cli.lint.TypedLint;
 import compiler.driver.CompilerServerProtocol;
 import compiler.driver.CompilerServerProtocol.LintedFile;
+import compiler.driver.CompilerServerResponses;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -354,8 +355,9 @@ class LintCompilerServerMain {
 		socket.setTimeout(600);
 		CompilerServerProtocol.writeRequest(socket.output, state.token, request);
 		var messages:Array<String> = [], diagnostics:Array<String> = [];
+		var responses = new CompilerServerResponses(socket.input);
 		while (true)
-			switch CompilerServerProtocol.readResponse(socket.input) {
+			switch responses.next() {
 				case Message(text):
 					messages.push(text);
 				case Diagnostics(text):
