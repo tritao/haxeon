@@ -21,7 +21,7 @@ class ReadFilter {
 	var added = 0;
 	var built = 0;
 
-	static inline final BITS_PER_KEY = 10;
+	static inline final BITS_PER_KEY = 16;
 
 	public function new() {}
 
@@ -53,7 +53,7 @@ class ReadFilter {
 		var start = starts[group], size = sizes[group];
 		for (read in reads)
 			for (probe in 0...PROBES)
-				setBit(start + position(read, probe, size));
+				setBit(start + position(group, read, probe, size));
 	}
 
 	/** Whether some member of `group` may have read `read`. */
@@ -62,7 +62,7 @@ class ReadFilter {
 			return true;
 		var start = starts[group], size = sizes[group];
 		for (probe in 0...PROBES)
-			if (!getBit(start + position(read, probe, size)))
+			if (!getBit(start + position(group, read, probe, size)))
 				return false;
 		return true;
 	}
@@ -121,7 +121,7 @@ class ReadFilter {
 						marks[read] = -group - 1;
 					}
 					for (probe in 0...PROBES)
-						setBit(start + position(read, probe, size));
+						setBit(start + position(group, read, probe, size));
 				}
 			}
 		}
@@ -138,11 +138,14 @@ class ReadFilter {
 		built = 0;
 	}
 
-	static inline final PROBES = 3;
+	static inline final PROBES = 4;
 
-	/** The `probe`-th bit of `read` in a filter of `size` bits. */
-	static inline function position(read:Int, probe:Int, size:Int):Int {
-		var hash = (read + probe * (cast 0x9E3779B9:Int)) * (cast 0x85EBCA6B:Int);
+	/**
+	 * The `probe`-th bit of `read` in the filter of `group`, of `size` bits. The group takes part, so that groups alike in size
+	 * and reads (modules written to one pattern) do not all answer a false yes for the same key.
+	 */
+	static inline function position(group:Int, read:Int, probe:Int, size:Int):Int {
+		var hash = (read + probe * (cast 0x9E3779B9:Int) + group * (cast 0x27D4EB2F:Int)) * (cast 0x85EBCA6B:Int);
 		hash ^= hash >>> 13;
 		hash *= (cast 0xC2B2AE35:Int);
 		hash ^= hash >>> 16;
