@@ -125,7 +125,7 @@ class CImage {
 	}
 
 	/**
-	 * The module image: this module with every function body a stub, which the runtime decodes into its types, globals,
+	 * The module image: this module with every function's body empty, which the runtime decodes into its types, globals,
 	 * natives and constants (`hl_code_read`, `hl_module_init`) before the slots are pointed at the C functions; the slot table;
 	 * and the layouts the C code assumes, which the runtime checks against its own before running anything. What the text
 	 * names is recorded in `usage`.
@@ -143,11 +143,7 @@ class CImage {
 		stubbed.entryPoint = code.entryPoint;
 		// The functions' names, which stack traces show as the JIT's do (`HlWriter.encode` writes them).
 		stubbed.functionNames = code.functionNames;
-		stubbed.functions = [for (fn in code.functions) {
-			var signature = types.signature(fn.type);
-			new HlFunction(fn.type, fn.functionIndex, signature.arguments.concat([signature.result]),
-				[compiler.backend.hl.HlFunction.HlInstruction.Return(signature.arguments.length)]);
-		}];
+		stubbed.functions = [for (fn in code.functions) new HlFunction(fn.type, fn.functionIndex, [], [])];
 		var bytes = HlWriter.encode(stubbed).flatten();
 		var buffer = new StringBuf();
 		// As little-endian 64-bit words, the byte order of every HashLink target: a C compiler reads an eighth of the numbers it
