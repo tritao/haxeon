@@ -433,7 +433,7 @@ class LspLint {
 				});
 
 		if (checkFinals || checkShadows) {
-			var bindings = try LocalBindingLint.find(path, source) catch (_:haxe.Exception) null;
+			var bindings = try LocalBindingLint.find(path, source, checkShadows) catch (_:haxe.Exception) null;
 			if (bindings != null) {
 				if (checkFinals)
 					for (candidate in bindings.finals)
@@ -454,7 +454,8 @@ class LspLint {
 							}]
 						});
 				if (checkShadows)
-					for (shadow in bindings.shadows)
+					for (index in 0...bindings.shadows.length) {
+						var shadow = bindings.shadows[index], rename = bindings.renames[index];
 						result.push({
 							rule: "shadowed-local",
 							start: shadow.start,
@@ -463,9 +464,13 @@ class LspLint {
 							unnecessary: false,
 							message: '${shadow.what} "${shadow.name}" shadows the ${shadow.outerWhat} '
 								+ 'declared on line ${file.lineAt(shadow.outerStart)}',
-							fixTitle: null,
-							edits: []
+							fixTitle: rename.replacement == null ? null : 'Rename to "${rename.replacement}"',
+							edits: [
+								for (edit in rename.edits)
+									{start: edit.start, end: edit.end, newText: edit.text}
+							]
 						});
+					}
 			}
 		}
 

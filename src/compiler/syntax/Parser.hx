@@ -6231,7 +6231,8 @@ class Parser {
 			parts.push(b.emitStringLiteral(value, span));
 	}
 
-	static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
+	/** Where the `}` that closes an interpolated string's `${`, whose expression begins at `start`, is. */
+	public static function interpolationEnd(text:String, start:Int, end:Int, span:SourceSpan):Int {
 		var depth = 1, index = start;
 		while (index < end) {
 			var code = StringTools.fastCodeAt(text, index),
@@ -6307,10 +6308,10 @@ class Parser {
 		return expression;
 	}
 
-	static function isInterpolationIdentifierPart(code:Int):Bool
+	public static function isInterpolationIdentifierPart(code:Int):Bool
 		return isInterpolationIdentifierStart(code) || code >= 48 && code <= 57;
 
-	static function isInterpolationIdentifierStart(code:Int):Bool
+	public static function isInterpolationIdentifierStart(code:Int):Bool
 		return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code == 95;
 
 	static function statementSpan(statement:AstStatement):SourceSpan

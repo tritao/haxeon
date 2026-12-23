@@ -24,7 +24,7 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `no-untyped`: flags `untyped` expressions as well as `import Reflect;`, `using Reflect;`, and `Reflect.*` usage.
 - `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
 - `disposable-interface`: flags classes declaring non-override `public function dispose():Void` (zero parameters)
-  without implementing `std.Disposable` or `Disposable`.
+  without implementing `std.Disposable` or `Disposable`. `--fix` adds `implements std.Disposable` to the class.
 - `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`).
 - `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, and self-assignments
   (`a = a`, `this.a = this.a`) on simple identifier/field paths.

@@ -793,12 +793,12 @@ class LintGroupsMain {
 		// Single unfixable rule with `--fix` still throws InternalError.
 		var threw = false;
 		try {
-			LintCommand.run(["--fix", "--only", "shadowed-local", path]);
+			LintCommand.run(["--fix", "--only", "class-view", path]);
 		} catch (e:InternalError) {
 			threw = e.message.indexOf("has no fix") >= 0;
 		}
 		if (!threw)
-			throw new Exception("expected --fix --only shadowed-local to throw InternalError");
+			throw new Exception("expected --fix --only class-view to throw InternalError");
 	}
 
 	static function expectUsageError(fn:() -> Void, expectedFragment:String):Void {

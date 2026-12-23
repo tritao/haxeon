@@ -445,6 +445,7 @@ class TestCatalog {
 		"LintResizeToEmptyMain",
 		"LintObjectInitializerAndBooleanMain",
 		"LintPreferFinalShadowedLocalMain",
+		"LintShadowedLocalFixMain",
 		"LintSharedMutableStaticMain",
 		"LintClassViewMain",
 		"LintUnboundLocalMain",

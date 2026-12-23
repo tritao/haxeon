@@ -29,7 +29,8 @@ private typedef SwitchArm = {
  * Opt-in syntax lint rule `result-try`: detects boilerplate `Result` propagation `switch` expressions of the form
  * `switch expr { case Ok(v): v; case Err(e): return Err(e); }` (in either arm order, with optional `(...)` around the
  * subject and optional `{ ... }` around either arm body) and rewrites them to `<expr>?` (or `(<expr>)?` when `<expr>`
- * has lower precedence than postfix `?`, such as binary or ternary expressions) under `--fix`.
+ * has lower precedence than postfix `?`, such as binary or ternary expressions) under `--fix`. A switch that ends a statement
+ * without a `;` gets one, and `switch ... {}.field` becomes `(<expr>?).field`, since `?.` is another operator.
  *
  * Skips non-trivial arms (`Err(wrap(e))`, extra statements, transformed `Ok` values), guarded arms (`if (...)`),
  * `default:` arms, comments inside the switch, and switches containing `#if` directives.
@@ -82,7 +83,12 @@ class ResultTryLint {
 				continue;
 			}
 			var subjectText = sliceBytes(bytes, code[subjStart].start, code[subjEnd].end);
-			var replacement = needsParens(code, subjStart, subjEnd) ? '($subjectText)?' : '$subjectText?';
+			var propagated = needsParens(code, subjStart, subjEnd) ? '($subjectText)?' : '$subjectText?';
+			var replacement = placed(code, i, bodyClose, propagated);
+			if (replacement == null) {
+				i++;
+				continue;
+			}
 			found.push({
 				start: code[i].start,
 				replaceStart: code[i].start,
@@ -93,6 +99,66 @@ class ResultTryLint {
 			i = bodyClose + 1;
 		}
 		return found;
+	}
+
+	/**
+	 * `propagated` as it is written in place of the switch at `open`, whose body closes at `close`: a statement needs the `;` a
+	 * switch does without, and an operator after it must not read its `?` as part of itself or as a ternary's. Null where the
+	 * tokens around it do not say whether the next one continues the expression.
+	 */
+	static function placed(code:Array<FormatToken>, open:Int, close:Int, propagated:String):Null<String> {
+		if (close + 1 >= code.length)
+			return propagated;
+		var before = open == 0 ? null : FormatTokenTools.syntaxKind(code[open - 1]),
+			startsStatement = before == TokenKind.Semicolon || before == TokenKind.LeftBrace
+				|| before == TokenKind.RightBrace,
+			next = code[close + 1];
+		switch FormatTokenTools.syntaxKind(next) {
+			case TokenKind.Semicolon | TokenKind.Comma | TokenKind.RightParen | TokenKind.RightBracket
+				| TokenKind.Colon | TokenKind.Catch:
+				return propagated;
+			case TokenKind.Else:
+				return endsStatementCondition(code, open - 1) ? '$propagated;' : propagated;
+			case TokenKind.RightBrace:
+				return startsStatement ? '$propagated;' : propagated;
+			case TokenKind.Dot | TokenKind.QuestionDot | TokenKind.Question | TokenKind.NullCoalesce
+				| TokenKind.Plus | TokenKind.Star | TokenKind.Slash | TokenKind.Percent | TokenKind.EqualEqual
+				| TokenKind.NotEqual | TokenKind.Less | TokenKind.Greater | TokenKind.LessEqual
+				| TokenKind.GreaterEqual | TokenKind.AndAnd | TokenKind.OrOr | TokenKind.Ampersand | TokenKind.Pipe
+				| TokenKind.Caret | TokenKind.DotDotEquals:
+				return '($propagated)';
+			case TokenKind.Minus | TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.Increment
+				| TokenKind.Decrement:
+				// After a statement these start the next one; after an operand, `-` subtracts.
+				if (startsStatement)
+					return '$propagated;';
+				return before == TokenKind.Assign && FormatTokenTools.syntaxKind(next) == TokenKind.Minus
+					? '($propagated)' : null;
+			case TokenKind.Identifier if (next.text == "is" || next.text == "with"):
+				return '($propagated)';
+			default:
+				return '$propagated;';
+		}
+	}
+
+	/** Whether `close` ends the condition of an `if` that starts a statement, whose branch then ends in a `;` before `else`. */
+	static function endsStatementCondition(code:Array<FormatToken>, close:Int):Bool {
+		if (close < 0 || FormatTokenTools.syntaxKind(code[close]) != TokenKind.RightParen)
+			return false;
+		var depth = 0, index = close;
+		while (index > 1) {
+			var kind = FormatTokenTools.syntaxKind(code[index]);
+			if (kind == TokenKind.RightParen)
+				depth++;
+			else if (kind == TokenKind.LeftParen && --depth == 0) {
+				var before = FormatTokenTools.syntaxKind(code[index - 2]);
+				return FormatTokenTools.syntaxKind(code[index - 1]) == TokenKind.If
+					&& (before == TokenKind.Semicolon || before == TokenKind.LeftBrace
+					|| before == TokenKind.RightBrace);
+			}
+			index--;
+		}
+		return false;
 	}
 
 	/** Checks that `okArm` is `case [Result.]Ok(v): v;` and `errArm` is `case [Result.]Err(e): return [Result.]Err(e);`. */
@@ -192,6 +258,20 @@ class ResultTryLint {
 				return true;
 			default:
 		}
+		// Prefix words apply to what `?` gives: `await f()?` awaits `f()?`. `cast(x, T)` is a call.
+		if (start < end && FormatTokenTools.syntaxKind(code[start]) == TokenKind.At)
+			return true;
+		if (start < end && FormatTokenTools.syntaxKind(code[start]) == TokenKind.Identifier)
+			switch code[start].text {
+				case "await" | "cast" | "untyped":
+					switch FormatTokenTools.syntaxKind(code[start + 1]) {
+						case TokenKind.Dot | TokenKind.QuestionDot | TokenKind.LeftBracket:
+						case TokenKind.LeftParen if (code[start].text == "cast" && isCheckedCast(code, start + 1, end)):
+						default:
+							return true;
+					}
+				default:
+			}
 		// Avoid emitting `??` if the subject already ends with `?`.
 		if (FormatTokenTools.syntaxKind(code[end]) == TokenKind.Question)
 			return true;
@@ -229,6 +309,24 @@ class ResultTryLint {
 			}
 			idx++;
 		}
+		return false;
+	}
+
+	/** Whether the parentheses at `open` hold a comma of their own, `cast(value, Type)`. */
+	static function isCheckedCast(code:Array<FormatToken>, open:Int, end:Int):Bool {
+		var depth = 0;
+		for (index in open...end + 1)
+			switch FormatTokenTools.syntaxKind(code[index]) {
+				case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace:
+					depth++;
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					depth--;
+					if (depth == 0)
+						return false;
+				case TokenKind.Comma if (depth == 1):
+					return true;
+				default:
+			}
 		return false;
 	}
 

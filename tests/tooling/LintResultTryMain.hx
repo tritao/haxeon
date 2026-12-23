@@ -1,5 +1,8 @@
 import cli.lint.LintCommand;
 import cli.lint.ResultTryLint;
+import compiler.Compiler;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
 import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.Exception;
 import haxe.io.Path;
@@ -20,12 +23,75 @@ class LintResultTryMain {
 		FileSystem.createDirectory(base);
 		try {
 			testResultTry(base);
+			testPlacement(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
 			throw e;
 		}
 		FileTree.remove(base);
 		Sys.println("PASS: result-try lint rule detects, auto-fixes idempotently, respects @lint:off, and skips unsafe cases");
+	}
+
+	/**
+	 * A switch needs no `;` where the expression that replaces it does, and what follows it must not join its `?`. The result
+	 * compiles, is formatted, and has no finding left, a switch in another's subject included.
+	 */
+	static function testPlacement(base:String):Void {
+		var path = Path.join([base, "Placement.hx"]);
+		function propagating(indent:String, subject:String):String
+			return 'switch $subject {\n$indent\tcase Ok(v): v;\n$indent\tcase Err(e): return Err(e);\n$indent}';
+		function source(statement:(indent:String, subject:String) -> String,
+				operand:(indent:String, subject:String) -> String, nested:String):String
+			return [
+				'import std.async.Future;',
+				'',
+				'function step(n:Int):Result<Int, String>',
+				'\treturn n > 0 ? Ok(n) : Err("negative");',
+				'',
+				'function run(c:Bool, all:Result<Result<Int, String>, String>):Result<Int, String> {',
+				'\t${statement("\t", "step(1)")}',
+				'\tif (c)',
+				'\t\t${statement("\t\t", "step(2)")}',
+				'\telse',
+				'\t\t${statement("\t\t", "step(3)")}',
+				'\tfinal arm = switch c {',
+				'\t\tcase true: ${statement("\t\t", "step(4)")}',
+				'\t\tcase false: 1;',
+				'\t};',
+				'\tfinal called = ${operand("\t", "step(5)")}.abs();',
+				'\tfinal less = ${operand("\t", "step(6)")} - 1;',
+				'\tfinal nested = $nested;',
+				'\treturn Ok(arm + called + less + nested);',
+				'}',
+				'',
+				'async function later(f:Future<Result<Int, String>>):Future<Result<Int, String>> {',
+				'\tfinal value = ${statement("\t", "await f")}',
+				'\treturn Ok(value);',
+				'}',
+				'',
+				'function main():Void {}',
+				''
+			].join("\n");
+		File.saveContent(path, source(propagating, propagating, propagating("\t", '(${propagating("\t", "all")})')));
+		var wanted = source((_, subject) -> subject == "await f" ? "(await f)?;" : '$subject?;',
+			(_, subject) -> '($subject?)', "(all?)?"),
+			config = new ProjectFormat().forFile(path);
+		var unformatted = File.getContent(path), formatted = Formatter.format(unformatted, config);
+		if (formatted == null)
+			throw new Exception("the placement sample does not format");
+		File.saveContent(path, formatted);
+		if (LintCommand.run(["--fix", "--only", "result-try", path]) != 0)
+			throw new Exception("result-try --fix returned non-zero on the placement sample");
+		var fixed = File.getContent(path);
+		if (fixed != wanted)
+			throw new Exception('result-try --fix wrote:\n$fixed\nwanted:\n$wanted');
+		if (Formatter.format(fixed, config) != fixed)
+			throw new Exception('result-try --fix is not formatted:\n$fixed');
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", fixed);
+		compiler.compile("Main");
+		if (LintCommand.run(["--only", "result-try", path]) != 0)
+			throw new Exception('result-try still reports after --fix:\n$fixed');
 	}
 
 	static function testResultTry(base:String):Void {

@@ -463,16 +463,17 @@ class LintCommand {
 			var nullSafetyOffs = checkNoNullSafetyOff && !off.exists("no-null-safety-off")
 				&& errorProgram != null ? NoNullSafetyOffLint.findInProgram(errorProgram) : [];
 			var missingDisposables = checkDisposableInterface && !off.exists("disposable-interface")
-				&& errorProgram != null ? DisposableInterfaceLint.findInProgram(errorProgram) : [];
+				&& errorProgram != null ? DisposableInterfaceLint.findInProgram(file, errorProgram) : [];
 			var nanComparisons = checkNanComparison && !off.exists("nan-comparison")
 				&& errorProgram != null ? NanComparisonLint.findInProgram(errorProgram) : [];
 			var duplicateBranches = checkDuplicateBranch && !off.exists("duplicate-branch")
 				&& errorProgram != null ? DuplicateBranchLint.findInProgram(errorProgram) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
-				? LocalBindingLint.find(path, source) : null;
-			var finals = checkFinals && bindings != null ? bindings.finals : [],
-				shadows = checkShadows && bindings != null ? bindings.shadows : [];
+				? LocalBindingLint.find(path, source, fix && checkShadows) : null;
+			var finals = checkFinals && !off.exists("prefer-final") && bindings != null ? bindings.finals : [],
+				shadows = checkShadows && !off.exists("shadowed-local") && bindings != null ? bindings.shadows : [],
+				renames = checkShadows && !off.exists("shadowed-local") && bindings != null ? bindings.renames : [];
 			if (unused.length == 0 && unordered.length == 0 && redundant.length == 0 && lambdas.length == 0
 				&& emptied.length == 0 && booleans.length == 0 && initializers.length == 0 && statics.length == 0
 				&& classViews.length == 0 && legacyProperties.length == 0 && redundantNews.length == 0
@@ -487,6 +488,8 @@ class LintCommand {
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
 			var unfixableCatchStrings = catchStrings.length - fixableCatchStrings.length;
+			var fixableDisposables = [for (item in missingDisposables) if (item.insertAt >= 0) item],
+				fixableShadows = [for (rename in renames) if (rename.edits.length > 0) rename];
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
@@ -495,9 +498,11 @@ class LintCommand {
 				+ catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length + untypedUses.length
 				+ nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
 				+ duplicateBranches.length + finals.length + shadows.length;
-			unfixableFound += statics.length + classViews.length + shadows.length + unwrapInTries.length
+			unfixableFound += statics.length + classViews.length + (shadows.length - fixableShadows.length)
+				+ unwrapInTries.length
 				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
-				+ untypedUses.length + nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
+				+ untypedUses.length + nullSafetyOffs.length
+				+ (missingDisposables.length - fixableDisposables.length) + nanComparisons.length
 				+ duplicateBranches.length + unfixableCatchStrings;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
@@ -564,9 +569,12 @@ class LintCommand {
 					+ (candidate.names.length == 1
 					? 'local "${candidate.names[0]}" is never reassigned; declare it final'
 					: 'locals ${[for (name in candidate.names) '"$name"'].join(", ")} are never reassigned; declare them final'));
-			for (shadow in shadows)
+			for (index in 0...shadows.length) {
+				var shadow = shadows[index], reason = index < renames.length ? renames[index].unsafeReason : null;
 				Sys.println('$path:${file.lineAt(shadow.start)}: ${shadow.what} "${shadow.name}" shadows the ${shadow.outerWhat} '
-					+ 'declared on line ${file.lineAt(shadow.outerStart)}');
+					+ 'declared on line ${file.lineAt(shadow.outerStart)}'
+					+ (reason != null ? '; cannot auto-fix ($reason)' : ""));
+			}
 			for (lambda in lambdas)
 				Sys.println('$path:${file.lineAt(lambda.start)}: lambda "function(...)" is written "(...) -> ..."'
 					+ (lambda.proven ? ""
@@ -579,14 +587,15 @@ class LintCommand {
 					+ (singleArmSwitches.length > 0 ? 1 : 0) + (resultTrySwitches.length > 0 ? 1 : 0)
 					+ (catchExceptions.length > 0 ? 1 : 0) + (fixableCatchStrings.length > 0 ? 1 : 0)
 					+ (legacyProperties.length > 0 ? 1 : 0) + (finals.length > 0 ? 1 : 0)
+					+ (fixableDisposables.length > 0 ? 1 : 0) + (fixableShadows.length > 0 ? 1 : 0)
 					+ (lambdas.length > 0 ? 1 : 0);
 				if (fixableCount == 0 && unordered.length == 0)
 					continue;
 				var config = projects.forFile(path),
 					wasFormatted = Formatter.format(source, config) == source,
-					edited:String,
-					hadResultTry = resultTrySwitches.length > 0;
-				if (fixableCount <= 1) {
+					edited:String;
+				// A propagation switch can hold another, which only the step by step rewrite reaches.
+				if (fixableCount <= 1 && resultTrySwitches.length == 0) {
 					var edits = new SourceEdits(file);
 					for (item in redundant)
 						edits.replace(item.removeStart, item.removeEnd, "");
@@ -608,8 +617,6 @@ class LintCommand {
 						ConstructorParamsLint.applyFixes(edits, constructorParams);
 					for (item in singleArmSwitches)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-					for (item in resultTrySwitches)
-						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in catchExceptions)
 						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (item in fixableCatchStrings)
@@ -620,6 +627,11 @@ class LintCommand {
 						LegacyPropertyLint.applyFixes(edits, code, source);
 					for (candidate in finals)
 						edits.replace(candidate.start, candidate.start + "var".length, "final");
+					for (item in fixableDisposables)
+						edits.replace(item.insertAt, item.insertAt, DisposableInterfaceLint.INSERTED);
+					for (rename in fixableShadows)
+						for (edit in rename.edits)
+							edits.replace(edit.start, edit.end, edit.text);
 					for (lambda in lambdas)
 						if (lambda.proven)
 							FunctionLambdas.convert(edits, lambda);
@@ -628,9 +640,7 @@ class LintCommand {
 					edited = edits.apply();
 				} else {
 					// Apply multiple fixable syntax rules sequentially in outer-to-inner order so edits never overlap.
-					var multi = applyMultiRuleFixes(path, source, selected, off, compatHaxe, resolve, typedLambdaFiles);
-					edited = multi.edited;
-					hadResultTry = hadResultTry || multi.hadResultTry;
+					edited = applyMultiRuleFixes(path, source, selected, off, compatHaxe, resolve, typedLambdaFiles);
 				}
 				// Sorted after the removal, which can join two runs or empty one.
 				if (checkOrder && !off.exists("import-order")) {
@@ -639,7 +649,7 @@ class LintCommand {
 					if (nextOrderTokens != null)
 						edited = ImportOrder.sort(edited, nextOrderTokens, resolve);
 				}
-				if (wasFormatted && !hadResultTry) {
+				if (wasFormatted) {
 					var formatted = Formatter.format(edited, config);
 					if (formatted != null)
 						edited = formatted;
@@ -710,8 +720,6 @@ class LintCommand {
 			case "shared-mutable-static":
 				throw new InternalError('Rule "shared-mutable-static" has no fix: move each static it names into an object '
 					+ 'the job owns, or say why it may be shared with @:processWide("reason") or @:threadScoped("reason")');
-			case "shadowed-local":
-				throw new InternalError('Rule "shadowed-local" has no fix: rename the inner local, or the outer one');
 			case "unbound-local":
 				throw new InternalError('Rule "unbound-local" has no fix: give each local it names a type');
 			case "throw-non-exception":
@@ -742,8 +750,6 @@ class LintCommand {
 				throw new InternalError('Rule "no-untyped" has no fix: replace untyped/Reflect usage with typed APIs or interfaces');
 			case "no-null-safety-off":
 				throw new InternalError('Rule "no-null-safety-off" has no fix: remove @:nullSafety(Off) and handle nullable values explicitly');
-			case "disposable-interface":
-				throw new InternalError('Rule "disposable-interface" has no fix: add "implements std.Disposable" to each class declaring public function dispose():Void');
 			case "nan-comparison":
 				throw new InternalError('Rule "nan-comparison" has no fix: replace Math.NaN comparisons with Math.isNaN(x)');
 			case "duplicate-branch":
@@ -759,21 +765,20 @@ class LintCommand {
 	 * modified the source so token offsets stay exact and edits never overlap.
 	 */
 	static function applyMultiRuleFixes(path:String, source:String, selected:Map<String, Bool>, off:Map<String, Bool>,
-			compatHaxe:Bool, resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):{
-				edited:String,
-				hadResultTry:Bool
-			} {
-		var edited = source, hadResultTry = false;
+			compatHaxe:Bool, resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):String {
+		var edited = source;
 		function applyStep(apply:(file:SourceFile, code:Null<Array<compiler.formatter.FormatToken>>,
-			edits:SourceEdits) -> Bool, needsCode:Bool):Void {
+			edits:SourceEdits) -> Bool, needsCode:Bool):Bool {
 			var file = new SourceFile(path, edited);
 			var code:Null<Array<compiler.formatter.FormatToken>> = needsCode
 				? (try FormatTokenTools.code(path, edited) catch (_:haxe.Exception) null) : null;
 			if (needsCode && code == null)
-				return;
+				return false;
 			var edits = new SourceEdits(file);
-			if (apply(file, code, edits))
-				edited = edits.apply();
+			if (!apply(file, code, edits))
+				return false;
+			edited = edits.apply();
+			return true;
 		}
 		if (selected.exists("object-initializer") && !off.exists("object-initializer"))
 			applyStep((_, code, edits) -> {
@@ -790,14 +795,13 @@ class LintCommand {
 				return items.length > 0;
 			}, true);
 		if (selected.exists("result-try") && !off.exists("result-try"))
-			applyStep((_, code, edits) -> {
+			// Each pass rewrites the outermost switches, so one inside another's subject is found by the next.
+			while (applyStep((_, code, edits) -> {
 				var items = code == null ? [] : ResultTryLint.find(path, edited, code);
 				for (item in items)
 					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
-				if (items.length > 0)
-					hadResultTry = true;
 				return items.length > 0;
-			}, true);
+			}, true)) {}
 		if (selected.exists("constructor-params") && !off.exists("constructor-params"))
 			applyStep((_, code, edits) -> {
 				var items = code == null ? [] : ConstructorParamsLint.find(path, edited, code);
@@ -894,6 +898,27 @@ class LintCommand {
 					edits.replace(candidate.start, candidate.start + "var".length, "final");
 				return items.length > 0;
 			}, false);
+		if (selected.exists("disposable-interface") && !off.exists("disposable-interface"))
+			applyStep((_, _, edits) -> {
+				var changed = false;
+				for (item in DisposableInterfaceLint.find(path, edited))
+					if (item.insertAt >= 0) {
+						edits.replace(item.insertAt, item.insertAt, DisposableInterfaceLint.INSERTED);
+						changed = true;
+					}
+				return changed;
+			}, false);
+		if (selected.exists("shadowed-local") && !off.exists("shadowed-local"))
+			applyStep((_, _, edits) -> {
+				var bindings = LocalBindingLint.find(path, edited, true), changed = false;
+				if (bindings != null)
+					for (rename in bindings.renames)
+						for (edit in rename.edits) {
+							edits.replace(edit.start, edit.end, edit.text);
+							changed = true;
+						}
+				return changed;
+			}, false);
 		if (selected.exists("unused-imports") && !off.exists("unused-imports"))
 			applyStep((file, _, edits) -> {
 				var tokens:Null<Array<compiler.syntax.Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception)
@@ -904,7 +929,7 @@ class LintCommand {
 					edits.removeStatement(item.start, item.end);
 				return items.length > 0;
 			}, false);
-		return {edited: edited, hadResultTry: hadResultTry};
+		return edited;
 	}
 
 	/**

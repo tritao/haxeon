@@ -11,7 +11,7 @@ import sys.io.File;
  * Tests the opt-in `prefer-final` and `shadowed-local` lint rules. `prefer-final --fix` must declare `final` exactly the `var`
  * statements whose locals are never rebound, cutting at the right byte after non-ASCII text, and the parser, which rejects a
  * write to a final local, must accept what it wrote. `shadowed-local` must name each local hiding another, but not the
- * alternatives of one case pattern.
+ * alternatives of one case pattern; its `--fix` is tested in LintShadowedLocalFixMain.
  */
 class LintPreferFinalShadowedLocalMain {
 	static final SOURCE = [
@@ -165,12 +165,9 @@ class LintPreferFinalShadowedLocalMain {
 			];
 		if (found.join("\n") != wanted.join("\n"))
 			throw 'shadowed-local found:\n${found.join("\n")}\nwanted:\n${wanted.join("\n")}';
-		var refused = false;
-		try
-			cli.lint.LintCommand.run(["--fix", "--only", "shadowed-local", path])
-		catch (_:compiler.core.InternalError)
-			refused = true;
-		if (!refused || File.getContent(path) != source)
-			throw "shadowed-local accepted --fix, which it does not have";
+		if (cli.lint.LintCommand.run(["--fix", "--only", "shadowed-local", path]) != 0)
+			throw "shadowed-local --fix left a finding";
+		if (bindings(path, File.getContent(path)).shadows.length != 0)
+			throw 'shadowed-local still finds locals after --fix:\n${File.getContent(path)}';
 	}
 }

@@ -1,5 +1,6 @@
 package cli.lint;
 
+import cli.lint.ShadowedLocalRename.ShadowRename;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstExpression;
@@ -40,6 +41,15 @@ typedef ShadowedLocal = {
 	final outerStart:Int;
 }
 
+/** What LocalBindingLint finds in a file. */
+typedef LocalBindings = {
+	final finals:Array<FinalCandidate>;
+	final shadows:Array<ShadowedLocal>;
+
+	/** How `--fix` renames each of `shadows`, in the same order; empty unless `find` is asked for them. */
+	final renames:Array<ShadowRename>;
+}
+
 /**
  * The two opt-in lint rules that read a body's bindings (LintCommand): `prefer-final` and `shadowed-local`. Each function
  * body is walked the way the typer scopes it (`BindingWalker`), so a name resolves to the declaration it means, however
@@ -54,7 +64,7 @@ typedef ShadowedLocal = {
  * - `shadowed-local` names each local, loop, catch, comprehension or pattern variable, lambda parameter or local function
  *   declared where another local or parameter of the function with its name is visible: from then on the inner one hides it.
  *   The alternatives of one case pattern (`case A(x) | B(x):`) bind one name, and are not named against each other; nor is a
- *   name starting with `_`.
+ *   name starting with `_`. `--fix` renames the inner one where that is provably safe (ShadowedLocalRename).
  *
  * Bodies are parsed with no defines: the code `#if` leaves out is not walked. A file that does not parse is not judged.
  */
@@ -87,11 +97,8 @@ class LocalBindingLint extends BindingWalker {
 		this.inactive = inactive;
 	}
 
-	/** What both rules find in the file at `path` with text `text`; null when it does not parse. */
-	public static function find(path:String, text:String):Null<{
-		finals:Array<FinalCandidate>,
-		shadows:Array<ShadowedLocal>
-	}> {
+	/** What both rules find in the file at `path` with text `text`, with the shadows' fixes if `renames`; null when it does not parse. */
+	public static function find(path:String, text:String, renames = false):Null<LocalBindings> {
 		var file = new SourceFile(path, text);
 		var parsed:Null<{program:AstProgram, inactive:Array<Int>}> = try {
 			var conditional = ConditionalCompilation.process(file, [], false);
@@ -108,7 +115,12 @@ class LocalBindingLint extends BindingWalker {
 			lint.walkDeclaration(() -> lint.walkFunctionBody(fn.arguments, fn.body));
 		for (initializer in initializersOf(parsed.program))
 			lint.walkDeclaration(() -> lint.expression(initializer));
-		return {finals: lint.finals(), shadows: lint.shadows};
+		return {
+			finals: lint.finals(),
+			shadows: lint.shadows,
+			renames: renames && lint.shadows.length > 0 ? ShadowedLocalRename.plan(file, parsed.program,
+				[for (shadow in lint.shadows) {start: shadow.start, name: shadow.name}]) : []
+		};
 	}
 
 	static function functionsOf(program:AstProgram):Array<AstFunction> {

@@ -14,6 +14,7 @@ class LspLintMain {
 		defaultPresetAndUnusedImportFix();
 		allPresetAndQuickFixes();
 		lintOffDirective();
+		shadowedLocalRename();
 		incompleteBufferGraceful();
 		Sys.println("PASS: LspLintMain");
 	}
@@ -196,6 +197,35 @@ class LspLintMain {
 				"Suppressed redundant-new must not offer a quickfix");
 			assertTrue(findQuickFix(actions, "result-try") != null,
 				"Active result-try must still offer a quickfix");
+		} catch (e:haxe.Exception) {
+			FileTree.remove(root);
+			throw e;
+		}
+		FileTree.remove(root);
+	}
+
+	static function shadowedLocalRename():Void {
+		var root = createTempDir("lsp-lint-shadow");
+		try {
+			File.saveContent(Path.join([root, "haxeon.toml"]),
+				'[package]\nname = "demo-shadow"\nversion = "0.1.0"\n\n[lint]\npreset = "all"\n');
+			FileSystem.createDirectory(Path.join([root, "src"]));
+			var uri = FileUri.fromPath(Path.join([root, "src", "Shadow.hx"]));
+			var source = "function f(x:Int, r:Int):Void {\n\tprintln([x].map(x -> '$x'));\n"
+				+ "\tswitch Some(r) {\n\t\tcase Some(r): println(r);\n\t\tdefault:\n\t}\n}\n";
+			var protocol = makeProtocol(root);
+			assertTrue(findLintDiagnostic(findPublishedDiagnostics(openDocument(protocol, uri, source), uri),
+				"shadowed-local") != null, "expected a shadowed-local diagnostic");
+			var action = findQuickFix(requestCodeActions(protocol, 50, uri, {
+				start: {line: 1, character: 0},
+				end: {line: 2, character: 0}
+			}), "shadowed-local");
+			assertTrue(action != null && action.title == 'Rename to "innerX"', "expected a rename quickfix");
+			assertTrue(workspaceChangesFor(action, uri).length == 2, "the rename must edit the parameter and its use");
+			assertTrue(findQuickFix(requestCodeActions(protocol, 51, uri, {
+				start: {line: 3, character: 0},
+				end: {line: 4, character: 0}
+			}), "shadowed-local") == null, "a case pattern must not offer a rename");
 		} catch (e:haxe.Exception) {
 			FileTree.remove(root);
 			throw e;

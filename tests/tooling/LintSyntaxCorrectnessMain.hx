@@ -6,7 +6,10 @@ import cli.lint.NoDynamicLint;
 import cli.lint.NoNullSafetyOffLint;
 import cli.lint.NoUnsafeCastLint;
 import cli.lint.NoUntypedLint;
+import compiler.Compiler;
 import compiler.core.InternalError;
+import compiler.formatter.Formatter;
+import compiler.formatter.ProjectFormat;
 import haxe.Exception;
 import haxe.io.Path;
 import portable.io.FileTree;
@@ -39,6 +42,18 @@ class LintSyntaxCorrectnessMain {
 	}
 
 	static function assertOptInAndUnfixable(rule:String, dir:String, samplePath:String, suppressedSource:String):Void {
+		var suppressed = assertOptIn(rule, dir, samplePath, suppressedSource), threw = false;
+		try {
+			LintCommand.run(["--fix", "--only", rule, suppressed]);
+		} catch (e:InternalError) {
+			threw = e.message.indexOf("has no fix") >= 0;
+		}
+		if (!threw)
+			throw new Exception('expected --fix --only $rule to throw InternalError');
+	}
+
+	/** Checks that `rule` runs only when named and that `// @lint:off` silences it, and returns the silenced file. */
+	static function assertOptIn(rule:String, dir:String, samplePath:String, suppressedSource:String):String {
 		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
 		if (LintCommand.run([samplePath]) != 0)
 			throw new Exception('default lint must not run opt-in rule "$rule"');
@@ -53,15 +68,7 @@ class LintSyntaxCorrectnessMain {
 		File.saveContent(suppressed, '// @lint:off $rule\n$suppressedSource');
 		if (LintCommand.run(["--only", rule, suppressed]) != 0)
 			throw new Exception('expected @lint:off $rule to suppress findings');
-
-		var threw = false;
-		try {
-			LintCommand.run(["--fix", "--only", rule, suppressed]);
-		} catch (e:InternalError) {
-			threw = e.message.indexOf("has no fix") >= 0;
-		}
-		if (!threw)
-			throw new Exception('expected --fix --only $rule to throw InternalError');
+		return suppressed;
 	}
 
 	static function testNoUnsafeCast(base:String):Void {
@@ -120,7 +127,8 @@ class LintSyntaxCorrectnessMain {
 		assertOptInAndUnfixable("no-dynamic", dir, path, source);
 
 		var clean = Path.join([dir, "Clean.hx"]);
-		var cleanSrc = 'class Box {\n\tpublic var items:Array<Int> = [];\n\tpublic var other:my.pkg.Dynamic = null;\n}\n';
+		var cleanSrc =
+			'class Box {\n\tpublic var items:Array<Int> = [];\n\tpublic var other:my.pkg.Dynamic = null;\n}\n';
 		File.saveContent(clean, cleanSrc);
 		if (NoDynamicLint.find(clean, cleanSrc).length != 0)
 			throw new Exception("expected 0 no-dynamic findings on clean file");
@@ -279,7 +287,93 @@ class LintSyntaxCorrectnessMain {
 			throw new Exception('expected 2 disposable-interface findings, got ${findings.length}: ${[for (f in findings) f.className].join(", ")}');
 		if (findings[0].className != "Missing1" || findings[1].className != "Missing2")
 			throw new Exception('unexpected disposable-interface class names: ${[for (f in findings) f.className].join(", ")}');
-		assertOptInAndUnfixable("disposable-interface", dir, path, source);
+		var suppressed = assertOptIn("disposable-interface", dir, path, source), kept = File.getContent(suppressed);
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", suppressed]) != 0
+			|| File.getContent(suppressed) != kept)
+			throw new Exception("disposable-interface --fix ignored @lint:off");
+		testDisposableInterfaceFix(dir);
+	}
+
+	/** `--fix` ends each header with `implements std.Disposable`, and the result compiles, is formatted and has no finding left. */
+	static function testDisposableInterfaceFix(dir:String):Void {
+		var path = Path.join([dir, "Fix.hx"]);
+		function source(added:String, note:Array<String>):String
+			return [
+				'interface Named<T> {}',
+				'',
+				'interface Tagged {}',
+				'',
+				'class Base {',
+				'\tpublic function new() {}',
+				'}',
+				'',
+				'class Plain$added {',
+				'\tpublic function new() {}',
+				'',
+				'\tpublic function dispose():Void {}',
+				'}',
+				'',
+				'class Sub extends Base$added {',
+				'\tpublic function dispose() {}',
+				'}'
+			].concat(note).concat([
+				'\tpublic function dispose():Void {}',
+				'}',
+				'',
+				'class Both<T:{x:Int}> extends Base implements Named<{x:Int}> implements Tagged$added {',
+				'\tpublic function dispose():Void',
+				'\t\tprintln("both");',
+				'}',
+				'',
+				'struct Pair$added {',
+				'\tpublic final x:Int;',
+				'',
+				'\tpublic function dispose():Void {}',
+				'}',
+				'',
+				'function main():Void {}',
+				''
+			]).join("\n");
+		var before = source("", ['', '// é', 'class Noted extends Base {']),
+			wanted = source(" implements std.Disposable", [
+				'',
+				'// é',
+				'class Noted extends Base implements std.Disposable {'
+			]);
+		File.saveContent(path, before);
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 0)
+			throw new Exception("disposable-interface --fix left a finding");
+		var fixed = File.getContent(path);
+		if (fixed != wanted)
+			throw new Exception('disposable-interface --fix wrote:\n$fixed\nwanted:\n$wanted');
+		var config = new ProjectFormat().forFile(path);
+		if (Formatter.format(before, config) != before || Formatter.format(fixed, config) != fixed)
+			throw new Exception('disposable-interface --fix is not formatted:\n$fixed');
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", fixed);
+		compiler.compile("Main");
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 0 || File.getContent(path) != fixed)
+			throw new Exception("disposable-interface --fix is not idempotent");
+
+		// A `dispose` that is not the interface's, a type that implements none, and a header `#if` divides are only reported.
+		var left = [
+			'class Valued {',
+			'\tpublic function dispose()',
+			'\t\treturn 3;',
+			'}',
+			'',
+			'@:value class Flat {',
+			'\tpublic function dispose():Void {}',
+			'}',
+			'',
+			'class Divided #if never extends Base #end {',
+			'\tpublic function dispose():Void {}',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(path, left);
+		if (LintCommand.run(["--fix", "--only", "disposable-interface", path]) != 1 || File.getContent(path) != left)
+			throw new Exception('disposable-interface --fix changed what it cannot fix:\n${File.getContent(path)}');
 	}
 
 	static function testNanComparison(base:String):Void {

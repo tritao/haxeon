@@ -199,7 +199,13 @@ named.
 lambda parameter or local function declared where another local or parameter of
 the function with its name is visible, which it then hides. The alternatives of one
 case (`case A(x) | B(x):`) bind one name and are not named against each other, nor
-is a name starting with `_`. It has no `--fix`: rename one of the two.
+is a name starting with `_`. `--fix` renames the inner one: `item` becomes `innerItem`, or `innerItem2` and so on
+where the file already writes that name. Its uses in interpolated strings (`'$item'`,
+`'${item + 1}'`) follow; fields, keys and double-quoted strings do not, and `f(item:)`
+becomes `f(item: innerItem)`. A local is reported and left when its uses cannot all be
+told from the syntax: a bare case pattern (`case item:`), which may name a constant of
+the matched type, a local such a pattern hides, and one that code a `#if` leaves out
+mentions.
 
 Both read the code with no defines, so the code a `#if` leaves out is not checked,
 and a file that does not parse is skipped.
