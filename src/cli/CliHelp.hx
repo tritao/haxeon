@@ -287,8 +287,11 @@ class CliHelp {
 					summary: "Format Haxe source files",
 					details: [
 						"Usage: haxeon fmt [--check] PATH... | --stdin",
+						"       haxeon fmt [--check] --workspace FILE [PATH...]",
 						"",
 						"  --check                      Report files that would change instead of rewriting them",
+						"  --workspace FILE             Format every .hx file below the workspace file, but those its [lint] exclude",
+						"                               and excludeFiles leave out; with PATHs, only the files they name or hold",
 						"  --stdin                      Format standard input to standard output",
 						"The style comes from the nearest [format] section above a file, of haxeon.toml or",
 						"NAME.workspace.toml (or legacy NAME.workspace.json; default: tabs, 120 columns)."
@@ -299,6 +302,7 @@ class CliHelp {
 					summary: "Report (or fix) lint issues across default, style, correctness, or custom rule sets",
 					details: [
 						"Usage: haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--no-server] [--manifest FILE]... FILE...",
+						"       haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] --workspace FILE [--layering FILE] [PATH...]",
 						"       haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]",
 						"       haxeon lint --only TYPED_RULE[,...] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]",
 						"",
@@ -326,7 +330,11 @@ class CliHelp {
 						"                               mutex-defer-release in a process of their own, not in the compile server",
 						"                               haxeon check keeps for the files' project",
 						"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
-						"  --workspace FILE             The workspace whose units workspace lint rules check",
+						"  --workspace FILE             Lint every .hx file below the workspace file, each by its nearest haxeon.toml's",
+						"                               rules, with imports resolved against every manifest of the workspace; with PATHs,",
+						"                               only the files they name or hold. Its [lint] exclude (directories) and excludeFiles",
+						"                               (files, with * and **) are left out. With --only layering, split-packages, no-compat,",
+						"                               manifest-policy or a typed rule, the workspace that rule checks as a whole",
 						"  --layering FILE              Read the layering/lint policy from FILE instead of the workspace file",
 						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration",
 						"",

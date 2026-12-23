@@ -156,3 +156,11 @@ disable = ["no-dynamic"]
 ```
 
 [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)
+One command then lints every file of the workspace, each with the rules of its own package, and another formats them. Both skip
+the directories `[lint] exclude` names and the source files `excludeFiles` names:
+
+```sh
+haxeon lint --workspace example.workspace.toml
+haxeon fmt --check --workspace example.workspace.toml
+```
+

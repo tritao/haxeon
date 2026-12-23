@@ -1,6 +1,7 @@
 package cli.lint;
 
 import build.WorkspaceManifest;
+import cli.WorkspaceFiles;
 import haxe.io.Path;
 import portable.toml.TomlParser;
 import sys.io.File;
@@ -41,7 +42,7 @@ class ManifestPolicyLint {
 			&& !config.forbidScopeSourceRootsFalse)
 			return [];
 		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root)),
-			manifests = NoCompatLint.discoverManifests(workspace, config.exclude);
+			manifests = new WorkspaceFiles(workspace, config.exclude).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
 		for (manifest in manifests) {
 			if (!StringTools.endsWith(manifest, ".toml"))

@@ -76,7 +76,8 @@ class WorkspaceManifest {
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
-		"forbidCompat", "exclude", "allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path",
+		"forbidCompat", "exclude", "excludeFiles", "allowSplitPackages", "layering", "layers", "applicationOnly",
+		"projects", "path",
 		"name", "tags", "cache", "inputs", "shards"
 	];
 

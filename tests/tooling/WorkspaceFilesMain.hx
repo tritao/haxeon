@@ -1,0 +1,310 @@
+import cli.CliDocAndFormatCommands;
+import cli.CliHelp;
+import cli.PathGlob;
+import cli.WorkspaceFiles;
+import cli.lint.LintCommand;
+import haxe.io.Path;
+import portable.io.FileTree;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * `haxeon lint --workspace FILE` and `haxeon fmt --workspace FILE`: both work on the `.hx` files `WorkspaceFiles` finds, without
+ * those `[lint]` `exclude` and `excludeFiles` leave out. Lint reads each file's rules from its nearest manifest and resolves imports
+ * against every manifest of the workspace, in one pass.
+ */
+class WorkspaceFilesMain {
+	static final CAST = "function convert(value:Any):String\n\treturn cast value;\n";
+	static final UNFORMATTED = "function  spaced( ):Void {}\n";
+
+	static function main():Void {
+		checkGlobs();
+		var base = Path.join([FileSystem.absolutePath("out"), "workspace-files-" + Std.random(0x7fffffff)]);
+		checkDiscovery(Path.join([base, "discovery"]));
+		checkLint(Path.join([base, "lint"]));
+		checkImports(Path.join([base, "imports"]));
+		checkTypedRules(Path.join([base, "typed"]));
+		checkFormat(Path.join([base, "format"]));
+		checkHelp();
+		FileTree.remove(base);
+		Sys.println("PASS: lint --workspace and fmt --workspace cover a workspace's files in one pass");
+	}
+
+	static function checkGlobs():Void {
+		function matches(pattern:String, path:String, expected:Bool):Void
+			if (new PathGlob(pattern).matches(path) != expected)
+				throw 'Expected "$pattern" ${expected ? "" : "not "}to match "$path"';
+		matches("core/*", "core/math", true);
+		matches("core/*", "core/math/tests", false);
+		matches("core/*", "core", false);
+		matches("core/**", "core/math/tests", true);
+		matches("core/**", "core", false);
+		matches("core/**", "corely/math", false);
+		matches("**/tests", "tests", true);
+		matches("**/tests", "a/b/tests", true);
+		matches("a/**/z", "a/z", true);
+		matches("a/**/z", "a/b/c/z", true);
+		matches("./gen/", "gen", true);
+		matches("gen\\Table.hx", "gen/Table.hx", true);
+		matches("*.gen.hx", "Table.gen.hx", true);
+		matches("*.gen.hx", "gen.hx", false);
+		matches("a*b*c", "a-b-b-c", true);
+		matches("a*bc*c", "abc", false);
+		matches("ab*ba", "aba", false);
+		matches("", "", false);
+
+		var specific =
+			[for (text in ["core/base", "core/ba*", "core/*-kit", "core/*", "core/**", "**/base"]) new PathGlob(text)];
+		for (index in 1...specific.length)
+			if (PathGlob.compareSpecificity(specific[index - 1], specific[index]) >= 0
+				|| PathGlob.compareSpecificity(specific[index], specific[index - 1]) <= 0)
+				throw 'Expected "${specific[index - 1].pattern}" to be more specific than "${specific[index].pattern}"';
+		if (PathGlob.compareSpecificity(new PathGlob("ab/*c"), new PathGlob("ab/*d")) != 0)
+			throw "Expected patterns that say equally much to compare equal";
+	}
+
+	static function checkDiscovery(root:String):Void {
+		workspace(root, 'buildDir = "generated/ws"\n',
+			'exclude = ["legacy", "tools/old"]\nexcludeFiles = ["kit/src/Imported.hx", "*.gen.hx", "schemas/**"]\n');
+		library(root, "kit");
+		for (path in [
+			"Loose.hx",
+			"kit/src/A.hx",
+			"kit/src/Imported.hx",
+			"kit/src/Table.gen.hx",
+			"other/src/Imported.hx",
+			"tools/old/Old.hx",
+			"tools/new/New.hx",
+			"kit/legacy/L.hx",
+			"kit/build/B.hx",
+			"kit/out/O.hx",
+			"vendor/V.hx",
+			"third_party/T.hx",
+			".git/G.hx",
+			"kit/.cache/C.hx",
+			"generated/ws/W.hx",
+			"schemas/deep/S.hx",
+			"legacy.hx"
+		])
+			write(root, path, "class C {}\n");
+		write(root, "kit/haxeon.live.toml", 'version = 1\n[package]\nname = "live"\n');
+		write(root, "schemas/haxeon.toml", 'version = 1\n[package]\nname = "schemas"\n');
+		write(root, "legacy/haxeon.toml", 'version = 1\n[package]\nname = "legacy"\n');
+		var files = WorkspaceFiles.load(file(root));
+		expectPaths(root, files.sources(), [
+			"Loose.hx",
+			"kit/src/A.hx",
+			"legacy.hx",
+			"other/src/Imported.hx",
+			"tools/new/New.hx"
+		]);
+		// `excludeFiles` leaves out sources, never a manifest.
+		expectPaths(root, files.manifests(), ["kit/haxeon.live.toml", "kit/haxeon.toml", "schemas/haxeon.toml"]);
+		expectPaths(root, files.sources([Path.join([root, "kit"]), Path.join([root, "legacy.hx"])]),
+			["kit/src/A.hx", "legacy.hx"]);
+		expectPaths(root, files.sources([Path.join([root, "kit/src/Imported.hx"])]), []);
+		expectError(() -> files.sources([Path.join([root, "kit/src/None.hx"])]), "not found");
+
+		// A policy file's [lint] section stands for the workspace's; without one the workspace's applies.
+		write(root, "policy.toml", '[lint]\nexclude = ["kit", "tools", "schemas", "other"]\n');
+		write(root, "bare.toml", "[layering]\nlayers = []\n");
+		expectPaths(root, WorkspaceFiles.load(file(root), Path.join([root, "policy.toml"])).sources(),
+			["Loose.hx", "legacy.hx"]);
+		expectPaths(root, WorkspaceFiles.load(file(root), Path.join([root, "bare.toml"])).sources(), [
+			"Loose.hx",
+			"kit/src/A.hx",
+			"legacy.hx",
+			"other/src/Imported.hx",
+			"tools/new/New.hx"
+		]);
+		workspace(root, "", 'excludeFiles = "kit"\n');
+		expectError(() -> WorkspaceFiles.load(file(root)), "excludeFiles");
+	}
+
+	static function checkLint(root:String):Void {
+		var rules = '[defaults.lint]\nenable = ["no-unsafe-cast", "no-dynamic", "duplicate-branch"]\n';
+		workspace(root, rules, "", "strict");
+		library(root, "strict");
+		library(root, "lenient", '[lint]\ndisable = ["no-unsafe-cast"]\n');
+		write(root, "lenient/src/Cast.hx", CAST);
+		// Clean: the one cast is in the package that turns the inherited rule off.
+		expectStatus(["--workspace", file(root)], 0, "a clean workspace");
+
+		write(root, "strict/src/Cast.hx", CAST);
+		expectStatus(["--workspace", file(root)], 1, "an inherited rule");
+		expectStatus(["--workspace", file(root), Path.join([root, "lenient"])], 0, "a path without findings");
+		expectStatus(["--workspace", file(root), Path.join([root, "strict"])], 1, "a path with one");
+		expectStatus(["--workspace", file(root), "--exclude", "no-unsafe-cast"], 0, "--exclude");
+		expectStatus(["--workspace", file(root), "--only", "no-dynamic"], 0, "--only a rule without findings");
+		expectStatus(["--workspace", file(root), "--only", "no-dynamic,no-unsafe-cast"], 1, "--only a rule with one");
+		expectStatus(["--workspace", file(root), "--only", "no-unsafe-cast", "--exclude", "no-unsafe-cast"], 0,
+			"--exclude of the rule --only names");
+
+		workspace(root, rules, 'excludeFiles = ["strict/src/Cast.hx"]\n', "strict");
+		expectStatus(["--workspace", file(root)], 0, "excludeFiles");
+		workspace(root, rules, 'exclude = ["strict"]\n', "strict");
+		expectStatus(["--workspace", file(root)], 0, "exclude");
+		workspace(root, rules, "", "strict");
+		write(root, "policy.toml", '[lint]\nexclude = ["strict"]\n');
+		expectStatus(["--workspace", file(root), "--layering", Path.join([root, "policy.toml"])], 0, "--layering");
+
+		// --fix rewrites the workspace's files, but not an excluded one.
+		var redundant =
+			"function first(left:Int):Int\n\treturn left;\n\nfunction second(left:Int):Int\n\treturn first(left: left);\n";
+		workspace(root, "", 'excludeFiles = ["strict/src/Kept.hx"]\n', "strict");
+		write(root, "strict/src/Fixed.hx", redundant);
+		write(root, "strict/src/Kept.hx", redundant);
+		expectStatus(["--workspace", file(root)], 1, "a default rule");
+		expectStatus(["--fix", "--workspace", file(root)], 0, "--fix");
+		if (File.getContent(Path.join([root, "strict/src/Fixed.hx"])).indexOf("first(left:)") < 0)
+			throw "lint --fix --workspace did not fix a file";
+		if (File.getContent(Path.join([root, "strict/src/Kept.hx"])) != redundant)
+			throw "lint --fix --workspace changed an excluded file";
+
+		// What was an error stays one.
+		expectError(() -> LintCommand.run(["--workspace", file(root), "--manifest", "haxeon.toml"]), "Usage:");
+		expectError(() -> LintCommand.run(["--only", "no-compat,no-dynamic", "--workspace", file(root)]), "Usage:");
+		expectError(() -> LintCommand.run(["--layering", "policy.toml", "File.hx"]), "requires \"--workspace FILE\"");
+		expectError(() -> LintCommand.run([]), "at least one file");
+	}
+
+	/** An import of a package the file's own manifest does not depend on resolves, as `--manifest` makes it. */
+	static function checkImports(root:String):Void {
+		workspace(root, "", "");
+		library(root, "kit", 'rootPackage = "demo.kit"\n', true);
+		write(root, "kit/src/Tool.hx", "package demo.kit;\n\nclass Tool {}\n");
+		library(root, "app");
+		var source = "import demo.kit.Tool;\n\nclass App {}\n";
+		write(root, "app/src/App.hx", source);
+		expectStatus([Path.join([root, "app/src/App.hx"])], 0, "an import no manifest resolves");
+		expectStatus(["--manifest", Path.join([root, "kit/haxeon.toml"]), Path.join([root, "app/src/App.hx"])], 1,
+			"an unused import --manifest resolves");
+		expectStatus(["--workspace", file(root)], 1, "an unused import of another package");
+		write(root, "app/src/App.hx", source.split("{}").join("{\n\tvar tool:Tool;\n}"));
+		expectStatus(["--workspace", file(root)], 0, "a used import of another package");
+	}
+
+	/** Typed rules a manifest enables get the files of the packages that enable them; those `--only` names keep their own run. */
+	static function checkTypedRules(root:String):Void {
+		workspace(root, "", "", "one");
+		library(root, "one", '[lint]\nenable = ["mutex-defer-release"]\n');
+		library(root, "two");
+		write(root, "one/src/One.hx", "class One {}\n");
+		write(root, "two/src/Two.hx", "class Two {}\n");
+		var calls:Array<String> = [], status = 0;
+		function run(arguments:Array<String>):Int {
+			calls = [];
+			return LintCommand.run(arguments, null, (rule, files, fix) -> {
+				calls.push('$rule ${[for (path in files) Path.withoutDirectory(path)].join(",")}');
+				return status;
+			}, (rule, workspaceFile, paths, policy) -> {
+				calls.push('$rule workspace');
+				return status;
+			});
+		}
+		function expectCalls(arguments:Array<String>, expected:Array<String>):Void
+			if (run(arguments) != status || calls.join("; ") != expected.join("; "))
+				throw 'lint ${arguments.join(" ")}: expected ${expected.join("; ")}, got ${calls.join("; ")}';
+		expectCalls(["--workspace", file(root)], ["mutex-defer-release One.hx"]);
+		status = 1;
+		expectCalls(["--workspace", file(root)], ["mutex-defer-release One.hx"]);
+		status = 0;
+		expectCalls(["--only", "mutex-defer-release", "--workspace", file(root)], ["mutex-defer-release workspace"]);
+		expectCalls(["--only", "missing-import", "--workspace", file(root)], ["missing-import One.hx,Two.hx"]);
+		expectCalls(["--only", "correctness", "--exclude", "integer-text", "--workspace", file(root)], [
+			"unbound-local One.hx,Two.hx",
+			"unreachable One.hx,Two.hx",
+			"throw-non-exception One.hx,Two.hx",
+			"missing-import One.hx,Two.hx"
+		]);
+
+		// More files than one command line holds go to several runs, each file to one.
+		var count = 300;
+		for (index in 0...count)
+			write(root, 'one/src/Generated${StringTools.lpad(Std.string(index), "0", 70)}.hx', "class G {}\n");
+		run(["--workspace", file(root)]);
+		var given:Map<String, Bool> = [];
+		for (call in calls)
+			for (name in call.split(" ")[1].split(","))
+				given.set(name, true);
+		if (calls.length < 2 || [for (name in given.keys()) name].length != count + 1)
+			throw 'Expected ${count + 1} files over several typed runs, got others over ${calls.length}';
+	}
+
+	static function checkFormat(root:String):Void {
+		workspace(root, "", 'exclude = ["legacy"]\nexcludeFiles = ["kit/src/Imported.hx"]\n');
+		library(root, "kit");
+		for (path in ["kit/src/A.hx", "kit/src/Imported.hx", "legacy/L.hx", "other/B.hx"])
+			write(root, path, UNFORMATTED);
+		function text(path:String):String
+			return File.getContent(Path.join([root, path]));
+		function fmt(arguments:Array<String>, expected:Int):Void {
+			var status = CliDocAndFormatCommands.fmt(arguments);
+			if (status != expected)
+				throw 'fmt ${arguments.join(" ")}: expected status $expected, got $status';
+		}
+		fmt(["--check", "--workspace", file(root)], 1);
+		if (text("kit/src/A.hx") != UNFORMATTED)
+			throw "fmt --check --workspace wrote a file";
+		fmt(["--workspace", file(root), Path.join([root, "kit"])], 0);
+		if (text("kit/src/A.hx") == UNFORMATTED || text("other/B.hx") != UNFORMATTED)
+			throw "fmt --workspace FILE PATH did not format the files of PATH alone";
+		fmt(["--workspace=" + file(root)], 0);
+		if (text("other/B.hx") == UNFORMATTED)
+			throw "fmt --workspace left a file unformatted";
+		if (text("kit/src/Imported.hx") != UNFORMATTED || text("legacy/L.hx") != UNFORMATTED)
+			throw "fmt --workspace changed an excluded file";
+		fmt(["--check", "--workspace", file(root)], 0);
+		expectError(() -> CliDocAndFormatCommands.fmt(["--stdin", "--workspace", file(root)]), "cannot be combined");
+		expectError(() -> CliDocAndFormatCommands.fmt(["--workspace"]), "requires a value");
+		expectError(() -> CliDocAndFormatCommands.fmt(["--check"]), "--workspace FILE");
+	}
+
+	static function checkHelp():Void {
+		for (command => expected in ["lint" => "excludeFiles", "fmt" => "--workspace FILE",
+			"check" => "names no entry"])
+			if ((CliHelp.command(command) ?? "").indexOf(expected) < 0)
+				throw 'haxeon $command --help does not mention "$expected"';
+	}
+
+	static function file(root:String):String
+		return Path.join([root, "demo.workspace.toml"]);
+
+	/** The workspace file, with `top` before its tables, or as one of them. Its project is a library the tests add. */
+	static function workspace(root:String, top:String, lint:String, project:String = "kit"):Void
+		write(root, "demo.workspace.toml",
+			'version = 1\n$top\n[[projects]]\npath = "$project/haxeon.toml"\n\n[lint]\n$lint');
+
+	static function library(root:String, name:String, settings:String = "", top:Bool = false):Void
+		write(root, '$name/haxeon.toml', top ? 'version = 1\n$settings\n[package]\nname = "$name"\n'
+			: 'version = 1\n[package]\nname = "$name"\n\n$settings');
+
+	static function expectStatus(arguments:Array<String>, expected:Int, what:String):Void {
+		var status = LintCommand.run(arguments);
+		if (status != expected)
+			throw '$what: expected status $expected from lint ${arguments.join(" ")}, got $status';
+	}
+
+	static function expectPaths(root:String, found:Array<String>, expected:Array<String>):Void {
+		var full = FileSystem.fullPath(root),
+			relative = [for (path in found) path.substr(Path.normalize(full).length + 1)];
+		if (relative.join("\n") != expected.join("\n"))
+			throw 'Expected the files\n${expected.join("\n")}\ngot\n${relative.join("\n")}';
+	}
+
+	static function expectError(action:() -> Any, fragment:String):Void {
+		var message = "";
+		try
+			action()
+		catch (error:haxe.Exception)
+			message = error.message;
+		if (message.indexOf(fragment) < 0)
+			throw 'Expected an error mentioning "$fragment", got "$message"';
+	}
+
+	static function write(root:String, relative:String, text:String):Void {
+		var path = Path.join([root, relative]);
+		FileSystem.createDirectory(Path.directory(path));
+		File.saveContent(path, text);
+	}
+}

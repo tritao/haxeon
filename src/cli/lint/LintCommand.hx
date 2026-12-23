@@ -1,6 +1,7 @@
 package cli.lint;
 
 import cli.SourceFiles;
+import cli.WorkspaceFiles;
 import cli.lint.ClassViewLint.ClassView;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
@@ -48,6 +49,10 @@ import sys.io.File;
  *
  * A file turns a syntax rule (or group) off for itself with `// @lint:off RULE` (`rulesOff`).
  *
+ * `--workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory but those its
+ * `[lint]` `exclude` and `excludeFiles` leave out (`cli.WorkspaceFiles`), each as if it were named here, with every manifest of the
+ * workspace given with `--manifest`. PATHs then narrow the pass to the files they name or hold.
+ *
  * The opt-in rule `layering` (`--only layering --workspace FILE [--layering FILE]`, see LayeringLint) checks a workspace's
  * units against its layering policy and takes no files.
  *
@@ -69,6 +74,9 @@ class LintCommand {
 	final projectRoots:Map<String, Array<LintRoot>> = [];
 
 	final programs:Map<String, Null<AstProgram>> = [];
+
+	/** What the shared roots hold at each dotted path asked for: a workspace has hundreds of roots, and most files ask alike. */
+	final sharedModules:Map<String, Null<AstProgram>> = [];
 
 	function new() {}
 
@@ -198,13 +206,24 @@ class LintCommand {
 		}
 		if (all && hasOnly)
 			throw new UsageError('Cannot combine "--all" with "--only"');
+		if (workspace != null && !hasWorkspaceRule && pinWire == null && manifests.length == 0
+			&& lintsWorkspaceFiles(all || hasOnly, onlyTokens)) {
+			var files = WorkspaceFiles.load(workspace, policy);
+			return lintFiles(files.sources(paths), files.manifests(),
+				all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules,
+				fix,
+				standardLibrary, typedRules);
+		}
 		if (workspace != null || hasWorkspaceRule) {
+			var workspaceUsage =
+				"Usage: haxeon lint [--fix] [--all | --only RULE[,...]] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]\n"
+				+ "       haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]";
 			if (workspace == null)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
+				throw new UsageError(workspaceUsage);
 			if (fix)
 				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			if (manifests.length != 0 || pinWire != null)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
+				throw new UsageError(workspaceUsage);
 			var selectedTyped:Array<String> = [], unsupported:Array<String> = [];
 			if (hasOnly) {
 				var filteredOnly:Map<String, Bool> = [];
@@ -222,17 +241,15 @@ class LintCommand {
 					if (TYPED_RULES_ORDER.indexOf(rule) < 0)
 						unsupported.push(rule);
 			}
-			if (all)
-				throw new UsageError('Option "--all" is not supported with "--workspace" (use workspace rules or typed rules: ${WORKSPACE_TYPED_RULES.join(", ")})');
 			if (!hasWorkspaceRule && selectedTyped.length == 0 && unsupported.length == 0)
-				throw new UsageError('Options "--workspace" and "--layering" require workspace rules (layering, split-packages, no-compat, manifest-policy) or typed rules (${WORKSPACE_TYPED_RULES.join(", ")})');
+				throw new UsageError('Option "--exclude" leaves no rule of "--only" to run');
 			if (hasWorkspaceRule && selectedTyped.length == 0) {
 				if (unsupported.length > 0 || hasExclude || paths.length != 0)
 					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]");
 			} else {
 				if (unsupported.length > 0) {
 					unsupported.sort(Reflect.compare);
-					throw new UsageError('Option "--workspace" does not support rule(s): ${unsupported.join(", ")} (supported: ${WORKSPACE_RULES.concat(WORKSPACE_TYPED_RULES).join(", ")})');
+					throw new UsageError('Option "--workspace" does not support rule(s): ${unsupported.join(", ")} together with ${WORKSPACE_RULES.concat(WORKSPACE_TYPED_RULES).join(", ")}: run them in a command of their own');
 				}
 				if (hasWorkspaceRule && paths.length != 0)
 					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat, manifest-policy) do not accept path filters");
@@ -277,18 +294,35 @@ class LintCommand {
 			return 0;
 		}
 
-		// Determine CLI rule selection when `--all` or `--only` is given; otherwise each file loads `[lint]` from its
-		// nearest `haxeon.toml` (falling back to `default`), with CLI `--exclude` applied on top.
-		var cliSelected:Null<Map<String, Bool>> = null;
-		if (all) {
-			cliSelected = ruleMap(LintManifest.expandRuleOrGroup("all") ?? []);
+		return lintFiles(SourceFiles.expand(paths), [for (manifest in manifests) SourceFiles.requireFile(manifest)],
+			all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules, fix,
+			standardLibrary, typedRules);
+	}
+
+	/**
+	 * Whether `--workspace` lints the workspace's files, each as `haxeon lint FILE` does: with no rule named, with `--all`, and
+	 * when no name in `--only` is a rule the typed lint checks over whole projects (`WORKSPACE_TYPED_RULES`). Those keep a run
+	 * of their own; a group that holds one lints files.
+	 */
+	static function lintsWorkspaceFiles(selected:Bool, onlyTokens:Array<String>):Bool {
+		if (selected)
+			for (token in onlyTokens)
+				if (WORKSPACE_TYPED_RULES.indexOf(token) >= 0)
+					return false;
+		return true;
+	}
+
+	/**
+	 * Lints `files`, resolving imports against the source roots of `manifests` besides each file's own project. `cliSelected` is the
+	 * command line's rules; without them each file loads `[lint]` from its nearest `haxeon.toml`, falling back to `default`. The
+	 * rules `excluded` holds are taken from either.
+	 */
+	static function lintFiles(files:Array<String>, manifests:Array<String>, cliSelected:Null<Map<String, Bool>>,
+			excludedRules:Map<String, Bool>, fix:Bool, standardLibrary:Null<String>,
+			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>):Int {
+		if (cliSelected != null)
 			for (excluded in excludedRules.keys())
 				cliSelected.remove(excluded);
-		} else if (hasOnly) {
-			cliSelected = onlyRules;
-			for (excluded in excludedRules.keys())
-				cliSelected.remove(excluded);
-		}
 
 		// When `--fix` targets a single non-fixable rule explicitly, fail with its specific guidance.
 		if (fix && cliSelected != null) {
@@ -297,12 +331,11 @@ class LintCommand {
 				throwIfUnfixable(single);
 		}
 
-		var expandedPaths = SourceFiles.expand(paths);
 		var rulesForFile:Map<String, Map<String, Bool>> = [];
 		var manifestLintCache:Map<String, Null<LintManifest>> = [];
 		var manifestCompatHaxeCache:Map<String, Bool> = [];
 		var fileCompatHaxe:Map<String, Bool> = [];
-		for (path in expandedPaths) {
+		for (path in files) {
 			var manifest = nearestManifest(path);
 			var compatHaxe = false;
 			if (manifest != null) {
@@ -342,10 +375,10 @@ class LintCommand {
 		if (standardLibrary != null)
 			command.sharedRoots.push({path: standardLibrary, packagePrefix: null});
 		for (manifest in manifests)
-			for (root in command.manifestRoots(SourceFiles.requireFile(manifest), []))
+			for (root in command.manifestRoots(manifest, []))
 				addTo(command.sharedRoots, root);
 		var projects = new ProjectFormat(), found = 0, unfixableFound = 0, typedLambdaFiles:Array<String> = [];
-		for (path in expandedPaths) {
+		for (path in files) {
 			var selected = rulesForFile.get(path) ?? [];
 			var checkUnused = selected.exists("unused-imports"),
 				checkOrder = selected.exists("import-order"),
@@ -660,18 +693,18 @@ class LintCommand {
 		// The lambdas only a type can show agree, once the edits above are written and the files read again.
 		var typedStatus = 0;
 		if (typedLambdaFiles.length > 0 && typedRules != null) {
-			var status = typedRules("function-lambda", typedLambdaFiles, true);
+			var status = runTyped(typedRules, "function-lambda", typedLambdaFiles, true);
 			if (status != 0)
 				typedStatus = status;
 		}
 		var typedOrder = fix ? TYPED_RULES_FIX_ORDER : TYPED_RULES_ORDER;
 		for (rule in typedOrder) {
-			var ruleFiles = [for (path in expandedPaths) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
+			var ruleFiles = [for (path in files) if ((rulesForFile.get(path) ?? []).exists(rule)) path];
 			if (ruleFiles.length == 0)
 				continue;
 			if (typedRules == null)
 				throw new InternalError('Rule "$rule" needs the typed lint tool');
-			var status = typedRules(rule, ruleFiles, fix && rule == "missing-import");
+			var status = runTyped(typedRules, rule, ruleFiles, fix && rule == "missing-import");
 			if (status != 0)
 				typedStatus = 1;
 		}
@@ -680,6 +713,28 @@ class LintCommand {
 		if (fix)
 			return unfixableFound > 0 ? 1 : 0;
 		return found > 0 ? 1 : 0;
+	}
+
+	/** The most characters of file paths one typed run is given: its process takes them as arguments, which Windows limits to 32767. */
+	static inline final TYPED_ARGUMENTS = 24000;
+
+	/** Runs the typed `rule` on `files`, in as many runs as their paths need (`TYPED_ARGUMENTS`), and returns 1 when one fails. */
+	static function runTyped(typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int, rule:String,
+			files:Array<String>, fix:Bool):Int {
+		var status = 0, batch:Array<String> = [], length = 0;
+		for (file in files) {
+			if (batch.length > 0 && length + file.length + 3 > TYPED_ARGUMENTS) {
+				if (typedRules(rule, batch, fix) != 0)
+					status = 1;
+				batch = [];
+				length = 0;
+			}
+			batch.push(file);
+			length += file.length + 3;
+		}
+		if (batch.length > 0 && typedRules(rule, batch, fix) != 0)
+			status = 1;
+		return status;
 	}
 
 	static function splitRuleList(option:String, raw:String):Array<String> {
@@ -1063,7 +1118,7 @@ class LintCommand {
 		File.saveContent(path, edited);
 	}
 
-	/** The roots `path` resolves against: its package root, its project's source roots, then the shared ones. */
+	/** The roots of its own `path` resolves against, before the shared ones: its package root, then its project's source roots. */
 	function rootsFor(path:String, source:String):Array<LintRoot> {
 		var roots:Array<LintRoot> = [],
 			root = ModulePath.packageRoot(Path.directory(path), ModulePath.declaredPackage(source)),
@@ -1073,8 +1128,6 @@ class LintCommand {
 		if (manifest != null)
 			for (projectRoot in manifestRoots(manifest, []))
 				addTo(roots, projectRoot);
-		for (shared in sharedRoots)
-			addTo(roots, shared);
 		return roots;
 	}
 
@@ -1153,27 +1206,47 @@ class LintCommand {
 		roots.push(root);
 	}
 
-	/** The module an import names: the longest prefix of the path that is a source file, and the type after it. */
+	/**
+	 * The module an import names: the longest prefix of the path that is a source file of `roots`, then of the shared roots, and
+	 * the type after it.
+	 */
 	function resolve(roots:Array<LintRoot>, importPath:String):Null<ImportTarget> {
 		var parts = importPath.split("."), count = parts.length;
 		while (count > 0) {
-			var module = parts.slice(0, count).join("/") + ".hx";
-			for (root in roots) {
-				var base = root.path == "" ? "." : root.path;
-				var program = load(Path.join([base, module]));
-				if (program == null && root.packagePrefix != null) {
-					var prefixParts = root.packagePrefix.split(".");
-					if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
-						var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
-						program = load(Path.join([base, stripped]));
-					}
-				}
-				if (program != null) {
-					var member = count < parts.length ? parts[count] : null;
-					return count < parts.length - 1 ? null : {program: program, member: member};
-				}
+			var program = moduleIn(roots, parts, count) ?? sharedModule(parts, count);
+			if (program != null) {
+				var member = count < parts.length ? parts[count] : null;
+				return count < parts.length - 1 ? null : {program: program, member: member};
 			}
 			count--;
+		}
+		return null;
+	}
+
+	function sharedModule(parts:Array<String>, count:Int):Null<AstProgram> {
+		var name = parts.slice(0, count).join(".");
+		if (sharedModules.exists(name))
+			return sharedModules.get(name);
+		var program = moduleIn(sharedRoots, parts, count);
+		sharedModules.set(name, program);
+		return program;
+	}
+
+	/** The module the first `count` of `parts` name in the first of `roots` that holds it. */
+	function moduleIn(roots:Array<LintRoot>, parts:Array<String>, count:Int):Null<AstProgram> {
+		var module = parts.slice(0, count).join("/") + ".hx";
+		for (root in roots) {
+			var base = root.path == "" ? "." : root.path;
+			var program = load(Path.join([base, module]));
+			if (program == null && root.packagePrefix != null) {
+				var prefixParts = root.packagePrefix.split(".");
+				if (count > prefixParts.length && startsWithSegments(parts, prefixParts)) {
+					var stripped = parts.slice(prefixParts.length, count).join("/") + ".hx";
+					program = load(Path.join([base, stripped]));
+				}
+			}
+			if (program != null)
+				return program;
 		}
 		return null;
 	}

@@ -1,0 +1,184 @@
+package cli;
+
+import build.WorkspaceManifest;
+import cli.lint.NoCompatLint;
+import compiler.core.InternalError;
+import haxe.io.Path;
+import project.PackageManifest;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * The files a command given `--workspace FILE` works on: every `haxeon*.toml` and `haxeon*.json` manifest (`manifests`) and every
+ * `.hx` file (`sources`) below the workspace file's directory, but for what its `[lint]` section leaves out:
+ *
+ *   [lint]
+ *   exclude = ["third_party", "tools/legacy"]
+ *   excludeFiles = ["kit/src/kit/Imported.hx", "*.gen.hx", "schemas/**"]
+ *
+ * An `exclude` entry is a directory: a name, wherever it is, or with a `/` a path from the workspace's directory. An
+ * `excludeFiles` entry is a source file: a path from the workspace's directory, or without a `/` a file name wherever it is, either
+ * with `*` and `**` (`PathGlob`). It leaves out sources only, never a manifest. Hidden directories, `DEFAULT_EXCLUDED_DIRS` and
+ * the workspace's `buildDir` are always left out.
+ */
+class WorkspaceFiles {
+	public static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
+
+	final workspace:WorkspaceManifest;
+	final root:String;
+	final excludedNames:Map<String, Bool> = [];
+	final excludedPaths:Array<String> = [];
+	final excludedFiles:Array<PathGlob>;
+	final foundManifests:Map<String, Bool> = [];
+	final foundSources:Array<String> = [];
+	var walked = false;
+
+	public function new(workspace:WorkspaceManifest, exclude:Array<String>, ?excludeFiles:Array<String>) {
+		this.workspace = workspace;
+		root = Path.removeTrailingSlashes(Path.normalize(workspace.root));
+		for (name in DEFAULT_EXCLUDED_DIRS)
+			excludedNames.set(name, true);
+		var buildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
+		if (buildRoot != "")
+			excludedPaths.push(buildRoot);
+		for (entry in exclude) {
+			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			if (trimmed == "")
+				continue;
+			if (trimmed.indexOf("/") >= 0)
+				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([root, trimmed]))));
+			else
+				excludedNames.set(trimmed, true);
+		}
+		excludedFiles = [for (entry in excludeFiles ?? []) new PathGlob(entry)];
+	}
+
+	/** The files of the workspace at `workspacePath`, by the `[lint]` section of `policyPath`, or of the workspace without one. */
+	public static function load(workspacePath:String, ?policyPath:String):WorkspaceFiles {
+		var workspace = WorkspaceManifest.load(workspacePath),
+			path = policyPath ?? workspacePath,
+			section = NoCompatLint.readLintSection(path);
+		if (section == null && path != workspacePath)
+			section = NoCompatLint.readLintSection(workspacePath);
+		return section == null ? new WorkspaceFiles(workspace, []) : new WorkspaceFiles(workspace,
+			NoCompatLint.readOptionalStringArray(section, "exclude", path) ?? [],
+			NoCompatLint.readOptionalStringArray(section, "excludeFiles", path));
+	}
+
+	/** Every manifest, sorted, with those outside the directory that the workspace's projects reach by path. */
+	public function manifests():Array<String> {
+		walk();
+		var visited:Map<String, Bool> = [], result = foundManifests.copy();
+		for (project in workspace.projects)
+			collectProjectManifests(Path.normalize(FileSystem.absolutePath(project.manifestPath)), visited, result);
+		var sorted = [for (path in result.keys()) path];
+		sorted.sort(Reflect.compare);
+		return sorted;
+	}
+
+	/** Every `.hx` file, sorted; with `within`, only those that are one of its files or lie in one of its directories. */
+	public function sources(?within:Array<String>):Array<String> {
+		walk();
+		if (within == null || within.length == 0)
+			return foundSources.copy();
+		var filters = [for (path in within) {
+			if (!FileSystem.exists(path))
+				throw new InternalError('Source file not found: $path');
+			Path.removeTrailingSlashes(Path.normalize(FileSystem.fullPath(path)));
+		}];
+		return [
+			for (source in foundSources)
+				if (Lambda.exists(filters, filter -> source == filter || StringTools.startsWith(source, filter + "/")))
+				source
+		];
+	}
+
+	/** Whether the file or directory at `path` is left out; one outside the workspace's directory is only by its whole path. */
+	public function excludes(path:String):Bool {
+		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+		if (isExcludedDirectory(normalized))
+			return true;
+		if (!StringTools.startsWith(normalized, root + "/"))
+			return false;
+		var parts = normalized.substr(root.length + 1).split("/"),
+			// Only directories are excluded by name, not a file that shares one.
+			directories = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized)
+				? parts.length : parts.length - 1;
+		for (index in 0...directories)
+			if (isExcludedName(parts[index]))
+				return true;
+		return isExcludedSource(normalized);
+	}
+
+	function isExcludedName(name:String):Bool
+		return StringTools.startsWith(name, ".") || excludedNames.exists(name);
+
+	function isExcludedDirectory(path:String):Bool {
+		for (excluded in excludedPaths)
+			if (path == excluded || StringTools.startsWith(path, excluded + "/"))
+				return true;
+		return false;
+	}
+
+	function isExcludedSource(path:String):Bool {
+		if (excludedFiles.length == 0 || !StringTools.endsWith(path, ".hx"))
+			return false;
+		var relative = path.substr(root.length + 1), name = Path.withoutDirectory(path);
+		for (glob in excludedFiles)
+			if (glob.matches(glob.hasDirectory ? relative : name))
+				return true;
+		return false;
+	}
+
+	function walk():Void {
+		if (walked)
+			return;
+		walked = true;
+		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+			walkDirectory(root);
+		foundSources.sort(Reflect.compare);
+	}
+
+	function walkDirectory(directory:String):Void {
+		for (name in FileSystem.readDirectory(directory)) {
+			var path = directory + "/" + name;
+			if (FileSystem.isDirectory(path)) {
+				if (!isExcludedName(name) && !isExcludedDirectory(path))
+					walkDirectory(path);
+			} else if (StringTools.endsWith(name, ".hx")) {
+				if (!isExcludedSource(path))
+					foundSources.push(path);
+			} else if (isManifestFileName(name))
+				foundManifests.set(path, true);
+		}
+	}
+
+	static function isManifestFileName(name:String):Bool
+		return StringTools.startsWith(name, "haxeon")
+			&& (StringTools.endsWith(name, ".toml") || StringTools.endsWith(name, ".json"));
+
+	function collectProjectManifests(manifest:String, visited:Map<String, Bool>, into:Map<String, Bool>):Void {
+		if (visited.exists(manifest) || !FileSystem.exists(manifest))
+			return;
+		visited.set(manifest, true);
+		if (excludes(manifest))
+			return;
+		into.set(manifest, true);
+		var parsed:Null<PackageManifest> = try PackageManifest.parse(manifest,
+			File.getContent(manifest)) catch (_:haxe.Exception) null;
+		if (parsed == null)
+			return;
+		var directory = Path.directory(manifest);
+		for (dependency in parsed.dependencies) {
+			var location = switch dependency.source {
+				case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path): path;
+				default: null;
+			};
+			if (location == null)
+				continue;
+			var found = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([directory, location]));
+			if (found != null)
+				collectProjectManifests(Path.normalize(FileSystem.absolutePath(found)), visited, into);
+		}
+	}
+}

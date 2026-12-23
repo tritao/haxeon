@@ -20,25 +20,36 @@ class CliDocAndFormatCommands {
 	public static inline final NO_SERVER = "--no-server";
 
 	/**
-	 * `haxeon fmt [--check] PATH... | --stdin`. Each file is formatted with its project's setting (ProjectFormat: the nearest
+	 * `haxeon fmt [--check] PATH... | --workspace FILE [PATH...] | --stdin`. `--workspace` formats the files `haxeon lint
+	 * --workspace` lints (`WorkspaceFiles`), only those PATHs name or hold when there are any. Each file is formatted with its project's setting (ProjectFormat: the nearest
 	 * `format` section of a haxeon.toml or workspace file above it, else tabs and 120 columns); --stdin uses the
 	 * current directory's.
 	 */
 	public static function fmt(arguments:Array<String>):Int {
-		var check = false, stdin = false, paths:Array<String> = [];
-		for (argument in arguments)
+		var check = false, stdin = false, workspace:Null<String> = null, paths:Array<String> = [], index = 0;
+		while (index < arguments.length) {
+			var argument = arguments[index++];
 			if (argument == "--check")
 				check = true;
 			else if (argument == "--stdin")
 				stdin = true;
+			else if (argument == "--workspace") {
+				if (index >= arguments.length)
+					throw new UsageError('Option "--workspace" requires a value');
+				workspace = arguments[index++];
+			} else if (StringTools.startsWith(argument, "--workspace="))
+				workspace = argument.substr("--workspace=".length);
 			else if (StringTools.startsWith(argument, "-"))
 				throw new UsageError('Unknown fmt option "$argument" (indentation and line width come from the [format] section of haxeon.toml)');
 			else
 				paths.push(argument);
+		}
+		if (stdin && workspace != null)
+			throw new UsageError('haxeon fmt --stdin cannot be combined with --workspace');
 		if (stdin && paths.length > 0)
 			throw new UsageError('haxeon fmt --stdin cannot be combined with file paths');
-		if (!stdin && paths.length == 0)
-			throw new UsageError('haxeon fmt requires a file path or --stdin');
+		if (!stdin && workspace == null && paths.length == 0)
+			throw new UsageError('haxeon fmt requires a file path, --workspace FILE or --stdin');
 		var projects = new ProjectFormat();
 		if (stdin) {
 			var source = Sys.stdin().readAll().toString(),
@@ -52,7 +63,8 @@ class CliDocAndFormatCommands {
 			return 0;
 		}
 		var status = 0;
-		for (path in SourceFiles.expand(paths)) {
+		var files = workspace == null ? SourceFiles.expand(paths) : WorkspaceFiles.load(workspace).sources(paths);
+		for (path in files) {
 			var source = File.getContent(path);
 			var formatted:Null<String>;
 			try {

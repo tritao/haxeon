@@ -5,6 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.Target;
 import build.TargetLayout;
 import build.WorkspaceManifest;
+import cli.WorkspaceFiles;
 import cli.lint.SharedLint.LintMember;
 import cli.live.LiveEntryPoints;
 import compiler.Compiler;
@@ -246,7 +247,7 @@ class TypedLint {
 
 	/**
 	 * Runs a read-only typed lint rule across a workspace's resolved project graph. Each non-excluded `.hx` source file
-	 * (respecting `[lint].exclude` from `policyFile` / `workspaceFile` and optional `filterPaths`) is assigned to a single
+	 * (respecting `[lint]` `exclude` and `excludeFiles` from `policyFile` / `workspaceFile` and optional `filterPaths`) is assigned to a single
 	 * owning project (preferring its root package, otherwise the smallest project whose transitive dependencies include it),
 	 * and each project with owned files is analyzed once with full transitive dependencies, package scoping, generated sources,
 	 * and FFI declarations. The projects are first typed together, which clears those with nothing to report (`SharedLint`); only
@@ -259,32 +260,7 @@ class TypedLint {
 		var lint = new TypedLint(rule, stdlib);
 		lint.workspaceDirect = true;
 		var workspace = WorkspaceManifest.load(workspaceFile),
-			resolvedPolicy = policyFile ?? workspaceFile,
-			lintSection = NoCompatLint.readLintSection(resolvedPolicy);
-		if (lintSection == null && resolvedPolicy != workspaceFile)
-			lintSection = NoCompatLint.readLintSection(workspaceFile);
-		var excludedNames:Map<String, Bool> = [],
-			excludedPaths:Array<String> = [];
-		for (name in NoCompatLint.DEFAULT_EXCLUDED_DIRS)
-			excludedNames.set(name, true);
-		var normalizedBuildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
-		if (normalizedBuildRoot != "")
-			excludedPaths.push(normalizedBuildRoot);
-		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root));
-		if (lintSection != null) {
-			var extraExcludes = NoCompatLint.readOptionalStringArray(lintSection, "exclude", resolvedPolicy);
-			if (extraExcludes != null)
-				for (entry in extraExcludes) {
-					var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
-					if (trimmed == "")
-						continue;
-					if (trimmed.indexOf("/") >= 0)
-						excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([normalizedRoot,
-							trimmed]))));
-					else
-						excludedNames.set(trimmed, true);
-				}
-		}
+			workspaceFiles = WorkspaceFiles.load(workspaceFile, policyFile);
 		var normalizedFilters = [
 			for (raw in filterPaths)
 				Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(raw) ? raw : Path.join([base, raw])))
@@ -320,7 +296,7 @@ class TypedLint {
 					if (!StringTools.endsWith(src, ".hx"))
 						continue;
 					var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
-					if (NoCompatLint.isExcludedPath(abs, normalizedRoot, excludedNames, excludedPaths))
+					if (workspaceFiles.excludes(abs))
 						continue;
 					if (!matchesFilters(abs))
 						continue;

@@ -54,7 +54,12 @@ rest of the file is kept as written.
 haxeon fmt src/Main.hx
 haxeon fmt --check src/Main.hx
 cat src/Main.hx | haxeon fmt --stdin
+haxeon fmt --check --workspace demo.workspace.toml
 ```
+
+`--workspace FILE` formats, or with `--check` reports, every file [`haxeon lint --workspace`](#lint) lints: each `.hx` file
+below the workspace file's directory that its `[lint]` section does not leave out. PATHs after it narrow the run to the files
+they name or hold.
 
 ## lint
 
@@ -299,6 +304,33 @@ when an override of it is. A project without an entry is not judged: a library's
 functions are its API. Interface and enum methods and extern functions are not
 named. It exits with 1 when it names a function or a program does not compile,
 and has no `--fix`.
+
+`haxeon lint --workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory, each
+with the rules of its nearest `haxeon.toml`, which include those of the workspace's `[defaults.lint]`. Imports resolve as if every
+`haxeon*.toml` of the workspace were given with `--manifest`. `--only`, `--all`, `--exclude` and `--fix` work as they do for
+files, and PATHs narrow the pass to the files they name or hold. A file no manifest encloses gets the `default` rules.
+
+```bash
+haxeon lint --workspace demo.workspace.toml
+haxeon lint --workspace demo.workspace.toml --only no-dynamic,no-untyped kit/src
+```
+
+The workspace's `[lint]` section leaves files out:
+
+```toml
+[lint]
+exclude = ["third_party", "tools/legacy"]
+excludeFiles = ["kit/src/kit/Imported.hx", "*.gen.hx", "schemas/**"]
+```
+
+`exclude` names directories: by name wherever they are, or with a `/` by path from the workspace file. `excludeFiles` names
+source files: by path from the workspace file, or without a `/` by file name wherever they are, where `*` stands for any part of
+one name and `**` for any number of directories. Directories named `build`, `out`, `vendor` or `third_party`, hidden ones and the
+workspace's `buildDir` are always left out.
+
+A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
+`no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `mutex-defer-release`), named by `--only`, instead checks the
+projects the workspace lists and what they depend on, less the same files. It does not combine with rules that read files.
 
 The opt-in rule `layering` checks a workspace rather than files: it takes no file
 arguments, reads syntax and manifests only, and has no `--fix`.

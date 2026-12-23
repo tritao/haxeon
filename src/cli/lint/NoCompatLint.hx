@@ -1,12 +1,10 @@
 package cli.lint;
 
 import build.WorkspaceManifest;
+import cli.WorkspaceFiles;
 import compiler.core.InternalError;
 import haxe.Json;
-import haxe.io.Path;
 import portable.toml.TomlParser;
-import project.PackageManifest;
-import sys.FileSystem;
 import sys.io.File;
 
 /**
@@ -25,7 +23,6 @@ import sys.io.File;
  */
 class NoCompatLint {
 	static final DEFAULT_FORBID_COMPAT = ["haxe"];
-	public static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
 
 	/** Checks the workspace at `workspacePath`, prints each finding, and returns 1 if any. */
 	public static function run(workspacePath:String, ?policyPath:String):Int {
@@ -41,7 +38,7 @@ class NoCompatLint {
 			config = loadConfig(workspacePath, policyPath ?? workspacePath);
 		if (config.forbidCompat.length == 0)
 			return [];
-		var sortedManifests = discoverManifests(workspace, config.exclude);
+		var sortedManifests = new WorkspaceFiles(workspace, config.exclude).manifests();
 		var findings:Array<{path:String, line:Int, message:String}> = [];
 		for (manifest in sortedManifests)
 			checkManifest(manifest, config.forbidCompat, findings);
@@ -51,38 +48,6 @@ class NoCompatLint {
 			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
 		});
 		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
-	}
-
-	/** Discovers all `haxeon*.toml` and `haxeon*.json` manifests in `workspace`, respecting default and `[lint].exclude` exclusions. */
-	public static function discoverManifests(workspace:WorkspaceManifest, exclude:Array<String>):Array<String> {
-		var excludedNames:Map<String, Bool> = [],
-			excludedPaths:Array<String> = [];
-		for (name in DEFAULT_EXCLUDED_DIRS)
-			excludedNames.set(name, true);
-		var normalizedBuildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
-		if (normalizedBuildRoot != "")
-			excludedPaths.push(normalizedBuildRoot);
-		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root));
-		for (entry in exclude) {
-			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
-			if (trimmed == "")
-				continue;
-			if (trimmed.indexOf("/") >= 0)
-				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([normalizedRoot, trimmed]))));
-			else
-				excludedNames.set(trimmed, true);
-		}
-		var manifests:Map<String, Bool> = [];
-		if (FileSystem.exists(normalizedRoot) && FileSystem.isDirectory(normalizedRoot))
-			walkManifests(normalizedRoot, excludedNames, excludedPaths, manifests);
-		// Also inspect manifests reachable from declared workspace projects (e.g. sibling directories outside root).
-		var visitedUnits:Map<String, Bool> = [];
-		for (project in workspace.projects)
-			collectProjectManifests(Path.normalize(FileSystem.absolutePath(project.manifestPath)), normalizedRoot,
-				excludedNames, excludedPaths, visitedUnits, manifests);
-		var sortedManifests = [for (path in manifests.keys()) path];
-		sortedManifests.sort(Reflect.compare);
-		return sortedManifests;
 	}
 
 	static function loadConfig(workspacePath:String,
@@ -155,82 +120,6 @@ class NoCompatLint {
 			throw new InternalError('$path: "$key" must be a string');
 		return cast raw;
 	}
-
-	public static function isExcludedPath(path:String, root:String, excludedNames:Map<String, Bool>,
-			excludedPaths:Array<String>):Bool {
-		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
-		for (excluded in excludedPaths)
-			if (normalized == excluded || StringTools.startsWith(normalized, excluded + "/"))
-				return true;
-		var relative = normalized == root ? "" : StringTools.startsWith(normalized, root + "/")
-			? normalized.substr(root.length + 1) : null;
-		if (relative != null && relative != "") {
-			var parts = relative.split("/");
-			// Check directory components (not the manifest filename itself).
-			var limit = FileSystem.exists(normalized) && FileSystem.isDirectory(normalized)
-				? parts.length : parts.length - 1;
-			for (i in 0...limit) {
-				var segment = parts[i];
-				if (StringTools.startsWith(segment, ".") || excludedNames.exists(segment))
-					return true;
-			}
-		}
-		return false;
-	}
-
-	static function walkManifests(directory:String, excludedNames:Map<String, Bool>, excludedPaths:Array<String>,
-			into:Map<String, Bool>):Void {
-		var names = FileSystem.readDirectory(directory);
-		names.sort(Reflect.compare);
-		for (name in names) {
-			var full = Path.normalize(directory + "/" + name);
-			if (FileSystem.isDirectory(full)) {
-				if (StringTools.startsWith(name, ".") || excludedNames.exists(name))
-					continue;
-				var skip = false;
-				for (excluded in excludedPaths)
-					if (full == excluded || StringTools.startsWith(full, excluded + "/")) {
-						skip = true;
-						break;
-					}
-				if (!skip)
-					walkManifests(full, excludedNames, excludedPaths, into);
-			} else if (isManifestFileName(name)) {
-				into.set(full, true);
-			}
-		}
-	}
-
-	static function collectProjectManifests(manifest:String, root:String, excludedNames:Map<String, Bool>,
-			excludedPaths:Array<String>, visited:Map<String, Bool>, into:Map<String, Bool>):Void {
-		if (visited.exists(manifest) || !FileSystem.exists(manifest))
-			return;
-		visited.set(manifest, true);
-		if (isExcludedPath(manifest, root, excludedNames, excludedPaths))
-			return;
-		into.set(manifest, true);
-		var parsed:Null<PackageManifest> = try PackageManifest.parse(manifest,
-			File.getContent(manifest)) catch (_:haxe.Exception) null;
-		if (parsed == null)
-			return;
-		var directory = Path.directory(manifest);
-		for (name in parsed.dependencies.keys()) {
-			var location = switch parsed.dependencies.get(name).source {
-				case project.sources.PackageSource.Path(path) | project.sources.PackageSource.Workspace(path): path;
-				default: null;
-			};
-			if (location == null)
-				continue;
-			var found = PackageManifest.find(Path.isAbsolute(location) ? location : Path.join([directory, location]));
-			if (found != null)
-				collectProjectManifests(Path.normalize(FileSystem.absolutePath(found)), root, excludedNames,
-					excludedPaths, visited, into);
-		}
-	}
-
-	static function isManifestFileName(name:String):Bool
-		return StringTools.startsWith(name, "haxeon")
-			&& (StringTools.endsWith(name, ".toml") || StringTools.endsWith(name, ".json"));
 
 	static function checkManifest(manifest:String, forbidCompat:Array<String>,
 			findings:Array<{path:String, line:Int, message:String}>):Void {
