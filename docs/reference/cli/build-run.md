@@ -471,7 +471,8 @@ build passes one for each source root of each package whose `closureParameters` 
 once, everything runs from one work queue under one job limit, and tests run as graph nodes.
 
 ```sh
-haxeon workspace test --workspace materia.workspace.toml --skip-tag cadkit --skip-tag mujoco
+haxeon workspace test --workspace materia.workspace.toml --exclude-tag cadkit,mujoco --jobs 4
+haxeon workspace test --tag geometry --tag motion --fail-fast
 ```
 
 When `--workspace` is omitted, Haxeon uses the `*.workspace.toml` file in the current directory (falling back to a
@@ -500,7 +501,12 @@ cache = false
 inputs = ["../fixtures"]
 ```
 
-- `tags` let a run skip projects that need something the machine may lack (`--skip-tag TAG`, `--only NAME`).
+- `tags` let a run choose projects. `--tag TAG` takes those with at least one of the tags given, `--exclude-tag TAG` (also
+  written `--skip-tag`) leaves out those with any of them, whatever else selects them, and `--only NAME` takes a project by its
+  name. Each may repeat, and a tag option takes several tags with commas between them.
+- What does not depend on a failed action still runs (`--keep-going`, the default); `--fail-fast` starts nothing more after the
+  first failure. `workspace test` ends with a line for each project (`pass`, `pass (cached)`, `FAIL` or `not run`, how long its
+  own compile and tests took, and why it failed), and fails when a selected project does not compile or its tests fail.
 - An optional `[format]` section, as in a manifest (`indent = "spaces"`, `indentWidth = 2`), is the style of the
   sources under the file's directory that no manifest with a `format` section encloses
   ([fmt](test-quality.md#fmt)). The formatter finds the file by its name, `NAME.workspace.toml` (preferring TOML over

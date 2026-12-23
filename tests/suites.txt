@@ -178,6 +178,7 @@ cxx-project-ffi                  ci          pool=projects -- bash tests/integra
 git-package-lock                 ci          pool=projects -- bash tests/integration/test-git-package-lock.sh
 workspace                        ci          pool=projects -- bash tests/integration/test-workspace.sh
 workspace-shards                 ci          pool=projects -- bash tests/integration/test-workspace-shards.sh
+workspace-tags                   ci          pool=projects -- bash tests/integration/test-workspace-tags.sh
 # Check the compiler fixed point and embedded incremental consumer together.
 self-hosting                     wave,ci     pool=projects -- scripts/haxeon scripts/check-self-hosting.hx
 loaded-source-invalidation       ci          pool=projects -- bash tests/integration/test-loaded-source-invalidation.sh

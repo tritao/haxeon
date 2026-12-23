@@ -53,8 +53,6 @@ class CliHelp {
 	public static final HEAP_INSPECT_USAGE = "Usage: haxeon heap inspect BYTECODE DUMP [--report PATH] | --capture DIR";
 	static final PACKAGE_CHECK_USAGE = "Usage: haxeon package check [--project PATH]";
 
-	static final WORKSPACE_COMMANDS = ["plan", "build", "test", "check"];
-
 	static final SUBCOMMAND_HELP = [
 		"package check" => PACKAGE_CHECK_USAGE,
 		"heap inspect" => HEAP_INSPECT_USAGE,
@@ -241,11 +239,16 @@ class CliHelp {
 					name: "workspace",
 					summary: "Build, test, or type-check many projects as one build graph",
 					details: [
-						"Usage: haxeon workspace " + WORKSPACE_COMMANDS.join("|") + " [options]",
+						"Usage: haxeon workspace " + WorkspaceOptions.COMMANDS.join("|") + " [options]",
 						"",
 						"  --workspace PATH             The workspace file (default: the *.workspace.toml or *.workspace.json here)",
-						"  --skip-tag TAG, --only NAME  Choose the projects",
-						"  --jobs N, --compilers N      Job limit and simultaneous compiles",
+						"  --tag TAG                    Only projects with TAG; repeated or TAG,TAG, with any of them",
+						"  --exclude-tag TAG            No project with TAG; repeated or TAG,TAG, with any of them (also --skip-tag)",
+						"  --only NAME                  Only the project NAME; may repeat",
+						"  -j, --jobs N                 Job limit (default: the processor count)",
+						"  --compilers N                Simultaneous compiles (default: 3)",
+						"  --keep-going                 Go on with the other projects when one fails (the default)",
+						"  --fail-fast                  Start nothing more once an action fails",
 						"  --no-test-cache              Run every test, cached or not",
 						"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
 						"  --actions                    With plan, list every action"
@@ -476,10 +479,10 @@ class CliHelp {
 				default: null;
 			}
 		if (words.length == 2) {
-			if (words[0] == "workspace" && WORKSPACE_COMMANDS.indexOf(words[1]) >= 0) {
+			if (words[0] == "workspace" && WorkspaceOptions.COMMANDS.indexOf(words[1]) >= 0) {
 				var workspaceHelp = command("workspace");
 				return workspaceHelp == null ? null : StringTools.replace(workspaceHelp,
-					WORKSPACE_COMMANDS.join("|"), words[1]);
+					WorkspaceOptions.COMMANDS.join("|"), words[1]);
 			}
 			return SUBCOMMAND_HELP.get(name);
 		}

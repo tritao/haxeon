@@ -362,67 +362,18 @@ class CliProjectCommands {
 
 	/** `haxeon workspace plan|build|test|check`: lower member projects onto one graph and run, test, or type-check them. */
 	public static function workspaceCommand(arguments:Array<String>):Int {
-		var subcommand = arguments.length == 0 ? "" : arguments.shift(),
-			path:Null<String> = null,
-			skipTags:Array<String> = [],
-			only:Array<String> = [],
-			showActions = false,
-			requestedJobs:Null<Int> = null,
-			compilers = 3,
-			noTestCache = false,
-			frozenFfi = false,
-			warningsAsErrors = false;
-		if (subcommand != "plan" && subcommand != "build" && subcommand != "test" && subcommand != "check")
-			throw new UsageError('Usage: haxeon workspace plan|build|test|check [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--warnings-as-errors] [--actions]');
-		var index = 0;
-		while (index < arguments.length) {
-			var argument = arguments[index++];
-			if (argument == "--actions")
-				showActions = true;
-			else if (argument == "--no-test-cache")
-				noTestCache = true;
-			else if (argument == "--frozen-ffi")
-				frozenFfi = true;
-			else if (argument == "--warnings-as-errors")
-				warningsAsErrors = true;
-			else if (StringTools.startsWith(argument, "--workspace="))
-				path = argument.substr("--workspace=".length);
-			else if (argument == "--workspace" || argument == "--skip-tag" || argument == "--only"
-				|| argument == "--jobs" || argument == "--compilers") {
-				if (index >= arguments.length)
-					throw new UsageError('Option "$argument" requires a value');
-				var value = arguments[index++];
-				if (argument == "--workspace")
-					path = value;
-				else if (argument == "--skip-tag")
-					skipTags.push(value);
-				else if (argument == "--only")
-					only.push(value);
-				else {
-					var count = Std.parseInt(value);
-					if (count == null || count < 1)
-						throw new UsageError('Option "$argument" requires a positive integer');
-					if (argument == "--jobs")
-						requestedJobs = count;
-					else
-						compilers = count;
-				}
-			} else
-				throw new UsageError('Unknown workspace option "$argument"');
-		}
-		var jobs = requestedJobs != null ? requestedJobs : CliBuildOptions.defaultWorkspaceJobs(),
+		var subcommand = arguments.shift() ?? "";
+		if (WorkspaceOptions.COMMANDS.indexOf(subcommand) < 0)
+			throw new UsageError(WorkspaceOptions.usage());
+		var options = new WorkspaceOptions(arguments),
+			jobs = options.jobs ?? CliBuildOptions.defaultWorkspaceJobs(),
 			cwd = Sys.getCwd(),
+			path = options.path,
 			resolvedPath = path != null ? Cli.resolvePath(path, cwd) : WorkspaceManifest.find(cwd);
 		if (resolvedPath == null)
 			throw new UsageError('No *${WorkspaceManifest.TOML_SUFFIX} or *${WorkspaceManifest.JSON_SUFFIX} file found in $cwd; pass --workspace PATH');
 		var workspace = WorkspaceManifest.load(resolvedPath),
-			selected = [for (member in workspace.projects) {
-				var skipped = only.length > 0 ? only.indexOf(member.name) < 0 : false;
-				for (tag in skipTags)
-					if (member.hasTag(tag))
-						skipped = true;
-				if (!skipped) member;
-			}];
+			selected = [for (member in workspace.projects) if (options.selects(member)) member];
 		if (selected.length == 0)
 			throw new InternalError("No workspace projects selected");
 		var checkOnly = subcommand == "check",
@@ -430,16 +381,17 @@ class CliProjectCommands {
 			started = Sys.time() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected,
 				manifest -> resolveWorkspaceMember(manifest, checkOnly, generateTestEntry),
-				Cli.haxeonHome(), [], checkOnly, warningsAsErrors),
+				Cli.haxeonHome(), [], checkOnly, options.warningsAsErrors),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],
-				frozenFfi || FfiProvider.isCiEnvironment(),
+				options.frozenFfi || FfiProvider.isCiEnvironment(),
 				args -> Cli.runCompilerRole("ffi-audit", "compiler.ffi.AuditMain", args), Cli.displayPath);
 			var execution = subcommand == "test" ? WorkspaceBuild.withTests(lowered, Cli.haxeonHome(),
-				!noTestCache) : lowered.plan,
+				!options.noTestCache) : lowered.plan,
 				executor = new Executor(lowered.environment, jobs);
-			executor.maxConcurrentCompilers = compilers;
+			executor.maxConcurrentCompilers = options.compilers;
+			executor.keepGoing = options.keepGoing;
 			var ninja = checkOnly ? "" : NativeCMakeProvider.ninjaExecutable(Cli.haxeonHome()),
 				server:Null<JobServer> = null;
 			if (!checkOnly && NativeCMakeProvider.ninjaSupportsJobserver(ninja))
@@ -467,7 +419,8 @@ class CliProjectCommands {
 				];
 				Sys.println("Tests:");
 				for (item in tests)
-					Sys.println('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().substr(5)}');
+					Sys.println('  ${item.succeeded() ? (item.skipped ? "pass (cached)" : "pass") : (item.blocked ? "blocked" : "FAIL")}  ${item.id.key().substr(5)}'
+						+ (item.elapsedMs > 0 ? '  ${WorkspaceReport.duration(item.elapsedMs)}' : ""));
 			}
 			var timed = [for (item in result.actions) if (item.elapsedMs > 0) item];
 			timed.sort((left, right) -> left.elapsedMs > right.elapsedMs
@@ -475,6 +428,10 @@ class CliProjectCommands {
 			Sys.println("Slowest actions:");
 			for (item in timed.slice(0, 8))
 				Sys.println('  ${Std.int(item.elapsedMs / 1000)}s  ${item.id.key()}');
+			if (subcommand == "test")
+				for (line in WorkspaceReport.lines(WorkspaceReport.of(lowered.projects, result.actions,
+					lowered.requestedBy)))
+					Sys.println(line);
 			Sys.println('${failed.length == 0 ? "OK" : "FAILED (" + failed.length + " actions)"} in ${Std.int(result.elapsedMs / 1000)}s');
 			return failed.length == 0 ? 0 : (result.exitCode == 0 ? 1 : result.exitCode);
 		}
@@ -498,7 +455,7 @@ class CliProjectCommands {
 				Sys.println('  ${action.id}  x${users.length}: ${users.join(", ")}');
 			}
 		}
-		if (showActions)
+		if (options.showActions)
 			Sys.print(lowered.plan.toDebugString());
 		Sys.println('Planned in ${Std.int(elapsed)} ms');
 		return 0;

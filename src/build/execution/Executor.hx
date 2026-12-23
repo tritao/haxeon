@@ -85,6 +85,7 @@ class Executor implements ExecutionBackend {
 			pending.set(action.id.key(), action);
 
 		while (pending.iterator().hasNext()) {
+			stopAfterFailure(pending, completed, results);
 			var propagated = true;
 			while (propagated) {
 				var newlyBlocked:Array<{action:ExecutionAction, failure:ActionResult}> = [];
@@ -219,6 +220,39 @@ class Executor implements ExecutionBackend {
 			print('${action.description} failed: ${result.message}');
 	}
 
+	/**
+	 * Whether the actions that do not depend on a failed one still run. Off, nothing starts after a failure: what already runs
+	 * finishes, and the rest is blocked.
+	 */
+	public var keepGoing = true;
+
+	/** Blocks every pending action once one failed, when the execution does not go on past a failure (`keepGoing`). */
+	function stopAfterFailure(pending:Map<String, ExecutionAction>, completed:Map<String, ActionResult>,
+			results:Array<ActionResult>):Void {
+		if (keepGoing)
+			return;
+		var failure:Null<ActionResult> = null;
+		for (result in results)
+			if (!result.succeeded() && !result.blocked) {
+				failure = result;
+				break;
+			}
+		if (failure == null)
+			return;
+		var keys = [for (key in pending.keys()) key];
+		keys.sort(Reflect.compare);
+		for (key in keys) {
+			var action = pending.get(key);
+			if (action == null)
+				continue;
+			var result = new ActionResult(action.id, failure.exitCode, false, true, null,
+				'Not started: ${failure.id} failed');
+			completed.set(key, result);
+			results.push(result);
+			pending.remove(key);
+		}
+	}
+
 	/** Upper bound on simultaneous compiler actions, each of which holds a compiler heap. 0 means no limit. */
 	public var maxConcurrentCompilers = 0;
 
@@ -257,6 +291,7 @@ class Executor implements ExecutionBackend {
 			pending.set(action.id.key(), action);
 
 		while (pending.iterator().hasNext() || running > 0) {
+			stopAfterFailure(pending, completed, results);
 			var propagated = true;
 			while (propagated) {
 				var newlyBlocked:Array<{action:ExecutionAction, failure:ActionResult}> = [];
