@@ -153,6 +153,7 @@ enum-basic
 enum-concrete-payloads
 enum-constants
 enum-constructor-equality
+enum-create-struct
 enum-custom-equality
 enum-dynamic-allocations
 enum-dynamic-equality

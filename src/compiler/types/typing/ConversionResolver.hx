@@ -159,6 +159,8 @@ class ConversionResolver {
 		var span = b.exprSpanAt(valueId);
 		return switch step(actual, expected, context, position, code, span) {
 			case AsNever:
+				// It makes no value of `expected`, so nothing else asks for an enum specialization it names.
+				session.enumRepresentations.discover(expected);
 				neverAsId(b, valueId, expected);
 			case ParameterConversion:
 				b.emitParameterConversionId(valueId, Coerce, expected, span, b.exprStableFlowAt(valueId));
@@ -811,9 +813,16 @@ class ConversionResolver {
 		};
 	}
 
+	/** Types `valueId`, which never makes a value, as `expected`, with every branch it ends in: none may stay `Never` for lowering. */
 	static function neverAsId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType):TypedExprId {
-		if (b.exprKindAt(valueId) == KBlockExpression && b.exprTypeAt(b.exprAuxAt(valueId)).match(TNever))
-			neverAsId(b, b.exprAuxAt(valueId), expected);
+		switch b.exprKindAt(valueId) {
+			case KBlockExpression if (b.exprTypeAt(b.exprAuxAt(valueId)).match(TNever)):
+				neverAsId(b, b.exprAuxAt(valueId), expected);
+			case KConditional:
+				neverAsId(b, b.exprArg1At(valueId), expected);
+				neverAsId(b, b.exprAuxAt(valueId), expected);
+			default:
+		}
 		b.setExprTypeAt(valueId, expected);
 		return valueId;
 	}

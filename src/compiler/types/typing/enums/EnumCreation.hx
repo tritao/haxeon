@@ -83,7 +83,8 @@ class EnumCreation {
 			declaration:AstEnum = session.enumDecls.get(enumName),
 			cases = declaration.cases;
 		// A generic enum's arguments come from the expected type, as Haxe infers them; with nothing to infer them from, they
-		// are Dynamic.
+		// are Dynamic. The type is written out for any enum: where every constructor takes arguments and none are given, each
+		// choice throws, and nothing else says what the call makes.
 		var inferred = switch expectedType {
 			case TInstance(NominalKind.Enum, expectedName, _) | TNullable(TInstance(NominalKind.Enum, expectedName, _)):
 				expectedName.name == enumName;
@@ -91,9 +92,10 @@ class EnumCreation {
 			default: false;
 		};
 		function typed(value:AstExpression):AstExpression {
-			if (declaration.typeParameters.length == 0 || inferred)
+			if (inferred)
 				return value;
-			var type = dynamicType(enumName, declaration);
+			var type = declaration.typeParameters.length == 0 ? NamedType(enumName) : dynamicType(enumName,
+				declaration);
 			return CheckType(value, allEnums ? ArrayType(type) : type, span);
 		}
 		if (allEnums)
