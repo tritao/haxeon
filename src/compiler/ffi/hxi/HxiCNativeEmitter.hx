@@ -422,7 +422,7 @@ class HxiCNativeEmitter {
 	public static function pointerFreeOutput(type:compiler.ffi.hxi.HxiModel.HxiType,
 			declarations:Map<String, HxiDeclaration>):Bool {
 		var pointee = switch type {
-			case Pointer(value): value;
+			case Pointer(value) | Nullable(Pointer(value)): value;
 			case _: return false;
 		};
 		return pointerFreeValue(pointee, declarations, []);
@@ -470,7 +470,7 @@ class HxiCNativeEmitter {
 	static function isConstPointer(type:compiler.ffi.hxi.HxiModel.HxiType):Bool
 		return switch type {
 			case Pointer(Const(_)): true;
-			case Const(element): isConstPointer(element);
+			case Const(element) | Nullable(element): isConstPointer(element);
 			case _: false;
 		};
 

@@ -515,6 +515,17 @@ class WasmGcInterop implements WasmInteropRepresentation {
 					var bytesLocal = argumentLocals[index],
 						pointer = allocateLocal(I32);
 					bytePointers[index] = pointer;
+					// A record C may write through can be absent, as one it only reads; HXI makes every output's.
+					var absent = native.argumentModes[index].match(FixedInputOutput(_, _, _));
+					if (absent)
+						body = body.concat([
+							I32Const(0),
+							LocalSet(pointer),
+							LocalGet(bytesLocal),
+							RefIsNull,
+							I32Eqz,
+							If(null)
+						]);
 					body = body.concat([
 						LocalGet(bytesLocal),
 						StructGet(plan.managedBytesTypeIndex, 2),
@@ -538,6 +549,8 @@ class WasmGcInterop implements WasmInteropRepresentation {
 							case _:
 								// A fixed output starts with zeroed pointer fields.
 						}
+					if (absent)
+						body.push(End);
 				case BytesOutput(sizeArgument):
 					if ((switch (arguments[index].type) {
 						case ManagedBytes: false;
@@ -709,6 +722,9 @@ class WasmGcInterop implements WasmInteropRepresentation {
 					var pointer = bytePointers[index];
 					if (pointer == null)
 						throw new InternalError('Wasm GC C native "${native.name}" aggregate argument $index has no scratch pointer');
+					var absent = native.argumentModes[index].match(FixedInputOutput(_, _, _));
+					if (absent)
+						body = body.concat([LocalGet(pointer), If(null)]);
 					var restoresTokens = switch native.argumentModes[index] {
 						case FixedInputOutput(_, _, false): moduleInterop.rootTokenRestorer >= 0;
 						default: false;
@@ -720,6 +736,8 @@ class WasmGcInterop implements WasmInteropRepresentation {
 							Call(moduleInterop.rootTokenRestorer)
 						]);
 					body = body.concat(copyLinearToGcBytes(argumentLocals[index], pointer));
+					if (absent)
+						body.push(End);
 				case BytesOutput(_):
 					var pointer = bytePointers[index];
 					if (pointer == null)

@@ -602,6 +602,13 @@ const cases = [
           view.setInt32(pointer, view.getInt32(pointer, true) + 1, true);
           view.setInt32(pointer + 4, view.getInt32(pointer + 4, true) + 2, true);
         },
+        optional_points: (read, written) => {
+          const view = new DataView(moduleInstance.exports.memory.buffer);
+          const sum = read === 0 ? 0 : view.getInt32(read, true) + view.getInt32(read + 4, true);
+          if (read !== 0) view.setInt32(read, -1, true);
+          if (written !== 0) view.setInt32(written, 7, true);
+          return sum + (written === 0 ? 0 : 100);
+        },
         read_point: pointer => {
           if (pointer % 4 !== 0)
             throw new Error("fixed pointer input scratch slot is not four-byte aligned");
@@ -814,7 +821,7 @@ const cases = [
           || (borrowedArray && (WebAssembly.Module.imports(compiled).length !== 2 || !hasMemory))
           || (nestedArray && (WebAssembly.Module.imports(compiled).length !== 1 || !hasMemory))
           || (valueRecords && !hasMemory)
-          || (ffiBytes && (WebAssembly.Module.imports(compiled).length !== 26 || !hasMemory))
+          || (ffiBytes && (WebAssembly.Module.imports(compiled).length !== 27 || !hasMemory))
           || (shortStruct && (WebAssembly.Module.imports(compiled).length !== 1 || !hasMemory))
           || WebAssembly.Module.customSections(compiled, "haxeon.gc.roots").length !== 0)
         throw new Error(`${relative}: Wasm GC object module has unexpected imports, linear memory or custom root metadata (imports: ${WebAssembly.Module.imports(compiled).map(entry => entry.module + "." + entry.name).join(", ") || "none"}, memory: ${hasMemory})`);

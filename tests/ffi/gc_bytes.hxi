@@ -10,6 +10,7 @@ interface GcBytes @target("portable-abi32") @library("gc_bytes") {
 	extern fn storePoint(point: ptr<gc_fixture_point> @out) -> void @symbol("store_point");
 	extern fn shiftPoint(point: ptr<gc_fixture_point> @inout) -> void @symbol("shift_point");
 	extern fn readPoint(point: ptr<const<gc_value_point>>) -> i32 @symbol("read_point");
+	extern fn optionalPoints(read: nullable<ptr<const<gc_value_point>>>, written: nullable<ptr<gc_value_point>>) -> i32 @symbol("optional_points");
 	extern fn sumPoint(point: gc_value_point) -> i32 @symbol("sum_point");
 	extern fn makePoint(seed: i32) -> gc_value_point @symbol("make_point");
 	extern fn fillPoint(point: ptr<gc_value_point>) -> void @symbol("fill_point");

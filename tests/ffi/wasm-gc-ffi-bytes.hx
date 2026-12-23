@@ -22,6 +22,15 @@ function main():Int {
 		|| GcBytes.readPoint(valuePoint) != 42
 		|| GcBytes.sumPoint(valuePoint) != 42)
 		return 0;
+	// Either record can be absent; only the one C may write through is copied back.
+	var written = GcBytes.makePoint(1);
+	if (GcBytes.optionalPoints(null, null) != 0
+		|| GcBytes.optionalPoints(valuePoint, null) != 42
+		|| GcBytes.optionalPoints(null, written) != 100
+		|| written.get_x() != 7
+		|| GcBytes.optionalPoints(valuePoint, written) != 142
+		|| valuePoint.get_x() != 20)
+		return 0;
 	var context = GcBytes.borrowedContext(),
 		outputContext = GcBytes.storeContext(),
 		nullContext = GcBytes.storeNullContext();
