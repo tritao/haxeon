@@ -140,6 +140,10 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
   public final wrap:Null<TextWrap>;
   /** Use lexical identifier boundaries for code selection and word commands. */
   public final codeWordBoundaries:Bool;
+  /** Show paragraph numbers in a fixed gutter for a multiline field. */
+  public final lineNumbers:Bool;
+  /** A document offset to reveal when it changes, independent of the caret and keyboard focus. */
+  public final revealOffset:Null<Int>;
   /** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
   public final paintRunProvider:Null<Builder<(Int, Int) -> Array<TextPaintRun>>>;
   /** Backgrounds and underlines in absolute document codepoint coordinates. */
@@ -281,7 +285,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
       ?decorationProvider:(Int, Int) -> Array<TextDecoration>,
       ?pageHeightProvider:Void->Float,
       ?leading:View,
-      ?trailing:View, ?styleId:String) {
+      ?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int) {
     this.styleId = styleId;
     if (onEdit != null
       && document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
@@ -306,6 +310,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
     this.tabWidth = tabWidth;
     this.wrap = wrap;
     this.codeWordBoundaries = codeWordBoundaries;
+    this.lineNumbers = lineNumbers;
+    this.revealOffset = revealOffset;
     this.historyManagedExternally = historyManagedExternally;
     this.presentationRevision = presentationRevision;
     this.semanticRole = semanticRole;
@@ -396,10 +402,10 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
     // Accessories sit in a row with the text, centred across it; single-line fields without accessories
     // centre their text vertically. Put these in the local style before resolveStyled so in-place
     // focus/hover restyles keep them instead of resetting to the framework defaults.
-    if (leading != null || trailing != null) {
+    if (leading != null || trailing != null || lineNumbers && multiline) {
       resolvedLocal.direction = LayoutDirection.LeftToRight;
       resolvedLocal.childAlignY = LayoutAlignmentY.Center;
-      resolvedLocal.childGap = context.pixels(context.theme.tokens.spacingMedium);
+      resolvedLocal.childGap = lineNumbers && multiline ? 0.0 : context.pixels(context.theme.tokens.spacingMedium);
     } else if (!multiline) {
       resolvedLocal.childDistribution = LayoutDistribution.Center;
     }
@@ -607,6 +613,37 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
     }
     var leading = this.leading?.view, trailing = this.trailing?.view;
     if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
+    if (lineNumbers && multiline) {
+      final gutterFonts:haxeon.ui.FontCollection = fonts;
+      var gutterWidth = 19.0 + '${editor.documentOffsets().paragraphCount()}'.codePointCount()
+        * resolvedTextStyle.fontSize;
+      var gutter = context.createNode(context.rootId("line-numbers"), LayoutVisualKind.Custom,
+        LayoutStyle {
+          width = LayoutAxis.fixed(gutterWidth),
+          height = LayoutAxis.grow(),
+          clipVertical = true
+        });
+      gutter.hitTestSelf = false;
+      gutter.onPaint((canvas, geometry) -> {
+        var offsets = editor.documentOffsets();
+        var first = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0, editor.scrollOffsetY).offset);
+        var last = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0,
+          editor.scrollOffsetY + geometry.height).offset);
+        canvas.fillRectIfPositive(new Rect(0.0, 0.0, gutterWidth - 8.0, geometry.height),
+          context.theme.tokens.surface);
+        canvas.fillRectIfPositive(new Rect(gutterWidth - 9.0, 0.0, 1.0, geometry.height),
+          context.theme.tokens.border);
+        for (line in first...last + 1) {
+          var number = state.lineNumber(line - first, line + 1, gutterFonts, resolvedTextStyle);
+          number.setColor(context.theme.tokens.textSecondary);
+          var codeCaret = editor.layout.caretAt(offsets.paragraphRangeAtIndex(line).start, 0);
+          var numberCaret = number.caret(new TextPosition(0, 0));
+          canvas.drawText(number, gutterWidth - 16.0 - number.measure().width,
+            codeCaret.y - editor.scrollOffsetY - numberCaret.y);
+        }
+      });
+      node.add(gutter);
+    }
     node.add(editorContent);
     if (trailing != null) node.add(buildAccessory(context, computed, "trailing", trailing));
     if (overlays.length > 0) context.withStyleParent(computed, () -> {
@@ -652,9 +689,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
       editor.configureHistory(!historyManagedExternally);
       if (multiline) {
         editor.updateLayout(geometry.width);
+        editor.setViewportWidth(geometry.width);
         if (readOnly) {
           // A read-only view keeps what the user scrolled to instead of chasing the caret.
-          editor.setViewportWidth(geometry.width);
           editor.setViewportHeight(geometry.height);
           if (editor.tailFollowing && editor.scrollToEnd()) refresh();
         } else if (editor.resolveCaretReveal(geometry.height)) refresh();
@@ -671,6 +708,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
       if (multiline && !readOnly
         && editorContent.resolved != null
         && editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
+      if (multiline && editorContent.resolved != null && revealOffset != state.lastRevealOffset) {
+        var viewport:ResolvedLayoutItem = cast editorContent.resolved;
+        if (viewport.height > 0) {
+          state.lastRevealOffset = revealOffset;
+          if (revealOffset != null && editor.ensureOffsetVisible(revealOffset, viewport.height))
+            refresh();
+        }
+      }
       // A call copies the description out of its box: make it only when the caret is used (see syncCursor).
       if (editor.focused || onCaretRect?.call != null
         || onDiagnostics?.call != null)
@@ -803,7 +848,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
         pan.lastY = event.y;
         pan.velocity.add(PlatformClock.now(), event.x, event.y);
         var movedX = deltaX != 0.0 && editor.scrollByX(deltaX);
-        var movedY = deltaY != 0.0 && scrollReadOnly(editor, deltaY);
+        var movedY = deltaY != 0.0 && scrollViewportY(editor, deltaY);
         if (movedX || movedY) refresh();
         event.preventDefault();
         return;
@@ -1014,13 +1059,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
     node.on(UiEventKind.KeyDown, handleKey);
     node.on(UiEventKind.KeyRepeat, handleKey);
 
-    if (multiline && readOnly) node.on(UiEventKind.Scroll, event -> {
+    if (multiline) node.on(UiEventKind.Scroll, event -> {
       var pan = touchPan;
       if (pan != null) pan.stopFling();
       var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
         && editor.scrollByX(event.deltaX);
-      var movedY = scrollReadOnly(editor, event.deltaY);
+      var movedY = scrollViewportY(editor, event.deltaY);
       if (movedX || movedY) {
+        editor.preserveViewport();
         refresh();
         event.stopPropagation();
       }
@@ -1228,7 +1274,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
   }
 
   /** Applies a wheel delta and re-pins to the tail when the view reaches the end again. */
-  static function scrollReadOnly(editor:TextEditorState, deltaY:Float):Bool {
+  static function scrollViewportY(editor:TextEditorState, deltaY:Float):Bool {
     var changed = editor.scrollBy(deltaY);
     if (changed) editor.updateTailFollowing();
     return changed;
@@ -1476,6 +1522,20 @@ class TextFieldState implements Disposable implements BuildCallbacks {
 
   @:allow(haxeon.ui.widgets.text.TextField) final drag = SelectionDragController();
   var pan:Null<ReadOnlyTouchPanController> = null;
+  @:allow(haxeon.ui.widgets.text.TextField) var lastRevealOffset:Null<Int>;
+  final lineNumbers:Array<haxeon.ui.TextLayout> = [];
+
+  @:allow(haxeon.ui.widgets.text.TextField)
+  function lineNumber(slot:Int, line:Int, fonts:haxeon.ui.FontCollection, style:TextStyle):haxeon.ui.TextLayout {
+    var text = '$line';
+    var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(TextWrap.None);
+    if (slot == lineNumbers.length)
+      lineNumbers.push(haxeon.ui.TextLayout.create(fonts, text, 256.0, style, paragraph));
+    var layout = lineNumbers[slot];
+    if (layout.textStyle != style) layout.update(text, 256.0, style, paragraph);
+    else if (layout.text != text) layout.setText(text);
+    return layout;
+  }
 
   @:allow(haxeon.ui.widgets.text.TextField) function new() {}
 
@@ -1511,6 +1571,8 @@ class TextFieldState implements Disposable implements BuildCallbacks {
     if (current != null) current.dispose();
     editor = null;
     drag.dispose();
+    for (number in lineNumbers) number.dispose();
+    lineNumbers.truncate(0);
     var touch = pan;
     if (touch != null) touch.dispose();
     pan = null;

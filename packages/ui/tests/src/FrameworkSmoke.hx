@@ -879,6 +879,17 @@ class FrameworkSmoke {
       throw new Exception("A frame whose feedback did not settle did not name what kept writing");
     if (!externalEditsRelayoutCorrectly(fonts)) return 311;
     if (!unwrappedWidthChangesMatchFreshLayout(fonts)) return 312;
+    var wide = new TextEditorState(fonts, "a long line of unwrapped source code", null,
+      new ParagraphStyle(TextWrap.None));
+    wide.updateLayout(60.0);
+    wide.setViewportWidth(60.0);
+    wide.placeCaret(wide.text.codePointCount(), false);
+    if (!wide.ensureCaretVisible(60.0) || wide.scrollOffsetX <= 0.0)
+      throw new Exception("End should reveal the caret on an unwrapped line");
+    wide.placeCaret(0, false);
+    if (!wide.ensureCaretVisible(60.0) || wide.scrollOffsetX != 0.0)
+      throw new Exception("Home should reveal the beginning of the line");
+    wide.dispose();
     if (!nativeLineRowsMatch(fonts)) return 313;
     if (!foregroundRangesValid(fonts)) return 308;
     if (!decorationRangesValid(fonts)) return 309;

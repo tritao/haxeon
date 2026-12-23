@@ -976,6 +976,28 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
         }
       }
     }
+    var vertical = revealVerticalRange(top, bottom, height, contentHeight);
+    return revealHorizontal(caret.x) || vertical;
+  }
+
+  /** Reveals a document offset without changing selection or focus. */
+  internal function ensureOffsetVisible(offset:Int, height:Float):Bool {
+    var position = offset.clamp(0, documentLength());
+    var caret = layout.caretAt(position, 0);
+    var top = caret.y + caret.ascender.min(caret.descender);
+    var bottom = caret.y + caret.ascender.max(caret.descender);
+    var vertical = revealVerticalRange(top, bottom, height, layout.measure().height);
+    return revealHorizontal(caret.x) || vertical;
+  }
+
+  function revealHorizontal(x:Float):Bool {
+    if (viewportWidth <= 0.0 || paragraphStyle.wrap != TextWrap.None) return false;
+    if (x < scrollOffsetX) return scrollByX(x - scrollOffsetX);
+    if (x >= scrollOffsetX + viewportWidth) return scrollByX(x - scrollOffsetX - viewportWidth + 1.0);
+    return false;
+  }
+
+  function revealVerticalRange(top:Float, bottom:Float, height:Float, contentHeight:Float):Bool {
     var next = scrollOffsetY;
     if (top < next)
       next = top;
