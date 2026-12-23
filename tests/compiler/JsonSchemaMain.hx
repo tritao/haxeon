@@ -9,6 +9,7 @@ class JsonSchemaMain {
 		checkConstraintErrors();
 		checkDispatchErrors();
 		checkAbstractDefaults();
+		checkStructDefaults();
 		checkWarmEdits();
 		checkWarmAnnotations();
 		checkCommentsAlone();
@@ -166,6 +167,44 @@ function main():Int {
 			@:from public static inline function of(value:Float):Doubled return new Doubled(value * 2); }",
 			"value:Doubled = 1.25", "none", "2.5", "4.5");
 		expectServiceError('function run(value:Metres = "a"):Int;', "expected", metres);
+	}
+
+	/**
+	 * A struct's field defaults are a class's: the same `default` in the schema, the same value when the field is missing, before
+	 * and after an edit of the default alone, and the same error for one the codecs cannot evaluate.
+	 */
+	static function checkStructDefaults():Void {
+		var warm:Map<String, Compiler> = ["struct" => new Compiler("stdlib"), "class" => new Compiler("stdlib")];
+		function check(type:String, value:String, schema:String, decoded:String):Void
+			for (kind => reused in warm)
+				for (compiler in [reused, new Compiler("stdlib")]) {
+					compiler.update("Config.hx",
+						'enum State { Idle; Ready(count:Int); } $kind Config { public final value:$type = $value; ${kind == "class" ? "public function new() {}" : ""} }');
+					compiler.update("Main.hx",
+						'import Config; import std.json.Json; import std.wire.JsonSchema;
+function main():Int {
+	if ((JsonSchema.of<Config>().field("properties")?.field("value")?.field("default")?.toString() ?? "none") != \'$schema\') return 1;
+	return Json.encode(Json.decode<Config>("{}").unwrap()) == \'{"value":$decoded}\' ? 42 : 2;
+}');
+					var status = GeneratedProgramRunner.exitCode(compiler.compile("Main"));
+					if (status != 42)
+						throw '$kind default "$type = $value": ${compiler == reused ? "warm" : "fresh"} build exited with $status';
+				}
+		check("Int", "1", "1", "1");
+		check("Int", "-2", "-2", "-2");
+		check("Float", "2.5", "2.5", "2.5");
+		check("Bool", "true", "true", "true");
+		check("String", '"a"', '"a"', '"a"');
+		check("Null<Int>", "null", "null", "null");
+		check("Array<Int>", "[1, 2]", "none", "[1,2]");
+		check("Array<Int>", "[3, 4]", "none", "[3,4]");
+		check("std.collections.ReadonlyArray<Int>", "[3, 4]", "none", "[3,4]");
+		check("Map<String, Int>", '["a" => 1]', "none", '{"a":1}');
+		check("State", "State.Ready(1)", "none", '{"Ready":[1]}');
+		check("State", "State.Ready(2)", "none", '{"Ready":[2]}');
+		for (value in ["[for (index in 0...3) index]", "[1 + 2]"])
+			expectSchemaError('struct Config { public final value:Array<Int> = $value; }', "Config",
+				'record field "Config.value" has an unsupported wire default');
 	}
 
 	/** Each edit is of a module `Main` does not change with, and a fresh build must agree with the warm one. */

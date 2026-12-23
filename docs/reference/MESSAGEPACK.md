@@ -107,7 +107,8 @@ and missing arrays and maps receive empty collections.
 A missing non-null record or enum fails the decode with `Malformed`, unless the field has a supported
 initializer. Supported field initializers are literals, `null`, enum
 constructors, and simple array/map literals; the generated decoder evaluates
-these defaults directly and never invokes a record constructor. The decoder
+these defaults directly, for each record it decodes, and never invokes a record constructor. A `struct` has the defaults a
+class has. The decoder
 validates required fields, then initializes each field once before returning the
 new record. Unsupported
 initializer expressions are rejected by the compiler. Recursive record schemas

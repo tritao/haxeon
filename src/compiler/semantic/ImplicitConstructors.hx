@@ -27,10 +27,9 @@ typedef ProvidedConstructor = {
  *
  * A struct that declares no constructor gets a memberwise one: a parameter per stored field, in declaration order, whose
  * default is the field's initializer, and a body that stores each; it does not run the initializers, since it stores every
- * field (`ProgramTyper`). A literal initializer stays on its field too, where native descriptors and wire codecs read it as
- * the field's default; any other (`[]`, `new Point(1.0)`), which a struct field could not hold before, is the
- * constructor's default only. A call names the parameters as any arguments (`new Size(w: 4)`). A field without an
- * initializer is a required parameter: no struct is built with fields it did not set.
+ * field (`ProgramTyper`). The initializers stay on the fields too, as a class's do: the wire codecs read them as what a field
+ * missing from the input has, and native descriptors as its default. A call names the parameters as any arguments
+ * (`new Size(w: 4)`). A field without an initializer is a required parameter: no struct is built with fields it did not set.
  *
  * Three kinds of struct keep the constructor typing supplies, which runs the initializers and leaves other fields zero: one
  * with a stored field without a type annotation, whose type is its initializer's; an annotation struct, which metadata
@@ -314,42 +313,12 @@ class ImplicitConstructors {
 				metadata: declaration.metadata,
 				base: declaration.base,
 				interfaces: declaration.interfaces,
-				fields: [
-					for (field in declaration.fields)
-						stored.indexOf(field) >= 0 && field.initializer != null && !isLiteral(field.initializer)
-						? withoutInitializer(field) : field
-				],
+				fields: declaration.fields,
 				methods: declaration.methods.concat([method]),
 				span: declaration.span
 			}
 		};
 	}
-
-	/** Whether `expression` is a literal, which a field's descriptor can hold as its default. */
-	static function isLiteral(expression:AstExpression):Bool
-		return switch expression {
-			case IntegerLiteral(_, _), HexBitsLiteral(_, _), FloatLiteral(_, _), StringLiteral(_, _), BoolLiteral(_, _),
-				NullLiteral(_): true;
-			case Negate(IntegerLiteral(_, _), _), Negate(HexBitsLiteral(_, _), _), Negate(FloatLiteral(_, _), _): true;
-			default: false;
-		};
-
-	static function withoutInitializer(field:AstField):AstField
-		return {
-			name: field.name,
-			nameSpan: field.nameSpan,
-			visibility: field.visibility,
-			metadata: field.metadata,
-			type: field.type,
-			initializer: null,
-			readAccess: field.readAccess,
-			writeAccess: field.writeAccess,
-			isStatic: field.isStatic,
-			isInline: field.isInline,
-			isFinal: field.isFinal,
-			span: field.span,
-			declarationSpan: field.declarationSpan
-		};
 
 	static function nominalName(type:Null<AstType>):Null<String>
 		return switch type {

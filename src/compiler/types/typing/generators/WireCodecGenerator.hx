@@ -613,9 +613,9 @@ class WireCodecGenerator {
 
 	/**
 	 * Whether `type` has a codec for `format`, its members included, as their declarations say; what a caller asks that does
-	 * without a codec for a type that has none. A field default other than a literal, an array of them or the name of a
-	 * constructor or value counts as unsupported, though the codec takes a few more. Errors in a type's annotations are left for
-	 * the codec to report.
+	 * without a codec for a type that has none. A field default is supported as `isWireDefaultExpression` has it, told from its
+	 * syntax: a literal, a constructor or an inline function of a scalar abstract, and arrays and maps of them. Errors in a
+	 * type's annotations are left for the codec to report.
 	 */
 	public static function hasCodec(session:TypingSession, type:CompilerType, format:CodecFormat):Bool {
 		var visiting:Map<String, Bool> = [];
@@ -680,7 +680,16 @@ class WireCodecGenerator {
 					default: type;
 				};
 				Lambda.foreach(values, value -> isPlainDefault(session, value, element));
-			case MapLiteral([], _): true;
+			case MapLiteral(entries, _):
+				switch nonNull(type) {
+					case TMap(key, element):
+						Lambda.foreach(entries, entry -> isPlainDefault(session, entry.key, key)
+							&& isPlainDefault(session, entry.value, element));
+					default: entries.length == 0;
+				}
+			case Call(name, arguments, _): isPlainCall(session, name, arguments, type);
+			case MethodCall(Variable(owner, _), name, arguments, _), MethodCall(Member(_, owner, _), name, arguments,
+				_): isPlainCall(session, owner + "." + name, arguments, type);
 			case Variable(name, _), Member(_, name, _):
 				var last = compiler.core.QualifiedName.last(name);
 				switch type {
@@ -694,6 +703,43 @@ class WireCodecGenerator {
 				}
 			default: false;
 		};
+
+	/**
+	 * Whether a call of `name`, the default of a field of `type`, constructs a case of its enum, or is one of its scalar
+	 * abstract's inline functions, from plain defaults.
+	 */
+	static function isPlainCall(session:TypingSession, name:String, arguments:Array<compiler.syntax.Ast.AstExpression>,
+			type:CompilerType):Bool {
+		var called = compiler.core.QualifiedName.last(name), target = nonNull(type);
+		return switch target {
+			case TInstance(NominalKind.Enum, owner, _):
+				var declaration = session.enumDecls.headerById(owner.symbol),
+					constructor = Lambda.find(declaration.cases, entry -> entry.name == called);
+				if (constructor == null)
+					return false;
+				for (index => argument in arguments) {
+					var label:Null<String> = null, value = argument;
+					switch argument {
+						case NamedArgument(name, named, _):
+							label = name;
+							value = named;
+						default:
+					}
+					for (at => parameter in constructor.params)
+						if ((label == null ? at == index : parameter.name == label)
+							&& !isPlainDefault(session, value,
+							session.representation.enumParameterType(declaration.typeParameters, parameter, target)))
+							return false;
+				}
+				true;
+			case TAbstract(owner, _, _) if (isWireScalarRepresentation(TypeRelations.abstractRepresentation(target))):
+				var signature = session.signatureOf(owner.name + "." + called);
+				StringTools.endsWith("." + owner.name + "." + called, "." + name) && signature != null
+					&& signature.isInline == true
+					&& Lambda.foreach(arguments, argument -> isPlainDefault(session, argument, target));
+			default: false;
+		};
+	}
 
 	static function isMapKeyType(session:TypingSession, type:CompilerType):Bool
 		return switch TypeRelations.abstractRepresentation(type) {

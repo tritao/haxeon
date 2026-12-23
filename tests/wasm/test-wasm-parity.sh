@@ -31,6 +31,7 @@ inline_cases=(
 	wire-nested-value
 	wire-scalar-abstracts
 	wire-readonly-array
+	wire-struct-defaults
 	readonly-array-context
 	equality-array-conformance
 	stdlib-fphelper

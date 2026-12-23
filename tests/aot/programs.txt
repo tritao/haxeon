@@ -694,6 +694,7 @@ wire-pinned-record
 wire-readonly-array
 wire-nested-value
 wire-scalar-abstracts
+wire-struct-defaults
 xml-edit-errors
 xml-urdf
 float-to-int-range
