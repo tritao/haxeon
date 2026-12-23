@@ -591,6 +591,10 @@ class ExpressionTyper {
 			else if (b.exprTypeAt(valId).match(TNull))
 				valId = bodyTyper.coerceId(valId, TDynamic, 'object field "$fieldName"',
 					DiagnosticCode.ASSIGNMENT_OR_BINDING);
+			else {
+				// No conversion copies the value of a field without an expected type, in a record or a Dynamic object.
+				valId = ValueCopy.bindId(session, b, valId, b.exprTypeAt(valId));
+			}
 			fieldNames.push(fieldName);
 			b.pushExpr(valId);
 		}

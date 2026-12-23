@@ -115,6 +115,16 @@ static void reflect_store(vdynamic *object, int field, vdynamic *value) {
 	case HTYPE:
 	case HREF:
 	case HABSTRACT: hl_dyn_setp(object, field, value->t, value->v.ptr); break;
+	case HSTRUCT: {
+		/* A struct has no header, so its Dynamic is a box that points to it. A slot of the struct's own type takes the
+		   struct, and any other field the box, whose type says what it holds. */
+		hl_field_lookup *slot = reflect_layout_field(object, field);
+		if (slot && slot->t->kind == HSTRUCT)
+			hl_dyn_setp(object, field, value->t, value->v.ptr);
+		else
+			hl_dyn_setp(object, field, &hlt_dyn, value);
+		break;
+	}
 	default: hl_dyn_setp(object, field, value->t, value); break;
 	}
 }

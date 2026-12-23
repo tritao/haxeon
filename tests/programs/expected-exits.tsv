@@ -610,6 +610,7 @@ struct-array-lane-policy	42
 struct-array-word-access	42
 reactive-write-scope	42
 struct-array-dynamic-store	42
+struct-in-dynamic	42
 value-argument-snapshots	42
 function-global-null	42
 interface-value-carriers	42

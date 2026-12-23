@@ -578,6 +578,7 @@ struct-flat-layout
 struct-flat-storage
 struct-fresh-receiver
 struct-immutable-copy
+struct-in-dynamic
 struct-inline-store-flow
 struct-interface-unbox-census
 struct-linear-place-alias

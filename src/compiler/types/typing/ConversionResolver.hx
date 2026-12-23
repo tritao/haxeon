@@ -163,7 +163,8 @@ class ConversionResolver {
 			case ParameterConversion:
 				b.emitParameterConversionId(valueId, Coerce, expected, span, b.exprStableFlowAt(valueId));
 			case DynamicCast(checked):
-				b.emitCastId(valueId, expected, span, checked);
+				// The cast reads the struct a Dynamic's box points to, which every holder of the box shares.
+				ValueCopy.bindId(session, b, b.emitCastId(valueId, expected, span, checked), expected);
 			case IterationAdapter:
 				iterationAdapterId(b, valueId, expected);
 			case NullableEnumToInterface(element, interfaceType):
