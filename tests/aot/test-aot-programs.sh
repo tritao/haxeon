@@ -16,6 +16,8 @@ set -uo pipefail
 root_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$root_dir/scripts/lib/env.sh"
 source "$root_dir/scripts/lib/haxeon-compiler.sh"
+# Many of the programs use Haxe 4 modules (ADR 0047), as the test driver compiles them.
+haxeon_compile_options=(--compat=haxe)
 verbose=0
 sanitize=0
 aot_compiler=0
@@ -66,7 +68,7 @@ if ((aot_compiler)); then
 	fi
 	aot_executable=$root_dir/out/aot/haxeon-aot
 	if [[ -f $aot_executable.exe ]]; then aot_executable+=.exe; fi
-	haxeon_compile() { (cd "$root_dir" && "$aot_executable" "$@"); }
+	haxeon_compile() { (cd "$root_dir" && "$aot_executable" "${haxeon_compile_options[@]}" "$@"); }
 fi
 
 # Builds the executable WORK/NAME from the C in WORK/NAME.c.
@@ -98,7 +100,7 @@ check_program() {
 		echo $? > "$work/$prefix.exit"
 	}
 	if ! haxeon_compile --output="$work/$name.hl" --entry="$name" --root="$root" --root=stdlib "$source_file" > "$work/hl.log" 2>&1; then
-		echo "SKIP $name (the hl compile fails)" > "$work/.verdict"
+		echo "FAIL $name (hl compile: $(grep -m1 'E[0-9]\{4\}\|Uncaught\|failed' "$work/hl.log" | cut -c1-160))" > "$work/.verdict"
 		return
 	fi
 	run hl "$haxeon_hl" "$work/$name.hl"
