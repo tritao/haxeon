@@ -372,15 +372,12 @@ class ConstructionCalls {
 				session.representation.typeParameterSubstitutions(decl.typeParameters, appliedArguments);
 			default: new Map<String, CompilerType>();
 		}, representation = session.representation.abstractUnderlying(valueType);
-		var normalized = AbstractConstructorNormalizer.normalize(constructor, decl.underlying),
-			table = session.types;
-		if (table != null)
-			table.alias(normalized, constructor);
 		var typedArguments = inferred != null ? inferred.arguments : typeAbstractConstructorArgumentsId(constructor,
 			constructorName, arguments, substitutions, span, scope),
 			constructedId:TypedExprId;
 		try {
-			constructedId = genericInstantiation.specializeId(constructorName, normalized, typedArguments, span, scope,
+			constructedId = genericInstantiation.specializeId(constructorName,
+				session.constructorFunction(constructor, decl.underlying), typedArguments, span, scope,
 				name, true, substitutions);
 		} catch (error:CompileError) {
 			throw AbstractConstructorNormalizer.constructorError(error, constructorName);

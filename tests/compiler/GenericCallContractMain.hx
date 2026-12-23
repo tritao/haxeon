@@ -14,6 +14,8 @@ class GenericCallContractMain {
 		multipleReads();
 		for (inlining in [false, true])
 			exercise(inlining);
+		for (inlining in [false, true])
+			abstractMembers(inlining);
 		Sys.println("PASS: generic implementation edits preserve ordinary callers and update emitted code");
 	}
 
@@ -53,6 +55,79 @@ class GenericCallContractMain {
 		update("b", "", 22, false);
 		update("a", ", ?extra:Int", 11, true);
 		update("b", ", ?extra:Int", 22, false);
+	}
+
+	/**
+	 * Every call of a generic abstract's member is a specialization, its constructor's too. Moving the abstract types those again
+	 * and nothing that goes through them: a caller, a field's initializer, or what only reads that field. An edit of a body may
+	 * change what its callers see, also when another member is between them.
+	 */
+	static function abstractMembers(inlining:Bool):Void {
+		var files = [
+			"Shared.hx" => "class Shared { public static var bag = new Bag<Int>(); }",
+			"Reader.hx" => "class Reader { public static function run():Int return Shared.bag == null ? 1 : 0; }",
+			"User.hx" => "class User { public static function run():Int { var b = new Bag<String>(); b.put('a');"
+				+ " return b.size() + b.map(x -> 2).first(); } }",
+			"Main.hx" => "function main():Int return Reader.run() + User.run() + Guess.run();",
+			"Guess.hx"
+				=> "import Bag.Pick; class Guess { public static function run():Int { var p = new Pick<Int>([0]); return p.first(); } }"
+		],
+			unmoved = [
+				"Main.main",
+				"User.run",
+				"Reader.run", "Shared.__init.bag"
+			];
+		function setup(?store:StoredQueries):Compiler {
+			var c = new Compiler("stdlib", null, null, store);
+			c.livePatching = false;
+			c.options = new CompileOptions({inlining: inlining, checkReuse: true});
+			if (store != null && !c.storeLoaded)
+				throw "abstract store did not load";
+			for (path => text in files)
+				c.update(path, text);
+			return c;
+		}
+		// `Pick`'s results are inferred, so its callers go through its bodies: what they give is checked, not what is typed again.
+		function bag(above:String, picked:String, constructor:String, first:String):String
+			return above + "abstract Bag<T>(Array<T>) {\n"
+				+ '	public function new() { $constructor }\n'
+				+ "	public function put(v:T):Void { this.push(v); }\n"
+				+ '	public function first():T { return $first; }\n'
+				+ "	public function size():Int { return this.length; }\n"
+				+ "	public function map<U>(f:T->U):Bag<U> { var r = new Bag<U>(); for (v in this) r.put(f(v)); return r; }\n}\n"
+				+ "abstract Pick<T>(Array<T>) {\n	public function new(values:Array<T>) { this = values; }\n"
+				+ '	public function top() { return $picked; }\n	public function first() { return top(); }\n}\n';
+		final empty = "this = [];",
+			filled = "var made:Array<T> = []; this = made;",
+			head = "this[0]",
+			last = "this[this.length - 1]";
+		files.set("Bag.hx", bag("", head, empty, head));
+		var c = setup();
+		if (GeneratedProgramRunner.exitCode(c.compile("Main")) != 3)
+			throw "bad cold abstract result";
+		function edit(label:String, source:String, exit:Int, retyped:Array<String>):Void {
+			files.set("Bag.hx", source);
+			c.update("Bag.hx", source);
+			var built = c.compile("Main"), fresh = setup().compile("Main");
+			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw '$label (inlining=$inlining): emitted code differs from fresh or returned the wrong value';
+			// Fields' initializers are not among the functions typed again, but among what the build invalidated.
+			var again = [for (entry in built.invalidations) entry.artifact];
+			for (name in unmoved)
+				if (again.contains(name) != retyped.contains(name))
+					throw '$label (inlining=$inlining): expected ${retyped} typed again, got $again';
+		}
+		edit("moved", bag("\n", head, empty, head), 3, []);
+		c.state.storedModules.capture(c.state);
+		var saved = c.state.queries.save(STORE, true).bytes();
+		c = setup(new StoredQueries(STORE, [saved], true));
+		edit("moved after restart", bag("\n\n", head, empty, head), 3, []);
+		edit("another inferred result, through a member", bag("\n\n", "this.length + 6", empty, head), 10, []);
+		edit("member's body", bag("\n\n", head, empty, last), 3, ["User.run"]);
+		// `Reader` names no specialization, only a field whose initializer constructs one.
+		edit("constructor's body", bag("\n\n", head, filled, last), 3, ["User.run", "Reader.run", "Shared.__init.bag"]);
+		edit("moved again", bag("", head, filled, last), 3, []);
 	}
 
 	static function exercise(inlining:Bool):Void {

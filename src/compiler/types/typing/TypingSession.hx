@@ -705,6 +705,28 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	/** The generic bodies typed once in this session, by `GenericBody.key`. */
 	final genericBodies:Map<String, GenericBody> = [];
 
+	/** By abstract constructor, the function each construction calls (`constructorFunction`). */
+	final constructorFunctions =
+		new haxe.ds.ObjectMap<compiler.syntax.Ast.AstFunction, compiler.syntax.Ast.AstFunction>();
+
+	/**
+	 * The constructor `constructor` of an abstract over `underlying`, as the function a construction calls: one that returns the
+	 * representation `this` is assigned (`AbstractConstructorNormalizer`). Made once, so that every construction, and a
+	 * specialization made again without one, types the same body.
+	 */
+	public function constructorFunction(constructor:compiler.syntax.Ast.AstFunction,
+			underlying:compiler.syntax.Ast.AstType):compiler.syntax.Ast.AstFunction {
+		var known = constructorFunctions.get(constructor);
+		if (known != null)
+			return known;
+		var made = compiler.types.analysis.AbstractConstructorNormalizer.normalize(constructor, underlying),
+			table = types;
+		if (table != null)
+			table.alias(made, constructor);
+		constructorFunctions.set(constructor, made);
+		return made;
+	}
+
 	/** The generic body `key` (`GenericBody.key`), typed by `type` the first time it is asked for in this session. */
 	public function genericBody(key:String, type:() -> GenericBody):GenericBody {
 		var known = genericBodies.get(key);

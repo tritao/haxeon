@@ -451,6 +451,9 @@ class DeclarationPrints {
 	/** The instance methods of the module's generic classes, by canonical name, whose bodies are `OWNER_BODY`s; null for none. */
 	var ownerMethods:Null<Map<String, Bool>> = null;
 
+	/** The members of the module's abstracts, by canonical name, each call of which is typed as a specialization; null for none. */
+	var abstractMembers:Null<Map<String, Bool>> = null;
+
 	final syntaxResolutions:Null<compiler.types.typing.SyntaxResolutions>;
 
 	function new(facts:DeclarationFacts, before:ModulePrints, sameScope:Bool,
@@ -692,6 +695,11 @@ class DeclarationPrints {
 			facts.setDependencies(wireId, kindsOf([decl.underlying]));
 			kindEntry(decl.name, ABSTRACTS, true);
 			location(decl.name, decl.span);
+			for (method in decl.methods) {
+				var members = abstractMembers ?? [];
+				abstractMembers = members;
+				members.set(decl.name + "." + method.name, true);
+			}
 		}
 		for (decl in after.classes)
 			classPrints(decl);
@@ -942,8 +950,10 @@ class DeclarationPrints {
 		printOrWalk(id, fn.span, positions,
 			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.body(fn.body, positions));
-		// Generic methods on ordinary owners also need a contract. Only OWNER_BODY triggers owner analysis.
-		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets)
+		// Generic methods on ordinary owners and an abstract's members also need a contract. Only OWNER_BODY triggers owner analysis.
+		var members = abstractMembers;
+		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets
+			|| members != null && members.exists(facts.name(id)))
 			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
 				() -> representationInputs(fn));
 	}

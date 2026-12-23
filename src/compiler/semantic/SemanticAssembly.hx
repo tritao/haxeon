@@ -312,7 +312,7 @@ class SemanticAssembly {
 		facts.beginBuild(context.options.checkReuse);
 		var syntaxResolutions = new compiler.types.typing.SyntaxResolutions();
 		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
-		var missing:Map<Int, compiler.semantic.DeclarationFacts.UnitReads> = [];
+		var missing:Map<Int, compiler.semantic.DeclarationFacts.LostUnit> = [];
 		context.state.storedModules.restore(context.state, names, rollbackModules, missing);
 		var allocatedAtStart = Collector.allocatedBytes();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
@@ -1380,8 +1380,11 @@ class SemanticAssembly {
 					}
 					return;
 				}
-				var caller = record.specializations != null && state.revision == state.lastGoodRevision
-					&& !state.packageCode && owners.exists(unit) && state.units.hasTyped(unit);
+				// A function, or a field's initializer, kept while only the implementations of specializations it goes through changed.
+				var caller = state.revision == state.lastGoodRevision
+					&& !state.packageCode
+					&& (owners.exists(unit) ? state.units.hasTyped(unit) : InitializerUnit.ownerClass(unit) != null
+					&& unitExists(unit, owners, state));
 				changes.truncate(0);
 				var changed = facts.firstChanged(record, caller ? changes : null);
 				if (changed < 0)

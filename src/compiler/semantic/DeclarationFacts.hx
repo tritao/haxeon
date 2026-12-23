@@ -114,6 +114,19 @@ class UnitReads extends compiler.query.RecordedQueryKind.RecordedResult {
 			other.specializations ?? []);
 }
 
+/** A specialization whose body went with a stored module the build skipped (`DeclarationFacts.invalidateMissingUnits`). */
+final class LostUnit {
+	public final record:UnitReads;
+
+	/** When the unit itself had last changed before it was lost, which marks it changed for its readers. */
+	public final changedAt:Int;
+
+	public function new(record:UnitReads, changedAt:Int) {
+		this.record = record;
+		this.changedAt = changedAt;
+	}
+}
+
 /**
  * Where the last check of the units against what they read stood (`SemanticAssembly`): a value of the session's database
  * (`compiler.compilation.SessionScope.unitCheck`), written in the transaction of the build that checked, so that it goes with the
@@ -709,7 +722,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	 * Skipping a stored module can drop a generated body without changing a declaration.
 	 * Mark the missing units so their recorded readers request them again.
 	 */
-	public function invalidateMissingUnits(skipped:Map<String, Bool>, missing:Map<Int, UnitReads>,
+	public function invalidateMissingUnits(skipped:Map<String, Bool>, missing:Map<Int, LostUnit>,
 			generated:String->Bool):Void {
 		ensureLoaded();
 		for (id in resultReaders.keys()) {
@@ -718,7 +731,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				// The module's old code cannot be restored. Keep only the producer inputs and reads
 				// for this check, even if the missing unit is removed before we visit its readers.
 				if (record.request != null && printChangedAt[id] <= record.revision)
-					missing.set(id, record);
+					missing.set(id, new LostUnit(record, printChangedAt[id]));
 				changed(id);
 			}
 		}
@@ -829,50 +842,56 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return direct < 0 ? through : direct;
 	}
 
-	/** A specialization can be rebuilt independently if only the implementation changed.
-	 * Require a closed request and the original signature and body reads, even after restart. */
-	function rebuildRequest(id:Int, since:Int, missing:Map<Int, UnitReads>):Null<GenericSpecializationRequest> {
+	/**
+	 * Whether unit `id` is what it was at `since` although a fact it goes through changed: only the implementations of generic
+	 * specializations did, its own or those of units it reads, whose requests are added to `pending`. A unit is judged from the
+	 * asking caller's revision, not its own: one typed again since is not what that caller read. `seen` holds the units already
+	 * asked about; units that read each other hold together, and one that does not hold fails the whole question.
+	 */
+	function holdsThroughRebuilds(id:Int, since:Int, missing:Map<Int, LostUnit>, seen:Map<Int, Bool>,
+			pending:Array<GenericSpecializationRequest>):Bool {
 		if (aspects[id] != (FactAspect.Unit:Int))
-			return null;
-		var name = names[id];
-		if (!GeneratedNames.isSpecialization(name) || GeneratedNames.inOwnerSpecialization(name))
-			return null;
-		var lost = missing.get(id);
-		if (lost == null ? printChangedAt[id] > since : lost.revision > since)
-			return null;
-		var record = lost ?? unitRecord(id);
-		if (record == null || record.request == null)
-			return null;
-		var origin = record.request.origin;
-		var contract = existing(FactAspect.OwnerBody, origin);
-		if (contract < 0 || printChangedAt[contract] == 0 || printChangedAt[contract] > since)
-			return null;
-		var body = existing(FactAspect.Body, origin), signature = existing(FactAspect.Signature, origin);
-		if (body < 0 || printChangedAt[body] <= since || signature < 0
-			|| !record.reads.contains(body) || !record.reads.contains(signature))
-			return null;
+			return false;
+		if (seen.exists(id))
+			return true;
+		seen.set(id, true);
+		var name = names[id], lost = missing.get(id), record = lost?.record ?? unitRecord(id);
+		if (record == null || (lost?.changedAt ?? printChangedAt[id]) > since)
+			return false;
+		var implementation = -1;
+		if (GeneratedNames.isSpecialization(name)) {
+			// Only a closed request can be typed again without its caller, and only the original signature and body reads, even
+			// after a restart, tell that nothing but the implementation changed.
+			var request = record.request;
+			if (request == null || GeneratedNames.inOwnerSpecialization(name))
+				return false;
+			var contract = existing(FactAspect.OwnerBody, request.origin);
+			if (contract < 0 || printChangedAt[contract] == 0 || printChangedAt[contract] > since)
+				return false;
+			var signature = existing(FactAspect.Signature, request.origin);
+			implementation = existing(FactAspect.Body, request.origin);
+			if (implementation < 0 || signature < 0 || !record.reads.contains(implementation)
+				|| !record.reads.contains(signature))
+				return false;
+			pending.push(request);
+		} else if (lost != null || DeclarationUnit.declared(name) != null)
+			// A declaration is typed again with its module's; a lost unit that is no specialization has nothing to make it again.
+			return false;
 		for (read in record.reads)
-			if (read != body && latestChange(read) > since)
-				return null;
-		return record.request;
+			if (read != implementation && latestChange(read) > since
+				&& !holdsThroughRebuilds(read, since, missing, seen, pending))
+				return false;
+		return true;
 	}
 
 	/** Return the complete demand of a retained caller or null if any changed read requires typing.
 	 * In particular, a direct body read alongside a specialization read still invalidates the caller. */
 	public function rebuildRequests(record:UnitReads, changes:Array<Int>,
-			missing:Map<Int, UnitReads>):Null<Array<GenericSpecializationRequest>> {
-		var asked = record.specializations;
-		if (asked == null)
-			return null;
-		var pending:Array<GenericSpecializationRequest> = [];
-		for (read in changes) {
-			if (!asked.contains(read))
+			missing:Map<Int, LostUnit>):Null<Array<GenericSpecializationRequest>> {
+		var pending:Array<GenericSpecializationRequest> = [], seen:Map<Int, Bool> = [];
+		for (read in changes)
+			if (!holdsThroughRebuilds(read, record.revision, missing, seen, pending))
 				return null;
-			var request = rebuildRequest(read, record.revision, missing);
-			if (request == null)
-				return null;
-			pending.push(request);
-		}
 		return pending;
 	}
 

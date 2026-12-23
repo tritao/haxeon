@@ -16,7 +16,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import portable.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
-import compiler.semantic.DeclarationFacts.UnitReads;
+import compiler.semantic.DeclarationFacts.LostUnit;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.ScannedDependencies.StoredReferences;
 import compiler.types.DeclarationTypes.InferredSignature;
@@ -442,7 +442,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * is left to be typed.
 	 */
 	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>,
-			missing:Map<Int, UnitReads>):Void {
+			missing:Map<Int, LostUnit>):Void {
 		restoredInBuild = [];
 		restoredDeclarationsInBuild = false;
 		var declared = pendingDeclarations;

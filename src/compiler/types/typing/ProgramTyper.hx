@@ -3035,11 +3035,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			};
 		// An abstract's constructor is typed as each construction inlines it: as a function that returns the representation
 		// `this` is assigned (`AbstractConstructorNormalizer`).
-		if (isConstructor) {
-			var normalized = AbstractConstructorNormalizer.normalize(fn, abstractDecl.underlying);
-			requiredTypes().alias(normalized, fn);
-			fn = normalized;
-		}
+		if (isConstructor)
+			fn = session.constructorFunction(fn, abstractDecl.underlying);
 		return signatureOnly(key, () -> typeAbstractBodyUnspecialized(abstractDecl, fn, key, inference));
 	}
 
@@ -3073,7 +3070,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		// A constructor is typed as each construction types it (`ConstructionCalls.typeAbstractConstruction`).
 		var isConstructor = fn.name == "new",
-			body = isConstructor ? AbstractConstructorNormalizer.normalize(fn, abstractDecl.underlying) : fn;
+			body = isConstructor ? session.constructorFunction(fn, abstractDecl.underlying) : fn;
 		function reword(error:CompileError):CompileError
 			return isConstructor ? AbstractConstructorNormalizer.constructorError(error, key) : error;
 		// A member of a non-generic abstract has one body, which every call specializes to: it is typed once, as that body.

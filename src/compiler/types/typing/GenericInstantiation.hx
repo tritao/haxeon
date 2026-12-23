@@ -432,9 +432,9 @@ class GenericInstantiation {
 
 	/**
 	 * The declaration `request` specializes, resolved from the current declarations without a caller: its origin's method, with
-	 * each iteration parameter standing for the collection its substitutions name (`iterationArgument`). Null where replay is
-	 * not supported yet: a module function, a constructor, an abstract's member (whose signature its caller normalizes), or a
-	 * method the origin no longer names as `request` does. Records no read on the unit being typed.
+	 * each iteration parameter standing for the collection its substitutions name (`iterationArgument`), an abstract's constructor
+	 * as its constructions call it. Null where replay is not supported yet: a module function, a class's constructor, or a method
+	 * the origin no longer names as `request` does. Records no read on the unit being typed.
 	 */
 	function requestedDeclaration(request:GenericSpecializationRequest):Null<AstFunction> {
 		var owner = request.owner;
@@ -442,10 +442,19 @@ class GenericInstantiation {
 			return null;
 		// The original lookup belongs to the caller. A retained caller already validated it.
 		var info = session.env.methodInfo.get(request.origin);
-		if (info == null || info.isConstructor || info.owner != owner || info.signature.name != request.functionName
-			|| session.declarations.abstracts.loadedEntries().exists(owner))
+		if (info == null || info.owner != owner || info.signature.name != request.functionName)
 			return null;
-		var fn = info.signature, arguments = fn.arguments;
+		var fn = info.signature, abstractDecl = session.declarations.abstracts.loadedEntries().get(owner);
+		if (abstractDecl != null) {
+			// The signature table's member has the abstract's type parameters among its own, as its calls take it.
+			fn = session.signatures.entry(request.origin);
+			if (fn == null)
+				return null;
+			if (info.isConstructor)
+				fn = session.constructorFunction(fn, abstractDecl.underlying);
+		} else if (info.isConstructor)
+			return null;
+		var arguments = fn.arguments;
 		for (parameter in request.substitutions.keys())
 			if (StringTools.startsWith(parameter, ITERATION_ARGUMENT)) {
 				var index = Std.parseInt(parameter.substr(ITERATION_ARGUMENT.length));
