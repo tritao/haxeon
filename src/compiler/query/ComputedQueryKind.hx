@@ -381,17 +381,18 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var identity = keyIdentity;
 		if (identity == null)
 			throw new compiler.core.InternalError("query kind " + kindName + " is not persisted");
+		final resolvedIdentity = identity;
 		var form = input.int(), count = input.int();
 		if (form < QueryStoreFormat.KEYS_DENSE || form > QueryStoreFormat.KEYS_CHANGED || count < 0
 			|| count > QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid slot count in query store");
 		if (form == QueryStoreFormat.KEYS_CHANGED)
 			loadedSlotOf = StoredKeys.readChanges(input, loadedSlotOf, count, () -> {
-				var key = identity.read(input);
+				var key = resolvedIdentity.read(input);
 				key < 0 ? -1 : rawSlotFor(key);
 			});
 		else
-			loadAllKeys(input, identity, count, form == QueryStoreFormat.KEYS_DENSE);
+			loadAllKeys(input, resolvedIdentity, count, form == QueryStoreFormat.KEYS_DENSE);
 		loadedMemosAt = input.tell();
 	}
 
