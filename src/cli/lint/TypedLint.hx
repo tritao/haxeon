@@ -1,12 +1,21 @@
 package cli.lint;
 
+import build.BuildEnvironment;
+import build.BuildEnvironment.BuildProfile;
+import build.Target;
+import build.TargetLayout;
+import build.WorkspaceManifest;
+import build.generator.GeneratorBuild;
 import cli.live.LiveEntryPoints;
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
+import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.core.Source.SourceSpan;
+import compiler.driver.CompilerServerProtocol;
+import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import compiler.modules.ModulePath;
@@ -14,7 +23,6 @@ import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
 import compiler.service.SourceEdits;
-import compiler.driver.CompilerServerProtocol.LintedFile;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
@@ -25,6 +33,12 @@ import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
 import editor.lsp.ProjectWorkspace.HaxeProjectConfiguration;
 import haxe.io.Path;
+import project.CompilerInputs;
+import project.ProjectDiscovery;
+import project.ResolvedPackage;
+import project.ResolvedProject;
+import project.ShaderInputs;
+import sys.FileSystem;
 import sys.io.File;
 
 /** One thing a typed rule reports: where, and what it says there. */
@@ -127,6 +141,9 @@ class TypedLint {
 
 	var quiet = false;
 
+	/** True when `findWorkspace` drives `Compiler` instances directly so spans map straight via `physicalPath`. */
+	var workspaceDirect = false;
+
 	/** For `missing-import`: each unresolved name of a linted file, by the file's absolute path, with the imports that would bring it in. */
 	final missingImports:Map<String, Array<{span:SourceSpan, candidates:Array<String>}>> = [];
 
@@ -199,6 +216,262 @@ class TypedLint {
 		if (rule == "missing-import")
 			failed = lint.errorLines.length > 0;
 		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/**
+	 * Runs a read-only typed lint rule (`CompilerServerProtocol.LINT_RULES`) across every project declared in
+	 * `workspaceFile`, printing findings sorted by file and line, and returns 1 when any finding or typing error occurred.
+	 */
+	public static function runWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
+			stdlib:String = "stdlib", ?policyFile:String):Int {
+		var report = findWorkspace(rule, workspaceFile, filterPaths, base, stdlib, policyFile);
+		for (line in report.lines)
+			Sys.println(line);
+		return report.lines.length > 0 || report.failed ? 1 : 0;
+	}
+
+	/**
+	 * Runs a read-only typed lint rule across a workspace's resolved project graph. Each non-excluded `.hx` source file
+	 * (respecting `[lint].exclude` from `policyFile` / `workspaceFile` and optional `filterPaths`) is assigned to a single
+	 * owning project (preferring its root package, otherwise the smallest project whose transitive dependencies include it),
+	 * and each project with owned files is analyzed once with full transitive dependencies, package scoping, generated sources,
+	 * and FFI declarations.
+	 */
+	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
+			stdlib:String = "stdlib", ?policyFile:String):TypedLintReport {
+		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0)
+			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.join(", ")})');
+		var lint = new TypedLint(rule, stdlib);
+		lint.workspaceDirect = true;
+		var workspace = WorkspaceManifest.load(workspaceFile),
+			resolvedPolicy = policyFile ?? workspaceFile,
+			lintSection = NoCompatLint.readLintSection(resolvedPolicy);
+		if (lintSection == null && resolvedPolicy != workspaceFile)
+			lintSection = NoCompatLint.readLintSection(workspaceFile);
+		var excludedNames:Map<String, Bool> = [],
+			excludedPaths:Array<String> = [];
+		for (name in NoCompatLint.DEFAULT_EXCLUDED_DIRS)
+			excludedNames.set(name, true);
+		var normalizedBuildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
+		if (normalizedBuildRoot != "")
+			excludedPaths.push(normalizedBuildRoot);
+		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root));
+		if (lintSection != null) {
+			var extraExcludes = NoCompatLint.readOptionalStringArray(lintSection, "exclude", resolvedPolicy);
+			if (extraExcludes != null)
+				for (entry in extraExcludes) {
+					var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+					if (trimmed == "")
+						continue;
+					if (trimmed.indexOf("/") >= 0)
+						excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([normalizedRoot,
+							trimmed]))));
+					else
+						excludedNames.set(trimmed, true);
+				}
+		}
+		var normalizedFilters = [
+			for (raw in filterPaths)
+				Path.removeTrailingSlashes(Path.normalize(Path.isAbsolute(raw) ? raw : Path.join([base, raw])))
+		];
+		function matchesFilters(path:String):Bool {
+			if (normalizedFilters.length == 0)
+				return true;
+			var normalized = Path.removeTrailingSlashes(Path.normalize(path));
+			for (filter in normalizedFilters)
+				if (normalized == filter || StringTools.startsWith(normalized, filter + "/"))
+					return true;
+			return false;
+		}
+		var members:Array<{
+			name:String,
+			project:ResolvedProject,
+			target:Target,
+			layout:TargetLayout,
+			sources:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>
+		}> = [];
+		var ownerByFile:Map<String, {index:Int, isEntry:Bool, isRoot:Bool, depCount:Int, pkg:ResolvedPackage}> = [];
+		for (member in workspace.projects) {
+			var project = ProjectDiscovery.resolve(member.manifestPath, null, false, null, false),
+				target = Target.parse(project.manifest.target),
+				layout = new TargetLayout(new BuildEnvironment(project.root, project.buildDirectory,
+					BuildProfile.Debug, target)),
+				depCount = project.packages.packages.length,
+				entryModule = project.manifest.entry,
+				memberIndex = members.length,
+				candidates:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}> = [];
+			function consider(pkg:ResolvedPackage, isRoot:Bool):Void {
+				for (src in pkg.sources) {
+					if (!StringTools.endsWith(src, ".hx"))
+						continue;
+					var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
+					if (NoCompatLint.isExcludedPath(abs, normalizedRoot, excludedNames, excludedPaths))
+						continue;
+					if (!matchesFilters(abs))
+						continue;
+					var isEntry = false;
+					var currentEntry = entryModule;
+					if (isRoot && currentEntry != null) {
+						var base = Path.withoutExtension(Path.withoutDirectory(abs));
+						var entryLeaf = compiler.core.QualifiedName.last(currentEntry);
+						if (base == entryLeaf)
+							isEntry = projectFileInfo(abs, pkg, true).module == currentEntry;
+					}
+					candidates.push({path: abs, pkg: pkg, isRoot: isRoot});
+					var existing = ownerByFile.get(abs);
+					if (existing == null
+						|| (isEntry && !existing.isEntry)
+						|| (isEntry == existing.isEntry && isRoot && !existing.isRoot)
+						|| (isEntry == existing.isEntry && isRoot == existing.isRoot && depCount < existing.depCount))
+						ownerByFile.set(abs,
+							{index: memberIndex, isEntry: isEntry, isRoot: isRoot, depCount: depCount, pkg: pkg});
+				}
+			}
+			consider(project.rootPackage, true);
+			for (pkg in project.packages.packages)
+				consider(pkg, false);
+			members.push({
+				name: member.name,
+				project: project,
+				target: target,
+				layout: layout,
+				sources: candidates
+			});
+		}
+		var ownedByMember:Array<Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>> = [for (_ in members)[]];
+		var allLintedPaths:Array<String> = [];
+		for (abs => owner in ownerByFile) {
+			ownedByMember[owner.index].push({path: abs, pkg: owner.pkg, isRoot: owner.isRoot});
+			lint.linted.set(abs, true);
+			allLintedPaths.push(abs);
+		}
+		allLintedPaths.sort(Reflect.compare);
+		var failed = false;
+		for (memberIndex in 0...members.length) {
+			var owned = ownedByMember[memberIndex];
+			if (owned.length == 0)
+				continue;
+			owned.sort((left, right) -> Reflect.compare(left.path, right.path));
+			var entry = members[memberIndex],
+				project = entry.project,
+				layout = entry.layout,
+				target = entry.target,
+				inputs = CompilerInputs.of(project, layout);
+			if (inputs.generatedSources.length > 0)
+				GeneratorBuild.materialize(project, layout);
+			var interfaces:Map<String, String> = [],
+				projections:Map<String, String> = [],
+				extraRoots:Array<String> = [];
+			for (path in inputs.ffiInterfaces)
+				interfaces.set(path, File.getContent(path));
+			for (path in inputs.ffiProjections)
+				projections.set(path, File.getContent(path));
+			for (ffi in inputs.generatedFfi) {
+				if (!FileSystem.exists(ffi.interfacePath))
+					continue;
+				interfaces.set(ffi.interfacePath, File.getContent(ffi.interfacePath));
+				var projRoot = ffi.projectionRoot;
+				if (projRoot != null && FileSystem.exists(projRoot) && extraRoots.indexOf(projRoot) < 0)
+					extraRoots.push(projRoot);
+			}
+			for (gen in inputs.generatedSources)
+				if (FileSystem.exists(gen.outputPath) && extraRoots.indexOf(gen.sourceRoot) < 0)
+					extraRoots.push(gen.sourceRoot);
+			var generatedShaders = ShaderInputs.output(project.buildDirectory, target);
+			if (ShaderInputs.roots(project).length > 0 && FileSystem.exists(ShaderInputs.sources(generatedShaders))
+				&& extraRoots.indexOf(generatedShaders) < 0)
+				extraRoots.push(generatedShaders);
+			var interfacePaths = [for (p in interfaces.keys()) p],
+				projectionPaths = [for (p in projections.keys()) p];
+			interfacePaths.sort(Reflect.compare);
+			projectionPaths.sort(Reflect.compare);
+			var ffiConfig =
+				new compiler.ffi.FfiRegistry.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder.dependenciesFirst([
+					for (p in interfacePaths)
+						{path: p, text: interfaces.get(p) ?? ""}
+				]),
+				[for (p in projectionPaths) {path: p, text: projections.get(p) ?? ""}]);
+			var defines = inputs.defines.concat(BackendTargets.defines(inputs.target)),
+				compiler = new Compiler(stdlib, null, ffiConfig);
+			compiler.configure(entry.name, entry.name, defines);
+			compiler.options = compiler.options.withNullSafety(inputs.nullSafety)
+				.withSourcePackages(inputs.sourcePackages)
+				.withWarnings(inputs.warnings([]))
+				.withEscapingClosures(inputs.escapingClosures)
+				.withCompatHaxe(inputs.compatHaxe);
+			var depSet:Map<String, Bool> = [for (r in inputs.dependencyRoots) r => true];
+			for (root in inputs.roots)
+				if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+					compiler.addSourceRoot(root, depSet.exists(root));
+			for (root in extraRoots)
+				if (FileSystem.exists(root) && FileSystem.isDirectory(root))
+					compiler.addSourceRoot(root);
+			for (pkgRoot in inputs.packageRoots)
+				if (FileSystem.exists(pkgRoot.path) && FileSystem.isDirectory(pkgRoot.path))
+					compiler.addPackageSourceRoot(pkgRoot.packageName, pkgRoot.path, true);
+			var roots:Array<String> = [];
+			for (item in owned) {
+				var info = projectFileInfo(item.path, item.pkg, item.isRoot);
+				compiler.update(info.relPath, info.source, info.module, item.path, !item.isRoot);
+				if (roots.indexOf(info.module) < 0)
+					roots.push(info.module);
+			}
+			if (roots.length == 0)
+				continue;
+			try {
+				lint.collect(lint.findings(compiler.analyze(roots[0], null, {
+					requireEntry: false,
+					roots: roots,
+					repairsSyntax: true,
+					indexSemantics: false
+				})));
+			} catch (failure:TypingFailure) {
+				lint.collectFailed(failure);
+				lint.reportErrors(failure);
+				failed = true;
+			} catch (error:CompileError) {
+				lint.reportErrors(error);
+				failed = true;
+			}
+		}
+		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
+		return {lines: lint.lines(files), failed: failed};
+	}
+
+	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
+	static function projectFileInfo(absPath:String, pkg:ResolvedPackage,
+			isRoot:Bool):{
+				relPath:String,
+				source:String,
+				module:String
+			} {
+		var normalized = Path.normalize(absPath),
+			source = File.getContent(normalized),
+			bestRoot:Null<String> = null,
+			bestRel:Null<String> = null;
+		for (sourceRoot in pkg.sourceRoots) {
+			var normRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(sourceRoot)
+				? FileSystem.fullPath(sourceRoot) : sourceRoot));
+			if (StringTools.startsWith(normalized, normRoot + "/"))
+				if (bestRoot == null || normRoot.length > bestRoot.length) {
+					bestRoot = normRoot;
+					bestRel = normalized.substr(normRoot.length + 1);
+				}
+		}
+		var relPath = bestRel ?? Path.withoutDirectory(normalized),
+			relative = ModulePath.fromFile(relPath);
+		if (bestRoot == null || isRoot)
+			return {relPath: relPath, source: source, module: relative};
+		for (unscoped in pkg.unscopedSourceRoots)
+			if (Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(unscoped)
+				? FileSystem.fullPath(unscoped) : unscoped)) == bestRoot)
+				return {relPath: relPath, source: source, module: relative};
+		var prefix = pkg.manifest.rootPackage != null ? pkg.manifest.rootPackage
+			: (pkg.manifest.scopeSourceRoots ? pkg.name : null);
+		if (prefix == null)
+			return {relPath: relPath, source: source, module: relative};
+		var declared = ModulePath.declaredPackage(source);
+		return {relPath: relPath, source: source, module: ModulePath.inPackageRoot(relative, prefix, declared)};
 	}
 
 	/**
@@ -384,7 +657,7 @@ class TypedLint {
 
 	/** The normalized absolute disk path of a span's file, the key of `linted` and `found`. */
 	function diskPathOf(file:SourceFile):String
-		return session != null ? absolute(file.physicalPath) : normalizedDiskPath(file.path);
+		return session != null || workspaceDirect ? absolute(file.physicalPath) : normalizedDiskPath(file.path);
 
 	/** Maps a compiler span file path back to the normalized absolute disk path used as keys in `linted` and `found`. */
 	function normalizedDiskPath(compilerPath:String):String {
@@ -661,7 +934,8 @@ class TypedLint {
 			}
 			var span = diagnostic.span,
 				location = span.file.lineColumnAt(span.start),
-				place = session != null ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
+				place = session != null
+					|| workspaceDirect ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
 				line = '$place:${location.line}:${location.column}: ${diagnostic.code}: ${diagnostic.message}';
 			if (reportedErrors.exists(line))
 				continue;

@@ -25,7 +25,7 @@ import sys.io.File;
  */
 class NoCompatLint {
 	static final DEFAULT_FORBID_COMPAT = ["haxe"];
-	static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
+	public static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
 
 	/** Checks the workspace at `workspacePath`, prints each finding, and returns 1 if any. */
 	public static function run(workspacePath:String, ?policyPath:String):Int {
@@ -129,7 +129,7 @@ class NoCompatLint {
 		return result;
 	}
 
-	static function isExcludedPath(path:String, root:String, excludedNames:Map<String, Bool>,
+	public static function isExcludedPath(path:String, root:String, excludedNames:Map<String, Bool>,
 			excludedPaths:Array<String>):Bool {
 		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
 		for (excluded in excludedPaths)

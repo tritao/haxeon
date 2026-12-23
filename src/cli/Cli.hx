@@ -81,7 +81,12 @@ class Cli {
 						(rule, files,
 						fix) -> (server && !fix ? CliDocAndFormatCommands.lintInCheckServer(rule, files) : null)
 						?? runCompilerRole("lint", "cli.lint.LintMain",
-						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)));
+						['--stdlib=$stdlib'].concat(fix ? ["--fix"] : []).concat([rule]).concat(files)),
+						(rule, workspaceFile, filterPaths,
+						policyFile) -> runCompilerRole("lint", "cli.lint.LintMain",
+						['--stdlib=$stdlib', '--workspace=$workspaceFile']
+						.concat(policyFile == null ? [] : ['--layering=$policyFile'])
+						.concat([rule]).concat(filterPaths)));
 				case "build": CliBuildCommands.build(arguments, Build);
 				case "check": CliBuildCommands.build(arguments, Check);
 				case "doc": CliBuildCommands.build(arguments, Doc);

@@ -86,6 +86,8 @@ class LintCommand {
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
 
+	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES;
+
 	/** Typed rules in check order (report mode). */
 	static final TYPED_RULES_ORDER = [
 		"unbound-local",
@@ -111,10 +113,12 @@ class LintCommand {
 	/**
 	 * Lints the files `arguments` names. `typedRules` runs a typed rule on the expanded files and returns its status: the
 	 * command line runs them in a program that links the compiler (its `lint` role, or the `LintMain` tool), a test in its own
-	 * process.
+	 * process. `workspaceTypedRules` runs a read-only typed rule across a workspace manifest (`--workspace FILE`).
 	 */
 	public static function run(arguments:Array<String>, ?standardLibrary:String,
-			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int):Int {
+			?typedRules:(rule:String, files:Array<String>, fix:Bool) -> Int,
+			?workspaceTypedRules:(rule:String, workspaceFile:String, filterPaths:Array<String>,
+		policyFile:Null<String>) -> Int):Int {
 		var fix = false,
 			all = false,
 			hasOnly = false,
@@ -186,36 +190,73 @@ class LintCommand {
 		}
 		if (all && hasOnly)
 			throw new UsageError('Cannot combine "--all" with "--only"');
-		if (hasWorkspaceRule) {
-			var hasFileRule = false;
-			for (_ in onlyRules.keys()) {
-				hasFileRule = true;
-				break;
-			}
-			if (hasFileRule || hasExclude)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
+		if (workspace != null || hasWorkspaceRule) {
+			if (workspace == null)
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
 			if (fix)
 				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
-			var workspaceFile = workspace;
-			if (workspaceFile == null || paths.length != 0 || manifests.length != 0 || pinWire != null)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
-			var policyFile = policy ?? workspaceFile,
-				findings:Array<String> = [];
-			if (workspaceRules.exists("layering"))
-				for (finding in LayeringLint.check(workspaceFile, policyFile))
-					findings.push(finding);
-			else if (workspaceRules.exists("split-packages"))
-				for (finding in LayeringLint.checkSplitPackagesOnly(workspaceFile, policyFile))
-					findings.push(finding);
-			if (workspaceRules.exists("no-compat"))
-				for (finding in NoCompatLint.check(workspaceFile, policyFile))
-					findings.push(finding);
-			for (finding in findings)
-				Sys.println(finding);
-			return findings.length > 0 ? 1 : 0;
+			if (manifests.length != 0 || pinWire != null)
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
+			var selectedTyped:Array<String> = [], unsupported:Array<String> = [];
+			if (hasOnly) {
+				var filteredOnly:Map<String, Bool> = [];
+				for (rule in onlyRules.keys())
+					if (!excludedRules.exists(rule))
+						filteredOnly.set(rule, true);
+				for (rule in TYPED_RULES_ORDER)
+					if (filteredOnly.exists(rule)) {
+						if (WORKSPACE_TYPED_RULES.indexOf(rule) >= 0)
+							selectedTyped.push(rule);
+						else
+							unsupported.push(rule);
+					}
+				for (rule in filteredOnly.keys())
+					if (TYPED_RULES_ORDER.indexOf(rule) < 0)
+						unsupported.push(rule);
+			}
+			if (all)
+				throw new UsageError('Option "--all" is not supported with "--workspace" (use workspace rules or typed rules: ${WORKSPACE_TYPED_RULES.join(", ")})');
+			if (!hasWorkspaceRule && selectedTyped.length == 0 && unsupported.length == 0)
+				throw new UsageError('Options "--workspace" and "--layering" require workspace rules (layering, split-packages, no-compat) or typed rules (${WORKSPACE_TYPED_RULES.join(", ")})');
+			if (hasWorkspaceRule && selectedTyped.length == 0) {
+				if (unsupported.length > 0 || hasExclude || paths.length != 0)
+					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
+			} else {
+				if (unsupported.length > 0) {
+					unsupported.sort(Reflect.compare);
+					throw new UsageError('Option "--workspace" does not support rule(s): ${unsupported.join(", ")} (supported: ${WORKSPACE_RULES.concat(WORKSPACE_TYPED_RULES).join(", ")})');
+				}
+				if (hasWorkspaceRule && paths.length != 0)
+					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat) do not accept path filters");
+			}
+			var workspaceFile = workspace, policyFile = policy ?? workspaceFile, exitStatus = 0;
+			if (hasWorkspaceRule) {
+				var findings:Array<String> = [];
+				if (workspaceRules.exists("layering"))
+					for (finding in LayeringLint.check(workspaceFile, policyFile))
+						findings.push(finding);
+				else if (workspaceRules.exists("split-packages"))
+					for (finding in LayeringLint.checkSplitPackagesOnly(workspaceFile, policyFile))
+						findings.push(finding);
+				if (workspaceRules.exists("no-compat"))
+					for (finding in NoCompatLint.check(workspaceFile, policyFile))
+						findings.push(finding);
+				for (finding in findings)
+					Sys.println(finding);
+				if (findings.length > 0)
+					exitStatus = 1;
+			}
+			if (selectedTyped.length > 0) {
+				if (workspaceTypedRules == null)
+					throw new InternalError('Typed workspace lint rules need the typed lint tool');
+				for (rule in selectedTyped)
+					if (workspaceTypedRules(rule, workspaceFile, paths, policy) != 0)
+						exitStatus = 1;
+			}
+			return exitStatus;
 		}
-		if (workspace != null || policy != null)
-			throw new UsageError('Options "--workspace" and "--layering" belong to workspace rules (layering, split-packages, no-compat)');
+		if (policy != null)
+			throw new UsageError('Option "--layering" requires "--workspace FILE"');
 		if (paths.length == 0)
 			throw new UsageError("haxeon lint requires at least one file");
 		if (pinWire != null) {

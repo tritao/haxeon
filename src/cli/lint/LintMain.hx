@@ -9,22 +9,47 @@ class LintMain {
 	static function main():Void
 		Sys.exit(run(Sys.args()));
 
-	/** `haxeon lint` names its SDK's standard library first, then whether to fix: `--stdlib=PATH [--fix] RULE FILE...`. */
+	/**
+	 * `haxeon lint` names its SDK's standard library first, then whether to fix or run over a workspace:
+	 * `[--stdlib=PATH] [--fix] [--workspace=FILE [--layering=FILE]] RULE [FILE...]`.
+	 */
 	public static function run(arguments:Array<String>):Int {
-		var stdlib = "stdlib";
+		var stdlib = "stdlib",
+			fix = false,
+			workspace:Null<String> = null,
+			policy:Null<String> = null,
+			rest:Array<String> = [];
 		arguments = arguments.copy();
-		if (arguments.length > 0 && StringTools.startsWith(arguments[0], "--stdlib=")) {
-			var first = arguments.shift();
-			if (first != null)
-				stdlib = first.substr("--stdlib=".length);
+		while (arguments.length > 0 && StringTools.startsWith(arguments[0], "--")) {
+			var flag = arguments.shift();
+			if (flag == null)
+				break;
+			if (StringTools.startsWith(flag, "--stdlib="))
+				stdlib = flag.substr("--stdlib=".length);
+			else if (flag == "--fix")
+				fix = true;
+			else if (StringTools.startsWith(flag, "--workspace="))
+				workspace = flag.substr("--workspace=".length);
+			else if (StringTools.startsWith(flag, "--layering="))
+				policy = flag.substr("--layering=".length);
+			else {
+				rest.push(flag);
+				break;
+			}
 		}
-		var fix = arguments.length > 0 && arguments[0] == "--fix";
-		if (fix)
-			arguments.shift();
-		if (arguments.length == 0) {
-			Sys.stderr().writeString("Usage: haxeon lint [--stdlib=PATH] [--fix] RULE FILE...\n");
+		rest = rest.concat(arguments);
+		if (rest.length == 0) {
+			Sys.stderr()
+				.writeString("Usage: haxeon lint [--stdlib=PATH] [--fix] [--workspace=FILE [--layering=FILE]] RULE [FILE...]\n");
 			return 1;
 		}
-		return TypedLint.run(arguments[0], arguments.slice(1), Sys.getCwd(), stdlib, fix);
+		if (workspace != null) {
+			if (fix) {
+				Sys.stderr().writeString("haxeon lint: workspace lint rules have no fix\n");
+				return 1;
+			}
+			return TypedLint.runWorkspace(rest[0], workspace, rest.slice(1), Sys.getCwd(), stdlib, policy);
+		}
+		return TypedLint.run(rest[0], rest.slice(1), Sys.getCwd(), stdlib, fix);
 	}
 }

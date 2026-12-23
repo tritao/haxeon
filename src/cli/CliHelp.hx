@@ -289,6 +289,7 @@ class CliHelp {
 					details: [
 						"Usage: haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--no-server] [--manifest FILE]... FILE...",
 						"       haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]",
+						"       haxeon lint --only TYPED_RULE[,...] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]",
 						"",
 						"  --fix                        Apply safe automatic fixes for active fixable rules (syntax rules and",
 						"                               missing-import); report-only rules still report remaining findings",

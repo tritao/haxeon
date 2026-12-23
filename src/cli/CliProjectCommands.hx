@@ -426,9 +426,10 @@ class CliProjectCommands {
 		if (selected.length == 0)
 			throw new InternalError("No workspace projects selected");
 		var checkOnly = subcommand == "check",
+			generateTestEntry = checkOnly || subcommand == "test",
 			started = Sys.time() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected,
-				manifest -> Cli.discoverProject(manifest, null, !checkOnly),
+				manifest -> resolveWorkspaceMember(manifest, checkOnly, generateTestEntry),
 				Cli.haxeonHome(), [], checkOnly, warningsAsErrors),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
@@ -501,6 +502,24 @@ class CliProjectCommands {
 			Sys.print(lowered.plan.toDebugString());
 		Sys.println('Planned in ${Std.int(elapsed)} ms');
 		return 0;
+	}
+
+	/**
+	 * Resolves a workspace member manifest, synthesizing a `TestEntry` harness for entry-less discovery test projects
+	 * (projects declaring `@:test` functions without an explicit `entry`) when checking or testing the workspace.
+	 */
+	static function resolveWorkspaceMember(manifest:String, checkOnly:Bool,
+			generateTestEntry:Bool):ResolvedProject {
+		var resolved = Cli.discoverProject(manifest, null, !checkOnly);
+		if (generateTestEntry && resolved.manifest.entry == null) {
+			var target = Target.parse(resolved.manifest.target),
+				root = TestEntry.writeIfAny(resolved, Path.join([resolved.buildDirectory, "test-entry"]), [],
+					target, "");
+			if (root != null)
+				resolved = ProjectDiscovery.resolve(manifest, target, false,
+					resolved.manifest.withGeneratedEntry(TestEntry.MODULE, root), !checkOnly);
+		}
+		return resolved;
 	}
 
 	static function parsePackageOptions(arguments:Array<String>, allowLocked:Bool, command:String):PackageOptions {

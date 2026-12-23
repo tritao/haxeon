@@ -41,23 +41,48 @@ class TestEntry {
 	 */
 	public static function write(project:ResolvedProject, directory:String, defines:Array<String>, target:Target,
 			wasmFilter:String):String {
-		var tests = discover(project.rootPackage.sources,
-			BackendTargets.defines(target.isWasm() ? target.toString() : "hl").concat(project.manifest.defines)
-			.concat(defines));
+		var tests = discoverFor(project, defines, target);
 		if (tests.length == 0)
 			throw new UsageError('${project.manifestPath} names no entry and its sources mark no function @:test: add tests, or an entry that runs them');
+		return writeDiscovered(project, directory, tests, target, wasmFilter);
+	}
+
+	/**
+	 * Like `write`, for callers that tolerate entry-less non-test packages (such as `haxeon workspace check`): returns null
+	 * instead of throwing when no `@:test` function is discovered.
+	 */
+	public static function writeIfAny(project:ResolvedProject, directory:String, defines:Array<String>, target:Target,
+			wasmFilter:String):Null<String> {
+		var tests = discoverFor(project, defines, target);
+		if (tests.length == 0)
+			return null;
+		return writeDiscovered(project, directory, tests, target, wasmFilter);
+	}
+
+	static function discoverFor(project:ResolvedProject, defines:Array<String>, target:Target):Array<DiscoveredTest>
+		return discover(project.rootPackage.sources,
+			BackendTargets.defines(target.isWasm() ? target.toString() : "hl").concat(project.manifest.defines)
+			.concat(defines));
+
+	static function writeDiscovered(project:ResolvedProject, directory:String, tests:Array<DiscoveredTest>,
+			target:Target, wasmFilter:String):String {
 		// A source root holding the build directory would claim the entry as one of its own modules, under another name.
 		var built = Path.addTrailingSlash(Path.normalize(FileSystem.absolutePath(project.buildDirectory)));
 		for (root in project.rootPackage.sourceRoots)
 			if (StringTools.startsWith(built, Path.addTrailingSlash(Path.normalize(FileSystem.absolutePath(root)))))
 				throw new UsageError('${project.manifestPath}: source root $root holds the build directory; keep the tests\' sources in a directory of their own, such as src');
+		var entryPath = Path.join([directory, MODULE + ".hx"]),
+			content = target.isWasm() ? wasmSource(tests, wasmFilter) : source(tests);
 		if (FileSystem.exists(directory))
-			for (entry in FileSystem.readDirectory(directory))
-				if (!FileSystem.isDirectory(Path.join([directory, entry])))
-					FileSystem.deleteFile(Path.join([directory, entry]));
-		FileSystem.createDirectory(directory);
-		File.saveContent(Path.join([directory, MODULE + ".hx"]), target.isWasm() ? wasmSource(tests,
-			wasmFilter) : source(tests));
+			for (entry in FileSystem.readDirectory(directory)) {
+				var full = Path.join([directory, entry]);
+				if (!FileSystem.isDirectory(full) && entry != MODULE + ".hx")
+					FileSystem.deleteFile(full);
+			}
+				else
+				FileSystem.createDirectory(directory);
+		if (!FileSystem.exists(entryPath) || File.getContent(entryPath) != content)
+			File.saveContent(entryPath, content);
 		return directory;
 	}
 
