@@ -90,7 +90,7 @@ class Exception {
 		var named = namedStack;
 		if (named != null)
 			return named;
-		var stack = fromThrow ? haxe.CallStack.thrownStack(stackFrames) : haxe.CallStack.constructorStack(stackFrames);
+		var stack = haxe.CallStack.ofTrace(stackTrace);
 		namedStack = stack;
 		return stack;
 	}

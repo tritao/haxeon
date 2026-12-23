@@ -1,11 +1,7 @@
 package haxe;
 
 import std.StackTrace;
-
-/**
-	A stack taken, named later on HashLink or named already on Wasm: shared with `std.StackTrace`.
-**/
-typedef StackFrames = std.StackTrace.StackFrames;
+import std.StackTrace.StackFrame;
 
 /** One portable call-stack entry. */
 enum StackItem {
@@ -26,7 +22,7 @@ enum StackItem {
 }
 
 /**
-	A call-stack snapshot, innermost frame first, as on Haxe's HashLink target: each frame is a
+	A call-stack snapshot, innermost frame first, as on Haxe's HashLink target: a `std.StackTrace` whose frames are each a
 	`FilePos(Method(className, method), file, line)`, or a `Module(symbol)` for a frame whose symbol does not name a method.
 	As in Haxe, it is an abstract over its items: `stack[i]`, `stack.length`, and an `Array<StackItem>` where a stack is
 	expected.
@@ -45,44 +41,25 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		the inliner splices only straight-line bodies, and inlined, the caller's frame would read this file's position.
 	**/
 	public static function callStack():Array<StackItem> {
-		var symbols = StackTrace.nativeCallStack();
-		return [for (index in 1...symbols.length - StackTrace.ENTRY_FRAMES) frame(symbols[index])];
+		var trace = StackTrace.callStack();
+		return [for (index in 1...trace.length) itemOf(trace[index])];
 	}
 
-	/**
-		The frames calling an exception's constructor, as Haxe's HL std records for `new Exception(...)`, from the frames
-		`Exception`'s constructor took (`takeFrames`).
-	**/
-	@:noCompletion public static function constructorStack(taken:StackFrames):CallStack {
-		// Haxe leaves out the constructors of the exception's subclasses too (each `super` call shifts the stack): the
-		// constructors run directly after `Exception`'s.
-		var symbols = StackTrace.stackFrameSymbols(taken),
-			start = symbols.length;
-		for (index in 0...symbols.length)
-			if (symbols[index] == "std.Exception.new" || StringTools.startsWith(symbols[index], "std.Exception.new(")) {
-				start = index + 1;
-				break;
-			}
-		while (start < symbols.length - StackTrace.ENTRY_FRAMES && isConstructor(symbols[start]))
-			start++;
-		return frames(symbols, start);
-	}
+	/** `trace` as Haxe has a stack. */
+	@:noCompletion public static function ofTrace(trace:StackTrace):CallStack
+		return [for (frame in trace) itemOf(frame)];
 
-	/** Whether `symbol` is a constructor's frame: HashLink's `Class.new(file:line)`, or a Wasm host's `Class.new`. */
-	static function isConstructor(symbol:String):Bool
-		return symbol.indexOf(".new(") > 0 || StringTools.endsWith(symbol, ".new");
+	static function itemOf(frame:StackFrame):StackItem {
+		var method = frame.method, file = frame.file, line = frame.line;
+		if (method == null)
+			return Module(frame.symbol ?? "");
+		var item = Method(frame.className, method);
+		return file == null || line == null ? item : FilePos(item, file, line, frame.column);
+	}
 
 	/** The frames of the last exception thrown, from the throw outwards. */
 	public static function exceptionStack(?fullStack:Bool = false):Array<StackItem>
-		return frames(StackTrace.nativeExceptionStack(), 0);
-
-	/** The frames of the last throw, or else the frames now on the stack, taken for an exception to name later. */
-	@:noCompletion public static function takeFrames(fromThrow:Bool):StackFrames
-		return StackTrace.takeFrames(fromThrow);
-
-	/** The frames of a throw, from frames `takeFrames(true)` took. */
-	@:noCompletion public static function thrownStack(taken:StackFrames):CallStack
-		return frames(StackTrace.stackFrameSymbols(taken), 0);
+		return ofTrace(StackTrace.exceptionStack()).asArray();
 
 	/** `\nCalled from <item>` for each item, as Haxe prints a stack. */
 	public static function toString(stack:CallStack):String {
@@ -92,33 +69,6 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 			itemToString(buffer, item);
 		}
 		return buffer.toString();
-	}
-
-	/** The frames `symbols` names from `start` on, without a frame of the program's entry, as Haxe's HL std reads them. */
-	static function frames(symbols:Array<String>, start:Int):Array<StackItem>
-		return [for (index in start...symbols.length - StackTrace.ENTRY_FRAMES) frame(symbols[index])];
-
-	/**
-		A frame symbol as a stack item: HashLink's `Class.method(file:line)`, or a Wasm host's `Class.method`, which has no
-		position.
-	**/
-	static function frame(symbol:String):StackItem {
-		var open = symbol.lastIndexOf("("),
-			colon = symbol.lastIndexOf(":");
-		if (open > 0 && colon > open && StringTools.endsWith(symbol, ")")) {
-			var name = symbol.substring(0, open),
-				file = symbol.substring(open + 1, colon),
-				line = Std.parseInt(symbol.substring(colon + 1, symbol.length - 1)),
-				dot = name.lastIndexOf(".");
-			if (line != null && dot > 0)
-				return FilePos(Method(name.substring(0, dot), name.substring(dot + 1)), file, line);
-		}
-		#if wasm
-		var dot = symbol.lastIndexOf(".");
-		if (dot > 0 && symbol.indexOf("(") < 0)
-			return Method(symbol.substring(0, dot), symbol.substring(dot + 1));
-		#end
-		return Module(symbol);
 	}
 
 	static function itemToString(buffer:StringBuf, item:StackItem):Void {

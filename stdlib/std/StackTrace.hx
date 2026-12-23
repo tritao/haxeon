@@ -270,9 +270,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	static function isCaptureFrame(symbol:String):Bool
 		return switch symbol {
 			case "std.StackTrace.hostFrames", "std.StackTrace.nativeCallStack", "std.StackTrace.nativeExceptionStack",
-				"std.StackTrace.callStackFrames", "std.StackTrace.exceptionStackFrames", "std.StackTrace.takeFrames",
-				"haxe.CallStack.hostFrames", "haxe.CallStack.nativeCallStack", "haxe.CallStack.nativeExceptionStack",
-				"haxe.CallStack.callStackFrames", "haxe.CallStack.exceptionStackFrames", "haxe.CallStack.takeFrames":
+				"std.StackTrace.callStackFrames", "std.StackTrace.exceptionStackFrames", "std.StackTrace.takeFrames":
 				true;
 			default: false;
 		};
