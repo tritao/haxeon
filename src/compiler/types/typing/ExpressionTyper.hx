@@ -281,7 +281,7 @@ class ExpressionTyper {
 			case KAnd | KOr:
 				var isAnd = kind == KAnd;
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
-				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session.isPureCall);
+				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session);
 				var rId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), span);
 				logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
 			default:
@@ -355,8 +355,8 @@ class ExpressionTyper {
 					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTypedId` reads it.
 					var accessId = b.emitIndexIds(arrId, idxId, elem, span),
 						refined = scope.resolveAccessId(b, accessId);
-					return refined == null || TypeRelations.equals(refined, elem) ? accessId : b.emitCastId(accessId,
-						refined, span);
+					return refined == null || TypeRelations.equals(refined, elem) ? accessId
+						: FlowAnalysis.refinedId(b, accessId, refined, span);
 				}
 				return typeIndexOnTypedId(arrId, idxId, body, offsetExprId, span, scope);
 			case TMap(key, value):
@@ -451,8 +451,8 @@ class ExpressionTyper {
 		var condId = ConversionResolver.boolValueId(rawCondId, bodyTyper, Condition("if"));
 		if (!sameType(b.exprTypeAt(condId), TBool))
 			fail(DiagnosticCode.LOGIC_OR_COMPARISON, "Conditional expression requires a Bool condition", span);
-		var trueScope = FlowAnalysis.narrowedScopeId(scope, b, condId, true, session.isPureCall),
-			falseScope = FlowAnalysis.narrowedScopeId(scope, b, condId, false, session.isPureCall),
+		var trueScope = FlowAnalysis.narrowedScopeId(scope, b, condId, true, session),
+			falseScope = FlowAnalysis.narrowedScopeId(scope, b, condId, false, session),
 			contextualType = expectedType;
 		if (contextualType == null) {
 			contextualType = bodyTyper.contextualColumnarExpressionType(body, trueExprId, trueScope);
@@ -2601,7 +2601,7 @@ class ExpressionTyper {
 		if (typedConditionId != TypedExprId.NONE && !b.exprTypeAt(typedConditionId).match(TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Array comprehension condition must be Bool", span);
 		var valueScope = typedConditionId == TypedExprId.NONE ? loopScope : FlowAnalysis.narrowedScopeId(loopScope, b,
-			typedConditionId, true, session.isPureCall);
+			typedConditionId, true, session);
 		var expectedElement = arrayElementExpectation(expectedType),
 			valueExpectation = expectedElement != null && (switch value {
 				case ArrayComprehension(_, _, _, _, _, true, _, _, _): true;
@@ -2772,7 +2772,7 @@ class ExpressionTyper {
 		if (typedConditionId != TypedExprId.NONE && !b.exprTypeAt(typedConditionId).match(TBool))
 			fail(DiagnosticCode.BOOLEAN_CONDITION, "Map comprehension condition must be Bool", span);
 		var entryScope = typedConditionId == TypedExprId.NONE ? loopScope : FlowAnalysis.narrowedScopeId(loopScope, b,
-			typedConditionId, true, session.isPureCall);
+			typedConditionId, true, session);
 		var expected = mapExpectation(expectedType),
 			typedKeyId = bodyTyper.typeExpressionId(key, entryScope, expected == null ? null : expected.key),
 			typedValueId = bodyTyper.typeExpressionId(value, entryScope, expected == null ? null : expected.value),
@@ -2876,8 +2876,8 @@ class ExpressionTyper {
 				var element = bodyTyper.arrayElementType(b.exprTypeAt(typedArrayId), span);
 				var accessId = b.emitIndexIds(typedArrayId, typedIndexId, element, span),
 					refined = scope.resolveAccessId(b, accessId);
-				refined == null || TypeRelations.equals(refined, element) ? accessId : b.emitCastId(accessId,
-					refined, span);
+				refined == null || TypeRelations.equals(refined, element) ? accessId
+					: FlowAnalysis.refinedId(b, accessId, refined, span);
 		};
 	}
 
@@ -2987,7 +2987,7 @@ class ExpressionTyper {
 			if (row.guardExpr != AstExprId.NONE) {
 				typedGuardId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, row.guardExpr, caseScope),
 					TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
-				caseScope = FlowAnalysis.narrowedScopeId(caseScope, b, typedGuardId, true, session.isPureCall);
+				caseScope = FlowAnalysis.narrowedScopeId(caseScope, b, typedGuardId, true, session);
 			}
 			var caseIndex = typedCases.length,
 				typedResultId:TypedExprId;
@@ -3361,7 +3361,7 @@ class ExpressionTyper {
 		var b = bodyTyper.activeBuilder;
 		var typedTargetId = typeColumnarExpressionId(body, targetId, scope);
 		var targetType = b.exprTypeAt(typedTargetId);
-		if (sameType(targetType, TDynamic) || isNullableNumber(storedTypeId(body, targetId, typedTargetId, scope)))
+		if (sameType(targetType, TDynamic) || storesOtherThanNumber(storedTypeId(body, targetId, typedTargetId, scope)))
 			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope);
 		if (!sameType(targetType, TInt) && !sameType(targetType, TFloat)
 			&& !targetType.match(TNativeScalar("f32"))
@@ -3455,9 +3455,15 @@ class ExpressionTyper {
 				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
 				var name = b.stringAt(b.exprArg1At(typedTargetId));
 				session.representation.resolveField(b.exprTypeAt(objectId), name, b.exprSpanAt(typedTargetId)).semantic;
+			// A field or element flow has narrowed reads as a cast of what it stores.
+			case KCast: storedTypeId(body, targetId, b.exprArg0At(typedTargetId), scope);
 			default: b.exprTypeAt(typedTargetId);
 		};
 	}
+
+	/** Whether a place stored as `type` holds its number boxed, so that `++` and `--` read and write it as `target = target + 1`. */
+	public static function storesOtherThanNumber(type:CompilerType):Bool
+		return isNullableNumber(type) || FlowAnalysis.isDynamicStorage(type) || FlowAnalysis.isTypeParameter(type);
 
 	/** A `Null<Int>` or `Null<Float>`, which `++` and `--` treat as the number, null as 0, as Haxe does. */
 	public static function isNullableNumber(type:CompilerType):Bool

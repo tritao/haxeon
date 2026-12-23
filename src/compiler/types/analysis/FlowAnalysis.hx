@@ -1,10 +1,15 @@
 package compiler.types.analysis;
 
+import compiler.core.Source.SourceSpan;
+import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
+import compiler.types.Type.NominalKind;
+import compiler.types.TypeRelations;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.FlowPlace.FlowMapKey;
 import compiler.types.analysis.FlowPlace.FlowPlaces;
+import compiler.types.typing.TypingSession;
 
 /** Applies branch-local type facts without owning declaration or body typing. */
 class FlowAnalysis {
@@ -29,32 +34,32 @@ class FlowAnalysis {
 	// --- Columnar TypedBodyBuilder / TypedExprId equivalents (zero TypedExpression allocation)
 
 	public static function narrowedScopeId(scope:Scope, b:TypedBodyBuilder, condId:TypedExprId, truthy:Bool,
-			isPureCall:String->Bool):Scope {
+			session:TypingSession):Scope {
 		var result = new Scope(scope);
-		applyConditionNarrowingId(result, b, condId, truthy, isPureCall);
+		applyConditionNarrowingId(result, b, condId, truthy, session);
 		return result;
 	}
 
 	public static function refineAfterGuardId(scope:Scope, b:TypedBodyBuilder, condId:TypedExprId,
-			isPureCall:String->Bool):Void
-		applyConditionNarrowingId(scope, b, condId, false, isPureCall);
+			session:TypingSession):Void
+		applyConditionNarrowingId(scope, b, condId, false, session);
 
 	static function applyConditionNarrowingId(scope:Scope, b:TypedBodyBuilder, condId:TypedExprId, truthy:Bool,
-			isPureCall:String->Bool):Void {
+			session:TypingSession):Void {
 		switch b.exprKindAt(condId) {
 			case KAnd if (truthy):
 				var leftId:TypedExprId = b.exprArg0At(condId), rightId:TypedExprId = b.exprArg1At(condId);
-				applyConditionNarrowingId(scope, b, leftId, true, isPureCall);
-				if (mayHaveEffectId(b, rightId, isPureCall))
+				applyConditionNarrowingId(scope, b, leftId, true, session);
+				if (mayHaveEffectId(b, rightId, session.isPureCall))
 					scope.invalidateAllExpressions();
-				applyConditionNarrowingId(scope, b, rightId, true, isPureCall);
+				applyConditionNarrowingId(scope, b, rightId, true, session);
 				return;
 			case KOr if (!truthy):
 				var leftId:TypedExprId = b.exprArg0At(condId), rightId:TypedExprId = b.exprArg1At(condId);
-				applyConditionNarrowingId(scope, b, leftId, false, isPureCall);
-				if (mayHaveEffectId(b, rightId, isPureCall))
+				applyConditionNarrowingId(scope, b, leftId, false, session);
+				if (mayHaveEffectId(b, rightId, session.isPureCall))
 					scope.invalidateAllExpressions();
-				applyConditionNarrowingId(scope, b, rightId, false, isPureCall);
+				applyConditionNarrowingId(scope, b, rightId, false, session);
 				return;
 			default:
 		}
@@ -64,7 +69,7 @@ class FlowAnalysis {
 				entryFactsSurviveCallsId(scope, b, mapEntry.mapId));
 			return;
 		}
-		var tt = typeTestId(b, condId, scope.places);
+		var tt = typeTestId(session, scope, b, condId);
 		if (tt != null && truthy == tt.narrowsWhenTrue) {
 			refinePlaceId(scope, tt.place, b, tt.valueId, tt.type);
 			return;
@@ -141,7 +146,7 @@ class FlowAnalysis {
 		return false;
 	}
 
-	static function typeTestId(b:TypedBodyBuilder, condId:TypedExprId, places:FlowPlaces):Null<{
+	static function typeTestId(session:TypingSession, scope:Scope, b:TypedBodyBuilder, condId:TypedExprId):Null<{
 		place:FlowPlace,
 		valueId:TypedExprId,
 		type:CompilerType,
@@ -150,17 +155,18 @@ class FlowAnalysis {
 		return switch b.exprKindAt(condId) {
 			case KTypeTest if (b.exprAuxAt(condId) == 0):
 				var valueId:TypedExprId = b.exprArg0At(condId);
-				var target = b.typeAt(b.exprArg1At(condId));
-				switch target {
-					case TArray(_): null;
-					case TInt | TFloat | TInt64 | TNativeScalar(_): null;
-					case TInstance(_, _, arguments) if (arguments.length > 0): null;
-					default:
-						var place = accessPlaceId(b, valueId, places, true);
-						place == null ? null : {place: place, valueId: valueId, type: target, narrowsWhenTrue: true};
-				}
+				var place = accessPlaceId(b, valueId, scope.places, true),
+					target = b.typeAt(b.exprArg1At(condId)),
+					type = place == null ? null : narrowedNumber(scope, b, unwrappedId(b, valueId), target)
+						?? testedType(session, testedValueType(b, valueId), target);
+				place == null || type == null ? null : {
+					place: place,
+					valueId: valueId,
+					type: type,
+					narrowsWhenTrue: true
+				};
 			case KNot:
-				var nested = typeTestId(b, b.exprArg0At(condId), places);
+				var nested = typeTestId(session, scope, b, b.exprArg0At(condId));
 				nested == null ? null : {
 					place: nested.place,
 					valueId: nested.valueId,
@@ -170,6 +176,134 @@ class FlowAnalysis {
 			default: null;
 		};
 	}
+
+	/** The static type of the value a type test reads as a Dynamic: the innermost Dynamic view's, as flow has narrowed it. */
+	static function testedValueType(b:TypedBodyBuilder, id:TypedExprId):CompilerType {
+		var type = b.exprTypeAt(id);
+		return switch b.exprKindAt(id) {
+			case KCast | KAbiCast | KToDynamic | KParameterConversion if (type.match(TDynamic)):
+				testedValueType(b, b.exprArg0At(id));
+			case KParameterOperation if (type.match(TDynamic)):
+				var view = b.decisionViewAt(id);
+				view < 0 ? type : testedValueType(b, view);
+			default: type;
+		};
+	}
+
+	/**
+	 * The number an earlier test proved the Dynamic `id` to be, where a test for `target` adds nothing: an `Int8` that is an
+	 * `Int`, a `UInt32` that is an `Int64` or an Int that is a `Float`. A test reads the Dynamic itself (`narrowedSourceId`), and must not widen it.
+	 */
+	static function narrowedNumber(scope:Scope, b:TypedBodyBuilder, id:TypedExprId,
+			target:CompilerType):Null<CompilerType> {
+		var binding = scope.typedBindingId(b, id),
+			known = binding == null ? scope.resolveAccessId(b, id) : scope.typeOf(binding);
+		if (known == null || !isDynamicStorage(testedValueType(b, id)))
+			return null;
+		var holds = switch target {
+			case TFloat: known.match(TInt | TInt64 | TNativeScalar(_));
+			case TInt64: known.match(TInt | TNativeScalar(_));
+			case TInt: known.match(TNativeScalar(_));
+			default: false;
+		};
+		return holds ? known : null;
+	}
+
+	/**
+	 * What a value of `declared` is once it tested as a `target`, or null when the test says nothing its type can. A test never
+	 * widens: a `Child` that is a `Base` stays a `Child`, and an Int that is a `Float` an Int, each no longer null. Only a value
+	 * whose representation is open (a Dynamic, a type parameter) becomes a number, which reading it unboxes.
+	 */
+	static function testedType(session:TypingSession, declared:CompilerType, target:CompilerType):Null<CompilerType> {
+		var known = Monomorphs.follow(declared);
+		known = switch known {
+			case TNullable(element): Monomorphs.follow(element);
+			default: known;
+		};
+		switch target {
+			case TArray(_): return null;
+			case TInstance(_, _, arguments) if (arguments.length > 0): return null;
+			default:
+		}
+		return switch known {
+			case TNull, TVoid, TNever: null;
+			case TDynamic, TAbstract(_, _, TDynamic): target;
+			case TTypeParameter(_, _): session.relations.isAssignable(known, target) ? known : target;
+			case TString, TArray(_), TBytes, THlBytes, TInstance(NominalKind.Enum, _, _): known;
+			case TAbstract(_, _, representation) if (TypeRelations.equals(representation, target)
+				&& !isScalar(target)): target;
+			case TAbstract(_, _, representation) if (isScalar(representation) || representation.match(TString)): known;
+			case TAbstract(_, _, _): isScalar(target) ? known : target;
+			default:
+				Monomorphs.isUnbound(known) ? target : isScalar(known) || isScalar(target)
+					|| session.relations.isAssignable(known, target) ? known : target;
+		};
+	}
+
+	/** Whether a value of `type` is held unboxed: a number or a Bool. */
+	static function isScalar(type:CompilerType):Bool
+		return switch type {
+			case TInt, TFloat, TInt64, TBool, TNativeScalar(_): true;
+			default: false;
+		};
+
+	/**
+	 * `id`, a read of a place stored as `stored`, as the `refined` type flow has proved. A number or Bool keeps what it was read
+	 * from (`narrowedSourceId`).
+	 */
+	public static function refinedId(b:TypedBodyBuilder, id:TypedExprId, refined:CompilerType, span:SourceSpan,
+			stable:Bool = false):TypedExprId {
+		var stored = b.exprTypeAt(id);
+		// The parameter may stand for a type that has no cast to `refined` (an Int to a String, where the test never holds), so
+		// its value is read as the Dynamic that was tested.
+		if (isTypeParameter(stored) && !isTypeParameter(refined)) {
+			id = b.emitParameterConversionId(id, Coerce, TDynamic, span, stable);
+			stored = TDynamic;
+		}
+		var castId = b.emitCastId(id, refined, span, false, stable);
+		if (isScalar(refined) && isDynamicStorage(stored))
+			b.attachExprExtra(castId, TypedExprId.NONE, stored);
+		return castId;
+	}
+
+	/** Whether `type`, null aside, is a type parameter's. */
+	public static function isTypeParameter(type:CompilerType):Bool
+		return switch type {
+			case TTypeParameter(_, _), TNullable(TTypeParameter(_, _)): true;
+			default: false;
+		};
+
+	/** Whether a local stored as `stored` and read as the number or Bool `type` unboxes a Dynamic. */
+	public static function unboxesDynamic(stored:CompilerType, type:CompilerType):Bool
+		return isScalar(type) && isDynamicStorage(stored);
+
+	/** Whether a place stored as `type` holds a Dynamic, a `Null<Any>` too. */
+	public static function isDynamicStorage(type:CompilerType):Bool
+		return switch type {
+			case TDynamic, TAbstract(_, _, TDynamic), TNullable(TDynamic), TNullable(TAbstract(_, _, TDynamic)): true;
+			default: false;
+		};
+
+	/**
+	 * The Dynamic that `id` reads as the number or Bool a type test proved, or `NONE` when it reads none. Where the value goes
+	 * back to a Dynamic, that one is passed on: an Int that tested as a `Float` still tests as an `Int`, and nothing is boxed.
+	 */
+	public static function narrowedSourceId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId {
+		var stored = b.exprStorageTypeAt(id);
+		if (stored == null || !unboxesDynamic(stored, b.exprTypeAt(id)))
+			return TypedExprId.NONE;
+		var span = b.exprSpanAt(id), source = switch b.exprKindAt(id) {
+			case KLocal: b.emitLocal(b.localAt(b.exprArg0At(id)), TDynamic, span);
+			case KCaptured: b.emitCaptured(b.stringAt(b.exprArg0At(id)), TDynamic, span);
+			case KCast: return dynamicViewId(b, b.exprArg0At(id), span);
+			default: return TypedExprId.NONE;
+		};
+		b.attachExprExtra(source, TypedExprId.NONE, stored);
+		return source;
+	}
+
+	static function dynamicViewId(b:TypedBodyBuilder, id:TypedExprId, span:SourceSpan):TypedExprId
+		return b.exprTypeAt(id).match(TDynamic) ? id : b.emitAbiCastId(id, TDynamic, span);
 
 	public static function entryFactsSurviveCallsId(scope:Scope, b:TypedBodyBuilder, mapId:TypedExprId):Bool
 		return switch b.exprKindAt(mapId) {

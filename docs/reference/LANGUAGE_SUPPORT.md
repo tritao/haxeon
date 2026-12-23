@@ -21,6 +21,14 @@ The current subset includes:
   erased, and an abstract cannot be tested (it has no run-time type). An `Int` is a `Float` (every Int converts to one
   exactly), so `1 is Float` holds on every target; a Float is never an `Int`, not even a whole one like `2.0`. It binds
   as tightly as `==`, so `a is A && b` needs no parentheses. `is` is a word only between a value and a type name, so it stays usable as a name.
+  A test that holds narrows the local, parameter or field it reads: in the branch of an `if`, `while` or `? :`, after
+  `if (!(x is T)) return;`, on the right of `x is T &&` and `!(x is T) ||`, in the filter of a comprehension
+  (`[for (m in members) if (m is Widget) m]` is an `Array<Widget>`), and in a closure made there when nothing writes the
+  value. Numbers narrow too: a `Dynamic` that is a `Float` reads as one, converted when it holds an Int, and passes on what it
+  holds where a `Dynamic` is wanted, so it still tests as an `Int`. A narrowed value converts only as its new type does: a
+  `Dynamic` that is a `UInt64` is not read as a `Float` without a cast. A test never widens: a `Child` that is a `Base` stays a `Child`.
+  A test against `Array` or a generic class narrows nothing, since the type arguments are not known, and writing them
+  (`x is Box<Int>`) is an error.
 - Abstract classes, as Haxe 4.2 has them: an `abstract class` is never constructed itself, only its subclasses are,
   and its `abstract function`s are declared without a body, with their argument and return types written. Every
   concrete subclass writes each abstract method it inherits, without `override`, and `super` cannot call one. An

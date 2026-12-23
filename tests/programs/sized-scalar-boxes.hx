@@ -90,14 +90,15 @@ function main():Int {
 	if ('$castBig' != "4000000000" || '$castMaybe' != "4000000001" || '${object.x}' != "4000000000"
 		|| '${adapted(0)}' != "4000000000")
 		return 10;
-	// A boxed byte stored through reflection stays an Int; a UInt32 read as a Null<Int> wraps, as a cast to Int does.
+	// A boxed byte stored through reflection stays an Int; a UInt32 no test has narrowed (`boxedBig` is an Int64 by now)
+	// wraps read as a Null<Int>, as a cast to Int does.
 	var target:Dynamic = {x: 1};
 	Reflect.setField(target, "x", boxedSmall);
-	var stored:Dynamic = Reflect.field(target, "x"), wrapped:Null<Int> = boxedBig;
+	var stored:Dynamic = Reflect.field(target, "x"), rawBig:Dynamic = big, wrapped:Null<Int> = rawBig;
 	if (!(stored is Int) || stored != (-5:Dynamic) || wrapped != -294967296)
 		return 11;
 	// Bitwise operators take a boxed UInt32's low bits.
-	var masked:Int = boxedBig & 0xFFFF;
+	var masked:Int = rawBig & 0xFFFF;
 	if (masked != (4000000000 & 0xFFFF))
 		return 12;
 	// Every reader of a box reads its value: a typed read of a Dynamic object's field, and conversions to Int, Int64

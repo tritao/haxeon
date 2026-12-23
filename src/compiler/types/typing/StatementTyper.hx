@@ -595,7 +595,7 @@ class StatementTyper {
 		var root = rootBinding == null ? null : scope.typeOf(rootBinding);
 		// The stored type decides, not a narrowed one: a `Null<Int>` incremented once reads as an Int but still holds a Null<Int>.
 		var isDynamicOrNullableNumber = if (binding != null && current != null)
-			sameType(current, TDynamic) || ExpressionTyper.isNullableNumber(scope.declaredTypeOf(binding))
+			sameType(current, TDynamic) || ExpressionTyper.storesOtherThanNumber(scope.declaredTypeOf(binding))
 			else current == null && root != null && sameType(root, TDynamic);
 		if (isDynamicOrNullableNumber) {
 			// Adding keeps an Int an Int; subtracting would give a Float, as `target -= 1` does.
@@ -1311,8 +1311,8 @@ class StatementTyper {
 			elseStartSrc = body.poolAt(meta + 2);
 			elseCountSrc = body.poolAt(meta + 3);
 		}
-		var thenScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall),
-			elseScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, false, session.isPureCall),
+		var thenScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session),
+			elseScope = FlowAnalysis.narrowedScopeId(scope, builder, condId, false, session),
 			mark = session.checkpoint(),
 			thenMark = builder.markStmts(),
 			thenFailure:Null<CompileError> = null;
@@ -1348,7 +1348,7 @@ class StatementTyper {
 			continuing.push(elseScope);
 		scope.join(continuing);
 		if (elseCountSrc == 0 && elseCanRun && alwaysExitsPool(thenTypedStart, thenTypedCount))
-			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session);
 		return builder.emitIfId(condId, thenTypedStart, thenTypedCount, elseTypedStart, elseTypedCount, span);
 	}
 
@@ -1366,12 +1366,12 @@ class StatementTyper {
 		context.loopDepth++;
 		var bodyMark = builder.markStmts();
 		bodyTyper.typeColumnarBlock(body, bodyStartSrc, bodyCountSrc,
-			FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session.isPureCall), result);
+			FlowAnalysis.narrowedScopeId(scope, builder, condId, true, session), result);
 		var bodyCount = builder.stmtStack.length - bodyMark;
 		var bodyStart = builder.commitStmts(bodyMark);
 		context.loopDepth--;
 		if (!AstScan.breaksOutColumnar(body, bodyStartSrc, bodyCountSrc))
-			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session);
 		return builder.emitWhileId(condId, bodyStart, bodyCount, span);
 	}
 
@@ -1396,7 +1396,7 @@ class StatementTyper {
 			&& !AstScan.continuesOutColumnar(body, bodyStartSrc, bodyCountSrc))
 			scope.join([bodyScope]);
 		if (!AstScan.breaksOutColumnar(body, bodyStartSrc, bodyCountSrc))
-			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session.isPureCall);
+			FlowAnalysis.refineAfterGuardId(scope, builder, condId, session);
 		return builder.emitDoWhileId(bodyStart, bodyCount, condId, span);
 	}
 
@@ -1780,7 +1780,7 @@ class StatementTyper {
 					typedGuardId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, sc.guardExpr, caseScope),
 						TBool, "switch guard", DiagnosticCode.TYPE_CONSTRAINT, Condition("if"));
 					caseScope = FlowAnalysis.narrowedScopeId(caseScope, builder, typedGuardId, true,
-						session.isPureCall);
+						session);
 				}
 				var cMark = builder.markStmts();
 				bodyTyper.typeColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, caseScope, result);

@@ -721,3 +721,4 @@ span-methods
 scoped-spans
 interface-view-allocations
 wire-string-enum
+is-narrowing

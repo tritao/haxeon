@@ -22,10 +22,8 @@ function formatAny(value:Null<Any>):String {
 		final text:String = value;
 		return '"$text"';
 	}
-	if (value is Int) {
-		final number:Int = cast value;
-		return '$number';
-	}
+	if (value is Int)
+		return '$value';
 	return Mirror.of(value).typeName;
 }
 

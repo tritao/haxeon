@@ -15,6 +15,7 @@ import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.IterationProtocol;
 import compiler.types.TypedAst.TypedCapture;
 import compiler.types.TypedBody;
@@ -150,6 +151,11 @@ class ConversionResolver {
 
 	function convertId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String, position:Int,
 			code:DiagnosticCode):TypedExprId {
+		if (expected.match(TDynamic)) {
+			var source = FlowAnalysis.narrowedSourceId(b, valueId);
+			if (source != TypedExprId.NONE)
+				valueId = source;
+		}
 		var actual = b.exprTypeAt(valueId);
 		expected = unifyAt(actual, expected);
 		if (session.monomorphs.active() && Monomorphs.contains(actual)) {

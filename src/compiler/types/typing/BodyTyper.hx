@@ -41,6 +41,7 @@ import compiler.types.analysis.ClosureEscapes.CheckedParameter;
 import compiler.types.analysis.ScopedSpans;
 import compiler.types.analysis.MapEscapeAnalysis;
 import compiler.types.analysis.ControlFlow;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.Scope;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.types.TypedAst.DecisionShape;
@@ -2896,16 +2897,24 @@ class BodyTyper implements BodyTyping {
 				if (declared != null && declared.match(TNullable(_)))
 					return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), declared, prefixSpan);
 			}
-			// A local or capture in a cell reads as its declared type, which is what the cell holds.
+			// A local or capture in a cell reads as its declared type, which is what the cell holds, and so does a Dynamic that
+			// flow has proved a number, to pass that Dynamic on (`FlowAnalysis.narrowedSourceId`).
 			var captured = scope.isCaptured(binding),
 				mapKeyId = scope.mapKeySourceOf(binding),
+				declaredType = scope.declaredTypeOf(binding),
+				// A narrowed type parameter's value is read as the parameter's and converted from there.
+				proved = FlowAnalysis.isTypeParameter(declaredType)
+					&& !FlowAnalysis.isTypeParameter(type) ? type : null,
 				storageType = captured || context.storage.cell(binding.local) != null
-					? scope.declaredTypeOf(binding) : null,
+					|| FlowAnalysis.unboxesDynamic(declaredType, type) ? declaredType : null,
 				valueId = captured
-					? b.emitCaptured(resolvedName, type, prefixSpan)
-					: b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local, type, prefixSpan);
+					? b.emitCaptured(resolvedName, proved == null ? type : declaredType, prefixSpan)
+					: b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local,
+					proved == null ? type : declaredType, prefixSpan);
 			if (mapKeyId != TypedExprId.NONE || storageType != null)
 				b.attachExprExtra(valueId, mapKeyId, storageType);
+			if (proved != null)
+				return FlowAnalysis.refinedId(b, valueId, proved, prefixSpan);
 			// An abstract's implementation reads `this` as its underlying value.
 			// Keep the nominal receiver in scope for calls to its own methods.
 			// A raw-value enum's `this` is the enum value, as in any enum; rawValue reaches the code.
@@ -2942,7 +2951,7 @@ class BodyTyper implements BodyTyping {
 							if (refined.match(TNull) && fieldType.match(TNullable(_)))
 								return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), fieldType,
 									prefixSpan);
-							return b.emitCastId(fieldId, refined, prefixSpan);
+							return FlowAnalysis.refinedId(b, fieldId, refined, prefixSpan);
 						}
 					default:
 				}
@@ -2967,7 +2976,7 @@ class BodyTyper implements BodyTyping {
 						if (refined.match(TNull) && ownStatic.type.match(TNullable(_)))
 							return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), ownStatic.type,
 								prefixSpan);
-						return b.emitCastId(sfId, refined, prefixSpan);
+						return FlowAnalysis.refinedId(b, sfId, refined, prefixSpan);
 					}
 				}
 			}
@@ -3501,7 +3510,7 @@ class BodyTyper implements BodyTyping {
 						return fieldId;
 					if (refined.match(TNull) && fieldType.match(TNullable(_)))
 						return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), fieldType, span);
-					return b.emitCastId(fieldId, refined, span);
+					return FlowAnalysis.refinedId(b, fieldId, refined, span);
 				}
 			case TAnonymous(_, fields) if (name != "rawValue" && name != "ref"):
 				for (field in fields)
@@ -3513,7 +3522,7 @@ class BodyTyper implements BodyTyping {
 							return fieldId;
 						if (refined.match(TNull) && field.type.match(TNullable(_)))
 							return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), field.type, span);
-						return b.emitCastId(fieldId, refined, span);
+						return FlowAnalysis.refinedId(b, fieldId, refined, span);
 					}
 			default:
 		}
@@ -3729,8 +3738,8 @@ class BodyTyper implements BodyTyping {
 			stable = b.exprStableFlowAt(fieldId);
 		if (refined != null && refined.match(TNull) && fieldType.match(TNullable(_)))
 			return b.emitNullableWrapId(b.emitNullLiteral(TNull, fieldSpan), fieldType, fieldSpan, stable);
-		return refined == null || sameType(fieldType, refined) ? fieldId : b.emitCastId(fieldId, refined, fieldSpan,
-			false, stable);
+		return refined == null || sameType(fieldType, refined) ? fieldId : FlowAnalysis.refinedId(b, fieldId, refined,
+			fieldSpan, stable);
 	}
 
 	static function isStableFlowReceiverId(b:TypedBodyBuilder, id:TypedExprId):Bool
@@ -3759,7 +3768,7 @@ class BodyTyper implements BodyTyping {
 		var b = activeBuilder;
 		var refinedObject = scope.resolveAccessId(b, objectId);
 		if (refinedObject != null && !sameType(b.exprTypeAt(objectId), refinedObject))
-			objectId = b.emitCastId(objectId, refinedObject, b.exprSpanAt(objectId));
+			objectId = FlowAnalysis.refinedId(b, objectId, refinedObject, b.exprSpanAt(objectId));
 		session.nullSafety.checkReceiverId(b, objectId, name, span);
 		if (session.nullSafety.active())
 			objectId = unwrapNullableId(b, objectId, session.relations);

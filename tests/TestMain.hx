@@ -181,7 +181,7 @@ class TestMain {
 			+ 'if (!(boxedHuge is UInt64) || (boxedHuge is Int64) || boxedHuge == ones) return 1; '
 			+ 'if (!(boxedSmall is Int8) || !(boxedSmall is Int) || (boxedSmall is UInt8) || boxedSmall != minusFive) return 2; '
 			+ 'if (!(boxedSingle is Float32) || !(boxedSingle is Float) || (minusFive is Float32)) return 3; '
-			+ 'var back:UInt64 = boxedHuge, number:Float = boxedHuge, backSmall:Int8 = boxedSmall; '
+			+ 'var back:UInt64 = boxedHuge, untested:Dynamic = huge, number:Float = untested, backSmall:Int8 = boxedSmall; '
 			+ 'if (back != huge || number != 18446744073709551615.0 || backSmall != small) return 4; '
 			+ 'return Std.string(boxedHuge) == "18446744073709551615" ? 42 : 5; }')).run("Main.main");
 		if (sizedBoxes != 42)
