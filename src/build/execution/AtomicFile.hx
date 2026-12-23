@@ -1,5 +1,6 @@
 package build.execution;
 
+import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
 #if !haxeon
@@ -47,15 +48,34 @@ class AtomicFile {
 	public static function writeText(path:String, content:String, tag:String = "tmp"):Void {
 		Directories.ensure(Path.directory(path));
 		#if haxeon
-		switch std.fs.Files.writeAtomicText(std.fs.Path.of(path), content) {
+		written(path, std.fs.Files.writeAtomicText(std.fs.Path.of(path), content));
+		#else
+		writeTemporary(path, tag, temporary -> File.saveContent(temporary, content));
+		#end
+	}
+
+	/** Writes `content` to `path` whole, as `writeText` does text. */
+	public static function writeBytes(path:String, content:Bytes, tag:String = "tmp"):Void {
+		Directories.ensure(Path.directory(path));
+		#if haxeon
+		written(path, std.fs.Files.writeAtomic(std.fs.Path.of(path), content));
+		#else
+		writeTemporary(path, tag, temporary -> File.saveBytes(temporary, content));
+		#end
+	}
+
+	#if haxeon
+	static function written(path:String, result:Result<Void, std.fs.FileError>):Void
+		switch result {
 			case Ok():
 			case Err(error):
 				throw new haxe.Exception('cannot write "$path": ${error.describe()}');
 		}
-		#else
+	#else
+	static function writeTemporary(path:String, tag:String, write:String->Void):Void {
 		var temporary = uniqueTemp(path, tag);
 		try {
-			File.saveContent(temporary, content);
+			write(temporary);
 			replaceFile(temporary, path);
 		} catch (error:haxe.Exception) {
 			try
@@ -64,6 +84,6 @@ class AtomicFile {
 			catch (_:haxe.Exception) {}
 			throw error;
 		}
-		#end
 	}
+	#end
 }

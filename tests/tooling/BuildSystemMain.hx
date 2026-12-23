@@ -1011,6 +1011,38 @@ class BuildSystemMain {
 			if (warmResolved[i] != expected[i])
 				warmMatch = false;
 		expect(warmMatch, "reloaded DigestStore serves every batch entry without re-hashing");
+		// A process that hashed other files, and some of the stored ones again as they changed, adds to what is stored.
+		var merging = new ContentDigestCache(false, new DigestStore(batchStorePath));
+		merging.clock = () -> now;
+		for (i in 0...40) {
+			var file = Path.join([batchDir, i % 3 == 0 ? 'file-$i.txt' : 'more-$i.txt']),
+				content = 'changed entry $i, longer';
+			File.saveContent(file, content + StringTools.lpad("", "y", 700));
+			if (i % 3 != 0)
+				batchPaths.push(file);
+		}
+		var mergedDigests = merging.resolveAll(batchPaths, 4);
+		expect(merging.hashes == 40, 'only new and changed files are hashed (${merging.hashes})');
+		merging.save();
+		var afterMerge = new ContentDigestCache(false, new DigestStore(batchStorePath)),
+			again = afterMerge.resolveAll(batchPaths, 4);
+		expect(afterMerge.hashes == 0 && again.join(",") == mergedDigests.join(","),
+			'a save keeps the stored digests beside its own (${afterMerge.hashes} hashed again)');
+		// Past its limit a store keeps the newest digests, those its process used, and its own.
+		var fullPath = Path.join([root, "store", "full-digests"]),
+			full = new DigestStore(fullPath),
+			content = expected[0];
+		for (i in 0...60001)
+			full.record('/file-$i', "signature", 0, 0, content, now + i / 1000.0, 3.0);
+		full.save();
+		var trimming = new DigestStore(fullPath);
+		expect(trimming.find("/file-0", "signature", 0, 0, 3.0) != null, "a full store serves its oldest digest");
+		trimming.record("/own", "signature", 0, 0, content, now, 3.0);
+		trimming.save();
+		var trimmed = new DigestStore(fullPath),
+			has = (key:String) -> trimmed.find(key, "signature", 0, 0, 3.0) != null;
+		expect(has("/file-0") && has("/own") && has("/file-60000") && has("/file-20000") && !has("/file-1")
+			&& !has("/file-10000"), "a save over the limit drops the oldest unused digests");
 		FileTree.remove(root);
 	}
 

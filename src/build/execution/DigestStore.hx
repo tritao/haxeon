@@ -1,6 +1,8 @@
 package build.execution;
 
 import build.execution.ContentDigestCache.DigestEntry;
+import compiler.query.WideDigest;
+import haxe.io.Bytes;
 import sys.io.File;
 #if (target.threaded && !eval)
 import sys.thread.Mutex;
@@ -9,7 +11,7 @@ import sys.thread.Mutex;
 /**
  * Content digests kept on disk across processes, behind every `ContentDigestCache`, so a build does not read and hash the files
  * an earlier one already did: above all the compiler's own inputs (the pinned Haxe and the compiler's sources), which every
- * project's build fingerprints. One store per user, under the build cache (`~/.haxeon/cache/content-digests`), keyed by
+ * project's build fingerprints. One store per user, under the build cache (`~/.haxeon/cache/file-digests`), keyed by
  * absolute path, so every project and checkout shares it.
  *
  * An entry is the file's stat signature (device, inode, size, modification and status change times), the digest of its bytes and
@@ -19,19 +21,37 @@ import sys.thread.Mutex;
  * hashed again by each process until it settles. An edit that puts the modification time back still changes the status change
  * time, which no write can preserve.
  *
+ * Every command looks up the few files it builds from among those of every project, so the file is searched as it was read and no
+ * entry is decoded but the ones found: after `HEADER` come records of one size, in the order of their paths' digests. A record holds
+ * the 128-bit digests of the path and of the stat signature, which stand for them, when the hash began, and the content's digest.
+ *
  * A process reads the file once, on its first lookup, and writes it back (`save`) only when it hashed something worth keeping,
  * under a name of its own and renamed into place, so concurrent processes never see a partial file; the last to save wins, which
  * at worst costs another process's new entries a hash next time. A save drops the entries the process neither used nor made once
- * they are older than `RETAIN_SECONDS`, and keeps at most `MAX_ENTRIES`, the newest first: test runs make projects in the temporary
- * directory by the thousand, and their files are gone long before they age out.
+ * they are older than `RETAIN_SECONDS`, and at more than `MAX_ENTRIES` keeps the newest `KEPT_ENTRIES`: test runs make projects in
+ * the temporary directory by the thousand, and their files are gone long before they age out.
  */
 class DigestStore {
-	static inline final HEADER = "haxeon-content-digests 1";
+	/** The file's first bytes: its name and format. Raise the number when a record or what its digests are made of changes. */
+	static inline final HEADER = "HXDIGST2";
+
+	static inline final HEADER_BYTES = 8;
+
+	/** A record: the path's digest (16 bytes), the signature's (16), when the hash began (8, a double) and the content's digest (32). */
+	static inline final RECORD_BYTES = 72;
+
+	static inline final SIGNATURE_AT = 16;
+	static inline final HASHED_AT = 32;
+	static inline final DIGEST_AT = 40;
+	static inline final DIGEST_BYTES = 32;
 
 	static inline final RETAIN_SECONDS = 30 * 24 * 3600.0;
 
 	/** Enough for several checkouts of a large project and its dependencies. */
 	static inline final MAX_ENTRIES = 60000;
+
+	/** What a save keeps of more than `MAX_ENTRIES`: fewer, so the next saves need not choose again. */
+	static inline final KEPT_ENTRIES = 45000;
 
 	static var sharedStore:Null<DigestStore> = null;
 	#if (target.threaded && !eval)
@@ -39,8 +59,20 @@ class DigestStore {
 	#end
 
 	final path:String;
-	var entries:Null<Map<String, DigestEntry>> = null;
-	final used:Map<String, Bool> = [];
+
+	/** The file's bytes, read on the first lookup; null before, and no records when it is missing or no digest store. */
+	var stored:Null<Bytes> = null;
+
+	/** The records of `stored`. */
+	var storedCount = 0;
+
+	/** One byte for each record of `stored`: whether this process used it, which keeps it whatever its age. */
+	var used = Bytes.alloc(0);
+
+	/** The entries this process made, by path. */
+	final made:Map<String, DigestEntry> = [];
+
+	final digest = new WideDigest();
 	var dirty = false;
 	#if (target.threaded && !eval)
 	final mutex = new Mutex();
@@ -78,7 +110,7 @@ class DigestStore {
 	}
 
 	static function sharedPath():String
-		return build.UserCache.directory("content-digests", "HAXEON_DIGEST_STORE");
+		return build.UserCache.directory("file-digests", "HAXEON_DIGEST_STORE");
 
 	/**
 	 * The digest of the file at `key` (an absolute path) when its stat signature is `signature`, stored by a hash that began at
@@ -88,7 +120,7 @@ class DigestStore {
 			marginSeconds:Float):Null<DigestEntry> {
 		lock();
 		try {
-			var entry = findLocked(loaded(), key, signature, modified, changed, marginSeconds);
+			var entry = findLocked(key, signature, modified, changed, marginSeconds);
 			unlock();
 			return entry;
 		} catch (error:haxe.Exception) {
@@ -100,12 +132,9 @@ class DigestStore {
 	/** Keeps a digest this process made, when the file had settled before the hash began (`hashedAt`, in seconds). */
 	public function record(key:String, signature:String, modified:Float, changed:Float, digest:String, hashedAt:Float,
 			marginSeconds:Float):Void {
-		hashedAt = Math.ffloor(hashedAt * 1000.0) / 1000.0;
-		if (!settled(modified, changed, hashedAt, marginSeconds) || key.indexOf("\n") >= 0)
-			return;
 		lock();
 		try {
-			recordLocked(loaded(), key, signature, modified, changed, digest, hashedAt, marginSeconds);
+			recordLocked(key, signature, modified, changed, digest, hashedAt, marginSeconds);
 		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
@@ -115,15 +144,8 @@ class DigestStore {
 
 	/** Acquires the store's lock for a batch of lookups or records; must be paired with `unlockBatch`. */
 	@:allow(build.execution.ContentDigestCache)
-	function lockBatch():Map<String, DigestEntry> {
+	inline function lockBatch():Void
 		lock();
-		try {
-			return loaded();
-		} catch (error:haxe.Exception) {
-			unlock();
-			throw error;
-		}
-	}
 
 	/** Releases the lock acquired by `lockBatch`. */
 	@:allow(build.execution.ContentDigestCache)
@@ -131,120 +153,183 @@ class DigestStore {
 		unlock();
 
 	@:allow(build.execution.ContentDigestCache)
-	function findLocked(current:Map<String, DigestEntry>, key:String, signature:String, modified:Float, changed:Float,
+	function findLocked(key:String, signature:String, modified:Float, changed:Float,
 			marginSeconds:Float):Null<DigestEntry> {
-		var entry = current.get(key);
-		if (entry == null || entry.signature != signature
-			|| !settled(modified, changed, entry.hashedAt, marginSeconds))
+		var own = made.get(key);
+		if (own != null)
+			return own.signature == signature && settled(modified, changed, own.hashedAt, marginSeconds) ? own : null;
+		var records = loaded(), index = recordOf(records, key);
+		if (index < 0)
 			return null;
-		used.set(key, true);
-		return entry;
+		var at = HEADER_BYTES + index * RECORD_BYTES, hashedAt = records.getDouble(at + HASHED_AT);
+		digest.string(signature);
+		digest.finish();
+		if (compareDigest(records, at + SIGNATURE_AT) != 0 || !settled(modified, changed, hashedAt, marginSeconds))
+			return null;
+		used.set(index, 1);
+		return {
+			signature: signature,
+			digest: records.sub(at + DIGEST_AT, DIGEST_BYTES).toHex(),
+			hashedAt: hashedAt
+		};
 	}
 
 	@:allow(build.execution.ContentDigestCache)
-	function recordLocked(current:Map<String, DigestEntry>, key:String, signature:String, modified:Float,
-			changed:Float, digest:String, hashedAt:Float, marginSeconds:Float):Void {
-		hashedAt = Math.ffloor(hashedAt * 1000.0) / 1000.0;
-		if (!settled(modified, changed, hashedAt, marginSeconds) || key.indexOf("\n") >= 0)
+	function recordLocked(key:String, signature:String, modified:Float, changed:Float, digest:String, hashedAt:Float,
+			marginSeconds:Float):Void {
+		if (!settled(modified, changed, hashedAt, marginSeconds))
 			return;
-		current.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
-		used.set(key, true);
+		made.set(key, {signature: signature, digest: digest, hashedAt: hashedAt});
 		dirty = true;
 	}
 
-	/** The entries a save keeps: those this process used, then the newest of those younger than `oldest`, up to `MAX_ENTRIES`. */
-	function keptEntries(current:Map<String, DigestEntry>, oldest:Float):Array<KeptDigest> {
-		var kept:Array<KeptDigest> = [], others:Array<KeptDigest> = [];
-		for (key => entry in current)
-			if (used.exists(key))
-				kept.push({key: key, entry: entry});
-			else if (entry.hashedAt >= oldest)
-				others.push({key: key, entry: entry});
-		if (kept.length + others.length > MAX_ENTRIES)
-			others.sort((left, right) -> Reflect.compare(right.entry.hashedAt, left.entry.hashedAt));
-		for (other in others)
-			if (kept.length < MAX_ENTRIES)
-				kept.push(other);
-		return kept;
+	/** The record of the path `key` in `records`, or -1. */
+	function recordOf(records:Bytes, key:String):Int {
+		digest.string(key);
+		digest.finish();
+		var low = 0, high = storedCount - 1;
+		while (low <= high) {
+			var middle = (low + high) >> 1, order = compareDigest(records, HEADER_BYTES + middle * RECORD_BYTES);
+			if (order == 0)
+				return middle;
+			if (order < 0)
+				high = middle - 1;
+			else
+				low = middle + 1;
+		}
+		return -1;
 	}
+
+	/** How the value just digested compares with the 128-bit digest at `at` of `records`: the order the records are in. */
+	function compareDigest(records:Bytes, at:Int):Int {
+		var order = compareLane(digest.first, records.getInt32(at));
+		if (order == 0)
+			order = compareLane(digest.second, records.getInt32(at + 4));
+		if (order == 0)
+			order = compareLane(digest.third, records.getInt32(at + 8));
+		return order == 0 ? compareLane(digest.fourth, records.getInt32(at + 12)) : order;
+	}
+
+	static function compareRecords(left:Bytes, leftAt:Int, right:Bytes, rightAt:Int):Int {
+		for (lane in 0...4) {
+			var order = compareLane(left.getInt32(leftAt + lane * 4), right.getInt32(rightAt + lane * 4));
+			if (order != 0)
+				return order;
+		}
+		return 0;
+	}
+
+	static inline function compareLane(left:Int, right:Int):Int
+		return left < right ? -1 : (left > right ? 1 : 0);
 
 	/** Writes the store back when this process added to it; a failure leaves the file as it was. */
 	public function save():Void {
 		lock();
-		var text = new StringBuf();
+		var content:Bytes;
 		try {
-			var current = entries;
-			if (!dirty || current == null) {
+			if (!dirty) {
 				unlock();
 				return;
 			}
 			dirty = false;
-			var oldest = clock() - RETAIN_SECONDS;
-			text.add(HEADER);
-			text.add("\n");
-			for (kept in keptEntries(current, oldest)) {
-				var entry = kept.entry, key = kept.key;
-				text.add(entry.digest);
-				text.add("\t");
-				text.add(haxe.Int64.toStr(haxe.Int64.fromFloat(Math.fround(entry.hashedAt * 1000.0))));
-				text.add("\t");
-				text.add(entry.signature);
-				text.add("\t");
-				text.add(key);
-				text.add("\n");
-			}
+			content = merged(loaded());
 		} catch (error:haxe.Exception) {
 			unlock();
 			throw error;
 		}
 		unlock();
 		try
-			AtomicFile.writeText(path, text.toString())
+			AtomicFile.writeBytes(path, content)
 		catch (_:haxe.Exception) {}
 	}
 
-	/** The entries, read from the file on first use; a missing or unreadable file is an empty store. */
-	function loaded():Map<String, DigestEntry> {
-		var current = entries;
+	/** The file a save writes: the entries this process made, and the stored ones it used or that are young enough, in order. */
+	function merged(records:Bytes):Bytes {
+		var own = madeRecords();
+		var oldest = clock() - RETAIN_SECONDS, kept = countKept(records, oldest);
+		if (own.length + kept > MAX_ENTRIES) {
+			// The newest of what is stored, by the time of the last one that still fits.
+			var times = [
+				for (index in 0...storedCount)
+					records.getDouble(HEADER_BYTES + index * RECORD_BYTES + HASHED_AT)
+			];
+			times.sort((left, right) -> left < right ? 1 : (left > right ? -1 : 0));
+			var room = KEPT_ENTRIES - own.length;
+			oldest = Math.max(oldest,
+				room < 1 ? Math.POSITIVE_INFINITY : times[room < times.length ? room - 1 : times.length - 1]);
+			kept = countKept(records, oldest);
+		}
+		var output = Bytes.alloc(HEADER_BYTES + (own.length + kept) * RECORD_BYTES), at = HEADER_BYTES, next = 0;
+		output.blit(0, Bytes.ofString(HEADER), 0, HEADER_BYTES);
+		for (index in 0...storedCount) {
+			var from = HEADER_BYTES + index * RECORD_BYTES, order = 1;
+			while (next < own.length && (order = compareRecords(own[next], 0, records, from)) < 0) {
+				output.blit(at, own[next++], 0, RECORD_BYTES);
+				at += RECORD_BYTES;
+			}
+			// A path this process hashed again takes its record's place.
+			if ((next < own.length && order == 0) || !keeps(records, index, oldest))
+				continue;
+			output.blit(at, records, from, RECORD_BYTES);
+			at += RECORD_BYTES;
+		}
+		while (next < own.length) {
+			output.blit(at, own[next++], 0, RECORD_BYTES);
+			at += RECORD_BYTES;
+		}
+		return at == output.length ? output : output.sub(0, at);
+	}
+
+	/** The entries this process made as records, in the file's order. */
+	function madeRecords():Array<Bytes> {
+		var result:Array<Bytes> = [];
+		for (key => entry in made) {
+			var record = Bytes.alloc(RECORD_BYTES);
+			digest.string(key);
+			setDigest(record, 0);
+			digest.string(entry.signature);
+			setDigest(record, SIGNATURE_AT);
+			record.setDouble(HASHED_AT, entry.hashedAt);
+			record.blit(DIGEST_AT, Bytes.ofHex(entry.digest), 0, DIGEST_BYTES);
+			result.push(record);
+		}
+		result.sort((left, right) -> compareRecords(left, 0, right, 0));
+		return result;
+	}
+
+	/** Ends the value being digested and writes its digest at `at` of `record`. */
+	function setDigest(record:Bytes, at:Int):Void {
+		digest.finish();
+		record.setInt32(at, digest.first);
+		record.setInt32(at + 4, digest.second);
+		record.setInt32(at + 8, digest.third);
+		record.setInt32(at + 12, digest.fourth);
+	}
+
+	/** Whether a save keeps the stored record `index`: this process used it, or it was hashed at `oldest` or later. */
+	inline function keeps(records:Bytes, index:Int, oldest:Float):Bool
+		return used.get(index) != 0 || records.getDouble(HEADER_BYTES + index * RECORD_BYTES + HASHED_AT) >= oldest;
+
+	function countKept(records:Bytes, oldest:Float):Int {
+		var count = 0;
+		for (index in 0...storedCount)
+			if (keeps(records, index, oldest))
+				count++;
+		return count;
+	}
+
+	/** The file's bytes, read on first use; a missing or unreadable file, or one of another format, is an empty store. */
+	function loaded():Bytes {
+		var current = stored;
 		if (current != null)
 			return current;
-		var result = new Map<String, DigestEntry>();
-		entries = result;
-		var text:Null<String> = try File.getContent(path) catch (_:haxe.Exception) null;
-		if (text == null || !StringTools.startsWith(text, HEADER + "\n"))
-			return result;
-		// One line at a time, scanning tabs in place: the file holds tens of thousands of entries.
-		var start = HEADER.length + 1, length = text.length;
-		while (start < length) {
-			var end = text.indexOf("\n", start);
-			if (end < 0)
-				end = length;
-			var tab1 = text.indexOf("\t", start);
-			if (tab1 < 0 || tab1 >= end) {
-				start = end + 1;
-				continue;
-			}
-			var tab2 = text.indexOf("\t", tab1 + 1);
-			if (tab2 < 0 || tab2 >= end) {
-				start = end + 1;
-				continue;
-			}
-			var tab3 = text.indexOf("\t", tab2 + 1);
-			if (tab3 < 0 || tab3 >= end) {
-				start = end + 1;
-				continue;
-			}
-			var milliseconds = Std.parseFloat(text.substring(tab1 + 1, tab2));
-			if (!Math.isNaN(milliseconds))
-				// The path is last, so one with a tab in it is kept intact.
-				result.set(text.substring(tab3 + 1, end), {
-					digest: text.substring(start, tab1),
-					hashedAt: milliseconds / 1000.0,
-					signature: text.substring(tab2 + 1, tab3)
-				});
-			start = end + 1;
-		}
-		return result;
+		var read:Null<Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
+		var records = read != null && read.length >= HEADER_BYTES && (read.length - HEADER_BYTES) % RECORD_BYTES == 0
+			&& read.getString(0, HEADER_BYTES) == HEADER ? read : Bytes.alloc(HEADER_BYTES);
+		stored = records;
+		storedCount = Std.int((records.length - HEADER_BYTES) / RECORD_BYTES);
+		used = Bytes.alloc(storedCount);
+		return records;
 	}
 
 	static inline function settled(modified:Float, changed:Float, hashedAt:Float, marginSeconds:Float):Bool {
@@ -263,10 +348,4 @@ class DigestStore {
 		mutex.release();
 		#end
 	}
-}
-
-/** An entry a save writes back, with its path. */
-private typedef KeptDigest = {
-	final key:String;
-	final entry:DigestEntry;
 }

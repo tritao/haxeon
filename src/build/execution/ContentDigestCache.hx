@@ -182,16 +182,17 @@ class ContentDigestCache {
 			missByKey:Map<String, PendingHash> = [],
 			totalMissBytes = 0.0;
 		acquire();
-		var storeEntries:Null<Map<String, DigestEntry>> = null;
+		var storeLocked = false;
 		try {
-			storeEntries = store.lockBatch();
+			store.lockBatch();
+			storeLocked = true;
 			for (item in statted) {
 				var entry = entries.get(item.key), hit:Null<String> = null;
 				if (entry != null && entry.signature == item.signature
 					&& (!persistent || settledTimes(item.modified, item.changed, entry.hashedAt)))
 					hit = entry.digest;
 				else {
-					var stored = store.findLocked(storeEntries, item.key, item.signature, item.modified, item.changed,
+					var stored = store.findLocked(item.key, item.signature, item.modified, item.changed,
 						racyMarginSeconds);
 					if (stored != null) {
 						entries.set(item.key, stored);
@@ -222,7 +223,7 @@ class ContentDigestCache {
 				}
 			}
 		} catch (error:haxe.Exception) {
-			if (storeEntries != null)
+			if (storeLocked)
 				store.unlockBatch();
 			unlock();
 			throw error;
@@ -293,9 +294,10 @@ class ContentDigestCache {
 		}
 		// Record every hashed miss in original deterministic order under a single lock acquisition.
 		acquire();
-		var recordEntries:Null<Map<String, DigestEntry>> = null;
+		storeLocked = false;
 		try {
-			recordEntries = store.lockBatch();
+			store.lockBatch();
+			storeLocked = true;
 			for (i in 0...misses.length) {
 				var digest = missDigests[i];
 				if (digest == null)
@@ -304,13 +306,13 @@ class ContentDigestCache {
 				var miss = misses[i];
 				hashes++;
 				entries.set(miss.key, {signature: miss.signature, digest: resolvedDigest, hashedAt: miss.hashedAt});
-				store.recordLocked(recordEntries, miss.key, miss.signature, miss.modified, miss.changed, resolvedDigest,
+				store.recordLocked(miss.key, miss.signature, miss.modified, miss.changed, resolvedDigest,
 					miss.hashedAt, racyMarginSeconds);
 				for (index in miss.indices)
 					resolved[index] = resolvedDigest;
 			}
 		} catch (error:haxe.Exception) {
-			if (recordEntries != null)
+			if (storeLocked)
 				store.unlockBatch();
 			unlock();
 			throw error;
