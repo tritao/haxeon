@@ -281,7 +281,7 @@ class WasmGcClosureAdapters {
 				defineInvoker(source, functions, representation);
 		}
 		for (target in targets) {
-			defineCast(target, functions, tableSlots);
+			defineCast(target, functions, representation, tableSlots);
 			if (!direct.exists(target))
 				defineAdapter(target, functions, representation);
 			for (source in directSources(target))
@@ -450,7 +450,8 @@ class WasmGcClosureAdapters {
 	}
 
 	/** Returns the closure unchanged when it already has the target signature, else wraps it in an adapter. */
-	function defineCast(target:Int, functions:Map<String, Int>, tableSlots:Map<String, Int>):Void {
+	function defineCast(target:Int, functions:Map<String, Int>, representation:WasmGcRepresentation,
+			tableSlots:Map<String, Int>):Void {
 		var closureType = plan.closureTypeIndex,
 			signatureLocal = 1,
 			body:Array<WasmInstruction> = [
@@ -496,8 +497,8 @@ class WasmGcClosureAdapters {
 				I32Const(targetArity(target)),
 				I32Eq
 			], adapterName(target));
-		// No closure of this arity can be converted, as a failed reference cast traps.
-		body.push(Unreachable);
+		// No closure of this arity can be converted, so the cast throws, as on HashLink and Wasm32.
+		body = body.concat(representation.raiseFailure(WasmRuntimeFailure.InvalidCast) ?? []).concat([Unreachable]);
 		setBody(castName(target), functions, [{type: I32}], body);
 	}
 

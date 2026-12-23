@@ -1199,6 +1199,11 @@ class WasmFunctionLower {
 								End,
 								End
 							]));
+						case Array(_) | Iterator(_) | ManagedBytes if (value.type.match(Dyn)):
+							// The IR checked the other references before the cast (`IrCheckedDynamicCasts`), and leaves these to the target.
+							emit(body,
+								checkedReference(output.type, requiredLocal(values, value.id),
+								requiredLocal(values, output.id)));
 						default:
 							emit(body, [
 								LocalGet(requiredLocal(values, value.id)),
@@ -2582,6 +2587,40 @@ class WasmFunctionLower {
 		return isHandleScalar(type)
 			? [LocalGet(source), I32Eqz, If(null), I32Const(0), LocalSet(destination), Else].concat(box).concat([End])
 			: box;
+	}
+
+	/**
+	 * Copies the Dynamic in `source` to `destination` as an array, an iterator or bytes. Every such value has one header whatever
+	 * its element type is, and a value with another throws, as on HashLink and Wasm GC, instead of being read as one; null passes.
+	 */
+	function checkedReference(type:IrType, source:Int, destination:Int):Array<WasmInstruction> {
+		var header:IrType = switch type {
+			case Array(_): Array(Dyn);
+			case Iterator(_): Abstract(compiler.ir.IrTypeTools.HX_ITERATOR);
+			default: type;
+		};
+		return [
+			LocalGet(source),
+			If(null),
+			// A static closure is a tagged address, with no header to read.
+			LocalGet(source),
+			I32Const(1),
+			I32And,
+			If(null)
+		].concat(trapOrThrow(InvalidCast, 2)).concat([
+			End,
+			LocalGet(source),
+			I32Load(0),
+			I32Const(typeId(header)),
+			I32Eq,
+			I32Eqz,
+			If(null)
+		]).concat(trapOrThrow(InvalidCast, 2)).concat([
+			End,
+			End,
+			LocalGet(source),
+			LocalSet(destination)
+		]);
 	}
 
 	static inline function isHandleScalar(type:IrType):Bool
