@@ -340,6 +340,7 @@ class TestCatalog {
 		"ScopedSpansMain",
 		"TypingWarningsMain",
 		"CheckBuildParityMain",
+		"AnalyzeNullSafetyMain",
 		"LostStructChangeMain",
 		"UnusedLocalsMain",
 		"UnusedPrivatesMain",

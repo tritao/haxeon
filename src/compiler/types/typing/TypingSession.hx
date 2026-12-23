@@ -969,6 +969,17 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			recordRecovered(finding);
 
 	/**
+	 * The errors of the bodies typed so far, those that failed first and then the null-safety errors, as `failIfRecovered` fails
+	 * with them; the session keeps none. For a caller that types bodies one by one (`AnalysisTransaction`).
+	 */
+	public function takeRecoveredErrors():Array<Diagnostic> {
+		recordNullSafetyFindings();
+		var errors = recoveredErrors.copy();
+		recoveredErrors.truncate(0);
+		return errors;
+	}
+
+	/**
 	 * Drops the recovered errors inside `span`: what an interface default's copies reported in their classes' terms, which the
 	 * default's own error stands for (`ProgramTyper.checkDefaults`).
 	 */

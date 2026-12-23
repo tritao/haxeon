@@ -472,7 +472,7 @@ class AnalysisTransaction {
 					if (token != null)
 						token.check();
 					var target = entry.target;
-					var unitOut = typingSession.beginUnit();
+					var mark = typingSession.checkpoint(), unitOut = typingSession.beginUnit();
 					try {
 						var typedFn = bodyTyper.typeFunction(entry.canonical, target.owner, target.isStatic);
 						typingSession.endUnit(unitOut);
@@ -512,12 +512,11 @@ class AnalysisTransaction {
 							writable.typingWarnings.set(target.canonicalName, fnWarnings);
 						else
 							writable.typingWarnings.remove(target.canonicalName);
-					} catch (error:CompileError) {
-						typingSession.endUnit(unitOut);
-						for (d in error.diagnostics)
-							recoveredErrors.push(d);
-					}
+					} catch (error:CompileError)
+						typingSession.recover(mark, error);
 				}
+				// A body with null-safety errors types: they are the session's findings, not a failure of `typeFunction`.
+				recoveredErrors = typingSession.takeRecoveredErrors();
 				// What the editor indexes of the bodies that failed (`TypingSession.typePartialBodies`).
 				if (recoveredErrors.length > 0)
 					partial = typingSession.typePartialBodies();
