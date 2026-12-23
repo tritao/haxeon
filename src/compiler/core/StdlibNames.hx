@@ -318,6 +318,13 @@ class StdlibNames {
 	public static inline final FLOAT_TO_UNSIGNED_BITS = "std.builtin.FloatMethods.unsignedBits";
 	public static inline final HASH_MAP = "std.collections.HashMap";
 
+	/** The read-only array view, whose empty literal is one shared array per element, as `haxe.ds.ReadOnlyArray`'s is. */
+	public static inline final READONLY_ARRAY = "std.collections.ReadonlyArray";
+
+	/** The views of part of an array, which a loop walks by index rather than through their iterators (`IterationProtocol.indexed`). */
+	public static inline final ARRAY_SPAN = "std.collections.Span";
+	public static inline final READONLY_ARRAY_SPAN = "std.collections.ReadonlySpan";
+
 	/** The argument of a `@:generic` class's shared specialization (`GenericSpecializationPolicy.SHARED_REFERENCE`). */
 	public static inline final SHARED_REFERENCE = "runtime.SharedReference";
 	public static inline final OBSERVABLE_SOURCE = "std.reactive.ObservableSource";
@@ -630,6 +637,9 @@ class StdlibNames {
 		UINT64_METHODS,
 		MAP_METHODS,
 		HASH_MAP,
+		READONLY_ARRAY,
+		ARRAY_SPAN,
+		READONLY_ARRAY_SPAN,
 		SHARED_REFERENCE,
 		OBSERVABLE_SOURCE,
 		REACTIVE_RUNTIME,

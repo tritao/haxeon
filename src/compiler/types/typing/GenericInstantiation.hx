@@ -806,6 +806,11 @@ class GenericInstantiation {
 							inferTypeParameters(patternArguments[index], actualArguments[index], parameters,
 								substitutions, span);
 					default:
+						var converted = convertedArguments(name, actual, span);
+						if (converted != null && converted.length == patternArguments.length)
+							for (index in 0...patternArguments.length)
+								inferTypeParameters(patternArguments[index], converted[index], parameters,
+									substitutions, span);
 				}
 			case FunctionType(writtenArguments, patternResult, _):
 				// A written `T` that is `Void` here takes no argument (`VoidArguments`): `T->U` matches `() -> u`.
@@ -839,6 +844,49 @@ class GenericInstantiation {
 				}
 			default:
 		}
+
+	/**
+	 * The type arguments of the abstract `name` that a value of `actual` implicitly converts to, as Haxe finds them: those of a
+	 * result `actual`'s own abstract has a conversion to, else those a type `name` is declared `from` gives when it meets
+	 * `actual` (`Array<Int>` meets the `Array<T>` of a `ReadonlyArray<T>`). Null when neither decides every one.
+	 */
+	function convertedArguments(name:String, actual:CompilerType, span:SourceSpan):Null<Array<CompilerType>> {
+		var target = session.declarations.abstracts.get(name);
+		if (target == null || target.typeParameters.length == 0 || actual.match(TDynamic | TNull))
+			return null;
+		switch actual {
+			case TAbstract(id, arguments, _):
+				var source = session.declarations.abstractDeclarationById(id.symbol);
+				if (source != null) {
+					var own = session.representation.typeParameterSubstitutions(source.typeParameters, arguments);
+					for (method in source.methods)
+						if (!method.isStatic && method.arguments.length == 0
+							&& AstFunctions.hasMetadata(method, "to"))
+							switch session.declarations.types.resultType(method, own) {
+								case TAbstract(result, resultArguments,
+									_) if (result.name == name): return resultArguments;
+								default:
+							}
+					for (type in source.toTypes)
+						switch session.declarations.resolve(type, source.span, own) {
+							case TAbstract(result, resultArguments, _) if (result.name == name): return resultArguments;
+							default:
+						}
+				}
+			default:
+		}
+		for (type in target.fromTypes) {
+			var found:Map<String, CompilerType> = [];
+			inferTypeParameters(type, actual, target.typeParameters, found, span);
+			var arguments = [for (parameter in target.typeParameters) {
+				var argument = found.get(parameter);
+				if (argument != null) argument;
+			}];
+			if (arguments.length == target.typeParameters.length)
+				return arguments;
+		}
+		return null;
+	}
 
 	function abstractReceiverType(name:String, substitutions:Map<String, CompilerType>):CompilerType {
 		var decl = session.declarations.abstracts.required(name),

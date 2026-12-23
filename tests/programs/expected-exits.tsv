@@ -952,3 +952,6 @@ enum-nullable-payload-literal	42
 struct-empty	42
 interface-cast-value-boxes	42
 record-update	42
+flattened-comprehension-sources	42
+readonly-array	42
+array-spans	42

@@ -2382,7 +2382,6 @@ class ExpressionTyper {
 			default: false;
 		};
 
-	/** `0...held.length`, the indices of the array a comprehension over `index => element` holds. */
 	/** Whether the capture `field` of the lambda `scope` is in is kept in a cell, so it can be written. */
 	public static function isCellCapture(scope:Scope, field:String):Bool {
 		var binding = scope.captureBinding(field);
@@ -2396,7 +2395,8 @@ class ExpressionTyper {
 		return binding.local;
 	}
 
-	static function indexRange(held:TemporaryLocal, span:SourceSpan):AstExpression
+	/** `0...held.length`, the indices of the array or span a loop holds. */
+	public static function indexRange(held:TemporaryLocal, span:SourceSpan):AstExpression
 		return Range(IntegerLiteral(0, span), Member(TemporaryVariable(held, span), "length", span), span);
 
 	/**
@@ -2469,6 +2469,15 @@ class ExpressionTyper {
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
 			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
+		if (valueName == null && IterationProtocol.indexed(b.exprTypeAt(typedIterableId))) {
+			var held = session.numberedTemporary("__haxeon_span"),
+				index = session.temporaryName("__haxeon_index");
+			return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
+				ArrayComprehension(index, null, indexRange(held, span),
+				bindOptional(keyName, keySpan, held, index, span, predicate, span),
+				bindElement(keyName, keySpan, held, index, span, value, span), flattened, span, span, null), span),
+				scope, expectedType);
+		}
 		var declared = IterationProtocol.declaredBy(session.declarations, b.exprTypeAt(typedIterableId),
 			valueName != null);
 		if (declared != null) {
@@ -2648,6 +2657,16 @@ class ExpressionTyper {
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
 			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
+		if (valueName == null && IterationProtocol.indexed(b.exprTypeAt(typedIterableId))) {
+			var held = session.numberedTemporary("__haxeon_span"),
+				index = session.temporaryName("__haxeon_index");
+			return bodyTyper.typeExpressionId(BlockExpression([TemporaryDeclaration(held, null, iterable, span)],
+				MapComprehension(index, null, indexRange(held, span),
+				bindOptional(keyName, keySpan, held, index, span, predicate, span),
+				bindElement(keyName, keySpan, held, index, span, key, span),
+				bindElement(keyName, keySpan, held, index, span, value, span), span, span, null), span),
+				scope, expectedType);
+		}
 		var declared = IterationProtocol.declaredBy(session.declarations, b.exprTypeAt(typedIterableId),
 			valueName != null);
 		if (declared != null) {

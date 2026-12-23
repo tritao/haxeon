@@ -1,7 +1,7 @@
 # Collections
 
-`Array` and `Map` are built in. `std.collections` adds what keys and holds values by value, a sequence that grows at both
-ends, and a map and a queue kept in order.
+`Array` and `Map` are built in. `std.collections` adds read-only and partial views of arrays, what keys and holds values by
+value, a sequence that grows at both ends, and a map and a queue kept in order.
 
 ```haxe
 import std.collections.Deque;
@@ -22,6 +22,62 @@ Writing `values[values.length]` throws `RuntimeError` with kind `IndexOutOfBound
 `reserve(n)` hints at total capacity without changing the length (Wasm ignores the hint). Use `truncate(n)` to
 shorten an array and `resize(n, fill)` to grow it: new slots copy a struct but share a class reference.
 Even for shrinking, `resize(n)` requires an element type with a natural default (see [E1035](ERRORS.md#e1035-array-grown-without-a-value)).
+
+## Read-only arrays and spans
+
+`ReadonlyArray<T>`, `Span<T>` and `ReadonlySpan<T>` see an array's elements without copying them, so a hot loop or an
+accessor needs no defensive `copy()`:
+
+```haxe
+import std.collections.ReadonlyArray;
+import std.collections.ReadonlySpan;
+import std.collections.Span;
+
+class Track {
+	final samples:Array<Float> = [1, 2, 3, 4];
+
+	public function new() {}
+
+	public function view():ReadonlyArray<Float>
+		return samples; // the array itself, which the caller cannot write
+
+	public function scale(from:Int, count:Int, factor:Float):Void {
+		final part = Span.of(samples, from, count);
+		for (index in 0...part.length)
+			part[index] *= factor;
+	}
+}
+
+function sum(values:ReadonlySpan<Float>):Float {
+	var total = 0.0;
+	for (value in values)
+		total += value;
+	return total;
+}
+
+function main():Int {
+	final track = new Track();
+	track.scale(1, 2, 10);
+	return sum(track.view().subspan(1, 2)) == 50 ? 0 : 1;
+}
+```
+
+| | Made from | Has |
+| --- | --- | --- |
+| `ReadonlyArray<T>` | an `Array<T>`, implicitly | `Array`'s methods that change nothing, `isEmpty()`, `asSpan()`, `subspan(offset, length)` |
+| `Span<T>` | `Span.of(array, ?offset, ?length)` | `length`, `isEmpty()`, `span[i]`, `span[i] = v`, `slice(start, ?length)`, `fill(v)`, `copyFrom(source)`, `toArray()` |
+| `ReadonlySpan<T>` | `ReadonlySpan.of(...)`, `ReadonlySpan.empty()`, or a `Span<T>`, implicitly | what `Span` has, without the writes |
+
+- They are views, not snapshots: a write to the array shows in each of them. None converts back to an `Array<T>`; `copy()`
+  or `toArray()` makes one.
+- A `ReadonlyArray` is the array itself. A span is a value of an array, an offset and a length. Making, slicing, passing and
+  looping over them allocates nothing, for elements of any type. (A `--no-inline` build for Wasm copies struct
+  elements, and a span converted to a `ReadonlySpan`, to objects.) Calling `iterator()` oneself makes an iterator.
+- An index or range outside a span throws `RuntimeError` with kind `IndexOutOfBounds`, as `copyFrom` does for a source
+  longer than the span; the two may overlap. A span keeps its bounds when its array grows, and throws for an element that
+  a shorter array no longer has.
+- `span[i]` of a struct is a copy: change it and store it back.
+- `runtime.memory.Span<T>` is another type, over [native memory](NATIVE_MEMORY.md).
 
 ## Keyed by value
 

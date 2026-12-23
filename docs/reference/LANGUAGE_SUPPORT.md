@@ -219,6 +219,10 @@ The current subset includes:
   functions and imported functions. Bare uppercase names resolve as references, such as enum constructors, enum abstract
   values and static inline constants. An unknown uppercase name reports an error at the identifier.
 - Array iteration and comprehensions
+- Views of arrays without a copy, `std.collections.ReadonlyArray`, `Span` and `ReadonlySpan`
+  ([COLLECTIONS.md](COLLECTIONS.md#read-only-arrays-and-spans)); a loop over a span reads it by index and makes no iterator
+- A generic function's type parameter is inferred through an argument's implicit conversion, as in Haxe: an `Array<Int>`
+  passed as a `ReadonlyArray<T>` makes `T` Int
 - An abstract can overload arithmetic and comparisons with static methods marked `@:op`, for example
   `@:op(A + B)`, `@:op(-A)` and `@:op(A < B)`. A comparison must return `Bool`. If both operands' abstracts
   supply matching overloads, the call is ambiguous.

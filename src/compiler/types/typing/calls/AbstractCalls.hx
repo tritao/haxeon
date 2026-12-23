@@ -9,6 +9,7 @@ import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstFunction;
+import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.Scope;
 import compiler.types.TypedBody.TypedExprId;
@@ -265,9 +266,24 @@ class AbstractCalls {
 				session.declarations.types.resultType(signature, substitutions), span);
 		}
 		var prepared = calls.callArguments.typeGenericCallArgumentsId(signature, arguments, scope, span, null,
-			substitutions);
+			substitutions, receiverFixesTypes(method, typeArguments));
 		return genericInstantiation.specializeId(methodKey, signature, prepared.argumentIds, span, scope,
 			abstractName, false, prepared.substitutions, receiverId);
+	}
+
+	/**
+	 * Whether a receiver with the type arguments `typeArguments` decides every type of a call of `method`, so that each argument
+	 * converts to its parameter's type: an Int stored in a `Box<Float>` is a Float, as in a generic class's method. A method with
+	 * type parameters of its own infers them from its arguments, and so does a receiver whose type arguments are still open.
+	 */
+	static function receiverFixesTypes(method:AstFunction, typeArguments:Array<CompilerType>):Bool {
+		var own = method.typeParameters;
+		if (own != null && own.length > 0)
+			return false;
+		for (argument in typeArguments)
+			if (argument.match(TDynamic) || Monomorphs.containsUnbound(argument))
+				return false;
+		return true;
 	}
 
 	/**

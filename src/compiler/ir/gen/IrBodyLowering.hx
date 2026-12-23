@@ -3206,7 +3206,8 @@ class IrBodyLowering {
 				var emptyRoElement:Null<CompilerType> = null;
 				if (body.exprKindAt(valId) == KArrayLiteral && body.exprArg1At(valId) == 0) {
 					switch exprType {
-						case TAbstract(absId, _, TArray(el)) if (absId.name == "haxe.ds.ReadOnlyArray"):
+						case TAbstract(absId, _, TArray(el)) if (absId.name == "haxe.ds.ReadOnlyArray"
+							|| absId.name == StdlibNames.READONLY_ARRAY):
 							emptyRoElement = el;
 						default:
 					}
@@ -3989,6 +3990,19 @@ class IrBodyLowering {
 		builder.select(afterBlock);
 	}
 
+	/**
+	 * Whether the value `valId` of the comprehension `id` is a nested `for`, whose elements go into the result one by one. One over
+	 * a span, an index and element, or an iterator is a block around its loop (`ExpressionTyper.typeArrayComprehensionId`), and
+	 * it alone has the comprehension's own type: any other value has the type of one element.
+	 */
+	static function flattenedComprehensionInBody(body:TypedBody, id:TypedExprId, valId:TypedExprId):Bool
+		return switch body.exprKindAt(valId) {
+			case KArrayComprehension: body.poolAt(body.exprAuxAt(valId) + 3) != 0;
+			case KBlockExpression: TypeRelations.equals(body.types[body.exprTypeAt(valId)],
+				body.types[body.exprTypeAt(id)]);
+			default: false;
+		};
+
 	static function lowerArrayComprehensionInBody(gen:IrGenerator, body:TypedBody, id:TypedExprId,
 			exprType:CompilerType, builder:IrBuilder, localTypes:IrLocalTypes):IrValue {
 		var resultElement = switch exprType {
@@ -4069,7 +4083,7 @@ class IrBodyLowering {
 		} else {
 			builder.store(inputLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
 		}
-		var flattened = body.exprKindAt(valId) == KArrayComprehension && body.poolAt(body.exprAuxAt(valId) + 3) != 0;
+		var flattened = flattenedComprehensionInBody(body, id, valId);
 		var jumps = containsLoopJumpInBody(body, valId)
 			|| (condId != TypedExprId.NONE && containsLoopJumpInBody(body, condId));
 		// Without a condition, a nested `for` or a jump, the result has one element per input, preallocated and set by index;

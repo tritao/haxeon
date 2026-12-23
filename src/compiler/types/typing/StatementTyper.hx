@@ -1472,6 +1472,20 @@ class StatementTyper {
 		var typedIterableId = BodyTyper.unwrapNullableId(builder, declaredIterableId, session.relations);
 		session.nullSafety.checkIterableId(builder, declaredIterableId);
 		var typedIterableType = builder.exprTypeAt(typedIterableId);
+		if (valueName == null && IterationProtocol.indexed(typedIterableType)) {
+			var held = session.numberedTemporary("__haxeon_span"),
+				index = session.temporaryName("__haxeon_index"),
+				loopBody:Array<AstStatement> = [
+					VarDeclaration(name, null, Index(TemporaryVariable(held, span),
+						DeclaredVariable(index, span.start, span), span), span, keySpan, true)
+				];
+			for (statement in body.decodeBlock(start, count))
+				loopBody.push(statement);
+			return bodyTyper.typeBuiltStatement(If(BoolLiteral(true, span), [
+				TemporaryDeclaration(held, null, body.decodeExpression(iterExprId), span),
+				ForIn(index, null, ExpressionTyper.indexRange(held, span), loopBody, span, span, null)
+			], [], span), scope, result);
+		}
 		// Haxe iterates an abstract through the `iterator()` or `keyValueIterator()` it declares: the loop runs over that call.
 		var declared = IterationProtocol.declaredBy(session.declarations, typedIterableType, valueName != null);
 		if (declared != null)

@@ -18,6 +18,9 @@ export TZ=Asia/Kolkata
 cases=(objects arrays enums closures dynamic exceptions strings)
 # One list drives compilation and execution for every target and inline setting.
 inline_cases=(
+	array-spans
+	readonly-array
+	flattened-comprehension-sources
 	record-update
 	local-generic-function
 	generic-erased-enum-tag
@@ -211,6 +214,10 @@ for inline in 0 1; do
 			--export=ArrayWordBench.prepare --export=ArrayWordBench.perform \
 			--output="$parity_output_dir/wasm-parity-$target-word-access-census-inline-$inline.wasm" \
 			--entry=struct-array-word-access --root=tests/programs tests/programs/struct-array-word-access.hx
+		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
+			--export=SpanCensus.prepare --export=SpanCensus.perform \
+			--output="$parity_output_dir/wasm-parity-$target-span-census-inline-$inline.wasm" \
+			--entry=array-spans --root=tests/programs tests/programs/array-spans.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) --target="$target" "${iterator_census_flags[@]}" \
 			--export=LanePolicyCensus.prepare --export=LanePolicyCensus.perform \
 			--output="$parity_output_dir/wasm-parity-$target-lane-policy-census-inline-$inline.wasm" \
@@ -1289,6 +1296,17 @@ async function run(name, target, program = name) {
 	    if (result !== 42 || allocations !== 0)
 	      failures.push(`word access census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
 	    else console.log(`PASS: word access census on ${target}, inline=${inline}, n=${n}`);
+	  }
+	  const spanBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-span-census-inline-${inline}.wasm`));
+	  const span = (await WebAssembly.instantiate(spanBytes, {haxeon_runtime: runtime, std})).instance;
+	  const spanCount = target === "wasm32" ? span.exports["haxeon.memory.allocation_count"] : span.exports.__allocation_count;
+	  for (const n of [8, 1024]) {
+	    span.exports["SpanCensus.prepare"](n);
+	    const before = spanCount(), result = span.exports["SpanCensus.perform"](), allocations = spanCount() - before;
+	    // Without inlining, a struct element or a span converted to a read-only one is copied to an object of its own.
+	    if (result !== 42 || (inline && allocations !== 0))
+	      failures.push(`span census (${target}, inline=${inline}, n=${n}): result=${result}, allocations=${allocations}`);
+	    else console.log(`PASS: span census on ${target}, inline=${inline}, n=${n}`);
 	  }
 	  const scopeBytes = fs.readFileSync(path.join(outputDir, `wasm-parity-${target}-scope-creation-census-inline-${inline}.wasm`));
 	  const scope = (await WebAssembly.instantiate(scopeBytes, {haxeon_runtime: runtime, std})).instance;

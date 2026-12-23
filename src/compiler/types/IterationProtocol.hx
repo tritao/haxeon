@@ -2,6 +2,7 @@ package compiler.types;
 
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.NominalKind;
@@ -338,6 +339,16 @@ class IterationProtocol {
 					return method;
 		return null;
 	}
+
+	/**
+	 * Whether a loop over `type` reads elements `0...length` of it by index, as a loop over an array does: a span of an array,
+	 * whose iterator gives the same elements and would be an object made for each loop.
+	 */
+	public static function indexed(type:CompilerType):Bool
+		return switch type {
+			case TAbstract(id, _, _): id.name == StdlibNames.ARRAY_SPAN || id.name == StdlibNames.READONLY_ARRAY_SPAN;
+			default: false;
+		};
 
 	public static function structuralIterator(type:CompilerType):Bool
 		return switch type {

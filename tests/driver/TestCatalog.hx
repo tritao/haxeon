@@ -412,6 +412,7 @@ class TestCatalog {
 		"CompilerTypeInternMain",
 		"SymbolTableMain",
 		"SmallArrayMain",
+		"ReadonlyViewsMain",
 		"IrGvnMain",
 		"IrLicmMain",
 		"IrBoundsCheckEliminationMain",
