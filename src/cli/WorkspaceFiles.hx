@@ -20,6 +20,12 @@ import sys.io.File;
  * `excludeFiles` entry is a source file: a path from the workspace's directory, or without a `/` a file name wherever it is, either
  * with `*` and `**` (`PathGlob`). It leaves out sources only, never a manifest. Hidden directories, `DEFAULT_EXCLUDED_DIRS` and
  * the workspace's `buildDir` are always left out.
+ *
+ * `[lint.excludeFilesByRule]` leaves files out of one lint rule, or group of them, alone, by entries written as `excludeFiles`
+ * are. They stay among `sources`, and the other rules read them:
+ *
+ *   [lint.excludeFilesByRule]
+ *   shadowed-local = ["kit/src/kit/Registration.hx"]
  */
 class WorkspaceFiles {
 	public static final DEFAULT_EXCLUDED_DIRS = ["build", "out", "vendor", "third_party"];
@@ -29,11 +35,13 @@ class WorkspaceFiles {
 	final excludedNames:Map<String, Bool> = [];
 	final excludedPaths:Array<String> = [];
 	final excludedFiles:Array<PathGlob>;
+	final excludedFilesByRule:Map<String, Array<PathGlob>>;
 	final foundManifests:Map<String, Bool> = [];
 	final foundSources:Array<String> = [];
 	var walked = false;
 
-	public function new(workspace:WorkspaceManifest, exclude:Array<String>, ?excludeFiles:Array<String>) {
+	public function new(workspace:WorkspaceManifest, exclude:Array<String>, ?excludeFiles:Array<String>,
+			?excludeFilesByRule:Map<String, Array<String>>) {
 		this.workspace = workspace;
 		root = Path.removeTrailingSlashes(Path.normalize(workspace.root));
 		for (name in DEFAULT_EXCLUDED_DIRS)
@@ -50,15 +58,19 @@ class WorkspaceFiles {
 			else
 				excludedNames.set(trimmed, true);
 		}
-		excludedFiles = [for (entry in excludeFiles ?? []) new PathGlob(entry)];
+		excludedFiles = globs(excludeFiles ?? []);
+		excludedFilesByRule = [for (rule => entries in excludeFilesByRule ?? []) rule => globs(entries)];
 	}
 
 	/** The files of the workspace at `workspacePath`, by the `[lint]` section of `policyPath`, or of the workspace without one. */
 	public static function load(workspacePath:String, ?policyPath:String):WorkspaceFiles {
 		var policy = WorkspaceLintPolicy.select(workspacePath, policyPath);
 		return new WorkspaceFiles(WorkspaceManifest.load(workspacePath), policy.list("exclude"),
-			policy.list("excludeFiles"));
+			policy.list("excludeFiles"), policy.excludeFilesByRule);
 	}
+
+	static function globs(entries:Array<String>):Array<PathGlob>
+		return [for (entry in entries) new PathGlob(entry)];
 
 	/** Every manifest, sorted, with those outside the directory that the workspace's projects reach by path. */
 	public function manifests():Array<String> {
@@ -88,6 +100,12 @@ class WorkspaceFiles {
 		];
 	}
 
+	/** The lint rules `[lint.excludeFilesByRule]` leaves the source file at `path` out of. */
+	public function excludedRules(path:String):Array<String> {
+		var normalized = Path.normalize(path);
+		return [for (rule => files in excludedFilesByRule) if (matchesSource(files, normalized)) rule];
+	}
+
 	/** Whether the file or directory at `path` is left out; one outside the workspace's directory is only by its whole path. */
 	public function excludes(path:String):Bool {
 		var normalized = Path.removeTrailingSlashes(Path.normalize(path));
@@ -115,11 +133,15 @@ class WorkspaceFiles {
 		return false;
 	}
 
-	function isExcludedSource(path:String):Bool {
-		if (excludedFiles.length == 0 || !StringTools.endsWith(path, ".hx"))
+	function isExcludedSource(path:String):Bool
+		return matchesSource(excludedFiles, path);
+
+	/** Whether one of `files` matches `path`, a source file below the workspace's directory. */
+	function matchesSource(files:Array<PathGlob>, path:String):Bool {
+		if (files.length == 0 || !StringTools.endsWith(path, ".hx") || !StringTools.startsWith(path, root + "/"))
 			return false;
 		var relative = path.substr(root.length + 1), name = Path.withoutDirectory(path);
-		for (glob in excludedFiles)
+		for (glob in files)
 			if (glob.matches(glob.hasDirectory ? relative : name))
 				return true;
 		return false;

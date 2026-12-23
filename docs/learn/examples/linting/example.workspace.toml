@@ -33,5 +33,8 @@ null-safety-downgrade = ["legacy-pkg"]
 warnings-as-errors-opt-out = ["app"]
 unscoped-source-roots = ["ported-lib"]
 
+[lint.excludeFilesByRule]
+shadowed-local = ["kit/src/kit/Registration.hx"]
+
 [defaults.lint]
 enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]

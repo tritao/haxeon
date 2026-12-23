@@ -328,9 +328,22 @@ source files: by path from the workspace file, or without a `/` by file name whe
 one name and `**` for any number of directories. Directories named `build`, `out`, `vendor` or `third_party`, hidden ones and the
 workspace's `buildDir` are always left out.
 
+`[lint.excludeFilesByRule]` leaves files out of one rule only, or of a group's rules, such as a file whose hash is recorded and
+which one rule would have changed. The other rules still read them:
+
+```toml
+[lint.excludeFilesByRule]
+shadowed-local = ["kit/src/kit/Registration.hx"]
+mutex-defer-release = ["*.gen.hx", "schemas/**"]
+```
+
+Each entry is written as those of `excludeFiles`, which still leaves its files out of every rule. A name that is no rule or group
+is an error, as are `layering`, `split-packages`, `no-compat` and `manifest-policy`, which check manifests and packages:
+`[lint.allow]` lists their exceptions. `haxeon fmt` formats these files.
+
 A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
 `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `mutex-defer-release`), named by `--only`, instead checks the
-projects the workspace lists and what they depend on, less the same files. It does not combine with rules that read files.
+projects the workspace lists and what they depend on, less the same files and those `[lint.excludeFilesByRule]` lists for it. It does not combine with rules that read files.
 
 The opt-in rule `layering` checks a workspace rather than files: it takes no file
 arguments, reads syntax and manifests only, and has no `--fix`.

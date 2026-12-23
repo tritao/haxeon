@@ -461,6 +461,7 @@ class TestCatalog {
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
 		"WorkspaceFilesMain",
+		"LintExcludeFilesByRuleMain",
 		"CheckLibraryMain",
 		"VariantBuildDirectoryMain",
 		"WorkspaceDependenciesMain",

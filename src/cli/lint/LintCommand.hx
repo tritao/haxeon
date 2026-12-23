@@ -51,7 +51,7 @@ import sys.io.File;
  *
  * `--workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory but those its
  * `[lint]` `exclude` and `excludeFiles` leave out (`cli.WorkspaceFiles`), each as if it were named here, with every manifest of the
- * workspace given with `--manifest`. PATHs then narrow the pass to the files they name or hold.
+ * workspace given with `--manifest`. `[lint.excludeFilesByRule]` takes single rules from the files it lists. PATHs then narrow the pass to the files they name or hold.
  *
  * The opt-in rule `layering` (`--only layering --workspace FILE [--layering FILE]`, see LayeringLint) checks a workspace's
  * units against its layering policy and takes no files.
@@ -212,7 +212,7 @@ class LintCommand {
 			return lintFiles(files.sources(paths), files.manifests(),
 				all ? ruleMap(LintManifest.expandRuleOrGroup("all") ?? []) : hasOnly ? onlyRules : null, excludedRules,
 				fix,
-				standardLibrary, typedRules);
+				standardLibrary, typedRules, files.excludedRules);
 		}
 		if (workspace != null || hasWorkspaceRule) {
 			var workspaceUsage =
@@ -315,11 +315,12 @@ class LintCommand {
 	/**
 	 * Lints `files`, resolving imports against the source roots of `manifests` besides each file's own project. `cliSelected` is the
 	 * command line's rules; without them each file loads `[lint]` from its nearest `haxeon.toml`, falling back to `default`. The
-	 * rules `excluded` holds are taken from either.
+	 * rules `excluded` holds are taken from either, and those `excludedFor` gives for a file from that file.
 	 */
 	static function lintFiles(files:Array<String>, manifests:Array<String>, cliSelected:Null<Map<String, Bool>>,
 			excludedRules:Map<String, Bool>, fix:Bool, standardLibrary:Null<String>,
-			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>):Int {
+			typedRules:Null<(rule:String, files:Array<String>, fix:Bool) -> Int>,
+			?excludedFor:(path:String) -> Array<String>):Int {
 		if (cliSelected != null)
 			for (excluded in excludedRules.keys())
 				cliSelected.remove(excluded);
@@ -368,6 +369,14 @@ class LintCommand {
 				for (excluded in excludedRules.keys())
 					selected.remove(excluded);
 				rulesForFile.set(path, selected);
+			}
+			var left = excludedFor == null ? [] : excludedFor(path);
+			if (left.length > 0) {
+				// A copy: the command line's rules are one map for every file.
+				var remaining = (rulesForFile.get(path) ?? []).copy();
+				for (rule in left)
+					remaining.remove(rule);
+				rulesForFile.set(path, remaining);
 			}
 		}
 

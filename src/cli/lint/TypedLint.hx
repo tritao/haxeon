@@ -247,7 +247,8 @@ class TypedLint {
 
 	/**
 	 * Runs a read-only typed lint rule across a workspace's resolved project graph. Each non-excluded `.hx` source file
-	 * (respecting `[lint]` `exclude` and `excludeFiles` from `policyFile` / `workspaceFile` and optional `filterPaths`) is assigned to a single
+	 * (respecting `[lint]` `exclude` and `excludeFiles`, and `[lint.excludeFilesByRule]` for this rule, from `policyFile` /
+	 * `workspaceFile` and optional `filterPaths`) is assigned to a single
 	 * owning project (preferring its root package, otherwise the smallest project whose transitive dependencies include it),
 	 * and each project with owned files is analyzed once with full transitive dependencies, package scoping, generated sources,
 	 * and FFI declarations. The projects are first typed together, which clears those with nothing to report (`SharedLint`); only
@@ -296,7 +297,7 @@ class TypedLint {
 					if (!StringTools.endsWith(src, ".hx"))
 						continue;
 					var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
-					if (workspaceFiles.excludes(abs))
+					if (workspaceFiles.excludes(abs) || workspaceFiles.excludedRules(abs).indexOf(rule) >= 0)
 						continue;
 					if (!matchesFilters(abs))
 						continue;

@@ -87,6 +87,10 @@ In a workspace, `${workspace}/PATH` names a path below the directory of the near
 can reach another without counting `../`. It works in `sourceRoots`, `unscopedSourceRoots`, `sources`, the `native`, `ffi` and
 `generate` paths, and only as a path's first directory. Dependencies use `{ workspace = true }` instead.
 
+The workspace file's own settings are described with the commands that read them: `[[projects]]` and `[defaults]` with
+[`haxeon workspace`](cli/build-run.md#workspace), and `[lint]` (`exclude`, `excludeFiles`, `[lint.excludeFilesByRule]`,
+`[lint.deny]`, `[lint.allow]`) with [`haxeon lint`](cli/test-quality.md#lint).
+
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `version` | integer | `1` | The manifest format; only 1 exists. |

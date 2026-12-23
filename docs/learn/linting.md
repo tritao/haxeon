@@ -194,4 +194,11 @@ haxeon lint --workspace example.workspace.toml
 haxeon fmt --check --workspace example.workspace.toml
 ```
 
+To keep a file out of one rule while the others still check it, list it under that rule:
+
+```toml
+[lint.excludeFilesByRule]
+shadowed-local = ["kit/src/kit/Registration.hx"]
+```
+
 [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

@@ -103,6 +103,12 @@ class WorkspaceLintPolicy {
 	final deny:Null<ManifestObject>;
 	final allow:Null<ManifestObject>;
 
+	/**
+	 * `[lint.excludeFilesByRule]`: by lint rule, the source files it leaves alone, written as `excludeFiles` are. A group's
+	 * entry is here under each of its rules.
+	 */
+	public final excludeFilesByRule:Map<String, Array<String>> = [];
+
 	/** Reads and checks both tables of `document`, the decoded workspace or policy file at `path`. */
 	public function new(document:ManifestObject, path:String) {
 		section = document.optionalObject("lint");
@@ -126,6 +132,18 @@ class WorkspaceLintPolicy {
 				for (key in [legacy.deny, legacy.allow])
 					if (key != null && (names(section, key) || key == "allowSplitPackages" && names(layering, key)))
 						throw new InternalError('$path sets the policy "$policy" both in [lint.$table] and by the older key "$key"; remove "$key"');
+		}
+		var byRule = section == null ? null : section.optionalObject("excludeFilesByRule", "lint.excludeFilesByRule");
+		if (byRule != null) {
+			var table = byRule.within('$path [lint.excludeFilesByRule]');
+			for (name in table.keys()) {
+				var rules = project.PackageManifest.LintManifest.expandRuleOrGroup(name);
+				if (rules == null)
+					throw new InternalError('$path [lint.excludeFilesByRule] names "$name", which is no lint rule or group that reads source files');
+				var files = table.stringArray(name, []);
+				for (rule in rules)
+					excludeFilesByRule.set(rule, (excludeFilesByRule.get(rule) ?? []).concat(files));
+			}
 		}
 	}
 
@@ -232,7 +250,8 @@ class WorkspaceManifest {
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
 		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
-		"forbidCompat", "exclude", "excludeFiles", "allowSplitPackages", "deny", "allow", "compat", "split-packages",
+		"forbidCompat", "exclude", "excludeFiles", "excludeFilesByRule", "allowSplitPackages", "deny", "allow",
+		"compat", "split-packages",
 		"null-safety-downgrade", "warnings-as-errors-opt-out", "unscoped-source-roots", "lint-disable", "layering",
 		"layers", "applicationOnly", "projects", "path", "name", "tags", "cache", "inputs", "shards"
 	];
