@@ -88,12 +88,12 @@ function main():Int {
 		== '{"type":"string","minLength":2,"maxLength":4,"pattern":"^[a-z\\\\d]+$$","description":"What to look for."}');
 	expect(3, search?.field("points")?.toString() == '{"type":"array","items":$point,"minItems":1,"maxItems":2}');
 	expect(4, search?.field("limit")?.toString() == '{"anyOf":[{"type":"integer","minimum":1},{"type":"null"}]}');
-	expect(5, search?.field("height")?.toString() == '{"type":"number","maximum":100}');
+	expect(5, search?.field("height")?.toString() == '{"type":"number","maximum":100,"default":1}');
 	expect(6, JsonSchema.toJson<Window>()
 		== '{"type":"object","properties":{"from":{"type":"integer","minimum":0},"label":{"anyOf":[{"type":"string","maxLength":3},{"type":"null"}]}},"required":["from"],"additionalProperties":false}');
 	expect(7,
 		methods[1].inputSchema.toString()
-		== '{"type":"object","properties":{"size":{"anyOf":[{"type":"integer","minimum":1,"maximum":50},{"type":"null"}]},"after":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"tags":{"type":"array","items":{"type":"string"},"maxItems":2}},"required":["tags"],"additionalProperties":false}');
+		== '{"type":"object","properties":{"size":{"anyOf":[{"type":"integer","minimum":1,"maximum":50},{"type":"null"}],"default":10},"after":{"anyOf":[{"type":"string","minLength":1},{"type":"null"}]},"tags":{"type":"array","items":{"type":"string"},"maxItems":2}},"required":["tags"],"additionalProperties":false}');
 
 	final spot = '{"x":1.5,"up":2}';
 	expect(10, call(0, '{"words":"ab1","points":[$spot]}') == "1");
@@ -124,6 +124,10 @@ function main():Int {
 		== 'Invalid argument "target.At[0].x": must be at most 1.5');
 	expect(24, call(0, '{"words":"ab","points":[$spot],"target":{"At":[{"x":1},1]}}')
 		== 'Missing required argument "target.At[0].up"');
+	expect(47, call(0, '{"words":"ab","points":[$spot],"target":{"At":[{"x":1,"up":1,"down":1},1]}}')
+		== 'Unknown argument "target.At[0].down"');
+	expect(48, call(2, '{"window":{"from":3},"shape":{"name":"a","kind":"Named","spot":null,"size":1}}')
+		== 'Unknown argument "shape.size"');
 	expect(25, finder.calls == 0);
 	expect(26, call(0, '{"words":"ab","points":[$spot],"target":{"At":[$spot,1]}}') == "1");
 	expect(27, call(0, '{"words":"ab","points":[$spot],"target":{"Anywhere":[]}}') == "1");

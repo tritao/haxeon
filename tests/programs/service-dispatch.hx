@@ -69,6 +69,13 @@ interface Rooms {
 	function lock(door:Int):Result<Int, Lock>;
 
 	function enter(nothing:Nothing):Nothing;
+
+	/** @param label what it reads */
+	function build(segments:Int = 32, label:String = "a \"box\"", enabled:Bool = false, scale:Float = 1.0,
+			offset:Float = -0.5,
+			serial:Int64 = 0xFFFFFFFF, parent:Null<String> = null):String;
+
+	function tally(counts:Map<String, Int>, sizes:Map<String, Size>):Int;
 }
 
 struct Nothing {}
@@ -136,6 +143,15 @@ class House implements Rooms {
 
 	public function enter(nothing:Nothing):Nothing
 		return nothing;
+
+	public function build(segments:Int = 32, label:String = "a \"box\"", enabled:Bool = false, scale:Float = 1.0,
+			offset:Float = -0.5, serial:Int64 = 0xFFFFFFFF, parent:Null<String> = null):String
+		return '$segments $label $enabled ${scale == 1.0} $offset $serial $parent';
+
+	public function tally(counts:Map<String, Int>, sizes:Map<String, Size>):Int {
+		calls++;
+		return [for (name in counts.keys()) name].length + [for (name in sizes.keys()) name].length;
+	}
 }
 
 var failures = 0;
@@ -160,21 +176,21 @@ function main():Int {
 		}
 
 	expect("names", [for (entry in methods) entry.name].join(","),
-		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo,lock,enter");
+		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo,lock,enter,build,tally");
 	expect("read only", [for (entry in methods) if (entry.readOnly) entry.name].join(","), "count,find,crash");
 	expect("doc", method("arch.resize_room").doc, "Resizes one room.\n\nFails for a room that does not exist.");
 	expect("one-line doc", method("count").doc, "How many rooms there are.");
 	expect("no doc", method("find").doc, "");
 
 	expect("record input", method("arch.resize_room").inputSchema.toString(),
-		'{"type":"object","properties":{"room":{"type":"string","description":"The room to resize."},"size":{"type":"object","properties":{"width":{"type":"integer","description":"In metres."},"height":{"type":"integer"}},"required":["width","height"],"additionalProperties":false},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"snap":{"type":"boolean"}},"required":["room","size"],"additionalProperties":false}');
+		'{"type":"object","properties":{"room":{"type":"string","description":"The room to resize."},"size":{"type":"object","properties":{"width":{"type":"integer","description":"In metres."},"height":{"type":"integer"}},"required":["width","height"],"additionalProperties":false},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"snap":{"type":"boolean","default":true}},"required":["room","size"],"additionalProperties":false}');
 	expect("Result output", method("arch.resize_room").outputSchema.toString(),
 		'{"type":"object","properties":{"name":{"type":"string"},"area":{"type":"integer"}},"required":["name","area"],"additionalProperties":false}');
 	expect("no input", method("count").inputSchema.toString(),
 		'{"type":"object","properties":{},"additionalProperties":false}');
 	expect("output", method("count").outputSchema.toString(), '{"type":"integer"}');
 	expect("parameters", method("add").inputSchema.toString(),
-		'{"type":"object","properties":{"name":{"type":"string","description":"what to call it"},"width":{"type":"integer"},"height":{"anyOf":[{"type":"integer"},{"type":"null"}]},"owner":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["name","width"],"additionalProperties":false}');
+		'{"type":"object","properties":{"name":{"type":"string","description":"what to call it"},"width":{"type":"integer"},"height":{"anyOf":[{"type":"integer"},{"type":"null"}],"default":2},"owner":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["name","width"],"additionalProperties":false}');
 	expect("scalar input", method("find").inputSchema.toString(),
 		'{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}');
 	expect("nothing output", method("remove").outputSchema.toString(), '{"type":"null"}');
@@ -217,7 +233,26 @@ function main():Int {
 		'invalid: Invalid argument "width": Expected JSON integer');
 	expect("missing in a list", call("scale", '{"sizes":[{"width":1,"height":1},{"width":1}]}'),
 		'invalid: Missing required argument "sizes[1].height"');
+	expect("unknown", call("arch.resize_room", '{"room":"hall","size":{"width":5,"height":4},"snapp":true}'),
+		'invalid: Unknown argument "snapp"');
+	expect("nested unknown",
+		call("arch.resize_room", '{"room":"hall","size":{"width":5,"height":4,"depth_m":1}}'),
+		'invalid: Unknown argument "size.depth_m"');
+	expect("unknown null", call("add", '{"name":"den","width":3,"Height":null}'),
+		'invalid: Unknown argument "Height"');
+	expect("unknown in a list", call("scale", '{"sizes":[{"width":1,"height":1},{"width":1,"height":1,"w":2}]}'),
+		'invalid: Unknown argument "sizes[1].w"');
+	expect("unknown without parameters", call("count", '{"all":true}'), 'invalid: Unknown argument "all"');
+	expect("unknown in a map's record", call("tally", '{"counts":{},"sizes":{"any":{"width":1,"height":1,"w":2}}}'),
+		'invalid: Unknown argument "sizes.any.w"');
 	expect("not called", '${house.calls}', '$before');
+	expect("map keys", call("tally", '{"counts":{"one":1,"two":2},"sizes":{"any":{"width":1,"height":1}}}'), "3");
+	expect("Json.decode skips unknown", '${Json.decode<Size>('{"width":5,"height":4,"depth":1}').unwrap().width}', "5");
+
+	expect("literal defaults", method("build").inputSchema.field("properties")?.toString() ?? "",
+		'{"segments":{"anyOf":[{"type":"integer"},{"type":"null"}],"default":32},"label":{"anyOf":[{"type":"string"},{"type":"null"}],"default":"a \\"box\\"","description":"what it reads"},"enabled":{"anyOf":[{"type":"boolean"},{"type":"null"}],"default":false},"scale":{"anyOf":[{"type":"number"},{"type":"null"}],"default":1},"offset":{"anyOf":[{"type":"number"},{"type":"null"}],"default":-0.5},"serial":{"anyOf":[{"type":"integer"},{"type":"null"}],"default":4294967295},"parent":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null}}');
+	expect("literal defaults used", call("build", '{}'),
+		'"32 a \\"box\\" false true -0.5 4294967295 null"');
 
 	expect("defaults", call("add", '{"name":"den","width":3}'), '{"name":"den","area":6}');
 	expect("all parameters", call("add", '{"width":3,"height":5,"owner":"Ada","name":"den"}'),

@@ -1216,6 +1216,47 @@ class WireCodecGenerator {
 			default: null;
 		};
 
+	/**
+	 * The JSON of `value`, the default of a record field or service parameter of `type`. Null when there is none, or it is not a
+	 * literal the type holds as written: an expression, or a literal a `@:from` function converts.
+	 */
+	public static function literalDefault(session:TypingSession, value:Null<compiler.syntax.Ast.AstExpression>,
+			type:CompilerType):Null<String> {
+		if (value == null)
+			return null;
+		var target = switch type {
+			case TNullable(element): element;
+			default: type;
+		}, literal = switch value {
+			case Negate(inner, _): inner;
+			default: value;
+		}, written = switch literal {
+			case NullLiteral(_): return isNullableType(type) ? "null" : null;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
+			case Int64Literal(_, _): TInt64;
+			case FloatLiteral(_, _): TFloat;
+			case StringLiteral(_, _): TString;
+			case BoolLiteral(_, _): TBool;
+			default: return null;
+		};
+		if (target.match(TAbstract(_, _, _)))
+			switch session.declarations.conversions.route(written, target) {
+				case FromType(_):
+				case null, _: return null;
+			}
+		return switch [TypeRelations.abstractRepresentation(target), value] {
+			case [TString, StringLiteral(text, _)]: haxe.Json.stringify(text);
+			case [TBool, BoolLiteral(flag, _)]: flag ? "true" : "false";
+			// There the literal is the value its digits write, not the Int of its bits.
+			case [TInt64, HexBitsLiteral(bits, _)]: haxe.Int64.toStr(haxe.Int64.make(0, bits));
+			case [TInt64,
+				Negate(HexBitsLiteral(bits, _), _)]: haxe.Int64.toStr(haxe.Int64.neg(haxe.Int64.make(0, bits)));
+			case [TInt | TInt64 | TFloat, _]: var number = numericBound(value);
+				number == null ? null : number.text;
+			default: null;
+		};
+	}
+
 	static function above(left:WireBound, right:WireBound):Bool {
 		var low = left.integer, high = right.integer;
 		return low != null && high != null ? haxe.Int64.compare(low, high) > 0 : left.number > right.number;

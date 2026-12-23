@@ -112,12 +112,15 @@ function call(files:Files, name:String, input:JsonValue):Result<JsonValue, Dispa
 
 Each `ServiceMethodInfo` has the method's `name`, `doc`, `readOnly` (`@:readOnly`; `@:mutating` states the default),
 `inputSchema`, `outputSchema`, `errorSchema` and `invokeJson`. The input is always a JSON object: the fields of the one parameter when that
-is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. Unlike the methods of
+is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. The schema of
+a parameter, or of a record's field, gives a literal default as `default`. Unlike the methods of
 an `RpcConnection`, these take any number of parameters.
 
 The `Err` of `invokeJson` is a `DispatchError`, whose text `describe()` gives; an exception the method throws passes through:
 
-- `InvalidArgs(message)`: an argument is missing, malformed or outside its limits. The method was not called.
+- `InvalidArgs(message)`: an argument is missing, unknown, malformed or outside its limits. The method was not called. A
+  name neither the parameters nor a record in them have is unknown (`Unknown argument "size.width_m"`); the keys of a `Map`
+  are free.
 - `HandlerError(message, data)`: the method returned `Err(error)`. `message` is the error's text and `data` its JSON, which
   `errorSchema` describes. `data` and `errorSchema` are null for an error type `Json.encode` does not take, such as an exception or a class that
   holds a function, or one with a field default that is an expression rather than a literal or a constructor.

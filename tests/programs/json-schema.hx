@@ -92,6 +92,37 @@ class Robot {
 	}
 }
 
+abstract Metres(Float) from Float to Float {}
+
+/** Its literals are converted, so none is the value. */
+abstract Cents(Int) to Int {
+	inline function new(value:Int)
+		this = value;
+
+	@:from public static inline function ofEuros(euros:Int):Cents
+		return new Cents(euros * 100);
+}
+
+class Defaults {
+	public final segments:Int = 32;
+	/** Shown on it. */
+	public final label:String = "a \"box\"";
+	public final enabled:Bool = false;
+	public final scale:Float = 1.0;
+	@:name("off_set") @:min(-2) public final offset:Null<Float> = -0.5;
+	public final mask:Int = 0xFFFFFFFF;
+	public final wide:Int64 = 0xFFFFFFFF;
+	public final low:Int64 = -5000000000;
+	public final parent:Null<String> = null;
+	public final length:Metres = 2.5;
+	// Not literals of the field's type: they are left out of the schema.
+	public final colour:Colour = Red;
+	public final tags:Array<String> = ["a"];
+	public final price:Cents = 3;
+
+	public function new() {}
+}
+
 /** What to search for. */
 typedef Search = {
 	/** The words. */
@@ -120,7 +151,7 @@ function fits(schema:JsonValue, value:JsonValue):Bool {
 					case "object": value.asObject() != null;
 					case _: false;
 				}
-			case "description" | "contentEncoding": true;
+			case "description" | "contentEncoding" | "default": true;
 			case "anyOf": [for (option in wanted.asList() ?? []) if (fits(option, value)) 1].length > 0;
 			case "oneOf": [for (option in wanted.asList() ?? []) if (fits(option, value)) 1].length == 1;
 			case "enum": [for (option in wanted.asList() ?? []) if (option.toString() == value.toString()) 1].length
@@ -198,7 +229,7 @@ function main():Int {
 	expect("Unit", JsonSchema.toJson<Unit>(), '{"type":"string","enum":["m","ft"]}');
 	expect("Access", JsonSchema.toJson<Access>(), '{"type":"integer"}');
 	final position =
-		'{"type":"object","properties":{"x":{"type":"number","description":"Metres east."},"y":{"type":"number","description":"Metres north,\\nmeasured from the door."},"floor":{"type":"integer"}},"required":["x","y"],"additionalProperties":false,"description":"Where a robot stands."}';
+		'{"type":"object","properties":{"x":{"type":"number","description":"Metres east."},"y":{"type":"number","description":"Metres north,\\nmeasured from the door."},"floor":{"type":"integer","default":0}},"required":["x","y"],"additionalProperties":false,"description":"Where a robot stands."}';
 	expect("Position", JsonSchema.toJson<Position>(), position);
 	expect("of", JsonSchema.of<Position>().toString(), position);
 	expect("generic", schemaOf<Array<Position>>(), '{"type":"array","items":$position}');
@@ -210,6 +241,11 @@ function main():Int {
 		'{"oneOf":[{"type":"object","properties":{"kind":{"const":"Started"}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"const":"said"},"text":{"type":"string"},"volume":{"anyOf":[{"type":"integer"},{"type":"null"}]}},"required":["kind","text"],"additionalProperties":false,"description":"Someone spoke."}]}');
 	expect("Search", JsonSchema.toJson<Search>(),
 		'{"type":"object","properties":{"words":{"type":"array","items":{"type":"string"},"description":"The words."},"limit":{"anyOf":[{"type":"integer"},{"type":"null"}],"description":"At most this many."},"after":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["words"],"additionalProperties":false,"description":"What to search for."}');
+
+	expect("Defaults", JsonSchema.toJson<Defaults>(),
+		'{"type":"object","properties":{"segments":{"type":"integer","default":32},"label":{"type":"string","default":"a \\"box\\"","description":"Shown on it."},"enabled":{"type":"boolean","default":false},"scale":{"type":"number","default":1},"off_set":{"anyOf":[{"type":"number","minimum":-2},{"type":"null"}],"default":-0.5},"mask":{"type":"integer","default":-1},"wide":{"type":"integer","default":4294967295},"low":{"type":"integer","default":-5000000000},"parent":{"anyOf":[{"type":"string"},{"type":"null"}],"default":null},"length":{"type":"number","default":2.5},"colour":{"type":"string","enum":["red","green"],"description":"The colours it can show."},"tags":{"type":"array","items":{"type":"string"}},"price":{"type":"integer","description":"Its literals are converted, so none is the value."}},"additionalProperties":false}');
+	// Each default is what the decoder gives for a missing field.
+	expect("Defaults decoded", Json.encode(Json.decode<Defaults>("{}").unwrap()), Json.encode(Defaults()));
 
 	final robotSchema = JsonSchema.of<Robot>();
 	expect("Robot required", robotSchema.field("required")?.toString() ?? "",

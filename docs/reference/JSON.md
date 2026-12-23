@@ -78,7 +78,8 @@ final text = JsonSchema.toJson<Query>(); // a constant String
 | `JsonValue` | `{}`, which accepts everything |
 
 Names are the codec's (`@:rename("...")` or `@:name("...")`), and `required` leaves out nullable fields and those with a
-default. A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; mark an enum
+default. A field whose default is a number, string, `Bool` or `null` literal has it as `default`; other defaults are left out.
+A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; mark an enum
 without payloads `@:wire(string)`, or give it raw values (`enum Color:String`), to have plain strings. A type the codec refuses, a recursive one among them, is a
 compile error. Structures do not say which typedef named them: when several typedefs declare the same fields, only one
 marked `@:wire` gives its comments.
@@ -96,7 +97,8 @@ Annotations on a field add what its value may be:
 
 The field may be nullable, and its limits are then about a value that is not null. The arguments are literals; one of the wrong
 kind, an annotation on another type and a minimum above its maximum are compile errors. `Json.decode` does not check the
-limits: [`ServiceDispatch`](RPC.md#limits-on-arguments) does, before it calls a method.
+limits, and skips fields the schema does not have: [`ServiceDispatch`](RPC.md#limits-on-arguments) refuses both, before it
+calls a method.
 
 ## Errors
 

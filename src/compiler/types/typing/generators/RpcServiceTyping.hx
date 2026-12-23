@@ -246,8 +246,12 @@ class RpcServiceTyping {
 						described,
 						parsedSchema("{" + [for (limit in limits) '"${limit.keyword}":${limit.json}'].join(",") + "}")
 					], at);
+				var defaultJson = WireCodecGenerator.literalDefault(session, fallback, resolved(type));
 				properties.push(runtime("property", [
-					key, StringLiteral(documentation.parameters.get(argument.name) ?? "", at), described
+					key,
+					StringLiteral(documentation.parameters.get(argument.name) ?? "", at),
+					described,
+					defaultJson == null ? NullLiteral(at) : parsedSchema(defaultJson)
 				], at));
 				var value = read(argument, key, type);
 				if (fallback != null && !fallback.match(NullLiteral(_))) {

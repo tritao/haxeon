@@ -199,7 +199,6 @@ function main():Int {
 				[for (part in 0...2) {
 					compiler.update("Main.hx",
 						'import std.rpc.ServiceDispatch; import std.json.Json; import Types;
-class Implementation implements Service { public function new() {} public function run(config:Null<Config>, limit:Int):Result<Mode, Failure> return Ok(Idle); }
 function main():Int {
 	final method = ServiceDispatch.of<Service>(new Implementation())[0];
 	final text = method.inputSchema.toString() + method.outputSchema.toString() + (method.errorSchema?.toString() ?? "none");
@@ -220,10 +219,17 @@ function main():Int {
 		function types(field:String, parameter:String, mode:String, failure:String):String
 			return 'struct Config { $field public final size:Int; } $mode enum Mode { Idle; Run; }
 class Failure { $failure public function new() {} }
-interface Service { function run(config:Null<Config>, $parameter limit:Int):Result<Mode, Failure>; }';
+interface Service { function run(config:Null<Config>, $parameter limit:Int):Result<Mode, Failure>; }
+class Implementation implements Service { public function new() {} public function run(config:Null<Config>, limit:Int):Result<Mode, Failure> return Ok(Idle); }';
+		function defaulted(value:String):String
+			return StringTools.replace(types("@:min(2)", "", "", ""), "limit:Int)", 'limit:Int = $value)');
 		check("first build", types("", "", "", ""));
 		check("a field's constraint", types("@:min(1)", "", "", ""));
 		check("another bound", types("@:min(2)", "", "", ""));
+		check("a field's default", types("public final step:Int = 1; @:min(2)", "", "", ""));
+		check("another default", types("public final step:Int = 2; @:min(2)", "", "", ""));
+		check("a parameter's default", defaulted("5"));
+		check("another parameter default", defaulted("6"));
 		check("a parameter's constraint", types("@:min(2)", "@:max(9)", "", ""));
 		check("another parameter bound", types("@:min(2)", "@:max(8)", "", ""));
 		check("an enum as strings", types("@:min(2)", "@:max(8)", "@:wire(string)", ""));

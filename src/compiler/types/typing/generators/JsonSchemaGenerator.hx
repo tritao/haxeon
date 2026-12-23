@@ -193,9 +193,19 @@ class JsonSchemaGenerator {
 
 	/** The object a record is written as, its fields described by the comments of the type `owner`, if any. */
 	function record(type:CompilerType, span:SourceSpan, owner:Null<String>):JsonMembers {
-		var properties:JsonMembers = [], required:Array<String> = [];
+		var properties:JsonMembers = [], required:Array<String> = [], declaration = switch type {
+			case TInstance(NominalKind.Class, name, _): session.classDecls.getById(name.symbol);
+			default: null;
+		};
 		for (entry in codec.recordFields(session, type, classes, span)) {
-			var field = entry.field, value = constrained(field.type, entry.constraints, field.span);
+			var field = entry.field,
+				value = constrained(field.type, entry.constraints, field.span),
+				source = declaration == null ? null : Lambda.find(declaration.fields,
+					other -> other.name == field.name),
+				fallback = source == null ? null
+					: WireCodecGenerator.literalDefault(session, source.initializer, field.type);
+			if (fallback != null)
+				value.push({name: "default", json: fallback});
 			properties.push({
 				name: entry.wireName,
 				json: object(owner == null ? value : describedMember(value, owner, field.name, field.span,

@@ -167,9 +167,10 @@ internal function parsed(answer:Result<String, DispatchError>):Result<JsonValue,
 	return answer.map<JsonValue>(text -> Json.parse(text).unwrap());
 
 /**
- * Fails for a field `schema` requires that `value` lacks, and for a number, string or list outside the limits it gives, in the
- * records and lists `value` holds. The decoder reads a missing number, string, list or map as an empty one, which a caller of a
- * method must not be given in place of an argument, and knows no limits. A value of another type is left for it to refuse.
+ * Fails for a field `schema` requires that `value` lacks, for one it does not know where `additionalProperties` is false, and
+ * for a number, string or list outside the limits it gives, in the records and lists `value` holds. The decoder reads a missing
+ * number, string, list or map as an empty one, which a caller of a method must not be given in place of an argument, skips
+ * unknown fields, and knows no limits. A value of another type is left for it to refuse.
  */
 internal function checkArguments(schema:JsonValue, patterns:Map<String, Regex>, value:JsonValue, path:String):Void {
 	final shape = present(schema);
@@ -216,9 +217,13 @@ internal function checkArguments(schema:JsonValue, patterns:Map<String, Regex>, 
 			final properties = record.field("properties");
 			final others = record.field("additionalProperties");
 			for (field in fields) {
+				final at = join(path, field.name);
 				final fieldSchema = properties?.field(field.name) ?? others;
-				if (fieldSchema != null)
-					checkArguments(fieldSchema, patterns, field.value, join(path, field.name));
+				if (fieldSchema == null)
+					continue;
+				if (fieldSchema.match(Bool(false)))
+					throw WireFailure(Malformed('Unknown argument "$at"'));
+				checkArguments(fieldSchema, patterns, field.value, at);
 			}
 		case _:
 	}
@@ -302,17 +307,21 @@ internal function argumentValue<T>(name:Null<String>, decoded:Result<T, WireErro
 internal function orDefault<T>(value:Null<T>, fallback:T):T
 	return value ?? fallback;
 
-/** A property of the arguments' schema: `schema`, described by `doc` unless that is empty. */
-internal function property(name:String, doc:String, schema:JsonValue):JsonField {
-	if (doc.isEmpty())
+/**
+ * A property of the arguments' schema: `schema`, with the parameter's default `fallback` unless that is null, and described by
+ * `doc` unless that is empty.
+ */
+internal function property(name:String, doc:String, schema:JsonValue, fallback:Null<JsonValue>):JsonField {
+	if (doc.isEmpty() && fallback == null)
 		return JsonField(name, schema);
 	final fields:Array<JsonField> = [];
-	final shape = schema.asObject();
-	if (shape != null)
-		for (field in shape)
-			if (field.name != "description")
-				fields.push(field);
-	fields.push(JsonField("description", Text(doc)));
+	for (field in schema.asObject() ?? JsonObject.of([]))
+		if (doc.isEmpty() || field.name != "description")
+			fields.push(field);
+	if (fallback != null)
+		fields.push(JsonField("default", fallback));
+	if (!doc.isEmpty())
+		fields.push(JsonField("description", Text(doc)));
 	return JsonField(name, Object(JsonObject.of(fields)));
 }
 

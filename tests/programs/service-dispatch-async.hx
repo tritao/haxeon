@@ -48,6 +48,8 @@ interface Shop {
 	function clean():Future<Result<Void, String>>;
 	function odd():Future<Result<Int, Opaque>>;
 	function ping(nothing:Nothing):Future<Nothing>;
+	function mend(fault:Fault, times:Int = 3):Future<Int>;
+	function stock(counts:Map<String, Int>):Future<Int>;
 }
 
 class Counter implements Shop {
@@ -96,6 +98,14 @@ class Counter implements Shop {
 
 	public function ping(nothing:Nothing):Future<Nothing>
 		return Future.resolved(nothing);
+
+	public function mend(fault:Fault, times:Int = 3):Future<Int> {
+		calls++;
+		return Future.resolved(fault.code * times);
+	}
+
+	public function stock(counts:Map<String, Int>):Future<Int>
+		return Future.resolved([for (name in counts.keys()) name].length);
 }
 
 var failed = 0;
@@ -149,7 +159,15 @@ function main():Int {
 	expect(21, shown(call("shop.sell", '{"amount":0}')) == 'invalid: Invalid argument "amount": must be at least 1');
 	expect(22,
 		shown(call("shop.sell", '{"amount":"x"}')) == 'invalid: Invalid argument "amount": Expected JSON integer');
-	expect(23, shop.calls == 0);
+	expect(23, shown(call("shop.sell", '{"amount":2,"amuont":3}')) == 'invalid: Unknown argument "amuont"');
+	expect(24, shown(call("mend", '{"fault":{"code":2,"reason":"Closed","why":"x"}}'))
+		== 'invalid: Unknown argument "fault.why"');
+	expect(25, shop.calls == 0);
+	expect(26, shown(call("mend", '{"fault":{"code":2,"reason":"Closed"}}')) == "6");
+	expect(27, shown(call("stock", '{"counts":{"any":1,"key":2}}')) == "2");
+	expect(28, method("mend").inputSchema.field("properties")?.field("times")?.toString()
+		== '{"anyOf":[{"type":"integer"},{"type":"null"}],"default":3}');
+	shop.calls = 0;
 
 	final sold = call("shop.sell", '{"amount":2}');
 	expect(30, shop.calls == 1 && shown(sold) == "pending" && sold.canCancel());
