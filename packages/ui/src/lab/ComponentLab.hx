@@ -28,6 +28,12 @@ import haxeon.ui.widgets.text.TextField;
 
 /** Interactive Storybook-style surface backed by ordinary UIKit views. */
 class ComponentLab implements Observable {
+	/** Headings and body text on the lab's dark surfaces, whatever the application's theme. */
+	static final PrimaryText = Color.rgba(0.92, 0.94, 0.97, 1.0);
+
+	/** Labels and hints on the lab's dark surfaces. */
+	static final SecondaryText = Color.rgba(0.70, 0.75, 0.82, 1.0);
+
 	/** The stories it can show, in order. */
 	public final stories:Array<ComponentStory> = [];
 	var selectedId:String = "";
@@ -94,7 +100,7 @@ class ComponentLab implements Observable {
 		var content = Column([
 			Keyed("eyebrow",
 				Text(selected.group.toUpperCase(), null, Color.rgba(0.43, 0.62, 0.88, 1.0))),
-			Keyed("title", Text(selected.title)),
+			Keyed("title", Text(selected.title, null, PrimaryText)),
 			Keyed("description", Text(selected.description, null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
 			Keyed("environment", environmentToolbar(ui)),
 			Keyed("preview",
@@ -130,7 +136,7 @@ class ComponentLab implements Observable {
 	]));
 
 	function environmentToolbar(ui:UiContext):View {
-		var items:Array<Keyed> = [Keyed("label", Text("Preview width"))];
+		var items:Array<Keyed> = [Keyed("label", Text("Preview width", null, SecondaryText))];
 		for (entry in [
 			{key: "auto", label: "Auto", width: 0.0},
 			{key: "compact", label: "480", width: 480.0},
@@ -151,25 +157,25 @@ class ComponentLab implements Observable {
 		for (node in ui.inspect()) if (node.focused || node.hovered || node.pressed) active = node;
 		var lines:Array<Keyed> = [Keyed("heading",
 			Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
-		if (active == null) lines.push(Keyed("empty", Text("Focus or hover a component to inspect it.")));
+		if (active == null) lines.push(Keyed("empty", Text("Focus or hover a component to inspect it.", null, SecondaryText)));
 		else {
 			var node:UiNodeSnapshot = cast active;
 			lines.push(Keyed("type",
-				Text("Type: " + (node.styleType == null ? "untyped" : node.styleType))));
+				Text("Type: " + (node.styleType == null ? "untyped" : node.styleType), null, PrimaryText)));
 			lines.push(Keyed("bounds",
 				Text("Bounds: " + round(node.bounds.x)
-				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height))));
-			lines.push(Keyed("role", Text("Role: " + node.role)));
-			lines.push(Keyed("states", Text("States: " + node.interactionStates)));
-			lines.push(Keyed("label", Text("Label: " + (node.label == null ? "—" : node.label))));
-			lines.push(Keyed("actions", Text("Actions: " + node.actions)));
+				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height), null, PrimaryText)));
+			lines.push(Keyed("role", Text("Role: " + node.role, null, PrimaryText)));
+			lines.push(Keyed("states", Text("States: " + node.interactionStates, null, PrimaryText)));
+			lines.push(Keyed("label", Text("Label: " + (node.label == null ? "—" : node.label), null, PrimaryText)));
+			lines.push(Keyed("actions", Text("Actions: " + node.actions, null, PrimaryText)));
 		}
 		var metrics = ui.frameMetrics;
 		if (metrics != null) {
 			lines.push(Keyed("metrics-heading", Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
-			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount)));
-			lines.push(Keyed("submit", Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms")));
-			lines.push(Keyed("render", Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms")));
+			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount, null, PrimaryText)));
+			lines.push(Keyed("submit", Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms", null, PrimaryText)));
+			lines.push(Keyed("render", Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms", null, PrimaryText)));
 		}
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(260.0),
@@ -271,9 +277,9 @@ class ComponentLab implements Observable {
 	function tabsStory():View {
 		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(240.0)};
 		return Tabs([
-			TabItem("overview", "Overview", Text("Overview content")),
-			TabItem("details", "Details", Text("Detailed component information")),
-			TabItem("disabled", "Disabled", Text("Unavailable"), false)
+			TabItem("overview", "Overview", Text("Overview content", null, PrimaryText)),
+			TabItem("details", "Details", Text("Detailed component information", null, PrimaryText)),
+			TabItem("disabled", "Disabled", Text("Unavailable", null, PrimaryText), false)
 		],
 			"overview",
 			null,
@@ -315,8 +321,8 @@ class ComponentLab implements Observable {
 		var primary = Button("Primary action", onClick: () -> {},
 			variant: ButtonVariant.Primary);
 		return Column([
-			Keyed("heading", Text("Typography / Heading")),
-			Keyed("body", Text("Body text establishes the default reading rhythm.")),
+			Keyed("heading", Text("Typography / Heading", null, PrimaryText)),
+			Keyed("body", Text("Body text establishes the default reading rhythm.", null, PrimaryText)),
 			Keyed("muted",
 				Text("Muted text supports secondary information.", null, Color.rgba(0.62, 0.68, 0.78, 1.0))),
 			Keyed("actions",
@@ -332,8 +338,8 @@ class ComponentLab implements Observable {
 
 	function splitStory():View {
 		var splitStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(320.0)};
-		return SplitView(SizedBox(Text("Leading pane"), LayoutAxis.grow(), LayoutAxis.grow()),
-			SizedBox(Text("Trailing pane"), LayoutAxis.grow(), LayoutAxis.grow()),
+		return SplitView(SizedBox(Text("Leading pane", null, PrimaryText), LayoutAxis.grow(), LayoutAxis.grow()),
+			SizedBox(Text("Trailing pane", null, PrimaryText), LayoutAxis.grow(), LayoutAxis.grow()),
 			orientation: SplitOrientation.Horizontal, resizableSide: SplitSide.Leading, extent: 240.0,
 			minimumExtent: 120.0, maximumExtent: 420.0, style: splitStyle);
 	}
