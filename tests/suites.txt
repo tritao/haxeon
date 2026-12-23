@@ -39,6 +39,7 @@ package-modules                  quick,ci    -- bash tests/integration/test-pack
 uncreated-library-struct         ci          -- bash tests/integration/test-uncreated-library-struct.sh
 checkout-hashlink                ci          fresh-native -- bash tests/integration/test-checkout-hashlink.sh
 gc-root-index                    ci          -- tests/integration/test-gc-root-index.sh
+pool-blocks                      ci          -- tests/integration/test-pool-blocks.sh
 gc-flush-scan                    ci          -- bash tests/integration/test-gc-flush-scan.sh
 gc-cards                         ci          -- bash tests/integration/test-gc-cards.sh
 gc-young                         ci          -- bash tests/integration/test-gc-young.sh
