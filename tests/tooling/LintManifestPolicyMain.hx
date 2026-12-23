@@ -1,5 +1,7 @@
+import cli.lint.LayeringLint;
 import cli.lint.LintCommand;
 import cli.lint.ManifestPolicyLint;
+import cli.lint.NoCompatLint;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -159,6 +161,7 @@ class LintManifestPolicyMain {
 
 		checkUniformity(Path.join([base, "uniform"]));
 		checkTables(Path.join([base, "tables"]));
+		checkOlderKeys(Path.join([base, "older"]));
 
 		removeTree(base);
 		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
@@ -379,6 +382,101 @@ class LintManifestPolicyMain {
 			refuse('$older[lint.allow]\n${conflict.policy} = ["clean"]',
 				['sets the policy "${conflict.policy}" both in [lint.allow] and by the older key "${conflict.key}"']);
 		}
+	}
+
+	/**
+	 * Each older camelCase key of `[lint]` alone, in a workspace that breaks every policy: a key that denies reports its own
+	 * policy's violation and no other, from the workspace file and from the one `--layering` names, and its allowlist takes
+	 * that violation out. A key that is parsed and then dropped fails here.
+	 */
+	static function checkOlderKeys(base:String):Void {
+		function manifest(name:String, setting:String, rooted:Bool = true):Void
+			write(base, '$name/haxeon.toml',
+				'version = 1\n$setting\n${rooted ? 'rootPackage = "$name"\n' : ""}[package]\nname = "$name"\n');
+		manifest("downgrade", 'nullSafety = "off"');
+		manifest("optout", "warningsAsErrors = false");
+		manifest("unscoped", "scopeSourceRoots = false");
+		manifest("unrooted", "", false);
+		manifest("outside", 'sourceRoots = ["../shared"]');
+		manifest("repeating", 'target = "host"');
+		manifest("profiled", 'compat = ["old"]');
+		manifest("first", "");
+		manifest("second", "");
+		for (library in ["first", "second"])
+			write(base, '$library/src/twice/In$library.hx', 'package twice;\n\nclass In$library {}\n');
+		var workspace = Path.join([base, "test.workspace.toml"]), policy = Path.join([base, "policy.toml"]);
+		function configure(inWorkspace:String, inPolicy:String):Void {
+			write(base, "test.workspace.toml",
+				'version = 1\n[defaults]\ntarget = "host"\n$inWorkspace\n[[projects]]\npath = "first/haxeon.toml"\n[[projects]]\npath = "second/haxeon.toml"\n');
+			write(base, "policy.toml", inPolicy);
+		}
+		function expect(rule:String, check:(String, Null<String>) -> Array<String>, lint:String,
+				expected:Null<String>):Void {
+			for (separate in [false, true]) {
+				configure(separate ? "" : '[lint]\n$lint', separate ? '[lint]\n$lint' : "");
+				var found = check(workspace, separate ? policy : null),
+					arguments = ["--only", rule, "--workspace",
+						workspace].concat(separate ? ["--layering", policy] : []),
+					status = LintCommand.run(arguments);
+				if (found.length != (expected == null ? 0 : 1) || expected != null && found[0].indexOf(expected) < 0
+					|| status != found.length)
+					throw '$rule with $lint (${separate ? "policy" : "workspace"} file): expected ${expected ?? "nothing"}, got status $status and\n${found.join("\n")}';
+			}
+		}
+		for (key in [
+			{
+				deny: "forbidNullSafetyDowngrade",
+				allow: "allowNullSafetyDowngrade",
+				name: "downgrade",
+				finding: 'downgrade/haxeon.toml:2: manifest explicitly downgrades nullSafety to "off"'
+			},
+			{
+				deny: "forbidWarningsAsErrorsOptOut",
+				allow: "allowWarningsAsErrorsOptOut",
+				name: "optout",
+				finding: "optout/haxeon.toml:2: manifest explicitly opts out of warningsAsErrors"
+			},
+			{
+				deny: "forbidScopeSourceRootsFalse",
+				allow: "allowScopeSourceRootsFalse",
+				name: "unscoped",
+				finding: "unscoped/haxeon.toml:2: manifest explicitly disables scopeSourceRoots"
+			},
+			{
+				deny: "requireRootPackage",
+				allow: "allowMissingRootPackage",
+				name: "unrooted",
+				finding: "unrooted/haxeon.toml:3: library manifest declares no rootPackage"
+			},
+			{
+				deny: "forbidCrossPackageSourceRoots",
+				allow: "allowCrossPackageSourceRoots",
+				name: "outside",
+				finding: 'outside/haxeon.toml:2: manifest takes sourceRoots entry "../shared"'
+			},
+			{
+				deny: "forbidRedundantDefaults",
+				allow: "allowRedundantDefaults",
+				name: "repeating",
+				finding: 'repeating/haxeon.toml:2: manifest repeats the workspace default target = "host"'
+			}
+		]) {
+			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true', key.finding);
+			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = false', null);
+			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true\n${key.allow} = ["first"]',
+				key.finding);
+			expect("manifest-policy", ManifestPolicyLint.check, '${key.deny} = true\n${key.allow} = ["${key.name}"]',
+				null);
+		}
+		// "old" is not what `no-compat` forbids without the key, and a split package is reported without one.
+		expect("no-compat", NoCompatLint.check, 'forbidCompat = ["old"]',
+			'profiled/haxeon.toml:2: manifest declares forbidden compat profile "old"');
+		expect("no-compat", NoCompatLint.check, 'forbidCompat = ["haxe"]', null);
+		var split = "package twice is split across first";
+		function checkSplit(workspacePath:String, policyPath:Null<String>):Array<String>
+			return LayeringLint.checkSplitPackagesOnly(workspacePath, policyPath);
+		expect("split-packages", checkSplit, 'allowSplitPackages = ["other"]', split);
+		expect("split-packages", checkSplit, 'allowSplitPackages = ["twice"]', null);
 	}
 
 	static function write(base:String, path:String, content:String):Void {
