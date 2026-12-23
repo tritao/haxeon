@@ -93,6 +93,18 @@ class WorkspaceDefaultsMain {
 			throw 'Expected outside manifest to use standard defaults, got '
 				+ '(werr=${outside.warningsAsErrors}, ns=${outside.nullSafety}, scope=${outside.scopeSourceRoots})';
 
+		// A directory's TOML workspace file wins over its JSON ones, however many, and two TOML files name no workspace.
+		var werr = 'version = 1\n\n[defaults]\nwarningsAsErrors = true\n',
+			choicePath = Path.join([base, "choice/pkg/haxeon.toml"]);
+		write(base, "choice/a.workspace.json", '{"version": 1}');
+		write(base, "choice/z.workspace.json", '{"version": 1}');
+		write(base, "choice/m.workspace.toml", werr);
+		if (!PackageManifest.parse(choicePath, outsideContent).warningsAsErrors)
+			throw "Expected the TOML workspace file to win over the JSON ones beside it";
+		write(base, "choice/b.workspace.toml", werr);
+		if (PackageManifest.parse(choicePath, outsideContent).warningsAsErrors)
+			throw "Expected two TOML workspace files in one directory to name no workspace";
+
 		// Invalid [defaults] throws cleanly.
 		write(base, "bad_ws/bad.workspace.toml", [
 			'version = 1',
@@ -103,7 +115,8 @@ class WorkspaceDefaultsMain {
 			''
 		].join("\n"));
 		var threw = false;
-		try WorkspaceManifest.load(Path.join([base, "bad_ws/bad.workspace.toml"])) catch (_:haxe.Exception) threw = true;
+		try WorkspaceManifest.load(Path.join([base, "bad_ws/bad.workspace.toml"])) catch (_:haxe.Exception) threw =
+			true;
 		if (!threw)
 			throw "Expected invalid [defaults].nullSafety to throw";
 

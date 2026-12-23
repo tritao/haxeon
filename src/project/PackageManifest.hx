@@ -886,7 +886,7 @@ class PackageManifest {
 			ffi = new FfiManifest(imports, interfaces, projections, audits);
 		}
 		var defaultNullSafety = wsDefaults != null && wsDefaults.nullSafety != null
-				? wsDefaults.nullSafety : NullSafetyMode.Strict,
+			? wsDefaults.nullSafety : NullSafetyMode.Strict,
 			nullSafety = raw.has("nullSafety") ? parseNullSafety(raw, path) : defaultNullSafety,
 			defaultWarningsAsErrors = wsDefaults != null && wsDefaults.warningsAsErrors != null
 				? wsDefaults.warningsAsErrors : false,
@@ -1325,11 +1325,13 @@ class PackageManifest {
 		return null;
 	}
 
+	/**
+	 * `directory`'s workspace file: its `*.workspace.toml`, else its `*.workspace.json`, or null when it has none or several of the
+	 * kind. Every manifest asks this of each directory above it, some of them large, so the names are taken in any order.
+	 */
 	static function findWorkspaceFileIn(directory:String):Null<String> {
-		var names = FileSystem.readDirectory(directory);
-		names.sort(Reflect.compare);
 		var toml:Null<String> = null, json:Null<String> = null;
-		for (name in names) {
+		for (name in FileSystem.readDirectory(directory)) {
 			if (StringTools.endsWith(name, ".workspace.toml")) {
 				var full = Path.join([directory, name]);
 				if (!FileSystem.isDirectory(full)) {
