@@ -5,6 +5,7 @@ import build.BuildEnvironment.BuildProfile;
 import build.ProjectBuild;
 import build.Target;
 import build.TargetLayout;
+import build.generator.GeneratorBuild;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -165,6 +166,12 @@ class ProjectWorkspace {
 		sees `haxeon.ui.Color`. Null when there is no unconfigured root or no bundled package.
 	**/
 	public var implicitConfiguration(default, null):Null<HaxeProjectConfiguration>;
+
+	/**
+	 * When true, `configurationFromResolved` materializes `[[generate]]` outputs (fingerprint-cached) before collecting
+	 * generated source roots, so typed linting can analyze packages with generated modules without a prior build.
+	 */
+	public var materializeGenerators:Bool = false;
 
 	public function new() {}
 
@@ -711,10 +718,10 @@ class ProjectWorkspace {
 	function configurationFromResolved(file:String, resolved:project.ResolvedProject, recordGlobalState:Bool,
 			?extraRoots:ReadOnlyArray<String>):HaxeProjectConfiguration {
 		var target = Target.parse(resolved.manifest.target),
-			inputs = CompilerInputs.of(resolved,
-				new TargetLayout(new BuildEnvironment(resolved.root,
+			layout = new TargetLayout(new BuildEnvironment(resolved.root,
 				ProjectBuild.outputDirectory(resolved, false),
-				BuildProfile.Debug, target))),
+				BuildProfile.Debug, target)),
+			inputs = CompilerInputs.of(resolved, layout),
 			spelling = new LinkSpelling(Path.directory(file)),
 			roots:Array<String> = [],
 			interfaces:Map<String, String> = [],
@@ -762,6 +769,8 @@ class ProjectWorkspace {
 			if (projectionRoot != null && roots.indexOf(local(projectionRoot)) < 0)
 				roots.push(local(projectionRoot));
 		}
+		if (recordGlobalState && materializeGenerators && inputs.generatedSources.length > 0)
+			GeneratorBuild.materialize(resolved, layout);
 		for (gen in inputs.generatedSources) {
 			if (FileSystem.exists(gen.outputPath) && roots.indexOf(local(gen.sourceRoot)) < 0)
 				roots.push(local(gen.sourceRoot));

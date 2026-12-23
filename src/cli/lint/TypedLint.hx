@@ -143,6 +143,7 @@ class TypedLint {
 		this.stdlib = stdlib;
 		this.session = session;
 		this.stdlibRoot = absolute(stdlib);
+		this.workspace.materializeGenerators = true;
 	}
 
 	function service():LanguageService {
