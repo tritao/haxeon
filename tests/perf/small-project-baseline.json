@@ -8,10 +8,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 81284560,
+			"value": 83011352,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "c46c12138 records what each type's declaration read, to keep the typed declarations a declaration edit leaves alone: 79.78 -> 81.31 MB on this build"
+			"raise_reason": "e653e1dd0 runs the IR passes in parallel from 64 functions, not 512, whose bookkeeping a small project now pays for: 81.5 -> 83.0 MB on this build, for 7% off the time of its IR passes"
 		},
 		"vm_check_instructions": {
 			"value": 11057024455,
@@ -32,16 +32,16 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"aot_build_instructions": {
-			"value": 2344411267,
+			"value": 2422794517,
 			"tolerance": 0.03,
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed.",
-			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
+			"raise_reason": "the parallel IR passes of e653e1dd0 take 24M instructions more on this build for 7% less time (measured on the VM), and the rest is the compiler's growth since Dec 21, 2-12M a feature"
 		},
 		"aot_build_allocated_bytes": {
-			"value": 81133688,
+			"value": 82973688,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "c46c12138 records what each type's declaration read, to keep the typed declarations a declaration edit leaves alone: 79.79 -> 81.35 MB on this build"
+			"raise_reason": "e653e1dd0 runs the IR passes in parallel from 64 functions, not 512, whose bookkeeping a small project now pays for, for 7% off the time of its IR passes; the VM's build went 81.5 -> 83.0 MB for it"
 		},
 		"aot_check_instructions": {
 			"value": 1443640381,
