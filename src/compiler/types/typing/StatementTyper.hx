@@ -903,8 +903,11 @@ class StatementTyper {
 				// `dynamicValue[i] = v`: stored when the program runs, as Haxe/HL stores into the array the value holds.
 				var indexId = bodyTyper.dynamicIndexId(typedIndexId),
 					assignedId = bodyTyper.typeWrittenId(valueExpr, scope),
-					valueId = bodyTyper.coerceId(storedId(assigned, assignedId, builder.exprTypeAt(assignedId)),
-						TDynamic, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING);
+					assignedType = builder.exprTypeAt(assignedId),
+					valueId = storedId(assigned,
+						bodyTyper.coerceId(assignedId, TDynamic, "array element",
+						DiagnosticCode.ASSIGNMENT_OR_BINDING),
+						assignedType);
 				scope.invalidateRegion(FlowRegion.ArrayEntries);
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_OPS);
 				var mark = builder.markExprs();
@@ -966,17 +969,12 @@ class StatementTyper {
 			scope:Scope, assigned:Null<AssignedValue>):TypedStmtId {
 		var builder = b();
 		var assignedId = bodyTyper.typeWrittenId(valueExpr, scope),
-			valId = storedId(assigned, assignedId, builder.exprTypeAt(assignedId));
+			assignedType = builder.exprTypeAt(assignedId),
+			boxedId = storedId(assigned,
+				bodyTyper.coerceId(assignedId, TDynamic, 'field "$fieldName"', DiagnosticCode.ASSIGNMENT_OR_BINDING),
+				assignedType);
 		scope.invalidateField(fieldName);
-		return dynamicFieldStoreId(objectId, fieldName, valId, span);
-	}
-
-	function dynamicFieldStoreId(objectId:TypedExprId, fieldName:String, valueId:TypedExprId,
-			span:SourceSpan):TypedStmtId {
-		var builder = b();
 		session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.DYNAMIC_ACCESS);
-		var boxedId = bodyTyper.coerceId(valueId, TDynamic, 'field "$fieldName"',
-			DiagnosticCode.ASSIGNMENT_OR_BINDING);
 		var fieldStrId = builder.emitStringLiteral(fieldName, TString, span);
 		var mark = builder.markExprs();
 		builder.pushExpr(objectId);

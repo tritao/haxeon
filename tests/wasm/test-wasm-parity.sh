@@ -129,6 +129,7 @@ inline_cases=(
 	struct-array-dynamic-equality
 	struct-array-dynamic-store
 	struct-in-dynamic
+	dynamic-store-value
 	value-argument-snapshots
 	scalar-argument-field-stores
 	struct-joins
