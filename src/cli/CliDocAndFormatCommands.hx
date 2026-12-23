@@ -145,7 +145,7 @@ class CliDocAndFormatCommands {
 			|| options.wasmGcAllocationCount || options.profile || options.compilerProfilePort != null || options.quiet
 			|| (options.output != null && !describe) || options.device != null
 			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
-			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, --jobs, --timings, -v, --color'
+			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, -W, --warnings-as-errors, --jobs, --timings, -v, --color'
 				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
 				+ '. See \'haxeon $name --help\'.');
 		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
@@ -186,6 +186,7 @@ class CliDocAndFormatCommands {
 		return ProjectBuild.build(project, Cli.haxeonHome(), output, {
 			defines: options.defines,
 			warnings: options.warnings,
+			warningsAsErrors: options.warningsAsErrors,
 			buildCache: options.buildCache,
 			jobs: options.jobs,
 			timings: options.timings,

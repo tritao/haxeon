@@ -23,6 +23,9 @@ typedef BuildOptions = {
 	/** `-W NAME=LEVEL` or `-W LEVEL` (every warning), repeatable: warning rules after the packages' own (`CompilerInputs.warnings`). */
 	final warnings:Array<compiler.WarningRule>;
 
+	/** `--warnings-as-errors`: fail when any non-suppressed warning is emitted. */
+	final warningsAsErrors:Bool;
+
 	final runtimeArguments:Array<String>;
 	final debugPort:Null<Int>;
 	/** Hold the program before its entry point until a profiler (hlprof-live) attaches on this port. */
@@ -210,6 +213,7 @@ class CliBuildOptions {
 			device:Null<String> = null,
 			defines = [],
 			warnings:Array<compiler.WarningRule> = [],
+			warningsAsErrors = false,
 			runtimeArguments = [],
 			debugPort:Null<Int> = null,
 			diagnosticsPort:Null<Int> = null,
@@ -268,6 +272,8 @@ class CliBuildOptions {
 				noInline = true;
 			else if (argument == "--frozen-ffi")
 				frozenFfi = true;
+			else if (argument == "--warnings-as-errors")
+				warningsAsErrors = true;
 			else if (StringTools.startsWith(argument, "--compat="))
 				compatHaxe = parseCompatOption("--compat", argument.substr("--compat=".length), true);
 			else if (argument == "--compat") {
@@ -455,6 +461,7 @@ class CliBuildOptions {
 			device: device,
 			defines: defines,
 			warnings: warnings,
+			warningsAsErrors: warningsAsErrors,
 			runtimeArguments: runtimeArguments,
 			debugPort: debugPort,
 			diagnosticsPort: diagnosticsPort,
@@ -511,6 +518,7 @@ class CliBuildOptions {
 			device: null,
 			defines: [],
 			warnings: [],
+			warningsAsErrors: false,
 			runtimeArguments: runtimeArguments,
 			debugPort: null,
 			diagnosticsPort: null,

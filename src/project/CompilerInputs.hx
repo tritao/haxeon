@@ -115,6 +115,9 @@ class CompilerInputs {
 	/** Whether legacy Haxe 4 compatibility APIs (`compat = ["haxe"]`, ADR 0047) are enabled for this build. */
 	public final compatHaxe:Bool;
 
+	/** Whether the root project manifest asks to fail on any emitted warning (`warningsAsErrors = true`). */
+	public final warningsAsErrors:Bool;
+
 	function new(target:String, entry:Null<String>, roots:Array<String>, packageRoots:Array<PackageSourceRoot>,
 			dependencyRoots:Array<String>, sources:Array<String>, ffiInterfaces:Array<String>,
 			ffiProjections:Array<String>,
@@ -122,7 +125,7 @@ class CompilerInputs {
 			defines:Array<String>, inlineEnabled:Bool,
 			nullSafety:Array<NullSafetyRule>, localWarnings:Array<compiler.WarningRule>,
 			fetchedWarnings:Array<compiler.WarningRule>, sourcePackages:Array<compiler.SourcePackages.SourcePackage>,
-			escapingClosures:Array<String>, compatHaxe:Bool) {
+			escapingClosures:Array<String>, compatHaxe:Bool, warningsAsErrors:Bool = false) {
 		this.target = target;
 		this.entry = entry;
 		this.roots = roots;
@@ -141,6 +144,7 @@ class CompilerInputs {
 		this.sourcePackages = sourcePackages;
 		this.escapingClosures = escapingClosures;
 		this.compatHaxe = compatHaxe;
+		this.warningsAsErrors = warningsAsErrors;
 	}
 
 	/** The compiler inputs of `project` built for `layout`'s target, with generated files at `layout`'s paths. */
@@ -236,7 +240,7 @@ class CompilerInputs {
 				for (resolvedPackage in project.packages.packages)
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
-			], escapingClosures, compatHaxe);
+			], escapingClosures, compatHaxe, project.manifest.warningsAsErrors);
 	}
 
 	/**
@@ -251,7 +255,8 @@ class CompilerInputs {
 			fetchedWarnings:Array<compiler.WarningRule> = [],
 			needsPaths = mode != NullSafetyMode.Strict
 				|| switch resolvedPackage.source {
-					case Path(_), Workspace(_): resolvedPackage.manifest.warnings.length > 0;
+					case Path(_), Workspace(_):
+						resolvedPackage.manifest.warnings.length > 0 || resolvedPackage.manifest.warningsAsErrors;
 					case Git(_, _), Registry(_, _, _), Haxelib(_, _): true;
 				},
 					paths = needsPaths ? ownPaths(resolvedPackage) : [];
@@ -262,9 +267,13 @@ class CompilerInputs {
 			nullSafety.push(rule);
 		switch resolvedPackage.source {
 			case Path(_), Workspace(_):
-				for (path in paths)
+				for (path in paths) {
+					if (resolvedPackage.manifest.warningsAsErrors)
+						localWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,
+							compiler.WarningRule.WarningLevel.Error, path));
 					for (rule in resolvedPackage.manifest.warnings)
 						localWarnings.push(new compiler.WarningRule(rule.name, rule.level, path));
+				}
 			case Git(_, _), Registry(_, _, _), Haxelib(_, _):
 				for (path in paths)
 					fetchedWarnings.push(new compiler.WarningRule(compiler.WarningRule.ALL,

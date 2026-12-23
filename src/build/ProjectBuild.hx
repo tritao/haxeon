@@ -27,6 +27,9 @@ typedef ProjectBuildOptions = {
 	/** The command line's warning rules (`-W`), after the packages' own. */
 	final ?warnings:Array<compiler.WarningRule>;
 
+	/** Fail on any emitted warning (`--warnings-as-errors`). */
+	final ?warningsAsErrors:Bool;
+
 	/** Build cache directory or `"off"` (`--build-cache=<dir>|off`); null uses the default under the build directory. */
 	final ?buildCache:String;
 
@@ -153,6 +156,7 @@ class ProjectBuild {
 				compilerHome: home,
 				extraDefines: defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				unitCache: options.unitCache,
 				compilerProfilePort: options.compilerProfilePort,

@@ -370,9 +370,10 @@ class CliProjectCommands {
 			requestedJobs:Null<Int> = null,
 			compilers = 3,
 			noTestCache = false,
-			frozenFfi = false;
+			frozenFfi = false,
+			warningsAsErrors = false;
 		if (subcommand != "plan" && subcommand != "build" && subcommand != "test" && subcommand != "check")
-			throw new UsageError('Usage: haxeon workspace plan|build|test|check [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--actions]');
+			throw new UsageError('Usage: haxeon workspace plan|build|test|check [--workspace PATH] [--skip-tag TAG] [--only NAME] [--jobs N] [--compilers N] [--no-test-cache] [--frozen-ffi] [--warnings-as-errors] [--actions]');
 		var index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];
@@ -382,6 +383,8 @@ class CliProjectCommands {
 				noTestCache = true;
 			else if (argument == "--frozen-ffi")
 				frozenFfi = true;
+			else if (argument == "--warnings-as-errors")
+				warningsAsErrors = true;
 			else if (StringTools.startsWith(argument, "--workspace="))
 				path = argument.substr("--workspace=".length);
 			else if (argument == "--workspace" || argument == "--skip-tag" || argument == "--only"
@@ -426,7 +429,7 @@ class CliProjectCommands {
 			started = Sys.time() * 1000.0,
 			lowered = WorkspaceBuild.lower(workspace, selected,
 				manifest -> Cli.discoverProject(manifest, null, !checkOnly),
-				Cli.haxeonHome(), [], checkOnly),
+				Cli.haxeonHome(), [], checkOnly, warningsAsErrors),
 			elapsed = Sys.time() * 1000.0 - started;
 		if (subcommand != "plan") {
 			FfiProvider.syncProjectsAudits([for (member in lowered.projects) member.project],

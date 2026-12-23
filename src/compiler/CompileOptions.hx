@@ -26,6 +26,7 @@ typedef CompileOptionsInit = {
 	final ?lambdaTrailingValues:Bool;
 	final ?nullSafety:Array<NullSafetyRule>;
 	final ?warnings:Array<WarningRule>;
+	final ?warningsAsErrors:Bool;
 	final ?escapingClosures:Array<String>;
 	final ?sourcePackages:Array<SourcePackage>;
 	final ?scriptModule:String;
@@ -156,6 +157,12 @@ class CompileOptions {
 	public final warnings:Array<WarningRule>;
 
 	/**
+	 * Fail the compile when any non-suppressed warning is emitted (`--warnings-as-errors`). Like `warnings`, it changes only how
+	 * warnings are reported, never what a compile makes, so `key` and `baseKey` leave it out.
+	 */
+	public final warningsAsErrors:Bool;
+
+	/**
 	 * The source roots whose modules' function-typed parameters may be kept past the call unless they say otherwise
 	 * (`--escaping-closures=DIRECTORY`, ADR 0015), and the empty directory for every module. A build passes the roots of each
 	 * package whose `closureParameters` is `"escaping"`, a project's default. Elsewhere, and always in the standard library, a
@@ -214,6 +221,7 @@ class CompileOptions {
 		nullSafety = rawNullSafety == null ? [] : rawNullSafety;
 		final rawWarnings = init == null ? null : init.warnings;
 		warnings = rawWarnings == null ? [] : rawWarnings;
+		warningsAsErrors = init != null && init.warningsAsErrors == true;
 		final rawEscapingClosures = init == null ? null : init.escapingClosures;
 		escapingClosures = rawEscapingClosures == null ? [] : rawEscapingClosures;
 		escapingRoots = [
@@ -235,6 +243,10 @@ class CompileOptions {
 	/** These options with the warning rules `rules`, the others kept: what a language server takes from the project. */
 	public function withWarnings(rules:Array<WarningRule>):CompileOptions
 		return copy(inlining, nullSafety, rules, sourcePackages, lambdaTrailingValues);
+
+	/** These options with `warningsAsErrors` set, the others kept. */
+	public function withWarningsAsErrors(value:Bool):CompileOptions
+		return copy(inlining, nullSafety, warnings, sourcePackages, lambdaTrailingValues, null, null, value);
 
 	/** These options with the escaping-closure roots `directories`, the others kept: what a language server takes from the project. */
 	public function withEscapingClosures(directories:Array<String>):CompileOptions
@@ -271,7 +283,7 @@ class CompileOptions {
 
 	function copy(inlining:Bool, nullSafety:Array<NullSafetyRule>, warnings:Array<WarningRule>,
 			sourcePackages:Array<SourcePackage>, lambdaTrailingValues:Bool,
-			?escapingClosures:Array<String>, ?compatHaxe:Bool):CompileOptions
+			?escapingClosures:Array<String>, ?compatHaxe:Bool, ?warningsAsErrors:Bool):CompileOptions
 		return new CompileOptions({
 			inlining: inlining,
 			loadStoreForwarding: loadStoreForwarding,
@@ -293,6 +305,7 @@ class CompileOptions {
 			lambdaTrailingValues: lambdaTrailingValues,
 			nullSafety: nullSafety,
 			warnings: warnings,
+			warningsAsErrors: warningsAsErrors ?? this.warningsAsErrors,
 			escapingClosures: escapingClosures ?? this.escapingClosures,
 			sourcePackages: sourcePackages,
 			scriptModule: scriptModule,
@@ -348,6 +361,8 @@ class CompileOptions {
 			flags.push(NULL_SAFETY + rule.argument());
 		for (rule in warnings)
 			flags.push(WARNING + rule.argument());
+		if (warningsAsErrors)
+			flags.push(WARNINGS_AS_ERRORS);
 		for (directory in escapingClosures)
 			flags.push(ESCAPING_CLOSURES + directory);
 		for (entry in sourcePackages) {
@@ -388,6 +403,9 @@ class CompileOptions {
 
 	/** One warning rule (`warnings`). */
 	public static inline final WARNING = "--warning=";
+
+	/** Fails the compile when any non-suppressed warning is emitted (`warningsAsErrors`). */
+	public static inline final WARNINGS_AS_ERRORS = "--warnings-as-errors";
 
 	/** One source root whose modules' function-typed parameters escape by default (`escapingClosures`). */
 	public static inline final ESCAPING_CLOSURES = "--escaping-closures=";
@@ -435,6 +453,7 @@ class CompileOptions {
 		return [
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				&& flag != WARNINGS_AS_ERRORS
 				&& flag != NO_KEEP_SESSION && flag != KEEP_IR && flag != PHASE_COLLECTIONS
 				&& flag != NO_PHASE_COLLECTIONS && flag != IR_CENSUS && flag != CHECK_REUSE
 				&& flag != SHIFT_STORE_IDS) flag
@@ -449,6 +468,7 @@ class CompileOptions {
 		return [
 			for (flag in arguments())
 				if (!StringTools.startsWith(flag, PARSE_THREADS) && !StringTools.startsWith(flag, WARNING)
+				&& flag != WARNINGS_AS_ERRORS
 				&& !StringTools.startsWith(flag, SOURCE_PACKAGE) && !StringTools.startsWith(flag, PACKAGE_FRIEND)
 				&& !StringTools.startsWith(flag, ESCAPING_CLOSURES) && !StringTools.startsWith(flag, SCRIPT_MODULE)
 				&& !isScopedNullSafety(flag)
@@ -472,7 +492,7 @@ class CompileOptions {
 				"--wasm-legacy-exceptions", "--reverse-typing-order": true;
 			case NO_KEEP_SESSION, KEEP_IR, NO_VERIFY_IR, VERIFY_IR, CHECK_IR_BODY, PHASE_COLLECTIONS,
 				NO_PHASE_COLLECTIONS, IR_CENSUS,
-				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS: true;
+				INLINE_ALLOCATION, REQUIRE_DOCS, LAMBDA_TRAILING_VALUES, WASM_HOST_STACKS, WARNINGS_AS_ERRORS: true;
 			default: StringTools.startsWith(argument, PARSE_THREADS) || StringTools.startsWith(argument, NULL_SAFETY)
 				|| StringTools.startsWith(argument, WARNING) || StringTools.startsWith(argument, SOURCE_PACKAGE)
 				|| StringTools.startsWith(argument, PACKAGE_FRIEND)
@@ -506,6 +526,7 @@ class CompileOptions {
 			lambdaTrailingValues: arguments.indexOf(LAMBDA_TRAILING_VALUES) >= 0,
 			nullSafety: nullSafetyFrom(arguments),
 			warnings: warningsFrom(arguments),
+			warningsAsErrors: arguments.indexOf(WARNINGS_AS_ERRORS) >= 0,
 			escapingClosures: escapingClosuresFrom(arguments),
 			sourcePackages: sourcePackagesFrom(arguments),
 			scriptModule: scriptModuleFrom(arguments),

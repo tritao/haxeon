@@ -74,7 +74,8 @@ class LoweredWorkspace {
 class WorkspaceBuild {
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
 			resolve:String->ResolvedProject, home:String,
-			defines:Array<String>, checkOnly:Bool = false):LoweredWorkspace {
+			defines:Array<String>, checkOnly:Bool = false,
+			warningsAsErrors:Bool = false):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),
 			resolvedMembers:Array<{member:WorkspaceProject, project:ResolvedProject}> = [];
 		for (member in projects) {
@@ -104,6 +105,7 @@ class WorkspaceBuild {
 						output: output,
 						compilerHome: home,
 						extraDefines: defines,
+						warningsAsErrors: warningsAsErrors,
 						checkOnly: checkOnly,
 						nativesFromHost: checkOnly,
 						sharedNative: !checkOnly,

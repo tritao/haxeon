@@ -180,6 +180,8 @@ class CompilerProvider {
 			arguments.push(CompileOptions.NULL_SAFETY + rule.argument());
 		for (rule in compilerInputs.warnings(context.warnings))
 			arguments.push(CompileOptions.WARNING + rule.argument());
+		if ((compilerInputs.warningsAsErrors || context.warningsAsErrors) && !context.selfHosted)
+			arguments.push(CompileOptions.WARNINGS_AS_ERRORS);
 		for (path in compilerInputs.escapingClosures)
 			arguments.push(CompileOptions.ESCAPING_CLOSURES + path);
 		// Artifact builds are the default: the module depends only on the source. Live sessions opt in.
@@ -412,6 +414,8 @@ class CompilerProvider {
 		// As `CompilerInputs.warnings` orders them: the packages' levels, the command line's, then the fetched silence.
 		for (rule in localWarnings.concat(context.warnings).concat(fetchedWarnings))
 			arguments.push(CompileOptions.WARNING + rule.argument());
+		if (context.warningsAsErrors && !context.selfHosted)
+			arguments.push(CompileOptions.WARNINGS_AS_ERRORS);
 		sourcePaths.sort(Reflect.compare);
 		arguments.push("--sources-file=" + sourceManifest);
 		var defines:Array<String> = [];

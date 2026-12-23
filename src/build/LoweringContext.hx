@@ -25,6 +25,7 @@ typedef LoweringOptions = {
 	final ?compilerHome:String;
 	final ?extraDefines:Array<String>;
 	final ?warnings:Array<compiler.WarningRule>;
+	final ?warningsAsErrors:Bool;
 	final ?buildCache:String;
 	final ?unitCache:String;
 	final ?compilerProfilePort:Int;
@@ -66,6 +67,9 @@ class LoweringContext {
 
 	/** The command line's warning rules (`haxeon build -W`), applied after the packages' own (`CompilerInputs.warnings`). */
 	public final warnings:Array<compiler.WarningRule>;
+
+	/** Fail on any emitted warning (`--warnings-as-errors`). */
+	public final warningsAsErrors:Bool;
 
 	/** Build cache directory or `"off"` (`CompilerClient.withQueryStore`); null uses the shared user cache default. */
 	public final buildCache:Null<String>;
@@ -149,6 +153,7 @@ class LoweringContext {
 			? Sdk.ofCheckout(environment.projectRoot) : given.compilerHome;
 		this.extraDefines = given.extraDefines == null ? [] : given.extraDefines.copy();
 		this.warnings = given.warnings == null ? [] : given.warnings.copy();
+		this.warningsAsErrors = given.warningsAsErrors == true;
 		this.buildCache = given.buildCache;
 		this.unitCache = given.unitCache;
 		this.compilerProfilePort = given.compilerProfilePort;

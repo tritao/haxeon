@@ -471,6 +471,7 @@ class TestCatalog {
 		"FfiAuditSyncMain",
 		"NullSafetySettingMain",
 		"WarningSettingMain",
+		"WarningsAsErrorsMain",
 		"SuiteRunnerBuildFailureMain",
 		"ArtifactBuildMain",
 		"LiveNativeShiftMain",

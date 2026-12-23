@@ -65,7 +65,7 @@ class CompilerDriver {
 		}
 		var printer = new DiagnosticPrinter(request, session.sourcePlaces);
 		compiler.Compiler.reportStoredWarnings(request.options.warnings, stored.warnings,
-			warnings -> diagnostics(printer.warnings(warnings)));
+			warnings -> diagnostics(printer.warnings(warnings)), request.options.warningsAsErrors);
 		if (request.verbosity.atLeast(Verbosity.Detailed))
 			progress("driver phases (ms): answer=" + milliseconds(Sys.time() * 1000.0 - startedAt)
 				+ " (reused: stored result, modules: " + stored.moduleNames.length + ")");

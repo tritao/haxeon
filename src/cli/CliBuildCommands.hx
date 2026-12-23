@@ -320,6 +320,7 @@ class CliBuildCommands {
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
@@ -500,6 +501,7 @@ class CliBuildCommands {
 							var status = ProjectBuild.build(candidate, home, output, {
 								defines: options.defines,
 								warnings: options.warnings,
+								warningsAsErrors: options.warningsAsErrors,
 								buildCache: options.buildCache,
 								jobs: options.jobs,
 								selfHosted: options.selfHosted,
@@ -567,6 +569,7 @@ class CliBuildCommands {
 			var buildStatus = try ProjectBuild.build(project, home, output, {
 				defines: options.defines,
 				warnings: options.warnings,
+				warningsAsErrors: options.warningsAsErrors,
 				buildCache: options.buildCache,
 				compilerProfilePort: options.compilerProfilePort,
 				jobs: options.jobs,
@@ -623,6 +626,7 @@ class CliBuildCommands {
 		var buildStatus = try ProjectBuild.build(project, home, module, {
 			defines: options.defines,
 			warnings: options.warnings,
+			warningsAsErrors: options.warningsAsErrors,
 			buildCache: options.buildCache,
 			compilerProfilePort: options.compilerProfilePort,
 			jobs: options.jobs,

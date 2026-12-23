@@ -25,6 +25,7 @@ class CliHelp {
 		"  --build-mode MODE            development (default) or release",
 		"  --define NAME[=VALUE]        Add a conditional compilation define (repeatable)",
 		"  -W NAME=LEVEL, -W LEVEL      Set a warning's level (off, warn, error), or every warning's (repeatable; -W error fails on any)",
+		"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
 		"  --output PATH                Write the module to PATH",
 		"  --build-dir PATH             Keep the build's state and outputs in PATH instead of the project's outputDir",
 		"  -v, --verbosity LEVEL        quiet, minimal (default), normal, detailed or diagnostic",
@@ -246,6 +247,7 @@ class CliHelp {
 						"  --skip-tag TAG, --only NAME  Choose the projects",
 						"  --jobs N, --compilers N      Job limit and simultaneous compiles",
 						"  --no-test-cache              Run every test, cached or not",
+						"  --warnings-as-errors         Fail when any non-suppressed warning is emitted",
 						"  --actions                    With plan, list every action"
 					]
 				}
