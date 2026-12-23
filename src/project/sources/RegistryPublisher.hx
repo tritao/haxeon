@@ -81,7 +81,7 @@ class RegistryPublisher {
 			names.sort(Reflect.compare);
 			for (dependency in names) {
 				var value:Dynamic = Reflect.field(dependencies, dependency);
-				switch PackageSourceCodec.parse(value, dependency, '$manifestPath dependency "$dependency"') {
+				switch PackageManifest.resolveDependencySource(value, dependency, manifestPath) {
 					case PackageSource.Path(path) | PackageSource.Workspace(path):
 						var directory = Path.normalize(Path.isAbsolute(path) ? path : Path.join([root, path]));
 						if (FileSystem.exists(directory))

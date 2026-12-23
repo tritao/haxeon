@@ -16,6 +16,23 @@ class PackageSourceCodec {
 			case PackageSource.Haxelib(name, version): {haxelib: name, version: version};
 		};
 
+	/** True when `raw` declares `{ workspace = true }`, inheriting its source from the enclosing workspace's `[dependencies]`. */
+	public static function isWorkspaceInherited(raw:Dynamic, path:String):Bool {
+		if (raw == null || (raw is String) || !Reflect.isObject(raw) || (raw is Array))
+			return false;
+		var workspaceValue:Dynamic = Reflect.field(raw, "workspace");
+		if (!(workspaceValue is Bool))
+			return false;
+		if (!(cast workspaceValue:Bool))
+			throw new InternalError('$path "workspace" must be true or a non-empty path string');
+		var otherCount = (Reflect.field(raw, "path") == null ? 0 : 1) + (Reflect.field(raw, "git") == null ? 0 : 1)
+			+ (Reflect.field(raw, "registry") == null ? 0 : 1)
+			+ (Reflect.field(raw, "haxelib") == null ? 0 : 1);
+		if (otherCount > 0)
+			throw new InternalError('$path must declare exactly one package source');
+		return true;
+	}
+
 	public static function parse(raw:Dynamic, name:String, path:String):PackageSource {
 		// `name = "^1.2"` is `name = { registry = "haxeon", version = "^1.2" }`.
 		if (raw is String)
@@ -34,8 +51,11 @@ class PackageSourceCodec {
 			throw new InternalError('$path must declare exactly one package source');
 		if (pathValue != null)
 			return PackageSource.Path(requiredString(pathValue, "path", path));
-		if (workspaceValue != null)
+		if (workspaceValue != null) {
+			if (workspaceValue is Bool)
+				throw new InternalError('$path "workspace = true" is only valid inside a package manifest inside a workspace');
 			return PackageSource.Workspace(requiredString(workspaceValue, "workspace", path));
+		}
 		if (gitValue != null)
 			return PackageSource.Git(requiredString(gitValue, "git", path), requiredField(raw, "rev", path));
 		if (registryValue != null)

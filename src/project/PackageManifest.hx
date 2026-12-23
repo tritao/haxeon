@@ -10,6 +10,7 @@ import haxe.io.Path;
 import portable.toml.TomlParser;
 import portable.toml.TomlPrinter;
 import project.ManifestSchema.ManifestObject;
+import project.sources.PackageSource;
 import project.sources.PackageSourceCodec;
 import sys.FileSystem;
 
@@ -275,6 +276,15 @@ typedef WorkspaceDefaults = {
 	final nullSafety:Null<NullSafetyMode>;
 	final warningsAsErrors:Null<Bool>;
 	final scopeSourceRoots:Null<Bool>;
+}
+
+/** Cached `[defaults]` and `[dependencies]` from an enclosing `*.workspace.toml` / `*.workspace.json`. */
+typedef WorkspaceContext = {
+	final path:String;
+	final root:String;
+	final defaults:Null<WorkspaceDefaults>;
+	final dependencies:Map<String, PackageSource>;
+	final error:Null<String>;
 }
 
 /**
@@ -759,7 +769,8 @@ class PackageManifest {
 	public static function parse(path:String, content:String):PackageManifest {
 		var raw = ManifestObject.of(decode(path, content), path),
 			version = raw.requireVersion(1, 1),
-			wsDefaults = findWorkspaceDefaults(path);
+			wsContext = findWorkspaceContext(path),
+			wsDefaults = wsContext == null ? null : wsContext.defaults;
 		var packageTable = parsePackageTable(raw, path),
 			packageData = packageTable == null ? null : packageTable.within('$path package'),
 			packageName = packageTable == null
@@ -800,7 +811,7 @@ class PackageManifest {
 			for (name in dependencyNames) {
 				var dependency:Dynamic = rawDependencies.rawField(name),
 					dependencyPath = '$path dependency "$name"',
-					source = PackageSourceCodec.parse(dependency, name, dependencyPath),
+					source = resolveDependencySource(dependency, name, path, wsContext),
 					// The source parsed, so a dependency that is not a version range is a table.
 					platforms = (dependency is String) ? [] : ManifestObject.of(dependency, dependencyPath)
 						.stringArray("platforms", []);
@@ -1218,8 +1229,8 @@ class PackageManifest {
 	/** The modes a manifest's `nullSafety` names. */
 	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off", "warn"];
 
-	/** Cached `[defaults]` tables read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
-	static final workspaceDefaultsCache:Map<String, {mtime:Float, size:Int, defaults:Null<WorkspaceDefaults>}> = [];
+	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
+	static final workspaceContextCache:Map<String, {mtime:Float, size:Int, context:WorkspaceContext}> = [];
 
 	/** Parses and validates an optional `[defaults]` table from a workspace manifest document. */
 	public static function parseWorkspaceDefaults(document:ManifestObject, path:String):Null<WorkspaceDefaults> {
@@ -1249,8 +1260,54 @@ class PackageManifest {
 		};
 	}
 
-	/** Finds `[defaults]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
-	static function findWorkspaceDefaults(manifestPath:String):Null<WorkspaceDefaults> {
+	/** Parses and validates an optional `[dependencies]` table from a workspace manifest document. */
+	public static function parseWorkspaceDependencies(document:ManifestObject, path:String):Map<String, PackageSource> {
+		var result:Map<String, PackageSource> = new Map();
+		var rawDependencies = document.optionalObject("dependencies");
+		if (rawDependencies == null)
+			return result;
+		var names = rawDependencies.keys();
+		names.sort(Reflect.compare);
+		for (name in names) {
+			var rawEntry:Dynamic = rawDependencies.rawField(name),
+				entryPath = '$path dependency "$name"';
+			result.set(name, PackageSourceCodec.parse(rawEntry, name, entryPath));
+		}
+		return result;
+	}
+
+	/**
+	 * Parses a manifest `[dependencies]` entry, resolving `{ workspace = true }` against the nearest enclosing
+	 * `*.workspace.toml` `[dependencies]` table. Path sources from the workspace are rewritten to relative
+	 * `PackageSource.Workspace(...)` paths from `manifestPath`'s directory so all downstream tools resolve them uniformly.
+	 */
+	public static function resolveDependencySource(rawDependency:Dynamic, name:String, manifestPath:String,
+			?wsContext:WorkspaceContext):PackageSource {
+		var dependencyPath = '$manifestPath dependency "$name"';
+		if (!PackageSourceCodec.isWorkspaceInherited(rawDependency, dependencyPath))
+			return PackageSourceCodec.parse(rawDependency, name, dependencyPath);
+		var ctx = wsContext != null ? wsContext : findWorkspaceContext(manifestPath);
+		if (ctx == null)
+			throw new UsageError('$dependencyPath uses workspace = true, but no enclosing *.workspace.toml was found');
+		if (ctx.error != null)
+			throw new InternalError(ctx.error);
+		var wsSource = ctx.dependencies.get(name);
+		if (wsSource == null)
+			throw new UsageError('$dependencyPath uses workspace = true, but "$name" is not declared in [dependencies] of ${ctx.path}');
+		return switch wsSource {
+			case PackageSource.Path(relPath) | PackageSource.Workspace(relPath):
+				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath])),
+					manifestAbs = Path.normalize(Path.isAbsolute(manifestPath)
+						? manifestPath : Path.join([Sys.getCwd(), manifestPath])),
+					manifestDir = Path.directory(manifestAbs);
+				PackageSource.Workspace(relativePath(manifestDir, targetAbs));
+			case other:
+				other;
+		};
+	}
+
+	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
+	static function findWorkspaceContext(manifestPath:String):Null<WorkspaceContext> {
 		var absolute = Path.normalize(Path.isAbsolute(manifestPath)
 			? manifestPath : Path.join([Sys.getCwd(), manifestPath]));
 		var directory = Path.directory(absolute);
@@ -1258,7 +1315,7 @@ class PackageManifest {
 			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
 				var wsFile = findWorkspaceFileIn(directory);
 				if (wsFile != null)
-					return loadWorkspaceDefaults(wsFile);
+					return loadWorkspaceContext(wsFile);
 			}
 			var parent = Path.directory(directory);
 			if (parent == directory)
@@ -1295,7 +1352,7 @@ class PackageManifest {
 		return json != null && json != "" ? json : null;
 	}
 
-	static function loadWorkspaceDefaults(wsFile:String):Null<WorkspaceDefaults> {
+	static function loadWorkspaceContext(wsFile:String):Null<WorkspaceContext> {
 		var stat:sys.FileStat;
 		try {
 			stat = FileSystem.stat(wsFile);
@@ -1303,24 +1360,64 @@ class PackageManifest {
 			return null;
 		}
 		var mtime = stat.mtime.getTime(), size = stat.size;
-		var cached = workspaceDefaultsCache.get(wsFile);
+		var cached = workspaceContextCache.get(wsFile);
 		if (cached != null && cached.mtime == mtime && cached.size == size)
-			return cached.defaults;
-		var content:String;
-		try {
-			content = sys.io.File.getContent(wsFile);
-		} catch (_:haxe.Exception) {
-			return null;
-		}
-		var parsed:Dynamic = try {
-			isToml(wsFile) ? TomlParser.parse(content) : Json.parse(content);
-		} catch (_:haxe.Exception) {
-			return null;
+			return cached.context;
+		var root = Path.directory(wsFile);
+		var context:WorkspaceContext = try {
+			var content = sys.io.File.getContent(wsFile),
+				parsed:Dynamic = isToml(wsFile) ? TomlParser.parse(content) : Json.parse(content),
+				document = ManifestObject.tryOf(parsed, wsFile);
+			if (document == null) {
+				({
+					path: wsFile,
+					root: root,
+					defaults: null,
+					dependencies: new Map(),
+					error: 'Invalid workspace file $wsFile'
+				}:WorkspaceContext);
+			} else {
+				({
+					path: wsFile,
+					root: root,
+					defaults: parseWorkspaceDefaults(document, wsFile),
+					dependencies: parseWorkspaceDependencies(document, wsFile),
+					error: null
+				}:WorkspaceContext);
+			}
+		} catch (error:haxe.Exception) {
+			({
+				path: wsFile,
+				root: root,
+				defaults: null,
+				dependencies: new Map(),
+				error: Std.string(error)
+			}:WorkspaceContext);
 		};
-		var document = ManifestObject.tryOf(parsed, wsFile);
-		var defaults = document == null ? null : parseWorkspaceDefaults(document, wsFile);
-		workspaceDefaultsCache.set(wsFile, {mtime: mtime, size: size, defaults: defaults});
-		return defaults;
+		workspaceContextCache.set(wsFile, {mtime: mtime, size: size, context: context});
+		return context;
+	}
+
+	/** Relative path from normalized absolute directory `fromDir` to normalized absolute path `toPath`. */
+	static function relativePath(fromDir:String, toPath:String):String {
+		var fromNorm = Path.removeTrailingSlashes(Path.normalize(fromDir)),
+			toNorm = Path.removeTrailingSlashes(Path.normalize(toPath));
+		if (fromNorm == toNorm)
+			return ".";
+		var fromParts = fromNorm == "" ? [] : fromNorm.split("/"),
+			toParts = toNorm == "" ? [] : toNorm.split("/");
+		// Different Windows drive roots cannot be made relative.
+		if (fromParts.length > 0 && toParts.length > 0 && fromParts[0] != toParts[0])
+			return toNorm;
+		var common = 0, limit = fromParts.length < toParts.length ? fromParts.length : toParts.length;
+		while (common < limit && fromParts[common] == toParts[common])
+			common++;
+		var parts:Array<String> = [];
+		for (_ in common...fromParts.length)
+			parts.push("..");
+		for (i in common...toParts.length)
+			parts.push(toParts[i]);
+		return parts.length == 0 ? "." : parts.join("/");
 	}
 
 	static function parseNullSafety(raw:ManifestObject, path:String):NullSafetyMode {

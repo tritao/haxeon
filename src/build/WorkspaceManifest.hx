@@ -75,9 +75,9 @@ class WorkspaceManifest {
 
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
-		"version", "buildDir", "defaults", "format", "indent", "indentWidth", "lineWidth", "lint", "forbidCompat",
-		"exclude", "allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path", "name", "tags",
-		"cache", "inputs", "shards"
+		"version", "buildDir", "defaults", "dependencies", "format", "indent", "indentWidth", "lineWidth", "lint",
+		"forbidCompat", "exclude", "allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path",
+		"name", "tags", "cache", "inputs", "shards"
 	];
 
 	public final path:String;
@@ -85,14 +85,17 @@ class WorkspaceManifest {
 	public final buildRoot:String;
 	public final projects:Array<WorkspaceProject>;
 	public final defaults:Null<project.PackageManifest.WorkspaceDefaults>;
+	public final dependencies:Map<String, project.sources.PackageSource>;
 
 	function new(path:String, root:String, buildRoot:String, projects:Array<WorkspaceProject>,
-			?defaults:project.PackageManifest.WorkspaceDefaults) {
+			?defaults:project.PackageManifest.WorkspaceDefaults,
+			?dependencies:Map<String, project.sources.PackageSource>) {
 		this.path = path;
 		this.root = root;
 		this.buildRoot = buildRoot;
 		this.projects = projects.copy();
 		this.defaults = defaults;
+		this.dependencies = dependencies == null ? new Map() : dependencies;
 	}
 
 	public static function isToml(path:String):Bool
@@ -221,11 +224,25 @@ class WorkspaceManifest {
 				[for (input in inputs) Path.normalize(Path.join([projectDirectory, input]))],
 				declaredShards == null ? 1 : Std.int(declaredShards)));
 		}
-		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute);
+		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute),
+			dependencies = project.PackageManifest.parseWorkspaceDependencies(document, absolute);
+		if (validatePaths) {
+			var depNames = [for (name in dependencies.keys()) name];
+			depNames.sort(Reflect.compare);
+			for (name in depNames) {
+				switch dependencies.get(name) {
+					case project.sources.PackageSource.Path(relPath) | project.sources.PackageSource.Workspace(relPath):
+						var depPath = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([root, relPath]));
+						if (!FileSystem.exists(depPath))
+							throw new InternalError('Workspace dependency "$name" not found: $depPath');
+					case _:
+				}
+			}
+		}
 		return new WorkspaceManifest(absolute, root, Path.normalize(Path.join([
 			root,
 			buildDir == null ? "build/workspace" : buildDir
-		])), projects, defaults);
+		])), projects, defaults, dependencies);
 	}
 
 	static function isVersionOne(version:Dynamic):Bool {

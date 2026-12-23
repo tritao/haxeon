@@ -454,6 +454,7 @@ class TestCatalog {
 		"LintMutexDeferReleaseMain",
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
+		"WorkspaceDependenciesMain",
 		"LintGeneratedSourcesMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
