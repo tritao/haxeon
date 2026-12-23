@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
     main = root / 'src/Main.hx'
     states = root / 'sessions'
     env['HAXEON_COMPILER_SESSION_DIR'] = str(states)
+    units = root / 'units'
+    env['HAXEON_UNIT_CACHE'] = str(units)
     # The build id is a function of the module's bytes: the same bytes give the same id, other bytes another.
     ids_by_content, contents_by_id = {}, {}
     def source(value):
@@ -72,6 +74,11 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         source('7')
         build(own_group=True)
         run(7)
+        # The server saves the compilation units once it has answered, at once rather than at its next pause.
+        deadline = time.monotonic() + 5
+        while not list(units.glob('stdlib/*.hxcu')) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert list(units.glob('stdlib/*.hxcu')), 'the server saved no compilation unit after its answer'
         assert states.stat().st_mode & 0o777 == 0o700, oct(states.stat().st_mode)
         assert len(list(states.glob('*.json'))) == 1
         # A worker of another compiler version for this same project can never be reused.

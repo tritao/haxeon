@@ -34,7 +34,8 @@ class CompilerDriver {
 	 * Compiles `request` and writes its artifacts. `published` runs once a live publication (patch, description, stamp) is
 	 * on disk. A live edit that patches leaves the full module, its function map, build id, descriptors and `.live.full`
 	 * marker to write after that; given `finishLater`, the driver leaves those writes in it for the caller to run when it
-	 * likes (the compile server, after it answers the requester), else it writes them before returning.
+	 * likes (the compile server, after it answers the requester), else it writes them before returning. Such a caller also
+	 * saves the unit cache (`CompilerSession.saveUnitCache`), which serves later builds and not this one.
 	 */
 	public static function compile(request:CompilerRequest, @:escaping ?progress:String->Void, ?session:CompilerSession,
 			?cancellation:CancellationToken,
@@ -169,7 +170,7 @@ class CompilerDriver {
 			for (path in outputs)
 				ensureParentDirectory(path, ensuredDirectories);
 			if (target == HashLinkC)
-				return writeC(compiler, compilerSession, result, request, report, preparedAt);
+				return writeC(compiler, compilerSession, result, request, report, preparedAt, finishLater == null);
 			var compiledAt = Sys.time() * 1000.0;
 			var allocationAfterCompile = AllocationMeter.sample();
 			if (cancellation != null)
@@ -335,7 +336,7 @@ class CompilerDriver {
 				finishLater.write = writeFullModule;
 			else
 				writeFullModule();
-			if (request.unitCache != null)
+			if (finishLater == null)
 				compilerSession.saveUnitCache(request);
 			var artifactsWrittenAt = Sys.time() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
@@ -615,7 +616,7 @@ class CompilerDriver {
 	 */
 	static function writeC(owner:compiler.Compiler, session:CompilerSession, result:CompileResult,
 			request:CompilerRequest,
-			report:String->Void, preparedAt:Float):CompileResult {
+			report:String->Void, preparedAt:Float, savesUnits:Bool):CompileResult {
 		var compiledAt = Sys.time() * 1000.0;
 		// The sources are written in place, under the published output's name rather than a request's staging one: only files
 		// whose text changed are written, so a C build (this one's or an app runner's) compiles only those again.
@@ -636,7 +637,7 @@ class CompilerDriver {
 		if (status.hasPendingRevision && status.pendingRevision == result.revision)
 			owner.acknowledgePublication(result.revision);
 		report('wrote ${files.length} C sources ($changed changed) -> $directory');
-		if (request.unitCache != null)
+		if (savesUnits)
 			session.saveUnitCache(request);
 		return result;
 	}

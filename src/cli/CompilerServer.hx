@@ -316,6 +316,9 @@ class CompilerServer {
 				if (finish != null)
 					finish();
 				if (built != null) {
+					// Written now, not at the next pause as the query store is: another project's first build may follow at once and
+					// start from these units, and once a session has saved them there is little to do.
+					session.saveUnitCache(built);
 					if (once)
 						onceBuilt = built;
 					else
