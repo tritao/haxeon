@@ -166,7 +166,7 @@ The current subset includes:
   body must throw (or call another `@:noReturn` function) on every path and contain no `return`, and every override of a
   declared method must be declared too. It is a declaration, never inferred from a body; Haxe ignores the metadata, so
   the same source builds there with a `return` placeholder after the call (which Haxeon accepts).
-- `@:borrowed` on a method, property, field or local says that another owner disposes of the `std.Disposable` it gives. It
+- `@:borrowed` on a method, property, field, local or local function says that another owner disposes of the `std.Disposable` it gives. It
   changes nothing at run time: the lint rule [`unclosed-disposable`](../learn/linting.md#opt-in-typed-and-workspace-policy-rules)
   reads it. It takes no arguments (`E1024`).
 - `try`/`catch` binding `Dynamic`, `Int`, `Float`, `Bool`, `String`, a class, an interface or an enum

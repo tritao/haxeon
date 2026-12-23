@@ -1161,6 +1161,8 @@ class CallResolver {
 		if (calleeLocal != null) {
 			// A local function runs a known body, so a call through it only clears facts when that body might.
 			var local = calleeLocal.localFunction;
+			if (local != null && local.borrowed == true)
+				session.currentContext.recordBorrowedCall(span);
 			var generic = local == null ? null : local.generic;
 			if (generic != null) {
 				var calleeId = bodyTyper.typeVariableExpressionId(name, span, reference, scope, null, calleeLocal,

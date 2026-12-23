@@ -450,7 +450,7 @@ enum ScopeMetadata {
 	/** `@:nullSafety(Off)`: the null-safety checker does not check it. */
 	NullSafetyOff;
 
-	/** `@:borrowed` on a local declaration: another owner disposes of what it holds (`UnclosedDisposables`). */
+	/** `@:borrowed` on a local, or a local function: another owner disposes of what it holds or gives (`UnclosedDisposables`). */
 	Borrowed;
 
 	/**

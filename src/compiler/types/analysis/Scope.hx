@@ -34,6 +34,9 @@ typedef LocalFunction = {
 	/** An inline function's span, which a call of it from its own body is in. */
 	final ?span:Null<SourceSpan>;
 
+	/** Declared `@:borrowed`: another owner disposes of what its calls give (`UnclosedDisposables`). */
+	final ?borrowed:Bool;
+
 	final ?generic:compiler.types.typing.LocalGenericFunction;
 }
 

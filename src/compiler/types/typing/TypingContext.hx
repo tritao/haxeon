@@ -1,6 +1,7 @@
 package compiler.types.typing;
 
 import compiler.core.Diagnostic;
+import compiler.core.Source.SourceSpan;
 import compiler.types.Type.CompilerType;
 import compiler.types.analysis.BindingStoragePlan;
 import compiler.types.analysis.Scope;
@@ -100,6 +101,22 @@ class TypingContext {
 	public function isBorrowedLocal(start:Int):Bool {
 		var table = borrowedLocals;
 		return table != null && table.exists(start);
+	}
+
+	/** The body's calls of `@:borrowed` local functions: where each ends, by where it starts. */
+	var borrowedCalls:Null<Map<Int, Int>> = null;
+
+	public function recordBorrowedCall(span:SourceSpan):Void {
+		var table = borrowedCalls;
+		if (table == null)
+			borrowedCalls = table = [];
+		table.set(span.start, span.end);
+	}
+
+	/** Whether the expression from `start` to `end` is a call of a local function marked `@:borrowed`. */
+	public function isBorrowedCall(start:Int, end:Int):Bool {
+		var table = borrowedCalls;
+		return table != null && table.get(start) == end;
 	}
 
 	/** The function's root lexical scope and resolved receiver, when it has one. */

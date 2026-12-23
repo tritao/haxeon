@@ -37,4 +37,14 @@ function main():Void {
 	println(feature?.name);
 	println(root?.name);
 	println(active?.name);
+	final owned:Array<Feature> = [];
+	@:borrowed function make(name:String):Feature {
+		final made = Feature(name);
+		owned.push(made);
+		return made;
+	}
+	final hole = make("hole"); // whoever empties `owned` disposes of it
+	println(hole.name);
+	for (made in owned)
+		made.dispose();
 }

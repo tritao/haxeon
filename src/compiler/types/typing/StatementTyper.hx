@@ -132,7 +132,8 @@ class StatementTyper {
 			declaredIn: scope,
 			isInline: true,
 			span: lambdaSpan,
-			result: resultType
+			result: resultType,
+			borrowed: session.currentContext.isBorrowedLocal(lambdaSpan.start)
 		});
 		if (count > 0 && !checkingInlineBody)
 			checkInlineFunctionBody(arguments, body, start, count, resultType, lambdaSpan, scope);
@@ -263,7 +264,7 @@ class StatementTyper {
 				LambdaName.of(context.name, identity));
 		var binding = scope.defineAs(declaration, name, CompilerTypes.ARRAY_DYNAMIC, true, null, false, {
 			arguments: arguments, body: statements, outerLocals: scope.visibleLocalNames(), declaredIn: scope,
-			generic: local
+			borrowed: context.isBorrowedLocal(span.start), generic: local
 		});
 		var closure = closureTyper.typeLambdaParts(arguments, body, start, count, identity, lambdaSpan, scope,
 			local.semantic, false, context, local);
@@ -318,7 +319,8 @@ class StatementTyper {
 							arguments: arguments,
 							body: statements,
 							outerLocals: scope.visibleLocalNames(),
-							declaredIn: scope
+							declaredIn: scope,
+							borrowed: context.isBorrowedLocal(span.start)
 						};
 				default:
 			}

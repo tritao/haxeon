@@ -136,6 +136,19 @@ missing quantity
   }
   ```
 
+  A local function that registers what it makes with an owner is marked the same way, once, instead of each local its calls
+  initialize:
+
+  ```haxe
+  final owned:Array<Feature> = [];
+  @:borrowed function make(name:String):Feature {
+  	final made = Feature(name);
+  	owned.push(made);
+  	return made;
+  }
+  final hole = make("hole"); // whoever empties `owned` disposes of it
+  ```
+
   A cast or downcast of a borrowed handle is borrowed too. Handing on a disposable field of a local (`return part.shape;`,
   `Result(part.shape)`) hands on what the local owns, so `part` is not flagged. If the field is `@:borrowed`, `part`
   still has to be disposed.

@@ -27,10 +27,11 @@ import compiler.types.typing.TypingSession;
  * `haxeon lint --only unclosed-disposable` reports these conservatively so ownership transfer, returns, field storage,
  * borrowed locals (`var s = this.session;`), and deferred cleanup never produce false positives.
  *
- * A call is taken to give its caller what it returns, unless the method, or the property it reads, is marked `@:borrowed`, there
- * or where a base class or an interface declares it. A cast or downcast is the same handle as its operand: a borrowed one stays
- * borrowed. A local holding a downcast of another local, or a disposable read from a field of one, is a view of it: disposing of
- * the view, or letting it escape, settles its owner too, as passing `owner.field` on directly does.
+ * A call is taken to give its caller what it returns, unless the method, or the property it reads, is marked `@:borrowed`,
+ * there or where a base class or an interface declares it, or the local function it calls is. A cast or downcast is the same
+ * handle as its operand: a borrowed one stays borrowed. A local holding a downcast of another local, or a disposable read
+ * from a field of one, is a view of it: disposing of the view, or letting it escape, settles its owner too, as passing
+ * `owner.field` on directly does.
  */
 class UnclosedDisposables {
 	static final DISPOSABLE_ID = DeclarationId.of(StdlibNames.DISPOSABLE);
@@ -309,6 +310,7 @@ class UnclosedDisposables {
 		for (candidate in candidates) {
 			// The callee is asked last: a base class or an interface may have to be loaded to say whether it is marked.
 			if (safeLocal.exists(candidate.localText) || safeCaptured.exists(candidate.sourceName)
+				|| isBorrowedLocalCall(body, context, candidate.initializer)
 				|| isBorrowed(session, body, unwrapView(body, candidate.initializer)))
 				continue;
 			out.push({
@@ -427,6 +429,26 @@ class UnclosedDisposables {
 	static function propertyOf(method:String):Null<String> {
 		var name = StringTools.startsWith(method, "$") ? method.substr(1) : method;
 		return StringTools.startsWith(name, "get_") ? name.substr("get_".length) : null;
+	}
+
+	/**
+	 * Whether the handle `rawId` is comes from a call of a local function marked `@:borrowed`. Each block is asked before what it
+	 * holds: the call of an inline one is a block of its body.
+	 */
+	static function isBorrowedLocalCall(body:TypedBody, context:TypingContext, rawId:TypedExprId):Bool {
+		var id = rawId;
+		while (id != TypedExprId.NONE) {
+			id = unwrap(body, id, false);
+			if (context.isBorrowedCall(body.exprSpanStartAt(id), body.exprSpanEndAt(id)))
+				return true;
+			var inner = downcastOperand(body, id);
+			if (inner == TypedExprId.NONE)
+				inner = unwrap(body, id);
+			if (inner == id)
+				return false;
+			id = inner;
+		}
+		return false;
 	}
 
 	/** Whether `id`, a call or a field read, gives a handle its declaration marks `@:borrowed`. */

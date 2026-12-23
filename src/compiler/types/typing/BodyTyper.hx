@@ -1783,8 +1783,13 @@ class BodyTyper implements BodyTyping {
 						return;
 					}
 				}
-				if (meta == Borrowed)
-					session.currentContext.recordBorrowedLocal(body.stmtSpanAt(innerId).start);
+				if (meta == Borrowed) {
+					// Other metadata may stand between the marker and the declaration.
+					var declarationId = innerId;
+					while (body.stmtKindAt(declarationId) == SAnnotatedStatement)
+						declarationId = body.stmtArg1At(declarationId);
+					session.currentContext.recordBorrowedLocal(body.stmtSpanAt(declarationId).start);
+				}
 				session.currentContext.scopeMetadata(meta, 1);
 				try {
 					typeColumnarStatement(body, innerId, scope, result);
