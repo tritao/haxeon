@@ -219,45 +219,17 @@ class WasmGcDynamicArrays {
 		elements = ordinaryElements(plan);
 		throws = WasmModuleSupport.hasExceptions(program);
 		nextLocal = argumentCount;
-		// The representation keeps some locals for the whole function (array references, the required
-		// length), so its locals never join the arms' shared pool.
 		representation = gcRepresentation.forFunction({
-			allocateLocal: newLocal,
+			allocateLocal: allocateLocal,
 			exceptionTag: throws ? 0 : null,
 			body: null
 		});
 	}
 
-	/**
-	 * Locals given back by finished dispatch arms, by type. Only one arm of a dispatch runs per call and every
-	 * arm sets its own scratch locals before reading them, so sibling arms can share them. Without sharing, a helper
-	 * holds every arm's locals at once (tens of thousands in a large program), and optimizing engines spend
-	 * memory in proportion to locals times blocks: V8 needed 5.7 GB to compile one such helper.
-	 */
-	final freeLocals:Map<String, Array<Int>> = [];
-
-	/** Locals taken by the arms being emitted, innermost last; each arm returns its own when it ends. */
-	final armLocals:Array<Array<{key:String, local:Int}>> = [];
-
-	function newLocal(type:WasmValueType):Int {
+	function allocateLocal(type:WasmValueType):Int {
 		locals.push({type: type});
 		return nextLocal++;
 	}
-
-	function allocateLocal(type:WasmValueType):Int {
-		var key = localKey(type), free = freeLocals.get(key);
-		var reused = free == null ? null : free.pop(),
-			local = reused == null ? newLocal(type) : reused;
-		if (armLocals.length > 0)
-			armLocals[armLocals.length - 1].push({key: key, local: local});
-		return local;
-	}
-
-	static function localKey(type:WasmValueType):String
-		return switch type {
-			case Ref(reference): (reference.nullable ? "ref null " : "ref ") + Std.string(reference.heap);
-			default: Std.string(type);
-		};
 
 	function emit(module:WasmModule, native:IrNative):Int {
 		var result = (switch (native.result) {
@@ -352,66 +324,69 @@ class WasmGcDynamicArrays {
 	}
 
 	/**
-	 * Branch on a runtime element type id: one arm per element type with planned storage.
+	 * Branch on a runtime element type id, with one arm for the element types `keyOf` gives one key.
 	 *
 	 * The arms are siblings in one block, each leaving it when it ran, not an else-if chain: a chain nests as deep
-	 * as there are element types, and optimizing engines keep every local's state per open block, so a large
-	 * program's dispatch (thousands of types, tens of thousands of locals) exhausted V8's memory when compiled.
+	 * as there are element types, and engines keep every local's state per open block. An arm that takes locals
+	 * belongs in a function of its own (`dispatchCalls`).
 	 */
-	function dispatch(typeLocal:Int, arm:IrType->Void, ?except:IrType):Void {
-		body.push(Block(null));
+	function dispatchGrouped(typeLocal:Int, keyOf:IrType->String, arm:IrType->Void, ?except:IrType):Void {
+		var groups:Array<Array<IrType>> = [], byKey:Map<String, Array<IrType>> = [];
 		for (element in elements) {
 			if (except != null && typeId(element) == typeId(except))
 				continue;
-			push([LocalGet(typeLocal), I32Const(typeId(element)), I32Eq, If(null)]);
-			emitArm(() -> arm(element));
+			var key = keyOf(element), members = byKey.get(key);
+			if (members == null) {
+				members = [];
+				byKey.set(key, members);
+				groups.push(members);
+			}
+			members.push(element);
+		}
+		body.push(Block(null));
+		for (members in groups) {
+			for (i in 0...members.length) {
+				push([LocalGet(typeLocal), I32Const(typeId(members[i])), I32Eq]);
+				if (i > 0)
+					body.push(I32Or);
+			}
+			body.push(If(null));
+			arm(members[0]);
 			push([Br(1), End]);
 		}
 		// Every array is created with one of the planned storage types.
 		push([Unreachable, End]);
 	}
 
-	function dispatchGrouped(typeLocal:Int, keyOf:IrType->String, arm:IrType->Void, ?except:IrType):Void {
-		var groups:Array<{key:String, members:Array<IrType>}> = [];
-		var byKey:Map<String, Array<IrType>> = [];
-		for (element in elements) {
-			if (except != null && typeId(element) == typeId(except))
-				continue;
-			var key = keyOf(element);
-			var members = byKey.get(key);
-			if (members == null) {
-				members = [element];
-				byKey.set(key, members);
-				groups.push({key: key, members: members});
-			} else {
-				members.push(element);
-			}
-		}
-		body.push(Block(null));
-		for (group in groups) {
-			for (i in 0...group.members.length) {
-				push([LocalGet(typeLocal), I32Const(typeId(group.members[i])), I32Eq]);
-				if (i > 0)
-					body.push(I32Or);
-			}
-			body.push(If(null));
-			emitArm(() -> arm(group.members[0]));
-			push([Br(1), End]);
-		}
-		push([Unreachable, End]);
-	}
+	/**
+	 * Branch on a runtime element type id to a function of `operation` for its storage, given `arguments` in its first
+	 * locals; `emit` writes the function's body into a helper of its own and returns the local of the result, which
+	 * goes to local `result`, or -1.
+	 *
+	 * In one function the arms of a large program, with the locals of each, take engines seconds and gigabytes to
+	 * compile when it is first called; as functions of their own, only the storages a run meets are compiled at all.
+	 */
+	function dispatchCalls(operation:String, typeLocal:Int, keyOf:IrType->String,
+			arguments:Array<{local:Int, type:IrType}>, resultType:IrType, result:Int,
+			emit:(WasmGcDynamicArrays, IrType) -> Int):Void
+		dispatchGrouped(typeLocal, keyOf, element -> {
+			for (argument in arguments)
+				body.push(LocalGet(argument.local));
+			body.push(Call(addShared(module, plan, program, sharedRepresentation, functions,
+				'__haxeon_array_${operation}_${typeId(element)}', [for (argument in arguments) argument.type],
+				helper -> emit(helper, element), resultType)));
+			if (result >= 0)
+				body.push(LocalSet(result));
+		});
 
-	function emitArm(arm:Void->Void):Void {
-		armLocals.push([]);
-		arm();
-		var takenLocals = armLocals.pop();
-		if (takenLocals != null)
-			for (taken in takenLocals) {
-				var free = freeLocals.get(taken.key);
-				if (free == null)
-					freeLocals.set(taken.key, free = []);
-				free.push(taken.local);
-			}
+	/** Element types with one key hold their elements in storage of one Wasm type, moved without looking at them. */
+	function storageKey(element:IrType):String
+		return Std.string(plan.arrayStorageType(element));
+
+	/** Element types with one key encode a value the same way (`encode`), into the same storage. */
+	function encodeKey(element:IrType):String {
+		var nested = WasmArraySemantics.nestedElement(element, true);
+		return readGroupKey(element) + (nested == null ? "" : ":" + typeId(nested));
 	}
 
 	function readGroupKey(element:IrType):String {
@@ -813,7 +788,7 @@ class WasmGcDynamicArrays {
 	// Natives.
 
 	function allocTypedRef(length:Int, elementTypeLocal:Int, result:Int):Void
-		dispatchGrouped(elementTypeLocal, e -> Std.string(plan.arrayStorageType(e)), element -> {
+		dispatchGrouped(elementTypeLocal, storageKey, element -> {
 			push([
 				LocalGet(length),
 				LocalGet(length),
@@ -851,7 +826,7 @@ class WasmGcDynamicArrays {
 	 * is validated before the array changes, then converted into new storage of the same capacity.
 	 */
 	function retype(array:Int, target:Int):Void
-		dispatch(target, element -> push([
+		dispatchGrouped(target, element -> "" + typeId(element), element -> push([
 			LocalGet(array),
 			LocalGet(target),
 			Call(WasmModuleSupport.requiredFunctionIndex(functions, retypeName(element, plan)))
@@ -966,8 +941,9 @@ class WasmGcDynamicArrays {
 			]);
 		}
 		var current = elementType(array);
-		dispatchGrouped(current, readGroupKey,
-			element -> push([LocalGet(read(element, array, index)), LocalSet(result)]));
+		dispatchCalls("get", current, readGroupKey, [{local: array, type: Array(Dyn)}, {local: index, type: I32}], Dyn,
+			result,
+			(helper, element) -> helper.read(element, 0, 1));
 	}
 
 	/** Write through the storage element type, converting first; an index outside the array raises (ADR 0031). */
@@ -990,13 +966,19 @@ class WasmGcDynamicArrays {
 		}
 		checkIndex(array, index);
 		var current = elementType(array);
-		dispatch(current, element -> {
-			var encoded = encode(element, valueLocal, current);
-			push(loadStorage(array, element).concat([
-				LocalGet(index),
+		dispatchCalls("set", current, encodeKey, [
+			{local: array, type: Array(Dyn)},
+			{local: index, type: I32},
+			{local: valueLocal, type: Dyn},
+			{local: current, type: TypeRef}
+		], Void, -1, (helper, element) -> {
+			var encoded = helper.encode(element, 2, 3);
+			helper.push(helper.loadStorage(0, element).concat([
+				LocalGet(1),
 				LocalGet(encoded),
 				ArraySet(plan.arrayStorageType(element))
 			]));
+			-1;
 		});
 	}
 
@@ -1030,49 +1012,16 @@ class WasmGcDynamicArrays {
 		}
 		var current = elementType(array);
 		if (operation == "push") {
-			var length = allocateLocal(I32),
-				capacity = allocateLocal(I32),
-				newLength = allocateLocal(I32);
+			var length = allocateLocal(I32), newLength = allocateLocal(I32);
 			push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(length)]));
-			dispatch(current, element -> {
-				var encoded = encode(element, valueLocal, current),
-					storageType = plan.arrayStorageType(element),
-					storage = allocateLocal(storageReference(element)),
-					grown = allocateLocal(storageReference(element));
-				push(loadStorage(array, element).concat([
-					LocalTee(storage),
-					ArrayLen,
-					LocalGet(length),
-					I32LeU,
-					If(null),
-					LocalGet(length),
-					I32Const(2),
-					I32Mul,
-					LocalTee(capacity),
-					I32Eqz,
-					If(null),
-					I32Const(1),
-					LocalSet(capacity),
-					End,
-					LocalGet(capacity),
-					ArrayNewDefault(storageType),
-					LocalTee(grown),
-					I32Const(0),
-					LocalGet(storage),
-					I32Const(0),
-					LocalGet(length),
-					ArrayCopy(storageType, storageType),
-					LocalGet(array),
-					LocalGet(grown),
-					StructSet(wrapper(), WasmGcTypePlan.arrayDataFieldIndex()),
-					LocalGet(grown),
-					LocalSet(storage),
-					End,
-					LocalGet(storage),
-					LocalGet(length),
-					LocalGet(encoded),
-					ArraySet(storageType)
-				]));
+			dispatchCalls("push", current, encodeKey, [
+				{local: array, type: Array(Dyn)},
+				{local: valueLocal, type: Dyn},
+				{local: length, type: I32},
+				{local: current, type: TypeRef}
+			], Void, -1, (helper, element) -> {
+				helper.appendAt(element, 0, 1, 2, 3);
+				-1;
 			});
 			push([
 				LocalGet(length),
@@ -1089,49 +1038,103 @@ class WasmGcDynamicArrays {
 				body.push(Drop);
 			return;
 		}
-		dispatch(current, element -> {
-			var encoded = encode(element, valueLocal, current);
-			{
-				var oldLength = allocateLocal(I32),
-					newLength = allocateLocal(I32),
-					target = allocateLocal(I32),
-					storageType = plan.arrayStorageType(element),
-					storage = allocateLocal(storageReference(element));
-				push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(oldLength)]));
-				lower(concrete("push", element), value(I32), [
-					value(Array(element)),
-					value(IrTypeTools.valueType(element))
-				], newLength, [
-					array,
-					encoded
-				]);
-				if (operation == "unshift")
-					push([I32Const(0), LocalSet(target)]);
-				else
-					push(WasmArraySemantics.clampInsertIndex(extra[0], oldLength, target));
-				push([LocalGet(target), LocalGet(oldLength), I32LtS, If(null)]);
-				push(loadStorage(array, element).concat([LocalSet(storage)]));
-				push([
-					LocalGet(storage),
-					LocalGet(target),
-					I32Const(1),
-					I32Add,
-					LocalGet(storage),
-					LocalGet(target),
-					LocalGet(oldLength),
-					LocalGet(target),
-					I32Sub,
-					ArrayCopy(storageType, storageType),
-					LocalGet(storage),
-					LocalGet(target),
-					LocalGet(encoded),
-					ArraySet(storageType),
-					End
-				]);
-				if (result >= 0)
-					push([LocalGet(newLength), LocalSet(result)]);
-			}
-		});
+		var arguments:Array<{local:Int, type:IrType}> = [
+			{local: array, type: Array(Dyn)},
+			{local: valueLocal, type: Dyn},
+			{local: current, type: TypeRef}
+		];
+		for (position in extra)
+			arguments.push({local: position, type: I32});
+		var newLength = allocateLocal(I32);
+		dispatchCalls(operation, current, encodeKey, arguments, I32, newLength,
+			(helper, element) -> helper.insertAt(element, 0, 1, 2, operation == "unshift" ? -1 : 3));
+		if (result >= 0)
+			push([LocalGet(newLength), LocalSet(result)]);
+	}
+
+	/** Stores `valueLocal` after the `length` elements of `array`, in larger storage when it is full. */
+	function appendAt(element:IrType, array:Int, valueLocal:Int, length:Int, typeLocal:Int):Void {
+		var encoded = encode(element, valueLocal, typeLocal),
+			capacity = allocateLocal(I32),
+			storageType = plan.arrayStorageType(element),
+			storage = allocateLocal(storageReference(element)),
+			grown = allocateLocal(storageReference(element));
+		push(loadStorage(array, element).concat([
+			LocalTee(storage),
+			ArrayLen,
+			LocalGet(length),
+			I32LeU,
+			If(null),
+			LocalGet(length),
+			I32Const(2),
+			I32Mul,
+			LocalTee(capacity),
+			I32Eqz,
+			If(null),
+			I32Const(1),
+			LocalSet(capacity),
+			End,
+			LocalGet(capacity),
+			ArrayNewDefault(storageType),
+			LocalTee(grown),
+			I32Const(0),
+			LocalGet(storage),
+			I32Const(0),
+			LocalGet(length),
+			ArrayCopy(storageType, storageType),
+			LocalGet(array),
+			LocalGet(grown),
+			StructSet(wrapper(), WasmGcTypePlan.arrayDataFieldIndex()),
+			LocalGet(grown),
+			LocalSet(storage),
+			End,
+			LocalGet(storage),
+			LocalGet(length),
+			LocalGet(encoded),
+			ArraySet(storageType)
+		]));
+	}
+
+	/** Inserts `valueLocal` into `array` at the position in local `position`, or at the start for -1; the new length's local. */
+	function insertAt(element:IrType, array:Int, valueLocal:Int, typeLocal:Int, position:Int):Int {
+		var encoded = encode(element, valueLocal, typeLocal),
+			oldLength = allocateLocal(I32),
+			newLength = allocateLocal(I32),
+			target = allocateLocal(I32),
+			storageType = plan.arrayStorageType(element),
+			storage = allocateLocal(storageReference(element));
+		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(oldLength)]));
+		lower(concrete("push", element), value(I32), [
+			value(Array(element)),
+			value(IrTypeTools.valueType(element))
+		], newLength, [
+			array,
+			encoded
+		]);
+		if (position < 0)
+			push([I32Const(0), LocalSet(target)]);
+		else
+			push(WasmArraySemantics.clampInsertIndex(position, oldLength, target));
+		push([LocalGet(target), LocalGet(oldLength), I32LtS, If(null)]);
+		push(loadStorage(array, element).concat([LocalSet(storage)]));
+		push([
+			LocalGet(storage),
+			LocalGet(target),
+			I32Const(1),
+			I32Add,
+			LocalGet(storage),
+			LocalGet(target),
+			LocalGet(oldLength),
+			LocalGet(target),
+			I32Sub,
+			ArrayCopy(storageType, storageType),
+			LocalGet(storage),
+			LocalGet(target),
+			LocalGet(encoded),
+			ArraySet(storageType),
+			End
+		]);
+		return newLength;
 	}
 
 	/** pop and shift: box the removed element returned by the concrete operation. */
@@ -1179,29 +1182,38 @@ class WasmGcDynamicArrays {
 			push([LocalGet(saved), Return, End]);
 		}
 		var current = elementType(array);
-		dispatch(current, element -> {
-			if (operation == "shift") {
-				var zero = allocateLocal(I32);
-				push([I32Const(0), LocalSet(zero)]);
-				var first = read(element, array, zero);
-				push([LocalGet(first), LocalSet(result)]);
-				lower(concrete("remove_at", element), value(Void), [value(Array(element)), value(I32)], -1,
-					[array, zero]);
-			} else {
-				var taken = allocateLocal(plan.valueType(element));
-				lower(concrete(operation, element), value(IrTypeTools.valueType(element)), [value(Array(element))],
-					taken, [array]);
-				push([LocalGet(box(element, taken)), LocalSet(result)]);
-			}
-		});
+		dispatchCalls(operation, current, readGroupKey, [{local: array, type: Array(Dyn)}], Dyn, result,
+			(helper, element) -> {
+				if (operation == "shift") {
+					var zero = helper.allocateLocal(I32);
+					helper.push([I32Const(0), LocalSet(zero)]);
+					var first = helper.read(element, 0, zero);
+					helper.lower(concrete("remove_at", element), value(Void), [value(Array(element)), value(I32)], -1, [
+						0,
+						zero
+					]);
+					return first;
+				}
+				var taken = helper.allocateLocal(plan.valueType(element));
+				helper.lower(concrete(operation, element), value(IrTypeTools.valueType(element)),
+					[value(Array(element))],
+					taken, [0]);
+				return helper.box(element, taken);
+			});
 	}
 
 	function removeAt(array:Int, index:Int):Void {
 		emitValueArrayLaneDispatch(array, [array, index], IrValueLaneRole.RemoveAt);
 		var current = elementType(array);
-		dispatchGrouped(current, e -> Std.string(plan.arrayStorageType(e)), element -> {
-			lower(concrete("remove_at", element), value(Void), [value(Array(element)), value(I32)], -1, [array, index]);
-		});
+		dispatchCalls("remove_at", current, storageKey, [{local: array, type: Array(Dyn)}, {local: index, type: I32}],
+			Void, -1,
+			(helper, element) -> {
+				helper.lower(concrete("remove_at", element), value(Void), [value(Array(element)), value(I32)], -1, [
+					0,
+					1
+				]);
+				-1;
+			});
 	}
 
 	/** Mixed storage concatenates into dynamic storage; equal storage keeps its element type. */
@@ -1285,16 +1297,23 @@ class WasmGcDynamicArrays {
 			rightType = elementType(right),
 			total = allocateLocal(I32),
 			offset = allocateLocal(I32),
-			index = allocateLocal(I32),
 			length = allocateLocal(I32);
 		push([LocalGet(leftType), LocalGet(rightType), I32Eq, If(null)]);
-		dispatch(leftType, element -> {
-			lower(concrete("concat", element), value(Array(element)), [value(Array(element)), value(Array(element))],
-				result, [
-					left,
-					right
-				]);
-		});
+		dispatchCalls("concat", leftType, storageKey, [
+			{local: left, type: Array(Dyn)},
+			{local: right, type: Array(Dyn)}
+		],
+			Array(Dyn), result, (helper, element) -> {
+				var joined = helper.allocateLocal(plan.valueType(Array(Dyn)));
+				helper.lower(concrete("concat", element), value(Array(element)),
+					[value(Array(element)), value(Array(element))], joined, [0, 1]);
+				joined;
+			});
+		push([
+			LocalGet(result),
+			LocalGet(leftType),
+			StructSet(wrapper(), WasmGcTypePlan.arrayElementTypeFieldIndex())
+		]);
 		body.push(Else);
 		push(loadField(left, WasmGcTypePlan.arrayLengthFieldIndex()));
 		push(loadField(right, WasmGcTypePlan.arrayLengthFieldIndex()));
@@ -1307,18 +1326,25 @@ class WasmGcDynamicArrays {
 			if (source.first)
 				push([I32Const(0), LocalSet(offset)]);
 			push(loadField(source.array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(length)]));
-			dispatch(source.type, element -> {
-				forEach(index, length, () -> {
-					var boxed = read(element, source.array, index);
-					push(loadStorage(result, Dyn));
-					push([
+			dispatchCalls("box_into", source.type, readGroupKey, [
+				{local: source.array, type: Array(Dyn)},
+				{local: length, type: I32},
+				{local: result, type: Array(Dyn)},
+				{local: offset, type: I32}
+			], Void, -1, (helper, element) -> {
+				var index = helper.allocateLocal(I32);
+				helper.forEach(index, 1, () -> {
+					var boxed = helper.read(element, 0, index);
+					helper.push(helper.loadStorage(2, Dyn));
+					helper.push([
 						LocalGet(index),
-						LocalGet(offset),
+						LocalGet(3),
 						I32Add,
 						LocalGet(boxed),
 						ArraySet(plan.arrayStorageType(Dyn))
 					]);
 				});
+				-1;
 			});
 			push([LocalGet(length), LocalSet(offset)]);
 		}
@@ -1328,53 +1354,59 @@ class WasmGcDynamicArrays {
 	function reverse(array:Int):Void {
 		emitValueArrayLaneDispatch(array, [array], IrValueLaneRole.Reverse);
 		var current = elementType(array);
-		dispatchGrouped(current, e -> Std.string(plan.arrayStorageType(e)), element -> {
-			var storageType = plan.arrayStorageType(element),
-				storage = allocateLocal(storageReference(element)),
-				left = allocateLocal(I32),
-				right = allocateLocal(I32),
-				leftVal = allocateLocal(plan.valueType(element)),
-				rightVal = allocateLocal(plan.valueType(element));
-			push(loadStorage(array, element).concat([LocalSet(storage)]));
-			push([I32Const(0), LocalSet(left)]);
-			push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([
-				I32Const(1),
-				I32Sub,
-				LocalSet(right),
-				Loop(null),
-				LocalGet(left),
-				LocalGet(right),
-				I32LtS,
-				If(null),
-				LocalGet(storage),
-				LocalGet(left),
-				plan.arrayElementGet(element),
-				LocalSet(leftVal),
-				LocalGet(storage),
-				LocalGet(right),
-				plan.arrayElementGet(element),
-				LocalSet(rightVal),
-				LocalGet(storage),
-				LocalGet(left),
-				LocalGet(rightVal),
-				ArraySet(storageType),
-				LocalGet(storage),
-				LocalGet(right),
-				LocalGet(leftVal),
-				ArraySet(storageType),
-				LocalGet(left),
-				I32Const(1),
-				I32Add,
-				LocalSet(left),
-				LocalGet(right),
-				I32Const(1),
-				I32Sub,
-				LocalSet(right),
-				Br(1),
-				End,
-				End
-			]));
-		});
+		dispatchCalls("reverse", current, storageKey, [{local: array, type: Array(Dyn)}], Void, -1,
+			(helper, element) -> {
+				helper.reverseStorage(element, 0);
+				-1;
+			});
+	}
+
+	function reverseStorage(element:IrType, array:Int):Void {
+		var storageType = plan.arrayStorageType(element),
+			storage = allocateLocal(storageReference(element)),
+			left = allocateLocal(I32),
+			right = allocateLocal(I32),
+			leftVal = allocateLocal(plan.valueType(element)),
+			rightVal = allocateLocal(plan.valueType(element));
+		push(loadStorage(array, element).concat([LocalSet(storage)]));
+		push([I32Const(0), LocalSet(left)]);
+		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([
+			I32Const(1),
+			I32Sub,
+			LocalSet(right),
+			Loop(null),
+			LocalGet(left),
+			LocalGet(right),
+			I32LtS,
+			If(null),
+			LocalGet(storage),
+			LocalGet(left),
+			plan.arrayElementGet(element),
+			LocalSet(leftVal),
+			LocalGet(storage),
+			LocalGet(right),
+			plan.arrayElementGet(element),
+			LocalSet(rightVal),
+			LocalGet(storage),
+			LocalGet(left),
+			LocalGet(rightVal),
+			ArraySet(storageType),
+			LocalGet(storage),
+			LocalGet(right),
+			LocalGet(leftVal),
+			ArraySet(storageType),
+			LocalGet(left),
+			I32Const(1),
+			I32Add,
+			LocalSet(left),
+			LocalGet(right),
+			I32Const(1),
+			I32Sub,
+			LocalSet(right),
+			Br(1),
+			End,
+			End
+		]));
 	}
 
 	/** copy, slice and splice operate on storage without converting elements. */
@@ -1383,14 +1415,19 @@ class WasmGcDynamicArrays {
 			result:Int):Void {
 		emitValueArrayLaneDispatch(array, [array].concat(extra), lane);
 		var current = elementType(array);
-		dispatchGrouped(current, e -> Std.string(plan.arrayStorageType(e)), element -> {
-			var output = (switch (resultType) {
-				case Void: true;
-				default: false;
-			}) ? Void : Array(element);
-			lower(concrete(operation, element), value(output),
-				[value(Array(element))].concat([for (_ in extra) value(I32)]), result, [array].concat(extra));
-		});
+		var returns = !resultType.match(Void);
+		dispatchCalls(operation, current, storageKey,
+			[{local: array, type: (Array(Dyn): IrType)}].concat([for (local in extra) {
+				local: local,
+				type: (I32: IrType)
+			}]), resultType, result,
+			(helper, element) -> {
+				var output = returns ? helper.allocateLocal(plan.valueType(Array(Dyn))) : -1;
+				helper.lower(concrete(operation, element), value(returns ? Array(element) : Void),
+					[value(Array(element))].concat([for (_ in extra) value(I32)]), output,
+					[for (index in 0...extra.length + 1) index]);
+				output;
+			});
 		if (result >= 0)
 			push([
 				LocalGet(result),
@@ -1405,8 +1442,11 @@ class WasmGcDynamicArrays {
 		body.push(End);
 		emitValueArrayLaneDispatch(array, [array, length], IrValueLaneRole.Resize);
 		var current = elementType(array);
-		dispatchGrouped(current, e -> Std.string(plan.arrayStorageType(e)), element -> {
-			lower(concrete("resize", element), value(Void), [value(Array(element)), value(I32)], -1, [array, length]);
-		});
+		dispatchCalls("resize", current, storageKey, [{local: array, type: Array(Dyn)}, {local: length, type: I32}],
+			Void, -1,
+			(helper, element) -> {
+				helper.lower(concrete("resize", element), value(Void), [value(Array(element)), value(I32)], -1, [0, 1]);
+				-1;
+			});
 	}
 }
