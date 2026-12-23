@@ -17,7 +17,7 @@ for stress in 0 997 89; do
 			HL_GC_THREADS=$threads HL_GC_YOUNG_LOG="$work/log" "$haxeon_hl" "$work/main.hl" >"$work/out" 2>"$work/err" || status=$?
 		if [ "$status" != 0 ] || ! grep -q '^stores checked ' "$work/out"; then
 			echo "FAIL: young collections (stress $stress, $threads mark threads) exit $status" >&2
-			grep '^GC-YOUNG-MISS' "$work/log" >&2 || true
+			grep -E '^GC-YOUNG-(MISS|REFERRER)' "$work/log" >&2 || true
 			cat "$work/out" "$work/err" >&2
 			exit 1
 		fi
@@ -27,6 +27,17 @@ for stress in 0 997 89; do
 			echo "FAIL: expected young and full collections (stress $stress), saw $young young and $full full" >&2
 			exit 1
 		fi
+	done
+done
+# The check itself reports no garbage: a block an allocation buffer reserved and never handed out keeps its old words.
+reserved=$(haxeon_native_test gc_young_reserved)
+for thread in running ended; do
+	for threads in 1 4; do
+		HL_GC_YOUNG=1 HL_GC_YOUNG_VERIFY=2 HL_GC_THREADS=$threads "$reserved" $thread >"$work/out" 2>&1 || {
+			echo "FAIL: the young check reported what only a block reserved by a $thread thread reaches ($threads mark threads)" >&2
+			cat "$work/out" >&2
+			exit 1
+		}
 	done
 done
 # A native library that does not declare its stores go through the write barrier turns young collections off, saying so

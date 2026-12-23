@@ -21,7 +21,7 @@ for stress in 0 997; do
 			HL_GC_THREADS=$threads HL_GC_YOUNG_LOG="$work/log" run || status=$?
 		if [ "$status" != 0 ] || ! grep -q '^natives checked ' "$work/out" || grep -q '^GC-YOUNG-MISS' "$work/log"; then
 			echo "FAIL: natives on four threads under young collections (stress $stress, $threads mark threads) exit $status" >&2
-			grep '^GC-YOUNG-MISS' "$work/log" >&2 || true
+			grep -E '^GC-YOUNG-(MISS|REFERRER)' "$work/log" >&2 || true
 			cat "$work/out" "$work/err" >&2
 			exit 1
 		fi
