@@ -290,7 +290,9 @@ private class DockWorkspaceBuild {
 		var allWidth = (visiblePanels.length - 1).max(0) * 4.0;
 		var selectedWidth = allWidth;
 		for (descriptor in visiblePanels) {
-			var iconWidth = 20.0 + (descriptor.icon == null ? 0.0 : 14.0);
+			// A closable tab's header keeps room for its close button, shown or not.
+			var closeWidth = descriptor.closable ? context.rem(1.75) : 0.0;
+			var iconWidth = 20.0 + (descriptor.icon == null ? 0.0 : 14.0) + closeWidth;
 			var labelWidth = tabLabelWidth(descriptor.title, context, labelWidths);
 			var badgeWidth = descriptor.badgeCount > 0
 				? 28.0 + '${descriptor.badgeCount}'.codePointCount() * 6 : 0.0;
@@ -309,14 +311,18 @@ private class DockWorkspaceBuild {
 				descriptor.icon,
 				!showAllLabels && descriptor.icon != null
 				&& (descriptor.id != selectedId || !showSelectedLabel) ? "" : null,
-				descriptor.badgeCount));
+				descriptor.badgeCount,
+				onClose: descriptor.closable ? () -> {
+					model.close(descriptor.id);
+				} : null));
 		}
 		var onTabHeaderBuilt:String->RenderNode->Void = (panelId, node) -> {
 			targets.addTabTarget(DockTabDropTarget(panelId, node));
 			// Clicking an already-selected tab in another pane must still make that panel the workspace's active panel.
+			// It bubbles, so a press on the close button, which stops there, closes the tab without activating it first.
 			node.on(UiEventKind.PointerDown, event -> {
 				if (event.button == 0 && model.activePanelId != panelId) model.activate(panelId);
-			}, UiEventPhase.Capture);
+			});
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.
 			var tabPreview = interaction.preview;

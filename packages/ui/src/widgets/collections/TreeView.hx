@@ -1152,7 +1152,8 @@ class TreeController {
 		var builder = view.itemBuilder;
 		var item = builder == null ? view.model.value.buildItem(nodeKey) : builder.call(nodeKey, entry.expanded);
 		if (item == null) throw Exception('TreeView model returned null for key $nodeKey');
-		return TreeViewRow(nodeKey, item,
+		var label = view.model.value.accessibleLabel(nodeKey) ?? nodeKey;
+		return TreeViewRow(nodeKey, label, item,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
 			current.guides,
 			() -> {
@@ -1185,7 +1186,7 @@ class TreeController {
 				if (PlatformClock.now() > pendingFocusUntil
 					|| context.interactionStates.get(node.id).contains(StyleState.Focused))
 					pendingFocusKey = null;
-				else context.requestFocusAfterLayout(node.id, nodeKey);
+				else context.requestFocusAfterLayout(node.id, label);
 			}
 		}, event -> {
 			// A menu on a selected row applies to the whole selection.
@@ -1318,6 +1319,7 @@ private struct TreeViewRow implements Component implements Equatable {
 	final onContextMenu:UiEvent->Void;
 
 	public function new(final itemKey:String,
+			final label:String,
 			final child:View,
 			final entry:TreeEntry,
 			final indentWidth:Float,
@@ -1386,7 +1388,7 @@ private struct TreeViewRow implements Component implements Equatable {
 			if (selected) states |= AccessibilityState.Selected;
 			if (entry.expanded) states |= AccessibilityState.Expanded;
 			var branchEntry:Null<TreeBranch> = entry is TreeBranch ? cast entry : null;
-			node.semantics = Semantics(AccessibilityRole.TreeItem, itemKey, states:, actions:,
+			node.semantics = Semantics(AccessibilityRole.TreeItem, label, states:, actions:,
 				positionInSet: branchEntry != null
 				? (branchEntry.parentBranch == null ? branchEntry.rootIndex + 1 : branchEntry.siblingIndex + 1)
 				: entry.depth + 1, hierarchyLevel: entry.depth + 1);
@@ -1542,6 +1544,8 @@ interface TreeViewModel extends Reference {
 	function extentAt(key:String):Float;
 	/** The view of the item `key`. */
 	function buildItem(key:String):View;
+	/** The name assistive technology announces for the item `key`, or null to announce the key itself. */
+	function accessibleLabel(key:String):Null<String> return null;
 }
 
 /** Recognizes a primary double click on the same item across UI rebuilds. */

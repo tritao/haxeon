@@ -218,7 +218,12 @@ internal class EventRecording {
 			throw Exception('Event recording directory failed: $error');
 		}
 		println("recording events in " + path);
-		var handle = switch FileHandle.open(path, OpenMode.Write) {
+		// The application may add lines of its own to this file, so it is emptied once and then only appended to: a handle
+		// with a position of its own would write over them.
+		if (Files.write(path, Bytes.alloc(0)) is Err(error)) {
+			throw Exception('Event recording failed: $error');
+		}
+		var handle = switch FileHandle.open(path, OpenMode.Append) {
 			case Ok(opened): opened;
 			case Err(error): throw Exception('Event recording failed: $error');
 		};
