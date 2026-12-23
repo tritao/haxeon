@@ -481,8 +481,13 @@ class ActionFingerprint {
 		return Path.normalize(FileSystem.fullPath(path)) == Path.normalize(FileSystem.fullPath(buildRoot));
 	}
 
-	static function besideManifest(path:String):Bool
-		return FileSystem.exists(Path.join([Path.directory(path), project.PackageManifest.TOML_NAME]));
+	/** Whether the directory of `path` holds a project's manifest: haxeon.toml, or only alternates such as haxeon.checks.toml. */
+	static function besideManifest(path:String):Bool {
+		var directory = Path.directory(path);
+		return FileSystem.exists(Path.join([directory, project.PackageManifest.TOML_NAME]))
+			|| Lambda.exists(FileSystem.readDirectory(directory),
+			name -> project.PackageManifest.variantOf(name) != null);
+	}
 
 	static function appendGitIdentity(fields:FingerprintFields, directory:String):Void {
 		var revision = gitIdentity(directory);

@@ -683,6 +683,28 @@ class PackageManifest {
 	/** Legacy manifest format, kept only for `haxeon migrate`. */
 	public static inline final JSON_NAME = "haxeon.json";
 
+	/** Where a project's builds go when its manifest names no `outputDir`. */
+	static inline final DEFAULT_OUTPUT_DIR = "build";
+
+	/**
+	 * The variant an alternate manifest's file name gives: `checks` for `haxeon.checks.toml` and `haxeon-checks.toml` (or their
+	 * legacy `.json`). Null for haxeon.toml, haxeon.json, an SDK's description (`Sdk.MANIFEST`) and any other name.
+	 */
+	public static function variantOf(path:String):Null<String> {
+		var name = Path.withoutDirectory(path),
+			pattern = ~/^haxeon[.-]([A-Za-z0-9_][A-Za-z0-9_.-]*)\.(toml|json)$/;
+		return name != build.Sdk.MANIFEST && pattern.match(name) ? pattern.matched(1) : null;
+	}
+
+	/**
+	 * The `outputDir` of the manifest at `path` when it names none: `build`, or `build/VARIANT` for an alternate manifest
+	 * (`variantOf`), so projects that share a directory can build side by side.
+	 */
+	public static function defaultOutputDir(path:String):String {
+		var variant = variantOf(path);
+		return variant == null ? DEFAULT_OUTPUT_DIR : DEFAULT_OUTPUT_DIR + "/" + variant;
+	}
+
 	/** Whether a file named `name` is a project manifest. */
 	public static function isManifestName(name:String):Bool
 		return name == TOML_NAME;
@@ -792,7 +814,7 @@ class PackageManifest {
 				? wsDefaults.target : "host"),
 			defines = raw.stringArray("defines", []),
 			inlineEnabled:Null<Bool> = raw.has("inline") ? raw.optionalBool("inline", true) : null,
-			outputDir = raw.optionalString("outputDir", "build"),
+			outputDir = raw.optionalString("outputDir", defaultOutputDir(path)),
 			compatibility = PackageCompatibility.parse(raw.rawField("compatibility"), path),
 			dependencies:Map<String, PackageDependency> = new Map();
 		ManifestSchema.validatePathSegment(packageName, '$path package name');
