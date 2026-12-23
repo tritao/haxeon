@@ -81,6 +81,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	final boxes:Map<String, String> = [];
 	final unboxes:Map<String, String> = [];
 	final typeTests:Map<String, String> = [];
+	final wraps:Map<String, BoxWrap> = [];
 	final interfaceCasts:Map<String, String> = [];
 	final generated:Array<IrFunction> = [];
 	var needsTypeId = false;
@@ -370,6 +371,8 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	static inline final CAST_PREFIX = "$value-interface-cast:";
 
+	static inline final WRAP_PREFIX = "$value-interface-wrap:";
+
 	static function typeTestName(valueName:String, exact:Bool):String
 		return "$value-interface-type-test:" + (exact ? "exact:" : "instance:") + valueName;
 
@@ -620,6 +623,28 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		return name;
 	}
 
+	/** The function that puts a value held as a Dynamic into its box, which every interface cast to one of its interfaces calls. */
+	function wrapFor(valueName:String):BoxWrap {
+		var existing = wraps.get(valueName);
+		if (existing != null) return existing;
+		var boxName = boxFor(valueName),
+			wrap:BoxWrap = {
+				name: WRAP_PREFIX + valueName,
+				box: Obj(SymbolTable.intern(boxName))
+			};
+		wraps.set(valueName, wrap);
+		if (index().exists(wrap.name)) return wrap;
+		generated.push(derived.make(wrap.name, _ -> {
+			var builder = new IrBuilder(),
+				payload = builder.safeCast(builder.argument("value", Dyn), Obj(SymbolTable.intern(valueName))),
+				box = builder.newObject(boxName);
+			builder.fieldSet(box, PAYLOAD, payload);
+			builder.returnValue(box);
+			builder.finish(wrap.name, wrap.box, GeneratedHelper);
+		}));
+		return wrap;
+	}
+
 	function interfaceCastFor(interfaceName:String):String {
 		var existing = interfaceCasts.get(interfaceName);
 		if (existing != null) return existing;
@@ -643,43 +668,57 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		if (index().exists(name)) return name;
 		castPlans.set(interfaceName, candidates);
 		// The boxes join the program whether or not the cast is made again.
-		var boxNames = [for (valueName in candidates) boxFor(valueName)];
+		var boxNames = [for (valueName in candidates) boxFor(valueName)],
+			wraps = [for (valueName in candidates) wrapFor(valueName)];
 		generated.push(derived.make(name, reader -> {
 			reader.read(CAST_PLAN, interfaceName);
-			var builder = new IrBuilder(), input = builder.argument("value", Dyn);
-			for (index in 0...candidates.length) {
-				var valueName = candidates[index],
-					boxName = boxNames[index],
-					existingBox = builder.createBlock(),
-					checkValue = builder.createBlock(),
-					matched = builder.createBlock(),
-					next = builder.createBlock();
-				builder.branch(builder.call("__std_is_of_type", [
-					input,
-					builder.typeValue(Obj(SymbolTable.intern(boxName)))
-				], Bool),
-					existingBox, checkValue);
-				builder.select(existingBox);
-				builder.returnValue(builder.safeCast(input, Virtual(SymbolTable.intern(interfaceName))));
-				builder.select(checkValue);
-				builder.branch(builder.call("__std_is_of_type", [
-					input,
-					builder.typeValue(Obj(SymbolTable.intern(valueName)))
-				], Bool),
-					matched, next);
-				builder.select(matched);
-				var payload = builder.safeCast(input, Obj(SymbolTable.intern(valueName))),
-					box = builder.newObject(boxName);
-				builder.fieldSet(box, PAYLOAD, payload);
-				builder.returnValue(builder.toVirtual(box, Virtual(SymbolTable.intern(interfaceName))));
-				builder.select(next);
+			// A box is itself the interface; a value is boxed first. The type id chooses among them, and an exact test
+			// settles types whose ids collide.
+			var builder = new IrBuilder(),
+				input = builder.argument("value", Dyn),
+				view:IrType = Virtual(SymbolTable.intern(interfaceName)),
+				byId:Map<Int, Array<{type:IrType, wrap:Null<BoxWrap>}>> = [];
+			function arm(typeName:String, wrap:Null<BoxWrap>):Void {
+				var type:IrType = Obj(SymbolTable.intern(typeName)), id = IrTypeIdentity.id(type), group = byId.get(id);
+				if (group == null) byId.set(id, group = []);
+				group.push({type: type, wrap: wrap});
 			}
-			builder.returnValue(builder.safeCast(input, Virtual(SymbolTable.intern(interfaceName))));
+			for (index in 0...candidates.length) {
+				arm(boxNames[index], null);
+				arm(candidates[index], wraps[index]);
+			}
+			if (candidates.length > 0) {
+				var other = builder.createBlock();
+				IrTypeHashDispatch.emit(builder, builder.call("__dynamic_object_type_id", [input], I32),
+					[for (id in byId.keys()) id], id -> {
+						for (entry in byId.get(id) ?? []) {
+							var matched = builder.createBlock(), next = builder.createBlock(), wrap = entry.wrap;
+							builder.branch(builder.call("__std_is_exact_type", [input, builder.typeValue(entry.type)],
+								Bool),
+								matched, next);
+							builder.select(matched);
+							// The box's own type, now known: a cast to the interface would test every type that implements it.
+							var box = wrap == null ? builder.safeCast(input, entry.type) : builder.call(wrap.name,
+								[input], wrap.box);
+							builder.returnValue(builder.toVirtual(box, view));
+							builder.select(next);
+						}
+						builder.jump(other);
+					}, other);
+				builder.select(other);
+			}
+			builder.returnValue(builder.safeCast(input, view));
 			builder.finish(name, Virtual(SymbolTable.intern(interfaceName)),
 				Provider(Virtual(SymbolTable.intern(interfaceName)), ProviderOperation.InterfaceCast));
 		}));
 		return name;
 	}
+}
+
+/** The function that boxes a value (`IrValueInterfaceBoxes.wrapFor`), and the box it returns. */
+private typedef BoxWrap = {
+	final name:String;
+	final box:IrType;
 }
 
 /** A method of a value's interface box (`IrValueInterfaceBoxes.boxPlan`): the contract it fills and the value method it calls. */

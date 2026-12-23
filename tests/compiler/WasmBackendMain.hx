@@ -2,6 +2,7 @@ import compiler.Compiler;
 import compiler.Frontend;
 import compiler.abi.PatchPlanner.PatchDecision;
 import compiler.backend.BackendTarget;
+import compiler.backend.BackendTargets;
 import compiler.backend.hl.HlBackend;
 import compiler.backend.hl.HlCode;
 import compiler.backend.hl.HlCode.HlTypeDef;
@@ -78,6 +79,46 @@ class WasmBackendMain {
 		}
 	}
 
+	/** A cast to an interface that many structs implement grows with their number, not with its square. */
+	static function checkInterfaceCastGrowth():Void {
+		function size(structs:Int):Int {
+			var source = new StringBuf(), made = new StringBuf();
+			source.add("interface Shape { function area():Int; } ");
+			for (index in 0...structs) {
+				source.add('struct S$index implements Shape { public final a:Int; public final b:String; ');
+				source.add('public function new(a:Int) { this.a = a; b = ""; } public function area():Int return a; } ');
+				made.add('case $index: new S$index(1); ');
+			}
+			source.add('function make(index:Int):Dynamic return switch index { ${made.toString()} default: null; }; ');
+			source.add("function main():Int { var shape:Shape = cast make(0); return shape.area() + 41; }");
+			return new WasmBackend().compile(Frontend.compile(source.toString(), "wasm-gc"), {
+				target: WasmGc,
+				debugNames: false,
+				developmentMetadata: false
+			}).bytes.length;
+		}
+		var small = size(20), middle = size(50), large = size(80);
+		if ((large - middle) * 2 > (middle - small) * 3)
+			throw 'An interface cast grows faster than its structs: $small, $middle and $large bytes for 20, 50 and 80';
+	}
+
+	/** An operation on an array of unknown element type calls a function per element storage, not one with every storage's code. */
+	static function checkArrayDispatchFunctions():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.configure("array-dispatch", "array-dispatch", BackendTargets.defines("wasm-gc"));
+		compiler.update("Main.hx", "function add(values:Dynamic, value:Dynamic):Void "
+			+ "{ var array:Array<Dynamic> = values; array.push(value); } "
+			+ "function main():Int { var a = [1], b = [1.5], c = ['x']; add(a, 2); add(b, 2.5); add(c, 'y'); "
+			+ "return a.length + b.length + c.length + 36; }");
+		var bytes = new WasmBackend().compile(compiler.compile("Main").ir, {
+			target: WasmGc,
+			debugNames: true,
+			developmentMetadata: false
+		}).bytes;
+		if (bytes.toHex().split(haxe.io.Bytes.ofString("__haxeon_array_push_").toHex()).length < 4)
+			throw "A dynamic array push must call a function for each element storage";
+	}
+
 	static function main():Void {
 		var deadClosure = Frontend.compile("function deadSource(value:String):String return value; "
 			+ "function dead():Int { var erased:Dynamic = deadSource; var casted:Bool->Bool = cast erased; return 0; } "
@@ -95,6 +136,8 @@ class WasmBackendMain {
 				default:
 			}
 		checkClosureAdapterCount();
+		checkInterfaceCastGrowth();
+		checkArrayDispatchFunctions();
 		for (target in [Wasm32, WasmGc]) {
 			var modeProgram = Frontend.compile("function main():Int return 42;",
 				target == Wasm32 ? "wasm32" : "wasm-gc");

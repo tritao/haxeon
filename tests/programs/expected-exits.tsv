@@ -946,3 +946,4 @@ comprehension-opt	42
 closure-view-identity	42
 enum-nullable-payload-literal	42
 struct-empty	42
+interface-cast-value-boxes	42
