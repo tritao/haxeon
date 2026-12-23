@@ -2845,6 +2845,16 @@ final class TypedBodyBuilder {
 		return emitExprDirect(KMapComprehension, type, span, iterId, keyId, meta);
 	}
 
+	/** Calls `visit` with the result of each branch of the switch expression `switchId`, its default's included. */
+	public function forEachSwitchResult(switchId:TypedExprId, visit:TypedExprId->Void):Void {
+		var aux = exprAuxAt(switchId), defId:TypedExprId = exprArg1At(switchId), caseTable = switchExprCases;
+		if (aux >= 0 && caseTable != null)
+			for (index in 0...intPool[aux + 1])
+				visit(caseTable[intPool[aux] + index].resultExpr);
+		if (defId != TypedExprId.NONE)
+			visit(defId);
+	}
+
 	public function emitMappedSwitchExprId(switchId:TypedExprId, type:CompilerType,
 			mapResult:TypedExprId->TypedExprId):TypedExprId {
 		var subjId = exprArg0At(switchId);

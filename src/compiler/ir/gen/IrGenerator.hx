@@ -844,7 +844,9 @@ class IrGenerator {
 			case THlBytes: RawPtr;
 			case TDynamic: Dyn;
 			case TNativeAbstract(name): Abstract(SymbolTable.intern(name));
-			case TNever: throw new InternalError("Never must be coerced before lowering");
+			// It makes no value. Where one is expected the expression takes that type instead (`ConversionResolver`); a statement's
+			// stays Never, which control flow reads to know that nothing runs after it.
+			case TNever: Void;
 			case TRange: Array(I32);
 			case TVoid: Void;
 			case TTypeParameter(owner,

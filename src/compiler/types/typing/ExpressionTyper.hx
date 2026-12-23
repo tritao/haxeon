@@ -3017,6 +3017,10 @@ class ExpressionTyper {
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch branches must have matching types", span);
 			resultType = joined;
 		}
+		// Every branch leaves, as both of a conditional's may, unless one is an empty array still waiting for a type.
+		if (resultType == null && (typedCases.length > 0 || typedDefaultId != TypedExprId.NONE)
+			&& !deferredCaseResults.keys().hasNext() && deferredDefault == null)
+			resultType = TNever;
 		if (resultType == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				"Switch expression has no result branches", span));

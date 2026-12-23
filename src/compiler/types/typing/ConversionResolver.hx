@@ -821,6 +821,8 @@ class ConversionResolver {
 			case KConditional:
 				neverAsId(b, b.exprArg1At(valueId), expected);
 				neverAsId(b, b.exprAuxAt(valueId), expected);
+			case KSwitchExpression:
+				b.forEachSwitchResult(valueId, resultId -> neverAsId(b, resultId, expected));
 			default:
 		}
 		b.setExprTypeAt(valueId, expected);
