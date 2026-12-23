@@ -541,6 +541,12 @@ inputs = ["../fixtures"]
   legacy `NAME.workspace.json`).
 - An optional `[layering]` section holds the policy `haxeon lint --only layering` checks
   ([lint](test-quality.md#lint)); the workspace commands ignore it.
+- An optional `[defaults]` section gives every manifest below the file the settings it leaves out: `nullSafety`,
+  `warningsAsErrors`, `scopeSourceRoots` and `target`, and in `[defaults.lint]` the lint rules to `enable`. A manifest that
+  sets one keeps its own value. `version` has no default here, since a manifest may leave it out anywhere: it means 1.
+- An optional `[lint]` section says which directories (`exclude`) and source files (`excludeFiles`)
+  `haxeon lint --workspace` and `haxeon fmt --workspace` skip, and which manifests `manifest-policy` accepts
+  ([lint](test-quality.md#lint)).
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.
 - `--jobs N` (default: CPU count) sets the total job limit and `--compilers N` (default 3) bounds simultaneous

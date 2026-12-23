@@ -131,9 +131,16 @@ missing quantity
   allowWarningsAsErrorsOptOut = ["app"]
   forbidScopeSourceRootsFalse = true
   allowScopeSourceRootsFalse = ["ported-lib"]
+  requireRootPackage = true
+  allowMissingRootPackage = ["app"]
+  forbidCrossPackageSourceRoots = true
+  forbidRedundantDefaults = true
   ```
 
-  Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, and
+  The last three keep packages uniform: a library declares its `rootPackage`, no manifest takes `sourceRoots` from outside
+  its own directory, and none repeats a value it inherits.
+
+  Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, `target`, and
   `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own
   `haxeon.toml` still override `[defaults]` for gradual migration. Allowlist entries match package names, relative
   manifest paths, relative directories, or relative path prefixes.
@@ -155,7 +162,6 @@ A package's own `preset` and `enable` add to the inherited rules; its `disable` 
 disable = ["no-dynamic"]
 ```
 
-[CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)
 One command then lints every file of the workspace, each with the rules of its own package, and another formats them. Both skip
 the directories `[lint] exclude` names and the source files `excludeFiles` names:
 
@@ -164,3 +170,4 @@ haxeon lint --workspace example.workspace.toml
 haxeon fmt --check --workspace example.workspace.toml
 ```
 
+[CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

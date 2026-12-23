@@ -20,6 +20,10 @@ forbidWarningsAsErrorsOptOut = true
 allowWarningsAsErrorsOptOut = ["app"]
 forbidScopeSourceRootsFalse = true
 allowScopeSourceRootsFalse = ["ported-lib"]
+requireRootPackage = true
+allowMissingRootPackage = ["app"]
+forbidCrossPackageSourceRoots = true
+forbidRedundantDefaults = true
 
 [defaults.lint]
 enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]

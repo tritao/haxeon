@@ -101,7 +101,7 @@ can reach another without counting `../`. It works in `sourceRoots`, `unscopedSo
 | `unscopedSourceRoots` | array of strings | `[]` | Roots (listed in `sourceRoots`) that may hold any package. |
 | `sources` | array of strings | `[]` | Compile exactly these files instead of every file under the roots. |
 | `workspace` | array of strings | `[]` | Member package directories ([Workspace](cli/build-run.md#workspace)). |
-| `target` | string | `"host"` | `host`, `android`, `wasm32`, `wasm-gc` or `OS-ARCH`. |
+| `target` | string | the workspace's `[defaults]` `target`, else `"host"` | `host`, `android`, `wasm32`, `wasm-gc` or `OS-ARCH`. |
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
 | `nullSafety` | string | `"strict"` | `"strict"`, `"strict-threaded"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |

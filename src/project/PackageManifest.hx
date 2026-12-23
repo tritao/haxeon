@@ -275,6 +275,7 @@ typedef WorkspaceDefaults = {
 	final nullSafety:Null<NullSafetyMode>;
 	final warningsAsErrors:Null<Bool>;
 	final scopeSourceRoots:Null<Bool>;
+	final target:Null<String>;
 
 	/** Rules and groups of `[defaults.lint] enable`, which every package's lint configuration adds to its own. */
 	final lintEnable:Null<Array<String>>;
@@ -787,7 +788,8 @@ class PackageManifest {
 				: defaultScopeSourceRoots,
 			rootPackage = raw.optionalNullableString("rootPackage"),
 			workspace = raw.stringArray("workspace", []),
-			target = raw.optionalString("target", "host"),
+			target = raw.optionalString("target", wsDefaults != null && wsDefaults.target != null
+				? wsDefaults.target : "host"),
 			defines = raw.stringArray("defines", []),
 			inlineEnabled:Null<Bool> = raw.has("inline") ? raw.optionalBool("inline", true) : null,
 			outputDir = raw.optionalString("outputDir", "build"),
@@ -1266,12 +1268,26 @@ class PackageManifest {
 			? defaults.optionalBool("warningsAsErrors", false) : null;
 		var scopeSourceRoots:Null<Bool> = defaults.has("scopeSourceRoots")
 			? defaults.optionalBool("scopeSourceRoots", true) : null;
+		var target = defaults.optionalNullableString("target");
+		if (target != null)
+			try {
+				Target.parse(target);
+			} catch (error:haxe.Exception) {
+				throw new InternalError('$path defaults has an invalid target "$target": ${Std.string(error)}');
+			}
 		return {
 			nullSafety: nullSafety,
 			warningsAsErrors: warningsAsErrors,
 			scopeSourceRoots: scopeSourceRoots,
+			target: target,
 			lintEnable: parseWorkspaceLintEnable(defaults, path)
 		};
+	}
+
+	/** The `[defaults]` the manifest at `path` inherits, from the nearest enclosing workspace file, or null without any. */
+	public static function inheritedDefaults(path:String):Null<WorkspaceDefaults> {
+		var wsContext = findWorkspaceContext(path);
+		return wsContext == null ? null : wsContext.defaults;
 	}
 
 	/** `[defaults.lint] enable`; a package opts out of an inherited rule with its own `[lint] disable`. */

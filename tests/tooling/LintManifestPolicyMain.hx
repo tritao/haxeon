@@ -144,8 +144,112 @@ class LintManifestPolicyMain {
 		if (cleanStatus != 0)
 			throw 'Expected status 0 with permissive --layering policy, got $cleanStatus';
 
+		checkUniformity(Path.join([base, "uniform"]));
+
 		removeTree(base);
 		Sys.println("PASS: haxeon lint --only manifest-policy enforces downgrade/opt-out policies cleanly");
+	}
+
+	/** `requireRootPackage`, `forbidCrossPackageSourceRoots` and `forbidRedundantDefaults`, each alone and with its allowlist. */
+	static function checkUniformity(base:String):Void {
+		function workspace(lint:String):String {
+			write(base, "test.workspace.toml", [
+				'version = 1',
+				'[defaults]',
+				'nullSafety = "strict"',
+				'warningsAsErrors = true',
+				'target = "host"',
+				'[defaults.lint]',
+				'enable = ["no-dynamic", "no-untyped"]',
+				'[lint]',
+				lint,
+				'[[projects]]',
+				'path = "good/haxeon.toml"',
+				''
+			].join("\n"));
+			return Path.join([base, "test.workspace.toml"]);
+		}
+		function expect(lint:String, expected:Array<String>):Void {
+			var found = ManifestPolicyLint.check(workspace(lint)),
+				full =
+					[for (line in expected) Path.normalize(Path.join([FileSystem.fullPath(base), line.split(":")[0]]))
+					+ line.substr(line.indexOf(":"))];
+			if (found.join("\n") != full.join("\n"))
+				throw 'manifest-policy with $lint: expected\n${full.join("\n")}\ngot\n${found.join("\n")}';
+		}
+		write(base, "good/haxeon.toml",
+			'version = 1\nrootPackage = "good"\nsourceRoots = ["src", "src/../gen", "."]\n\n[package]\nname = "good"\n');
+		write(base, "unrooted/haxeon.toml", 'version = 1\n\n[package]\nname = "unrooted"\n');
+		// A program, and a manifest without [package], need no rootPackage.
+		write(base, "program/haxeon.toml", 'version = 1\nentry = "Main"\n\n[package]\nname = "program"\n');
+		write(base, "plain/haxeon.toml", 'version = 1\n');
+		write(base, "reaching/haxeon.toml", [
+			'version = 1',
+			'rootPackage = "reaching"',
+			'sourceRoots = [',
+			'	"src",',
+			'	"../good/src",',
+			"	\"${workspace}/shared\",",
+			"	\"${workspace}/reaching/own\",",
+			'	"../reaching-too",',
+			']',
+			'[package]',
+			'name = "reaching"',
+			''
+		].join("\n"));
+		write(base, "repeating/haxeon.toml", [
+			'version = 1',
+			'rootPackage = "repeating"',
+			'nullSafety = "strict"',
+			'warningsAsErrors = true',
+			'target = "host"',
+			'[package]',
+			'name = "repeating"',
+			'[lint]',
+			'enable = ["no-untyped", "no-dynamic"]',
+			''
+		].join("\n"));
+		write(base, "differing/haxeon.toml", [
+			'version = 1',
+			'rootPackage = "differing"',
+			'nullSafety = "warn"',
+			'warningsAsErrors = false',
+			'target = "wasm32"',
+			'[package]',
+			'name = "differing"',
+			'[lint]',
+			'enable = ["no-dynamic"]',
+			''
+		].join("\n"));
+		// Its own workspace gives it no defaults, so what it sets repeats nothing.
+		write(base, "nested/inner.workspace.toml", 'version = 1\n[[projects]]\npath = "haxeon.toml"\n');
+		write(base, "nested/haxeon.toml",
+			'version = 1\nrootPackage = "nested"\nwarningsAsErrors = true\n[package]\nname = "nested"\n');
+
+		expect("", []);
+		expect("requireRootPackage = true", ["unrooted/haxeon.toml:3: library manifest declares no rootPackage"]);
+		expect('requireRootPackage = true\nallowMissingRootPackage = ["unrooted"]', []);
+		function outside(line:Int, root:String):String
+			return 'reaching/haxeon.toml:$line: manifest takes sourceRoots entry "$root" from outside its own directory; depend on the package that owns it';
+		expect("forbidCrossPackageSourceRoots = true",
+			[outside(5, "../good/src"), outside(6, "${workspace}/shared"), outside(8, "../reaching-too")]);
+		expect('forbidCrossPackageSourceRoots = true\nallowCrossPackageSourceRoots = ["reaching/haxeon.toml"]', []);
+		function repeated(line:Int, setting:String, section:String):String
+			return 'repeating/haxeon.toml:$line: manifest repeats the workspace default $setting; omit it to inherit [$section]';
+		expect("forbidRedundantDefaults = true", [
+			repeated(3, 'nullSafety = "strict"', "defaults"),
+			repeated(4, "warningsAsErrors = true", "defaults"),
+			repeated(5, 'target = "host"', "defaults"),
+			repeated(9, '[lint] enable = ["no-untyped", "no-dynamic"]', "defaults.lint")
+		]);
+		expect('forbidRedundantDefaults = true\nallowRedundantDefaults = ["repeating"]', []);
+		var error = "";
+		try
+			ManifestPolicyLint.check(workspace('requireRootPackage = "yes"'))
+		catch (caught:haxe.Exception)
+			error = caught.message;
+		if (error.indexOf('"requireRootPackage" must be a boolean') < 0)
+			throw 'Expected a flag that is no boolean to be refused, got "$error"';
 	}
 
 	static function write(base:String, path:String, content:String):Void {

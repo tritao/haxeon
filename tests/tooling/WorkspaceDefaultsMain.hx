@@ -7,7 +7,7 @@ import sys.io.File;
 
 /**
  * Verifies workspace `[defaults]` inheritance when loading `haxeon.toml` manifests:
- * - omitted `warningsAsErrors`, `nullSafety`, and `scopeSourceRoots` inherit from the nearest enclosing workspace file
+ * - omitted `warningsAsErrors`, `nullSafety`, `scopeSourceRoots`, and `target` inherit from the nearest enclosing workspace file
  * - explicit values in a package manifest override workspace defaults
  * - nested workspaces without `[defaults]` shadow outer workspaces
  * - manifests outside any workspace keep standard Haxeon defaults
@@ -66,6 +66,34 @@ class WorkspaceDefaultsMain {
 			|| !overridden.scopeSourceRoots)
 			throw 'Expected explicit overrides (werr=false, ns=Strict, scope=true), got '
 				+ '(werr=${overridden.warningsAsErrors}, ns=${overridden.nullSafety}, scope=${overridden.scopeSourceRoots})';
+
+		// `target` is inherited, and set by the manifest that names one, `host` too.
+		var targetWs = 'version = 1\n[defaults]\ntarget = "wasm-gc"\n[[projects]]\npath = "pkg/haxeon.toml"\n',
+			targetPath = Path.join([base, "target_ws/pkg/haxeon.toml"]),
+			targetContent = '\n[package]\nname = "pkg"\n';
+		write(base, "target_ws/target.workspace.toml", targetWs);
+		write(base, "target_ws/pkg/haxeon.toml", "version = 1\n" + targetContent);
+		var targetDefaults = WorkspaceManifest.load(Path.join([base, "target_ws/target.workspace.toml"])).defaults;
+		if (targetDefaults == null || targetDefaults.target != "wasm-gc")
+			throw 'Expected [defaults] target to be parsed, got $targetDefaults';
+		if (PackageManifest.parse(targetPath, "version = 1\n" + targetContent).target != "wasm-gc")
+			throw "Expected an omitted target to inherit [defaults] target";
+		if (PackageManifest.parse(targetPath, 'version = 1\ntarget = "host"\n' + targetContent).target != "host")
+			throw "Expected an explicit target to override [defaults] target";
+		if (inherited.target != "host")
+			throw 'Expected target to default to host without [defaults] target, got ${inherited.target}';
+		// A manifest's `version` is its own format's: it may be left out anywhere, and no workspace has to state it.
+		if (PackageManifest.parse(targetPath, targetContent).version != 1)
+			throw "Expected an omitted version to mean version 1";
+		write(base, "bad_target/bad.workspace.toml", StringTools.replace(targetWs, "wasm-gc", "toaster"));
+		write(base, "bad_target/pkg/haxeon.toml", targetContent);
+		var targetError = "";
+		try
+			WorkspaceManifest.load(Path.join([base, "bad_target/bad.workspace.toml"]))
+		catch (error:haxe.Exception)
+			targetError = error.message;
+		if (targetError.indexOf('invalid target "toaster"') < 0)
+			throw 'Expected an invalid [defaults] target to be refused, got "$targetError"';
 
 		// Nested workspace without [defaults] shadows outer workspace.
 		write(base, "ws/nested/inner.workspace.toml", [

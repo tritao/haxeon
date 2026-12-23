@@ -387,3 +387,19 @@ command exits with 1 when it reports anything.
 haxeon lint --manifest haxeon.toml src/Main.hx
 haxeon lint --fix --manifest haxeon.toml src/Main.hx
 ```
+The opt-in rule `manifest-policy` checks the manifests of a workspace by the policies its `[lint]` section turns on, each `false`
+by default and with a list of the manifests it allows, by package name, path or directory:
+
+| Policy | Allowed by | Reports |
+|---|---|---|
+| `forbidNullSafetyDowngrade` | `allowNullSafetyDowngrade` | `nullSafety` set to `"warn"` or `"off"`. |
+| `forbidWarningsAsErrorsOptOut` | `allowWarningsAsErrorsOptOut` | `warningsAsErrors = false`. |
+| `forbidScopeSourceRootsFalse` | `allowScopeSourceRootsFalse` | `scopeSourceRoots = false`. |
+| `requireRootPackage` | `allowMissingRootPackage` | A library (`[package]` and no `entry`) without a `rootPackage`. |
+| `forbidCrossPackageSourceRoots` | `allowCrossPackageSourceRoots` | A `sourceRoots` entry outside the manifest's own directory. |
+| `forbidRedundantDefaults` | `allowRedundantDefaults` | `nullSafety`, `warningsAsErrors`, `target` or `[lint]` `enable` set to the value inherited from `[defaults]` anyway. |
+
+```sh
+haxeon lint --only manifest-policy --workspace demo.workspace.toml
+```
+
