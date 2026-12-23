@@ -138,4 +138,21 @@ missing quantity
   `haxeon.toml` still override `[defaults]` for gradual migration. Allowlist entries match package names, relative
   manifest paths, relative directories, or relative path prefixes.
 
+## Workspace lint defaults
+
+`[defaults.lint]` in a `*.workspace.toml` enables rules or groups for every package below it, whether or not the package has a
+`[lint]` section of its own:
+
+```toml
+[defaults.lint]
+enable = ["no-unsafe-cast", "no-dynamic", "no-untyped"]
+```
+
+A package's own `preset` and `enable` add to the inherited rules; its `disable` turns them off:
+
+```toml
+[lint]
+disable = ["no-dynamic"]
+```
+
 [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

@@ -64,7 +64,7 @@ class RegistryPublisher {
 	 */
 	public static function publishedManifest(manifestPath:String, name:String, version:String,
 			registryPackages:Map<String, RegistryPackage>):String {
-		var raw = PackageManifest.decode(manifestPath, File.getContent(manifestPath)),
+		var raw = PackageManifest.decodeResolved(manifestPath, File.getContent(manifestPath)),
 			root = Path.directory(manifestPath),
 			packageData:Dynamic = Reflect.field(raw, "package");
 		if (packageData == null) {

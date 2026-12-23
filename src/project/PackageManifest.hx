@@ -275,6 +275,9 @@ typedef WorkspaceDefaults = {
 	final nullSafety:Null<NullSafetyMode>;
 	final warningsAsErrors:Null<Bool>;
 	final scopeSourceRoots:Null<Bool>;
+
+	/** Rules and groups of `[defaults.lint] enable`, which every package's lint configuration adds to its own. */
+	final lintEnable:Null<Array<String>>;
 }
 
 /** Cached `[defaults]` and `[dependencies]` from an enclosing `*.workspace.toml` / `*.workspace.json`. */
@@ -766,9 +769,9 @@ class PackageManifest {
 	}
 
 	public static function parse(path:String, content:String):PackageManifest {
-		var raw = ManifestObject.of(decode(path, content), path),
+		var wsContext = findWorkspaceContext(path),
+			raw = ManifestObject.of(resolveWorkspacePaths(decode(path, content), path, wsContext), path),
 			version = raw.requireVersion(1, 1),
-			wsContext = findWorkspaceContext(path),
 			wsDefaults = wsContext == null ? null : wsContext.defaults;
 		var packageTable = parsePackageTable(raw, path),
 			packageData = packageTable == null ? null : packageTable.within('$path package'),
@@ -900,7 +903,7 @@ class PackageManifest {
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
-			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path),
+			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path, wsDefaults),
 			parseGenerators(raw, path), warningsAsErrors);
 	}
 
@@ -972,14 +975,23 @@ class PackageManifest {
 		return result;
 	}
 
-	/** Parses and validates only the `[lint]` section of a manifest file, or returns null when absent. */
-	public static function parseLint(path:String, content:String):Null<LintManifest>
-		return parseLintTable(ManifestObject.of(decode(path, content), path), path);
+	/**
+	 * Parses and validates only the lint configuration of a manifest file: its `[lint]` section with the enclosing workspace's
+	 * `[defaults.lint]`, or null when neither exists.
+	 */
+	public static function parseLint(path:String, content:String):Null<LintManifest> {
+		var wsContext = findWorkspaceContext(path);
+		return parseLintTable(ManifestObject.of(decode(path, content), path), path,
+			wsContext == null ? null : wsContext.defaults);
+	}
 
-	static function parseLintTable(raw:ManifestObject, path:String):Null<LintManifest> {
-		var declared:Dynamic = raw.rawField("lint");
+	/** The package's `disable` applies last (`LintManifest.resolveRules`), so it also turns inherited rules off. */
+	static function parseLintTable(raw:ManifestObject, path:String,
+			wsDefaults:Null<WorkspaceDefaults>):Null<LintManifest> {
+		var declared:Dynamic = raw.rawField("lint"),
+			inherited = wsDefaults == null ? null : wsDefaults.lintEnable;
 		if (declared == null)
-			return null;
+			return inherited == null ? null : new LintManifest("default", inherited);
 		var table = ManifestObject.tryOf(declared, '$path lint');
 		if (table == null)
 			throw new UsageError('$path "lint" must be a table');
@@ -1007,6 +1019,8 @@ class PackageManifest {
 			if (LintManifest.expandRuleOrGroup(name) == null)
 				throw new UsageError('$path "lint.disable" names unknown lint rule or group "$name" '
 					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+		if (inherited != null)
+			enable = inherited.concat([for (name in enable) if (inherited.indexOf(name) < 0) name]);
 		return new LintManifest(preset, enable, disable);
 	}
 
@@ -1255,8 +1269,25 @@ class PackageManifest {
 		return {
 			nullSafety: nullSafety,
 			warningsAsErrors: warningsAsErrors,
-			scopeSourceRoots: scopeSourceRoots
+			scopeSourceRoots: scopeSourceRoots,
+			lintEnable: parseWorkspaceLintEnable(defaults, path)
 		};
+	}
+
+	/** `[defaults.lint] enable`; a package opts out of an inherited rule with its own `[lint] disable`. */
+	static function parseWorkspaceLintEnable(defaults:ManifestObject, path:String):Null<Array<String>> {
+		var lint = defaults.optionalObject("lint", "defaults.lint");
+		if (lint == null)
+			return null;
+		for (key in lint.keys())
+			if (key != "enable")
+				throw new UsageError('$path "defaults.lint" has unknown setting "$key" (known: enable)');
+		var enable = lint.stringArray("enable", []);
+		for (name in enable)
+			if (LintManifest.expandRuleOrGroup(name) == null)
+				throw new UsageError('$path "defaults.lint.enable" names unknown lint rule or group "$name" '
+					+ '(groups: ${LintManifest.PRESETS.join(", ")}; rules: ${LintManifest.FILE_RULES.join(", ")})');
+		return enable;
 	}
 
 	/** Parses and validates an optional `[dependencies]` table from a workspace manifest document. */
@@ -1296,15 +1327,89 @@ class PackageManifest {
 			throw new UsageError('$dependencyPath uses workspace = true, but "$name" is not declared in [dependencies] of ${ctx.path}');
 		return switch wsSource {
 			case Path(relPath) | Workspace(relPath):
-				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath])),
-					manifestAbs = Path.normalize(Path.isAbsolute(manifestPath)
-						? manifestPath : Path.join([Sys.getCwd(), manifestPath])),
-					manifestDir = Path.directory(manifestAbs);
-				project.sources.PackageSource.Workspace(relativePath(manifestDir, targetAbs));
+				var targetAbs = Path.normalize(Path.isAbsolute(relPath) ? relPath : Path.join([ctx.root, relPath]));
+				project.sources.PackageSource.Workspace(relativePath(absoluteDirectory(manifestPath), targetAbs));
 			case other:
 				other;
 		};
 	}
+
+	/** What a manifest path starts with to be relative to the directory of the enclosing `*.workspace.toml`. */
+	static inline final WORKSPACE_VARIABLE = "${workspace}";
+
+	/**
+	 * `decode`, with the manifest's `${workspace}/` paths made relative to its directory, for tools that read a manifest's
+	 * objects instead of a `PackageManifest`.
+	 */
+	public static function decodeResolved(path:String, content:String):Dynamic
+		return resolveWorkspacePaths(decode(path, content), path, findWorkspaceContext(path));
+
+	/**
+	 * Rewrites, in place, each path setting of the manifest objects `raw` with `resolveWorkspacePath`. Values of the wrong type
+	 * are left for the setting's own validation to report.
+	 */
+	static function resolveWorkspacePaths(raw:Dynamic, manifestPath:String, wsContext:Null<WorkspaceContext>):Dynamic {
+		function resolve(table:Dynamic, keys:Array<String>):Void {
+			if (!ManifestSchema.isObject(table))
+				return;
+			for (key in keys) {
+				var value:Dynamic = Reflect.field(table, key);
+				if (value is String)
+					Reflect.setField(table, key, resolveWorkspacePath(value, manifestPath, wsContext));
+				else if (value is Array) {
+					var items:Array<Dynamic> = cast value;
+					for (index in 0...items.length) {
+						var item:Dynamic = items[index];
+						if (item is String)
+							items[index] = resolveWorkspacePath(cast(item, String), manifestPath, wsContext);
+					}
+				}
+			}
+		}
+		function resolveEach(entries:Dynamic, keys:Array<String>):Void {
+			if (entries is Array)
+				for (entry in (cast entries:Array<Dynamic>))
+					resolve(entry, keys);
+		}
+		resolve(raw, ["sourceRoots", "unscopedSourceRoots", "sources"]);
+		resolveEach(Reflect.field(raw, "generate"), ["input"]);
+		var native:Dynamic = Reflect.field(raw, "native");
+		if (ManifestSchema.isObject(native)) {
+			resolve(native, ["sources", "includeDirs"]);
+			resolve(Reflect.field(native, "cmake"), ["source", "inputs"]);
+			resolve(Reflect.field(native, "cargo"), ["manifest", "inputs"]);
+		}
+		var ffi:Dynamic = Reflect.field(raw, "ffi");
+		if (ManifestSchema.isObject(ffi)) {
+			resolve(ffi, ["imports", "interfaces", "projections"]);
+			resolveEach(Reflect.field(ffi, "interfaces"), ["path"]);
+			resolveEach(Reflect.field(ffi, "audit"),
+				["header", "output", "includes", "excludeHeaders", "dependencyHxi"]);
+		}
+		return raw;
+	}
+
+	/**
+	 * A manifest path as one relative to the manifest's directory: `${workspace}` and `${workspace}/PATH` name the directory of
+	 * the nearest enclosing workspace file and a path below it; any other path is returned unchanged.
+	 */
+	static function resolveWorkspacePath(value:String, manifestPath:String, wsContext:Null<WorkspaceContext>):String {
+		if (value.indexOf(WORKSPACE_VARIABLE) < 0)
+			return value;
+		if (value != WORKSPACE_VARIABLE && !StringTools.startsWith(value, WORKSPACE_VARIABLE + "/"))
+			throw new UsageError('$manifestPath path "$value" may use $WORKSPACE_VARIABLE only as its first directory');
+		if (wsContext == null)
+			throw new UsageError('$manifestPath path "$value" uses $WORKSPACE_VARIABLE, but no enclosing *.workspace.toml was found');
+		if (wsContext.error != null)
+			throw new InternalError(wsContext.error);
+		return relativePath(absoluteDirectory(manifestPath),
+			Path.join([wsContext.root, value.substr(WORKSPACE_VARIABLE.length + 1)]));
+	}
+
+	/** The normalized absolute directory of the manifest at `manifestPath`, which may be relative to the current one. */
+	static function absoluteDirectory(manifestPath:String):String
+		return Path.directory(Path.normalize(Path.isAbsolute(manifestPath)
+			? manifestPath : Path.join([Sys.getCwd(), manifestPath])));
 
 	/** Finds `[defaults]` and `[dependencies]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
 	static function findWorkspaceContext(manifestPath:String):Null<WorkspaceContext> {

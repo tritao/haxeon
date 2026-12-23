@@ -554,7 +554,7 @@ class LspLint {
 		visiting.push(key);
 		var roots:Array<LintRoot> = [], directory = Path.directory(key), raw:Dynamic = null;
 		try
-			raw = PackageManifest.decode(key, File.getContent(key))
+			raw = PackageManifest.decodeResolved(key, File.getContent(key))
 		catch (_:haxe.Exception) {}
 		if (raw != null) {
 			var sourceRoots:Null<Array<String>> = raw.sourceRoots;

@@ -461,6 +461,7 @@ class TestCatalog {
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
 		"WorkspaceDependenciesMain",
+		"WorkspacePathsMain",
 		"LintGeneratedSourcesMain",
 		"LintMissingImportMain",
 		"LintCompilerServerMain",
