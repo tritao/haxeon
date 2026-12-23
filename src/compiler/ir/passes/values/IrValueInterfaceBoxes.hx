@@ -155,7 +155,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 		var objects = declarations.objects();
 		var pass = new IrValueInterfaceBoxes(declarations, existing,
 			new IrDerivedHelpers(stage, stageMemos, builder), createdClasses);
-		pass.functionMap = new IrFunctionIndex(stage, existing.concat(functions));
+		pass.functionMap = IrFunctionIndex.over(stage, existing, functions);
 		if (stageMemos != null)
 			stageMemos.stageFacts.run(stageMemos.database, stage, pass);
 		var rewritten = [
@@ -179,8 +179,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var existing = existingFunctions;
-		functionMap = existing == null ? names : new IrFunctionIndex(STAGE,
-			existing.concat(functions));
+		functionMap = existing == null ? names : IrFunctionIndex.over(STAGE, existing, functions);
 	}
 
 	override public function fact(kind:Int, key:String):Int {

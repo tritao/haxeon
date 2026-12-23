@@ -40,6 +40,16 @@ class IrFunctionIndex {
 		this.column = column == null ? new IrFunctionColumn() : column;
 	}
 
+	/**
+	 * A view of `functions` and, over them, `more`: a few helpers join a program's functions without a copy of the list, and nothing
+	 * is indexed before a lookup.
+	 */
+	public static function over(pass:String, functions:Array<IrFunction>, more:Array<IrFunction>):IrFunctionIndex {
+		var index = new IrFunctionIndex(pass, functions);
+		index.added = more.copy();
+		return index;
+	}
+
 	/** Populates the index eagerly so concurrent reads from parallel passes never race on lazy initialization. */
 	public function materialize():Void {
 		var index = positions;

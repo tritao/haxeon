@@ -124,8 +124,55 @@ class ScalarArgumentsWarmEditMain {
 		}
 	}
 
+	/**
+	 * The declarations the scalar closures map are the last build's after an edit that changes none, so what later stages keep over
+	 * them holds; an edit of a class whose field holds such a closure maps them again.
+	 */
+	static function checkClosureTables():Void {
+		var hold =
+			"class Hold { public var each:Pos->Int; public function new(@:escaping each:Pos->Int) this.each = each; }";
+		for (check in [false, true]) {
+			var files = [
+				"Pos.hx" => posSource,
+				"Sum.hx" => sumSource,
+				"Plain.hx" => plainSource,
+				"Hold.hx" => hold,
+				"Main.hx" => "class Main { static function main():Int { var h = new Hold(Sum.of);"
+					+ " return h.each(new Pos(1, 2)) + Plain.next(3); } }"
+			];
+			var session = newCompiler(files, check);
+			session.compile("Main");
+			var kept = session.sessionScope.stageMemos.scalarClosureTables, tables = kept.get();
+			if (tables == null)
+				throw "The scalar closures mapped no declaration of a program with a closure of a value";
+			for (edited in [
+				{file: "Plain.hx", text: StringTools.replace(plainSource, "n + 1", "n + 2"), keeps: true},
+				{
+					file: "Hold.hx",
+					text: StringTools.replace(hold, "class Hold {",
+						"class Hold { public var more:Null<Pos->Int> = null;"),
+					keeps: false
+				}
+			]) {
+				files.set(edited.file, edited.text);
+				session.update(edited.file, edited.text);
+				session.addSourceRoot("stdlib");
+				var warm = session.compile("Main"), fresh = newCompiler(files, false).compile("Main");
+				if (warm.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw 'Warm and fresh modules differ after the edit of ${edited.file}${check ? ", checked" : ""}';
+				var now = kept.get();
+				// Checking reuse maps them each time, to compare.
+				if (!check && (now == tables) != edited.keeps)
+					throw 'The edit of ${edited.file} ${edited.keeps ? "mapped the declarations again" : "kept the declarations of before"}';
+				tables = now;
+			}
+		}
+	}
+
 	static function main():Void {
 		checkCloneOrder();
+		checkClosureTables();
 		checkCloneEdits();
 		checkFieldStoreEdits();
 		var failures:Array<String> = [];

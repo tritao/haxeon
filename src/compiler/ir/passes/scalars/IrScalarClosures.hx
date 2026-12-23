@@ -5,12 +5,14 @@ import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBuilder;
+import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrProgramIndex;
+import compiler.ir.IrProgramIndex.IrClassTables;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrTypeIds;
@@ -580,18 +582,32 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	}
 
 	/**
-	 * The program's declarations with the candidates' types mapped, each declaration on its own: one that names no candidate type
-	 * is kept as it is (a declaration is never changed once made), so the stage keeps no copy of the tables to reuse its own
-	 * output. The adapters' environment objects follow the program's. The tables are new arrays: a later stage may add to them.
+	 * Gives the program its declarations with the candidates' types mapped and the adapters' environment objects after its own
+	 * (`IrScalarClosureTables`). A session keeps them while what they are made from is the same, so an edit that changes no
+	 * declaration hands later stages the objects of the last build, and what is kept over those (`IrProgramIndex`) holds.
 	 */
 	function mapTables():Void {
+		var memos = stageMemos, types = [for (name in candidates.keys()) name];
+		types.sort(Reflect.compare);
+		var kept = memos == null ? null : memos.scalarClosureTables.get();
+		if (kept != null && !kept.reads(program, types, generatedObjects))
+			kept = null;
+		var tables = kept != null && memos != null && !memos.checks ? kept : mappedTables(types);
+		if (kept != null && tables != kept && !tables.same(kept))
+			throw new InternalError("--check-reuse: the scalar closures reused declarations that differ from mapping them now");
+		if (memos != null && tables != kept)
+			memos.scalarClosureTables.set(tables);
+		tables.give(program);
+	}
+
+	/** Each declaration mapped on its own: one that names no candidate type is kept as it is. */
+	function mappedTables(types:Array<String>):IrScalarClosureTables {
 		var objects = [for (object in program.objects) mapObject(object)];
 		for (object in generatedObjects)
 			objects.push(object);
-		program.objects = objects;
-		program.interfaces = [for (entry in program.interfaces) mapInterface(entry)];
-		program.enums = [for (entry in program.enums) mapEnum(entry)];
-		program.staticFields = [for (field in program.staticFields) mapStaticField(field)];
+		return new IrScalarClosureTables(program, types, generatedObjects, objects,
+			[for (entry in program.interfaces) mapInterface(entry)], [for (entry in program.enums) mapEnum(entry)],
+			[for (field in program.staticFields) mapStaticField(field)]);
 	}
 
 	function mapObject(object:IrObject):IrObject {
@@ -610,7 +626,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function mapInterface(entry:IrInterface):IrInterface {
 		var changes = false;
 		for (method in entry.methods)
-			if (changesType(method.result) || Lambda.exists(method.arguments, changesType))
+			if (changesType(method.result) || changesAny(method.arguments))
 				changes = true;
 		return if (!changes) entry else {
 			name: entry.name,
@@ -627,7 +643,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	function mapEnum(entry:IrEnum):IrEnum {
 		var changes = false;
 		for (item in entry.cases)
-			if (Lambda.exists(item.params, changesType))
+			if (changesAny(item.params))
 				changes = true;
 		return if (!changes) entry else {
 			name: entry.name,
@@ -711,11 +727,19 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The exact recursive type boundary rewritten by mapType. */
 	function changesType(type:IrType):Bool
 		return switch type {
-			case Function(arguments, result): candidates.exists(key(type)) || Lambda.exists(arguments, changesType)
+			case Function(arguments, result): candidates.exists(key(type)) || changesAny(arguments)
 				|| changesType(result);
 			case Array(element), Iterator(element), Nullable(element): changesType(element);
 			default: false;
 		};
+
+	/** Whether `changesType` holds for one of `types`: a loop, as `mapTables` asks it of every declaration of the program. */
+	function changesAny(types:Array<IrType>):Bool {
+		for (type in types)
+			if (changesType(type))
+				return true;
+		return false;
+	}
 
 	/** Whether a type `body` holds changes: a value's (an argument's, a row's, a binding's), the result, a `TypeValue`'s. */
 	function needsRewrite(body:IrBody):Bool {
@@ -1346,6 +1370,63 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 
 	static function key(type:IrType):String
 		return IrTypeIdentity.text(type);
+}
+
+/**
+ * A program's declarations as the scalar closure ABI maps them, and what they were made from: the declarations before, the
+ * candidate types by their keys, and the adapters' environment objects. The lists are its own, since a later stage may add to a
+ * program's.
+ */
+class IrScalarClosureTables {
+	final objectsIn:Array<IrObject>;
+	final interfacesIn:Array<IrInterface>;
+	final enumsIn:Array<IrEnum>;
+	final staticsIn:Array<IrStaticField>;
+	final types:Array<String>;
+	final environments:Array<IrObject>;
+
+	final objects:Array<IrObject>;
+	final interfaces:Array<IrInterface>;
+	final enums:Array<IrEnum>;
+	final staticFields:Array<IrStaticField>;
+
+	public function new(program:IrProgram, types:Array<String>, environments:Array<IrObject>, objects:Array<IrObject>,
+			interfaces:Array<IrInterface>, enums:Array<IrEnum>, staticFields:Array<IrStaticField>) {
+		objectsIn = program.objects.copy();
+		interfacesIn = program.interfaces.copy();
+		enumsIn = program.enums.copy();
+		staticsIn = program.staticFields.copy();
+		this.types = types;
+		this.environments = environments;
+		this.objects = objects;
+		this.interfaces = interfaces;
+		this.enums = enums;
+		this.staticFields = staticFields;
+	}
+
+	/** Whether these were made from `program`'s declarations as they are now, for the same candidates and environments. */
+	public function reads(program:IrProgram, types:Array<String>, environments:Array<IrObject>):Bool
+		return IrClassTables.sameElements(this.types, types)
+			&& IrDeclarationEquality.sameObjects(this.environments, environments)
+			&& IrDeclarationEquality.sameObjects(objectsIn, program.objects)
+			&& IrDeclarationEquality.sameInterfaces(interfacesIn, program.interfaces)
+			&& IrDeclarationEquality.sameEnums(enumsIn, program.enums)
+			&& IrDeclarationEquality.sameStaticFields(staticsIn, program.staticFields);
+
+	/** Whether `other` maps the declarations as these do (`--check-reuse`). */
+	public function same(other:IrScalarClosureTables):Bool
+		return IrDeclarationEquality.sameObjects(objects, other.objects)
+			&& IrDeclarationEquality.sameInterfaces(interfaces, other.interfaces)
+			&& IrDeclarationEquality.sameEnums(enums, other.enums)
+			&& IrDeclarationEquality.sameStaticFields(staticFields, other.staticFields);
+
+	/** Gives `program` the mapped declarations, in lists a later stage may add to. */
+	public function give(program:IrProgram):Void {
+		program.objects = objects.copy();
+		program.interfaces = interfaces.copy();
+		program.enums = enums.copy();
+		program.staticFields = staticFields.copy();
+	}
 }
 
 /**

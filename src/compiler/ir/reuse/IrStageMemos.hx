@@ -306,6 +306,9 @@ class IrStageMemos {
 		livenessPublished = new IrWarmCache<IrLiveness.IrLivenessPublished>(warmCaches, "ir-warm liveness");
 		inlineEnumSetup = new IrWarmCache<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup>(warmCaches,
 			"ir-warm inline-enum-setup");
+		scalarClosureTables =
+			new IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>(warmCaches,
+			"ir-warm scalar-closure-tables");
 		enumRuntimeSpecCaches = new IrWarmCache<IrEnumRuntimeSpecCache>(warmCaches, "ir-warm enum-runtime-spec");
 		valueDynamicDispatchCache = new IrWarmCache<IrValueDynamicDispatchCache>(warmCaches,
 			"ir-warm value-dynamic-dispatch");
@@ -555,6 +558,9 @@ class IrStageMemos {
 	 * the eligibility's selection are the same.
 	 */
 	public final inlineEnumSetup:IrWarmCache<compiler.ir.passes.enums.IrInlineEnumLowering.IrInlineEnumSetup>;
+
+	/** The last build's declarations as the scalar closures map them (`IrScalarClosures.mapTables`). */
+	public final scalarClosureTables:IrWarmCache<compiler.ir.passes.scalars.IrScalarClosures.IrScalarClosureTables>;
 
 	/** Cached output of `IrEnumRuntimeSpecializations.materialize`, keyed by mention site. */
 	public final enumRuntimeSpecCaches:IrWarmCache<IrEnumRuntimeSpecCache>;

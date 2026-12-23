@@ -82,7 +82,8 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 	/** The functions the helpers must not be made again for: `functions`, after the existing ones. */
 	function index(functions:Array<IrFunction>):Void {
 		var existing = existingFunctions;
-		known = new IrFunctionIndex(stage, existing == null ? functions : existing.concat(functions));
+		known = existing == null ? new IrFunctionIndex(stage,
+			functions) : IrFunctionIndex.over(stage, existing, functions);
 	}
 
 	override public function parallel():Bool
