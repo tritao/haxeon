@@ -60,6 +60,7 @@ import compiler.types.typing.enums.EnumRuntimeType;
 import compiler.types.typing.enums.EnumConformanceMethods;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.RawEnumGenerator;
+import compiler.types.typing.generators.JsonSchemaGenerator;
 import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.generators.CompareGenerator;
@@ -1179,6 +1180,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				assembler.registerFunction(codec);
 			for (codec in WireCodecGenerator.generateToml(session, typedClasses, typedEnums, codecs))
 				assembler.registerFunction(codec);
+			for (schema in JsonSchemaGenerator.generate(session, bodyTyper, typedClasses, typedEnums, codecs))
+				assembler.registerFunction(schema);
 			for (adapter in EnumInterfaceAdapter.generate(session)) {
 				enumAdapters.set(SymbolTable.intern(adapter.name), adapter);
 				requestFieldReflection(adapter);

@@ -48,6 +48,10 @@ enum HelperRequest {
 	JsonCodecHelper(name:String, request:WireCodecRequest);
 	PlainJsonCodecHelper(name:String, request:WireCodecRequest);
 	TomlCodecHelper(name:String, request:WireCodecRequest);
+
+	/** The JSON Schema of what the plain JSON codec writes for a type (`JsonSchemaGenerator`). */
+	JsonSchemaHelper(name:String, request:WireCodecRequest);
+
 	ValueEqualityHelper(name:String, request:EqualityRequest);
 	EnumEqualityHelper(name:String, request:EqualityRequest);
 
@@ -87,7 +91,8 @@ class HelperRequests {
 				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
-			case WireCodecHelper(_, _), JsonCodecHelper(_, _), PlainJsonCodecHelper(_, _), TomlCodecHelper(_, _): null;
+			case WireCodecHelper(_, _), JsonCodecHelper(_, _), PlainJsonCodecHelper(_, _), TomlCodecHelper(_, _),
+				JsonSchemaHelper(_, _): null;
 		};
 
 	/** Calls `ask` with every root helper unit `request` requires (both encode and decode for wire/JSON codecs). */
@@ -104,6 +109,8 @@ class HelperRequests {
 				ask(compiler.types.typing.generators.WireCodecGenerator.PLAIN_JSON_DECODE_PREFIX + key);
 			case TomlCodecHelper(key, _):
 				ask(compiler.types.typing.generators.WireCodecGenerator.TOML_DECODE_PREFIX + key);
+			case JsonSchemaHelper(key, _):
+				ask(compiler.types.typing.generators.WireCodecGenerator.SCHEMA_PREFIX + key);
 			default:
 				var unit = unitOf(request);
 				if (unit != null)
@@ -132,6 +139,7 @@ class HelperRequests {
 			case JsonCodecHelper(name, value): addTo(made.jsonCodecs, name, value);
 			case PlainJsonCodecHelper(name, value): addTo(made.plainJsonCodecs, name, value);
 			case TomlCodecHelper(name, value): addTo(made.tomlCodecs, name, value);
+			case JsonSchemaHelper(name, value): addTo(made.jsonSchemas, name, value);
 			case ValueEqualityHelper(name, value): addTo(made.valueEqualities, name, value);
 			case EnumEqualityHelper(name, value): addTo(made.enumEqualities, name, value);
 			case ClassCreatorHelper(name, value): addTo(made.classCreators, name, value);
@@ -206,6 +214,7 @@ class HelperRequestTables {
 	public final jsonCodecs:Map<String, WireCodecRequest> = [];
 	public final plainJsonCodecs:Map<String, WireCodecRequest> = [];
 	public final tomlCodecs:Map<String, WireCodecRequest> = [];
+	public final jsonSchemas:Map<String, WireCodecRequest> = [];
 
 	/** Language `==` on declared values follows their one conformance equality. */
 	public final valueEqualities:Map<String, EqualityRequest> = [];

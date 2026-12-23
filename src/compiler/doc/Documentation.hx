@@ -200,7 +200,9 @@ class DocumentationTools {
 
 	static function isDeclarationWord(value:String):Bool
 		return switch value {
-			case "public" | "private" | "static" | "final" | "extern" | "override" | "inline" | "dynamic" | "abstract"
+			// `?` marks an optional field: `final ?limit:Int`.
+			case "?" | "public" | "private" | "internal" | "static" | "final" | "extern" | "override" | "inline"
+				| "dynamic" | "abstract"
 				| "function" | "var": true;
 			case _: false;
 		};

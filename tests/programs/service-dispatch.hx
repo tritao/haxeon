@@ -1,0 +1,210 @@
+import std.json.Json;
+import std.json.JsonValue;
+import std.rpc.ServiceDispatch;
+import std.wire.WireFailure;
+
+// ServiceDispatch.of<Service>(implementation) calls with JSON the implementation the program also calls directly, with typed
+// values and no JSON.
+
+struct Size {
+	/** In metres. */
+	public final width:Int;
+	public final height:Int;
+}
+
+struct ResizeRoom {
+	/** The room to resize. */
+	public final room:String;
+	public final size:Size;
+	public final note:Null<String>;
+	public final snap:Bool = true;
+}
+
+struct Room {
+	public final name:String;
+	public final area:Int;
+}
+
+enum RoomError {
+	Unknown(name:String);
+	TooSmall;
+}
+
+typedef Outcome<T> = Result<T, RoomError>;
+
+/** The rooms of a house. */
+interface Rooms {
+	/**
+	 * Resizes one room.
+	 *
+	 * Fails for a room that does not exist.
+	 * @param request what to resize
+	 */
+	@:mutating
+	@:name("arch.resize_room")
+	function resize(request:ResizeRoom):Outcome<Room>;
+
+	/** How many rooms there are. */
+	@:readOnly function count():Int;
+
+	/**
+	 * Adds a room.
+	 * @param name what to call it
+	 */
+	function add(name:String, width:Int, height:Int = 2, ?owner:String):Room;
+
+	@:readOnly
+	function find(name:String):Null<Room>;
+
+	function remove(name:String):Result<Void, String>;
+
+	function clear():Void;
+
+	function scale(sizes:Array<Size>, by:Null<Float>):Array<Int>;
+
+	@:readOnly function crash():Int;
+
+	function echo(value:JsonValue):JsonValue;
+}
+
+class House implements Rooms {
+	public final rooms:Map<String, Int> = ["hall" => 6];
+	public var calls = 0;
+	public var received:Null<ResizeRoom> = null;
+
+	public function new() {}
+
+	public function resize(request:ResizeRoom):Outcome<Room> {
+		calls++;
+		received = request;
+		if (!rooms.exists(request.room))
+			return Err(Unknown(request.room));
+		final area = request.size.width * request.size.height;
+		if (area < 1)
+			return Err(TooSmall);
+		rooms.set(request.room, area);
+		return Ok(Room(request.room, area));
+	}
+
+	public function count():Int
+		return [for (name in rooms.keys()) name].length;
+
+	public function add(name:String, width:Int, height:Int = 2, ?owner:String):Room {
+		calls++;
+		final shown = owner == null ? name : '$owner\'s $name';
+		rooms.set(shown, width * height);
+		return Room(shown, width * height);
+	}
+
+	public function find(name:String):Null<Room> {
+		final area = rooms.get(name);
+		return area == null ? null : Room(name, area);
+	}
+
+	public function remove(name:String):Result<Void, String> {
+		if (!rooms.exists(name))
+			return Err('no room $name');
+		rooms.remove(name);
+		return Ok();
+	}
+
+	public function clear():Void
+		rooms.clear();
+
+	public function scale(sizes:Array<Size>, by:Null<Float>):Array<Int>
+		return [for (size in sizes)(size.width * size.height * (by ?? 1.0)).toInt()];
+
+	public function crash():Int
+		throw WireFailure(Malformed("the method's own"));
+
+	public function echo(value:JsonValue):JsonValue
+		return value;
+}
+
+var failures = 0;
+
+function expect(name:String, actual:String, expected:String):Void
+	if (actual != expected) {
+		failures++;
+		println('$name:\n  got      $actual\n  expected $expected');
+	}
+
+function main():Int {
+	final house = House();
+	final methods = ServiceDispatch.of<Rooms>(house);
+	final byName = [for (method in methods) method.name => method];
+	function method(name:String):ServiceMethodInfo
+		return byName.get(name) ?? throw Exception('no method $name');
+	function call(name:String, input:String):String
+		return switch method(name).invokeJson(Json.parse(input).unwrap()) {
+			case Ok(value): value.toString();
+			case Err(message): 'error: $message';
+		}
+
+	expect("names", [for (entry in methods) entry.name].join(","),
+		"arch.resize_room,count,add,find,remove,clear,scale,crash,echo");
+	expect("read only", [for (entry in methods) if (entry.readOnly) entry.name].join(","), "count,find,crash");
+	expect("doc", method("arch.resize_room").doc, "Resizes one room.\n\nFails for a room that does not exist.");
+	expect("one-line doc", method("count").doc, "How many rooms there are.");
+	expect("no doc", method("find").doc, "");
+
+	expect("record input", method("arch.resize_room").inputSchema.toString(),
+		'{"type":"object","properties":{"room":{"type":"string","description":"The room to resize."},"size":{"type":"object","properties":{"width":{"type":"integer","description":"In metres."},"height":{"type":"integer"}},"required":["width","height"],"additionalProperties":false},"note":{"anyOf":[{"type":"string"},{"type":"null"}]},"snap":{"type":"boolean"}},"required":["room","size"],"additionalProperties":false}');
+	expect("Result output", method("arch.resize_room").outputSchema.toString(),
+		'{"type":"object","properties":{"name":{"type":"string"},"area":{"type":"integer"}},"required":["name","area"],"additionalProperties":false}');
+	expect("no input", method("count").inputSchema.toString(),
+		'{"type":"object","properties":{},"additionalProperties":false}');
+	expect("output", method("count").outputSchema.toString(), '{"type":"integer"}');
+	expect("parameters", method("add").inputSchema.toString(),
+		'{"type":"object","properties":{"name":{"type":"string","description":"what to call it"},"width":{"type":"integer"},"height":{"anyOf":[{"type":"integer"},{"type":"null"}]},"owner":{"anyOf":[{"type":"string"},{"type":"null"}]}},"required":["name","width"],"additionalProperties":false}');
+	expect("scalar input", method("find").inputSchema.toString(),
+		'{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}');
+	expect("nothing output", method("remove").outputSchema.toString(), '{"type":"null"}');
+	expect("Void output", method("clear").outputSchema.toString(), '{"type":"null"}');
+
+	// The implementation gets the caller's own value: no JSON on the way.
+	final request = ResizeRoom("hall", Size(3, 4), null);
+	expect("typed call", switch house.resize(request) {
+		case Ok(room): '${room.name} ${room.area}';
+		case Err(_): "error";
+	}, "hall 12");
+	expect("same call", call("arch.resize_room", '{"room":"hall","size":{"width":5,"height":4},"note":"n"}'),
+		'{"name":"hall","area":20}');
+	expect("decoded", '${house.received?.note} ${house.received?.snap} ${house.rooms.get("hall")}', "n true 20");
+	expect("Err", call("arch.resize_room", '{"room":"attic","size":{"width":5,"height":4}}'), "error: Unknown(attic)");
+	expect("nullary Err", call("arch.resize_room", '{"room":"hall","size":{"width":0,"height":4}}'),
+		"error: TooSmall");
+
+	// A malformed argument never reaches the method.
+	final before = house.calls;
+	expect("wrong type", call("arch.resize_room", '{"room":3,"size":{"width":5,"height":4}}'),
+		"error: Invalid arguments: Expected JSON string");
+	expect("missing", call("arch.resize_room", '{"size":{"width":5,"height":4}}'),
+		'error: Missing required argument "room"');
+	expect("nested missing", call("arch.resize_room", '{"room":"hall","size":{"width":5}}'),
+		'error: Missing required argument "size.height"');
+	expect("not an object", call("arch.resize_room", '[1]'), "error: Expected a JSON object of arguments");
+	expect("no arguments, not an object", call("count", 'null'), "error: Expected a JSON object of arguments");
+	expect("missing parameter", call("add", '{"name":"den"}'), 'error: Missing required argument "width"');
+	expect("wrong parameter", call("add", '{"name":"den","width":"wide"}'),
+		'error: Invalid argument "width": Expected JSON integer');
+	expect("missing in a list", call("scale", '{"sizes":[{"width":1,"height":1},{"width":1}]}'),
+		'error: Missing required argument "sizes[1].height"');
+	expect("not called", '${house.calls}', '$before');
+
+	expect("defaults", call("add", '{"name":"den","width":3}'), '{"name":"den","area":6}');
+	expect("all parameters", call("add", '{"width":3,"height":5,"owner":"Ada","name":"den"}'),
+		'{"name":"Ada\'s den","area":15}');
+	expect("count", call("count", '{}'), "3");
+	expect("null answer", call("find", '{"name":"attic"}'), "null");
+	expect("record answer", call("find", '{"name":"den"}'), '{"name":"den","area":6}');
+	expect("optional scale", call("scale", '{"sizes":[{"width":2,"height":3}]}'), "[6]");
+	expect("scale", call("scale", '{"sizes":[{"width":2,"height":3}],"by":2}'), "[12]");
+	expect("removed", call("remove", '{"name":"den"}'), "null");
+	expect("String Err", call("remove", '{"name":"den"}'), "error: no room den");
+	expect("cleared", call("clear", '{}') + ' ${house.count()}', "null 0");
+	expect("JSON", call("echo", '{"value":{"a":[1,null]}}'), '{"a":[1,null]}');
+	expect("exception", try call("crash", '{}') catch (error:Exception) 'thrown: ${error.message}',
+		"thrown: the method's own");
+	return failures == 0 ? 42 : 1;
+}

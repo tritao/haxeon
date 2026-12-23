@@ -365,12 +365,16 @@ class StdlibNames {
 	public static inline final WIRE_FAILURE_MALFORMED = "std.wire.WireFailure.malformed";
 	public static inline final WIRE_FAILURE_SETTLE = "std.wire.WireFailure.settle";
 	public static inline final WIRE_FAILURE_DECODING = "std.wire.WireFailure.decoding";
+	public static inline final JSON_SCHEMA_OF = "std.wire.JsonSchema.of";
+	public static inline final JSON_SCHEMA_TO_JSON = "std.wire.JsonSchema.toJson";
+	public static inline final JSON_SCHEMA_PARSE = "std.wire.JsonSchema.parseSchema";
 	public static inline final RPC_CONNECTION = "std.rpc.RpcConnection";
 	public static inline final RPC_SERVE = "std.rpc.RpcConnection.serve";
 	public static inline final RPC_OF = "std.rpc.RpcConnection.of";
 	public static inline final RPC_CONTEXT = "std.rpc.RpcContext";
 	public static inline final RPC_METHOD = "std.rpc.RpcMethod";
 	public static inline final RPC_METHOD_WIRE = "std.rpc.RpcMethod.wire";
+	public static inline final SERVICE_DISPATCH_OF = "std.rpc.ServiceDispatch.of";
 	/** Stackless `async` / `await` runtime types (ADR 0045). */
 	public static inline final FUTURE = "std.async.Future";
 	public static inline final PROMISE = "std.async.Promise";
@@ -419,7 +423,10 @@ class StdlibNames {
 			MESSAGE_PACK_DECODE,
 			RPC_METHOD_WIRE,
 			RPC_SERVE,
-			RPC_OF
+			RPC_OF,
+			JSON_SCHEMA_OF,
+			JSON_SCHEMA_TO_JSON,
+			SERVICE_DISPATCH_OF
 		])
 			name => true
 	];
@@ -666,6 +673,10 @@ class StdlibNames {
 		WIRE_FAILURE_MALFORMED,
 		WIRE_FAILURE_SETTLE,
 		WIRE_FAILURE_DECODING,
+		JSON_SCHEMA_OF,
+		JSON_SCHEMA_TO_JSON,
+		JSON_SCHEMA_PARSE,
+		SERVICE_DISPATCH_OF,
 		RPC_CONNECTION,
 		RPC_SERVE,
 		RPC_OF,

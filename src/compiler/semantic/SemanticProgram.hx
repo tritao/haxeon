@@ -41,6 +41,12 @@ typedef SemanticMethodInfo = {
 class SemanticProgram {
 	public final program:AstProgram;
 
+	/**
+	 * The canonical syntax of the build this program is of. `program` keeps the declarations an edit did not change as an earlier
+	 * build parsed them (`replaceBodies`), so what the declarations leave out, their comments, is read through this one.
+	 */
+	public var written(default, null):AstProgram;
+
 	/** The lifetime group of each declaration that names one (`LifetimeGroups`), checked when the program is made. */
 	public final lifetimeGroups:Map<String, String>;
 	public final declarations:DeclarationIndex;
@@ -414,6 +420,7 @@ class SemanticProgram {
 				signatureTypingMs: 0.0
 			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId);
 		next.classSources = nextClassSources;
+		next.written = current;
 		next.positions = positions;
 		next.replacedEnums = replacedEnums;
 		next.parallelSafetyMetadata = parallelSafetyMetadata;
@@ -563,6 +570,7 @@ class SemanticProgram {
 			?preparedSignaturesByOwnerId:SymbolMap<Map<String, AstFunction>>,
 			?preparedMethodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>) {
 		this.program = program;
+		written = program;
 		this.declarations = declarations;
 		lifetimeGroups = LifetimeGroups.of(program);
 		tolerated = declarations.tolerated;

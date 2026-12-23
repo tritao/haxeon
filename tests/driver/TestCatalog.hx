@@ -45,6 +45,7 @@ class TestCatalog {
 		"ValueConstructorWarmMain",
 		"WireFinalWarmMain",
 		"RpcServiceTypingMain",
+		"JsonSchemaMain",
 		"NullableAbstractWarmMain",
 		"EnumTagStorageMain",
 		"RawEnumMain",

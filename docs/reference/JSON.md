@@ -45,6 +45,43 @@ builds one and throws when a name repeats.
 that kind. Check each nullable result before calling the next method. A missing field gives null; a field
 whose JSON value is `null` gives the enum case `JsonValue.Null`.
 
+## JSON Schema
+
+`std.wire.JsonSchema` describes the JSON that `Json.encode` writes for a type and `Json.decode` reads, as a JSON Schema
+(draft 2020-12) made while compiling:
+
+```haxe
+import std.wire.JsonSchema;
+
+/** Where to look. */
+typedef Query = {
+	/** Words to find. */
+	var text:String;
+
+	@:name("max_results") var limit:Null<Int>;
+}
+
+final schema = JsonSchema.of<Query>(); // a JsonValue, parsed at each call: keep it
+final text = JsonSchema.toJson<Query>(); // a constant String
+```
+
+| Type | Schema |
+| --- | --- |
+| `Int`, `Int64`; `Float`; `Bool`; `String` | `integer`; `number`; `boolean`; `string` |
+| `Null<T>` | `anyOf` the schema of `T` and `null` |
+| `Array<T>` | `array` with `items` |
+| `Map<K, V>` | `object` with `additionalProperties` |
+| class, struct or typedef | `object` with `properties`, `required` and `additionalProperties: false` |
+| raw-value enum, closed enum abstract | its type with an `enum` of its values |
+| other enum | `oneOf` an object per constructor: `{"Name": [payload...]}`, or tagged with `@:wire(tag = "...")` |
+| `JsonValue` | `{}`, which accepts everything |
+
+Names are the codec's (`@:rename("...")` or `@:name("...")`), and `required` leaves out nullable fields and those with a
+default. A constructor without a payload is `{"Name": []}` like any other, as that is what `Json.encode` writes; give the
+enum raw values (`enum Color:String`) to have plain strings. A type the codec refuses, a recursive one among them, is a
+compile error. Structures do not say which typedef named them: when several typedefs declare the same fields, only one
+marked `@:wire` gives its comments.
+
 ## Errors
 
 `Json.parse` answers `Result<JsonValue, JsonError>`. The error says where the text stops being JSON, as a `TextIndex`

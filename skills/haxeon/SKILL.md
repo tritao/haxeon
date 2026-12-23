@@ -172,6 +172,7 @@ interface Titles { @:id(1) function title(request:Item):String; }
 
 - **Bundled `haxeon.rpc`:** one required request per method; non-Void response or `Future<Response>`; method IDs all or none. `server.serve<Titles>(impl);` installs routes. Numeric routes: `RpcMethod.wire<Req,Res>(id)` with `register`/`call`.
 - `client.of<Titles>().title(item)` returns `Future<Result<String,RpcError>>` (default 1000 ms; override with `of<Titles>(2500)`). Domain Results nest. Handle `Success(Ok(v))`, `Success(Err(e))`, `Cancelled` and `Stopped`; check `e.mayHaveRun()` before retrying.
+- `ServiceDispatch.of<Service>(impl)` (`std.rpc.ServiceDispatch`) gives each method's `name`, `doc`, `readOnly`, `inputSchema`, `outputSchema` and `invokeJson:JsonValue -> Result<JsonValue, String>` for JSON callers such as MCP; `@:name`/`@:readOnly` annotate methods. `JsonSchema.of<T>()`/`toJson<T>()` (`std.wire.JsonSchema`) describe what `Json.encode` writes, `/** */` comments included.
 - Test with `MemoryTransport.pair()` and `new RpcConnection(pair.client, time)` plus its server counterpart. Register `onComplete`, then `server.poll(); client.poll();`. Pump both without reentry.
 - `RpcClient.poll()` drives handshake and reconnect; `current()` is nullable, requests aren't replayed. For manual `RpcHandshake.client`/`server`, poll until `isFinished()`. Use application codes for error text; reserved `busy` decodes without it.
 

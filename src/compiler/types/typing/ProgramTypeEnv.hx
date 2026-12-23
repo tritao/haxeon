@@ -63,6 +63,18 @@ class ProgramTypeEnv {
 	/** Canonical program declarations bound by `bindSemantic`. */
 	public var declarations(default, null):DeclarationIndex;
 
+	/** The syntax of the build being typed (`SemanticProgram.written`), bound by `bindSemantic`. */
+	public var written(default, null):compiler.syntax.Ast.AstProgram = {
+		packageName: null,
+		imports: [],
+		aliases: [],
+		enums: [],
+		abstracts: [],
+		interfaces: [],
+		classes: [],
+		functions: []
+	};
+
 	/** Canonical type relation queries bound by `bindSemantic`. */
 	public var relations(default, null):TypeRelations;
 
@@ -180,6 +192,7 @@ class ProgramTypeEnv {
 		for (declaration in semantic.program.abstracts)
 			helperSpans.set(declaration.name, declaration.span);
 
+		written = semantic.written;
 		declarations = semantic.declarations;
 		relations = semantic.relations;
 		signatures = new DeclarationTable(FactAspect.Signature, FactAspect.Signature, DeclarationPrints.KIND_FUNCTIONS,

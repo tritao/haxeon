@@ -83,6 +83,40 @@ switching clients to IDs. Preserve IDs when reordering or renaming methods,
 keep retired IDs reserved, and give new methods fresh IDs. The qualified
 interface name remains part of the identity in both modes.
 
+## Call a service with JSON
+
+`ServiceDispatch.of<Service>(implementation)` (`std.rpc.ServiceDispatch`) gives an interface's methods as a table for a
+protocol that calls by name with JSON, such as MCP. It needs no connection, and code in the same process keeps calling the
+implementation with typed values.
+
+```haxe
+import std.json.JsonValue;
+import std.rpc.ServiceDispatch;
+
+interface Files {
+	/**
+	 * Counts a file's lines.
+	 * @param path The file to read.
+	 */
+	@:readOnly @:name("files.count")
+	function count(path:String, skipEmpty:Bool = false):Result<Int, String>;
+}
+
+function call(files:Files, name:String, input:JsonValue):Result<JsonValue, String> {
+	for (method in ServiceDispatch.of<Files>(files))
+		if (method.name == name)
+			return method.invokeJson(input);
+	return Err('No method "$name"');
+}
+```
+
+Each `ServiceMethodInfo` has the method's `name`, `doc`, `readOnly` (`@:readOnly`; `@:mutating` states the default),
+`inputSchema`, `outputSchema` and `invokeJson`. The input is always a JSON object: the fields of the one parameter when that
+is a record, and otherwise a field per parameter, of which nullable and defaulted ones may be left out. `invokeJson` answers
+`Err` without calling the method when an argument is missing or malformed, and with the text of the method's own `Err`; an
+exception passes through. Unlike the methods of an `RpcConnection`, these take any number of parameters, and cannot return a
+`Future`.
+
 ## Handshake and reconnect
 
 Create immutable `RpcPeerOptions` with an application version string, offered

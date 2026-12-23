@@ -31,6 +31,7 @@ import compiler.types.typing.DeclaredConformance;
 import compiler.types.typing.TypeRepresentation;
 import compiler.types.typing.enums.EnumCreation;
 import compiler.types.typing.TypingSession;
+import compiler.types.typing.generators.RpcServiceTyping;
 import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.generators.WireCodecGenerator.CodecFormat;
 import compiler.types.typing.enums.EnumEqualityGenerator;
@@ -174,6 +175,16 @@ class BuiltinFunctionCalls {
 	/** Lower calls to the stdlib declarations while retaining their identity for tooling. */
 	public function typeWireCallId(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan,
 			scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		switch name {
+			case StdlibNames.JSON_SCHEMA_OF, StdlibNames.JSON_SCHEMA_TO_JSON:
+				return typeJsonSchemaId(name, method, arguments, span);
+			case StdlibNames.SERVICE_DISPATCH_OF:
+				var service = writtenTypeArgument(method, span),
+					dispatchId = RpcServiceTyping.typeDispatchId(session, bodyTyper, service, arguments, span, scope);
+				bodyTyper.activeBuilder.attachExprExtra(dispatchId, -1, null, name);
+				return dispatchId;
+			default:
+		}
 		var codecFormat:CodecFormat = switch name {
 			case StdlibNames.JSON_WIRE_ENCODE, StdlibNames.JSON_WIRE_DECODE: JsonWire;
 			case StdlibNames.JSON_ENCODE, StdlibNames.JSON_DECODE: Json;
@@ -244,6 +255,32 @@ class BuiltinFunctionCalls {
 		var blockId = b.emitBlockSince(stmtMark, settledId, b.exprTypeAt(settledId), span);
 		b.attachExprExtra(blockId, -1, null, name);
 		return blockId;
+	}
+
+	/** The one type argument written for the call at `span` of `method`, or null for none. */
+	function writtenTypeArgument(method:AstFunction, span:SourceSpan):Null<CompilerType> {
+		var parameters = BodyTyper.functionTypeParameters(method), written:Map<String, CompilerType> = [];
+		return calls.callArguments.bindTypeArguments(method.name, parameters, written, span)
+			? written.get(parameters[0]) : null;
+	}
+
+	/** `JsonSchema.toJson<T>()`: the constant text the schema helper of `T` returns; `JsonSchema.of<T>()`: the value it reads as. */
+	function typeJsonSchemaId(name:String, method:AstFunction, arguments:AstExprList, span:SourceSpan):TypedExprId {
+		var type = writtenTypeArgument(method, span), shown = compiler.core.QualifiedName.last(name);
+		if (type == null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.CALL_FORM,
+				'JsonSchema.$shown needs the type it describes: write it, JsonSchema.$shown<T>()', span));
+		if (arguments.length != 0)
+			fail(DiagnosticCode.CALL_FORM, 'Function "$name" expects 0 arguments, got ${arguments.length}', span);
+		var b = bodyTyper.activeBuilder,
+			helper = session.representedName(type, known -> WireCodecGenerator.requestSchema(session, known, span),
+				true),
+			id = b.emitCallIds(helper, 0, 0, TString, span);
+		if (name == StdlibNames.JSON_SCHEMA_OF)
+			id = b.emitCall1(StdlibNames.JSON_SCHEMA_PARSE, id,
+				TInstance(NominalKind.Enum, DeclarationId.of(StdlibNames.JSON_VALUE), []), span);
+		b.attachExprExtra(id, -1, null, name);
+		return id;
 	}
 
 	/**
@@ -321,7 +358,9 @@ class BuiltinFunctionCalls {
 
 	public function typeBuiltinCallId(name:String, arguments:AstExprList, span:SourceSpan, scope:Scope,
 			expectedType:Null<CompilerType> = null):TypedExprId {
-		if (name == StdlibNames.JSON_ENCODE || name == StdlibNames.JSON_DECODE || name == StdlibNames.TOML_DECODE) {
+		if (name == StdlibNames.JSON_ENCODE || name == StdlibNames.JSON_DECODE || name == StdlibNames.TOML_DECODE
+			|| name == StdlibNames.JSON_SCHEMA_OF || name == StdlibNames.JSON_SCHEMA_TO_JSON
+			|| name == StdlibNames.SERVICE_DISPATCH_OF) {
 			var method = session.signatureOf(name);
 			if (method != null) {
 				var generatedId = typeWireCallId(name, method, arguments, span, scope, expectedType);

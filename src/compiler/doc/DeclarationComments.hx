@@ -1,0 +1,111 @@
+package compiler.doc;
+
+import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import compiler.doc.Documentation.DocumentationComment;
+import compiler.doc.Documentation.DocumentationTools;
+import compiler.syntax.Ast.AstMetadata;
+import compiler.syntax.Ast.AstProgram;
+
+/** Where a member is written. */
+private typedef MemberPlace = {
+	final span:SourceSpan;
+	final metadata:Null<Array<AstMetadata>>;
+}
+
+/** Where a type is written, and its members by name. */
+private typedef DeclarationPlace = {
+	final span:SourceSpan;
+	final metadata:Null<Array<AstMetadata>>;
+	final members:() -> Map<String, MemberPlace>;
+}
+
+/**
+ * The doc comments of declarations a typer copies into a program (a JSON Schema's descriptions). The AST does not hold comments,
+ * so they are read from the declaring file's text: code made from one must read the file's `FactAspect.Snapshot`.
+ *
+ * They are looked for by name in `written`, the syntax of this build (`SemanticProgram.written`). A declaration of the program
+ * itself can be an earlier build's, which edits of comments leave as it was: in a file whose text is let go of, and at a place
+ * the declaration has left.
+ */
+class DeclarationComments {
+	final places:Map<String, DeclarationPlace> = [];
+	final scanned:haxe.ds.ObjectMap<SourceFile, Array<DocumentationComment>> = new haxe.ds.ObjectMap();
+
+	public function new(written:AstProgram) {
+		for (decl in written.aliases)
+			places.set(decl.name, {span: decl.span, metadata: decl.metadata, members: switch decl.type {
+				case AnonymousType(fields): () -> [for (field in fields) field.name => placeOf(field.span,
+					field.metadata)];
+				default: noMembers;
+			}
+			});
+		for (decl in written.enums)
+			places.set(decl.name, {
+				span: decl.span,
+				metadata: decl.metadata,
+				members: () -> [for (entry in decl.cases) entry.name => placeOf(entry.span, entry.metadata)]
+			});
+		for (decl in written.abstracts)
+			places.set(decl.name, {span: decl.span, metadata: decl.metadata, members: noMembers});
+		for (decl in written.interfaces)
+			places.set(decl.name, {
+				span: decl.span,
+				metadata: null,
+				members: () -> [for (method in decl.methods) method.name => placeOf(method.span, method.metadata)]
+			});
+		for (decl in written.classes)
+			places.set(decl.name, {
+				span: decl.span,
+				metadata: decl.metadata,
+				members: () -> [for (field in decl.fields) field.name => placeOf(field.span, field.metadata)]
+			});
+	}
+
+	static function placeOf(span:SourceSpan, metadata:Null<Array<AstMetadata>>):MemberPlace
+		return {span: span, metadata: metadata};
+
+	static function noMembers():Map<String, MemberPlace>
+		return [];
+
+	/** The doc comment of the type `name`, which the program holds at `span`. */
+	public function ofType(name:String, span:SourceSpan, metadata:Null<Array<AstMetadata>>):Documentation {
+		var place = places.get(name);
+		// A program that loads its modules as they are asked for holds each as it is written now.
+		return place == null ? at(span, metadata) : at(place.span, place.metadata);
+	}
+
+	/** The doc comment of `member` (a field, constructor or method) of the type `owner`, which the program holds at `span`. */
+	public function ofMember(owner:String, member:String, span:SourceSpan,
+			metadata:Null<Array<AstMetadata>>):Documentation {
+		var declaration = places.get(owner),
+			place = declaration == null ? null : declaration.members().get(member);
+		return place == null ? at(span, metadata) : at(place.span, place.metadata);
+	}
+
+	/** The doc comment of the declaration at `span`, written before it or before its first annotation. */
+	function at(span:SourceSpan, metadata:Null<Array<AstMetadata>>):Documentation {
+		var file = span.file.origin, comments = scanned.get(file);
+		if (comments == null)
+			scanned.set(file, comments = DocumentationTools.scan(file));
+		var found = DocumentationTools.forSpan(file, comments, span);
+		if (found.lines.length == 0 && metadata != null && metadata.length > 0
+			&& metadata[0].span.file.origin == file)
+			found = DocumentationTools.forSpan(file, comments, metadata[0].span);
+		return found;
+	}
+
+	/** The prose of `documentation`: its lines without the `@param`, `@return` and other tag lines, trimmed. */
+	public static function prose(documentation:Documentation):String
+		return StringTools.trim([
+			for (line in documentation.lines)
+				if (!isTag(line)) line
+		].join("\n"));
+
+	static function isTag(line:String):Bool {
+		if (line.length < 2 || StringTools.fastCodeAt(line, 0) != "@".code)
+			return false;
+		var code = StringTools.fastCodeAt(line, 1);
+		return code >= "a".code && code <= "z".code;
+	}
+}

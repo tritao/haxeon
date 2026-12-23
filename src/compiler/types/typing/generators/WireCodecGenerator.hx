@@ -81,6 +81,9 @@ class WireCodecGenerator {
 	public static inline final PLAIN_JSON_PREFIX:String = "$plain-json:";
 	public static inline final TOML_PREFIX:String = "$toml:";
 
+	/** The names of the JSON Schema helpers (`JsonSchemaGenerator`), which describe what the plain JSON codec writes. */
+	public static inline final SCHEMA_PREFIX:String = "$json-schema:";
+
 	public static inline final ENCODE_PREFIX:String = "$wire:encode:";
 	public static inline final DECODE_PREFIX:String = "$wire:decode:";
 	public static inline final JSON_ENCODE_PREFIX:String = "$json:encode:";
@@ -105,8 +108,12 @@ class WireCodecGenerator {
 	/** Value-decoder types actually called by a root decoder or another reachable value decoder. */
 	final decodeNeeded:Map<String, CompilerType> = [];
 
-	function new(format:CodecFormat) {
+	/** What an error about a type's schema calls the generator. */
+	final label:String;
+
+	function new(format:CodecFormat, label:String = "MessagePack") {
 		this.format = format;
+		this.label = label;
 	}
 
 	inline function isPlainFormat():Bool
@@ -190,6 +197,24 @@ class WireCodecGenerator {
 				default: readWireShape(session, reads, type, format, new Map());
 			}
 		return type;
+	}
+
+	/**
+	 * Requests the JSON Schema helper of `type` (`JsonSchemaGenerator`) and returns its name. The types with a schema are those
+	 * with a plain JSON codec.
+	 */
+	public static function requestSchema(session:TypingSession, type:CompilerType, span:SourceSpan):String {
+		type = session.helperType(type);
+		var error = abstractWireViolation(session, type, Json);
+		if (error == null && !isRequestType(session, type, Json))
+			error = 'JsonSchema does not support type "$type" in the current wire profile';
+		if (error != null)
+			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, error, span);
+		var key = typeKey(type), added = session.requestHelper(JsonSchemaHelper(key, {type: type, span: span}));
+		var reads = session.declarations.reads;
+		if (added && reads != null && reads.recording)
+			readWireShape(session, reads, type, Json, new Map());
+		return SCHEMA_PREFIX + key;
 	}
 
 	/** Generate wrappers and value codecs requested while typing source bodies. */
@@ -628,14 +653,7 @@ class WireCodecGenerator {
 		};
 		var explicit:Null<AstTypeAlias> = null, inferred:Null<AstTypeAlias> = null;
 		for (alias in session.declarations.wireAliasCandidates([for (field in fields) field.name])) {
-			var source = switch alias.type {
-				case AnonymousType(fields): fields;
-				default: throw new InternalError("Wire alias must be anonymous");
-			};
-			var annotated = Lambda.exists(alias.metadata, meta -> meta.name == "wire" || meta.name == "omitNull")
-				|| Lambda.exists(source,
-				field -> Lambda.exists(field.metadata,
-				meta -> meta.name == "id" || meta.name == "rename" || meta.name == "omitNull"));
+			var annotated = annotatedAlias(alias);
 			if (!annotated && inferred != null)
 				continue;
 			var resolved:CompilerType;
@@ -660,6 +678,18 @@ class WireCodecGenerator {
 				inferred = alias;
 		}
 		return explicit ?? inferred;
+	}
+
+	/** Whether typedef `alias` or one of its fields has a wire annotation. */
+	static function annotatedAlias(alias:AstTypeAlias):Bool {
+		var source = switch alias.type {
+			case AnonymousType(fields): fields;
+			default: throw new InternalError("Wire alias must be anonymous");
+		};
+		return Lambda.exists(alias.metadata, meta -> meta.name == "wire" || meta.name == "omitNull")
+			|| Lambda.exists(source,
+			field -> Lambda.exists(field.metadata,
+			meta -> meta.name == "id" || isRename(meta) || meta.name == "omitNull"));
 	}
 
 	function anonymousWireFields(session:TypingSession, type:CompilerType, span:SourceSpan):Array<WireField> {
@@ -761,7 +791,7 @@ class WireCodecGenerator {
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, abstractError, span);
 		if (!isRequestType(session, type, format))
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-				'MessagePack does not support type "$type" in the current wire profile', span);
+				'$label does not support type "$type" in the current wire profile', span);
 		var key = typeKey(type);
 		if (reachable.exists(key))
 			return;
@@ -775,7 +805,7 @@ class WireCodecGenerator {
 				default: "record";
 			};
 			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-				'MessagePack $schemaKind schema cannot be recursive (${path.concat([key]).join(" -> ")})', span);
+				'$label $schemaKind schema cannot be recursive (${path.concat([key]).join(" -> ")})', span);
 		}
 		visiting.set(key, true);
 		path.push(key);
@@ -961,22 +991,28 @@ class WireCodecGenerator {
 		return id;
 	}
 
+	/** `@:rename("name")`, or `@:name("name")`: the name a member has outside the program. */
+	static function isRename(annotation:AstMetadata):Bool
+		return annotation.name == "rename" || annotation.name == "name";
+
 	public static function memberRename(metadata:Array<AstMetadata>, name:String, span:SourceSpan):Null<String> {
 		var renamed:Null<String> = null;
 		for (annotation in metadata) {
-			if (annotation.name != "rename")
+			if (!isRename(annotation))
 				continue;
 			if (renamed != null)
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-					'Wire member "$name" cannot declare @:rename more than once', annotation.span);
+					'Wire member "$name" cannot declare @:${annotation.name} more than once', annotation.span);
 			if (annotation.arguments.length != 1)
-				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:rename requires exactly one string argument',
+				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'@:${annotation.name} requires exactly one string argument',
 					annotation.span);
 			switch annotation.arguments[0] {
 				case compiler.syntax.Ast.AstExpression.StringLiteral(value, _):
 					renamed = value;
 				default:
-					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, '@:rename requires a string literal argument',
+					BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						'@:${annotation.name} requires a string literal argument',
 						annotation.span);
 			}
 		}

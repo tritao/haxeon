@@ -75,6 +75,7 @@ class ModuleFunctionEdges {
 		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX,
 		compiler.types.typing.generators.WireCodecGenerator.PLAIN_JSON_PREFIX,
 		compiler.types.typing.generators.WireCodecGenerator.TOML_PREFIX,
+		compiler.types.typing.generators.WireCodecGenerator.SCHEMA_PREFIX,
 		compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX
 	];
 

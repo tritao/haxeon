@@ -304,6 +304,7 @@ jit-phi-coalescing
 jit-stack-trace
 json-array-is-of-type
 json-decoded-object-array
+json-schema
 json-typed-object-array
 json-utf8-parser
 jump-threading
@@ -500,6 +501,7 @@ scalar-closure-identity
 scalar-closure-nested-callback
 sccp-constant-propagation
 scoped-cleanup
+service-dispatch
 sha256
 short-circuit
 single-argument-lambda
