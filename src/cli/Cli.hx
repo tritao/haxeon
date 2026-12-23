@@ -89,6 +89,7 @@ class Cli {
 						.concat([rule]).concat(filterPaths)));
 				case "build": CliBuildCommands.build(arguments, Build);
 				case "check": CliBuildCommands.build(arguments, Check);
+				case "doc" if (CliWorkspaceDoc.requested(arguments)): CliWorkspaceDoc.run(arguments);
 				case "doc": CliBuildCommands.build(arguments, Doc);
 				case "test": CliBuildCommands.build(arguments, Test);
 				case "clean": CliProjectCommands.clean(arguments);

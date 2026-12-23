@@ -139,15 +139,7 @@ class CliDocAndFormatCommands {
 	 */
 	public static function check(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
 			describe:Bool = false):Int {
-		var name = describe ? "doc" : "check";
-		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
-			|| options.patchable || options.strictLive || options.gcConcurrentMark || options.wasmMemoryStats
-			|| options.wasmGcAllocationCount || options.profile || options.compilerProfilePort != null || options.quiet
-			|| (options.output != null && !describe) || options.device != null
-			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
-			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, -W, --warnings-as-errors, --jobs, --timings, -v, --color'
-				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
-				+ '. See \'haxeon $name --help\'.');
+		requireCheckOptions(options, describe ? "doc" : "check", describe);
 		var api:Null<build.LoweringContext.ApiDescription> = !describe ? null : {
 			output: options.output != null ? Cli.resolvePath(options.output, Cli.invokedFrom) : Path.join([
 				options.standardLibrary
@@ -156,9 +148,7 @@ class CliDocAndFormatCommands {
 			]),
 			standardLibrary: options.standardLibrary
 		};
-		var home = Cli.haxeonHome(),
-			webHost = target.isWasm() && project.manifest.app != null ? AppRunner.webHost(project, home) : null;
-		NativeTargetSupport.validate(project, target, webHost != null);
+		var webHost = webHostOf(project, target);
 		var started = CliBuildCommands.announceBuild(options, project,
 			target.isWasm() ? target.toString() : (target.isAndroid() ? "android" : "host"),
 			options.buildMode, true),
@@ -168,12 +158,32 @@ class CliDocAndFormatCommands {
 		return status;
 	}
 
+	/** Refuses the build options that `haxeon check`, or `haxeon doc` with `describe`, has no use for. */
+	public static function requireCheckOptions(options:BuildOptions, name:String, describe:Bool):Void {
+		if (options.plan || options.explain || options.compilerOnly || options.watch || options.restart
+			|| options.patchable || options.strictLive || options.gcConcurrentMark || options.wasmMemoryStats
+			|| options.wasmGcAllocationCount || options.profile || options.compilerProfilePort != null || options.quiet
+			|| (options.output != null && !describe) || options.device != null
+			|| options.gradleInputs != null || options.runtimeArguments.length > 0)
+			throw new UsageError('haxeon $name takes only --project, --target, --build-mode, --define, -W, --warnings-as-errors, --jobs, --timings, -v, --color'
+				+ (describe ? ', --diagnostic-format and --output' : ' and --diagnostic-format')
+				+ '. See \'haxeon $name --help\'.');
+	}
+
+	/** The web host a check of `project` for `target` compiles against, or null; an unsupported native target is an error. */
+	public static function webHostOf(project:ResolvedProject, target:Target):Null<String> {
+		var webHost = target.isWasm() && project.manifest.app != null ? AppRunner.webHost(project,
+			Cli.haxeonHome()) : null;
+		NativeTargetSupport.validate(project, target, webHost != null);
+		return webHost;
+	}
+
 	/**
 	 * Builds `project` as `haxeon check` does, or `haxeon doc` with `api`, or, with `lint`, as the check does up to its compile,
 	 * which lints in the check's session instead (`lintInCheckServer`): the same compile request either way, so both reach the
 	 * same compile server and session.
 	 */
-	static function checkBuild(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
+	public static function checkBuild(options:BuildOptions, project:ResolvedProject, target:Target, resolutionMs:Float,
 			api:Null<build.LoweringContext.ApiDescription>,
 			lint:Null<build.execution.CompilerClient.ServedLint>,
 			?webHost:String):Int {

@@ -241,6 +241,12 @@ typedef AnalysisResult = {
 
 	/** For an analysis on a compiler started from a build cache: how many stored modules were restored, of how many. */
 	@:optional final storedModulesRestored:Null<String>;
+
+	/**
+	 * The modules every program of this compiler has, whatever its roots: those typing can call although no source names them, and
+	 * the shared helpers'. With these and its roots' dependencies, a program a wider analysis typed is known (`Compiler.programOf`).
+	 */
+	@:optional final impliedModules:Array<String>;
 }
 
 /** What an analysis (`Compiler.analyze`) is for. A field left out takes the default an editor's analysis has. */
@@ -631,6 +637,10 @@ class Compiler {
 	public function readModule(name:String):Null<ModuleState>
 		return modules.exists(name) ? modules.get(name) : sourceLoader.copy().load(name, []);
 
+	/** Every source root that holds the module `name`, whichever the build read it from (`ModuleSourceLoader.holding`). */
+	public function rootsHolding(name:String):Array<compiler.modules.ModuleSourceLoader.HeldModule>
+		return sourceLoader.holding(name);
+
 	/** Loads a stdlib module a host calls into, as the stdlib it is, and compiles it with every entry. */
 	public function addHostModule(name:String):Void {
 		sourceLoader.load(name, modules);
@@ -844,6 +854,28 @@ class Compiler {
 		sessionUsed = true;
 		refreshInputs();
 		return new AnalysisTransaction(this, entryModule, token, request ?? {}).run();
+	}
+
+	/**
+	 * The modules an analysis from `roots` alone would have, of those the last analysis reached, sorted. `implied` is that
+	 * analysis' `AnalysisResult.impliedModules`.
+	 */
+	public function programOf(roots:Array<String>, implied:Array<String>):Array<String> {
+		var pending = roots.concat(implied).concat(rootModules), seen:Map<String, Bool> = [], names:Array<String> = [];
+		while (pending.length > 0) {
+			var name = pending.pop();
+			if (name == null || seen.exists(name))
+				continue;
+			seen.set(name, true);
+			var state = modules.get(name);
+			if (state == null)
+				continue;
+			names.push(name);
+			for (dependency in state.dependencies)
+				pending.push(dependency);
+		}
+		names.sort(Reflect.compare);
+		return names;
 	}
 
 	public function dependentModules(module:String):Array<String> {

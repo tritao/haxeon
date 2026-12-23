@@ -160,6 +160,13 @@ class FfiRegistry {
 		}
 	}
 
+	/** The files, as their modules see them, of the Haxe modules the interface `name` is projected into; none when it is not registered. */
+	public function projectedFiles(name:String):Array<String>
+		return [
+			for (projection in projectionCache.get(name) ?? [])
+				if (projection.source.length > 0) projection.path + ".hx"
+		];
+
 	/** Validated ABI interfaces in deterministic interface-name order. */
 	public function interfaces():Array<HxiInterface> {
 		var names = [for (name in interfaceModels.keys()) name];

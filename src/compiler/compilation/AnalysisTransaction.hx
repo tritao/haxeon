@@ -10,6 +10,7 @@ import compiler.core.Maps;
 import compiler.core.PeakProbe;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
+import compiler.modules.SharedHelperModule;
 import compiler.query.WideDigest;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleScope;
@@ -190,7 +191,8 @@ class AnalysisTransaction {
 				moduleNamespaceUses: namespaceUses,
 				checkedBodies: [for (body in frontend.checkedBodies) body.typed],
 				frontendTypedFunctions: context.frontendTypedFunctions,
-				storedModulesRestored: candidate.storedModules.restoredReport()
+				storedModulesRestored: candidate.storedModules.restoredReport(),
+				impliedModules: context.runtimeModules.concat([SharedHelperModule.NAME])
 			};
 		} catch (error:haxe.Exception) {
 			// What the analysis wrote to the session's database and no commit took is undone at once, so the compiler's state reads

@@ -194,6 +194,25 @@ haxeon doc --output docs/ui-api.json
 haxeon doc --standard-library --output std-api.json
 ```
 
+`haxeon doc --output-dir DIR` describes many packages at once, each into `DIR/<package>.json`: the file `haxeon doc --output`
+writes for that package, byte for byte. One compiler process types what the packages share once, which takes a fraction of the
+time of a `haxeon doc` for each. The packages are those of
+
+- `--workspace PATH`, or the `*.workspace.toml` file in the current directory when no other option names packages: the
+  packages of its `[dependencies]` and `[[projects]]`, and every local package they depend on. A program (a manifest with an
+  `entry`) and a project of tests are left out, unless something depends on them;
+- `--from-project PATH`, repeatable: every local package the project depends on, and the project itself unless it is a program;
+- `--project PATH`, repeatable: exactly these packages.
+
+A `/` in a package's name becomes `-` in the file's. A package that does not type is reported as `haxeon doc` reports it, the
+others are still described, and the command fails.
+
+```sh
+haxeon doc --workspace materia.workspace.toml --output-dir docs/api
+haxeon doc --from-project app/haxeon.toml --output-dir docs/api
+haxeon doc --project kits/ui --project kits/scene --output-dir docs/api
+```
+
 ## run
 
 `haxeon run` runs the app executable, or a console project's module on the VM, and `--watch` runs the module it rebuilds

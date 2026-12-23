@@ -122,6 +122,26 @@ class CliBuildCommands {
 	}
 
 	/**
+	 * The project of the manifest at `manifestPath`, or `program`'s, as `options` build it: with their inlining, Haxe
+	 * compatibility and build directory.
+	 */
+	public static function resolveProject(options:BuildOptions, manifestPath:String, target:Null<Target>,
+			requireNativeInputs:Bool, ?program:ProgramProject):ResolvedProject {
+		var resolved = program != null ? ProjectDiscovery.resolve(manifestPath, target, false, program.manifest,
+			requireNativeInputs) : Cli.discoverProject(manifestPath, target, requireNativeInputs);
+		// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
+		if (options.noInline || options.debugPort != null)
+			resolved = ProjectDiscovery.resolve(manifestPath, target, false, resolved.manifest.withInlining(false),
+				requireNativeInputs);
+		if (options.compatHaxe != null)
+			resolved = ProjectDiscovery.resolve(manifestPath, target, false,
+				resolved.manifest.withCompatHaxe(options.compatHaxe), requireNativeInputs);
+		if (options.buildDirectory != null)
+			resolved = resolved.withBuildDirectory(options.buildDirectory);
+		return resolved;
+	}
+
+	/**
 	 * Builds the project the options name, or `program`, a project made in memory (a script's, a Haxe command line's), which is
 	 * resolved in its cache directory and whose module is copied to its `publishTo` once built.
 	 */
@@ -137,20 +157,8 @@ class CliBuildCommands {
 			requireNativeInputs = command != Check && command != Doc && !options.compilerOnly;
 		// A checkout whose compiler built ahead of time is stale says so once, unless the build prints no progress.
 		AotCompiler.announceStale = !options.quiet && !options.plan && options.verbosity.atLeast(Verbosity.Minimal);
-		function resolveProject():ResolvedProject {
-			var currentProgram = program;
-			var resolved = currentProgram != null ? ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-				currentProgram.manifest, requireNativeInputs) : Cli.discoverProject(projectConfigPath,
-				requestedTarget, requireNativeInputs);
-			// A build a debugger attaches to keeps every function, so each can take a breakpoint and be stepped into.
-			if (options.noInline || options.debugPort != null)
-				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withInlining(false), requireNativeInputs);
-			if (options.compatHaxe != null)
-				resolved = ProjectDiscovery.resolve(projectConfigPath, requestedTarget, false,
-					resolved.manifest.withCompatHaxe(options.compatHaxe), requireNativeInputs);
-			if (options.buildDirectory != null)
-				resolved = resolved.withBuildDirectory(options.buildDirectory);
+		function resolveCommandProject():ResolvedProject {
+			var resolved = resolveProject(options, projectConfigPath, requestedTarget, requireNativeInputs, program);
 			// A tests project that names no entry runs the functions its sources mark @:test, from an entry written for them.
 			if (command == Test && resolved.manifest.entry == null) {
 				var testTarget = requestedTarget ?? Target.parse(resolved.manifest.target);
@@ -164,7 +172,7 @@ class CliBuildCommands {
 			return resolved;
 		}
 		var resolveStarted = Sys.time() * 1000.0,
-			project = resolveProject(),
+			project = resolveCommandProject(),
 			resolutionMs = Sys.time() * 1000.0 - resolveStarted,
 			target = options.target == null ? project.manifest.target : options.target,
 			targetInfo = requestedTarget == null ? Target.parse(target) : requestedTarget;
@@ -494,7 +502,7 @@ class CliBuildCommands {
 							var lock = lockfileStamp(projectConfigPath);
 							if (change.structural || lock != cachedLock) {
 								cachedLock = null; // resolve again next time if this throws
-								cachedProject = resolveProject();
+								cachedProject = resolveCommandProject();
 								cachedLock = lock;
 							}
 							var candidate = cachedProject;

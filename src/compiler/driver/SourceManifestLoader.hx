@@ -75,7 +75,36 @@ class SourcePlaces {
 		return files.get(path);
 }
 
+/** Places the files of one manifest by its source roots, which it resolves once (`SourceManifestLoader.load`). */
+class SourcePlacer {
+	final roots:Array<ResolvedRoot>;
+	final packageRoots:Array<ResolvedRoot>;
+	final dependencies:Array<ResolvedRoot>;
+
+	public function new(roots:Array<String>, ?packageRoots:Array<PackageSourceRoot>,
+			?dependencyRoots:Array<String>) {
+		var scoped = packageRoots ?? [];
+		this.roots = SourceManifestLoader.resolve(roots);
+		this.packageRoots = SourceManifestLoader.resolve([for (root in scoped) root.path],
+			[for (root in scoped) root.packageName]);
+		dependencies = SourceManifestLoader.resolve(dependencyRoots ?? []);
+	}
+
+	/** Where the file at `path`, holding `source`, goes. */
+	public function place(path:String, source:String):SourcePlace {
+		var physical = SourceManifestLoader.canonicalPath(path),
+			located = SourceManifestLoader.locate(path, physical, roots, packageRoots, source);
+		return {
+			module: ModulePath.fromFile(located),
+			path: located,
+			physical: physical,
+			packageCode: SourceManifestLoader.dependencyCode(physical, roots, packageRoots, dependencies)
+		};
+	}
+}
+
 /** Loads a deterministic explicit source manifest into a compiler instance. */
+@:allow(compiler.driver.SourcePlacer)
 class SourceManifestLoader {
 	/**
 	 * `dependencyRoots`: the roots whose files are a dependency's, package code (`ModuleState.packageCode`). `places`, a session's,
@@ -85,10 +114,7 @@ class SourceManifestLoader {
 			?packageRoots:Array<PackageSourceRoot>,
 			?readSource:String->Null<String>, ?dependencyRoots:Array<String>, ?places:SourcePlaces):Void {
 		var ordered = paths.copy(),
-			resolvedPackages = resolve(packageRoots == null ? [] : [for (root in packageRoots) root.path],
-				packageRoots == null ? [] : [for (root in packageRoots) root.packageName]),
-			resolvedRoots = resolve(roots),
-			dependencies = resolve(dependencyRoots == null ? [] : dependencyRoots),
+			placer = new SourcePlacer(roots, packageRoots, dependencyRoots),
 			current = "";
 		ordered.sort(Reflect.compare);
 		var placed:Map<String, Bool> = [];
@@ -102,14 +128,7 @@ class SourceManifestLoader {
 				placed.set(path, true);
 				var place = places == null ? null : places.get(path);
 				if (place == null) {
-					var physical = canonicalPath(path),
-						located = locate(path, physical, resolvedRoots, resolvedPackages, source);
-					place = {
-						module: ModulePath.fromFile(located),
-						path: located,
-						physical: physical,
-						packageCode: dependencyCode(physical, resolvedRoots, resolvedPackages, dependencies)
-					};
+					place = placer.place(path, source);
 					if (places != null)
 						places.add(path, place);
 				}

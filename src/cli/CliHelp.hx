@@ -178,16 +178,23 @@ class CliHelp {
 					summary: "Describe the project's public API as JSON",
 					details: [
 						"Usage: haxeon doc [options]",
+						"       haxeon doc --output-dir DIR [--workspace PATH] [--from-project PATH] [--project PATH] [options]",
 						"",
 						"Types the project as haxeon check does and writes its API: each public type, member and module-level",
 						"function and variable, with its doc comment. A package's API is its own modules, except those of a",
 						"package named internal; a library needs no entry. The JSON format is versioned.",
+						"With --output-dir it describes many packages from one compiler process, each as DIR/<package>.json.",
 						""
 					].concat(BUILD_OPTIONS.filter(line -> line.indexOf("--output") < 0
 						&& line.indexOf("--self-hosted") < 0))
 						.concat([
 							"  --output PATH                Write the description to PATH (default: build/api.json)",
-							"  --standard-library           Describe the standard library, each of its modules, instead of a project"
+							"  --standard-library           Describe the standard library, each of its modules, instead of a project",
+							"  --output-dir DIR             Describe many packages, each into DIR/<package>.json: those of the options below,",
+							"                               or of the *.workspace.toml in the current directory",
+							"  --workspace PATH             The workspace's packages and the local packages they depend on (not programs or tests)",
+							"  --from-project PATH          The local packages a project depends on, and the project unless it is a program; repeatable",
+							"  --project PATH               With --output-dir, a package to describe; repeatable"
 						])
 				},
 				{

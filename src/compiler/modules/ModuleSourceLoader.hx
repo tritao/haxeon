@@ -7,21 +7,32 @@ import compiler.core.Source.SourceFile;
 import compiler.core.UsageError;
 import sys.FileSystem;
 
+/** A root of a loader (`ModuleSourceLoader.roots`). */
+private typedef SourceRoot = {
+	path:String,
+	keyPath:String,
+	packagePrefix:Null<String>,
+	prefixNames:Array<String>,
+	isStandardLibrary:Bool,
+	packageCode:Bool,
+	excludedSubdir:Null<String>
+}
+
+/** A root that holds a module (`ModuleSourceLoader.holding`): the root's full path, the package it is scoped to, if any, and the module's file. */
+typedef HeldModule = {
+	final root:String;
+	final packageName:Null<String>;
+	final path:String;
+	final standard:Bool;
+}
+
 /** Lazily materializes source modules from configured filesystem roots. */
 class ModuleSourceLoader {
 	/**
 	 * Each root, and whether its modules are package code (`ModuleState.packageCode`): the standard library's or a dependency's.
 	 * `prefixNames` are the names of `packagePrefix`.
 	 */
-	final roots:Array<{
-		path:String,
-		keyPath:String,
-		packagePrefix:Null<String>,
-		prefixNames:Array<String>,
-		isStandardLibrary:Bool,
-		packageCode:Bool,
-		excludedSubdir:Null<String>
-	}> = [];
+	final roots:Array<SourceRoot> = [];
 	// Names no root holds a module for. Import resolution asks for the same missing names (a declaration path, then each
 	// parent) many times, each a file probe in every root. A copy starts empty, so each compile request probes again.
 	final missing:Map<String, Bool> = [];
@@ -113,24 +124,10 @@ class ModuleSourceLoader {
 				if (root.isStandardLibrary)
 					continue;
 			}
-			var path:Null<String> = null, stripped = false;
-			if (root.packagePrefix == null)
-				path = modulePath(root.path, segments, 0, root.excludedSubdir);
-			else if (inPackage(segments, root.prefixNames)) {
-				path = modulePath(root.path, segments, 0, root.excludedSubdir);
-				if (path == null) {
-					path = modulePath(root.path, segments, root.prefixNames.length, root.excludedSubdir);
-					stripped = path != null;
-				}
-			}
-			if (path == null)
+			var held = heldBy(root, segments, name);
+			if (held == null)
 				continue;
-			var text = FileVersion.readSource(path);
-			// A file is the module its package declaration names: under a package-scoped root, "Runner.hx" declaring
-			// `package app` is app.Runner, not a root-package Runner that a plain root would also reach; and one declaring no
-			// package is Runner alone (`ModulePath.inPackageRoot`), not app.Runner as well.
-			if (declaresOther(text, packageOf(name)) || stripped && !scopedAs(text, segments, root.prefixNames, name))
-				continue;
+			var path = held.path, text = held.text;
 			// The standard library overrides Haxe's std by design, so a second copy beside it is not a second root.
 			if (found != null && !Paths.equals(found.path, path) && !found.standard && !root.isStandardLibrary)
 				throw new InternalError('Module "$name" is in two source roots: ${found.path} and $path');
@@ -145,6 +142,47 @@ class ModuleSourceLoader {
 		state.packageCode = found.packageCode;
 		modules.set(name, state);
 		return state;
+	}
+
+	/** The file `root` holds the module `name`, of names `segments`, in, or null. */
+	function heldBy(root:SourceRoot, segments:Array<String>, name:String):Null<{path:String, text:String}> {
+		var path:Null<String> = null, stripped = false;
+		if (root.packagePrefix == null)
+			path = modulePath(root.path, segments, 0, root.excludedSubdir);
+		else if (inPackage(segments, root.prefixNames)) {
+			path = modulePath(root.path, segments, 0, root.excludedSubdir);
+			if (path == null) {
+				path = modulePath(root.path, segments, root.prefixNames.length, root.excludedSubdir);
+				stripped = path != null;
+			}
+		}
+		if (path == null)
+			return null;
+		var text = FileVersion.readSource(path);
+		// A file is the module its package declaration names: under a package-scoped root, "Runner.hx" declaring
+		// `package app` is app.Runner, not a root-package Runner that a plain root would also reach; and one declaring no
+		// package is Runner alone (`ModulePath.inPackageRoot`), not app.Runner as well.
+		return declaresOther(text, packageOf(name)) || stripped && !scopedAs(text, segments, root.prefixNames, name)
+			? null : {path: path, text: text};
+	}
+
+	/**
+	 * Every root that holds the module `name`, with its file: `load` takes one of them, or finds the name ambiguous. For a compiler
+	 * with the roots of several programs, which asks what each program's own roots give it (`Compiler.rootsHolding`).
+	 */
+	public function holding(name:String):Array<HeldModule> {
+		var segments = name.split("."), result:Array<HeldModule> = [];
+		for (root in roots) {
+			var held = heldBy(root, segments, name);
+			if (held != null)
+				result.push({
+					root: root.path,
+					packageName: root.packagePrefix,
+					path: held.path,
+					standard: root.isStandardLibrary
+				});
+		}
+		return result;
 	}
 
 	/** Uses a private loader so diagnostic searches cannot populate the build’s lookup caches. */

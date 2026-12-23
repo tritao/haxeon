@@ -699,6 +699,17 @@ class CompilerClient {
 			() -> interpret(sources.compilerSource, arguments, sources.home)), session, false, profilePort);
 
 	/**
+	 * Runs the requests `path` lists in one compiler process that then ends, never a compile server
+	 * (`CompilerBatch.SHARED`), and returns its status.
+	 */
+	public static function sharedBatch(command:String, sources:build.AotCompiler.SourcesDigest, path:String,
+			buildRoot:String):Int {
+		var arguments = [compiler.driver.CompilerBatch.SHARED, path];
+		return runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
+			() -> interpret(sources.compilerSource, arguments, sources.home));
+	}
+
+	/**
 	 * Lints as `lint` asks in the session the project's compile server keeps for the check `arguments` describes
 	 * (`CompilerServerProtocol.Lint`), starting the server as a check does when none runs. The findings are printed as they
 	 * come, and the status is the lint's; when no server serves it (`ServedLint.served`), nothing is printed but why, and the

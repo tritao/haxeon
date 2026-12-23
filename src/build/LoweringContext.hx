@@ -14,6 +14,12 @@ typedef ApiDescription = {
 
 	/** Whether the standard library is described, each of its modules, instead of the root package (`--standard-library`). */
 	final standardLibrary:Bool;
+
+	/**
+	 * Takes the compile's arguments in place of running it, for one compiler to describe many projects (`haxeon doc --workspace`);
+	 * null runs it.
+	 */
+	final ?collect:(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>) -> Void;
 }
 
 /** What a lowering is given beside its environment, each left out for its default (`LoweringContext`). */

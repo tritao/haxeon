@@ -48,6 +48,9 @@ class ApiModelBuilder {
 	/** The packages sources belong to. */
 	final packages:SourcePackages;
 
+	/** Where a source is that the program read from another file of the same text, by that file (`build`). */
+	final relocated:Map<String, String>;
+
 	/** The directory the standard library's directory is in, the SDK's (or the checkout's), or null when not known. */
 	final standardLibraryHome:Null<String>;
 
@@ -55,17 +58,20 @@ class ApiModelBuilder {
 	 * The model of `semantic`, whose `described` modules are the API. A source of the standard library is given relative to the
 	 * directory `standardLibrary` is in (`stdlib/StringTools.hx`, `lib/portable/portable/toml/TomlParser.hx`), so a reader finds it in
 	 * the SDK or the repository. A source in one of `packages` is given relative to that package's root; any other relative to
-	 * the source root of `roots` that holds it.
+	 * the source root of `roots` that holds it. `relocated` names the file a source is given for in place of the one read, for a
+	 * program that shares its sources with others (`compiler.driver.SharedChecks`), and `within` the modules of that program, when
+	 * `semantic` has more; null for all of them.
 	 */
 	public static function build(semantic:SemanticProgram, modules:Map<String, ModuleState>, roots:Array<String>,
 			described:Array<String>, ?packages:SourcePackages, ?standardLibrary:String,
-			onlyDescribed:Bool = false):ApiModel
-		return new ApiModelBuilder(semantic, modules, roots, packages ?? new SourcePackages([]),
-			standardLibrary).model(described, onlyDescribed);
+			onlyDescribed:Bool = false, ?relocated:Map<String, String>, ?within:Map<String, Bool>):ApiModel
+		return new ApiModelBuilder(semantic, modules, roots, packages ?? new SourcePackages([]), standardLibrary,
+			relocated).model(described, onlyDescribed ? [for (name in described) name => true] : within);
 
 	function new(semantic:SemanticProgram, states:Map<String, ModuleState>, roots:Array<String>,
-			packages:SourcePackages, standardLibrary:Null<String>) {
+			packages:SourcePackages, standardLibrary:Null<String>, ?relocated:Map<String, String>) {
 		this.semantic = semantic;
+		this.relocated = relocated ?? [];
 		standardLibraryHome = standardLibrary == null ? null
 			: Path.addTrailingSlash(Path.directory(Path.removeTrailingSlashes(SourcePackages.absolute(standardLibrary))));
 		for (state in states)
@@ -75,11 +81,10 @@ class ApiModelBuilder {
 		this.packages = packages;
 	}
 
-	function model(described:Array<String>, onlyDescribed:Bool = false):ApiModel {
+	function model(described:Array<String>, filter:Null<Map<String, Bool>>):ApiModel {
 		var types:Array<ApiDeclaration> = [],
 			program = semantic.program,
-			modules = new Map<String, ApiModule>(),
-			filter:Null<Map<String, Bool>> = onlyDescribed ? [for (name in described) name => true] : null;
+			modules = new Map<String, ApiModule>();
 		function keep(span:SourceSpan):Bool {
 			var allowed = filter;
 			return allowed == null || allowed.exists(moduleName(span));
@@ -770,10 +775,12 @@ class ApiModelBuilder {
 	 * standard library's belongs to none, relative to `standardLibraryHome`.
 	 */
 	function locate(file:SourceFile, module:String):{name:Null<String>, file:String} {
-		var path = SourcePackages.absolute(file.physicalPath), home = standardLibraryHome;
+		var physical = relocated.get(file.physicalPath) ?? file.physicalPath,
+			path = SourcePackages.absolute(physical),
+			home = standardLibraryHome;
 		if (file.isStandardLibrarySource && home != null && StringTools.startsWith(path, home))
 			return {name: null, file: path.substr(home.length)};
-		var found = packages.locate(file.physicalPath);
+		var found = packages.locate(physical);
 		return found != null ? {name: found.name, file: found.file} : {
 			name: null,
 			file: relativeFile(path, module)

@@ -269,6 +269,11 @@ class CompilerProvider {
 				running.liveCompiled = true;
 			Directories.ensure(haxe.io.Path.directory(sourceManifest));
 			File.saveContent(sourceManifest, sourcePaths.join("\n") + "\n");
+			var api = context.api, collect = api == null ? null : api.collect;
+			if (collect != null) {
+				collect(command, compilerDigest, reported);
+				return 0;
+			}
 			// The bootstrap compiler runs without a worker, so it has no session to lint in.
 			var activeLint = lint;
 			if (activeLint != null)

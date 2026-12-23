@@ -28,6 +28,8 @@ class CompilerMain {
 		ProcessMemory.oneShotCompile();
 		if (arguments.length == 2 && arguments[0] == BATCH)
 			return batch(arguments[1]);
+		if (arguments.length == 2 && arguments[0] == CompilerBatch.SHARED)
+			return sharedBatch(arguments[1]);
 		return compile(arguments, Sys.println, text -> {
 			Sys.stdout().flush();
 			Sys.stderr().writeString(text);
@@ -35,18 +37,13 @@ class CompilerMain {
 	}
 
 	static function batch(path:String):Int {
-		var lines = File.getContent(path).split("\n"), next = 0, failed = false;
-		// The file ends with a line break, after which `split` gives one empty string.
-		while (next + 1 < lines.length) {
-			var log = lines[next], count = Std.parseInt(lines[next + 1]);
-			if (count == null || next + 2 + count > lines.length)
-				throw new UsageError('$path: a request without its count of arguments, or with fewer arguments than its count');
+		var failed = false;
+		for (request in CompilerBatch.parse(path, File.getContent(path))) {
 			// A log takes both outputs in the order they came; without one, each goes where a compile of its own would print it.
-			var arguments = lines.slice(next + 2, next + 2 + count),
+			var log = request.log,
 				output = new StringBuf(),
-				errors = log == "" ? new StringBuf() : output;
-			next += 2 + count;
-			var status = compile(arguments, line -> output.add(line + "\n"), text -> errors.add(text));
+				errors = log == "" ? new StringBuf() : output,
+				status = compile(request.arguments, line -> output.add(line + "\n"), text -> errors.add(text));
 			if (log != "")
 				File.saveContent(log, output.toString());
 			else {
@@ -57,6 +54,33 @@ class CompilerMain {
 			}
 			ProcessMemory.betweenRequests();
 		}
+		return failed ? 1 : 0;
+	}
+
+	static function sharedBatch(path:String):Int {
+		var requests = CompilerBatch.parse(path, File.getContent(path)),
+			parsed:Array<Null<CompilerRequest>> = [
+				for (request in requests)
+					try CompilerArguments.parse(request.arguments) catch (_:UsageError) null
+			],
+			detailed = false;
+		for (request in parsed)
+			detailed = detailed || request != null && request.verbosity.atLeast(Verbosity.Detailed);
+		var shared = new SharedChecks(parsed, text -> if (detailed) Sys.println(text)),
+			statuses = [for (_ in requests) 0],
+			failed = false;
+		for (index in shared.order()) {
+			var output = new StringBuf();
+			if (!shared.answer(index, text -> output.add(text + "\n"))) {
+				if (detailed)
+					Sys.println('describing ${parsed[index]?.apiJsonOutput ?? requests[index].log} with a compiler of its own');
+				statuses[index] = compile(requests[index].arguments, line -> output.add(line + "\n"),
+					text -> output.add(text));
+				failed = failed || statuses[index] != 0;
+			}
+			File.saveContent(requests[index].log, output.toString());
+		}
+		File.saveContent(path + ".status", statuses.join("\n") + "\n");
 		return failed ? 1 : 0;
 	}
 

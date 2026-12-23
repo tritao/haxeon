@@ -490,18 +490,8 @@ class CompilerDriver {
 		compiler.reportWarnings(result.moduleNames, warnings -> warned(printer.warnings(warnings)));
 		progressReport("checked " + Std.string(result.moduleNames.length) + " modules");
 		if (describes) {
-			var semantic = compiler.state.semanticProgram;
-			if (semantic == null)
-				throw new InternalError("An analysis keeps its semantic program");
-			var sourceRoots = request.roots.copy();
-			for (root in request.packageRoots)
-				sourceRoots.push(root.path);
-			var model = ApiModelBuilder.build(semantic, compiler.modules, sourceRoots, roots,
-				new compiler.SourcePackages(request.options.sourcePackages), request.stdlib);
-			if (apiJsonOutput != null) {
-				sys.FileSystem.createDirectory(Path.directory(absolutePath(apiJsonOutput)));
-				File.saveContent(apiJsonOutput, ApiJsonWriter.emit(model));
-			}
+			var model = describeAnalysis(request, compiler, roots);
+			writeApiModel(request, model);
 			if (request.options.requireDocumentation) {
 				var missing = DocumentationCoverage.missing(model);
 				if (missing.length > 0)
@@ -509,6 +499,31 @@ class CompilerDriver {
 			}
 		}
 		return result;
+	}
+
+	/**
+	 * The API model of `roots`, the modules `request` describes, from the analysis `compiler` last made; for `relocated` and
+	 * `within`, see `ApiModelBuilder.build`.
+	 */
+	public static function describeAnalysis(request:CompilerRequest, compiler:compiler.Compiler, roots:Array<String>,
+			?relocated:Map<String, String>, ?within:Map<String, Bool>):compiler.doc.ApiModel {
+		var semantic = compiler.state.semanticProgram;
+		if (semantic == null)
+			throw new InternalError("An analysis keeps its semantic program");
+		var sourceRoots = request.roots.copy();
+		for (root in request.packageRoots)
+			sourceRoots.push(root.path);
+		return ApiModelBuilder.build(semantic, compiler.modules, sourceRoots, roots,
+			new compiler.SourcePackages(request.options.sourcePackages), request.stdlib, false, relocated, within);
+	}
+
+	/** Writes `model` where `request` asks for it (`--api-json`), if it does. */
+	public static function writeApiModel(request:CompilerRequest, model:compiler.doc.ApiModel):Void {
+		var path = request.apiJsonOutput;
+		if (path == null)
+			return;
+		sys.FileSystem.createDirectory(Path.directory(absolutePath(path)));
+		File.saveContent(path, ApiJsonWriter.emit(model));
 	}
 
 	/**
@@ -538,21 +553,22 @@ class CompilerDriver {
 
 	/**
 	 * Whether an API description of `directories` (none for every source) covers `state`'s module: one loaded from a file of them
-	 * that is not the standard library's.
+	 * that is not the standard library's. `physicalPath` is the file to go by, the module's own by default.
 	 */
-	static function describedIn(state:ModuleState, directories:Array<String>):Bool {
+	public static function describedIn(state:ModuleState, directories:Array<String>, ?physicalPath:String):Bool {
 		if (state.source.isStandardLibrarySource || !state.isSourceFile())
 			return false;
 		if (directories.length == 0)
 			return true;
-		var file = absolutePath(state.source.physicalPath);
+		var file = absolutePath(physicalPath ?? state.source.physicalPath);
 		for (directory in directories)
 			if (StringTools.startsWith(file, directory))
 				return true;
 		return false;
 	}
 
-	static function sourceDirectories(sources:Array<String>):Array<String>
+	/** `sources` as `describedIn` takes them. */
+	public static function sourceDirectories(sources:Array<String>):Array<String>
 		return [for (source in sources) Path.addTrailingSlash(absolutePath(source))];
 
 	static function absolutePath(path:String):String
