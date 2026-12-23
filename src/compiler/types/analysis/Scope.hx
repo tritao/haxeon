@@ -500,8 +500,9 @@ class Scope {
 				value.local, value.receiver, value.localFunction);
 			copy.keyPathConstant = value.keyPathConstant;
 			copy.declaredVar = value.declaredVar;
-			if (!isCaptured(value))
-				snapshot.refineBinding(copy, typeOf(value));
+			var views = viewsOf(value);
+			if (views != null || !isCaptured(value))
+				snapshot.refineBinding(copy, typeOf(value), views);
 		}
 		return snapshot;
 	}
@@ -515,6 +516,12 @@ class Scope {
 	/** `value`'s type here: its flow-refined type, or the declared one. */
 	public function typeOf(value:LocalBinding):CompilerType
 		return refinedType(value);
+
+	/** The other types `value` has here, beside `typeOf` (`FlowFacts.views`), or null. */
+	public function viewsOf(value:LocalBinding):Null<Array<CompilerType>> {
+		var place = places.binding(value.local, false);
+		return place == null ? null : facts.views(place);
+	}
 
 	/** The type `value` is stored as: a capture's storage type, or its declared type. */
 	public function declaredTypeOf(value:LocalBinding):CompilerType {
@@ -558,8 +565,8 @@ class Scope {
 		if (facts.recordsAssignments())
 			facts.recordAssignment(bindingPlace(value.local), type);
 
-	public function refineBinding(value:LocalBinding, type:CompilerType):Void
-		facts.refine(bindingPlace(value.local), type);
+	public function refineBinding(value:LocalBinding, type:CompilerType, ?views:Array<CompilerType>):Void
+		facts.refine(bindingPlace(value.local), type, false, views);
 
 	/** Forgets the expression and map-key facts derived from `value`'s old value. */
 	public function invalidateExpressionsForBinding(value:LocalBinding):Void {
@@ -747,13 +754,16 @@ class Scope {
 			var value = resolveLocal(local);
 			if (value == null)
 				continue;
-			var merged = paths[0].refinedType(value);
-			for (index in 1...paths.length)
+			var merged = paths[0].refinedType(value), views = paths[0].viewsOf(value);
+			for (index in 1...paths.length) {
 				if (!TypeRelations.equals(merged, paths[index].refinedType(value))) {
 					merged = value.declared;
+					views = null;
 					break;
 				}
-			facts.refine(key, merged);
+				views = commonViews(views, paths[index].viewsOf(value));
+			}
+			facts.refine(key, merged, false, views);
 		}
 	}
 
@@ -765,7 +775,8 @@ class Scope {
 			return;
 		}
 		var consistent = true,
-			stable = paths[0].facts.isStable(key);
+			stable = paths[0].facts.isStable(key),
+			views = paths[0].facts.views(key);
 		for (index in 1...paths.length) {
 			var candidate = paths[index].facts.resolve(key);
 			if (candidate == null || !TypeRelations.equals(merged, candidate)) {
@@ -773,11 +784,22 @@ class Scope {
 				break;
 			}
 			stable = stable && paths[index].facts.isStable(key);
+			views = commonViews(views, paths[index].facts.views(key));
 		}
 		if (consistent)
-			facts.refine(key, merged, stable);
+			facts.refine(key, merged, stable, views);
 		else
 			facts.invalidate(key);
+	}
+
+	/** The types in both `left` and `right`, or null for none. */
+	static function commonViews(left:Null<Array<CompilerType>>,
+			right:Null<Array<CompilerType>>):Null<Array<CompilerType>> {
+		if (left == null || right == null)
+			return null;
+		var others:Array<CompilerType> = right,
+			common = [for (type in left) if (Lambda.exists(others, other -> TypeRelations.equals(type, other))) type];
+		return common.length == 0 ? null : common;
 	}
 
 	public function defineCapture(name:String, type:CompilerType, declaration:Int, cell:Bool, cellClass:Null<String>,
@@ -826,11 +848,16 @@ class Scope {
 		return found != null && found.isPrivate(value.declaration);
 	}
 
-	public function refineExpression(place:FlowPlace, type:CompilerType, stable:Bool = false):Void
-		facts.refine(place, type, stable);
+	public function refineExpression(place:FlowPlace, type:CompilerType, stable:Bool = false,
+			?views:Array<CompilerType>):Void
+		facts.refine(place, type, stable, views);
 
 	public function resolveExpression(place:FlowPlace):Null<CompilerType>
 		return facts.resolve(place);
+
+	/** The other types the value of `place` has here, beside `resolveExpression`, or null. */
+	public function expressionViews(place:FlowPlace):Null<Array<CompilerType>>
+		return facts.views(place);
 
 	public function resolveAccessId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
 		if (!facts.mayResolveExpressions())

@@ -24,7 +24,10 @@ The current subset includes:
   A test that holds narrows the local, parameter or field it reads: in the branch of an `if`, `while` or `? :`, after
   `if (!(x is T)) return;`, on the right of `x is T &&` and `!(x is T) ||`, in the filter of a comprehension
   (`[for (m in members) if (m is Widget) m]` is an `Array<Widget>`), and in a closure made there when nothing writes the
-  value. Numbers narrow too: a `Dynamic` that is a `Float` reads as one, converted when it holds an Int, and passes on what it
+  value. A test adds a type and takes none away: a `Base` that is a `Named` has the members of both and converts to both, without
+  a cast, and so does a value of one interface that is another. Each later test adds its own. Where one type has to be chosen
+  the tested one is: `[for (b in bases) if (b is Named) b]` is an `Array<Named>`, and a type parameter infers `Named`. A
+  member both types declare is the tested one's. Numbers narrow too: a `Dynamic` that is a `Float` reads as one, converted when it holds an Int, and passes on what it
   holds where a `Dynamic` is wanted, so it still tests as an `Int`. A narrowed value converts only as its new type does: a
   `Dynamic` that is a `UInt64` is not read as a `Float` without a cast. A test never widens: a `Child` that is a `Base` stays a `Child`.
   A test against `Array` or a generic class narrows nothing, since the type arguments are not known, and writing them

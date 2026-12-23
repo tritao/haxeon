@@ -12,6 +12,12 @@ class SafeCastMain {
 		"class Base { public function new() {} }",
 		"class Child extends Base { public function new() super(); public function size():Int return 1; }",
 		"class Box<T> { public final value:T; public function new(value:T) this.value = value; }",
+		"interface Named { function name():String; }",
+		"interface Sized { function size():Int; }",
+		"class Both extends Base implements Named { public var other:Null<Base> = null; public function base():Int return 1; public function name():String return ''; }",
+		"function takesBase(value:Base):Int return 1;",
+		"function takesNamed(value:Named):Int return 1;",
+		"function takesSized(value:Sized):Int return 1;",
 		"abstract Id(Int) { public function new(value:Int) this = value; }",
 		"typedef Shape = {name:String};",
 		"enum Slot { Full(value:Any); Free; }",
@@ -44,6 +50,20 @@ class SafeCastMain {
 				=> "return switch v { case c is Child: c.size(); case n is Int if (n > 1): n; case _: 0; };",
 			"a type pattern on a statement" => "switch v { case c is Child: return c.size(); } return 0;",
 			"a wildcard type pattern in match" => "return slot.match(Full(_ is Int)) ? 1 : 0;",
+			"an interface beside the class a value has"
+				=> "final x = list[0]; return x is Named ? takesBase(x) + takesNamed(x) + x.name().length : 0;",
+			"an interface beside another"
+				=> "final x:Named = new Both(); if (x is Sized) return x.size() + x.name().length + takesNamed(x) + takesSized(x); return 0;",
+			"a class beside the interface a value has"
+				=> "final x:Named = new Both(); return x is Child ? x.size() + x.name().length + takesNamed(x) + takesBase(x) : 0;",
+			"every type a chain of tests proves"
+				=> "final x = list[0]; if (!(x is Named) || !(x is Sized)) return 0; return takesBase(x) + takesNamed(x) + takesSized(x);",
+			"a type pattern's binding beside its subject's type"
+				=> "return switch list[0] { case x is Named: takesBase(x) + takesNamed(x); case _: 0; };",
+			"a type a value already is, which adds and loses nothing"
+				=> "final x = new Both(); return x is Named && x is Base ? x.base() + takesNamed(x) : 0;",
+			"a filter's element type, the tested one"
+				=> "final named:Array<Named> = [for (x in list) if (x is Named) x]; return named.length;",
 			"locals named as the words" => "final as = 1, is = 2; return as > 0 ? as : is;"
 		];
 		for (description => body in accepted) {
@@ -72,6 +92,18 @@ class SafeCastMain {
 					=> "E1019 An extractor or type test cannot read a whole tuple",
 				"return slot.match(Full(x is Int)) ? 1 : 0;"
 					=> "E1019 Pattern variables are not allowed in .match patterns",
+				"final x = list[0]; if (x is Named) return x.size(); return 0;"
+					=> "E1005 app.Named has no field size",
+				"final x = list[0]; if (x is Named) return takesSized(x); return 0;" => "E1009",
+				"final x = list[0]; if (x is Named) return 0; return x.name().length;"
+					=> "E1005 app.Base has no field name",
+				"final x = list[0]; return x is Named || takesNamed(x) == 1 ? 1 : 0;" => "E1009",
+				"var x = list[0]; if (x is Named) { x = new Base(); return takesNamed(x); } return 0;" => "E1009",
+				"var x:Named = new Both(); if (x is Base) { x = new Both(); return takesBase(x); } return 0;"
+					=> "E1009",
+				"var x = list[0]; if (x is Named) { if (list.length > 1) x = list[1]; return takesNamed(x); } return 0;"
+					=> "E1009",
+				"final x:Null<Base> = list[0]; return x is Named ? 0 : takesBase(x);" => "E1005 Null safety",
 				"final c:Child = v as? Child; return c.size();"
 					=> "E1005 Null safety: Cannot assign nullable value here."
 			];

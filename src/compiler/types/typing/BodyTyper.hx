@@ -2914,7 +2914,12 @@ class BodyTyper implements BodyTyping {
 			if (mapKeyId != TypedExprId.NONE || storageType != null)
 				b.attachExprExtra(valueId, mapKeyId, storageType);
 			if (proved != null)
-				return FlowAnalysis.refinedId(b, valueId, proved, prefixSpan);
+				valueId = FlowAnalysis.refinedId(b, valueId, proved, prefixSpan);
+			var views = scope.viewsOf(binding);
+			if (views != null)
+				b.setExprViews(valueId, views);
+			if (proved != null)
+				return valueId;
 			// An abstract's implementation reads `this` as its underlying value.
 			// Keep the nominal receiver in scope for calls to its own methods.
 			// A raw-value enum's `this` is the enum value, as in any enum; rawValue reaches the code.
@@ -2945,13 +2950,7 @@ class BodyTyper implements BodyTyping {
 							var recvId = b.emitLocal(TypedLocal.RECEIVER, thisType, prefixSpan);
 							var isStable = isFinalInstanceField(thisType, resolvedName);
 							var fieldId = b.emitField(recvId, resolvedName, fieldType, prefixSpan, isStable);
-							var refined = scope.resolveAccessId(b, fieldId);
-							if (refined == null || sameType(fieldType, refined))
-								return fieldId;
-							if (refined.match(TNull) && fieldType.match(TNullable(_)))
-								return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), fieldType,
-									prefixSpan);
-							return FlowAnalysis.refinedId(b, fieldId, refined, prefixSpan);
+							return FlowAnalysis.refinedAccessId(b, scope, fieldId);
 						}
 					default:
 				}
@@ -2970,13 +2969,7 @@ class BodyTyper implements BodyTyping {
 							}
 					if (isPlain) {
 						var sfId = b.emitStaticField(ownStatic.owner, resolvedName, ownStatic.type, prefixSpan);
-						var refined = scope.resolveAccessId(b, sfId);
-						if (refined == null || sameType(ownStatic.type, refined))
-							return sfId;
-						if (refined.match(TNull) && ownStatic.type.match(TNullable(_)))
-							return b.emitNullableWrapId(b.emitNullLiteral(TNull, prefixSpan), ownStatic.type,
-								prefixSpan);
-						return FlowAnalysis.refinedId(b, sfId, refined, prefixSpan);
+						return FlowAnalysis.refinedAccessId(b, scope, sfId);
 					}
 				}
 			}
@@ -3505,24 +3498,14 @@ class BodyTyper implements BodyTyping {
 					var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId))
 						&& isFinalInstanceField(objType, name);
 					var fieldId = b.emitField(objId, name, fieldType, span, isStable);
-					var refined = scope.resolveAccessId(b, fieldId);
-					if (refined == null || sameType(fieldType, refined))
-						return fieldId;
-					if (refined.match(TNull) && fieldType.match(TNullable(_)))
-						return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), fieldType, span);
-					return FlowAnalysis.refinedId(b, fieldId, refined, span);
+					return FlowAnalysis.refinedAccessId(b, scope, fieldId);
 				}
 			case TAnonymous(_, fields) if (name != "rawValue" && name != "ref"):
 				for (field in fields)
 					if (field.name == name && isFastIdentityType(field.type)) {
 						var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId)) && field.isFinal;
 						var fieldId = b.emitField(objId, name, field.type, span, isStable);
-						var refined = scope.resolveAccessId(b, fieldId);
-						if (refined == null || sameType(field.type, refined))
-							return fieldId;
-						if (refined.match(TNull) && field.type.match(TNullable(_)))
-							return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), field.type, span);
-						return FlowAnalysis.refinedId(b, fieldId, refined, span);
+						return FlowAnalysis.refinedAccessId(b, scope, fieldId);
 					}
 			default:
 		}
@@ -3562,7 +3545,7 @@ class BodyTyper implements BodyTyping {
 			return callResolver.typeMethodCallId(objId, EnumConstants.getterName(name),
 				compiler.syntax.AstExprList.empty(), span, scope, null);
 		var memberId = typedMemberId(objId, name, span);
-		return refinedFieldValueId(b, memberId, scope.resolveAccessId(b, memberId));
+		return FlowAnalysis.refinedAccessId(b, scope, memberId);
 	}
 
 	/** Columnar version of `typedMember`. */
@@ -3731,17 +3714,6 @@ class BodyTyper implements BodyTyping {
 			});
 	}
 
-	function refinedFieldValueId(b:TypedBodyBuilder, fieldId:TypedExprId,
-			refined:Null<CompilerType>):TypedExprId {
-		var fieldType = b.exprTypeAt(fieldId),
-			fieldSpan = b.exprSpanAt(fieldId),
-			stable = b.exprStableFlowAt(fieldId);
-		if (refined != null && refined.match(TNull) && fieldType.match(TNullable(_)))
-			return b.emitNullableWrapId(b.emitNullLiteral(TNull, fieldSpan), fieldType, fieldSpan, stable);
-		return refined == null || sameType(fieldType, refined) ? fieldId : FlowAnalysis.refinedId(b, fieldId, refined,
-			fieldSpan, stable);
-	}
-
 	static function isStableFlowReceiverId(b:TypedBodyBuilder, id:TypedExprId):Bool
 		return switch b.exprKindAt(id) {
 			case KLocal | KCaptured: true;
@@ -3757,7 +3729,7 @@ class BodyTyper implements BodyTyping {
 		if (propertyId != TypedExprId.NONE)
 			return propertyId;
 		var fieldId = b.emitStaticField(owner, name, type, span);
-		return refinedFieldValueId(b, fieldId, scope.resolveAccessId(b, fieldId));
+		return FlowAnalysis.refinedAccessId(b, scope, fieldId);
 	}
 
 	/**
@@ -3768,7 +3740,9 @@ class BodyTyper implements BodyTyping {
 		var b = activeBuilder;
 		var refinedObject = scope.resolveAccessId(b, objectId);
 		if (refinedObject != null && !sameType(b.exprTypeAt(objectId), refinedObject))
-			objectId = FlowAnalysis.refinedId(b, objectId, refinedObject, b.exprSpanAt(objectId));
+			objectId = FlowAnalysis.withViewsId(b, scope, FlowAnalysis.accessPlaceId(b, objectId, scope.places, false),
+				FlowAnalysis.refinedId(b, objectId, refinedObject, b.exprSpanAt(objectId)));
+		objectId = TypeParameterMembers.viewId(session, this, b, objectId, name);
 		session.nullSafety.checkReceiverId(b, objectId, name, span);
 		if (session.nullSafety.active())
 			objectId = unwrapNullableId(b, objectId, session.relations);
@@ -4188,11 +4162,7 @@ class BodyTyper implements BodyTyping {
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
 						var keyId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, keyType),
 							keyType, "get", 1);
-						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
-							false);
-						var refined = entry == null ? null : scope.resolveExpression(entry);
-						var resType = refined != null ? refined : CompilerTypes.nullable(valType);
-						return b.emitMapGetIds(objId, keyId, resType, span);
+						return FlowAnalysis.mapReadId(b, scope, objId, keyId, valType, span);
 					case "set" if (argCount == 2):
 						DeclaredConformance.requireMapRuntime(session, keyType, valType, span);
 						var keyId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, keyType),

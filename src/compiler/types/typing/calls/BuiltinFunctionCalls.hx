@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypeTestKind;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypeRelations;
 import compiler.semantic.SemanticSignature;
 import compiler.core.StdlibNames;
@@ -673,10 +674,16 @@ class BuiltinFunctionCalls {
 	/** `value` as a `Type` where a type test has just held of it (`ScopeMetadata.Tested`). */
 	public function typeTestedCastId(valueExpression:AstExpression, written:AstType, span:SourceSpan,
 			scope:Scope):TypedExprId {
-		var target = safeCastTarget(written, span),
+		var b = bodyTyper.activeBuilder,
+			target = safeCastTarget(written, span),
 			typedId = calls.callArguments.typeExpressionValueId(valueExpression, scope);
-		return bodyTyper.coerceId(TypeRelations.equals(bodyTyper.activeBuilder.exprTypeAt(typedId), target)
-			? typedId : testValueId(typedId), target, "tested value");
+		if (TypeRelations.equals(b.exprTypeAt(typedId), target))
+			return bodyTyper.coerceId(typedId, target, "tested value");
+		var views = FlowAnalysis.viewsBeside(session, target, b, typedId),
+			castId = bodyTyper.coerceId(testValueId(typedId), target, "tested value");
+		if (views != null)
+			b.setExprViews(castId, views);
+		return castId;
 	}
 
 	function safeCastTarget(written:AstType, span:SourceSpan):CompilerType

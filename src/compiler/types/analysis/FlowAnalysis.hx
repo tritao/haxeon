@@ -1,6 +1,7 @@
 package compiler.types.analysis;
 
 import compiler.core.Source.SourceSpan;
+import compiler.types.CompilerTypes;
 import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
@@ -71,7 +72,7 @@ class FlowAnalysis {
 		}
 		var tt = typeTestId(session, scope, b, condId);
 		if (tt != null && truthy == tt.narrowsWhenTrue) {
-			refinePlaceId(scope, tt.place, b, tt.valueId, tt.type);
+			refinePlaceId(scope, tt.place, b, tt.valueId, tt.type, tt.views);
 			return;
 		}
 		var comparison = nullComparisonId(b, condId, scope.places);
@@ -150,19 +151,20 @@ class FlowAnalysis {
 		place:FlowPlace,
 		valueId:TypedExprId,
 		type:CompilerType,
+		views:Null<Array<CompilerType>>,
 		narrowsWhenTrue:Bool
 	}> {
 		return switch b.exprKindAt(condId) {
 			case KTypeTest if (b.exprAuxAt(condId) == 0):
 				var valueId:TypedExprId = b.exprArg0At(condId);
 				var place = accessPlaceId(b, valueId, scope.places, true),
-					target = b.typeAt(b.exprArg1At(condId)),
-					type = place == null ? null : narrowedNumber(scope, b, unwrappedId(b, valueId), target)
-						?? testedType(session, testedValueType(b, valueId), target);
-				place == null || type == null ? null : {
+					tested = place == null ? null : testedTypes(session, scope, b, valueId,
+						b.typeAt(b.exprArg1At(condId)));
+				place == null || tested == null ? null : {
 					place: place,
 					valueId: valueId,
-					type: type,
+					type: tested.type,
+					views: tested.views,
 					narrowsWhenTrue: true
 				};
 			case KNot:
@@ -171,24 +173,92 @@ class FlowAnalysis {
 					place: nested.place,
 					valueId: nested.valueId,
 					type: nested.type,
+					views: nested.views,
 					narrowsWhenTrue: !nested.narrowsWhenTrue
 				};
 			default: null;
 		};
 	}
 
-	/** The static type of the value a type test reads as a Dynamic: the innermost Dynamic view's, as flow has narrowed it. */
-	static function testedValueType(b:TypedBodyBuilder, id:TypedExprId):CompilerType {
-		var type = b.exprTypeAt(id);
+	/** The value a type test reads as a Dynamic: the innermost Dynamic view's, whose static type is what flow has narrowed it to. */
+	static function testedValueId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId {
+		if (!b.exprTypeAt(id).match(TDynamic))
+			return id;
 		return switch b.exprKindAt(id) {
-			case KCast | KAbiCast | KToDynamic | KParameterConversion if (type.match(TDynamic)):
-				testedValueType(b, b.exprArg0At(id));
-			case KParameterOperation if (type.match(TDynamic)):
+			case KCast | KAbiCast | KToDynamic | KParameterConversion: testedValueId(b, b.exprArg0At(id));
+			case KParameterOperation:
 				var view = b.decisionViewAt(id);
-				view < 0 ? type : testedValueType(b, view);
-			default: type;
+				view < 0 ? id : testedValueId(b, view);
+			default: id;
 		};
 	}
+
+	/**
+	 * What the value that the test of `testedId` reads is once it tested as a `target`: the type it reads as from there (`testedType`), and its views,
+	 * the types it had before that the new one does not say. A `Base` that is a `Named` has the members of both and converts to
+	 * both, whichever of the two is a class, since the value's own class can be one that is both.
+	 *
+	 * Only a flow fact has several types. A declaration's type, inferred or written, is one of them, so nothing past typing knows
+	 * of the others: reading a view reads the place as that type (`viewId`).
+	 */
+	static function testedTypes(session:TypingSession, scope:Scope, b:TypedBodyBuilder, testedId:TypedExprId,
+			target:CompilerType):Null<{
+				type:CompilerType,
+				views:Null<Array<CompilerType>>
+			}> {
+		var readId = unwrappedId(b, testedId), number = narrowedNumber(scope, b, readId, target);
+		if (number != null)
+			return {type: number, views: null};
+		var id = testedValueId(b, testedId), known = b.exprViewsAt(id);
+		// What an earlier test proved already says it.
+		if (known != null && Lambda.exists(known, view -> session.relations.isAssignable(view, target)))
+			return {type: b.exprTypeAt(id), views: known};
+		var type = testedType(session, b.exprTypeAt(id), target);
+		if (type == null)
+			return null;
+		var views = viewsBeside(session, type, b, id), binding = scope.typedBindingId(b, readId);
+		// `this` keeps its class, by which the members written without it are found.
+		if (views != null && binding != null && binding == scope.receiverBinding()) {
+			var own = b.exprTypeAt(id);
+			if (own.match(TInstance(_, _, _)) && TypeRelations.equals(views[0], own))
+				return {type: own, views: [type].concat(views.slice(1))};
+		}
+		return {type: type, views: views};
+	}
+
+	/** The types the value `id` reads has, null aside, that its being a `type` does not say; null for none. */
+	public static function viewsBeside(session:TypingSession, type:CompilerType, b:TypedBodyBuilder,
+			id:TypedExprId):Null<Array<CompilerType>> {
+		var own = Monomorphs.follow(b.exprTypeAt(id)),
+			known = b.exprViewsAt(id),
+			views:Array<CompilerType> = [];
+		own = switch own {
+			case TNullable(element): Monomorphs.follow(element);
+			default: own;
+		};
+		var had = known == null ? [own] : [own].concat(known);
+		for (view in had)
+			if (isView(view) && !says(session, type, view))
+				views.push(view);
+		return views.length == 0 ? null : views;
+	}
+
+	/** Whether a value that is a `type` needs no view to be a `view` too. */
+	static function says(session:TypingSession, type:CompilerType, view:CompilerType):Bool
+		return switch view {
+			// Another type converts to an abstract, but has none of its members.
+			case TAbstract(_, _, _): TypeRelations.equals(type, view);
+			default: session.relations.isAssignable(type, view);
+		};
+
+	/** Whether a value keeps being a `type` when a test proves it is something else: a reference, or a type parameter's value. */
+	static function isView(type:CompilerType):Bool
+		return switch type {
+			case TInstance(NominalKind.Class | NominalKind.Interface, _, _), TAnonymous(_, _),
+				TTypeParameter(_, _): true;
+			case TAbstract(_, _, representation): isView(representation);
+			default: false;
+		};
 
 	/**
 	 * The number an earlier test proved the Dynamic `id` to be, where a test for `target` adds nothing: an `Int8` that is an
@@ -198,7 +268,7 @@ class FlowAnalysis {
 			target:CompilerType):Null<CompilerType> {
 		var binding = scope.typedBindingId(b, id),
 			known = binding == null ? scope.resolveAccessId(b, id) : scope.typeOf(binding);
-		if (known == null || !isDynamicStorage(testedValueType(b, id)))
+		if (known == null || !isDynamicStorage(b.exprTypeAt(testedValueId(b, id))))
 			return null;
 		var holds = switch target {
 			case TFloat: known.match(TInt | TInt64 | TNativeScalar(_));
@@ -266,6 +336,69 @@ class FlowAnalysis {
 		return castId;
 	}
 
+	/** `id`, a read of a place, as what flow has proved of the place in `scope`, its views included. */
+	public static function refinedAccessId(b:TypedBodyBuilder, scope:Scope, id:TypedExprId):TypedExprId {
+		var refined = scope.resolveAccessId(b, id);
+		if (refined == null)
+			return id;
+		var stored = b.exprTypeAt(id),
+			span = b.exprSpanAt(id),
+			stable = b.exprStableFlowAt(id);
+		// A place proved null has no value of its own to read.
+		if (refined.match(TNull) && stored.match(TNullable(_)))
+			return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), stored, span, stable);
+		return TypeRelations.equals(stored, refined) ? id : withViewsId(b, scope,
+			accessPlaceId(b, id, scope.places, false), refinedId(b, id, refined, span, stable));
+	}
+
+	/** The entry of `keyId` in the map `mapId`, whose values are `value`s, as flow has proved it in `scope`; a `Null<V>` otherwise. */
+	public static function mapReadId(b:TypedBodyBuilder, scope:Scope, mapId:TypedExprId, keyId:TypedExprId,
+			value:CompilerType, span:SourceSpan):TypedExprId {
+		var entry = mapEntryPlaceId(b, mapId, keyId, scope.places, false),
+			refined = entry == null ? null : scope.resolveExpression(entry);
+		// An entry proved null has no value of its own to read.
+		return withViewsId(b, scope, entry, b.emitMapGetIds(mapId, keyId, refined == null
+			|| refined.match(TNull) ? CompilerTypes.nullable(value) : refined, span));
+	}
+
+	/** `id`, a read of `place`, with the views flow has proved of the place in `scope`. */
+	public static function withViewsId(b:TypedBodyBuilder, scope:Scope, place:Null<FlowPlace>,
+			id:TypedExprId):TypedExprId {
+		var views = place == null ? null : scope.expressionViews(place);
+		if (views != null)
+			b.setExprViews(id, views);
+		return id;
+	}
+
+	/** The value `id` reads as its view `view` (`TypedBodyBuilder.exprViewsAt`): a read of the same place, stored as it is, as that type. */
+	public static function viewId(b:TypedBodyBuilder, id:TypedExprId, view:CompilerType):TypedExprId {
+		var source = unwrappedId(b, id);
+		if (TypeRelations.equals(b.exprTypeAt(source), view))
+			return source;
+		var span = b.exprSpanAt(id), read = switch b.exprKindAt(source) {
+			case KLocal: b.emitLocal(b.localAt(b.exprArg0At(source)), view, span);
+			case KCaptured: b.emitCaptured(b.stringAt(b.exprArg0At(source)), view, span);
+			default: return refinedId(b, source, view, span, b.exprStableFlowAt(id));
+		};
+		b.attachExprExtra(read, b.exprMapKeySourceAt(source), b.exprStorageTypeAt(source));
+		return read;
+	}
+
+	/**
+	 * `id` where an `expected` is wanted: its first view that converts to it, when the type it reads as does not. A value with one
+	 * type is itself.
+	 */
+	public static function convertibleViewId(b:TypedBodyBuilder, id:TypedExprId, expected:CompilerType,
+			relations:TypeRelations):TypedExprId {
+		var views = b.exprViewsAt(id);
+		if (views == null || !relations.conversion(b.exprTypeAt(id), expected).match(Incompatible))
+			return id;
+		for (view in views)
+			if (!relations.conversion(view, expected).match(Incompatible))
+				return viewId(b, id, view);
+		return id;
+	}
+
 	/** Whether `type`, null aside, is a type parameter's. */
 	public static function isTypeParameter(type:CompilerType):Bool
 		return switch type {
@@ -313,20 +446,21 @@ class FlowAnalysis {
 			default: false;
 		};
 
-	static function refineTypedId(scope:Scope, b:TypedBodyBuilder, id:TypedExprId, type:CompilerType):Void {
+	static function refineTypedId(scope:Scope, b:TypedBodyBuilder, id:TypedExprId, type:CompilerType,
+			?views:Array<CompilerType>):Void {
 		var binding = scope.typedBindingId(b, id);
 		if (binding != null)
-			scope.refineBinding(binding, type);
+			scope.refineBinding(binding, type, views);
 	}
 
 	static function refinePlaceId(scope:Scope, place:FlowPlace, b:TypedBodyBuilder, testedId:TypedExprId,
-			type:CompilerType):Void
+			type:CompilerType, views:Null<Array<CompilerType>>):Void
 		switch place.step {
 			case LocalRoot(_), CapturedRoot(_):
-				refineTypedId(scope, b, unwrappedId(b, testedId), type);
+				refineTypedId(scope, b, unwrappedId(b, testedId), type, views);
 			default:
 				if (place.readsAnyField())
-					scope.refineExpression(place, type);
+					scope.refineExpression(place, type, false, views);
 		}
 
 	static function unwrappedId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId

@@ -309,6 +309,8 @@ class CallArguments {
 			if (allTypeParametersBound(parameters, substitutions))
 				expected = genericInstantiation.expectedArgumentType(fn, offset + index, declared, substitutions);
 			var argumentId = typeCallArgumentId(arguments, index, scope, expected, expected != null);
+			if (!written && fn != null)
+				argumentId = genericInstantiation.constrainedViewId(fn, declared, argumentId);
 			if (!written)
 				genericInstantiation.inferArgumentTypeParameters(fn, offset + index, declared,
 					b.exprTypeAt(argumentId), parameters, substitutions, b.exprSpanAt(argumentId));

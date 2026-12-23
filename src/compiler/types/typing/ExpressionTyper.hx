@@ -357,10 +357,7 @@ class ExpressionTyper {
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
 				if (b.exprTypeAt(idxId).match(TInt)) {
 					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTypedId` reads it.
-					var accessId = b.emitIndexIds(arrId, idxId, elem, span),
-						refined = scope.resolveAccessId(b, accessId);
-					return refined == null || TypeRelations.equals(refined, elem) ? accessId
-						: FlowAnalysis.refinedId(b, accessId, refined, span);
+					return FlowAnalysis.refinedAccessId(b, scope, b.emitIndexIds(arrId, idxId, elem, span));
 				}
 				return typeIndexOnTypedId(arrId, idxId, body, offsetExprId, span, scope);
 			case TMap(key, value):
@@ -368,10 +365,7 @@ class ExpressionTyper {
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
 				var typedKeyId = bodyTyper.coerceId(idxId, key, "map key", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					ParameterOf("get", "k"));
-				var entry = FlowAnalysis.mapEntryPlaceId(b, arrId, typedKeyId, scope.places, false);
-				var refined = entry == null ? null : scope.resolveExpression(entry);
-				var resType = refined != null ? refined : CompilerTypes.nullable(value);
-				return b.emitMapGetIds(arrId, typedKeyId, resType, span);
+				return FlowAnalysis.mapReadId(b, scope, arrId, typedKeyId, value, span);
 			default:
 		}
 		return typeIndexOnTypedId(arrId, TypedExprId.NONE, body, offsetExprId, span, scope);
@@ -484,7 +478,7 @@ class ExpressionTyper {
 				? (falseHasNull ? CompilerTypes.nullable(trueType) : trueType) : expectedType,
 			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
 				falseScope, branchExpected),
-			resultType = expectedType == null ? commonConditionalType(trueType, b.exprTypeAt(falseId)) : expectedType;
+			resultType = expectedType == null ? commonResultType(trueType, falseId, trueId) : expectedType;
 		if (resultType == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				"Conditional branches must have matching types", span));
@@ -530,8 +524,8 @@ class ExpressionTyper {
 				elemExpected = null;
 			var vId = typeColumnarExpressionId(body, elemSrc, scope, elemExpected);
 			if (expectedElement == null && !dynamicContext) {
-				var vt = b.exprTypeAt(vId);
-				var joined = elementType == null ? vt : commonConditionalType(elementType, vt);
+				var joined = elementType == null ? b.exprTypeAt(vId) : commonResultType(elementType, vId,
+					i == 1 ? b.exprStack[mark] : TypedExprId.NONE);
 				if (joined == null) {
 					b.exprStack.truncate(mark);
 					fail(DiagnosticCode.TYPE_CONSTRAINT,
@@ -2483,7 +2477,8 @@ class ExpressionTyper {
 			valueSpan:Null<SourceSpan>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
-			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
+			typedIterableId = BodyTyper.unwrapNullableId(b, TypeParameterMembers.iterableViewId(session, bodyTyper, b,
+				declaredIterableId, valueName != null), session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
 		if (valueName == null && IterationProtocol.indexed(b.exprTypeAt(typedIterableId))) {
 			var held = session.numberedTemporary("__haxeon_span"),
@@ -2671,7 +2666,8 @@ class ExpressionTyper {
 			valueSpan:Null<SourceSpan>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			declaredIterableId = iteratedRangeId(b, bodyTyper.typeExpressionId(iterable, scope)),
-			typedIterableId = BodyTyper.unwrapNullableId(b, declaredIterableId, session.relations);
+			typedIterableId = BodyTyper.unwrapNullableId(b, TypeParameterMembers.iterableViewId(session, bodyTyper, b,
+				declaredIterableId, valueName != null), session.relations);
 		session.nullSafety.checkIterableId(b, declaredIterableId);
 		if (valueName == null && IterationProtocol.indexed(b.exprTypeAt(typedIterableId))) {
 			var held = session.numberedTemporary("__haxeon_span"),
@@ -2859,11 +2855,8 @@ class ExpressionTyper {
 			case TMap(key, value):
 				DeclaredConformance.requireMapRuntime(session, key, value, span);
 				var typedKeyId = bodyTyper.coerceId(typedIndexId, key, "map key",
-					DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("get", "k")),
-					entry = FlowAnalysis.mapEntryPlaceId(b, typedArrayId, typedKeyId, scope.places, false),
-					refined = entry == null ? null : scope.resolveExpression(entry);
-				b.emitMapGetIds(typedArrayId, typedKeyId,
-					refined == null ? BuiltinMethodCalls.nullableMapValue(value) : refined, span);
+					DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("get", "k"));
+				FlowAnalysis.mapReadId(b, scope, typedArrayId, typedKeyId, value, span);
 			default:
 				typedIndexId = ConversionResolver.plainValueId(typedIndexId, bodyTyper, Index(span));
 				var idxType = b.exprTypeAt(typedIndexId);
@@ -2880,10 +2873,7 @@ class ExpressionTyper {
 				})) fail(DiagnosticCode.INDEX_OR_ITERATION, "Array index must be Int",
 					b.exprSpanAt(typedIndexId));
 				var element = bodyTyper.arrayElementType(b.exprTypeAt(typedArrayId), span);
-				var accessId = b.emitIndexIds(typedArrayId, typedIndexId, element, span),
-					refined = scope.resolveAccessId(b, accessId);
-				refined == null || TypeRelations.equals(refined, element) ? accessId
-					: FlowAnalysis.refinedId(b, accessId, refined, span);
+				FlowAnalysis.refinedAccessId(b, scope, b.emitIndexIds(typedArrayId, typedIndexId, element, span));
 		};
 	}
 
@@ -2978,8 +2968,12 @@ class ExpressionTyper {
 				typedDefaultId = bodyTyper.typeColumnarExpressionId(body, defaultId, defaultScope, expectedType);
 		}
 		var caseScopes:Array<Scope> = [];
-		if (expectedType == null && typedDefaultId != TypedExprId.NONE && !b.exprTypeAt(typedDefaultId).match(TNever))
+		// The one result typed so far that has a type, by whose views the next can share one with it.
+		var firstResultId:TypedExprId = TypedExprId.NONE;
+		if (expectedType == null && typedDefaultId != TypedExprId.NONE && !b.exprTypeAt(typedDefaultId).match(TNever)) {
 			resultType = b.exprTypeAt(typedDefaultId);
+			firstResultId = typedDefaultId;
+		}
 		var armsHoldNull = defaultId != AstExprId.NONE && containsNullLiteralColumnar(body, defaultId);
 		for (row in rows)
 			armsHoldNull = armsHoldNull || containsNullLiteralColumnar(body, row.resultExpr);
@@ -3006,9 +3000,11 @@ class ExpressionTyper {
 				typedResultId = bodyTyper.typeColumnarExpressionId(body, row.resultExpr, caseScope, armContext);
 			var typedResultType = b.exprTypeAt(typedResultId);
 			if (expectedType == null && !typedResultType.match(TNever)) {
-				var joined = resultType == null ? typedResultType : commonConditionalType(resultType, typedResultType);
+				var joined = resultType == null ? typedResultType : commonResultType(resultType, typedResultId,
+					firstResultId);
 				if (joined == null)
 					fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch branches must have matching types", caseSpan);
+				firstResultId = resultType == null ? typedResultId : TypedExprId.NONE;
 				resultType = joined;
 			}
 			typedCases.push({
@@ -3017,8 +3013,8 @@ class ExpressionTyper {
 			});
 		}
 		if (typedDefaultId != TypedExprId.NONE && expectedType == null && !b.exprTypeAt(typedDefaultId).match(TNever)) {
-			var joined = resultType == null ? b.exprTypeAt(typedDefaultId) : commonConditionalType(resultType,
-				b.exprTypeAt(typedDefaultId));
+			var joined = resultType == null ? b.exprTypeAt(typedDefaultId) : commonResultType(resultType,
+				typedDefaultId);
 			if (joined == null)
 				fail(DiagnosticCode.TYPE_CONSTRAINT, "Switch branches must have matching types", span);
 			resultType = joined;
@@ -3580,6 +3576,30 @@ class ExpressionTyper {
 			};
 		var statements = bindings.concat([TemporaryDeclaration(old, null, target, span), store]);
 		return bodyTyper.typeExpressionId(BlockExpression(statements, TemporaryVariable(old, span), span), scope);
+	}
+
+	/**
+	 * The type a value of `type` and the value `id` share, as branches or elements do, through a view of the value where the type
+	 * it reads as has none (`TypedBodyBuilder.exprViewsAt`); `firstId` is the value of `type`, when `type` is of one alone.
+	 */
+	function commonResultType(type:CompilerType, id:TypedExprId,
+			firstId:TypedExprId = TypedExprId.NONE):Null<CompilerType> {
+		var b = bodyTyper.activeBuilder,
+			other = b.exprTypeAt(id),
+			common = commonConditionalType(type, other);
+		if (common != null)
+			return common;
+		var firstViews = firstId == TypedExprId.NONE ? null : b.exprViewsAt(firstId),
+			views = b.exprViewsAt(id),
+			lefts = firstViews == null ? [type] : [type].concat(firstViews),
+			rights = views == null ? [other] : [other].concat(views);
+		for (left in lefts)
+			for (right in rights) {
+				common = commonConditionalType(left, right);
+				if (common != null)
+					return common;
+			}
+		return null;
 	}
 
 	public function commonConditionalType(left:CompilerType, right:CompilerType):Null<CompilerType> {
@@ -4258,6 +4278,14 @@ class ExpressionTyper {
 		if (operation == 2 && session.relations.isAssignable(rt, lt)) {
 			rightId = bodyTyper.coerceId(rightId, lt, "equality comparison", DiagnosticCode.LOGIC_OR_COMPARISON);
 			return equalAsId(lt, leftId, rightId, span);
+		}
+		if (operation == 2) {
+			// Either value as another type flow proved of it, where the ones they read as do not relate.
+			var leftView = FlowAnalysis.convertibleViewId(b, leftId, rt, session.relations),
+				rightView = leftView == leftId ? FlowAnalysis.convertibleViewId(b, rightId, lt,
+					session.relations) : rightId;
+			if (leftView != leftId || rightView != rightId)
+				return compareOperandsId(leftView, rightView, operation, span, false);
 		}
 		if (operation == 2 && ((sameType(lt, TNull) && TypeRelations.isReference(rt))
 			|| (sameType(rt, TNull) && TypeRelations.isReference(lt)))) {

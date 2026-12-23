@@ -20,6 +20,7 @@ cases=(objects arrays enums closures dynamic exceptions strings)
 inline_cases=(
 	array-spans
 	readonly-array
+	intersection-narrowing
 	flattened-comprehension-sources
 	record-update
 	local-generic-function

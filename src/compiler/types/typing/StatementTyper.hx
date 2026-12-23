@@ -350,7 +350,9 @@ class StatementTyper {
 			}
 		var builder = b();
 		var valueId = bodyTyper.typeColumnarExpressionId(body, initId, scope, declaredType);
-		var valueType = builder.exprTypeAt(valueId);
+		var valueType = builder.exprTypeAt(valueId),
+			// A local without a written type is all its initializer is: `final named = value`, `case named is Named:`.
+			views = declaredType == null ? builder.exprViewsAt(valueId) : null;
 		if (TypeRelations.equals(valueType, TVoid))
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Local "$name" cannot hold a Void value', span);
 		// `var x = null` is a `Null<?>` whose `?` the first assignment of a value fills (`Monomorphs`).
@@ -390,6 +392,8 @@ class StatementTyper {
 				return;
 			}
 		}
+		if (views != null)
+			scope.refineBinding(binding, valueType, views);
 		scope.setMapKeySourceOf(binding, builder.exprMapKeySourceAt(valueId));
 		// A local never reassigned holds its initializer: a constructor without arguments is then known by value.
 		var constructor = switch builder.exprKindAt(valueId) {
@@ -1469,7 +1473,8 @@ class StatementTyper {
 			iterExprId:AstExprId, body:AstBody, start:Int, count:Int, span:SourceSpan, keySpan:SourceSpan,
 			valueSpan:Null<SourceSpan>, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var builder = b();
-		var typedIterableId = BodyTyper.unwrapNullableId(builder, declaredIterableId, session.relations);
+		var typedIterableId = BodyTyper.unwrapNullableId(builder, TypeParameterMembers.iterableViewId(session,
+			bodyTyper, builder, declaredIterableId, valueName != null), session.relations);
 		session.nullSafety.checkIterableId(builder, declaredIterableId);
 		var typedIterableType = builder.exprTypeAt(typedIterableId);
 		if (valueName == null && IterationProtocol.indexed(typedIterableType)) {

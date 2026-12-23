@@ -17,6 +17,9 @@ private class FactTables {
 	public var stableRefinedTypes:Null<Map<FlowPlace, CompilerType>> = null;
 	public var invalidated:Null<Map<FlowPlace, Bool>> = null;
 
+	/** The other types of a refined place's value, beside its refinement here (`FlowFacts.views`). */
+	public var views:Null<Map<FlowPlace, Array<CompilerType>>> = null;
+
 	/** Places forgotten with every field read from them (`FlowFacts.invalidateUnder`). */
 	public var invalidatedPrefixes:Null<Array<FlowPlace>> = null;
 
@@ -52,6 +55,19 @@ private class FactTables {
 		if (table == null)
 			table = invalidated = [];
 		return table;
+	}
+
+	public function setViews(place:FlowPlace, types:Null<Array<CompilerType>>):Void {
+		var table = views;
+		if (types == null) {
+			if (table != null)
+				table.remove(place);
+			return;
+		}
+		if (table == null)
+			table = views = [];
+		table.set(place, types);
+		place.hasViews = true;
 	}
 
 	/** `list` with `value` added, made when there is none yet. */
@@ -181,7 +197,9 @@ class FlowFacts {
 		invalidationSink = outerSink;
 	}
 
-	public function refine(place:FlowPlace, type:CompilerType, stable:Bool = false):Void {
+	/** Records that the value of `place` is a `type`, and one of each of `views` too. */
+	public function refine(place:FlowPlace, type:CompilerType, stable:Bool = false,
+			?views:Array<CompilerType>):Void {
 		var facts = own();
 		if (!place.isBinding())
 			expressionRefinements++;
@@ -197,6 +215,7 @@ class FlowFacts {
 				stableTypes.remove(place);
 			facts.refinedTypes.set(place, type);
 		}
+		facts.setViews(place, views);
 	}
 
 	public function invalidate(place:FlowPlace):Void {
@@ -238,6 +257,32 @@ class FlowFacts {
 		}
 		var outer = parent;
 		return outer == null ? null : outer.resolve(place);
+	}
+
+	/**
+	 * The other types the value of `place` has, beside the one it resolves to: a `Base` that tested as an interface is still a
+	 * `Base`. Null where its fact has one type. They are a part of that fact, recorded and forgotten with it.
+	 */
+	public function views(place:FlowPlace):Null<Array<CompilerType>> {
+		if (!place.hasViews)
+			return null;
+		var current:Null<FlowFacts> = this, stableOnly = false;
+		while (current != null) {
+			var facts = current.tables;
+			if (facts != null) {
+				var stableTypes = facts.stableRefinedTypes;
+				if (!stableOnly && facts.refinedTypes.exists(place)
+					|| stableTypes != null && stableTypes.exists(place)) {
+					var table = facts.views;
+					return table == null ? null : table.get(place);
+				}
+				if (forgets(facts, place))
+					return null;
+				stableOnly = stableOnly || forgetsAcrossCalls(facts, place);
+			}
+			current = current.parent;
+		}
+		return null;
 	}
 
 	/**
@@ -498,13 +543,17 @@ class FlowFacts {
 
 	/** Removes a refinement an assignment or call may have falsified, remembering that it was there. */
 	static function forgetRefined(facts:FactTables, place:FlowPlace):Void
-		if (facts.refinedTypes.remove(place))
+		if (facts.refinedTypes.remove(place)) {
+			facts.setViews(place, null);
 			markCleared(facts, place);
+		}
 
 	static function forgetStable(facts:FactTables, place:FlowPlace):Void {
 		var stableTypes = facts.stableRefinedTypes;
-		if (stableTypes != null && stableTypes.remove(place))
+		if (stableTypes != null && stableTypes.remove(place)) {
+			facts.setViews(place, null);
 			markCleared(facts, place);
+		}
 	}
 
 	static function markCleared(facts:FactTables, place:FlowPlace):Void {

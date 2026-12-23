@@ -24,6 +24,7 @@ import compiler.types.TypedAst.DecisionShape;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.TypedBody.TypedExprKind;
 import compiler.types.CompilerTypes;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypeRelations;
 import compiler.core.StdlibNames;
 import compiler.types.typing.StringConversion;
@@ -161,8 +162,16 @@ class CallResolver {
 		var extension = staticExtensions.find(b.exprTypeAt(declaredId), name, span);
 		if (extension == null && declaredId != receiverId)
 			extension = staticExtensions.find(b.exprTypeAt(receiverId), name, span);
-		if (extension == null)
+		if (extension == null) {
+			var views = b.exprViewsAt(receiverId);
+			if (views != null)
+				for (view in views)
+					if (staticExtensions.find(view, name, span) != null) {
+						var viewId = FlowAnalysis.viewId(b, receiverId, view);
+						return typeStaticExtensionCallId(viewId, viewId, name, arguments, span, scope, expectedType);
+					}
 			return TypedExprId.NONE;
+		}
 		var fn = extension.fn, key = extension.key;
 		if (extension.owner.kind != ModuleFunctions)
 			MemberAccess.method(session, extension.owner.name, name, span);
@@ -261,8 +270,9 @@ class CallResolver {
 	function typeMemberCallId(receiverId:TypedExprId, name:String, arguments:AstExprList,
 			span:SourceSpan, scope:Scope, expectedType:Null<CompilerType>, platformFirst:Bool,
 			contextualGenericArguments:Bool):TypedExprId {
-		var b = bodyTyper.activeBuilder,
-			recvType = b.exprTypeAt(receiverId),
+		var b = bodyTyper.activeBuilder;
+		receiverId = TypeParameterMembers.viewId(session, bodyTyper, b, receiverId, name);
+		var recvType = b.exprTypeAt(receiverId),
 			isClassRef = b.exprKindAt(receiverId) == KClassRef;
 		if (recvType.match(TTypeParameter(_, _))) {
 			var synthesized = TypeParameterMembers.synthesizedMemberOfType(session, recvType, name);

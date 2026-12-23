@@ -969,5 +969,6 @@ flattened-comprehension-sources	42
 readonly-array	42
 array-spans	42
 is-narrowing	42
+intersection-narrowing	42
 safe-cast	42
 switch-type-tests	42

@@ -346,8 +346,12 @@ class ClosureTyper {
 				binding == null ? span.start : binding.declaration,
 				captureCells.exists(capture.field), captureCells.get(capture.field), capture.local, capture.storageType,
 				binding == null ? null : binding.localFunction);
-			if (binding != null)
+			if (binding != null) {
 				inBody.declaredVar = binding.declaredVar;
+				var views = scope.viewsOf(binding);
+				if (views != null)
+					typedBodyScope.refineBinding(inBody, capture.type, views);
+			}
 		}
 		for (name in inlineFunctions) {
 			var outer = freeBindings.get(name);

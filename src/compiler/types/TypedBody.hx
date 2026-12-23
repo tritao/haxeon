@@ -1565,6 +1565,9 @@ final class TypedBodyBuilder {
 	var copyLayouts:Null<Array<ValueCopyLayout>> = null;
 	var paramOps:Null<Array<ParameterOperation>> = null;
 
+	/** The other types flow has proved of a read, by its expression (`exprViewsAt`): typing's own, and no part of the body. */
+	var exprViews:Null<Map<Int, Array<CompilerType>>> = null;
+
 	public function new() {}
 
 	public function release():Void {
@@ -1729,6 +1732,22 @@ final class TypedBodyBuilder {
 			return null;
 		var st = extras[extraId].storageType;
 		return st < 0 ? null : scratchTypes[st];
+	}
+
+	/**
+	 * The types the value `id` reads also has, beside `exprTypeAt`: what its place was before a type test proved it one more
+	 * (`FlowAnalysis`). Null for most expressions, which have one type.
+	 */
+	public function exprViewsAt(id:TypedExprId):Null<Array<CompilerType>> {
+		var table = exprViews;
+		return table == null ? null : table.get(id);
+	}
+
+	public function setExprViews(id:TypedExprId, views:Array<CompilerType>):Void {
+		var table = exprViews;
+		if (table == null)
+			table = exprViews = [];
+		table.set(id, views);
 	}
 
 	public function exprExtraAt(id:TypedExprId):Int {
@@ -1909,6 +1928,7 @@ final class TypedBodyBuilder {
 		switchArms = null;
 		copyLayouts = null;
 		paramOps = null;
+		exprViews = null;
 		borrowedSource = null;
 	}
 
@@ -1938,6 +1958,7 @@ final class TypedBodyBuilder {
 		for (i in 0...SCALAR_TYPE_SLOTS)
 			scalarTypeIds[i] = -1;
 		extraExprIds = null;
+		exprViews = null;
 		extras = null;
 		catches = null;
 		captures = null;

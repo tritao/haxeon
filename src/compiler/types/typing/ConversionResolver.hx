@@ -155,7 +155,8 @@ class ConversionResolver {
 			var source = FlowAnalysis.narrowedSourceId(b, valueId);
 			if (source != TypedExprId.NONE)
 				valueId = source;
-		}
+		} else
+			valueId = FlowAnalysis.convertibleViewId(b, valueId, expected, session.relations);
 		var actual = b.exprTypeAt(valueId);
 		expected = unifyAt(actual, expected);
 		if (session.monomorphs.active() && Monomorphs.contains(actual)) {

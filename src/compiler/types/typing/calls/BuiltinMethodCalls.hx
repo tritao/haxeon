@@ -975,32 +975,29 @@ class BuiltinMethodCalls {
 					call.receiverId));
 			methods.collectionCallId(call.receiverId, "set", call.argumentIds, TVoid, call.span);
 		},
-			"get" => (methods, call, key, value) -> {
-		var b = methods.bodyTyper.activeBuilder,
-			entry = FlowAnalysis.mapEntryPlaceId(b, call.receiverId, call.argumentIds[0], call.scope.places, false),
-			refined = entry == null ? null : call.scope.resolveExpression(entry);
-		b.emitMapGetIds(call.receiverId, call.argumentIds[0], refined ?? nullableMapValue(value), call.span);
-	},
-		"exists" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "exists", call.argumentIds,
-		TBool, call.span),
-		// Another key spelling may name the same entry, so removing any key forgets what is known about all of them.
-		"remove" => (methods, call, key, value) -> methods.forgettingEntries(call,
-		methods.collectionCallId(call.receiverId, "remove", call.argumentIds, TBool, call.span)),
-		"clear" => (methods, call, key, value) -> methods.forgettingEntries(call,
-		methods.collectionCallId(call.receiverId, "clear", [], TVoid, call.span)),
-		"keys" => (methods, call, key,
-		value) -> methods.iteratorId(methods.collectionCallId(call.receiverId, "keys", [],
-		CompilerTypes.array(key), call.span), key, call.span),
-		"values" => (methods, call, key, value) -> methods.mapValuesId(call, value),
-		"keyArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "keyArray", [],
-		CompilerTypes.array(key), call.span),
-		"valueArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "valueArray", [],
-		CompilerTypes.array(value), call.span),
-		"iterator" => (methods, call, key, value) -> methods.mapValuesId(call, value),
-		"copy" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "copy", [],
-		methods.bodyTyper.activeBuilder.exprTypeAt(call.receiverId), call.span),
-		"size" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "size", [], TInt,
-		call.span)];
+			"get" => (methods, call, key, value) -> FlowAnalysis.mapReadId(methods.bodyTyper.activeBuilder, call.scope,
+			call.receiverId, call.argumentIds[0], value, call.span),
+			"exists" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "exists",
+			call.argumentIds,
+			TBool, call.span),
+			// Another key spelling may name the same entry, so removing any key forgets what is known about all of them.
+			"remove" => (methods, call, key, value) -> methods.forgettingEntries(call,
+			methods.collectionCallId(call.receiverId, "remove", call.argumentIds, TBool, call.span)),
+			"clear" => (methods, call, key, value) -> methods.forgettingEntries(call,
+			methods.collectionCallId(call.receiverId, "clear", [], TVoid, call.span)),
+			"keys" => (methods, call, key,
+			value) -> methods.iteratorId(methods.collectionCallId(call.receiverId, "keys", [],
+			CompilerTypes.array(key), call.span), key, call.span),
+			"values" => (methods, call, key, value) -> methods.mapValuesId(call, value),
+			"keyArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "keyArray", [],
+			CompilerTypes.array(key), call.span),
+			"valueArray" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "valueArray", [],
+			CompilerTypes.array(value), call.span),
+			"iterator" => (methods, call, key, value) -> methods.mapValuesId(call, value),
+			"copy" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "copy", [],
+			methods.bodyTyper.activeBuilder.exprTypeAt(call.receiverId), call.span),
+			"size" => (methods, call, key, value) -> methods.collectionCallId(call.receiverId, "size", [], TInt,
+			call.span)];
 
 	/** `map.values()`: an iterator over a snapshot of the values. */
 	function mapValuesId(call:BuiltinCall, value:CompilerType):TypedExprId

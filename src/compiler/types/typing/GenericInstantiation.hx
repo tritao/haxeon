@@ -16,6 +16,7 @@ import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.AstFunctions;
 import compiler.types.Type.CompilerType;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.TypeRelations;
 import compiler.types.IterationProtocol;
 import compiler.types.Monomorphs;
@@ -304,6 +305,40 @@ class GenericInstantiation {
 		if (fn.typeConstraints != null)
 			for (constraint in fn.typeConstraints)
 				checkConstraint(constraint, substitutions, span);
+	}
+
+	/**
+	 * `argumentId`, given for a parameter whose type is a type parameter of `fn`, as its first view that meets the constraints the
+	 * type it reads as does not (`FlowAnalysis.convertibleViewId` where the parameter's type is known).
+	 */
+	public function constrainedViewId(fn:AstFunction, declared:AstArgument, argumentId:TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			views = b.exprViewsAt(argumentId),
+			constraints = fn.typeConstraints,
+			parameter = switch declared.type {
+				case NamedType(name) if (functionTypeParameters(fn).contains(name)): name;
+				default: null;
+			};
+		if (views == null || constraints == null || parameter == null)
+			return argumentId;
+		var name:String = parameter,
+			bounds:Array<AstTypeConstraint> = constraints;
+		function meets(type:CompilerType):Bool {
+			// What the other parameters stand for is not known yet, and is checked once it is.
+			var trial:Map<String, CompilerType> = [
+				for (each in functionTypeParameters(fn)) each => each == name ? type : TDynamic
+			];
+			for (bound in bounds)
+				if (bound.parameter == name && !session.relations.satisfiesConstraint(type,
+					session.declarations.resolve(bound.type, bound.span, trial)))
+					return false;
+			return true;
+		}
+		if (!meets(b.exprTypeAt(argumentId)))
+			for (view in views)
+				if (meets(view))
+					return FlowAnalysis.viewId(b, argumentId, view);
+		return argumentId;
 	}
 
 	public function checkConstraint(constraint:AstTypeConstraint,

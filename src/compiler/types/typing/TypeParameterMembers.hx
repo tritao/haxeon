@@ -7,6 +7,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
+import compiler.types.analysis.FlowAnalysis;
 import compiler.types.typing.generators.FlagsGenerator;
 
 /**
@@ -38,6 +39,35 @@ class TypeParameterMembers {
 				return builder.emitCastId(receiverId, bound, builder.exprSpanAt(receiverId));
 		throw new MissingMember(DiagnosticCode.NAME_OR_MEMBER, '$display has no field $name', span,
 			AbstractProperties.nameSpan(span, name, true));
+	}
+
+	/**
+	 * `receiverId` as the first of its views that has the member `name`, when the type it reads as has none: a `Base` that tested
+	 * as a `Named` has the members of both (`FlowAnalysis.testedTypes`). `receiverId` itself when that finds none.
+	 */
+	public static function viewId(session:TypingSession, bodyTyper:BodyTyping, builder:TypedBodyBuilder,
+			receiverId:TypedExprId, name:String):TypedExprId {
+		var views = builder.exprViewsAt(receiverId);
+		if (views != null && !hasMember(session, bodyTyper, builder.exprTypeAt(receiverId), name))
+			for (view in views)
+				if (hasMember(session, bodyTyper, view, name))
+					return FlowAnalysis.viewId(builder, receiverId, view);
+		return receiverId;
+	}
+
+	/** `iterableId` as the first of its views a loop walks, when the type it reads as is neither an iterable nor an iterator. */
+	public static function iterableViewId(session:TypingSession, bodyTyper:BodyTyping, builder:TypedBodyBuilder,
+			iterableId:TypedExprId, keyValue:Bool):TypedExprId {
+		if (builder.exprViewsAt(iterableId) == null)
+			return iterableId;
+		var type = builder.exprTypeAt(iterableId), names = [keyValue ? "keyValueIterator" : "iterator", "hasNext"];
+		if (!Lambda.exists(names, name -> hasMember(session, bodyTyper, type, name)))
+			for (name in names) {
+				var view = viewId(session, bodyTyper, builder, iterableId, name);
+				if (view != iterableId)
+					return view;
+			}
+		return iterableId;
 	}
 
 	/**
@@ -78,6 +108,9 @@ class TypeParameterMembers {
 				MemberAccess.methodInfoById(session, owner, name) != null;
 			case TAbstract(owner, _, _):
 				session.hasSignature(owner + "." + name);
+			case TTypeParameter(_, _):
+				Lambda.exists(session.declarations.typeParameterBounds(type), bound -> hasMember(session, bodyTyper,
+					bound, name));
 			default: false;
 		};
 	}

@@ -37,6 +37,9 @@ final class FlowPlace {
 	public final parent:Null<FlowPlace>;
 	public final step:FlowStep;
 
+	/** Whether some branch recorded a fact here with more than one type (`FlowFacts.views`), so that others need not look. */
+	public var hasViews:Bool = false;
+
 	var fields:Null<Map<String, FlowPlace>> = null;
 	var arrayEntries:Null<Map<Int, FlowPlace>> = null;
 	var placeEntries:Null<Map<FlowPlace, FlowPlace>> = null;
