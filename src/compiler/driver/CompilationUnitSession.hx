@@ -112,10 +112,11 @@ class CompilationUnitSession {
 	/**
 	 * Captures and stores `.hxcu` artifacts for `"stdlib"`, every compiled dependency package unit,
 	 * and (when 2+ units are present) their composite multi-unit seed bundle so subsequent cold builds
-	 * reuse all unchanged units without re-parsing or re-typing.
+	 * reuse all unchanged units without re-parsing or re-typing. Returns what the cache then holds of `active`, for the
+	 * session's next build to tell that there is nothing to save, or null when saving failed.
 	 */
 	public static function saveUnits(request:CompilerRequest, active:Compiler, unitCacheDir:String,
-			compilerVersion:String):Void {
+			compilerVersion:String):Null<SavedUnits> {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir);
 			var targetProfile = targetProfileKey(request);
@@ -127,6 +128,7 @@ class CompilationUnitSession {
 			var pendingStores:Array<CompilationUnitArtifact> = [];
 			var interfaceDigests:Map<String, UnitDigest> = [];
 			var keepKeys:Map<String, Bool> = [];
+			var saved:Array<{name:String, key:UnitDigest}> = [];
 
 			// 1. Standard library unit.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
@@ -150,6 +152,7 @@ class CompilationUnitSession {
 			unitFilters.push(stdFilter);
 			interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
 			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
+			saved.push({name: STDLIB_UNIT_NAME, key: stdArtifact.header.cacheKey});
 
 			// 2. Dependency package units in deterministic topological order.
 			var baseOpts = stdlibOptionsKey(request);
@@ -182,6 +185,7 @@ class CompilationUnitSession {
 				unitFilters.push(pkg.moduleFilter);
 				interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
 				keepKeys.set(pkgArtifact.header.cacheKey.toHex(), true);
+				saved.push({name: pkg.unitName, key: pkgArtifact.header.cacheKey});
 			}
 
 			// 3. Composite multi-unit bundle seed for restoring all matched units together in one load.
@@ -194,6 +198,7 @@ class CompilationUnitSession {
 				var bundleKey = CompilationUnitCache.computeKey(CompilationUnitLoader.BUNDLE_UNIT_NAME,
 					compilerVersion, targetProfile, pkgOpts, bundleDigest, bundleDeps);
 				keepKeys.set(bundleKey.toHex(), true);
+				saved.push({name: CompilationUnitLoader.BUNDLE_UNIT_NAME, key: bundleKey});
 				if (!cache.exists(CompilationUnitLoader.BUNDLE_UNIT_NAME, bundleKey)) {
 					pendingStores.push(CompilationUnitBuilder.capture(active.state, {
 						unitName: CompilationUnitLoader.BUNDLE_UNIT_NAME,
@@ -212,7 +217,10 @@ class CompilationUnitSession {
 
 			// 5. Enforce bounded disk cache size while protecting all keys used or saved in this build.
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
-		} catch (_:haxe.Exception) {}
+			return new SavedUnits(active, unitCacheDir, saved);
+		} catch (_:haxe.Exception) {
+			return null;
+		}
 	}
 
 	/**
@@ -874,4 +882,49 @@ class CompilationUnitSession {
 
 	static function computeFfiDigest(request:CompilerRequest):UnitDigest
 		return computeFfiDigestPaths(request.ffiInterfaces, request.ffiProjections);
+}
+
+/**
+ * What a session last saved its compilation units from (`CompilationUnitSession.saveUnits`). A save reads and digests every
+ * library source to find the units' keys, which an edit of the project's own code leaves as they were.
+ */
+class SavedUnits {
+	final directory:String;
+	final units:Array<{name:String, key:UnitDigest}>;
+
+	/**
+	 * The library modules the units were made from: how many, and the newest `ModuleState.revision` among them. A revision is
+	 * never given twice, so a module that joins or changes brings a newer one, and one that leaves lowers the count.
+	 */
+	final modules:{count:Int, newest:Int};
+
+	public function new(active:Compiler, directory:String, units:Array<{name:String, key:UnitDigest}>) {
+		this.directory = directory;
+		this.units = units;
+		modules = packageModules(active);
+	}
+
+	/** Whether `directory` still holds the units of `active`, whose library modules are those they were saved from. */
+	public function hold(active:Compiler, directory:String):Bool {
+		var current = packageModules(active);
+		if (directory != this.directory || current.count != modules.count || current.newest != modules.newest)
+			return false;
+		// Another process may have pruned or removed them.
+		var cache = new CompilationUnitCache(directory);
+		for (unit in units)
+			if (!cache.exists(unit.name, unit.key))
+				return false;
+		return true;
+	}
+
+	static function packageModules(active:Compiler):{count:Int, newest:Int} {
+		var count = 0, newest = 0;
+		for (_ => module in active.state.modules)
+			if (module.packageCode) {
+				count++;
+				if (module.revision > newest)
+					newest = module.revision;
+			}
+		return {count: count, newest: newest};
+	}
 }

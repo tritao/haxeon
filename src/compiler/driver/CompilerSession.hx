@@ -128,6 +128,9 @@ class CompilerSession {
 	/** The number of the segment of `queryStore` the session loaded or last wrote (`QueryStoreFiles.save`). */
 	var queryStoreTip = 0;
 
+	/** What the unit cache holds of the session's compiler since its last save (`saveUnitCache`). */
+	public var savedUnits(default, null):Null<CompilationUnitSession.SavedUnits> = null;
+
 	/**
 	 * The last request that built and keeps a query store whose store is not written yet (`deferQueryStore`): the compile server
 	 * writes it once requests pause, and the session before its compiler goes.
@@ -153,6 +156,7 @@ class CompilerSession {
 	/** Drops the compiler and the session's caches, leaving only `queryStore` and `queryStoreTip` for the caller. */
 	function clearSessionState():Void {
 		compiler = null;
+		savedUnits = null;
 		writtenBaseline = null;
 		baselineDigests = [];
 		unrecordedPublication = null;
@@ -779,6 +783,7 @@ class CompilerSession {
 	/**
 	 * Captures and stores `"stdlib"` and compiled dependency package compilation unit artifacts into `request.unitCache`
 	 * after a successful build when the cache does not already hold entries for the current keys (ADR 0005 Migration Steps 2–3).
+	 * A build that left the library modules as the last save found them has nothing to save.
 	 */
 	public function saveUnitCache(request:CompilerRequest):Void {
 		var unitCacheDir = request.unitCache;
@@ -788,7 +793,9 @@ class CompilerSession {
 		if (!active.options.keepSession)
 			return;
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
-		CompilationUnitSession.saveUnits(request, active, unitCacheDir, version);
+		var saved = savedUnits;
+		if (saved == null || !saved.hold(active, unitCacheDir))
+			savedUnits = CompilationUnitSession.saveUnits(request, active, unitCacheDir, version);
 	}
 
 	/**

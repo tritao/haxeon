@@ -208,6 +208,7 @@ class CompilationUnitReuseMain {
 		try {
 			testSourceDigest(Path.join([tmpRoot, "digest"]));
 			testUnitExportBetweenProjectSaves(Path.join([tmpRoot, "both-stores"]));
+			testUnitsSavedWhenLibrariesChange(Path.join([tmpRoot, "save-again"]));
 			testStdlibUnitReuse(Path.join([tmpRoot, "stdlib-cache"]));
 			testInitializerOwnership(Path.join([tmpRoot, "initializers"]));
 			testPackageUnitReuseAndInvalidation(Path.join([tmpRoot, "pkg-work"]));
@@ -633,6 +634,46 @@ class CompilationUnitReuseMain {
 		var restarted = CompilerDriver.compile(request, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(restarted) > 0, "project baseline must restore without a unit cache");
 		assert(edited.compare(File.getBytes(output)) == 0, "project restart after unit export changed the output");
+	}
+
+	/** A session saves its units again once a library module changed or the cache lost them, and not after an edit of its own code. */
+	static function testUnitsSavedWhenLibrariesChange(workDir:String):Void {
+		var app = Path.join([workDir, "app"]),
+			lib = Path.join([workDir, "lib"]),
+			cache = Path.join([workDir, "units"]),
+			main = Path.join([app, "Main.hx"]),
+			math = Path.join([lib, "BaseMath.hx"]);
+		for (directory in [workDir, app, lib])
+			FileSystem.createDirectory(directory);
+		function saveMain(added:Int):Void
+			File.saveContent(main,
+				'import corelib.BaseMath;\nfunction main():Int {\n\treturn BaseMath.double(20) + $added;\n}\n');
+		saveMain(1);
+		File.saveContent(math, CORELIB_BASE);
+		var request = CompilerArguments.parse([
+			"--stdlib=stdlib", '--root=$app', '--package-root=corelib=$lib', '--dependency-root=$lib', "--entry=Main",
+			'--output=${Path.join([workDir, "main.hl"])}', '--unit-cache=$cache', main
+		]);
+		var session = new CompilerSession(COMPILER_VERSION);
+		function build():Null<compiler.driver.CompilationUnitSession.SavedUnits> {
+			CompilerDriver.compile(request, _ -> {}, session);
+			return session.savedUnits;
+		}
+		function coreUnits():Int
+			return FileSystem.readDirectory(Path.join([cache, "corelib"])).length;
+		var first = build();
+		assert(first != null && coreUnits() == 1, "the first build must save the package's unit");
+
+		saveMain(2);
+		assert(build() == first, "an edit of the program's own code must not save the units again");
+
+		File.saveContent(math, StringTools.replace(CORELIB_BASE, "x * 2", "x + x"));
+		var second = build();
+		assert(second != first && coreUnits() == 2, "an edited package module must save its unit again");
+
+		FileTree.remove(cache);
+		saveMain(3);
+		assert(build() != second && coreUnits() == 1, "units gone from the cache must be saved again");
 	}
 
 	static function testDriverMultiPackageUnitCache(workDir:String):Void {
