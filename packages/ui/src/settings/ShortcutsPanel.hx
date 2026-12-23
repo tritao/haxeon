@@ -49,13 +49,14 @@ struct ShortcutsPanel implements View implements Equatable {
 		var searchStyle = LayoutStyle();
 		searchStyle.width = LayoutAxis.grow();
 		var rows:Array<Keyed> = [];
+		var shared = panel.sharedLabels();
 		for (group in panel.groups()) {
 			var headingStyle = LayoutStyle();
 			headingStyle.padding = Insets(0.0, 10.0, 0.0, 2.0);
 			rows.push(Keyed("group:" + group.name,
 				Text(SettingDefinition.labelFor(group.name), headingStyle)));
 			for (id in group.ids)
-				rows.push(Keyed("command:" + id, row(panel, id)));
+				rows.push(Keyed("command:" + id, row(panel, id, group.name, shared)));
 		}
 		if (rows.length == 0)
 			rows.push(Keyed("empty", Text("No commands match \"" + panel.filter + "\".")));
@@ -82,24 +83,28 @@ struct ShortcutsPanel implements View implements Equatable {
 		return Column(children, columnStyle).build(context);
 	}
 
-	function row(panel:ShortcutsPanelController, id:String):View {
+	function row(panel:ShortcutsPanelController, id:String, group:String, shared:Map<String, Bool>):View {
 		var labelStyle = LayoutStyle();
 		labelStyle.width = LayoutAxis.grow();
 		var label = panel.labelOf(id);
+		// What the row's buttons are named after. Two groups can each have an "Undo".
+		var name = shared.exists(label) ? label + " (" + SettingDefinition.labelFor(group) + ")" : label;
 		var children:Array<Keyed> = [Keyed("label", Text(label, labelStyle))];
 		var recording = panel.recordingId == id;
 		var captureStyle = LayoutStyle();
 		captureStyle.width = LayoutAxis.fixed(shortcutWidth);
-		var capture = Button(recording ? "Press a shortcut... (Esc cancels)" : panel.shortcutText(id), captureStyle,
-			() -> panel.record(id));
+		var shortcut = recording ? "Press a shortcut... (Esc cancels)" : panel.shortcutText(id);
+		// Named by its command too: the visible keys alone would call every unbound command's button "None".
+		var capture = Button(shortcut, captureStyle, () -> panel.record(id),
+			accessibilityLabel: name + " shortcut: " + shortcut);
 		children.push(Keyed("capture", ShortcutCapture(capture, recording, panel)));
 		var commands = panel.bindings.commands;
 		if (commands.hasCustomShortcuts(id))
 			children.push(Keyed("reset", IconButton(IconName.Reset,
-				"Reset " + label + " to its default shortcut", () -> panel.reset(id))));
+				"Reset " + name + " to its default shortcut", () -> panel.reset(id))));
 		if (commands.shortcutsFor(id).length > 0)
 			children.push(Keyed("clear", IconButton(IconName.Close,
-				"Remove the shortcuts of " + label, () -> panel.clear(id))));
+				"Remove the shortcuts of " + name, () -> panel.clear(id))));
 		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -244,6 +249,18 @@ class ShortcutsPanelController implements Observable {
 	public function labelOf(id:String):String {
 		var command = bindings.commands.get(id);
 		return command == null ? id : command.label;
+	}
+
+	/** The labels more than one command has. */
+	internal function sharedLabels():Map<String, Bool> {
+		var seen:Map<String, Bool> = Map(), shared:Map<String, Bool> = Map();
+		for (id in bindings.commands.ids()) {
+			var label = labelOf(id);
+			if (seen.exists(label))
+				shared.set(label, true);
+			seen.set(label, true);
+		}
+		return shared;
 	}
 
 	static function groupOf(id:String):String {

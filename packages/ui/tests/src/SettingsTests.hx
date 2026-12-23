@@ -680,6 +680,21 @@ class SettingsTests {
 			new SettingsStore(sampleRegistry())));
 		check(hasText(ui.submit(new ShortcutsPanel(shortcuts), frame), "Save"),
 			"the shortcuts panel lists the commands");
+		var unbound = sampleCommands([]);
+		unbound.register(new Command("editor.undo", "Undo", () -> {}));
+		unbound.register(new Command("sketch.undo", "Undo", () -> {}), "sketch");
+		var names:Array<String> = [];
+		ui.submit(new ShortcutsPanel(new ShortcutsPanelController(new ShortcutBindings(unbound,
+			new SettingsStore(sampleRegistry())))), frame).walk(node -> {
+			var semantics = node.semantics;
+			if (semantics != null && semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Button)
+				names.push(semantics.label ?? "");
+		});
+		for (name in ["Save shortcut: Ctrl+S", "Frame Selected shortcut: None", "Undo (Editor) shortcut: None",
+			"Undo (Sketch) shortcut: None"])
+			check(names.contains(name), 'a shortcut button is named by its command: $name in ${names.join("; ")}');
+		for (index in 0...names.length)
+			check(names.indexOf(names[index]) == index, "each button has a name of its own: " + names[index]);
 		shortcuts.setFilter("zzz");
 		check(hasText(ui.submit(new ShortcutsPanel(shortcuts), frame), "No commands match \"zzz\"."),
 			"the shortcuts panel shows its controller's filter");

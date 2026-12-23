@@ -515,6 +515,8 @@ private class SettingsTreeModel implements TreeViewModel {
 		return haxeon.ui.widgets.text.HighlightedText(SettingsCatalog.labelOf(key) + " (" + count + ")", query);
 	}
 
+	public function accessibleLabel(key:String):Null<String> return SettingsCatalog.labelOf(key);
+
 	public function cacheKey():String return contentKey;
 }
 
