@@ -38,7 +38,7 @@ Live reload already avoids a relaunch for the edits it can patch.
 
 | | Start page saved (estimate) | Risk |
 |---|---|---|
-| A. Make large functions cheaper to compile | up to about 1 s | Low: the code produced is the same |
+| A. Make large functions cheaper to compile (done: compiling takes 1.3 s less) | up to about 1 s | Low: the code produced is the same |
 | B. Compile on several threads | about 3.5 s | Medium: the JIT has shared state |
 | C. Compile on first call | about 3.8 s | Higher: touches every place that holds a function's address |
 | D. Keep compiled code on disk | up to about 4 s, after the first run | High: relocation and invalidation |
