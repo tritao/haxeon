@@ -102,7 +102,7 @@ class JsonSchemaGenerator {
 			var helper:TypedFunction = {
 				name: name,
 				role: ProviderFunction(TString,
-					ProviderOperations.detailed(ProviderOperation.Json, "schema:" + WireCodecGenerator.typeKey(type))),
+					ProviderOperations.detailed(ProviderOperation.JsonSchema, WireCodecGenerator.typeKey(type))),
 				origin: HelperRequests.subjectOrigin(type),
 				originKind: compiler.types.TypedAst.FunctionOriginKind.Helper,
 				typeArguments: null,

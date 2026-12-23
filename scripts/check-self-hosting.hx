@@ -98,9 +98,15 @@ function main() {
 			env: ["HAXEON_COMPILER_SERVER_HL" => '$work/entry-cli.CompilerServer.hl'],
 			log: programsLog
 		}) != 0) {
-		var failures =
-			[for (line in Files.readText(programsLog).unwrap().split("\n")) if (line.startsWith("FAIL")) line];
-		_ = Stdio.stderr().writeText(failures.slice(0, 20).join("\n") + "\n" + Script.tail(programsLog, 3) + "\n");
+		// With the line before each, which says why a compile failed.
+		var lines = Files.readText(programsLog).unwrap().split("\n"), failures:Array<String> = [];
+		for (index => line in lines)
+			if (line.startsWith("FAIL")) {
+				if (index > 0)
+					failures.push(lines[index - 1]);
+				failures.push(line);
+			}
+		_ = Stdio.stderr().writeText(failures.slice(0, 40).join("\n") + "\n" + Script.tail(programsLog, 3) + "\n");
 		Script.fail("FAIL: the program cases do not all pass when the self-hosted compile server compiles them");
 	}
 	var summary = Script.tail(programsLog, 1);

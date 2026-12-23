@@ -471,7 +471,8 @@ class ModuleFunctionEdges {
 	/**
 	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, has its subject as its
 	 * origin (`HelperRequests.subjectOrigin`), so no requester decides its module, and is held by the module `subjectModule` gives
-	 * that origin, so no entry does; and every kept `UnitIrFacts` entry agrees with the function's IR.
+	 * that origin, so no entry does; and every kept `UnitIrFacts` entry agrees with the function's IR. A helper whose role names no
+	 * subject (`ProviderOperations.namesSubject`) has some subject's origin, which its module is checked against.
 	 */
 	public static function check(session:SessionState, names:Array<String>, subjectModule:String->Null<String>,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Void {
@@ -485,7 +486,12 @@ class ModuleFunctionEdges {
 					if (!sharedName(fnName))
 						throw new InternalError('shared helper "$fnName" is not named as a shared helper');
 					var subject = switch fn.role {
-						case ProviderFunction(type, _): compiler.types.typing.HelperRequests.subjectOrigin(type);
+						case ProviderFunction(type, operation):
+							if (compiler.core.Provides.ProviderOperations.namesSubject(operation))
+								compiler.types.typing.HelperRequests.subjectOrigin(type);
+							else
+								compiler.types.typing.HelperRequests.declarationOrigin(compiler.types.typing
+									.HelperRequests.originSubject(fn.origin) ?? "");
 						default: null;
 					};
 					if (fn.origin != subject)
