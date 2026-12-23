@@ -1,7 +1,7 @@
 package compiler.modules;
 
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
+import portable.WideDigest;
 
 /**
  * A 128-bit content digest (matching `WideDigest`'s four 32-bit lanes) used for source digests,

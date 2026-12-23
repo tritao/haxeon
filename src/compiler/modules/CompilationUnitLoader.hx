@@ -4,8 +4,8 @@ import compiler.modules.CompilationUnitArtifact.ExportedModuleInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.query.QueryStore.StoredQueries;
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
+import portable.WideDigest;
 
 /** Decoded summary of a module's exported outline from `ExportedModuleInterface.outlineBytes`. */
 typedef ExportedOutlineSummary = {

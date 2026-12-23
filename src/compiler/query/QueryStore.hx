@@ -8,6 +8,7 @@ import compiler.query.QueryStoreFormat.QueryStoreFormat;
 import compiler.query.QueryStoreIdentity.NameTableReader;
 import compiler.query.QueryStoreIdentity.NameTableWriter;
 import haxe.io.Bytes;
+import portable.WideDigest;
 
 /**
  * How a kind's keys, dense ids of one process, are written to a store and found again in another (ADR 0025 decision 3): `write`

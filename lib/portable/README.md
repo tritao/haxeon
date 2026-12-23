@@ -8,6 +8,7 @@ either compiler:
 - `portable.Collector`: collects, reads the collector's counts and takes censuses and heap dumps (`std.memory.Collector` under
   Haxeon, the natives bound directly under stock Haxe).
 - `portable.ContentDigest`: SHA-256.
+- `portable.WideDigest`: a fast 128-bit digest, to tell values apart by what was fed in; not cryptographic.
 - `portable.FileStamp`: a file's size, times, inode and device, to tell whether it was written between two looks.
 - `portable.Lz4`: LZ4 blocks, compressed and decompressed by native C LZ4 on HashLink and AOT C, with pure-Haxe decoding fallback.
 - `portable.CurrentThread`: names the calling thread, and asks the system to run it as interactive work, under either

@@ -1,9 +1,9 @@
 package compiler.ir.codec;
 
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 import haxe.io.Encoding;
+import portable.WideDigest;
 
 /**
  * An output for the IR's codecs that digests what they write and keeps none of it: two values whose encodings have the same digest

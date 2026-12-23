@@ -8,7 +8,7 @@ import compiler.query.QueryStore.QueryKeyIdentity;
 import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 import compiler.query.WrittenQueryKind;
 import compiler.syntax.CanonicalDigest;
 import compiler.syntax.CanonicalDigest.PositionsCount;

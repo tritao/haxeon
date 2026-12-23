@@ -15,7 +15,7 @@ import compiler.backend.hl.incremental.HlRequestKeys;
 import compiler.backend.hl.incremental.HlSymbolRequest.HlRemap;
 import compiler.backend.hl.incremental.HlSymbolTable;
 import compiler.ir.pipeline.StaticInitializationOrder;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 import compiler.semantic.DeclarationOwners;
 import compiler.semantic.DeclarationOwners.DeclarationLineage;
 import haxe.io.Bytes;

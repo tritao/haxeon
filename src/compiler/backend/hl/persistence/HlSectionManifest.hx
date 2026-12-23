@@ -6,8 +6,8 @@ import compiler.ir.IrFunction;
 import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import compiler.query.WideDigest;
 import compiler.semantic.DeclarationOwners;
+import portable.WideDigest;
 
 /**
  * Per-section metadata persisted alongside `StoredHlSections`, sufficient to decide whether a section is unchanged on a

@@ -9,8 +9,8 @@ import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
+import portable.WideDigest;
 
 /**
  * Persisted build-level manifest for the Wasm backend (`wasm-manifest`, covering `wasm32` and `wasm-gc`): a 128-bit

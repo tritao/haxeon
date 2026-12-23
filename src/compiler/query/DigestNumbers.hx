@@ -1,5 +1,7 @@
 package compiler.query;
 
+import portable.WideDigest;
+
 /**
  * Numbers kept by the 128-bit digest of what they stand for (`WideDigest`), which is not kept: an open-addressed table over flat
  * columns, so that a store gives it back as the words it wrote and no text is made for a lookup. No number is 0.

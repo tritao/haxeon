@@ -6,6 +6,7 @@ import compiler.query.QueryStore.QueryStoreLoad;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import haxe.io.Bytes;
+import portable.WideDigest;
 
 /** A 128-bit process-independent fingerprint of everything a cached backend unit read. */
 typedef BackendUnitFingerprint = {

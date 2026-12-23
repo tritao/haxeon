@@ -1,8 +1,8 @@
 package build.execution;
 
 import build.execution.ContentDigestCache.DigestEntry;
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
+import portable.WideDigest;
 import sys.io.File;
 #if (target.threaded && !eval)
 import sys.thread.Mutex;

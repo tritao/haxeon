@@ -14,7 +14,7 @@ import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.IrFunction;
 import compiler.query.StoredBackendUnits;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 import compiler.backend.wasm.WasmEncoder;
 import compiler.backend.wasm.WasmModuleSupport;
 import compiler.backend.wasm.WasmTypeIdPlan;

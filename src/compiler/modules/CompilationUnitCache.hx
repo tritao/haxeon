@@ -4,8 +4,8 @@ import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
 import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
-import compiler.query.WideDigest;
 import haxe.io.Path;
+import portable.WideDigest;
 import sys.FileSystem;
 import sys.io.File;
 

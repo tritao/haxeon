@@ -536,7 +536,7 @@ class ProgramNames {
 				part.addUniverse(names);
 			names.sort(Reflect.compare);
 			universe = names.join(";");
-			var digest = new compiler.query.WideDigest();
+			var digest = new portable.WideDigest();
 			digest.string(universe);
 			digest.finish();
 			universeDigest = digest.first + ":" + digest.second + ":" + digest.third + ":" + digest.fourth;

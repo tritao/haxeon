@@ -11,7 +11,7 @@ import compiler.core.PeakProbe;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleScope;
 import compiler.semantic.ProgramNames;

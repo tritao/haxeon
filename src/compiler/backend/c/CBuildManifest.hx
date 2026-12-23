@@ -9,10 +9,10 @@ import compiler.ir.codec.IrFunctionTable;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.StoredBackendUnits;
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import portable.WideDigest;
 
 /**
  * Persisted build-level manifest for the HLC backend (`hlc-manifest`): a 128-bit process-independent structural digest of the

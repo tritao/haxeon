@@ -9,7 +9,7 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import compiler.query.QueryStore.QueryValueCodec;
 import compiler.query.QueryStore.StoreUnreadable;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 
 /** A boxed value: identity tells a value kept by early cutoff from an equal one computed again. */
 private class Total {

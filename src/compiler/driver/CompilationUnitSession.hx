@@ -12,8 +12,8 @@ import compiler.modules.CompilationUnitBuilder.PackageUnitScan;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
-import compiler.query.WideDigest;
 import haxe.io.Path;
+import portable.WideDigest;
 import sys.FileSystem;
 import sys.io.File;
 

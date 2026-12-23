@@ -37,7 +37,7 @@ private typedef HlcEmitInputs = {
 /** What one thread lowers with: its own lowering state and fingerprint digest. */
 private typedef HlcEmitWorker = {
 	final lower:CFunctionLower;
-	final digest:compiler.query.WideDigest;
+	final digest:portable.WideDigest;
 }
 
 /** One module group's files and what they name, merged into the module in group order once every group is lowered. */
@@ -617,7 +617,7 @@ class CModule {
 		var module = this;
 		compiler.core.Parallel.forEachWith(groups.length, threads, () -> ({
 			lower: new CFunctionLower(module),
-			digest: new compiler.query.WideDigest()
+			digest: new portable.WideDigest()
 		}:HlcEmitWorker), (groupIndex, worker) -> {
 			results[groupIndex] = module.lowerModuleGroup(groups[groupIndex], inputs, worker);
 		}, 1);

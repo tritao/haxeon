@@ -1,13 +1,13 @@
 package compiler.syntax;
 
 import compiler.core.Source.SourceSpan;
-import compiler.query.WideDigest;
 import compiler.syntax.Ast;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
 import compiler.syntax.AstBody.AstStmtId;
 import compiler.syntax.AstBody.AstStmtKind;
+import portable.WideDigest;
 
 /** How positions count in the digest of a canonical form (`CanonicalDigest`). */
 enum abstract PositionsCount(Int) {

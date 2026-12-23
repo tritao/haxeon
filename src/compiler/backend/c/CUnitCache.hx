@@ -11,10 +11,10 @@ import compiler.ir.IrOpcode;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.query.StoredBackendUnits;
-import compiler.query.WideDigest;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
 import haxe.io.BytesOutput;
+import portable.WideDigest;
 
 /** Decoded payload of one cached HLC lowered function unit. */
 typedef HlcCachedUnit = {

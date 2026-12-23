@@ -1,9 +1,9 @@
-package compiler.query;
+package portable;
 
 /**
  * A 128-bit digest of the parts fed in, in order: MurmurHash3's x86 128-bit mixing over 32-bit words. Wide enough that two
  * values with equal digests are taken to be equal without keeping either value, as a stored print is compared with a new
- * one (`DeclarationPrints`). Feeding allocates nothing; `finish` gives the four lanes.
+ * one. Feeding allocates nothing; `finish` gives the four lanes.
  */
 class WideDigest {
 	static inline final C1 = 0x239B961B;
@@ -11,9 +11,16 @@ class WideDigest {
 	static inline final C3 = 0x38B34AE5;
 	static final C4:Int = cast 0xA1E38B93;
 
+	/** The digest's first 32 bits, after `finish`. */
 	public var first(default, null):Int = 0;
+
+	/** The digest's second 32 bits, after `finish`. */
 	public var second(default, null):Int = 0;
+
+	/** The digest's third 32 bits, after `finish`. */
 	public var third(default, null):Int = 0;
+
+	/** The digest's last 32 bits, after `finish`. */
 	public var fourth(default, null):Int = 0;
 
 	var k1 = 0;
@@ -29,10 +36,12 @@ class WideDigest {
 	/** Whether the lanes hold a finished digest: the next part fed starts another value, from the initial lanes. */
 	var finished = false;
 
+	/** A digest with nothing fed yet. */
 	public function new() {
 		reset();
 	}
 
+	/** Drops what was fed: the next part starts another value. */
 	public function reset():Void {
 		first = 0;
 		second = 0;
@@ -43,6 +52,7 @@ class WideDigest {
 		finished = false;
 	}
 
+	/** One 32-bit word. */
 	public function int(value:Int):Void {
 		if (finished)
 			reset();
@@ -64,6 +74,7 @@ class WideDigest {
 		}
 	}
 
+	/** A flag, as the word 1 or 0. */
 	public inline function bool(value:Bool):Void
 		int(value ? 1 : 0);
 

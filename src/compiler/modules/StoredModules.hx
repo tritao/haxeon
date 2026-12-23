@@ -14,7 +14,7 @@ import compiler.modules.StoredModuleCodec.StoredDeclarations;
 import compiler.modules.StoredModuleCodec.StoredParse;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
-import compiler.query.WideDigest;
+import portable.WideDigest;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.GeneratedNames;
