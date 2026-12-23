@@ -224,6 +224,9 @@ typedef AnalysisResult = {
 	/** Unclosed freshly-owned `std.Disposable` locals (`TypedProgram.unclosedDisposables`). */
 	final unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable>;
 
+	/** Unreleased `std.thread.Mutex.acquire()` calls (`TypedProgram.mutexDeferReleases`). */
+	final mutexDeferReleases:Array<compiler.types.TypedAst.MutexDeferRelease>;
+
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
 

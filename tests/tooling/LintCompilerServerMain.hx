@@ -29,7 +29,8 @@ class LintCompilerServerMain {
 		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
-		"unclosed-disposable"
+		"unclosed-disposable",
+		"mutex-defer-release"
 	];
 
 	static function main():Void {
@@ -108,6 +109,8 @@ class LintCompilerServerMain {
 			'	maybeSave();',
 			'	var leaked = new Res();',
 			'	trace(leaked != null);',
+			'	var lock = new std.thread.Mutex();',
+			'	lock.acquire();',
 			'}',
 			''
 		]);
@@ -178,6 +181,8 @@ class LintCompilerServerMain {
 			'	maybeSave();',
 			'	var leaked = new Res();',
 			'	trace(leaked != null);',
+			'	var lock = new std.thread.Mutex();',
+			'	lock.acquire();',
 			'}',
 			''
 		]);

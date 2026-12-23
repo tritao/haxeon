@@ -396,7 +396,8 @@ class TypedProgramAssembler {
 			lambdaTrailingValues: lint.lambdaTrailingValues.copy(),
 			typedefMutations: lint.typedefMutations.copy(),
 			discardedResults: lint.discardedResults.copy(),
-			unclosedDisposables: lint.unclosedDisposables.copy()
+			unclosedDisposables: lint.unclosedDisposables.copy(),
+			mutexDeferReleases: lint.mutexDeferReleases.copy()
 		};
 	}
 

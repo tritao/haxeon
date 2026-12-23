@@ -23,13 +23,11 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `no-dynamic`: flags explicit `Dynamic` type annotations (including generic arguments like `Array<Dynamic>`).
 - `no-untyped`: flags `untyped` expressions as well as `import Reflect;`, `using Reflect;`, and `Reflect.*` usage.
 - `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
-- `disposable-interface`: flags classes declaring non-override `public function dispose():Void` (zero required args)
+- `disposable-interface`: flags classes declaring non-override `public function dispose():Void` (zero parameters)
   without implementing `std.Disposable` or `Disposable`.
 - `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`).
 - `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, and self-assignments
   (`a = a`, `this.a = this.a`) on simple identifier/field paths.
-- `mutex-defer-release`: flags zero-argument `<receiver>.acquire()` calls with no matching `<receiver>.release()` in
-  the same function/lambda scope (advise `defer <receiver>.release();`).
 
 Select or exclude rules and groups on the command line:
 
@@ -113,6 +111,10 @@ missing quantity
   `std.Disposable` values that are never disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`)
   and never escape (returned, stored in a field/array/map/object/enum, passed as an argument, aliased, thrown, or
   captured). Borrowed locals such as `var s = this.session;` are not flagged.
+- **`mutex-defer-release`**: type-aware rule that reports zero-argument `<receiver>.acquire()` calls on
+  `std.thread.Mutex` instance receivers with no matching `<receiver>.release()` call in the same function or lambda
+  body (including inside `defer`). Calls on `std.thread.Semaphore`, custom classes, or static `Foo.acquire()` helpers
+  are not flagged.
 - **`manifest-policy`** (`--only manifest-policy --workspace FILE [--layering FILE]`): flags explicit downgrades or
   opt-outs across discovered `haxeon*.toml` manifests without requiring clean manifests to repeat defaults:
 

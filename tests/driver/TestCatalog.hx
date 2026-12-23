@@ -450,6 +450,7 @@ class TestCatalog {
 		"LintWorkspaceTypedMain",
 		"LintDiscardedResultMain",
 		"LintUnclosedDisposableMain",
+		"LintMutexDeferReleaseMain",
 		"LintManifestPolicyMain",
 		"WorkspaceDefaultsMain",
 		"LintGeneratedSourcesMain",

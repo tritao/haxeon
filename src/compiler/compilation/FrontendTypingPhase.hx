@@ -895,7 +895,8 @@ class FrontendTypingPhase {
 			lambdaTrailingValues: [],
 			typedefMutations: [],
 			discardedResults: [],
-			unclosedDisposables: []
+			unclosedDisposables: [],
+			mutexDeferReleases: []
 		};
 	}
 

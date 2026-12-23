@@ -171,7 +171,8 @@ class AnalysisTransaction {
 				integerTextUses: [],
 				typedefMutations: typed.typedefMutations,
 				discardedResults: typed.discardedResults,
-				unclosedDisposables: typed.unclosedDisposables
+				unclosedDisposables: typed.unclosedDisposables,
+				mutexDeferReleases: typed.mutexDeferReleases
 			};
 			return {
 				moduleNames: frontend.moduleNames,
@@ -185,6 +186,7 @@ class AnalysisTransaction {
 				typedefMutations: lint.typedefMutations,
 				discardedResults: lint.discardedResults,
 				unclosedDisposables: lint.unclosedDisposables,
+				mutexDeferReleases: lint.mutexDeferReleases,
 				moduleNamespaceUses: namespaceUses,
 				checkedBodies: [for (body in frontend.checkedBodies) body.typed],
 				frontendTypedFunctions: context.frontendTypedFunctions,
@@ -324,6 +326,7 @@ class AnalysisTransaction {
 			typedefMutations: lint.typedefMutations,
 			discardedResults: lint.discardedResults,
 			unclosedDisposables: lint.unclosedDisposables,
+			mutexDeferReleases: lint.mutexDeferReleases,
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: 0,
@@ -629,6 +632,7 @@ class AnalysisTransaction {
 			typedefMutations: [],
 			discardedResults: [],
 			unclosedDisposables: [],
+			mutexDeferReleases: [],
 			moduleNamespaceUses: [],
 			checkedBodies: [],
 			frontendTypedFunctions: typedCount,
@@ -647,7 +651,8 @@ class AnalysisTransaction {
 		integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse>,
 		typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>,
 		discardedResults:Array<compiler.types.TypedAst.DiscardedResult>,
-		unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable>
+		unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable>,
+		mutexDeferReleases:Array<compiler.types.TypedAst.MutexDeferRelease>
 	} {
 		var unboundLocals:Array<compiler.types.TypedAst.UnboundLocal> = [],
 			nonExceptionThrows:Array<compiler.types.TypedAst.NonExceptionThrow> = [],
@@ -655,7 +660,8 @@ class AnalysisTransaction {
 			integerTextUses:Array<compiler.types.TypedAst.IntegerTextUse> = [],
 			typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [],
 			discardedResults:Array<compiler.types.TypedAst.DiscardedResult> = [],
-			unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable> = [];
+			unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable> = [],
+			mutexDeferReleases:Array<compiler.types.TypedAst.MutexDeferRelease> = [];
 		for (name in names) {
 			var module = state.modules.get(name);
 			if (module == null || !module.units.anyLintFacts())
@@ -681,6 +687,7 @@ class AnalysisTransaction {
 						case TypedefMutated(mutation): typedefMutations.push(mutation);
 						case ResultDiscarded(result): discardedResults.push(result);
 						case DisposableUnclosed(disposable): unclosedDisposables.push(disposable);
+						case MutexWithoutDefer(release): mutexDeferReleases.push(release);
 					}
 			}
 		}
@@ -691,7 +698,8 @@ class AnalysisTransaction {
 			integerTextUses: integerTextUses,
 			typedefMutations: typedefMutations,
 			discardedResults: discardedResults,
-			unclosedDisposables: unclosedDisposables
+			unclosedDisposables: unclosedDisposables,
+			mutexDeferReleases: mutexDeferReleases
 		};
 	}
 

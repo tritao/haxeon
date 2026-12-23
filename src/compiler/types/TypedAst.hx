@@ -1109,6 +1109,9 @@ typedef TypedProgram = {
 
 	/** Local `std.Disposable` values created fresh and neither disposed nor escaped (`TypedProgram.unclosedDisposables`). */
 	final unclosedDisposables:Array<UnclosedDisposable>;
+
+	/** `std.thread.Mutex.acquire()` calls without a matching `.release()` in the same body (`TypedProgram.mutexDeferReleases`). */
+	final mutexDeferReleases:Array<MutexDeferRelease>;
 }
 
 /**
@@ -1231,6 +1234,22 @@ typedef UnclosedDisposable = {
 }
 
 /**
+ * A zero-argument `<receiver>.acquire()` call on a `std.thread.Mutex` instance with no matching `<receiver>.release()`
+ * in the same function or lambda body (including inside `defer`).
+ * `haxeon lint --only mutex-defer-release` reports these so callers add `defer <receiver>.release();`.
+ */
+typedef MutexDeferRelease = {
+	/** The `.acquire()` call expression. */
+	final span:SourceSpan;
+
+	/** The receiver path as displayed in diagnostics. */
+	final receiver:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
+}
+
+/**
  * What a typed body tells lint, kept with the unit that recorded it (`ModuleUnit.lintFacts`): a build that keeps a session keeps
  * each unit's with its module, so an analysis reports those of the units it did not type again as a fresh one would
  * (`AnalysisResult.unboundLocals`).
@@ -1243,6 +1262,7 @@ enum LintFact {
 	TypedefMutated(mutation:TypedefMutation);
 	ResultDiscarded(result:DiscardedResult);
 	DisposableUnclosed(disposable:UnclosedDisposable);
+	MutexWithoutDefer(release:MutexDeferRelease);
 }
 
 /** A source-declared target function with no generated body. */

@@ -82,8 +82,8 @@ class LintCommand {
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
 		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
-		+ "duplicate-branch, mutex-defer-release, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, unreachable, missing-import, "
+		+ "duplicate-branch, "
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, mutex-defer-release, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat, manifest-policy";
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
@@ -99,6 +99,7 @@ class LintCommand {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"mutex-defer-release",
 		"module-namespace",
 		"missing-import"
 	];
@@ -113,6 +114,7 @@ class LintCommand {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"mutex-defer-release",
 		"module-namespace"
 	];
 
@@ -375,7 +377,6 @@ class LintCommand {
 				checkDisposableInterface = selected.exists("disposable-interface"),
 				checkNanComparison = selected.exists("nan-comparison"),
 				checkDuplicateBranch = selected.exists("duplicate-branch"),
-				checkMutexDeferRelease = selected.exists("mutex-defer-release"),
 				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
@@ -383,7 +384,7 @@ class LintCommand {
 				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException
 				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer
 				&& !checkNoUnsafeCast && !checkNoDynamic && !checkNoUntyped && !checkNoNullSafetyOff
-				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch && !checkMutexDeferRelease)
+				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -445,8 +446,7 @@ class LintCommand {
 				|| (checkNoNullSafetyOff && !off.exists("no-null-safety-off"))
 				|| (checkDisposableInterface && !off.exists("disposable-interface"))
 				|| (checkNanComparison && !off.exists("nan-comparison"))
-				|| (checkDuplicateBranch && !off.exists("duplicate-branch"))
-				|| (checkMutexDeferRelease && !off.exists("mutex-defer-release"));
+				|| (checkDuplicateBranch && !off.exists("duplicate-branch"));
 			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
 			var unwrapInTries = checkUnwrapInTry && !off.exists("unwrap-in-try")
 				&& errorProgram != null ? UnwrapInTryLint.findInProgram(errorProgram) : [];
@@ -468,8 +468,6 @@ class LintCommand {
 				&& errorProgram != null ? NanComparisonLint.findInProgram(errorProgram) : [];
 			var duplicateBranches = checkDuplicateBranch && !off.exists("duplicate-branch")
 				&& errorProgram != null ? DuplicateBranchLint.findInProgram(errorProgram) : [];
-			var mutexMissingDefers = checkMutexDeferRelease && !off.exists("mutex-defer-release")
-				&& errorProgram != null ? MutexDeferReleaseLint.findInProgram(errorProgram) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source) : null;
@@ -484,7 +482,7 @@ class LintCommand {
 				&& unwrapInTries.length == 0 && silentCatches.length == 0 && catchCleanupDefers.length == 0
 				&& unsafeCasts.length == 0 && dynamicTypes.length == 0 && untypedUses.length == 0
 				&& nullSafetyOffs.length == 0 && missingDisposables.length == 0 && nanComparisons.length == 0
-				&& duplicateBranches.length == 0 && mutexMissingDefers.length == 0
+				&& duplicateBranches.length == 0
 				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
@@ -496,11 +494,11 @@ class LintCommand {
 				+ catchExceptions.length + catchStrings.length + unwrapInTries.length + silentCatches.length
 				+ catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length + untypedUses.length
 				+ nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
-				+ duplicateBranches.length + mutexMissingDefers.length + finals.length + shadows.length;
+				+ duplicateBranches.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + shadows.length + unwrapInTries.length
 				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
 				+ untypedUses.length + nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
-				+ duplicateBranches.length + mutexMissingDefers.length + unfixableCatchStrings;
+				+ duplicateBranches.length + unfixableCatchStrings;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -561,8 +559,6 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead');
 			for (item in duplicateBranches)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
-			for (item in mutexMissingDefers)
-				Sys.println('$path:${file.lineAt(item.start)}: "${item.receiver}.acquire()" has no matching "${item.receiver}.release()" in this scope; add "defer ${item.receiver}.release();"');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
 					+ (candidate.names.length == 1

@@ -14,7 +14,7 @@ typedef DisposableInterfaceFinding = {
 
 /**
  * Opt-in syntax/AST lint rule `disposable-interface`: flags classes declaring a non-override, non-static
- * `public function dispose():Void` (zero required arguments, `Void` or omitted return type) without declaring
+ * `public function dispose():Void` (zero parameters, `Void` or omitted return type) without declaring
  * `implements std.Disposable` or `implements Disposable`.
  */
 class DisposableInterfaceLint {
@@ -60,9 +60,8 @@ class DisposableInterfaceLint {
 			return false;
 		if (method.visibility != AstVisibility.Public)
 			return false;
-		for (arg in method.arguments)
-			if (!arg.optional && arg.defaultValue == null)
-				return false;
+		if (method.arguments.length != 0)
+			return false;
 		return switch method.result {
 			case VoidType | InferredType: true;
 			default: false;

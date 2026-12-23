@@ -820,6 +820,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					writer.span(disposable.span);
 					output.text(disposable.name);
 					output.text(disposable.typeName);
+				case MutexWithoutDefer(release):
+					output.count(7);
+					writer.span(release.span);
+					output.text(release.receiver);
 			}
 	}
 
@@ -844,6 +848,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				case 6:
 					var name = input.text();
 					DisposableUnclosed({span: span, name: name, typeName: input.text(), unit: unit});
+				case 7:
+					MutexWithoutDefer({span: span, receiver: input.text(), unit: unit});
 				case _: throw new compiler.core.InternalError("invalid lint fact in a module record");
 			}
 		}];

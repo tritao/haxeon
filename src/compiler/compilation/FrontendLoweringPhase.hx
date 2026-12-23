@@ -454,6 +454,8 @@ class FrontendLoweringPhase {
 				a.typeName == b.typeName && sameSpan(a.span, b.span);
 			case [DisposableUnclosed(a), DisposableUnclosed(b)]:
 				a.name == b.name && a.typeName == b.typeName && sameSpan(a.span, b.span);
+			case [MutexWithoutDefer(a), MutexWithoutDefer(b)]:
+				a.receiver == b.receiver && sameSpan(a.span, b.span);
 			default: false;
 		};
 

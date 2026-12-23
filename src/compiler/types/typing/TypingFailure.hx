@@ -5,6 +5,7 @@ import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.LambdaTrailingValue;
+import compiler.types.TypedAst.MutexDeferRelease;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.TypedFunction;
@@ -42,6 +43,9 @@ class TypingFailure extends CompileError {
 	/** The unclosed freshly-owned `std.Disposable` locals of the bodies that typed (`TypedProgram.unclosedDisposables`); none of a failed body's. */
 	public final unclosedDisposables:Array<UnclosedDisposable>;
 
+	/** The unreleased `std.thread.Mutex.acquire()` calls of the bodies that typed (`TypedProgram.mutexDeferReleases`); none of a failed body's. */
+	public final mutexDeferReleases:Array<MutexDeferRelease>;
+
 	/**
 	 * The types the table gave the unannotated fields that typed, by key (`DeclarationTypeTable.knownFieldTypes`), so the editor keeps
 	 * them next to the error.
@@ -66,7 +70,7 @@ class TypingFailure extends CompileError {
 			inferredSignatures:Map<String, InferredSignature>,
 			?checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>, ?partial:Array<TypedFunction>,
 			?typedefMutations:Array<TypedefMutation>, ?discardedResults:Array<DiscardedResult>,
-			?unclosedDisposables:Array<UnclosedDisposable>) {
+			?unclosedDisposables:Array<UnclosedDisposable>, ?mutexDeferReleases:Array<MutexDeferRelease>) {
 		super(diagnostics[0], diagnostics.slice(1));
 		this.typed = typed;
 		this.inferredFieldTypes = inferredFieldTypes;
@@ -77,6 +81,7 @@ class TypingFailure extends CompileError {
 		this.typedefMutations = typedefMutations ?? [];
 		this.discardedResults = discardedResults ?? [];
 		this.unclosedDisposables = unclosedDisposables ?? [];
+		this.mutexDeferReleases = mutexDeferReleases ?? [];
 		this.checkedBodies = checkedBodies ?? [];
 		this.partial = partial ?? [];
 	}

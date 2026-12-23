@@ -26,6 +26,7 @@ import compiler.service.SourceEdits;
 import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
+import compiler.types.TypedAst.MutexDeferRelease;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.UnboundLocal;
@@ -83,6 +84,8 @@ typedef TypedLintReport = {
  * - `unclosed-disposable`: each local initialized from a freshly constructed/owned `std.Disposable` value that is never
  *   disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`) and never escapes
  *   (`AnalysisResult.unclosedDisposables`).
+ * - `mutex-defer-release`: each zero-argument `<receiver>.acquire()` call on a `std.thread.Mutex` instance receiver with
+ *   no matching `<receiver>.release()` call in the same function or lambda body (`AnalysisResult.mutexDeferReleases`).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
@@ -129,6 +132,7 @@ class TypedLint {
 		"no-typedef-mutation",
 		"discarded-result",
 		"unclosed-disposable",
+		"mutex-defer-release",
 		"unreachable",
 		"missing-import"
 	];
@@ -752,6 +756,7 @@ class TypedLint {
 			case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
 			case "discarded-result": collect(discardedResults(failure.discardedResults));
 			case "unclosed-disposable": collect(unclosedDisposables(failure.unclosedDisposables));
+			case "mutex-defer-release": collect(mutexDeferReleases(failure.mutexDeferReleases));
 			default:
 		}
 
@@ -798,6 +803,7 @@ class TypedLint {
 				case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
 				case "discarded-result": collect(discardedResults(failure.discardedResults));
 				case "unclosed-disposable": collect(unclosedDisposables(failure.unclosedDisposables));
+				case "mutex-defer-release": collect(mutexDeferReleases(failure.mutexDeferReleases));
 				// Its bodies that typed are kept for the next analysis, which types them no more: their lambdas count now.
 				case "function-lambda": recordLambdas(failure.lambdaTrailingValues);
 				default:
@@ -883,6 +889,7 @@ class TypedLint {
 			case "no-typedef-mutation": typedefMutations(result.typedefMutations);
 			case "discarded-result": discardedResults(result.discardedResults);
 			case "unclosed-disposable": unclosedDisposables(result.unclosedDisposables);
+			case "mutex-defer-release": mutexDeferReleases(result.mutexDeferReleases);
 			case "module-namespace": namespaceUses(result.moduleNamespaceUses);
 			default: [];
 		};
@@ -930,6 +937,14 @@ class TypedLint {
 				span: disposable.span,
 				message: 'local "${disposable.name}" of Disposable type ${disposable.typeName} is never disposed or escaped: '
 					+ 'add "defer ${disposable.name}.dispose();" or transfer ownership'
+			}];
+
+	static function mutexDeferReleases(releases:Array<MutexDeferRelease>):Array<TypedFinding>
+		return [for (release in releases)
+			{
+				span: release.span,
+				message: '"${release.receiver}.acquire()" has no matching "${release.receiver}.release()" in this scope; '
+					+ 'add "defer ${release.receiver}.release();"'
 			}];
 
 	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>

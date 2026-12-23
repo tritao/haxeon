@@ -1009,6 +1009,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			typedefMutations = lint.typedefMutations.copy(),
 			discardedResults = lint.discardedResults.copy(),
 			unclosedDisposables = lint.unclosedDisposables.copy(),
+			mutexDeferReleases = lint.mutexDeferReleases.copy(),
 			fieldTypes:Map<String, CompilerType> = table == null ? [] : table.knownFieldTypes(),
 			signatures:Map<String, compiler.types.DeclarationTypes.InferredSignature> = table == null
 				? [] : table.typedSignatures();
@@ -1016,7 +1017,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		var partial = typePartialBodies();
 		throw new TypingFailure(errors, typed, unboundLocals, nonExceptionThrows, lambdaTrailingValues, fieldTypes,
 			signatures,
-			checked, partial, typedefMutations, discardedResults, unclosedDisposables);
+			checked, partial, typedefMutations, discardedResults, unclosedDisposables, mutexDeferReleases);
 	}
 
 	/**

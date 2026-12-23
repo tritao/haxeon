@@ -1,7 +1,6 @@
 import cli.lint.DisposableInterfaceLint;
 import cli.lint.DuplicateBranchLint;
 import cli.lint.LintCommand;
-import cli.lint.MutexDeferReleaseLint;
 import cli.lint.NanComparisonLint;
 import cli.lint.NoDynamicLint;
 import cli.lint.NoNullSafetyOffLint;
@@ -15,9 +14,9 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * Verifies the 8 opt-in syntax/correctness lint rules:
+ * Verifies the 7 opt-in syntax/correctness lint rules:
  * `no-unsafe-cast`, `no-dynamic`, `no-untyped`, `no-null-safety-off`, `disposable-interface`,
- * `nan-comparison`, `duplicate-branch`, and `mutex-defer-release`.
+ * `nan-comparison`, and `duplicate-branch`.
  */
 class LintSyntaxCorrectnessMain {
 	static function main():Void {
@@ -31,7 +30,6 @@ class LintSyntaxCorrectnessMain {
 			testDisposableInterface(base);
 			testNanComparison(base);
 			testDuplicateBranch(base);
-			testMutexDeferRelease(base);
 		} catch (e:Exception) {
 			FileTree.remove(base);
 			throw e;
@@ -239,8 +237,11 @@ class LintSyntaxCorrectnessMain {
 			'class Missing2 {',
 			'\tpublic function dispose() {}',
 			'}',
-			'class Missing3 {',
-			'\tpublic function dispose(?force:Bool):Void {}',
+			'class GoodOptionalArg {',
+			'\tpublic function dispose(?extra:Int):Void {}',
+			'}',
+			'class GoodDefaultArg {',
+			'\tpublic function dispose(force:Bool = false):Void {}',
 			'}',
 			'class GoodFull implements std.Disposable {',
 			'\tpublic function dispose():Void {}',
@@ -274,10 +275,9 @@ class LintSyntaxCorrectnessMain {
 		File.saveContent(path, source);
 
 		var findings = DisposableInterfaceLint.find(path, source);
-		if (findings.length != 3)
-			throw new Exception('expected 3 disposable-interface findings, got ${findings.length}');
-		if (findings[0].className != "Missing1" || findings[1].className != "Missing2"
-			|| findings[2].className != "Missing3")
+		if (findings.length != 2)
+			throw new Exception('expected 2 disposable-interface findings, got ${findings.length}: ${[for (f in findings) f.className].join(", ")}');
+		if (findings[0].className != "Missing1" || findings[1].className != "Missing2")
 			throw new Exception('unexpected disposable-interface class names: ${[for (f in findings) f.className].join(", ")}');
 		assertOptInAndUnfixable("disposable-interface", dir, path, source);
 	}
@@ -351,58 +351,5 @@ class LintSyntaxCorrectnessMain {
 		if (findings.length != 5)
 			throw new Exception('expected 5 duplicate-branch findings, got ${findings.length}: ${[for (f in findings) f.message].join(" | ")}');
 		assertOptInAndUnfixable("duplicate-branch", dir, path, source);
-	}
-
-	static function testMutexDeferRelease(base:String):Void {
-		var dir = Path.join([base, "mutex"]);
-		FileSystem.createDirectory(dir);
-		var path = Path.join([dir, "Sample.hx"]);
-		var source = [
-			'interface Lock {',
-			'\tfunction acquire():Void;',
-			'\tfunction tryAcquire():Bool;',
-			'\tfunction release():Void;',
-			'}',
-			'class Worker {',
-			'\tfinal lock:Lock;',
-			'\tpublic function new(lock:Lock) this.lock = lock;',
-			'\tpublic function bad1(m:Lock):Void {',
-			'\t\tm.acquire();',
-			'\t}',
-			'\tpublic function bad2():Void {',
-			'\t\tthis.lock.acquire();',
-			'\t}',
-			'\tpublic function badLambda(m:Lock):() -> Void {',
-			'\t\tm.acquire();',
-			'\t\treturn () -> m.release();',
-			'\t}',
-			'\tpublic function badWrongReceiver(a:Lock, b:Lock):Void {',
-			'\t\ta.acquire();',
-			'\t\tdefer b.release();',
-			'\t}',
-			'\tpublic function okDefer(m:Lock):Void {',
-			'\t\tm.acquire();',
-			'\t\tdefer m.release();',
-			'\t}',
-			'\tpublic function okDeferBlock():Void {',
-			'\t\tthis.lock.acquire();',
-			'\t\tdefer { this.lock.release(); }',
-			'\t}',
-			'\tpublic function okManual(m:Lock):Void {',
-			'\t\tm.acquire();',
-			'\t\tm.release();',
-			'\t}',
-			'\tpublic function okTryAcquire(m:Lock):Bool {',
-			'\t\treturn m.tryAcquire();',
-			'\t}',
-			'}',
-			''
-		].join("\n");
-		File.saveContent(path, source);
-
-		var findings = MutexDeferReleaseLint.find(path, source);
-		if (findings.length != 4)
-			throw new Exception('expected 4 mutex-defer-release findings, got ${findings.length}: ${[for (f in findings) f.receiver].join(", ")}');
-		assertOptInAndUnfixable("mutex-defer-release", dir, path, source);
 	}
 }

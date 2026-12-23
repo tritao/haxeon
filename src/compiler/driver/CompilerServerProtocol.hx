@@ -435,7 +435,8 @@ class CompilerServerProtocol {
 		"integer-text",
 		"no-typedef-mutation",
 		"discarded-result",
-		"unclosed-disposable"
+		"unclosed-disposable",
+		"mutex-defer-release"
 	];
 
 	/**

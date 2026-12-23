@@ -13,6 +13,7 @@ typedef LintFactCounts = {
 	final typedefMutations:Int;
 	final discardedResults:Int;
 	final unclosedDisposables:Int;
+	final mutexDeferReleases:Int;
 }
 
 /** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
@@ -45,12 +46,15 @@ class UnitLintFacts {
 	/** Unclosed freshly-owned `std.Disposable` locals; kept only for bodies that typed. */
 	public final unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable> = [];
 
+	/** Unreleased `std.thread.Mutex.acquire()` calls; kept only for bodies that typed. */
+	public final mutexDeferReleases:Array<compiler.types.TypedAst.MutexDeferRelease> = [];
+
 	public function new() {}
 
 	public function isEmpty():Bool
 		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0
 			&& integerTextUses.length == 0 && typedefMutations.length == 0 && discardedResults.length == 0
-			&& unclosedDisposables.length == 0;
+			&& unclosedDisposables.length == 0 && mutexDeferReleases.length == 0;
 
 	/** These facts by the unit that recorded each, in recording order. */
 	public function byUnit():Map<String, Array<LintFact>> {
@@ -75,6 +79,8 @@ class UnitLintFacts {
 			add(result.unit, ResultDiscarded(result));
 		for (disposable in unclosedDisposables)
 			add(disposable.unit, DisposableUnclosed(disposable));
+		for (release in mutexDeferReleases)
+			add(release.unit, MutexWithoutDefer(release));
 		return result;
 	}
 }
@@ -108,7 +114,8 @@ class UnitRecords {
 		integerTextUses: 0,
 		typedefMutations: 0,
 		discardedResults: 0,
-		unclosedDisposables: 0
+		unclosedDisposables: 0,
+		mutexDeferReleases: 0
 	};
 
 	/** The units whose bodies this session typed. */
@@ -209,7 +216,8 @@ class UnitRecords {
 			integerTextUses: facts.integerTextUses.length,
 			typedefMutations: facts.typedefMutations.length,
 			discardedResults: facts.discardedResults.length,
-			unclosedDisposables: facts.unclosedDisposables.length
+			unclosedDisposables: facts.unclosedDisposables.length,
+			mutexDeferReleases: facts.mutexDeferReleases.length
 		};
 	}
 
@@ -224,7 +232,8 @@ class UnitRecords {
 			integerTextUses = facts.integerTextUses,
 			typedefMutations = facts.typedefMutations,
 			discardedResults = facts.discardedResults,
-			unclosedDisposables = facts.unclosedDisposables;
+			unclosedDisposables = facts.unclosedDisposables,
+			mutexDeferReleases = facts.mutexDeferReleases;
 		if (unboundLocals.length > counts.unboundLocals)
 			unboundLocals.splice(counts.unboundLocals, unboundLocals.length - counts.unboundLocals);
 		if (nonExceptionThrows.length > counts.nonExceptionThrows)
@@ -241,6 +250,9 @@ class UnitRecords {
 		if (unclosedDisposables.length > counts.unclosedDisposables)
 			unclosedDisposables.splice(counts.unclosedDisposables,
 				unclosedDisposables.length - counts.unclosedDisposables);
+		if (mutexDeferReleases.length > counts.mutexDeferReleases)
+			mutexDeferReleases.splice(counts.mutexDeferReleases,
+				mutexDeferReleases.length - counts.mutexDeferReleases);
 	}
 
 	public function recordAnonymousUse(unit:String, name:String, fields:Array<AnonymousField>):Void {
@@ -372,6 +384,12 @@ class UnitRecords {
 				typeName: disposable.typeName,
 				unit: rename(disposable.unit)
 			});
+		for (release in facts.mutexDeferReleases)
+			into.mutexDeferReleases.push({
+				span: release.span,
+				receiver: release.receiver,
+				unit: rename(release.unit)
+			});
 	}
 
 	/** Takes the lint facts recorded, leaving none: what a typing worker recorded outside its units, for the program's. */
@@ -400,6 +418,8 @@ class UnitRecords {
 			into.discardedResults.push(result);
 		for (disposable in facts.unclosedDisposables)
 			into.unclosedDisposables.push(disposable);
+		for (release in facts.mutexDeferReleases)
+			into.mutexDeferReleases.push(release);
 	}
 
 	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void {
