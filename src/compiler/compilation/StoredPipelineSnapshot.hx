@@ -175,7 +175,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 			current.factsState = facts.inputState(profile);
 		}
 		output.text(inputs.environment);
-		var last = written;
+		final last = written;
 		for (part in 0...PARTS)
 			parts[part].write(output, encodePart(cast part, current), since != 0,
 				() -> last == null ? null : encodePart(cast part, last));
