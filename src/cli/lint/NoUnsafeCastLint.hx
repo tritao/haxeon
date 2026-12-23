@@ -5,16 +5,17 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 
-/** One bare untyped `cast expr` found by opt-in rule `no-unsafe-cast`. */
+/** One untyped `cast expr` found by opt-in rule `no-unsafe-cast`. */
 typedef NoUnsafeCast = {
 	final start:Int;
 }
 
 /**
- * Opt-in syntax/AST lint rule `no-unsafe-cast`: flags bare untyped `cast expr` (`Cast(e, null, _)` in the AST) when
- * it is not directly wrapped in a type check `(cast expr : T)`.
+ * Opt-in syntax/AST lint rule `no-unsafe-cast`: flags the untyped `cast expr` (`Cast(e, null, _)` in the AST), also where a
+ * type is written around it, `(cast expr : Type)`: that type says what the cast makes, but the cast is as unchecked, and skips
+ * null safety, as a bare one does.
  *
- * Safe typed casts `cast(expr, Type)` and checked casts `(cast expr : Type)` are not flagged.
+ * The typed cast `cast(expr, Type)`, the safe cast `expr as? Type` and a type check `(expr : Type)` are not flagged.
  */
 class NoUnsafeCastLint {
 	final findings:Array<NoUnsafeCast> = [];
@@ -47,17 +48,6 @@ class NoUnsafeCastLint {
 						walker.walkExpr(cv.value);
 		}
 		return walker.findings;
-	}
-
-	static function unwrapAnnotated(expr:AstExpression):AstExpression {
-		var current = expr;
-		while (true)
-			switch current {
-				case AnnotatedExpression(_, inner, _):
-					current = inner;
-				default:
-					return current;
-			}
 	}
 
 	function walkStatements(stmts:Array<AstStatement>):Void {
@@ -120,13 +110,7 @@ class NoUnsafeCastLint {
 	function walkExpr(expr:AstExpression):Void {
 		switch expr {
 			case CheckType(inner, _, _):
-				switch unwrapAnnotated(inner) {
-					case Cast(target, null, _):
-						// `(cast expr : T)` is an explicitly type-checked cast; still inspect `target`.
-						walkExpr(target);
-					default:
-						walkExpr(inner);
-				}
+				walkExpr(inner);
 			case Cast(target, null, span):
 				findings.push({start: span.start});
 				walkExpr(target);

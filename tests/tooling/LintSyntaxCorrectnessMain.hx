@@ -82,21 +82,26 @@ class LintSyntaxCorrectnessMain {
 			'\tfinal bad2:Foo = cast (x);',
 			'\tfinal bad3 = cast (cast y : Foo);',
 			'\tfinal ok1 = cast(x, Foo);',
-			'\tfinal ok2 = (cast x : Foo);',
-			'\tfinal ok3 = (cast y : Array<Int>);',
-			'\treturn ok1 != null ? ok2 : bad2;',
+			'\tfinal bad4 = (cast x : Foo);',
+			'\tfinal bad5 = (cast y : Array<Int>);',
+			'\tfinal bad6 = (cast bad4 : Foo) as? Foo;',
+			'\tfinal ok2 = x as? Foo;',
+			'\treturn ok2 ?? ok1;',
 			'}',
 			''
 		].join("\n");
 		File.saveContent(path, source);
 
 		var findings = NoUnsafeCastLint.find(path, source);
-		if (findings.length != 3)
-			throw new Exception('expected 3 no-unsafe-cast findings, got ${findings.length}');
+		// Two in `bad3`, whose casts nest: the type written around an untyped cast does not check it.
+		var lines = [for (finding in findings) source.substr(0, finding.start).split("\n").length];
+		if (lines.join(",") != "3,4,5,5,7,8,9")
+			throw new Exception('expected no-unsafe-cast on lines 3, 4, 5 (twice), 7, 8 and 9, got ${lines.join(",")}');
 		assertOptInAndUnfixable("no-unsafe-cast", dir, path, source);
 
 		var clean = Path.join([dir, "Clean.hx"]);
-		var cleanSrc = 'class Foo {}\nfunction f(x:Any):Foo { final a = cast(x, Foo); return (cast x : Foo); }\n';
+		var cleanSrc =
+			'class Foo {}\nfunction f(x:Any, y:Foo):Foo { final a = cast(x, Foo); final b = x as? Foo; return (b ?? a : Foo); }\n';
 		File.saveContent(clean, cleanSrc);
 		if (NoUnsafeCastLint.find(clean, cleanSrc).length != 0)
 			throw new Exception("expected 0 no-unsafe-cast findings on clean file");

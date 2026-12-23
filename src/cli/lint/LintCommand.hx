@@ -593,7 +593,7 @@ class LintCommand {
 			for (item in catchCleanupDefers)
 				Sys.println('$path:${file.lineAt(item.start)}: Duplicate cleanup in try/catch-rethrow (${item.preview}) can be replaced with defer');
 			for (item in unsafeCasts)
-				Sys.println('$path:${file.lineAt(item.start)}: Unsafe untyped cast; use safe cast(expr, Type) or explicit typing instead');
+				Sys.println('$path:${file.lineAt(item.start)}: Unchecked untyped cast; use the checked cast(expr, Type), expr as? Type or explicit typing instead');
 			for (item in dynamicTypes)
 				Sys.println('$path:${file.lineAt(item.start)}: Avoid explicit Dynamic type annotation; use a concrete type, type parameter, or interface instead');
 			for (item in untypedUses)
@@ -807,7 +807,7 @@ class LintCommand {
 			case "catch-cleanup-defer":
 				throw new InternalError('Rule "catch-cleanup-defer" has no fix: replace the duplicated try/catch-rethrow cleanup with defer');
 			case "no-unsafe-cast":
-				throw new InternalError('Rule "no-unsafe-cast" has no fix: replace bare cast with cast(expr, Type) or proper typing');
+				throw new InternalError('Rule "no-unsafe-cast" has no fix: replace the untyped cast with cast(expr, Type), expr as? Type or proper typing');
 			case "no-dynamic":
 				throw new InternalError('Rule "no-dynamic" has no fix: replace explicit Dynamic annotations with concrete types, type parameters, or interfaces');
 			case "no-untyped":

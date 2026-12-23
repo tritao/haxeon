@@ -19,7 +19,8 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
 
-- `no-unsafe-cast`: flags bare untyped `cast expr` not wrapped in `(cast expr : T)`.
+- `no-unsafe-cast`: flags the untyped `cast expr`, also with a type written around it (`(cast expr : T)`), which is as
+  unchecked and skips null safety. Write the checked `cast(expr, T)`, or `expr as? T`, which is null for another type.
 - `no-dynamic`: flags explicit `Dynamic` type annotations (including generic arguments like `Array<Dynamic>`).
 - `no-untyped`: flags `untyped` expressions as well as `import Reflect;`, `using Reflect;`, and `Reflect.*` usage.
 - `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
