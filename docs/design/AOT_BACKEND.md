@@ -114,6 +114,8 @@ The sources go to `OUTPUT.c/`:
 - `image.c` (`CImage`): the module image (as little-endian 64-bit words, which a C compiler reads far faster than bytes), the slot
   table (function pointers by slot), the generated functions by C name, the layouts to check, and the pointers the files
   name with their table positions (below). It is the one file that depends on table positions.
+- `build_id.c`: the build id, the digest of the other sources, which the program reads as `std.process.ProgramIdentity.linked`
+  and the compiler names its caches by. It is a file of its own, as every edit changes it.
 - `main`: the SDK's `src/hlc_main.c` (`native/aot/hlc_main.c` in the repository), compiled with them: `haxeon_app_run`,
   which the SDK's entry points (`src/haxeon_app.c`, the same an app's development build starts from) call.
 

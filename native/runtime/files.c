@@ -195,3 +195,16 @@ HL_PRIM vstring *HL_NAME(__sys_program_path)(void) {
   return hx_string_from_platform(hl_sys_hl_file());
 }
 DEFINE_PRIM(_STRING,__sys_program_path,_NO_ARG);
+
+/* The build id linked into a program compiled ahead of time, which its start (native/aot/hlc_main.c) gives before anything
+ * runs; NULL for a module the VM runs. */
+static const char *program_build_id = NULL;
+
+HL_PRIM void hx_set_program_build_id(const char *id) {
+  program_build_id = id;
+}
+
+HL_PRIM vstring *HL_NAME(__sys_program_build_id)(void) {
+  return program_build_id == NULL ? NULL : hx_string_from_utf8(program_build_id);
+}
+DEFINE_PRIM(_STRING,__sys_program_build_id,_NO_ARG);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # An app knows the build id of the program it runs (std.process.ProgramIdentity.current): the build keeps the id
-# beside the program, the module the VM runs or the executable a release build is, and the program reads it there. A
-# development and a release build each report the id their own build wrote.
+# beside the module the VM runs, where the program reads it, and links it into the executable a release build is, which
+# knows it without the file. A development and a release build each report the id their own build wrote.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -14,6 +14,7 @@ check() {
 	"$root/scripts/haxeon" build --project "$work/project" --build-mode "$mode" --quiet
 	if [[ $mode == release ]]; then
 		written=$(<"$work/project/build/host/main.build-id")
+		find "$work/project/build" -name '*.build-id' -delete
 	else
 		written=$(<"$work/project/build/host/main.hl.build-id")
 	fi

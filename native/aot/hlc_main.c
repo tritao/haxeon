@@ -32,6 +32,9 @@ extern void **const hlc_native_refs[];
 extern const int hlc_native_ref_indices[];
 extern const hlc_signature hlc_signatures[];
 extern const int hlc_signature_count;
+extern const char hlc_build_id[]; // build_id.c: the digest of the program's other C sources
+
+HL_API void hx_set_program_build_id( const char *id );
 
 void hlc_stack_init( hl_module *m, void **functions, int count );
 void hlc_expand_exception_stack( void );
@@ -148,6 +151,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 		hl_setup.file_path = strdup(program);
 #endif
 	}
+	hx_set_program_build_id(hlc_build_id);
 	hl_code *code = hl_code_read((const unsigned char*)hlc_image, hlc_image_size, &error);
 	if( code == NULL ) {
 		fprintf(stderr, "hlc: invalid module image: %s\n", error ? error : "?");

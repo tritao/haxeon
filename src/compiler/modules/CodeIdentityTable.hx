@@ -229,13 +229,22 @@ class CodeIdentityTable {
 	static var cachedVersion:Null<String>;
 
 	/**
-	 * A fingerprint of the running compiler: its source tree when it runs from source (`haxe --run`), or its program file.
-	 * Computed once per process.
+	 * A fingerprint of the running compiler: the build id linked into one built ahead of time, else its program file, or its
+	 * source tree when it runs from source (`haxe --run`). Computed once per process.
 	 */
 	public static function compilerVersion():String {
 		var known = cachedVersion;
 		if (known != null)
 			return known;
+		#if (haxeon && hl)
+		// An executable is tens of megabytes, too much to read at every start only to know it.
+		var linked = std.process.ProgramIdentity.linked();
+		if (linked != null) {
+			known = linked.substr(0, 32);
+			cachedVersion = known;
+			return known;
+		}
+		#end
 		var program = Sys.programPath(), hashes = [];
 		try {
 			if (StringTools.endsWith(program, ".hx")) {
@@ -244,8 +253,7 @@ class CodeIdentityTable {
 					root = haxe.io.Path.directory(root);
 				hashTree(root, hashes);
 			} else {
-				// A program built ahead of time is tens of megabytes, which a hash in Haxe would read at every start: the runtime's
-				// checksum reads it in pieces.
+				// A module is megabytes, which a hash in Haxe would read at every start: the runtime's checksum reads it in pieces.
 				var sum = compiler.query.QueryStore.SegmentChecksum.ofFile(program);
 				hashes.push(sum == null ? "unreadable:" + program : FileSystem.stat(program).size + ":"
 					+ StringTools.hex(sum.first, 8) + StringTools.hex(sum.second, 8));

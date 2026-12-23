@@ -619,9 +619,10 @@ class CompilerDriver {
 		// The sources are written in place, under the published output's name rather than a request's staging one: only files
 		// whose text changed are written, so a C build (this one's or an app runner's) compiles only those again.
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
-		var files = BackendArtifacts.c(result.artifact).files, directory = published + ".c";
+		var sources = BackendArtifacts.c(result.artifact).files, directory = published + ".c";
+		var buildId = cBuildId(sources), files = sources.concat([buildIdSource(buildId)]);
 		var changed = writeCSources(files, directory);
-		File.saveContent(published + ".build-id", cBuildId(files));
+		File.saveContent(published + ".build-id", buildId);
 		// What the program was compiled from, which a project build reads to know when to compile it again.
 		if (request.inputsOutput != null)
 			File.saveBytes(request.inputsOutput,
@@ -649,6 +650,13 @@ class CompilerDriver {
 		lines.sort(Reflect.compare);
 		return portable.ContentDigest.makeHex(Bytes.ofString("haxeon-c-build-v1\n" + lines.join("\n")));
 	}
+
+	/**
+	 * The source that links the build id into the executable, where the program reads it (`ProgramIdentity.linked`). A file of
+	 * its own: the id changes with every edit, and image.c, the other file that does, is slow to compile.
+	 */
+	static function buildIdSource(buildId:String):HlcFile
+		return {path: "build_id.c", content: 'const char hlc_build_id[] = "$buildId";\n'};
 
 	/**
 	 * Writes a C build's `files` into `directory`; returns how many changed. A file whose text did not change is not written,
