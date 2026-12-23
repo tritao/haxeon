@@ -4,7 +4,8 @@ package build;
  * Where a build's progress goes: the executor's action lines and the compiler worker's messages. Standard output by
  * default; while `capture` is in effect the lines are kept instead, so a quiet run (`haxeon run --quiet`, a script) prints
  * them only if the build fails. Either way each line also reaches `OutputCapture`'s listener, which is how `haxeon run
- * --watch` streams a rebuild's output into its events file.
+ * --watch` streams a rebuild's output into its events file. `haxeon run` sends the progress to standard error
+ * (`onStandardError`), as standard output is the program's.
  */
 class BuildOutput {
 	static var captured:Null<Array<String>> = null;
@@ -16,9 +17,23 @@ class BuildOutput {
 	/** Whether CLI status lines use ANSI colour sequences (set from the command's `--color` and terminal detection). */
 	public static var color = false;
 
+	/**
+	 * Whether progress goes to standard error, leaving standard output to the program a command launches: what reads that
+	 * program's output through a pipe (a client of a protocol on its standard streams) gets nothing else.
+	 */
+	public static var onStandardError = false;
+
+	/** Where progress goes: the stream a build step's own standard output is forwarded to. */
+	public static function progress():haxe.io.Output
+		return onStandardError ? Sys.stderr() : Sys.stdout();
+
 	public static function line(text:String):Void {
-		if (!tryKeep(text))
-			Sys.println(text);
+		if (!tryKeep(text)) {
+			if (onStandardError)
+				Sys.stderr().writeString(text + "\n");
+			else
+				Sys.println(text);
+		}
 		// Listeners (a watch's events file) get the text without the terminal's colours.
 		build.execution.OutputCapture.record(stripAnsi(text) + "\n");
 	}

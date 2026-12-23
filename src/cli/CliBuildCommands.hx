@@ -147,6 +147,8 @@ class CliBuildCommands {
 	 */
 	public static function buildWith(options:BuildOptions, command:BuildCommand, ?program:ProgramProject):Int {
 		BuildOutput.color = options.style.color;
+		// The launched program has standard output to itself. A watch or a profile reports there around the program's output.
+		BuildOutput.onStandardError = command == Run && !options.watch && !options.profile;
 		var launch = command == Run || command == Test,
 			projectConfigPath = program != null ? program.manifestPath() : Cli.projectManifest(options.projectPath);
 		if (command == Test && program == null)
@@ -550,11 +552,12 @@ class CliBuildCommands {
 					entry, options.profileSources, options.gcConcurrentMark);
 			}
 			if (!options.quiet && options.verbosity.atLeast(Verbosity.Normal))
-				Sys.println(paint(options.style.color, ANSI_BOLD_CYAN, "Launching")
+				BuildOutput.line(paint(options.style.color, ANSI_BOLD_CYAN, "Launching")
 					+ ' ${runner != null ? runner : output}');
 			// A script runs where it was invoked; a project in its root.
-			var status = ProcessRunner.run(hashlink, arguments, cwd, environment);
-			return command == Test ? testStatus(options, status) : status;
+			// `run` hands the program its standard streams, input included; a test run forwards its output only.
+			return command == Test ? testStatus(options, ProcessRunner.run(hashlink, arguments, cwd, environment))
+				: ProcessStatus.run(hashlink, arguments, cwd, environment);
 		}
 		if (targetInfo.isWasm()) {
 			var targetName = targetInfo.toString();

@@ -68,6 +68,11 @@ The compiler takes the same levels as `--verbosity=LEVEL` (default `normal`); sc
 read its phase and allocation reports pass `--verbosity=detailed`. A self-hosted build (`--self-hosted`)
 runs the committed bootstrap compiler, which prints what it always printed.
 
+`haxeon run` prints all of this to standard error. The program has the command's standard input
+and output to itself, so a server that speaks a protocol over them, such as MCP, can be
+started with `haxeon run --project tools/mcp`. With `--watch` or `--profile` the command
+reports on standard output too and the program gets no input.
+
 ## Diagnostics
 
 Diagnostics go to standard error, each with its file relative to the directory the

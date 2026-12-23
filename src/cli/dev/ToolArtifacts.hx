@@ -2,6 +2,7 @@ package cli.dev;
 
 import build.HashLinkPath;
 import build.Sdk;
+import build.execution.ProcessRunner;
 import build.execution.ProcessStatus;
 import compiler.core.InternalError;
 import haxe.io.Bytes;
@@ -64,7 +65,8 @@ class ToolArtifacts {
 	 * returns its exit status: `haxeon dev run`, `haxeon lsp` and `haxeon ffi`.
 	 */
 	public function run(request:ToolRequest, arguments:Array<String>):Int
-		return ProcessStatus.run(HashLinkPath.executable(Sdk.ofCheckout(home)), [resolve(request)].concat(arguments));
+		return ProcessRunner.runStep(HashLinkPath.executable(Sdk.ofCheckout(home)),
+			[resolve(request)].concat(arguments));
 
 	/** The path of an up-to-date build of `request`, building it first when there is none. Throws when the build fails. */
 	public function resolve(request:ToolRequest):String {

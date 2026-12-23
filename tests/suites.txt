@@ -102,6 +102,8 @@ null-safety-setting              ci          -- scripts/haxeon tests/integration
 hxi-value-records                ci          -- bash tests/integration/test-hxi-value-records.sh
 messagepack-interop              ci          -- bash tests/integration/test-messagepack-interop.sh
 run-output                       ci          -- bash tests/integration/test-run-output.sh
+# haxeon run: the program reads the command's standard input, and standard output holds nothing of the build.
+run-stdin                        ci          -- bash tests/integration/test-run-stdin.sh
 wire-incremental-helpers         ci          -- bash tests/integration/test-wire-incremental-helpers.sh
 json-parser                      ci          -- bash tests/integration/test-json-parser.sh
 sha256-runtime                   ci          -- bash tests/integration/test-sha256-runtime.sh

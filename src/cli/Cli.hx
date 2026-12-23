@@ -6,7 +6,6 @@ import build.Sdk;
 import build.Target;
 import build.execution.DigestStore;
 import build.execution.ProcessRunner;
-import build.execution.ProcessStatus;
 import build.generator.GeneratorBuild;
 import build.shader.ShaderBuild;
 import cli.diagnostics.AllocationReport;
@@ -170,7 +169,7 @@ class Cli {
 	public static function runCompilerRole(role:String, main:String, arguments:Array<String>):Int {
 		var home = haxeonHome(), program = AotCompiler.program(home);
 		if (program != null)
-			return ProcessStatus.run(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
+			return ProcessRunner.runStep(program.command[0], program.command.slice(1).concat([role]).concat(arguments));
 		if (Sdk.isRelease(home))
 			throw new InternalError('This Haxeon release has no current compiler to run (${AotCompiler.bytecode(home)}); '
 				+ "install the release again");

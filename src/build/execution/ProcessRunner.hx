@@ -77,6 +77,15 @@ class ProcessRunner {
 	static function copyOf(value:Null<String>):Null<String>
 		return value == null ? null : Bytes.ofString(value).toString();
 
+	/**
+	 * Runs a build step that otherwise has this process's standard streams (`ProcessStatus.run`). While progress goes to standard
+	 * error (`BuildOutput.onStandardError`), so does what the step prints, and it gets none of the standard input, which is the
+	 * launched program's.
+	 */
+	public static function runStep(command:String, arguments:Array<String>):Int
+		return build.BuildOutput.onStandardError ? run(command, arguments, null, new Map())
+			: ProcessStatus.run(command, arguments);
+
 	public static function run(command:String, arguments:Array<String>, cwd:Null<String>,
 			environment:Map<String, String>,
 			forwardOutput:Bool = true):Int {
@@ -121,7 +130,7 @@ class ProcessRunner {
 		var readers = new Lock();
 		Thread.create(function() {
 			portable.CurrentThread.setName("haxeon.process.stdout");
-			copyOutput(process.stdout, keep ? keptOutput : forwardOutput ? Sys.stdout() : null, !keep);
+			copyOutput(process.stdout, keep ? keptOutput : forwardOutput ? build.BuildOutput.progress() : null, !keep);
 			readers.release();
 		});
 		Thread.create(function() {

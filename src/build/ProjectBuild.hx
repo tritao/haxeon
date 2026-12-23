@@ -206,7 +206,7 @@ class ProjectBuild {
 		if (explain)
 			Sys.print(plan.toExplainString());
 		if (timingsEnabled)
-			Sys.print(timings.toString());
+			BuildOutput.progress().writeString(timings.toString());
 		return result.exitCode;
 	}
 

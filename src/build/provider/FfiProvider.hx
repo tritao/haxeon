@@ -81,7 +81,7 @@ class FfiProvider {
 				continue;
 			}
 			if (!quiet)
-				Sys.println('haxeon: updating stale FFI interface $shown ($staleReason)...');
+				build.BuildOutput.line('haxeon: updating stale FFI interface $shown ($staleReason)...');
 			FfiAuditSync.ensureParentDirectory(outputPath);
 			var status = runAudit(FfiAuditSync.auditArguments(item, expectedHash));
 			if (status != 0)
