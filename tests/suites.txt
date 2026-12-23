@@ -84,6 +84,8 @@ console-release                  ci          -- bash tests/integration/test-cons
 haxeon-doc                       ci          -- bash tests/integration/test-doc.sh
 # internal: a package's internal declarations serve its own modules; another package's use of one is E1031.
 internal-visibility              ci          -- bash tests/integration/test-internal-visibility.sh
+# Code the compiler generates (ServiceDispatch.of, RpcConnection.serve, Json, JsonSchema) uses std's internals in any package.
+generated-helper-visibility      ci          -- bash tests/integration/test-generated-helper-visibility.sh
 # ADR 0012: std, the UI and the editor read text through TextIndex, views and searches, not integer positions. Storage reads
 # offsets by design, and StringMethods keeps the Haxe integer methods until step 5.
 integer-text                     ci          -- scripts/haxeon tests/integration/test-integer-text.hx

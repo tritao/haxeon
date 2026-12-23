@@ -18,6 +18,7 @@ import compiler.syntax.Ast.TemporaryLocal;
 import compiler.syntax.AstExprList;
 import compiler.syntax.AstPredicates;
 import compiler.syntax.RpcServiceDeclaration;
+import compiler.types.InternalAccess;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
@@ -89,7 +90,7 @@ class RpcServiceTyping {
 		for (index in 0...service.methods.length) {
 			var method = service.methods[index],
 				name = owner + "." + method.name,
-				at = SourceSpan.generatedIn(span.file, span.start, span.end, "rpc:" + name),
+				at = InternalAccess.generatedCall(span, name),
 				requestType = method.arguments[0].type,
 				asyncResponse = futurePayload(session, method.result),
 				responseType = asyncResponse ?? method.result,
@@ -191,7 +192,7 @@ class RpcServiceTyping {
 	/** The `ServiceMethodInfo` of `method`, called on `implementation`. */
 	static function dispatchMethod(session:TypingSession, method:AstFunction, qualified:String, name:String,
 			documentation:Documentation, implementation:AstExpression, span:SourceSpan):AstExpression {
-		var at = SourceSpan.generatedIn(span.file, span.start, span.end, "rpc:" + qualified),
+		var at = InternalAccess.generatedCall(span, qualified),
 			metadata = method.metadata ?? [],
 			input = session.temporary("$rpc:input"),
 			inputValue = TemporaryVariable(input, at),
@@ -251,7 +252,7 @@ class RpcServiceTyping {
 			var subject = qualified + "." + part;
 			return Lambda(parameters, statements,
 				LambdaName.declared(DeclaredLambda.Rpc, subject, span.start, span.end),
-				SourceSpan.generatedIn(span.file, span.start, span.end, "rpc:" + subject));
+				InternalAccess.generatedCall(span, subject));
 		}
 		var call = MethodCall(implementation, method.name, passed, at),
 			settled = applied(session, method.result, StdlibNames.RESULT, 2),
