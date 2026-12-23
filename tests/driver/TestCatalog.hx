@@ -181,6 +181,7 @@ class TestCatalog {
 		"InterpreterClosureCastMain",
 		"SpecializedMapIncrementalMain",
 		"AliasMapOwnerMain",
+		"NullableEnumNullTestMain",
 		"NullableStructAndValueArrayMain",
 		"ObservableEnumWriteMain",
 		"SpecializationMembersMain",

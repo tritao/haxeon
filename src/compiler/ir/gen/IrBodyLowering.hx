@@ -2845,6 +2845,14 @@ class IrBodyLowering {
 						if (builder.isTerminated())
 							return right;
 						gen.lowerNullableScalarEquality(left, right, builder, localTypes);
+					} else if ((aIsNull && isNullableEnumExpr(gen, body, b))
+						|| (bIsNull && isNullableEnumExpr(gen, body, a))) {
+						// A test for null, which reads no case: the other operand may be typed non-null by what was last
+						// written there, and the literal has no case index to compare with.
+						var value = lowerExpr(gen, body, aIsNull ? b : a, builder, localTypes);
+						if (builder.isTerminated())
+							return value;
+						builder.equal(value, builder.constNull(value.type));
 					} else if (isNullableEnumExpr(gen, body, a) || isNullableEnumExpr(gen, body, b)) {
 						var left = lowerExpr(gen, body, a, builder, localTypes);
 						if (builder.isTerminated())

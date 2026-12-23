@@ -1,5 +1,6 @@
 import compiler.CompileOptions;
 import compiler.Compiler;
+import compiler.NullSafetyRule;
 import haxe.io.Path;
 import sys.FileSystem;
 import sys.io.File;
@@ -9,8 +10,33 @@ import sys.io.File;
  * 1. Nullable value-struct receiver field chains under nullSafety="warn" (IrBodyLowering.lowerOwnerReceiver).
  * 2. Per-element-type value-array slot namespaces remaining stable across incremental edits
  *    (IrValueArrayProgramRewrite.ValueArrayProgramState).
+ * The first also covers a getter called on a nullable struct field of an array element, which the array rewrite reads in
+ * place: the receiver has to be unwrapped before it.
  */
 class NullableStructAndValueArrayMain {
+	static final ELEMENT_RECEIVER = "struct Handler<F> {\n"
+		+ "\tfinal cell:Cell<F>;\n"
+		+ "\tpublic var call(get, never):F;\n"
+		+ "\tfunction get_call():F return cell.target;\n"
+		+ "\tpublic function new(call:F) this.cell = new Cell(call);\n"
+		+ "}\n"
+		+ "class Cell<F> { public var target:F; public function new(target:F) this.target = target; }\n"
+		+ "struct Item {\n"
+		+ "\tpublic final label:String;\n"
+		+ "\tpublic final onSelect:Null<Handler<Void->Void>>;\n"
+		+ "\tpublic function new(label:String, ?onSelect:Void->Void) {\n"
+		+ "\t\tthis.label = label;\n"
+		+ "\t\tthis.onSelect = onSelect == null ? null : new Handler(onSelect);\n"
+		+ "\t}\n"
+		+ "}\n"
+		+ "class Main {\n"
+		+ "\tstatic function main():Int {\n"
+		+ "\t\tvar hits = 0, actions = [new Item(\"a\"), new Item(\"b\", () -> hits += 9)];\n"
+		+ "\t\tactions[1].onSelect.call();\n"
+		+ "\t\treturn hits;\n"
+		+ "\t}\n"
+		+ "}\n";
+
 	static function source(includeExtraArray:Bool):String {
 		var extra = includeExtraArray
 			? "struct Extra { public final x:Int; public function new(x:Int) this.x = x; }\n"
@@ -58,6 +84,13 @@ class NullableStructAndValueArrayMain {
 			var second = session.compile("Main");
 			var code2 = GeneratedProgramRunner.exitCode(second);
 			if (code2 != 32) throw 'expected 32, got $code2';
+
+			var unchecked = new Compiler("stdlib");
+			unchecked.livePatching = false;
+			unchecked.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Warn)]});
+			unchecked.update("Main.hx", ELEMENT_RECEIVER);
+			var code3 = GeneratedProgramRunner.exitCode(unchecked.compile("Main"));
+			if (code3 != 9) throw 'expected 9, got $code3';
 		} catch (error:haxe.Exception) {
 			remove(root);
 			throw error;
