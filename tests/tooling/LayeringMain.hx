@@ -62,11 +62,66 @@ class LayeringMain {
 		expectToml(base, "higher-layer-toml", root -> {
 			library(root, "mid", ["low", "high"]);
 		}, ["mid/haxeon.toml:6: mid (layer 2) depends on high (layer 3), a higher layer"]);
+		checkPathEntries(base);
 		checkSplitPackagesRule(base);
 		checkNoCompatRule(base);
 		checkCombinedWorkspaceCli(base);
 		FileTree.remove(base);
 		Sys.println("PASS: lint layering, split-packages, and no-compat report each check cleanly");
+	}
+
+	/** Layer entries by path, over `core/a`, `core/deep/b` and `edge/c`, where `a` depends on `c` and `c` on `b`. */
+	static function checkPathEntries(base:String):Void {
+		function unit(root:String, directory:String, name:String, dependencies:Array<String>):Void
+			write(root, '$directory/haxeon.toml',
+				'version = 1\n[package]\nname = "$name"\n[dependencies]\n${dependencies.join("\n")}\n');
+		function findings(name:String, policy:String):Array<String> {
+			var root = Path.join([base, "paths-" + name]), workspace = Path.join([root, "workspace.json"]);
+			unit(root, "core/a", "a", ['c = { path = "../../edge/c" }']);
+			unit(root, "core/deep/b", "b", []);
+			unit(root, "edge/c", "c", ['b = { path = "../../core/deep/b" }']);
+			write(root, "workspace.json",
+				'{"version":1,"projects":[{"path":"core/a/haxeon.toml"}],"layering":{$policy}}');
+			return [
+				for (line in cli.lint.LayeringLint.check(workspace, workspace))
+					line.substr(line.indexOf("haxeon.toml:") + "haxeon.toml:0: ".length)
+			];
+		}
+		function expect(name:String, policy:String, expected:Array<String>):Void {
+			var found = findings(name, policy);
+			if (found.join("\n") != expected.join("\n"))
+				throw 'layering by path, $name: expected\n${expected.join("\n")}\nfound\n${found.join("\n")}';
+		}
+		function expectFailure(name:String, policy:String, message:String):Void {
+			var error = "";
+			try
+				findings(name, policy)
+			catch (caught:compiler.core.InternalError)
+				error = caught.message;
+			if (error.indexOf(message) < 0)
+				throw 'layering by path, $name: expected an error saying "$message", got "$error"';
+		}
+		var upwards = "a (layer 1) depends on c (layer 2), a higher layer",
+			downwards = "c (layer 1) depends on b (layer 2), a higher layer";
+		// `*` is one directory, so `core/*` leaves `core/deep/b` unconstrained; `**` and a plain directory hold all below.
+		expect("star", '"layers":[["edge/*"],["core/*"]]', []);
+		expect("star-upwards", '"layers":[["core/*"],["edge/*"]]', [upwards]);
+		expect("double-star", '"layers":[["edge/*"],["core/**"]]', [downwards]);
+		expect("directory", '"layers":[["edge/"],["core/"]]', [downwards]);
+		expect("manifest", '"layers":[["core/a/haxeon.toml"],["edge/c/haxeon.toml"]]', [upwards]);
+		// The more specific entry wins, whichever layer comes first.
+		expect("specific-first", '"layers":[["core/deep/*","edge/*"],["core/**"]]', []);
+		expect("specific-last", '"layers":[["core/**"],["core/deep/*","edge/*"]]', [upwards]);
+		// A name wins over any path, the exact directory too, as does a name with a trailing `*`.
+		expect("name", '"layers":[["core/**","edge/c"],["b"]]', [downwards]);
+		expect("name-over-exact", '"layers":[["b","edge/c"],["core/deep/b"]]', []);
+		expect("name-pattern", '"layers":[["core/**","edge/c"],["b*"]]', [downwards]);
+		expect("application-only", '"layers":[["a"]],"applicationOnly":["edge/*"]',
+			["library a depends on c, which only applications may depend on: declare the units it uses"]);
+		expectFailure("stale", '"layers":[["core/**"],["ghost/*"]]', '"ghost/*" matches no unit');
+		expectFailure("tie", '"layers":[["edge/c*"],["edge/*c"],["edge/c*"]]', "is in layer 1 and layer 3");
+		// Two that tie for a unit are no error when a third, in any layer, says more of it.
+		expect("settled-tie", '"layers":[["core/*/b"],["core/*/b"],["core/deep/b","edge/c"]]', []);
 	}
 
 	static function checkSplitPackagesRule(base:String):Void {

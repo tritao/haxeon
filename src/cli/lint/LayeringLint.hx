@@ -1,6 +1,7 @@
 package cli.lint;
 
 import build.WorkspaceManifest;
+import cli.PathGlob;
 import compiler.core.InternalError;
 import compiler.core.Source.SourceFile;
 import compiler.syntax.ConditionalCompilation;
@@ -38,6 +39,9 @@ private class LayeringUnit {
 	/** Index into the policy's layers, -1 when no layer names the unit. */
 	public var layer = -1;
 
+	/** The path entry that gave the unit its layer; null when a name did, or nothing. */
+	public var layerPath:Null<PathGlob> = null;
+
 	public function new(manifest:String, name:String, library:Bool, roots:Array<String>, ?rootPackage:String,
 			?friends:Array<String>) {
 		this.manifest = manifest;
@@ -70,8 +74,14 @@ private typedef LayeringReferences = {
  * on each other only downwards. A unit is a manifest the workspace's projects reach through path dependencies. The policy is the
  * `layering` key of the workspace file, or of the file `--layering` names:
  * `"layering": {"layers": [["projectkit", "scenekit"], ["robotkit-*"]], "applicationOnly": ["robotkit"]}`. Layers come lowest
- * first and name units by package name, a trailing `*` matching any suffix; a unit no layer names is unconstrained. A name that
- * matches no unit, or a unit two layers match, is an error in the policy.
+ * first and name units by package name, a trailing `*` matching any suffix; a unit no layer names is unconstrained. An entry with
+ * a `/` names units by where their manifest is, relative to the workspace file: a directory and everything below it (`"aec/"`,
+ * `"aec/walls"`), a glob over directories (`"core/*"` directly in `core`, `"core/**"` anywhere below it), or a manifest file
+ * (`"kit/haxeon.live.toml"`). An entry that matches no unit, or a unit two layers match, is an error in the policy, but for this
+ * precedence, whatever the order of the layers:
+ * 1. A name, with a trailing `*` or not, wins over every path, so one package can leave the layer of its directory.
+ * 2. Of the paths that match a unit, the most specific wins (`PathGlob.compareSpecificity`): `"core/base"` over `"core/*"` over
+ *    `"core/**"`. Only equally specific ones in two layers are an error.
  *
  * Each `.hx` file under a unit's source roots belongs to one unit: a library before a program, then the longest source root, then
  * the first manifest by path. A reference is an import, a `using`, or a full name in code (`pkg.sub.Type`, lower-case words up
@@ -108,7 +118,11 @@ class LayeringLint {
 	final allowedSplitPackages:Map<String, Bool> = [];
 	final findings:Array<{path:String, line:Int, message:String}> = [];
 
-	function new() {}
+	/** The directory of the workspace file, which path entries are relative to, with a trailing slash. */
+	final root:String;
+
+	function new(workspace:WorkspaceManifest)
+		root = Path.addTrailingSlash(Path.normalize(workspace.root));
 
 	/** Checks the workspace at `workspacePath` against the policy in `policyPath`, prints each finding, and returns 1 if any. */
 	public static function run(workspacePath:String, policyPath:String):Int {
@@ -128,7 +142,7 @@ class LayeringLint {
 
 	/** Checks only split packages across workspace units (no `[layering].layers` required). */
 	public static function checkSplitPackagesOnly(workspacePath:String, ?policyPath:String):Array<String> {
-		var lint = new LayeringLint(), workspace = WorkspaceManifest.load(workspacePath);
+		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (project in workspace.projects)
 			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
@@ -140,7 +154,7 @@ class LayeringLint {
 
 	/** Each finding as `path:line: message`, by path and line. */
 	public static function check(workspacePath:String, policyPath:String):Array<String> {
-		var lint = new LayeringLint(), workspace = WorkspaceManifest.load(workspacePath);
+		var workspace = WorkspaceManifest.load(workspacePath), lint = new LayeringLint(workspace);
 		for (project in workspace.projects)
 			lint.addUnit(Path.normalize(FileSystem.absolutePath(project.manifestPath)));
 		lint.units.sort((left, right) -> Reflect.compare(left.manifest, right.manifest));
@@ -208,19 +222,44 @@ class LayeringLint {
 			applicationNames:Null<Array<String>> = Reflect.field(policy, "applicationOnly");
 		if (layers == null)
 			throw new InternalError('$policyPath "layering" must list its "layers"');
+		var paths:Array<{glob:PathGlob, pattern:String, layer:Int}> = [];
 		for (index in 0...layers.length)
 			for (pattern in layers[index])
-				for (unit in matching(pattern, policyPath)) {
-					if (unit.layer >= 0 && unit.layer != index)
-						throw new InternalError('Unit ${unit.name} (${unit.manifest}) is in layer ${unit.layer + 1} and layer ${index + 1}');
-					unit.layer = index;
+				if (isPath(pattern))
+					paths.push({glob: new PathGlob(pattern), pattern: pattern, layer: index});
+				else
+					for (unit in matching(pattern, policyPath))
+						place(unit, index);
+		// The most specific first, so that a unit one placed is only compared with those that say as much.
+		paths.sort((left, right) -> {
+			var order = PathGlob.compareSpecificity(left.glob, right.glob);
+			return order != 0 ? order : left.layer - right.layer;
+		});
+		for (path in paths)
+			for (unit in matching(path.pattern, policyPath)) {
+				var placed = unit.layerPath;
+				if (unit.layer < 0
+					|| placed != null && PathGlob.compareSpecificity(path.glob, placed) == 0) {
+					place(unit, path.layer);
+					unit.layerPath = path.glob;
 				}
+			}
 		var applicationOnly:Array<LayeringUnit> = [];
 		for (pattern in applicationNames ?? [])
 			for (unit in matching(pattern, policyPath))
 				applicationOnly.push(unit);
 		return applicationOnly;
 	}
+
+	static function place(unit:LayeringUnit, index:Int):Void {
+		if (unit.layer >= 0 && unit.layer != index)
+			throw new InternalError('Unit ${unit.name} (${unit.manifest}) is in layer ${unit.layer + 1} and layer ${index + 1}');
+		unit.layer = index;
+	}
+
+	/** Whether a policy entry names units by path: a package name has no `/`. */
+	static function isPath(pattern:String):Bool
+		return pattern.indexOf("/") >= 0;
 
 	/** Loads optional `allowSplitPackages` entries from `[layering]` or `[lint]` in `policyPath` / `workspacePath`. */
 	function loadSplitPackageAllowlist(workspacePath:String, policyPath:String):Void {
@@ -243,8 +282,17 @@ class LayeringLint {
 		}
 	}
 
-	/** The units a policy name matches: the package name, or any name with the prefix before a trailing `*`. */
+	/**
+	 * The units a policy entry matches: by path when it has a `/` (`matchesPath`), else the package name, or any name with the
+	 * prefix before a trailing `*`.
+	 */
 	function matching(pattern:String, policyPath:String):Array<LayeringUnit> {
+		if (isPath(pattern)) {
+			var glob = new PathGlob(pattern), matched = [for (unit in units) if (matchesPath(glob, unit)) unit];
+			if (matched.length == 0)
+				throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
+			return matched;
+		}
 		var star = pattern.indexOf("*");
 		if (star >= 0 && star != pattern.length - 1)
 			throw new InternalError('$policyPath: "$pattern" may hold "*" only at its end');
@@ -256,6 +304,17 @@ class LayeringLint {
 		if (found.length == 0)
 			throw new InternalError('$policyPath: "$pattern" matches no unit of the workspace');
 		return found;
+	}
+
+	/** Whether `glob` names `unit`'s manifest file, its directory, or, without a `*`, a directory above it. */
+	function matchesPath(glob:PathGlob, unit:LayeringUnit):Bool {
+		if (!StringTools.startsWith(unit.manifest, root))
+			return false;
+		var manifest = unit.manifest.substr(root.length), directory = Path.directory(manifest);
+		if (StringTools.endsWith(glob.pattern, ".toml"))
+			return glob.matches(manifest);
+		return glob.matches(directory)
+			|| !glob.isWild() && StringTools.startsWith(directory, glob.pattern + "/");
 	}
 
 	/** Gives each source file its unit, libraries first, then the longest source root, then the first manifest. */

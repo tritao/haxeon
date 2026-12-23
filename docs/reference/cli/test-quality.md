@@ -355,8 +355,14 @@ applicationOnly = ["robotkit"]
 ```
 
 Layers come lowest first and name units by package name; a trailing `*` matches any
-suffix. A unit no layer names is unconstrained. A name that matches no unit, or a
-unit that two layers match, is an error in the policy. Each source file belongs to
+suffix. An entry with a `/` names units by the directory of their manifest, relative to the
+workspace file, so a package added there needs no entry of its own: `"aec/"` is every unit
+in `aec` or below it, `"core/*"` those directly in `core`, and `"core/**"` those anywhere below it.
+An entry that ends in `.toml` names the manifest file. A package name, with a trailing `*` or
+not, wins over any path, and of the paths that match a unit the most specific wins
+(`"core/base"` over `"core/*"` over `"core/**"`), whatever the order of the layers. A unit no
+layer names is unconstrained. An entry that matches no unit, or a unit that two layers match
+equally, is an error in the policy. Each source file belongs to
 one unit (a library before a program, then the longest source root). A reference
 is an import, a `using`, or a full name in code such as `pkg.sub.Type` (lower-case
 words up to the first capitalized one, not after a dot); it resolves as the compiler
@@ -383,10 +389,6 @@ low/src/low/Low.hx:4: @:allow(high.High) in low names high, which low does not d
 Conditional compilation keeps every branch, so an import under any `#if` counts. The
 command exits with 1 when it reports anything.
 
-```sh
-haxeon lint --manifest haxeon.toml src/Main.hx
-haxeon lint --fix --manifest haxeon.toml src/Main.hx
-```
 The opt-in rule `manifest-policy` checks the manifests of a workspace by the policies its `[lint]` section turns on, each `false`
 by default and with a list of the manifests it allows, by package name, path or directory:
 
@@ -403,3 +405,7 @@ by default and with a list of the manifests it allows, by package name, path or 
 haxeon lint --only manifest-policy --workspace demo.workspace.toml
 ```
 
+```sh
+haxeon lint --manifest haxeon.toml src/Main.hx
+haxeon lint --fix --manifest haxeon.toml src/Main.hx
+```
