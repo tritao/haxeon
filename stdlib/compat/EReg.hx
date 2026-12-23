@@ -24,6 +24,14 @@ class EReg {
 	var slots:Null<Array<Int>> = null;
 
 	/**
+	 * A position in `last` and its storage offset, not after the last match: what `matchSub` and `matchedPos` count on from,
+	 * so going through a text match by match takes time linear in it.
+	 */
+	var knownPosition:Int = 0;
+
+	var knownOffset:Int = 0;
+
+	/**
 	 * A regular expression of `pattern` with `options`: `i` ignores case, `m` makes `^` and `$` match at each line, `s`
 	 * lets `.` match a newline, `g` makes `replace`, `split` and `map` global, and `u` is accepted, as matching is by code
 	 * point always. Throws for another option or a pattern `std.regex` refuses.
@@ -59,8 +67,13 @@ class EReg {
 		var available = value.length - position;
 		if (length < 0 || length > available)
 			length = available;
-		var start = Storage.offsetOfUnits(value, position, 0, 0);
-		return remember(value, search(value, start, Storage.offsetOfUnits(value, position + length, position, start)));
+		if (last != value || position < knownPosition)
+			know(0, 0);
+		var start = Storage.offsetOfUnits(value, position, knownPosition, knownOffset),
+			end = Storage.offsetOfUnits(value, position + length, position, start);
+		last = value;
+		know(position, start);
+		return remember(value, search(value, start, end));
 	}
 
 	/**
@@ -84,7 +97,9 @@ class EReg {
 
 	/** Where the last match is in the string: its position and length. Throws when there is no match. */
 	public function matchedPos():ERegMatch {
-		var found = matchSlots(), position = Storage.unitsOfOffset(last, found[0], 0, 0);
+		var found = matchSlots(),
+			position = Storage.unitsOfOffset(last, found[0], knownPosition, knownOffset);
+		know(position, found[0]);
 		return {pos: position, len: Storage.unitsOfOffset(last, found[1], position, found[0]) - position};
 	}
 
@@ -180,9 +195,16 @@ class EReg {
 
 	/** Remembers `found` in `value` as the last match, answering whether there is one. */
 	function remember(value:String, found:Null<Array<Int>>):Bool {
+		if (found == null || found[0] < knownOffset || last != value)
+			know(0, 0);
 		slots = found;
 		last = found == null ? "" : value;
 		return found != null;
+	}
+
+	function know(position:Int, offset:Int):Void {
+		knownPosition = position;
+		knownOffset = offset;
 	}
 
 	function matchSlots():Array<Int> {

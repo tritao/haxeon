@@ -92,7 +92,41 @@ function flags():Int {
 	return mapped == "a<1>b<2>c<3>" ? 0 : 8;
 }
 
+/** The words of `text` from `position` on, each with its position as `matchedPos` gives it, asked for twice. */
+function positions(expression:EReg, text:String, position:Int):String {
+	var found:Array<String> = [];
+	while (expression.matchSub(text, position)) {
+		var at = expression.matchedPos();
+		if (text.substr(at.pos, at.len) != expression.matched(0) || expression.matchedPos().pos != at.pos)
+			return "wrong position";
+		found.push(expression.matched(0) + at.pos);
+		position = at.pos + at.len;
+	}
+	return found.join(" ");
+}
+
+/** Positions count UTF-16 units, going on in a text, back in it, and to another one, whatever the last match was. */
+function textPositions():Int {
+	var word = ~/[a-z]+/, mixed = "ab é cd 😀 ef\u20ACgh", plain = "ab e cd xx ef-gh";
+	if (positions(word, mixed, 0) != "ab0 cd5 ef11 gh14" || positions(word, plain, 0) != "ab0 e3 cd5 xx8 ef11 gh14")
+		return 16;
+	if (!word.matchSub(mixed, 12) || word.matchedPos().pos != 12 || !word.matchSub(mixed, 3)
+		|| word.matchedPos().pos != 5)
+		return 16;
+	// Another text of the same length, then a part that ends inside a word.
+	if (!word.matchSub("é" + mixed.substr(1), 4) || word.matchedPos().pos != 5 || !word.matchSub(mixed, 10, 2)
+		|| word.matched(0) != "e" || word.matchedPos().pos != 11 || word.matchedPos().len != 1)
+		return 16;
+	if (word.matchSub(mixed, 16) || !word.match(mixed) || word.matchedPos().pos != 0)
+		return 16;
+	var mapped = ~/[a-z]+/g.map(mixed, expression -> Std.string(expression.matchedPos().pos));
+	if (mapped != "0 é 5 😀 11\u20AC14")
+		return 16;
+	word.matchSub(mixed, 11);
+	return word.replace(mixed, "-") == "- é cd 😀 ef\u20ACgh" && word.matchedPos().pos == 0 ? 0 : 16;
+}
+
 function main():Int {
-	var failures = anchoredClasses() | captures() | quantifiers() | flags();
+	var failures = anchoredClasses() | captures() | quantifiers() | flags() | textPositions();
 	return failures == 0 ? 42 : failures;
 }
