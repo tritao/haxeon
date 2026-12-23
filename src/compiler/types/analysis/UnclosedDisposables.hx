@@ -58,7 +58,7 @@ class UnclosedDisposables {
 		markEscapedExcept = (rawId:TypedExprId, ignoreLocal:Null<String>, ignoreCaptured:Null<String>) -> {
 			if (rawId == TypedExprId.NONE)
 				return;
-			var id = unwrap(body, rawId);
+			var id = unwrap(body, rawId, false);
 			switch body.exprKindAt(id) {
 				case KLocal:
 					var text = body.locals[body.exprArg0At(id)].text;
@@ -134,7 +134,8 @@ class UnclosedDisposables {
 					var sourceName = local.sourceName;
 					var span = body.decodeStmtSpan(stmtId);
 					if (sourceName == null || sourceName == "_" || StringTools.startsWith(sourceName, "__")
-						|| span.generatedReason != null)
+						|| StringTools.startsWith(sourceName, "$") || span.generatedReason != null
+						|| (span.start == 0 && span.end == 0))
 						return;
 					var elementType = disposableElement(session, body.types[body.exprTypeAt(initId)], disposableType);
 					if (elementType != null && isFreshOwned(body, initId))
@@ -209,6 +210,12 @@ class UnclosedDisposables {
 						markEscaped(body.poolAt(start + i * 2));
 						markEscaped(body.poolAt(start + i * 2 + 1));
 					}
+				case KArrayComprehension:
+					markEscaped(body.exprArg1At(exprId));
+				case KMapComprehension:
+					var meta = body.exprAuxAt(exprId);
+					markEscaped(body.exprArg1At(exprId));
+					markEscaped(body.poolAt(meta + 3));
 				case KLambda:
 					var meta = body.exprAuxAt(exprId);
 					var coldData = body.cold;
@@ -253,12 +260,12 @@ class UnclosedDisposables {
 		};
 	}
 
-	/** Unwraps non-escaping conversion/block wrappers around an expression. */
-	static function unwrap(body:TypedBody, rawId:TypedExprId):TypedExprId {
+	/** Unwraps non-escaping conversion (and optionally single-binding block) wrappers around an expression. */
+	static function unwrap(body:TypedBody, rawId:TypedExprId, unwrapBlocks:Bool = true):TypedExprId {
 		var id = rawId;
 		while (id != TypedExprId.NONE) {
 			switch body.exprKindAt(id) {
-				case KCast | KAbiCast | KNullableWrap | KToInterface | KCopy | KParameterConversion:
+				case KCast | KAbiCast | KNullableWrap | KToInterface | KToDynamic | KCopy | KParameterConversion:
 					id = body.exprArg0At(id);
 				case KParameterOperation:
 					var ops = body.cold == null ? null : body.cold.paramOps;
@@ -267,7 +274,7 @@ class UnclosedDisposables {
 					else
 						return id;
 				case KBlockExpression:
-					if (body.exprArg1At(id) != 1)
+					if (!unwrapBlocks || body.exprArg1At(id) != 1)
 						return id;
 					var stmtId:TypedStmtId = body.poolAt(body.exprArg0At(id));
 					var resId:TypedExprId = body.exprAuxAt(id);

@@ -161,7 +161,7 @@ class LintWorkspaceTypedMain {
 		if (filteredOut.failed || filteredOut.lines.length != 0)
 			throw new haxe.Exception('Expected path-filtered workspace lint to report 0 findings, got failed=${filteredOut.failed}:\n${filteredOut.lines.join("\n")}');
 
-		// 4. Clean workspace reports 0 findings and failed == false.
+		// Clean workspace reports 0 findings and failed == false.
 		write(base, "mid/src/mid/Mover.hx", [
 			'package mid;',
 			'',
@@ -174,6 +174,56 @@ class LintWorkspaceTypedMain {
 		var cleanReport = TypedLint.findWorkspace("no-typedef-mutation", wsPath, [], base, "stdlib");
 		if (cleanReport.failed || cleanReport.lines.length != 0)
 			throw new haxe.Exception('Expected clean workspace to pass, got failed=${cleanReport.failed}:\n${cleanReport.lines.join("\n")}');
+
+		// 4b. Flat-layout rootPackage library (`flatlib/src/Roof.hx` declaring `package demo.flat;`) resolves its module name cleanly.
+		write(base, "flatlib/haxeon.toml", [
+			'version = 1',
+			'sourceRoots = ["src"]',
+			'rootPackage = "demo.flat"',
+			'',
+			'[package]',
+			'name = "demo-flat"',
+			''
+		].join("\n"));
+		var roofPath = Path.join([base, "flatlib/src/Roof.hx"]);
+		write(base, "flatlib/src/Roof.hx", [
+			'package demo.flat;',
+			'',
+			'typedef Slope = { pitch:Float }',
+			'',
+			'class Roof {',
+			'	public static function flatten(s:Slope):Slope {',
+			'		s.pitch = 0.0;',
+			'		return s;',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+		write(base, "flatlib/src/Facade.hx", [
+			'package demo.flat;',
+			'',
+			'function reset(s:Roof.Slope):Roof.Slope',
+			'	return Roof.flatten(s);',
+			''
+		].join("\n"));
+		var flatWsPath = Path.join([base, "flat.workspace.toml"]);
+		write(base, "flat.workspace.toml", [
+			'version = 1',
+			'buildDir = "build/flat"',
+			'',
+			'[[projects]]',
+			'path = "flatlib/haxeon.toml"',
+			'name = "demo-flat"',
+			''
+		].join("\n"));
+		var flatReport = TypedLint.findWorkspace("no-typedef-mutation", flatWsPath, [], base, "stdlib");
+		if (flatReport.failed)
+			throw new haxe.Exception('Expected flat-layout workspace lint to type cleanly, got failed=true:\n${flatReport.lines.join("\n")}');
+		if (flatReport.lines.length != 1)
+			throw new haxe.Exception('Expected exactly 1 finding in flat-layout package, got ${flatReport.lines.length}:\n${flatReport.lines.join("\n")}');
+		var expectedRoofPrefix = '$roofPath:7: mutating field "pitch" on anonymous typedef "';
+		if (!StringTools.startsWith(flatReport.lines[0], expectedRoofPrefix))
+			throw new haxe.Exception('Expected flat-layout finding starting with "$expectedRoofPrefix", got "${flatReport.lines[0]}"');
 
 		// 5. LintCommand CLI routing checks.
 		var calls:Array<String> = [];

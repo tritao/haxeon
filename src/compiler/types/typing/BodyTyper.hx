@@ -588,7 +588,7 @@ class BodyTyper implements BodyTyping {
 			compiler.types.analysis.UnclosedDisposables.inBody(session, compactBody, context.name,
 				lintFacts.unclosedDisposables);
 			compiler.types.analysis.MutexDeferReleases.inBody(session, compactBody, context.name,
-				lintFacts.mutexDeferReleases);
+				lintFacts.mutexDeferReleases, physicalOwner ?? owner, fn.name, isStatic);
 		}
 		var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 			typeParameters = fn.typeParameters;

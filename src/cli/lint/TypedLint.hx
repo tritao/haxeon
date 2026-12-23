@@ -328,7 +328,7 @@ class TypedLint {
 						var base = Path.withoutExtension(Path.withoutDirectory(abs));
 						var entryLeaf = compiler.core.QualifiedName.last(currentEntry);
 						if (base == entryLeaf)
-							isEntry = projectFileInfo(abs, pkg, true).module == currentEntry;
+							isEntry = projectFileInfo(abs, pkg, true, null, currentEntry).module == currentEntry;
 					}
 					candidates.push({path: abs, pkg: pkg, isRoot: isRoot});
 					var existing = ownerByFile.get(abs);
@@ -424,7 +424,8 @@ class TypedLint {
 					compiler.addPackageSourceRoot(pkgRoot.packageName, pkgRoot.path, true);
 			var roots:Array<String> = [];
 			for (item in owned) {
-				var info = projectFileInfo(item.path, item.pkg, item.isRoot);
+				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
+					project.manifest.entry);
 				compiler.update(info.relPath, info.source, info.module, item.path, !item.isRoot);
 				if (roots.indexOf(info.module) < 0)
 					roots.push(info.module);
@@ -454,8 +455,8 @@ class TypedLint {
 	}
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
-	static function projectFileInfo(absPath:String, pkg:ResolvedPackage,
-			isRoot:Bool):{
+	static function projectFileInfo(absPath:String, pkg:ResolvedPackage, isRoot:Bool,
+			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:Null<String>):{
 				relPath:String,
 				source:String,
 				module:String
@@ -475,14 +476,31 @@ class TypedLint {
 		}
 		var relPath = bestRel ?? Path.withoutDirectory(normalized),
 			relative = ModulePath.fromFile(relPath);
-		if (bestRoot == null || isRoot)
+		if (bestRoot == null)
 			return {relPath: relPath, source: source, module: relative};
+		if (packageRoots != null) {
+			for (pkgRoot in packageRoots) {
+				var normPkgRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(pkgRoot.path)
+					? FileSystem.fullPath(pkgRoot.path) : pkgRoot.path));
+				if (normPkgRoot == bestRoot) {
+					var declared = ModulePath.declaredPackage(source);
+					return {
+						relPath: relPath,
+						source: source,
+						module: ModulePath.inPackageRoot(relative, pkgRoot.packageName, declared)
+					};
+				}
+			}
+			return {relPath: relPath, source: source, module: relative};
+		}
 		for (unscoped in pkg.unscopedSourceRoots)
 			if (Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(unscoped)
 				? FileSystem.fullPath(unscoped) : unscoped)) == bestRoot)
 				return {relPath: relPath, source: source, module: relative};
 		var prefix = pkg.manifest.rootPackage != null ? pkg.manifest.rootPackage
-			: (pkg.manifest.scopeSourceRoots ? pkg.name : null);
+			: (pkg.manifest.scopeSourceRoots
+				&& (!isRoot || entry == null || entry == pkg.name || StringTools.startsWith(entry, pkg.name + "."))
+				? pkg.name : null);
 		if (prefix == null)
 			return {relPath: relPath, source: source, module: relative};
 		var declared = ModulePath.declaredPackage(source);
