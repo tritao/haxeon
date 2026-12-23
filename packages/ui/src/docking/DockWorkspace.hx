@@ -24,6 +24,7 @@ import haxeon.ui.core.Child;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Shared;
+import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.Stateful;
@@ -312,6 +313,10 @@ private class DockWorkspaceBuild {
 		}
 		var onTabHeaderBuilt:String->RenderNode->Void = (panelId, node) -> {
 			targets.addTabTarget(DockTabDropTarget(panelId, node));
+			// Clicking an already-selected tab in another pane must still make that panel the workspace's active panel.
+			node.on(UiEventKind.PointerDown, event -> {
+				if (event.button == 0 && model.activePanelId != panelId) model.activate(panelId);
+			}, UiEventPhase.Capture);
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.
 			var tabPreview = interaction.preview;

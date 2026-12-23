@@ -10,7 +10,7 @@ import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 
-/** Popup menu projection of registered commands, including live enablement. */
+/** Popup menu projection of registered commands, including live enablement, checked state and shortcuts. */
 struct CommandMenu implements View implements Equatable {
 
 	/** The commands it lists, in order. */
@@ -61,11 +61,13 @@ struct CommandMenu implements View implements Equatable {
 			if (command == null)
 				continue;
 			var capturedId = commandId;
+			var shortcuts = commands.shortcutsFor(capturedId);
 			items.push(MenuItem(capturedId, command.label, () -> {
 				var result = commands.executeContext(capturedId, actualContext);
 				if (onResult != null)
 					onResult.call(result);
-			}, command.isEnabled(actualContext)));
+			}, command.isEnabled(actualContext), shortcuts.length == 0 ? null : shortcuts[0].label(),
+				checked: command.isChecked(actualContext)));
 		}
 		var menu = Menu(items, x, y, onDismiss == null ? null : () -> onDismiss?.call(), selectFirstOnOpen:);
 		return menu.build(context);

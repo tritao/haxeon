@@ -72,6 +72,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** Private input templates: their consumers copy the style before exposing it. */
 	static final GrowInputStyle:LayoutStyle = makeInputStyle(0.0);
 	static final FieldInputStyle:LayoutStyle = makeInputStyle(64.0);
+	/** A slider keeps enough track to drag; its text field gives way first. */
+	static final SliderStyle:LayoutStyle = makeInputStyle(40.0);
 	static final NumericRowStyle:LayoutStyle = makeNumericRowStyle();
 
 	static function makeInputStyle(min:Float):LayoutStyle {
@@ -103,7 +105,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 	/** Whether the rows take input. */
 	public final enabled:Bool;
 
-	/** The label column's width, in logical pixels. */
+	/** The label column's width, in logical pixels. A control with too little room beside it goes below its label. */
 	public final labelWidth:Float;
 
 	/** Whether labels sit above their controls rather than beside them, for narrow panes. */
@@ -302,7 +304,7 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 				if (descriptor.type == PropertyType.Int) state.applyValue(context, descriptor,
 					PropertyValue.Int(next.round().toInt()), coalesceKey);
 				else state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
-			}, GrowInputStyle, enabled: writable);
+			}, SliderStyle, enabled: writable);
 		return Row([
 			Keyed("slider", slider),
 			Keyed("text", textField(context, state, descriptor, value, editorKey + ":text", writable))
@@ -380,11 +382,17 @@ private struct PropertyEditorRow implements Component implements Equatable {
 /** Builds one property row's nodes for its row component: a builder, not a description. */
 private class PropertyEditorRowContent {
 	static final RootKey:Key = Key("row");
+	/** The least width of a control beside its label: a slider and its text field. Narrower, it goes below the label. */
+	static inline final MinControlWidth:Float = 110.0;
 	/** Row and detail constructors copy these private templates; text views only read the detail template. */
 	static final RowCenter:LayoutStyle = makeRow(false, false);
 	static final RowStart:LayoutStyle = makeRow(false, true);
 	static final ColumnCenter:LayoutStyle = makeRow(true, false);
 	static final ColumnStart:LayoutStyle = makeRow(true, true);
+	static final ControlCenter:LayoutStyle = makeControl(MinControlWidth, false);
+	static final ControlStart:LayoutStyle = makeControl(MinControlWidth, true);
+	/** A checkbox needs no more than its own width, so it stays beside its label. */
+	static final ControlCompact:LayoutStyle = makeControl(0.0, false);
 	static final DetailTextStyle:LayoutStyle = makeDetail(false);
 	static final DetailColumnStyle:LayoutStyle = makeDetail(true);
 
@@ -393,6 +401,22 @@ private class PropertyEditorRowContent {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
 			direction = stacked ? LayoutDirection.TopToBottom : LayoutDirection.LeftToRight,
+			childAlignY = custom ? LayoutAlignmentY.Start : LayoutAlignmentY.Center,
+			childGap = 8.0
+		};
+		if (!stacked) {
+			result.wrapMode = LayoutWrapMode.Wrap;
+			result.rowGap = 4.0;
+		}
+		return result;
+	}
+
+	/** The box of a row's control and its trailing actions, which wraps below the label as one. */
+	static function makeControl(minimum:Float, custom:Bool):LayoutStyle {
+		var result = LayoutStyle {
+			// From a zero basis, only the minimum decides whether it fits beside the label, not how long its value is.
+			width = LayoutAxis.grow(minimum, 0.0, 1.0, 0.0),
+			height = LayoutAxis.fit(),
 			childAlignY = custom ? LayoutAlignmentY.Start : LayoutAlignmentY.Center,
 			childGap = 8.0
 		};
@@ -438,25 +462,30 @@ private class PropertyEditorRowContent {
 		};
 		var rowStyle = owner.stackedRows
 			? (custom ? ColumnStart : ColumnCenter) : (custom ? RowStart : RowCenter);
-		var children:Array<Keyed> = [
-			Keyed("label",
-				haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
-				owner.searchQuery,
-				labelStyle)),
-			Keyed("value", owner.editorView(context, state, descriptor, value))
-		];
+		var label = Keyed("label",
+			haxeon.ui.widgets.text.HighlightedText(PropertyEditor.accessibleName(descriptor),
+			owner.searchQuery,
+			labelStyle));
+		var controls:Array<Keyed> = [Keyed("value", owner.editorView(context, state, descriptor, value))];
 		var isModified = descriptor.modified;
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
 			&& !owner.registry.value.same(value,
 			descriptor.defaultValue);
-		if (descriptor.modified != null && modified) children.push(Keyed("modified", Text("Modified")));
+		if (descriptor.modified != null && modified) controls.push(Keyed("modified", Text("Modified")));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
 			var reset = IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
 				() -> state.resetValue(context, descriptor),
 				null,
 				owner.enabled && state.rowState(descriptor).pending == null);
-			children.push(Keyed("reset", reset));
+			controls.push(Keyed("reset", reset));
+		}
+		var children:Array<Keyed> = [label];
+		if (owner.stackedRows) for (control in controls) children.push(control);
+		else {
+			var controlStyle = custom ? ControlStart
+				: descriptor.type == PropertyType.Bool ? ControlCompact : ControlCenter;
+			children.push(Keyed("control", Row(controls, controlStyle)));
 		}
 		var error = state.errorFor(descriptor.id);
 		if (error == null && descriptor.description == null
@@ -499,6 +528,9 @@ private class PropertyEditorRowContent {
  * the editor describes that property.
  */
 class PropertyEditorState {
+	/** The label's share of a row's spare room against its control's 1. */
+	static inline final LabelGrowWeight:Float = 0.001;
+
 	final rows:Map<String, PropertyRowState> = Map();
 	var registry:PropertyEditorRegistry = PropertyEditorRegistry();
 	var enabled:Bool = true;
@@ -608,12 +640,16 @@ class PropertyEditorState {
 		return made;
 	}
 
-	/** The label column's style, which the rows' text views read and never change. */
+	/**
+	 * The label column's style, which the rows' text views read and never change. Beside its control the label keeps
+	 * `labelWidth`, as its weight leaves the control practically all the spare room; alone on its line, once the control
+	 * wraps below it, it takes the whole row.
+	 */
 	internal function labelStyle(labelWidth:Float, stacked:Bool):LayoutStyle {
 		var cached = labelStyleCache;
 		if (cached != null && labelStyleStacked == stacked && labelStyleWidth == labelWidth) return cached;
 		var made = LayoutStyle();
-		made.width = stacked ? LayoutAxis.grow() : LayoutAxis.fixed(labelWidth);
+		made.width = stacked ? LayoutAxis.grow() : LayoutAxis.grow(labelWidth, 0.0, LabelGrowWeight, labelWidth);
 		labelStyleCache = made;
 		labelStyleWidth = labelWidth;
 		labelStyleStacked = stacked;

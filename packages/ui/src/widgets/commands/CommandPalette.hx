@@ -7,11 +7,14 @@ import haxeon.ui.style.StyleType;
 
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.widgets.Keyed;
-import haxeon.ui.widgets.layout.Align;
+import haxeon.ui.icons.IconName;
+import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.layout.Row;
+import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
 
 import haxeon.ui.Insets;
+import haxeon.ui.Length;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
@@ -19,6 +22,7 @@ import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.Stateful;
+import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.commands.SearchPicker;
@@ -172,17 +176,20 @@ private class CommandPaletteModel implements SearchPickerModel {
 		selected = next;
 		onSelection(next);
 	}
-	public function buildItem(index:Int, selected:Bool, hovered:Bool):View
-		return CommandPaletteItem(commands[index].label, enabledAt(index), commands[index].isChecked(context),
-			selected, hovered);
+	public function buildItem(index:Int, selected:Bool, hovered:Bool):View {
+		var command = commands[index];
+		var shortcuts = registry.shortcutsFor(command.id);
+		return CommandPaletteItem(command.label, enabledAt(index), command.isChecked(context),
+			shortcuts.length == 0 ? null : shortcuts[0].label(), selected, hovered);
+	}
 	static function matches(command:Command, needle:String):Bool
 		return command.id.toLowerCase().contains(needle) || command.label.toLowerCase().contains(needle);
 }
 
 private struct CommandPaletteItem implements View implements Equatable {
 
-	public function new(final label:String, final enabled:Bool, final checked:Bool, final selected:Bool,
-			final hovered:Bool) {}
+	public function new(final label:String, final enabled:Bool, final checked:Bool,
+			final shortcut:Null<String>, final selected:Bool, final hovered:Bool) {}
 
 	public function build(context:BuildContext):ViewRoot {
 		var color = !enabled ? context.theme.tokens.textDisabled : selected
@@ -197,14 +204,11 @@ private struct CommandPaletteItem implements View implements Equatable {
 			childAlignY = LayoutAlignmentY.Center
 		};
 		var children:Array<Keyed> = [
-			Keyed("label", Text(label, null, color))
+			Keyed("label", MiddleEllipsisText(label, false, TextStyleOverride.foreground(color)))
 		];
-		if (checked) {
-			var checkStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(16.0)};
-			children.push(Keyed("check", Align(Text("✓", null,
-				color), LayoutAlignmentX.End,
-				LayoutAlignmentY.Center, checkStyle)));
-		}
+		if (checked) children.push(Keyed("check", Icon(IconName.Check, Length.rem(0.875), color)));
+		if (shortcut != null) children.push(Keyed("shortcut", Text(shortcut, null,
+			enabled && !selected ? context.theme.tokens.textSecondary : color)));
 		return Row(children, rowStyle).build(context);
 	}
 }

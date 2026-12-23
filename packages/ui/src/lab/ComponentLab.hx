@@ -246,7 +246,7 @@ class ComponentLab implements Observable {
 		style.width = LayoutAxis.fixed(360.0);
 		return TextField(textValue, next -> {
 			textValue = next;
-		}, style);
+		}, style, "Example text");
 	}
 
 	function selectionStory():View {

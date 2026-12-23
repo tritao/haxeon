@@ -17,6 +17,9 @@ import haxeon.ui.widgets.text.Text;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.icons.IconName;
+import haxeon.ui.widgets.Icon;
+import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.Color;
@@ -101,6 +104,12 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		var fonts = context.fonts;
 		var widthCacheKey = haxeon.ui.core.Key.KeyHash();
 		widthCacheKey.addInt(context.styleRevision);
+		// Once an item is checked, every item leaves room for the mark, so their labels stay aligned.
+		var hasChecked = items.any(item -> item.checked);
+		widthCacheKey.addInt(hasChecked ? 1 : 0);
+		var checkSize = Length.rem(0.875);
+		// The mark and the item button's gap after it.
+		var checkWidth = hasChecked ? context.pixels(checkSize) + context.rem(0.5) : 0.0;
 		for (item in items) {
 			if (item.isHeading) continue;
 			widthCacheKey.addString(item.key);
@@ -165,17 +174,23 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 					shortcutLayout.dispose();
 				}
 				widestItem =
-					widestItem.max((measurement.measure().width + shortcutWidth).ceil().toInt() + itemStyle.padding.left
+					widestItem.max((measurement.measure().width + shortcutWidth + checkWidth).ceil().toInt() + itemStyle.padding.left
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}
 			var label = MiddleEllipsisText(item.label, false, labelStyle);
+			var mark:Null<View> = null;
+			if (item.checked) mark = Icon(IconName.Check, checkSize,
+				item.enabled ? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled);
+			else if (hasChecked) mark = Spacer(LayoutAxis.fixed(context.pixels(checkSize)), LayoutAxis.fixed(0.0));
 			var itemSemantics = Semantics(AccessibilityRole.MenuItem, item.label,
+				states: item.checked ? AccessibilityState.Checked : AccessibilityState.empty(),
 				actions: AccessibilityAction.Select);
 			var button = Button(item.label, onClick: () -> {
 				items[position].onSelect?.call();
 				onDismiss?.call();
 			}, enabled: item.enabled, variant: ButtonVariant.Navigation, classes: [ItemClass],
+				leadingView: mark,
 				trailingView: item.shortcut != null && !item.shortcut.isEmpty() ? Text(item.shortcut,
 				null,
 				context.theme.tokens.textSecondary) : null, labelView: label,
@@ -338,13 +353,17 @@ struct MenuItem implements Equatable {
 	public final separatorBefore:Bool;
 	/** Whether it is a heading that labels the items after it rather than one to choose. */
 	public final isHeading:Bool;
+	/** Whether it shows a check mark, as a toggle that is on or the current choice does. */
+	public final checked:Bool;
 
 	/** A menu item labelled `label`. */
 	public function new(key:String, label:String, ?onSelect:Void->Void, enabled:Bool = true,
-			?shortcut:String, separatorBefore:Bool = false, isHeading:Bool = false) {
+			?shortcut:String, separatorBefore:Bool = false, isHeading:Bool = false,
+			checked:Bool = false) {
 		this.shortcut = shortcut;
 		this.separatorBefore = separatorBefore;
 		this.isHeading = isHeading;
+		this.checked = checked;
 		this.key = key;
 		this.label = label == null ? "" : label;
 		this.onSelect = onSelect == null ? null : Handler(onSelect);
