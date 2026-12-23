@@ -266,6 +266,8 @@ class ExpressionTyper {
 				typeColumnarObjectLiteralId(body, id, scope, expectedType);
 			case KObjectInitializer:
 				typeColumnarObjectInitializerId(body, id, scope, expectedType);
+			case KRecordUpdate:
+				typeColumnarRecordUpdateId(body, id, scope);
 			case KLambda:
 				var isAsyncLambda = AstBody.decodeOptBool(body.lambdaAt(id).isAsync) == true;
 				typedValueId(closureTyper.typeLambdaId(body.decodeLambdaArguments(id), body,
@@ -1186,6 +1188,119 @@ class ExpressionTyper {
 		var resultId = b.emitLocal(binding.local, finalType, span);
 		scope.join([blockScope]);
 		return b.emitBlockExpr(start, count, resultId, finalType, span);
+	}
+
+	/**
+	 * `target with { field: value, ... }` (docs/design/RECORD_UPDATES.md): a copy of the struct or anonymous structure `target`
+	 * with the named fields replaced. The target is evaluated once and copied, then the values are evaluated as written, so no
+	 * value can change what is copied. The copy of a structure is an object literal of its type's fields.
+	 */
+	function typeColumnarRecordUpdateId(body:AstBody, id:AstExprId, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			span = body.exprSpanAt(id),
+			targetId = typeColumnarExpressionId(body, body.exprArg0At(id), scope),
+			targetSpan = b.exprSpanAt(targetId);
+		if (session.nullSafety.active() && session.nullSafety.isNullableId(b, targetId))
+			session.nullSafety.report("Cannot update a nullable value using `with`.", targetSpan);
+		targetId = typedValueId(BodyTyper.unwrapNullableId(b, targetId, session.relations));
+		var type = compiler.types.Monomorphs.follow(b.exprTypeAt(targetId)),
+			structure = anonymousFields(type);
+		if (structure == null && !session.relations.isValueClass(type))
+			fail(DiagnosticCode.TYPE_CONSTRAINT,
+				'`with` updates a struct or an anonymous structure, not ${SemanticSignature.display(type)}',
+				targetSpan);
+		rejectUpdatedFields(body, id, type, structure);
+		var held = session.numberedTemporary("__haxeon_with"),
+			inner = new Scope(scope),
+			binding = inner.define(held.name, type, span, true, null, false, null, held),
+			mark = b.markStmts();
+		if (structure == null)
+			targetId = ValueCopy.bindId(session, b, targetId, type);
+		b.pushStmt(b.emitVarId(binding.local, targetId, span));
+		var resultId = structure == null
+			? updatedStructId(body, id, held, binding, type, inner)
+			: updatedStructureId(body, id, held, type, structure, inner);
+		var count = b.stmtStack.length - mark,
+			start = b.commitStmts(mark);
+		scope.join([inner]);
+		return b.emitBlockExpr(start, count, resultId, type, span);
+	}
+
+	/** Rejects a field written twice in the update `id` of a value of `type`, and one the type does not have. */
+	function rejectUpdatedFields(body:AstBody, id:AstExprId, type:CompilerType,
+			structure:Null<Array<AnonymousField>>):Void {
+		var start = body.exprArg1At(id), seen:Map<String, Bool> = [];
+		for (index in 0...body.exprAuxAt(id)) {
+			var name = body.strings[body.poolAt(start + index * 3)],
+				fieldSpan = body.extraSpanAt(body.poolAt(start + index * 3 + 2));
+			if (seen.exists(name))
+				fail(DiagnosticCode.DUPLICATE_PARAMETER_OR_FIELD, 'Duplicate field "$name" in `with`', fieldSpan);
+			seen.set(name, true);
+			var known = structure != null
+				? anonymousField(structure, name) != null : ClassProperties.instanceField(session, type, name) != null;
+			if (!known)
+				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+					'${SemanticSignature.display(type)} has no field "$name" to update using `with`', fieldSpan);
+		}
+	}
+
+	/** Stores the values of the struct update `id` in its copy `held`, which is its result. */
+	function updatedStructId(body:AstBody, id:AstExprId, held:compiler.syntax.Ast.TemporaryLocal, binding:LocalBinding,
+			type:CompilerType, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder, start = body.exprArg1At(id), span = body.exprSpanAt(id);
+		for (index in 0...body.exprAuxAt(id)) {
+			var name = body.strings[body.poolAt(start + index * 3)],
+				valueSource:AstExprId = body.poolAt(start + index * 3 + 1),
+				fieldSpan = body.extraSpanAt(body.poolAt(start + index * 3 + 2));
+			if (FinalFieldRules.finalInstanceFieldOwner(session, type, name) == null) {
+				bodyTyper.typeBuiltStatements([
+					FieldAssignment(TemporaryVariable(held, span), name, body.decodeExpression(valueSource), fieldSpan)
+				], scope, session.currentContext.expectedReturnType);
+				continue;
+			}
+			// A `final` field of the copy is given its value here, as a constructor gives it: nothing has read the copy yet.
+			PropertyWriteRules.rejectInstanceMutation(session, type, name, fieldSpan);
+			var expected = bodyTyper.fieldType(type, name, fieldSpan),
+				valueId = bodyTyper.coerceId(typeColumnarExpressionId(body, valueSource, scope, expected), expected,
+					'field "$name"', DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(fieldSpan));
+			valueId = session.nullSafety.guardLegacyToStrictFieldReceiverId(b, valueId, expected, type);
+			valueId = session.representation.storedFieldId(b, type, name, valueId, fieldSpan);
+			b.pushStmt(b.emitFieldAssignId(b.emitLocal(binding.local, type, fieldSpan), name, valueId, fieldSpan));
+		}
+		return b.emitLocal(binding.local, type, span);
+	}
+
+	/** The object literal the structure update `id` of `held` makes: the fields it keeps, then its values as written. */
+	function updatedStructureId(body:AstBody, id:AstExprId, held:compiler.syntax.Ast.TemporaryLocal, type:CompilerType,
+			structure:Array<AnonymousField>, scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			start = body.exprArg1At(id),
+			count = body.exprAuxAt(id),
+			span = body.exprSpanAt(id),
+			names:Array<String> = [],
+			updated:Map<String, Bool> = [for (index in 0...count) body.strings[body.poolAt(start + index * 3)] => true],
+			mark = b.markExprs();
+		for (field in structure)
+			if (!updated.exists(field.name)) {
+				var keptId = bodyTyper.typeExpressionId(Member(TemporaryVariable(held, span), field.name, span), scope);
+				names.push(field.name);
+				b.pushExpr(bodyTyper.coerceId(keptId, field.type, 'object field "${field.name}"'));
+			}
+		for (index in 0...count) {
+			var name = body.strings[body.poolAt(start + index * 3)],
+				field = anonymousField(structure, name);
+			if (field == null)
+				throw new InternalError('Updated field "$name" was not checked', span);
+			var valueId = typeColumnarExpressionId(body, body.poolAt(start + index * 3 + 1), scope, field.type);
+			names.push(name);
+			b.pushExpr(bodyTyper.coerceId(valueId, field.type, 'object field "$name"',
+				DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(b.exprSpanAt(valueId))));
+		}
+		anonymousTypeRegistry.register(type);
+		return b.emitObjectLiteralIds(switch type {
+			case TAnonymous(name, _): name;
+			default: "";
+		}, names, names.length == 0 ? 0 : b.commitExprs(mark), false, type, span);
 	}
 
 	public function typedValueId(id:TypedExprId):TypedExprId {
@@ -2293,7 +2408,7 @@ class ExpressionTyper {
 		return bindAround([
 			VarDeclaration(element, null,
 				Index(TemporaryVariable(held, span), DeclaredVariable(index, indexSpan.start, span), span),
-				span, elementSpan)
+				span, elementSpan, true)
 		], expression, span);
 
 	static function bindOptional(element:String, elementSpan:SourceSpan, held:TemporaryLocal, index:String,
@@ -2329,9 +2444,9 @@ class ExpressionTyper {
 			entry = session.temporaryName("__haxeon_key_value_entry"),
 			bindings:Array<AstStatement> = [
 				VarDeclaration(keyName, null, Member(DeclaredVariable(entry, span.start, span), "key", span), span,
-					keySpan),
+					keySpan, true),
 				VarDeclaration(valueName, null, Member(DeclaredVariable(entry, span.start, span), "value", span), span,
-					valueSpan)
+					valueSpan, true)
 			];
 		return bodyTyper.typeExpressionId(BlockExpression([
 			TemporaryDeclaration(held, null,

@@ -370,6 +370,8 @@ class TestCatalog {
 		"ReturnPathMain",
 		"LocalTypeLoadMain",
 		"ClosureNarrowingMain",
+		"FinalClosureNarrowingMain",
+		"RecordUpdateMain",
 		"AmbiguousEnumAbstractValueMain",
 		"MethodCallInvalidationMain",
 		"OptionalParameterSignatureMain",

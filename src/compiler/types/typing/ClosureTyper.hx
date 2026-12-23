@@ -342,10 +342,12 @@ class ClosureTyper {
 		}
 		for (capture in captures) {
 			var binding = freeBindings.get(capture.field);
-			typedBodyScope.defineCapture(capture.field, capture.type,
+			var inBody = typedBodyScope.defineCapture(capture.field, capture.type,
 				binding == null ? span.start : binding.declaration,
 				captureCells.exists(capture.field), captureCells.get(capture.field), capture.local, capture.storageType,
 				binding == null ? null : binding.localFunction);
+			if (binding != null)
+				inBody.declaredVar = binding.declaredVar;
 		}
 		for (name in inlineFunctions) {
 			var outer = freeBindings.get(name);
@@ -387,6 +389,13 @@ class ClosureTyper {
 		if (session.immediateLambda != span)
 			context.nullSafetyClosure = true;
 		session.immediateLambda = null;
+		// The environment of a closure holds the value of a local that is never written again, so what flow proved of it where the
+		// closure is made still holds whenever it runs.
+		for (capture in captures) {
+			var binding = freeBindings.get(capture.field);
+			if (binding != null && !binding.declaredVar && !captureCells.exists(capture.field))
+				context.keepCaptureNarrowing(capture.field);
+		}
 		context.scope = typedBodyScope;
 		context.receiver = typedBodyScope.receiverType();
 		// A result that is an empty type variable (a callback's `T`, `CallArguments.openResult`) is the body's, as an unannotated

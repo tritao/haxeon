@@ -7,7 +7,7 @@ package compiler;
 enum abstract NullSafetyMode(String) to String {
 	var Off = "off";
 
-	/** A call forgets what was proved about fields, and a closure sees no narrowing of the locals it captures. */
+	/** A call forgets what was proved about fields, and a closure sees no narrowing of a `var` it captures. */
 	var Strict = "strict";
 
 	/** As `Strict`, and a field other than a `final` one is never narrowed: another thread may change it. */

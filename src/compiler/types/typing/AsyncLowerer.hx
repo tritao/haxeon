@@ -838,8 +838,8 @@ class AsyncLowerer {
 		return switch stmt {
 			case AnnotatedStatement(metadata, inner, s):
 				AnnotatedStatement(metadata, rewriteSyncOnlyStmt(inner), s);
-			case VarDeclaration(name, type, initializer, s, nameSpan):
-				VarDeclaration(name, type, rewriteSyncOnlyExpr(initializer), s, nameSpan);
+			case VarDeclaration(name, type, initializer, s, nameSpan, isFinal):
+				VarDeclaration(name, type, rewriteSyncOnlyExpr(initializer), s, nameSpan, isFinal);
 			case ScopedDeclaration(name, type, initializer, s, nameSpan):
 				ScopedDeclaration(name, type, rewriteSyncOnlyExpr(initializer), s, nameSpan);
 			case TemporaryDeclaration(local, type, initializer, s):
@@ -1004,10 +1004,10 @@ class AsyncLowerer {
 				ArrayLiteral([for (v in values) rewriteSyncOnlyExpr(v)], s);
 			case ObjectLiteral(fields, s):
 				ObjectLiteral([for (f in fields) {name: f.name, value: rewriteSyncOnlyExpr(f.value), span: f.span}], s);
-			case ObjectInitializer(target, fields, s):
+			case ObjectInitializer(target, fields, s, isUpdate):
 				ObjectInitializer(rewriteSyncOnlyExpr(target), [
 					for (f in fields) {name: f.name, value: rewriteSyncOnlyExpr(f.value), span: f.span}
-				], s);
+				], s, isUpdate);
 			case MapLiteral(entries, s):
 				MapLiteral([
 					for (e in entries) {
@@ -1931,19 +1931,21 @@ class AsyncLowerer {
 						{name: fields[i].name, value: values[i], span: fields[i].span}
 				], s);
 
-			case ObjectInitializer(target, fields, s):
+			case ObjectInitializer(target, fields, s, isUpdate):
 				var targetVal = hoistExpr(target, env);
 				var fieldValues = [for (f in fields) f.value];
 				if (anyContainsAwait(fieldValues)) {
 					var targetSlot = allocSlot("init", null, s);
-					emitStoreSlot(targetSlot, targetVal, s);
+					// An update copies the record before it evaluates the values, so what is stored over an `await` is the copy.
+					emitStoreSlot(targetSlot, isUpdate == true ? ObjectInitializer(targetVal, [], s, true) : targetVal,
+						s);
 					targetVal = readSlot(targetSlot, s);
 				}
 				var hoistedFields = hoistExprList(fieldValues, env, s);
 				ObjectInitializer(targetVal, [
 					for (i in 0...fields.length)
 						{name: fields[i].name, value: hoistedFields[i], span: fields[i].span}
-				], s);
+				], s, isUpdate);
 
 			case MapLiteral(entries, s):
 				var flat:Array<AstExpression> = [];
@@ -2056,10 +2058,10 @@ class AsyncLowerer {
 				env.remove(name);
 				out.push(UninitializedDeclaration(name, type, s, nameSpan));
 
-			case VarDeclaration(name, type, initializer, s, nameSpan):
+			case VarDeclaration(name, type, initializer, s, nameSpan, isFinal):
 				var initExpr = rewriteExpr(initializer, env);
 				env.remove(name);
-				out.push(VarDeclaration(name, type, initExpr, s, nameSpan));
+				out.push(VarDeclaration(name, type, initExpr, s, nameSpan, isFinal));
 
 			case ScopedDeclaration(name, type, initializer, s, nameSpan):
 				var initExpr = rewriteExpr(initializer, env);
@@ -2329,10 +2331,10 @@ class AsyncLowerer {
 					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env, inNestedLambda), span: f.span}
 				], s);
 
-			case ObjectInitializer(target, fields, s):
+			case ObjectInitializer(target, fields, s, isUpdate):
 				ObjectInitializer(rewriteExpr(target, env, inNestedLambda), [
 					for (f in fields) {name: f.name, value: rewriteExpr(f.value, env, inNestedLambda), span: f.span}
-				], s);
+				], s, isUpdate);
 
 			case MapLiteral(entries, s):
 				MapLiteral([
@@ -2413,10 +2415,10 @@ class AsyncLowerer {
 				case UninitializedDeclaration(name, type, s, nameSpan):
 					env.remove(name);
 					out.push(UninitializedDeclaration(name, type, s, nameSpan));
-				case VarDeclaration(name, type, initializer, s, nameSpan):
+				case VarDeclaration(name, type, initializer, s, nameSpan, isFinal):
 					var initExpr = rewriteExpr(initializer, env, true);
 					env.remove(name);
-					out.push(VarDeclaration(name, type, initExpr, s, nameSpan));
+					out.push(VarDeclaration(name, type, initExpr, s, nameSpan, isFinal));
 				case ScopedDeclaration(name, type, initializer, s, nameSpan):
 					var initExpr = rewriteExpr(initializer, env, true);
 					env.remove(name);

@@ -188,9 +188,21 @@ class TypingContext {
 
 	/**
 	 * Whether the body is a lambda, or is in one, that may run later than where it is written: a function value not passed
-	 * straight to a call. Strict trusts no narrowing of a local it captures.
+	 * straight to a call. Strict trusts no narrowing of a `var` it captures (`keepsCaptureNarrowing`).
 	 */
 	public var nullSafetyClosure = false;
+
+	var narrowedCaptures:Null<Map<String, Bool>> = null;
+
+	/** The capture `field` is of a local that is never written again: its narrowing holds whenever this lambda runs. */
+	public function keepCaptureNarrowing(field:String):Void (narrowedCaptures == null
+		? narrowedCaptures = [] : narrowedCaptures).set(field, true);
+
+	/** Whether Strict trusts what flow had proved of the capture `field` where this lambda is made. */
+	public function keepsCaptureNarrowing(field:String):Bool {
+		var kept = narrowedCaptures;
+		return !nullSafetyClosure || kept != null && kept.exists(field);
+	}
 
 	/** Enters (`delta` 1) or leaves (-1) a statement or expression with `metadata` (`@:privateAccess`, `@:nullSafety(Off)`). */
 	public function scopeMetadata(metadata:compiler.syntax.Ast.ScopeMetadata, delta:Int):Void
@@ -255,6 +267,7 @@ class TypingContext {
 		nullSafetyOffDepth = typed.nullSafetyOffDepth;
 		generatedDepth = typed.generatedDepth;
 		nullSafetyClosure = typed.nullSafetyClosure;
+		narrowedCaptures = typed.narrowedCaptures;
 		flowScope = typed.flowScope;
 		expectedReturnType = typed.expectedReturnType;
 		inferredResult = typed.inferredResult;

@@ -201,7 +201,7 @@ class LambdaCollector {
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
 					collectColumnarExpr(body, body.poolAt(start + i * 3 + 1), functionName, module, generatedByModule);
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				collectColumnarExpr(body, body.exprArg0At(id), functionName, module, generatedByModule);
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)

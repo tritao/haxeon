@@ -387,6 +387,12 @@ The current subset includes:
   construction; a field without one is a required parameter (`new S()` no longer leaves such fields zero). Its fields
   need type annotations; annotation and native-layout structs keep the zero-initializing constructor. It also has `with`: `size.with(h: 3)` is a copy with the named fields
   replaced, the receiver evaluated once; `with(label: null)` sets the field to null.
+- `value with { field: replacement }` is a copy of a struct or of an anonymous structure with those fields replaced (a
+  Haxeon extension): `size with {h: 3}`, `settings with {theme: settings.theme with {dark: true}}`. The value is
+  evaluated once, before the replacements, which run as written; the original is unchanged and an absent optional field
+  stays absent. A struct's `final` fields can be replaced. Classes, `Dynamic` and nullable values are rejected, as are
+  unknown and duplicate fields. `with` is a keyword only between a value and `{`, so it stays usable as a name
+  ([RECORD_UPDATES.md](../design/RECORD_UPDATES.md)).
 - Object initializers assign writable fields after construction: `new Button("Save") { disabled = true, tooltip = "Save file" }`
   or `new Config { port = 8080 }`. Unlike named arguments, these use `=` and can specify fields in any order.
   Assignments run left to right and call property setters.
@@ -547,8 +553,8 @@ Where Haxeon differs from Haxe's checker:
   narrows, a pure call keeps a field's narrowing in `Strict`, and Haxe's checker misses a null test that is not the first
   operand of a chain of `||` (`a || b == null || b.f`), which Haxeon reads.
 - A lambda passed to a borrowed parameter is taken to run during the call; one passed to an escaping parameter
-  is checked as an escaping closure (`Strict` does not trust outer narrowing of captured mutable
-  locals). A local a closure assigns keeps losing its narrowing at calls that may run the closure, where Haxe's `Strict`
+  is checked as an escaping closure: `Strict` does not trust outer narrowing of a captured `var`, and keeps that of a
+  `final` local, and of a parameter, loop variable or pattern binding nothing writes (outside `async` functions). A local a closure assigns keeps losing its narrowing at calls that may run the closure, where Haxe's `Strict`
   never narrows it again.
 - `Std.downcast` is `Null<T>` in Haxeon, where Haxe types it `T`, so its result needs a check.
 - A null field of an object literal and a null branch of a `switch` or `? :` are reported at that value, where Haxe points at

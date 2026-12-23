@@ -7,7 +7,7 @@ import sys.io.File;
 /**
  * `haxeon lint --only no-typedef-mutation` reports in-place field mutations (`a.x = ...`, `a.x += ...`, `a.x++`, `--a.x`,
  * `holder.frame.x = ...`) on anonymous structural `typedef` objects (`TAnonymous`), and does NOT flag reads, class fields,
- * struct values or fields, Dynamic objects, Maps, or reassigning a local variable holding a typedef. The rule is opt-in and
+ * struct values or fields, Dynamic objects, Maps, updates (`a with {x: 1}`), or reassigning a local variable holding a typedef. The rule is opt-in and
  * has no fix.
  */
 class LintNoTypedefMutationMain {
@@ -76,6 +76,8 @@ class LintNoTypedefMutationMain {
 			'	c.s.x = 7;',
 			'	dyn.x = 1;',
 			'	m.set("a", 1);',
+			'	a = a with {x: 4};',
+			'	s = s with {y: 8};',
 			'	return v + a.x + c.x + s.x;',
 			'}',
 			'',

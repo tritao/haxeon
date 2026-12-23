@@ -1,0 +1,15 @@
+typedef P={x:Int,y:Int,?inner:P};
+function f(p:P,all:Array<P>):P{
+final a=p   with{x:1,y:2};
+final b = p with { x : 1 , y : 2, };
+final c=make()with{inner:p.inner with{x:2}}with{y:3};
+final d = p with {};
+final e = all[0]
+with { x: 1 };
+use(p with{x:1},(p with{x:2}).y);
+var with={with:1};
+with=with with{with:2};
+box.with(with).with(x:1);
+if((p with{x:1})==p){return a;}
+return{x:0,y:0}with{x:1};
+}

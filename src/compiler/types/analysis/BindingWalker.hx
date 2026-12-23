@@ -682,7 +682,7 @@ class BindingWalker implements AstChildVisitor {
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
 					columnarExpression(body, body.poolAt(start + i * 3 + 1));
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				columnarExpression(body, body.exprArg0At(id));
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)

@@ -1019,7 +1019,7 @@ class ModuleCanonicalizer {
 				var mark = changes.count,
 					nextType = rewriteType(t, aliases, null, changes);
 				changes.count == mark ? s : UninitializedDeclaration(n, nextType, span, nameSpan);
-			case VarDeclaration(n, t, e, span, nameSpan):
+			case VarDeclaration(n, t, e, span, nameSpan, isFinal):
 				var mark = changes.count,
 					parameters = switch e {
 						case Lambda(_, _, _, _, _, _, generic) if (generic != null): generic.parameters;
@@ -1027,7 +1027,7 @@ class ModuleCanonicalizer {
 					};
 				var nextType = t == null ? null : rewriteType(t, aliases, parameters, changes),
 					nextExpr = rewriteExpression(e, module, locals, aliases, changes);
-				changes.count == mark ? s : VarDeclaration(n, nextType, nextExpr, span, nameSpan);
+				changes.count == mark ? s : VarDeclaration(n, nextType, nextExpr, span, nameSpan, isFinal);
 			case ScopedDeclaration(n, t, e, span, nameSpan):
 				var mark = changes.count,
 					nextType = t == null ? null : rewriteType(t, aliases, null, changes),
@@ -1482,7 +1482,7 @@ class ModuleCanonicalizer {
 					});
 				}
 				nextFields == null ? e : ObjectLiteral(nextFields, s);
-			case ObjectInitializer(target, fields, s):
+			case ObjectInitializer(target, fields, s, isUpdate):
 				var mark = changes.count,
 					nextTarget = rewriteExpression(target, module, locals, aliases, changes);
 				var nextFields:Null<Array<compiler.syntax.Ast.AstObjectField>> = null;
@@ -1503,7 +1503,8 @@ class ModuleCanonicalizer {
 						span: field.span
 					});
 				}
-				changes.count == mark ? e : ObjectInitializer(nextTarget, nextFields == null ? fields : nextFields, s);
+				changes.count == mark ? e : ObjectInitializer(nextTarget, nextFields == null ? fields : nextFields, s,
+					isUpdate);
 			case ArrayLiteral(values, s):
 				var mark = changes.count,
 					nextValues = rewriteExpressions(values, module, locals, aliases, changes);
@@ -2284,7 +2285,7 @@ class ModuleCanonicalizer {
 				var start = body.exprArg0At(id), count = body.exprArg1At(id);
 				for (i in 0...count)
 					patchColumnarExpr(p, body.poolAt(start + i * 3 + 1), module, locals, aliases, changes);
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				for (i in 0...count)

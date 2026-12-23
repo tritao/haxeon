@@ -140,7 +140,8 @@ class ExtractorPatterns {
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				statements: parts.name == null ? switchCase.statements : [
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span)
+					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span,
+						true)
 				].concat(switchCase.statements),
 				span: switchCase.span
 			});
@@ -195,7 +196,8 @@ class ExtractorPatterns {
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				result: parts.name == null ? switchCase.result : BlockExpression([
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span)
+					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span,
+						true)
 				], switchCase.result, span),
 				span: switchCase.span
 			});
@@ -362,7 +364,7 @@ class ExtractorPatterns {
 			span:SourceSpan):Null<AstExpression> {
 		var name = parts.name;
 		return name == null || guard == null ? guard : BlockExpression([
-			VarDeclaration(name, null, value, parts.nameSpan ?? span, parts.nameSpan ?? span)
+			VarDeclaration(name, null, value, parts.nameSpan ?? span, parts.nameSpan ?? span, true)
 		], guard, span);
 	}
 

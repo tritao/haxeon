@@ -241,7 +241,8 @@ class SyntaxAnnotator {
 	static function isBlockOpen(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, position:Int):Bool {
 		if (isDeclarationList(tokens, syntaxIndexes, position))
 			return true;
-		if (startsObjectInitializer(tokens, syntaxIndexes, position))
+		if (startsObjectInitializer(tokens, syntaxIndexes, position)
+			|| startsRecordUpdate(tokens, syntaxIndexes, position))
 			return false;
 		var previous = previousKind(tokens, syntaxIndexes, position);
 		if (previous == null || previous == TokenKind.Try || previous == TokenKind.Catch
@@ -322,6 +323,18 @@ class SyntaxAnnotator {
 		return (first == TokenKind.Identifier || first == TokenKind.StringLiteral)
 			&& open + 2 < syntaxIndexes.length
 			&& FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open + 2]]) == TokenKind.Colon;
+	}
+
+	/** Whether the `{` at syntax position `open` opens the fields of `target with { ... }`: `with` follows the end of an expression. */
+	static function startsRecordUpdate(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, open:Int):Bool {
+		if (open < 2 || tokens[syntaxIndexes[open - 1]].text != "with")
+			return false;
+		return switch FormatTokenTools.syntaxKind(tokens[syntaxIndexes[open - 2]]) {
+			case TokenKind.Identifier, TokenKind.This, TokenKind.RightParen, TokenKind.RightBracket,
+				TokenKind.RightBrace,
+				TokenKind.Question: true;
+			default: false;
+		};
 	}
 
 	/** Whether the `{` at syntax position `open` opens an object initializer (`new T { a = 1 }`, `T { a = 1 }`, or `T(x) { a = 1 }`). */

@@ -95,6 +95,9 @@ enum abstract AstExprKind(Int) from Int to Int {
 	var KLambda = 71;
 	var KObjectInitializer = 72;
 	var KAwait = 73;
+
+	/** `target with { ... }`: the columns of a `KObjectInitializer`. */
+	var KRecordUpdate = 74;
 }
 
 /** Compact 1-byte discriminant for `AstStatement`. */
@@ -280,6 +283,11 @@ final class AstBodyCold {
 final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
 	public static inline final STMT_STRIDE = 3;
+
+	/** Set in the kind byte of an `SVarDeclaration` declared `final` (`AstStatement.VarDeclaration`); `stmtKindAt` leaves it out. */
+	public static inline final FINAL_DECLARATION = 0x80;
+
+	static inline final STMT_KIND_MASK = 0x7f;
 
 	/** The code of `AstReference.BARE` among a call's reference codes. */
 	public static inline final BARE_REFERENCE = 1;
@@ -578,7 +586,11 @@ final class AstBody {
 		return extraSpanBase - exprCount;
 
 	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return columns().getByte(exprCount + id);
+		return columns().getByte(exprCount + id) & STMT_KIND_MASK;
+
+	/** Whether the `SVarDeclaration` `id` is declared `final`. */
+	public inline function isFinalDeclaration(id:AstStmtId):Bool
+		return columns().getByte(exprCount + id) >= FINAL_DECLARATION;
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
 		return cast spans.getInt64(exprCount + id);
@@ -617,7 +629,10 @@ final class AstBody {
 		return bytes.length - exprCount;
 
 	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return bytes[exprCount + id];
+		return bytes[exprCount + id] & STMT_KIND_MASK;
+
+	public inline function isFinalDeclaration(id:AstStmtId):Bool
+		return bytes[exprCount + id] >= FINAL_DECLARATION;
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
 		return spans[exprCount + id];
@@ -814,7 +829,7 @@ final class AstBody {
 				var start = exprArg0At(id), count = exprArg1At(id);
 				for (i in 0...count)
 					onExpr(poolAt(start + i * 3 + 1));
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				onExpr(exprArg0At(id));
 				var start = exprArg1At(id), count = exprAuxAt(id);
 				for (i in 0...count)
@@ -1011,14 +1026,16 @@ final class AstBody {
 				UninitializedDeclaration(strings[stmtArg0At(id)], decodeTypeAt(stmtArg1At(id)), span,
 					extraSpanAt(stmtArg2At(id)));
 			case SVarDeclaration:
+				var isFinal:Null<Bool> = isFinalDeclaration(id) ? true : null;
 				var name = strings[stmtArg0At(id)];
 				var init = decodeExpression(stmtArg1At(id));
 				var arg2 = stmtArg2At(id);
 				if (arg2 >= 0)
-					VarDeclaration(name, null, init, span, extraSpanAt(arg2));
+					VarDeclaration(name, null, init, span, extraSpanAt(arg2), isFinal);
 				else {
 					var meta = ~arg2;
-					VarDeclaration(name, decodeTypeAt(poolAt(meta)), init, span, extraSpanAt(poolAt(meta + 1)));
+					VarDeclaration(name, decodeTypeAt(poolAt(meta)), init, span, extraSpanAt(poolAt(meta + 1)),
+						isFinal);
 				}
 			case SScopedDeclaration:
 				var name = strings[stmtArg0At(id)];
@@ -1301,7 +1318,7 @@ final class AstBody {
 					});
 				}
 				ObjectLiteral(fields, span);
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				var target = decodeExpression(exprArg0At(id)),
 					start = exprArg1At(id),
 					count = exprAuxAt(id);
@@ -1314,7 +1331,7 @@ final class AstBody {
 						span: extraSpanAt(poolAt(base + 2))
 					});
 				}
-				ObjectInitializer(target, fields, span);
+				ObjectInitializer(target, fields, span, exprKindAt(id) == KRecordUpdate ? true : null);
 			case KArrayLiteral:
 				ArrayLiteral(decodeExpressions(exprArg0At(id), exprArg1At(id)), span);
 			case KMapLiteral:
@@ -1793,7 +1810,7 @@ final class AstBodyBuilder {
 		return exprSpans[id];
 
 	public inline function stmtKindAt(id:AstStmtId):AstStmtKind
-		return stmtKinds[id];
+		return stmtKinds[id] & 0x7f;
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
 		return stmtSpans[id];
@@ -1857,6 +1874,10 @@ final class AstBodyBuilder {
 	public inline function emitObjectInitializer(target:AstExprId, fieldsStart:Int, fieldsCount:Int,
 			span:SourceSpan):AstExprId
 		return emitExprRow(KObjectInitializer, span, target, fieldsStart, fieldsCount);
+
+	public inline function emitRecordUpdate(target:AstExprId, fieldsStart:Int, fieldsCount:Int,
+			span:SourceSpan):AstExprId
+		return emitExprRow(KRecordUpdate, span, target, fieldsStart, fieldsCount);
 
 	public inline function emitMapLiteral(entriesStart:Int, entriesCount:Int, span:SourceSpan):AstExprId
 		return emitExprRow(KMapLiteral, span, entriesStart, entriesCount, 0);
@@ -2262,10 +2283,12 @@ final class AstBodyBuilder {
 	// Direct emitters for hot statement kinds.
 
 	public function emitVarDeclaration(name:String, type:Null<AstType>, initializer:AstExprId, span:SourceSpan,
-			nameSpan:SourceSpan):AstStmtId {
+			nameSpan:SourceSpan, isFinal:Bool = false):AstStmtId {
 		var nameSpanId = pushExtraSpan(nameSpan);
 		var arg2 = type == null ? nameSpanId : ~pushPool2(internType(type), nameSpanId);
-		return emitStmtRow(SVarDeclaration, span, internString(name), initializer, arg2);
+		var kind:Int = SVarDeclaration;
+		return emitStmtRow(isFinal ? kind | AstBody.FINAL_DECLARATION : kind, span, internString(name), initializer,
+			arg2);
 	}
 
 	public function emitScopedDeclaration(name:String, type:Null<AstType>, initializer:AstExprId, span:SourceSpan,
@@ -2363,8 +2386,8 @@ final class AstBodyBuilder {
 			case UninitializedDeclaration(name, type, span, nameSpan):
 				emitStmtRow(SUninitializedDeclaration, span, internString(name), internType(type),
 					pushExtraSpan(nameSpan));
-			case VarDeclaration(name, type, initializer, span, nameSpan):
-				emitVarDeclaration(name, type, encodeExpression(initializer), span, nameSpan);
+			case VarDeclaration(name, type, initializer, span, nameSpan, isFinal):
+				emitVarDeclaration(name, type, encodeExpression(initializer), span, nameSpan, isFinal == true);
 			case ScopedDeclaration(name, type, initializer, span, nameSpan):
 				emitScopedDeclaration(name, type, encodeExpression(initializer), span, nameSpan);
 			case Assignment(name, expression, span, compound, reference):
@@ -2600,7 +2623,7 @@ final class AstBodyBuilder {
 					}
 				}
 				emitExprRow(KObjectLiteral, span, start, count, 0);
-			case ObjectInitializer(target, fields, span):
+			case ObjectInitializer(target, fields, span, isUpdate):
 				var targetId = encodeExpression(target), count = fields.length, start = 0;
 				if (count > 0) {
 					start = intPool.length;
@@ -2612,7 +2635,7 @@ final class AstBodyBuilder {
 						intPool[start + i * 3 + 2] = pushExtraSpan(f.span);
 					}
 				}
-				emitExprRow(KObjectInitializer, span, targetId, start, count);
+				emitExprRow(isUpdate == true ? KRecordUpdate : KObjectInitializer, span, targetId, start, count);
 			case ArrayLiteral(values, span):
 				emitArrayLiteral(encodeExpressions(values), values.length, span);
 			case MapLiteral(entries, span):

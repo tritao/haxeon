@@ -63,6 +63,11 @@ typedef LocalBinding = {
 	 */
 	var iterationParameter:Bool;
 
+	/**
+	 * Whether the source declares it `var`, so that it may be written again. False for a `final` local, a parameter and what a
+	 * loop, a `catch` or a pattern binds; one of those a body does write is captured by its cell (`ClosureTyper`).
+	 */
+	var declaredVar:Bool;
 }
 
 /**
@@ -491,6 +496,7 @@ class Scope {
 				else snapshot.defineAs(value.declaration, value.source, declaredTypeOf(value), isAssignedBinding(value),
 				value.local, value.receiver, value.localFunction);
 			copy.keyPathConstant = value.keyPathConstant;
+			copy.declaredVar = value.declaredVar;
 			if (!isCaptured(value))
 				snapshot.refineBinding(copy, typeOf(value));
 		}
@@ -640,7 +646,8 @@ class Scope {
 			scoped: false,
 			keyPathConstant: null,
 			knownConstructor: null,
-			iterationParameter: false
+			iterationParameter: false,
+			declaredVar: false
 		};
 		ownDefinitions().add(value);
 		ownAssigned().set(value.local, initialized);

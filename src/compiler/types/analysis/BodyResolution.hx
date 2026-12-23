@@ -257,7 +257,7 @@ class BodyResolution {
 		return switch body.exprKindAt(exprId) {
 			case KVariable: AstExpression.Variable(body.strings[body.exprArg0At(exprId)], DUMMY_SPAN);
 			case KNew: AstExpression.New(body.strings[body.exprArg0At(exprId)], DUMMY_EMPTY_EXPRS, DUMMY_SPAN);
-			case KArrayLiteral | KLambda | KObjectInitializer: DUMMY_ARRAY_LITERAL;
+			case KArrayLiteral | KLambda | KObjectInitializer | KRecordUpdate: DUMMY_ARRAY_LITERAL;
 			case KObjectLiteral: DUMMY_OBJECT_LITERAL;
 			default: DUMMY_OTHER_EXPR;
 		};

@@ -1975,7 +1975,7 @@ private class PurityWalker {
 					if (!columnarExpression(b, b.poolAt(start + i * 3 + 1)))
 						return false;
 				true;
-			case KObjectInitializer: false;
+			case KObjectInitializer | KRecordUpdate: false;
 			case KArrayLiteral:
 				allCol(b, b.exprArg0At(id), b.exprArg1At(id));
 			case KMapLiteral:

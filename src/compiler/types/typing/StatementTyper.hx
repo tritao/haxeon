@@ -430,6 +430,7 @@ class StatementTyper {
 					context.typeSubstitutions);
 				registerDeclaredType(declaredType);
 				var binding = scope.define(name, declaredType, nameSpan, false);
+				binding.declaredVar = true;
 				bodyTyper.bindCell(binding, declaredType);
 				var builder = b();
 				builder.pushStmt(builder.emitDeclare(binding.local, declaredType, span));
@@ -448,6 +449,11 @@ class StatementTyper {
 					nameSpan = body.extraSpanAt(body.poolAt(meta + 1));
 				}
 				typeLocalDeclaration(name, declared, body, initId, span, nameSpan.start, scope);
+				if (!body.isFinalDeclaration(id)) {
+					var declaredBinding = scope.bindingOf(nameSpan.start);
+					if (declaredBinding != null)
+						declaredBinding.declaredVar = true;
+				}
 				true;
 			case STemporaryDeclaration:
 				var initId:AstExprId = body.stmtArg1At(id);
@@ -1501,7 +1507,7 @@ class StatementTyper {
 						loopBody:Array<AstStatement> = [
 							VarDeclaration(valueName, null, Index(TemporaryVariable(array, span),
 								DeclaredVariable(name, keySpan.start, span), span), span,
-								BindingWalker.valuePosition(valueSpan, span))
+								BindingWalker.valuePosition(valueSpan, span), true)
 						];
 					for (statement in body.decodeBlock(start, count))
 						loopBody.push(statement);
@@ -1614,8 +1620,9 @@ class StatementTyper {
 			step:Array<AstStatement> = [
 				TemporaryDeclaration(entry, null, MethodCall(TemporaryVariable(iterator, span), "next", [], span),
 					span),
-				VarDeclaration(name, null, Member(TemporaryVariable(entry, span), "key", span), span, keySpan),
-				VarDeclaration(valueName, null, Member(TemporaryVariable(entry, span), "value", span), span, valueSpan)
+				VarDeclaration(name, null, Member(TemporaryVariable(entry, span), "key", span), span, keySpan, true),
+				VarDeclaration(valueName, null, Member(TemporaryVariable(entry, span), "value", span), span, valueSpan,
+					true)
 			];
 		for (statement in body)
 			step.push(statement);

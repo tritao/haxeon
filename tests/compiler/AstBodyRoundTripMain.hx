@@ -143,7 +143,8 @@ class AstBodyRoundTripMain {
 				assertTypeEq(ta, tb, '$ctx.UninitializedDeclaration.type');
 				assertSpanEq(spa, spb, '$ctx.UninitializedDeclaration.span');
 				assertSpanEq(nsa, nsb, '$ctx.UninitializedDeclaration.nameSpan');
-			case [VarDeclaration(na, ta, ia, spa, nsa), VarDeclaration(nb, tb, ib, spb, nsb)]:
+			case [VarDeclaration(na, ta, ia, spa, nsa, fa), VarDeclaration(nb, tb, ib, spb, nsb, fb)]:
+				assert(fa == fb, '$ctx.VarDeclaration.isFinal');
 				assert(na == nb, '$ctx.VarDeclaration.name');
 				assertTypeEq(ta, tb, '$ctx.VarDeclaration.type');
 				assertExprEq(ia, ib, '$ctx.VarDeclaration.init');
@@ -374,6 +375,16 @@ class AstBodyRoundTripMain {
 					assertSpanEq(fa[i].span, fb[i].span, '$ctx.ObjectLiteral[$i].span');
 				}
 				assertSpanEq(spa, spb, '$ctx.ObjectLiteral.span');
+			case [ObjectInitializer(ta, fa, spa, ua), ObjectInitializer(tb, fb, spb, ub)]:
+				assert(ua == ub, '$ctx.ObjectInitializer.isUpdate');
+				assertExprEq(ta, tb, '$ctx.ObjectInitializer.target');
+				assert(fa.length == fb.length, '$ctx.ObjectInitializer.length');
+				for (i in 0...fa.length) {
+					assert(fa[i].name == fb[i].name, '$ctx.ObjectInitializer[$i].name');
+					assertExprEq(fa[i].value, fb[i].value, '$ctx.ObjectInitializer[$i].value');
+					assertSpanEq(fa[i].span, fb[i].span, '$ctx.ObjectInitializer[$i].span');
+				}
+				assertSpanEq(spa, spb, '$ctx.ObjectInitializer.span');
 			case [ArrayLiteral(va, spa), ArrayLiteral(vb, spb)]:
 				assertExprsEq(va, vb, '$ctx.ArrayLiteral');
 				assertSpanEq(spa, spb, '$ctx.ArrayLiteral.span');
@@ -568,6 +579,10 @@ class AstBodyRoundTripMain {
 				span: s1
 			}], StringLiteral("def", s0), sGen),
 			ObjectLiteral([{name: "k", value: eInt, span: s1}], s0),
+			ObjectInitializer(eVar, [{name: "k", value: eInt, span: s1}], s0),
+			ObjectInitializer(eVar, [{name: "k", value: eInt, span: s1}, {name: "l", value: eVar, span: s0}], sGen,
+				true),
+			ObjectInitializer(eVar, [], s0, true),
 			ArrayLiteral([eInt, eVar], s0),
 			MapLiteral([{key: StringLiteral("a", s0), value: eInt, span: s1}], sGen),
 			ArrayComprehension("k", "v", eVar, BoolLiteral(true, s0), eInt, true, s0, s1, sGen),
@@ -613,6 +628,8 @@ class AstBodyRoundTripMain {
 			UninitializedDeclaration("u", FloatType, s0, s1),
 			VarDeclaration("v1", null, eInt, s0, s1),
 			VarDeclaration("v2", IntType, eVar, s0, sGen),
+			VarDeclaration("f1", null, eInt, s0, s1, true),
+			VarDeclaration("f2", IntType, eVar, s0, sGen, true),
 			ScopedDeclaration("f1", null, eInt, s0, s1),
 			ScopedDeclaration("f2", StringType, StringLiteral("s", s0), s0, s1),
 			Assignment("a", eInt, s0),

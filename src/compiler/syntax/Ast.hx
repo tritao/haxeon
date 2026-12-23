@@ -603,7 +603,11 @@ enum AstExpression {
 	New(typeName:String, arguments:Array<AstExpression>, span:SourceSpan);
 	NewGeneric(typeName:String, typeArguments:Array<AstType>, arguments:Array<AstExpression>, span:SourceSpan);
 	/** `new T(args) { field = value, ... }` or `new T { field = value, ... }` (docs/design/OBJECT_INITIALIZERS.md). */
-	ObjectInitializer(target:AstExpression, fields:Array<AstObjectField>, span:SourceSpan);
+	/**
+	 * With `isUpdate`, `target with { field: value, ... }`: a copy of the record `target` with the named fields replaced, which
+	 * leaves `target` as it was (docs/design/RECORD_UPDATES.md). Both evaluate the target once, then the values as written.
+	 */
+	ObjectInitializer(target:AstExpression, fields:Array<AstObjectField>, span:SourceSpan, ?isUpdate:Bool);
 	NewArray(element:AstType, length:AstExpression, span:SourceSpan);
 	NewMap(key:AstType, value:AstType, span:SourceSpan);
 	Index(array:AstExpression, index:AstExpression, span:SourceSpan);
@@ -672,7 +676,9 @@ enum AstStatement {
 	 */
 	UninitializedDeclaration(name:String, type:AstType, span:SourceSpan, nameSpan:SourceSpan);
 
-	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan);
+	/** `isFinal`: written `final`, or a binding the source has no way to write `var`, as a loop variable's. */
+	VarDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan,
+		?isFinal:Bool);
 	ScopedDeclaration(name:String, ?type:AstType, initializer:AstExpression, span:SourceSpan, nameSpan:SourceSpan);
 
 	/** `compound`: the parser read `name op= value`, so `expression` is `name op value` whose read of `name` only updates it. */

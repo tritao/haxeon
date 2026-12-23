@@ -171,7 +171,7 @@ class AstScan {
 					if (exprReturnsColumnar(body, body.poolAt(start + i * 3 + 1), valueOnly))
 						return true;
 				false;
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				if (exprReturnsColumnar(body, body.exprArg0At(id), valueOnly))
 					return true;
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
@@ -583,7 +583,7 @@ class AstScan {
 					if (exprHasJumpColumnar(body, body.poolAt(start + i * 3 + 1), jump))
 						return true;
 				false;
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				if (exprHasJumpColumnar(body, body.exprArg0At(eId), jump))
 					return true;
 				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);
@@ -815,7 +815,7 @@ class AstScan {
 					if (exprMayRemoveMapEntriesColumnar(body, body.poolAt(start + i * 3 + 1), visitedKey))
 						return true;
 				false;
-			case KObjectInitializer:
+			case KObjectInitializer | KRecordUpdate:
 				if (exprMayRemoveMapEntriesColumnar(body, body.exprArg0At(eId), visitedKey))
 					return true;
 				var start = body.exprArg1At(eId), count = body.exprAuxAt(eId);

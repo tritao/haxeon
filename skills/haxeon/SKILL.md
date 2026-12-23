@@ -67,7 +67,7 @@ function example():String {
 }
 ```
 
-- **Memberwise:** type stored fields, omit `new`; initializers give defaults. `.with(...)` replaces even finals on the copy, named only **in declaration order**. Don't assume synthesis for annotations or native layouts, including nested narrow fields.
+- **Memberwise:** type stored fields, omit `new`; initializers give defaults. `.with(...)` replaces even finals on the copy, named only **in declaration order**. `value with {field: x}` does it for structs and anonymous structures, in any order; nullable bases need a check first. Don't assume synthesis for annotations or native layouts, including nested narrow fields.
 - **Equality:** structs and payload enums opt into `Equatable` for `==`, `Hashable` for value keys (includes equality), `Comparable` for declaration order (fields, or cases then payloads). Nullary enums get all three automatically and cannot override `equals`/`hash`.
   - Components must conform for synthesis. With handwritten `equals(other:T):Bool` also write `hash():Int` for hashing and `compare(other:T):Int` for ordering. `Type.enumEq` bypasses custom equality.
   - `interface K extends Equatable {}` enables equality through the interface. `std.Comparison.sort(items)` sorts in place.

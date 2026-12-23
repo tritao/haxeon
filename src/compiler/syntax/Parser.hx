@@ -2160,7 +2160,7 @@ class Parser {
 			if (initializer == null)
 				statements.push(UninitializedDeclaration(name, type == null ? InferredType : type, span, nameSpan));
 			else {
-				statements.push(VarDeclaration(name, type, initializer, span, nameSpan));
+				statements.push(VarDeclaration(name, type, initializer, span, nameSpan, isFinal ? true : null));
 				if (isFinal)
 					finalLocals.set(nameSpan.start, true);
 			}
@@ -3379,7 +3379,8 @@ class Parser {
 			if (match(TokenKind.Assign)) {
 				var initializer = parseAnchoredExpr(textOf(nameToken) + "=");
 				var span = start.merge(b.exprSpanAt(initializer));
-				stmtStack.push(b.emitVarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken)));
+				stmtStack.push(b.emitVarDeclaration(textOf(nameToken), type, initializer, span, spanOf(nameToken),
+					immutable));
 				if (immutable)
 					finalLocals.set(spanOf(nameToken).start, true);
 			} else {
@@ -4228,32 +4229,10 @@ class Parser {
 		if (check(TokenKind.LeftBrace) && peekKind(1) != TokenKind.RightBrace && !startsObjectLiteralFields())
 			return parseExpressionBranch();
 		if (match(TokenKind.LeftBrace)) {
-			var start = spanOf(previous());
-			var fieldNames:Array<Int> = [], fieldVals:Array<AstExprId> = [], fieldSpans:Array<Int> = [];
-			if (!check(TokenKind.RightBrace)) {
-				while (true) {
-					// As in Haxe, a field may be named by a string, as JSON-shaped data names fields that are keywords: `{"package": p}`.
-					var name = check(TokenKind.StringLiteral) ? advance() : consume(TokenKind.Identifier),
-						fieldName = kindOf(name) == TokenKind.StringLiteral ? decodeString(textOf(name),
-							spanOf(name)) : textOf(name);
-					consume(TokenKind.Colon);
-					var value = parseAnchoredExpr("{" + fieldName + "}");
-					fieldNames.push(b.internString(fieldName));
-					fieldVals.push(value);
-					fieldSpans.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
-					if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
-						break;
-				}
-			}
-			var end = spanOf(consume(TokenKind.RightBrace));
-			var fCount = fieldNames.length;
-			var fStart = b.reservePool(fCount * 3);
-			for (i in 0...fCount) {
-				b.setPool(fStart + i * 3, fieldNames[i]);
-				b.setPool(fStart + i * 3 + 1, fieldVals[i]);
-				b.setPool(fStart + i * 3 + 2, fieldSpans[i]);
-			}
-			return parsePostfix(b.emitObjectLiteral(fStart, fCount, start.merge(end)));
+			var start = spanOf(previous()),
+				fields = parseObjectFields(),
+				end = spanOf(consume(TokenKind.RightBrace));
+			return parsePostfix(b.emitObjectLiteral(poolFields(fields), Std.int(fields.length / 3), start.merge(end)));
 		}
 		if (check(TokenKind.Identifier)
 			&& peekKind(1) == TokenKind.Less
@@ -5248,6 +5227,11 @@ class Parser {
 				expression = b.emitPropagate(expression, b.exprSpanAt(expression).merge(qSpan));
 				continue;
 			}
+			if (atRecordUpdate()) {
+				advance();
+				expression = parseRecordUpdate(expression);
+				continue;
+			}
 			if (match(TokenKind.Increment) || match(TokenKind.Decrement)) {
 				var end = spanOf(previous()),
 					delta = kindOf(previous()) == TokenKind.Increment ? 1 : -1;
@@ -5257,6 +5241,61 @@ class Parser {
 			break;
 		}
 		return expression;
+	}
+
+	/**
+	 * Whether `with {` follows an expression. `with` is a name everywhere else: no expression is followed by a name and then a
+	 * brace, so this takes nothing from code that names a local, a field or a function `with`.
+	 */
+	inline function atRecordUpdate():Bool
+		return check(TokenKind.Identifier) && peekKind(1) == TokenKind.LeftBrace && textOf(current()) == "with";
+
+	/** The `{ field: value, ... }` of `target with { ... }`, written as an object literal is. */
+	function parseRecordUpdate(target:AstExprId):AstExprId {
+		var b = activeBuilder;
+		consume(TokenKind.LeftBrace);
+		var outerBraceInit = allowBraceInit;
+		allowBraceInit = true;
+		var fields:Array<Int>;
+		try {
+			fields = parseObjectFields();
+		} catch (error:CompileError) {
+			allowBraceInit = outerBraceInit;
+			throw error;
+		}
+		allowBraceInit = outerBraceInit;
+		var end = spanOf(consume(TokenKind.RightBrace));
+		return b.emitRecordUpdate(target, poolFields(fields), Std.int(fields.length / 3),
+			b.exprSpanAt(target).merge(end));
+	}
+
+	/** An object literal's `name: value` fields up to its `}`: per field, its name's string, its value and its span. */
+	function parseObjectFields():Array<Int> {
+		var b = activeBuilder, fields:Array<Int> = [];
+		if (check(TokenKind.RightBrace))
+			return fields;
+		while (true) {
+			// As in Haxe, a field may be named by a string, as JSON-shaped data names fields that are keywords: `{"package": p}`.
+			var name = check(TokenKind.StringLiteral) ? advance() : consume(TokenKind.Identifier),
+				fieldName = kindOf(name) == TokenKind.StringLiteral ? decodeString(textOf(name),
+					spanOf(name)) : textOf(name);
+			consume(TokenKind.Colon);
+			var value = parseAnchoredExpr("{" + fieldName + "}");
+			fields.push(b.internString(fieldName));
+			fields.push(value);
+			fields.push(b.pushExtraSpan(spanOf(name).merge(b.exprSpanAt(value))));
+			if (!match(TokenKind.Comma) || check(TokenKind.RightBrace))
+				break;
+		}
+		return fields;
+	}
+
+	/** `fields` (`parseObjectFields`) in the body's pool, as one run. */
+	function poolFields(fields:Array<Int>):Int {
+		var b = activeBuilder, start = b.reservePool(fields.length);
+		for (index in 0...fields.length)
+			b.setPool(start + index, fields[index]);
+		return start;
 	}
 
 	/** Tokens that cannot start a ternary `then` expression, so a `?` immediately before one is always postfix `?`. */

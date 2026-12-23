@@ -562,7 +562,7 @@ class NullSafety {
 			default:
 				switch b.exprKindAt(id) {
 					case KNullLiteral: true;
-					case KCaptured if (context.nullSafetyClosure):
+					case KCaptured if (!context.keepsCaptureNarrowing(b.stringAt(b.exprArg0At(id)))):
 						var stored = b.exprStorageTypeAt(id);
 						stored != null && stored.match(TNullable(_));
 					case KCast if (context.nullSafetyMode == StrictThreaded):

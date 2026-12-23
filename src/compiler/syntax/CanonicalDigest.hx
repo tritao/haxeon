@@ -30,6 +30,12 @@ enum abstract PositionsCount(Int) {
  * not compile here until it is digested.
  */
 class CanonicalDigest {
+	/** What a `final` declaration writes for its kind, where a `var` one writes 3: a closure narrows only the first. */
+	static inline final FINAL_DECLARATION = 25;
+
+	/** What `target with { ... }` writes for its kind. */
+	static inline final RECORD_UPDATE = 74;
+
 	final digest:WideDigest;
 	var positions = PositionsCount.Ignored;
 	var skippedParts:Null<Array<String>> = null;
@@ -532,8 +538,8 @@ class CanonicalDigest {
 				digest.int(52);
 				array(v0, astObjectField);
 				span(v1);
-			case ObjectInitializer(v0, v1, v2):
-				digest.int(71);
+			case ObjectInitializer(v0, v1, v2, isUpdate):
+				digest.int(isUpdate == true ? RECORD_UPDATE : 71);
 				astExpression(v0);
 				array(v1, astObjectField);
 				span(v2);
@@ -662,8 +668,8 @@ class CanonicalDigest {
 				string(v0);
 				astType(v1);
 				span(v2);
-			case VarDeclaration(v0, v1, v2, v3, _):
-				digest.int(3);
+			case VarDeclaration(v0, v1, v2, v3, _, isFinal):
+				digest.int(isFinal == true ? FINAL_DECLARATION : 3);
 				string(v0);
 				optional(v1, astType);
 				astExpression(v2);
@@ -1076,7 +1082,7 @@ class CanonicalDigest {
 				astType(body.typeAt(body.stmtArg1At(id)));
 				span(sp);
 			case SVarDeclaration:
-				digest.int(3);
+				digest.int(body.isFinalDeclaration(id) ? FINAL_DECLARATION : 3);
 				string(body.strings[body.stmtArg0At(id)]);
 				var arg2 = body.stmtArg2At(id);
 				optionalAstType(arg2 >= 0 ? null : body.typeAt(body.poolAt(~arg2)));
@@ -1515,8 +1521,8 @@ class CanonicalDigest {
 					span(body.extraSpanAt(body.poolAt(base + 2)));
 				}
 				span(sp);
-			case KObjectInitializer:
-				digest.int(71);
+			case KObjectInitializer | KRecordUpdate:
+				digest.int(body.exprKindAt(id) == KRecordUpdate ? RECORD_UPDATE : 71);
 				columnarExpression(body, body.exprArg0At(id));
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);
 				digest.int(count);
