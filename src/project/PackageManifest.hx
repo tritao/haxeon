@@ -270,6 +270,13 @@ class InstrumentManifest {
 	}
 }
 
+/** Inheritable package defaults from a workspace manifest's `[defaults]` table. */
+typedef WorkspaceDefaults = {
+	final nullSafety:Null<NullSafetyMode>;
+	final warningsAsErrors:Null<Bool>;
+	final scopeSourceRoots:Null<Bool>;
+}
+
 /**
  * Project lint configuration from the `[lint]` section of `haxeon.toml`:
  *
@@ -330,7 +337,9 @@ class LintManifest {
 		"nan-comparison",
 		"duplicate-branch",
 		"mutex-defer-release",
-		"no-typedef-mutation"
+		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable"
 	];
 
 	/** Valid preset / group names. */
@@ -375,7 +384,9 @@ class LintManifest {
 		"nan-comparison",
 		"duplicate-branch",
 		"mutex-defer-release",
-		"no-typedef-mutation"
+		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable"
 	];
 
 	public final preset:String;
@@ -747,7 +758,8 @@ class PackageManifest {
 
 	public static function parse(path:String, content:String):PackageManifest {
 		var raw = ManifestObject.of(decode(path, content), path),
-			version = raw.requireVersion(1, 1);
+			version = raw.requireVersion(1, 1),
+			wsDefaults = findWorkspaceDefaults(path);
 		var packageTable = parsePackageTable(raw, path),
 			packageData = packageTable == null ? null : packageTable.within('$path package'),
 			packageName = packageTable == null
@@ -756,7 +768,10 @@ class PackageManifest {
 			legacySources = raw.stringArray("sources", []),
 			sourceRoots = raw.stringArray("sourceRoots", ["src"]),
 			unscopedSourceRoots = raw.stringArray("unscopedSourceRoots", []),
-			scopeSourceRoots = raw.optionalBool("scopeSourceRoots", true),
+			defaultScopeSourceRoots = wsDefaults != null && wsDefaults.scopeSourceRoots != null
+				? wsDefaults.scopeSourceRoots : true,
+			scopeSourceRoots = raw.has("scopeSourceRoots") ? raw.optionalBool("scopeSourceRoots", true)
+				: defaultScopeSourceRoots,
 			rootPackage = raw.optionalNullableString("rootPackage"),
 			workspace = raw.stringArray("workspace", []),
 			target = raw.optionalString("target", "host"),
@@ -860,16 +875,23 @@ class PackageManifest {
 				throw new InternalError('$path "ffi" requires "imports", "interfaces", "projections", or "audit"');
 			ffi = new FfiManifest(imports, interfaces, projections, audits);
 		}
+		var defaultNullSafety = wsDefaults != null && wsDefaults.nullSafety != null
+				? wsDefaults.nullSafety : NullSafetyMode.Strict,
+			nullSafety = raw.has("nullSafety") ? parseNullSafety(raw, path) : defaultNullSafety,
+			defaultWarningsAsErrors = wsDefaults != null && wsDefaults.warningsAsErrors != null
+				? wsDefaults.warningsAsErrors : false,
+			warningsAsErrors = raw.has("warningsAsErrors") ? raw.optionalBool("warningsAsErrors", false)
+				: defaultWarningsAsErrors;
 		return new PackageManifest(version, packageName, entry, legacySources, sourceRoots, unscopedSourceRoots,
 			scopeSourceRoots, rootPackage, workspace, target, defines,
 			outputDir, dependencies, native, ffi, compatibility, inlineEnabled,
-			parseNullSafety(raw, path), [], parseInstrument(raw, path), parseApp(raw, packageName, path),
+			nullSafety, [], parseInstrument(raw, path), parseApp(raw, packageName, path),
 			packageData == null ? null : packageData.optionalNullableString("version"),
 			parsePublish(raw, path), parsePatches(raw, path), parseShaderVariants(raw, path),
 			packageData == null ? [] : packageData.stringArray("friends", []),
 			packageData != null && parseDocumentation(packageData, path), parseWarnings(raw, path),
 			parseClosureParameters(raw, path), parseCompat(raw, path), parseLintTable(raw, path),
-			parseGenerators(raw, path), raw.optionalBool("warningsAsErrors", false));
+			parseGenerators(raw, path), warningsAsErrors);
 	}
 
 	static function parseGenerators(raw:ManifestObject, path:String):Array<GenerateManifest> {
@@ -1195,6 +1217,111 @@ class PackageManifest {
 
 	/** The modes a manifest's `nullSafety` names. */
 	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off", "warn"];
+
+	/** Cached `[defaults]` tables read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
+	static final workspaceDefaultsCache:Map<String, {mtime:Float, size:Int, defaults:Null<WorkspaceDefaults>}> = [];
+
+	/** Parses and validates an optional `[defaults]` table from a workspace manifest document. */
+	public static function parseWorkspaceDefaults(document:ManifestObject, path:String):Null<WorkspaceDefaults> {
+		var defaults = document.optionalObject("defaults");
+		if (defaults == null)
+			return null;
+		var nullSafety:Null<NullSafetyMode> = null;
+		if (defaults.has("nullSafety")) {
+			var raw:Dynamic = defaults.rawField("nullSafety");
+			if (raw != null) {
+				var mode = (raw is String) && NULL_SAFETY_VALUES.indexOf(raw) >= 0
+					? NullSafetyMode.parse(raw) : null;
+				if (mode == null)
+					throw new InternalError('$path defaults "nullSafety" must be one of '
+						+ [for (name in NULL_SAFETY_VALUES) '"$name"'].join(", "));
+				nullSafety = mode;
+			}
+		}
+		var warningsAsErrors:Null<Bool> = defaults.has("warningsAsErrors")
+			? defaults.optionalBool("warningsAsErrors", false) : null;
+		var scopeSourceRoots:Null<Bool> = defaults.has("scopeSourceRoots")
+			? defaults.optionalBool("scopeSourceRoots", true) : null;
+		return {
+			nullSafety: nullSafety,
+			warningsAsErrors: warningsAsErrors,
+			scopeSourceRoots: scopeSourceRoots
+		};
+	}
+
+	/** Finds `[defaults]` in the nearest enclosing `*.workspace.toml` (or legacy `*.workspace.json`) above `manifestPath`. */
+	static function findWorkspaceDefaults(manifestPath:String):Null<WorkspaceDefaults> {
+		var absolute = Path.normalize(Path.isAbsolute(manifestPath)
+			? manifestPath : Path.join([Sys.getCwd(), manifestPath]));
+		var directory = Path.directory(absolute);
+		while (directory != "") {
+			if (FileSystem.exists(directory) && FileSystem.isDirectory(directory)) {
+				var wsFile = findWorkspaceFileIn(directory);
+				if (wsFile != null)
+					return loadWorkspaceDefaults(wsFile);
+			}
+			var parent = Path.directory(directory);
+			if (parent == directory)
+				break;
+			directory = parent;
+		}
+		return null;
+	}
+
+	static function findWorkspaceFileIn(directory:String):Null<String> {
+		var names = FileSystem.readDirectory(directory);
+		names.sort(Reflect.compare);
+		var toml:Null<String> = null, json:Null<String> = null;
+		for (name in names) {
+			if (StringTools.endsWith(name, ".workspace.toml")) {
+				var full = Path.join([directory, name]);
+				if (!FileSystem.isDirectory(full)) {
+					if (toml != null)
+						return null;
+					toml = Path.normalize(full);
+				}
+			} else if (toml == null && StringTools.endsWith(name, ".workspace.json")) {
+				var full = Path.join([directory, name]);
+				if (!FileSystem.isDirectory(full)) {
+					if (json != null)
+						json = "";
+					else
+						json = Path.normalize(full);
+				}
+			}
+		}
+		if (toml != null)
+			return toml;
+		return json != null && json != "" ? json : null;
+	}
+
+	static function loadWorkspaceDefaults(wsFile:String):Null<WorkspaceDefaults> {
+		var stat:sys.FileStat;
+		try {
+			stat = FileSystem.stat(wsFile);
+		} catch (_:haxe.Exception) {
+			return null;
+		}
+		var mtime = stat.mtime.getTime(), size = stat.size;
+		var cached = workspaceDefaultsCache.get(wsFile);
+		if (cached != null && cached.mtime == mtime && cached.size == size)
+			return cached.defaults;
+		var content:String;
+		try {
+			content = sys.io.File.getContent(wsFile);
+		} catch (_:haxe.Exception) {
+			return null;
+		}
+		var parsed:Dynamic = try {
+			isToml(wsFile) ? TomlParser.parse(content) : Json.parse(content);
+		} catch (_:haxe.Exception) {
+			return null;
+		};
+		var document = ManifestObject.tryOf(parsed, wsFile);
+		var defaults = document == null ? null : parseWorkspaceDefaults(document, wsFile);
+		workspaceDefaultsCache.set(wsFile, {mtime: mtime, size: size, defaults: defaults});
+		return defaults;
+	}
 
 	static function parseNullSafety(raw:ManifestObject, path:String):NullSafetyMode {
 		var value:Dynamic = raw.rawField("nullSafety");

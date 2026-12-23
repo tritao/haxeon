@@ -83,10 +83,10 @@ class LintCommand {
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
 		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
 		+ "duplicate-branch, mutex-defer-release, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, unreachable, missing-import, "
-		+ "layering, split-packages, no-compat";
+		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, unreachable, missing-import, "
+		+ "layering, split-packages, no-compat, manifest-policy";
 
-	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat"];
+	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
 
 	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES;
 
@@ -97,6 +97,8 @@ class LintCommand {
 		"throw-non-exception",
 		"integer-text",
 		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable",
 		"module-namespace",
 		"missing-import"
 	];
@@ -109,6 +111,8 @@ class LintCommand {
 		"throw-non-exception",
 		"integer-text",
 		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable",
 		"module-namespace"
 	];
 
@@ -194,11 +198,11 @@ class LintCommand {
 			throw new UsageError('Cannot combine "--all" with "--only"');
 		if (workspace != null || hasWorkspaceRule) {
 			if (workspace == null)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
 			if (fix)
 				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			if (manifests.length != 0 || pinWire != null)
-				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
+				throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]");
 			var selectedTyped:Array<String> = [], unsupported:Array<String> = [];
 			if (hasOnly) {
 				var filteredOnly:Map<String, Bool> = [];
@@ -219,17 +223,17 @@ class LintCommand {
 			if (all)
 				throw new UsageError('Option "--all" is not supported with "--workspace" (use workspace rules or typed rules: ${WORKSPACE_TYPED_RULES.join(", ")})');
 			if (!hasWorkspaceRule && selectedTyped.length == 0 && unsupported.length == 0)
-				throw new UsageError('Options "--workspace" and "--layering" require workspace rules (layering, split-packages, no-compat) or typed rules (${WORKSPACE_TYPED_RULES.join(", ")})');
+				throw new UsageError('Options "--workspace" and "--layering" require workspace rules (layering, split-packages, no-compat, manifest-policy) or typed rules (${WORKSPACE_TYPED_RULES.join(", ")})');
 			if (hasWorkspaceRule && selectedTyped.length == 0) {
 				if (unsupported.length > 0 || hasExclude || paths.length != 0)
-					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat[,...] --workspace FILE [--layering FILE]");
+					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]");
 			} else {
 				if (unsupported.length > 0) {
 					unsupported.sort(Reflect.compare);
 					throw new UsageError('Option "--workspace" does not support rule(s): ${unsupported.join(", ")} (supported: ${WORKSPACE_RULES.concat(WORKSPACE_TYPED_RULES).join(", ")})');
 				}
 				if (hasWorkspaceRule && paths.length != 0)
-					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat) do not accept path filters");
+					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat, manifest-policy) do not accept path filters");
 			}
 			var workspaceFile = workspace, policyFile = policy ?? workspaceFile, exitStatus = 0;
 			if (hasWorkspaceRule) {
@@ -242,6 +246,9 @@ class LintCommand {
 						findings.push(finding);
 				if (workspaceRules.exists("no-compat"))
 					for (finding in NoCompatLint.check(workspaceFile, policyFile))
+						findings.push(finding);
+				if (workspaceRules.exists("manifest-policy"))
+					for (finding in ManifestPolicyLint.check(workspaceFile, policyFile))
 						findings.push(finding);
 				for (finding in findings)
 					Sys.println(finding);
@@ -719,6 +726,10 @@ class LintCommand {
 				throw new InternalError('Rule "integer-text" has no fix: read the text through TextIndex, a view or a search');
 			case "no-typedef-mutation":
 				throw new InternalError('Rule "no-typedef-mutation" has no fix: convert the typedef to a class or struct, or return a new value instead of mutating in place');
+			case "discarded-result":
+				throw new InternalError('Rule "discarded-result" has no fix: handle each Result or drop it explicitly with "_ = value;"');
+			case "unclosed-disposable":
+				throw new InternalError('Rule "unclosed-disposable" has no fix: add "defer x.dispose();" or transfer ownership of each Disposable local');
 			case "module-namespace":
 				throw new InternalError('Rule "module-namespace" has no fix: import each member it names, or write it in full');
 			case "unwrap-in-try":

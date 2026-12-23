@@ -487,6 +487,7 @@ class StatementTyper {
 					case TVoid: true;
 					default: false;
 				}) && context.contextualVoidLambda) {
+					recordDiscardedResult(session, valueType, span);
 					rejectDroppedMustUseType(valueType, span);
 					builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
 					builder.pushStmt(builder.emitReturnVoid(span));
@@ -540,7 +541,9 @@ class StatementTyper {
 					default: false;
 				})
 					|| context.contextualVoidLambda ? TVoid : null);
-				rejectDroppedMustUseType(builder.exprTypeAt(valueId), span);
+				var valueType = builder.exprTypeAt(valueId);
+				recordDiscardedResult(session, valueType, span);
+				rejectDroppedMustUseType(valueType, span);
 				builder.pushStmt(builder.emitExpressionStmtId(valueId, span));
 				true;
 			default:
@@ -1872,6 +1875,31 @@ class StatementTyper {
 			case TBool | TNullable(TBool): true;
 			default: false;
 		};
+
+	/**
+	 * Records a `std.Result` (or `Null<std.Result>`) discarded in statement or contextual-void position as a
+	 * `discarded-result` lint fact.
+	 */
+	public static function recordDiscardedResult(session:TypingSession, rawType:CompilerType, span:SourceSpan):Void {
+		if (session.currentContext == null || session.currentContext.generatedDepth != 0
+			|| span.generatedReason != null)
+			return;
+		var type = compiler.types.Monomorphs.follow(rawType);
+		var inner = switch type {
+			case TNullable(element): compiler.types.Monomorphs.follow(element);
+			default: type;
+		};
+		switch inner {
+			case TInstance(NominalKind.Enum, id, _)
+				if (id.name == StdlibNames.RESULT || id.name == "std.result.Result"):
+				session.output.records.lintFacts().discardedResults.push({
+					span: span,
+					typeName: MissingMember.haxeType(type),
+					unit: session.currentContext.name
+				});
+			default:
+		}
+	}
 
 	/**
 	 * Records an in-place field mutation on an anonymous structural type (`TAnonymous`) as a `no-typedef-mutation` lint fact.

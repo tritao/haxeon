@@ -1,0 +1,130 @@
+import build.WorkspaceManifest;
+import compiler.NullSafetyRule.NullSafetyMode;
+import haxe.io.Path;
+import project.PackageManifest;
+import sys.FileSystem;
+import sys.io.File;
+
+/**
+ * Verifies workspace `[defaults]` inheritance when loading `haxeon.toml` manifests:
+ * - omitted `warningsAsErrors`, `nullSafety`, and `scopeSourceRoots` inherit from the nearest enclosing workspace file
+ * - explicit values in a package manifest override workspace defaults
+ * - nested workspaces without `[defaults]` shadow outer workspaces
+ * - manifests outside any workspace keep standard Haxeon defaults
+ */
+class WorkspaceDefaultsMain {
+	static function main():Void {
+		var base = Path.join([FileSystem.absolutePath("out"), "workspace-defaults-" + Std.random(0x7fffffff)]);
+
+		write(base, "ws/test.workspace.toml", [
+			'version = 1',
+			'',
+			'[defaults]',
+			'warningsAsErrors = true',
+			'nullSafety = "warn"',
+			'scopeSourceRoots = false',
+			'',
+			'[[projects]]',
+			'path = "pkg_inherit/haxeon.toml"',
+			'name = "pkg_inherit"',
+			''
+		].join("\n"));
+
+		// Package omitting fields inherits all workspace defaults.
+		var inheritPath = Path.join([base, "ws/pkg_inherit/haxeon.toml"]);
+		var inheritContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "pkg_inherit"\n';
+		write(base, "ws/pkg_inherit/haxeon.toml", inheritContent);
+
+		var ws = WorkspaceManifest.load(Path.join([base, "ws/test.workspace.toml"]));
+		if (ws.defaults == null || ws.defaults.warningsAsErrors != true
+			|| ws.defaults.nullSafety != NullSafetyMode.Warn || ws.defaults.scopeSourceRoots != false)
+			throw 'Unexpected parsed WorkspaceManifest.defaults: ${ws.defaults}';
+
+		var inherited = PackageManifest.parse(inheritPath, inheritContent);
+		if (!inherited.warningsAsErrors || inherited.nullSafety != NullSafetyMode.Warn
+			|| inherited.scopeSourceRoots != false)
+			throw 'Expected inherited defaults (werr=true, ns=Warn, scope=false), got '
+				+ '(werr=${inherited.warningsAsErrors}, ns=${inherited.nullSafety}, scope=${inherited.scopeSourceRoots})';
+
+		// Package explicitly overriding fields wins over workspace defaults.
+		var overridePath = Path.join([base, "ws/pkg_override/haxeon.toml"]);
+		var overrideContent = [
+			'version = 1',
+			'sourceRoots = ["src"]',
+			'warningsAsErrors = false',
+			'nullSafety = "strict"',
+			'scopeSourceRoots = true',
+			'',
+			'[package]',
+			'name = "pkg_override"',
+			''
+		].join("\n");
+		write(base, "ws/pkg_override/haxeon.toml", overrideContent);
+		var overridden = PackageManifest.parse(overridePath, overrideContent);
+		if (overridden.warningsAsErrors || overridden.nullSafety != NullSafetyMode.Strict
+			|| !overridden.scopeSourceRoots)
+			throw 'Expected explicit overrides (werr=false, ns=Strict, scope=true), got '
+				+ '(werr=${overridden.warningsAsErrors}, ns=${overridden.nullSafety}, scope=${overridden.scopeSourceRoots})';
+
+		// Nested workspace without [defaults] shadows outer workspace.
+		write(base, "ws/nested/inner.workspace.toml", [
+			'version = 1',
+			'',
+			'[[projects]]',
+			'path = "pkg/haxeon.toml"',
+			'name = "pkg"',
+			''
+		].join("\n"));
+		var nestedPath = Path.join([base, "ws/nested/pkg/haxeon.toml"]);
+		var nestedContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "pkg"\n';
+		write(base, "ws/nested/pkg/haxeon.toml", nestedContent);
+		var nested = PackageManifest.parse(nestedPath, nestedContent);
+		if (nested.warningsAsErrors || nested.nullSafety != NullSafetyMode.Strict || !nested.scopeSourceRoots)
+			throw 'Expected nested workspace without [defaults] to use standard defaults, got '
+				+ '(werr=${nested.warningsAsErrors}, ns=${nested.nullSafety}, scope=${nested.scopeSourceRoots})';
+
+		// Manifest outside any workspace uses standard defaults.
+		var outsidePath = Path.join([base, "outside/haxeon.toml"]);
+		var outsideContent = 'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "outside"\n';
+		write(base, "outside/haxeon.toml", outsideContent);
+		var outside = PackageManifest.parse(outsidePath, outsideContent);
+		if (outside.warningsAsErrors || outside.nullSafety != NullSafetyMode.Strict || !outside.scopeSourceRoots)
+			throw 'Expected outside manifest to use standard defaults, got '
+				+ '(werr=${outside.warningsAsErrors}, ns=${outside.nullSafety}, scope=${outside.scopeSourceRoots})';
+
+		// Invalid [defaults] throws cleanly.
+		write(base, "bad_ws/bad.workspace.toml", [
+			'version = 1',
+			'[defaults]',
+			'nullSafety = "bogus"',
+			'[[projects]]',
+			'path = "pkg/haxeon.toml"',
+			''
+		].join("\n"));
+		var threw = false;
+		try WorkspaceManifest.load(Path.join([base, "bad_ws/bad.workspace.toml"])) catch (_:haxe.Exception) threw = true;
+		if (!threw)
+			throw "Expected invalid [defaults].nullSafety to throw";
+
+		removeTree(base);
+		Sys.println("PASS: workspace [defaults] inheritance works cleanly");
+	}
+
+	static function write(base:String, path:String, content:String):Void {
+		var full = Path.join([base, path]);
+		FileSystem.createDirectory(Path.directory(full));
+		File.saveContent(full, content);
+	}
+
+	static function removeTree(path:String):Void {
+		if (!FileSystem.exists(path))
+			return;
+		if (FileSystem.isDirectory(path)) {
+			for (entry in FileSystem.readDirectory(path))
+				removeTree(Path.join([path, entry]));
+			FileSystem.deleteDirectory(path);
+		} else {
+			FileSystem.deleteFile(path);
+		}
+	}
+}

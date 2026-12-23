@@ -218,6 +218,12 @@ typedef AnalysisResult = {
 	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
 	final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation>;
 
+	/** Discarded `std.Result` values in statement or contextual-void position (`TypedProgram.discardedResults`). */
+	final discardedResults:Array<compiler.types.TypedAst.DiscardedResult>;
+
+	/** Unclosed freshly-owned `std.Disposable` locals (`TypedProgram.unclosedDisposables`). */
+	final unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable>;
+
 	/** The analyzed modules' variables and functions named through their module's name (AliasTable.ModuleNamespaceUse). */
 	final moduleNamespaceUses:Array<compiler.semantic.AliasTable.ModuleNamespaceUse>;
 

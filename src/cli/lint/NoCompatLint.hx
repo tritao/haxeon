@@ -41,36 +41,7 @@ class NoCompatLint {
 			config = loadConfig(workspacePath, policyPath ?? workspacePath);
 		if (config.forbidCompat.length == 0)
 			return [];
-		var excludedNames:Map<String, Bool> = [],
-			excludedPaths:Array<String> = [];
-		for (name in DEFAULT_EXCLUDED_DIRS)
-			excludedNames.set(name, true);
-		var normalizedBuildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
-		if (normalizedBuildRoot != "")
-			excludedPaths.push(normalizedBuildRoot);
-		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root));
-		for (entry in config.exclude) {
-			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
-			if (trimmed == "")
-				continue;
-			if (trimmed.indexOf("/") >= 0)
-				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([normalizedRoot, trimmed]))));
-			else
-				excludedNames.set(trimmed, true);
-		}
-
-		var manifests:Map<String, Bool> = [];
-		if (FileSystem.exists(normalizedRoot) && FileSystem.isDirectory(normalizedRoot))
-			walkManifests(normalizedRoot, excludedNames, excludedPaths, manifests);
-		// Also inspect manifests reachable from declared workspace projects (e.g. sibling directories outside root).
-		var visitedUnits:Map<String, Bool> = [];
-		for (project in workspace.projects)
-			collectProjectManifests(Path.normalize(FileSystem.absolutePath(project.manifestPath)), normalizedRoot,
-				excludedNames, excludedPaths, visitedUnits, manifests);
-
-		var sortedManifests = [for (path in manifests.keys()) path];
-		sortedManifests.sort(Reflect.compare);
-
+		var sortedManifests = discoverManifests(workspace, config.exclude);
 		var findings:Array<{path:String, line:Int, message:String}> = [];
 		for (manifest in sortedManifests)
 			checkManifest(manifest, config.forbidCompat, findings);
@@ -80,6 +51,38 @@ class NoCompatLint {
 			return left.line != right.line ? left.line - right.line : Reflect.compare(left.message, right.message);
 		});
 		return [for (finding in findings) '${finding.path}:${finding.line}: ${finding.message}'];
+	}
+
+	/** Discovers all `haxeon*.toml` and `haxeon*.json` manifests in `workspace`, respecting default and `[lint].exclude` exclusions. */
+	public static function discoverManifests(workspace:WorkspaceManifest, exclude:Array<String>):Array<String> {
+		var excludedNames:Map<String, Bool> = [],
+			excludedPaths:Array<String> = [];
+		for (name in DEFAULT_EXCLUDED_DIRS)
+			excludedNames.set(name, true);
+		var normalizedBuildRoot = Path.removeTrailingSlashes(Path.normalize(workspace.buildRoot));
+		if (normalizedBuildRoot != "")
+			excludedPaths.push(normalizedBuildRoot);
+		var normalizedRoot = Path.removeTrailingSlashes(Path.normalize(workspace.root));
+		for (entry in exclude) {
+			var trimmed = Path.removeTrailingSlashes(StringTools.replace(StringTools.trim(entry), "\\", "/"));
+			if (trimmed == "")
+				continue;
+			if (trimmed.indexOf("/") >= 0)
+				excludedPaths.push(Path.removeTrailingSlashes(Path.normalize(Path.join([normalizedRoot, trimmed]))));
+			else
+				excludedNames.set(trimmed, true);
+		}
+		var manifests:Map<String, Bool> = [];
+		if (FileSystem.exists(normalizedRoot) && FileSystem.isDirectory(normalizedRoot))
+			walkManifests(normalizedRoot, excludedNames, excludedPaths, manifests);
+		// Also inspect manifests reachable from declared workspace projects (e.g. sibling directories outside root).
+		var visitedUnits:Map<String, Bool> = [];
+		for (project in workspace.projects)
+			collectProjectManifests(Path.normalize(FileSystem.absolutePath(project.manifestPath)), normalizedRoot,
+				excludedNames, excludedPaths, visitedUnits, manifests);
+		var sortedManifests = [for (path in manifests.keys()) path];
+		sortedManifests.sort(Reflect.compare);
+		return sortedManifests;
 	}
 
 	static function loadConfig(workspacePath:String,
@@ -127,6 +130,30 @@ class NoCompatLint {
 			result.push(cast item);
 		}
 		return result;
+	}
+
+	/** Reads an optional boolean field `key` from `section`, validating its type. */
+	public static function readOptionalBool(section:Dynamic, key:String, path:String):Null<Bool> {
+		if (!Reflect.hasField(section, key))
+			return null;
+		var raw:Dynamic = Reflect.field(section, key);
+		if (raw == null)
+			return null;
+		if (!(raw is Bool))
+			throw new InternalError('$path: "$key" must be a boolean');
+		return cast raw;
+	}
+
+	/** Reads an optional string field `key` from `section`, validating its type. */
+	public static function readOptionalString(section:Dynamic, key:String, path:String):Null<String> {
+		if (!Reflect.hasField(section, key))
+			return null;
+		var raw:Dynamic = Reflect.field(section, key);
+		if (raw == null)
+			return null;
+		if (!(raw is String))
+			throw new InternalError('$path: "$key" must be a string');
+		return cast raw;
 	}
 
 	public static function isExcludedPath(path:String, root:String, excludedNames:Map<String, Bool>,

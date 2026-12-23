@@ -811,6 +811,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					writer.span(mutation.span);
 					output.text(mutation.typeName);
 					output.text(mutation.field);
+				case ResultDiscarded(result):
+					output.count(5);
+					writer.span(result.span);
+					output.text(result.typeName);
+				case DisposableUnclosed(disposable):
+					output.count(6);
+					writer.span(disposable.span);
+					output.text(disposable.name);
+					output.text(disposable.typeName);
 			}
 	}
 
@@ -830,6 +839,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				case 4:
 					var typeName = input.text();
 					TypedefMutated({span: span, typeName: typeName, field: input.text(), unit: unit});
+				case 5:
+					ResultDiscarded({span: span, typeName: input.text(), unit: unit});
+				case 6:
+					var name = input.text();
+					DisposableUnclosed({span: span, name: name, typeName: input.text(), unit: unit});
 				case _: throw new compiler.core.InternalError("invalid lint fact in a module record");
 			}
 		}];

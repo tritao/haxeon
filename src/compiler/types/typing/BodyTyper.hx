@@ -583,6 +583,9 @@ class BodyTyper implements BodyTyping {
 		if (specializedName == null && compactBody != null)
 			compiler.types.analysis.LostStructChanges.checkBody(compactBody, arguments, session.relations,
 				session.warn);
+		if (specializedName == null && !partial && compactBody != null && context.generatedDepth == 0)
+			compiler.types.analysis.UnclosedDisposables.inBody(session, compactBody, context.name,
+				session.output.records.lintFacts().unclosedDisposables);
 		var typeArguments:Null<Array<CompilerType>> = ownerTypeArguments,
 			typeParameters = fn.typeParameters;
 		if (specializedName != null && typeParameters != null) {

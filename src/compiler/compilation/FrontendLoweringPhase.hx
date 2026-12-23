@@ -450,6 +450,10 @@ class FrontendLoweringPhase {
 			case [IntegerText(a), IntegerText(b)]: a.operation == b.operation && sameSpan(a.span, b.span);
 			case [TypedefMutated(a), TypedefMutated(b)]:
 				a.typeName == b.typeName && a.field == b.field && sameSpan(a.span, b.span);
+			case [ResultDiscarded(a), ResultDiscarded(b)]:
+				a.typeName == b.typeName && sameSpan(a.span, b.span);
+			case [DisposableUnclosed(a), DisposableUnclosed(b)]:
+				a.name == b.name && a.typeName == b.typeName && sameSpan(a.span, b.span);
 			default: false;
 		};
 

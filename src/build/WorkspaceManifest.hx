@@ -75,21 +75,24 @@ class WorkspaceManifest {
 
 	/** The order a written workspace manifest's keys take; other keys follow alphabetically. */
 	static final FIELD_ORDER = [
-		"version", "buildDir", "format", "indent", "indentWidth", "lineWidth", "lint", "forbidCompat", "exclude",
-		"allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path", "name", "tags", "cache",
-		"inputs", "shards"
+		"version", "buildDir", "defaults", "format", "indent", "indentWidth", "lineWidth", "lint", "forbidCompat",
+		"exclude", "allowSplitPackages", "layering", "layers", "applicationOnly", "projects", "path", "name", "tags",
+		"cache", "inputs", "shards"
 	];
 
 	public final path:String;
 	public final root:String;
 	public final buildRoot:String;
 	public final projects:Array<WorkspaceProject>;
+	public final defaults:Null<project.PackageManifest.WorkspaceDefaults>;
 
-	function new(path:String, root:String, buildRoot:String, projects:Array<WorkspaceProject>) {
+	function new(path:String, root:String, buildRoot:String, projects:Array<WorkspaceProject>,
+			?defaults:project.PackageManifest.WorkspaceDefaults) {
 		this.path = path;
 		this.root = root;
 		this.buildRoot = buildRoot;
 		this.projects = projects.copy();
+		this.defaults = defaults;
 	}
 
 	public static function isToml(path:String):Bool
@@ -218,10 +221,11 @@ class WorkspaceManifest {
 				[for (input in inputs) Path.normalize(Path.join([projectDirectory, input]))],
 				declaredShards == null ? 1 : Std.int(declaredShards)));
 		}
+		var defaults = project.PackageManifest.parseWorkspaceDefaults(document, absolute);
 		return new WorkspaceManifest(absolute, root, Path.normalize(Path.join([
 			root,
 			buildDir == null ? "build/workspace" : buildDir
-		])), projects);
+		])), projects, defaults);
 	}
 
 	static function isVersionOne(version:Dynamic):Bool {

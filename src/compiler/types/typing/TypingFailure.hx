@@ -3,11 +3,13 @@ package compiler.types.typing;
 import compiler.core.Diagnostic;
 import compiler.types.DeclarationTypes.InferredSignature;
 import compiler.types.Type.CompilerType;
+import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.UnboundLocal;
+import compiler.types.TypedAst.UnclosedDisposable;
 
 /**
  * A typing that recovered from failed bodies (`TypingSession.recover`) and fails with one diagnostic per failed body. It carries
@@ -34,6 +36,12 @@ class TypingFailure extends CompileError {
 	/** The anonymous-typedef field mutations of the bodies that typed (`TypedProgram.typedefMutations`); none of a failed body's. */
 	public final typedefMutations:Array<TypedefMutation>;
 
+	/** The discarded `std.Result` values of the bodies that typed (`TypedProgram.discardedResults`); none of a failed body's. */
+	public final discardedResults:Array<DiscardedResult>;
+
+	/** The unclosed freshly-owned `std.Disposable` locals of the bodies that typed (`TypedProgram.unclosedDisposables`); none of a failed body's. */
+	public final unclosedDisposables:Array<UnclosedDisposable>;
+
 	/**
 	 * The types the table gave the unannotated fields that typed, by key (`DeclarationTypeTable.knownFieldTypes`), so the editor keeps
 	 * them next to the error.
@@ -57,7 +65,8 @@ class TypingFailure extends CompileError {
 			inferredFieldTypes:Map<String, CompilerType>,
 			inferredSignatures:Map<String, InferredSignature>,
 			?checkedBodies:Array<compiler.types.typing.TypingMetrics.CheckedBody>, ?partial:Array<TypedFunction>,
-			?typedefMutations:Array<TypedefMutation>) {
+			?typedefMutations:Array<TypedefMutation>, ?discardedResults:Array<DiscardedResult>,
+			?unclosedDisposables:Array<UnclosedDisposable>) {
 		super(diagnostics[0], diagnostics.slice(1));
 		this.typed = typed;
 		this.inferredFieldTypes = inferredFieldTypes;
@@ -66,6 +75,8 @@ class TypingFailure extends CompileError {
 		this.nonExceptionThrows = nonExceptionThrows;
 		this.lambdaTrailingValues = lambdaTrailingValues;
 		this.typedefMutations = typedefMutations ?? [];
+		this.discardedResults = discardedResults ?? [];
+		this.unclosedDisposables = unclosedDisposables ?? [];
 		this.checkedBodies = checkedBodies ?? [];
 		this.partial = partial ?? [];
 	}

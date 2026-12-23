@@ -893,7 +893,9 @@ class FrontendTypingPhase {
 			unboundLocals: [],
 			nonExceptionThrows: [],
 			lambdaTrailingValues: [],
-			typedefMutations: []
+			typedefMutations: [],
+			discardedResults: [],
+			unclosedDisposables: []
 		};
 	}
 

@@ -1103,6 +1103,12 @@ typedef TypedProgram = {
 
 	/** In-place field mutations on anonymous structural types (`TypedProgram.typedefMutations`). */
 	final typedefMutations:Array<TypedefMutation>;
+
+	/** Discarded `std.Result` values in statement or contextual-void position (`TypedProgram.discardedResults`). */
+	final discardedResults:Array<DiscardedResult>;
+
+	/** Local `std.Disposable` values created fresh and neither disposed nor escaped (`TypedProgram.unclosedDisposables`). */
+	final unclosedDisposables:Array<UnclosedDisposable>;
 }
 
 /**
@@ -1191,6 +1197,40 @@ typedef TypedefMutation = {
 }
 
 /**
+ * A `std.Result` (or `Null<std.Result>`) value discarded in statement position or as a contextual-void lambda body.
+ * `haxeon lint --only discarded-result` reports these so callers handle the result or discard it explicitly with `_ = value;`.
+ */
+typedef DiscardedResult = {
+	/** The discarded expression statement or lambda expression. */
+	final span:SourceSpan;
+
+	/** The result type as formatted for diagnostics. */
+	final typeName:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
+}
+
+/**
+ * A local initialized from a freshly constructed/owned `std.Disposable` value that is never disposed (`dispose()` / `close()`)
+ * and never escapes (returned, stored, passed as an argument, aliased, thrown, or captured).
+ * `haxeon lint --only unclosed-disposable` reports these so callers add `defer x.dispose();` or transfer ownership.
+ */
+typedef UnclosedDisposable = {
+	/** The local variable declaration statement. */
+	final span:SourceSpan;
+
+	/** The local's source name. */
+	final name:String;
+
+	/** The disposable type name as formatted for diagnostics. */
+	final typeName:String;
+
+	/** The body that recorded it (`LintFact`). */
+	final unit:String;
+}
+
+/**
  * What a typed body tells lint, kept with the unit that recorded it (`ModuleUnit.lintFacts`): a build that keeps a session keeps
  * each unit's with its module, so an analysis reports those of the units it did not type again as a fresh one would
  * (`AnalysisResult.unboundLocals`).
@@ -1201,6 +1241,8 @@ enum LintFact {
 	TrailingValue(lambda:LambdaTrailingValue);
 	IntegerText(use:IntegerTextUse);
 	TypedefMutated(mutation:TypedefMutation);
+	ResultDiscarded(result:DiscardedResult);
+	DisposableUnclosed(disposable:UnclosedDisposable);
 }
 
 /** A source-declared target function with no generated body. */

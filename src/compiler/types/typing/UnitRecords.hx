@@ -11,6 +11,8 @@ typedef LintFactCounts = {
 	final lambdaTrailingValues:Int;
 	final integerTextUses:Int;
 	final typedefMutations:Int;
+	final discardedResults:Int;
+	final unclosedDisposables:Int;
 }
 
 /** The lint facts a `UnitRecords` holds, made with the first one: most units record none. */
@@ -37,11 +39,18 @@ class UnitLintFacts {
 	/** In-place field mutations on anonymous structural types (`TAnonymous`), in typing order; kept only for bodies that typed. */
 	public final typedefMutations:Array<compiler.types.TypedAst.TypedefMutation> = [];
 
+	/** Discarded `std.Result` values in statement or contextual-void position; kept only for bodies that typed. */
+	public final discardedResults:Array<compiler.types.TypedAst.DiscardedResult> = [];
+
+	/** Unclosed freshly-owned `std.Disposable` locals; kept only for bodies that typed. */
+	public final unclosedDisposables:Array<compiler.types.TypedAst.UnclosedDisposable> = [];
+
 	public function new() {}
 
 	public function isEmpty():Bool
 		return unboundLocals.length == 0 && nonExceptionThrows.length == 0 && lambdaTrailingValues.length == 0
-			&& integerTextUses.length == 0 && typedefMutations.length == 0;
+			&& integerTextUses.length == 0 && typedefMutations.length == 0 && discardedResults.length == 0
+			&& unclosedDisposables.length == 0;
 
 	/** These facts by the unit that recorded each, in recording order. */
 	public function byUnit():Map<String, Array<LintFact>> {
@@ -62,6 +71,10 @@ class UnitLintFacts {
 			add(use.unit, IntegerText(use));
 		for (mutation in typedefMutations)
 			add(mutation.unit, TypedefMutated(mutation));
+		for (result in discardedResults)
+			add(result.unit, ResultDiscarded(result));
+		for (disposable in unclosedDisposables)
+			add(disposable.unit, DisposableUnclosed(disposable));
 		return result;
 	}
 }
@@ -93,7 +106,9 @@ class UnitRecords {
 		nonExceptionThrows: 0,
 		lambdaTrailingValues: 0,
 		integerTextUses: 0,
-		typedefMutations: 0
+		typedefMutations: 0,
+		discardedResults: 0,
+		unclosedDisposables: 0
 	};
 
 	/** The units whose bodies this session typed. */
@@ -192,7 +207,9 @@ class UnitRecords {
 			nonExceptionThrows: facts.nonExceptionThrows.length,
 			lambdaTrailingValues: facts.lambdaTrailingValues.length,
 			integerTextUses: facts.integerTextUses.length,
-			typedefMutations: facts.typedefMutations.length
+			typedefMutations: facts.typedefMutations.length,
+			discardedResults: facts.discardedResults.length,
+			unclosedDisposables: facts.unclosedDisposables.length
 		};
 	}
 
@@ -205,7 +222,9 @@ class UnitRecords {
 			nonExceptionThrows = facts.nonExceptionThrows,
 			lambdaTrailingValues = facts.lambdaTrailingValues,
 			integerTextUses = facts.integerTextUses,
-			typedefMutations = facts.typedefMutations;
+			typedefMutations = facts.typedefMutations,
+			discardedResults = facts.discardedResults,
+			unclosedDisposables = facts.unclosedDisposables;
 		if (unboundLocals.length > counts.unboundLocals)
 			unboundLocals.splice(counts.unboundLocals, unboundLocals.length - counts.unboundLocals);
 		if (nonExceptionThrows.length > counts.nonExceptionThrows)
@@ -217,6 +236,11 @@ class UnitRecords {
 			integerTextUses.splice(counts.integerTextUses, integerTextUses.length - counts.integerTextUses);
 		if (typedefMutations.length > counts.typedefMutations)
 			typedefMutations.splice(counts.typedefMutations, typedefMutations.length - counts.typedefMutations);
+		if (discardedResults.length > counts.discardedResults)
+			discardedResults.splice(counts.discardedResults, discardedResults.length - counts.discardedResults);
+		if (unclosedDisposables.length > counts.unclosedDisposables)
+			unclosedDisposables.splice(counts.unclosedDisposables,
+				unclosedDisposables.length - counts.unclosedDisposables);
 	}
 
 	public function recordAnonymousUse(unit:String, name:String, fields:Array<AnonymousField>):Void {
@@ -335,6 +359,19 @@ class UnitRecords {
 				field: mutation.field,
 				unit: rename(mutation.unit)
 			});
+		for (result in facts.discardedResults)
+			into.discardedResults.push({
+				span: result.span,
+				typeName: result.typeName,
+				unit: rename(result.unit)
+			});
+		for (disposable in facts.unclosedDisposables)
+			into.unclosedDisposables.push({
+				span: disposable.span,
+				name: disposable.name,
+				typeName: disposable.typeName,
+				unit: rename(disposable.unit)
+			});
 	}
 
 	/** Takes the lint facts recorded, leaving none: what a typing worker recorded outside its units, for the program's. */
@@ -359,6 +396,10 @@ class UnitRecords {
 			into.integerTextUses.push(use);
 		for (mutation in facts.typedefMutations)
 			into.typedefMutations.push(mutation);
+		for (result in facts.discardedResults)
+			into.discardedResults.push(result);
+		for (disposable in facts.unclosedDisposables)
+			into.unclosedDisposables.push(disposable);
 	}
 
 	static function mark(target:Map<String, UnitAnswers>, owner:String, name:String):Void {

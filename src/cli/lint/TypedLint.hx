@@ -23,11 +23,13 @@ import compiler.semantic.AliasTable.ModuleNamespaceUse;
 import compiler.service.FunctionLambdas;
 import compiler.service.LanguageService;
 import compiler.service.SourceEdits;
+import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.IntegerTextUse;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.NonExceptionThrow;
 import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.UnboundLocal;
+import compiler.types.TypedAst.UnclosedDisposable;
 import compiler.types.typing.TypingFailure;
 import editor.lsp.EditorSources;
 import editor.lsp.ProjectWorkspace;
@@ -76,6 +78,11 @@ typedef TypedLintReport = {
  *   (`AnalysisResult.integerTextUses`).
  * - `no-typedef-mutation`: each in-place field mutation (`x.field = ...`, `x.field += ...`, `x.field++`, `--x.field`) on an
  *   anonymous structural `typedef` (`TAnonymous`), which emits structural field dispatch on HashLink (`AnalysisResult.typedefMutations`).
+ * - `discarded-result`: each `std.Result` (or `Null<std.Result>`) discarded in statement position or as a contextual-void
+ *   lambda body (`AnalysisResult.discardedResults`). Also converts E1033 diagnostics for `std.Result` into lint findings.
+ * - `unclosed-disposable`: each local initialized from a freshly constructed/owned `std.Disposable` value that is never
+ *   disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`) and never escapes
+ *   (`AnalysisResult.unclosedDisposables`).
  * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
  *   the program, so it needs the project's entry; it reports in the files named.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
@@ -120,6 +127,8 @@ class TypedLint {
 		"function-lambda",
 		"integer-text",
 		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable",
 		"unreachable",
 		"missing-import"
 	];
@@ -212,8 +221,8 @@ class TypedLint {
 					failed = true;
 		} else
 			failed = !lint.analyzeTogether([for (file in files) file.absolute]);
-		// An analysis that failed only on names an import brings in failed on this rule's findings.
-		if (rule == "missing-import")
+		// An analysis that failed only on names an import brings in (or dropped Results) failed on this rule's findings.
+		if (rule == "missing-import" || rule == "discarded-result")
 			failed = lint.errorLines.length > 0;
 		return {lines: lint.lines(files), failed: failed};
 	}
@@ -434,6 +443,8 @@ class TypedLint {
 				failed = true;
 			}
 		}
+		if (rule == "discarded-result")
+			failed = lint.errorLines.length > 0;
 		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
 		return {lines: lint.lines(files), failed: failed};
 	}
@@ -516,6 +527,8 @@ class TypedLint {
 			lint.reportErrors(failure);
 			failed = true;
 		}
+		if (rule == "discarded-result")
+			failed = lint.errorLines.length > 0;
 		for (line in lint.errorLines)
 			error(line);
 		return {lines: lint.lines(files), failed: failed};
@@ -737,6 +750,8 @@ class TypedLint {
 			case "unbound-local": collect(unbound(failure.unboundLocals));
 			case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
 			case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
+			case "discarded-result": collect(discardedResults(failure.discardedResults));
+			case "unclosed-disposable": collect(unclosedDisposables(failure.unclosedDisposables));
 			default:
 		}
 
@@ -781,6 +796,8 @@ class TypedLint {
 				case "unbound-local": collect(unbound(failure.unboundLocals));
 				case "throw-non-exception": collect(nonExceptions(failure.nonExceptionThrows));
 				case "no-typedef-mutation": collect(typedefMutations(failure.typedefMutations));
+				case "discarded-result": collect(discardedResults(failure.discardedResults));
+				case "unclosed-disposable": collect(unclosedDisposables(failure.unclosedDisposables));
 				// Its bodies that typed are kept for the next analysis, which types them no more: their lambdas count now.
 				case "function-lambda": recordLambdas(failure.lambdaTrailingValues);
 				default:
@@ -864,6 +881,8 @@ class TypedLint {
 			case "throw-non-exception": nonExceptions(result.nonExceptionThrows);
 			case "integer-text": integerText(result.integerTextUses);
 			case "no-typedef-mutation": typedefMutations(result.typedefMutations);
+			case "discarded-result": discardedResults(result.discardedResults);
+			case "unclosed-disposable": unclosedDisposables(result.unclosedDisposables);
 			case "module-namespace": namespaceUses(result.moduleNamespaceUses);
 			default: [];
 		};
@@ -896,6 +915,21 @@ class TypedLint {
 				message: 'mutating field "${mutation.field}" on anonymous typedef "${mutation.typeName}" '
 					+ 'in place uses structural field dispatch: convert the typedef to a class or struct, '
 					+ 'or return a new value instead'
+			}];
+
+	static function discardedResults(results:Array<DiscardedResult>):Array<TypedFinding>
+		return [for (result in results)
+			{
+				span: result.span,
+				message: 'discarded Result value of type ${result.typeName}: handle it, or drop it with "_ = value;"'
+			}];
+
+	static function unclosedDisposables(disposables:Array<UnclosedDisposable>):Array<TypedFinding>
+		return [for (disposable in disposables)
+			{
+				span: disposable.span,
+				message: 'local "${disposable.name}" of Disposable type ${disposable.typeName} is never disposed or escaped: '
+					+ 'add "defer ${disposable.name}.dispose();" or transfer ownership'
 			}];
 
 	static function namespaceUses(uses:Array<ModuleNamespaceUse>):Array<TypedFinding>
@@ -932,6 +966,19 @@ class TypedLint {
 					continue;
 				}
 			}
+			if (rule == "discarded-result" && diagnostic.code == compiler.core.DiagnosticCode.DROPPED_MUST_USE
+				&& isDroppedResultMessage(diagnostic.message)) {
+				var path = diskPathOf(diagnostic.span.file);
+				if (linted.exists(path)) {
+					collect([
+						{
+							span: diagnostic.span,
+							message: 'discarded Result value: ${diagnostic.message}'
+						}
+					]);
+					continue;
+				}
+			}
 			var span = diagnostic.span,
 				location = span.file.lineColumnAt(span.start),
 				place = session != null
@@ -944,6 +991,10 @@ class TypedLint {
 			if (!quiet)
 				Sys.stderr().writeString('haxeon lint: cannot type: $line\n');
 		}
+
+	static function isDroppedResultMessage(message:String):Bool
+		return message.indexOf("of type Result<") >= 0 || message.indexOf("of type Result ") >= 0
+			|| message.indexOf("of type std.Result") >= 0;
 
 	function recordMissingImport(path:String, diagnostic:compiler.core.Diagnostic):Void {
 		var list = missingImports.get(path);

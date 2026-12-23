@@ -14,7 +14,8 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, `catch-exception`, `catch-string`,
   `unwrap-in-try`, `silent-catch`, `catch-cleanup-defer`, `no-unsafe-cast`, `no-dynamic`, `no-untyped`,
   `no-null-safety-off`, `disposable-interface`, `nan-comparison`, `duplicate-branch`, `mutex-defer-release`,
-  `no-typedef-mutation`, and workspace-only `layering`).
+  `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, and workspace-only `layering`, `split-packages`,
+  `no-compat`, `manifest-policy`).
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
 
@@ -102,5 +103,37 @@ missing quantity
 ```
 
 [Example project](examples/linting/)
+
+## Opt-in typed and workspace policy rules
+
+- **`discarded-result`**: reports `std.Result` (or `Null<std.Result>`) values dropped in statement position or as a
+  contextual-void lambda body. Assignments (`var r = f();`, `var _ = f();`, `_ = f();`), returns, `.unwrap()`, `switch`,
+  and block-tail values are not flagged.
+- **`unclosed-disposable`**: reports local variables initialized from freshly constructed or call-returned
+  `std.Disposable` values that are never disposed (`dispose()` / `close()`, including inside `defer` or `scoped var`)
+  and never escape (returned, stored in a field/array/map/object/enum, passed as an argument, aliased, thrown, or
+  captured). Borrowed locals such as `var s = this.session;` are not flagged.
+- **`manifest-policy`** (`--only manifest-policy --workspace FILE [--layering FILE]`): flags explicit downgrades or
+  opt-outs across discovered `haxeon*.toml` manifests without requiring clean manifests to repeat defaults:
+
+  ```toml
+  [defaults]
+  nullSafety = "strict"
+  warningsAsErrors = true
+
+  [lint]
+  exclude = ["third_party", "vendor"]
+  forbidNullSafetyDowngrade = true
+  allowNullSafetyDowngrade = ["legacy-pkg"]
+  forbidWarningsAsErrorsOptOut = true
+  allowWarningsAsErrorsOptOut = ["app"]
+  forbidScopeSourceRootsFalse = true
+  allowScopeSourceRootsFalse = ["ported-lib"]
+  ```
+
+  Any package manifest inside a workspace automatically inherits omitted `nullSafety`, `warningsAsErrors`, and
+  `scopeSourceRoots` values from the enclosing workspace's `[defaults]` table. Explicit settings in a package's own
+  `haxeon.toml` still override `[defaults]` for gradual migration. Allowlist entries match package names, relative
+  manifest paths, relative directories, or relative path prefixes.
 
 [CLI reference for `haxeon lint`](../reference/cli/test-quality.md#lint)

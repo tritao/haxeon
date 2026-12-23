@@ -27,7 +27,9 @@ class LintCompilerServerMain {
 		"module-namespace",
 		"throw-non-exception",
 		"integer-text",
-		"no-typedef-mutation"
+		"no-typedef-mutation",
+		"discarded-result",
+		"unclosed-disposable"
 	];
 
 	static function main():Void {
@@ -91,6 +93,22 @@ class LintCompilerServerMain {
 			'',
 			'function bump(p:Point):Void',
 			'	p.x = 1;',
+			'',
+			'enum SaveErr { Full; }',
+			'',
+			'function maybeSave():Null<std.Result<Int, SaveErr>>',
+			'	return Ok(1);',
+			'',
+			'class Res implements std.Disposable {',
+			'	public function new() {}',
+			'	public function dispose():Void {}',
+			'}',
+			'',
+			'function lintFacts():Void {',
+			'	maybeSave();',
+			'	var leaked = new Res();',
+			'	trace(leaked != null);',
+			'}',
 			''
 		]);
 		var sources = [for (name in ["Main", "Settings", "Locals", "Text"]) Path.join([app, 'src/app/$name.hx'])],
@@ -145,6 +163,22 @@ class LintCompilerServerMain {
 			'',
 			'function bump(p:Point):Void',
 			'	p.x = 1;',
+			'',
+			'enum SaveErr { Full; }',
+			'',
+			'function maybeSave():Null<std.Result<Int, SaveErr>>',
+			'	return Ok(1);',
+			'',
+			'class Res implements std.Disposable {',
+			'	public function new() {}',
+			'	public function dispose():Void {}',
+			'}',
+			'',
+			'function lintFacts():Void {',
+			'	maybeSave();',
+			'	var leaked = new Res();',
+			'	trace(leaked != null);',
+			'}',
 			''
 		]);
 		agree("the session after an edit that moves bodies", statePath, check, files);
