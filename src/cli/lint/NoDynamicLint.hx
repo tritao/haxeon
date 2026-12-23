@@ -217,7 +217,7 @@ class NoDynamicLint {
 				walkExpr(obj);
 				if (target != null)
 					walkType(target, span.start);
-			case CheckType(obj, type, span) | IsType(obj, type, span):
+			case CheckType(obj, type, span) | IsType(obj, type, span) | SafeCast(obj, type, span):
 				walkExpr(obj);
 				walkType(type, span.start);
 			case GenericCall(inner, typeArgs, span):

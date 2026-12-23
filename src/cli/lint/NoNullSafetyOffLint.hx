@@ -213,7 +213,8 @@ class NoNullSafetyOffLint {
 					findings.push({start: span.start, form: "@:nullSafety(Off)"});
 				walkExpr(inner);
 			case Member(obj, _, _) | Negate(obj, _) | Not(obj, _) | ThrowExpression(obj, _) | Propagate(obj, _)
-				| Await(obj, _) | Cast(obj, _, _) | CheckType(obj, _, _) | IsType(obj, _, _) | TextOf(obj, _)
+				| Await(obj, _) | Cast(obj, _, _) | CheckType(obj, _, _) | IsType(obj, _, _) | SafeCast(obj, _,
+				_) | TextOf(obj, _)
 				| Spread(obj, _) | NamedArgument(_, obj, _) | PostfixIncrement(obj, _, _) | Capture(_, obj, _):
 				walkExpr(obj);
 			case Add(l, r, _) | Sub(l, r, _) | Mul(l, r, _) | Div(l, r, _) | Mod(l, r, _) | BitAnd(l, r, _)

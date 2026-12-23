@@ -356,6 +356,10 @@ class AstBodyRoundTripMain {
 				assertExprEq(ea, eb, '$ctx.IsType.expr');
 				assertTypeEq(ta, tb, '$ctx.IsType.type');
 				assertSpanEq(spa, spb, '$ctx.IsType.span');
+			case [SafeCast(ea, ta, spa), SafeCast(eb, tb, spb)]:
+				assertExprEq(ea, eb, '$ctx.SafeCast.expr');
+				assertTypeEq(ta, tb, '$ctx.SafeCast.type');
+				assertSpanEq(spa, spb, '$ctx.SafeCast.span');
 			case [SwitchExpression(ea, ca, da, spa), SwitchExpression(eb, cb, db, spb)]:
 				assertExprEq(ea, eb, '$ctx.SwitchExpression.expr');
 				assert(ca.length == cb.length, '$ctx.SwitchExpression.cases.length');
@@ -571,6 +575,7 @@ class AstBodyRoundTripMain {
 			Cast(eVar, NamedType("Foo"), s1),
 			CheckType(eVar, IntType, s0),
 			IsType(eVar, NamedType("Bar"), s1),
+			SafeCast(eVar, NamedType("Bar"), s1),
 			TextOf(eInt, s0),
 			SwitchExpression(eVar, [{
 				patterns: [eInt, IntegerLiteral(7, s1)],

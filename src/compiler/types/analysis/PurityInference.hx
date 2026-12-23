@@ -1211,7 +1211,7 @@ private class PurityWalker {
 				Index(left, right, _): expression(left) && expression(right);
 			case Await(_, _): false;
 			case Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
-				CheckType(value, _, _), IsType(value, _, _), GenericCall(value, _, _),
+				CheckType(value, _, _), IsType(value, _, _), SafeCast(value, _, _), GenericCall(value, _, _),
 				NewArray(_, value, _), Capture(_, value, _), Spread(value, _),
 				NamedArgument(_, value, _): expression(value);
 			case Extractor(source, pattern, _): expression(source) && expression(pattern);
@@ -1614,7 +1614,7 @@ private class PurityWalker {
 			case Capture(name, inner, _):
 				declare(name);
 				bindPattern(inner);
-			case Extractor(_, inner, _):
+			case Extractor(_, inner, _), IsType(inner, _, _):
 				bindPattern(inner);
 			case Call(_, arguments, _):
 				for (argument in arguments)
@@ -1922,7 +1922,8 @@ private class PurityWalker {
 				| KOr | KRange | KIndex | KExtractor:
 				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id));
 			case KAwait: false;
-			case KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KGenericCall
+			case KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KSafeCast
+				| KGenericCall
 				| KSpread:
 				columnarExpression(b, b.exprArg0At(id));
 			case KNewArray | KCapture | KNamedArgument:
@@ -2264,6 +2265,8 @@ private class PurityWalker {
 				bindPatternCol(b, b.exprArg1At(id));
 			case KExtractor:
 				bindPatternCol(b, b.exprArg1At(id));
+			case KIsType:
+				bindPatternCol(b, b.exprArg0At(id));
 			case KCall:
 				var start = b.exprArg1At(id), aux = b.exprAuxAt(id);
 				var count = aux >= 0 ? (aux >>> 1) : b.poolAt(~aux);

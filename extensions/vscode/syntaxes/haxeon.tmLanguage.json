@@ -173,7 +173,7 @@
         },
         {
           "name": "keyword.other.haxe",
-          "match": "\\b(?:extends|implements|in|is|new|super|this)\\b"
+          "match": "\\b(?:extends|implements|in|is|new|super|this)\\b|\\bas(?=\\?\\s*[A-Za-z_])"
         },
         {
           "name": "constant.language.haxe",

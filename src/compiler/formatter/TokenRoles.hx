@@ -97,7 +97,7 @@ class TokenRoles {
 					// After metadata (`@:escaping ?callback:T`) or contextual `escaping` (`escaping ?callback:T`), `?` marks an optional parameter.
 					if (isAfterOperandForQuestion(index)
 						&& !(step > 0 && (endsMetadata(step - 1) || isEscapingModifierBeforeQuestion(step)))) {
-						if (isPostfixQuestion(step))
+						if (endsSafeCastOperator(step) || isPostfixQuestion(step))
 							postfixQuestions.set(token.start, true);
 						else
 							ternaryQuestions.set(token.start, true);
@@ -260,6 +260,17 @@ class TokenRoles {
 		};
 	}
 
+	/**
+	 * Whether `?` at syntax step `step` is the one of `value as? Type` (`Parser.startsSafeCast`), which is written against its
+	 * `as` as a postfix `?` is against its operand.
+	 */
+	function endsSafeCastOperator(step:Int):Bool {
+		if (step < 2)
+			return false;
+		var word = tokens[code[step - 1]];
+		return word.text == "as" && word.end == tokens[code[step]].start && isAfterOperandForQuestion(code[step - 1]);
+	}
+
 	/** Whether `?` at syntax step `step` (already known to follow an operand) is postfix error propagation rather than ternary. */
 	function isPostfixQuestion(step:Int):Bool {
 		var nextKind = step + 1 < code.length ? kind(step + 1) : TokenKind.Eof;
@@ -283,7 +294,9 @@ class TokenRoles {
 			return true;
 		var ambiguous = nextKind == TokenKind.Minus || nextKind == TokenKind.LeftParen
 			|| nextKind == TokenKind.LeftBracket
-			|| (nextKind == TokenKind.Identifier && tokens[code[step + 1]].text == "is");
+			|| (nextKind == TokenKind.Identifier
+			&& (tokens[code[step + 1]].text == "is" || tokens[code[step + 1]].text == "as"
+			&& step + 2 < code.length && kind(step + 2) == TokenKind.Question));
 		if (!ambiguous)
 			return false;
 		// Count unmatched open ternary `?` operators before `step` at the same bracket depth.

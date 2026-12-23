@@ -134,7 +134,7 @@ class ResultTryLint {
 					return '$propagated;';
 				return before == TokenKind.Assign && FormatTokenTools.syntaxKind(next) == TokenKind.Minus
 					? '($propagated)' : null;
-			case TokenKind.Identifier if (next.text == "is" || next.text == "with"):
+			case TokenKind.Identifier if (next.text == "is" || next.text == "as" || next.text == "with"):
 				return '($propagated)';
 			default:
 				return '$propagated;';
@@ -331,7 +331,7 @@ class ResultTryLint {
 	}
 
 	static function isLowerPrecedenceTopLevelToken(token:FormatToken, kind:Null<TokenKind>):Bool {
-		if (kind == TokenKind.Identifier && token.text == "is")
+		if (kind == TokenKind.Identifier && (token.text == "is" || token.text == "as"))
 			return true;
 		return switch kind {
 			case TokenKind.Plus | TokenKind.Minus | TokenKind.Star | TokenKind.Slash | TokenKind.Percent

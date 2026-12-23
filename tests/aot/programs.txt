@@ -722,3 +722,5 @@ scoped-spans
 interface-view-allocations
 wire-string-enum
 is-narrowing
+safe-cast
+switch-type-tests

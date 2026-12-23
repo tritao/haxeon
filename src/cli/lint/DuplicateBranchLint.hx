@@ -216,7 +216,8 @@ class DuplicateBranchLint {
 	static function isPureExpr(expr:AstExpression):Bool
 		return switch expr {
 			case AnnotatedExpression(_, inner, _) | Member(inner, _, _) | Negate(inner, _) | Not(inner, _)
-				| Cast(inner, _, _) | CheckType(inner, _, _) | IsType(inner, _, _) | TextOf(inner, _):
+				| Cast(inner, _, _) | CheckType(inner, _, _) | IsType(inner, _, _) | SafeCast(inner, _,
+				_) | TextOf(inner, _):
 				isPureExpr(inner);
 			case Add(l, r, _) | Sub(l, r, _) | Mul(l, r, _) | Div(l, r, _) | Mod(l, r, _) | BitAnd(l, r, _)
 				| BitXor(l, r, _) | BitOr(l, r, _) | ShiftLeft(l, r, _) | ShiftRight(l, r, _)
@@ -258,7 +259,8 @@ class DuplicateBranchLint {
 				| NotEqual(_, _, s) | Not(_, s) | And(_, _, s) | Or(_, _, s) | Conditional(_, _, _, s)
 				| BlockExpression(_, _, s) | Capture(_, _, s) | Extractor(_, _, s) | Spread(_, s)
 				| NamedArgument(_, _, s) | DefaultArgument(s) | ThrowExpression(_, s) | Propagate(_, s) | Await(_, s)
-				| BreakExpression(s) | ContinueExpression(s) | Cast(_, _, s) | CheckType(_, _, s) | IsType(_, _, s)
+				| BreakExpression(s) | ContinueExpression(s) | Cast(_, _, s) | CheckType(_, _, s) | IsType(_, _,
+				s) | SafeCast(_, _, s)
 				| TextOf(_, s) | SwitchExpression(_, _, _, s) | ObjectLiteral(_, s) | ArrayLiteral(_, s)
 				| MapLiteral(_, s) | ArrayComprehension(_, _, _, _, _, _, s, _, _)
 				| MapComprehension(_, _, _, _, _, _, s, _, _) | Range(_, _, s) | Call(_, _, s, _)
@@ -433,6 +435,9 @@ class DuplicateBranchLint {
 			case IsType(v, t, _):
 				var k = exprKey(v);
 				k == null ? null : 'is($k,${typeKey(t)})';
+			case SafeCast(v, t, _):
+				var k = exprKey(v);
+				k == null ? null : 'as($k,${typeKey(t)})';
 			case Add(l, r, _): binKey("+", l, r);
 			case Sub(l, r, _): binKey("-", l, r);
 			case Mul(l, r, _): binKey("*", l, r);
@@ -531,7 +536,7 @@ class DuplicateBranchLint {
 		switch expr {
 			case AnnotatedExpression(_, obj, _) | Member(obj, _, _) | Negate(obj, _) | Not(obj, _)
 				| ThrowExpression(obj, _) | Propagate(obj, _) | Await(obj, _) | Cast(obj, _, _) | CheckType(obj, _, _)
-				| IsType(obj, _, _) | TextOf(obj, _) | Spread(obj, _) | NamedArgument(_, obj, _)
+				| IsType(obj, _, _) | SafeCast(obj, _, _) | TextOf(obj, _) | Spread(obj, _) | NamedArgument(_, obj, _)
 				| PostfixIncrement(obj, _, _) | Capture(_, obj, _):
 				walkExpr(obj);
 			case Add(l, r, _) | Sub(l, r, _) | Mul(l, r, _) | Div(l, r, _) | Mod(l, r, _) | BitAnd(l, r, _)

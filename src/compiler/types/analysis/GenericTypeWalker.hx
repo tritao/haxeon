@@ -44,7 +44,7 @@ class GenericTypeWalker extends BindingWalker {
 		}
 		switch value {
 			case Cast(_, target, _) if (target != null): if (mentions(target)) found = true;
-			case CheckType(_, type, _), IsType(_, type, _): if (mentions(type)) found = true;
+			case CheckType(_, type, _), IsType(_, type, _), SafeCast(_, type, _): if (mentions(type)) found = true;
 			case GenericCall(_, typeArguments, _): for (type in typeArguments) if (mentions(type)) found = true;
 			case NewGeneric(name, arguments, _, _): if (mentions(AppliedType(name, arguments))) found = true;
 			case NewArray(element, _, _): if (mentions(element)) found = true;
@@ -65,7 +65,7 @@ class GenericTypeWalker extends BindingWalker {
 			case KCast:
 				var typeId = body.exprArg1At(id);
 				if (typeId >= 0 && mentions(body.typeAt(typeId))) found = true;
-			case KCheckType | KIsType | KNativeLayoutQuery:
+			case KCheckType | KIsType | KSafeCast | KNativeLayoutQuery:
 				if (mentions(body.typeAt(body.exprArg1At(id)))) found = true;
 			case KGenericCall:
 				var start = body.exprArg1At(id), count = body.exprAuxAt(id);

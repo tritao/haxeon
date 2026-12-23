@@ -1199,7 +1199,7 @@ class ModuleCanonicalizer {
 					}
 					list.push(name);
 					collect(inner);
-				case Extractor(_, inner, _):
+				case Extractor(_, inner, _), IsType(inner, _, _):
 					collect(inner);
 				case Call(_, arguments, _), ArrayLiteral(arguments, _):
 					for (argument in arguments)
@@ -1429,6 +1429,11 @@ class ModuleCanonicalizer {
 					nv = rewriteExpression(value, module, locals, aliases, changes),
 					nt = rewriteType(type, aliases, null, changes);
 				changes.count == mark ? e : IsType(nv, nt, s);
+			case SafeCast(value, type, s):
+				var mark = changes.count,
+					nv = rewriteExpression(value, module, locals, aliases, changes),
+					nt = rewriteType(type, aliases, null, changes);
+				changes.count == mark ? e : SafeCast(nv, nt, s);
 			case GenericCall(written, typeArguments, s):
 				var mark = changes.count,
 					nw = rewriteExpression(written, module, locals, aliases, changes),
@@ -1923,6 +1928,8 @@ class ModuleCanonicalizer {
 					collect(p.exprArg1At(id));
 				case KExtractor:
 					collect(p.exprArg1At(id));
+				case KIsType:
+					collect(p.exprArg0At(id));
 				case KCall:
 					var start = p.exprArg1At(id), aux = p.exprAuxAt(id);
 					var count = aux >= 0 ? (aux >>> 1) : p.poolAt(~aux);
@@ -2249,7 +2256,7 @@ class ModuleCanonicalizer {
 				if (targetId >= 0)
 					patchColumnarType(p, targetId, aliases, null, changes);
 				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
-			case KCheckType | KIsType:
+			case KCheckType | KIsType | KSafeCast:
 				patchColumnarType(p, body.exprArg1At(id), aliases, null, changes);
 				patchColumnarExpr(p, body.exprArg0At(id), module, locals, aliases, changes);
 			case KGenericCall:

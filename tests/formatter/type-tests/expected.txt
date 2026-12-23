@@ -1,0 +1,17 @@
+function f(v:Any, b:Bool, as:Int):String {
+  final a = v as? Int ?? 3, c = b ? as : 2, d = (v as? Foo)?.name;
+  if ((v as? pack.Foo) != null && v is Foo) return "x";
+  final list = [for (m in members) if (m is Widget) m];
+  final q = b ? v as? Int : v as? Int64;
+  switch v {
+    case e is Foo if (e.code > 0): e.message;
+    case _ is Bar: "";
+    case Some(x is Int): x;
+    default:
+  }
+  return switch error {
+    case e is BimError: e.message;
+    case e is Exception: e.message;
+    case _: Std.string(error);
+  };
+}

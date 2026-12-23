@@ -1671,7 +1671,7 @@ class StatementTyper {
 	 */
 	static function hasSpecialPatternColumnar(body:AstBody, id:AstExprId, inArray:Bool):Bool {
 		return switch body.exprKindAt(id) {
-			case KExtractor | KObjectLiteral: true;
+			case KExtractor | KObjectLiteral | KIsType: true;
 			case KCapture: hasSpecialPatternColumnar(body, body.exprArg1At(id), inArray);
 			case KOr: hasSpecialPatternColumnar(body, body.exprArg0At(id), inArray)
 				|| hasSpecialPatternColumnar(body, body.exprArg1At(id), inArray);

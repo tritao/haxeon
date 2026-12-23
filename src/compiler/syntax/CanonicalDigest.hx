@@ -523,6 +523,11 @@ class CanonicalDigest {
 				astExpression(v0);
 				astType(v1);
 				span(v2);
+			case SafeCast(v0, v1, v2):
+				digest.int(73);
+				astExpression(v0);
+				astType(v1);
+				span(v2);
 			case GenericCall(v0, v1, v2):
 				digest.int(50);
 				astExpression(v0);
@@ -796,6 +801,8 @@ class CanonicalDigest {
 				digest.int(3);
 			case Borrowed:
 				digest.int(4);
+			case Tested:
+				digest.int(5);
 		}
 
 	function nativeLayoutQueryKind(node:NativeLayoutQueryKind):Void
@@ -1477,6 +1484,11 @@ class CanonicalDigest {
 				span(sp);
 			case KIsType:
 				digest.int(49);
+				columnarExpression(body, body.exprArg0At(id));
+				astType(body.typeAt(body.exprArg1At(id)));
+				span(sp);
+			case KSafeCast:
+				digest.int(73);
 				columnarExpression(body, body.exprArg0At(id));
 				astType(body.typeAt(body.exprArg1At(id)));
 				span(sp);

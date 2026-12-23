@@ -981,6 +981,7 @@ class AsyncLowerer {
 			case Cast(v, target, s): Cast(rewriteSyncOnlyExpr(v), target, s);
 			case CheckType(v, type, s): CheckType(rewriteSyncOnlyExpr(v), type, s);
 			case IsType(v, type, s): IsType(rewriteSyncOnlyExpr(v), type, s);
+			case SafeCast(v, type, s): SafeCast(rewriteSyncOnlyExpr(v), type, s);
 			case PostfixIncrement(target, delta, s): PostfixIncrement(rewriteSyncOnlyExpr(target), delta, s);
 			case Conditional(c, t, f, s):
 				Conditional(rewriteSyncOnlyExpr(c), rewriteSyncOnlyExpr(t), rewriteSyncOnlyExpr(f), s);
@@ -1775,6 +1776,9 @@ class AsyncLowerer {
 			case IsType(value, type, s):
 				IsType(hoistExpr(value, env), type, s);
 
+			case SafeCast(value, type, s):
+				SafeCast(hoistExpr(value, env), type, s);
+
 			case ThrowExpression(value, s):
 				ThrowExpression(hoistExpr(value, env), s);
 
@@ -2277,6 +2281,7 @@ class AsyncLowerer {
 			case Cast(v, target, s): Cast(rewriteExpr(v, env, inNestedLambda), target, s);
 			case CheckType(v, type, s): CheckType(rewriteExpr(v, env, inNestedLambda), type, s);
 			case IsType(v, type, s): IsType(rewriteExpr(v, env, inNestedLambda), type, s);
+			case SafeCast(v, type, s): SafeCast(rewriteExpr(v, env, inNestedLambda), type, s);
 			case PostfixIncrement(target, delta, s):
 				PostfixIncrement(rewriteExpr(target, env, inNestedLambda), delta, s);
 
@@ -2539,7 +2544,7 @@ class AsyncLowerer {
 			case Or(l, r, _):
 				collectPatternVars(l, out, seen);
 				collectPatternVars(r, out, seen);
-			case Extractor(_, pat, _):
+			case Extractor(_, pat, _), IsType(pat, _, _):
 				collectPatternVars(pat, out, seen);
 			default:
 		}
@@ -2678,7 +2683,7 @@ class AsyncLowerer {
 			case Lambda(_, _, _, _, _, _, _, _): false;
 			case AnnotatedExpression(_, e, _), Member(e, _, _), Negate(e, _), Not(e, _), TextOf(e, _),
 				Propagate(e, _), ThrowExpression(e, _), Spread(e, _), NamedArgument(_, e, _),
-				Cast(e, _, _), CheckType(e, _, _), IsType(e, _, _), PostfixIncrement(e, _, _),
+				Cast(e, _, _), CheckType(e, _, _), IsType(e, _, _), SafeCast(e, _, _), PostfixIncrement(e, _, _),
 				GenericCall(e, _, _), NewArray(_, e, _):
 				containsAwaitExpr(e);
 			case Add(l, r, _), Sub(l, r, _), Mul(l, r, _), Div(l, r, _), Mod(l, r, _),

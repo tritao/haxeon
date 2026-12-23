@@ -123,6 +123,10 @@ class ExpressionTyper {
 						return typeColumnarExpressionId(body, body.exprAuxAt(innerId), scope, expectedType,
 							inferDynamicLambdaResult);
 				}
+				if (meta == Tested && body.exprKindAt(innerId) == KSafeCast)
+					return callResolver.builtinFunctions
+						.typeTestedCastId(body.decodeExpression(body.exprArg0At(innerId)),
+						body.typeAt(body.exprArg1At(innerId)), span, scope);
 				session.currentContext.scopeMetadata(meta, 1);
 				var value:TypedExprId;
 				try
@@ -1114,6 +1118,8 @@ class ExpressionTyper {
 					"An extractor `expression => pattern` matches only as a switch case", span));
 			case IsType(value, NamedType(name), span):
 				return typedValueId(callResolver.builtinFunctions.typeTypeTestId(value, name, false, span, scope));
+			case SafeCast(value, type, span):
+				return typedValueId(callResolver.builtinFunctions.typeSafeCastId(value, type, span, scope));
 			case IsType(_, _, _): throw new InternalError("`is` is parsed with a type name");
 			case ArrayComprehension(keyName, valueName, iterable, predicate, value, flattened, span, keySpan,
 				valueSpan):

@@ -465,6 +465,12 @@ enum ScopeMetadata {
 	 * a `throw` in it is neither `W1010` nor a `throw-non-exception` finding.
 	 */
 	Generated;
+
+	/**
+	 * Generated, never parsed: the `value as? Type` it marks is read where a type test has held (`case name is Type:`), so it is
+	 * the value as a `Type`, tested no more and never null (`ExtractorPatterns`).
+	 */
+	Tested;
 }
 
 /** Parsed expression tree; each constructor retains its complete source span. */
@@ -575,6 +581,9 @@ enum AstExpression {
 
 	/** `expression is Type`: whether the value is one of the type at run time; the type is a name, never applied. */
 	IsType(expression:AstExpression, type:AstType, span:SourceSpan);
+
+	/** `expression as? Type`: the value as the type when it is one at run time (`IsType`), else null; a `Null<Type>`. */
+	SafeCast(expression:AstExpression, type:AstType, span:SourceSpan);
 
 	/** An interpolated `$value` or `${expression}`: the value as text, as concatenation converts it (`StringConversion`). */
 	TextOf(expression:AstExpression, span:SourceSpan);

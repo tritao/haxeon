@@ -27,7 +27,8 @@ class AstChildren {
 			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), Await(value, _),
 				ThrowExpression(value, _),
 				Cast(value, _, _),
-				CheckType(value, _, _), IsType(value, _, _), TextOf(value, _), GenericCall(value, _, _),
+				CheckType(value, _, _), IsType(value, _, _), SafeCast(value, _, _), TextOf(value, _),
+				GenericCall(value, _, _),
 				NewArray(_, value, _),
 				PostfixIncrement(value, _, _), BlockExpression(_, value, _), Capture(_, value, _), Spread(value, _),
 				NamedArgument(_, value, _):
@@ -135,7 +136,8 @@ class AstChildren {
 			case Member(value, _, _), Negate(value, _), Not(value, _), Propagate(value, _), Await(value, _),
 				ThrowExpression(value, _),
 				Cast(value, _, _),
-				CheckType(value, _, _), IsType(value, _, _), TextOf(value, _), GenericCall(value, _, _),
+				CheckType(value, _, _), IsType(value, _, _), SafeCast(value, _, _), TextOf(value, _),
+				GenericCall(value, _, _),
 				NewArray(_, value, _),
 				PostfixIncrement(value, _, _), BlockExpression(_, value, _), Capture(_, value, _),
 				Spread(value, _), NamedArgument(_, value, _): [value];

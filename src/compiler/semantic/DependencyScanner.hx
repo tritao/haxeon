@@ -214,7 +214,7 @@ class DependencyScanner {
 				if (typeId >= 0)
 					scanAnnotation(body.typeAt(typeId), dependencies, typeParameters);
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
-			case KCheckType | KIsType:
+			case KCheckType | KIsType | KSafeCast:
 				scanAnnotation(body.typeAt(body.exprArg1At(id)), dependencies, typeParameters);
 				scanColumnarExpr(body, body.exprArg0At(id), dependencies, typeParameters);
 			case KGenericCall:
@@ -577,7 +577,7 @@ class DependencyScanner {
 				scanExpression(value, dependencies, typeParameters);
 			case TextOf(value, _):
 				scanExpression(value, dependencies, typeParameters);
-			case CheckType(value, type, _), IsType(value, type, _):
+			case CheckType(value, type, _), IsType(value, type, _), SafeCast(value, type, _):
 				scanAnnotation(type, dependencies, typeParameters);
 				scanExpression(value, dependencies, typeParameters);
 			case GenericCall(written, typeArguments, _):

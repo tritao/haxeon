@@ -98,6 +98,9 @@ enum abstract AstExprKind(Int) from Int to Int {
 
 	/** `target with { ... }`: the columns of a `KObjectInitializer`. */
 	var KRecordUpdate = 74;
+
+	/** `value as? Type`: the columns of a `KIsType`. */
+	var KSafeCast = 75;
 }
 
 /** Compact 1-byte discriminant for `AstStatement`. */
@@ -788,7 +791,7 @@ final class AstBody {
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression | KNativeLayoutQuery
 				| KKeyPathLiteral | KNewMap:
 			case KMember | KNegate | KNot | KSpread | KThrowExpression | KPropagate | KAwait | KCast | KCheckType
-				| KIsType
+				| KIsType | KSafeCast
 				| KTextOf | KGenericCall | KPostfixIncrement:
 				onExpr(exprArg0At(id));
 			case KCapture | KNamedArgument | KNewArray:
@@ -1004,6 +1007,7 @@ final class AstBody {
 			case 2: NullableOnly;
 			case 3: Generated;
 			case 4: Borrowed;
+			case 5: Tested;
 			default: throw new InternalError('Unknown ScopeMetadata code $code');
 		};
 
@@ -1284,6 +1288,8 @@ final class AstBody {
 				CheckType(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
 			case KIsType:
 				IsType(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
+			case KSafeCast:
+				SafeCast(decodeExpression(exprArg0At(id)), decodeTypeAt(exprArg1At(id)), span);
 			case KTextOf:
 				TextOf(decodeExpression(exprArg0At(id)), span);
 			case KSwitchExpression:
@@ -1704,6 +1710,7 @@ final class AstBodyBuilder {
 			case PrivateAccess: 0;
 			case NullSafetyOff: 1;
 			case NullableOnly: 2;
+			case Tested: 5;
 			case Generated: 3;
 			case Borrowed: 4;
 		};
@@ -2131,6 +2138,9 @@ final class AstBodyBuilder {
 
 	public inline function emitIsType(value:AstExprId, type:AstType, span:SourceSpan):AstExprId
 		return emitExprRow(KIsType, span, value, internType(type), 0);
+
+	public inline function emitSafeCast(value:AstExprId, type:AstType, span:SourceSpan):AstExprId
+		return emitExprRow(KSafeCast, span, value, internType(type), 0);
 
 	public inline function emitTextOf(value:AstExprId, span:SourceSpan):AstExprId
 		return emitExprRow(KTextOf, span, value, 0, 0);
@@ -2587,6 +2597,8 @@ final class AstBodyBuilder {
 				emitExprRow(KCheckType, span, encodeExpression(expr), internType(type), 0);
 			case IsType(expr, type, span):
 				emitExprRow(KIsType, span, encodeExpression(expr), internType(type), 0);
+			case SafeCast(expr, type, span):
+				emitExprRow(KSafeCast, span, encodeExpression(expr), internType(type), 0);
 			case TextOf(expr, span):
 				emitExprRow(KTextOf, span, encodeExpression(expr), 0, 0);
 			case SwitchExpression(subject, cases, defaultExpr, span):

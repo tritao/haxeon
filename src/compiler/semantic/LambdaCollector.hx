@@ -156,7 +156,7 @@ class LambdaCollector {
 						collectColumnarExpr(body, body.poolAt(aStart + i), functionName, module, generatedByModule);
 				}
 			case KMember | KNot | KPropagate | KAwait | KNegate | KThrowExpression | KSpread | KCast | KCheckType
-				| KIsType
+				| KIsType | KSafeCast
 				| KTextOf | KGenericCall | KPostfixIncrement:
 				collectColumnarExpr(body, body.exprArg0At(id), functionName, module, generatedByModule);
 			case KCapture | KNamedArgument | KNewArray:
@@ -357,7 +357,8 @@ class LambdaCollector {
 			case Extractor(expression, pattern, _):
 				collectLambdaExpression(expression, functionName, module, generatedByModule);
 				collectLambdaExpression(pattern, functionName, module, generatedByModule);
-			case Cast(value, _, _), CheckType(value, _, _), IsType(value, _, _), TextOf(value, _),
+			case Cast(value, _, _), CheckType(value, _, _), IsType(value, _, _), SafeCast(value, _, _),
+				TextOf(value, _),
 				GenericCall(value, _, _):
 				collectLambdaExpression(value, functionName, module, generatedByModule);
 			case SwitchExpression(subject, cases, fallback, _):

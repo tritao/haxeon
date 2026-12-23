@@ -9,13 +9,14 @@ import compiler.syntax.Ast.AstObjectField;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
+import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.TemporaryNumbers;
 
 /**
  * An extractor, `expression => pattern`, and the name that captures the value it reads (`name = expression => pattern`). The
  * locals the rewrite declares for it, `_` and the name, are declared at the spans the resolver gives them (`BindingWalker`):
- * the extractor's and the capture's.
+ * the extractor's and the capture's. A type test, `name is Type`, is one that reads the value itself when it is a `test`.
  */
 typedef ExtractorParts = {
 	final name:Null<String>;
@@ -23,6 +24,7 @@ typedef ExtractorParts = {
 	final expression:AstExpression;
 	final pattern:AstExpression;
 	final span:SourceSpan;
+	final test:Null<AstType>;
 }
 
 /**
@@ -68,9 +70,12 @@ enum PatternParent {
  * The expression reads the subject as `_`: it is evaluated in a block that declares `_` as the subject, held in a variable when
  * it is not one already (a tuple's elements each in its own). `name = expression => pattern` binds what it reads to `name` in the
  * case's guard and body.
+ *
+ * A type test, `case name is Type:`, whole or nested, is a step of its own: `if (value is Type)`, with `name` the value as a
+ * `Type` in the guard and body, else the cases after it. A null is of no type, so it goes on to those too.
  */
 class ExtractorPatterns {
-	/** Whether a case of the switch has an extractor, as the whole case or in its pattern. */
+	/** Whether a case of the switch has an extractor or a type test, as the whole case or in its pattern. */
 	public static function present(values:Array<AstExpression>):Bool {
 		for (value in values)
 			if (contains(nestedPatterns(value, Root)))
@@ -118,7 +123,7 @@ class ExtractorPatterns {
 	static function isIdentity(expression:AstExpression):Bool
 		return expression.match(Variable("_", _));
 
-	/** The spans of the names that capture what an extractor reads (`name = expression => pattern`), whole or nested. */
+	/** The spans of the names that extractors (`name = expression => pattern`) and type tests bind, whole or nested. */
 	public static function captures(values:Array<AstExpression>):Array<SourceSpan> {
 		var found:Array<SourceSpan> = [];
 		for (value in values)
@@ -133,19 +138,19 @@ class ExtractorPatterns {
 		var step = plan(subject, compiler.syntax.SwitchCases.patterns(cases), span, temporaries),
 			inner:Array<AstSwitchCase> = [],
 			open = true,
-			nullable = false;
+			nullable = false,
+			test = testCondition(step, cases[step.first].guard);
 		for (index in step.first...step.end) {
 			var switchCase = cases[index], parts = step.inner[index - step.first];
 			inner.push({
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				statements: parts.name == null ? switchCase.statements : [
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span,
-						true)
+					binding(parts, parts.name, step.extracted, span)
 				].concat(switchCase.statements),
 				span: switchCase.span
 			});
-			if (switchCase.guard == null && isIrrefutable(parts.pattern)) {
+			if (parts.test == null && switchCase.guard == null && isIrrefutable(parts.pattern)) {
 				open = false;
 				nullable = closesOnStructure(step, parts.pattern);
 				break;
@@ -159,8 +164,8 @@ class ExtractorPatterns {
 			] : defaultBranch,
 			hasAfter = rest.length > 0 || hasDefault;
 		// Each switch has a span of its own, which names what lowering keeps for it.
-		var matched = Switch(evaluated(step, span), inner, open ? after : [],
-			open && hasAfter, step.span),
+		var matched = test != null ? If(test, inner[0].statements, after, step.span)
+			: Switch(evaluated(step, span), inner, open ? after : [], open && hasAfter, step.span),
 			before = cases.slice(0, step.first),
 			statements = step.declarations.copy();
 		if (nullable)
@@ -189,19 +194,19 @@ class ExtractorPatterns {
 		var step = plan(subject, compiler.syntax.SwitchCases.expressionPatterns(cases), span, temporaries),
 			inner:Array<AstSwitchExpressionCase> = [],
 			open = true,
-			nullable = false;
+			nullable = false,
+			test = testCondition(step, cases[step.first].guard);
 		for (index in step.first...step.end) {
 			var switchCase = cases[index], parts = step.inner[index - step.first];
 			inner.push({
 				patterns: [parts.pattern],
 				guard: bound(parts, step.extracted, switchCase.guard, span),
 				result: parts.name == null ? switchCase.result : BlockExpression([
-					VarDeclaration(parts.name, null, step.extracted, parts.nameSpan ?? span, parts.nameSpan ?? span,
-						true)
+					binding(parts, parts.name, step.extracted, span)
 				], switchCase.result, span),
 				span: switchCase.span
 			});
-			if (switchCase.guard == null && isIrrefutable(parts.pattern)) {
+			if (parts.test == null && switchCase.guard == null && isIrrefutable(parts.pattern)) {
 				open = false;
 				nullable = closesOnStructure(step, parts.pattern);
 				break;
@@ -212,8 +217,8 @@ class ExtractorPatterns {
 			after = rest.length > 0 ? SwitchExpression(step.subject, rest, fallback,
 				patternSpan(compiler.syntax.SwitchCases.only(rest[0].patterns))) : fallback;
 		// Each switch has a span of its own, which names what lowering keeps for it.
-		var matched = SwitchExpression(evaluated(step, span), inner, open ? after : null,
-			step.span),
+		var matched = test != null ? Conditional(test, inner[0].result, after ?? missingAfterTest(step.span), step.span)
+			: SwitchExpression(evaluated(step, span), inner, open ? after : null, step.span),
 			before = cases.slice(0, step.first),
 			result:AstExpression;
 		if (nullable) {
@@ -256,9 +261,9 @@ class ExtractorPatterns {
 		var whole = extractorOf(values[first]);
 		if (whole != null) {
 			var source = sourceText(whole.expression), end = first + 1, inner:Array<ExtractorParts> = [whole];
-			while (end < values.length) {
+			while (whole.test == null && end < values.length) {
 				var next = extractorOf(values[end]);
-				if (next == null || sourceText(next.expression) != source)
+				if (next == null || next.test != null || sourceText(next.expression) != source)
 					break;
 				inner.push(next);
 				end++;
@@ -281,9 +286,9 @@ class ExtractorPatterns {
 			SourceSpan.generated("extractor part")),
 			end = first + 1,
 			inner = [hole.parts];
-		while (end < values.length && extractorOf(values[end]) == null) {
+		while (hole.parts.test == null && end < values.length && extractorOf(values[end]) == null) {
 			var next = lastHole(values[end]);
-			if (next == null || holeKey(values[end], next) != key)
+			if (next == null || next.parts.test != null || holeKey(values[end], next) != key)
 				break;
 			inner.push(next.parts);
 			end++;
@@ -311,7 +316,7 @@ class ExtractorPatterns {
 		for (value in values)
 			if (extractorOf(value) != null)
 				throw new CompileError(new Diagnostic(DiagnosticCode.PATTERN_OR_DEFER,
-					"An extractor cannot read a whole tuple, which is no value: extract from an element (`case [_.length => 2, _]:`)",
+					"An extractor or type test cannot read a whole tuple, which is no value: match an element (`case [_.length => 2, _]:`)",
 					patternSpan(value)));
 	}
 
@@ -363,10 +368,33 @@ class ExtractorPatterns {
 	static function bound(parts:ExtractorParts, value:AstExpression, guard:Null<AstExpression>,
 			span:SourceSpan):Null<AstExpression> {
 		var name = parts.name;
-		return name == null || guard == null ? guard : BlockExpression([
-			VarDeclaration(name, null, value, parts.nameSpan ?? span, parts.nameSpan ?? span, true)
-		], guard, span);
+		return name == null || guard == null ? guard : BlockExpression([binding(parts, name, value, span)], guard,
+			span);
 	}
+
+	/** The declaration of `name`, which captures the `value` that `parts` reads: a type test's as the type it tested. */
+	static function binding(parts:ExtractorParts, name:String, value:AstExpression, span:SourceSpan):AstStatement {
+		var nameSpan = parts.nameSpan ?? span, test = parts.test;
+		return VarDeclaration(name, null,
+			test == null ? value : AnnotatedExpression(Tested, SafeCast(value, test, parts.span), parts.span),
+			nameSpan, nameSpan, true);
+	}
+
+	/** Whether the value of a type test's step is of its type and passes the case's `guard`; null for an extractor's step. */
+	static function testCondition(step:ExtractorStep, guard:Null<AstExpression>):Null<AstExpression> {
+		var parts = step.inner[0], test = parts.test;
+		if (test == null)
+			return null;
+		var holds = IsType(step.extracted, test, parts.span),
+			passes = bound(parts, step.extracted, guard, parts.span);
+		return passes == null ? holds : And(holds, passes, parts.span);
+	}
+
+	/** A switch used as a value has one for each value its type tests leave. */
+	static function missingAfterTest(span:SourceSpan):AstExpression
+		throw new CompileError(new Diagnostic(DiagnosticCode.COVERAGE_THROW_OR_EXTERN,
+			"Switch is missing cases: a type test matches only the values of its type, so end the switch with `case _:`",
+			span));
 
 	static function patternSpan(pattern:AstExpression):SourceSpan
 		return compiler.syntax.Parser.expressionSpan(pattern);
@@ -376,7 +404,10 @@ class ExtractorPatterns {
 		return span.file.slice(span.start, span.end);
 	}
 
-	/** An extractor written as `value` itself: its expression and pattern, and the name that captures what it reads. */
+	/**
+	 * An extractor written as `value` itself: its expression and pattern, and the name that captures what it reads. A type test
+	 * reads the value as it is, and its name is the one it tests, `name is Type`.
+	 */
 	static function extractorOf(value:AstExpression):Null<ExtractorParts>
 		return switch value {
 			case Extractor(expression, pattern, span):
@@ -385,7 +416,8 @@ class ExtractorPatterns {
 					nameSpan: null,
 					expression: expression,
 					pattern: pattern,
-					span: span
+					span: span,
+					test: null
 				};
 			case Capture(name, Extractor(expression, pattern, span), nameSpan):
 				{
@@ -393,10 +425,44 @@ class ExtractorPatterns {
 					nameSpan: nameSpan,
 					expression: expression,
 					pattern: pattern,
-					span: span
+					span: span,
+					test: null
+				};
+			case IsType(tested, type, span): typeTest(tested, type, span);
+			case Capture(name, IsType(tested, type, span), nameSpan):
+				var parts = typeTest(tested, type, span);
+				if (parts.name != null)
+					throw new CompileError(new Diagnostic(DiagnosticCode.PATTERN_OR_DEFER,
+						'The type test binds "${parts.name}" already: write `$name is Type`', nameSpan));
+				{
+					name: name,
+					nameSpan: nameSpan,
+					expression: parts.expression,
+					pattern: parts.pattern,
+					span: span,
+					test: type
 				};
 			default: null;
 		};
+
+	static function typeTest(tested:AstExpression, type:AstType, span:SourceSpan):ExtractorParts {
+		switch tested {
+			case Variable(written, nameSpan, reference):
+				var name = compiler.syntax.AstPredicates.patternCaptureName(written, reference);
+				if (name != null || written == "_")
+					return {
+						name: name,
+						nameSpan: name == null ? null : nameSpan,
+						expression: Variable("_", span),
+						pattern: Variable("_", span),
+						span: span,
+						test: type
+					};
+			default:
+		}
+		throw new CompileError(new Diagnostic(DiagnosticCode.PATTERN_OR_DEFER,
+			"A type test in a case binds a lower-case name or `_` (`case error is Failure:`)", patternSpan(tested)));
+	}
 
 	/** Whether `pattern` has an extractor, as itself or in a part it matches. */
 	static function contains(pattern:AstExpression):Bool {
@@ -415,6 +481,10 @@ class ExtractorPatterns {
 				collectCaptures(inner, found);
 			case Extractor(_, inner, _):
 				collectCaptures(inner, found);
+			case IsType(_, _, _), Capture(_, IsType(_, _, _), _):
+				var parts = extractorOf(pattern), nameSpan = parts == null ? null : parts.nameSpan;
+				if (nameSpan != null)
+					found.push(nameSpan);
 			default:
 				for (part in parts(pattern))
 					collectCaptures(part, found);

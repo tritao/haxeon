@@ -373,6 +373,7 @@ class TestCatalog {
 		"LocalTypeLoadMain",
 		"ClosureNarrowingMain",
 		"FinalClosureNarrowingMain",
+		"SafeCastMain",
 		"RecordUpdateMain",
 		"AmbiguousEnumAbstractValueMain",
 		"MethodCallInvalidationMain",

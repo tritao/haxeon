@@ -133,7 +133,7 @@ class NoUnsafeCastLint {
 			case Cast(target, _, _):
 				walkExpr(target);
 			case AnnotatedExpression(_, obj, _) | Member(obj, _, _) | Negate(obj, _) | Not(obj, _)
-				| ThrowExpression(obj, _) | Propagate(obj, _) | Await(obj, _) | IsType(obj, _, _)
+				| ThrowExpression(obj, _) | Propagate(obj, _) | Await(obj, _) | IsType(obj, _, _) | SafeCast(obj, _, _)
 				| TextOf(obj, _) | Spread(obj, _) | NamedArgument(_, obj, _) | PostfixIncrement(obj, _, _)
 				| Capture(_, obj, _):
 				walkExpr(obj);

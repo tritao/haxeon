@@ -29,6 +29,11 @@ The current subset includes:
   `Dynamic` that is a `UInt64` is not read as a `Float` without a cast. A test never widens: a `Child` that is a `Base` stays a `Child`.
   A test against `Array` or a generic class narrows nothing, since the type arguments are not known, and writing them
   (`x is Box<Int>`) is an error.
+- `value as? Type`, a safe cast (not in Haxe): the value as a `Type` when `value is Type` holds, else null, so its type is
+  `Null<Type>`. The value is evaluated once, null gives null, an Int read `as? Float` converts, and a struct is a copy. It takes
+  the types `is` takes and binds as tightly, so `value as? Foo ?? other` needs no parentheses and `(value as? Foo)?.name` does.
+  A generic class is named alone (`value as? Box`), its arguments `Dynamic`. `as` is a word only after a value and with
+  its `?` written against it, so it stays usable as a name (`flag ? as : other`).
 - Abstract classes, as Haxe 4.2 has them: an `abstract class` is never constructed itself, only its subclasses are,
   and its `abstract function`s are declared without a body, with their argument and return types written. Every
   concrete subclass writes each abstract method it inherits, without `override`, and `super` cannot call one. An
@@ -160,6 +165,11 @@ The current subset includes:
   case matches its outer pattern first; consecutive cases that differ only in the extractor's pattern evaluate it once, as
   Haxe does, and one whose pattern cannot fail (`_.length => n`) covers what the outer pattern covers. In a tuple switch,
   as in Haxe, an extractor reads an element, never the whole tuple (`case _.length => 2:` there is `E1019`).
+- Type patterns, `case name is Type:` (not in Haxe): the case matches a value for which `value is Type` holds and binds it, as
+  a non-null `Type`, in the guard and body (`case error is Failure if (error.code > 0):`); `case _ is Type:` only matches. They
+  take the types `as?` takes, test any subject in the order written, and stand inside other patterns too (`case Some(n is Int):`,
+  `case [a is Int, _]:`). A null is of no type, so it goes on to the later cases. A type test covers no value for certain: a
+  switch used as a value ends in `case _:`, a name or a default (`E1021` otherwise).
 - A switch over `Bool` without a default covers `true` and `false` (`E1021` names the missing one), as a statement too,
   and lowers to a branch on the value. One over `Null<Bool>` need not match `null`: a null reaches `case null`, the
   default or an unguarded catch-all when the switch has one, and otherwise reads as `false`, as Haxe's `if (subject)`
@@ -370,7 +380,8 @@ The current subset includes:
   never converts to another through a third type.
 - `(value : Type)` is Haxe's type check: the value is typed with `Type` expected (`([] : Array<Int>)`, `(null : Null<Foo>)`),
   must unify with it as an assignment does (`("a" : Int)` and `(base : Derived)` are errors), converts implicitly (an Int to a
-  Float, an abstract through a `@:to` or `@:from`), and the expression has `Type`. `cast` and `cast(value, Type)` cast.
+  Float, an abstract through a `@:to` or `@:from`), and the expression has `Type`. `cast` and `cast(value, Type)` cast,
+  and `value as? Type` gives null for a value of another type.
 - Every function and method is typed, as in Haxe, whether or not anything calls it, so an error in one nothing calls is
   reported: an instance method or constructor of an abstract, and a generic function or method (a class's, an abstract's
   static one, a module-level one), which is typed once with its type parameters as themselves. Its code is still each

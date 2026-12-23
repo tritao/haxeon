@@ -646,6 +646,7 @@ class BindingWalker implements AstChildVisitor {
 				columnarExpression(body, body.poolAt(meta + 3));
 				leaveScope(scope);
 			case KMember | KNegate | KNot | KPropagate | KAwait | KThrowExpression | KCast | KCheckType | KIsType
+				| KSafeCast
 				| KTextOf
 				| KGenericCall | KSpread:
 				columnarExpression(body, body.exprArg0At(id));
@@ -734,6 +735,8 @@ class BindingWalker implements AstChildVisitor {
 			case KExtractor:
 				extractedColumnar(body, body.exprArg0At(patternId), body.exprSpanAt(patternId));
 				bindColumnarPattern(body, body.exprArg1At(patternId), span);
+			case KIsType:
+				bindColumnarPattern(body, body.exprArg0At(patternId), span);
 			case KCall:
 				var start = body.exprArg1At(patternId), aux = body.exprAuxAt(patternId);
 				var count = aux >= 0 ? (aux >>> 1) : body.poolAt(~aux);
@@ -1012,6 +1015,8 @@ class BindingWalker implements AstChildVisitor {
 			case Extractor(expression, inner, extractorSpan):
 				extracted(expression, extractorSpan);
 				bindPattern(inner, span);
+			case IsType(binding, _, _):
+				bindPattern(binding, span);
 			case Call(_, arguments, _), ArrayLiteral(arguments, _):
 				for (argument in arguments)
 					bindPattern(argument, span);

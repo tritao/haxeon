@@ -246,7 +246,7 @@ class TypingContext {
 				nullSafetyOffDepth += delta;
 			case Generated:
 				generatedDepth += delta;
-			case NullableOnly, Borrowed:
+			case NullableOnly, Borrowed, Tested:
 		}
 
 	/** How many `Generated` scopes (code the compiler wrote, `ScopeMetadata.Generated`) the expression being typed is in. */

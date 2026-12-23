@@ -3621,8 +3621,14 @@ class Parser {
 		// `is` is a word only here, after a value and before a type, so it stays usable as a name.
 		if (check(TokenKind.Identifier) && textOf(current()) == "is" && isNameToken(peekKind(1))) {
 			advance();
-			var name = parseQualifiedName(), type = NamedType(widthAlias(name) ?? name);
+			var type = parseTestedType();
 			return b.emitIsType(expression, type, b.exprSpanAt(expression).merge(spanOf(previous())));
+		}
+		if (startsSafeCast(0)) {
+			advance();
+			advance();
+			var type = parseTestedType();
+			return b.emitSafeCast(expression, type, b.exprSpanAt(expression).merge(spanOf(previous())));
 		}
 		// The `<` of `<<=` (and the `>` of `>>=`, `>>>=`) starts a compound assignment, not a comparison.
 		if ((check(TokenKind.Less) || check(TokenKind.LessEqual) || check(TokenKind.Greater)
@@ -3646,6 +3652,24 @@ class Parser {
 			}
 		}
 		return expression;
+	}
+
+	/**
+	 * Whether the token `offset` ahead, after a value, is the `as` of `value as? Type`: like `is` it is a word only there, with
+	 * its `?` written against it, so `as` stays usable as a name (`flag ? as : other`, `as ? a : b`).
+	 */
+	function startsSafeCast(offset:Int):Bool
+		return peekKind(offset) == TokenKind.Identifier && textOf(ahead(offset)) == "as"
+			&& peekKind(offset + 1) == TokenKind.Question && endOf(ahead(offset)) == startOf(ahead(offset + 1))
+			&& isNameToken(peekKind(offset + 2));
+
+	/** The type of `value is Type` and `value as? Type`: a name, whose type arguments no value keeps at run time. */
+	function parseTestedType():AstType {
+		var name = parseQualifiedName();
+		if (check(TokenKind.Less) && endOf(previous()) == startOf(current()) && isNameToken(peekKind(1)))
+			fail(current(),
+				'A type test cannot see the type arguments of "$name", which are erased at run time: write "$name" alone');
+		return NamedType(widthAlias(name) ?? name);
 	}
 
 	function parseShift():AstExprId {
@@ -3777,7 +3801,7 @@ class Parser {
 			case TokenKind.LeftParen:
 				spanOf(current()).end < startOf(ahead(1)) && parenthesesHoldSingleExpression(1);
 			case TokenKind.Identifier:
-				textOf(ahead(1)) != "is";
+				textOf(ahead(1)) != "is" && !startsSafeCast(1);
 			case TokenKind.This | TokenKind.New | TokenKind.Try | TokenKind.Switch | TokenKind.If
 				| TokenKind.BoolTrue | TokenKind.BoolFalse | TokenKind.Integer | TokenKind.Float
 				| TokenKind.StringLiteral | TokenKind.RegexLiteral | TokenKind.At | TokenKind.Not
@@ -5331,7 +5355,7 @@ class Parser {
 		if (isUnconditionalPostfixQuestionNext(next))
 			return true;
 		var ambiguous = next == TokenKind.Minus || next == TokenKind.LeftParen || next == TokenKind.LeftBracket
-			|| (next == TokenKind.Identifier && textOf(ahead(1)) == "is");
+			|| (next == TokenKind.Identifier && (textOf(ahead(1)) == "is" || startsSafeCast(1)));
 		if (!ambiguous)
 			return false;
 		var neededColons = countEnclosingTernaryAtSameDepth() + 1;
@@ -6037,6 +6061,7 @@ class Parser {
 				ThrowExpression(_, span), Propagate(_, span), Await(_, span), BreakExpression(span),
 				ContinueExpression(span),
 				SwitchExpression(_, _, _, span), Cast(_, _, span), CheckType(_, _, span), IsType(_, _, span),
+				SafeCast(_, _, span),
 				TextOf(_, span),
 				Capture(_, _, span), Extractor(_, _, span), Spread(_, span), NamedArgument(_, _, span),
 				DefaultArgument(span): span;

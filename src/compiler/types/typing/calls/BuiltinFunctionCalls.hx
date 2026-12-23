@@ -6,6 +6,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
+import compiler.syntax.Ast.AstType;
 import compiler.core.Source.SourceSpan;
 import compiler.ffi.NativeLayout;
 import compiler.syntax.Ast.AstExpression;
@@ -651,6 +652,54 @@ class BuiltinFunctionCalls {
 			exact ? Exact : Instance, span);
 
 	/**
+	 * `value as? Type`: `value`, evaluated once, as a `Type` when it is one at run time (`typeTypeTestId`), else null. A
+	 * number converts as a Dynamic read as that number does, so a whole number is a `Float` too.
+	 */
+	public function typeSafeCastId(valueExpression:AstExpression, written:AstType, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			target = safeCastTarget(written, span),
+			result = CompilerTypes.nullable(target),
+			typedId = calls.callArguments.typeExpressionValueId(valueExpression, scope),
+			type = b.exprTypeAt(typedId);
+		// A value that can be nothing else needs no test.
+		if (TypeRelations.equals(type, target) || TypeRelations.equals(type, result))
+			return bodyTyper.coerceId(typedId, result, "safe cast");
+		return testedCastId(testValueId(typedId), result, span,
+			testedId -> typeTestOfId(testedId, target, Instance, span),
+			testedId -> bodyTyper.coerceId(testedId, target, "safe cast"));
+	}
+
+	/** `value` as a `Type` where a type test has just held of it (`ScopeMetadata.Tested`). */
+	public function typeTestedCastId(valueExpression:AstExpression, written:AstType, span:SourceSpan,
+			scope:Scope):TypedExprId {
+		var target = safeCastTarget(written, span),
+			typedId = calls.callArguments.typeExpressionValueId(valueExpression, scope);
+		return bodyTyper.coerceId(TypeRelations.equals(bodyTyper.activeBuilder.exprTypeAt(typedId), target)
+			? typedId : testValueId(typedId), target, "tested value");
+	}
+
+	function safeCastTarget(written:AstType, span:SourceSpan):CompilerType
+		return switch written {
+			case NamedType(name): RuntimeTypes.of(session, name, span);
+			default: throw new InternalError("`as?` is parsed with a type name");
+		};
+
+	/** `value`, a Dynamic evaluated once, as `cast` makes it a `result` when `test` holds of it, else null. */
+	function testedCastId(valueId:TypedExprId, result:CompilerType, span:SourceSpan, test:TypedExprId->TypedExprId,
+			cast_:TypedExprId->TypedExprId):TypedExprId {
+		var b = bodyTyper.activeBuilder,
+			held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
+			stmtMark = b.markStmts();
+		b.pushStmt(b.emitVarId(held, valueId, span));
+		var heldValueId = b.emitLocal(held, TDynamic, span),
+			condId = test(heldValueId),
+			thenId = b.emitNullableWrapId(cast_(heldValueId), result, span),
+			elseId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), result, span);
+		return b.emitBlockSince(stmtMark, b.emitConditional(condId, thenId, elseId, result, span), result, span);
+	}
+
+	/**
 	 * `Std.isOfType(value, type)`, `Std.isExactType` and `Std.downcast`: `type` is an ordinary value, and a type value whose
 	 * type is known where it is written (`Std.isOfType(x, Child)`) tests as `x is Child` does, narrowing included.
 	 */
@@ -705,16 +754,9 @@ class BuiltinFunctionCalls {
 			return test(valueId, name == StdlibNames.STD_IS_EXACT_TYPE);
 		if (castType == null)
 			throw new InternalError("Std.downcast target has no cast type");
-		// `value` is evaluated once: test the held copy, then cast it or yield null.
-		var held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
-			stmtMark = b.markStmts();
-		b.pushStmt(b.emitVarId(held, valueId, span));
-		var heldValueId = b.emitLocal(held, TDynamic, span),
-			result = CompilerTypes.nullable(castType),
-			condId = test(heldValueId, false),
-			thenId = b.emitNullableWrapId(b.emitCastId(heldValueId, castType, span), result, span),
-			elseId = b.emitNullableWrapId(b.emitNullLiteral(TNull, span), result, span);
-		return b.emitBlockSince(stmtMark, b.emitConditional(condId, thenId, elseId, result, span), result, span);
+		var described = castType;
+		return testedCastId(valueId, CompilerTypes.nullable(described), span, testedId -> test(testedId, false),
+			testedId -> b.emitCastId(testedId, described, span));
 	}
 
 	/**
