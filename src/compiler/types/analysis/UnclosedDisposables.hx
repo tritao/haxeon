@@ -325,7 +325,7 @@ class UnclosedDisposables {
 				var isFluentSelf = body.exprKindAt(recvId) == KLocal
 					&& body.locals[body.exprArg0At(recvId)].text == "this"
 					&& compiler.types.TypeRelations.equals(body.types[body.exprTypeAt(recvId)],
-						body.types[body.exprTypeAt(id)]);
+					body.types[body.exprTypeAt(id)]);
 				!isFluentSelf;
 			default: false;
 		};

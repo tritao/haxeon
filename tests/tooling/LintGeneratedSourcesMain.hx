@@ -186,7 +186,7 @@ class LintGeneratedSourcesMain {
 
 			Sys.println("PASS: TypedLint materializes own and transitive [[generate]] sources and caches by fingerprint");
 		}
-		catch (error:Dynamic) {
+			catch (error:Dynamic) {
 			removeTree(base);
 			throw error;
 		}

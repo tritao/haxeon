@@ -7,8 +7,8 @@ import compiler.types.TypedAst.DiscardedResult;
 import compiler.types.TypedAst.LambdaTrailingValue;
 import compiler.types.TypedAst.MutexDeferRelease;
 import compiler.types.TypedAst.NonExceptionThrow;
-import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.TypedFunction;
+import compiler.types.TypedAst.TypedefMutation;
 import compiler.types.TypedAst.UnboundLocal;
 import compiler.types.TypedAst.UnclosedDisposable;
 

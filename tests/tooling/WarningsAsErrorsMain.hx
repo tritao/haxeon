@@ -8,13 +8,13 @@ import build.TargetLayout;
 import build.WorkspaceBuild;
 import build.WorkspaceManifest;
 import build.execution.ExecutionPlan;
+import cli.CliBuildOptions;
+import cli.CliHelp;
 import compiler.CompileOptions;
 import compiler.core.Diagnostic.CompileError;
 import compiler.driver.CompilerArguments;
 import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
-import cli.CliBuildOptions;
-import cli.CliHelp;
 import haxe.io.Path;
 import portable.io.FileTree;
 import project.CompilerInputs;
@@ -139,8 +139,9 @@ class WarningsAsErrorsMain {
 				"W1005 without --warnings-as-errors passes and prints warning: " + firstWarnings.join("\n"));
 
 			var errorWarnings:Array<String> = [];
-			var failedWith = checkFailure(() -> CompilerDriver.check(
-				CompilerArguments.parse(checkArgs(["--warnings-as-errors"])), null, warmSession, null,
+			var failedWith =
+				checkFailure(() -> CompilerDriver.check(CompilerArguments.parse(checkArgs(["--warnings-as-errors"])),
+				null, warmSession, null,
 				text -> errorWarnings.push(text)));
 			expect(failedWith != null && failedWith.diagnostics.length == 1
 				&& failedWith.diagnostics[0].code == "W1005"
@@ -185,8 +186,9 @@ class WarningsAsErrorsMain {
 			expect(coldMessages.join("\n").indexOf("W1005") >= 0,
 				"stored build first run warns W1005");
 
-			var storedFailure = checkFailure(() -> CompilerDriver.compileOnce(
-				CompilerArguments.parse(buildArgs(["--warnings-as-errors"])), _ -> {}, new CompilerSession(),
+			var storedFailure =
+				checkFailure(() -> CompilerDriver.compileOnce(CompilerArguments.parse(buildArgs(["--warnings-as-errors"])),
+				_ -> {}, new CompilerSession(),
 				_ -> {}));
 			expect(storedFailure != null && storedFailure.diagnostics.length == 1
 				&& storedFailure.diagnostics[0].code == "W1005"
@@ -228,8 +230,8 @@ class WarningsAsErrorsMain {
 			expect(spelled == "all=error:Main unused-private=off:Main",
 				'manifest warningsAsErrors precedes [warnings] entries: $spelled');
 
-			var strictPlan:ExecutionPlan = PlanLowerer.lower(
-				BuildPlanner.project(strictProject, BuildIntent.Build, env.target, NativeArtifactDemand.None),
+			var strictPlan:ExecutionPlan = PlanLowerer.lower(BuildPlanner.project(strictProject, BuildIntent.Build,
+				env.target, NativeArtifactDemand.None),
 				new LoweringContext(env, {
 					project: strictProject,
 					output: Path.join([strictProject.buildDirectory, "check", "main"]),

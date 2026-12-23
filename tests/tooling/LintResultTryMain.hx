@@ -1,9 +1,9 @@
 import cli.lint.LintCommand;
 import cli.lint.ResultTryLint;
 import compiler.Compiler;
+import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
-import compiler.formatter.FormatToken.FormatTokenTools;
 import haxe.Exception;
 import haxe.io.Path;
 import portable.io.FileTree;

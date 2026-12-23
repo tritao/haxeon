@@ -263,7 +263,9 @@ class MutexDeferReleases {
 				};
 			case KCaptured:
 				var name = body.strings[body.exprArg0At(id)];
-				{key: "cap:" + name, display: name, field: null};
+				{
+					key: "cap:" + name, display: name, field: null
+				};
 			case KStaticField:
 				var owner = body.strings[body.exprArg0At(id)];
 				var field = body.strings[body.exprArg1At(id)];

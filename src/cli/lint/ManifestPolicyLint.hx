@@ -103,7 +103,11 @@ class ManifestPolicyLint {
 		allowWarningsAsErrorsOptOut:Array<String>,
 		forbidScopeSourceRootsFalse:Bool,
 		allowScopeSourceRootsFalse:Array<String>
-	}, findings:Array<{path:String, line:Int, message:String}>):Void {
+	}, findings:Array<{
+		path:String,
+		line:Int,
+		message:String
+	}>):Void {
 		var content:String;
 		try {
 			content = File.getContent(manifest);

@@ -26,10 +26,12 @@ class NoUntypedLint {
 	public static function find(path:String, source:String, ?program:AstProgram,
 			?code:Array<FormatToken>):Array<NoUntyped> {
 		var walker = new NoUntypedLint();
-		var tokens:Null<Array<FormatToken>> = code != null ? code : (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null);
+		var tokens:Null<Array<FormatToken>> = code != null
+			? code : (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null);
 		if (tokens != null)
 			walker.scanUntypedTokens(tokens);
-		var ast:Null<AstProgram> = program != null ? program : UnwrapInTryLint.parseProgram(new SourceFile(path, source));
+		var ast:Null<AstProgram> = program != null
+			? program : UnwrapInTryLint.parseProgram(new SourceFile(path, source));
 		if (ast != null) {
 			walker.walkProgram(ast);
 		} else if (tokens != null) {

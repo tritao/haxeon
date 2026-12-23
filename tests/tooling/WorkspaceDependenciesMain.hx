@@ -57,7 +57,8 @@ class WorkspaceDependenciesMain {
 			'core_lib = { workspace = true }',
 			''
 		].join("\n"));
-		write(base, "ws/domain/mid_lib/src/Mid.hx", "class Mid { public static function v():Int return Core.v() + 1; }\n");
+		write(base, "ws/domain/mid_lib/src/Mid.hx",
+			"class Mid { public static function v():Int return Core.v() + 1; }\n");
 
 		var appManifestPath = Path.join([base, "ws/app/haxeon.toml"]);
 		var appContent = [
@@ -128,28 +129,35 @@ class WorkspaceDependenciesMain {
 
 		// Missing entry in workspace [dependencies] fails cleanly.
 		var missingPath = Path.join([base, "ws/missing/haxeon.toml"]);
-		var missingContent = 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "missing"\n[dependencies]\nno_such = { workspace = true }\n';
+		var missingContent =
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "missing"\n[dependencies]\nno_such = { workspace = true }\n';
 		write(base, "ws/missing/haxeon.toml", missingContent);
 		expectThrows("missing workspace dep", () -> PackageManifest.parse(missingPath, missingContent));
 
 		// Nested workspace without [dependencies] shadows outer workspace.
 		write(base, "ws/nested/inner.workspace.toml", 'version = 1\n[[projects]]\npath = "pkg/haxeon.toml"\n');
 		var nestedPath = Path.join([base, "ws/nested/pkg/haxeon.toml"]);
-		var nestedContent = 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n[dependencies]\ncore_lib = { workspace = true }\n';
+		var nestedContent =
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n[dependencies]\ncore_lib = { workspace = true }\n';
 		write(base, "ws/nested/pkg/haxeon.toml", nestedContent);
 		expectThrows("nested workspace shadow", () -> PackageManifest.parse(nestedPath, nestedContent));
 
 		// Manifest outside any workspace fails cleanly.
 		var outsidePath = Path.join([base, "outside/haxeon.toml"]);
-		var outsideContent = 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "outside"\n[dependencies]\ncore_lib = { workspace = true }\n';
+		var outsideContent =
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "outside"\n[dependencies]\ncore_lib = { workspace = true }\n';
 		write(base, "outside/haxeon.toml", outsideContent);
 		expectThrows("outside workspace", () -> PackageManifest.parse(outsidePath, outsideContent));
 
 		// workspace = false and combined sources fail cleanly.
-		var badFalse = 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = false }\n';
-		expectThrows("workspace = false", () -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badFalse));
-		var badCombo = 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = true, path = "../core/core_lib" }\n';
-		expectThrows("combined workspace + path", () -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badCombo));
+		var badFalse =
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = false }\n';
+		expectThrows("workspace = false",
+			() -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badFalse));
+		var badCombo =
+			'version = 1\nsourceRoots = ["src"]\n[package]\nname = "bad"\n[dependencies]\ncore_lib = { workspace = true, path = "../core/core_lib" }\n';
+		expectThrows("combined workspace + path",
+			() -> PackageManifest.parse(Path.join([base, "ws/bad/haxeon.toml"]), badCombo));
 
 		// Missing workspace dependency path fails on WorkspaceManifest.load.
 		write(base, "bad_ws/bad.workspace.toml", [
@@ -161,7 +169,10 @@ class WorkspaceDependenciesMain {
 			''
 		].join("\n"));
 		write(base, "bad_ws/pkg/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n');
-		expectThrows("missing workspace dep path", () -> WorkspaceManifest.load(Path.join([base, "bad_ws/bad.workspace.toml"])));
+		expectThrows("missing workspace dep path", () -> WorkspaceManifest.load(Path.join([
+			base,
+			"bad_ws/bad.workspace.toml"
+		])));
 
 		// workspace = true inside a workspace file itself is rejected.
 		write(base, "bad_ws2/bad.workspace.toml", [
@@ -173,7 +184,10 @@ class WorkspaceDependenciesMain {
 			''
 		].join("\n"));
 		write(base, "bad_ws2/pkg/haxeon.toml", 'version = 1\nsourceRoots = ["src"]\n[package]\nname = "pkg"\n');
-		expectThrows("workspace = true in workspace file", () -> WorkspaceManifest.load(Path.join([base, "bad_ws2/bad.workspace.toml"])));
+		expectThrows("workspace = true in workspace file", () -> WorkspaceManifest.load(Path.join([
+			base,
+			"bad_ws2/bad.workspace.toml"
+		])));
 
 		removeTree(base);
 		Sys.println("PASS: workspace [dependencies] inheritance works cleanly");

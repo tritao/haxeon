@@ -70,1326 +70,1327 @@ import std.process.OperatingSystem;
  * calls while building are inputs, compared by identity.
  */
 struct TextField implements Stateful<TextFieldState> implements Equatable {
-  /** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
-  public static final Kind = StyleType("text-field");
+	/** The style type of text fields, "text-field"; `TextInput` gives its root it too. */
+	public static final Kind = StyleType("text-field");
 
-  /** The ID style rules select it by, or null. */
-  public final styleId:Null<String>;
+	/** The ID style rules select it by, or null. */
+	public final styleId:Null<String>;
 
-  /** The theme's rules for text fields, over its tokens. */
-  public static final Rules:Array<StyleRule> = [
-    ThemeRules.rule(ThemeRules.select(Kind), [
-      StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
-      StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
-      StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
-      StyleValue.borderWidth(1.0)
-    ]),
-    ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
-    ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Focused), [
-      StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
-    ])
-  ];
+	/** The theme's rules for text fields, over its tokens. */
+	public static final Rules:Array<StyleRule> = [
+		ThemeRules.rule(ThemeRules.select(Kind), [
+			StyleValue.colorToken(StyleProperty.TextColor, \ThemeTokens.textPrimary),
+			StyleValue.colorToken(StyleProperty.Background, \ThemeTokens.surfaceSunken),
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.border),
+			StyleValue.borderWidth(1.0)
+		]),
+		ThemeRules.textColor(Kind, \ThemeTokens.textDisabled, null, StyleState.Disabled),
+		ThemeRules.rule(ThemeRules.select(Kind, null, StyleState.Focused), [
+			StyleValue.colorToken(StyleProperty.BorderColor, \ThemeTokens.focusRing)
+		])
+	];
 
-  /* A text color the field was given. */
-  static final LocalTextColorSource = StyleSource("local", "text-field", -1, "local");
+	/* A text color the field was given. */
+	static final LocalTextColorSource = StyleSource("local", "text-field", -1, "local");
 
-  /** Shared only by internal read-only selection paths. */
-  static final NoAdditionalSelections:Array<TextSelection> = [];
-  static final EmptyRangeRects:Array<TextRangeRect> = [];
+	/** Shared only by internal read-only selection paths. */
+	static final NoAdditionalSelections:Array<TextSelection> = [];
+	static final EmptyRangeRects:Array<TextRangeRect> = [];
 
-  /**
+	/**
 	 * Identifies the field among its siblings, so its selection and history survive rebuilds: required, and never
 	 * empty.
 	 */
 
-  /** The text; kept in sync with the document when the field edits one. */
-  public final value:String;
-  /** Paint-only whitespace visibility: off, selection, or all. */
-  public final renderWhitespace:String;
+	/** The text; kept in sync with the document when the field edits one. */
+	public final value:String;
+	/** Paint-only whitespace visibility: off, selection, or all. */
+	public final renderWhitespace:String;
 
-  /** The color whitespace is drawn in when `renderWhitespace` shows it; the theme's muted text color when null. */
-  public final whitespaceColor:Null<Color>;
+	/** The color whitespace is drawn in when `renderWhitespace` shows it; the theme's muted text color when null. */
+	public final whitespaceColor:Null<Color>;
 
-  /** The field's accessible name. */
-  public final label:Null<String>;
-  /** Muted visual hint shown only while the editor is empty. */
-  public final placeholder:Null<String>;
-  /** Show a trailing ellipsis while an overflowing single-line value is not being edited. */
-  public final ellipsizeWhenUnfocused:Bool;
+	/** The field's accessible name. */
+	public final label:Null<String>;
+	/** Muted visual hint shown only while the editor is empty. */
+	public final placeholder:Null<String>;
+	/** Show a trailing ellipsis while an overflowing single-line value is not being edited. */
+	public final ellipsizeWhenUnfocused:Bool;
 
-  /** Whether Enter inserts a line break rather than submitting. */
-  public final multiline:Bool;
-  /** What the on-screen keyboard's action key is (NativeKit text-input action: 0 default, 5 send); Enter reaches the field as a key either way. */
-  public final imeAction:Int;
+	/** Whether Enter inserts a line break rather than submitting. */
+	public final multiline:Bool;
+	/** What the on-screen keyboard's action key is (NativeKit text-input action: 0 default, 5 send); Enter reaches the field as a key either way. */
+	public final imeAction:Int;
 
-  /**
+	/**
 	 * The field's box: `defaultStyle(multiline)` when none is given. A given style replaces the default rather than refining it,
 	 * so what it leaves unset comes from the theme, whose classes (`search-input`, `property-input`) size and pad the field; to
 	 * change only some of the defaults, such as the width, start from `defaultStyle`.
 	 */
-  public final style:LayoutStyle;
+	public final style:LayoutStyle;
 
-  /** Its typography; the theme's body style when null. */
-  public final textStyle:Null<TextStyle>;
+	/** Its typography; the theme's body style when null. */
+	public final textStyle:Null<TextStyle>;
 
-  /** Its text color; the theme's when null. */
-  public final textColor:Null<Color>;
-  /** Tab stops in space advances; zero preserves the default layout behavior. */
-  public final tabWidth:Null<Int>;
-  /** Explicit wrapping policy; null retains the normal single/multiline defaults. */
-  public final wrap:Null<TextWrap>;
-  /** Use lexical identifier boundaries for code selection and word commands. */
-  public final codeWordBoundaries:Bool;
-  /** Show paragraph numbers in a fixed gutter for a multiline field. */
-  public final lineNumbers:Bool;
-  /** A document offset to reveal when it changes, independent of the caret and keyboard focus. */
-  public final revealOffset:Null<Int>;
-  /** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
-  public final paintRunProvider:Null<Builder<(Int, Int) -> Array<TextPaintRun>>>;
-  /** Backgrounds and underlines in absolute document codepoint coordinates. */
-  public final decorationProvider:Null<Builder<(Int, Int) -> Array<TextDecoration>>>;
-  /** Increment when state captured by presentation providers changes. */
-  public final presentationRevision:Int;
-  /**
+	/** Its text color; the theme's when null. */
+	public final textColor:Null<Color>;
+	/** Tab stops in space advances; zero preserves the default layout behavior. */
+	public final tabWidth:Null<Int>;
+	/** Explicit wrapping policy; null retains the normal single/multiline defaults. */
+	public final wrap:Null<TextWrap>;
+	/** Use lexical identifier boundaries for code selection and word commands. */
+	public final codeWordBoundaries:Bool;
+	/** Show paragraph numbers in a fixed gutter for a multiline field. */
+	public final lineNumbers:Bool;
+	/** A document offset to reveal when it changes, independent of the caret and keyboard focus. */
+	public final revealOffset:Null<Int>;
+	/** Sorted, disjoint absolute codepoint foreground ranges for a visible chunk. */
+	public final paintRunProvider:Null<Builder<(Int, Int) -> Array<TextPaintRun>>>;
+	/** Backgrounds and underlines in absolute document codepoint coordinates. */
+	public final decorationProvider:Null<Builder<(Int, Int) -> Array<TextDecoration>>>;
+	/** Increment when state captured by presentation providers changes. */
+	public final presentationRevision:Int;
+	/**
 	 * Optional controlled selection, read when the field builds (after shared-document synchronization) and after a
 	 * delegated edit; null from it imposes none. The field follows a change only through a rebuild, so a provider whose
 	 * selection changes on its own reads reactive state, which the field then depends on. Pair it with
 	 * `onSelectionChange` to learn the user's moves.
 	 */
-  public final selectionProvider:Null<Builder<Void->Null<TextSelection>>>;
-  /** Called with the selection after each user edit or caret move, once `onEdit` and `onChange` have run. */
-  public final onSelectionChange:Null<Handler<TextSelection->Void>>;
+	public final selectionProvider:Null<Builder<Void->Null<TextSelection>>>;
+	/** Called with the selection after each user edit or caret move, once `onEdit` and `onChange` have run. */
+	public final onSelectionChange:Null<Handler<TextSelection->Void>>;
 
-  /**
+	/**
 	 * Called when an edit or a caret move needs the caret scrolled into view, for a field inside a scroll view of its
 	 * own.
 	 */
-  public final onCaretRevealRequest:Null<Handler<Void->Void>>;
-  /** Additional owner-controlled selections; the primary stays in selectionProvider. */
-  public final additionalSelectionProvider:Null<Builder<Void->Array<TextSelection>>>;
-  /** Logical viewport height when an outer scroll container owns scrolling. */
-  public final pageHeightProvider:Null<Handler<Void->Float>>;
-  /** True when the application owns undo and redo, typically alongside `onEditIntent`; the field keeps no history. */
-  public final historyManagedExternally:Bool;
-  /** Optional external viewport scroll; delta uses application layout coordinates. */
-  public final onSelectionDragScroll:Null<Handler<Float->Bool>>;
+	public final onCaretRevealRequest:Null<Handler<Void->Void>>;
+	/** Additional owner-controlled selections; the primary stays in selectionProvider. */
+	public final additionalSelectionProvider:Null<Builder<Void->Array<TextSelection>>>;
+	/** Logical viewport height when an outer scroll container owns scrolling. */
+	public final pageHeightProvider:Null<Handler<Void->Float>>;
+	/** True when the application owns undo and redo, typically alongside `onEditIntent`; the field keeps no history. */
+	public final historyManagedExternally:Bool;
+	/** Optional external viewport scroll; delta uses application layout coordinates. */
+	public final onSelectionDragScroll:Null<Handler<Float->Bool>>;
 
-  /**
+	/**
 	 * Offered each edit before the field makes it; returning true takes it over, for a document owner that applies
 	 * edits itself. The field then re-reads `document` (or `value`) and `selectionProvider`; `onEdit` and `onChange`
 	 * are not called for an edit taken over.
 	 */
-  public final onEditIntent:Null<Handler<(TextEditIntent, TextEditorLayout) -> Bool>>;
-  /** Optional aggregate selected text for clipboard copy/cut. */
-  public final selectionTextProvider:Null<Handler<Void->Null<String>>>;
-  /** Optional pointer action at the text offset; true consumes normal selection handling. */
-  public final onTextPointerDown:Null<Handler<Int->UiEvent->Bool>>;
-  /** Hit-tested pointer movement, independent of selection dragging. */
-  public final onTextPointerMove:Null<Handler<Int->UiEvent->Void>>;
-  /** Typed selector classes used by composite fields such as ComboBox. */
-  public final classes:Array<StyleClass>;
+	public final onEditIntent:Null<Handler<(TextEditIntent, TextEditorLayout) -> Bool>>;
+	/** Optional aggregate selected text for clipboard copy/cut. */
+	public final selectionTextProvider:Null<Handler<Void->Null<String>>>;
+	/** Optional pointer action at the text offset; true consumes normal selection handling. */
+	public final onTextPointerDown:Null<Handler<Int->UiEvent->Bool>>;
+	/** Hit-tested pointer movement, independent of selection dragging. */
+	public final onTextPointerMove:Null<Handler<Int->UiEvent->Void>>;
+	/** Typed selector classes used by composite fields such as ComboBox. */
+	public final classes:Array<StyleClass>;
 
-  /** Whether the field accepts input and focus. */
-  public final enabled:Bool;
-  /** Selectable and copyable but not editable; multiline fields also scroll with the wheel. */
-  public final readOnly:Bool;
-  /** With readOnly, keeps the newest text in view until the user scrolls away from the end. */
-  public final followTail:Bool;
+	/** Whether the field accepts input and focus. */
+	public final enabled:Bool;
+	/** Selectable and copyable but not editable; multiline fields also scroll with the wheel. */
+	public final readOnly:Bool;
+	/** With readOnly, keeps the newest text in view until the user scrolls away from the end. */
+	public final followTail:Bool;
 
-  /**
+	/**
 	 * Called with the whole text after each edit the field makes. With a `document`, prefer `onEdit`: setting this as
 	 * well makes the field rebuild the full text after every edit.
 	 */
-  public final onChange:Null<Handler<String->Void>>;
-  /** Called with each edit the field applies to `document`, before `onChange`; requires a `document`. */
-  public final onEdit:Null<Handler<TextEditTransaction->Void>>;
-  /** The EditorKit document edited in place of `value`, which other editors may share. */
-  public final document:Null<Shared<TextDocument>>;
+	public final onChange:Null<Handler<String->Void>>;
+	/** Called with each edit the field applies to `document`, before `onChange`; requires a `document`. */
+	public final onEdit:Null<Handler<TextEditTransaction->Void>>;
+	/** The EditorKit document edited in place of `value`, which other editors may share. */
+	public final document:Null<Shared<TextDocument>>;
 
-  /** Called with the text when the user presses Enter in a single-line field. */
-  public final onSubmit:Null<Handler<String->Void>>;
+	/** Called with the text when the user presses Enter in a single-line field. */
+	public final onSubmit:Null<Handler<String->Void>>;
 
-  /** Called each frame with the editor's state, for an input method debugging panel. */
-  public final onDiagnostics:Null<Handler<TextEditorDiagnostics->Void>>;
-  /**
+	/** Called each frame with the editor's state, for an input method debugging panel. */
+	public final onDiagnostics:Null<Handler<TextEditorDiagnostics->Void>>;
+	/**
 	 * Called after each layout with the caret's bounds in logical screen coordinates, or null when it is clipped out.
 	 * Unlike `onCaretRevealRequest`, it reports where the caret is, not that it should be scrolled to.
 	 */
-  public final onCaretRect:Null<Handler<Null<Rect>->Void>>;
-  /** Called after each layout with the text's geometry, borrowed for this call only, for aligned companion views. */
-  public final onLayoutResolved:Null<Handler<TextEditorLayout->ResolvedLayoutItem->Void>>;
-  /** Semantic role override used by composite editable controls. */
-  public final semanticRole:AccessibilityRole;
-  /** Semantic action capabilities override used by composite editable controls. */
-  public final semanticActions:AccessibilityAction;
-  /** Semantic states a composite editable control adds, such as a combo box's popup. */
-  public final semanticStates:AccessibilityState;
-  /** Views the field builds over its content with its style as their parent, such as a combo box's frame. */
-  public final overlays:Array<Child>;
+	public final onCaretRect:Null<Handler<Null<Rect>->Void>>;
+	/** Called after each layout with the text's geometry, borrowed for this call only, for aligned companion views. */
+	public final onLayoutResolved:Null<Handler<TextEditorLayout->ResolvedLayoutItem->Void>>;
+	/** Semantic role override used by composite editable controls. */
+	public final semanticRole:AccessibilityRole;
+	/** Semantic action capabilities override used by composite editable controls. */
+	public final semanticActions:AccessibilityAction;
+	/** Semantic states a composite editable control adds, such as a combo box's popup. */
+	public final semanticStates:AccessibilityState;
+	/** Views the field builds over its content with its style as their parent, such as a combo box's frame. */
+	public final overlays:Array<Child>;
 
-  /**
+	/**
 	 * A view laid out before the text, inside the field's border and padding, such as a search icon. It is part of the
 	 * field, and a press on it edits as a press on the text would, unless it is a `FieldControl`.
 	 */
-  public final leading:Null<Child>;
+	public final leading:Null<Child>;
 
-  /** A view laid out after the text, as `leading` is before it, such as a combo box's toggle. */
-  public final trailing:Null<Child>;
+	/** A view laid out after the text, as `leading` is before it, such as a combo box's toggle. */
+	public final trailing:Null<Child>;
 
-  /**
+	/**
 	 * A field editing `value`, or `document` when given, which several editors may share; `onEdit` then receives each
 	 * transaction. Throws when `key` is empty, or with `onEdit` and no document. Every input is given here, the later ones
 	 * by name (`new TextField(placeholder: "Name", onSubmit: submit)`); none changes after.
 	 */
-  public function new(value:String = "",
-      ?onChange:String->Void,
-      ?style:LayoutStyle,
-      ?label:String,
-      ?textStyle:TextStyle,
-      ?textColor:Color,
-      multiline:Bool = false,
-      ?document:TextDocument,
-      ?onEdit:TextEditTransaction->Void,
-      ?placeholder:String,
-      enabled:Bool = true,
-      readOnly:Bool = false,
-      followTail:Bool = false,
-      ?classes:Array<StyleClass>,
-      ellipsizeWhenUnfocused:Bool = false,
-      imeAction:Int = 0,
-      renderWhitespace:String = "off",
-      ?whitespaceColor:Color,
-      ?tabWidth:Int,
-      ?wrap:TextWrap,
-      codeWordBoundaries:Bool = false,
-      historyManagedExternally:Bool = false,
-      presentationRevision:Int = 0,
-      semanticRole:AccessibilityRole = AccessibilityRole.TextField,
-      ?semanticActions:AccessibilityAction,
-      ?semanticStates:AccessibilityState,
-      ?overlays:Array<View>,
-      ?onSubmit:String->Void,
-      ?onSelectionChange:TextSelection->Void,
-      ?onCaretRect:Null<Rect>->Void,
-      ?onLayoutResolved:TextEditorLayout->ResolvedLayoutItem->Void,
-      ?onDiagnostics:TextEditorDiagnostics->Void,
-      ?onCaretRevealRequest:Void->Void,
-      ?onSelectionDragScroll:Float->Bool,
-      ?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool,
-      ?onTextPointerDown:Int->UiEvent->Bool,
-      ?onTextPointerMove:Int->UiEvent->Void,
-      ?selectionProvider:Void->Null<TextSelection>,
-      ?additionalSelectionProvider:Void->Array<TextSelection>,
-      ?selectionTextProvider:Void->Null<String>,
-      ?paintRunProvider:(Int, Int) -> Array<TextPaintRun>,
-      ?decorationProvider:(Int, Int) -> Array<TextDecoration>,
-      ?pageHeightProvider:Void->Float,
-      ?leading:View,
-      ?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int) {
-    this.styleId = styleId;
-    if (onEdit != null
-      && document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
-    this.value = value == null ? "" : value;
-    this.onChange = onChange == null ? null : Handler(onChange);
-    this.style = style ?? defaultStyle(multiline);
-    this.label = label;
-    this.textStyle = textStyle;
-    this.textColor = textColor;
-    this.multiline = multiline;
-    this.document = document == null ? null : Shared(document);
-    this.onEdit = onEdit == null ? null : Handler(onEdit);
-    this.placeholder = placeholder;
-    this.enabled = enabled;
-    this.readOnly = readOnly;
-    this.followTail = followTail;
-    this.classes = classes == null ? [] : classes.copy();
-    this.ellipsizeWhenUnfocused = ellipsizeWhenUnfocused;
-    this.imeAction = imeAction;
-    this.renderWhitespace = renderWhitespace;
-    this.whitespaceColor = whitespaceColor;
-    this.tabWidth = tabWidth;
-    this.wrap = wrap;
-    this.codeWordBoundaries = codeWordBoundaries;
-    this.lineNumbers = lineNumbers;
-    this.revealOffset = revealOffset;
-    this.historyManagedExternally = historyManagedExternally;
-    this.presentationRevision = presentationRevision;
-    this.semanticRole = semanticRole;
-    this.semanticActions = semanticActions == null
-      ? AccessibilityAction.SetValue | AccessibilityAction.SetSelection : semanticActions;
-    this.semanticStates = semanticStates == null ? AccessibilityState.empty() : semanticStates;
-    this.overlays = overlays == null ? [] : [for (overlay in overlays) Child(overlay)];
-    this.leading = leading == null ? null : Child(leading);
-    this.trailing = trailing == null ? null : Child(trailing);
-    this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
-    this.onSelectionChange = onSelectionChange == null ? null : Handler(onSelectionChange);
-    this.onCaretRect = onCaretRect == null ? null : Handler(onCaretRect);
-    this.onLayoutResolved = onLayoutResolved == null ? null : Handler(onLayoutResolved);
-    this.onDiagnostics = onDiagnostics == null ? null : Handler(onDiagnostics);
-    this.onCaretRevealRequest = onCaretRevealRequest == null ? null : Handler(onCaretRevealRequest);
-    this.onSelectionDragScroll = onSelectionDragScroll == null ? null : Handler(onSelectionDragScroll);
-    this.onEditIntent = onEditIntent == null ? null : Handler(onEditIntent);
-    this.onTextPointerDown = onTextPointerDown == null ? null : Handler(onTextPointerDown);
-    this.onTextPointerMove = onTextPointerMove == null ? null : Handler(onTextPointerMove);
-    this.selectionProvider = selectionProvider == null ? null : Builder(selectionProvider);
-    this.additionalSelectionProvider = additionalSelectionProvider == null
-      ? null : Builder(additionalSelectionProvider);
-    this.selectionTextProvider = selectionTextProvider == null ? null : Handler(selectionTextProvider);
-    this.paintRunProvider = paintRunProvider == null ? null : Builder(paintRunProvider);
-    this.decorationProvider = decorationProvider == null ? null : Builder(decorationProvider);
-    this.pageHeightProvider = pageHeightProvider == null ? null : Handler(pageHeightProvider);
-  }
+	public function new(value:String = "",
+			?onChange:String->Void,
+			?style:LayoutStyle,
+			?label:String,
+			?textStyle:TextStyle,
+			?textColor:Color,
+			multiline:Bool = false,
+			?document:TextDocument,
+			?onEdit:TextEditTransaction->Void,
+			?placeholder:String,
+			enabled:Bool = true,
+			readOnly:Bool = false,
+			followTail:Bool = false,
+			?classes:Array<StyleClass>,
+			ellipsizeWhenUnfocused:Bool = false,
+			imeAction:Int = 0,
+			renderWhitespace:String = "off",
+			?whitespaceColor:Color,
+			?tabWidth:Int,
+			?wrap:TextWrap,
+			codeWordBoundaries:Bool = false,
+			historyManagedExternally:Bool = false,
+			presentationRevision:Int = 0,
+			semanticRole:AccessibilityRole = AccessibilityRole.TextField,
+			?semanticActions:AccessibilityAction,
+			?semanticStates:AccessibilityState,
+			?overlays:Array<View>,
+			?onSubmit:String->Void,
+			?onSelectionChange:TextSelection->Void,
+			?onCaretRect:Null<Rect>->Void,
+			?onLayoutResolved:TextEditorLayout->ResolvedLayoutItem->Void,
+			?onDiagnostics:TextEditorDiagnostics->Void,
+			?onCaretRevealRequest:Void->Void,
+			?onSelectionDragScroll:Float->Bool,
+			?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool,
+			?onTextPointerDown:Int->UiEvent->Bool,
+			?onTextPointerMove:Int->UiEvent->Void,
+			?selectionProvider:Void->Null<TextSelection>,
+			?additionalSelectionProvider:Void->Array<TextSelection>,
+			?selectionTextProvider:Void->Null<String>,
+			?paintRunProvider:(Int, Int) -> Array<TextPaintRun>,
+			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
+			?pageHeightProvider:Void->Float,
+			?leading:View,
+			?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int) {
+		this.styleId = styleId;
+		if (onEdit != null
+			&& document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
+		this.value = value == null ? "" : value;
+		this.onChange = onChange == null ? null : Handler(onChange);
+		this.style = style ?? defaultStyle(multiline);
+		this.label = label;
+		this.textStyle = textStyle;
+		this.textColor = textColor;
+		this.multiline = multiline;
+		this.document = document == null ? null : Shared(document);
+		this.onEdit = onEdit == null ? null : Handler(onEdit);
+		this.placeholder = placeholder;
+		this.enabled = enabled;
+		this.readOnly = readOnly;
+		this.followTail = followTail;
+		this.classes = classes == null ? [] : classes.copy();
+		this.ellipsizeWhenUnfocused = ellipsizeWhenUnfocused;
+		this.imeAction = imeAction;
+		this.renderWhitespace = renderWhitespace;
+		this.whitespaceColor = whitespaceColor;
+		this.tabWidth = tabWidth;
+		this.wrap = wrap;
+		this.codeWordBoundaries = codeWordBoundaries;
+		this.lineNumbers = lineNumbers;
+		this.revealOffset = revealOffset;
+		this.historyManagedExternally = historyManagedExternally;
+		this.presentationRevision = presentationRevision;
+		this.semanticRole = semanticRole;
+		this.semanticActions = semanticActions == null
+			? AccessibilityAction.SetValue | AccessibilityAction.SetSelection : semanticActions;
+		this.semanticStates = semanticStates == null ? AccessibilityState.empty() : semanticStates;
+		this.overlays = overlays == null ? [] : [for (overlay in overlays) Child(overlay)];
+		this.leading = leading == null ? null : Child(leading);
+		this.trailing = trailing == null ? null : Child(trailing);
+		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
+		this.onSelectionChange = onSelectionChange == null ? null : Handler(onSelectionChange);
+		this.onCaretRect = onCaretRect == null ? null : Handler(onCaretRect);
+		this.onLayoutResolved = onLayoutResolved == null ? null : Handler(onLayoutResolved);
+		this.onDiagnostics = onDiagnostics == null ? null : Handler(onDiagnostics);
+		this.onCaretRevealRequest = onCaretRevealRequest == null ? null : Handler(onCaretRevealRequest);
+		this.onSelectionDragScroll = onSelectionDragScroll == null ? null : Handler(onSelectionDragScroll);
+		this.onEditIntent = onEditIntent == null ? null : Handler(onEditIntent);
+		this.onTextPointerDown = onTextPointerDown == null ? null : Handler(onTextPointerDown);
+		this.onTextPointerMove = onTextPointerMove == null ? null : Handler(onTextPointerMove);
+		this.selectionProvider = selectionProvider == null ? null : Builder(selectionProvider);
+		this.additionalSelectionProvider = additionalSelectionProvider == null
+			? null : Builder(additionalSelectionProvider);
+		this.selectionTextProvider = selectionTextProvider == null ? null : Handler(selectionTextProvider);
+		this.paintRunProvider = paintRunProvider == null ? null : Builder(paintRunProvider);
+		this.decorationProvider = decorationProvider == null ? null : Builder(decorationProvider);
+		this.pageHeightProvider = pageHeightProvider == null ? null : Handler(pageHeightProvider);
+	}
 
-  public function kind():StyleType
-    return Kind;
+	public function kind():StyleType
+		return Kind;
 
-  public function createState(context:BuildContext):TextFieldState
-    return TextFieldState();
+	public function createState(context:BuildContext):TextFieldState
+		return TextFieldState();
 
-  public function body(context:BuildContext, state:TextFieldState):ViewRoot
-    return buildField(context, context.rootId("field"), state);
+	public function body(context:BuildContext, state:TextFieldState):ViewRoot
+		return buildField(context, context.rootId("field"), state);
 
-  function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
-    var document = this.document?.value;
-    var selectionProvider = this.selectionProvider?.call;
-    var additionalSelectionProvider = this.additionalSelectionProvider?.call;
-    var paintRunProvider = this.paintRunProvider?.call, decorationProvider = this.decorationProvider?.call;
-    var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
-    var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
-    var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
-    // Typography is immutable; replace the complete paragraph value for this field.
-    var paragraph = inherited.paragraphStyle();
-    if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
-    paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
-    var fonts = context.fonts;
-    if (fonts == null
-      || fonts.isDisposed()) throw Exception("Text fields require fonts on their build context");
-    var editor = state.editorFor(fonts, value, resolvedTextStyle, paragraph, document);
-    // The editor is a mutable resource: the body depends on its version, which every change below bumps.
-    editor.version.value;
-    var refresh = () -> editor.changed();
-    editor.layout.codeWordBoundaries = codeWordBoundaries;
-    editor.configureTail(followTail && readOnly);
-    if ((!enabled || readOnly) && context.textInput.isOwner(id))
-      context.textInput.deactivate(id);
-    else if (!readOnly && enabled && editor.focused && !context.textInput.isOwner(id))
-      context.textInput.activate(id);
-    // A caller's value is adopted when it gives a new description; the body running again for its own state keeps
-    // what the user typed.
-    var documentChanged = document != null ? editor.syncDocument(document,
-      true) : editor.adoptExternal(value, true);
-    if (documentChanged) {
-      editor.resetCaretBlink(PlatformClock.now());
-      if (editor.tailFollowing) editor.scrollToEnd();
-    }
-    var imposed = selectionProvider == null ? null : selectionProvider();
-    if (imposed != null) editor.setAnchoredSelection(imposed, true);
-    var additionalSelections = additionalSelectionProvider
-      == null ? NoAdditionalSelections : additionalSelectionProvider();
-    var hasAdditionalCaret = false;
-    for (selection in additionalSelections) {
-      if (selection.anchor == selection.focus) hasAdditionalCaret = true;
-      if (selection.anchor > editor.documentLength()
-        || selection.focus > editor.documentLength())
-        throw Exception("Additional selection is outside the document");
-    }
-    editor.updateStyle(resolvedTextStyle, paragraph);
-    editor.configurePresentation(paintRunProvider, decorationProvider, presentationRevision);
+	function buildField(context:BuildContext, id:haxeon.ui.core.NodeId, state:TextFieldState):RenderNode {
+		var document = this.document?.value;
+		var selectionProvider = this.selectionProvider?.call;
+		var additionalSelectionProvider = this.additionalSelectionProvider?.call;
+		var paintRunProvider = this.paintRunProvider?.call, decorationProvider = this.decorationProvider?.call;
+		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
+		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
+		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
+		// Typography is immutable; replace the complete paragraph value for this field.
+		var paragraph = inherited.paragraphStyle();
+		if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
+		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
+		var fonts = context.fonts;
+		if (fonts == null
+			|| fonts.isDisposed()) throw Exception("Text fields require fonts on their build context");
+		var editor = state.editorFor(fonts, value, resolvedTextStyle, paragraph, document);
+		// The editor is a mutable resource: the body depends on its version, which every change below bumps.
+		editor.version.value;
+		var refresh = () -> editor.changed();
+		editor.layout.codeWordBoundaries = codeWordBoundaries;
+		editor.configureTail(followTail && readOnly);
+		if ((!enabled || readOnly) && context.textInput.isOwner(id))
+			context.textInput.deactivate(id);
+		else if (!readOnly && enabled && editor.focused && !context.textInput.isOwner(id))
+			context.textInput.activate(id);
+		// A caller's value is adopted when it gives a new description; the body running again for its own state keeps
+		// what the user typed.
+		var documentChanged = document != null ? editor.syncDocument(document,
+			true) : editor.adoptExternal(value, true);
+		if (documentChanged) {
+			editor.resetCaretBlink(PlatformClock.now());
+			if (editor.tailFollowing) editor.scrollToEnd();
+		}
+		var imposed = selectionProvider == null ? null : selectionProvider();
+		if (imposed != null) editor.setAnchoredSelection(imposed, true);
+		var additionalSelections = additionalSelectionProvider
+			== null ? NoAdditionalSelections : additionalSelectionProvider();
+		var hasAdditionalCaret = false;
+		for (selection in additionalSelections) {
+			if (selection.anchor == selection.focus) hasAdditionalCaret = true;
+			if (selection.anchor > editor.documentLength()
+				|| selection.focus > editor.documentLength())
+				throw Exception("Additional selection is outside the document");
+		}
+		editor.updateStyle(resolvedTextStyle, paragraph);
+		editor.configurePresentation(paintRunProvider, decorationProvider, presentationRevision);
 
-    var authored = enabled ? StyleState.empty() : StyleState.Disabled;
-    var identity = StyleIdentity(Kind, styleId, classes);
-    var resolvedLocal = style;
-    // Accessories sit in a row with the text, centred across it; single-line fields without accessories
-    // centre their text vertically. Put these in the local style before resolveStyled so in-place
-    // focus/hover restyles keep them instead of resetting to the framework defaults.
-    if (leading != null || trailing != null || lineNumbers && multiline) {
-      resolvedLocal.direction = LayoutDirection.LeftToRight;
-      resolvedLocal.childAlignY = LayoutAlignmentY.Center;
-      resolvedLocal.childGap = lineNumbers && multiline ? 0.0 : context.pixels(context.theme.tokens.spacingMedium);
-    } else if (!multiline) {
-      resolvedLocal.childDistribution = LayoutDistribution.Center;
-    }
-    var computed = context.resolveStyled(id, identity, resolvedLocal, authored, null);
-    if (textColor != null) {
-      var edited = computed.edit();
-      edited.setColor(StyleProperty.TextColor, textColor, LocalTextColorSource);
-      computed = edited.build();
-    }
-    var nodeStyle = computed.toNodeStyle();
-    var node = context.createResolvedNode(id, LayoutVisualKind.Box, nodeStyle);
-    context.applyStyled(node, identity, computed, authored);
-    node.focusable = enabled;
-    node.enabled = enabled;
-    var states = semanticStates;
-    if (readOnly) states |= AccessibilityState.ReadOnly;
-    if (!enabled) states |= AccessibilityState.Disabled;
-    if (editor.focused) states |= AccessibilityState.Focused;
-    if (multiline) states |= AccessibilityState.Multiline;
-    // Every edit, focus change and selection runs the body again (editor.version), which describes them anew.
-    node.semantics = editor.describeText(semanticRole, label ?? "", states,
-      readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions);
-    node.liveSemantics = editor.liveSemantics();
+		var authored = enabled ? StyleState.empty() : StyleState.Disabled;
+		var identity = StyleIdentity(Kind, styleId, classes);
+		var resolvedLocal = style;
+		// Accessories sit in a row with the text, centred across it; single-line fields without accessories
+		// centre their text vertically. Put these in the local style before resolveStyled so in-place
+		// focus/hover restyles keep them instead of resetting to the framework defaults.
+		if (leading != null || trailing != null || lineNumbers && multiline) {
+			resolvedLocal.direction = LayoutDirection.LeftToRight;
+			resolvedLocal.childAlignY = LayoutAlignmentY.Center;
+			resolvedLocal.childGap = lineNumbers
+				&& multiline ? 0.0 : context.pixels(context.theme.tokens.spacingMedium);
+		} else if (!multiline) {
+			resolvedLocal.childDistribution = LayoutDistribution.Center;
+		}
+		var computed = context.resolveStyled(id, identity, resolvedLocal, authored, null);
+		if (textColor != null) {
+			var edited = computed.edit();
+			edited.setColor(StyleProperty.TextColor, textColor, LocalTextColorSource);
+			computed = edited.build();
+		}
+		var nodeStyle = computed.toNodeStyle();
+		var node = context.createResolvedNode(id, LayoutVisualKind.Box, nodeStyle);
+		context.applyStyled(node, identity, computed, authored);
+		node.focusable = enabled;
+		node.enabled = enabled;
+		var states = semanticStates;
+		if (readOnly) states |= AccessibilityState.ReadOnly;
+		if (!enabled) states |= AccessibilityState.Disabled;
+		if (editor.focused) states |= AccessibilityState.Focused;
+		if (multiline) states |= AccessibilityState.Multiline;
+		// Every edit, focus change and selection runs the body again (editor.version), which describes them anew.
+		node.semantics = editor.describeText(semanticRole, label ?? "", states,
+			readOnly ? semanticActions.remove(AccessibilityAction.SetValue) : semanticActions);
+		node.liveSemantics = editor.liveSemantics();
 
-    var textNodeStyle = LayoutStyle {
-      width = LayoutAxis.grow(),
-      height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
-      zIndex = 1
-    };
-    var editorContentStyle = LayoutStyle {
-      width = LayoutAxis.grow(),
-      height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
-      clipHorizontal = true,
-      clipVertical = multiline
-    };
-    var editorContent = context.createNode(context.rootId("editor-content"), LayoutVisualKind.Box,
-      editorContentStyle);
-    if (decorationProvider != null) {
-      var backgroundStyle = LayoutStyle {
-        width = LayoutAxis.grow(),
-        height = LayoutAxis.grow(),
-        positioning = LayoutPositioning.Absolute,
-        zIndex = 0
-      };
-      var backgroundNode = context.createNode(context.rootId("editor-background"),
-        LayoutVisualKind.Custom,
-        backgroundStyle);
-      backgroundNode.hitTestSelf = false;
-      backgroundNode.onPaint((canvas, geometry) -> {
-        if (!editor.isDisposed()) {
-          var visible = geometry.visibleLocalBounds();
-          canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
-          editor.layout.paintDecorations(canvas,
-            true,
-            editor.scrollOffsetY + visible.y,
-            editor.scrollOffsetY + visible.y + visible.height,
-            editor.scrollOffsetX + visible.x,
-            editor.scrollOffsetX + visible.x + visible.width);
-        }
-      });
-      editorContent.add(backgroundNode);
-    }
-    // Unfocused, unselected fields need only their text node. State changes
-    // invalidate the frame before selection or caret decoration is painted.
-    var showEllipsis = ellipsizeWhenUnfocused && !multiline
-      && !editor.focused && editor.documentLength() > 0 && paintRunProvider == null
-      && decorationProvider == null;
-    if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
-      var selectionStyle = LayoutStyle {
-        width = LayoutAxis.grow(),
-        height = LayoutAxis.grow(),
-        positioning = LayoutPositioning.Absolute,
-        zIndex = 0
-      };
-      var selectionNode = context.createNode(context.rootId("editor-selection"),
-        LayoutVisualKind.Custom,
-        selectionStyle);
-      selectionNode.hitTestSelf = false;
-      selectionNode.onPaint((canvas, geometry) -> {
-        if (!editor.isDisposed()) {
-          var visible = geometry.visibleLocalBounds();
-          paintSelection(canvas,
-            editor,
-            context.textInput.isOwner(id),
-            context.theme,
-            additionalSelections,
-            editor.scrollOffsetY + visible.y,
-            editor.scrollOffsetY + visible.y + visible.height);
-        }
-      });
-      editorContent.add(selectionNode);
-    }
-    if (renderWhitespace != "off") {
-      // The painter retains the value independently of the rebuilt node.
-      var fieldBackground = node.style.background;
-      var whitespaceStyle = LayoutStyle {
-        width = LayoutAxis.grow(),
-        height = LayoutAxis.grow(),
-        positioning = LayoutPositioning.Absolute,
-        zIndex = 3
-      };
-      var whitespaceNode = context.createNode(context.rootId("editor-whitespace"),
-        LayoutVisualKind.Custom,
-        whitespaceStyle);
-      whitespaceNode.hitTestSelf = false;
-      whitespaceNode.onPaint((canvas, geometry) -> {
-        if (editor.isDisposed()) return;
-        var visible = geometry.visibleLocalBounds();
-        var selections = additionalSelections.copy();
-        selections.push(TextSelection(editor.selectionAnchor, editor.selectionFocus));
-        var normal = whitespaceColor == null ? context.theme.tokens.textSecondary : whitespaceColor;
-        var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
-        var selectionFill = context.textInput.isOwner(id)
-          ? context.theme.textSelection : context.theme.textSelectionInactive;
-        var background = selectionFill.compositeOver(editorBackground);
-        var selected = haxeon.ui.theme.Theme.contrastingDecoration(normal, background);
-        normal = haxeon.ui.theme.Theme.contrastingDecoration(normal, editorBackground);
-        canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
-        editor.layout.paintWhitespace(canvas,
-          renderWhitespace,
-          selections,
-          normal,
-          selected,
-          editor.scrollOffsetY + visible.y,
-          editor.scrollOffsetY + visible.y + visible.height,
-          editor.scrollOffsetX + visible.x,
-          editor.scrollOffsetX + visible.x + visible.width);
-      });
-      editorContent.add(whitespaceNode);
-    }
-    var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
-    // Single-line fields use the text node so their full value and theme
-    // foreground update together as the editor content changes.
-    var useTextNode = showsPlaceholder || (!multiline && paintRunProvider == null && decorationProvider == null);
-    // Absolute nodes paint in their own layers, after flow content: custom glyph content stays above decoration and
-    // selection layers, while a separate measurement-only node supplies their shared intrinsic size.
-    if (!showsPlaceholder && !useTextNode)
-      textNodeStyle.positioning = LayoutPositioning.Absolute;
-    var textNode = context.createNode(context.rootId("text"),
-      useTextNode ? LayoutVisualKind.Text : LayoutVisualKind.Custom,
-      textNodeStyle);
-    if (showsPlaceholder && placeholder != null) textNode.text = placeholder;
-    else if (useTextNode) textNode.text = editor.layoutText();
-    else
-      textNode.intrinsicContent = editor.renderContent;
-    // The text node owns this style; it can also serve as the working copy for computed font overrides.
-    var textNodeTextStyle = editor.textStyle;
-    var fontSource = computed.source(StyleProperty.FontSize);
-    var letterSource = computed.source(StyleProperty.LetterSpacing);
-    if (textStyle == null && fontSource != null && fontSource.layer
-      != "framework") textNodeTextStyle =
-      textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-    if (textStyle == null && letterSource != null && letterSource.layer != "framework") textNodeTextStyle =
-      textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
-    var colorSource = computed.source(StyleProperty.TextColor);
-    var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
-      && colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
-    if (showEllipsis) textNode = MiddleEllipsisText(editor.text,
-      false,
-      TextStyleOverride(textNodeTextStyle.font,
-      Length.px(textNodeTextStyle.fontSize),
-      Length.px(textNodeTextStyle.letterSpacing),
-      textNodeTextStyle.fontWeight,
-      textNodeTextStyle.fontStyle,
-      TextWrap.None,
-      null,
-      null,
-      null,
-      textNodeColor)).makeNode(context);
-    textNode.applyTextComponents(textNodeTextStyle, editor.paragraphStyle, textNodeColor);
-    if (!showsPlaceholder) {
-      editor.updateStyle(textNodeTextStyle, editor.paragraphStyle);
-      editor.setRenderColor(textNodeColor);
-    }
-    editorContent.add(textNode);
-    if (!useTextNode) {
-      var measureStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
-      var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
-        measureStyle);
-      measureNode.hitTestSelf = false;
-      measureNode.intrinsicContent = editor.renderMeasurement;
-      editorContent.add(measureNode);
-    }
-    if (editor.focused) {
-      var paintStyle = LayoutStyle {
-        width = LayoutAxis.grow(),
-        height = LayoutAxis.grow(),
-        positioning = LayoutPositioning.Absolute,
-        zIndex = 2
-      };
-      var paintNode = context.createNode(context.rootId("editor-paint"), LayoutVisualKind.Custom, paintStyle);
-      paintNode.hitTestSelf = false;
-      paintNode.onPaint((canvas, _) -> {
-        if (!editor.isDisposed()) {
-          // Read so the caret paints again as it blinks.
-          context.textInput.caretBlink.value;
-          var now = PlatformClock.now();
-          var active = context.textInput.isOwner(id);
-          if (active && (editor.selectionStart == editor.selectionEnd
-            || hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
-          paintEditorDecorations(canvas, editor, active, context.theme, now, true, additionalSelections);
-        }
-      });
-      editorContent.add(paintNode);
-    }
-    var leading = this.leading?.view, trailing = this.trailing?.view;
-    if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
-    if (lineNumbers && multiline) {
-      final gutterFonts:haxeon.ui.FontCollection = fonts;
-      var gutterWidth = 19.0 + '${editor.documentOffsets().paragraphCount()}'.codePointCount()
-        * resolvedTextStyle.fontSize;
-      var gutter = context.createNode(context.rootId("line-numbers"), LayoutVisualKind.Custom,
-        LayoutStyle {
-          width = LayoutAxis.fixed(gutterWidth),
-          height = LayoutAxis.grow(),
-          clipVertical = true
-        });
-      gutter.hitTestSelf = false;
-      gutter.onPaint((canvas, geometry) -> {
-        var offsets = editor.documentOffsets();
-        var first = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0, editor.scrollOffsetY).offset);
-        var last = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0,
-          editor.scrollOffsetY + geometry.height).offset);
-        canvas.fillRectIfPositive(new Rect(0.0, 0.0, gutterWidth - 8.0, geometry.height),
-          context.theme.tokens.surface);
-        canvas.fillRectIfPositive(new Rect(gutterWidth - 9.0, 0.0, 1.0, geometry.height),
-          context.theme.tokens.border);
-        for (line in first...last + 1) {
-          var number = state.lineNumber(line - first, line + 1, gutterFonts, resolvedTextStyle);
-          number.setColor(context.theme.tokens.textSecondary);
-          var codeCaret = editor.layout.caretAt(offsets.paragraphRangeAtIndex(line).start, 0);
-          var numberCaret = number.caret(new TextPosition(0, 0));
-          canvas.drawText(number, gutterWidth - 16.0 - number.measure().width,
-            codeCaret.y - editor.scrollOffsetY - numberCaret.y);
-        }
-      });
-      node.add(gutter);
-    }
-    node.add(editorContent);
-    if (trailing != null) node.add(buildAccessory(context, computed, "trailing", trailing));
-    if (overlays.length > 0) context.withStyleParent(computed, () -> {
-      for (overlay in overlays) node.add(overlay.view.build(context));
-    });
+		var textNodeStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
+			zIndex = 1
+		};
+		var editorContentStyle = LayoutStyle {
+			width = LayoutAxis.grow(),
+			height = multiline ? LayoutAxis.grow() : LayoutAxis.fit(),
+			clipHorizontal = true,
+			clipVertical = multiline
+		};
+		var editorContent = context.createNode(context.rootId("editor-content"), LayoutVisualKind.Box,
+			editorContentStyle);
+		if (decorationProvider != null) {
+			var backgroundStyle = LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 0
+			};
+			var backgroundNode = context.createNode(context.rootId("editor-background"),
+				LayoutVisualKind.Custom,
+				backgroundStyle);
+			backgroundNode.hitTestSelf = false;
+			backgroundNode.onPaint((canvas, geometry) -> {
+				if (!editor.isDisposed()) {
+					var visible = geometry.visibleLocalBounds();
+					canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+					editor.layout.paintDecorations(canvas,
+						true,
+						editor.scrollOffsetY + visible.y,
+						editor.scrollOffsetY + visible.y + visible.height,
+						editor.scrollOffsetX + visible.x,
+						editor.scrollOffsetX + visible.x + visible.width);
+				}
+			});
+			editorContent.add(backgroundNode);
+		}
+		// Unfocused, unselected fields need only their text node. State changes
+		// invalidate the frame before selection or caret decoration is painted.
+		var showEllipsis = ellipsizeWhenUnfocused && !multiline
+			&& !editor.focused && editor.documentLength() > 0 && paintRunProvider == null
+			&& decorationProvider == null;
+		if (!showEllipsis && (editor.selectionStart != editor.selectionEnd || additionalSelections.length > 0)) {
+			var selectionStyle = LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 0
+			};
+			var selectionNode = context.createNode(context.rootId("editor-selection"),
+				LayoutVisualKind.Custom,
+				selectionStyle);
+			selectionNode.hitTestSelf = false;
+			selectionNode.onPaint((canvas, geometry) -> {
+				if (!editor.isDisposed()) {
+					var visible = geometry.visibleLocalBounds();
+					paintSelection(canvas,
+						editor,
+						context.textInput.isOwner(id),
+						context.theme,
+						additionalSelections,
+						editor.scrollOffsetY + visible.y,
+						editor.scrollOffsetY + visible.y + visible.height);
+				}
+			});
+			editorContent.add(selectionNode);
+		}
+		if (renderWhitespace != "off") {
+			// The painter retains the value independently of the rebuilt node.
+			var fieldBackground = node.style.background;
+			var whitespaceStyle = LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 3
+			};
+			var whitespaceNode = context.createNode(context.rootId("editor-whitespace"),
+				LayoutVisualKind.Custom,
+				whitespaceStyle);
+			whitespaceNode.hitTestSelf = false;
+			whitespaceNode.onPaint((canvas, geometry) -> {
+				if (editor.isDisposed()) return;
+				var visible = geometry.visibleLocalBounds();
+				var selections = additionalSelections.copy();
+				selections.push(TextSelection(editor.selectionAnchor, editor.selectionFocus));
+				var normal = whitespaceColor == null ? context.theme.tokens.textSecondary : whitespaceColor;
+				var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
+				var selectionFill = context.textInput.isOwner(id)
+					? context.theme.textSelection : context.theme.textSelectionInactive;
+				var background = selectionFill.compositeOver(editorBackground);
+				var selected = haxeon.ui.theme.Theme.contrastingDecoration(normal, background);
+				normal = haxeon.ui.theme.Theme.contrastingDecoration(normal, editorBackground);
+				canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+				editor.layout.paintWhitespace(canvas,
+					renderWhitespace,
+					selections,
+					normal,
+					selected,
+					editor.scrollOffsetY + visible.y,
+					editor.scrollOffsetY + visible.y + visible.height,
+					editor.scrollOffsetX + visible.x,
+					editor.scrollOffsetX + visible.x + visible.width);
+			});
+			editorContent.add(whitespaceNode);
+		}
+		var showsPlaceholder = editor.documentLength() == 0 && placeholder != null && !placeholder.isEmpty();
+		// Single-line fields use the text node so their full value and theme
+		// foreground update together as the editor content changes.
+		var useTextNode = showsPlaceholder || (!multiline && paintRunProvider == null && decorationProvider == null);
+		// Absolute nodes paint in their own layers, after flow content: custom glyph content stays above decoration and
+		// selection layers, while a separate measurement-only node supplies their shared intrinsic size.
+		if (!showsPlaceholder && !useTextNode)
+			textNodeStyle.positioning = LayoutPositioning.Absolute;
+		var textNode = context.createNode(context.rootId("text"),
+			useTextNode ? LayoutVisualKind.Text : LayoutVisualKind.Custom,
+			textNodeStyle);
+		if (showsPlaceholder && placeholder != null) textNode.text = placeholder;
+		else if (useTextNode) textNode.text = editor.layoutText();
+		else
+			textNode.intrinsicContent = editor.renderContent;
+		// The text node owns this style; it can also serve as the working copy for computed font overrides.
+		var textNodeTextStyle = editor.textStyle;
+		var fontSource = computed.source(StyleProperty.FontSize);
+		var letterSource = computed.source(StyleProperty.LetterSpacing);
+		if (textStyle == null && fontSource != null && fontSource.layer
+			!= "framework") textNodeTextStyle =
+			textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
+		if (textStyle == null && letterSource != null && letterSource.layer != "framework") textNodeTextStyle =
+			textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		var colorSource = computed.source(StyleProperty.TextColor);
+		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
+			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
+		if (showEllipsis) textNode = MiddleEllipsisText(editor.text,
+			false,
+			TextStyleOverride(textNodeTextStyle.font,
+			Length.px(textNodeTextStyle.fontSize),
+			Length.px(textNodeTextStyle.letterSpacing),
+			textNodeTextStyle.fontWeight,
+			textNodeTextStyle.fontStyle,
+			TextWrap.None,
+			null,
+			null,
+			null,
+			textNodeColor)).makeNode(context);
+		textNode.applyTextComponents(textNodeTextStyle, editor.paragraphStyle, textNodeColor);
+		if (!showsPlaceholder) {
+			editor.updateStyle(textNodeTextStyle, editor.paragraphStyle);
+			editor.setRenderColor(textNodeColor);
+		}
+		editorContent.add(textNode);
+		if (!useTextNode) {
+			var measureStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
+			var measureNode = context.createNode(context.rootId("editor-measure"), LayoutVisualKind.Custom,
+				measureStyle);
+			measureNode.hitTestSelf = false;
+			measureNode.intrinsicContent = editor.renderMeasurement;
+			editorContent.add(measureNode);
+		}
+		if (editor.focused) {
+			var paintStyle = LayoutStyle {
+				width = LayoutAxis.grow(),
+				height = LayoutAxis.grow(),
+				positioning = LayoutPositioning.Absolute,
+				zIndex = 2
+			};
+			var paintNode = context.createNode(context.rootId("editor-paint"), LayoutVisualKind.Custom, paintStyle);
+			paintNode.hitTestSelf = false;
+			paintNode.onPaint((canvas, _) -> {
+				if (!editor.isDisposed()) {
+					// Read so the caret paints again as it blinks.
+					context.textInput.caretBlink.value;
+					var now = PlatformClock.now();
+					var active = context.textInput.isOwner(id);
+					if (active && (editor.selectionStart == editor.selectionEnd
+						|| hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
+					paintEditorDecorations(canvas, editor, active, context.theme, now, true, additionalSelections);
+				}
+			});
+			editorContent.add(paintNode);
+		}
+		var leading = this.leading?.view, trailing = this.trailing?.view;
+		if (leading != null) node.add(buildAccessory(context, computed, "leading", leading));
+		if (lineNumbers && multiline) {
+			final gutterFonts:haxeon.ui.FontCollection = fonts;
+			var gutterWidth = 19.0 + '${editor.documentOffsets().paragraphCount()}'.codePointCount()
+				* resolvedTextStyle.fontSize;
+			var gutter = context.createNode(context.rootId("line-numbers"), LayoutVisualKind.Custom,
+				LayoutStyle {
+					width = LayoutAxis.fixed(gutterWidth),
+					height = LayoutAxis.grow(),
+					clipVertical = true
+				});
+			gutter.hitTestSelf = false;
+			gutter.onPaint((canvas, geometry) -> {
+				var offsets = editor.documentOffsets();
+				var first = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0, editor.scrollOffsetY).offset);
+				var last = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0,
+					editor.scrollOffsetY + geometry.height).offset);
+				canvas.fillRectIfPositive(new Rect(0.0, 0.0, gutterWidth - 8.0, geometry.height),
+					context.theme.tokens.surface);
+				canvas.fillRectIfPositive(new Rect(gutterWidth - 9.0, 0.0, 1.0, geometry.height),
+					context.theme.tokens.border);
+				for (line in first...last + 1) {
+					var number = state.lineNumber(line - first, line + 1, gutterFonts, resolvedTextStyle);
+					number.setColor(context.theme.tokens.textSecondary);
+					var codeCaret = editor.layout.caretAt(offsets.paragraphRangeAtIndex(line).start, 0);
+					var numberCaret = number.caret(new TextPosition(0, 0));
+					canvas.drawText(number, gutterWidth - 16.0 - number.measure().width,
+						codeCaret.y - editor.scrollOffsetY - numberCaret.y);
+				}
+			});
+			node.add(gutter);
+		}
+		node.add(editorContent);
+		if (trailing != null) node.add(buildAccessory(context, computed, "trailing", trailing));
+		if (overlays.length > 0) context.withStyleParent(computed, () -> {
+			for (overlay in overlays) node.add(overlay.view.build(context));
+		});
 
-    var refreshState = (revealCaret:Bool = true) -> {
-      if (revealCaret) {
-        editor.requestCaretReveal();
-        var reveal = onCaretRevealRequest?.call;
-        if (reveal != null) reveal();
-      } else editor.preserveViewport();
-      refresh();
-    };
-    var updateState = (revealCaret:Bool = true) -> {
-      publishSelection(editor);
-      refreshState(revealCaret);
-    };
-    var delegateEdit = function(intent:TextEditIntent):Bool {
-      var handler = onEditIntent?.call;
-      if (handler == null || !handler(intent, editor.layout)) return false;
-      var shared = document;
-      if (shared != null) editor.syncDocument(shared);
-      else editor.syncExternal(value);
-      var provider = selectionProvider;
-      var selection = provider == null ? null : provider();
-      if (selection != null) editor.setAnchoredSelection(selection);
-      editor.resetCaretBlink(PlatformClock.now());
-      updateState();
-      return true;
-    };
-    var publishTextChange = (previousRevision:Int) -> {
-      var edited = onEdit?.call, changed = onChange?.call;
-      if (editor.documentRevision() != previousRevision && editor.lastEditTransaction != null && edited != null)
-        edited(editor.lastEditTransaction);
-      if (editor.documentRevision() != previousRevision && changed != null) changed(editor.layoutText());
-      publishSelection(editor);
-      refreshState();
-    };
+		var refreshState = (revealCaret:Bool = true) -> {
+			if (revealCaret) {
+				editor.requestCaretReveal();
+				var reveal = onCaretRevealRequest?.call;
+				if (reveal != null) reveal();
+			} else editor.preserveViewport();
+			refresh();
+		};
+		var updateState = (revealCaret:Bool = true) -> {
+			publishSelection(editor);
+			refreshState(revealCaret);
+		};
+		var delegateEdit = function(intent:TextEditIntent):Bool {
+			var handler = onEditIntent?.call;
+			if (handler == null || !handler(intent, editor.layout)) return false;
+			var shared = document;
+			if (shared != null) editor.syncDocument(shared);
+			else editor.syncExternal(value);
+			var provider = selectionProvider;
+			var selection = provider == null ? null : provider();
+			if (selection != null) editor.setAnchoredSelection(selection);
+			editor.resetCaretBlink(PlatformClock.now());
+			updateState();
+			return true;
+		};
+		var publishTextChange = (previousRevision:Int) -> {
+			var edited = onEdit?.call, changed = onChange?.call;
+			if (editor.documentRevision() != previousRevision && editor.lastEditTransaction != null && edited != null)
+				edited(editor.lastEditTransaction);
+			if (editor.documentRevision() != previousRevision && changed != null) changed(editor.layoutText());
+			publishSelection(editor);
+			refreshState();
+		};
 
-    editorContent.onResolved(geometry -> {
-      editor.finishBuildSynchronization();
-      editor.configureHistory(!historyManagedExternally);
-      if (multiline) {
-        editor.updateLayout(geometry.width);
-        editor.setViewportWidth(geometry.width);
-        if (readOnly) {
-          // A read-only view keeps what the user scrolled to instead of chasing the caret.
-          editor.setViewportHeight(geometry.height);
-          if (editor.tailFollowing && editor.scrollToEnd()) refresh();
-        } else if (editor.resolveCaretReveal(geometry.height)) refresh();
-      }
-    });
-    var drag = state.drag;
-    var touchPan = readOnly && multiline ? state.touchPan() : null;
-    if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
-    textNode.onResolved(geometry -> {
-      editor.updateLayout(geometry.width);
-      drag.layoutResolved();
-      var resolvedHandler = onLayoutResolved?.call;
-      if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
-      if (multiline && !readOnly
-        && editorContent.resolved != null
-        && editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
-      if (multiline && editorContent.resolved != null && revealOffset != state.lastRevealOffset) {
-        var viewport:ResolvedLayoutItem = cast editorContent.resolved;
-        if (viewport.height > 0) {
-          state.lastRevealOffset = revealOffset;
-          if (revealOffset != null && editor.ensureOffsetVisible(revealOffset, viewport.height))
-            refresh();
-        }
-      }
-      // A call copies the description out of its box: make it only when the caret is used (see syncCursor).
-      if (editor.focused || onCaretRect?.call != null
-        || onDiagnostics?.call != null)
-        syncCursor(editor, context, id, geometry);
-    });
-    node.on(UiEventKind.Focus, _ -> {
-      if (!enabled) return;
-      editor.focused = true;
-      editor.resetCaretBlink(PlatformClock.now());
-      refresh();
-      if (!readOnly) context.textInput.activate(id);
-      if (textNode.resolved != null) syncCursor(editor, context, id, cast textNode.resolved);
-      else publishDiagnostics(editor, context, id, null);
-    });
-    var blur = (event:UiEvent) -> {
-      if (!editor.focused && !editor.draggingSelection) return;
-      editor.breakHistoryGroup();
-      editor.focused = false;
-      editor.draggingSelection = false;
-      editor.cancelPointerClick();
-      if (editor.compositionEnd > editor.compositionStart) editor.clearComposition();
-      refresh();
-      context.textInput.deactivate(id);
-      publishDiagnostics(editor, context, id, null);
-    };
-    node.on(UiEventKind.Blur, blur);
-    node.on(UiEventKind.FocusLost, blur);
+		editorContent.onResolved(geometry -> {
+			editor.finishBuildSynchronization();
+			editor.configureHistory(!historyManagedExternally);
+			if (multiline) {
+				editor.updateLayout(geometry.width);
+				editor.setViewportWidth(geometry.width);
+				if (readOnly) {
+					// A read-only view keeps what the user scrolled to instead of chasing the caret.
+					editor.setViewportHeight(geometry.height);
+					if (editor.tailFollowing && editor.scrollToEnd()) refresh();
+				} else if (editor.resolveCaretReveal(geometry.height)) refresh();
+			}
+		});
+		var drag = state.drag;
+		var touchPan = readOnly && multiline ? state.touchPan() : null;
+		if (touchPan != null) touchPan.configure(context.animations, editor, refresh);
+		textNode.onResolved(geometry -> {
+			editor.updateLayout(geometry.width);
+			drag.layoutResolved();
+			var resolvedHandler = onLayoutResolved?.call;
+			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
+			if (multiline && !readOnly
+				&& editorContent.resolved != null
+				&& editor.resolveCaretReveal((cast editorContent.resolved:ResolvedLayoutItem).height)) refresh();
+			if (multiline && editorContent.resolved != null && revealOffset != state.lastRevealOffset) {
+				var viewport:ResolvedLayoutItem = cast editorContent.resolved;
+				if (viewport.height > 0) {
+					state.lastRevealOffset = revealOffset;
+					if (revealOffset != null && editor.ensureOffsetVisible(revealOffset, viewport.height))
+						refresh();
+				}
+			}
+			// A call copies the description out of its box: make it only when the caret is used (see syncCursor).
+			if (editor.focused || onCaretRect?.call != null
+				|| onDiagnostics?.call != null)
+				syncCursor(editor, context, id, geometry);
+		});
+		node.on(UiEventKind.Focus, _ -> {
+			if (!enabled) return;
+			editor.focused = true;
+			editor.resetCaretBlink(PlatformClock.now());
+			refresh();
+			if (!readOnly) context.textInput.activate(id);
+			if (textNode.resolved != null) syncCursor(editor, context, id, cast textNode.resolved);
+			else publishDiagnostics(editor, context, id, null);
+		});
+		var blur = (event:UiEvent) -> {
+			if (!editor.focused && !editor.draggingSelection) return;
+			editor.breakHistoryGroup();
+			editor.focused = false;
+			editor.draggingSelection = false;
+			editor.cancelPointerClick();
+			if (editor.compositionEnd > editor.compositionStart) editor.clearComposition();
+			refresh();
+			context.textInput.deactivate(id);
+			publishDiagnostics(editor, context, id, null);
+		};
+		node.on(UiEventKind.Blur, blur);
+		node.on(UiEventKind.FocusLost, blur);
 
-    var extendDrag = function(x:Float, y:Float):Void {
-      var geometry = textNode.resolved;
-      if (geometry == null) return;
-      var clip = geometry.clipBounds;
-      var clampedY = clip.y.max((clip.y + clip.height).min(y));
-      var point = geometry.viewportToLayout(x, clampedY);
-      var pointer = geometry.viewportToLayout(x, y);
-      var position = editor.hitTestSelectionDrag(point.x - geometry.x + editor.scrollOffsetX,
-        pointer.y - geometry.y + editor.scrollOffsetY,
-        point.y - geometry.y + editor.scrollOffsetY);
-      if (editor.extendPointerSelection(position)) {
-        editor.resetCaretBlink(PlatformClock.now());
-        updateState(false);
-      }
-    };
-    drag.configure(context.animations, editor, () -> textNode.resolved, extendDrag, delta -> {
-      var dragScroll = onSelectionDragScroll?.call;
-      var changed = dragScroll == null ? editor.scrollBy(delta) : dragScroll(delta);
-      if (changed) refresh();
-      return changed;
-    });
-    node.on(UiEventKind.PointerDown, event -> {
-      var pan = touchPan;
-      if (pan != null) pan.stopFling();
-      var pointerAction = onTextPointerDown?.call;
-      if (enabled && pointerAction != null && textNode.resolved != null) {
-        var geometry:ResolvedLayoutItem = cast textNode.resolved;
-        var point = geometry.viewportToLayout(event.x, event.y);
-        var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
-          point.y - geometry.y + editor.scrollOffsetY);
-        if (pointerAction(hit.offset, event)) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-      }
-      if (!enabled || event.button != 0 || textNode.resolved == null) return;
-      if (pan != null && event.data.match(Touch(_))) {
-        if (pan.tracking && pan.panning && pan.pointer != event.pointerId) return;
-        pan.begin(event.pointerId, event.x, event.y);
-        return;
-      }
-      event.capturePointer();
-      var geometry:ResolvedLayoutItem = cast textNode.resolved;
-      var point = geometry.viewportToLayout(event.x, event.y);
-      var position = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
-        point.y - geometry.y + editor.scrollOffsetY);
-      editor.resetCaretBlink(PlatformClock.now());
-      var extend = event.modifiers.contains(UiModifier.Shift);
-      if (extend) editor.cancelPointerClick();
-      var clickCount = extend ? 1 : editor.registerPointerClick(position,
-        context.gestures.timeSeconds(),
-        event.x,
-        event.y);
-      var changed = editor.beginPointerSelection(position, clickCount, extend);
-      if (changed) updateState(false);
-      editor.draggingSelection = true;
-      event.preventDefault();
-    });
-    node.on(UiEventKind.PointerMove, event -> {
-      var pointerMove = onTextPointerMove?.call;
-      if (enabled && pointerMove != null && textNode.resolved != null) {
-        var geometry:ResolvedLayoutItem = cast textNode.resolved;
-        var point = geometry.viewportToLayout(event.x, event.y);
-        var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
-          point.y - geometry.y + editor.scrollOffsetY);
-        pointerMove(hit.offset, event);
-      }
-      var pan = touchPan;
-      if (enabled && pan != null && pan.tracking && pan.pointer == event.pointerId) {
-        var allowX = editor.paragraphStyle.wrap == TextWrap.None;
-        if (!pan.panning) {
-          if (event.defaultPrevented) {
-            pan.tracking = false;
-            return;
-          }
-          var movedX = event.x - pan.startX;
-          var movedY = event.y - pan.startY;
-          if (movedX * movedX + movedY * movedY < ReadOnlyTouchPanController.TouchSlop
-            * ReadOnlyTouchPanController.TouchSlop) return;
-          var canX = allowX && editor.maxScrollX() > 0.0;
-          var canY = editor.maxScrollY() > 0.0;
-          var absX = movedX.abs();
-          var absY = movedY.abs();
-          var claims = (canX && canY) || (canY && absY >= absX) || (canX && absX >= absY);
-          if (!claims) {
-            pan.tracking = false;
-            return;
-          }
-          pan.panning = true;
-          pan.lastX = event.x;
-          pan.lastY = event.y;
-          pan.velocity.reset();
-          pan.velocity.add(PlatformClock.now(), event.x, event.y);
-          event.capturePointer();
-          event.preventDefault();
-          return;
-        }
-        var deltaX = allowX ? pan.lastX - event.x : 0.0;
-        var deltaY = pan.lastY - event.y;
-        pan.lastX = event.x;
-        pan.lastY = event.y;
-        pan.velocity.add(PlatformClock.now(), event.x, event.y);
-        var movedX = deltaX != 0.0 && editor.scrollByX(deltaX);
-        var movedY = deltaY != 0.0 && scrollViewportY(editor, deltaY);
-        if (movedX || movedY) refresh();
-        event.preventDefault();
-        return;
-      }
-      if (!enabled || !editor.draggingSelection || textNode.resolved == null) return;
-      editor.cancelPointerClickIfMoved(event.x, event.y);
-      extendDrag(event.x, event.y);
-      drag.update(event.x, event.y);
-    });
-    node.on(UiEventKind.PointerUp, event -> {
-      var pan = touchPan;
-      if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
-        var wasPanning = pan.panning;
-        pan.tracking = false;
-        pan.panning = false;
-        if (wasPanning) {
-          var now = PlatformClock.now();
-          pan.velocity.add(now, event.x, event.y);
-          pan.velocity.compute(now);
-          var allowX = editor.paragraphStyle.wrap == TextWrap.None;
-          pan.startFling(allowX ? -pan.velocity.velocityX : 0.0, -pan.velocity.velocityY,
-            allowX,
-            true);
-          event.preventDefault();
-        }
-        return;
-      }
-      drag.stop();
-      editor.completePointerClick(event.x, event.y);
-      editor.draggingSelection = false;
-    });
-    node.on(UiEventKind.PointerCancel, event -> {
-      var pan = touchPan;
-      if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
-        pan.tracking = false;
-        pan.panning = false;
-        return;
-      }
-      drag.stop();
-      editor.cancelPointerClick();
-      editor.draggingSelection = false;
-    });
+		var extendDrag = function(x:Float, y:Float):Void {
+			var geometry = textNode.resolved;
+			if (geometry == null) return;
+			var clip = geometry.clipBounds;
+			var clampedY = clip.y.max((clip.y + clip.height).min(y));
+			var point = geometry.viewportToLayout(x, clampedY);
+			var pointer = geometry.viewportToLayout(x, y);
+			var position = editor.hitTestSelectionDrag(point.x - geometry.x + editor.scrollOffsetX,
+				pointer.y - geometry.y + editor.scrollOffsetY,
+				point.y - geometry.y + editor.scrollOffsetY);
+			if (editor.extendPointerSelection(position)) {
+				editor.resetCaretBlink(PlatformClock.now());
+				updateState(false);
+			}
+		};
+		drag.configure(context.animations, editor, () -> textNode.resolved, extendDrag, delta -> {
+			var dragScroll = onSelectionDragScroll?.call;
+			var changed = dragScroll == null ? editor.scrollBy(delta) : dragScroll(delta);
+			if (changed) refresh();
+			return changed;
+		});
+		node.on(UiEventKind.PointerDown, event -> {
+			var pan = touchPan;
+			if (pan != null) pan.stopFling();
+			var pointerAction = onTextPointerDown?.call;
+			if (enabled && pointerAction != null && textNode.resolved != null) {
+				var geometry:ResolvedLayoutItem = cast textNode.resolved;
+				var point = geometry.viewportToLayout(event.x, event.y);
+				var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+					point.y - geometry.y + editor.scrollOffsetY);
+				if (pointerAction(hit.offset, event)) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
+			}
+			if (!enabled || event.button != 0 || textNode.resolved == null) return;
+			if (pan != null && event.data.match(Touch(_))) {
+				if (pan.tracking && pan.panning && pan.pointer != event.pointerId) return;
+				pan.begin(event.pointerId, event.x, event.y);
+				return;
+			}
+			event.capturePointer();
+			var geometry:ResolvedLayoutItem = cast textNode.resolved;
+			var point = geometry.viewportToLayout(event.x, event.y);
+			var position = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+				point.y - geometry.y + editor.scrollOffsetY);
+			editor.resetCaretBlink(PlatformClock.now());
+			var extend = event.modifiers.contains(UiModifier.Shift);
+			if (extend) editor.cancelPointerClick();
+			var clickCount = extend ? 1 : editor.registerPointerClick(position,
+				context.gestures.timeSeconds(),
+				event.x,
+				event.y);
+			var changed = editor.beginPointerSelection(position, clickCount, extend);
+			if (changed) updateState(false);
+			editor.draggingSelection = true;
+			event.preventDefault();
+		});
+		node.on(UiEventKind.PointerMove, event -> {
+			var pointerMove = onTextPointerMove?.call;
+			if (enabled && pointerMove != null && textNode.resolved != null) {
+				var geometry:ResolvedLayoutItem = cast textNode.resolved;
+				var point = geometry.viewportToLayout(event.x, event.y);
+				var hit = editor.hitTest(point.x - geometry.x + editor.scrollOffsetX,
+					point.y - geometry.y + editor.scrollOffsetY);
+				pointerMove(hit.offset, event);
+			}
+			var pan = touchPan;
+			if (enabled && pan != null && pan.tracking && pan.pointer == event.pointerId) {
+				var allowX = editor.paragraphStyle.wrap == TextWrap.None;
+				if (!pan.panning) {
+					if (event.defaultPrevented) {
+						pan.tracking = false;
+						return;
+					}
+					var movedX = event.x - pan.startX;
+					var movedY = event.y - pan.startY;
+					if (movedX * movedX + movedY * movedY < ReadOnlyTouchPanController.TouchSlop
+						* ReadOnlyTouchPanController.TouchSlop) return;
+					var canX = allowX && editor.maxScrollX() > 0.0;
+					var canY = editor.maxScrollY() > 0.0;
+					var absX = movedX.abs();
+					var absY = movedY.abs();
+					var claims = (canX && canY) || (canY && absY >= absX) || (canX && absX >= absY);
+					if (!claims) {
+						pan.tracking = false;
+						return;
+					}
+					pan.panning = true;
+					pan.lastX = event.x;
+					pan.lastY = event.y;
+					pan.velocity.reset();
+					pan.velocity.add(PlatformClock.now(), event.x, event.y);
+					event.capturePointer();
+					event.preventDefault();
+					return;
+				}
+				var deltaX = allowX ? pan.lastX - event.x : 0.0;
+				var deltaY = pan.lastY - event.y;
+				pan.lastX = event.x;
+				pan.lastY = event.y;
+				pan.velocity.add(PlatformClock.now(), event.x, event.y);
+				var movedX = deltaX != 0.0 && editor.scrollByX(deltaX);
+				var movedY = deltaY != 0.0 && scrollViewportY(editor, deltaY);
+				if (movedX || movedY) refresh();
+				event.preventDefault();
+				return;
+			}
+			if (!enabled || !editor.draggingSelection || textNode.resolved == null) return;
+			editor.cancelPointerClickIfMoved(event.x, event.y);
+			extendDrag(event.x, event.y);
+			drag.update(event.x, event.y);
+		});
+		node.on(UiEventKind.PointerUp, event -> {
+			var pan = touchPan;
+			if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
+				var wasPanning = pan.panning;
+				pan.tracking = false;
+				pan.panning = false;
+				if (wasPanning) {
+					var now = PlatformClock.now();
+					pan.velocity.add(now, event.x, event.y);
+					pan.velocity.compute(now);
+					var allowX = editor.paragraphStyle.wrap == TextWrap.None;
+					pan.startFling(allowX ? -pan.velocity.velocityX : 0.0, -pan.velocity.velocityY,
+						allowX,
+						true);
+					event.preventDefault();
+				}
+				return;
+			}
+			drag.stop();
+			editor.completePointerClick(event.x, event.y);
+			editor.draggingSelection = false;
+		});
+		node.on(UiEventKind.PointerCancel, event -> {
+			var pan = touchPan;
+			if (pan != null && pan.tracking && pan.pointer == event.pointerId) {
+				pan.tracking = false;
+				pan.panning = false;
+				return;
+			}
+			drag.stop();
+			editor.cancelPointerClick();
+			editor.draggingSelection = false;
+		});
 
-    var handleKey = (event:UiEvent) -> {
-      if (!enabled) return;
-      // Ctrl+Alt arrows belong to application navigation, including its
-      // Shift variant. Leave them unconsumed for the command route.
-      if ((event.modifiers & (UiModifier.Control | UiModifier.Alt)) == (UiModifier.Control | UiModifier.Alt)
-        && (event.key == UiKey.Left
-        || event.key == UiKey.Right || event.key == UiKey.Up || event.key == UiKey.Down)) return;
-      var extend = event.modifiers.contains(UiModifier.Shift);
-      var command = (event.modifiers.contains(UiModifier.Control) || event.modifiers.contains(UiModifier.Super));
-      if (command && (event.key == UiKey.Z || event.key == UiKey.Y)) {
-        if (historyManagedExternally) return;
-        var previousRevision = editor.documentRevision();
-        var changed = !readOnly && (event.key == UiKey.Y || extend ? editor.redo() : editor.undo());
-        if (changed) publishTextChange(previousRevision);
-        editor.resetCaretBlink(PlatformClock.now());
-        event.preventDefault();
-        return;
-      }
-      var macWordNavigation =
-      #if (mac || ios)
-      event.modifiers.contains(UiModifier.Alt) && !event.modifiers.contains(UiModifier.Control);
-      #else
-      false;
-      #end
-      var wordNavigation =
-      #if (mac || ios)
-      macWordNavigation;
-      #else
-      event.modifiers.contains(UiModifier.Control);
-      #end
-      if (!readOnly) {
-        var consumed = event.key
-          == UiKey.Backspace
-          ? delegateEdit(wordNavigation ? DeleteWordBackward(macWordNavigation) : DeleteBackward)
-          : event.key == UiKey.Delete ? delegateEdit(wordNavigation ? DeleteWordForward(macWordNavigation)
-          : DeleteForward) : event.key == UiKey.Enter && multiline ? delegateEdit(Insert("\n")) : false;
-        if (consumed) {
-          event.preventDefault();
-          return;
-        }
-      }
-      var handled = true;
-      var changed = false;
-      var textEdited = false;
-      var previousRevision = editor.documentRevision();
-      // Select-all is exactly Ctrl+A (Cmd+A on macOS); Shift/Alt variants belong to the application keymap.
-      if (command && event.key == UiKey.A && (!event.modifiers.contains(UiModifier.Shift)
-        && !event.modifiers.contains(UiModifier.Alt))) changed = editor.selectAll();
-      else if (command && event.key == UiKey.C) copyCurrentSelection(context, editor);
-      else if (command && event.key == UiKey.X) {
-        copyCurrentSelection(context, editor);
-        if (!readOnly && delegateEdit(Insert(""))) {
-          event.preventDefault();
-          return;
-        }
-        if (!readOnly) {
-          changed = editor.replace(editor.selectionStart, editor.selectionEnd, "");
-          textEdited = true;
-        }
-      } else if (command && event.key == UiKey.V) {
-        if (readOnly) handled = false;
-        else context.clipboard.readText(answer -> {
-          // Nothing pastes when the platform has no text for it, or refused.
-          var pasted = switch answer {
-            case Ok(text): text;
-            case Err(_): return;
-          };
-          if (editor.isDisposed() || !editor.focused || !enabled || readOnly) return;
-          if (!multiline) {
-            var out = std.text.StringBuilder();
-            for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
-            pasted = out.toString();
-          }
-          if (delegateEdit(Paste(pasted))) return;
-          var beforePaste = editor.documentRevision();
-          if (editor.insert(pasted, TextEditorHistoryKind.Paste)) {
-            editor.resetCaretBlink(PlatformClock.now());
-            publishTextChange(beforePaste);
-          }
-        });
-      }
-      #if (mac || ios)
-      else if (event.modifiers.contains(UiModifier.Super)
-        && event.key == UiKey.Left) changed = editor.moveCaretToLineBoundary(false,
-        extend);
-      else if (event.modifiers.contains(UiModifier.Super)
-        && event.key == UiKey.Right) changed = editor.moveCaretToLineBoundary(true,
-        extend);
-      #end
-      else if (wordNavigation && event.key == UiKey.Left) changed = editor.moveCaretByWord(
-        -1,
-        extend,
-        macWordNavigation);
-      else if (wordNavigation && event.key == UiKey.Right) changed = editor.moveCaretByWord(1,
-        extend,
-        macWordNavigation);
-      else if (wordNavigation && event.key == UiKey.Up) changed = editor.moveCaretByParagraph(
-        -1,
-        extend,
-        macWordNavigation);
-      else if (wordNavigation && event.key == UiKey.Down) changed = editor.moveCaretByParagraph(1,
-        extend,
-        macWordNavigation);
-      else if (multiline
-        && event.key == UiKey.PageUp) changed = editor.moveCaretVertically(pageStep(editor,
-        editorContent, -1),
-        extend);
-      else if (multiline
-        && event.key == UiKey.PageDown) changed = editor.moveCaretVertically(pageStep(editor,
-        editorContent, 1),
-        extend);
-      #if (mac || ios)
-      else if (event.modifiers.contains(UiModifier.Super) && event.key == UiKey.Up) changed = editor.placeCaret(0,
-        extend);
-      else if (event.modifiers.contains(UiModifier.Super)
-        && event.key == UiKey.Down) changed = editor.placeCaret(editor.documentLength(),
-        extend);
-      #end
-      else if (multiline && event.key == UiKey.Up) changed = editor.moveCaretVertically(-1, extend);
-      else if (multiline && event.key == UiKey.Down) changed = editor.moveCaretVertically(1, extend);
-      else if (event.key == UiKey.Left) changed = editor.moveCaret(-1, extend);
-      else if (event.key == UiKey.Right) changed = editor.moveCaret(1, extend);
-      else if (event.key == UiKey.Home) changed = multiline && !command ? editor.moveCaretToLineBoundary(false,
-        extend) : editor.placeCaret(0,
-        extend);
-      else if (event.key == UiKey.End) changed = multiline && !command ? editor.moveCaretToLineBoundary(true,
-        extend) : editor.placeCaret(editor.documentLength(),
-        extend);
-      else if (event.key == UiKey.Backspace) {
-        if (readOnly) handled = false;
-        else {
-          changed = wordNavigation ? editor.deleteWord(-1, macWordNavigation) : editor.deleteBackward();
-          textEdited = true;
-        }
-      } else if (event.key == UiKey.Delete) {
-        if (readOnly) handled = false;
-        else {
-          changed = wordNavigation ? editor.deleteWord(1, macWordNavigation) : editor.deleteForward();
-          textEdited = true;
-        }
-      } else if (event.key == UiKey.Enter) {
-        if (multiline) {
-          if (readOnly) handled = false;
-          else {
-            changed = editor.insert("\n");
-            textEdited = true;
-          }
-        } else {
-          var submit = onSubmit?.call;
-          if (submit != null) submit(editor.layoutText());
-        }
-      } else handled = false;
-      if (changed) {
-        if (textEdited) publishTextChange(previousRevision);
-        else updateState(!(command && event.key == UiKey.A));
-      }
-      if (handled) {
-        editor.resetCaretBlink(PlatformClock.now());
-        event.preventDefault();
-      } else if (!readOnly && !command && event.key.rawValue >= 32 && event.key.rawValue <= 96) {
-        // The character itself arrives through the separate text-input event.
-        event.markHandled();
-      }
-    };
-    node.on(UiEventKind.KeyDown, handleKey);
-    node.on(UiEventKind.KeyRepeat, handleKey);
+		var handleKey = (event:UiEvent) -> {
+			if (!enabled) return;
+			// Ctrl+Alt arrows belong to application navigation, including its
+			// Shift variant. Leave them unconsumed for the command route.
+			if ((event.modifiers & (UiModifier.Control | UiModifier.Alt)) == (UiModifier.Control | UiModifier.Alt)
+				&& (event.key == UiKey.Left
+				|| event.key == UiKey.Right || event.key == UiKey.Up || event.key == UiKey.Down)) return;
+			var extend = event.modifiers.contains(UiModifier.Shift);
+			var command = (event.modifiers.contains(UiModifier.Control) || event.modifiers.contains(UiModifier.Super));
+			if (command && (event.key == UiKey.Z || event.key == UiKey.Y)) {
+				if (historyManagedExternally) return;
+				var previousRevision = editor.documentRevision();
+				var changed = !readOnly && (event.key == UiKey.Y || extend ? editor.redo() : editor.undo());
+				if (changed) publishTextChange(previousRevision);
+				editor.resetCaretBlink(PlatformClock.now());
+				event.preventDefault();
+				return;
+			}
+			var macWordNavigation =
+			#if (mac || ios)
+			event.modifiers.contains(UiModifier.Alt) && !event.modifiers.contains(UiModifier.Control);
+			#else
+			false;
+			#end
+			var wordNavigation =
+			#if (mac || ios)
+			macWordNavigation;
+			#else
+			event.modifiers.contains(UiModifier.Control);
+			#end
+			if (!readOnly) {
+				var consumed = event.key
+					== UiKey.Backspace
+					? delegateEdit(wordNavigation ? DeleteWordBackward(macWordNavigation) : DeleteBackward)
+					: event.key == UiKey.Delete ? delegateEdit(wordNavigation ? DeleteWordForward(macWordNavigation)
+					: DeleteForward) : event.key == UiKey.Enter && multiline ? delegateEdit(Insert("\n")) : false;
+				if (consumed) {
+					event.preventDefault();
+					return;
+				}
+			}
+			var handled = true;
+			var changed = false;
+			var textEdited = false;
+			var previousRevision = editor.documentRevision();
+			// Select-all is exactly Ctrl+A (Cmd+A on macOS); Shift/Alt variants belong to the application keymap.
+			if (command && event.key == UiKey.A && (!event.modifiers.contains(UiModifier.Shift)
+				&& !event.modifiers.contains(UiModifier.Alt))) changed = editor.selectAll();
+			else if (command && event.key == UiKey.C) copyCurrentSelection(context, editor);
+			else if (command && event.key == UiKey.X) {
+				copyCurrentSelection(context, editor);
+				if (!readOnly && delegateEdit(Insert(""))) {
+					event.preventDefault();
+					return;
+				}
+				if (!readOnly) {
+					changed = editor.replace(editor.selectionStart, editor.selectionEnd, "");
+					textEdited = true;
+				}
+			} else if (command && event.key == UiKey.V) {
+				if (readOnly) handled = false;
+				else context.clipboard.readText(answer -> {
+					// Nothing pastes when the platform has no text for it, or refused.
+					var pasted = switch answer {
+						case Ok(text): text;
+						case Err(_): return;
+					};
+					if (editor.isDisposed() || !editor.focused || !enabled || readOnly) return;
+					if (!multiline) {
+						var out = std.text.StringBuilder();
+						for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
+						pasted = out.toString();
+					}
+					if (delegateEdit(Paste(pasted))) return;
+					var beforePaste = editor.documentRevision();
+					if (editor.insert(pasted, TextEditorHistoryKind.Paste)) {
+						editor.resetCaretBlink(PlatformClock.now());
+						publishTextChange(beforePaste);
+					}
+				});
+			}
+			#if (mac || ios)
+			else if (event.modifiers.contains(UiModifier.Super)
+				&& event.key == UiKey.Left) changed = editor.moveCaretToLineBoundary(false,
+				extend);
+			else if (event.modifiers.contains(UiModifier.Super)
+				&& event.key == UiKey.Right) changed = editor.moveCaretToLineBoundary(true,
+				extend);
+			#end
+			else if (wordNavigation && event.key == UiKey.Left) changed = editor.moveCaretByWord(
+				-1,
+				extend,
+				macWordNavigation);
+			else if (wordNavigation && event.key == UiKey.Right) changed = editor.moveCaretByWord(1,
+				extend,
+				macWordNavigation);
+			else if (wordNavigation && event.key == UiKey.Up) changed = editor.moveCaretByParagraph(
+				-1,
+				extend,
+				macWordNavigation);
+			else if (wordNavigation && event.key == UiKey.Down) changed = editor.moveCaretByParagraph(1,
+				extend,
+				macWordNavigation);
+			else if (multiline
+				&& event.key == UiKey.PageUp) changed = editor.moveCaretVertically(pageStep(editor,
+				editorContent, -1),
+				extend);
+			else if (multiline
+				&& event.key == UiKey.PageDown) changed = editor.moveCaretVertically(pageStep(editor,
+				editorContent, 1),
+				extend);
+			#if (mac || ios)
+			else if (event.modifiers.contains(UiModifier.Super) && event.key == UiKey.Up) changed = editor.placeCaret(0,
+				extend);
+			else if (event.modifiers.contains(UiModifier.Super)
+				&& event.key == UiKey.Down) changed = editor.placeCaret(editor.documentLength(),
+				extend);
+			#end
+			else if (multiline && event.key == UiKey.Up) changed = editor.moveCaretVertically(-1, extend);
+			else if (multiline && event.key == UiKey.Down) changed = editor.moveCaretVertically(1, extend);
+			else if (event.key == UiKey.Left) changed = editor.moveCaret(-1, extend);
+			else if (event.key == UiKey.Right) changed = editor.moveCaret(1, extend);
+			else if (event.key == UiKey.Home) changed = multiline && !command ? editor.moveCaretToLineBoundary(false,
+				extend) : editor.placeCaret(0,
+				extend);
+			else if (event.key == UiKey.End) changed = multiline && !command ? editor.moveCaretToLineBoundary(true,
+				extend) : editor.placeCaret(editor.documentLength(),
+				extend);
+			else if (event.key == UiKey.Backspace) {
+				if (readOnly) handled = false;
+				else {
+					changed = wordNavigation ? editor.deleteWord(-1, macWordNavigation) : editor.deleteBackward();
+					textEdited = true;
+				}
+			} else if (event.key == UiKey.Delete) {
+				if (readOnly) handled = false;
+				else {
+					changed = wordNavigation ? editor.deleteWord(1, macWordNavigation) : editor.deleteForward();
+					textEdited = true;
+				}
+			} else if (event.key == UiKey.Enter) {
+				if (multiline) {
+					if (readOnly) handled = false;
+					else {
+						changed = editor.insert("\n");
+						textEdited = true;
+					}
+				} else {
+					var submit = onSubmit?.call;
+					if (submit != null) submit(editor.layoutText());
+				}
+			} else handled = false;
+			if (changed) {
+				if (textEdited) publishTextChange(previousRevision);
+				else updateState(!(command && event.key == UiKey.A));
+			}
+			if (handled) {
+				editor.resetCaretBlink(PlatformClock.now());
+				event.preventDefault();
+			} else if (!readOnly && !command && event.key.rawValue >= 32 && event.key.rawValue <= 96) {
+				// The character itself arrives through the separate text-input event.
+				event.markHandled();
+			}
+		};
+		node.on(UiEventKind.KeyDown, handleKey);
+		node.on(UiEventKind.KeyRepeat, handleKey);
 
-    if (multiline) node.on(UiEventKind.Scroll, event -> {
-      var pan = touchPan;
-      if (pan != null) pan.stopFling();
-      var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
-        && editor.scrollByX(event.deltaX);
-      var movedY = scrollViewportY(editor, event.deltaY);
-      if (movedX || movedY) {
-        editor.preserveViewport();
-        refresh();
-        event.stopPropagation();
-      }
-    });
+		if (multiline) node.on(UiEventKind.Scroll, event -> {
+			var pan = touchPan;
+			if (pan != null) pan.stopFling();
+			var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
+				&& editor.scrollByX(event.deltaX);
+			var movedY = scrollViewportY(editor, event.deltaY);
+			if (movedX || movedY) {
+				editor.preserveViewport();
+				refresh();
+				event.stopPropagation();
+			}
+		});
 
-    node.on(UiEventKind.TextInput, event -> {
-      var text = event.text;
-      if (text == null || !enabled || readOnly) return;
-      if (!delegateEdit(Insert(text))) {
-        var previousRevision = editor.documentRevision();
-        if (!editor.insert(text)) return;
-        editor.resetCaretBlink(PlatformClock.now());
-        publishTextChange(previousRevision);
-      }
-      #if wasm
-      // A character queued on the canvas may arrive after the focus event
-      // activated the browser editor. Seed its caret before the next key.
-      var geometry = textNode.resolved;
-      if (geometry != null) syncCursor(editor, context, id, geometry);
-      #end
-    });
-    node.on(UiEventKind.TextEdit, event -> {
-      var edit = switch event.data {
-        case Composition(edit): edit;
-        default: null;
-      };
-      if (!enabled || readOnly || edit == null) return;
-      #if wasm
-      if (edit.historyKind == nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Paste
-        && edit.text != null && delegateEdit(Paste(edit.text))) return;
-      #end
-      // Windows sends Backspace/Delete as both a key event and a text-edit
-      // transaction. handleKey owns deletion; applying this transaction too
-      // would delete a second character, potentially at a stale native caret.
-      #if !wasm
-      if (Environment.operatingSystem() == OperatingSystem.Windows
-        && edit.action == TextEditAction.Delete) return;
-      #end
-      var previousRevision = editor.documentRevision();
-      if (editor.applyTextEdit(edit)) {
-        editor.resetCaretBlink(PlatformClock.now());
-        publishTextChange(previousRevision);
-      }
-    });
-    node.on(UiEventKind.AccessibilitySetValue, event -> {
-      var previousRevision = editor.documentRevision();
-      var text = event.text ?? "";
-      if (enabled && !readOnly && editor.replace(0, editor.documentLength(), text)) {
-        editor.resetCaretBlink(PlatformClock.now());
-        publishTextChange(previousRevision);
-      }
-    });
-    node.on(UiEventKind.AccessibilitySetSelection, event -> {
-      var request = switch event.data {
-        case Accessibility(action): action;
-        default: null;
-      };
-      if (!enabled || request == null) return;
-      if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
-        editor.resetCaretBlink(PlatformClock.now());
-        updateState();
-      }
-    });
-    return node;
-  }
+		node.on(UiEventKind.TextInput, event -> {
+			var text = event.text;
+			if (text == null || !enabled || readOnly) return;
+			if (!delegateEdit(Insert(text))) {
+				var previousRevision = editor.documentRevision();
+				if (!editor.insert(text)) return;
+				editor.resetCaretBlink(PlatformClock.now());
+				publishTextChange(previousRevision);
+			}
+			#if wasm
+			// A character queued on the canvas may arrive after the focus event
+			// activated the browser editor. Seed its caret before the next key.
+			var geometry = textNode.resolved;
+			if (geometry != null) syncCursor(editor, context, id, geometry);
+			#end
+		});
+		node.on(UiEventKind.TextEdit, event -> {
+			var edit = switch event.data {
+				case Composition(edit): edit;
+				default: null;
+			};
+			if (!enabled || readOnly || edit == null) return;
+			#if wasm
+			if (edit.historyKind == nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Paste
+				&& edit.text != null && delegateEdit(Paste(edit.text))) return;
+			#end
+			// Windows sends Backspace/Delete as both a key event and a text-edit
+			// transaction. handleKey owns deletion; applying this transaction too
+			// would delete a second character, potentially at a stale native caret.
+			#if !wasm
+			if (Environment.operatingSystem() == OperatingSystem.Windows
+				&& edit.action == TextEditAction.Delete) return;
+			#end
+			var previousRevision = editor.documentRevision();
+			if (editor.applyTextEdit(edit)) {
+				editor.resetCaretBlink(PlatformClock.now());
+				publishTextChange(previousRevision);
+			}
+		});
+		node.on(UiEventKind.AccessibilitySetValue, event -> {
+			var previousRevision = editor.documentRevision();
+			var text = event.text ?? "";
+			if (enabled && !readOnly && editor.replace(0, editor.documentLength(), text)) {
+				editor.resetCaretBlink(PlatformClock.now());
+				publishTextChange(previousRevision);
+			}
+		});
+		node.on(UiEventKind.AccessibilitySetSelection, event -> {
+			var request = switch event.data {
+				case Accessibility(action): action;
+				default: null;
+			};
+			if (!enabled || request == null) return;
+			if (editor.setSelection(request.selectionStart, request.selectionEnd)) {
+				editor.resetCaretBlink(PlatformClock.now());
+				updateState();
+			}
+		});
+		return node;
+	}
 
-  /** Publishes the focused caret and visible text-input geometry. */
-  function syncCursor(editor:TextEditorState,
-      context:BuildContext,
-      id:haxeon.ui.core.NodeId,
-      geometry:ResolvedLayoutItem):Void {
-    // Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
-    if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
-    var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
-    var topX = geometry.x + caret.x + caret.ascender * caret.slope - editor.scrollOffsetX;
-    var topY = geometry.y + caret.y + caret.ascender - editor.scrollOffsetY;
-    var bottomX = geometry.x + caret.x + caret.descender * caret.slope - editor.scrollOffsetX;
-    var bottomY = geometry.y + caret.y + caret.descender - editor.scrollOffsetY;
-    var transform:Transform2D = cast geometry.transform;
-    var screenTopX = transform.a * topX + transform.c * topY + transform.tx;
-    var screenTopY = transform.b * topX + transform.d * topY + transform.ty;
-    var screenBottomX = transform.a * bottomX + transform.c * bottomY + transform.tx;
-    var screenBottomY = transform.b * bottomX + transform.d * bottomY + transform.ty;
-    var caretRect = Rect(screenTopX.min(screenBottomX),
-      screenTopY.min(screenBottomY),
-      absolute(screenBottomX - screenTopX).max(1.0),
-      absolute(screenBottomY - screenTopY).max(1.0));
-    var caretHandler = onCaretRect?.call;
-    if (caretHandler != null) {
-      var clip = geometry.clipBounds;
-      var visible = geometry.visible && caretRect.x < clip.x + clip.width
-        && caretRect.x + caretRect.width > clip.x
-        && caretRect.y < clip.y + clip.height && caretRect.y + caretRect.height > clip.y;
-      caretHandler(visible ? caretRect : null);
-    }
-    // Passing an optional value to a listener is an escape boundary; avoid it when no listener exists.
-    if (onDiagnostics != null) publishDiagnostics(editor, context, id, caretRect);
-    if (!editor.focused
-      || !context.textInput.isOwner(id) || context.platformSurface == null || context.platformSurface.isDisposed()
-      || (context.textInput.platformChecked && !context.textInput.platformSupported)) return;
-    // The field can be document-sized inside an ancestor ScrollView. Its
-    // content height is not the viewport: only publish geometry inside
-    // the resolved ancestor clip, converted back into local text space.
-    var visible = geometry.visibleLocalBounds();
-    var visibleTop = editor.scrollOffsetY + visible.y;
-    var visibleBottom = visibleTop + visible.height;
-    // The selection is reported clamped into the text-input window, and its rectangles must lie within what
-    // is reported: those reaching past a clamped edge are left out.
-    var window = editor.surroundingText(2048, 2048);
-    var selectionGeometry:Array<TextRangeRect> = EmptyRangeRects;
-    if (window.selectionStart != window.selectionEnd) {
-      var list:Array<TextRangeRect> = [];
-      for (rect in editor.layout.selectionRangeRects(editor.anchorPosition(),
-        editor.focusPosition(),
-        visibleTop,
-        visibleBottom)) if (rect.start >= window.selectionStart
-        && rect.end <= window.selectionEnd) list.push(transformTextRangeRect(rect,
-        geometry,
-        transform,
-        editor.scrollOffsetY,
-        editor.scrollOffsetX));
-      if (list.length > 0) selectionGeometry = list;
-    }
-    var compositionGeometry:Array<TextRangeRect> = EmptyRangeRects;
-    if (editor.compositionEnd > editor.compositionStart) {
-      var list:Array<TextRangeRect> = [];
-      for (rect in editor.compositionRangeRects(visibleTop,
-        visibleBottom)) list.push(transformTextRangeRect(rect,
-        geometry,
-        transform,
-        editor.scrollOffsetY,
-        editor.scrollOffsetX));
-      if (list.length > 0) compositionGeometry = list;
-    }
-    context.textInput.update(window,
-      editor.documentLength(),
-      window.selectionStart,
-      window.selectionEnd,
-      editor.compositionStart,
-      editor.compositionEnd,
-      nativekit.ffi.NativeKitTypes.TextInputType.Text,
-      multiline
-      ? nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline
-      : nativekit.ffi.NativeKitTypes.TextInputFlags.empty(),
-      caretRect,
-      selectionGeometry,
-      compositionGeometry,
-      imeAction);
-  }
+	/** Publishes the focused caret and visible text-input geometry. */
+	function syncCursor(editor:TextEditorState,
+			context:BuildContext,
+			id:haxeon.ui.core.NodeId,
+			geometry:ResolvedLayoutItem):Void {
+		// Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
+		if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
+		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
+		var topX = geometry.x + caret.x + caret.ascender * caret.slope - editor.scrollOffsetX;
+		var topY = geometry.y + caret.y + caret.ascender - editor.scrollOffsetY;
+		var bottomX = geometry.x + caret.x + caret.descender * caret.slope - editor.scrollOffsetX;
+		var bottomY = geometry.y + caret.y + caret.descender - editor.scrollOffsetY;
+		var transform:Transform2D = cast geometry.transform;
+		var screenTopX = transform.a * topX + transform.c * topY + transform.tx;
+		var screenTopY = transform.b * topX + transform.d * topY + transform.ty;
+		var screenBottomX = transform.a * bottomX + transform.c * bottomY + transform.tx;
+		var screenBottomY = transform.b * bottomX + transform.d * bottomY + transform.ty;
+		var caretRect = Rect(screenTopX.min(screenBottomX),
+			screenTopY.min(screenBottomY),
+			absolute(screenBottomX - screenTopX).max(1.0),
+			absolute(screenBottomY - screenTopY).max(1.0));
+		var caretHandler = onCaretRect?.call;
+		if (caretHandler != null) {
+			var clip = geometry.clipBounds;
+			var visible = geometry.visible && caretRect.x < clip.x + clip.width
+				&& caretRect.x + caretRect.width > clip.x
+				&& caretRect.y < clip.y + clip.height && caretRect.y + caretRect.height > clip.y;
+			caretHandler(visible ? caretRect : null);
+		}
+		// Passing an optional value to a listener is an escape boundary; avoid it when no listener exists.
+		if (onDiagnostics != null) publishDiagnostics(editor, context, id, caretRect);
+		if (!editor.focused
+			|| !context.textInput.isOwner(id) || context.platformSurface == null || context.platformSurface.isDisposed()
+			|| (context.textInput.platformChecked && !context.textInput.platformSupported)) return;
+		// The field can be document-sized inside an ancestor ScrollView. Its
+		// content height is not the viewport: only publish geometry inside
+		// the resolved ancestor clip, converted back into local text space.
+		var visible = geometry.visibleLocalBounds();
+		var visibleTop = editor.scrollOffsetY + visible.y;
+		var visibleBottom = visibleTop + visible.height;
+		// The selection is reported clamped into the text-input window, and its rectangles must lie within what
+		// is reported: those reaching past a clamped edge are left out.
+		var window = editor.surroundingText(2048, 2048);
+		var selectionGeometry:Array<TextRangeRect> = EmptyRangeRects;
+		if (window.selectionStart != window.selectionEnd) {
+			var list:Array<TextRangeRect> = [];
+			for (rect in editor.layout.selectionRangeRects(editor.anchorPosition(),
+				editor.focusPosition(),
+				visibleTop,
+				visibleBottom)) if (rect.start >= window.selectionStart
+				&& rect.end <= window.selectionEnd) list.push(transformTextRangeRect(rect,
+				geometry,
+				transform,
+				editor.scrollOffsetY,
+				editor.scrollOffsetX));
+			if (list.length > 0) selectionGeometry = list;
+		}
+		var compositionGeometry:Array<TextRangeRect> = EmptyRangeRects;
+		if (editor.compositionEnd > editor.compositionStart) {
+			var list:Array<TextRangeRect> = [];
+			for (rect in editor.compositionRangeRects(visibleTop,
+				visibleBottom)) list.push(transformTextRangeRect(rect,
+				geometry,
+				transform,
+				editor.scrollOffsetY,
+				editor.scrollOffsetX));
+			if (list.length > 0) compositionGeometry = list;
+		}
+		context.textInput.update(window,
+			editor.documentLength(),
+			window.selectionStart,
+			window.selectionEnd,
+			editor.compositionStart,
+			editor.compositionEnd,
+			nativekit.ffi.NativeKitTypes.TextInputType.Text,
+			multiline
+			? nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline
+			: nativekit.ffi.NativeKitTypes.TextInputFlags.empty(),
+			caretRect,
+			selectionGeometry,
+			compositionGeometry,
+			imeAction);
+	}
 
-  function publishSelection(editor:TextEditorState):Void {
-    var handler = onSelectionChange?.call;
-    if (handler != null) handler(TextSelection(editor.selectionAnchor,
-      editor.selectionFocus,
-      editor.selectionAnchorAffinity,
-      editor.selectionFocusAffinity));
-  }
+	function publishSelection(editor:TextEditorState):Void {
+		var handler = onSelectionChange?.call;
+		if (handler != null) handler(TextSelection(editor.selectionAnchor,
+			editor.selectionFocus,
+			editor.selectionAnchorAffinity,
+			editor.selectionFocusAffinity));
+	}
 
-  function copyCurrentSelection(context:BuildContext, editor:TextEditorState):Bool {
-    var provider = selectionTextProvider?.call;
-    if (provider != null) {
-      var selectedText = provider();
-      if (selectedText == null) return false;
-      context.clipboard.writeText(selectedText);
-    } else {
-      if (editor.selectionStart == editor.selectionEnd) return false;
-      copySelection(context.clipboard, editor);
-    }
-    return true;
-  }
+	function copyCurrentSelection(context:BuildContext, editor:TextEditorState):Bool {
+		var provider = selectionTextProvider?.call;
+		if (provider != null) {
+			var selectedText = provider();
+			if (selectedText == null) return false;
+			context.clipboard.writeText(selectedText);
+		} else {
+			if (editor.selectionStart == editor.selectionEnd) return false;
+			copySelection(context.clipboard, editor);
+		}
+		return true;
+	}
 
-  function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:NodeId, caretRect:Null<Rect>):Void {
-    // The handler is read once: building the report calls into the editor, which may replace it.
-    var diagnostics = onDiagnostics?.call;
-    if (diagnostics == null) return;
-    var compositionText = editor.compositionStart >= 0
-      && editor.compositionEnd >= editor.compositionStart
-      ? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
-      editor.compositionEnd) : "";
-    diagnostics(TextEditorDiagnostics(id,
-      label ?? "",
-      editor.focused,
-      editor.selectionStart,
-      editor.selectionEnd,
-      editor.selectionFocus,
-      editor.compositionStart,
-      editor.compositionEnd,
-      compositionText,
-      caretRect,
-      context.textInput.platformSupported,
-      context.textInput.platformActive));
-  }
+	function publishDiagnostics(editor:TextEditorState, context:BuildContext, id:NodeId, caretRect:Null<Rect>):Void {
+		// The handler is read once: building the report calls into the editor, which may replace it.
+		var diagnostics = onDiagnostics?.call;
+		if (diagnostics == null) return;
+		var compositionText = editor.compositionStart >= 0
+			&& editor.compositionEnd >= editor.compositionStart
+			? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
+			editor.compositionEnd) : "";
+		diagnostics(TextEditorDiagnostics(id,
+			label ?? "",
+			editor.focused,
+			editor.selectionStart,
+			editor.selectionEnd,
+			editor.selectionFocus,
+			editor.compositionStart,
+			editor.compositionEnd,
+			compositionText,
+			caretRect,
+			context.textInput.platformSupported,
+			context.textInput.platformActive));
+	}
 
-  function pageStep(editor:TextEditorState, editorContent:RenderNode, direction:Int):Int {
-    var pageHeight = pageHeightProvider?.call;
-    var height = pageHeight != null ? pageHeight() : editorContent.resolved == null
-      ? 0.0 : (cast editorContent.resolved:ResolvedLayoutItem)
-      .height;
-    var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
-    var lineHeight = editor.layout.paragraphStyle.lineHeight;
-    var step = lineHeight == null ? (caret.descender - caret.ascender).abs() : lineHeight;
-    // Keep one line of overlap between consecutive pages.
-    return direction
-      * (height.isFinite() && height > 0 ? ((height / step.max(1.0)).floor() - 1).max(1).toInt() : 1);
-  }
+	function pageStep(editor:TextEditorState, editorContent:RenderNode, direction:Int):Int {
+		var pageHeight = pageHeightProvider?.call;
+		var height = pageHeight != null ? pageHeight() : editorContent.resolved == null
+			? 0.0 : (cast editorContent.resolved:ResolvedLayoutItem)
+			.height;
+		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
+		var lineHeight = editor.layout.paragraphStyle.lineHeight;
+		var step = lineHeight == null ? (caret.descender - caret.ascender).abs() : lineHeight;
+		// Keep one line of overlap between consecutive pages.
+		return direction
+			* (height.isFinite() && height > 0 ? ((height / step.max(1.0)).floor() - 1).max(1).toInt() : 1);
+	}
 
-  /** Applies a wheel delta and re-pins to the tail when the view reaches the end again. */
-  static function scrollViewportY(editor:TextEditorState, deltaY:Float):Bool {
-    var changed = editor.scrollBy(deltaY);
-    if (changed) editor.updateTailFollowing();
-    return changed;
-  }
+	/** Applies a wheel delta and re-pins to the tail when the view reaches the end again. */
+	static function scrollViewportY(editor:TextEditorState, deltaY:Float):Bool {
+		var changed = editor.scrollBy(deltaY);
+		if (changed) editor.updateTailFollowing();
+		return changed;
+	}
 
-  static function copySelection(clipboard:haxeon.ui.core.ClipboardService, editor:TextEditorState):Void {
-    if (editor.selectionStart != editor.selectionEnd)
-      clipboard.writeText(editor.documentOffsets().sliceCodepoints(editor.selectionStart,
-        editor.selectionEnd));
-  }
+	static function copySelection(clipboard:haxeon.ui.core.ClipboardService, editor:TextEditorState):Void {
+		if (editor.selectionStart != editor.selectionEnd)
+			clipboard.writeText(editor.documentOffsets().sliceCodepoints(editor.selectionStart,
+				editor.selectionEnd));
+	}
 
-  static function paintSelection(canvas:Canvas,
-      editor:TextEditorState,
-      active:Bool,
-      theme:haxeon.ui.theme.Theme,
-      additional:Array<TextSelection>,
-      minY:Float,
-      maxY:Float):Void {
-    canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
-    for (selection in additional)
-      for (rect in editor.layout.selectionRects(TextPosition(selection.anchor, selection.anchorAffinity),
-        TextPosition(selection.focus, selection.focusAffinity),
-        minY,
-        maxY)) canvas.fillRectIfPositive(rect,
-        active ? theme.textSelection : theme.textSelectionInactive);
-    if (editor.selectionStart != editor.selectionEnd) {
-      for (rect in editor.layout.selectionRects(editor.anchorPosition(),
-        editor.focusPosition(), minY, maxY)) canvas.fillRectIfPositive(rect,
-        active ? theme.textSelection : theme.textSelectionInactive);
-    }
-  }
+	static function paintSelection(canvas:Canvas,
+			editor:TextEditorState,
+			active:Bool,
+			theme:haxeon.ui.theme.Theme,
+			additional:Array<TextSelection>,
+			minY:Float,
+			maxY:Float):Void {
+		canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+		for (selection in additional)
+			for (rect in editor.layout.selectionRects(TextPosition(selection.anchor, selection.anchorAffinity),
+				TextPosition(selection.focus, selection.focusAffinity),
+				minY,
+				maxY)) canvas.fillRectIfPositive(rect,
+				active ? theme.textSelection : theme.textSelectionInactive);
+		if (editor.selectionStart != editor.selectionEnd) {
+			for (rect in editor.layout.selectionRects(editor.anchorPosition(),
+				editor.focusPosition(), minY, maxY)) canvas.fillRectIfPositive(rect,
+				active ? theme.textSelection : theme.textSelectionInactive);
+		}
+	}
 
-  static function paintEditorDecorations(canvas:Canvas,
-      editor:TextEditorState,
-      active:Bool,
-      theme:haxeon.ui.theme.Theme,
-      timeSeconds:Float,
-      showCaret:Bool = true,
-      ?additional:Array<TextSelection>):Void {
-    if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
-      canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
-    if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
-      for (rect in editor.compositionRects()) canvas.fillRectIfPositive(Rect(rect.x,
-        rect.y + rect.height - 1.0, rect.width, 1.0),
-        Color.rgba(0.95, 0.75, 0.24, 1.0));
-    }
-    if (showCaret && active && additional != null
-      && editor.isCaretVisible(timeSeconds)) for (selection in additional) if (selection.anchor
-      == selection.focus) {
-      var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
-      var topX = caret.x + caret.ascender * caret.slope;
-      var bottomX = caret.x + caret.descender * caret.slope;
-      canvas.fillRectIfPositive(Rect(topX.min(bottomX),
-        caret.y + caret.ascender.min(caret.descender),
-        absolute(bottomX - topX).max(1.0),
-        absolute(caret.descender - caret.ascender).max(1.0)),
-        theme.textCaret);
-    }
-    if (showCaret && active && editor.selectionStart == editor.selectionEnd && editor.isCaretVisible(timeSeconds)) {
-      var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
-      var topX = caret.x + caret.ascender * caret.slope;
-      var topY = caret.y + caret.ascender;
-      var bottomX = caret.x + caret.descender * caret.slope;
-      var bottomY = caret.y + caret.descender;
-      var x = topX.min(bottomX);
-      var y = topY.min(bottomY);
-      var height = absolute(bottomY - topY).max(1.0);
-      canvas.fillRectIfPositive(Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
-    }
-  }
+	static function paintEditorDecorations(canvas:Canvas,
+			editor:TextEditorState,
+			active:Bool,
+			theme:haxeon.ui.theme.Theme,
+			timeSeconds:Float,
+			showCaret:Bool = true,
+			?additional:Array<TextSelection>):Void {
+		if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
+			canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
+		if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
+			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(Rect(rect.x,
+				rect.y + rect.height - 1.0, rect.width, 1.0),
+				Color.rgba(0.95, 0.75, 0.24, 1.0));
+		}
+		if (showCaret && active && additional != null
+			&& editor.isCaretVisible(timeSeconds)) for (selection in additional) if (selection.anchor
+			== selection.focus) {
+			var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
+			var topX = caret.x + caret.ascender * caret.slope;
+			var bottomX = caret.x + caret.descender * caret.slope;
+			canvas.fillRectIfPositive(Rect(topX.min(bottomX),
+				caret.y + caret.ascender.min(caret.descender),
+				absolute(bottomX - topX).max(1.0),
+				absolute(caret.descender - caret.ascender).max(1.0)),
+				theme.textCaret);
+		}
+		if (showCaret && active && editor.selectionStart == editor.selectionEnd && editor.isCaretVisible(timeSeconds)) {
+			var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
+			var topX = caret.x + caret.ascender * caret.slope;
+			var topY = caret.y + caret.ascender;
+			var bottomX = caret.x + caret.descender * caret.slope;
+			var bottomY = caret.y + caret.descender;
+			var x = topX.min(bottomX);
+			var y = topY.min(bottomY);
+			var height = absolute(bottomY - topY).max(1.0);
+			canvas.fillRectIfPositive(Rect(x, y, absolute(bottomX - topX).max(1.0), height), theme.textCaret);
+		}
+	}
 
-  static inline function absolute(value:Float):Float return value < 0.0 ? -value : value;
+	static inline function absolute(value:Float):Float return value < 0.0 ? -value : value;
 
-  static function transformTextRangeRect(rect:TextRangeRect,
-      geometry:ResolvedLayoutItem,
-      transform:Transform2D,
-      scrollOffsetY:Float,
-      scrollOffsetX:Float = 0.0):TextRangeRect {
-    var left = geometry.x + rect.x - scrollOffsetX;
-    var top = geometry.y + rect.y - scrollOffsetY;
-    var right = left + rect.width;
-    var bottom = top + rect.height;
-    var x0 = transform.a * left + transform.c * top + transform.tx;
-    var y0 = transform.b * left + transform.d * top + transform.ty;
-    var x1 = transform.a * right + transform.c * top + transform.tx;
-    var y1 = transform.b * right + transform.d * top + transform.ty;
-    var x2 = transform.a * left + transform.c * bottom + transform.tx;
-    var y2 = transform.b * left + transform.d * bottom + transform.ty;
-    var x3 = transform.a * right + transform.c * bottom + transform.tx;
-    var y3 = transform.b * right + transform.d * bottom + transform.ty;
-    var minX = x0.min(x1).min(x2.min(x3));
-    var minY = y0.min(y1).min(y2.min(y3));
-    var maxX = x0.max(x1).max(x2.max(x3));
-    var maxY = y0.max(y1).max(y2.max(y3));
-    return TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
-  }
+	static function transformTextRangeRect(rect:TextRangeRect,
+			geometry:ResolvedLayoutItem,
+			transform:Transform2D,
+			scrollOffsetY:Float,
+			scrollOffsetX:Float = 0.0):TextRangeRect {
+		var left = geometry.x + rect.x - scrollOffsetX;
+		var top = geometry.y + rect.y - scrollOffsetY;
+		var right = left + rect.width;
+		var bottom = top + rect.height;
+		var x0 = transform.a * left + transform.c * top + transform.tx;
+		var y0 = transform.b * left + transform.d * top + transform.ty;
+		var x1 = transform.a * right + transform.c * top + transform.tx;
+		var y1 = transform.b * right + transform.d * top + transform.ty;
+		var x2 = transform.a * left + transform.c * bottom + transform.tx;
+		var y2 = transform.b * left + transform.d * bottom + transform.ty;
+		var x3 = transform.a * right + transform.c * bottom + transform.tx;
+		var y3 = transform.b * right + transform.d * bottom + transform.ty;
+		var minX = x0.min(x1).min(x2.min(x3));
+		var minY = y0.min(y1).min(y2.min(y3));
+		var maxX = x0.max(x1).max(x2.max(x3));
+		var maxY = y0.max(y1).max(y2.max(y3));
+		return TextRangeRect(rect.start, rect.end, minX, minY, maxX - minX, maxY - minY, rect.visualLeftIsStart);
+	}
 
-  /** Builds an accessory with the field's style as its parent. */
-  static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
-    return context.withStyleParent(computed, () -> context.buildKeyed(Key(slot), view));
+	/** Builds an accessory with the field's style as its parent. */
+	static function buildAccessory(context:BuildContext, computed:ComputedStyle, slot:String, view:View):ViewRoot
+		return context.withStyleParent(computed, () -> context.buildKeyed(Key(slot), view));
 
-  /**
+	/**
 	 * The box a field has when it is given no style, a new one each call: 240 wide, 40 high (120 when `multiline`), padded,
 	 * with rounded corners and clipped across. A caller changes what it means and passes the result as the field's `style`.
 	 */
-  public static function defaultStyle(multiline:Bool = false):LayoutStyle {
-    var result = LayoutStyle {
-      width = LayoutAxis.fixed(240.0),
-      height = LayoutAxis.fixed(multiline ? 120.0 : 40.0),
-      padding = Insets(10.0, 8.0, 10.0, 8.0)
-    };
-    result.radius = CornerRadii.all(5.0);
-    result.clipHorizontal = true;
-    return result;
-  }
+	public static function defaultStyle(multiline:Bool = false):LayoutStyle {
+		var result = LayoutStyle {
+			width = LayoutAxis.fixed(240.0),
+			height = LayoutAxis.fixed(multiline ? 120.0 : 40.0),
+			padding = Insets(10.0, 8.0, 10.0, 8.0)
+		};
+		result.radius = CornerRadii.all(5.0);
+		result.clipHorizontal = true;
+		return result;
+	}
 }
 
 /**
@@ -1398,183 +1399,183 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
  * not the editor's. A scroll still reaches the field.
  */
 struct FieldControl implements View implements Equatable {
-  static final STOPS = [
-    UiEventKind.PointerDown, UiEventKind.PointerMove, UiEventKind.PointerUp, UiEventKind.PointerCancel,
-    UiEventKind.KeyDown, UiEventKind.KeyRepeat, UiEventKind.TextInput, UiEventKind.TextEdit, UiEventKind.Activate,
-    UiEventKind.AccessibilitySetValue, UiEventKind.AccessibilitySetSelection, UiEventKind.Focus, UiEventKind.Blur,
-    UiEventKind.FocusLost
-  ];
+	static final STOPS = [
+		UiEventKind.PointerDown, UiEventKind.PointerMove, UiEventKind.PointerUp, UiEventKind.PointerCancel,
+		UiEventKind.KeyDown, UiEventKind.KeyRepeat, UiEventKind.TextInput, UiEventKind.TextEdit, UiEventKind.Activate,
+		UiEventKind.AccessibilitySetValue, UiEventKind.AccessibilitySetSelection, UiEventKind.Focus, UiEventKind.Blur,
+		UiEventKind.FocusLost
+	];
 
-  /** The control. */
-  public final control:Child;
+	/** The control. */
+	public final control:Child;
 
-  /** `control` as an accessory of a text field. */
-  public function new(control:View)
-    this.control = Child(control);
+	/** `control` as an accessory of a text field. */
+	public function new(control:View)
+		this.control = Child(control);
 
-  public function build(context:BuildContext):ViewRoot {
-    var modifier = RootModifier();
-    for (kind in STOPS)
-      modifier.on(kind, event -> event.stopPropagation());
-    return context.build(control.view, modifier);
-  }
+	public function build(context:BuildContext):ViewRoot {
+		var modifier = RootModifier();
+		for (kind in STOPS)
+			modifier.on(kind, event -> event.stopPropagation());
+		return context.build(control.view, modifier);
+	}
 }
 
 /** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
 internal class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
-  public static inline var TouchSlop:Float = 8.0;
+	public static inline var TouchSlop:Float = 8.0;
 
-  public var tracking:Bool = false;
-  public var panning:Bool = false;
-  public var pointer:Int = 0;
-  public var startX:Float = 0.0;
-  public var startY:Float = 0.0;
-  public var lastX:Float = 0.0;
-  public var lastY:Float = 0.0;
-  public final velocity:VelocityTracker = VelocityTracker();
+	public var tracking:Bool = false;
+	public var panning:Bool = false;
+	public var pointer:Int = 0;
+	public var startX:Float = 0.0;
+	public var startY:Float = 0.0;
+	public var lastX:Float = 0.0;
+	public var lastY:Float = 0.0;
+	public final velocity:VelocityTracker = VelocityTracker();
 
-  var flingX:Float = 0.0;
-  var flingY:Float = 0.0;
-  var scheduler:Null<AnimationScheduler> = null;
-  var handle:Null<AnimationHandle> = null;
-  var editor:Null<TextEditorState> = null;
-  var onRefresh:Null<Void->Void> = null;
+	var flingX:Float = 0.0;
+	var flingY:Float = 0.0;
+	var scheduler:Null<AnimationScheduler> = null;
+	var handle:Null<AnimationHandle> = null;
+	var editor:Null<TextEditorState> = null;
+	var onRefresh:Null<Void->Void> = null;
 
-  public function new() {}
+	public function new() {}
 
-  public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
-      escaping onRefresh:Void->Void):Void {
-    this.scheduler = scheduler;
-    this.editor = editor;
-    this.onRefresh = onRefresh;
-  }
+	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
+			escaping onRefresh:Void->Void):Void {
+		this.scheduler = scheduler;
+		this.editor = editor;
+		this.onRefresh = onRefresh;
+	}
 
-  public function begin(pointer:Int, x:Float, y:Float):Void {
-    stopFling();
-    this.pointer = pointer;
-    tracking = true;
-    panning = false;
-    startX = lastX = x;
-    startY = lastY = y;
-    velocity.reset();
-  }
+	public function begin(pointer:Int, x:Float, y:Float):Void {
+		stopFling();
+		this.pointer = pointer;
+		tracking = true;
+		panning = false;
+		startX = lastX = x;
+		startY = lastY = y;
+		velocity.reset();
+	}
 
-  public function startFling(velocityX:Float, velocityY:Float, allowX:Bool, allowY:Bool):Void {
-    stopFling();
-    var ed = editor;
-    var sched = scheduler;
-    if (ed == null || ed.isDisposed()) return;
-    flingX = allowX ? ScrollController.flingStartVelocity(velocityX, ed.scrollOffsetX, ed.maxScrollX()) : 0.0;
-    flingY = allowY ? ScrollController.flingStartVelocity(velocityY, ed.scrollOffsetY, ed.maxScrollY()) : 0.0;
-    if ((flingX != 0.0 || flingY != 0.0) && sched != null) handle = sched.track(this);
-  }
+	public function startFling(velocityX:Float, velocityY:Float, allowX:Bool, allowY:Bool):Void {
+		stopFling();
+		var ed = editor;
+		var sched = scheduler;
+		if (ed == null || ed.isDisposed()) return;
+		flingX = allowX ? ScrollController.flingStartVelocity(velocityX, ed.scrollOffsetX, ed.maxScrollX()) : 0.0;
+		flingY = allowY ? ScrollController.flingStartVelocity(velocityY, ed.scrollOffsetY, ed.maxScrollY()) : 0.0;
+		if ((flingX != 0.0 || flingY != 0.0) && sched != null) handle = sched.track(this);
+	}
 
-  public function advance(deltaSeconds:Float):Bool {
-    var ed = editor;
-    if (ed == null || ed.isDisposed() || (flingX == 0.0 && flingY == 0.0)) {
-      handle = null;
-      return false;
-    }
-    if (deltaSeconds <= 0.0) return true;
-    var decay = ScrollController.flingDecay(deltaSeconds);
-    var travel = ScrollController.flingTravel(decay);
-    var movedX = flingX != 0.0 && ed.scrollByX(flingX * travel);
-    var movedY = false;
-    if (flingY != 0.0) {
-      movedY = ed.scrollBy(flingY * travel);
-      if (movedY) ed.updateTailFollowing();
-    }
-    flingX = movedX ? ScrollController.flingNextVelocity(flingX, decay) : 0.0;
-    flingY = movedY ? ScrollController.flingNextVelocity(flingY, decay) : 0.0;
-    var cb = onRefresh;
-    if ((movedX || movedY) && cb != null) cb();
-    var active = flingX != 0.0 || flingY != 0.0;
-    if (!active) handle = null;
-    return active;
-  }
+	public function advance(deltaSeconds:Float):Bool {
+		var ed = editor;
+		if (ed == null || ed.isDisposed() || (flingX == 0.0 && flingY == 0.0)) {
+			handle = null;
+			return false;
+		}
+		if (deltaSeconds <= 0.0) return true;
+		var decay = ScrollController.flingDecay(deltaSeconds);
+		var travel = ScrollController.flingTravel(decay);
+		var movedX = flingX != 0.0 && ed.scrollByX(flingX * travel);
+		var movedY = false;
+		if (flingY != 0.0) {
+			movedY = ed.scrollBy(flingY * travel);
+			if (movedY) ed.updateTailFollowing();
+		}
+		flingX = movedX ? ScrollController.flingNextVelocity(flingX, decay) : 0.0;
+		flingY = movedY ? ScrollController.flingNextVelocity(flingY, decay) : 0.0;
+		var cb = onRefresh;
+		if ((movedX || movedY) && cb != null) cb();
+		var active = flingX != 0.0 || flingY != 0.0;
+		if (!active) handle = null;
+		return active;
+	}
 
-  public function stopFling():Void {
-    flingX = 0.0;
-    flingY = 0.0;
-    var current = handle;
-    if (current != null) current.cancel();
-    handle = null;
-  }
+	public function stopFling():Void {
+		flingX = 0.0;
+		flingY = 0.0;
+		var current = handle;
+		if (current != null) current.cancel();
+		handle = null;
+	}
 
-  public function releaseBuild():Void {
-    tracking = false;
-    panning = false;
-    stopFling();
-    editor = null;
-    onRefresh = null;
-    scheduler = null;
-  }
+	public function releaseBuild():Void {
+		tracking = false;
+		panning = false;
+		stopFling();
+		editor = null;
+		onRefresh = null;
+		scheduler = null;
+	}
 
-  public function dispose():Void {
-    releaseBuild();
-  }
+	public function dispose():Void {
+		releaseBuild();
+	}
 }
 
 /** A text field's state while it is mounted: its editor, made by its first build, and its pointer gestures. */
 class TextFieldState implements Disposable implements BuildCallbacks {
-  /** The field's editor, with its text, selection, history and layout; null until the field's first build. */
-  public private(set) var editor:Null<TextEditorState> = null;
+	/** The field's editor, with its text, selection, history and layout; null until the field's first build. */
+	public private(set) var editor:Null<TextEditorState> = null;
 
-  @:allow(haxeon.ui.widgets.text.TextField) final drag = SelectionDragController();
-  var pan:Null<ReadOnlyTouchPanController> = null;
-  @:allow(haxeon.ui.widgets.text.TextField) var lastRevealOffset:Null<Int>;
-  final lineNumbers:Array<haxeon.ui.TextLayout> = [];
+	@:allow(haxeon.ui.widgets.text.TextField) final drag = SelectionDragController();
+	var pan:Null<ReadOnlyTouchPanController> = null;
+	@:allow(haxeon.ui.widgets.text.TextField) var lastRevealOffset:Null<Int>;
+	final lineNumbers:Array<haxeon.ui.TextLayout> = [];
 
-  @:allow(haxeon.ui.widgets.text.TextField)
-  function lineNumber(slot:Int, line:Int, fonts:haxeon.ui.FontCollection, style:TextStyle):haxeon.ui.TextLayout {
-    var text = '$line';
-    var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(TextWrap.None);
-    if (slot == lineNumbers.length)
-      lineNumbers.push(haxeon.ui.TextLayout.create(fonts, text, 256.0, style, paragraph));
-    var layout = lineNumbers[slot];
-    if (layout.textStyle != style) layout.update(text, 256.0, style, paragraph);
-    else if (layout.text != text) layout.setText(text);
-    return layout;
-  }
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function lineNumber(slot:Int, line:Int, fonts:haxeon.ui.FontCollection, style:TextStyle):haxeon.ui.TextLayout {
+		var text = '$line';
+		var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(TextWrap.None);
+		if (slot == lineNumbers.length)
+			lineNumbers.push(haxeon.ui.TextLayout.create(fonts, text, 256.0, style, paragraph));
+		var layout = lineNumbers[slot];
+		if (layout.textStyle != style) layout.update(text, 256.0, style, paragraph);
+		else if (layout.text != text) layout.setText(text);
+		return layout;
+	}
 
-  @:allow(haxeon.ui.widgets.text.TextField) function new() {}
+	@:allow(haxeon.ui.widgets.text.TextField) function new() {}
 
-  /** The editor, made from the first build's text and style. */
-  @:allow(haxeon.ui.widgets.text.TextField)
-  function editorFor(fonts:haxeon.ui.FontCollection, value:String, textStyle:TextStyle, paragraph:ParagraphStyle,
-      document:Null<TextDocument>):TextEditorState {
-    var current = editor;
-    if (current != null) return current;
-    var made = TextEditorState(fonts, value, textStyle, paragraph, document);
-    editor = made;
-    return made;
-  }
+	/** The editor, made from the first build's text and style. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function editorFor(fonts:haxeon.ui.FontCollection, value:String, textStyle:TextStyle, paragraph:ParagraphStyle,
+			document:Null<TextDocument>):TextEditorState {
+		var current = editor;
+		if (current != null) return current;
+		var made = TextEditorState(fonts, value, textStyle, paragraph, document);
+		editor = made;
+		return made;
+	}
 
-  /** The touch pan of a read-only multiline field, made when one first asks. */
-  @:allow(haxeon.ui.widgets.text.TextField)
-  function touchPan():ReadOnlyTouchPanController {
-    var current = pan;
-    if (current != null) return current;
-    var made = ReadOnlyTouchPanController();
-    pan = made;
-    return made;
-  }
+	/** The touch pan of a read-only multiline field, made when one first asks. */
+	@:allow(haxeon.ui.widgets.text.TextField)
+	function touchPan():ReadOnlyTouchPanController {
+		var current = pan;
+		if (current != null) return current;
+		var made = ReadOnlyTouchPanController();
+		pan = made;
+		return made;
+	}
 
-  public function releaseBuild():Void {
-    drag.releaseBuild();
-    var current = pan;
-    if (current != null) current.releaseBuild();
-  }
+	public function releaseBuild():Void {
+		drag.releaseBuild();
+		var current = pan;
+		if (current != null) current.releaseBuild();
+	}
 
-  public function dispose():Void {
-    var current = editor;
-    if (current != null) current.dispose();
-    editor = null;
-    drag.dispose();
-    for (number in lineNumbers) number.dispose();
-    lineNumbers.truncate(0);
-    var touch = pan;
-    if (touch != null) touch.dispose();
-    pan = null;
-  }
+	public function dispose():Void {
+		var current = editor;
+		if (current != null) current.dispose();
+		editor = null;
+		drag.dispose();
+		for (number in lineNumbers) number.dispose();
+		lineNumbers.truncate(0);
+		var touch = pan;
+		if (touch != null) touch.dispose();
+		pan = null;
+	}
 }

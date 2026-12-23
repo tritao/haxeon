@@ -378,7 +378,8 @@ class DuplicateBranchLint {
 
 	static function exprKey(expr:AstExpression):Null<String>
 		return switch expr {
-			case ErrorExpression(_) | TemporaryVariable(_, _) | DeclaredVariable(_, _, _) | Lambda(_, _, _, _, _, _, _, _):
+			case ErrorExpression(_) | TemporaryVariable(_, _) | DeclaredVariable(_, _, _) | Lambda(_, _, _, _, _, _, _,
+				_):
 				null;
 			case AnnotatedExpression(meta, inner, _):
 				var k = exprKey(inner);
