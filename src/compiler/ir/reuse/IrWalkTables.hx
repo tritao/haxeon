@@ -384,7 +384,10 @@ class IrWalkTables {
  * Incrementally digests a walk-table section (`IrObject`, `IrInterface`, `IrEnum`, `IrNative`, `IrCNative`, `IrStaticField`)
  * as a 2-level Merkle digest of its canonical per-entry encodings, reusing the 32-byte entry digest of every entry whose
  * immutable reference is unchanged from the last digested list.
+ *
+ * `@:generic`: one per entry type, whose entries compare by reference; erased, each comparison is a dynamic equality.
  */
+@:generic
 private class WalkSectionCache<T> {
 	var items:Array<T> = [];
 	var entryDigests:Null<haxe.io.Bytes> = null;
