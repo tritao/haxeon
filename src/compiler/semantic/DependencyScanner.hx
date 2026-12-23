@@ -71,7 +71,7 @@ class DependencyScanner {
 				}
 				scanColumnarExpr(body, initId, dependencies, typeParameters);
 			case SAssignment:
-				referenced(body.strings[body.stmtArg0At(id)], dependencies);
+				scanWritten(body.strings[body.stmtArg0At(id)], dependencies);
 				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
 			case STemporaryAssignment:
 				scanColumnarExpr(body, body.stmtArg1At(id), dependencies, typeParameters);
@@ -111,7 +111,7 @@ class DependencyScanner {
 					typeParameters);
 				scanColumnarExpr(body, body.stmtArg2At(id), dependencies, typeParameters);
 			case SIncrement:
-				referenced(body.strings[body.stmtArg0At(id)], dependencies);
+				scanWritten(body.strings[body.stmtArg0At(id)], dependencies);
 			case SIf:
 				scanColumnarExpr(body, body.stmtArg0At(id), dependencies, typeParameters);
 				var arg2 = body.stmtArg2At(id);
@@ -328,7 +328,7 @@ class DependencyScanner {
 					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
-					addQualifiedOwner(name, dependencies);
+					addQualifiedOwner(name, dependencies.required);
 				}
 				var aStart = body.exprArg1At(id), aux = body.exprAuxAt(id);
 				var aCount = aux >= 0 ? aux >>> 1 : body.poolAt(~aux);
@@ -447,7 +447,7 @@ class DependencyScanner {
 				}
 				scanExpression(e, dependencies, typeParameters);
 			case Assignment(name, e, _):
-				referenced(name, dependencies);
+				scanWritten(name, dependencies);
 				scanExpression(e, dependencies, typeParameters);
 			case TemporaryAssignment(_, e, _), DeclaredAssignment(_, _, e, _), Return(e, _):
 				scanExpression(e, dependencies, typeParameters);
@@ -480,7 +480,7 @@ class DependencyScanner {
 			case ReturnVoid(_):
 			case Break(_), Continue(_):
 			case Increment(name, _, _):
-				referenced(name, dependencies);
+				scanWritten(name, dependencies);
 			case If(c, y, n, _):
 				scanExpression(c, dependencies, typeParameters);
 				for (x in y)
@@ -676,7 +676,7 @@ class DependencyScanner {
 					else if (dot < 0 && !dependencies.inPattern && isTypeName(name))
 						scanTypeValue(name, dependencies, typeParameters);
 					referenced(name, dependencies);
-					addQualifiedOwner(name, dependencies);
+					addQualifiedOwner(name, dependencies.required);
 				}
 				for (a in args)
 					scanExpression(a, dependencies, typeParameters);
@@ -794,8 +794,17 @@ class DependencyScanner {
 		if (StdlibNames.ENUM_VALUE_TOOL_NAMES.indexOf(name) >= 0)
 			dependencies.optional.set(StdlibNames.ENUM_TOOLS, true);
 
+	/**
+	 * A name written to: a type's static (`Counter.total = 1`) needs the type's module, as reading it does. It is taken when there
+	 * is one, as the name may be a local's, which typing tells.
+	 */
+	static function scanWritten(name:String, dependencies:ScannedDependencies):Void {
+		referenced(name, dependencies);
+		addQualifiedOwner(name, dependencies.optional);
+	}
+
 	static function scanQualifiedDependency(name:String, dependencies:ScannedDependencies):Void {
-		addQualifiedOwner(name, dependencies);
+		addQualifiedOwner(name, dependencies.required);
 	}
 
 	/** Like `scanType`, for names that count as dependencies only when they name a source module. */
@@ -887,7 +896,7 @@ class DependencyScanner {
 			default: false;
 		};
 
-	static function addQualifiedOwner(name:String, dependencies:ScannedDependencies):Void {
+	static function addQualifiedOwner(name:String, modules:Map<String, Bool>):Void {
 		var length = name.length, segmentStart = 0, hasSeparator = false;
 		for (cursor in 0...length)
 			if (name.charCodeAt(cursor) == 46) {
@@ -901,7 +910,7 @@ class DependencyScanner {
 				if (cursor > segmentStart) {
 					var first = name.charCodeAt(segmentStart);
 					if (first != null && first >= 65 && first <= 90) {
-						dependencies.required.set(cursor == length ? name : name.substring(0, cursor), true);
+						modules.set(cursor == length ? name : name.substring(0, cursor), true);
 						return;
 					}
 				}
