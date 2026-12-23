@@ -86,7 +86,9 @@ allocations); wall of the CLI is reported, never compared. The CLI keeps the dig
 an unmeasured build fills it, as a user's first build does, and each measured command then runs on a fresh copy of the project.
 One more build, with the store emptied again (`*_build_empty_store_instructions`, a regression guard), measures the build that
 hashes every input, the pinned Haxe and the compiler's sources among them. No command the guard runs reads or writes the user's
-store. It runs in two modes, each with metrics of its own, so the result never depends on what happens to be built:
+store. The build and unit caches, which the CLI otherwise shares between the user's projects, are in the project's copy
+(HAXEON_BUILD_CACHE, HAXEON_UNIT_CACHE), so each command starts from empty ones. It runs in two modes, each with metrics of its
+own, so the result never depends on what happens to be built:
   vm    always: haxeon-aot set aside for the run, so the CLI and the server are the VM running their bytecode (the server's
         compiled once into the guard's session directory)
   aot   the CLI and compiler built ahead of time (haxeon-aot, built first when not current): it runs the CLI and serves the
@@ -1112,6 +1114,10 @@ def measure_small_project_mode(out, mode, expected_server):
                HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
                HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
                HAXEON_COMPILER_IDLE_SECONDS="1",
+               # In the project, so that `fresh_project` empties them: the store names a build by its project's path, which is the
+               # same for every command, and one in the user's cache would answer each from the one before.
+               HAXEON_BUILD_CACHE=os.path.join(project, ".haxeon", "queries"),
+               HAXEON_UNIT_CACHE=os.path.join(project, ".haxeon", "unit-cache"),
                PERF_GUARD_LOG=os.path.join(work, "command.log"), PERF_GUARD_WALL=os.path.join(work, "wall"),
                PERF_GUARD_SERVER=os.path.join(work, "server"), PERF_GUARD_PATH=os.environ.get("PATH", ""))
     stop_workers(session)
