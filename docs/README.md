@@ -100,6 +100,7 @@ Compiler (ADR 0003 and its follow-ups):
 - [REACHABILITY_WALK.md](design/REACHABILITY_WALK.md): the type-aware reachability walk and prune.
 - [REACHABILITY_REUSE.md](design/REACHABILITY_REUSE.md): how a session keeps its reachability walks across edits.
 - [LIVE_PRUNING.md](design/LIVE_PRUNING.md): live builds pruned like one-shot builds, with incremental reachability.
+- [COMPILE_ON_FIRST_CALL.md](design/COMPILE_ON_FIRST_CALL.md): proposal: where a large app's start goes on the JIT, and what could shorten it.
 - [ENUM_PASS_PHASE_ORDER.md](design/ENUM_PASS_PHASE_ORDER.md): enum lowering order.
 - [DYNAMIC_SITE_BOUNDARIES.md](design/DYNAMIC_SITE_BOUNDARIES.md): typed dynamic sites.
 - [PROVIDER_INVENTORY.md](design/PROVIDER_INVENTORY.md): which generated functions serve which operation.
