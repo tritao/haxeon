@@ -1149,13 +1149,18 @@ class TreeController {
 		var entry = entryAt(index);
 		ensureEntryDetails(entry);
 		var nodeKey = entry.key;
-		var builder = view.itemBuilder;
-		var item = builder == null ? view.model.value.buildItem(nodeKey) : builder.call(nodeKey, entry.expanded);
-		if (item == null) throw Exception('TreeView model returned null for key $nodeKey');
-		var label = view.model.value.accessibleLabel(nodeKey) ?? nodeKey;
-		return TreeViewRow(nodeKey, label, item,
+		final model = view.model;
+		final builder = view.itemBuilder;
+		var buildItem:Void->View = if (builder == null) () -> model.value.buildItem(nodeKey) else {
+			final custom:Builder<(String, Bool) -> View> = builder;
+			() -> custom.call(nodeKey, entry.expanded);
+		};
+		var buildLabel:Void->String = () -> model.value.accessibleLabel(nodeKey) ?? nodeKey;
+		return TreeViewRow(nodeKey,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
 			current.guides,
+			buildItem,
+			buildLabel,
 			() -> {
 				select(nodeKey);
 			}, event -> {
@@ -1186,7 +1191,7 @@ class TreeController {
 				if (PlatformClock.now() > pendingFocusUntil
 					|| context.interactionStates.get(node.id).contains(StyleState.Focused))
 					pendingFocusKey = null;
-				else context.requestFocusAfterLayout(node.id, label);
+				else context.requestFocusAfterLayout(node.id, buildLabel());
 			}
 		}, event -> {
 			// A menu on a selected row applies to the whole selection.
@@ -1310,6 +1315,8 @@ private struct TreeViewRow implements Component implements Equatable {
 	/** The kind of component it is, "tree-view-row". */
 	public static final Kind = StyleType("tree-view-row");
 
+	final buildItem:Void->View;
+	final buildLabel:Void->String;
 	final onSelect:Void->Void;
 	final onActivate:UiEvent->Void;
 	final onToggle:Void->Void;
@@ -1319,14 +1326,14 @@ private struct TreeViewRow implements Component implements Equatable {
 	final onContextMenu:UiEvent->Void;
 
 	public function new(final itemKey:String,
-			final label:String,
-			final child:View,
 			final entry:TreeEntry,
 			final indentWidth:Float,
 			final verticalGuidesOnly:Bool,
 			final compactLeafIndent:Bool,
 			final selected:Bool,
 			final guideFade:TreeGuideVisibility,
+			escaping buildItem:Void->View,
+			escaping buildLabel:Void->String,
 			escaping onSelect:Void->Void,
 			escaping onActivate:UiEvent->Void,
 			escaping onToggle:Void->Void,
@@ -1334,6 +1341,8 @@ private struct TreeViewRow implements Component implements Equatable {
 			escaping onKey:UiEvent->Void,
 			escaping onBuilt:RenderNode->Void,
 			escaping onContextMenu:UiEvent->Void) {
+		this.buildItem = buildItem;
+		this.buildLabel = buildLabel;
 		this.onSelect = onSelect;
 		this.onActivate = onActivate;
 		this.onToggle = onToggle;
@@ -1353,6 +1362,10 @@ private struct TreeViewRow implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot {
 		{
+			// Built here, so what the item reads reruns this row alone.
+			var child = buildItem();
+			if (child == null) throw Exception('TreeView model returned null for key $itemKey');
+			var label = buildLabel();
 			var id = context.rootId("tree-item");
 			var flags = context.interactionStates.peek(id);
 			var style = LayoutStyle {
