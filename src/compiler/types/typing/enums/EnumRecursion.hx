@@ -311,8 +311,8 @@ class EnumRecursion {
 			arguments);
 		var payloads = [for (field in declaration.fields) if (!field.isStatic)
 			session.declarations.types.fieldType(declaration.name, field, substitutions)];
-		if (declaration.base != null) payloads.push(session.representation.semanticType(declaration.base,
-			declaration.span, substitutions));
+		var base = declaration.base;
+		if (base != null) payloads.push(session.representation.semanticType(base, declaration.span, substitutions));
 		return node(key, declaration.name, declaration.typeParameters, payloads);
 	}
 

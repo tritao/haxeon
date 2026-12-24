@@ -20,7 +20,7 @@ private class FactTables {
 	/** The other types of a refined place's value, beside its refinement here (`FlowFacts.views`). */
 	public var views:Null<Map<FlowPlace, Array<CompilerType>>> = null;
 
-	/** Places forgotten with every field read from them (`FlowFacts.invalidateUnder`). */
+	/** Places forgotten with every place read through them (`FlowFacts.invalidateUnder`). */
 	public var invalidatedPrefixes:Null<Array<FlowPlace>> = null;
 
 	public var invalidatedNamespaces:Null<Array<FlowRegion>> = null;
@@ -376,7 +376,7 @@ class FlowFacts {
 		return parent != null && parent.isStable(place);
 	}
 
-	/** Forgets `prefix` and every field read from it, at any depth. */
+	/** Forgets `prefix` and every place read through it, at any depth, or picked by it (`a`, `a.b`, `a[0]`, `m[a]`). */
 	public function invalidateUnder(prefix:FlowPlace):Void {
 		if (!prefix.isBinding() && !mayResolveExpressions())
 			return;
@@ -385,12 +385,12 @@ class FlowFacts {
 		var facts = own();
 		if (!Maps.isEmpty(facts.refinedTypes))
 			for (place in facts.refinedTypes.keys())
-				if (place.isUnder(prefix))
+				if (place.reads(prefix))
 					forgetRefined(facts, place);
 		var stableTypes = facts.stableRefinedTypes;
 		if (stableTypes != null)
 			for (place in stableTypes.keys())
-				if (place.isUnder(prefix))
+				if (place.reads(prefix))
 					forgetStable(facts, place);
 		var prefixes = facts.invalidatedPrefixes;
 		if (prefixes == null || !containsPlace(prefixes, prefix))
@@ -481,7 +481,7 @@ class FlowFacts {
 		var prefixes = facts.invalidatedPrefixes;
 		if (prefixes != null)
 			for (prefix in prefixes)
-				if (place.isUnder(prefix))
+				if (place.reads(prefix))
 					return true;
 		var invalidated = facts.invalidated;
 		if (invalidated != null && invalidated.exists(place))

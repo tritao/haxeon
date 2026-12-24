@@ -170,7 +170,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		var callableFieldType = bodyTyper.findFieldType(b.exprTypeAt(receiverId), name);
 		if (callableFieldType == null)
 			return TypedExprId.NONE;
-		var calleeId = bodyTyper.typedMemberId(receiverId, name, span),
+		var calleeId = bodyTyper.typedMemberId(receiverId, name, span, scope),
 			refined = scope.resolveAccessId(b, calleeId);
 		if (refined != null)
 			calleeId = b.emitCastId(calleeId, refined, span);
@@ -183,6 +183,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			case TFunction(argumentTypes, result, flags):
 				var typed = calls.callArguments.functionValueArgumentsId(arguments, argumentTypes, flags, null, scope,
 					span, 'Function field "$name"', name);
+				session.invalidateUnknownCall(scope);
 				b.emitClosureCallIds(calleeId, b.commitExprIds(typed), typed.length, result, span);
 			default:
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call non-function field "$name"', span);
@@ -208,6 +209,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			case TFunction(argumentTypes, result, flags):
 				var typed = calls.callArguments.functionValueArgumentsId(arguments, argumentTypes, flags, null, scope,
 					span, 'Function field "$name"', name);
+				session.invalidateUnknownCall(scope);
 				b.emitClosureCallIds(fieldCallableId, b.commitExprIds(typed), typed.length, result, span);
 			default:
 				fail(DiagnosticCode.DECLARATION_OR_MODIFIER, 'Cannot call non-function field "$name"', span);

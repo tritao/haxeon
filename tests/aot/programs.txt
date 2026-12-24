@@ -491,6 +491,7 @@ reflect-object-dispatch
 reflect-string-fields
 reflect-typed-objects
 async-Future
+async-narrowing
 rpc-lifecycle
 rpc-service
 rpc-service-pinned
@@ -726,5 +727,6 @@ interface-view-allocations
 wire-string-enum
 is-narrowing
 intersection-narrowing
+indexed-narrowing
 safe-cast
 switch-type-tests

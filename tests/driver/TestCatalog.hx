@@ -376,6 +376,7 @@ class TestCatalog {
 		"ClosureNarrowingMain",
 		"FinalClosureNarrowingMain",
 		"SafeCastMain",
+		"FlowNarrowingMain",
 		"RecordUpdateMain",
 		"AmbiguousEnumAbstractValueMain",
 		"MethodCallInvalidationMain",

@@ -31,6 +31,7 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.analysis.AstScan;
 import compiler.types.analysis.ControlFlow;
+import compiler.types.analysis.AsyncFacts;
 import compiler.types.analysis.FlowAnalysis;
 import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.analysis.LocalInlineFunctions;
@@ -467,6 +468,12 @@ class StatementTyper {
 				var typeId = body.stmtArg2At(id);
 				var declared:Null<AstType> = typeId < 0 ? null : body.typeAt(typeId);
 				typeLocalDeclaration(local.name, declared, body, initId, span, local.declaration, scope);
+				var slot = local.asyncSlot;
+				if (slot != null) {
+					var binding = scope.bindingOfTemporary(local);
+					if (binding != null)
+						binding.local.asyncSlot = slot;
+				}
 				true;
 			case SReturn:
 				var builder = b();
@@ -708,7 +715,12 @@ class StatementTyper {
 			?assigned:AssignedValue):TypedStmtId {
 		var span = body.stmtSpanAt(id);
 		if (body.stmtKindAt(id) == STemporaryAssignment) {
-			var local = body.decodeTemporaryAt(body.stmtArg0At(id));
+			var local = body.decodeTemporaryAt(body.stmtArg0At(id)),
+				valueId:AstExprId = body.stmtArg1At(id),
+				states = scope.places.asyncFacts;
+			if (local.asyncPlan != null && states != null && states.plan == local.asyncPlan
+				&& body.exprKindAt(valueId) == KIntegerLiteral)
+				states.jump(body.exprArg0At(valueId), scope);
 			return typeAssignment(local.name, new AstExprRef(body, body.stmtArg1At(id)), span, null, scope, assigned,
 				scope.bindingOfTemporary(local));
 		}
@@ -810,7 +822,7 @@ class StatementTyper {
 						return builder.emitExpressionStmtId(setterStoreId(assigned,
 							bodyTyper.propertySetterCallId(receiverId, propertySetter, valId, span)), span);
 					}
-					var receiverPlace = FlowAnalysis.accessPlaceId(builder, receiverId, scope.places, true);
+					var receiverPlace = FlowAnalysis.accessPlaceId(builder, receiverId, scope, true);
 					scope.invalidateField(name);
 					if (receiverPlace != null) {
 						var fieldPlace = receiverPlace.field(name, true);
@@ -868,10 +880,10 @@ class StatementTyper {
 				case TArray(element):
 					var idxId = bodyTyper.typeColumnarExpressionId(body, offsetExprId, scope);
 					if (builder.exprTypeAt(idxId).match(TInt)) {
-						var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope,
-							element),
-							element, "array element", DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
-						scope.invalidateRegion(FlowRegion.ArrayEntries);
+						var assignedId = bodyTyper.typeColumnarExpressionId(body, valExprId, scope, element),
+							valId = bodyTyper.coerceId(assignedId, element, "array element",
+								DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
+						FlowAnalysis.elementsStoredId(scope, builder, arrId, builder.exprTypeAt(assignedId));
 						return builder.emitIndexAssignId(arrId, idxId, valId, span);
 					}
 				case TMap(key, mapValue):
@@ -880,10 +892,7 @@ class StatementTyper {
 						"map key", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "k"));
 					var valId = bodyTyper.coerceId(bodyTyper.typeColumnarExpressionId(body, valExprId, scope, mapValue),
 						mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING, ParameterOf("set", "v"));
-					var entry = FlowAnalysis.mapEntryPlaceId(builder, arrId, keyId, scope.places, true);
-					if (entry != null)
-						scope.refineExpression(entry, mapValue,
-							FlowAnalysis.entryFactsSurviveCallsId(scope, builder, arrId));
+					FlowAnalysis.entryStoredId(scope, builder, arrId, keyId, mapValue);
 					return builder.emitMapAssignId(arrId, keyId, valId, span);
 				default:
 			}
@@ -930,11 +939,8 @@ class StatementTyper {
 					valueId = storedId(assigned,
 						bodyTyper.coerceId(assignedId, mapValue, "map value", DiagnosticCode.ASSIGNMENT_OR_BINDING,
 						ParameterOf("set", "v")),
-						assignedType),
-					entry = FlowAnalysis.mapEntryPlaceId(builder, typedArrayId, typedIndexId, scope.places, true);
-				if (entry != null)
-					scope.refineExpression(entry, mapValue,
-						FlowAnalysis.entryFactsSurviveCallsId(scope, builder, typedArrayId));
+						assignedType);
+				FlowAnalysis.entryStoredId(scope, builder, typedArrayId, typedIndexId, mapValue);
 				builder.emitMapAssignId(typedArrayId, typedIndexId, valueId, span);
 			default:
 				typedIndexId = ConversionResolver.plainValueId(typedIndexId, bodyTyper, Index(accessSpan));
@@ -963,7 +969,7 @@ class StatementTyper {
 						Assignment(span)), assignedType);
 				// A stored value can replace any literal-index element reached through an alias.
 				// Drop these transient refinements globally rather than retaining an unsound path fact.
-				scope.invalidateRegion(FlowRegion.ArrayEntries);
+				FlowAnalysis.elementsStoredId(scope, builder, typedArrayId, assignedType);
 				builder.emitIndexAssignId(typedArrayId, typedIndexId, valueId, span);
 		};
 	}
@@ -1035,7 +1041,7 @@ class StatementTyper {
 						var valId = bodyTyper.coerceId(assignedId, expected, 'field "$fieldName"',
 							DiagnosticCode.ASSIGNMENT_OR_BINDING, Assignment(span));
 						scope.invalidateField(fieldName);
-						var objPlace = FlowAnalysis.accessPlaceId(builder, objId, scope.places, true);
+						var objPlace = FlowAnalysis.accessPlaceId(builder, objId, scope, true);
 						if (objPlace != null) {
 							var fieldPlace = objPlace.field(fieldName, true);
 							if (fieldPlace != null) {
@@ -1121,7 +1127,7 @@ class StatementTyper {
 		else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
 		scope.invalidateField(fieldName);
 		var objectPlace = setter == null
-			&& propertySetter == null ? FlowAnalysis.accessPlaceId(builder, objectId, scope.places, true) : null;
+			&& propertySetter == null ? FlowAnalysis.accessPlaceId(builder, objectId, scope, true) : null;
 		if (objectPlace != null) {
 			var fieldPlace = objectPlace.field(fieldName, true);
 			if (fieldPlace != null) {
@@ -1577,12 +1583,12 @@ class StatementTyper {
 				mapId = FlowAnalysis.mapKeySourceId(builder, originalIterableId, scope);
 			if (mapId != TypedExprId.NONE) {
 				var keyId = builder.emitLocal(keyBinding.local, element, span),
-					entry = FlowAnalysis.mapEntryPlaceId(builder, mapId, keyId, scope.places, true);
+					entry = FlowAnalysis.mapEntryPlaceId(builder, mapId, keyId, scope, true);
 				if (entry != null)
 					switch builder.exprTypeAt(mapId) {
 						case TMap(_, value):
 							loopScope.refineExpression(entry, value,
-								FlowAnalysis.entryFactsSurviveCallsId(scope, builder, mapId));
+								FlowAnalysis.entryFactsSurviveCallsId(scope, builder, mapId, keyId));
 						default:
 					}
 			}
@@ -1725,6 +1731,19 @@ class StatementTyper {
 		return false;
 	}
 
+	/** What flow analysis carries between the cases of the `switch` over `subject`, when they are the states of an `async` body. */
+	static function asyncStates(body:AstBody, subject:AstExprId, scope:Scope):Null<AsyncFacts> {
+		if (body.exprKindAt(subject) != KTemporaryVariable)
+			return null;
+		var plan = body.decodeTemporaryAt(body.exprArg0At(subject)).asyncPlan;
+		if (plan == null)
+			return null;
+		var known = scope.places.asyncFacts;
+		if (known == null)
+			scope.places.asyncFacts = known = new AsyncFacts(plan);
+		return known;
+	}
+
 	public function typeColumnarSwitch(body:AstBody, id:AstStmtId, scope:Scope, result:Null<CompilerType>):TypedStmtId {
 		var meta = body.stmtArg1At(id);
 		var cStart = body.poolAt(meta), cCount = body.poolAt(meta + 1);
@@ -1769,6 +1788,7 @@ class StatementTyper {
 			for (i in 0...decodedPatterns.length)
 				decodedPatterns[i] = [for (p in decodedPatterns[i]) TupleSwitch.wholeValuePattern(p)];
 		}
+		var states = asyncStates(body, subjectId, scope);
 		var typedCases:Array<{arms:Array<SwitchArmId>}> = [],
 			builtCases:Array<TypedBodySwitchCase> = [],
 			caseScopes:Array<Scope> = [],
@@ -1787,6 +1807,11 @@ class StatementTyper {
 					caseScope = FlowAnalysis.narrowedScopeId(caseScope, builder, typedGuardId, true,
 						session);
 				}
+				if (states != null)
+					switch decodedPatterns[i][0] {
+						case IntegerLiteral(state, _): states.enter(state, caseScope);
+						default:
+					}
 				var cMark = builder.markStmts();
 				bodyTyper.typeColumnarBlock(body, sc.stmtsStart, sc.stmtsCount, caseScope, result);
 				var cCountTyped = builder.stmtStack.length - cMark;

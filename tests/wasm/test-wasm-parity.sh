@@ -22,6 +22,8 @@ inline_cases=(
 	readonly-array
 	readonly-map
 	intersection-narrowing
+	indexed-narrowing
+	async-narrowing
 	flattened-comprehension-sources
 	record-update
 	local-generic-function

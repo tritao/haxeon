@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
 import compiler.syntax.Ast;
@@ -10,6 +11,9 @@ import compiler.syntax.Ast.AstSwitchCase;
 import compiler.syntax.Ast.AstType;
 import compiler.syntax.Ast.TemporaryLocal;
 import compiler.syntax.Ast.TemporaryNumbers;
+import compiler.syntax.AsyncPlan;
+import compiler.syntax.AsyncPlan.AsyncSlot;
+import compiler.syntax.AsyncPlan.AsyncState;
 
 /**
  * Target-agnostic stackless state-machine lowerer for `async` functions and lambdas (ADR 0045).
@@ -54,6 +58,15 @@ class AsyncLowerer {
 	var currentState:Int = 0;
 	var nextId:Int = 0;
 
+	/** What the typer carries from state to state (`AsyncFacts`). */
+	final plan = new AsyncPlan();
+
+	/** The states in the order their bodies were made: but for loops and handlers, a state follows every state that jumps to it. */
+	final order:Array<Int> = [0];
+
+	/** Every write of a slot by the states, in the order their bodies were made (`writtenSince`). */
+	final slotWrites:Array<AsyncSlot> = [];
+
 	function new(span:SourceSpan, isVoid:Bool, isInferredValue:Bool, usesCleanups:Bool, usesExceptionMachinery:Bool,
 			temporaries:TemporaryNumbers) {
 		this.span = span;
@@ -80,6 +93,8 @@ class AsyncLowerer {
 		this.unwindLocal = temporaries.make("__async_unwind");
 		this.caughtExLocal = temporaries.make("__async_ex");
 		this.states.push([]);
+		this.plan.states.push(new AsyncState());
+		this.stateLocal.asyncPlan = plan;
 		this.stateHandlers.push(-1);
 		this.stateHandlerDepths.push(null);
 		this.currentState = 0;
@@ -146,9 +161,37 @@ class AsyncLowerer {
 	inline function newState():Int {
 		var id = states.length;
 		states.push([]);
+		plan.states.push(new AsyncState());
 		stateHandlers.push(activeHandlerState);
 		stateHandlerDepths.push(activeHandlerDepth);
 		return id;
+	}
+
+	/** The statements that follow are those of state `id`, which begins here. */
+	function enterState(id:Int):Void {
+		currentState = id;
+		order.push(id);
+	}
+
+	/** Records that a state writes `slot`, or with `byClosure` a closure, which may run at any call. */
+	function slotWritten(slot:TemporaryLocal, byClosure:Bool):Void {
+		var written = slot.asyncSlot;
+		if (written == null)
+			return;
+		slotWrites.push(written);
+		if (byClosure)
+			written.closureWritten = true;
+	}
+
+	/** Control comes back to state `id` after the slot writes made since `mark` (a length of `slotWrites`). */
+	function writtenSince(id:Int, mark:Int):Void
+		plan.states[id].rewritten = slotWrites.slice(mark);
+
+	/** What `rewrite` makes of the loop at `s`, which stays a loop within a state. */
+	function rewriteLoop<T>(s:SourceSpan, rewrite:Void->T):T {
+		var mark = slotWrites.length, loop = rewrite();
+		plan.recordLoop(s.start, slotWrites.slice(mark));
+		return loop;
 	}
 
 	inline function emit(stmt:AstStatement):Void
@@ -178,7 +221,9 @@ class AsyncLowerer {
 		emit(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
 	}
 
-	static function storeSlotStmt(slot:TemporaryLocal, value:AstExpression, s:SourceSpan):AstStatement {
+	function storeSlotStmt(slot:TemporaryLocal, value:AstExpression, s:SourceSpan,
+			byClosure:Bool = false):AstStatement {
+		slotWritten(slot, byClosure);
 		var slotVar = TemporaryVariable(slot, s);
 		var isEmpty = Equal(Member(slotVar, "length", s), IntegerLiteral(0, s), s);
 		var pushStmt = Expression(MethodCall(slotVar, "push", [value], s), s);
@@ -213,6 +258,7 @@ class AsyncLowerer {
 
 	function allocSlot(prefix:String, elementType:Null<AstType>, s:SourceSpan):TemporaryLocal {
 		var slot = temporaries.make('__async_${prefix}_${nextId++}');
+		slot.asyncSlot = new AsyncSlot(plan);
 		var arrayType:Null<AstType> = (elementType == null || elementType.match(InferredType)) ? null
 			: ArrayType(elementType);
 		hoistedDecls.push(TemporaryDeclaration(slot, arrayType, ArrayLiteral([], s), s));
@@ -565,7 +611,10 @@ class AsyncLowerer {
 
 		// Build switch (__state) cases.
 		var switchCases:Array<AstSwitchCase> = [];
-		for (i in 0...states.length) {
+		if (order.length != states.length)
+			throw new InternalError("A state of an async body has no statements of its own, or two sets");
+		// In the order they were made, which is the order the typer carries facts from one to the next in (`AsyncFacts`).
+		for (i in order) {
 			var body = states[i];
 			if (body.length == 0)
 				body.push(Break(s));
@@ -1152,6 +1201,7 @@ class AsyncLowerer {
 			case Increment(name, delta, s, reference):
 				var slot = env.get(name);
 				if (slot != null) {
+					slotWritten(slot, false);
 					var cur = readSlot(slot, s);
 					var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
 						: Sub(cur, IntegerLiteral(-delta, s), s);
@@ -1222,12 +1272,16 @@ class AsyncLowerer {
 					var tryStartState = newState();
 					emitJump(tryStartState, s);
 
-					currentState = tryStartState;
+					var tryWrites = slotWrites.length;
+					enterState(tryStartState);
 					lowerStatements(tryBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth);
 					if (!stateTerminated()) {
 						emitUnwindToSlot(tryDepth, false, s, states[currentState]);
 						emitJump(afterState, s);
 					}
+
+					plan.states[catchDispatchState].handles = tryStartState;
+					writtenSince(catchDispatchState, tryWrites);
 
 					activeHandlerState = outerHandler;
 					activeHandlerDepth = outerDepth;
@@ -1267,7 +1321,7 @@ class AsyncLowerer {
 						});
 					}
 
-					currentState = catchDispatchState;
+					enterState(catchDispatchState);
 					var exSpan = genSpan("rethrowDispatch", s);
 					var curExLocal = temporaries.make('__async_curEx_${nextId++}');
 					emit(TemporaryDeclaration(curExLocal, NullableType(NamedType(StdlibNames.EXCEPTION)),
@@ -1281,18 +1335,18 @@ class AsyncLowerer {
 					emitJump(afterState, exSpan);
 
 					for (target in catchTargets) {
-						currentState = target.state;
+						enterState(target.state);
 						lowerScopedBlock(target.statements, target.env, breakState, continueState, breakDepth,
 							continueDepth, target.span);
 						emitJump(afterState, target.span);
 					}
 
-					currentState = afterState;
+					enterState(afterState);
 				}
 
 			case If(cond, thenBranch, elseBranch, s):
-				var condExpr = hoistExpr(cond, env);
-				if (!containsAwaitStmts(thenBranch) && !containsAwaitStmts(elseBranch)) {
+				if (!branchesOnAwait(cond) && !containsAwaitStmts(thenBranch) && !containsAwaitStmts(elseBranch)) {
+					var condExpr = hoistExpr(cond, env);
 					emit(If(condExpr,
 						rewriteSyncBlock(thenBranch, copyEnv(env), breakState, continueState, breakDepth,
 						continueDepth, s),
@@ -1303,43 +1357,44 @@ class AsyncLowerer {
 					var thenState = newState();
 					var afterState = newState();
 					var elseState = elseBranch.length > 0 ? newState() : afterState;
-					emit(If(condExpr, [
-						TemporaryAssignment(stateLocal, IntegerLiteral(thenState, s), s),
-						Continue(s)
-					], [
-						TemporaryAssignment(stateLocal, IntegerLiteral(elseState, s), s),
-						Continue(s)
-					], s));
+					lowerCondition(cond, env, thenState, elseState, s);
 
-					currentState = thenState;
+					enterState(thenState);
 					lowerScopedBlock(thenBranch, copyEnv(env), breakState, continueState, breakDepth, continueDepth, s);
 					emitJump(afterState, s);
 
 					if (elseBranch.length > 0) {
-						currentState = elseState;
+						enterState(elseState);
 						lowerScopedBlock(elseBranch, copyEnv(env), breakState, continueState, breakDepth,
 							continueDepth, s);
 						emitJump(afterState, s);
 					}
 
-					currentState = afterState;
+					enterState(afterState);
 				}
 
 			case While(cond, body, s):
 				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
-					emit(While(rewriteExpr(cond, env),
-						rewriteSyncLoopBody(body, copyEnv(env), s), s));
+					emit(rewriteLoop(s, () -> While(rewriteExpr(cond, env), rewriteSyncLoopBody(body, copyEnv(env), s),
+						s)));
 				} else {
 					var condState = newState();
 					var afterState = newState();
 					emitJump(condState, s);
 
-					currentState = condState;
-					var condExpr = hoistExpr(cond, env);
-					emit(If(Not(condExpr, s), [
-						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
-						Continue(s)
-					], [], s));
+					var loopWrites = slotWrites.length;
+					enterState(condState);
+					if (branchesOnAwait(cond)) {
+						var bodyState = newState();
+						lowerCondition(cond, env, bodyState, afterState, s);
+						enterState(bodyState);
+					} else {
+						var condExpr = hoistExpr(cond, env);
+						emit(If(Not(condExpr, s), [
+							TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
+							Continue(s)
+						], [], s));
+					}
 					var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth",
 						s) : null;
 					lowerStatements(body, copyEnv(env), afterState, condState, loopDepth, loopDepth);
@@ -1347,20 +1402,24 @@ class AsyncLowerer {
 						emitUnwindToSlot(loopDepth, false, s, states[currentState]);
 						emitJump(condState, s);
 					}
+					writtenSince(condState, loopWrites);
 
-					currentState = afterState;
+					enterState(afterState);
 				}
 
 			case DoWhile(body, cond, s):
 				if (!containsAwaitExpr(cond) && !containsAwaitStmts(body)) {
-					emit(DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env), s));
+					emit(rewriteLoop(s,
+						() -> DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env),
+						s)));
 				} else {
 					var bodyState = newState();
 					var condState = newState();
 					var afterState = newState();
 					emitJump(bodyState, s);
 
-					currentState = bodyState;
+					var loopWrites = slotWrites.length;
+					enterState(bodyState);
 					var loopDepth = (usesCleanups && containsCleanupStmts(body)) ? emitSaveDepth("loop_depth",
 						s) : null;
 					lowerStatements(body, copyEnv(env), afterState, condState, loopDepth, loopDepth);
@@ -1369,17 +1428,11 @@ class AsyncLowerer {
 						emitJump(condState, s);
 					}
 
-					currentState = condState;
-					var condExpr = hoistExpr(cond, env);
-					emit(If(condExpr, [
-						TemporaryAssignment(stateLocal, IntegerLiteral(bodyState, s), s),
-						Continue(s)
-					], [
-						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
-						Continue(s)
-					], s));
+					enterState(condState);
+					lowerCondition(cond, env, bodyState, afterState, s);
+					writtenSince(bodyState, loopWrites);
 
-					currentState = afterState;
+					enterState(afterState);
 				}
 
 			case ForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan):
@@ -1388,8 +1441,8 @@ class AsyncLowerer {
 					loopEnv.remove(keyName);
 					if (valueName != null)
 						loopEnv.remove(valueName);
-					emit(ForIn(keyName, valueName, rewriteExpr(iterable, env),
-						rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan));
+					emit(rewriteLoop(s, () -> ForIn(keyName, valueName, rewriteExpr(iterable, env),
+						rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan)));
 				} else {
 					lowerForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan, env);
 				}
@@ -1482,18 +1535,18 @@ class AsyncLowerer {
 					emit(Switch(subjExpr, dispatchCases, dispatchDefault, hasDefault, s));
 
 					for (target in caseTargets) {
-						currentState = target.state;
+						enterState(target.state);
 						lowerScopedBlock(target.statements, target.env, breakState, continueState, breakDepth,
 							continueDepth, target.span);
 						emitJump(afterState, target.span);
 					}
 					if (defState >= 0) {
-						currentState = defState;
+						enterState(defState);
 						lowerScopedBlock(defaultBranch, copyEnv(env), breakState, continueState, breakDepth,
 							continueDepth, s);
 						emitJump(afterState, s);
 					}
-					currentState = afterState;
+					enterState(afterState);
 				}
 
 			case Expression(Await(inner, awaitSpan), _):
@@ -1507,6 +1560,44 @@ class AsyncLowerer {
 			case Expression(expression, s):
 				var expr = hoistExpr(expression, env);
 				emit(Expression(expr, s));
+		}
+	}
+
+	/** Whether `cond` awaits in an operand that an earlier one decides about, so that each operand is a branch (`lowerCondition`). */
+	static function branchesOnAwait(cond:AstExpression):Bool
+		return switch cond {
+			case And(left, right, _), Or(left, right, _): containsAwaitExpr(right) || branchesOnAwait(left);
+			case Not(value, _): branchesOnAwait(value);
+			default: false;
+		};
+
+	/**
+	 * Jumps to state `whenTrue` or `whenFalse` by `cond`. An operand of `&&` or `||` that awaits is evaluated in a state of its
+	 * own, which the operand before it jumps to, so that it and what follows know what that one proved.
+	 */
+	function lowerCondition(cond:AstExpression, env:Map<String, TemporaryLocal>, whenTrue:Int, whenFalse:Int,
+			s:SourceSpan):Void {
+		switch cond {
+			case And(left, right, _) if (branchesOnAwait(cond)):
+				var rightState = newState();
+				lowerCondition(left, env, rightState, whenFalse, s);
+				enterState(rightState);
+				lowerCondition(right, env, whenTrue, whenFalse, s);
+			case Or(left, right, _) if (branchesOnAwait(cond)):
+				var rightState = newState();
+				lowerCondition(left, env, whenTrue, rightState, s);
+				enterState(rightState);
+				lowerCondition(right, env, whenTrue, whenFalse, s);
+			case Not(value, _) if (branchesOnAwait(value)):
+				lowerCondition(value, env, whenFalse, whenTrue, s);
+			default:
+				emit(If(hoistExpr(cond, env), [
+					TemporaryAssignment(stateLocal, IntegerLiteral(whenTrue, s), s),
+					Continue(s)
+				], [
+					TemporaryAssignment(stateLocal, IntegerLiteral(whenFalse, s), s),
+					Continue(s)
+				], s));
 		}
 	}
 
@@ -1530,7 +1621,8 @@ class AsyncLowerer {
 				var afterState = newState();
 				emitJump(condState, s);
 
-				currentState = condState;
+				var loopWrites = slotWrites.length;
+				enterState(condState);
 				emit(If(Not(Less(readSlot(idxSlot, rSpan), readSlot(endSlot, rSpan), rSpan), rSpan), [
 					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
 					Continue(s)
@@ -1540,6 +1632,7 @@ class AsyncLowerer {
 				var keySlot = allocSlot(keyName, IntType, keySpan);
 				loopEnv.set(keyName, keySlot);
 				emitStoreSlot(keySlot, readSlot(idxSlot, rSpan), keySpan);
+				slotWritten(idxSlot, false);
 				emit(IndexAssignment(TemporaryVariable(idxSlot, rSpan), IntegerLiteral(0, rSpan),
 					Add(readSlot(idxSlot, rSpan), IntegerLiteral(1, rSpan), rSpan), rSpan));
 
@@ -1549,7 +1642,8 @@ class AsyncLowerer {
 					emitUnwindToSlot(loopDepth, false, s, states[currentState]);
 					emitJump(condState, s);
 				}
-				currentState = afterState;
+				writtenSince(condState, loopWrites);
+				enterState(afterState);
 
 			default:
 				var iterVal = hoistExpr(iterable, env);
@@ -1561,7 +1655,8 @@ class AsyncLowerer {
 				var afterState = newState();
 				emitJump(condState, s);
 
-				currentState = condState;
+				var loopWrites = slotWrites.length;
+				enterState(condState);
 				emit(If(Not(MethodCall(readSlot(iterSlot, s), "hasNext", [], s), s), [
 					TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
 					Continue(s)
@@ -1589,21 +1684,24 @@ class AsyncLowerer {
 					emitUnwindToSlot(loopDepth, false, s, states[currentState]);
 					emitJump(condState, s);
 				}
-				currentState = afterState;
+				writtenSince(condState, loopWrites);
+				enterState(afterState);
 		}
 	}
 
 	function emitAwaitVoid(futExpr:AstExpression, awaitSpan:SourceSpan):Void {
 		var resumeState = newState();
+		plan.states[resumeState].resumes = true;
 		emitAwaitCore(futExpr, null, resumeState, awaitSpan);
-		currentState = resumeState;
+		enterState(resumeState);
 	}
 
 	function emitAwaitValue(futExpr:AstExpression, awaitSpan:SourceSpan):AstExpression {
 		var slot = allocSlot("await", null, awaitSpan);
 		var resumeState = newState();
+		plan.states[resumeState].resumes = true;
 		emitAwaitCore(futExpr, slot, resumeState, awaitSpan);
-		currentState = resumeState;
+		enterState(resumeState);
 		return readSlot(slot, awaitSpan);
 	}
 
@@ -1708,7 +1806,7 @@ class AsyncLowerer {
 				patterns: [Call("Success", [Variable(valName, cbSpan, AstReference.BARE)], cbSpan, AstReference.BARE)],
 				guard: null,
 				statements: [
-					storeSlotStmt(valueSlot, Variable(valName, cbSpan, AstReference.BARE), cbSpan),
+					storeSlotStmt(valueSlot, Variable(valName, cbSpan, AstReference.BARE), cbSpan, true),
 					Expression(ClosureCall(TemporaryVariable(stepLocal, cbSpan), [], cbSpan), cbSpan)
 				],
 				span: cbSpan
@@ -1809,50 +1907,36 @@ class AsyncLowerer {
 			case Range(l, r, s): hoistBinary(l, r, s, env, (a, b) -> Range(a, b, s));
 
 			case And(l, r, s):
-				if (!containsAwaitExpr(r)) {
+				if (!branchesOnAwait(expr)) {
 					And(hoistExpr(l, env), rewriteExpr(r, env), s);
 				} else {
 					var resSlot = allocSlot("and", BoolType, s);
-					var lVal = hoistExpr(l, env);
-					emitStoreSlot(resSlot, lVal, s);
 					var rightState = newState();
 					var afterState = newState();
-					emit(If(readSlot(resSlot, s), [
-						TemporaryAssignment(stateLocal, IntegerLiteral(rightState, s), s),
-						Continue(s)
-					], [
-						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
-						Continue(s)
-					], s));
-					currentState = rightState;
+					emit(storeSlotStmt(resSlot, BoolLiteral(false, s), s));
+					lowerCondition(l, env, rightState, afterState, s);
+					enterState(rightState);
 					var rVal = hoistExpr(r, env);
 					emitStoreSlot(resSlot, rVal, s);
 					emitJump(afterState, s);
-					currentState = afterState;
+					enterState(afterState);
 					readSlot(resSlot, s);
 				}
 
 			case Or(l, r, s):
-				if (!containsAwaitExpr(r)) {
+				if (!branchesOnAwait(expr)) {
 					Or(hoistExpr(l, env), rewriteExpr(r, env), s);
 				} else {
 					var resSlot = allocSlot("or", BoolType, s);
-					var lVal = hoistExpr(l, env);
-					emitStoreSlot(resSlot, lVal, s);
 					var rightState = newState();
 					var afterState = newState();
-					emit(If(readSlot(resSlot, s), [
-						TemporaryAssignment(stateLocal, IntegerLiteral(afterState, s), s),
-						Continue(s)
-					], [
-						TemporaryAssignment(stateLocal, IntegerLiteral(rightState, s), s),
-						Continue(s)
-					], s));
-					currentState = rightState;
+					emit(storeSlotStmt(resSlot, BoolLiteral(true, s), s));
+					lowerCondition(l, env, afterState, rightState, s);
+					enterState(rightState);
 					var rVal = hoistExpr(r, env);
 					emitStoreSlot(resSlot, rVal, s);
 					emitJump(afterState, s);
-					currentState = afterState;
+					enterState(afterState);
 					readSlot(resSlot, s);
 				}
 
@@ -1872,13 +1956,13 @@ class AsyncLowerer {
 						TemporaryAssignment(stateLocal, IntegerLiteral(falseState, s), s),
 						Continue(s)
 					], s));
-					currentState = trueState;
+					enterState(trueState);
 					emitStoreSlot(resSlot, hoistExpr(whenTrue, env), s);
 					emitJump(afterState, s);
-					currentState = falseState;
+					enterState(falseState);
 					emitStoreSlot(resSlot, hoistExpr(whenFalse, env), s);
 					emitJump(afterState, s);
-					currentState = afterState;
+					enterState(afterState);
 					readSlot(resSlot, s);
 				}
 
@@ -2116,6 +2200,7 @@ class AsyncLowerer {
 			case Increment(name, delta, s, reference):
 				var slot = env.get(name);
 				if (slot != null) {
+					slotWritten(slot, false);
 					var cur = readSlot(slot, s);
 					var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
 						: Sub(cur, IntegerLiteral(-delta, s), s);
@@ -2162,18 +2247,21 @@ class AsyncLowerer {
 					s));
 
 			case While(cond, body, s):
-				out.push(While(rewriteExpr(cond, env), rewriteSyncLoopBody(body, copyEnv(env), s), s));
+				out.push(rewriteLoop(s, () -> While(rewriteExpr(cond, env), rewriteSyncLoopBody(body, copyEnv(env), s),
+					s)));
 
 			case DoWhile(body, cond, s):
-				out.push(DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env), s));
+				out.push(rewriteLoop(s,
+					() -> DoWhile(rewriteSyncLoopBody(body, copyEnv(env), s), rewriteExpr(cond, env),
+					s)));
 
 			case ForIn(keyName, valueName, iterable, body, s, keySpan, valueSpan):
 				var loopEnv = copyEnv(env);
 				loopEnv.remove(keyName);
 				if (valueName != null)
 					loopEnv.remove(valueName);
-				out.push(ForIn(keyName, valueName, rewriteExpr(iterable, env),
-					rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan));
+				out.push(rewriteLoop(s, () -> ForIn(keyName, valueName, rewriteExpr(iterable, env),
+					rewriteSyncLoopBody(body, loopEnv, s), s, keySpan, valueSpan)));
 
 			case Break(s):
 				emitUnwindToSlot(breakDepth, false, s, out);
@@ -2283,6 +2371,13 @@ class AsyncLowerer {
 			case IsType(v, type, s): IsType(rewriteExpr(v, env, inNestedLambda), type, s);
 			case SafeCast(v, type, s): SafeCast(rewriteExpr(v, env, inNestedLambda), type, s);
 			case PostfixIncrement(target, delta, s):
+				switch target {
+					case Variable(name, _, _):
+						var slot = env.get(name);
+						if (slot != null)
+							slotWritten(slot, inNestedLambda);
+					default:
+				}
 				PostfixIncrement(rewriteExpr(target, env, inNestedLambda), delta, s);
 
 			case Conditional(c, t, f, s):
@@ -2367,19 +2462,19 @@ class AsyncLowerer {
 				compEnv.remove(keyName);
 				if (valueName != null)
 					compEnv.remove(valueName);
-				ArrayComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
+				rewriteLoop(s, () -> ArrayComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
 					cond == null ? null : rewriteExpr(cond, compEnv, inNestedLambda),
-					rewriteExpr(value, compEnv, inNestedLambda), flattened, s, keySpan, valueSpan);
+					rewriteExpr(value, compEnv, inNestedLambda), flattened, s, keySpan, valueSpan));
 
 			case MapComprehension(keyName, valueName, iterable, cond, key, value, s, keySpan, valueSpan):
 				var compEnv = copyEnv(env);
 				compEnv.remove(keyName);
 				if (valueName != null)
 					compEnv.remove(valueName);
-				MapComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
+				rewriteLoop(s, () -> MapComprehension(keyName, valueName, rewriteExpr(iterable, env, inNestedLambda),
 					cond == null ? null : rewriteExpr(cond, compEnv, inNestedLambda),
 					rewriteExpr(key, compEnv, inNestedLambda), rewriteExpr(value, compEnv, inNestedLambda), s, keySpan,
-					valueSpan);
+					valueSpan));
 
 			case AssignmentValue(assignStmt, s):
 				var rewritten:Array<AstStatement> = [];
@@ -2440,7 +2535,7 @@ class AsyncLowerer {
 					if (slot != null) {
 						var tmp = temporaries.make('__async_tmp_${nextId++}');
 						out.push(TemporaryDeclaration(tmp, null, valExpr, s));
-						out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s));
+						out.push(storeSlotStmt(slot, TemporaryVariable(tmp, s), s, true));
 					} else {
 						var dotted = resolveLiftedDotted(name, env, s);
 						if (dotted != null)
@@ -2457,6 +2552,7 @@ class AsyncLowerer {
 				case Increment(name, delta, s, reference):
 					var slot = env.get(name);
 					if (slot != null) {
+						slotWritten(slot, true);
 						var cur = readSlot(slot, s);
 						var next = delta >= 0 ? Add(cur, IntegerLiteral(delta, s), s)
 							: Sub(cur, IntegerLiteral(-delta, s), s);
@@ -2488,16 +2584,18 @@ class AsyncLowerer {
 					out.push(If(rewriteExpr(cond, env, true), rewriteNestedLambdaStmts(t, copyEnv(env)),
 						rewriteNestedLambdaStmts(f, copyEnv(env)), s));
 				case While(cond, body, s):
-					out.push(While(rewriteExpr(cond, env, true), rewriteNestedLambdaStmts(body, copyEnv(env)), s));
+					out.push(rewriteLoop(s, () -> While(rewriteExpr(cond, env, true),
+						rewriteNestedLambdaStmts(body, copyEnv(env)), s)));
 				case DoWhile(body, cond, s):
-					out.push(DoWhile(rewriteNestedLambdaStmts(body, copyEnv(env)), rewriteExpr(cond, env, true), s));
+					out.push(rewriteLoop(s, () -> DoWhile(rewriteNestedLambdaStmts(body, copyEnv(env)),
+						rewriteExpr(cond, env, true), s)));
 				case ForIn(k, v, iter, body, s, kSpan, vSpan):
 					var lEnv = copyEnv(env);
 					lEnv.remove(k);
 					if (v != null)
 						lEnv.remove(v);
-					out.push(ForIn(k, v, rewriteExpr(iter, env, true), rewriteNestedLambdaStmts(body, lEnv), s, kSpan,
-						vSpan));
+					out.push(rewriteLoop(s, () -> ForIn(k, v, rewriteExpr(iter, env, true),
+						rewriteNestedLambdaStmts(body, lEnv), s, kSpan, vSpan)));
 				case Switch(expr, cases, def, hasDef, s):
 					out.push(Switch(rewriteExpr(expr, env, true), [for (c in cases) {
 						var caseEnv = copyEnv(env);

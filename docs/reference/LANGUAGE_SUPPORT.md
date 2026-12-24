@@ -30,6 +30,12 @@ The current subset includes:
   member both types declare is the tested one's. Numbers narrow too: a `Dynamic` that is a `Float` reads as one, converted when it holds an Int, and passes on what it
   holds where a `Dynamic` is wanted, so it still tests as an `Int`. A narrowed value converts only as its new type does: a
   `Dynamic` that is a `UInt64` is not read as a `Float` without a cast. A test never widens: a `Child` that is a `Base` stays a `Child`.
+  An element narrows too (`if (list[0] is Named) list[0].name`), read by a constant index or by a local, parameter or field
+  nothing has written since, and so does a map's entry. Any write of an array's element, a method that moves elements and a
+  call that may do either ends it: another variable may hold the same array.
+  In an `async` function a test holds over an `await` for a `final` local, a `final` field of one, and a local or parameter
+  that nothing writes meanwhile; writing one local never ends what is known of another. Other code runs during an `await`, so
+  it ends what is known of a mutable field, of an element and of a local that a closure writes.
   A test against `Array` or a generic class narrows nothing, since the type arguments are not known, and writing them
   (`x is Box<Int>`) is an error.
 - `value as? Type`, a safe cast (not in Haxe): the value as a `Type` when `value is Type` holds, else null, so its type is

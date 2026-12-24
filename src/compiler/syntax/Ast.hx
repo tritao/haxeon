@@ -1,6 +1,8 @@
 package compiler.syntax;
 
 import compiler.core.Source.SourceSpan;
+import compiler.syntax.AsyncPlan;
+import compiler.syntax.AsyncPlan.AsyncSlot;
 
 /**
  * A local the parser or the typer introduces, in syntax it builds (docs/design/BODY_RESOLUTION.md): never named in the
@@ -15,6 +17,12 @@ class TemporaryLocal {
 	 * is written.
 	 */
 	public final declaration:Int;
+
+	/** What it holds when it is a lifted local of an `async` body; null for any other temporary. */
+	public var asyncSlot:Null<AsyncSlot> = null;
+
+	/** The body whose state number it is, or null. */
+	public var asyncPlan:Null<AsyncPlan> = null;
 
 	@:allow(compiler.syntax.TemporaryNumbers)
 	function new(name:String, declaration:Int) {

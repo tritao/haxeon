@@ -468,14 +468,15 @@ class EventDispatcher {
 			invocation = CommandContext();
 			commandContext = invocation;
 		}
-		lastCommandResult = registry.dispatchContextInScopes(key,
+		final result = registry.dispatchContextInScopes(key,
 			modifiers,
 			invocation,
 			scopes,
 			repeated,
 			shortcutFilter);
-		if (onCommandResult != null) onCommandResult(lastCommandResult);
-		return lastCommandResult.succeeded;
+		lastCommandResult = result;
+		if (onCommandResult != null) onCommandResult(result);
+		return result.succeeded;
 	}
 
 	internal function text(kind:UiEventKind, text:Null<String>, data:Null<UiEventData> = null):Void {

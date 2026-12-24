@@ -144,8 +144,8 @@ interface BodyTyping {
 	// Members, fields and receivers.
 	function findFieldType(type:CompilerType, name:String):Null<CompilerType>;
 	function fieldType(type:CompilerType, name:String, span:SourceSpan):CompilerType;
-	function typedMemberId(objId:compiler.types.TypedBody.TypedExprId, name:String,
-			span:SourceSpan):compiler.types.TypedBody.TypedExprId;
+	function typedMemberId(objId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
+			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function typedMemberWithFlowId(objId:compiler.types.TypedBody.TypedExprId, name:String, span:SourceSpan,
 			scope:Scope):compiler.types.TypedBody.TypedExprId;
 	function resolveReceiverId(name:String, span:SourceSpan, reference:Null<compiler.syntax.Ast.AstReference>,

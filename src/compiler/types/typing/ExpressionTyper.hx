@@ -286,8 +286,11 @@ class ExpressionTyper {
 				var isAnd = kind == KAnd;
 				var lId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg0At(id), scope), span);
 				var rightScope = FlowAnalysis.narrowedScopeId(scope, b, lId, isAnd, session);
+				var effects = rightScope.trackInvalidations();
 				var rId = requireBoolOperandId(typeColumnarExpressionId(body, body.exprArg1At(id), rightScope), span);
-				logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
+				var joined = logicalJoinId(lId, rId, scope, rightScope, isAnd, span);
+				b.setOperandEffects(joined, effects);
+				joined;
 			default:
 				typeDecodedFormId(body, id, scope, expectedType, inferDynamicLambdaResult);
 		};
@@ -357,7 +360,10 @@ class ExpressionTyper {
 				var idxId = typeColumnarExpressionId(body, offsetExprId, scope);
 				if (b.exprTypeAt(idxId).match(TInt)) {
 					// An element a check refined (`values[0] != null`) reads as the refined type, as `typeIndexOnTypedId` reads it.
-					return FlowAnalysis.refinedAccessId(b, scope, b.emitIndexIds(arrId, idxId, elem, span));
+					var elementId = b.emitIndexIds(arrId, idxId, elem, span);
+					if (FlowAnalysis.readsOwnSlotId(b, arrId, scope))
+						b.setExprStableFlowAt(elementId);
+					return FlowAnalysis.refinedAccessId(b, scope, elementId);
 				}
 				return typeIndexOnTypedId(arrId, idxId, body, offsetExprId, span, scope);
 			case TMap(key, value):
@@ -2300,12 +2306,12 @@ class ExpressionTyper {
 			keyName)) {
 			if (mapId != TypedExprId.NONE) {
 				var keyId = b.emitLocal(keyBinding.local, keyType, span),
-					entry = FlowAnalysis.mapEntryPlaceId(b, mapId, keyId, scope.places, true);
+					entry = FlowAnalysis.mapEntryPlaceId(b, mapId, keyId, scope, true);
 				if (entry != null)
 					switch b.exprTypeAt(mapId) {
 						case TMap(_, value):
 							loopScope.refineExpression(entry, value,
-								FlowAnalysis.entryFactsSurviveCallsId(scope, b, mapId));
+								FlowAnalysis.entryFactsSurviveCallsId(scope, b, mapId, keyId));
 						default:
 					}
 			}
@@ -3094,6 +3100,9 @@ class ExpressionTyper {
 				var name = b.stringAt(b.exprArg1At(typedTargetId));
 				PropertyWriteRules.rejectStaticMutation(session, owner, name, span);
 				FinalFieldRules.rejectStaticMutation(session, owner, name, span);
+				var place = scope.places.staticField(owner, name, false);
+				if (place != null)
+					scope.invalidateExpression(place);
 				b.emitPostfixStaticFieldId(owner, name, delta, targetType, span);
 			case KField:
 				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
@@ -3114,6 +3123,7 @@ class ExpressionTyper {
 				scope.invalidateField(name);
 				b.emitPostfixFieldId(objectId, name, delta, targetType, span);
 			case KIndex:
+				FlowAnalysis.elementsStoredId(scope, b, b.exprArg0At(typedTargetId));
 				b.emitPostfixIndexId(b.exprArg0At(typedTargetId), b.exprArg1At(typedTargetId), delta, targetType,
 					span);
 			default:

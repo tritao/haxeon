@@ -569,13 +569,17 @@ class Scope {
 		facts.refine(bindingPlace(value.local), type, false, views);
 
 	/** Forgets the expression and map-key facts derived from `value`'s old value. */
-	public function invalidateExpressionsForBinding(value:LocalBinding):Void {
+	public function invalidateExpressionsForBinding(value:LocalBinding):Void
+		invalidateLocalPaths(value.local);
+
+	/** Forgets every expression fact about `local` or a place read through it. */
+	public function invalidateLocalPaths(local:TypedLocal):Void {
 		// A place never named has no fact anywhere: no branch along the chain, nor one a merge replays this into, can hold one.
-		var root = places.local(value.local, false);
+		var root = places.local(local, false);
 		if (root != null)
 			facts.invalidateUnder(root);
 		// Map entries keyed by this local are filed under the map, so they only mention it.
-		facts.invalidateMentioning(value.local);
+		facts.invalidateMentioning(local);
 	}
 
 	/** A possibly reassigned local also loses field and map-key facts derived from its old value. */
@@ -793,7 +797,7 @@ class Scope {
 	}
 
 	/** The types in both `left` and `right`, or null for none. */
-	static function commonViews(left:Null<Array<CompilerType>>,
+	public static function commonViews(left:Null<Array<CompilerType>>,
 			right:Null<Array<CompilerType>>):Null<Array<CompilerType>> {
 		if (left == null || right == null)
 			return null;
@@ -852,6 +856,18 @@ class Scope {
 			?views:Array<CompilerType>):Void
 		facts.refine(place, type, stable, views);
 
+	/** Gives `visit` each fact visible here: its place, type, whether it survives calls, and views. */
+	public function eachFact(visit:(FlowPlace, CompilerType, Bool, Null<Array<CompilerType>>) -> Void):Void
+		for (place in facts.keys()) {
+			var type = facts.resolve(place);
+			if (type != null)
+				visit(place, type, facts.isStable(place), facts.views(place));
+		}
+
+	/** Records a fact `eachFact` gave in another scope of the function, where control comes from. */
+	public function adoptFact(place:FlowPlace, type:CompilerType, stable:Bool, views:Null<Array<CompilerType>>):Void
+		facts.refine(place, type, stable, views);
+
 	public function resolveExpression(place:FlowPlace):Null<CompilerType>
 		return facts.resolve(place);
 
@@ -862,16 +878,16 @@ class Scope {
 	public function resolveAccessId(b:TypedBodyBuilder, id:TypedExprId):Null<CompilerType> {
 		if (!facts.mayResolveExpressions())
 			return null;
-		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
+		var place = FlowAnalysis.accessPlaceId(b, id, this, false);
 		return place == null ? null : facts.resolve(place);
 	}
 
 	public function accessWasClearedId(b:TypedBodyBuilder, id:TypedExprId):Bool {
-		var place = FlowAnalysis.accessPlaceId(b, id, places, false);
+		var place = FlowAnalysis.accessPlaceId(b, id, this, false);
 		return place != null && facts.wasCleared(place);
 	}
 
-	/** Forgets `place` and every field read from it. */
+	/** Forgets `place` and every place read through it. */
 	public function invalidateExpression(place:FlowPlace):Void
 		facts.invalidateUnder(place);
 

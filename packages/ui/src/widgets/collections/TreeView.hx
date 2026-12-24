@@ -637,7 +637,8 @@ class TreeController {
 		}
 		selectionAnchor = nodeKey;
 		changed();
-		if (notify && selected != null && view.onSelectionChanged != null) view.onSelectionChanged.call(selected);
+		final shown = selected;
+		if (notify && shown != null && view.onSelectionChanged != null) view.onSelectionChanged.call(shown);
 		return true;
 	}
 
@@ -1151,7 +1152,7 @@ class TreeController {
 		var nodeKey = entry.key;
 		final model = view.model;
 		final builder = view.itemBuilder;
-		var buildItem:Void->View = if (builder == null) () -> model.value.buildItem(nodeKey) else {
+		var buildItem:Void->View = if (builder == null)() -> model.value.buildItem(nodeKey) else {
 			final custom:Builder<(String, Bool) -> View> = builder;
 			() -> custom.call(nodeKey, entry.expanded);
 		};

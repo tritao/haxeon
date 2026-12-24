@@ -33,6 +33,15 @@ class LoopFlow {
 		return resolved != null ? resolved : BodyResolution.of([], statements, scope.visibleDeclarations()).writes();
 	}
 
+	/** Whether `binding` is a lifted local of an `async` body that the loop at `loopSpan` may write (`AsyncPlan.slotsWrittenBy`). */
+	static function mayWriteSlot(binding:compiler.types.analysis.Scope.LocalBinding, loopSpan:Null<SourceSpan>):Bool {
+		var slot = binding.local.asyncSlot;
+		if (slot == null)
+			return false;
+		var written = loopSpan == null ? null : slot.plan.slotsWrittenBy(loopSpan.start);
+		return written == null || written.indexOf(slot) >= 0;
+	}
+
 	/**
 	 * Forget, in `scope`, every fact the loop made of `statements` could invalidate. `loopVariables` are the names the
 	 * loop itself binds (a for-in's element), which are locals of the body even though the loop scope is not open yet.
@@ -41,7 +50,7 @@ class LoopFlow {
 			?loopVariables:Array<String>, ?loopSpan:SourceSpan):Void {
 		var assigned = assignedIn(session, scope, statements, loopSpan), visible = scope.loopLocals();
 		for (binding in visible.innermost)
-			if (assigned.exists(binding.declaration))
+			if (assigned.exists(binding.declaration) || mayWriteSlot(binding, loopSpan))
 				scope.invalidateBinding(binding);
 		var locals = visible.names,
 			privateMaps = visible.privateMaps,
@@ -89,7 +98,7 @@ class LoopFlow {
 		}
 		var visible = scope.loopLocals();
 		for (binding in visible.innermost)
-			if (assigned.exists(binding.declaration))
+			if (assigned.exists(binding.declaration) || mayWriteSlot(binding, loopSpan))
 				scope.invalidateBinding(binding);
 		var locals = visible.names,
 			privateMaps = visible.privateMaps,

@@ -18,7 +18,14 @@ enum FlowStep {
 
 	Field(name:String);
 	ArrayEntry(index:Int);
+
+	/** The element at the index held by the place `index`. */
+	ArrayEntryAt(index:FlowPlace);
+
 	MapEntry(key:FlowMapKey);
+
+	/** What the `async` slot this is below holds (`AsyncSlot`): the value of a source local, not an element others can reach. */
+	SlotValue;
 }
 
 /** The key of a map entry flow facts can name: a place, or a constant. */
@@ -40,8 +47,16 @@ final class FlowPlace {
 	/** Whether some branch recorded a fact here with more than one type (`FlowFacts.views`), so that others need not look. */
 	public var hasViews:Bool = false;
 
+	/**
+	 * Whether some branch recorded what the entry this is holds, a type a test proved or null, rather than only that there is
+	 * one: another value stored there falsifies that (`FlowRegion.StoredEntry`).
+	 */
+	public var knowsEntryValue:Bool = false;
+
 	var fields:Null<Map<String, FlowPlace>> = null;
 	var arrayEntries:Null<Map<Int, FlowPlace>> = null;
+	var indexedEntries:Null<Map<FlowPlace, FlowPlace>> = null;
+	var slot:Null<FlowPlace> = null;
 	var placeEntries:Null<Map<FlowPlace, FlowPlace>> = null;
 	var stringEntries:Null<Map<String, FlowPlace>> = null;
 	var intEntries:Null<Map<Int, FlowPlace>> = null;
@@ -89,6 +104,27 @@ final class FlowPlace {
 		return found;
 	}
 
+	/** The element at the index the place `index` holds; with `create` false, null when none was made. */
+	public function arrayEntryAt(index:FlowPlace, create:Bool):Null<FlowPlace> {
+		var table = indexedEntries;
+		if (table == null) {
+			if (!create)
+				return null;
+			table = indexedEntries = [];
+		}
+		var found = table.get(index);
+		if (found == null && create)
+			table.set(index, found = new FlowPlace(this, ArrayEntryAt(index)));
+		return found;
+	}
+
+	/** What this `async` slot holds; with `create` false, null when no fact named it. */
+	public function slotValue(create:Bool):Null<FlowPlace> {
+		if (slot == null && create)
+			slot = new FlowPlace(this, SlotValue);
+		return slot;
+	}
+
 	/** The entry of this map at `key`; with `create` false, null when none was made. */
 	public function mapEntry(key:FlowMapKey, create:Bool):Null<FlowPlace> {
 		switch key {
@@ -128,73 +164,73 @@ final class FlowPlace {
 		}
 	}
 
-	/** This place without the fields read last: `m[k].a.b` is based on `m[k]`. */
-	public function base():FlowPlace {
-		var place = this;
-		while (true) {
-			var above = place.parent;
-			if (above == null || !place.step.match(Field(_)))
-				return place;
-			place = above;
+	/** The place whose value picks the entry this is, or null where a constant does, or it is no entry. */
+	public function keyPlace():Null<FlowPlace>
+		return switch step {
+			case ArrayEntryAt(index): index;
+			case MapEntry(KeyPlace(key)): key;
+			default: null;
+		};
+
+	/** Whether `test` holds for this place or one read on the way to it, the keys of the entries on the way included. */
+	public function passes(test:FlowPlace->Bool):Bool {
+		var current:Null<FlowPlace> = this;
+		while (current != null) {
+			if (test(current))
+				return true;
+			var key = current.keyPlace();
+			if (key != null && key.passes(test))
+				return true;
+			current = current.parent;
 		}
+		return false;
 	}
 
-	/** Whether this place is `place` or a field read from it, at any depth (`a`, `a.b`, `a.b.c` are under `a`). */
-	public function isUnder(place:FlowPlace):Bool {
-		var current = this;
-		while (true) {
+	/** Whether reaching this place reads `place`, or is it: storing there changes which value this one is. */
+	public function reads(place:FlowPlace):Bool {
+		if (place.isBinding())
+			return this == place;
+		var current:Null<FlowPlace> = this;
+		while (current != null) {
 			if (current == place)
 				return true;
-			var above = current.parent;
-			if (above == null || !current.step.match(Field(_)))
-				return false;
-			current = above;
+			var key = current.keyPlace();
+			if (key != null && key.reads(place))
+				return true;
+			current = current.parent;
 		}
+		return false;
 	}
 
-	/** Whether reaching this place reads `local`: as its root, or as the root of a map key on the way. */
+	/** Whether reaching this place reads `local`: as its root, or as the root of an entry's key on the way. */
 	public function mentions(local:TypedLocal):Bool {
 		var current:Null<FlowPlace> = this;
 		while (current != null) {
 			switch current.step {
 				case LocalRoot(root) if (root == local):
 					return true;
-				case MapEntry(KeyPlace(key)) if (key.mentions(local)):
-					return true;
 				default:
 			}
+			var key = current.keyPlace();
+			if (key != null && key.mentions(local))
+				return true;
 			current = current.parent;
 		}
 		return false;
 	}
 
-	/** Whether reaching this place reads a field `name` of some object, a map key's included. */
+	/** Whether reaching this place reads a field `name` of some object, a key's included. */
 	public function readsField(name:String):Bool {
 		var current:Null<FlowPlace> = this;
 		while (current != null) {
 			switch current.step {
 				case Field(field) if (field == name):
 					return true;
-				case MapEntry(KeyPlace(key)) if (key.readsField(name)):
-					return true;
 				default:
 			}
-			current = current.parent;
-		}
-		return false;
-	}
-
-	/** Whether reaching this place reads a field anywhere, a map key's included (`a.b`, `m[k.f]`, a static field). */
-	public function readsAnyField():Bool {
-		var current:Null<FlowPlace> = this;
-		while (current != null) {
-			switch current.step {
-				case Field(_):
-					return true;
-				case MapEntry(KeyPlace(key)) if (key.readsAnyField()):
-					return true;
-				default:
-			}
+			var key = current.keyPlace();
+			if (key != null && key.readsField(name))
+				return true;
 			current = current.parent;
 		}
 		return false;
@@ -209,7 +245,16 @@ final class FlowPlaces {
 	var captured:Null<Map<String, FlowPlace>> = null;
 	var statics:Null<Map<String, FlowPlace>> = null;
 
+	/** In the lambda that runs the states of an `async` body: what is known where each begins. */
+	public var asyncFacts:Null<AsyncFacts> = null;
+
 	public function new() {}
+
+	/** Whether `slot` is a local of the `async` body whose states this function runs, which no closure writes. */
+	public function ownsSlot(slot:TypedLocal):Bool {
+		var written = slot.asyncSlot, facts = asyncFacts;
+		return written != null && facts != null && written.plan == facts.plan && !written.closureWritten;
+	}
 
 	/**
 	 * The value of the binding of `local`, which flow facts narrow the local's type by; with `create` false, null when none was
@@ -273,19 +318,27 @@ final class FlowPlaces {
 	}
 }
 
-/** Which expression places a wholesale invalidation forgets (`FlowFacts.invalidateRegion`). */
+/** Which expression places a wholesale invalidation forgets (`FlowFacts.invalidateRegion`): those whose reading reads one of these. */
 enum FlowRegion {
 	/** Every expression place: what a call may change. */
 	Expressions;
 
-	/** Every map entry, and the fields read from one. */
+	/** Every map entry. */
 	MapEntries;
 
-	/** Every array entry, and the fields read from one. */
+	/** Every array entry. */
 	ArrayEntries;
 
-	/** Every entry of one map, and the fields read from one. */
+	/** Every entry of one map. */
 	EntriesOf(map:FlowPlace);
+
+	/**
+	 * What a store of a map entry replaces: every place read through an entry it may be, which is one of any map, as two may be
+	 * the same; and what is known of the value of such an entry (`FlowPlace.knowsEntryValue`), but not that there is one, as
+	 * there still is. `nullable` maps hold null too, so there it is not known to be a value. `entry` is null where the
+	 * stored one has no place.
+	 */
+	StoredEntry(entry:Null<FlowPlace>, nullable:Bool);
 }
 
 /** What a `FlowRegion` covers. */
@@ -294,19 +347,40 @@ final class FlowRegions {
 		return switch [a, b] {
 			case [Expressions, Expressions], [MapEntries, MapEntries], [ArrayEntries, ArrayEntries]: true;
 			case [EntriesOf(left), EntriesOf(right)]: left == right;
+			case [StoredEntry(left, leftNullable), StoredEntry(right, rightNullable)]:
+				left == right && leftNullable == rightNullable;
 			default: false;
 		};
 
-	/** Whether `region` covers `place`: an expression place in it, or a field read from one. */
+	/** Whether `region` covers `place`. */
 	public static function contains(region:FlowRegion, place:FlowPlace):Bool {
 		if (place.isBinding())
 			return false;
-		var base = place.base();
 		return switch region {
 			case Expressions: true;
-			case MapEntries: base.step.match(MapEntry(_));
-			case ArrayEntries: base.step.match(ArrayEntry(_));
-			case EntriesOf(map): base.step.match(MapEntry(_)) && base.parent == map;
+			case MapEntries: place.passes(isMapEntry);
+			case ArrayEntries: place.passes(isArrayEntry);
+			case EntriesOf(map): place.passes(read -> read.parent == map && isMapEntry(read));
+			case StoredEntry(entry, nullable):
+				place.passes(read -> isMapEntry(read) && !isAnother(read, entry)
+					&& (read != place || nullable || read.knowsEntryValue));
+		};
+	}
+
+	static function isMapEntry(place:FlowPlace):Bool
+		return place.step.match(MapEntry(_));
+
+	static function isArrayEntry(place:FlowPlace):Bool
+		return place.step.match(ArrayEntry(_) | ArrayEntryAt(_));
+
+	/** Whether the map entries `left` and `right` are of one map, under two constant keys. */
+	static function isAnother(left:FlowPlace, right:Null<FlowPlace>):Bool {
+		if (right == null || left.parent != right.parent)
+			return false;
+		return switch [left.step, right.step] {
+			case [MapEntry(KeyString(a)), MapEntry(KeyString(b))]: a != b;
+			case [MapEntry(KeyInt(a)), MapEntry(KeyInt(b))]: a != b;
+			default: false;
 		};
 	}
 }

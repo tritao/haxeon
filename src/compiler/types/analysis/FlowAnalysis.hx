@@ -6,10 +6,11 @@ import compiler.types.Monomorphs;
 import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypeRelations;
+import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedBody.TypedBodyBuilder;
 import compiler.types.TypedBody.TypedExprId;
 import compiler.types.analysis.FlowPlace.FlowMapKey;
-import compiler.types.analysis.FlowPlace.FlowPlaces;
+import compiler.types.analysis.FlowPlace.FlowRegion;
 import compiler.types.typing.TypingSession;
 
 /** Applies branch-local type facts without owning declaration or body typing. */
@@ -51,23 +52,21 @@ class FlowAnalysis {
 			case KAnd if (truthy):
 				var leftId:TypedExprId = b.exprArg0At(condId), rightId:TypedExprId = b.exprArg1At(condId);
 				applyConditionNarrowingId(scope, b, leftId, true, session);
-				if (mayHaveEffectId(b, rightId, session.isPureCall))
-					scope.invalidateAllExpressions();
+				applyOperandEffects(scope, b, condId, rightId, session);
 				applyConditionNarrowingId(scope, b, rightId, true, session);
 				return;
 			case KOr if (!truthy):
 				var leftId:TypedExprId = b.exprArg0At(condId), rightId:TypedExprId = b.exprArg1At(condId);
 				applyConditionNarrowingId(scope, b, leftId, false, session);
-				if (mayHaveEffectId(b, rightId, session.isPureCall))
-					scope.invalidateAllExpressions();
+				applyOperandEffects(scope, b, condId, rightId, session);
 				applyConditionNarrowingId(scope, b, rightId, false, session);
 				return;
 			default:
 		}
-		var mapEntry = mapExistenceId(b, condId, scope.places);
+		var mapEntry = mapExistenceId(b, condId, scope);
 		if (mapEntry != null && truthy == mapEntry.existsWhenTrue) {
 			scope.refineExpression(mapEntry.place, mapEntry.valueType,
-				entryFactsSurviveCallsId(scope, b, mapEntry.mapId));
+				entryFactsSurviveCallsId(scope, b, mapEntry.mapId, mapEntry.keyId));
 			return;
 		}
 		var tt = typeTestId(session, scope, b, condId);
@@ -75,7 +74,7 @@ class FlowAnalysis {
 			refinePlaceId(scope, tt.place, b, tt.valueId, tt.type, tt.views);
 			return;
 		}
-		var comparison = nullComparisonId(b, condId, scope.places);
+		var comparison = nullComparisonId(b, condId, scope);
 		if (comparison != null) {
 			var nonNull = truthy == comparison.nonNullWhenTrue,
 				refined = nonNull ? comparison.nonNullType : TNull,
@@ -83,9 +82,28 @@ class FlowAnalysis {
 				place = comparison.place;
 			if (localId != TypedExprId.NONE)
 				refineTypedId(scope, b, localId, refined);
-			else if (place != null)
+			else if (place != null) {
+				if (!nonNull)
+					place.knowsEntryValue = true;
 				scope.refineExpression(place, refined, comparison.stable);
+			}
 		}
+	}
+
+	/** Forgets in `scope`, which holds what the left operand of `condId` proved, what evaluating the right one after it falsifies. */
+	static function applyOperandEffects(scope:Scope, b:TypedBodyBuilder, condId:TypedExprId, rightId:TypedExprId,
+			session:TypingSession):Void {
+		var effects = b.operandEffectsAt(condId),
+			mayHaveEffect = mayHaveEffectId(b, rightId, session.isPureCall);
+		if (effects == null) {
+			if (mayHaveEffect)
+				session.invalidateUnknownCall(scope);
+			return;
+		}
+		// What typing recorded names the locals written. Typing a string conversion records nothing, though it may run a `toString`.
+		scope.applyInvalidations(effects);
+		if (mayHaveEffect)
+			scope.invalidateAllExpressions();
 	}
 
 	public static function mayHaveEffectId(b:TypedBodyBuilder, id:TypedExprId, isPureCall:String->Bool):Bool {
@@ -157,7 +175,7 @@ class FlowAnalysis {
 		return switch b.exprKindAt(condId) {
 			case KTypeTest if (b.exprAuxAt(condId) == 0):
 				var valueId:TypedExprId = b.exprArg0At(condId);
-				var place = accessPlaceId(b, valueId, scope.places, true),
+				var place = accessPlaceId(b, valueId, scope, true),
 					tested = place == null ? null : testedTypes(session, scope, b, valueId,
 						b.typeAt(b.exprArg1At(condId)));
 				place == null || tested == null ? null : {
@@ -348,13 +366,13 @@ class FlowAnalysis {
 		if (refined.match(TNull) && stored.match(TNullable(_)))
 			return b.emitNullableWrapId(b.emitNullLiteral(TNull, span), stored, span, stable);
 		return TypeRelations.equals(stored, refined) ? id : withViewsId(b, scope,
-			accessPlaceId(b, id, scope.places, false), refinedId(b, id, refined, span, stable));
+			accessPlaceId(b, id, scope, false), refinedId(b, id, refined, span, stable));
 	}
 
 	/** The entry of `keyId` in the map `mapId`, whose values are `value`s, as flow has proved it in `scope`; a `Null<V>` otherwise. */
 	public static function mapReadId(b:TypedBodyBuilder, scope:Scope, mapId:TypedExprId, keyId:TypedExprId,
 			value:CompilerType, span:SourceSpan):TypedExprId {
-		var entry = mapEntryPlaceId(b, mapId, keyId, scope.places, false),
+		var entry = mapEntryPlaceId(b, mapId, keyId, scope, false),
 			refined = entry == null ? null : scope.resolveExpression(entry);
 		// An entry proved null has no value of its own to read.
 		return withViewsId(b, scope, entry, b.emitMapGetIds(mapId, keyId, refined == null
@@ -438,13 +456,82 @@ class FlowAnalysis {
 	static function dynamicViewId(b:TypedBodyBuilder, id:TypedExprId, span:SourceSpan):TypedExprId
 		return b.exprTypeAt(id).match(TDynamic) ? id : b.emitAbiCastId(id, TDynamic, span);
 
-	public static function entryFactsSurviveCallsId(scope:Scope, b:TypedBodyBuilder, mapId:TypedExprId):Bool
+	/** Whether what is known of the entry of `keyId` in the map `mapId` holds after a call: none can reach the map or change the key. */
+	public static function entryFactsSurviveCallsId(scope:Scope, b:TypedBodyBuilder, mapId:TypedExprId,
+			keyId:TypedExprId):Bool
 		return switch b.exprKindAt(mapId) {
 			case KLocal:
 				var binding = scope.localBinding(b.localAt(b.exprArg0At(mapId)));
-				binding != null && scope.isPrivateMap(binding);
+				binding != null && scope.isPrivateMap(binding) && isStableKeyId(b, keyId);
 			default: false;
 		};
+
+	/** Whether no call changes the value of the key `id`; a local one may write is forgotten with what mentions it. */
+	static function isStableKeyId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KStringLiteral | KIntLiteral | KLocal | KCaptured: true;
+			case KCast | KAbiCast | KParameterConversion: isStableKeyId(b, b.exprArg0At(id));
+			default: b.exprStableFlowAt(id);
+		};
+
+	/**
+	 * Records in `scope` a store of a `value` to the entry of `keyId` in the map `mapId`: the entry is there now, and the store
+	 * may have replaced what was known of any other a key that is equal, or another name of the map, reaches.
+	 */
+	public static function entryStoredId(scope:Scope, b:TypedBodyBuilder, mapId:TypedExprId, keyId:TypedExprId,
+			value:CompilerType):Void {
+		var entry = mapEntryPlaceId(b, mapId, keyId, scope, true);
+		scope.eraseRegion(FlowRegion.StoredEntry(entry, value.match(TNullable(_)) || isDynamicStorage(value)));
+		if (entry != null)
+			scope.refineExpression(entry, value, entryFactsSurviveCallsId(scope, b, mapId, keyId));
+	}
+
+	/**
+	 * Forgets in `scope` what a store to an element of the array `arrayId`, or an operation that moves its elements, falsifies:
+	 * what is known of any element, as another name may be the same array, or for the slot of an `async` local, which has no
+	 * other name, of the local alone. There a value of type `stored` that is not null is known not to be.
+	 */
+	public static function elementsStoredId(scope:Scope, b:TypedBodyBuilder, arrayId:TypedExprId,
+			?stored:CompilerType):Void {
+		var slot = slotLocalId(b, arrayId, scope);
+		if (slot == null) {
+			scope.invalidateRegion(FlowRegion.ArrayEntries);
+			return;
+		}
+		scope.invalidateLocalPaths(slot);
+		if (stored == null || stored.match(TNull | TNullable(_) | TDynamic))
+			return;
+		switch b.exprTypeAt(arrayId) {
+			case TArray(TNullable(element)):
+				var place = slotPlace(scope, slot, true);
+				if (place != null)
+					scope.refineExpression(place, element, scope.places.ownsSlot(slot));
+			default:
+		}
+	}
+
+	/** The lifted local of an `async` body whose slot `id` reads, or null. */
+	static function slotLocalId(b:TypedBodyBuilder, id:TypedExprId, scope:Scope):Null<TypedLocal> {
+		var local = switch b.exprKindAt(id) {
+			case KLocal: b.localAt(b.exprArg0At(id));
+			case KCaptured:
+				var binding = scope.captureBinding(b.stringAt(b.exprArg0At(id)));
+				binding == null ? null : binding.local;
+			default: null;
+		};
+		return local == null || local.asyncSlot == null ? null : local;
+	}
+
+	static function slotPlace(scope:Scope, slot:TypedLocal, create:Bool):Null<FlowPlace> {
+		var root = scope.places.local(slot, create);
+		return root == null ? null : root.slotValue(create);
+	}
+
+	/** Whether `arrayId[_]` reads a lifted local that no call writes, as it does a local a body keeps to itself. */
+	public static function readsOwnSlotId(b:TypedBodyBuilder, arrayId:TypedExprId, scope:Scope):Bool {
+		var slot = slotLocalId(b, arrayId, scope);
+		return slot != null && scope.places.ownsSlot(slot);
+	}
 
 	static function refineTypedId(scope:Scope, b:TypedBodyBuilder, id:TypedExprId, type:CompilerType,
 			?views:Array<CompilerType>):Void {
@@ -459,8 +546,8 @@ class FlowAnalysis {
 			case LocalRoot(_), CapturedRoot(_):
 				refineTypedId(scope, b, unwrappedId(b, testedId), type, views);
 			default:
-				if (place.readsAnyField())
-					scope.refineExpression(place, type, false, views);
+				place.knowsEntryValue = true;
+				scope.refineExpression(place, type, b.exprStableFlowAt(unwrappedId(b, testedId)), views);
 		}
 
 	static function unwrappedId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId
@@ -472,11 +559,12 @@ class FlowAnalysis {
 			default: id;
 		};
 
-	static function mapExistenceId(b:TypedBodyBuilder, condId:TypedExprId, places:FlowPlaces):Null<{
+	static function mapExistenceId(b:TypedBodyBuilder, condId:TypedExprId, scope:Scope):Null<{
 		place:FlowPlace,
 		valueType:CompilerType,
 		existsWhenTrue:Bool,
-		mapId:TypedExprId
+		mapId:TypedExprId,
+		keyId:TypedExprId
 	}> {
 		return switch b.exprKindAt(condId) {
 			case KCollectionCall if (b.stringAt(b.exprArg1At(condId)) == "exists"):
@@ -485,34 +573,36 @@ class FlowAnalysis {
 					return null;
 				var recvId:TypedExprId = b.exprArg0At(condId);
 				var keyId:TypedExprId = b.poolAt(b.poolAt(meta));
-				var place = mapEntryPlaceId(b, recvId, keyId, places, true);
+				var place = mapEntryPlaceId(b, recvId, keyId, scope, true);
 				switch b.exprTypeAt(recvId) {
 					case TMap(_, valueType) if (place != null): {
 						place: place,
 						valueType: valueType,
 						existsWhenTrue: true,
-						mapId: recvId
+						mapId: recvId,
+						keyId: keyId
 					};
 					default: null;
 				}
 			case KNot:
-				var existence = mapExistenceId(b, b.exprArg0At(condId), places);
+				var existence = mapExistenceId(b, b.exprArg0At(condId), scope);
 				existence == null ? null : {
 					place: existence.place,
 					valueType: existence.valueType,
 					existsWhenTrue: !existence.existsWhenTrue,
-					mapId: existence.mapId
+					mapId: existence.mapId,
+					keyId: existence.keyId
 				};
 			default: null;
 		};
 	}
 
-	public static function mapEntryPlaceId(b:TypedBodyBuilder, mapId:TypedExprId, keyId:TypedExprId, places:FlowPlaces,
+	public static function mapEntryPlaceId(b:TypedBodyBuilder, mapId:TypedExprId, keyId:TypedExprId, scope:Scope,
 			create:Bool):Null<FlowPlace> {
-		var mapPlace = accessPlaceId(b, mapId, places, create);
+		var mapPlace = accessPlaceId(b, mapId, scope, create);
 		if (mapPlace == null)
 			return null;
-		var keyPlace = accessPlaceId(b, keyId, places, create);
+		var keyPlace = accessPlaceId(b, keyId, scope, create);
 		if (keyPlace != null)
 			return mapPlace.mapEntry(KeyPlace(keyPlace), create);
 		return switch b.exprKindAt(keyId) {
@@ -522,7 +612,7 @@ class FlowAnalysis {
 		};
 	}
 
-	static function nullComparisonId(b:TypedBodyBuilder, condId:TypedExprId, places:FlowPlaces):Null<{
+	static function nullComparisonId(b:TypedBodyBuilder, condId:TypedExprId, scope:Scope):Null<{
 		localId:TypedExprId,
 		place:Null<FlowPlace>,
 		nonNullType:CompilerType,
@@ -532,10 +622,10 @@ class FlowAnalysis {
 		return switch b.exprKindAt(condId) {
 			case KEqual:
 				var leftId:TypedExprId = b.exprArg0At(condId), rightId:TypedExprId = b.exprArg1At(condId);
-				var access = nullableAccessId(b, leftId, places),
+				var access = nullableAccessId(b, leftId, scope),
 					other = isNullValueId(b, rightId);
 				if (access == null) {
-					access = nullableAccessId(b, rightId, places);
+					access = nullableAccessId(b, rightId, scope);
 					other = isNullValueId(b, leftId);
 				}
 				access == null || !other ? null : {
@@ -546,7 +636,7 @@ class FlowAnalysis {
 					nonNullWhenTrue: false
 				};
 			case KNot:
-				var comparison = nullComparisonId(b, b.exprArg0At(condId), places);
+				var comparison = nullComparisonId(b, b.exprArg0At(condId), scope);
 				comparison == null ? null : {
 					localId: comparison.localId,
 					place: comparison.place,
@@ -558,7 +648,7 @@ class FlowAnalysis {
 		};
 	}
 
-	static function nullableAccessId(b:TypedBodyBuilder, id:TypedExprId, places:FlowPlaces):Null<{
+	static function nullableAccessId(b:TypedBodyBuilder, id:TypedExprId, scope:Scope):Null<{
 		localId:TypedExprId,
 		place:Null<FlowPlace>,
 		nonNullType:CompilerType,
@@ -578,7 +668,7 @@ class FlowAnalysis {
 			default:
 				switch b.exprTypeAt(id) {
 					case TNullable(element):
-						var place = accessPlaceId(b, id, places, true);
+						var place = accessPlaceId(b, id, scope, true);
 						place == null ? null : {
 							localId: TypedExprId.NONE,
 							place: place,
@@ -590,29 +680,38 @@ class FlowAnalysis {
 		};
 	}
 
-	public static function accessPlaceId(b:TypedBodyBuilder, id:TypedExprId, places:FlowPlaces,
+	public static function accessPlaceId(b:TypedBodyBuilder, id:TypedExprId, scope:Scope,
 			create:Bool):Null<FlowPlace>
 		return switch b.exprKindAt(id) {
-			case KLocal: places.local(b.localAt(b.exprArg0At(id)), create);
-			case KCaptured: places.capture(b.stringAt(b.exprArg0At(id)), create);
-			case KStaticField: places.staticField(b.stringAt(b.exprArg0At(id)), b.stringAt(b.exprArg1At(id)), create);
+			case KLocal: scope.places.local(b.localAt(b.exprArg0At(id)), create);
+			case KCaptured:
+				// The local a lambda captures is the one it is outside, so what forgets the facts about that finds these.
+				var field = b.stringAt(b.exprArg0At(id)), binding = scope.captureBinding(field);
+				binding == null ? scope.places.capture(field, create) : scope.places.local(binding.local, create);
+			case KStaticField: scope.places.staticField(b.stringAt(b.exprArg0At(id)), b.stringAt(b.exprArg1At(id)),
+				create);
 			case KField:
-				var parent = accessPlaceId(b, b.exprArg0At(id), places, create);
+				var parent = accessPlaceId(b, b.exprArg0At(id), scope, create);
 				parent == null ? null : parent.field(b.stringAt(b.exprArg1At(id)), create);
 			case KIndex:
-				var idxId:TypedExprId = b.exprArg1At(id);
-				switch b.exprKindAt(idxId) {
-					case KIntLiteral:
-						var parent = accessPlaceId(b, b.exprArg0At(id), places, create);
-						parent == null ? null : parent.arrayEntry(b.exprArg0At(idxId), create);
-					default: null;
-				}
-			case KMapGet: mapEntryPlaceId(b, b.exprArg0At(id), b.exprArg1At(id), places, create);
+				var arrayId:TypedExprId = b.exprArg0At(id),
+					indexId:TypedExprId = b.exprArg1At(id),
+					slot = slotLocalId(b, arrayId, scope);
+				if (slot != null)
+					return slotPlace(scope, slot, create);
+				var array = accessPlaceId(b, arrayId, scope, create);
+				if (array == null)
+					return null;
+				if (b.exprKindAt(indexId) == KIntLiteral)
+					return array.arrayEntry(b.exprArg0At(indexId), create);
+				var index = accessPlaceId(b, indexId, scope, create);
+				index == null ? null : array.arrayEntryAt(index, create);
+			case KMapGet: mapEntryPlaceId(b, b.exprArg0At(id), b.exprArg1At(id), scope, create);
 			case KCast | KAbiCast | KToDynamic | KParameterConversion:
-				accessPlaceId(b, b.exprArg0At(id), places, create);
+				accessPlaceId(b, b.exprArg0At(id), scope, create);
 			case KParameterOperation:
 				var view = b.decisionViewAt(id);
-				view < 0 ? null : accessPlaceId(b, view, places, create);
+				view < 0 ? null : accessPlaceId(b, view, scope, create);
 			default: null;
 		};
 

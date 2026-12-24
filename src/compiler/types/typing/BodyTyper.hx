@@ -840,8 +840,9 @@ class BodyTyper implements BodyTyping {
 		for (argument in signature.arguments)
 			if (argument != null)
 				session.monomorphs.recordDeclarationType(monomorphs, argument);
-		if (signature.result != null)
-			session.monomorphs.recordDeclarationType(monomorphs, signature.result);
+		var settledResult = signature.result;
+		if (settledResult != null)
+			session.monomorphs.recordDeclarationType(monomorphs, settledResult);
 		inference.settle(signature);
 		for (index in 0...arguments.length)
 			if (compiler.ffi.NativeLayout.containsNativeMemoryOnlyType(arguments[index].type))
@@ -3544,12 +3545,12 @@ class BodyTyper implements BodyTyping {
 		if (enumConstantOwner(objType, name) != null)
 			return callResolver.typeMethodCallId(objId, EnumConstants.getterName(name),
 				compiler.syntax.AstExprList.empty(), span, scope, null);
-		var memberId = typedMemberId(objId, name, span);
+		var memberId = typedMemberId(objId, name, span, scope);
 		return FlowAnalysis.refinedAccessId(b, scope, memberId);
 	}
 
-	/** Columnar version of `typedMember`. */
-	public function typedMemberId(objId:TypedExprId, name:String, span:SourceSpan):TypedExprId {
+	/** Columnar version of `typedMember`. A read that calls a getter forgets in `scope` what the getter can change. */
+	public function typedMemberId(objId:TypedExprId, name:String, span:SourceSpan, scope:Scope):TypedExprId {
 		var b = activeBuilder;
 		var objType = b.exprTypeAt(objId);
 		switch objType {
@@ -3610,7 +3611,7 @@ class BodyTyper implements BodyTyping {
 			var staticField = findStaticField(className, name, span);
 			MemberAccess.field(session, staticField.owner, name, true, span);
 			var propertyId = ClassProperties.readStaticId(session, this, b, staticField.owner, name, staticField.type,
-				span, null);
+				span, scope);
 			if (propertyId != TypedExprId.NONE)
 				return propertyId;
 			var inlineId = inlineStaticFieldExpressionId(b, staticField.owner, name, span);
@@ -3624,7 +3625,8 @@ class BodyTyper implements BodyTyping {
 			return b.emitArrayLength(session.representation.boundaryCastId(b, objId, forwardedArray), span);
 		var forwardedClass = AbstractForwarding.classStorage(session, objType, name);
 		if (forwardedClass != null)
-			return typedMemberId(session.representation.boundaryCastId(b, objId, forwardedClass), name, span);
+			return typedMemberId(session.representation.boundaryCastId(b, objId, forwardedClass), name, span,
+				scope);
 		if (name == "length" && sameType(objType, TString))
 			return b.emitStringLength(objId, span);
 		if (name == "code" && b.exprKindAt(objId) == KStringLiteral) {
@@ -3662,6 +3664,7 @@ class BodyTyper implements BodyTyping {
 			var method = session.signatures.required(getterName);
 			var methodInfo = session.methodInfoOf(getterName),
 				owner = methodInfo == null ? requiredString(parentPath(getterName)) : methodInfo.owner;
+			session.invalidateCallEffects(getterName, scope);
 			return representation.throughOwnerId(b, objType, [objId],
 				representation.resolveMethodResult(objType, owner, method).semantic, Calls(getterName), span,
 				(tb, ownerType, valueIds) -> {
@@ -3718,7 +3721,7 @@ class BodyTyper implements BodyTyping {
 		return switch b.exprKindAt(id) {
 			case KLocal | KCaptured: true;
 			case KCast | KAbiCast | KParameterConversion: isStableFlowReceiverId(b, b.exprArg0At(id));
-			case KField if (b.exprStableFlowAt(id)): true;
+			case KField | KIndex if (b.exprStableFlowAt(id)): true;
 			default: false;
 		};
 
@@ -3740,7 +3743,7 @@ class BodyTyper implements BodyTyping {
 		var b = activeBuilder;
 		var refinedObject = scope.resolveAccessId(b, objectId);
 		if (refinedObject != null && !sameType(b.exprTypeAt(objectId), refinedObject))
-			objectId = FlowAnalysis.withViewsId(b, scope, FlowAnalysis.accessPlaceId(b, objectId, scope.places, false),
+			objectId = FlowAnalysis.withViewsId(b, scope, FlowAnalysis.accessPlaceId(b, objectId, scope, false),
 				FlowAnalysis.refinedId(b, objectId, refinedObject, b.exprSpanAt(objectId)));
 		objectId = TypeParameterMembers.viewId(session, this, b, objectId, name);
 		session.nullSafety.checkReceiverId(b, objectId, name, span);
@@ -4150,9 +4153,9 @@ class BodyTyper implements BodyTyping {
 		var objType = b.exprTypeAt(objId);
 		switch objType {
 			case TArray(elem) if (name == "push" && argCount == 1 && plainArgs && isFastIdentityType(elem)):
-				var argId = coerceArgumentId(typeFastArgId(body, argStartSrc, 0, scope, elem), elem, "push",
-					1);
-				scope.invalidateRegion(compiler.types.analysis.FlowPlace.FlowRegion.ArrayEntries);
+				var valueId = typeFastArgId(body, argStartSrc, 0, scope, elem),
+					argId = coerceArgumentId(valueId, elem, "push", 1);
+				FlowAnalysis.elementsStoredId(scope, b, objId, b.exprTypeAt(valueId));
 				return b.emitExprDirect(KArrayPush, TInt, span, objId, argId, 0);
 			case TArray(_) if (name == "copy" && argCount == 0):
 				return b.emitCollectionCallIds(objId, "copy", 0, 0, objType, span);
@@ -4169,11 +4172,7 @@ class BodyTyper implements BodyTyping {
 							keyType, "set", 1);
 						var valId = coerceArgumentId(typeFastArgId(body, argStartSrc, 1, scope, valType),
 							valType, "set", 2);
-						var entry = compiler.types.analysis.FlowAnalysis.mapEntryPlaceId(b, objId, keyId, scope.places,
-							true);
-						if (entry != null)
-							scope.refineExpression(entry, valType,
-								compiler.types.analysis.FlowAnalysis.entryFactsSurviveCallsId(scope, b, objId));
+						FlowAnalysis.entryStoredId(scope, b, objId, keyId, valType);
 						var mark = b.markExprs();
 						b.pushExpr(keyId);
 						b.pushExpr(valId);

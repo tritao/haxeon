@@ -1568,6 +1568,9 @@ final class TypedBodyBuilder {
 	/** The other types flow has proved of a read, by its expression (`exprViewsAt`): typing's own, and no part of the body. */
 	var exprViews:Null<Map<Int, Array<CompilerType>>> = null;
 
+	/** What the right operand of a logical operator does to flow facts, by the operator's expression (`operandEffectsAt`): typing's own too. */
+	var operandEffects:Null<Map<Int, compiler.types.analysis.FlowFacts>> = null;
+
 	public function new() {}
 
 	public function release():Void {
@@ -1750,6 +1753,19 @@ final class TypedBodyBuilder {
 		table.set(id, views);
 	}
 
+	/** What evaluating the right operand of the `&&` or `||` `id` forgets of what is known before it, or null when that was not recorded. */
+	public function operandEffectsAt(id:TypedExprId):Null<compiler.types.analysis.FlowFacts> {
+		var table = operandEffects;
+		return table == null ? null : table.get(id);
+	}
+
+	public function setOperandEffects(id:TypedExprId, effects:compiler.types.analysis.FlowFacts):Void {
+		var table = operandEffects;
+		if (table == null)
+			table = operandEffects = [];
+		table.set(id, effects);
+	}
+
 	public function exprExtraAt(id:TypedExprId):Int {
 		var ids = extraExprIds;
 		if (ids == null)
@@ -1929,6 +1945,7 @@ final class TypedBodyBuilder {
 		copyLayouts = null;
 		paramOps = null;
 		exprViews = null;
+		operandEffects = null;
 		borrowedSource = null;
 	}
 
@@ -1959,6 +1976,7 @@ final class TypedBodyBuilder {
 			scalarTypeIds[i] = -1;
 		extraExprIds = null;
 		exprViews = null;
+		operandEffects = null;
 		extras = null;
 		catches = null;
 		captures = null;

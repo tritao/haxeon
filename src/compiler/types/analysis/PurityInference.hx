@@ -1754,6 +1754,8 @@ private class PurityWalker {
 				var valId:AstExprId = b.stmtArg2At(id);
 				if (b.exprKindAt(targetId) == KVariable && isOuterPrivateMap(b.strings[b.exprArg0At(targetId)]))
 					columnarExpression(b, keyId) && columnarExpression(b, valId);
+				else if (isAsyncSlotCol(b, targetId))
+					columnarExpression(b, valId);
 				else if (stores != null) {
 					recordIndexedStore();
 					columnarExpression(b, targetId) && columnarExpression(b, keyId) && columnarExpression(b, valId);
@@ -2045,6 +2047,8 @@ private class PurityWalker {
 				if (b.exprKindAt(objId) == KVariable && isOuterPrivateMap(b.strings[b.exprArg0At(objId)])
 					&& MapEscapeAnalysis.MAP_OPERATIONS.indexOf(name) >= 0)
 					allCol(b, argStart, argCount);
+				else if (name == "push" && isAsyncSlotCol(b, objId))
+					allCol(b, argStart, argCount);
 				else if (isMapReadOperation(name) && isMapReceiverCol(b, objId))
 					columnarExpression(b, objId) && allCol(b, argStart, argCount);
 				else if ((isStringOperation(name) && isStringReceiverCol(b, objId))
@@ -2105,10 +2109,19 @@ private class PurityWalker {
 							columnarExpression(b, b.exprArg0At(targetId));
 						} else
 							false;
+					case KIndex: isAsyncSlotCol(b, b.exprArg0At(targetId));
 					default: false;
 				}
 		};
 	}
+
+	/**
+	 * Whether `id` is the slot of a lifted `async` local (`AsyncLowerer`), so that a store to its element assigns that local: a
+	 * loop's are known apart (`AsyncPlan.slotsWrittenBy`). Only a body's stores are asked about within one.
+	 */
+	function isAsyncSlotCol(b:AstBody, id:AstExprId):Bool
+		return stores != null && b.exprKindAt(id) == KTemporaryVariable
+			&& b.decodeTemporaryAt(b.exprArg0At(id)).asyncSlot != null;
 
 	function isNumericCol(b:AstBody, id:AstExprId):Bool
 		return switch b.exprKindAt(id) {
@@ -2240,6 +2253,7 @@ private class PurityWalker {
 				b.exprKindAt(objId) == KVariable && b.strings[b.exprArg0At(objId)] == "this"
 					&& isArrayType(inference.ownFieldType(compiler.core.QualifiedName.parent(functionName), field))
 					&& readsProperty(field);
+			case KTemporaryVariable: isAsyncSlotCol(b, id);
 			default: false;
 		};
 

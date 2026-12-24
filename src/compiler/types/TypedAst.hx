@@ -22,6 +22,9 @@ final class TypedLocal {
 	 */
 	public static final RECEIVER = new TypedLocal("this");
 
+	/** Set on a lifted local of an `async` body: the slot it is (`AsyncLowerer`). */
+	public var asyncSlot:Null<compiler.syntax.AsyncPlan.AsyncSlot> = null;
+
 	public function new(text:String, ?sourceName:String) {
 		this.text = text;
 		this.sourceName = sourceName;

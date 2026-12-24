@@ -249,10 +249,8 @@ class BuiltinMethodCalls {
 	 * which the typer (`ProgramTyper`) and `StdlibNamesMain` check.
 	 */
 	static final ARRAY_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall, CompilerType) -> TypedExprId> =
-		["push" => (methods, call, element) -> methods.bodyTyper.activeBuilder.emitBinary(KArrayPush, call.receiverId,
-		call.argumentIds[0], TInt, call.span),
-		"add" => (methods, call, element) -> methods.bodyTyper.activeBuilder.emitBinary(KArrayPush, call.receiverId,
-		call.argumentIds[0], TInt, call.span),
+		["push" => (methods, call, element) -> methods.pushId(call),
+		"add" => (methods, call, element) -> methods.pushId(call),
 		"unshift" => (methods, call, element) -> methods.movingEntries(call,
 		{var wasm = methods.wasmGenericArrayCallId(StdlibNames.WASM_ARRAYS_UNSHIFT,
 		[call.receiverId, call.argumentIds[0]], element, call.span, call.scope, true);
@@ -397,8 +395,15 @@ class BuiltinMethodCalls {
 
 	/** `resultId`, an operation that moves or removes the array's elements: what typing knew of its entries no longer holds. */
 	function movingEntries(call:BuiltinCall, resultId:TypedExprId):TypedExprId {
-		call.scope.invalidateRegion(FlowRegion.ArrayEntries);
+		FlowAnalysis.elementsStoredId(call.scope, bodyTyper.activeBuilder, call.receiverId);
 		return resultId;
+	}
+
+	/** `array.push(value)`: the value may be the element an index known only to be past the end now reads. */
+	function pushId(call:BuiltinCall):TypedExprId {
+		var b = bodyTyper.activeBuilder, valueId = call.argumentIds[0];
+		FlowAnalysis.elementsStoredId(call.scope, b, call.receiverId, b.exprTypeAt(valueId));
+		return b.emitBinary(KArrayPush, call.receiverId, valueId, TInt, call.span);
 	}
 
 	/**
@@ -968,11 +973,9 @@ class BuiltinMethodCalls {
 	 */
 	static final MAP_INTRINSICS:Map<String, (BuiltinMethodCalls, BuiltinCall, CompilerType,
 		CompilerType) -> TypedExprId> = ["set" => (methods, call, key, value) -> {
-			var b = methods.bodyTyper.activeBuilder,
-				entry = FlowAnalysis.mapEntryPlaceId(b, call.receiverId, call.argumentIds[0], call.scope.places, true);
-			if (entry != null)
-				call.scope.refineExpression(entry, value, FlowAnalysis.entryFactsSurviveCallsId(call.scope, b,
-					call.receiverId));
+			FlowAnalysis.entryStoredId(call.scope, methods.bodyTyper.activeBuilder, call.receiverId,
+				call.argumentIds[0],
+				value);
 			methods.collectionCallId(call.receiverId, "set", call.argumentIds, TVoid, call.span);
 		},
 			"get" => (methods, call, key, value) -> FlowAnalysis.mapReadId(methods.bodyTyper.activeBuilder, call.scope,
@@ -1004,10 +1007,11 @@ class BuiltinMethodCalls {
 		return iteratorId(collectionCallId(call.receiverId, "values", [], CompilerTypes.array(value), call.span), value,
 			call.span);
 
-	/** `resultId`, an operation that removes the map's entries: what typing knew of any entry no longer holds. */
+	/** `resultId`, an operation that removes the map's entries: what typing knew of any entry, by any name of the map, no longer holds. */
 	function forgettingEntries(call:BuiltinCall, resultId:TypedExprId):TypedExprId {
+		call.scope.invalidateRegion(FlowRegion.MapEntries);
 		// A map never named has no entry facts, here or in any branch this one's effects are replayed into.
-		var map = FlowAnalysis.accessPlaceId(bodyTyper.activeBuilder, call.receiverId, call.scope.places, false);
+		var map = FlowAnalysis.accessPlaceId(bodyTyper.activeBuilder, call.receiverId, call.scope, false);
 		if (map != null)
 			call.scope.eraseRegion(FlowRegion.EntriesOf(map));
 		return resultId;
