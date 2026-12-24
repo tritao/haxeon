@@ -1,175 +1,206 @@
-# Compiler foundations after the latency work
+# Compiler foundations: what is left
 
-Status: proposed 2026-11-25, for review. It ranks the structural changes the warm-build latency work pointed at, and links
-the notes that already design parts of them. Nothing here is started except where it says so.
+Status: proposed 2026-12-24, for review; nothing here is started except where it says so. It replaces the plan of 2026-11-25,
+whose items are done or folded in below ("What the earlier plans became"). This is the one plan for the incremental compiler:
+the notes it links describe the parts, and [TODO.md](../../TODO.md) lists the next steps.
 
-Between 2026-11-23 and 2026-11-25 a warm body edit of the compiler's own sources went from 3.41G to about 2.5G main-thread
-instructions, and from about 1.15 s to 0.75 s, through many local cuts. The cuts kept finding the same few causes. Fixing
-those causes is worth more than the next local cut.
+## What holds
 
-## What the latency work found
+These stay. The rest builds on them.
 
-- **Warm-equals-fresh broke three times, each time in a different cache's own retention rule.**
-  - Helpers were typed as units of their first requester, which replaced that function's recorded reads.
-  - A generic specialization was kept after its last caller was gone.
-  - A type that changed kind (interface to class) did not retype the units that only name it.
+- **One database.** What a build keeps is a result in the session's query database with the reads it was made from
+  ([QUERY_ENGINE.md](QUERY_ENGINE.md), [ADR 0025](../adr/0025-persisted-query-database.md)). Cold, warm, restarted and live
+  builds run the same code.
+- **A warm build gives what a fresh one gives.** `--check-reuse` and the edit replay check it
+  ([WARM_REBUILD_REUSE.md](WARM_REBUILD_REUSE.md)).
+- **Results belong to stable identities**, not to who asked first ([ADR 0042](../adr/0042-results-are-owned-by-stable-identity.md)).
+- **Output is made of sections** the loader links, so a new function moves no index of another module
+  ([MODULE_SECTIONS.md](MODULE_SECTIONS.md)).
 
-  None was a wrong computation. Each was a cached result kept without a recorded reason to keep it. The fixed perf-guard
-  edits never hit them; the edit replay over real history caught the last two.
-- **Every stage grew its own reuse.** Stage memos, lineage, `IrFacts`, `IrWalkRecord`, contribution memos, the
-  frontend's unit reads, the HashLink link and lowering caches. Each answers "what did this read, and does it still
-  hold", each was written by hand, and their records went from 15 types to 9 in one consolidation. The query engine
-  ([QUERY_ENGINE.md](QUERY_ENGINE.md)) was designed as the single answer. It holds the build inputs, the typer's recorded
-  reads and each unit's record, in a transaction the taken build commits (steps 2, 3a and 3b); no IR stage reads through it
-  yet.
-- **What is left of a body edit is mostly work that does not scale with the edit.**
-  - About 600 functions the frontend and assembler rebuild every build, and then compare.
-  - Object tables made fresh each build, so kept records compare them structurally.
-  - The dense HashLink indices, which shift after any new function and relink about 2,800 functions on a signature
-    edit (about 10% of it).
-- **Process-wide tables only grow.** `IrSymbol` and `IrTypeIds` are never compacted, and lambda names are renumbered on
-  edits, so a long-lived server grows with its history.
-- **A slowdown reached `main` unmeasured.** A body-edit regression of 4% was pushed because perf-guard was a local habit,
-  not a gate.
+For every kept result, three questions have separate answers: is it needed (reachable from this build's roots), is it current
+(its reads hold), and did it change (a reader sees another value). Most reuse bugs so far answered one with another.
 
-## 1. Everything kept has a recorded reason
+## The four gaps
 
-**Rule:** a warm build keeps a result only through a recorded dependency that a fresh build would also follow. A cache
-needs no retention rule of its own. A result is kept when every read it recorded still holds, and dropped when nothing
-that is kept or new reads it any more.
+| | Today | Goal |
+|---|---|---|
+| 1. Work follows the change | a body edit costs 2.5 times as much at 1,200 generated units as at 300 (232M and 92M instructions) | at most 1.25 times |
+| 2. Dependencies as fine as the use | an edit of one member of a widely used class has a fixed cost of about 250 ms | users of other members do no work |
+| 3. Memory has owners and limits | about 345 MB live for the UI app, without a rule for what is worth keeping | every store declared, one budget |
+| 4. One set of reuse rules | what a unit is gets decided by its name in 16 files of the front end | one table, three ways to keep a result |
 
-- **Reads:** a unit records each fact it reads: a declaration's signature, a member, a type's shape and, as of the kind
-  bug, a named type's kind. Naming a type is a read of its kind.
-- **Reach:** a shared or generated result (a specialization, a helper, an anonymous-type printer) is kept while some kept
-  or new unit records a use of it. That is a reverse edge, computed from the units' records, never by scanning the program.
-- **Generated code (done):** the artifacts that were rebuilt every build (the `__string` printers, `__init` parts) are
-  results with recorded inputs in the query database, kept like any other result (QUERY_ENGINE.md, "Slice 2 as built").
-- **Checks:** `--check-reuse` already compares every kept result with a fresh one. The edit replay (`test-edit-replay.py`)
-  is the test that finds these bugs, because it edits the way people do. It belongs in CI over a longer slice of history
-  than the local default (item 5).
+## 1. Work follows the change
 
-Both retention rules found this week fit the engine's model. Naming a type reads its kind is a partial read of the type's
-fact now, and a read of an input of its own once prints are queries (QUERY_ENGINE.md, step 3d). A specialization kept while a
-unit that stays asks for it is reachability over the units' records, which are results in the database since step 3b, from
-the build's roots; the engine's own sweep takes it over once the database holds the typed bodies too (a later slice of
-step 3).
+**Problem.** A stage learns what changed by looking at the whole program. The IR stages already pass a list of changes on
+(`IrStageChanges`), but 16 places in 9 files drop it: the entry prune, the inliner, the dispatch entries, the value array and
+inline enum rewrites, the runtime surface and the stage driver's own cases. After each, the next stage compares every function.
+The front end gives the first stage no list at all, and the backend gets names.
 
-This is [WARM_REBUILD_REUSE.md](WARM_REBUILD_REUSE.md)'s rule ("output is the bytes a fresh compiler makes") made
-structural instead of checked case by case. Most of it falls out of item 2. Before then, each new cache is reviewed
-against it.
+**Design.** A stage is a function from its input's change to its output's change:
 
-## 2. One reuse engine
+```
+stage(last output, change of the input) -> output, change of the output
+```
 
-Finish [QUERY_ENGINE.md](QUERY_ENGINE.md): memos with recorded reads, early cutoff and check mode, in every stage, with
-the per-stage mechanisms folded into it. The note's order still holds: inputs, `DeclarationTypes` on the engine, the
-passes in pipeline order, the fixpoints and the inliner, lowering and assembly, the front-end caches. Lessons from this
-week:
+- **`ProgramChange`** is the one value stages pass. For functions, and for each program table (objects, interfaces, enums,
+  static fields, natives), it holds the entries added, changed, moved and removed since a named revision. It grows out of
+  `IrStageChanges`; it does not sit beside it.
+- **Entries are identities**, never positions. A new function then changes one entry. Order is decided once, where output is
+  written.
+- **Moved is not changed.** An entry at other lines and otherwise the same is moved. Only readers of positions look at it.
+- **Unknown is a value.** A stage that cannot tell says unknown, and the next one compares everything, as today. So stages
+  convert one at a time, and every unknown is counted and reported with the stage that said it.
+- **Equal output ends the change.** A stage leaves out what it made again and found equal.
+- **Whole-program questions take one of two forms:** a summary, which takes away an entry's old contribution and adds the
+  new one (`QuerySummary`), or a walk that keeps the reason for each thing it reached
+  ([REACHABILITY_REUSE.md](REACHABILITY_REUSE.md)). A step that fits neither says why where it is declared.
 
-- **Keys must be ids.** Each per-name lookup cost a hash. Slots, symbols and type ids
-  ([INTEGER_IDENTITIES.md](INTEGER_IDENTITIES.md)) are the keys the engine needs.
-- **Reuse code must not dispatch dynamically.** `IrFunctionPass` and `IrFactSource` as interfaces cost about 3.9% of a
-  body edit in by-name dispatch on HashLink. The engine's query and memo types are classes.
-- **Whole-program steps are summaries over per-function contributions**, as the passes' `summarize` now does. A step
-  that reads only some functions marks them in their summaries.
-- **Tables are results too.** A stage that makes the same object table as last build returns last build's table, so
-  every comparison downstream is an identity check.
+**Check mode** runs the stage with unknown and compares. A difference the change did not list is an error.
 
-This is the largest item and the one that keeps paying: a new pass is incremental by default, and item 1's bugs stop
-being possible.
+**What keeps it true.** Each stage counts the entries it visits. A test makes the same edit in programs of two sizes and
+requires the same counts, which catches a new whole-program loop on any machine. `generated_body_edit_per_unit_instructions`
+stays as the cost of it.
 
-## 3. Stable output indices
+**Steps:**
 
-**Decided 2026-11-25:** per-module sections linked by the HashLink loader replace stable indices; see
-[MODULE_SECTIONS.md](MODULE_SECTIONS.md). What follows is the analysis that led there.
+1. Count visits per stage for a body, line, call, member and signature edit. Rank the stages. Find what raised the per-unit
+   cost by 3.5%.
+2. The front end states its change to the first IR stage, from what it retyped, dropped and moved.
+3. Convert the places that drop the list, the most expensive first.
+4. The backend takes the change in place of the regenerated names and the publication's scans.
+5. The front end's own loops over modules, snapshots and publication, by the same ranking.
+6. Delete each comparison with nothing left to find, and add the two-size test.
 
-HashLink's function, global, string and type indices are dense and given in first-use order. A cold build's index
-therefore depends on everything before it. A warm build that adds one function must renumber, relink and re-encode
-everything after it, to match the cold build byte for byte (WARM_REBUILD_REUSE.md, "A new constant, global or function
-relinks the functions after it").
+**Not decided:** each stage that rewrites copies the function list. A table that shares its unchanged part would end that, but
+costs every read. Measure the copies in step 1 first.
 
-The clean fix changes the cold build, not the warm one: give indices by a stable key (module, then declaration order, with
-generated functions after their owner). Warm and cold then agree without renumbering, and the relink cost disappears
-instead of being optimized.
+## 2. Dependencies as fine as the use
 
-**Measured** on 2026-11-25 ([QUERY_ENGINE.md](QUERY_ENGINE.md), "Stable output indices"): in a dense table any stable order
-still moves every entry after an inserted one. A stable order deletes the request replay that rebuilds first-use tables
-(about 1,000 lines in `hl/incremental` and `HlLower`); per-module ranges with slack, filled with filler entries, are what
-delete the relink and the re-encode (about 1.5G of the 18.5G signature edit).
+**Problem.** The front end's facts are nearly there: a signature, a field, an enum case and a class's header are read on their
+own (`FactAspect`). Past it, code reads whole objects. Inserting a field makes about 1,000 functions again on the 1,000-unit
+program though 13 are typed again; the inliner passes most of them on
+([report](../reports/2026-12-insertion-regeneration.md)).
 
-**Costs and questions:**
-- **Output layout:** it changes once, so the self-compile oracle takes a new base.
-- **Live patching:** it already keeps slots for dropped functions; the two numbering rules must agree.
-- **Debug sections and the HashLink fork's loader:** they must not assume first-use order.
-- **Locality:** the order must not hurt it in the JIT or AOT outputs. Measure cold runtime.
-- **Variable-length operands:** HashLink's operand widths still change when an index crosses a width boundary. With
-  stable indices that is rare, not every edit.
+**Design.** A reader records what it used, and each of these is a fact of its own:
 
-Design it alongside item 2's lowering step, since both change how lowering is kept.
+| Fact | Changes when | Read by |
+|---|---|---|
+| Header | kind, base, interfaces, type parameters | naming, holding, casting |
+| One member | its type, access or flags; also when it appears or goes | typing a use of it |
+| Representation | how a value of the type is held and passed | calls, generic code |
+| Field place | the field's slot or offset | code that reads or writes it |
+| Method entry | the method's slot in the class table | calls through the table |
+| All members | any member is added, removed or renamed | code that lists them |
 
-## 4. Lifetimes of process-wide tables
+- **Code before layout names the member, not its place.** The place is read where code is laid out, so an insertion makes only
+  the functions that use a moved place again.
+- **A class table changes by entry.** It is compared member by member and publishes a change (gap 1) of the entries that differ.
+- **A missing member is a read.** Code that looked for a name and did not find it depends on it staying absent.
+- **The rule for `Members`:** only code that lists members reads it. Any other read of it is a gap to close.
 
-Decide how the interning tables (`IrSymbol`, `IrTypeIds`, and the next families in INTEGER_IDENTITIES.md) end. They only
-grow, which is right inside a build and wrong for a server that stays up for days.
+**Steps:**
 
-**Options:**
-- **Epochs:** a table generation per session restart.
-- **Compaction at a quiet request boundary:** the server already collects there.
-- **Keying generated names stably:** names stop changing on edits, so growth is bounded by the program.
+1. For a field added, a method added and a member's type changed on a widely used class, list each reader made again and the
+   fact that caused it. Separate what is needed (a real layout change) from what is not.
+2. Split the object facts of the IR stages and lowering as above.
+3. Make the inliner's memos read those, not the object.
+4. Narrow the front end's remaining reads of `Members` the list names.
+5. Specialized classes: a member of a generic class makes only that member's specializations again. ADR 0042 does this for
+   ordinary methods; extend it only where the list shows repeated work.
 
-**Measured** on 2026-11-25 over 40 real commits replayed in one server (07b95ac10's tree):
-- **Only two tables grow:** `IrSymbol` and `IrTypeIds`. The other `@:processWide` tables are per thread, bounded, or
-  unused.
-- **No-op builds, body edits and undone edits add nothing.** No generated name carries a counter kept across builds.
-- **Growth follows distinct declaration states:** about 51 symbols and 61 types per commit. After 40 commits the final
-  tree used 97% of the symbols and 90% of the types. That is about 40 KB of dead entries per commit, and about 2–10 MB
-  for a working day, against about 800 MB of live data.
-- **What dies is content that really changed:** anonymous-type spellings, specialization keys that spell types in full,
-  removed functions, and lambdas whose captures changed. The text dominates: dead names average about 740 characters.
+**Limit.** An edit that really changes a layout or an interface costs what its users cost. The goal is no work beyond that.
 
-So stable names do not bound the growth. The choice is **compaction at a quiet request boundary**, run only once the
-table passes a size trigger (for example 1.5× the last build's live set). It keeps the id slots and releases only the
-name text and the by-name entry, which frees about 95% of the bytes. It needs one rule: a released id is never given to
-another name. It is not urgent at these sizes; settle it with the bodies-only session work
-([TODO.md](../../TODO.md)), since both decide what the server holds.
+## 3. Memory has owners and limits
 
-Two naming fixes are worth doing regardless, since they cut bytes and needless work:
-- **`$try` cells (done):** they were named by their absolute file offset, so an edit above a `try` renamed its cell and
-  lowered that function again. They are now numbered within the body they are written in (`Parser.tryResultName`).
-- **Names that spell whole types (done):** a structure's name spelled its fields in full, nested structures included, and
-  the other generators (`GeneratedNames.specializationKey`, the shared array helpers, `$iteration-adapter`, method
-  references) were long only because they embed one. A structure is now named by a digest of its spelling
-  (`SemanticSignature.anonymousTypeName`), and the others stay readable, spelling short type arguments. Over 40 replayed
-  commits the dead names went from about 810 characters on average to about 95, and from about 14 K characters a commit
-  to under 2 K; the live names of a self-compile went from about 90 characters on average to about 51.
+**Problem.** Savings so far came from finding one holder after another by census. Nothing says what a store is for, so nothing
+decides between them, and growth shows only as a number that moved. The UI app's went from 299 to 345 MB with newer UI sources,
+unexplained.
 
-## 5. Gates in CI
+**Design.** Each kept kind declares its class, beside how it persists (ADR 0025, 4):
 
-perf-guard's incremental part and the edit replay run in CI on changes to compiler code. That way a regression is caught
-whoever pushes, and a cost taken on purpose is written as `--raise=METRIC=REASON`. In progress: see
-[DEVELOPMENT.md](../DEVELOPMENT.md), "Performance guard".
+| Class | What it is | Rule |
+|---|---|---|
+| Decides | digests, reads, summaries | kept, as small as it can be |
+| Output | sections, slots, the running module's state | kept packed |
+| Can be made again | typed bodies, trees, tokens, the stages' forms | may go; making it again gives the same value |
+| History | what a refused publication returns to | differences, not copies |
 
-## Smaller, related
+- **One owner.** Other holders name the entry by its identity. What an old revision needs is history's to hold.
+- **One budget**, as bytes per function of the program, so a larger program is not a leak. Between requests the server adds up
+  each kind's bytes. Over the budget, it lets go of what can be made again, the least recently used first.
+- **The report is by kind,** in the same classes, so growth names its owner without a census.
+- **Process-wide tables** (`IrSymbol`, `IrTypeIds`) only grow. Compact them between requests once they pass 1.5 times what the
+  last build used: release the text and the lookup entry, and never give a released id to another name.
 
-- **Positions relative to their declaration (done):** IR and lowered locations count from the member declaration they lie
-  in, and the writer places them (WARM_REBUILD_REUSE.md, "Positions"), so a comment at the top of a file lowers nothing
-  again.
-- **Structures of another layout are copied on conversion from Dynamic, where Haxe aliases them through virtual views**
-  (LANGUAGE_SUPPORT.md). Exact semantics there would need a view representation for structural subtyping. It is a
-  language-representation question, not a reuse one; keep it separate.
-- **Type ids step 5, declarations by id** (INTEGER_IDENTITIES.md): only if profiles show structural type work growing
-  again. About 1.7% now.
+[SERVER_MEMORY.md](SERVER_MEMORY.md) has what was measured and built; its package tier and packing are the first cases of
+these classes.
+
+**Steps:**
+
+1. Attribute the UI app's 46 MB by kind: new code, or a store that grew faster than the code.
+2. Declare the class of every kind, and list what is kept outside the database. Each of those moves in or is named an exception.
+3. Report bytes by kind between requests, and guard bytes per function.
+4. Let go over the budget, only if step 3 shows a need. Latency comes first: an edit must not get slower.
+5. Publications as differences, then the compaction.
+
+## 4. One set of reuse rules
+
+**Problem.** Each stage's reuse is tested, and the bugs came from where two meet. The last one is typical. `ProgramUnits` knew
+functions and field initializers, but not inline constants, which are units too. So moving a line above a constant looked like a
+lost function and marked the whole program again. No rule was wrong; one list was incomplete.
+
+**Design.**
+
+- **A unit has a kind.** One table states, for each kind (function, initializer, inline constant, constructor, specialized
+  owner, shared helper, function made for one unit): how to tell it still exists, whether it is a root, who owns it, and what
+  moving it means. A name's prefix is read in one place, where the name is made. A new kind does not compile until each
+  question has an answer.
+- **A result is kept in one of three ways:**
+  1. *By its reads:* a computed or recorded result, current while each read holds.
+  2. *By a reason:* a set reached from roots, kept while each reason stands.
+  3. *By comparison:* a written value, replaced as a whole, whose readers see its changed entries.
+- **Anything else is an exception with a name.** Two are known: the running module's slots and code, which are the state a
+  patch applies to and not a cache, and the snapshot that answers a build without edits.
+- **A hand-written list of reasons to start again goes away.** `ProgramUnits.lost` asks what happened to the units; that is the
+  change of gap 1, by kind.
+
+**Steps:**
+
+1. The table of unit kinds, with the front end's name tests moved behind it.
+2. A test for every pair of unit kind and edit (moved, changed, added, removed, last user gone): the result equals a fresh
+   build's, and only the expected work is done.
+3. List the mechanisms that keep a result, from QUERY_ENGINE.md's inventory, and put each in one of the three ways, or name it an
+   exception. Move the rest, one at a time.
+4. Fold `ModuleFunctionEdges.stillCalled` and the retention rules before typing into the units' mark, so one answer decides what
+   stays.
 
 ## Order
 
-1. **Now:** item 5, the CI gates. Then item 1's two open bugs (the specialization's reach and the named type's kind), as
-   recorded reads, with replay cases.
-2. **Next track:** item 2, from QUERY_ENGINE.md step 2, with item 3 designed in when the engine reaches lowering.
-3. **Before the bodies-only memory work:** item 4.
+1. **The unit kinds (4, steps 1 and 2).** Small, and it removes the class of bug the next steps would meet.
+2. **Visit counts (1, step 1) and the member edit's list (2, step 1).** They say which conversion pays; no design rests on a guess.
+3. **The change through the pipeline (1, steps 2 to 6).** Every edit gains.
+4. **Finer facts past the front end (2, steps 2 to 5).** They need gap 1's change to carry entries, or the next stage compares
+   everything again.
+5. **Memory by kind (3).** Step 1 can go at any time. The rest follows, as gap 1 decides which forms the stages still need.
+6. **The remaining mechanisms (4, steps 3 and 4)** go with the stage each belongs to.
 
-## Open questions
+Each step stands alone. It lands when the edit replay and `--check-reuse` pass, no kind of edit is slower, live memory does not
+grow, and what it replaces is deleted in the same change.
 
-- Should the edit replay in CI also run with the AOT server, which is the server users run on Linux?
-- For item 3, does any tool read HashLink indices expecting first-use order? Candidates: the debugger, the profiler, live
-  patch history.
-- For item 2, which per-stage mechanism goes first? Answered in QUERY_ENGINE.md, "Order": IR generation's, then the stage
-  memos in pipeline order.
+## Not planned
+
+- **A new pipeline or query system.** The gaps are in what flows between stages, not in the stages.
+- **Dropping the unit cache.** Measured, and it pays for itself.
+- **Saving live objects to disk to save memory.** Reading one back costs about what making it again does.
+- **A second scheduler, cache or change format** beside the ones above. A step that needs one is designed wrong.
+
+## What the earlier plans became
+
+| Item | Outcome |
+|---|---|
+| Everything kept has a recorded reason (2026-11-25) | done for units, helpers and walks ([PROGRAM_UNITS.md](PROGRAM_UNITS.md), REACHABILITY_REUSE.md); the rest is gap 4 |
+| One reuse engine (2026-11-25) | the stages run on it (QUERY_ENGINE.md); the rest is gaps 1 and 4 |
+| Stable output indices (2026-11-25) | replaced by module sections |
+| Lifetimes of process-wide tables (2026-11-25) | measured: about 40 KB of dead entries a commit; the compaction is gap 3 |
+| Gates in CI (2026-11-25) | done: `compiler-guards.yml` runs the perf guard, the edit replay and the restart checks |
+| Simplifying incremental compilation (2026-12-15) | done for ordinary generic methods (ADR 0042); specialized classes are gap 2, step 5 |

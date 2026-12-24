@@ -6,7 +6,7 @@ import compiler.query.QueryStore.StoredQueries;
 
 /**
  * A generic function specialization lives as long as a root reaches it, whichever caller asked first
- * (docs/design/INCREMENTAL_COMPILATION_PLAN.md, step 2): with two shared keys, reordering or removing the first caller keeps
+ * (docs/adr/0042-results-are-owned-by-stable-identity.md): with two shared keys, reordering or removing the first caller keeps
  * the remaining specializations, removing the last root drops them and the helpers only they reach, a failed edit publishes
  * nothing and its fix builds what a fresh compiler builds, and a session restarted from its store agrees too. Each warm build
  * is compared with a fresh build of the same sources by the emitted program's exit code, function set and, outside live

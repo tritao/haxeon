@@ -4,8 +4,8 @@ Date: 2026-12-15
 
 ## Status
 
-Implemented for ordinary methods with closed representation types. See the [incremental compilation plan](../design/INCREMENTAL_COMPILATION_PLAN.md)
-for rollout and deletion criteria. References below describe the prototype at `d8de3a453`.
+Implemented for ordinary methods with closed representation types. What is left, specialized classes
+among it, is in [Compiler foundations](../design/COMPILER_FOUNDATIONS.md). References below describe the prototype at `d8de3a453`.
 
 ## Implementation status
 

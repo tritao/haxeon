@@ -1,6 +1,7 @@
 # Why 1,004 functions regenerate after a field edit
 
-2026-12-15 · Review of [the incremental compilation plan](../design/INCREMENTAL_COMPILATION_PLAN.md)
+2026-12-15 · Review of the incremental compilation plan of that date, now part of
+[Compiler foundations](../design/COMPILER_FOUNDATIONS.md)
 
 The change set expands at the inliner. In the 1,000-unit live workload, editing only the
 shared generic class retypes **8 functions on insertion and 1 on rename**. Both edits

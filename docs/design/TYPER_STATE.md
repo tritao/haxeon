@@ -44,7 +44,7 @@ gives both.
 3. **Generic-owner specializations kept** (`generated`). A specialization is a unit like a generated helper: kept while
    nothing it read changed, which needs the specialized class's field shape to be a recorded read first.
 4. **Publication by contribution** (`ir-generation`). `objectsFrom` per class as a contribution; the prune and
-   `retainedFromPrevious` follow reverse edges from unit records (COMPILER_FOUNDATIONS item 1) instead of scanning modules.
+   `retainedFromPrevious` follow reverse edges from unit records (PROGRAM_UNITS.md) instead of scanning modules.
    This piece shares its object tables with engine slices 6 and 7 and lands with them if that is simpler.
 5. **Frontend tables by module** (frontend). The alias index by package and the static-extension table as summaries over
    each module's aliases and extensions; the sorted alias universe only when a module's aliases change (its revision is

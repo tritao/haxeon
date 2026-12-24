@@ -8,8 +8,7 @@ built in slice 3b"). Slice 4 is planned in four parts (section 8, "Slice 4 plan"
 made of sections ("As built in slice 4a"), every HashLink build, live ones too, writes sections and patches by section
 ("As built in slice 4b"), live builds prune as one-shot builds do ("As built in slice 4c"), and the dense paths are gone ("As
 built in slice 4d"). The user's decision: per-module sections and
-load-time linking replace "stable output indices" ([COMPILER_FOUNDATIONS.md](COMPILER_FOUNDATIONS.md) item 3,
-[QUERY_ENGINE.md](QUERY_ENGINE.md) row B). Plain output needs the fork's VM: stock HashLink does not read HLB 9, which the
+load-time linking replace "stable output indices" ([QUERY_ENGINE.md](QUERY_ENGINE.md) row B). Plain output needs the fork's VM: stock HashLink does not read HLB 9, which the
 user accepted.
 
 **Problem.** HashLink's function, type, global, string and constant tables are dense and numbered in first-use order, so a

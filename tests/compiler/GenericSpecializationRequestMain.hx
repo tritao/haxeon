@@ -8,7 +8,7 @@ using compiler.compilation.BackendArtifact;
 
 /**
  * A generic function specialization's request holds the inputs its producer reads besides the caller's typing stack
- * (docs/design/INCREMENTAL_COMPILATION_PLAN.md, phase 1). With request checks on, every caller of one emitted name must give
+ * (docs/adr/0042-results-are-owned-by-stable-identity.md). With request checks on, every caller of one emitted name must give
  * the same inputs, whatever their order and whichever worker typed them, and a disagreement fails the compile. In either mode,
  * the producer types each supported body from its request replayed against the current declarations, without the caller,
  * and the emitted module is the one an unchecked build emits.

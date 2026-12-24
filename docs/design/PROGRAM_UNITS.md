@@ -75,7 +75,7 @@ replaces them. It must cost no more on a build that cannot lose a unit, and noth
 - the sweep's triggers: a module left the program, the static extensions or the roots changed, or a changed declaration or body no
   longer gives what it gave first ([REACHABILITY_REUSE.md](REACHABILITY_REUSE.md), 2b to 2d);
 - a unit's record lost a `Unit` read;
-- a unit was removed or invalidated;
+- a unit was removed, or invalidated and not made again (a field's initializer or an inline constant that only moved is made again);
 - a specialized owner left the program;
 - a function of the last mark typed again no longer made something it made before;
 - a module left the build;

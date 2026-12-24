@@ -1,7 +1,7 @@
 # Compile-server memory: keep what decides, recompute the rest
 
 Status: proposed; measured again (below), steps 1 to 3 built and step 4 in part, the IR and HashLink bodies it keeps packed
-("As built", at the end).
+("As built", at the end). The order of what is left is in [COMPILER_FOUNDATIONS.md](COMPILER_FOUNDATIONS.md), gap 3.
 
 ## Where the live data is
 

@@ -103,45 +103,49 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   `off` for Haxelib packages with boundary null checks (and keeping
   `IrNonNullFacts` for `Null<T>` flow narrowing).
 
-### Warm-rebuild speed & memory
+### Incremental compiler
 
-- **Whole-program cost on body edits (~148K insns/unit).** Index-table reuse,
-  incremental `SourceAnchors` / snapshot caching, `IrVerifyFunctions`, and
-  `IrStageChanges` / overlay propagation are landed. Left:
-  - measure the landed stage-change-list / overlay changes on the 1,200-unit
-    body edit;
-  - `copyFrom` output copy (~0.7% per rewriting stage);
-  - typing (~19M insns) and semantic assembly (~15M insns) on the 1,200-unit
-    edit;
-  - first warm build after a cold build still compares full outputs of stages
-    that created entries/outputs and rebuilds `DeclarationFacts` read filters
-    once.
-- **Signature-edit per-function cost.** Most remaining cost is per changed
-  function (plus dense index relinking when a function is added, which stays per
-  [docs/design/WARM_REBUILD_REUSE.md](docs/design/WARM_REBUILD_REUSE.md)); per
-  function, load/store forwarding's field dataflow is the inliner's largest part.
-- **Live-mode server memory.** On the app template, the live server settles ~5%
-  above [tests/perf/live-baseline.json](tests/perf/live-baseline.json) and still
-  grows per edit (~67 IR functions/bodies retained per build via
-  `IrStageEntry.output` / `InlineMemo` / `IrLineageCell.fn`, plus two unknown
-  pointer-free blocks and copied retractable publication tables). Measure the
-  baseline before/after `540848a15` before raising it; if revisiting publication
-  sharing, share at publication granularity with zero lookup overhead.
-- **Edit-replay server memory leftovers.** Source text retirement
-  (`Compiler.retireSources`) flattened live data; left:
-  - collector resident pages stay ~2.4 GB for 1.25 GB live (~2.5–3.0 GB with
-    `--check-reuse`); measure RSS against the heap census;
-  - retired source versions keep line tables & declarations (~8 KB/file; ~7 MB
-    on self-compile reset);
-  - a failed build retains stage-memo writes (~36 MB on self-compile) until the
-    next build rolls back.
-- **Per-function scratch leftovers.** Remaining per-function scratch allocations
-  are mostly debug local records and phis past `IrBuilderScratch`'s pool of 128.
-- **Pending measurements & baseline refreshes.**
-  - Re-measure small-project VM build allocation with
-    [scripts/perf-guard.py](scripts/perf-guard.py) and refresh the baseline
-    after `SpecializationMembers` ([docs/design/DEMAND_TYPING.md](docs/design/DEMAND_TYPING.md)).
-  - Measure generic typing allocation on the UI showcase.
+The design and the order are in
+[docs/design/COMPILER_FOUNDATIONS.md](docs/design/COMPILER_FOUNDATIONS.md). Next
+steps, in order:
+
+- [ ] **Unit kinds in one table (gap 4).** Move the front end's tests by name (16
+  files) behind it, then test every unit kind against every edit.
+- [ ] **Count what each stage visits (gap 1).** Rank the stages for a body, line,
+  call, member and signature edit, and find what raised
+  `generated_body_edit_per_unit_instructions` by 3.5%.
+- [ ] **List what a member edit makes again, and why (gap 2).**
+- [ ] **Pass the change through the pipeline (gap 1).** `ProgramChange` grows out of
+  `IrStageChanges`: the front end states it, no stage drops it, and the backend
+  takes it. Then the two-size test.
+- [ ] **Facts per member, field place and method entry past the front end (gap 2).**
+- [ ] **Memory by kind (gap 3).** First explain the UI app's 299 to 345 MB. Then each
+  kind declares its class, the server reports bytes by kind, and publications
+  become differences.
+- [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
+  name them exceptions.
+
+Known costs and leftovers:
+
+- **Body edit:** the output copy of each stage that rewrites (`copyFrom`, ~0.7%
+  each); typing (~19M insns) and semantic assembly (~15M insns) at 1,200 units;
+  the first warm build after a cold one compares the full outputs of stages that
+  created entries, and rebuilds the read filters of `DeclarationFacts` once.
+- **Signature edit:** mostly per changed function; load/store forwarding's field
+  dataflow is the inliner's largest part. Finding the callers of a function that
+  moved to a new slot scans all lowered code (~6.5 ms in the UI app).
+- **Live server:** `IrStageEntry.output`, `InlineMemo` and copied publication tables
+  hold functions of earlier builds. If publications are shared, share whole ones,
+  with no cost per lookup.
+- **Edit replay server:** the collector keeps ~2.4 GB resident for 1.25 GB live
+  (measure against the heap census); retired source versions keep line tables and
+  declarations (~8 KB a file); a failed build holds its stage-memo writes (~36 MB on
+  self-compile) until the next build rolls back.
+- **Per-function scratch:** mostly debug local records, and phis past
+  `IrBuilderScratch`'s pool of 128.
+- **To measure:** small-project VM allocation after `SpecializationMembers`
+  ([docs/design/DEMAND_TYPING.md](docs/design/DEMAND_TYPING.md)), and generic
+  typing's allocation on the UI showcase.
 
 ### Generated code & VM optimizations
 

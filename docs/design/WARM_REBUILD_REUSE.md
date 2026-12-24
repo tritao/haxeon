@@ -349,24 +349,8 @@ build and does not recurse through the compiler’s call stack.
 
 ## Open items
 
-- **Live builds are not pruned.** A live host can call any function by id, and a patch cannot add or drop functions and
-  class-table entries. Pruning them needs a rule for host-called functions (the live protocol on the entry class: `start`,
-  `tick`, `close`, `saveState`, `restoreState`, `liveRelease`, `liveRebuild`), keeping every constructor, every function the
-  running module holds, and each class's `__liveinit` with its class without making it a root. Functions a live build
-  drops are settled: they keep their slots, since a patch cannot remove one, but once the patch that guards them applies
-  no stored closure reaches them, so the session keeps their signatures and lowered code and not their IR ([live patching internals](../internals/LIVE_PATCHING.md#what-a-patch-can-add)). Retired functions an adapter serves stay whole, since stored closures still call them.
 - **Pruning is per class, not per method.** A reachable class keeps all its methods, because its class table is built from
   the method list; a method can leave only once its slot is derived after pruning.
-- **A new constant, global or function relinks the functions after it.** The tables and the function layout are dense
-  and ordered by first use, so one entry early in lowering order shifts the indices of later functions, which are
-  relinked and encoded again, and the build asks every request of fresh tables (`HlLoweredTables` are extended only
-  when nothing moves). This is the cost of output equal to a cold build: an index a cold build gives depends on
-  everything before it, so no stable assignment for kept functions can match it, and the shifted functions' code does
-  change. What can shrink is the cost per shifted function: patching the cached encoding at its index operands (a
-  relocation list per encoded function) would skip the rewrite (`HlLink.rewrite`) and the encode, but HashLink's
-  variable-length indices still force encoding a function whose operand widths change, and the validator and the debug
-  sections read the rewritten `HlFunction`. Not done: it is a writer and encoding-cache change for a constant factor on
-  one kind of edit.
 - **A live patch leaves the lines of the functions it keeps.** A function whose declaration only moved is not patched, so
   the running module keeps the line table it loaded: a stack trace through it names the line the function had then, until
   the module reloads (the module written out is right). The patch would need a section that replaces the line table and opcode
@@ -378,14 +362,13 @@ build and does not recurse through the compiler’s call stack.
   across it while its text, typing and reads are unchanged, so with unsaved buffers such a query indexes again only the
   modules the buffers changed, retyped or moved a read of (and lexes again only those whose text changed). ADR 0003
   decision 9 has the go/no-go measurement.
-- **Worker memory** after the reuse caches is tracked in TODO.md ("Session memory after the IR columns chain").
 - **Whole-program work a body edit still repeats:** walking every function's snapshot anchors (`attachSourceSnapshots`,
   lock-free reads now), the stage driver's comparison of each input with the last run's after a stage that gives no change list
   (`IrStageChanges`: the prune, the dispatch entries placed among the functions, the passes whose `finish` drops functions or rewrites the program,
   the inline enum lowering, the runtime surface, the inliner), the output copy of each stage that rewrote the changed function,
   and most passes' `prepare`/`finish`.
-  The program index's static field, native and C native tables are not kept: a body edit does not ask for them. TODO.md
-  ("What a body edit still does over the whole program") has the measured breakdown.
+  The program index's static field, native and C native tables are not kept: a body edit does not ask for them.
+  What ends this is [COMPILER_FOUNDATIONS.md](COMPILER_FOUNDATIONS.md), gap 1; worker memory is its gap 3.
 
 ## Decided against
 

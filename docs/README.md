@@ -95,6 +95,7 @@ Language:
 
 Compiler (ADR 0003 and its follow-ups):
 
+- [COMPILER_FOUNDATIONS.md](design/COMPILER_FOUNDATIONS.md): the plan for the incremental compiler: what is left and in which order.
 - [WARM_REBUILD_REUSE.md](design/WARM_REBUILD_REUSE.md): reusing work across warm builds.
 - [IR_PASS_INVENTORY.md](design/IR_PASS_INVENTORY.md): the IR passes and the proposed pass interface.
 - [REACHABILITY_WALK.md](design/REACHABILITY_WALK.md): the type-aware reachability walk and prune.
