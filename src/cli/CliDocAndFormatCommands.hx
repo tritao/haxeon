@@ -5,14 +5,20 @@ import build.ProjectBuild;
 import build.Target;
 import cli.CliBuildOptions.BuildOptions;
 import cli.lint.LintCommand;
-import compiler.core.InternalError;
 import compiler.core.UsageError;
 import compiler.formatter.Formatter;
 import compiler.formatter.ProjectFormat;
 import haxe.io.Path;
 import project.PackageManifest;
 import project.ResolvedProject;
+import std.document.Document;
 import sys.io.File;
+
+/** What formatting a file gave: its text, or why it was left as it is. */
+private enum FormatOutcome {
+	Formatted(text:String);
+	Refused(message:String);
+}
 
 /** Formatting, type-checking, API documentation and compile-server lint commands. */
 class CliDocAndFormatCommands {
@@ -20,10 +26,12 @@ class CliDocAndFormatCommands {
 	public static inline final NO_SERVER = "--no-server";
 
 	/**
-	 * `haxeon fmt [--check] PATH... | --workspace FILE [PATH...] | --stdin`. `--workspace` formats the files `haxeon lint
-	 * --workspace` lints (`WorkspaceFiles`), only those PATHs name or hold when there are any. Each file is formatted with its project's setting (ProjectFormat: the nearest
-	 * `format` section of a haxeon.toml or workspace file above it, else tabs and 120 columns); --stdin uses the
-	 * current directory's.
+	 * `haxeon fmt [--check] PATH... | --workspace FILE [PATH...] | --stdin [PATH]`. A `.hxon` file is formatted as an HXON document
+	 * and any other as Haxeon; a directory stands for the files of both under it. `--workspace` formats the files `haxeon lint
+	 * --workspace` lints and the documents beside them (`WorkspaceFiles`), only those PATHs name or hold when there are any.
+	 * Each source is formatted with its project's setting (ProjectFormat: the nearest `format` section of a haxeon.toml or
+	 * workspace file above it, else tabs and 120 columns); HXON has one layout. --stdin formats what it reads as the file PATH,
+	 * which need not exist, or as Haxeon in the current directory.
 	 */
 	public static function fmt(arguments:Array<String>):Int {
 		var check = false, stdin = false, workspace:Null<String> = null, paths:Array<String> = [], index = 0;
@@ -46,49 +54,67 @@ class CliDocAndFormatCommands {
 		}
 		if (stdin && workspace != null)
 			throw new UsageError('haxeon fmt --stdin cannot be combined with --workspace');
-		if (stdin && paths.length > 0)
-			throw new UsageError('haxeon fmt --stdin cannot be combined with file paths');
+		if (stdin && paths.length > 1)
+			throw new UsageError('haxeon fmt --stdin takes one path, the file its input is formatted as');
 		if (!stdin && workspace == null && paths.length == 0)
 			throw new UsageError('haxeon fmt requires a file path, --workspace FILE or --stdin');
 		var projects = new ProjectFormat();
 		if (stdin) {
-			var source = Sys.stdin().readAll().toString(),
-				formatted = Formatter.format(source, projects.forFile(Path.join([Sys.getCwd(), "<stdin>"])), null, null,
-					"<stdin>");
-			if (formatted == null)
-				throw new InternalError("cannot format source from stdin: it does not lex or its brackets do not balance");
-			if (check)
-				return formatted == source ? 0 : 1;
-			Sys.print(formatted);
-			return 0;
+			var source = Sys.stdin().readAll().toString(), path = paths.length == 0 ? "<stdin>" : paths[0];
+			switch formatFile(path, source, projects) {
+				case Formatted(text):
+					if (check)
+						return text == source ? 0 : 1;
+					Sys.print(text);
+					return 0;
+				case Refused(message):
+					Sys.stderr().writeString(message + "\n");
+					return 2;
+			}
+		}
+		var files:Array<String>;
+		if (workspace == null)
+			files = SourceFiles.expand(paths, [SourceFiles.HAXEON, SourceFiles.HXON]);
+		else {
+			var found = WorkspaceFiles.load(workspace);
+			files = found.sources(paths).concat(found.documents(paths));
 		}
 		var status = 0;
-		var files = workspace == null ? SourceFiles.expand(paths) : WorkspaceFiles.load(workspace).sources(paths);
 		for (path in files) {
 			var source = File.getContent(path);
-			var formatted:Null<String>;
-			try {
-				formatted = Formatter.format(source, projects.forFile(path), null, null, path);
-			} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
-				Sys.stderr().writeString(error.message + "\n");
-				status = 2;
-				continue;
+			switch formatFile(path, source, projects) {
+				case Refused(message):
+					Sys.stderr().writeString(message + "\n");
+					status = 2;
+				case Formatted(text) if (text == source):
+				case Formatted(text):
+					if (check) {
+						Sys.println('Would reformat $path');
+						if (status == 0)
+							status = 1;
+					} else
+						File.saveContent(path, text);
 			}
-			if (formatted == null) {
-				Sys.stderr().writeString('Cannot format $path: it does not lex or its brackets do not balance\n');
-				status = 2;
-				continue;
-			}
-			if (formatted == source)
-				continue;
-			if (check) {
-				Sys.println('Would reformat $path');
-				if (status == 0)
-					status = 1;
-			} else
-				File.saveContent(path, formatted);
 		}
 		return status;
+	}
+
+	/** `source`, the text of `path`, formatted as what the path names: an HXON document or Haxeon. */
+	static function formatFile(path:String, source:String, projects:ProjectFormat):FormatOutcome {
+		if (StringTools.endsWith(path, SourceFiles.HXON))
+			// A file is formatted by itself: what it imports is not read, and need not be there.
+			return switch Document.parse(source).andThen(document -> document.format()) {
+				case Ok(formatted): Formatted(formatted.source);
+				case Err(problem): Refused('Cannot format $path: ${problem.describe(source)}');
+			};
+		var location = Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]);
+		try {
+			var formatted = Formatter.format(source, projects.forFile(location), null, null, path);
+			return formatted == null
+				? Refused('Cannot format $path: it does not lex or its brackets do not balance') : Formatted(formatted);
+		} catch (error:compiler.formatter.TokenPreservation.TokenMismatch) {
+			return Refused(error.message);
+		}
 	}
 
 	/**

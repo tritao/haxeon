@@ -255,7 +255,30 @@ class WorkspaceFilesMain {
 		if (text("kit/src/Imported.hx") != UNFORMATTED || text("legacy/L.hx") != UNFORMATTED)
 			throw "fmt --workspace changed an excluded file";
 		fmt(["--check", "--workspace", file(root)], 0);
+
+		// HXON documents are formatted beside the sources, each by itself, and left out by the same lists.
+		var loose = "house   \"One\" {\n import \"missing.hxon\"\n  sizes=[1,2,]\n}\n", house = "kit/house.hxon";
+		for (path in [house, "legacy/old.hxon"])
+			write(root, path, loose);
+		fmt(["--check", "--workspace", file(root)], 1);
+		fmt(["--check", Path.join([root, house])], 1);
+		fmt(["--check", Path.join([root, "kit"])], 1);
+		if (text(house) != loose)
+			throw "fmt --check wrote an HXON document";
+		fmt(["--workspace", file(root)], 0);
+		var tidy = "house \"One\" {\n  import \"missing.hxon\"\n  sizes = [1,2]\n}\n";
+		if (text(house) != tidy)
+			throw 'fmt --workspace gave an HXON document the layout ${text(house)}';
+		if (text("legacy/old.hxon") != loose)
+			throw "fmt --workspace changed an excluded HXON document";
+		fmt(["--check", Path.join([root, house])], 0);
+		write(root, "kit/broken.hxon", "house \"One\" {\n  width = \n}\n");
+		fmt([Path.join([root, "kit/broken.hxon"])], 2);
+		fmt(["--check", Path.join([root, "kit/broken.hxon"]), Path.join([root, house])], 2);
+		if (text("kit/broken.hxon") != "house \"One\" {\n  width = \n}\n")
+			throw "fmt changed a document that does not parse";
 		expectError(() -> CliDocAndFormatCommands.fmt(["--stdin", "--workspace", file(root)]), "cannot be combined");
+		expectError(() -> CliDocAndFormatCommands.fmt(["--stdin", "a.hxon", "b.hxon"]), "takes one path");
 		expectError(() -> CliDocAndFormatCommands.fmt(["--workspace"]), "requires a value");
 		expectError(() -> CliDocAndFormatCommands.fmt(["--check"]), "--workspace FILE");
 	}

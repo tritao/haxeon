@@ -1,6 +1,6 @@
 #!/usr/bin/env haxeon
 /**
- * The project CLI as a user meets it, on every platform: `create` of a console project (with a package name), `doctor`,
+ * The project CLI as a user meets it, on every platform: `fmt` of HXON documents, in files and on standard input, `create` of a console project (with a package name), `doctor`,
  * `platforms`, a host build, a wasm32 build (a module with Wasm's magic), `run` (the program's own status), and an Android
  * project, in a directory whose path has spaces, whose generated Gradle inputs and assets are prepared without an Android
  * toolchain. It is the haxeon-cli suite, and on Windows a CI step of its own (scripts/haxeon.ps1).
@@ -72,7 +72,50 @@ function main() {
 			{cwd: work, log: log});
 	if (status != 42)
 		Script.fail('FAIL: haxeon run returned $status, expected 42; its log:\n${Files.readText(log).unwrap()}');
-	println("PASS: project CLI create, doctor, target listing, host run, wasm32 build, and Android asset generation");
+	checkFormat(work);
+	println("PASS: project CLI create, doctor, target listing, host run, wasm32 build, Android asset generation, and formatting of HXON");
+}
+
+/** `haxeon fmt` of HXON: what it writes, and the exit status that says what it found. */
+function checkFormat(work:String):Void {
+	var directory = '$work/hxon',
+		house = '$directory/house.hxon',
+		loose = "house   \"One\" {\n  sizes=[1,2,]\n}\n",
+		tidy = "house \"One\" { sizes = [1,2] }\n";
+	Files.createDirectory(directory).unwrap();
+	Files.writeText(house, loose).unwrap();
+	Files.writeText('$directory/broken.hxon', "house \"One\" {\n  width = \n}\n").unwrap();
+	function expect(arguments:Array<String>, input:String, status:Int, stdout:String, ?stderr:String):Void {
+		var child = std.process.Command(Script.haxeon()).args(["fmt"].concat(arguments)).directory(directory)
+			.stdin(Pipe).stdout(Pipe).stderr(Pipe).spawn().unwrap();
+		var source = child.stdin;
+		if (source != null) {
+			_ = source.writeText(input);
+			source.close();
+		}
+		var output = child.waitForOutput().unwrap(),
+			code = switch output.status {
+				case Exited(code): code;
+				case Signaled(signal): -signal;
+			};
+		if (code != status || output.stdoutText() != stdout || stderr != null
+			&& output.stderrText().indexOf(stderr) < 0)
+			Script.fail('FAIL: haxeon fmt ${arguments.join(" ")} returned $code, expected $status; it wrote\n'
+				+ output.stdoutText() + output.stderrText());
+	}
+	expect(["--check", "house.hxon"], "", 1, "Would reformat house.hxon\n");
+	if (Files.readText(house).unwrap() != loose)
+		Script.fail("FAIL: haxeon fmt --check wrote house.hxon");
+	expect(["house.hxon"], "", 0, "");
+	if (Files.readText(house).unwrap() != tidy)
+		Script.fail('FAIL: haxeon fmt wrote ${Files.readText(house).unwrap()}');
+	expect(["--check", "house.hxon"], "", 0, "");
+	expect(["--check", "broken.hxon"], "", 2, "", "Cannot format broken.hxon: Line 3, column 1");
+	expect(["--stdin", "unsaved.hxon"], loose, 0, tidy);
+	expect(["--stdin", "--check", "unsaved.hxon"], loose, 1, "");
+	expect(["--stdin", "--check", "unsaved.hxon"], tidy, 0, "");
+	expect(["--stdin", "unsaved.hxon"], "house {", 2, "", "Cannot format unsaved.hxon: Line 1");
+	expect(["--stdin"], "function  f( ) {}\n", 0, "function f() {}\n");
 }
 
 function expectFile(path:String):Void

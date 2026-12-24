@@ -9,18 +9,25 @@ import std.fs.Path as FsPath;
 import sys.FileSystem;
 
 /**
- * The Haxe source files named on a command line. A directory stands for the `.hx` files under it: HashLink's native file read
+ * The source files named on a command line. A directory stands for the `.hx` files under it: HashLink's native file read
  * crashes the process on a directory instead of failing, so commands that read user-given paths go through here first.
  */
 class SourceFiles {
-	/** Each path as a file, or the `.hx` files under it in name order when it is a directory. */
-	public static function expand(paths:Array<String>):Array<String> {
+	/** What a Haxeon source file's name ends with. */
+	public static inline final HAXEON = ".hx";
+
+	/** What an HXON document's name ends with. */
+	public static inline final HXON = ".hxon";
+
+	/** Each path as a file, or when it is a directory the files under it whose names end with one of `suffixes`, in name order. */
+	public static function expand(paths:Array<String>, ?suffixes:Array<String>):Array<String> {
+		var wanted = suffixes ?? [HAXEON];
 		var files:Array<String> = [];
 		for (path in paths) {
 			if (!FileSystem.exists(path))
 				throw new InternalError('Source file not found: $path');
 			if (FileSystem.isDirectory(path))
-				collect(path, files);
+				collect(path, wanted, files);
 			else
 				files.push(path);
 		}
@@ -36,13 +43,20 @@ class SourceFiles {
 		return path;
 	}
 
-	static function collect(directory:String, into:Array<String>):Void {
+	static function hasSuffix(name:String, suffixes:Array<String>):Bool {
+		for (suffix in suffixes)
+			if (StringTools.endsWith(name, suffix))
+				return true;
+		return false;
+	}
+
+	static function collect(directory:String, suffixes:Array<String>, into:Array<String>):Void {
 		#if haxeon
 		var found:Array<String> = [];
 		switch Files.walk(FsPath.of(directory)) {
 			case Ok(entries):
 				for (entry in entries)
-					if (entry.kind != Directory && StringTools.endsWith(entry.name, ".hx"))
+					if (entry.kind != Directory && hasSuffix(entry.name, suffixes))
 						found.push(Path.join([directory, entry.name]));
 			case Err(error):
 				throw new InternalError('Could not read source directory $directory: $error');
@@ -56,8 +70,8 @@ class SourceFiles {
 		for (name in names) {
 			var path = Path.join([directory, name]);
 			if (FileSystem.isDirectory(path))
-				collect(path, into);
-			else if (StringTools.endsWith(name, ".hx"))
+				collect(path, suffixes, into);
+			else if (hasSuffix(name, suffixes))
 				into.push(path);
 		}
 		#end

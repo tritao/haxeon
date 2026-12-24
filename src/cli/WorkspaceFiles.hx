@@ -9,8 +9,9 @@ import sys.FileSystem;
 import sys.io.File;
 
 /**
- * The files a command given `--workspace FILE` works on: every `haxeon*.toml` and `haxeon*.json` manifest (`manifests`) and every
- * `.hx` file (`sources`) below the workspace file's directory, but for what its `[lint]` section leaves out:
+ * The files a command given `--workspace FILE` works on: every `haxeon*.toml` and `haxeon*.json` manifest (`manifests`), every
+ * `.hx` file (`sources`) and every `.hxon` document (`documents`) below the workspace file's directory, but for what its `[lint]`
+ * section leaves out:
  *
  *   [lint]
  *   exclude = ["third_party", "tools/legacy"]
@@ -38,6 +39,7 @@ class WorkspaceFiles {
 	final excludedFilesByRule:Map<String, Array<PathGlob>>;
 	final foundManifests:Map<String, Bool> = [];
 	final foundSources:Array<String> = [];
+	final foundDocuments:Array<String> = [];
 	var walked = false;
 
 	public function new(workspace:WorkspaceManifest, exclude:Array<String>, ?excludeFiles:Array<String>,
@@ -84,17 +86,25 @@ class WorkspaceFiles {
 	}
 
 	/** Every `.hx` file, sorted; with `within`, only those that are one of its files or lie in one of its directories. */
-	public function sources(?within:Array<String>):Array<String> {
+	public function sources(?within:Array<String>):Array<String>
+		return select(foundSources, within);
+
+	/** Every `.hxon` file, sorted; with `within`, as `sources` takes it. */
+	public function documents(?within:Array<String>):Array<String>
+		return select(foundDocuments, within);
+
+	/** `found`, once the workspace is walked, or what of it is within one of `within`'s files or directories. */
+	function select(found:Array<String>, within:Null<Array<String>>):Array<String> {
 		walk();
 		if (within == null || within.length == 0)
-			return foundSources.copy();
+			return found.copy();
 		var filters = [for (path in within) {
 			if (!FileSystem.exists(path))
 				throw new InternalError('Source file not found: $path');
 			Path.removeTrailingSlashes(Path.normalize(FileSystem.fullPath(path)));
 		}];
 		return [
-			for (source in foundSources)
+			for (source in found)
 				if (Lambda.exists(filters, filter -> source == filter || StringTools.startsWith(source, filter + "/")))
 				source
 		];
@@ -138,7 +148,9 @@ class WorkspaceFiles {
 
 	/** Whether one of `files` matches `path`, a source file below the workspace's directory. */
 	function matchesSource(files:Array<PathGlob>, path:String):Bool {
-		if (files.length == 0 || !StringTools.endsWith(path, ".hx") || !StringTools.startsWith(path, root + "/"))
+		if (files.length == 0
+			|| !StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON)
+			|| !StringTools.startsWith(path, root + "/"))
 			return false;
 		var relative = path.substr(root.length + 1), name = Path.withoutDirectory(path);
 		for (glob in files)
@@ -154,6 +166,7 @@ class WorkspaceFiles {
 		if (FileSystem.exists(root) && FileSystem.isDirectory(root))
 			walkDirectory(root);
 		foundSources.sort(Reflect.compare);
+		foundDocuments.sort(Reflect.compare);
 	}
 
 	function walkDirectory(directory:String):Void {
@@ -162,9 +175,12 @@ class WorkspaceFiles {
 			if (FileSystem.isDirectory(path)) {
 				if (!isExcludedName(name) && !isExcludedDirectory(path))
 					walkDirectory(path);
-			} else if (StringTools.endsWith(name, ".hx")) {
+			} else if (StringTools.endsWith(name, SourceFiles.HAXEON)) {
 				if (!isExcludedSource(path))
 					foundSources.push(path);
+			} else if (StringTools.endsWith(name, SourceFiles.HXON)) {
+				if (!isExcludedSource(path))
+					foundDocuments.push(path);
 			} else if (isManifestFileName(name))
 				foundManifests.set(path, true);
 		}

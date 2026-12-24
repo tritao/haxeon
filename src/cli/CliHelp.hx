@@ -294,16 +294,19 @@ class CliHelp {
 				},
 				{
 					name: "fmt",
-					summary: "Format Haxe source files",
+					summary: "Format Haxeon sources and HXON documents",
 					details: [
-						"Usage: haxeon fmt [--check] PATH... | --stdin",
+						"Usage: haxeon fmt [--check] PATH... | --stdin [PATH]",
 						"       haxeon fmt [--check] --workspace FILE [PATH...]",
 						"",
 						"  --check                      Report files that would change instead of rewriting them",
-						"  --workspace FILE             Format every .hx file below the workspace file, but those its [lint] exclude",
-						"                               and excludeFiles leave out; with PATHs, only the files they name or hold",
-						"  --stdin                      Format standard input to standard output",
-						"The style comes from the nearest [format] section above a file, of haxeon.toml or",
+						"  --workspace FILE             Format every .hx and .hxon file below the workspace file, but those its [lint]",
+						"                               exclude and excludeFiles leave out; with PATHs, only the files they name or hold",
+						"  --stdin                      Format standard input to standard output, as the file PATH when there is one",
+						"                               (.hxon is HXON), else as Haxeon",
+						"A PATH that is a directory stands for the .hx and .hxon files under it. Exits with 0 when every file is",
+						"formatted, 1 when --check finds one that is not, and 2 when a file cannot be formatted.",
+						"HXON has one layout. For Haxeon the style comes from the nearest [format] section above a file, of haxeon.toml or",
 						"NAME.workspace.toml (or legacy NAME.workspace.json; default: tabs, 120 columns)."
 					]
 				},

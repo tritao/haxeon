@@ -15,9 +15,16 @@ caching passing runs.
 
 `haxeon fmt` uses Haxeon's built-in lossless formatter. It rewrites files by
 default, while `--check` reports files that would change; a directory stands for
-the `.hx` files under it. Use `--stdin` for editor or pipeline integration.
+the `.hx` and `.hxon` files under it. Use `--stdin` for editor or pipeline integration; a path
+after it, which need not exist, says what the input is (`--stdin house.hxon`).
 
-The style comes from the project: the nearest `format` section above a file, else
+The exit status is 0 when every file is formatted, 1 when `--check` finds one that is not, and 2
+when a file cannot be formatted: the message says why, with the line and column in an HXON document.
+
+A `.hxon` file is an [HXON](../../../packages/document/README.md) document, which has one layout and no settings. Each file is
+formatted by itself: what it imports is not read.
+
+The style of Haxeon sources comes from the project: the nearest `format` section above a file, else
 tabs and 120 columns. From the file's directory upwards, a manifest (`haxeon.toml`)
 with a `format` section decides, then a
 [workspace file](build-run.md#workspace) (`NAME.workspace.toml`, preferring TOML over
@@ -54,11 +61,12 @@ rest of the file is kept as written.
 haxeon fmt src/Main.hx
 haxeon fmt --check src/Main.hx
 cat src/Main.hx | haxeon fmt --stdin
+haxeon fmt --check content/house.hxon
 haxeon fmt --check --workspace demo.workspace.toml
 ```
 
 `--workspace FILE` formats, or with `--check` reports, every file [`haxeon lint --workspace`](#lint) lints: each `.hx` file
-below the workspace file's directory that its `[lint]` section does not leave out. PATHs after it narrow the run to the files
+below the workspace file's directory that its `[lint]` section does not leave out, and each `.hxon` document beside them. PATHs after it narrow the run to the files
 they name or hold.
 
 ## lint
