@@ -21,6 +21,11 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 
 - `no-unsafe-cast`: flags the untyped `cast expr`, also with a type written around it (`(cast expr : T)`), which is as
   unchecked and skips null safety. Write the checked `cast(expr, T)`, or `expr as? T`, which is null for another type.
+  `--fix` leaves it alone, as that changes the value's type; the language server offers `expr as? T` as a quick fix for
+  `(cast expr : T)` and for a local declared `Null<T>`, where `T` can be tested at run time as far as the sources tell.
+- `object-initializer`: flags two or more field assignments right after `final x = new T(...);`, which `--fix` and the
+  quick fix fold into `new T(...) {a = 1, b = 2}`. Left alone are comments and `#if` among them, a value that reads `x`,
+  `scoped` locals, and a local annotated with a type other than `T`.
 - `no-dynamic`: flags explicit `Dynamic` type annotations (including generic arguments like `Array<Dynamic>`).
 - `no-untyped`: flags `untyped` expressions as well as `import Reflect;`, `using Reflect;`, and `Reflect.*` usage.
 - `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
@@ -29,6 +34,9 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`).
 - `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, and self-assignments
   (`a = a`, `this.a = this.a`) on simple identifier/field paths.
+
+In an editor, a file's `[lint]` rules that have a safe rewrite show it as a quick fix. With `single-arm-switch` on, a switch whose
+second arm is a `default:` with statements also offers an `if` with an `else`; the rule does not report that switch.
 
 Select or exclude rules and groups on the command line:
 

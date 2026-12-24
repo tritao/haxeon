@@ -1,13 +1,41 @@
 package cli.lint;
 
 import compiler.core.Source.SourceFile;
+import compiler.core.Source.SourceSpan;
+import compiler.formatter.FormatToken;
+import compiler.formatter.FormatToken.FormatTokenTools;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
+import compiler.syntax.Ast.AstType;
+import compiler.syntax.Token.TokenKind;
+import haxe.io.Bytes;
 
 /** One untyped `cast expr` found by opt-in rule `no-unsafe-cast`. */
 typedef NoUnsafeCast = {
 	final start:Int;
+
+	/** Offset past the last token of what is cast. */
+	final end:Int;
+
+	/** The type written for the cast's value: around it, `(cast expr : T)`, or on the local it initializes, `var x:T = cast expr;`. */
+	final written:Null<AstType>;
+
+	/** The `(cast expr : T)` that writes the type; null for a local's. */
+	final check:Null<SourceSpan>;
+}
+
+/** `expr as? T` in place of an unsafe cast (`NoUnsafeCastLint.fix`). */
+typedef SafeCastFix = {
+	final start:Int;
+	final end:Int;
+	final replacement:String;
+
+	/** The type tested, as written. */
+	final type:String;
+
+	/** Whether the type written was `Null<T>` already, so the value's type stays what it was. */
+	final wasNullable:Bool;
 }
 
 /**
@@ -50,6 +78,136 @@ class NoUnsafeCastLint {
 		return walker.findings;
 	}
 
+	/**
+	 * `item` as a safe cast, `(cast x : Foo)` as `x as? Foo`, or null where that does not say what the cast did or cannot
+	 * compile. `code` is the file's code tokens and `source` its text.
+	 *
+	 * `as?` gives `Null<T>`. A type written as `Null<T>` keeps its value's type; for any other the caller must be told. So a local
+	 * is only rewritten where it is declared `Null<T>`, and a cast with no type written never is. `as?` tests the type at run
+	 * time: skipped are generic types, whose arguments it cannot see, `Dynamic` and `Any`, type parameters, and typedefs
+	 * and abstracts of the file. `isTestable` can refuse a name for what is declared elsewhere. A cast with comments or
+	 * directives in it is skipped.
+	 */
+	public static function fix(item:NoUnsafeCast, program:AstProgram, code:Array<FormatToken>, source:String,
+			isTestable:String->Bool):Null<SafeCastFix> {
+		var wasNullable = false, name:Null<String> = switch item.written {
+			case NamedType(name): name;
+			case NullableType(NamedType(name)):
+				wasNullable = true;
+				name;
+			default: null;
+		};
+		if (name == null || isErased(name, program) || !isTestable(name) || item.check == null && !wasNullable)
+			return null;
+		var bytes = Bytes.ofString(source), first = 0;
+		while (first < code.length && code[first].start < item.start)
+			first++;
+		if (first + 1 >= code.length || code[first].start != item.start || code[first].text != "cast")
+			return null;
+		var from = first, last:Int, to:Int, type:String, check = item.check;
+		if (check == null) {
+			// The local's statement ends the cast; a comma would start another local.
+			var end = endOfInitializer(code, first + 1);
+			if (end < 0)
+				return null;
+			last = to = end - 1;
+			type = name;
+		} else {
+			from--;
+			to = first;
+			while (to < code.length && code[to].end < check.end)
+				to++;
+			if (from < 0 || code[from].start != check.start || to >= code.length || code[to].end != check.end)
+				return null;
+			// Backwards from the `)`: `: T` or `: Null<T>`.
+			var typeEnd = wasNullable ? to - 2 : to - 1, typeStart = typeEnd;
+			while (typeStart - 2 > first && kindOf(code[typeStart - 1]) == TokenKind.Dot)
+				typeStart -= 2;
+			type = bytes.getString(code[typeStart].start, code[typeEnd].end - code[typeStart].start);
+			var colon = wasNullable ? typeStart - 3 : typeStart - 1;
+			if (colon <= first + 1 || kindOf(code[colon]) != TokenKind.Colon
+				|| wasNullable && (code[typeStart - 2].text != "Null" || kindOf(code[to - 1]) != TokenKind.Greater))
+				return null;
+			last = colon - 1;
+		}
+		if (last <= first || !FormatTokenTools.areAdjacent(code, from, to, bytes))
+			return null;
+		var operand = bytes.getString(code[first + 1].start, code[last].end - code[first + 1].start);
+		if (ResultTryLint.needsParens(code, first + 1, last))
+			operand = '($operand)';
+		var replacement = '$operand as? $type';
+		if (check != null && !standsAlone(code, from, to))
+			replacement = '($replacement)';
+		else if (from > 0 && code[from - 1].end == code[from].start && kindOf(code[from - 1]) == TokenKind.Return)
+			replacement = ' $replacement';
+		return {
+			start: code[from].start,
+			end: code[to].end,
+			replacement: replacement,
+			type: type,
+			wasNullable: wasNullable
+		};
+	}
+
+	/** Whether `name` is one no value can be tested against, as far as the file tells: see `fix`. */
+	static function isErased(name:String, program:AstProgram):Bool {
+		if (name == "Dynamic" || name == "Any" || name == "Void" || name == "EnumValue" || name.length == 1)
+			return true;
+		for (alias in program.aliases)
+			if (alias.name == name)
+				return true;
+		for (declaration in program.abstracts)
+			if (declaration.name == name || declaration.typeParameters.contains(name))
+				return true;
+		for (declaration in program.classes)
+			if (declaration.typeParameters.contains(name))
+				return true;
+		for (declaration in program.interfaces)
+			if (declaration.typeParameters.contains(name))
+				return true;
+		for (declaration in program.enums)
+			if (declaration.typeParameters.contains(name))
+				return true;
+		for (fn in UnwrapInTryLint.functionsOf(program))
+			if (fn.typeParameters?.contains(name) == true)
+				return true;
+		return false;
+	}
+
+	/** The index of the `;` that ends the initializer at `start`, or -1 when a `,` or closing token comes first. */
+	static function endOfInitializer(code:Array<FormatToken>, start:Int):Int {
+		var depth = 0;
+		for (index in start...code.length)
+			switch kindOf(code[index]) {
+				case TokenKind.LeftParen | TokenKind.LeftBracket | TokenKind.LeftBrace: depth++;
+				case TokenKind.RightParen | TokenKind.RightBracket | TokenKind.RightBrace:
+					if (depth-- == 0)
+						return -1;
+				case TokenKind.Semicolon if (depth == 0): return index;
+				case TokenKind.Comma if (depth == 0): return -1;
+				default:
+			}
+		return -1;
+	}
+
+	/** Whether the parentheses at `open` and `close` hold a whole value, so what replaces them needs none. */
+	static function standsAlone(code:Array<FormatToken>, open:Int, close:Int):Bool {
+		if (open == 0 || close + 1 >= code.length)
+			return false;
+		var before = switch kindOf(code[open - 1]) {
+			case TokenKind.Assign | TokenKind.Return | TokenKind.LeftParen | TokenKind.LeftBracket
+				| TokenKind.Comma: true;
+			default: false;
+		};
+		return before && switch kindOf(code[close + 1]) {
+			case TokenKind.Semicolon | TokenKind.RightParen | TokenKind.RightBracket | TokenKind.Comma: true;
+			default: false;
+		};
+	}
+
+	static function kindOf(token:FormatToken):TokenKind
+		return FormatTokenTools.codeKind(token);
+
 	function walkStatements(stmts:Array<AstStatement>):Void {
 		for (stmt in stmts)
 			walkStmt(stmt);
@@ -59,6 +217,9 @@ class NoUnsafeCastLint {
 		switch stmt {
 			case AnnotatedStatement(_, inner, _):
 				walkStmt(inner);
+			case VarDeclaration(_, type, Cast(target, null, span), _, _):
+				findings.push({start: span.start, end: span.end, written: type, check: null});
+				walkExpr(target);
 			case VarDeclaration(_, _, init, _, _) | ScopedDeclaration(_, _, init, _, _)
 				| TemporaryDeclaration(_, _, init, _):
 				walkExpr(init);
@@ -109,10 +270,13 @@ class NoUnsafeCastLint {
 
 	function walkExpr(expr:AstExpression):Void {
 		switch expr {
+			case CheckType(Cast(target, null, span), type, check):
+				findings.push({start: span.start, end: span.end, written: type, check: check});
+				walkExpr(target);
 			case CheckType(inner, _, _):
 				walkExpr(inner);
 			case Cast(target, null, span):
-				findings.push({start: span.start});
+				findings.push({start: span.start, end: span.end, written: null, check: null});
 				walkExpr(target);
 			case Cast(target, _, _):
 				walkExpr(target);

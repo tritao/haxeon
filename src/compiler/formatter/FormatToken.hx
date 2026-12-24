@@ -49,6 +49,20 @@ class FormatTokenTools {
 				if (isSyntax(token)) token
 		];
 
+	/**
+	 * Whether only whitespace separates the code tokens from index `first` to `last` (`code` of the text in `bytes`): no comment,
+	 * directive or `@formatter:off` region, which an edit that moves the tokens would lose or misplace.
+	 */
+	public static function areAdjacent(code:Array<FormatToken>, first:Int, last:Int, bytes:haxe.io.Bytes):Bool {
+		for (index in first...last)
+			for (offset in code[index].end...code[index + 1].start)
+				switch bytes.get(offset) {
+					case " ".code | "\t".code | "\r".code | "\n".code:
+					default: return false;
+				}
+		return true;
+	}
+
 	public static function isSyntax(token:FormatToken):Bool
 		return switch token.kind {
 			case Syntax(_): true;

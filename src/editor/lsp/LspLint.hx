@@ -6,10 +6,12 @@ import cli.lint.EscapingMetadataLint;
 import cli.lint.LegacyPropertyLint;
 import cli.lint.LintCommand;
 import cli.lint.LocalBindingLint;
+import cli.lint.NoUnsafeCastLint;
 import cli.lint.ObjectInitShorthandLint;
 import cli.lint.RedundantNewLint;
 import cli.lint.ResultTryLint;
 import cli.lint.SingleArmSwitchLint;
+import cli.lint.UnwrapInTryLint;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken;
 import compiler.formatter.FormatToken.FormatTokenTools;
@@ -24,6 +26,7 @@ import compiler.service.SharedMutableStatics;
 import compiler.service.SourceEdits;
 import compiler.service.UnusedImports;
 import compiler.service.UnusedImports.ImportTarget;
+import compiler.syntax.Ast.AstImport;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
@@ -54,6 +57,12 @@ typedef LintFinding = {
 	final message:String;
 	final fixTitle:Null<String>;
 	final edits:Array<LintEdit>;
+
+	/** False for a fix that changes a type or is one choice among others, which an editor must not apply unasked. */
+	final ?preferred:Bool;
+
+	/** False for a rewrite that is offered where nothing is wrong: `haxeon lint` does not report it either. */
+	final ?reported:Bool;
 }
 
 private typedef LintRoot = {
@@ -92,14 +101,20 @@ class LspLint {
 	}
 
 	/** Runs all active fast syntax lint rules on `document`'s current text (including unsaved buffer text). */
-	public function findings(document:LspDocument):Array<LintFinding> {
-		return try analyze(document.path, document.source, document.snapshot) catch (_:haxe.Exception)[];
-	}
+	public function findings(document:LspDocument):Array<LintFinding>
+		return allFindings(document).filter(finding -> finding.reported != false);
 
-	/** Returns `quickfix` CodeAction JSON objects for fixable lint findings overlapping `[start, end]`. */
+	/** `findings`, and the rewrites offered without one. */
+	function allFindings(document:LspDocument):Array<LintFinding>
+		return try analyze(document.path, document.source, document.snapshot) catch (_:haxe.Exception)[];
+
+	/**
+	 * Returns `quickfix` CodeAction JSON objects for fixable lint findings overlapping `[start, end]`, and for the rewrites the
+	 * active rules offer without a finding.
+	 */
 	public function codeActions(document:LspDocument, start:Int, end:Int):Array<Dynamic> {
 		var result:Array<Dynamic> = [];
-		for (finding in findings(document)) {
+		for (finding in allFindings(document)) {
 			if (finding.fixTitle == null || finding.edits.length == 0)
 				continue;
 			if (finding.start <= end && finding.end >= start)
@@ -136,8 +151,8 @@ class LspLint {
 		return {
 			title: finding.fixTitle,
 			kind: "quickfix",
-			diagnostics: [diagnosticJson(file, finding)],
-			isPreferred: true,
+			diagnostics: finding.reported == false ? [] : [diagnosticJson(file, finding)],
+			isPreferred: finding.preferred != false,
 			edit: {changes: changes}
 		};
 	}
@@ -161,16 +176,17 @@ class LspLint {
 			checkObjectInitShorthand = selected.exists("object-init-shorthand") && !off.exists("object-init-shorthand"),
 			checkConstructorParams = selected.exists("constructor-params") && !off.exists("constructor-params"),
 			checkSingleArmSwitch = selected.exists("single-arm-switch") && !off.exists("single-arm-switch"),
-			checkResultTry = selected.exists("result-try") && !off.exists("result-try");
+			checkResultTry = selected.exists("result-try") && !off.exists("result-try"),
+			checkUnsafeCasts = selected.exists("no-unsafe-cast") && !off.exists("no-unsafe-cast");
 		if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 			&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
 			&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
-			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry)
+			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkUnsafeCasts)
 			return [];
 
 		var result:Array<LintFinding> = [];
 		var programs:Map<String, Null<AstProgram>> = [];
-		var roots = (checkUnused || checkOrder) ? rootsFor(path, source) : [];
+		var roots = (checkUnused || checkOrder || checkUnsafeCasts) ? rootsFor(path, source) : [];
 		var resolve = (importPath:String) -> resolveImport(roots, programs, importPath);
 
 		if (checkUnused) {
@@ -220,7 +236,7 @@ class LspLint {
 		var needsCode = checkArguments || checkResize || checkBooleans || checkInitializers || checkStatics
 			|| checkClassViews
 			|| checkLegacyProperties || checkRedundantNew || checkEscapingMetadata || checkObjectInitShorthand
-			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry;
+			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry || checkUnsafeCasts;
 		var code:Null<Array<FormatToken>> = needsCode
 			? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 
@@ -390,7 +406,7 @@ class LspLint {
 				}
 
 			if (checkSingleArmSwitch)
-				for (item in (try SingleArmSwitchLint.find(path, source, code) catch (_:haxe.Exception)[]))
+				for (item in (try SingleArmSwitchLint.find(path, source, code, true) catch (_:haxe.Exception)[]))
 					result.push({
 						rule: "single-arm-switch",
 						start: item.replaceStart,
@@ -398,9 +414,14 @@ class LspLint {
 						severity: 2,
 						unnecessary: false,
 						message: 'single-arm switch can be written "if (${item.condition})"',
-						fixTitle: 'Convert switch to "if (${item.condition})"',
-						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+						fixTitle: 'Convert switch to "if (${item.condition})"${item.hasElse ? ' with an "else"' : ""}',
+						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}],
+						preferred: !item.hasElse,
+						reported: !item.hasElse
 					});
+
+			if (checkUnsafeCasts)
+				unsafeCasts(result, code, source, file, resolve);
 
 			if (checkResultTry)
 				for (item in (try ResultTryLint.find(path, source, code) catch (_:haxe.Exception)[]))
@@ -477,6 +498,49 @@ class LspLint {
 		result.sort((left, right) -> left.start != right.start ? left.start - right.start : Reflect.compare(left.rule,
 			right.rule));
 		return result;
+	}
+
+	/** Adds the unsafe casts of `source`, each with a safe cast as its fix where `NoUnsafeCastLint.fix` gives one. */
+	static function unsafeCasts(result:Array<LintFinding>, code:Array<FormatToken>, source:String, file:SourceFile,
+			resolve:String->Null<ImportTarget>):Void {
+		var program = UnwrapInTryLint.parseProgram(file);
+		if (program == null)
+			return;
+		var imports = program.imports;
+		for (item in (try NoUnsafeCastLint.findInProgram(program) catch (_:haxe.Exception)[])) {
+			var fix = try NoUnsafeCastLint.fix(item, program, code, source,
+				name -> !importsErasedType(imports, name, resolve)) catch (_:haxe.Exception) null;
+			result.push({
+				rule: "no-unsafe-cast",
+				start: fix == null ? item.start : fix.start,
+				end: fix == null ? item.end : fix.end,
+				severity: 2,
+				unnecessary: false,
+				message: "Unchecked untyped cast; use the checked cast(expr, Type), expr as? Type or explicit typing instead",
+				fixTitle: fix == null ? null : 'Replace with safe cast "as? ${fix.type}"'
+					+ (fix.wasNullable ? "" : ' (Null<${fix.type}>: null for another type)'),
+				edits: fix == null ? [] : [{start: fix.start, end: fix.end, newText: fix.replacement}],
+				preferred: false
+			});
+		}
+	}
+
+	/** Whether an import brings in `name` as an abstract or typedef, which a value cannot be tested against at run time. */
+	static function importsErasedType(imports:Array<AstImport>, name:String, resolve:String->Null<ImportTarget>):Bool {
+		for (item in imports) {
+			var last = item.path.substr(item.path.lastIndexOf(".") + 1);
+			if ((item.alias ?? last) != name)
+				continue;
+			var target = resolve(item.path);
+			if (target != null)
+				for (declarations in [
+					[for (alias in target.program.aliases) alias.name],
+					[for (declaration in target.program.abstracts) declaration.name]
+				])
+					if (declarations.contains(last))
+						return true;
+		}
+		return false;
 	}
 
 	static function clampEnd(file:SourceFile, offset:Int):Int

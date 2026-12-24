@@ -18,6 +18,9 @@ typedef SingleArmSwitch = {
 
 	/** The condition the `if` tests: `subject is Pattern(...)`, or `subject == Constructor` for one without a payload. */
 	final condition:String;
+
+	/** Whether the other arm is a `default` with statements, which `replacement` has as its `else` (`find` with `withElse`). */
+	final hasElse:Bool;
 }
 
 /** The comments of a rewritten switch that its subject, pattern and body do not hold, by where the `if` body takes them. */
@@ -63,8 +66,13 @@ class SingleArmSwitchLint {
 		return result;
 	}
 
-	/** The single-arm switches of `source` in source order, an outer one before those nested in it. */
-	public static function find(path:String, source:String, code:Array<FormatToken>):Array<SingleArmSwitch> {
+	/**
+	 * The single-arm switches of `source` in source order, an outer one before those nested in it. With `withElse` also those
+	 * whose second arm is a `default:` or `case _:` with statements, as an `if` with an `else`: the rule reports none of these,
+	 * and the editor offers the rewrite. One with a comment outside its two bodies is left out.
+	 */
+	public static function find(path:String, source:String, code:Array<FormatToken>,
+			withElse:Bool = false):Array<SingleArmSwitch> {
 		var bytes = Bytes.ofString(source);
 		var allTokens = new FormatScanner(new SourceFile(path, source)).scan();
 		var found:Array<SingleArmSwitch> = [];
@@ -91,7 +99,12 @@ class SingleArmSwitchLint {
 				continue;
 			var activeArm:Null<SwitchArm> = null;
 			var emptyArm:Null<SwitchArm> = null;
-			for (arm in arms) {
+			var elseArm = withElse && arms[0].bodyEnd > arms[0].bodyStart && arms[1].bodyEnd > arms[1].bodyStart
+				&& isCatchAll(code, arms[1]) ? arms[1] : null;
+			if (elseArm != null) {
+				activeArm = arms[0];
+				emptyArm = elseArm;
+			} else for (arm in arms) {
 				if (arm.bodyEnd > arm.bodyStart) {
 					if (activeArm != null) {
 						activeArm = null;
@@ -121,24 +134,19 @@ class SingleArmSwitchLint {
 				subjStart++;
 				subjEnd--;
 			}
-			// Unwrap a single outer `{ ... }` block so we don't emit `if (...) { { ... } }`.
-			var innerStart = activeArm.bodyStart;
-			var innerEnd = activeArm.bodyEnd;
-			if (FormatTokenTools.syntaxKind(code[innerStart]) == TokenKind.LeftBrace
-				&& matchClosing(code, innerStart, TokenKind.LeftBrace, TokenKind.RightBrace) == innerEnd - 1) {
-				innerStart++;
-				innerEnd--;
-			}
-			var contentStart = innerEnd > innerStart ? code[innerStart].start : code[innerStart - 1].end;
-			var contentEnd = innerEnd > innerStart ? code[innerEnd - 1].end : contentStart;
+			var content = contentOf(code, activeArm), contentStart = content.start, contentEnd = content.end;
+			var otherwise = elseArm == null ? null : contentOf(code, elseArm);
 			var loose = [
 				for (token in allTokens)
 					if (isComment(token) && token.start >= code[i].start && token.end <= code[bodyClose].end
 					&& !isInside(token, code[subjStart].start, code[subjEnd].end)
 					&& !isInside(token, code[activeArm.patternStart].start, code[activeArm.patternEnd - 1].end)
-					&& !isInside(token, contentStart, contentEnd))
+					&& !isInside(token, contentStart, contentEnd)
+					&& !(otherwise != null && isInside(token, otherwise.start, otherwise.end)))
 					token
 			];
+			if (otherwise != null && loose.length > 0)
+				continue;
 			var moved = moveComments(bytes, loose, code[bodyOpen].end, code[activeArm.patternStart - 1].start,
 				code[emptyArm.patternStart - 1].start, contentStart, contentEnd);
 			if (moved == null)
@@ -152,6 +160,11 @@ class SingleArmSwitchLint {
 			var condition = hasPayload ? '$operand is $patternText' : '$operand == $patternText';
 			var replacement = buildIfStatement(bytes, allTokens, condition, contentStart, contentEnd, moved,
 				switchIndent);
+			if (otherwise != null) {
+				var indent = switchIndent + "\t";
+				replacement += " else {\n" + indent
+					+ reindent(bytes, allTokens, otherwise.start, otherwise.end, indent) + '\n$switchIndent}';
+			}
 			found.push({
 				start: code[i].start,
 				replaceStart: code[i].start,
@@ -159,10 +172,27 @@ class SingleArmSwitchLint {
 				replacement: replacement,
 				subject: subjectText,
 				pattern: patternText,
-				condition: condition
+				condition: condition,
+				hasElse: elseArm != null
 			});
 		}
 		return found;
+	}
+
+	/** Whether `arm` takes every value the arm before it leaves: `default:` or `case _:`. */
+	static function isCatchAll(code:Array<FormatToken>, arm:SwitchArm):Bool
+		return arm.isDefault || arm.patternEnd == arm.patternStart + 1 && code[arm.patternStart].text == "_";
+
+	/** The offsets of what `arm`, which has a body, does: without a `{ ... }` around it, which the `if` writes itself. */
+	static function contentOf(code:Array<FormatToken>, arm:SwitchArm):{start:Int, end:Int} {
+		var first = arm.bodyStart, end = arm.bodyEnd;
+		if (FormatTokenTools.syntaxKind(code[first]) == TokenKind.LeftBrace
+			&& matchClosing(code, first, TokenKind.LeftBrace, TokenKind.RightBrace) == end - 1) {
+			first++;
+			end--;
+		}
+		return end > first ? {start: code[first].start, end: code[end - 1].end}
+			: {start: code[first - 1].end, end: code[first - 1].end};
 	}
 
 	/** Checks that `switch` at `swIdx` sits in statement position rather than expression position. */

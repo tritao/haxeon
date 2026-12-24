@@ -16,6 +16,9 @@ class LspLintMain {
 		lintOffDirective();
 		shadowedLocalRename();
 		incompleteBufferGraceful();
+		objectInitializerFixes();
+		singleArmSwitchFixes();
+		unsafeCastFixes();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -262,6 +265,257 @@ class LspLintMain {
 		}
 		FileTree.remove(root);
 	}
+
+	static function objectInitializerFixes():Void {
+		var rule = "object-initializer";
+		withFixes("objinit", rule, (rewrites, untouched) -> {
+			rewrites("no arguments", ["final x = new Box();", "x.a = 1;", "x.b = f(2, 3);", "use(x);"],
+				["final x = new Box {a = 1, b = f(2, 3)};", "use(x);"]);
+			rewrites("constructor arguments, a type and a URL", [
+				"var x:Box<Int> = new Box(3);",
+				"x.a = 1;",
+				'x.url = "http://a"; // stays',
+				"x.a = 2;"
+			], [
+				'var x:Box<Int> = new Box(3) {a = 1, url = "http://a"}; // stays',
+				"x.a = 2;"
+			]);
+			rewrites("a value over several lines", [
+				"final x = new Box();",
+				"x.a = 1;",
+				"x.act = v -> {",
+				"\tprint('one",
+				"two');",
+				"};"
+			], [
+				"final x = new Box {",
+				"\ta = 1,",
+				"\tact = v -> {",
+				"\t\tprint('one",
+				"two');",
+				"\t}",
+				"};"
+			]);
+			var long = '"${StringTools.rpad("", "w", 60)}"';
+			rewrites("a line too long", ["final x = new Box();", 'x.a = $long;', 'x.b = $long;'],
+				["final x = new Box {", '\ta = $long,', '\tb = $long', "};"]);
+			rewrites("what comes before a reference to the local", [
+				"final x = new Box();",
+				"x.a = 1;",
+				"x.b = 2;",
+				"x.c = x.a;"
+			], [
+				"final x = new Box {a = 1, b = 2};",
+				"x.c = x.a;"
+			]);
+
+			untouched("one assignment", ["final x = new Box();", "x.a = 1;"]);
+			untouched("a reference to the local", ["final x = new Box();", "x.a = 1;", "x.b = f(x);"]);
+			untouched("a reference in a closure", ["final x = new Box();", "x.a = 1;", "x.b = () -> x.a;"]);
+			untouched("a reference in a string", ["final x = new Box();", "x.a = 1;", "x.b = '${x.a}';"]);
+			untouched("a short reference in a string", ["final x = new Box();", "x.a = 1;", "x.b = '$x';"]);
+			untouched("a field set twice", ["final x = new Box();", "x.a = 1;", "x.a = 2;"]);
+			untouched("a compound assignment", ["final x = new Box();", "x.a = 1;", "x.b += 2;"]);
+			untouched("a nested field", ["final x = new Box();", "x.a = 1;", "x.b.c = 2;"]);
+			untouched("a comment between", ["final x = new Box();", "x.a = 1;", "// why", "x.b = 2;"]);
+			untouched("a comment at a line's end", ["final x = new Box(); // why", "x.a = 1;", "x.b = 2;"]);
+			untouched("a comment in the parentheses", ["final x = new Box(/* why */);", "x.a = 1;", "x.b = 2;"]);
+			untouched("a comment in a value", ["final x = new Box();", "x.a = 1;", "x.b = /* why */ 2;"]);
+			untouched("a conditional", ["final x = new Box();", "x.a = 1;", "#if hl", "x.b = 2;", "#end"]);
+			untouched("a scoped local", ["scoped final x = new Box();", "x.a = 1;", "x.b = 2;"]);
+			untouched("a local of another type", ["final x:Wrapper = new Box();", "x.a = 1;", "x.b = 2;"]);
+			untouched("a dynamic local", ["final x:Dynamic = new Box();", "x.a = 1;", "x.b = 2;"]);
+			untouched("an initializer already", ["final x = new Box {c = 3};", "x.a = 1;", "x.b = 2;"]);
+		});
+	}
+
+	static function singleArmSwitchFixes():Void {
+		var rule = "single-arm-switch";
+		withFixes("switch", rule, (rewrites, untouched) -> {
+			rewrites("an empty default", ["switch o {", "\tcase Some(v): use(v);", "\tdefault:", "}"],
+				["if (o is Some(v)) {", "\tuse(v);", "}"]);
+			rewrites("an empty case first", [
+				"switch (o) {",
+				"\tcase None:",
+				"\tcase Some(v):",
+				"\t\tuse(v);",
+				"\t\tdone();",
+				"}"
+			], [
+				"if (o is Some(v)) {",
+				"\tuse(v);",
+				"\tdone();",
+				"}"
+			]);
+			rewrites("no payload", ["switch o {", "\tcase None: stop(); // why", "\tcase _:", "}"],
+				["if (o == None) {", "\tstop(); // why", "}"]);
+
+			untouched("a guard", ["switch o {", "\tcase Some(v) if (v > 2): use(v);", "\tdefault:", "}"]);
+			untouched("alternatives", ["switch o {", "\tcase One | Two: use(1);", "\tdefault:", "}"]);
+			untouched("a literal", ["switch o {", "\tcase 1: use(1);", "\tdefault:", "}"]);
+			untouched("a tuple", ["switch [o, p] {", "\tcase [Some(v), None]: use(v);", "\tdefault:", "}"]);
+			untouched("two arms that do something", [
+				"switch o {",
+				"\tcase Some(v): use(v);",
+				"\tcase None: stop();",
+				"}"
+			]);
+			untouched("three arms", ["switch o {", "\tcase One: use(1);", "\tcase Two:", "\tdefault:", "}"]);
+			untouched("a value", ["final x = switch o {", "\tcase Some(v): v;", "\tdefault: 1;", "};"]);
+			untouched("a comment on the empty arm",
+				["switch o {", "\tcase Some(v): use(v);", "\tdefault: // why", "}"]);
+			untouched("a conditional", [
+				"switch o {",
+				"\tcase Some(v):",
+				"\t\t#if hl",
+				"\t\tuse(v);",
+				"\t\t#end",
+				"\tdefault:",
+				"}"
+			]);
+			untouched("a comment between two arms that do something", [
+				"switch o {",
+				"\tcase Some(v): use(v); // why",
+				"\tdefault: stop();",
+				"}"
+			]);
+			untouched("a guard before a default that does something", [
+				"switch o {",
+				"\tcase Some(v) if (v > 2): use(v);",
+				"\tdefault: stop();",
+				"}"
+			]);
+		});
+
+		// A `default` that does something is no finding, but converts to an `else` on request.
+		withRule("switch-else", rule, (protocol, uri, path) -> {
+			var source = method([
+				"switch o {",
+				"\tcase Some(v): use(v);",
+				"\tdefault:",
+				"\t\tstop();",
+				"}"
+			]);
+			assertTrue(findLintDiagnostic(findPublishedDiagnostics(openDocument(protocol, uri, source), uri), rule)
+				== null,
+				"a switch with two arms that do something must not be reported");
+			var offered = [
+				for (action in requestCodeActions(protocol, 60, uri, {
+					start: {line: 4, character: 0},
+					end: {line: 4, character: 9}
+				}))
+					if (StringTools.startsWith(action.title, "Convert switch")) action
+			];
+			assertEqual(offered.length, 1, "the else rewrite is offered once");
+			assertEqual(offered[0].title, 'Convert switch to "if (o is Some(v))" with an "else"', "else rewrite title");
+			assertTrue(!offered[0].isPreferred && offered[0].diagnostics.length == 0,
+				"the else rewrite is only an offer");
+			assertEqual(applyLspEdits(source, uri, path, workspaceChangesFor(offered[0], uri)),
+				method(["if (o is Some(v)) {", "\tuse(v);", "} else {", "\tstop();", "}"]), "else rewrite");
+		});
+	}
+
+	static function unsafeCastFixes():Void {
+		var rule = "no-unsafe-cast";
+		withFixes("cast", rule, (rewrites, untouched) -> {
+			rewrites("a whole value", ["final y = (cast x : Foo);"], ["final y = x as? Foo;"]);
+			rewrites("an argument", ["use((cast x.y[0] : a.b.Foo), 1);"], ["use(x.y[0] as? a.b.Foo, 1);"]);
+			rewrites("part of an expression", ["final y = (cast x : Foo) ?? other;"],
+				["final y = (x as? Foo) ?? other;"]);
+			rewrites("against return", ["return(cast x : Foo);"], ["return x as? Foo;"]);
+			rewrites("a looser operand", ["final y = (cast a ? b : c : Foo);"], ["final y = (a ? b : c) as? Foo;"]);
+			rewrites("a nullable type", ["final y = (cast x : Null<Foo>);"], ["final y = x as? Foo;"]);
+			rewrites("a nullable local", ["final y:Null<Foo> = cast f(x, 1);"],
+				["final y:Null<Foo> = f(x, 1) as? Foo;"]);
+
+			untouched("no type", ["final y = cast x;"], true);
+			untouched("a local that is not nullable", ["final y:Foo = cast x;"], true);
+			untouched("two locals", ["var y:Null<Foo> = cast x, z = 1;"], true);
+			untouched("type arguments", ["final y = (cast x : Array<Int>);"], true);
+			untouched("a function type", ["final y = (cast x : Int->Void);"], true);
+			untouched("Dynamic", ["final y = (cast x : Dynamic);"], true);
+			untouched("a type parameter", ["final y = (cast x : Item);"], true);
+			untouched("a typedef of the file", ["final y = (cast x : Shape);"], true);
+			untouched("an abstract of the file", ["final y = (cast x : Metres);"], true);
+			untouched("an imported abstract", ["final y = (cast x : Length);"], true);
+			untouched("a comment", ["final y = (cast x /* why */ : Foo);"], true);
+			untouched("the checked casts", ["final y = cast(x, Foo);", "final z = x as? Foo;"]);
+		});
+
+		withRule("cast-title", rule, (protocol, uri, _) -> {
+			var source = method(["final a = (cast x : Foo);", "final b = (cast x : Null<Foo>);"]);
+			openDocument(protocol, uri, source);
+			var titles = [for (action in requestCodeActions(protocol, 61, uri, whole(source)))
+				if (action.diagnostics.length > 0 && action.diagnostics[0].code == rule) {
+					assertTrue(!action.isPreferred, "a safe cast must not be applied unasked");
+					(cast action.title:String);
+				}];
+			assertEqual(titles.join("|"), 'Replace with safe cast "as? Foo" (Null<Foo>: null for another type)|'
+				+ 'Replace with safe cast "as? Foo"', "safe cast titles");
+		});
+	}
+
+	static function whole(source:String):Dynamic
+		return {start: {line: 0, character: 0}, end: {line: source.split("\n").length - 1, character: 0}};
+
+	/** A file whose class has one method of the statements `lines`. */
+	static function method(lines:Array<String>):String
+		return "import units.Length;\n\nclass Sample<Item> {\n\tfunction run() {\n" + [for (line in lines)
+			(line == "two');" || StringTools.startsWith(line, "#") ? "" : "\t\t") + line + "\n"].join("")
+			+ "\t}\n}\n\ntypedef Shape = {x:Int};\n\nabstract Metres(Float) {}\n";
+
+	/** Runs `test` with a server for a project whose only lint rule is `rule`, and a file of it. */
+	static function withRule(name:String, rule:String, test:(LspProtocol, String, String) -> Void):Void {
+		var root = createTempDir("lsp-lint-" + name);
+		try {
+			File.saveContent(Path.join([root, "haxeon.toml"]),
+				'[package]\nname = "demo"\nversion = "0.1.0"\n\n[lint]\nenable = ["$rule"]\ndisable = ["default"]\n');
+			FileSystem.createDirectory(Path.join([root, "src", "units"]));
+			File.saveContent(Path.join([root, "src", "units", "Length.hx"]),
+				"package units;\n\nabstract Length(Float) {}\n");
+			var path = Path.join([root, "src", "Sample.hx"]);
+			test(makeProtocol(root), FileUri.fromPath(path), path);
+		} catch (e:haxe.Exception) {
+			FileTree.remove(root);
+			throw e;
+		}
+		FileTree.remove(root);
+	}
+
+	/**
+	 * Gives `test` two checks of `rule`'s quick fix on a method body: `rewrites(what, before, after)`, that applying it gives
+	 * exactly `after`, and `untouched(what, body, ?reported)`, that nothing is offered, for a finding (`reported`) or none.
+	 */
+	static function withFixes(name:String, rule:String,
+			test:((String, Array<String>, Array<String>) -> Void, (String, Array<String>, ?Bool) -> Void) -> Void):Void
+		withRule(name, rule, (protocol, uri, path) -> {
+			var version = 1;
+			openDocument(protocol, uri, "");
+			function lint(source:String):{diagnostic:Null<Dynamic>, actions:Array<Dynamic>} {
+				// Pulled: the server does not publish again what an edit leaves as it was.
+				changeDocument(protocol, uri, ++version, source);
+				return {
+					diagnostic: findLintDiagnostic(pullDiagnostics(protocol, 2000 + version, uri), rule),
+					actions: [
+						for (action in requestCodeActions(protocol, 1000 + version, uri, whole(source)))
+							if (findQuickFix([action], rule) != null
+							|| StringTools.startsWith(action.title, "Convert switch"))
+							action
+					]
+				};
+			}
+			test((what, before, after) -> {
+				var source = method(before), found = lint(source);
+				assertTrue(found.diagnostic != null, '$rule: $what must be reported');
+				assertEqual(found.actions.length, 1, '$rule: fixes of $what');
+				assertEqual(applyLspEdits(source, uri, path, workspaceChangesFor(found.actions[0], uri)), method(after),
+					'$rule: $what');
+			}, (what, body, ?reported) -> {
+				var found = lint(method(body));
+				assertEqual(found.diagnostic != null, reported == true, '$rule: whether $what is reported');
+				assertEqual(found.actions.length, 0, '$rule: fixes of $what');
+			});
+		});
 
 	static function makeProtocol(root:String):LspProtocol {
 		var protocol = new LspProtocol("stdlib", () -> new LanguageService("stdlib"), false);

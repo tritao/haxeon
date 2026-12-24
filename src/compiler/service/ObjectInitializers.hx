@@ -15,7 +15,7 @@ typedef ObjectInitializerCandidate = {
 	/** Offset past the last `x.field = expr;` semicolon. */
 	final replaceEnd:Int;
 
-	/** Replacement text (` { f1 = e1, f2 = e2, };`). */
+	/** Replacement text: ` {f1 = e1, f2 = e2};`, or a field a line when that is too long or a value spans lines. */
 	final replacement:String;
 
 	/** Local variable name being initialized. */
@@ -30,9 +30,15 @@ typedef ObjectInitializerCandidate = {
  * written as an object initializer `var x = new T(...) { a = e1, b = e2, };`.
  *
  * Opt-in rule (`--only object-initializer`): Haxeon-native code (`packages/ui`, apps) can use it directly; stock-Haxe
- * targets cannot. Skips any sequence containing comments, duplicate fields, or right-hand sides that reference `x`.
+ * targets cannot. Skips what the initializer would change or lose: a sequence containing comments, `#if` directives or
+ * `@formatter:off` regions, duplicate fields, right-hand sides that reference `x` (also in an interpolated string), a `scoped`
+ * local, which a right-hand side that throws would leave undisposed, and a local annotated with another type than `T`, whose
+ * fields need not be `T`'s.
  */
 class ObjectInitializers {
+	/** The widest line a one-line initializer may make, the formatter's default. */
+	static inline final MAX_WIDTH = 120;
+
 	/** `code` is a file's code tokens (`FormatTokenTools.code`); `source` is the raw file text. */
 	public static function find(code:Array<FormatToken>, source:String):Array<ObjectInitializerCandidate> {
 		var bytes = haxe.io.Bytes.ofString(source), found:Array<ObjectInitializerCandidate> = [], i = 0;
@@ -46,7 +52,7 @@ class ObjectInitializers {
 			if (i > 0) {
 				var prev = kindOf(code[i - 1]);
 				if (prev == TokenKind.Public || prev == TokenKind.Private || prev == TokenKind.Static
-					|| prev == TokenKind.Inline) {
+					|| prev == TokenKind.Inline || code[i - 1].text == "scoped") {
 					i++;
 					continue;
 				}
@@ -56,10 +62,11 @@ class ObjectInitializers {
 				continue;
 			}
 			var varName = code[i + 1].text;
-			var cursor = i + 2;
+			var cursor = i + 2, annotated:Null<String> = null;
 			// Optional `: Type` annotation (skip simple type until `=`).
 			if (cursor < code.length && kindOf(code[cursor]) == TokenKind.Colon) {
 				cursor++;
+				annotated = lastName(code, cursor);
 				var depth = 0;
 				while (cursor < code.length) {
 					var k = kindOf(code[cursor]);
@@ -81,7 +88,8 @@ class ObjectInitializers {
 			}
 			// Scan `new QualifiedName<...>(...)`.
 			var newCursor = cursor + 2;
-			if (newCursor >= code.length || kindOf(code[newCursor]) != TokenKind.Identifier) {
+			if (newCursor >= code.length || kindOf(code[newCursor]) != TokenKind.Identifier
+				|| annotated != null && annotated != lastName(code, newCursor)) {
 				i++;
 				continue;
 			}
@@ -113,14 +121,15 @@ class ObjectInitializers {
 			var openParen = newCursor;
 			var closeParen = matchClosing(code, openParen, TokenKind.LeftParen, TokenKind.RightParen);
 			if (closeParen < 0 || closeParen + 1 >= code.length
-				|| kindOf(code[closeParen + 1]) != TokenKind.Semicolon) {
+				|| kindOf(code[closeParen + 1]) != TokenKind.Semicolon
+				|| !FormatTokenTools.areAdjacent(code, openParen, closeParen + 1, bytes)) {
 				i++;
 				continue;
 			}
 			var emptyParens = closeParen == openParen + 1;
 			var declSemi = closeParen + 1;
 			// Collect consecutive `varName.field = expr;` statements.
-			var fields:Array<{name:String, value:String}> = [];
+			var fields:Array<{name:String, start:Int, end:Int}> = [];
 			var seen:Map<String, Bool> = [];
 			var stmtStart = declSemi + 1;
 			var lastSemi = declSemi;
@@ -139,23 +148,20 @@ class ObjectInitializers {
 					break;
 				if (referencesName(code, valStart, valEnd, varName))
 					break;
-				// Skip if there is a comment between the previous semicolon and this statement's semicolon.
-				if (hasComment(bytes, code[lastSemi].end, code[valEnd].end))
+				if (!FormatTokenTools.areAdjacent(code, lastSemi, valEnd, bytes))
 					break;
 				seen.set(fieldName, true);
-				var valText = sliceBytes(bytes, code[valStart].start, code[valEnd - 1].end);
-				fields.push({name: fieldName, value: valText});
+				fields.push({name: fieldName, start: valStart, end: valEnd});
 				lastSemi = valEnd;
 				stmtStart = valEnd + 1;
 			}
 			if (fields.length >= 2) {
 				var replaceStart = emptyParens ? code[openParen].start : code[declSemi].start;
-				var parts = [for (f in fields) '${f.name} = ${f.value}'];
 				found.push({
 					start: code[i].start,
 					replaceStart: replaceStart,
 					replaceEnd: code[lastSemi].end,
-					replacement: ' {${parts.join(", ")}};',
+					replacement: initializer(code, bytes, fields, replaceStart),
 					name: varName,
 					count: fields.length
 				});
@@ -213,18 +219,60 @@ class ObjectInitializers {
 	}
 
 	static function referencesName(code:Array<FormatToken>, start:Int, end:Int, name:String):Bool {
-		for (idx in start...end)
-			if (kindOf(code[idx]) == TokenKind.Identifier && code[idx].text == name
+		for (idx in start...end) {
+			var text = code[idx].text;
+			if (kindOf(code[idx]) == TokenKind.Identifier && text == name
 				&& (idx == start || kindOf(code[idx - 1]) != TokenKind.Dot))
 				return true;
+			// A string that interpolates may read the local; whether its text only mentions the name is not worth telling.
+			if (text.charAt(0) == "'" && text.indexOf("$") >= 0 && text.indexOf(name) >= 0)
+				return true;
+		}
 		return false;
+	}
+
+	/** The last segment of the qualified name at `start`, or null when no name is there. */
+	static function lastName(code:Array<FormatToken>, start:Int):Null<String> {
+		if (start >= code.length || kindOf(code[start]) != TokenKind.Identifier)
+			return null;
+		while (start + 2 < code.length && kindOf(code[start + 1]) == TokenKind.Dot
+			&& kindOf(code[start + 2]) == TokenKind.Identifier)
+			start += 2;
+		return code[start].text;
+	}
+
+	/** The initializer of `fields`, whose values are code tokens from `start` to before `end`, written at offset `at`. */
+	static function initializer(code:Array<FormatToken>, bytes:haxe.io.Bytes,
+			fields:Array<{name:String, start:Int, end:Int}>, at:Int):String {
+		var lineStart = at;
+		while (lineStart > 0 && bytes.get(lineStart - 1) != "\n".code)
+			lineStart--;
+		var indentEnd = lineStart;
+		while (bytes.get(indentEnd) == "\t".code || bytes.get(indentEnd) == " ".code)
+			indentEnd++;
+		var indent = sliceBytes(bytes, lineStart, indentEnd),
+			line =
+				' {${[for (f in fields) '${f.name} = ${sliceBytes(bytes, code[f.start].start, code[f.end - 1].end)}'].join(", ")}};',
+			width = (indentEnd - lineStart) * 4 + (at - indentEnd) + line.length;
+		if (line.indexOf("\n") < 0 && width <= MAX_WIDTH)
+			return line;
+		return " {" + [for (f in fields) '\n$indent\t${f.name} = ${indented(code, bytes, f.start, f.end)}'].join(",")
+			+ '\n$indent};';
+	}
+
+	/** The tokens from `start` to before `end`, their lines after the first a tab deeper; a string's own lines stay as they are. */
+	static function indented(code:Array<FormatToken>, bytes:haxe.io.Bytes, start:Int, end:Int):String {
+		var out = new StringBuf();
+		for (index in start...end) {
+			if (index > start) {
+				var gap = sliceBytes(bytes, code[index - 1].end, code[index].start), line = gap.lastIndexOf("\n");
+				out.add(line < 0 ? gap : gap.substr(0, line + 1) + "\t" + gap.substr(line + 1));
+			}
+			out.add(code[index].text);
+		}
+		return out.toString();
 	}
 
 	static function sliceBytes(bytes:haxe.io.Bytes, start:Int, end:Int):String
 		return end > start ? bytes.getString(start, end - start) : "";
-
-	static function hasComment(bytes:haxe.io.Bytes, start:Int, end:Int):Bool {
-		var slice = sliceBytes(bytes, start, end);
-		return slice.indexOf("//") >= 0 || slice.indexOf("/*") >= 0;
-	}
 }
