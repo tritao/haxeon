@@ -3,6 +3,7 @@ package std.schema;
 import std.document.Block;
 import std.document.Document;
 import std.document.Field;
+import std.document.ImportResolver;
 import std.document.StructureEdit;
 import std.expression.Context;
 import std.expression.Evaluator;
@@ -27,13 +28,22 @@ class HxonDocument<T> {
 		return Ok(new HxonDocument(bound));
 	}
 
+	/** As `open`, with the files the document imports, whose text `resolve` supplies (`Hxon.bindWithImports`). */
+	@:generic public static function openWithImports<R>(source:String, schema:Schema, context:Context,
+			@:escaping resolve:ImportResolver, ?path:Block->String,
+			sourcePath:String = ""):Result<HxonDocument<R>, String> {
+		final bound = try Hxon.bindWithImports<R>(source, schema, context, path ?? HxonPath.blockPath, resolve,
+			sourcePath);
+		return Ok(new HxonDocument(bound));
+	}
+
 	/** Convenience alias for `HxonPath.blockPath`. */
 	public static function blockPathOf(block:Block):String return HxonPath.blockPath(block);
 
 	/** Convenience alias for `HxonPath.slug`. */
 	public static function slug(label:String):String return HxonPath.slug(label);
 
-	/** Lossless HXON source text of this snapshot. */
+	/** Lossless HXON source text of this snapshot's main file. Those of imported files are in `document.files`. */
 	public var source(get, never):String;
 
 	function get_source():String return binding.document.source;
@@ -66,22 +76,12 @@ class HxonDocument<T> {
 	/** Look up an authored block by its explicit `#id`. */
 	public function blockById(id:String):Null<Block> return binding.document.byId(id);
 
-	/** Look up a block by explicit `#id`, falling back to its resolved block path. */
-	public function findBlock(idOrPath:String):Null<Block> {
-		final byId = binding.document.byId(idOrPath);
-		if (byId != null) return byId;
-		final pending = binding.document.roots.copy();
-		var cursor = 0;
-		while (cursor < pending.length) {
-			final node = pending[cursor++];
-			if (binding.path(node) == idOrPath) return node;
-			for (child in node.children) pending.push(child);
-		}
-		return null;
-	}
+	/** Look up a block by explicit `#id`, falling back to its `blockPath`. */
+	public function findBlock(idOrPath:String):Null<Block>
+		return binding.document.byId(idOrPath) ?? binding.block(idOrPath);
 
-	/** Resolve the reference path for `block` using this binding's path mapping. */
-	public function blockPath(block:Block):String return binding.path(block);
+	/** The path formulas name `block` by, or its `Binding.key` when it shares that path with other blocks. */
+	public function blockPath(block:Block):String return binding.key(block) ?? binding.path(block);
 
 	/** Look up the source block owning a resolved field key, including defaulted fields. */
 	public function owner(key:String):Null<Block> return binding.owner(key);
@@ -146,6 +146,13 @@ class HxonDocument<T> {
 		final block = findBlock(blockId);
 		if (block == null) return Err('Unknown block ID #$blockId');
 		return restructure([StructureEdit.Rename(block, labelIndex, newLabel)]);
+	}
+
+	/** Give a block an `#id`, or replace the one it has together with every `#id` reference to it. */
+	public function identifyBlock(blockId:String, newId:String):Result<HxonDocument<T>, String> {
+		final block = findBlock(blockId);
+		if (block == null) return Err('Unknown block ID #$blockId');
+		return restructure([StructureEdit.Identify(block, newId)]);
 	}
 
 	/** Reparent a block atomically via `StructureEdit.Move`, preserving `#id` and internal source. */

@@ -1,7 +1,6 @@
 package std.schema;
 
 import std.Comparison;
-import std.bytes.Bytes;
 import std.document.Block;
 import std.document.StructureEdit;
 import std.expression.Context;
@@ -109,7 +108,7 @@ class HxonSession<T> {
 	var committed:HxonDocument<T>;
 	var preview:Null<HxonDocument<T>> = null;
 	var activeDrag:Null<ActiveDrag<T>> = null;
-	var savedSource:String;
+	var saved:HxonDocument<T>;
 	final undoStack:Array<HistorySnapshot<T>> = [];
 	final redoStack:Array<HistorySnapshot<T>> = [];
 
@@ -119,7 +118,7 @@ class HxonSession<T> {
 		this.path = path;
 		this.hooks = hooks;
 		this.maxHistory = maxHistory > 0 ? maxHistory : DEFAULT_MAX_HISTORY;
-		this.savedSource = document.source;
+		this.saved = document;
 	}
 
 	/** Parse, bind, and open a new interactive session in one step. */
@@ -160,10 +159,10 @@ class HxonSession<T> {
 
 	function get_previewSource():String return activeDocument().source;
 
-	/** Whether the committed HXON source differs from the last opened or saved snapshot. */
+	/** Whether the committed HXON source, or that of an imported file, differs from the last opened or saved snapshot. */
 	public var dirty(get, never):Bool;
 
-	function get_dirty():Bool return committed.source != savedSource;
+	function get_dirty():Bool return !committed.document.sameText(saved.document);
 
 	/** Whether an interactive drag preview transaction is currently active. */
 	public var isDragging(get, never):Bool;
@@ -189,7 +188,7 @@ class HxonSession<T> {
 	/** Mark the current committed source as saved, clearing the `dirty` flag. */
 	public function markSaved(?savedPath:String):Void {
 		if (savedPath != null) path = savedPath;
-		savedSource = committed.source;
+		saved = committed;
 	}
 
 	/** Hierarchical pre-order scene-tree projection of all blocks in the active HXON document. */
@@ -225,7 +224,6 @@ class HxonSession<T> {
 		final blockPath = active.blockPath(block);
 		final resolvedBlockId = blockIdOf(active, block);
 		final rule = active.schema.rule(block.kind);
-		final sourceBytes = Bytes.ofString(active.source);
 
 		final rows:Array<HxonInspectorRow> = [];
 		final seen = new Map<String, Bool>();
@@ -234,7 +232,6 @@ class HxonSession<T> {
 			seen.set(field.name, true);
 			final fieldRule = rule == null ? null : rule.fields.get(field.name);
 			final key = blockPath + "." + field.name;
-			final raw = sourceBytes.getString(field.start, field.end - field.start);
 			final evalVal = resolveOptionalValue(model, key);
 			final suffix = literalUnitSuffix(field.expression);
 			rows.push({
@@ -243,7 +240,7 @@ class HxonSession<T> {
 				schemaType: fieldRule == null ? "Any" : fieldRule.type,
 				required: fieldRule == null ? false : fieldRule.required,
 				displayValue: formatDisplayValue(evalVal, suffix, active.context),
-				rawExpression: raw,
+				rawExpression: field.text(),
 				evaluatedValue: evalVal,
 				unitSuffix: suffix,
 				isFormula: isFormulaExpression(field.expression),
@@ -264,7 +261,7 @@ class HxonSession<T> {
 				if (fieldRule == null) continue;
 				final key = blockPath + "." + fieldName;
 				final evalVal = resolveOptionalValue(model, key);
-				final fallback = fieldRule.fallback;
+				final fallback = block.inherited(fieldName)?.expression ?? fieldRule.fallback;
 				final suffix = fallback == null ? null : literalUnitSuffix(fallback);
 				rows.push({
 					blockId: resolvedBlockId,
@@ -363,7 +360,7 @@ class HxonSession<T> {
 			preview = null;
 			return Ok();
 		}
-		if (next.source == drag.preDragDoc.source) {
+		if (next.document.sameText(drag.preDragDoc.document)) {
 			final previous = committed;
 			committed = next;
 			preview = null;
@@ -407,7 +404,7 @@ class HxonSession<T> {
 		var restored = drag.preDragDoc;
 		if (editHook != null) {
 			switch editHook(currentPreview, drag.blockId, drag.fieldName, drag.preDragValue) {
-				case Ok(candidate) if (candidate.source == drag.preDragDoc.source):
+				case Ok(candidate) if (candidate.document.sameText(drag.preDragDoc.document)):
 					restored = candidate;
 				default:
 			}
@@ -432,7 +429,7 @@ class HxonSession<T> {
 		} else null;
 
 		final next = try applyFieldEdit(previous, blockId, fieldName, value);
-		if (next.source == previous.source) {
+		if (next.document.sameText(previous.document)) {
 			committed = next;
 			return Ok();
 		}
@@ -488,6 +485,15 @@ class HxonSession<T> {
 		final previous = committed;
 		final next = try previous.renameBlock(blockId, newLabel, labelIndex);
 		return commitChange(previous, next, 'Rename #$blockId to "$newLabel"');
+	}
+
+	/** Give a block an `#id`, or replace the one it has together with every `#id` reference to it. */
+	public function identifyBlock(blockId:String, newId:String):Result<Void, String> {
+		final guard = ensureEditable();
+		if (guard != null) return Err(guard);
+		final previous = committed;
+		final next = try previous.identifyBlock(blockId, newId);
+		return commitChange(previous, next, 'Identify #$blockId as #$newId');
 	}
 
 	/** Reparent a block atomically via `StructureEdit.Move`, preserving `#id`, comments, and formatting. */
@@ -615,7 +621,7 @@ class HxonSession<T> {
 	}
 
 	function commitChange(previous:HxonDocument<T>, next:HxonDocument<T>, description:String):Result<Void, String> {
-		if (next.source == previous.source) {
+		if (next.document.sameText(previous.document)) {
 			committed = next;
 			return Ok();
 		}
@@ -638,7 +644,7 @@ class HxonSession<T> {
 		if (editHook != null && meta != null) {
 			final targetValue = isUndo ? meta.beforeValue : meta.afterValue;
 			switch editHook(committed, meta.blockId, meta.fieldName, targetValue) {
-				case Ok(restored) if (restored.source == entry.document.source):
+				case Ok(restored) if (restored.document.sameText(entry.document.document)):
 					candidate = restored;
 				default:
 			}

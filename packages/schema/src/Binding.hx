@@ -23,9 +23,10 @@ class Binding<T> {
 	public final path:Block->String;
 	final decode:JsonValue->Result<T, String>;
 	final blocks:Map<String, Block>;
+	final keys:Map<Block, String>;
 
 	internal function new(value:T, document:Document, model:Evaluator, schema:Schema, context:Context,
-			path:Block->String, decode:JsonValue->Result<T, String>, blocks:Map<String, Block>) {
+			path:Block->String, decode:JsonValue->Result<T, String>, keys:Map<Block, String>) {
 		this.value = value;
 		this.document = document;
 		this.model = model;
@@ -33,29 +34,34 @@ class Binding<T> {
 		this.context = context;
 		this.path = path;
 		this.decode = decode;
-		this.blocks = blocks;
+		this.keys = keys;
+		blocks = [for (block => key in keys) key => block];
 	}
 
 	internal static function build<R>(document:Document, schema:Schema, context:Context, path:Block->String,
 			decode:JsonValue->Result<R, String>, ?previous:Evaluator,
 			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>):Result<Binding<R>, String> {
-		final blocks:Map<String, Block> = [];
-		final prefixes:Map<Int, String> = [];
-		final model = try schema.validate(document, context, block -> {
-			final prefix = path(block);
-			blocks.set(prefix, block);
-			prefixes.set(block.start, prefix);
-			return prefix;
-		}, previous, invalidate);
+		final checked = try schema.check(document, context, path, false, previous, invalidate);
+		final model = checked.model;
+		final keys = checked.keys;
 		if (projectEdit != null) {
 			final updated = projectEdit(model);
 			if (updated != null) return Ok(new Binding(updated, document, model, schema, context, path, decode,
-				blocks));
+				keys));
 		}
-		final tree = try project(document.roots[0], schema, model, prefixes);
+		final tree = try project(document.roots[0], schema, model, keys);
 		final value = try decode(tree);
-		return Ok(new Binding(value, document, model, schema, context, path, decode, blocks));
+		return Ok(new Binding(value, document, model, schema, context, path, decode, keys));
 	}
+
+	/**
+	 * The prefix of a block's fields in `model`: its path, or `path~2` for the second of several blocks that share one. Null for a
+	 * block of another snapshot.
+	 */
+	public function key(block:Block):Null<String> return keys.get(block);
+
+	/** The block with this `key`. */
+	public function block(key:String):Null<Block> return blocks.get(key);
 
 	/** Look up the source block owning a resolved field, including a default. */
 	public function owner(key:String):Null<Block> {
@@ -65,7 +71,8 @@ class Binding<T> {
 		if (block == null) return null;
 		final field = key.substring(dot + 1);
 		final rule = schema.rule(block.kind);
-		if (block.field(field) != null || (rule != null && rule.fields.get(field)?.fallback != null)) return block;
+		if (block.field(field) != null || block.inherited(field) != null
+			|| (rule != null && rule.fields.get(field)?.fallback != null)) return block;
 		return null;
 	}
 
@@ -77,9 +84,12 @@ class Binding<T> {
 	public function rebind(nextDocument:Document, incremental:Bool = true):Result<Binding<T>, String>
 		return build(nextDocument, schema, context, path, decode, incremental ? model : null);
 
-	/** Rebind raw HXON source text using this binding's schema, context, path mapping, and decoder. */
+	/**
+	 * Rebind raw HXON source text using this binding's schema, context, path mapping, and decoder. It replaces the main file;
+	 * imported files stay as they are in this snapshot.
+	 */
 	public function rebindSource(nextSource:String, incremental:Bool = true):Result<Binding<T>, String> {
-		final doc = switch Document.parse(nextSource) {
+		final doc = switch document.withSource(nextSource) {
 			case Ok(parsed): parsed;
 			case Err(problem): return Err(problem.describe(nextSource));
 		}
@@ -91,7 +101,7 @@ class Binding<T> {
 		if (changes.length == 0) return Ok(this);
 		final candidate = switch document.restructure(changes, path, defaultReferences) {
 			case Ok(doc): doc;
-			case Err(problem): return Err('Byte ${problem.offset}: ${problem.message}');
+			case Err(problem): return Err(problem.describe(document.source));
 		}
 		return build(candidate, schema, context, path, decode, model);
 	}
@@ -100,8 +110,9 @@ class Binding<T> {
 		final refs:Array<String>= [];
 		final rule = schema.rule(block.kind);
 		if (rule != null) for (name in rule.fields.keys())
-			if (block.field(name) == null)
-			for (ref in model.dependencies(path(block) + "." + name)) refs.push(ref);
+			// A `defaults` block's references are in the document and rewritten there.
+			if (block.field(name) == null && block.inherited(name) == null)
+			for (ref in model.dependencies((key(block) ?? path(block)) + "." + name)) refs.push(ref);
 		return refs;
 	}
 
@@ -122,6 +133,7 @@ class Binding<T> {
 			final field = change.field;
 			final text = switch [field.expression, change.value] {
 				case [Text(_), Text(s)]: Json.print(Text(s));
+				case [Reference(_), Text(id)]: "#" + id;
 				case [Boolean(_), Boolean(flag)]: flag ? "true" : "false";
 				case [Decimal(_, suffix), Number(n, d)], [Negative(Decimal(_, suffix)), Number(n, d)]:
 					var amount = n;
@@ -141,15 +153,15 @@ class Binding<T> {
 		}
 		final candidate = switch document.edit(edits) {
 			case Ok(doc): doc;
-			case Err(problem): return Err('Byte ${problem.offset}: ${problem.message}');
+			case Err(problem): return Err(problem.describe(document.source));
 		}
 		return build(candidate, schema, context, path, decode, model, null, projectEdit);
 	}
 
 	static function project(block:Block, schema:Schema, model:Evaluator,
-			prefixes:Map<Int, String>):Result<JsonValue, String> {
+			keys:Map<Block, String>):Result<JsonValue, String> {
 		final rule = schema.rule(block.kind);
-		final prefix = prefixes.get(block.start);
+		final prefix = keys.get(block);
 		if (rule == null || prefix == null) return Err('Missing contract for ${block.kind}');
 		final header = JsonObject.of([
 			new JsonField("kind", Text(block.kind)),
@@ -175,7 +187,7 @@ class Binding<T> {
 		for (child in block.children) {
 			final group = groups.get(child.kind);
 			if (group == null) return Err('Unexpected child ${child.kind}');
-			group.push(try project(child, schema, model, prefixes));
+			group.push(try project(child, schema, model, keys));
 		}
 		for (name => items in groups) fields.push(new JsonField(name, List(items)));
 		return Ok(Object(JsonObject.of(fields)));

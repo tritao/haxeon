@@ -74,13 +74,28 @@ if (width != null) {
 | Optional field without a default | `Null<T>` |
 | Permitted child kind such as room | `room:Array<Room>` in source order, empty when absent |
 
-The schema must leave `header` free and give each child kind a distinct name separate from its attributes. The path callback assigns each block a unique prefix. Use stable IDs to distinguish duplicate labels. The document retains sibling order across different kinds. Read direct references from `model.dependencies(key)` and use `owner(key)` to trace a field to its original block.
+The schema must leave `header` free and give each child kind a distinct name separate from its attributes. The path callback assigns each block the prefix formulas name its fields by. Blocks may share one, such as several unlabeled layers, until a formula uses it: that is an error at the formula. `binding.key(block)` is the prefix of a block's results in `model`, `layer.core~2` for the second of several. It changes with their order, so give a block an ID when a host refers to it. The document retains sibling order across different kinds. Read direct references from `model.dependencies(key)` and use `owner(key)` to trace a field to its original block.
 
 Treat the typed value as a snapshot. Mutating arrays does not update the document. Use `edit` for batches of existing text, boolean or numeric literals. Pass numeric amounts in the configured base unit. A 10000 mm edit to an 8m field writes 10m. Edits replace the whole value span, including any comments inside that expression. Formula and reference targets are rejected. Edit their driving inputs instead. The candidate is reparsed, validated, evaluated and decoded before success. On failure keep the original binding. Obtain fresh field handles after every successful change.
 
 Persist `binding.document.source` to retain labels, IDs and formulas. Keep callbacks deterministic and the schema and path policy fixed across edits.
 
 See [binding tests](tests/src/BindingTests.hx) for mixed children, repeated labels and rollback, and [the sky fixture](tests/src/SkyTests.hx) for a second domain.
+
+## Bind several files
+
+`Hxon.bindWithImports<T>(source, schema, context, path, resolve)` binds a document with [the files it imports](../document/README.md#import-files). `HxonDocument.openWithImports` and the `bindWithImports` of a generated schema class do the same. Errors name the file they are in. An `HxonSession` edits, tracks and undoes changes to all the files: its `source` is the main one and `document.document.files` has them all.
+
+## Reference blocks
+
+```hcl
+block "wall" {
+  field "assembly" { type = "reference:assembly" }
+  field "path" { type = "List<reference>" required = false }
+}
+```
+
+A field of type `reference:KIND` holds the ID of a block of that kind, and `reference` that of any block. Both bind to `String`, and accept `#ext-153` as well as `"ext-153"`. Validation fails when no such block exists. An `#id` in a field of another type, such as `String`, must name a block too, while a string there is only text.
 
 ## Incremental edits
 
@@ -110,6 +125,7 @@ All handles must come from the original snapshot of the batch. The returned bind
 
 * `Insert(parent, source)` appends one complete child block. Supply the final names of referenced blocks and write any desired ID in the header. IDs from the original tree cannot be recycled in that batch.
 * `Rename(block, index, label)` replaces a zero-based label. The application's path callback determines which references need rewriting. Simultaneous name swaps work because surviving expressions refer to the original blocks by identity. Strings and comments are left alone.
+* `Identify(block, id)` gives a block an ID, or replaces it together with every `#id` reference. IDs written as strings are not rewritten; in a reference field they then fail validation.
 * `Delete(block)` removes a non-root subtree. A surviving reference into that subtree fails the transaction even if another block takes its name. Delete dependent blocks in the same transaction when appropriate.
 
 See [source-level constraints](../document/README.md#edit-blocks). Scalar and structural batches are separate operations. Each successful structural edit rebuilds the typed snapshot. Generating new labeled source from a detached struct remains outside this API.
@@ -124,7 +140,9 @@ The implementation specializes the existing compiler-generated JSON codecs at th
 
 The [bootstrap](src/hxon.schema.hxon) describes the schema vocabulary. The schema label names the single allowed root kind. Block rules can specify an exact label count and permitted child kinds. A field defaults to required unless a default expression is supplied or required is false. Supported types are String, Bool, Float, Int, Any, Record, named dimensions such as `quantity:length`, and combinations of `List<T>` and `Null<T>`.
 
-Call `schema.validate(document, context, path)` with a unique prefix per block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
+`reference` and `reference:KIND` are types too. A schema is one file without imports or `defaults` blocks.
+
+Call `schema.validate(document, context, path)` with a prefix for each block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
 
 See the [codec tests](tests/src/CodecTests.hx) and [contract tests](tests/src/SchemaTests.hx).
 

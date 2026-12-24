@@ -2,6 +2,9 @@ package std.schema;
 
 import std.document.Block;
 import std.document.Document;
+import std.document.Field;
+import std.document.Problem;
+import std.document.SourceFile;
 import std.expression.Context;
 import std.expression.Evaluator;
 import std.expression.Expression;
@@ -17,6 +20,12 @@ typedef BlockRule = {
 	final fields:Map<String, FieldRule>;
 	final children:Array<String>;
 	final labels:Null<Int>;
+}
+
+/** A checked document: its evaluator, and the prefix each block's fields have in it. */
+internal typedef Checked = {
+	final model:Evaluator;
+	final keys:Map<Block, String>;
 }
 
 /** One canonical contract, built from either a schema document or a type descriptor. */
@@ -62,10 +71,15 @@ class Schema {
 	static function read(doc:Document):Result<Schema, String> {
 		if (doc.roots.length != 1 || doc.roots[0].kind != "schema" || doc.roots[0].labels.length != 1)
 			return Err("Expected one labeled schema");
+		if (doc.imports.length > 0) return Err(locate(doc, doc.imports[0].file, doc.imports[0].start,
+			"A schema is one file and cannot import"));
 		final top = doc.roots[0];
+		_ = try rejectDefaults(doc, doc.files[0].defaultBlocks());
+		_ = try rejectDefaults(doc, top.defaults);
 		final schema = new Schema(top.labels[0]);
 		for (node in top.children) {
 			if (node.labels.length != 1) return Err("Expected one block kind");
+			_ = try rejectDefaults(doc, node.defaults);
 			final kind = node.labels[0];
 			if (schema.rules.exists(kind)) return Err('Duplicate block rule $kind');
 			final labels:Null<Int> = switch node.field("labels")?.expression {
@@ -89,6 +103,7 @@ class Schema {
 			final fields:Map<String, FieldRule> = [];
 			for (attr in node.children) {
 				if (attr.labels.length != 1) return Err("Expected one field name");
+				_ = try rejectDefaults(doc, attr.defaults);
 				final name = attr.labels[0];
 				if (fields.exists(name)) return Err('Duplicate field rule $kind.$name');
 				final type = switch attr.field("type")?.expression {
@@ -110,8 +125,23 @@ class Schema {
 		if (!schema.rules.exists(schema.root)) return Err('Missing root rule ${schema.root}');
 		for (rule in schema.rules) for (child in rule.children)
 			if (!schema.rules.exists(child)) return Err('Unknown child rule $child');
+		for (kind => rule in schema.rules) for (name => field in rule.fields) {
+			final target = referenceKind(field.type);
+			if (target != null && target != "" && !schema.rules.exists(target))
+				return Err('Unknown block kind $target in the type of $kind.$name');
+		}
 		return Ok(schema);
 	}
+
+	/** A default there would read as part of the contract, and which one wins would be unclear. */
+	static function rejectDefaults(doc:Document, defaults:Array<Block>):Result<Void, String> {
+		if (defaults.length == 0) return Ok();
+		return Err(locate(doc, defaults[0].file, defaults[0].start,
+			"A schema cannot hold a defaults block: give the field a default"));
+	}
+
+	static function locate(doc:Document, file:SourceFile, offset:Int, message:String):String
+		return new Problem(offset, message, file:).describe(doc.source);
 
 	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
 	@:generic public static function derive<T>():Result<Schema, String> {
@@ -186,8 +216,35 @@ class Schema {
 		if ((type.startsWith("List<") || type.startsWith("Null<")) && type.endsWith(">"))
 			return known(type.substring(5, type.length - 1), depth + 1);
 		return switch type {
-			case "String", "Bool", "Float", "Int", "Any", "Record": true;
-			default: type.startsWith("quantity:") && type.length > 9;
+			case "String", "Bool", "Float", "Int", "Any", "Record", "reference": true;
+			default: (type.startsWith("quantity:") && type.length > 9)
+				|| (type.startsWith("reference:") && type.length > 10);
+		}
+	}
+
+	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
+	static function referenceKind(type:String):Null<String> {
+		if (type.startsWith("List<")
+			|| type.startsWith("Null<")) return referenceKind(type.substring(5, type.length - 1));
+		if (type == "reference") return "";
+		return type.startsWith("reference:") ? type.substring(10) : null;
+	}
+
+	/** What is wrong with the IDs in a value of a reference type, however they were written. */
+	static function misdirected(kind:String, value:Value, doc:Document):Null<String> {
+		return switch value {
+			case Text(id):
+				final block = doc.byId(id);
+				if (block == null) 'no block has the ID #$id';
+				else if (kind != "" && block.kind != kind) '#$id is a ${block.kind}, expected $kind';
+				else null;
+			case List(items):
+				for (item in items) {
+					final wrong = misdirected(kind, item, doc);
+					if (wrong != null) return wrong;
+				}
+				null;
+			default: null;
 		}
 	}
 
@@ -197,7 +254,7 @@ class Schema {
 		return switch value {
 			case Number(n, d): d != "" ? type == "quantity:" + d : type == "Float"
 				|| (type == "Int" && n.floor() == n && n >= -2147483648.0 && n <= 2147483647.0);
-			case Text(_): type == "String";
+			case Text(_): type == "String" || type == "reference" || type.startsWith("reference:");
 			case Boolean(_): type == "Bool";
 			case Record(_): type == "Record";
 			case List(items): type.startsWith("List<")
@@ -206,55 +263,134 @@ class Schema {
 		}
 	}
 
+	/**
+	 * Check a document and evaluate it, or return the first error. `path` gives each block the prefix formulas name its fields by.
+	 * Blocks may share one as long as no formula uses it.
+	 */
 	public function validate(doc:Document, context:Context, path:Block->String, ?previous:Evaluator,
-			?invalidate:Array<String>):Result<Evaluator, String>
-		return check(doc, context, path, false, previous, invalidate);
-
-	function check(doc:Document, context:Context, path:Block->String, meta:Bool, ?previous:Evaluator,
 			?invalidate:Array<String>):Result<Evaluator, String> {
+		final checked = try check(doc, context, path, false, previous, invalidate);
+		return Ok(checked.model);
+	}
+
+	internal function check(doc:Document, context:Context, path:Block->String, meta:Bool, ?previous:Evaluator,
+			?invalidate:Array<String>):Result<Checked, String> {
+		final unresolved = doc.unresolvedImport();
+		if (unresolved != null && !meta) return Err(locate(doc, unresolved.file, unresolved.start,
+			'"${unresolved.target}" is not imported: parse the document with imports'));
 		if (doc.roots.length != 1 || doc.roots[0].kind != root) return Err('Expected one $root root');
-		final pending = doc.roots.copy();
-		final bindings:Map<String, Expression> = [];
-		final types:Map<String, String> = [];
-		final paths:Map<String, Bool> = [];
+		final nodes = doc.roots.copy();
+		final prefixes:Array<String> = [];
+		final sharing:Map<String, Int> = [];
+		for (file in doc.files) _ = try checkDefaults(doc, file.defaultBlocks());
 		var index = 0;
-		while (index < pending.length) {
-			final node = pending[index++];
+		while (index < nodes.length) {
+			final node = nodes[index++];
+			function wrong(message:String):String return locate(doc, node.file, node.start, message);
 			final rule = rules.get(node.kind);
-			if (rule == null) return Err('Unknown block ${node.kind}');
+			if (rule == null) return Err(wrong('Unknown block ${node.kind}'));
 			if (rule.labels != null && node.labels.length != rule.labels)
-				return Err('Wrong label count for ${node.kind} at byte ${node.start}');
+				return Err(wrong('Wrong label count for ${node.kind}: expected ${rule.labels}, found ${node.labels.length}'));
 			final prefix = path(node);
-			if (paths.exists(prefix)) return Err('Duplicate block path $prefix');
-			paths.set(prefix, true);
+			prefixes.push(prefix);
+			sharing.set(prefix, (sharing.get(prefix) ?? 0) + 1);
 			for (child in node.children) {
-				if (!rule.children.contains(child.kind)) return Err('Unexpected ${child.kind} in $prefix');
-				pending.push(child);
+				if (!rule.children.contains(child.kind))
+					return Err(locate(doc, child.file, child.start, 'Unexpected ${child.kind} in $prefix'));
+				nodes.push(child);
 			}
-			for (field in node.fields) if (!rule.fields.exists(field.name))
-				return Err('Unknown $prefix.${field.name} at byte ${field.start}');
+			_ = try checkFields(doc, node, rule, prefix);
+			_ = try checkDefaults(doc, node.defaults);
+		}
+
+		// Blocks that share a path are told apart by their order. No formula can spell such a key.
+		final keys:Map<Block, String> = [];
+		final order:Map<String, Int> = [];
+		for (i in 0...nodes.length) {
+			final prefix = prefixes[i];
+			if (sharing.get(prefix) == 1) {
+				keys.set(nodes[i], prefix);
+				continue;
+			}
+			final place = (order.get(prefix) ?? 0) + 1;
+			order.set(prefix, place);
+			keys.set(nodes[i], '$prefix~$place');
+		}
+		final bindings:Map<String, Expression> = [];
+		final types:Map<String, {type:String, node:Block, field:Null<Field>}> = [];
+		for (node in nodes) {
+			final rule = rules.get(node.kind);
+			final prefix = keys.get(node);
+			if (rule == null || prefix == null) continue;
 			for (name => field in rule.fields) {
 				final key = prefix + "." + name;
+				final written = node.field(name) ?? node.inherited(name);
 				final resolver = defaults;
-				var expr:Null<Expression> = node.field(name)?.expression;
+				var expr:Null<Expression> = written?.expression;
 				if (expr == null && resolver != null) expr = resolver(node, name);
 				if (expr == null) expr = field.fallback;
 				if (expr == null) {
-					if (field.required) return Err('Missing $key');
+					if (field.required) return Err(locate(doc, node.file, node.start, 'Missing $key'));
 					continue;
 				}
 				// Defaults are syntax owned by the destination contract. Resolve them in the consumer's context.
 				if (meta && node.kind == "field" && name == "default") continue;
+				final fault = misreference(expr, doc, sharing);
+				if (fault != null)
+					return Err(locate(doc, written?.file ?? node.file, written?.start ?? node.start, '$fault in $key'));
 				bindings.set(key, expr);
-				types.set(key, field.type);
+				types.set(key, {type: field.type, node: node, field: written});
 			}
 		}
 		final evaluator = previous == null ? new Evaluator(context, bindings) : previous.update(bindings, context,
 			invalidate);
-		for (key => type in types) {
+		for (key => expected in types) {
 			final value = try evaluator.resolve(key);
-			if (!accepts(type, value)) return Err('Expected $type for $key');
+			final field = expected.field;
+			function wrong(message:String):String
+				return locate(doc, field?.file ?? expected.node.file, field?.start ?? expected.node.start, message);
+			if (!accepts(expected.type, value)) return Err(wrong('Expected ${expected.type} for $key'));
+			final kind = referenceKind(expected.type);
+			final fault = kind == null ? null : misdirected(kind, value, doc);
+			if (fault != null) return Err(wrong('Wrong reference in $key: $fault'));
 		}
-		return Ok(evaluator);
+		return Ok({model: evaluator, keys: keys});
+	}
+
+	static function checkFields(doc:Document, node:Block, rule:BlockRule, prefix:String):Result<Void, String> {
+		for (field in node.fields) if (!rule.fields.exists(field.name))
+			return Err(locate(doc, field.file, field.keyStart, 'Unknown $prefix.${field.name}'));
+		return Ok();
+	}
+
+	/** A `defaults` block is checked against its kind even where no block takes anything from it. */
+	function checkDefaults(doc:Document, defaults:Array<Block>):Result<Void, String> {
+		for (node in defaults) {
+			final rule = rules.get(node.kind);
+			if (rule == null) return Err(locate(doc, node.file, node.start, 'Unknown block ${node.kind} in defaults'));
+			_ = try checkFields(doc, node, rule, "defaults " + node.kind);
+		}
+		// Those no block takes are never evaluated, but may still name a block that is gone.
+		for (node in defaults) for (field in node.fields) {
+			final fault = misreference(field.expression, doc, []);
+			if (fault != null) return Err(locate(doc, field.file, field.start, '$fault in defaults ${node.kind}'));
+		}
+		return Ok();
+	}
+
+	/** The first `#id` in an expression that names no block, or path that names several. */
+	static function misreference(expr:Expression, doc:Document, sharing:Map<String, Int>):Null<String> {
+		var fault:Null<String> = null;
+		expr.visit(part -> {
+			if (fault == null) switch part {
+				case Reference(id) if (doc.byId(id) == null): fault = 'No block has the ID #$id, used';
+				case Path(parts):
+					final owner = parts.slice(0, parts.length - 1).join(".");
+					final count = sharing.get(owner) ?? 0;
+					if (count > 1) fault = 'Ambiguous reference ${parts.join(".")} ($count blocks are $owner)';
+				default:
+			}
+		});
+		return fault;
 	}
 }

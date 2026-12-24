@@ -2,6 +2,7 @@ package std.schema;
 
 import std.document.Block;
 import std.document.Document;
+import std.document.ImportResolver;
 import std.expression.Context;
 import std.expression.Value;
 import std.json.Json;
@@ -43,6 +44,25 @@ internal enum BindShape {
 		case Ok(value): value;
 		case Err(problem): return Err(problem.describe(source));
 	}
+	return bindDocument<T>(doc, schema, context, path);
+}
+
+/**
+ * Bind a document and the files it imports as one hierarchy. `resolve` supplies the text of each file from its path, relative to
+ * the document or continuing `sourcePath` when given; the host decides what a path means and which it allows.
+ */
+@:generic function bindWithImports<T>(source:String, schema:Schema, context:Context, path:Block->String,
+		@:escaping resolve:ImportResolver, sourcePath:String = ""):Result<Binding<T>, String> {
+	final doc = switch Document.parseWithImports(source, resolve, sourcePath) {
+		case Ok(value): value;
+		case Err(problem): return Err(problem.describe(source));
+	}
+	return bindDocument<T>(doc, schema, context, path);
+}
+
+/** Bind a parsed document to a typed snapshot. */
+@:generic function bindDocument<T>(doc:Document, schema:Schema, context:Context,
+		path:Block->String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
 	final records:Map<String, Map<String, BindShape>> = [];
 	final rootMap:Map<String, BindShape> = [];

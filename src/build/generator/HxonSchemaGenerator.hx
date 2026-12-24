@@ -30,6 +30,7 @@ private enum HxonExpr {
 	Boolean(value:Bool);
 	Nil;
 	Path(parts:Array<String>);
+	Reference(id:String);
 	Items(values:Array<HxonExpr>);
 	Record(fields:Map<String, HxonExpr>);
 	Call(name:String, arguments:Array<HxonExpr>);
@@ -115,7 +116,7 @@ class HxonSchemaGenerator {
 				return StringTools.startsWith(inner, "Null<") ? inner : 'Null<$inner>';
 			}
 			return switch schemaType {
-				case "String": "String";
+				case "String", "reference": "String";
 				case "Bool": "Bool";
 				case "Int": "Int";
 				case "Float": "Float";
@@ -123,7 +124,8 @@ class HxonSchemaGenerator {
 					needsJsonValue = true;
 					"JsonValue";
 				default:
-					if (StringTools.startsWith(schemaType, "quantity:") && schemaType.length > 9) {
+					if (StringTools.startsWith(schemaType, "reference:")) "String";
+					else if (StringTools.startsWith(schemaType, "quantity:") && schemaType.length > 9) {
 						var quantityKind = schemaType.substr(9);
 						var resolvedUnitTypes = unitTypes;
 						var mapped = resolvedUnitTypes == null ? null : resolvedUnitTypes.get(quantityKind);
@@ -170,6 +172,7 @@ class HxonSchemaGenerator {
 		var rootStruct = structNames.get(parsed.root);
 		var imports = [
 			"std.document.Block",
+			"std.document.ImportResolver",
 			"std.expression.Context",
 			"std.schema.Binding",
 			"std.schema.BlockHeader",
@@ -224,6 +227,14 @@ class HxonSchemaGenerator {
 		out.push('\t\t\t?path:Block->String):Result<Binding<$rootStruct>, String> {');
 		out.push("\t\tfinal contract = try schema();");
 		out.push('\t\treturn Hxon.bind<$rootStruct>(source, contract, context, path ?? HxonPath.blockPath);');
+		out.push("\t}");
+		out.push("");
+		out.push('\t/** Bind an HXON document with the files it imports, whose text `resolve` supplies. */');
+		out.push('\tpublic static function bindWithImports(source:String, context:Context, @:escaping resolve:ImportResolver,');
+		out.push('\t\t\t?path:Block->String, sourcePath:String = ""):Result<Binding<$rootStruct>, String> {');
+		out.push("\t\tfinal contract = try schema();");
+		out.push('\t\treturn Hxon.bindWithImports<$rootStruct>(source, contract, context, path ?? HxonPath.blockPath, resolve,');
+		out.push("\t\t\tsourcePath);");
 		out.push("\t}");
 		out.push("");
 		out.push('\t/** Open an HXON document source as a typed `HxonDocument<$rootStruct>`. */');
@@ -365,6 +376,13 @@ class HxonSchemaGenerator {
 			byKind.set(kind, parsedBlock);
 		}
 
+		for (block in blocks)
+			for (field in block.fields) {
+				var target = referenceKind(field.type);
+				if (target != null && target != "" && !byKind.exists(target))
+					throw new UsageError('$label: unknown block kind "$target" in the type of "${block.kind}.${field.name}"');
+			}
+
 		if (!byKind.exists(rootKind))
 			throw new UsageError('$label: missing root block rule "$rootKind"');
 		for (block in blocks)
@@ -389,9 +407,19 @@ class HxonSchemaGenerator {
 			&& StringTools.endsWith(type, ">"))
 			return knownType(type.substr(5, type.length - 6), depth + 1);
 		return switch type {
-			case "String", "Bool", "Float", "Int", "Any", "Record": true;
-			default: StringTools.startsWith(type, "quantity:") && type.length > 9;
+			case "String", "Bool", "Float", "Int", "Any", "Record", "reference": true;
+			default: (StringTools.startsWith(type, "quantity:") && type.length > 9)
+				|| (StringTools.startsWith(type, "reference:") && type.length > 10);
 		};
+	}
+
+	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
+	static function referenceKind(type:String):Null<String> {
+		if (StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<"))
+			return referenceKind(type.substr(5, type.length - 6));
+		if (type == "reference")
+			return "";
+		return StringTools.startsWith(type, "reference:") ? type.substr(10) : null;
 	}
 
 	static function parseNonNegativeInt(text:String):Null<Int> {
@@ -464,7 +492,10 @@ class HxonSchemaGenerator {
 	}
 }
 
-/** Exact HXON document parser matching `packages/document/src/Parser.hx`. */
+/**
+ * The HXON grammar of `packages/document/src/Parser.hx`, which the build tool cannot use, less what a schema cannot hold: imports
+ * and `defaults` blocks. The two accept the same schemas.
+ */
 private class HxonParser {
 	final bytes:Bytes;
 	final label:String;
@@ -494,6 +525,22 @@ private class HxonParser {
 
 	static inline function letter(c:Int):Bool
 		return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+
+	/** What is at the cursor, for messages. */
+	function found():String {
+		if (peek() < 0)
+			return "the end of the source";
+		if (peek() == 34)
+			return "a string";
+		var end = pos;
+		while (letter(at(end)) || digit(at(end)))
+			end++;
+		if (end == pos)
+			end++;
+		while (end < bytes.length && (at(end) & 192) == 128)
+			end++;
+		return '"' + bytes.getString(pos, end - pos) + '"';
+	}
 
 	function skip():Void {
 		last = pos;
@@ -527,12 +574,12 @@ private class HxonParser {
 
 	function require(token:Int):Void {
 		if (!take(token))
-			fail('Expected ${String.fromCharCode(token)}');
+			fail('Expected "${String.fromCharCode(token)}", found ${found()}');
 	}
 
 	function name():String {
 		if (!letter(peek()))
-			fail("Expected identifier");
+			fail('Expected a name, found ${found()}');
 		var start = pos;
 		while (letter(peek()) || digit(peek()))
 			pos++;
@@ -565,6 +612,35 @@ private class HxonParser {
 		return cast decoded;
 	}
 
+	/** Whether an ID may end here: at a space, a comment, a bracket, a comma or a string. */
+	function idBoundary():Bool {
+		var c = peek();
+		if (c == "/".code)
+			return at(pos + 1) == "/".code || at(pos + 1) == "*".code;
+		return c <= 32 || c == 34 || c == "{".code || c == "}".code || c == "[".code || c == "]".code || c == "(".code
+			|| c == ")".code || c == ",".code;
+	}
+
+	/** An ID after `#`, in a block's header or as a value. */
+	function identity():String {
+		var hash = pos++;
+		var start = pos;
+		if (digit(peek()) || (letter(peek()) && peek() != "_".code))
+			while (digit(peek()) || letter(peek()) || peek() == "-".code)
+				pos++;
+		if (pos == start || !idBoundary()) {
+			while (!idBoundary())
+				pos++;
+			var text = slice(hash);
+			pos = hash;
+			fail(text == "#" ? 'Empty block ID: write its name after "#"'
+				: 'Invalid block ID "$text": use letters, digits, "-" and "_", starting with a letter or digit');
+		}
+		var id = slice(start);
+		skip();
+		return id;
+	}
+
 	public function parseDocument():Array<RawBlock> {
 		var roots:Array<RawBlock> = [];
 		skip();
@@ -583,29 +659,37 @@ private class HxonParser {
 		var labels:Array<String> = [];
 		while (peek() == 34)
 			labels.push(quoted());
+		if (kind == "import" && labels.length == 1 && peek() != "{".code && peek() != "#".code)
+			fail("A schema is one file and cannot import");
 		var id:Null<String> = null;
 		if (peek() == "#".code) {
-			var start = ++pos;
-			while (digit(peek()) || (peek() >= 97 && peek() <= 102))
-				pos++;
-			if (pos == start || pos - start > 16)
-				fail("Invalid block ID");
-			id = slice(start);
-			if (ids.exists(id))
-				fail("Duplicate block ID");
+			var start = pos;
+			id = identity();
+			if (ids.exists(id)) {
+				pos = start;
+				fail('Duplicate block ID "#$id"');
+			}
 			ids.set(id, true);
-			skip();
 		}
+		var open = pos;
+		if (peek() != "{".code)
+			fail('Expected "{" to open $kind, found ${found()}');
 		require("{".code);
 		var seen:Map<String, Bool> = [];
 		var fields:Array<{name:String, expression:HxonExpr}> = [];
 		var children:Array<RawBlock> = [];
 		while (!take("}".code)) {
+			if (peek() < 0) {
+				pos = open;
+				fail('Unclosed $kind: missing the "}" for this "{"');
+			}
 			var keyStart = pos;
 			var key = name();
+			if (key == "defaults" && letter(peek()))
+				fail("A schema cannot hold a defaults block: give the field a default");
 			if (take("=".code)) {
 				if (seen.exists(key))
-					fail('Duplicate field $key');
+					fail('Duplicate field "$key" in $kind');
 				seen.set(key, true);
 				var value = expression(0, 0);
 				if (pos == last && letter(peek()))
@@ -660,6 +744,8 @@ private class HxonParser {
 	function primary(depth:Int):HxonExpr {
 		if (peek() == 34)
 			return Text(quoted());
+		if (peek() == "#".code)
+			return Reference(identity());
 		if (take("-".code))
 			return Negative(expression(2, depth + 1));
 		if (take("(".code)) {
@@ -712,6 +798,8 @@ private class HxonParser {
 			skip();
 			return Decimal(spelling, "");
 		}
+		if (!letter(peek()))
+			fail('Expected a value, found ${found()}');
 		var key = name();
 		return switch key {
 			case "true": Boolean(true);

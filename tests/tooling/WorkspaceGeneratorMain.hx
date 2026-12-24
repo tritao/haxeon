@@ -507,6 +507,25 @@ schema "rig" {
 				"angle" => "b.Units"
 			]), "colliding unitTypes short names must be rejected");
 
+		// References bind as the ID they name, and the grammar takes readable IDs.
+		var references = build.generator.HxonSchemaGenerator
+			.generate('schema "a" #the-contract { block "a" { children = ["b"] field "one" { type = "reference:b" default = #b-1 } field "many" { type = "List<reference>" required = false } } block "b" { } }',
+			"ref.schema.hxon", "demo", "RefGen");
+		expect(references.indexOf("public final one:String;") >= 0
+			&& references.indexOf("public final many:Null<Array<String>>;") >= 0, "reference types must map to String");
+		expect(references.indexOf("public static function bindWithImports(") >= 0,
+			"generated class must expose bindWithImports()");
+		for (bad in [
+			'schema "a" { block "a" { field "x" { type = "reference:b" } } }',
+			'schema "a" { block "a" #a!b { } }',
+			'schema "a" { block "a" # { } }',
+			'schema "a" { block "a" { }',
+			'schema "a" { import "b.hxon" block "a" { } }',
+			'schema "a" { defaults field { required = false } block "a" { } }'
+		])
+			expectThrows(() -> build.generator.HxonSchemaGenerator.generate(bad, "bad.schema.hxon", "demo", "BadGen"),
+				'must be rejected: $bad');
+
 		// Validation errors
 		expectThrows(() -> build.generator.HxonSchemaGenerator
 			.generate('schema "a" { block "a" { field "header" { type = "String" } } }',
@@ -538,7 +557,7 @@ schema "rig" {
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/widget.schema.hxon"\npackage = "schemalib.gen"\nname = "WidgetHxonGenerated"\n');
 
 		var mainSource =
-			'import schemalib.gen.WidgetHxonGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxonGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
+			'import schemalib.gen.WidgetHxonGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxonGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n    final merged = WidgetHxonGenerated.bindWithImports(\'widget "Panel" { import "ribs.hxon" }\', Units.metricMm(), _ -> Ok(\'part "Rib" #rib-1 { width = 5mm }\')).unwrap();\n    if (merged.value.part[0].header.id != "rib-1") throw "bad import";\n  }\n}\n';
 		for (appInfo in [{dir: app1Dir, name: "app1"}, {dir: app2Dir, name: "app2"}]) {
 			ensureDirectory(Path.join([appInfo.dir, "src"]));
 			File.saveContent(Path.join([appInfo.dir, "src", "Main.hx"]), mainSource);

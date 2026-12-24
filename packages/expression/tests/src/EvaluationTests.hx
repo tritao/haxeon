@@ -142,3 +142,22 @@ import std.test.Expect;
 	Expect.equal(initial.dependencies("item421.measured").length, 1);
 	Expect.equal(updated.dependencies("item421.measured").length, 1);
 }
+
+@:test function blockReferences():Void {
+	final inputs:Map<String, Expression> = [
+		"wall" => Items([Reference("p1"), Call("f", [Negative(Reference("p2"))])]),
+		"one" => Reference("p1")
+	];
+	final ids:Array<String> = [];
+	inputs.get("wall")?.visit(part -> switch part {
+		case Reference(id): ids.push(id);
+		default:
+	});
+	Expect.equal(ids.join(","), "p1,p2");
+	final model = new Evaluator(new Context(), inputs);
+	Expect.that(model.resolve("one").unwrap().match(Text("p1")));
+	inputs.set("one", Reference("p1"));
+	Expect.equal(model.update(inputs).reusedKeys().join(","), "one");
+	inputs.set("one", Text("p1"));
+	Expect.equal(model.update(inputs).reusedKeys().length, 0);
+}
