@@ -170,6 +170,9 @@ typedef CompileMetrics = {
 	/** How many functions the per-function IR stages made rather than took from a session's memo (`IrStageMemos.rewrites`). */
 	final stageRewrites:Int;
 
+	/** What each IR stage looked at; null for a build that ran none in a session. */
+	@:optional final stageVisits:Null<compiler.ir.reuse.IrStageVisits>;
+
 	/** How many changes of declaration facts the build made (`DeclarationFacts.movedInBuild`): none for a no-op, restarted or not. */
 	final factsMoved:Int;
 

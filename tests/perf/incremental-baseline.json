@@ -92,7 +92,7 @@
 			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
 		},
 		"late_body_edit_allocated_bytes": {
-			"value": 82801992,
+			"value": 81022952,
 			"tolerance": 0.02,
 			"why": "The body edit again after the signature edit: the session holds the rewrites of the constructor's callers, which an edit elsewhere must reuse. Deterministic for a given source tree.",
 			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
@@ -170,17 +170,17 @@
 			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		},
 		"generated_300_body_edit_instructions": {
-			"value": 91711096,
+			"value": 89498867,
 			"tolerance": 0.03,
 			"why": "Main-thread instructions of a body edit in a development-mode session (what `haxeon build` asks for, with the IR verifier) on the compile-speed benchmark's generated program at 300 units, the median of three, measured as body_edit_instructions is. The small end of the slope (generated_body_edit_per_unit_instructions)."
 		},
 		"generated_1200_body_edit_instructions": {
-			"value": 232273542,
+			"value": 220183602,
 			"tolerance": 0.03,
 			"why": "The same body edit on the generated program at 1,200 units: it retypes and regenerates the same few functions as at 300, so what it costs more is per-build work over the whole program. The large end of the slope."
 		},
 		"generated_body_edit_per_unit_instructions": {
-			"value": 150800,
+			"value": 145205,
 			"tolerance": 0.03,
 			"why": "The body edit's instructions per generated unit, (1,200-unit edit - 300-unit edit) / 900: the per-build whole-program floors, which a change that makes them follow what changed lowers. The target of the edit-latency work; the frozen input, one size, cannot show it. Runs repeat it within 0.2%; the slack is the other instruction metrics'."
 		},

@@ -398,6 +398,8 @@ class IrStageList {
 						program = stage.runSettled(program, context);
 					}
 				}
+				if (memos != null)
+					memos.visits.after(stage.name, changes.previous != 0);
 				IrStageHooks.reading(context, reader);
 				IrStageHooks.mark(stage.name);
 			}
@@ -687,6 +689,8 @@ class IrAssemblyStageList {
 								assembly = stage.runSettled(assembly, context);
 							}
 						}
+						if (memos != null)
+							memos.visits.after(stage.name, changes.previous != 0);
 						IrStageHooks.reading(context, reader);
 						IrStageHooks.mark(stage.name);
 					}

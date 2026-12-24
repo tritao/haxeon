@@ -132,8 +132,13 @@ class IrFunctionPass extends IrFactSource {
 	 * from the functions that changed alone.
 	 */
 	public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
-			run:IrStageRun):Void
+			run:IrStageRun):Void {
+		preparedUntold = true;
 		prepare(functions, summaries, names);
+	}
+
+	/** Whether the whole-program step ran without being told what changed, for the count of what stages look at (`IrStageVisits`). */
+	public var preparedUntold(default, null) = false;
 
 	/** `fn` rewritten: `fn` itself when the stage leaves it alone. */
 	public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction

@@ -246,6 +246,8 @@ class CompilationPipeline {
 				// A build that reused the last one's IR ran no stage, unless `--check-reuse` ran them to verify.
 				stageRewrites: (reusedFrom == null || checkingReuse)
 					&& sessionScope != null ? sessionScope.stageMemos.rewrites : 0,
+				stageVisits: (reusedFrom == null || checkingReuse)
+					&& sessionScope != null ? sessionScope.stageMemos.visits : null,
 				sectionsEncoded: backend.sectionsEncoded,
 				storedBodiesDecoded: storedBodiesDecoded(context),
 				storedModulesRestored: context.state.storedModules.restoredReport()

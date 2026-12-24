@@ -109,9 +109,6 @@ The design and the order are in
 [docs/design/COMPILER_FOUNDATIONS.md](docs/design/COMPILER_FOUNDATIONS.md). Next
 steps, in order:
 
-- [ ] **Count what each stage visits (gap 1).** Rank the stages for a body, line,
-  call, member and signature edit, and find what raised
-  `generated_body_edit_per_unit_instructions` by 3.5%.
 - [ ] **List what a member edit makes again, and why (gap 2).**
 - [ ] **Pass the change through the pipeline (gap 1).** `ProgramChange` grows out of
   `IrStageChanges`: the front end states it, no stage drops it, and the backend

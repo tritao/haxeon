@@ -594,6 +594,9 @@ class CompilerDriver {
 			+ (stampedAt < 0 ? "" : " stamp=" + milliseconds(stampedAt - requestStartedAt)
 			+ (deferFullModule ? " (patch first)" : "")));
 		report(phaseReport(result, backendDoneAt - backendStartedAt));
+		var visits = result.metrics.stageVisits;
+		if (visits != null)
+			report(visits.report());
 		var stages = result.metrics.frontendStages;
 		if (stages != null)
 			report("frontend " + compiler.compilation.FrontendCompilation.stagesReport(stages));

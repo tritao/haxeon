@@ -109,6 +109,77 @@ class UninstantiatedTypeNullsMain {
 			"callers read again when a callee came and went");
 	}
 
+	/**
+	 * The types a session's run holds (`IrCreatedTypes`) through edits told as a stage's runs tell them, each compared with a fresh
+	 * scan: they stay the same object while the edited bodies create the same between them, and are worked out again otherwise.
+	 */
+	static function heldTypes(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
+			dead:IrFunction):Void {
+		var db = new compiler.query.QueryDatabase(),
+			kept = new compiler.ir.reuse.IrStageMemos
+				.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query
+				.QuerySummary("test held creations"))),
+			held = new compiler.ir.reuse.IrStageMemos
+				.IrWarmCache<compiler.ir.reuse.IrStageMemos.IrCreatedTypes>([], "test held types");
+		held.register(db);
+		var declarations = compiler.ir.IrProgramIndex.ofTables(objects, interfaces),
+			reached = new SymbolMap<Bool>(),
+			functions = [creator, dead],
+			number = 0,
+			committed = 0;
+		for (fn in functions)
+			reached.set(fn.symbol.symbolId(), true);
+		function run(changed:Null<Array<Int>>, holds:Bool, what:String, commits:Bool = true):Void {
+			db.newRevision(false);
+			var last = held.get(),
+				before:Null<Map<String, Bool>> = last == null ? null : last.types,
+				warm = new IrUninstantiatedTypeNulls(new IrPassScratch(), reached, declarations, db, kept, held),
+				cold = new IrUninstantiatedTypeNulls(new IrPassScratch(), reached, declarations),
+				index = new IrFunctionIndex("uninstantiated-type-nulls", functions);
+			number++;
+			warm.prepareRun(functions, [0, 0], index,
+				new compiler.ir.pipeline.IrFunctionPass.IrStageRun(number, number - 1, changed));
+			cold.prepare(functions, [0, 0], index);
+			for (name in ["UsedIcon", "UnusedIcon", "ActiveOverlay", "BaseOverlay", "BaseDelegate", "UnusedTooltip"])
+				expect(warm.fact(0, name) == cold.fact(0, name), 'held creation differs for $name: $what');
+			var now = held.get();
+			expect((before != null && now != null && now.types == before) == holds,
+				'types ${holds ? "made again" : "held"}: $what');
+			if (commits)
+				committed = db.commit();
+			else {
+				db.rollBack(committed);
+				number--;
+			}
+		}
+		function creates(fn:IrFunction, enums:Array<String>):IrFunction {
+			var b = new IrBuilder();
+			for (name in enums)
+				b.makeEnum(name, 0, []);
+			b.returnVoid();
+			return b.finish(fn.name, Void, Ordinary);
+		}
+		run(null, false, "first run");
+		run([], true, "nothing changed");
+		functions[1] = creates(dead, ["UsedIcon"]);
+		run([1], false, "the last creator of an enum creates another");
+		functions[1] = creates(dead, ["UsedIcon", "UsedIcon"]);
+		run([1], true, "a body that creates the same");
+		functions[1] = creates(dead, []);
+		run([1], true, "a creator gone, with another left");
+		functions[0] = creates(creator, []);
+		run([0], false, "the other gone too");
+		functions[0] = creator;
+		run([0], false, "back again");
+		// A build that fails leaves its contribution in the summary, though the types do not change with it.
+		functions[1] = creates(dead, ["UsedIcon"]);
+		run(null, false, "a build that fails", false);
+		functions[1] = creates(dead, []);
+		run([], false, "after a build that failed");
+		functions[0] = creates(creator, []);
+		run([0], false, "the last creator gone after it");
+	}
+
 	static function main():Void {
 		var objects:Array<IrObject> = [
 			{
@@ -221,6 +292,7 @@ class UninstantiatedTypeNullsMain {
 		expect(filtered[0] == creator && hasCall(filtered[1], "keep") && !hasCall(filtered[2], "remove"),
 			"branch filtering must preserve contributions from skipped creators");
 		warmEdits(objects, interfaces, creator, deadCreator);
+		heldTypes(objects, interfaces, creator, deadCreator);
 		Sys.println("PASS: uninstantiated type nulls fold enums, classes, and interfaces soundly");
 	}
 }

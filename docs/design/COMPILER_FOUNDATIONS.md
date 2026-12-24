@@ -24,7 +24,7 @@ For every kept result, three questions have separate answers: is it needed (reac
 
 | | Today | Goal |
 |---|---|---|
-| 1. Work follows the change | a body edit costs 2.5 times as much at 1,200 generated units as at 300 (232M and 92M instructions) | at most 1.25 times |
+| 1. Work follows the change | a body edit costs 2.5 times as much at 1,200 generated units as at 300 (220M and 89M instructions) | at most 1.25 times |
 | 2. Dependencies as fine as the use | an edit of one member of a widely used class has a fixed cost of about 250 ms | users of other members do no work |
 | 3. Memory has owners and limits | about 345 MB live for the UI app, without a rule for what is worth keeping | every store declared, one budget |
 | 4. One set of reuse rules | what a unit is gets decided by its name in 16 files of the front end | one table, three ways to keep a result |
@@ -63,8 +63,8 @@ stays as the cost of it.
 
 **Steps:**
 
-1. Count visits per stage for a body, line, call, member and signature edit. Rank the stages. Find what raised the per-unit
-   cost by 3.5%.
+1. Count visits per stage for a body, line, call, member and signature edit, and rank the stages. **Done:** see "What the
+   counts say" below.
 2. The front end states its change to the first IR stage, from what it retyped, dropped and moved.
 3. Convert the places that drop the list, the most expensive first.
 4. The backend takes the change in place of the regenerated names and the publication's scans.
@@ -73,6 +73,38 @@ stays as the cost of it.
 
 **Not decided:** each stage that rewrites copies the function list. A table that shares its unchanged part would end that, but
 costs every read. Measure the copies in step 1 first.
+
+### What the counts say
+
+Every session counts, per IR stage, the functions it compared and copied (`IrStageVisits`; `--verbosity detailed` prints
+them as `stage visits`). On the generated program at 1,200 units, about 19,000 functions, in a settled session:
+
+| Edit | Compared | Copied | The change is lost after |
+|---|---|---|---|
+| body, line | 111,000 | 58,000 | nothing |
+| member | 316,000 | 229,000 | nothing, but a new function moves places, which every stage takes as unknown |
+| signature | 515,000 | 77,000 | 7 stages, the enum dispatch first |
+
+A call edit, counted at 300 units, compares 1.7 times what a body edit does: the runtime surface and the inliner lose the
+change. A body edit compares the whole list only in the two walks and four request summaries, and copies it whole for three
+stages that make changes of their own (`nullable-scalar-flow`, `scalar-arguments`, `enum-tag-lowering`).
+
+**The IR stages are no longer the largest part.** Of the instructions a body edit gains between 300 and 1,200 units (112M):
+
+| Part | Share |
+|---|---|
+| typing phase (what is kept from last build, binding, demand) | 24% |
+| backend session (section writing, lowering tables, source texts) | 21% |
+| IR stages: 14% over the logical program, 3% over the lowered one | 17% |
+| semantic assembly | 9% |
+| declaration tables and published objects of the IR | 7% |
+| pruning of the kept functions | 6% |
+| the rest | 16% |
+
+So steps 4 and 5 come before step 3 for body edits. Step 3 pays for member and signature edits.
+
+The 3.5% rise was not one. The baseline had taken a cheaper edit at 300 units without the edit at 1,200, and the slope between
+them kept its older value.
 
 ## 2. Dependencies as fine as the use
 
@@ -180,8 +212,9 @@ lost function and marked the whole program again. No rule was wrong; one list wa
 ## Order
 
 1. **The unit kinds (4, steps 1 and 2).** Done.
-2. **Visit counts (1, step 1) and the member edit's list (2, step 1).** They say which conversion pays; no design rests on a guess.
-3. **The change through the pipeline (1, steps 2 to 6).** Every edit gains.
+2. **Visit counts (1, step 1)**, done, **and the member edit's list (2, step 1).** They say which conversion pays; no design rests
+   on a guess.
+3. **The change through the pipeline (1, steps 2 to 6), the front end and the backend first.** Every edit gains.
 4. **Finer facts past the front end (2, steps 2 to 5).** They need gap 1's change to carry entries, or the next stage compares
    everything again.
 5. **Memory by kind (3).** Step 1 can go at any time. The rest follows, as gap 1 decides which forms the stages still need.

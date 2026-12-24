@@ -573,11 +573,15 @@ class IrFunctionStages {
 			stage.made(slot, fn.version, 0, null);
 			stage.visits.readersOf(slot, facts);
 		}
+		var copies = 0;
 		function copyFrom(source:Array<IrFunction>):Array<IrFunction> {
 			// Only a run on the chain's functions writes a buffer (`IrStageMemos.runChain`): a run on a selection of them would write the
 			// one the program holds.
-			if (!shared || functions != memos.runChain)
+			if (!shared || functions != memos.runChain) {
+				copies += source.length;
 				return source.copy();
+			}
+			copies += count;
 			var buffer = functions == memos.runOutputsA ? memos.runOutputsB : memos.runOutputsA;
 			memos.runChain = buffer;
 			var existing = buffer.length;
@@ -595,7 +599,9 @@ class IrFunctionStages {
 			return buffer;
 		}
 		// `owned`: `baseline` is the output this run wrote (`copyFrom`), which no one else holds, so what `finish` appends goes onto it.
-		inline function finishMemoized(baseline:Array<IrFunction>, owned:Bool, finishRun:IrStageRun):Array<IrFunction> {
+		// `compared`: how many of the functions given were compared with last run's.
+		inline function finishMemoized(baseline:Array<IrFunction>, owned:Bool, finishRun:IrStageRun,
+				compared:Int):Array<IrFunction> {
 			if (shared)
 				memos.columnsTaken = false;
 			var result = if (pass.finishAppends()) {
@@ -623,6 +629,9 @@ class IrFunctionStages {
 						throw new InternalError('--check-reuse: stage $name keeps the places of its functions, but its finish replaced '
 							+ baseline[index].name);
 			}
+			memos.visits.add(partName(name, part), count, compared, copies);
+			if (pass.preparedUntold)
+				memos.visits.untold.push(name);
 			if (first < result.length && IrFunction.versionsGiven() > since) {
 				var added:Null<IrStageQueries> = null;
 				for (index in first...result.length) {
@@ -819,7 +828,8 @@ class IrFunctionStages {
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
 					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
-						new IrStageRun(runNumber, prevRun, dirty));
+						new IrStageRun(runNumber, prevRun, dirty),
+						candidates == null ? count : candidates.length + count - scanFrom);
 					if (borrowPrev && result == prevBaseline)
 						memos.borrowedBaseline = prevBaseline;
 					else if (result != functions)
@@ -1159,6 +1169,7 @@ class IrFunctionStages {
 				if (reqIndices != null && stage.asked(s) != null)
 					reqIndices.push(index);
 			}
+			copies += output == null ? count : 2 * count;
 			runState.lastInput = functions.copy();
 			runState.lastBaseline = output == null ? null : output.copy();
 			runState.lastSlots = cachedSlots;
@@ -1174,7 +1185,7 @@ class IrFunctionStages {
 				runState.lastRun = runNumber;
 			}
 		}
-		var result = finishMemoized(output ?? functions, output != null, new IrStageRun(runNumber, 0, null));
+		var result = finishMemoized(output ?? functions, output != null, new IrStageRun(runNumber, 0, null), count);
 		if (result != functions)
 			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.

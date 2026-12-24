@@ -72,6 +72,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** How many times `settle` compared the positions a stage run said changed alone (`IrStageRun.changed`). */
 	public var settledByChanges(default, null) = 0;
 
+	/** Where the build under way notes what is compared here, set by the session (`IrStageMemos.startBuild`). */
+	public var visits:Null<IrStageVisits> = null;
+
 	var functions:Array<Null<IrFunction>> = [];
 	var summaries:Array<Null<S>> = [];
 
@@ -289,6 +292,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			whole = true;
 		var prev = lastFunctions,
 			changed = run != null && run.since != 0 && run.since == settledRun ? run.changed : null;
+		var told = !whole && prev != null && prev.length == count && changed != null, noted = visits;
+		if (noted != null)
+			noted.add(kindName, count, told && changed != null ? changed.length : count);
 		// Whichever way it settles, a list it keeps (`lastFunctions`) is this run's functions.
 		settledRun = run == null ? 0 : run.number;
 		if (!whole && prev != null && prev.length == count) {

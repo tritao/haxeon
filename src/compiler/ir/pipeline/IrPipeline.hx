@@ -302,7 +302,8 @@ class IrPipeline {
 		return new IrUninstantiatedTypeNulls(context.passScratch,
 			assembly.dispatchWalk == null ? null : assembly.dispatchWalk.reached, IrProgramIndex.ofAssembly(assembly),
 			memos == null ? null : memos.database,
-			memos == null ? null : IrUninstantiatedTypeNulls.CREATIONS.of(memos));
+			memos == null ? null : IrUninstantiatedTypeNulls.CREATIONS.of(memos),
+			memos == null ? null : memos.createdTypes);
 	}
 
 	/** What the prune walks: the program as it stands, with `functions`. */

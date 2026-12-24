@@ -39,6 +39,9 @@ class IrStageMemos {
 	 */
 	public var rewrites(default, null) = 0;
 
+	/** What each stage of the build looked at (`IrStageVisits`), a new one each build. */
+	public var visits(default, null) = new IrStageVisits();
+
 	/** Counts a function a stage made this build (`rewrites`). */
 	public inline function rewrote():Void
 		rewrites++;
@@ -314,6 +317,7 @@ class IrStageMemos {
 			"ir-warm value-dynamic-dispatch");
 		nullFoldCache = new IrWarmCache<IrNullFoldBuild>(warmCaches, "ir-warm post-inline null fold");
 		overrideBridgesCache = new IrWarmCache<IrOverrideBridgesCache>(warmCaches, "ir-warm override-bridges");
+		createdTypes = new IrWarmCache<IrCreatedTypes>(warmCaches, "ir-warm created-types");
 		staticNullChecksCache = new IrWarmCache<IrStaticNullChecksCache>(warmCaches, "ir-warm static-null-checks");
 		runtimeSurfaceCache = new IrWarmCache<IrRuntimeSurfaceCache>(warmCaches, "ir-warm runtime-surface");
 		valueArrayRewriteCache = new IrWarmCache<IrValueArrayRewriteCache>(warmCaches, "ir-warm value-array-rewrite");
@@ -366,6 +370,11 @@ class IrStageMemos {
 			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
 		build++;
 		rewrites = 0;
+		visits = new IrStageVisits();
+		for (_ => walk in walks)
+			walk.visits = visits;
+		for (_ => summary in summaries)
+			summary.visits = visits;
 		columnsTaken = false;
 		releaseRunBuffers();
 		this.checks = checks;
@@ -473,6 +482,7 @@ class IrStageMemos {
 		if (IrFunction.versionsGiven() == since)
 			return;
 		var settled = sharedStage(SETTLED, true);
+		visits.add(name + ":settle", functions.length, functions.length - from);
 		for (index in from...functions.length) {
 			var fn = functions[index];
 			if (fn.version > since)
@@ -573,6 +583,9 @@ class IrStageMemos {
 
 	/** Cached prepared state of `IrOverrideBridges`. */
 	public final overrideBridgesCache:IrWarmCache<IrOverrideBridgesCache>;
+
+	/** The types the last build's reached functions let the program create (`IrUninstantiatedTypeNulls`). */
+	public final createdTypes:IrWarmCache<IrCreatedTypes>;
 
 	/** Cached reachable set and derived check helpers of `IrStaticNullChecks`. */
 	public final staticNullChecksCache:IrWarmCache<IrStaticNullChecksCache>;
@@ -1336,6 +1349,9 @@ class IrContributionSummary<T> {
 
 	var lastVersions:Array<Int> = [];
 
+	/** Where the build under way notes what is compared here, set by the session (`IrStageMemos.startBuild`). */
+	public var visits:Null<IrStageVisits> = null;
+
 	public function new(keys:compiler.query.QuerySummary)
 		this.keys = keys;
 
@@ -1379,7 +1395,9 @@ class IrContributionSummary<T> {
 			text:T->String, checks:Bool, what:String):Array<T> {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
-		var count = functions.length;
+		var count = functions.length, noted = visits;
+		if (noted != null)
+			noted.add(what, count, count);
 		if (!checks && prevKeys != null && prevKeys.length == count) {
 			var dirty:Null<Array<Int>> = null;
 			var canPatch = true;
@@ -1422,6 +1440,24 @@ class IrContributionSummary<T> {
 		lastVersions = [for (fn in functions) fn.version];
 		return [for (key in summary.keys(database)) items[key]];
 	}
+
+	/**
+	 * Brings `fn`'s contribution up to date, given that every other function's is and that `fn` gave one last run: what `collect`
+	 * does for it, in the time of the one function.
+	 */
+	public function update(database:compiler.query.QueryDatabase, fn:IrFunction,
+			read:IrFunction->haxe.ds.ReadOnlyArray<T>, text:T->String):Void {
+		var key = fn.symbol.functionKey();
+		if (keys.hasFrom(key, fn.version))
+			return;
+		keys.updateExisting(database, key, keysOf(read(fn), text), fn.version);
+		// The versions by place are the last collection's: one the function goes back to would read as unchanged.
+		lastKeys = null;
+	}
+
+	/** The revision at which an item last joined or left those some function names. */
+	public function changedAt(database:compiler.query.QueryDatabase):Int
+		return keys.changedAt(database, 0);
 
 	/** The keys of the items `fn` named when last collected (`collect`), in the order it named them; read each with `item`. */
 	public function namedBy(fn:IrFunction):haxe.ds.ReadOnlyArray<Int> {
@@ -2093,6 +2129,24 @@ typedef IrOverrideBridgesCache = {
 	final bridges:Array<IrFunction>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
 	final rewrittenByName:compiler.ir.IrObjectTable;
+}
+
+/** The types a build's reached functions let the program create, with what that was worked out from (`IrUninstantiatedTypeNulls`). */
+typedef IrCreatedTypes = {
+	/** The last stage run whose functions, by name and place, are the ones this was worked out from (`IrStageRun.number`). */
+	var run:Int;
+
+	final reached:Null<SymbolMap<Bool>>;
+	final objects:Map<String, compiler.ir.Ir.IrObject>;
+	final interfaces:Map<String, compiler.ir.Ir.IrInterface>;
+
+	/** When what the functions create last changed (`IrContributionSummary.changedAt`). */
+	final changedAt:Int;
+
+	final types:Map<String, Bool>;
+
+	/** Whether a function creates types by reflection, which creates every one. */
+	final all:Bool;
 }
 
 typedef IrStaticNullChecksCache = {

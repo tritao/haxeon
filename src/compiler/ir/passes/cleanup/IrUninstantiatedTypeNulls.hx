@@ -9,7 +9,9 @@ import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
 import compiler.ir.pipeline.IrFunctionIndex;
 import compiler.ir.pipeline.IrFunctionPass;
+import compiler.ir.pipeline.IrFunctionPass.IrStageRun;
 import compiler.ir.reuse.IrFactReader;
+import compiler.ir.reuse.IrStageMemos.IrCreatedTypes;
 
 /**
  * One way a function lets the program create a type, read from the function alone: it makes `type` or takes one from a cast, a
@@ -148,6 +150,9 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	final database:Null<compiler.query.QueryDatabase>;
 
+	/** In a session, what the last run worked out (`IrCreatedTypes`), which holds while nothing it was worked out from changed. */
+	final held:Null<compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>>;
+
 	var createdTypes:Map<String, Bool> = [];
 	var allTypesCreated = false;
 
@@ -162,7 +167,9 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	public function new(scratch:IrPassScratch, reached:Null<compiler.core.Symbol.SymbolMap<Bool>>,
 			index:compiler.ir.IrProgramIndex, ?database:compiler.query.QueryDatabase,
-			?creations:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>) {
+			?creations:compiler.ir.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>,
+			?held:compiler.ir.reuse.IrStageMemos.IrWarmCache<IrCreatedTypes>) {
+		this.held = held;
 		this.database = database;
 		this.creations = creations;
 		this.scratch = scratch;
@@ -189,6 +196,72 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	override public function summarize(fn:IrFunction):Int
 		return 0;
+
+	/**
+	 * Takes the last run's types when that run's functions, their names and the declarations are this one's but for bodies that
+	 * create the same between them. The names matter as a call of a function the program does not define creates what it returns.
+	 */
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:IrStageRun):Void {
+		var held = this.held, kept = creations, database = this.database, changed = run.changed;
+		if (held == null || kept == null || database == null) {
+			prepare(functions, summaries, names);
+			return;
+		}
+		var last = held.get();
+		if (last != null && (changed == null || last.run != run.since || last.reached != reached
+			|| last.objects != index.objectsByName() || last.interfaces != index.interfacesByName()))
+			last = null;
+		// The summary keeps what a build that fails gave it, so what undoes that build must leave no types to go on from.
+		held.changeInPlace();
+		if (last != null && changed != null && !database.checkReuse) {
+			for (place in changed) {
+				var fn = functions[place];
+				if (reached == null || reached.exists(fn.symbol.symbolId()))
+					kept.update(database, fn, IrTypeCreation.read, IrTypeCreation.text);
+			}
+			if (kept.changedAt(database) == last.changedAt) {
+				last.run = run.number;
+				objectsByName = last.objects;
+				interfacesByName = last.interfaces;
+				createdTypes = last.types;
+				allTypesCreated = last.all;
+				return;
+			}
+		}
+		prepare(functions, summaries, names);
+		var changedAt = kept.changedAt(database);
+		if (database.checkReuse && last != null && last.changedAt == changedAt
+			&& (last.all != allTypesCreated || !last.all && !sameNames(last.types, createdTypes)))
+			throw new compiler.core
+				.InternalError("--check-reuse: the types held as created differ from those the program creates");
+		held.set({
+			run: run.number,
+			reached: reached,
+			objects: objectsByName,
+			interfaces: interfacesByName,
+			changedAt: changedAt,
+			types: createdTypes,
+			all: allTypesCreated
+		});
+	}
+
+	static function sameNames(left:Map<String, Bool>, right:Map<String, Bool>):Bool {
+		var more = 0;
+		for (name in left.keys()) {
+			if (!right.exists(name))
+				return false;
+			more++;
+		}
+		for (_ in right.keys())
+			more--;
+		return more == 0;
+	}
+
+	/** The facts read the created types and the declarations, which are the last run's objects when it held. */
+	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
+			signaturesChanged:Bool):Bool
+		return stage.sameExtra(createdTypes);
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var createdTypes = this.createdTypes = [];

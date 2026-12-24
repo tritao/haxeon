@@ -123,6 +123,7 @@ class WarmRebuildReuseMain {
 
 	static function main():Void {
 		var failures:Array<String> = [];
+		bodyEditVisits(failures);
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
@@ -279,6 +280,39 @@ class WarmRebuildReuseMain {
 			failures.push('$label: ${Std.string(error)}');
 		}
 	}
+
+	/**
+	 * What looks at every function when one body changes (`IrStageVisits`). A stage that joins the list costs every edit the
+	 * program's size: make it follow what changed. One that leaves it comes off the list here.
+	 */
+	static final WHOLE_IN_A_BODY_EDIT = ["dispatch-walk", "entry-prune-walk", "nullable-scalar-flow"];
+
+	static function bodyEditVisits(failures:Array<String>):Void
+		try {
+			var files = initialSources(), compiler = newCompiler(files), warm:Null<CompileResult> = null;
+			compiler.compile("Main");
+			// The first edits of a session make what the later ones follow.
+			for (round in 1...5)
+				warm = rebuild(compiler, files,
+					files -> files.set("Lib.hx",
+					StringTools.replace(libSource, "return a + b;", 'return a + b + $round;')));
+			var visits = warm == null ? null : warm.metrics.stageVisits;
+			if (visits == null)
+				throw "the build counted no visits";
+			var names:Array<String> = [];
+			for (place in visits.whole()) {
+				var name = visits.names[place];
+				if (visits.given[place] > 100 && !names.contains(name))
+					names.push(name);
+			}
+			names.sort(Reflect.compare);
+			if (names.join(",") != WHOLE_IN_A_BODY_EDIT.join(","))
+				throw 'other stages than those listed looked at every function: ${names.join(", ")}';
+			if (visits.losses.length > 0)
+				throw 'what changed was lost after ${visits.losses.join(", ")}';
+		} catch (error:Dynamic) {
+			failures.push('visits of a body edit: ${Std.string(error)}');
+		}
 
 	/** Applies `change` to `files` and to `compiler`'s session, and builds again. */
 	static function rebuild(compiler:Compiler, files:Map<String, String>, change:Map<String, String>->Void,
