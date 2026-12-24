@@ -94,6 +94,12 @@ class UiHostContext {
 			return pollIntervalSeconds = value;
 		}
 	}
+	/**
+	 * Whether the host may draw a frame while it shows the one before. A heavy animation, such as turning a large scene,
+	 * then shows more frames per second, each up to a display refresh later: set it for that animation only. It applies
+	 * from the next frame. A host that does not schedule its own frames ignores it, as do platforms that cannot.
+	 */
+	public var overlapFrames:Bool = false;
 	/** True only while delivering a frame requested exclusively for caret repaint. */
 	@:allow(haxeon.ui.host.UiHostRuntime)
 	public private(set) var repaintOnly:Bool = false;

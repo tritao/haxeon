@@ -79,6 +79,8 @@ internal class HostedUiApp implements App {
 	final options:UiHostOptions;
 	final create:DesktopUiHostContext->UiApplication;
 	final surface:Surface;
+	/** What `surface` was last told of `UiHostContext.overlapFrames`. */
+	var overlappingFrames = false;
 	final fonts:FontCollection;
 	final context:DesktopUiHostContext;
 	final ui:UiHostRuntime;
@@ -266,6 +268,10 @@ internal class HostedUiApp implements App {
 		#else
 		var rendered = ui.render(tick.timeSeconds, false, acquired);
 		#end
+		if (context.overlapFrames != overlappingFrames) {
+			overlappingFrames = context.overlapFrames;
+			surface.setFrameOverlap(overlappingFrames);
+		}
 		if (!rendered) {
 			#if !wasm
 			// The wait is read only after a rendered frame: ask for the frame an animation tracked during this one skipped.

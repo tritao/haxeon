@@ -203,6 +203,15 @@ class Surface implements Disposable {
 		NativeKit.nk_surface_set_frame_mode_checked(value, mode);
 	}
 
+	/**
+	 * Lets a frame be drawn while the one before it is being shown, where the platform can (GTK only). A heavy animation
+	 * then shows more frames per second, each up to a display refresh later: turn it on for that animation only.
+	 */
+	public function setFrameOverlap(enabled:Bool):Void {
+		ensureLive();
+		NativeKit.nk_surface_set_frame_overlap_checked(value, enabled);
+	}
+
 	/** Queues a redraw, including when the surface is in on-demand mode. */
 	public function requestFrame():Void {
 		ensureLive();
