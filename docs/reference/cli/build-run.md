@@ -584,9 +584,12 @@ inputs = ["../fixtures"]
 - CMake packages are identified by (source, target), not package name, so projects that request the same native
   tree share one configure, one build, and one set of runtime libraries.
 - `--jobs N` (default: CPU count) sets the total job limit and `--compilers N` (default 3) bounds simultaneous
-  compiles, each of which holds a compiler heap. Across all build roots, Haxeon uses
-  `HAXEON_COMPILER_WORKERS` (default 4) and, on Linux, `HAXEON_COMPILER_MEMORY_MB` (default 4096)
-  to retire the least recently used batch workers. It first tries batch workers for the same output
+  compiles, each of which holds a compiler heap. Across all build roots, Haxeon keeps at most
+  `HAXEON_COMPILER_WORKERS` (default 4) and retires the least recently used batch workers beyond them. On Linux it also
+  goes by the machine's free memory: a compile whose worker is not expected to fit beside those running retires idle
+  workers, then waits for a running compile to end, and idle workers retire while less than a fifth of the memory is
+  free. What a compile needs is what the last worker for its output took. `HAXEON_COMPILER_MEMORY_MB` can hold all workers
+  to less than the machine has. Direct compiles (`HAXEON_COMPILER_SERVER=0`) do not wait. It first tries batch workers for the same output
   from older compiler versions. Live workers keep their patch baseline until their idle timeout, so
   active live sessions can temporarily exceed these limits.
 - With Ninja 1.13 or newer, a GNU

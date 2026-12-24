@@ -146,6 +146,34 @@ with tempfile.TemporaryDirectory(prefix='haxeon-compiler-server-') as directory:
         else:
             stop(heavy_state)
             heavy.wait(timeout=5)
+        # A compile that does not fit beside one under way (a reservation whose lock its client holds) waits until that ends.
+        if linux:
+            import fcntl, threading
+            other = states / ('compile-' + 'c' * 16 + '-4000-0a.running')
+            holder = os.fdopen(os.open(other, os.O_RDWR | os.O_CREAT, 0o600), 'r+')
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            abandoned = states / ('compile-' + 'b' * 16 + '-4000-0b.running')
+            os.close(os.open(abandoned, os.O_RDWR | os.O_CREAT, 0o600))
+            for peak in states.glob('*.peak'):
+                assert int(peak.read_text()) > 0, 'a worker without a peak was recorded'
+                peak.write_text('4000')
+            source('13')
+            ended = []
+            def end():
+                ended.append(time.monotonic())
+                holder.close()
+            timer = threading.Timer(4, end)
+            timer.start()
+            output = build(environment=dict(env, HAXEON_COMPILER_MEMORY_MB='4200'))
+            assert ended and 'Waiting for memory' in output, 'a compile did not wait for memory:\n' + output
+            run(13)
+            assert not other.exists() and not abandoned.exists(), 'reservations of ended clients were not removed'
+            assert not list(states.glob('*.running')), 'the build left its reservation'
+            # With nothing else running a compile starts, however little memory it may use.
+            source('14')
+            output = build(environment=dict(env, HAXEON_COMPILER_MEMORY_MB='1'))
+            assert 'Waiting for memory' not in output, output
+            run(14)
         source('unknown_value')
         build(success=False)
         source('11')

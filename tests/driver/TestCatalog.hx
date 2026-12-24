@@ -535,6 +535,7 @@ class TestCatalog {
 		"AndroidBaselineMain",
 		"CompilerInputsMain",
 		"CompilerKeepAliveMain",
+		"CompilerMemoryMain",
 		"MissingPathMain",
 		"ProcessRunMain"
 	];

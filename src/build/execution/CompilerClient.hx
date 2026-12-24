@@ -59,6 +59,15 @@ class ServedLint {
 }
 
 /**
+ * Whether a compile may start (`CompilerClient.tryAdmit`): with what ends its reservation, or by how many bytes memory is short beside the compiles
+ * under way (0 when it only waits for idle workers to end).
+ */
+private enum Admission {
+	Admitted(done:Void->Void);
+	Short(missing:Float);
+}
+
+/**
  * Starts/reuses a private project worker. Unsupported hosts retain the one-shot compiler. Workers of every
  * build root share one per-user session directory, so the resident limits bound the whole machine.
  */
@@ -174,9 +183,10 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
 		// A one-shot server keeps no session for a lint to share.
+		var outputKey = TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
 		if (serverMode == "once")
 			return background ? 0 : lint != null ? fallback() : runOneShotServer(command, sources, arguments, buildRoot,
-				fallback, session, false, profilePort);
+				fallback, session, false, profilePort, outputKey);
 		// On Windows the interpreted CLI (scripts/haxeon.cmd) starts a worker but never connects to it, so only the
 		// compiled CLI uses one there.
 		if (serverMode == "0"
@@ -184,6 +194,8 @@ class CompilerClient {
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
 			return fallback();
 		var retried = false;
+		// Ends the compile's reservation (`admit`), made once for both tries.
+		var releaseMemory:Null<Void->Void> = null;
 		while (true) {
 			var connection:Null<Connection> = null;
 			var release:Null<Void->Void> = null, releaseStart:Null<Void->Void> = null;
@@ -197,8 +209,7 @@ class CompilerClient {
 				// Only bytecode is shared between projects. A worker's patch baseline belongs to one output.
 				var version = workerVersion(command, compilerSource, home, buildRoot, portText(profilePort), session,
 					prebuilt, prebuilt == null && compilerSource != null ? sources.value() : null),
-					key = version + "-"
-						+ TextDigest.sha256(Json.stringify([projectRoot, buildRoot, output, target])).substr(0, 16);
+					key = version + "-" + outputKey;
 				statePath = Path.join([directory, key + ".json"]);
 				var workerArtifact = Path.join([directory, version + ".hl"]),
 					// Whether the native build's worker can be copied, checked before the lock: it walks the compiler's sources.
@@ -206,14 +217,21 @@ class CompilerClient {
 					prebuiltWorker = prebuilt == null && compilerSource != null && !FileSystem.exists(workerArtifact)
 						? build.CompilerSources.prebuiltWorker(home, compilerSource,
 						session == null ? null : session.digests) : null;
+				// The live worker a watch already compiles with refuses to retire (CompilerServer), so reaching it needs only its
+				// own start lock (disabled on retry so a worker that exited goes through normal startup), and an edit never waits
+				// for memory the worker mostly has.
+				var warm = !retried && session != null && session.liveCompiled
+					&& session.workerPings.exists(statePath);
+				if (releaseMemory == null) {
+					releaseMemory = admit(directory, outputKey, statePath, warm, !background);
+					// A compile ahead of the edits is not worth waiting for.
+					if (releaseMemory == null)
+						return 0;
+				}
 				// Serialize starts of this worker across a fixed pool of 64 lock files (`start-00.lock`..`start-3f.lock`);
 				// builds of other workers do not wait for this worker to compile or boot.
 				releaseStart = lockStart(directory, key);
-				// The live worker a watch already compiles with refuses to retire (CompilerServer), so reaching it needs only its
-				// own start lock (disabled on retry so a worker that exited goes through normal startup).
-				var reached = !retried && session != null && session.liveCompiled
-					&& session.workerPings.exists(statePath)
-					? connect(statePath) : null;
+				var reached = warm ? connect(statePath) : null;
 				if (reached == null) {
 					release = lockSessions(directory);
 					reached = connect(statePath);
@@ -278,6 +296,11 @@ class CompilerClient {
 							if (release != null)
 								release();
 							release = null;
+							if (code == 0)
+								recordPeak(directory, outputKey, statePath);
+							if (releaseMemory != null)
+								releaseMemory();
+							releaseMemory = null;
 							if (!background && statePath != null && sent.indexOf("--no-output") >= 0)
 								linkCheckSession(buildRoot, statePath, sent);
 							// Retiring other workers takes the machine-wide session lock and up to a second per busy worker: with a
@@ -312,6 +335,8 @@ class CompilerClient {
 						continue;
 					}
 				}
+				if (releaseMemory != null)
+					releaseMemory();
 				build.BuildOutput.line((lint != null ? "Compiler session unavailable; linting in a process of its own: "
 					: "Compiler session unavailable; using one-shot compilation: ") + Std.string(error));
 				return fallback();
@@ -327,15 +352,18 @@ class CompilerClient {
 	 */
 	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
 			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession,
-			waitForFlush:Bool = false, ?profilePort:Int):Int {
+			waitForFlush:Bool = false, ?profilePort:Int, ?outputKey:String):Int {
 		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
 			return fallback();
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var connection:Null<Connection> = null;
 		var statePath:Null<String> = null;
+		var releaseMemory:Null<Void->Void> = null;
 		try {
 			var directory = preparedSessionDirectory();
+			if (outputKey != null)
+				releaseMemory = admit(directory, outputKey);
 			var prebuilt = profilePort == null ? build.AotCompiler.programOf(sources) : null;
 			var program:Array<String>;
 			if (prebuilt != null)
@@ -354,8 +382,9 @@ class CompilerClient {
 			}
 			var nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
 				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase();
-			statePath = Path.join([directory, "once-" + nonce + ".json"]);
-			var logPath = Path.join([directory, "once-" + nonce + ".log"]);
+			var name = "once-" + (outputKey == null ? "" : outputKey + "-") + nonce;
+			statePath = Path.join([directory, name + ".json"]);
+			var logPath = Path.join([directory, name + ".log"]);
 			startWorkerProcess(home, program, statePath, logPath);
 			var deadline = Sys.time() + 30;
 			while (connection == null && Sys.time() < deadline) {
@@ -380,6 +409,11 @@ class CompilerClient {
 					case Status(code):
 						socket.close();
 						connection = null;
+						if (outputKey != null && code == 0)
+							recordPeak(directory, outputKey, statePath);
+						if (releaseMemory != null)
+							releaseMemory();
+						releaseMemory = null;
 						if (waitForFlush && statePath != null) {
 							var flushDeadline = Sys.time() + 30;
 							while (FileSystem.exists(statePath) && Sys.time() < flushDeadline)
@@ -393,6 +427,8 @@ class CompilerClient {
 				try
 					connection.socket.close()
 				catch (_:haxe.Exception) {}
+			if (releaseMemory != null)
+				releaseMemory();
 			build.BuildOutput.line("One-shot compiler server unavailable; using direct compilation: "
 				+ Std.string(error));
 			return fallback();
@@ -1086,6 +1122,144 @@ class CompilerClient {
 		return Path.join([cache, "haxeon", "compiler"]);
 	}
 
+	/** The most memory all workers together may hold, when the user sets one below what the machine has free. */
+	static function memoryLimit():Null<Float> {
+		var megabytes = positiveSetting("HAXEON_COMPILER_MEMORY_MB", 0);
+		return megabytes == 0 ? null : megabytes * 1024.0 * 1024.0;
+	}
+
+	/** The digest of the output a worker compiles, from its state file's name: empty when the name has none. */
+	static function outputOf(statePath:String):String {
+		var parts = Path.withoutExtension(Path.withoutDirectory(statePath)).split("-");
+		return parts.length < 2 ? "" : parts[1];
+	}
+
+	/**
+	 * Records what the compile of `outputKey` took, for the next one (`CompilerMemory.expected`). Only one that succeeded says
+	 * that: one that stopped at an error took less.
+	 */
+	static function recordPeak(directory:String, outputKey:String, statePath:Null<String>):Void {
+		var state = !CompilerMemory.measured || statePath == null ? null : readState(statePath),
+			pid = state == null ? null : state.pid;
+		if (pid != null)
+			CompilerMemory.recordPeak(directory, outputKey, pid);
+	}
+
+	/**
+	 * Waits until there is memory for the compile of `outputKey`, whose worker, if one runs, publishes `ownState`, and notes that
+	 * it runs until the result is called. When memory is short, idle workers retire first, the least recently used one before
+	 * the others; then the compile waits for others to end. It never waits when no other compile runs, nor longer than
+	 * `MEMORY_WAIT_SECONDS`, so a wrong estimate delays a build and does not stop it. A `warm` compile starts at once. Null when
+	 * memory is short and the caller does not wait (`waits`).
+	 *
+	 * The caller holds no lock: whoever it waits for may need it.
+	 */
+	static function admit(directory:String, outputKey:String, ?ownState:String, warm:Bool = false,
+			waits:Bool = true):Null<Void->Void> {
+				if (!CompilerMemory.measured)
+					return () -> {};
+				var expected = CompilerMemory.expected(directory, outputKey);
+				if (warm)
+					return CompilerMemory.reserve(directory, outputKey, expected);
+				var deadline = Sys.time() + MEMORY_WAIT_SECONDS,
+					told = false,
+					// The workers asked to retire, with the time by which their memory should be free.
+					asked:Map<String, Float> = [];
+				while (true) {
+					var release = lockSessions(directory);
+					try {
+						var admitted = tryAdmit(directory, outputKey, ownState, expected, asked,
+							Sys.time() >= deadline);
+						release();
+						switch admitted {
+							case Admitted(done):
+								return done;
+							case Short(missing):
+								if (!waits)
+									return null;
+								if (missing > 0 && !told) {
+									told = true;
+									build.BuildOutput
+										.line('Waiting for memory: other compiles are running, and this one needs about '
+										+ '${Math.ceil(missing / 1048576)} MB more than is free');
+								}
+						}
+					} catch (error:haxe.Exception) {
+						release();
+						throw error;
+					}
+					Sys.sleep(MEMORY_POLL_SECONDS);
+				}
+			}
+
+	/** One look at the machine's memory for `admit`, under the session lock, so of two compiles one sees the other's reservation. */
+	static function tryAdmit(directory:String, outputKey:String, ownState:Null<String>, expected:Float,
+			asked:Map<String, Float>, overdue:Bool):Admission {
+		var running = CompilerMemory.running(directory),
+			now = Sys.time(),
+			idle:Array<{path:String, modified:Float, memory:Float}> = [],
+			residentOf:Map<String, Float> = [],
+			own = 0.0,
+			resident = 0.0,
+			leaving = false;
+		for (entry in FileSystem.readDirectory(directory)) {
+			if (!StringTools.endsWith(entry, ".json"))
+				continue;
+			var path = Path.join([directory, entry]), memory = workerMemory(path);
+			if (memory == null || memory == 0)
+				continue;
+			resident += memory;
+			var output = outputOf(path), known = residentOf.get(output);
+			if (path == ownState)
+				own = memory;
+			residentOf.set(output, (known == null ? 0 : known) + memory);
+			var until = asked.get(path);
+			if (until != null)
+				leaving = leaving || now < until;
+			else if (path != ownState && !running.exists(output) && stateFileName().match(entry))
+				try
+					idle.push({path: path, modified: FileSystem.stat(path).mtime.getTime(), memory: memory})
+				catch (_:haxe.Exception) {}
+		}
+		// Another request for this output is being served: this one waits for its worker, which takes nothing more for it.
+		var need = running.exists(outputKey) ? 0 : expected - own,
+			loads = [for (output => peak in running) {
+				var held = residentOf.get(output);
+				{expected: peak, resident: held == null ? 0 : held};
+			}],
+				missing = CompilerMemory.missing(need, CompilerMemory.free(resident, memoryLimit()), loads);
+		if (missing <= 0 || overdue)
+			return Admitted(CompilerMemory.reserve(directory, outputKey, expected));
+		idle.sort((left, right) -> left.modified < right.modified ? -1 : (left.modified > right.modified ? 1 : 0));
+		var freed = 0.0;
+		if (!leaving)
+			for (worker in idle) {
+				if (freed >= missing)
+					break;
+				var answer = requestRetirement(worker.path, MEMORY_ANSWER_SECONDS);
+				asked.set(worker.path, answer == false ? 0 : now + MEMORY_LEAVE_SECONDS);
+				if (answer != false) {
+					freed += worker.memory;
+					leaving = true;
+				}
+			}
+		if (!leaving && loads.length == 0)
+			return Admitted(CompilerMemory.reserve(directory, outputKey, expected));
+		return Short(loads.length == 0 ? 0 : missing - freed);
+	}
+
+	/** The longest a compile waits for others to free memory (`admit`). */
+	static inline final MEMORY_WAIT_SECONDS = 600.0;
+
+	/** The time between two looks at the machine's memory (`admit`). */
+	static inline final MEMORY_POLL_SECONDS = 0.1;
+
+	/** How long `admit` waits for an idle worker's answer, holding the session lock. */
+	static inline final MEMORY_ANSWER_SECONDS = 0.3;
+
+	/** How long a worker asked to retire may take to write its query store and end. */
+	static inline final MEMORY_LEAVE_SECONDS = 5.0;
+
 	static function positiveSetting(name:String, fallback:Int):Int {
 		var value = ProcessRunner.environmentValue(name),
 			parsed = value == null ? null : Std.parseInt(value);
@@ -1137,12 +1311,12 @@ class CompilerClient {
 
 	/**
 	 * Retires workers that can never be reused (another compiler version for this same project), then the
-	 * least recently used workers until at most `HAXEON_COMPILER_WORKERS` stay resident and, where resident
-	 * memory is observable, their total stays within `HAXEON_COMPILER_MEMORY_MB`. The current worker always
-	 * stays and counts against both limits. Live workers retain their normal idle window so an unrelated build cannot
+	 * least recently used workers until at most `HAXEON_COMPILER_WORKERS` stay resident and, where memory is
+	 * measured, enough of the machine's is free (`CompilerMemory.idleExcess`). The current worker always
+	 * stays and counts against both limits, and a worker that is compiling is not asked. Live workers retain their normal idle window so an unrelated build cannot
 	 * interrupt an edit's patch baseline.
 	 *
-	 * A worker busy with another build answers only once it is done, so each request waits up to a second; with many
+	 * A worker busy with an editor's request answers only once it is done, so each request waits up to a second; with many
 	 * resident workers that held a build's result for half a minute. The pass stops asking after `RETIRE_SECONDS`, leaving
 	 * the rest to the next build that starts a worker.
 	 */
@@ -1151,9 +1325,9 @@ class CompilerClient {
 			answerSeconds:Float = 1):Void {
 		var deadline = Sys.time() + retireSeconds;
 		var outputSuffix = currentKey.substr(version.length),
-			resident:Array<{statePath:String, modified:Float, memory:Float}> = [],
+			resident:Array<{statePath:String, modified:Float, memory:Float, busy:Bool}> = [],
 			currentMemory = 0.0;
-		var stateName = stateFileName();
+		var stateName = stateFileName(), compiling = CompilerMemory.running(directory);
 		for (entry in FileSystem.readDirectory(directory)) {
 			if (!stateName.match(entry))
 				continue;
@@ -1170,30 +1344,32 @@ class CompilerClient {
 				currentMemory = memory == null ? 0 : memory;
 				continue;
 			}
-			if (StringTools.endsWith(entry, outputSuffix + ".json") && Sys.time() < deadline
-				&& requestRetirement(statePath, answerSeconds))
+			var busy = compiling.exists(outputOf(statePath));
+			if (!busy && StringTools.endsWith(entry, outputSuffix + ".json") && Sys.time() < deadline
+				&& requestRetirement(statePath, answerSeconds) == true)
 				continue;
 			try
 				resident.push({
 					statePath: statePath,
 					modified: FileSystem.stat(statePath).mtime.getTime(),
-					memory: memory == null ? 0 : memory
+					memory: memory == null ? 0 : memory,
+					busy: busy
 				})
 			catch (_:haxe.Exception) {}
 		}
 		resident.sort((left, right) -> left.modified < right.modified ? -1 : (left.modified > right.modified ? 1 : 0));
 		var limit = positiveSetting("HAXEON_COMPILER_WORKERS", 4),
-			budget = positiveSetting("HAXEON_COMPILER_MEMORY_MB", 4096) * 1024.0 * 1024.0,
 			count = resident.length + 1,
 			total = currentMemory;
 		for (worker in resident)
 			total += worker.memory;
+		var excess = CompilerMemory.idleExcess(total, memoryLimit());
 		for (worker in resident) {
-			if (count <= limit && total <= budget || Sys.time() >= deadline)
+			if (count <= limit && excess <= 0 || Sys.time() >= deadline)
 				break;
-			if (requestRetirement(worker.statePath, answerSeconds)) {
+			if (!worker.busy && requestRetirement(worker.statePath, answerSeconds) == true) {
 				count--;
-				total -= worker.memory;
+				excess -= worker.memory;
 			}
 		}
 		removeStaleFiles(directory);
@@ -1216,37 +1392,12 @@ class CompilerClient {
 			var process = "/proc/" + pid;
 			if (!FileSystem.exists(process))
 				return null;
-			var commandLine = readProcFile(process + "/cmdline");
+			var commandLine = CompilerMemory.readProcFile(process + "/cmdline");
 			if (commandLine.indexOf(Path.withoutDirectory(statePath)) < 0)
 				return null;
-			for (line in readProcFile(process + "/status").split("\n"))
-				if (StringTools.startsWith(line, "VmRSS:")) {
-					var kilobytes = Std.parseFloat(StringTools.trim(line.substr(6)).split(" ")[0]);
-					return Math.isNaN(kilobytes) ? 0 : kilobytes * 1024;
-				}
-			return 0;
+			return CompilerMemory.ofProcess(pid);
 		} catch (_:haxe.Exception) {
 			return 0;
-		}
-	}
-
-	/**
-	 * Reads a procfs file, whose reported size is zero, by streaming it. NUL separators become spaces,
-	 * since HashLink strings end at the first NUL.
-	 */
-	static function readProcFile(path:String):String {
-		var input = File.read(path, true);
-		try {
-			var bytes = input.readAll();
-			for (index in 0...bytes.length)
-				if (bytes.get(index) == 0)
-					bytes.set(index, " ".code);
-			var text = bytes.toString();
-			input.close();
-			return text;
-		} catch (error:haxe.Exception) {
-			input.close();
-			throw error;
 		}
 	}
 
@@ -1260,7 +1411,7 @@ class CompilerClient {
 			programName = ~/^[0-9a-f]{64}\.hl$/,
 			logName = ~/^[0-9a-f]{64}-[0-9a-f]{16}\.log$/,
 			temporaryName =
-				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log))$/,
+				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log)|[0-9a-f]{16}\.peak)$/,
 			liveVersions:Map<String, Bool> = [],
 			cutoff = (Sys.time() - 24 * 60 * 60) * 1000;
 		for (entry in entries) {
@@ -1303,15 +1454,15 @@ class CompilerClient {
 	static inline final RETIRE_SECONDS = 2.0;
 
 	/**
-	 * Asks the worker to retire: true only when it confirmed retirement (`Status(0)`). Live workers refuse (`Status(1)`),
-	 * and a worker busy compiling (batch or live) queues the request until its compile finishes and times out here rather
-	 * than being assumed to retire.
+	 * Asks the worker to retire: true only when it confirmed retirement (`Status(0)`), false when it refused as live workers do
+	 * (`Status(1)`) or cannot be asked. Null when it did not answer in time: it is writing its query store before it ends, or
+	 * is busy and retires once it is done.
 	 */
-	static function requestRetirement(statePath:String, answerSeconds:Float = 1):Bool {
+	static function requestRetirement(statePath:String, answerSeconds:Float = 1):Null<Bool> {
 		var connection = connect(statePath, true);
 		if (connection == null)
 			return false;
-		var retired = false;
+		var retired:Null<Bool> = null;
 		try {
 			CompilerServerProtocol.writeRequest(connection.socket.output, connection.token, Retire);
 			connection.socket.setTimeout(answerSeconds);
