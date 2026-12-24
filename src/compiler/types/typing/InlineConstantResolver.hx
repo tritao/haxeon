@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.semantic.UnitKind;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -45,7 +46,7 @@ class InlineConstantResolver {
 			return null;
 		var key = owner + "." + name,
 			cached = session.constants.inlineConstants.get(key),
-			unit = TypingSession.INLINE_CONSTANT_PREFIX + key;
+			unit = UnitKind.inlineConstant(key);
 		// The constant is typed once, as a shared unit of its own: what typing it produces belongs to its first user.
 		session.useSharedUnit(unit);
 		if (cached != null) {

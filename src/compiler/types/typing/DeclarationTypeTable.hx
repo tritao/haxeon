@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.semantic.UnitKind;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Diagnostic;
@@ -21,7 +22,7 @@ import compiler.types.typing.TypeRepresentation.GenericOwnerRepresentation;
 /** The type an unannotated argument's default value gives it, with `owner` the declaration whose statics it names bare. */
 typedef DefaultValueType = (value:AstExpression, owner:Null<String>) -> Null<CompilerType>;
 
-/** A field's initializer typed in its own unit (`InitializerUnit`), as `DeclarationTypeTable.fieldInitializer` gives it to its slot. */
+/** A field's initializer typed in its own unit (`UnitKind.Initializer`), as `DeclarationTypeTable.fieldInitializer` gives it to its slot. */
 typedef FieldInitializerUnit = {
 	/** The field's type: its annotation, or its initializer's; Dynamic for an unannotated field whose initializer failed. */
 	final type:CompilerType;
@@ -139,7 +140,7 @@ private enum FieldState {
  * TypingSession.bindSemantic.
  *
  * An unannotated declaration's type is its initializer's or body's, typed the first time anything needs it, in its own unit (a
- * field's `InitializerUnit`, a function's own body) with its own type-variable frame, whose settling makes the type final. The
+ * field's `UnitKind.Initializer`, a function's own body) with its own type-variable frame, whose settling makes the type final. The
  * typing is kept: the unit's output is merged at the declaration's own place in declaration order when `ProgramTyper` reaches it
  * (`fieldInitializer`, `functionUnit`), whoever forced it. A declaration whose typing fails, or that is in a cycle of declarations
  * each needing the next one's type, is Dynamic to its readers where unannotated, with one diagnostic.
@@ -325,7 +326,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 		// An inline constant's type is its value's, typed as a shared unit of its own (`InlineConstantResolver`).
 		if (session != null)
 			session.readUnit(field.isInline
-				? TypingSession.INLINE_CONSTANT_PREFIX + key : compiler.semantic.InitializerUnit.of(owner,
+				? UnitKind.inlineConstant(key) : UnitKind.initializer(owner,
 				field.name));
 		return switch fieldState(key) {
 			case Typed(unit): substitute(unit.type, substitutions);

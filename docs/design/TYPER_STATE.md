@@ -166,7 +166,7 @@ specialization's name: the generic class's shape and members, each instance meth
 field's initializer, and the unit of each specialized method and initializer. The kept value is the engine's: a kind,
 `SessionState.ownerSpecializations`, holds the class and its output by symbol, rolled back with the build. `retainedFromPrevious`
 keeps one when the kind holds the previous program's class, it has a record and the build's invalidation does not name it
-(`RetainedFromPrevious.specializations`); `SemanticAssembly.unitExists` knows a specialization (`GeneratedNames.isOwnerSpecialization`),
+(`RetainedFromPrevious.specializations`); `UnitKind.exists` knows a specialization (`UnitKind.OwnerSpecialization`),
 so a changed one is invalidated rather than losing its record. Keeping it (`TypingSession.keepOwnerSpecialization`) merges its
 output again: it asks again for its helpers, owners and enums, brings back its lambdas and structures and its owners' aliases,
 and the same class and method objects go back into the program, so IR generation skips them. A specialization whose typing made

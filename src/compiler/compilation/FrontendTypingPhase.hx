@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.semantic.UnitKind;
 import compiler.compilation.FrontendCompilation.FrontendBuild;
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
 import compiler.compilation.RetentionDemand.RetentionGroup;
@@ -226,7 +227,7 @@ class FrontendTypingPhase {
 					lazySlots = assembled.lazySlots;
 			}
 			// After a declaration changed, the session's typed declarations still hold for every module whose source is as it was
-			// and none of whose types read, as a declaration, a fact that changed (`DeclarationUnit`): the others are typed again,
+			// and none of whose types read, as a declaration, a fact that changed (`UnitKind.Declaration`): the others are typed again,
 			// and so are the natives and each declaration's checks, which are the whole program's.
 			var sessionTyped = context.state.typedDeclarations, setupAgain = false;
 			if (keptTyped == null && context.session != null && !context.tolerateUnresolved && !lazyRestart
@@ -671,7 +672,7 @@ class FrontendTypingPhase {
 			var again = declarationsTypedAgain(build);
 			kept = (name, path) -> !again.exists(path)
 				&& facts.unitRecord(facts.id(compiler.semantic.DeclarationFacts.FactAspect.Unit,
-				compiler.semantic.DeclarationUnit.of(name))) != null;
+				UnitKind.declaration(name))) != null;
 		}
 		return {reads: reads, kept: kept, verify: context.options.checkReuse};
 	}
@@ -1140,7 +1141,7 @@ class FrontendTypingPhase {
 				if (selected.exists(fn))
 					drop = true;
 				else {
-					var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
+					var initOwner = UnitKind.initializedClass(fn);
 					if (initOwner != null) {
 						var classDecl = semantic.declarations.classes.header(initOwner),
 							ownerSym = SymbolTable.known(initOwner);
@@ -1176,7 +1177,7 @@ class FrontendTypingPhase {
 		var moduleFunctions:Null<SymbolMap<Bool>> = null;
 		for (fn in functions)
 			if (fn != null && !selected.exists(fn)) {
-				var initOwner = compiler.semantic.InitializerUnit.ownerClass(fn);
+				var initOwner = UnitKind.initializedClass(fn);
 				if (initOwner != null) {
 					var constructor = initOwner + ".new";
 					if (semantic.methodInfo.exists(constructor))
@@ -1425,9 +1426,9 @@ class FrontendTypingPhase {
 		var subject = build.subjectModule(origin);
 		if (subject != null)
 			return subject;
-		var initializer = FrontendCompilation.initializerModule(origin, owners);
-		if (initializer != null)
-			return initializer;
+		var held = UnitKind.module(origin, owners);
+		if (held != null)
+			return held;
 		var parent = typedByName.get(origin);
 		return parent == null ? null : recoveredFunctionModule(build, parent, owners, typedByName, depth + 1);
 	}
@@ -2019,7 +2020,7 @@ class FrontendTypingPhase {
 						mod = rec.module;
 				}
 				if (mod == null)
-					mod = FrontendCompilation.initializerModule(name, owners);
+					mod = UnitKind.module(name, owners);
 				if (mod == null)
 					return false;
 				excluded.set(SymbolTable.intern(mod), true);
@@ -2530,7 +2531,7 @@ class FrontendTypingPhase {
 			facts:compiler.semantic.DeclarationFacts):Map<String, Bool> {
 		var modules:Map<String, Bool> = [];
 		for (name in selected.keys()) {
-			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
+			var module = UnitKind.module(name, owners);
 			if (module == null) {
 				var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
 				if (record != null)

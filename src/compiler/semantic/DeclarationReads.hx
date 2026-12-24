@@ -34,7 +34,7 @@ class DeclarationReads {
 	public final programUnits:Map<String, Bool> = [];
 
 	/**
-	 * The file that declares the type of each declaration unit typed in this session (`DeclarationUnit`), by unit: its record is
+	 * The file that declares the type of each declaration unit typed in this session (`UnitKind.Declaration`), by unit: its record is
 	 * kept with that file's module (`publishUnitReads`).
 	 */
 	public final declaredIn:Map<String, String> = [];
@@ -335,7 +335,7 @@ class DeclarationReads {
 	}
 
 	/**
-	 * Starts recording, as its declaration unit (`DeclarationUnit`), what the declaration of the class, enum or interface `name`
+	 * Starts recording, as its declaration unit (`UnitKind.Declaration`), what the declaration of the class, enum or interface `name`
 	 * reads, which the file `path` declares: its shape and members and the signatures of `methods`, which it is made from, then
 	 * what its checks and its typing look up until the matching `end`. A recorder that keeps no reads starts none.
 	 */
@@ -343,7 +343,7 @@ class DeclarationReads {
 			typed:Bool = false):Bool {
 		if (unitsOnly)
 			return false;
-		var unit = DeclarationUnit.of(name);
+		var unit = UnitKind.declaration(name);
 		declaredIn.set(unit, path);
 		if (typed)
 			typedDeclarations.set(unit, true);

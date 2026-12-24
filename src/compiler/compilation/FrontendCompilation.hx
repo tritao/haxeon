@@ -1057,12 +1057,6 @@ class FrontendCompilation {
 		return found;
 	}
 
-	/** Field initializers are pseudo-bodies owned by the declaring class module. */
-	public static function initializerModule(name:String, owners:Map<String, String>):Null<String> {
-		var className = compiler.semantic.InitializerUnit.ownerClass(name);
-		return className == null ? null : owners.get(className + ".new");
-	}
-
 	static function stage(name:String, ms:Float, allocation:PhaseAllocation):{
 		name:String,
 		ms:Float,

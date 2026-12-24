@@ -109,8 +109,6 @@ The design and the order are in
 [docs/design/COMPILER_FOUNDATIONS.md](docs/design/COMPILER_FOUNDATIONS.md). Next
 steps, in order:
 
-- [ ] **Unit kinds in one table (gap 4).** Move the front end's tests by name (16
-  files) behind it, then test every unit kind against every edit.
 - [ ] **Count what each stage visits (gap 1).** Rank the stages for a body, line,
   call, member and signature edit, and find what raised
   `generated_body_edit_per_unit_instructions` by 3.5%.

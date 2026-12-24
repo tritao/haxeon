@@ -4,7 +4,6 @@ import portable.Collector;
 import compiler.core.DiagnosticCode;
 import compiler.core.InternalError;
 import compiler.core.Maps;
-import compiler.core.QualifiedName;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.syntax.Ast;
@@ -133,7 +132,7 @@ typedef SemanticAssemblyResult = {
 	final invalidated:Map<String, Bool>;
 
 	/**
-	 * The modules a class of which is to be typed again as a declaration (`DeclarationUnit`): its declaration read a fact that
+	 * The modules a class of which is to be typed again as a declaration (`UnitKind.Declaration`): its declaration read a fact that
 	 * changed since it was typed. Null when the build did not check its units against what changed (a first build).
 	 */
 	final ?invalidDeclarations:Null<Map<String, Bool>>;
@@ -1379,7 +1378,7 @@ class SemanticAssembly {
 					return;
 				var unit = facts.name(id);
 				// A class's declaration is no body: it is typed again with its module's declarations (`invalidDeclarations`).
-				var declared = DeclarationUnit.declared(unit);
+				var declared = UnitKind.declaredClass(unit);
 				if (declared != null) {
 					if (facts.firstChanged(record, null) >= 0) {
 						changedUnits.push(id);
@@ -1390,8 +1389,8 @@ class SemanticAssembly {
 				// A function, or a field's initializer, kept while only the implementations of specializations it goes through changed.
 				var caller = state.revision == state.lastGoodRevision
 					&& !state.packageCode
-					&& (owners.exists(unit) ? state.units.hasTyped(unit) : InitializerUnit.ownerClass(unit) != null
-					&& unitExists(unit, owners, state));
+					&& (owners.exists(unit) ? state.units.hasTyped(unit) : UnitKind.initializedClass(unit) != null
+					&& UnitKind.exists(unit, owners, state));
 				changes.truncate(0);
 				var changed = facts.firstChanged(record, caller ? changes : null);
 				if (changed < 0)
@@ -1404,7 +1403,7 @@ class SemanticAssembly {
 						facts.confirmUnit(id, record);
 						return;
 					}
-				} else if (!unitExists(unit, owners, state) && !defaultUnits.exists(unit)) {
+				} else if (!UnitKind.exists(unit, owners, state) && !defaultUnits.exists(unit)) {
 					facts.removeUnit(id);
 					return;
 				}
@@ -2189,7 +2188,7 @@ class SemanticAssembly {
 				var initializer = ModuleCanonicalizer.canonicalOptionalExpression(field.initializer, name,
 					locals, classAliases);
 				if (initializer != null)
-					LambdaCollector.collectExpression(initializer, InitializerUnit.of(className, field.name), name,
+					LambdaCollector.collectExpression(initializer, UnitKind.initializer(className, field.name), name,
 						localGenerated);
 				canonicalFields.push({
 					name: field.name,
@@ -2508,7 +2507,7 @@ class SemanticAssembly {
 
 	/**
 	 * The modules of `modules` a unit of which, one of `candidates` (all when null), read a fact that changed since it was typed, and
-	 * those of them where that unit is a declaration (`DeclarationUnit`) or a field's initializer, which a restart types with it.
+	 * those of them where that unit is a declaration (`UnitKind.Declaration`) or a field's initializer, which a restart types with it.
 	 */
 	static function changedReaders(facts:DeclarationFacts, candidates:Null<Array<Int>>,
 			modules:Map<String, ModuleState>):{
@@ -2522,7 +2521,7 @@ class SemanticAssembly {
 				continue;
 			readers.set(record.module, true);
 			var unit = facts.name(id);
-			if (DeclarationUnit.declared(unit) != null || InitializerUnit.ownerClass(unit) != null)
+			if (UnitKind.declaredClass(unit) != null || UnitKind.initializedClass(unit) != null)
 				declarations.set(record.module, true);
 		}
 		return {modules: readers, declarations: declarations};
@@ -2572,19 +2571,6 @@ class SemanticAssembly {
 	static function hasUnitRecord(facts:DeclarationFacts, unit:String, module:String):Bool {
 		var record = facts.unitRecord(facts.existing(FactAspect.Unit, unit));
 		return record != null && record.module == module;
-	}
-
-	/** Whether the program still has unit `unit`, whose reads `state` holds: a function, a field initializer or an inline constant. */
-	static function unitExists(unit:String, owners:Map<String, String>, state:ModuleState):Bool {
-		// A generic owner's specialization stays while the program asks for it; its record goes with its methods.
-		if (owners.exists(unit) || state.units.hasTyped(unit) || GeneratedNames.isOwnerSpecialization(unit))
-			return true;
-		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX))
-			return owners.exists(QualifiedName.parentOrEmpty(unit.substr(compiler.types.typing.TypingSession
-				.INLINE_CONSTANT_PREFIX.length))
-				+ ".new");
-		var owner = InitializerUnit.ownerClass(unit);
-		return owner != null && owners.exists(owner + ".new");
 	}
 
 	/** Why unit `unit` is typed again, for the invalidation report, when it read fact `aspect` of `name`, which changed. */

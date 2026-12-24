@@ -166,9 +166,12 @@ lost function and marked the whole program again. No rule was wrong; one list wa
 
 **Steps:**
 
-1. The table of unit kinds, with the front end's name tests moved behind it.
-2. A test for every pair of unit kind and edit (moved, changed, added, removed, last user gone): the result equals a fresh
-   build's, and only the expected work is done.
+1. Done: the table of unit kinds is `compiler.semantic.UnitKind`, which names the `switch` that answers each question.
+   `GeneratedNames` still tells generic code from other code, which is not a question about a unit's kind.
+2. Done: `UnitKindEditsMain` pairs every kind with every edit (moved, changed, added, removed, last user gone): the result equals
+   a fresh build's, and only the expected work is done. It found that a line above a specialized generic class marked the program
+   again, as one above an inline constant had. It also shows what is left for gap 1: code that names a new function, or stops
+   naming one, still walks the demand and marks the units whole.
 3. List the mechanisms that keep a result, from QUERY_ENGINE.md's inventory, and put each in one of the three ways, or name it an
    exception. Move the rest, one at a time.
 4. Fold `ModuleFunctionEdges.stillCalled` and the retention rules before typing into the units' mark, so one answer decides what
@@ -176,7 +179,7 @@ lost function and marked the whole program again. No rule was wrong; one list wa
 
 ## Order
 
-1. **The unit kinds (4, steps 1 and 2).** Small, and it removes the class of bug the next steps would meet.
+1. **The unit kinds (4, steps 1 and 2).** Done.
 2. **Visit counts (1, step 1) and the member edit's list (2, step 1).** They say which conversion pays; no design rests on a guess.
 3. **The change through the pipeline (1, steps 2 to 6).** Every edit gains.
 4. **Finer facts past the front end (2, steps 2 to 5).** They need gap 1's change to carry entries, or the next stage compares

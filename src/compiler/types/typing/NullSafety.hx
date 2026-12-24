@@ -7,6 +7,7 @@ import compiler.core.DiagnosticCode;
 import compiler.core.Source.SourceSpan;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.SemanticSignature;
+import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstMetadata;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Monomorphs;
@@ -112,7 +113,7 @@ class NullSafety {
 			|| !StringTools.startsWith(source, owner))
 			return;
 		var member = source.substr(owner.length + 1);
-		var field = compiler.semantic.InitializerUnit.field(source);
+		var field = UnitKind.initializedField(source);
 		if (field != null)
 			member = field.substr(field.lastIndexOf(".") + 1);
 		if (member.indexOf(".") >= 0 || member.indexOf("$") >= 0)

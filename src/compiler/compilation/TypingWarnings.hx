@@ -4,6 +4,7 @@ import compiler.core.Diagnostic;
 import compiler.core.Maps;
 import compiler.modules.ModuleState;
 import compiler.semantic.ModuleCanonicalizer;
+import compiler.semantic.UnitKind;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
 import haxe.ds.ReadOnlyArray;
@@ -106,7 +107,7 @@ class TypingWarnings {
 						if (state == null || Maps.isEmpty(state.typingWarnings))
 							continue;
 					}
-					record(module, compiler.semantic.InitializerUnit.of(classDecl.name, field.name), field.warnings);
+					record(module, UnitKind.initializer(classDecl.name, field.name), field.warnings);
 				}
 		for (name in names) {
 			var state = context.state.modules.get(name);
@@ -211,7 +212,7 @@ class TypingWarnings {
 
 	/** The declaration a key names: the function itself, or the class of a field initializer. */
 	static function declarationOf(key:String):String {
-		var owner = compiler.semantic.InitializerUnit.ownerClass(key);
+		var owner = UnitKind.initializedClass(key);
 		return owner == null ? key : owner;
 	}
 

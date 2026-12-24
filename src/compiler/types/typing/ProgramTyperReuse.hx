@@ -2,7 +2,7 @@ package compiler.types.typing;
 
 import compiler.core.InternalError;
 import compiler.core.Source.SourceSpan;
-import compiler.semantic.InitializerUnit;
+import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstField;
@@ -520,7 +520,7 @@ class ProgramTyperReuse {
 			for (field in classDecl.fields) {
 				if (field.type != null || field.isInline || field.initializer == null)
 					continue;
-				if (selected.exists(InitializerUnit.of(classDecl.name, field.name)))
+				if (selected.exists(UnitKind.initializer(classDecl.name, field.name)))
 					continue;
 				for (candidate in prevClass.fields)
 					if (candidate.name == field.name) {
@@ -542,7 +542,7 @@ class ProgramTyperReuse {
 			type:CompilerType, selected:Null<Map<String, Bool>>):Null<TypedField> {
 		if (previousClass == null || field.type == null || selected == null)
 			return null;
-		if (selected.exists(InitializerUnit.of(className, field.name)))
+		if (selected.exists(UnitKind.initializer(className, field.name)))
 			return null;
 		for (candidate in previousClass.fields)
 			if (candidate.name == field.name)

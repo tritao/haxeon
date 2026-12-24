@@ -1,5 +1,6 @@
 package compiler.types.typing;
 
+import compiler.semantic.UnitKind;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.semantic.LambdaName;
 import compiler.syntax.Ast.AstArgument;
@@ -542,56 +543,60 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		if (recorder == null)
 			return false;
 		recorder.begin(unit, checkOnly);
-		var field = compiler.semantic.InitializerUnit.field(unit);
-		if (field != null)
-			recorder.read(FactAspect.Initializer, field);
-		else if (StringTools.startsWith(unit, INLINE_CONSTANT_PREFIX))
-			recorder.read(FactAspect.Initializer, unit.substr(INLINE_CONSTANT_PREFIX.length));
-		else {
-			var origin = compiler.semantic.GeneratedNames.specializedFunction(unit);
-			recorder.read(FactAspect.Signature, origin);
-			recorder.read(FactAspect.Body, origin);
-			// A class in a signature contributes its shape and generic representation. Its fields and
-			// methods are read where they are used. Keep the full read for other kinds and unloaded declarations.
-			if (!recorder.unitsOnly) {
-				var parentReads = env.declarations.reads,
-					sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
-					sigId = sourceFacts.existing(FactAspect.Signature, origin),
-					named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
-				if (named != null)
-					for (kind in named) {
-						var name = sourceFacts.name(kind),
-							decl = classDecls == null ? null : classDecls.loadedEntries().get(name);
-						if (decl == null || sourceFacts.aspect(kind) != FactAspect.TypeKind)
-							recorder.read(FactAspect.Members, name);
-						else {
-							recorder.read(FactAspect.Shape, name);
-							if (decl.typeParameters.length > 0)
-								recorder.read(FactAspect.GenericMembers, name);
-						}
-					}
-			}
-			// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
-			if (StringTools.endsWith(origin, CONSTRUCTOR_SUFFIX)) {
-				var owner = origin.substr(0, origin.length - CONSTRUCTOR_SUFFIX.length),
-					declaration = classDecls == null ? null : classDecls.entry(owner);
-				if (declaration != null) {
-					recorder.read(FactAspect.Members, owner);
-					for (method in declaration.methods)
-						if (!method.isStatic && method.isDynamic == true)
-							recorder.readMember(FactAspect.Signature, owner, method.name);
-					for (field in declaration.fields)
-						if (!field.isStatic && field.initializer != null) {
-							recorder.readMember(FactAspect.Initializer, owner, field.name);
-							recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(owner, field.name));
-						}
-				}
-			}
+		switch UnitKind.of(unit) {
+			case Initializer:
+				recorder.read(FactAspect.Initializer, UnitKind.initializedField(unit) ?? unit);
+			case InlineConstant:
+				recorder.read(FactAspect.Initializer, UnitKind.constantField(unit) ?? unit);
+			case Function, Constructor, Specialization, OwnerSpecialization, OwnerMember, SharedHelper, Made,
+				Declaration:
+				readFunction(recorder, unit);
 		}
 		return true;
 	}
 
-	static inline final CONSTRUCTOR_SUFFIX = ".new";
+	/** Records that `unit` reads the signature and body it is made from, what the signature names and, for a constructor, its fields. */
+	function readFunction(recorder:compiler.semantic.DeclarationReads, unit:String):Void {
+		var origin = compiler.semantic.GeneratedNames.specializedFunction(unit);
+		recorder.read(FactAspect.Signature, origin);
+		recorder.read(FactAspect.Body, origin);
+		// A class in a signature contributes its shape and generic representation. Its fields and
+		// methods are read where they are used. Keep the full read for other kinds and unloaded declarations.
+		if (!recorder.unitsOnly) {
+			var parentReads = env.declarations.reads,
+				sourceFacts = parentReads != null ? parentReads.facts : recorder.facts,
+				sigId = sourceFacts.existing(FactAspect.Signature, origin),
+				named = sigId < 0 ? null : sourceFacts.dependenciesOf(sigId);
+			if (named != null)
+				for (kind in named) {
+					var name = sourceFacts.name(kind),
+						decl = classDecls == null ? null : classDecls.loadedEntries().get(name);
+					if (decl == null || sourceFacts.aspect(kind) != FactAspect.TypeKind)
+						recorder.read(FactAspect.Members, name);
+					else {
+						recorder.read(FactAspect.Shape, name);
+						if (decl.typeParameters.length > 0)
+							recorder.read(FactAspect.GenericMembers, name);
+					}
+				}
+		}
+		// A constructor starts with its class's instance field initializers, each typed as a unit of its own.
+		var owner = UnitKind.constructedClass(origin);
+		if (owner != null) {
+			var declaration = classDecls == null ? null : classDecls.entry(owner);
+			if (declaration != null) {
+				recorder.read(FactAspect.Members, owner);
+				for (method in declaration.methods)
+					if (!method.isStatic && method.isDynamic == true)
+						recorder.readMember(FactAspect.Signature, owner, method.name);
+				for (field in declaration.fields)
+					if (!field.isStatic && field.initializer != null) {
+						recorder.readMember(FactAspect.Initializer, owner, field.name);
+						recorder.read(FactAspect.Unit, UnitKind.initializer(owner, field.name));
+					}
+			}
+		}
+	}
 
 	/** The body depths at which a shared unit records its reads: the body it enters there is the shared unit's, not a unit of its own. */
 	final sharedReadDepths:Array<Int> = [];
@@ -621,9 +626,6 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			if (recorder != null)
 				recorder.end();
 		}
-
-	/** The name prefix of an inline constant's shared unit (`InlineConstantResolver`). */
-	public static inline final INLINE_CONSTANT_PREFIX = "$inline:";
 
 	/**
 	 * Types the shared unit `name` with `type`, into an output of its own when a unit is being typed. Call `useSharedUnit` first:
@@ -769,7 +771,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 				recorder.read(FactAspect.Unit, method.name);
 			for (field in typed.fields)
 				if (field.initializer != null)
-					recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(name, field.name));
+					recorder.read(FactAspect.Unit, UnitKind.initializer(name, field.name));
 			recorder.end();
 		}
 		endUnit(unit);
@@ -788,7 +790,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 
 	/**
 	 * Types the declaration of the class, enum or interface `name`, which the file `path` declares, with `type` while recording what it reads as the type's
-	 * declaration unit (`DeclarationUnit`): its shape and members and the signatures of `methods`, which it is made from, and
+	 * declaration unit (`UnitKind.Declaration`): its shape and members and the signatures of `methods`, which it is made from, and
 	 * what `type` looks up. Its output stays the caller's.
 	 */
 	public function typeDeclaration<T>(name:String, path:String, methods:Array<compiler.syntax.Ast.AstFunction>,
@@ -868,7 +870,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 					recorder.read(FactAspect.Unit, method.name);
 			for (field in result.typed.fields)
 				if (field.initializer != null)
-					recorder.read(FactAspect.Unit, compiler.semantic.InitializerUnit.of(name, field.name));
+					recorder.read(FactAspect.Unit, UnitKind.initializer(name, field.name));
 			recorder.end();
 		}
 		return result;

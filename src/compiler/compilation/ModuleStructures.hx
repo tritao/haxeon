@@ -2,8 +2,8 @@ package compiler.compilation;
 
 import compiler.modules.ModuleState;
 import compiler.semantic.CanonicalModule;
-import compiler.semantic.InitializerUnit;
 import compiler.semantic.ModuleCanonicalizer;
+import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstClass;
 import compiler.types.TypedAst.TypedAnonymous;
 
@@ -110,7 +110,7 @@ class ModuleStructures {
 			?classes:Array<AstClass>):Bool {
 		if (owners.exists(unit))
 			return true;
-		var owner = InitializerUnit.ownerClass(unit), field = InitializerUnit.field(unit);
+		var owner = UnitKind.initializedClass(unit), field = UnitKind.initializedField(unit);
 		if (owner == null || field == null)
 			return false;
 		var name = field.substr(field.lastIndexOf(".") + 1);

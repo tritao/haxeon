@@ -16,7 +16,7 @@ import compiler.core.Source.SourceSpan;
 import compiler.ffi.hxi.HxiAbi.HxiTypeLayout;
 import compiler.ffi.NativeLayout;
 import compiler.semantic.DeclarationLifecycle.DeclarationStage;
-import compiler.semantic.InitializerUnit;
+import compiler.semantic.UnitKind;
 import compiler.semantic.InterfaceFieldAccessors;
 import compiler.semantic.SemanticProgram;
 import compiler.syntax.Ast.AstClass;
@@ -1867,13 +1867,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// A specialization for a constrained parameter is typed for its arguments, as its methods are (ADR 0032).
 			if (!field.isStatic
 				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0) {
-				var typed = elaboratedInitializer(declaration, declared, InitializerUnit.of(request.name, field.name),
+				var typed = elaboratedInitializer(declaration, declared, UnitKind.initializer(request.name, field.name),
 					substitutions, session.declarations.types.fieldType(declaration.name, declared,
 					BodyTyper.declarationTypeSubstitutions(declaration.name, declaration.typeParameters)), _ -> {});
 				initializer = typed.initializer;
 				warnings = typed.warnings;
 			} else {
-				var initializerContext = bodyTyper.enterBody(InitializerUnit.of(request.name, field.name),
+				var initializerContext = bodyTyper.enterBody(UnitKind.initializer(request.name, field.name),
 					substitutions,
 					declaration.name),
 					scope = new Scope();
@@ -2926,7 +2926,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	/**
 	 * The declared classes with their fields and initializers typed and their method bodies deferred, in declaration order.
-	 * Each field initializer is a unit (`InitializerUnit`), and so is the rest of each class; their outputs are merged into the
+	 * Each field initializer is a unit (`UnitKind.Initializer`), and so is the rest of each class; their outputs are merged into the
 	 * program's once all are typed, each class's initializers first.
 	 */
 	function typeDeclaredClasses(declarations:Array<AstClass>, selected:Null<Map<String, Bool>>):Array<TypedClass> {
@@ -2967,14 +2967,14 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			} {
 		var substitutions = session.representation.erasedNominalSubstitutions(classDecl.name);
 		if (!field.isStatic && classDecl.typeParameters.length > 0) {
-			var typed = elaboratedInitializer(classDecl, field, InitializerUnit.of(classDecl.name, field.name),
+			var typed = elaboratedInitializer(classDecl, field, UnitKind.initializer(classDecl.name, field.name),
 				substitutions, type == null ? null : session.declarations.types.fieldType(classDecl.name, field,
 				BodyTyper.declarationTypeSubstitutions(classDecl.name, classDecl.typeParameters)), provisional);
 			// An annotated field's type is the one the class gives it; an unannotated one's is its initializer's, in the
 			// class's own parameters, as Haxe types it.
 			return {initializer: typed.initializer, warnings: typed.warnings, type: type == null ? typed.type : type};
 		}
-		var context = bodyTyper.enterBody(InitializerUnit.of(classDecl.name, field.name), substitutions,
+		var context = bodyTyper.enterBody(UnitKind.initializer(classDecl.name, field.name), substitutions,
 			classDecl.name),
 			scope = new Scope();
 		context.memberInitializer = !field.isStatic;

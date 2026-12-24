@@ -100,7 +100,7 @@ class DeclarationId {
 
 /**
  * How a program's classes, enums and interfaces are checked when what each check reads is recorded: under the declaration's
- * unit (`DeclarationUnit`) in `reads`. `kept(name, path)` says that the declaration `name`, declared in the file `path`, has
+ * unit (`UnitKind.Declaration`) in `reads`. `kept(name, path)` says that the declaration `name`, declared in the file `path`, has
  * a record of its checks that still holds, so they are not made again; with `verify` they are made all the same, to find a
  * record that held without reason.
  */
@@ -486,7 +486,7 @@ class DeclarationIndex {
 	public var tolerated(default, null):Null<Array<Diagnostic>>;
 
 	/**
-		For each of `tolerated`, the unit whose body it was found in (`BodyTyper.typeFunction` or `InitializerUnit`, which is
+		For each of `tolerated`, the unit whose body it was found in (`BodyTyper.typeFunction` or `UnitKind.Initializer`, which is
 		how a later analysis selects the bodies it types again), or null for one in a declaration.
 	**/
 	public var toleratedIn(default, null):Null<Array<Null<String>>>;

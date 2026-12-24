@@ -1425,7 +1425,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function typeFieldInitializer(field:compiler.syntax.Ast.AstField, scope:Scope, type:CompilerType,
 			label:String):TypedBody {
-		// What it tolerates belongs to this initializer unit (`InitializerUnit`), not the body that read the field first.
+		// What it tolerates belongs to this initializer unit (`UnitKind.Initializer`), not the body that read the field first.
 		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
 		declarations.typingFunction = session.currentContext.functionName;
 		try {

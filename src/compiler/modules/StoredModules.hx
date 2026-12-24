@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.semantic.UnitKind;
 import compiler.compilation.ModuleStructures;
 import compiler.compilation.SessionState;
 import compiler.core.Diagnostic;
@@ -832,7 +833,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	static function independentHelper(fn:TypedFunction):Bool
 		return fn.span.generatedReason != null && compiler.types.typing.HelperRequests.originSubject(fn.origin) == ""
-			&& compiler.compilation.ModuleFunctionEdges.sharedName(fn.name);
+			&& UnitKind.sharedHelper(fn.name);
 
 	static function readUnits(input:QueryStoreReader, reader:ModuleRecordReader, units:Array<RestoredUnit>,
 			generatedOnly:Bool):Void {

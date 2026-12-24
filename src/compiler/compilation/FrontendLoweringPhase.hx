@@ -13,6 +13,7 @@ import compiler.ir.gen.IrGenerator;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
 import compiler.semantic.SemanticSignature;
+import compiler.semantic.UnitKind;
 import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedProgram;
@@ -822,11 +823,7 @@ class FrontendLoweringPhase {
 		var typed = typedByName.get(unit);
 		if (typed != null)
 			return resolveFunctionModule(build, typed, owners, typedByName, null);
-		if (StringTools.startsWith(unit, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX)) {
-			var field = unit.substr(compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX.length);
-			return owners.get(QualifiedName.parentOrEmpty(field) + ".new");
-		}
-		return FrontendCompilation.initializerModule(unit, owners);
+		return UnitKind.module(unit, owners);
 	}
 
 	/**
@@ -915,8 +912,8 @@ class FrontendLoweringPhase {
 			if (classDecl.name == owner)
 				for (field in classDecl.fields)
 					if (field.name == name)
-						return field.isInline ? compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX + declaration
-							: compiler.semantic.InitializerUnit.of(owner, name);
+						return field.isInline ? UnitKind.inlineConstant(declaration)
+							: UnitKind.initializer(owner, name);
 		return declaration;
 	}
 
@@ -1068,7 +1065,7 @@ class FrontendLoweringPhase {
 		if (originOwner != null)
 			module = originOwner;
 		else {
-			var initOwner = FrontendCompilation.initializerModule(origin, owners),
+			var initOwner = UnitKind.module(origin, owners),
 				originFn = initOwner == null ? typedByName.get(origin) : null;
 			// A helper kept as it is can have been made for a method of a class no source declares that the build carries without
 			// typing it (an enum's interface adapter): its module is that method's.

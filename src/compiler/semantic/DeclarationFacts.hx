@@ -877,7 +877,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				|| !record.reads.contains(signature))
 				return false;
 			pending.push(request);
-		} else if (lost != null || DeclarationUnit.declared(name) != null)
+		} else if (lost != null || UnitKind.declaredClass(name) != null)
 			// A declaration is typed again with its module's; a lost unit that is no specialization has nothing to make it again.
 			return false;
 		for (read in record.reads)

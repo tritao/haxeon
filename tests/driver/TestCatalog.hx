@@ -86,6 +86,7 @@ class TestCatalog {
 		"SectionSpanTextsMain",
 		"SourceAnchorReuseMain",
 		"WarmEditCatalogueMain",
+		"UnitKindEditsMain",
 		"TyperStateMain",
 		"WarmStageFactsMain",
 		"IrPackedBodyMain",

@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.semantic.UnitKind;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.ir.IrFunction;
@@ -53,42 +54,6 @@ typedef ModuleHelperCalls = {
  */
 @:allow(compiler.compilation.UnitIrFacts)
 class ModuleFunctionEdges {
-	/**
-	 * The names shared helpers are made under, one per generator. A call is recorded by its callee's name, as the callee may be in
-	 * a module not read yet; `check` holds every shared helper to one of these.
-	 */
-	static final sharedPrefixes = [
-		compiler.types.typing.generators.ValueEqualityGenerator.PREFIX,
-		compiler.types.typing.enums.EnumEqualityGenerator.EQUALS_PREFIX,
-		compiler.types.typing.enums.EnumEqualityGenerator.REFLECTIVE_PREFIX,
-		compiler.types.typing.enums.EnumEqualityGenerator.PARAMETERS_PREFIX,
-		compiler.types.typing.enums.EnumEqualityGenerator.CREATE_PREFIX,
-		compiler.types.typing.TypeReflection.CREATE_PREFIX,
-		compiler.types.typing.TypeReflection.CREATE_EMPTY_PREFIX,
-		compiler.types.typing.enums.EnumTextGenerator.PREFIX,
-		compiler.types.typing.generators.HashGenerator.HASH_PREFIX,
-		compiler.types.typing.generators.CompareGenerator.COMPARE_PREFIX,
-		compiler.types.typing.enums.EnumConformanceMethods.PREFIX,
-		compiler.types.typing.generators.FlagsGenerator.PREFIX,
-		compiler.types.typing.enums.RawEnumGenerator.PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.WIRE_PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.JSON_PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.PLAIN_JSON_PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.TOML_PREFIX,
-		compiler.types.typing.generators.WireCodecGenerator.SCHEMA_PREFIX,
-		compiler.types.typing.generators.TypeInfoGenerator.PREFIX,
-		compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX
-	];
-
-	public static function sharedName(name:String):Bool {
-		if (StringTools.fastCodeAt(name, 0) != "$".code)
-			return false;
-		for (prefix in sharedPrefixes)
-			if (StringTools.startsWith(name, prefix))
-				return true;
-		return compiler.types.typing.enums.EnumInterfaceAdapter.constructor(name);
-	}
-
 	/** Whether `fn` is a shared provider helper (`Provides.ProviderOperations.sharedAcrossModules`). */
 	public static function shared(fn:TypedFunction):Bool
 		return switch fn.role {
@@ -233,7 +198,7 @@ class ModuleFunctionEdges {
 			for (fact in record.reads)
 				if (facts.aspect(fact) == compiler.semantic.DeclarationFacts.FactAspect.Unit) {
 					var helper = facts.name(fact);
-					if (sharedName(helper) && (uses == null || uses.indexOf(helper) < 0)) {
+					if (UnitKind.sharedHelper(helper) && (uses == null || uses.indexOf(helper) < 0)) {
 						if (uses == null)
 							uses = [];
 						uses.push(helper);
@@ -470,7 +435,7 @@ class ModuleFunctionEdges {
 	}
 
 	/**
-	 * Check mode: every shared helper is named as `sharedPrefixes` say, so no call of one goes unrecorded, has its subject as its
+	 * Check mode: every shared helper is named as `UnitKind.sharedHelper` tells it, so no call of one goes unrecorded, has its subject as its
 	 * origin (`HelperRequests.subjectOrigin`), so no requester decides its module, and is held by the module `subjectModule` gives
 	 * that origin, so no entry does; and every kept `UnitIrFacts` entry agrees with the function's IR. A helper whose role names no
 	 * subject (`ProviderOperations.namesSubject`) has some subject's origin, which its module is checked against.
@@ -484,7 +449,7 @@ class ModuleFunctionEdges {
 			for (fnName => unit in state.units.all) {
 				var fn = unit.typed;
 				if (fn != null && shared(fn)) {
-					if (!sharedName(fnName))
+					if (!UnitKind.sharedHelper(fnName))
 						throw new InternalError('shared helper "$fnName" is not named as a shared helper');
 					var subject = switch fn.role {
 						case ProviderFunction(type, operation):
@@ -534,7 +499,7 @@ class UnitIrFacts {
 	public static function of(ir:IrFunction):UnitIrFacts {
 		var calls:Null<Array<String>> = null;
 		for (callee in FrontendCompilation.callsIn(ir))
-			if (ModuleFunctionEdges.sharedName(callee)) {
+			if (UnitKind.sharedHelper(callee)) {
 				if (calls == null)
 					calls = [];
 				calls.push(callee);

@@ -1,5 +1,6 @@
 package compiler.types.typing.generators;
 
+import compiler.semantic.UnitKind;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.DiagnosticCode;
@@ -437,7 +438,7 @@ class WireCodecGenerator {
 				if (declaration != null)
 					for (field in declaration.fields)
 						if (!field.isStatic && field.initializer != null && (includeInitializers || field.type == null))
-							session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
+							session.readUnit(UnitKind.initializer(name.name, field.name));
 			case TInstance(NominalKind.Enum, name, _):
 				reads.read(WireShape, name.name);
 			case TMap(TInstance(NominalKind.Enum, name, _), _):
@@ -788,7 +789,7 @@ class WireCodecGenerator {
 					for (field in declaration.fields)
 						if (!field.isStatic) {
 							if (field.initializer != null)
-								session.readUnit(compiler.semantic.InitializerUnit.of(name.name, field.name));
+								session.readUnit(UnitKind.initializer(name.name, field.name));
 							visit(session.declarations.types.fieldType(name.name, field), field.span);
 						}
 			case TInstance(NominalKind.Enum, name, _):

@@ -6,6 +6,7 @@ import compiler.core.CancellationToken;
 import compiler.core.InternalError;
 import compiler.modules.ModuleState;
 import compiler.semantic.LambdaName;
+import compiler.semantic.UnitKind;
 
 /** The last settled prune of a module, kept in `SessionState.modulePrunes` by module id. */
 typedef ModulePruneRecord = {
@@ -127,7 +128,7 @@ class FrontendPrunePhase {
 			facts = build.context.state.declarationFacts,
 			changed:Map<String, Bool> = [for (module in build.touchedModules.keys()) module => true];
 		for (name in build.semanticAssembly.invalidated.keys()) {
-			var module = owners.get(name) ?? FrontendCompilation.initializerModule(name, owners);
+			var module = UnitKind.module(name, owners);
 			if (module == null) {
 				var record = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));
 				if (record != null)
@@ -440,7 +441,7 @@ class FrontendPrunePhase {
 		// Whether `caller` is `origin` or was made with it: its origin chain and its enclosing functions, followed both ways. A
 		// constructor is made with its class's field initializers, whose code its body takes in.
 		function madeWith(caller:String, origin:String):Bool {
-			var initialized = compiler.semantic.InitializerUnit.ownerClass(origin),
+			var initialized = UnitKind.initializedClass(origin),
 				constructor = initialized == null ? null : initialized + ".new";
 			var pending = [caller], seen:Map<String, Bool> = [];
 			while (pending.length > 0) {
@@ -487,7 +488,7 @@ class FrontendPrunePhase {
 	 * (`Class.__init.x`), which is a unit of its own, typed and invalidated apart from its class's constructor.
 	 */
 	static function originDeclared(build:FrontendBuild, origin:String, owners:Map<String, String>):Bool {
-		var initialized = compiler.semantic.InitializerUnit.ownerClass(origin);
+		var initialized = UnitKind.initializedClass(origin);
 		if (initialized == null)
 			return owners.exists(origin);
 		var module = owners.get(initialized + ".new"),

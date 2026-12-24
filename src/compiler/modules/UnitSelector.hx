@@ -1,11 +1,11 @@
 package compiler.modules;
 
-import compiler.compilation.ModuleFunctionEdges;
 import compiler.compilation.SessionState;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
 import compiler.semantic.GeneratedNames;
+import compiler.semantic.UnitKind;
 
 /** The functions of one module that a unit's code uses and the unit does not hold. */
 typedef RequiredFunctions = {
@@ -101,7 +101,7 @@ class UnitSelector {
 	/** Whether function `name` is made on demand for the code that uses it, wherever its module is (`StoredModules.restore`). */
 	public static function generated(name:String):Bool
 		return GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name)
-			|| ModuleFunctionEdges.sharedName(name);
+			|| UnitKind.sharedHelper(name);
 
 	/**
 	 * What the unit of the modules `include` takes holds. `dependsOn` tells whether the unit depends on the package of another

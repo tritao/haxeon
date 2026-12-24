@@ -1,5 +1,6 @@
 package compiler.compilation;
 
+import compiler.semantic.UnitKind;
 import compiler.core.InternalError;
 import compiler.modules.ModuleState;
 import compiler.semantic.DeclarationFacts.FactAspect;
@@ -320,7 +321,7 @@ class ProgramUnits {
 		for (typedClass in build.typedClasses)
 			for (field in typedClass.fields)
 				if (field.isStatic && field.initializer != null)
-					marker.live(compiler.semantic.InitializerUnit.of(typedClass.name, field.name), null);
+					marker.live(UnitKind.initializer(typedClass.name, field.name), null);
 		var facts = marker.facts, modules = marker.modules;
 		for (id in 0...facts.resultLimit) {
 			var record = facts.unitRecord(id);
@@ -369,7 +370,7 @@ class ProgramUnits {
 			// With what gave each edge first, a record that lost a read is followed again too, to check it gave none of them first.
 			else if (!sameReads(cast before, record)
 				&& (last.givers != null || gainedUnitRead(facts, cast before, record))
-				|| compiler.semantic.InitializerUnit.ownerClass(name) != null)
+				|| UnitKind.initializedClass(name) != null)
 				marker.live(name, marker.modules.get(record.module), true);
 		});
 		var owners = build.currentSpecializedOwners, hasNewOwner = false;
@@ -408,8 +409,10 @@ class ProgramUnits {
 		var known = build.knownReach;
 		return root(build, name, state, known, typedClassOf)
 			&& (known != null || state == null || !state.packageCode
-			|| compiler.semantic.GeneratedNames.isSpecialization(name)
-			|| compiler.semantic.InitializerUnit.ownerClass(name) != null);
+			|| switch UnitKind.of(name) {
+				case Specialization, OwnerSpecialization, OwnerMember, Initializer: true;
+				case Function, Constructor, InlineConstant, Declaration, SharedHelper, Made: false;
+			});
 	}
 
 	/**
@@ -465,14 +468,15 @@ class ProgramUnits {
 			var module = build.owners.get(name);
 			return module == null ? null : modules.get(module);
 		}
-		// What the build typed again: functions, and the initializers of fields and inline constants, which are no function but have
-		// a record of this build.
+		// What the build typed again: functions, and the units that are no function, which have a record of this build.
 		var retyped:Map<String, Null<ModuleState>> = [for (name in typedByName.keys()) name => holder(name)];
 		for (name in build.invalidated.keys())
 			if (!typedByName.exists(name)) {
-				var record = recordedAgain(facts, name);
-				if (record != null && (compiler.semantic.InitializerUnit.ownerClass(name) != null
-					|| isInlineConstant(name)))
+				var record = switch UnitKind.of(name) {
+					case Initializer, InlineConstant, OwnerSpecialization, Declaration: recordedAgain(facts, name);
+					case Function, Constructor, Specialization, OwnerMember, SharedHelper, Made: null;
+				};
+				if (record != null)
 					retyped.set(name, modules.get(record.module));
 				else if (counts(name, holder(name)))
 					return true;
@@ -524,7 +528,8 @@ class ProgramUnits {
 	/**
 	 * Whether a module whose declarations changed no longer declares a unit of the last mark, or no longer makes one a root that no
 	 * record tells the reason of: a field's initializer. What asked for the module's other units still does, or is a giver
-	 * (`ProgramUnitsMark.givers`). An inline constant is no root: `lost` finds one that is gone, as no code types it again.
+	 * (`ProgramUnitsMark.givers`), so a unit no source declares is not looked for among the declarations: it stays while a unit
+	 * reads it, and `lost` finds one that is gone.
 	 */
 	static function lostRoot(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
 		var changed = [for (module in build.declarationsFollowedAgain) module => true],
@@ -534,17 +539,17 @@ class ProgramUnits {
 			if (record == null || !changed.exists(record.module))
 				continue;
 			var name = facts.name(id);
-			if (compiler.semantic.InitializerUnit.ownerClass(name) != null
-				? !root(build, name, build.session.modules.get(record.module), null, null)
-				: !compiler.semantic.GeneratedNames.isSpecialization(name) && !isInlineConstant(name)
-				&& !build.owners.exists(name))
+			var gone = switch UnitKind.of(name) {
+				case Function, Constructor: !build.owners.exists(name);
+				case Initializer: !root(build, name, build.session.modules.get(record.module), null, null);
+				case InlineConstant, Declaration, Specialization, OwnerSpecialization, OwnerMember, SharedHelper,
+					Made: false;
+			};
+			if (gone)
 				return true;
 		}
 		return false;
 	}
-
-	static function isInlineConstant(name:String):Bool
-		return StringTools.startsWith(name, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX);
 
 	/** Unit `name`'s record when the build in progress made it, or null: a unit with one is not stale though it was invalidated. */
 	static function recordedAgain(facts:compiler.semantic.DeclarationFacts,
@@ -715,23 +720,13 @@ class ProgramUnits {
 			reach:Null<Map<String, Bool>>,
 			lookupTypedClass:Null<String->Null<compiler.types.TypedAst.TypedClass>>):Bool {
 		var fn = state == null ? null : state.units.typed(name);
-		if (fn == null) {
-			if (compiler.semantic.GeneratedNames.isOwnerSpecialization(name))
-				return build.currentSpecializedOwners.exists(name);
-			var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
-			if (initOwner == null)
-				return false;
-			var typedClass = lookupTypedClass != null ? lookupTypedClass(initOwner) : findTypedClass(build, initOwner);
-			if (typedClass == null)
-				return false;
-			var packageCode = state != null && state.packageCode;
-			for (field in typedClass.fields)
-				if ((field.isStatic || !packageCode)
-					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)
-					&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name)
-					return true;
-			return false;
-		}
+		if (fn == null)
+			return switch UnitKind.of(name) {
+				case OwnerSpecialization: build.currentSpecializedOwners.exists(name);
+				case Initializer: initializerRoot(build, name, state, lookupTypedClass);
+				case Function, Constructor, InlineConstant, Declaration, Specialization, OwnerMember, SharedHelper,
+					Made: false;
+			};
 		if (fn.physicalOwner != null && build.currentSpecializedOwners.exists(fn.physicalOwner))
 			return build.memberDemands.stays(name, fn);
 		if (fn.origin != null || ModuleFunctionEdges.shared(fn) || !build.owners.exists(name))
@@ -739,6 +734,24 @@ class ProgramUnits {
 		if (state != null && state.packageCode && reach != null)
 			return reach.exists(name);
 		return true;
+	}
+
+	/** Whether the field whose initializer `name` is has one, and it runs whatever asks for it (`root`). */
+	static function initializerRoot(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>,
+			lookupTypedClass:Null<String->Null<compiler.types.TypedAst.TypedClass>>):Bool {
+		var initOwner = UnitKind.initializedClass(name);
+		if (initOwner == null)
+			return false;
+		var typedClass = lookupTypedClass != null ? lookupTypedClass(initOwner) : findTypedClass(build, initOwner);
+		if (typedClass == null)
+			return false;
+		var packageCode = state != null && state.packageCode;
+		for (field in typedClass.fields)
+			if ((field.isStatic || !packageCode)
+				&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)
+				&& UnitKind.initializer(initOwner, field.name) == name)
+				return true;
+		return false;
 	}
 
 	static function findTypedClass(build:ProgramUnitsBuild, name:String):Null<compiler.types.TypedAst.TypedClass> {
@@ -834,7 +847,7 @@ class ProgramUnits {
 		if (typedClass != null)
 			for (field in typedClass.fields)
 				if (!field.isStatic && field.initializer != null)
-					live(compiler.semantic.InitializerUnit.of(name, field.name), null);
+					live(UnitKind.initializer(name, field.name), null);
 		var declaration = classOf(name);
 		if (declaration == null)
 			return null;
@@ -957,14 +970,14 @@ class ProgramUnits {
 			for (fact in record.reads)
 				if (facts.aspect(fact) == FactAspect.Unit)
 					live(facts.name(fact), null);
-		var initOwner = compiler.semantic.InitializerUnit.ownerClass(name);
+		var initOwner = UnitKind.initializedClass(name);
 		if (initOwner != null) {
 			var typedClass = typedClassOf(initOwner);
 			if (typedClass != null)
 				for (field in typedClass.fields) {
 					var initializer = field.initializer;
 					if (initializer != null
-						&& compiler.semantic.InitializerUnit.of(initOwner, field.name) == name) {
+						&& UnitKind.initializer(initOwner, field.name) == name) {
 						beginNotes(null);
 						initializer.reaches(noteReach, create);
 						endNotes(name);
@@ -1000,13 +1013,13 @@ class ProgramUnits {
 		var physicalOwner = fn.physicalOwner;
 		if (physicalOwner != null)
 			live(physicalOwner, null);
-		if (StringTools.endsWith(name, ".new")) {
-			var ownerClass = name.substr(0, name.length - 4);
+		var ownerClass = UnitKind.constructedClass(name);
+		if (ownerClass != null) {
 			var typedClass = typedClassOf(ownerClass);
 			if (typedClass != null)
 				for (field in typedClass.fields)
 					if (!field.isStatic && field.initializer != null)
-						live(compiler.semantic.InitializerUnit.of(ownerClass, field.name), null);
+						live(UnitKind.initializer(ownerClass, field.name), null);
 		}
 		var released = fn.releasedReaches;
 		beginNotes(fn);
