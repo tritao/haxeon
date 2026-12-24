@@ -240,6 +240,10 @@ class FrontendBuild {
 	public var allocationAfterObjects:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [];
 	public var touchedModules:Map<String, Bool> = [];
+
+	/** The unannotated declarations this build typed with another type than the build before published. */
+	public final changedDeclarations:Array<{declaration:String, before:String, after:String}> = [];
+
 	public var allocationAfterFunctions:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var allocationAfterIndexPublication:AllocationSnapshot = EMPTY_ALLOCATION;
 	public var allocationBeforeModulePrune:AllocationSnapshot = EMPTY_ALLOCATION;
@@ -727,6 +731,7 @@ class FrontendCompilation {
 			PeakProbe.mark("pending-ir-done");
 			reportStages(build);
 			if (context.options.checkReuse) {
+				FrontendLoweringPhase.checkReadersTyped(build);
 				FrontendLoweringPhase.checkHelperCalls(build.context.state.modules, build.names);
 				ModuleFunctionEdges.check(build.context.state, build.names, build.subjectModule,
 					context.session == null ? null : context.session.unitIrFacts);

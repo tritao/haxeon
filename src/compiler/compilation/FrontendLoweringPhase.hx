@@ -831,14 +831,13 @@ class FrontendLoweringPhase {
 
 	/**
 	 * Each unannotated declaration typed in this build publishes the type it was typed with (`ModuleSessionRecord.declarationTypeDigests`).
-	 * With `--check-reuse`, a declaration whose type differs from the one published before must have had every reader recorded
-	 * against it typed again: a reader that kept its body was typed against the old type, which a fresh build would not do.
+	 * Those whose type differs from the one published before are left for `checkReadersTyped`.
 	 */
 	static function publishDeclarationTypeDigests(build:FrontendBuild, scope:SessionScope):Void {
 		var context = build.context,
 			owners = build.semanticAssembly.owners,
 			inferred = build.semanticAssembly.inferredDeclarations,
-			changed:Array<{declaration:String, before:String, after:String}> = [];
+			changed = build.changedDeclarations;
 		function publish(module:Null<String>, declaration:String, type:CompilerType):Void {
 			if (module == null)
 				return;
@@ -876,10 +875,18 @@ class FrontendLoweringPhase {
 					publish(owners.get(classDecl.name + ".new"), key, field.type);
 			}
 		}
-		if (!context.options.checkReuse || changed.length == 0)
-			return;
-		var facts = context.state.declarationFacts, reads = build.reads;
-		for (change in changed) {
+	}
+
+	/**
+	 * For `--check-reuse`: a declaration whose type changed (`publishDeclarationTypeDigests`) must have had every reader recorded
+	 * against it typed again: a reader that kept its body was typed against the old type, which a fresh build would not do. After
+	 * the prune, which drops the records of the functions the program no longer has: those are not typed again.
+	 */
+	public static function checkReadersTyped(build:FrontendBuild):Void {
+		var owners = build.semanticAssembly.owners,
+			facts = build.context.state.declarationFacts,
+			reads = build.reads;
+		for (change in build.changedDeclarations) {
 			// The unit that gives the declaration its type, which its readers read (`TypingSession.readUnit`).
 			var unit = inferredUnit(change.declaration, owners, build.typed());
 			var fact = facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, unit);

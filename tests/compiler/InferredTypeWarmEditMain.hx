@@ -142,6 +142,13 @@ class InferredTypeWarmEditMain {
 		edit(failures,
 			"an unannotated function's result changes, read through an unannotated function of another module",
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 0.5;")));
+		edit(failures, "an unannotated function's result changes with the edit that deletes a function reading it",
+			files -> {
+				files.set("Lib.hx", StringTools.replace(libSource, "count() return 4;", "count() return 4.5;"));
+				files.set("Middle.hx", StringTools.replace(middleSource,
+					" public static function viaLib() return Lib.count() * 2;", ""));
+				files.set("Main.hx", StringTools.replace(mainSource, "Middle.viaLib()", "1"));
+			});
 		edit(failures, "an argument its body fixes changes type",
 			files -> files.set("Lib.hx", StringTools.replace(libSource, "x * 2;", "x * 2.5;")));
 		edit(failures, "a comprehension field's element type changes",
