@@ -436,7 +436,7 @@ class HlModuleAssembler {
 				}
 			}
 			cache.rename(names);
-			renameLowered(names);
+			published.rename(names);
 			recordRenames(renames.concat(symbols.renameTypes(step)));
 			plannedObjects = new SymbolMap();
 			liveChain++;
@@ -496,31 +496,18 @@ class HlModuleAssembler {
 		return result;
 	}
 
-	function renameLowered(names:SymbolMap<String>):Void {
-		var renamed:Map<String, HlLoweredFunction> = [];
-		for (name => entry in published.entries) {
-			var nameId = SymbolTable.known(name);
-			var next = nameId.isNone() ? null : names.get(nameId);
-			renamed.set(next == null ? name : next, next == null ? entry : entry.renamed(next));
-		}
-		published.entries = renamed;
-		// What the last sections name by these names is another function now.
-		published.serial = 0;
-	}
-
 	/**
 	 * A function whose signature changed cannot take its slot's new code: closures, and callers this build does not lower
 	 * again, call the slot with the old arguments. So it leaves the slot under a retired name, keeping its code for them, and
 	 * the function takes a new slot (`RetiredName.movedFunction`). Prototype entries name slots too, so a method an object
-	 * dispatches to (`dispatched`, see `PatchPlanner.dispatchedFunctions`) keeps its slot; the plan reloads for those
+	 * dispatches to (`movesSlot`, see `PatchPlanner.movesOnSignatureChange`) keeps its slot; the plan reloads for those
 	 * (`PatchPlanner.plan`). `verified`: see `assemble`. Returns the moved names.
 	 */
-	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>,
+	function moveChangedSignatures(program:IrProgram, tag:String, movesSlot:(name:String) -> Bool,
 			verified:Null<IrVerifyProgram>):SignatureMoves {
 		var renames = new SymbolMap<String>(),
 			moved:Array<String> = [],
-			movedPairs:Array<{from:String, to:String}> = [],
-			prototypes:Null<Map<String, Bool>> = null;
+			movedPairs:Array<{from:String, to:String}> = [];
 		for (fn in program.functions) {
 			// The function the cache holds has its own signature.
 			var held = cache.functions.get(fn.symbol.symbolId());
@@ -531,9 +518,7 @@ class HlModuleAssembler {
 			if (IrTypeCodec.withoutOrdinals(HlFunctionCache.signature(held))
 				== IrTypeCodec.withoutOrdinals(HlFunctionCache.signature(fn)))
 				continue;
-			if (prototypes == null)
-				prototypes = dispatched();
-			if (!PatchPlanner.movesOnSignatureChange(fn.name, prototypes))
+			if (!movesSlot(fn.name))
 				continue;
 			var target = RetiredName.movedFunction(fn.name, tag);
 			renames.set(fn.symbol.symbolId(), target);
@@ -545,7 +530,7 @@ class HlModuleAssembler {
 		if (moved.length == 0)
 			return {moved: moved, adapted: adapted, guards: guards};
 		cache.rename(renames);
-		renameLowered(renames);
+		published.rename(renames);
 		recordRenames(movedPairs);
 		// The old slot, and the slots earlier moves left, keep closures the running program made. Each takes an adapter that
 		// calls the function's new code with the old arguments (`signatureAdapter`), so they all reach the latest code in one
@@ -1068,15 +1053,15 @@ class HlModuleAssembler {
 	}
 
 	/**
-	 * `dispatched`: gives the functions object prototypes dispatch to (`PatchPlanner.dispatchedFunctions`), which keep their slots
-	 * when their signatures change, asked only when a signature changed; described from `program` when not given. `resumed`: the
+	 * `movesSlot`: whether a function whose signature changed takes a new slot (`PatchPlanner.movesOnSignatureChange`), told from
+	 * `program` alone when not given. `resumed`: the
 	 * functions of the module a session resumed from (`SessionState.rehydrationBaseline`), encoded as this assembler's cache held
 	 * them; a regenerated function equal to its resumed form is not a change. `verified`: `program` as the build's verification
 	 * prepared it, which the adapters made here are checked against; prepared again when one is made without it. It is not kept: the
 	 * assemblers of the revisions a session can take back would each hold a program.
 	 */
 	public function assemble(program:IrProgram, regenerated:Array<String>, decision:PatchDecision,
-			?dispatched:() -> Map<String, Bool>, ?resumed:Map<String, haxe.io.Bytes>,
+			?movesSlot:(name:String) -> Bool, ?resumed:Map<String, haxe.io.Bytes>,
 			?verified:IrVerifyProgram):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
@@ -1130,9 +1115,12 @@ class HlModuleAssembler {
 		var guards:Array<{name:String, description:String}> = [];
 		if (initialized && !reload && present != null) {
 			var tag = Std.string(lastRevision() + 1);
-			var moves = moveChangedSignatures(program, tag,
-				dispatched != null ? dispatched : () -> PatchPlanner.dispatchedFunctions(null,
-				compiler.abi.RuntimeAbi.describe(program)), verified);
+			var own:Null<compiler.abi.RuntimeAbi.RuntimeAbiDescriptor> = null;
+			var moves = moveChangedSignatures(program, tag, movesSlot ?? name -> {
+				var abi = own ?? compiler.abi.RuntimeAbi.describe(program);
+				own = abi;
+				PatchPlanner.movesOnSignatureChange(name, null, abi);
+			}, verified);
 			var listed = new SymbolMap<Bool>();
 			for (name in regenerated)
 				listed.set(SymbolTable.intern(name), true);

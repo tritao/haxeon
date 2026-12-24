@@ -285,13 +285,13 @@ class HashLinkBackendSession implements BackendSession {
 		var assemblerCopiedAt = Sys.time() * 1000.0;
 		var allocationAfterCopy = AllocationMeter.sample();
 		// Only a live build keeps slots for the functions prototypes dispatch to; a plain one lays out a fresh module.
-		var dispatched:Null<() -> Map<String, Bool>> = null;
+		var movesSlot:Null<(name:String) -> Bool> = null;
 		if (nextAbi != null) {
 			var abi:compiler.abi.RuntimeAbi.RuntimeAbiDescriptor = nextAbi;
-			dispatched = () -> PatchPlanner.dispatchedFunctions(previousAbi, abi);
+			movesSlot = name -> PatchPlanner.movesOnSignatureChange(name, previousAbi, abi);
 		}
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
-			context.livePatching ? dispatched : null, context.state.rehydrationBaseline,
+			context.livePatching ? movesSlot : null, context.state.rehydrationBaseline,
 			session == null || plainBuild ? null : session.stageMemos.verifyAnswers.preparedProgram());
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
@@ -345,7 +345,7 @@ class HashLinkBackendSession implements BackendSession {
 			// Placed afresh, so the comparison covers the placements the candidate took from the last build too.
 			fresh.sources = context.sourceAnchors(placedAnchors);
 			fresh.irVerified = candidateAssembler.irVerified;
-			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, dispatched,
+			var freshAssembly = fresh.assemble(assemblyIr, regenerated, decision, movesSlot,
 				context.state.rehydrationBaseline);
 			attachSourceTexts(context, freshAssembly.module, fresh.developmentMetadata);
 			freshAssembly.module

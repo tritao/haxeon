@@ -1,5 +1,7 @@
 package compiler.backend.hl.incremental;
 
+import compiler.core.Symbol.SymbolMap;
+
 /**
  * The functions of the module a live build published, by name, as lowered for its slots, with the sections it wrote: what the
  * next live build keeps without lowering again (`HlLower.trustCache`) and patches against. It follows the assembler, so a refused
@@ -47,5 +49,23 @@ class HlPublishedFunctions {
 			entriesShared = false;
 		}
 		entries.set(name, entry);
+	}
+
+	/** Renames functions, all at once: each key of `names` that has an entry takes the value as its name (`HlFunctionCache.rename`). */
+	public function rename(names:SymbolMap<String>):Void {
+		var moved:Array<HlLoweredFunction> = [], entries = this.entries.copy();
+		for (from => to in names) {
+			var name = from.name(), entry = entries.get(name);
+			if (entry == null || name == to)
+				continue;
+			entries.remove(name);
+			moved.push(entry.renamed(to));
+		}
+		for (entry in moved)
+			entries.set(entry.name, entry);
+		this.entries = entries;
+		entriesShared = false;
+		// What the last sections name by these names is another function now.
+		serial = 0;
 	}
 }

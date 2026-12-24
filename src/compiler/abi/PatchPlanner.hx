@@ -116,17 +116,7 @@ class PatchPlanner {
 		for (group in renumberedGroups(previous.positional, next.positional, LambdaAlignment.placesOf(previous, next)))
 			reasons.push(GeneratedFunctionsRenumbered(group));
 		if (addsFunctions) {
-			// Only a changed signature asks which functions prototypes dispatch to.
-			var dispatched:Null<Map<String, Bool>> = null;
-			function prototypes():Map<String, Bool> {
-				var current = dispatched;
-				if (current == null) {
-					current = dispatchedFunctions(previous, next);
-					dispatched = current;
-				}
-				return current;
-			}
-			reasons = [for (reason in reasons) if (!keepsLayout(reason, prototypes)) reason];
+			reasons = [for (reason in reasons) if (!keepsLayout(reason, previous, next)) reason];
 		}
 		reasons.sort((a, b) -> Reflect.compare(Std.string(a), Std.string(b)));
 		return reasons.length == 0 ? Patch : ReloadDomain(reasons);
@@ -155,39 +145,46 @@ class PatchPlanner {
 	}
 
 	/**
-	 * The functions objects dispatch to through their prototypes (`methods=<name>:<function>` in `RuntimeAbi.describe`), in the
-	 * running module (`previous`) or the new build. A prototype entry names a slot, so such a function cannot move to a new one
-	 * (`movesOnSignatureChange`). The one place that decides it: the planner and the assembler (`HlModuleAssembler.assemble`)
-	 * both use it.
+	 * Whether function `name`, whose signature changed, can be given a new slot, the old one keeping its code (see `plan`): not
+	 * when an object dispatches to it, in the running module (`previous`) or the new build, as a prototype entry names a slot.
+	 * The one place that decides it: the planner and the assembler (`HlModuleAssembler.assemble`) both ask it. Few signatures
+	 * change in a build, so the objects' descriptions are searched for each one that does.
 	 */
-	public static function dispatchedFunctions(previous:Null<RuntimeAbiDescriptor>,
-			next:RuntimeAbiDescriptor):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
-		if (previous != null)
-			addMethodFunctions(previous.objects, result);
-		addMethodFunctions(next.objects, result);
-		return result;
+	public static function movesOnSignatureChange(name:String, previous:Null<RuntimeAbiDescriptor>,
+			next:RuntimeAbiDescriptor):Bool {
+		if (name == "__init")
+			return false;
+		for (description in next.objects)
+			if (dispatchesTo(description, name))
+				return false;
+		if (previous != null && previous.objects != next.objects)
+			for (object => description in previous.objects)
+				if (next.objects.get(object) != description && dispatchesTo(description, name))
+					return false;
+		return true;
 	}
 
-	static function addMethodFunctions(objects:Map<String, String>, result:Map<String, Bool>):Void {
-		for (description in objects)
-			for (part in description.split(";"))
-				if (StringTools.startsWith(part, "methods="))
-					for (method in part.substr("methods=".length).split(",")) {
-						var separator = method.indexOf(":");
-						if (separator > 0)
-							result.set(method.substr(separator + 1), true);
-					}
+	/**
+	 * Whether the object `description` tells of (`RuntimeAbi.describe`) has a method that is function `name`, listed as
+	 * `<method>:<function>` after `methods=`. A specialization's name holds commas, so the list cannot be split at them.
+	 */
+	static function dispatchesTo(description:String, name:String):Bool {
+		var at = description.indexOf(name);
+		while (at >= 0) {
+			var end = at + name.length;
+			if (at > 0 && description.charCodeAt(at - 1) == ":".code
+				&& (end == description.length || description.charCodeAt(end) == ",".code)
+				&& at > description.indexOf(";methods="))
+				return true;
+			at = description.indexOf(name, end);
+		}
+		return false;
 	}
 
-	/** Whether a function whose signature changed can be given a new slot, the old one keeping its code (see `plan`). */
-	public static function movesOnSignatureChange(name:String, dispatched:Map<String, Bool>):Bool
-		return name != "__init" && !dispatched.exists(name);
-
-	static function keepsLayout(reason:AbiChange, dispatched:() -> Map<String, Bool>):Bool
+	static function keepsLayout(reason:AbiChange, previous:Null<RuntimeAbiDescriptor>, next:RuntimeAbiDescriptor):Bool
 		return switch reason {
 			case FunctionAdded(_): true;
-			case FunctionSignatureChanged(name): movesOnSignatureChange(name, dispatched());
+			case FunctionSignatureChanged(name): movesOnSignatureChange(name, previous, next);
 			case FunctionRemoved(name): !StringTools.endsWith(name, ".new");
 			case ObjectAdded(_), InterfaceAdded(_): true;
 			case ObjectRemoved(name): compiler.semantic.LambdaName.isCapture(name);
