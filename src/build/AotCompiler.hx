@@ -146,7 +146,8 @@ class AotCompiler {
 			+ 'rebuild it with "haxeon dev aot"';
 
 	/**
-	 * The digest of every file of the compiler's sources (`CompilerSources.roots`) and of the standard library it is built with, by
+	 * The digest of every file of the compiler's sources (`CompilerSources.roots`), of the packages its programs use
+	 * (`CompilerSources.packageRoots`) and of the standard library it is built with, by
 	 * path relative to its root and content, so it does not depend on where a checkout or a release is unpacked.
 	 *
 	 * Every command asks, through the executable's stamp. A file unchanged since a process hashed it is not read again: its digest
@@ -159,7 +160,9 @@ class AotCompiler {
 		// taken side by side (`ContentDigestCache.prefetch`).
 		var lines:Array<String> = [],
 			paths:Array<Null<String>> = [],
-			roots = CompilerSources.roots(compilerSource).concat([Sdk.stdlib(home)]);
+			roots = CompilerSources.roots(compilerSource)
+				.concat(CompilerSources.packageRoots(compilerSource))
+				.concat([Sdk.stdlib(home)]);
 		for (index in 0...roots.length) {
 			lines.push('root $index');
 			paths.push(null);

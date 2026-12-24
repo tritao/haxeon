@@ -1,5 +1,6 @@
 package cli.dev;
 
+import build.CompilerSources;
 import build.HashLinkPath;
 import build.Sdk;
 import build.execution.ProcessRunner;
@@ -27,7 +28,8 @@ typedef ToolRequest = {
 
 /**
  * HashLink builds of this checkout's own entry points (the compiler, the build tool, the CLI, test mains), kept in `out/tools` under a
- * hash of everything the build reads: `common.hxml` and every file under its class paths and the extra ones, the compiler that builds
+ * hash of everything the build reads: `common.hxml` and every file under its class paths and the extra ones, the packages the tools
+ * use (`CompilerSources.PACKAGES`), the compiler that builds
  * it with its standard library, and the request itself. The checked-in compiler (`bootstrap/compiler.hl`) builds them: pinned, so an
  * edit to the sources rebuilds only the tools, not first the compiler that builds them. The pre-push hook and CI check that it still
  * builds the compiler from the sources (tests/integration/test-bootstrap-loads.sh); `haxeon dev bootstrap` refreshes it. A script asks
@@ -39,7 +41,7 @@ typedef ToolRequest = {
  */
 class ToolArtifacts {
 	/** Bump when the key's layout or the build command changes. */
-	static inline final FORMAT = 3;
+	static inline final FORMAT = 4;
 
 	/**
 	 * The build mode of a Haxeon-built tool, and of the checked-in bootstrap compiler. Tools are release builds (ADR 0003 section
@@ -113,6 +115,8 @@ class ToolArtifacts {
 		text.add('common.hxml ${digestFile(Path.join([home, "common.hxml"]))}\n');
 		var roots = commonClassPaths().concat(request.classPaths);
 		roots.push("stdlib");
+		for (entry in CompilerSources.PACKAGES)
+			roots.push(entry.path);
 		for (root in roots) {
 			var absolute = absolutePath(root);
 			if (!FileSystem.exists(absolute) || !FileSystem.isDirectory(absolute))
@@ -186,6 +190,8 @@ class ToolArtifacts {
 				arguments.push('--sources-file=$compatManifest');
 			}
 		}
+		for (argument in CompilerSources.packageArguments(home))
+			arguments.push(argument);
 		for (define in request.defines)
 			arguments.push('--define=$define');
 		arguments.push(source);

@@ -1,7 +1,7 @@
 # The compiler worker's bytecode that the native build compiles beside the VM (HAXEON_PREBUILT_WORKER in CMakeLists.txt):
 # its compile arguments, its stamp, and its publication.
 #
-# Included (CMakeLists.txt), it only sets HAXEON_WORKER_ARGUMENTS: the arguments the self-hosted compiler builds the worker
+# Included (CMakeLists.txt), it only sets HAXEON_COMPILER_PACKAGES and HAXEON_WORKER_ARGUMENTS: the arguments the self-hosted compiler builds the worker
 # with, as build.CompilerSources.selfHostedFlags gives them for cli.CompilerServer, before --sources-file and
 # --output. As a script it runs one step of the rule:
 #
@@ -46,6 +46,9 @@ else()
     list(APPEND HAXEON_WORKER_ARGUMENTS --root=lib/portable)
   endif()
 endif()
+# The packages the command line and the language server use, as `<package>=<source directory>`: build.CompilerSources.PACKAGES.
+set(HAXEON_COMPILER_PACKAGES std.document=packages/document/src std.expression=packages/expression/src
+  std.schema=packages/schema/src)
 if(NOT CMAKE_SCRIPT_MODE_FILE)
   return()
 endif()
@@ -66,12 +69,18 @@ if(NOT DEFINED MODE OR NOT DEFINED CHECKOUT OR NOT DEFINED COMPILER)
     "[-DSTAMP=<file>] [-DFROM=<file> -DTO=<file>] -P haxeon-compiler-server.cmake")
 endif()
 
-# The roots are build.CompilerSources.roots (src, then lib/portable when it exists) and the SDK's standard library, which
-# a checkout's SDK takes from the checkout.
+# The roots are build.CompilerSources.roots (src, then lib/portable when it exists), the packages that exist
+# (build.CompilerSources.packageRoots) and the SDK's standard library, which a checkout's SDK takes from the checkout.
 set(roots "${CHECKOUT}/src")
 if(EXISTS "${CHECKOUT}/lib/portable")
   list(APPEND roots "${CHECKOUT}/lib/portable")
 endif()
+foreach(package IN LISTS HAXEON_COMPILER_PACKAGES)
+  string(REGEX REPLACE "^[^=]*=" "" package_source "${package}")
+  if(EXISTS "${CHECKOUT}/${package_source}")
+    list(APPEND roots "${CHECKOUT}/${package_source}")
+  endif()
+endforeach()
 list(APPEND roots "${CHECKOUT}/stdlib")
 
 # Lists every entry of `directory` (including POSIX dotfiles, excluding `.` and `..`), escaping glob metacharacters

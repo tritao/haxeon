@@ -19,6 +19,41 @@ class CompilerSources {
 		return result;
 	}
 
+	/**
+	 * The packages of the checkout the command line and the language server use, by the package their modules are in: HXON's
+	 * parser, which `haxeon fmt` and the server format `.hxon` files with, and its schemas. They are Haxeon code, so stock Haxe
+	 * does not see them, and no module of `src/compiler` or `src/build`, which it still types, may import one. CMakeLists.txt and
+	 * cmake/haxeon-compiler-server.cmake list the same ones (HAXEON_COMPILER_PACKAGES).
+	 */
+	public static final PACKAGES:Array<{name:String, path:String}> = [
+		{name: "std.document", path: "packages/document/src"},
+		{name: "std.expression", path: "packages/expression/src"},
+		{name: "std.schema", path: "packages/schema/src"}
+	];
+
+	/** The source directories of `PACKAGES` in the checkout `source` belongs to, those that exist. */
+	public static function packageRoots(source:String):Array<String>
+		return [for (entry in PACKAGES) {
+			var path = Path.join([checkout(source), entry.path]);
+			if (FileSystem.exists(path))
+				path;
+		}];
+
+	/**
+	 * The arguments that let a program built from these sources import `PACKAGES`: each one's root, under its package's name, and
+	 * that its closures escape by default, as its manifest leaves them. The paths are below `directory`, or relative to the
+	 * checkout the compiler runs in without one.
+	 */
+	public static function packageArguments(?directory:String):Array<String> {
+		var arguments = [];
+		for (entry in PACKAGES) {
+			var path = directory == null ? entry.path : Path.join([directory, entry.path]);
+			arguments.push('--package-root=${entry.name}=$path');
+			arguments.push('--escaping-closures=$path');
+		}
+		return arguments;
+	}
+
 	/** `-cp` arguments for every root, for the pinned Haxe. */
 	public static function classPath(source:String):Array<String> {
 		var result = [];

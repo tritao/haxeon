@@ -464,6 +464,7 @@ class TestRunner {
 			"tests/profiler"
 		])
 			arguments.push("--root=" + Path.join([root, path]));
+		arguments = arguments.concat(build.CompilerSources.packageArguments(root));
 		var pending = compileWorkers().start(arguments.concat([source, "--session=fresh"]));
 		return {finish: () -> {
 			var compiled = pending.finish();

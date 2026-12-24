@@ -401,6 +401,19 @@ haxeon_glob(_haxeon_cli_sources RECURSE
   "${CMAKE_SOURCE_DIR}/src/*.hx" "${CMAKE_SOURCE_DIR}/lib/*.hx" "${CMAKE_SOURCE_DIR}/stdlib/*.hx")
 haxeon_glob(_haxeon_cli_compat_sources RECURSE "${CMAKE_SOURCE_DIR}/stdlib/compat/*.hx")
 list(SORT _haxeon_cli_compat_sources)
+# The packages the CLI formats HXON with (build.CompilerSources.PACKAGES), and every file of them: a schema is embedded.
+include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
+set(_haxeon_package_arguments)
+set(_haxeon_package_sources)
+foreach(_package IN LISTS HAXEON_COMPILER_PACKAGES)
+  string(REGEX MATCH "^([^=]*)=(.*)$" _ "${_package}")
+  set(_package_name "${CMAKE_MATCH_1}")
+  set(_package_source "${CMAKE_SOURCE_DIR}/${CMAKE_MATCH_2}")
+  list(APPEND _haxeon_package_arguments "--package-root=${_package_name}=${_package_source}"
+    "--escaping-closures=${_package_source}")
+  haxeon_glob(_package_files RECURSE "${_package_source}/*")
+  list(APPEND _haxeon_package_sources ${_package_files})
+endforeach()
 list(JOIN _haxeon_cli_compat_sources "\n" _haxeon_cli_compat_text)
 set(_haxeon_cli_compat_sources_file "${CMAKE_BINARY_DIR}/haxeon-cli-compat-sources.txt")
 file(CONFIGURE OUTPUT "${_haxeon_cli_compat_sources_file}" CONTENT "${_haxeon_cli_compat_text}\n")
@@ -409,8 +422,9 @@ add_custom_command(OUTPUT "${_haxeon_cli_staged}"
   COMMAND "$<TARGET_FILE:hl>" "${HAXEON_BOOTSTRAP_COMPILER}" --build-mode=release --verbosity=quiet --compat=haxe
     --entry=cli.Cli "--stdlib=${CMAKE_SOURCE_DIR}/stdlib" "--output=${_haxeon_cli_staged}"
     "--root=${CMAKE_SOURCE_DIR}/src" "--root=${CMAKE_SOURCE_DIR}/lib/portable" "--root=${CMAKE_SOURCE_DIR}/stdlib/compat"
+    ${_haxeon_package_arguments}
     "--sources-file=${_haxeon_cli_compat_sources_file}" "${CMAKE_SOURCE_DIR}/src/cli/Cli.hx"
-  DEPENDS ${_haxeon_cli_sources} "${_haxeon_cli_compat_sources_file}" "${HAXEON_BOOTSTRAP_COMPILER}" hl
+  DEPENDS ${_haxeon_cli_sources} ${_haxeon_package_sources} "${_haxeon_cli_compat_sources_file}" "${HAXEON_BOOTSTRAP_COMPILER}" hl
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
   COMMENT "Compiling the Haxeon CLI"
   VERBATIM
@@ -439,7 +453,6 @@ else()
 endif()
 option(HAXEON_PREBUILT_WORKER "Compile the compiler worker's bytecode in the native build" ${_haxeon_prebuilt_worker_default})
 if(HAXEON_PREBUILT_WORKER)
-  include("${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")
   # The sources the self-hosted compiler reads, listed as build.CompilerSources.selfHostedArguments lists them: relative
   # to the checkout, in byte order.
   set(_haxeon_worker_source_list)
@@ -453,6 +466,7 @@ if(HAXEON_PREBUILT_WORKER)
   file(CONFIGURE OUTPUT "${_haxeon_worker_sources_file}" CONTENT "${_haxeon_worker_source_text}\n")
   haxeon_glob(_haxeon_worker_inputs RECURSE "${CMAKE_SOURCE_DIR}/src/*" "${CMAKE_SOURCE_DIR}/stdlib/*"
     "${CMAKE_SOURCE_DIR}/lib/portable/*")
+  list(APPEND _haxeon_worker_inputs ${_haxeon_package_sources})
   set(HAXEON_PREBUILT_WORKER_FILE "${HAXEON_HASHLINK_OUTPUT_DIR}/haxeon-compiler-server.hl")
   set(_worker_dir "${CMAKE_BINARY_DIR}/compiler-server")
   set(_worker_script "${CMAKE_SOURCE_DIR}/cmake/haxeon-compiler-server.cmake")

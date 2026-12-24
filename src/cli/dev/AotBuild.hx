@@ -68,7 +68,8 @@ class AotBuild {
 				'--sources-file=$sourcesFile',
 				"--target=hlc",
 				'--output=$output'
-			].concat([for (root in roots) '--root=$root']).concat(["--root=stdlib/compat"]);
+			].concat([for (root in roots) '--root=$root']).concat(["--root=stdlib/compat"])
+				.concat(build.CompilerSources.packageArguments());
 		var environment = CompilerClient.runtimeLibraryEnvironment(sdk),
 			cmake = () -> buildC(home, sdk, directory, output, toolchain),
 			status = 0;

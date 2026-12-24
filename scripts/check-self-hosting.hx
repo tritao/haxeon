@@ -64,6 +64,10 @@ function main() {
 				arguments: [
 					'$work/stage-1.hl', toolMode, "--compat=haxe", '--entry=$entry', "--root=src", "--root=stdlib",
 					"--root=stdlib/compat", "--root=lib/portable",
+					"--package-root=std.document=packages/document/src", "--escaping-closures=packages/document/src",
+					"--package-root=std.expression=packages/expression/src",
+					"--escaping-closures=packages/expression/src",
+					"--package-root=std.schema=packages/schema/src", "--escaping-closures=packages/schema/src",
 					'--sources-file=$entrySources', '--output=$work/entry-$entry.hl'
 				],
 				options: {cwd: root, log: '$work/entry-$entry.log'}
