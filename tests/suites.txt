@@ -37,6 +37,7 @@ cmake-glob                       quick,ci    -- bash tests/integration/test-cmak
 # the site reach: three ui widgets stayed broken on main while only the site's API build compiled them.
 package-modules                  quick,ci    -- bash tests/integration/test-package-modules.sh
 uncreated-library-struct         ci          -- bash tests/integration/test-uncreated-library-struct.sh
+dependency-package-init          ci          -- bash tests/integration/test-dependency-package-init.sh
 checkout-hashlink                ci          fresh-native -- bash tests/integration/test-checkout-hashlink.sh
 gc-root-index                    ci          -- tests/integration/test-gc-root-index.sh
 pool-blocks                      ci          -- tests/integration/test-pool-blocks.sh
