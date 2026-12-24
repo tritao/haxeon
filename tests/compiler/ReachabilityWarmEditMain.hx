@@ -122,6 +122,7 @@ class ReachabilityWarmEditMain {
 			classGainsField(check);
 			classGainsMembers(check);
 			unitsMarkHolds(check);
+			unitsMarkHoldsConstants(check);
 		}
 		if (failures.length > 0)
 			throw failures.join("\n");
@@ -467,6 +468,39 @@ class ReachabilityWarmEditMain {
 		edited("a field of a string", "var note:Null<String>;", 1, 0);
 		edited("a field of an enum", "var held:Null<Shape>;", 0, 1);
 		edited("the field of a string again", "var note:Null<String>;", 0, 1);
+	}
+
+	/**
+	 * An inline constant that moves, or takes another value, is typed again by the code that reads it and takes nothing out of the
+	 * program: the mark of the program's units holds. One nothing reads any more leaves, and the mark is made afresh.
+	 */
+	static function unitsMarkHoldsConstants(check:Bool):Void {
+		function limits(above:String, value:Int, read:String):String
+			return 'class Limits {\n$above\tstatic inline final BASE = $value;\n\tpublic static inline final LIMIT = BASE + 1;\n'
+				+ '\tpublic static function of(n:Int):Int return n > 0 ? of(n - 1) : $read;\n}\n';
+		var files = [
+			"Limits.hx" => limits("", 4, "LIMIT"),
+			"Main.hx" => "class Main { static function main():Int return Limits.of(2); }"
+		],
+			session = newCompiler(files, check);
+		session.compile("Main");
+		var scope = session.sessionScope;
+		function edited(label:String, text:String, exit:Int, holds:Bool):Void {
+			var before = scope.programUnits?.givers;
+			files.set("Limits.hx", text);
+			session.update("Limits.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main");
+			if (warm.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw 'constants, $label: the warm module differs from a fresh one';
+			if (GeneratedProgramRunner.exitCode(fresh) != exit)
+				throw 'constants, $label: the program does not return $exit';
+			if (before == null || (scope.programUnits?.givers == before) != holds)
+				throw 'constants, $label${check ? ", checked" : ""}: the mark was ${holds ? "made afresh" : "kept"}';
+		}
+		edited("moved", limits("\t// a comment\n", 4, "LIMIT"), 5, true);
+		edited("another value", limits("\t// a comment\n", 6, "LIMIT"), 7, true);
+		edited("moved, nothing reads them", limits("", 6, "3"), 3, false);
 	}
 
 	/**

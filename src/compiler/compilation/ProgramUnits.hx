@@ -465,12 +465,14 @@ class ProgramUnits {
 			var module = build.owners.get(name);
 			return module == null ? null : modules.get(module);
 		}
-		// What the build typed again: functions, and the initializers of fields, which are no function but have a record of this build.
+		// What the build typed again: functions, and the initializers of fields and inline constants, which are no function but have
+		// a record of this build.
 		var retyped:Map<String, Null<ModuleState>> = [for (name in typedByName.keys()) name => holder(name)];
 		for (name in build.invalidated.keys())
 			if (!typedByName.exists(name)) {
 				var record = recordedAgain(facts, name);
-				if (record != null && compiler.semantic.InitializerUnit.ownerClass(name) != null)
+				if (record != null && (compiler.semantic.InitializerUnit.ownerClass(name) != null
+					|| isInlineConstant(name)))
 					retyped.set(name, modules.get(record.module));
 				else if (counts(name, holder(name)))
 					return true;
@@ -522,7 +524,7 @@ class ProgramUnits {
 	/**
 	 * Whether a module whose declarations changed no longer declares a unit of the last mark, or no longer makes one a root that no
 	 * record tells the reason of: a field's initializer. What asked for the module's other units still does, or is a giver
-	 * (`ProgramUnitsMark.givers`).
+	 * (`ProgramUnitsMark.givers`). An inline constant is no root: `lost` finds one that is gone, as no code types it again.
 	 */
 	static function lostRoot(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
 		var changed = [for (module in build.declarationsFollowedAgain) module => true],
@@ -534,11 +536,15 @@ class ProgramUnits {
 			var name = facts.name(id);
 			if (compiler.semantic.InitializerUnit.ownerClass(name) != null
 				? !root(build, name, build.session.modules.get(record.module), null, null)
-				: !compiler.semantic.GeneratedNames.isSpecialization(name) && !build.owners.exists(name))
+				: !compiler.semantic.GeneratedNames.isSpecialization(name) && !isInlineConstant(name)
+				&& !build.owners.exists(name))
 				return true;
 		}
 		return false;
 	}
+
+	static function isInlineConstant(name:String):Bool
+		return StringTools.startsWith(name, compiler.types.typing.TypingSession.INLINE_CONSTANT_PREFIX);
 
 	/** Unit `name`'s record when the build in progress made it, or null: a unit with one is not stale though it was invalidated. */
 	static function recordedAgain(facts:compiler.semantic.DeclarationFacts,
