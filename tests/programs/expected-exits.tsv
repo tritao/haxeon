@@ -477,6 +477,7 @@ json-schema	42
 service-dispatch	42
 service-dispatch-async	42
 service-dispatch-constraints	42
+service-dispatch-progress	42
 wire-string-enum	42
 rpc-service-result	42
 rpc-service-pinned	42

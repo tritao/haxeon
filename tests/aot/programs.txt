@@ -506,6 +506,7 @@ scoped-cleanup
 service-dispatch
 service-dispatch-async
 service-dispatch-constraints
+service-dispatch-progress
 sha256
 short-circuit
 single-argument-lambda

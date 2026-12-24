@@ -201,6 +201,7 @@ class RpcServiceTyping {
 			metadata = method.metadata ?? [],
 			input = session.temporary("$rpc:input"),
 			inputValue = TemporaryVariable(input, at),
+			progress = session.temporary("$rpc:progress"),
 			bindings:Array<AstStatement> = [],
 			passed:Array<AstExpression> = [],
 			inputSchema:AstExpression;
@@ -222,15 +223,20 @@ class RpcServiceTyping {
 		function constraints(argument:AstArgument):Array<WireConstraint>
 			return WireCodecGenerator.memberConstraints(argument.metadata ?? [], resolved(argument.type),
 				'$qualified(${argument.name})');
-		var single = method.arguments.length == 1 && !AstPredicates.isOptionalArgument(method.arguments[0])
-			? method.arguments[0] : null;
+		// The call's `ProgressReporter` is passed by the dispatcher: the caller's arguments, and their schema, are the others.
+		var reporters = method.arguments.filter(argument -> isProgressReporter(resolved(argument.type))),
+			given = method.arguments.filter(argument -> !reporters.contains(argument));
+		if (reporters.length > 1)
+			BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+				'Service method "$qualified" takes more than one ProgressReporter', reporters[1].span);
+		var single = given.length == 1 && !AstPredicates.isOptionalArgument(given[0]) ? given[0] : null;
 		if (single != null && isRecord(resolved(single.type))) {
 			constraints(single);
 			inputSchema = schema(single.type);
 			passed.push(read(single, NullLiteral(at), single.type));
 		} else {
 			var properties:Array<AstExpression> = [], required:Array<AstExpression> = [];
-			for (argument in method.arguments) {
+			for (argument in given) {
 				var key = StringLiteral(argument.name, at),
 					type = argument.type,
 					nullable = resolved(type).match(TNullable(_)),
@@ -267,6 +273,8 @@ class RpcServiceTyping {
 			}
 			inputSchema = runtime("argumentsSchema", [ArrayLiteral(properties, at), ArrayLiteral(required, at)], at);
 		}
+		if (reporters.length == 1)
+			passed.insert(method.arguments.indexOf(reporters[0]), TemporaryVariable(progress, at));
 		// A generated lambda is told from others by its span (`ClosureTyper`), so each has one of its own.
 		function lambda(part:String, parameters:Array<AstArgument>, statements:Array<AstStatement>):AstExpression {
 			var subject = qualified + "." + part;
@@ -324,7 +332,8 @@ class RpcServiceTyping {
 			], at);
 		}
 		var prepare = lambda("prepare", [parameter(input, NamedType(StdlibNames.JSON_VALUE), at)],
-			bindings.concat([Return(lambda("call", [], [Return(answered, at)]), at)]));
+			bindings.concat([Return(lambda("call",
+			[parameter(progress, NamedType(StdlibNames.PROGRESS_REPORTER), at)], [Return(answered, at)]), at)]));
 		return runtime(async ? "describeAsync" : "describe", [
 			StringLiteral(name, at),
 			StringLiteral(DeclarationComments.prose(documentation), at),
@@ -344,6 +353,14 @@ class RpcServiceTyping {
 	static function isRecord(type:CompilerType):Bool
 		return switch TypeRelations.abstractRepresentation(type) {
 			case TAnonymous(_, _), TInstance(NominalKind.Class, _, _): true;
+			default: false;
+		};
+
+	/** Whether a parameter of `type` takes the call's `ProgressReporter`, which may be nullable for callers that have none. */
+	static function isProgressReporter(type:CompilerType):Bool
+		return switch type {
+			case TNullable(present): isProgressReporter(present);
+			case TInstance(NominalKind.Class, name, _): name.name == StdlibNames.PROGRESS_REPORTER;
 			default: false;
 		};
 

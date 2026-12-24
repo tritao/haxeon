@@ -129,6 +129,8 @@ class JsonSchemaMain {
 		expectServiceError("function run(value:Dynamic):Int;", "JsonSchema does not support type");
 		expectServiceError("function run():Dynamic;", "JsonSchema does not support type");
 		expectServiceError("function run(value:Int = 1 + 1):Int;", "must be a literal");
+		expectServiceError("function run(first:ProgressReporter, second:Null<ProgressReporter>):Int;",
+			"takes more than one ProgressReporter");
 		expectServiceError('@:name("stop") function run():Int; function stop():Int;', 'have the same name "stop"');
 		expectServiceError("@:readOnly @:mutating function run():Int;", "cannot be both @:readOnly and @:mutating");
 		expectServiceError("@:readOnly(true) function run():Int;", "@:readOnly does not accept arguments");

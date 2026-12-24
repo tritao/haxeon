@@ -150,6 +150,49 @@ takes such methods beside the others and gives `AsyncServiceMethodInfo`, whose `
 arguments, and that of a method that returns no `Future`, has settled when `invokeJson` returns. Otherwise it settles with
 the method's future, as `Cancelled` or `Stopped` too, and `cancel()` cancels that future.
 
+### Progress of a long call
+
+A method that takes a `ProgressReporter`, in any position, can say how far it has come. The dispatcher passes the reporter: it is
+not in `inputSchema`, a record beside it is still the whole input, and methods without one need no change. It must be a parameter
+of its own, at most one: a reporter inside a record or list is not the call's, and reports to no one.
+
+```haxe
+interface Stock {
+	@:name("stock.cut")
+	function cut(request:CutRequest, progress:ProgressReporter):Result<CutPlan, String>;
+}
+
+function cut(request:CutRequest, progress:ProgressReporter):Result<CutPlan, String> {
+	progress.report(0, request.panels.length, "nesting");
+	for (panel in request.panels) {
+		cutPanel(panel);
+		progress.step(panel.name); // one more of the same total
+	}
+	return Ok(plan());
+}
+```
+
+A `ProgressEvent` has `current`, `total` and `message`, the last two nullable, and `fraction()`, from 0 to 1. Its listener runs
+within `report`, on the thread that reports, and an exception it throws passes through to the method. No JSON is involved:
+
+- Code in the same process passes its own reporter: `stock.cut(request, ProgressReporter(event -> show(event)))`, or
+  `ProgressReporter()` to ignore the reports. A method may declare `?progress:ProgressReporter` so that callers can leave it out.
+- `invokeWithProgress(input, listener)`, in both `ServiceMethodInfo` and `AsyncServiceMethodInfo`, is `invokeJson` with a listener;
+  `invokeJson` itself reports to no one. Reports end with the call: once it has returned, thrown or settled, `Cancelled`
+  and `Stopped` included, the reporter drops what the method still reports, and `isObserved()` is false.
+
+`ServiceDispatch.progressNotifications(params, send)` is a listener for JSON-RPC and MCP. It passes `send` a
+`notifications/progress` message for each event when the request's `params` have a string or integer `_meta.progressToken`,
+and nothing without one:
+
+```haxe
+method.invokeWithProgress(arguments, ServiceDispatch.progressNotifications(params, message -> write(message.toString())))
+	.onComplete(outcome -> answer(id, outcome));
+```
+
+MCP wants `progress` to increase with every notification, so an event whose `current` is not above the last one sent is left out
+of the wire, as is one that is not finite; typed listeners get them all. `step` always advances.
+
 ## Handshake and reconnect
 
 Create immutable `RpcPeerOptions` with an application version string, offered

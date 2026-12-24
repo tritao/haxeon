@@ -1,5 +1,6 @@
 package std.rpc;
 
+import std.Int64;
 import std.async.Future;
 import std.async.Outcome;
 import std.async.Promise;
@@ -36,6 +37,66 @@ enum DispatchError {
 		}
 }
 
+/** How far a call has come, as its handler reported it through a `ProgressReporter`. */
+struct ProgressEvent {
+	/** How much is done, in a unit of the handler's own, such as panels cut or bytes written. */
+	public final current:Float;
+
+	/** What `current` is when all is done, or null while the handler does not know. */
+	public final total:Null<Float>;
+
+	/** What the handler is doing, for a person to read. */
+	public final message:Null<String>;
+
+	/** The part that is done, from 0 to 1; null without a positive `total`. */
+	public function fraction():Null<Float> {
+		final whole = total;
+		return whole == null || !(whole > 0) ? null : Math.max(0, Math.min(1, current / whole));
+	}
+}
+
+/**
+ * What a long-running method reports its progress through. A service method takes one as a parameter, in any place:
+ *
+ * ```haxe
+ * function cut(request:CutRequest, progress:ProgressReporter):Result<CutPlan, String>;
+ * ```
+ *
+ * `ServiceDispatch` passes it: the parameter is not in `inputSchema`, and JSON cannot give it. Code in the same process passes
+ * its own, `ProgressReporter(event -> show(event))`, whose listener gets each typed `ProgressEvent` within `report`, or
+ * `ProgressReporter()`, which drops them. An exception the listener throws passes through `report` to the method.
+ */
+class ProgressReporter {
+	var listener:Null<ProgressEvent->Void>;
+	var current = 0.0;
+	var total:Null<Float> = null;
+
+	/** A reporter that calls `listener` with each event, or drops them all without one. */
+	public function new(escaping ?listener:ProgressEvent->Void)
+		this.listener = listener;
+
+	/** Whether a report reaches anyone, for a method whose messages take work to make. False once the call has its answer. */
+	public function isObserved():Bool
+		return listener != null;
+
+	/** Reports that `current` of `total` is done; leave `total` out while it is not known. */
+	public function report(current:Float, ?total:Float, ?message:String):Void {
+		this.current = current;
+		this.total = total;
+		final observer = listener;
+		if (observer != null)
+			observer(ProgressEvent(current, total, message));
+	}
+
+	/** Reports that one more is done than the last report said, of the same total. */
+	public function step(?message:String):Void
+		report(current + 1, total, message);
+
+	/** Drops what is reported from here on: the call has its answer. */
+	internal function close():Void
+		listener = null;
+}
+
 /** One method of a service: how to describe it to a caller, and how to call it with JSON. */
 typedef ServiceMethodInfo = {
 	/** The method's name, or the one `@:name("...")` gives it. */
@@ -67,6 +128,13 @@ typedef ServiceMethodInfo = {
 	 * exception the method throws passes through.
 	 */
 	final invokeJson:JsonValue->Result<JsonValue, DispatchError>;
+
+	/**
+	 * `invokeJson`, calling a listener with what the method reports through its `ProgressReporter`, during the call. A method
+	 * that takes none reports nothing. `progressNotifications` makes a listener for JSON-RPC.
+	 */
+	final invokeWithProgress:(input:JsonValue,
+		@:escaping listener:ProgressEvent->Void) -> Result<JsonValue, DispatchError>;
 }
 
 /** `ServiceMethodInfo` for a method that may answer later (`ofAsync`). */
@@ -95,6 +163,13 @@ typedef AsyncServiceMethodInfo = {
 	 * `Stopped` included, and `cancel()` cancels that one. An exception the method throws passes through.
 	 */
 	final invokeJson:JsonValue->Future<Result<JsonValue, DispatchError>>;
+
+	/**
+	 * `invokeJson`, calling a listener with what the method reports through its `ProgressReporter` until the future settles,
+	 * and never after: a report made later, by work that a cancelled call left running, is dropped.
+	 */
+	final invokeWithProgress:(input:JsonValue,
+		@:escaping listener:ProgressEvent->Void) -> Future<Result<JsonValue, DispatchError>>;
 }
 
 /**
@@ -110,39 +185,91 @@ extern function of<Service>(implementation:Service):Array<ServiceMethodInfo>;
 /** The methods of interface `Service` as `of` gives them, which may return a `Future`: each call answers with one. */
 extern function ofAsync<Service>(implementation:Service):Array<AsyncServiceMethodInfo>;
 
+/** The finite `value` as JSON: an integer when it is whole, as a count is, and exact. */
+internal function amount(value:Float):JsonValue
+	return Math.abs(value) <= 9007199254740991.0 && value.truncate() == value
+		? Integer(Int64.fromFloat(value)) : Number(value);
+
+/**
+ * A listener for `invokeWithProgress` that passes `send` a JSON-RPC `notifications/progress` message, as MCP defines it, for
+ * each event. `params` is the request's, which asks for them with a string or integer in `_meta.progressToken`; without one the
+ * listener sends nothing.
+ *
+ * MCP requires `progress` to increase with each notification, so an event whose `current` is not above the last one sent is
+ * left out, as is one that is not finite: `ProgressReporter.step` always advances.
+ */
+function progressNotifications(params:Null<JsonValue>, escaping send:JsonValue->Void):ProgressEvent->Void {
+	final token = params?.field("_meta")?.field("progressToken");
+	if (token == null || !token.match(Text(_) | Integer(_)))
+		return _ -> {};
+	var last = Math.NEGATIVE_INFINITY;
+	return event -> {
+		if (!Math.isFinite(event.current) || event.current <= last)
+			return;
+		last = event.current;
+		final fields = [JsonField("progressToken", token), JsonField("progress", amount(event.current))];
+		final total = event.total, message = event.message;
+		if (total != null && Math.isFinite(total))
+			fields.push(JsonField("total", amount(total)));
+		if (message != null)
+			fields.push(JsonField("message", Text(message)));
+		send(Object(JsonObject.of([
+			JsonField("jsonrpc", Text("2.0")),
+			JsonField("method", Text("notifications/progress")),
+			JsonField("params", Object(JsonObject.of(fields)))
+		])));
+	};
+}
+
 // What follows is called by the code the compiler makes for `of` and `ofAsync`.
 
 internal function describe(name:String, doc:String, readOnly:Bool, inputSchema:JsonValue, outputSchema:JsonValue,
 		errorSchema:Null<JsonValue>,
-		@:escaping prepare:JsonValue-> (() -> Result<String, DispatchError>)):ServiceMethodInfo {
+		@:escaping prepare:JsonValue-> (ProgressReporter -> Result<String, DispatchError>)):ServiceMethodInfo {
 	final patterns = patternsOf(name, inputSchema);
-	return {name: name,
+	function invoke(input:JsonValue, progress:ProgressReporter):Result<JsonValue, DispatchError> {
+		defer progress.close();
+		return switch prepared(inputSchema, patterns, prepare, input) {
+			case Ok(call): parsed(call(progress));
+			case Err(error): Err(error);
+		}
+	}
+	return {
+		name: name,
 		doc: doc,
 		readOnly: readOnly,
 		inputSchema: inputSchema,
 		outputSchema: outputSchema,
 		errorSchema: errorSchema,
-		invokeJson: input -> switch prepared(inputSchema, patterns, prepare, input) {
-			case Ok(call): parsed(call());
-			case Err(error): Err(error);
-		}
+		invokeJson: input -> invoke(input, ProgressReporter()),
+		invokeWithProgress: (input, listener) -> invoke(input, ProgressReporter(listener))
 	};
 }
 
 internal function describeAsync(name:String, doc:String, readOnly:Bool, inputSchema:JsonValue, outputSchema:JsonValue,
 		errorSchema:Null<JsonValue>,
-		@:escaping prepare:JsonValue-> (() -> Future<Result<JsonValue, DispatchError>>)):AsyncServiceMethodInfo {
+		@:escaping prepare:JsonValue-> (ProgressReporter -> Future<Result<JsonValue, DispatchError>>)):AsyncServiceMethodInfo {
 	final patterns = patternsOf(name, inputSchema);
-	return {name: name,
+	function invoke(input:JsonValue, progress:ProgressReporter):Future<Result<JsonValue, DispatchError>>
+		return switch prepared(inputSchema, patterns, prepare, input) {
+			case Ok(call):
+				final answer = try call(progress) catch (error:Exception) {
+					progress.close();
+					throw error;
+				};
+				// The first to hear of the outcome, so nothing is reported after the caller has it.
+				answer.onComplete(_ -> progress.close());
+			case Err(error): Future.resolved((Err(error):Result<JsonValue, DispatchError>));
+		}
+	return {
+		name: name,
 		doc: doc,
 		readOnly: readOnly,
 		inputSchema: inputSchema,
 		outputSchema: outputSchema,
 		errorSchema: errorSchema,
-		invokeJson: input -> switch prepared(inputSchema, patterns, prepare, input) {
-			case Ok(call): call();
-			case Err(error): Future.resolved((Err(error):Result<JsonValue, DispatchError>));
-		}
+		invokeJson: input -> invoke(input, ProgressReporter()),
+		invokeWithProgress: (input, listener) -> invoke(input, ProgressReporter(listener))
 	};
 }
 
@@ -150,8 +277,9 @@ internal function describeAsync(name:String, doc:String, readOnly:Bool, inputSch
  * The call of the method with the arguments `input` holds. Only reading them is guarded, and the caller makes the call: a
  * `WireFailure` the method throws is the method's.
  */
-internal function prepared<T>(schema:JsonValue, patterns:Map<String, Regex>, prepare:JsonValue-> (() -> T),
-		input:JsonValue):Result<() -> T, DispatchError> {
+internal function prepared<T>(schema:JsonValue, patterns:Map<String, Regex>,
+		prepare:JsonValue-> (ProgressReporter -> T),
+		input:JsonValue):Result<ProgressReporter->T, DispatchError> {
 			try {
 				if (input.asObject() == null)
 					throw WireFailure(Malformed("Expected a JSON object of arguments"));
