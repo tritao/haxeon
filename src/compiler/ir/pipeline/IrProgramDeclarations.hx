@@ -196,6 +196,11 @@ class IrProgramDeclarations {
 				type: generator.lowerType(TInstance(NominalKind.Class, DeclarationId.of(StdlibNames.OBSERVABLE_SOURCE),
 					[]))
 			});
+		var erasedArrays = generator.erasedArraysOf(classDecl.name);
+		if (erasedArrays != null)
+			for (field in erasedArrays.fields)
+				if (field.owner == classDecl.name)
+					fields.push({name: ProgramFacts.elementsField(field.name), type: TypeRef});
 		var dynamicSlots:Map<String, Bool> = [];
 		var current:Null<compiler.types.TypedAst.TypedClass> = classDecl;
 		while (current != null) {

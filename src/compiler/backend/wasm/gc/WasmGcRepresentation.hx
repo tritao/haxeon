@@ -136,7 +136,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		return switch valueType(type) {
 			case Ref(ref): [RefNull(ref.heap), LocalSet(destination)];
 			case I32 if ((switch (type) {
-				case RawPtr: true;
+				case RawPtr, TypeRef: true;
 				default: false;
 			}) || isNativeCallbackType(type)): [I32Const(0), LocalSet(destination)];
 			default: throw new InternalError('Wasm GC null value requires a reference type, got $type');
@@ -153,7 +153,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 
 	public function nullTest(type:IrType):WasmInstruction
 		return switch type {
-			case EnumTag(_): I32Eqz;
+			case EnumTag(_) | TypeRef: I32Eqz;
 			default: RefIsNull;
 		};
 

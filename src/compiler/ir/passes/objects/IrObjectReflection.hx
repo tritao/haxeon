@@ -28,6 +28,9 @@ private typedef ReflectedLayout = {
 	/** The fields as the class declares them (`IrNullableScalarFlow.declaredFields`). */
 	final fields:Array<IrObjectField>;
 
+	/** The arrays held erased, by name, each with the hidden field beside it that holds their element type (`ProgramFacts.elementsField`). */
+	final elements:Map<String, String>;
+
 	/** The scalar of each field stored as a flag and a payload, by its name. */
 	final split:Map<String, IrType>;
 
@@ -58,9 +61,18 @@ private class StoreGuards {
 		return new StoreGuards(isSet || symbol == "__reflect_delete_field", isSet && arrayChecks);
 	}
 
-	/** Whether `field` does not take every value of its runtime type, or null. */
-	public function guarded(field:IrObjectField):Bool
-		return (any && field.nonNull == true) || checksElements(field);
+	/** Whether `field`, a field of `layout`, does not take every value of its runtime type, or null. */
+	public function guarded(layout:ReflectedLayout, field:IrObjectField):Bool
+		return (any && field.nonNull == true) || checksElements(field) || checksErased(layout, field);
+
+	/** Whether some layout with the field `field` of an object guards it, or the array the hidden field `field` is beside. */
+	public function guardsObjectField(field:IrObjectField):Bool
+		return (any && field.nonNull == true) || checksElements(field)
+			|| (checksArrays && StringTools.startsWith(field.name, ProgramFacts.ELEMENTS_PREFIX));
+
+	/** Whether a store into `field` checks the elements of the array it stores against those `layout`'s instance was made with. */
+	public function checksErased(layout:ReflectedLayout, field:IrObjectField):Bool
+		return checksArrays && layout.elements.exists(field.name);
 
 	/** Whether a store into `field` checks the elements of the array it stores. */
 	public function checksElements(field:IrObjectField):Bool
@@ -261,7 +273,7 @@ class IrObjectReflection {
 			layout.observable ? "observable" : ""
 		];
 		for (field in layout.fields)
-			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}${field.nonNull == true ? " non-null" : ""}${layout.optional.exists(field.name) ? " optional" : ""}');
+			parts.push('field ${field.name} ${IrTypeIdentity.text(IrTypeTools.valueType(field.type))}${layout.split.exists(field.name) ? " split" : ""}${field.nonNull == true ? " non-null" : ""}${layout.optional.exists(field.name) ? " optional" : ""}${layout.elements.exists(field.name) ? " elements" : ""}');
 		for (method in layout.methods)
 			parts.push('method ${method.name} ${method.functionName} ${IrTypeIdentity.text(method.type)}');
 		var bits = layout.observableBits;
@@ -522,7 +534,7 @@ class IrObjectReflection {
 			if (object.boxedValue != null || (listsFields && object.optionalFields != null))
 				return true;
 			for (field in object.fields)
-				if (field.name == "$haxeonObservableState" || guards.guarded(field)
+				if (field.name == "$haxeonObservableState" || guards.guardsObjectField(field)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					return true;
 		}
@@ -548,7 +560,7 @@ class IrObjectReflection {
 			var affected = layout.payload != null || layout.observable
 				|| (listsFields && layout.optional.iterator().hasNext());
 			for (field in layout.fields)
-				if (guards.guarded(field)
+				if (guards.guarded(layout, field)
 					|| needsLogicalReflection(IrTypeTools.valueType(field.type), values, projectValues))
 					affected = true;
 			if (affected) layout;
@@ -580,13 +592,16 @@ class IrObjectReflection {
 			classIds:Null<IrClassIdState>):IrFunction {
 		var isSet = native.symbol == "__reflect_set_field";
 		var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
-		var allGuardOnly = guards.any && layouts.length > 0, checksArrays = false;
+		// A guard takes the object only when some array's elements are known by its instance alone.
+		var allGuardOnly = guards.any && layouts.length > 0, checksArrays = false, takesObject = false;
 		if (guards.any)
 			for (layout in layouts) {
 				var only = needsOnlyGuard(layout, values, projectValues);
 				if (only) {
 					guardOnly.set(layout.name, true);
-					if (Lambda.exists(layout.fields, guards.checksElements))
+					if (Lambda.exists(layout.fields, field -> guards.checksErased(layout, field)))
+						checksArrays = takesObject = true;
+					else if (Lambda.exists(layout.fields, guards.checksElements))
 						checksArrays = true;
 				} else
 					allGuardOnly = false;
@@ -619,7 +634,7 @@ class IrObjectReflection {
 				var ownNames = [for (field in obj.fields) field.name => true];
 				var ownGuarded = [
 					for (field in layout.fields)
-						if (guards.guarded(field) && ownNames.exists(field.name)) field
+						if (guards.guarded(layout, field) && ownNames.exists(field.name)) field
 				];
 				if (ownGuarded.length == 0 && parentName != null) {
 					guardTarget.set(name, parentName);
@@ -637,12 +652,13 @@ class IrObjectReflection {
 				var targetFn = guardTarget.get(name);
 				if (targetFn != null)
 					guardPrints.set(targetFn,
-						[for (field in chain.ownGuarded) field.name].join(",") + ">" + (chain.parent ?? ""));
+						[for (field in chain.ownGuarded) field.name].join(",") + ">" + (chain.parent ?? "")
+						+ (takesObject ? "\nobject" : ""));
 			}
 			guardPrints.set(native.name, [
 				for (layout in layouts)
 					guardOnly.exists(layout.name) ? guardTarget.get(layout.name) ?? "" : ""
-			].join("\n") + (checksArrays ? "\narrays" : ""));
+			].join("\n") + (checksArrays ? "\narrays" : "") + (takesObject ? "\nobject" : ""));
 		}
 		var emittedGuards = new Map<String, Bool>();
 		for (layout in layouts) {
@@ -661,6 +677,7 @@ class IrObjectReflection {
 					reader.read(LAYOUT, layout.name);
 					reader.read(GUARDS, guardFn);
 					var inner = new IrBuilder(),
+						object = takesObject ? inner.argument("object", Dyn) : null,
 						fieldName = inner.argument("field", Bytes),
 						value = isSet ? inner.argument("value", Dyn) : null;
 					for (field in guardInfo.ownGuarded) {
@@ -674,7 +691,10 @@ class IrObjectReflection {
 							if (field.nonNull == true)
 								guardNonNullWrite(inner, layout.name, field.name, value);
 							// The cast throws for an array of other elements, and gives an array whose storage is still open the field's.
-							if (guards.checksElements(field))
+							if (object != null && guards.checksErased(layout, field))
+								checkErased(inner, layout, inner.safeCast(object, Obj(SymbolTable.intern(layout.name))),
+									field, value);
+							else if (guards.checksElements(field))
 								inner.safeCast(value, IrTypeTools.valueType(field.type));
 							inner.returnVoid();
 						}
@@ -682,7 +702,9 @@ class IrObjectReflection {
 					}
 					var parentFn = guardInfo.parent;
 					if (parentFn != null)
-						inner.call(parentFn, value == null ? [fieldName] : [fieldName, value], Void);
+						inner.call(parentFn,
+							(object == null ? [] : [object]).concat(value == null ? [fieldName] : [fieldName, value]),
+							Void);
 					inner.returnVoid();
 					inner.finish(guardFn, Void, Ordinary);
 				}));
@@ -709,6 +731,7 @@ class IrObjectReflection {
 						else
 							for (field in entry.fields)
 								writeField(inner, entry, result, field, readField(inner, entry, source, field));
+						copyElements(inner, entry, source, result);
 						inner.returnValue(inner.toDyn(result));
 					};
 				case "__reflect_has_field": (inner, entry, target, args) -> {
@@ -724,11 +747,9 @@ class IrObjectReflection {
 							guardObservableWrite(inner, entry, target, field.name);
 							if (field.nonNull == true)
 								guardNonNullWrite(inner, entry.name, field.name, args[1]);
-							writeField(inner, entry, logicalObject(inner, entry, target), field,
-								(switch (IrTypeTools.valueType(field.type)) {
-									case Dyn: true;
-									default: false;
-								}) ? args[1] : inner.safeCast(args[1], IrTypeTools.valueType(field.type)));
+							var object = logicalObject(inner, entry, target);
+							writeField(inner, entry, object, field,
+								storedValue(inner, entry, object, field, args[1], guards.checksErased(entry, field)));
 							inner.returnValue(inner.constVoid());
 						});
 						inner.returnValue(inner.call(fallback, [inner.toDyn(target)].concat(args), Void));
@@ -764,7 +785,7 @@ class IrObjectReflection {
 			function callGuard(layout:ReflectedLayout):Void {
 				var targetFn = guardTarget.get(layout.name);
 				if (targetFn != null)
-					builder.call(targetFn, arguments, Void);
+					builder.call(targetFn, takesObject ? [object].concat(arguments) : arguments, Void);
 			}
 			if (allGuardOnly && isSet) {
 				var fastFallback = builder.createBlock();
@@ -847,11 +868,15 @@ class IrObjectReflection {
 			// Observable by the one definition the walk uses too (`isObservableClass`): the class or one it extends, or a box's payload.
 			var observable = isObservableClass(byName, payload == null ? name : payload);
 			var fieldOwners = fieldOwnersOf(byName, object);
-			var split:Map<String, IrType> = [], optional:Map<String, Bool> = [];
+			var split:Map<String, IrType> = [],
+				optional:Map<String, Bool> = [],
+				elements:Map<String, String> = [];
 			for (owner in fieldOwners) {
 				var optionalNames = owner.optionalFields ?? [];
 				for (field in IrNullableScalarFlow.declaredFields(owner.fields, split))
-					if (field.name != "$haxeonObservableState") {
+					if (StringTools.startsWith(field.name, ProgramFacts.ELEMENTS_PREFIX))
+						elements.set(field.name.substr(ProgramFacts.ELEMENTS_PREFIX.length), field.name);
+					else if (field.name != "$haxeonObservableState") {
 						fields.push(field);
 						if (optionalNames.indexOf(field.name) >= 0
 							&& (split.exists(field.name) || holdsNull(IrTypeTools.valueType(field.type), byName)))
@@ -877,6 +902,7 @@ class IrObjectReflection {
 			result.push({layout: {name: name,
 				isValue: object.isValue,
 				fields: fields,
+				elements: elements,
 				split: split,
 				optional: optional,
 				methods: sortedMethods,
@@ -905,6 +931,7 @@ class IrObjectReflection {
 			else
 				for (field in layout.fields)
 					writeField(builder, layout, result, field, readField(builder, layout, typed, field));
+			copyElements(builder, layout, typed, result);
 			builder.returnValue(builder.toDyn(result));
 		}, builder -> builder.constNull(Dyn));
 
@@ -947,15 +974,64 @@ class IrObjectReflection {
 			guardObservableWrite(builder, layout, typed, field.name);
 			if (field.nonNull == true)
 				guardNonNullWrite(builder, layout.name, field.name, value);
-			writeField(builder, layout, logicalObject(builder, layout, typed), field,
-				(switch (IrTypeTools.valueType(field.type)) {
-					case Dyn: true;
-					default: false;
-				}) ? value : builder.safeCast(value, IrTypeTools.valueType(field.type)));
+			var object = logicalObject(builder, layout, typed);
+			writeField(builder, layout, object, field,
+				storedValue(builder, layout, object, field, value, layout.elements.exists(field.name)));
 			builder.returnValue(builder.constBool(true));
 		});
 		builder.returnValue(builder.constBool(false));
 	}
+
+	/** The Dynamic `value` as `field` of `object` takes it, its elements checked against the instance's (`checkErased`) with `erased`. */
+	static function storedValue(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField,
+			value:IrValue, erased:Bool):IrValue {
+		var type = IrTypeTools.valueType(field.type);
+		if (type.match(Dyn))
+			return value;
+		if (!erased)
+			return builder.safeCast(value, type);
+		var inputs:Array<IrPhiInput> = [];
+		checkErased(builder, layout, object, field, value, checked -> {
+			var stored = builder.safeCast(checked == null ? value : builder.toDyn(checked), type);
+			inputs.push({block: builder.currentBlock().id, value: stored});
+		});
+		return builder.phi(type, inputs);
+	}
+
+	/**
+	 * Fails unless the Dynamic `value` can be the array field `field` of `object`, whose element type is the one the instance was made
+	 * with. An array whose storage is still open gets the element type, as from a cast. `accepted` goes on with the checked array,
+	 * or with null for an instance that does not say what its elements are (`ProgramFacts.elementsField`) and takes any array.
+	 */
+	static function checkErased(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField,
+			value:IrValue, ?accepted:Null<IrValue>->Void):Void {
+		var hidden = layout.elements.get(field.name);
+		if (hidden == null)
+			throw new InternalError('"${layout.name}.${field.name}" has no element type to check');
+		var element = builder.fieldGet(object, hidden, TypeRef),
+			known = builder.createBlock(),
+			unknown = builder.createBlock(),
+			done = builder.createBlock();
+		builder.branch(builder.equal(element, builder.constNull(TypeRef)), unknown, known);
+		builder.select(known);
+		var checked = builder.call("__array_check_cast", [builder.safeCast(value, Array(Dyn)), element], Array(Dyn));
+		if (accepted != null)
+			accepted(checked);
+		builder.jump(done);
+		builder.select(unknown);
+		if (accepted != null)
+			accepted(null);
+		builder.jump(done);
+		builder.select(done);
+	}
+
+	/** Makes `copy` hold arrays of the elements `source`, of the same layout, does. */
+	static function copyElements(builder:IrBuilder, layout:ReflectedLayout, source:IrValue, copy:IrValue):Void
+		for (field in layout.fields) {
+			var hidden = layout.elements.get(field.name);
+			if (hidden != null)
+				builder.fieldSet(copy, hidden, builder.fieldGet(source, hidden, TypeRef));
+		}
 
 	static function fieldCount(native:IrNative, layouts:Array<ReflectedLayout>, derived:IrDerivedHelpers):IrFunction
 		return derived.make(native.name, reader -> {

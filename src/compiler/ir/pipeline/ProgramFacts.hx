@@ -6,10 +6,25 @@ import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir.IrType;
+import compiler.types.Type.CompilerType;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedInterface;
 import compiler.types.TypedAst.TypedProgram;
+
+/** An array field held as an array of `Dynamic`: the class that declares it, its name and its declared element type. */
+typedef ErasedArray = {
+	final owner:String;
+	final name:String;
+	final element:CompilerType;
+}
+
+/** The erased arrays of a class and the type parameters their element types are in terms of. */
+typedef ErasedArrays = {
+	final parameters:Array<String>;
+	final fields:Array<ErasedArray>;
+}
 
 /**
  * What the IR generator and the IR passes know about the whole typed program, derived from it once per build: enum layouts, which
@@ -40,6 +55,38 @@ class ProgramFacts {
 	public var observableClasses:SymbolMap<Bool> = new SymbolMap();
 	public var observableStateOwners:SymbolMap<String> = new SymbolMap();
 
+	/**
+	 * Per class, its type parameters and the element types, in terms of them, of the array fields it or a class it extends holds
+	 * erased (`TypedErasedStorage`), the bases' first. A class with none has no entry.
+	 */
+	final erasedArrays:SymbolMap<ErasedArrays> = new SymbolMap();
+
+	/** What the names of the hidden fields beside erased arrays start with (`elementsField`). */
+	public static inline final ELEMENTS_PREFIX = "$haxeonElements:";
+
+	/**
+	 * The hidden field beside the erased array field `field`, in the class that declares it: the element type the instance was
+	 * made with, or null when the code that made it did not know. A store by name checks the array it stores against it
+	 * (`IrObjectReflection`), as the field's own type says nothing of its elements.
+	 */
+	public static inline function elementsField(field:String):String
+		return ELEMENTS_PREFIX + field;
+
+	/** The erased array fields of the class `className`, inherited ones included, and its type parameters; null for none. */
+	public function erasedArraysOf(className:String):Null<ErasedArrays> {
+		var id = SymbolTable.known(className);
+		return id.isNone() ? null : erasedArrays.get(id);
+	}
+
+	/** Class `className`'s erased arrays, spelt; "" for none. */
+	function erasedArraysText(id:SymbolId):String {
+		var arrays = erasedArrays.get(id);
+		return arrays == null ? "" : arrays.parameters.join(",") + ";" + [
+			for (field in arrays.fields)
+				field.owner + "." + field.name + ":" + compiler.semantic.SemanticSignature.type(field.element)
+		].join(",");
+	}
+
 	public static function sameGenericOwnerOrigins(left:ProgramFacts, right:ProgramFacts):Bool
 		return left == right || sameSymbolTexts(left.genericOwnerOrigins, right.genericOwnerOrigins);
 
@@ -48,12 +95,19 @@ class ProgramFacts {
 		return left == right || sameSymbolFieldBits(left.observableFieldBitsById, right.observableFieldBitsById);
 
 	/**
-	 * Class `className`'s observable layout, spelt: each observable field with its bit, in bit order; "" for a class that is not
-	 * observable. Lowering reads it where it lowers a field access (`compiler.compilation.LoweringFacts.layouts`).
+	 * What lowering reads of class `className` besides its declaration (`compiler.compilation.LoweringFacts.layouts`), spelt: where it
+	 * lowers a field access, each observable field with its bit, in bit order; where it makes an instance, its erased arrays.
 	 */
-	public function observableLayout(className:String):String {
-		var id = compiler.core.Symbol.SymbolTable.known(className),
-			fields = id.isNone() ? null : observableFieldBitsById.get(id);
+	public function classLayout(className:String):String {
+		var id = SymbolTable.known(className);
+		if (id.isNone())
+			return "";
+		var arrays = erasedArraysText(id), observable = observableLayout(id);
+		return arrays == "" ? observable : observable + "|" + arrays;
+	}
+
+	function observableLayout(id:SymbolId):String {
+		var fields = observableFieldBitsById.get(id);
 		if (fields == null)
 			return "";
 		var entries = [for (field => bit in fields) {name: field.name(), bit: bit}];
@@ -182,6 +236,22 @@ class ProgramFacts {
 		return true;
 	}
 
+	static function sameErasedStorage(left:Null<TypedErasedStorage>, right:Null<TypedErasedStorage>):Bool {
+		if (left == null || right == null)
+			return left == right;
+		if (left.parameters.join(",") != right.parameters.join(",") || left.arrays.length != right.arrays.length
+			|| left.baseArguments.length != right.baseArguments.length)
+			return false;
+		for (index in 0...left.arrays.length)
+			if (left.arrays[index].field != right.arrays[index].field
+				|| !compiler.types.TypeRelations.equals(left.arrays[index].element, right.arrays[index].element))
+				return false;
+		for (index in 0...left.baseArguments.length)
+			if (!compiler.types.TypeRelations.equals(left.baseArguments[index], right.baseArguments[index]))
+				return false;
+		return true;
+	}
+
 	static function sameClassFacts(left:TypedClass, right:TypedClass):Bool {
 		if (left.name != right.name || left.base != right.base || left.isValue != right.isValue
 			|| left.specializationOrigin != right.specializationOrigin)
@@ -197,6 +267,8 @@ class ProgramFacts {
 				if (left.interfaces[i] != right.interfaces[i])
 					return false;
 		}
+		if (!sameErasedStorage(left.erasedStorage, right.erasedStorage))
+			return false;
 		if (left.fields == right.fields)
 			return true;
 		var leftFields = left.fields, rightFields = right.fields, li = 0, ri = 0;
@@ -278,6 +350,7 @@ class ProgramFacts {
 			id -> flag(observableClasses.get(id)));
 		symbolSection("observableStateOwners", [for (id in observableStateOwners.keys()) id],
 			id -> text(observableStateOwners.get(id)));
+		symbolSection("erasedArrays", [for (id in erasedArrays.keys()) id], erasedArraysText);
 		symbolSection("observableFieldBits", [for (id in observableFieldBitsById.keys()) id], id -> {
 			var bits = observableFieldBitsById.get(id);
 			if (bits == null)
@@ -332,6 +405,8 @@ class ProgramFacts {
 			return "observableClasses";
 		if (!sameSymbolTexts(observableStateOwners, other.observableStateOwners))
 			return "observableStateOwners";
+		if (!sameErasedArrays(other))
+			return "erasedArrays";
 		if (!sameSymbolFieldBits(observableFieldBitsById, other.observableFieldBitsById))
 			return "observableFieldBits";
 		if (!sameSymbolContracts(typedInterfaceContracts, other.typedInterfaceContracts))
@@ -394,6 +469,15 @@ class ProgramFacts {
 			count++;
 		}
 		return symbolMapSize(b) == count;
+	}
+
+	function sameErasedArrays(other:ProgramFacts):Bool {
+		if (symbolMapSize(erasedArrays) != symbolMapSize(other.erasedArrays))
+			return false;
+		for (id in erasedArrays.keys())
+			if (erasedArraysText(id) != other.erasedArraysText(id))
+				return false;
+		return true;
 	}
 
 	static function sameSymbolTexts(a:SymbolMap<String>, b:SymbolMap<String>):Bool {
@@ -550,6 +634,7 @@ class ProgramFacts {
 		var base = classDecl.base, baseId = base == null ? SymbolId.NONE : SymbolTable.intern(base);
 		if (!baseId.isNone())
 			classBases.set(id, baseId);
+		addErasedArrays(classDecl, id, baseId);
 		var equatableBase = !baseId.isNone() && equatableTypeIds.exists(baseId);
 		if (equatableBase
 			|| Lambda.exists(classDecl.interfaces,
@@ -566,6 +651,33 @@ class ProgramFacts {
 		observableFieldBitsById.set(id, byField);
 		observableStateOwners.set(id, observableBase.isNone() ? name : observableStateOwners.get(observableBase)
 			?? throw new InternalError('Observable class "${observableBase.name()}" has no state owner'));
+	}
+
+	/** Adds the erased arrays of `classDecl`: those of its base at the arguments it extends it with, then its own. */
+	function addErasedArrays(classDecl:TypedClass, id:SymbolId, baseId:SymbolId):Void {
+		var storage = classDecl.erasedStorage,
+			inherited = baseId.isNone() ? null : erasedArrays.get(baseId),
+			fields:Array<ErasedArray> = [];
+		if (inherited != null) {
+			var arguments = storage == null ? [] : storage.baseArguments,
+				substitutions:Map<String, CompilerType> = [
+					for (index in 0...inherited.parameters.length)
+						if (index < arguments.length) inherited.parameters[index] => arguments[index]
+				];
+			for (field in inherited.fields)
+				fields.push({
+					owner: field.owner,
+					name: field.name,
+					element: compiler.types.typing.GenericElaboration.substitute(field.element, null, substitutions)
+				});
+		}
+		if (storage != null && classDecl.nativeLayouts.length == 0)
+			for (array in storage.arrays)
+				if (Lambda.exists(classDecl.fields,
+					field -> field.name == array.field && IrProgramAssembler.hasPhysicalStorage(field)))
+					fields.push({owner: classDecl.name, name: array.field, element: array.element});
+		if (fields.length > 0)
+			erasedArrays.set(id, {parameters: storage == null ? [] : storage.parameters, fields: fields});
 	}
 
 	/** Whether interface `id` is `Observable` (`observable`) or one of the equality interfaces, or extends one. */

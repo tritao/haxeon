@@ -32,6 +32,7 @@ import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedStatement;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedAst.TypedLocal;
 import compiler.types.TypedAst.TypedField;
@@ -1742,6 +1743,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isNullSafe: typed.isNullSafe,
 					nativeLayouts: typed.nativeLayouts,
 					base: typed.base,
+					erasedStorage: typed.erasedStorage,
 					interfaces: typed.interfaces,
 					fields: typed.fields,
 					methods: methods,
@@ -1782,7 +1784,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var kept = ProgramTyperReuse.keptSpecialization(retained, request);
 		if (kept != null)
 			return kept.typed;
-		var declaration = ownerDeclaration(request.origin);
+		final declaration = ownerDeclaration(request.origin);
 		if (declaration == null)
 			throw new InternalError('Missing generic owner declaration "${request.origin}"');
 		return session.typeOwnerShape(request.name, declaration, () -> typeClass(declaration, null, true, request));
@@ -2066,6 +2068,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isNullSafe: shape.isNullSafe,
 			nativeLayouts: shape.nativeLayouts,
 			base: shape.base,
+			erasedStorage: shape.erasedStorage,
 			interfaces: shape.interfaces,
 			fields: fields,
 			methods: typedMethods,
@@ -2076,6 +2079,58 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			typed: typed,
 			output: cacheable ? shapeOutput : null,
 			methodOutputs: cacheable ? methodOutputs : null
+		};
+	}
+
+	/**
+	 * What the class `classDecl`, whose fields are typed as `fields`, does not say of its arrays (`TypedErasedStorage`), or null when
+	 * it says all; `own` maps its type parameters to themselves. A `final` field is left out: an array in one is checked where it is
+	 * read, so that an iterator or a view of an array carries no more than its array.
+	 */
+	function erasedStorage(classDecl:AstClass, fields:Array<TypedField>,
+			own:Map<String, CompilerType>):Null<TypedErasedStorage> {
+		var arrays:Array<{field:String, element:CompilerType}> = [],
+			baseArguments:Array<CompilerType> = [],
+			base = classDecl.base;
+		if (classDecl.typeParameters.length > 0)
+			for (field in classDecl.fields) {
+				if (field.isStatic || field.isFinal)
+					continue;
+				var typed = Lambda.find(fields, entry -> entry.name == field.name),
+					held = typed == null ? null : arrayElement(typed.type);
+				if (held == null || !holdsErased(held))
+					continue;
+				var element = arrayElement(session.declarations.types.fieldType(classDecl.name, field, own));
+				if (element != null && !holdsErased(element))
+					arrays.push({field: field.name, element: element});
+			}
+		if (base != null)
+			switch session.declarations.resolve(base, classDecl.span, own) {
+				case TInstance(NominalKind.Class, _, arguments):
+					baseArguments = arguments;
+				default:
+			}
+		return arrays.length == 0 && baseArguments.length == 0 ? null : {
+			parameters: classDecl.typeParameters,
+			arrays: arrays,
+			baseArguments: baseArguments
+		};
+	}
+
+	/** The element type of the array `type`, or null when it is not one. */
+	static function arrayElement(type:CompilerType):Null<CompilerType>
+		return switch TypeRelations.abstractRepresentation(type) {
+			case TArray(element): element;
+			case TNullable(inner): arrayElement(inner);
+			default: null;
+		};
+
+	/** Whether an element type is held as a `Dynamic`, or as an array of such. */
+	static function holdsErased(element:CompilerType):Bool {
+		var nested = arrayElement(element);
+		return nested != null ? holdsErased(nested) : switch element {
+			case TDynamic: true;
+			default: compiler.semantic.GenericSpecializationPolicy.isSharedReferenceType(element);
 		};
 	}
 
@@ -2130,6 +2185,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isNullSafe: typed.isNullSafe,
 			nativeLayouts: typed.nativeLayouts,
 			base: typed.base,
+			erasedStorage: typed.erasedStorage,
 			interfaces: typed.interfaces,
 			fields: typed.fields,
 			methods: bodies,
@@ -2376,6 +2432,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: baseName,
+			erasedStorage: isValue
+				|| isNativeValue ? null : erasedStorage(classDecl, fields, classSemanticSubstitutions),
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)
 					if (!StructProperties.isConstraintSyntax(interfaceType)
@@ -3465,6 +3523,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isNullSafe: typed.isNullSafe,
 					nativeLayouts: typed.nativeLayouts,
 					base: typed.base,
+					erasedStorage: typed.erasedStorage,
 					interfaces: typed.interfaces,
 					fields: typed.fields,
 					methods: nonNullMethods,
@@ -3793,6 +3852,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					isNullSafe: classDecl.isNullSafe,
 					nativeLayouts: nativeLayouts,
 					base: classDecl.base,
+					erasedStorage: classDecl.erasedStorage,
 					interfaces: classDecl.interfaces,
 					fields: classDecl.fields,
 					methods: classDecl.methods,

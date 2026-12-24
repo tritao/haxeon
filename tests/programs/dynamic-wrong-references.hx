@@ -76,8 +76,35 @@ class Unguarded extends Extended {
 
 class Generic<T> {
 	public var values:Array<T>;
+	public var nested:Array<Array<T>> = [];
+	public var maybe:Null<Array<T>> = null;
+
 	public function new(values:Array<T>) this.values = values;
 }
+
+class Integers extends Generic<Int> {
+	public function new() super([1, 2]);
+}
+
+class Pair<A, B> extends Generic<B> {
+	public var lefts:Array<A>;
+
+	public function new(lefts:Array<A>, values:Array<B>) {
+		super(values);
+		this.lefts = lefts;
+	}
+}
+
+/** A struct field makes the stores of its class generated code on HashLink too. */
+class Placed<T> {
+	public var point:Lists = new Lists([], []);
+	public var values:Array<T> = [];
+
+	public function new() {}
+}
+
+function genericOf<T>(value:T):Generic<T>
+	return new Generic<T>([value]);
 
 struct Lists {
 	public var ints:Array<Int>;
@@ -225,9 +252,8 @@ function arrayElements():Int {
 	open.ints = ints;
 	if (record.ints[1] != 5) return 9;
 	var generic = new Generic<Int>([1, 2]), genericView:Dynamic = generic;
-	// The class does not know its `T`, so a store cannot check for it: reading the array as the instance's type does.
-	genericView.values = strings;
-	if (!refusesCast(() -> keep(generic.values[1]))) return 10;
+	if (!refusesCast(() -> genericView.values = strings) || !refusesCast(() -> genericView.values = floats)
+		|| !refusesCast(() -> Reflect.setField(generic, "values", floats)) || generic.values[1] != 2) return 10;
 	genericView.values = ints;
 	if (generic.values[1] != 5) return 10;
 	var boxed:Dynamic = new Lists([1], ["a"]);
@@ -241,6 +267,42 @@ function arrayElements():Int {
 	untyped.push(10);
 	if (plain.ints.length != 3 || plain.ints[2] != 10) return 13;
 	return refusesCast(() -> d.ints = mixed) && plain.ints.length == 3 && mixed[1] == "nine" ? 0 : 14;
+}
+
+/** An instance of a generic class refuses arrays of other elements than the type arguments it was made with say. */
+function genericElements():Int {
+	var ints:Array<Int> = [5, 6], floats:Array<Float> = [1.5], names:Array<String> = ["n"];
+	function takesOnlyInts(view:Dynamic, field:String):Bool {
+		if (!refusesCast(() -> Reflect.setField(view, field, floats))
+			|| !refusesCast(() -> Reflect.setField(view, field, names))) return false;
+		Reflect.setField(view, field, ints);
+		return Reflect.field(view, field) == ints;
+	}
+	if (!takesOnlyInts(new Generic<Int>([1]), "values") || !takesOnlyInts(new Generic<Int>([1]), "maybe")) return 1;
+	// The base's `T` is what the class extends it with.
+	if (!takesOnlyInts(new Integers(), "values")) return 2;
+	final pair = new Pair<String, Int>(["l"], [1]), pairView:Dynamic = pair;
+	if (!takesOnlyInts(pair, "values") || !refusesCast(() -> pairView.lefts = ints)) return 3;
+	pairView.lefts = names;
+	if (pair.lefts[0] != "n" || pair.values[1] != 6) return 4;
+	if (!takesOnlyInts(genericOf(1), "values") || !takesOnlyInts(new Placed<Int>(), "values")) return 5;
+	final strings:Dynamic = new Generic<String>(["a"]);
+	if (!refusesCast(() -> strings.values = ints)) return 6;
+	strings.values = names;
+	final plains:Dynamic = new Generic<Plain>([]), others:Array<Holder> = [];
+	if (!refusesCast(() -> plains.values = others) || !refusesCast(() -> plains.values = names)) return 7;
+	// A field that takes any elements still does.
+	final any:Dynamic = new Generic<Dynamic>([]);
+	any.values = names;
+	any.values = floats;
+	final deep:Dynamic = new Generic<Int>([]), rows:Array<Array<Int>> = [[1]], columns:Array<Array<Float>> = [[1.5]];
+	deep.nested = rows;
+	if (!refusesCast(() -> deep.nested = columns) || deep.nested != rows) return 8;
+	// A copy is made with the same type arguments, and neither lists more fields than the class declares.
+	final copied:Dynamic = Reflect.copy(new Generic<Int>([1]));
+	if (!takesOnlyInts(copied, "values") || Reflect.fields(copied).length != 3) return 9;
+	deep.maybe = null;
+	return Reflect.fields(new Integers()).length == 3 && Reflect.fields(new Placed<Int>()).length == 2 ? 0 : 10;
 }
 
 /** A nullable function field takes null and a function of its arity; no function field takes one of another. */
@@ -356,7 +418,16 @@ function validStores():Int {
 }
 
 function main():Int {
-	var groups = [reflectedStores, dynamicStores, conversions, elements, validStores, arrayElements, functionFields];
+	var groups = [
+		reflectedStores,
+		dynamicStores,
+		conversions,
+		elements,
+		validStores,
+		arrayElements,
+		functionFields,
+		genericElements
+	];
 	for (index in 0...groups.length) {
 		var failed = groups[index]();
 		if (failed != 0)

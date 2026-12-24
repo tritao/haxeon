@@ -141,7 +141,7 @@ function fields(object:Dynamic):Array<String> {
 	for (index in 0...nativeFieldCount(object)) {
 		// A field the compiler stores in two slots is listed once: the runtime names one of them null.
 		var name:Null<String> = nativeFieldName(object, index);
-		if (name != null && name != Hidden.OBSERVABLE_STATE)
+		if (name != null && !Hidden.is(name))
 			result.push(name);
 	}
 	return result;
@@ -162,4 +162,11 @@ inline function isFunction(value:Dynamic):Bool
 private class Hidden {
 	/** The field the reactive runtime keeps on an observable object, which no program sees. */
 	public static inline final OBSERVABLE_STATE = "$haxeonObservableState";
+
+	/** What the fields that hold the element types of an instance's `Array<T>` fields start with (`ProgramFacts.elementsField`). */
+	static inline final ELEMENTS_PREFIX = "$haxeonElements:";
+
+	/** Whether a field an object lists is the compiler's or the runtime's own. */
+	public static inline function is(name:String):Bool
+		return name == OBSERVABLE_STATE || StringTools.startsWith(name, ELEMENTS_PREFIX);
 }

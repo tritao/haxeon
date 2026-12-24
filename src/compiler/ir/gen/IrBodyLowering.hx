@@ -3256,6 +3256,9 @@ class IrBodyLowering {
 						objectLocal = builder.internalLocal('new-object');
 					localTypes.set(objectLocal, objectType);
 					builder.store(objectLocal, object);
+					for (array in gen.erasedArrayElements(exprType, physicalName))
+						builder.fieldSet(builder.load(objectLocal, objectType), array.field,
+							builder.typeValue(array.element));
 					if (gen.facts.observableStateOwner(physicalName) != null)
 						builder.call(StdlibNames.RECORD_OBSERVABLE_CREATION,
 							[builder.toDyn(builder.load(objectLocal, objectType))], Void);

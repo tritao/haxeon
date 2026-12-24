@@ -17,6 +17,7 @@ import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedAnonymous;
 import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
+import compiler.types.TypedAst.TypedErasedStorage;
 import compiler.types.TypedAst.TypedField;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedInterface;
@@ -279,6 +280,31 @@ class StoredModuleCodec {
 		return method.isConstructor && method.arguments.length == 0 && method.span.start == entry.span.start
 			&& method.span.end == entry.span.end && method.span.file.origin == entry.span.file.origin;
 
+	static function writeErasedStorage(writer:ModuleRecordWriter, storage:Null<TypedErasedStorage>):Void {
+		var output = writer.output;
+		output.flag(storage != null);
+		if (storage == null)
+			return;
+		writer.texts(storage.parameters);
+		output.count(storage.arrays.length);
+		for (array in storage.arrays) {
+			output.text(array.field);
+			writer.types.type(array.element);
+		}
+		writer.types.types(storage.baseArguments);
+	}
+
+	static function readErasedStorage(reader:ModuleRecordReader):Null<TypedErasedStorage> {
+		var input = reader.input;
+		if (!input.flag())
+			return null;
+		var parameters = reader.texts(), arrays = [for (_ in 0...input.count()) {
+			var field = input.text();
+			{field: field, element: reader.types.type()};
+		}];
+		return {parameters: parameters, arrays: arrays, baseArguments: reader.types.types()};
+	}
+
 	static function writeSourceClass(writer:ModuleRecordWriter, entry:TypedClass):Void {
 		var output = writer.output;
 		output.text(entry.name);
@@ -305,6 +331,7 @@ class StoredModuleCodec {
 			}
 		}
 		writer.optionalText(entry.base);
+		writeErasedStorage(writer, entry.erasedStorage);
 		writer.texts(entry.interfaces);
 		output.count(entry.fields.length);
 		for (field in entry.fields) {
@@ -360,7 +387,9 @@ class StoredModuleCodec {
 				fields: layoutFields
 			};
 		}];
-		var base = reader.optionalText(), interfaces = reader.texts();
+		var base = reader.optionalText(),
+			erasedStorage = readErasedStorage(reader),
+			interfaces = reader.texts();
 		var fields:Array<TypedField> = [for (_ in 0...input.count()) {
 			var fieldName = input.text(),
 				type = reader.types.type(),
@@ -404,6 +433,7 @@ class StoredModuleCodec {
 			isNullSafe: isNullSafe,
 			nativeLayouts: nativeLayouts,
 			base: base,
+			erasedStorage: erasedStorage,
 			interfaces: interfaces,
 			fields: fields,
 			methods: methods,
@@ -916,6 +946,7 @@ class StoredModuleCodec {
 					isNullSafe: baseClass.isNullSafe,
 					nativeLayouts: baseClass.nativeLayouts,
 					base: baseClass.base,
+					erasedStorage: baseClass.erasedStorage,
 					interfaces: baseClass.interfaces,
 					fields: baseClass.fields,
 					methods: baseClass.methods,

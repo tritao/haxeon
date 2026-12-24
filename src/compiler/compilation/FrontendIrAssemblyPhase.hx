@@ -1461,6 +1461,7 @@ class FrontendIrAssemblyPhase {
 				isNullSafe: entry.isNullSafe,
 				nativeLayouts: entry.nativeLayouts,
 				base: entry.base,
+				erasedStorage: entry.erasedStorage,
 				interfaces: entry.interfaces,
 				fields: fields,
 				methods: entry.methods,

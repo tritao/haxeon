@@ -168,9 +168,17 @@ class WasmLinearDynamicArrays {
 				if (body.opcode(row) == IrOpcode.TypeValue)
 					typeValues.set(body.output(row), body.typeOperand(row));
 			for (row in body.rows())
-				if (body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2) {
-					var target = body.symbol(row).name;
-					if (target != "__array_check_cast" && target != "__array_alloc_typed_ref")
+				if (body.operandCount(row) == 2) {
+					// An instance holds the element types of its erased arrays, which a store by name checks (`IrObjectReflection`).
+					var receives = switch body.opcode(row) {
+						case IrOpcode.Call: switch body.symbol(row).name {
+								case "__array_check_cast", "__array_alloc_typed_ref": true;
+								default: false;
+							}
+						case IrOpcode.FieldSet: true;
+						default: false;
+					};
+					if (!receives)
 						continue;
 					var type = typeValues.get(body.operand(row, 1));
 					// Storage of arrays of arrays adopts the arrays it holds (`nestedElement`), so their element types are viewed too.

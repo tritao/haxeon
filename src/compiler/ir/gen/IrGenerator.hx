@@ -316,6 +316,49 @@ class IrGenerator {
 		return fid.isNone() ? null : fields.get(fid);
 	}
 
+	/**
+	 * The hidden fields (`ProgramFacts.elementsField`) an instance of `type`, whose class is `className`, is made with, each with
+	 * the element type its type arguments give the array beside it. One they do not say, as in code shared by every `T`, or whose
+	 * array takes any elements, is left out, and the field stays null.
+	 */
+	public function erasedArrayElements(type:CompilerType, className:String):Array<{field:String, element:IrType}> {
+		var arrays = erasedArraysOf(className), result:Array<{field:String, element:IrType}> = [];
+		if (arrays == null)
+			return result;
+		var arguments = switch type {
+			case TInstance(NominalKind.Class, _, arguments): arguments;
+			default: [];
+		};
+		var substitutions:Map<String, CompilerType> = [
+			for (index in 0...arrays.parameters.length)
+				if (index < arguments.length) arrays.parameters[index] => arguments[index]
+		];
+		for (array in arrays.fields) {
+			var declared = compiler.types.typing.GenericElaboration.substitute(array.element, null, substitutions);
+			if (mentionsTypeParameter(declared))
+				continue;
+			var element = lowerArrayElement(declared);
+			if (compiler.ir.passes.IrTargetLowering.isCheckedArray(Array(element)))
+				result.push({field: ProgramFacts.elementsField(array.name), element: element});
+		}
+		return result;
+	}
+
+	/** The erased arrays of class `className` (`ProgramFacts.erasedArraysOf`), which what is generated now reads. */
+	public function erasedArraysOf(className:String):Null<compiler.ir.pipeline.ProgramFacts.ErasedArrays> {
+		if (recordsReads)
+			readsNow().readLayout(className);
+		return facts.erasedArraysOf(className);
+	}
+
+	/** Whether the element type `type`, or that of the arrays it is, is a type parameter. */
+	static function mentionsTypeParameter(type:CompilerType):Bool
+		return switch type {
+			case TTypeParameter(_, _): true;
+			case TArray(element) | TNullable(element): mentionsTypeParameter(element);
+			default: false;
+		};
+
 	function usesDeclaredEquality(type:CompilerType):Bool
 		return switch type {
 			case TNullable(element): usesDeclaredEquality(element);

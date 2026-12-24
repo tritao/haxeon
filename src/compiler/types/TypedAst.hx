@@ -974,10 +974,28 @@ typedef TypedClass = {
 	final nativeLayouts:haxe.ds.ReadOnlyArray<TypedNativeLayout>;
 
 	final base:Null<String>;
+
+	/** What its own type arguments, which it holds erased, say of its fields; absent when they say nothing. */
+	final ?erasedStorage:TypedErasedStorage;
+
 	final interfaces:Array<String>;
 	final fields:Array<TypedField>;
 	final methods:Array<TypedFunction>;
 	final span:SourceSpan;
+}
+
+/**
+ * What the layout of a class does not say of its array fields: a class holds a type parameter as a `Dynamic`, so an `Array<T>` field
+ * is an array of any elements there, whatever `T` is of an instance. Types are in terms of the class's type parameters.
+ */
+typedef TypedErasedStorage = {
+	final parameters:Array<String>;
+
+	/** The fields holding arrays of a type parameter, with their declared element types. */
+	final arrays:Array<{field:String, element:CompilerType}>;
+
+	/** The type arguments of the class it extends, for the fields it inherits. */
+	final baseArguments:Array<CompilerType>;
 }
 
 /** Computed layout for one portable target ABI. */

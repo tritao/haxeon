@@ -163,6 +163,7 @@ class SpecializationMembers {
 			isNullSafe: typed.isNullSafe,
 			nativeLayouts: typed.nativeLayouts,
 			base: typed.base,
+			erasedStorage: typed.erasedStorage,
 			interfaces: typed.interfaces,
 			fields: typed.fields,
 			methods: methods,

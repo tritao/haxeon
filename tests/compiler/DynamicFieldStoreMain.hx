@@ -5,7 +5,9 @@ import compiler.Compiler;
  * A store by name (`d.field = value`, `Reflect.setField`) checks the elements of an array against the field's and takes null in a
  * nullable function field, wherever the field is declared. HashLink's runtime makes most of these stores itself once a guard of
  * the class has passed (`IrObjectReflection`), and a class without a guarded field of its own goes to the one it extends: an edit
- * that moves a guarded field between the two, or changes its type, must make the guards again.
+ * that moves a guarded field between the two, or changes its type, must make the guards again. The `Array<T>` of a generic class
+ * is an array of any elements in its layout, so an instance holds what its `T` is, which an edit of the class must make code that
+ * only makes the instance give it.
  */
 class DynamicFieldStoreMain {
 	static final prefix =
@@ -53,8 +55,67 @@ class DynamicFieldStoreMain {
 					expect(compiler, 'struct Point { public var x:Float; }\n' + source(ITEMS + extra, "", body), 42,
 						'inlining=$inlining struct=${extra != ""}: $body');
 				}
+		for (extra in ["", 'public var point:Point = new Point(1.5);'])
+			for (inlining in [true, false])
+				for (body in genericBodies) {
+					var compiler = new Compiler("stdlib");
+					compiler.options = new CompileOptions({inlining: inlining, compatHaxe: true});
+					expect(compiler,
+						'struct Point { public var x:Float; }\n' + genericSource(VAR_ITEMS + extra, "Int", body), 42,
+						'inlining=$inlining struct=${extra != ""}: $body');
+				}
 		moves();
+		genericMoves();
 		Sys.println("PASS: stores by name check array elements and take null in nullable function fields");
+	}
+
+	static final VAR_ITEMS = 'public var items:Array<T>;';
+
+	/** What follows `var floats:Array<Float> = [1.5], texts:Array<String> = ["a"], ints:Array<Int> = [7];`. */
+	static final genericBodies = [
+		'var b = new Box<Int>([1]), d:Dynamic = b; return throws(() -> d.items = [1.5]) && throws(() -> d.items = texts) && b.items[0] == 1 ? 42 : 1;',
+		'var b = new Box<Int>([1]); return throws(() -> Reflect.setField(b, "items", floats)) && b.items[0] == 1 ? 42 : 1;',
+		'var b = new Box<Int>([1]), d:Dynamic = b; d.items = ints; return b.items[0] == 7 ? 42 : 1;',
+		'var b = new Box<String>(["z"]), d:Dynamic = b; if (!throws(() -> d.items = ints)) return 1; d.items = texts; return b.items[0] == "a" ? 42 : 2;',
+		'var b = new Leaf(), d:Dynamic = b; if (!throws(() -> d.items = floats)) return 1; d.items = ints; return b.items[0] == 7 ? 42 : 2;',
+		'var b = make(1), d:Dynamic = b; return throws(() -> d.items = floats) && b.items[0] == 1 ? 42 : 1;',
+		'var d:Dynamic = new Box<Dynamic>([]); d.items = floats; d.items = texts; return 42;'
+	];
+
+	static function genericClasses(fields:String, argument:String):String
+		return 'class Box<T> { $fields public function new(items:Array<T>) this.items = cast items; }\n'
+			+ 'class Leaf extends Box<$argument> { public function new() super([]); }\n'
+			+ 'function make<T>(item:T):Box<T> return new Box<T>([item]);\n';
+
+	static function genericSource(fields:String, argument:String, body:String):String
+		return prefix
+			+ genericClasses(fields, argument)
+			+ 'function main():Int { var floats:Array<Float> = [1.5], texts:Array<String> = ["a"], ints:Array<Int> = [7]; '
+			+ body
+			+ ' }';
+
+	/** One session: the generic class in a module of its own, edited while the module that makes its instances is not. */
+	static function genericMoves():Void {
+		for (check in [false, true]) {
+			var compiler = new Compiler("stdlib");
+			compiler.options = new CompileOptions({checkReuse: check, compatHaxe: true});
+			// Which of the box's and the leaf's stores of floats and of texts throw, as bits.
+			var main = 'import Boxes; '
+				+ prefix
+				+ 'function main():Int { var floats:Array<Float> = [1.5], texts:Array<String> = ["a"], box:Dynamic = new Box<Int>([1]), leaf:Dynamic = new Leaf(); '
+				+ 'return (throws(() -> box.items = floats) ? 1 : 0) + (throws(() -> box.items = texts) ? 2 : 0) '
+				+ '+ (throws(() -> leaf.items = floats) ? 4 : 0) + (throws(() -> leaf.items = texts) ? 8 : 0); }';
+			function build(fields:String, argument:String, expected:Int, what:String):Void {
+				compiler.update("Boxes.hx", genericClasses(fields, argument));
+				expect(compiler, main, expected, 'checkReuse=$check: $what');
+			}
+			build(VAR_ITEMS, "Int", 15, "both hold Int");
+			build(VAR_ITEMS, "String", 7, "the leaf extends a box of String");
+			build('public var items:Array<Dynamic>;', "String", 0, "no type parameter in the field");
+			build(VAR_ITEMS, "Float", 11, "the leaf extends a box of Float");
+			build('public var more:Null<Array<T>> = null; ' + VAR_ITEMS, "Int", 15,
+				"another field of the type parameter");
+		}
 	}
 
 	/** One session: the guarded field in the base, moved to the leaf, back, of another element type, and unguarded. */

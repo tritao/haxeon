@@ -502,7 +502,10 @@ written by field name. A field the object lacks reads as its type's default (`0`
 that holds a value of another type throws a `RuntimeError` of kind `InvalidCast`, and reading a field of a null
 structure throws one of kind `NullAccess`. A field written by name, through `Dynamic` or `Reflect.setField`, takes
 what a cast to its type takes: an array of other elements, or a function of another arity, throws, and a nullable field
-takes `null`. In a generic class a field's `T` is not known there, so the value is checked where it is read. These conversions, dynamic object literals, and field reflection
+takes `null`. An instance of a generic class knows the element types its type arguments give its `Array<T>` fields, so
+`Box<Int>` refuses an `Array<Float>` too. What its layout does not say is checked where it is read instead: a field of type
+`T`, an array in a `final` field, and every field of an instance made where `T` is not known (code one compilation of a
+generic function shares between types, `Type.createEmptyInstance`). These conversions, dynamic object literals, and field reflection
 are tested on HashLink, Wasm32, and Wasm GC.
 
 A structure, class instance or interface value stands for a structure as Haxe's unification allows, and the result is

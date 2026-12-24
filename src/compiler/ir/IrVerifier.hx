@@ -2612,7 +2612,7 @@ class IrVerifier {
 	static function isReference(type:IrType):Bool
 		return switch type {
 			case Bytes, RawPtr, ManagedBytes, Dyn, SharedRef, Nullable(_), Obj(_), Enum(_), Abstract(_), Virtual(_),
-				Structure(_), Array(_), Iterator(_), Function(_, _): true;
+				Structure(_), Array(_), Iterator(_), Function(_, _), TypeRef: true;
 			default: false;
 		};
 

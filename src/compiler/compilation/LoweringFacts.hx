@@ -36,8 +36,9 @@ class LoweringFacts {
 	public final owners:ComputedQueryKind<String>;
 
 	/**
-	 * Each class's observable layout (`ProgramFacts.observableLayout`), by name: a read or write of an observable field is lowered
-	 * with the field's bit, which an edit of the class or a class it extends moves.
+	 * Each class's layout as lowering reads it (`ProgramFacts.classLayout`), by name: a read or write of an observable field is
+	 * lowered with the field's bit, and an instance is made with the element types of its erased arrays, both of which an edit of the
+	 * class or a class it extends moves.
 	 */
 	public final layouts:ComputedQueryKind<String>;
 
@@ -60,7 +61,7 @@ class LoweringFacts {
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
 			(input, _) -> input.text())));
-		layouts = queries.register(new ComputedQueryKind<String>("observable-layouts", (left, right) -> left == right,
+		layouts = queries.register(new ComputedQueryKind<String>("class-layouts", (left, right) -> left == right,
 			null, symbolName)
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
@@ -92,7 +93,7 @@ class LoweringFacts {
 		for (slot in 0...layouts.capacity()) {
 			var key = layouts.keyOf(slot);
 			if (key >= 0 && layouts.kept(key) != null
-				&& put(layouts, queries, key, facts.observableLayout(IrSymbol.at(key).name)))
+				&& put(layouts, queries, key, facts.classLayout(IrSymbol.at(key).name)))
 				changed = true;
 		}
 		if (changed)
@@ -123,11 +124,11 @@ class LoweringFacts {
 		return owners.slotOf(key);
 	}
 
-	/** The slot of class `className`'s observable layout fact, put now from `facts` when nothing read it yet. */
+	/** The slot of class `className`'s layout fact, put now from `facts` when nothing read it yet. */
 	function layoutSlot(queries:QueryDatabase, className:String, facts:ProgramFacts):Int {
 		var key = IrSymbol.of(className).id;
 		if (layouts.kept(key) == null)
-			layouts.put(queries, key, facts.observableLayout(className));
+			layouts.put(queries, key, facts.classLayout(className));
 		return layouts.slotOf(key);
 	}
 
