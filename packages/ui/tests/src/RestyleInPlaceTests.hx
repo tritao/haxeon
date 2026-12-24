@@ -1551,10 +1551,11 @@ private class PopupHost implements View {
 			return new Text("kept child");
 		});
 		var frame = new LayoutFrame(240, 160);
-		var build = () -> new Column([
+		// A root that cannot be compared is built on every submit, as one whose own description changed is.
+		var build = () -> new IncomparableRoot(new Column([
 			new Keyed("kept", retained),
 			new Keyed("other", new Text("other child"))
-		]);
+		]));
 		var first = ui.submit(build(), frame), child = first.children[0];
 		for (_ in 0...4) {
 			var next = ui.submit(build(), frame), metrics = ui.frameMetrics;
@@ -1907,3 +1908,11 @@ private class PopupHost implements View {
 @:test function restyleInPlace():Void
 	RestyleInPlaceTests.checkRestyleInPlace();
 #end
+
+private class IncomparableRoot implements View {
+	final content:View;
+
+	public function new(content:View) this.content = content;
+
+	public function build(context:BuildContext):ViewRoot return content.build(context);
+}

@@ -413,17 +413,18 @@ class UiContext implements Disposable {
 	}
 
 	/**
-	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root that is a
-	 * component equal to the last one submitted is submitted as unchanged, and kept like any equal component's body
-	 * (`BuildContext.keepsRoot`): the last description stays, calling `view`'s callbacks. When nothing it read has changed
-	 * since, the submitted frame is reused, and only components that did are built again. An application's root is such a
-	 * component over observed state (`UiApplication`); a plain view is built whole every time.
+	 * Builds `view` as the frame's root, resolves native layout, and reconnects geometry by stable ID. A root equal to the
+	 * last one submitted, a component or any other `Equatable` view such as a `TrackedScope`, is submitted as unchanged, and
+	 * kept like any equal component's body (`BuildContext.keepsRoot`): the last description stays, calling `view`'s
+	 * callbacks. When nothing it read has changed since, the submitted frame is reused, and only components that did are
+	 * built again. An application's root is such a view over observed state (`UiApplication`); a view that is not
+	 * `Equatable` is built whole every time.
 	 */
 	public function submit(view:View, frame:LayoutFrame):RenderNode {
 		var focusBefore = focus.focusedId;
 		var previous = submitted.view;
-		var unchanged = view != null && previous != null && isComponent(view)
-			&& buildContext.keepsRoot(previous, (cast view:ScopedView));
+		var unchanged = view != null && previous != null
+			&& buildContext.keepsRoot(previous, view);
 		var root = unchanged ? previous : view;
 		submittingView = root;
 		var result = submitInternal(frame, unchanged, true, 0);
@@ -582,9 +583,6 @@ class UiContext implements Disposable {
 	function comparableDump():String return UiInspector.dump(root,
 		focus.focusedId,
 		haxeon.ui.style.StyleState.Hovered | haxeon.ui.style.StyleState.Pressed);
-
-	static inline function isComponent(view:View):Bool
-		return view is ScopedView;
 
 	static function describeDifference(live:String, rebuilt:String):String {
 		var left = live.split("\n"), right = rebuilt.split("\n");

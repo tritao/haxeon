@@ -1489,7 +1489,7 @@ class BuildContext {
 	 * writes or their `equals` gives). A description that is not `Equatable` is never the same as another.
 	 */
 	/** Whether `next` equals `previous`, recording the handlers the comparison pairs (`handlerPairs`); unequal, none. */
-	function pairedInputs(previous:View, next:ScopedView):Bool {
+	function pairedInputs(previous:View, next:View):Bool {
 		var outer = HandlerPairs.recording;
 		handlerPairs.clear();
 		HandlerPairs.recording = handlerPairs;
@@ -1507,15 +1507,16 @@ class BuildContext {
 	 * each handler of `previous` takes `next`'s callback, as a kept body's do (`keepBlocker`), and `previous` stays the
 	 * root's description. The adoption is in no build (`HandlerCell.adoptedBuild` -1), so no build finds it inconsistent.
 	 */
-	internal function keepsRoot(previous:View, next:ScopedView):Bool {
-		// The same description, an idle application's, has no other callbacks to take.
-		if (previous == (next:View)) return true;
+	internal function keepsRoot(previous:View, next:View):Bool {
+		// The same description, an idle application's, has no other callbacks to take. A plain view that cannot be
+		// compared may have been edited since.
+		if (previous == next) return next is ScopedView || next is Equatable;
 		if (!pairedInputs(previous, next)) return false;
 		handlerPairs.adopt(-1, 0);
 		return true;
 	}
 
-	internal static function sameInputs(previous:View, next:ScopedView):Bool {
+	internal static function sameInputs(previous:View, next:View):Bool {
 		if (!(previous is Equatable) || !(next is Equatable))
 			return false;
 		var before:Equatable = cast previous, after:Equatable = cast next;
