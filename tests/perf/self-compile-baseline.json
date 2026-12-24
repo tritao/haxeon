@@ -1,12 +1,12 @@
 {
 	"about": "scripts/perf-guard.py: the compiler, built in release mode from the checkout, compiling the frozen input (its sources at input_revision, the same for every checkout, with the checkout's standard library). Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it, and move input_revision only with a re-baseline. Tolerances are fractions of the value (tolerance) or counts (tolerance_abs).",
-	"input_revision": "26c2040013f3911531f76780225cbb9e358b04b7",
+	"input_revision": "98f38fcbe53002736696bb26cf00d06fda9fc48f",
 	"metrics": {
 		"allocated_bytes": {
-			"value": 3784395784,
+			"value": 3983683960,
 			"tolerance": 0.02,
 			"why": "Deterministic for a given source tree; the slack absorbs ordinary code growth between deliberate updates.",
-			"raise_reason": "frozen inputs moved to d2b372307e9e: ADR 0047 stdlib migration, haxeon.toml, rootPackage, and stdlib/haxeon removal"
+			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		},
 		"collections": {
 			"value": 17,
@@ -15,16 +15,16 @@
 			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
 		},
 		"live_bytes_tables": {
-			"value": 173224755,
+			"value": 183920230,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		},
 		"live_bytes_ir": {
-			"value": 239494758,
+			"value": 247359078,
 			"tolerance": 0.03,
 			"why": "Live data at the end of the phase, from a heap census there: deterministic to a fraction of a megabyte for a given source tree; the slack absorbs ordinary code growth.",
-			"raise_reason": "239.2 MB at 30f59f39e, which pinned the input; 239.3-239.8 MB since (03f8244db, f13b02245): on the edge of its tolerance, which CI's runs cross"
+			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		},
 		"live_bytes_backend": {
 			"value": 180669645,
@@ -38,10 +38,10 @@
 			"why": "An outcome of the collection schedule, not a measure of the work: reported and gated loosely, while allocation and the live data at the phase boundaries gate tightly."
 		},
 		"main_thread_instructions": {
-			"value": 143959967962,
+			"value": 150209354103,
 			"tolerance": 0.03,
 			"why": "Stable to well under a percent with perf; compared only where perf is installed and allowed.",
-			"raise_reason": "frozen inputs moved to 2150c644cba7: universal strict null safety and the unit cache: the old frozen inputs no longer type-check"
+			"raise_reason": "frozen inputs moved to 98f38fcbe530: frozen inputs moved to 98f38fcbe530: the old ones no longer type-check since 5a4249238, which ends what a test told of a field where a getter or a closure in a field is called"
 		}
 	}
 }
