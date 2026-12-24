@@ -237,6 +237,11 @@ class StdlibNames {
 
 	/** The runtime value of a class, interface or enum declaration, which `Class<T>` and `Enum<T>` hold. */
 	public static inline final TYPE_DESCRIPTOR = "runtime.TypeDescriptor";
+
+	/** What `typeInfo<T>()` gives, and the function that makes it from the table the compiler writes (`TypeInfoGenerator`). */
+	public static inline final TYPE_INFO = "runtime.TypeInfo";
+
+	public static inline final TYPE_INFO_OF = "runtime.TypeInfo.of";
 	public static inline final TYPE_TEST = "runtime.TypeTest";
 	public static inline final TYPE_TEST_IS_INSTANCE = "runtime.TypeTest.isInstance";
 	public static inline final TYPE_TEST_IS_EXACT_INSTANCE = "runtime.TypeTest.isExactInstance";
@@ -582,6 +587,8 @@ class StdlibNames {
 		VALUE_TEXT,
 		DYNAMIC_ACCESS,
 		TYPE_DESCRIPTOR,
+		TYPE_INFO,
+		TYPE_INFO_OF,
 		TYPE_TEST,
 		TYPE_TEST_IS_INSTANCE,
 		TYPE_TEST_IS_EXACT_INSTANCE,

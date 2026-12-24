@@ -47,6 +47,9 @@ typedef NativeTypeDescriptorField = {
 	final fields:Array<NativeTypeDescriptorField>;
 	final arguments:Array<NativeTypeDescriptorField>;
 	final recursive:Bool;
+
+	/** The record `fields` are of, whether listed or `recursive`, for `TypeInfoGenerator` alone: absent for another type or a generic record. */
+	final ?record:String;
 }
 
 /** Complete descriptor emitted by typeInfo<T>(). */

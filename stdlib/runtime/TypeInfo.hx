@@ -1,0 +1,287 @@
+package runtime;
+
+import std.collections.ReadonlyArray;
+import std.text.StringBuilder;
+import std.thread.Mutex;
+
+/*
+ * How a program makes what `typeInfo<T>()` gives. The compiler describes each type asked for as a constant table
+ * (`TypeInfoGenerator`, which documents its cells) and calls `of` with it; the descriptor is made from the table the first time
+ * and kept.
+ */
+
+/** What `typeInfo<T>()` gives: a struct or a legacy C record as declared. Every caller gets the same one, so its lists are read-only. */
+typedef TypeInfo = {
+	final version:Int;
+	final name:String;
+	final type:String;
+
+	/** How the source declares it: `struct`, `class` or `native-value`. */
+	final sourceKind:String;
+
+	final interfaces:ReadonlyArray<String>;
+	final flat:Bool;
+	final portable:Bool;
+	final size:Null<Int>;
+	final alignment:Null<Int>;
+	final annotations:ReadonlyArray<String>;
+	final annotationValues:ReadonlyArray<TypeInfoAnnotation>;
+	final fields:ReadonlyArray<TypeInfoNode>;
+	final arguments:ReadonlyArray<TypeInfoNode>;
+	final hash:String;
+}
+
+/** A field of a described record, or one of the types a type is made of. */
+typedef TypeInfoNode = {
+	final name:String;
+	final type:String;
+	final flat:Bool;
+	final portable:Bool;
+	final size:Null<Int>;
+	final alignment:Null<Int>;
+	final offset:Null<Int>;
+
+	/** Null for a field without a constant default; a default of null is `{type: "Null", value: null}`. */
+	final defaultValue:Null<TypeInfoDefault>;
+
+	final annotations:ReadonlyArray<String>;
+	final annotationValues:ReadonlyArray<TypeInfoAnnotation>;
+	final fields:ReadonlyArray<TypeInfoNode>;
+	final arguments:ReadonlyArray<TypeInfoNode>;
+
+	/** Whether this is a record the node is inside, whose fields are not described again. */
+	final recursive:Bool;
+}
+
+/** The constant a field starts as, and its type: `Int`, `Float`, `String`, `Bool` or `Null`. */
+typedef TypeInfoDefault = {
+	final type:String;
+	final value:Dynamic;
+}
+
+/** A declared annotation of a record or a field, with every argument, defaults included. */
+typedef TypeInfoAnnotation = {
+	final name:String;
+	final arguments:ReadonlyArray<TypeInfoAnnotationArgument>;
+}
+
+/** One argument of an annotation, a constant of the type its declaration gives. */
+typedef TypeInfoAnnotationArgument = {
+	final name:String;
+	final type:String;
+	final value:Dynamic;
+}
+
+/** The descriptors made so far, by content hash, which an edit of a running program's type changes. */
+@:threadSafe
+private class Made {
+	public static final lock = new Mutex();
+	public static final descriptors:Map<String, TypeInfo> = [];
+}
+
+/** The descriptor `table` describes, whose content hash is `hash`. */
+function of(hash:String, table:String):TypeInfo {
+	Made.lock.acquire();
+	defer Made.lock.release();
+	final known = Made.descriptors.get(hash);
+	if (known != null)
+		return known;
+	final made = new TypeTable(table).descriptor(hash);
+	Made.descriptors.set(hash, made);
+	return made;
+}
+
+/** What a type is wherever it is used: all of a node but its name and what its field adds. */
+private class TypeShape {
+	public final type:String;
+	public final flat:Bool;
+	public final portable:Bool;
+	public final size:Null<Int>;
+	public final alignment:Null<Int>;
+	public final fields:Array<TypeInfoNode>;
+	public final arguments:Array<TypeInfoNode>;
+	public final recursive:Bool;
+
+	public function new(type:String, layout:Int, size:Null<Int>, alignment:Null<Int>, fields:Array<TypeInfoNode>,
+			arguments:Array<TypeInfoNode>, recursive:Bool) {
+		this.type = type;
+		flat = layout & 1 != 0;
+		portable = layout & 2 != 0;
+		this.size = size;
+		this.alignment = alignment;
+		this.fields = fields;
+		this.arguments = arguments;
+		this.recursive = recursive;
+	}
+}
+
+private class TypeTable {
+	final rows:Array<String>;
+
+	/** The types already made that come back to no record, which are the same wherever they are used. */
+	final shapes:Map<Int, TypeShape> = [];
+
+	/** The rows of the records being described. */
+	final enclosing:Array<Int> = [];
+
+	/** Whether the type being made came back to an enclosing record. */
+	var recurred = false;
+
+	public function new(table:String)
+		rows = table.split("\n");
+
+	public function descriptor(hash:String):TypeInfo {
+		final row = new TableRow(rows[0]);
+		final version = row.integer();
+		final name = row.text();
+		final sourceKind = row.text();
+		final shape = shapeOf(row.integer());
+		return {
+			version: version,
+			name: name,
+			type: shape.type,
+			sourceKind: sourceKind,
+			interfaces: row.texts(),
+			flat: shape.flat,
+			portable: shape.portable,
+			size: shape.size,
+			alignment: shape.alignment,
+			annotations: row.texts(),
+			annotationValues: row.annotations(),
+			fields: shape.fields,
+			arguments: shape.arguments,
+			hash: hash
+		};
+	}
+
+	function shapeOf(index:Int):TypeShape {
+		final known = shapes.get(index);
+		if (known != null)
+			return known;
+		final outer = recurred;
+		recurred = false;
+		final row = new TableRow(rows[index]);
+		final type = row.text();
+		final layout = row.integer();
+		final size = row.optionalInteger();
+		final alignment = row.optionalInteger();
+		final record = row.optionalInteger();
+		final recursive = record != null && enclosing.contains(record);
+		var fields:Array<TypeInfoNode> = [];
+		if (recursive)
+			recurred = true;
+		else if (record != null) {
+			enclosing.push(record);
+			fields = nodes(new TableRow(rows[record]), true);
+			enclosing.pop();
+		}
+		final shape = new TypeShape(type, layout, size, alignment, fields, nodes(row, false), recursive);
+		if (!recurred)
+			shapes.set(index, shape);
+		recurred = recurred || outer;
+		return shape;
+	}
+
+	/** The nodes `row` lists: a record's fields, or a type's arguments, which have a name and a type alone. */
+	function nodes(row:TableRow, ofRecord:Bool):Array<TypeInfoNode>
+		return [for (_ in 0...row.integer()) {
+			final name = row.text();
+			final shape = shapeOf(row.integer());
+			final node:TypeInfoNode = {
+				name: name,
+				type: shape.type,
+				flat: shape.flat,
+				portable: shape.portable,
+				size: shape.size,
+				alignment: shape.alignment,
+				offset: ofRecord ? row.optionalInteger() : null,
+				defaultValue: ofRecord ? row.defaultValue() : null,
+				annotations: ofRecord ? row.texts() : [],
+				annotationValues: ofRecord ? row.annotations() : [],
+				fields: shape.fields,
+				arguments: shape.arguments,
+				recursive: shape.recursive
+			};
+			node;
+		}];
+}
+
+/** Reads the cells of one row in order. */
+private class TableRow {
+	final cells:Array<String>;
+	var at = 0;
+
+	public function new(row:String)
+		cells = row.split("|");
+
+	/** The next cell as written: a number, or text with its escapes. */
+	inline function cell():String
+		return cells[at++];
+
+	public function text():String
+		return unescaped(cell());
+
+	public function integer():Int
+		return Int.parse(cell()).unwrap();
+
+	public function optionalInteger():Null<Int> {
+		final value = cell();
+		return value == "" ? null : Int.parse(value).unwrap();
+	}
+
+	public function texts():Array<String>
+		return [for (_ in 0...integer()) text()];
+
+	public function annotations():Array<TypeInfoAnnotation>
+		return [for (_ in 0...integer()) {
+			final annotation:TypeInfoAnnotation = {name: text(),
+				arguments: [for (_ in 0...integer()) {
+					final argument:TypeInfoAnnotationArgument =
+						{name: text(), type: text(), value: constant(cell())};
+					argument;
+				}]};
+			annotation;
+		}];
+
+	public function defaultValue():Null<TypeInfoDefault> {
+		final value = cell();
+		return value == "" ? null : {type: switch value.charAt(0) {
+			case "i": "Int";
+			case "f": "Float";
+			case "s": "String";
+			case "b": "Bool";
+			default: "Null";
+		},
+			value: constant(value)};
+	}
+
+	/** A constant: a letter for its type, then its value. A Float is its 64 bits, so it is exact on every target. */
+	static function constant(value:String):Dynamic {
+		final written = value.substr(1);
+		return switch value.charAt(0) {
+			case "i": Int.parse(written).unwrap();
+			case "f": FloatBits.fromInt64(Int64.parse(written).unwrap());
+			case "s": unescaped(written);
+			case "b": written == "1";
+			default: null;
+		};
+	}
+
+	static function unescaped(value:String):String {
+		final parts = value.split("\\");
+		if (parts.length == 1)
+			return value;
+		final text = new StringBuilder();
+		text.append(parts[0]);
+		for (index in 1...parts.length) {
+			final part = parts[index];
+			text.append(switch part.charAt(0) {
+				case "n": "\n";
+				case "p": "|";
+				default: "\\";
+			});
+			text.append(part.substr(1));
+		}
+		return text.toString();
+	}
+}

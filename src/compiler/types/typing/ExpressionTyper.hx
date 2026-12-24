@@ -13,6 +13,7 @@ import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.NativeLayout;
 import compiler.semantic.SemanticSignature;
 import compiler.types.NativeTypeDescriptor;
+import compiler.types.typing.generators.TypeInfoGenerator;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorField;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorData;
 import compiler.types.NativeTypeDescriptor.NativeTypeDescriptorDefault;
@@ -27,7 +28,6 @@ import compiler.syntax.Ast.ScopeMetadata;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstField;
 import compiler.syntax.Ast.AstAbstract;
-import compiler.syntax.Ast.AstObjectField;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstSwitchExpressionCase;
@@ -1322,7 +1322,7 @@ class ExpressionTyper {
 			span:SourceSpan, scope:Scope):TypedExprId {
 		var resolved = session.declarations.resolve(type, span, session.currentContext.typeSubstitutions);
 		if (kind == TypeInfo)
-			return typeNativeTypeInfoId(resolved, span, scope);
+			return typeNativeTypeInfoId(resolved, span);
 		// A type parameter's layout is its representation's: the elaboration pass makes the query (`layoutQuery`).
 		if (deferredLayout(resolved))
 			return bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(kind, resolved, field), 0, 0, TInt,
@@ -1334,7 +1334,7 @@ class ExpressionTyper {
 	public function layoutQueryId(kind:compiler.syntax.Ast.NativeLayoutQueryKind, resolved:CompilerType,
 			field:Null<String>, span:SourceSpan):TypedExprId {
 		if (kind == TypeInfo)
-			return typeNativeTypeInfoId(resolved, span, new Scope());
+			return typeNativeTypeInfoId(resolved, span);
 		var size:Int;
 		var recordName:Null<String> = switch resolved {
 			case TInstance(NominalKind.NativeValue, name, _): name.name;
@@ -1413,263 +1413,36 @@ class ExpressionTyper {
 		return bodyTyper.activeBuilder.emitIntLiteral(size, TInt, span);
 	}
 
-	/** The type of `typeInfo<T>()`'s value, a `haxeon.TypeInfo` descriptor. */
-	static function typeInfoType():CompilerType {
-		var annotationArgumentType:CompilerType = TAnonymous("$haxeon.TypeInfoAnnotationArgument.v3", [
-			{
-				name: "name",
-				type: TString,
-				optional: false,
-				isFinal: true
-			},
-			{
-				name: "type",
-				type: TString,
-				optional: false,
-				isFinal: true
-			},
-			{
-				name: "value",
-				type: TDynamic,
-				optional: false,
-				isFinal: true
-			}
-		]),
-			annotationType:CompilerType = TAnonymous("$haxeon.TypeInfoAnnotation.v3",
-				[
-					{
-						name: "name",
-						type: TString,
-						optional: false,
-						isFinal: true
-					},
-					{
-						name: "arguments",
-						type: TArray(annotationArgumentType),
-						optional: false,
-						isFinal: true
-					}
-				]),
-			nodeFields:Array<AnonymousField> = [],
-			nodeType:CompilerType = TAnonymous("$haxeon.TypeInfoNode.v4", nodeFields),
-			defaultType:CompilerType = TAnonymous("$haxeon.TypeInfoDefault.v1", [
-				{
-					name: "type",
-					type: TString,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "value",
-					type: TDynamic,
-					optional: false,
-					isFinal: true
-				}
-			]);
-		nodeFields.push({
-			name: "name",
-			type: TString,
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "type",
-			type: TString,
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "flat",
-			type: TBool,
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "portable",
-			type: TBool,
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "size",
-			type: TNullable(TInt),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "alignment",
-			type: TNullable(TInt),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "offset",
-			type: TNullable(TInt),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "defaultValue",
-			type: TNullable(defaultType),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "annotations",
-			type: TArray(TString),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "annotationValues",
-			type: TArray(annotationType),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "fields",
-			type: TArray(nodeType),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "arguments",
-			type: TArray(nodeType),
-			optional: false,
-			isFinal: true
-		});
-		nodeFields.push({
-			name: "recursive",
-			type: TBool,
-			optional: false,
-			isFinal: true
-		});
-		var descriptorSizeType:CompilerType = TNullable(TInt),
-			descriptorAlignmentType:CompilerType = TNullable(TInt),
-			descriptorFields:Array<AnonymousField> = [
-				{
-					name: "version",
-					type: TInt,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "name",
-					type: TString,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "type",
-					type: TString,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "sourceKind",
-					type: TString,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "interfaces",
-					type: TArray(TString),
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "flat",
-					type: TBool,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "portable",
-					type: TBool,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "size",
-					type: descriptorSizeType,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "alignment",
-					type: descriptorAlignmentType,
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "annotations",
-					type: TArray(TString),
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "annotationValues",
-					type: TArray(annotationType),
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "fields",
-					type: TArray(nodeType),
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "arguments",
-					type: TArray(nodeType),
-					optional: false,
-					isFinal: true
-				},
-				{
-					name: "hash",
-					type: TString,
-					optional: false,
-					isFinal: true
-				}
-			];
-		return TAnonymous("$haxeon.TypeInfo.v4", descriptorFields);
+	/** The type of `typeInfo<T>()`'s value, which the module that makes it declares. */
+	public function typeInfoType(span:SourceSpan):CompilerType {
+		if (session.declarations.aliases.entry(StdlibNames.TYPE_INFO) == null)
+			fail(DiagnosticCode.NATIVE_OR_CATCH, "typeInfo requires the standard library", span);
+		return session.declarations.resolve(NamedType(StdlibNames.TYPE_INFO), span);
 	}
 
-	function typeNativeTypeInfoId(resolved:CompilerType, span:SourceSpan, scope:Scope):TypedExprId {
+	function typeNativeTypeInfoId(resolved:CompilerType, span:SourceSpan):TypedExprId {
+		var type = typeInfoType(span);
 		// A type parameter's descriptor is its representation's: the elaboration pass makes it (`layoutQuery`).
 		if (deferredLayout(resolved))
-			return bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(TypeInfo, resolved, null), 0, 0,
-				typeInfoType(), span);
+			return bodyTyper.activeBuilder.emitParameterOperationIds(LayoutQuery(TypeInfo, resolved, null), 0, 0, type,
+				span);
+		// The helper makes the descriptor; describing the type here checks it where it is asked for, and types the caller again
+		// with an edit that changes the descriptor.
+		requireNativeTypeDescriptor(resolved, span);
+		return bodyTyper.activeBuilder.emitCallIds(TypeInfoGenerator.request(session, resolved, span), 0, 0, type,
+			span);
+	}
+
+	/** The descriptor `typeInfo` gives of `resolved`, an error at `span` when it has none. */
+	public function requireNativeTypeDescriptor(resolved:CompilerType, span:SourceSpan):NativeTypeDescriptorData {
 		var recordId = descriptorRecordId(resolved);
 		if (recordId == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
 				'typeInfo requires a struct or legacy C value record, got "${SemanticSignature.display(resolved)}"',
 				span));
-		var name = recordId.name;
-		var descriptor = buildNativeTypeDescriptor(resolved);
-		if (descriptor == null)
-			throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
-				'Value "$name" has no source declaration for typeInfo', span));
-		var descriptorType = typeInfoType(),
-			descriptorExpression = ObjectLiteral([
-				objectField("version", IntegerLiteral(descriptor.version, span), span),
-				objectField("name", StringLiteral(descriptor.name, span), span),
-				objectField("type", StringLiteral(descriptor.type, span), span),
-				objectField("sourceKind", StringLiteral(descriptor.sourceKind, span), span),
-				objectField("interfaces", stringArray(descriptor.interfaces, span), span),
-				objectField("flat", BoolLiteral(descriptor.flat, span), span),
-				objectField("portable", BoolLiteral(descriptor.portable, span), span),
-				objectField("size", nullableInteger(descriptor.size, span), span),
-				objectField("alignment", nullableInteger(descriptor.alignment, span), span),
-				objectField("annotations", stringArray(descriptor.annotations, span), span),
-				objectField("annotationValues", annotationValuesExpression(descriptor.annotationValues, span), span),
-				objectField("fields", ArrayLiteral([for (field in descriptor.fields) descriptorFieldExpression(field,
-					span)], span), span),
-				objectField("arguments", ArrayLiteral([for (argument in descriptor.arguments)
-					descriptorFieldExpression(argument, span)], span), span),
-				objectField("hash", StringLiteral(descriptor.hash, span), span)
-			], span);
-		return bodyTyper.typeExpressionId(descriptorExpression, scope, descriptorType);
+		return buildNativeTypeDescriptor(resolved)
+			?? throw new CompileError(new Diagnostic(DiagnosticCode.NATIVE_OR_CATCH,
+			'Value "${recordId.name}" has no source declaration for typeInfo', span));
 	}
 
 	/** Descriptors for every source struct and legacy C record in this typed program. */
@@ -2104,7 +1877,8 @@ class ExpressionTyper {
 			annotationValues: annotationValues,
 			fields: nested,
 			arguments: arguments,
-			recursive: recursive
+			recursive: recursive,
+			record: generic || declaration == null ? null : name
 		};
 	}
 
@@ -2318,65 +2092,6 @@ class ExpressionTyper {
 				| compiler.syntax.Ast.AstFieldAccess.NeverAccess: false;
 			case _: true;
 		};
-
-	static function nullableInteger(value:Null<Int>, span:SourceSpan):AstExpression
-		return value == null ? NullLiteral(span) : IntegerLiteral(cast value, span);
-
-	static function stringArray(values:Array<String>, span:SourceSpan):AstExpression
-		return ArrayLiteral([for (value in values) StringLiteral(value, span)], span);
-
-	static function descriptorFieldExpression(field:NativeTypeDescriptorField, span:SourceSpan):AstExpression
-		return ObjectLiteral([
-			objectField("name", StringLiteral(field.name, span), span),
-			objectField("type", StringLiteral(field.type, span), span),
-			objectField("flat", BoolLiteral(field.flat, span), span),
-			objectField("portable", BoolLiteral(field.portable, span), span),
-			objectField("size", nullableInteger(field.size, span), span),
-			objectField("alignment", nullableInteger(field.alignment, span), span),
-			objectField("offset", nullableInteger(field.offset, span), span),
-			objectField("defaultValue", descriptorDefaultExpression(field.defaultValue, span), span),
-			objectField("annotations", stringArray(field.annotations, span), span),
-			objectField("annotationValues", annotationValuesExpression(field.annotationValues, span), span),
-			objectField("fields",
-				ArrayLiteral([for (child in field.fields) descriptorFieldExpression(child, span)], span), span),
-			objectField("arguments", ArrayLiteral([for (argument in field.arguments) descriptorFieldExpression(argument,
-				span)], span), span),
-			objectField("recursive", BoolLiteral(field.recursive, span), span)
-		], span);
-
-	static function descriptorDefaultExpression(value:Null<NativeTypeDescriptorDefault>, span:SourceSpan):AstExpression
-		return if (value == null) NullLiteral(span) else ObjectLiteral([
-			objectField("type", StringLiteral(value.type, span), span),
-			objectField("value", annotationConstantExpression(value.value, span), span)
-		], span);
-
-	static function annotationValuesExpression(values:Array<NativeTypeAnnotationData>, span:SourceSpan):AstExpression
-		return ArrayLiteral([
-			for (annotation in values)
-				ObjectLiteral([
-					objectField("name", StringLiteral(annotation.name, span), span),
-					objectField("arguments", ArrayLiteral([
-						for (argument in annotation.arguments)
-							ObjectLiteral([
-								objectField("name", StringLiteral(argument.name, span), span),
-								objectField("type", StringLiteral(argument.type, span), span),
-								objectField("value", annotationConstantExpression(argument.value, span), span)
-							], span)
-					], span), span)
-				], span)
-		], span);
-
-	static function annotationConstantExpression(value:NativeTypeAnnotationValue, span:SourceSpan):AstExpression
-		return switch value {
-			case IntValue(value): IntegerLiteral(value, span);
-			case FloatValue(value): FloatLiteral(value, span);
-			case StringValue(value): StringLiteral(value, span);
-			case BoolValue(value): BoolLiteral(value, span);
-			case NullValue: NullLiteral(span);
-		};
-
-	static function objectField(name:String, value:AstExpression, span:SourceSpan):AstObjectField
-		return {name: name, value: value, span: span};
 
 	function mentionsOpenField(fields:Array<AnonymousField>):Bool {
 		for (field in fields)

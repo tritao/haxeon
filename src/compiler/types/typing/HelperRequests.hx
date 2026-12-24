@@ -27,6 +27,11 @@ typedef EnumMethodRequest = {
 	final span:SourceSpan;
 }
 
+typedef TypeInfoRequest = {
+	final type:CompilerType;
+	final span:SourceSpan;
+}
+
 /** An adapter is a class made for the code that converts the enum value, not a shared helper: it keeps its first requester. */
 typedef EnumInterfaceAdapterRequest = {
 	final type:CompilerType;
@@ -51,6 +56,9 @@ enum HelperRequest {
 
 	/** The JSON Schema of what the plain JSON codec writes for a type (`JsonSchemaGenerator`). */
 	JsonSchemaHelper(name:String, request:WireCodecRequest);
+
+	/** The descriptor `typeInfo` gives of a type (`TypeInfoGenerator`). */
+	TypeInfoHelper(name:String, request:TypeInfoRequest);
 
 	ValueEqualityHelper(name:String, request:EqualityRequest);
 	EnumEqualityHelper(name:String, request:EqualityRequest);
@@ -87,7 +95,7 @@ class HelperRequests {
 	public static function unitOf(request:HelperRequest):Null<String>
 		return switch request {
 			case ValueEqualityHelper(name, _), EnumEqualityHelper(name, _), ClassCreatorHelper(name, _),
-				EnumTextHelper(name, _), HashHelper(name, _),
+				EnumTextHelper(name, _), TypeInfoHelper(name, _), HashHelper(name, _),
 				CompareHelper(name, _): name;
 			case EnumMethodHelper(name, _), FlagsHelper(name, _), RawEnumHelper(name, _): name;
 			case EnumInterfaceAdapterHelper(name, _): name + ".new";
@@ -140,6 +148,7 @@ class HelperRequests {
 			case PlainJsonCodecHelper(name, value): addTo(made.plainJsonCodecs, name, value);
 			case TomlCodecHelper(name, value): addTo(made.tomlCodecs, name, value);
 			case JsonSchemaHelper(name, value): addTo(made.jsonSchemas, name, value);
+			case TypeInfoHelper(name, value): addTo(made.typeInfos, name, value);
 			case ValueEqualityHelper(name, value): addTo(made.valueEqualities, name, value);
 			case EnumEqualityHelper(name, value): addTo(made.enumEqualities, name, value);
 			case ClassCreatorHelper(name, value): addTo(made.classCreators, name, value);
@@ -215,6 +224,8 @@ class HelperRequestTables {
 	public final plainJsonCodecs:Map<String, WireCodecRequest> = [];
 	public final tomlCodecs:Map<String, WireCodecRequest> = [];
 	public final jsonSchemas:Map<String, WireCodecRequest> = [];
+
+	public final typeInfos:Map<String, TypeInfoRequest> = [];
 
 	/** Language `==` on declared values follows their one conformance equality. */
 	public final valueEqualities:Map<String, EqualityRequest> = [];

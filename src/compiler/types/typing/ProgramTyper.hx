@@ -61,6 +61,7 @@ import compiler.types.typing.enums.EnumConformanceMethods;
 import compiler.types.typing.calls.VoidArguments;
 import compiler.types.typing.enums.RawEnumGenerator;
 import compiler.types.typing.generators.JsonSchemaGenerator;
+import compiler.types.typing.generators.TypeInfoGenerator;
 import compiler.types.typing.generators.WireCodecGenerator;
 import compiler.types.typing.enums.EnumEqualityGenerator;
 import compiler.types.typing.generators.CompareGenerator;
@@ -1134,6 +1135,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var equalities:Map<String, TypedFunction> = [],
 			enumTexts:Map<String, TypedFunction> = [],
 			classCreators:Map<String, TypedFunction> = [],
+			typeInfos:Map<String, TypedFunction> = [],
 			hashes:Map<String, TypedFunction> = [],
 			compares:Map<String, TypedFunction> = [],
 			enumMethods:Map<String, TypedFunction> = [],
@@ -1159,6 +1161,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				equalities,
 				classCreators,
 				enumTexts,
+				typeInfos,
 				enumMethods
 			];
 		while (true) {
@@ -1215,6 +1218,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				enumTexts.set(text.name, text);
 				assembler.registerFunction(text);
 			}
+			for (info in TypeInfoGenerator.generate(session, bodyTyper, typeInfos)) {
+				typeInfos.set(info.name, info);
+				assembler.registerFunction(info);
+			}
 			for (method in EnumConformanceMethods.generate(session, bodyTyper)) {
 				enumMethods.set(method.name, method);
 				assembler.registerFunction(method);
@@ -1263,6 +1270,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		appendSorted(equalities);
 		appendSorted(classCreators);
 		appendSorted(enumTexts);
+		appendSorted(typeInfos);
 		var nativeTypeDescriptors = semantic.isLazy ? [] : bodyTyper.expressionTyper.nativeTypeDescriptors();
 		var generatedDoneAt = Sys.time() * 1000.0;
 		var allocationAfterGenerated = AllocationMeter.sample();
@@ -3802,6 +3810,10 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function prepareNativeLayouts(declarations:Array<AstClass>, ?keptClasses:Array<TypedClass>):Void {
 		var valueClasses:Array<{declaration:AstClass, isNativeValue:Bool}> = [];
+		// The kept classes gave the session the last build's layouts, and a class of `declarations` may have none now.
+		if (keptClasses != null)
+			for (classDecl in declarations)
+				session.forgetNativeLayout(classDecl.name);
 		for (classDecl in declarations) {
 			if (classDecl.isExtern == true || externTyper.nativeLibrary(classDecl.name, classDecl.metadata) != null)
 				continue;

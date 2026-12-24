@@ -1384,6 +1384,10 @@ A flat struct field can be a fixed array, `var slots:Int32[4];`.
   offsets or size, because the layout is not a C layout. Element types of
   arrays and nested structs are described recursively.
 
+A program holds a descriptor as a constant table with one row for each type and one for each record's fields
+(`TypeInfoGenerator`), and `runtime.TypeInfo` makes the descriptor from it at the first call and keeps it. Every call for a type
+gives the same descriptor, so its lists are `ReadonlyArray`: `copy()` one to change it.
+
 Non-flat descriptors have these known consumers in Beartooth:
 - components and resources with string or sequence fields, stored in
   managed columns;

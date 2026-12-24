@@ -15,6 +15,8 @@ enum abstract ProviderOperation(String) to String {
 	var Json = "json";
 	// The JSON schema of a type (`JsonSchemaGenerator`); detailed by the type's key, for its role names no subject (`namesSubject`).
 	var JsonSchema = "json-schema";
+	// The `typeInfo` descriptor of a type (`TypeInfoGenerator`); detailed by its helper's key, as its role names no subject.
+	var TypeInfo = "type-info";
 	var MapKeyCompare = "map-key-compare";
 	var BoxDynamic = "box-dynamic";
 	var ViewDynamic = "view-dynamic";
@@ -111,6 +113,7 @@ class ProviderOperations {
 			|| base == ProviderOperation.Wire
 			|| base == ProviderOperation.Json
 			|| base == ProviderOperation.JsonSchema
+			|| base == ProviderOperation.TypeInfo
 			|| base == ProviderOperation.RawEnum
 			|| base == ProviderOperation.Flags
 			|| base == ProviderOperation.KeyPathLiteral
@@ -118,11 +121,12 @@ class ProviderOperations {
 	}
 
 	/**
-	 * Whether the role of a helper of this operation names the type the helper is for. A JSON schema's does not: the program may
-	 * make no value of the type, and a subject is lowered to an IR type. Only the helper's origin names it.
+	 * Whether the role of a helper of this operation names the type the helper is for. A JSON schema's and a type descriptor's do
+	 * not: the program may make no value of the type, and a subject is lowered to an IR type. Only the helper's origin names it.
 	 */
 	public static function namesSubject(operation:String):Bool
-		return !StringTools.startsWith(operation, ProviderOperation.JsonSchema + ":");
+		return !StringTools.startsWith(operation, ProviderOperation.JsonSchema + ":")
+			&& !StringTools.startsWith(operation, ProviderOperation.TypeInfo + ":");
 
 	/** An operation with a further word that tells apart the helpers of one family for a type: `custom-method:hash`, `wire:value-encode`. */
 	public static inline function detailed(base:String, detail:String):ProviderOperation

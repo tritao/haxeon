@@ -261,6 +261,7 @@ native-type-info-narrow-default	42
 native-type-info-wide-integer-default	42
 typeinfo-mixed-layout	42
 typeinfo-generic	42
+typeinfo-nested-records	42
 struct-value-semantics	42
 struct-flat-layout	42
 struct-nested-narrow-direct	42

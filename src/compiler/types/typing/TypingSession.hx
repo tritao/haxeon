@@ -1242,6 +1242,12 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		nativeLayoutsById.set(SymbolTable.intern(name), layout);
 	}
 
+	/** Forgets the layout of `name`, which an edit can leave without one. */
+	public inline function forgetNativeLayout(name:String):Void {
+		nativeLayoutsByName.remove(name);
+		nativeLayoutsById.remove(SymbolTable.intern(name));
+	}
+
 	/** Fast `SymbolId`-keyed native layout lookup (returns null immediately when no layouts exist). */
 	public inline function nativeLayoutById(id:SymbolId):Null<TypedNativeLayout>
 		return nativeLayoutsById.isEmpty() ? null : nativeLayoutsById.get(id);

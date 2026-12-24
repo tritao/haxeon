@@ -76,11 +76,13 @@ class RuntimeType {
 
 	/**
 	 * Whether the graph adds `module` before typing when typing can call it: a program module, a companion, `haxe.StringCodes`, which
-	 * the dependency scan adds where a source names `String.fromCharCode`, or `haxe.EnumTools`, which it adds where a source calls
-	 * a name of an enum value's extensions. Typing may call no other module the source does not name.
+	 * the dependency scan adds where a source names `String.fromCharCode`, `haxe.EnumTools`, which it adds where a source calls
+	 * a name of an enum value's extensions, or `runtime.TypeInfo`, which it adds where a source calls `typeInfo<T>()`. Typing may
+	 * call no other module the source does not name.
 	 */
 	public static function isTypedDependency(module:String):Bool {
 		if (module == StdlibNames.STRING_CODES || module == StdlibNames.ENUM_TOOLS
+			|| module == StdlibNames.TYPE_INFO
 			|| programModules(true, _ -> true).indexOf(module) >= 0)
 			return true;
 		// A built-in type's methods written in Haxe: the scanner loads the module when a source calls one of them.

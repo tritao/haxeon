@@ -4,6 +4,7 @@ import compiler.core.StdlibNames;
 import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstStatement;
 import compiler.syntax.Ast.AstType;
+import compiler.syntax.Ast.NativeLayoutQueryKind;
 import compiler.syntax.AstBody;
 import compiler.syntax.AstBody.AstExprId;
 import compiler.syntax.AstBody.AstExprKind;
@@ -361,6 +362,7 @@ class DependencyScanner {
 				scanAnnotation(body.typeAt(body.exprArg0At(id)), dependencies, typeParameters);
 				scanColumnarExpr(body, body.exprArg1At(id), dependencies, typeParameters);
 			case KNativeLayoutQuery:
+				scanLayoutQuery(AstBody.decodeNativeLayoutQueryKind(body.exprArg0At(id)), dependencies);
 				scanAnnotation(body.typeAt(body.exprArg1At(id)), dependencies, typeParameters);
 			case KKeyPathLiteral:
 				var root = body.typeAt(body.exprArg0At(id));
@@ -699,7 +701,8 @@ class DependencyScanner {
 				scanAnnotation(element, dependencies, typeParameters);
 				scanExpression(length, dependencies, typeParameters);
 			// A type position, as an annotation is: `sizeof<CLong>()` names a native scalar, no module.
-			case NativeLayoutQuery(_, type, _, _):
+			case NativeLayoutQuery(kind, type, _, _):
+				scanLayoutQuery(kind, dependencies);
 				scanAnnotation(type, dependencies, typeParameters);
 			case KeyPathLiteral(root, _, _):
 				// The parser cannot yet distinguish a qualified root from its field suffix.
@@ -772,6 +775,11 @@ class DependencyScanner {
 		if (path == StdlibNames.STRING_FROM_CHAR_CODE)
 			dependencies.optional.set(StdlibNames.STRING_CODES, true);
 	}
+
+	/** `typeInfo<T>()` calls the module that makes descriptors; the other queries are constants. */
+	static inline function scanLayoutQuery(kind:NativeLayoutQueryKind, dependencies:ScannedDependencies):Void
+		if (kind == TypeInfo)
+			dependencies.optional.set(StdlibNames.TYPE_INFO, true);
 
 	static inline function isTypeName(name:String):Bool {
 		var first = name.charCodeAt(0);

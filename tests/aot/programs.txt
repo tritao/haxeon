@@ -663,6 +663,7 @@ type-enum-index
 typedef-class-constructor
 typeinfo-generic
 typeinfo-mixed-layout
+typeinfo-nested-records
 uninitialized-local-inference
 using-module
 value-argument-snapshots
