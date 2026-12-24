@@ -45,6 +45,7 @@ struct Settings {
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
 	final model = schema.validate(doc, ctx,
 		b -> b.kind == "Building" ? "building" : "room." + b.labels[0].toLowerCase()).unwrap();
+	Expect.equal(schema.kinds().join(","), "Building,room");
 	Expect.that(model.resolve("room.kitchen.width").unwrap().match(Number(3000.0, "length")));
 	Expect.equal(model.dependencies("room.kitchen.width").join(","), "building.width,room.living.width");
 	Expect.that(model.resolve("room.living.depth").unwrap().match(Number(4000.0, "length")));

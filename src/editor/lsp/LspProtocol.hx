@@ -101,6 +101,10 @@ class LspProtocol {
 	final documentSync = new LspDocumentSync();
 	final features = new LspFeatureHandlers();
 	final lint:LspLint;
+
+	/** What answers for `.hxon` documents, in place of `documentSync`, `features` and the compiler. */
+	final hxon:LspHxon;
+
 	final activeRequests:Map<String, CancellationToken> = [];
 	final requestMutex = new sys.thread.Mutex();
 	final refreshSupported:Map<String, Bool> = [];
@@ -130,6 +134,7 @@ class LspProtocol {
 			var open = documents.forPath(path);
 			return open == null ? null : open.source;
 		});
+		this.hxon = new LspHxon(documents, project);
 		project.bundledPackages = bundledPackages(stdlib);
 	}
 
@@ -178,6 +183,8 @@ class LspProtocol {
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
 		try {
+			if (hxon.handles(method, request))
+				return hxon.handle(this, method, request, id);
 			return switch method {
 				case "initialize": initialize(request, id);
 				case "initialized": [watcherRegistration()];
@@ -193,9 +200,11 @@ class LspProtocol {
 				case "textDocument/didOpen": documentSync.synchronize(this, request, true);
 				case "textDocument/didChange": documentSync.synchronize(this, request, false);
 				case "textDocument/didClose": documentSync.closeDocument(this, request);
-				case "workspace/didChangeWatchedFiles": documentSync.watchedFiles(this, request);
+				case "workspace/didChangeWatchedFiles": documentSync.watchedFiles(this, request)
+					.concat(hxon.watchedFiles(this, request));
 				case "workspace/didChangeConfiguration": changeConfiguration(request);
-				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request);
+				case "workspace/didChangeWorkspaceFolders": documentSync.changeWorkspaceFolders(this, request)
+					.concat(hxon.workspaceChanged(this));
 				case "workspace/symbol": cancellable(id, token -> features.workspaceSymbols(this, request, token));
 				case "workspace/diagnostic": cancellable(id,
 					token -> documentSync.workspaceDiagnostic(this, request, token));
@@ -300,13 +309,13 @@ class LspProtocol {
 
 	/** Whether deferred diagnostics still have queued targets waiting to be analysed. */
 	public function hasPendingDiagnostics():Bool
-		return documentSync.hasPendingDiagnostics();
+		return hxon.pending || documentSync.hasPendingDiagnostics();
 
 	public function cancelPendingDiagnostics():Void
 		documentSync.cancelPendingDiagnostics();
 
 	public function analyzePendingDiagnostics():Array<String>
-		return documentSync.analyzePendingDiagnostics(this);
+		return hxon.diagnosePending().concat(documentSync.analyzePendingDiagnostics(this));
 
 	function initialize(request:Dynamic, id:Dynamic):Array<String> {
 		var params = required(request, "params");
@@ -370,6 +379,7 @@ class LspProtocol {
 							{globPattern: "**/haxeon.toml", kind: 7},
 							{globPattern: "**/haxeon.lock", kind: 7},
 							{globPattern: "**/*.hxi", kind: 7},
+							{globPattern: "**/*.hxon", kind: 7},
 							{globPattern: "**/*.hxmap", kind: 7}
 						]
 					}
@@ -383,7 +393,8 @@ class LspProtocol {
 				positionEncoding: "utf-16",
 				textDocumentSync: {openClose: true, change: 2},
 				documentSymbolProvider: true,
-				completionProvider: {triggerCharacters: ["."], resolveProvider: true},
+				// The quote and "#" start a value in HXON (`LspFeatureHandlers.completion`).
+				completionProvider: {triggerCharacters: [".", "\"", "#"], resolveProvider: true},
 				documentHighlightProvider: true,
 				diagnosticProvider: {identifier: "haxeon", interFileDependencies: true, workspaceDiagnostics: true},
 				semanticTokensProvider: {

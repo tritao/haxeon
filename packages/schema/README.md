@@ -176,7 +176,7 @@ The [bootstrap](src/hxon.schema.hxon) describes the schema vocabulary. The schem
 
 `reference` and `reference:KIND` are types too. A schema is one file without imports or `defaults` blocks.
 
-Call `schema.validate(document, context, path)` with a prefix for each block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
+Call `schema.validate(document, context, path)` with a prefix for each block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.kinds()` and `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
 
 See the [codec tests](tests/src/CodecTests.hx) and [contract tests](tests/src/SchemaTests.hx).
 

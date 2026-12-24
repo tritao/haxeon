@@ -143,6 +143,11 @@ class LspFeatureHandlers {
 	}
 
 	function completion(protocol:LspProtocol, request:Dynamic, token:CancellationToken):Dynamic {
+		// Triggers cannot differ by language: the ones for HXON start nothing in Haxeon source.
+		var context:Dynamic = Reflect.field(LspProtocol.required(request, "params"), "context"),
+			trigger:Dynamic = context == null ? null : Reflect.field(context, "triggerCharacter");
+		if (trigger == "\"" || trigger == "#")
+			return {isIncomplete: false, items: []};
 		var document = protocol.document(request),
 			offset = LspProtocol.positionOffset(document, LspProtocol.position(request)),
 			start = identifierStart(document.snapshot, offset);

@@ -16,6 +16,21 @@ language server never starts a compile server; without one, for a project whose 
 outside the check's program, it analyses in its own process, with the same diagnostics. The features that read only syntax
 (folding, selection ranges, formatting, document links) always do. `--no-server` keeps every request in its process.
 
+For an HXON document (`.hxon`) the server needs neither a compiler nor a project. It reads the document with the files it
+imports, open ones as the editor holds them, and a file others import as part of those. It gives:
+
+- diagnostics: syntax, imports, and what the schema does not allow, in the file each is in;
+- definitions, from an `#id` to its block and from an `import` to its file;
+- rename of an `#id` with every reference in every document that has the block, or a refusal while one of them does not parse;
+- hovers: a reference's block, a field's type, allowed values, description and where its value is set, and on a block's kind
+  all its fields with the values that come from `defaults` or the schema;
+- completion of block kinds, fields, listed values and `#id`s of the kind a field refers to, also while the text does not parse;
+- formatting, as `haxeon fmt`.
+
+The schema is `NAME.schema.hxon` beside `NAME.hxon`, else the nearest one in the workspace whose root is the document's:
+any `*.schema.hxon`, or the `input` of a manifest's `[[generate]]`. Units and functions belong to the host, so a value
+that depends on them is not judged. A document without a schema has only its syntax and `#id`s checked.
+
 ## ffi
 
 ### import

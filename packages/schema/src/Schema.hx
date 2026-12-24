@@ -64,6 +64,9 @@ class Schema {
 
 	public function rule(kind:String):Null<BlockRule> return rules.get(kind);
 
+	/** The kinds with a rule, in the order the schema declares them. */
+	public function kinds():Array<String> return [for (kind in rules.keys()) kind];
+
 	public function fieldRule(kind:String, name:String):Null<FieldRule> {
 		final rule = rules.get(kind);
 		return rule == null ? null : rule.fields.get(name);

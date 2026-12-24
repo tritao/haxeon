@@ -175,6 +175,10 @@ class ProjectWorkspace {
 
 	public function new() {}
 
+	/** The directories the editor opened, as `Paths.normalize` spells them. */
+	public function folders():ReadOnlyArray<String>
+		return workspaceRootPaths;
+
 	public function initialize(params:Dynamic, sources:EditorSources):Void {
 		for (root in workspaceRoots(params))
 			workspaceRootPaths.push(root);

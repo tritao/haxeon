@@ -493,6 +493,7 @@ class TestCatalog {
 		"LspProtocolMain",
 		"LspRecoveryNavigationMain",
 		"LspWorkspaceManifestMain",
+		"LspHxonMain",
 		"BuildSystemMain",
 		"PackageRegistryMain",
 		"WorkspaceGeneratorMain",
