@@ -21,7 +21,7 @@ after it, which need not exist, says what the input is (`--stdin house.hxon`).
 The exit status is 0 when every file is formatted, 1 when `--check` finds one that is not, and 2
 when a file cannot be formatted: the message says why, with the line and column in an HXON document.
 
-A `.hxon` file is an [HXON](../../../packages/document/README.md) document, which has one layout and no settings. Each file is
+A `.hxon` file is an [HXON](https://github.com/tritao/haxeon/blob/main/packages/document/README.md) document, which has one layout and no settings. Each file is
 formatted by itself: what it imports is not read.
 
 The style of Haxeon sources comes from the project: the nearest `format` section above a file, else
