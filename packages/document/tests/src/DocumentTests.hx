@@ -46,7 +46,9 @@ import std.test.Expect;
 	for (input in [
 		"",
 		"A{",
-		"A #ABC {}",
+		"A #-a {}",
+		"A #_a {}",
+		"A # {}",
 		"A #a {} B #a {}",
 		"A { x=1 x=2 }",
 		"A { x = 1 + }",

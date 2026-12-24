@@ -38,6 +38,7 @@ internal class ExpressionMatch {
 		return switch [a, b] {
 			case [Decimal(x, u), Decimal(y, v)]: x == y && u == v && sameUnit(u);
 			case [Text(x), Text(y)]: x == y;
+			case [Reference(x), Reference(y)]: x == y;
 			case [Boolean(x), Boolean(y)]: x == y;
 			case [Nil, Nil]: true;
 			case [Path(x), Path(y)]: x.join(".") == y.join(".");

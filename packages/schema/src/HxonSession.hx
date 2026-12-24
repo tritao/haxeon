@@ -696,14 +696,14 @@ class HxonSession<T> {
 
 	static function isEditableLiteralExpression(expr:Expression):Bool {
 		return switch expr {
-			case Decimal(_, _), Negative(Decimal(_, _)), Text(_), Boolean(_): true;
+			case Decimal(_, _), Negative(Decimal(_, _)), Text(_), Boolean(_), Reference(_): true;
 			default: false;
 		}
 	}
 
 	static function isFormulaExpression(expr:Expression):Bool {
 		return switch expr {
-			case Decimal(_, _), Text(_), Boolean(_), Nil: false;
+			case Decimal(_, _), Text(_), Boolean(_), Nil, Reference(_): false;
 			case Negative(Decimal(_, _)): false;
 			case Path(_), Binary(_, _, _), Call(_, _), Negative(_): true;
 			case Items(values):

@@ -103,6 +103,7 @@ class Evaluator {
 					number(n * unit.factor, unit.dimension);
 				}
 			case Text(s): Ok(Text(s));
+			case Reference(id): Ok(Text(id));
 			case Boolean(b): Ok(Boolean(b));
 			case Nil: Ok(Nil);
 			case Path(parts):

@@ -1,5 +1,7 @@
 package std.document;
 
+import std.json.Json;
+
 internal typedef TokenSpan = {
 	final start:Int;
 	final end:Int;
@@ -9,23 +11,62 @@ internal typedef PathUse = {
 	final spans:Array<TokenSpan>;
 }
 
+/** What a file or a block's braces hold, in source order. */
+internal enum Item {
+	Assign(field:Field);
+	Nested(block:Block);
+	Defaults(block:Block);
+	Include(directive:Import);
+}
+
 /** A labeled block. Identity is independent of its labels. */
 class Block {
+	/** The file the block is written in, which edits to it change. */
+	public final file:SourceFile;
 	public final start:Int;
-	internal var end:Int = 0;
-	internal final labelSpans:Array<TokenSpan>;
-	internal final references:Array<PathUse> = [];
 	public final kind:String;
 	public final labels:Array<String>;
+	/** The ID after `#`. A block nothing refers to needs none. */
 	public final id:Null<String>;
+	/** Nested blocks, those of imported files at the place of their `import`. */
 	public final children:Array<Block> = [];
 	public final fields:Array<Field> = [];
-	internal function new(start:Int, kind:String, labels:Array<String>, id:Null<String>, labelSpans:Array<TokenSpan>) {
+	/** The `defaults KIND { ... }` blocks directly inside, each with the kind it applies to as its `kind`. */
+	public final defaults:Array<Block> = [];
+
+	internal final labelSpans:Array<TokenSpan>;
+	internal final idSpan:Null<TokenSpan>;
+	/** The end of the last header token, the `{`, and past the `}`. */
+	internal var headerEnd:Int = 0;
+	internal var open:Int = 0;
+	internal var end:Int = 0;
+	/** Whether the header has no comment inside. */
+	internal var plain:Bool = true;
+	internal final body:Array<Item> = [];
+	internal final references:Array<PathUse> = [];
+	internal final blockReferences:Array<BlockReference> = [];
+	internal var scope:Null<DefaultScope> = null;
+
+	internal function new(file:SourceFile, start:Int, kind:String, labels:Array<String>, id:Null<String>,
+			labelSpans:Array<TokenSpan>, idSpan:Null<TokenSpan>) {
+		this.file = file;
 		this.start = start;
 		this.labelSpans = labelSpans;
+		this.idSpan = idSpan;
 		this.kind = kind;
 		this.labels = labels;
 		this.id = id;
 	}
+
+	/** The field written in this block. */
 	public function field(name:String):Null<Field> return fields.find(f -> f.name == name);
+
+	/** The field the nearest `defaults` block around this one gives its kind, whether or not the block has its own. */
+	public function inherited(name:String):Null<Field> return scope?.find(kind, name);
+
+	/** How messages name the block: its kind with its first label, or else its ID. */
+	internal function title():String {
+		if (labels.length > 0) return kind + " " + Json.print(Text(labels[0]));
+		return id == null ? kind : '$kind #$id';
+	}
 }

@@ -1,0 +1,163 @@
+import std.bytes.Bytes;
+import std.document.Document;
+import std.document.Problem;
+import std.test.Expect;
+
+function problemOf(source:String):Problem {
+	return switch Document.parse(source) {
+		case Err(problem): problem;
+		case Ok(_): throw Exception('Expected a problem in $source');
+	}
+}
+
+/** The problem's message, and the very text it points to. */
+function expectProblem(source:String, token:String, message:String):Void {
+	final problem = problemOf(source);
+	Expect.equal(problem.message, message);
+	Expect.equal(Bytes.ofString(source).getString(problem.offset, problem.length), token);
+}
+
+@:test function readableIds():Void {
+	for (id in ["north-bedroom-wall", "ext-153", "gypsum", "b6", "cb3", "1", "ABC", "a_b", "9-", "57b5463d62161253aa"])
+		{
+		final doc = Document.parse('wall "W" #$id { }').unwrap();
+		Expect.that(doc.roots[0].id == id && doc.byId(id) == doc.roots[0], id);
+	}
+	Expect.that(Document.parse("wall #a{} wall #b/* c */{}").isOk());
+	Expect.that(Document.parse("a #x {} b #X {}").isOk());
+}
+
+@:test function optionalIds():Void {
+	final doc = Document.parse('assembly "Std" { layer { t=1mm } layer { t=2mm } furniture "Sofa" {} }').unwrap();
+	Expect.equal(doc.roots[0].children.length, 3);
+	Expect.that(doc.roots[0].children.all(block -> block.id == null));
+	final first = doc.roots[0].children[0];
+	Expect.equal(doc.setField(first, "u", "3").unwrap().source,
+		'assembly "Std" { layer { t=1mm u = 3 } layer { t=2mm } furniture "Sofa" {} }');
+	Expect.that(doc.setField(first, "u", "3").unwrap().setField(first, "v", "3").isErr());
+}
+
+@:test function singleLineNesting():Void {
+	final std = Document.parse('assembly "Standard" #std { layer "Core" { thickness = 150mm } }').unwrap().roots[0];
+	Expect.that(std.children[0].labels[0] == "Core"
+		&& std.children[0].fields[0].expression.match(Decimal("150", "mm")));
+	final mixed =
+		Document.parse('a { x = 1mm y = b.c layer "L" #l { z = [1, 2] on = true } w = "s" layer {} v = #l layer{q=-1 layer{}} u = 2 * 3 }')
+		.unwrap().roots[0];
+	Expect.equal(mixed.fields.map(field -> field.name).join(","), "x,y,w,v,u");
+	Expect.equal(mixed.children.length, 3);
+	Expect.equal(mixed.children[0].fields.length, 2);
+	Expect.equal(mixed.children[2].children.length, 1);
+}
+
+@:test function idDiagnostics():Void {
+	final rule = 'use letters, digits, "-" and "_", starting with a letter or digit';
+	expectProblem('wall "W" # { }', "#", 'Empty block ID: write its name after "#", as in #north-wall');
+	expectProblem('wall "W" #foo!bar { }', "#foo!bar",
+		'Invalid block ID "#foo!bar": "!" is not allowed there; $rule');
+	expectProblem("wall #-foo { }", "#-foo", 'Invalid block ID "#-foo": "-" is not allowed there; $rule');
+	expectProblem("wall #joão { }", "#joão", 'Invalid block ID "#joão": "ã" is not allowed there; $rule');
+	expectProblem("a { x = #b.width }", "#b.width", 'Invalid block ID "#b.width": "." is not allowed there; $rule');
+	expectProblem("a { x = [#b, #] }", "#", 'Empty block ID: write its name after "#", as in #north-wall');
+	expectProblem('wall #w "W" { }', '"', 'Labels come before the ID: move this one ahead of "#w"');
+	expectProblem('wall #w #v { }', "#", 'Block already has the ID "#w"');
+	expectProblem('wall "One" #w {} wall #w {}', "#w", 'Duplicate block ID "#w": wall "One" already has it');
+}
+
+@:test function structureDiagnostics():Void {
+	expectProblem("width = 3", "width", 'Field "width" is outside any block: move it inside the braces of one');
+	expectProblem('house { layer "Core" { t = 1 }', "{", 'Unclosed house: missing the "}" for this "{"');
+	expectProblem('house { layer "Core" { t = 1 ', "{", 'Unclosed layer "Core": missing the "}" for this "{"');
+	expectProblem("house { } }", "}", 'Unmatched "}": no block is open here');
+	expectProblem('house { layer "Core" t = 1 }', "t", 'Expected "{" to open layer "Core", found "t"');
+	expectProblem("house { width: 3 }", ":", 'Expected "=" or "{" after "width", found ":"');
+	expectProblem("house { x = 1, y = 2 }", ",", 'Unexpected ",": a space or line break separates fields');
+	expectProblem('house { "Core" { } }', '"', 'Expected a block kind or field name before a string in house');
+	expectProblem("house { x = }", "}", 'Field "x" has no value: found "}" after "="');
+	expectProblem("house { x = 1 x = 2 }", "x", 'Duplicate field "x" in house');
+	expectProblem("house { x = 1 + }", "}", 'Expected a value, found "}"');
+	expectProblem("house { x = [1 2] }", "2", 'Expected "," or "]", found "2"');
+	expectProblem("house { x = (1 ", "", 'Expected ")", found the end of the source');
+	expectProblem('house { x="a"y=4 }', "y", 'Expected a space or line break after the value of "x"');
+	expectProblem('house { x = "a }', '"', 'Unclosed string: missing "');
+	expectProblem("house { /* a }", "/*", 'Unclosed comment: missing "*/"');
+	expectProblem("", "", "Expected a block: the document is empty");
+	expectProblem("a { defaults b { c { } } }", "c", 'defaults b can only hold fields: expected "=" after "c"');
+	expectProblem("a { defaults b { x=1 } defaults b { y=1 } }", "b", 'Duplicate defaults for "b" here: merge the two');
+	expectProblem("a { defaults b { x=1 }", "{", 'Unclosed a: missing the "}" for this "{"');
+}
+
+@:test function referenceTokens():Void {
+	final source = 'wall #w1 { assembly = #ext-153 path = [#p1, #p2] color = "#41484D" old = "ext-153" }';
+	final doc = Document.parse(source).unwrap();
+	final fields = doc.roots[0].fields;
+	Expect.that(fields[0].expression.match(Reference("ext-153")));
+	Expect.that(fields[1].expression.match(Items([Reference("p1"), Reference("p2")])));
+	Expect.that(fields[2].expression.match(Text("#41484D")) && fields[3].expression.match(Text("ext-153")));
+	Expect.equal(doc.references.map(reference -> reference.id).join(","), "ext-153,p1,p2");
+	final reference = doc.references[0];
+	Expect.equal(Bytes.ofString(source).getString(reference.start, reference.end - reference.start), "#ext-153");
+	final file = doc.files[0];
+	Expect.that(doc.referenceAt(file, reference.start) == reference
+		&& doc.referenceAt(file, reference.end - 1) == reference);
+	Expect.that(doc.referenceAt(file, reference.end) == null && doc.referenceAt(file, source.indexOf("#w1")) == null);
+	Expect.that(doc.referenceAt(file, source.indexOf("#41484D")) == null);
+	Expect.equal(doc.referencesTo("p2").length, 1);
+	Expect.equal(doc.edit([{field: fields[0], text: "#other"}]).unwrap().references[0].id, "other");
+}
+
+@:test function renamingIds():Void {
+	final source =
+		'root { a "x" #one { to = #two label = "one" } b #two { to = [#one, #two] } c { } defaults a { to = #one } }';
+	final doc = Document.parse(source).unwrap();
+	final root = doc.roots[0];
+	function path(block:std.document.Block):String return block.kind + "." + (block.id ?? "none");
+	final swapped = doc.restructure([Identify(root.children[0], "two"), Identify(root.children[1], "one")],
+		path).unwrap();
+	Expect.equal(swapped.source,
+		'root { a "x" #two { to = #one label = "one" } b #one { to = [#two, #one] } c { } defaults a { to = #two } }');
+	Expect.equal(doc.restructure([Identify(root.children[2], "new")], path).unwrap().source,
+		source.replace("c { }", "c #new { }"));
+	Expect.that(doc.restructure([Identify(root.children[2], "one")], path).isErr());
+	Expect.that(doc.restructure([Identify(root.children[2], "not ok")], path).isErr());
+	Expect.that(swapped.restructure([Identify(root.children[2], "late")], path).isErr());
+	switch doc.restructure([Delete(root.children[1])], path) {
+		case Err(problem): Expect.equal(problem.message, "Referenced block #two was deleted");
+		case Ok(_): throw Exception("Expected a dangling reference");
+	}
+}
+
+@:test function sharedPaths():Void {
+	final doc = Document.parse('r { a "x" { v=1 } a "x" { v=2 } a "y" #y { v=3 } b "z" { v=a.y.v } }').unwrap();
+	final nodes = doc.roots[0].children;
+	function path(block:std.document.Block):String return block.kind + "."
+		+ (block.labels.length > 0 ? block.labels[0] : "_");
+	Expect.equal(doc.restructure([Delete(nodes[0])], path).unwrap().roots[0].children.length, 3);
+	switch doc.restructure([Rename(nodes[2], 0, "x")], path) {
+		case Err(problem): Expect.equal(problem.message, "Reference to a.x would match several blocks");
+		case Ok(_): throw Exception("Expected an ambiguous reference");
+	}
+	Expect.that(doc.restructure([Rename(nodes[0], 0, "w")], path).unwrap().source.contains("v=a.y.v"));
+}
+
+@:test function inheritedFields():Void {
+	final doc =
+		Document.parse('defaults space { finish = 0 height = 1 } house {
+  space "A" { }
+  defaults space { height = 2650mm }
+  storey { defaults space { finish = 7 } space "B" { height = 3m } space "C" { } wall { } }
+}')
+		.unwrap();
+	final house = doc.roots[0], a = house.children[0], storey = house.children[1];
+	Expect.equal(house.children.length, 2);
+	Expect.that(a.field("height") == null && a.inherited("height") == house.defaults[0].fields[0]);
+	Expect.that(a.inherited("finish")?.expression.match(Decimal("0", "")) == true);
+	final b = storey.children[0], c = storey.children[1], wall = storey.children[2];
+	Expect.that(b.field("height") != null && c.inherited("height") == a.inherited("height"));
+	Expect.that(c.inherited("finish") == storey.defaults[0].fields[0]);
+	Expect.that(wall.inherited("height") == null && house.inherited("height") == null);
+	// Neither word is reserved.
+	final plain =
+		Document.parse('x { defaults = 1 import = 2 defaults "a" { } import "b" { } import #c { } }').unwrap();
+	Expect.that(plain.roots[0].fields.length == 2 && plain.roots[0].children.length == 3 && plain.imports.length == 0);
+}

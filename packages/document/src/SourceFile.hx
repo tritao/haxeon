@@ -1,0 +1,35 @@
+package std.document;
+
+import std.bytes.Bytes;
+import std.document.Block.Item;
+
+/**
+ * One file of a document snapshot. `path` is what the import resolver was given, relative to the main document, and empty for
+ * a main document parsed without one. Every snapshot has files of its own, so a block's file also tells which snapshot it is from.
+ */
+class SourceFile {
+	public final path:String;
+	public final text:String;
+	internal final bytes:Bytes;
+	/** What the file holds outside any block, in source order. */
+	internal final items:Array<Item> = [];
+	internal final defaults:Array<Block> = [];
+
+	internal function new(path:String, text:String) {
+		this.path = path;
+		this.text = text;
+		bytes = Bytes.ofString(text);
+	}
+
+	/** The `defaults KIND { ... }` blocks at the top level of the file. */
+	public function defaultBlocks():Array<Block> return defaults;
+
+	internal function slice(start:Int, end:Int):String return bytes.getString(start, end - start);
+
+	/** The start of the line `at` is on when only spaces and tabs lie between, otherwise -1. */
+	internal function lineStart(at:Int):Int {
+		var i = at;
+		while (i > 0 && (bytes.get(i - 1) == 32 || bytes.get(i - 1) == 9)) i--;
+		return i == 0 || bytes.get(i - 1) == 10 || bytes.get(i - 1) == 13 ? i : -1;
+	}
+}

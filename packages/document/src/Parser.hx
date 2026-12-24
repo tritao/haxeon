@@ -1,6 +1,7 @@
 package std.document;
 
 import std.bytes.Bytes;
+import std.document.Block.Item;
 import std.document.Block.PathUse;
 import std.document.Block.TokenSpan;
 import std.expression.Expression;
@@ -14,33 +15,67 @@ internal class ParseFailure extends Exception {
 	}
 }
 
+/** Reads the syntax of one file. `Loader` puts files together and checks what spans them, such as repeated IDs. */
 internal class Parser {
+	static inline final ID_RULE = 'use letters, digits, "-" and "_", starting with a letter or digit';
+
+	final file:SourceFile;
 	final bytes:Bytes;
-	final source:String;
-	final ids:Map<String, Block> = [];
-	final fields:Map<Int, Field> = [];
 	var pos = 0;
-	var uses:Array<PathUse> = [];
 	// Trivia belongs to the surrounding document, outside the value's range.
 	var last = 0;
+	// Comments skipped so far: a header or key without any can be written out again from its tokens.
+	var comments = 0;
+	var paths:Array<PathUse> = [];
+	var references:Array<BlockReference> = [];
 
-	public function new(source:String) {
-		this.source = source;
-		bytes = Bytes.ofString(source);
+	public function new(file:SourceFile) {
+		this.file = file;
+		bytes = file.bytes;
 	}
 
-	function fail(message:String):Void throw new ParseFailure(new Problem(pos, message));
+	/** Report the token at the cursor, or the given range. */
+	@:noReturn function fail(message:String, ?start:Int, ?end:Int):Void {
+		final from = start ?? pos;
+		throw new ParseFailure(new Problem(from, message, length: (end ?? tokenEnd(from)) - from, file:));
+	}
 	function at(i:Int):Int return i < bytes.length ? bytes.get(i) : -1;
 	function peek():Int return at(pos);
 	function slice(start:Int):String return bytes.getString(start, pos - start);
 	static function digit(c:Int):Bool return c >= 48 && c <= 57;
 	static function letter(c:Int):Bool return c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
 
+	static function idCharacter(c:Int):Bool return digit(c) || letter(c) || c == "-".code;
+
 	internal static function identifier(text:String):Bool {
 		final data = Bytes.ofString(text);
 		if (data.length == 0 || !letter(data.get(0))) return false;
 		for (i in 1...data.length) if (!digit(data.get(i)) && !letter(data.get(i))) return false;
 		return true;
+	}
+
+	internal static function blockId(text:String):Bool {
+		final data = Bytes.ofString(text);
+		if (data.length == 0 || data.get(0) == "-".code || data.get(0) == "_".code) return false;
+		for (i in 0...data.length) if (!idCharacter(data.get(i))) return false;
+		return true;
+	}
+
+	/** Past the word at `start`, or the one character of any other token, whole in UTF-8. */
+	function tokenEnd(start:Int):Int {
+		var end = start;
+		if (letter(at(end)) || digit(at(end))) {
+			while (letter(at(end)) || digit(at(end))) end++;
+			return end;
+		}
+		if (end < bytes.length) end++;
+		while ((at(end) & 192) == 128 && end < bytes.length) end++;
+		return end;
+	}
+
+	function found():String {
+		if (peek() < 0) return "the end of the source";
+		return peek() == 34 ? "a string" : '"' + file.slice(pos, tokenEnd(pos)) + '"';
 	}
 
 	function skip():Void {
@@ -50,13 +85,16 @@ internal class Parser {
 			if (c == 32 || c == 9 || c == 10 || c == 13) pos++;
 			else if (c == "/".code && at(pos + 1) == "/".code) {
 				while (peek() >= 0 && peek() != 10 && peek() != 13) pos++;
+				comments++;
 			} else if (c == "/".code && at(pos + 1) == "*".code) {
+				final start = pos;
 				pos += 2;
 				while (peek() != "*".code || at(pos + 1) != "/".code) {
-					if (peek() < 0) fail("Unclosed comment");
+					if (peek() < 0) fail('Unclosed comment: missing "*/"', start, start + 2);
 					pos++;
 				}
 				pos += 2;
+				comments++;
 			} else break;
 		}
 	}
@@ -68,10 +106,10 @@ internal class Parser {
 		return true;
 	}
 	function require(token:Int):Void {
-		if (!take(token)) fail('Expected ${String.fromCharCode(token)}');
+		if (!take(token)) fail('Expected "${String.fromCharCode(token)}", found ${found()}');
 	}
 	function name():String {
-		if (!letter(peek())) fail("Expected identifier");
+		if (!letter(peek())) fail('Expected a name, found ${found()}');
 		final start = pos;
 		while (letter(peek()) || digit(peek())) pos++;
 		final value = slice(start);
@@ -82,67 +120,159 @@ internal class Parser {
 		final start = pos++;
 		while (peek() != 34) {
 			if (peek() == 92) pos++;
-			if (peek() < 0) fail("Unclosed string");
+			if (peek() < 0) fail("Unclosed string: missing \"", start, start + 1);
 			pos++;
 		}
 		pos++;
 		final text = switch Json.parse(slice(start)) {
 			case Ok(Text(value)): value;
-			default: throw new ParseFailure(new Problem(start, "Invalid string"));
+			default: fail("Invalid string: check its escapes", start, pos);
 		}
 		skip();
 		return text;
 	}
 
-	public function document():Document {
-		final roots:Array<Block> = [];
-		skip();
-		do {
-			final start = pos;
-			roots.push(block(start, name(), 0));
-		} while (peek() >= 0);
-		return new Document(source, roots, ids, fields);
+	/** Whether an ID may end here: at a space, a comment, a bracket, a comma or a string. */
+	function idBoundary():Bool {
+		final c = peek();
+		if (c == "/".code) return at(pos + 1) == "/".code || at(pos + 1) == "*".code;
+		return c <= 32 || c == 34 || c == "{".code || c == "}".code || c == "[".code || c == "]".code || c == "(".code
+			|| c == ")".code || c == ",".code;
 	}
 
-	function block(offset:Int, kind:String, depth:Int):Block {
-		if (depth >= 64) fail("Block nesting limit");
+	/** An ID after `#`, in a block's header or as a value. */
+	function identity():String {
+		final hash = pos++;
+		final start = pos;
+		if (digit(peek()) || (letter(peek()) && peek() != "_".code)) while (idCharacter(peek())) pos++;
+		if (pos == start || !idBoundary()) {
+			if (idBoundary()) fail('Empty block ID: write its name after "#", as in #north-wall', hash, start);
+			final wrong = file.slice(pos, idCharacter(peek()) ? pos + 1 : tokenEnd(pos));
+			while (!idBoundary()) pos++;
+			fail('Invalid block ID "${slice(hash)}": "$wrong" is not allowed there; $ID_RULE', hash, pos);
+		}
+		final id = slice(start);
+		skip();
+		return id;
+	}
+
+	public function document():Void {
+		skip();
+		while (peek() >= 0) item(null, 0);
+	}
+
+	/** One field, nested block or directive of `owner`, or of the file outside any block. */
+	function item(owner:Null<Block>, depth:Int):Void {
+		final items = owner == null ? file.items : owner.body;
+		if (!letter(peek())) unexpected(owner);
+		final start = pos;
+		final before = comments;
+		final key = name();
+		if (key == "defaults" && letter(peek())) {
+			items.push(Defaults(defaults(owner, start, before)));
+			return;
+		}
 		final labels:Array<String> = [];
-		final labelSpans:Array<TokenSpan> = [];
+		final spans:Array<TokenSpan> = [];
 		while (peek() == 34) {
-			final start = pos;
+			final at = pos;
 			labels.push(quoted());
-			labelSpans.push({start: start, end: last});
+			spans.push({start: at, end: last});
 		}
-		var id:Null<String> = null;
-		if (peek() == "#".code) {
-			final start = ++pos;
-			while (digit(peek()) || (peek() >= 97 && peek() <= 102)) pos++;
-			if (pos == start || pos - start > 16) fail("Invalid block ID");
-			id = slice(start);
-			if (ids.exists(id)) fail("Duplicate block ID");
-			skip();
+		// `import "x" { ... }` stays a block of that kind.
+		if (key == "import" && labels.length == 1 && peek() != "{".code && peek() != "#".code) {
+			items.push(Include(new Import(labels[0], file, start, spans[0].start, spans[0].end, comments == before)));
+			return;
 		}
-		final node = new Block(offset, kind, labels, id, labelSpans);
-		if (id != null) ids.set(id, node);
-		require("{".code);
-		final seen:Map<String, Bool> = [];
-		while (!take("}".code)) {
-			final keyStart = pos;
+		if (labels.length == 0 && peek() == "=".code) {
+			if (owner == null) fail('Field "$key" is outside any block: move it inside the braces of one', start);
+			assignment(owner, key, start, before);
+			return;
+		}
+		final node = block(start, before, key, labels, spans, depth);
+		items.push(Nested(node));
+	}
+
+	@:noReturn function unexpected(owner:Null<Block>):Void {
+		final c = peek();
+		if (owner == null) {
+			if (c == "}".code) fail('Unmatched "}": no block is open here');
+			fail('Expected a block, found ${found()}');
+		}
+		if (c == ",".code || c == ";".code) fail('Unexpected ${found()}: a space or line break separates fields');
+		if (c == 34 || c == "#".code) fail('Expected a block kind or field name before ${found()} in ${owner.title()}');
+		fail('Expected a field, a nested block or "}" in ${owner.title()}, found ${found()}');
+	}
+
+	function assignment(owner:Block, key:String, keyStart:Int, before:Int):Void {
+		if (owner.field(key) != null) fail('Duplicate field "$key" in ${owner.title()}', keyStart);
+		require("=".code);
+		final plain = comments == before;
+		if (peek() < 0 || peek() == "}".code) fail('Field "$key" has no value: found ${found()} after "="');
+		final start = pos;
+		paths = owner.references;
+		references = owner.blockReferences;
+		final value = expression(0, 0);
+		if (pos == last && letter(peek())) fail('Expected a space or line break after the value of "$key"');
+		final field = new Field(file, keyStart, key, value, start, last, plain);
+		owner.fields.push(field);
+		owner.body.push(Assign(field));
+	}
+
+	/** `defaults KIND { field = value ... }`, from the kind. */
+	function defaults(owner:Null<Block>, start:Int, before:Int):Block {
+		final kindStart = pos;
+		final kind = name();
+		final all = owner == null ? file.defaults : owner.defaults;
+		if (all.exists(rule -> rule.kind == kind)) fail('Duplicate defaults for "$kind" here: merge the two',
+			kindStart);
+		final rule = new Block(file, start, kind, [], null, [], null);
+		enter(rule, before, 'defaults $kind');
+		while (!close(rule, 'defaults $kind')) {
+			final at = pos;
+			if (!letter(peek())) unexpected(rule);
+			final mark = comments;
 			final key = name();
-			if (take("=".code)) {
-				if (seen.exists(key)) fail('Duplicate field $key');
-				seen.set(key, true);
-				final start = pos;
-				uses = node.references;
-				final value = expression(0, 0);
-				if (pos == last && letter(peek())) fail("Expected separator after expression");
-				final field = new Field(keyStart, key, value, start, last);
-				node.fields.push(field);
-				fields.set(start, field);
-			} else node.children.push(block(keyStart, key, depth + 1));
+			if (peek() != "=".code) fail('defaults $kind can only hold fields: expected "=" after "$key"', at);
+			assignment(rule, key, at, mark);
 		}
-		node.end = last;
+		all.push(rule);
+		return rule;
+	}
+
+	function block(start:Int, before:Int, kind:String, labels:Array<String>, spans:Array<TokenSpan>,
+			depth:Int):Block {
+		if (depth >= 64) fail("Block nesting limit", start);
+		var id:Null<String> = null;
+		var idSpan:Null<TokenSpan> = null;
+		if (peek() == "#".code) {
+			final hash = pos;
+			id = identity();
+			idSpan = {start: hash, end: last};
+			if (peek() == 34) fail('Labels come before the ID: move this one ahead of "#$id"');
+			if (peek() == "#".code) fail('Block already has the ID "#$id"');
+		}
+		final node = new Block(file, start, kind, labels, id, spans, idSpan);
+		if (labels.length == 0 && id == null && peek() != "{".code)
+			fail('Expected "=" or "{" after "$kind", found ${found()}');
+		enter(node, before, node.title());
+		while (!close(node, node.title())) item(node, depth + 1);
 		return node;
+	}
+
+	function enter(node:Block, before:Int, title:String):Void {
+		if (peek() != "{".code) fail('Expected "{" to open $title, found ${found()}');
+		node.plain = comments == before;
+		node.headerEnd = last;
+		node.open = pos;
+		take("{".code);
+	}
+
+	function close(node:Block, title:String):Bool {
+		if (peek() < 0) fail('Unclosed $title: missing the "}" for this "{"', node.open, node.open + 1);
+		if (!take("}".code)) return false;
+		node.end = last;
+		return true;
 	}
 
 	public function replacement():Void {
@@ -162,7 +292,7 @@ internal class Parser {
 		var left = primary(depth);
 		while (precedence(peek()) > minimum) {
 			final p = precedence(peek());
-			final op = bytes.getString(pos, 1);
+			final op = file.slice(pos, pos + 1);
 			pos++;
 			skip();
 			left = Binary(op, left, expression(p, depth + 1));
@@ -176,13 +306,19 @@ internal class Parser {
 			do {
 				values.push(expression(0, depth + 1));
 			} while (take(",".code));
-			require(close);
+			if (!take(close)) fail('Expected "," or "${String.fromCharCode(close)}", found ${found()}');
 		}
 		return values;
 	}
 
 	function primary(depth:Int):Expression {
 		if (peek() == 34) return Text(quoted());
+		if (peek() == "#".code) {
+			final start = pos;
+			final id = identity();
+			references.push(new BlockReference(id, file, start, last));
+			return Reference(id);
+		}
 		if (take("-".code)) return Negative(expression(2, depth + 1));
 		if (take("(".code)) {
 			final value = expression(0, depth + 1);
@@ -194,8 +330,9 @@ internal class Parser {
 			final entries:Map<String, Expression> = [];
 			if (!take("}".code)) {
 				do {
+					final start = pos;
 					final key = name();
-					if (entries.exists(key)) fail('Duplicate record key $key');
+					if (entries.exists(key)) fail('Duplicate record key "$key"', start);
 					require("=".code);
 					entries.set(key, expression(0, depth + 1));
 				} while (take(",".code));
@@ -226,6 +363,7 @@ internal class Parser {
 			skip();
 			return Decimal(spelling, "");
 		}
+		if (!letter(peek())) fail('Expected a value, found ${found()}');
 		final first = pos;
 		final key = name();
 		return switch key {
@@ -241,7 +379,7 @@ internal class Parser {
 					path.push(name());
 					spans.push({start: start, end: last});
 				}
-				uses.push({parts: path.copy(), spans: spans});
+				paths.push({parts: path.copy(), spans: spans});
 				Path(path);
 		}
 	}

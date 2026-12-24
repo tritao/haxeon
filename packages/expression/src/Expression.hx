@@ -7,9 +7,25 @@ enum Expression {
 	Boolean(value:Bool);
 	Nil;
 	Path(parts:Array<String>);
+	/** `#id`: a block named by its ID. It evaluates to the ID's text; whether the block exists is the host's to check. */
+	Reference(id:String);
 	Items(values:Array<Expression>);
 	Record(fields:Map<String, Expression>);
 	Call(name:String, arguments:Array<Expression>);
 	Negative(operand:Expression);
 	Binary(op:String, left:Expression, right:Expression);
+
+	/** Visit this expression and then every one inside it, in source order. */
+	public function visit(visitor:Expression->Void):Void {
+		visitor(this);
+		switch this {
+			case Items(values) | Call(_, values): for (value in values) value.visit(visitor);
+			case Record(fields): for (value in fields) value.visit(visitor);
+			case Negative(operand): operand.visit(visitor);
+			case Binary(_, left, right):
+				left.visit(visitor);
+				right.visit(visitor);
+			case Decimal(_, _) | Text(_) | Boolean(_) | Nil | Path(_) | Reference(_):
+		}
+	}
 }
