@@ -8,10 +8,9 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 83011352,
+			"value": 74361872,
 			"tolerance": 0.02,
-			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project.",
-			"raise_reason": "e653e1dd0 runs the IR passes in parallel from 64 functions, not 512, whose bookkeeping a small project now pays for: 81.5 -> 83.0 MB on this build, for 7% off the time of its IR passes"
+			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
 		"vm_check_instructions": {
 			"value": 11057024455,
