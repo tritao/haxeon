@@ -28,7 +28,14 @@ import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SelectionPopup;
 
-/** Typed single-selection control with a positioned, keyboard-navigable option list. */
+/**
+ * Typed single-selection control with a positioned, keyboard-navigable option list.
+ *
+ * With an `onChange` the caller owns the value: a pick is reported, and the control shows it once the caller keeps it in
+ * tracked state (a `Signal` or an `Observable` field) and describes the control again with it. A caller that refuses the
+ * pick keeps its value, so the control goes on showing that one. Without an `onChange` the control keeps the user's
+ * choice itself, until the caller gives a different value.
+ */
 struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equatable {
 	/** The kind of component it is, "select". */
 	public static final Kind = StyleType("select");
@@ -56,7 +63,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
 
-	/** The selected option's value. */
+	/** The selected option's value; without an `onChange`, the one selected until the user picks another. */
 	public final value:T;
 
 	/** Whether the control reacts to input. */
@@ -65,7 +72,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	/** The caller's style: the fields it assigns, over the theme's control size (`ThemeTokens.controlWidth`, `controlHeight`). */
 	public final style:Null<LayoutStyle>;
 
-	/** Called with the value of the option the user picks. */
+	/** Called with the value of the option the user picks, which the caller accepts by giving it as `value`. */
 	public final onChange:Null<Handler<T->Void>>;
 
 	/** The control's accessible name; without one it is named by the selected option. */
@@ -111,8 +118,9 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		var root = context.createNode(context.rootId("select"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
-		// The user's last choice, until the caller gives a different value.
-		var value = state.value;
+		// A caller that hears of picks owns the value, so a pick it refuses is never shown.
+		var controlled = onChange != null;
+		var value = controlled ? this.value : state.value;
 		var selectedIndex = enabledValueIndex(value);
 		if (selectedIndex < 0) selectedIndex = firstEnabledIndex();
 		if (selectedIndex >= 0 && value != options[selectedIndex].value) {
@@ -160,13 +168,15 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		var selectOption = (index:Int) -> {
 			if (!enabled || !isEnabledIndex(index)) return;
 			var option = options[index];
-			var changed = value != option.value;
-			value = option.value;
-			state.value = value;
+			// A second pick can come before the caller describes the first: going back to the shown value is a change then.
+			var changed = value != option.value
+				|| (enabledValueIndex(state.value) >= 0 && state.value != option.value);
+			state.value = option.value;
+			if (!controlled) value = option.value;
 			setActive(index);
 			close();
 			var handler = onChange;
-			if (changed && handler != null) handler.call(value);
+			if (changed && handler != null) handler.call(option.value);
 		};
 		var toggleOpen = () -> {
 			if (!enabled || firstEnabled < 0) return;
@@ -290,7 +300,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 
 }
 
-/** A select's state while it is mounted: the value the user chose, and its list's opening and active option. */
+/** A select's state while it is mounted: the value the user picked last, and its list's opening and active option. */
 class SelectState<T> implements Observable {
 	internal var open:Bool = false;
 	internal var active:Int = -1;
