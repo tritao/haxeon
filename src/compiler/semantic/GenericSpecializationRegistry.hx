@@ -35,14 +35,18 @@ typedef GenericSpecializationRequest = {
 class GenericSpecializationRegistry {
 	var names:Map<String, String> = [];
 
-	// Only closed types can cross typing sessions. A monomorph can retain its inference context and
-	// an anonymous type can contain a recursive field graph. Key paths also need their definitions.
+	// Only closed types can cross typing sessions. A monomorph can retain its inference context, and a key path needs its
+	// definition. A structure is closed when its name says what it is, as a digest of its fields does: an open literal's still
+	// gains fields, and one that contains itself has its typedef's name, which stays when the typedef's fields change.
 	final produced:Map<String, GenericSpecializationRequest> = [];
 	final pending:Map<String, GenericSpecializationRequest> = [];
 
 	static function closed(type:CompilerType):Bool {
 		return switch type {
-			case TAnonymous(_, _) | TMonomorph(_) | TTypeParameter(_, _) | TKeyPath(_, _, _): false;
+			case TMonomorph(_) | TTypeParameter(_, _) | TKeyPath(_, _, _): false;
+			case TAnonymous(name, fields): SemanticSignature.isAnonymousName(name)
+				&& !SemanticSignature.isRecursiveAnonymousName(name)
+				&& Lambda.foreach(fields, field -> closed(field.type));
 			case TInstance(_, _, arguments): allClosed(arguments);
 			case TAbstract(_, arguments, representation): allClosed(arguments) && closed(representation);
 			case TFunction(arguments, result, _): allClosed(arguments) && closed(result);

@@ -16,6 +16,8 @@ class GenericCallContractMain {
 			exercise(inlining);
 		for (inlining in [false, true])
 			abstractMembers(inlining);
+		for (inlining in [false, true])
+			structures(inlining);
 		Sys.println("PASS: generic implementation edits preserve ordinary callers and update emitted code");
 	}
 
@@ -128,6 +130,69 @@ class GenericCallContractMain {
 		// `Reader` names no specialization, only a field whose initializer constructs one.
 		edit("constructor's body", bag("\n\n", head, filled, last), 3, ["User.run", "Reader.run", "Shared.__init.bag"]);
 		edit("moved again", bag("", head, filled, last), 3, []);
+	}
+
+	/**
+	 * A specialization for a structure is typed again without its callers too, unless the structure contains itself: that one keeps
+	 * its typedef's name when its fields change. A digest of the fields names the others, but not which of them are final.
+	 */
+	static function structures(inlining:Bool):Void {
+		var files:Map<String, String> = [
+			"PointUser.hx"
+				=> "import Shapes; class PointUser { public static function run():Int { var c = new Cell<Point>({x: 3, y: 1});"
+				+ " return c.get().x + c.pair(2).left.y; } }",
+			"TreeUser.hx" => "import Shapes; class TreeUser { public static function run():Int {"
+				+ " var c = new Cell<Tree>({kids: [{kids: []}]}); return c.get().kids.length; } }",
+			"Main.hx" => "function main():Int return PointUser.run() + TreeUser.run();"
+		];
+		function shapes(point:String, tree:String):String
+			return 'typedef Point = {$point}; typedef Tree = {kids:Array<Tree>$tree};';
+		function cell(above:String):String
+			return above + "abstract Cell<T>(Array<T>) {\n	public function new(v:T) { this = [v]; }\n"
+				+ "	public function get():T { return this[0]; }\n"
+				+ "	public function pair(b:Int):{left:T, right:Int} { return {left: this[0], right: b}; }\n}\n";
+		function setup(?store:StoredQueries):Compiler {
+			var c = new Compiler("stdlib", null, null, store);
+			c.livePatching = false;
+			c.options = new CompileOptions({inlining: inlining, checkReuse: true});
+			if (store != null && !c.storeLoaded)
+				throw "structure store did not load";
+			for (path => text in files)
+				c.update(path, text);
+			return c;
+		}
+		files.set("Shapes.hx", shapes("x:Int, y:Int", ""));
+		files.set("Cell.hx", cell(""));
+		var c = setup();
+		c.compile("Main");
+		function edit(label:String, path:String, text:String, exit:Int, ?kept:String):Void {
+			files.set(path, text);
+			c.update(path, text);
+			var built = c.compile("Main"), fresh = setup().compile("Main");
+			if (GeneratedProgramRunner.exitCode(built) != exit || built.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(fresh.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw '$label (inlining=$inlining): emitted code differs from fresh or returned the wrong value';
+			if (kept != null && built.retyped.contains(kept))
+				throw '$label (inlining=$inlining): typed $kept again: ${built.retyped}';
+		}
+		edit("moved", "Cell.hx", cell("\n"), 5, "PointUser.run");
+		edit("a field made final", "Shapes.hx", shapes("final x:Int, y:Int", ""), 5);
+		edit("moved after a field was made final", "Cell.hx", cell(""), 5, "PointUser.run");
+		edit("a structure that contains itself changed", "Shapes.hx", shapes("final x:Int, y:Int", ", ?size:Int"), 5);
+		edit("moved after it changed", "Cell.hx", cell("\n"), 5, "PointUser.run");
+		// Both at once: the specializations are lost in the build that changes the structures their requests name.
+		function editBoth(label:String, shape:String, above:String):Void {
+			files.set("Shapes.hx", shape);
+			c.update("Shapes.hx", shape);
+			edit(label, "Cell.hx", cell(above), 5);
+		}
+		editBoth("moved as a structure that contains itself changed",
+			shapes("final x:Int, y:Int", ", ?first:String, ?size:Int"), "");
+		editBoth("moved as a field was made writable", shapes("x:Int, y:Int", ", ?size:Int"), "\n");
+		c.state.storedModules.capture(c.state);
+		var saved = c.state.queries.save(STORE, true).bytes();
+		c = setup(new StoredQueries(STORE, [saved], true));
+		edit("moved after restart", "Cell.hx", cell("\n\n"), 5, "PointUser.run");
 	}
 
 	static function exercise(inlining:Bool):Void {
