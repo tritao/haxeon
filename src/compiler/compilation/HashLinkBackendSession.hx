@@ -291,7 +291,8 @@ class HashLinkBackendSession implements BackendSession {
 			dispatched = () -> PatchPlanner.dispatchedFunctions(previousAbi, abi);
 		}
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
-			context.livePatching ? dispatched : null, context.state.rehydrationBaseline);
+			context.livePatching ? dispatched : null, context.state.rehydrationBaseline,
+			session == null || plainBuild ? null : session.stageMemos.verifyAnswers.preparedProgram());
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)

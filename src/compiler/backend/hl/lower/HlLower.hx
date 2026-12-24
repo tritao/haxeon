@@ -260,38 +260,36 @@ class HlLower {
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables,
-			?unverified:Array<String>, ?consumed:haxe.ds.ObjectMap<IrBody, Bool>,
+			?consumed:haxe.ds.ObjectMap<IrBody, Bool>,
 			?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
 			?slots:compiler.backend.hl.incremental.HlFunctionSlots):MeasuredHlCode {
 		var startedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		var affected = regenerated;
 		var cacheEmpty = published == null || !published.entries.iterator().hasNext();
-		if (irVerified) {
-			// A build's final IR is verified where it is made (`IrPipeline.target`), once, whatever the backend: only what the
-			// assembler made since (`unverified`, the adapters of retired slots) is verified here.
-			if (unverified != null && unverified.length > 0)
-				IrVerifier.verifyFunctions(program, [for (name in unverified) name => true]);
-		} else if (!trustCache || regenerated == null || cacheEmpty) {
-			// A frozen function (a retired signature, or a lambda the program dropped) is code the running module holds for
-			// its closures: the objects it names may be gone from the program, so it is lowered against the published types
-			// and not verified against this program.
-			if (frozen != null) {
+		// A build's final IR is verified where it is made (`IrPipeline.target`), once, whatever the backend, and so are the adapters
+		// the assembler makes for retired slots (`HlModuleAssembler.moveChangedSignatures`).
+		if (!irVerified)
+			if (!trustCache || regenerated == null || cacheEmpty) {
+				// A frozen function (a retired signature, or a lambda the program dropped) is code the running module holds for
+				// its closures: the objects it names may be gone from the program, so it is lowered against the published types
+				// and not verified against this program.
+				if (frozen != null) {
+					var selected:Map<String, Bool> = [];
+					for (fn in program.functions)
+						if (!frozen(fn.name))
+							selected.set(fn.name, true);
+					IrVerifier.verifyFunctions(program, selected);
+				} else
+					IrVerifier.verify(program);
+			} else {
+				// Only regenerated functions are lowered again. Every other function's IR compared equal, provenance included, so its
+				// cached lowering is still exact: its locations count from their declarations, which the writer places.
 				var selected:Map<String, Bool> = [];
-				for (fn in program.functions)
-					if (!frozen(fn.name))
-						selected.set(fn.name, true);
+				for (name in regenerated)
+					selected.set(name, true);
 				IrVerifier.verifyFunctions(program, selected);
-			} else
-				IrVerifier.verify(program);
-		} else {
-			// Only regenerated functions are lowered again. Every other function's IR compared equal, provenance included, so its
-			// cached lowering is still exact: its locations count from their declarations, which the writer places.
-			var selected:Map<String, Bool> = [];
-			for (name in regenerated)
-				selected.set(name, true);
-			IrVerifier.verifyFunctions(program, selected);
-		}
+			}
 		var verifiedAt = Sys.time() * 1000.0,
 			allocationAfterVerification = AllocationMeter.sample(),
 			relocatable = !trustCache && (queries != null || checkReuse),

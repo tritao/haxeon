@@ -310,6 +310,14 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 		return cache.verified;
 	}
 
+	/** The last build's program as its verification prepared it, whose tables no reader records now; null when none is kept. */
+	public function preparedProgram():Null<IrVerifyProgram> {
+		var kept = prepareCache?.verified;
+		if (kept != null)
+			kept.readThrough(null);
+		return kept;
+	}
+
 	/** Keeps `verified`, this build's program prepared in full, for the next build. */
 	public function keepPrepare(program:IrProgram, checkBodies:Bool, verified:IrVerifyProgram):Void {
 		fullPrepares++;

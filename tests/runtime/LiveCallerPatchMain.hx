@@ -43,6 +43,7 @@ class LiveCallerPatchMain {
 		}
 		live.dispose();
 		assemblerRecompilesCallers();
+		adaptersAreVerified();
 		Sys.println("PASS: callers of a function whose signature changed call its new code, from files the edit did not touch too");
 	}
 
@@ -85,6 +86,41 @@ class LiveCallerPatchMain {
 					}
 		if (calls != 2)
 			throw 'Other.twice makes $calls calls to Main.scale, not 2';
+	}
+
+	/**
+	 * The adapter the slot `scale` left takes is checked against the program the build's verification prepared: one prepared from
+	 * the program before the edit, where `scale` takes one argument, refuses it.
+	 */
+	static function adaptersAreVerified():Void {
+		function program(version:Int) {
+			var made = new Compiler("stdlib");
+			made.livePatching = true;
+			made.update("Other.hx",
+				"class Other {\n  public static function twice(v:Int):Int return Main.scale(v) + Main.scale(v);\n}\n");
+			made.update("Main.hx", source(version));
+			return {ir: made.compile("Main").ir, sources: made.sourceAnchors()};
+		}
+		var before = program(0), after = program(1);
+		function patch(verified:compiler.ir.Ir.IrProgram):Null<String> {
+			var assembler = new compiler.backend.hl.incremental.HlModuleAssembler();
+			assembler.livePatching = true;
+			assembler.irVerified = true;
+			assembler.sources = before.sources;
+			assembler.assemble(before.ir, [for (fn in before.ir.functions) fn.name], Patch);
+			assembler.sources = after.sources;
+			try
+				assembler.assemble(after.ir, ["Main.scale"], Patch, null, null,
+					compiler.ir.IrVerifier.prepare(verified, false))
+			catch (error:compiler.core.InternalError)
+				return error.message;
+			return null;
+		}
+		var accepted = patch(after.ir), refused = patch(before.ir);
+		if (accepted != null)
+			throw 'a sound adapter was refused: $accepted';
+		if (refused == null || refused.indexOf("IR verification failed for Main.scale") < 0)
+			throw 'an adapter that calls Main.scale with the wrong arguments was not refused: $refused';
 	}
 
 	static function source(version:Int):String

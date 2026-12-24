@@ -18,6 +18,8 @@ import compiler.ir.Ir.IrProgram;
 import compiler.ir.codec.IrTypeCodec;
 import compiler.abi.NameRewrite;
 import compiler.abi.RetiredName;
+import compiler.ir.IrVerifier;
+import compiler.ir.IrVerifier.IrVerifyProgram;
 import compiler.abi.PatchPlanner;
 import compiler.abi.PatchPlanner.AbiChange;
 import compiler.abi.PatchPlanner.PatchDecision;
@@ -242,7 +244,7 @@ class HlModuleAssembler {
 
 	/**
 	 * The IR given to `assemble` was verified already (a build verifies its final IR before any backend): only the adapters the
-	 * assembler makes for retired slots are verified when lowered.
+	 * assembler makes for retired slots are verified, as they are made (`moveChangedSignatures`).
 	 */
 	public var irVerified = false;
 
@@ -511,9 +513,10 @@ class HlModuleAssembler {
 	 * again, call the slot with the old arguments. So it leaves the slot under a retired name, keeping its code for them, and
 	 * the function takes a new slot (`RetiredName.movedFunction`). Prototype entries name slots too, so a method an object
 	 * dispatches to (`dispatched`, see `PatchPlanner.dispatchedFunctions`) keeps its slot; the plan reloads for those
-	 * (`PatchPlanner.plan`). Returns the moved names.
+	 * (`PatchPlanner.plan`). `verified`: see `assemble`. Returns the moved names.
 	 */
-	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>):SignatureMoves {
+	function moveChangedSignatures(program:IrProgram, tag:String, dispatched:() -> Map<String, Bool>,
+			verified:Null<IrVerifyProgram>):SignatureMoves {
 		var renames = new SymbolMap<String>(),
 			moved:Array<String> = [],
 			movedPairs:Array<{from:String, to:String}> = [],
@@ -563,6 +566,12 @@ class HlModuleAssembler {
 			var adapter = old == null
 				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
 			if (adapter != null) {
+				// All an adapter names of the program is the function it calls. Without `irVerified`, lowering verifies it.
+				if (irVerified) {
+					var declared = verified ?? IrVerifier.prepare(program, false);
+					verified = declared;
+					declared.verify(adapter);
+				}
 				cache.replaceBody(name, adapter);
 				adapted.push(name);
 			} else
@@ -1062,10 +1071,13 @@ class HlModuleAssembler {
 	 * `dispatched`: gives the functions object prototypes dispatch to (`PatchPlanner.dispatchedFunctions`), which keep their slots
 	 * when their signatures change, asked only when a signature changed; described from `program` when not given. `resumed`: the
 	 * functions of the module a session resumed from (`SessionState.rehydrationBaseline`), encoded as this assembler's cache held
-	 * them; a regenerated function equal to its resumed form is not a change.
+	 * them; a regenerated function equal to its resumed form is not a change. `verified`: `program` as the build's verification
+	 * prepared it, which the adapters made here are checked against; prepared again when one is made without it. It is not kept: the
+	 * assemblers of the revisions a session can take back would each hold a program.
 	 */
 	public function assemble(program:IrProgram, regenerated:Array<String>, decision:PatchDecision,
-			?dispatched:() -> Map<String, Bool>, ?resumed:Map<String, haxe.io.Bytes>):HlAssemblyResult {
+			?dispatched:() -> Map<String, Bool>, ?resumed:Map<String, haxe.io.Bytes>,
+			?verified:IrVerifyProgram):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
@@ -1115,12 +1127,12 @@ class HlModuleAssembler {
 		for (name in shared.helpers)
 			if ((plain || !cache.userSlots.exists(name)) && regenerated.indexOf(name) < 0)
 				regenerated.push(name);
-		var guards:Array<{name:String, description:String}> = [], adapters:Array<String> = [];
+		var guards:Array<{name:String, description:String}> = [];
 		if (initialized && !reload && present != null) {
 			var tag = Std.string(lastRevision() + 1);
 			var moves = moveChangedSignatures(program, tag,
 				dispatched != null ? dispatched : () -> PatchPlanner.dispatchedFunctions(null,
-				compiler.abi.RuntimeAbi.describe(program)));
+				compiler.abi.RuntimeAbi.describe(program)), verified);
 			var listed = new SymbolMap<Bool>();
 			for (name in regenerated)
 				listed.set(SymbolTable.intern(name), true);
@@ -1136,7 +1148,6 @@ class HlModuleAssembler {
 				regenerate(name);
 			for (name in moves.adapted)
 				regenerate(name);
-			adapters = moves.adapted;
 			if (moves.moved.length > 0)
 				for (name in callersOfMoved(moves.moved, tag, present))
 					regenerate(name);
@@ -1355,7 +1366,7 @@ class HlModuleAssembler {
 			livePatching,
 			isRetired, checkReuse,
 			sources, liveChain,
-			queries, livePatching ? null : loweredTables, adapters,
+			queries, livePatching ? null : loweredTables,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,
 			livePatching ? null : manifestInputs, slots),
 			module = lowered.code;
