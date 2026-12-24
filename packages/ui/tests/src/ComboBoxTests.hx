@@ -3,16 +3,20 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
+import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
+import haxeon.ui.core.View;
 import haxeon.ui.semantics.AccessibilityAudit;
 import haxeon.ui.semantics.AccessibilityRequest;
 import haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.controls.ComboBox;
 import haxeon.ui.widgets.controls.Select;
+import std.reactive.Signal;
+import std.test.Expect;
 
 class ComboBoxTests {
 	static function check(value:Bool, message:String):Void {
@@ -179,4 +183,194 @@ class ComboBoxTests {
 #if !wasm
 @:test function comboBoxes():Void
 	ComboBoxTests.checkComboBoxes();
+
+/** A combo box in a host that runs again when a value it reads changes, as an application's panel does. */
+private class ComboBoxFixture {
+	public final reported:Array<String> = [];
+
+	/** The caller's value, and a read of the host that has nothing to do with it. */
+	public final model = new Signal<String>("a");
+	public final unrelated = new Signal<Int>(0);
+	public var accepts = false;
+
+	final fonts:FontCollection;
+	final ui:UiContext;
+	final host:View;
+
+	public function new(listens:Bool = true) {
+		fonts = FontCollection.create();
+		fonts.add(TestFiles.TEXT_FONT);
+		ui = new UiContext(null, fonts);
+		ui.diagnose(Verified.everyFrame());
+		var options = [
+			new SelectOption("a", "Apple", "a"),
+			new SelectOption("b", "Banana", "b"),
+			new SelectOption("c", "Cherry", "c")
+		];
+		var onChange:Null<String->Void> = listens ? next -> {
+			reported.push(next);
+			if (accepts) model.value = next;
+		} : null;
+		host = new TrackedScope("host", () -> {
+			var _ = unrelated.value;
+			return new ComboBox<String>(options, model.value, onChange);
+		});
+		submit();
+	}
+
+	public function submit():Void {
+		_ = ui.submit(host, new LayoutFrame(300, 300));
+	}
+
+	public function dispose():Void {
+		ui.dispose();
+		fonts.dispose();
+	}
+
+	function findAll(matches:Semantics->Bool):Array<RenderNode> {
+		var root = ui.root, found:Array<RenderNode> = [];
+		if (root == null) throw new Exception("Nothing is mounted");
+		root.walk(node -> {
+			var semantics = node.semantics;
+			if (semantics != null && matches(semantics)) found.push(node);
+		});
+		return found;
+	}
+
+	function find(matches:Semantics->Bool):RenderNode {
+		var found = findAll(matches);
+		if (found.length == 0) throw new Exception("No such control");
+		return found[0];
+	}
+
+	function field():RenderNode
+		return find(semantics -> semantics.role == AccessibilityRole.ComboBox);
+
+	function rows():Array<RenderNode>
+		return findAll(semantics -> semantics.role == AccessibilityRole.ListItem);
+
+	function click(node:RenderNode):Void {
+		var bounds = node.globalBounds();
+		ui.pointerDown(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
+		ui.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
+	}
+
+	/** Opens the list, which offers every option, and clicks the one labelled `label`, without submitting the result. */
+	public function pick(label:String):Void {
+		click(field());
+		submit();
+		submit();
+		Expect.equal(rows().length, 3);
+		click(find(semantics -> semantics.role == AccessibilityRole.ListItem && semantics.label == label));
+	}
+
+	/** Replaces the field's text with `query` and submits, leaving the list open on what matches. */
+	public function type(query:String):Void {
+		ui.focusWidget(field().id);
+		ui.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
+		ui.text(UiEventKind.TextInput, query);
+		submit();
+		submit();
+	}
+
+	/** Picks the active option with the keyboard, without submitting the result. */
+	public function enter():Void
+		ui.key(UiEventKind.KeyDown, UiKey.Enter);
+
+	/** Picks the option of `key` with the list closed, as assistive technology does. */
+	public function setValue(key:String):Void {
+		if (!ui.accessibilityAction(field().id.value, AccessibilityRequestAction.SetValue, key, 0, 0, 0))
+			Expect.fail('the combo box did not take the value $key');
+	}
+
+	/** Checks the field's text, with the list closed. */
+	public function shows(label:String):Void {
+		Expect.equal(field().accessibleValue() ?? "none", label);
+		Expect.equal(rows().length, 0);
+	}
+}
+
+/** A refused pick shows the caller's value, whether or not the caller is built again, and can be tried again. */
+@:test function comboBoxShowsTheCallersValueAfterARefusedPick():Void {
+	var fixture = new ComboBoxFixture();
+	defer fixture.dispose();
+	fixture.shows("Apple");
+	fixture.pick("Banana");
+	Expect.equal(fixture.reported.join(","), "b");
+	// Only the combo box runs again: the refusal changed nothing the host reads.
+	fixture.submit();
+	fixture.shows("Apple");
+	fixture.unrelated.value++;
+	fixture.submit();
+	fixture.shows("Apple");
+	fixture.pick("Banana");
+	fixture.submit();
+	Expect.equal(fixture.reported.join(","), "b,b");
+	fixture.shows("Apple");
+	fixture.setValue("c");
+	fixture.unrelated.value++;
+	fixture.submit();
+	Expect.equal(fixture.reported.join(","), "b,b,c");
+	fixture.shows("Apple");
+}
+
+/** A refused pick of a filtered option drops the query typed to find it, so the list offers every option again. */
+@:test function comboBoxDropsTheQueryOfARefusedPick():Void {
+	var fixture = new ComboBoxFixture();
+	defer fixture.dispose();
+	fixture.type("Ban");
+	fixture.enter();
+	fixture.submit();
+	Expect.equal(fixture.reported.join(","), "b");
+	fixture.shows("Apple");
+	fixture.pick("Cherry");
+	fixture.submit();
+	Expect.equal(fixture.reported.join(","), "b,c");
+	fixture.shows("Apple");
+}
+
+/** An accepted pick shows, a later refusal goes back to it, and a value the caller sets itself shows too. */
+@:test function comboBoxShowsAcceptedPicks():Void {
+	var fixture = new ComboBoxFixture();
+	defer fixture.dispose();
+	fixture.accepts = true;
+	fixture.pick("Banana");
+	fixture.submit();
+	fixture.shows("Banana");
+	fixture.accepts = false;
+	fixture.pick("Cherry");
+	fixture.submit();
+	fixture.shows("Banana");
+	fixture.model.value = "c";
+	fixture.submit();
+	fixture.shows("Cherry");
+	Expect.equal(fixture.reported.join(","), "b,c");
+}
+
+/** Going back to the shown value before the caller's first change is built is reported, so the caller ends with it. */
+@:test function comboBoxReportsAPickBackBeforeTheNextBuild():Void {
+	var fixture = new ComboBoxFixture();
+	defer fixture.dispose();
+	fixture.accepts = true;
+	fixture.setValue("b");
+	fixture.setValue("a");
+	fixture.submit();
+	Expect.equal(fixture.reported.join(","), "b,a");
+	fixture.shows("Apple");
+}
+
+/** Without an `onChange` the combo box keeps the user's choice, until the caller gives a different value. */
+@:test function comboBoxWithoutOnChangeKeepsItsChoice():Void {
+	var fixture = new ComboBoxFixture(false);
+	defer fixture.dispose();
+	fixture.pick("Banana");
+	fixture.submit();
+	fixture.shows("Banana");
+	fixture.unrelated.value++;
+	fixture.submit();
+	fixture.shows("Banana");
+	fixture.model.value = "c";
+	fixture.submit();
+	fixture.shows("Cherry");
+}
 #end

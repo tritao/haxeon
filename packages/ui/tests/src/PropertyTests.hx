@@ -36,7 +36,7 @@ class PropertyTests {
 		var document = new EditorDocument("external");
 		var commands = new CommandContext(document);
 		var events:Array<String> = [];
-		commands.onPropertyEdit = event -> events.push(event.result);
+		commands.onPropertyEdit = event -> events.push(cast event.result);
 		var binding = new PropertyBinding(descriptor, commands);
 		check(rejected(binding.apply(PropertyValue.Int(11))) && submissions == 0, "Validation precedes submission");
 		check((switch binding.apply(PropertyValue.Int(1)) {
@@ -145,7 +145,7 @@ class PropertyTests {
 				enabled, next -> {
 					submissions++;
 					if (!reject) switch next {
-						case Custom(_, data): current = data;
+						case Custom(_, data): current = cast data;
 						default:
 					}
 				}).build(context).node();
@@ -197,7 +197,7 @@ class PropertyTests {
 			var view = list.build(descriptor, Custom(ListPropertyEditor.TYPE, current), context, enabled,
 				next -> {
 					switch next {
-						case Custom(_, value): current = value;
+						case Custom(_, value): current = cast value;
 						default: throw new Exception("Wrong custom value");
 					}
 				});

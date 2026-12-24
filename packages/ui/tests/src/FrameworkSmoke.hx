@@ -5456,7 +5456,8 @@ class FrameworkSmoke {
 		var deadline = Instant.now().after(5.0);
 		while (!frames.delivered && Instant.now().isBefore(deadline))
 			if (!events.poll()) events.wait(0.01);
-		if (frames.error != null) throw frames.error;
+		var error = frames.error;
+		if (error != null) throw error;
 		if (!frames.delivered)
 			throw new Exception('The UI overlay surface delivered no frame for $step: ${frames.count} delivered and ${frames.completed} '
 				+ 'completed before, last failure ${frames.lastFailure ?? "none"}, ${frames.lost ? "surface lost" : "surface not lost"}');
@@ -6152,7 +6153,7 @@ class FrameworkSmoke {
 		context.buildContext.pruneKeyCaches(@:privateAccess context.submitted.nodesById, true);
 		var before = context.buildContext.stateStore.diagnosticCounts();
 		var beforeKeys = context.buildContext.diagnosticKeyCounts();
-		for (index in 0...40) {
+		for (_ in 0...40) {
 			var content = new LayoutStyle();
 			content.height = LayoutAxis.fixed(500);
 			var label = haxeon.ui.widgets.text.MiddleEllipsisText("A long transient label");
@@ -7040,8 +7041,8 @@ class FrameworkSmoke {
 		});
 		if (previewTab == null) return failDock();
 		var sawTabIndicator = false;
-		// The indicator goes on the strip's header around the tab button, which the button does not own.
-		var tabHeader:Null<RenderNode> = previewTab.parent;
+		// The indicator goes on the strip's header, around the row that holds a closable tab's button and close slot.
+		var tabHeader:Null<RenderNode> = previewTab.parent?.parent;
 		if (tabHeader != null) for (child in tabHeader.children) if (child.visualKind == LayoutVisualKind.Custom
 			&& child.style.zIndex == 2) sawTabIndicator = true;
 		if (!sawTabIndicator) return failDock();
@@ -7440,7 +7441,7 @@ private class RevealTreeModel implements TreeViewModel {
 	public function rootCount():Int return 1;
 
 	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
-		return [for (index in start...(start + count)) new TreeRootMetadata("branch", true)];
+		return [for (_ in start...(start + count)) new TreeRootMetadata("branch", true)];
 
 	public function rootKeyAt(index:Int):String return "branch";
 
@@ -7666,7 +7667,7 @@ private class DecoratedButtonSmoke implements View {
 /** What the UI overlay check's frame callback last saw. */
 private class OverlayFrames {
 	public var width = 0;
-	public var error:Null<Dynamic> = null;
+	public var error:Null<Exception> = null;
 	public var delivered = false;
 	public var count = 0;
 	public var completed = 0;

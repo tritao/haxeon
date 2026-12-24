@@ -320,8 +320,10 @@ private class DockWorkspaceBuild {
 			targets.addTabTarget(DockTabDropTarget(panelId, node));
 			// Clicking an already-selected tab in another pane must still make that panel the workspace's active panel.
 			// It bubbles, so a press on the close button, which stops there, closes the tab without activating it first.
+			// An unselected tab waits for the click: selecting it swaps the pane, which would end a drag the press starts.
 			node.on(UiEventKind.PointerDown, event -> {
-				if (event.button == 0 && model.activePanelId != panelId) model.activate(panelId);
+				if (event.button == 0 && panelId == selectedId
+					&& model.activePanelId != panelId) model.activate(panelId);
 			});
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.

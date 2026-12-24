@@ -168,6 +168,7 @@ import std.test.Expect;
 		}));
 		if (context.inputDisagreements.get("props-child.make") != 1)
 			return Expect.fail("a body kept although a field it skips differs is a disagreement");
+		if (made != 1) return Expect.fail('the kept body was built again: $made builds');
 		context.dispose();
 	}
 

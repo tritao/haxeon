@@ -32,7 +32,14 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.SelectionPopup.SelectionPopupLink;
 
-/** Typed editable selection control with filtered, keyboard-navigable options. */
+/**
+ * Typed editable selection control with filtered, keyboard-navigable options.
+ *
+ * With an `onChange` the caller owns the value: a pick is reported, and the control shows it once the caller keeps it in
+ * tracked state (a `Signal` or an `Observable` field) and describes the control again with it. A caller that refuses the
+ * pick keeps its value, so the field goes back to that one's label. Without an `onChange` the control keeps the user's
+ * choice itself, until the caller gives a different value.
+ */
 struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Equatable {
 	/** The kind of component it is, "combo-box". */
 	public static final Kind = StyleType("combo-box");
@@ -77,7 +84,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	/** The choices, each with a unique key, in the order the list shows them. */
 	public final options:Array<SelectOption<T>>;
 
-	/** The selected option's value. */
+	/** The selected option's value; without an `onChange`, the one selected until the user picks another. */
 	public final value:T;
 
 	/** Whether the field reacts to input; true unless set otherwise. */
@@ -89,7 +96,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	/** The hint shown while the query is empty; "Search" by default. */
 	public final placeholder:String;
 
-	/** Called with the value of the option the user picks. */
+	/** Called with the value of the option the user picks, which the caller accepts by giving it as `value`. */
 	public final onChange:Null<Handler<T->Void>>;
 
 	/** Called with the query each time the user edits it, for a caller that loads its options as the user types. */
@@ -142,8 +149,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		var root = context.createNode(context.rootId("combo-box"), LayoutVisualKind.Box, rootStyle);
 		root.hitTestSelf = false;
 
-		// The user's last choice, until the caller gives a different value.
-		var value = state.value;
+		// A caller that hears of picks owns the value, so a pick it refuses is never shown.
+		var controlled = onChange != null;
+		var value = controlled ? this.value : state.value;
 		var selectedIndex = selectedIndexOf(value);
 		if (selectedIndex >= 0 && value != options[selectedIndex].value) {
 			value = options[selectedIndex].value;
@@ -199,16 +207,18 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		var selectOption = (index:Int) -> {
 			if (!enabled || !isEnabledIndex(index)) return;
 			var option = options[index];
-			var changed = value != option.value;
-			value = option.value;
-			state.value = value;
+			// A second pick can come before the caller describes the first: going back to the shown value is a change then.
+			var changed = value != option.value
+				|| (enabledValueIndex(state.value) >= 0 && state.value != option.value);
+			state.value = option.value;
+			if (!controlled) value = option.value;
 			query = option.label;
 			state.query = query;
 			state.label = query;
 			setActive(index);
 			close();
 			var handler = onChange;
-			if (changed && handler != null) handler.call(value);
+			if (changed && handler != null) handler.call(option.value);
 		};
 		var open = () -> {
 			if (!enabled || filteredIndices.length == 0) return;
@@ -272,15 +282,17 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			else submitActive();
 			event.preventDefault();
 		});
-		inputModifier.on(UiEventKind.AccessibilitySetValue, event -> {
+		// Before the field, which would take an option's key as typed text and go on showing it after a refused pick.
+		root.on(UiEventKind.AccessibilitySetValue, event -> {
 			if (!enabled || event.text == null) return;
 			for (index in 0...options.length) if (options[index].enabled
 				&& (options[index].key == event.text || options[index].label == event.text)) {
 				selectOption(index);
 				event.preventDefault();
+				event.stopPropagation();
 				return;
 			}
-		});
+		}, UiEventPhase.Capture);
 		inputModifier.on(UiEventKind.KeyDown, event -> {
 			if (!enabled) return;
 			if (event.key == UiKey.Escape && state.open) {
@@ -396,7 +408,7 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 }
 
 /**
- * A combo box's state while it is mounted: the value the user chose, the query they typed, and its list's opening and
+ * A combo box's state while it is mounted: the value the user picked last, the query they typed, and its list's opening and
  * active option.
  */
 class ComboBoxState<T> implements Observable {
