@@ -20,7 +20,7 @@ roots=(src lib/portable stdlib)
 
 started=$SECONDS
 if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" \
-	--entry=cli.CompilerExecutable --compat=haxe "${roots[@]/#/--root=}" --root=stdlib/compat "--sources-file=$work/sources.txt" --verify-ir \
+	--entry=cli.CompilerExecutable --compat=haxe "${roots[@]/#/--root=}" --root=stdlib/compat "${haxeon_package_arguments[@]}" "--sources-file=$work/sources.txt" --verify-ir \
 	"--output=$work/compiler-executable.hl") > "$work/compile.log" 2>&1; then
 	tail -n 40 "$work/compile.log" >&2
 	echo "FAIL: the compiler does not compile its own sources (cli.CompilerExecutable); log: $work/compile.log" >&2

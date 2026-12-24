@@ -112,3 +112,12 @@ haxeon_source_cli() {
 	[[ -n $cli ]] || cli=$("$haxeon_root/scripts/haxeon" dev tool-path cli.Cli) || return 1
 	(haxeon_export_library_path && cd "$haxeon_root" && "$haxeon_hl" "$cli" "$@")
 }
+
+# The arguments that let the compiler build the CLI or the language server from this checkout, run in its root: the packages they
+# import, as build.CompilerSources.packageArguments lists them.
+haxeon_package_arguments=()
+for haxeon_package in document expression schema; do
+	haxeon_package_arguments+=("--package-root=std.$haxeon_package=packages/$haxeon_package/src"
+		"--escaping-closures=packages/$haxeon_package/src")
+done
+unset haxeon_package

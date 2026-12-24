@@ -25,7 +25,7 @@ build() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" --compat=haxe \
-		"--entry=$compiler_entry" "${roots[@]/#/--root=}" --root=stdlib/compat "--sources-file=$work/sources.txt" \
+		"--entry=$compiler_entry" "${roots[@]/#/--root=}" --root=stdlib/compat "${haxeon_package_arguments[@]}" "--sources-file=$work/sources.txt" \
 		"--build-cache=$store" --verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources with a query store failed" >&2
@@ -99,7 +99,7 @@ build_plain() {
 	local run=$1
 	shift
 	if ! (cd "$haxeon_root" && "$("$haxeon_root/scripts/hashlink-path.sh")/hl" "$compiler" "--build-mode=$mode" --compat=haxe \
-		"--entry=$compiler_entry" "${plain_roots[@]/#/--root=}" --root=stdlib/compat "--sources-file=$work/plain-sources.txt" \
+		"--entry=$compiler_entry" "${plain_roots[@]/#/--root=}" --root=stdlib/compat "${haxeon_package_arguments[@]}" "--sources-file=$work/plain-sources.txt" \
 		--verbosity=diagnostic "--output=$work/$run.hl" "$@") > "$work/$run.log" 2>&1; then
 		tail -n 40 "$work/$run.log" >&2
 		echo "FAIL: the $run build of the compiler's own sources failed" >&2
