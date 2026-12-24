@@ -1,19 +1,24 @@
 package std.schema;
 
+import std.collections.ReadonlyArray;
 import std.document.Block;
 import std.document.Document;
 import std.document.Field;
 import std.document.Problem;
-import std.document.SourceFile;
 import std.expression.Context;
 import std.expression.Evaluator;
 import std.expression.Expression;
 import std.expression.Value;
+import std.json.Json;
 
 typedef FieldRule = {
 	final type:String;
 	final required:Bool;
 	final fallback:Null<Expression>;
+	/** The texts the field allows, or those of its elements, in the order an editor offers them. Null allows any. */
+	final values:Null<ReadonlyArray<String>>;
+	/** What the field means, for people. */
+	final description:Null<String>;
 }
 
 typedef BlockRule = {
@@ -26,6 +31,15 @@ typedef BlockRule = {
 internal typedef Checked = {
 	final model:Evaluator;
 	final keys:Map<Block, String>;
+}
+
+private enum Inspection {
+	/** For a binding: everything must resolve, and values are only looked at in a document that is otherwise sound. */
+	Strict;
+	/** A schema document, whose defaults are for its own documents to evaluate. */
+	Meta;
+	/** For an editor (`Schema.diagnose`). */
+	Editor;
 }
 
 /** One canonical contract, built from either a schema document or a type descriptor. */
@@ -50,45 +64,84 @@ class Schema {
 
 	public function rule(kind:String):Null<BlockRule> return rules.get(kind);
 
+	public function fieldRule(kind:String, name:String):Null<FieldRule> {
+		final rule = rules.get(kind);
+		return rule == null ? null : rule.fields.get(name);
+	}
+
+	/** Where the value of a block's field comes from under this contract, or null when it has none. */
+	public function fieldProvenance(block:Block, name:String):Null<FieldProvenance> {
+		final own = block.field(name);
+		if (own != null) return Explicit(own);
+		final scope = block.inheritedFrom(name);
+		final shared = scope?.field(name);
+		if (scope != null && shared != null) return Inherited(shared, scope);
+		final resolver = defaults;
+		final contextual = resolver == null ? null : resolver(block, name);
+		if (contextual != null) return Contextual(contextual);
+		final fallback = fieldRule(block.kind, name)?.fallback;
+		return fallback == null ? null : SchemaDefault(fallback);
+	}
+
+	/** The contract of schemas themselves, which `parse` checks them against. */
 	public static function bootstrap():Result<Schema, String> {
-		final doc = Document.parse(Embed.text("hxon.schema.hxon")).unwrap();
-		return read(doc);
+		final source = Embed.text("hxon.schema.hxon");
+		return read(Document.parse(source).unwrap()).mapErr(problem -> problem.describe(source));
 	}
 
 	/** Accept runtime schema text. Only the small trusted bootstrap bypasses structural validation. */
 	public static function parse(source:String):Result<Schema, String> {
-		final doc = switch Document.parse(source) {
-			case Ok(d): d;
-			case Err(problem): return Err(problem.describe(source));
+		return switch Document.parse(source) {
+			case Ok(doc): ofDocument(doc).mapErr(problem -> problem.describe(source));
+			case Err(problem): Err(problem.describe(source));
 		}
-		final meta = try bootstrap();
-		_ = try meta.check(doc, new Context(), schemaPath, true);
-		return read(doc);
 	}
+
+	/** The contract a parsed schema document declares, or the first problem in it. */
+	public static function ofDocument(doc:Document):Result<Schema, Problem> {
+		final found = schemaProblems(doc);
+		return found.length > 0 ? Err(found[0]) : read(doc);
+	}
+
+	/** Everything wrong with a schema document, for an editor. */
+	public static function diagnoseSchema(doc:Document):Array<Problem> {
+		final found = schemaProblems(doc);
+		if (found.length == 0) switch read(doc) {
+			case Err(problem): found.push(problem);
+			case Ok(_):
+		}
+		return found;
+	}
+
+	static function schemaProblems(doc:Document):Array<Problem>
+		return bootstrap().unwrap().inspect(doc, new Context(), schemaPath, Meta).problems;
 
 	static function schemaPath(block:Block):String return block.kind + "_" + block.start;
 
-	static function read(doc:Document):Result<Schema, String> {
+	static function read(doc:Document):Result<Schema, Problem> {
+		if (doc.imports.length > 0) {
+			final first = doc.imports[0];
+			return Err(new Problem(first.start, "A schema is one file and cannot import",
+				length: first.end - first.start, file: first.file));
+		}
 		if (doc.roots.length != 1 || doc.roots[0].kind != "schema" || doc.roots[0].labels.length != 1)
-			return Err("Expected one labeled schema");
-		if (doc.imports.length > 0) return Err(locate(doc, doc.imports[0].file, doc.imports[0].start,
-			"A schema is one file and cannot import"));
+			return Err(new Problem(doc.roots[0].start, "Expected one labeled schema", file: doc.roots[0].file));
 		final top = doc.roots[0];
-		_ = try rejectDefaults(doc, doc.files[0].defaultBlocks());
-		_ = try rejectDefaults(doc, top.defaults);
+		_ = try rejectDefaults(doc.files[0].defaultBlocks());
+		_ = try rejectDefaults(top.defaults);
 		final schema = new Schema(top.labels[0]);
 		for (node in top.children) {
-			if (node.labels.length != 1) return Err("Expected one block kind");
-			_ = try rejectDefaults(doc, node.defaults);
+			if (node.labels.length != 1) return Err(about(node, "Expected one block kind"));
+			_ = try rejectDefaults(node.defaults);
 			final kind = node.labels[0];
-			if (schema.rules.exists(kind)) return Err('Duplicate block rule $kind');
+			if (schema.rules.exists(kind)) return Err(about(node, 'Duplicate block rule $kind'));
 			final labels:Null<Int> = switch node.field("labels")?.expression {
 				case null: null;
 				case Decimal(text, ""): switch Int.parse(text) {
 						case Ok(n) if (n >= 0): n;
-						default: return Err("Invalid label count");
+						default: return Err(about(node, "Invalid label count", "labels"));
 					}
-				default: return Err("Expected nonnegative integer label count");
+				default: return Err(about(node, "Expected nonnegative integer label count", "labels"));
 			};
 			final children:Array<String> = [];
 			switch node.field("children")?.expression {
@@ -96,52 +149,128 @@ class Schema {
 				case Items(items):
 					for (item in items) switch item {
 						case Text(child): children.push(child);
-						default: return Err("Child kind must be a string literal");
+						default: return Err(about(node, "Child kind must be a string literal", "children"));
 					}
-				default: return Err("Expected literal child list");
+				default: return Err(about(node, "Expected literal child list", "children"));
 			}
 			final fields:Map<String, FieldRule> = [];
 			for (attr in node.children) {
-				if (attr.labels.length != 1) return Err("Expected one field name");
-				_ = try rejectDefaults(doc, attr.defaults);
+				if (attr.labels.length != 1) return Err(about(attr, "Expected one field name"));
+				_ = try rejectDefaults(attr.defaults);
 				final name = attr.labels[0];
-				if (fields.exists(name)) return Err('Duplicate field rule $kind.$name');
+				if (fields.exists(name)) return Err(about(attr, 'Duplicate field rule $kind.$name'));
 				final type = switch attr.field("type")?.expression {
 					case Text(text): text;
-					default: return Err('Missing literal type for $kind.$name');
+					default: return Err(about(attr, 'Missing literal type for $kind.$name', "type"));
 				}
-				if (!known(type)) return Err('Unknown type $type');
+				if (!known(type)) return Err(about(attr, 'Unknown type $type', "type"));
 				final fallback = attr.field("default")?.expression;
 				final required = switch attr.field("required")?.expression {
 					case null: fallback == null;
 					case Boolean(flag): flag;
-					default: return Err("Expected literal boolean");
+					default: return Err(about(attr, "Expected literal boolean", "required"));
 				}
-				if (required && fallback != null) return Err('Required field $name has a default');
-				fields.set(name, {type: type, required: required, fallback: fallback});
+				if (required
+					&& fallback != null) return Err(about(attr, 'Required field $name has a default', "default"));
+				final values = try choices(attr, '$kind.$name', type);
+				final stray = values == null || fallback == null ? null : strayLiteral(fallback, values);
+				if (values != null && stray != null)
+					return Err(about(attr, 'Default of $kind.$name: ' + unlisted(stray, values), "default"));
+				final description = switch attr.field("description")?.expression {
+					case null: null;
+					case Text(text): text;
+					default: return Err(about(attr, 'Expected a literal description of $kind.$name', "description"));
+				}
+				fields.set(name, {
+					type: type,
+					required: required,
+					fallback: fallback,
+					values: values,
+					description: description
+				});
 			}
 			schema.rules.set(kind, {fields: fields, children: children, labels: labels});
 		}
-		if (!schema.rules.exists(schema.root)) return Err('Missing root rule ${schema.root}');
-		for (rule in schema.rules) for (child in rule.children)
-			if (!schema.rules.exists(child)) return Err('Unknown child rule $child');
-		for (kind => rule in schema.rules) for (name => field in rule.fields) {
-			final target = referenceKind(field.type);
+		if (!schema.rules.exists(schema.root)) return Err(about(top, 'Missing root rule ${schema.root}'));
+		for (node in top.children) for (child in schema.rules.get(node.labels[0])?.children ?? [])
+			if (!schema.rules.exists(child)) return Err(about(node, 'Unknown child rule $child', "children"));
+		for (node in top.children) for (attr in node.children) {
+			final kind = node.labels[0], name = attr.labels[0];
+			final target = referenceKind(schema.fieldRule(kind, name)?.type ?? "");
 			if (target != null && target != "" && !schema.rules.exists(target))
-				return Err('Unknown block kind $target in the type of $kind.$name');
+				return Err(about(attr, 'Unknown block kind $target in the type of $kind.$name', "type"));
 		}
 		return Ok(schema);
 	}
 
-	/** A default there would read as part of the contract, and which one wins would be unclear. */
-	static function rejectDefaults(doc:Document, defaults:Array<Block>):Result<Void, String> {
-		if (defaults.length == 0) return Ok();
-		return Err(locate(doc, defaults[0].file, defaults[0].start,
-			"A schema cannot hold a defaults block: give the field a default"));
+	/** The `values` of a field rule. */
+	static function choices(attr:Block, name:String, type:String):Result<Null<ReadonlyArray<String>>, Problem> {
+		final field = attr.field("values");
+		if (field == null) return Ok(null);
+		if (elementType(type) != "String")
+			return Err(about(attr, 'Only a String field can list its values, and $name is $type', "values"));
+		final values:Array<String> = [];
+		switch field.expression {
+			case Items(items) if (items.length > 0):
+				for (item in items) switch item {
+					case Text(text):
+						if (values.contains(text)) return Err(about(attr, 'Duplicate value ${quote(text)} of $name',
+							"values"));
+						values.push(text);
+					default: return Err(about(attr, 'Expected literal strings in the values of $name', "values"));
+				}
+			default: return Err(about(attr, 'Expected a list of at least one value for $name', "values"));
+		}
+		return Ok(values);
 	}
 
-	static function locate(doc:Document, file:SourceFile, offset:Int, message:String):String
-		return new Problem(offset, message, file:).describe(doc.source);
+	/** The first text a literal default can give that is not one of `values`. Formulas are checked where they are evaluated. */
+	static function strayLiteral(expr:Expression, values:ReadonlyArray<String>):Null<String> {
+		return switch expr {
+			case Text(text): values.contains(text) ? null : text;
+			case Items(items):
+				for (item in items) {
+					final stray = strayLiteral(item, values);
+					if (stray != null) return stray;
+				}
+				null;
+			case Conditional(_, then, otherwise): strayLiteral(then, values) ?? strayLiteral(otherwise, values);
+			default: null;
+		}
+	}
+
+	/** The first text in a value of a String type that is not one of `values`. */
+	static function stray(value:Value, values:ReadonlyArray<String>):Null<String> {
+		return switch value {
+			case Text(text): values.contains(text) ? null : text;
+			case List(items):
+				for (item in items) {
+					final found = stray(item, values);
+					if (found != null) return found;
+				}
+				null;
+			default: null;
+		}
+	}
+
+	static function quote(text:String):String return Json.print(Text(text));
+
+	static function unlisted(text:String, values:ReadonlyArray<String>):String {
+		final listed = [for (value in values) quote(value)].join(", ");
+		return '${quote(text)} is not allowed, expected ' + (values.length == 1 ? listed : "one of " + listed);
+	}
+
+	/** A default there would read as part of the contract, and which one wins would be unclear. */
+	static function rejectDefaults(defaults:Array<Block>):Result<Void, Problem>
+		return defaults.length == 0 ? Ok()
+			: Err(about(defaults[0], "A schema cannot hold a defaults block: give the field a default"));
+
+	/** A problem at the value of a block's field when it has that field, else at the block's kind. */
+	static function about(block:Block, message:String, ?name:String):Problem {
+		final field = name == null ? null : block.field(name);
+		return field == null ? new Problem(block.start, message, length: block.kind.byteLength(), file: block.file)
+			: new Problem(field.start, message, length: field.end - field.start, file: field.file);
+	}
 
 	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
 	@:generic public static function derive<T>():Result<Schema, String> {
@@ -205,7 +334,13 @@ class Schema {
 		for (field in descriptors) {
 			if (fields.exists(field.name)) return Err('Duplicate field ${field.name}');
 			if (!known(field.type)) return Err('Unknown type ${field.type}');
-			fields.set(field.name, {type: field.type, required: true, fallback: null});
+			fields.set(field.name, {
+				type: field.type,
+				required: true,
+				fallback: null,
+				values: null,
+				description: null
+			});
 		}
 		schema.rules.set(kind, {fields: fields, children: [], labels: null});
 		return Ok(schema);
@@ -222,12 +357,17 @@ class Schema {
 		}
 	}
 
+	/** A type without the `List<>` and `Null<>` around it: what a literal in the field can be. */
+	public static function elementType(type:String):String {
+		return type.startsWith("List<")
+			|| type.startsWith("Null<") ? elementType(type.substring(5, type.length - 1)) : type;
+	}
+
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
-	static function referenceKind(type:String):Null<String> {
-		if (type.startsWith("List<")
-			|| type.startsWith("Null<")) return referenceKind(type.substring(5, type.length - 1));
-		if (type == "reference") return "";
-		return type.startsWith("reference:") ? type.substring(10) : null;
+	public static function referenceKind(type:String):Null<String> {
+		final element = elementType(type);
+		if (element == "reference") return "";
+		return element.startsWith("reference:") ? element.substring(10) : null;
 	}
 
 	/** What is wrong with the IDs in a value of a reference type, however they were written. */
@@ -269,42 +409,79 @@ class Schema {
 	 */
 	public function validate(doc:Document, context:Context, path:Block->String, ?previous:Evaluator,
 			?invalidate:Array<String>):Result<Evaluator, String> {
-		final checked = try check(doc, context, path, false, previous, invalidate);
+		final checked = try check(doc, context, path, previous, invalidate);
 		return Ok(checked.model);
 	}
 
-	internal function check(doc:Document, context:Context, path:Block->String, meta:Bool, ?previous:Evaluator,
+	/**
+	 * Everything wrong with a document, for an editor, which knows neither the units and functions of the host nor how it names
+	 * blocks in formulas. A value that depends on one `context` lacks, or on a path that names no field, is not judged.
+	 */
+	public function diagnose(doc:Document, context:Context, path:Block->String):Array<Problem> {
+		// A `defaults` field is one mistake, however many blocks take it.
+		final distinct:Array<Problem> = [];
+		for (problem in inspect(doc, context, path, Editor).problems)
+			if (!distinct.exists(other -> other.offset == problem.offset && other.file == problem.file))
+				distinct.push(problem);
+		return distinct;
+	}
+
+	internal function check(doc:Document, context:Context, path:Block->String, ?previous:Evaluator,
 			?invalidate:Array<String>):Result<Checked, String> {
+		final found = inspect(doc, context, path, Strict, previous, invalidate);
+		if (found.problems.length > 0) return Err(found.problems[0].describe(doc.source));
+		return Ok(found.checked);
+	}
+
+	/** All problems of a document in the order validation meets them. Values are only evaluated in one that is otherwise sound. */
+	function inspect(doc:Document, context:Context, path:Block->String, mode:Inspection, ?previous:Evaluator,
+			?invalidate:Array<String>):{
+				checked:Checked,
+				problems:Array<Problem>
+			} {
+		final problems:Array<Problem> = [];
+		final keys:Map<Block, String> = [];
+		function finish(model:Evaluator) return {checked: {model: model, keys: keys}, problems: problems};
+		function abandon() return finish(new Evaluator(context, []));
 		final unresolved = doc.unresolvedImport();
-		if (unresolved != null && !meta) return Err(locate(doc, unresolved.file, unresolved.start,
-			'"${unresolved.target}" is not imported: parse the document with imports'));
-		if (doc.roots.length != 1 || doc.roots[0].kind != root) return Err('Expected one $root root');
-		final nodes = doc.roots.copy();
+		if (unresolved != null && mode != Meta) {
+			problems.push(new Problem(unresolved.targetStart,
+				'"${unresolved.target}" is not imported: parse the document with imports',
+				length: unresolved.end - unresolved.targetStart, file: unresolved.file));
+			return abandon();
+		}
+		if (doc.roots.length != 1 || doc.roots[0].kind != root) {
+			final wrong = doc.roots.find(block -> block.kind != root) ?? doc.roots[doc.roots.length - 1];
+			problems.push(wrong == null ? new Problem(0, 'Expected one $root root', file: doc.files[0])
+				: about(wrong, 'Expected one $root root'));
+			return abandon();
+		}
+		for (file in doc.files) checkDefaults(doc, file.defaultBlocks(), problems);
+		final nodes = [doc.roots[0]];
 		final prefixes:Array<String> = [];
 		final sharing:Map<String, Int> = [];
-		for (file in doc.files) _ = try checkDefaults(doc, file.defaultBlocks());
 		var index = 0;
 		while (index < nodes.length) {
 			final node = nodes[index++];
-			function wrong(message:String):String return locate(doc, node.file, node.start, message);
+			// Children the parent's rule does not list are not visited, and the root has a rule.
 			final rule = rules.get(node.kind);
-			if (rule == null) return Err(wrong('Unknown block ${node.kind}'));
-			if (rule.labels != null && node.labels.length != rule.labels)
-				return Err(wrong('Wrong label count for ${node.kind}: expected ${rule.labels}, found ${node.labels.length}'));
-			final prefix = path(node);
+			if (rule == null) continue;
+			final labelled = rule.labels == null || node.labels.length == rule.labels;
+			if (!labelled) problems.push(about(node,
+				'Wrong label count for ${node.kind}: expected ${rule.labels}, found ${node.labels.length}'));
+			// A host's path may read the labels it was promised.
+			final prefix = labelled ? path(node) : node.kind;
 			prefixes.push(prefix);
 			sharing.set(prefix, (sharing.get(prefix) ?? 0) + 1);
 			for (child in node.children) {
-				if (!rule.children.contains(child.kind))
-					return Err(locate(doc, child.file, child.start, 'Unexpected ${child.kind} in $prefix'));
-				nodes.push(child);
+				if (rule.children.contains(child.kind)) nodes.push(child);
+				else problems.push(about(child, 'Unexpected ${child.kind} in $prefix'));
 			}
-			_ = try checkFields(doc, node, rule, prefix);
-			_ = try checkDefaults(doc, node.defaults);
+			checkFields(node, rule, prefix, problems);
+			checkDefaults(doc, node.defaults, problems);
 		}
 
 		// Blocks that share a path are told apart by their order. No formula can spell such a key.
-		final keys:Map<Block, String> = [];
 		final order:Map<String, Int> = [];
 		for (i in 0...nodes.length) {
 			final prefix = prefixes[i];
@@ -317,65 +494,118 @@ class Schema {
 			keys.set(nodes[i], '$prefix~$place');
 		}
 		final bindings:Map<String, Expression> = [];
-		final types:Map<String, {type:String, node:Block, field:Null<Field>}> = [];
+		final expected:Map<String, {rule:FieldRule, node:Block, field:Null<Field>}> = [];
 		for (node in nodes) {
 			final rule = rules.get(node.kind);
 			final prefix = keys.get(node);
 			if (rule == null || prefix == null) continue;
 			for (name => field in rule.fields) {
 				final key = prefix + "." + name;
-				final written = node.field(name) ?? node.inherited(name);
-				final resolver = defaults;
-				var expr:Null<Expression> = written?.expression;
-				if (expr == null && resolver != null) expr = resolver(node, name);
-				if (expr == null) expr = field.fallback;
-				if (expr == null) {
-					if (field.required) return Err(locate(doc, node.file, node.start, 'Missing $key'));
+				final source = fieldProvenance(node, name);
+				if (source == null) {
+					if (field.required) problems.push(about(node, 'Missing $key'));
 					continue;
 				}
 				// Defaults are syntax owned by the destination contract. Resolve them in the consumer's context.
-				if (meta && node.kind == "field" && name == "default") continue;
-				final fault = misreference(expr, doc, sharing);
-				if (fault != null)
-					return Err(locate(doc, written?.file ?? node.file, written?.start ?? node.start, '$fault in $key'));
-				bindings.set(key, expr);
-				types.set(key, {type: field.type, node: node, field: written});
+				if (mode == Meta && node.kind == "field" && name == "default") continue;
+				final value = source.value();
+				final written = source.assignment();
+				final fault = misreference(value, doc, mode == Editor ? [] : sharing);
+				if (fault != null) {
+					problems.push(valueProblem(node, written, '$fault in $key'));
+					continue;
+				}
+				bindings.set(key, value);
+				expected.set(key, {rule: field, node: node, field: written});
 			}
 		}
+		if (problems.length > 0 && mode != Editor) return abandon();
 		final evaluator = previous == null ? new Evaluator(context, bindings) : previous.update(bindings, context,
 			invalidate);
-		for (key => expected in types) {
-			final value = try evaluator.resolve(key);
-			final field = expected.field;
-			function wrong(message:String):String
-				return locate(doc, field?.file ?? expected.node.file, field?.start ?? expected.node.start, message);
-			if (!accepts(expected.type, value)) return Err(wrong('Expected ${expected.type} for $key'));
-			final kind = referenceKind(expected.type);
-			final fault = kind == null ? null : misdirected(kind, value, doc);
-			if (fault != null) return Err(wrong('Wrong reference in $key: $fault'));
+		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings) : [];
+		for (key => target in expected) if (!foreign.exists(key)) {
+			final fault = switch evaluator.resolve(key) {
+				case Err(message): message;
+				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null);
+			}
+			if (fault == null) continue;
+			problems.push(valueProblem(target.node, target.field, fault));
+			if (mode == Strict) break;
 		}
-		return Ok({model: evaluator, keys: keys});
+		return finish(evaluator);
 	}
 
-	static function checkFields(doc:Document, node:Block, rule:BlockRule, prefix:String):Result<Void, String> {
+	static function valueProblem(node:Block, field:Null<Field>, message:String):Problem {
+		return field == null ? about(node, message) : new Problem(field.start, message,
+			length: field.end - field.start, file: field.file);
+	}
+
+	/** What is wrong with a field's value, or null. An editor passes its `known` units, and takes others for the host's. */
+	static function misfit(rule:FieldRule, value:Value, key:String, doc:Document, known:Null<Context>):Null<String> {
+		if (!accepts(rule.type, value)) {
+			final element = elementType(rule.type);
+			if (known != null && element.startsWith("quantity:") && !measures(known, element.substring(9))) return null;
+			return 'Expected ${rule.type} for $key';
+		}
+		final kind = referenceKind(rule.type);
+		final fault = kind == null ? null : misdirected(kind, value, doc);
+		if (fault != null) return 'Wrong reference in $key: $fault';
+		final values = rule.values;
+		final text = values == null ? null : stray(value, values);
+		return values == null || text == null ? null : 'Wrong value of $key: ' + unlisted(text, values);
+	}
+
+	static function measures(context:Context, dimension:String):Bool {
+		for (unit in context.units) if (unit.dimension == dimension) return true;
+		return false;
+	}
+
+	/** The fields whose value depends on a unit, function or field that is not known here. */
+	static function beyond(context:Context, bindings:Map<String, Expression>):Map<String, Bool> {
+		final users:Map<String, Array<String>> = [];
+		final queue:Array<String> = [];
+		for (key => expr in bindings) expr.visit(part -> switch part {
+			case Decimal(_, suffix) if (suffix != "" && !context.units.exists(suffix)): queue.push(key);
+			case Call(name, _) if (!context.functions.exists(name)): queue.push(key);
+			case Path(parts):
+				final target = parts.join(".");
+				if (!bindings.exists(target)) queue.push(key);
+				else {
+					final others = users.get(target);
+					if (others == null) users.set(target, [key]);
+					else others.push(key);
+				}
+			default:
+		});
+		final found:Map<String, Bool> = [];
+		var cursor = 0;
+		while (cursor < queue.length) {
+			final key = queue[cursor++];
+			if (found.exists(key)) continue;
+			found.set(key, true);
+			for (user in users.get(key) ?? []) queue.push(user);
+		}
+		return found;
+	}
+
+	static function checkFields(node:Block, rule:BlockRule, prefix:String, problems:Array<Problem>):Void {
 		for (field in node.fields) if (!rule.fields.exists(field.name))
-			return Err(locate(doc, field.file, field.keyStart, 'Unknown $prefix.${field.name}'));
-		return Ok();
+			problems.push(new Problem(field.keyStart, 'Unknown $prefix.${field.name}', length: field.name.byteLength(),
+			file: field.file));
 	}
 
 	/** A `defaults` block is checked against its kind even where no block takes anything from it. */
-	function checkDefaults(doc:Document, defaults:Array<Block>):Result<Void, String> {
+	function checkDefaults(doc:Document, defaults:Array<Block>, problems:Array<Problem>):Void {
 		for (node in defaults) {
 			final rule = rules.get(node.kind);
-			if (rule == null) return Err(locate(doc, node.file, node.start, 'Unknown block ${node.kind} in defaults'));
-			_ = try checkFields(doc, node, rule, "defaults " + node.kind);
+			if (rule == null) problems.push(about(node, 'Unknown block ${node.kind} in defaults'));
+			else checkFields(node, rule, "defaults " + node.kind, problems);
 		}
 		// Those no block takes are never evaluated, but may still name a block that is gone.
 		for (node in defaults) for (field in node.fields) {
 			final fault = misreference(field.expression, doc, []);
-			if (fault != null) return Err(locate(doc, field.file, field.start, '$fault in defaults ${node.kind}'));
+			if (fault != null) problems.push(valueProblem(node, field, '$fault in defaults ${node.kind}'));
 		}
-		return Ok();
 	}
 
 	/** The first `#id` in an expression that names no block, or path that names several. */

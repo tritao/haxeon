@@ -86,6 +86,10 @@ class HxonDocument<T> {
 	/** Look up the source block owning a resolved field key, including defaulted fields. */
 	public function owner(key:String):Null<Block> return binding.owner(key);
 
+	/** Where the value of a field comes from (`Binding.fieldProvenance`). */
+	public function fieldProvenance(block:Block, name:String):Null<FieldProvenance>
+		return binding.fieldProvenance(block, name);
+
 	/** Replace scalar literals in a single lossless transaction. */
 	public function edit(changes:Array<{field:Field, value:Value}>):Result<HxonDocument<T>, String> {
 		final next = try binding.edit(changes);

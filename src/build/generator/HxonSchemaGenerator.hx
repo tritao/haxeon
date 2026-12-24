@@ -9,6 +9,9 @@ private typedef ParsedField = {
 	final type:String;
 	final required:Bool;
 	final hasDefault:Bool;
+	/** The texts the field allows, null for any. */
+	final values:Null<Array<String>>;
+	final description:Null<String>;
 }
 
 private typedef ParsedBlock = {
@@ -35,7 +38,9 @@ private enum HxonExpr {
 	Record(fields:Map<String, HxonExpr>);
 	Call(name:String, arguments:Array<HxonExpr>);
 	Negative(operand:HxonExpr);
+	Not(operand:HxonExpr);
 	Binary(op:String, left:HxonExpr, right:HxonExpr);
+	Conditional(condition:HxonExpr, then:HxonExpr, otherwise:HxonExpr);
 }
 
 private typedef RawBlock = {
@@ -61,6 +66,8 @@ class HxonSchemaGenerator {
 		"struct" => true, "super" => true, "switch" => true, "this" => true, "throw" => true, "true" => true,
 		"try" => true, "typedef" => true, "untyped" => true, "using" => true, "var" => true, "while" => true
 	];
+
+	static final FIELD_ATTRIBUTES = ["type", "required", "default", "values", "description"];
 
 	/** Parse `schemaSource` and emit a deterministic, strict-null-safe `.hx` module. */
 	public static function generate(schemaSource:String, sourceLabel:String, packageName:String, className:String,
@@ -159,6 +166,9 @@ class HxonSchemaGenerator {
 				var fieldType = mapBaseType(field.type);
 				if (!field.required && !field.hasDefault && !StringTools.startsWith(fieldType, "Null<"))
 					fieldType = 'Null<$fieldType>';
+				var about = documentation(field);
+				if (about != null)
+					structLines.push('\t/** $about */');
 				structLines.push('\tpublic final ${field.name}:$fieldType;');
 			}
 			for (childKind in block.children) {
@@ -335,7 +345,7 @@ class HxonSchemaGenerator {
 				if (seenChildren.exists(fieldName))
 					throw new UsageError('$label: field "$kind.$fieldName" collides with child block kind "$fieldName"');
 				for (metaField in attr.fields)
-					if (metaField.name != "type" && metaField.name != "required" && metaField.name != "default")
+					if (FIELD_ATTRIBUTES.indexOf(metaField.name) < 0)
 						throw new UsageError('$label: unknown attribute "${metaField.name}" on field "$kind.$fieldName"');
 
 				var typeField = findField(attr, "type");
@@ -357,12 +367,27 @@ class HxonSchemaGenerator {
 				if (required && hasDefault)
 					throw new UsageError('$label: required field "$kind.$fieldName" cannot also declare a default');
 
+				var values = choices(findField(attr, "values"), label, '$kind.$fieldName', fieldType);
+				if (values != null && defaultField != null) {
+					var stray = strayLiteral(defaultField.expression, values);
+					if (stray != null)
+						throw new UsageError('$label: default of "$kind.$fieldName": ${Json.stringify(stray)} is not allowed, expected ${listed(values)}');
+				}
+				var descriptionField = findField(attr, "description");
+				var description = switch (descriptionField == null ? null : descriptionField.expression) {
+					case null: null;
+					case Text(text): text;
+					default: throw new UsageError('$label: expected literal description of "$kind.$fieldName"');
+				};
+
 				seenFields.set(fieldName, true);
 				fields.push({
 					name: fieldName,
 					type: fieldType,
 					required: required,
-					hasDefault: hasDefault
+					hasDefault: hasDefault,
+					values: values,
+					description: description
 				});
 			}
 
@@ -393,6 +418,60 @@ class HxonSchemaGenerator {
 		return {root: rootKind, blocks: blocks, byKind: byKind};
 	}
 
+	/** The `values` of the field rule `name`, checked as `std.schema.Schema` checks them. */
+	static function choices(field:Null<{name:String, expression:HxonExpr}>, label:String, name:String,
+			type:String):Null<Array<String>> {
+		if (field == null)
+			return null;
+		if (elementType(type) != "String")
+			throw new UsageError('$label: only a String field can list its values, and "$name" is $type');
+		var values:Array<String> = [];
+		switch field.expression {
+			case Items(items) if (items.length > 0):
+				for (item in items)
+					switch item {
+						case Text(text):
+							if (values.indexOf(text) >= 0)
+								throw new UsageError('$label: duplicate value ${Json.stringify(text)} of "$name"');
+							values.push(text);
+						default:
+							throw new UsageError('$label: expected literal strings in the values of "$name"');
+					}
+			default:
+				throw new UsageError('$label: expected a list of at least one value for "$name"');
+		}
+		return values;
+	}
+
+	/** The first text a literal default can give that is not one of `values`. */
+	static function strayLiteral(value:HxonExpr, values:Array<String>):Null<String>
+		return switch value {
+			case Text(text): values.indexOf(text) >= 0 ? null : text;
+			case Items(items):
+				var found:Null<String> = null;
+				for (item in items)
+					if (found == null)
+						found = strayLiteral(item, values);
+				found;
+			case Conditional(_, then, otherwise):
+				var found = strayLiteral(then, values);
+				found != null ? found : strayLiteral(otherwise, values);
+			default: null;
+		};
+
+	static function listed(values:Array<String>):String
+		return (values.length == 1 ? "" : "one of ") + [for (value in values) Json.stringify(value)].join(", ");
+
+	/** The doc comment of a field's struct member: its description, then the values it allows. */
+	static function documentation(field:ParsedField):Null<String> {
+		var parts:Array<String> = [], description = field.description, values = field.values;
+		if (description != null && StringTools.trim(description) != "")
+			parts.push(StringTools.trim(description));
+		if (values != null)
+			parts.push(values.length == 1 ? 'Always ${listed(values)}.' : 'One of ${listed(values).substr(7)}.');
+		return parts.length == 0 ? null : StringTools.replace(~/\s+/g.replace(parts.join(" "), " "), "*/", "* /");
+	}
+
 	static function findField(block:RawBlock, name:String):Null<{name:String, expression:HxonExpr}> {
 		for (field in block.fields)
 			if (field.name == name)
@@ -413,13 +492,17 @@ class HxonSchemaGenerator {
 		};
 	}
 
+	/** A type without the `List<>` and `Null<>` around it. */
+	static function elementType(type:String):String
+		return StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<")
+			? elementType(type.substr(5, type.length - 6)) : type;
+
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
 	static function referenceKind(type:String):Null<String> {
-		if (StringTools.startsWith(type, "List<") || StringTools.startsWith(type, "Null<"))
-			return referenceKind(type.substr(5, type.length - 6));
-		if (type == "reference")
+		var element = elementType(type);
+		if (element == "reference")
 			return "";
-		return StringTools.startsWith(type, "reference:") ? type.substr(10) : null;
+		return StringTools.startsWith(element, "reference:") ? element.substr(10) : null;
 	}
 
 	static function parseNonNegativeInt(text:String):Null<Int> {
@@ -708,35 +791,77 @@ private class HxonParser {
 		};
 	}
 
-	static function precedence(c:Int):Int {
-		if (c == "+".code || c == "-".code)
-			return 1;
-		if (c == "*".code || c == "/".code)
-			return 2;
-		return 0;
+	static inline final COMPARISON = 3;
+
+	/** Tighter than any binary operator: what a prefix operator applies to. */
+	static inline final UNARY = 6;
+
+	/** The binary operator at the cursor, or an empty string. */
+	function binaryOperator():String {
+		var c = peek(), next = at(pos + 1);
+		return switch c {
+			case "+".code, "-".code, "*".code, "/".code: String.fromCharCode(c);
+			case "<".code, ">".code: String.fromCharCode(c) + (next == "=".code ? "=" : "");
+			case "=".code, "!".code if (next == "=".code): String.fromCharCode(c) + "=";
+			case "&".code, "|".code if (next == c): c == "&".code ? "&&" : "||";
+			default: "";
+		};
 	}
+
+	static function precedence(op:String):Int
+		return switch op {
+			case "||": 1;
+			case "&&": 2;
+			case "==", "!=", "<", "<=", ">", ">=": COMPARISON;
+			case "+", "-": 4;
+			case "*", "/": 5;
+			default: 0;
+		};
 
 	function expression(minimum:Int, depth:Int):HxonExpr {
 		if (depth >= 64)
 			fail("Expression nesting limit");
-		var left = primary(depth);
-		while (precedence(peek()) > minimum) {
-			var p = precedence(peek());
-			var op = bytes.getString(pos, 1);
-			pos++;
+		var left = primary(depth), compared = false;
+		while (true) {
+			var op = binaryOperator(), p = precedence(op);
+			if (p <= minimum)
+				return left;
+			if (p == COMPARISON) {
+				if (compared)
+					fail('Comparisons do not chain: join two with "&&"');
+				compared = true;
+			}
+			pos += op.length;
 			skip();
 			left = Binary(op, left, expression(p, depth + 1));
 		}
-		return left;
 	}
 
-	function argumentsUntil(close:Int, depth:Int):Array<HxonExpr> {
+	/** Whether another element follows before `close`. The comma after the last one is optional. */
+	function another(close:Int):Bool
+		return take(",".code) && peek() != close;
+
+	/** The rest of `if (condition) value else value`, from the "(". */
+	function conditional(depth:Int):HxonExpr {
+		require("(".code);
+		var condition = expression(0, depth + 1);
+		require(")".code);
+		var then = expression(0, depth + 1), start = pos;
+		if (!letter(peek()) || name() != "else") {
+			pos = start;
+			fail('Expected "else" after the first value of an "if"');
+		}
+		return Conditional(condition, then, expression(0, depth + 1));
+	}
+
+	/** The arguments of a call, after its "(". */
+	function callArguments(depth:Int):Array<HxonExpr> {
 		var values:Array<HxonExpr> = [];
-		if (!take(close)) {
+		if (!take(")".code)) {
 			do {
 				values.push(expression(0, depth + 1));
 			} while (take(",".code));
-			require(close);
+			require(")".code);
 		}
 		return values;
 	}
@@ -747,14 +872,24 @@ private class HxonParser {
 		if (peek() == "#".code)
 			return Reference(identity());
 		if (take("-".code))
-			return Negative(expression(2, depth + 1));
+			return Negative(expression(UNARY, depth + 1));
+		if (take("!".code))
+			return Not(expression(UNARY, depth + 1));
 		if (take("(".code)) {
 			var value = expression(0, depth + 1);
 			require(")".code);
 			return value;
 		}
-		if (take("[".code))
-			return Items(argumentsUntil("]".code, depth));
+		if (take("[".code)) {
+			var values:Array<HxonExpr> = [];
+			if (!take("]".code)) {
+				do {
+					values.push(expression(0, depth + 1));
+				} while (another("]".code));
+				require("]".code);
+			}
+			return Items(values);
+		}
 		if (take("{".code)) {
 			var entries:Map<String, HxonExpr> = [];
 			if (!take("}".code)) {
@@ -764,7 +899,7 @@ private class HxonParser {
 						fail('Duplicate record key $key');
 					require("=".code);
 					entries.set(key, expression(0, depth + 1));
-				} while (take(",".code));
+				} while (another("}".code));
 				require("}".code);
 			}
 			return Record(entries);
@@ -805,9 +940,10 @@ private class HxonParser {
 			case "true": Boolean(true);
 			case "false": Boolean(false);
 			case "null": Nil;
+			case "if" if (peek() == "(".code): conditional(depth);
 			default:
 				if (take("(".code))
-					return Call(key, argumentsUntil(")".code, depth));
+					return Call(key, callArguments(depth));
 				var path = [key];
 				while (take(".".code))
 					path.push(name());

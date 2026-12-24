@@ -1,6 +1,7 @@
 package std.schema;
 
 import std.Comparison;
+import std.collections.ReadonlyArray;
 import std.document.Block;
 import std.document.StructureEdit;
 import std.expression.Context;
@@ -45,6 +46,10 @@ typedef HxonInspectorRow = {
 	final isSet:Bool;
 	final isEditableLiteral:Bool;
 	final drivingTargets:Array<HxonFieldTarget>;
+	/** The texts the schema allows, for a choice, or null for any. */
+	final values:Null<ReadonlyArray<String>>;
+	/** Where the value comes from, null for an unset field. */
+	final provenance:Null<FieldProvenance>;
 }
 
 /**
@@ -246,7 +251,9 @@ class HxonSession<T> {
 				isFormula: isFormulaExpression(field.expression),
 				isSet: true,
 				isEditableLiteral: isEditableLiteralExpression(field.expression),
-				drivingTargets: resolveDrivingTargets(active, model, key)
+				drivingTargets: resolveDrivingTargets(active, model, key),
+				values: fieldRule?.values,
+				provenance: Explicit(field)
 			});
 		}
 
@@ -261,7 +268,8 @@ class HxonSession<T> {
 				if (fieldRule == null) continue;
 				final key = blockPath + "." + fieldName;
 				final evalVal = resolveOptionalValue(model, key);
-				final fallback = block.inherited(fieldName)?.expression ?? fieldRule.fallback;
+				final provenance = active.fieldProvenance(block, fieldName);
+				final fallback = provenance?.value();
 				final suffix = fallback == null ? null : literalUnitSuffix(fallback);
 				rows.push({
 					blockId: resolvedBlockId,
@@ -275,7 +283,9 @@ class HxonSession<T> {
 					isFormula: fallback == null ? false : isFormulaExpression(fallback),
 					isSet: false,
 					isEditableLiteral: false,
-					drivingTargets: resolveDrivingTargets(active, model, key)
+					drivingTargets: resolveDrivingTargets(active, model, key),
+					values: fieldRule.values,
+					provenance: provenance
 				});
 			}
 		}
@@ -711,7 +721,7 @@ class HxonSession<T> {
 		return switch expr {
 			case Decimal(_, _), Text(_), Boolean(_), Nil, Reference(_): false;
 			case Negative(Decimal(_, _)): false;
-			case Path(_), Binary(_, _, _), Call(_, _), Negative(_): true;
+			case Path(_), Binary(_, _, _), Call(_, _), Negative(_), Not(_), Conditional(_, _, _): true;
 			case Items(values):
 				for (item in values) if (isFormulaExpression(item)) return true;
 				false;

@@ -85,6 +85,7 @@ class WorkspaceGeneratorMain {
 		testWorkspaceSharedCMakePrefixPathScope();
 		testGenerateManifestValidation();
 		testHxonSchemaGeneratorCodegen();
+		testHxonSchemaGeneratorGrammar();
 		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
 		testWorkspaceCheckSubcommand();
 		testCheckSkipsMissingNativeInputs();
@@ -536,6 +537,62 @@ schema "rig" {
 		expectThrows(() -> build.generator.HxonSchemaGenerator
 			.generate('schema "a" { block "a" { field "x" { type = "Int" required = true default = 1 } } }',
 			"bad.schema.hxon", "demo", "BadGen"), "required field with default must be rejected");
+	}
+
+	/** The generator reads schemas with a parser of its own: it takes and refuses the ones `std.schema` does. */
+	static function testHxonSchemaGeneratorGrammar():Void {
+		function generate(field:String):String
+			return build.generator.HxonSchemaGenerator.generate(schemaOf(field), "f.schema.hxon", "demo", "FieldGen");
+		var code =
+			generate('type = "String" values = ["power", "water",] default = "power" description = "What it\\n carries */."');
+		expect(code.indexOf('\t/** What it carries * /. One of "power", "water". */\n\tpublic final x:String;') >= 0,
+			'a field documents its description and values: $code');
+		expect(generate('type = "Int"').indexOf("/**") > generate('type = "Int"').indexOf("public final x:Int;"),
+			"a field without a description or values has no comment");
+		for (good in [
+			'type = "List<String>" values = ["a", "b"] default = ["a",]',
+			'type = "Null<String>" values = ["a"] default = null',
+			'type = "Record" default = { a = 1, b = [1, 2,], }',
+			'type = "Bool" default = !false && 1mm + 2mm <= 3mm || a.b != null',
+			'type = "Int" default = if (1 < 2) 1 else if (true) 2 else 3',
+			'type = "Any" default = if.x + if',
+			'type = "String" values = ["a", "b"] default = if (x.y) "a" else "b"'
+		])
+			agree(good, true);
+		for (bad in [
+			'type = "Int" values = ["1"]',
+			'type = "String" values = []',
+			'type = "String" values = "a"',
+			'type = "String" values = ["a", 1]',
+			'type = "String" values = ["a", "a"]',
+			'type = "String" values = ["a"] default = "b"',
+			'type = "List<String>" values = ["a"] default = ["a", "b"]',
+			'type = "String" values = ["a"] default = if (x.y) "a" else "b"',
+			'type = "String" description = 3',
+			'type = "Bool" default = 1 < 2 < 3',
+			'type = "Bool" default = 1 = 2',
+			'type = "Bool" default = a & b',
+			'type = "Int" default = if (true) 1',
+			'type = "Any" default = [,]',
+			'type = "Any" default = [1,,]',
+			'type = "Any" default = {,}',
+			'type = "Any" default = f(1,)'
+		])
+			agree(bad, false);
+	}
+
+	static function schemaOf(field:String):String
+		return 'schema "a" { block "a" { field "x" { $field } } }';
+
+	/** Both readers of the schema with this field say whether it is `valid`. */
+	static function agree(field:String, valid:Bool):Void {
+		var generated = try {
+			build.generator.HxonSchemaGenerator.generate(schemaOf(field), "f.schema.hxon", "demo", "FieldGen");
+			true;
+		} catch (_:compiler.core.UsageError) false;
+		expect(generated == valid, 'the generator must ${valid ? "take" : "refuse"} $field');
+		expect(std.schema.Schema.parse(schemaOf(field)).isOk() == valid,
+			'std.schema must ${valid ? "take" : "refuse"} $field');
 	}
 
 	static function testGeneratorBuildGraphIncrementalAndWorkspaceMerge():Void {

@@ -97,6 +97,36 @@ block "wall" {
 
 A field of type `reference:KIND` holds the ID of a block of that kind, and `reference` that of any block. Both bind to `String`, and accept `#ext-153` as well as `"ext-153"`. Validation fails when no such block exists. An `#id` in a field of another type, such as `String`, must name a block too, while a string there is only text.
 
+## List the values of a field
+
+```hcl
+field "system" {
+  type = "String"
+  values = ["power", "water", "drainage"]
+  default = "power"
+  description = "What the pipe carries."
+}
+```
+
+`values` lists the texts a `String` field allows, or each element of a `List<String>`. Another one is an error at its place in the source: `Wrong value of pipe.main.system: "watr" is not allowed, expected one of "power", "water", "drainage"`. A formula is judged by its result, and a literal default when the schema is read. A field without `values` allows any text.
+
+`description` says what a field means. `schema.fieldRule("pipe", "system")` gives both to a panel or completion list, `values` as `Null<ReadonlyArray<String>>`. The language server shows them, and a generated schema class documents its members with them.
+
+## Ask where a value comes from
+
+```haxe
+final origin = binding.fieldProvenance(block, "ceilingHeight");
+switch origin {
+    case Explicit(field): println('set at ${field.range().describe()}');
+    case Inherited(field, scope): println('from the defaults ${scope.kind} at ${field.range().describe()}');
+    case Contextual(_): println("from the host");
+    case SchemaDefault(_): println("from the schema");
+    case null: println("not set");
+}
+```
+
+A block's own field wins, then the innermost `defaults KIND { }` around it, then the host's contextual defaults (`schema.withDefaults`), then the default in the schema. `origin.range()` is the assignment in its own file, `plans/house.hxon` or an imported one, and null for the last two. `origin.value()` is its expression and `origin.describe()` a line of text. `HxonDocument` has the same method, `HxonSession` puts the answer in the `provenance` of its inspector rows, and `schema.fieldProvenance` works without a binding.
+
 ## Incremental edits
 
 Scalar and structural edits reuse the previous evaluator automatically. Use `updated.model.evaluatedKeys()` and `updated.model.reusedKeys()` to inspect work. In the house example a building width edit evaluates `building.width` and `room.kitchen.width`. The other four values are inherited, including a default depth. Changing a label that changes the host path creates new keys for that block and invalidates references to its old path.
@@ -104,6 +134,10 @@ Scalar and structural edits reuse the previous evaluator automatically. Use `upd
 Call `binding.refresh()` to apply changes to the host's registered units or functions without editing source. If a callback reads an external price and its identity is unchanged, explicitly invalidate each direct consumer, for example `binding.refresh(["inputs.cost"])`. The evaluator follows dependents automatically. Use the returned binding after success. Host state itself is outside the transaction.
 
 For a parsed document without a typed binding, pass the previous evaluator as the fourth argument of `schema.validate(document, context, path, previous)`. An optional fifth argument lists keys to invalidate. The schema still checks every field, including cached values. Source edits still parse the candidate and reconstruct the complete typed projection. See [evaluation semantics](../expression/README.md#incremental-evaluation).
+
+## Find every problem
+
+`schema.validate` stops at the first error, as a program should. An editor wants all of them: `schema.diagnose(document, context, path)` returns an array of `Problem`, each with its file and bytes. It knows nothing of a host's own units, functions and paths, so it does not judge a value that depends on one missing from `context`. `Schema.diagnoseSchema(document)` does the same for a schema, and `Schema.ofDocument` reads one that is parsed already.
 
 ## Structural transactions
 

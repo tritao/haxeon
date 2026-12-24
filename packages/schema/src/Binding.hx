@@ -41,7 +41,7 @@ class Binding<T> {
 	internal static function build<R>(document:Document, schema:Schema, context:Context, path:Block->String,
 			decode:JsonValue->Result<R, String>, ?previous:Evaluator,
 			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>):Result<Binding<R>, String> {
-		final checked = try schema.check(document, context, path, false, previous, invalidate);
+		final checked = try schema.check(document, context, path, previous, invalidate);
 		final model = checked.model;
 		final keys = checked.keys;
 		if (projectEdit != null) {
@@ -69,12 +69,15 @@ class Binding<T> {
 		if (dot < 0) return null;
 		final block = blocks.get(key.substring(0, dot));
 		if (block == null) return null;
-		final field = key.substring(dot + 1);
-		final rule = schema.rule(block.kind);
-		if (block.field(field) != null || block.inherited(field) != null
-			|| (rule != null && rule.fields.get(field)?.fallback != null)) return block;
-		return null;
+		return fieldProvenance(block, key.substring(dot + 1)) == null ? null : block;
 	}
+
+	/**
+	 * Where the value of a field of a block of this snapshot comes from: the block itself, a `defaults` block or a default of the
+	 * host or schema. Null for a field without a value or that the schema does not know.
+	 */
+	public function fieldProvenance(block:Block, name:String):Null<FieldProvenance>
+		return schema.fieldProvenance(block, name);
 
 	/** Recheck host capabilities. Explicitly invalidate fields reading changed captured state. */
 	public function refresh(?invalidate:Array<String>):Result<Binding<T>, String>
@@ -109,10 +112,16 @@ class Binding<T> {
 	function defaultReferences(block:Block):Array<String> {
 		final refs:Array<String>= [];
 		final rule = schema.rule(block.kind);
-		if (rule != null) for (name in rule.fields.keys())
-			// A `defaults` block's references are in the document and rewritten there.
-			if (block.field(name) == null && block.inherited(name) == null)
-			for (ref in model.dependencies((key(block) ?? path(block)) + "." + name)) refs.push(ref);
+		// Those of fields and `defaults` blocks are in the document and rewritten there. A conditional counts whole: the
+		// branch this snapshot did not take must still resolve in a later one.
+		if (rule != null) for (name in rule.fields.keys()) switch schema.fieldProvenance(block, name) {
+			case Contextual(value) | SchemaDefault(value):
+				value.visit(part -> switch part {
+					case Path(parts): refs.push(parts.join("."));
+					default:
+				});
+			default:
+		}
 		return refs;
 	}
 
