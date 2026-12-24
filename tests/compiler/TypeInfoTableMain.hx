@@ -6,12 +6,12 @@ using compiler.compilation.BackendArtifact;
 
 /**
  * A program holds a `typeInfo` descriptor as a constant table (`TypeInfoGenerator`): binding a document of many kinds of block
- * (`Hxd.bind`), whose descriptor holds a shared record again at each of its uses, makes no function that grows with the records
+ * (`Hxon.bind`), whose descriptor holds a shared record again at each of its uses, makes no function that grows with the records
  * described, inlined or not, and the table has each once. A browser's compiler ran out of memory on such a function. An edit of a
  * record nested in the one described makes the table again, as a fresh build does.
  */
 class TypeInfoTableMain {
-	static inline final FIXTURE = "tests/fixtures/hxd-bind-nested/hxd-bind-nested.hx";
+	static inline final FIXTURE = "tests/fixtures/hxon-bind-nested/hxon-bind-nested.hx";
 
 	/** The most code bytes, and locals, a Wasm function of the bound program may have, and the most instructions one of its IR. */
 	static inline final MAX_BYTES = 8 * 1024;
@@ -43,7 +43,7 @@ class TypeInfoTableMain {
 			path: sys.FileSystem.fullPath('packages/$name/src')
 		}];
 		var session = new Compiler("stdlib");
-		session.configure("hxd-bind-size-" + target, "hxd-bind-size-" + target, BackendTargets.defines(target));
+		session.configure("hxon-bind-size-" + target, "hxon-bind-size-" + target, BackendTargets.defines(target));
 		session.options = new CompileOptions({
 			inlining: inlining,
 			escapingClosures: [for (entry in packages) entry.path]

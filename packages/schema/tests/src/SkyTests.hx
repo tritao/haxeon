@@ -1,6 +1,6 @@
 import std.expression.Context;
 import std.schema.BlockHeader;
-import std.schema.Hxd;
+import std.schema.Hxon;
 import std.schema.Schema;
 import std.test.Expect;
 
@@ -28,7 +28,7 @@ struct Sky {
 }
 
 @:test function skyBinding():Void {
-	final source = Embed.text("sky.hxd");
+	final source = Embed.text("sky.hxon");
 	final schema =
 		Schema.parse('schema "SkyProfile" {
    block "SkyProfile" {
@@ -47,7 +47,7 @@ struct Sky {
    block "clouds" { field "cover" { type="Float" } }
  }')
 		.unwrap();
-	final sky = Hxd.bind<Sky>(source, schema, new Context(), b -> b.kind).unwrap();
+	final sky = Hxon.bind<Sky>(source, schema, new Context(), b -> b.kind).unwrap();
 	final body = sky.value.body[0];
 	Expect.that(body.header.kind == "body" && body.kind == "sun" && body.header.id == "57b5463d62161253");
 	final haze = sky.document.roots[0].children[0].fields[0];

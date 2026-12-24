@@ -60,8 +60,8 @@ class WorkspacePathsMain {
 			'excludeHeaders = ["$WS/shared/include/skip.h"]',
 			'dependencyHxi = ["$WS/shared/b.hxi"]',
 			'[[generate]]',
-			'kind = "hxd-schema"',
-			'input = "$WS/shared/schemas/robot.schema.hxd"',
+			'kind = "hxon-schema"',
+			'input = "$WS/shared/schemas/robot.schema.hxon"',
 			'package = "robot"',
 			'name = "RobotGenerated"',
 			''
@@ -96,7 +96,7 @@ class WorkspacePathsMain {
 				"../../shared/include/skip.h",
 				"../../shared/b.hxi"
 			]);
-		same("generate.input", [manifest.generators[0].input], ["../../shared/schemas/robot.schema.hxd"]);
+		same("generate.input", [manifest.generators[0].input], ["../../shared/schemas/robot.schema.hxon"]);
 
 		// `native.sources` and `native.cargo` exclude `native.cmake`, so each has a manifest of its own.
 		var sources = PackageManifest.parse(path,

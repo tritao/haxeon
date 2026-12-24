@@ -150,12 +150,12 @@ inline_cases=(
 	nullable-scalar-ieee-equality
 )
 # A document of many kinds of block bound to typed records, with the packages it is made of.
-hxd_bind_arguments=(--entry=hxd-bind-nested)
+hxon_bind_arguments=(--entry=hxon-bind-nested)
 for package_name in document expression schema; do
-	hxd_bind_arguments+=(--package-root="std.$package_name=packages/$package_name/src"
+	hxon_bind_arguments+=(--package-root="std.$package_name=packages/$package_name/src"
 		--escaping-closures="packages/$package_name/src")
 done
-hxd_bind_arguments+=(--root=tests/fixtures/hxd-bind-nested tests/fixtures/hxd-bind-nested/hxd-bind-nested.hx)
+hxon_bind_arguments+=(--root=tests/fixtures/hxon-bind-nested tests/fixtures/hxon-bind-nested/hxon-bind-nested.hx)
 for case_name in "${cases[@]}"; do
 	source="tests/programs/wasm-gc-$case_name.hx"
 	for target in wasm32 wasm-gc; do
@@ -346,8 +346,8 @@ for inline in 0 1; do
 			--entry=wasm-observable-tracking --root=stdlib --root=packages/ui/src --root=tests/programs \
 			tests/programs/wasm-observable-tracking.hx
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
-			--target="$target" --output="$parity_output_dir/wasm-parity-$target-hxd-bind-nested-inline-$inline.wasm" \
-			"${hxd_bind_arguments[@]}"
+			--target="$target" --output="$parity_output_dir/wasm-parity-$target-hxon-bind-nested-inline-$inline.wasm" \
+			"${hxon_bind_arguments[@]}"
 		haxeon_compile_async $( ((inline)) || echo --no-inline ) \
 			--target="$target" --output="$parity_output_dir/wasm-parity-$target-observable-generic-runtime-inline-$inline.wasm" \
 			--entry=observable-generic-runtime --root=stdlib --root=tests/programs \
@@ -511,11 +511,11 @@ for inline in 0 1; do
 		fi
 	done
 	haxeon_compile $( ((inline)) || echo --no-inline ) \
-		--target=hl --output="$parity_output_dir/hxd-bind-nested-inline-$inline.hl" "${hxd_bind_arguments[@]}"
+		--target=hl --output="$parity_output_dir/hxon-bind-nested-inline-$inline.hl" "${hxon_bind_arguments[@]}"
 	status=0
-		"$haxeon_hl" "$parity_output_dir/hxd-bind-nested-inline-$inline.hl" || status=$?
+		"$haxeon_hl" "$parity_output_dir/hxon-bind-nested-inline-$inline.hl" || status=$?
 	if [[ $status -ne 42 ]]; then
-		echo "Nested HXD binding (inline=$inline) expected exit 42, got $status" >&2
+		echo "Nested HXON binding (inline=$inline) expected exit 42, got $status" >&2
 		exit 1
 	fi
 	for value_case in struct-managed-narrow struct-managed-nullable-narrow; do
@@ -836,13 +836,13 @@ async function run(name, target, program = name) {
   }
   for (const inline of [0, 1]) {
     for (const target of ["wasm32", "wasm-gc"]) {
-      const result = await run(`hxd-bind-nested-inline-${inline}`, target);
+      const result = await run(`hxon-bind-nested-inline-${inline}`, target);
       if (result.failure === undefined && result.exit !== 42)
         result.failure = `expected 42, got ${result.exit}`;
       if (result.failure !== undefined)
-        failures.push(`hxd-bind-nested (inline=${inline}, ${target}): ${result.failure}`);
+        failures.push(`hxon-bind-nested (inline=${inline}, ${target}): ${result.failure}`);
       else
-        console.log(`PASS: hxd-bind-nested on ${target}, inline=${inline}`);
+        console.log(`PASS: hxon-bind-nested on ${target}, inline=${inline}`);
     }
   }
   for (const inline of [0, 1]) {

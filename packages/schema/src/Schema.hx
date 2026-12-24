@@ -42,7 +42,7 @@ class Schema {
 	public function rule(kind:String):Null<BlockRule> return rules.get(kind);
 
 	public static function bootstrap():Result<Schema, String> {
-		final doc = Document.parse(Embed.text("hxd.schema.hxd")).unwrap();
+		final doc = Document.parse(Embed.text("hxon.schema.hxon")).unwrap();
 		return read(doc);
 	}
 

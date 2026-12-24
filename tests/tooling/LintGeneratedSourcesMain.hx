@@ -6,7 +6,7 @@ import sys.io.File;
 
 /**
  * `TypedLint` materializes `[[generate]]` source outputs declared by a project and its transitive path dependencies
- * (fingerprint-cached) and includes their generated source roots, so packages importing generated `hxd-schema` modules
+ * (fingerprint-cached) and includes their generated source roots, so packages importing generated `hxon-schema` modules
  * type cleanly without a prior `haxeon build` or `haxeon check`, still catch typed lint violations, and regenerate when
  * the schema input changes.
  */
@@ -21,8 +21,8 @@ class LintGeneratedSourcesMain {
 			appDir = Path.join([base, "app"]);
 
 		try {
-			// Transitive dependency library declaring its own [[generate]] hxd-schema (no entry point).
-			write(libDir, "schemas/part.schema.hxd", [
+			// Transitive dependency library declaring its own [[generate]] hxon-schema (no entry point).
+			write(libDir, "schemas/part.schema.hxon", [
 				'schema "part" {',
 				'  block "part" {',
 				'    labels = 1',
@@ -34,9 +34,9 @@ class LintGeneratedSourcesMain {
 			write(libDir, "src/schemalib/PartHelper.hx", [
 				'package schemalib;',
 				'',
-				'import schemalib.gen.LibHxdSchema.HxdPart;',
+				'import schemalib.gen.LibHxonSchema.HxonPart;',
 				'',
-				'function labelOf(part:HxdPart):String',
+				'function labelOf(part:HxonPart):String',
 				'	return part.label;',
 				''
 			].join("\n"));
@@ -56,16 +56,16 @@ class LintGeneratedSourcesMain {
 				'haxeon-schema = { path = ${Json.stringify(schemaPkg)} }',
 				'',
 				'[[generate]]',
-				'kind = "hxd-schema"',
-				'input = "schemas/part.schema.hxd"',
+				'kind = "hxon-schema"',
+				'input = "schemas/part.schema.hxon"',
 				'package = "schemalib.gen"',
-				'name = "LibHxdSchema"',
+				'name = "LibHxonSchema"',
 				''
 			].join("\n"));
 
-			// Consumer library (no entry point) declaring its own prefixed [[generate]] hxd-schema and depending on schemalib.
-			var appSchemaPath = Path.join([appDir, "schemas/doc.schema.hxd"]);
-			write(appDir, "schemas/doc.schema.hxd", [
+			// Consumer library (no entry point) declaring its own prefixed [[generate]] hxon-schema and depending on schemalib.
+			var appSchemaPath = Path.join([appDir, "schemas/doc.schema.hxon"]);
+			write(appDir, "schemas/doc.schema.hxon", [
 				'schema "doc" {',
 				'  block "doc" {',
 				'    labels = 1',
@@ -78,14 +78,14 @@ class LintGeneratedSourcesMain {
 			write(appDir, "src/app/DocView.hx", [
 				'package app;',
 				'',
-				'import app.gen.AppHxdSchema.GenDoc;',
-				'import schemalib.gen.LibHxdSchema.HxdPart;',
+				'import app.gen.AppHxonSchema.GenDoc;',
+				'import schemalib.gen.LibHxonSchema.HxonPart;',
 				'',
 				'typedef Scratch = {',
 				'	count:Int',
 				'}',
 				'',
-				'function summarize(doc:GenDoc, part:HxdPart, scratch:Scratch):String {',
+				'function summarize(doc:GenDoc, part:HxonPart, scratch:Scratch):String {',
 				'	scratch.count = 1;',
 				'	return doc.title + ":" + schemalib.PartHelper.labelOf(part);',
 				'}',
@@ -108,10 +108,10 @@ class LintGeneratedSourcesMain {
 				'schemalib = { path = "../schemalib" }',
 				'',
 				'[[generate]]',
-				'kind = "hxd-schema"',
-				'input = "schemas/doc.schema.hxd"',
+				'kind = "hxon-schema"',
+				'input = "schemas/doc.schema.hxon"',
 				'package = "app.gen"',
-				'name = "AppHxdSchema"',
+				'name = "AppHxonSchema"',
 				'prefix = "Gen"',
 				''
 			].join("\n"));
@@ -126,13 +126,13 @@ class LintGeneratedSourcesMain {
 			if (!StringTools.startsWith(first.lines[0], expectedPrefix))
 				throw 'Expected finding starting with "$expectedPrefix", got "${first.lines[0]}"';
 
-			var appGenHx = Path.join([appDir, "build/host/generators/app/AppHxdSchema/src/app/gen/AppHxdSchema.hx"]),
-				appStamp = Path.join([appDir, "build/host/generators/app/AppHxdSchema/input.sha256"]),
+			var appGenHx = Path.join([appDir, "build/host/generators/app/AppHxonSchema/src/app/gen/AppHxonSchema.hx"]),
+				appStamp = Path.join([appDir, "build/host/generators/app/AppHxonSchema/input.sha256"]),
 				libGenHx = Path.join([
 					appDir,
-					"build/host/generators/schemalib/LibHxdSchema/src/schemalib/gen/LibHxdSchema.hx"
+					"build/host/generators/schemalib/LibHxonSchema/src/schemalib/gen/LibHxonSchema.hx"
 				]),
-				libStamp = Path.join([appDir, "build/host/generators/schemalib/LibHxdSchema/input.sha256"]);
+				libStamp = Path.join([appDir, "build/host/generators/schemalib/LibHxonSchema/input.sha256"]);
 			for (path in [appGenHx, appStamp, libGenHx, libStamp])
 				if (!FileSystem.exists(path))
 					throw 'Expected materialized generator artifact "$path" to exist';
@@ -147,9 +147,9 @@ class LintGeneratedSourcesMain {
 			if (File.getContent(appStamp) != appDigestBefore || File.getContent(libStamp) != libDigestBefore)
 				throw 'Expected fingerprint stamps to stay unchanged on warm run';
 			if (FileSystem.stat(appGenHx).mtime.getTime() != appMtimeBefore)
-				throw 'Expected warm run not to rewrite AppHxdSchema.hx';
+				throw 'Expected warm run not to rewrite AppHxonSchema.hx';
 
-			// 3. Schema edit invalidates the fingerprint, regenerates AppHxdSchema.hx, and types the new field cleanly.
+			// 3. Schema edit invalidates the fingerprint, regenerates AppHxonSchema.hx, and types the new field cleanly.
 			File.saveContent(appSchemaPath, [
 				'schema "doc" {',
 				'  block "doc" {',
@@ -163,14 +163,14 @@ class LintGeneratedSourcesMain {
 			File.saveContent(docPath, [
 				'package app;',
 				'',
-				'import app.gen.AppHxdSchema.GenDoc;',
-				'import schemalib.gen.LibHxdSchema.HxdPart;',
+				'import app.gen.AppHxonSchema.GenDoc;',
+				'import schemalib.gen.LibHxonSchema.HxonPart;',
 				'',
 				'typedef Scratch = {',
 				'	count:Int',
 				'}',
 				'',
-				'function summarize(doc:GenDoc, part:HxdPart, scratch:Scratch):String {',
+				'function summarize(doc:GenDoc, part:HxonPart, scratch:Scratch):String {',
 				'	scratch.count = doc.revision;',
 				'	return doc.title + ":" + schemalib.PartHelper.labelOf(part);',
 				'}',
@@ -182,7 +182,7 @@ class LintGeneratedSourcesMain {
 			if (third.lines.length != 1 || !StringTools.startsWith(third.lines[0], expectedPrefix))
 				throw 'Expected 1 finding after schema edit, got:\n${third.lines.join("\n")}';
 			if (File.getContent(appStamp) == appDigestBefore)
-				throw 'Expected AppHxdSchema fingerprint stamp to update after schema edit';
+				throw 'Expected AppHxonSchema fingerprint stamp to update after schema edit';
 
 			Sys.println("PASS: TypedLint materializes own and transitive [[generate]] sources and caches by fingerprint");
 		}

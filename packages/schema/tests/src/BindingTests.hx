@@ -1,7 +1,7 @@
 import std.document.Block;
 import std.expression.Context;
 import std.schema.BlockHeader;
-import std.schema.Hxd;
+import std.schema.Hxon;
 import std.schema.Quantity;
 import std.schema.Schema;
 import std.test.Expect;
@@ -21,12 +21,12 @@ struct BoundHouse {
 function housePath(b:Block):String return b.kind == "Building" ? "building" : "room." + b.labels[0].toLowerCase();
 
 @:test function bindHouse():Void {
-	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
-	final source = Embed.text("../../../document/examples/house.hxd").replace("8000mm", "8m // exterior");
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxon").replace("8000mm", "8m // exterior");
 	final ctx = new Context();
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
 	ctx.units.set("m", {factor: 1000.0, dimension: "length"});
-	final bound = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	final bound = Hxon.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
 	final root = bound.value;
 	Expect.equal(root.header.labels[0], "Riverside");
 	Expect.that(root.header.id == "a1" && root.room[1].header.id == "b2");
@@ -98,7 +98,7 @@ function nodePath(block:Block):String return block.id ?? "scene";
    leaf "top" #c { active=d.active }
    branch "same" #b {}
  }';
-	final bound = Hxd.bind<Scene>(source, schema, new Context(), nodePath).unwrap();
+	final bound = Hxon.bind<Scene>(source, schema, new Context(), nodePath).unwrap();
 	Expect.that(bound.value.header.id == null && bound.value.header.labels.length == 0);
 	Expect.that(bound.value.branch[0].header.id == "a" && bound.value.branch[1].header.id == "b");
 	Expect.equal(bound.value.branch[1].leaf.length, 0);
@@ -115,7 +115,7 @@ function nodePath(block:Block):String return block.id ?? "scene";
 	Expect.that(bound.edit([{field: title, value: Text("new")}, {field: divisor, value: Number(0, "")}]).isErr());
 	Expect.equal(bound.document.source, source);
 	Expect.that(bound.value.ratio == 5 && bound.value.title == "night");
-	Expect.that(Hxd.bind<Scene>(source, schema, new Context(), b -> b.kind).isErr());
+	Expect.that(Hxon.bind<Scene>(source, schema, new Context(), b -> b.kind).isErr());
 }
 
 struct OnlyHeader {
@@ -129,19 +129,19 @@ struct OnlyHeader {
 		'children=["A"] field "A" { type="Bool" required=false }'
 	]) {
 		final schema = Schema.parse('schema "A" { block "A" { $fields } }').unwrap();
-		Expect.that(Hxd.bind<OnlyHeader>("A {}", schema, new Context(), nodePath).isErr());
+		Expect.that(Hxon.bind<OnlyHeader>("A {}", schema, new Context(), nodePath).isErr());
 	}
 	final schema = Schema.parse('schema "A" { block "A" { field "x" { type="Int" } } }').unwrap();
-	Expect.that(Hxd.bind<OnlyHeader>("A { x=1 }", schema, new Context(), nodePath).isErr());
+	Expect.that(Hxon.bind<OnlyHeader>("A { x=1 }", schema, new Context(), nodePath).isErr());
 }
 
 @:test function structuralHouse():Void {
-	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
-	final source = Embed.text("../../../document/examples/house.hxd").replace("room.living.width",
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxon").replace("room.living.width",
 		"room /* living */ . living.width // room.living.width");
 	final ctx = new Context();
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
-	final bound = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	final bound = Hxon.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
 	final root = bound.document.roots[0];
 	final living = root.children[0];
 	final renamed = bound.restructure([Rename(living, 0, "Study")]).unwrap();
@@ -178,7 +178,7 @@ struct Garden {
  }')
 		.unwrap();
 	final source = 'Garden { leaf "first" #ab { active=true } leaf "second" #bc { active=false } }';
-	final bound = Hxd.bind<Garden>(source, schema, new Context(),
+	final bound = Hxon.bind<Garden>(source, schema, new Context(),
 		b -> b.kind == "Garden" ? "garden" : b.labels[0]).unwrap();
 	final root = bound.document.roots[0];
 	final first = root.children[0];
@@ -195,8 +195,8 @@ struct Garden {
 }
 
 @:test function incrementalHouse():Void {
-	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
-	final source = Embed.text("../../../document/examples/house.hxd").replace("5000mm", "tap(5000mm)");
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
+	final source = Embed.text("../../../document/examples/house.hxon").replace("5000mm", "tap(5000mm)");
 	final ctx = new Context();
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
 	var calls = 0;
@@ -204,7 +204,7 @@ struct Garden {
 		calls++;
 		return Ok(args[0]);
 	});
-	final original = Hxd.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
+	final original = Hxon.bind<BoundHouse>(source, schema, ctx, housePath).unwrap();
 	Expect.equal(original.model.evaluatedKeys().length, 6);
 	final width = original.document.roots[0].fields[0];
 	final widened = original.edit([{field: width, value: Number(10000, "length")}]).unwrap();
@@ -229,7 +229,7 @@ struct Garden {
 	Expect.equal(renamed.model.reusedKeys().length, 2);
 	Expect.equal(renamed.model.dependencies("room.kitchen.width").join(","), "building.width,room.study.width");
 	Expect.equal(calls, 2);
-	final cold = Hxd.bind<BoundHouse>(renamed.document.source, schema, ctx, housePath).unwrap();
+	final cold = Hxon.bind<BoundHouse>(renamed.document.source, schema, ctx, housePath).unwrap();
 	Expect.that(cold.value.room[1].width.amount == renamed.value.room[1].width.amount);
 	Expect.equal(cold.model.dependencies("room.kitchen.width").join(","),
 		renamed.model.dependencies("room.kitchen.width").join(","));
@@ -259,7 +259,7 @@ struct Inputs {
 		calls++;
 		return Ok(Number(price, ""));
 	});
-	final bound = Hxd.bind<Inputs>("Inputs { factor=2 }", schema, ctx, _ -> "inputs").unwrap();
+	final bound = Hxon.bind<Inputs>("Inputs { factor=2 }", schema, ctx, _ -> "inputs").unwrap();
 	final factor = bound.document.roots[0].fields[0];
 	Expect.that(bound.edit([{field: factor, value: Number(0, "")}]).isErr());
 	Expect.that(bound.value.total == 12);
@@ -279,7 +279,7 @@ struct Inputs {
 }
 
 @:test function contextualDefaults():Void {
-	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
 	final source = 'Building "Test" #a { width = 8m room "A" #b {} room "B" #c { width = 3m } }';
 	final ctx = new Context();
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
@@ -288,8 +288,8 @@ struct Inputs {
 		"building",
 		"width"
 	]) : null);
-	Expect.that(Hxd.bind<BoundHouse>(source, schema, ctx, housePath).isErr());
-	final bound = Hxd.bind<BoundHouse>(source, derived, ctx, housePath).unwrap();
+	Expect.that(Hxon.bind<BoundHouse>(source, schema, ctx, housePath).isErr());
+	final bound = Hxon.bind<BoundHouse>(source, derived, ctx, housePath).unwrap();
 	Expect.equal(bound.value.room[0].width.amount, 8000.0);
 	Expect.equal(bound.value.room[0].depth.amount, 4000.0);
 	final width = bound.document.roots[0].fields[0];
@@ -358,11 +358,11 @@ struct RawFloatQuantityPanel {
 }
 
 @:test function bindScalarAbstractsAndQuantities():Void {
-	// 1. Bind house.hxd (quantity:length fields) directly to Float-backed BoundMetres with SI scaling.
-	final houseSchema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
-	final houseSource = Embed.text("../../../document/examples/house.hxd").replace("8000mm", "8m // exterior");
+	// 1. Bind house.hxon (quantity:length fields) directly to Float-backed BoundMetres with SI scaling.
+	final houseSchema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
+	final houseSource = Embed.text("../../../document/examples/house.hxon").replace("8000mm", "8m // exterior");
 	final si = std.expression.Units.si();
-	final boundSi = Hxd.bind<TypedHouse>(houseSource, houseSchema, si, housePath).unwrap();
+	final boundSi = Hxon.bind<TypedHouse>(houseSource, houseSchema, si, housePath).unwrap();
 	Expect.that(Math.abs(boundSi.value.width.value - 8.0) < 1e-9);
 	Expect.that(Math.abs(boundSi.value.room[0].width.value - 5.0) < 1e-9);
 	Expect.that(Math.abs(boundSi.value.room[1].width.value - 3.0) < 1e-9);
@@ -395,7 +395,7 @@ struct RawFloatQuantityPanel {
 		.unwrap();
 	final mmCtx = std.expression.Units.metricMm();
 	final panelA =
-		Hxd.bind<ScalarAbstractPanel>('Panel { span = 1.5m clearance = 25mm offsets = [10mm, 0.2m] slots = 4 optSlots = 2 tag = "top" enabled = true raw = 0.5m }',
+		Hxon.bind<ScalarAbstractPanel>('Panel { span = 1.5m clearance = 25mm offsets = [10mm, 0.2m] slots = 4 optSlots = 2 tag = "top" enabled = true raw = 0.5m }',
 		panelSchema, mmCtx, _ -> "panel").unwrap();
 	Expect.equal(panelA.value.span.value, 1500.0);
 	Expect.that(panelA.value.clearance != null && panelA.value.clearance.value == 25.0);
@@ -411,7 +411,7 @@ struct RawFloatQuantityPanel {
 
 	// Optional scalar-abstract fields decode as null when omitted.
 	final panelB =
-		Hxd.bind<ScalarAbstractPanel>('Panel { span = 2m offsets = [] slots = 1 tag = "bare" enabled = false raw = 100mm }',
+		Hxon.bind<ScalarAbstractPanel>('Panel { span = 2m offsets = [] slots = 1 tag = "bare" enabled = false raw = 100mm }',
 		panelSchema, mmCtx, _ -> "panel").unwrap();
 	Expect.equal(panelB.value.span.value, 2000.0);
 	Expect.that(panelB.value.clearance == null && panelB.value.optSlots == null);
@@ -419,5 +419,5 @@ struct RawFloatQuantityPanel {
 	// Untyped raw Float still refuses silently discarding a quantity dimension.
 	final rawSchema = Schema.parse('schema "Panel" { block "Panel" { field "span" { type = "quantity:length" } } }')
 		.unwrap();
-	Expect.that(Hxd.bind<RawFloatQuantityPanel>('Panel { span = 1m }', rawSchema, si, _ -> "panel").isErr());
+	Expect.that(Hxon.bind<RawFloatQuantityPanel>('Panel { span = 1m }', rawSchema, si, _ -> "panel").isErr());
 }

@@ -1,9 +1,9 @@
-# HXD schemas and typed serialization · std.schema
+# HXON schemas and typed serialization · std.schema
 
 ## Round-trip a Haxeon struct
 
 ```haxe
-import std.schema.Hxd;
+import std.schema.Hxon;
 
 struct Options {
     public final count:Int;
@@ -11,8 +11,8 @@ struct Options {
 }
 
 function main():Void {
-    final text = Hxd.encode(new Options(3, "hello")).unwrap();
-    final options = Hxd.decode<Options>(text).unwrap();
+    final text = Hxon.encode(new Options(3, "hello")).unwrap();
+    final options = Hxon.decode<Options>(text).unwrap();
     println(options.title);
 }
 ```
@@ -26,7 +26,7 @@ Options {
 }
 ```
 
-Handle both Result branches for external data. The example uses unwrap for known inputs. Encoding produces a fresh document. Decoding evaluates the supplied fields, including references such as `Options.count`. A third argument to `Hxd.decode` supplies the evaluation context. The empty context provides no functions or suffixes.
+Handle both Result branches for external data. The example uses unwrap for known inputs. Encoding produces a fresh document. Decoding evaluates the supplied fields, including references such as `Options.count`. A third argument to `Hxon.decode` supplies the evaluation context. The empty context provides no functions or suffixes.
 
 ## Schema authority
 
@@ -41,18 +41,18 @@ final schema = Schema.parse('schema "Flags" {
         field "title" { type = "String" }
     }
 }').unwrap();
-final flags = Hxd.decode<Options>('Flags { title = "demo" }', schema).unwrap();
-final text = Hxd.encode(flags, schema).unwrap();
+final flags = Hxon.decode<Options>('Flags { title = "demo" }', schema).unwrap();
+final text = Hxon.encode(flags, schema).unwrap();
 ```
 
 A runtime contract must fit the receiving Haxeon type. Unknown and missing fields are checked throughout the record tree. Defaults become explicit values in a new encoding. Use the document API to retain expressions, comments, spelling and source locations.
 
 ## Bind a block hierarchy
 
-Use `Hxd.bind<T>(source, schema, context, path)` for a typed view of an editable document. The [house example](../document/examples/src/Main.hx) defines Building and Room structs for [house.hxd](../document/examples/house.hxd). Its context uses millimetres as the base length unit.
+Use `Hxon.bind<T>(source, schema, context, path)` for a typed view of an editable document. The [house example](../document/examples/src/Main.hx) defines Building and Room structs for [house.hxon](../document/examples/house.hxon). Its context uses millimetres as the base length unit.
 
 ```haxe
-final house = Hxd.bind<Building>(source, schema, context, path).unwrap();
+final house = Hxon.bind<Building>(source, schema, context, path).unwrap();
 final room = house.value.room[0];
 println(room.header.labels[0]);
 println(room.width.amount);
@@ -65,7 +65,7 @@ if (width != null) {
 }
 ```
 
-| HXD | Haxeon field |
+| HXON | Haxeon field |
 | --- | --- |
 | Block kind, labels, optional ID | `header:BlockHeader` with `kind`, `labels`, `id` |
 | Named attribute | Same name and corresponding value type |
@@ -116,13 +116,13 @@ See [source-level constraints](../document/README.md#edit-blocks). Scalar and st
 
 ## Scope of the experimental record codec
 
-The plain Hxd.encode and Hxd.decode profile accepts one unlabeled block with no header ID or child blocks. Nested structs use record literals. Field and record keys must be HXD identifiers. Supported numerics are signed 32-bit Int and finite Float. Arithmetic uses Float. Values carrying physical dimensions are rejected to prevent implicit unit loss. Project them into explicit base-unit fields as in the [house report](../document/examples/src/Main.hx).
+The plain Hxon.encode and Hxon.decode profile accepts one unlabeled block with no header ID or child blocks. Nested structs use record literals. Field and record keys must be HXON identifiers. Supported numerics are signed 32-bit Int and finite Float. Arithmetic uses Float. Values carrying physical dimensions are rejected to prevent implicit unit loss. Project them into explicit base-unit fields as in the [house report](../document/examples/src/Main.hx).
 
 The implementation specializes the existing compiler-generated JSON codecs at the concrete type. It uses JSON internally as an intermediate representation and checks the decoded field tree against a re-encoding because the generated reader can skip or supply fields. Budget for these extra conversions when processing large documents.
 
 ## General document validation
 
-The [bootstrap](src/hxd.schema.hxd) describes the schema vocabulary. The schema label names the single allowed root kind. Block rules can specify an exact label count and permitted child kinds. A field defaults to required unless a default expression is supplied or required is false. Supported types are String, Bool, Float, Int, Any, Record, named dimensions such as `quantity:length`, and combinations of `List<T>` and `Null<T>`.
+The [bootstrap](src/hxon.schema.hxon) describes the schema vocabulary. The schema label names the single allowed root kind. Block rules can specify an exact label count and permitted child kinds. A field defaults to required unless a default expression is supplied or required is false. Supported types are String, Bool, Float, Int, Any, Record, named dimensions such as `quantity:length`, and combinations of `List<T>` and `Null<T>`.
 
 Call `schema.validate(document, context, path)` with a unique prefix per block. The callback receives a block after its label count check. Defaults evaluate when used in the consumer's context and leave source text untouched. Validation returns an evaluator or the first error. Use `schema.rule(kind)` to inspect the contract. Treat returned maps and arrays as read-only.
 
@@ -130,4 +130,4 @@ See the [codec tests](tests/src/CodecTests.hx) and [contract tests](tests/src/Sc
 
 ### Incremental typed projection
 
-A trusted consumer can use `binding.editProjected(changes, projector)` for scalar edits. HXD still parses the candidate and validates every schema field. The projector receives the new evaluator and must produce the same typed result as decoding the document, including all transitive changes in `evaluatedKeys()`. Return null for unsupported changes to invoke normal decoding. Share only immutable values. Structural edits always use the full decoder.
+A trusted consumer can use `binding.editProjected(changes, projector)` for scalar edits. HXON still parses the candidate and validates every schema field. The projector receives the new evaluator and must produce the same typed result as decoding the document, including all transitive changes in `evaluatedKeys()`. Return null for unsupported changes to invoke normal decoding. Share only immutable values. Structural edits always use the full decoder.

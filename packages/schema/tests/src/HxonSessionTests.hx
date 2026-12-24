@@ -1,8 +1,8 @@
 import std.expression.Units;
 import std.schema.BlockHeader;
-import std.schema.HxdDocument;
-import std.schema.HxdPath;
-import std.schema.HxdSession;
+import std.schema.HxonDocument;
+import std.schema.HxonPath;
+import std.schema.HxonSession;
 import std.schema.Quantity;
 import std.schema.Schema;
 import std.test.Expect;
@@ -77,19 +77,20 @@ scene "Main" #a0 {
 }
 ';
 
-function openFixture(?hooks:HxdSessionHooks<SessionRoot>):HxdSession<SessionRoot> {
+function openFixture(?hooks:HxonSessionHooks<SessionRoot>):HxonSession<SessionRoot> {
 	final schema = Schema.parse(SESSION_SCHEMA_TEXT).unwrap();
-	return HxdSession.open<SessionRoot>(SESSION_SOURCE, schema, Units.metricMm(), null, "workshop.hxd", hooks).unwrap();
+	return HxonSession.open<SessionRoot>(SESSION_SOURCE, schema, Units.metricMm(), null, "workshop.hxon",
+		hooks).unwrap();
 }
 
 @:test function pathSlugAndBlockPath():Void {
-	Expect.equal(HxdPath.slug("Base Width"), "base_width");
-	Expect.equal(HxdPath.slug("  10mm Bolt!! "), "_10mm_bolt");
-	Expect.equal(HxdPath.slug("___"), "_");
+	Expect.equal(HxonPath.slug("Base Width"), "base_width");
+	Expect.equal(HxonPath.slug("  10mm Bolt!! "), "_10mm_bolt");
+	Expect.equal(HxonPath.slug("___"), "_");
 	final session = openFixture();
 	final p1 = session.document.blockById("a1");
 	Expect.that(p1 != null);
-	if (p1 != null) Expect.equal(HxdPath.blockPath(p1), "param.base_width");
+	if (p1 != null) Expect.equal(HxonPath.blockPath(p1), "param.base_width");
 }
 
 @:test function sceneTreeAndFormulaInspectorRows():Void {
@@ -277,9 +278,9 @@ function openFixture(?hooks:HxdSessionHooks<SessionRoot>):HxdSession<SessionRoot
 	Expect.equal(session.sceneTree().length, 0);
 }
 
-@:test function standaloneHxdDocumentAndSiFormatting():Void {
+@:test function standaloneHxonDocumentAndSiFormatting():Void {
 	final schema = Schema.parse(SESSION_SCHEMA_TEXT).unwrap();
-	final doc = HxdDocument.open<SessionRoot>(SESSION_SOURCE, schema, Units.si()).unwrap();
+	final doc = HxonDocument.open<SessionRoot>(SESSION_SOURCE, schema, Units.si()).unwrap();
 	// In SI context, 100mm = 0.1m, Plate width = 0.2m
 	Expect.that(Math.abs(doc.value.group[0].item[0].width.amount - 0.2) < 1e-9);
 	final edited = doc.editField("a1", "value", Units.lengthM(0.25)).unwrap();
@@ -287,7 +288,7 @@ function openFixture(?hooks:HxdSessionHooks<SessionRoot>):HxdSession<SessionRoot
 	Expect.that(Math.abs(edited.value.group[0].item[0].width.amount - 0.5) < 1e-9);
 
 	// Formula display uses canonical SI unit `m` when no preferred literal suffix exists
-	final siSession = new HxdSession(edited);
+	final siSession = new HxonSession(edited);
 	final row = siSession.inspectorRow("c1", "width");
 	Expect.that(row != null);
 	if (row != null) Expect.equal(row.displayValue, "0.5m");

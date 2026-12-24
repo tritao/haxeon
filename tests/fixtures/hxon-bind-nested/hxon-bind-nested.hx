@@ -1,11 +1,11 @@
 import std.expression.Context;
 import std.schema.BlockHeader;
-import std.schema.Hxd;
+import std.schema.Hxon;
 import std.schema.Quantity;
 import std.schema.Schema;
 
 // A building as an editor's document binds it: twenty-two kinds of block sharing the records inside them. What binding it needs of the
-// types is made by a function for each record (`HxdBindFunctionSizeMain` holds their sizes), and binds the same on every target. The
+// types is made by a function for each record (`TypeInfoTableMain` holds their sizes), and binds the same on every target. The
 // exit code is the first check that failed, so that it runs where a program cannot print.
 
 abstract Metres(Float) {
@@ -373,7 +373,7 @@ function main():Int {
 		case Ok(parsed): parsed;
 		case Err(_): return 1;
 	}
-	final bound = switch Hxd.bind<BuildingInput>(SOURCE, schema, context, block -> block.kind + "_" + block.start) {
+	final bound = switch Hxon.bind<BuildingInput>(SOURCE, schema, context, block -> block.kind + "_" + block.start) {
 		case Ok(binding): binding;
 		case Err(_): return 2;
 	}

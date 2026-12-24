@@ -457,13 +457,13 @@ class LintManifest {
  * A Tier-1 build-graph source generator entry declared as `[[generate]]` in `haxeon.toml`:
  *
  *   [[generate]]
- *   kind = "hxd-schema"
- *   input = "schemas/parametric.schema.hxd"
+ *   kind = "hxon-schema"
+ *   input = "schemas/parametric.schema.hxon"
  *   package = "cadkit.parametric"
- *   name = "ParametricHxdGenerated"
+ *   name = "ParametricHxonGenerated"
  */
 class GenerateManifest {
-	public static final KINDS = ["hxd-schema"];
+	public static final KINDS = ["hxon-schema"];
 
 	public final kind:String;
 	public final input:String;

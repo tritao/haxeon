@@ -1,6 +1,6 @@
-# HXD · Haxeon Document Language
+# HXON · Haxeon Document Language
 
-HXD uses one declarative syntax for independent domain languages. Documents use `.hxd` and schemas use `.schema.hxd`. These experimental packages are unpublished. The public namespaces work through local dependencies ahead of any standard library promotion.
+HXON uses one declarative syntax for independent domain languages. Documents use `.hxon` and schemas use `.schema.hxon`. These experimental packages are unpublished. The public namespaces work through local dependencies ahead of any standard library promotion.
 
 | API | Provides | Local package |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ HXD uses one declarative syntax for independent domain languages. Documents use 
 | [`std.expression`](../expression/README.md) | Syntax values, references, evaluation and host capabilities | `haxeon-expression` |
 | [`std.schema`](../schema/README.md) | Typed block bindings, record codecs, contracts, defaults and validation | `haxeon-schema` |
 
-See the [design and grammar](DESIGN.md), [house](examples/house.hxd), [runtime schema](examples/house.schema.hxd) and [host application](examples/src/Main.hx).
+See the [design and grammar](DESIGN.md), [house](examples/house.hxon), [runtime schema](examples/house.schema.hxon) and [host application](examples/src/Main.hx).
 
 ## Try the house
 

@@ -10,8 +10,8 @@ import std.expression.Expression;
 import std.expression.Units;
 import std.expression.Value;
 
-/** Hierarchical scene-tree projection of an HXD block. */
-typedef HxdSceneNode = {
+/** Hierarchical scene-tree projection of an HXON block. */
+typedef HxonSceneNode = {
 	final id:String;
 	final kind:String;
 	final label:String;
@@ -23,7 +23,7 @@ typedef HxdSceneNode = {
 }
 
 /** Resolved driving field target for "jump to driving field" navigation in an inspector. */
-typedef HxdFieldTarget = {
+typedef HxonFieldTarget = {
 	final key:String;
 	final blockId:String;
 	final blockKind:String;
@@ -32,8 +32,8 @@ typedef HxdFieldTarget = {
 	final fieldName:String;
 }
 
-/** Inspector projection for one authored, defaulted, or unset optional field on an HXD block. */
-typedef HxdInspectorRow = {
+/** Inspector projection for one authored, defaulted, or unset optional field on an HXON block. */
+typedef HxonInspectorRow = {
 	final blockId:String;
 	final fieldName:String;
 	final schemaType:String;
@@ -45,23 +45,23 @@ typedef HxdInspectorRow = {
 	final isFormula:Bool;
 	final isSet:Bool;
 	final isEditableLiteral:Bool;
-	final drivingTargets:Array<HxdFieldTarget>;
+	final drivingTargets:Array<HxonFieldTarget>;
 }
 
 /**
- * Optional domain lifecycle and custom-projection hooks for `HxdSession<T>`.
+ * Optional domain lifecycle and custom-projection hooks for `HxonSession<T>`.
  *
  * Domain engines (such as incremental CAD/BIM evaluators) can supply `onEditField`
  * to plug in `editProjected` fast paths, `onValidate` to reject semantically invalid
  * snapshots before they are published, `onChange` to sync live views, and `onDispose`
  * to release native resources.
  */
-typedef HxdSessionHooks<T> = {
-	final ?onEditField:(current:HxdDocument<T>, blockId:String, fieldName:String,
-		value:Value) -> Result<HxdDocument<T>, String>;
-	final ?onValidate:(previous:HxdDocument<T>, candidate:HxdDocument<T>, isPreview:Bool) -> Result<Void, String>;
-	final ?onChange:(previous:HxdDocument<T>, next:HxdDocument<T>, isPreview:Bool) -> Void;
-	final ?onDispose:(current:HxdDocument<T>) -> Void;
+typedef HxonSessionHooks<T> = {
+	final ?onEditField:(current:HxonDocument<T>, blockId:String, fieldName:String,
+		value:Value) -> Result<HxonDocument<T>, String>;
+	final ?onValidate:(previous:HxonDocument<T>, candidate:HxonDocument<T>, isPreview:Bool) -> Result<Void, String>;
+	final ?onChange:(previous:HxonDocument<T>, next:HxonDocument<T>, isPreview:Bool) -> Void;
+	final ?onDispose:(current:HxonDocument<T>) -> Void;
 }
 
 private typedef LiteralEditMeta = {
@@ -72,7 +72,7 @@ private typedef LiteralEditMeta = {
 }
 
 private typedef HistorySnapshot<T> = {
-	final document:HxdDocument<T>;
+	final document:HxonDocument<T>;
 	final description:String;
 	final literalEdit:Null<LiteralEditMeta>;
 }
@@ -80,14 +80,14 @@ private typedef HistorySnapshot<T> = {
 private typedef ActiveDrag<T> = {
 	final blockId:String;
 	final fieldName:String;
-	final preDragDoc:HxdDocument<T>;
+	final preDragDoc:HxonDocument<T>;
 	final preDragValue:Value;
 	var hasPreviewUpdate:Bool;
 	var lastPreviewValue:Null<Value>;
 }
 
 /**
- * Generic, strongly-typed interactive editing session for any schema-bound HXD document.
+ * Generic, strongly-typed interactive editing session for any schema-bound HXON document.
  *
  * Provides:
  * - Pre-order scene-tree projection (`sceneTree`, `sceneNode`)
@@ -97,7 +97,7 @@ private typedef ActiveDrag<T> = {
  *   `removeField`, `renameBlock`, `moveBlock`, `insertBlock`, guarded `deleteBlock`)
  * - Bounded immutable undo/redo snapshot history and dirty tracking
  */
-class HxdSession<T> {
+class HxonSession<T> {
 	public static inline var DEFAULT_MAX_HISTORY:Int = 256;
 
 	public var path(default, null):Null<String>;
@@ -105,15 +105,15 @@ class HxdSession<T> {
 	public var isDisposed(default, null):Bool = false;
 
 	final maxHistory:Int;
-	final hooks:Null<HxdSessionHooks<T>>;
-	var committed:HxdDocument<T>;
-	var preview:Null<HxdDocument<T>> = null;
+	final hooks:Null<HxonSessionHooks<T>>;
+	var committed:HxonDocument<T>;
+	var preview:Null<HxonDocument<T>> = null;
 	var activeDrag:Null<ActiveDrag<T>> = null;
 	var savedSource:String;
 	final undoStack:Array<HistorySnapshot<T>> = [];
 	final redoStack:Array<HistorySnapshot<T>> = [];
 
-	public function new(document:HxdDocument<T>, ?path:String, ?hooks:HxdSessionHooks<T>,
+	public function new(document:HxonDocument<T>, ?path:String, ?hooks:HxonSessionHooks<T>,
 			maxHistory:Int = DEFAULT_MAX_HISTORY) {
 		this.committed = document;
 		this.path = path;
@@ -124,21 +124,21 @@ class HxdSession<T> {
 
 	/** Parse, bind, and open a new interactive session in one step. */
 	@:generic public static function open<R>(source:String, schema:Schema, context:Context,
-			?blockPath:Block->String, ?filePath:String, ?hooks:HxdSessionHooks<R>,
-			maxHistory:Int = 256):Result<HxdSession<R>, String> {
-		final doc = try HxdDocument.open<R>(source, schema, context, blockPath);
-		return Ok(new HxdSession(doc, filePath, hooks, maxHistory));
+			?blockPath:Block->String, ?filePath:String, ?hooks:HxonSessionHooks<R>,
+			maxHistory:Int = 256):Result<HxonSession<R>, String> {
+		final doc = try HxonDocument.open<R>(source, schema, context, blockPath);
+		return Ok(new HxonSession(doc, filePath, hooks, maxHistory));
 	}
 
 	/** Active bound document (live drag preview if dragging, committed snapshot otherwise). */
-	public var document(get, never):HxdDocument<T>;
+	public var document(get, never):HxonDocument<T>;
 
-	function get_document():HxdDocument<T> return activeDocument();
+	function get_document():HxonDocument<T> return activeDocument();
 
 	/** Last committed document snapshot (unchanged during an uncommitted drag preview). */
-	public var committedDocument(get, never):HxdDocument<T>;
+	public var committedDocument(get, never):HxonDocument<T>;
 
-	function get_committedDocument():HxdDocument<T> return committed;
+	function get_committedDocument():HxonDocument<T> return committed;
 
 	/** Active strongly-typed root value. */
 	public var value(get, never):T;
@@ -150,17 +150,17 @@ class HxdSession<T> {
 
 	function get_binding():Binding<T> return activeDocument().binding;
 
-	/** Committed lossless HXD source text (remains unchanged during an uncommitted drag preview). */
+	/** Committed lossless HXON source text (remains unchanged during an uncommitted drag preview). */
 	public var source(get, never):String;
 
 	function get_source():String return committed.source;
 
-	/** Live HXD source text, reflecting an active drag preview if one is in progress. */
+	/** Live HXON source text, reflecting an active drag preview if one is in progress. */
 	public var previewSource(get, never):String;
 
 	function get_previewSource():String return activeDocument().source;
 
-	/** Whether the committed HXD source differs from the last opened or saved snapshot. */
+	/** Whether the committed HXON source differs from the last opened or saved snapshot. */
 	public var dirty(get, never):Bool;
 
 	function get_dirty():Bool return committed.source != savedSource;
@@ -192,17 +192,17 @@ class HxdSession<T> {
 		savedSource = committed.source;
 	}
 
-	/** Hierarchical pre-order scene-tree projection of all blocks in the active HXD document. */
-	public function sceneTree():Array<HxdSceneNode> {
+	/** Hierarchical pre-order scene-tree projection of all blocks in the active HXON document. */
+	public function sceneTree():Array<HxonSceneNode> {
 		if (isDisposed) return [];
 		final doc = activeDocument();
-		final nodes:Array<HxdSceneNode> = [];
+		final nodes:Array<HxonSceneNode> = [];
 		for (root in doc.document.roots) collectSceneNodes(doc, root, null, 0, nodes);
 		return nodes;
 	}
 
 	/** Look up a single scene-tree node by block `#id` or resolved block path. */
-	public function sceneNode(blockId:String):Null<HxdSceneNode> {
+	public function sceneNode(blockId:String):Null<HxonSceneNode> {
 		for (node in sceneTree()) {
 			if (node.id == blockId || node.path == blockId) return node;
 		}
@@ -216,7 +216,7 @@ class HxdSession<T> {
 	 * Formula rows expose `isFormula = true`, `isEditableLiteral = false`, and resolved
 	 * `drivingTargets` via `binding.model.dependencies(key)` + `binding.owner(depKey)`.
 	 */
-	public function inspectorRows(blockId:String):Array<HxdInspectorRow> {
+	public function inspectorRows(blockId:String):Array<HxonInspectorRow> {
 		if (isDisposed) return [];
 		final active = activeDocument();
 		final block = active.findBlock(blockId);
@@ -227,7 +227,7 @@ class HxdSession<T> {
 		final rule = active.schema.rule(block.kind);
 		final sourceBytes = Bytes.ofString(active.source);
 
-		final rows:Array<HxdInspectorRow> = [];
+		final rows:Array<HxonInspectorRow> = [];
 		final seen = new Map<String, Bool>();
 
 		for (field in block.fields) {
@@ -287,7 +287,7 @@ class HxdSession<T> {
 	}
 
 	/** Look up a single inspector row by block `#id` (or path) and field name. */
-	public function inspectorRow(blockId:String, fieldName:String):Null<HxdInspectorRow> {
+	public function inspectorRow(blockId:String, fieldName:String):Null<HxonInspectorRow> {
 		for (row in inspectorRows(blockId)) {
 			if (row.fieldName == fieldName) return row;
 		}
@@ -295,7 +295,7 @@ class HxdSession<T> {
 	}
 
 	/** Resolve direct driving field targets for a specific block field ("jump to driving field"). */
-	public function drivingTargets(blockId:String, fieldName:String):Array<HxdFieldTarget> {
+	public function drivingTargets(blockId:String, fieldName:String):Array<HxonFieldTarget> {
 		final row = inspectorRow(blockId, fieldName);
 		return row == null ? [] : row.drivingTargets;
 	}
@@ -307,7 +307,7 @@ class HxdSession<T> {
 	 * Does not modify committed `source` or push onto undo history until `commitDrag()`.
 	 */
 	public function beginDrag(blockId:String, fieldName:String):Result<Void, String> {
-		if (isDisposed) return Err("HXD session has been disposed");
+		if (isDisposed) return Err("HXON session has been disposed");
 		if (activeDrag != null) return Err("An interactive drag is already in progress");
 		final block = committed.findBlock(blockId);
 		if (block == null) return Err('Unknown block ID #$blockId');
@@ -334,7 +334,7 @@ class HxdSession<T> {
 
 	/** Advance the active drag preview to `value` without polluting committed `source` or undo history. */
 	public function updateDrag(value:Value):Result<Void, String> {
-		if (isDisposed) return Err("HXD session has been disposed");
+		if (isDisposed) return Err("HXON session has been disposed");
 		final drag = activeDrag;
 		if (drag == null) return Err("No active drag in progress");
 		final current = activeDocument();
@@ -354,7 +354,7 @@ class HxdSession<T> {
 	 * If no preview value changed relative to the pre-drag source, ends the drag without pushing undo.
 	 */
 	public function commitDrag():Result<Void, String> {
-		if (isDisposed) return Err("HXD session has been disposed");
+		if (isDisposed) return Err("HXON session has been disposed");
 		final drag = activeDrag;
 		if (drag == null) return Err("No active drag in progress");
 		final next = preview;
@@ -394,7 +394,7 @@ class HxdSession<T> {
 
 	/** Cancel the active drag preview and restore the exact pre-drag source and bound state. */
 	public function cancelDrag():Result<Void, String> {
-		if (isDisposed) return Err("HXD session has been disposed");
+		if (isDisposed) return Err("HXON session has been disposed");
 		final drag = activeDrag;
 		if (drag == null) return Err("No active drag in progress");
 		final currentPreview = preview;
@@ -521,7 +521,7 @@ class HxdSession<T> {
 		return commitChange(previous, next, 'Delete #$blockId');
 	}
 
-	/** Undo the most recent committed edit, restoring exact HXD source and typed binding. */
+	/** Undo the most recent committed edit, restoring exact HXON source and typed binding. */
 	public function undo():Result<Bool, String> {
 		final guard = ensureEditable();
 		if (guard != null) return Err(guard);
@@ -545,7 +545,7 @@ class HxdSession<T> {
 		return Ok(true);
 	}
 
-	/** Redo the most recently undone edit, restoring exact HXD source and typed binding. */
+	/** Redo the most recently undone edit, restoring exact HXON source and typed binding. */
 	public function redo():Result<Bool, String> {
 		final guard = ensureEditable();
 		if (guard != null) return Err(guard);
@@ -581,29 +581,29 @@ class HxdSession<T> {
 		redoStack.truncate(0);
 	}
 
-	function activeDocument():HxdDocument<T> return preview ?? committed;
+	function activeDocument():HxonDocument<T> return preview ?? committed;
 
 	function ensureEditable():Null<String> {
-		if (isDisposed) return "HXD session has been disposed";
+		if (isDisposed) return "HXON session has been disposed";
 		if (activeDrag != null) return "Cannot modify document while a drag is in progress; commit or cancel first";
 		return null;
 	}
 
-	function applyFieldEdit(current:HxdDocument<T>, blockId:String, fieldName:String,
-			value:Value):Result<HxdDocument<T>, String> {
+	function applyFieldEdit(current:HxonDocument<T>, blockId:String, fieldName:String,
+			value:Value):Result<HxonDocument<T>, String> {
 		final editHook = hooks?.onEditField;
 		if (editHook != null) return editHook(current, blockId, fieldName, value);
 		return current.editField(blockId, fieldName, value);
 	}
 
-	function validateTransition(previous:HxdDocument<T>, candidate:HxdDocument<T>,
+	function validateTransition(previous:HxonDocument<T>, candidate:HxonDocument<T>,
 			isPreview:Bool):Result<Void, String> {
 		final validateHook = hooks?.onValidate;
 		if (validateHook != null) return validateHook(previous, candidate, isPreview);
 		return Ok();
 	}
 
-	function notifyChange(previous:HxdDocument<T>, next:HxdDocument<T>, isPreview:Bool):Void {
+	function notifyChange(previous:HxonDocument<T>, next:HxonDocument<T>, isPreview:Bool):Void {
 		final changeHook = hooks?.onChange;
 		if (changeHook != null) changeHook(previous, next, isPreview);
 	}
@@ -614,7 +614,7 @@ class HxdSession<T> {
 		redoStack.truncate(0);
 	}
 
-	function commitChange(previous:HxdDocument<T>, next:HxdDocument<T>, description:String):Result<Void, String> {
+	function commitChange(previous:HxonDocument<T>, next:HxonDocument<T>, description:String):Result<Void, String> {
 		if (next.source == previous.source) {
 			committed = next;
 			return Ok();
@@ -631,7 +631,7 @@ class HxdSession<T> {
 		return Ok();
 	}
 
-	function restoreSnapshot(entry:HistorySnapshot<T>, isUndo:Bool):Result<HxdDocument<T>, String> {
+	function restoreSnapshot(entry:HistorySnapshot<T>, isUndo:Bool):Result<HxonDocument<T>, String> {
 		final editHook = hooks?.onEditField;
 		final meta = entry.literalEdit;
 		var candidate = entry.document;
@@ -647,8 +647,8 @@ class HxdSession<T> {
 		return Ok(candidate);
 	}
 
-	static function collectSceneNodes<R>(doc:HxdDocument<R>, block:Block, parentId:Null<String>, depth:Int,
-			out:Array<HxdSceneNode>):Void {
+	static function collectSceneNodes<R>(doc:HxonDocument<R>, block:Block, parentId:Null<String>, depth:Int,
+			out:Array<HxonSceneNode>):Void {
 		final id = blockIdOf(doc, block);
 		final childIds = [for (child in block.children) blockIdOf(doc, child)];
 		out.push({
@@ -664,8 +664,8 @@ class HxdSession<T> {
 		for (child in block.children) collectSceneNodes(doc, child, id, depth + 1, out);
 	}
 
-	static function resolveDrivingTargets<R>(doc:HxdDocument<R>, model:Evaluator, key:String):Array<HxdFieldTarget> {
-		final targets:Array<HxdFieldTarget> = [];
+	static function resolveDrivingTargets<R>(doc:HxonDocument<R>, model:Evaluator, key:String):Array<HxonFieldTarget> {
+		final targets:Array<HxonFieldTarget> = [];
 		final seen = new Map<String, Bool>();
 		for (depKey in model.dependencies(key)) {
 			if (seen.exists(depKey)) continue;
@@ -760,7 +760,7 @@ class HxdSession<T> {
 		return '$normalized';
 	}
 
-	static function blockIdOf<R>(doc:HxdDocument<R>, block:Block):String return block.id ?? doc.blockPath(block);
+	static function blockIdOf<R>(doc:HxonDocument<R>, block:Block):String return block.id ?? doc.blockPath(block);
 
 	static function labelOf(block:Block):String {
 		return block.labels.length > 0 ? block.labels[0] : (block.id ?? block.kind);

@@ -1,12 +1,12 @@
-# HXD design and grammar · experimental draft 1
+# HXON design and grammar · experimental draft 1
 
 The Haxeon Document Language provides one syntax and one schema infrastructure for independent domain languages. Applications keep their own rules for geometry, identity binding, units, asset resolution and permitted functions. The design draws on HCL and Beartooth's source-preserving document transactions. It supports a shared subset of Beartooth syntax. Files are UTF-8.
 
 ## Package boundaries
 
-* `std.expression` has no document dependency. Construct an expression tree programmatically or use HXD. Evaluation receives named expressions and explicit host capabilities.
+* `std.expression` has no document dependency. Construct an expression tree programmatically or use HXON. Evaluation receives named expressions and explicit host capabilities.
 * `std.document` depends on expression syntax. It keeps original text, block start offsets, explicit IDs, expression trees and half-open byte ranges for field values. It can parse and edit without a schema or evaluator.
-* `std.schema` uses both packages. Each contract has one authority, either HXD text or a Haxeon type. Both paths produce a Schema. The trusted [bootstrap](../schema/src/hxd.schema.hxd) declares the schema vocabulary in HXD itself. Consumers may load schema text at runtime.
+* `std.schema` uses both packages. Each contract has one authority, either HXON text or a Haxeon type. Both paths produce a Schema. The trusted [bootstrap](../schema/src/hxon.schema.hxon) declares the schema vocabulary in HXON itself. Consumers may load schema text at runtime.
 * Applications decide when to publish a candidate and how to map a stable header ID to a persistent object. A label can change independently of identity. An absent ID means the host must establish identity before persisting a binding.
 
 ## Implemented grammar
@@ -46,7 +46,7 @@ Exercise real Beartooth assets and Materia BIM documents through their consumers
 
 ## Version and compatibility
 
-This draft is HXD 0.1. Consumers select this experimental revision through their package dependency. There is no mandatory in-band version directive. Domain schemas version their own data independently. A change that alters the parse or evaluation of a valid document requires a new draft and migration notes with before and after examples. Preserve the existing fixtures as compatibility tests. Before a stable release, evaluate grammar changes against Beartooth and Materia consumers.
+This draft is HXON 0.1. Consumers select this experimental revision through their package dependency. There is no mandatory in-band version directive. Domain schemas version their own data independently. A change that alters the parse or evaluation of a valid document requires a new draft and migration notes with before and after examples. Preserve the existing fixtures as compatibility tests. Before a stable release, evaluate grammar changes against Beartooth and Materia consumers.
 
 ## Regression baseline
 

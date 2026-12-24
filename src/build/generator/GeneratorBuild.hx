@@ -47,8 +47,8 @@ class GeneratorBuild {
 			throw new UsageError('Generator input file not found: $inputPath');
 
 		var generated = switch kind {
-			case "hxd-schema":
-				HxdSchemaGenerator.generate(File.getContent(inputPath), Path.withoutDirectory(inputPath),
+			case "hxon-schema":
+				HxonSchemaGenerator.generate(File.getContent(inputPath), Path.withoutDirectory(inputPath),
 					packageName, className, prefix, unitTypes);
 			default:
 				throw new UsageError('Unsupported generator kind "$kind"');

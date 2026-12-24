@@ -28,7 +28,7 @@ struct Settings {
 }
 
 @:test function selfDescription():Void {
-	final schema = Schema.parse(Embed.text("../../src/hxd.schema.hxd")).unwrap();
+	final schema = Schema.parse(Embed.text("../../src/hxon.schema.hxon")).unwrap();
 	Expect.equal(schema.root, "schema");
 	for (input in [
 		'schema "A" { block "A" { children = ["B"] } }',
@@ -39,8 +39,8 @@ struct Settings {
 }
 
 @:test function house():Void {
-	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxd")).unwrap();
-	final doc = Document.parse(Embed.text("../../../document/examples/house.hxd")).unwrap();
+	final schema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
+	final doc = Document.parse(Embed.text("../../../document/examples/house.hxon")).unwrap();
 	final ctx = new Context();
 	ctx.units.set("mm", {factor: 1.0, dimension: "length"});
 	final model = schema.validate(doc, ctx,

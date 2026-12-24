@@ -11,7 +11,7 @@ import std.json.Json;
 import std.json.JsonField;
 import std.json.JsonObject;
 import std.json.JsonValue;
-import std.schema.Hxd;
+import std.schema.Hxon;
 
 /** One evaluated snapshot. Source and paths stay available alongside the typed projection. */
 class Binding<T> {
@@ -77,7 +77,7 @@ class Binding<T> {
 	public function rebind(nextDocument:Document, incremental:Bool = true):Result<Binding<T>, String>
 		return build(nextDocument, schema, context, path, decode, incremental ? model : null);
 
-	/** Rebind raw HXD source text using this binding's schema, context, path mapping, and decoder. */
+	/** Rebind raw HXON source text using this binding's schema, context, path mapping, and decoder. */
 	public function rebindSource(nextSource:String, incremental:Bool = true):Result<Binding<T>, String> {
 		final doc = switch Document.parse(nextSource) {
 			case Ok(parsed): parsed;
@@ -168,7 +168,7 @@ class Binding<T> {
 			var json = JsonValue.Null;
 			if (model.hasBinding(prefix + "." + name)) {
 				final value = try model.resolve(prefix + "." + name);
-				json = try Hxd.toJson(value, true);
+				json = try Hxon.toJson(value, true);
 			}
 			fields.push(new JsonField(name, json));
 		}

@@ -1,4 +1,4 @@
-# HXD expressions · std.expression
+# HXON expressions · std.expression
 
 The evaluator accepts named expression trees from any source. Each evaluator represents one snapshot. Call `update` with the complete next set of expressions to reuse valid results from that snapshot.
 

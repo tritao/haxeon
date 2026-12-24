@@ -2,7 +2,7 @@ import std.document.Document;
 import std.test.Expect;
 
 @:test function architecture():Void {
-	final source = Embed.text("../../examples/house.hxd");
+	final source = Embed.text("../../examples/house.hxon");
 	final doc = Document.parse(source).unwrap();
 	Expect.equal(doc.roots[0].children.length, 2);
 	final field = doc.roots[0].children[1].fields[0];

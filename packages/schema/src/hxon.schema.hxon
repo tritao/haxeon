@@ -1,4 +1,4 @@
-// The structural vocabulary used to describe HXD contracts.
+// The structural vocabulary used to describe HXON contracts.
 schema "schema" {
   block "schema" {
     labels = 1

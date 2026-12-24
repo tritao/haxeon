@@ -84,11 +84,11 @@ class WorkspaceGeneratorMain {
 		testWorkspaceUnitCanonicalOrdering();
 		testWorkspaceSharedCMakePrefixPathScope();
 		testGenerateManifestValidation();
-		testHxdSchemaGeneratorCodegen();
+		testHxonSchemaGeneratorCodegen();
 		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
 		testWorkspaceCheckSubcommand();
 		testCheckSkipsMissingNativeInputs();
-		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXD schema codegen, and workspace check");
+		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXON schema codegen, and workspace check");
 	}
 
 	static function testWorkspaceUnitCanonicalOrdering():Void {
@@ -382,46 +382,46 @@ class WorkspaceGeneratorMain {
 
 	static function testGenerateManifestValidation():Void {
 		var valid = PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/part.schema.hxd"\npackage = "cad.parametric"\nname = "PartHxdGenerated"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/bim.schema.hxd"\npackage = "cad.bim"\nname = "BimHxdGenerated"\nprefix = "Hxd"\n');
+			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/part.schema.hxon"\npackage = "cad.parametric"\nname = "PartHxonGenerated"\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/bim.schema.hxon"\npackage = "cad.bim"\nname = "BimHxonGenerated"\nprefix = "Hxon"\n');
 		expect(valid.generators.length == 2, "manifest must parse both [[generate]] entries");
-		expect(valid.generators[0].kind == "hxd-schema"
-			&& valid.generators[0].input == "schemas/part.schema.hxd"
+		expect(valid.generators[0].kind == "hxon-schema"
+			&& valid.generators[0].input == "schemas/part.schema.hxon"
 			&& valid.generators[0].packageName == "cad.parametric"
-			&& valid.generators[0].name == "PartHxdGenerated"
+			&& valid.generators[0].name == "PartHxonGenerated"
 			&& valid.generators[0].prefix == null,
 			"first [[generate]] entry must preserve kind, input, package, name, and null prefix");
-		expect(valid.generators[1].prefix == "Hxd", "optional prefix must be preserved");
+		expect(valid.generators[1].prefix == "Hxon", "optional prefix must be preserved");
 
 		var withUnits = PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/part.schema.hxd"\npackage = "cad.parametric"\nname = "PartHxdGenerated"\nunitTypes = { length = "materia.units.Metres", angle = "materia.units.Radians" }\n');
+			'version = 1\n[package]\nname = "cad"\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/part.schema.hxon"\npackage = "cad.parametric"\nname = "PartHxonGenerated"\nunitTypes = { length = "materia.units.Metres", angle = "materia.units.Radians" }\n');
 		expect(withUnits.generators[0].unitTypes.get("length") == "materia.units.Metres"
 			&& withUnits.generators[0].unitTypes.get("angle") == "materia.units.Radians",
 			"unitTypes table must parse and preserve mapped physical unit types");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nunitTypes = { length = "not_a_type" }\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "cad"\nname = "Gen"\nunitTypes = { length = "not_a_type" }\n'),
 			"invalid unitTypes value must fail validation");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nunitTypes = { "bad-kind" = "units.Metres" }\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "cad"\nname = "Gen"\nunitTypes = { "bad-kind" = "units.Metres" }\n'),
 			"invalid unitTypes key must fail validation");
 
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "unknown"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "unknown"\ninput = "a.hxon"\npackage = "cad"\nname = "Gen"\n'),
 			"unsupported generator kind must fail validation");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "BadPkg"\nname = "Gen"\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "BadPkg"\nname = "Gen"\n'),
 			"invalid package path in [[generate]] must fail validation");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "lowercase"\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "cad"\nname = "lowercase"\n'),
 			"lowercase class name in [[generate]] must fail validation");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\nextra = true\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "cad"\nname = "Gen"\nextra = true\n'),
 			"unknown setting in [[generate]] must fail validation");
 		expectThrows(() -> PackageManifest.parse("haxeon.toml",
-			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxd-schema"\ninput = "a.hxd"\npackage = "cad"\nname = "Gen"\n[[generate]]\nkind = "hxd-schema"\ninput = "b.hxd"\npackage = "cad.sub"\nname = "Gen"\n'),
+			'version = 1\n[package]\nname = "cad"\n[[generate]]\nkind = "hxon-schema"\ninput = "a.hxon"\npackage = "cad"\nname = "Gen"\n[[generate]]\nkind = "hxon-schema"\ninput = "b.hxon"\npackage = "cad.sub"\nname = "Gen"\n'),
 			"duplicate generator name within one package must fail validation");
 	}
 
-	static function testHxdSchemaGeneratorCodegen():Void {
+	static function testHxonSchemaGeneratorCodegen():Void {
 		var schema =
 			'
 // Sample schema with quantities, optionals, defaults, lists, Any, and recursive children
@@ -450,12 +450,12 @@ schema "rig" {
   }
 }
 ';
-		var code = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
-			"RigHxdGenerated");
-		expect(code.indexOf("package demo.hxd;") >= 0, "generated code must declare target package");
+		var code = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
+			"RigHxonGenerated");
+		expect(code.indexOf("package demo.hxon;") >= 0, "generated code must declare target package");
 		expect(code.indexOf("import std.json.JsonValue;") >= 0, "Any field must import std.json.JsonValue");
 		expect(code.indexOf("import std.schema.Quantity;") >= 0, "quantity field must import std.schema.Quantity");
-		expect(code.indexOf("struct HxdRigJointAxis {") >= 0, "snake_case child kind must map to PascalCase struct");
+		expect(code.indexOf("struct HxonRigJointAxis {") >= 0, "snake_case child kind must map to PascalCase struct");
 		expect(code.indexOf("public final value:Null<JsonValue>;") >= 0,
 			"optional Any field must map to Null<JsonValue>");
 		expect(code.indexOf("public final version:Int;") >= 0, "defaulted field must be non-null");
@@ -466,28 +466,28 @@ schema "rig" {
 		expect(code.indexOf("public final offset:Quantity;") >= 0, "defaulted quantity must be non-null Quantity");
 		expect(code.indexOf("public final limit:Null<Quantity>;") >= 0,
 			"optional quantity must be Null<Quantity>");
-		expect(code.indexOf("public final group:Array<HxdRigGroup>;") >= 0,
+		expect(code.indexOf("public final group:Array<HxonRigGroup>;") >= 0,
 			"recursive child block must bind cleanly");
-		expect(code.indexOf("struct HxdRig {") >= 0, "root block must map to Hxd<Root>");
-		expect(code.indexOf("class RigHxdGenerated {") >= 0, "generated entrypoint class must match requested name");
+		expect(code.indexOf("struct HxonRig {") >= 0, "root block must map to Hxon<Root>");
+		expect(code.indexOf("class RigHxonGenerated {") >= 0, "generated entrypoint class must match requested name");
 		expect(code.indexOf("public static function bind(") >= 0 && code.indexOf("public static function open(") >= 0,
 			"generated class must expose bind() and open() entrypoints");
 
 		// Custom prefix mode
-		var prefixed = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
-			"RigHxdGenerated", "Hxd");
-		expect(prefixed.indexOf("struct HxdJointAxis {") >= 0 && prefixed.indexOf("struct HxdRig {") >= 0,
+		var prefixed = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
+			"RigHxonGenerated", "Hxon");
+		expect(prefixed.indexOf("struct HxonJointAxis {") >= 0 && prefixed.indexOf("struct HxonRig {") >= 0,
 			"custom prefix must apply directly to every block kind");
 
 		// Typed physical unit mapping mode
-		var unitCode = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
-			"RigHxdGenerated", null, [
+		var unitCode = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
+			"RigHxonGenerated", null, [
 				"length" => "materia.units.Metres",
-				"angle" => "demo.hxd.Radians"
+				"angle" => "demo.hxon.Radians"
 			]);
 		expect(unitCode.indexOf("import materia.units.Metres;") >= 0,
 			"cross-package unitTypes entry must emit an import");
-		expect(unitCode.indexOf("import demo.hxd.Radians;") < 0,
+		expect(unitCode.indexOf("import demo.hxon.Radians;") < 0,
 			"same-package unitTypes entry must not emit a redundant self-import");
 		expect(unitCode.indexOf("import std.schema.Quantity;") < 0,
 			"Quantity must not be imported when every quantity kind is mapped via unitTypes");
@@ -495,28 +495,28 @@ schema "rig" {
 			"mapped defaulted quantity must emit its typed scalar abstract");
 		expect(unitCode.indexOf("public final limit:Null<Radians>;") >= 0,
 			"mapped optional quantity must emit Null<UnitType>");
-		var partialUnitCode = build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
-			"RigHxdGenerated", null, ["length" => "materia.units.Metres"]);
+		var partialUnitCode = build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
+			"RigHxonGenerated", null, ["length" => "materia.units.Metres"]);
 		expect(partialUnitCode.indexOf("import std.schema.Quantity;") >= 0
 			&& partialUnitCode.indexOf("public final offset:Metres;") >= 0
 			&& partialUnitCode.indexOf("public final limit:Null<Quantity>;") >= 0,
 			"unmapped quantity kinds must fall back to Quantity alongside mapped types");
-		expectThrows(() -> build.generator.HxdSchemaGenerator.generate(schema, "rig.schema.hxd", "demo.hxd",
-			"RigHxdGenerated", null, [
+		expectThrows(() -> build.generator.HxonSchemaGenerator.generate(schema, "rig.schema.hxon", "demo.hxon",
+			"RigHxonGenerated", null, [
 				"length" => "a.Units",
 				"angle" => "b.Units"
 			]), "colliding unitTypes short names must be rejected");
 
 		// Validation errors
-		expectThrows(() -> build.generator.HxdSchemaGenerator
+		expectThrows(() -> build.generator.HxonSchemaGenerator
 			.generate('schema "a" { block "a" { field "header" { type = "String" } } }',
-			"bad.schema.hxd", "demo", "BadGen"), "reserved header field must be rejected");
-		expectThrows(() -> build.generator.HxdSchemaGenerator
+			"bad.schema.hxon", "demo", "BadGen"), "reserved header field must be rejected");
+		expectThrows(() -> build.generator.HxonSchemaGenerator
 			.generate('schema "a" { block "a" { children = ["missing"] } }',
-			"bad.schema.hxd", "demo", "BadGen"), "unknown child block must be rejected");
-		expectThrows(() -> build.generator.HxdSchemaGenerator
+			"bad.schema.hxon", "demo", "BadGen"), "unknown child block must be rejected");
+		expectThrows(() -> build.generator.HxonSchemaGenerator
 			.generate('schema "a" { block "a" { field "x" { type = "Int" required = true default = 1 } } }',
-			"bad.schema.hxd", "demo", "BadGen"), "required field with default must be rejected");
+			"bad.schema.hxon", "demo", "BadGen"), "required field with default must be rejected");
 	}
 
 	static function testGeneratorBuildGraphIncrementalAndWorkspaceMerge():Void {
@@ -531,14 +531,14 @@ schema "rig" {
 
 		ensureDirectory(Path.join([libDir, "schemas"]));
 		ensureDirectory(Path.join([libDir, "src"]));
-		var schemaPath = Path.join([libDir, "schemas", "widget.schema.hxd"]);
+		var schemaPath = Path.join([libDir, "schemas", "widget.schema.hxon"]);
 		File.saveContent(schemaPath,
 			'schema "widget" {\n  block "widget" {\n    labels = 1\n    children = ["part"]\n    field "title" { type = "String" default = "Box" }\n    field "note" { type = "String" required = false }\n  }\n  block "part" {\n    labels = 1\n    field "width" { type = "quantity:length" }\n    field "meta" { type = "Any" required = false }\n  }\n}\n');
 		File.saveContent(Path.join([libDir, "haxeon.toml"]),
-			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/widget.schema.hxd"\npackage = "schemalib.gen"\nname = "WidgetHxdGenerated"\n');
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "schemalib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/widget.schema.hxon"\npackage = "schemalib.gen"\nname = "WidgetHxonGenerated"\n');
 
 		var mainSource =
-			'import schemalib.gen.WidgetHxdGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxdGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
+			'import schemalib.gen.WidgetHxonGenerated;\nimport std.expression.Units;\nclass Main {\n  public static function main():Void {\n    final src = \'widget "Panel" #a0 { part "Rib" #a1 { width = 25mm } }\';\n    final session = WidgetHxonGenerated.openSession(src, Units.metricMm()).unwrap();\n    if (session.value.title != "Box" || session.value.part[0].width.amount != 25.0) throw "bad bind";\n    session.editField("a1", "width", Units.lengthMm(40)).unwrap();\n    if (session.value.part[0].width.amount != 40.0) throw "bad edit";\n  }\n}\n';
 		for (appInfo in [{dir: app1Dir, name: "app1"}, {dir: app2Dir, name: "app2"}]) {
 			ensureDirectory(Path.join([appInfo.dir, "src"]));
 			File.saveContent(Path.join([appInfo.dir, "src", "Main.hx"]), mainSource);
@@ -579,20 +579,20 @@ schema "rig" {
 		for (out in genActions[0].outputs)
 			if (StringTools.endsWith(out, ".hx"))
 				emittedHx = out;
-		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).indexOf("struct HxdWidgetPart {") >= 0,
-			"generator must emit typed HxdWidgetPart struct");
+		expect(FileSystem.exists(emittedHx) && File.getContent(emittedHx).indexOf("struct HxonWidgetPart {") >= 0,
+			"generator must emit typed HxonWidgetPart struct");
 
 		var secondRun = executor.execute(genOnlyPlan);
 		expect(secondRun.exitCode == 0 && secondRun.actions[0].skipped,
 			"unchanged generator input must skip via fingerprint cache");
 
-		// Modify .schema.hxd -> fingerprint invalidates and regenerates with new field.
+		// Modify .schema.hxon -> fingerprint invalidates and regenerates with new field.
 		File.saveContent(schemaPath,
 			File.getContent(schemaPath).split('field "note"')
 			.join('field "revision" { type = "Int" default = 1 }\n    field "note"'));
 		var thirdRun = executor.execute(genOnlyPlan);
 		expect(thirdRun.exitCode == 0 && thirdRun.actions[0].succeeded() && !thirdRun.actions[0].skipped,
-			"edited .schema.hxd must invalidate cache and re-run generator");
+			"edited .schema.hxon must invalidate cache and re-run generator");
 		expect(File.getContent(emittedHx).indexOf("public final revision:Int;") >= 0,
 			"regenerated .hx must include newly added schema field");
 
@@ -605,7 +605,7 @@ schema "rig" {
 		var hl = Path.join([build.HashLinkPath.directory(sdk()), "hl"]);
 		var runStatus = ProcessRunner.run(hl, [appOutput], app1Dir, CompilerClient.runtimeLibraryEnvironment(sdk()));
 		expect(runStatus == 0,
-			'Compiled module using generated WidgetHxdGenerated must run cleanly (exit=$runStatus)');
+			'Compiled module using generated WidgetHxonGenerated must run cleanly (exit=$runStatus)');
 		FileTree.remove(root);
 	}
 
@@ -622,13 +622,13 @@ schema "rig" {
 			badDir = Path.join([root, "app_bad"]),
 			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]);
 
-		// Shared library with [[generate]] hxd-schema.
+		// Shared library with [[generate]] hxon-schema.
 		ensureDirectory(Path.join([genLibDir, "schemas"]));
 		ensureDirectory(Path.join([genLibDir, "src"]));
-		File.saveContent(Path.join([genLibDir, "schemas", "item.schema.hxd"]),
+		File.saveContent(Path.join([genLibDir, "schemas", "item.schema.hxon"]),
 			'schema "item" {\n  block "item" {\n    labels = 1\n    field "count" { type = "Int" default = 1 }\n  }\n}\n');
 		File.saveContent(Path.join([genLibDir, "haxeon.toml"]),
-			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxd-schema"\ninput = "schemas/item.schema.hxd"\npackage = "genlib.gen"\nname = "ItemHxdGenerated"\n');
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\npublish = false\n\n[package]\nname = "genlib"\n\n[dependencies]\nhaxeon-expression = { path = ${Json.stringify(exprPkg)} }\nhaxeon-document = { path = ${Json.stringify(docPkg)} }\nhaxeon-schema = { path = ${Json.stringify(schemaPkg)} }\n\n[[generate]]\nkind = "hxon-schema"\ninput = "schemas/item.schema.hxon"\npackage = "genlib.gen"\nname = "ItemHxonGenerated"\n');
 
 		// Native CMake package whose CMakeLists.txt fails if ever configured (workspace check must skip it).
 		ensureDirectory(Path.join([nativeLibDir, "src", "nativelib"]));
@@ -641,7 +641,7 @@ schema "rig" {
 			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n[package]\nname = "nativelib"\n\n[native.cmake]\nsource = "native"\ntarget = "nativelib_lib"\nlibrary = "nativelib_lib"\n');
 
 		var okSource =
-			'import genlib.gen.ItemHxdGenerated;\nimport nativelib.NativeHelper;\nimport std.expression.Units;\nclass Main {\n\tpublic static function main():Void {\n\t\tfinal s = ItemHxdGenerated.openSession(\'item "A" #i0 {}\', Units.metricMm()).unwrap();\n\t\tif (s.value.count + NativeHelper.answer() != 8) throw "bad";\n\t}\n}\n';
+			'import genlib.gen.ItemHxonGenerated;\nimport nativelib.NativeHelper;\nimport std.expression.Units;\nclass Main {\n\tpublic static function main():Void {\n\t\tfinal s = ItemHxonGenerated.openSession(\'item "A" #i0 {}\', Units.metricMm()).unwrap();\n\t\tif (s.value.count + NativeHelper.answer() != 8) throw "bad";\n\t}\n}\n';
 		for (info in [
 			{dir: okDir, name: "app_ok", source: okSource},
 			{dir: taggedDir, name: "app_tagged",
@@ -827,7 +827,7 @@ schema "rig" {
 		ensureDirectory(Path.join([badGenDir, "src"]));
 		File.saveContent(Path.join([badGenDir, "haxeon.toml"]),
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "bad_gen"\n\n'
-			+ '[[generate]]\nkind = "hxd-schema"\ninput = "schemas/missing.schema.hxd"\npackage = "bad"\nname = "Missing"\n');
+			+ '[[generate]]\nkind = "hxon-schema"\ninput = "schemas/missing.schema.hxon"\npackage = "bad"\nname = "Missing"\n');
 		expectThrows(() -> resolver.resolve(Path.join([badGenDir, "haxeon.toml"]), null, false, null, null, false,
 			false), "generator input");
 

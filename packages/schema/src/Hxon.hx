@@ -18,7 +18,7 @@ internal enum BindShape {
 	ListOf(element:BindShape);
 }
 
-/** Serialize a plain record as a single HXD block. Use one authoritative schema per call. */
+/** Serialize a plain record as a single HXON block. Use one authoritative schema per call. */
 @:generic function encode<T>(value:T, ?schema:Schema):Result<String, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
 	final json = try {
@@ -29,14 +29,14 @@ internal enum BindShape {
 	return render(contract, json);
 }
 
-/** Resolve one HXD block into a typed record, including schema defaults and expressions. */
+/** Resolve one HXON block into a typed record, including schema defaults and expressions. */
 @:generic function decode<T>(source:String, ?schema:Schema, ?context:Context):Result<T, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
 	final tree = try payload(contract, source, context ?? new Context());
 	return decodeTree<T>(tree, contract.root);
 }
 
-/** Bind a complete HXD hierarchy to a typed snapshot, retaining its source and reference graph. */
+/** Bind a complete HXON hierarchy to a typed snapshot, retaining its source and reference graph. */
 @:generic function bind<T>(source:String, schema:Schema, context:Context,
 		path:Block->String):Result<Binding<T>, String> {
 	final doc = switch Document.parse(source) {
@@ -110,7 +110,7 @@ internal enum BindShape {
 }
 
 /**
- * Adapts a projected HXD JSON tree to the target struct's shape: when a field expects a `Float`-backed scalar
+ * Adapts a projected HXON JSON tree to the target struct's shape: when a field expects a `Float`-backed scalar
  * abstract (including inside `Null<T>` or `Array<T>`), unwraps a projected quantity object
  * `{"amount": n, "dimension": d}` to its scaled scalar `n`. `Quantity` fields and untyped `Float` fields are left
  * untouched.
@@ -294,7 +294,7 @@ internal function literal(value:JsonValue):Result<String, String> {
 			for (item in items) entries.push(try literal(item));
 			Ok("[" + entries.join(", ") + "]");
 		case Integer(n) if (n > 9007199254740991 || n < -9007199254740991):
-			Err("Integer exceeds exact HXD evaluation range");
+			Err("Integer exceeds exact HXON evaluation range");
 		default: Ok(Json.print(value));
 	}
 }
