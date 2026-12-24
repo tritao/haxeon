@@ -372,6 +372,15 @@ class WorkspaceGeneratorMain {
 		expect(!formatterConfig.useTabs && formatterConfig.indentWidth == 2 && formatterConfig.lineWidth == 100,
 			"ProjectFormat must prefer *.workspace.toml over *.workspace.json in the same directory");
 
+		// ProjectFormat stops at a repository root (.git file or dir), so a git submodule does not inherit its parent's style.
+		var submoduleDir = Path.join([root, "submodule", "src"]);
+		FileSystem.createDirectory(Path.join([root, "submodule"]));
+		FileSystem.createDirectory(submoduleDir);
+		File.saveContent(Path.join([root, "submodule", ".git"]), "gitdir: ../.git/modules/submodule\n");
+		var subConfig = new compiler.formatter.ProjectFormat().forFile(Path.join([submoduleDir, "Sub.hx"]));
+		expect(subConfig.useTabs && subConfig.indentWidth == 4 && subConfig.lineWidth == 120,
+			"ProjectFormat must stop at a .git boundary instead of inheriting an enclosing superproject's format");
+
 		// migrateToToml works without requiring member project files to exist on disk.
 		var offlineJson = '{"version":1,"projects":[{"path":"missing/haxeon.toml","name":"missing"}]}';
 		var offlineToml = build.WorkspaceManifest.migrateToToml("virtual.workspace.json", offlineJson);

@@ -20,11 +20,13 @@ import sys.io.File;
  *
  * (`"format": {"indent": "tabs", "indentWidth": 4, "lineWidth": 120}` in a legacy `.workspace.json` file.)
  *
- * The lookup walks up from the file's directory. In each directory a manifest (haxeon.toml) with a `format` section
+ * The lookup walks up from the file's directory, stopping at a repository root (a directory containing `.git`, after
+ * checking that directory itself). In each directory a manifest (haxeon.toml) with a `format` section
  * decides; else a workspace file there (`NAME.workspace.toml`, preferring TOML over legacy `NAME.workspace.json`, as
  * `haxeon workspace --workspace` reads) with one; else the parent
- * directory is asked. So a nested manifest without a `format` section (a package's tests) takes its enclosing project's, and a
- * source in a directory no manifest with a `format` section encloses (a workspace's tools and docs) takes its workspace's. Two
+ * directory is asked. So a nested manifest without a `format` section (a package's tests) takes its enclosing project's,
+ * a source in a directory no manifest with a `format` section encloses (a workspace's tools and docs) takes its
+ * workspace's, and a git submodule does not silently inherit its superproject's formatting. Two
  * workspace files of the same format in one directory that give different settings are an error.
  *
  * Every key is optional. `indentWidth` is the width of one indentation level: the number of spaces, or the columns a tab counts for
@@ -64,6 +66,8 @@ class ProjectFormat {
 			if (config == null)
 				config = workspaceFormat(directory);
 			if (config != null)
+				break;
+			if (FileSystem.exists(Path.join([directory, ".git"])))
 				break;
 			var parent = Path.directory(directory);
 			if (parent == directory || parent == "")
