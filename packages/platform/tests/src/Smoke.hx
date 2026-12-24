@@ -352,6 +352,31 @@ class Smoke {
 	#end
 }
 
+/** `step` stops polling when told to, and what it left is there for the next one. */
+@:test function eventLoopEndsBatchEarly():Void {
+	var runtime = Runtime.start();
+	defer runtime.dispose();
+	while (runtime.events.poll()) {}
+	var ran = 0;
+	var loop = haxeon.platform.app.EventLoop(runtime.events);
+	// Each action posts the next, as a drag keeps bringing input: only the limit would end the batch.
+	var again:Null<Void->Void> = null;
+	again = () -> {
+		ran++;
+		if (ran < 5) runtime.events.post(again ?? () -> {});
+	};
+	runtime.events.post(again ?? () -> {});
+	var hadEvent = false;
+	loop.step(any -> {
+		hadEvent = any;
+		return 0.0;
+	}, () -> ran < 2);
+	Expect.that(hadEvent);
+	Expect.equal(ran, 2);
+	loop.step(_ -> 0.0);
+	Expect.equal(ran, 5);
+}
+
 private class FrameLimitApp implements App {
 	public var presented(default, null) = 0;
 	public var disposed(default, null) = false;

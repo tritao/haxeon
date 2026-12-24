@@ -23,10 +23,10 @@ class EventLoop {
 
 	/**
 	 * Drains a batch, then waits for events as long as `afterPoll` says, given whether there were any: the seconds to wait,
-	 * or 0 or less not to. Whether it waited.
+	 * or 0 or less not to. Whether it waited. `keepPolling` ends the batch early, as for `drain`.
 	 */
-	public function step(afterPoll:Bool->Float):Bool {
-		var waitSeconds = afterPoll(drain());
+	public function step(afterPoll:Bool->Float, ?keepPolling:Void->Bool):Bool {
+		var waitSeconds = afterPoll(drain(keepPolling));
 		if (waitSeconds <= 0.0)
 			return false;
 		events.wait(waitSeconds);

@@ -65,9 +65,9 @@ class Triangle {
 		loop.frameSubscription = surface.onFrame((_, _) -> redraws++);
 		var source = new Handle(surface.nativeHandle().rawValue);
 		var token:Int64 = 17;
-		loop.pending = token;
+		loop.pending.push(token);
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Cancelled)));
-		if (loop.pending != null || loop.stopped || loop.failure != null || loop.firstFramePresented)
+		if (loop.pending.length > 0 || loop.stopped || loop.failure != null || loop.firstFramePresented)
 			throw new Exception("A canceled submission stopped the loop or marked a frame as presented");
 		var deadline = Instant.now().after(5.0);
 		while (redraws == 0 && Instant.now().isBefore(deadline))
@@ -75,9 +75,9 @@ class Triangle {
 		if (redraws == 0)
 			throw new Exception("A canceled submission did not request another on-demand frame");
 		runtime.events.dispatch(PlatformEvent.SurfaceLost(source));
-		loop.pending = token;
+		loop.pending.push(token);
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(SurfaceLost)));
-		if (!loop.surfaceLost || loop.stopped || loop.pending != null)
+		if (!loop.surfaceLost || loop.stopped || loop.pending.length > 0)
 			throw new Exception("Surface loss did not pause the loop and release the pending frame");
 		loop.draw(1, 1);
 		if (loop.lastFrameAt != null)
@@ -85,13 +85,29 @@ class Triangle {
 		runtime.events.dispatch(PlatformEvent.SurfaceReady(source));
 		if (loop.surfaceLost || loop.stopped)
 			throw new Exception("Surface readiness did not resume the loop");
-		loop.pending = token;
+		loop.pending.push(token);
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Ok()));
-		if (loop.pending != null || loop.stopped || !loop.firstFramePresented)
+		if (loop.pending.length > 0 || loop.stopped || !loop.firstFramePresented)
 			throw new Exception("The loop did not accept a successful frame after cancellation");
-		loop.pending = token;
+		// The surface closed this frame and asked for the next one before its completion event was polled.
+		loop.pending.push(token);
+		loop.draw(1, 1);
+		if (loop.lastFrameAt == null || loop.redrawDeferred)
+			throw new Exception("The loop declined a frame because an earlier completion had not been polled");
+		loop.frameRan = false;
+		while (loop.pending.length > 1) loop.pending.pop();
+		var next:Int64 = 18;
+		loop.pending.push(next);
+		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Ok()));
+		if (loop.pending.length != 1 || loop.pending[0] != next || loop.stop())
+			throw new Exception("The loop did not keep waiting for the later of two submitted frames");
+		loop.stopped = false;
+		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, next, Ok()));
+		if (loop.pending.length > 0 || loop.stopped)
+			throw new Exception("The loop did not accept the second completion");
+		loop.pending.push(token);
 		runtime.events.dispatch(PlatformEvent.SurfaceFrameComplete(source, token, Err(Failed(-1, "unknown"))));
-		if (loop.pending != null || !loop.stopped || loop.failure == null)
+		if (loop.pending.length > 0 || !loop.stopped || loop.failure == null)
 			throw new Exception("The loop did not stop on an unexpected rendering error");
 	}
 

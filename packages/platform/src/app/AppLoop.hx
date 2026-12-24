@@ -37,8 +37,18 @@ class AppLoop implements Disposable {
 	/** What the event loop calls after polling (`afterPoll`), waiting or not: made once, so a step allocates no closure. */
 	final afterPollWaiting:Bool->Float;
 	final afterPollNotWaiting:Bool->Float;
+
+	/**
+	 * Ends a batch of events once a frame has run in it. A tick draws one frame, so while input keeps the batch going the
+	 * surface could ask for the next frame in the same tick and be declined.
+	 */
+	final beforeFrame:Void->Bool;
 	var frameSubscription:Null<SurfaceFrameSubscription>;
-	var pending:Null<Int64>;
+	/**
+	 * The submitted frames whose completion has not been polled, oldest first. A surface can close a frame and ask for the
+	 * next one before its completion event is polled, so there can be more than one.
+	 */
+	final pending:Array<Int64> = [];
 	var submittedTiming:Null<SurfaceFrameTiming>;
 	var frameRan = false;
 	#if wasm
@@ -73,6 +83,7 @@ class AppLoop implements Disposable {
 		#end
 		afterPollWaiting = hadEvent -> afterPoll(hadEvent, true);
 		afterPollNotWaiting = hadEvent -> afterPoll(hadEvent, false);
+		beforeFrame = () -> !frameRan;
 		readySubscription = surface.onReady(() -> {
 			var wasLost = surfaceLost;
 			surfaceLost = false;
@@ -84,8 +95,8 @@ class AppLoop implements Disposable {
 		try {
 			lost = surface.onLost(() -> surfaceLost = true);
 			completion = surface.onFrameComplete((token, outcome) -> {
-				if (pending != null && token == pending) {
-					pending = null;
+				if (pending.length > 0 && pending[0] == token) {
+					pending.shift();
 					switch outcome {
 						case Ok(_):
 							presented();
@@ -135,7 +146,7 @@ class AppLoop implements Disposable {
 	/** Requests shutdown and reports whether all submitted work has completed. */
 	public function stop():Bool {
 		stopped = true;
-		return pending == null;
+		return pending.length == 0;
 	}
 
 	/** Pumps one tick. Returns false after the app stops and any submitted frame completes. */
@@ -160,7 +171,7 @@ class AppLoop implements Disposable {
 			lastFrameAt = null;
 		}
 		if (!advance(false)) return false;
-		if (!started || stopped || surfaceLost || pending != null) return true;
+		if (!started || stopped || surfaceLost || pending.length > 0) return true;
 		var size = nativekit.ffi.NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
 		if (size.status != NativeResult.Ok)
 			fail(NativeKitStatus.failure(size.status, "AppLoop.stepFrame", "Could not query the framebuffer"));
@@ -198,7 +209,7 @@ class AppLoop implements Disposable {
 		if (poll == null) wake = 0.1;
 		#end
 		if (stopped)
-			return wait && !hadEvent && !frameRan && pending != null ? 0.1 : 0.0;
+			return wait && !hadEvent && !frameRan && pending.length > 0 ? 0.1 : 0.0;
 		return wait && !hadEvent && !frameRan ? wake : 0.0;
 	}
 
@@ -220,13 +231,13 @@ class AppLoop implements Disposable {
 			}
 			if (surface.browserFrameRequested) {
 				surface.browserFrameRequested = false;
-				if (frameWidth == 0 && !loop.batchExhausted && !stopped && !surfaceLost && pending == null) {
+				if (frameWidth == 0 && !loop.batchExhausted && !stopped && !surfaceLost && pending.length == 0) {
 					var size = nativekit.ffi.NativeKit.nk_surface_get_framebuffer_size(surface.nativeHandle());
 					if (size.status == NativeResult.Ok && size.out_width > 0 && size.out_height > 0)
 						queueFrame(size.out_width, size.out_height);
 					else
 						surface.requestFrame();
-				} else if (loop.batchExhausted || pending != null) {
+				} else if (loop.batchExhausted || pending.length > 0) {
 					surface.requestFrame();
 				}
 			}
@@ -234,7 +245,7 @@ class AppLoop implements Disposable {
 			afterPollNotWaiting(hadEvent);
 			if (loop.batchExhausted) browserWakeDelay = 0.0;
 			#else
-			loop.step(wait ? afterPollWaiting : afterPollNotWaiting);
+			loop.step(wait ? afterPollWaiting : afterPollNotWaiting, beforeFrame);
 			#end
 			if (recorder != null) {
 				var timing = submittedTiming;
@@ -252,7 +263,7 @@ class AppLoop implements Disposable {
 		} catch (error:Exception) {
 			fail(error);
 		}
-		if (!stopped || pending != null)
+		if (!stopped || pending.length > 0)
 			return true;
 		if (disposalRequested)
 			detach();
@@ -283,7 +294,7 @@ class AppLoop implements Disposable {
 	function draw(width:Int, height:Int, ?timeSeconds:Float):Void {
 		if (stopped || surfaceLost || width <= 0 || height <= 0)
 			return;
-		if (frameRan || pending != null) {
+		if (frameRan) {
 			redrawDeferred = true;
 			return;
 		}
@@ -301,7 +312,7 @@ class AppLoop implements Disposable {
 				if (frame.wasSubmitted() || frame.wasPresented()) browserSubmissions++;
 				#end
 				if (frame.wasSubmitted())
-					pending = frame.token();
+					pending.push(frame.token());
 				else if (frame.wasPresented())
 					presented();
 				else if (!frame.isFinished())
@@ -318,7 +329,7 @@ class AppLoop implements Disposable {
 	}
 
 	function requestRedraw():Void {
-		if ((redrawDeferred || limit.needsFrames()) && pending == null && !stopped && !surfaceLost
+		if ((redrawDeferred || limit.needsFrames() && pending.length == 0) && !stopped && !surfaceLost
 			&& !app.shouldQuit()) {
 			redrawDeferred = false;
 			surface.requestFrame();
