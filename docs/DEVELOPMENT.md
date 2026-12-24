@@ -261,7 +261,8 @@ Each guard is a job of its own on `ubuntu-24.04`; the two run side by side, abou
   and why; the logs under `out/perf-guard` are uploaded when it fails.
 - **edit replay** runs `tests/integration/test-edit-replay.py 16`: four times the local `edit-replay` suite's slice of history,
   checked out with `fetch-depth: 300` (the script deepens the clone when that falls short). It also runs
-  `tests/integration/test-store-restart.sh` and replays eight edits with `--restart`.
+  `tests/integration/test-store-restart.sh` and replays eight edits with `--restart`, then the same ones with `--restart --unchecked`, as a
+  user's restarted builds are: the reuse checks load every declaration, which hides what a build that loads few gets wrong.
 
 A failure reproduces on a Linux x86-64 checkout at the same commit:
 
@@ -271,7 +272,7 @@ python3 scripts/perf-guard.py --only=incremental        # one part, when the fai
 python3 tests/integration/test-edit-replay.py 16        # the same edits; its logs are in out/edit-replay
 bash tests/integration/test-store-restart.sh
 python3 tests/integration/test-edit-replay.py --restart 8
-python3 tests/integration/test-edit-replay.py --restart --unchecked 4   # as a user builds: what the checks make a build read is skipped
+python3 tests/integration/test-edit-replay.py --restart --unchecked 8   # as a user builds: what the checks make a build read is skipped
 ```
 
 The metrics that fail the job came out the same on Intel and AMD runners. A local checkout measures them a little differently

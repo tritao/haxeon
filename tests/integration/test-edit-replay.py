@@ -106,7 +106,7 @@ def main(arguments):
 
     server, compiler = tool("HAXEON_COMPILER_SERVER_HL", guard.SERVER_ENTRY), tool("HAXEON_COMPILER_HL", guard.ENTRY)
     out = os.path.join(os.environ.get("HAXEON_SUITE_OUT") or os.path.join(ROOT, "out"),
-                       "edit-replay-restart" if restart else "edit-replay")
+                       "edit-replay" + ("-restart" if restart else "") + ("-unchecked" if unchecked else ""))
     tree = os.path.join(out, "tree")
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(tree)

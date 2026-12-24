@@ -116,7 +116,7 @@ jobs:
   edit-replay:
     name: edit replay
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       # A longer slice of history than the local suite's.
       REPLAYED_EDITS: 16
@@ -147,10 +147,15 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: python3 tests/integration/test-edit-replay.py --restart "$RESTARTED_EDITS"
 
+      # The reuse checks load every declaration: only this builds what a user's restart does, which loads few.
+      - name: Edit replay across restarts, unchecked
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 tests/integration/test-edit-replay.py --restart --unchecked "$RESTARTED_EDITS"
+
       - name: Upload the replay's logs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: edit-replay-logs
-          path: out/edit-replay/*.log
+          path: out/edit-replay*/*.log
           if-no-files-found: ignore
