@@ -9,7 +9,7 @@
     "type": "git",
     "url": "https://github.com/tritao/haxeon"
   },
-  "keywords": ["haxeon", "haxe", "hxi", "lsp", "debugger", "profiler"],
+  "keywords": ["haxeon", "haxe", "hxi", "hxon", "lsp", "debugger", "profiler"],
   "engines": {"vscode": "^1.90.0"},
   "capabilities": {
     "untrustedWorkspaces": {
@@ -22,6 +22,7 @@
   "activationEvents": [
     "onLanguage:haxeon",
     "onLanguage:hxi",
+    "onLanguage:hxon",
     "workspaceContains:**/haxeon.toml",
     "onCommand:haxeon.profiler.open",
     "onDebugInitialConfigurations",
@@ -89,6 +90,12 @@
         "aliases": ["Haxeon Interface", "hxi"],
         "extensions": [".hxi"],
         "configuration": "./hxi-language-configuration.json"
+      },
+      {
+        "id": "hxon",
+        "aliases": ["HXON", "hxon"],
+        "extensions": [".hxon"],
+        "configuration": "./hxon-language-configuration.json"
       }
     ],
     "grammars": [
@@ -101,6 +108,11 @@
         "language": "hxi",
         "scopeName": "source.haxeon.hxi",
         "path": "./syntaxes/hxi.tmLanguage.json"
+      },
+      {
+        "language": "hxon",
+        "scopeName": "source.haxeon.hxon",
+        "path": "./syntaxes/hxon.tmLanguage.json"
       }
     ],
     "snippets": [

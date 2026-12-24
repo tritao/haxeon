@@ -130,7 +130,9 @@ function createClient(resolved: ResolvedCli): LanguageClient {
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       {scheme: "file", language: "haxeon"},
-      {scheme: "untitled", language: "haxeon"}
+      {scheme: "untitled", language: "haxeon"},
+      {scheme: "file", language: "hxon"},
+      {scheme: "untitled", language: "hxon"}
     ],
     outputChannel
   };

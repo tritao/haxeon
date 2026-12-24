@@ -13,6 +13,12 @@ cleanup (`ifis`, `switch`, `forin`, `forinc`, `scoped`, `defer`), and typed seri
 
 The Test Explorer discovers `@:test` functions in Haxeon projects and runs them via `haxeon test`.
 
+## HXON documents
+
+`.hxon` files have highlighting, diagnostics, go to definition and rename for `#id`s, hovers, completion and formatting. Put a
+`NAME.schema.hxon` beside `NAME.hxon`, or anywhere in the workspace, to have the document checked and completed against it.
+See [`haxeon lsp`](../../docs/reference/cli/tools.md#lsp).
+
 ## Debug a project
 
 1. Open a folder containing `haxeon.toml` and set a breakpoint in a `.hx` file.
