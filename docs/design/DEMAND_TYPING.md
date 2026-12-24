@@ -35,8 +35,8 @@ Two steps, the first fast and the second complete.
 recording what each body names member by member:
 
 1. **Roots**: every function of the project's own sources (a module that is not package code, `ModuleState.packageCode`);
-   the entry; `@:keep` and `@:expose` declarations; every static initializer; the functions the compiler names
-   (`StdlibNames.ALL`), and every function of a module of functions it names (`runtime.DynamicOps`), which lowering calls
+   the entry; `@:keep` and `@:expose` declarations; every static initializer and class `__init__`; the functions the compiler
+   names (`StdlibNames.ALL`), and every function of a module of functions it names (`runtime.DynamicOps`), which lowering calls
    without the source naming them.
 2. **Direct edges**: a call, a function taken as a value, a static read, by its qualified name; an unqualified name in a
    class's or module's body is also its own static or function. The owner of a static access (`File.read`) is not a use of

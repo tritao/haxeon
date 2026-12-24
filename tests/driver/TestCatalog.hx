@@ -79,6 +79,7 @@ class TestCatalog {
 		"ReachabilityPruneMain",
 		"ReachabilityWarmEditMain",
 		"KeptDemandScanMain",
+		"LibraryClassInitMain",
 		"TypedMetadataMergeMain",
 		"WarmRebuildReuseMain",
 		"MemberOrderReuseMain",

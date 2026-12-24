@@ -627,6 +627,9 @@ class DemandedBodies {
 		for (field in declaration.fields)
 			if (field.isStatic && field.initializer != null)
 				scanField(field, declaration.typeParameters, declaration.name, giver, false);
+		var init = compiler.ir.pipeline.StaticInitializationOrder.initFunction(declaration.name);
+		if (owners.exists(init) && takes(ROOTS, init, giver))
+			reach(init);
 	}
 
 	/** Whether a function `record` reached, or a type or static field that gave it an edge first, is no longer declared. */
