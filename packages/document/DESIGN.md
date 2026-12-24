@@ -1,4 +1,4 @@
-# HXON design and grammar · experimental draft 1
+# HXON design and grammar · experimental draft
 
 The Haxeon Document Language provides one syntax and one schema infrastructure for independent domain languages. Applications keep their own rules for geometry, identity binding, units, asset resolution and permitted functions. The design draws on HCL and Beartooth's source-preserving document transactions. It supports a shared subset of Beartooth syntax. Files are UTF-8.
 
@@ -17,19 +17,40 @@ The Haxeon Document Language provides one syntax and one schema infrastructure f
     defaults = "defaults" name "{" field* "}"
     field    = name "=" expr
     reference = "#" [A-Za-z0-9] [A-Za-z0-9_-]*
-    expr     = product (("+" | "-") product)*
+    expr     = conjunct ("||" conjunct)*
+    conjunct = compared ("&&" compared)*
+    compared = sum (("==" | "!=" | "<" | "<=" | ">" | ">=") sum)?
+    sum      = product (("+" | "-") product)*
     product  = primary (("*" | "/") primary)*
     primary  = number suffix? | string | reference | "true" | "false" | "null"
-             | path | "-" primary | "(" expr ")" | "[" args? "]"
-             | name "(" args? ")" | "{" (field ("," field)*)? "}"
-    args     = expr ("," expr)*
+             | path | ("-" | "!") primary | "(" expr ")" | conditional
+             | name "(" (expr ("," expr)*)? ")"
+             | "[" (expr ("," expr)* ","?)? "]"
+             | "{" (field ("," field)* ","?)? "}"
+    conditional = "if" "(" expr ")" expr "else" expr
     path     = name ("." name)*
 
 Identifiers use ASCII letters and underscore, then also digits. Numbers are decimals with a required integer part and optional fractional part and optional scientific exponent (for example 1.25e-12). Suffixes are adjacent identifiers. Strings use JSON escaping. Whitespace, // lines and /* comments */ separate tokens. Fields are unique in their block. Separate successive fields with trivia. IDs are case-sensitive and unique in a document with all its imports. A block nothing refers to needs none. Repeated block kinds and labels are legal.
 
 An ID ends at a space, comment, bracket, comma or string, so `#a-b` is one ID. `import` and `defaults` are not reserved: `import = 1`, `import "x" { }`, `defaults = 1` and `defaults "x" { }` are an ordinary field and block.
 
+The last element of a list or record may have a comma after it, so a long one can hold an element a line. A call's arguments, which rarely span lines, may not.
+
+`if (door.wide) 1200mm else 900mm` is Haxeon's conditional expression. `else` is required, since a field always has a value, and `else if` needs no rule of its own. Each branch takes all that follows it: `if (a) 1 else 2 + 3` is 5 when `a` is false. `if` and `else` are not reserved. Only `if` before a parenthesis starts a conditional, so `if.x` is a path and `if = 1` a field.
+
 An imported file may hold no block at all. Division is arithmetic. Exact rational arithmetic is deferred.
+
+## Comparison and logic
+
+* `==` and `!=` take two numbers of one dimension, two texts, two booleans, or null and anything. `<`, `<=`, `>` and `>=` take two numbers of one dimension or two texts, which order by code point. Everything else is an error that names both sides, as `width == 3` is for a length: a comparison that is always false hides a mistake. Lists and records do not compare.
+* Quantities compare in base units, where 0.1m and 100mm need not be the same Float. Two numbers a few units in the last place apart are equal, so `<` is false and `<=` true of them.
+* `&&`, `||`, `!` and the condition of an `if` take booleans only. No other value stands for true or false.
+* `&&` and `||` evaluate their right side, and `if` a branch, only when the result depends on it. What is not evaluated cannot fail or call the host, and is not among the dependencies of that evaluation. A rename still rewrites the paths in it, and an `#id` in it must still name a block.
+* A comparison does not chain. `a < b < c` is a syntax error, not a comparison of a boolean with `c`.
+
+## Canonical layout
+
+`document.format()` and `haxeon fmt` write one layout, which depends only on tokens, comments and blank lines, so formatting twice changes nothing. Expressions keep their spelling, spaces and line breaks. One thing in them is normalized: a trailing comma goes when its bracket closes on the line of the last element, and stays when the bracket is on a line of its own.
 
 ## Editing contract
 
@@ -69,7 +90,14 @@ Exercise real Beartooth assets and Materia BIM documents through their consumers
 
 ## Version and compatibility
 
-This draft is HXON 0.2. It was called HXD before: the packages keep no names from then, and documents are `.hxon` files. Every valid HXD 0.1 document parses to the same tree. Consumers select this experimental revision through their package dependency. There is no mandatory in-band version directive. Domain schemas version their own data independently. A change that alters the parse or evaluation of a valid document requires a new draft and migration notes with before and after examples. Preserve the existing fixtures as compatibility tests. Before a stable release, evaluate grammar changes against Beartooth and Materia consumers.
+This draft is HXON 0.3. It was called HXD before: the packages keep no names from then, and documents are `.hxon` files. Every valid HXD 0.1 document parses to the same tree, but for a call of a host function named `if`.
+
+0.3 adds trailing commas, comparisons, `&&`, `||`, `!` and `if (condition) a else b`. The one valid 0.2 expression that reads differently is a call of a function a host registered as `if`, which must be renamed:
+
+    before    height = if(tall, 3m, 2m)
+    after     height = if (tall) 3m else 2m
+
+Consumers select this experimental revision through their package dependency. There is no mandatory in-band version directive. Domain schemas version their own data independently. A change that alters the parse or evaluation of a valid document requires a new draft and migration notes with before and after examples. Preserve the existing fixtures as compatibility tests. Before a stable release, evaluate grammar changes against Beartooth and Materia consumers.
 
 ## Regression baseline
 

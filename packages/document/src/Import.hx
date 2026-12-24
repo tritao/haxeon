@@ -7,7 +7,8 @@ class Import {
 	public final file:SourceFile;
 	public final start:Int;
 	public final end:Int;
-	internal final targetStart:Int;
+	/** The start of the quoted path, which ends the directive. */
+	public final targetStart:Int;
 	internal final plain:Bool;
 
 	internal function new(target:String, file:SourceFile, start:Int, targetStart:Int, end:Int, plain:Bool) {

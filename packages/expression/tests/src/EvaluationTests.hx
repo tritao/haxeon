@@ -1,6 +1,7 @@
 import std.expression.Context;
 import std.expression.Evaluator;
 import std.expression.Expression;
+import std.expression.Value;
 import std.test.Expect;
 
 @:test function references():Void {
@@ -160,4 +161,100 @@ import std.test.Expect;
 	Expect.equal(model.update(inputs).reusedKeys().join(","), "one");
 	inputs.set("one", Text("p1"));
 	Expect.equal(model.update(inputs).reusedKeys().length, 0);
+}
+
+/** The value of `expr` with `on` true, `off` false, `wide` 2m and `loop` a cycle. */
+function evaluated(expr:Expression):Result<Value, String> {
+	final context = new Context();
+	context.units.set("m", {factor: 1.0, dimension: "length"});
+	context.units.set("cm", {factor: 0.01, dimension: "length"});
+	context.units.set("mm", {factor: 0.001, dimension: "length"});
+	context.units.set("s", {factor: 1.0, dimension: "time"});
+	return new Evaluator(context, [
+		"x" => expr,
+		"on" => Boolean(true),
+		"off" => Boolean(false),
+		"wide" => Decimal("2", "m"),
+		"loop" => Path(["loop"])
+	]).resolve("x");
+}
+
+function expectTrue(expr:Expression):Void Expect.that(evaluated(expr).unwrap().match(Boolean(true)));
+
+function expectFault(expr:Expression, message:String):Void {
+	switch evaluated(expr) {
+		case Err(found): Expect.equal(found, "x: " + message);
+		case Ok(_): throw Exception("Expected: " + message);
+	}
+}
+
+@:test function comparisons():Void {
+	expectTrue(Binary("<", Decimal("200", "mm"), Decimal("1", "m")));
+	expectTrue(Binary(">=", Path(["wide"]), Decimal("2000", "mm")));
+	expectTrue(Binary("!=", Decimal("1", "m"), Decimal("1", "mm")));
+	expectTrue(Binary("<=", Text("a"), Text("b")));
+	expectTrue(Binary(">", Text("é"), Text("z")));
+	expectTrue(Binary("==", Text("a"), Text("a")));
+	expectTrue(Binary("!=", Boolean(true), Boolean(false)));
+	expectTrue(Binary("==", Nil, Nil));
+	expectTrue(Binary("!=", Decimal("1", "mm"), Nil));
+	// Units and sums round; neighbouring whole numbers do not merge.
+	expectTrue(Binary("==", Decimal("3", "mm"), Decimal("0.3", "cm")));
+	expectTrue(Binary("==", Binary("+", Decimal("0.1", ""), Decimal("0.2", "")), Decimal("0.3", "")));
+	expectTrue(Binary("<", Decimal("1125899906842622", ""), Decimal("1125899906842623", "")));
+	for (op in ["==", "!=", "<", "<=", ">", ">="]) {
+		expectFault(Binary(op, Decimal("1", "mm"), Decimal("1", "s")),
+			'Cannot compare a quantity of length with a quantity of time for $op');
+		expectFault(Binary(op, Decimal("1", "mm"), Decimal("1", "")),
+			'Cannot compare a quantity of length with a number for $op');
+		expectFault(Binary(op, Text("1"), Decimal("1", "")), 'Cannot compare text with a number for $op');
+		expectFault(Binary(op, Items([]), Items([])), 'Cannot compare a list with a list for $op');
+	}
+	expectFault(Binary("<", Boolean(false), Boolean(true)), "Cannot compare a boolean with a boolean for <");
+	expectFault(Binary("<", Nil, Decimal("1", "")), "Cannot compare null with a number for <");
+}
+
+@:test function logic():Void {
+	expectTrue(Not(Path(["off"])));
+	expectTrue(Binary("&&", Path(["on"]), Not(Path(["off"]))));
+	expectTrue(Binary("||", Path(["off"]), Path(["on"])));
+	// The right side is not evaluated once the left decides.
+	expectTrue(Binary("||", Path(["on"]), Path(["loop"])));
+	expectTrue(Not(Binary("&&", Path(["off"]), Path(["loop"]))));
+	Expect.that(evaluated(Binary("&&", Path(["on"]), Path(["loop"]))).isErr());
+	expectFault(Binary("&&", Decimal("1", ""), Boolean(true)), "Expected a boolean for &&, found a number");
+	expectFault(Binary("||", Boolean(false), Text("yes")), "Expected a boolean for ||, found text");
+	expectFault(Not(Nil), "Expected a boolean for !, found null");
+}
+
+@:test function conditionals():Void {
+	Expect.that(evaluated(Conditional(Path(["on"]), Path(["wide"]), Path(["loop"]))).unwrap()
+		.match(Number(2.0, "length")));
+	Expect.that(evaluated(Conditional(Path(["off"]), Path(["loop"]), Text("b"))).unwrap().match(Text("b")));
+	expectFault(Conditional(Decimal("1", ""), Nil, Nil), "Expected a boolean for if, found a number");
+	var visited = 0;
+	Conditional(Not(Nil), Path(["a"]), Binary("<", Nil, Nil)).visit(_ -> visited++);
+	Expect.equal(visited, 7);
+}
+
+@:test function conditionalDependencies():Void {
+	final inputs:Map<String, Expression> = [
+		"flag" => Boolean(true),
+		"a" => Decimal("1", ""),
+		"b" => Decimal("2", ""),
+		"pick" => Conditional(Path(["flag"]), Path(["a"]), Path(["b"]))
+	];
+	final first = new Evaluator(new Context(), inputs);
+	Expect.that(first.resolve("pick").unwrap().match(Number(1.0, "")));
+	Expect.equal(first.dependencies("pick").join(","), "flag,a");
+	// The branch not taken is no dependency until the condition turns.
+	inputs.set("b", Decimal("3", ""));
+	final other = first.update(inputs);
+	Expect.that(other.reusedKeys().contains("pick"));
+	inputs.set("flag", Not(Boolean(true)));
+	final turned = other.update(inputs);
+	Expect.that(turned.resolve("pick").unwrap().match(Number(3.0, "")));
+	Expect.equal(turned.dependencies("pick").join(","), "flag,b");
+	inputs.set("pick", Conditional(Path(["flag"]), Path(["b"]), Path(["b"])));
+	Expect.that(!turned.update(inputs).reusedKeys().contains("pick"));
 }

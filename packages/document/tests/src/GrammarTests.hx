@@ -1,6 +1,7 @@
 import std.bytes.Bytes;
 import std.document.Document;
 import std.document.Problem;
+import std.expression.Expression;
 import std.test.Expect;
 
 function problemOf(source:String):Problem {
@@ -160,4 +161,66 @@ function expectProblem(source:String, token:String, message:String):Void {
 	final plain =
 		Document.parse('x { defaults = 1 import = 2 defaults "a" { } import "b" { } import #c { } }').unwrap();
 	Expect.that(plain.roots[0].fields.length == 2 && plain.roots[0].children.length == 3 && plain.imports.length == 0);
+}
+
+/** The expression of field x in `a { x = SOURCE }`. */
+function valueOf(source:String):Expression return Document.parse('a { x = $source }').unwrap().roots[0].fields[0]
+	.expression;
+
+@:test function trailingCommas():Void {
+	Expect.that(valueOf("[1, 2,]").match(Items([Decimal("1", ""), Decimal("2", "")])));
+	Expect.that(valueOf("[[1,], {k = [#a,],},]").match(Items([Items([_]), Record(_)])));
+	switch valueOf("{ x = 1, y = 2, }") {
+		case Record(fields): Expect.equal([for (key in fields.keys()) key].join(","), "x,y");
+		default: throw Exception("Expected a record");
+	}
+	expectProblem("a { x = [,] }", ",", 'Expected a value, found ","');
+	expectProblem("a { x = [1,,] }", ",", 'Expected a value, found ","');
+	expectProblem("a { x = {,} }", ",", 'Expected a name, found ","');
+	expectProblem("a { x = f(1,) }", ")", 'Expected a value, found ")"');
+	expectProblem("a { x = [1, }", "}", 'Expected a value, found "}"');
+	expectProblem("a { x = { k = 1 m = 2 } }", "m", 'Expected "," or "}", found "m"');
+}
+
+@:test function operators():Void {
+	Expect.that(valueOf("a.b + 1 < 2 * c.d").match(Binary("<", Binary("+", _, _), Binary("*", _, _))));
+	Expect.that(valueOf("a.x || b.x && !c.x == d.x")
+		.match(Binary("||", _, Binary("&&", _, Binary("==", Not(_), _)))));
+	Expect.that(valueOf("!(a.x || b.x)").match(Not(Binary("||", _, _))));
+	Expect.that(valueOf("-a.x<=-1mm").match(Binary("<=", Negative(_), Negative(_))));
+	for (op in ["==", "!=", "<", "<=", ">", ">="]) switch valueOf('#a $op "b"') {
+		case Binary(found, Reference("a"), Text("b")): Expect.equal(found, op);
+		default: throw Exception(op);
+	}
+	expectProblem("a { x = 1 < 2 < 3 }", "<", 'Comparisons do not chain: join two with "&&"');
+	expectProblem("a { x = 1 == 2 != true }", "!=", 'Comparisons do not chain: join two with "&&"');
+	Expect.that(valueOf("(1 < 2) == true").match(Binary("==", Binary("<", _, _), Boolean(true))));
+	expectProblem("a { x = b.c & d.e }", "&", 'Expected a field, a nested block or "}" in a, found "&"');
+	expectProblem("a { x = = 1 }", "=", 'Expected a value, found "="');
+}
+
+@:test function conditionals():Void {
+	Expect.that(valueOf("if (a.x > 1m) 2m else 3m").match(Conditional(Binary(">", _, _), Decimal("2", "m"),
+		Decimal("3", "m"))));
+	Expect.that(valueOf("if (a.x) 1 else if (b.x) 2 else 3 + 4")
+		.match(Conditional(_, _, Conditional(_, _, Binary("+", _, _)))));
+	Expect.that(valueOf("2 * (if (a.x) 1 else 2)").match(Binary("*", _, Conditional(_, _, _))));
+	// Neither word is reserved.
+	final plain = Document.parse("a { if = 1 else = 2 x = if y = if.x if { } }").unwrap().roots[0];
+	Expect.equal(plain.fields.length, 4);
+	Expect.that(plain.fields[3].expression.match(Path(["if", "x"])) && plain.children[0].kind == "if");
+	expectProblem("a { x = if (b.c) 1 }", "}", 'Expected "else" after the first value of an "if"');
+	expectProblem("a { x = if (b.c) 1 y = 2 }", "y", 'Expected "else" after the first value of an "if"');
+	final source = "a { x = if (b.c) #one else [#two] }";
+	Expect.equal(Document.parse(source).unwrap().references.map(use -> use.id).join(","), "one,two");
+}
+
+@:test function positions():Void {
+	final doc = Document.parse('a {\r\n  "é"\n}'.replace('"é"', 'b "é" #i { x = 1 }')).unwrap();
+	final block = doc.roots[0].children[0], field = block.fields[0];
+	final range = field.range();
+	Expect.that(range.from().line == 2 && range.from().column == 14 && range.to().column == 19);
+	Expect.equal(range.describe(), "2:14");
+	Expect.equal(block.idRange()?.describe() ?? "", "2:9");
+	Expect.that(block.range().from().column == 3 && block.interior().from().column == 13);
 }

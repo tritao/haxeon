@@ -44,3 +44,12 @@ function expectFormat(source:String, expected:String):Void {
 	Expect.equal(doc.format().unwrap().files.map(file -> file.text).join("|"),
 		'a {\n  import "b.hxon"\n  import "c.hxon"\n}|b { x = 1 }\n|// none\n');
 }
+
+@:test function trailingCommaLayout():Void {
+	expectFormat("a { x=[1, 2,] y={k=1, m=[2 , ] ,} }", "a { x = [1, 2] y = {k=1, m=[2]} }");
+	expectFormat("a { x = { k = 1, m = 2, } }", "a { x = { k = 1, m = 2 } }");
+	expectFormat("a { x = [1, /* last */ 2, /* none */] }", "a { x = [1, /* last */ 2 /* none */] }");
+	expectFormat("a {\n    x = [\n      1,\n      2,\n    ]\n}", "a {\n  x = [\n    1,\n    2,\n  ]\n}");
+	expectFormat("a {\n  x = [\n    [1,],\n    2, ]\n}", "a {\n  x = [\n    [1],\n    2]\n}");
+	expectFormat("a { x=if (b.c>=1m&&!d.e)  1 else 2 }", "a { x = if (b.c>=1m&&!d.e)  1 else 2 }");
+}

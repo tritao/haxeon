@@ -10,8 +10,7 @@ internal class DefaultScope {
 		this.outer = outer;
 	}
 
-	public function find(kind:String, name:String):Null<Field> {
-		final own = rules.find(rule -> rule.kind == kind)?.field(name);
-		return own ?? outer?.find(kind, name);
-	}
+	/** The innermost block for a kind that has the field. */
+	public function find(kind:String, name:String):Null<Block>
+		return rules.find(rule -> rule.kind == kind && rule.field(name) != null) ?? outer?.find(kind, name);
 }

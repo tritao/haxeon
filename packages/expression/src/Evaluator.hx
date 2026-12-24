@@ -117,6 +117,13 @@ class Evaluator {
 					case Ok(_): Err("Expected number");
 					case Err(e): Err(e);
 				}
+			case Not(arg): Ok(Boolean(!(try boolean(owner, arg, next, "!"))));
+			case Binary(op, a, b) if (op == "&&" || op == "||"):
+				final left = try boolean(owner, a, next, op);
+				// The left side alone decides `false && x` and `true || x`.
+				Ok(Boolean(left == (op == "||") ? left : try boolean(owner, b, next, op)));
+			case Conditional(condition, then, otherwise):
+				evaluate(owner, (try boolean(owner, condition, next, "if")) ? then : otherwise, next);
 			case Binary(op, a, b):
 				final left = try evaluate(owner, a, next);
 				final right = try evaluate(owner, b, next);
@@ -138,10 +145,63 @@ class Evaluator {
 		}
 	}
 
+	function boolean(owner:String, expr:Expression, depth:Int, op:String):Result<Bool, String> {
+		return switch try evaluate(owner, expr, depth) {
+			case Boolean(flag): Ok(flag);
+			case other: Err('Expected a boolean for $op, found ${describe(other)}');
+		}
+	}
+
 	static function number(n:Float, d:String):Result<Value, String>
 		return n.isFinite() ? Ok(Number(n, d)) : Err("Non-finite number");
 
+	/** How messages name what a value is. */
+	static function describe(value:Value):String {
+		return switch value {
+			case Number(_, ""): "a number";
+			case Number(_, dimension): "a quantity of " + dimension;
+			case Text(_): "text";
+			case Boolean(_): "a boolean";
+			case Nil: "null";
+			case List(_): "a list";
+			case Record(_): "a record";
+		}
+	}
+
+	/**
+	 * Equal up to the rounding of unit conversions, four units in the last place: `3mm == 0.3cm` holds in every base unit.
+	 * Whole numbers below 2^50 compare exactly.
+	 */
+	static function near(a:Float, b:Float):Bool
+		return a == b || (a - b).abs() <= a.abs().max(b.abs()) * 8.881784197001252e-16;
+
+	/** Below, at or above zero as `left` is before, equal to or after `right`. */
+	static function compare(op:String, left:Value, right:Value):Result<Int, String> {
+		return switch [left, right] {
+			case [Number(a, x), Number(b, y)] if (x == y): Ok(near(a, b) ? 0 : a < b ? -1 : 1);
+			case [Text(a), Text(b)]: Ok(a == b ? 0 : a < b ? -1 : 1);
+			default: Err('Cannot compare ${describe(left)} with ${describe(right)} for $op');
+		}
+	}
+
+	static function equal(op:String, left:Value, right:Value):Result<Bool, String> {
+		return switch [left, right] {
+			case [Boolean(a), Boolean(b)]: Ok(a == b);
+			case [Nil, _] | [_, Nil]: Ok(left.match(Nil) && right.match(Nil));
+			default: Ok((try compare(op, left, right)) == 0);
+		}
+	}
+
 	static function binary(op:String, left:Value, right:Value):Result<Value, String> {
+		switch op {
+			case "==": return Ok(Boolean(try equal(op, left, right)));
+			case "!=": return Ok(Boolean(!(try equal(op, left, right))));
+			case "<": return Ok(Boolean((try compare(op, left, right)) < 0));
+			case "<=": return Ok(Boolean((try compare(op, left, right)) <= 0));
+			case ">": return Ok(Boolean((try compare(op, left, right)) > 0));
+			case ">=": return Ok(Boolean((try compare(op, left, right)) >= 0));
+			default:
+		}
 		return switch [left, right] {
 			case [Number(a, x), Number(b, y)]:
 				switch op {

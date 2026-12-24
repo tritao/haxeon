@@ -15,8 +15,9 @@ private typedef Comment = {
  * Writes a file in its one canonical layout, which depends only on its tokens, comments and blank lines.
  *
  * A block whose braces hold a few short fields and no comment takes one line; any other has one item a line, two spaces deeper.
- * One blank line between items is kept. Expressions and comments keep their spelling: only the indentation of their further
- * lines follows the line they start on.
+ * One blank line between items is kept. Expressions and comments keep their spelling, but for two things: the indentation of
+ * their further lines follows the line they start on, and a list or record that closes on the line of its last element has no
+ * trailing comma.
  */
 internal class Formatter {
 	static inline final WIDTH = 100;
@@ -94,7 +95,7 @@ internal class Formatter {
 			case Assign(field):
 				if (field.plain) out.append(field.name + " = ");
 				else verbatim(field.keyStart, field.start);
-				verbatim(field.start, field.end);
+				reindent(value(field), field.start);
 			case Include(directive):
 				if (directive.plain) out.append("import " + file.slice(directive.targetStart, directive.end));
 				else verbatim(directive.start, directive.end);
@@ -134,7 +135,7 @@ internal class Formatter {
 		var cursor = from;
 		for (item in block.body) switch item {
 			case Assign(field):
-				final value = file.slice(field.start, field.end);
+				final value = value(field);
 				if (!field.plain || value.contains("\n") || value.contains("//")
 					|| gap(cursor, field.keyStart).comments.length > 0) return null;
 				parts.push(field.name + " = " + value);
@@ -144,9 +145,32 @@ internal class Formatter {
 		return gap(cursor, to).comments.length > 0 ? null : parts.join(" ");
 	}
 
+	/** The text of a field's expression, less the trailing commas a closing bracket follows on the same line. */
+	function value(field:Field):String {
+		if (field.trailing.length == 0) return file.slice(field.start, field.end);
+		final commas = field.trailing.copy();
+		// Nested brackets end first in the source, but were not opened first.
+		commas.sort((a, b) -> a.comma - b.comma);
+		final text = new StringBuilder();
+		var cursor = field.start;
+		for (item in commas) {
+			final between = file.slice(item.comma + 1, item.close);
+			if (between.contains("\n") || between.contains("\r")) continue;
+			text.append(file.slice(cursor, item.comma).trimEnd());
+			// Nothing but spaces: pad the closing bracket as the opening one is.
+			if (between.trim() != "") text.append(between);
+			else if (file.bytes.get(item.open + 1) == 32) text.append(" ");
+			cursor = item.close;
+		}
+		text.append(file.slice(cursor, field.end));
+		return text.toString();
+	}
+
 	/** Copy a range, moving its further lines with the line it starts on. */
-	function verbatim(start:Int, end:Int):Void {
-		final text = file.slice(start, end);
+	function verbatim(start:Int, end:Int):Void reindent(file.slice(start, end), start);
+
+	/** Write text that starts at `start` in the file, moving its further lines with the line it starts on. */
+	function reindent(text:String, start:Int):Void {
 		if (!text.contains("\n")) {
 			out.append(text);
 			return;

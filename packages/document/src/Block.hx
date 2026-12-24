@@ -62,7 +62,20 @@ class Block {
 	public function field(name:String):Null<Field> return fields.find(f -> f.name == name);
 
 	/** The field the nearest `defaults` block around this one gives its kind, whether or not the block has its own. */
-	public function inherited(name:String):Null<Field> return scope?.find(kind, name);
+	public function inherited(name:String):Null<Field> return inheritedFrom(name)?.field(name);
+
+	/** The `defaults` block `inherited` takes the field from. */
+	public function inheritedFrom(name:String):Null<Block> return scope?.find(kind, name);
+
+	/** The whole block, from its kind to its closing brace. */
+	public function range():SourceRange return new SourceRange(file, start, end);
+
+	/** The `#id` of the header, `#` included. */
+	public function idRange():Null<SourceRange>
+		return idSpan == null ? null : new SourceRange(file, idSpan.start, idSpan.end);
+
+	/** The bytes between the braces, where fields and nested blocks go. */
+	public function interior():SourceRange return new SourceRange(file, open + 1, end - 1);
 
 	/** How messages name the block: its kind with its first label, or else its ID. */
 	internal function title():String {

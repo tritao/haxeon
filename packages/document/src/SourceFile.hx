@@ -2,6 +2,7 @@ package std.document;
 
 import std.bytes.Bytes;
 import std.document.Block.Item;
+import std.document.SourceRange.SourcePosition;
 
 /**
  * One file of a document snapshot. `path` is what the import resolver was given, relative to the main document, and empty for
@@ -23,6 +24,20 @@ class SourceFile {
 
 	/** The `defaults KIND { ... }` blocks at the top level of the file. */
 	public function defaultBlocks():Array<Block> return defaults;
+
+	/** The place of a byte offset. A `\r\n` is one line break. */
+	public function position(offset:Int):SourcePosition {
+		var line = 1;
+		var column = 1;
+		for (i in 0...offset.min(bytes.length)) {
+			final c = bytes.get(i);
+			if (c == 13 || c == 10) {
+				if (c == 13 || i == 0 || bytes.get(i - 1) != 13) line++;
+				column = 1;
+			} else if ((c & 192) != 128) column++;
+		}
+		return new SourcePosition(line, column);
+	}
 
 	internal function slice(start:Int, end:Int):String return bytes.getString(start, end - start);
 

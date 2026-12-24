@@ -42,6 +42,22 @@ Building "Casa" {
 * `defaults KIND { ... }` gives fields to the blocks of that kind around it that do not set them. `block.field(name)` is what a block sets, `block.inherited(name)` what it takes.
 * Fields and blocks can share a line. Spaces separate them, not commas.
 
+## Calculate values
+
+```
+stair "Main" {
+  risers = 17
+  steep = stair.main.rise / stair.main.going > 0.7
+  width = if (stair.main.public && !stair.main.steep) 1200mm else 900mm
+  treads = [
+    "oak",
+    "ash",
+  ]
+}
+```
+
+Formulas have arithmetic, comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), `&&`, `||`, `!` and `if (condition) a else b`. They compare a length with a length, not with a number. Only the branch or operand the result depends on is evaluated. See [the rules](DESIGN.md#comparison-and-logic).
+
 ## Import files
 
 ```haxe
@@ -79,4 +95,8 @@ Use `Move(block, parent)` to append an identified non-root subtree to another pa
 
 Existing references have the form `prefix.field`. When the prefix changes, only its identifier tokens are replaced. Rewrites that require a different number of path segments or names outside the path grammar are rejected. Label changes that leave the host path stable can use arbitrary string text.
 
-`document.format()` rewrites every file in the one canonical layout. A block of up to three fields that fits in 100 columns and holds no comment takes one line. Any other has one item a line, two spaces deeper. Comments, single blank lines and the spelling of expressions stay. `problem.describe(source)` reports a one-based line and Unicode code-point column alongside the original byte offset, after the name of an imported file.
+`document.format()` rewrites every file in the one canonical layout. A block of up to three fields that fits in 100 columns and holds no comment takes one line. Any other has one item a line, two spaces deeper. Comments, single blank lines and the spelling of expressions stay, but for a trailing comma on the line of its closing bracket. [`haxeon fmt`](../../docs/reference/cli/test-quality.md#fmt) does the same to `.hxon` files, and the language server to open ones.
+
+## Find a place in the source
+
+`block.range()`, `field.range()` and `block.idRange()` give a `SourceRange`: the file with half-open bytes, `from()` and `to()` as one-based lines and code-point columns, and `describe()` as `catalog/walls.hxon:3:5`. `file.position(offset)` converts one offset. `problem.describe(source)` reports a one-based line and Unicode code-point column alongside the original byte offset, after the name of an imported file.

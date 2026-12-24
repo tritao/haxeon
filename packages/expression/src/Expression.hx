@@ -13,7 +13,12 @@ enum Expression {
 	Record(fields:Map<String, Expression>);
 	Call(name:String, arguments:Array<Expression>);
 	Negative(operand:Expression);
+	/** `!operand`, for a boolean. */
+	Not(operand:Expression);
+	/** Arithmetic (`+ - * /`), a comparison (`== != < <= > >=`) or logic (`&& ||`, which skip a right side that cannot matter). */
 	Binary(op:String, left:Expression, right:Expression);
+	/** `if (condition) then else otherwise`. Only the branch it takes is evaluated. */
+	Conditional(condition:Expression, then:Expression, otherwise:Expression);
 
 	/** Visit this expression and then every one inside it, in source order. */
 	public function visit(visitor:Expression->Void):Void {
@@ -21,10 +26,14 @@ enum Expression {
 		switch this {
 			case Items(values) | Call(_, values): for (value in values) value.visit(visitor);
 			case Record(fields): for (value in fields) value.visit(visitor);
-			case Negative(operand): operand.visit(visitor);
+			case Negative(operand) | Not(operand): operand.visit(visitor);
 			case Binary(_, left, right):
 				left.visit(visitor);
 				right.visit(visitor);
+			case Conditional(condition, then, otherwise):
+				condition.visit(visitor);
+				then.visit(visitor);
+				otherwise.visit(visitor);
 			case Decimal(_, _) | Text(_) | Boolean(_) | Nil | Path(_) | Reference(_):
 		}
 	}

@@ -46,8 +46,9 @@ internal class ExpressionMatch {
 			case [Record(x), Record(y)]: sameRecord(x, y);
 			case [Call(x, args), Call(y, other)]: x == y && before.functions.get(x) == after.functions.get(y)
 				&& sameItems(args, other);
-			case [Negative(x), Negative(y)]: same(x, y);
+			case [Negative(x), Negative(y)] | [Not(x), Not(y)]: same(x, y);
 			case [Binary(x, l, r), Binary(y, p, q)]: x == y && same(l, p) && same(r, q);
+			case [Conditional(c, x, y), Conditional(d, p, q)]: same(c, d) && same(x, p) && same(y, q);
 			default: false;
 		}
 	}

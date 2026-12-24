@@ -4,6 +4,7 @@ import std.bytes.Bytes;
 import std.document.Block.Item;
 import std.document.Block.PathUse;
 import std.document.Block.TokenSpan;
+import std.document.Field.TrailingComma;
 import std.expression.Expression;
 import std.json.Json;
 
@@ -28,6 +29,7 @@ internal class Parser {
 	var comments = 0;
 	var paths:Array<PathUse> = [];
 	var references:Array<BlockReference> = [];
+	var trailing:Array<TrailingComma> = [];
 
 	public function new(file:SourceFile) {
 		this.file = file;
@@ -212,9 +214,10 @@ internal class Parser {
 		final start = pos;
 		paths = owner.references;
 		references = owner.blockReferences;
+		trailing = [];
 		final value = expression(0, 0);
 		if (pos == last && letter(peek())) fail('Expected a space or line break after the value of "$key"');
-		final field = new Field(file, keyStart, key, value, start, last, plain);
+		final field = new Field(file, keyStart, key, value, start, last, plain, trailing);
 		owner.fields.push(field);
 		owner.body.push(Assign(field));
 	}
@@ -281,23 +284,60 @@ internal class Parser {
 		if (peek() >= 0 || last != bytes.length) fail("Expected one expression without trailing trivia");
 	}
 
-	static function precedence(c:Int):Int {
-		if (c == "+".code || c == "-".code) return 1;
-		if (c == "*".code || c == "/".code) return 2;
-		return 0;
+	static inline final COMPARISON = 3;
+	/** Tighter than any binary operator: what a prefix operator applies to. */
+	static inline final UNARY = 6;
+
+	/** The binary operator at the cursor, or an empty string. */
+	function operator():String {
+		final c = peek();
+		final next = at(pos + 1);
+		return switch c {
+			case "+".code | "-".code | "*".code | "/".code: String.fromCharCode(c);
+			case "<".code | ">".code: String.fromCharCode(c) + (next == "=".code ? "=" : "");
+			case "=".code | "!".code if (next == "=".code): String.fromCharCode(c) + "=";
+			case "&".code | "|".code if (next == c): c == "&".code ? "&&" : "||";
+			default: "";
+		}
+	}
+
+	static function precedence(op:String):Int {
+		return switch op {
+			case "||": 1;
+			case "&&": 2;
+			case "==" | "!=" | "<" | "<=" | ">" | ">=": COMPARISON;
+			case "+" | "-": 4;
+			case "*" | "/": 5;
+			default: 0;
+		}
 	}
 
 	function expression(minimum:Int, depth:Int):Expression {
 		if (depth >= 64) fail("Expression nesting limit");
 		var left = primary(depth);
-		while (precedence(peek()) > minimum) {
-			final p = precedence(peek());
-			final op = file.slice(pos, pos + 1);
-			pos++;
+		var compared = false;
+		while (true) {
+			final op = operator();
+			final p = precedence(op);
+			if (p <= minimum) return left;
+			if (p == COMPARISON) {
+				// `a < b < c` would compare a boolean with c.
+				if (compared) fail('Comparisons do not chain: join two with "&&"', pos, pos + op.length);
+				compared = true;
+			}
+			pos += op.length;
 			skip();
 			left = Binary(op, left, expression(p, depth + 1));
 		}
-		return left;
+	}
+
+	/** Whether another element follows in the brackets opened at `open`. The comma after the last one is optional. */
+	function another(open:Int, close:Int):Bool {
+		final comma = pos;
+		if (!take(",".code)) return false;
+		if (peek() != close) return true;
+		trailing.push({open: open, comma: comma, close: pos});
+		return false;
 	}
 
 	function argumentsUntil(close:Int, depth:Int):Array<Expression> {
@@ -306,9 +346,25 @@ internal class Parser {
 			do {
 				values.push(expression(0, depth + 1));
 			} while (take(",".code));
-			if (!take(close)) fail('Expected "," or "${String.fromCharCode(close)}", found ${found()}');
+			closing(close);
 		}
 		return values;
+	}
+
+	function closing(close:Int):Void {
+		if (!take(close)) fail('Expected "," or "${String.fromCharCode(close)}", found ${found()}');
+	}
+
+	/** The rest of `if (condition) value else value`, from the "(". */
+	function conditional(depth:Int):Expression {
+		take("(".code);
+		final condition = expression(0, depth + 1);
+		require(")".code);
+		final then = expression(0, depth + 1);
+		final start = pos;
+		if (!letter(peek()) || name() != "else")
+			fail('Expected "else" after the first value of an "if"', start);
+		return Conditional(condition, then, expression(0, depth + 1));
 	}
 
 	function primary(depth:Int):Expression {
@@ -319,13 +375,24 @@ internal class Parser {
 			references.push(new BlockReference(id, file, start, last));
 			return Reference(id);
 		}
-		if (take("-".code)) return Negative(expression(2, depth + 1));
+		if (take("-".code)) return Negative(expression(UNARY, depth + 1));
+		if (take("!".code)) return Not(expression(UNARY, depth + 1));
 		if (take("(".code)) {
 			final value = expression(0, depth + 1);
 			require(")".code);
 			return value;
 		}
-		if (take("[".code)) return Items(argumentsUntil("]".code, depth));
+		final open = pos;
+		if (take("[".code)) {
+			final values:Array<Expression> = [];
+			if (!take("]".code)) {
+				do {
+					values.push(expression(0, depth + 1));
+				} while (another(open, "]".code));
+				closing("]".code);
+			}
+			return Items(values);
+		}
 		if (take("{".code)) {
 			final entries:Map<String, Expression> = [];
 			if (!take("}".code)) {
@@ -335,8 +402,8 @@ internal class Parser {
 					if (entries.exists(key)) fail('Duplicate record key "$key"', start);
 					require("=".code);
 					entries.set(key, expression(0, depth + 1));
-				} while (take(",".code));
-				require("}".code);
+				} while (another(open, "}".code));
+				closing("}".code);
 			}
 			return Record(entries);
 		}
@@ -370,6 +437,8 @@ internal class Parser {
 			case "true": Boolean(true);
 			case "false": Boolean(false);
 			case "null": Nil;
+			// Not reserved otherwise: `if` alone and `if.x` are paths.
+			case "if" if (peek() == "(".code): conditional(depth);
 			default:
 				if (take("(".code)) return Call(key, argumentsUntil(")".code, depth));
 				final path = [key];
