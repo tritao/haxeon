@@ -2,12 +2,13 @@ package runtime;
 
 #if wasm
 import std.bytes.Bytes;
+import std.fs.MemoryFileSystem.MemoryFileSystemObserver;
 
 /**
  * The Wasm filesystem behind `std.fs` (and so `sys.io.File` and `sys.FileSystem`)
  * and the `Sys` path operations. Files live in module memory and vanish with the instance, unless
  * a host keeps them: it can fill the store before the program uses it and set `observer` to
- * mirror every later change to storage of its own.
+ * mirror every later change to storage of its own, through the public `std.fs.MemoryFileSystem`.
  *
  * Paths are absolute from "/" or relative to the working directory; repeated separators, "."
  * and ".." are normalized away. The boolean operations return false where they cannot act, and
@@ -248,18 +249,6 @@ internal class MemoryFileSystem {
 		var separator = target.lastIndexOf("/");
 		return separator <= 0 ? "/" : target.substr(0, separator);
 	}
-}
-
-/**
- * Receives MemoryFileSystem changes with normalized absolute paths. A rename moves a whole tree, and a
- * directory is created only after its parent; `content` belongs to the store and must not be changed.
- */
-internal interface MemoryFileSystemObserver {
-	function directoryCreated(path:String):Void;
-	function fileWritten(path:String, content:Bytes):Void;
-	/** A file, or a directory that was empty. */
-	function removed(path:String):Void;
-	function renamed(path:String, newPath:String):Void;
 }
 
 /**

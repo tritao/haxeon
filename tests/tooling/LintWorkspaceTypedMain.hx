@@ -242,8 +242,11 @@ class LintWorkspaceTypedMain {
 			null, null, wsTyped) != 0
 			|| calls.length != 2)
 			throw new haxe.Exception('Expected two typed workspace rule dispatches, got $calls');
-		expectThrows(() -> LintCommand.run(["--only", "no-typedef-mutation,unused-imports", "--workspace", wsPath],
-			null, null, wsTyped), "does not support rule");
+		calls = [];
+		if (LintCommand.run(["--only", "no-typedef-mutation,unused-imports", "--workspace", wsPath], null, null,
+			wsTyped) != 0
+			|| calls.length != 1)
+			throw new haxe.Exception('Expected one typed dispatch beside the file rules, got $calls');
 		expectThrows(() -> LintCommand.run(["--fix", "--only", "no-typedef-mutation", "--workspace", wsPath], null,
 			null, wsTyped), "has no fix");
 		expectThrows(() -> LintCommand.run(["--only", "layering", "--exclude", "shadowed-local", "--workspace", wsPath],

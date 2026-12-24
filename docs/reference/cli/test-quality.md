@@ -351,7 +351,18 @@ is an error, as are `layering`, `split-packages`, `no-compat` and `manifest-poli
 
 A typed rule that checks whole projects (`unbound-local`, `module-namespace`, `throw-non-exception`, `integer-text`,
 `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, `mutex-defer-release`), named by `--only`, instead checks the
-projects the workspace lists and what they depend on, less the same files and those `[lint.excludeFilesByRule]` lists for it. It does not combine with rules that read files.
+projects the workspace lists and what they depend on, less the same files and those `[lint.excludeFilesByRule]` lists for it.
+
+`--only` takes rules of every kind together, and the command exits with 1 when any of them reports something:
+
+```bash
+haxeon lint --workspace demo.workspace.toml --only layering,shadowed-local,no-typedef-mutation
+```
+
+Rules that read files run first, then `layering`, `split-packages`, `no-compat` and `manifest-policy`, then the typed rules that
+check whole projects. `--fix` fixes what the rules that read files can, and the others report on the result; it is an error when
+no named rule reads files. The four rules that check manifests and packages need `--workspace` and take no PATHs, so neither
+does a command that names one.
 
 The opt-in rule `layering` checks a workspace rather than files: it takes no file
 arguments, reads syntax and manifests only, and has no `--fix`.

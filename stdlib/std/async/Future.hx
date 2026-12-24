@@ -1,16 +1,26 @@
 package std.async;
 
+import std.thread.CancellationToken;
+#if !wasm
+import std.thread.Mutex;
+import std.thread.Thread;
+#end
+
 /**
  * One-shot completion owned by a single thread. There is no background scheduler.
  * Producers deliver completion on the owner's poll or tick and must post there
- * first if work finishes elsewhere. Callbacks run on the owner, immediately if
- * already settled.
+ * first if work finishes elsewhere (`offThread` does, given the owner's `Scheduler`).
+ * Callbacks run on the owner, immediately if already settled.
  */
 class Future<T> {
 	var cancellation:Null<Void->Void>;
 	var detach:Null<Void->Void>;
 	var cancellationRequested:Bool = false;
 	var callbacks:Null<Array<Outcome<T>->Void>> = null;
+	#if !wasm
+	/** Orders `onComplete` with `finish` when a worker settles the future itself (`offThread` without a scheduler). */
+	var guard:Null<Mutex> = null;
+	#end
 	/** The settled outcome once complete, or `null` while pending. */
 	public private(set) var outcome:Null<Outcome<T>>;
 
@@ -159,11 +169,67 @@ class Future<T> {
 		return promise.future;
 	}
 
+	/**
+	 * Runs `work` on a thread of its own named `name` (`"async-worker"` by default), and settles with what it returned,
+	 * or with `Err` of the exception it threw: a failure on the worker reaches the observers as a value.
+	 *
+	 * `deliverOn` settles the future, so every callback runs where that scheduler runs its tasks: give it the owner's
+	 * (`UiHostContext.scheduler` in a UI). Without it the future settles on the worker, and a callback runs there, or on
+	 * the thread registering it when the work has already ended.
+	 *
+	 * `work` gets a token to poll, cancelled by the future's `cancel` or by `token`. `cancel` settles the future as
+	 * `Cancelled` at once; after `token` alone is cancelled it does so when `work` ends. Either way the result is dropped.
+	 * A `token` already cancelled starts no thread. `stopObserving` leaves the work running.
+	 *
+	 * Wasm has one thread: `work` runs inside this call, then the future settles through `deliverOn`, or before returning
+	 * without one.
+	 */
+	public static function offThread<T>(escaping work:CancellationToken->T, ?deliverOn:Scheduler,
+			?token:CancellationToken, ?name:String):Future<Result<T, Exception>> {
+		if (work == null) throw Exception("Future.offThread requires work");
+		if (token != null && token.isCancelled()) return cancelled();
+		final source = CancellationSource();
+		final promise = Promise<Result<T, Exception>>();
+		promise.setControls(() -> {
+			// Deferred: a callback of the work's token that throws cannot leave the future pending.
+			defer promise.cancel();
+			source.cancel();
+		});
+		final link:Null<Disposable> = token?.onCancel(() -> {
+			source.cancel();
+		});
+		final run = () -> {
+			final ended:Outcome<Result<T, Exception>> = source.isCancelled()
+				? Cancelled : Success(attempt(work, source.token()));
+			final settle = () -> {
+				link?.dispose();
+				promise.resolve(source.isCancelled() ? Cancelled : ended);
+			};
+			if (deliverOn == null) settle();
+			else deliverOn.schedule(settle);
+		};
+		#if wasm
+		run();
+		#else
+		if (deliverOn == null) promise.future.guard = Mutex();
+		try Thread.spawn(name ?? "async-worker", run) catch (error:Exception) {
+			link?.dispose();
+			throw error;
+		}
+		#end
+		return promise.future;
+	}
+
+	static function attempt<T>(work:CancellationToken->T, token:CancellationToken):Result<T, Exception> {
+		try return Ok(work(token)) catch (error:Exception) return Err(error);
+	}
+
 	/** Calls `callback` with the outcome once the future settles, or now when it has. Returns the future, to chain. */
 	public function onComplete(escaping callback:Outcome<T>->Void):Future<T> {
 		if (callback == null) throw Exception("Future callback cannot be null");
-		if (outcome != null) callback(outcome);
-		else {
+		lock();
+		final settled = outcome;
+		if (settled == null) {
 			var list = callbacks;
 			if (list == null) {
 				list = [];
@@ -171,6 +237,8 @@ class Future<T> {
 			}
 			list.push(callback);
 		}
+		unlock();
+		if (settled != null) callback(settled);
 		return this;
 	}
 
@@ -213,13 +281,18 @@ class Future<T> {
 	@:allow(std.async.Promise)
 	@:noWarning("throw-non-exception")
 	function finish(value:Outcome<T>, ?beforeCallbacks:Void->Void):Void {
-		if (outcome != null) return;
+		lock();
+		if (outcome != null) {
+			unlock();
+			return;
+		}
 		outcome = value;
 		cancellation = null;
 		detach = null;
 		cancellationRequested = false;
 		var pending = callbacks;
 		callbacks = null;
+		unlock();
 		var failure:Null<Exception> = null;
 		if (beforeCallbacks != null)
 			try beforeCallbacks() catch (error:Exception) {
@@ -234,5 +307,17 @@ class Future<T> {
 			}
 		}
 		if (failure != null) throw failure;
+	}
+
+	inline function lock():Void {
+		#if !wasm
+		guard?.acquire();
+		#end
+	}
+
+	inline function unlock():Void {
+		#if !wasm
+		guard?.release();
+		#end
 	}
 }

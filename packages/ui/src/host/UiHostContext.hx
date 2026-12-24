@@ -12,6 +12,7 @@ import haxeon.ui.Renderer.RendererStats;
 import haxeon.ui.host.UiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import std.async.Scheduler;
 
 /** Live, platform-neutral services available to a hosted application. */
 class UiHostContext {
@@ -66,6 +67,11 @@ class UiHostContext {
 	public var onBack:Null<Void->Bool> = null;
 	/** The platform event pump the host delivers input and window events through. */
 	public final events:EventPump;
+	/**
+	 * Runs tasks scheduled from any thread on the UI thread, waking an idle host: what background work delivers its
+	 * result through, as in `task.start(token -> Future.offThread(work, host.scheduler, token, "export"))`.
+	 */
+	public final scheduler:Scheduler;
 	/** An application may defer closing while it asks to save or confirm. */
 	public var onCloseRequested:Null<(escaping close:Void->Void) -> Void> = null;
 	final close:Void->Void;
@@ -107,6 +113,7 @@ class UiHostContext {
 			escaping close:Void->Void, escaping scheduleFrame:Void->Void) {
 		this.fonts = fonts;
 		this.events = events;
+		this.scheduler = EventPumpScheduler(events);
 		this.close = close;
 		this.scheduleFrame = scheduleFrame;
 	}

@@ -53,8 +53,11 @@ import sys.io.File;
  * `[lint]` `exclude` and `excludeFiles` leave out (`cli.WorkspaceFiles`), each as if it were named here, with every manifest of the
  * workspace given with `--manifest`. `[lint.excludeFilesByRule]` takes single rules from the files it lists. PATHs then narrow the pass to the files they name or hold.
  *
+ * `--only` takes rules of any kinds together: `run` gives each to the pass that checks it (files, manifests and packages, or
+ * whole projects) and returns 1 when any pass found something.
+ *
  * The opt-in rule `layering` (`--only layering --workspace FILE [--layering FILE]`, see LayeringLint) checks a workspace's
- * units against its layering policy and takes no files.
+ * units against its layering policy and takes no PATHs.
  *
  * Each file's imports resolve against its own project: the source roots of the nearest manifest (haxeon.toml) and
  * of its path dependencies, the directory its package declaration implies, Haxeon's standard library, and any manifest given
@@ -217,70 +220,45 @@ class LintCommand {
 		if (workspace != null || hasWorkspaceRule) {
 			var workspaceUsage =
 				"Usage: haxeon lint [--fix] [--all | --only RULE[,...]] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]\n"
-				+ "       haxeon lint --only layering|split-packages|no-compat|manifest-policy|TYPED_RULE[,...] --workspace FILE [--layering FILE] [PATH...]";
+				+ "       haxeon lint [--fix] --only layering|split-packages|no-compat|manifest-policy[,RULE...] [--exclude RULE[,...]] --workspace FILE [--layering FILE]";
 			if (workspace == null)
 				throw new UsageError(workspaceUsage);
-			if (fix)
-				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			if (manifests.length != 0 || pinWire != null)
 				throw new UsageError(workspaceUsage);
-			var selectedTyped:Array<String> = [], unsupported:Array<String> = [];
-			if (hasOnly) {
-				var filteredOnly:Map<String, Bool> = [];
-				for (rule in onlyRules.keys())
-					if (!excludedRules.exists(rule))
-						filteredOnly.set(rule, true);
-				for (rule in TYPED_RULES_ORDER)
-					if (filteredOnly.exists(rule)) {
-						if (WORKSPACE_TYPED_RULES.indexOf(rule) >= 0)
-							selectedTyped.push(rule);
-						else
-							unsupported.push(rule);
-					}
-				for (rule in filteredOnly.keys())
-					if (TYPED_RULES_ORDER.indexOf(rule) < 0)
-						unsupported.push(rule);
-			}
-			if (!hasWorkspaceRule && selectedTyped.length == 0 && unsupported.length == 0)
-				throw new UsageError('Option "--exclude" leaves no rule of "--only" to run');
-			if (hasWorkspaceRule && selectedTyped.length == 0) {
-				if (unsupported.length > 0 || hasExclude || paths.length != 0)
-					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]");
-			} else {
-				if (unsupported.length > 0) {
-					unsupported.sort(Reflect.compare);
-					throw new UsageError('Option "--workspace" does not support rule(s): ${unsupported.join(", ")} together with ${WORKSPACE_RULES.concat(WORKSPACE_TYPED_RULES).join(", ")}: run them in a command of their own');
+			var projectRules:Array<String> = [], fileRules:Map<String, Bool> = [], hasFileRule = false;
+			for (rule in onlyRules.keys())
+				if (!excludedRules.exists(rule) && WORKSPACE_TYPED_RULES.indexOf(rule) < 0) {
+					fileRules.set(rule, true);
+					hasFileRule = true;
 				}
-				if (hasWorkspaceRule && paths.length != 0)
-					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat, manifest-policy) do not accept path filters");
-			}
-			var workspaceFile = workspace, policyFile = policy ?? workspaceFile, exitStatus = 0;
+			for (rule in TYPED_RULES_ORDER)
+				if (onlyRules.exists(rule) && !excludedRules.exists(rule) && WORKSPACE_TYPED_RULES.indexOf(rule) >= 0)
+					projectRules.push(rule);
+			if (fix && !hasFileRule)
+				throw new InternalError('Workspace lint rule has no fix: update the workspace manifests, sources, or policy');
 			if (hasWorkspaceRule) {
-				var findings:Array<String> = [];
-				if (workspaceRules.exists("layering"))
-					for (finding in LayeringLint.check(workspaceFile, policyFile))
-						findings.push(finding);
-				else if (workspaceRules.exists("split-packages"))
-					for (finding in LayeringLint.checkSplitPackagesOnly(workspaceFile, policyFile))
-						findings.push(finding);
-				if (workspaceRules.exists("no-compat"))
-					for (finding in NoCompatLint.check(workspaceFile, policyFile))
-						findings.push(finding);
-				if (workspaceRules.exists("manifest-policy"))
-					for (finding in ManifestPolicyLint.check(workspaceFile, policyFile))
-						findings.push(finding);
-				for (finding in findings)
-					Sys.println(finding);
-				if (findings.length > 0)
+				if (!onlyRules.keys().hasNext() && (hasExclude || paths.length != 0))
+					throw new UsageError("Usage: haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]");
+				if (paths.length != 0)
+					throw new UsageError("Workspace structural rules (layering, split-packages, no-compat, manifest-policy) do not accept path filters");
+			} else if (!hasFileRule && projectRules.length == 0)
+				throw new UsageError('Option "--exclude" leaves no rule of "--only" to run');
+			if (projectRules.length > 0 && workspaceTypedRules == null)
+				throw new InternalError('Typed workspace lint rules need the typed lint tool');
+			var exitStatus = 0;
+			// The files first: the other rules then read what --fix wrote.
+			if (hasFileRule) {
+				var files = WorkspaceFiles.load(workspace, policy);
+				if (lintFiles(files.sources(paths), files.manifests(), fileRules, excludedRules, fix, standardLibrary,
+					typedRules, files.excludedRules) != 0)
 					exitStatus = 1;
 			}
-			if (selectedTyped.length > 0) {
-				if (workspaceTypedRules == null)
-					throw new InternalError('Typed workspace lint rules need the typed lint tool');
-				for (rule in selectedTyped)
-					if (workspaceTypedRules(rule, workspaceFile, paths, policy) != 0)
+			if (hasWorkspaceRule && lintStructure(workspaceRules, workspace, policy ?? workspace) != 0)
+				exitStatus = 1;
+			if (workspaceTypedRules != null)
+				for (rule in projectRules)
+					if (workspaceTypedRules(rule, workspace, paths, policy) != 0)
 						exitStatus = 1;
-			}
 			return exitStatus;
 		}
 		if (policy != null)
@@ -299,10 +277,26 @@ class LintCommand {
 			standardLibrary, typedRules);
 	}
 
+	/** Runs the `rules` of `WORKSPACE_RULES`, which read manifests and packages, and returns 1 when one found anything. */
+	static function lintStructure(rules:Map<String, Bool>, workspace:String, policy:String):Int {
+		var findings:Array<String> = [];
+		if (rules.exists("layering"))
+			findings = findings.concat(LayeringLint.check(workspace, policy));
+		else if (rules.exists("split-packages"))
+			findings = findings.concat(LayeringLint.checkSplitPackagesOnly(workspace, policy));
+		if (rules.exists("no-compat"))
+			findings = findings.concat(NoCompatLint.check(workspace, policy));
+		if (rules.exists("manifest-policy"))
+			findings = findings.concat(ManifestPolicyLint.check(workspace, policy));
+		for (finding in findings)
+			Sys.println(finding);
+		return findings.length > 0 ? 1 : 0;
+	}
+
 	/**
-	 * Whether `--workspace` lints the workspace's files, each as `haxeon lint FILE` does: with no rule named, with `--all`, and
-	 * when no name in `--only` is a rule the typed lint checks over whole projects (`WORKSPACE_TYPED_RULES`). Those keep a run
-	 * of their own; a group that holds one lints files.
+	 * Whether `--workspace` only lints the workspace's files, each as `haxeon lint FILE` does: with no rule named, with `--all`,
+	 * and when no name in `--only` is a rule the typed lint checks over whole projects (`WORKSPACE_TYPED_RULES`). A group that
+	 * holds one lints files. With such a name, `run` gives the typed rules the projects and the others the files.
 	 */
 	static function lintsWorkspaceFiles(selected:Bool, onlyTokens:Array<String>):Bool {
 		if (selected)

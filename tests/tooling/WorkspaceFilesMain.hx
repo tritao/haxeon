@@ -163,7 +163,12 @@ class WorkspaceFilesMain {
 
 		// What was an error stays one.
 		expectError(() -> LintCommand.run(["--workspace", file(root), "--manifest", "haxeon.toml"]), "Usage:");
-		expectError(() -> LintCommand.run(["--only", "no-compat,no-dynamic", "--workspace", file(root)]), "Usage:");
+		expectError(() -> LintCommand.run(["--only", "no-compat,no-dynamic", "File.hx"]), "Usage:");
+		expectError(() -> LintCommand.run(["--only", "no-compat", "--workspace", file(root), root]), "Usage:");
+		expectError(() -> LintCommand.run(["--only", "no-compat,no-dynamic", "--workspace", file(root), root]),
+			"do not accept path filters");
+		expectError(() -> LintCommand.run(["--only", "no-compat,no-such-rule", "--workspace", file(root)]),
+			"Unknown lint rule");
 		expectError(() -> LintCommand.run(["--layering", "policy.toml", "File.hx"]), "requires \"--workspace FILE\"");
 		expectError(() -> LintCommand.run([]), "at least one file");
 	}
@@ -184,7 +189,7 @@ class WorkspaceFilesMain {
 		expectStatus(["--workspace", file(root)], 0, "a used import of another package");
 	}
 
-	/** Typed rules a manifest enables get the files of the packages that enable them; those `--only` names keep their own run. */
+	/** Typed rules a manifest enables get the files of the packages that enable them; those `--only` names get the projects. */
 	static function checkTypedRules(root:String):Void {
 		workspace(root, "", "", "one");
 		library(root, "one", '[lint]\nenable = ["mutex-defer-release"]\n');
@@ -218,6 +223,8 @@ class WorkspaceFilesMain {
 			"missing-import One.hx,Two.hx"
 		]);
 
+		checkMixedRules(root, expectCalls, found -> status = found);
+
 		// More files than one command line holds go to several runs, each file to one.
 		var count = 300;
 		for (index in 0...count)
@@ -229,6 +236,54 @@ class WorkspaceFilesMain {
 				given.set(name, true);
 		if (calls.length < 2 || [for (name in given.keys()) name].length != count + 1)
 			throw 'Expected ${count + 1} files over several typed runs, got others over ${calls.length}';
+	}
+
+	/** `--only` with rules of several kinds: each goes to its own pass, and a finding of any gives status 1. */
+	static function checkMixedRules(root:String, expectCalls:(arguments:Array<String>, expected:Array<String>) -> Void,
+			setStatus:(status:Int) -> Void):Void {
+		function mixed(rules:String, more:Array<String>):Array<String>
+			return ["--only", rules, "--workspace", file(root)].concat(more);
+		var typed = "no-typedef-mutation workspace", shadow = Path.join([root, "one/src/Shadow.hx"]);
+		for (rules in ["shadowed-local", "shared-mutable-static", "no-compat", "no-compat,shadowed-local"])
+			for (found in [0, 1]) {
+				setStatus(found);
+				expectCalls(mixed('$rules,no-typedef-mutation', []), [typed]);
+			}
+		setStatus(0);
+		// `missing-import` is typed too, but file by file.
+		expectCalls(mixed("no-typedef-mutation,missing-import", [Path.join([root, "one"])]),
+			["missing-import One.hx", typed]);
+		expectCalls(mixed("no-compat,shadowed-local", ["--exclude", "shadowed-local"]), []);
+
+		// The typed pass finds nothing here, so status 1 is the file pass's.
+		var source =
+			"function shadow():Int {\n\tfinal x = 1;\n\t{\n\t\tfinal x = 2;\n\t\ttrace(x);\n\t}\n\treturn x;\n}\n",
+			shared = "class Shared {\n\tstatic final names:Array<String> = [];\n}\n",
+			ran = 0;
+		function status(arguments:Array<String>, expected:Int):Void {
+			ran = 0;
+			var got = LintCommand.run(arguments, null, null, (_, _, _, _) -> {
+				ran++;
+				return 0;
+			});
+			if (got != expected || ran != 1)
+				throw new haxe.Exception('lint ${arguments.join(" ")}: expected status $expected and one typed run, got $got and $ran');
+		}
+		write(root, "one/src/Shadow.hx", source);
+		write(root, "one/src/Shared.hx", shared);
+		status(mixed("shadowed-local,no-typedef-mutation", []), 1);
+		status(mixed("shadowed-local,no-typedef-mutation", [Path.join([root, "two"])]), 0);
+		status(mixed("shared-mutable-static,no-typedef-mutation", []), 1);
+		status(mixed("no-compat,shadowed-local,no-typedef-mutation", []), 1);
+		workspace(root, "", '[lint.excludeFilesByRule]\nshadowed-local = ["one/src/Shadow.hx"]\n', "one");
+		status(mixed("shadowed-local,no-typedef-mutation", []), 0);
+		workspace(root, "", "", "one");
+		status(["--fix"].concat(mixed("shadowed-local,no-typedef-mutation", [])), 0);
+		if (File.getContent(shadow) == source)
+			throw new haxe.Exception("lint --fix with a typed rule beside shadowed-local did not fix the file");
+		expectError(() -> LintCommand.run(["--fix"].concat(mixed("no-compat,no-typedef-mutation", []))), "has no fix");
+		FileSystem.deleteFile(shadow);
+		FileSystem.deleteFile(Path.join([root, "one/src/Shared.hx"]));
 	}
 
 	static function checkFormat(root:String):Void {

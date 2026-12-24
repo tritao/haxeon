@@ -42,7 +42,8 @@ class LayeringMain {
 		]);
 		expect(base, "a package two libraries define", root -> {
 			source(root, "high", "low/Extra.hx", "package low;\n\nclass Extra {}\n");
-		}, ["low/src/low/Low.hx:1: package low is split across high (${root}/high/haxeon.toml), low (${root}/low/haxeon.toml)"]);
+		},
+			["low/src/low/Low.hx:1: package low is split across high (${root}/high/haxeon.toml), low (${root}/low/haxeon.toml)"]);
 		expect(base, "access to a unit outside the closure", root -> {
 			source(root, "low", "low/Low.hx",
 				"package low;\n\n@:access(mid.Mid, low.Sibling)\n@:allow(high.High) class Low {}\n");
@@ -52,7 +53,8 @@ class LayeringMain {
 		]);
 		expect(base, "a library on an application-only unit", root -> {
 			library(root, "high", ["mid", "umbrella"]);
-		}, ["high/haxeon.toml:6: library high depends on umbrella, which only applications may depend on: declare the units it uses"]);
+		},
+			["high/haxeon.toml:6: library high depends on umbrella, which only applications may depend on: declare the units it uses"]);
 		expectError(base, "a stale policy name", '"layering":{"layers":[["low"],["ghost"]]}',
 			'"ghost" matches no unit');
 		expectError(base, "a unit in two layers", '"layering":{"layers":[["low"],["lo*"]]}',
@@ -282,14 +284,17 @@ class LayeringMain {
 		}
 		if (!fixRejected)
 			throw "expected --fix --only no-compat to fail with 'has no fix'";
-		var mixedRejected = false;
-		try {
-			cli.lint.LintCommand.run(["--only", "no-compat,unused-imports", "--workspace", ws]);
-		} catch (_:compiler.core.UsageError) {
-			mixedRejected = true;
-		}
-		if (!mixedRejected)
-			throw "expected combining workspace and file lint rules to fail with UsageError";
+		// A rule that reads files runs beside it: the finding of either alone is the command's status.
+		var mixed = ["--only", "no-compat,shadowed-local", "--workspace", ws];
+		if (cli.lint.LintCommand.run(mixed) != 1)
+			throw new haxe.Exception("expected no-compat,shadowed-local to exit 1 for the compat violation");
+		write(root, "app/haxeon.extra.toml", "version = 1\n");
+		if (cli.lint.LintCommand.run(mixed) != 0)
+			throw new haxe.Exception("expected no-compat,shadowed-local to exit 0 on a clean workspace");
+		write(root, "app/src/Shadow.hx",
+			"function shadow():Int {\n\tfinal x = 1;\n\t{\n\t\tfinal x = 2;\n\t\ttrace(x);\n\t}\n\treturn x;\n}\n");
+		if (cli.lint.LintCommand.run(mixed) != 1)
+			throw new haxe.Exception("expected no-compat,shadowed-local to exit 1 for the shadowed local");
 	}
 
 	static function expectToml(base:String, name:String, change:String->Void, expected:Array<String>):Void {
