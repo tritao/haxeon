@@ -71,6 +71,20 @@ class StaticExtensionsWarmEditMain {
 						public static function width(shape:Shape):Int return 9;
 					}");
 			});
+		edit(failures, "a typedef of the value's type gains an @:using",
+			files -> files.set("Shape.hx",
+			shapeSource + " class Outlines { public static function size(shape:Shape):Int return 8; }"
+			+ " @:using(Shape.Outlines) typedef Outline = Shape;"));
+		edit(failures, "a type's @:using resolves to another type of the same name",
+			files -> {
+				files.set("shapes/Shape.hx",
+					"package shapes; @:using(ShapeTools) enum Shape { Dot; Line(length:Int); }");
+				files.set("Main.hx",
+					StringTools.replace(mainSource, "using Later;", "using Later; import shapes.Shape;"));
+				files.set("Shape.hx", "typedef Shape = shapes.Shape;");
+			},
+				files -> files.set("shapes/ShapeTools.hx",
+				"package shapes; class ShapeTools { public static function width(shape:Shape):Int return 6; }"));
 		edit(failures, "a module's using goes", files -> {
 			files.set("Main.hx", StringTools.replace(mainSource, "using Later;", ""));
 			files.set("Tools.hx",
@@ -88,11 +102,19 @@ class StaticExtensionsWarmEditMain {
 	}
 
 	/** Builds the program, applies `change` in the same session and builds again; the warm module must be the fresh one's bytes. */
-	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void):Void {
+	static function edit(failures:Array<String>, label:String, change:Map<String, String>->Void,
+			?second:Map<String, String>->Void):Void {
 		try {
-			var files = initialSources(), compiler = newCompiler(files);
+			var files = initialSources();
+			// With a second change, the first makes the program the session starts from.
+			if (second != null)
+				change(files);
+			var compiler = newCompiler(files);
 			compiler.compile("Main");
-			change(files);
+			if (second == null)
+				change(files);
+			else
+				second(files);
 			for (path => text in files)
 				compiler.update(path, text);
 			var warm = compiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),

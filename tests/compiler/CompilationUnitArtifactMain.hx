@@ -363,7 +363,7 @@ class CompilationUnitArtifactMain {
 		};
 		var iface = new CompilationUnitInterface([mod], [], [], []);
 		var impl = new CompilationUnitImplementation([{name: unitName + ".Mod.run", bytes: payload}], []);
-		var tables = new CompilationUnitTables([], [], [], []);
+		var tables = new CompilationUnitTables([], [], [], [], []);
 		return CompilationUnitArtifact.create(unitName, "0.1.0", "hl-64", "O2",
 			UnitDigest.ofString(unitName + ":" + tag), [], iface, impl, tables);
 	}
@@ -384,7 +384,8 @@ class CompilationUnitArtifactMain {
 			[{name: "std.Math.add#hl", bytes: Bytes.ofString("hl:" + implBody)}]);
 		var tables = new CompilationUnitTables([{typeName: "std.Math", operation: "eq"}],
 			[{kind: RootKind.StaticInitializer, symbol: "std.Math.__init__"}],
-			[{name: "hl_math_sin", library: "std", symbol: "sin"}], ["std.Runtime"]);
+			[{name: "hl_math_sin", library: "std", symbol: "sin"}], ["std.Runtime"],
+			[{module: "std.Runtime", functions: ["std.Runtime.start"]}]);
 		return CompilationUnitArtifact.create("std", "0.1.0", "hl-64", "O2", UnitDigest.ofString("std-src:" + implBody),
 			[], iface, impl, tables);
 	}
@@ -451,6 +452,10 @@ class CompilationUnitArtifactMain {
 			{name: "nk_vec_norm", library: "nativekit", symbol: "nk_vec_norm"}
 		];
 		var runtimeModules = ["haxe.io.Bytes", "sys.FileSystem"];
+		var required = [
+			{module: "haxe.io.Bytes", functions: ["haxe.io.Bytes.alloc", "haxe.io.Bytes.get"]},
+			{module: "sys.FileSystem", functions: ["sys.FileSystem.exists"]}
+		];
 
 		if (reverseOrder) {
 			deps.reverse();
@@ -466,12 +471,13 @@ class CompilationUnitArtifactMain {
 			roots.reverse();
 			natives.reverse();
 			runtimeModules.reverse();
+			required.reverse();
 		}
 
 		return CompilationUnitArtifact.create("cadkit", "0.1.0-dev", "hl-64-linux", "release=1;inline=1",
 			UnitDigest.ofString("cadkit-source-tree"), deps,
 			new CompilationUnitInterface(modules, generics, inlines, summaries),
 			new CompilationUnitImplementation(irPayloads, loweredPayloads),
-			new CompilationUnitTables(providers, roots, natives, runtimeModules));
+			new CompilationUnitTables(providers, roots, natives, runtimeModules, required));
 	}
 }

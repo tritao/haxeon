@@ -14,6 +14,7 @@ import compiler.modules.CompilationUnitArtifact.RootEntry;
 import compiler.modules.CompilationUnitArtifact.RootKind;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.UnitSelector.RequiredFunctions;
 import compiler.query.QueryStore.SegmentChecksum;
 import haxe.io.Bytes;
 import portable.io.ByteSink;
@@ -322,6 +323,14 @@ class CompilationUnitCodec {
 		sink.writeInt32(runtimeModules.length);
 		for (modName in runtimeModules)
 			sink.writeLengthPrefixedString(modName);
+		var required = CompilationUnitArtifact.sortRequiredFunctions(tables.requiredFunctions);
+		sink.writeInt32(required.length);
+		for (needed in required) {
+			sink.writeLengthPrefixedString(needed.module);
+			sink.writeInt32(needed.functions.length);
+			for (name in needed.functions)
+				sink.writeLengthPrefixedString(name);
+		}
 		return sink.finish();
 	}
 
@@ -360,8 +369,15 @@ class CompilationUnitCodec {
 		}];
 		var runtimeCount = reader.readCount();
 		var runtimeModules:Array<String> = [for (_ in 0...runtimeCount) reader.readText()];
+		var requiredCount = reader.readCount();
+		var required:Array<RequiredFunctions> = [for (_ in 0...requiredCount) {
+			var module = reader.readText(), count = reader.readCount();
+			{
+				module: module, functions: [for (_ in 0...count) reader.readText()]
+			};
+		}];
 		reader.ensureEnd("tables");
-		return new CompilationUnitTables(providers, roots, natives, runtimeModules);
+		return new CompilationUnitTables(providers, roots, natives, runtimeModules, required);
 	}
 
 	static function writeDigest(sink:ByteSink, digest:UnitDigest):Void {

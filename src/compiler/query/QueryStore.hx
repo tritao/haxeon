@@ -817,13 +817,17 @@ class StoredQueries {
 	/** When true, `segments` are independent unit snapshots merged in one load rather than sequential incremental segments. */
 	public final independentSegments:Bool;
 
+	/** What compilation units' code uses of modules outside its own unit, when `segments` are units'; null for a session's store. */
+	public final required:Null<Array<compiler.modules.UnitSelector.RequiredFunctions>>;
+
 	public function new(identity:String, segments:Array<Bytes>, shifted = false, prefixMatch = false,
-			independentSegments = false) {
+			?required:Array<compiler.modules.UnitSelector.RequiredFunctions>) {
 		this.identity = identity;
 		this.segments = segments;
 		this.shifted = shifted;
 		this.prefixMatch = prefixMatch;
-		this.independentSegments = independentSegments;
+		this.required = required;
+		independentSegments = required != null;
 	}
 }
 

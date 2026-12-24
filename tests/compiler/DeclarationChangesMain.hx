@@ -119,7 +119,7 @@ class DeclarationChangesMain {
 		var bytes = database.snapshot("validation", [
 			facts.snapshotModules(name -> name == "Lib", purity),
 			facts.prints.snapshotModules(name -> name == "Lib"),
-			facts.prints.snapshotValidation(name -> name == "Lib")
+			facts.prints.snapshotValidation(name -> name != "Lib")
 		]).bytes();
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("validation", [bytes]))

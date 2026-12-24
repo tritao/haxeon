@@ -3,6 +3,8 @@ package compiler.types.typing;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
 import compiler.core.StdlibNames;
+import compiler.semantic.DeclarationFacts;
+import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.StaticExtensionTable.StaticExtensionOwner;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstType;
@@ -105,7 +107,9 @@ class StaticExtensions {
 
 	/** The typedefs with `@:using` that name `type` itself (a generic typedef names no one type, and is left out). */
 	function aliasesOf(type:CompilerType):Array<String> {
-		var found:Array<String> = [];
+		var found:Array<String> = [], recorder = session.declarations.reads;
+		if (recorder != null && recorder.recording)
+			recorder.read(FactAspect.Kind, DeclarationFacts.KIND_EXTENDED_ALIASES);
 		for (alias in session.staticExtensions.aliases) {
 			var named:Null<CompilerType> = null;
 			try

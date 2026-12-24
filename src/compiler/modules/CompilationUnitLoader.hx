@@ -3,6 +3,7 @@ package compiler.modules;
 import compiler.modules.CompilationUnitArtifact.ExportedModuleInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.UnitSelector.RequiredFunctions;
 import compiler.query.QueryStore.StoredQueries;
 import haxe.io.Bytes;
 import portable.WideDigest;
@@ -32,97 +33,24 @@ typedef LoadedCompilationUnit = {
  * returns `null` cleanly so the caller falls back to compiling from source.
  */
 class CompilationUnitLoader {
-	/** Reserved unit name for composite multi-unit seed bundles combining multiple validated `.hxcu` units. */
-	public static inline final BUNDLE_UNIT_NAME = "_bundle";
-
-	static inline final BUNDLE_DIGEST_DOMAIN = "HXCU-BUNDLE-V1";
-
 	/**
-	 * Computes a deterministic 128-bit digest identifying a set of validated compilation units
-	 * by their sorted `(unitName, cacheKey)` pairs.
+	 * The `StoredQueries` that start a fresh `Compiler` from the validated `units`, whose segments load together: each holds its
+	 * own package's modules, and the build makes what their code uses and none of them holds. Null for none.
 	 */
-	public static function computeBundleSourceDigest(units:Array<CompilationUnitArtifact>):UnitDigest {
-		var sorted = units.copy();
-		sorted.sort((left, right) -> Reflect.compare(left.header.unitName, right.header.unitName));
-		var digest = new WideDigest();
-		digest.string(BUNDLE_DIGEST_DOMAIN);
-		digest.int(sorted.length);
-		for (unit in sorted) {
-			digest.string(unit.header.unitName);
-			var key = unit.header.cacheKey;
-			digest.int(key.first);
-			digest.int(key.second);
-			digest.int(key.third);
-			digest.int(key.fourth);
-		}
-		digest.finish();
-		return UnitDigest.ofWideDigest(digest);
-	}
-
-	/**
-	 * Materializes a `StoredQueries` seed from one or more already-validated `CompilationUnitArtifact`s.
-	 *
-	 * When multiple units matched, first looks up the content-addressed `_bundle` artifact keyed by the
-	 * exact set of validated unit cache keys and interface digests so a fresh `Compiler` restores every
-	 * matched unit (`stdlib` + all matched dependency packages) in one load.
-	 *
-	 * When no `_bundle` exists yet (for example immediately after parallel `--compile-unit` builds) or
-	 * the bundle is unreadable, selects the richest individual validated unit segment via `selectBestUnit`
-	 * (each standalone `.hxcu` segment is a self-contained whole `QueryStore` snapshot whose object table
-	 * starts at index 0, so passing multiple independent whole segments directly to `QueryDatabase.load`
-	 * requires coordinated multi-segment table-offset support in `QueryDatabase` + `IrFunctionTable`).
-	 */
-	public static function loadMultiUnitSeed(cache:CompilationUnitCache, units:Array<CompilationUnitArtifact>,
-			compilerVersion:String, targetProfileKey:String, optionsKey:String,
-			shifted:Bool = false):Null<StoredQueries> {
-		if (units.length == 0)
-			return null;
-		if (units.length == 1)
-			return toStoredQueries(units[0], shifted);
-		var bundleDigest = computeBundleSourceDigest(units);
-		var deps:Array<UnitDependencyInterface> = [
-			for (unit in units)
-				{unitName: unit.header.unitName, interfaceDigest: unit.header.interfaceDigest}
-		];
-		var bundle = loadStoredQueries(cache, BUNDLE_UNIT_NAME, compilerVersion, targetProfileKey, optionsKey,
-			bundleDigest, deps, shifted);
-		if (bundle != null)
-			return bundle.stored;
-		var segments:Array<Bytes> = [];
+	public static function seed(units:Array<CompilationUnitArtifact>, shifted:Bool = false):Null<StoredQueries> {
+		var segments:Array<Bytes> = [], required:Array<RequiredFunctions> = [];
 		for (unit in units) {
-			var seg = extractSegmentBytes(unit);
-			if (seg != null)
-				segments.push(seg);
+			var segment = extractSegmentBytes(unit);
+			if (segment == null)
+				continue;
+			segments.push(segment);
+			for (needed in unit.tables.requiredFunctions)
+				required.push(needed);
 		}
-		if (segments.length == 0)
-			return null;
-		if (segments.length == 1)
-			return toStoredQueries(units[0], shifted);
-		return new StoredQueries(CompilationUnitBuilder.STORE_IDENTITY_PREFIX, segments, shifted, true, true);
+		return segments.length == 0 ? null
+			: new StoredQueries(CompilationUnitBuilder.STORE_IDENTITY_PREFIX, segments, shifted, true, required);
 	}
 
-	/**
-	 * Selects the single richest validated unit from `units` when no composite `_bundle` is available:
-	 * prefers the unit with the most exported modules, breaking ties in favor of non-stdlib packages
-	 * and deterministic unit name order.
-	 */
-	public static function selectBestUnit(units:Array<CompilationUnitArtifact>):Null<CompilationUnitArtifact> {
-		var best:Null<CompilationUnitArtifact> = null;
-		var bestScore = -1;
-		for (unit in units) {
-			var score = unit.unitInterface.modules.length;
-			var currentBest = best;
-			if (currentBest == null || score > bestScore
-				|| (score == bestScore
-				&& ((currentBest.header.unitName == "stdlib" && unit.header.unitName != "stdlib")
-				|| (currentBest.header.unitName != "stdlib" && unit.header.unitName != "stdlib"
-				&& Reflect.compare(unit.header.unitName, currentBest.header.unitName) < 0)))) {
-				best = unit;
-				bestScore = score;
-			}
-		}
-		return best;
-	}
 	/**
 	 * Looks up and validates the cached artifact for `(unitName, compilerVersion, targetProfileKey,
 	 * optionsKey, sourceDigest, dependencyInterfaces)` in `cache`.
@@ -157,7 +85,7 @@ class CompilationUnitLoader {
 		var header = artifact.header;
 		var identity = CompilationUnitBuilder.storeIdentityFor(header.unitName, header.compilerVersion,
 			header.targetProfileKey, header.optionsKey);
-		return new StoredQueries(identity, [segmentBytes], shifted, false);
+		return new StoredQueries(identity, [segmentBytes], shifted, false, artifact.tables.requiredFunctions);
 	}
 
 	/**

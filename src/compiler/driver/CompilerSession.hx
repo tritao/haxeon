@@ -131,6 +131,9 @@ class CompilerSession {
 	/** What the unit cache holds of the session's compiler since its last save (`saveUnitCache`). */
 	public var savedUnits(default, null):Null<CompilationUnitSession.SavedUnits> = null;
 
+	/** The headers of the compilation units this session's compiler started from. */
+	var seededUnits:Array<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> = [];
+
 	/**
 	 * The last request that built and keeps a query store whose store is not written yet (`deferQueryStore`): the compile server
 	 * writes it once requests pause, and the session before its compiler goes.
@@ -157,6 +160,7 @@ class CompilerSession {
 	function clearSessionState():Void {
 		compiler = null;
 		savedUnits = null;
+		seededUnits = [];
 		writtenBaseline = null;
 		baselineDigests = [];
 		unrecordedPublication = null;
@@ -774,10 +778,12 @@ class CompilerSession {
 	 */
 	function seedFromUnitCache(request:CompilerRequest, unitCacheDir:String, report:String->Void):Null<Compiler> {
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
-		var created = CompilationUnitSession.seedCompiler(request, unitCacheDir, version, report);
-		if (created != null)
-			queryStoreTip = 0;
-		return created;
+		var seeded = CompilationUnitSession.seedCompiler(request, unitCacheDir, version, report);
+		if (seeded == null)
+			return null;
+		queryStoreTip = 0;
+		seededUnits = seeded.units;
+		return seeded.compiler;
 	}
 
 	/**
@@ -795,7 +801,7 @@ class CompilerSession {
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
 		var saved = savedUnits;
 		if (saved == null || !saved.hold(active, unitCacheDir))
-			savedUnits = CompilationUnitSession.saveUnits(request, active, unitCacheDir, version);
+			savedUnits = CompilationUnitSession.saveUnits(request, active, unitCacheDir, version, seededUnits);
 	}
 
 	/**
@@ -803,7 +809,7 @@ class CompilerSession {
 	 * into `request.unitCache`.
 	 */
 	public function saveSingleUnitCache(request:CompilerRequest,
-			unitName:String):Null<compiler.modules.CompilationUnitArtifact> {
+			unitName:String):Null<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> {
 		var unitCacheDir = request.unitCache;
 		var active = compiler;
 		if (unitCacheDir == null || active == null)
@@ -811,7 +817,7 @@ class CompilerSession {
 		if (!active.options.keepSession)
 			return null;
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
-		return CompilationUnitSession.saveSingleUnit(request, active, unitCacheDir, version, unitName);
+		return CompilationUnitSession.saveSingleUnit(request, active, unitCacheDir, version, unitName, seededUnits);
 	}
 
 	/**

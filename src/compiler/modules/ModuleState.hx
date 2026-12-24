@@ -28,6 +28,9 @@ class ModuleState {
 	public function releaseLoadedText():Void
 		loadedText = "";
 
+	/** Whether `source` holds text the compiler made in place of the caller's (`render`), as for the program's code identity table. */
+	public var textReplaced(default, null) = false;
+
 	/** The SHA-256 of `loadedText` once asked for (`loadedDigest`), kept until the caller supplies other text. */
 	var loadedTextDigest:Null<String> = null;
 	/**
@@ -244,6 +247,7 @@ class ModuleState {
 		loadedText = source.text;
 		loadedTextDigest = null;
 		render(source);
+		textReplaced = false;
 	}
 
 	/** The SHA-256 of the text the caller supplied, as lowercase hex: made once per text, as every build reports it. */
@@ -290,6 +294,9 @@ class ModuleState {
 
 	/** The compiler replaces the text it compiles; the text the caller supplied stays as it was. */
 	public function render(source:SourceFile):Void {
+		if (source.contentHash() != this.source.contentHash()
+			|| source.secondContentHash() != this.source.secondContentHash())
+			textReplaced = true;
 		this.source = source;
 		revision = nextRevision();
 		clearParsed();
@@ -302,6 +309,7 @@ class ModuleState {
 		var result = new ModuleState(name, source);
 		result.loadedText = loadedText;
 		result.loadedTextDigest = loadedTextDigest;
+		result.textReplaced = textReplaced;
 		result.revision = revision;
 		result.parseVersion = parseVersion;
 		result.typeVersion = typeVersion;

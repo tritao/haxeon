@@ -224,7 +224,7 @@ class ModulePrintTables {
 	public function snapshotValidation(@:escaping include:String->Bool):QuerySnapshotSection
 		return {
 			kind: validation,
-			write: output -> kind.writeSnapshot(output, id -> !include(moduleNames[id]), writeValidation)
+			write: output -> kind.writeSnapshot(output, id -> include(moduleNames[id]), writeValidation)
 		};
 
 	/** Negative count distinguishes named validation entries from older indexed prints.
@@ -389,7 +389,7 @@ class DeclarationPrints {
 	static inline final FUNCTIONS = 128;
 	// The next bits are already used by body tags in stored prints.
 	static inline final ENUM_SHAPES = 2048;
-	static inline final KIND_MASK = 255 | ENUM_SHAPES;
+	static inline final KIND_MASK = 255 | ENUM_SHAPES | EXTENDED_ALIASES;
 
 	/**
 	 * A body entry's tag bit: the function leaves its signature, in part, to its body (`AstFunctions.leavesSignatureToInference`),
@@ -406,6 +406,9 @@ class DeclarationPrints {
 
 	/** A signature entry's tag bit: the function is the program's whatever calls it (`DemandedBodies.kept`). */
 	static inline final KEPT = 4096;
+
+	/** The kind of a typedef with `@:using` (`DeclarationFacts.KIND_EXTENDED_ALIASES`). */
+	static inline final EXTENDED_ALIASES = 8192;
 
 	/** The entry of the fact itself. */
 	static inline final FACT = 0;
@@ -520,6 +523,8 @@ class DeclarationPrints {
 				facts.changed(facts.id(FactAspect.Kind, KINDS[bit]));
 		if ((kinds & ENUM_SHAPES) != 0)
 			facts.changed(facts.id(FactAspect.Kind, DeclarationFacts.KIND_ENUM_SHAPES));
+		if ((kinds & EXTENDED_ALIASES) != 0)
+			facts.changed(facts.id(FactAspect.Kind, DeclarationFacts.KIND_EXTENDED_ALIASES));
 	}
 
 	function changedDeclaration(id:Int):Void {
@@ -663,7 +668,11 @@ class DeclarationPrints {
 			var wireId = facts.id(FactAspect.WireShape, alias.name);
 			canonical.alias(alias, PositionsCount.Ignored);
 			var through = kindsOf([alias.type]);
-			shapeEntries(alias.name, ALIASES, through);
+			var extended = false;
+			for (entry in alias.metadata)
+				if (entry.name == "using")
+					extended = true;
+			shapeEntries(alias.name, extended ? ALIASES | EXTENDED_ALIASES : ALIASES, through);
 			sameEntry(wireId, FACT, 0);
 			facts.setDependencies(wireId, through);
 			kindEntry(alias.name, ALIASES, true);

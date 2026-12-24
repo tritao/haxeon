@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.modules.UnitSelector.RequiredFunctions;
 import haxe.io.Bytes;
 import portable.WideDigest;
 
@@ -313,7 +314,8 @@ class CompilationUnitImplementation {
 
 /**
  * Tables section of a compilation unit artifact (ADR 0005 §2.3):
- * providers `(type, operation)`, reachability roots, required natives, and used runtime modules.
+ * providers `(type, operation)`, reachability roots, required natives, used runtime modules, and the functions
+ * of other units its code uses.
  */
 class CompilationUnitTables {
 	public final providers:Array<ProviderEntry>;
@@ -321,18 +323,24 @@ class CompilationUnitTables {
 	public final requiredNatives:Array<RequiredNativeEntry>;
 	public final runtimeModules:Array<String>;
 
+	/** What the unit's code uses of modules it does not hold (`UnitSelection.required`). */
+	public final requiredFunctions:Array<RequiredFunctions>;
+
 	public function new(providers:Array<ProviderEntry>, roots:Array<RootEntry>,
-			requiredNatives:Array<RequiredNativeEntry>, runtimeModules:Array<String>) {
+			requiredNatives:Array<RequiredNativeEntry>, runtimeModules:Array<String>,
+			requiredFunctions:Array<RequiredFunctions>) {
 		this.providers = CompilationUnitArtifact.sortProviders(providers);
 		this.roots = CompilationUnitArtifact.sortRoots(roots);
 		this.requiredNatives = CompilationUnitArtifact.sortRequiredNatives(requiredNatives);
 		this.runtimeModules = CompilationUnitArtifact.sortStrings(runtimeModules);
+		this.requiredFunctions = CompilationUnitArtifact.sortRequiredFunctions(requiredFunctions);
 	}
 
 	public function equals(other:CompilationUnitTables):Bool {
 		if (providers.length != other.providers.length || roots.length != other.roots.length
 			|| requiredNatives.length != other.requiredNatives.length
-			|| runtimeModules.length != other.runtimeModules.length)
+			|| runtimeModules.length != other.runtimeModules.length
+			|| requiredFunctions.length != other.requiredFunctions.length)
 			return false;
 		for (i in 0...providers.length)
 			if (providers[i].typeName != other.providers[i].typeName
@@ -349,6 +357,14 @@ class CompilationUnitTables {
 		for (i in 0...runtimeModules.length)
 			if (runtimeModules[i] != other.runtimeModules[i])
 				return false;
+		for (i in 0...requiredFunctions.length) {
+			var functions = requiredFunctions[i].functions, others = other.requiredFunctions[i].functions;
+			if (requiredFunctions[i].module != other.requiredFunctions[i].module || functions.length != others.length)
+				return false;
+			for (j in 0...functions.length)
+				if (functions[j] != others[j])
+					return false;
+		}
 		return true;
 	}
 }
@@ -363,7 +379,7 @@ class CompilationUnitArtifact {
 	public static inline final MAGIC = 0x55435848;
 
 	/** Current wire-format version for compilation unit artifacts. */
-	public static inline final FORMAT_VERSION = 1;
+	public static inline final FORMAT_VERSION = 2;
 
 	public final header:CompilationUnitHeader;
 	public final unitInterface:CompilationUnitInterface;
@@ -437,6 +453,14 @@ class CompilationUnitArtifact {
 			var cmp = Reflect.compare(left.name, right.name);
 			return cmp != 0 ? cmp : Reflect.compare(left.signature, right.signature);
 		});
+		return sorted;
+	}
+
+	public static function sortRequiredFunctions(items:Array<RequiredFunctions>):Array<RequiredFunctions> {
+		var sorted:Array<RequiredFunctions> = [
+			for (item in items) {module: item.module, functions: sortStrings(item.functions)}
+		];
+		sorted.sort((left, right) -> Reflect.compare(left.module, right.module));
 		return sorted;
 	}
 

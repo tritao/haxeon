@@ -168,12 +168,10 @@ class BuildCacheLoader {
 					continue;
 				if (!isCompatibleUnit(header, target, effectiveDefines))
 					continue;
-				var segment = CompilationUnitLoader.extractSegmentBytes(artifact);
-				if (segment == null)
+				var stored = CompilationUnitLoader.toStoredQueries(artifact);
+				if (stored == null)
 					continue;
-				var identity = CompilationUnitBuilder.storeIdentityFor(header.unitName, header.compilerVersion,
-					header.targetProfileKey, header.optionsKey);
-				return new StoredQueries(identity, [segment], false, false);
+				return stored;
 			}
 		}
 		return null;

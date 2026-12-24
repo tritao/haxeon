@@ -238,11 +238,13 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		var source = fn.encodedBody();
 		var currentBody = source;
 		var edited:Null<IrBody> = null;
-		var mutated = false;
+		var mutated = false, expandedCalls = false;
 
 		// 1. Bounded value constructor and struct accessor expansion.
 		if ((summary & CALLS_CONSTRUCTOR) != 0) {
-			var expanded = expandBody(source, reader, FACT_CONSTRUCTOR);
+			var before = source.edits, expanded = expandBody(source, reader, FACT_CONSTRUCTOR);
+			// A body no cache holds is expanded in place, and the function then stays the same object.
+			expandedCalls = expanded != source || source.edits != before;
 			if (expanded != source) {
 				edited = expanded;
 				currentBody = expanded;
@@ -251,7 +253,8 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		}
 
 		// 2. Scalar-argument value phi scalarization (runs on the same thawed body if constructors expanded it).
-		if (scalarizeJoins && (mutated || (summary & HAS_OBJECT_PHI) != 0) && currentBody.mayContain(IrOpcode.Phi)) {
+		if (scalarizeJoins && (expandedCalls || (summary & HAS_OBJECT_PHI) != 0)
+			&& currentBody.mayContain(IrOpcode.Phi)) {
 			var found = false;
 			for (block in 0...currentBody.blockCount()) {
 				var row = currentBody.firstRow(block);

@@ -16,6 +16,7 @@ import compiler.modules.CompilationUnitArtifact.RootEntry;
 import compiler.modules.CompilationUnitArtifact.RootKind;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
+import compiler.modules.UnitSelector.RequiredFunctions;
 import compiler.query.Digest;
 import compiler.semantic.SemanticSignature;
 import compiler.types.TypedAst.TypedClass;
@@ -58,6 +59,18 @@ typedef CompilationUnitSpec = {
 	 * Defaults to `CompilationUnitBuilder.packageCodeFilter()`.
 	 */
 	final ?moduleFilter:ModuleState->Bool;
+
+	/**
+	 * Optional predicate telling whether the unit depends on the package of a module outside it (`UnitSelector.select`).
+	 * Defaults to every module.
+	 */
+	final ?dependsOn:ModuleState->Bool;
+
+	/**
+	 * Optional predicate telling whether a module is in a package the unit neither is nor depends on, so that nothing about it is
+	 * worth keeping (`UnitSelection.unrelated`). Defaults to no module.
+	 */
+	final ?unrelated:ModuleState->Bool;
 }
 
 /**
@@ -227,9 +240,11 @@ class CompilationUnitBuilder {
 	}
 
 	/**
-	 * Captures a complete, deterministic `CompilationUnitArtifact` from `state` for `spec`.
+	 * Captures a complete, deterministic `CompilationUnitArtifact` from `state` for `spec`. A caller capturing several units of
+	 * one session gives the `selector` they share.
 	 */
-	public static function capture(state:SessionState, spec:CompilationUnitSpec):CompilationUnitArtifact {
+	public static function capture(state:SessionState, spec:CompilationUnitSpec,
+			?selector:UnitSelector):CompilationUnitArtifact {
 		var filter = spec.moduleFilter ?? packageCodeFilter();
 		var unitModules:Array<ModuleState> = [];
 		for (name => mod in state.modules)
@@ -240,12 +255,13 @@ class CompilationUnitBuilder {
 		var sourceDigest = spec.sourceDigest ?? computeSourceDigest(unitModules);
 		var moduleDecls = indexModuleDeclarations(unitModules, state.typedDeclarations);
 		var unitInterface = buildInterface(state, unitModules, moduleDecls);
-		var tables = buildTables(state, unitModules, moduleDecls);
+		var selection = (selector ?? new UnitSelector(state)).select(mod -> mod.name == SharedHelperModule.NAME
+			|| filter(mod), spec.dependsOn, spec.unrelated);
+		var tables = buildTables(state, unitModules, moduleDecls, selection.required);
 
 		var storeIdentity = storeIdentityFor(spec.unitName, spec.compilerVersion, spec.targetProfileKey,
 			spec.optionsKey);
-		var segmentBytes = state.storedModules.saveUnitSegment(state, storeIdentity,
-			mod -> mod.name == SharedHelperModule.NAME || filter(mod));
+		var segmentBytes = state.storedModules.saveUnitSegment(state, storeIdentity, selection);
 		var implementation = CompilationUnitImplementation.fromSegment(QUERY_SEGMENT_BLOB, segmentBytes);
 
 		return CompilationUnitArtifact.create(spec.unitName, spec.compilerVersion, spec.targetProfileKey,
@@ -254,8 +270,8 @@ class CompilationUnitBuilder {
 
 	/** Captures the compilation unit artifact for `spec` and atomically stores it into `cache`. */
 	public static function captureAndStore(cache:CompilationUnitCache, state:SessionState,
-			spec:CompilationUnitSpec):CompilationUnitArtifact {
-		var artifact = capture(state, spec);
+			spec:CompilationUnitSpec, ?selector:UnitSelector):CompilationUnitArtifact {
+		var artifact = capture(state, spec, selector);
 		cache.store(artifact);
 		return artifact;
 	}
@@ -400,7 +416,8 @@ class CompilationUnitBuilder {
 
 	/** Builds the deterministic `CompilationUnitTables` (providers, roots, required natives, runtime modules). */
 	public static function buildTables(state:SessionState, unitModules:Array<ModuleState>,
-			?indexedDeclarations:Array<Null<ModuleTypedDeclarations>>):CompilationUnitTables {
+			?indexedDeclarations:Array<Null<ModuleTypedDeclarations>>,
+			?requiredFunctions:Array<RequiredFunctions>):CompilationUnitTables {
 		var providers:Array<ProviderEntry> = [];
 		var roots:Array<RootEntry> = [];
 		var requiredNatives:Array<RequiredNativeEntry> = [];
@@ -440,7 +457,7 @@ class CompilationUnitBuilder {
 		}
 
 		var runtimeModules = [for (name in runtimeSet.keys()) name];
-		return new CompilationUnitTables(providers, roots, requiredNatives, runtimeModules);
+		return new CompilationUnitTables(providers, roots, requiredNatives, runtimeModules, requiredFunctions ?? []);
 	}
 
 	static function parseProvider(unitName:String):Null<ProviderEntry> {
@@ -710,7 +727,8 @@ class CompilationUnitBuilder {
 					&& !StringTools.startsWith(relative, packagePrefix + ".") ? packagePrefix : null;
 				if (scope == null && candidatePackages == null && loadedModules != null) {
 					var loaded = loadedModules.get(relative);
-					if (loaded != null && loaded.source.isStandardLibrarySource) {
+					// A build looks units up before it has made any text, by what the files hold.
+					if (loaded != null && loaded.source.isStandardLibrarySource && !loaded.textReplaced) {
 						if (seen.exists(relative))
 							continue;
 						seen.set(relative, true);

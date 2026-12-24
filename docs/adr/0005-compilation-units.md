@@ -13,7 +13,7 @@ Partially implemented (Migration Steps 1–3 landed; Steps 4–5 remaining).
   `CompilationUnitSession`), `--unit-cache=<dir|off>` driver integration, and byte-identical reuse tests
   (`CompilationUnitReuseMain`).
 - **Step 3 (landed):** multi-package dependency units (`--package-root` / `--dependency-root` discovery with parallel
-  per-package source digesting, deterministic topological ordering, composite `_bundle` multi-unit seed, `haxeon build`
+  per-package source digesting, deterministic topological ordering, units merged at load, `haxeon build`
   default `--unit-cache` / `HAXEON_UNIT_CACHE`, and bounded post-save cache eviction).
 - **Steps 4–5 (remaining):** parallel compilation of independent units and CI/shared remote cache distribution.
 
@@ -134,12 +134,34 @@ Unit boundaries change nothing for the live host.
    `--unit-cache=<dir|off>` (`CompilationUnitBuilder`, `CompilationUnitLoader`, `CompilationUnitSession`), verified
    byte-identical to uncached builds in `CompilationUnitReuseMain`.
 3. **[Landed]** **Library packages as units.** Discover `--package-root` / `--dependency-root` packages (with parallel
-   per-package source digesting and deterministic topological ordering), persist per-package `.hxcu` units plus a
-   composite `_bundle` seed, wire default `--unit-cache` / `HAXEON_UNIT_CACHE` in `haxeon build`, and enforce bounded
+   per-package source digesting and deterministic topological ordering), persist per-package `.hxcu` units that a build
+   merges as it loads them, wire default `--unit-cache` / `HAXEON_UNIT_CACHE` in `haxeon build`, and enforce bounded
    cache eviction after saves.
 4. **[Remaining]** Parallel compilation of independent units. This needs the allocator work, because HashLink
    allocation takes a lock.
 5. **[Remaining]** The cache shared through CI.
+
+### What a unit holds
+
+A unit holds its own modules and no other package's code. For the functions its code uses elsewhere it lists their names, by
+module (`UnitSelector`, `CompilationUnitTables.requiredFunctions`). A build that loads units checks these lists: when every
+function is there, the restored code is settled as it is; when one is not, the build follows everything the program reaches and
+types what is missing.
+
+A generic specialization lives with its declaration, so a program's `Map<app.Key, Int>` functions are in a standard library
+module. A unit leaves out the generated functions whose code uses a package the unit does not depend on: they would make the
+unit depend on the program that saved it. The build that needs them makes them again.
+
+To tell what changed in a package whose own unit is gone, a unit also keeps digests of the declarations of the packages it
+depends on and of the program's own modules, and of no other package.
+
+A unit serves every program whose sources of that package are the same. Its key therefore hashes the text on disk of its
+modules, not text the build generated in their place, and what a module's bodies read of static extensions is what its own
+`using` and the `@:using` of its own types say: another package's `@:using` changes the shape of the type it is on, which only
+the bodies that read that type record.
+
+A save writes one unit at a time, keeps only its header, and collects as it goes, so its memory follows the largest unit and
+not their sum.
 
 ## Consequences
 

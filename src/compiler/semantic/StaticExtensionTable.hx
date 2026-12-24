@@ -241,18 +241,18 @@ class StaticExtensionTable {
 	public final resolvedModules:Map<String, Bool>;
 
 	public function new(modules:Map<String, Array<StaticExtensionOwner>>,
-			types:Map<String, Array<StaticExtensionOwner>>, moduleKeys:Map<String, String>, typeKey:String,
-			?aliases:Array<String>, ?resolvedModules:Map<String, Bool>) {
+			types:Map<String, Array<StaticExtensionOwner>>, moduleKeys:Map<String, String>,
+			extendedTypes:Map<String, Array<String>>, ?aliases:Array<String>, ?resolvedModules:Map<String, Bool>) {
 		this.aliases = aliases == null ? [] : aliases;
 		this.resolvedModules = resolvedModules == null ? [] : resolvedModules;
 		this.modules = modules;
 		this.types = types;
 		this.moduleKeys = moduleKeys;
-		this.typeKey = typeKey;
+		this.extendedTypes = extendedTypes;
 	}
 
 	public static function empty():StaticExtensionTable
-		return new StaticExtensionTable([], [], [], "");
+		return new StaticExtensionTable([], [], [], []);
 
 	/** The extensions of the module whose source file is `path`, first tried first. */
 	public function ofModule(path:String):Array<StaticExtensionOwner> {
@@ -267,21 +267,21 @@ class StaticExtensionTable {
 	}
 
 	/**
-	 * A key of everything a call in module `name` may resolve to through extensions: its `using` list, every type's `@:using`
-	 * list, and the static functions each of those owners declares, with their signatures as written. When it changes, the
-	 * module's bodies are typed again (SemanticAssembly): a `using` added or removed, or a static function an owner gains, can
-	 * change what a call that is still written the same resolves to.
+	 * A key of what module `name` declares of extensions: its `using` list, with the static functions each of its owners declares
+	 * and their signatures as written, and what each `@:using` of its types resolved to. When it changes, the module's bodies are
+	 * typed again (SemanticAssembly): a `using` added or removed, or a static function an owner gains, can change what a call that
+	 * is still written the same resolves to. A body of any module that calls through a type's `@:using` reads that itself: the
+	 * type's shape, the typedefs that have one (`DeclarationFacts.KIND_EXTENDED_ALIASES`) and the signatures it looked for. So a
+	 * module's key says nothing of the program's other types, and holds in another program that has the module.
 	 */
-	public function keyOfModule(name:String):String {
-		var key = moduleKeys.get(name);
-		return key == null ? typeKey : key + "|" + typeKey;
-	}
+	public function keyOfModule(name:String):String
+		return moduleKeys.get(name) ?? "";
 
-	/** Each module's part of `keyOfModule`, by module name. */
+	/** `keyOfModule` of each module that has one. */
 	final moduleKeys:Map<String, String>;
 
-	/** The part of every module's key that the types' `@:using` lists give. */
-	final typeKey:String;
+	/** The types with `@:using` each module declares, by module name, for the modules that declare one. */
+	public final extendedTypes:Map<String, Array<String>>;
 
 	/**
 	 * Resolves the `using` declarations and `@:using` metadata of the modules `names`. A path that names no module or type of
@@ -291,9 +291,23 @@ class StaticExtensionTable {
 		var modules:Map<String, Array<StaticExtensionOwner>> = [],
 			types:Map<String, Array<StaticExtensionOwner>> = [],
 			moduleKeys:Map<String, String> = [],
-			typeKeys:Array<String> = [],
+			extendedTypes:Map<String, Array<String>> = [],
 			aliases:Array<String> = [],
 			resolved:Map<String, Bool> = [];
+		// Gives module `name` the extensions its type `typeName` resolved to.
+		function extend(name:String, typeName:String, isAlias:Bool, owners:Array<ResolvedOwner>):Void {
+			if (owners.length == 0)
+				return;
+			types.set(typeName, [for (owner in owners) owner.owner]);
+			if (isAlias)
+				aliases.push(typeName);
+			var extended = extendedTypes.get(name);
+			if (extended == null)
+				extendedTypes.set(name, extended = []);
+			extended.push(typeName);
+			var resolvedTo = [for (owner in owners) Std.string(owner.owner.kind) + " " + owner.owner.name];
+			moduleKeys.set(name, (moduleKeys.get(name) ?? "") + "|" + typeName + "=" + resolvedTo.join(";"));
+		}
 		for (name in names) {
 			var state = states.get(name);
 			if (state == null)
@@ -316,12 +330,7 @@ class StaticExtensionTable {
 					for (ref in entry.references)
 						owners = resolve(states, ref.path, ext.packageName,
 							new SourceSpan(state.source, ref.start, ref.end), resolved).concat(owners);
-					if (owners.length > 0) {
-						types.set(entry.typeName, [for (owner in owners) owner.owner]);
-						if (entry.isAlias)
-							aliases.push(entry.typeName);
-						typeKeys.push(entry.typeName + "=" + [for (owner in owners) owner.key].join(";"));
-					}
+					extend(name, entry.typeName, entry.isAlias, owners);
 				}
 				continue;
 			}
@@ -344,19 +353,12 @@ class StaticExtensionTable {
 									"dot path expected", entry.span));
 							owners = resolve(states, path, ast.packageName, entry.span, resolved).concat(owners);
 						}
-				if (owners.length > 0) {
-					var typeName = ModuleCanonicalizer.typePath(name, ast.packageName, declaration.name,
-						declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public);
-					types.set(typeName, [for (owner in owners) owner.owner]);
-					if (declaration.isAlias)
-						aliases.push(typeName);
-					typeKeys.push(typeName + "=" + [for (owner in owners) owner.key].join(";"));
-				}
+				extend(name, ModuleCanonicalizer.typePath(name, ast.packageName, declaration.name,
+					declaration.isPrivate ? AstVisibility.Private : AstVisibility.Public), declaration.isAlias, owners);
 			}
 		}
-		typeKeys.sort(Reflect.compare);
 		aliases.sort(Reflect.compare);
-		return new StaticExtensionTable(modules, types, moduleKeys, typeKeys.join(";"), aliases, resolved);
+		return new StaticExtensionTable(modules, types, moduleKeys, extendedTypes, aliases, resolved);
 	}
 
 	/**

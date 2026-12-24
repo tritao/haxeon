@@ -5,14 +5,18 @@ import compiler.NullSafetyRule;
 import compiler.core.Parallel;
 import compiler.core.Paths;
 import compiler.modules.CompilationUnitArtifact;
+import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitArtifact.UnitDigest;
 import compiler.modules.CompilationUnitBuilder;
+import compiler.modules.CompilationUnitBuilder.CompilationUnitSpec;
 import compiler.modules.CompilationUnitBuilder.PackageUnitScan;
 import compiler.modules.CompilationUnitCache;
 import compiler.modules.CompilationUnitLoader;
 import compiler.modules.ModuleState;
+import compiler.modules.UnitSelector;
 import haxe.io.Path;
+import portable.Collector;
 import portable.WideDigest;
 import sys.FileSystem;
 import sys.io.File;
@@ -42,10 +46,14 @@ class CompilationUnitSession {
 	/**
 	 * Seeds a fresh `Compiler` from all matching validated `.hxcu` artifacts in `unitCacheDir`
 	 * (`"stdlib"` plus each matching dependency package unit in topological order).
-	 * Returns `null` on miss, header/key mismatch, or unreadable/corrupted cache files.
+	 * Returns `null` on miss, header/key mismatch, or unreadable/corrupted cache files, and otherwise the compiler with the
+	 * headers of the units it started from, for the save after its build (`UnitSaver.cached`).
 	 */
 	public static function seedCompiler(request:CompilerRequest, unitCacheDir:String, compilerVersion:String,
-			report:String->Void):Null<Compiler> {
+			report:String->Void):Null<{
+				compiler:Compiler,
+				units:Array<CompilationUnitHeader>
+			}> {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir);
 			// Every package seed depends on a matching standard library artifact.
@@ -53,7 +61,6 @@ class CompilationUnitSession {
 				return null;
 			var targetProfile = targetProfileKey(request);
 			var baseOpts = stdlibOptionsKey(request);
-			var pkgOpts = packageOptionsKey(request);
 			var rules = scopedNullSafety(request);
 
 			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, null, rules.length > 0);
@@ -96,13 +103,12 @@ class CompilationUnitSession {
 				}
 			}
 
-			var stored = CompilationUnitLoader.loadMultiUnitSeed(cache, matched, compilerVersion, targetProfile,
-				pkgOpts, request.options.shiftStoreIds);
+			var stored = CompilationUnitLoader.seed(matched, request.options.shiftStoreIds);
 			if (stored == null)
 				return null;
 
 			var created = new Compiler(request.stdlib, null, null, stored);
-			return created.storeLoaded ? created : null;
+			return created.storeLoaded ? {compiler: created, units: [for (unit in matched) unit.header]} : null;
 		} catch (error:haxe.Exception) {
 			report("compilation unit cache ignored: " + Std.string(error));
 			return null;
@@ -110,55 +116,46 @@ class CompilationUnitSession {
 	}
 
 	/**
-	 * Captures and stores `.hxcu` artifacts for `"stdlib"`, every compiled dependency package unit,
-	 * and (when 2+ units are present) their composite multi-unit seed bundle so subsequent cold builds
-	 * reuse all unchanged units without re-parsing or re-typing. Returns what the cache then holds of `active`, for the
+	 * Captures and stores `.hxcu` artifacts for `"stdlib"` and every compiled dependency package unit, one after the other, so
+	 * subsequent cold builds reuse all unchanged units without re-typing them. Returns what the cache then holds of `active`, for the
 	 * session's next build to tell that there is nothing to save, or null when saving failed.
 	 */
 	public static function saveUnits(request:CompilerRequest, active:Compiler, unitCacheDir:String,
-			compilerVersion:String):Null<SavedUnits> {
+			compilerVersion:String, seeded:Array<CompilationUnitHeader>):Null<SavedUnits> {
 		try {
-			var cache = new CompilationUnitCache(unitCacheDir);
+			var cache = new CompilationUnitCache(unitCacheDir), saver = new UnitSaver(cache, active, seeded);
 			var targetProfile = targetProfileKey(request);
-			var pkgOpts = packageOptionsKey(request);
 			var rules = scopedNullSafety(request);
 
-			var unitArtifacts:Array<CompilationUnitArtifact> = [];
-			var unitFilters:Array<ModuleState->Bool> = [];
-			var pendingStores:Array<CompilationUnitArtifact> = [];
 			var interfaceDigests:Map<String, UnitDigest> = [];
 			var keepKeys:Map<String, Bool> = [];
 			var saved:Array<{name:String, key:UnitDigest}> = [];
+
+			var packages = discoverDependencyPackages(request);
 
 			// 1. Standard library unit.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
 			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, active.state.modules, rules.length > 0);
 			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
-			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				stdOpts, stdScan.sourceDigest, []);
-			if (stdArtifact == null) {
-				stdArtifact = CompilationUnitBuilder.capture(active.state, {
-					unitName: STDLIB_UNIT_NAME,
-					compilerVersion: compilerVersion,
-					targetProfileKey: targetProfile,
-					optionsKey: stdOpts,
-					dependencyInterfaces: [],
-					sourceDigest: stdScan.sourceDigest,
-					moduleFilter: stdFilter
-				});
-				pendingStores.push(stdArtifact);
-			}
-			unitArtifacts.push(stdArtifact);
-			unitFilters.push(stdFilter);
-			interfaceDigests.set(STDLIB_UNIT_NAME, stdArtifact.header.interfaceDigest);
-			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
-			saved.push({name: STDLIB_UNIT_NAME, key: stdArtifact.header.cacheKey});
+			var stdUnit = saver.ensure({
+				unitName: STDLIB_UNIT_NAME,
+				compilerVersion: compilerVersion,
+				targetProfileKey: targetProfile,
+				optionsKey: stdOpts,
+				dependencyInterfaces: [],
+				sourceDigest: stdScan.sourceDigest,
+				moduleFilter: stdFilter,
+				dependsOn: _ -> false,
+				unrelated: packagesApart(packages, _ -> false)
+			});
+			interfaceDigests.set(STDLIB_UNIT_NAME, stdUnit.interfaceDigest);
+			keepKeys.set(stdUnit.cacheKey.toHex(), true);
+			saved.push({name: STDLIB_UNIT_NAME, key: stdUnit.cacheKey});
 
 			// 2. Dependency package units in deterministic topological order.
 			var baseOpts = stdlibOptionsKey(request);
-			var packages = discoverDependencyPackages(request);
 			var ffiScope = buildFfiScope(request, packages);
-			var stdInterface = stdArtifact.header.interfaceDigest;
+			var stdInterface = stdUnit.interfaceDigest;
 			for (pkg in packages) {
 				if (!hasCompiledModules(active, pkg.moduleFilter))
 					continue;
@@ -167,55 +164,24 @@ class CompilationUnitSession {
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
 				var unitOpts = unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg));
-				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-					unitOpts, pkg.sourceDigest, resolvedDeps);
-				if (pkgArtifact == null) {
-					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
-						unitName: pkg.unitName,
-						compilerVersion: compilerVersion,
-						targetProfileKey: targetProfile,
-						optionsKey: unitOpts,
-						dependencyInterfaces: resolvedDeps,
-						sourceDigest: pkg.sourceDigest,
-						moduleFilter: pkg.moduleFilter
-					});
-					pendingStores.push(pkgArtifact);
-				}
-				unitArtifacts.push(pkgArtifact);
-				unitFilters.push(pkg.moduleFilter);
-				interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
-				keepKeys.set(pkgArtifact.header.cacheKey.toHex(), true);
-				saved.push({name: pkg.unitName, key: pkgArtifact.header.cacheKey});
+				var related = dependencyModules(pkg, packages);
+				var unit = saver.ensure({
+					unitName: pkg.unitName,
+					compilerVersion: compilerVersion,
+					targetProfileKey: targetProfile,
+					optionsKey: unitOpts,
+					dependencyInterfaces: resolvedDeps,
+					sourceDigest: pkg.sourceDigest,
+					moduleFilter: pkg.moduleFilter,
+					dependsOn: related,
+					unrelated: packagesApart(packages, related)
+				});
+				interfaceDigests.set(pkg.unitName, unit.interfaceDigest);
+				keepKeys.set(unit.cacheKey.toHex(), true);
+				saved.push({name: pkg.unitName, key: unit.cacheKey});
 			}
 
-			// 3. Composite multi-unit bundle seed for restoring all matched units together in one load.
-			if (unitArtifacts.length >= 2) {
-				var bundleDigest = CompilationUnitLoader.computeBundleSourceDigest(unitArtifacts);
-				var bundleDeps:Array<UnitDependencyInterface> = [
-					for (unit in unitArtifacts)
-						{unitName: unit.header.unitName, interfaceDigest: unit.header.interfaceDigest}
-				];
-				var bundleKey = CompilationUnitCache.computeKey(CompilationUnitLoader.BUNDLE_UNIT_NAME,
-					compilerVersion, targetProfile, pkgOpts, bundleDigest, bundleDeps);
-				keepKeys.set(bundleKey.toHex(), true);
-				saved.push({name: CompilationUnitLoader.BUNDLE_UNIT_NAME, key: bundleKey});
-				if (!cache.exists(CompilationUnitLoader.BUNDLE_UNIT_NAME, bundleKey)) {
-					pendingStores.push(CompilationUnitBuilder.capture(active.state, {
-						unitName: CompilationUnitLoader.BUNDLE_UNIT_NAME,
-						compilerVersion: compilerVersion,
-						targetProfileKey: targetProfile,
-						optionsKey: pkgOpts,
-						dependencyInterfaces: bundleDeps,
-						sourceDigest: bundleDigest,
-						moduleFilter: CompilationUnitBuilder.combineFilters(unitFilters)
-					}));
-				}
-			}
-
-			// 4. Encode and write all newly-captured units (in parallel when 2+ units and HAXEON_UNIT_THREADS > 1).
-			storeArtifactsParallel(cache, pendingStores);
-
-			// 5. Enforce bounded disk cache size while protecting all keys used or saved in this build.
+			// 3. Enforce bounded disk cache size while protecting all keys used or saved in this build.
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
 			return new SavedUnits(active, unitCacheDir, saved);
 		} catch (_:haxe.Exception) {
@@ -229,86 +195,82 @@ class CompilationUnitSession {
 	 * subsequent dependent unit builds can seed from it.
 	 */
 	public static function saveSingleUnit(request:CompilerRequest, active:Compiler, unitCacheDir:String,
-			compilerVersion:String, unitName:String):Null<CompilationUnitArtifact> {
+			compilerVersion:String, unitName:String,
+			seeded:Array<CompilationUnitHeader>):Null<CompilationUnitHeader> {
 		try {
-			var cache = new CompilationUnitCache(unitCacheDir);
+			var cache = new CompilationUnitCache(unitCacheDir), saver = new UnitSaver(cache, active, seeded);
 			var targetProfile = targetProfileKey(request);
 			var pkgOpts = packageOptionsKey(request);
 			var rules = scopedNullSafety(request);
-			var pendingStores:Array<CompilationUnitArtifact> = [];
 			var keepKeys:Map<String, Bool> = [];
+
+			var packages = discoverDependencyPackages(request);
 
 			// 1. Ensure standard library unit is available in the cache.
 			var stdFilter = CompilationUnitBuilder.stdlibFilter();
 			var stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, active.state.modules, rules.length > 0);
 			var stdOpts = unitOptionsKey(stdlibOptionsKey(request), rules, stdScan.moduleNames);
-			var stdArtifact = CompilationUnitLoader.load(cache, STDLIB_UNIT_NAME, compilerVersion, targetProfile,
-				stdOpts, stdScan.sourceDigest, []);
-			if (stdArtifact == null) {
-				stdArtifact = CompilationUnitBuilder.capture(active.state, {
-					unitName: STDLIB_UNIT_NAME,
-					compilerVersion: compilerVersion,
-					targetProfileKey: targetProfile,
-					optionsKey: stdOpts,
-					dependencyInterfaces: [],
-					sourceDigest: stdScan.sourceDigest,
-					moduleFilter: stdFilter
-				});
-				pendingStores.push(stdArtifact);
-			}
-			var stdInterface = stdArtifact.header.interfaceDigest;
-			keepKeys.set(stdArtifact.header.cacheKey.toHex(), true);
+			var stdUnit = saver.ensure({
+				unitName: STDLIB_UNIT_NAME,
+				compilerVersion: compilerVersion,
+				targetProfileKey: targetProfile,
+				optionsKey: stdOpts,
+				dependencyInterfaces: [],
+				sourceDigest: stdScan.sourceDigest,
+				moduleFilter: stdFilter,
+				dependsOn: _ -> false,
+				unrelated: packagesApart(packages, _ -> false)
+			});
+			var stdInterface = stdUnit.interfaceDigest;
+			keepKeys.set(stdUnit.cacheKey.toHex(), true);
 
 			if (unitName == STDLIB_UNIT_NAME) {
-				storeArtifactsParallel(cache, pendingStores);
 				cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
-				writeUnitStamp(request.unitStamp, cache.artifactPath(stdArtifact.header.unitName,
-					stdArtifact.header.cacheKey));
-				return stdArtifact;
+				writeUnitStamp(request.unitStamp, cache.artifactPath(stdUnit.unitName,
+					stdUnit.cacheKey));
+				return stdUnit;
 			}
 
 			// 2. Resolve dependency package interfaces in topological order up to `unitName`.
 			var baseOpts = stdlibOptionsKey(request);
-			var packages = discoverDependencyPackages(request);
 			var ffiScope = buildFfiScope(request, packages);
 			var interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => stdInterface];
-			var targetArtifact:Null<CompilationUnitArtifact> = null;
+			var target:Null<CompilationUnitHeader> = null;
 			for (pkg in packages) {
 				var depInterfaces = buildDependencyInterfaces(stdInterface, pkg.dependencies, interfaceDigests);
 				if (depInterfaces == null)
 					continue;
 				var resolvedDeps:Array<UnitDependencyInterface> = depInterfaces;
 				var unitOpts = unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg));
-				var pkgArtifact = CompilationUnitLoader.load(cache, pkg.unitName, compilerVersion, targetProfile,
-					unitOpts, pkg.sourceDigest, resolvedDeps);
-				if (pkgArtifact == null && (pkg.unitName == unitName || hasCompiledModules(active, pkg.moduleFilter))) {
-					pkgArtifact = CompilationUnitBuilder.capture(active.state, {
-						unitName: pkg.unitName,
-						compilerVersion: compilerVersion,
-						targetProfileKey: targetProfile,
-						optionsKey: unitOpts,
-						dependencyInterfaces: resolvedDeps,
-						sourceDigest: pkg.sourceDigest,
-						moduleFilter: pkg.moduleFilter
-					});
-					pendingStores.push(pkgArtifact);
-				}
-				if (pkgArtifact != null) {
-					interfaceDigests.set(pkg.unitName, pkgArtifact.header.interfaceDigest);
-					keepKeys.set(pkgArtifact.header.cacheKey.toHex(), true);
+				var related = dependencyModules(pkg, packages);
+				var spec:CompilationUnitSpec = {
+					unitName: pkg.unitName,
+					compilerVersion: compilerVersion,
+					targetProfileKey: targetProfile,
+					optionsKey: unitOpts,
+					dependencyInterfaces: resolvedDeps,
+					sourceDigest: pkg.sourceDigest,
+					moduleFilter: pkg.moduleFilter,
+					dependsOn: related,
+					unrelated: packagesApart(packages, related)
+				};
+				var unit = pkg.unitName == unitName || hasCompiledModules(active, pkg.moduleFilter)
+					? saver.ensure(spec) : saver.cached(spec);
+				if (unit != null) {
+					interfaceDigests.set(pkg.unitName, unit.interfaceDigest);
+					keepKeys.set(unit.cacheKey.toHex(), true);
 					if (pkg.unitName == unitName)
-						targetArtifact = pkgArtifact;
+						target = unit;
 				}
 			}
 
 			// 3. Fallback when `unitName` was supplied via `--root=` rather than `--dependency-root=`.
-			if (targetArtifact == null) {
+			if (target == null) {
 				var prefixFilter = CompilationUnitBuilder.packagePrefixFilter(unitName);
 				var matchesPrefix = hasCompiledModules(active, prefixFilter);
 				// Never dump all unrelated non-stdlib modules into a named unit's `.hxcu` when dependency roots
 				// were supplied but none matched `unitName`.
 				if (!matchesPrefix && request.dependencyRoots.length > 0) {
-					storeArtifactsParallel(cache, pendingStores);
 					cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
 					return null;
 				}
@@ -317,7 +279,7 @@ class CompilationUnitSession {
 				var stdOnly:Array<UnitDependencyInterface> = [
 					{unitName: STDLIB_UNIT_NAME, interfaceDigest: stdInterface}
 				];
-				var captured = CompilationUnitBuilder.capture(active.state, {
+				target = saver.capture({
 					unitName: unitName,
 					compilerVersion: compilerVersion,
 					targetProfileKey: targetProfile,
@@ -326,16 +288,13 @@ class CompilationUnitSession {
 					dependencyInterfaces: stdOnly,
 					moduleFilter: filter
 				});
-				pendingStores.push(captured);
-				keepKeys.set(captured.header.cacheKey.toHex(), true);
-				targetArtifact = captured;
+				keepKeys.set(target.cacheKey.toHex(), true);
 			}
 
-			storeArtifactsParallel(cache, pendingStores);
 			cache.prune(DEFAULT_MAX_ENTRIES_PER_UNIT, DEFAULT_MAX_TOTAL_BYTES, keepKeys);
-			writeUnitStamp(request.unitStamp, cache.artifactPath(targetArtifact.header.unitName,
-				targetArtifact.header.cacheKey));
-			return targetArtifact;
+			writeUnitStamp(request.unitStamp, cache.artifactPath(target.unitName,
+				target.cacheKey));
+			return target;
 		} catch (_:haxe.Exception) {
 			return null;
 		}
@@ -407,21 +366,6 @@ class CompilationUnitSession {
 		} catch (_:haxe.Exception) {}
 	}
 
-	static function storeArtifactsParallel(cache:CompilationUnitCache,
-			artifacts:Array<CompilationUnitArtifact>):Void {
-		if (artifacts.length == 0)
-			return;
-		var threads = artifacts.length >= 2 ? Parallel.configuredThreads("HAXEON_UNIT_THREADS") : 1;
-		if (artifacts.length >= 2 && threads > 1) {
-			Parallel.forEachWith(artifacts.length, threads, () -> cache, (index, c) -> {
-				c.store(artifacts[index]);
-			}, 1);
-		} else {
-			for (artifact in artifacts)
-				cache.store(artifact);
-		}
-	}
-
 	/**
 	 * Discovers all dependency package units from `request.packageRoots` and `request.dependencyRoots`,
 	 * computes each unit's deterministic `sourceDigest` and inter-package dependencies (scanning
@@ -444,8 +388,7 @@ class CompilationUnitSession {
 			var key = normalizedPathKey(pkgRoot.path);
 			if (!depRootSet.exists(key))
 				continue;
-			if (pkgRoot.packageName == STDLIB_UNIT_NAME
-				|| pkgRoot.packageName == CompilationUnitLoader.BUNDLE_UNIT_NAME)
+			if (pkgRoot.packageName == STDLIB_UNIT_NAME)
 				continue;
 			coveredDepRoots.set(key, true);
 			var existing = rawUnits.get(pkgRoot.packageName);
@@ -490,7 +433,7 @@ class CompilationUnitSession {
 
 		var scans:Array<Null<PackageUnitScan>> = [for (_ in 0...tasks.length) null];
 		var resolvedThreads = threads != null ? threads : (tasks.length >= 2
-			? Parallel.configuredThreads("HAXEON_UNIT_THREADS") : 1);
+			? Parallel.defaultThreads() : 1);
 		if (tasks.length >= 2 && resolvedThreads > 1) {
 			Parallel.forEachWith(tasks.length, resolvedThreads, () -> {
 				var candidates:Map<String, Bool> = [];
@@ -650,6 +593,33 @@ class CompilationUnitSession {
 		return result;
 	}
 
+	/** Whether a module is one of the standard library or of a package `pkg` depends on, itself or through another. */
+	static function dependencyModules(pkg:DependencyPackageUnit, all:Array<DependencyPackageUnit>):ModuleState->Bool {
+		var byName:Map<String, DependencyPackageUnit> = [for (other in all) other.unitName => other];
+		var reached:Map<String, Bool> = [pkg.unitName => true], queue = pkg.dependencies.copy();
+		var filters = [CompilationUnitBuilder.stdlibFilter()];
+		while (queue.length > 0) {
+			var name = queue.pop();
+			if (name == null || reached.exists(name))
+				continue;
+			reached.set(name, true);
+			var dependency = byName.get(name);
+			if (dependency == null)
+				continue;
+			filters.push(dependency.moduleFilter);
+			for (next in dependency.dependencies)
+				queue.push(next);
+		}
+		return CompilationUnitBuilder.combineFilters(filters);
+	}
+
+	/** Whether a module is of one of `packages`, and not `related`. */
+	static function packagesApart(packages:Array<DependencyPackageUnit>,
+			@:escaping related:ModuleState->Bool):ModuleState->Bool {
+				var packaged = CompilationUnitBuilder.combineFilters([for (pkg in packages) pkg.moduleFilter]);
+				return module -> packaged(module) && !related(module);
+			}
+
 	static function hasCompiledModules(active:Compiler, filter:ModuleState->Bool):Bool {
 		for (_ => mod in active.state.modules)
 			if (filter(mod))
@@ -663,7 +633,7 @@ class CompilationUnitSession {
 		var bestName:Null<String> = null;
 		var bestLen = -1;
 		for (pkg in sourcePackages) {
-			if (pkg.name == STDLIB_UNIT_NAME || pkg.name == CompilationUnitLoader.BUNDLE_UNIT_NAME)
+			if (pkg.name == STDLIB_UNIT_NAME)
 				continue;
 			var rootKey = normalizedPathKey(pkg.root);
 			if (isInsideRoot(key, rootKey) && rootKey.length > bestLen) {
@@ -701,8 +671,7 @@ class CompilationUnitSession {
 				break;
 			}
 		}
-		if (shared && commonTop != null && commonTop != STDLIB_UNIT_NAME
-			&& commonTop != CompilationUnitLoader.BUNDLE_UNIT_NAME && !existing.exists(commonTop))
+		if (shared && commonTop != null && commonTop != STDLIB_UNIT_NAME && !existing.exists(commonTop))
 			return commonTop;
 		var trimmed = depRoot;
 		while (trimmed.length > 1 && (StringTools.endsWith(trimmed, "/") || StringTools.endsWith(trimmed, "\\")))
@@ -882,6 +851,69 @@ class CompilationUnitSession {
 
 	static function computeFfiDigest(request:CompilerRequest):UnitDigest
 		return computeFfiDigestPaths(request.ffiInterfaces, request.ffiProjections);
+}
+
+/**
+ * Writes the units of one save, one after the other: of each it keeps only the header, so that a save holds one unit's contents
+ * at a time however many units a program has. It collects as it goes (`collect`), as the written units' garbage would otherwise
+ * grow the heap to the collector's trigger, a multiple of the whole session.
+ */
+private class UnitSaver {
+	final cache:CompilationUnitCache;
+	final active:Compiler;
+
+	/** The headers of the units the session's compiler started from, by key: checked when they were loaded. */
+	final seeded:Map<String, CompilationUnitHeader>;
+
+	/** Made for the first unit the cache does not hold: most saves find all. */
+	var selector:Null<UnitSelector> = null;
+
+	/** The part of the heap that written units may leave as garbage. */
+	static inline final GARBAGE_HEAP_FRACTION = 0.25;
+
+	/** The process's allocated bytes at the save's last collection; negative before the first. */
+	var collectedAt = -1.0;
+
+	public function new(cache:CompilationUnitCache, active:Compiler, seeded:Array<CompilationUnitHeader>) {
+		this.cache = cache;
+		this.active = active;
+		this.seeded = [for (header in seeded) header.cacheKey.toHex() => header];
+	}
+
+	/** The header of the unit `spec` describes, which the cache holds once this returns. */
+	public function ensure(spec:CompilationUnitSpec):CompilationUnitHeader
+		return cached(spec) ?? capture(spec);
+
+	public function cached(spec:CompilationUnitSpec):Null<CompilationUnitHeader> {
+		var digest = spec.sourceDigest;
+		if (digest == null)
+			return null;
+		var known = seeded.get(CompilationUnitCache.computeKey(spec.unitName, spec.compilerVersion,
+			spec.targetProfileKey, spec.optionsKey, digest, spec.dependencyInterfaces).toHex());
+		// Another process may have pruned it since.
+		if (known != null && cache.exists(known.unitName, known.cacheKey))
+			return known;
+		var held = CompilationUnitLoader.load(cache, spec.unitName, spec.compilerVersion, spec.targetProfileKey,
+			spec.optionsKey, digest, spec.dependencyInterfaces);
+		return held == null ? null : held.header;
+	}
+
+	public function capture(spec:CompilationUnitSpec):CompilationUnitHeader {
+		collect();
+		var shared = selector;
+		if (shared == null)
+			selector = shared = new UnitSelector(active.state);
+		return CompilationUnitBuilder.captureAndStore(cache, active.state, spec, shared).header;
+	}
+
+	/** Collects before the first unit, for what the build left, and then once the units written since have left enough. */
+	function collect():Void {
+		var allocated = Collector.allocatedBytes();
+		if (collectedAt >= 0 && allocated - collectedAt < Collector.heapBytes() * GARBAGE_HEAP_FRACTION)
+			return;
+		Collector.collect();
+		collectedAt = allocated;
+	}
 }
 
 /**

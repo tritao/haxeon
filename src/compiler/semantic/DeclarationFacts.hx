@@ -174,6 +174,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public static inline final KIND_INTERFACES = "interfaces";
 	public static inline final KIND_ALIASES = "aliases";
 
+	/** The typedefs with `@:using`, whose extensions every value of the types they name takes (`StaticExtensions`). */
+	public static inline final KIND_EXTENDED_ALIASES = "extended-aliases";
+
 	/**
 	 * Which fields have accessors, by name over every class (a `get`, `set` or `dynamic` access), and which functions are named
 	 * as setters (`set_`): what purity inference asks of a field it reads or writes (`PurityInference`).
@@ -720,14 +723,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/**
 	 * Skipping a stored module can drop a generated body without changing a declaration.
-	 * Mark the missing units so their recorded readers request them again.
+	 * Mark the units `gone` answers for, by module and name, so their recorded readers request them again.
 	 */
-	public function invalidateMissingUnits(skipped:Map<String, Bool>, missing:Map<Int, LostUnit>,
-			generated:String->Bool):Void {
+	public function invalidateMissingUnits(gone:(module:String, unit:String) -> Bool,
+			missing:Map<Int, LostUnit>):Void {
 		ensureLoaded();
 		for (id in resultReaders.keys()) {
 			var record = unitRecord(id);
-			if (record != null && skipped.exists(record.module) && generated(names[id])) {
+			if (record != null && gone(record.module, names[id])) {
 				// The module's old code cannot be restored. Keep only the producer inputs and reads
 				// for this check, even if the missing unit is removed before we visit its readers.
 				if (record.request != null && printChangedAt[id] <= record.revision)

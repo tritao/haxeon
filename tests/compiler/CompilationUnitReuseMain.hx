@@ -8,6 +8,7 @@ import compiler.driver.CompilerDriver;
 import compiler.driver.CompilerSession;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.modules.CodeIdentityTable;
+import compiler.modules.CompilationUnitArtifact;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
 import compiler.modules.CompilationUnitBuilder;
 import compiler.modules.CompilationUnitCache;
@@ -199,6 +200,12 @@ class CompilationUnitReuseMain {
 		+ "\t}\n"
 		+ "}\n";
 
+	/** What saving one small package's unit may allocate (`testUnitsHoldOwnPackage`). */
+	static inline final SAVED_PACKAGE_BYTES = 1500000;
+
+	/** How large its unit may be. */
+	static inline final UNIT_BYTES = 350000;
+
 	static function main():Void {
 		var tmpRoot = Path.join([
 			Sys.getEnv("TMPDIR") ?? "/tmp",
@@ -216,9 +223,13 @@ class CompilationUnitReuseMain {
 			testDriverMultiPackageUnitCache(Path.join([tmpRoot, "driver-multi-pkg"]));
 			testDependencyStructInPackageStruct(Path.join([tmpRoot, "dependency-struct"]));
 			testUnitHoldsCalledMethodClass(Path.join([tmpRoot, "called-method-class"]));
+			testUnitsFoundWithGeneratedText(Path.join([tmpRoot, "generated-text"]));
+			testSessionsOptimizeAsOneBuildDoes(Path.join([tmpRoot, "one-build"]));
+			testUnitsServeProgramsWithOtherExtensions(Path.join([tmpRoot, "other-extensions"]));
+			testUnitsHoldOwnPackage(Path.join([tmpRoot, "own-package"]));
 			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
-			testMultiUnitLoadWithoutBundle(Path.join([tmpRoot, "no-bundle"]));
+			testUnitsCompiledApart(Path.join([tmpRoot, "apart"]));
 			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
 			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
 			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
@@ -719,13 +730,11 @@ class CompilationUnitReuseMain {
 		assert(discovered.length == 2 && discovered[0].unitName == "corelib" && discovered[1].unitName == "mathlib",
 			'expected topological order [corelib, mathlib], got ${[for (d in discovered) d.unitName].join(", ")}');
 
-		// 1. Cold build of AppOne populates stdlib, corelib, mathlib, and _bundle .hxcu artifacts.
+		// 1. Cold build of AppOne populates stdlib, corelib and mathlib .hxcu artifacts.
 		var appOneColdRes = CompilerDriver.compile(appOneReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(FileSystem.exists(Path.join([cacheDir, "stdlib"])), "multi-pkg build must populate stdlib unit");
 		assert(FileSystem.exists(Path.join([cacheDir, "corelib"])), "multi-pkg build must populate corelib unit");
 		assert(FileSystem.exists(Path.join([cacheDir, "mathlib"])), "multi-pkg build must populate mathlib unit");
-		assert(FileSystem.exists(Path.join([cacheDir, CompilationUnitLoader.BUNDLE_UNIT_NAME])),
-			"multi-pkg build must populate composite _bundle unit");
 
 		// 1b. Second fresh session of AppOne (edited body) hits cached stdlib + packages, skipping BOTH parsing & typing.
 		File.saveContent(appOnePath, MULTI_APP_ONE_V2);
@@ -923,16 +932,12 @@ class CompilationUnitReuseMain {
 			created.addSourceRoot(root, true);
 			return created;
 		}
-		function unit(compiled:Compiler, name:String):Bytes {
-			var segment = CompilationUnitLoader.extractSegmentBytes(CompilationUnitBuilder.capture(compiled.state, {
+		function unit(compiled:Compiler, name:String):CompilationUnitArtifact
+			return CompilationUnitBuilder.capture(compiled.state, {
 				unitName: name, compilerVersion: COMPILER_VERSION, targetProfileKey: TARGET_PROFILE,
 				optionsKey: compiled.options.key(), dependencyInterfaces: [],
 				moduleFilter: CompilationUnitBuilder.packagePrefixFilter(name)
-			}));
-			if (segment == null)
-				throw new InternalError('CompilationUnitReuseMain failed: expected a $name segment');
-			return segment;
-		}
+			});
 		var naming = session(), running = session(), fresh = session();
 		naming.update("Main.hx", named);
 		naming.compile("Main", null, false);
@@ -940,8 +945,7 @@ class CompilationUnitReuseMain {
 			compiled.update("Main.hx", runs);
 		var expected = fresh.compile("Main", null, false);
 		running.compile("Main", null, false);
-		var warm = session(new compiler.query.QueryStore.StoredQueries(CompilationUnitBuilder.STORE_IDENTITY_PREFIX,
-			[unit(naming, "support"), unit(running, "app")], true, true, true));
+		var warm = session(CompilationUnitLoader.seed([unit(naming, "support"), unit(running, "app")], true));
 		assert(warm.storeLoaded, "the two units must load together");
 		warm.update("Main.hx", runs);
 		var result = warm.compile("Main", null, false);
@@ -1041,7 +1045,7 @@ class CompilationUnitReuseMain {
 		Sys.putEnv("HAXEON_UNIT_CACHE", previousUnitEnv ?? "");
 	}
 
-	static function testMultiUnitLoadWithoutBundle(workDir:String):Void {
+	static function testUnitsCompiledApart(workDir:String):Void {
 		var appTwoDir = Path.join([workDir, "app2"]);
 		var appTwoPkgDir = Path.join([appTwoDir, "app2"]);
 		var coreDir = Path.join([workDir, "packages", "corelib"]);
@@ -1061,7 +1065,7 @@ class CompilationUnitReuseMain {
 		File.saveContent(mathPath, MATHLIB_CALC_V1);
 		File.saveContent(appTwoPath, MULTI_APP_TWO);
 
-		// 1. Compile corelib and mathlib standalone with --compile-unit=<name> (no backend binary, no _bundle).
+		// 1. Compile corelib and mathlib standalone with --compile-unit=<name> (no backend binary).
 		var unusedOut = Path.join([workDir, "should-not-exist.hl"]);
 		var coreStamp = Path.join([workDir, "corelib.stamp"]);
 		var mathStamp = Path.join([workDir, "mathlib.stamp"]);
@@ -1107,10 +1111,8 @@ class CompilationUnitReuseMain {
 		assert(FileSystem.exists(mathStamp)
 			&& StringTools.endsWith(StringTools.trim(File.getContent(mathStamp)), ".hxcu"),
 			"--unit-stamp must record the resolved .hxcu path for mathlib");
-		assert(!FileSystem.exists(Path.join([cacheDir, CompilationUnitLoader.BUNDLE_UNIT_NAME])),
-			"standalone --compile-unit builds must not create _bundle");
 
-		// 2. Compile AppTwo from the cache with NO _bundle present, passing pre-resolved --unit-input stamps.
+		// 2. Compile AppTwo from the cache, passing pre-resolved --unit-input stamps.
 		var outUncached = Path.join([workDir, "app2-uncached.hl"]);
 		var outCached = Path.join([workDir, "app2-cached.hl"]);
 		var uncachedReq = CompilerArguments.parse([
@@ -1143,9 +1145,204 @@ class CompilationUnitReuseMain {
 		]);
 		var cachedRes = CompilerDriver.compile(cachedReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(cachedRes) > 0,
-			"multi-unit load without _bundle must still restore cached modules");
+			"units compiled apart must still restore cached modules");
 		assert(File.getBytes(outUncached).compare(File.getBytes(outCached)) == 0,
-			"multi-unit load without _bundle must produce byte-identical .hl output");
+			"units compiled apart must produce byte-identical .hl output");
+	}
+
+	/**
+	 * A build that saves units keeps its functions for the next build and edits copies of them, where a build that saves none edits
+	 * them in place: both must give the same program, here one whose struct has a constructor that branches.
+	 */
+	static function testSessionsOptimizeAsOneBuildDoes(workDir:String):Void {
+		FileSystem.createDirectory(workDir);
+		var main = Path.join([workDir, "Main.hx"]);
+		File.saveContent(main,
+			"struct Vector {\n\tpublic final x:Float;\n\tpublic final y:Float;\n\n"
+			+ "\tpublic function new(x:Float, y:Float) {\n\t\tif (!Math.isFinite(x) || !Math.isFinite(y)) throw \"finite\";\n"
+			+ "\t\tthis.x = x;\n\t\tthis.y = y;\n\t}\n\n"
+			+ "\tpublic function length():Float\n\t\treturn Math.sqrt(x * x + y * y);\n\n"
+			+ "\tpublic function normalized():Vector {\n\t\tfinal size = length();\n\t\treturn new Vector(x / size, y / size);\n\t}\n}\n\n"
+			+ "function resolve(values:Array<Float>):Vector {\n\tif (values.length != 2) throw \"two\";\n"
+			+ "\tfinal made = new Vector(values[0], values[1]);\n\tif (made.length() < 1e-12) throw \"zero\";\n"
+			+ "\treturn made.normalized();\n}\n\n"
+			+ "function main():Int\n\treturn resolve([3.0, 4.0]).x > 0.5 ? 1 : 0;\n");
+		function build(name:String, keepSession:Bool):Bytes {
+			var output = Path.join([workDir, name]);
+			var arguments = [
+				"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=$output',
+				'--unit-cache=${keepSession ? Path.join([workDir, "units"]) : "off"}', main
+			];
+			if (!keepSession)
+				arguments.push(compiler.CompileOptions.NO_KEEP_SESSION);
+			CompilerDriver.compile(CompilerArguments.parse(arguments), _ -> {}, new CompilerSession(COMPILER_VERSION));
+			return File.getBytes(output);
+		}
+		assert(build("one.hl", false).compare(build("session.hl", true)) == 0,
+			"a build that saves units must give the program a build that saves none gives");
+	}
+
+	/**
+	 * A package's units serve a program whose own types have a `@:using` the program that saved them knew nothing of: the package's
+	 * bodies are not typed again.
+	 */
+	static function testUnitsServeProgramsWithOtherExtensions(workDir:String):Void {
+		var lib = Path.join([workDir, "corelib"]),
+			app = Path.join([workDir, "app"]),
+			cache = Path.join([
+				workDir,
+				"units"
+			]);
+		for (directory in [workDir, lib, app])
+			FileSystem.createDirectory(directory);
+		var values = Path.join([lib, "Values.hx"]), main = Path.join([app, "Main.hx"]), bodies = 40;
+		File.saveContent(values, "package corelib;\nclass Values {\n" + [
+			for (index in 0...bodies)
+				'\tpublic static function value$index(n:Int):Int\n\t\treturn n + '
+				+ (index == 0 ? "1" : 'value${index - 1}(n)') + ";"
+		].join("\n") + "\n}\n");
+		function build(name:String, cache:String):compiler.Compiler.CompileResult
+			return CompilerDriver.compile(CompilerArguments.parse([
+				"--stdlib=stdlib", '--root=$app', '--package-root=corelib=$lib', '--dependency-root=$lib',
+				"--entry=Main",
+				'--output=${Path.join([workDir, name])}', '--unit-cache=$cache', main, values
+			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		var call = 'corelib.Values.value${bodies - 1}(2)';
+		File.saveContent(main, 'function main():Int\n\treturn $call;\n');
+		build("plain.hl", cache);
+		File.saveContent(main,
+			"class Doubles {\n\tpublic static function doubled(box:Box):Int\n\t\treturn box.held * 2;\n}\n"
+			+ "@:using(Main.Doubles) class Box {\n\tpublic final held:Int;\n\n\tpublic function new(held:Int)\n\t\tthis.held = held;\n}\n"
+			+ 'function main():Int\n\treturn new Box($call).doubled();\n');
+		build("uncached.hl", "off");
+		var retyped = build("extended.hl", cache).metrics.retypedFunctions;
+		assert(retyped < bodies,
+			'a program with a @:using of its own must keep the units\' bodies, but typed $retyped');
+		assert(File.getBytes(Path.join([workDir, "uncached.hl"])).compare(File.getBytes(Path.join([
+			workDir,
+			"extended.hl"
+		]))) == 0,
+			"a program with a @:using of its own must build the same from units");
+	}
+
+	/**
+	 * A program that reads its code identities compiles a standard library module whose text the build makes. The units its build
+	 * saves are found by the next one, which looks them up by the library's files.
+	 */
+	static function testUnitsFoundWithGeneratedText(workDir:String):Void {
+		FileSystem.createDirectory(workDir);
+		var main = Path.join([workDir, "Main.hx"]), cache = Path.join([workDir, "units"]);
+		File.saveContent(main,
+			'function main():Int\n\treturn std.build.CodeIdentity.ofModule("Main") == null ? 1 : 0;\n');
+		function build(name:String, cache:String):compiler.Compiler.CompileResult
+			return CompilerDriver.compile(CompilerArguments.parse([
+				"--stdlib=stdlib", '--root=$workDir', "--entry=Main", '--output=${Path.join([workDir, name])}',
+				'--unit-cache=$cache', main
+			]), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		build("uncached.hl", "off");
+		build("first.hl", cache);
+		assert(restoredModules(build("second.hl", cache)) > 0,
+			"a program reading its code identities must restore the units its last build saved");
+		assert(File.getBytes(Path.join([workDir, "uncached.hl"]))
+			.compare(File.getBytes(Path.join([workDir, "second.hl"]))) == 0,
+			"a program reading its code identities must build the same from units");
+	}
+
+	/**
+	 * In a chain of packages, each using the one before, every unit holds its own package alone: units stay small and
+	 * cost the same to save however long the chain is, so a save's memory does not grow with what a package depends on. The
+	 * standard library's unit names no package, though its generic functions were made for their types. A build that finds a unit
+	 * gone makes the package again and builds what an uncached one does.
+	 */
+	static function testUnitsHoldOwnPackage(workDir:String):Void {
+		FileSystem.createDirectory(workDir);
+		var short = saveChain(Path.join([workDir, "short"]), 3), long = saveChain(Path.join([workDir, "long"]), 9);
+		var perPackage = (long.saveBytes - short.saveBytes) / 6;
+		assert(perPackage < SAVED_PACKAGE_BYTES,
+			'saving one more package must allocate less than $SAVED_PACKAGE_BYTES bytes, not $perPackage');
+		var last = unitBytes(long.cache, "chain8");
+		assert(last < UNIT_BYTES,
+			'the last package of a chain must not hold the ones before it: its unit has $last bytes, over $UNIT_BYTES');
+
+		var libraries = FileSystem.readDirectory(Path.join([long.cache, "stdlib"]));
+		assert(libraries.length == 1, "the chain must save one standard library unit");
+		var library = compiler.modules.CompilationUnitCodec.decode(File.getBytes(Path.join([
+			long.cache,
+			"stdlib",
+			libraries[0]
+		])));
+		for (needed in library.tables.requiredFunctions)
+			assert(!StringTools.startsWith(needed.module, "chain"),
+				'the standard library unit must not need the program\'s ${needed.module}');
+
+		FileTree.remove(Path.join([long.cache, "chain4"]));
+		var result = long.build(long.cache);
+		assert(restoredModules(result) > 0, "a build that lacks one unit must restore the others");
+		assert(long.output(long.cache).compare(long.output("off")) == 0,
+			"a build that lacks one unit must build what an uncached one does");
+		assert(FileSystem.exists(Path.join([long.cache, "chain4"])), "the unit made again must be saved");
+		assert(Lambda.count(long.build(long.cache).retyped, (name:String) -> StringTools.startsWith(name, "chain"))
+			== 0,
+			"a build that finds every unit must not type the packages again");
+	}
+
+	/** Builds a program over `count` chained packages without units and with, for what saving them allocates. */
+	static function saveChain(workDir:String, count:Int) {
+		FileSystem.createDirectory(workDir);
+		var paths:Array<String> = [], flags:Array<String> = [];
+		for (index in 0...count) {
+			var root = Path.join([workDir, 'chain$index']), path = Path.join([root, "Link.hx"]);
+			FileSystem.createDirectory(root);
+			var methods = [
+				for (method in 0...40)
+					'\tpublic static function step$method(value:Int):Int\n\t\treturn '
+					+ (index == 0 ? 'value + $method' : 'chain${index - 1}.Link.step$method(value) + $method') + ";\n"
+			];
+			File.saveContent(path, 'package chain$index;\n\nclass Key {\n\tpublic final id:Int;\n'
+				+ "\tpublic function new(id:Int)\n\t\tthis.id = id;\n}\n\nclass Link {\n"
+				+ methods.join("")
+				+ "\tpublic static function keys(value:Int):Int {\n"
+				+ '\t\tvar keys = [for (id in 0...value) new Key(id)], names = [for (key in keys) \'k\' + key.id => key];\n'
+				+ "\t\treturn keys.length + (names.exists(\'k1\') ? 1 : 0)"
+				+ (index == 0 ? "" : ' + chain${index - 1}.Link.keys(value)') + ";\n\t}\n}\n");
+			paths.push(path);
+			flags.push('--package-root=chain$index=$root');
+			flags.push('--dependency-root=$root');
+		}
+		var main = Path.join([workDir, "Main.hx"]), last = 'chain${count - 1}.Link';
+		File.saveContent(main, 'function main():Int\n\treturn $last.keys(4) + $last.step1(2);\n');
+		function outputPath(cache:String):String
+			return Path.join([workDir, cache == "off" ? "uncached.hl" : "cached.hl"]);
+		function build(cache:String):compiler.Compiler.CompileResult
+			return CompilerDriver.compile(CompilerArguments.parse([
+				"--stdlib=stdlib",
+				'--root=$workDir',
+				"--entry=Main",
+				'--output=${outputPath(cache)}',
+				'--unit-cache=$cache'
+			].concat(flags).concat([main]).concat(paths)), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		function allocated(cache:String):Float {
+			var before = portable.Collector.allocatedBytes();
+			build(cache);
+			return portable.Collector.allocatedBytes() - before;
+		}
+		var cache = Path.join([workDir, "units"]);
+		// The first build of a process fills its shared tables.
+		build("off");
+		var uncached = allocated("off"), saving = allocated(cache);
+		return {
+			cache: cache,
+			build: build,
+			output: (which: String) -> File.getBytes(outputPath(which)),
+			saveBytes: saving - uncached
+		};
+	}
+
+	/** The size of the unit of package `name` in `cache`, which holds one of it. */
+	static function unitBytes(cache:String, name:String):Int {
+		var directory = Path.join([cache, name]), files = FileSystem.readDirectory(directory);
+		assert(files.length == 1, 'the cache must hold one unit of $name');
+		return FileSystem.stat(Path.join([directory, files[0]])).size;
 	}
 
 	static function testReadOnlyFallbackCache(workDir:String):Void {
@@ -1256,6 +1453,7 @@ class CompilationUnitReuseMain {
 				'--output=$unusedOut'
 			].concat(packageFlags)
 				.concat(rules).concat([valuePath])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		// As a build does, the app's request lists its packages' sources: a unit's bodies hold for the file names they were typed by.
 		function appCompile(rules:Array<String>, unitInput:Bool):compiler.Compiler.CompileResult
 			return CompilerDriver.compile(CompilerArguments.parse([
 				"--stdlib=stdlib",
@@ -1264,7 +1462,7 @@ class CompilationUnitReuseMain {
 				'--output=${Path.join([workDir, "app.hl"])}',
 				'--unit-cache=$cacheDir'
 			].concat(packageFlags)
-				.concat(unitInput ? ['--unit-input=$stamp'] : []).concat(rules).concat([mainPath])), _ -> {},
+				.concat(unitInput ? ['--unit-input=$stamp'] : []).concat(rules).concat([mainPath, valuePath])), _ -> {},
 				new CompilerSession(COMPILER_VERSION));
 		function reusesUnit(result:compiler.Compiler.CompileResult):Bool
 			return restoredModules(result) > 0 && result.retyped.indexOf("nullkit.Value.size") < 0;
@@ -1277,7 +1475,6 @@ class CompilationUnitReuseMain {
 			};
 		var warn = ["--null-safety=warn:nullkit", "--null-safety=off:elsewhere"];
 		unitCompile(warn);
-		// The first build saves the bundle of the units it loads, which the ones after it restore whole.
 		appCompile(warn, true);
 		assert(reusesUnit(appCompile(warn, true)), "the app reuses the unit built under the rules it has");
 		assert(reusesUnit(appCompile(warn, false)), "a fresh session seeds from the unit under the same rules");

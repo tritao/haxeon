@@ -12,6 +12,8 @@ import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
 import compiler.modules.StoredModuleCodec.StoredDeclarations;
 import compiler.modules.StoredModuleCodec.StoredParse;
+import compiler.modules.UnitSelector.RequiredFunctions;
+import compiler.modules.UnitSelector.UnitSelection;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 import portable.WideDigest;
@@ -51,6 +53,18 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	/** The declarations `restore` read: the generated ones alone, each module's own being restored onto the module. */
 	var restoredDeclarations:Null<TypedDeclarations> = null;
+
+	/** The units a save leaves out of their modules (`UnitSelection.foreign`); null for a store that holds the session. */
+	var leftOut:Null<Map<String, Bool>> = null;
+
+	/**
+	 * What the loaded compilation units' code uses of modules outside its own unit (`UnitSelection.required`), which `Compiler`
+	 * gives a session such units start; null for any other session.
+	 */
+	public var required:Null<Array<RequiredFunctions>> = null;
+
+	/** Whether the build in progress restored a unit's module whose code may use what nothing typed (`mayReachUntyped`). */
+	var unresolved = false;
 
 	/** By module, what the store holds of it: the digest of its record, and the state it was written from. */
 	var written:Map<String, WrittenRecord<ModuleState>> = [];
@@ -122,83 +136,15 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/**
-	 * Serializes a self-contained whole query-store segment containing only the modules of `state` matching `include`
-	 * (plus their IR functions, declaration facts, and session declarations) for a persistent `CompilationUnitArtifact`
-	 * (ADR 0005 Migration Step 2), without disturbing this `StoredModules` instance's incremental capture state.
+	 * Serializes a whole query-store segment holding only what `selection` takes of `state` (its modules, their IR functions and
+	 * declaration facts, with the session declarations) for a persistent `CompilationUnitArtifact` (ADR 0005), without disturbing
+	 * this `StoredModules` instance's incremental capture state.
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
-			include:ModuleState->Bool):portable.io.SegmentedBytes {
+			selection:UnitSelection):portable.io.SegmentedBytes {
 		var boot = new UnitInitializers(state.typedDeclarations);
-		var unit = new StoredModules(), subset:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [];
-		// The modules holding lowered functions, by function and by the classes they declare.
-		var symbolOwners:Map<Int, ModuleState> = [], classOwners:Map<Int, ModuleState> = [];
-		for (mod in state.modules) {
-			var lowered = false;
-			for (symbol => entry in mod.units.all)
-				if (entry.ir != null && !entry.irPending && entry.typed != null) {
-					symbolOwners.set(IrSymbol.of(symbol).id, mod);
-					lowered = true;
-				}
-			var outline = mod.outline;
-			if (lowered && outline != null)
-				for (name in outline.classes)
-					classOwners.set(IrSymbol.of(name).id, mod);
-		}
-		var bases:Map<Int, Int> = [];
-		var declarations = state.typedDeclarations;
-		if (declarations != null)
-			for (declared in declarations.classes) {
-				var base = declared.base;
-				if (base != null)
-					bases.set(IrSymbol.of(declared.name).id, IrSymbol.of(base).id);
-			}
-		var queue:Array<ModuleState> = [];
-		function addModule(mod:ModuleState):Void {
-			if (subset.exists(mod.name))
-				return;
-			subset.set(mod.name, mod);
-			queue.push(mod);
-		}
-		// A class and the classes it inherits methods from.
-		function addClass(id:Int):Void {
-			var at:Null<Int> = id;
-			while (at != null) {
-				var owner = classOwners.get(at);
-				if (owner != null)
-					addModule(owner);
-				at = bases.get(at);
-			}
-		}
-		for (mod in state.modules)
-			if (include(mod))
-				addModule(mod);
-		// Transitively include the modules of what a saved IR body reaches, as the reachability walk follows it: the functions it
-		// calls, the classes it constructs and those it calls a method through, so restoring a unit segment never leaves a
-		// dangling call to an uncached module: a build does not type what a restored body reaches.
-		var cursor = 0;
-		while (cursor < queue.length) {
-			var mod = queue[cursor++];
-			for (symbol => entry in mod.units.all) {
-				var ir = entry.ir;
-				if (ir != null && !entry.irPending && entry.typed != null) {
-					functions.set(IrSymbol.of(symbol).id, true);
-					var body = ir.encodedBody();
-					for (row in body.rows())
-						switch body.opcode(row) {
-							case compiler.ir.IrOpcode.Call | compiler.ir.IrOpcode.StaticClosure
-								| compiler.ir.IrOpcode.InstanceClosure:
-								var owner = symbolOwners.get(body.symbol(row).id);
-								if (owner != null)
-									addModule(owner);
-							case compiler.ir.IrOpcode.NewObject:
-								addClass(body.symbol(row).id);
-							case compiler.ir.IrOpcode.MethodCall:
-								addClass(body.valueSymbolId(body.operand(row, 0)).toInt());
-							default:
-						}
-				}
-			}
-		}
+		var unit = new StoredModules(), subset = selection.modules, functions = selection.functions;
+		unit.leftOut = selection.foreign;
 		unit.modules = subset;
 		unit.declarations = state.typedDeclarations;
 		unit.facts = state.declarationFacts;
@@ -211,7 +157,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			state.declarationFacts.snapshotModules(inUnit, state.purity.stored),
 			state.purity.stored.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotModules(inUnit),
-			state.declarationFacts.prints.snapshotValidation(inUnit),
+			state.declarationFacts.prints.snapshotValidation(name -> !inUnit(name)
+				&& !selection.unrelated.exists(name)),
 			{kind: state.loweringFacts.openness},
 			{kind: state.loweringFacts.owners},
 			{kind: state.loweringFacts.layouts},
@@ -302,7 +249,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			final moduleState = state;
 			output.text(name);
 			output.flag(true);
-			var digest = writeRecord(output, () -> writeModule(output, held, moduleState, facts, declarations, boot));
+			var digest = writeRecord(output,
+				() -> writeModule(output, held, moduleState, facts, declarations, boot, leftOut));
 			written.set(name, new WrittenRecord(moduleState, digest));
 		}
 		for (name in removed) {
@@ -402,6 +350,28 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return restoredRecords > 0;
 	}
 
+	/**
+	 * Whether the build in progress restored code that uses a function nothing holds typed: the units of a session are saved apart,
+	 * so a unit's code can name one of a module no unit holds, whose text changed, or whose unit was saved by a build that never
+	 * reached it. The build then follows all the program reaches, as a restored body is otherwise taken as settled with everything
+	 * it names.
+	 */
+	public function mayReachUntyped():Bool
+		return unresolved;
+
+	/** Whether every function the loaded units' code uses is typed in `state`. */
+	static function resolved(required:Array<RequiredFunctions>, state:SessionState):Bool {
+		for (needed in required) {
+			var module = state.modules.get(needed.module);
+			if (module == null)
+				return false;
+			for (name in needed.functions)
+				if (!module.units.hasTyped(name))
+					return false;
+		}
+		return true;
+	}
+
 	/** Whether the loaded store holds a record for module `name` that has not yet been committed away. */
 	public function hadStoredModule(name:String):Bool
 		return pending.exists(name);
@@ -443,6 +413,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>,
 			missing:Map<Int, LostUnit>):Void {
+		unresolved = false;
 		restoredInBuild = [];
 		restoredDeclarationsInBuild = false;
 		var declared = pendingDeclarations;
@@ -557,20 +528,22 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			written.set(name, new WrittenRecord(null, record.digest));
 			restoredRecords++;
 		}
-		if (!compiler.core.Maps.isEmpty(skipped))
-			facts.invalidateMissingUnits(skipped, missing,
-				unit -> !restoredGenerated.exists(unit) && missingGeneratedBody(unit));
+		var needed = required;
+		if (needed != null && restoredInBuild.length > 0) {
+			unresolved = !resolved(needed, state);
+			facts.invalidateMissingUnits((name, unit) -> {
+				var module = state.modules.get(name);
+				return UnitSelector.generated(unit) && (module == null || !module.units.hasTyped(unit));
+			}, missing);
+		} else if (!compiler.core.Maps.isEmpty(skipped))
+			facts.invalidateMissingUnits((name, unit) -> skipped.exists(name) && !restoredGenerated.exists(unit)
+				&& UnitSelector.generated(unit), missing);
 	}
 
 	// A generic function lives with its declaration. A shared helper lives with its subject, which can be in a different
 	// module from every caller, or in the shared helper module for a type no declaration owns (`SharedHelperModule`).
 	static function specialization(name:String):Bool
 		return GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name);
-
-	static function missingGeneratedBody(name:String):Bool {
-		return specialization(name)
-			|| compiler.compilation.ModuleFunctionEdges.sharedName(name);
-	}
 
 	static function complete(stored:RestoredModule, state:SessionState,
 			facts:compiler.semantic.DeclarationFacts):Bool {
@@ -632,7 +605,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 */
 	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
 			facts:Null<compiler.semantic.DeclarationFacts>,
-			declarations:Null<TypedDeclarations>, ?boot:UnitInitializers):Void {
+			declarations:Null<TypedDeclarations>, ?boot:UnitInitializers, ?leftOut:Map<String, Bool>):Void {
 		var writer = new ModuleRecordWriter(output, held);
 		output.scalar(state.source.contentHash());
 		output.scalar(state.source.secondContentHash());
@@ -647,6 +620,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		// Put compiler-owned helpers first so an edited module can read them before any stale source span.
 		var helpers:Array<String> = [], specializations:Array<String> = [], names:Array<String> = [];
 		for (name => unit in state.units.all) {
+			if (leftOut != null && leftOut.exists(name))
+				continue;
 			var typed = unit.typed;
 			if (unit.ir != null && typed != null && !unit.irPending && independentHelper(typed))
 				helpers.push(name);
@@ -863,7 +838,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			generatedOnly:Bool):Void {
 		for (_ in 0...input.count()) {
 			var name = input.text();
-			if (generatedOnly && !missingGeneratedBody(name))
+			if (generatedOnly && !UnitSelector.generated(name))
 				break;
 			var typedBody = input.flag(), irPending = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;

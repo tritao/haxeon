@@ -292,7 +292,7 @@ class SemanticAssembly {
 				noReturn: [],
 				inference: null
 			},
-			staticExtensions: new StaticExtensionTable([], [], [], "", null, null),
+			staticExtensions: StaticExtensionTable.empty(),
 			aliasSetupMs: result.aliasSetupMs,
 			canonicalizationMs: result.canonicalizationMs,
 			contributionReuseMs: result.contributionReuseMs,
@@ -363,10 +363,17 @@ class SemanticAssembly {
 		var canReuseRestoredDeclarations = session.storedModules.canReuseDeclarationsOnRestart(session, names,
 			entryModule, context.nativeLayoutTarget(), universeDigest);
 		var arriving = moduleSetFacts(session, facts, previousNames, programNames);
+		// What a type's `@:using` resolves to is not in the type's declaration, which is all its readers' records hold of it.
+		for (name => extended in staticExtensions.extendedTypes) {
+			var state = modules.get(name), previousKey = state == null ? "" : state.staticExtensionKey();
+			if (previousKey != "" && previousKey != staticExtensions.keyOfModule(name))
+				for (type in extended)
+					facts.changed(facts.id(FactAspect.Shape, type));
+		}
 		// Whether this build's edits can have stopped the program reaching a library body it reached: a module left, a module's
 		// static extensions changed, a library declares a function it did not, or a changed body or declaration gives less
-		// than it gave (below).
-		var reachMayDrop = false;
+		// than it gave (below). A build whose restored code may use what nothing typed walks whole as well.
+		var reachMayDrop = context.state.storedModules.mayReachUntyped();
 		// The modules a declaration that is no function changed in (`PrintsUpdate.beyondFunctions`), and the libraries any
 		// declaration changed in: the demand walk follows their declarations again (`DemandedBodies.followAgain`).
 		var declarationsAgain:Array<String> = [];

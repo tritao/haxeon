@@ -475,6 +475,7 @@ class Compiler {
 				shiftIdentityTables(state);
 			storeLoaded = state.queries.load(stored.identity, stored.segments, stored.prefixMatch,
 				stored.independentSegments);
+			state.storedModules.required = stored.required;
 		}
 		state.inputs.setOptions(options.key());
 		ffi = new FfiRegistry(projectedFfiModule, removedFfiModule);
