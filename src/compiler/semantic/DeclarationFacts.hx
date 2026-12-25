@@ -912,16 +912,17 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		return writtenSince(since);
 	}
 
-	/** Keep the unit records of the selected modules and the records their reads reach, including
-	 * shared specializations. Preserve the key numbers referenced by owned prints and dependency edges, and by the purity nodes
+	/** Keep the unit records of the selected modules, but for the units `leftOut` names, and the records their reads reach,
+	 * including shared specializations. Preserve the key numbers referenced by owned prints and dependency edges, and by the purity nodes
 	 * of the modules (`StoredPurity.snapshotModules`). */
-	public function snapshotModules(@:escaping include:String->Bool,
+	public function snapshotModules(@:escaping include:String->Bool, leftOut:Map<String, Bool>,
 			purity:StoredPurity):compiler.query.QueryDatabase.QuerySnapshotSection
-		return {kind: this, write: output -> writeSelected(output, include, purity)};
+		return {kind: this, write: output -> writeSelected(output, include, leftOut, purity)};
 
 	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool,
-			purity:StoredPurity):Void {
+			leftOut:Map<String, Bool>, purity:StoredPurity):Void {
 		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
+		var declared:Map<String, Bool> = [];
 		function visit(id:Int):Void {
 			if (seen.get(id) == 0) {
 				seen.set(id, 1);
@@ -930,8 +931,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		for (id in records) {
 			var record = unitRecord(id);
-			if (record != null && include(record.module))
+			if (record != null && include(record.module) && !leftOut.exists(names[id])) {
 				visit(id);
+				var name = names[id], dot = name.lastIndexOf(".");
+				if (dot > 0)
+					declared.set(name.substr(0, dot), true);
+			}
 		}
 		var next = 0;
 		while (next < pending.length) {
@@ -958,13 +963,28 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				for (specialization in record.specializations)
 					retain(specialization);
 		}
-		for (id in 0...dependencies.length) {
-			var through = dependencies[id];
-			if (through != null) {
-				retain(id);
-				for (target in through)
-					retain(target);
+		// Of the facts every module's declarations go through, those of the modules' own declarations and all they lead to: what
+		// another module's go through is in that module's unit, or found again with its prints. An implicit constructor has no print:
+		// the class does, or a unit of it is saved.
+		var ahead:Array<Int> = [];
+		prints.visitKeys(include, id -> if (aspects[id] == (FactAspect.Shape:Int)) declared.set(names[id], true));
+		for (id in 0...dependencies.length)
+			if (dependencies[id] != null) {
+				var name = names[id], dot = name.lastIndexOf(".");
+				if (seen.get(id) != 0 || declared.exists(name) || dot > 0 && declared.exists(name.substr(0, dot))) {
+					retain(id);
+					ahead.push(id);
+				}
 			}
+		var led = 0;
+		while (led < ahead.length) {
+			var through = dependencies[ahead[led++]];
+			if (through != null)
+				for (target in through)
+					if (seen.get(target) == 0) {
+						retain(target);
+						ahead.push(target);
+					}
 		}
 		// Each key packs the original 24-bit query slot and the eight-bit aspect.
 		output.int(compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED);
@@ -1003,12 +1023,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	function writeMemos(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, records:Array<Int>,
 			selected:Null<haxe.io.Bytes>):Void {
-		// Only retained readers can observe historical change stamps. Keep every dependency edge
+		// Only retained readers can observe historical change stamps. Keep the dependency edges of every selected fact
 		// alongside the restored prints, even for declarations first read after the restart.
 		var written = [
 			for (id in 0...names.length)
 				if (stateChangedAt[id] > since
-				&& (selected == null || selected.get(id) == 1 || dependencies[id] != null))
+				&& (selected == null || selected.get(id) == 1 || selected.get(id) != 0 && dependencies[id] != null))
 				id
 		];
 		output.int(written.length);
@@ -1052,6 +1072,39 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** By the fact the segment being loaded held, its id in this process. */
 	var loadedIds:Array<Int> = [];
 
+	/**
+	 * The facts `loadedIds` holds, as a segment that lists few of them does (`QueryStoreFormat.KEYS_LISTED`): the number it saved each
+	 * under, then its id in this process. Null when `loadedIds` is the segment's own.
+	 */
+	var loadedListed:Null<Array<Int>> = null;
+
+	/** `loadedIds` of a segment that lists its facts: one table for all, as each lists few of the numbers up to its greatest. */
+	var listedIds:Array<Int> = [];
+
+	/** Makes `listedIds` the table of the segment that listed `listed`. */
+	function useListed(listed:Array<Int>):Void {
+		var before = loadedListed;
+		if (before != null)
+			for (at in 0...before.length >> 1)
+				listedIds[before[at << 1]] = -1;
+		for (at in 0...listed.length >> 1) {
+			var saved = listed[at << 1];
+			while (listedIds.length <= saved)
+				listedIds.push(-1);
+			listedIds[saved] = listed[(at << 1) + 1];
+		}
+		loadedListed = listed;
+		loadedIds = listedIds;
+	}
+
+	/** Makes `ids` the segment's own table of its facts. */
+	function useDense(ids:Array<Int>):Void {
+		if (loadedListed != null)
+			useListed([]);
+		loadedListed = null;
+		loadedIds = ids;
+	}
+
 	override function loadKeys(input:compiler.query.QueryStore.QueryStoreReader):Void {
 		var identity = keyIdentity;
 		if (identity == null)
@@ -1060,7 +1113,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		if (count > compiler.query.QueryKind.QueryRead.KEY_MASK + 1)
 			throw new compiler.core.InternalError("invalid fact count in query store");
 		if (form == compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_CHANGED) {
-			loadedIds = compiler.query.StoredKeys.readChanges(input, loadedIds, count, () -> readFact(input));
+			useDense(compiler.query.StoredKeys.readChanges(input, loadedIds, count, () -> readFact(input)));
 			loadedMemosAt = input.tell();
 			return;
 		}
@@ -1074,29 +1127,35 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		var result:Array<Int> = [];
 		if (form == compiler.query.QueryStoreFormat.QueryStoreFormat.KEYS_LISTED) {
-			result.reserve(count);
+			result.reserve(count << 1);
+			var last = -1;
 			for (_ in 0...count) {
 				var packed = input.int(), slot = packed >>> 8, aspect = packed & 255;
-				if (slot < result.length || aspect >= ASPECT_COUNT)
+				if (slot <= last || aspect >= ASPECT_COUNT)
 					throw new compiler.core.InternalError("invalid sparse fact key");
-				while (result.length < slot)
-					result.push(-1);
+				last = slot;
+				result.push(slot);
 				result.push(rawId(cast aspect, input.text()));
 			}
+			useListed(result);
 		} else {
 			result.resize(count);
 			for (i in 0...count)
 				result[i] = readFact(input);
+			useDense(result);
 		}
-		loadedIds = result;
 		loadedMemosAt = input.tell();
 	}
 
 	override function captureKeyState():compiler.query.QueryKind.QueryKeyState
-		return new compiler.query.QueryKind.QueryKeyState(loadedIds, loadedMemosAt, [], 0);
+		return new compiler.query.QueryKind.QueryKeyState(loadedListed ?? loadedIds, loadedMemosAt, [],
+			loadedListed == null ? 0 : 1);
 
 	override function restoreKeyState(state:compiler.query.QueryKind.QueryKeyState):Void {
-		loadedIds = state.keys;
+		if (state.whole == 1)
+			useListed(state.keys);
+		else
+			useDense(state.keys);
 		loadedMemosAt = state.memosAt;
 	}
 
@@ -1168,8 +1227,27 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		storedKeys.follow(loadedIds, aspects, names.length);
 	}
 
-	override function endSegment():Void
+	override function endSegment():Void {
 		loadedIds = [];
+		loadedListed = null;
+		listedIds = [];
+	}
+
+	/** The names of the facts of `aspect` that the units of the modules `include` takes read. */
+	public function namesRead(aspect:FactAspect, include:String->Bool):Map<String, Bool> {
+		var read:Map<String, Bool> = [];
+		for (id in 0...resultLimit) {
+			var record = unitRecord(id);
+			if (record != null && include(record.module))
+				for (fact in record.reads)
+					if (compiler.query.QueryKind.QueryRead.kind(fact) == index) {
+						var key = compiler.query.QueryKind.QueryRead.key(fact);
+						if (aspects[key] == (aspect:Int))
+							read.set(names[key], true);
+					}
+		}
+		return read;
+	}
 
 	/** Calls `each` with every fact of `aspect` named so far. */
 	public function forEach(aspect:FactAspect, each:(id:Int, name:String) -> Void):Void {

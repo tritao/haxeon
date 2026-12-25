@@ -1,7 +1,6 @@
 package compiler.compilation;
 
 import compiler.core.PeakProbe;
-import compiler.core.PhaseCollections;
 import compiler.core.AllocationMeter;
 import compiler.abi.LambdaAlignment;
 import compiler.abi.PatchPlanner;
@@ -265,7 +264,7 @@ class HashLinkBackendSession implements BackendSession {
 		placedSources = sources;
 		candidateAssembler.checkReuse = context.options.checkReuse;
 		candidateAssembler.irVerified = true;
-		candidateAssembler.consumesProgram = plainBuild && !context.options.keepIr;
+		candidateAssembler.consumesProgram = plainBuild && !context.keepsIr();
 		candidateAssembler.livePatching = context.livePatching;
 		candidateAssembler.queries = queries;
 		if (plainBuild && queries != null) {
@@ -306,8 +305,7 @@ class HashLinkBackendSession implements BackendSession {
 			releaseAssembled(context, candidateAssembler, [assemblyIr, ir]);
 		var assembledAt = Sys.time() * 1000.0;
 		PeakProbe.mark("backend-assembled");
-		PhaseCollections.end("backend", context.options.phaseCollections, context.options.keepSession,
-			context.state.buildsFromNothing());
+		context.endPhase("backend");
 		var allocationAfterAssembly = AllocationMeter.sample();
 		snapshotCache = attachSourceTexts(context, assembly.module, candidateAssembler.developmentMetadata,
 			manifestPlan, snapshotCache);
@@ -725,7 +723,7 @@ class HashLinkBackendSession implements BackendSession {
 	static function releaseAssembled(context:CompilationContext, assembler:HlModuleAssembler,
 			programs:Array<IrProgram>):Void {
 		assembler.releaseAfterPlainAssembly(assembler.queries != null);
-		if (context.options.keepIr)
+		if (context.keepsIr())
 			return;
 		for (program in programs) {
 			program.functions = [];
@@ -787,7 +785,7 @@ class HashLinkBackendSession implements BackendSession {
 			reachable = plain.reachable,
 			names =
 				[for (name in regenerated) if (reachable.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
-		if (!context.options.keepIr && !context.options.checkReuse) {
+		if (!context.keepsIr() && !context.options.checkReuse) {
 			var sole = compiler.ir.IrFunction.soleBodies(ir.functions);
 			for (fn in ir.functions)
 				if (!reachable.exists(fn.symbol.symbolId()) && sole.get(fn.body) == true)

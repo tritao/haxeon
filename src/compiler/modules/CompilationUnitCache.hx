@@ -29,6 +29,12 @@ class CompilationUnitCache {
 	public static inline final FILE_EXTENSION = ".hxcu";
 	public static inline final READONLY_ENV = "HAXEON_UNIT_CACHE_READONLY";
 
+	/** What follows an artifact's name in that of the file it is written to first (`store`). */
+	static inline final TEMPORARY_INFIX = ".hxcu.tmp.";
+
+	/** No write takes this long: a temporary file older than this was left by a process that was killed. */
+	static inline final ABANDONED_AFTER_SECONDS = 3600.0;
+
 	static inline final KEY_DOMAIN = "HXCU-CACHE-KEY-V1";
 	static inline final INTERFACE_DOMAIN = "HXCU-INTERFACE-DIGEST-V1";
 
@@ -177,17 +183,22 @@ class CompilationUnitCache {
 		return Path.join([root, sanitizeUnitName(unitName), cacheKey.toHex() + FILE_EXTENSION]);
 
 	/** Returns true when a file currently exists in the writable or any read-only layer for `(unitName, cacheKey)`. */
-	public function exists(unitName:String, cacheKey:UnitDigest):Bool {
-		var path = artifactPath(unitName, cacheKey);
-		if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
-			return true;
-		for (roRoot in readOnlyRoots) {
-			var roPath = artifactPathIn(roRoot, unitName, cacheKey);
-			if (FileSystem.exists(roPath) && !FileSystem.isDirectory(roPath))
-				return true;
+	public function exists(unitName:String, cacheKey:UnitDigest):Bool
+		return heldPath(unitName, cacheKey) != null;
+
+	/** The file that holds `(unitName, cacheKey)`, in the writable cache or else in the first read-only layer that has it, or null. */
+	public function heldPath(unitName:String, cacheKey:UnitDigest):Null<String> {
+		for (root in [cacheRoot].concat(readOnlyRoots)) {
+			var path = artifactPathIn(root, unitName, cacheKey);
+			if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+				return path;
 		}
-		return false;
+		return null;
 	}
+
+	/** The bytes the writable cache spends on `(unitName, cacheKey)`: 0 when it does not hold it. */
+	public function writtenSize(unitName:String, cacheKey:UnitDigest):Int
+		return try FileSystem.stat(artifactPath(unitName, cacheKey)).size catch (_:haxe.Exception) 0;
 
 	/**
 	 * Encodes and atomically stores `artifact` under `<cacheRoot>/<unitName>/<cacheKey>.hxcu`
@@ -306,7 +317,8 @@ class CompilationUnitCache {
 	 *    at most `maxTotalBytes`.
 	 *
 	 * Artifacts matching `keepKeys` (by cache-key hex, `"<unitDir>/<keyHex>"`, filename, or full path)
-	 * are never deleted. Missing or concurrently-removed files are silently ignored so parallel builds
+	 * are never deleted: a build saves no more than fits the byte cap (`CompilationUnitSession.saveUnits`). Temporary files a
+	 * killed process left are removed once they are old. Missing or concurrently-removed files are silently ignored so parallel builds
 	 * never fail on eviction. Returns the number of `.hxcu` files removed.
 	 */
 	public function prune(maxEntriesPerUnit:Int = 4, maxTotalBytes:Int = 512 * 1024 * 1024,
@@ -335,6 +347,14 @@ class CompilationUnitCache {
 				continue;
 			var unitEntries:Array<PruneEntry> = [];
 			for (fileName in files) {
+				if (fileName.indexOf(TEMPORARY_INFIX) > 0) {
+					var left = Path.join([dirPath, fileName]);
+					var age = try Sys.time() - FileSystem.stat(left).mtime.getTime()
+						/ 1000.0 catch (_:haxe.Exception) 0.0;
+					if (age > ABANDONED_AFTER_SECONDS)
+						tryDeleteFile(left);
+					continue;
+				}
 				if (!StringTools.endsWith(fileName, FILE_EXTENSION))
 					continue;
 				var fullPath = Path.join([dirPath, fileName]);

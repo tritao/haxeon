@@ -2,9 +2,11 @@ package compiler.compilation;
 
 import compiler.compilation.ModuleFunctionEdges.RetentionEntry;
 import compiler.core.InternalError;
+import compiler.core.Maps;
 import compiler.semantic.DeclarationFacts;
 import compiler.semantic.DeclarationFacts.FactAspect;
 import compiler.semantic.DeclarationFacts.UnitReads;
+import compiler.types.typing.RetainedFromPrevious.RetainedTypes;
 
 enum RetentionGroup {
 	Owner;
@@ -182,5 +184,48 @@ class RetentionDemand {
 		for (id in reached.keys())
 			if (!calls.exists(id))
 				throw new InternalError('Retention index kept unreachable specialization "${facts.name(id)}"');
+	}
+}
+
+/**
+ * The demand of a build whose bodies compilation units gave (`RestoredReach`): each function's as the walk reaches it. The units
+ * hold bodies only other programs reach, and the generated types those name are no part of this one: code that tests a value
+ * against every class or enum the program has would test for them too.
+ */
+class ReachedDemand {
+	final reach:ProgramUnits.RestoredReach;
+	final demand:RetentionDemand;
+	final scan:RetentionScan;
+	final roots:Map<String, RetentionEntry>;
+
+	/** By unit, the specializations its record asks for. */
+	final asked:Map<String, Array<Int>>;
+
+	var next = 0;
+
+	public function new(reach:ProgramUnits.RestoredReach, demand:RetentionDemand, scan:RetentionScan,
+			asked:Map<String, Array<Int>>) {
+		this.reach = reach;
+		this.demand = demand;
+		this.scan = scan;
+		this.asked = asked;
+		roots = [for (entry in scan.roots) entry.name => entry];
+	}
+
+	/** The types the functions reached since the last call take besides those taken before; null for none. */
+	public function take(known:Map<String, Bool>, knownEnums:Map<String, Bool>):Null<RetainedTypes> {
+		var classes = demand.classes.copy(), enums = demand.enums.copy();
+		while (next < reach.walked.length) {
+			var name = reach.walked[next++], root = roots.get(name);
+			if (root != null)
+				demand.entries.push(root);
+			for (id in asked.get(name) ?? [])
+				demand.request(id);
+		}
+		demand.drain(known, knownEnums, scan.members);
+		function added(before:Map<String, Bool>, after:Map<String, Bool>):Map<String, Bool>
+			return [for (name in after.keys()) if (!before.exists(name)) name => true];
+		var moreClasses = added(classes, demand.classes), moreEnums = added(enums, demand.enums);
+		return Maps.isEmpty(moreClasses) && Maps.isEmpty(moreEnums) ? null : {classes: moreClasses, enums: moreEnums};
 	}
 }

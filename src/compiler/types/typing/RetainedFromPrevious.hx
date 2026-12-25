@@ -17,6 +17,12 @@ typedef OwnerSpecialization = {
 	final ?registration:Null<TypedProgramAssembler.SpecializationRegistration>;
 }
 
+/** Generated types of the last build that kept code names (`RetainedFromPrevious`). */
+typedef RetainedTypes = {
+	final classes:Map<String, Bool>;
+	final enums:Map<String, Bool>;
+}
+
 /**
 	What unchanged code still takes from the previous typed program: the generated classes it refers to (generic owners and
 	other classes no source declares), and the enum specializations it uses. The typer asks for these again when it types the
@@ -29,6 +35,12 @@ typedef RetainedFromPrevious = {
 
 	/** The enum specializations retained code uses. */
 	final enums:Map<String, Bool>;
+
+	/**
+	 * In a build compilation units gave bodies, which hold more than it reaches: what the kept bodies typing reached since this was
+	 * last asked take besides, or null for nothing. Null when `classes` and `enums` are all there is.
+	 */
+	final ?takenSince:Null<Void->Null<RetainedTypes>>;
 
 	/**
 	 * The generated helpers the build keeps without typing them again, by name: not selected or invalidated, nor made for an origin

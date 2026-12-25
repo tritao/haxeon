@@ -1180,6 +1180,31 @@ class StoredDeclarations {
 			anonymousTypes, lifetimeGroups);
 	}
 
+	/**
+	 * What a compilation unit keeps of a build's declarations: the generated classes and enums its code names, with the types that
+	 * name them, and the answers of purity inference its code read. The rest belongs to other units or to the program alone, and
+	 * kept with every unit would make each as large as the program.
+	 */
+	public static function ofUnit(declarations:Null<TypedDeclarations>, state:SessionState,
+			selection:UnitSelector.UnitSelection):StoredDeclarations {
+		var whole = of(declarations, state), named = selection.generatedTypes, aliases:Array<String> = [];
+		for (index in 0...whole.aliases.length >> 1)
+			if (named.exists(whole.aliases[index * 2 + 1])) {
+				aliases.push(whole.aliases[index * 2]);
+				aliases.push(whole.aliases[index * 2 + 1]);
+			}
+		var facts = state.declarationFacts,
+			inUnit = (module:String) -> selection.modules.exists(module),
+			pure = facts.namesRead(Purity, inUnit),
+			noReturn = facts.namesRead(NoReturn, inUnit);
+		function kept(names:Array<String>, read:Map<String, Bool>):Array<String>
+			return [for (name in names) if (read.exists(name)) name];
+		return new StoredDeclarations(whole.present, [for (entry in whole.classes) if (named.exists(entry.name)) entry],
+			[for (entry in whole.enums) if (named.exists(entry.name)) entry], aliases, kept(whole.pure, pure),
+			kept(whole.noReturn, noReturn), [], [], kept(whole.annotatedPure, pure), null, [], "", "", "", [], "", [],
+			[], []);
+	}
+
 	static function sameArray(left:Array<String>, right:Array<String>):Bool {
 		if (left.length != right.length)
 			return false;
@@ -1222,6 +1247,52 @@ class StoredDeclarations {
 			if (other.anonymousTypes[index].name != anonymousTypes[index].name)
 				return false;
 		return true;
+	}
+}
+
+/** The declarations of several compilation units taken together (`StoredDeclarations.ofUnit`). */
+class MergedDeclarations {
+	final classes:Array<TypedClass> = [];
+	final enums:Array<TypedEnum> = [];
+	final aliases:Map<String, String> = [];
+	final held:Map<String, Bool> = [];
+
+	public final pure:Array<String> = [];
+	public final noReturn:Array<String> = [];
+	public final annotatedPure:Array<String> = [];
+
+	public function new() {}
+
+	/** Adds `part`. Units whose code names the same generated type hold it alike: it is made of its origin and arguments alone. */
+	public function add(part:RestoredDeclarations):Void {
+		for (entry in part.declarations.classes)
+			if (first(entry.name))
+				classes.push(entry);
+		for (entry in part.declarations.enums)
+			if (first(entry.name))
+				enums.push(entry);
+		for (signature => owner in part.declarations.genericOwnerAliases)
+			aliases.set(signature, owner);
+		for (name in part.pure)
+			pure.push(name);
+		for (name in part.noReturn)
+			noReturn.push(name);
+		for (name in part.annotatedPure)
+			annotatedPure.push(name);
+	}
+
+	function first(name:String):Bool {
+		if (held.exists(name))
+			return false;
+		held.set(name, true);
+		return true;
+	}
+
+	/** Ordered by name, as one build's are (`StoredDeclarations.of`). */
+	public function declarations():TypedDeclarations {
+		classes.sort((left, right) -> Reflect.compare(left.name, right.name));
+		enums.sort((left, right) -> Reflect.compare(left.name, right.name));
+		return new TypedDeclarations(classes, enums, [], [], aliases);
 	}
 }
 

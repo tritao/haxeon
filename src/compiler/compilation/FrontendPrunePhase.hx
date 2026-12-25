@@ -80,6 +80,7 @@ class FrontendPrunePhase {
 			var verdict = pruneModule(build, name, state, owners, ownedFunctions(build, state, derived), reached);
 			applyPrune(build, name, state, verdict, reached, settled ? count : -1);
 		}
+		dropUnreachedStructures(build, reached);
 		if (fresh != null) {
 			checkPrune(build, fresh);
 			checkOriginCalls(build);
@@ -87,6 +88,27 @@ class FrontendPrunePhase {
 		build.allocationAfterModulePrune = AllocationMeter.sample();
 		build.retyped = FrontendCompilation.uniqueSorted(build.retyped);
 		build.allocationAfterPrune = AllocationMeter.sample();
+	}
+
+	/**
+	 * Drops the structures library functions that hold no typed body met, once the program stops reaching them: a generic one is typed
+	 * for its errors alone, so it is not among the functions `pruneModule` removes, and a compilation unit brings those that another
+	 * program reached.
+	 */
+	static function dropUnreachedStructures(build:FrontendBuild, reached:ProgramUnits.ProgramUnitsMark):Void {
+		var reach = build.semanticAssembly.wholeReach, state = build.context.state;
+		if (reach == null)
+			return;
+		for (name in build.names) {
+			var module = state.modules.get(name), structures = module == null ? null : module.structures();
+			if (module == null || structures == null || !module.packageCode)
+				continue;
+			for (unit in structures.unitNames())
+				if (!module.units.hasTyped(unit) && compiler.semantic.InitializerUnit.ownerClass(unit) == null
+					&& !reach.exists(unit) && !reached.has(unit))
+					ModuleStructures.set(build.context.session, state.writableState(name, build.rollbackModules), unit,
+						null);
+		}
 	}
 
 	/** The program's units, which the prune keeps (`ProgramUnits`). */

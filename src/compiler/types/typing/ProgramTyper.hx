@@ -109,6 +109,12 @@ typedef KeptDeclarations = {
 	/** The body `name` as an earlier build of the session typed it, which this build keeps without typing it; null if none. */
 	final keptFunction:String->Null<TypedFunction>;
 
+	/**
+	 * In a build that restored compilation units: visits a kept function and what it reaches that no walk followed yet
+	 * (`compiler.compilation.ProgramUnits.RestoredReach`). An earlier build of a session typed what the bodies it kept reach.
+	 */
+	final ?followRestored:Null<(String, String -> Void) -> Void>;
+
 	/** Whether the program declares the function `name` (a body or an extern), which the build's own tables answer. */
 	final declares:String->Bool;
 
@@ -1151,7 +1157,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				+ session.representation.genericOwnerRequestCount()
 				+ session.programOutput.closureConversion.generatedFunctionCount()
 				+ session.enumRepresentations.count();
-		var reached = new ReachedBodies(program, declaresFunction, session.classDecls);
+		var reached = new ReachedBodies(program, declaresFunction, session.classDecls, kept?.followRestored);
 		function generatedNow():Array<Map<String, TypedFunction>>
 			return [
 				flagMethods,
@@ -1165,10 +1171,28 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				typeInfos,
 				enumMethods
 			];
+		/** Takes what the kept bodies reached since name of the last build's generated types, as `takeFromPrevious` did for the others. */
+		function takeReached():Void {
+			var takenSince = retained?.takenSince, more = takenSince == null ? null : takenSince();
+			if (retained == null || more == null)
+				return;
+			for (carried in ProgramTyperReuse.takeFromPrevious(session, {
+				declarations: retained.declarations,
+				classes: more.classes,
+				enums: more.enums,
+				helpers: retained.helpers,
+				specializations: retained.specializations
+			}, carryClasses, keptSpecializationMethods, carriedSpecializations, carriedEnumSpecializations, typedEnums))
+				{
+				typedClasses.push(carried);
+				assembler.registerClass(carried);
+			}
+		}
 		while (true) {
 			drainRuntimeTypes();
 			reflectNewClasses();
 			typeReachedBodies(reached, program, typedClasses, typedFunctions, generatedNow(), enumAdapters);
+			takeReached();
 			drainRuntimeTypes();
 			while (typeDemandedMembers(typedClasses, typedFunctions, generatedNow(), enumAdapters,
 				ownerSpecializations))
@@ -4494,9 +4518,14 @@ class ReachedBodies {
 	/** The program's bodies, without `declares` to ask: made when first needed. */
 	var bodies:Null<SymbolMap<Bool>> = null;
 
+	/** See `KeptDeclarations.followRestored`. */
+	final followRestored:Null<(String, String -> Void) -> Void>;
+
 	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<String->Bool>,
-			classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>) {
+			classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>,
+			?followRestored:Null<(String, String -> Void) -> Void>) {
 		this.program = program;
+		this.followRestored = followRestored;
 		this.declares = declares;
 		this.classes = classes;
 	}
@@ -4581,15 +4610,26 @@ class ReachedBodies {
 	 * The declared bodies `absent` says this build lacks that the functions added since the last walk reach: those typed, and
 	 * those the generators made, which the program lists once they are all made. A function `unchanged` says an earlier build
 	 * made as it is had what it reaches typed then, and is not walked; nor is a generated one `unchangedGenerated` says the
-	 * last build made the same.
+	 * last build made the same. Of compilation units another program's build typed it: those are followed (`followRestored`).
 	 */
 	public function missing(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
 			adapters:SymbolMap<TypedClass>, absent:String->Bool, unchanged:TypedFunction->Bool,
 			unchangedGenerated:TypedFunction->Bool):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
+		final result:Map<String, Bool> = [], follow = followRestored;
+		function lacks(name:String):Bool {
+			if (result.exists(name))
+				return true;
+			if (!absent(name) || !declaredBody(name))
+				return false;
+			result.set(name, true);
+			return true;
+		}
+		function followKept(name:String):Void
+			if (follow != null)
+				follow(name, reached -> lacks(reached));
 		function note(name:String):Void
-			if (!result.exists(name) && absent(name) && declaredBody(name))
-				result.set(name, true);
+			if (!lacks(name))
+				followKept(name);
 		function create(name:String):Void {
 			var seen = 0;
 			var current:Null<String> = name;
@@ -4613,6 +4653,8 @@ class ReachedBodies {
 			var fn = functions[walked++];
 			if (!unchanged(fn))
 				reachesOfFunction(fn, note, create);
+			else
+				followKept(fn.name);
 		}
 		for (made in generated)
 			for (name => fn in made) {
@@ -4621,6 +4663,8 @@ class ReachedBodies {
 					walkedGenerated.set(nameSym, true);
 					if (!unchangedGenerated(fn))
 						reachesOfFunction(fn, note, create);
+					else
+						followKept(name);
 				}
 			}
 		for (nameSym => adapter in adapters)

@@ -1070,3 +1070,136 @@ class ProgramUnits {
 		return index;
 	}
 }
+
+/**
+ * What the code a build restored from compilation units reaches (`SemanticAssemblyResult.unitsReach`). The demand walk reads what a
+ * body's text names, and a body can use what only typing it told: an operation on a `Dynamic` value, a class a generated codec
+ * constructs. Typing finds that of the bodies it types (`ReachedBodies.missing`); this finds it of the others, from what their units
+ * recorded and their bodies reached. It starts from what a whole demand walk found, and typing follows on from each restored body
+ * that only code it typed reaches.
+ */
+class RestoredReach {
+	/** The program's own functions reached so far; typing adds to it. */
+	public final reached:Map<String, Bool>;
+
+	final facts:compiler.semantic.DeclarationFacts;
+	final owners:Map<String, String>;
+	final classes:Map<String, compiler.syntax.Ast.AstClass>;
+
+	/** The restored bodies that are typed again, or left out until code reaches them: typing tells what these reach. */
+	final stale:Map<String, Bool>;
+
+	/** Every unit followed, generated ones too, in the order the walk met them: a reader takes on from where it left off. */
+	public final walked:Array<String> = [];
+
+	final seen:Map<String, Bool>;
+	final queue:Array<String> = [];
+	final created:Map<String, Bool> = [];
+
+	/** By what each was made for or is a member of, the generated functions the modules hold. */
+	final made:Map<String, Array<String>> = [];
+
+	final holders:Map<String, ModuleState> = [];
+
+	public function new(state:SessionState, owners:Map<String, String>,
+			classes:Array<compiler.syntax.Ast.AstClass>, stale:Map<String, Bool>, reach:Map<String, Bool>) {
+		reached = reach.copy();
+		facts = state.declarationFacts;
+		this.owners = owners;
+		this.classes = [for (declaration in classes) declaration.name => declaration];
+		this.stale = stale;
+		seen = [for (name in reach.keys()) name => true];
+		for (name in reach.keys())
+			queue.push(name);
+		for (module in state.modules)
+			for (name => unit in module.units.all) {
+				var fn = unit.typed;
+				if (fn == null)
+					continue;
+				holders.set(name, module);
+				if (!module.packageCode && fn.origin == null)
+					live(name);
+				for (giver in [
+					fn.originKind == FunctionOriginKind.Specialization
+						|| ModuleFunctionEdges.shared(fn) ? null : fn.origin,
+					fn.physicalOwner
+				])
+					if (giver != null) {
+						var given = made.get(giver);
+						if (given == null)
+							made.set(giver, [name]);
+						else
+							given.push(name);
+					}
+			}
+		for (id in 0...facts.resultLimit)
+			if (facts.unitRecord(id) != null && compiler.semantic.InitializerUnit.ownerClass(facts.name(id)) != null)
+				live(facts.name(id));
+		walk(_ -> {});
+	}
+
+	/** Follows what `name` reaches, unless it was followed before, and gives `found` each function reached now, `name` among them. */
+	public function follow(name:String, found:String->Void):Void {
+		live(name);
+		walk(found);
+	}
+
+	function live(name:String):Void
+		if (!seen.exists(name)) {
+			seen.set(name, true);
+			queue.push(name);
+		}
+
+	function create(name:String):Void {
+		var current:Null<String> = name;
+		while (current != null && !created.exists(current)) {
+			created.set(current, true);
+			var declaration = classes.get(current);
+			if (declaration == null)
+				break;
+			live(current + ".new");
+			for (method in declaration.methods)
+				live(current + "." + method.name);
+			for (field in declaration.fields)
+				if (!field.isStatic && field.initializer != null)
+					live(compiler.semantic.InitializerUnit.of(current, field.name));
+			current = switch declaration.base {
+				case NamedType(base), AppliedType(base, _): base;
+				default: null;
+			};
+		}
+	}
+
+	function walk(found:String->Void):Void {
+		var name = queue.pop();
+		while (name != null) {
+			if (owners.exists(name))
+				reached.set(name, true);
+			walked.push(name);
+			found(name);
+			if (!stale.exists(name))
+				followBody(name);
+			name = queue.pop();
+		}
+	}
+
+	function followBody(name:String):Void {
+		var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+		if (record != null)
+			for (fact in record.reads)
+				if (facts.aspect(fact) == FactAspect.Unit)
+					live(facts.name(fact));
+		for (child in made.get(name) ?? [])
+			live(child);
+		var fn = holders.get(name)?.units?.typed(name);
+		if (fn == null)
+			return;
+		if (fn.physicalOwner != null)
+			live(fn.physicalOwner);
+		var released = fn.releasedReaches;
+		if (released != null)
+			released.follow(live, create);
+		else
+			compiler.types.typing.ProgramTyper.ReachedBodies.reachesOfFunction(fn, live, create);
+	}
+}

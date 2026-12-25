@@ -22,9 +22,10 @@ class CompilationContext {
 	/**
 	 * What the session keeps for its next build (`SessionScope`), or null when the compile keeps none (`CompileOptions.keepSession`
 	 * off): the one test of whether a build keeps a session. A build without one writes no memo a next build would read, so it has
-	 * none to release; what it keeps of its own build data for later phases, `retention` lets go as early as it can.
+	 * none to release; what it keeps of its own build data for later phases, `retention` lets go as early as it can. A build
+	 * that keeps one only to fill a unit cache ends it halfway (`endSession`).
 	 */
-	public final session:Null<SessionScope>;
+	public var session(default, null):Null<SessionScope>;
 
 	/** Parsing, dependency loading and import resolution over `state.modules`. */
 	public final moduleAnalyzer:ModuleAnalyzer;
@@ -78,7 +79,10 @@ class CompilationContext {
 	 * Retention and memory-release policy for this build's default `(lowers, buildSemanticModels)` flags.
 	 * Use `retentionPolicy(lowerToIr, indexSemantics)` when a frontend pass overrides `lowerToIr` or `indexSemantics`.
 	 */
-	public final retention:BuildRetentionPolicy;
+	public var retention(default, null):BuildRetentionPolicy;
+
+	/** See `Compiler.savesUnitsAfterTables`. */
+	public final savesUnitsAfterTables:Null<SessionState->Void>;
 
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
@@ -155,6 +159,7 @@ class CompilationContext {
 		meterPasses = owner.meterPasses;
 		releaseSyntaxAfterTyping = owner.releaseSyntaxAfterTyping;
 		backendOptions = owner.backendOptions;
+		savesUnitsAfterTables = owner.savesUnitsAfterTables;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
 		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,
@@ -176,6 +181,28 @@ class CompilationContext {
 			&& indexSemantics == buildSemanticModels ? retention : BuildRetentionPolicy.compute(session != null,
 			releaseSyntaxAfterTyping, livePatching, options.checkReuse, indexSemantics, lowerToIr,
 			describesRuntimeAbi());
+
+	/**
+	 * Ends the session of a build no later one follows (`Compiler.savesUnitsAfterTables`): from here on the build is one that keeps
+	 * none, and lets go of its data as such a build does.
+	 */
+	public function endSession():Void {
+		if (session == null)
+			return;
+		state.endSession();
+		session = null;
+		retention = BuildRetentionPolicy.compute(false, releaseSyntaxAfterTyping, livePatching, options.checkReuse,
+			buildSemanticModels, lowers, describesRuntimeAbi());
+	}
+
+	/** Whether the build keeps its final IR for its caller: every one with a session, unless it ended (`CompileOptions.keepIr`). */
+	public function keepsIr():Bool
+		return options.keepIr && (session != null || !options.keepSession);
+
+	/** Ends phase `name` (`PhaseCollections`): a build whose session ends halfway collects as one that keeps none does. */
+	public function endPhase(name:String):Void
+		compiler.core.PhaseCollections.end(name, options.phaseCollections || savesUnitsAfterTables != null,
+			options.keepSession, state.buildsFromNothing());
 
 	/** A context with this one's configuration over `state`. */
 	public function over(state:SessionState):CompilationContext

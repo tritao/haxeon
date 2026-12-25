@@ -45,6 +45,23 @@ class ModuleStructures {
 		return result;
 	}
 
+	/** Those of `left`, then those of `right` for the units `left` has none for. */
+	public static function joined(left:Null<ModuleStructures>, right:ModuleStructures):ModuleStructures {
+		if (left == null)
+			return right;
+		var result = new ModuleStructures(left.units.copy(), left.types.copy());
+		for (index in 0...right.units.length)
+			if (left.units.indexOf(right.units[index]) < 0) {
+				result.units.push(right.units[index]);
+				result.types.push(right.types[index]);
+			}
+		return result;
+	}
+
+	/** The units that met any, as they are now. */
+	public function unitNames():Array<String>
+		return units.copy();
+
 	public function get(unit:String):Null<Array<TypedAnonymous>> {
 		var index = units.indexOf(unit);
 		return index < 0 ? null : types[index];

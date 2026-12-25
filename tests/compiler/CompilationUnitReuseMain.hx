@@ -24,7 +24,7 @@ import sys.io.File;
  * `CompilationUnitCache`, and `--unit-cache=` driver integration):
  *
  * 1. Cold build populates `CompilationUnitCache` for `"stdlib"` and package units.
- * 2. Second fresh `Compiler` session hits the cache, skips re-parsing/re-typing cached modules,
+ * 2. Second fresh `Compiler` session hits the cache, skips re-typing cached modules,
  *    and produces byte-identical HashLink output to a fresh uncached build (both for the same
  *    entry module and for an edited entry module).
  * 3. Editing a package invalidates its cache key and rebuilds cleanly; an implementation-only body
@@ -236,6 +236,9 @@ class CompilationUnitReuseMain {
 			testStoredFieldInitializerHydration(Path.join([tmpRoot, "stored-field-inits"]));
 			testCrossPackageFfiCacheReuse(Path.join([tmpRoot, "ffi-scope"]));
 			testUnscopedSourcePackageNaming(Path.join([tmpRoot, "unscoped-name"]));
+			testUnitsServeOtherPrograms(Path.join([tmpRoot, "other-programs"]));
+			testSavedUnitsStayWithinCap(Path.join([tmpRoot, "cap"]));
+			testWarmCacheKeepsClosureTargets(Path.join([tmpRoot, "closures"]));
 		} catch (error:Dynamic) {
 			if (FileSystem.exists(tmpRoot))
 				FileTree.remove(tmpRoot);
@@ -299,7 +302,7 @@ class CompilationUnitReuseMain {
 		var decodedOutline = CompilationUnitLoader.decodeOutlineSummary(firstExported);
 		assert(decodedOutline != null, "exported module outlineBytes must decode cleanly");
 
-		// 2. Second fresh Compiler session hits the cache, skips re-parsing/re-typing stdlib, and is byte-identical.
+		// 2. Second fresh Compiler session hits the cache, skips re-typing stdlib, and is byte-identical.
 		var loaded = CompilationUnitLoader.loadStoredQueries(cache, "stdlib", COMPILER_VERSION, TARGET_PROFILE,
 			optionsKey, stdDigest, [], true);
 		if (loaded == null)
@@ -314,11 +317,9 @@ class CompilationUnitReuseMain {
 			"validated source must retire its hint");
 		assert(warm.state.declarationFacts.prints.of("Main") != null, "validated source must own its prints");
 		assert(restoredModules(warmResult) > 0, "warm build must restore cached stdlib modules");
-		assert(warmResult.metrics.modulesParsed < coldResult.metrics.modulesParsed
-			&& warmResult.metrics.modulesParsed <= 8,
-			'warm build must skip parsing cached stdlib modules (parsed ${warmResult.metrics.modulesParsed} vs cold ${coldResult.metrics.modulesParsed})');
-		assert(warmResult.metrics.retypedFunctions < coldResult.metrics.retypedFunctions,
-			'warm build must skip re-typing cached stdlib functions (${warmResult.metrics.retypedFunctions} vs ${coldResult.metrics.retypedFunctions})');
+		// It parses them: a unit says nothing of which program saved it, so the build follows what its own program reaches.
+		assert(warmResult.metrics.retypedFunctions == 0,
+			'warm build must not type cached stdlib functions (${warmResult.metrics.retypedFunctions} vs ${coldResult.metrics.retypedFunctions})');
 		assert(sameBytes(coldResult, warmResult),
 			"cached stdlib build must be byte-identical to cold uncached build");
 		assert(runIr(warmResult) == 42, "cached stdlib build must evaluate to 42");
@@ -339,8 +340,8 @@ class CompilationUnitReuseMain {
 		var freshV2Result = freshV2.compile("Main", null, false);
 
 		assert(restoredModules(warmV2Result) > 0, "edited app must still restore cached stdlib modules");
-		assert(warmV2Result.metrics.modulesParsed < freshV2Result.metrics.modulesParsed,
-			"edited app must parse fewer modules than fresh uncached build");
+		assert(warmV2Result.metrics.retypedFunctions < freshV2Result.metrics.retypedFunctions,
+			'edited app must type fewer functions than a fresh uncached build (${warmV2Result.metrics.retypedFunctions} vs ${freshV2Result.metrics.retypedFunctions})');
 		assert(sameBytes(freshV2Result, warmV2Result),
 			"cached stdlib build of edited Main.hx must be byte-identical to fresh uncached build");
 		assert(runIr(warmV2Result) == 47, "edited app must evaluate to 47");
@@ -482,8 +483,6 @@ class CompilationUnitReuseMain {
 
 		assert(restoredModules(warmResult) >= 2,
 			'expected at least 2 restored mylib modules, got ${restoredModules(warmResult)}');
-		assert(warmResult.metrics.modulesParsed < coldResult.metrics.modulesParsed,
-			'expected warm build to parse fewer modules than cold (${warmResult.metrics.modulesParsed} vs ${coldResult.metrics.modulesParsed})');
 		assert(warmResult.metrics.retypedFunctions < coldResult.metrics.retypedFunctions,
 			"warm build must skip re-typing cached mylib functions");
 		assert(sameBytes(coldResult, warmResult),
@@ -606,8 +605,8 @@ class CompilationUnitReuseMain {
 		]);
 		var warmRes = CompilerDriver.compile(warmReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(warmRes) > 0, "driver --unit-cache second session must restore stdlib modules");
-		assert(warmRes.metrics.modulesParsed < coldRes.metrics.modulesParsed,
-			"driver --unit-cache second session must parse fewer modules than cold build");
+		assert(warmRes.metrics.retypedFunctions < coldRes.metrics.retypedFunctions,
+			'driver warm build must skip typing cached functions (${warmRes.metrics.retypedFunctions} vs ${coldRes.metrics.retypedFunctions})');
 		assert(File.getBytes(outUncached).compare(File.getBytes(outWarm)) == 0,
 			"driver --unit-cache output must be byte-identical to uncached build");
 		assert(File.getBytes(outUncached).compare(File.getBytes(outCold)) == 0,
@@ -769,9 +768,8 @@ class CompilationUnitReuseMain {
 			new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(appOneV2CachedRes) >= 2,
 			'AppOne v2 cached build must restore stdlib + dependency packages (got ${restoredModules(appOneV2CachedRes)})');
-		assert(appOneV2CachedRes.metrics.modulesParsed < appOneColdRes.metrics.modulesParsed
-			&& appOneV2CachedRes.metrics.modulesParsed <= 8,
-			'AppOne v2 cached build must skip parsing cached stdlib & packages (parsed ${appOneV2CachedRes.metrics.modulesParsed} vs cold ${appOneColdRes.metrics.modulesParsed})');
+		assert(appOneV2CachedRes.metrics.retypedFunctions < appOneColdRes.metrics.retypedFunctions,
+			'AppOne v2 cached build must skip typing cached stdlib & packages (typed ${appOneV2CachedRes.metrics.retypedFunctions} vs cold ${appOneColdRes.metrics.retypedFunctions})');
 		assert(appOneV2CachedRes.metrics.retypedFunctions < appOneColdRes.metrics.retypedFunctions,
 			"AppOne v2 cached build must skip re-typing cached stdlib & package functions");
 		assert(File.getBytes(outAppOneV2Uncached).compare(File.getBytes(outAppOneV2Cached)) == 0,
@@ -1859,6 +1857,158 @@ class CompilationUnitReuseMain {
 		var appRes = CompilerDriver.compile(appReq, _ -> {}, new CompilerSession(COMPILER_VERSION));
 		assert(restoredModules(appRes) > 0, "downstream app must restore unscoped unit mykit from cache");
 		assert(runIr(appRes) == 42, "restored unscoped unit mykit must compute 42");
+	}
+
+	/**
+	 * A standard library unit serves programs that reach another part of the library than the one that saved it: what only the other
+	 * program reached (bodies, the functions they call, the enum specializations they name) is left out, and what this one reaches
+	 * through a stored body comes along, so each builds what it does without units.
+	 */
+	static function testUnitsServeOtherPrograms(workDir:String):Void {
+		FileSystem.createDirectory(workDir);
+		var programs = [
+			// Reads the enum of a held value, which tests for every enum the program has: a specialization of `std.Result` only the
+			// other program made added functions.
+			"HeldEnum" => "enum Shade {\n\tDark;\n\tLight(level:Int);\n}\n"
+				+ "function main():Int {\n\tvar held:Dynamic = Light(3);\n"
+				+ "\treturn Type.enumIndex(held) + Type.enumParameters(held).length;\n}\n",
+			// Reaches the service dispatcher's stored bodies through typing alone.
+			"Dispatch" => "import std.rpc.ServiceDispatch;\ninterface Counter {\n\tfunction count(from:Int):Int;\n}\n"
+				+ "class Shop implements Counter {\n\tpublic function new() {}\n\tpublic function count(from:Int):Int\n"
+				+ "\t\treturn from + 1;\n}\n"
+				+ "function main():Int\n\treturn ServiceDispatch.of<Counter>(new Shop()).length;\n",
+			"Structures" => "typedef Place = {x:Float, y:Float, name:String};\n"
+				+ "class Box {\n\tpublic var held:Place;\n\tpublic var list:Array<Place> = [];\n\n"
+				+ "\tpublic function new(held:Place)\n\t\tthis.held = held;\n}\n"
+				+ "function make(i:Int):Place\n\treturn {x: i * 1.0, y: 2.0, name: \"n\" + i};\n"
+				+ "function main():Int {\n\tvar box = new Box(make(3)), places = new Map<String, Place>(), sum = 0.0;\n"
+				+ "\tfor (i in 0...5)\n\t\tbox.list.push(make(i));\n"
+				+ "\tfor (place in box.list)\n\t\tplaces.set(place.name, place);\n"
+				+ "\tfor (name => place in places)\n\t\tsum += place.x + name.length;\n"
+				+ "\tvar held:Dynamic = box.held;\n\treturn Std.int(sum) + Std.string(held.name).length;\n}\n"
+		];
+		function request(name:String, output:String, cache:String, ?unit:String):compiler.driver.CompilerRequest
+			return CompilerArguments.parse([
+				"--stdlib=stdlib",
+				"--compat=haxe",
+				'--root=$workDir',
+				'--entry=$name',
+				'--output=${Path.join([workDir, output])}',
+				'--unit-cache=$cache'
+			].concat(unit == null ? [] : ['--compile-unit=$unit']).concat([Path.join([
+				workDir,
+				'$name.hx'
+			])]));
+		function build(name:String, output:String, cache:String):compiler.Compiler.CompileResult
+			return CompilerDriver.compile(request(name, output, cache), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		File.saveContent(Path.join([workDir, "StdlibSeed.hx"]), cli.dev.StdlibStoreBuild.SEED_SOURCE);
+		File.saveContent(Path.join([workDir, "Empty.hx"]), "function main():Int\n\treturn 0;\n");
+		var ofProgram = Path.join([workDir, "of-program"]), ofLibrary = Path.join([workDir, "of-library"]);
+		build("StdlibSeed", "seed.hl", ofProgram);
+		CompilerDriver.compileUnit(request("Empty", "empty.hl", ofLibrary, "stdlib"), _ -> {},
+			new CompilerSession(COMPILER_VERSION));
+		for (name => source in programs) {
+			File.saveContent(Path.join([workDir, '$name.hx']), source);
+			build(name, "uncached.hl", "off");
+			var uncached = File.getBytes(Path.join([workDir, "uncached.hl"]));
+			for (cache in [ofProgram, ofLibrary]) {
+				var result = build(name, "cached.hl", cache);
+				assert(restoredModules(result) > 0,
+					'$name must restore library modules from ${Path.withoutDirectory(cache)}');
+				assert(uncached.compare(File.getBytes(Path.join([workDir, "cached.hl"]))) == 0,
+					'$name must build the same from the unit ${Path.withoutDirectory(cache)}');
+			}
+		}
+	}
+
+	/**
+	 * The units one build saves stay within the cache's byte limit together, though the build keeps every key it used: those that do
+	 * not fit are not saved, and a later build types them.
+	 */
+	static function testSavedUnitsStayWithinCap(workDir:String):Void {
+		var chain = saveChain(workDir, 5), session = new CompilerSession(COMPILER_VERSION);
+		function size(cache:String):Int {
+			var bytes = 0;
+			if (FileSystem.exists(cache))
+				for (unit in FileSystem.readDirectory(cache))
+					for (file in FileSystem.readDirectory(Path.join([cache, unit])))
+						bytes += FileSystem.stat(Path.join([cache, unit, file])).size;
+			return bytes;
+		}
+		var paths = [for (index in 0...5) Path.join([workDir, 'chain$index'])],
+			request = CompilerArguments.parse([
+				"--stdlib=stdlib",
+				'--root=$workDir',
+				"--entry=Main",
+				'--output=${Path.join([workDir, "session.hl"])}',
+				'--unit-cache=${Path.join([workDir, "session-units"])}'
+			].concat([for (index => root in paths) '--package-root=chain$index=$root'])
+				.concat([for (root in paths) '--dependency-root=$root'])
+				.concat([Path.join([workDir, "Main.hx"])])
+				.concat([for (root in paths) Path.join([root, "Link.hx"])]));
+		CompilerDriver.compile(request, _ -> {}, session);
+		var active = @:privateAccess session.compiler;
+		if (active == null)
+			throw new InternalError("CompilationUnitReuseMain failed: the session must keep its compiler");
+		var whole = size(chain.cache), library = unitBytes(chain.cache, "stdlib");
+		// Room for the library and one or two of the packages.
+		var limit = library + Std.int((whole - library) / 2), capped = Path.join([workDir, "capped"]);
+		var saved = CompilationUnitSession.saveUnits(request, active.state, capped, COMPILER_VERSION, [],
+			message -> assert(false, message), limit);
+		assert(saved != null, "a save that does not fit its limit must not fail");
+		assert(size(capped) > library && size(capped) <= limit,
+			'units must be saved up to the limit: ${size(capped)} bytes of $limit, $whole without one');
+		var result = chain.build(capped);
+		assert(restoredModules(result) > 0, "a build must restore the units that fit");
+		assert(chain.output(capped).compare(chain.output("off")) == 0,
+			"a build that finds some units must build the same");
+		var none = Path.join([workDir, "none"]);
+		CompilationUnitSession.saveUnits(request, active.state, none, COMPILER_VERSION, [], null, 1024);
+		assert(size(none) <= 1024, 'no unit fits 1024 bytes, but the cache holds ${size(none)}');
+	}
+
+	/**
+	 * Builds repeated with unchanged sources: static and bound closures of library functions, and ones passed through a package, name
+	 * their targets by function, which each warm build must find.
+	 */
+	static function testWarmCacheKeepsClosureTargets(workDir:String):Void {
+		var app = Path.join([workDir, "app"]), lib = Path.join([workDir, "lib"]), cache = Path.join([workDir, "units"]);
+		for (directory in [workDir, app, lib])
+			FileSystem.createDirectory(directory);
+		var hooks = Path.join([lib, "Hooks.hx"]), main = Path.join([app, "Main.hx"]);
+		File.saveContent(hooks, "package hooks;\n\nimport std.regex.Regex;\n\nclass Hooks {\n"
+			+ "\tstatic final parse:String->Bool = matches;\n\n"
+			+ "\tstatic function matches(text:String):Bool\n\t\treturn Regex.compile(\"^[a-z]+$\").unwrap().isMatch(text);\n\n"
+			+ "\tpublic static function each<T>(values:Array<T>, step:T->Int):Int {\n\t\tvar sum = 0;\n"
+			+ "\t\tfor (value in values)\n\t\t\tsum += step(value);\n\t\treturn sum;\n\t}\n\n"
+			+ "\tpublic static function length(text:String):Int\n\t\treturn parse(text) ? text.length : 0;\n}\n");
+		File.saveContent(main,
+			"import hooks.Hooks;\nclass Counter {\n\tvar total = 0;\n\n\tpublic function new() {}\n\n"
+			+ "\tpublic function add(value:Int):Int\n\t\treturn total += value;\n}\n"
+			+ "function main():Int {\n\tvar counter = new Counter(), format:Int->String = value -> \"n\" + value;\n"
+			+ "\treturn Hooks.each([\"ab\", \"cde\"], Hooks.length) + Hooks.each([1, 2], counter.add) + format(12).length;\n}\n");
+		function build(cache:String):{result:compiler.Compiler.CompileResult, bytes:Bytes} {
+			var output = Path.join([workDir, "main.hl"]),
+				result = CompilerDriver.compile(CompilerArguments.parse([
+					"--stdlib=stdlib",
+					'--root=$app',
+					'--package-root=hooks=$lib',
+					'--dependency-root=$lib',
+					"--entry=Main",
+					'--output=$output',
+					'--unit-cache=$cache',
+					main,
+					hooks
+				]), _ -> {}, new CompilerSession(COMPILER_VERSION));
+			return {result: result, bytes: File.getBytes(output)};
+		}
+		var uncached = build("off").bytes;
+		assert(build(cache).bytes.compare(uncached) == 0, "the build that saves the units must build the same");
+		for (repeat in 1...3) {
+			var warm = build(cache);
+			assert(restoredModules(warm.result) > 0, 'warm build $repeat must restore units');
+			assert(warm.bytes.compare(uncached) == 0, 'warm build $repeat must build the same');
+		}
 	}
 
 	static function restoredModules(result:compiler.Compiler.CompileResult):Int {

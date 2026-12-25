@@ -1,9 +1,14 @@
 package compiler.modules;
 
+import compiler.compilation.ModuleFunctionEdges;
+import compiler.compilation.ModuleFunctionEdges.UnitIrFacts;
 import compiler.compilation.SessionState;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrSymbol;
+import compiler.query.QueryKind.QueryRead;
+import compiler.semantic.DeclarationFacts.FactAspect;
+import compiler.semantic.DeclarationFacts.UnitReads;
 import compiler.semantic.GeneratedNames;
 import compiler.semantic.UnitKind;
 
@@ -21,22 +26,32 @@ class UnitSelection {
 	/** The symbols of the functions the unit holds with their IR. */
 	public final functions:Map<Int, Bool>;
 
-	/** The generated functions of its modules it leaves out, by name: made for code of a package the unit does not depend on. */
-	public final foreign:Map<String, Bool>;
+	/**
+	 * The functions of its modules it leaves out, by name: those generated for code of a package the unit does not depend on, and
+	 * the shared helpers (`SharedHelperModule`) its code does not reach.
+	 */
+	public final leftOut:Map<String, Bool>;
 
 	/** What its code uses of other modules, by module name: the build that restores the unit needs each typed (`StoredModules`). */
 	public final required:Array<RequiredFunctions>;
 
-	/** The modules of packages it neither is nor depends on, by name, of which it keeps nothing. */
-	public final unrelated:Map<String, Bool>;
+	/**
+	 * The modules outside the unit whose declarations it keeps the prints of, by name: a build that restores the unit compares
+	 * them with the declarations it reads, and takes every one of a module no loaded unit has the prints of as new.
+	 */
+	public final compared:Map<String, Bool>;
 
-	public function new(modules:Map<String, ModuleState>, functions:Map<Int, Bool>, foreign:Map<String, Bool>,
-			required:Array<RequiredFunctions>, unrelated:Map<String, Bool>) {
+	/** The generated classes and enums its code names (`ModuleFunctionEdges.generatedTypeName`), by name. */
+	public final generatedTypes:Map<String, Bool>;
+
+	public function new(modules:Map<String, ModuleState>, functions:Map<Int, Bool>, leftOut:Map<String, Bool>,
+			required:Array<RequiredFunctions>, compared:Map<String, Bool>, generatedTypes:Map<String, Bool>) {
 		this.modules = modules;
 		this.functions = functions;
-		this.foreign = foreign;
+		this.leftOut = leftOut;
 		this.required = required;
-		this.unrelated = unrelated;
+		this.compared = compared;
+		this.generatedTypes = generatedTypes;
 	}
 }
 
@@ -44,6 +59,9 @@ class UnitSelection {
  * Chooses what each compilation unit of a session holds (ADR 0005 §2): its own modules, whole but for the generated functions
  * made for packages it does not depend on. A specialization lives with its declaration, so a session's standard library modules
  * hold those of every package's types; saved with the library they would tie its unit to one program.
+ *
+ * The shared helpers of the types no declaration owns are every unit's: each holds those its own code reaches, and the build that
+ * loads several takes them together.
  *
  * What the unit's code uses of other units is named (`UnitSelection.required`) and not copied. It is what the reachability walk
  * follows from a body: the functions it calls, and every function of a class it constructs or calls a method through, and of the
@@ -105,53 +123,135 @@ class UnitSelector {
 
 	/**
 	 * What the unit of the modules `include` takes holds. `dependsOn` tells whether the unit depends on the package of another
-	 * module; without it every module counts as one it does. `unrelated` tells the modules it keeps nothing of; none without it.
+	 * module; without it every module counts as one it does. `compares` tells the other modules it keeps the prints of; all without
+	 * it.
 	 */
 	public function select(include:ModuleState->Bool, ?dependsOn:ModuleState->Bool,
-			?unrelated:ModuleState->Bool):UnitSelection {
-		var modules:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [], foreign:Map<String, Bool> = [];
-		var apart:Map<String, Bool> = [];
+			?compares:ModuleState->Bool):UnitSelection {
+		var modules:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [], leftOut:Map<String, Bool> = [];
+		var compared:Map<String, Bool> = [], generatedTypes:Map<String, Bool> = [];
 		for (module in state.modules)
 			if (include(module))
 				modules.set(module.name, module);
-			else if (unrelated != null && unrelated(module))
-				apart.set(module.name, true);
+			else if (compares == null || compares(module))
+				compared.set(module.name, true);
+		var session = state.sessionScope, irFacts = session == null ? null : session.unitIrFacts;
 		var uses:Map<Int, Bool> = [], required:Map<String, Map<String, Bool>> = [];
+		var shared = modules.get(SharedHelperModule.NAME), reached:Map<String, Bool> = [], pending:Array<String> = [];
+		function reach(name:String):Void
+			if (!reached.exists(name) && shared?.units?.get(name) != null) {
+				reached.set(name, true);
+				pending.push(name);
+			}
+		var facts = state.declarationFacts;
+		// The helpers typing asked for: a value boxed to `Dynamic` reaches its operations by its runtime type, with no call.
+		function reachRead(record:Null<UnitReads>):Void
+			if (record != null)
+				for (read in record.reads)
+					if (QueryRead.kind(read) == facts.index && facts.aspect(QueryRead.key(read)) == FactAspect.Unit)
+						reach(facts.name(QueryRead.key(read)));
+		// Takes a function the session has with its IR, and reaches the shared helpers it uses.
+		function take(name:String, unit:ModuleUnits.ModuleUnit, ir:IrFunction):Void {
+			uses.clear();
+			usesOf(ir, uses);
+			var outside:Array<{module:ModuleState, name:String}> = [], helpers:Array<String> = [], isForeign = false;
+			for (id in uses.keys()) {
+				var used = owners.get(id);
+				if (used == null)
+					continue;
+				if (used.module == shared)
+					helpers.push(used.name);
+				if (modules.exists(used.module.name))
+					continue;
+				if (dependsOn != null && !dependsOn(used.module))
+					isForeign = true;
+				outside.push(used);
+			}
+			if (isForeign && generated(name)) {
+				leftOut.set(name, true);
+				return;
+			}
+			functions.set(IrSymbol.of(name).id, true);
+			for (helper in helpers)
+				reach(helper);
+			var owner = unit.typed?.physicalOwner, mentions = UnitIrFacts.within(irFacts, ir).mentions;
+			if (owner != null)
+				generatedTypes.set(owner, true);
+			if (mentions != null)
+				for (names in [mentions.classes, mentions.enums])
+					for (named in names)
+						if (ModuleFunctionEdges.generatedTypeName(named))
+							generatedTypes.set(named, true);
+			for (used in outside) {
+				// Its readers ask for a generated function again where no unit holds it.
+				if (generated(used.name))
+					continue;
+				var names = required.get(used.module.name);
+				if (names == null)
+					required.set(used.module.name, names = new Map<String, Bool>());
+				names.set(used.name, true);
+			}
+		}
 		for (module in modules)
-			for (name => unit in module.units.all) {
-				var ir = unit.ir;
-				if (ir == null || !saved(unit))
-					continue;
-				uses.clear();
-				usesOf(ir, uses);
-				var outside:Array<{module:ModuleState, name:String}> = [], isForeign = false;
-				for (id in uses.keys()) {
-					var used = owners.get(id);
-					if (used == null || modules.exists(used.module.name))
-						continue;
-					if (dependsOn != null && !dependsOn(used.module))
-						isForeign = true;
-					outside.push(used);
+			if (module != shared)
+				for (name => unit in module.units.all) {
+					var ir = unit.ir;
+					if (ir != null && saved(unit))
+						take(name, unit, ir);
 				}
-				if (isForeign && generated(name)) {
-					foreign.set(name, true);
-					continue;
-				}
-				functions.set(IrSymbol.of(name).id, true);
-				for (used in outside) {
-					// Its readers ask for a generated function again where no unit holds it.
-					if (generated(used.name))
-						continue;
-					var names = required.get(used.module.name);
-					if (names == null)
-						required.set(used.module.name, names = new Map<String, Bool>());
-					names.set(used.name, true);
+		if (shared != null) {
+			// Records tell of code without a function too, such as a field's initializer.
+			for (id in 0...facts.resultLimit) {
+				var record = facts.unitRecord(id);
+				if (record != null && record.module != shared.name && modules.exists(record.module)
+					&& !leftOut.exists(facts.name(id)))
+					reachRead(record);
+			}
+			// A function made with a helper goes with it, and one of a generated class with the class.
+			var made:Map<String, Array<String>> = [], ofClass:Map<String, Array<String>> = [];
+			for (name => unit in shared.units.all) {
+				var typed = unit.typed;
+				if (typed != null) {
+					addTo(made, typed.origin, name);
+					addTo(ofClass, typed.physicalOwner, name);
 				}
 			}
-		return new UnitSelection(modules, functions, foreign, [
+			do {
+				var next = pending.pop();
+				while (next != null) {
+					var unit = shared.units.get(next), ir = unit?.ir;
+					if (unit != null && ir != null && saved(unit))
+						take(next, unit, ir);
+					if (!leftOut.exists(next)) {
+						reachRead(facts.unitRecord(facts.existing(FactAspect.Unit, next)));
+						for (name in made.get(next) ?? [])
+							reach(name);
+					}
+					next = pending.pop();
+				}
+				for (type => names in ofClass)
+					if (generatedTypes.exists(type))
+						for (name in names)
+							reach(name);
+			} while (pending.length > 0);
+			for (name in shared.units.all.keys())
+				if (!reached.exists(name))
+					leftOut.set(name, true);
+		}
+		return new UnitSelection(modules, functions, leftOut, [
 			for (module => names in required)
 				{module: module, functions: [for (name in names.keys()) name]}
-		], apart);
+		], compared, generatedTypes);
+	}
+
+	static function addTo(table:Map<String, Array<String>>, key:Null<String>, name:String):Void {
+		if (key == null)
+			return;
+		var list = table.get(key);
+		if (list == null)
+			table.set(key, [name]);
+		else
+			list.push(name);
 	}
 
 	/** Adds to `uses` the functions the body `ir` can run. */

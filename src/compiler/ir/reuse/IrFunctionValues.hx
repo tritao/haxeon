@@ -322,6 +322,23 @@ class IrFunctionValues<V> extends QueryKindBase {
 		}
 	}
 
+	/** Drops every value, for a session that ends: the values would stay alive. */
+	public function clear():Void {
+		cancelPendingLoad();
+		values = [];
+		from = [];
+		askedIn = [];
+		keptAt = [];
+		keys = [];
+		next = [];
+		lazyOffsets = [];
+		lazySources = [];
+		lazySourceIds = [];
+		heads = [];
+		free = [];
+		grown = false;
+	}
+
 	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */
 	override public function sweep(since:Int):Int {
 		if (pendingDatabase != null || usedAt < since || !grown)

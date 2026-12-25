@@ -191,8 +191,8 @@ class StoredBuildResultMain {
 		var defaultOptions = StdlibStoreBuild.parseArguments([], "/sdk/unit-cache");
 		expect(defaultOptions.output == "/sdk/unit-cache"
 			&& defaultOptions.targets.join(",") == "hl"
-			&& defaultOptions.buildModes.join(",") == "release",
-			"StdlibStoreBuild defaults to <sdk>/unit-cache, target=hl, build-mode=release");
+			&& defaultOptions.buildModes.join(",") == "development,release",
+			"StdlibStoreBuild defaults to <sdk>/unit-cache, target=hl and both build modes");
 		var allOptions = StdlibStoreBuild.parseArguments(["--all-targets", "--build-mode=all"], "/sdk/unit-cache");
 		expect(allOptions.targets.join(",") == "hl,hlc,wasm32,wasm-gc"
 			&& allOptions.buildModes.join(",") == "development,release",

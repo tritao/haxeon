@@ -7,6 +7,7 @@ import compiler.backend.wasm.runtime.WasmBuiltinRuntime;
 import compiler.compilation.BackendArtifact.HlArtifact;
 import compiler.compilation.BuildResults;
 import compiler.compilation.BuildResults.StoredBuild;
+import compiler.compilation.SessionState;
 import compiler.core.FileVersion;
 import compiler.core.InternalError;
 import compiler.core.Paths;
@@ -791,25 +792,45 @@ class CompilerSession {
 	 * after a successful build when the cache does not already hold entries for the current keys (ADR 0005 Migration Steps 2–3).
 	 * A build that left the library modules as the last save found them has nothing to save.
 	 */
-	public function saveUnitCache(request:CompilerRequest):Void {
+	public function saveUnitCache(request:CompilerRequest, ?report:String->Void):Void {
 		var unitCacheDir = request.unitCache;
 		var active = compiler;
 		if (unitCacheDir == null || active == null || request.noOutput)
 			return;
-		if (!active.options.keepSession)
+		// A build that ended its session has saved them (`saveUnitsAfterTables`).
+		if (!active.options.keepSession || active.savesUnitsAfterTables != null)
 			return;
+		saveUnitsOf(active.state, request, unitCacheDir, report);
+	}
+
+	function saveUnitsOf(state:SessionState, request:CompilerRequest, unitCacheDir:String, ?report:String->Void):Void {
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
 		var saved = savedUnits;
-		if (saved == null || !saved.hold(active, unitCacheDir))
-			savedUnits = CompilationUnitSession.saveUnits(request, active, unitCacheDir, version, seededUnits);
+		if (saved == null || !saved.hold(state, unitCacheDir))
+			savedUnits = CompilationUnitSession.saveUnits(request, state, unitCacheDir, version, seededUnits,
+				report);
+	}
+
+	/**
+	 * Has `compiler`, prepared for `request`, save its units halfway through its build and end the session there
+	 * (`Compiler.savesUnitsAfterTables`), when no later build follows and only the unit cache asks for a session: the passes over
+	 * the whole program then have the memory the session would hold.
+	 */
+	public function saveUnitsAfterTables(request:CompilerRequest, @:escaping report:String->Void):Void {
+		var unitCacheDir = request.unitCache, active = compiler;
+		if (unitCacheDir == null || active == null || !request.queryStore.match(Off) || request.live
+			|| request.options.checkReuse || request.irOutput != null || request.baselineOutput != null)
+			return;
+		var directory:String = unitCacheDir;
+		active.savesUnitsAfterTables = state -> saveUnitsOf(state, request, directory, report);
 	}
 
 	/**
 	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)
 	 * into `request.unitCache`.
 	 */
-	public function saveSingleUnitCache(request:CompilerRequest,
-			unitName:String):Null<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> {
+	public function saveSingleUnitCache(request:CompilerRequest, unitName:String,
+			?report:String->Void):Null<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> {
 		var unitCacheDir = request.unitCache;
 		var active = compiler;
 		if (unitCacheDir == null || active == null)
@@ -817,7 +838,9 @@ class CompilerSession {
 		if (!active.options.keepSession)
 			return null;
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
-		return CompilationUnitSession.saveSingleUnit(request, active, unitCacheDir, version, unitName, seededUnits);
+		return CompilationUnitSession.saveSingleUnit(request, active.state, unitCacheDir, version, unitName,
+			seededUnits,
+			report);
 	}
 
 	/**

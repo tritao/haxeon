@@ -181,6 +181,7 @@ class SessionState {
 	 */
 	@:allow(compiler.Compiler)
 	@:allow(compiler.compilation.CompilationContext)
+	@:allow(compiler.modules.UnitSelector)
 	final sessionScope:SessionScope;
 
 	/**
@@ -273,6 +274,15 @@ class SessionState {
 		releaseTypedProgram();
 		semanticProgram = null;
 		releasePurity();
+	}
+
+	/** Lets go of the session a build kept for its compilation units alone, once they are saved (`CompilationContext.endSession`). */
+	public function endSession():Void {
+		sessionScope.release();
+		storedModules.releaseLoaded();
+		for (state in modules)
+			state.releaseSessionRecord();
+		queries.releaseLoaded();
 	}
 
 	/** Lets the last typed program go, with its facts and the declarations the next build would type against. */

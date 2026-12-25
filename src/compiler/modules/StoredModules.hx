@@ -11,6 +11,7 @@ import compiler.ir.pipeline.IrProgramInitializers.UnitInitializers;
 import compiler.modules.ModuleRecordCodec.ModuleRecordReader;
 import compiler.modules.ModuleRecordCodec.ModuleRecordWriter;
 import compiler.modules.ModuleRecordCodec.StaleRecord;
+import compiler.modules.StoredModuleCodec.MergedDeclarations;
 import compiler.modules.StoredModuleCodec.StoredDeclarations;
 import compiler.modules.StoredModuleCodec.StoredParse;
 import compiler.modules.UnitSelector.RequiredFunctions;
@@ -78,10 +79,32 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	var pendingDeclarations:Null<StoredRecord> = null;
 
+	/** The declarations of each compilation unit loaded, of its own code alone (`StoredDeclarations.ofUnit`): a build takes them together. */
+	var pendingParts:Array<StoredRecord> = [];
+
+	/** The shared helpers of each compilation unit loaded, of which `pending` holds the last (`UnitSelection.leftOut`). */
+	var pendingHelpers:Array<StoredRecord> = [];
+
+	static inline final DECLARATIONS_KEPT = 0;
+	static inline final DECLARATIONS_WHOLE = 1;
+	static inline final DECLARATIONS_PART = 2;
+
 	/** How many module records the loaded store held, and how many of them builds restored. */
 	var loadedRecords = 0;
 
 	var restoredRecords = 0;
+
+	/** Lets go of what the loaded store holds and no build restored, for a session that ends (`SessionState.endSession`). */
+	public function releaseLoaded():Void {
+		pending.clear();
+		pendingDeclarations = null;
+		pendingParts = [];
+		pendingHelpers = [];
+		restoredDeclarations = null;
+		written.clear();
+		writtenDeclarations = null;
+		required = null;
+	}
 
 	/** Whether this session took any module from the loaded store. */
 	public function restoredAny():Bool
@@ -138,35 +161,35 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	/**
 	 * Serializes a whole query-store segment holding only what `selection` takes of `state` (its modules, their IR functions and
-	 * declaration facts, with the session declarations) for a persistent `CompilationUnitArtifact` (ADR 0005), without disturbing
+	 * declaration facts, and the generated declarations its code names) for a persistent `CompilationUnitArtifact` (ADR 0005), without disturbing
 	 * this `StoredModules` instance's incremental capture state.
 	 */
 	public function saveUnitSegment(state:SessionState, storeIdentity:String,
 			selection:UnitSelection):portable.io.SegmentedBytes {
 		var boot = new UnitInitializers(state.typedDeclarations);
 		var unit = new StoredModules(), subset = selection.modules, functions = selection.functions;
-		unit.leftOut = selection.foreign;
+		unit.leftOut = selection.leftOut;
 		unit.modules = subset;
 		unit.declarations = state.typedDeclarations;
 		unit.facts = state.declarationFacts;
-		unit.capturedDeclarations = StoredDeclarations.of(unit.declarations, state);
+		unit.capturedDeclarations = StoredDeclarations.ofUnit(unit.declarations, state, selection);
 		// Module records depend on declaration facts and the IR of their typed functions. Generation
 		// reads structure openness, owner aliases and observable layouts. Pipeline and backend results belong to the project.
 		function inUnit(name:String):Bool
 			return subset.exists(name);
-		return state.queries.snapshot(storeIdentity, [
-			state.declarationFacts.snapshotModules(inUnit, state.purity.stored),
+		function holdsIr(key:Int):Bool
+			return functions.exists(key) || boot.needs(IrSymbol.at(key));
+		var sections:Array<compiler.query.QueryDatabase.QuerySnapshotSection> = [
+			state.declarationFacts.snapshotModules(inUnit, selection.leftOut, state.purity.stored),
 			state.purity.stored.snapshotModules(inUnit),
 			state.declarationFacts.prints.snapshotModules(inUnit),
-			state.declarationFacts.prints.snapshotValidation(name -> !inUnit(name)
-				&& !selection.unrelated.exists(name)),
-			{kind: state.loweringFacts.openness},
-			{kind: state.loweringFacts.owners},
-			{kind: state.loweringFacts.layouts},
+			state.declarationFacts.prints.snapshotValidation(name -> selection.compared.exists(name)),
 			// Collect required initializers from the actual headers written before selecting generated IR.
 			{kind: this, write: output -> unit.writeModules(output, 0, boot)},
-			state.irGeneration.snapshotKeys(key -> functions.exists(key) || boot.needs(IrSymbol.at(key)))
-		]).segments;
+			state.irGeneration.snapshotKeys(holdsIr)
+		];
+		return state.queries.snapshot(storeIdentity,
+			sections.concat(state.loweringFacts.snapshotReadBy(state.irGeneration, holdsIr))).segments;
 	}
 
 	/** The digest of what `write` writes (`QueryStoreWriter.digesting`). */
@@ -263,7 +286,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			writes = since == 0 || !declarationsWritten(declared);
 		if (boot != null && writes)
 			boot.include(declared.classes);
-		output.flag(writes);
+		output.scalar(!writes ? DECLARATIONS_KEPT : boot != null ? DECLARATIONS_PART : DECLARATIONS_WHOLE);
 		if (writes)
 			writtenDeclarations = new WrittenRecord(declared,
 				writeRecord(output,
@@ -278,13 +301,25 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		input.seek(loadedMemosAt);
 		for (_ in 0...input.count()) {
 			var name = input.text();
-			if (input.flag())
-				pending.set(name, readRecord(input));
-			else
+			if (input.flag()) {
+				var record = readRecord(input);
+				pending.set(name, record);
+				if (name == SharedHelperModule.NAME)
+					pendingHelpers.push(record);
+			} else
 				pending.remove(name);
 		}
-		if (input.flag())
-			pendingDeclarations = readRecord(input);
+		switch input.scalar() {
+			case DECLARATIONS_KEPT:
+			case DECLARATIONS_WHOLE:
+				pendingDeclarations = readRecord(input);
+				pendingParts = [];
+				pendingHelpers = [];
+			case DECLARATIONS_PART:
+				pendingParts.push(readRecord(input));
+			default:
+				throw new compiler.core.InternalError("invalid declarations record in query store");
+		}
 	}
 
 	override function loadKeys(input:QueryStoreReader):Void
@@ -298,6 +333,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	override function commitWrites(commit:Int):Void {
 		if (restoredDeclarationsInBuild) {
 			pendingDeclarations = null;
+			pendingParts = [];
 			restoredDeclarationsInBuild = false;
 			if (!restorable)
 				pending.clear();
@@ -418,7 +454,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		restoredInBuild = [];
 		restoredDeclarationsInBuild = false;
 		var declared = pendingDeclarations;
-		if (declared == null && !pending.iterator().hasNext())
+		if (declared == null && pendingParts.length == 0 && !pending.iterator().hasNext())
 			return;
 		var byPath:Map<String, SourceFile> = [for (module in state.modules) module.source.path => module.source];
 		var byAbsolutePath:Null<Map<String, SourceFile>> = null;
@@ -467,6 +503,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					}
 			}
 		}
+		if (pendingParts.length > 0) {
+			restoredDeclarationsInBuild = true;
+			if (state.typedDeclarations == null)
+				restoreParts(state, fileOf);
+		}
 		if (!restorable || state.typedDeclarations == null)
 			return;
 		var facts = state.declarationFacts;
@@ -495,7 +536,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					var read = readModule(input, fileOf, staticExtensionKey, module.outline);
 					// The units also read the files `@:embed` read, which the source hash does not cover.
 					if (!read.parse.embeddedChanged())
-						stored = read;
+						stored = name == SharedHelperModule.NAME && pendingHelpers.length > 1
+							? sharedHelpers(state, fileOf) : read;
 				} catch (_:StaleRecord) {}
 					else {
 					// The shared helpers a module holds for a declaration in it do not depend on its text, only on what their
@@ -541,6 +583,55 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				&& UnitSelector.generated(unit), missing);
 	}
 
+	/** The shared helpers of the loaded units as one module: each helper once, of those whose record and code were loaded. */
+	function sharedHelpers(state:SessionState, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
+		var facts = state.declarationFacts, taken:Map<String, Bool> = [], merged:Null<RestoredModule> = null;
+		for (record in pendingHelpers) {
+			var input = record.open();
+			input.scalar();
+			input.scalar();
+			input.count();
+			var part = readModule(input, fileOf, input.text(), null),
+				units = part.units.filter(unit -> !taken.exists(unit.name) && completeUnit(unit, state, facts)),
+				into = merged ?? part.withoutUnits();
+			merged = into;
+			for (unit in units)
+				taken.set(unit.name, true);
+			into.addUnits(part, units);
+		}
+		if (merged == null)
+			throw new compiler.core.InternalError("no shared helpers to restore");
+		return merged;
+	}
+
+	/**
+	 * Takes the declarations of the loaded units together. They stand for no build: a unit was saved by whichever program compiled
+	 * it first, so what one build alone says (its modules, entry and order) is in none of them (`StoredDeclarations.ofUnit`).
+	 */
+	function restoreParts(state:SessionState, @:escaping fileOf:String->Null<SourceFile>):Void {
+		var merged = new MergedDeclarations();
+		try {
+			for (part in pendingParts) {
+				var input = part.open();
+				if (!input.flag()) {
+					restorable = false;
+					return;
+				}
+				merged.add(StoredModuleCodec.readDeclarations(ModuleRecordReader.forPreviousDeclarations(input,
+					fileOf)));
+			}
+		} catch (_:StaleRecord) {
+			restorable = false;
+			return;
+		}
+		var declarations = merged.declarations();
+		restorable = true;
+		state.typedDeclarations = declarations;
+		restoredDeclarations = declarations;
+		restoredSourcesMatch = false;
+		state.purity.restoreFromStore(merged.pure, merged.noReturn, [], [], merged.annotatedPure);
+	}
+
 	// A generic function lives with its declaration. A shared helper lives with its subject, which can be in a different
 	// module from every caller, or in the shared helper module for a type no declaration owns (`SharedHelperModule`).
 	static function specialization(name:String):Bool
@@ -548,14 +639,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 
 	static function complete(stored:RestoredModule, state:SessionState,
 			facts:compiler.semantic.DeclarationFacts):Bool {
-		for (unit in stored.units) {
-			if (unit.recorded && facts.unitRecord(facts.existing(FactAspect.Unit, unit.name)) == null)
+		for (unit in stored.units)
+			if (!completeUnit(unit, state, facts))
 				return false;
-			if (unit.typed != null && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
-				return false;
-		}
 		return true;
 	}
+
+	static function completeUnit(unit:RestoredUnit, state:SessionState,
+			facts:compiler.semantic.DeclarationFacts):Bool
+		return !(unit.recorded && facts.unitRecord(facts.existing(FactAspect.Unit, unit.name)) == null)
+			&& !(unit.typed != null && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null);
 
 	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState):Void {
 		var typed = unit.typed;
@@ -723,8 +816,13 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var structures = state.structures();
 		output.flag(structures != null);
 		if (structures != null) {
-			writer.texts(structures.units);
-			for (types in structures.types) {
+			var held = [
+				for (index in 0...structures.units.length)
+					if (leftOut == null || !leftOut.exists(structures.units[index])) index
+			];
+			writer.texts([for (index in held) structures.units[index]]);
+			for (index in held) {
+				var types = structures.types[index];
 				output.count(types.length);
 				for (entry in types) {
 					output.text(entry.name);
@@ -1051,7 +1149,7 @@ private class RestoredModule {
 	public final typingWarnings:Map<String, Array<Diagnostic>>;
 	public final parseWarnings:Array<Diagnostic>;
 	public final bodyReferences:Map<String, StoredReferences>;
-	public final structures:Null<ModuleStructures>;
+	public var structures(default, null):Null<ModuleStructures>;
 	public final anchorStarts:Array<Int>;
 	public final anchorEnds:Array<Int>;
 	public final anchorKeys:Array<String>;
@@ -1078,5 +1176,27 @@ private class RestoredModule {
 		this.anchorStarts = anchorStarts;
 		this.anchorEnds = anchorEnds;
 		this.anchorKeys = anchorKeys;
+	}
+
+	/** This module as it is before any unit is taken (`addUnits`). */
+	public function withoutUnits():RestoredModule
+		return new RestoredModule(outline, parse, declarations, canonicalScope, staticExtensionKey, [], [], [], [],
+			parseWarnings, [], null, anchorStarts, anchorEnds, anchorKeys);
+
+	/** Takes `added` of the units of `part`, another record of the module, with what `part` keeps of each. */
+	public function addUnits(part:RestoredModule, added:Array<RestoredUnit>):Void {
+		for (unit in added)
+			units.push(unit);
+		for (key => value in part.inferredSignatures)
+			inferredSignatures.set(key, value);
+		for (key => value in part.declarationTypeDigests)
+			declarationTypeDigests.set(key, value);
+		for (key => value in part.typingWarnings)
+			typingWarnings.set(key, value);
+		for (key => value in part.bodyReferences)
+			bodyReferences.set(key, value);
+		var met = part.structures;
+		if (met != null)
+			structures = ModuleStructures.joined(structures, met);
 	}
 }

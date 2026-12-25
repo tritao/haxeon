@@ -72,6 +72,13 @@ class QueryDatabase {
 	var loadedSegments:Array<LoadedSegment> = [];
 	var loadedIndependent:Bool = false;
 
+	/**
+	 * With several independent segments loaded, a revision after every one their memos were made at: what a value two of them
+	 * disagree on changed at, so that every memo that read it is made again (`ComputedQueryKind.loadMemos`). 0 otherwise.
+	 */
+	@:allow(compiler.query)
+	var disagreedAt = 0;
+
 	/** Kinds participating in the current deferred store load, to clean up segment key maps once all finish. */
 	var segmentKinds:Array<QueryKindBase> = [];
 
@@ -338,6 +345,7 @@ class QueryDatabase {
 		}
 		mappedSegments = segments.copy();
 		loadedIndependent = independentSegments;
+		disagreedAt = independentSegments && readers.length > 1 ? maxRev + 1 : 0;
 		var byName = new Map<String, QueryKindBase>(),
 			eagerLoaded = new Map<String, QueryKindBase>(),
 			seenKinds = new Map<Int, Bool>(),
@@ -610,6 +618,17 @@ class QueryDatabase {
 
 	/** Deterministically releases any memory-mapped query store segments held by this database. */
 	public function close():Void {
+		var segments = mappedSegments;
+		releaseLoaded();
+		for (bytes in segments)
+			portable.StoreNatives.unmap(bytes);
+	}
+
+	/**
+	 * Lets go of the loaded segments, whose values no kind reads any more, but for what already read from them holds its own part
+	 * (a stored body not decoded yet).
+	 */
+	public function releaseLoaded():Void {
 		for (kind in segmentKinds) {
 			if (kind.pendingDatabase == this)
 				kind.pendingDatabase = null;
@@ -621,10 +640,7 @@ class QueryDatabase {
 		segmentKinds = [];
 		pendingLazyCount = 0;
 		tablesLoadedCount = 0;
-		var segments = mappedSegments;
 		mappedSegments = [];
-		for (bytes in segments)
-			portable.StoreNatives.unmap(bytes);
 	}
 
 	/**

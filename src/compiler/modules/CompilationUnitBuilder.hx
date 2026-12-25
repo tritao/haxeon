@@ -67,10 +67,10 @@ typedef CompilationUnitSpec = {
 	final ?dependsOn:ModuleState->Bool;
 
 	/**
-	 * Optional predicate telling whether a module is in a package the unit neither is nor depends on, so that nothing about it is
-	 * worth keeping (`UnitSelection.unrelated`). Defaults to no module.
+	 * Optional predicate telling of which modules outside it the unit keeps the prints (`UnitSelection.compared`). Defaults to
+	 * every module.
 	 */
-	final ?unrelated:ModuleState->Bool;
+	final ?compares:ModuleState->Bool;
 }
 
 /**
@@ -256,7 +256,7 @@ class CompilationUnitBuilder {
 		var moduleDecls = indexModuleDeclarations(unitModules, state.typedDeclarations);
 		var unitInterface = buildInterface(state, unitModules, moduleDecls);
 		var selection = (selector ?? new UnitSelector(state)).select(mod -> mod.name == SharedHelperModule.NAME
-			|| filter(mod), spec.dependsOn, spec.unrelated);
+			|| filter(mod), spec.dependsOn, spec.compares);
 		var tables = buildTables(state, unitModules, moduleDecls, selection.required);
 
 		var storeIdentity = storeIdentityFor(spec.unitName, spec.compilerVersion, spec.targetProfileKey,

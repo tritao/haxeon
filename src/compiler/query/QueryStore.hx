@@ -787,6 +787,10 @@ class QueryStoreLoad {
 		this.multiSegment = multiSegment;
 	}
 
+	/** What `QueryDatabase.disagreedAt` is while this segment loads. */
+	public function disagreedAt():Int
+		return database?.disagreedAt ?? 0;
+
 	/** The read `saved` as this process records it, or -1 when what it read is not in this process: its reader is dropped. */
 	public function read(saved:Int):Int {
 		var index = QueryRead.kind(saved);

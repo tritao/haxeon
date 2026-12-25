@@ -229,8 +229,9 @@ class CodeIdentityTable {
 	static var cachedVersion:Null<String>;
 
 	/**
-	 * A fingerprint of the running compiler: the build id linked into one built ahead of time, else its program file, or its
-	 * source tree when it runs from source (`haxe --run`). Computed once per process.
+	 * A fingerprint of the running compiler: the build id linked into one built ahead of time, else the identity recorded beside
+	 * its program (`TextDigest.PROGRAM_IDENTITY_SUFFIX`), else its program file, or its source tree when it runs from source (`haxe --run`).
+	 * Computed once per process.
 	 */
 	public static function compilerVersion():String {
 		var known = cachedVersion;
@@ -247,7 +248,9 @@ class CodeIdentityTable {
 		#end
 		var program = Sys.programPath(), hashes = [];
 		try {
-			if (StringTools.endsWith(program, ".hx")) {
+			if (FileSystem.exists(program + TextDigest.PROGRAM_IDENTITY_SUFFIX))
+				hashes.push("identity:" + File.getContent(program + TextDigest.PROGRAM_IDENTITY_SUFFIX));
+			else if (StringTools.endsWith(program, ".hx")) {
 				var root = haxe.io.Path.directory(program);
 				while (root.length > 1 && haxe.io.Path.withoutDirectory(root) != "compiler")
 					root = haxe.io.Path.directory(root);

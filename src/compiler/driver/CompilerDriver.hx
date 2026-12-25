@@ -81,6 +81,8 @@ class CompilerDriver {
 			finishLater:Null<FullModuleWrite>):CompileResult {
 		var run = prepare(request, progress, session);
 		run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
+		if (releaseSyntax)
+			run.compilerSession.saveUnitsAfterTables(request, run.report);
 		try {
 			return compilePrepared(run, cancellation, published, diagnostics, finishLater);
 		} catch (error:compiler.query.QueryStore.StoreUnreadable) {
@@ -88,6 +90,8 @@ class CompilerDriver {
 				throw error;
 			run = prepare(request, progress, run.compilerSession);
 			run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
+			if (releaseSyntax)
+				run.compilerSession.saveUnitsAfterTables(request, run.report);
 			return compilePrepared(run, cancellation, published, diagnostics, finishLater);
 		}
 	}
@@ -337,7 +341,7 @@ class CompilerDriver {
 			else
 				writeFullModule();
 			if (finishLater == null)
-				compilerSession.saveUnitCache(request);
+				compilerSession.saveUnitCache(request, report);
 			var artifactsWrittenAt = Sys.time() * 1000.0;
 			var allocationAfterWrite = AllocationMeter.sample();
 			if (verbosity.atLeast(Verbosity.Detailed))
@@ -421,7 +425,7 @@ class CompilerDriver {
 		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;
 		compiler.reportWarnings(roots, warnings -> warned(printer.warnings(warnings)));
-		compilerSession.saveSingleUnitCache(request, unitName);
+		compilerSession.saveSingleUnitCache(request, unitName, report);
 		progressReport('compiled unit $unitName (' + Std.string(result.moduleNames.length) + " modules)");
 		return result;
 	}
@@ -619,7 +623,7 @@ class CompilerDriver {
 	 */
 	static function writeC(owner:compiler.Compiler, session:CompilerSession, result:CompileResult,
 			request:CompilerRequest,
-			report:String->Void, preparedAt:Float, savesUnits:Bool):CompileResult {
+			@:escaping report:String->Void, preparedAt:Float, savesUnits:Bool):CompileResult {
 		var compiledAt = Sys.time() * 1000.0;
 		// The sources are written in place, under the published output's name rather than a request's staging one: only files
 		// whose text changed are written, so a C build (this one's or an app runner's) compiles only those again.
@@ -641,7 +645,7 @@ class CompilerDriver {
 			owner.acknowledgePublication(result.revision);
 		report('wrote ${files.length} C sources ($changed changed) -> $directory');
 		if (savesUnits)
-			session.saveUnitCache(request);
+			session.saveUnitCache(request, report);
 		return result;
 	}
 

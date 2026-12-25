@@ -1,8 +1,12 @@
 package compiler.modules;
 
+import compiler.compilation.ModuleFunctionEdges;
 import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.IrFunction;
+import compiler.semantic.GeneratedNames;
+import compiler.semantic.InitializerUnit;
+import compiler.semantic.LambdaName;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedFunction;
@@ -229,10 +233,13 @@ class ModuleUnits {
 	public function typedNames():Array<String>
 		return [for (name => unit in units) if (unit.typed != null) name];
 
-	/** Adds opened structure shapes of every unit not in `skip` into `target`. */
+	/**
+	 * Adds opened structure shapes of every unit not in `skip` into `target`. With `reach`, a function that is declared, or made for
+	 * a declared one, counts only when `reach` has its declaration.
+	 */
 	public function collectOpenedStructures(typedUnits:Map<String, Bool>, skip:Map<String, Bool>,
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction>, target:Map<String, Bool>,
-			settled:Bool):Void {
+			settled:Bool, ?reach:Map<String, Bool>):Void {
 		if (openedStructuresCount == 0)
 			return;
 		for (name => unit in units) {
@@ -251,6 +258,12 @@ class ModuleUnits {
 				&& (skip.exists(name)
 				|| typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
 				&& (skip.exists(typed.origin) || !settled && HelperRequests.originSubject(typed.origin) != null)))
+				continue;
+			if (current == null && reach != null
+				&& !GeneratedNames.isSpecialization(name) && InitializerUnit.ownerClass(name) == null
+				&& typed?.originKind != FunctionOriginKind.Specialization
+				&& (typed == null || !ModuleFunctionEdges.shared(typed))
+				&& !reach.exists(LambdaName.outermost(typed?.origin ?? name)))
 				continue;
 			for (shape in opened.keys())
 				target.set(shape, true);

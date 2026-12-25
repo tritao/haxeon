@@ -384,6 +384,13 @@ class Compiler {
 	public var releaseSyntaxAfterTyping = false;
 
 	/**
+	 * Set by the caller of a build that keeps a session for its compilation units alone (`CompilerDriver.compileOnce`): saves the
+	 * units of the state it is given, once the build has made the functions and tables its IR is assembled from. The session ends
+	 * there (`CompilationContext.endSession`), before the passes hold the whole program again.
+	 */
+	public var savesUnitsAfterTables:Null<compiler.compilation.SessionState->Void> = null;
+
+	/**
 	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */

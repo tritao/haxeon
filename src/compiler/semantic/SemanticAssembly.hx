@@ -160,6 +160,12 @@ typedef SemanticAssemblyResult = {
 	final wholeReach:Null<Map<String, Bool>>;
 
 	/**
+	 * In a build whose first bodies compilation units gave, which hold more than it reaches: the walk `wholeReach` is the result of,
+	 * which typing follows on from; else null.
+	 */
+	final unitsReach:Null<compiler.compilation.ProgramUnits.RestoredReach>;
+
+	/**
 	 * When `wholeReach` is null: everything the program reaches as a whole walk finds it, when the session's record of the demand walk
 	 * tells it (`DemandedBodies.holdsAfter`); else null.
 	 */
@@ -278,6 +284,7 @@ class SemanticAssembly {
 			invalidated: [],
 			selected: [],
 			wholeReach: null,
+			unitsReach: null,
 			knownReach: null,
 			declarationsFollowedAgain: [],
 			namedLess: false,
@@ -1603,6 +1610,11 @@ class SemanticAssembly {
 		// this walk notes it, which it keeps when it reaches that too, as the first of a session does.
 		var demandScope = context.session,
 			givers = demandScope == null ? null : demandScope.demandWalkGivers;
+		// Compilation units hold the library bodies the programs they were saved from reached, and no build of this one says which of
+		// them it reaches: an unreached body kept for its unit would put the structures it met in the program.
+		var fromUnits = !context.state.compiledOnce && context.state.storedModules.required != null;
+		if (fromUnits)
+			reachMayDrop = true;
 		// Without a record nothing tells what the changed declarations gave.
 		if (declarationsAgain.length > 0 && givers == null)
 			reachMayDrop = true;
@@ -1649,7 +1661,9 @@ class SemanticAssembly {
 		var made = walk.givers,
 			knownReach = reachMayDrop ? null : heldGivers != null ? heldGivers.reached : made != null
 				? made.reached : null;
-		var wholeReach:Null<Map<String, Bool>> = null, checkedReach:Null<Map<String, Bool>> = null;
+		var unitsReach:Null<compiler.compilation.ProgramUnits.RestoredReach> = null,
+			wholeReach:Null<Map<String, Bool>> = null,
+			checkedReach:Null<Map<String, Bool>> = null;
 		if (!reachMayDrop && context.options.checkReuse) {
 			checkedReach = DemandedBodies.of(canonicalProgram, functions, functions.slice(derivedStart), owners,
 				modules, session.canonicalOf,
@@ -1766,7 +1780,11 @@ class SemanticAssembly {
 				context.session == null ? null : facts,
 				context.options.checkReuse);
 			scannedBodies += walk.scans;
-			wholeReach = walk.reached;
+			if (fromUnits)
+				unitsReach = new compiler.compilation.ProgramUnits.RestoredReach(context.state, owners, classes,
+					invalid,
+					walk.reached);
+			wholeReach = unitsReach == null ? walk.reached : unitsReach.reached;
 			if (demandScope != null)
 				demandScope.demandWalkGivers = walk.givers;
 		} else if (demandScope != null && heldGivers == null && (givers != null || walk.givers != null))
@@ -1782,11 +1800,18 @@ class SemanticAssembly {
 					scope.moduleRecord(writable).bodyReferences.set(name, references);
 				}
 			}
-		var demanded = walk.reached,
+		var demanded = wholeReach ?? walk.reached,
 			selected:Map<String, Bool> = [];
+		// A library body of a unit that this program does not reach, which the prune removes: typing it again would put the types it
+		// meets in the program. A default's own check follows below.
+		function leftByProgram(name:String):Bool {
+			var owner = owners.get(name), state = owner == null ? null : modules.get(owner), reach = wholeReach;
+			return fromUnits && reach != null && !reach.exists(name) && state != null && state.packageCode
+				&& !defaultUnits.exists(name);
+		}
 		var declared:Null<SymbolMap<Bool>> = null;
 		for (name in invalid.keys())
-			if (demanded.exists(name) || kept(name))
+			if (demanded.exists(name) || kept(name) && !leftByProgram(name))
 				selected.set(name, true);
 			else {
 				if (declared == null) {
@@ -2083,6 +2108,7 @@ class SemanticAssembly {
 			materializeProgram: materializeProgramFn,
 			selected: selected,
 			wholeReach: wholeReach,
+			unitsReach: unitsReach,
 			knownReach: knownReach,
 			namedLess: namedLess && wholeReach == null,
 			declarationsFollowedAgain: wholeReach == null ? declarationsAgain : [],

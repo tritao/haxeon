@@ -84,6 +84,10 @@ class ModuleState {
 	 */
 	public var sessionRecord(default, null):Null<ModuleSessionRecord> = null;
 
+	/** Lets go of `sessionRecord`, for a session that ends (`SessionState.endSession`). */
+	public function releaseSessionRecord():Void
+		sessionRecord = null;
+
 	/** The session's record of this module, made when first written; only the session scope and a store's restore write one. */
 	@:allow(compiler.compilation.SessionScope)
 	@:allow(compiler.modules.StoredModules)

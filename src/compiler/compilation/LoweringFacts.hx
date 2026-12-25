@@ -73,7 +73,11 @@ class LoweringFacts {
 	 * them (live builds keep every shape open). Returns whether one changed.
 	 */
 	public function publish(queries:QueryDatabase, facts:ProgramFacts):Bool {
+		// Units saved by different programs can have been lowered over different facts.
 		var changed = false;
+		for (kind in [openness, owners, layouts])
+			if (kind.takeDisagreement())
+				changed = true;
 		for (shape in facts.openStructures.keys())
 			if (put(openness, queries, IrSymbol.of(shape).id, OPEN))
 				changed = true;
@@ -99,6 +103,23 @@ class LoweringFacts {
 		if (changed)
 			changedAt = queries.revision;
 		return changed;
+	}
+
+	/**
+	 * The facts the memos of `generation` whose keys `include` takes read, for a snapshot that holds those memos. The selection is
+	 * made when the first is written, as what `include` takes may be known only then.
+	 */
+	public function snapshotReadBy(generation:ComputedQueryKind<IrFunction>,
+			@:escaping include:Int->Bool):Array<compiler.query.QueryDatabase.QuerySnapshotSection> {
+		var read:Null<Map<Int, Bool>> = null;
+		function taken():Map<Int, Bool> {
+			var known = read;
+			if (known == null)
+				read = known = generation.readsOfKeys(include);
+			return known;
+		}
+		return [for (kind in [openness, owners, layouts])
+			kind.snapshotKeys(key -> taken().exists(QueryRead.of(kind.index, kind.slotOf(key))))];
 	}
 
 	/** Puts `value` as the fact of `key` in `kind`; whether it changed a fact the kind held. */

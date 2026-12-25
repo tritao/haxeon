@@ -293,7 +293,7 @@ final class QueryKeyState {
 	/** A summary's: by saved key, the revision its contribution changed at. */
 	public final changes:Array<Int>;
 
-	/** A summary's: the revision its whole value changed at. */
+	/** A summary's: the revision its whole value changed at. The declaration facts': 1 when `keys` lists them (`loadedListed`). */
 	public final whole:Int;
 
 	/** Where the segment's memos start. */

@@ -283,6 +283,23 @@ class SessionScope {
 		moduleGraphFacts.clear();
 	}
 
+	/** Lets go of what the session made for a next build that will not come (`CompilationContext.endSession`). */
+	public function release():Void {
+		clearTransientCaches();
+		stageMemos.clear();
+		objectPublication.clear();
+		unitIrFacts.clear();
+		pipelineSnapshots.clear();
+		pipelineInputs.clear();
+		registrations.clear();
+		retention.clear();
+		linkedIndices.clear();
+		assemblySnapshots.clear();
+		units.clear();
+		demandGivers.clear();
+		unitChecks.clear();
+	}
+
 	static function sameModuleGraphFacts(left:ModuleGraphFacts, right:ModuleGraphFacts):Bool
 		return left == right
 			|| (left.present == right.present && SessionState.sameDependencies(left.dependencies, right.dependencies)

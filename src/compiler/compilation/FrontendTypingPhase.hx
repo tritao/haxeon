@@ -281,8 +281,8 @@ class FrontendTypingPhase {
 					lazySlots: lazySlots,
 					facts: semanticAssembly.facts,
 					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
-						semanticAssembly.owners, build.lowerToIr),
-					kept: keptDeclarations(context, names, semanticAssembly.owners, typeUses,
+						semanticAssembly.owners, build.lowerToIr, semanticAssembly.unitsReach),
+					kept: keptDeclarations(context, names, semanticAssembly, typeUses,
 						summary -> nextRegistrationSummary = summary),
 					reverseTypingOrder: context.options.reverseTypingOrder,
 					nullSafety: context.options.nullSafety,
@@ -354,7 +354,8 @@ class FrontendTypingPhase {
 			build.typedNew = typedNew;
 			context.state.lastBuild.anonymousTypes = typedNew.anonymousTypes;
 			var allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-				typedResult.typedUnits, semanticAssembly.invalidated, settledLazy);
+				typedResult.typedUnits, semanticAssembly.invalidated, settledLazy,
+				semanticAssembly.unitsReach?.reached);
 			if (context.options.checkReuse && Maps.isEmpty(semanticAssembly.invalidated))
 				verifyRestoredDeclarations(build, typedNew, allOpenedStructures);
 			build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
@@ -460,7 +461,7 @@ class FrontendTypingPhase {
 				build.nativeTypeDescriptors = typedNew.nativeTypeDescriptors;
 				context.frontendTypedFunctions = typedNew.functions.length;
 				allOpenedStructures = collectAllOpenedStructures(context, names, typedNew,
-					typedResult.typedUnits, semanticAssembly.invalidated);
+					typedResult.typedUnits, semanticAssembly.invalidated, false, semanticAssembly.unitsReach?.reached);
 				programFacts = compiler.ir.pipeline.ProgramFacts.of(typedNew, context.livePatching,
 					allOpenedStructures);
 				lowering.publish(context.state.queries, programFacts);
@@ -903,11 +904,13 @@ class FrontendTypingPhase {
 
 	/**
 	 * Collects all opened structure shapes from this build's typing and unchanged units in the session, resolving any generic
-	 * type-parameter openings (`$tparam:owner:param` + `$tinst:owner:param:shape`) into concrete shape names (ADR 0040).
+	 * type-parameter openings (`$tparam:owner:param` + `$tinst:owner:param:shape`) into concrete shape names (ADR 0040). With
+	 * `unitsReach`, a library function's count only while the program reaches it: the prune, which removes the others, runs later.
 	 */
 	static function collectAllOpenedStructures(context:CompilationContext, names:Array<String>,
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
-			invalidated:Map<String, Bool>, settled:Bool = false):Map<String, Bool> {
+			invalidated:Map<String, Bool>, settled:Bool = false,
+			?unitsReach:Map<String, Bool>):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		if (context.livePatching)
 			return result;
@@ -928,7 +931,8 @@ class FrontendTypingPhase {
 		for (name in names) {
 			var modState = context.state.modules.get(name);
 			if (modState != null && modState.units.anyOpenedStructures())
-				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw, settled);
+				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw, settled,
+					modState.packageCode ? unitsReach : null);
 		}
 		var openedParams:Null<SymbolMap<Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
@@ -1598,7 +1602,8 @@ class FrontendTypingPhase {
 	 * of the unannotated functions earlier builds typed (`ModuleSessionRecord.inferredSignatures`), read from the module that owns each, which
 	 * the typer gives the functions it does not type again.
 	 */
-	static function keptDeclarations(context:CompilationContext, names:Array<String>, owners:Map<String, String>,
+	static function keptDeclarations(context:CompilationContext, names:Array<String>,
+			assembly:compiler.semantic.SemanticAssembly.SemanticAssemblyResult,
 			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>,
 			?keepRegistrationSummary:compiler.types.typing.TypedProgramAssembler
 		.KeptRegistrationSummary->Void):compiler.types.typing.ProgramTyper
@@ -1618,7 +1623,7 @@ class FrontendTypingPhase {
 					canonical.programFunctions);
 			moduleKeys.push(kind.put(state.queries, id, kept));
 		}
-		var modules = state.modules;
+		var modules = state.modules, owners = assembly.owners, unitsReach = assembly.unitsReach;
 		function signature(key:String):Null<compiler.types.DeclarationTypes.InferredSignature> {
 			var owner = owners.get(key), module = owner == null ? null : modules.get(owner);
 			return module == null ? null : module.inferredSignature(key);
@@ -1668,8 +1673,11 @@ class FrontendTypingPhase {
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,
 			keptFunction: name -> {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
-				module == null ? null : module.units.typed(name);
+				// One that is stale and not selected is none to keep: the typer types it when code it types reaches it.
+				module == null || assembly.invalidated.exists(name) && !assembly.selected.exists(name) ? null
+					: module.units.typed(name);
 			},
+				followRestored: unitsReach == null ? null : unitsReach.follow,
 				declares: name -> owners.exists(name),
 				parallelCache: parallelCache,
 				registrationSummary: keptSummary,
@@ -1733,17 +1741,19 @@ class FrontendTypingPhase {
 	/**
 	 * What unchanged cached functions, and the generated functions they call, still take from the previous typed program:
 	 * generic owners and the other generated classes (no source declares them) they refer to, and the static fields they read.
-	 * A function of a module the program no longer has counts as one typed again (`withFunctionsLeaving`).
+	 * A function of a module the program no longer has counts as one typed again (`withFunctionsLeaving`). With `unitsReach`, a
+	 * function counts once the program reaches it: what the units' others name is another program's.
 	 */
 	static function retainedFromPrevious(context:CompilationContext, modules:Array<String>, given:Map<String, Bool>,
-			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool):Null<RetainedFromPrevious> {
+			invalidated:Map<String, Bool>, owners:Map<String, String>, lowerToIr:Bool,
+			unitsReach:Null<ProgramUnits.RestoredReach>):Null<RetainedFromPrevious> {
 		var previous = context.state.typedDeclarations;
 		if (previous == null)
 			return null;
 		var selected = withFunctionsLeaving(context.state, context.session, modules, given);
 		var facts = context.state.declarationFacts;
 		var session = context.session, demand = new RetentionDemand(facts);
-		var cached = lowerToIr && session != null
+		var cached = lowerToIr && session != null && unitsReach == null
 			? retainedFromPreviousCached(context, session, previous, modules, selected, invalidated, owners, facts,
 			demand)
 			: null;
@@ -1856,7 +1866,7 @@ class FrontendTypingPhase {
 		// The kept units ask for the specializations their records name: a unit typed again asks while it is typed, a
 		// specialization or a specialized owner's member only once it is reached, and a function its module no longer declares
 		// not at all.
-		var inBuild = new SymbolMap<Bool>();
+		var inBuild = new SymbolMap<Bool>(), asked:Map<String, Array<Int>> = [];
 		for (module in modules)
 			inBuild.set(SymbolTable.intern(module), true);
 		for (id in 0...facts.resultLimit) {
@@ -1871,8 +1881,22 @@ class FrontendTypingPhase {
 				fn = holder == null ? null : holder.units.typed(unit);
 			if (selected.exists(unit) || invalidated.exists(unit) || !isDemandRoot(unit, fn, owners))
 				continue;
+			asked.set(unit, [for (fact in requests) fact]);
 			for (fact in requests)
 				scan.requests.push(fact);
+		}
+		if (unitsReach != null) {
+			final from:ProgramUnits.RestoredReach = unitsReach,
+				demanded = new RetentionDemand.ReachedDemand(from, demand, scan, asked);
+			demanded.take(known, knownEnums);
+			return {
+				declarations: previous,
+				classes: demand.classes.copy(),
+				enums: demand.enums.copy(),
+				takenSince: () -> demanded.take(known, knownEnums),
+				helpers: helpers,
+				specializations: specializations
+			};
 		}
 		if (cached == null) {
 			for (entry in scan.roots)

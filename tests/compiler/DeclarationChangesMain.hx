@@ -117,7 +117,7 @@ class DeclarationChangesMain {
 		facts.prints.set("Lib", new ModulePrints([owned * 4], [512], [5, 6, 7, 8]));
 		database.commit();
 		var bytes = database.snapshot("validation", [
-			facts.snapshotModules(name -> name == "Lib", purity),
+			facts.snapshotModules(name -> name == "Lib", [], purity),
 			facts.prints.snapshotModules(name -> name == "Lib"),
 			facts.prints.snapshotValidation(name -> name != "Lib")
 		]).bytes();
@@ -163,7 +163,7 @@ class DeclarationChangesMain {
 		facts.recordUnit(second, new UnitReads(at, [first, body], "Shared"));
 		facts.recordUnit(unused, new UnitReads(at, [], "Shared"));
 		database.commit();
-		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib", purity)]).bytes();
+		var bytes = database.snapshot("selected", [facts.snapshotModules(name -> name == "Lib", [], purity)]).bytes();
 		var next = new QueryDatabase(), restored = new DeclarationFacts(next);
 		if (!next.load("selected", [bytes]))
 			throw new InternalError("failed to restore selected unit reads");
