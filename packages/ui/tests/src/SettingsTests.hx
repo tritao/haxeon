@@ -686,12 +686,16 @@ class SettingsTests {
 		var names:Array<String> = [];
 		ui.submit(new ShortcutsPanel(new ShortcutsPanelController(new ShortcutBindings(unbound,
 			new SettingsStore(sampleRegistry())))), frame).walk(node -> {
-			var semantics = node.semantics;
-			if (semantics != null && semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Button)
-				names.push(semantics.label ?? "");
-		});
-		for (name in ["Save shortcut: Ctrl+S", "Frame Selected shortcut: None", "Undo (Editor) shortcut: None",
-			"Undo (Sketch) shortcut: None"])
+				var semantics = node.semantics;
+				if (semantics != null && semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Button)
+					names.push(semantics.label ?? "");
+			});
+		for (name in [
+			"Save shortcut: Ctrl+S",
+			"Frame Selected shortcut: None",
+			"Undo (Editor) shortcut: None",
+			"Undo (Sketch) shortcut: None"
+		])
 			check(names.contains(name), 'a shortcut button is named by its command: $name in ${names.join("; ")}');
 		for (index in 0...names.length)
 			check(names.indexOf(names[index]) == index, "each button has a name of its own: " + names[index]);

@@ -414,12 +414,11 @@ private class PropertyEditorRowContent {
 	/** The box of a row's control and its trailing actions, which wraps below the label as one. */
 	static function makeControl(minimum:Float, custom:Bool):LayoutStyle {
 		var result = LayoutStyle {
-			// From a zero basis, only the minimum decides whether it fits beside the label, not how long its value is.
-			width = LayoutAxis.grow(minimum, 0.0, 1.0, 0.0),
+		// From a zero basis, only the minimum decides whether it fits beside the label, not how long its value is.
+		width = LayoutAxis.grow(minimum, 0.0, 1.0, 0.0),
 			height = LayoutAxis.fit(),
 			childAlignY = custom ? LayoutAlignmentY.Start : LayoutAlignmentY.Center,
-			childGap = 8.0
-		};
+			childGap = 8.0};
 		return result;
 	}
 

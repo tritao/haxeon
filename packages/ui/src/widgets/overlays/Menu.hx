@@ -174,7 +174,8 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 					shortcutLayout.dispose();
 				}
 				widestItem =
-					widestItem.max((measurement.measure().width + shortcutWidth + checkWidth).ceil().toInt() + itemStyle.padding.left
+					widestItem.max((measurement.measure().width + shortcutWidth + checkWidth).ceil().toInt()
+					+ itemStyle.padding.left
 					+ itemStyle.padding.right);
 				measurement.dispose();
 			}

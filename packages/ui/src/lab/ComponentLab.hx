@@ -157,14 +157,16 @@ class ComponentLab implements Observable {
 		for (node in ui.inspect()) if (node.focused || node.hovered || node.pressed) active = node;
 		var lines:Array<Keyed> = [Keyed("heading",
 			Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
-		if (active == null) lines.push(Keyed("empty", Text("Focus or hover a component to inspect it.", null, SecondaryText)));
+		if (active == null) lines.push(Keyed("empty",
+			Text("Focus or hover a component to inspect it.", null, SecondaryText)));
 		else {
 			var node:UiNodeSnapshot = cast active;
 			lines.push(Keyed("type",
 				Text("Type: " + (node.styleType == null ? "untyped" : node.styleType), null, PrimaryText)));
 			lines.push(Keyed("bounds",
 				Text("Bounds: " + round(node.bounds.x)
-				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height), null, PrimaryText)));
+				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height),
+				null, PrimaryText)));
 			lines.push(Keyed("role", Text("Role: " + node.role, null, PrimaryText)));
 			lines.push(Keyed("states", Text("States: " + node.interactionStates, null, PrimaryText)));
 			lines.push(Keyed("label", Text("Label: " + (node.label == null ? "—" : node.label), null, PrimaryText)));
@@ -174,8 +176,10 @@ class ComponentLab implements Observable {
 		if (metrics != null) {
 			lines.push(Keyed("metrics-heading", Text("FRAME", null, Color.rgba(0.43, 0.55, 0.7, 1.0))));
 			lines.push(Keyed("nodes", Text("Nodes: " + metrics.nodeCount, null, PrimaryText)));
-			lines.push(Keyed("submit", Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms", null, PrimaryText)));
-			lines.push(Keyed("render", Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms", null, PrimaryText)));
+			lines.push(Keyed("submit",
+				Text("Submit: " + round(metrics.submitSeconds * 1000.0) + " ms", null, PrimaryText)));
+			lines.push(Keyed("render",
+				Text("Render: " + round(metrics.renderSeconds * 1000.0) + " ms", null, PrimaryText)));
 		}
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(260.0),
