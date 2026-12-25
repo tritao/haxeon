@@ -33,8 +33,9 @@ class PurityDependencyEntry extends compiler.query.RecordedQueryKind.RecordedRes
  * The analysis is syntactic and conservative. Instance methods qualify only when no subclass
  * overrides them, since a call may otherwise dispatch to another body. Property reads depend on
  * their getters. `toString` runs through string conversion, so a function containing `+` depends on
- * every `toString` being pure. Abstract operators and implicit conversions can run at almost any
- * expression, so inference is used only when all of them are pure.
+ * every `toString` being pure, and one that compares, calculates or reads an index on every abstract
+ * operator of that kind being pure. Implicit conversions can run at almost any expression, so inference
+ * is used only when all of them are pure.
  */
 /** What purity inference asks about names, of the declarations it is over. */
 interface PurityNames {
@@ -56,6 +57,32 @@ typedef PurityTables = {
 
 class PurityInference {
 	public static inline var TO_STRING = "$to-string";
+	public static inline final ARITHMETIC_OPERATORS = "$arithmetic";
+	public static inline final COMPARISON_OPERATORS = "$comparison";
+	public static inline final INDEX_OPERATORS = "$indexing";
+
+	/** The conversions, which any expression may run: no answer holds unless all of them are pure. */
+	public static inline final CONVERSIONS = "$conversions";
+
+	/**
+	 * The functions an expression may run without naming them, by the role each has (`roleOf`): a body with such an expression
+	 * depends on the name of the set, which is pure when all its functions are.
+	 */
+	public static final SETS:haxe.ds.ReadOnlyArray<{role:Int, name:String}> = [
+		{role: STRING, name: TO_STRING},
+		{role: ARITHMETIC, name: ARITHMETIC_OPERATORS},
+		{role: COMPARISON, name: COMPARISON_OPERATORS},
+		{role: INDEX, name: INDEX_OPERATORS},
+		{role: CONVERSION, name: CONVERSIONS}
+	];
+
+	/**
+	 * Whether set `name`'s answer is published, for the bodies typing judges itself (a loop's, a local function's): the operators',
+	 * which typing asks about where one runs. It holds whatever the conversions are.
+	 */
+	public static function publishesSet(name:String):Bool
+		return name == ARITHMETIC_OPERATORS || name == COMPARISON_OPERATORS || name == INDEX_OPERATORS;
+
 	static inline var FRESH_CONSTRUCTOR = "$fresh-constructor:";
 
 	final signatures:Map<String, AstFunction>;
@@ -391,22 +418,26 @@ class PurityInference {
 		return result;
 	}
 
-	/** An abstract's operator or conversion: inference is used only when all of them are pure. */
-	public static inline final OPERATOR = 2;
+	/** An abstract's conversion, or an operator that no single kind of expression runs (`CONVERSIONS`). */
+	public static inline final CONVERSION = 2;
 
 	/** A class's `toString`, which `+` on a value of the class runs (`TO_STRING`). */
 	public static inline final STRING = 4;
 
+	/** An abstract's operator, by the kind of expression that runs it. 8 and 16 are `ProgramPurity`'s. */
+	public static inline final ARITHMETIC = 32;
+
+	public static inline final COMPARISON = 64;
+	public static inline final INDEX = 128;
+
 	/**
-	 * What inference makes of function `name` (`fn`): whether it is a candidate (`CANDIDATE`), an operator (`OPERATOR`) or a string
-	 * conversion (`STRING`), each walked for what it depends on; 0 for none of them, or an extern or a function pure by annotation.
+	 * What inference makes of function `name` (`fn`): whether it is a candidate (`CANDIDATE`) and which of `SETS` it is in, each walked for what it depends on; 0 for none of them, or an extern or a function pure by annotation.
 	 */
 	public function roleOf(name:String, fn:AstFunction, abstracts:Map<String, AstAbstract>):Int {
 		if (fn.isExtern == true || names.isAnnotatedPure(name))
 			return 0;
 		var owner = compiler.core.QualifiedName.parent(name), role = isCandidate(name) ? CANDIDATE : 0;
-		if (isOperatorMethod(fn, owner, abstracts))
-			role |= OPERATOR;
+		role |= operatorRole(fn, owner, abstracts);
 		if (!fn.isStatic && fn.name == "toString" && owner != null && classOf(owner) != null)
 			role |= STRING;
 		return role;
@@ -447,9 +478,8 @@ class PurityInference {
 		var inference = new PurityInference(signatures, classes, enums, names),
 			dependencies = new SymbolMap<Map<String, Bool>>(),
 			receiverFacts:Map<String, Bool> = [],
-			operatorMethods:Array<SymbolId> = [],
-			stringMethods:Array<SymbolId> = [];
-		// Receiver writes are a separate property from global purity and its abstract-operator restrictions.
+			sets = [for (_ in SETS) new Map<String, Bool>()];
+		// Receiver writes are a separate property from global purity and its restrictions on conversions.
 		for (name => fn in signatures)
 			if (readOnlyReceiver(name, fn, classes, abstracts, aliases))
 				receiverFacts.set(ReceiverMutationInference.PREFIX + name, true);
@@ -468,40 +498,25 @@ class PurityInference {
 			if (role == 0)
 				continue;
 			var nameSym = SymbolTable.intern(name);
-			if (role & OPERATOR != 0)
-				operatorMethods.push(nameSym);
-			if (role & STRING != 0)
-				stringMethods.push(nameSym);
+			for (index in 0...SETS.length)
+				if (role & SETS[index].role != 0)
+					sets[index].set(name, true);
 			var needs = inference.dependenciesOf(fn, name);
 			if (found != null)
 				found.set(name, needs);
 			if (needs != null)
 				dependencies.set(nameSym, needs);
 		}
-		for (nameSym in operatorMethods)
-			if (!dependencies.exists(nameSym))
-				return receiverFacts;
-		var stringsPure = true;
-		var stringMethodSet = new SymbolMap<Bool>();
-		for (nameSym in stringMethods) {
-			stringMethodSet.set(nameSym, true);
-			if (!dependencies.exists(nameSym))
-				stringsPure = false;
-		}
+		for (index in 0...SETS.length)
+			dependencies.set(SymbolTable.intern(SETS[index].name), sets[index]);
 		// Greatest fixpoint via reverse-dependency worklist: recursive functions without effects remain pure.
-		var toStringSym = SymbolTable.intern(TO_STRING);
 		var dependents = new SymbolMap<Array<SymbolId>>();
 		var impureQueue:Array<SymbolId> = [];
 		for (nameSym => needs in dependencies) {
 			var impure = false;
 			for (dependency in needs.keys()) {
 				var depSym = SymbolTable.intern(dependency);
-				if (depSym == toStringSym) {
-					if (!stringsPure) {
-						impure = true;
-						break;
-					}
-				} else if (!dependencies.exists(depSym) && !names.isAnnotatedPure(dependency)) {
+				if (!dependencies.exists(depSym) && !names.isAnnotatedPure(dependency)) {
 					impure = true;
 					break;
 				}
@@ -520,23 +535,17 @@ class PurityInference {
 			var dropped = impureQueue[head++];
 			if (!dependencies.remove(dropped))
 				continue;
-			if (stringsPure && stringMethodSet.exists(dropped)) {
-				stringsPure = false;
-				var toStringUsers = dependents.get(toStringSym);
-				if (toStringUsers != null)
-					for (user in toStringUsers)
-						if (dependencies.exists(user))
-							impureQueue.push(user);
-			}
 			var users = dependents.get(dropped);
 			if (users != null)
 				for (user in users)
 					if (dependencies.exists(user))
 						impureQueue.push(user);
 		}
-		for (nameSym in operatorMethods)
-			if (!dependencies.exists(nameSym))
-				return receiverFacts;
+		for (set in SETS)
+			if (publishesSet(set.name) && dependencies.exists(SymbolTable.intern(set.name)))
+				receiverFacts.set(set.name, true);
+		if (!dependencies.exists(SymbolTable.intern(CONVERSIONS)))
+			return receiverFacts;
 		var result = receiverFacts;
 		for (nameSym in dependencies.keys()) {
 			var name = nameSym.name();
@@ -579,19 +588,31 @@ class PurityInference {
 		};
 	}
 
-	public static function isOperatorMethod(fn:AstFunction, owner:Null<String>,
-			abstracts:Map<String, AstAbstract>):Bool {
+	/** The sets `fn`, a method of `owner`, is in as an abstract's operator or conversion; 0 for none. */
+	static function operatorRole(fn:AstFunction, owner:Null<String>, abstracts:Map<String, AstAbstract>):Int {
 		if (owner == null || !abstracts.exists(owner) || fn.metadata == null)
-			return false;
+			return 0;
+		var role = 0;
 		for (entry in fn.metadata)
-			if (entry.name == "op"
-				|| entry.name == "arrayAccess"
-				|| entry.name == "from"
-				|| entry.name == "to"
-				|| entry.name == "resolve")
-				return true;
-		return false;
+			role |= switch entry.name {
+				case "op": entry.arguments.length == 1 ? operatorKind(entry.arguments[0]) : CONVERSION;
+				// One that stores is run by an assignment to an element, which is an effect already.
+				case "arrayAccess": fn.arguments.length - (fn.isStatic ? 1 : 0) == 1 ? INDEX : 0;
+				case "from" | "to" | "resolve": CONVERSION;
+				default: 0;
+			};
+		return role;
 	}
+
+	static function operatorKind(form:AstExpression):Int
+		return switch form {
+			case Add(_, _, _), Sub(_, _, _), Mul(_, _, _), Div(_, _, _), Mod(_, _, _), BitAnd(_, _, _), BitXor(_, _, _),
+				BitOr(_, _, _), ShiftLeft(_, _, _), ShiftRight(_, _, _), UnsignedShiftRight(_, _, _), Negate(_, _):
+				ARITHMETIC;
+			case Less(_, _, _), LessEqual(_, _, _), Greater(_, _, _), GreaterEqual(_, _, _), Equal(_, _, _),
+				NotEqual(_, _, _): COMPARISON;
+			default: CONVERSION;
+		};
 
 	/** Callee keys the body depends on, or null when the body has a direct effect.
 	 *
@@ -1070,6 +1091,7 @@ private class PurityWalker {
 			case TemporaryAssignment(local, value, _): isLocal(local.name) && expression(value);
 			case DeclaredAssignment(name, _, value, _): isLocal(name) && expression(value);
 			case Increment(name, _, _):
+				increments(name);
 				var field = setterField(name);
 				if (field != null) {
 					recordFieldStore(field);
@@ -1116,6 +1138,8 @@ private class PurityWalker {
 						return statements(body);
 					});
 			case Switch(subject, cases, fallback, _, _):
+				// A pattern that is a value is compared with the subject.
+				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
 				if (!expression(subject) || !statements(fallback))
 					return false;
 				for (entry in cases)
@@ -1200,17 +1224,24 @@ private class PurityWalker {
 				if ((!isNumeric(left) || !isNumeric(right))
 					&& !(isStringReceiver(left) && isStringReceiver(right))) dependencies.set(PurityInference.TO_STRING,
 					true);
-				expression(left) && expression(right);
+				operates(PurityInference.ARITHMETIC_OPERATORS, left, right);
 			case Sub(left, right, _), Mul(left, right, _), Div(left, right, _), Mod(left, right, _),
 				BitAnd(left, right, _), BitXor(left, right, _),
 				BitOr(left, right, _), ShiftLeft(left, right, _), ShiftRight(left, right, _),
-				UnsignedShiftRight(left, right, _), Less(left, right, _),
-				LessEqual(left, right, _), Greater(left, right, _), GreaterEqual(left, right, _), Equal(left, right, _),
-				NotEqual(left, right, _),
-				And(left, right, _), Or(left, right, _), Range(left, right, _),
-				Index(left, right, _): expression(left) && expression(right);
+				UnsignedShiftRight(left, right, _): operates(PurityInference.ARITHMETIC_OPERATORS, left, right);
+			case Less(left, right, _), LessEqual(left, right, _), Greater(left, right, _),
+				GreaterEqual(left, right, _), Equal(left, right, _),
+				NotEqual(left, right, _): operates(PurityInference.COMPARISON_OPERATORS, left, right);
+			case Index(left, right, _):
+				dependencies.set(PurityInference.INDEX_OPERATORS, true);
+				expression(left) && expression(right);
+			case And(left, right, _), Or(left, right, _), Range(left, right, _): expression(left) && expression(right);
+			case Negate(value, _):
+				if (!isNumeric(value))
+					dependencies.set(PurityInference.ARITHMETIC_OPERATORS, true);
+				expression(value);
 			case Await(_, _): false;
-			case Negate(value, _), Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
+			case Not(value, _), Propagate(value, _), ThrowExpression(value, _), Cast(value, _, _),
 				CheckType(value, _, _), IsType(value, _, _), SafeCast(value, _, _), GenericCall(value, _, _),
 				NewArray(_, value, _), Capture(_, value, _), Spread(value, _),
 				NamedArgument(_, value, _): expression(value);
@@ -1225,6 +1256,7 @@ private class PurityWalker {
 					return expression(result);
 				});
 			case SwitchExpression(subject, cases, fallback, _):
+				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
 				if (!expression(subject) || (fallback != null && !expression(fallback)))
 					return false;
 				for (entry in cases)
@@ -1311,6 +1343,7 @@ private class PurityWalker {
 			case PostfixIncrement(target, _, _):
 				switch target {
 					case Variable(name, _):
+						increments(name);
 						var field = setterField(name);
 						if (field != null) {
 							recordFieldStore(field);
@@ -1326,6 +1359,26 @@ private class PurityWalker {
 				}
 		};
 	}
+
+	/** An operation on two values runs an abstract's operator of its kind, unless both are numbers or both strings. */
+	function operates(operators:String, left:AstExpression, right:AstExpression):Bool {
+		if (!(isNumeric(left) && isNumeric(right)) && !(isStringReceiver(left) && isStringReceiver(right)))
+			dependencies.set(operators, true);
+		return expression(left) && expression(right);
+	}
+
+	function operatesCol(operators:String, b:AstBody, id:AstExprId):Bool {
+		var left:AstExprId = b.exprArg0At(id), right:AstExprId = b.exprArg1At(id);
+		if (!(isNumericCol(b, left) && isNumericCol(b, right))
+			&& !(isStringReceiverCol(b, left) && isStringReceiverCol(b, right)))
+			dependencies.set(operators, true);
+		return columnarExpression(b, left) && columnarExpression(b, right);
+	}
+
+	/** Adding one to variable `name` runs an abstract's operator, unless it is a number. */
+	function increments(name:String):Void
+		if (!isNumericLocal(name))
+			dependencies.set(PurityInference.ARITHMETIC_OPERATORS, true);
 
 	/** Primitive map reads cannot call user code; mutations remain effects. */
 	public static function isMapType(type:Null<AstType>):Bool
@@ -1740,6 +1793,7 @@ private class PurityWalker {
 				isLocal(b.strings[b.stmtArg0At(id)]) && columnarExpression(b, b.stmtArg2At(id));
 			case SIncrement:
 				var name = b.strings[b.stmtArg0At(id)];
+				increments(name);
 				var field = setterField(name);
 				if (field != null) {
 					recordFieldStore(field);
@@ -1835,6 +1889,7 @@ private class PurityWalker {
 				scopes.pop();
 				ok;
 			case SSwitch:
+				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
 				if (!columnarExpression(b, b.stmtArg0At(id)))
 					return false;
 				var meta = b.stmtArg1At(id);
@@ -1918,13 +1973,23 @@ private class PurityWalker {
 				if ((!isNumericCol(b, lId) || !isNumericCol(b, rId))
 					&& !(isStringReceiverCol(b, lId) && isStringReceiverCol(b, rId)))
 					dependencies.set(PurityInference.TO_STRING, true);
-				columnarExpression(b, lId) && columnarExpression(b, rId);
+				operatesCol(PurityInference.ARITHMETIC_OPERATORS, b, id);
 			case KSub | KMul | KDiv | KMod | KBitAnd | KBitXor | KBitOr | KShiftLeft | KShiftRight
-				| KUnsignedShiftRight | KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual | KAnd
-				| KOr | KRange | KIndex | KExtractor:
+				| KUnsignedShiftRight:
+				operatesCol(PurityInference.ARITHMETIC_OPERATORS, b, id);
+			case KLess | KLessEqual | KGreater | KGreaterEqual | KEqual | KNotEqual:
+				operatesCol(PurityInference.COMPARISON_OPERATORS, b, id);
+			case KIndex:
+				dependencies.set(PurityInference.INDEX_OPERATORS, true);
+				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id));
+			case KNegate:
+				if (!isNumericCol(b, b.exprArg0At(id)))
+					dependencies.set(PurityInference.ARITHMETIC_OPERATORS, true);
+				columnarExpression(b, b.exprArg0At(id));
+			case KAnd | KOr | KRange | KExtractor:
 				columnarExpression(b, b.exprArg0At(id)) && columnarExpression(b, b.exprArg1At(id));
 			case KAwait: false;
-			case KNegate | KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KSafeCast
+			case KNot | KPropagate | KThrowExpression | KCast | KCheckType | KIsType | KSafeCast
 				| KGenericCall
 				| KSpread:
 				columnarExpression(b, b.exprArg0At(id));
@@ -1949,6 +2014,7 @@ private class PurityWalker {
 				scopes.pop();
 				ok;
 			case KSwitchExpression:
+				dependencies.set(PurityInference.COMPARISON_OPERATORS, true);
 				if (!columnarExpression(b, b.exprArg0At(id)))
 					return false;
 				var def:AstExprId = b.exprArg1At(id);
@@ -2094,6 +2160,7 @@ private class PurityWalker {
 				switch b.exprKindAt(targetId) {
 					case KVariable:
 						var name = b.strings[b.exprArg0At(targetId)];
+						increments(name);
 						var field = setterField(name);
 						if (field != null) {
 							recordFieldStore(field);

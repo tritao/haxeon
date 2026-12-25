@@ -80,31 +80,31 @@ abstract Duration(Float) {
 	}
 
 	/** Whether `a` is shorter than `b`. */
-	@:op(A < B) public static function shorter(a:Duration, b:Duration):Bool
+	@:op(A < B) @:pure public static function shorter(a:Duration, b:Duration):Bool
 		return order(a, b) < 0;
 
 	/** Whether `a` is at most as long as `b`. */
-	@:op(A <= B) public static function notLonger(a:Duration, b:Duration):Bool
+	@:op(A <= B) @:pure public static function notLonger(a:Duration, b:Duration):Bool
 		return order(a, b) <= 0;
 
 	/** Whether `a` is longer than `b`. */
-	@:op(A > B) public static function longer(a:Duration, b:Duration):Bool
+	@:op(A > B) @:pure public static function longer(a:Duration, b:Duration):Bool
 		return order(a, b) > 0;
 
 	/** Whether `a` is at least as long as `b`. */
-	@:op(A >= B) public static function notShorter(a:Duration, b:Duration):Bool
+	@:op(A >= B) @:pure public static function notShorter(a:Duration, b:Duration):Bool
 		return order(a, b) >= 0;
 
 	/** Whether `a` and `b` are the same span. */
-	@:op(A == B) public static function equal(a:Duration, b:Duration):Bool
+	@:op(A == B) @:pure public static function equal(a:Duration, b:Duration):Bool
 		return order(a, b) == 0;
 
 	/** Whether `a` and `b` are different spans. */
-	@:op(A != B) public static function unequal(a:Duration, b:Duration):Bool
+	@:op(A != B) @:pure public static function unequal(a:Duration, b:Duration):Bool
 		return order(a, b) != 0;
 
 	/** The span of `a` then `b`: `forever` when either is. */
-	@:op(A + B) public static function add(a:Duration, b:Duration):Duration {
+	@:op(A + B) @:pure public static function add(a:Duration, b:Duration):Duration {
 		if (a.isForever() || b.isForever())
 			return forever();
 		return Duration(a.inSeconds() + b.inSeconds());
@@ -114,7 +114,7 @@ abstract Duration(Float) {
 	 * The span left of `a` after `b`: `zero` when `b` is at least as long as `a`, and `forever` when `a` is forever and `b`
 	 * is finite.
 	 */
-	@:op(A - B) public static function subtract(a:Duration, b:Duration):Duration {
+	@:op(A - B) @:pure public static function subtract(a:Duration, b:Duration):Duration {
 		if (notShorter(b, a))
 			return zero();
 		return a.isForever() ? forever() : Duration(a.inSeconds() - b.inSeconds());

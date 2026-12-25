@@ -10,7 +10,7 @@ import compiler.NullSafetyRule;
  * (`compiler.semantic.ProgramPurity`), and the answers kept are what inference anew finds. Each edit leaves `Main` alone and changes something its walk asked about elsewhere: a
  * callee's body or its `@:pure`, a field it reads gaining a getter, a method it calls gaining an override, the initializer of a
  * class it constructs. A session of edits then moves answers both ways and back, through a cycle, a string conversion and an
- * abstract operator, which every answer depends on. Another edits an interface's default method, which a class of another module has a
+ * abstract operator, which every function that calculates depends on. Another edits an interface's default method, which a class of another module has a
  * copy of.
  */
 class PurityWarmEditMain {

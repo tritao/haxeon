@@ -15,7 +15,8 @@ class FlowNarrowingMain {
 		"class Base { public function new() {} }",
 		"class Named extends Base { public final kind:Kind = One; public final tag:Null<String> = null; public var mut:Null<String> = null; public var name:String; public function new(name:String) { super(); this.name = name; } }",
 		"class Box { public var held:Base; public var i:Int = 0; public function new(held:Base) this.held = held; }",
-		"class Clearing { public static var last:Null<Clearing> = null; public var text:Null<String> = 'a'; public var pure(get, never):Int; public var got(get, never):Int; public static var made(get, never):Int; public final run:() -> Bool; public function new() { run = () -> clear(); last = this; } static function clear():Bool { final it = last; if (it != null) it.text = null; return true; } function get_pure():Int return 1; function get_got():Int { clear(); return 1; } static function get_made():Int { clear(); return 1; } public function toString():String { clear(); return ''; } public function hasNext():Bool return clear(); public function next():Int return 1; }",
+		"class Clearing { public static var last:Null<Clearing> = null; public var text:Null<String> = 'a'; public var pure(get, never):Int; public var got(get, never):Int; public static var made(get, never):Int; public final run:() -> Bool; public function new() { run = () -> clear(); last = this; } static function clear():Bool { final it = last; if (it != null) it.text = null; return true; } function get_pure():Int return 1; function get_got():Int { clear(); return 1; } static function get_made():Int { clear(); return 1; } public var counted(get, never):Int; function get_counted():Int { final a = new Counter(1); final b = a - a; return b.toInt(); } public var alike(get, never):Bool; function get_alike():Bool return pure == 1; public function toString():String { clear(); return ''; } public function hasNext():Bool return clear(); public function next():Int return 1; }",
+		"abstract Counter(Int) { public inline function new(n:Int) this = n; public inline function toInt():Int return this; @:op(A - B) public static function less(a:Counter, b:Counter):Counter { Clearing.last = null; return a; } }",
 		"var si:Int = 0;",
 		"var statics:Array<Null<Named>> = [];",
 		"function other():Bool return Math.random() > 2;",
@@ -29,6 +30,8 @@ class FlowNarrowingMain {
 	static final KEPT = [
 		'a field over a getter that writes nothing'
 			=> 'final c = new Clearing(); if (c.text != null && c.pure == 1) { final n = c.pure; return c.text.toUpperCase() + n; }',
+		'a field over a getter that compares, with an operator loaded that writes'
+			=> 'final c = new Clearing(); if (c.text != null && c.alike) return c.text.toUpperCase();',
 		'a constant index'
 			=> 'if (list[0] is Named) return list[0].name;',
 		'a local index, over a write of another local'
@@ -53,6 +56,10 @@ class FlowNarrowingMain {
 	static final ENDED = [
 		'a getter that writes'
 			=> 'final c = new Clearing(); if (c.text != null) { final n = c.got; return c.text.toUpperCase() + n; }',
+		'a field in a loop whose body runs an operator that writes'
+			=> 'final c = new Clearing(); var n = 0; if (c.text != null) while (n++ < 2) { si += c.text.length; final a = new Counter(1); final b = a - a; } return "";',
+		'a field over a getter that runs an operator that writes'
+			=> 'final c = new Clearing(); if (c.text != null && c.counted == 1) return c.text.toUpperCase();',
 		'a getter that writes, in the condition'
 			=> 'final c = new Clearing(); if (c.text != null && c.got == 1) return c.text.toUpperCase();',
 		'a static getter that writes'

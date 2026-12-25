@@ -187,8 +187,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 
 	var inference:Null<PurityInference> = null;
 
-	// In-memory fixpoint graph by dense id; a node gone keeps its id with role 0. Two nodes stand for sets: every string
-	// conversion (`TO_STRING`, which `+` depends on) and every abstract operator (`OPERATORS`), on which every published answer depends.
+	// In-memory fixpoint graph by dense id; a node gone keeps its id with role 0. The nodes of
+	// `PurityInference.SETS` stand for sets of functions; every published answer depends on that of the conversions.
 	var ids:Map<String, Int> = [];
 	var names:Array<String> = [];
 	var roles:Array<Int> = [];
@@ -198,16 +198,17 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** The nodes whose dependencies name each function. */
 	var dependents:Map<String, Array<Int>> = [];
 
-	var strings:Map<String, Bool> = [];
-	var operators:Map<String, Bool> = [];
+	/** The functions of each of `PurityInference.SETS`. */
+	var sets:Array<Map<String, Bool>> = noSets();
+
+	static function noSets():Array<Map<String, Bool>>
+		return [for (_ in PurityInference.SETS) new Map<String, Bool>()];
 
 	/** What tells which functions are annotated pure while the program's declarations are not held (`settleRestored`); null otherwise. */
 	var restoredNames:Null<LoadedDeclarations> = null;
 
 	/** Whether the declarations are held by name without two of the same name; otherwise each update starts over. */
 	var unique = false;
-
-	static inline final OPERATORS = "$operators";
 
 	/** A node's role besides `PurityInference`'s: a construction fact, published when pure. */
 	static inline final FRESH = 8;
@@ -300,8 +301,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		entries = [];
 		nodePure = [];
 		dependents = [];
-		strings = [];
-		operators = [];
+		sets = noSets();
 	}
 
 	function clearWork():Void {
@@ -1435,25 +1435,23 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 	}
 
-	/** Makes the two set nodes depend on the string conversions and the operators there are now, of `nodesChanged` (every node when null). */
+	/** Makes the set nodes (`PurityInference.SETS`) depend on the functions there are in each now, of `nodesChanged` (every node when null). */
 	function updateSets(nodesChanged:Null<Map<String, Bool>>):Void {
-		var stringsNow = false, operatorsNow = false;
+		var moved = [for (_ in PurityInference.SETS) nodesChanged == null];
 		var changedNames:Iterator<String> = nodesChanged == null ? names.iterator() : nodesChanged.keys();
 		for (name in changedNames) {
 			var id = ids.get(name), role = id == null ? 0 : roles[id];
-			if ((role & PurityInference.STRING != 0) != strings.exists(name)) {
-				stringsNow = true;
-				role & PurityInference.STRING != 0 ? strings.set(name, true) : strings.remove(name);
-			}
-			if ((role & PurityInference.OPERATOR != 0) != operators.exists(name)) {
-				operatorsNow = true;
-				role & PurityInference.OPERATOR != 0 ? operators.set(name, true) : operators.remove(name);
+			for (index in 0...sets.length) {
+				var members = sets[index], member = role & PurityInference.SETS[index].role != 0;
+				if (member != members.exists(name)) {
+					moved[index] = true;
+					member ? members.set(name, true) : members.remove(name);
+				}
 			}
 		}
-		if (stringsNow || !ids.exists(PurityInference.TO_STRING))
-			setSet(PurityInference.TO_STRING, strings, nodesChanged);
-		if (operatorsNow || !ids.exists(OPERATORS))
-			setSet(OPERATORS, operators, nodesChanged);
+		for (index in 0...sets.length)
+			if (moved[index] || !ids.exists(PurityInference.SETS[index].name))
+				setSet(PurityInference.SETS[index].name, sets[index], nodesChanged);
 	}
 
 	function setSet(name:String, members:Map<String, Bool>, nodesChanged:Null<Map<String, Bool>>):Void {
@@ -1566,27 +1564,37 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 		}
 	}
 
+	/** Whether node `id`'s answer is published: a function's or a construction's, or an operator set's. */
+	inline function published(id:Int):Bool
+		return roles[id] & (PurityInference.CANDIDATE | FRESH) != 0
+			|| roles[id] & SET != 0 && PurityInference.publishesSet(names[id]);
+
+	/** What is published of node `id`: any expression of a function may run a conversion, so its answer needs theirs. */
+	inline function answers(id:Int, conversionsPure:Bool):Bool
+		return nodePure[id] && (conversionsPure || roles[id] & SET != 0);
+
 	/** Calls `each` with the answer of each node of the settled fixpoint that is published (`publish`). */
 	function eachPublished(each:(name:String, answer:Bool) -> Void):Void {
-		var operators = ids.get(OPERATORS),
-			operatorsPure = operators != null && nodePure[operators];
+		var conversions = ids.get(PurityInference.CONVERSIONS),
+			conversionsPure = conversions != null && nodePure[conversions];
 		for (id in 0...names.length)
-			if (roles[id] & (PurityInference.CANDIDATE | FRESH) != 0)
-				each(names[id], operatorsPure && nodePure[id]);
+			if (published(id))
+				each(names[id], answers(id, conversionsPure));
 	}
 
 	/**
-	 * Publishes the answers of the nodes in `moved` (every node when the operators' answer moved), keeping in `before` each
+	 * Publishes the answers of the nodes in `moved` (every node when the conversions' answer moved), keeping in `before` each
 	 * published answer as it was.
 	 */
 	function publish(moved:Map<Int, Bool>, before:Null<Map<String, Bool>>):Void {
-		var operators = ids.get(OPERATORS) ?? throw new compiler.core.InternalError("The operators node has no id"),
-			operatorsPure = nodePure[operators];
-		var every = before == null || moved.exists(operators);
+		var conversions = ids.get(PurityInference.CONVERSIONS)
+			?? throw new compiler.core.InternalError("The conversions node has no id"),
+			conversionsPure = nodePure[conversions];
+		var every = before == null || moved.exists(conversions);
 		var nodes = every ? [for (id in 0...names.length) id] : [for (id in moved.keys()) id];
 		for (id in nodes) {
 			var name = names[id],
-				answer = operatorsPure && nodePure[id] && roles[id] & (PurityInference.CANDIDATE | FRESH) != 0;
+				answer = published(id) && answers(id, conversionsPure);
 			if (answer == workPure.exists(name))
 				continue;
 			remember(before, name);
