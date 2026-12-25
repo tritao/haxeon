@@ -5,8 +5,8 @@ import compiler.core.Provides.ProviderOperations;
 import compiler.ir.Ir.IrObject;
 import compiler.ir.IrFunction;
 import compiler.semantic.GeneratedNames;
-import compiler.semantic.InitializerUnit;
 import compiler.semantic.LambdaName;
+import compiler.semantic.UnitKind;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.LintFact;
 import compiler.types.TypedAst.TypedFunction;
@@ -260,7 +260,7 @@ class ModuleUnits {
 				&& (skip.exists(typed.origin) || !settled && HelperRequests.originSubject(typed.origin) != null)))
 				continue;
 			if (current == null && reach != null
-				&& !GeneratedNames.isSpecialization(name) && InitializerUnit.ownerClass(name) == null
+				&& !GeneratedNames.isSpecialization(name) && UnitKind.initializedClass(name) == null
 				&& typed?.originKind != FunctionOriginKind.Specialization
 				&& (typed == null || !ModuleFunctionEdges.shared(typed))
 				&& !reach.exists(LambdaName.outermost(typed?.origin ?? name)))

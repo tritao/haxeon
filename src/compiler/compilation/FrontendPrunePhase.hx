@@ -104,7 +104,7 @@ class FrontendPrunePhase {
 			if (module == null || structures == null || !module.packageCode)
 				continue;
 			for (unit in structures.unitNames())
-				if (!module.units.hasTyped(unit) && compiler.semantic.InitializerUnit.ownerClass(unit) == null
+				if (!module.units.hasTyped(unit) && UnitKind.initializedClass(unit) == null
 					&& !reach.exists(unit) && !reached.has(unit))
 					ModuleStructures.set(build.context.session, state.writableState(name, build.rollbackModules), unit,
 						null);

@@ -1133,7 +1133,7 @@ class RestoredReach {
 					}
 			}
 		for (id in 0...facts.resultLimit)
-			if (facts.unitRecord(id) != null && compiler.semantic.InitializerUnit.ownerClass(facts.name(id)) != null)
+			if (facts.unitRecord(id) != null && UnitKind.initializedClass(facts.name(id)) != null)
 				live(facts.name(id));
 		walk(_ -> {});
 	}
@@ -1162,7 +1162,7 @@ class RestoredReach {
 				live(current + "." + method.name);
 			for (field in declaration.fields)
 				if (!field.isStatic && field.initializer != null)
-					live(compiler.semantic.InitializerUnit.of(current, field.name));
+					live(UnitKind.initializer(current, field.name));
 			current = switch declaration.base {
 				case NamedType(base), AppliedType(base, _): base;
 				default: null;
