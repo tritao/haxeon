@@ -1522,14 +1522,18 @@ class IrBodyCodec {
 
 	/**
 	 * Lays out sections of `lengths` entries: each starts where the one before ends, on an 8-byte boundary, after the header and
-	 * the section table. Puts where each starts in `offsets`, and gives the size.
+	 * the section table. Puts where each starts in `offsets`, and gives the size. A section may be as long as the bytes that hold it
+	 * can be, which 32-bit offsets bound.
 	 */
 	@:allow(compiler.ir.codec)
 	static function place(lengths:Array<Int>, offsets:Array<Int>):Int {
 		var offset = align((HEADER_WORDS + 2 * SECTIONS) * 4);
 		for (section in 0...SECTIONS) {
+			var length = lengths[section];
+			if (length < 0 || length > Std.int((MAX_SIZE - offset) / elementSize(section)))
+				throw new InternalError('IR body section $section with $length entries does not fit in $MAX_SIZE bytes');
 			offsets[section] = offset;
-			offset = align(offset + lengths[section] * elementSize(section));
+			offset = align(offset + length * elementSize(section));
 		}
 		return offset;
 	}
@@ -1545,8 +1549,6 @@ class IrBodyCodec {
 		bytes.setInt32(base + 8, mode);
 		bytes.setInt32(base + 12, SECTIONS);
 		for (section in 0...SECTIONS) {
-			if (lengths[section] < 0 || lengths[section] > MAX_COUNT)
-				throw new InternalError('IR body section $section length ${lengths[section]} exceeds maximum $MAX_COUNT');
 			bytes.setInt32(base + (HEADER_WORDS + 2 * section) * 4, offsets[section]);
 			bytes.setInt32(base + (HEADER_WORDS + 2 * section + 1) * 4, lengths[section]);
 			var end = offsets[section] + lengths[section] * elementSize(section), boundary = align(end);
@@ -1579,10 +1581,11 @@ class IrBodyCodec {
 		for (section in 0...SECTIONS) {
 			var offset = bytes.getInt32((HEADER_WORDS + 2 * section) * 4),
 				length = bytes.getInt32((HEADER_WORDS + 2 * section + 1) * 4);
-			if (offset != end || length < 0 || length > MAX_COUNT
-				|| length * elementSize(section) > bytes.length - offset)
-				throw new InternalError(offset + length * elementSize(section) > bytes.length
-					? "Truncated IR body" : 'Invalid IR body section $section');
+			if (offset != end || length < 0)
+				throw new InternalError('Invalid IR body section $section');
+			// Divided, not multiplied: a damaged length must not wrap around to one that fits.
+			if (offset > bytes.length || length > Std.int((bytes.length - offset) / elementSize(section)))
+				throw new InternalError("Truncated IR body");
 			offsets.push(offset);
 			lengths.push(length);
 			end = align(offset + length * elementSize(section));
@@ -1596,8 +1599,8 @@ class IrBodyCodec {
 	public static inline function isIdentity(section:Int):Bool
 		return section >= STRING_ENDS && section <= POSITION_TABLE;
 
-	/** The most entries a section or count may have. */
-	public static inline final MAX_COUNT = 0x1000000;
+	/** The most bytes a body or a table may take: what an `Int` offset aligned to 8 reaches. */
+	static inline final MAX_SIZE = 0x7ffffff0;
 
 	public static inline function elementSize(section:Int):Int
 		return switch section {
@@ -1612,8 +1615,6 @@ class IrBodyCodec {
 
 /** Reads what `IrBodyCodec` wrote into a new body, checking every section, index and reference as it goes. */
 private class IrBodyReader {
-	static inline final MAX_COUNT = IrBodyCodec.MAX_COUNT;
-
 	final bytes:Bytes;
 	final offsets:Array<Int> = [];
 	final lengths:Array<Int> = [];
@@ -1708,7 +1709,7 @@ private class IrBodyReader {
 			if (id < 0 || blocks.exists(id))
 				throw new InternalError('IR body has block $id twice, or a negative one');
 			blocks.set(id, true);
-			if (blockRows[index] < 0 || blockRows[index] > MAX_COUNT)
+			if (blockRows[index] < 0 || blockRows[index] > lengths[IrBodyCodec.OPCODES] - rowCount)
 				throw new InternalError("Invalid IR body block row count");
 			rowCount += blockRows[index];
 		}
@@ -1851,7 +1852,7 @@ private class IrBodyReader {
 			case IrOpcode.StaticDataAddress:
 				run(at, 1);
 				var count = ints[at];
-				if (count < 0 || count > MAX_COUNT)
+				if (count < 0 || count > ints.length - at - 1)
 					throw new InternalError("Invalid IR static data length");
 				run(at + 1, count);
 			case IrOpcode.ConstInt64:
@@ -1873,7 +1874,7 @@ private class IrBodyReader {
 				run(at, 2);
 				block(ints[at]);
 				var count = ints[at + 1];
-				if (count < 0 || count > MAX_COUNT)
+				if (count < 0 || count > ints.length - at - 2)
 					throw new InternalError("Invalid IR switch target count");
 				run(at + 2, count);
 				for (index in 0...count)

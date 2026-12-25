@@ -413,13 +413,13 @@ class IrFunctionTable extends QueryObjectTable {
 			if (headerPos + 24 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
 			var kindLen = headersBytes.getInt32(headerPos + 20);
-			if (kindLen < 0 || kindLen > IrBodyCodec.MAX_COUNT)
+			if (kindLen < 0 || kindLen > (headersLength - headerPos - 24) >> 2)
 				throw new InternalError("invalid IR body header kind length in query store");
 			var argCountAt = headerPos + 24 + kindLen * 4;
 			if (argCountAt + 4 > headersLength)
 				throw new InternalError("truncated IR body header in query store");
 			var argCount = headersBytes.getInt32(argCountAt);
-			if (argCount < 0 || argCount > IrBodyCodec.MAX_COUNT)
+			if (argCount < 0 || argCount > Std.int((headersLength - argCountAt - 4) / 12))
 				throw new InternalError("invalid IR body header argument count in query store");
 			var opcodeOffset = argCountAt + 4 + argCount * 12,
 				nextPos = opcodeOffset + IrBodyCodec.OPCODE_SET_BYTES;
@@ -451,7 +451,7 @@ class IrFunctionTable extends QueryObjectTable {
 		for (_ in 0...versionCount) {
 			var version = input.int(), number = input.int();
 			var resolvedNumber = loadedFuncBase + number;
-			if (version <= 0 || version > IrBodyCodec.MAX_COUNT || resolvedNumber < 0
+			if (version <= 0 || resolvedNumber < 0
 				|| resolvedNumber >= loaded.length)
 				throw new InternalError("a query store segment maps a version to a function it does not hold");
 			setLoadedVersion(version, resolvedNumber);

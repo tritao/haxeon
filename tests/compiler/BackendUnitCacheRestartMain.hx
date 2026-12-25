@@ -49,6 +49,7 @@ class BackendUnitCacheRestartMain {
 		testWasm("wasm32");
 		testWasm("wasm-gc");
 		testLazyLoadOnHashLink();
+		testLargeIrSection();
 		Sys.println("BackendUnitCacheRestartMain: OK");
 	}
 
@@ -263,6 +264,31 @@ class BackendUnitCacheRestartMain {
 			"hl: wasm-manifest must remain deferred on HashLink restart");
 		expect(restarted.sessionScope.storedWasmUnits.isPendingLoad(),
 			"hl: wasm-units must remain deferred on HashLink restart");
+	}
+
+	/**
+	 * A function whose IR has a section of more than 16 million entries, here its text's bytes, is stored and restored: a large
+	 * application's program table reached that, and its query store could not be written.
+	 */
+	static function testLargeIrSection():Void {
+		var length = 0x1000000 + 4096,
+			text = new StringBuf(),
+			line = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_";
+		while (text.length < length)
+			text.add(line);
+		var sources = ["Main.hx" => 'function main():Int\n\treturn "${text.toString()}".length;\n'],
+			cold = makeCompiler("wasm-gc");
+		updateAll(cold, sources);
+		var coldBytes = cold.compile("Main").artifact.wasm().bytes;
+		expect(coldBytes.length > length, "large section: the program must hold its text");
+		var store = cold.state.queries.save(IDENTITY + ":wasm-gc", true).bytes();
+		var restarted = makeCompiler("wasm-gc", [store]);
+		expect(restarted.storeLoaded, "large section: the store failed to load");
+		updateAll(restarted, sources);
+		var result = restarted.compile("Main");
+		expectSameBytes(coldBytes, result.artifact.wasm().bytes, "large section restart");
+		expect(result.metrics.linkedFunctions > 0,
+			"large section: the restarted build must take its code from the store");
 	}
 
 	static inline function roundMs(ms:Float):Float
