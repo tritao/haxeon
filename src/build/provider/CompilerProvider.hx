@@ -149,6 +149,8 @@ class CompilerProvider {
 			arguments.push("--ffi-projection=" + projection);
 		for (interfacePath in compilerInputs.ffiInterfaces)
 			arguments.push("--ffi-interface=" + interfacePath);
+		for (resolvedPackage in project.packages.packages)
+			ffiOwners(resolvedPackage, context.layout, arguments);
 		// The FFI imports' outputs, which this module's FFI actions write first.
 		for (ffi in compilerInputs.generatedFfi) {
 			arguments.push("--ffi-interface=" + ffi.interfacePath);
@@ -318,6 +320,25 @@ class CompilerProvider {
 			new ActionFlags().orderOnly().content(contentInputs));
 	}
 
+	/** Adds which FFI files `pkg` declares, for the keys of the units (`CompilerRequest.ffiOwners`). */
+	static function ffiOwners(pkg:project.ResolvedPackage, layout:build.TargetLayout, arguments:Array<String>):Void
+		for (path in pkg.ffiInterfaces.concat(pkg.ffiProjections)
+			.concat([for (ffi in pkg.ffiImports) layout.ffiInterfacePath(pkg.name, ffi.config.name)]))
+			arguments.push('--ffi-owner=${pkg.name}=$path');
+
+	/**
+	 * What the compiler calls the unit of `pkg` (`CompilationUnitSession.discoverDependencyPackages`): the package its scoped
+	 * source roots hold, which `rootPackage` may set apart from the package's own name.
+	 */
+	static function unitName(pkg:project.ResolvedPackage):String {
+		var rootPackage = pkg.manifest.rootPackage;
+		if (rootPackage != null)
+			for (sourceRoot in pkg.sourceRoots)
+				if (pkg.unscopedSourceRoots.indexOf(sourceRoot) < 0)
+					return rootPackage;
+		return pkg.name;
+	}
+
 	/**
 	 * Lowers a single dependency package `CompilationUnit` artifact into an `ExecutionAction` invoking
 	 * `--compile-unit=<pkg> --unit-cache=<dir>` (ADR 0005 Migration Step 4).
@@ -344,7 +365,7 @@ class CompilerProvider {
 			unitCacheDir = CompilerClient.resolvedUnitCache(context.unitCache, context.environment.buildRoot),
 			sourceManifest = stampPath + ".sources.txt",
 			arguments:Array<String> = [
-				"--compile-unit=" + resolvedPackage.name,
+				"--compile-unit=" + unitName(resolvedPackage),
 				"--unit-cache=" + unitCacheDir,
 				"--unit-stamp=" + stampPath,
 				"--target=" + target,
@@ -405,6 +426,7 @@ class CompilerProvider {
 					inputs.push(projManifest);
 				}
 			}
+			ffiOwners(pkg, context.layout, arguments);
 			for (gen in pkg.generators) {
 				var genRoot = context.layout.generatorSourcesRoot(pkg.name, gen.config.name),
 					genManifest = context.layout.generatorManifestPath(pkg.name, gen.config.name),

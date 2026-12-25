@@ -26,7 +26,7 @@ target = "host"
 name = "$1"
 
 [dependencies]
-shapes = { path = "../shapes" }
+shape-kit = { path = "../shapes" }
 TOML
 }
 
@@ -36,8 +36,10 @@ version = 1
 sourceRoots = ["src"]
 target = "host"
 
+rootPackage = "shapes"
+
 [package]
-name = "shapes"
+name = "shape-kit" # not the package its sources declare, by which the compiler knows the unit
 TOML
 cat > "$work/shapes/src/shapes/Shape.hx" <<'HX'
 package shapes;
@@ -150,6 +152,7 @@ same first "the build that fills the cache"
 for repeat in 1 2; do
 	build first "$cache"
 	((restored > 0)) || fail "repeated build $repeat read no units"
+	grep -q "unit shapes is in the unit cache" "$work/build-$built.log" || fail "repeated build $repeat compiled the package's unit again"
 	same first "repeated build $repeat"
 done
 rm -rf "$cache/shapes" # leaves what the first program saved of the standard library

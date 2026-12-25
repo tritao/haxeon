@@ -398,8 +398,12 @@ class CompilerDriver {
 			throw new InternalError("CompilerDriver.compileUnit takes a --compile-unit request");
 		var report = progress == null ? (message:String) -> {} : progress,
 			progressReport = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
-		progressReport('compiling unit $unitName (' + Std.string(request.paths.length) + " sources)");
 		var compilerSession = session == null ? new CompilerSession() : session;
+		if (compilerSession.answerUnit(request, unitName)) {
+			progressReport('unit $unitName is in the unit cache');
+			return nothingAnalyzed();
+		}
+		progressReport('compiling unit $unitName (' + Std.string(request.paths.length) + " sources)");
 		try {
 			return compileUnitWithSession(request, unitName, report, progressReport, compilerSession, cancellation,
 				diagnostics);
@@ -410,6 +414,25 @@ class CompilerDriver {
 				diagnostics);
 		}
 	}
+
+	/** The result of a unit's compile the unit cache answered. */
+	static function nothingAnalyzed():compiler.Compiler.AnalysisResult
+		return {
+			moduleNames: [],
+			retyped: [],
+			diagnosticModules: [],
+			elapsedMs: 0.0,
+			unboundLocals: [],
+			nonExceptionThrows: [],
+			lambdaTrailingValues: [],
+			integerTextUses: [],
+			typedefMutations: [],
+			discardedResults: [],
+			unclosedDisposables: [],
+			mutexDeferReleases: [],
+			moduleNamespaceUses: [],
+			checkedBodies: []
+		};
 
 	static function compileUnitWithSession(request:CompilerRequest, unitName:String, @:escaping report:String->Void,
 			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
@@ -423,9 +446,15 @@ class CompilerDriver {
 			lowers: true
 		});
 		var printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
-			warned = diagnostics == null ? report : diagnostics;
-		compiler.reportWarnings(roots, warnings -> warned(printer.warnings(warnings)));
-		compilerSession.saveSingleUnitCache(request, unitName, report);
+			warned = diagnostics == null ? report : diagnostics,
+			clean = true;
+		compiler.reportWarnings(roots, warnings -> {
+			clean = false;
+			warned(printer.warnings(warnings));
+		});
+		var saved = compilerSession.saveSingleUnitCache(request, unitName, report), directory = request.unitCache;
+		if (clean && saved != null && directory != null)
+			CompilationUnitSession.markChecked(request, directory, saved);
 		progressReport('compiled unit $unitName (' + Std.string(result.moduleNames.length) + " modules)");
 		return result;
 	}

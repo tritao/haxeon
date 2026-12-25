@@ -19,7 +19,8 @@ class CompilerArguments {
 		"--root", "--sources-file", "--package-root", "--dependency-root", "--check-root", "--ffi-header",
 		"--ffi-library",
 		"--ffi-interface",
-		"--ffi-projection", "--define", "--dump-function", "--session", "--verbosity", "--diagnostic-format", "--color",
+		"--ffi-projection", "--ffi-owner", "--define", "--dump-function", "--session", "--verbosity",
+		"--diagnostic-format", "--color",
 		"--diagnostic-directory", "--stdlib", "--wasm-memory-base", "--wasm-memory-contract", "--export",
 		"--null-safety", "--compat", "--no-compat"
 	];
@@ -60,6 +61,7 @@ class CompilerArguments {
 			ffiLibrary:Null<String> = null,
 			ffiInterfaces:Array<String> = [],
 			ffiProjections:Array<String> = [],
+			ffiOwners:Array<PackageSourceRoot> = [],
 			roots:Array<String> = [],
 			stdlib = "stdlib",
 			defines:Array<String> = [],
@@ -141,6 +143,8 @@ class CompilerArguments {
 				ffiInterfaces.push(value(argument, "--ffi-interface="));
 			else if (StringTools.startsWith(argument, "--ffi-projection="))
 				ffiProjections.push(value(argument, "--ffi-projection="));
+			else if (StringTools.startsWith(argument, "--ffi-owner="))
+				ffiOwners.push(packageRoot(value(argument, "--ffi-owner=")));
 			else if (StringTools.startsWith(argument, "--define="))
 				defines.push(parseDefine(value(argument, "--define=")));
 			else if (StringTools.startsWith(argument, "--dump-function="))
@@ -322,6 +326,7 @@ class CompilerArguments {
 			ffiLibrary: ffiLibrary,
 			ffiInterfaces: ffiInterfaces,
 			ffiProjections: ffiProjections,
+			ffiOwners: ffiOwners,
 			roots: roots,
 			stdlib: stdlib,
 			packageRoots: packageRoots,

@@ -764,13 +764,28 @@ class CompilationUnitBuilder {
 		}
 	}
 
-	/** Scans source bytes for `<pkg>.` identifier prefixes (including dotted prefixes) matching any entry in `candidatePackages`. */
+	/**
+	 * Scans source bytes for `<pkg>.` identifier prefixes (including dotted prefixes) matching any entry in `candidatePackages`.
+	 * Comments that begin a line are passed over: prose that names a package makes none a dependency, which would key the unit by
+	 * whether the program has that package.
+	 */
 	static function scanReferencedPackages(bytes:Bytes, candidatePackages:Map<String, Bool>,
 			referenced:Map<String, Bool>):Void {
 		var len = bytes.length;
 		var i = 0;
+		var lineStart = true;
 		while (i < len) {
 			var c = bytes.get(i);
+			if (lineStart && c == 47 && i + 1 < len && (bytes.get(i + 1) == 47 || bytes.get(i + 1) == 42)) {
+				var block = bytes.get(i + 1) == 42;
+				i += 2;
+				while (i < len && !(block ? bytes.get(i) == 47 && bytes.get(i - 1) == 42 : bytes.get(i) == 10))
+					i++;
+				i++;
+				lineStart = !block;
+				continue;
+			}
+			lineStart = c == 10 || lineStart && (c == 32 || c == 9 || c == 13);
 			if ((c >= 97 && c <= 122) || c == 95) {
 				var precededByIdentOrDot = i > 0 && isIdentOrDotByte(bytes.get(i - 1));
 				var start = i;

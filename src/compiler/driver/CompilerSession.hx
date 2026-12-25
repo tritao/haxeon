@@ -825,6 +825,13 @@ class CompilerSession {
 		active.savesUnitsAfterTables = state -> saveUnitsOf(state, request, directory, report);
 	}
 
+	/** Whether the unit cache answers the `--compile-unit` request (`CompilationUnitSession.answerUnit`), with nothing compiled. */
+	public function answerUnit(request:CompilerRequest, unitName:String):Bool {
+		var directory = request.unitCache;
+		return directory != null && CompilationUnitSession.answerUnit(request, directory,
+			compilerBuild ?? CodeIdentityTable.compilerVersion(), unitName);
+	}
+
 	/**
 	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)
 	 * into `request.unitCache`.

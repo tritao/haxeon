@@ -1,5 +1,6 @@
 package compiler.modules;
 
+import compiler.modules.CompilationUnitArtifact.CompilationUnitHeader;
 import compiler.modules.CompilationUnitArtifact.CompilationUnitInterface;
 import compiler.modules.CompilationUnitArtifact.NamedBlob;
 import compiler.modules.CompilationUnitArtifact.UnitDependencyInterface;
@@ -27,6 +28,9 @@ private typedef PruneEntry = {
  */
 class CompilationUnitCache {
 	public static inline final FILE_EXTENSION = ".hxcu";
+
+	/** The extension of the record beside a unit whose package compiled whole (`markChecked`). */
+	static inline final CHECKED_EXTENSION = ".checked";
 	public static inline final READONLY_ENV = "HAXEON_UNIT_CACHE_READONLY";
 
 	/** What follows an artifact's name in that of the file it is written to first (`store`). */
@@ -196,6 +200,37 @@ class CompilationUnitCache {
 		return null;
 	}
 
+	/** The header of the unit `(unitName, cacheKey)`, read alone, or null when no layer holds it. */
+	public function header(unitName:String, cacheKey:UnitDigest):Null<CompilationUnitHeader> {
+		var path = heldPath(unitName, cacheKey);
+		if (path == null)
+			return null;
+		var found = try CompilationUnitCodec.readHeader(path) catch (_:haxe.Exception) null;
+		return found != null && found.unitName == unitName && found.cacheKey.equals(cacheKey) ? found : null;
+	}
+
+	/**
+	 * Records that the package of the unit `(unitName, cacheKey)`, which the writable cache holds, compiled whole and gave no
+	 * warning under `settings`. A program's build saves a unit of the same key without checking what it does not reach.
+	 */
+	public function markChecked(unitName:String, cacheKey:UnitDigest, settings:String):Void
+		if (writtenSize(unitName, cacheKey) > 0)
+			try
+				File.saveContent(checkedPath(artifactPath(unitName, cacheKey)), settings)
+			catch (_:haxe.Exception) {}
+
+	/** Whether `markChecked` recorded `settings` for the unit where it is held. */
+	public function isChecked(unitName:String, cacheKey:UnitDigest, settings:String):Bool {
+		var path = heldPath(unitName, cacheKey);
+		if (path == null)
+			return false;
+		var record = checkedPath(path);
+		return try FileSystem.exists(record) && File.getContent(record) == settings catch (_:haxe.Exception) false;
+	}
+
+	static function checkedPath(artifactPath:String):String
+		return artifactPath.substr(0, artifactPath.length - FILE_EXTENSION.length) + CHECKED_EXTENSION;
+
 	/** The bytes the writable cache spends on `(unitName, cacheKey)`: 0 when it does not hold it. */
 	public function writtenSize(unitName:String, cacheKey:UnitDigest):Int
 		return try FileSystem.stat(artifactPath(unitName, cacheKey)).size catch (_:haxe.Exception) 0;
@@ -303,10 +338,7 @@ class CompilationUnitCache {
 		var path = artifactPath(unitName, cacheKey);
 		if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 			return false;
-		return try {
-			FileSystem.deleteFile(path);
-			true;
-		} catch (_:haxe.Exception) false;
+		return tryDeleteUnit(path);
 	}
 
 	/**
@@ -381,7 +413,7 @@ class CompilationUnitCache {
 			var unitCount = unitEntries.length;
 			for (entry in unitEntries) {
 				if (maxEntriesPerUnit >= 0 && unitCount > maxEntriesPerUnit && !entry.protected) {
-					if (tryDeleteFile(entry.path))
+					if (tryDeleteUnit(entry.path))
 						removed++;
 					unitCount--;
 					continue;
@@ -398,7 +430,7 @@ class CompilationUnitCache {
 					break;
 				if (entry.protected)
 					continue;
-				if (tryDeleteFile(entry.path))
+				if (tryDeleteUnit(entry.path))
 					removed++;
 				totalBytes -= entry.size;
 			}
@@ -423,6 +455,12 @@ class CompilationUnitCache {
 		if (unitCmp != 0)
 			return unitCmp;
 		return Reflect.compare(left.fileName, right.fileName);
+	}
+
+	/** Deletes the unit in the file `path` and what is recorded of it. */
+	static function tryDeleteUnit(path:String):Bool {
+		tryDeleteFile(checkedPath(path));
+		return tryDeleteFile(path);
 	}
 
 	static function tryDeleteFile(path:String):Bool {

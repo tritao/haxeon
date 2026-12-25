@@ -230,11 +230,13 @@ class CompilationUnitReuseMain {
 			testParallelMultiPackageDiscoveryDeterminism(Path.join([tmpRoot, "parallel-discovery"]));
 			testBuildLayerUnitCacheFlags(Path.join([tmpRoot, "build-layer"]));
 			testUnitsCompiledApart(Path.join([tmpRoot, "apart"]));
+			testCheckedUnitsAnswer(Path.join([tmpRoot, "checked"]));
 			testReadOnlyFallbackCache(Path.join([tmpRoot, "readonly-cache"]));
 			testNullSafetyRulesKeyUnits(Path.join([tmpRoot, "null-safety-rules"]));
 			testWireMetadataPreservedAcrossUnitReuse(Path.join([tmpRoot, "wire-metadata"]));
 			testStoredFieldInitializerHydration(Path.join([tmpRoot, "stored-field-inits"]));
 			testCrossPackageFfiCacheReuse(Path.join([tmpRoot, "ffi-scope"]));
+			testFfiFilesKeyOwnersUnits(Path.join([tmpRoot, "ffi-owners"]));
 			testUnscopedSourcePackageNaming(Path.join([tmpRoot, "unscoped-name"]));
 			testUnitsServeOtherPrograms(Path.join([tmpRoot, "other-programs"]));
 			testSavedUnitsStayWithinCap(Path.join([tmpRoot, "cap"]));
@@ -1792,6 +1794,93 @@ class CompilationUnitReuseMain {
 	}
 
 	/**
+	 * A package may declare an interface outside its directory (`--ffi-owner`), and its unit may have another name than it: the
+	 * file keys that package's unit, by which the program and the package's own compile agree on the units of all others. Prose that
+	 * names a package makes it no dependency. A constant of the interface that changes is built anew wherever it is used.
+	 */
+	static function testFfiFilesKeyOwnersUnits(workDir:String):Void {
+		var leaf = Path.join([workDir, "leaf"]),
+			native = Path.join([workDir, "native-kit"]),
+			app = Path.join([
+				workDir,
+				"app"
+			]),
+			bindings = Path.join([workDir, "bindings"]),
+			cache = Path.join([workDir, "units"]),
+			stamp = Path.join([
+				workDir,
+				"stamp"
+			]),
+			hxi = Path.join([bindings, "native.hxi"]);
+		for (directory in [workDir, leaf, native, app, bindings])
+			FileSystem.createDirectory(directory);
+		var leafSource = Path.join([leaf, "Leaf.hx"]),
+			nativeSource = Path.join([native, "Wrap.hx"]),
+			main = Path.join([
+				app,
+				"Main.hx"
+			]);
+		File.saveContent(leafSource,
+			"package leaf;\n/** Used by `nativeroot.Wrap`. */\nclass Leaf {\n\t// See nativeroot.Wrap.\n\tpublic static function twice(n:Int):Int\n\t\treturn n * 2;\n}\n");
+		File.saveContent(nativeSource,
+			"package nativeroot;\nimport NativeKit;\nclass Wrap {\n\tpublic static function level():Int\n\t\treturn NativeKitConstants.LEVEL;\n}\n");
+		File.saveContent(main,
+			"import NativeKit;\nfunction main():Int\n\treturn leaf.Leaf.twice(nativeroot.Wrap.level()) + NativeKitConstants.LEVEL;\n");
+		function level(value:Int):Void
+			File.saveContent(hxi,
+				'interface NativeKit @target("portable") @library("native") {\n\tconst LEVEL = $value;\n}\n');
+		final leafFlags = [
+			"--stdlib=stdlib",
+			'--source-package=leaf=$leaf',
+			'--package-root=leaf=$leaf',
+			'--dependency-root=$leaf'
+		];
+		final nativeFlags = [
+			'--source-package=native-kit=$native',
+			'--package-root=nativeroot=$native',
+			'--dependency-root=$native',
+			'--ffi-interface=$hxi',
+			'--ffi-owner=native-kit=$hxi'
+		];
+		function unit(name:String, flags:Array<String>, sources:Array<String>):Void
+			CompilerDriver.compileUnit(CompilerArguments.parse(flags.concat([
+				'--compile-unit=$name',
+				'--unit-cache=$cache',
+				'--unit-stamp=$stamp',
+				'--output=' + Path.join([workDir, "none.hl"])
+			]).concat(sources)), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		function build(cache:String):{result:compiler.Compiler.CompileResult, bytes:Bytes} {
+			var output = Path.join([workDir, "main.hl"]),
+				result = CompilerDriver.compile(CompilerArguments.parse(leafFlags.concat(nativeFlags).concat([
+					'--root=$app',
+					"--entry=Main",
+					'--output=$output',
+					'--unit-cache=$cache',
+					leafSource,
+					nativeSource,
+					main
+				])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+			return {result: result, bytes: File.getBytes(output)};
+		}
+		function units(name:String):Int
+			return Lambda.count(FileSystem.readDirectory(Path.join([cache, name])),
+				file -> StringTools.endsWith(file, ".hxcu"));
+		level(7);
+		unit("leaf", leafFlags, [leafSource]);
+		unit("nativeroot", leafFlags.concat(nativeFlags), [leafSource, nativeSource]);
+		var first = build(cache);
+		assert(units("leaf") == 1 && units("nativeroot") == 1,
+			'the program must find the units of its packages\' own compiles (${units("leaf")} and ${units("nativeroot")} held)');
+		assert(runIr(first.result) == 21, "the program must read the interface's constant");
+		assert(first.bytes.compare(build("off").bytes) == 0, "the units must build the same program");
+		level(8);
+		var changed = build(cache);
+		assert(runIr(changed.result) == 24, "a changed interface must reach every use of it");
+		assert(changed.bytes.compare(build("off").bytes) == 0, "and build what a compile without units does");
+		assert(units("leaf") == 1 && units("nativeroot") == 2, "it must key only its owner's unit anew");
+	}
+
+	/**
 	 * When `scopeSourceRoots = false` (no `--package-root` flag), `CompilationUnitSession` must name the
 	 * unit from its owning `--source-package` rather than guessing `shared` or `dep_src` and falling back
 	 * to dumping every module in the build.
@@ -1965,6 +2054,72 @@ class CompilationUnitReuseMain {
 		var none = Path.join([workDir, "none"]);
 		CompilationUnitSession.saveUnits(request, active.state, none, COMPILER_VERSION, [], null, 1024);
 		assert(size(none) <= 1024, 'no unit fits 1024 bytes, but the cache holds ${size(none)}');
+	}
+
+	/**
+	 * A unit whose package compiled whole without a warning answers the next `--compile-unit` of it, stamp and all, with nothing
+	 * compiled; a changed source or warning level compiles again, and so does a package that has warnings to report, or a unit
+	 * that only a program's build saved.
+	 */
+	static function testCheckedUnitsAnswer(workDir:String):Void {
+		var lib = Path.join([workDir, "lib"]),
+			app = Path.join([workDir, "app"]),
+			stamp = Path.join([
+				workDir,
+				"lib.stamp"
+			]),
+			source = Path.join([lib, "Sum.hx"]),
+			main = Path.join([app, "Main.hx"]);
+		for (directory in [workDir, lib, app])
+			FileSystem.createDirectory(directory);
+		function sum(body:String):Void
+			File.saveContent(source,
+				'package sums;\nclass Sum {\n\tpublic static function of(a:Int, b:Int):Int {\n\t\t$body\n\t}\n}\n');
+		final common = ["--stdlib=stdlib", '--package-root=sums=$lib', '--dependency-root=$lib'];
+		function unit(cache:String, ?rule:String):{compiled:Int, warned:Int} {
+			if (FileSystem.exists(stamp))
+				FileSystem.deleteFile(stamp);
+			var warned = 0;
+			var result = CompilerDriver.compileUnit(CompilerArguments.parse(common.concat([
+				"--compile-unit=sums",
+				'--unit-cache=$cache',
+				'--unit-stamp=$stamp',
+				'--output=' + Path.join([workDir, "none.hl"])
+			]).concat(rule == null ? [] : [rule]).concat([source])), _ -> {}, new CompilerSession(COMPILER_VERSION),
+				null, _ -> warned++);
+			var held = StringTools.trim(File.getContent(stamp));
+			assert(StringTools.endsWith(held, ".hxcu") && FileSystem.exists(held), "a unit's stamp must name its file");
+			return {compiled: result.moduleNames.length, warned: warned};
+		}
+		var cache = Path.join([workDir, "units"]);
+		sum("return a + b;");
+		assert(unit(cache).compiled > 0, "a unit no cache holds must compile");
+		assert(unit(cache).compiled == 0, "a checked unit must answer from the cache");
+		assert(unit(cache, "--warning=unused-local=error").compiled > 0,
+			"other warning levels must check the package again");
+		sum("return b + a + 1;");
+		assert(unit(cache).compiled > 0, "a changed package must compile");
+		assert(unit(cache).compiled == 0, "the changed unit must answer from the cache");
+		sum("var unused = a;\n\t\treturn b;");
+		for (repeat in 0...2) {
+			var warns = unit(cache);
+			assert(warns.compiled > 0 && warns.warned > 0,
+				'compile $repeat of a package with warnings must report them');
+		}
+		sum("return a * b;");
+		File.saveContent(main, "function main():Int\n\treturn sums.Sum.of(2, 3);\n");
+		var shared = Path.join([workDir, "of-program"]);
+		CompilerDriver.compile(CompilerArguments.parse(common.concat([
+			'--root=$app',
+			"--entry=Main",
+			'--output=' + Path.join([workDir, "main.hl"]),
+			'--unit-cache=$shared',
+			main,
+			source
+		])), _ -> {}, new CompilerSession(COMPILER_VERSION));
+		assert(FileSystem.exists(Path.join([shared, "sums"])), "a program's build must save the package's unit");
+		assert(unit(shared).compiled > 0, "a unit a program saved must not count as a checked package");
+		assert(unit(shared).compiled == 0, "once checked, it must");
 	}
 
 	/**

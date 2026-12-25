@@ -123,6 +123,29 @@ class CompilationUnitCodec {
 			decodeHeaderSection(bytes, frame.sections[SECTION_HEADER]);
 		} catch (_:CompilationUnitCodecError) null;
 
+	/**
+	 * The header of the artifact in the file `path`, which alone is read: null when the file holds none. The checksum covers what is
+	 * not read, so it is not checked.
+	 */
+	public static function readHeader(path:String):Null<CompilationUnitHeader> {
+		var input = sys.io.File.read(path, true);
+		try {
+			var start = input.read(PROLOGUE_SIZE + SECTION_COUNT * 8), at = PROLOGUE_SIZE + SECTION_HEADER * 8;
+			if (start.getInt32(0) != MAGIC || start.getInt32(4) != VERSION || start.getInt32(20) != SECTION_COUNT)
+				throw new CompilationUnitCodecError("not a compilation unit artifact of this version");
+			var offset = start.getInt32(at), length = start.getInt32(at + 4);
+			if (offset < start.length || length < 0 || length > start.getInt32(16))
+				throw new CompilationUnitCodecError("compilation unit artifact section is out of bounds");
+			input.seek(offset, sys.io.FileSeek.SeekBegin);
+			var header = decodeHeaderSection(input.read(length), {offset: 0, length: length});
+			input.close();
+			return header;
+		} catch (_:haxe.Exception) {
+			input.close();
+			return null;
+		}
+	}
+
 	/** Validates the artifact frame and decodes only its interface section, or returns null on error. */
 	public static function decodeInterface(bytes:Bytes):Null<CompilationUnitInterface>
 		return try {

@@ -147,6 +147,13 @@ typedef CompilerRequest = {
 	final ffiLibrary:Null<String>;
 	final ffiInterfaces:Array<String>;
 	final ffiProjections:Array<String>;
+
+	/**
+	 * The packages that declare FFI files (`--ffi-owner=NAME=PATH`), which may lie outside the package's directory: only the units
+	 * of such a package and of what depends on it are keyed by the file. A file with no owner here belongs to the package whose
+	 * directory holds it.
+	 */
+	final ?ffiOwners:Array<PackageSourceRoot>;
 	final roots:Array<String>;
 
 	/**

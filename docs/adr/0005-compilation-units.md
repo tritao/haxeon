@@ -178,6 +178,13 @@ Every non-live compile of `haxeon build` reads and writes them, in a compile ser
 (`HAXEON_COMPILER_SERVER=0`), a package's as much as the program's. The compiler version in a key is the identity of the
 compiler's sources, not of the program they were built into, so both find the same units.
 
+A `--compile-unit` compile type-checks its whole package, which a program's build that saves the same unit does not. When one
+reports no warning, a `.checked` file beside the unit records the warning settings it ran with, and later compiles of the same key
+and settings write their stamp and stop there. A build in a new directory thus pays for a package only when it changed.
+
+A unit's key covers the FFI files its package and that package's dependencies declare (`--ffi-owner=NAME=PATH`), so a program and
+a package's own compile, which see different sets of packages, agree on it.
+
 A lookup that misses the writable cache tries the read-only layers: the directories `HAXEON_UNIT_CACHE_READONLY` lists, then
 `<sdk>/unit-cache`, which `haxeon dev build-stdlib-cache` fills with the standard library's units for both build modes. A build
 that finds a unit there does not copy it.

@@ -205,6 +205,60 @@ class CompilationUnitSession {
 			report("compilation units not saved: " + Std.string(error));
 
 	/**
+	 * Answers a `--compile-unit` request from the cache, writing its stamp, when it holds the unit and an earlier compile of its
+	 * package found nothing to report under the same warning settings (`markChecked`): the unit's key covers all else such a
+	 * compile reads. A build in a new directory asks for every library's unit, and compiling each again to find it saved cost more
+	 * than the program. Only the headers of the units before it are read.
+	 */
+	public static function answerUnit(request:CompilerRequest, unitCacheDir:String, compilerVersion:String,
+			unitName:String):Bool {
+		if (request.options.checkReuse || unitName == STDLIB_UNIT_NAME)
+			return false;
+		try {
+			var cache = new CompilationUnitCache(unitCacheDir),
+				targetProfile = targetProfileKey(request),
+				baseOpts = stdlibOptionsKey(request),
+				rules = scopedNullSafety(request),
+				stdScan = CompilationUnitBuilder.scanStdlib(request.stdlib, null, rules.length > 0),
+				library = cache.header(STDLIB_UNIT_NAME,
+					CompilationUnitCache.computeKey(STDLIB_UNIT_NAME, compilerVersion, targetProfile,
+					unitOptionsKey(baseOpts, rules, stdScan.moduleNames), stdScan.sourceDigest, []));
+			if (library == null)
+				return false;
+			var packages = discoverDependencyPackages(request),
+				ffiScope = buildFfiScope(request, packages),
+				interfaceDigests:Map<String, UnitDigest> = [STDLIB_UNIT_NAME => library.interfaceDigest];
+			for (pkg in packages) {
+				var dependencies = buildDependencyInterfaces(library.interfaceDigest, pkg.dependencies,
+					interfaceDigests);
+				if (dependencies == null)
+					continue;
+				var key = CompilationUnitCache.computeKey(pkg.unitName, compilerVersion, targetProfile,
+					unitOptionsKey(baseOpts, rules, packageModulePaths(pkg), ffiScope.forUnit(pkg)), pkg.sourceDigest,
+					dependencies);
+				if (pkg.unitName == unitName) {
+					if (!cache.isChecked(unitName, key, checkSettings(request)))
+						return false;
+					writeUnitStamp(request.unitStamp, cache.heldPath(unitName, key));
+					return true;
+				}
+				var header = cache.header(pkg.unitName, key);
+				if (header != null)
+					interfaceDigests.set(pkg.unitName, header.interfaceDigest);
+			}
+		} catch (_:haxe.Exception) {}
+		return false;
+	}
+
+	/** Records that the compile that saved `header` reported nothing (`answerUnit`). */
+	public static function markChecked(request:CompilerRequest, unitCacheDir:String, header:CompilationUnitHeader):Void
+		new CompilationUnitCache(unitCacheDir).markChecked(header.unitName, header.cacheKey, checkSettings(request));
+
+	/** What of a request says which warnings a compile reports, none of which is in a unit's key. */
+	static function checkSettings(request:CompilerRequest):String
+		return [for (rule in request.options.warnings) rule.argument()].join("\n");
+
+	/**
 	 * Captures and stores a single compilation unit (`--compile-unit=<unitName>`, ADR 0005 Step 4)
 	 * into `unitCacheDir` without emitting a backend binary. Also ensures `"stdlib"` is cached so
 	 * subsequent dependent unit builds can seed from it.
@@ -814,7 +868,7 @@ class CompilationUnitSession {
 	/**
 	 * Partitions `request.ffiInterfaces` and `request.ffiProjections` by owning package so each unit's cache key
 	 * hashes only the FFI files belonging to itself or its transitive dependencies (plus any unowned/external FFI
-	 * files not inside any known package root or `<build>/ffi/<pkg>/` directory).
+	 * files, which `request.ffiOwners` does not name and no known package root or `<build>/ffi/<pkg>/` directory holds).
 	 */
 	static function buildFfiScope(request:CompilerRequest, packages:Array<DependencyPackageUnit>):{
 		globalKey:String,
@@ -823,20 +877,41 @@ class CompilationUnitSession {
 		if (request.ffiInterfaces.length == 0 && request.ffiProjections.length == 0)
 			return {globalKey: "", forUnit: _ -> ""};
 
+		// What owns a file is a package (`--source-package`), whose name need not be that of its unit, which is its scoped root's; a
+		// root in no such package goes by its unit's name.
 		var allOwners:Map<String, Bool> = [];
 		var packageByName:Map<String, DependencyPackageUnit> = [];
-		var ownerRoots:Array<{owner:String, rootKey:String}> = [];
-		for (pkg in packages) {
-			allOwners.set(pkg.unitName, true);
-			packageByName.set(pkg.unitName, pkg);
-			for (root in pkg.roots)
-				ownerRoots.push({owner: pkg.unitName, rootKey: normalizedPathKey(root)});
-		}
-		for (srcPkg in request.options.sourcePackages) {
-			allOwners.set(srcPkg.name, true);
-			ownerRoots.push({owner: srcPkg.name, rootKey: normalizedPathKey(srcPkg.root)});
-		}
+		var ownerRoots = [for (srcPkg in request.options.sourcePackages)
+			{owner: srcPkg.name, rootKey: normalizedPathKey(srcPkg.root)}];
 		ownerRoots.sort((a, b) -> b.rootKey.length - a.rootKey.length);
+		for (entry in ownerRoots)
+			allOwners.set(entry.owner, true);
+		var unitOwners:Map<String, Array<String>> = [], ownRoots:Array<{owner:String, rootKey:String}> = [];
+		for (pkg in packages) {
+			packageByName.set(pkg.unitName, pkg);
+			var owners:Array<String> = [];
+			for (root in pkg.roots) {
+				var rootKey = normalizedPathKey(root);
+				var holder = Lambda.find(ownerRoots, entry -> isInsideRoot(rootKey, entry.rootKey));
+				var owner = holder == null ? pkg.unitName : holder.owner;
+				if (holder == null)
+					ownRoots.push({owner: owner, rootKey: rootKey});
+				if (owners.indexOf(owner) < 0)
+					owners.push(owner);
+				allOwners.set(owner, true);
+			}
+			unitOwners.set(pkg.unitName, owners);
+		}
+		ownerRoots = ownerRoots.concat(ownRoots);
+		ownerRoots.sort((a, b) -> b.rootKey.length - a.rootKey.length);
+		var declared:Map<String, Array<String>> = [];
+		for (entry in request.ffiOwners ?? []) {
+			var pathKey = normalizedPathKey(entry.path), owners = declared.get(pathKey);
+			if (owners == null)
+				declared.set(pathKey, [entry.packageName]);
+			else
+				owners.push(entry.packageName);
+		}
 
 		function ownerOf(path:String):Null<String> {
 			var norm = normalizedPathKey(path);
@@ -850,9 +925,16 @@ class CompilationUnitSession {
 				return owner;
 			return null;
 		}
+		function ownersOf(path:String):Array<String> {
+			var named = declared.get(normalizedPathKey(path));
+			if (named != null)
+				return named;
+			var owner = ownerOf(path);
+			return owner == null ? [] : [owner];
+		}
 
-		var ifaceEntries = [for (p in request.ffiInterfaces) {path: p, owner: ownerOf(p)}];
-		var projEntries = [for (p in request.ffiProjections) {path: p, owner: ownerOf(p)}];
+		var ifaceEntries = [for (p in request.ffiInterfaces) {path: p, owners: ownersOf(p)}];
+		var projEntries = [for (p in request.ffiProjections) {path: p, owners: ownersOf(p)}];
 		var globalKey = computeFfiDigestPaths(request.ffiInterfaces, request.ffiProjections).toHex();
 		var unitKeys:Map<String, String> = [];
 
@@ -871,15 +953,18 @@ class CompilationUnitSession {
 				var cached = unitKeys.get(pkg.unitName);
 				if (cached != null)
 					return cached;
-				var closure:Map<String, Bool> = [];
+				var closure:Map<String, Bool> = [], owning:Map<String, Bool> = [];
 				reach(pkg.unitName, closure);
+				for (name in closure.keys())
+					for (owner in unitOwners.get(name) ?? [])
+						owning.set(owner, true);
 				var ifaces:Array<String> = [];
 				for (entry in ifaceEntries)
-					if (entry.owner == null || closure.exists(entry.owner))
+					if (entry.owners.length == 0 || Lambda.exists(entry.owners, owner -> owning.exists(owner)))
 						ifaces.push(entry.path);
 				var projs:Array<String> = [];
 				for (entry in projEntries)
-					if (entry.owner == null || closure.exists(entry.owner))
+					if (entry.owners.length == 0 || Lambda.exists(entry.owners, owner -> owning.exists(owner)))
 						projs.push(entry.path);
 				var key = ifaces.length == 0 && projs.length == 0 ? ""
 					: computeFfiDigestPaths(ifaces, projs).toHex();
