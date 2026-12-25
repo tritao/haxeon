@@ -930,6 +930,18 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 		base_instance: u32
 	) -> nkgpu_result;
 	/**
+	 * Draws from one 20-byte GPU command at a four-byte aligned byte offset in
+	 * a storage buffer. Words are index count, instance count, first index,
+	 * signed base vertex and base instance. Bind the index buffer at offset zero.
+	 * The producer must keep the generated index and instance ranges in bounds.
+	 * Compute writes are made visible before consuming the command.
+	 */
+	extern fn nkgpu_draw_indexed_indirect(
+		renderer: nkgpu_renderer,
+		commands: nkgpu_buffer,
+		offset: u32
+	) -> nkgpu_result;
+	/**
 	 * Ends the active frame, commits its GPU commands, and presents the surface.
 	 *
 	 * This must be called after a successful nkgpu_begin_frame(). The renderer is
@@ -1074,6 +1086,33 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	 * after any operation that does not return NKGPU_OK.
 	 */
 	extern fn nkgpu_last_error() -> utf8 @borrowed;
+	/**
+	 * Draws `draw_count` GPU commands from a storage buffer with one backend call.
+	 *
+	 * Command i is read at byte `offset + i * stride` and has the 20-byte layout
+	 * of nkgpu_draw_indexed_indirect(). `offset` must be four-byte aligned.
+	 * `stride` is 0 for tightly packed commands, or a multiple of four from 20 to
+	 * INT32_MAX. Every command must lie inside the buffer; bytes after the last
+	 * command's 20 are not required. The commands draw in order with the pipeline,
+	 * bindings and uniforms applied at the call, so state cannot change between
+	 * them. A command with zero indices or instances draws nothing.
+	 *
+	 * Bind the index buffer at offset zero. The producer must keep the generated
+	 * index and instance ranges in bounds; the contents of the commands are not
+	 * validated. Earlier compute writes are made visible before the commands are
+	 * consumed. A `draw_count` of 0 validates the arguments and draws nothing.
+	 *
+	 * Returns NKGPU_ERROR_UNSUPPORTED in an active pass on every backend without
+	 * support, before validating the other arguments. One call adds at most one to
+	 * nkgpu_renderer_stats.draw_calls, whatever its `draw_count`.
+	 */
+	extern fn nkgpu_multi_draw_indexed_indirect(
+		renderer: nkgpu_renderer,
+		commands: nkgpu_buffer,
+		offset: u32,
+		draw_count: u32,
+		stride: u32
+	) -> nkgpu_result;
 	/**
 	 * Configures one vertex attribute in a pipeline builder.
 	 *
@@ -1514,6 +1553,16 @@ interface NativeKitGpu @target("portable") @library("nativekit_gpu") @depends("N
 	 * Returns 1 if the renderer backend supports non-zero base_instance draws, 0 otherwise.
 	 */
 	extern fn nkgpu_supports_base_instance(renderer: nkgpu_renderer) -> u32;
+	/**
+	 * Returns 1 when indexed indirect draws from storage buffers are supported.
+	 */
+	extern fn nkgpu_supports_draw_indexed_indirect(renderer: nkgpu_renderer) -> u32;
+	/**
+	 * Returns 1 when nkgpu_multi_draw_indexed_indirect() is supported, 0 otherwise.
+	 * Currently this is desktop OpenGL 4.3 or later on Linux. The query never
+	 * reports a CPU loop over single draws as support.
+	 */
+	extern fn nkgpu_supports_multi_draw_indexed_indirect(renderer: nkgpu_renderer) -> u32;
 	/**
 	 * Creates a surface for the selected graphics backend associated with a
 	 * NativeKit window.

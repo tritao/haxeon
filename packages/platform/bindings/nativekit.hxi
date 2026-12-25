@@ -4241,6 +4241,21 @@ interface NativeKit @target("portable") @library("nativekit") {
 	 */
 	extern fn nk_surface_set_frame_mode(surface: nk_surface, mode: nk_surface_frame_mode) -> nk_result;
 	/**
+	 * Allows a frame to be drawn while the one before it is being shown.
+	 *
+	 * While frames follow each other this gives rendering a whole display refresh, so a heavy animation
+	 * can show more frames per second, but each frame reaches the screen up to a refresh later. Turn it
+	 * on for the length of such an animation and off again for ordinary interaction. The first frame
+	 * after a pause and frames of a new size are still shown as soon as they are drawn. Off by default.
+	 *
+	 * This is a hint: a backend that does not schedule frames this way accepts and ignores it. It
+	 * applies from the next frame callback. Call on the platform executor.
+	 *
+	 * @return NK_OK, NK_ERROR_INVALID_HANDLE for a stale surface, or
+	 * NK_ERROR_WRONG_THREAD off the platform executor.
+	 */
+	extern fn nk_surface_set_frame_overlap(surface: nk_surface, enabled: nk_bool) -> nk_result;
+	/**
 	 * Activates or deactivates custom text input for the target surface or desktop window.
 	 */
 	extern fn nk_surface_set_text_input_active(target: nk_handle, active: nk_bool) -> nk_result;
