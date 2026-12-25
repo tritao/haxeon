@@ -98,7 +98,9 @@ function checkFormat(work:String):Void {
 				case Exited(code): code;
 				case Signaled(signal): -signal;
 			};
-		if (code != status || output.stdoutText() != stdout || stderr != null
+		// A line ends as the system ends it.
+		var written = output.stdoutText().split("\r\n").join("\n");
+		if (code != status || written != stdout || stderr != null
 			&& output.stderrText().indexOf(stderr) < 0)
 			Script.fail('FAIL: haxeon fmt ${arguments.join(" ")} returned $code, expected $status; it wrote\n'
 				+ output.stdoutText() + output.stderrText());

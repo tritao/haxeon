@@ -115,7 +115,7 @@ class WindowsWorkerStartMain {
 		} catch (_:haxe.Exception) {}
 		connection.socket.close();
 		Sys.println("artifact: connected; retiring worker");
-		expect(CompilerClient.requestRetirement(state, 5), "the worker did not retire on request");
+		expect(CompilerClient.requestRetirement(state, 5) == true, "the worker did not retire on request");
 		Sys.println('PASS: $how in $took s, and it served');
 	}
 
