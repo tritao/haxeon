@@ -130,8 +130,9 @@ class StdlibStoreBuild {
 			throw new InternalError("--output takes a directory");
 		if (targets.length == 0)
 			targets.push("hl");
+		// Both: a build is a development one unless it asks for `--release`, and a unit serves one mode.
 		if (buildModes.length == 0)
-			buildModes.push("release");
+			buildModes = ALL_BUILD_MODES.copy();
 		return {output: output, targets: targets, buildModes: buildModes};
 	}
 

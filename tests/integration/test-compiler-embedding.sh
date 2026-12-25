@@ -29,3 +29,22 @@ if rg -F -x -q "$repo_dir/src/compiler/driver/SimpleMain.hx" "$source_manifest";
     exit 1
 fi
 rg -F -x -q "$project_dir/src/Main.hx" "$source_manifest"
+
+# The same project built again with nothing changed, each time in a compile of its own, from the units the first build saved.
+export HAXEON_COMPILER_SERVER=0 HAXEON_UNIT_CACHE="$project_dir/units"
+for run in 1 2; do
+    HAXEON_SDK="${HAXEON_SDK:-$repo_dir/out/sdk}" HAXEON_COMPILER_SOURCE="$repo_dir/src" \
+        haxeon_source_cli build --compiler-only -v detailed --project "$project_dir/haxeon.toml" \
+        --build-dir "$project_dir/again-$run" "$@" > "$project_dir/again-$run.log" 2>&1 || {
+        tail -n 40 "$project_dir/again-$run.log" >&2
+        echo "embedding build $run with a unit cache failed" >&2
+        exit 1
+    }
+    if [[ $run != 1 ]]; then
+        rg -q 'stored modules restored: [1-9]' "$project_dir/again-$run.log" || {
+            echo "embedding build $run read no units" >&2
+            exit 1
+        }
+        cmp "$project_dir/again-1/host/main.hl" "$project_dir/again-$run/host/main.hl"
+    fi
+done

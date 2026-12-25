@@ -120,6 +120,18 @@ class CompilerSources {
 			+ 'arguments ${selfHostedFlags(WORKER_MAIN, source).join(" ")}\n';
 	}
 
+	/**
+	 * What every program built from the sources at `source` is, whichever its entry: the digest of those sources and of what builds
+	 * them. A build's worker and the compiler that runs once are two programs of one compiler, and each reads the units the other
+	 * saved (`compiler.modules.CodeIdentityTable.compilerVersion`).
+	 */
+	public static function identity(home:String, source:String, ?digests:ContentDigestCache):String {
+		if (digests == null)
+			digests = new ContentDigestCache();
+		return compiler.core.TextDigest
+			.sha256('sources ${AotCompiler.sourcesDigest(home, source, digests)}\nbuilder ${digests.file(builder(source))}\n');
+	}
+
 	/** What builds programs from these sources: the self-hosted compiler when there is one, else the pinned Haxe. */
 	public static function builder(source:String):String {
 		var compiler = selfHostedCompiler(source);

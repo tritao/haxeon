@@ -232,7 +232,7 @@ class DevCommand {
 		},
 		{
 			usage: "build-stdlib-cache [--output=DIR] [--target=TARGET[,...]] [--all-targets] [--build-mode=MODE[,...]]",
-			summary: "Prebuild a read-only stdlib unit cache in DIR (default <sdk>/unit-cache; default target=hl, build-mode=release)"
+			summary: "Prebuild a read-only stdlib unit cache in DIR (default <sdk>/unit-cache; default target=hl, both build modes)"
 		},
 		{
 			usage: "check-tests",

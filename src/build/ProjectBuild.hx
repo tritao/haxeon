@@ -257,13 +257,17 @@ class ProjectBuild {
 		return new ExecutionPlan([for (action in plan.actions) if (needed.exists(action.id.key())) action]);
 	}
 
+	/** The compiles, in the order the libraries' units need, and the shaders and generators they read. Nothing else runs. */
 	static function compilerExecution(plan:ExecutionPlan):ExecutionPlan {
-		var actions = [];
+		var actions = [], compiles:Map<String, Bool> = [];
+		for (action in plan.actions)
+			if (action.action.match(Compiler(_, _, _, _, _)))
+				compiles.set(action.id.key(), true);
 		for (action in plan.actions)
 			switch action.action {
 				case Compiler(_, _, _, _, _):
 					var dependencies = action.dependencies.filter(id -> ShaderProvider.owns(id)
-						|| GeneratorProvider.owns(id));
+						|| GeneratorProvider.owns(id) || compiles.exists(id.key()));
 					actions.push(action.with({dependencies: dependencies, fingerprintDependencies: false}));
 				case Process(_, _, _, _) if (ShaderProvider.owns(action.id) || GeneratorProvider.owns(action.id)):
 					actions.push(action);

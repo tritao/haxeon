@@ -144,9 +144,14 @@ Unit boundaries change nothing for the live host.
 ### What a unit holds
 
 A unit holds its own modules and no other package's code. For the functions its code uses elsewhere it lists their names, by
-module (`UnitSelector`, `CompilationUnitTables.requiredFunctions`). A build that loads units checks these lists: when every
-function is there, the restored code is settled as it is; when one is not, the build follows everything the program reaches and
-types what is missing.
+module (`UnitSelector`, `CompilationUnitTables.requiredFunctions`). A build types the ones it reaches that no unit has.
+
+A unit was saved by whichever program compiled it first, so nothing in it says what another program reaches, and what one build
+alone says (its modules, entry and order, the facts of its other packages) is not in it. The first build from units follows what
+its own program reaches (`ProgramUnits.RestoredReach`): from its roots through the stored bodies, and on from each function
+typing makes. It leaves out the other bodies, the structures they met, the functions they ask for, and the generated classes
+and enum specializations only they name (`RetentionDemand.ReachedDemand`). Following the program needs the syntax of its
+modules, so such a build parses them. It does not type them. Its output is the one a build without units makes.
 
 A generic specialization lives with its declaration, so a program's `Map<app.Key, Int>` functions are in a standard library
 module. A unit leaves out the generated functions whose code uses a package the unit does not depend on: they would make the
@@ -161,7 +166,21 @@ modules, not text the build generated in their place, and what a module's bodies
 the bodies that read that type record.
 
 A save writes one unit at a time, keeps only its header, and collects as it goes, so its memory follows the largest unit and
-not their sum.
+not their sum. A compile in a process of its own saves them once the program's tables are made, then lets go of the session it
+kept for them, before the passes over the whole program (`Compiler.savesUnitsAfterTables`).
+
+The cache stays within 512 MiB. The units one build uses are never evicted by that build, so the build itself stays within the
+limit: once a unit does not fit with those before it, neither it nor the ones after it are saved.
+
+### Which builds read units
+
+Every non-live compile of `haxeon build` reads and writes them, in a compile server or in a process of its own
+(`HAXEON_COMPILER_SERVER=0`), a package's as much as the program's. The compiler version in a key is the identity of the
+compiler's sources, not of the program they were built into, so both find the same units.
+
+A lookup that misses the writable cache tries the read-only layers: the directories `HAXEON_UNIT_CACHE_READONLY` lists, then
+`<sdk>/unit-cache`, which `haxeon dev build-stdlib-cache` fills with the standard library's units for both build modes. A build
+that finds a unit there does not copy it.
 
 ## Consequences
 

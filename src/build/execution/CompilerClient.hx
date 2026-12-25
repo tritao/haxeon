@@ -656,6 +656,7 @@ class CompilerClient {
 			return;
 		var sources = buildableSources(compilerSource, home),
 			// A directory: the self-hosted compiler writes files beside its output, of which only the bytecode is kept.
+			identity = build.CompilerSources.identity(home, sources),
 			temporary = artifact + ".tmp." + Std.string(Std.random(0x3fffffff)),
 			built = Path.join([temporary, "program.hl"]);
 		try {
@@ -686,6 +687,9 @@ class CompilerClient {
 			}
 			if (status != 0 || !FileSystem.exists(built))
 				throw new InternalError("Could not compile " + mainClass);
+			// Sources edited meanwhile may or may not be in the program, which then goes by its own bytes.
+			if (build.CompilerSources.identity(home, sources) == identity)
+				File.saveContent(artifact + TextDigest.PROGRAM_IDENTITY_SUFFIX, identity);
 			AtomicFile.replaceFile(built, artifact, PUBLISH_RETRY_SECONDS);
 			FileTree.removeQuietly(temporary);
 		} catch (error:haxe.Exception) {
@@ -721,7 +725,8 @@ class CompilerClient {
 			buildRoot:String, projectRoot:String, output:String, target:String, ?session:build.BuildSession,
 			?profilePort:Int):Int
 		return run(command, sources, arguments, buildRoot, projectRoot, output, target,
-			() -> runOneShot(command, sources, arguments, buildRoot, runtimeLibraryEnvironment(sources.home),
+			() -> runOneShot(command, sources, withUnitCache(arguments, buildRoot), buildRoot,
+			runtimeLibraryEnvironment(sources.home),
 			() -> interpret(sources.compilerSource, arguments, sources.home)), session, false, profilePort);
 
 	/**
@@ -868,38 +873,38 @@ class CompilerClient {
 	 * (`UserCache.directory("queries")`, ADR 0025, D1), so a worker that starts again builds on the work of the one before
 	 * while total disk usage stays bounded globally across projects: unless the request names a cache mode
 	 * (`--build-cache=off` among them) or is live, whose sessions keep their history otherwise.
-	 * A build without a worker keeps none.
+	 * A build without a worker keeps none (`withUnitCache`).
 	 *
 	 * Build cache precedence: explicit `--build-cache=` flag > `HAXEON_BUILD_CACHE` env var
 	 * > `HAXEON_QUERY_STORE` env var > `UserCache.directory("queries")`.
+	 */
+	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
+		var result = withUnitCache(arguments, buildRoot);
+		if (arguments.indexOf("--live") >= 0 || names(arguments, "--build-cache="))
+			return result;
+		var store = firstNonEmptyEnv("HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE");
+		return result.concat([
+			"--build-cache=" + (store != null && store != "on" ? store : build.UserCache.directory("queries"))
+		]);
+	}
+
+	/**
+	 * `arguments` with the compilation unit cache every build reads and writes, in a worker or not: a program's compile without it
+	 * would leave the units its libraries' own compiles saved unread, `--unit-input` ones among them. None for a live build.
+	 *
 	 * Unit cache precedence: explicit `--unit-cache=` flag > `HAXEON_UNIT_CACHE` env var
 	 * > `UserCache.directory("unit-cache")` (`--unit-cache=off` or `HAXEON_UNIT_CACHE=off` disables it).
 	 */
-	public static function withQueryStore(arguments:Array<String>, buildRoot:String, ?home:String):Array<String> {
-		var hasStore = false, hasUnit = false, live = false;
-		for (argument in arguments) {
-			if (argument == "--live")
-				live = true;
-			else if (StringTools.startsWith(argument, "--build-cache="))
-				hasStore = true;
-			else if (StringTools.startsWith(argument, "--unit-cache="))
-				hasUnit = true;
-		}
-		if (live)
-			return arguments;
-		var result = arguments;
-		if (!hasStore) {
-			var envStore = firstNonEmptyEnv("HAXEON_BUILD_CACHE", "HAXEON_QUERY_STORE");
-			if (envStore != null && envStore != "on")
-				result = result.concat(["--build-cache=" + envStore]);
-			else
-				result = result.concat(["--build-cache=" + build.UserCache.directory("queries")]);
-		}
-		if (!hasUnit) {
-			var resolved = resolvedUnitCache(null, buildRoot);
-			result = result.concat(["--unit-cache=" + resolved]);
-		}
-		return result;
+	public static function withUnitCache(arguments:Array<String>, buildRoot:String):Array<String>
+		return arguments.indexOf("--live") >= 0 || names(arguments, "--unit-cache=") ? arguments
+			: arguments.concat(["--unit-cache=" + resolvedUnitCache(null, buildRoot)]);
+
+	/** Whether one of `arguments` is the option `prefix` with a value. */
+	static function names(arguments:Array<String>, prefix:String):Bool {
+		for (argument in arguments)
+			if (StringTools.startsWith(argument, prefix))
+				return true;
+		return false;
 	}
 
 	/**
@@ -1409,6 +1414,7 @@ class CompilerClient {
 		var entries = FileSystem.readDirectory(directory),
 			stateName = stateFileName(),
 			programName = ~/^[0-9a-f]{64}\.hl$/,
+			identityName = ~/^[0-9a-f]{64}\.hl\.identity$/,
 			logName = ~/^[0-9a-f]{64}-[0-9a-f]{16}\.log$/,
 			temporaryName =
 				~/^([0-9a-f]{64}(\.hl\.tmp\.[0-9]+|-[0-9a-f]{16}\.json\.([0-9a-f]{64}\.tmp|touch\.[0-9]+))|start-worker-[0-9a-f-]+\.cmd|once-[0-9a-f-]+\.(json(\.[0-9a-f]{64}\.tmp)?|log)|[0-9a-f]{16}\.peak)$/,
@@ -1431,6 +1437,7 @@ class CompilerClient {
 			try {
 				var stale = (programName.match(entry) && entry != keep
 					&& !liveVersions.exists(Path.withoutExtension(entry)))
+					|| (identityName.match(entry) && !FileSystem.exists(Path.withoutExtension(path)))
 					|| (logName.match(entry) && !FileSystem.exists(Path.withExtension(path, "json")))
 					|| temporaryName.match(entry);
 				if (stale && FileSystem.stat(path).mtime.getTime() < cutoff)

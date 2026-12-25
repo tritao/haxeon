@@ -103,6 +103,13 @@ response has been sent, and during a compile it collects only once it has alloca
 collection found alive. A small edit therefore usually runs without a collection, and the worker's peak stays a bounded
 multiple of its session's live data. A request that arrives during that collection waits for it to finish.
 
+A build keeps the compiled code of the standard library and of each package in a unit cache shared by every project
+(`~/.haxeon/cache/unit-cache`, at most 512 MiB), so the first build of a program, and one without a compile server
+(`HAXEON_COMPILER_SERVER=0`), types only the packages whose sources, options or dependencies' declarations changed. The output
+is the one a build without it makes. `HAXEON_UNIT_CACHE` names another directory, or `off`. `HAXEON_UNIT_CACHE_READONLY` lists
+directories that are read after it and never written, then the SDK's own `unit-cache` is, when `haxeon dev build-stdlib-cache`
+made one. `haxeon build -v detailed` says how many stored modules the compile restored.
+
 Shared-cache hashing reuses content digests within one build invocation. Set
 `HAXEON_DISABLE_ARTIFACT_CACHE=1` to disable the shared artifact cache while
 retaining local fingerprint checks. It is no longer necessary to disable it to

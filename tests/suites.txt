@@ -38,6 +38,9 @@ cmake-glob                       quick,ci    -- bash tests/integration/test-cmak
 package-modules                  quick,ci    -- bash tests/integration/test-package-modules.sh
 uncreated-library-struct         ci          -- bash tests/integration/test-uncreated-library-struct.sh
 dependency-package-init          ci          -- bash tests/integration/test-dependency-package-init.sh
+# Builds without a compile server read the unit cache their packages' compiles and the SDK's prebuilt standard library fill, and
+# make what a build without it does: an application's compile never read it, and one that did gained another program's helpers.
+unit-cache-builds                quick,ci    -- bash tests/integration/test-unit-cache-builds.sh
 checkout-hashlink                ci          fresh-native -- bash tests/integration/test-checkout-hashlink.sh
 gc-root-index                    ci          -- tests/integration/test-gc-root-index.sh
 pool-blocks                      ci          -- tests/integration/test-pool-blocks.sh
