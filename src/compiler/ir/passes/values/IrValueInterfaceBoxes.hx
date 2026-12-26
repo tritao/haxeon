@@ -372,6 +372,13 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 
 	static inline final WRAP_PREFIX = "$value-interface-wrap:";
 
+	/**
+	 * Whether `name` is the helper that boxes one struct (`wrapFor`). An interface's cast calls one for each struct that implements
+	 * it, and one inlined there is a copy of every field of the struct, so it stays a call: the box is allocated either way.
+	 */
+	public static function isWrap(name:String):Bool
+		return StringTools.startsWith(name, WRAP_PREFIX);
+
 	static function typeTestName(valueName:String, exact:Bool):String
 		return "$value-interface-type-test:" + (exact ? "exact:" : "instance:") + valueName;
 

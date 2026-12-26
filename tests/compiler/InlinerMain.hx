@@ -1,6 +1,7 @@
 import compiler.CompileOptions;
 import compiler.Frontend;
 import compiler.ir.Ir;
+import compiler.ir.IrBuilder;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrVerifier;
@@ -10,6 +11,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
 
 class InlinerMain {
 	static function main():Void {
+		callerBudget();
 		var scalarCalls = Frontend.compile("struct Pair { public var x:Int; public var y:Int; "
 			+ "public function new(x:Int, y:Int) { this.x = x; this.y = y; } } "
 			+ "function read(value:Pair):Int return value.x + value.y; "
@@ -449,6 +451,79 @@ class InlinerMain {
 		expect(programFunction(program, named("main")) == editedMain,
 			"the caller keeps the identity the taken build published");
 		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
+	}
+
+	/**
+	 * The caller's budget: a callee no larger than its call is inlined into a caller of any size, any other shares a room that follows
+	 * the caller's size, and one declared `inline` has only the absolute limits. A session's next build decides the same.
+	 */
+	static function callerBudget():Void {
+		var cold = budgetProgram();
+		IrInliner.run(cold, compiler.ir.pipeline.TargetProfile.hashLink);
+		IrVerifier.verify(cold);
+		checkBudget(cold, "cold");
+		var session = new InlinerSession(), first = budgetProgram(), warm = budgetProgram(1);
+		session.run(first);
+		checkBudget(first, "session");
+		var changed = session.run(warm);
+		checkBudget(warm, "warm");
+		expect(changed.indexOf("huge") >= 0 && changed.indexOf("small") < 0, "an edit of one caller redoes no other");
+	}
+
+	/** A function of `rows` instructions. */
+	static function sum(name:String, rows:Int, hint = false):IrFunction {
+		var b = new IrBuilder(), value = b.argument("value", I32), total = value;
+		for (_ in 0...rows)
+			total = b.add(total, value);
+		b.returnValue(total);
+		return b.finish(name, I32, Ordinary, null, hint);
+	}
+
+	/** A function of `own` instructions of its own that calls `callees` in turn. */
+	static function caller(name:String, own:Int, callees:Array<String>):IrFunction {
+		var b = new IrBuilder(), value = b.argument("value", I32), total = value;
+		for (_ in 0...own)
+			total = b.add(total, value);
+		for (callee in callees)
+			total = b.call(callee, callee == "forward" ? [total, value] : [total], I32);
+		b.returnValue(total);
+		return b.finish(name, I32, Ordinary);
+	}
+
+	/** The program of `callerBudget`, whose huge function has `edit` instructions more. */
+	static function budgetProgram(edit = 0):IrProgram {
+		var many = [for (_ in 0...20) "medium"], made = new IrProgram("entry");
+		made.functions.push(sum("tiny", 1));
+		made.functions.push(sum("medium", 20));
+		var forward = new IrBuilder(), first = forward.argument("a", I32), second = forward.argument("b", I32);
+		forward.returnValue(forward.call("medium", [forward.add(first, second)], I32));
+		made.functions.push(forward.finish("forward", I32, Ordinary));
+		made.functions.push(sum("hinted", 40, true));
+		made.functions.push(caller("huge", 3100 + edit, [for (_ in 0...60) "tiny"].concat([
+			"medium",
+			"hinted",
+			"forward"
+		])));
+		made.functions.push(caller("small", 4, many));
+		made.functions.push(caller("larger", 400, many));
+		made.functions.push(caller("hints", 4, [for (_ in 0...5) "hinted"]));
+		made.functions.push(caller("entry", 0, ["huge", "small", "larger", "hints"]));
+		return made;
+	}
+
+	/** Checks which calls the inliner left in `callerBudget`'s program. */
+	static function checkBudget(built:IrProgram, how:String):Void {
+		var left = (name:String,
+			callee:String) -> callsIn(programFunction(built, name)).filter(call -> call == callee).length;
+		expect(left("huge", "tiny") == 0, 'a caller of any size takes every callee no larger than its call ($how)');
+		expect(left("huge", "medium") == 1 && left("huge", "hinted") == 1,
+			'a caller over the limit takes nothing that grows it ($how)');
+		expect(left("huge", "forward") == 1, 'a callee that calls is not smaller than its call ($how)');
+		expect(left("small", "medium") == 16,
+			'a small caller has the least room ($how): ${left("small", "medium")}');
+		expect(left("larger", "medium") == 10,
+			'a larger caller has room for half its size ($how): ${left("larger", "medium")}');
+		expect(left("hints", "hinted") == 0, 'a callee declared inline is not held to the room ($how)');
 	}
 
 	/** A function the test's source declares at its top, by the name it has in the program (`Frontend.functionName`). */

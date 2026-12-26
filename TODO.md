@@ -151,8 +151,8 @@ Known costs and leftovers:
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /
   `OSpanGet` (especially on ARM64).
-- **Code size.** Shorter anonymous-structure names and a size-aware inlining
-  budget.
+- **Code size.** UI builders (`build`/`plan` methods) are large by their own
+  source, not by inlining: splitting or outlining them is what remains.
 
 ### Known differences from Haxe still open
 

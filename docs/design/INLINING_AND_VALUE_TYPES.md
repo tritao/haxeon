@@ -134,6 +134,25 @@ So a caller that inlined a callee would keep the old body after the callee is ed
   (`syntax/Parser.hx:212, 538-596, 778`); `AstFunction` and `TypedFunction` need an optional flag, and
   the function's canonical signature (`CanonicalDigest`) must include it, so that a change of it moves its `Signature` fact.
 
+### The caller's budget
+
+The callee's budget bounds one splice; the caller's (`IrInlineBudget`) bounds their sum, so that inlining does not multiply the
+size and locals of a function that calls many helpers:
+
+- A callee no larger than the call it replaces (a getter, a setter, a constant, one operation on its arguments) is always
+  inlined, also into a caller past every limit: left a call, it would make the caller larger. One that allocates or casts is
+  one IR row but many instructions, so it does not count as such; nor does one that calls beside other rows (a
+  default-arguments entry), which would put a longer call in every caller.
+- Every other callee needs room: growth of up to half the caller's own instructions, and of 96 in any caller.
+- A callee declared `inline`, a closure made in the caller, and one given a fresh object that stays local are not held to that
+  room, as they remove more than a call. They and the rest stop at 48 calls, or once the caller has 3,000 instructions.
+- A struct's boxing helper (`$value-interface-wrap:`) is never inlined: an interface's cast calls one for each struct that
+  implements it, and each copy would take the struct apart field by field.
+
+The budget reads the caller's body and the callees' forms alone, in row order, so a warm build decides what a cold one does, and
+the inliner's memos need no fact for it. A function that is large by its own source, such as a panel's `build`, stays
+large: with `--no-inline` it has the same size.
+
 ### Mechanics
 
 Clone the callee blocks with fresh value ids (max id + 1 in the caller) and fresh block ids; substitute arguments for

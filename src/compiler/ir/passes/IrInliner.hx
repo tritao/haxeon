@@ -751,6 +751,97 @@ private class IrInlinerScratch {
 }
 
 /**
+ * How much one caller may grow by inlining (docs/design/INLINING_AND_VALUE_TYPES.md, "The caller's budget"). A callee no larger than
+ * the call it replaces is always admitted, however large the caller is: leaving it a call would make the caller larger. Others share
+ * the room, which follows the caller's own size, so a small cold function does not become many times itself and a large one
+ * (a panel's builder) does not grow at all. It reads the caller and the callees alone, so every build decides the same.
+ */
+private class IrInlineBudget {
+	/** The most calls of a caller that may be inlined, not counting those that do not grow it. */
+	static inline var MaxInlines = 48;
+
+	/** A caller this large takes no callee that grows it. */
+	static inline var MaxInstructions = 3000;
+
+	/** The growth every caller may have; a larger caller may have one instruction for every `GrowthDivisor` of its own. */
+	static inline var MinGrowth = 96;
+
+	static inline var GrowthDivisor = 2;
+
+	final room:Int;
+	var instructions:Int;
+	var growth = 0;
+	var inlines = 0;
+
+	public function new(caller:IrBody) {
+		instructions = caller.instructionCount();
+		var own = Std.int(instructions / GrowthDivisor);
+		room = own > MinGrowth ? own : MinGrowth;
+	}
+
+	/** Whether nothing that grows the caller is admitted any more. */
+	public inline function spent():Bool
+		return inlines >= MaxInlines || instructions >= MaxInstructions;
+
+	/**
+	 * Whether the call at `row` of `body` may take `callee`, a form that may be spliced there. `closure`: the call was one of a
+	 * closure made in this body. Inlining it, a callee declared `inline`, or one given a fresh object that stays local
+	 * removes more than a call (an allocation, which scalar replacement then takes apart), so only the absolute limits hold for it.
+	 */
+	public function admits(body:IrBody, row:Int, callee:IrBody, closure:Bool):Bool {
+		var size = callee.instructionCount();
+		if (replacesCall(body, row, callee, size))
+			return true;
+		if (spent())
+			return false;
+		if (growth + size <= room || closure || callee.inlineHint)
+			return true;
+		for (index in 0...body.operandCount(row))
+			{
+			var fresh = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index), IrEscapeSroa.MAX_ARRAY_LEN);
+			if (fresh.exists() && IrArgEscapeSummary.staysLocalBut(body, fresh, row))
+				return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Whether `callee` is no larger than the call at `row`: a field's getter or setter, a constant, one operation on the arguments.
+	 * An allocation or a checked cast is one row that a backend writes as many instructions, so a callee with one is not. Nor is one
+	 * that makes a call of its own beside other rows, such as a default-arguments entry: a longer call would replace the shorter,
+	 * and every caller would change with the arguments the entry fills in.
+	 */
+	static function replacesCall(body:IrBody, row:Int, callee:IrBody, size:Int):Bool {
+		var operands = body.operandCount(row);
+		if (size > (operands > 1 ? operands : 1) || callee.blockCount() != 1)
+			return false;
+		var made = callee.firstRow(0);
+		while (made >= 0) {
+			switch callee.opcode(made) {
+				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
+					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn:
+					return false;
+				case IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure if (size > 1):
+					return false;
+				default:
+			}
+			made = callee.nextRow(made);
+		}
+		return true;
+	}
+
+	/** Counts `callee` as inlined, before its rows are the caller's. */
+	public function take(body:IrBody, row:Int, callee:IrBody):Void {
+		var size = callee.instructionCount();
+		if (replacesCall(body, row, callee, size))
+			return;
+		inlines++;
+		instructions += size;
+		growth += size;
+	}
+}
+
+/**
  * Inlines small callees into their callers. See docs/design/INLINING_AND_VALUE_TYPES.md.
  *
  * The pass never mutates a function it was given: cached IR is shared between compiles and transaction snapshots, so a
@@ -781,8 +872,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 
 	static inline var MaxBlocks = 12;
 	static inline var HintMaxBlocks = 48;
-	static inline var MaxInlinesPerFunction = 48;
-	static inline var MaxFunctionInstructions = 3000;
 	static inline var MaxChainDepth = 24;
 
 	/** The stage's name in the session's facts (its space), and its step of the call graph's components. */
@@ -2617,42 +2706,41 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
 		// Only the body's own rows are call sites: rows spliced in are a callee's final form, its calls already decided by the callee.
-		var ownRows = body.rowLimit(), index = 0, inlines = 0, instructions = body.instructionCount();
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
-			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
-				var row = body.firstRow(index);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.CallClosure) {
-						var def = closureTarget(body, row);
-						if (def >= 0) {
-							row = devirtualizeClosureCall(body, index, row, def);
-							callee = calleeOf(body, row);
-							if (callee != null) {
-								call = row;
-								break;
-							}
-							row = body.nextRow(row);
-							continue;
-						}
+			var row = from >= 0 ? from : body.firstRow(index);
+			from = -1;
+			while (row >= 0) {
+				var made = false;
+				if (body.opcode(row) == IrOpcode.CallClosure) {
+					var def = closureTarget(body, row);
+					if (def >= 0) {
+						row = devirtualizeClosureCall(body, index, row, def);
+						made = true;
 					}
-					callee = row < ownRows ? calleeOf(body, row) : null;
-					if (callee != null) {
-						call = row;
-						break;
-					}
-					row = body.nextRow(row);
 				}
+				callee = made || row < ownRows ? calleeOf(body, row) : null;
+				if (callee != null && budget.admits(body, row, callee, made)) {
+					call = row;
+					break;
+				}
+				callee = null;
+				row = body.nextRow(row);
 			}
 			if (callee == null) {
 				index++;
 				continue;
 			}
-			inlines++;
-			instructions += callee.instructionCount();
+			budget.take(body, call, callee);
 			if (isStraightLine(callee)) {
+				var before = body.previousRow(call);
 				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
 				passScratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
+				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+				if (budget.spent())
+					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
 				continue;
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -3117,41 +3205,40 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, inlines = 0, instructions = body.instructionCount();
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
-			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
-				var row = body.firstRow(index);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.CallClosure) {
-						var def = closureTarget(body, row);
-						if (def >= 0) {
-							row = devirtualizeClosureCall(body, index, row, def);
-							callee = calleeOfWave(callerId, body, row, resolved);
-							if (callee != null) {
-								call = row;
-								break;
-							}
-							row = body.nextRow(row);
-							continue;
-						}
+			var row = from >= 0 ? from : body.firstRow(index);
+			from = -1;
+			while (row >= 0) {
+				var made = false;
+				if (body.opcode(row) == IrOpcode.CallClosure) {
+					var def = closureTarget(body, row);
+					if (def >= 0) {
+						row = devirtualizeClosureCall(body, index, row, def);
+						made = true;
 					}
-					callee = row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
-					if (callee != null) {
-						call = row;
-						break;
-					}
-					row = body.nextRow(row);
 				}
+				callee = made || row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
+				if (callee != null && budget.admits(body, row, callee, made)) {
+					call = row;
+					break;
+				}
+				callee = null;
+				row = body.nextRow(row);
 			}
 			if (callee == null) {
 				index++;
 				continue;
 			}
-			inlines++;
-			instructions += callee.instructionCount();
+			budget.take(body, call, callee);
 			if (isStraightLine(callee)) {
+				var before = body.previousRow(call);
 				scratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
+				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+				if (budget.spent())
+					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -3453,32 +3540,27 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (block in 0...body.blockCount())
 			if (body.blockId(block) >= nextBlock)
 				nextBlock = body.blockId(block) + 1;
-		var ownRows = body.rowLimit(), index = 0, inlines = 0, instructions = body.instructionCount();
+		var ownRows = body.rowLimit(), index = 0, from = -1, budget = new IrInlineBudget(body);
 		while (index < body.blockCount()) {
 			var call = -1, callee:Null<IrBody> = null;
-			if (inlines < MaxInlinesPerFunction && instructions < MaxFunctionInstructions) {
-				var row = body.firstRow(index);
-				while (row >= 0) {
-					if (body.opcode(row) == IrOpcode.CallClosure) {
-						var def = closureTarget(body, row);
-						if (def >= 0) {
-							row = devirtualizeClosureCall(body, index, row, def);
-							callee = calleeOfMemoWave(callerId, body, row, resolved, worker);
-							if (callee != null) {
-								call = row;
-								break;
-							}
-							row = body.nextRow(row);
-							continue;
-						}
+			var row = from >= 0 ? from : body.firstRow(index);
+			from = -1;
+			while (row >= 0) {
+				var made = false;
+				if (body.opcode(row) == IrOpcode.CallClosure) {
+					var def = closureTarget(body, row);
+					if (def >= 0) {
+						row = devirtualizeClosureCall(body, index, row, def);
+						made = true;
 					}
-					callee = row < ownRows ? calleeOfMemoWave(callerId, body, row, resolved, worker) : null;
-					if (callee != null) {
-						call = row;
-						break;
-					}
-					row = body.nextRow(row);
 				}
+				callee = made || row < ownRows ? calleeOfMemoWave(callerId, body, row, resolved, worker) : null;
+				if (callee != null && budget.admits(body, row, callee, made)) {
+					call = row;
+					break;
+				}
+				callee = null;
+				row = body.nextRow(row);
 			}
 			if (worker.deferred)
 				return body;
@@ -3486,11 +3568,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				index++;
 				continue;
 			}
-			inlines++;
-			instructions += callee.instructionCount();
+			budget.take(body, call, callee);
 			if (isStraightLine(callee)) {
+				var before = body.previousRow(call);
 				scratch.callExpansion.splice(body, index, call, callee,
 					needsReceiverCheckWith(body, call, workerTable));
+				// Rescan the block while the budget lasts: a call it passed over may have a fresh argument now. Once it is spent only
+				// calls after this one can still be admitted, and a rescan per call would be quadratic in a large block.
+				if (budget.spent())
+					from = before >= 0 ? body.nextRow(before) : body.firstRow(index);
 				continue;
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
@@ -3926,7 +4012,7 @@ class IrCallEdges {
 
 	/**
 	 * Whether the function looks small enough to inline by its name and its source alone (`IrInliner.looksInlinable`), and may be
-	 * spliced at all, as no dispatch or adapter entry is (`IrInliner.isCandidate`); neither counts the program's entry point.
+	 * spliced at all, as no dispatch or adapter entry is, nor a struct's shared boxing helper (`IrInliner.isCandidate`); neither counts the program's entry point.
 	 */
 	public var inlinable(default, null) = false;
 
@@ -3942,7 +4028,8 @@ class IrCallEdges {
 		edges.size = body.instructionCount();
 		edges.inlinable = !StringTools.startsWith(name, "__")
 			&& edges.size <= (body.inlineHint ? IrInliner.HintBudget : IrInliner.SmallBudget) * 2;
-		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind);
+		edges.candidate = edges.inlinable && !IrTypedDispatch.isDispatchOrEntry(body.kind)
+			&& !compiler.ir.passes.values.IrValueInterfaceBoxes.isWrap(name);
 		var sites:Null<Array<Int>> = null,
 			receivers:Null<Array<IrType>> = null,
 			methods:Null<Array<String>> = null;
