@@ -1714,7 +1714,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						boundaryCall(IrOpcode.Call, out, body.aux(row), boundaryArguments(operandsFrom(body, row, 0)));
 					case IrOpcode.MethodCall if (alias.exists(operand(0))):
 						var actual = boundaryArguments(operandsFrom(body, row, 1));
-						emit(IrOpcode.MethodCall, out, body.aux(row), [aliasValue(operand(0))].concat(actual));
+						boundaryCall(IrOpcode.MethodCall, out, body.aux(row), [aliasValue(operand(0))].concat(actual));
 					case IrOpcode.CallClosure if (bindings.exists(operand(0))
 						&& !bindingOf(operand(0)).receiver.exists()
 						&& callee(bindingOf(operand(0)).name) != null && !hasAlias(operandsFrom(body, row, 1), alias)):

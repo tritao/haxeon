@@ -188,6 +188,7 @@ class TestCatalog {
 		"AliasMapOwnerMain",
 		"NullableEnumNullTestMain",
 		"NullableStructAndValueArrayMain",
+		"NullableStructChainedOpsMain",
 		"ObservableEnumWriteMain",
 		"SpecializationMembersMain",
 		"FieldAliasFlowMain",
