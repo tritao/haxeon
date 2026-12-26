@@ -597,4 +597,7 @@ private class IrStoredBody implements compiler.ir.IrFunction.IrBodySource {
 
 	/** Nothing to note: every read gives the one decoded body, which carries its number. */
 	public function numberedIn(epoch:Int, number:Int):Void {}
+
+	public function matchesHeader(other:compiler.ir.IrBody):Bool
+		return true;
 }

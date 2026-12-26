@@ -140,6 +140,9 @@ class IrStageMemos {
 	/** The forms the stages kept in their own kinds in this build (`kept`), which `pack` holds packed once it ends. */
 	final madeToPack:Array<IrFunction> = [];
 
+	/** Versions already queued in `madeToPack` this build so each function is packed at most once. */
+	final packQueued = new haxe.ds.IntMap<Bool>();
+
 	/** The functions held packed that the build's thread holds decoded for a stage (`unpack`), which `pack` lets go again. */
 	final unpacked:Array<IrFunction> = [];
 
@@ -156,17 +159,23 @@ class IrStageMemos {
 
 	/**
 	 * Notes that `stage` kept `kept` for the function it was given, `input`: a form a stage made of a function is packed at the
-	 * end. Not one of a kind the stages share: those are the functions they generate, which the frontend's call and type scans
-	 * read whole when the program's functions change.
+	 * end.
 	 */
 	public inline function kept(stage:IrStageQueries, input:IrFunction, kept:IrFunction):Void
-		if (!stage.shared && kept != input)
-			madeToPack.push(kept);
+		if (kept != input)
+			packFunction(kept);
 
 	/** Notes that a stage without an `IrStageQueries` (such as the inliner) kept `kept` in place of `input`, to pack at build end. */
 	public inline function keptFunction(input:IrFunction, kept:IrFunction):Void
 		if (kept != input)
-			madeToPack.push(kept);
+			packFunction(kept);
+
+	/** Queues `fn` for between-build body packing when it currently holds a decoded body and is not already queued. */
+	public inline function packFunction(fn:IrFunction):Void
+		if (fn.bodyDecoded() && !packQueued.exists(fn.version)) {
+			packQueued.set(fn.version, true);
+			madeToPack.push(fn);
+		}
 
 	/** Takes out of `made` the forms the build ended with (`ended`): only those made as late as the earliest of `made` can be. */
 	function leaveEnded(made:Array<IrFunction>):Void {
@@ -226,6 +235,8 @@ class IrStageMemos {
 		for (fn in unpacked)
 			fn.holdPacked(null);
 		unpacked.truncate(0);
+		packQueued.clear();
+		inlineQueries.pack();
 	}
 
 	/**
@@ -408,6 +419,8 @@ class IrStageMemos {
 						var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
 						if (kept != fn)
 							functions[index] = kept;
+						else
+							packFunction(kept);
 						prev[index] = kept;
 					}
 				var start = nextRun();
@@ -425,6 +438,8 @@ class IrStageMemos {
 			var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
 			if (kept != fn)
 				functions[index] = kept;
+			else
+				packFunction(kept);
 		}
 		prevStartFunctions = checks ? null : functions.copy();
 	}
@@ -492,8 +507,12 @@ class IrStageMemos {
 		visits.add(name + ":settle", functions.length, functions.length - from);
 		for (index in from...functions.length) {
 			var fn = functions[index];
-			if (fn.version > since)
-				functions[index] = settled.settle(database, name, fn, builder);
+			if (fn.version > since) {
+				var kept = settled.settle(database, name, fn, builder);
+				if (kept == fn)
+					packFunction(kept);
+				functions[index] = kept;
+			}
 		}
 	}
 
@@ -734,6 +753,7 @@ class IrStageMemos {
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
 		madeToPack.truncate(0);
+		packQueued.clear();
 		unpacked.truncate(0);
 		endedWith = [];
 		for (cache in warmCaches)

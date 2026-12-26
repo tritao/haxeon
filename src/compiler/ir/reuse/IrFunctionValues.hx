@@ -66,6 +66,18 @@ class IrFunctionValues<V> extends QueryKindBase {
 	/** Whether an entry was taken since the last sweep: a kind that took none holds no more values than the sweep left. */
 	var grown = false;
 
+	/**
+	 * When true, `sweep` retains the most recent entry (`heads[key]`) for each key and only frees older superseded versions:
+	 * for per-unit caches (such as `UnitIrFacts`) that an incremental edit only queries for changed modules.
+	 */
+	var keepLatestOnSweep = false;
+
+	/** Marks this kind to keep each key's latest version across sweeps while still reclaiming superseded versions. */
+	public function keepingLatest():IrFunctionValues<V> {
+		keepLatestOnSweep = true;
+		return this;
+	}
+
 	/** How values are written to a store, and the table their functions are numbered in; null for a kind not persisted. */
 	var codec:Null<compiler.query.QueryStore.QueryValueCodec<V>> = null;
 
@@ -347,6 +359,10 @@ class IrFunctionValues<V> extends QueryKindBase {
 		var dropped = 0;
 		for (key in 0...heads.length) {
 			var link = heads[key], previous = -1;
+			if (keepLatestOnSweep && link != 0) {
+				previous = link - 1;
+				link = next[previous];
+			}
 			while (link != 0) {
 				var entry = link - 1;
 				link = next[entry];

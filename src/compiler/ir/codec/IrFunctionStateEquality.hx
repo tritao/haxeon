@@ -16,7 +16,8 @@ import compiler.ir.IrVerifier;
  */
 class IrFunctionStateEquality {
 	public static function same(left:IrFunction, right:IrFunction):Bool
-		return left == right || compareBodies(left.encodedBody(), right.encodedBody());
+		return left == right
+			|| (left.matchesDecodedHeader(right) && compareBodies(left.encodedBody(), right.encodedBody()));
 
 	/** `same` on two bodies. */
 	public static inline function sameBodies(left:IrBody, right:IrBody):Bool

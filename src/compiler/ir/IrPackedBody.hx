@@ -119,6 +119,17 @@ class IrPackedBody implements IrBodySource {
 		storeNumber = number;
 	}
 
+	/** Conservative header check against a decoded body, rejecting structural mismatches without decompressing `columns`. */
+	public function matchesHeader(other:IrBody):Bool
+		return name == other.name
+			&& inlineHint == other.inlineHint
+			&& retention == other.retention
+			&& nonNullMask == other.nonNullMask
+			&& result == other.result
+			&& numBlocks == other.blockCount()
+			&& argumentIdsLength == other.argumentCount()
+			&& bindingIdentities.length == other.bindingCount();
+
 	public inline function mayContain(opcode:IrOpcode):Bool
 		return (switch opcode.setWord() {
 			case 0: opcodeSet0;

@@ -315,17 +315,28 @@ class HlModuleAssembler {
 	 */
 	public function wroteSections(unchanged:Bool, cache:compiler.backend.hl.HlSectionWriter.HlSectionCache,
 			written:Array<compiler.backend.hl.HlSectionWriter.HlWrittenSection>):Void {
-		if (livePatching)
+		if (livePatching) {
 			published.sections = cache;
+			var scratch:Null<portable.Lz4Scratch> = null;
+			for (entry in published.entries)
+				if (entry.fn.bodyDecoded()) {
+					if (scratch == null)
+						scratch = new portable.Lz4Scratch();
+					entry.fn.pack(scratch, true);
+				}
+		}
 		if (!unchanged || !livePatching)
 			sectionDigests = [for (section in written) section.path => section.digest];
 		// A session keeps every function it lowered for the builds that follow, which read only those of a changed section again.
-		// A live build's are left as they are: its patches read the published functions' code (`referencesAny`).
 		var tables = loweredTables;
 		if (queries != null && !livePatching && tables != null) {
-			var scratch = new portable.Lz4Scratch();
+			var scratch:Null<portable.Lz4Scratch> = null;
 			for (lowered in tables.lowered)
-				lowered.fn.pack(scratch);
+				if (lowered.fn.bodyDecoded()) {
+					if (scratch == null)
+						scratch = new portable.Lz4Scratch();
+					lowered.fn.pack(scratch);
+				}
 		}
 	}
 
@@ -712,17 +723,9 @@ class HlModuleAssembler {
 	}
 
 	static function referencesAny(fn:HlFunction, slots:Map<Int, Bool>):Bool {
-		var body = fn.body;
-		for (index in 0...body.length)
-			switch body.opcode(index) {
-				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
-					if (slots.exists(body.argB(index)))
-						return true;
-				case HlOp.StructGet | HlOp.StructSet:
-					if (slots.exists(body.poolAt(index, 0)))
-						return true;
-				default:
-			}
+		for (slot in fn.referencedSlots())
+			if (slots.exists(slot))
+				return true;
 		return false;
 	}
 

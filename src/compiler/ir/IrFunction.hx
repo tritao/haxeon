@@ -271,6 +271,9 @@ interface IrBodySource {
 
 	/** Notes the number the store table of `epoch` gave the body, for a source whose decodes are each a new body to carry it. */
 	function numberedIn(epoch:Int, number:Int):Void;
+
+	/** Conservative header pre-check against a decoded `other` body, rejecting mismatches without decompressing. */
+	function matchesHeader(other:IrBody):Bool;
 }
 
 /**
@@ -326,6 +329,23 @@ class IrFunction {
 	public inline function bodyFrozen():Bool {
 		var known = knownBody;
 		return known == null || known.frozen;
+	}
+
+	/**
+	 * Conservative header pre-check against `other` before `IrFunctionStateEquality.same` decodes a packed body:
+	 * returns false only when the two bodies cannot compare equal.
+	 */
+	public function matchesDecodedHeader(other:IrFunction):Bool {
+		var leftKnown = knownBody, rightKnown = other.knownBody;
+		if (leftKnown == null && rightKnown != null) {
+			var src = storedBody;
+			return src == null || src.matchesHeader(rightKnown);
+		}
+		if (rightKnown == null && leftKnown != null) {
+			var src = other.storedBody;
+			return src == null || src.matchesHeader(leftKnown);
+		}
+		return true;
 	}
 
 	/**

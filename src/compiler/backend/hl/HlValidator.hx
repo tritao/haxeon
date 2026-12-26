@@ -187,9 +187,10 @@ class HlValidator {
 		if (cache != null && kept.validated)
 			return;
 		var fn = relocations == null || remap == null ? kept : relocations.materialize(position, remap);
-		if (fn.debugLocations.length != 0 && fn.debugLocations.length != fn.body.length)
+		var locs = fn.debugLocations;
+		if (locs.length != 0 && locs.length != fn.body.length)
 			throw new InternalError('Debug location count does not match opcodes in function ${fn.functionIndex}');
-		for (location in fn.debugLocations)
+		for (location in locs)
 			if (location.anchor < 0 || location.line < 0)
 				throw new InternalError('Invalid debug location in function ${fn.functionIndex}');
 		for (registerType in fn.registers)

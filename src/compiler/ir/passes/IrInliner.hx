@@ -54,6 +54,9 @@ class IrInlinedForm {
 
 	var known:Null<IrBody>;
 
+	/** The packed form of `known` between builds (`holdPacked`), decoded on demand in `body()`. */
+	var packed:Null<compiler.ir.IrPackedBody> = null;
+
 	/**
 	 * The function the form was made from, when inlining left its body as it was: the form's body is that function's, read from
 	 * it each time, so the session holds it once and as the function does (packed between builds).
@@ -98,12 +101,46 @@ class IrInlinedForm {
 		var from = source;
 		if (from != null)
 			return from.body;
+		var held = known;
+		if (held != null)
+			return held;
+		var packedForm = packed;
+		if (packedForm != null)
+			return packedForm.body();
 		var decode = stored;
 		if (decode != null) {
 			known = decode();
 			stored = null;
+			return known;
 		}
-		return known;
+		return null;
+	}
+
+	/** Whether this form holds its own decoded `IrBody` that can be packed between builds. */
+	public inline function hasUnpackedBody():Bool
+		return source == null && known != null && packed == null;
+
+	/** Whether this form's body is frozen, without decoding a packed or stored body. */
+	public function bodyFrozen():Bool {
+		var from = source;
+		if (from != null)
+			return from.bodyFrozen();
+		var held = known;
+		return held == null || held.frozen;
+	}
+
+	/** Builds the LZ4-packed form of `known` (read-only, safe on worker threads). */
+	public function packedForm(scratch:portable.Lz4Scratch):Null<compiler.ir.IrPackedBody> {
+		var held = known;
+		return held == null || packed != null ? null : compiler.ir.IrPackedBody.of(held, scratch);
+	}
+
+	/** Releases `known` in favor of `form` between builds. */
+	public function holdPacked(form:Null<compiler.ir.IrPackedBody>):Void {
+		if (form != null && packed == null)
+			packed = form;
+		if (packed != null)
+			known = null;
 	}
 
 	/**
@@ -449,7 +486,27 @@ class IrInlineQueries {
 			extend();
 		inputs[slot] = input;
 		asIs[slot] = unchanged;
-		return walked ? forms.endChanged(database, slot, form) : forms.end(database, slot, form);
+		var kept = walked ? forms.endChanged(database, slot, form) : forms.end(database, slot, form);
+		if (kept.hasUnpackedBody())
+			formsToPack.push(kept);
+		return kept;
+	}
+
+	/** Compresses newly kept `IrInlinedForm` bodies between builds so they do not stay unpacked in memory. */
+	public function pack():Void {
+		var count = formsToPack.length;
+		if (count == 0)
+			return;
+		var packed:Array<Null<compiler.ir.IrPackedBody>> = [];
+		packed.resize(count);
+		compiler.core.Parallel.forEachWith(count,
+			count < compiler.ir.pipeline.IrFunctionStages.PARALLEL_MIN_FUNCTIONS ? 1
+			: compiler.ir.pipeline.IrFunctionStages.irThreads(),
+			() -> new portable.Lz4Scratch(),
+			(index, scratch) -> packed[index] = formsToPack[index].packedForm(scratch));
+		for (index in 0...count)
+			formsToPack[index].holdPacked(packed[index]);
+		formsToPack.truncate(0);
 	}
 
 	/** Gives the slot columns the capacity of the kind. */
@@ -506,12 +563,14 @@ class IrInlineQueries {
 			var fn = cleaned[slot];
 			if (fn != null && thawed(fn))
 				return 'cleaned ${fn.name}';
-			var form = fn == null || forms.verifiedIn(slot) == 0 ? null : forms.value(slot).body();
-			if (form != null && !form.frozen)
-				return 'inlined form ${form.name}';
+			if (fn != null && forms.verifiedIn(slot) != 0 && !forms.value(slot).bodyFrozen())
+				return 'inlined form ${fn.name}';
 		}
 		return null;
 	}
+
+	/** Forms with own unpacked bodies kept in `forms` during this build, packed between builds (`pack`). */
+	final formsToPack:Array<IrInlinedForm> = [];
 
 	/** Reusable per-run scratch arrays for `IrInliner` (object-holding arrays are truncated at run end). */
 	public final scratch = new IrInlinerScratch();
@@ -543,6 +602,7 @@ class IrInlineQueries {
 		inputs = [];
 		asIs = [];
 		cleaned = [];
+		formsToPack.truncate(0);
 		objectFacts.clear();
 		scratch.release();
 		scratch.releaseFast();

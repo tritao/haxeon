@@ -49,7 +49,87 @@ class IrPackedBodyMain {
 				StringTools.replace(posSource, "public final y:Int;", "public final y:Int; public final z:Int = 0;"));
 		}
 		numberedOnce();
+		hlFunctionPacking();
+		inlinedFormPacking();
 		Sys.println("IrPackedBodyMain: ok");
+	}
+
+	/**
+	 * Packing a HashLink function with `keepReferencedSlots = true` (live patching) releases its decoded body and RLE-packs
+	 * its debug locations while preserving `referencedSlots()`, `debugLocations`, `anchors()`, and `digestDebugLocations()`.
+	 */
+	static function hlFunctionPacking():Void {
+		var locA = compiler.backend.hl.HlFunction.HlDebugLocation.inFile("A.hx", 10, 1, 10, 12, 0, 11, 0),
+			locB = compiler.backend.hl.HlFunction.HlDebugLocation.inFile("A.hx", 20, 1, 20, 12, 12, 23, 0),
+			locC = compiler.backend.hl.HlFunction.HlDebugLocation.inFile("B.hx", 5, 1, 5, 10, 0, 9, 0);
+		var ops:Array<compiler.backend.hl.HlFunction.HlInstruction> = [
+			Call0(0, 11),
+			Call1(0, 22, 0),
+			Call2(0, 11, 0, 1),
+			CallN(0, 33, [0, 1]),
+			StaticClosure(0, 44),
+			InstanceClosure(0, 55, 0),
+			StructGet(0, 0, 66, 0, 0, 0),
+			StructSet(0, 0, 77, 0, 0, 0),
+			Return(0)
+		];
+		var locs = [locA, locA, locA, locA, locB, locB, locB, locC, locC];
+		var fn = new compiler.backend.hl.HlFunction(0, 1, [0, 1], ops, locs);
+		var digestBefore = new portable.WideDigest(), anchorsBefore:Map<Int, Int> = [];
+		fn.digestDebugLocations(digestBefore, anchorsBefore, true);
+		digestBefore.finish();
+		var scratch = new portable.Lz4Scratch();
+		fn.pack(scratch, true);
+		if (fn.bodyDecoded())
+			throw "HlFunction.pack did not release its body and RLE-packable debug locations";
+		if (!fn.hasDebugLocations() || fn.debugLocationCount() != locs.length)
+			throw "HlFunction debug location count changed after pack";
+		var slots = fn.referencedSlots(), expectedSlots = [11, 22, 33, 44, 55, 66, 77];
+		if (slots.length != expectedSlots.length)
+			throw 'expected ${expectedSlots.length} referenced slots, got ${slots.length}';
+		for (i in 0...expectedSlots.length)
+			if (slots[i] != expectedSlots[i])
+				throw 'referenced slot $i: expected ${expectedSlots[i]}, got ${slots[i]}';
+		var digestAfter = new portable.WideDigest(), anchorsAfter:Map<Int, Int> = [];
+		fn.digestDebugLocations(digestAfter, anchorsAfter, true);
+		digestAfter.finish();
+		if (digestBefore.first != digestAfter.first || digestBefore.second != digestAfter.second
+			|| digestBefore.third != digestAfter.third || digestBefore.fourth != digestAfter.fourth)
+			throw "HlFunction.digestDebugLocations differs after RLE packing";
+		var decodedLocs = fn.debugLocations;
+		if (decodedLocs.length != locs.length)
+			throw "decoded HlFunction debug locations length mismatch";
+		for (i in 0...locs.length)
+			if (decodedLocs[i] != locs[i])
+				throw 'decoded debug location $i mismatch';
+	}
+
+	/**
+	 * Release-mode `IrInlinedForm` bodies with their own modified IR are packed between builds by `IrStageMemos.pack()`,
+	 * and a subsequent warm edit still produces a module byte-identical to a fresh build.
+	 */
+	static function inlinedFormPacking():Void {
+		var files = initialSources(), session = newCompiler(files, false);
+		session.developmentMetadata = false;
+		session.compile("Main");
+		session.sessionScope.stageMemos.pack();
+		var inliner = session.sessionScope.stageMemos.inliner();
+		@:privateAccess {
+			if (inliner.formsToPack.length != 0)
+				throw "IrInlineQueries.pack left forms queued";
+			for (slot in 0...inliner.cleaned.length)
+				if (inliner.forms.verifiedIn(slot) != 0 && inliner.forms.value(slot).hasUnpackedBody())
+					throw 'IrInlinedForm at slot $slot stayed unpacked after IrStageMemos.pack()';
+		}
+		var edited = StringTools.replace(sumSource, "p.x + p.y", "p.x + p.y + 7");
+		files.set("Sum.hx", edited);
+		session.update("Sum.hx", edited);
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var freshSession = newCompiler(files, false);
+		freshSession.developmentMetadata = false;
+		var fresh = freshSession.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (warm.compare(fresh) != 0)
+			throw "warm release build after IrInlinedForm packing differs from fresh build";
 	}
 
 	/**

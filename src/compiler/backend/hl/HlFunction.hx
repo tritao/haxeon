@@ -18,6 +18,12 @@ abstract HlDebugLocation(Int) {
 	inline function new(id:Int)
 		this = id;
 
+	public inline function toInt():Int
+		return this;
+
+	public static inline function fromInt(id:Int):HlDebugLocation
+		return new HlDebugLocation(id);
+
 	inline function position():IrPosition
 		return IrPosition.ofInt(this);
 
@@ -99,10 +105,23 @@ class HlFunction {
 
 	var packedSize = 0;
 
+	@:processWide("shared empty list for functions with no debug locations")
+	static final EMPTY_LOCATIONS:haxe.ds.ReadOnlyArray<HlDebugLocation> = [];
+
+	@:processWide("shared empty list for functions with no debug assignments")
+	static final EMPTY_ASSIGNMENTS:haxe.ds.ReadOnlyArray<HlDebugAssignment> = [];
+
+	@:processWide("shared empty list for functions referencing no other function slots")
+	static final EMPTY_SLOTS:haxe.ds.ReadOnlyArray<Int> = [];
+
 	/** Decoded symbolic instructions (for tests and diagnostics; compiler passes read `body` directly). */
 	public var opcodes(get, never):Array<HlInstruction>;
 
-	public final debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>;
+	public var debugLocations(get, never):haxe.ds.ReadOnlyArray<HlDebugLocation>;
+	var knownDebugLocations:Null<haxe.ds.ReadOnlyArray<HlDebugLocation>>;
+	var packedDebugLocations:Null<Bytes> = null;
+	var packedDebugLocationCount = 0;
+
 	public final debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>;
 
 	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Null<Array<HlInstruction>>,
@@ -112,8 +131,10 @@ class HlFunction {
 		this.functionIndex = functionIndex;
 		this.registers = registers;
 		this.columns = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
-		this.debugLocations = if (debugLocations == null || debugLocations.length == 0)[] else debugLocations;
-		this.debugAssignments = if (debugAssignments == null || debugAssignments.length == 0)[] else debugAssignments;
+		this.knownDebugLocations = if (debugLocations == null
+			|| debugLocations.length == 0) EMPTY_LOCATIONS else debugLocations;
+		this.debugAssignments = if (debugAssignments == null
+			|| debugAssignments.length == 0) EMPTY_ASSIGNMENTS else debugAssignments;
 	}
 
 	/** Constructs a function directly from a flat `HlBody` without allocating `HlInstruction` objects. */
@@ -143,15 +164,103 @@ class HlFunction {
 		return HlBody.readFrom(portable.Lz4.decompress(stored, 0, stored.length, size), 0, size, false);
 	}
 
+	function get_debugLocations():haxe.ds.ReadOnlyArray<HlDebugLocation> {
+		var held = knownDebugLocations;
+		if (held != null)
+			return held;
+		var stored = packedDebugLocations;
+		if (stored == null)
+			return EMPTY_LOCATIONS;
+		var result:Array<HlDebugLocation> = [];
+		result.resize(packedDebugLocationCount);
+		var pos = 0, out = 0, limit = stored.length;
+		while (pos < limit) {
+			var loc = HlDebugLocation.fromInt(stored.getInt32(pos));
+			var runLen = stored.getInt32(pos + 4);
+			pos += 8;
+			for (_ in 0...runLen)
+				result[out++] = loc;
+		}
+		return result;
+	}
+
+	/** Whether this function has any debug locations, without decoding packed locations. */
+	public inline function hasDebugLocations():Bool
+		return debugLocationCount() > 0;
+
+	/** Number of debug locations, without decoding packed locations. */
+	public inline function debugLocationCount():Int {
+		var held = knownDebugLocations;
+		return held != null ? held.length : packedDebugLocationCount;
+	}
+
+	/**
+	 * Feeds the function's debug locations into `d` with canonicalized anchor numbers (matching `HlSectionWriter.sameCode`),
+	 * walking RLE runs directly when packed so no array is allocated.
+	 */
+	public function digestDebugLocations(d:portable.WideDigest, anchorMap:Map<Int, Int>, spans:Bool):Void {
+		var count = debugLocationCount();
+		d.int(count);
+		if (count == 0)
+			return;
+		var nextAnchor = 0;
+		inline function feedOne(location:HlDebugLocation):Void {
+			var anchor = location.anchor, mapped = anchorMap.get(anchor);
+			if (mapped == null) {
+				mapped = nextAnchor++;
+				anchorMap.set(anchor, mapped);
+			}
+			d.int(mapped);
+			d.int(location.line);
+			if (spans) {
+				d.int(location.column);
+				d.int(location.endLine);
+				d.int(location.endColumn);
+				d.int(location.start);
+				d.int(location.end);
+				d.int(location.flags);
+				d.bool(location.generatedText);
+			}
+		}
+		var held = knownDebugLocations;
+		if (held != null) {
+			for (location in held)
+				feedOne(location);
+		} else {
+			var stored = packedDebugLocations;
+			if (stored != null) {
+				var pos = 0, limit = stored.length;
+				while (pos < limit) {
+					var loc = HlDebugLocation.fromInt(stored.getInt32(pos));
+					var runLen = stored.getInt32(pos + 4);
+					pos += 8;
+					for (_ in 0...runLen)
+						feedOne(loc);
+				}
+			}
+		}
+		if (nextAnchor > 0)
+			anchorMap.clear();
+	}
+
+	/** Whether this function still holds an unpacked body or unpacked debug locations to release in `pack`. */
+	public inline function bodyDecoded():Bool
+		return (columns != null && columns.length > 0)
+			|| (knownDebugLocations != null && knownDebugLocations.length >= 4 && packedDebugLocations == null);
+
 	/**
 	 * Holds the body packed until a build reads it again: a session keeps every function it lowered between builds, and only
 	 * the few in a changed section are read again. The packed form is made once; a function whose columns a build took back
-	 * (`unpack`) only lets them go.
+	 * (`unpack`) only lets them go. When `keepReferencedSlots` is true (live patching), the distinct referenced function slots
+	 * are cached before releasing `columns` so `HlModuleAssembler.referencesAny` never decodes the body.
 	 */
-	public function pack(scratch:portable.Lz4Scratch):Void {
+	public function pack(scratch:portable.Lz4Scratch, keepReferencedSlots:Bool = false):Void {
+		packDebugLocations();
 		var held = columns;
 		if (held == null || held.length == 0)
 			return;
+		if (keepReferencedSlots && referencedSlotList == null)
+			referencedSlots();
 		if (packed == null) {
 			var size = held.storedSize();
 			var raw = scratch.raw(size);
@@ -168,6 +277,92 @@ class HlFunction {
 			}
 		}
 		columns = null;
+	}
+
+	function packDebugLocations():Void {
+		if (packedDebugLocations != null) {
+			knownDebugLocations = null;
+			return;
+		}
+		var locs = knownDebugLocations;
+		if (locs == null || locs.length < 4)
+			return;
+		anchors();
+		var count = locs.length, runs = 1, prev = locs[0].toInt();
+		for (i in 1...count) {
+			var cur = locs[i].toInt();
+			if (cur != prev) {
+				runs++;
+				prev = cur;
+			}
+		}
+		if (runs * 2 >= count)
+			return;
+		var out = Bytes.alloc(runs * 8), pos = 0, runLoc = locs[0].toInt(), runLen = 1;
+		for (i in 1...count) {
+			var cur = locs[i].toInt();
+			if (cur == runLoc)
+				runLen++;
+			else {
+				out.setInt32(pos, runLoc);
+				out.setInt32(pos + 4, runLen);
+				pos += 8;
+				runLoc = cur;
+				runLen = 1;
+			}
+		}
+		out.setInt32(pos, runLoc);
+		out.setInt32(pos + 4, runLen);
+		packedDebugLocations = out;
+		packedDebugLocationCount = count;
+		knownDebugLocations = null;
+	}
+
+	var referencedSlotList:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	/**
+	 * Distinct function slots this function's bytecode calls, closes over, or reads/writes via struct accessors
+	 * (`HlModuleAssembler.referencesAny`). Computed once and cached before `pack(..., true)` releases the body.
+	 */
+	public function referencedSlots():haxe.ds.ReadOnlyArray<Int> {
+		var known = referencedSlotList;
+		if (known != null)
+			return known;
+		var b = body, len = b.length;
+		if (len == 0) {
+			referencedSlotList = EMPTY_SLOTS;
+			return EMPTY_SLOTS;
+		}
+		var result:Null<Array<Int>> = null, seen:Null<haxe.ds.IntMap<Bool>> = null;
+		inline function addSlot(slot:Int):Void {
+			if (result == null) {
+				result = [slot];
+			} else if (result.length < 16) {
+				if (result.indexOf(slot) < 0)
+					result.push(slot);
+			} else {
+				if (seen == null) {
+					seen = new haxe.ds.IntMap();
+					for (existing in result)
+						seen.set(existing, true);
+				}
+				if (!seen.exists(slot)) {
+					seen.set(slot, true);
+					result.push(slot);
+				}
+			}
+		}
+		for (index in 0...len)
+			switch b.opcode(index) {
+				case HlOp.Call0 | HlOp.Call1 | HlOp.Call2 | HlOp.CallN | HlOp.StaticClosure | HlOp.InstanceClosure:
+					addSlot(b.argB(index));
+				case HlOp.StructGet | HlOp.StructSet:
+					addSlot(b.poolAt(index, 0));
+				default:
+			}
+		var frozen:haxe.ds.ReadOnlyArray<Int> = result == null ? EMPTY_SLOTS : result;
+		referencedSlotList = frozen;
+		return frozen;
 	}
 
 	/**
@@ -194,26 +389,26 @@ class HlFunction {
 		var known = distinctAnchors;
 		if (known != null)
 			return known;
-		if (debugLocations.length == 0) {
-			var empty:haxe.ds.ReadOnlyArray<Int> = [];
-			distinctAnchors = empty;
-			return empty;
+		var locs = debugLocations;
+		if (locs.length == 0) {
+			distinctAnchors = EMPTY_SLOTS;
+			return EMPTY_SLOTS;
 		}
 		var result:Array<Int> = [], previous = -1;
-		for (location in debugLocations)
+		for (location in locs)
 			if (location.anchor != previous) {
 				previous = location.anchor;
 				if (result.indexOf(previous) < 0)
 					result.push(previous);
 			}
-		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0)[] else result;
+		var anchored:haxe.ds.ReadOnlyArray<Int> = if (result.length == 0) EMPTY_SLOTS else result;
 		distinctAnchors = anchored;
 		return anchored;
 	}
 
 	/** `this`, which holds `source`'s debug locations, with the anchors `source` already worked out from them. */
 	public function sharingAnchors(source:HlFunction):HlFunction {
-		if (debugLocations == source.debugLocations)
+		if (knownDebugLocations == source.knownDebugLocations || source.packedDebugLocations != null)
 			distinctAnchors = source.distinctAnchors;
 		return this;
 	}

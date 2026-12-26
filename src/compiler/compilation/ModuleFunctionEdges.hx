@@ -495,16 +495,16 @@ class UnitIrFacts {
 		this.mentions = mentions;
 	}
 
-	/** The facts of `ir`, read from its body. */
+	/** The facts of `ir`, read from its body in a single fetch. */
 	public static function of(ir:IrFunction):UnitIrFacts {
-		var calls:Null<Array<String>> = null;
-		for (callee in FrontendCompilation.callsIn(ir))
+		var body = ir.encodedBody(), calls:Null<Array<String>> = null;
+		for (callee in FrontendCompilation.callsInBody(body))
 			if (UnitKind.sharedHelper(callee)) {
 				if (calls == null)
 					calls = [];
 				calls.push(callee);
 			}
-		var named = FrontendCompilation.typeMentions(ir);
+		var named = FrontendCompilation.typeMentionsBody(ir, body);
 		return new UnitIrFacts(calls, ModuleFunctionEdges.namesGenerated(named) ? named : null);
 	}
 
@@ -520,6 +520,7 @@ class UnitIrFacts {
 	public static function kind(database:compiler.query.QueryDatabase,
 			table:compiler.ir.codec.IrFunctionTable):IrFunctionValues<UnitIrFacts>
 		return new IrFunctionValues<UnitIrFacts>(database, KIND, same)
+			.keepingLatest()
 			.persistAs(table,
 			new compiler.query.QueryStore.QueryValueCodec<UnitIrFacts>((facts, _, output) -> write(facts, output),
 			(input, _) -> read(input)));

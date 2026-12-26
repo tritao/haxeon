@@ -26,15 +26,19 @@ class HlFunctionEquality {
 		for (index in 0...left.length)
 			if (!sameAt(left, right, index, forward, backward, indexed))
 				return 'opcode $index is ${left.decodeAt(index)} and ${right.decodeAt(index)}';
-		if (indexed && a.debugLocations.length != b.debugLocations.length)
-			return 'debug location counts ${a.debugLocations.length} and ${b.debugLocations.length}';
-		for (index in 0...(indexed ? a.debugLocations.length : 0)) {
-			var x = a.debugLocations[index], y = b.debugLocations[index];
-			if (x != y
-				&& (x.anchor != y.anchor || x.line != y.line || x.column != y.column || x.endLine != y.endLine
-				|| x.endColumn != y.endColumn
-				|| x.generatedText != y.generatedText || x.start != y.start || x.end != y.end || x.flags != y.flags))
-				return 'debug location $index differs';
+		if (indexed) {
+			var aLocs = a.debugLocations, bLocs = b.debugLocations;
+			if (aLocs.length != bLocs.length)
+				return 'debug location counts ${aLocs.length} and ${bLocs.length}';
+			for (index in 0...aLocs.length) {
+				var x = aLocs[index], y = bLocs[index];
+				if (x != y
+					&& (x.anchor != y.anchor || x.line != y.line || x.column != y.column || x.endLine != y.endLine
+					|| x.endColumn != y.endColumn
+					|| x.generatedText != y.generatedText || x.start != y.start || x.end != y.end
+					|| x.flags != y.flags))
+					return 'debug location $index differs';
+			}
 		}
 		if (a.debugAssignments.length != b.debugAssignments.length)
 			return 'debug assignment counts ${a.debugAssignments.length} and ${b.debugAssignments.length}';

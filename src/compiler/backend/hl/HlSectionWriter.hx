@@ -338,7 +338,7 @@ class HlSectionWriter {
 		} else {
 			var debug = false;
 			for (fn in code.functions)
-				if (fn.debugLocations.length > 0) {
+				if (fn.hasDebugLocations()) {
 					debug = true;
 					break;
 				}
@@ -1931,7 +1931,7 @@ private class SectionEncoder {
 			}
 			if (writer.hasDebug) {
 				var fn = code.functions[position];
-				if (fn.debugLocations.length == 0)
+				if (!fn.hasDebugLocations())
 					placeAnchor(HlWriter.generatedLocation.anchor);
 				// Its anchors in order of first use, as its lines name them.
 				for (anchor in fn.anchors())
@@ -2440,7 +2440,7 @@ private class SectionEncoder {
 		if (writer.spans)
 			for (position in 0...tables.functions.length) {
 				var fn = code.functions[tables.functions[position]];
-				if (fn.debugLocations.length > 0)
+				if (fn.hasDebugLocations())
 					spans.push({index: position, locations: fn.debugLocations, body: fn.body});
 			}
 		// The groups of the types the section defines, by their local indices.
@@ -3715,31 +3715,7 @@ private class HlSectionReads {
 		}
 		if (nextLabel > 0)
 			labelMap.clear();
-		var locations = fn.debugLocations;
-		d.int(locations.length);
-		if (locations.length > 0) {
-			var nextAnchor = 0;
-			for (location in locations) {
-				var anchor = location.anchor, mapped = anchorMap.get(anchor);
-				if (mapped == null) {
-					mapped = nextAnchor++;
-					anchorMap.set(anchor, mapped);
-				}
-				d.int(mapped);
-				d.int(location.line);
-				if (spans) {
-					d.int(location.column);
-					d.int(location.endLine);
-					d.int(location.endColumn);
-					d.int(location.start);
-					d.int(location.end);
-					d.int(location.flags);
-					d.bool(location.generatedText);
-				}
-			}
-			if (nextAnchor > 0)
-				anchorMap.clear();
-		}
+		fn.digestDebugLocations(d, anchorMap, spans);
 		var assignments = fn.debugAssignments;
 		d.int(assignments.length);
 		for (assignment in assignments) {

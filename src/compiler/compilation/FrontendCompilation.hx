@@ -994,7 +994,11 @@ class FrontendCompilation {
 	 * once: what `retainedFromPrevious` reads of a function, through the edges of its module (`ModuleFunctionEdges`), which
 	 * read it once per change of the function.
 	 */
-	public static function typeMentions(fn:IrFunction):TypeMentions {
+	public static function typeMentions(fn:IrFunction):TypeMentions
+		return typeMentionsBody(fn, fn.encodedBody());
+
+	/** `typeMentions` over an already-fetched `body`, avoiding a second decode of a packed function. */
+	public static function typeMentionsBody(fn:IrFunction, body:compiler.ir.IrBody):TypeMentions {
 		var names:TypeMentions = {classes: [], enums: []};
 		function add(mention:String):Void
 			if (names.classes.indexOf(mention) < 0)
@@ -1019,7 +1023,6 @@ class FrontendCompilation {
 		for (argument in fn.arguments)
 			visitType(argument.type);
 		visitType(fn.result);
-		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -1044,8 +1047,12 @@ class FrontendCompilation {
 	}
 
 	/** The functions `fn` calls or takes a static closure of, each once, in the order its body mentions them. */
-	public static function callsIn(fn:IrFunction):Array<String> {
-		var found:Array<String> = [], body = fn.encodedBody();
+	public static function callsIn(fn:IrFunction):Array<String>
+		return callsInBody(fn.encodedBody());
+
+	/** `callsIn` over an already-fetched `body`, avoiding a second decode of a packed function. */
+	public static function callsInBody(body:compiler.ir.IrBody):Array<String> {
+		var found:Array<String> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {

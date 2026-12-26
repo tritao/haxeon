@@ -641,7 +641,10 @@ class IrFunctionStages {
 					if ((index >= count || baseline[index] != fn) && fn.version > since && !stage.keeps(partKeys, fn)) {
 						if (added == null)
 							added = memos.sharedStage(ADDED, true);
-						result[index] = added.settle(database, partName(name, part), fn, builder);
+						var settled = added.settle(database, partName(name, part), fn, builder);
+						if (settled == fn)
+							memos.packFunction(settled);
+						result[index] = settled;
 					}
 				}
 			}
@@ -1331,6 +1334,8 @@ class IrFunctionStages {
 		// each of them makes its form of it again in the next build. A function handed on as it was given is its input itself.
 		var compared = same || made.version != input,
 			kept = compared ? kind.end(database, slot, made) : kind.endChanged(database, slot, made);
+		if (kept == made && kept.version != input)
+			memos.packFunction(kept);
 		queries.made(slot, input, 0, reader.requests());
 		return kept;
 	}

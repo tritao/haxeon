@@ -908,17 +908,19 @@ class HlWriter {
 		sources = code.sources;
 		hasDebug = false;
 		for (fn in code.functions)
-			if (fn.debugLocations.length > 0)
+			if (fn.hasDebugLocations()) {
 				hasDebug = true;
+				break;
+			}
 		if (!hasDebug)
 			return;
 		for (fn in code.functions) {
-			if (fn.debugLocations.length == 0) {
+			if (!fn.hasDebugLocations()) {
 				internDebugFile("<generated>");
 				continue;
 			}
-			for (location in fn.debugLocations)
-				internDebugFile(sources.path(location.anchor));
+			for (anchor in fn.anchors())
+				internDebugFile(sources.path(anchor));
 		}
 	}
 
@@ -956,9 +958,10 @@ class HlWriter {
 	 */
 	function writeDebugLocations(fn:HlFunction, positions:Array<Int>, located:Array<HlDebugLocation>):Void {
 		located.truncate(0);
-		for (index in 0...fn.body.length)
+		var bodyLen = fn.body.length, locs = fn.hasDebugLocations() ? fn.debugLocations : null;
+		for (index in 0...bodyLen)
 			if (positions[index + 1] != positions[index])
-				located.push(fn.debugLocations.length == 0 ? generatedLocation : fn.debugLocations[index]);
+				located.push(locs == null ? generatedLocation : locs[index]);
 		var anchored = local != null, currentFile = -1, currentLine = 0, index = 0;
 		while (index < located.length) {
 			var location:HlDebugLocation = located[index],
