@@ -1,6 +1,8 @@
+import std.reactive.Effect;
 import std.reactive.ObservableSource;
 import std.reactive.ReactiveDependencySet;
 import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 #if !wasm
 import std.thread.Semaphore;
 import std.thread.Thread;
@@ -78,6 +80,50 @@ function main():Int {
 	});
 	if (!restored[0] || !restored[1] || ReactiveRuntime.isTracking()) return 4;
 	#if !wasm
+	var observedModel = new ThreadScopeModel();
+	var observedSource = new ObservableSource(2);
+	var observedSignal = new Signal(10);
+	var effectRuns = 0;
+	var effect = new Effect(() -> {
+		var _ = observedModel.value + observedSignal.value;
+		observedSource.recordFieldRead(0);
+		effectRuns++;
+	});
+	var rejectedModel = [false],
+		rejectedInvalidateField = [false],
+		rejectedWakeField = [false],
+		rejectedInvalidateAll = [false],
+		rejectedSignal = [false],
+		allowedUnobservedField = [false],
+		rejectedFlush = [false];
+	var invalidationWorker = Thread.spawn("reactive.invalidation.worker", () -> {
+		try observedModel.value = 99 catch (_:Dynamic) rejectedModel[0] = true;
+		try observedSource.invalidateField(0) catch (_:Dynamic) rejectedInvalidateField[0] = true;
+		try observedSource.wakeFieldReaders(0) catch (_:Dynamic) rejectedWakeField[0] = true;
+		try observedSource.invalidateReaders() catch (_:Dynamic) rejectedInvalidateAll[0] = true;
+		try observedSignal.value = 20 catch (_:Dynamic) rejectedSignal[0] = true;
+		// Field 1 has no readers, so invalidating it from a worker thread remains permitted.
+		observedSource.invalidateField(1);
+		allowedUnobservedField[0] = true;
+	});
+	invalidationWorker.join();
+	if (!rejectedModel[0] || !rejectedInvalidateField[0] || !rejectedWakeField[0] || !rejectedInvalidateAll[0]
+		|| !rejectedSignal[0] || !allowedUnobservedField[0]) {
+		effect.dispose();
+		return 8;
+	}
+	observedSource.invalidateField(0);
+	var flushWorker = Thread.spawn("reactive.flush.worker", () -> {
+		try ReactiveRuntime.flushEffects() catch (_:Dynamic) rejectedFlush[0] = true;
+	});
+	flushWorker.join();
+	if (!rejectedFlush[0]) {
+		effect.dispose();
+		return 9;
+	}
+	ReactiveRuntime.flushEffects();
+	effect.dispose();
+	if (effectRuns != 2) return 10;
 	var action = function():String return "tracked";
 	ReactiveRuntime.withTracking(mainCollector, action);
 	var before = std.memory.Collector.allocatedBytes();

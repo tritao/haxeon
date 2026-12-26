@@ -60,8 +60,10 @@ class ReactiveSource {
 	/** Pushes a maybe-stale mark; readers pull versions before doing their work. */
 	public function invalidateReaders():Void {
 		var edge = observerHead;
+		if (edge == null) return;
+		ReactiveRuntime.assertOwnerThreadForInvalidation();
 		var observer = ReactiveRuntime.writeObserver;
-		if (observer != null && edge != null)
+		if (observer != null)
 			observer(this);
 		while (edge != null) {
 			var next = edge.sourceNext;
@@ -82,9 +84,14 @@ class ReactiveSource {
 	function markFieldReaders(fieldBit:Int, forget:Bool):Void {
 		var edge = observerHead;
 		var observer = ReactiveRuntime.writeObserver;
+		var checkedOwner = false;
 		while (edge != null) {
 			var next = edge.sourceNext;
 			if (edge.fieldBit == fieldBit) {
+				if (!checkedOwner) {
+					ReactiveRuntime.assertOwnerThreadForInvalidation();
+					checkedOwner = true;
+				}
 				if (observer != null) {
 					observer(this);
 					observer = null;

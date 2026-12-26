@@ -103,6 +103,11 @@ class ReactiveRuntime {
 			throw Exception('Cannot subscribe to reactive field $fieldBit from a non-owner thread');
 	}
 
+	@:allow(std.reactive.ReactiveSource) static function assertOwnerThreadForInvalidation():Void {
+		if (!isOwnerThread())
+			throw Exception("Cannot invalidate reactive readers from a non-owner thread");
+	}
+
 	static function isOwnerThread():Bool {
 		#if wasm
 		return true;
@@ -237,6 +242,7 @@ class ReactiveRuntime {
 	@:noWarning("throw-non-exception")
 	public static function flushEffects():Void {
 		if (flushing || isTracking() || pendingEffects.length == 0) return;
+		if (!isOwnerThread()) throw Exception("Cannot flush reactive effects from a non-owner thread");
 		flushing = true;
 		flushIndex = 0;
 		flushHasError = false;
