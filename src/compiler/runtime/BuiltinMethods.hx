@@ -27,14 +27,10 @@ class BuiltinMethods {
 			type: "String",
 			statics: ["fromCharCode"],
 			methods: [
-				"startsWith", "endsWith", "removePrefix", "isEmpty", "trim", "trimStart", "trimEnd", "replace",
-				"padStart", "padEnd",
-				"repeat", "lines", "startIndex", "endIndex", "indexAfter", "indexBefore", "codePointAt", "find",
-				"contains",
-				"findLast",
-				"slice", "byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units",
-				"indices",
-				"graphemes",
+				"startsWith", "endsWith", "removePrefix", "removeSuffix", "isEmpty", "trim", "trimStart", "trimEnd",
+				"replace", "padStart", "padEnd", "repeat", "lines", "startIndex", "endIndex", "indexAfter",
+				"indexBefore", "codePointAt", "find", "contains", "findLast", "splitOnce", "splitOnceLast", "slice",
+				"byteLength", "codePointCount", "codePoints", "utf8Bytes", "utf16Units", "indices", "graphemes",
 				"toLowerCase", "toUpperCase", "charAt", "charCodeAt", "indexOf", "lastIndexOf", "substr", "substring",
 				"split"
 			]

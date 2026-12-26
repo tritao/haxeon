@@ -38,6 +38,7 @@ between code points that only makes sense in the original string.
 | `text.codePointAt(index)` | the code point that starts at `index`; at the end it throws |
 | `text.find(needle, from)` | where the first `needle` at `from` (the start by default) or after it starts, or null |
 | `text.findLast(needle, before)` | where the last `needle` that ends at `before` (the end by default) or earlier starts, or null |
+| `text.splitOnce(delimiter)`, `text.splitOnceLast(delimiter)` | `{before, after}` around the first or last `delimiter`, or null when there is none |
 | `text.contains(needle)` | whether `needle` occurs in `text`; every text contains the empty one |
 | `text.slice(from, to)` | the text between two indices, `to` the end by default; `to` before `from` throws |
 | `text.byteLength()`, `text.codePointCount()` | the size as UTF-8 bytes, and in code points |
@@ -140,6 +141,7 @@ A `String` has these methods beside Haxe's (`indexOf`, `split`, `substring` and 
 | Call | Answers |
 | --- | --- |
 | `text.startsWith(prefix)`, `text.endsWith(suffix)` | whether `text` begins or ends with it; every text does with `""` |
+| `text.removePrefix(prefix)`, `text.removeSuffix(suffix)` | `text` without `prefix` or `suffix` when it begins or ends with it, else `text` as it is |
 | `text.isEmpty()` | whether `text` has no code units |
 | `text.trim()`, `text.trimStart()`, `text.trimEnd()` | `text` without the whitespace at both ends, its start or its end |
 | `text.replace(from, to)` | `text` with every occurrence of `from` replaced, searching on after each one; an empty `from` throws |
