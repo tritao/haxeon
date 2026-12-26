@@ -403,6 +403,9 @@ class IrInlineQueries {
 	 */
 	public final objectFacts:Map<String, IrObjectFact> = [];
 
+	/** How many times the inliner ran full Tarjan SCC (`IrInliner.strongComponents`) in this session, for tests. */
+	public var tarjanRuns:Int = 0;
+
 	/**
 	 * The inliner's kinds in `database`, persisted (ADR 0025, the step 3 plan's slice 3.4): a function's form as the number of its
 	 * body in `table`, with the function it was made from (as a version, and whether the inlining left it as it was) and its cleaned
@@ -937,10 +940,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	/** The stage's name in the session's facts (its space), and its step of the call graph's components. */
 	static inline final STAGE = "inliner";
 
-	/** The inliner's components of the call graph, a session's step whose summary of a function is its call edges. */
+	/**
+	 * The inliner's non-singleton strongly connected components, keyed by function key (`key => componentLabel`); functions absent
+	 * from the map are singleton components whose label is their own function key. A leaf function (`IrCallEdges.inert`, zero
+	 * outgoing calls) can join or leave without changing any component.
+	 */
 	@:processWide("a step's declaration, only ever read")
 	public static final COMPONENTS = IrStepKey.withValues("inliner-components", IrCallEdges.sameCalls, CALL_EDGES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.functionKeyList());
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.functionKeyMap(), IrCallEdges.inert,
+		compiler.ir.reuse.IrWalkMemo.IrProviderDependency.IgnoresProviders);
 
 	// The kinds of the stage's facts (`fact`), each keyed by a name. What a function's inlining reads of the program is these, what
 	// it read of the callees it looked at (`IrInlineQueries.callees`) and their forms, so its memo holds while its source is the same
@@ -1302,17 +1310,110 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		storedCallEdges = stored;
 		edges.resize(functions.length);
 		if (kept != null) {
-			if (checkingMemo && kept.join(",") != strongComponents().join(","))
+			var expanded = expandComponents(kept);
+			if (checkingMemo && expanded.join(",") != strongComponents().join(","))
 				throw new InternalError("--check-reuse: the inliner's components differ from its call graph's");
-			components = kept;
+			components = expanded;
 			return;
 		}
+		var prev = step.previousResult(),
+			wholeChanged = step.wholeChanged();
 		step.begin(memos.database);
 		for (index in 0...functions.length)
 			edges[index] = step.summary(functions[index]);
+		if (prev != null && !wholeChanged && canKeepComponents(prev, step)) {
+			var expanded = expandComponents(prev);
+			if (checkingMemo && expanded.join(",") != strongComponents().join(","))
+				throw new InternalError("--check-reuse: the inliner's incremental components differ from its call graph's");
+			step.end(memos.database, prev);
+			components = expanded;
+			return;
+		}
+		memos.inliner().tarjanRuns++;
 		var made = strongComponents();
-		step.end(memos.database, made);
+		step.end(memos.database, extractNonSingletons(made));
 		components = made;
+	}
+
+	/** Expands a key-indexed map of non-singleton SCC members into a position-indexed `components` array for `functions`. */
+	function expandComponents(nonSingletons:Map<Int, Int>):Array<Int> {
+		var count = functions.length, out:Array<Int> = [];
+		out.resize(count);
+		for (id in 0...count) {
+			var key = functions[id].symbol.functionKey(),
+				label = nonSingletons.get(key);
+			out[id] = label != null ? label : key;
+		}
+		return out;
+	}
+
+	/** Extracts only non-singleton SCC members (`key => label`, including the representative) from a position-indexed array. */
+	function extractNonSingletons(labels:Array<Int>):Map<Int, Int> {
+		var result:Map<Int, Int> = [];
+		for (id in 0...labels.length) {
+			var key = functions[id].symbol.functionKey(), label = labels[id];
+			if (label != key) {
+				result.set(key, label);
+				result.set(label, label);
+			}
+		}
+		return result;
+	}
+
+	/**
+	 * Whether the previous non-singleton SCC map `prev` still holds after a small set of singleton functions changed call edges:
+	 * when tables and non-leaf membership are unchanged (`!wholeChanged`), every changed function was a singleton in `prev`, and
+	 * none of them can reach itself through a non-trivial path in the current call graph, no SCC was split or merged.
+	 */
+	function canKeepComponents(prev:Map<Int, Int>,
+			step:compiler.ir.reuse.IrWalkMemo<IrCallEdges, Map<Int, Int>>):Bool {
+		var changed:Array<Int> = [];
+		for (id in 0...functions.length) {
+			var key = functions[id].symbol.functionKey();
+			if (step.functionChanged(key)) {
+				if (prev.exists(key) || changed.length >= 16)
+					return false;
+				changed.push(id);
+			}
+		}
+		var maxVisits = 512;
+		for (start in changed) {
+			var visited = new haxe.ds.IntMap<Bool>(),
+				queue:Array<Int> = [],
+				head = 0;
+			function enqueueTargets(from:Int):Bool {
+				var record = edgesOf(from);
+				for (site in record.sites) {
+					var target = if (site >= 0) {
+						functionId(site);
+					} else {
+						var method = -site - 1,
+							callee = resolveMethod(record.receivers[method], record.methods[method]);
+						callee == null ? -1 : idOfName(callee);
+					};
+					if (target < 0)
+						continue;
+					if (target == start) {
+						if (from != start)
+							return false;
+						continue;
+					}
+					if (!visited.exists(target)) {
+						visited.set(target, true);
+						if (queue.length >= maxVisits)
+							return false;
+						queue.push(target);
+					}
+				}
+				return true;
+			}
+			if (!enqueueTargets(start))
+				return false;
+			while (head < queue.length)
+				if (!enqueueTargets(queue[head++]))
+					return false;
+		}
+		return true;
 	}
 
 	function edgesOf(id:Int):IrCallEdges {
@@ -4275,6 +4376,10 @@ class IrCallEdges {
 		}
 		return edges;
 	}
+
+	/** Whether `edges` makes no calls, so the function is always a singleton SCC and inert to `IrInliner.COMPONENTS`. */
+	public static inline function inert(edges:IrCallEdges):Bool
+		return edges.sites.length == 0;
 
 	public static function same(left:IrCallEdges, right:IrCallEdges):Bool
 		return sameCalls(left, right) && left.size == right.size && left.copies == right.copies

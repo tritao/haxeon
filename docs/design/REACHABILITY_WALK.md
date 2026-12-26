@@ -328,7 +328,7 @@ then records the new summary as a dependency so a later edit can invalidate the 
 | `nullable-scalar-choice`, `optional-scalar-flow-choice` | may not be a candidate (`NONE`) |
 | `runtime-surface-needs` (`IrRuntimeSurface.NEEDS_STEP`) | no runtime flags and no calls (`IrRuntimeNeeds.inert`) |
 
-`inliner-components` declares none: its result is position-indexed and any edit that makes a function live or dead changes a reached caller's call edges anyway.
+| `inliner-components` (`IrInliner.COMPONENTS`) | no outgoing calls (`IrCallEdges.inert`, key-indexed non-singleton SCC map with singleton-preserving caller edge check) |
 
 With `--check-reuse` a step held across such a change is walked again and its result's digest compared with the held one's
 (`IrWalkMemo.checkedJoins` counts the comparisons). `ReachabilityWarmEditMain` makes a static function of a loaded class live and

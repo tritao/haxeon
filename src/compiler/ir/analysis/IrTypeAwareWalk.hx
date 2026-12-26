@@ -784,7 +784,7 @@ private class IrTypeAwareWalkState {
 			absent.set(target.symbolId(), true);
 			// A call to an optional-field method request names the value method the storage pass will specialize.
 			switch target.request {
-				case OptionalFieldMethod(_, _, method, _):
+				case OptionalFieldMethod(_, _, method, _) | OptionalPlace(Call(_, method, _)):
 					reachNamed(method, false);
 				default:
 			}

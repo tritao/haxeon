@@ -1708,6 +1708,30 @@ class IrResultCodec<R> {
 			for (key in values)
 				output.writeNamed(IrStageMemos.functionKeys, key, IrStageMemos.functionName);
 		}, (_, input) -> [for (_ in 0...input.count()) input.named(IrStageMemos.functionKeys)]);
+
+	/** A codec for a map between function keys (`IrSymbol.functionKey`), written sorted by key name for deterministic digests. */
+	public static function functionKeyMap():IrResultCodec<Map<Int, Int>>
+		return new IrResultCodec<Map<Int, Int>>((values, _, output) -> {
+			var entries = [for (key => target in values) {
+				name: IrStageMemos.functionName(key),
+				key: key,
+				target: target
+			}];
+			entries.sort((left, right) -> Reflect.compare(left.name, right.name));
+			output.int(entries.length);
+			for (entry in entries) {
+				output.writeNamed(IrStageMemos.functionKeys, entry.key, IrStageMemos.functionName);
+				output.writeNamed(IrStageMemos.functionKeys, entry.target, IrStageMemos.functionName);
+			}
+		}, (_, input) -> {
+			var result:Map<Int, Int> = [];
+			for (_ in 0...input.count()) {
+				var key = input.named(IrStageMemos.functionKeys),
+					target = input.named(IrStageMemos.functionKeys);
+				result.set(key, target);
+			}
+			result;
+		});
 }
 
 /**
@@ -1746,9 +1770,10 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	 * given, tells the summaries that give it nothing (`IrWalkMemo.inertWhen`).
 	 */
 	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
-			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:S->Bool):IrStepKey<S, R>
+			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:S->Bool,
+			providers:IrProviderDependency = ReadsProviders):IrStepKey<S, R>
 		return new IrStepKey<S, R>(kindName, same, null,
-			contributions -> cast values.lookupIn(contributions), resultCodec, inert);
+			contributions -> cast values.lookupIn(contributions), resultCodec, inert, providers);
 
 	public function name():String
 		return kindName;

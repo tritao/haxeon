@@ -81,8 +81,6 @@ class IrPipeline {
 		new IrAssemblyStage("encode-bodies", encodeBodies).keepsPlaces(),
 		// Before every other pass: generated IR is the same for every target, and the passes read what this target makes of it.
 		IrFunctionStages.stage(IrTargetLowering.STAGE, targetLowering),
-		// The passes up to the optional field storage read its slots and helpers.
-		IrFunctionStages.stage(IrOptionalFieldPlaces.STAGE, optionalFieldPlaces).when(hasOptionalFields),
 		IrFunctionStages.stage("constant-branches", constantBranches),
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
@@ -121,6 +119,8 @@ class IrPipeline {
 		new IrAssemblyStage(IrObjectReflection.STAGE, objectReflection).keepsPlaces(),
 		// It rewrites the reflection helpers, which the object reflection added from `generatedStart` on.
 		new IrAssemblyStage("reflection-casts", reflectionCasts).keepsPlaces(generatedStart),
+		// Resolve logical optional-field place operations right before optional-field storage replaces fields with slots.
+		IrFunctionStages.stage(IrOptionalFieldPlaces.STAGE, optionalFieldPlaces).when(hasOptionalFields),
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
 			physicalFields).when(hasOptionalFields),
 		IrFunctionStages.stage("nullable-scalar-fields", nullFields).checksPrune(REFLECTION),

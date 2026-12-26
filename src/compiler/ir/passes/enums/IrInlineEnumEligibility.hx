@@ -100,14 +100,13 @@ class IrInlineEnumEligibility {
 			};
 		});
 
-	public final allowed:Map<String, Bool> = [];
-	public final reasons:Map<String, String> = [];
+	public var allowed(default, null):Map<String, Bool> = [];
+	public var reasons(default, null):Map<String, String> = [];
 	/** Type descriptors that describe a verified callable boundary for a selected enum. */
-	public final callableDescriptors:Map<String, Map<Int, Bool>> = [];
+	public var callableDescriptors(default, null):Map<String, Map<Int, Bool>> = [];
 
-	final objects:IrObjectTable;
-	final contracts:Map<String, IrInterface>;
-	final declarations:Map<String, IrEnum>;
+	var _objects:Null<IrObjectTable> = null;
+	var _declarations:Null<Map<String, IrEnum>> = null;
 	final planner:IrInlineEnumLayout;
 	final program:IrProgram;
 	var reflectionReach:Null<IrEnumEscapeReach> = null;
@@ -117,10 +116,24 @@ class IrInlineEnumEligibility {
 	final interfaceNodes:Map<String, Int> = [];
 	final escapeRoots:Map<String, Array<Int>> = [];
 	final escapeOrder:Array<String> = [];
-	final names:Array<String>;
+	var names:Array<String> = [];
 	final nodes:Array<EnumUseNode> = [];
-	final words:Int;
-	final rejected:Array<Int>;
+	var words:Int = 0;
+	var rejected:Array<Int> = [];
+
+	inline function objectTable():IrObjectTable {
+		var known = _objects;
+		if (known == null)
+			_objects = known = IrObjectTable.ofIndex(IrProgramIndex.of(program));
+		return known;
+	}
+
+	inline function declarationMap():Map<String, IrEnum> {
+		var known = _declarations;
+		if (known == null)
+			_declarations = known = IrProgramIndex.of(program).enumsByName();
+		return known;
+	}
 
 	/**
 	 * The enums of `program` that may be lowered to value packets, reading the functions' bodies, encoding a function that has
@@ -130,30 +143,32 @@ class IrInlineEnumEligibility {
 	 */
 	public function new(program:IrProgram, planner:IrInlineEnumLayout, ?reflectableObjects:Array<String>,
 			?builder:IrBodyBuilder, ?stageMemos:compiler.ir.reuse.IrStageMemos,
-			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun) {
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun, ?cachedGiven:Array<String>) {
 		this.program = program;
 		this.planner = planner;
 		this.stageMemos = stageMemos;
-		var index = IrProgramIndex.of(program);
-		declarations = index.enumsByName();
-		objects = IrObjectTable.ofIndex(index);
-		contracts = index.interfacesByName();
-		// Tag enums have no payload storage to classify. Exclude them before allocating graph bitsets.
-		names = [for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) declaration.name];
-		words = (names.length + 31) >> 5;
-		rejected = [for (_ in 0...words) 0];
-		if (names.length == 0)
+		var hasPayloadEnum = false;
+		for (declaration in program.enums)
+			if (!IrEnumTagStorage.eligible(declaration)) {
+				hasPayloadEnum = true;
+				break;
+			}
+		if (!hasPayloadEnum)
 			return;
 		if (stageMemos == null) {
+			initDecisionTables();
 			decide(program, reflectableObjects, builder, null);
 			return;
 		}
 		var uses = USES.of(stageMemos),
 			memo = STEP.of(stageMemos),
-			kept = memo.kept(stageMemos.database, program, program.functions, givenOf(program, reflectableObjects), [],
+			given = cachedGiven != null ? cachedGiven : givenOf(program, reflectableObjects),
+			kept = memo.kept(stageMemos.database, program, program.functions, given, [],
 				fn -> uses.made(fn, fn -> IrInlineEnumUses.read(fn.encodedBody())), run);
 		if (kept != null) {
-			take(kept);
+			allowed = kept.allowed;
+			reasons = kept.reasons;
+			callableDescriptors = kept.callableDescriptors;
 			if (stageMemos.checks
 				&& !sameDecision(new IrInlineEnumEligibility(program, planner, reflectableObjects, builder).decision(),
 				kept))
@@ -161,24 +176,50 @@ class IrInlineEnumEligibility {
 					.InternalError('--check-reuse: the inline enum eligibility reused a decision that differs from deciding now');
 			return;
 		}
+		initDecisionTables();
 		memo.begin(stageMemos.database);
 		decide(program, reflectableObjects, builder, memo);
 		var made = decision();
-		memo.end(stageMemos.database, made, (grown, growth) -> decidesTheSame(grown, growth) ? made : null);
+		memo.end(stageMemos.database, made, (grown, growth) -> decidesTheSame(grown, growth, memo) ? made : null);
+	}
+
+	function initDecisionTables():Void {
+		// Tag enums have no payload storage to classify. Exclude them before allocating graph bitsets.
+		names = [for (declaration in program.enums) if (!IrEnumTagStorage.eligible(declaration)) declaration.name];
+		words = (names.length + 31) >> 5;
+		rejected = [for (_ in 0...words) 0];
 	}
 
 	/**
-	 * Whether a program that only adds `growth` to the one decided is decided the same: it adds no function, class or method, and
-	 * the types its classes' fields gained are ones the decision takes nothing from (`inertField`). The classes so widened are
-	 * reference classes without a native layout (`IrWalkTables.grownClasses`), of whose fields the decision reads the types alone.
+	 * Whether a program that only adds `growth` to the one decided is decided the same: it adds no class or changed function,
+	 * any functions that joined are inert reachable functions, and every field or method signature gained by widened reference
+	 * classes holds only types the decision takes nothing from (`inertField`). The classes so widened are reference classes
+	 * without a native layout (`IrWalkTables.grownClasses`).
 	 */
-	static function decidesTheSame(grown:IrProgram, growth:compiler.ir.reuse.IrWalkMemo.IrWalkGrowth):Bool {
-		if (growth.joined.length > 0 || growth.changed.length > 0 || growth.classes.length > 0)
+	static function decidesTheSame(grown:IrProgram, growth:compiler.ir.reuse.IrWalkMemo.IrWalkGrowth,
+			memo:compiler.ir.reuse.IrWalkMemo<IrInlineEnumUses, IrInlineEnumDecision>):Bool {
+		if (growth.changed.length > 0 || growth.classes.length > 0)
 			return false;
-		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(grown));
-		for (widened in growth.widened) {
-			if (widened.methods.length > 0)
+		for (fn in growth.joined) {
+			if (fn.retention != Reachable || !fn.provides.match(None))
 				return false;
+			if (!IrInlineEnumUses.inert(memo.summary(fn)))
+				return false;
+		}
+		var grownIndex = IrProgramIndex.of(grown),
+			objects = IrObjectTable.ofIndex(grownIndex);
+		for (widened in growth.widened) {
+			for (method in widened.methods) {
+				var fn = grownIndex.func(method.functionName.name);
+				if (fn == null)
+					continue;
+				memo.signature(fn);
+				for (argument in fn.arguments)
+					if (!inertField(argument.type, objects))
+						return false;
+				if (!inertField(fn.result, objects))
+					return false;
+			}
 			for (type in widened.gained)
 				if (!inertField(IrTypeTools.valueType(type), objects))
 					return false;
@@ -187,7 +228,7 @@ class IrInlineEnumEligibility {
 	}
 
 	/**
-	 * Whether a field of the type `type` gives its class no dependency (`depend`) and no container of callables
+	 * Whether a field or method signature type `type` gives its class no dependency (`depend`) and no container of callables
 	 * (`containerCallable`): a reference class, or a type that names no declaration and holds no other type.
 	 */
 	static function inertField(type:IrType, objects:IrObjectTable):Bool
@@ -206,13 +247,17 @@ class IrInlineEnumEligibility {
 	 * What the decision reads besides the program's tables and declarations and the functions' uses: the entry point, the
 	 * reflectable objects, whether the program reflects and what the layouts read (`IrInlineEnumLayout.inputs`).
 	 */
-	function givenOf(program:IrProgram, reflectableObjects:Null<Array<String>>):Array<String>
+	public static function givenInputs(program:IrProgram, planner:IrInlineEnumLayout,
+			reflectableObjects:Null<Array<String>>):Array<String>
 		return [
 			program.entryPoint,
 			(reflectableObjects ?? []).join(","),
 			IrObjectReflection.usedByProgram(program) ? "reflection" : "",
 			planner.inputs()
 		];
+
+	function givenOf(program:IrProgram, reflectableObjects:Null<Array<String>>):Array<String>
+		return givenInputs(program, planner, reflectableObjects);
 
 	/** The decision made, copied: what a session's step keeps. */
 	function decision():IrInlineEnumDecision
@@ -221,15 +266,6 @@ class IrInlineEnumEligibility {
 			reasons: reasons.copy(),
 			callableDescriptors: [for (name => descriptors in callableDescriptors) name => descriptors.copy()]
 		};
-
-	function take(kept:IrInlineEnumDecision):Void {
-		for (name => value in kept.allowed)
-			allowed.set(name, value);
-		for (name => reason in kept.reasons)
-			reasons.set(name, reason);
-		for (name => descriptors in kept.callableDescriptors)
-			callableDescriptors.set(name, descriptors.copy());
-	}
 
 	static function sameDecision(left:IrInlineEnumDecision, right:IrInlineEnumDecision):Bool {
 		if (!sameKeys(left.allowed, right.allowed) || !sameKeys(left.reasons, right.reasons)
@@ -516,7 +552,7 @@ class IrInlineEnumEligibility {
 	function isReferenceTypeDescriptor(type:IrType):Bool
 		return switch type {
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				object != null && !object.isValue;
 			default: false;
 		};
@@ -529,7 +565,7 @@ class IrInlineEnumEligibility {
 			case Enum(nameSym): var name = nameSym.name();
 				nativeEnumNames().exists(name);
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				object != null && object.isValue && (object.nativeLayout != null
 					|| Lambda.exists(object.fields, field -> nativePayload(IrTypeTools.valueType(field.type))));
 			case Nullable(inner): nativePayload(inner);
@@ -549,7 +585,7 @@ class IrInlineEnumEligibility {
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (declaration in declarations)
+			for (declaration in declarationMap())
 				if (!found.exists(declaration.name)
 					&& Lambda.exists(declaration.cases, item -> Lambda.exists(item.params, nativePayload))) {
 					found.set(declaration.name, true);
@@ -577,7 +613,7 @@ class IrInlineEnumEligibility {
 			case Enum(nameSym): var name = nameSym.name();
 				edge(parent, named(enumNodes, name));
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				// Ordinary classes are reference leaves in every value layout. Their fields and methods matter only when
 				// that class itself crosses a Dynamic/reflection or typed-call boundary.
 				if (object != null && object.isValue)
@@ -664,7 +700,7 @@ class IrInlineEnumEligibility {
 	}
 
 	inline function isBaseEnum(name:String):Bool {
-		var entry = declarations.get(name);
+		var entry = declarationMap().get(name);
 		return entry == null || entry.declaration == null;
 	}
 
@@ -676,7 +712,7 @@ class IrInlineEnumEligibility {
 			case Function(arguments, result): Lambda.exists(arguments,
 				argument -> hasSelectedEnum(argument, seenValues)) || hasSelectedEnum(result, seenValues);
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				object != null && object.isValue && !seenValues.contains(name)
 					&& Lambda.exists(object.fields,
 					field -> hasSelectedEnum(IrTypeTools.valueType(field.type), seenValues.concat([name])));
@@ -723,7 +759,7 @@ class IrInlineEnumEligibility {
 			case Nullable(inner):
 				value(inner, reason);
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
 						value(IrTypeTools.valueType(field.type), reason);
@@ -747,7 +783,7 @@ class IrInlineEnumEligibility {
 			case Nullable(inner), Array(inner), Iterator(inner):
 				callablePayload(inner);
 			case Obj(nameSym): var name = nameSym.name();
-				var object = objects.get(name);
+				var object = objectTable().get(name);
 				if (object != null && object.isValue)
 					for (field in object.fields)
 						callablePayload(IrTypeTools.valueType(field.type));

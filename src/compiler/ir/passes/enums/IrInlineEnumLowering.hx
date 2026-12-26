@@ -86,8 +86,9 @@ class IrInlineEnumLowering {
 			? kept.decisionLayout
 			: new IrInlineEnumLayout(program.enums, program.objects, target == HashLink ? 64 : 32, target,
 			canonicalObjects, false, null, stageMemos, IrProgramIndex.of(program).objectsById());
+		var cachedGiven = kept != null && !checks ? kept.eligibilityGivenFor(program, reflectableObjects) : null;
 		var eligibility = new IrInlineEnumEligibility(program, decisionLayout, reflectableObjects, builder, stageMemos,
-			changes == null ? null : changes.outputRun(program.functions.length));
+			changes == null ? null : changes.outputRun(program.functions.length), cachedGiven);
 		if (stageMemos != null && kept == null)
 			stageMemos.inlineEnumSetup.set(null);
 		if (Maps.isEmpty(eligibility.allowed))
@@ -98,6 +99,8 @@ class IrInlineEnumLowering {
 			: new IrInlineEnumSetup(program, target, canonicalObjects, decisionLayout, eligibility.allowed, stageMemos);
 		if (selected != null && setup != selected && !setup.sameTables(selected))
 			throw new InternalError('--check-reuse: the inline enum lowering reused a setup that differs from making it now');
+		if (!checks)
+			setup.cacheEligibilityGiven(program, reflectableObjects, cachedGiven);
 		// A setup reused is taken, as its layouts keep what they work out in place.
 		if (stageMemos != null && setup == kept)
 			stageMemos.inlineEnumSetup.changeInPlace();
@@ -735,6 +738,44 @@ class IrInlineEnumSetup {
 
 	/** Word-access native names referenced by `escapes`, cached alongside `escapes`. */
 	public var escapeWordNatives:Null<Array<String>> = null;
+
+	/** Cached eligibility `given` inputs for warm builds reusing this setup's decision layout. */
+	var eligibilityEntryPoint:Null<String> = null;
+	var eligibilityReflectable:Null<Array<String>> = null;
+	var eligibilityNatives:Null<Array<IrNative>> = null;
+	var eligibilityGiven:Null<Array<String>> = null;
+
+	/** Returns the cached `IrInlineEnumEligibility.givenInputs` when entry point, reflectables, and natives match. */
+	public function eligibilityGivenFor(program:IrProgram,
+			reflectableObjects:Null<Array<String>>):Null<Array<String>> {
+		var cached = eligibilityGiven;
+		if (cached == null || eligibilityEntryPoint != program.entryPoint)
+			return null;
+		var prevRefl = eligibilityReflectable;
+		if (reflectableObjects == null) {
+			if (prevRefl != null)
+				return null;
+		} else if (prevRefl == null || (prevRefl != reflectableObjects
+			&& !IrDeclarationEquality.sameStringArrays(prevRefl, reflectableObjects)))
+			return null;
+		var prevNatives = eligibilityNatives;
+		if (prevNatives == null || (prevNatives != program.natives
+			&& !IrDeclarationEquality.sameNatives(prevNatives, program.natives)))
+			return null;
+		return cached;
+	}
+
+	/** Records the eligibility `given` inputs on this setup for reuse by subsequent warm builds. */
+	public function cacheEligibilityGiven(program:IrProgram, reflectableObjects:Null<Array<String>>,
+			given:Null<Array<String>>):Void {
+		if (given != null && eligibilityGiven == given)
+			return;
+		eligibilityEntryPoint = program.entryPoint;
+		eligibilityReflectable = reflectableObjects == null ? null : reflectableObjects.copy();
+		eligibilityNatives = program.natives.copy();
+		eligibilityGiven = given != null
+			? given : IrInlineEnumEligibility.givenInputs(program, decisionLayout, reflectableObjects);
+	}
 
 	/**
 	 * The setup of `program`'s declarations for the enums `allowed` selects, laid out by `decisionLayout`'s decisions; in a session

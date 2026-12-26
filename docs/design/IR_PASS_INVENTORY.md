@@ -280,7 +280,7 @@ reruns only the functions whose operations or recorded reads changed. `--verify-
 | value-array shapes | plain element access and array natives; `$array:clear-slot`, `$array:remove-at` for what no native does for every storage | `IrValueArrayElementRewrite`, per element type | done; the generator still skips the empty `ReadOnlyArray` singleton for value elements |
 | empty `ReadOnlyArray` singletons | `$array:empty` of the result's element, no storage or allocator | `IrTargetLowering` marks typed reference ones (`$array:empty-typed`); `IrArrayFactory` names the singleton after storage selection, from the element then | done: generated IR names no representation helper; lane elements (value objects, tags) are left, see below |
 | inline enum storage | enum values and arrays as declared | `IrInlineEnumLowering`, per enum | done: a function reads the layout of each selected enum it names |
-| optional fields | places in an optional value field (`$optional-place:`: presence, value, read and write whole, method call, copy) | `IrOptionalFieldPlaces` right after the target lowering, per declared place type; the copy at `IrOptionalFieldStorage` | done; the passes before the storage stage still read its slots and helpers, so the places are resolved first |
+| optional fields | places in an optional value field (`$optional-place:`: presence, value, read and write whole, method call, copy) | `IrOptionalFieldPlaces` right before `IrOptionalFieldStorage`, per declared place type; the copy at `IrOptionalFieldStorage` | done: `IrTypeAwareWalk`, `IrOptionalScalarFlow`, and `IrStaticNullChecks` read logical places directly |
 
 ## Per pass
 

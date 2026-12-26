@@ -71,20 +71,16 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
 ### Architecture & reachability
 
 - **Reachability: remaining liveness-flip cases.** Per-function liveness
-  (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`), `IrVerifyFunctions`, and
-  presence-tracked walks are landed
+  (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`), `IrVerifyFunctions`,
+  presence-tracked walks, key-indexed incremental `inliner-components` (inert
+  leaf flips + singleton-preserving caller edge flips), and inert dead-to-live
+  method flips in `inline-enum-eligibility` are landed
   ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)).
-  Left: `inliner-components` (position-indexed; caller edges change on flips),
-  method liveness flips (which change class entries/tables), and recording each
-  helper with what it serves for redoing the early prune
-  ([docs/design/WARM_REBUILD_REUSE.md](docs/design/WARM_REBUILD_REUSE.md)).
+  Left: method-removal liveness flips for passes whose tables still depend on
+  class method lists.
 - **Architecture plan §13 steps 4 & 5.** Held on typer drain order (step 4) and
   live pruning (step 5); see
   [docs/reports/2026-11-architecture-review.md](docs/reports/2026-11-architecture-review.md).
-- **Target-free IR small follow-ups (ADR 0003 M2).** Core is complete; left:
-  inline-enum eligibility memo check still runs each warm build, and
-  optional-field place resolution still runs before the storage stage because
-  intervening passes read the slots/helpers.
 - **Decompose remaining large compiler files.** Main candidates:
   [src/compiler/ir/gen/IrGenerator.hx](src/compiler/ir/gen/IrGenerator.hx)
   (~1,325 lines) and

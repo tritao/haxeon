@@ -120,7 +120,9 @@ class ReachabilityWarmEditMain {
 			closureJoins(check);
 			declarationsChange(check);
 			classGainsField(check);
+			classGainsInertMethod(check);
 			classGainsMembers(check);
+			inlinerComponentsFlip(check);
 			unitsMarkHolds(check);
 			unitsMarkHoldsConstants(check);
 		}
@@ -468,6 +470,79 @@ class ReachabilityWarmEditMain {
 		edited("a field of a string", "var note:Null<String>;", 1, 0);
 		edited("a field of an enum", "var held:Null<Shape>;", 0, 1);
 		edited("the field of a string again", "var note:Null<String>;", 0, 1);
+	}
+
+	/**
+	 * A method liveness flip on a created class: making an inert method live widens the pruned class's method table and adds the
+	 * method function, and `inline-enum-eligibility` holds its decision (`decidesTheSame`), deciding again when a newly live
+	 * method mentions an enum in its signature.
+	 */
+	static function classGainsInertMethod(check:Bool):Void {
+		var files = initialSources();
+		files.set("Shapes.hx", StringTools.replace(shapesSource,
+			"public function get():Int return x == null ? 0 : x; }",
+			"public function get():Int return x == null ? 0 : x; "
+			+ "public function bonus():Int return 9; "
+			+ "public function take(s:Shape):Int return switch s { case Dot: 1; case Box(n): n; }; }"));
+		var session = newCompiler(files, check);
+		session.compile("Main");
+		var step = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(session.sessionScope.stageMemos);
+		function edited(label:String, call:String, grown:Int, walked:Int):Void {
+			var grew = step.growCount,
+				ran = step.walkCount,
+				text = StringTools.replace(mainSource, "new Shapes().get()", 'new Shapes().get() + $call');
+			files.set("Main.hx", text);
+			session.update("Main.hx", text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw '$label: the warm module differs from a fresh one';
+			if (step.growCount - grew != grown || step.walkCount - ran != walked)
+				throw '$label${check ? ", checked" : ""}: the eligibility went on ${step.growCount - grew} times and decided ${step.walkCount - ran}, not $grown and $walked';
+		}
+		edited("an inert method becomes live", "new Shapes().bonus()", 1, 0);
+		edited("a method naming an enum becomes live", "new Shapes().take(Shapes.Shape.Dot)", 0, 1);
+	}
+
+	/**
+	 * With inlining enabled, `inliner-components` is key-indexed and preserves its non-singleton SCC map across leaf liveness
+	 * flips without running full Tarjan, while introducing mutual recursion triggers a fresh Tarjan run.
+	 */
+	static function inlinerComponentsFlip(check:Bool):Void {
+		function newInliningCompiler(files:Map<String, String>, checkReuse:Bool):Compiler {
+			var session = new Compiler("stdlib");
+			session.livePatching = false;
+			session.developmentMetadata = false;
+			session.options = new CompileOptions({inlining: true, checkReuse: checkReuse, verifyIr: true});
+			session.addSourceRoot("stdlib");
+			for (path => text in files)
+				session.update(path, text);
+			return session;
+		}
+		var files = initialSources(), session = newInliningCompiler(files, check);
+		session.compile("Main");
+		var inlining = session.sessionScope.stageMemos.inliner();
+		function edited(label:String, path:String, text:String, expectedTarjan:Int):Void {
+			var before = inlining.tarjanRuns;
+			files.set(path, text);
+			session.update(path, text);
+			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+				fresh = newInliningCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+			if (warm.compare(fresh) != 0)
+				throw 'inliner-components, $label: the warm module differs from a fresh one';
+			if (inlining.tarjanRuns - before != expectedTarjan)
+				throw 'inliner-components, $label${check ? ", checked" : ""}: ran full Tarjan ${inlining.tarjanRuns - before} times, expected $expectedTarjan';
+		}
+		edited("leaf becomes live", "Main.hx",
+			StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();"), 0);
+		edited("leaf becomes dead", "Main.hx",
+			StringTools.replace(mainSource, " + Used.two()", ""), 0);
+		edited("restore baseline", "Main.hx", mainSource, 0);
+		// Mutual recursion between Used.one and Used.two merges them into a new multi-node SCC.
+		edited("mutual recursion forms SCC", "Used.hx",
+			"class Used { public static function one(n:Int = 1):Int return n <= 0 ? 1 : two(n - 1); "
+			+ "public static function two(n:Int = 1):Int return n <= 0 ? 2 : one(n - 1); "
+			+ "public static function three():Int return 3; }", 1);
 	}
 
 	/**

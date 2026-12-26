@@ -51,6 +51,7 @@ class IrInlineEnumLayout {
 	final rejected:Map<String, Bool> = [];
 	final valueCopies:Map<String, String> = [];
 	var decisionPlanner:Null<IrInlineEnumLayout>;
+	var cachedInputs:Null<String> = null;
 
 	/** The session's stage memos and their kind of the lanes this layout lays out (`lanesOf`); null without a session. */
 	final stageMemos:Null<IrStageMemos>;
@@ -123,6 +124,9 @@ class IrInlineEnumLayout {
 	 * are canonical, and the classification objects' value layouts.
 	 */
 	public function inputs():String {
+		var known = cachedInputs;
+		if (known != null)
+			return known;
 		var parts = [configuration(pointerBits, target, canonical)];
 		var classification = classificationObjects;
 		if (classification != null)
@@ -131,7 +135,7 @@ class IrInlineEnumLayout {
 					parts.push(object.name + (object.nativeLayout != null ? " native " : " ")
 						+ [for (field in object.fields) field.name + ":"
 						+ compiler.ir.IrTypeIdentity.text(IrTypeTools.valueType(field.type))].join(","));
-		return parts.join("\n");
+		return cachedInputs = parts.join("\n");
 	}
 
 	/** Recursive and disproportionately large enum payloads remain boxed. */

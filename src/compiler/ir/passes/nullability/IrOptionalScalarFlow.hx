@@ -1008,7 +1008,21 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		return result;
 	}
 
-	function physicalField(type:IrType, physicalName:String):Null<{path:Array<String>, presence:Bool}> {
+	function physicalField(type:IrType, symbol:IrSymbol):Null<{path:Array<String>, presence:Bool}> {
+		switch symbol.request {
+			case OptionalPlace(Present(field, path)):
+				var declared = declaredField(type, field);
+				if (declared != null && optional(IrTypeTools.valueType(declared.type)) != null)
+					return {path: [field].concat(path), presence: true};
+				return null;
+			case OptionalPlace(Value(field, path)):
+				var declared = declaredField(type, field);
+				if (declared != null && optional(IrTypeTools.valueType(declared.type)) != null)
+					return {path: [field].concat(path), presence: false};
+				return null;
+			default:
+		}
+		var physicalName = symbol.name;
 		var name:Null<String> = switch type {
 			case Obj(valueSym): var value = valueSym.name();
 				value;
@@ -1184,8 +1198,8 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					return false;
 				case IrOpcode.FieldGet if (values.exists(out) && !alias.exists(operand(row, 0))):
 				case IrOpcode.FieldGet if (alias.exists(operand(row, 0))):
-					var ownerType = typeOf(operand(row, 0)), field = body.symbol(row).name;
-					if (physicalField(ownerType, field) == null && declaredField(ownerType, field) == null)
+					var ownerType = typeOf(operand(row, 0)), sym = body.symbol(row), field = sym.name;
+					if (physicalField(ownerType, sym) == null && declaredField(ownerType, field) == null)
 						return false;
 					var declaration = declaredField(ownerType, field);
 					if (declaration != null)
@@ -1195,8 +1209,9 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 						}
 				case IrOpcode.FieldSet if (alias.exists(operand(row, 0)) && !alias.exists(operand(row, 1))):
 					var ownerType = typeOf(operand(row, 0)),
-						field = body.symbol(row).name,
-						physical = physicalField(ownerType, field),
+						sym = body.symbol(row),
+						field = sym.name,
+						physical = physicalField(ownerType, sym),
 						declared = declaredField(ownerType, field);
 					if (physical == null && declared == null)
 						return false;
@@ -1605,9 +1620,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 							phiInstall.push({id: out, where: where});
 					case IrOpcode.FieldGet if (alias.exists(operand(0))):
 						var owner = operand(0),
-							name = body.symbol(row).name,
+							sym = body.symbol(row),
+							name = sym.name,
 							a:OptionalAlias = cast alias.get(owner),
-							physical = physicalField(typeOf(owner), name),
+							physical = physicalField(typeOf(owner), sym),
 							path = a.path.concat([name]),
 							root = partsAt(IrValueId.of(a.root));
 						if (physical != null)
@@ -1630,9 +1646,10 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 					case IrOpcode.FieldSet if (alias.exists(operand(0))):
 						var owner = operand(0),
 							value = operand(1),
-							name = body.symbol(row).name,
+							sym = body.symbol(row),
+							name = sym.name,
 							a:OptionalAlias = cast alias.get(owner),
-							physical = physicalField(typeOf(owner), name),
+							physical = physicalField(typeOf(owner), sym),
 							path = a.path.concat([name]),
 							holder = holders.get(a.root);
 						// Every alias that is written to has a holder for its root (made above).

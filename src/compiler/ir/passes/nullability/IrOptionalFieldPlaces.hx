@@ -29,11 +29,11 @@ import compiler.ir.reuse.IrFactReader;
  * - calls of `callName` (the owner and the arguments): a method of the value object at the place, called on the place itself;
  * - calls of `copyName` (the target owner, then the source owner): one optional field's value copied to another.
  *
- * Per function (`IrFunctionPass`), this stage, right after the target lowering, gives each operation but the copy the slot or
- * helper `IrOptionalFieldStorage` names for it, as the passes between here and that stage read those; a read whole of a value
- * that is there reads the declared type at the place (`UNWRAPPED`). The copy is the storage stage's own and stays until it.
- * With `--verify-ir`, generated IR names no optional field slot or helper (`IrVerifier.verifyTargetFree`), and the verifier
- * rejects an operation its stage left.
+ * Per function (`IrFunctionPass`), this stage runs right before `IrOptionalFieldStorage` and gives each operation but the copy
+ * the slot or helper `IrOptionalFieldStorage` names for it; a read whole of a value that is there reads the declared type at the
+ * place (`UNWRAPPED`). Intervening passes (`IrTypeAwareWalk`, `IrOptionalScalarFlow`, `IrStaticNullChecks`) read the logical
+ * place operations directly. The copy is the storage stage's own and stays until it. With `--verify-ir`, generated IR names no
+ * optional field slot or helper (`IrVerifier.verifyTargetFree`), and the verifier rejects an operation its stage left.
  */
 class IrOptionalFieldPlaces extends IrFunctionPass {
 	public static inline final STAGE = "optional-field-places";
