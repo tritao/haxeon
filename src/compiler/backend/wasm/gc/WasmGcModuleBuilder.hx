@@ -328,7 +328,7 @@ class WasmGcModuleBuilder {
 				scratchTop,
 				scratchAllocator,
 				scratchRestorer
-			], gcContext.closureProbeQueryTargets);
+			].concat(plan.closureSignatureDigest()), gcContext.closureProbeQueryTargets);
 		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
 			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
 		var deferredCompaction:Map<Int, Bool> = [];

@@ -80,6 +80,23 @@ class WasmGcTypePlan {
 		return result;
 	}
 
+	/** 128-bit digest of all assigned closure signature IDs, for backend unit-cache invalidation. */
+	public function closureSignatureDigest():Array<Int> {
+		var entries = [
+			for (typeId => sigId in closureSignatureIds)
+				{text: IrTypeIdentity.text(IrTypeIds.type(typeId)), sig: sigId}
+		];
+		entries.sort((left, right) -> Reflect.compare(left.text, right.text));
+		var digest = new portable.WideDigest();
+		digest.int(entries.length);
+		for (entry in entries) {
+			digest.string(entry.text);
+			digest.int(entry.sig);
+		}
+		digest.finish();
+		return [digest.first, digest.second, digest.third, digest.fourth];
+	}
+
 	public var byteArrayTypeIndex(default, null):Int = -1;
 
 	/** Lane-array types are reserved only when a program contains an inline value-array allocator. */

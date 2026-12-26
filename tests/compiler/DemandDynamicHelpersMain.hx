@@ -33,8 +33,10 @@ class DemandDynamicHelpersMain {
 		checkWasmGcTableScaling();
 		checkWasmGcDynamicArrayScaling();
 		checkWasmGcDynamicArraySemantics();
+		checkWasmGcClosureDispatchScaling();
+		checkWasmGcClosureDispatchSemantics();
 		checkBlockLocalCoalescingAboveCap();
-		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, and large-function block-local coalescing");
+		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure dispatch, and large-function block-local coalescing");
 	}
 
 	/** Only structs that can escape into Dynamic get arms in `$value-dynamic-equal`. */
@@ -751,6 +753,174 @@ class DemandDynamicHelpersMain {
 		if (sys.FileSystem.exists(path))
 			sys.FileSystem.deleteFile(path);
 		expect(code == 0, 'Wasm GC dynamic array Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Scaling distinct closure signatures from 2 -> 40 across arities 0..3 must keep Wasm GC
+	 * `__haxeon_closure_invoke_<arity>` and `__haxeon_closure_arity` sizes strictly O(1) via contiguous
+	 * per-arity signature IDs and `call_indirect` table dispatch, and execute all 40 signatures cleanly under Node.js.
+	 */
+	static function checkWasmGcClosureDispatchScaling():Void {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [];
+			for (i in 0...count)
+				lines.push('class Box$i { public final v:Int; public function new(v:Int) this.v = v; }');
+			lines.push("function invoke0(f:Dynamic):Dynamic { var g:() -> Dynamic = cast f; return g(); }");
+			lines.push("function invoke1(f:Dynamic, a:Dynamic):Dynamic { var g:(Dynamic) -> Dynamic = cast f; return g(a); }");
+			lines.push("function invoke2(f:Dynamic, a:Dynamic, b:Dynamic):Dynamic { var g:(Dynamic, Dynamic) -> Dynamic = cast f; return g(a, b); }");
+			lines.push("function invoke3(f:Dynamic, a:Dynamic, b:Dynamic, c:Dynamic):Dynamic { var g:(Dynamic, Dynamic, Dynamic) -> Dynamic = cast f; return g(a, b, c); }");
+			lines.push("function main():Int {");
+			lines.push("\tvar sum = 0;");
+			for (i in 0...count) {
+				lines.push('\tvar f0_$i:() -> Box$i = () -> new Box$i(${i + 1});');
+				lines.push('\tvar r0_$i:Box$i = cast invoke0(f0_$i);');
+				lines.push('\tvar f1_$i:(Box$i) -> Box$i = (x:Box$i) -> new Box$i(x.v + 1);');
+				lines.push('\tvar r1_$i:Box$i = cast invoke1(f1_$i, r0_$i);');
+				lines.push('\tvar f2_$i:(Box$i, Int) -> Box$i = (x:Box$i, d:Int) -> new Box$i(x.v + d);');
+				lines.push('\tvar r2_$i:Box$i = cast invoke2(f2_$i, r1_$i, 2);');
+				lines.push('\tvar f3_$i:(Box$i, Int, Bool) -> Box$i = (x:Box$i, d:Int, b:Bool) -> new Box$i(x.v + (b ? d : 0));');
+				lines.push('\tvar r3_$i:Box$i = cast invoke3(f3_$i, r2_$i, 3, true);');
+				lines.push('\tsum += r3_$i.v;');
+			}
+			lines.push("\treturn sum;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var small = measure(2), large = measure(40);
+		for (name in [
+			"__haxeon_closure_arity",
+			"__haxeon_closure_invoke_0",
+			"__haxeon_closure_invoke_1",
+			"__haxeon_closure_invoke_2",
+			"__haxeon_closure_invoke_3"
+		]) {
+			var s = small.sizes.get(name), l = large.sizes.get(name);
+			if (s == null || l == null)
+				throw 'expected Wasm GC closure helper $name to be emitted';
+			var sv:Int = s, lv:Int = l;
+			var diff = lv > sv ? lv - sv : sv - lv;
+			expect(diff <= 16, '$name size grew with closure signatures: small=${sv}B, large=${lv}B');
+			expect(lv <= 80, '$name exceeded O(1) budget at 40 signatures: ${lv}B');
+		}
+		// Execute the 40-signature module under Node.js: sum_{i=0..39} ((i + 1) + 1 + 2 + 3) = 40*7 + 40*39/2 = 1060.
+		var path = "out/demand-closure-dispatch-scaling-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, large.bytes);
+		var js =
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);if(!WebAssembly.validate(b))throw Error("invalid wasm");const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;const r=e.main();if(r!==1060)throw Error("expected 1060, got "+r);';
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC closure dispatch scaling Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Executes Wasm GC O(1) closure dispatch across arities 0, 1, 2, 3, void/primitive/object returns,
+	 * instance closures, adapter unwrapping/identity, wrong-arity errors, and null closure handling under Node.js.
+	 */
+	static function checkWasmGcClosureDispatchSemantics():Void {
+		var source = [
+			"class Counter {",
+			"\tpublic var total:Int;",
+			"\tpublic function new(total:Int) this.total = total;",
+			"\tpublic function read():Int return total;",
+			"\tpublic function add(delta:Int):Void total += delta;",
+			"}",
+			"function fails(action:() -> Void):Bool {",
+			"\ttry action() catch (_:Dynamic) return true;",
+			"\treturn false;",
+			"}",
+			"function main():Int {",
+			"\tvar c = new Counter(10);",
+			"\t// Arity 0: primitive return, instance closure, void return.",
+			"\tvar f0Int:() -> Int = () -> 7;",
+			"\tvar d0Int:() -> Dynamic = cast (f0Int:Dynamic);",
+			"\tif ((cast d0Int():Int) != 7) return 1;",
+			"\tvar f0Float:() -> Float = cast (f0Int:Dynamic);",
+			"\tif (f0Float() != 7.0) return 2;",
+			"\tvar d0Method:() -> Dynamic = cast (c.read:Dynamic);",
+			"\tif ((cast d0Method():Int) != 10) return 3;",
+			"\tvar side0 = 0;",
+			"\tvar f0Void:() -> Void = () -> side0 += 5;",
+			"\tvar d0Void:() -> Dynamic = cast (f0Void:Dynamic);",
+			"\tif (d0Void() != null || side0 != 5) return 4;",
+			"\t// Arity 1: primitive return, bool->string, void instance closure, re-cast identity.",
+			"\tvar f1Int:(Int) -> Int = x -> x * 3;",
+			"\tvar d1Dyn:(Dynamic) -> Dynamic = cast (f1Int:Dynamic);",
+			"\tif ((cast d1Dyn(4):Int) != 12) return 5;",
+			"\tvar f1Recast:(Int) -> Float = cast (d1Dyn:Dynamic);",
+			"\tif (f1Recast(5) != 15.0) return 6;",
+			"\tif ((d1Dyn:Dynamic) != (f1Int:Dynamic)) return 7;",
+			"\tvar f1Bool:(Bool) -> String = b -> b ? \"yes\" : \"no\";",
+			"\tvar d1Bool:(Dynamic) -> Dynamic = cast (f1Bool:Dynamic);",
+			"\tif ((cast d1Bool(true):String) != \"yes\" || (cast d1Bool(false):String) != \"no\") return 8;",
+			"\tvar d1Void:(Dynamic) -> Dynamic = cast (c.add:Dynamic);",
+			"\tif (d1Void(6) != null || c.total != 16) return 9;",
+			"\t// Arity 2: mixed primitive/object args, primitive & void returns.",
+			"\tvar f2Mix:(Counter, Float) -> Float = (ctr, scale) -> ctr.total * scale;",
+			"\tvar d2Mix:(Dynamic, Dynamic) -> Dynamic = cast (f2Mix:Dynamic);",
+			"\tif ((cast d2Mix(c, 2.5):Float) != 40.0) return 10;",
+			"\tvar side2 = 0;",
+			"\tvar f2Void:(Int, Int) -> Void = (a, b) -> side2 = a - b;",
+			"\tvar d2Void:(Dynamic, Dynamic) -> Dynamic = cast (f2Void:Dynamic);",
+			"\tif (d2Void(20, 7) != null || side2 != 13) return 11;",
+			"\t// Arity 3: mixed args, primitive & void returns.",
+			"\tvar f3:(Int, Bool, String) -> Int = (n, flag, s) -> (flag ? n : -n) + s.length;",
+			"\tvar d3:(Dynamic, Dynamic, Dynamic) -> Dynamic = cast (f3:Dynamic);",
+			"\tif ((cast d3(10, true, \"abc\"):Int) != 13 || (cast d3(10, false, \"hi\"):Int) != -8) return 12;",
+			"\tvar side3 = 0;",
+			"\tvar f3Void:(Int, Int, Int) -> Void = (a, b, k) -> side3 = a + b + k;",
+			"\tvar d3Void:(Dynamic, Dynamic, Dynamic) -> Dynamic = cast (f3Void:Dynamic);",
+			"\tif (d3Void(1, 2, 3) != null || side3 != 6) return 13;",
+			"\t// Wrong-arity and non-closure casts must fail catchably.",
+			"\tif (!fails(() -> { var bad:(Dynamic, Dynamic) -> Dynamic = cast (f1Int:Dynamic); bad(1, 2); })) return 14;",
+			"\tif (!fails(() -> { var bad:() -> Dynamic = cast (f2Mix:Dynamic); bad(); })) return 15;",
+			"\tif (!fails(() -> { var bad:(Dynamic) -> Dynamic = cast (\"not-a-fn\":Dynamic); bad(1); })) return 16;",
+			"\t// Null closure casts to null without throwing, and calling a null closure fails catchably.",
+			"\tvar nullDyn:Dynamic = null;",
+			"\tvar nullFn:Null<(Dynamic) -> Dynamic> = cast nullDyn;",
+			"\tif (nullFn != null) return 17;",
+			"\tif (!fails(() -> { var nonNull:(Dynamic) -> Dynamic = cast nullDyn; nonNull(1); })) return 18;",
+			"\treturn 42;",
+			"}"
+		].join("\n");
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+		compiler.update("Main.hx", source);
+		var ir = compiler.compile("Main").ir;
+		var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+			target: WasmGc,
+			debugNames: true
+		});
+		var path = "out/demand-closure-dispatch-semantics-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, compiled.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC closure dispatch semantics Node.js execution failed ($code): $output $error');
 	}
 
 	/** Functions exceeding `MAX_LOCALS` still coalesce block-local temporaries cleanly. */
