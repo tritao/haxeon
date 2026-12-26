@@ -69,6 +69,55 @@ class TrimTablesMain {
 			named = Std.string(error).indexOf('names class "Declared"') >= 0;
 		expect(named, "The table check did not name the class a native signature needs");
 		expect(program.staticFields.length == 0, "An unused global stayed");
+
+		// Pre-pruned plain builds trim declaration tables directly via `trimTablesFromProgram` / `HlPlainBuild.trim`
+		// without running a second reachability walk.
+		var prePruned = new IrProgram("main");
+		prePruned.reachedNatives = new compiler.core.Symbol.SymbolMap<Bool>();
+		prePruned.objects = [
+			{
+				name: "Named",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [],
+				methods: [
+					{name: "live", functionName: compiler.ir.IrSymbol.of("main")},
+					{name: "pruned", functionName: compiler.ir.IrSymbol.of("gone")}
+				]
+			},
+			object("Unused"),
+			object("Declared"),
+			object("Returned")
+		];
+		prePruned.natives = [
+			{
+				name: "unusedNative",
+				library: "std",
+				symbol: "unused_native",
+				arguments: [],
+				result: Void
+			},
+			{
+				name: "calledNative",
+				library: "std",
+				symbol: "called_native",
+				arguments: [Obj(SymbolTable.intern("Declared"))],
+				result: Obj(SymbolTable.intern("Returned"))
+			}
+		];
+		prePruned.staticFields = [{name: "Unused.global", type: I32}];
+		prePruned.functions = program.functions.copy();
+		var trimmed = compiler.backend.hl.incremental.HlPlainBuild.trim(prePruned, true);
+		var trimmedNames = [for (kept in trimmed.objects) kept.name];
+		expect(trimmedNames.indexOf("Named") >= 0 && trimmedNames.indexOf("Unused") < 0
+			&& trimmedNames.indexOf("Declared") >= 0 && trimmedNames.indexOf("Returned") >= 0,
+			'HlPlainBuild.trim kept wrong classes: $trimmedNames');
+		expect(trimmed.objects[0].methods.length == 1 && trimmed.objects[0].methods[0].name == "live",
+			"HlPlainBuild.trim did not drop dangling method entries");
+		expect([for (native in trimmed.natives) native.name].join(",") == "calledNative",
+			"HlPlainBuild.trim kept an uncalled native or dropped the called one");
+		expect(trimmed.staticFields.length == 0, "HlPlainBuild.trim kept an unused global");
 		Sys.println("PASS: trimming the module tables keeps a class named by a type value and keeps a class named by the signature of a kept native, and drops unreferenced classes, natives and globals");
 	}
 }

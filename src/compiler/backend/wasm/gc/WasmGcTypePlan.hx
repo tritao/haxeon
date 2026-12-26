@@ -311,6 +311,15 @@ class WasmGcTypePlan {
 		return result;
 	}
 
+	/** Interface implementors that do not have a dense class id (e.g. value structs or un-numbered classes). */
+	public function nonClassIdInterfaceImplementors(interfaceName:String):Array<Int> {
+		var classIds = program.classIds.ids, result:Array<Int> = [];
+		for (object in orderedObjects)
+			if (!classIds.exists(object.name) && objectImplementsInterface(object.name, interfaceName))
+				result.push(objectType(object.name));
+		return result;
+	}
+
 	public function enumType(name:String):Int
 		return requireSymbolIndex(enumTypeIndices, SymbolTable.known(name), 'Unknown Wasm GC enum type "$name"');
 

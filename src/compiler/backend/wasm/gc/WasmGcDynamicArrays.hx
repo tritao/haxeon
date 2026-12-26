@@ -561,22 +561,55 @@ class WasmGcDynamicArrays {
 	}
 
 	function inlineValueTypeName(valueLocal:Int):Int {
-		var result = allocateLocal(plan.valueType(Bytes));
+		var result = allocateLocal(plan.valueType(Bytes)),
+			gc = sharedRepresentation.gc;
 		function when(test:Array<WasmInstruction>, name:String):Void {
 			push([LocalGet(valueLocal)].concat(test).concat([If(null)]));
 			push(handled(representation.constantString(name, result, [])));
 			body.push(End);
 		}
 		push(handled(representation.constantString("Object", result, [])));
-		// Later matches win, so derived classes are tested after their bases.
-		var live = WasmRuntimeSupport.collectLiveRuntimeTypes(program);
-		for (object in objectsBaseFirst(live.objects, live.reflects))
-			if (plan.hasObjectType(object))
-				when([RefTest({nullable: false, heap: Type(plan.objectType(object))})],
-					WasmModuleSupport.runtimeClassName(object));
-		for (enumDecl in program.enums)
-			if (plan.hasEnumType(enumDecl.name) && (live.reflects || live.enums.exists(enumDecl.name)))
-				when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
+		var live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> functions.exists(fn.name)),
+			classIds = program.classIds.ids,
+			root = plan.objectRootTypeIndex;
+		if (root >= 0) {
+			var classId = allocateLocal(I32), entry = allocateLocal(I32);
+			push([
+				LocalGet(valueLocal),
+				RefTest({nullable: false, heap: Type(root)}),
+				If(null),
+				LocalGet(valueLocal),
+				RefCast({nullable: false, heap: Type(root)}),
+				StructGet(root, 0),
+				I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
+				I32Sub,
+				LocalSet(classId)
+			]);
+			push(gc.emitClassNameLookup(classId, entry, result));
+			// Fallback only for live non-value classes without a dense class id (normally empty).
+			for (object in objectsBaseFirst(live.objects, live.reflects))
+				if (plan.hasObjectType(object) && !classIds.exists(object))
+					when([RefTest({nullable: false, heap: Type(plan.objectType(object))})],
+						WasmModuleSupport.runtimeClassName(object));
+			body.push(Else);
+		}
+		if (plan.enumRootTypeIndex >= 0) {
+			var liveEnums = [
+				for (enumDecl in program.enums)
+					if (plan.hasEnumType(enumDecl.name) && (live.reflects || live.enums.exists(enumDecl.name)))
+					enumDecl
+			];
+			if (liveEnums.length > 0) {
+				push([
+					LocalGet(valueLocal),
+					RefTest({nullable: false, heap: Type(plan.enumRootTypeIndex)}),
+					If(null)
+				]);
+				for (enumDecl in liveEnums)
+					when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
+				body.push(End);
+			}
+		}
 		if (elements.length != 0)
 			when([RefTest({nullable: false, heap: Type(wrapper())})], "Array");
 		when([RefTest({nullable: false, heap: Type(plan.bytesTypeIndex)})], "String");
@@ -584,6 +617,8 @@ class WasmGcDynamicArrays {
 			when([RefTest({nullable: false, heap: Type(plan.boxedPrimitiveType(type))})],
 				WasmArraySemantics.staticTypeName(type));
 		when([RefIsNull], "null");
+		if (root >= 0)
+			body.push(End);
 		return result;
 	}
 

@@ -43,6 +43,19 @@ class WasmGcContext {
 	final stringGlobals:Map<String, Int> = [];
 	final stringPool:WasmStringPool = new WasmStringPool();
 	var stringPoolFn:Int = -1;
+	var classNameTable:Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		narrow:Bool,
+		segment:Int
+	}> = null;
+	final sparseNameTables:Array<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		segment:Int
+	}> = [];
 	public var stringLiteralTouches(default, null):Int = 0;
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
@@ -100,20 +113,249 @@ class WasmGcContext {
 		return segment;
 	}
 
-	/**
-	 * The string literal `value` into local `destination` (of the bytes type): each literal is allocated once, lazily,
-	 * through a shared module string-pool helper so repeated call sites emit only a constant index and call.
-	 */
-	public function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
+	/** Interns `value` in the shared string pool and reserves `__haxeon_string_literal` if needed. */
+	public function internStringPool(value:String):Int {
 		stringLiteralTouches++;
 		var id = stringPool.intern(value);
 		if (stringPoolFn < 0)
 			stringPoolFn = module.addFunction(new WasmFunction("__haxeon_string_literal",
 				plan.wasmFunctionType([I32], Bytes)));
+		return id;
+	}
+
+	/** Function index of `__haxeon_string_literal`, reserving it on first use. */
+	public function stringPoolFunction():Int {
+		if (stringPoolFn < 0)
+			stringPoolFn = module.addFunction(new WasmFunction("__haxeon_string_literal",
+				plan.wasmFunctionType([I32], Bytes)));
+		return stringPoolFn;
+	}
+
+	/**
+	 * The string literal `value` into local `destination` (of the bytes type): each literal is allocated once, lazily,
+	 * through a shared module string-pool helper so repeated call sites emit only a constant index and call.
+	 */
+	public function stringLiteral(value:String, destination:Int):Array<WasmInstruction> {
+		var id = internStringPool(value);
 		return [
 			I32Const(id),
 			Call(stringPoolFn),
 			LocalSet(destination)
+		];
+	}
+
+	/**
+	 * Dense passive table mapping `classId -> stringPoolId + 1` (0 when absent) shared by `__std_string` and
+	 * `__haxeon_value_type_name`, replacing per-class Wasm code arms with one O(1) array lookup.
+	 */
+	public function ensureClassNameTable():Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		narrow:Bool,
+		segment:Int
+	}> {
+		if (classNameTable != null)
+			return classNameTable;
+		var count = plan.runtimeTypeIds.classHashes.length;
+		if (count == 0)
+			return null;
+		var program = plan.program,
+			classIds = program.classIds.ids,
+			live = compiler.backend.wasm.WasmRuntimeSupport.collectLiveRuntimeTypes(program,
+				fn -> functions.exists(fn.name));
+		var liveClass:Map<String, Bool> = [];
+		for (object in program.objects)
+			if (!object.isValue && plan.hasObjectType(object.name)
+				&& !compiler.backend.wasm.WasmModuleSupport.isSyntheticRuntimeObject(object)
+				&& (live.reflects || live.objects.exists(object.name)))
+				liveClass.set(object.name, true);
+		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
+		var entries = [for (_ in 0...count) 0], maxEntry = 0, any = false;
+		for (name => id in classIds) {
+			if (id < 0 || id >= count)
+				continue;
+			var printed:Null<String> = name;
+			while (printed != null && !liveClass.exists(printed))
+				printed = bases.get(printed);
+			if (printed != null) {
+				var entry = internStringPool(compiler.backend.wasm.WasmModuleSupport.runtimeClassName(printed)) + 1;
+				entries[id] = entry;
+				if (entry > maxEntry)
+					maxEntry = entry;
+				any = true;
+			}
+		}
+		if (!any)
+			return null;
+		var narrow = maxEntry <= 0xFFFF,
+			bytes = haxe.io.Bytes.alloc(count * (narrow ? 2 : 4));
+		if (narrow)
+			for (i in 0...count)
+				bytes.setUInt16(i * 2, entries[i]);
+		else
+			for (i in 0...count)
+				bytes.setInt32(i * 4, entries[i]);
+		var segment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: bytes,
+			passive: true,
+			censusCategory: "class names"
+		});
+		// Keep table types outside the program's recursive group so nominal type identity is unchanged.
+		var arrayType = narrow
+			? module.addType({finalType: true, supertypes: [], composite: Array({type: I16, mutable: false})})
+			: (plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})}));
+		var global = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(arrayType)}),
+			mutable: true,
+			init: [RefNull(Type(arrayType))]
+		});
+		classNameTable = {
+			global: global,
+			count: count,
+			arrayType: arrayType,
+			narrow: narrow,
+			segment: segment
+		};
+		return classNameTable;
+	}
+
+	/** Emits an O(1) lookup of `classIdLocal` in the shared dense class-name table into `outputLocal`. */
+	public function emitClassNameLookup(classIdLocal:Int, entryLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var table = ensureClassNameTable();
+		if (table == null)
+			return [];
+		var read:WasmInstruction = table.narrow ? ArrayGetUnsigned(table.arrayType) : ArrayGet(table.arrayType);
+		return [
+			LocalGet(classIdLocal),
+			I32Const(table.count),
+			I32LtU,
+			If(null),
+			GlobalGet(table.global),
+			LocalGet(classIdLocal),
+			read,
+			LocalTee(entryLocal),
+			If(null),
+			LocalGet(entryLocal),
+			I32Const(1),
+			I32Sub,
+			Call(stringPoolFunction()),
+			LocalSet(outputLocal),
+			End,
+			End
+		];
+	}
+
+	/**
+	 * Emits a lookup of `typeIdLocal` against sorted `(runtimeTypeId, name)` pairs into `outputLocal`, using direct
+	 * comparisons for tiny sets and a passive `i32` binary-search table for larger ones (O(1) code size).
+	 */
+	public function emitSparseObjectNameLookup(typeIdLocal:Int, entries:Array<{id:Int, name:String}>,
+			allocateLocal:WasmValueType->Int, outputLocal:Int):Array<WasmInstruction> {
+		if (entries.length == 0)
+			return [];
+		entries.sort((left, right) -> left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+		if (entries.length <= 4) {
+			var body:Array<WasmInstruction> = [];
+			for (entry in entries) {
+				body.push(LocalGet(typeIdLocal));
+				body.push(I32Const(entry.id));
+				body.push(I32Eq);
+				body.push(If(null));
+				for (ins in stringLiteral(entry.name, outputLocal))
+					body.push(ins);
+				body.push(End);
+			}
+			return body;
+		}
+		var count = entries.length,
+			bytes = haxe.io.Bytes.alloc(count * 8);
+		for (i in 0...count) {
+			bytes.setInt32(i * 8, entries[i].id);
+			bytes.setInt32(i * 8 + 4, internStringPool(entries[i].name));
+		}
+		var segment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: bytes,
+			passive: true,
+			censusCategory: "class names"
+		});
+		var arrayType = plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})});
+		var global = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(arrayType)}),
+			mutable: true,
+			init: [RefNull(Type(arrayType))]
+		});
+		sparseNameTables.push({
+			global: global,
+			count: count,
+			arrayType: arrayType,
+			segment: segment
+		});
+		var low = allocateLocal(I32),
+			high = allocateLocal(I32),
+			mid = allocateLocal(I32),
+			key = allocateLocal(I32);
+		return [
+			I32Const(0),
+			LocalSet(low),
+			I32Const(count),
+			LocalSet(high),
+			Block(null),
+			Loop(null),
+			LocalGet(low),
+			LocalGet(high),
+			I32LtS,
+			I32Eqz,
+			BrIf(1),
+			LocalGet(low),
+			LocalGet(high),
+			I32Add,
+			I32Const(1),
+			I32ShrU,
+			LocalSet(mid),
+			GlobalGet(global),
+			LocalGet(mid),
+			I32Const(1),
+			I32Shl,
+			ArrayGet(arrayType),
+			LocalTee(key),
+			LocalGet(typeIdLocal),
+			I32Eq,
+			If(null),
+			GlobalGet(global),
+			LocalGet(mid),
+			I32Const(1),
+			I32Shl,
+			I32Const(1),
+			I32Add,
+			ArrayGet(arrayType),
+			Call(stringPoolFunction()),
+			LocalSet(outputLocal),
+			Br(2),
+			End,
+			LocalGet(key),
+			LocalGet(typeIdLocal),
+			I32LtS,
+			If(null),
+			LocalGet(mid),
+			I32Const(1),
+			I32Add,
+			LocalSet(low),
+			Else,
+			LocalGet(mid),
+			LocalSet(high),
+			End,
+			Br(0),
+			End,
+			End
 		];
 	}
 
@@ -238,7 +480,7 @@ class WasmGcContext {
 		body.push(Return);
 		module.setFunction(stringPoolFn,
 			new WasmFunction("__haxeon_string_literal", plan.wasmFunctionType([I32], Bytes), locals, body));
-		return [
+		var init:Array<WasmInstruction> = [
 			I32Const(0),
 			I32Const(count + 1),
 			ArrayNewData(metaType, metaSegment),
@@ -247,6 +489,20 @@ class WasmGcContext {
 			ArrayNewDefault(cacheType),
 			GlobalSet(cacheGlobal)
 		];
+		var classTable = classNameTable;
+		if (classTable != null) {
+			init.push(I32Const(0));
+			init.push(I32Const(classTable.count));
+			init.push(ArrayNewData(classTable.arrayType, classTable.segment));
+			init.push(GlobalSet(classTable.global));
+		}
+		for (sparse in sparseNameTables) {
+			init.push(I32Const(0));
+			init.push(I32Const(sparse.count * 2));
+			init.push(ArrayNewData(sparse.arrayType, sparse.segment));
+			init.push(GlobalSet(sparse.global));
+		}
+		return init;
 	}
 
 	/**

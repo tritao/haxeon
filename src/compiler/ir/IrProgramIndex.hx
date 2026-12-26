@@ -122,6 +122,10 @@ class IrProgramIndex {
 		return tables == null ? none.interfaces : tables.interfaces ?? none.interfaces;
 	}
 
+	/** The enums as the program or assembly holds them now. */
+	public function enums():Array<IrEnum>
+		return enumList();
+
 	function functionList():Array<IrFunction> {
 		var source = program;
 		if (source != null)

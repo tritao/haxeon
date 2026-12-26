@@ -155,8 +155,7 @@ class IrPipeline {
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
 		new IrStage("post-inline-prune", postInlinePrune).withChanges(postInlinePruneWithChanges).memoized()
-			.when(pruningProgram)
-			.inRelease(),
+			.when(pruningPlainProgram),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
@@ -272,8 +271,8 @@ class IrPipeline {
 	static function lowersEnums(assembly:IrAssembly, context:IrPipelineContext):Bool
 		return context.laneTarget != null;
 
-	static function pruningProgram(program:IrProgram, context:IrPipelineContext):Bool
-		return context.pruneFromEntry;
+	static function pruningPlainProgram(program:IrProgram, context:IrPipelineContext):Bool
+		return context.pruneFromEntry && !context.livePatching && (context.isRelease() || !context.isWasm());
 
 	static function inlinesEnumPayloads(program:IrProgram, context:IrPipelineContext):Bool
 		return IrInlineEnumPayloads.hasCandidates(program);
@@ -576,7 +575,7 @@ class IrPipeline {
 		// The created set holds whenever the build walked from its entry, as for the interface boxes (IrProgram.createdClasses).
 		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
 			walk == null ? null : walk.createdClasses, context.passScratch.bodyBuilder, null,
-			context.stageMemos);
+			context.stageMemos, assembly.reachedNatives);
 	}
 
 	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
@@ -1280,8 +1279,12 @@ class IrPipeline {
 
 	static function postInlinePruneWithChanges(program:IrProgram, context:IrPipelineContext,
 			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
-		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions, context.passScratch,
-			context.stageMemos, changes);
+		if (context.isRelease())
+			compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions,
+				context.passScratch, context.stageMemos, changes);
+		else
+			compiler.ir.passes.cleanup.IrWholeProgramNullFold.pruneOnly(program, context.exportedFunctions,
+				context.stageMemos, changes);
 		return program;
 	}
 

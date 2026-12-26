@@ -349,6 +349,28 @@ class IrWholeProgramNullFold {
 			new IrStepKey<IrNullFoldFacts, IrFoldReach>("post-inline-walk-" + round, IrNullFoldFacts.sameWalked)
 	];
 
+	/** Prunes unreachable post-inliner functions in place without running release null-folding rounds (plain dev builds). */
+	public static function pruneOnly(program:IrProgram, exportedFunctions:Null<Array<String>>,
+			?memos:IrStageMemos, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
+		var received = changes == null ? 0 : changes.producer,
+			inRun = changes == null ? null : changes.outputRun(program.functions.length);
+		if (changes != null)
+			changes.clear();
+		var session = memos == null ? null : new IrNullFoldSession(memos);
+		var dirty = prune(program, exportedFunctions, 0, session, inRun, received);
+		if (session != null && memos != null) {
+			var runNumber = memos.nextRun(),
+				prev = session.previous;
+			session.current.receivedRun = received;
+			session.current.sentRun = runNumber;
+			if (changes != null) {
+				var prevSent = !session.checks && dirty != null && prev != null && prev.sentRun != 0
+					&& prev.pruneOut.length == session.current.pruneOut.length ? prev.sentRun : 0;
+				changes.produced(runNumber, prevSent, prevSent != 0 ? dirty : null, program.functions.length);
+			}
+		}
+	}
+
 	/** Prunes and folds `program` in place; whether anything folded. With `memos`, a session's, what is the same as last build is taken from it. */
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
 			?memos:IrStageMemos, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Bool {
