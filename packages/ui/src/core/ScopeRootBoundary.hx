@@ -10,10 +10,13 @@ import haxeon.ui.style.ComputedStyle;
  * this baseline only when one did, which `callerChanges` reports. Stored by value on the native scope.
  */
 @:access(haxeon.ui.core.RenderNode) internal struct ScopeRootBoundary {
-	/** The style the body gave the root; a style binding of the body gives it again (ComponentScope.restyleBody). */
-	public var style:NodeStyle;
+	static final DefaultStyle:NodeStyle = new NodeStyle();
+	static final NoChildren:Array<RenderNode> = [];
 
-	final children:Array<RenderNode>;
+	/** The style the body gave the root; a style binding of the body gives it again (ComponentScope.restyleBody). */
+	public var style:NodeStyle = DefaultStyle;
+
+	var children:Array<RenderNode> = NoChildren;
 
 	/** The semantics the body gave the root; a label binding of the body gives them again (ComponentScope.describeBody). */
 	public var semantics:Null<Semantics> = null;
@@ -23,7 +26,7 @@ import haxeon.ui.style.ComputedStyle;
 	var commandScope:Null<String> = null;
 	var windowDecoration:Null<nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind> = null;
 	var windowDecorationCursor:Null<CursorShape> = null;
-	var hitTestBehavior:HitTestBehavior;
+	var hitTestBehavior:HitTestBehavior = HitTestBehavior.Auto;
 	var focusTrap:Bool = false;
 	var commandShortcutFilter:Null<String->Bool> = null;
 	var computedStyle:Null<ComputedStyle> = null;
@@ -35,18 +38,20 @@ import haxeon.ui.style.ComputedStyle;
 	var paint:Int = 0;
 	var decorations:Int = 0;
 
-	public function new(root:RenderNode) {
-		style = root.storedStyle;
-		children = [];
-		hitTestBehavior = HitTestBehavior.Auto;
-		reset(root);
+	public function new(?root:RenderNode) {
+		if (root != null) reset(root);
 	}
 
 	/** Records what a new body built on `root`, reusing this boundary's storage. */
 	public function reset(root:RenderNode):Void {
 		style = root.storedStyle;
-		children.truncate(0);
-		for (child in root.children) children.push(child);
+		if (root.children.length == 0) {
+			if (children != NoChildren) children.truncate(0);
+		} else {
+			if (children == NoChildren) children = [];
+			else children.truncate(0);
+			for (child in root.children) children.push(child);
+		}
 		semantics = root.semantics;
 		cursor = root.cursor;
 		tabIndex = root.tabIndex;

@@ -16,9 +16,9 @@ import haxeon.ui.core.NodeId;
 internal class ComponentScope extends ReactiveDependencySet implements Disposable {
 	public private(set) var root:Null<RenderNode> = null;
 
-	// A struct held by value and changed in place (a local copy would leave this one stale): the first run sets it, and it
-	// is read only once `root` is set.
-	@:nullSafety(Off) var boundary:ScopeRootBoundary;
+	// A struct held by value and changed in place (a local copy would leave this one stale): starts empty until the first
+	// mount calls `reset`, and is read only once `root` is set.
+	var boundary:ScopeRootBoundary = new ScopeRootBoundary();
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<ComponentScope>;
 
 	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */
@@ -145,14 +145,14 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			// The frame's root may be built by a plain view, as an ordinary node; nothing resolves the top through an owner.
 			if ((existing == null || existing.disposed || existing.sameSlot(this))
 				&& (next.canOwnScope() || !context.isFrameRoot(this))) next.setScopeOwner(this);
-			if (previous == null) boundary = ScopeRootBoundary(next);
-			else if (next != previous) {
-				boundary.reset(next);
-				if (previous.parent != null) previous.parent.replaceChild(previous, next);
-				else if (parent != null) parent.insertChild(slot, next);
-			} else {
-				boundary.reset(next);
-				if (parent != null && next.parent == null) parent.insertChild(slot, next);
+			boundary.reset(next);
+			if (previous != null) {
+				if (next != previous) {
+					if (previous.parent != null) previous.parent.replaceChild(previous, next);
+					else if (parent != null) parent.insertChild(slot, next);
+				} else if (parent != null && next.parent == null) {
+					parent.insertChild(slot, next);
+				}
 			}
 			root = next;
 			if (previous != null) {

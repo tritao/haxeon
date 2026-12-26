@@ -108,9 +108,9 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   Materia's `materia.workspace.toml`) still declare `nullSafety = "strict"` and
   `null-safety-downgrade = true`, `test-null-safety-setting.hx` and
   `NullSafetySettingMain` cover all three modes, and remaining `@:nullSafety(Off)`
-  annotations are down to 5 in `src/`, 4 in `stdlib/compat/`, and 17 in
-  `packages/ui/`. Full manifest-key retirement remains gated on dropping
-  stock-Haxe Stage 1 bootstrap
+  annotations are down to 0 in `src/`, 0 in `packages/ui/` (and all other
+  `packages/*/`), and 4 in `stdlib/compat/`. Full manifest-key retirement remains
+  gated on dropping stock-Haxe Stage 1 bootstrap
   ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md))
   and workspace cleanup (keeping legacy-compat `off` for Haxelib packages and
   `IrNonNullFacts` for `Null<T>` flow narrowing).

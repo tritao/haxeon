@@ -13,7 +13,7 @@ package haxeon.ui;
  */
 struct LayoutStyle implements Diffable implements Equatable {
 	/** The box's width. */
-	@:nullSafety(Off) public var width:LayoutAxis {
+	public var width:LayoutAxis = DefaultAxis {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.width);
@@ -22,7 +22,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** The box's height. */
-	@:nullSafety(Off) public var height:LayoutAxis {
+	public var height:LayoutAxis = DefaultAxis {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.height);
@@ -39,7 +39,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Whether children are laid out top to bottom or left to right. */
-	@:nullSafety(Off) public var direction:LayoutDirection {
+	public var direction:LayoutDirection = LayoutDirection.TopToBottom {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.direction);
@@ -48,7 +48,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Where children sit horizontally. */
-	@:nullSafety(Off) public var childAlignX:LayoutAlignmentX {
+	public var childAlignX:LayoutAlignmentX = LayoutAlignmentX.Start {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.childAlignX);
@@ -57,7 +57,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Where children sit vertically. */
-	@:nullSafety(Off) public var childAlignY:LayoutAlignmentY {
+	public var childAlignY:LayoutAlignmentY = LayoutAlignmentY.Start {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.childAlignY);
@@ -65,7 +65,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		}
 	}
 	/** Main-axis free-space distribution policy. */
-	@:nullSafety(Off) public var childDistribution:LayoutDistribution {
+	public var childDistribution:LayoutDistribution = LayoutDistribution.Start {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.childDistribution);
@@ -74,7 +74,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Whether the box flows with its siblings or is placed at its position. */
-	@:nullSafety(Off) public var positioning:LayoutPositioning {
+	public var positioning:LayoutPositioning = LayoutPositioning.Flow {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.positioning);
@@ -82,7 +82,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		}
 	}
 	/** Controls whether children flow onto additional rows or columns. */
-	@:nullSafety(Off) public var wrapMode:LayoutWrapMode {
+	public var wrapMode:LayoutWrapMode = LayoutWrapMode.NoWrap {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.wrapMode);
@@ -90,7 +90,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		}
 	}
 	/** How a wrapping flow shares the room its lines leave across it; inside a line, children align as `childAlign` says. */
-	@:nullSafety(Off) public var lineDistribution:LayoutDistribution {
+	public var lineDistribution:LayoutDistribution = LayoutDistribution.Start {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.lineDistribution);
@@ -114,7 +114,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 		}
 	}
 	/** How it aligns horizontally in its grid cell, as its parent aligns its children by default. */
-	@:nullSafety(Off) public var alignSelfX:LayoutSelfAlignment {
+	public var alignSelfX:LayoutSelfAlignment = LayoutSelfAlignment.Inherit {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.alignSelfX);
@@ -123,7 +123,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** How it aligns vertically in its grid cell, or across a flow, as its parent aligns its children by default. */
-	@:nullSafety(Off) public var alignSelfY:LayoutSelfAlignment {
+	public var alignSelfY:LayoutSelfAlignment = LayoutSelfAlignment.Inherit {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.alignSelfY);
@@ -141,7 +141,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Where it goes in a grid container: the next free cell by default. */
-	@:nullSafety(Off) public var gridItem:GridItem {
+	public var gridItem:GridItem = DefaultGridItem {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.gridItem);
@@ -194,7 +194,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Space between its edges and its children. */
-	@:nullSafety(Off) public var padding:Insets {
+	public var padding:Insets = DefaultPadding {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.padding);
@@ -212,7 +212,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Its fill. */
-	@:nullSafety(Off) public var background:Color {
+	public var background:Color = DefaultBackground {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.background);
@@ -221,7 +221,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** Its corner radii. */
-	@:nullSafety(Off) public var radius:CornerRadii {
+	public var radius:CornerRadii = DefaultRadius {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.radius);
@@ -257,7 +257,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	}
 
 	/** A transform applied when compositing; layout is unaffected. */
-	@:nullSafety(Off) public var transform:Transform2D {
+	public var transform:Transform2D = DefaultTransform {
 		get;
 		inline set(value) {
 			assigned |= std.Diff.bit(\LayoutStyle.transform);
@@ -301,26 +301,7 @@ struct LayoutStyle implements Diffable implements Equatable {
 	static final DefaultTransform:Transform2D = Transform2D.identity();
 
 	/** The default style: fit to content, top to bottom, transparent. */
-	public function new() {
-		width = DefaultAxis;
-		height = DefaultAxis;
-		direction = LayoutDirection.TopToBottom;
-		childAlignX = LayoutAlignmentX.Start;
-		childAlignY = LayoutAlignmentY.Start;
-		childDistribution = LayoutDistribution.Start;
-		positioning = LayoutPositioning.Flow;
-		wrapMode = LayoutWrapMode.NoWrap;
-		lineDistribution = LayoutDistribution.Start;
-		alignSelfX = LayoutSelfAlignment.Inherit;
-		alignSelfY = LayoutSelfAlignment.Inherit;
-		gridItem = DefaultGridItem;
-		padding = DefaultPadding;
-		background = DefaultBackground;
-		radius = DefaultRadius;
-		transform = DefaultTransform;
-		// The defaults are not assignments.
-		assigned = 0;
-	}
+	public function new() {}
 
 	/**
 	 * This style with the fields `overrides` assigned laid over it: a widget's defaults under the style its caller passed, so the
