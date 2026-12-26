@@ -1130,10 +1130,11 @@ class WasmBackendMain {
 			default: throw "A Haxe iterator must plan as a GC struct";
 		};
 		var enumSubtype = module.typeAt(nodeConstructorIndex),
+			// Reference arrays share universal `(array (mut anyref))` backing storage; concrete reads narrow on load.
 			nodeElementType = switch storageType.type {
-				case Value(Ref(ref)): isTypeHeap(ref.heap, nodeIndex);
+				case Value(Ref(ref)): ref.nullable && ref.heap == WasmHeapType.Any;
 				default: false;
-			}, // Every array shares one wrapper: element-typed storage behind an abstract arrayref, plus its element type id.
+			}, // Every array shares one wrapper: backing storage behind an abstract arrayref, plus its element type id.
 				arrayDataType = (switch nodeArrayType[1].type {
 			case Value(Ref(ref)): !ref.nullable && ref.heap == WasmHeapType.Array;
 			default: false;

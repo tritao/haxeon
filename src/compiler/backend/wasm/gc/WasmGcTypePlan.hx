@@ -474,6 +474,37 @@ class WasmGcTypePlan {
 		};
 	}
 
+	/**
+	 * Whether `element` shares the universal `(array (mut anyref))` backing storage. Primitives keep packed/unboxed
+	 * arrays, and `ManagedBytes` keeps a typed backing array for FFI root relocation; all other reference elements share
+	 * `anyref` storage while keeping their exact runtime element type id on the wrapper struct.
+	 */
+	public function usesSharedAnyStorage(element:IrType):Bool {
+		return switch element {
+			case ManagedBytes: false;
+			case Array(_): true;
+			default:
+				switch valueType(compiler.ir.IrTypeTools.valueType(element)) {
+					case Ref(_): true;
+					default: false;
+				}
+		};
+	}
+
+	/** Narrows a value loaded from shared `anyref` array storage back to `element`'s Wasm reference type, when needed. */
+	public function arrayElementCast(element:IrType):Array<WasmInstruction> {
+		if (!usesSharedAnyStorage(element))
+			return [];
+		return switch valueType(compiler.ir.IrTypeTools.valueType(element)) {
+			case Ref(reference):
+				switch reference.heap {
+					case Any: [];
+					default: [RefCast(reference)];
+				}
+			default: [];
+		};
+	}
+
 	/** Reads an element of an array that keeps `element`: a packed one sign- or zero-extended as its type says. */
 	public function arrayElementGet(element:IrType):WasmInstruction
 		return switch element {
@@ -483,12 +514,15 @@ class WasmGcTypePlan {
 		};
 
 	/** How an array's storage keeps `element`: an 8- or 16-bit integer packed, read back signed or unsigned. */
-	public function arrayElementStorage(element:IrType):WasmStorageType
+	public function arrayElementStorage(element:IrType):WasmStorageType {
+		if (usesSharedAnyStorage(element))
+			return Value(Ref({nullable: true, heap: Any}));
 		return switch element {
 			case I8, U8: I8;
 			case I16, U16: I16;
 			default: Value(valueType(compiler.ir.IrTypeTools.valueType(element)));
 		};
+	}
 
 	public function boxedPrimitiveType(type:IrType):Int {
 		switch type {
@@ -924,10 +958,11 @@ class WasmGcTypePlan {
 	}
 
 	function arrayElementStorageKey(element:IrType, wrapperTypeIndex:Int):String {
+		if (usesSharedAnyStorage(element))
+			return "ref_null_any";
 		return switch element {
 			case I8, U8: "i8";
 			case I16, U16: "i16";
-			case Array(_): 'ref_null_type:$wrapperTypeIndex';
 			default:
 				var vt = valueType(compiler.ir.IrTypeTools.valueType(element));
 				switch vt {

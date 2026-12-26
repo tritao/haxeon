@@ -172,6 +172,8 @@ class WasmGcValueArrays {
 			var instructions = backing(storage, read);
 			for (offset in 0...enumStorage.length) {
 				var entry = enumStorage[offset];
+				if (entry.storage == storage)
+					continue;
 				instructions = [LocalGet(readKind), I32Const(offset + 1), I32Eq, If(null)]
 					.concat(backing(entry.storage, read)).concat([Else]).concat(instructions).concat([End]);
 			}
@@ -228,7 +230,7 @@ class WasmGcValueArrays {
 				I32Eq,
 				I32And,
 				If(null),
-				I32Const(offset + 1),
+				I32Const(entry.storage == storage ? 0 : offset + 1),
 				LocalSet(readKind),
 				End
 			]);

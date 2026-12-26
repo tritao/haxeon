@@ -56,6 +56,12 @@ class WasmGcContext {
 		arrayType:Int,
 		segment:Int
 	}> = [];
+	final sparseIdSets:Array<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		segment:Int
+	}> = [];
 	public var stringLiteralTouches(default, null):Int = 0;
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
@@ -360,135 +366,246 @@ class WasmGcContext {
 	}
 
 	/**
+	 * Emits a membership test of `idLocal` against `ids` into `outputLocal` (0 or 1), using direct comparisons for
+	 * small sets and a sorted passive `i32` binary-search table for larger sets (O(1) code size).
+	 */
+	public function emitSparseIdSetTest(idLocal:Int, ids:Array<Int>, allocateLocal:WasmValueType->Int,
+			outputLocal:Int):Array<WasmInstruction> {
+		var unique:Array<Int> = [], seen:Map<Int, Bool> = [];
+		for (id in ids)
+			if (!seen.exists(id)) {
+				seen.set(id, true);
+				unique.push(id);
+			}
+		if (unique.length == 0)
+			return [I32Const(0), LocalSet(outputLocal)];
+		unique.sort((left, right) -> left < right ? -1 : left > right ? 1 : 0);
+		if (unique.length <= 8) {
+			var body:Array<WasmInstruction> = [];
+			for (i in 0...unique.length) {
+				body.push(LocalGet(idLocal));
+				body.push(I32Const(unique[i]));
+				body.push(I32Eq);
+				if (i > 0)
+					body.push(I32Or);
+			}
+			body.push(LocalSet(outputLocal));
+			return body;
+		}
+		var count = unique.length,
+			bytes = haxe.io.Bytes.alloc(count * 4);
+		for (i in 0...count)
+			bytes.setInt32(i * 4, unique[i]);
+		var segment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: bytes,
+			passive: true,
+			censusCategory: "reflection"
+		});
+		var arrayType = plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})});
+		var global = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(arrayType)}),
+			mutable: true,
+			init: [RefNull(Type(arrayType))]
+		});
+		sparseIdSets.push({
+			global: global,
+			count: count,
+			arrayType: arrayType,
+			segment: segment
+		});
+		var low = allocateLocal(I32),
+			high = allocateLocal(I32),
+			mid = allocateLocal(I32),
+			key = allocateLocal(I32);
+		return [
+			I32Const(0),
+			LocalSet(outputLocal),
+			I32Const(0),
+			LocalSet(low),
+			I32Const(count),
+			LocalSet(high),
+			Block(null),
+			Loop(null),
+			LocalGet(low),
+			LocalGet(high),
+			I32LtS,
+			I32Eqz,
+			BrIf(1),
+			LocalGet(low),
+			LocalGet(high),
+			I32Add,
+			I32Const(1),
+			I32ShrU,
+			LocalSet(mid),
+			GlobalGet(global),
+			LocalGet(mid),
+			ArrayGet(arrayType),
+			LocalTee(key),
+			LocalGet(idLocal),
+			I32Eq,
+			If(null),
+			I32Const(1),
+			LocalSet(outputLocal),
+			Br(2),
+			End,
+			LocalGet(key),
+			LocalGet(idLocal),
+			I32LtS,
+			If(null),
+			LocalGet(mid),
+			I32Const(1),
+			I32Add,
+			LocalSet(low),
+			Else,
+			LocalGet(mid),
+			LocalSet(high),
+			End,
+			Br(0),
+			End,
+			End
+		];
+	}
+
+	/**
 	 * Packs all collected string literals into one passive UTF-8 segment and one metadata table, populates the shared
 	 * `__haxeon_string_literal` helper, and returns the start instructions that initialize its globals (or null if unused).
 	 */
 	public function finalizeStringPool():Null<Array<WasmInstruction>> {
-		if (stringPoolFn < 0 || stringPool.count == 0)
+		var hasStrings = stringPoolFn >= 0 && stringPool.count > 0;
+		if (!hasStrings && classNameTable == null && sparseNameTables.length == 0 && sparseIdSets.length == 0)
 			return null;
-		var packed = stringPool.pack(),
-			count = packed.count,
-			narrow = packed.narrow;
-		var bytesSegment = module.data.length;
-		module.data.push({
-			offset: 0,
-			bytes: packed.bytes,
-			passive: true,
-			censusCategory: "strings"
-		});
-		var metaSegment = module.data.length;
-		module.data.push({
-			offset: 0,
-			bytes: packed.offsets,
-			passive: true,
-			censusCategory: "strings"
-		});
-		var metaType = narrow
-			? module.addType({finalType: true, supertypes: [], composite: Array({type: I16, mutable: false})})
-			: (plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
-			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})}));
-		var cacheType = module.addType({
-			finalType: true,
-			supertypes: [],
-			composite: Array({type: Value(Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})), mutable: true})
-		});
-		var metaGlobal = module.globals.length;
-		module.globals.push({
-			type: Ref({nullable: true, heap: Type(metaType)}),
-			mutable: true,
-			init: [RefNull(Type(metaType))]
-		});
-		var cacheGlobal = module.globals.length;
-		module.globals.push({
-			type: Ref({nullable: true, heap: Type(cacheType)}),
-			mutable: true,
-			init: [RefNull(Type(cacheType))]
-		});
-		var readOffset:WasmInstruction = narrow ? ArrayGetUnsigned(metaType) : ArrayGet(metaType);
-		// Locals: 0=id, 1=result, 2=offset, 3=length, 4=meta, 5=cache (+ 6=rawBytes, 7=cursor, 8=utf16Length, 9=byte when !allAscii)
-		var locals:Array<WasmLocal> = [
-			{type: Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})},
-			{type: I32},
-			{type: I32},
-			{type: Ref({nullable: true, heap: Type(metaType)})},
-			{type: Ref({nullable: true, heap: Type(cacheType)})}
-		];
-		var body:Array<WasmInstruction> = [
-			GlobalGet(cacheGlobal),
-			LocalTee(5),
-			LocalGet(0),
-			ArrayGet(cacheType),
-			LocalTee(1),
-			RefIsNull,
-			If(null),
-			GlobalGet(metaGlobal),
-			LocalTee(4),
-			LocalGet(0),
-			readOffset,
-			LocalSet(2),
-			LocalGet(4),
-			LocalGet(0),
-			I32Const(1),
-			I32Add,
-			readOffset,
-			LocalGet(2),
-			I32Sub,
-			LocalSet(3)
-		];
-		if (packed.allAscii) {
-			for (instruction in [
-				LocalGet(5),
+		var init:Array<WasmInstruction> = [];
+		if (hasStrings) {
+			var packed = stringPool.pack(),
+				count = packed.count,
+				narrow = packed.narrow;
+			var bytesSegment = module.data.length;
+			module.data.push({
+				offset: 0,
+				bytes: packed.bytes,
+				passive: true,
+				censusCategory: "strings"
+			});
+			var metaSegment = module.data.length;
+			module.data.push({
+				offset: 0,
+				bytes: packed.offsets,
+				passive: true,
+				censusCategory: "strings"
+			});
+			var metaType = narrow
+				? module.addType({finalType: true, supertypes: [], composite: Array({type: I16, mutable: false})})
+				: (plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
+				: module.addType({finalType: true, supertypes: [],
+				composite: Array({type: Value(I32), mutable: false})}));
+			var cacheType = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Array({type: Value(Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})), mutable: true})
+			});
+			var metaGlobal = module.globals.length;
+			module.globals.push({
+				type: Ref({nullable: true, heap: Type(metaType)}),
+				mutable: true,
+				init: [RefNull(Type(metaType))]
+			});
+			var cacheGlobal = module.globals.length;
+			module.globals.push({
+				type: Ref({nullable: true, heap: Type(cacheType)}),
+				mutable: true,
+				init: [RefNull(Type(cacheType))]
+			});
+			var readOffset:WasmInstruction = narrow ? ArrayGetUnsigned(metaType) : ArrayGet(metaType);
+			// Locals: 0=id, 1=result, 2=offset, 3=length, 4=meta, 5=cache (+ 6=rawBytes, 7=cursor, 8=utf16Length, 9=byte when !allAscii)
+			var locals:Array<WasmLocal> = [
+				{type: Ref({nullable: true, heap: Type(plan.bytesTypeIndex)})},
+				{type: I32},
+				{type: I32},
+				{type: Ref({nullable: true, heap: Type(metaType)})},
+				{type: Ref({nullable: true, heap: Type(cacheType)})}
+			];
+			var body:Array<WasmInstruction> = [
+				GlobalGet(cacheGlobal),
+				LocalTee(5),
 				LocalGet(0),
-				LocalGet(2),
-				LocalGet(3),
-				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-				I32Const(0),
-				LocalGet(3),
-				LocalGet(3),
-				StructNew(plan.bytesTypeIndex),
+				ArrayGet(cacheType),
 				LocalTee(1),
-				ArraySet(cacheType)
-			])
-				body.push(instruction);
-		} else {
-			locals.push({type: Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})});
-			locals.push({type: I32});
-			locals.push({type: I32});
-			locals.push({type: I32});
-			for (instruction in [
+				RefIsNull,
+				If(null),
+				GlobalGet(metaGlobal),
+				LocalTee(4),
+				LocalGet(0),
+				readOffset,
+				LocalSet(2),
+				LocalGet(4),
+				LocalGet(0),
+				I32Const(1),
+				I32Add,
+				readOffset,
 				LocalGet(2),
-				LocalGet(3),
-				ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
-				LocalSet(6)
-			].concat(WasmStringPool.utf16LengthLoop(3, 7, 8, 9,
-				[LocalGet(6), LocalGet(7), ArrayGetUnsigned(plan.byteArrayTypeIndex)])).concat([
+				I32Sub,
+				LocalSet(3)
+			];
+			if (packed.allAscii) {
+				for (instruction in [
 					LocalGet(5),
 					LocalGet(0),
-					LocalGet(6),
-					RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
+					LocalGet(2),
+					LocalGet(3),
+					ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
 					I32Const(0),
 					LocalGet(3),
-					LocalGet(8),
+					LocalGet(3),
 					StructNew(plan.bytesTypeIndex),
 					LocalTee(1),
 					ArraySet(cacheType)
-				]))
-				body.push(instruction);
+				])
+					body.push(instruction);
+			} else {
+				locals.push({type: Ref({nullable: true, heap: Type(plan.byteArrayTypeIndex)})});
+				locals.push({type: I32});
+				locals.push({type: I32});
+				locals.push({type: I32});
+				for (instruction in [
+					LocalGet(2),
+					LocalGet(3),
+					ArrayNewData(plan.byteArrayTypeIndex, bytesSegment),
+					LocalSet(6)
+				].concat(WasmStringPool.utf16LengthLoop(3, 7, 8, 9,
+					[LocalGet(6), LocalGet(7), ArrayGetUnsigned(plan.byteArrayTypeIndex)])).concat([
+						LocalGet(5),
+						LocalGet(0),
+						LocalGet(6),
+						RefCast({nullable: false, heap: Type(plan.byteArrayTypeIndex)}),
+						I32Const(0),
+						LocalGet(3),
+						LocalGet(8),
+						StructNew(plan.bytesTypeIndex),
+						LocalTee(1),
+						ArraySet(cacheType)
+					]))
+					body.push(instruction);
+			}
+			body.push(End);
+			body.push(LocalGet(1));
+			body.push(Return);
+			module.setFunction(stringPoolFn,
+				new WasmFunction("__haxeon_string_literal", plan.wasmFunctionType([I32], Bytes), locals, body));
+			for (ins in [
+				I32Const(0),
+				I32Const(count + 1),
+				ArrayNewData(metaType, metaSegment),
+				GlobalSet(metaGlobal),
+				I32Const(count),
+				ArrayNewDefault(cacheType),
+				GlobalSet(cacheGlobal)
+			])
+				init.push(ins);
 		}
-		body.push(End);
-		body.push(LocalGet(1));
-		body.push(Return);
-		module.setFunction(stringPoolFn,
-			new WasmFunction("__haxeon_string_literal", plan.wasmFunctionType([I32], Bytes), locals, body));
-		var init:Array<WasmInstruction> = [
-			I32Const(0),
-			I32Const(count + 1),
-			ArrayNewData(metaType, metaSegment),
-			GlobalSet(metaGlobal),
-			I32Const(count),
-			ArrayNewDefault(cacheType),
-			GlobalSet(cacheGlobal)
-		];
 		var classTable = classNameTable;
 		if (classTable != null) {
 			init.push(I32Const(0));
@@ -501,6 +618,12 @@ class WasmGcContext {
 			init.push(I32Const(sparse.count * 2));
 			init.push(ArrayNewData(sparse.arrayType, sparse.segment));
 			init.push(GlobalSet(sparse.global));
+		}
+		for (set in sparseIdSets) {
+			init.push(I32Const(0));
+			init.push(I32Const(set.count));
+			init.push(ArrayNewData(set.arrayType, set.segment));
+			init.push(GlobalSet(set.global));
 		}
 		return init;
 	}
