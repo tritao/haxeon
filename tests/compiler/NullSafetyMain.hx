@@ -155,22 +155,17 @@ class NullSafetyMain {
 		expectFindings("Loose metadata under a Strict rule", StringTools.replace(narrowing, "@:nullSafety(MODE)",
 			"@:nullSafety(Loose)"), ["9:10 Cannot access \"length\" of a nullable value."],
 			[new NullSafetyRule("", Strict)]);
-		// `warn` reports Strict's findings as warnings, and the program builds.
-		var warned = compile(unchecked, [new NullSafetyRule("Main", Warn)]);
-		if (warned.failed || warned.diagnostics.length != 1 || warned.diagnostics[0].code != "W1003"
-			|| !warned.diagnostics[0].severity.match(Warning))
-			throw 'a warn rule should build with one W1003 warning, got ${describe(warned.diagnostics)}';
-		// A constructor's initialization findings are its own: the array typed functions without warnings share stays empty, so
-		// each compile, in the same process, reports them once.
+		// `warn` mode is retired: NullSafetyMode.parse and NullSafetyRule.parse refuse it.
+		if (compiler.NullSafetyRule.NullSafetyMode.parse("warn") != null
+			|| NullSafetyRule.parse("warn:Main") != null)
+			throw "retired warn null-safety mode must be rejected";
+		// A constructor's initialization findings are reported consistently on repeated compiles in one process.
 		var early =
 			"class Main {\n\tfinal name:String;\n\tfunction new() {\n\t\tvar early = name;\n\t\tthis.name = \"p\" + early;\n\t}\n"
 			+ "\tstatic function helper():Int return 1;\n\tstatic function main():Void {\n\t\tnew Main();\n\t\thelper();\n\t}\n}\n";
-		for (round in 0...2) {
-			var once = compile(early, [new NullSafetyRule("Main", Warn)]),
-				findings = [for (diagnostic in once.diagnostics) if (diagnostic.code == "W1003") diagnostic];
-			if (once.failed || findings.length != 1)
-				throw 'compile $round of a constructor reading a field early should give one W1003, got ${describe(once.diagnostics)}';
-		}
+		for (round in 0...2)
+			expectFindings('compile $round of a constructor reading a field early', early,
+				["4:15 Cannot use field name until initialization."], [new NullSafetyRule("Main", Strict)]);
 		// A rebuild that does not type a checked class's constructor again leaves its fields as that constructor set them: what
 		// it has of the constructor is its signature alone.
 		var session = new Compiler("stdlib");
@@ -201,9 +196,6 @@ class NullSafetyMain {
 			[new NullSafetyRule("Main", Strict)]);
 		expectFindings("Type.createEmptyInstance allowed under Off", emptyNonNull, [],
 			[new NullSafetyRule("Main", Off)]);
-		var emptyWarned = compile(emptyNonNull, [new NullSafetyRule("Main", Warn)]);
-		if (emptyWarned.failed || emptyWarned.diagnostics.length != 1 || emptyWarned.diagnostics[0].code != "W1003")
-			throw 'Type.createEmptyInstance under warn should build with one W1003, got ${describe(emptyWarned.diagnostics)}';
 		// W1009: strict code converting a Dynamic to a type that is not nullable rejects a null there at run time, and says so; a
 		// Null<...> target, a type with a natural default, an explicit cast and code that is not strict do not warn.
 		var dynamicUses = "@:nullSafety(MODE) class Main {\n"

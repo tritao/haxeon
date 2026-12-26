@@ -108,7 +108,7 @@ The workspace file's own settings are described with the commands that read them
 | `target` | string | the workspace's `[defaults]` `target`, else `"host"` | `host`, `android`, `wasm32`, `wasm-gc` or `OS-ARCH`. |
 | `defines` | array of strings | `[]` | Conditional compilation defines, `NAME` or `NAME=VALUE`. |
 | `inline` | boolean | inlining on | `false` builds with `--no-inline`. |
-| `nullSafety` | string | `"strict"` | `"strict"`, `"strict-threaded"`, `"off"` or `"warn"`: the null-safety checker's mode for this package (below). |
+| `nullSafety` | string | `"strict"` | `"strict"`, `"strict-threaded"`, or `"off"`: the null-safety checker's mode for this package (below). |
 | `closureParameters` | string | `"escaping"` | `"escaping"` or `"borrowed"`: whether the package's function-typed parameters may be kept without `@:escaping` (below). |
 | `warnings` | table | every warning on | A warning's name, or `all`, to `"off"`, `"warn"` or `"error"`: how this package's warnings are reported (below). |
 | `outputDir` | string | `"build"`, or `"build/<variant>"` | Where builds go. An alternate manifest, `haxeon.<variant>.toml` or `haxeon-<variant>.toml`, defaults to a directory of its own (`haxeon.checks.toml` to `build/checks`), so projects that share a directory can be built and checked at the same time. |
@@ -149,8 +149,8 @@ The directory's manifest must name the package as the dependency does (`ui`), as
 ### Null safety
 
 `nullSafety` defaults to `"strict"` even when the key is absent. `"strict-threaded"` also refuses to narrow mutable fields:
-copy a field to a local before testing it. `"warn"` runs the strict checks as warnings for migration; `"off"` disables
-the package rule. Other strings, including `"loose"`, are manifest errors.
+copy a field to a local before testing it. `"off"` disables the package rule for legacy Haxe/Haxelib packages (enforcing null
+checks at boundaries into strict code). Other strings, including `"loose"` and `"warn"`, are manifest errors.
 
 Each package uses its own setting: the root project's applies to its sources and each dependency's to its own.
 A package's setting reaches what its source roots hold, by the packages its files declare: each top-level package they
@@ -177,7 +177,7 @@ is checked against that method: its callers may pass a closure that lives only a
 
 `warnings` sets how the package's own code reports each warning: `"off"` leaves it out, `"warn"` (the default) reports it,
 and `"error"` fails the build with it. The names are those in [ERRORS.md](ERRORS.md) (`null-default` is `W1001`,
-`static-init-cycle` `W1002`, `null-safety` `W1003`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
+`static-init-cycle` `W1002`, `lost-struct-change` `W1004`, `unused-local` `W1005`, `unused-private`
 `W1006`, `unreachable-code` `W1007`, `hidden-builtin-type` `W1008`, `dynamic-non-null` `W1009`, `throw-non-exception`
 `W1010`, `catch-dynamic` `W1011`, `shader` `W4001`), and `all` sets every warning before a named one refines it:
 

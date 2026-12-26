@@ -11,9 +11,9 @@ Start with the [compatibility table](../reference/LANGUAGE_SUPPORT.md#compatibil
 Check uses of `sys` and platform-specific imports even if your program uses familiar language features.
 
 Keep Haxe's null-safe access operator: `name?.toUpperCase() ?? "anonymous"` works under strict null safety,
-the default for a Haxeon manifest. When moving from an unchecked HXML build, use `nullSafety = "warn"` to
-see the findings before enforcing them. The [null safety example](../learn/null-safety.md) shows how an early
-return narrows a nullable value.
+the default for a Haxeon manifest. Legacy Haxe/Haxelib packages can opt out with `nullSafety = "off"` while
+porting, with runtime checks enforced at boundaries into strict code. The [null safety example](../learn/null-safety.md)
+shows how an early return narrows a nullable value.
 
 `Std.string` is an ordinary function of a `Dynamic`, so `Std.string(price)` of an abstract with its own `toString` prints
 the underlying value, where Haxe calls the `toString`. Interpolation knows the type: write `'$price'` or `println(price)`.

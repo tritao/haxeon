@@ -855,8 +855,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	static function isNullSafeContext(context:TypingContext):Bool
-		return !context.nullSafetyWarns
-			&& (context.nullSafetyMode == Strict || context.nullSafetyMode == StrictThreaded);
+		return context.nullSafetyMode == Strict || context.nullSafetyMode == StrictThreaded;
 
 	/** The typed function `name` of `fn`, made of what typing gave it. */
 	function typedFunction(fn:AstFunction, name:String, origin:Null<String>, typeArguments:Null<Array<CompilerType>>,

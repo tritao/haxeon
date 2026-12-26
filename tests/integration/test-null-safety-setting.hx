@@ -1,9 +1,9 @@
 #!/usr/bin/env haxeon
 /**
  * A project's `nullSafety` setting, end to end: `haxeon create` relies on the default strict null safety; a project that assigns
- * null to a `String` fails to build under "strict" or when absent, builds with a warning under "warn", and builds clean when the
- * setting is "off". A Haxe command line's `--macro nullSafety(...)` checks as a project's setting does, and a command line without
- * it is off.
+ * null to a `String` fails to build under "strict" or when absent, rejects retired "warn", and builds clean when the setting is
+ * "off". A Haxe command line's `--macro nullSafety(...)` checks as a project's setting does, and a command line without it is
+ * off.
  */
 import std.fs.Files;
 import std.fs.Path;
@@ -40,8 +40,8 @@ function main() {
 				expectFailure(status, log, 'a $name build of a null String');
 				expectText(log, "Null safety", 'a $name build\'s error');
 			case "warn":
-				expectStatus(status, 0, log, "a warn build of a null String");
-				expectText(log, "Null safety", "a warn build's warning");
+				expectFailure(status, log, "a build with retired warn nullSafety");
+				expectText(log, '"nullSafety" must be one of', "a retired warn manifest error");
 			case _:
 				expectStatus(status, 0, log, 'a build with the setting $name');
 				if (reported)
@@ -59,7 +59,7 @@ function main() {
 	expectFailure(haxeon(["-cp", "src", "-main", "Main", "--macro", "nullSafety('Main', Strict)"], command, log), log,
 		"a command line with --macro nullSafety('Main', Strict)");
 	expectText(log, "Null safety", "the command line's error");
-	println("PASS: nullSafety in haxeon.toml and --macro nullSafety(...) check, warn and stay off as set");
+	println("PASS: nullSafety in haxeon.toml and --macro nullSafety(...) check, reject warn, and stay off as set");
 }
 
 function haxeon(arguments:Array<String>, directory:String, log:String):Int

@@ -557,9 +557,9 @@ silently falling back to dynamic behavior.
 
 - **Package defaults.** A Haxeon [manifest](MANIFEST.md#null-safety) checks the package's own sources in
   `"strict"` mode unless `nullSafety` says otherwise. `"strict-threaded"` also prevents narrowing of mutable
-  fields. `"warn"` reports strict findings as warnings (`W1003`) for migration; `"off"` leaves checking to
-  source metadata. A Haxe-style command line has no package rule by default. It accepts
-  `--macro nullSafety("pack", Strict)`, recursive by default. An omitted mode or `Loose` means `Strict`.
+  fields. `"off"` leaves checking to source metadata for legacy Haxe/Haxelib packages. A Haxe-style command line has no
+  package rule by default. It accepts `--macro nullSafety("pack", Strict)`, recursive by default. An omitted mode or
+  `Loose` means `Strict`.
 - **Source settings.** Use `@:nullSafety(Strict)` or `@:nullSafety(StrictThreaded)` on a class, abstract,
   field, method or module-level function. Bare `@:nullSafety` and legacy `@:nullSafety(Loose)` both mean
   `Strict`. `@:nullSafety(Off)` disables checking in its scope, including on an expression or statement.

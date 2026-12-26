@@ -1,6 +1,5 @@
 package compiler.types.typing;
 
-import compiler.core.Diagnostic;
 import compiler.core.Maps;
 import compiler.core.Source.SourceSpan;
 import compiler.syntax.Ast.AstClass;
@@ -26,13 +25,11 @@ class NullSafetyInitialization {
 		if (classDecl.isExtern == true)
 			return;
 		var checker = session.nullSafety, classMode = checker.declarationMode(classDecl.name);
-		if (classMode.mode == Off)
+		if (classMode == Off)
 			return;
-		var warnings = constructor == null ? null : constructor.warnings,
-			warns = classMode.warns,
-			unassigned:Array<AstField> = [];
+		var unassigned:Array<AstField> = [];
 		function report(message:String, span:SourceSpan)
-			checker.reportFor(warns, message, span, warnings);
+			checker.reportFor(message, span);
 		for (field in classDecl.fields) {
 			if (!isStored(field) || NullSafety.turnsOff(field.metadata))
 				continue;
@@ -54,7 +51,7 @@ class NullSafetyInitialization {
 		if (constructor != null) {
 			var body = constructor.body;
 			if (body != null) {
-				var flow = new ConstructorFlow(checker, warns, warnings);
+				var flow = new ConstructorFlow(checker);
 				pending = flow.assignBody(body, pending);
 			}
 		}
@@ -106,20 +103,15 @@ private class ConstructorFlow {
 	/** Where a use before assignment is reported (`NullSafety.reportFor`). */
 	final checker:NullSafety;
 
-	final warns:Bool;
-	final warnings:Null<Array<Diagnostic>>;
-
 	/** Locals the constructor set to `this`, which are `this`. */
 	final aliases:Map<String, Bool> = [];
 
-	public function new(checker:NullSafety, warns:Bool, warnings:Null<Array<Diagnostic>>) {
+	public function new(checker:NullSafety) {
 		this.checker = checker;
-		this.warns = warns;
-		this.warnings = warnings;
 	}
 
 	function report(message:String, span:SourceSpan):Void
-		checker.reportFor(warns, message, span, warnings);
+		checker.reportFor(message, span);
 
 	/** The fields of `pending` still unassigned after `body`. */
 	public function assignBody(body:TypedBody, pending:Map<String, Bool>):Map<String, Bool>

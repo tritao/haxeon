@@ -16,7 +16,6 @@ import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
 
 /** What an edge says of its subject (`IrEdges`): a type for the kinds `IrEdges.namesType` accepts, else a name. */
-@:nullSafety(Strict)
 enum abstract IrEdgeKind(Int) from Int to Int {
 	/** The function calls it, a function or a native. */
 	var Call = 0;
@@ -64,7 +63,6 @@ enum abstract IrEdgeKind(Int) from Int to Int {
  * each listed once. They depend on the function alone, and the walk resolves them against the program, so a session keeps them while
  * the function is the same (`IrWalkMemo`). Symbol and type ids are the process's: a store gets the names and the types (`write`).
  */
-@:nullSafety(Strict)
 class IrEdges {
 	static inline final KIND_BITS = 4;
 	static inline final KIND_MASK = (1 << KIND_BITS) - 1;
@@ -413,7 +411,6 @@ class IrEdges {
  * The edges a walk followed, each with the function that gave it first. Every function a walk follows is reached through edges other
  * functions gave before it was, or through a root, so while the first givers give their edges, all the walk found is found again.
  */
-@:nullSafety(Strict)
 class IrEdgeGivers {
 	final givers:Map<Int, Int> = [];
 

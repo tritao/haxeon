@@ -93,7 +93,6 @@ typedef IrClassDependencies = {
  * called native's signature, reads it from a static field, or holds it in a field of a created class; and when a root names it. A store
  * to a static creates nothing: the value stored was made by reached code, whose own rules created its type. A type that is only mentioned by an argument type is not created. Keeping more never miscompiles.
  */
-@:nullSafety(Strict)
 class IrTypeAwareWalk {
 	/**
 	 * `dynamicSites`: the native a dynamic site calls, to the provider operations it needs of every created type (default `defaultDynamicSites`).
@@ -406,7 +405,6 @@ private typedef DispatchSite = {
 	final candidateIds:Array<SymbolId>;
 }
 
-@:nullSafety(Strict)
 private class IrTypeAwareWalkState {
 	final roots:IrWalkRoots;
 	/** The dynamic sites (`IrTypeAwareWalk.run`) by the id of the native's name. */

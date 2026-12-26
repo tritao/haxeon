@@ -213,9 +213,6 @@ class TypingContext {
 	/** The null-safety mode the body is checked in (`NullSafety.enter`); a lambda's is its function's. */
 	public var nullSafetyMode:compiler.NullSafetyRule.NullSafetyMode = Off;
 
-	/** Whether the body's null-safety findings are warnings: its package's setting is `warn`. */
-	public var nullSafetyWarns = false;
-
 	/** Nesting depth of an expression or statement marked `@:nullSafety(Off)`, which is not checked. */
 	public var nullSafetyOffDepth:Int = 0;
 
@@ -296,7 +293,6 @@ class TypingContext {
 		postfixMatchPatterns = typed.postfixMatchPatterns;
 		privateAccessDepth = typed.privateAccessDepth;
 		nullSafetyMode = typed.nullSafetyMode;
-		nullSafetyWarns = typed.nullSafetyWarns;
 		nullSafetyOffDepth = typed.nullSafetyOffDepth;
 		generatedDepth = typed.generatedDepth;
 		nullSafetyClosure = typed.nullSafetyClosure;

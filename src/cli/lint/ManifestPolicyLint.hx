@@ -53,7 +53,7 @@ private typedef ManifestPolicies = {
  *   missing-root-package = ["legacy-pkg"]
  *   cross-package-source-roots = ["tools/bundle"]
  *
- * - `null-safety-downgrade`: `nullSafety` is not set to `"warn"` or `"off"`, nor to `"strict"` below a workspace whose default is
+ * - `null-safety-downgrade`: `nullSafety` is not set to `"off"`, nor to `"strict"` below a workspace whose default is
  *   `"strict-threaded"`.
  * - `lint-disable`: `[lint] disable` names none of these rules, nor a group that holds one.
  * - `missing-root-package`: a library (a manifest with `[package]` and no `entry`) declares its `rootPackage`.
@@ -147,7 +147,7 @@ class ManifestPolicyLint {
 			var raw:Dynamic = Reflect.field(doc, "nullSafety");
 			if (raw is String) {
 				var mode:String = cast raw;
-				if (mode == "warn" || mode == "off"
+				if (mode == "off"
 					|| mode == "strict"
 					&& PackageManifest.inheritedDefaults(manifest)?.nullSafety == NullSafetyMode.StrictThreaded)
 					findings.push({

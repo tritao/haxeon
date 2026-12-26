@@ -46,15 +46,14 @@ class NullSafetySettingMain {
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "strict"\n') == NullSafetyMode.Strict, "TOML strict");
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "strict-threaded"\n') == NullSafetyMode.StrictThreaded,
 			"TOML strict-threaded");
-		expect(mode("app/haxeon.toml", toml + 'nullSafety = "warn"\n') == NullSafetyMode.Warn, "TOML warn");
 		expect(mode("app/haxeon.toml", toml) == NullSafetyMode.Strict, "an absent setting defaults to strict");
 		expect(mode("app/haxeon.toml", toml + 'nullSafety = "off"\n') == NullSafetyMode.Off, "TOML off");
-		for (bad in ['"loose"', '"strict-all"', '"yes"', 'true'])
+		for (bad in ['"warn"', '"loose"', '"strict-all"', '"yes"', 'true'])
 			expect(failure(() -> mode("app/haxeon.toml", toml + 'nullSafety = $bad\n'))
-				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "off", "warn"') >= 0,
+				.indexOf('"nullSafety" must be one of "strict", "strict-threaded", "off"') >= 0,
 				'a manifest refuses nullSafety $bad, naming the valid values');
-		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"warn"}');
-		expect(migrated.indexOf('nullSafety = "warn"') >= 0
+		var migrated = PackageManifest.migrateToToml("app/haxeon.json", json + ',"inline":false,"nullSafety":"off"}');
+		expect(migrated.indexOf('nullSafety = "off"') >= 0
 			&& migrated.indexOf("inline") < migrated.indexOf("nullSafety"),
 			"migrate keeps the setting, after inline: " + migrated);
 	}
@@ -75,7 +74,7 @@ class NullSafetySettingMain {
 		// A dependency's rules cover each top-level entry of each of its roots, scoped or not: rules match the package a type
 		// declares, which scoping does not change.
 		write(lib, "haxeon.toml",
-			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "warn"\n\n[package]\nname = "lib"\n');
+			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "strict-threaded"\n\n[package]\nname = "lib"\n');
 		write(lib, "src/Value.hx", "\n");
 		// A root that is its package's directory: the rule follows the package its files declare.
 		write(lib, "src/ui/Widget.hx", "package lib.ui;\n");
@@ -93,7 +92,7 @@ class NullSafetySettingMain {
 			inputs = CompilerInputs.of(project, layout),
 			rules = [for (rule in inputs.nullSafety) rule.argument()];
 		// Packages come dependencies first; `app` uses default `"strict"`, so only non-strict packages emit rules.
-		expect(rules.join(" ") == "warn:Example warn:Value warn:lib.ui off:Plain",
+		expect(rules.join(" ") == "strict-threaded:Example strict-threaded:Value strict-threaded:lib.ui off:Plain",
 			"each non-strict package's rules cover its own paths: " + rules.join(" "));
 		var output = layout.hashLinkModulePath("main");
 		function compileArguments(selfHosted:Bool):Array<String> {
@@ -120,7 +119,7 @@ class NullSafetySettingMain {
 				"--null-safety=")) argument];
 		var flags = nullSafetyFlags(false);
 		expect(flags.join(" ")
-			== "--null-safety=warn:Example --null-safety=warn:Value --null-safety=warn:lib.ui --null-safety=off:Plain",
+			== "--null-safety=strict-threaded:Example --null-safety=strict-threaded:Value --null-safety=strict-threaded:lib.ui --null-safety=off:Plain",
 			"the compile request passes the rules: " + flags.join(" "));
 		expect(CompileOptions.fromArguments(flags).nullSafety.length == 4, "the compiler reads the flags back");
 		expect(nullSafetyFlags(true).join(" ") == flags.join(" "),
@@ -141,7 +140,7 @@ class NullSafetySettingMain {
 
 	/**
 	 * A dependency compiles as a unit of its own, and its manifest's settings hold there as in a whole program's compile: a
-	 * kit set to "warn" is not compiled strict when a program builds it.
+	 * kit set to "off" is not compiled strict when a program builds it.
 	 */
 	static function testUnits():Void {
 		var root = temporaryDirectory("null-safety-units"),
@@ -151,7 +150,7 @@ class NullSafetySettingMain {
 			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "app"\n\n[dependencies]\nlib = { path = "../lib" }\n');
 		write(app, "src/Main.hx", "\n");
 		write(lib, "haxeon.toml",
-			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "warn"\n\n[package]\nname = "lib"\n\n[warnings]\nunused-local = "off"\n');
+			'version = 1\nsourceRoots = ["src", "examples"]\nunscopedSourceRoots = ["examples"]\nnullSafety = "off"\n\n[package]\nname = "lib"\n\n[warnings]\nunused-local = "off"\n');
 		write(lib, "src/Value.hx", "\n");
 		write(lib, "examples/Example.hx", "\n");
 		var project = ProjectDiscovery.discover(Path.join([app, "haxeon.toml"])),
@@ -176,7 +175,7 @@ class NullSafetySettingMain {
 		var arguments = Needed.present(unit, "lib's unit compile");
 		function flags(prefix:String):String
 			return [for (argument in arguments) if (StringTools.startsWith(argument, prefix)) argument].join(" ");
-		expect(flags("--null-safety=") == "--null-safety=warn:Example --null-safety=warn:Value",
+		expect(flags("--null-safety=") == "--null-safety=off:Example --null-safety=off:Value",
 			"the unit passes its package's null-safety rules: " + flags("--null-safety="));
 		expect(flags("--warning=") == "--warning=unused-local=off:Example --warning=unused-local=off:Value",
 			"the unit passes its package's warning levels: " + flags("--warning="));
@@ -197,12 +196,12 @@ class NullSafetySettingMain {
 			+ '[dependencies]\n"value-kit" = { path = "../kit" }\n');
 		write(app, "src/Main.hx", "class Main {\n\tstatic function main():Void\n\t\ttrace(Value2.get());\n}\n");
 		write(kit, "haxeon.toml",
-			'version = 1\nsourceRoots = ["src"]\nnullSafety = "warn"\n\n[package]\nname = "value-kit"\n\n'
+			'version = 1\nsourceRoots = ["src"]\nnullSafety = "off"\n\n[package]\nname = "value-kit"\n\n'
 			+ '[warnings]\nunused-local = "off"\n');
 		write(kit, "src/Value2.hx", "class Value2 {\n"
 			+ "\tpublic static function get():Int {\n"
 			+ "\t\tvar unused = 1;\n"
-			+ "\t\tvar text:Null<String> = maybe();\n"
+			+ "\t\tvar text:String = maybe();\n"
 			+ "\t\treturn text.length;\n"
 			+ "\t}\n"
 			+ "\tstatic function maybe():Null<String>\n"
@@ -270,7 +269,7 @@ class NullSafetySettingMain {
 			} catch (error:Dynamic)
 				throw '$what failed: ' + Std.string(error);
 			var text = printed.join("\n");
-			expect(text.indexOf("W1003") >= 0, '$what reports the kit\'s null-safety finding as a warning: $text');
+			expect(text.indexOf("Null safety") < 0, '$what respects the kit\'s off null-safety rule: $text');
 			expect(text.indexOf("W1005") < 0, '$what leaves out the unused local the kit turns off: $text');
 		}
 		FileTree.remove(root);
@@ -283,7 +282,7 @@ class NullSafetySettingMain {
 	static function testListedSources():Void {
 		var root = temporaryDirectory("null-safety-listed"), app = Path.join([root, "app"]);
 		write(app, "haxeon.toml",
-			'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src", "../shared"]\nnullSafety = "warn"\n\n[package]\nname = "app"\n');
+			'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src", "../shared"]\nnullSafety = "off"\n\n[package]\nname = "app"\n');
 		write(app, "src/Main.hx", "\n");
 		write(app, "src/Helper.hx", "\n");
 		write(root, "shared/Fixture.hx", "\n");
@@ -292,7 +291,7 @@ class NullSafetySettingMain {
 			layout = new TargetLayout(new BuildEnvironment(project.root, Path.join([project.root, "build"]))),
 			rules = [for (rule in CompilerInputs.of(project, layout).nullSafety) rule.argument()];
 		rules.sort(Reflect.compare);
-		expect(rules.join(" ") == "warn:Fixture warn:Helper warn:Main warn:parts",
+		expect(rules.join(" ") == "off:Fixture off:Helper off:Main off:parts",
 			"a listed package's rules cover what its roots hold: " + rules.join(" "));
 		FileTree.remove(root);
 	}

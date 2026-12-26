@@ -2,7 +2,7 @@ package compiler;
 
 /**
  * How strictly the null-safety checker treats `Null<T>`, as Haxe's `@:nullSafety(Mode)` names it (docs/reference/LANGUAGE_SUPPORT.md,
- * "Null safety"). `Warn` is no Haxe mode: it checks as `Strict` and reports what it finds as warnings, to migrate code to it.
+ * "Null safety").
  */
 enum abstract NullSafetyMode(String) to String {
 	var Off = "off";
@@ -13,20 +13,17 @@ enum abstract NullSafetyMode(String) to String {
 	/** As `Strict`, and a field other than a `final` one is never narrowed: another thread may change it. */
 	var StrictThreaded = "strict-threaded";
 
-	var Warn = "warn";
-
 	/** The mode spelled `text` on a command line or in a manifest, or null. */
 	public static function parse(text:String):Null<NullSafetyMode>
 		return switch text {
 			case "off": Off;
 			case "strict": Strict;
 			case "strict-threaded": StrictThreaded;
-			case "warn": Warn;
 			default: null;
 		};
 
 	/** The spellings `parse` reads. */
-	public static final NAMES = ["off", "strict", "strict-threaded", "warn"];
+	public static final NAMES = ["off", "strict", "strict-threaded"];
 }
 
 /**

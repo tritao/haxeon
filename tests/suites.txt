@@ -104,7 +104,7 @@ vscode-debug                     ci          -- bash tests/integration/test-vsco
 # outside what the site publishes, and each example builds and runs, the app of "Live editing" taking the guide's edits
 # under run --watch.
 docs-guides                      ci          -- scripts/haxeon tests/integration/test-docs-guides.hx
-# nullSafety in haxeon.toml (init writes strict; strict fails, warn warns, off and absent stay quiet) and --macro nullSafety(...).
+# nullSafety in haxeon.toml (strict/absent fail, warn is rejected, off stays quiet) and --macro nullSafety(...).
 null-safety-setting              ci          -- scripts/haxeon tests/integration/test-null-safety-setting.hx
 hxi-value-records                ci          -- bash tests/integration/test-hxi-value-records.sh
 messagepack-interop              ci          -- bash tests/integration/test-messagepack-interop.sh

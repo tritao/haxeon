@@ -5,7 +5,6 @@ package compiler.backend.hl.incremental;
  * so what a build keeps of another calls its functions as it did. The indices of functions the build has no more stay unused:
  * sections name functions by key (`HlSectionWriter`), and what they write does not depend on the indices.
  */
-@:nullSafety(Strict)
 class HlFunctionSlots {
 	/** The index of each name of this build. */
 	public final indices:Map<String, Int>;
@@ -40,7 +39,6 @@ class HlFunctionSlots {
 }
 
 /** Every name a run of slots gave an index. Its slots share it and it only grows, so a build that fails leaves nothing to undo. */
-@:nullSafety(Strict)
 private class HlSlotRun {
 	final given:Map<String, Int> = [];
 

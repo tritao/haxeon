@@ -13,7 +13,6 @@ import haxe.io.Bytes;
  * then writes a packed body once, and holds none of its decodes.
  */
 @:allow(compiler.ir.IrBody)
-@:nullSafety(Strict)
 class IrPackedBody implements IrBodySource {
 	final name:String;
 	final kind:IrFunctionKind;

@@ -1276,7 +1276,7 @@ class PackageManifest {
 		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 
 	/** The modes a manifest's `nullSafety` names. */
-	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off", "warn"];
+	public static final NULL_SAFETY_VALUES = ["strict", "strict-threaded", "off"];
 
 	/** Cached `[defaults]` and `[dependencies]` read from enclosing `*.workspace.toml` / `*.workspace.json` files, keyed by file path. */
 	static final workspaceContextCache:Map<String, {mtime:Float, size:Int, context:WorkspaceContext}> = [];

@@ -50,7 +50,7 @@ class WarningSettingMain {
 			toml + 'warnings = "off"\n')).indexOf('"warnings" must be a table') >= 0,
 			"the setting is a table");
 		var migrated = PackageManifest.migrateToToml("app/haxeon.json",
-			json + ',"nullSafety":"warn","warnings":{"all":"error"}}');
+			json + ',"nullSafety":"off","warnings":{"all":"error"}}');
 		expect(migrated.indexOf("[warnings]") >= 0 && migrated.indexOf('all = "error"') >= 0,
 			"migrate keeps the setting: " + migrated);
 	}

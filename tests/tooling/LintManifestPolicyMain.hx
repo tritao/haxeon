@@ -21,7 +21,7 @@ class LintManifestPolicyMain {
 			'version = 1\nsourceRoots = ["src"]\n\n[package]\nname = "clean"\n');
 		// Violating manifests.
 		write(base, "bad_ns/haxeon.toml",
-			'version = 1\nsourceRoots = ["src"]\nnullSafety = "warn"\n\n[package]\nname = "bad_ns"\n');
+			'version = 1\nsourceRoots = ["src"]\nnullSafety = "off"\n\n[package]\nname = "bad_ns"\n');
 		write(base, "bad_werr/haxeon.toml",
 			'version = 1\nsourceRoots = ["src"]\nwarningsAsErrors = false\n\n[package]\nname = "bad_werr"\n');
 		write(base, "bad_scope/haxeon.toml",
@@ -63,7 +63,7 @@ class LintManifestPolicyMain {
 		write(base, "legacy/sub/haxeon.toml", [
 			'version = 1',
 			'sourceRoots = ["src"]',
-			'nullSafety = "warn"',
+			'nullSafety = "off"',
 			'',
 			'[package]',
 			'name = "legacy-sub"',
@@ -138,7 +138,7 @@ class LintManifestPolicyMain {
 				throw 'Expected 4 manifest-policy findings, got ${findings.length}:\n$joined';
 			for (expected in [
 				"app_tools/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors",
-				"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"warn\"",
+				"bad_ns/haxeon.toml:3: manifest explicitly downgrades nullSafety to \"off\"",
 				"bad_scope/haxeon.toml:3: manifest explicitly disables scopeSourceRoots",
 				"bad_werr/haxeon.toml:3: manifest explicitly opts out of warningsAsErrors"
 			])
@@ -229,7 +229,7 @@ class LintManifestPolicyMain {
 		write(base, "differing/haxeon.toml", [
 			'version = 1',
 			'rootPackage = "differing"',
-			'nullSafety = "warn"',
+			'nullSafety = "off"',
 			'warningsAsErrors = false',
 			'target = "wasm32"',
 			'[package]',

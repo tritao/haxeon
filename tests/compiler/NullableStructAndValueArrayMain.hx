@@ -87,7 +87,7 @@ class NullableStructAndValueArrayMain {
 
 			var unchecked = new Compiler("stdlib");
 			unchecked.livePatching = false;
-			unchecked.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Warn)]});
+			unchecked.options = new CompileOptions({nullSafety: [new NullSafetyRule("", Off)]});
 			unchecked.update("Main.hx", ELEMENT_RECEIVER);
 			var code3 = GeneratedProgramRunner.exitCode(unchecked.compile("Main"));
 			if (code3 != 9) throw 'expected 9, got $code3';

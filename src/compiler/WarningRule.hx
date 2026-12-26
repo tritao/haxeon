@@ -39,7 +39,6 @@ class WarningRule {
 	static final CODES:Array<{name:String, code:DiagnosticCode}> = [
 		{name: "null-default", code: DiagnosticCode.NULL_DEFAULT},
 		{name: "static-init-cycle", code: DiagnosticCode.STATIC_INIT_CYCLE},
-		{name: "null-safety", code: DiagnosticCode.NULL_SAFETY_WARNING},
 		{name: "lost-struct-change", code: DiagnosticCode.LOST_STRUCT_CHANGE},
 		{name: "unused-local", code: DiagnosticCode.UNUSED_LOCAL},
 		{name: "unused-private", code: DiagnosticCode.UNUSED_PRIVATE},

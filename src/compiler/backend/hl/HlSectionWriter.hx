@@ -2890,7 +2890,6 @@ class HlSectionCache {
  * What each section owns, while a write that goes on from another's lists moves entries between sections: it copies the lists it
  * changes, as a write that fails leaves the others as they were, and marks their sections.
  */
-@:nullSafety(Strict)
 private class HlOwnedLists {
 	final lists:Array<Array<Int>>;
 	final marks:Array<Bool>;

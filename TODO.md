@@ -86,14 +86,16 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   (~1,325 lines) and
   [src/compiler/types/typing/BodyTyper.hx](src/compiler/types/typing/BodyTyper.hx)
   (~5,778 lines).
-- **Retire `nullSafety` manifest toggle / `warn` mode (post-ADR 0006).** Strict
-  null safety and sound non-null IR Stages 2–3 are landed
-  ([docs/adr/0041-sound-non-null-ir.md](docs/adr/0041-sound-non-null-ir.md)).
-  Once stock-Haxe Stage 1 bootstrap is dropped
-  ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md)),
-  retire `"nullSafety"` / `warn` from manifests, keeping only legacy-compat
-  `off` for Haxelib packages with boundary null checks (and keeping
-  `IrNonNullFacts` for `Null<T>` flow narrowing).
+- **Retire remaining `nullSafety` manifest toggle (post-ADR 0006).** Strict
+  null safety, sound non-null IR Stages 2–3
+  ([docs/adr/0041-sound-non-null-ir.md](docs/adr/0041-sound-non-null-ir.md)),
+  and retirement of `Loose` and `warn` (`W1003`) modes are landed; manifests
+  currently accept only `"strict"` (default), `"strict-threaded"`, and legacy
+  `"off"` (with boundary null checks). Once stock-Haxe Stage 1 bootstrap is
+  dropped ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md)),
+  decide whether to also drop the `"nullSafety"` manifest key once existing
+  workspace defaults stop naming `"strict"` (keeping legacy-compat `off` for
+  Haxelib packages and `IrNonNullFacts` for `Null<T>` flow narrowing).
 
 ### Incremental compiler
 

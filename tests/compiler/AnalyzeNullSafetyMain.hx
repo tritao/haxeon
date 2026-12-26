@@ -66,7 +66,7 @@ class AnalyzeNullSafetyMain {
 	static function main():Void {
 		for (edit in EDITS) {
 			strict(edit.name, edited(edit.replacements), edit.errors);
-			warned(edit.name, edited(edit.replacements));
+			strictThreaded(edit.name, edited(edit.replacements));
 		}
 		consecutiveEdits();
 		Sys.println("PASS: an analysis after a body edit reports the null-safety diagnostics a build reports");
@@ -85,15 +85,15 @@ class AnalyzeNullSafetyMain {
 		expectClean('$name, taken back', editor);
 	}
 
-	/** A package whose null safety is `warn` has its findings as warnings, from either request. */
-	static function warned(name:String, source:String):Void {
-		var rules = [new NullSafetyRule("", Warn)], built = session(source, rules);
+	/** A package whose null safety is `strict-threaded` reports the same diagnostics from either request. */
+	static function strictThreaded(name:String, source:String):Void {
+		var rules = [new NullSafetyRule("", StrictThreaded)], built = session(source, rules);
 		var expected = outcome(built, true).concat(warnings(built));
 		var editor = session(CLEAN, rules);
-		expectClean('$name, warned', editor);
+		expectClean('$name, strict-threaded', editor);
 		editor.update("app/Main.hx", source);
 		var found = outcome(editor, false).concat(warnings(editor));
-		expectSame('$name: the analysis of a package that warns', expected, found);
+		expectSame('$name: the analysis of a strict-threaded package', expected, found);
 	}
 
 	/** An error stands while another body is edited, and each is reported until it is fixed. */

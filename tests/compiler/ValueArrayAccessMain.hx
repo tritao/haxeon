@@ -132,13 +132,13 @@ class ValueArrayAccessMain {
 			+ '    var threwCall = false;\n'
 			+ '    try { actions[0].onSelect.call(); } catch (_:Exception) { threwCall = true; }\n'
 			+ '    var threwField = false;\n'
-			+ '    try { var _ = actions[0].pt.x; } catch (_:Exception) { threwField = true; }\n'
-			+ '    return threwCall && threwField && item.pt.x == 28 ? total + actions[1].pt.x : 1;\n'
+			+ '    try { var _ = cast(actions[0].pt, Point).x; } catch (_:Exception) { threwField = true; }\n'
+			+ '    return threwCall && threwField && item.pt != null && item.pt.x == 28 && actions[1].pt != null ? total + actions[1].pt.x : 1;\n'
 			+ '  }\n'
 			+ '}\n';
 		var c = new compiler.Compiler("stdlib");
 		c.options = new CompileOptions({
-			nullSafety: [new compiler.NullSafetyRule("", compiler.NullSafetyRule.NullSafetyMode.Warn, true)]
+			nullSafety: [new compiler.NullSafetyRule("", compiler.NullSafetyRule.NullSafetyMode.Off, true)]
 		});
 		c.update("Main.hx", source);
 		var result = c.compile("Main", null, false);

@@ -437,7 +437,7 @@ names, or manifests and directories relative to the workspace file.
 |---|---|---|---|
 | `compat = ["haxe"]` | `no-compat` | A manifest whose `compat` lists one of these. `["haxe"]` when left out; `[]` allows all. | `forbidCompat` |
 | `split-packages = true` | `split-packages`, `layering` | A Haxe package with sources in more than one library. `true` when left out. An exception is a library, or the Haxe package. | `allowSplitPackages` (Haxe packages only; also in `[layering]`) |
-| `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"warn"` or `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. | `forbidNullSafetyDowngrade`, `allowNullSafetyDowngrade` |
+| `null-safety-downgrade = true` | `manifest-policy` | `nullSafety` set to `"off"`, or to `"strict"` where the workspace's default is `"strict-threaded"`. | `forbidNullSafetyDowngrade`, `allowNullSafetyDowngrade` |
 | `warnings-as-errors-opt-out = true` | `manifest-policy` | `warningsAsErrors = false`. | `forbidWarningsAsErrorsOptOut`, `allowWarningsAsErrorsOptOut` |
 | `unscoped-source-roots = true` | `manifest-policy` | `scopeSourceRoots = false`. | `forbidScopeSourceRootsFalse`, `allowScopeSourceRootsFalse` |
 | `lint-disable = ["no-untyped"]` | `manifest-policy` | A manifest whose `[lint]` `disable` lists one of these rules, or a group that holds one. | |

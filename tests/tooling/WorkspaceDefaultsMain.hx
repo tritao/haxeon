@@ -22,7 +22,7 @@ class WorkspaceDefaultsMain {
 			'',
 			'[defaults]',
 			'warningsAsErrors = true',
-			'nullSafety = "warn"',
+			'nullSafety = "strict-threaded"',
 			'scopeSourceRoots = false',
 			'',
 			'[[projects]]',
@@ -38,13 +38,13 @@ class WorkspaceDefaultsMain {
 
 		var ws = WorkspaceManifest.load(Path.join([base, "ws/test.workspace.toml"]));
 		if (ws.defaults == null || ws.defaults.warningsAsErrors != true
-			|| ws.defaults.nullSafety != NullSafetyMode.Warn || ws.defaults.scopeSourceRoots != false)
+			|| ws.defaults.nullSafety != NullSafetyMode.StrictThreaded || ws.defaults.scopeSourceRoots != false)
 			throw 'Unexpected parsed WorkspaceManifest.defaults: ${ws.defaults}';
 
 		var inherited = PackageManifest.parse(inheritPath, inheritContent);
-		if (!inherited.warningsAsErrors || inherited.nullSafety != NullSafetyMode.Warn
+		if (!inherited.warningsAsErrors || inherited.nullSafety != NullSafetyMode.StrictThreaded
 			|| inherited.scopeSourceRoots != false)
-			throw 'Expected inherited defaults (werr=true, ns=Warn, scope=false), got '
+			throw 'Expected inherited defaults (werr=true, ns=StrictThreaded, scope=false), got '
 				+ '(werr=${inherited.warningsAsErrors}, ns=${inherited.nullSafety}, scope=${inherited.scopeSourceRoots})';
 
 		// Package explicitly overriding fields wins over workspace defaults.
@@ -133,20 +133,22 @@ class WorkspaceDefaultsMain {
 		if (PackageManifest.parse(choicePath, outsideContent).warningsAsErrors)
 			throw "Expected two TOML workspace files in one directory to name no workspace";
 
-		// Invalid [defaults] throws cleanly.
-		write(base, "bad_ws/bad.workspace.toml", [
-			'version = 1',
-			'[defaults]',
-			'nullSafety = "bogus"',
-			'[[projects]]',
-			'path = "pkg/haxeon.toml"',
-			''
-		].join("\n"));
-		var threw = false;
-		try WorkspaceManifest.load(Path.join([base, "bad_ws/bad.workspace.toml"])) catch (_:haxe.Exception) threw =
-			true;
-		if (!threw)
-			throw "Expected invalid [defaults].nullSafety to throw";
+		// Invalid [defaults] (including retired "warn") throws cleanly.
+		for (bad in ["bogus", "warn"]) {
+			write(base, 'bad_ws_$bad/bad.workspace.toml', [
+				'version = 1',
+				'[defaults]',
+				'nullSafety = "$bad"',
+				'[[projects]]',
+				'path = "pkg/haxeon.toml"',
+				''
+			].join("\n"));
+			var threw = false;
+			try WorkspaceManifest.load(Path.join([base, 'bad_ws_$bad/bad.workspace.toml'])) catch (_:haxe.Exception)
+				threw = true;
+			if (!threw)
+				throw 'Expected invalid [defaults].nullSafety = "$bad" to throw';
+		}
 
 		removeTree(base);
 		Sys.println("PASS: workspace [defaults] inheritance works cleanly");

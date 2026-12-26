@@ -60,17 +60,12 @@ enum NullSafetyUse {
  * Haxe's null-safety checker (`@:nullSafety(Mode)`, docs/reference/LANGUAGE_SUPPORT.md, "Null safety"): where a body's mode is
  * on, a `Null<T>` the flow facts do not prove present may not reach a place that does not take null, nor be read through. It
  * checks as the typer meets each place, with the narrowing the typer already does (`FlowAnalysis`), and changes no code. A body's
- * findings are errors (`E1005`), or warnings (`W1003`) for a package whose setting is `warn`; the errors are kept until the
- * typing ends, so one body reports all of its own.
+ * findings are errors (`E1005`), kept until typing ends, so one body reports all of its own.
  */
 class NullSafety {
 	public static final ERROR = DiagnosticCode.NAME_OR_MEMBER;
-	public static final WARNING = DiagnosticCode.NULL_SAFETY_WARNING;
 
 	final session:TypingSession;
-
-	/** The mode of what is not checked, shared: every body asks for one. */
-	static final OFF:{mode:NullSafetyMode, warns:Bool} = {mode: Off, warns: false};
 
 	/** The fold `resolve` reuses for every body. */
 	final fold = new ModeFold();
@@ -98,7 +93,6 @@ class NullSafety {
 	public function enter(context:TypingContext, outer:Null<TypingContext>):Void {
 		if (outer != null && compiler.semantic.LambdaName.is(context.name)) {
 			context.nullSafetyMode = outer.nullSafetyMode;
-			context.nullSafetyWarns = outer.nullSafetyWarns;
 			context.nullSafetyOffDepth = outer.nullSafetyOffDepth;
 			context.nullSafetyClosure = outer.nullSafetyClosure;
 			return;
@@ -131,9 +125,7 @@ class NullSafety {
 			enterModuleFunction(context, source);
 			return;
 		}
-		var resolved = resolve(owner, declaration, memberMetadata);
-		context.nullSafetyMode = resolved.mode;
-		context.nullSafetyWarns = resolved.warns;
+		context.nullSafetyMode = resolve(owner, declaration, memberMetadata);
 	}
 
 	/**
@@ -148,11 +140,9 @@ class NullSafety {
 		var fn = session.signatureOf(name);
 		if (fn == null || fn.name != name || fn.isExtern == true)
 			return;
-		var module = name.substr(0, dot),
-			resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
-				fn.metadata == null ? [] : fn.metadata);
-		context.nullSafetyMode = resolved.mode;
-		context.nullSafetyWarns = resolved.warns;
+		var module = name.substr(0, dot);
+		context.nullSafetyMode = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
+			fn.metadata == null ? [] : fn.metadata);
 	}
 
 	/** The interface whose default class or enum `owner`'s method `member` is a copy of, or null. */
@@ -233,16 +223,13 @@ class NullSafety {
 	}
 
 	/** The mode of the class or abstract `owner` alone (its rules and metadata), which decides whether its fields' initialization is checked. */
-	public function declarationMode(owner:String):{mode:NullSafetyMode, warns:Bool} {
+	public function declarationMode(owner:String):NullSafetyMode {
 		var declaration = declarationOf(owner);
-		return declaration == null ? OFF : resolve(owner, declaration, []);
+		return declaration == null ? Off : resolve(owner, declaration, []);
 	}
 
 	function resolve(owner:String, declaration:CheckedDeclaration,
-			memberMetadata:Array<AstMetadata>):{
-				mode:NullSafetyMode,
-				warns:Bool
-			} {
+			memberMetadata:Array<AstMetadata>):NullSafetyMode {
 		// Rules, then the type's metadata, then the member's; strict null safety is the default when nothing overrides it.
 		// An empty-path rule leaves the standard library out, so `--null-safety=off` keeps stdlib strict.
 		fold.reset();
@@ -334,24 +321,13 @@ class NullSafety {
 
 	// --- Reporting
 
-	/** Reports `message` at `span` in the body being typed, as its mode reports. */
-	public function report(message:String, span:SourceSpan):Void {
-		var context = session.currentContext;
-		if (context.nullSafetyWarns)
-			session.warn(new Diagnostic(WARNING, "Null safety: " + message, span, Warning));
-		else
-			findings.push(new Diagnostic(ERROR, "Null safety: " + message, span));
-	}
+	/** Reports `message` at `span` in the body being typed. */
+	public function report(message:String, span:SourceSpan):Void
+		findings.push(new Diagnostic(ERROR, "Null safety: " + message, span));
 
-	/** Reports a finding outside any body: one of a class's fields, as an error or into `warnings`. */
-	public function reportFor(warns:Bool, message:String, span:SourceSpan, warnings:Null<Array<Diagnostic>>):Void {
-		if (!warns)
-			findings.push(new Diagnostic(ERROR, "Null safety: " + message, span));
-		else if (warnings != null)
-			warnings.push(new Diagnostic(WARNING, "Null safety: " + message, span, Warning));
-		else
-			session.warn(new Diagnostic(WARNING, "Null safety: " + message, span, Warning));
-	}
+	/** Reports a finding outside any body: one of a class's fields. */
+	public function reportFor(message:String, span:SourceSpan):Void
+		findings.push(new Diagnostic(ERROR, "Null safety: " + message, span));
 
 	/** The findings from `from` on, once each, for the typing's failure. */
 	public function takeFindings():Array<Diagnostic> {
@@ -657,12 +633,12 @@ class NullSafety {
 	public function checksDynamicCast(expected:CompilerType):Bool
 		return isStrictContext() && !hasNaturalDefault(expected);
 
-	/** Whether the current typing context is enforced strict null safety (not warn-only, not inside `@:nullSafety(Off)`). */
+	/** Whether the current typing context is enforced strict null safety (not inside `@:nullSafety(Off)`). */
 	public function isStrictContext():Bool {
 		if (!session.hasBody())
 			return false;
 		var ctx = session.currentContext;
-		return ctx.nullSafetyOffDepth == 0 && !ctx.nullSafetyWarns
+		return ctx.nullSafetyOffDepth == 0
 			&& (ctx.nullSafetyMode == Strict || ctx.nullSafetyMode == StrictThreaded);
 	}
 
@@ -683,7 +659,7 @@ class NullSafety {
 		if (decl == null)
 			return false;
 		var resolved = resolve(name, decl, []);
-		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+		return resolved == Strict || resolved == StrictThreaded;
 	}
 
 	function isStrictFunction(callee:String):Bool {
@@ -698,7 +674,7 @@ class NullSafety {
 				var memberMeta = decl.member(member);
 				if (memberMeta != null) {
 					var resolved = resolve(owner, decl, memberMeta);
-					return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+					return resolved == Strict || resolved == StrictThreaded;
 				}
 			}
 		}
@@ -708,7 +684,7 @@ class NullSafety {
 		var module = callee.substr(0, lastDot);
 		var resolved = resolve(module, {metadata: [], span: fn.span, member: _ -> null},
 			fn.metadata == null ? [] : fn.metadata);
-		return !resolved.warns && (resolved.mode == Strict || resolved.mode == StrictThreaded);
+		return resolved == Strict || resolved == StrictThreaded;
 	}
 
 	function isCalleeFilledDefaultArgument(callee:String, position:Int, expected:CompilerType):Bool {
@@ -817,83 +793,56 @@ private class RuleFold {
 	public final path:String;
 	public final off:Bool;
 	public final mode:Null<NullSafetyMode>;
-	public final warnsOnly:Bool;
 
-	public function new(path:String, off:Bool, mode:Null<NullSafetyMode>, warnsOnly:Bool) {
+	public function new(path:String, off:Bool, mode:Null<NullSafetyMode>) {
 		this.path = path;
 		this.off = off;
 		this.mode = mode;
-		this.warnsOnly = warnsOnly;
 	}
 }
 
 /** Haxe's `safety_mode` over the modes a body's rules and metadata state, in order (`NullSafety.resolve`). */
 private class ModeFold {
-	/** The results `result` gives, shared: every body asks for one. */
-	static final OFF:{mode:NullSafetyMode, warns:Bool} = {mode: Off, warns: false};
-
-	static final STRICT:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: false};
-
-	static final STRICT_WARNS:{mode:NullSafetyMode, warns:Bool} = {mode: Strict, warns: true};
-	static final STRICT_THREADED:{mode:NullSafetyMode, warns:Bool} = {mode: StrictThreaded, warns: false};
-	static final STRICT_THREADED_WARNS:{mode:NullSafetyMode, warns:Bool} = {mode: StrictThreaded, warns: true};
-
 	var off = false;
 	var mode:Null<NullSafetyMode> = null;
-	var warnsOnly = true;
 
 	public function new() {}
 
 	public function reset():Void {
 		off = false;
 		mode = null;
-		warnsOnly = true;
 	}
 
 	/** Continues from `saved`, as if the modes folded into it were added again. */
 	public function resume(saved:RuleFold):Void {
 		off = saved.off;
 		mode = saved.mode;
-		warnsOnly = saved.warnsOnly;
 	}
 
 	/** The state so far, for the file at `path`. */
 	public function save(path:String):RuleFold
-		return new RuleFold(path, off, mode, warnsOnly);
+		return new RuleFold(path, off, mode);
 
-	/** Later scopes override `Off`; `Strict` and `StrictThreaded` override `Warn`. */
+	/** Later scopes override `Off`; `StrictThreaded` strengthens `Strict`. */
 	public function add(entry:NullSafetyMode):Void
 		switch entry {
 			case Off:
 				off = true;
 				mode = null;
-				warnsOnly = true;
-			case Warn:
-				off = false;
-				if (mode == null)
-					mode = Strict;
 			case Strict:
 				off = false;
 				if (mode != StrictThreaded)
 					mode = Strict;
-				warnsOnly = false;
 			case StrictThreaded:
 				off = false;
 				mode = StrictThreaded;
-				warnsOnly = false;
 		}
 
 	/** The mode found, defaulting to `Strict` when nothing explicitly turned it off or changed it. */
-	public function result():{mode:NullSafetyMode, warns:Bool} {
+	public function result():NullSafetyMode {
 		if (off)
-			return OFF;
+			return Off;
 		var found = mode;
-		if (found == null)
-			return STRICT;
-		return switch found {
-			case StrictThreaded: warnsOnly ? STRICT_THREADED_WARNS : STRICT_THREADED;
-			case Strict: warnsOnly ? STRICT_WARNS : STRICT;
-			case _: {mode: found, warns: warnsOnly};
-		}
+		return found == null ? Strict : found;
 	}
 }

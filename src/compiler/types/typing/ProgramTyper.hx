@@ -2443,7 +2443,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.declarations.validateInferredOverrides(classDecl);
 		var baseName = requestBaseOwner(classDecl, erasedSubstitutions);
 		var safety = session.nullSafety.declarationMode(classDecl.name),
-			isNullSafe = !safety.warns && (safety.mode == Strict || safety.mode == StrictThreaded);
+			isNullSafe = safety == Strict || safety == StrictThreaded;
 		return {
 			name: specialization == null ? classDecl.name : specialization.name,
 			genericParameters: specialization == null ? classDecl.typeParameters : [],

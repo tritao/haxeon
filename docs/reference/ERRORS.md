@@ -373,10 +373,6 @@ Converting a nullable value to its plain type silently substitutes a default whe
 
 Static initialization reaches a class that is already being initialized. Break the cycle or move the dependent work to a later step.
 
-## W1003: Null safety warning
-
-Null safety found a possible null use in a package configured to warn. Guard the value or make the receiving type nullable where null is intended.
-
 ## W1004: Change to a struct value is lost
 
 A struct is a value: binding, passing and storing one copy it. So a write into a struct local that nothing reads afterwards
