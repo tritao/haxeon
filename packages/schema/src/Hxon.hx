@@ -46,24 +46,47 @@ internal enum BindShape {
 }
 
 /**
- * Derive a schema directly from struct `T` (via `Schema.fromType<T>()`) and bind an HXON source
+ * Derive a schema directly from struct `T` (via `Schema.fromStruct`) and bind an HXON source
  * document into a typed `Binding<T>` with full provenance, validation, and lossless editing.
  */
 @:generic function bindStruct<T>(source:String, ?context:Context, ?path:Block->String,
 		?rootKind:String):Result<Binding<T>, String> {
-	final schema = try Schema.fromType<T>(rootKind);
-	final built = buildBindShape<T>();
+	final info = typeInfo<T>();
+	final schema = try Schema.fromStruct(info, rootKind);
+	final built = buildBindShapeFromInfo(info);
 	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
-	return bind<T>(source, schema, ctx, path ?? HxonPath.blockPath);
+	final doc = switch Document.parse(source) {
+		case Ok(value): value;
+		case Err(problem): return Err(problem.describe(source));
+	}
+	return bindDocumentWithInfo<T>(doc, schema, ctx, path ?? HxonPath.blockPath, info, built);
+}
+
+/**
+ * Derive a schema directly from struct `T` and bind a multi-file HXON document with `import`
+ * directives into a typed `Binding<T>`.
+ */
+@:generic function bindStructWithImports<T>(source:String, @:escaping resolve:ImportResolver, ?context:Context,
+		?path:Block->String, ?rootKind:String, sourcePath:String = ""):Result<Binding<T>, String> {
+	final info = typeInfo<T>();
+	final schema = try Schema.fromStruct(info, rootKind);
+	final built = buildBindShapeFromInfo(info);
+	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
+	final doc = switch Document.parseWithImports(source, resolve, sourcePath) {
+		case Ok(value): value;
+		case Err(problem): return Err(problem.describe(source));
+	}
+	return bindDocumentWithInfo<T>(doc, schema, ctx, path ?? HxonPath.blockPath, info, built);
 }
 
 /** Derive a schema directly from struct `T` and bind a parsed `Document` into a typed `Binding<T>`. */
 @:generic function bindStructDocument<T>(doc:Document, ?context:Context, ?path:Block->String,
 		?rootKind:String):Result<Binding<T>, String> {
-	final schema = try Schema.fromType<T>(rootKind);
-	final built = buildBindShape<T>();
+	final info = typeInfo<T>();
+	final schema = try Schema.fromStruct(info, rootKind);
+	final built = buildBindShapeFromInfo(info);
 	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
-	return bindDocument<T>(doc, schema, ctx, path ?? HxonPath.blockPath);
+	return bindDocumentWithInfo<T>(doc, schema, ctx, path ?? HxonPath.blockPath, info, built);
 }
 
 /** Bind a complete HXON hierarchy to a typed snapshot, retaining its source and reference graph. */
@@ -93,7 +116,15 @@ internal enum BindShape {
 @:generic function bindDocument<T>(doc:Document, schema:Schema, context:Context,
 		path:Block->String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
-	final built = buildBindShapeFromInfo(info);
+	return bindDocumentWithInfo<T>(doc, schema, context, path, info, buildBindShapeFromInfo(info));
+}
+
+@:generic internal function bindDocumentWithInfo<T>(doc:Document, schema:Schema, context:Context, path:Block->String,
+		info:TypeInfo, built:{
+			shape:BindShape,
+			records:Map<String, Map<String, BindShape>>,
+			hasQuantities:Bool
+		}):Result<Binding<T>, String> {
 	final rootHeader = hasBlockHeaderFields(info.fields);
 	final headerKinds = collectHeaderKinds(schema.root, info.fields, rootHeader);
 	return Binding.build(doc, schema, context, path, tree -> switch adaptForBind(tree, built.shape, built.records,

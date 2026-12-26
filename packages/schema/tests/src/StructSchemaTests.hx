@@ -439,6 +439,20 @@ struct UnannotatedQuantityDefault {
 	final problems = Schema.fromType<DerivedBuilding>().unwrap().diagnose(diagDoc, ctx, HxonPath.blockPath);
 	Expect.that(problems.length >= 3);
 
+	// 3. Multi-file bindStructWithImports resolves imported blocks and #id refs without a separate schema!
+	final kitSource = 'material #oak { color = "#c19a6b" }';
+	final importedSource =
+		'building #b1 {
+  width = 10m
+  import "kit.hxon"
+  room "Living" #living { width = 5m floorMaterial = #oak role = "interior" }
+}';
+	final boundImported = Hxon.bindStructWithImports<DerivedBuilding>(importedSource,
+		target -> target == "kit.hxon" ? Ok(kitSource) : Err('Missing $target'), ctx).unwrap();
+	Expect.equal(boundImported.value.material.length, 1);
+	Expect.equal(boundImported.value.material[0].color, "#c19a6b");
+	Expect.equal(boundImported.value.room[0].floorMaterial ?? "", "oak");
+
 	// Hxon.decode<T> works directly with derived schema, @:Quantity, @:Range, defaults, and enum:String!
 	final decoded = Hxon.decode<DecodeSpec>('DecodeSpec { thickness = 300mm allowedRoles = ["partition"] }',
 		null, ctx).unwrap();
