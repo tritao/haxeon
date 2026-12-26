@@ -39,6 +39,9 @@ import haxeon.ui.style.StyleSheet.StyleRule;
 import haxeon.ui.style.StyleValue;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
+import haxeon.ui.TextStyle.TextWrap;
+import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.theme.TextRole;
 import haxeon.ui.theme.ThemeTokens;
 import haxeon.ui.Insets;
 
@@ -433,6 +436,8 @@ private class PropertyEditorRowContent {
 	}
 
 
+	static final ModifiedTextStyle = TextStyleOverride.paragraph(TextWrap.None);
+
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
 			final descriptor:PropertyDescriptor,
 			final value:PropertyValue) {}
@@ -470,7 +475,8 @@ private class PropertyEditorRowContent {
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
 			&& !owner.registry.value.same(value,
 			descriptor.defaultValue);
-		if (descriptor.modified != null && modified) controls.push(Keyed("modified", Text("Modified")));
+		if (descriptor.modified != null && modified) controls.push(Keyed("modified",
+			Text("Modified", null, null, ModifiedTextStyle, TextRole.Caption)));
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
 			var reset = IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
