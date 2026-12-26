@@ -5,6 +5,7 @@ package std.units;
  * implicit `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
 abstract Voltage(Float) {
+	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "voltage";
 
 	inline function new(volts:Float)
@@ -82,51 +83,67 @@ abstract Voltage(Float) {
 	public function toString():String
 		return '${this}V';
 
+	/** Sum of two quantities of the same dimension. */
 	@:op(A + B) @:pure public static inline function add(a:Voltage, b:Voltage):Voltage
 		return new Voltage(a.toVolts() + b.toVolts());
 
+	/** Difference between two quantities of the same dimension. */
 	@:op(A - B) @:pure public static inline function subtract(a:Voltage, b:Voltage):Voltage
 		return new Voltage(a.toVolts() - b.toVolts());
 
+	/** Additive inverse of this quantity. */
 	@:op(-A) @:pure public static inline function negate(a:Voltage):Voltage
 		return new Voltage(-a.toVolts());
 
+	/** Scale this quantity by a floating-point factor. */
 	@:op(A * B) @:pure public static inline function scale(a:Voltage, factor:Float):Voltage
 		return new Voltage(a.toVolts() * factor);
 
+	/** Scale this quantity by a leading floating-point factor. */
 	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Voltage):Voltage
 		return new Voltage(factor * a.toVolts());
 
+	/** Scale this quantity by an integer factor. */
 	@:op(A * B) @:pure public static inline function scaleInt(a:Voltage, factor:Int):Voltage
 		return new Voltage(a.toVolts() * factor);
 
+	/** Scale this quantity by a leading integer factor. */
 	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Voltage):Voltage
 		return new Voltage(factor * a.toVolts());
 
+	/** Divide this quantity by a floating-point divisor. */
 	@:op(A / B) @:pure public static inline function divideScalar(a:Voltage, divisor:Float):Voltage
 		return new Voltage(a.toVolts() / divisor);
 
+	/** Divide this quantity by an integer divisor. */
 	@:op(A / B) @:pure public static inline function divideInt(a:Voltage, divisor:Int):Voltage
 		return new Voltage(a.toVolts() / divisor);
 
+	/** Dimensionless ratio of two quantities of the same dimension. */
 	@:op(A / B) @:pure public static inline function ratio(a:Voltage, b:Voltage):Float
 		return a.toVolts() / b.toVolts();
 
+	/** Compute `Power` via `A * B` (`power`). */
 	@:op(A * B) @:pure public static inline function power(voltage:Voltage, current:Current):Power
 		return Power.watts(voltage.toVolts() * current.toAmps());
 
+	/** Compute `Power` via `A * B` (`powerLeft`). */
 	@:op(A * B) @:pure public static inline function powerLeft(current:Current, voltage:Voltage):Power
 		return Power.watts(current.toAmps() * voltage.toVolts());
 
+	/** Whether `a` is strictly less than `b`. */
 	@:op(A < B) @:pure public static inline function less(a:Voltage, b:Voltage):Bool
 		return a.toVolts() < b.toVolts();
 
+	/** Whether `a` is less than or equal to `b`. */
 	@:op(A <= B) @:pure public static inline function lessEqual(a:Voltage, b:Voltage):Bool
 		return a.toVolts() <= b.toVolts();
 
+	/** Whether `a` is strictly greater than `b`. */
 	@:op(A > B) @:pure public static inline function greater(a:Voltage, b:Voltage):Bool
 		return a.toVolts() > b.toVolts();
 
+	/** Whether `a` is greater than or equal to `b`. */
 	@:op(A >= B) @:pure public static inline function greaterEqual(a:Voltage, b:Voltage):Bool
 		return a.toVolts() >= b.toVolts();
 }

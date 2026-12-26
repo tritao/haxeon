@@ -5,6 +5,7 @@ package std.units;
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
 abstract Frequency(Float) {
+	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "frequency";
 
 	inline function new(hertz:Float)
@@ -78,45 +79,59 @@ abstract Frequency(Float) {
 	public function toString():String
 		return '${this}Hz';
 
+	/** Sum of two quantities of the same dimension. */
 	@:op(A + B) @:pure public static inline function add(a:Frequency, b:Frequency):Frequency
 		return new Frequency(a.toHz() + b.toHz());
 
+	/** Difference between two quantities of the same dimension. */
 	@:op(A - B) @:pure public static inline function subtract(a:Frequency, b:Frequency):Frequency
 		return new Frequency(a.toHz() - b.toHz());
 
+	/** Additive inverse of this quantity. */
 	@:op(-A) @:pure public static inline function negate(a:Frequency):Frequency
 		return new Frequency(-a.toHz());
 
+	/** Scale this quantity by a floating-point factor. */
 	@:op(A * B) @:pure public static inline function scale(a:Frequency, factor:Float):Frequency
 		return new Frequency(a.toHz() * factor);
 
+	/** Scale this quantity by a leading floating-point factor. */
 	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Frequency):Frequency
 		return new Frequency(factor * a.toHz());
 
+	/** Scale this quantity by an integer factor. */
 	@:op(A * B) @:pure public static inline function scaleInt(a:Frequency, factor:Int):Frequency
 		return new Frequency(a.toHz() * factor);
 
+	/** Scale this quantity by a leading integer factor. */
 	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Frequency):Frequency
 		return new Frequency(factor * a.toHz());
 
+	/** Divide this quantity by a floating-point divisor. */
 	@:op(A / B) @:pure public static inline function divideScalar(a:Frequency, divisor:Float):Frequency
 		return new Frequency(a.toHz() / divisor);
 
+	/** Divide this quantity by an integer divisor. */
 	@:op(A / B) @:pure public static inline function divideInt(a:Frequency, divisor:Int):Frequency
 		return new Frequency(a.toHz() / divisor);
 
+	/** Dimensionless ratio of two quantities of the same dimension. */
 	@:op(A / B) @:pure public static inline function ratio(a:Frequency, b:Frequency):Float
 		return a.toHz() / b.toHz();
 
+	/** Whether `a` is strictly less than `b`. */
 	@:op(A < B) @:pure public static inline function less(a:Frequency, b:Frequency):Bool
 		return a.toHz() < b.toHz();
 
+	/** Whether `a` is less than or equal to `b`. */
 	@:op(A <= B) @:pure public static inline function lessEqual(a:Frequency, b:Frequency):Bool
 		return a.toHz() <= b.toHz();
 
+	/** Whether `a` is strictly greater than `b`. */
 	@:op(A > B) @:pure public static inline function greater(a:Frequency, b:Frequency):Bool
 		return a.toHz() > b.toHz();
 
+	/** Whether `a` is greater than or equal to `b`. */
 	@:op(A >= B) @:pure public static inline function greaterEqual(a:Frequency, b:Frequency):Bool
 		return a.toHz() >= b.toHz();
 }

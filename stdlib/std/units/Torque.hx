@@ -5,6 +5,7 @@ package std.units;
  * no implicit `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
 abstract Torque(Float) {
+	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "torque";
 
 	inline function new(newtonMetres:Float)
@@ -74,57 +75,75 @@ abstract Torque(Float) {
 	public function toString():String
 		return '${this}Nm';
 
+	/** Sum of two quantities of the same dimension. */
 	@:op(A + B) @:pure public static inline function add(a:Torque, b:Torque):Torque
 		return new Torque(a.toNm() + b.toNm());
 
+	/** Difference between two quantities of the same dimension. */
 	@:op(A - B) @:pure public static inline function subtract(a:Torque, b:Torque):Torque
 		return new Torque(a.toNm() - b.toNm());
 
+	/** Additive inverse of this quantity. */
 	@:op(-A) @:pure public static inline function negate(a:Torque):Torque
 		return new Torque(-a.toNm());
 
+	/** Scale this quantity by a floating-point factor. */
 	@:op(A * B) @:pure public static inline function scale(a:Torque, factor:Float):Torque
 		return new Torque(a.toNm() * factor);
 
+	/** Scale this quantity by a leading floating-point factor. */
 	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Torque):Torque
 		return new Torque(factor * a.toNm());
 
+	/** Scale this quantity by an integer factor. */
 	@:op(A * B) @:pure public static inline function scaleInt(a:Torque, factor:Int):Torque
 		return new Torque(a.toNm() * factor);
 
+	/** Scale this quantity by a leading integer factor. */
 	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Torque):Torque
 		return new Torque(factor * a.toNm());
 
+	/** Divide this quantity by a floating-point divisor. */
 	@:op(A / B) @:pure public static inline function divideScalar(a:Torque, divisor:Float):Torque
 		return new Torque(a.toNm() / divisor);
 
+	/** Divide this quantity by an integer divisor. */
 	@:op(A / B) @:pure public static inline function divideInt(a:Torque, divisor:Int):Torque
 		return new Torque(a.toNm() / divisor);
 
+	/** Dimensionless ratio of two quantities of the same dimension. */
 	@:op(A / B) @:pure public static inline function ratio(a:Torque, b:Torque):Float
 		return a.toNm() / b.toNm();
 
+	/** Compute `Force` via `A / B` (`forceAtRadius`). */
 	@:op(A / B) @:pure public static inline function forceAtRadius(torque:Torque, leverArm:Length):Force
 		return Force.n(torque.toNm() / leverArm.toM());
 
+	/** Compute `Length` via `A / B` (`leverArm`). */
 	@:op(A / B) @:pure public static inline function leverArm(torque:Torque, force:Force):Length
 		return Length.m(torque.toNm() / force.toN());
 
+	/** Compute `Power` via `A * B` (`power`). */
 	@:op(A * B) @:pure public static inline function power(torque:Torque, speed:AngularVelocity):Power
 		return Power.watts(torque.toNm() * speed.toRadPerSec());
 
+	/** Compute `Power` via `A * B` (`powerLeft`). */
 	@:op(A * B) @:pure public static inline function powerLeft(speed:AngularVelocity, torque:Torque):Power
 		return Power.watts(speed.toRadPerSec() * torque.toNm());
 
+	/** Whether `a` is strictly less than `b`. */
 	@:op(A < B) @:pure public static inline function less(a:Torque, b:Torque):Bool
 		return a.toNm() < b.toNm();
 
+	/** Whether `a` is less than or equal to `b`. */
 	@:op(A <= B) @:pure public static inline function lessEqual(a:Torque, b:Torque):Bool
 		return a.toNm() <= b.toNm();
 
+	/** Whether `a` is strictly greater than `b`. */
 	@:op(A > B) @:pure public static inline function greater(a:Torque, b:Torque):Bool
 		return a.toNm() > b.toNm();
 
+	/** Whether `a` is greater than or equal to `b`. */
 	@:op(A >= B) @:pure public static inline function greaterEqual(a:Torque, b:Torque):Bool
 		return a.toNm() >= b.toNm();
 }

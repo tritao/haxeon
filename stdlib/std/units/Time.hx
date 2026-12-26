@@ -8,6 +8,7 @@ import std.time.Duration;
  * Zero-overhead `abstract(Float)` automatically satisfying `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
 abstract Time(Float) {
+	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "time";
 
 	inline function new(seconds:Float)
@@ -108,51 +109,67 @@ abstract Time(Float) {
 	public function toString():String
 		return '${this}s';
 
+	/** Sum of two quantities of the same dimension. */
 	@:op(A + B) @:pure public static inline function add(a:Time, b:Time):Time
 		return new Time(a.toS() + b.toS());
 
+	/** Difference between two quantities of the same dimension. */
 	@:op(A - B) @:pure public static inline function subtract(a:Time, b:Time):Time
 		return new Time(a.toS() - b.toS());
 
+	/** Additive inverse of this quantity. */
 	@:op(-A) @:pure public static inline function negate(a:Time):Time
 		return new Time(-a.toS());
 
+	/** Scale this quantity by a floating-point factor. */
 	@:op(A * B) @:pure public static inline function scale(a:Time, factor:Float):Time
 		return new Time(a.toS() * factor);
 
+	/** Scale this quantity by a leading floating-point factor. */
 	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Time):Time
 		return new Time(factor * a.toS());
 
+	/** Scale this quantity by an integer factor. */
 	@:op(A * B) @:pure public static inline function scaleInt(a:Time, factor:Int):Time
 		return new Time(a.toS() * factor);
 
+	/** Scale this quantity by a leading integer factor. */
 	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Time):Time
 		return new Time(factor * a.toS());
 
+	/** Divide this quantity by a floating-point divisor. */
 	@:op(A / B) @:pure public static inline function divideScalar(a:Time, divisor:Float):Time
 		return new Time(a.toS() / divisor);
 
+	/** Divide this quantity by an integer divisor. */
 	@:op(A / B) @:pure public static inline function divideInt(a:Time, divisor:Int):Time
 		return new Time(a.toS() / divisor);
 
+	/** Dimensionless ratio of two quantities of the same dimension. */
 	@:op(A / B) @:pure public static inline function ratio(a:Time, b:Time):Float
 		return a.toS() / b.toS();
 
+	/** Compute `Float` via `A * B` (`cycles`). */
 	@:op(A * B) @:pure public static inline function cycles(time:Time, frequency:Frequency):Float
 		return time.toS() * frequency.toHz();
 
+	/** Compute `Float` via `A * B` (`cyclesLeft`). */
 	@:op(A * B) @:pure public static inline function cyclesLeft(frequency:Frequency, time:Time):Float
 		return frequency.toHz() * time.toS();
 
+	/** Whether `a` is strictly less than `b`. */
 	@:op(A < B) @:pure public static inline function less(a:Time, b:Time):Bool
 		return a.toS() < b.toS();
 
+	/** Whether `a` is less than or equal to `b`. */
 	@:op(A <= B) @:pure public static inline function lessEqual(a:Time, b:Time):Bool
 		return a.toS() <= b.toS();
 
+	/** Whether `a` is strictly greater than `b`. */
 	@:op(A > B) @:pure public static inline function greater(a:Time, b:Time):Bool
 		return a.toS() > b.toS();
 
+	/** Whether `a` is greater than or equal to `b`. */
 	@:op(A >= B) @:pure public static inline function greaterEqual(a:Time, b:Time):Bool
 		return a.toS() >= b.toS();
 }
