@@ -106,49 +106,60 @@ steps, in order:
 - [ ] **List what a member edit makes again, and why (gap 2).**
 - [ ] **Pass the change through the pipeline (gap 1).** *Partial:* `IrStageChanges`
   now flows continuously from `IrPipeline.assembly` through `IrPipeline.target`
-  with zero stages losing changes on body edits (compared `513,419 -> 237,746`
-  `-53.7%`, copied `442,915 -> 134,116` `-69.7%`), line edits (compared
+  with zero stages losing changes and zero whole-program stages left in
+  `WHOLE_IN_A_BODY_EDIT` on body edits (compared `513,419 -> 237,746 -> 9,488`
+  `-98.2%`, copied `442,915 -> 134,116 -> 2,078` `-99.5%`, first warm body edit
+  compared `396,572 -> 168,314`, signature edit compared `897,424 -> 683,805`
+  and copied `241,120 -> 109,082` `-54.8%`), line edits (compared
   `404,889 -> 164,746`, copied `405,323 -> 96,524` `-76.2%`), and call edits
   (compared `589,002 -> 216,516`, copied `496,199 -> 96,524` `-80.5%`, alloc
-  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`
-  and cache-hit passes, `SKIPPED <-> active` fast-path slot transitions with
-  sweep-safe live holding, SCC-preserving call edits in `IrInliner.runFast`, and
-  `IrStageRun` tracking in `post-inline-prune`, `runtime-surface`,
-  `closed-enum-tag-abi`, `inline-enum-payloads`, and `value-constructor-joins`
-  (`nullable-scalar-flow` left `WHOLE_IN_A_BODY_EDIT`). *Remaining:* grow
+  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`,
+  `finishReadsOnly()` (`enum-tag-lowering`, `enum-dynamic-dispatch`),
+  `array-factory`, `fresh-argument-clones`, and cache-hit passes, `IrStageRun`
+  change-scoped collection in `IrContributionSummary.collect` (`array types`,
+  `typed dispatch requests`, `enum specializations`, `interface call requests`)
+  and `IrWalkMemo.settle` (`dispatch-walk`, `entry-prune-walk`),
+  `SKIPPED <-> active` fast-path slot transitions with sweep-safe live holding,
+  SCC-preserving call edits in `IrInliner.runFast`, and `IrStageRun` tracking in
+  `post-inline-prune`, `runtime-surface`, `closed-enum-tag-abi`,
+  `inline-enum-payloads`, and `value-constructor-joins`. *Remaining:* grow
   `ProgramChange` out of `IrStageChanges` so the front end states it and the
   backend consumes it directly, then add the two-size test.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
-- [ ] **Memory by kind (gap 3).** *Partial:* Heap census found 50,578 unpacked
-  `IrBody`s (121.16 MB) in the plain server and 28.88 MB `IrBody` + 15.10 MB
-  `IntColumnStorage` + 7.16 MB unpacked `HlFunction` in the live UI server.
-  Input IR (`startBuild`), shared-stage IR (`ir-derived`/`ir-added`/`ir-settled`),
-  `IrInlinedForm.known`, live `HlFunction` bodies, and RLE `HlFunction.debugLocations`
-  are now packed between builds (with `UnitIrFacts.keepingLatest()` fixing
-  body-edit sweep eviction of all 27k `UnitIrFacts`). Plain server live memory
-  dropped `1,250.0 MB -> 1,213.3 MB` (`-36.7 MB`; `late_server_live_bytes`
-  `1,255.0 MB -> 1,218.0 MB`, `-3.1%`; `IrBody` `121.16 MB -> < 1 MB`); live UI
-  server live memory dropped `346.97 MB -> 327.47 MB` (`-19.5 MB / -5.54%`, peak
-  RSS `902 MB -> 667 MB`, `IrBody` `28.88 MB -> < 1 MB`, `IntColumnStorage`
-  `15.10 MB -> 3.83 MB`). *Remaining:* explain the remaining UI memory above
-  299 MB (dominated by `HashMap` tables, `AstBody`, `DeclarationFacts`,
-  `IrPackedBody`), declare per-kind memory classes with server reporting by kind,
-  and share publications as differences.
+- [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
+  IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
+  `1,250.0 -> 1,215.2 MiB`, live UI `346.97 -> 328.10 MB / 312.9 MiB`, `IrBody`
+  `121.16 MB -> < 1 MB`). Phase 2 added native zigzag byte-plane LZ4 packing
+  (`__store_transpose4` / `__store_lz4_decompress_transpose4` /
+  `__store_transpose8` / `__store_lz4_decompress_transpose8`) for `IrPackedBody`,
+  `AstBody` slabs + shared `AstSpanSlab` spans, and `HlFunction` bodies, lazy
+  scratch maps / shared empty arrays in `HlSectionReads`, and clearing
+  `CompilerServer.afterReply` before `request-done`. Plain server live memory
+  dropped `1,274.2 MB -> 1,185.3 MB` (`1,215.2 -> 1,130.4 MiB`, `-88.9 MB`;
+  `late_server_live_bytes` `1,278.6 -> 1,190.2 MB`, `-9.69%` vs baseline, peak
+  RSS `1,558 -> 1,458 MB`); live UI server live memory dropped
+  `328.10 MB -> 312.69 MB` (`312.9 -> 298.2 MiB`, `-15.41 MB`, `-9.80%` vs
+  baseline, peak RSS `886 -> 633 MB`, `IrPackedBody` `46.97 -> 37.31 MB`,
+  `HlFunction` `11.68 -> 9.66 MB`, `AstBody` `12.24 -> 9.59 MB` + `1.51 MB`
+  `AstSpanSlab`, `HashMap<Int,Int>` `4.55 -> 4.16 MB`). *Remaining:* declare
+  per-kind memory classes with server reporting by kind, shrink remaining
+  `IrPackedBody` string pools (`valueNames`/`bindingIdentities`) and `HashMap` /
+  `DeclarationFacts` tables, and share publications as differences.
 - [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
   name them exceptions.
 
 Known costs and leftovers:
 
-- **Body edit:** remaining non-borrowed output copies (`copyFrom` cut 70–80% by
-  borrowing `finishAppends()` and cache-hit baselines); typing (~19M insns) and
-  semantic assembly (~15M insns) at 1,200 units; the first warm build after a
-  cold one compares the full outputs of stages that created entries, and rebuilds
-  the read filters of `DeclarationFacts` once.
-- **Signature edit:** mostly per changed function; load/store forwarding's field
-  dataflow is the inliner's largest part. *(Done: finding callers of moved slots
-  in live mode now reads cached `HlFunction.referencedSlots()` instead of scanning
-  lowered bytecode in `HlModuleAssembler.referencesAny`, cutting live UI
-  signature-edit `incremental-backend` from 18 ms to 14 ms.)*
+- **Body edit:** typing (~19M insns) and semantic assembly (~15M insns) at 1,200
+  units; settled body-edit IR copies are down to 2,078 (`-99.5%`, only value-array
+  sub-parts); the first warm build after a cold one compares the full outputs of
+  stages that created entries, and rebuilds the read filters of `DeclarationFacts`
+  once.
+- **Signature edit:** mostly per changed function. *(Done: live moved-slot caller
+  scans read cached `HlFunction.referencedSlots()`, cutting live UI
+  `incremental-backend` from 18 ms to 14 ms; `IrLoadStoreForwarding.incomingFields`
+  now uses a sparse `BodyFieldStates` active-key set and an RPO dirty-block
+  worklist, cutting AOT signature-edit wall from `2.86 s -> 2.69 s`.)*
 - **Live server:** `IrStageEntry.output`, `InlineMemo` and copied publication tables
   hold functions of earlier builds. If publications are shared, share whole ones,
   with no cost per lookup.
