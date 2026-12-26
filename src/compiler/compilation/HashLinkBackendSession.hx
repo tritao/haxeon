@@ -651,7 +651,8 @@ class HashLinkBackendSession implements BackendSession {
 				var minLen = fns.length < prevFns.length ? fns.length : prevFns.length;
 				var dirty:Null<Array<Int>> = null;
 				if (relocations != null && relocations.changed != null && relocations.extended != 0
-					&& cache.serial == relocations.extended && fns.length == prevFns.length) {
+					&& cache.serial == relocations.extended && code.functionNames == cache.functionNames
+					&& fns.length == prevFns.length) {
 					for (i in relocations.changed)
 						if (fns[i] != prevFns[i]) {
 							if (dirty == null)
@@ -670,6 +671,7 @@ class HashLinkBackendSession implements BackendSession {
 					counts = cache.anchorCounts;
 					nextCache = {
 						serial: relocations == null ? 0 : relocations.serial,
+						functionNames: code.functionNames,
 						functions: fns,
 						anchorCounts: counts
 					};
@@ -697,6 +699,7 @@ class HashLinkBackendSession implements BackendSession {
 						addAnchors(fns[i]);
 					nextCache = {
 						serial: relocations == null ? 0 : relocations.serial,
+						functionNames: code.functionNames,
 						functions: fns,
 						anchorCounts: counts
 					};
@@ -708,6 +711,7 @@ class HashLinkBackendSession implements BackendSession {
 						counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
 				nextCache = {
 					serial: relocations == null ? 0 : relocations.serial,
+					functionNames: code.functionNames,
 					functions: fns,
 					anchorCounts: counts
 				};
@@ -825,6 +829,7 @@ class HashLinkBackendSession implements BackendSession {
 
 typedef HlSnapshotAnchorCache = {
 	final serial:Int;
+	final functionNames:Array<String>;
 	final functions:Array<compiler.backend.hl.HlFunction>;
 	final anchorCounts:Map<Int, Int>;
 }
