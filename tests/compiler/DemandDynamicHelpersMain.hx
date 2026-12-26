@@ -28,6 +28,7 @@ class DemandDynamicHelpersMain {
 	static function main():Void {
 		checkDemandValueDynamicEqual();
 		checkInterfaceAndArrayEscape();
+		checkDemandObjectReflection();
 		checkWasmGcTableScaling();
 		checkWasmGcDynamicArrayScaling();
 		checkWasmGcDynamicArraySemantics();
@@ -164,6 +165,153 @@ class DemandDynamicHelpersMain {
 		var arrayTested = valueEqualTestedTypes(arrayCompiler.compile("Main").ir);
 		expect(arrayTested.exists("ArrayStruct"), "Array<Dynamic>-escaped struct must be in $value-dynamic-equal");
 		expect(!arrayTested.exists("LocalStruct"), "non-escaping struct must be omitted from $value-dynamic-equal");
+	}
+
+	/**
+	 * `IrObjectReflection` emits helpers only for created classes/structs and synthesized interface boxes,
+	 * preserving inherited non-null write guards when a base class is uncreated and updating on incremental edits.
+	 */
+	static function checkDemandObjectReflection():Void {
+		// 1. Wasm-GC object reflection omits uncreated classes/structs while keeping created subclasses & interface boxes.
+		var wasmCompiler = new Compiler("stdlib");
+		wasmCompiler.livePatching = false;
+		wasmCompiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+		wasmCompiler.update("Main.hx", [
+			"interface Boxable { function getX():Int; }",
+			"class UncreatedBase {",
+			"\tpublic var label:String;",
+			"\tpublic function new(label:String) this.label = label;",
+			"}",
+			"class CreatedSub extends UncreatedBase {",
+			"\tpublic var count:Int;",
+			"\tpublic function new(label:String, count:Int) { super(label); this.count = count; }",
+			"}",
+			"class NeverCreated {",
+			"\tpublic var secret:Int;",
+			"\tpublic function new(secret:Int) this.secret = secret;",
+			"}",
+			"struct BoxedValue implements Boxable {",
+			"\tpublic final x:Int;",
+			"\tpublic function new(x:Int) this.x = x;",
+			"\tpublic function getX():Int return x;",
+			"}",
+			"struct UncreatedValue implements Boxable {",
+			"\tpublic final x:Int;",
+			"\tpublic function new(x:Int) this.x = x;",
+			"\tpublic function getX():Int return x;",
+			"}",
+			"function readCount(d:Dynamic):Dynamic return d.count;",
+			"function readX(d:Dynamic):Dynamic return d.x;",
+			"function readLabel(d:Dynamic):Dynamic return d.label;",
+			"function main():Int {",
+			"\tvar unusedRef:Null<NeverCreated> = null;",
+			"\tvar unusedVal:Null<UncreatedValue> = null;",
+			"\tif (unusedRef != null || unusedVal != null) return 1;",
+			"\tvar sub = new CreatedSub(\"ok\", 40);",
+			"\tvar boxed:Boxable = new BoxedValue(2);",
+			"\tvar a:Int = cast readCount(sub);",
+			"\tvar b:Int = cast readX(boxed);",
+			"\tvar s:String = cast readLabel(sub);",
+			"\treturn s == \"ok\" ? a + b : 2;",
+			"}"
+		].join("\n"));
+		var wasmIr = wasmCompiler.compile("Main").ir;
+		var wasmFns:Map<String, Bool> = [for (fn in wasmIr.functions) fn.name => true];
+		expect(wasmFns.exists("runtime.DynamicAccess.objectField.CreatedSub"),
+			"CreatedSub must have Wasm reflection helper");
+		expect(wasmFns.exists("runtime.DynamicAccess.objectField.$value-interface-box:BoxedValue"),
+			"BoxedValue interface box must have Wasm reflection helper");
+		expect(!wasmFns.exists("runtime.DynamicAccess.objectField.NeverCreated"),
+			"NeverCreated must not get Wasm reflection helper");
+		expect(!wasmFns.exists("runtime.DynamicAccess.objectField.UncreatedValue"),
+			"UncreatedValue must not get Wasm reflection helper");
+		var wasmCompiled = new compiler.backend.wasm.WasmBackend().compile(wasmIr, {
+			target: WasmGc,
+			debugNames: true
+		});
+		var wasmPath = "out/demand-object-reflection-wasm-gc.wasm";
+		sys.io.File.saveBytes(wasmPath, wasmCompiled.bytes);
+		var nodeJs =
+			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("expected 42, got "+r);';
+		var nodeProc = new sys.io.Process("node", ["-e", nodeJs, wasmPath]);
+		var nodeOut = nodeProc.stdout.readAll().toString(),
+			nodeErr = nodeProc.stderr.readAll().toString(),
+			nodeCode = nodeProc.exitCode();
+		nodeProc.close();
+		if (sys.FileSystem.exists(wasmPath))
+			sys.FileSystem.deleteFile(wasmPath);
+		expect(nodeCode == 0, 'Wasm GC demand reflection Node.js execution failed ($nodeCode): $nodeOut $nodeErr');
+
+		// Incremental edit that constructs NeverCreated must add its reflection helper.
+		wasmCompiler.update("Main.hx", [
+			"class NeverCreated {",
+			"\tpublic var secret:Int;",
+			"\tpublic function new(secret:Int) this.secret = secret;",
+			"}",
+			"function main():Int {",
+			"\tvar n:Dynamic = new NeverCreated(42);",
+			"\treturn cast n.secret;",
+			"}"
+		].join("\n"));
+		var wasmUpdated = wasmCompiler.compile("Main").ir;
+		var wasmUpdatedFns:Map<String, Bool> = [for (fn in wasmUpdated.functions) fn.name => true];
+		expect(wasmUpdatedFns.exists("runtime.DynamicAccess.objectField.NeverCreated"),
+			"incremental edit constructing NeverCreated must add its Wasm reflection helper");
+
+		// 2. HashLink guard-only setField reflection preserves inherited non-null guards from an uncreated base class.
+		var hlCompiler = new Compiler("stdlib");
+		hlCompiler.livePatching = false;
+		hlCompiler.update("Main.hx", [
+			"class UncreatedBase {",
+			"\tpublic var requiredName:String;",
+			"\tpublic function new(requiredName:String) this.requiredName = requiredName;",
+			"}",
+			"class CreatedSub extends UncreatedBase {",
+			"\tpublic var extra:Int;",
+			"\tpublic var tag:String;",
+			"\tpublic function new(requiredName:String, extra:Int, tag:String) { super(requiredName); this.extra = extra; this.tag = tag; }",
+			"}",
+			"class NeverCreated {",
+			"\tpublic var nonNullField:String;",
+			"\tpublic function new(nonNullField:String) this.nonNullField = nonNullField;",
+			"}",
+			"function main():Int {",
+			"\tvar unused:Null<NeverCreated> = null;",
+			"\tif (unused != null) return 1;",
+			"\tvar sub = new CreatedSub(\"hello\", 7, \"t\");",
+			"\tvar dyn:Dynamic = sub;",
+			"\tdyn.extra = 9;",
+			"\tvar rejectedBase = false;",
+			"\ttry {",
+			"\t\tdyn.requiredName = null;",
+			"\t} catch (err:Dynamic) {",
+			"\t\trejectedBase = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t}",
+			"\tvar rejectedOwn = false;",
+			"\ttry {",
+			"\t\tdyn.tag = null;",
+			"\t} catch (err:Dynamic) {",
+			"\t\trejectedOwn = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t}",
+			"\treturn rejectedBase && rejectedOwn && sub.extra == 9 && sub.requiredName == \"hello\" && sub.tag == \"t\" ? 42 : 2;",
+			"}"
+		].join("\n"));
+		var hlIr = hlCompiler.compile("Main").ir;
+		var hlFns:Map<String, Bool> = [for (fn in hlIr.functions) fn.name => true];
+		expect(hlFns.exists("__reflect_set_field.CreatedSub"), "CreatedSub must have HL setField guard");
+		expect(!hlFns.exists("__reflect_set_field.NeverCreated"),
+			"NeverCreated must not get HL setField guard");
+		var hlCompiled = new compiler.backend.hl.HlBackend().compile(hlIr, {target: HashLink, debugNames: true});
+		var hlPath = "out/demand-object-reflection-hl.hl";
+		sys.io.File.saveBytes(hlPath, hlCompiled.bytes);
+		var hlProc = new sys.io.Process(TestHashLink.vm(), [hlPath]);
+		var hlOut = hlProc.stdout.readAll().toString(),
+			hlErr = hlProc.stderr.readAll().toString(),
+			hlCode = hlProc.exitCode();
+		hlProc.close();
+		if (sys.FileSystem.exists(hlPath))
+			sys.FileSystem.deleteFile(hlPath);
+		expect(hlCode == 42, 'expected HL inherited non-null guard test to exit 42, got $hlCode: $hlOut $hlErr');
 	}
 
 	static function valueEqualTestedTypes(program:IrProgram):Map<String, Bool> {

@@ -77,13 +77,17 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   flips), and inert dead-to-live method flips in `inline-enum-eligibility`
   ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)),
   retiring the plain backend's duplicate reachability walk (`HlPlainBuild.trim` +
-  `IrReachability.trimTablesFromProgram`, `LIVE_PRUNING.md` slice 2), and
-  demand-driven `$value-dynamic-equal` / table-driven Wasm GC `__std_string` and
-  `__haxeon_value_type_name` (`WasmLocalCoalescing` block-local coalescing above
-  `MAX_LOCALS`). Left: method-removal liveness flips for passes whose tables
-  still depend on class method lists, and moving remaining IR/reflection helper
-  generation (`IrObjectReflection` / interface boxes) ahead of the walk
-  (`REACHABILITY_WALK.md` 3b / `LIVE_PRUNING.md` slice 5).
+  `IrReachability.trimTablesFromProgram`, `LIVE_PRUNING.md` slice 2), demand-driven
+  `$value-dynamic-equal` / table-driven Wasm GC `__std_string`,
+  `__haxeon_value_type_name`, and dynamic array helpers (`WasmGcDynamicArrays`,
+  shared `anyref` reference-array storage + O(1) dense class-id subtree checks,
+  `WasmLocalCoalescing` block-local coalescing above `MAX_LOCALS`), and
+  demand-driven `IrObjectReflection` (scoped to `createdClasses ∪ interfaceBoxes`
+  with inherited-guard chaining across uncreated bases, while `IrValueInterfaceBoxes`
+  stays demand-driven right after `entry-prune` to consume pruned method tables and
+  feed `assembly.interfaceBoxes`). Left: method-removal liveness flips for passes
+  whose tables still depend on class method lists, and on-demand IR generation from
+  the walk (`LIVE_PRUNING.md` slice 5).
 - **Decompose remaining large compiler files.** *Done:*
   [src/compiler/ir/gen/IrGenerator.hx](src/compiler/ir/gen/IrGenerator.hx)
   (1,370 → 661 lines, extracted `IrTypeLowering.hx` and removed forwarding

@@ -1002,7 +1002,14 @@ class IrPipeline {
 			generator = assembly.generator,
 			natives = assembly.natives,
 			objects = assembly.objects,
-			reflectable = assembly.reflectableObjects,
+			walk = assembly.dispatchWalk,
+			retainsObjects = context.livePatching
+				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
+			created = walk == null || retainsObjects ? null : walk.createdClasses,
+			reflectable = created == null ? assembly.reflectableObjects : [
+				for (name in assembly.reflectableObjects)
+					if (created.exists(name) || assembly.interfaceBoxes.exists(name)) name
+			],
 			classIds = numbersClasses(assembly, context) ? context.classIds : null,
 			memos = context.stageMemos,
 			cache = memos != null ? memos.objectReflectionCache.active(memos.checks) : null;

@@ -79,11 +79,14 @@ in enum/value conversion selection before their representations change.
   (`IrReachability`), rerun on the grown program; it is not a second walker. The prune happens after the second walk, before
   boxes, scalar rewrites and inlining, so everything after sees the reachable program. Dispatchers are built from reachable
   providers only.
-- **3b** (partial): `$value-dynamic-equal` (`IrValueDynamicDispatch`) is now demand-driven over structs that can actually escape
-  to `Dynamic` (direct `ToDyn`, dynamic casts, boxed interfaces, `Array<Dynamic>`, enum payloads, exports, or reflected object
-  fields), and Wasm GC's `__std_string` and `__haxeon_value_type_name` use a shared passive class-name table with deduplicated
-  `toString` dispatch instead of per-class code arms. Moving remaining provider generation (interface boxes, object reflection)
-  ahead of the walk so one walk before everything is enough remains open.
+- **3b** (demand-driven helpers landed): `$value-dynamic-equal` (`IrValueDynamicDispatch`) is demand-driven over structs that
+  can actually escape to `Dynamic` (direct `ToDyn`, dynamic casts, boxed interfaces, `Array<Dynamic>`, enum payloads, exports,
+  or reflected object fields), Wasm GC's `__std_string`, `__haxeon_value_type_name`, and `WasmGcDynamicArrays` use shared
+  passive tables / shared `anyref` reference-array storage with O(1) dense class-id subtree checks, and `IrObjectReflection`
+  generates layouts on demand for `createdClasses ∪ assembly.interfaceBoxes` (in walked non-live builds, with `resolveGuard`
+  chaining across omitted uncreated base classes). `IrValueInterfaceBoxes` stays demand-driven right after `entry-prune` by
+  design so it processes only reached functions and omits pruned interface methods while recording its boxes in
+  `assembly.interfaceBoxes` for `typed-interface-dispatch`, `class-ids`, `inline-enum-lowering`, and `object-reflection`.
 - The plain HashLink backend's duplicate reachability walk (`HlPlainBuild.reachable`) is retired: `IrPipeline.target` runs
   `IrWholeProgramNullFold.pruneOnly` in plain development builds (and full `run` in release), and `HlPlainBuild.trim` trims
   declaration tables directly from the already-pruned functions (`IrReachability.trimTablesFromProgram`).
@@ -210,19 +213,18 @@ and the erasure's own devirtualization silently did not happen. Erased-owner nam
   declared object fields, interface methods, enum payloads and static fields, so a closure field's ABI follows from its
   declared type rather than from whether a closure of that type survived pruning.
 
-### Prerequisites for generating helpers only on demand, and what reads `result.ir`
+### Demand-driven reflection helpers, and what reads `result.ir`
 
-Reflection helpers (`IrObjectReflection.generate`) are written for every class whenever a reflection native is declared, not on demand. Two places
-where the walk sees less than the program uses stop that today:
+Reflection helpers (`IrObjectReflection.generate`) are now generated on demand for `walk.createdClasses ∪ assembly.interfaceBoxes`
+in walked non-live builds (live HashLink builds retain all layouts for objects held across reloads). Both prerequisites are met:
 
-1. **Dynamic field access** (`raw.x` on a Dynamic) — done: `IrEdges.of` now records `FieldGet`/`FieldSet` on `Dyn`
+1. **Dynamic field access** (`raw.x` on a Dynamic) — done: `IrEdges.of` records `FieldGet`/`FieldSet` on `Dyn`
    receivers as calling `__reflect_field` / `__reflect_set_field`, so the reachability walk sees dynamic field access
    before lowering.
-2. **Interface box classes** (`$value-interface-box:<Value>`) are created after the prune, so they are never in the walk's created set (a filter
-   on created classes dropped their helpers). They must exist, or be declared as a provider for (type, box), before the walk: a 3b item with the
-   provider generation on demand.
-
-Once both exist, the helpers can be generated only on demand, from the walk's result.
+2. **Interface box classes** (`$value-interface-box:<Value>`) — done: `IrValueInterfaceBoxes` and `typed-interface-dispatch`
+   record every synthesized box in `assembly.interfaceBoxes`, which `class-ids`, `inline-enum-lowering`, and `object-reflection`
+   union with `walk.createdClasses`. `IrObjectReflection.resolveGuard` walks through any omitted uncreated base classes up to
+   the nearest guard-only base so inherited non-null and array-element guards remain intact.
 
 `CompileResult.ir` of a plain HashLink, live HashLink, or Wasm build is pruned from its entry (`IrProgramAssembler`
 enables `pruneFromEntry` for every non-`Whole` build); only `Whole` keeps every function. Readers checked: the
