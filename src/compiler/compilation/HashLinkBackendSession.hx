@@ -10,6 +10,7 @@ import compiler.abi.RuntimeAbi;
 import compiler.core.InternalError;
 import compiler.backend.hl.incremental.HlModuleAssembler;
 import compiler.backend.hl.incremental.HlRelocations.HlLoweredTables;
+import compiler.backend.hl.incremental.HlFunctionQueries;
 import compiler.backend.hl.incremental.HlPlainBuild;
 import compiler.ir.Ir.IrProgram;
 import compiler.core.CancellationToken;
@@ -218,7 +219,7 @@ class HashLinkBackendSession implements BackendSession {
 			// encoded, and a class no reachable function mentions loses its methods. The program in the result keeps everything
 			// (other backends and tools read it). A live module was pruned with the same walk and keeps every class, global and
 			// declared method, so a reachability change moves nothing in its layout (docs/design/LIVE_PRUNING.md).
-			var plain = preparePlain(context, ir, regenerated, programChange);
+			var plain = preparePlain(context, ir, regenerated, queries, programChange);
 			assemblyIr = plain.program;
 			regenerated = plain.regenerated;
 			programChange = plain.change;
@@ -805,12 +806,13 @@ class HashLinkBackendSession implements BackendSession {
 
 	/** Trim declaration tables for a plain build whose functions were already pruned in `IrPipeline`. */
 	static function preparePlain(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			queries:Null<HlFunctionQueries>,
 			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):{
 				program:IrProgram,
 				regenerated:Array<String>,
 				change:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange>
 			} {
-		var plain = HlPlainBuild.trim(ir, context.options.checkReuse),
+		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, queries),
 			present = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in plain.functions)
 			present.set(fn.symbol.symbolId(), true);

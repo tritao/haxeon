@@ -51,6 +51,9 @@ class HlFunctionQueries {
 	/** The enums each function may need boxed descriptors of (`IrEnumRuntimeTypes.declarations`). */
 	public final enumUses:IrContributionSummary<String>;
 
+	/** The natives, globals, classes, and fatal exits each function names for plain-build table trimming (`HlPlainBuild.trim`). */
+	public final plainTableUses:IrContributionSummary<String>;
+
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
 	 * its source or equal to it and every fact the lowering read (`HlLoweringView`) has the value it read. Nothing reads a memo through
@@ -143,6 +146,10 @@ class HlFunctionQueries {
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
+		plainTableUses =
+			new IrContributionSummary<String>(database.register(new compiler.query
+			.QuerySummary("hl-plain-table-uses")));
+		plainTableUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
 		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections());
 		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table));
 	}

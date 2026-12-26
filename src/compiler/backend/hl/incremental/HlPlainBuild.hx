@@ -12,14 +12,22 @@ import compiler.ir.analysis.IrReachability;
 class HlPlainBuild {
 	/**
 	 * What a plain module is made of: a copy of `program` with its declaration tables (`natives`, `staticFields`, `objects`)
-	 * trimmed to what the kept functions reference (`IrReachability.trimTablesFromProgram`). When `program` was not pruned by
-	 * `IrPipeline` (`program.reachedNatives == null`, e.g. standalone `HlBackend` tests), prunes from `program.entryPoint` first.
+	 * trimmed to what the kept functions reference. When `queries` is given, reads per-function table uses through the persisted
+	 * `plainTableUses` summary so settled restarts decode no stored bodies (`IrReachability.trimTablesFromSummary`); otherwise scans
+	 * the kept functions directly (`IrReachability.trimTablesFromProgram`). When `program` was not pruned by `IrPipeline`
+	 * (`program.reachedNatives == null`, e.g. standalone `HlBackend` tests), prunes from `program.entryPoint` first.
 	 * `program` itself keeps everything (other backends and tools read it).
 	 */
-	public static function trim(program:IrProgram, checkReuse:Bool = false):IrProgram {
+	public static function trim(program:IrProgram, checkReuse:Bool = false, ?queries:HlFunctionQueries):IrProgram {
 		var trimmed = program.copy();
 		if (program.reachedNatives != null) {
-			IrReachability.trimTablesFromProgram(trimmed);
+			if (queries != null) {
+				var uses = queries.plainTableUses.collect(queries.database, trimmed.functions,
+					IrReachability.tableUsesOf, item -> item, checkReuse, "plain table uses");
+				IrReachability.trimTablesFromSummary(trimmed, uses);
+			} else {
+				IrReachability.trimTablesFromProgram(trimmed);
+			}
 		} else {
 			var walk = IrReachability.walkWithGeneratedRuntimeRoots(program, program.entryPoint, null, true);
 			IrReachability.prune(trimmed, walk.reachable);
