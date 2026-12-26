@@ -13,18 +13,19 @@ import compiler.types.Type.NominalKind;
 /** Deterministic spelling for resolved semantic types and callable signatures. */
 class SemanticSignature {
 	/**
-	 * A structure's name: a digest of its fields' spelling, so that a name stays the same length however deep the structure
-	 * nests, and the names the process keeps (`IrSymbol`) stop holding whole type spellings. 128 bits of SHA-256
-	 * make a collision between two structures out of reach, where checking for one would keep every spelling for the
-	 * process. Final controls field writes; it does not change the anonymous object layout.
+	 * A structure's name: a digest of its fields' spelling (`TextDigest.compact`), so that a name stays the same length however
+	 * deep the structure nests, and the names the process keeps (`IrSymbol`) stop holding whole type spellings. Its 95 bits
+	 * make a collision between two structures out of reach (one in 10^16 for a program of a million), where checking for one
+	 * would keep every spelling for the process. A module writes the name many times over (a printer, accessors, debug names), so
+	 * it is as short as that allows; diagnostics show the fields (`display`). Final controls field writes; it does not change the anonymous object layout.
 	 */
 	public static function anonymousTypeName(fields:Array<compiler.types.Type.AnonymousField>):String
 		return anonymousName(fields, false);
 
 	static function anonymousName(fields:Array<compiler.types.Type.AnonymousField>, provisional:Bool):String
-		return '$' + 'anon:' + compiler.core.TextDigest.sha256(anonymousFields([for (field in fields) {
+		return '$' + 'anon:' + compiler.core.TextDigest.compact(anonymousFields([for (field in fields) {
 			name: field.name, type: field.type, optional: field.optional, isFinal: false
-		}], provisional)).substr(0, 32);
+		}], provisional));
 
 	/**
 	 * A structure that contains itself cannot be spelled out from its fields, since the spelling would never end.

@@ -160,6 +160,9 @@ class CompilerTypeInternMain {
 		var record = TAnonymous(SemanticSignature.anonymousTypeName(fields), fields);
 		var expected =
 			SemanticSignature.anonymousTypeName([{name: "value", type: TInt, optional: false, isFinal: true}]);
+		// The name is short and holds only what every backend writes as it is; diagnostics show the fields.
+		assert(~/^\$anon:[0-9A-Za-z]{16}$/.match(expected), "a structure's name is a compact digest");
+		assert(SemanticSignature.display(record) == "{value:T}", "a structure is shown by its fields");
 		switch DeclarationTypeTable.substitute(record, subs) {
 			case TAnonymous(name, concrete):
 				assert(name == expected && concrete[0].type.match(TInt),

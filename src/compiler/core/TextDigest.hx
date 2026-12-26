@@ -16,4 +16,23 @@ class TextDigest {
 
 	public static function sha256(text:String):String
 		return Sha256.make(Bytes.ofString(text)).toHex();
+
+	static inline final COMPACT_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+	/** The length of a `compact` digest. */
+	public static inline final COMPACT_LENGTH = 16;
+
+	/**
+	 * A short digest of a string for a generated name: 16 letters and digits, 95 bits of its SHA-256. It has no other character, as
+	 * the C backend writes each of those as `_` (`CModule.identifier`), which would make different names one.
+	 */
+	public static function compact(text:String):String {
+		var digest = Sha256.make(Bytes.ofString(text)), buffer = new StringBuf();
+		for (index in 0...COMPACT_LENGTH) {
+			// A byte alone would favour the first eight digits; two leave a bias below one part in a thousand.
+			var value = (digest.get(index * 2) << 8) | digest.get(index * 2 + 1);
+			buffer.addChar(StringTools.fastCodeAt(COMPACT_DIGITS, value % COMPACT_DIGITS.length));
+		}
+		return buffer.toString();
+	}
 }

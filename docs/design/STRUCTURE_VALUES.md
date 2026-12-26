@@ -12,7 +12,7 @@ lowering, reviews the note before it is sliced.
 ## Problem
 
 Haxeon lowers each distinct field set of an anonymous structure to a class of its own, named by a digest of the field
-set's spelling (`$anon:` and 32 hex digits for `{a:Int,b:String}`; `SemanticSignature.anonymousTypeName`,
+set's spelling (`$anon:` and 16 letters and digits for `{a:Int,b:String}`; `SemanticSignature.anonymousTypeName`,
 `IrProgramAssembler.objectsFrom`, `IrGenerator.lowerType`: `TAnonymous(name, _) → Obj(name)`). A value of a structure type is an instance of exactly that class. Every divergence
 below follows from it:
 
