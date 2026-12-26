@@ -11,6 +11,7 @@ import compiler.syntax.ConditionalCompilation;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import haxe.io.Path;
+import project.CompilerInputs;
 import project.PackageManifest;
 import project.ProjectDiscovery;
 import project.ResolvedProject;
@@ -89,11 +90,8 @@ class LiveHostBuild {
 		if (entry != null) {
 			var parts = entry.split("."),
 				name = parts[parts.length - 1],
-				module = parts.join("/") + ".hx";
-			for (root in project.rootPackage.sourceRoots) {
-				var path = Path.join([root, module]);
-				if (!FileSystem.exists(path))
-					continue;
+				path = CompilerInputs.resolveModuleFile(project.rootPackage, entry, true, entry);
+			if (path != null) {
 				try {
 					var file = new SourceFile(path, File.getContent(path)),
 						program =
@@ -110,7 +108,6 @@ class LiveHostBuild {
 									declared.push(method.name);
 				} catch (_:haxe.Exception)
 					declared = [];
-				break;
 			}
 		}
 		return [for (point in LiveEntryPoints.REQUIRED) if (declared.indexOf(point) < 0) point];

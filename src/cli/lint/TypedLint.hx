@@ -492,10 +492,7 @@ class TypedLint {
 			if (Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(unscoped)
 				? FileSystem.fullPath(unscoped) : unscoped)) == bestRoot)
 				return {relPath: relPath, source: source, module: relative};
-		var prefix = pkg.manifest.rootPackage != null ? pkg.manifest.rootPackage
-			: (pkg.manifest.scopeSourceRoots
-			&& (!isRoot || entry == null || entry == pkg.name || StringTools.startsWith(entry, pkg.name + "."))
-			? pkg.name : null);
+		var prefix = project.CompilerInputs.sourceRootPackage(pkg, isRoot, entry);
 		if (prefix == null)
 			return {relPath: relPath, source: source, module: relative};
 		var declared = ModulePath.declaredPackage(source);
