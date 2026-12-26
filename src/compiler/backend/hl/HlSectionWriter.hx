@@ -229,9 +229,11 @@ class HlSectionWriter {
 
 	static inline final STRUCTURE_PRINTER = "$anon:";
 
-	/** The section `name` is keyed in: the module that declares what it is named after, or the shared section. */
+	/** The section `name` is keyed in: the module that declares what it is named after, the descriptor init chunk's own section, or the shared section. */
 	public static function homeOf(name:String, declarations:DeclarationOwners, modules:Map<String, Int>):String
-		return declaringModule(name, declarations, modules) ?? SHARED_SECTION;
+		return declaringModule(name, declarations, modules)
+			?? (StringTools.startsWith(name, compiler.ir.passes.objects.IrTypeDescriptors.INITIALIZER)
+			? name : SHARED_SECTION);
 
 	/** Where the declaration part of a generated name ends: its type arguments, its layout, a lambda's place. */
 	static inline function endsDeclaration(code:Int):Bool
@@ -338,7 +340,7 @@ class HlSectionWriter {
 		} else {
 			var debug = false;
 			if (previousLayout != null && !previousLayout.hasDebug && relocations.extended == previousLayout.serial
-				&& relocations.changed != null && code.functions.length == previousLayout.functionIndices.length) {
+				&& relocations.changed != null) {
 				for (position in relocations.changed)
 					if (code.functions[position].hasDebugLocations()) {
 						debug = true;
@@ -389,8 +391,8 @@ class HlSectionWriter {
 			functionPositions = fnPos;
 			nativePositions = natPos;
 		}
-		var canReuseGlobals = canReuseSlots && previousLayout != null
-			&& code.globals.length == previousLayout.globals;
+		var canReuseGlobals = previousLayout != null && manifestPlan == null
+			&& relocations.extended == previousLayout.serial && code.globals.length == previousLayout.globals;
 		if (canReuseGlobals && previousLayout != null && code.constants.length == previousLayout.constants)
 			constantOfGlobal = previousLayout.constantOfGlobal;
 		else {
@@ -1039,14 +1041,18 @@ class HlSectionWriter {
 			encodersLock.release();
 			return made;
 		}
-		if (pending.length == 1) {
-			var id = pending[0];
+		var pendingWeight = 0;
+		if (pending.length > 1 && pending.length <= 4)
+			for (id in pending)
+				pendingWeight += ownedFunctions[id].length + ownedTypes[id].length;
+		if (pending.length == 1 || (pending.length > 1 && pending.length <= 4 && pendingWeight <= 512)) {
 			var sharedScratch = memoize ? cache.takeEncoderScratch(code.ints.length, code.floats.length,
 				code.strings.length, code.types.length, code.globals.length, functionPositions.length) : null;
-			var encoder = new SectionEncoder(this, false, sharedScratch);
+			var encoder = new SectionEncoder(this, pending.length > 1, sharedScratch);
 			encoders.push(encoder);
-			results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
-				checkReuse, memoize, laidOut);
+			for (id in pending)
+				results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes,
+					snapshots[id], checkReuse, memoize, laidOut);
 		} else if (pending.length > 1) {
 			var threads = sectionThreads();
 			if (threads <= 1) {
@@ -2845,7 +2851,7 @@ class HlSectionCache {
 		var known = homes.get(nameId);
 		if (known != null)
 			return known;
-		var resolved = HlSectionWriter.declaringModule(name, declarations, modules) ?? HlSectionWriter.SHARED_SECTION;
+		var resolved = HlSectionWriter.homeOf(name, declarations, modules);
 		homes.set(nameId, resolved);
 		return resolved;
 	}
