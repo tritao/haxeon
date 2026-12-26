@@ -164,11 +164,19 @@ class ProgramUnitsMark {
 		return result;
 	}
 
-	/** The words of a set of `ids`, over `base`'s when given: `base`'s own when `ids` adds none, as a mark's are never written. */
-	public static function wordsOf(base:Null<ProgramUnitsMark>, ids:Array<Int>):Array<Int> {
-		if (base != null && ids.length == 0)
+	/** The words of a set of `ids` (minus optional `removed`), over `base`'s when given: `base`'s own when neither changes it. */
+	public static function wordsOf(base:Null<ProgramUnitsMark>, ids:Array<Int>,
+			?removed:Array<Int>):Array<Int> {
+		var hasRemoved = removed != null && removed.length > 0;
+		if (base != null && ids.length == 0 && !hasRemoved)
 			return base.words;
 		var words = base == null ? [] : base.words.copy();
+		if (removed != null)
+			for (id in removed) {
+				var word = id >> 5;
+				if (word < words.length)
+					words[word] = words[word] & ~(1 << (id & 31));
+			}
 		for (id in ids) {
 			var word = id >> 5;
 			while (words.length <= word)
@@ -266,6 +274,8 @@ class ProgramUnits {
 	final visited:Map<String, Bool> = [];
 
 	final added:Array<Int> = [];
+	final removedIds:Array<Int>;
+	final removedSet:Null<Map<String, Bool>>;
 	final queue:Array<String> = [];
 	final joined:Array<String>;
 
@@ -323,9 +333,12 @@ class ProgramUnits {
 	static inline final DECLARED = "class ";
 
 	function new(build:ProgramUnitsBuild, last:Null<ProgramUnitsMark>, builtMap:Map<String, Bool>,
-			reach:Null<Map<String, Bool>>, records:Bool) {
+			reach:Null<Map<String, Bool>>, records:Bool, ?removedIds:Array<Int>,
+			?removedSet:Map<String, Bool>) {
 		this.build = build;
-		recording = records ? new EdgeGivers(visited, last == null ? null : last.givers) : null;
+		this.removedIds = removedIds ?? [];
+		this.removedSet = removedSet;
+		recording = records ? new EdgeGivers(visited, last == null ? null : last.givers, removedSet) : null;
 		modules = build.session.modules;
 		facts = build.session.declarationFacts;
 		baseBuiltSet = builtMap;
@@ -344,7 +357,9 @@ class ProgramUnits {
 		var scope = build.sessionScope, last = scope == null ? null : scope.programUnits;
 		var builtMap:Map<String, Bool> = last != null && last.sameBuilt(build.names)
 			? last.builtSet : [for (name in build.names) name => true];
-		var kept = last == null ? null : lost(build, last, builtMap) ? null : extended(build, last, builtMap);
+		var removed = last == null ? null : lostOrRemoved(build, last, builtMap);
+		var kept = last == null || removed == null ? null : extended(build, last, builtMap, removed.ids,
+			removed.set);
 		var mark = kept;
 		if (mark == null || build.checkReuse) {
 			// What the program reaches, walked whole or known, makes the library bodies typed code no longer reaches leave; a marking
@@ -405,8 +420,9 @@ class ProgramUnits {
 	 * afresh, what only this build has as a root (`lastingRoot`) is followed last, and the record goes when that finds more.
 	 */
 	static function extended(build:ProgramUnitsBuild, last:ProgramUnitsMark,
-			builtMap:Map<String, Bool>):Null<ProgramUnitsMark> {
-		var marker = new ProgramUnits(build, last, builtMap, null, last.givers != null);
+			builtMap:Map<String, Bool>, removedIds:Array<Int>,
+			removedSet:Null<Map<String, Bool>>):Null<ProgramUnitsMark> {
+		var marker = new ProgramUnits(build, last, builtMap, null, last.givers != null, removedIds, removedSet);
 		var facts = marker.facts, passing:Array<{name:String, state:Null<ModuleState>}> = [];
 		function added(name:String, state:Null<ModuleState>):Void
 			if (marker.lastingRoot(name, state))
@@ -480,38 +496,73 @@ class ProgramUnits {
 	}
 
 	/**
-	 * Whether the build can have taken out a unit of the last mark: the program reaches less, a declaration changed or a changed body
-	 * names less while the mark holds no record of what gave each edge first (`ProgramUnitsMark.givers`), a changed declaration no
-	 * longer makes a unit a root (`lostRoot`), a module left the build, a specialized
-	 * owner is gone, a set-up unit that is no root by itself is no longer asked for, a unit of the mark is stale or lost its record,
-	 * a record lost a `Unit` read, or a unit typed again no longer made something of the mark it made before. A unit without a fact
-	 * counts when something was made for it.
+	 * Checks whether the build can extend/prune the last mark or must mark afresh (`null`). When only non-giver declared
+	 * functions, constructors, field initializers, or owner members were removed (none of which gave any edge first in
+	 * `last.givers`, held member demand notes, or left surviving children), returns those units to prune incrementally.
 	 */
-	static function lost(build:ProgramUnitsBuild, last:ProgramUnitsMark, built:Map<String, Bool>):Bool {
+	static function lostOrRemoved(build:ProgramUnitsBuild, last:ProgramUnitsMark,
+			built:Map<String, Bool>):Null<{
+				ids:Array<Int>,
+				set:Null<Map<String, Bool>>
+			}> {
 		var declarationsChanged = build.declarationsFollowedAgain.length > 0;
 		if (build.wholeReach != null || (declarationsChanged || build.namedLess) && last.givers == null)
-			return true;
-		if (declarationsChanged && lostRoot(build, last))
-			return true;
+			return null;
 		if (built != last.builtSet)
 			for (module in last.built)
 				if (!built.exists(module))
-					return true;
+					return null;
 		for (owner in last.specializedOwners)
 			if (!build.currentSpecializedOwners.exists(owner))
-				return true;
+				return null;
 		var facts = build.session.declarationFacts,
 			modules = build.session.modules,
-			typedByName = build.typedByName;
+			typedByName = build.typedByName,
+			heldGivers = last.givers,
+			removedIds:Array<Int> = [],
+			removedSet:Null<Map<String, Bool>> = null;
+		function tryRemove(id:Int, name:String):Bool {
+			var givers = heldGivers;
+			if (givers == null || id < 0 || !last.hasId(id))
+				return false;
+			var existingRemoved = removedSet;
+			if (existingRemoved != null && existingRemoved.exists(name))
+				return true;
+			if (!givers.followed(name) || givers.gaveFirst(name))
+				return false;
+			if (typedByName.exists(name) || (build.setUp != null && build.setUp.exists(name)))
+				return false;
+			var notes = last.unitNotes.get(name);
+			if (notes != null && notes.length > 0)
+				return false;
+			var removable = switch UnitKind.of(name) {
+				case Function, Constructor, Initializer, OwnerMember: true;
+				case InlineConstant, Declaration, Specialization, OwnerSpecialization, SharedHelper, Made: false;
+			};
+			if (!removable)
+				return false;
+			if (existingRemoved == null) {
+				existingRemoved = [];
+				removedSet = existingRemoved;
+			}
+			existingRemoved.set(name, true);
+			removedIds.push(id);
+			return true;
+		}
+		if (declarationsChanged && !collectLostRoots(build, last, tryRemove))
+			return null;
 		// The set-up asks for what it computes again: a build that keeps a field's inferred type asks for its initializer no more,
 		// which is a root all the same.
 		var setUp = build.setUp;
 		for (name in last.setUp)
 			if (setUp == null || !setUp.exists(name)) {
-				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+				var id = facts.existing(FactAspect.Unit, name),
+					record = facts.unitRecord(id);
 				if (record == null || !built.exists(record.module) && last.joined.indexOf(record.module) < 0
-					|| !root(build, name, modules.get(record.module), null, null))
-					return true;
+					|| !root(build, name, modules.get(record.module), null, null)) {
+					if (!tryRemove(id, name))
+						return null;
+				}
 			}
 		function counts(name:String, state:Null<ModuleState>):Bool {
 			var id = facts.existing(FactAspect.Unit, name);
@@ -530,6 +581,11 @@ class ProgramUnits {
 		}
 		function holder(name:String):Null<ModuleState> {
 			var module = build.owners.get(name);
+			if (module == null) {
+				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+				if (record != null)
+					module = record.module;
+			}
 			return module == null ? null : modules.get(module);
 		}
 		// What the build typed again: functions, and the units that are no function, which have a record of this build.
@@ -542,13 +598,19 @@ class ProgramUnits {
 				};
 				if (record != null)
 					retyped.set(name, modules.get(record.module));
-				else if (counts(name, holder(name)))
-					return true;
+				else if (counts(name, holder(name))) {
+					var id = facts.existing(FactAspect.Unit, name);
+					if (!tryRemove(id, name))
+						return null;
+				}
 			}
 		// A member its specialization no longer has leaves the program, and what it reached with it.
 		for (name in last.waitingUnitNames())
-			if (!build.memberDemands.stays(name))
-				return true;
+			if (!build.memberDemands.stays(name)) {
+				var id = facts.existing(FactAspect.Unit, name);
+				if (!tryRemove(id, name))
+					return null;
+			}
 		var lostRead = false;
 		facts.forEachOpenWrite((id, before) -> {
 			var was:Null<compiler.semantic.DeclarationFacts.UnitReads> = cast before;
@@ -556,7 +618,8 @@ class ProgramUnits {
 				return;
 			var now = facts.unitRecord(id);
 			if (now == null) {
-				lostRead = true;
+				if (!tryRemove(id, facts.name(id)))
+					lostRead = true;
 				return;
 			}
 			// What gave each edge first tells whether a read it lost took anything out (`extended`).
@@ -570,7 +633,25 @@ class ProgramUnits {
 				}
 		});
 		if (lostRead)
-			return true;
+			return null;
+		// Verify no removed unit left behind non-specialization generated children (lambdas, dispatch entries) in its module.
+		var finalRemoved = removedSet;
+		if (finalRemoved != null) {
+			var checkedMods:Map<String, Bool> = [];
+			for (name in finalRemoved.keys()) {
+				var state = holder(name);
+				if (state == null || checkedMods.exists(state.name))
+					continue;
+				checkedMods.set(state.name, true);
+				for (child => unit in state.units.all) {
+					var fn = unit.typed;
+					if (fn == null || fn.origin == null || fn.originKind == FunctionOriginKind.Specialization)
+						continue;
+					if (finalRemoved.exists(fn.origin) && !finalRemoved.exists(child) && counts(child, state))
+						return null;
+				}
+			}
+		}
 		var read:Map<String, Bool> = [];
 		for (state in retyped) {
 			if (state == null || read.exists(state.name))
@@ -583,19 +664,18 @@ class ProgramUnits {
 				var origin = fn.origin;
 				if (origin != null && retyped.exists(origin) && !typedByName.exists(child)
 					&& fn.originKind != FunctionOriginKind.Specialization && counts(child, state))
-					return true;
+					return null;
 			}
 		}
-		return false;
+		return {ids: removedIds, set: removedSet};
 	}
 
 	/**
-	 * Whether a module whose declarations changed no longer declares a unit of the last mark, or no longer makes one a root that no
-	 * record tells the reason of: a field's initializer. What asked for the module's other units still does, or is a giver
-	 * (`ProgramUnitsMark.givers`), so a unit no source declares is not looked for among the declarations: it stays while a unit
-	 * reads it, and `lost` finds one that is gone.
+	 * Checks whether every unit of a module whose declarations changed that is no longer a root can be pruned via `tryRemove`.
+	 * Returns false if any lost root cannot be removed incrementally.
 	 */
-	static function lostRoot(build:ProgramUnitsBuild, last:ProgramUnitsMark):Bool {
+	static function collectLostRoots(build:ProgramUnitsBuild, last:ProgramUnitsMark,
+			tryRemove:(Int, String) -> Bool):Bool {
 		var changed = [for (module in build.declarationsFollowedAgain) module => true],
 			facts = build.session.declarationFacts;
 		for (id in 0...facts.resultLimit) {
@@ -609,10 +689,10 @@ class ProgramUnits {
 				case InlineConstant, Declaration, Specialization, OwnerSpecialization, OwnerMember, SharedHelper,
 					Made: false;
 			};
-			if (gone)
-				return true;
+			if (gone && !tryRemove(id, name))
+				return false;
 		}
-		return false;
+		return true;
 	}
 
 	/** Unit `name`'s record when the build in progress made it, or null: a unit with one is not stale though it was invalidated. */
@@ -706,13 +786,24 @@ class ProgramUnits {
 	 */
 	function made(recorded:Bool):ProgramUnitsMark {
 		var prev = last;
-		if (prev != null && added.length == 0 && !unitNotesChanged && joined.length == prev.joined.length
+		if (removedSet != null)
+			for (name in removedSet.keys())
+				if (unitNotes.exists(name)) {
+					if (!unitNotesOwned) {
+						unitNotes = unitNotes.copy();
+						unitNotesOwned = true;
+					}
+					unitNotes.remove(name);
+					unitNotesChanged = true;
+				}
+		if (prev != null && added.length == 0 && removedIds.length == 0 && !unitNotesChanged
+			&& joined.length == prev.joined.length
 			&& baseBuiltSet == prev.builtSet
 			&& sameOwnerSet(prev.specializedOwnerSet, build.currentSpecializedOwners)
 			&& sameSetUp(prev.setUp, build.setUp))
 			return prev;
 		var record = recording;
-		var givers = prev != null && added.length == 0 ? prev.givers : recorded
+		var givers = prev != null && added.length == 0 && removedIds.length == 0 ? prev.givers : recorded
 			&& record != null ? record.done() : null;
 		joined.sort(Reflect.compare);
 		var setUp = build.setUp;
@@ -721,8 +812,8 @@ class ProgramUnits {
 		var nextBuiltSet = joined.length == 0 ? baseBuiltSet : [for (name in nextBuilt) name => true];
 		var ownerList = [for (owner in build.currentSpecializedOwners.keys()) owner];
 		var ownerSet = [for (owner in ownerList) owner => true];
-		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added), nextBuilt, nextBuiltSet, joined,
-			ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name], unitNotes, givers);
+		return new ProgramUnitsMark(facts, ProgramUnitsMark.wordsOf(last, added, removedIds), nextBuilt, nextBuiltSet,
+			joined, ownerList, ownerSet, setUp == null ? [] : [for (name in setUp.keys()) name], unitNotes, givers);
 	}
 	function classOf(name:String):Null<compiler.syntax.Ast.AstClass> {
 		var map = classesByName;
@@ -964,13 +1055,14 @@ class ProgramUnits {
 
 	/** Ends following `giver` again: whether it still gives each edge it gave first in `held` joins `keptFirsts`. */
 	function checkFirsts(held:EdgeGivers, giver:String):Void {
-		var units = givesUnits, classes = givesClasses;
+		var units = givesUnits, classes = givesClasses, removed = removedSet;
 		giving = "";
 		givesUnits = null;
 		givesClasses = null;
 		if (units != null && classes != null
 			&& !held.keeps(giver,
-			(context, subject) -> context == CLASSES ? classes.exists(subject) : units.exists(subject)))
+			(context, subject) -> context == CLASSES ? classes.exists(subject)
+			: (units.exists(subject) || removed != null && removed.exists(subject))))
 			keptFirsts = false;
 	}
 
@@ -979,6 +1071,10 @@ class ProgramUnits {
 	 * mark has is followed only `again`, when its record or body may have changed.
 	 */
 	function live(name:String, holder:Null<ModuleState>, again = false):Void {
+		if (removedSet != null && removedSet.exists(name)) {
+			keptFirsts = false;
+			return;
+		}
 		var givers = recording, units = givesUnits;
 		if (givers != null && !recorded(UNITS, name))
 			givers.take(UNITS, name, giving);

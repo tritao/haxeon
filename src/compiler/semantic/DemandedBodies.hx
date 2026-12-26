@@ -128,6 +128,12 @@ class DemandedBodies {
 	/** Whether the walk reached a body `within` did not, settled or not, or followed a declaration it did not. */
 	var beyond = false;
 
+	/** New non-package root functions reached during an incremental walk with `within` (e.g. an added private method). */
+	var addedRoots:Null<Array<String>> = null;
+
+	/** Non-giver functions previously in `within.reached` that are no longer declared (e.g. a removed private method). */
+	var removedReached:Null<Map<String, Bool>> = null;
+
 	/**
 	 * Whether something `within` followed is gone, or a changed declaration no longer gives an edge it gave first: the program may
 	 * reach less than the record says.
@@ -177,6 +183,9 @@ class DemandedBodies {
 		this.modules = modules;
 		this.canonicalOf = canonicalOf;
 		this.extensions = names.staticExtensions;
+		if (within != null && !whole)
+			for (ext in within.typeExtensions.keys())
+				typeExtensions.set(ext, true);
 	}
 
 	function settled(name:String):Bool {
@@ -313,12 +322,17 @@ class DemandedBodies {
 		walk.walk(entryPoint, exported, [for (module in rootModules) module => true], lowers, changed, settledWarm,
 			keptClasses, derivedNamesByModule, again);
 		var givers = walk.givers;
+		var extendedGivers:Null<EdgeGivers> = null;
+		if (within != null && !whole && !walk.beyond && !walk.dropped
+			&& (walk.addedRoots != null || walk.removedReached != null))
+			extendedGivers = within.withDemandedChanges(walk.addedRoots, walk.removedReached);
 		return {
 			dropped: walk.dropped,
 			reached: walk.reached,
 			scanned: walk.scanned,
 			scans: walk.scans,
 			givers: givers == null || walk.partial ? null : givers.done(),
+			extendedGivers: extendedGivers,
 			beyond: walk.beyond
 		};
 	}
@@ -352,8 +366,9 @@ class DemandedBodies {
 	public static function holdsAfter(record:EdgeGivers, walk:DemandedWalk, invalid:Map<String, Bool>):Bool {
 		if (walk.beyond)
 			return false;
+		var next = walk.extendedGivers;
 		for (name in invalid.keys())
-			if (record.followed(name) && !walk.scanned.exists(name))
+			if (record.followed(name) && (next == null || next.followed(name)) && !walk.scanned.exists(name))
 				return false;
 		return true;
 	}
@@ -522,8 +537,18 @@ class DemandedBodies {
 		var fn = functionNamed(name);
 		if (fn == null)
 			return;
-		if (known != null && !known.followed(name))
-			beyond = true;
+		if (known != null && !known.followed(name)) {
+			var ownerMod = owners.get(name), state = ownerMod == null ? null : modules.get(ownerMod);
+			if (!whole && state != null && !state.packageCode) {
+				var added = addedRoots;
+				if (added == null) {
+					added = [];
+					addedRoots = added;
+				}
+				added.push(name);
+			} else
+				beyond = true;
+		}
 		reached.set(name, true);
 		// A settled body a whole walk reaches is followed by its last scan; one only typed code reached was never scanned. So is
 		// one to be typed again that is the body its last scan read.
@@ -542,7 +567,7 @@ class DemandedBodies {
 		if (found == null)
 			return;
 		var known = within, record = givers;
-		if (known != null && !known.types.exists(name))
+		if (known != null && !known.followedType(name))
 			beyond = true;
 		if (record != null) {
 			var declared = found.typeName(name);
@@ -564,7 +589,11 @@ class DemandedBodies {
 				reach(member);
 		for (owner in extensions.ofType(name)) {
 			takes(EXTENSIONS, owner.name, giver);
+			if (givers != null)
+				givers.typeExtensions.set(owner.name, true);
 			if (!typeExtensions.exists(owner.name)) {
+				if (within != null && !whole)
+					beyond = true;
 				typeExtensions.set(owner.name, true);
 				var ext = typeLookup(owner.name);
 				if (ext != null)
@@ -647,11 +676,19 @@ class DemandedBodies {
 			reach(init);
 	}
 
-	/** Whether a function `record` reached, or a type or static field that gave it an edge first, is no longer declared. */
+	/** Whether a function `record` reached that gave an edge first, or a type or static field that gave it an edge first, is no longer declared. */
 	function anyGone(record:EdgeGivers, changed:Map<String, Bool>):Bool {
 		for (name in record.reached.keys())
-			if (!owners.exists(name))
-				return true;
+			if (!owners.exists(name)) {
+				if (record.gaveFirst(name))
+					return true;
+				var removed = removedReached;
+				if (removed == null) {
+					removed = [];
+					removedReached = removed;
+				}
+				removed.set(name, true);
+			}
 		for (name in record.types.keys())
 			if (names.declarationModule(name) == null && record.gaveFirst(CREATED + name))
 				return true;
@@ -1120,7 +1157,7 @@ class DemandedBodies {
 			return;
 		readFields.set(name, true);
 		var known = within, record = givers;
-		if (known != null && !known.statics.exists(name))
+		if (known != null && !known.followedStatic(name))
 			beyond = true;
 		if (record != null)
 			record.statics.set(name, true);
@@ -1237,6 +1274,9 @@ typedef DemandedWalk = {
 	/** How many of them the walk read the body for. */
 	final scans:Int;
 	final givers:Null<EdgeGivers>;
+
+	/** Extended/pruned `EdgeGivers` over `within` when an incremental walk only added project roots or removed non-giver functions. */
+	final extendedGivers:Null<EdgeGivers>;
 
 	/** Whether it reached a body the session's record did not (`DemandedBodies.of`, `within`). */
 	final beyond:Bool;

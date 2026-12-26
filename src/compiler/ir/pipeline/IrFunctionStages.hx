@@ -882,24 +882,35 @@ class IrFunctionStages {
 					if (!validMap)
 						mapPos = null;
 				}
-				if (structuralPrevPos == null && mapPos == null && midCur <= maxStructDirty
-					&& midPrev <= maxStructDirty) {
+				if (structuralPrevPos == null && mapPos == null) {
 					mapPos = [];
 					mapPos.resize(count);
 					for (i in 0...prefixLen)
 						mapPos[i] = i;
+					var dupPrev = false;
 					if (midCur > 0) {
 						var midPrevByKey = new haxe.ds.IntMap<Int>();
-						for (old in prefixLen...prefixLen + midPrev)
-							midPrevByKey.set(prevInput[old].symbol.functionKey(), old);
-						for (i in prefixLen...prefixLen + midCur) {
-							var old = midPrevByKey.get(functions[i].symbol.functionKey());
-							mapPos[i] = old == null ? -1 : old;
+						for (old in prefixLen...prefixLen + midPrev) {
+							var key = prevInput[old].symbol.functionKey();
+							if (midPrevByKey.exists(key)) {
+								dupPrev = true;
+								break;
+							}
+							midPrevByKey.set(key, old);
 						}
+						if (!dupPrev)
+							for (i in prefixLen...prefixLen + midCur) {
+								var old = midPrevByKey.get(functions[i].symbol.functionKey());
+								mapPos[i] = old == null ? -1 : old;
+							}
 					}
-					var shift = prevLen - count;
-					for (i in (count - suffixLen)...count)
-						mapPos[i] = i + shift;
+					if (dupPrev)
+						mapPos = null;
+					else {
+						var shift = prevLen - count;
+						for (i in (count - suffixLen)...count)
+							mapPos[i] = i + shift;
+					}
 				}
 				if (mapPos != null) {
 					var addedList:Array<Int> = [],
@@ -1119,6 +1130,44 @@ class IrFunctionStages {
 				anyMarkedFast = pass.factsUnchanged(stage, summariesChanged, signaturesChanged)
 					? facts.markReadersUnchanged(database, space, stage.visits)
 					: facts.markReaders(database, space, stage.visits);
+				if (anyMarkedFast && !stage.visits.hasAlwaysVisited) {
+					var markedExtra:Array<Int> = [],
+						markedOk = true,
+						dirtyCursor = 0,
+						dirtyLen = dirty.length;
+					for (i in 0...count) {
+						while (dirtyCursor < dirtyLen && dirty[dirtyCursor] < i)
+							dirtyCursor++;
+						if (dirtyCursor < dirtyLen && dirty[dirtyCursor] == i)
+							continue;
+						var s = prevSlots[i];
+						if (s != SKIPPED && !stage.visits.unchanged(s, run)) {
+							if (dirtyLen + markedExtra.length >= maxDirty) {
+								markedOk = false;
+								break;
+							}
+							markedExtra.push(i);
+						}
+					}
+					if (markedOk) {
+						if (markedExtra.length > 0) {
+							var mergedDirty:Array<Int> = [];
+							mergedDirty.reserve(dirtyLen + markedExtra.length);
+							var a = 0, b = 0, bLen = markedExtra.length;
+							while (a < dirtyLen && b < bLen)
+								if (dirty[a] < markedExtra[b])
+									mergedDirty.push(dirty[a++]);
+								else
+									mergedDirty.push(markedExtra[b++]);
+							while (a < dirtyLen)
+								mergedDirty.push(dirty[a++]);
+							while (b < bLen)
+								mergedDirty.push(markedExtra[b++]);
+							dirty = mergedDirty;
+						}
+						anyMarkedFast = false;
+					}
+				}
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
 					if (prevBaseline != null && prevBaseline.length > count)
 						prevBaseline.truncate(count);

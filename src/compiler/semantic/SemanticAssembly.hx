@@ -1916,7 +1916,7 @@ class SemanticAssembly {
 		// One that reached more knows what it added only from this walk, which does not reach all the program does, so a build whose
 		// bodies also name less walks whole.
 		var heldGivers = givers != null && !reachMayDrop
-			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? givers : null;
+			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? (walk.extendedGivers ?? givers) : null;
 		// So does one that changed a declaration: the units may then be marked afresh (`ProgramUnits`), which needs all the program
 		// reaches to tell which library bodies stay.
 		if ((namedLess || declarationsAgain.length > 0) && heldGivers == null)
@@ -2053,8 +2053,12 @@ class SemanticAssembly {
 			wholeReach = unitsReach == null ? walk.reached : unitsReach.reached;
 			if (demandScope != null)
 				demandScope.demandWalkGivers = walk.givers;
-		} else if (demandScope != null && heldGivers == null && (givers != null || walk.givers != null))
-			demandScope.demandWalkGivers = walk.givers;
+		} else if (demandScope != null) {
+			if (heldGivers != null && heldGivers != givers)
+				demandScope.demandWalkGivers = heldGivers;
+			else if (heldGivers == null && (givers != null || walk.givers != null))
+				demandScope.demandWalkGivers = walk.givers;
+		}
 		// The next walk follows what this one scanned; a compile that keeps no session has no next walk. A scan the walk took
 		// from the module is the module's already, and leaves it the module the last build ended with.
 		var scope = context.session;

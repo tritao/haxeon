@@ -718,7 +718,7 @@ class DeclarationPrints {
 		for (decl in after.classes)
 			if (decl.typeParameters.length > 0)
 				for (method in decl.methods)
-					if (!method.isStatic) {
+					if (!method.isStatic && GenericOwnerMembers.method(decl, method)) {
 						var methods = ownerMethods ?? [];
 						ownerMethods = methods;
 						methods.set(decl.name + "." + method.name, true);
@@ -856,7 +856,7 @@ class DeclarationPrints {
 		shape.feed(digest);
 		fields.feed(digest);
 		methods.feed(digest);
-		entry(membersId, FACT, decl.typeParameters.length > 0 ? OWNER_BODY : 0);
+		entry(membersId, FACT, 0);
 		if (genericFields != null) {
 			genericFields.feed(digest);
 			genericMethods.feed(digest);
@@ -886,7 +886,9 @@ class DeclarationPrints {
 			var initializer = field.initializer;
 			if (initializer != null) {
 				var id = facts.id(FactAspect.Initializer, name + "." + field.name);
-				printOrWalk(id, field.span, PositionsCount.Lines, 0,
+				var isInferredGenericInit = decl.typeParameters.length > 0 && !field.isStatic
+					&& (field.type == null || field.type.match(InferredType));
+				printOrWalk(id, field.span, PositionsCount.Lines, isInferredGenericInit ? OWNER_BODY : 0,
 					() -> canonical.expression(initializer, PositionsCount.Lines));
 				canonical.expression(initializer, PositionsCount.Ignored);
 				entry(id, UNPLACED, 0);

@@ -134,6 +134,9 @@ class ProgramFacts {
 	 */
 	final ownObservedFields:SymbolMap<Array<SymbolId>> = new SymbolMap();
 
+	/** Classes that are `Observable` or ancestors of an `Observable` class, whose instance field order decides field bits. */
+	final inObservableHierarchy:SymbolMap<Bool> = new SymbolMap();
+
 	final interfaceBases:SymbolMap<Array<SymbolId>> = new SymbolMap();
 
 	static final OBSERVABLE_ID:SymbolId = SymbolTable.intern(StdlibNames.OBSERVABLE);
@@ -216,7 +219,8 @@ class ProgramFacts {
 				return false;
 		for (index in 0...current.classes.length) {
 			var left = previous.classes[index], right = current.classes[index];
-			if (left != right && !sameClassFacts(left, right))
+			if (left != right
+				&& !sameClassFacts(left, right, inObservableHierarchy.exists(SymbolTable.known(left.name))))
 				return false;
 		}
 		return true;
@@ -252,7 +256,7 @@ class ProgramFacts {
 		return true;
 	}
 
-	static function sameClassFacts(left:TypedClass, right:TypedClass):Bool {
+	static function sameClassFacts(left:TypedClass, right:TypedClass, checkObservedFields:Bool):Bool {
 		if (left.name != right.name || left.base != right.base || left.isValue != right.isValue
 			|| left.specializationOrigin != right.specializationOrigin)
 			return false;
@@ -269,7 +273,7 @@ class ProgramFacts {
 		}
 		if (!sameErasedStorage(left.erasedStorage, right.erasedStorage))
 			return false;
-		if (left.fields == right.fields)
+		if (!checkObservedFields || left.fields == right.fields)
 			return true;
 		var leftFields = left.fields, rightFields = right.fields, li = 0, ri = 0;
 		while (true) {
@@ -645,6 +649,11 @@ class ProgramFacts {
 			interfaceName -> extendsInterface(SymbolTable.intern(interfaceName), true, new SymbolMap())))
 			return;
 		observableClasses.set(id, true);
+		var cur:Null<SymbolId> = id, steps = 0;
+		while (cur != null && !cur.isNone() && !inObservableHierarchy.exists(cur) && steps++ < 64) {
+			inObservableHierarchy.set(cur, true);
+			cur = classBases.get(cur);
+		}
 		var fields = observedFields(id), byField:SymbolMap<Int> = new SymbolMap();
 		for (index in 0...fields.length)
 			byField.set(fields[index], index);

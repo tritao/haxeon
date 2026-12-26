@@ -581,8 +581,9 @@ class ReachabilityWarmEditMain {
 
 	/**
 	 * A declaration of a class the program creates changes: the mark of the program's units, which records what each created class's
-	 * declaration gave first (`ProgramUnits.declare`), holds while the declaration still gives it, and is made afresh when a member,
-	 * an initializer or a base is gone. Each warm module is a fresh build's, and checking reuse marks afresh and compares.
+	 * declaration gave first (`ProgramUnits.declare`), holds while the declaration still gives it, prunes non-giver removed methods
+	 * and initializers incrementally (`Extended`), and is made afresh when a base or specialization is gone. Each warm module is a
+	 * fresh build's, and checking reuse marks afresh and compares.
 	 */
 	static function unitsMarkHolds(check:Bool):Void {
 		var base = "class Base { public function new() {} public function name():Int return 3; }",
@@ -620,26 +621,26 @@ class ReachabilityWarmEditMain {
 		edited("a field", "Item.hx", noted, Same);
 		edited("the field gone", "Item.hx", plain, Same);
 		edited("a method", "Item.hx", item("return x * 2; }", thrice), Extended);
-		// The demand walk holds no record of a function an edit added, so the next declaration edit walks whole.
+		// The demand walk extends its record with the added project root method, so a follow-up field edit keeps it.
 		edited("a field with the method", "Item.hx",
-			StringTools.replace(noted, "return x * 2; }", thrice), Afresh);
+			StringTools.replace(noted, "return x * 2; }", thrice), Same);
 		edited("a second method", "Item.hx",
 			StringTools.replace(noted, "return x * 2; }",
 			"return x * 2; public function thrice():Int return x * 3; public function four():Int return 4; }"),
 			Extended);
 		edited("the first added method gone", "Item.hx",
-			item("return x * 2; }", "return x * 2; public function four():Int return 4; }"), Afresh);
-		edited("the methods gone", "Item.hx", plain, Afresh);
+			item("return x * 2; }", "return x * 2; public function four():Int return 4; }"), Extended);
+		edited("the methods gone", "Item.hx", plain, Extended);
 		edited("a static field with an initializer", "Item.hx",
 			item("public var x:Int;", "public var x:Int; static var made:Int = 7;"), Extended);
 		edited("a field with the static one", "Item.hx",
 			item("public var x:Int;", "public var x:Int; static var made:Int = 7; public var note:Null<String>;"),
 			Same);
-		edited("the static fields gone", "Item.hx", plain, Afresh);
+		edited("the static fields gone", "Item.hx", plain, Extended);
 		edited("a field with an initializer", "Item.hx",
 			item("public var x:Int;", "public var x:Int; var made:Int = 7;"), Extended);
 		edited("the initializer gone", "Item.hx",
-			item("public var x:Int;", "public var x:Int; var made:Null<Int>;"), Afresh);
+			item("public var x:Int;", "public var x:Int; var made:Null<Int>;"), Extended);
 		edited("the field without it gone", "Item.hx", plain, Same);
 		// What an extension added is taken out again when what gave it first in the extension no longer does.
 		files.set("Gen.hx", "class Gen { @:generic public static function twice<T>(x:T):Array<T> return [x, x]; }");

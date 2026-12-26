@@ -130,6 +130,8 @@ class WarmRebuildReuseMain {
 		releaseCallAndMethodEdit(failures);
 		twoSizeScaling(failures);
 		privateMemberEditReuseAndRollback(failures);
+		privateFieldEditReuseAndRollback(failures);
+		genericClassPrivateMemberReuse(failures);
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
@@ -463,6 +465,8 @@ class WarmRebuildReuseMain {
 				if (bodyStats.copied != 0)
 					throw 'size=$extraModules: settled body edit copied ${bodyStats.copied} entries (expected 0)';
 				// Uncalled private static member addition (exact Phase 3C method-edit shape).
+				var demandBefore = compiler.sessionScope.demandWalkGivers,
+					unitsBefore = compiler.sessionScope.programUnits?.givers;
 				var uncalledEdit = rebuild(compiler, files, f -> f.set("Target.hx",
 					"class Target {\n"
 					+ "\tstatic function unusedGuard(x:Int):Int return x + 1;\n"
@@ -473,10 +477,26 @@ class WarmRebuildReuseMain {
 					+ "}\n"), false);
 				checkBytes("uncalled private member addition", uncalledEdit);
 				var uncalledStats = sumVisits("uncalled private member addition", uncalledEdit);
+				var demandAfterAdd = compiler.sessionScope.demandWalkGivers,
+					unitsAfterAdd = compiler.sessionScope.programUnits?.givers;
+				if (demandBefore == null || demandAfterAdd == null
+					|| (demandAfterAdd.base ?? demandAfterAdd) != (demandBefore.base ?? demandBefore))
+					throw 'size=$extraModules: uncalled member addition dropped demandWalkGivers';
+				if (unitsBefore == null || unitsAfterAdd == null
+					|| (unitsAfterAdd.base ?? unitsAfterAdd) != (unitsBefore.base ?? unitsBefore))
+					throw 'size=$extraModules: uncalled member addition marked ProgramUnits afresh';
 				// Remove uncalled private static member (undo back to settledTarget).
 				var uncalledUndo = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
 				checkBytes("uncalled private member removal", uncalledUndo);
 				var undoStats = sumVisits("uncalled private member removal", uncalledUndo);
+				var demandAfterUndo = compiler.sessionScope.demandWalkGivers,
+					unitsAfterUndo = compiler.sessionScope.programUnits?.givers;
+				if (demandAfterUndo == null
+					|| (demandAfterUndo.base ?? demandAfterUndo) != (demandBefore.base ?? demandBefore))
+					throw 'size=$extraModules: uncalled member removal dropped demandWalkGivers';
+				if (unitsAfterUndo == null
+					|| (unitsAfterUndo.base ?? unitsAfterUndo) != (unitsBefore.base ?? unitsBefore))
+					throw 'size=$extraModules: uncalled member removal marked ProgramUnits afresh';
 				// Called private member addition edit (adds a new reachable private static method in Target.hx).
 				var memberEdit = rebuild(compiler, files, f -> f.set("Target.hx",
 					"class Target {\n"
@@ -561,12 +581,24 @@ class WarmRebuildReuseMain {
 					throw '$label: warm module bytes differ from fresh cold build';
 			}
 
-			// 1. Add uncalled private static method under --check-reuse.
+			// 1. Add uncalled private static method under --check-reuse and verify DemandedBodies + ProgramUnits stay preserved.
+			var demandBase = compiler.sessionScope.demandWalkGivers,
+				unitsBase = compiler.sessionScope.programUnits?.givers;
+			if (demandBase == null || unitsBase == null)
+				throw "expected initial demandWalkGivers and programUnits.givers";
 			var uncalled = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
 				StringTools.replace(libSource, "public static function add",
 				"static function unusedGuard(x:Int):Int return x + 1; public static function add")));
 			checkMatchesFresh("uncalled private member add", uncalled);
+			var demandAfterAdd = compiler.sessionScope.demandWalkGivers,
+				unitsAfterAdd = compiler.sessionScope.programUnits?.givers;
+			if (demandAfterAdd == null
+				|| (demandAfterAdd.base ?? demandAfterAdd) != (demandBase.base ?? demandBase))
+				throw "uncalled private member add dropped demandWalkGivers";
+			if (unitsAfterAdd == null
+				|| (unitsAfterAdd.base ?? unitsAfterAdd) != (unitsBase.base ?? unitsBase))
+				throw "uncalled private member add dropped programUnits.givers";
 
 			// 2. Add called private static method under --check-reuse.
 			var called = rebuild(compiler, files,
@@ -576,9 +608,17 @@ class WarmRebuildReuseMain {
 				"return a + b;", "return usedGuard(a) + b;")));
 			checkMatchesFresh("called private member add", called);
 
-			// 3. Remove private static method (undo back to original Lib.hx) under --check-reuse.
+			// 3. Remove private static method (undo back to original Lib.hx) under --check-reuse and verify preservation.
 			var undone = rebuild(compiler, files, f -> f.set("Lib.hx", libSource));
 			checkMatchesFresh("private member removal", undone);
+			var demandAfterUndo = compiler.sessionScope.demandWalkGivers,
+				unitsAfterUndo = compiler.sessionScope.programUnits?.givers;
+			if (demandAfterUndo == null
+				|| (demandAfterUndo.base ?? demandAfterUndo) != (demandBase.base ?? demandBase))
+				throw "private member removal dropped demandWalkGivers";
+			if (unitsAfterUndo == null
+				|| (unitsAfterUndo.base ?? unitsAfterUndo) != (unitsBase.base ?? unitsBase))
+				throw "private member removal dropped programUnits.givers";
 
 			// 4. Error rollback #1: duplicate member caught inside `DeclarationIndex.patchClasses`.
 			var dupFailed = false;
@@ -593,7 +633,23 @@ class WarmRebuildReuseMain {
 			if (!dupFailed)
 				throw "expected duplicate private member error";
 
-			// 5. Error rollback #2: body type error caught in `ProgramTyper` after `patchClasses` succeeded.
+			// 5. Error rollback #2: syntax error in added private member.
+			var syntaxFailed = false;
+			try {
+				rebuild(compiler, files,
+					f -> f.set("Lib.hx",
+					StringTools.replace(libSource, "public static function add",
+					"static function brokenSyntax(:Int return 1; public static function add")));
+			} catch (_:compiler.core.Diagnostic.CompileError) {
+				syntaxFailed = true;
+			}
+			if (!syntaxFailed)
+				throw "expected syntax error in added private member";
+			if (compiler.sessionScope.demandWalkGivers != demandAfterUndo
+				|| compiler.sessionScope.programUnits?.givers != unitsAfterUndo)
+				throw "syntax error did not roll back demandWalkGivers / programUnits.givers";
+
+			// 6. Error rollback #3: body type error caught in `ProgramTyper` after `patchClasses` succeeded.
 			var typeFailed = false;
 			try {
 				rebuild(compiler, files,
@@ -605,8 +661,11 @@ class WarmRebuildReuseMain {
 			}
 			if (!typeFailed)
 				throw "expected type error in added private member";
+			if (compiler.sessionScope.demandWalkGivers != demandAfterUndo
+				|| compiler.sessionScope.programUnits?.givers != unitsAfterUndo)
+				throw "type error did not roll back demandWalkGivers / programUnits.givers";
 
-			// 6. Recovery after both failed builds: reverting or fixing must succeed cleanly under --check-reuse and match cold.
+			// 7. Recovery after all failed builds: reverting or fixing must succeed cleanly under --check-reuse and match cold.
 			var recovered = rebuild(compiler, files,
 				f -> f.set("Lib.hx",
 				StringTools.replace(libSource, "public static function add",
@@ -615,6 +674,249 @@ class WarmRebuildReuseMain {
 		} catch (error:Dynamic) {
 			failures.push('private member edit reuse and rollback: ${Std.string(error)}');
 		}
+
+	/**
+	 * Verifies per-member private field edits (static and instance, with and without initializers) on non-generic classes:
+	 * byte-identical cold output under `--check-reuse`, preserved `ownerDecisionsVersion` and `ProgramUnits` givers across
+	 * field add/edit/remove, and clean transactional rollback on duplicate, syntax, and type errors.
+	 */
+	static function privateFieldEditReuseAndRollback(failures:Array<String>):Void
+		try {
+			var files = initialSources();
+			var compiler = newCompiler(files);
+			compiler.developmentMetadata = false;
+			compiler.options = new CompileOptions({compatHaxe: true, checkReuse: true});
+			compiler.compile("Main");
+
+			function checkMatchesFresh(label:String, result:CompileResult):Void {
+				var fresh = newCompiler(files).withClassIdsOf(compiler);
+				fresh.developmentMetadata = false;
+				fresh.options = new CompileOptions({compatHaxe: true});
+				var expected = fresh.compile("Main");
+				if (result.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw '$label: warm module bytes differ from fresh cold build';
+			}
+
+			var ownerVer = compiler.state.declarationFacts.ownerDecisionsVersion,
+				unitsBase = compiler.sessionScope.programUnits?.givers;
+			if (unitsBase == null)
+				throw "expected initial programUnits.givers";
+
+			// 1. Add private static field with initializer on Lib.
+			var staticAdded = rebuild(compiler, files,
+				f -> f.set("Lib.hx",
+				StringTools.replace(libSource, "public static function add",
+				"static var guardStatic:Int = 7; public static function add")));
+			checkMatchesFresh("private static field add", staticAdded);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private static field add on non-generic class bumped ownerDecisionsVersion";
+
+			// 2. Edit private static field initializer on Lib.
+			var staticEdited = rebuild(compiler, files,
+				f -> f.set("Lib.hx",
+				StringTools.replace(libSource, "public static function add",
+				"static var guardStatic:Int = 11; public static function add")));
+			checkMatchesFresh("private static field init edit", staticEdited);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private static field init edit on non-generic class bumped ownerDecisionsVersion";
+
+			// 3. Remove private static field (undo) and verify ProgramUnits stays preserved.
+			var staticUndone = rebuild(compiler, files, f -> f.set("Lib.hx", libSource));
+			checkMatchesFresh("private static field undo", staticUndone);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private static field undo on non-generic class bumped ownerDecisionsVersion";
+			var unitsAfterStaticUndo = compiler.sessionScope.programUnits?.givers;
+			if (unitsAfterStaticUndo == null
+				|| (unitsAfterStaticUndo.base ?? unitsAfterStaticUndo) != (unitsBase.base ?? unitsBase))
+				throw "private static field undo marked ProgramUnits afresh";
+
+			// 4. Add private instance field with initializer on Config.
+			var instAdded = rebuild(compiler, files,
+				f -> f.set("Config.hx",
+				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				"var guardInst:Int = 3; public var data:Dynamic = {a: 1};")));
+			checkMatchesFresh("private instance field add", instAdded);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private instance field add on non-generic class bumped ownerDecisionsVersion";
+
+			// 5. Edit private instance field initializer on Config.
+			var instEdited = rebuild(compiler, files,
+				f -> f.set("Config.hx",
+				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				"var guardInst:Int = 9; public var data:Dynamic = {a: 1};")));
+			checkMatchesFresh("private instance field init edit", instEdited);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private instance field init edit on non-generic class bumped ownerDecisionsVersion";
+
+			// 6. Remove private instance field (undo) and verify ProgramUnits stays preserved.
+			var instUndone = rebuild(compiler, files, f -> f.set("Config.hx", configSource));
+			checkMatchesFresh("private instance field undo", instUndone);
+			if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+				throw "private instance field undo on non-generic class bumped ownerDecisionsVersion";
+			var unitsAfterInstUndo = compiler.sessionScope.programUnits?.givers;
+			if (unitsAfterInstUndo == null
+				|| (unitsAfterInstUndo.base ?? unitsAfterInstUndo) != (unitsBase.base ?? unitsBase))
+				throw "private instance field undo marked ProgramUnits afresh";
+
+			// 7. Error rollbacks: duplicate field, field initializer type error, syntax error, then clean recovery.
+			for (bad in [
+				{
+					label: "duplicate field",
+					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+						"var data:Int = 0; public var data:Dynamic = {a: 1};")
+				},
+				{
+					label: "field type error",
+					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+						"var badField:Int = \"nope\"; public var data:Dynamic = {a: 1};")
+				},
+				{
+					label: "field syntax error",
+					src: StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+						"var badField:Int = ; public var data:Dynamic = {a: 1};")
+				}
+			]) {
+				var failed = false;
+				try {
+					rebuild(compiler, files, f -> f.set("Config.hx", bad.src));
+				} catch (_:compiler.core.Diagnostic.CompileError) {
+					failed = true;
+				}
+				if (!failed)
+					throw 'expected ${bad.label} error';
+			}
+			var recovered = rebuild(compiler, files,
+				f -> f.set("Config.hx",
+				StringTools.replace(configSource, "public var data:Dynamic = {a: 1};",
+				"var okField:Int = 5; public var data:Dynamic = {a: 1};")));
+			checkMatchesFresh("recovery after failed private field edits", recovered);
+		} catch (error:Dynamic) {
+			failures.push('private field edit reuse and rollback: ${Std.string(error)}');
+		}
+
+	/**
+	 * Verifies per-member private method and field edits (add, edit, remove, and error rollback) on both regular generic
+	 * classes (`Box<T>`) and `@:generic` classes (`Cell<T>`), proving:
+	 * - byte-identical cold output under both normal and `--check-reuse` builds;
+	 * - `ownerDecisionsVersion` does not bump on non-type-parameter private member edits;
+	 * - unrelated generic classes (`Pair<A, B>`) and their specializations are neither retyped nor regenerated;
+	 * - unchanged specialized methods (e.g. `Cell<Int>.read`) are reused without regeneration on private member edits.
+	 */
+	static function genericClassPrivateMemberReuse(failures:Array<String>):Void {
+		var boxBase =
+			"class Box<T> {\n"
+			+ "\tpublic var value:T;\n"
+			+ "\tpublic function new(value:T) this.value = value;\n"
+			+ "\tpublic function get():T return value;\n"
+			+ "}\n";
+		var cellBase =
+			"@:generic class Cell<T> {\n"
+			+ "\tpublic var item:T;\n"
+			+ "\tpublic function new(item:T) this.item = item;\n"
+			+ "\tpublic function read():T return item;\n"
+			+ "}\n";
+		var pairBase =
+			"@:generic class Pair<A, B> {\n"
+			+ "\tpublic var first:A;\n"
+			+ "\tpublic var second:B;\n"
+			+ "\tpublic function new(first:A, second:B) { this.first = first; this.second = second; }\n"
+			+ "\tpublic function left():A return first;\n"
+			+ "\tpublic function right():B return second;\n"
+			+ "}\n";
+		var mainSrc =
+			"class Main {\n"
+			+ "\tstatic function main():Int {\n"
+			+ "\t\tvar b1 = new Box<Int>(10);\n"
+			+ "\t\tvar b2 = new Box<String>(\"hi\");\n"
+			+ "\t\tvar c1 = new Cell<Int>(20);\n"
+			+ "\t\tvar c2 = new Cell<String>(\"ok\");\n"
+			+ "\t\tvar p1 = new Pair<Int, String>(12, \"ab\");\n"
+			+ "\t\tvar p2 = new Pair<Float, Bool>(1.5, true);\n"
+			+ "\t\treturn b1.get() + b2.get().length + c1.read() + c2.read().length + p1.left() + p1.right().length + (p2.right() ? 1 : 0);\n"
+			+ "\t}\n"
+			+ "}\n";
+		for (check in [false, true])
+			try {
+				var files:Map<String, String> = [
+					"Box.hx" => boxBase,
+					"Cell.hx" => cellBase,
+					"Pair.hx" => pairBase,
+					"Main.hx" => mainSrc
+				];
+				var compiler = newCompiler(files);
+				compiler.developmentMetadata = false;
+				compiler.options = new CompileOptions({compatHaxe: true, checkReuse: check});
+				compiler.compile("Main");
+
+				var pairTypeVersion = compiler.state.modules.get("Pair")?.typeVersion ?? -1;
+				var ownerVer = compiler.state.declarationFacts.ownerDecisionsVersion;
+
+				function verifyStep(label:String, result:CompileResult, forbidCellRead:Bool = false):Void {
+					var fresh = newCompiler(files).withClassIdsOf(compiler);
+					fresh.developmentMetadata = false;
+					fresh.options = new CompileOptions({compatHaxe: true});
+					var expected = fresh.compile("Main");
+					if (result.artifact.hashLink().hashLinkBytes().flatten()
+						.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+						throw '$label (check=$check): warm module bytes differ from fresh cold build';
+					if (compiler.state.declarationFacts.ownerDecisionsVersion != ownerVer)
+						throw '$label (check=$check): non-T private member edit bumped ownerDecisionsVersion';
+					var curPairVer = compiler.state.modules.get("Pair")?.typeVersion ?? -1;
+					if (curPairVer != pairTypeVersion)
+						throw '$label (check=$check): unrelated generic module Pair was retyped (typeVersion $pairTypeVersion -> $curPairVer)';
+					for (name in result.regenerated) {
+						if (StringTools.contains(name, "Pair"))
+							throw '$label (check=$check): unrelated generic specialization $name was regenerated';
+						if (forbidCellRead && StringTools.contains(name, "Cell") && StringTools.endsWith(name, ".read"))
+							throw '$label (check=$check): unchanged specialized method $name was regenerated';
+					}
+				}
+
+				// 1. Box<T>: add private non-T method -> edit -> remove.
+				verifyStep("Box private method add", rebuild(compiler, files, f -> f.set("Box.hx",
+					StringTools.replace(boxBase, "}\n", "\tfunction helper():Int return 7;\n}\n"))));
+				verifyStep("Box private method edit", rebuild(compiler, files, f -> f.set("Box.hx",
+					StringTools.replace(boxBase, "}\n", "\tfunction helper():Int return 9;\n}\n"))));
+				verifyStep("Box private method undo", rebuild(compiler, files, f -> f.set("Box.hx", boxBase)));
+
+				// 2. Box<T>: add private non-T field with initializer -> edit -> remove.
+				verifyStep("Box private field add", rebuild(compiler, files, f -> f.set("Box.hx",
+					StringTools.replace(boxBase, "}\n", "\tvar tag:Int = 1;\n}\n"))));
+				verifyStep("Box private field edit", rebuild(compiler, files, f -> f.set("Box.hx",
+					StringTools.replace(boxBase, "}\n", "\tvar tag:Int = 2;\n}\n"))));
+				verifyStep("Box private field undo", rebuild(compiler, files, f -> f.set("Box.hx", boxBase)));
+
+				// 3. @:generic Cell<T>: add private non-T method -> edit -> remove; unchanged `read` must not regenerate.
+				verifyStep("Cell private method add", rebuild(compiler, files, f -> f.set("Cell.hx",
+					StringTools.replace(cellBase, "}\n", "\tfunction localGuard():Int return 3;\n}\n"))), true);
+				verifyStep("Cell private method edit", rebuild(compiler, files, f -> f.set("Cell.hx",
+					StringTools.replace(cellBase, "}\n", "\tfunction localGuard():Int return 4;\n}\n"))), true);
+				verifyStep("Cell private method undo", rebuild(compiler, files, f -> f.set("Cell.hx", cellBase)), true);
+
+				// 4. @:generic Cell<T>: add private non-T field with initializer -> edit -> remove; unchanged `read` must not regenerate.
+				verifyStep("Cell private field add", rebuild(compiler, files, f -> f.set("Cell.hx",
+					StringTools.replace(cellBase, "}\n", "\tvar stamp:Int = 10;\n}\n"))), true);
+				verifyStep("Cell private field edit", rebuild(compiler, files, f -> f.set("Cell.hx",
+					StringTools.replace(cellBase, "}\n", "\tvar stamp:Int = 20;\n}\n"))), true);
+				verifyStep("Cell private field undo", rebuild(compiler, files, f -> f.set("Cell.hx", cellBase)), true);
+
+				// 5. Error rollback on @:generic Cell<T> followed by clean recovery.
+				var failed = false;
+				try {
+					rebuild(compiler, files, f -> f.set("Cell.hx",
+						StringTools.replace(cellBase, "}\n", "\tfunction broken():Int return \"bad\";\n}\n")));
+				} catch (_:compiler.core.Diagnostic.CompileError) {
+					failed = true;
+				}
+				if (!failed)
+					throw 'expected type error on Cell<T> (check=$check)';
+				verifyStep("Cell recovery after error", rebuild(compiler, files, f -> f.set("Cell.hx",
+					StringTools.replace(cellBase, "}\n", "\tfunction recovered():Int return 5;\n}\n"))), true);
+			} catch (error:Dynamic) {
+				failures.push('generic class private member reuse (check=$check): ${Std.string(error)}');
+			}
+	}
 
 	/** Applies `change` to `files` and to `compiler`'s session, and builds again. */
 	static function rebuild(compiler:Compiler, files:Map<String, String>, change:Map<String, String>->Void,

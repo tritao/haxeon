@@ -335,11 +335,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	static function affectsOwnerDecisions(aspect:FactAspect, name:String):Bool
 		return switch aspect {
-			case Shape | TypeKind | GenericMembers | ClassField | Case | Initializer: true;
+			case Shape | TypeKind | GenericMembers | Case: true;
 			case Kind: name != DeclarationPrints.KIND_FUNCTIONS && name != KIND_ACCESSORS
 				&& !StringTools.startsWith(name, "overrides:");
 			case Body | OwnerBody | Snapshot | Location | Purity | NoReturn | Unit | WireShape | WireAliases
-				| Signature | Members: false;
+				| Signature | Members | ClassField | Initializer: false;
 		};
 
 	static function declares(aspect:FactAspect):Bool

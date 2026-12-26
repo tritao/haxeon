@@ -169,8 +169,8 @@ steps, in order:
     +252 user functions) proving byte-identical output, zero `ProgramChange`
     losses, zero body-edit copies, identical stage rewrites, and non-scaling
     comparisons on both settled body edits and private member additions.
-- [ ] **Facts per member, field place and method entry past the front end (gap 2).**
-  *Partial (Phase 3B & 3C):*
+- [x] **Facts per member, field place and method entry past the front end (gap 2).**
+  Completed through Phases 3B, 3C, and 3E:
   - *Phase 3B:* cached `DemandDeclarations` and `hasNativeAnnotations` on
     `SemanticProgram` (`typer-setup` `2.40 -> 1.17 MB`), reused `lifetimeGroups`
     and `enums` in `SemanticProgram.replaceBodies`, added lazily cached
@@ -228,9 +228,47 @@ steps, in order:
       byte-identical cold output, non-scaling rewrites/copies/encoded sections on
       uncalled/called private member additions & removals, and transactional
       rollback after declaration and typing errors.
-  - *Remaining:* field/method-level incremental `DemandedBodies` & `ProgramUnits`
-    preservation on member removal (`method edit undo` `semantic` / `prune-modules`),
-    and per-member edits on generic classes / fields.
+  - *Phase 3E (member-removal preservation & per-member field/generic-class fast paths):*
+    - Preserved `DemandedBodies` (`EdgeGivers.withDemandedChanges` + `typeExtensions`
+      seeding) across non-package root additions and non-giver member removals,
+      and preserved `ProgramUnits` (`ProgramUnits.lostOrRemoved` + immutable
+      `EdgeGivers.pruned` + `ProgramUnitsMark.wordsOf` bit clearing) across
+      non-giver method/constructor/initializer/owner-member removals without
+      mutating committed records (preserving transactional rollback).
+    - Narrowed `DeclarationFacts.ownerDecisionsVersion` (`affectsOwnerDecisions`)
+      and `DeclarationPrints.OWNER_BODY` to `GenericOwnerMembers` methods and
+      inferred non-static generic field initializers so non-generic field/initializer
+      edits and non-`T` generic-class private member edits keep
+      `ProgramTypeUses.resolved` intact across the program; narrowed
+      `ProgramFacts.holdsFor` field comparison to `inObservableHierarchy` classes,
+      enabled per-method specialization reuse in `ProgramTyper.completeOwner`
+      even when owner shape refreshes, and gated `FrontendLoweringPhase`
+      semantic re-indexing on `build.reindexedModules`.
+    - Kept `IrFunctionStages.runMemoized` on the O(changed) fast path when
+      `IrStageFacts.markReaders` marks a bounded set of fact readers (eliminating
+      whole-program copies when a single `IrObject` changes) and extended
+      structural alignment to scattered multi-function insertions/removals
+      (`lenDiff <= maxStructDirty`).
+    - *Measured Phase 3E impact (frozen input, diagnostic edit-cost profiler + `perf-guard --only=incremental --no-cache`):*
+      `method edit undo` total allocated `227.51 -> 157.33 MB` (`-70.18 MB`,
+      `-30.8%`, wall `0.67 -> 0.42 s`: `semantic` `125.22 -> 21.09 ms` /
+      `52.45 -> 20.27 MB`, `ir-generation` `111.92 -> 35.83 ms`);
+      `static field init edit` `143.21 -> 130.79 MB` (`generated` `37.91 -> 10.80 ms`);
+      `instance field add`/`undo` `typing/lowering` `197.0 -> 117.8 ms` /
+      `188.3 -> 113.6 ms` (`452.87 -> 403.22 MB` on undo);
+      generic class (`WrittenQueryKind<V>`) private method `add`/`undo` stage
+      copies `366,265 -> 2,057` (`-99.4%`), `undo` total `653.73 -> 560.42 MB`
+      (`-93.31 MB`, `-14.3%`, wall `1.62 -> 1.19 s`, `semantic` `52.47 -> 20.04 MB`,
+      `typing-lowering` `109.09 -> 46.80 MB`), generic private field `add`/`undo`
+      stage copies `99,551 -> 2,057` (`-97.9%`), `undo` `413.44 -> 350.99 MB`
+      (`-62.45 MB`, `-15.1%`, wall `1.40 -> 0.87 s`);
+      `perf-guard --only=incremental`: `signature_edit_allocated_bytes`
+      `1,656.24 -> 1,651.27 MB`, `body_edit_allocated_bytes` `110.39 -> 110.36 MB`,
+      `server_live_bytes` `1,001.9 -> 1,002.0 MB` (zero regression).
+    - Extended `twoSizeScaling` and `privateMemberEditReuseAndRollback` and added
+      `privateFieldEditReuseAndRollback` and `genericClassPrivateMemberReuse` in
+      `tests/compiler/WarmRebuildReuseMain.hx` (plus updated
+      `ReachabilityWarmEditMain.unitsMarkHolds`).
 - [x] **Memory by kind (gap 3).** Completed through Phase 3D:
   - *Phases 1–3A:* packed input/shared/inlined IR (`IrPackedBody` columns +
     string pools via native zigzag byte-plane LZ4), `AstBody`/`AstSpanSlab`,

@@ -28,6 +28,9 @@ class EdgeGivers {
 
 	public final statics:Map<String, Bool> = [];
 
+	/** `@:using` extension owner names reached during a whole demand walk (`DemandedBodies`), seeded on incremental walks. */
+	public final typeExtensions:Map<String, Bool> = [];
+
 	/** The record made afresh that this one adds to, or null for one made afresh. */
 	public final base:Null<EdgeGivers>;
 
@@ -40,10 +43,55 @@ class EdgeGivers {
 	/** By giver, the edges it gave first, context and subject in turn. */
 	final firsts:Map<String, Array<String>> = [];
 
-	public function new(reached:Map<String, Bool>, ?over:EdgeGivers) {
+	/**
+	 * Units/functions cleanly removed from an extended record after verifying none of them gave an edge first. Immutable once
+	 * `done()` completes so earlier records stay intact for transactional rollback.
+	 */
+	var pruned:Null<Map<String, Bool>> = null;
+
+	public function new(reached:Map<String, Bool>, ?over:EdgeGivers, ?removed:Map<String, Bool>) {
 		this.reached = reached;
 		this.over = over;
 		base = over == null ? null : over.base ?? over;
+		if (over != null && over.pruned != null || removed != null) {
+			var merged:Map<String, Bool> = [];
+			if (over != null && over.pruned != null)
+				for (name in over.pruned.keys())
+					merged.set(name, true);
+			if (removed != null)
+				for (name in removed.keys())
+					merged.set(name, true);
+			pruned = merged;
+		}
+	}
+
+	/**
+	 * Returns a new record over this one's base with `added` functions joined to `reached` and `removed` non-giver functions
+	 * dropped from `reached` (for `DemandedBodies`), sharing `types`, `statics`, `typeExtensions`, and `firsts` without mutating
+	 * this record.
+	 */
+	public function withDemandedChanges(added:Null<Array<String>>, removed:Null<Map<String, Bool>>):EdgeGivers {
+		var nextReached = reached.copy();
+		if (added != null)
+			for (name in added)
+				nextReached.set(name, true);
+		if (removed != null)
+			for (name in removed.keys())
+				nextReached.remove(name);
+		var next = new EdgeGivers(nextReached, this, removed);
+		for (name in types.keys())
+			next.types.set(name, true);
+		for (name in statics.keys())
+			next.statics.set(name, true);
+		for (name in typeExtensions.keys())
+			next.typeExtensions.set(name, true);
+		next.taken = null;
+		next.over = null;
+		var mask = next.pruned;
+		if (mask != null && added != null)
+			for (name in added)
+				mask.remove(name);
+		return next;
 	}
 
 	/** Notes that `giver` gives the edge of `subject` in `context`; whether none gave it before, so the walk follows it now. */
@@ -75,14 +123,23 @@ class EdgeGivers {
 		taken = null;
 		var before = over;
 		over = null;
+		var mask = pruned;
+		if (mask != null)
+			for (name in reached.keys())
+				mask.remove(name);
 		if (before != null && before != base) {
 			for (name in before.reached.keys())
-				reached.set(name, true);
+				if (mask == null || !mask.exists(name))
+					reached.set(name, true);
 			for (name in before.types.keys())
 				types.set(name, true);
 			for (name in before.statics.keys())
 				statics.set(name, true);
+			for (name in before.typeExtensions.keys())
+				typeExtensions.set(name, true);
 			for (giver => list in before.firsts) {
+				if (mask != null && mask.exists(giver))
+					continue;
 				var mine = firsts.get(giver);
 				firsts.set(giver, mine == null ? list : list.concat(mine));
 			}
@@ -91,12 +148,19 @@ class EdgeGivers {
 	}
 
 	/** Whether the walk followed `giver`, so that the record holds the edges it gave first. */
-	public function followed(giver:String):Bool
-		return reached.exists(giver) || base != null && base.reached.exists(giver);
+	public function followed(giver:String):Bool {
+		if (pruned != null && pruned.exists(giver))
+			return false;
+		return reached.exists(giver) || base != null && base.followed(giver);
+	}
 
 	/** Whether the walk followed the declaration of the type `name`. */
 	public function followedType(name:String):Bool
 		return types.exists(name) || base != null && base.types.exists(name);
+
+	/** Whether the walk read the static field `name`. */
+	public function followedStatic(name:String):Bool
+		return statics.exists(name) || base != null && base.statics.exists(name);
 
 	/** The types whose declarations the walk followed. */
 	public function typeNames():Array<String> {
@@ -109,20 +173,28 @@ class EdgeGivers {
 	}
 
 	/** Whether `giver` gave an edge first, which `keeps` then checks it still gives. */
-	public function gaveFirst(giver:String):Bool
-		return firsts.exists(giver) || base != null && base.firsts.exists(giver);
+	public function gaveFirst(giver:String):Bool {
+		if (pruned != null && pruned.exists(giver))
+			return false;
+		return firsts.exists(giver) || base != null && base.gaveFirst(giver);
+	}
 
 	/** Whether `giver` still gives each edge it gave first, `gives` telling whether it gives an edge, by its context and subject. */
-	public function keeps(giver:String, gives:(String, String) -> Bool):Bool {
+	public function keeps(giver:String, gives:(String, String) -> Bool):Bool
+		return keepsFiltered(giver, gives, pruned);
+
+	function keepsFiltered(giver:String, gives:(String, String) -> Bool,
+			ignored:Null<Map<String, Bool>>):Bool {
 		var list = firsts.get(giver);
 		if (list != null) {
 			var index = 0;
 			while (index < list.length) {
-				if (!gives(list[index], list[index + 1]))
+				var context = list[index], subject = list[index + 1];
+				if ((ignored == null || context != "" || !ignored.exists(subject)) && !gives(context, subject))
 					return false;
 				index += 2;
 			}
 		}
-		return base == null || base.keeps(giver, gives);
+		return base == null || base.keepsFiltered(giver, gives, ignored);
 	}
 }

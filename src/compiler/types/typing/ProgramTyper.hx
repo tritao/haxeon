@@ -1991,6 +1991,75 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		return true;
 	}
 
+	/**
+	 * Whether `previous` and `shape` have compatible class headers/representations for reusing unchanged specialized methods
+	 * even when `canReuseOwnerShape` was false (e.g. a private field or method was added/removed on the generic class).
+	 */
+	static function compatibleOwnerForMethodReuse(previous:TypedClass, shape:TypedClass):Bool {
+		if (previous.name != shape.name || previous.specializationOrigin != shape.specializationOrigin
+			|| previous.base != shape.base || previous.isValue != shape.isValue || previous.isFlat != shape.isFlat
+			|| previous.isPortable != shape.isPortable || previous.isNativeValue != shape.isNativeValue
+			|| previous.isNullSafe != shape.isNullSafe
+			|| previous.interfaces.length != shape.interfaces.length)
+			return false;
+		for (i in 0...shape.interfaces.length)
+			if (previous.interfaces[i] != shape.interfaces[i])
+				return false;
+		var leftStorage = previous.erasedStorage, rightStorage = shape.erasedStorage;
+		if ((leftStorage == null) != (rightStorage == null))
+			return false;
+		if (leftStorage != null && rightStorage != null) {
+			if (leftStorage.parameters.length != rightStorage.parameters.length
+				|| leftStorage.arrays.length != rightStorage.arrays.length
+				|| leftStorage.baseArguments.length != rightStorage.baseArguments.length)
+				return false;
+			for (i in 0...leftStorage.parameters.length)
+				if (leftStorage.parameters[i] != rightStorage.parameters[i])
+					return false;
+			for (i in 0...leftStorage.arrays.length)
+				if (leftStorage.arrays[i].field != rightStorage.arrays[i].field
+					|| !TypeRelations.equals(leftStorage.arrays[i].element, rightStorage.arrays[i].element))
+					return false;
+			for (i in 0...leftStorage.baseArguments.length)
+				if (!TypeRelations.equals(leftStorage.baseArguments[i], rightStorage.baseArguments[i]))
+					return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Whether `prevFields` and `nextFields` have the exact same non-static initialized fields (same names, types, and unchanged
+	 * `Initializer` facts since the constructor's last typing) so a specialized constructor need not be retyped when only
+	 * an uninitialized field or unrelated method changed.
+	 */
+	function sameInstanceInitializers(prevFields:Array<TypedField>, nextFields:Array<TypedField>,
+			originName:String, ctorName:String):Bool {
+		var recorder = session.declarations.reads;
+		if (recorder == null || recorder.unitsOnly)
+			return false;
+		var facts = recorder.facts,
+			ctorRecord = facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, ctorName));
+		if (ctorRecord == null)
+			return false;
+		var pi = 0, ni = 0;
+		while (true) {
+			while (pi < prevFields.length && (prevFields[pi].isStatic || prevFields[pi].initializer == null))
+				pi++;
+			while (ni < nextFields.length && (nextFields[ni].isStatic || nextFields[ni].initializer == null))
+				ni++;
+			var pDone = pi >= prevFields.length, nDone = ni >= nextFields.length;
+			if (pDone || nDone)
+				return pDone == nDone;
+			var pf = prevFields[pi++], nf = nextFields[ni++];
+			if (pf.name != nf.name || !TypeRelations.equals(pf.type, nf.type))
+				return false;
+			var initFact = facts.memberId(compiler.semantic.DeclarationFacts.FactAspect.Initializer, originName,
+				nf.name);
+			if (facts.latestChange(initFact) > ctorRecord.revision)
+				return false;
+		}
+	}
+
 	/** Whether specialized method `methodName` (from `originName.memberName`) can be reused unchanged from the previous build. */
 	function canReuseOwnerMethod(originName:String, memberName:String, methodName:String):Bool {
 		if (invalidatedUnits == null || invalidatedUnits.exists(methodName))
@@ -2107,7 +2176,13 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var prevMethods:Null<SymbolMap<TypedFunction>> = null,
 			prevOutputs:Null<SymbolMap<TypingOutput>> = null;
 		var prevMethodOutputs = previous == null ? null : previous.methodOutputs;
-		if (canReuseShape && previous != null && prevMethodOutputs != null) {
+		var canReuseCtor = canReuseShape;
+		var canReuseMethods = previousAliases != null && previous != null && prevMethodOutputs != null
+			&& (canReuseShape || compatibleOwnerForMethodReuse(previous.typed, shape));
+		if (canReuseMethods && previous != null && prevMethodOutputs != null) {
+			if (!canReuseCtor)
+				canReuseCtor = sameInstanceInitializers(previous.typed.fields, fields, declaration.name,
+					request.name + ".new");
 			var methodsMap = new SymbolMap<TypedFunction>(), outputsMap = new SymbolMap<TypingOutput>();
 			for (m in previous.typed.methods)
 				methodsMap.set(SymbolTable.intern(m.name), m);
@@ -2139,6 +2214,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				prevMethod = prevMethods == null || methodNameSym.isNone() ? null : prevMethods.get(methodNameSym),
 				prevOut = prevOutputs == null || methodNameSym.isNone() ? null : prevOutputs.get(methodNameSym);
 			if (prevMethod != null && previousAliases != null
+				&& (method.name != "new" || canReuseCtor)
 				&& canReuseOwnerMethod(declaration.name, method.name, methodName)) {
 				typedMethods.push(prevMethod);
 				keptSpecializationMethods.set(prevMethod.name, true);
@@ -2188,7 +2264,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		if (!hasConstructor && instanceInitializers.length > 0) {
 			var synthName = request.name + ".new",
-				prevSynth = prevMethods == null ? null : prevMethods.get(SymbolTable.intern(synthName));
+				prevSynth = canReuseCtor && prevMethods != null ? prevMethods.get(SymbolTable.intern(synthName)) : null;
 			if (prevSynth != null && (invalidatedUnits == null || !invalidatedUnits.exists(synthName))) {
 				typedMethods.push(prevSynth);
 				keptSpecializationMethods.set(prevSynth.name, true);

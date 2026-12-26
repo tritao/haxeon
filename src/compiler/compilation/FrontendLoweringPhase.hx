@@ -262,11 +262,12 @@ class FrontendLoweringPhase {
 			var current = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
+			var reindexedModule = indexSemantics && build.reindexedModules.exists(module);
 			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
 				&& (!lowerToIr || (!unit.irPending && unit.ir != null && !loweringFactsChanged))
 				&& !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
-				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
+				&& !(reindexedModule && current.semanticModel != null && !defaultCopy(build, fn))
 				&& (!hasInvalidated || (!invalidated.exists(fn.name)
 				&& (semanticOrigin == null || !invalidated.exists(semanticOrigin)))))
 				continue;
@@ -294,7 +295,7 @@ class FrontendLoweringPhase {
 			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
 				&& unit.openedStructures == openedRecord
 				&& unit.enumSpecializations == enumRecord && !factsChanged
-				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
+				&& !(reindexedModule && current.semanticModel != null && !defaultCopy(build, fn))
 				&& (lowerToIr ? (!unit.irPending && unit.ir != null) : !wasTyped))
 				continue;
 			touchedModules.set(module, true);
