@@ -295,6 +295,22 @@ class LspHxonMain {
 			"an import of a broken file");
 		same(ask(protocol, "definition", "plans/house.hxon", where(HOUSE, "#main").start).range, where(HOUSE, "#main"),
 			"a document whose import is broken");
+
+		// `#id.field` go-to-definition: `#id` jumps to the block, `.field` jumps to the referenced field (explicit, inherited, or fallback block).
+		var withRefPath = HOUSE + "";
+		withRefPath = StringTools.replace(withRefPath, "height = 2m", "height = #hall.height");
+		withRefPath = StringTools.replace(withRefPath, 'system = "power"', 'system = #north-wall.material');
+		change(protocol, "plans/catalog/walls.hxon", 3, CATALOG);
+		change(protocol, "plans/house.hxon", 2, withRefPath);
+		same(ask(protocol, "definition", "plans/house.hxon", where(withRefPath, "material", "#north-wall.").start),
+			{uri: uri("plans/catalog/walls.hxon"), range: where(CATALOG, 'material = "oak"')},
+			"#id.field jumps to explicit field in catalog");
+		same(ask(protocol, "definition", "plans/house.hxon", where(withRefPath, "#north-wall", "system = ").start),
+			{uri: uri("plans/catalog/walls.hxon"), range: where(CATALOG, "#north-wall")},
+			"#id part of #id.field jumps to block ID");
+		same(ask(protocol, "definition", "plans/house.hxon", where(withRefPath, "height", "#hall.").start),
+			{uri: uri("plans/house.hxon"), range: where(withRefPath, "height = 2600mm")},
+			"#id.field jumps to inherited defaults field");
 	}
 
 	/** The text of each file after a rename's edits, those of open and closed files alike. */
@@ -356,13 +372,13 @@ class LspHxonMain {
 		write("plans/other.hxon", OTHER + "}");
 		contains(refusal(protocol, "plans/house.hxon", used.start, "n1"), "other.hxon",
 			"a document that does not parse");
-		// Formulas name a block without labels by its ID.
-		var formula = 'Thing { part #a1 { w = 1 } part #b { w = 2 * part.a1.w - 1 } }';
+		// Formulas name a block without labels by its ID, and `#id.field` renames the `#id` prefix cleanly.
+		var formula = 'Thing { part #a1 { w = 1 } part #b { w = 2 * part.a1.w - 1 } part #c { w = #a1.w + 1 } }';
 		write("free.hxon", formula);
 		open(protocol, "free.hxon", formula);
 		same(applied(protocol,
-			ask(protocol, "rename", "free.hxon", where(formula, "#a1").start, "a12")).get("free.hxon"),
-			StringTools.replace(formula, "a1", "a12"), "paths in formulas");
+			ask(protocol, "rename", "free.hxon", where(formula, "#a1", "part #c").start, "a12")).get("free.hxon"),
+			StringTools.replace(formula, "a1", "a12"), "paths and #id.field references in formulas");
 	}
 
 	static function hoverText(protocol:LspProtocol, path:String, position:Dynamic):String {
@@ -398,6 +414,22 @@ class LspHxonMain {
 		text = hoverText(protocol, "plans/catalog/walls.hxon", where(CATALOG, "wall \"South\"").start);
 		contains(text, '`material = "brick"`, schema default', "a block's schema default, in a catalog");
 		same(hoverText(protocol, "plans/house.hxon", {line: 1, character: 0}), "", "an empty line");
+
+		// `#id.field` hover: explicit field in catalog, inherited field from defaults, and schema-default field.
+		var refHover = StringTools.replace(HOUSE, "height = 2m", "height = #hall.height");
+		refHover = StringTools.replace(refHover, 'system = "power"', 'system = #north-wall.material');
+		change(protocol, "plans/house.hxon", 2, refHover);
+		text = hoverText(protocol, "plans/house.hxon", where(refHover, "material", "#north-wall.").start);
+		contains(text, 'material = "oak"', "hover on #id.field shows explicit value");
+		contains(text, "plans/catalog/walls.hxon:1:28", "hover on #id.field shows catalog location");
+		text = hoverText(protocol, "plans/house.hxon", where(refHover, "height", "#hall.").start);
+		contains(text, "height = 2600mm", "hover on #id.field shows inherited value");
+		contains(text, "Inherited from `defaults space`", "hover on #id.field shows defaults provenance");
+		var refDefault = StringTools.replace(HOUSE, 'system = "power"', 'system = #south.material');
+		change(protocol, "plans/house.hxon", 3, refDefault);
+		text = hoverText(protocol, "plans/house.hxon", where(refDefault, "material", "#south.").start);
+		contains(text, "#south.material", "hover on unset #id.field shows path");
+		contains(text, 'default `"brick"`', "hover on unset #id.field shows schema default");
 	}
 
 	/** What is offered at the `|` of `text`, and the text a choice of `pick` makes. */
@@ -454,6 +486,12 @@ class LspHxonMain {
 		expect(head + '  space "a" { walls = [#south, |] }\n}', walls, "references in a list");
 		expect(head + '  space "a" #room { height = #| }\n}', ["#room", "#north-wall", "#south"],
 			"references where the kind is open");
+		expect(head + '  pipe "a" { system = #north-wall.| }\n}', ["material"],
+			"#id.field completion for referenced catalog block", "material",
+			head + '  pipe "a" { system = #north-wall.material }\n}');
+		expect(head + '  space "a" #room { height = 2m }\n  space "b" { height = #room.h| + 1m }\n}',
+			["height", "walls"], "#id.field completion mid-word inside formula", "height",
+			head + '  space "a" #room { height = 2m }\n  space "b" { height = #room.height + 1m }\n}');
 		for (nothing in [
 			'pipe "|" { }',
 			'pipe | { }',
@@ -471,6 +509,8 @@ class LspHxonMain {
 				"required",
 				"default",
 				"values",
+				"min",
+				"max",
 				"description"
 			],
 			"a schema's own fields");
@@ -499,6 +539,11 @@ class LspHxonMain {
 			"hidden"
 		],
 			"after an open list");
+		same(complete(protocol, house, head + '  space "s" #s1 { height = 2m }\n  space "t" { height = #s1.|').labels, [
+			"height",
+			"walls"
+		],
+			"#id.field completion on an incomplete document");
 	}
 
 	static function formatting():Void {

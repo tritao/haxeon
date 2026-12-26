@@ -96,6 +96,14 @@ private typedef HxonIdentity = {
 	final range:SourceRange;
 }
 
+/** The `#id.field` path under the cursor when the cursor is on the field segment(s) after `#id.`. */
+private typedef HxonReferencePath = {
+	final id:String;
+	final field:String;
+	final fieldRange:SourceRange;
+	final fullRange:SourceRange;
+}
+
 /**
  * HXON documents in the language server. Nothing here asks a compiler: a `.hxon` file is parsed with the files it imports, open
  * ones as the editor holds them, and checked against the schema whose root is the document's.
@@ -762,6 +770,55 @@ class LspHxon {
 		return null;
 	}
 
+	static function referencePathAt(document:Document, source:HxonSource, offset:Int):Null<HxonReferencePath> {
+		if (document.references.length == 0)
+			return null;
+		var bytes = Bytes.ofString(source.text), length = bytes.length;
+		for (reference in document.references) {
+			if (reference.file != source)
+				continue;
+			var at = reference.end;
+			while (at < length && bytes.get(at) <= 32)
+				at++;
+			if (at >= length || bytes.get(at) != ".".code)
+				continue;
+			at++;
+			while (at < length && bytes.get(at) <= 32)
+				at++;
+			var fieldStart = at;
+			while (at < length && HxonScan.wordCharacter(bytes.get(at)))
+				at++;
+			if (at == fieldStart)
+				continue;
+			var fieldEnd = at;
+			var pathEnd = fieldEnd;
+			while (true) {
+				var next = pathEnd;
+				while (next < length && bytes.get(next) <= 32)
+					next++;
+				if (next >= length || bytes.get(next) != ".".code)
+					break;
+				next++;
+				while (next < length && bytes.get(next) <= 32)
+					next++;
+				var segStart = next;
+				while (next < length && HxonScan.wordCharacter(bytes.get(next)))
+					next++;
+				if (next == segStart)
+					break;
+				pathEnd = next;
+			}
+			if (touches(offset, fieldStart, pathEnd))
+				return {
+					id: reference.id,
+					field: bytes.getString(fieldStart, fieldEnd - fieldStart),
+					fieldRange: new SourceRange(source, fieldStart, fieldEnd),
+					fullRange: new SourceRange(source, reference.start, pathEnd)
+				};
+		}
+		return null;
+	}
+
 	function definition(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		var found = firstProgram(path, (program, source) -> {
@@ -771,9 +828,24 @@ class LspHxon {
 			var identity = identityAt(parsed, source, offset),
 				target = identity == null ? null : parsed.byId(identity.id),
 				range = target == null ? null : target.idRange();
-			return range == null ? null : ({
-				uri: documents.uri(pathOf(program, range.file)),
-				range: rangeJson(program, range)
+			if (range != null)
+				return ({
+					uri: documents.uri(pathOf(program, range.file)),
+					range: rangeJson(program, range)
+				}:Dynamic);
+			var refPath = referencePathAt(parsed, source, offset);
+			if (refPath == null)
+				return null;
+			var owner = parsed.byId(refPath.id);
+			if (owner == null)
+				return null;
+			var ownField = owner.field(refPath.field),
+				sharedField = ownField == null ? owner.inherited(refPath.field) : null,
+				targetRange:Null<SourceRange> = ownField != null ? ownField.range()
+					: (sharedField != null ? sharedField.range() : owner.idRange());
+			return targetRange == null ? null : ({
+				uri: documents.uri(pathOf(program, targetRange.file)),
+				range: rangeJson(program, targetRange)
 			}:Dynamic);
 		});
 		if (found != null)
@@ -901,6 +973,28 @@ class LspHxon {
 				return null;
 			}
 			var contract = contractOf(program);
+			var refPath = referencePathAt(parsed, source, offset);
+			if (refPath != null) {
+				var target = parsed.byId(refPath.id);
+				if (target == null)
+					return null;
+				var own = target.field(refPath.field);
+				if (own != null)
+					return hoverJson(program, refPath.fullRange, fieldText(contract, target.kind, own) + "\n\n"
+						+ origin(program, contract, target, own));
+				var shared = target.inherited(refPath.field);
+				if (shared != null) {
+					var rule = ruleText(contract, target.kind, refPath.field);
+					return hoverJson(program, refPath.fullRange, code('${refPath.field} = ${oneLine(shared.text())}')
+						+ (rule == null ? "" : "\n\n" + rule)
+						+ '\n\nInherited from `defaults ${target.kind}` at ${place(program, shared.range())}.');
+				}
+				var rule = ruleText(contract, target.kind, refPath.field);
+				if (rule != null)
+					return hoverJson(program, refPath.fullRange,
+						code('#${refPath.id}.${refPath.field}') + "\n\n" + rule);
+				return null;
+			}
 			for (rule in defaultBlocks(parsed)) {
 				var field = rule.file == source ? fieldAt(rule, offset) : null;
 				if (field != null)
@@ -1086,6 +1180,30 @@ class LspHxon {
 									offer("#" + block.id, REFERENCE_ITEM, "#" + block.id,
 										block.label == null ? block.kind : block.kind + " " + block.label,
 										Path.withoutDirectory(member.path));
+				case ReferenceField(id):
+					var kind:Null<String> = null;
+					for (member in parts(main)) {
+						for (block in scanOf(member).headers)
+							if (block.id == id) {
+								kind = block.kind;
+								break;
+							}
+						if (kind != null)
+							break;
+					}
+					if (kind != null && schema != null) {
+						var rule = schema.rule(kind);
+						if (rule != null)
+							for (name => field in rule.fields)
+								offer(name, FIELD_ITEM, name, field.required ? field.type + ", required" : field.type,
+									ruleText(contract, kind, name));
+					}
+					var parsed = program(main).document,
+						target = parsed == null ? null : parsed.byId(id);
+					if (target != null)
+						for (field in target.fields)
+							offer(field.name, FIELD_ITEM, field.name, null,
+								ruleText(contract, target.kind, field.name));
 				case Nowhere:
 			}
 		}
@@ -1195,6 +1313,8 @@ private enum HxonPlace {
 	Defaults;
 	/** Where a value starts, of the field `name` of a `kind` when it is that field's own or an element of its list. */
 	Value(kind:Null<String>, name:Null<String>);
+	/** After `#id.` in an expression, completing fields of the referenced block. */
+	ReferenceField(id:String);
 	Nowhere;
 }
 
@@ -1232,7 +1352,7 @@ private class HxonScan {
 	public static function idCharacter(code:Int):Bool
 		return wordCharacter(code) || code == "-".code;
 
-	static function wordCharacter(code:Int):Bool
+	public static function wordCharacter(code:Int):Bool
 		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code || digit(code)
 			|| code == "_".code;
 
@@ -1325,6 +1445,9 @@ private class HxonScan {
 
 	function place(index:Int, stack:Array<HxonFrame>, token:Null<HxonToken>):HxonPlace {
 		var top = stack[stack.length - 1], value = operand(index), typed = token == null ? null : token.type;
+		if (!top.header && typed != Text && typed != Identity && mark(index - 1, ".") && index >= 2
+			&& tokens[index - 2].type == Identity)
+			return ReferenceField(tokens[index - 2].text.substr(1));
 		if (top.bracket != "") {
 			if (!value && !mark(index - 1, "[") && !mark(index - 1, "("))
 				return Nowhere;
