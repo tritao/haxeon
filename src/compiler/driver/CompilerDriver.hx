@@ -500,6 +500,20 @@ class CompilerDriver {
 		return modules;
 	}
 
+	/**
+	 * The root modules a check of `request` types beside its entry (`checkWithSession`), which an editor's analysis or query in
+	 * that check's session includes too (`cli.CompilerServer`) so the session's program stays the check's instead of shrinking and
+	 * expanding between them.
+	 */
+	public static function checkRoots(request:CompilerRequest, compiler:compiler.Compiler):Array<String> {
+		var describes = request.apiJsonOutput != null || request.options.requireDocumentation,
+			hasEntry = request.entry != ModuleReachability.NO_ENTRY;
+		return !describes ? (hasEntry ? checkedPackageModules(request) : describedModules(compiler,
+			request.checkRoots)) : request.apiStandardLibrary
+			? compiler.loadStandardLibrary() : describedModules(compiler,
+			request.apiSources);
+	}
+
 	static function checkWithSession(request:CompilerRequest, @:escaping report:String->Void,
 			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
 			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
@@ -510,15 +524,14 @@ class CompilerDriver {
 		// roots are the whole program.
 		var describes = apiJsonOutput != null || request.options.requireDocumentation,
 			hasEntry = request.entry != ModuleReachability.NO_ENTRY,
-			roots = !describes ? (hasEntry ? checkedPackageModules(request) : describedModules(compiler,
-				request.checkRoots)) : request.apiStandardLibrary
-				? compiler.loadStandardLibrary() : describedModules(compiler,
-				request.apiSources);
+			roots = checkRoots(request, compiler);
 		progressReport(hasEntry ? "checking entry " + request.entry : "checking " + roots.length + " modules");
 		var result = compiler.analyze(request.entry, cancellation, {
 			requireEntry: hasEntry,
 			roots: roots,
-			indexSemantics: false
+			indexSemantics: false,
+			describesDeclarations: describes,
+			fastCheck: !describes
 		}),
 			printer = new DiagnosticPrinter(request, compilerSession.sourcePlaces),
 			warned = diagnostics == null ? report : diagnostics;

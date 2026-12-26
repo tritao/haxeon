@@ -301,6 +301,14 @@ typedef AnalysisRequest = {
 	 * alone against the declarations of its text before (`AnalysisTransaction.tryFastAnalysis`). False by default.
 	 */
 	final ?describesDeclarations:Bool;
+
+	/**
+	 * The caller only checks diagnostics or serves editor queries over on-demand `EditorModels` (`haxeon check` without API
+	 * descriptions, `CompilerServer.analyzeConnected` / `queryConnected`), and does not read program-wide lint results from the
+	 * returned `AnalysisResult`: allows `AnalysisTransaction.tryFastAnalysis` (no-op and single-file body-only fast paths) when
+	 * `indexSemantics` is false. False by default.
+	 */
+	final ?fastCheck:Bool;
 }
 
 /**

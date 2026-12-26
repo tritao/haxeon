@@ -217,9 +217,42 @@ class PurityWarmEditMain {
 			{label: "the class has the default again", change: files -> files.set("Main.hx", sourceMainSource)}
 		]);
 		memo(failures);
+		noReturnReentry(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm build after an edit that changes purity equals a fresh one");
+	}
+
+	/** A no-return function whose module leaves the program and later returns keeps its no-return fact. */
+	static function noReturnReentry(failures:Array<String>):Void {
+		var abortSource =
+			"class Abort {
+		@:noReturn public static function fail(msg:String):Void throw new Exception(msg);
+		public static function pick(flag:Bool):Int {
+			return switch flag {
+				case true: 1;
+				case false: fail(\"no\");
+			};
+		}
+	}";
+		var mainUsingAbort =
+			"class Main {
+		static function main():Int return Abort.pick(true);
+	}";
+		var mainWithoutAbort =
+			"class Main {
+		static function main():Int return 1;
+	}";
+		session(failures, ["Abort.hx" => abortSource, "Main.hx" => mainUsingAbort], [
+			{
+				label: "a module with a no-return function leaves the program",
+				change: files -> files.set("Main.hx", mainWithoutAbort)
+			},
+			{
+				label: "the module with a no-return function re-enters the program",
+				change: files -> files.set("Main.hx", mainUsingAbort)
+			}
+		]);
 	}
 
 	/** Builds the program, applies `change` in the same session and builds again; the warm module must be the fresh one's bytes. */

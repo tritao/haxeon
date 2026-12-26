@@ -262,9 +262,9 @@ class FrontendLoweringPhase {
 			var current = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),
 				semanticOrigin = fn.origin;
-			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision && lowerToIr
-				&& !unit.irPending
-				&& unit.ir != null && !loweringFactsChanged && !typedUnits.exists(fn.name)
+			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
+				&& (!lowerToIr || (!unit.irPending && unit.ir != null && !loweringFactsChanged))
+				&& !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
 				&& (!hasInvalidated || (!invalidated.exists(fn.name)
@@ -295,7 +295,7 @@ class FrontendLoweringPhase {
 				&& unit.openedStructures == openedRecord
 				&& unit.enumSpecializations == enumRecord && !factsChanged
 				&& !(indexSemantics && current.semanticModel != null && !defaultCopy(build, fn))
-				&& lowerToIr && !unit.irPending && unit.ir != null)
+				&& (lowerToIr ? (!unit.irPending && unit.ir != null) : !wasTyped))
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
@@ -381,7 +381,7 @@ class FrontendLoweringPhase {
 	 * The lint facts of a function typed in this build: those its typing recorded (`recorded`), and the uses of String's integer
 	 * API in its body, found here, as the body is at hand; null for none.
 	 */
-	static function lintFactsOf(fn:compiler.types.TypedAst.TypedFunction,
+	public static function lintFactsOf(fn:compiler.types.TypedAst.TypedFunction,
 			recorded:Null<Array<LintFact>>):Null<Array<LintFact>> {
 		var uses:Array<compiler.types.TypedAst.IntegerTextUse> = [];
 		compiler.types.analysis.IntegerTextUses.inFunction(fn, fn.name, uses);

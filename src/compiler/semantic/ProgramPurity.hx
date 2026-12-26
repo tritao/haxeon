@@ -575,8 +575,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				continue;
 			}
 			setWorkOutsideNoReturn(key, false);
+			setWorkNoReturn(key, answer);
 			if (answer != noReturnBefore.get(key)) {
-				setWorkNoReturn(key, answer);
 				var id = facts.existing(FactAspect.NoReturn, key);
 				if (id >= 0)
 					facts.changed(id);

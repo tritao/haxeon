@@ -8,14 +8,17 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.InternalError;
 import compiler.core.Maps;
 import compiler.core.PeakProbe;
+import compiler.modules.ModuleOutline;
 import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import compiler.modules.SharedHelperModule;
 import portable.WideDigest;
+import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleScope;
 import compiler.semantic.ProgramNames;
 import compiler.semantic.SemanticAssembly;
+import compiler.semantic.UnitKind;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstFunction;
 import compiler.syntax.Ast.AstProgram;
@@ -75,6 +78,9 @@ class AnalysisTransaction {
 	/** The caller describes the declarations from their source text (`AnalysisRequest.describesDeclarations`). */
 	final describesDeclarations:Bool;
 
+	/** The caller permits fast no-op and single-file body-only checks without `indexSemantics` (`AnalysisRequest.fastCheck`). */
+	final fastCheck:Bool;
+
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			request:Compiler.AnalysisRequest) {
 		this.requireEntry = request.requireEntry ?? false;
@@ -86,6 +92,7 @@ class AnalysisTransaction {
 		this.repairsSyntax = request.repairsSyntax ?? false;
 		this.readsBodies = request.readsBodies ?? false;
 		this.describesDeclarations = request.describesDeclarations ?? false;
+		this.fastCheck = request.fastCheck ?? false;
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
@@ -239,7 +246,12 @@ class AnalysisTransaction {
 	 *    back cleanly to the full frontend pass.
 	 */
 	function tryFastAnalysis(snapshot:SessionState, startedAt:Float):Null<AnalysisResult> {
-		if (lowers || !indexSemantics || requireEntry || describesDeclarations || readsBodies)
+		if (lowers || describesDeclarations)
+			return null;
+		if (!indexSemantics) {
+			if (!fastCheck)
+				return null;
+		} else if (requireEntry || readsBodies)
 			return null;
 		if (compiler.options.checkReuse || compiler.options.reverseTypingOrder || compiler.options.lambdaTrailingValues)
 			return null;
@@ -279,8 +291,16 @@ class AnalysisTransaction {
 			} else if (state.diagnostics.length > 0)
 				return null;
 		}
-		if (!inProgram.exists(entryModule))
-			return null;
+		if (entryModule != ModuleReachability.NO_ENTRY) {
+			if (!inProgram.exists(entryModule))
+				return null;
+			if (requireEntry) {
+				var entryState = snapshot.modules.get(entryModule),
+					entryAst = entryState == null ? null : (entryState.ast ?? entryState.lastGoodAst);
+				if (entryAst == null || ModuleOutline.entryPointOf(entryModule, entryAst) == null)
+					return null;
+			}
+		}
 		for (root in roots)
 			if (!inProgram.exists(root))
 				return null;
@@ -297,7 +317,7 @@ class AnalysisTransaction {
 
 	function tryNoOpFastPath(snapshot:SessionState, programNames:ProgramNames, startedAt:Float):Null<AnalysisResult> {
 		// Ensure requested entry/roots (and any requested indexed body modules) have current semantic models and no released build-cache units.
-		var checkModules = [entryModule];
+		var checkModules:Array<String> = entryModule == ModuleReachability.NO_ENTRY ? [] : [entryModule];
 		for (root in roots)
 			checkModules.push(root);
 		var requestedBodies = indexedBodyModules;
@@ -306,11 +326,13 @@ class AnalysisTransaction {
 				checkModules.push(name);
 		for (name in checkModules) {
 			var state = snapshot.modules.get(name);
-			if (state == null || state.semanticModel == null || state.diagnostics.length > 0)
+			if (state == null || (indexSemantics && state.semanticModel == null) || state.diagnostics.length > 0)
 				return null;
-			if (hasReleasedUnits(state))
+			if ((indexSemantics || (readsBodies && (requestedBodies == null || requestedBodies.exists(name))))
+				&& hasReleasedUnits(state, readsBodies))
 				return null;
-			if ((requestedBodies == null || requestedBodies.exists(name)) && state.hasUnindexedBodies())
+			if (indexSemantics && (requestedBodies == null || requestedBodies.exists(name))
+				&& state.hasUnindexedBodies())
 				return null;
 		}
 		if (PeakProbe.on())
@@ -341,16 +363,16 @@ class AnalysisTransaction {
 			dirtyState:ModuleState, startedAt:Float):Null<AnalysisResult> {
 		var oldAst = dirtyState.lastGoodAst,
 			oldModel = dirtyState.lastGoodSemanticModel;
-		if (oldAst == null || oldModel == null || dirtyState.packageCode
+		if (oldAst == null || (indexSemantics && oldModel == null) || dirtyState.packageCode
 			|| snapshot.canonicalOf(dirtyState.name) == null)
 			return null;
-		if (hasReleasedUnits(dirtyState))
+		if (hasReleasedUnits(dirtyState, readsBodies))
 			return null;
 		if (token != null)
 			token.check();
 
 		var context = new CompilationContext(compiler, snapshot, indexSemantics, requireEntry, lowers,
-			tolerateUnresolved, indexedBodyModules, repairsSyntax);
+			tolerateUnresolved, indexedBodyModules, repairsSyntax, readsBodies);
 		var writable = dirtyState.copy();
 		writable.diagnostics = [];
 		try
@@ -363,7 +385,7 @@ class AnalysisTransaction {
 			token.check();
 		var newAst = writable.ast,
 			newModel = writable.semanticModel;
-		if (newAst == null || newModel == null)
+		if (newAst == null || (indexSemantics && newModel == null))
 			return null;
 		if (!sameLeftOut(dirtyState.leftOut, writable.leftOut))
 			return null;
@@ -383,10 +405,12 @@ class AnalysisTransaction {
 			PeakProbe.mark("fast-diff-done", "targets=" + targets.length);
 
 		// Preserve inferred field types & signatures for unchanged declarations in this module.
-		for (key => type in oldModel.index.inferredFieldTypes)
-			newModel.index.inferredFieldTypes.set(key, type);
-		for (key => sig in oldModel.index.inferredSignatures)
-			newModel.index.inferredSignatures.set(key, sig);
+		if (indexSemantics && oldModel != null && newModel != null) {
+			for (key => type in oldModel.index.inferredFieldTypes)
+				newModel.index.inferredFieldTypes.set(key, type);
+			for (key => sig in oldModel.index.inferredSignatures)
+				newModel.index.inferredSignatures.set(key, sig);
+		}
 
 		// Canonicalize only the changed (and small number of shifted) functions.
 		var retypedNames:Array<String> = [];
@@ -421,6 +445,7 @@ class AnalysisTransaction {
 			typingSession.nullSafety.rules = context.options.nullSafety;
 			typingSession.keepsCheckedBodies = true;
 			typingSession.keepsPartialBodies = true;
+			typingSession.recordsUnitLintFacts = context.session != null;
 			var bodyTyper = BodyTyper.fromSession(typingSession);
 
 			var moduleKeys:Array<compiler.types.typing.DeclarationKeys.ModuleDeclarationKeys> = [];
@@ -530,6 +555,13 @@ class AnalysisTransaction {
 				return null;
 			}
 			cleanupTypingBindings(semantic, typingSession);
+			if (typingSession.recordsUnitLintFacts) {
+				var lintUnits = typingSession.programOutput.records.lintFacts().byUnit();
+				for (fn in typedFunctions)
+					if (fn.releasedReaches == null)
+						writable.units.setLintFacts(fn.name,
+							FrontendLoweringPhase.lintFactsOf(fn, lintUnits.get(fn.name)));
+			}
 			if (PeakProbe.on())
 				PeakProbe.mark("fast-type-done", "typed=" + typedCount);
 
@@ -554,26 +586,30 @@ class AnalysisTransaction {
 				var liveState = compiler.modules.get(dirtyState.name);
 				if (liveState != null) {
 					liveState.diagnostics = allDiagnostics;
-					newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
-					var found = typedFunctions.concat(partial), indexed:Map<String, Bool> = [];
-					for (fn in found) {
-						newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
-							snapshot.semanticWorkspace.resolveEnumCaseId, token);
-						indexed.set(fn.name, true);
-					}
-					// The bodies not typed again are as the last analysis left them; a target that failed is in `partial`.
-					if (indexedBodyModules == null || indexedBodyModules.exists(dirtyState.name))
-						for (name => unit in writable.units.all) {
-							var fn = unit.typed;
-							if (fn != null && fn.releasedReaches == null && !indexed.exists(name)
-								&& !FrontendTypingPhase.selectedOrigin(fn, targetSet, writable.units, 0))
-								newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
-									snapshot.semanticWorkspace.resolveEnumCaseId, token);
+					if (indexSemantics && newModel != null) {
+						newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
+						var found = typedFunctions.concat(partial), indexed:Map<String, Bool> = [];
+						for (fn in found) {
+							newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+								snapshot.semanticWorkspace.resolveEnumCaseId, token);
+							indexed.set(fn.name, true);
 						}
-					liveState.recoveredAst = newAst;
-					liveState.recoveredTokens = writable.tokens;
-					liveState.recoveredSemanticModel = newModel;
+						// The bodies not typed again are as the last analysis left them; a target that failed is in `partial`.
+						if (indexedBodyModules == null || indexedBodyModules.exists(dirtyState.name))
+							for (name => unit in writable.units.all) {
+								var fn = unit.typed;
+								if (fn != null && fn.releasedReaches == null && !indexed.exists(name)
+									&& !FrontendTypingPhase.selectedOrigin(fn, targetSet, writable.units, 0))
+									newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+										snapshot.semanticWorkspace.resolveEnumCaseId, token);
+							}
+						liveState.recoveredAst = newAst;
+						liveState.recoveredTokens = writable.tokens;
+						liveState.recoveredSemanticModel = newModel;
+					}
 				}
+				if (readsBodies)
+					throw new TypingFailure(recoveredErrors, typedFunctions, [], [], [], [], [], [], partial);
 				throw new CompileError(recoveredErrors[0], recoveredErrors.slice(1));
 			}
 			writable.diagnostics = allDiagnostics;
@@ -592,24 +628,38 @@ class AnalysisTransaction {
 		// Because no declarations changed in any module, snapshot.semanticWorkspace's resolution cache remains 100% valid!
 		// Leave untouched functions of dirtyState in writable.unindexedBodies when selective body indexing is active
 		// so single-file edits on large modules (e.g. 3,500 lines) avoid re-indexing 150+ untouched methods per keystroke.
-		newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
-		var indexedNow:Map<String, Bool> = [];
-		var indexAllBodies = indexedBodyModules == null;
-		for (fn in typedFunctions) {
-			newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
-				snapshot.semanticWorkspace.resolveEnumCaseId, token);
-			indexedNow.set(fn.name, true);
-		}
-		writable.clearUnindexedBodies();
-		for (name => unit in writable.units.all) {
-			var fn = unit.typed;
-			if (fn == null || indexedNow.exists(name))
-				continue;
-			if (indexAllBodies)
+		if (indexSemantics && newModel != null) {
+			newModel.index.indexTypeReferences(snapshot.semanticWorkspace.resolveTypeSymbolId, token);
+			var indexedNow:Map<String, Bool> = [];
+			var indexAllBodies = indexedBodyModules == null;
+			for (fn in typedFunctions) {
 				newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
 					snapshot.semanticWorkspace.resolveEnumCaseId, token);
-			else if (context.session != null)
-				context.session.moduleRecord(writable).markUnindexedBody(name);
+				indexedNow.set(fn.name, true);
+			}
+			writable.clearUnindexedBodies();
+			for (name => unit in writable.units.all) {
+				var fn = unit.typed;
+				if (fn == null || indexedNow.exists(name))
+					continue;
+				if (indexAllBodies)
+					newModel.index.indexTypedFunction(fn, snapshot.semanticWorkspace.resolveSymbolId,
+						snapshot.semanticWorkspace.resolveEnumCaseId, token);
+				else if (context.session != null)
+					context.session.moduleRecord(writable).markUnindexedBody(name);
+			}
+		} else {
+			// Stamp untouched functions at writable.revision so on-demand `EditorModels.typingOf` keeps reading them.
+			var untouched = [
+				for (name => unit in writable.units.all)
+					if (unit.typed != null && unit.typedAt != writable.revision) name
+			];
+			for (name in untouched) {
+				var unit = writable.units.all.get(name);
+				if (unit != null && unit.typed != null)
+					writable.units.setTyped(name, unit.typed, writable.revision, unit.openedStructures,
+						unit.enumSpecializations);
+			}
 		}
 		writable.commitLastGood();
 		snapshot.modules.set(dirtyState.name, writable);
@@ -725,9 +775,10 @@ class AnalysisTransaction {
 			state.units.removeFunction(name);
 	}
 
-	static function hasReleasedUnits(state:ModuleState):Bool {
-		for (unit in state.units.all)
-			if (unit.typed != null && unit.typed.releasedReaches != null)
+	static function hasReleasedUnits(state:ModuleState, requireTyped:Bool = false):Bool {
+		for (name => unit in state.units.all)
+			if (unit.typed != null ? unit.typed.releasedReaches != null : (requireTyped
+				&& !LambdaName.is(name) && UnitKind.initializedClass(name) == null))
 				return true;
 		return false;
 	}

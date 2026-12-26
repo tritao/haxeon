@@ -269,6 +269,7 @@ class LspCheckSessionMain {
 
 		languageServer(app, restartedPath, stored, mainFile, manifest);
 		documentedLibrary(base);
+		checkedPackageRoots(base);
 		Sys.println("PASS: the language server analyses in the check's warm session, and its unsaved buffers never reach it");
 	}
 
@@ -933,6 +934,109 @@ class LspCheckSessionMain {
 		expect(!served(local, "lib.Tool"), "--no-server analyses a documented library in the editor's own compiler");
 		expectPulled("--no-server", local, uri, ["E1032"], false);
 		expectStatus("shutdown of the library's server", request(statePath, Shutdown), 0);
+	}
+
+	/**
+	 * A check with `--check-root` (a dependency package checked whole alongside the entry) keeps those roots across editor
+	 * `Analyze` and `Query` requests so the session neither shrinks and re-expands between LSP and `haxeon check` nor drops
+	 * no-return facts of unreachable dependency modules, and a body-only edit uses the fast check path without retyping them.
+	 */
+	static function checkedPackageRoots(base:String):Void {
+		var root = Path.join([base, "with-check-root"]),
+			depSrc = Path.join([root, "dep", "src"]),
+			appSrc = Path.join([root, "app", "src"]);
+		write(root, "dep/src/dep/Used.hx", [
+			'package dep;',
+			'',
+			'class Used {',
+			'	/** Greeting helper. */',
+			'	public static function greet(n:Int):String',
+			'		return "hi " + n;',
+			'}',
+			''
+		]);
+		write(root, "dep/src/dep/Extra.hx", [
+			'package dep;',
+			'',
+			'class Extra {',
+			'	@:noReturn static function fail(msg:String):Void',
+			'		throw new Exception(msg);',
+			'',
+			'	public static function pick(flag:Bool):Int {',
+			'		return switch flag {',
+			'			case true: 1;',
+			'			case false: fail("nope");',
+			'		};',
+			'	}',
+			'}',
+			''
+		]);
+		var mainLines = [
+			'package app;',
+			'',
+			'import dep.Used;',
+			'',
+			'class Main {',
+			'	public static function render(v:Int):String',
+			'		return Used.greet(v);',
+			'',
+			'	static function main():Void',
+			'		trace(render(1));',
+			'}',
+			''
+		];
+		write(root, "app/src/app/Main.hx", mainLines);
+		var usedFile = Path.join([depSrc, "dep", "Used.hx"]),
+			extraFile = Path.join([depSrc, "dep", "Extra.hx"]),
+			mainFile = Path.join([appSrc, "app", "Main.hx"]),
+			check = [
+				"--target=hl",
+				"--entry=app.Main",
+				"--no-output",
+				"--verbosity=detailed",
+				"--root=" + depSrc,
+				"--root=" + appSrc,
+				"--dependency-root=" + depSrc,
+				"--check-root=" + depSrc,
+				"--stdlib=" + FileSystem.absolutePath("stdlib"),
+				usedFile,
+				extraFile,
+				mainFile
+			],
+			statePath = Path.join([root, "server.json"]);
+		start(statePath);
+		expectStatus("cold check with --check-root", request(statePath, Compile(check)), 0);
+
+		var edited = mainLines.copy();
+		edited[9] = '		trace(render(2));';
+		var overlays = [overlay(mainFile, edited)];
+		expectClean("editor analyze with --check-root", analyze(statePath, check, [mainFile], overlays), [mainFile]);
+		var hovered = query(statePath, check, Hover, mainFile, offsetAfter(edited, "Used.gr"), overlays);
+		expectText("hover across --check-root package after body edit", hovered.hover, "greet");
+		var defined = query(statePath, check, Definition, mainFile, offsetAfter(edited, "Used.gr"),
+			overlays).definition;
+		expect(defined != null && defined.path == usedFile,
+			'definition should resolve to Used.hx, got ${Json.stringify(defined)}');
+
+		// Save the edited body and run a warm check: the session kept --check-root intact, so zero dependency functions retype.
+		write(root, "app/src/app/Main.hx", edited);
+		var warm = request(statePath, Compile(check));
+		expectStatus("warm check after editor analyze + query with --check-root", warm, 0);
+		var summary = warm.messages.join("\n");
+		expect(summary.indexOf("0 functions retyped") >= 0,
+			'warm check after matching editor overlay should retype 0 functions, got:\n$summary');
+
+		// A fresh body edit saved directly to disk retypes only the edited function, never Extra.pick.
+		var edited2 = mainLines.copy();
+		edited2[9] = '		trace(render(3));';
+		write(root, "app/src/app/Main.hx", edited2);
+		var warm2 = request(statePath, Compile(check));
+		expectStatus("second warm check with --check-root", warm2, 0);
+		var summary2 = warm2.messages.join("\n");
+		expect(summary2.indexOf("1 functions retyped") >= 0,
+			'body-only edit should retype only 1 function, got:\n$summary2');
+
+		expectStatus("shutdown of --check-root server", request(statePath, Shutdown), 0);
 	}
 
 	/** `count` missing-documentation errors (E1032) of `file` in `answer`, each naming the undocumented function. */

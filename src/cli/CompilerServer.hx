@@ -598,15 +598,22 @@ class CompilerServer {
 					roots.push(state.name);
 			}
 			var failure:Null<CompileError> = null;
-			try
-				active.analyze(request.entry, null, {
-					requireEntry: request.entry != ModuleReachability.NO_ENTRY,
-					roots: roots,
-					repairsSyntax: true,
-					indexSemantics: false
-				})
-			catch (error:CompileError)
-				failure = error;
+			if (roots.length > 0) {
+				for (name in CompilerDriver.checkRoots(request, active))
+					if (roots.indexOf(name) < 0)
+						roots.push(name);
+				try
+					active.analyze(request.entry, null, {
+						requireEntry: request.entry != ModuleReachability.NO_ENTRY,
+						roots: roots,
+						repairsSyntax: true,
+						indexSemantics: false,
+						describesDeclarations: request.options.requireDocumentation,
+						fastCheck: !request.options.requireDocumentation
+					})
+				catch (error:CompileError)
+					failure = error;
+			}
 			for (file in analysis.files) {
 				var state = byPath.get(Paths.key(file));
 				if (state == null)
@@ -656,7 +663,10 @@ class CompilerServer {
 			// A failed typing leaves the modules as they were, typed from other text: the answer reads what it typed instead, and a
 			// code action the fixes of its diagnostics.
 			var recovered:Array<compiler.types.TypedAst.TypedFunction> = [], failed:Array<Diagnostic> = [];
-			if (roots.length > 0)
+			if (roots.length > 0) {
+				for (name in CompilerDriver.checkRoots(request, active))
+					if (roots.indexOf(name) < 0)
+						roots.push(name);
 				try
 					active.analyze(request.entry, null, {
 						requireEntry: request.entry != ModuleReachability.NO_ENTRY,
@@ -664,13 +674,15 @@ class CompilerServer {
 						repairsSyntax: true,
 						indexSemantics: false,
 						indexedBodyModules: bodies,
-						readsBodies: true
+						readsBodies: true,
+						fastCheck: true
 					})
 				catch (failure:compiler.types.typing.TypingFailure) {
 					recovered = failure.typed.concat(failure.partial);
 					failed = failure.diagnostics;
 				} catch (failure:CompileError)
 					failed = failure.diagnostics;
+			}
 			active.state.editorModels.recover(recovered);
 			answer = editorQueries.answer(active, request.stdlib, query, failed);
 		});
