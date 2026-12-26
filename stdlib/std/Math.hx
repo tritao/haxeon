@@ -39,9 +39,6 @@ internal extern function mathSin(value:Float):Float;
 @:pure @:hlNative("haxeon_runtime", "__math_tan")
 internal extern function mathTan(value:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_sqrt")
-internal extern function mathSqrt(value:Float):Float;
-
 @:pure @:hlNative("haxeon_runtime", "__math_abs")
 internal extern function mathAbs(value:Float):Float;
 
@@ -133,7 +130,7 @@ class Math {
 
 	/** The square root of `value`: NaN below zero. */
 	@:pure public static inline function sqrt(value:Float):Float
-		return mathSqrt(value);
+		return __math_sqrt(value);
 
 	/** The angle, in radians from -π to π, from the positive x axis to the point (`x`, `y`). */
 	@:pure public static inline function atan2(y:Float, x:Float):Float
@@ -141,11 +138,11 @@ class Math {
 
 	/** The angle, in radians from 0 to π, whose cosine is `value`: NaN outside -1 to 1. */
 	@:pure public static inline function acos(value:Float):Float
-		return mathAtan2(mathSqrt(1.0 - value * value), value);
+		return mathAtan2(__math_sqrt(1.0 - value * value), value);
 
 	/** The angle, in radians from -π/2 to π/2, whose sine is `value`: NaN outside -1 to 1. */
 	@:pure public static inline function asin(value:Float):Float
-		return mathAtan2(value, mathSqrt(1.0 - value * value));
+		return mathAtan2(value, __math_sqrt(1.0 - value * value));
 
 	/** The angle, in radians from -π/2 to π/2, whose tangent is `value`. */
 	@:pure public static inline function atan(value:Float):Float

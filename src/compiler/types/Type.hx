@@ -47,7 +47,7 @@ enum CompilerType {
 	 * non-empty and does not uniquely match an in-scope named dimensional `abstract(Float)`. Erased completely to `Float64`
 	 * before IR lowering.
 	 */
-	TQuantity(dimensions:Array<DimensionFactor>);
+	TQuantity(dimensions:haxe.ds.ReadOnlyArray<DimensionFactor>);
 
 	TInstance(kind:NominalKind, declaration:DeclarationId, arguments:Array<CompilerType>);
 	TNull;

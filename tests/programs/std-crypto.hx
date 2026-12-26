@@ -20,25 +20,45 @@ function repeated(byte:Int, length:Int):Bytes {
 }
 
 function main():Int {
-	// 1. Official BLAKE3-256 test vectors.
+	// 1. Official BLAKE3-256 test vectors across scalar and multi-chunk SIMD (4/8/16-way) boundaries.
 	var blake3Cases:Array<{length:Int, hex:String}> = [
 		{length: 0, hex: "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"},
 		{length: 1, hex: "2d3adedff11b61f14c886e35afa036736dcd87a74d27b5c1510225d0f592e213"},
+		{length: 63, hex: "e9bc37a594daad83be9470df7f7b3798297c3d834ce80ba85d6e207627b7db7b"},
 		{length: 64, hex: "4eed7141ea4a5cd4b788606bd23f46e212af9cacebacdc7d1f4c6dc7f2511b98"},
+		{length: 65, hex: "de1e5fa0be70df6d2be8fffd0e99ceaa8eb6e8c93a63f2d8d1c30ecb6b263dee"},
+		{length: 1023, hex: "10108970eeda3eb932baac1428c7a2163b0e924c9a9e25b35bba72b28f70bd11"},
 		{length: 1024, hex: "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7"},
 		{length: 1025, hex: "d00278ae47eb27b34faecf67b4fe263f82d5412916c1ffd97c8cb7fb814b8444"},
 		{length: 2048, hex: "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a"},
-		{length: 2049, hex: "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030"}
+		{length: 2049, hex: "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030"},
+		{length: 3072, hex: "b98cb0ff3623be03326b373de6b9095218513e64f1ee2edd2525c7ad1e5cffd2"},
+		{length: 4096, hex: "015094013f57a5277b59d8475c0501042c0b642e531b0a1c8f58d2163229e969"},
+		{length: 5120, hex: "9cadc15fed8b5d854562b26a9536d9707cadeda9b143978f319ab34230535833"},
+		{length: 6144, hex: "3e2e5b74e048f3add6d21faab3f83aa44d3b2278afb83b80b3c35164ebeca205"},
+		{length: 7168, hex: "61da957ec2499a95d6b8023e2b0e604ec7f6b50e80a9678b89d2628e99ada77a"},
+		{length: 8192, hex: "aae792484c8efe4f19e2ca7d371d8c467ffb10748d8a5a1ae579948f718a2a63"},
+		{length: 16384, hex: "f875d6646de28985646f34ee13be9a576fd515f76b5b0a26bb324735041ddde4"},
+		{length: 31744, hex: "62b6960e1a44bcc1eb1a611a8d6235b6b4b78f32e7abc4fb4c6cdcce94895c47"},
+		{length: 32768, hex: "162183d1f9184474f5a5c9e6224e66720cdb6523f822e52d9b1efa30893f48f9"},
+		{length: 65536, hex: "68d647e619a930e7b1082f74f334b0c65a315725569bdc123f0ee11881717bfe"},
+		{length: 102400, hex: "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085"}
 	];
+	var dataMax = blake3Input(102400);
 	for (entry in blake3Cases) {
-		var input = blake3Input(entry.length);
+		var input = entry.length == dataMax.length ? dataMax : dataMax.sub(0, entry.length);
 		var digest = Blake3.digest(input);
 		if (digest.length != 32 || digest.toHex() != entry.hex)
 			return 1;
+		// Incremental one-update must match one-shot across every boundary.
+		var inc = new Hasher();
+		inc.update(input);
+		if (inc.finalize().toHex() != entry.hex)
+			return 36;
 	}
 
 	// 2. Streaming Blake3.Hasher: chunk sizes, updateSlice, non-destructive finalize, clone, reset.
-	var data2049 = blake3Input(2049);
+	var data2049 = dataMax.sub(0, 2049);
 	var expected2049 = "5f4d72f40d7a5f82b15ca2b2e44b1de3c2ef86c426c95c1af0b6879522563030";
 	var chunkSizes = [1, 7, 63, 64, 1000, 1024];
 	for (chunk in chunkSizes) {
@@ -57,6 +77,50 @@ function main():Int {
 		if (hasher.finalize().toHex() != expected2049)
 			return 3;
 	}
+
+	// Multi-chunk SIMD streaming with odd/misaligned chunk sizes, zero-length slices, and mid-stream clone/reset.
+	var expected102400 = "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085";
+	var largeChunkSizes = [137, 1023, 4097, 8193, 16385, 32768];
+	for (chunk in largeChunkSizes) {
+		var hasher = new Hasher();
+		hasher.update(Bytes.alloc(0));
+		var pos = 0;
+		while (pos < dataMax.length) {
+			var take = dataMax.length - pos;
+			if (take > chunk)
+				take = chunk;
+			hasher.updateSlice(dataMax, pos, 0);
+			hasher.updateSlice(dataMax, pos, take);
+			pos += take;
+		}
+		if (hasher.finalize().toHex() != expected102400)
+			return 37;
+		if (hasher.finalize().toHex() != expected102400)
+			return 38;
+	}
+
+	// Mid-stream clone across multi-chunk unaligned SIMD subtree boundary (17000 bytes).
+	var wideStream = new Hasher();
+	wideStream.updateSlice(dataMax, 0, 17000);
+	var wideMidHex = wideStream.finalize().toHex();
+	if (wideMidHex != Blake3.digest(dataMax.sub(0, 17000)).toHex())
+		return 39;
+	var wideFork = wideStream.clone();
+	wideStream.updateSlice(dataMax, 17000, dataMax.length - 17000);
+	wideFork.update(Bytes.ofString("simd-fork-tail"));
+	if (wideStream.finalize().toHex() != expected102400)
+		return 40;
+	var expectedWideFork = Bytes.alloc(17000 + 14);
+	expectedWideFork.blit(0, dataMax, 0, 17000);
+	expectedWideFork.blit(17000, Bytes.ofString("simd-fork-tail"), 0, 14);
+	if (wideFork.finalize().toHex() != Blake3.digest(expectedWideFork).toHex())
+		return 41;
+	wideStream.reset();
+	if (wideStream.finalize().toHex() != "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262")
+		return 43;
+	wideStream.updateSlice(dataMax, 0, 16384);
+	if (wideStream.finalize().toHex() != "f875d6646de28985646f34ee13be9a576fd515f76b5b0a26bb324735041ddde4")
+		return 44;
 
 	// Non-destructive finalize mid-stream + clone divergence + reset.
 	var stream = new Hasher();

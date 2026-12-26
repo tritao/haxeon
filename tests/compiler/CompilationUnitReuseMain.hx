@@ -1422,7 +1422,7 @@ class CompilationUnitReuseMain {
 
 	/**
 	 * A unit holds its modules as typed, with what null safety found in them, so the null-safety rules that may reach its modules
-	 * are in its key: a dependency built under "warn" is not reused once its package is strict again, as a unit compile, a seed
+	 * are in its key: a dependency built under "off" is not reused once its package is strict again, as a unit compile, a seed
 	 * or a `--unit-input`, and is reused while the rules stay. A rule on another package keeps it from no unit.
 	 */
 	static function testNullSafetyRulesKeyUnits(workDir:String):Void {
@@ -1436,7 +1436,7 @@ class CompilationUnitReuseMain {
 		var valuePath = Path.join([libDir, "Value.hx"]), mainPath = Path.join([appDir, "Main.hx"]);
 		File.saveContent(valuePath, "package nullkit;\n\nclass Value {\n"
 			+ "\tpublic static function size():Int {\n"
-			+ "\t\tvar text:Null<String> = maybe();\n"
+			+ "\t\tvar text:String = maybe();\n"
 			+ "\t\treturn text.length;\n"
 			+ "\t}\n"
 			+ "\tstatic function maybe():Null<String>\n"
@@ -1473,21 +1473,21 @@ class CompilationUnitReuseMain {
 			} catch (error:compiler.core.Diagnostic.CompileError) {
 				StringTools.startsWith(error.diagnostic.message, "Null safety:");
 			};
-		var warn = ["--null-safety=warn:nullkit", "--null-safety=off:elsewhere"];
-		unitCompile(warn);
-		appCompile(warn, true);
-		assert(reusesUnit(appCompile(warn, true)), "the app reuses the unit built under the rules it has");
-		assert(reusesUnit(appCompile(warn, false)), "a fresh session seeds from the unit under the same rules");
-		assert(reusesUnit(appCompile(["--null-safety=warn:nullkit"], true)),
+		var off = ["--null-safety=off:nullkit", "--null-safety=strict-threaded:elsewhere"];
+		unitCompile(off);
+		appCompile(off, true);
+		assert(reusesUnit(appCompile(off, true)), "the app reuses the unit built under the rules it has");
+		assert(reusesUnit(appCompile(off, false)), "a fresh session seeds from the unit under the same rules");
+		assert(reusesUnit(appCompile(["--null-safety=off:nullkit"], true)),
 			"a rule that reaches none of the unit's modules does not keep it from being reused");
 		assert(nullSafetyError(() -> unitCompile([])),
-			"a unit compile under strict rules checks the unit again, not reusing the one built under warn");
+			"a unit compile under strict rules checks the unit again, not reusing the one built under off");
 		assert(nullSafetyError(() -> appCompile([], false)),
-			"a build under strict rules does not seed from the unit built under warn");
+			"a build under strict rules does not seed from the unit built under off");
 		assert(nullSafetyError(() -> appCompile([], true)),
-			"a build under strict rules does not load the unit built under warn from its stamp");
-		unitCompile(warn);
-		assert(reusesUnit(appCompile(warn, true)), "the unit built under warn again is reused under warn");
+			"a build under strict rules does not load the unit built under off from its stamp");
+		unitCompile(off);
+		assert(reusesUnit(appCompile(off, true)), "the unit built under off again is reused under off");
 	}
 
 	/**

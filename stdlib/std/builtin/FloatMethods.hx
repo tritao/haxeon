@@ -30,9 +30,6 @@ internal extern function tanNative(value:Float):Float;
 @:pure @:hlNative("haxeon_runtime", "__math_atan2")
 internal extern function atan2Native(y:Float, x:Float):Float;
 
-@:pure @:hlNative("haxeon_runtime", "__math_sqrt")
-internal extern function sqrtNative(value:Float):Float;
-
 @:pure @:hlNative("haxeon_runtime", "__math_abs")
 internal extern function absNative(value:Float):Float;
 
@@ -180,7 +177,7 @@ class FloatMethods {
 
 	/** `value.sqrt()`: the square root; NaN below zero. */
 	@:pure public static inline function sqrt(value:Float):Float
-		return sqrtNative(value);
+		return __math_sqrt(value);
 
 	/** `value.pow(exponent)`: `value` raised to `exponent`. */
 	@:pure public static inline function pow(value:Float, exponent:Float):Float
