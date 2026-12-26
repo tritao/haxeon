@@ -26,6 +26,7 @@ import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstAbstract;
+import compiler.syntax.Ast.AstUnit;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstImport;
 import compiler.syntax.Ast.AstUsing;
@@ -719,6 +720,8 @@ class Parser {
 		consume(TokenKind.LeftBrace);
 		var methods:Array<AstFunction> = [],
 			fields:Array<AstField> = [],
+			units:Null<Array<AstUnit>> = null,
+			seenUnits:Null<Map<String, Bool>> = null,
 			values:Null<Array<compiler.syntax.Ast.AstEnumAbstractValue>> = isEnum ? [] : null;
 		// Haxe assigns omitted values: Int counts up from the previous literal (starting at 0); String uses the value's name.
 		var nextImplicitInt:Null<Int> = 0;
@@ -783,6 +786,39 @@ class Parser {
 				values.push(value);
 				continue;
 			}
+			if (!rawEnum && check(TokenKind.Identifier) && textOf(current()) == "unit") {
+				if (values != null)
+					failAt(memberStart, 'Unit declarations are only allowed inside plain abstract(Float) declarations');
+				if (isStatic || isInline || isFinal || isExternMember || isDynamic || isAsync || privateSetSpan != null
+					|| isInternalMember || isPublic == false)
+					failAt(memberStart, 'Invalid modifier on unit declaration');
+				advance();
+				var suffixToken = check(TokenKind.In) ? advance() : consume(TokenKind.Identifier),
+					suffixName = textOf(suffixToken),
+					suffixSpan = spanOf(suffixToken),
+					firstCode = StringTools.fastCodeAt(suffixName, 0);
+				if (!((firstCode >= "A".code && firstCode <= "Z".code)
+					|| (firstCode >= "a".code && firstCode <= "z".code)))
+					failAt(suffixSpan, 'Unit suffix "$suffixName" must start with an ASCII letter');
+				if (seenUnits == null)
+					seenUnits = [];
+				if (seenUnits.exists(suffixName))
+					failAt(suffixSpan, 'Duplicate unit "$suffixName" on abstract "$name"');
+				seenUnits.set(suffixName, true);
+				consume(TokenKind.Assign);
+				var factor = parseExpression(),
+					semi = consume(TokenKind.Semicolon);
+				if (units == null)
+					units = [];
+				units.push({
+					name: suffixName,
+					nameSpan: suffixSpan,
+					metadata: methodMetadata,
+					factor: factor,
+					span: spanTo(memberStart, semi)
+				});
+				continue;
+			}
 			if (!check(TokenKind.Function)) {
 				// A property: what it may be is checked with its type (`AbstractProperties`), as Haxe does.
 				var field = parseField(methodMetadata, memberVisibility, isStatic, isInline, isFinal, memberStart, null,
@@ -828,6 +864,7 @@ class Parser {
 			methods: methods,
 			values: values,
 			isRawEnum: rawEnum ? true : null,
+			units: units,
 			span: start.merge(end)
 		};
 	}
@@ -1035,6 +1072,9 @@ class Parser {
 			}
 			if (privateSetSpan != null)
 				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
+			if (isUnitDeclarationStart())
+				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'Unit declarations are only allowed inside abstract(Float) declarations', spanOf(current())));
 			if (isStatic || isInline || isPublic != null || isInternalMember) fail(current(),
 				"Enum constructor cannot have method modifiers");
 			var caseToken = consumeName(),
@@ -1851,6 +1891,10 @@ class Parser {
 						isOverride, isDynamic, isAbstractMember, isAsync,
 						(methodName == "new" && !isStatic) ? fields : null));
 				} else {
+					if (!isFinal && !check(TokenKind.Var) && isUnitDeclarationStart())
+						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+							'Unit declarations are only allowed inside abstract(Float) declarations',
+							spanOf(current())));
 					var field = parseField(memberMetadata, memberVisibility, isStatic, isInline, isFinal, null,
 						modifierStart, methods, privateSetSpan);
 					rejectDynamicVariable(isDynamic, field.name, modifierStart);
@@ -2444,6 +2488,9 @@ class Parser {
 			}
 			if (privateSetSpan != null)
 				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
+			if (isUnitDeclarationStart())
+				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'Unit declarations are only allowed inside abstract(Float) declarations', spanOf(current())));
 			var methodStart = spanOf(consume(TokenKind.Function)),
 				methodNameToken = consume(TokenKind.Identifier),
 				methodName = textOf(methodNameToken),
@@ -3814,6 +3861,7 @@ class Parser {
 				textOf(ahead(1)) != "is" && !startsSafeCast(1);
 			case TokenKind.This | TokenKind.New | TokenKind.Try | TokenKind.Switch | TokenKind.If
 				| TokenKind.BoolTrue | TokenKind.BoolFalse | TokenKind.Integer | TokenKind.Float
+				| TokenKind.QuantityLiteral
 				| TokenKind.StringLiteral | TokenKind.RegexLiteral | TokenKind.At | TokenKind.Not
 				| TokenKind.BitNot | TokenKind.Minus | TokenKind.LeftBrace | TokenKind.Function:
 				true;
@@ -4040,6 +4088,11 @@ class Parser {
 		if (match(TokenKind.Float))
 			return parsePostfix(b.emitFloatLiteral(Std.parseFloat(normalizeNumericLiteral(textOf(previous()))),
 				spanOf(previous())));
+		if (match(TokenKind.QuantityLiteral)) {
+			var token = previous(),
+				parts = splitQuantityLiteral(textOf(token));
+			return parsePostfix(b.emitQuantityLiteral(parts.spelling, parts.suffix, spanOf(token)));
+		}
 		if (match(TokenKind.StringLiteral))
 			return parsePostfix(parseStringExpressionCol(previous()));
 		if (match(TokenKind.RegexLiteral)) {
@@ -6046,10 +6099,62 @@ class Parser {
 		return activeBuilder.emitKeyPathLiteral(root, fields, spanTo(start, previous()));
 	}
 
+	function isUnitDeclarationStart():Bool
+		return check(TokenKind.Identifier) && textOf(current()) == "unit"
+			&& (peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.In)
+			&& peekKind(2) == TokenKind.Assign;
+
+	static function splitQuantityLiteral(text:String):{spelling:String, suffix:String} {
+		var index = 0, length = text.length;
+		while (index < length) {
+			var code = StringTools.fastCodeAt(text, index);
+			if ((code >= "0".code && code <= "9".code) || code == "_".code)
+				index++;
+			else
+				break;
+		}
+		if (index + 1 < length && StringTools.fastCodeAt(text, index) == ".".code) {
+			var next = StringTools.fastCodeAt(text, index + 1);
+			if (next >= "0".code && next <= "9".code) {
+				index++;
+				while (index < length) {
+					var code = StringTools.fastCodeAt(text, index);
+					if ((code >= "0".code && code <= "9".code) || code == "_".code)
+						index++;
+					else
+						break;
+				}
+			}
+		}
+		if (index + 1 < length) {
+			var exp = StringTools.fastCodeAt(text, index);
+			if (exp == "e".code || exp == "E".code) {
+				var next = StringTools.fastCodeAt(text, index + 1);
+				if ((next >= "0".code && next <= "9".code) || next == "+".code || next == "-".code) {
+					index++;
+					if (next == "+".code || next == "-".code)
+						index++;
+					while (index < length) {
+						var code = StringTools.fastCodeAt(text, index);
+						if ((code >= "0".code && code <= "9".code) || code == "_".code)
+							index++;
+						else
+							break;
+					}
+				}
+			}
+		}
+		return {
+			spelling: text.substring(0, index),
+			suffix: text.substring(index, length)
+		};
+	}
+
 	public static function expressionSpan(expression:AstExpression):SourceSpan
 		return switch expression {
 			case AnnotatedExpression(_, _, span): span;
 			case IntegerLiteral(_, span), HexBitsLiteral(_, span), Int64Literal(_, span), FloatLiteral(_, span),
+				QuantityLiteral(_, _, span),
 				StringLiteral(_, span),
 				BoolLiteral(_, span),
 				NullLiteral(span), Unreachable(span),

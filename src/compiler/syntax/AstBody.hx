@@ -101,6 +101,9 @@ enum abstract AstExprKind(Int) from Int to Int {
 
 	/** `value as? Type`: the columns of a `KIsType`. */
 	var KSafeCast = 75;
+
+	/** `14mm`: `arg0` = interned numeric spelling string, `arg1` = interned unit suffix string. */
+	var KQuantityLiteral = 76;
 }
 
 /** Compact 1-byte discriminant for `AstStatement`. */
@@ -786,7 +789,8 @@ final class AstBody {
 		switch exprKindAt(id) {
 			case KAnnotatedExpression:
 				onExpr(exprArg1At(id));
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral
+				| KStringLiteral | KBoolLiteral
 				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KVariable | KTemporaryVariable
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression | KNativeLayoutQuery
 				| KKeyPathLiteral | KNewMap:
@@ -1194,6 +1198,8 @@ final class AstBody {
 				Int64Literal(haxe.Int64.make(exprArg0At(id), exprArg1At(id)), span);
 			case KFloatLiteral:
 				FloatLiteral(floats[exprArg0At(id)], span);
+			case KQuantityLiteral:
+				QuantityLiteral(strings[exprArg0At(id)], strings[exprArg1At(id)], span);
 			case KStringLiteral:
 				StringLiteral(strings[exprArg0At(id)], span);
 			case KBoolLiteral:
@@ -2237,6 +2243,9 @@ final class AstBodyBuilder {
 	public inline function emitFloatLiteral(value:Float, span:SourceSpan):AstExprId
 		return emitExprRow(KFloatLiteral, span, internFloat(value), 0, 0);
 
+	public inline function emitQuantityLiteral(spelling:String, suffix:String, span:SourceSpan):AstExprId
+		return emitExprRow(KQuantityLiteral, span, internString(spelling), internString(suffix), 0);
+
 	public inline function emitStringLiteral(value:String, span:SourceSpan):AstExprId
 		return emitExprRow(KStringLiteral, span, internString(value), 0, 0);
 
@@ -2504,6 +2513,8 @@ final class AstBodyBuilder {
 				emitExprRow(KInt64Literal, span, value.high, value.low, 0);
 			case FloatLiteral(value, span):
 				emitFloatLiteral(value, span);
+			case QuantityLiteral(spelling, suffix, span):
+				emitQuantityLiteral(spelling, suffix, span);
 			case StringLiteral(value, span):
 				emitStringLiteral(value, span);
 			case BoolLiteral(value, span):

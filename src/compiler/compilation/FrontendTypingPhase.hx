@@ -206,6 +206,7 @@ class FrontendTypingPhase {
 			}
 			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
+			semantic.unitScopes = semanticAssembly.unitScopes;
 			var typeUses:Map<String, compiler.types.typing.ProgramTypeUses> = [],
 				nextRegistrationSummary:Null<compiler.types.typing.TypedProgramAssembler.KeptRegistrationSummary> =
 					null;
@@ -444,6 +445,7 @@ class FrontendTypingPhase {
 				}
 				toleratedFrom = semantic;
 				semantic.staticExtensions = semanticAssembly.staticExtensions;
+				semantic.unitScopes = semanticAssembly.unitScopes;
 				typeUses = [];
 				nextRegistrationSummary = null;
 				build.reads = reads;

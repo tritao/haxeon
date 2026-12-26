@@ -641,7 +641,8 @@ class BreakAnalyzer {
 		return switch kind {
 			case TokenKind.Identifier, TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace,
 				TokenKind.This, TokenKind.New, TokenKind.Function,
-				TokenKind.StringLiteral, TokenKind.Integer, TokenKind.Float, TokenKind.BoolTrue, TokenKind.BoolFalse,
+				TokenKind.StringLiteral, TokenKind.Integer, TokenKind.Float, TokenKind.QuantityLiteral,
+				TokenKind.BoolTrue, TokenKind.BoolFalse,
 				TokenKind.TypeInt, TokenKind.TypeBool,
 				TokenKind.TypeFloat, TokenKind.TypeString, TokenKind.Dollar:
 				true;

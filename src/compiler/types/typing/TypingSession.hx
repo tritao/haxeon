@@ -228,6 +228,12 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	inline function get_staticExtensions():compiler.semantic.StaticExtensionTable
 		return env.staticExtensions;
 
+	/** Per-file in-scope unit-bearing `abstract(Float)` types (`UnitScopeTable`). */
+	public var unitScopes(get, never):compiler.semantic.UnitScopeTable;
+
+	inline function get_unitScopes():compiler.semantic.UnitScopeTable
+		return env.unitScopes;
+
 	public var externals(get, never):Map<String, {arguments:Array<CompilerType>, result:CompilerType}>;
 
 	inline function get_externals():Map<String, {arguments:Array<CompilerType>, result:CompilerType}>

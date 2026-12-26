@@ -8,6 +8,18 @@ abstract Angle(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "angle";
 
+	/** Canonical SI radian (`1 rad`). */
+	unit rad = 1.0;
+
+	/** Milliradian (`1e-3 rad`). */
+	unit mrad = 1e-3;
+
+	/** Degree (`pi / 180 rad`). */
+	unit deg = Math.PI / 180.0;
+
+	/** Full revolution (`2 * pi rad`). */
+	unit rev = 2.0 * Math.PI;
+
 	inline function new(radians:Float)
 		this = radians;
 

@@ -8,6 +8,21 @@ abstract Pressure(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "pressure";
 
+	/** Canonical SI pascal (`1 Pa`). */
+	unit Pa = 1.0;
+
+	/** Kilopascal (`1e3 Pa`). */
+	unit kPa = 1e3;
+
+	/** Megapascal (`1e6 Pa`). */
+	unit MPa = 1e6;
+
+	/** Gigapascal (`1e9 Pa`). */
+	unit GPa = 1e9;
+
+	/** Bar (`1e5 Pa`). */
+	unit bar = 1e5;
+
 	inline function new(pascals:Float)
 		this = pascals;
 

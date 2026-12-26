@@ -8,6 +8,24 @@ abstract Volume(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "volume";
 
+	/** Canonical SI cubic metre (`1 m3`). */
+	unit m3 = 1.0;
+
+	/** Cubic centimetre (`1e-6 m3`). */
+	unit cm3 = 1e-6;
+
+	/** Cubic millimetre (`1e-9 m3`). */
+	unit mm3 = 1e-9;
+
+	/** Litre (`1e-3 m3`). */
+	unit L = 1e-3;
+
+	/** Cubic inch (`0.0254^3 m3`). */
+	unit in3 = 0.0254 * 0.0254 * 0.0254;
+
+	/** Cubic foot (`0.3048^3 m3`). */
+	unit ft3 = 0.3048 * 0.3048 * 0.3048;
+
 	inline function new(cubicMetres:Float)
 		this = cubicMetres;
 

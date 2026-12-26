@@ -8,6 +8,18 @@ abstract Mass(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "mass";
 
+	/** Canonical SI kilogram (`1 kg`). */
+	unit kg = 1.0;
+
+	/** Gram (`1e-3 kg`). */
+	unit g = 1e-3;
+
+	/** Milligram (`1e-6 kg`). */
+	unit mg = 1e-6;
+
+	/** Metric tonne (`1e3 kg`). */
+	unit t = 1e3;
+
 	inline function new(kilograms:Float)
 		this = kilograms;
 

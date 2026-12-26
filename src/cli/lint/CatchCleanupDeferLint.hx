@@ -475,6 +475,8 @@ class CatchCleanupDeferLint {
 				v1 == v2;
 			case [FloatLiteral(v1, _), FloatLiteral(v2, _)]:
 				v1 == v2;
+			case [QuantityLiteral(s1, u1, _), QuantityLiteral(s2, u2, _)]:
+				s1 == s2 && u1 == u2;
 			case [StringLiteral(v1, _), StringLiteral(v2, _)]:
 				v1 == v2;
 			case [BoolLiteral(v1, _), BoolLiteral(v2, _)]:
@@ -647,6 +649,7 @@ class CatchCleanupDeferLint {
 						walkExpr(arg.defaultValue);
 				walkStatements(stmts);
 			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _)
+				| QuantityLiteral(_, _, _)
 				| StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_) | Unreachable(_) | EmptyExpression(_)
 				| ErrorExpression(_) | Variable(_, _, _) | TemporaryVariable(_, _) | DeclaredVariable(_, _, _)
 				| DefaultArgument(_) | BreakExpression(_) | ContinueExpression(_) | NativeLayoutQuery(_, _, _, _)

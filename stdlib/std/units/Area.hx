@@ -8,6 +8,21 @@ abstract Area(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "area";
 
+	/** Canonical SI square metre (`1 m2`). */
+	unit m2 = 1.0;
+
+	/** Square centimetre (`1e-4 m2`). */
+	unit cm2 = 1e-4;
+
+	/** Square millimetre (`1e-6 m2`). */
+	unit mm2 = 1e-6;
+
+	/** Square inch (`0.0254^2 m2`). */
+	unit in2 = 0.0254 * 0.0254;
+
+	/** Square foot (`0.3048^2 m2`). */
+	unit ft2 = 0.3048 * 0.3048;
+
 	inline function new(squareMetres:Float)
 		this = squareMetres;
 

@@ -8,6 +8,15 @@ abstract Speed(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "linear_velocity";
 
+	/** Canonical SI metre per second (`1 m/s`). */
+	unit m_s = 1.0;
+
+	/** Millimetre per second (`1e-3 m/s`). */
+	unit mm_s = 1e-3;
+
+	/** Kilometre per hour (`1 / 3.6 m/s`). */
+	unit km_h = 1.0 / 3.6;
+
 	inline function new(metresPerSecond:Float)
 		this = metresPerSecond;
 

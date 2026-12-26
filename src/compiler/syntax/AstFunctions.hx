@@ -104,6 +104,8 @@ class AstFunctions {
 				releaseFunctionExpressions(method);
 			if (abstractDecl.values != null && abstractDecl.values.length > 0)
 				abstractDecl.values.truncate(0);
+			if (abstractDecl.units != null && abstractDecl.units.length > 0)
+				abstractDecl.units.truncate(0);
 		}
 		for (aliasDecl in aliases)
 			releaseMetadataExpressions(aliasDecl.metadata);

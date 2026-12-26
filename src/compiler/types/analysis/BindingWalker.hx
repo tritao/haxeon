@@ -502,7 +502,8 @@ class BindingWalker implements AstChildVisitor {
 		switch body.exprKindAt(id) {
 			case KAnnotatedExpression:
 				columnarExpression(body, body.exprArg1At(id));
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral
+				| KStringLiteral | KBoolLiteral
 				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KBreakExpression
 				| KContinueExpression | KNativeLayoutQuery | KKeyPathLiteral | KNewMap | KDefaultArgument:
 			case KVariable:

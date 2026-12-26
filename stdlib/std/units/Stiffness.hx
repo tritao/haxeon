@@ -9,6 +9,15 @@ abstract Stiffness(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "stiffness";
 
+	/** Canonical SI newton per metre (`1 N/m`). */
+	unit N_m = 1.0;
+
+	/** Newton per millimetre (`1e3 N/m`). */
+	unit N_mm = 1e3;
+
+	/** Kilonewton per metre (`1e3 N/m`). */
+	unit kN_m = 1e3;
+
 	inline function new(newtonsPerMetre:Float)
 		this = newtonsPerMetre;
 

@@ -65,6 +65,7 @@ typedef AssemblySnapshot = {
 	final moduleOrder:Array<String>;
 	final demandRoots:String;
 	final staticExtensions:StaticExtensionTable;
+	final unitScopes:UnitScopeTable;
 	final moduleSlices:SymbolMap<AssemblyModuleSlice>;
 	final functions:Array<AstFunction>;
 	final programFunctions:Array<AstFunction>;
@@ -202,6 +203,7 @@ typedef SemanticAssemblyResult = {
 
 	/** Where each module's `using` and each type's `@:using` find static extensions. */
 	final staticExtensions:StaticExtensionTable;
+	final unitScopes:UnitScopeTable;
 
 	final aliasSetupMs:Float;
 	final canonicalizationMs:Float;
@@ -299,6 +301,7 @@ class SemanticAssembly {
 				inference: null
 			},
 			staticExtensions: StaticExtensionTable.empty(),
+			unitScopes: UnitScopeTable.empty(),
 			aliasSetupMs: result.aliasSetupMs,
 			canonicalizationMs: result.canonicalizationMs,
 			contributionReuseMs: result.contributionReuseMs,
@@ -338,6 +341,7 @@ class SemanticAssembly {
 		var previousNames = context.state.programNames.kept(0),
 			programNames = programNames(context, names),
 			staticExtensions = programNames.staticExtensions,
+			unitScopes = programNames.unitScopes,
 			session = context.state,
 			scope = context.session,
 			lastUnitCheck = scope == null ? null : scope.unitCheck;
@@ -2029,6 +2033,7 @@ class SemanticAssembly {
 					moduleOrder: session.lastBuild.moduleOrder,
 					demandRoots: roots,
 					staticExtensions: staticExtensions,
+					unitScopes: unitScopes,
 					moduleSlices: moduleSlices,
 					functions: functions,
 					programFunctions: programFunctions,
@@ -2092,6 +2097,7 @@ class SemanticAssembly {
 			derived: derived,
 			owners: owners,
 			staticExtensions: staticExtensions,
+			unitScopes: unitScopes,
 			generatedByModule: generatedByModule,
 			defaultCopies: defaultCopies,
 			defaultUnits: defaultUnits,

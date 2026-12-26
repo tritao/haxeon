@@ -402,6 +402,10 @@ class DependencyScanner {
 						scanAnnotation(body.typeAt(argument.type), dependencies, typeParameters);
 				}
 				scanColumnarBlock(body, body.exprArg1At(id), body.exprAuxAt(id), dependencies, typeParameters);
+			case KQuantityLiteral:
+				var references = dependencies.references;
+				if (references != null)
+					references.methods.set("$unit:" + body.strings[body.exprArg1At(id)], true);
 			default:
 		}
 	}
@@ -637,6 +641,10 @@ class DependencyScanner {
 				scanExpression(offset, dependencies, typeParameters);
 			case PostfixIncrement(target, _, _):
 				scanExpression(target, dependencies, typeParameters);
+			case QuantityLiteral(_, suffix, _):
+				var references = dependencies.references;
+				if (references != null)
+					references.methods.set("$unit:" + suffix, true);
 			case Member(object, member, _):
 				scanEnumValueTool(member, dependencies);
 				scanOwner(object, member, dependencies, typeParameters);

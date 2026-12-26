@@ -228,6 +228,7 @@ class DuplicateBranchLint {
 			case Conditional(c, t, f, _):
 				isPureExpr(c) && isPureExpr(t) && isPureExpr(f);
 			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _)
+				| QuantityLiteral(_, _, _)
 				| StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_) | Variable(_, _, _)
 				| TemporaryVariable(_, _) | DeclaredVariable(_, _, _):
 				true;
@@ -250,7 +251,8 @@ class DuplicateBranchLint {
 	static function exprSpan(expr:AstExpression):SourceSpan
 		return switch expr {
 			case AnnotatedExpression(_, _, s) | IntegerLiteral(_, s) | HexBitsLiteral(_, s) | Int64Literal(_, s)
-				| FloatLiteral(_, s) | StringLiteral(_, s) | BoolLiteral(_, s) | NullLiteral(s) | Unreachable(s)
+				| FloatLiteral(_, s) | QuantityLiteral(_, _, s) | StringLiteral(_, s) | BoolLiteral(_,
+				s) | NullLiteral(s) | Unreachable(s)
 				| EmptyExpression(s) | ErrorExpression(s) | Variable(_, s, _) | TemporaryVariable(_, s)
 				| DeclaredVariable(_, _, s) | Member(_, _, s) | Add(_, _, s) | Sub(_, _, s) | Mul(_, _, s)
 				| Div(_, _, s) | Mod(_, _, s) | BitAnd(_, _, s) | BitXor(_, _, s) | BitOr(_, _, s)
@@ -390,6 +392,7 @@ class DuplicateBranchLint {
 			case HexBitsLiteral(b, _): 'h($b)';
 			case Int64Literal(v, _): 'i64(${Std.string(v)})';
 			case FloatLiteral(v, _): 'f($v)';
+			case QuantityLiteral(sp, sf, _): 'q($sp$sf)';
 			case StringLiteral(v, _): 's($v)';
 			case BoolLiteral(v, _): 'b($v)';
 			case NullLiteral(_): "null";
@@ -613,6 +616,7 @@ class DuplicateBranchLint {
 						walkExpr(arg.defaultValue);
 				walkStatements(stmts);
 			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _)
+				| QuantityLiteral(_, _, _)
 				| StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_) | Unreachable(_) | EmptyExpression(_)
 				| ErrorExpression(_) | Variable(_, _, _) | TemporaryVariable(_, _) | DeclaredVariable(_, _, _)
 				| DefaultArgument(_) | BreakExpression(_) | ContinueExpression(_) | NativeLayoutQuery(_, _, _, _)

@@ -133,6 +133,7 @@ class TypeStatics {
 			methods: declaration.methods,
 			values: declaration.values,
 			isRawEnum: declaration.isRawEnum,
+			units: declaration.units,
 			span: declaration.span
 		};
 }

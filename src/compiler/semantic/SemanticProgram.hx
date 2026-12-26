@@ -72,6 +72,9 @@ class SemanticProgram {
 	 */
 	public var staticExtensions:StaticExtensionTable = StaticExtensionTable.empty();
 
+	/** Per-file in-scope unit-bearing `abstract(Float)` types (`UnitScopeTable`). */
+	public var unitScopes:UnitScopeTable = UnitScopeTable.empty();
+
 	/**
 	 * The canonical class each of `program.classes` was last refreshed from by `replaceBodies`, by position; null for one it has
 	 * not refreshed (and past its end). A class whose canonical form has the same parts has nothing to refresh.

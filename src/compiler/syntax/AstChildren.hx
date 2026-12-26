@@ -15,6 +15,7 @@ class AstChildren {
 			case AnnotatedExpression(_, inner, _):
 				visitor.visitChild(inner);
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				QuantityLiteral(_, _, _),
 				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
@@ -125,6 +126,7 @@ class AstChildren {
 		return switch expression {
 			case AnnotatedExpression(_, inner, _): [inner];
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				QuantityLiteral(_, _, _),
 				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),

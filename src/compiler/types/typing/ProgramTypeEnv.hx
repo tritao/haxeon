@@ -12,6 +12,7 @@ import compiler.semantic.DeclarationTable;
 import compiler.semantic.SemanticProgram;
 import compiler.semantic.SemanticProgram.SemanticMethodInfo;
 import compiler.semantic.StaticExtensionTable;
+import compiler.semantic.UnitScopeTable;
 import compiler.syntax.Ast.AstAbstract;
 import compiler.syntax.Ast.AstClass;
 import compiler.syntax.Ast.AstEnum;
@@ -103,6 +104,9 @@ class ProgramTypeEnv {
 
 	/** The program's static extensions (`StaticExtensions`), from the program bound last. */
 	public var staticExtensions(default, null):StaticExtensionTable = StaticExtensionTable.empty();
+
+	/** Per-file in-scope unit-bearing `abstract(Float)` types (`UnitScopeTable`). */
+	public var unitScopes(default, null):UnitScopeTable = UnitScopeTable.empty();
 
 	/** Canonical nominal declaration tables bound by `bindSemantic` / `bindNominalDeclarations`. */
 	public var classDecls(default, null):DeclarationTable<AstClass>;
@@ -205,6 +209,7 @@ class ProgramTypeEnv {
 		methodsByOwnerId = semantic.methodsByOwnerId;
 		signatures.reads = declarations.reads;
 		staticExtensions = semantic.staticExtensions;
+		unitScopes = semantic.unitScopes;
 		enumDecls = declarations.enums;
 		enumsByFile = null;
 		enumAbstractsByFile = null;

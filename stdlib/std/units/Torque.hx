@@ -8,6 +8,15 @@ abstract Torque(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "torque";
 
+	/** Canonical SI newton-metre (`1 Nm`). */
+	unit Nm = 1.0;
+
+	/** Millinewton-metre (`1e-3 Nm`). */
+	unit mNm = 1e-3;
+
+	/** Newton-millimetre (`1e-3 Nm`). */
+	unit Nmm = 1e-3;
+
 	inline function new(newtonMetres:Float)
 		this = newtonMetres;
 

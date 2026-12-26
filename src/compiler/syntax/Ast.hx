@@ -397,6 +397,15 @@ typedef AstEnumAbstractValue = {
 	final span:SourceSpan;
 }
 
+/** One unit suffix declared inside a plain `abstract(Float)` body: `unit mm = 1e-3;`. */
+typedef AstUnit = {
+	final name:String;
+	final nameSpan:SourceSpan;
+	final metadata:Array<AstMetadata>;
+	final factor:AstExpression;
+	final span:SourceSpan;
+}
+
 /**
  * Parsed abstract. An enum abstract (`enum abstract`) is an abstract that also declares values; like any abstract it may have
  * methods, properties and statics.
@@ -437,6 +446,9 @@ typedef AstAbstract = {
 	 * `rawValue` and `fromRaw()` and no implicit conversions.
 	 */
 	final ?isRawEnum:Bool;
+
+	/** Unit suffix declarations (`unit mm = 1e-3;`) on a plain `abstract(Float)`. */
+	final ?units:Array<AstUnit>;
 
 	final span:SourceSpan;
 }
@@ -499,6 +511,9 @@ enum AstExpression {
 	/** An integer literal beyond the 32-bit range: an `Int64` (ADR 0019). */
 	Int64Literal(value:haxe.Int64, span:SourceSpan);
 	FloatLiteral(value:Float, span:SourceSpan);
+
+	/** A decimal numeric literal with an attached unit suffix (`14mm`, `30deg`, `1.27Nm`, `5eV`). */
+	QuantityLiteral(spelling:String, suffix:String, span:SourceSpan);
 	StringLiteral(value:String, span:SourceSpan);
 	BoolLiteral(value:Bool, span:SourceSpan);
 	NullLiteral(span:SourceSpan);

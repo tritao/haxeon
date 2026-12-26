@@ -8,6 +8,15 @@ abstract Force(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "force";
 
+	/** Canonical SI newton (`1 N`). */
+	unit N = 1.0;
+
+	/** Millinewton (`1e-3 N`). */
+	unit mN = 1e-3;
+
+	/** Kilonewton (`1e3 N`). */
+	unit kN = 1e3;
+
 	inline function new(newtons:Float)
 		this = newtons;
 

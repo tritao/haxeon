@@ -8,6 +8,15 @@ abstract Voltage(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "voltage";
 
+	/** Canonical SI volt (`1 V`). */
+	unit V = 1.0;
+
+	/** Millivolt (`1e-3 V`). */
+	unit mV = 1e-3;
+
+	/** Kilovolt (`1e3 V`). */
+	unit kV = 1e3;
+
 	inline function new(volts:Float)
 		this = volts;
 

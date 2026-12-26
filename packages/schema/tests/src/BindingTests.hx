@@ -1,10 +1,16 @@
 import std.document.Block;
 import std.expression.Context;
+import std.expression.Units;
 import std.schema.BlockHeader;
 import std.schema.Hxon;
 import std.schema.Quantity;
 import std.schema.Schema;
 import std.test.Expect;
+import std.units.Angle;
+import std.units.Area;
+import std.units.Length;
+import std.units.Power;
+import std.units.Torque;
 
 struct BoundRoom {
 	public final header:BlockHeader;
@@ -420,4 +426,131 @@ struct RawFloatQuantityPanel {
 	final rawSchema = Schema.parse('schema "Panel" { block "Panel" { field "span" { type = "quantity:length" } } }')
 		.unwrap();
 	Expect.that(Hxon.bind<RawFloatQuantityPanel>('Panel { span = 1m }', rawSchema, si, _ -> "panel").isErr());
+}
+
+@:annotation struct Range<T> {
+	public final min:T;
+	public final max:T;
+}
+
+struct ServoMotorRecord {
+	@:Range(min: 6mm, max: 60mm)
+	public final bore:Length = 14mm;
+	@:Range(min: 50W, max: 2kW)
+	public final power:Power = 400W;
+	@:Range(min: -180deg, max: 180deg)
+	public final travel:Angle = 90deg;
+	public final torque:Torque;
+	public final footprint:Area;
+	public final clearance:Null<Length>;
+	public final steps:Array<Length>;
+}
+
+struct ServoMotorBound {
+	public final header:BlockHeader;
+	public final bore:Length;
+	public final travel:Angle;
+	public final clearance:Null<Length>;
+	public final steps:Array<Length>;
+}
+
+@:test function deriveBindAndEncodePhysicalQuantities():Void {
+	// 1. Schema.derive<T>() emits "quantity:<dimension>" preserving Null<...>, List<...>, defaults, and @:Range.
+	final derived = Schema.derive<ServoMotorRecord>().unwrap();
+	final boreRule = derived.fieldRule("ServoMotorRecord", "bore");
+	final powerRule = derived.fieldRule("ServoMotorRecord", "power");
+	final travelRule = derived.fieldRule("ServoMotorRecord", "travel");
+	final torqueRule = derived.fieldRule("ServoMotorRecord", "torque");
+	final areaRule = derived.fieldRule("ServoMotorRecord", "footprint");
+	final clrRule = derived.fieldRule("ServoMotorRecord", "clearance");
+	final stepsRule = derived.fieldRule("ServoMotorRecord", "steps");
+	Expect.that(boreRule != null && boreRule.type == "quantity:length" && !boreRule.required
+		&& boreRule.fallback != null && boreRule.range != null);
+	Expect.that(powerRule != null && powerRule.type == "quantity:power" && !powerRule.required);
+	Expect.that(travelRule != null && travelRule.type == "quantity:angle" && !travelRule.required);
+	Expect.that(torqueRule != null && torqueRule.type == "quantity:torque" && torqueRule.required);
+	Expect.that(areaRule != null && areaRule.type == "quantity:area" && areaRule.required);
+	Expect.that(clrRule != null && clrRule.type == "Null<quantity:length>");
+	Expect.that(stepsRule != null && stepsRule.type == "List<quantity:length>");
+
+	// 2. Hxon.bind<T>() converts both Units.si() and Units.metricMm() to exact canonical SI Length.m(0.014)!
+	final boundSchema =
+		Schema.parse('schema "Servo" {
+  block "Servo" {
+    field "bore" { type = "quantity:length" }
+    field "travel" { type = "quantity:angle" }
+    field "clearance" { type = "quantity:length" required = false }
+    field "steps" { type = "List<quantity:length>" }
+  }
+}')
+		.unwrap();
+	final hxonSrc = 'Servo { bore = 14mm travel = -30deg clearance = 500um steps = [10mm, 0.2m] }';
+	final boundSi = Hxon.bind<ServoMotorBound>(hxonSrc, boundSchema, Units.si(), _ -> "servo").unwrap();
+	final boundMm = Hxon.bind<ServoMotorBound>(hxonSrc, boundSchema, Units.metricMm(), _ -> "servo").unwrap();
+	for (b in [boundSi, boundMm]) {
+		Expect.that(b.value.bore.approxEqual(Length.m(0.014), Length.um(1e-6)));
+		Expect.that(b.value.travel.approxEqual(Angle.deg(-30.0), Angle.rad(1e-9)));
+		Expect.that(b.value.clearance != null && b.value.clearance.approxEqual(Length.mm(0.5), Length.um(1e-6)));
+		Expect.equal(b.value.steps.length, 2);
+		Expect.that(b.value.steps[0].approxEqual(Length.mm(10.0), Length.um(1e-6)));
+		Expect.that(b.value.steps[1].approxEqual(Length.m(0.2), Length.um(1e-6)));
+	}
+
+	// 3. Dimension mismatch rejected by both schema validation and bind adapter.
+	final wrongDimSchema =
+		Schema.parse('schema "Servo" {
+  block "Servo" {
+    field "bore" { type = "quantity:angle" }
+    field "travel" { type = "quantity:angle" }
+    field "clearance" { type = "quantity:length" required = false }
+    field "steps" { type = "List<quantity:length>" }
+  }
+}')
+		.unwrap();
+	Expect.that(Hxon.bind<ServoMotorBound>('Servo { bore = 30deg travel = 10deg steps = [] }', boundSchema, Units.si(),
+		_ -> "servo").isErr());
+	Expect.that(Hxon.bind<ServoMotorBound>('Servo { bore = 30deg travel = 10deg steps = [] }', wrongDimSchema,
+		Units.si(), _ -> "servo").isErr());
+	// Context missing canonical unit "m" fails explicitly instead of guessing a scale factor.
+	final mmOnly = new Context();
+	mmOnly.units.set("mm", {factor: 1.0, dimension: Units.LENGTH});
+	mmOnly.units.set("deg", {factor: Math.PI / 180.0, dimension: Units.ANGLE});
+	mmOnly.units.set("rad", {factor: 1.0, dimension: Units.ANGLE});
+	Expect.that(Hxon.bind<ServoMotorBound>('Servo { bore = 14mm travel = 10deg steps = [] }', boundSchema, mmOnly,
+		_ -> "servo").isErr());
+
+	// 4. Hxon.encode<T>() / Hxon.decode<T>() round-trip under Units.si() and Units.metricMm() + @:Range validation.
+	final motor = new ServoMotorRecord(14mm, 400W, -30deg, 1.27Nm, 280mm2, 2mm, [5mm, 10mm]);
+	final encodedMm = Hxon.encode(motor, null, Units.metricMm()).unwrap();
+	Expect.that(encodedMm.contains("bore = 14mm"), encodedMm);
+	Expect.that(encodedMm.contains("footprint = 280mm2"), encodedMm);
+	Expect.that(encodedMm.contains("power = 400W"), encodedMm);
+	Expect.that(encodedMm.contains("torque = 1.27Nm"), encodedMm);
+	final decodedFromMm = Hxon.decode<ServoMotorRecord>(encodedMm, null, Units.metricMm()).unwrap();
+	Expect.that(decodedFromMm.bore.approxEqual(14mm, 1e-6mm));
+	Expect.that(decodedFromMm.power.approxEqual(400W, 1e-6W));
+	Expect.that(decodedFromMm.travel.approxEqual(-30deg, 1e-9rad));
+	Expect.that(decodedFromMm.torque.approxEqual(1.27Nm, 1e-9Nm));
+	Expect.that(decodedFromMm.footprint.approxEqual(280mm2, 1e-6mm2));
+	Expect.that(decodedFromMm.clearance != null && decodedFromMm.clearance.approxEqual(2mm, 1e-6mm));
+	Expect.equal(decodedFromMm.steps.length, 2);
+	Expect.that(decodedFromMm.steps[1].approxEqual(10mm, 1e-6mm));
+
+	final encodedSi = Hxon.encode(motor, null, Units.si()).unwrap();
+	Expect.that(encodedSi.contains("bore = 0.014m"), encodedSi);
+	final decodedFromSi = Hxon.decode<ServoMotorRecord>(encodedSi, null, Units.si()).unwrap();
+	Expect.that(decodedFromSi.bore.approxEqual(14mm, 1e-6mm));
+
+	// Defaults & @:Range bounds enforced under both Units.si() and Units.metricMm().
+	final withDefaults =
+		Hxon.decode<ServoMotorRecord>('ServoMotorRecord { torque = 1.27Nm footprint = 280mm2 clearance = null steps = [] }',
+		null, Units.metricMm()).unwrap();
+	Expect.that(withDefaults.bore.approxEqual(14mm, 1e-6mm));
+	Expect.that(withDefaults.power.approxEqual(400W, 1e-6W));
+	Expect.that(withDefaults.travel.approxEqual(90deg, 1e-9rad));
+	// Out-of-range bore (2mm < 6mm) and out-of-range bore (100mm > 60mm) rejected!
+	Expect.that(Hxon.decode<ServoMotorRecord>('ServoMotorRecord { bore = 2mm torque = 1.27Nm footprint = 280mm2 clearance = null steps = [] }',
+		null, Units.metricMm()).isErr());
+	Expect.that(Hxon.decode<ServoMotorRecord>('ServoMotorRecord { bore = 100mm torque = 1.27Nm footprint = 280mm2 clearance = null steps = [] }',
+		null, Units.si()).isErr());
 }

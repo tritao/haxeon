@@ -74,7 +74,8 @@ class NoUntypedLint {
 	static function isUntypedBodyStart(kind:Null<TokenKind>, text:String):Bool
 		return switch kind {
 			case TokenKind.Identifier | TokenKind.LeftParen | TokenKind.LeftBrace | TokenKind.LeftBracket
-				| TokenKind.Integer | TokenKind.Float | TokenKind.StringLiteral | TokenKind.BoolTrue
+				| TokenKind.Integer | TokenKind.Float | TokenKind.QuantityLiteral | TokenKind.StringLiteral
+				| TokenKind.BoolTrue
 				| TokenKind.BoolFalse | TokenKind.This | TokenKind.New | TokenKind.If | TokenKind.Switch
 				| TokenKind.Try | TokenKind.Throw | TokenKind.Not | TokenKind.Minus | TokenKind.BitNot
 				| TokenKind.Increment | TokenKind.Decrement:
@@ -336,6 +337,7 @@ class NoUntypedLint {
 						walkExpr(arg.defaultValue);
 				walkStatements(stmts);
 			case IntegerLiteral(_, _) | HexBitsLiteral(_, _) | Int64Literal(_, _) | FloatLiteral(_, _)
+				| QuantityLiteral(_, _, _)
 				| StringLiteral(_, _) | BoolLiteral(_, _) | NullLiteral(_) | Unreachable(_) | EmptyExpression(_)
 				| ErrorExpression(_) | Variable(_, _, _) | TemporaryVariable(_, _) | DeclaredVariable(_, _, _)
 				| DefaultArgument(_) | BreakExpression(_) | ContinueExpression(_) | NativeLayoutQuery(_, _, _, _)

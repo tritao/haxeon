@@ -11,6 +11,21 @@ abstract Time(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "time";
 
+	/** Canonical SI second (`1 s`). */
+	unit s = 1.0;
+
+	/** Millisecond (`1e-3 s`). */
+	unit ms = 1e-3;
+
+	/** Microsecond (`1e-6 s`). */
+	unit us = 1e-6;
+
+	/** Nanosecond (`1e-9 s`). */
+	unit ns = 1e-9;
+
+	/** Minute (`60 s`). */
+	unit min = 60.0;
+
 	inline function new(seconds:Float)
 		this = seconds;
 

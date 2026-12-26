@@ -141,6 +141,10 @@ class ExpressionTyper {
 				emitIntLiteralId(body.exprArg0At(id), expectedType, span);
 			case KFloatLiteral:
 				emitFloatLiteralId(body.floats[body.exprArg0At(id)], expectedType, span);
+			case KQuantityLiteral:
+				var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper,
+					body.strings[body.exprArg0At(id)], body.strings[body.exprArg1At(id)], expectedType, span);
+				b.emitAbiCastId(b.emitFloatLiteral(resolved.value, TFloat, span), resolved.type, span);
 			case KStringLiteral:
 				b.emitStringLiteral(body.strings[body.exprArg0At(id)], TString, span);
 			case KBoolLiteral:
@@ -216,7 +220,12 @@ class ExpressionTyper {
 					case TNullable(element = TNativeScalar(_)): element;
 					default: expectedType;
 				};
-				if (negateExpected != null && isSizedInteger(negateExpected)
+				if (body.exprKindAt(innerId) == KQuantityLiteral) {
+					var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper,
+						body.strings[body.exprArg0At(innerId)], body.strings[body.exprArg1At(innerId)],
+						expectedType, span);
+					b.emitAbiCastId(b.emitFloatLiteral(-resolved.value, TFloat, span), resolved.type, span);
+				} else if (negateExpected != null && isSizedInteger(negateExpected)
 					&& (body.exprKindAt(innerId) == KIntegerLiteral || body.exprKindAt(innerId) == KHexBitsLiteral)) {
 					var number = body.exprArg0At(innerId);
 					requireFits(-number, negateExpected, span);
@@ -1524,17 +1533,28 @@ class ExpressionTyper {
 			var schema = structSchemas.get(name);
 			if (schema == null)
 				continue;
+			if (schema.typeParameters.length > 1)
+				fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Annotation struct "$name" supports at most one type parameter', schema.span);
+			var paramSubs:Null<Map<String, CompilerType>> = null;
+			var typeParam:Null<String> = null;
+			if (schema.typeParameters.length == 1) {
+				typeParam = schema.typeParameters[0];
+				paramSubs = [typeParam => TTypeParameter(DeclarationId.of(name), typeParam)];
+			}
 			for (field in schema.fields) {
 				var fieldType = field.type;
 				if (fieldType == null)
 					throw new InternalError('Annotation field "$name.${field.name}" is missing a type');
-				var expected = session.declarations.resolve(fieldType, field.span);
-				if (!isAnnotationScalar(expected))
+				var expected = session.declarations.resolve(fieldType, field.span, paramSubs);
+				if (!isAnnotationScalar(expected)
+					&& !(typeParam != null && isAnnotationTypeParameter(expected, name, typeParam)))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation field "${name}.${field.name}" must use a supported scalar type',
 						field.span);
-				if (field.initializer != null)
-					typeAnnotationArgument(field.name, expected, field.initializer, {
+				var fieldInit = field.initializer;
+				if (fieldInit != null && (typeParam == null || !isAnnotationTypeParameter(expected, name, typeParam)))
+					typeAnnotationArgument(field.name, expected, fieldInit, {
 						name: name,
 						arguments: [],
 						span: field.span
@@ -1545,17 +1565,25 @@ class ExpressionTyper {
 		for (declaration in program.classes)
 			if (isStructDeclaration(session.classDecls.get(declaration.name))) {
 				typeAnnotationUses(declaration.metadata, declaration.name, annotationNames, structSchemas,
-					abstractSchemas);
+					abstractSchemas, null);
+				var declSubs:Null<Map<String, CompilerType>> = declaration.typeParameters.length == 0 ? null : [
+					for (param in declaration.typeParameters)
+						param => TTypeParameter(DeclarationId.of(declaration.name), param)
+				];
 				for (field in declaration.fields)
-					if (!field.isStatic)
+					if (!field.isStatic && field.metadata.length > 0) {
+						var fieldType = field.type == null ? null : session.declarations.resolve(field.type,
+							field.span, declSubs);
 						typeAnnotationUses(field.metadata, declaration.name + "." + field.name, annotationNames,
-							structSchemas, abstractSchemas);
+							structSchemas, abstractSchemas, fieldType);
+					}
 			}
 	}
 
 	function typeAnnotationUses(metadata:Array<AstMetadata>, owner:String, annotationNames:Map<String, Bool>,
 			structSchemas:Map<String, AstClass>,
-			abstractSchemas:Map<String, AstAbstract>):Void {
+			abstractSchemas:Map<String, AstAbstract>,
+			targetFieldType:Null<CompilerType>):Void {
 		var seen:Map<String, Bool> = [];
 		for (annotation in metadata) {
 			if (annotation.name == "annotation" || isBuiltInMetadata(annotation.name))
@@ -1605,12 +1633,28 @@ class ExpressionTyper {
 						positionalCount++;
 					}
 				}
+				var typeSubs:Null<Map<String, CompilerType>> = null;
+				if (structSchema.typeParameters.length == 1) {
+					if (targetFieldType == null)
+						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Generic annotation "${annotation.name}" can only be applied to a typed field',
+							annotation.span);
+					var substituted = switch targetFieldType {
+						case TNullable(inner) if (isAnnotationScalar(inner)): inner;
+						default: targetFieldType;
+					};
+					if (!isAnnotationScalar(substituted))
+						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Generic annotation "${annotation.name}" requires a scalar field type on "$owner"',
+							annotation.span);
+					typeSubs = [structSchema.typeParameters[0] => substituted];
+				}
 				for (index in 0...fields.length) {
 					var field = fields[index],
 						fieldType = field.type;
 					if (fieldType == null)
 						throw new InternalError('Annotation field "${annotation.name}.${field.name}" is missing a type');
-					var expected = session.declarations.resolve(fieldType, field.span),
+					var expected = session.declarations.resolve(fieldType, field.span, typeSubs),
 						expression = argumentsByName.get(field.name);
 					if (expression == null)
 						expression = field.initializer;
@@ -1804,6 +1848,13 @@ class ExpressionTyper {
 			case _: false;
 		};
 
+	static function isAnnotationTypeParameter(type:CompilerType, owner:String, param:String):Bool
+		return switch type {
+			case TTypeParameter(o, p) if (o.name == owner && p == param): true;
+			case TNullable(inner): isAnnotationTypeParameter(inner, owner, param);
+			default: false;
+		};
+
 	static function isBuiltInMetadata(name:String):Bool
 		return switch name {
 			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "borrowed" | "cNative"
@@ -1895,6 +1946,7 @@ class ExpressionTyper {
 			fields: nested,
 			arguments: arguments,
 			recursive: recursive,
+			quantity: AbstractUnits.quantityDescriptor(session, bodyTyper, type),
 			record: generic || declaration == null ? null : name
 		};
 	}
@@ -1970,7 +2022,18 @@ class ExpressionTyper {
 					case NullLiteral(_): NullValue;
 					case _: descriptorDefaultConstant(element, initializer);
 				};
-			case TAbstract(_, _, representation): descriptorDefaultConstant(representation, initializer);
+			case TAbstract(_, _, representation):
+				switch initializer {
+					case QuantityLiteral(spelling, suffix, span):
+						var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper, spelling, suffix,
+							type, span);
+						sameType(resolved.type, type) ? FloatValue(resolved.value) : null;
+					case Negate(QuantityLiteral(spelling, suffix, span), _):
+						var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper, spelling, suffix,
+							type, span);
+						sameType(resolved.type, type) ? FloatValue(-resolved.value) : null;
+					case _: descriptorDefaultConstant(representation, initializer);
+				};
 			case TNativeScalar("f32"):
 				var value = floatDefaultLiteral(initializer);
 				if (value == null) null;
@@ -2022,7 +2085,8 @@ class ExpressionTyper {
 
 	static function isLiteralDefault(initializer:AstExpression):Bool
 		return switch initializer {
-			case NullLiteral(_) | BoolLiteral(_, _) | StringLiteral(_, _): true;
+			case NullLiteral(_) | BoolLiteral(_, _) | StringLiteral(_, _) | QuantityLiteral(_, _, _)
+				| Negate(QuantityLiteral(_, _, _), _): true;
 			case _: floatDefaultLiteral(initializer) != null;
 		};
 

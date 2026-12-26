@@ -11,6 +11,13 @@ import std.expression.Expression;
 import std.expression.Value;
 import std.json.Json;
 
+/** Compile-time `@:Range(min, max)` bounds derived from a struct field, in canonical SI (or scalar) units. */
+typedef FieldRange = {
+	final min:Float;
+	final max:Float;
+	final canonicalUnit:Null<String>;
+}
+
 typedef FieldRule = {
 	final type:String;
 	final required:Bool;
@@ -19,6 +26,8 @@ typedef FieldRule = {
 	final values:Null<ReadonlyArray<String>>;
 	/** What the field means, for people. */
 	final description:Null<String>;
+	/** Optional numeric or physical-quantity bounds derived from `@:Range(min, max)`. */
+	final ?range:Null<FieldRange>;
 }
 
 typedef BlockRule = {
@@ -278,9 +287,13 @@ class Schema {
 	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
 	@:generic public static function derive<T>():Result<Schema, String> {
 		final info = typeInfo<T>();
-		return fromFields(info.name, [for (f in info.fields) {
+		final schema = new Schema(info.name);
+		final fields:Map<String, FieldRule> = [];
+		for (f in info.fields) {
+			if (fields.exists(f.name)) return Err('Duplicate field ${f.name}');
 			var cur = f;
 			final wrappers:Array<String> = [];
+			var quantity:Null<runtime.TypeInfo.TypeInfoQuantity> = null;
 			while (true) {
 				final t = cur.type;
 				if (t.startsWith("Array<") && t.endsWith(">")) {
@@ -302,6 +315,10 @@ class Schema {
 					wrappers.push("Null");
 					cur = found;
 				} else if (t.startsWith("abstract:")) {
+					if (cur.quantity != null) {
+						quantity = cur.quantity;
+						break;
+					}
 					var found = null;
 					for (arg in cur.arguments) if (arg.name == "representation") {
 						found = arg;
@@ -311,13 +328,64 @@ class Schema {
 					cur = found;
 				} else break;
 			}
-			var resolved = descriptorType(cur.type);
+			var resolved = quantity != null ? "quantity:" + quantity.dimension : descriptorType(cur.type);
 			var i = wrappers.length;
 			while (i-- > 0) resolved = wrappers[i] + "<" + resolved + ">";
-			{
-				name: f.name, type: resolved
-			};
-		}]);
+			if (!known(resolved)) return Err('Unknown type $resolved');
+			final fallback = defaultExpression(f.defaultValue, quantity);
+			final range = rangeAnnotation(f.annotationValues, quantity);
+			fields.set(f.name, {
+				type: resolved,
+				required: fallback == null,
+				fallback: fallback,
+				values: null,
+				description: null,
+				range: range
+			});
+		}
+		schema.rules.set(info.name, {fields: fields, children: [], labels: null});
+		return Ok(schema);
+	}
+
+	static function defaultExpression(def:Null<runtime.TypeInfo.TypeInfoDefault>,
+			quantity:Null<runtime.TypeInfo.TypeInfoQuantity>):Null<Expression> {
+		if (def == null) return null;
+		return switch def.type {
+			case "Null": Expression.Nil;
+			case "Bool": Expression.Boolean(cast def.value);
+			case "String": Expression.Text(cast def.value);
+			case "Int":
+				final n:Int = cast def.value;
+				n < 0 ? Expression.Negative(Decimal('${-n}', "")) : Decimal('$n', "");
+			case "Float":
+				final n:Float = cast def.value;
+				final suffix = quantity == null ? "" : quantity.canonicalUnit;
+				n < 0.0 ? Expression.Negative(Decimal('${-n}', suffix)) : Decimal('$n', suffix);
+			default: null;
+		};
+	}
+
+	static function rangeAnnotation(annotations:ReadonlyArray<runtime.TypeInfo.TypeInfoAnnotation>,
+			quantity:Null<runtime.TypeInfo.TypeInfoQuantity>):Null<FieldRange> {
+		for (annotation in annotations) {
+			if (annotation.name != "Range" && !annotation.name.endsWith(".Range")) continue;
+			var minVal:Null<Float> = null;
+			var maxVal:Null<Float> = null;
+			for (arg in annotation.arguments) {
+				final numeric:Null<Float> = switch arg.type {
+					case "Int": (cast arg.value:Int);
+					case "Float": (cast arg.value:Float);
+					case t if (t.startsWith("abstract:")): (cast arg.value:Float);
+					default: null;
+				};
+				if (numeric == null) continue;
+				if (arg.name == "min") minVal = numeric;
+				else if (arg.name == "max") maxVal = numeric;
+			}
+			if (minVal != null && maxVal != null)
+				return {min: minVal, max: maxVal, canonicalUnit: quantity == null ? null : quantity.canonicalUnit};
+		}
+		return null;
 	}
 
 	static function descriptorType(type:String):String {
@@ -529,7 +597,7 @@ class Schema {
 		for (key => target in expected) if (!foreign.exists(key)) {
 			final fault = switch evaluator.resolve(key) {
 				case Err(message): message;
-				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null);
+				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
 			}
 			if (fault == null) continue;
 			problems.push(valueProblem(target.node, target.field, fault));
@@ -544,11 +612,28 @@ class Schema {
 	}
 
 	/** What is wrong with a field's value, or null. An editor passes its `known` units, and takes others for the host's. */
-	static function misfit(rule:FieldRule, value:Value, key:String, doc:Document, known:Null<Context>):Null<String> {
+	static function misfit(rule:FieldRule, value:Value, key:String, doc:Document, known:Null<Context>,
+			evalContext:Context):Null<String> {
 		if (!accepts(rule.type, value)) {
 			final element = elementType(rule.type);
 			if (known != null && element.startsWith("quantity:") && !measures(known, element.substring(9))) return null;
 			return 'Expected ${rule.type} for $key';
+		}
+		final range = rule.range;
+		if (range != null) {
+			switch value {
+				case Number(n, _):
+					var canonical = n;
+					final unitName = range.canonicalUnit;
+					if (unitName != null) {
+						final unit = evalContext.units.get(unitName);
+						if (unit != null && unit.factor > 0.0 && unit.factor.isFinite())
+							canonical = n / unit.factor;
+					}
+					if (canonical < range.min || canonical > range.max)
+						return 'Value of $key is outside allowed range [${range.min}, ${range.max}]';
+				default:
+			}
 		}
 		final kind = referenceKind(rule.type);
 		final fault = kind == null ? null : misdirected(kind, value, doc);

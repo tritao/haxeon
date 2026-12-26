@@ -761,6 +761,14 @@ class ModuleCanonicalizer {
 					span: value.span
 				}],
 			isRawEnum: decl.isRawEnum,
+			units: decl.units == null ? null : [for (unit in decl.units)
+				{
+					name: unit.name,
+					nameSpan: unit.nameSpan,
+					metadata: canonicalMetadata(unit.metadata, module, locals, aliases),
+					factor: canonicalExpression(unit.factor, module, locals, aliases),
+					span: unit.span
+				}],
 			span: decl.span
 		};
 
@@ -1226,6 +1234,7 @@ class ModuleCanonicalizer {
 					nextInner = rewriteExpression(inner, module, locals, aliases, changes);
 				changes.count == mark ? e : AnnotatedExpression(metadata, nextInner, span);
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				QuantityLiteral(_, _, _),
 				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
@@ -2156,7 +2165,8 @@ class ModuleCanonicalizer {
 		switch body.exprKindAt(id) {
 			case KAnnotatedExpression:
 				patchColumnarExpr(p, body.exprArg1At(id), module, locals, aliases, changes);
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral
+				| KStringLiteral | KBoolLiteral
 				| KNullLiteral | KUnreachable | KEmptyExpression | KErrorExpression | KTemporaryVariable
 				| KDeclaredVariable | KDefaultArgument | KBreakExpression | KContinueExpression:
 			case KVariable:

@@ -8,6 +8,15 @@ abstract Current(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "current";
 
+	/** Canonical SI ampere (`1 A`). */
+	unit A = 1.0;
+
+	/** Milliampere (`1e-3 A`). */
+	unit mA = 1e-3;
+
+	/** Microampere (`1e-6 A`). */
+	unit uA = 1e-6;
+
 	inline function new(amperes:Float)
 		this = amperes;
 

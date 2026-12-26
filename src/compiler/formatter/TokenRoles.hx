@@ -248,7 +248,7 @@ class TokenRoles {
 			return false;
 		return switch FormatTokenTools.syntaxKind(tokens[previous]) {
 			case TokenKind.Identifier, TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace,
-				TokenKind.Integer, TokenKind.Float,
+				TokenKind.Integer, TokenKind.Float, TokenKind.QuantityLiteral,
 				TokenKind.StringLiteral, TokenKind.RegexLiteral, TokenKind.BoolTrue, TokenKind.BoolFalse,
 				TokenKind.This, TokenKind.Increment,
 				TokenKind.Decrement, TokenKind.TypeInt, TokenKind.TypeBool, TokenKind.TypeFloat, TokenKind.TypeString:

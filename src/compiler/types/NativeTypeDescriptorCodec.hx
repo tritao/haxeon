@@ -239,6 +239,12 @@ class NativeTypeDescriptorCodec {
 			writeNodes(output, node.fields, depth + 1);
 			writeNodes(output, node.arguments, depth + 1);
 			writeBool(output, node.recursive);
+			var quantity = node.quantity;
+			writeBool(output, quantity != null);
+			if (quantity != null) {
+				writeString(output, quantity.dimension);
+				writeString(output, quantity.canonicalUnit);
+			}
 		}
 	}
 
@@ -259,7 +265,11 @@ class NativeTypeDescriptorCodec {
 				annotationValues: readAnnotationValues(input, limit),
 				fields: readNodes(input, limit, depth + 1),
 				arguments: readNodes(input, limit, depth + 1),
-				recursive: readBool(input)
+				recursive: readBool(input),
+				quantity: readBool(input) ? {
+					dimension: readString(input, limit),
+					canonicalUnit: readString(input, limit)
+				} : null
 			});
 		return result;
 	}
@@ -357,8 +367,9 @@ class NativeTypeDescriptorCodec {
 			hash: descriptor.hash
 		};
 
-	static function nodeJson(node:NativeTypeDescriptorField, replacements:Array<{marker:String, number:String}>):Dynamic
-		return {
+	static function nodeJson(node:NativeTypeDescriptorField,
+			replacements:Array<{marker:String, number:String}>):Dynamic {
+		var result:Dynamic = {
 			name: node.name,
 			type: node.type,
 			flat: node.flat,
@@ -373,6 +384,13 @@ class NativeTypeDescriptorCodec {
 			arguments: [for (argument in node.arguments) nodeJson(argument, replacements)],
 			recursive: node.recursive
 		};
+		if (node.quantity != null)
+			result.quantity = {
+				dimension: node.quantity.dimension,
+				canonicalUnit: node.quantity.canonicalUnit
+			};
+		return result;
+	}
 
 	static function annotationValuesJson(values:Array<NativeTypeAnnotationData>, replacements:Array<{
 		marker:String,

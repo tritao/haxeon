@@ -311,6 +311,11 @@ class CanonicalDigest {
 				digest.int(3);
 				float(v0);
 				span(v1);
+			case QuantityLiteral(v0, v1, v2):
+				digest.int(76);
+				string(v0);
+				string(v1);
+				span(v2);
 			case StringLiteral(v0, v1):
 				digest.int(4);
 				string(v0);
@@ -954,6 +959,13 @@ class CanonicalDigest {
 		span(node.span);
 	}
 
+	function astUnit(node:AstUnit):Void {
+		string(node.name);
+		array(node.metadata, astMetadata);
+		astExpression(node.factor);
+		span(node.span);
+	}
+
 	function astAbstract(node:AstAbstract):Void {
 		string(node.name);
 		visibility(node.visibility);
@@ -972,6 +984,8 @@ class CanonicalDigest {
 			array(node.methods, astFunction);
 		if (!skips("values"))
 			optionalArray(node.values, astEnumAbstractValue);
+		if (!skips("units"))
+			optionalArray(node.units, astUnit);
 		span(node.span);
 	}
 
@@ -1273,6 +1287,11 @@ class CanonicalDigest {
 			case KFloatLiteral:
 				digest.int(3);
 				float(body.floats[body.exprArg0At(id)]);
+				span(sp);
+			case KQuantityLiteral:
+				digest.int(76);
+				string(body.strings[body.exprArg0At(id)]);
+				string(body.strings[body.exprArg1At(id)]);
 				span(sp);
 			case KStringLiteral:
 				digest.int(4);

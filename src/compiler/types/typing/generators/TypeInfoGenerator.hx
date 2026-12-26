@@ -151,12 +151,15 @@ private class TypeInfoTable {
 			return known;
 		var row = reserve();
 		typeRows.set(node.type, row);
+		var quantity = node.quantity;
 		var cells = [
 			text(node.type),
 			Std.string((node.flat ? 1 : 0) | (node.portable ? 2 : 0)),
 			optional(node.size),
 			optional(node.alignment),
 			optional(recordRow(node)),
+			quantity == null ? "" : text(quantity.dimension),
+			quantity == null ? "" : text(quantity.canonicalUnit),
 			Std.string(node.arguments.length)
 		];
 		for (argument in node.arguments) {

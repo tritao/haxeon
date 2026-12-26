@@ -8,6 +8,15 @@ abstract AngularVelocity(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "angular_velocity";
 
+	/** Canonical SI radian per second (`1 rad/s`). */
+	unit rad_s = 1.0;
+
+	/** Degree per second (`pi / 180 rad/s`). */
+	unit deg_s = Math.PI / 180.0;
+
+	/** Revolution per minute (`pi / 30 rad/s`). */
+	unit rpm = Math.PI / 30.0;
+
 	inline function new(radiansPerSecond:Float)
 		this = radiansPerSecond;
 

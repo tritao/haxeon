@@ -609,6 +609,17 @@ class DemandedBodies {
 				mentionType(type, abstractDecl.typeParameters, giver);
 			for (field in abstractDecl.fields)
 				scanField(field, abstractDecl.typeParameters, name, giver);
+			var units = abstractDecl.units;
+			if (units != null && units.length > 0) {
+				var dependencies = scanner(), references = required(dependencies);
+				for (unit in units)
+					DependencyScanner.scanExpression(unit.factor, dependencies, abstractDecl.typeParameters);
+				followBodyReferences(references, names.declarationModule(name), name, giver);
+				release(dependencies);
+				var storage = TypeStatics.storageName(name);
+				if (names.declarationModule(storage) != null && takes(TYPES, storage, giver))
+					create(storage);
+			}
 			return;
 		}
 		var interfaceDecl = found.interfaces.get(name);
@@ -762,7 +773,10 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		followBodyReferences(references, owners.get(owner + ".new"), owner, giver);
+		for (meta in field.metadata)
+			for (arg in meta.arguments)
+				DependencyScanner.scanExpression(arg, dependencies, typeParameters);
+		followBodyReferences(references, owners.get(owner + ".new") ?? names.declarationModule(owner), owner, giver);
 		release(dependencies);
 	}
 
@@ -912,11 +926,12 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
+			filePath = state == null ? null : state.source.path,
 			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (index in 0...references.methodsCount()) {
 			var method = references.method(index);
 			if (takes(methods, method, giver))
-				followMethod(method, usings);
+				followMethod(method, usings, filePath);
 		}
 	}
 
@@ -936,10 +951,11 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
+			filePath = state == null ? null : state.source.path,
 			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (method in references.methods.keys())
 			if (takes(methods, method, giver))
-				followMethod(method, usings);
+				followMethod(method, usings, filePath);
 	}
 
 	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
@@ -964,7 +980,14 @@ class DemandedBodies {
 		}
 	}
 
-	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>):Void {
+	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>,
+			?filePath:Null<String>):Void {
+		if (StringTools.startsWith(method, "$unit:")) {
+			if (filePath != null)
+				for (typeName in names.unitScopes.candidatesFor(filePath, method.substr(6)))
+					create(typeName);
+			return;
+		}
 		if (usings != null)
 			for (owner in usings) {
 				var ext = typeLookup(owner.name);

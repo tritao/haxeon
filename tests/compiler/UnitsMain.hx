@@ -4,6 +4,7 @@ import compiler.backend.BackendTarget;
 import compiler.backend.BackendTargets;
 import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
+import compiler.formatter.Formatter;
 
 /**
  * End-to-end verification of Phase 1 `std.units` physical quantities: unit constructors/accessors, SI canonical
@@ -17,6 +18,41 @@ class UnitsMain {
 		+ "import std.Hashing;\n"
 		+ "import std.time.Duration;\n"
 		+ "import std.units.*;\n"
+		+ "\n"
+		+ "@:annotation struct Range<T> {\n"
+		+ "\tpublic final min:T;\n"
+		+ "\tpublic final max:T;\n"
+		+ "}\n"
+		+ "@:annotation struct BoreSpec {\n"
+		+ "\tpublic final nominal:Length;\n"
+		+ "}\n"
+		+ "abstract ElectronEnergy(Float) {\n"
+		+ "\tpublic static inline final DIMENSION:String = \"energy\";\n"
+		+ "\tunit J = 1.0;\n"
+		+ "\tunit eV = 1.602176634e-19;\n"
+		+ "\tinline function new(j:Float) this = j;\n"
+		+ "\tpublic inline function toJ():Float return this;\n"
+		+ "}\n"
+		+ "abstract CustomA(Float) {\n"
+		+ "\tunit u = 2.0;\n"
+		+ "\tinline function new(v:Float) this = v;\n"
+		+ "\tpublic inline function raw():Float return this;\n"
+		+ "}\n"
+		+ "abstract CustomB(Float) {\n"
+		+ "\tunit u = 5.0;\n"
+		+ "\tinline function new(v:Float) this = v;\n"
+		+ "\tpublic inline function raw():Float return this;\n"
+		+ "}\n"
+		+ "struct ServoConfig {\n"
+		+ "\t@:Range(min: 6mm, max: 60mm)\n"
+		+ "\t@:BoreSpec(nominal: 14mm)\n"
+		+ "\tpublic final shaftDiameter:Length = 14mm;\n"
+		+ "\t@:Range(min: 50W, max: 2kW)\n"
+		+ "\tpublic final ratedPower:Power = 400W;\n"
+		+ "\t@:Range(min: -180deg, max: 180deg)\n"
+		+ "\tpublic final travelLimit:Angle = -30deg;\n"
+		+ "\tpublic final optionalOffset:Null<Length> = 5mm;\n"
+		+ "}\n"
 		+ "\n"
 		+ "@:flat @:portable struct MotorSpec implements Hashable {\n"
 		+ "\tpublic final bore:Length;\n"
@@ -176,6 +212,51 @@ class UnitsMain {
 		+ "\tif (maybeLen == null || maybeLen != Length.m(0.014)) return 32;\n"
 		+ "\tmaybeLen = null;\n"
 		+ "\tif (maybeLen != null) return 33;\n"
+		+ "\n"
+		+ "\t// 8. Suffixed unit literals, constant folding, exponent disambiguation, contextual tie-breaking\n"
+		+ "\tfinal litBore:Length = 14mm;\n"
+		+ "\tfinal litNegAngle:Angle = -30deg;\n"
+		+ "\tfinal litPower:Power = 400W;\n"
+		+ "\tfinal litTorque:Torque = 1.27Nm;\n"
+		+ "\tfinal litRpm:AngularVelocity = 3000rpm;\n"
+		+ "\tfinal litStiff:Stiffness = 100N_mm;\n"
+		+ "\tfinal litInch:Length = 1.5in;\n"
+		+ "\tfinal litSci:Length = 1.5e3mm;\n"
+		+ "\tfinal litSep:Length = 1_500mm;\n"
+		+ "\tfinal litEv:ElectronEnergy = 5eV;\n"
+		+ "\tfinal hexVal = 0xff;\n"
+		+ "\tfinal binVal = 0b1010;\n"
+		+ "\tif (hexVal != 255 || binVal != 10) return 35;\n"
+		+ "\tif (!close(litBore.toM(), 0.014) || !close(litNegAngle.toDeg(), -30.0)\n"
+		+ "\t\t|| !close(litPower.toWatts(), 400.0) || !close(litTorque.toNm(), 1.27)\n"
+		+ "\t\t|| !close(litRpm.toRpm(), 3000.0) || !close(litStiff.toNPerMm(), 100.0)\n"
+		+ "\t\t|| !close(litInch.toMm(), 38.1) || !close(litSci.toM(), 1.5)\n"
+		+ "\t\t|| !close(litSep.toM(), 1.5) || !close(litEv.toJ(), 5.0 * 1.602176634e-19, 1e-30)) return 36;\n"
+		+ "\tfinal litTorqueFromPower:Torque = requiredTorque(400W, 3000rpm, 1.5);\n"
+		+ "\tif (!close(litTorqueFromPower.toNm(), (400.0 / (100.0 * Math.PI)) * 1.5, 1e-9)) return 37;\n"
+		+ "\tfinal litArea:Area = 14mm * 20mm;\n"
+		+ "\tif (!litArea.approxEqual(280mm2, 1e-6mm2)) return 38;\n"
+		+ "\tfinal tieA:CustomA = 3u;\n"
+		+ "\tfinal tieB:Null<CustomB> = 3u;\n"
+		+ "\tif (!close(tieA.raw(), 6.0) || tieB == null || !close(tieB.raw(), 15.0)) return 39;\n"
+		+ "\n"
+		+ "\t// 9. typeInfo<T>() quantity metadata, defaults, and @:Range annotations\n"
+		+ "\tfinal servoInfo = typeInfo<ServoConfig>();\n"
+		+ "\tfinal shaftField = servoInfo.fields[0];\n"
+		+ "\tif (shaftField.quantity == null || shaftField.quantity.dimension != \"length\"\n"
+		+ "\t\t|| shaftField.quantity.canonicalUnit != \"m\") return 40;\n"
+		+ "\tif (shaftField.defaultValue == null || !close((cast shaftField.defaultValue.value:Float), 0.014)) return 41;\n"
+		+ "\tif (shaftField.annotationValues.length != 2 || shaftField.annotationValues[0].name != \"Range\"\n"
+		+ "\t\t|| !close((cast shaftField.annotationValues[0].arguments[0].value:Float), 0.006)\n"
+		+ "\t\t|| !close((cast shaftField.annotationValues[0].arguments[1].value:Float), 0.06)\n"
+		+ "\t\t|| shaftField.annotationValues[1].name != \"BoreSpec\"\n"
+		+ "\t\t|| !close((cast shaftField.annotationValues[1].arguments[0].value:Float), 0.014)) return 43;\n"
+		+ "\tfinal travelField = servoInfo.fields[2];\n"
+		+ "\tif (travelField.quantity == null || travelField.quantity.dimension != \"angle\"\n"
+		+ "\t\t|| travelField.quantity.canonicalUnit != \"rad\") return 44;\n"
+		+ "\tif (travelField.defaultValue == null || !close((cast travelField.defaultValue.value:Float), -Math.PI / 6.0)) return 45;\n"
+		+ "\tif (!close((cast travelField.annotationValues[0].arguments[0].value:Float), -Math.PI)\n"
+		+ "\t\t|| !close((cast travelField.annotationValues[0].arguments[1].value:Float), Math.PI)) return 46;\n"
 		+ "\treturn 42;\n"
 		+ "}\n";
 
@@ -215,11 +296,66 @@ class UnitsMain {
 		}
 	}
 
+	static function expectRejectedProgram(label:String, source:String):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.update("Main.hx", source);
+		try {
+			compiler.compile("Main");
+			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+		} catch (_:CompileError) {
+			// Expected compile error.
+		}
+	}
+
+	static function verifyFormatterRoundTrip():Void {
+		var source = "import std.units.*;\n\n"
+			+ "abstract CustomLen(Float) {\n"
+			+ "\tunit m = 1.0;\n"
+			+ "\tunit in = 0.0254;\n"
+			+ "}\n\n"
+			+ "struct Motor {\n"
+			+ "\t@:Range(min: 6mm, max: 60mm)\n"
+			+ "\tpublic final bore:Length = 14mm;\n"
+			+ "}\n\n"
+			+ "function demo():Void {\n"
+			+ "\tfinal a = 14mm;\n"
+			+ "\tfinal b = -30deg;\n"
+			+ "\tfinal c = 1.27Nm;\n"
+			+ "\tfinal d = 1.5e3mm;\n"
+			+ "\tfinal e = 5eV;\n"
+			+ "\tfinal f = 1.5in;\n"
+			+ "\tfinal g = 100N_mm;\n"
+			+ "\tfinal h = 14mm - 2mm;\n"
+			+ "}\n";
+		var config = compiler.formatter.FormatConfig.FormatConfigTools.make(4, false);
+		var formatted = Formatter.format(source, config);
+		if (formatted == null)
+			throw new haxe.Exception("Formatter returned null on quantity literals");
+		var second = Formatter.format(formatted, config);
+		if (formatted != second)
+			throw new haxe.Exception('Formatter not idempotent on quantity literals:\n$formatted\n---\n$second');
+		for (expected in [
+			"14mm",
+			"-30deg",
+			"1.27Nm",
+			"1.5e3mm",
+			"5eV",
+			"1.5in",
+			"100N_mm",
+			"unit in = 0.0254;",
+			"14mm - 2mm"
+		])
+			if (formatted.indexOf(expected) < 0)
+				throw new haxe.Exception('Formatter mangled "$expected" in:\n$formatted');
+	}
+
 	static function main():Void {
 		compileAndVerify(HashLink, true);
 		compileAndVerify(HashLink, false);
 		compileAndVerify(Wasm32, true);
 		compileAndVerify(WasmGc, true);
+		verifyFormatterRoundTrip();
 
 		expectRejected("Length + Angle", "\tfinal x = Length.mm(14.0) + Angle.deg(30.0);");
 		expectRejected("Length + Float", "\tfinal x = Length.mm(14.0) + 5.0;");
@@ -227,7 +363,32 @@ class UnitsMain {
 		expectRejected("implicit Length -> Float", "\tfinal x:Float = Length.m(1.0);");
 		expectRejected("Length == Angle", "\tfinal x = Length.mm(14.0) == Angle.rad(14.0);");
 		expectRejected("Power < Torque", "\tfinal x = Power.watts(400.0) < Torque.nm(2.0);");
+		expectRejected("unknown unit suffix", "\tfinal x = 14bogus;");
+		expectRejectedProgram("ambiguous unit suffix",
+			"abstract A(Float) { unit u = 1.0; }\n"
+			+ "abstract B(Float) { unit u = 2.0; }\n"
+			+ "function main():Void { final x = 1u; }\n");
+		expectRejectedProgram("dimension mismatch in @:Range",
+			"import std.units.*;\n"
+			+ "@:annotation struct Range<T> { public final min:T; public final max:T; }\n"
+			+ "struct BadMotor { @:Range(min: 6deg, max: 60deg) public final shaft:Length; }\n"
+			+ "function main():Void { final info = typeInfo<BadMotor>(); }\n");
+		expectRejectedProgram("unit on class",
+			"class Bad { unit m = 1.0; }\nfunction main():Void {}\n");
+		expectRejectedProgram("unit on struct",
+			"struct Bad { unit m = 1.0; public final x:Int; }\nfunction main():Void {}\n");
+		expectRejectedProgram("unit on enum",
+			"enum Bad { unit m = 1.0; A; }\nfunction main():Void {}\n");
+		expectRejectedProgram("unit on non-Float abstract",
+			"abstract Bad(Int) { unit m = 1.0; }\nfunction main():Void {}\n");
+		expectRejectedProgram("negative unit factor",
+			"abstract Bad(Float) { unit m = -1.0; }\nfunction main():Void {}\n");
+		expectRejectedProgram("zero unit factor",
+			"abstract Bad(Float) { unit m = 0.0; }\nfunction main():Void {}\n");
+		expectRejectedProgram("non-constant unit factor",
+			"function runtimeVal():Float return 1.0;\n"
+			+ "abstract Bad(Float) { unit m = runtimeVal(); }\nfunction main():Void {}\n");
 
-		Sys.println("PASS: std.units Phase 1 physical quantities verified across HL, Wasm32, WasmGC, and negative checks");
+		Sys.println("PASS: std.units H5a unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
 	}
 }

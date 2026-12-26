@@ -8,6 +8,15 @@ abstract Frequency(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "frequency";
 
+	/** Canonical SI hertz (`1 Hz`). */
+	unit Hz = 1.0;
+
+	/** Kilohertz (`1e3 Hz`). */
+	unit kHz = 1e3;
+
+	/** Megahertz (`1e6 Hz`). */
+	unit MHz = 1e6;
+
 	inline function new(hertz:Float)
 		this = hertz;
 

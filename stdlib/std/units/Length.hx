@@ -8,6 +8,27 @@ abstract Length(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "length";
 
+	/** Canonical SI metre (`1 m`). */
+	unit m = 1.0;
+
+	/** Centimetre (`1e-2 m`). */
+	unit cm = 1e-2;
+
+	/** Millimetre (`1e-3 m`). */
+	unit mm = 1e-3;
+
+	/** Micrometre (`1e-6 m`). */
+	unit um = 1e-6;
+
+	/** Kilometre (`1e3 m`). */
+	unit km = 1e3;
+
+	/** International inch (`0.0254 m`). */
+	unit in = 0.0254;
+
+	/** International foot (`0.3048 m`). */
+	unit ft = 0.3048;
+
 	inline function new(metres:Float)
 		this = metres;
 

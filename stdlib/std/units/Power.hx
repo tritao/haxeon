@@ -8,6 +8,18 @@ abstract Power(Float) {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "power";
 
+	/** Canonical SI watt (`1 W`). */
+	unit W = 1.0;
+
+	/** Milliwatt (`1e-3 W`). */
+	unit mW = 1e-3;
+
+	/** Kilowatt (`1e3 W`). */
+	unit kW = 1e3;
+
+	/** Megawatt (`1e6 W`). */
+	unit MW = 1e6;
+
 	inline function new(watts:Float)
 		this = watts;
 
