@@ -105,8 +105,18 @@ class LspLint {
 		return allFindings(document).filter(finding -> finding.reported != false);
 
 	/** `findings`, and the rewrites offered without one. */
-	function allFindings(document:LspDocument):Array<LintFinding>
-		return try analyze(document.path, document.source, document.snapshot) catch (_:haxe.Exception)[];
+	function allFindings(document:LspDocument):Array<LintFinding> {
+		// Lint rules only return Int byte offsets; discard transient SourceFiles registered while lexing/parsing.
+		var mark = SourceFile.registrationMark();
+		try {
+			var found = analyze(document.path, document.source, document.snapshot);
+			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			return found;
+		} catch (_:haxe.Exception) {
+			SourceFile.discardRegistrationsSince(mark, document.snapshot);
+			return [];
+		}
+	}
 
 	/**
 	 * Returns `quickfix` CodeAction JSON objects for fixable lint findings overlapping `[start, end]`, and for the rewrites the

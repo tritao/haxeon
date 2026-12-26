@@ -613,6 +613,7 @@ class AnalysisTransaction {
 		}
 		writable.commitLastGood();
 		snapshot.modules.set(dirtyState.name, writable);
+		compiler.retireSupersededSources();
 
 		var diagnosticModules:Array<String> = [];
 		if ((previousDiagnostics.length > 0 || writable.diagnostics.length > 0)

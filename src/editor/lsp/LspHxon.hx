@@ -3,6 +3,7 @@ package editor.lsp;
 #if haxeon
 import compiler.core.CancellationToken;
 import compiler.core.Paths;
+import compiler.core.PeakProbe;
 import compiler.core.Source.SourceFile;
 import editor.lsp.DocumentStore.LspDocument;
 import editor.lsp.LspProtocol.LspRequestError;
@@ -43,6 +44,17 @@ private typedef HxonFile = {
 
 	/** The contract the file declares, null when it is not a sound schema. */
 	final schema:Null<Schema>;
+
+	/** Monotonic revision identifying this snapshot for `programCache` validation. */
+	final revision:Int;
+
+	/** Lazy token scan reused across completion requests while this snapshot stays current. */
+	var ?scan:HxonScan;
+}
+
+private typedef CachedProgram = {
+	final program:HxonProgram;
+	final inputs:Array<{path:String, revision:Int}>;
 }
 
 /** The `.hxon` files of the workspace, and those a manifest's `[[generate]]` names as a schema, by `Paths.key`. */
@@ -112,7 +124,9 @@ class LspHxon {
 	final opened:Map<String, String> = [];
 
 	final files:Map<String, HxonFile> = [];
+	final programCache:Map<String, CachedProgram> = [];
 	final published:Map<String, String> = [];
+	var fileRevision = 0;
 	var catalog:Null<HxonCatalog> = null;
 	var bootstrap:Null<Schema> = null;
 
@@ -180,10 +194,17 @@ class LspHxon {
 	}
 
 	function close(protocol:LspProtocol, request:Dynamic):Array<String> {
-		var uri = LspProtocol.documentUri(request);
+		var uri = LspProtocol.documentUri(request), path = opened.get(uri);
 		documents.close(uri);
 		opened.remove(uri);
 		published.remove(uri);
+		if (path != null) {
+			var key = Paths.key(path);
+			files.remove(key);
+			programCache.remove(key);
+		}
+		if (!opened.keys().hasNext())
+			programCache.clear();
 		return [LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []})]
 			.concat(changed(protocol));
 	}
@@ -203,6 +224,7 @@ class LspHxon {
 
 	function workspaceChanged(protocol:LspProtocol):Array<String> {
 		catalog = null;
+		programCache.clear();
 		return changed(protocol);
 	}
 
@@ -263,10 +285,18 @@ class LspHxon {
 			source: source,
 			document: document,
 			imports: imports,
-			schema: schema
+			schema: schema,
+			revision: ++fileRevision
 		};
 		files.set(key, entry);
 		return entry;
+	}
+
+	static function scanOf(entry:HxonFile):HxonScan {
+		var cached = entry.scan;
+		if (cached == null)
+			entry.scan = cached = new HxonScan(entry.source.bytes);
+		return cached;
 	}
 
 	static function importedPath(importer:String, target:String):String
@@ -395,28 +425,62 @@ class LspHxon {
 	}
 
 	function program(main:String):HxonProgram {
+		var key = Paths.key(main), cached = programCache.get(key);
+		if (cached != null) {
+			var fresh = true;
+			for (input in cached.inputs) {
+				var current = file(input.path), rev = current == null ? -1 : current.revision;
+				if (rev != input.revision) {
+					fresh = false;
+					break;
+				}
+			}
+			if (fresh)
+				return cached.program;
+		}
 		var entry = file(main);
-		if (entry == null)
+		if (entry == null) {
+			programCache.remove(key);
 			return {main: main, document: null, problem: null};
-		return switch Document.parseWithImports(entry.text, path -> {
+		}
+		var inputs:Array<{path:String, revision:Int}> = [{path: main, revision: entry.revision}];
+		var result:HxonProgram = switch Document.parseWithImports(entry.text, path -> {
 			var imported = file(path);
+			inputs.push({path: path, revision: imported == null ? -1 : imported.revision});
 			return imported == null ? Err("no such file") : Ok(imported.text);
 		}, main) {
 			case Ok(document): {main: main, document: document, problem: null};
 			case Err(problem): {main: main, document: null, problem: problem};
 		}
+		programCache.set(key, {program: result, inputs: inputs});
+		return result;
 	}
 
 	/**
-	 * The parsed documents `path` is part of, for a question about a place in it. When none parses the file alone may, which
-	 * still knows its own blocks.
+	 * Visits parsed documents `path` is part of lazily, returning the first non-null answer from `visit`. Falls back to the
+	 * file parsed alone when no importing program parses.
 	 */
-	function programs(path:String):Array<HxonProgram> {
-		var result = [for (main in mains(path)) program(main)].filter(found -> fileOf(found, path) != null);
-		if (result.length > 0)
-			return result;
-		var entry = file(path);
-		return entry == null || entry.document == null ? [] : [{main: path, document: entry.document, problem: null}];
+	function firstProgram<T>(path:String, visit:(HxonProgram, HxonSource) -> Null<T>):Null<T> {
+		var any = false;
+		for (main in mains(path)) {
+			var found = program(main), source = fileOf(found, path);
+			if (source == null)
+				continue;
+			any = true;
+			var answer = visit(found, source);
+			if (answer != null)
+				return answer;
+		}
+		if (!any) {
+			var entry = file(path);
+			if (entry != null && entry.document != null) {
+				var fallback:HxonProgram = {main: path, document: entry.document, problem: null},
+					source = fileOf(fallback, path);
+				if (source != null)
+					return visit(fallback, source);
+			}
+		}
+		return null;
 	}
 
 	/** Where a parsed file is. The main file of a document parsed on its own has no path. */
@@ -662,6 +726,8 @@ class LspHxon {
 				published.remove(uri);
 				result.push(LspProtocol.notification("textDocument/publishDiagnostics", {uri: uri, diagnostics: []}));
 			}
+		if (PeakProbe.on())
+			PeakProbe.mark("lsp-hxon-diagnose-done");
 		return result;
 	}
 
@@ -669,6 +735,8 @@ class LspHxon {
 		var path = normalized(document.path), found:Map<String, Array<HxonDiagnostic>> = [], entry = file(path);
 		for (main in mains(path))
 			diagnose(main, found);
+		if (PeakProbe.on())
+			PeakProbe.mark("lsp-hxon-pull-done");
 		return {kind: "full", items: entry == null ? [] : diagnosticsJson(entry, found.get(path) ?? [])};
 	}
 
@@ -696,16 +764,20 @@ class LspHxon {
 
 	function definition(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path), offset = offsetOf(document, request);
-		for (program in programs(path)) {
-			var parsed = program.document, source = fileOf(program, path);
-			if (parsed == null || source == null)
-				continue;
+		var found = firstProgram(path, (program, source) -> {
+			var parsed = program.document;
+			if (parsed == null)
+				return null;
 			var identity = identityAt(parsed, source, offset),
 				target = identity == null ? null : parsed.byId(identity.id),
 				range = target == null ? null : target.idRange();
-			if (range != null)
-				return {uri: documents.uri(pathOf(program, range.file)), range: rangeJson(program, range)};
-		}
+			return range == null ? null : ({
+				uri: documents.uri(pathOf(program, range.file)),
+				range: rangeJson(program, range)
+			}:Dynamic);
+		});
+		if (found != null)
+			return found;
 		// The directive opens its file even while that file does not parse.
 		var entry = file(path), own = entry == null ? null : entry.document;
 		if (own == null)
@@ -723,18 +795,16 @@ class LspHxon {
 
 	function prepareRename(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path), offset = offsetOf(document, request);
-		for (program in programs(path)) {
-			var parsed = program.document, source = fileOf(program, path);
-			if (parsed == null || source == null)
-				continue;
+		return firstProgram(path, (program, source) -> {
+			var parsed = program.document;
+			if (parsed == null)
+				return null;
 			var identity = identityAt(parsed, source, offset);
-			if (identity != null && parsed.byId(identity.id) != null)
-				return {
-					range: LspProtocol.sourceRange(document.snapshot, identity.range.start + 1, identity.range.end),
-					placeholder: identity.id
-				};
-		}
-		return null;
+			return identity != null && parsed.byId(identity.id) != null ? ({
+				range: LspProtocol.sourceRange(document.snapshot, identity.range.start + 1, identity.range.end),
+				placeholder: identity.id
+			}:Dynamic) : null;
+		});
 	}
 
 	/** Renames the ID under the cursor in every document that has its block, or in none. */
@@ -743,20 +813,17 @@ class LspHxon {
 			offset = offsetOf(document, request),
 			typed = LspProtocol.requiredString(LspProtocol.required(request, "params"), "newName"),
 			name = StringTools.startsWith(typed, "#") ? typed.substr(1) : typed,
-			id:Null<String> = null,
-			home:Null<String> = null;
-		for (program in programs(path)) {
-			var parsed = program.document, source = fileOf(program, path);
-			if (parsed == null || source == null)
-				continue;
-			var identity = identityAt(parsed, source, offset),
-				target = identity == null ? null : parsed.byId(identity.id);
-			if (identity != null && target != null) {
-				id = identity.id;
-				home = pathOf(program, target.file);
-				break;
-			}
-		}
+			located = firstProgram(path, (program, source) -> {
+				var parsed = program.document;
+				if (parsed == null)
+					return null;
+				var identity = identityAt(parsed, source, offset),
+					target = identity == null ? null : parsed.byId(identity.id);
+				return identity != null && target != null ? {id: identity.id,
+					home: pathOf(program, target.file)} : null;
+			}),
+				id = located == null ? null : located.id,
+				home = located == null ? null : located.home;
 		if (id == null || home == null)
 			throw new LspRequestError(-32803, "There is no block ID to rename here");
 		var edits = [], seen:Map<String, Bool> = [];
@@ -822,16 +889,16 @@ class LspHxon {
 
 	function hover(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path), offset = offsetOf(document, request);
-		for (program in programs(path)) {
-			var parsed = program.document, source = fileOf(program, path);
-			if (parsed == null || source == null)
-				continue;
+		return firstProgram(path, (program, source) -> {
+			var parsed = program.document;
+			if (parsed == null)
+				return null;
 			var identity = identityAt(parsed, source, offset);
 			if (identity != null) {
 				var target = parsed.byId(identity.id);
 				if (target != null)
 					return hoverJson(program, identity.range, summary(program, target));
-				continue;
+				return null;
 			}
 			var contract = contractOf(program);
 			for (rule in defaultBlocks(parsed)) {
@@ -852,8 +919,8 @@ class LspHxon {
 					return hoverJson(program, new SourceRange(source, block.start, kindEnd),
 						effective(program, contract, block));
 			}
-		}
-		return null;
+			return null;
+		});
 	}
 
 	function hoverJson(program:HxonProgram, range:SourceRange, text:String):Dynamic
@@ -937,7 +1004,8 @@ class LspHxon {
 	function completion(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
-			scan = new HxonScan(document.snapshot.bytes),
+			current = file(path),
+			scan = current != null ? scanOf(current) : new HxonScan(document.snapshot.bytes),
 			cursor = scan.at(offset),
 			token = cursor.token,
 			start = token == null ? offset : token.start,
@@ -966,7 +1034,7 @@ class LspHxon {
 		}
 		for (main in roots) {
 			var entry = file(main),
-				kinds = entry == null ? [] : new HxonScan(entry.source.bytes).roots,
+				kinds = entry == null ? [] : scanOf(entry).roots,
 				contract = contract(main, kinds.length == 0 ? null : kinds[0]),
 				schema = contract == null ? null : contract.schema;
 			switch cursor.place {
@@ -1013,7 +1081,7 @@ class LspHxon {
 					}
 					if (!quoted && (target != null || token != null && token.type == Identity))
 						for (member in parts(main))
-							for (block in new HxonScan(member.source.bytes).headers)
+							for (block in scanOf(member).headers)
 								if (block.id != null && (target == null || target == "" || block.kind == target))
 									offer("#" + block.id, REFERENCE_ITEM, "#" + block.id,
 										block.label == null ? block.kind : block.kind + " " + block.label,

@@ -106,6 +106,17 @@ class SourceFile {
 		return id >= 0 ? id : SourceFileTable.register(this);
 	}
 
+	/** Current registration watermark in `SourceFileTable`, paired with `discardRegistrationsSince` for transient syntax passes. */
+	public static function registrationMark():Int
+		return SourceFileTable.mark();
+
+	/**
+	 * Discards non-generated `SourceFile` registrations added since `mark`, freeing them from `SourceFileTable` and releasing
+	 * text/bytes on all but `keepText`. Only for single-threaded passes (such as syntax linting) whose `SourceSpan`s never escape.
+	 */
+	public static function discardRegistrationsSince(mark:Int, ?keepText:SourceFile):Void
+		SourceFileTable.discardSince(mark, keepText);
+
 	public inline function span(start:Int, end:Int):SourceSpan
 		return new SourceSpan(this, start, end);
 
@@ -398,7 +409,10 @@ class SourceFile {
 
 	/** Convert a compiler UTF-8 byte offset to a zero-based LSP UTF-16 position. */
 	public function lspPosition(offset:Int):{line:Int, character:Int} {
-		var line = lineAt(offset) - 1, cursor = lineStarts[line], units = 0;
+		var line = lineAt(offset) - 1, cursor = lineStarts[line];
+		if (bytes.length < offset)
+			return {line: line, character: offset - cursor};
+		var units = 0;
 		while (cursor < offset) {
 			var width = utf8Width(bytes.get(cursor));
 			if (cursor + width > offset)
@@ -484,6 +498,42 @@ private class SourceFileTable {
 
 	@:processWide("number of overflow SourceSpan entries, written under lock")
 	static var overflowCount = 0;
+
+	static function mark():Int {
+		lock.acquire();
+		var current = count;
+		lock.release();
+		return current;
+	}
+
+	static function discardSince(mark:Int, keepText:Null<SourceFile>):Void {
+		lock.acquire();
+		var id = count - 1, canRewind = true;
+		while (id >= mark) {
+			var entry = id < FAST_SIZE ? fastFiles[id] : slowAt(id);
+			if (entry != null && entry.generatedReason != null) {
+				canRewind = false;
+				id--;
+				continue;
+			}
+			if (id < FAST_SIZE)
+				fastFiles[id] = null;
+			else {
+				var overflowId = id - FAST_SIZE, chunk = chunks[overflowId >> CHUNK_BITS];
+				if (chunk != null)
+					chunk[overflowId & CHUNK_MASK] = null;
+			}
+			if (entry != null) {
+				entry.cachedSpanFileId = -1;
+				if (entry != keepText)
+					entry.releaseText(true);
+			}
+			if (canRewind)
+				count = id;
+			id--;
+		}
+		lock.release();
+	}
 
 	static function register(file:SourceFile):Int {
 		lock.acquire();

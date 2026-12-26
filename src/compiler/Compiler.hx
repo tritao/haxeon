@@ -1309,6 +1309,15 @@ class Compiler {
 		candidate.queries.keepRollbackTo(keepTo);
 		state = candidate;
 		graphDirty = true;
+		retireSupersededSources();
+	}
+
+	/**
+	 * Releases the text, bytes and anchor lookup table of every `SourceFile` the session previously held that is no longer
+	 * referenced by current modules, removed modules, or retractable publication snapshots.
+	 */
+	@:allow(compiler.compilation)
+	function retireSupersededSources():Void {
 		var held = heldSourcesNow();
 		for (file in heldSources.keys())
 			if (!held.exists(file))
