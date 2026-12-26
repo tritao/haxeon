@@ -317,6 +317,19 @@ class WasmGcModuleBuilder {
 			WasmReflectionTable.fill(reflectionTable.bytes, program, tableSlots, plan.runtimeTypeIds, usedNatives,
 				reachable);
 		closureAdapters.define(functions, gcRepresentation, tableSlots);
+		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
+			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
+		var valueEqualBody:Null<IrFunction> = null;
+		for (index in 0...program.functions.length)
+			if (program.functions[index].name == WasmGcValueEquality.FUNCTION) {
+				valueEqualBody = lowered.bodies[index];
+				break;
+			}
+		var valueDynamicEqualDefined = WasmGcValueEquality.tryDefine(module, plan, gcContext, valueEqualBody,
+			functions, exceptionTag,
+			(irThunk, fnType) -> WasmFunctionLower.lower(module, irThunk, functionsById, fnType,
+			(cast null:WasmLayout), -1, 0, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [],
+			program, representation, staticData.addresses, false, false, null, null));
 
 		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
@@ -329,12 +342,12 @@ class WasmGcModuleBuilder {
 				scratchAllocator,
 				scratchRestorer
 			].concat(plan.closureSignatureDigest()), gcContext.closureProbeQueryTargets);
-		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
-			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
 		var deferredCompaction:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], loweredBody = lowered.bodies[index];
 			if (loweredBody == null)
+				continue;
+			if (valueDynamicEqualDefined && fn.name == WasmGcValueEquality.FUNCTION)
 				continue;
 			// The lowering closure below captures it, and a capture is not narrowed there.
 			var body:IrFunction = loweredBody;

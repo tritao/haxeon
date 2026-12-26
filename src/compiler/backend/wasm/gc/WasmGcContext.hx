@@ -62,6 +62,15 @@ class WasmGcContext {
 		arrayType:Int,
 		segment:Int
 	}> = [];
+	final passiveArrayTables:Array<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		segment:Int
+	}> = [];
+	var extraI8ArrayType:Int = -1;
+	var extraI16ArrayType:Int = -1;
+	var extraI32ArrayType:Int = -1;
 	public var stringLiteralTouches(default, null):Int = 0;
 	final staticClosureGlobals:Map<String, Int> = [];
 	final enumCaseGlobals:Map<String, Int> = [];
@@ -210,10 +219,7 @@ class WasmGcContext {
 			censusCategory: "class names"
 		});
 		// Keep table types outside the program's recursive group so nominal type identity is unchanged.
-		var arrayType = narrow
-			? module.addType({finalType: true, supertypes: [], composite: Array({type: I16, mutable: false})})
-			: (plan.staticDataTypeIndex >= 0 ? plan.staticDataTypeIndex
-			: module.addType({finalType: true, supertypes: [], composite: Array({type: Value(I32), mutable: false})}));
+		var arrayType = narrow ? immutableI16ArrayType() : immutableI32ArrayType();
 		var global = module.globals.length;
 		module.globals.push({
 			type: Ref({nullable: true, heap: Type(arrayType)}),
@@ -470,13 +476,77 @@ class WasmGcContext {
 		];
 	}
 
+	/** Returns an immutable `(array i8)` type outside the recursive group. */
+	public function immutableI8ArrayType():Int {
+		if (extraI8ArrayType < 0)
+			extraI8ArrayType = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Array({type: I8, mutable: false})
+			});
+		return extraI8ArrayType;
+	}
+
+	/** Returns an immutable `(array i16)` type outside the recursive group. */
+	public function immutableI16ArrayType():Int {
+		if (extraI16ArrayType < 0)
+			extraI16ArrayType = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Array({type: I16, mutable: false})
+			});
+		return extraI16ArrayType;
+	}
+
+	/** Returns an immutable `(array i32)` type outside the recursive group, reusing `staticDataTypeIndex` if planned. */
+	public function immutableI32ArrayType():Int {
+		if (plan.staticDataTypeIndex >= 0)
+			return plan.staticDataTypeIndex;
+		if (extraI32ArrayType < 0)
+			extraI32ArrayType = module.addType({
+				finalType: true,
+				supertypes: [],
+				composite: Array({type: Value(I32), mutable: false})
+			});
+		return extraI32ArrayType;
+	}
+
+	/**
+	 * Registers a passive data segment materialized into a module-wide immutable GC array during `__haxeon_start`,
+	 * returning the global index that holds the array.
+	 */
+	public function addPassiveArrayTable(bytes:haxe.io.Bytes, elementCount:Int, arrayType:Int,
+			censusCategory:String):Int {
+		var segment = module.data.length;
+		module.data.push({
+			offset: 0,
+			bytes: bytes,
+			passive: true,
+			censusCategory: censusCategory
+		});
+		var global = module.globals.length;
+		module.globals.push({
+			type: Ref({nullable: true, heap: Type(arrayType)}),
+			mutable: true,
+			init: [RefNull(Type(arrayType))]
+		});
+		passiveArrayTables.push({
+			global: global,
+			count: elementCount,
+			arrayType: arrayType,
+			segment: segment
+		});
+		return global;
+	}
+
 	/**
 	 * Packs all collected string literals into one passive UTF-8 segment and one metadata table, populates the shared
 	 * `__haxeon_string_literal` helper, and returns the start instructions that initialize its globals (or null if unused).
 	 */
 	public function finalizeStringPool():Null<Array<WasmInstruction>> {
 		var hasStrings = stringPoolFn >= 0 && stringPool.count > 0;
-		if (!hasStrings && classNameTable == null && sparseNameTables.length == 0 && sparseIdSets.length == 0)
+		if (!hasStrings && classNameTable == null && sparseNameTables.length == 0 && sparseIdSets.length == 0
+			&& passiveArrayTables.length == 0)
 			return null;
 		var init:Array<WasmInstruction> = [];
 		if (hasStrings) {
@@ -624,6 +694,12 @@ class WasmGcContext {
 			init.push(I32Const(set.count));
 			init.push(ArrayNewData(set.arrayType, set.segment));
 			init.push(GlobalSet(set.global));
+		}
+		for (table in passiveArrayTables) {
+			init.push(I32Const(0));
+			init.push(I32Const(table.count));
+			init.push(ArrayNewData(table.arrayType, table.segment));
+			init.push(GlobalSet(table.global));
 		}
 		return init;
 	}
