@@ -38,6 +38,7 @@ class IrCopyElision {
 		"__string_equal",
 		"__string_hash",
 		"__string_from_int",
+		"__int64_to_string",
 		"__string_from_f64",
 		"__math_ceil",
 		"__math_floor",

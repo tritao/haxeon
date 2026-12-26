@@ -186,7 +186,7 @@ final class IrSymbol {
 				|| StringTools.startsWith(name, "__array_slice_")
 				|| StringTools.startsWith(name, "__array_splice_")
 				|| StringTools.startsWith(name, "__array_join_");
-		return name == "__std_string";
+		return name == "__std_string" || name == "__int64_to_string";
 	}
 
 	/** Underlying process-wide `SymbolId` (`id == symbolId().toInt()`). */
