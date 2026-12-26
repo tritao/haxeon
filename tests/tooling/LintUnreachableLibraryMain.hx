@@ -20,6 +20,9 @@ class LintUnreachableLibraryMain {
 		testStandaloneExecutable(Path.join([base, "standalone-app"]));
 		testWorkspaceAppAndLibrary(Path.join([base, "workspace"]), false);
 		testWorkspaceAppAndLibrary(Path.join([base, "workspace-dep-only"]), true);
+		testMemberLevelAllow(Path.join([base, "member-allow"]));
+		testWorkspaceCrossManifestCallers(Path.join([base, "workspace-cross-manifest"]));
+		testWorkspaceMultiEntryRoot(Path.join([base, "workspace-multi-entry"]));
 		removeTree(base);
 		Sys.println("PASS: library-aware unreachable lint catches dead private/app code without false positives on library public APIs");
 	}
@@ -270,6 +273,235 @@ class LintUnreachableLibraryMain {
 		});
 		if (status != 0 || routed.join(",") != "workspace:unreachable")
 			throw 'expected --only unreachable --workspace to route to workspaceTypedRules, got status=$status routed=$routed';
+	}
+
+	static function testMemberLevelAllow(root:String):Void {
+		write(root, "haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nrootPackage = "scene"\n\n[package]\nname = "scene"\n');
+		write(root, "src/PickResult.hx", [
+			'package scene;',
+			'',
+			'class PickResult {',
+			'	final id:Int;',
+			'	@:allow(scene.Renderer) private function new(id:Int) {',
+			'		this.id = initHelper(id);',
+			'	}',
+			'	@:allow(scene.Interaction) function nativeHandle():Int return id;',
+			'	static function initHelper(id:Int):Int return id + 1;',
+			'	function deadPrivate():Int return 0;',
+			'}',
+			'',
+			'@:allow(scene)',
+			'class ClassLevelAllowed {',
+			'	public static function api():Int return usedHelper();',
+			'	static function usedHelper():Int return 1;',
+			'	static function unusedPrivateOnClassAllow():Int return 2;',
+			'}',
+			''
+		].join("\n"));
+
+		var path = Path.join([root, "src/PickResult.hx"]);
+		var report = TypedLint.find("unreachable", [path], "/");
+		if (report.failed)
+			throw 'member-level @:allow unreachable lint failed: ${report.lines}';
+		assertExactFindings("member-level @:allow", report.lines, [
+			'function scene.PickResult.deadPrivate is never run from any public API',
+			'function scene.ClassLevelAllowed.unusedPrivateOnClassAllow is never run from any public API'
+		]);
+	}
+
+	static function testWorkspaceCrossManifestCallers(root:String):Void {
+		write(root, "demo.workspace.toml", [
+			'version = 1',
+			'',
+			'[dependencies]',
+			'kit = { path = "kit" }',
+			'example-mill = { path = "example-mill" }',
+			'',
+			'[[projects]]',
+			'name = "kit-tests"',
+			'path = "kit/tests/haxeon.toml"',
+			''
+		].join("\n"));
+		write(root, "kit/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nrootPackage = "kit"\n\n[package]\nname = "kit"\n');
+		write(root, "kit/src/Artifact.hx", [
+			'package kit;',
+			'',
+			'class Artifact {',
+			'	var secretProp(get, never):Int;',
+			'	public function new() {}',
+			'	function get_secretProp():Int return 7;',
+			'	static function testOnlyHook():Int return ArtifactCodec.encodeHook();',
+			'	static function trulyDeadPrivate():Int return 99;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "kit/src/ArtifactCodec.hx", [
+			'package kit;',
+			'',
+			'@:allow(kit)',
+			'class ArtifactCodec {',
+			'	static function encodeHook():Int return 42;',
+			'	static function trulyDeadCodecPrivate():Int return 100;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "kit/src/MillFrame.hx", [
+			'package kit;',
+			'',
+			'class MillFrame {',
+			'	public final width:Int;',
+			'	function new(width:Int) {',
+			'		this.width = width;',
+			'	}',
+			'	static function deadFrameHelper():Int return 5;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "kit/tests/haxeon.toml", [
+			'version = 1',
+			'entry = "KitTests"',
+			'sourceRoots = ["src"]',
+			'',
+			'[package]',
+			'name = "kit-tests"',
+			'',
+			'[dependencies]',
+			'kit = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "kit/tests/src/KitTests.hx", [
+			'class KitTests {',
+			'	public static function main():Void {',
+			'		var artifact = new kit.Artifact();',
+			'		var value = @:privateAccess artifact.secretProp + @:privateAccess kit.Artifact.testOnlyHook();',
+			'		trace(value);',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+		write(root, "example-mill/haxeon.toml", [
+			'version = 1',
+			'entry = "MillMain"',
+			'sourceRoots = ["src"]',
+			'',
+			'[package]',
+			'name = "example-mill"',
+			'',
+			'[dependencies]',
+			'kit = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "example-mill/src/BenchMillFrame.hx", [
+			'class BenchMillFrame extends kit.MillFrame {',
+			'	public function new() {',
+			'		super(250);',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+		write(root, "example-mill/src/MillMain.hx", [
+			'class MillMain {',
+			'	public static function main():Void {',
+			'		var frame = new BenchMillFrame();',
+			'		trace(frame.width);',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+
+		var wsPath = Path.join([root, "demo.workspace.toml"]);
+		var artifactPath = Path.join([root, "kit/src/Artifact.hx"]);
+		var codecPath = Path.join([root, "kit/src/ArtifactCodec.hx"]);
+		var framePath = Path.join([root, "kit/src/MillFrame.hx"]);
+
+		// Linting ONLY Artifact.hx still discovers @:privateAccess callers from kit-tests.
+		var artifactReport = TypedLint.findWorkspace("unreachable", wsPath, [artifactPath], root, "stdlib");
+		if (artifactReport.failed)
+			throw 'cross-manifest Artifact.hx lint failed: ${artifactReport.lines}';
+		assertExactFindings("cross-manifest Artifact.hx", artifactReport.lines, [
+			'function kit.Artifact.trulyDeadPrivate is never run from any public API'
+		]);
+
+		// Linting ONLY ArtifactCodec.hx still discovers transitive callers via kit-tests -> Artifact.testOnlyHook.
+		var codecReport = TypedLint.findWorkspace("unreachable", wsPath, [codecPath], root, "stdlib");
+		if (codecReport.failed)
+			throw 'cross-manifest ArtifactCodec.hx lint failed: ${codecReport.lines}';
+		assertExactFindings("cross-manifest ArtifactCodec.hx", codecReport.lines, [
+			'function kit.ArtifactCodec.trulyDeadCodecPrivate is never run from any public API'
+		]);
+
+		// Linting ONLY MillFrame.hx still discovers the subclass super() call from example-mill.
+		var frameReport = TypedLint.findWorkspace("unreachable", wsPath, [framePath], root, "stdlib");
+		if (frameReport.failed)
+			throw 'cross-manifest MillFrame.hx lint failed: ${frameReport.lines}';
+		assertExactFindings("cross-manifest MillFrame.hx", frameReport.lines, [
+			'function kit.MillFrame.deadFrameHelper is never run from any public API'
+		]);
+	}
+
+	static function testWorkspaceMultiEntryRoot(root:String):Void {
+		write(root, "demo.workspace.toml", [
+			'version = 1',
+			'',
+			'[[projects]]',
+			'name = "app-a"',
+			'path = "app/haxeon.toml"',
+			'',
+			'[[projects]]',
+			'name = "app-b"',
+			'path = "app/haxeon.b.toml"',
+			''
+		].join("\n"));
+		write(root, "app/haxeon.toml", 'version = 1\nentry = "MainA"\nsourceRoots = ["src"]\n');
+		write(root, "app/haxeon.b.toml", 'version = 1\nentry = "MainB"\nsourceRoots = ["src"]\n');
+		write(root, "app/src/Shared.hx", [
+			'class Shared {',
+			'	public static function usedByA():Int return helperA();',
+			'	public static function usedByB():Int return helperB();',
+			'	static function helperA():Int return 1;',
+			'	static function helperB():Int return 2;',
+			'	public static function usedByNeither():Int return 3;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "app/src/MainA.hx", [
+			'class MainA {',
+			'	public static function main():Void {',
+			'		trace(Shared.usedByA());',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+		write(root, "app/src/MainB.hx", [
+			'class MainB {',
+			'	public static function main():Void {',
+			'		trace(Shared.usedByB());',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+
+		var wsPath = Path.join([root, "demo.workspace.toml"]);
+		var srcDir = Path.join([root, "app/src"]);
+		var sharedPath = Path.join([root, "app/src/Shared.hx"]);
+
+		// Linting the whole shared src/ directory keeps MainA and MainB callers alive.
+		var dirReport = TypedLint.findWorkspace("unreachable", wsPath, [srcDir], root, "stdlib");
+		if (dirReport.failed)
+			throw 'multi-entry dir lint failed: ${dirReport.lines}';
+		assertExactFindings("multi-entry src/", dirReport.lines, [
+			'function Shared.usedByNeither is never run from any entry (MainA, MainB)'
+		]);
+
+		// Linting ONLY Shared.hx lazily checks sibling manifest app-b sharing app/src/.
+		var singleReport = TypedLint.findWorkspace("unreachable", wsPath, [sharedPath], root, "stdlib");
+		if (singleReport.failed)
+			throw 'multi-entry single file lint failed: ${singleReport.lines}';
+		assertExactFindings("multi-entry Shared.hx", singleReport.lines, [
+			'function Shared.usedByNeither is never run from any entry (MainA, MainB)'
+		]);
 	}
 
 	static function assertExactFindings(label:String, lines:Array<String>, expectedSubstrings:Array<String>):Void {

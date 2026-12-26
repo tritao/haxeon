@@ -10,8 +10,10 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   `redundant-boolean`).
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
   `integer-text`, `missing-import`, `shadowed-local`). `unreachable` is library-aware: executable packages root from
-  `entry`, while library packages (no `entry`) root from every `public` API declaration so dead `private`/`internal`
-  helpers are caught without flagging public library APIs.
+  `entry`, while library packages (no `entry`) root from every `public` API declaration and member-level `@:allow(...)`
+  friend export so dead `private`/`internal` helpers are caught without flagging public library APIs. In `--workspace`
+  mode, any remaining candidates lazily consult sibling manifests sharing a source root and dependent workspace
+  manifests (such as test harnesses using `@:privateAccess`/`@:access` or cross-package subclasses).
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
   `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, `catch-exception`, `catch-string`,
   `unwrap-in-try`, `silent-catch`, `catch-cleanup-defer`, `no-unsafe-cast`, `no-dynamic`, `no-untyped`,

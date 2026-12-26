@@ -89,7 +89,8 @@ class UnreachableFunctions {
 	 *   are rooted, as well as all static field initializers of the program.
 	 * - When `libraryModules` is non-null, every `public` API declaration in those modules (public module functions,
 	 *   public classes/structs/abstracts/enums and their public methods, constructors, property accessors, operators,
-	 *   conversions, static initializers, and public interface contracts) is treated as a reachability root.
+	 *   conversions, static initializers, public interface contracts, and member-level `@:allow(...)` friend exports)
+	 *   is treated as a reachability root.
 	 * - `@:keep`, `@:expose`, `@:native`, `@:test`, and `__init__` are rooted in all modules.
 	 */
 	public static function findInTyped(compiler:Compiler, analysis:AnalysisResult, modules:Array<String>,
@@ -194,7 +195,9 @@ class UnreachableFunctions {
 
 	/**
 	 * Collects reachability roots from AST metadata (`@:keep`, `@:expose`, `@:native`, `@:test`, `__init__`) across all
-	 * `allModules`, plus every `public` API declaration in `libraryModules` (if given).
+	 * `allModules`, plus every `public` API declaration and member-level `@:allow(...)` friend export in `libraryModules`
+	 * (if given). Class-level `@:allow(...)` is intentionally not rooted here so unused private helpers remain catchable
+	 * while actually-called cross-package members are marked reached by callers.
 	 */
 	static function collectRoots(compiler:Compiler, allModules:Array<String>,
 			libraryModules:Null<Map<String, Bool>>):CollectedRoots {
@@ -323,7 +326,8 @@ class UnreachableFunctions {
 				if (isExternFunction(fn))
 					continue;
 				var name = ModuleCanonicalizer.canonicalName(moduleName, fn.name);
-				if (hasRootMetadata(fn.metadata) || (isLibrary && isPublicVisibility(fn.visibility, true)))
+				if (hasRootMetadata(fn.metadata)
+					|| (isLibrary && (isPublicVisibility(fn.visibility, true) || hasMeta(fn.metadata, "allow"))))
 					addFunction(name);
 			}
 
@@ -332,7 +336,7 @@ class UnreachableFunctions {
 			if (isLibrary && moduleFields != null) {
 				var storage = ModuleFields.storageName(moduleName);
 				for (field in moduleFields)
-					if (isPublicVisibility(field.visibility, true)) {
+					if (isPublicVisibility(field.visibility, true) || hasMeta(field.metadata, "allow")) {
 						addStaticInit(storage);
 						if (field.readAccess == AstFieldAccess.GetAccess)
 							addFunction(ModuleCanonicalizer.canonicalName(moduleName, "get_" + field.name));
@@ -413,6 +417,7 @@ class UnreachableFunctions {
 					if (classIsPublic) {
 						var isPublicMethod = isPublicVisibility(method.visibility, publicByDefault)
 							|| publicAccessors.exists(method.name)
+							|| hasMeta(method.metadata, "allow")
 							|| hasMeta(method.metadata, "resolve")
 							|| method.name == "toString";
 						if (!isPublicMethod && method.isOverride == true) {
@@ -424,6 +429,10 @@ class UnreachableFunctions {
 							if (!method.isStatic && method.name != "new")
 								addDispatch(owner, false, method.name);
 						}
+					} else if (hasMeta(method.metadata, "allow")) {
+						addFunction(fnName);
+						if (!method.isStatic && method.name != "new")
+							addDispatch(owner, false, method.name);
 					} else if (method.isOverride == true) {
 						// For a private/internal subclass overriding an external/stdlib base method, root it once
 						// the subclass is constructed (not unconditionally, so unconstructed dead private classes
@@ -461,10 +470,14 @@ class UnreachableFunctions {
 						addFunction(fnName);
 						continue;
 					}
-					if (!absIsPublic)
+					if (!absIsPublic) {
+						if (isLibrary && hasMeta(method.metadata, "allow"))
+							addFunction(fnName);
 						continue;
+					}
 					var isPublicMethod = isPublicVisibility(method.visibility, publicByDefault)
 						|| publicAccessors.exists(method.name)
+						|| hasMeta(method.metadata, "allow")
 						|| hasMeta(method.metadata, "op")
 						|| hasMeta(method.metadata, "from")
 						|| hasMeta(method.metadata, "to")
@@ -485,7 +498,8 @@ class UnreachableFunctions {
 						addStaticInit(TypeStatics.storageName(owner));
 						for (method in decl.methods ?? [])
 							if (!isExternFunction(method)
-								&& (isPublicVisibility(method.visibility, false) || method.name == "toString"))
+								&& (isPublicVisibility(method.visibility, false) || hasMeta(method.metadata, "allow")
+								|| method.name == "toString"))
 								addFunction(ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name));
 					}
 		}
@@ -502,7 +516,7 @@ class UnreachableFunctions {
 	static function collectPublicAccessors(fields:Array<AstField>, publicByDefault:Bool):Map<String, Bool> {
 		var accessors:Map<String, Bool> = [];
 		for (field in fields)
-			if (isPublicVisibility(field.visibility, publicByDefault)) {
+			if (isPublicVisibility(field.visibility, publicByDefault) || hasMeta(field.metadata, "allow")) {
 				if (field.readAccess == AstFieldAccess.GetAccess)
 					accessors.set("get_" + field.name, true);
 				if (field.writeAccess == AstFieldAccess.SetAccess)
