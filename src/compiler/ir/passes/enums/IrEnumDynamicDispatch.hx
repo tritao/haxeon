@@ -349,6 +349,21 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return preparedFromCache;
 
+	static function sameNameSetExcept(prev:Null<Map<String, Bool>>, next:Null<Map<String, Bool>>,
+			removed:Map<String, Bool>, added:Map<String, Bool>):Bool {
+		if (prev == next)
+			return true;
+		if (prev == null || next == null)
+			return false;
+		for (name in prev.keys())
+			if (!next.exists(name) && !removed.exists(name))
+				return false;
+		for (name in next.keys())
+			if (!prev.exists(name) && !added.exists(name))
+				return false;
+		return true;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, index:IrFunctionIndex):Void {
 		functionNames = index;
 		preparedFromCache = false;
@@ -360,9 +375,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		if (cached != null && memos != null
 			&& cached.hasReflection == (program != null)
 			&& (!cached.hasReflection || cached.usedReflection == usedReflection)
-			&& cached.functionsIn.length == functions.length
 			&& summaries.length == functions.length
-			&& compiler.ir.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)
 			&& (!usedReflection || compiler.ir.IrDeclarationEquality.sameStringArrays(cached.reflectable,
 			reflectableObjects))
 			&& (program == null
@@ -374,50 +387,195 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			&& compiler.ir.IrDeclarationEquality.sameCNatives(cached.cNativesIn, program.cNatives)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(cached.reachedNatives,
 			program.reachedNatives)))) {
+			var prevFns = cached.functionsIn,
+				prevSums = cached.summariesIn,
+				curLen = functions.length,
+				prevLen = prevFns.length;
 			var helperTargets = new SymbolMap<Bool>();
 			for (name in cached.reflectiveEqualities)
 				helperTargets.set(SymbolTable.intern(name), true);
-			var hasReflectiveTargets = !helperTargets.isEmpty(),
-				ok = true,
-				dirty:Null<Array<Int>> = null;
-			var fastChanged = currentRunSince != 0 && cached.preparedRun == currentRunSince ? currentRunChanged : null;
-			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
-			for (pos in 0...scanCount) {
-				var i = fastChanged != null ? fastChanged[pos] : pos;
-				var fn = functions[i], prev = cached.functionsIn[i];
-				if (fn != prev) {
-					if (dirty != null && dirty.length >= 64) {
-						ok = false;
-						break;
+			var hasReflectiveTargets = !helperTargets.isEmpty();
+			var cacheMatched = false;
+			if (curLen == prevLen && compiler.ir.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				var fastChanged = currentRunSince != 0
+					&& cached.preparedRun == currentRunSince ? currentRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : curLen;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
+					var fn = functions[i], prev = prevFns[i];
+					if (fn != prev) {
+						if (dirty != null && dirty.length >= 64) {
+							ok = false;
+							break;
+						}
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()
+							|| cached.sensitiveNames.exists(fn.symbol.symbolId())
+							|| (switch fn.kind {
+								case EnumEquality(_): true;
+								default: false;
+							})
+								|| (summaries[i] & PREPARE_BITS) != (prevSums[i] & PREPARE_BITS)
+								|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+								|| ((summaries[i] & BOXES != 0) && reached(fn)
+								&& !compiler.ir.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
+								|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionClosures(fn, prev))
+								|| (hasReflectiveTargets
+								&& !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets)))
+								{
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
 					}
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| cached.sensitiveNames.exists(fn.symbol.symbolId())
-						|| (switch fn.kind {
-							case EnumEquality(_): true;
-							default: false;
-						})
-							|| (summaries[i] & PREPARE_BITS) != (cached.summariesIn[i] & PREPARE_BITS)
-							|| !compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
-							|| ((summaries[i] & BOXES != 0) && reached(fn)
-							&& !compiler.ir.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
-							|| (program != null && reached(fn) && !IrEnumEscapeReach.sameFunctionClosures(fn, prev))
-							|| (hasReflectiveTargets
-							&& !compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets))) {
-						ok = false;
-						break;
+				}
+				if (ok) {
+					memos.enumDynamicDispatchCache.changeInPlace();
+					if (dirty != null)
+						for (idx in dirty) {
+							prevFns[idx] = functions[idx];
+							prevSums[idx] = summaries[idx];
+						}
+					cacheMatched = true;
+				}
+			} else if (curLen > prevLen ? curLen - prevLen <= 32 : prevLen - curLen <= 32) {
+				var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+				while (prefixLen < minLen
+					&& functions[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& functions[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
+					.symbol.functionKey())
+					suffixLen++;
+				var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+				if (midCur <= 32 && midPrev <= 32) {
+					var ok = true,
+						dirtyCount = 0,
+						removedNames:Map<String, Bool> = [],
+						addedNames:Map<String, Bool> = [];
+					inline function samePair(i:Int, old:Int):Bool {
+						var fn = functions[i], prev = prevFns[old];
+						if (fn == prev)
+							return true;
+						if (++dirtyCount > 64)
+							return false;
+						return !cached.sensitiveNames.exists(fn.symbol.symbolId())
+							&& !(switch fn.kind {
+								case EnumEquality(_): true;
+								default: false;
+							})
+								&& (summaries[i] & PREPARE_BITS) == (prevSums[old] & PREPARE_BITS)
+								&& compiler.ir.reuse.IrWalkTables.sameDeclaration(fn, prev)
+								&& ((summaries[i] & BOXES == 0) || !reached(fn)
+								|| compiler.ir.IrTypeIds.sameList(boxesOf(fn), boxesOf(prev)))
+								&& (program == null || !reached(fn) || IrEnumEscapeReach.sameFunctionClosures(fn, prev))
+								&& (!hasReflectiveTargets
+								|| compiler.ir.analysis.IrTypeAwareWalk.sameTargetReferences(fn, prev, helperTargets));
 					}
-					if (dirty == null)
-						dirty = [];
-					dirty.push(i);
+					inline function inertAdded(fn:IrFunction, sum:Int):Bool {
+						var symId = fn.symbol.symbolId();
+						if (cached.sensitiveNames.exists(symId) || cached.taken.exists(symId)
+							|| (switch fn.kind {
+								case EnumEquality(_): true;
+								default: false;
+							}))
+								return false;
+						if (!reached(fn))
+							return true;
+						return (sum & PREPARE_BITS) == 0
+							&& (program == null || !IrEnumEscapeReach.hasFunctionClosures(fn))
+							&& (!hasReflectiveTargets
+							|| !compiler.ir.analysis.IrTypeAwareWalk.referencesAnyTarget(fn, helperTargets));
+					}
+					inline function inertRemoved(prev:IrFunction, sum:Int):Bool {
+						var symId = prev.symbol.symbolId();
+						if (cached.sensitiveNames.exists(symId) || cached.dropped.exists(symId)
+							|| (switch prev.kind {
+								case EnumEquality(_): true;
+								default: false;
+							}))
+								return false;
+						if (cached.unreached != null && cached.unreached.exists(prev.name))
+							return true;
+						return (sum & PREPARE_BITS) == 0
+							&& (program == null || !IrEnumEscapeReach.hasFunctionClosures(prev))
+							&& (!hasReflectiveTargets
+							|| !compiler.ir.analysis.IrTypeAwareWalk.referencesAnyTarget(prev, helperTargets));
+					}
+					for (i in 0...prefixLen)
+						if (!samePair(i, i)) {
+							ok = false;
+							break;
+						}
+					var shift = prevLen - curLen;
+					if (ok)
+						for (i in (curLen - suffixLen)...curLen)
+							if (!samePair(i, i + shift)) {
+								ok = false;
+								break;
+							}
+					if (ok) {
+						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						for (old in prefixLen...prefixLen + midPrev)
+							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
+						for (i in prefixLen...prefixLen + midCur) {
+							var fn = functions[i], old = midPrevByKey.get(fn.symbol.functionKey());
+							if (old != null) {
+								matchedPrev.set(old, true);
+								if (!samePair(i, old)) {
+									ok = false;
+									break;
+								}
+							} else {
+								if (!inertAdded(fn, summaries[i])) {
+									ok = false;
+									break;
+								}
+								addedNames.set(fn.name, true);
+							}
+						}
+						if (ok)
+							for (old in prefixLen...prefixLen + midPrev)
+								if (!matchedPrev.exists(old)) {
+									var prev = prevFns[old];
+									if (!inertRemoved(prev, prevSums[old])) {
+										ok = false;
+										break;
+									}
+									removedNames.set(prev.name, true);
+								}
+					}
+					if (ok && sameNameSetExcept(cached.unreached, unreached, removedNames, addedNames)) {
+						memos.enumDynamicDispatchCache.changeInPlace();
+						if (midCur == 1 && midPrev == 0) {
+							prevFns.insert(prefixLen, functions[prefixLen]);
+							prevSums.insert(prefixLen, summaries[prefixLen]);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i]) {
+									prevFns[i] = functions[i];
+									prevSums[i] = summaries[i];
+								}
+						} else if (midCur == 0 && midPrev == 1) {
+							prevFns.splice(prefixLen, 1);
+							prevSums.splice(prefixLen, 1);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i]) {
+									prevFns[i] = functions[i];
+									prevSums[i] = summaries[i];
+								}
+						} else {
+							cached.functionsIn = functions.copy();
+							cached.summariesIn = summaries.copy();
+						}
+						cached.unreached = unreached == null ? null : unreached.copy();
+						cacheMatched = true;
+					}
 				}
 			}
-			if (ok) {
-				memos.enumDynamicDispatchCache.changeInPlace();
-				if (dirty != null)
-					for (idx in dirty) {
-						cached.functionsIn[idx] = functions[idx];
-						cached.summariesIn[idx] = summaries[idx];
-					}
+			if (cacheMatched) {
 				cached.preparedRun = currentRunNumber;
 				requests = cached.requests.copy();
 				var restoredRequested:Array<EnumDynamicRequest> = [];
@@ -584,8 +742,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				cNativesIn: program == null ? [] : program.cNatives.copy(),
 				reachedNatives: program == null
 					|| program.reachedNatives == null ? null : program.reachedNatives.copy(),
-				functionsIn: functions.copy(),
-				summariesIn: summaries.copy(),
+				functionsIn: IrFunctionStages.copyWithHeadroom(functions),
+				summariesIn: IrFunctionStages.copyWithHeadroom(summaries),
 				sensitiveNames: sensitiveNames.copy(),
 				requests: requests.copy(),
 				requestedIds: [for (r in requested) r.id],
@@ -777,27 +935,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				template = cache.finishTemplate,
 				outIndexOfIn = cache.finishOutIndexOfIn;
 			if (prevIn != null && template != null && outIndexOfIn != null
-				&& prevIn.length == functions.length
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(unboxKeyNames, cache.finishUnboxNames)
 				&& compiler.ir.IrDeclarationEquality.sameStringArrays(testKeyNames, cache.finishTestNames)) {
-				var ok = true, dirty:Null<Array<Int>> = null;
-				var fastChanged = cache.finishedRun != 0
-					&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
-				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
-				for (pos in 0...scanCount) {
-					var i = fastChanged != null ? fastChanged[pos] : pos;
-					var fn = functions[i], prev = prevIn[i];
-					if (fn != prev) {
-						if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
-							ok = false;
-							break;
-						}
-						if (dirty == null)
-							dirty = [];
-						dirty.push(i);
-					}
-				}
-				if (ok) {
+				inline function holdHelpers():Void {
 					var db = session.database;
 					var namedSlots = cache.finishNamedKeys;
 					if (namedSlots != null)
@@ -810,31 +950,135 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 							derivedKind.hold(db, slot);
 					}
 					session.stageFacts.markStageLive(db, STAGE + ":helpers");
-					var outDirty:Array<Int> = [];
-					if (dirty != null)
-						for (idx in dirty) {
-							var fn = functions[idx];
-							prevIn[idx] = fn;
-							var outPos = outIndexOfIn[idx];
-							if (outPos >= 0) {
-								template[outPos] = fn;
-								outDirty.push(outPos);
+				}
+				if (prevIn.length == functions.length) {
+					var ok = true, dirty:Null<Array<Int>> = null;
+					var fastChanged = cache.finishedRun != 0
+						&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
+					var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+					for (pos in 0...scanCount) {
+						var i = fastChanged != null ? fastChanged[pos] : pos;
+						var fn = functions[i], prev = prevIn[i];
+						if (fn != prev) {
+							if (fn.symbol.functionKey() != prev.symbol.functionKey()) {
+								ok = false;
+								break;
+							}
+							if (dirty == null)
+								dirty = [];
+							dirty.push(i);
+						}
+					}
+					if (ok) {
+						holdHelpers();
+						var outDirty:Array<Int> = [];
+						if (dirty != null)
+							for (idx in dirty) {
+								var fn = functions[idx];
+								prevIn[idx] = fn;
+								var outPos = outIndexOfIn[idx];
+								if (outPos >= 0) {
+									template[outPos] = fn;
+									outDirty.push(outPos);
+								}
+							}
+						cache.finishedRun = finishRunNumber;
+						lastFinishChanged = outDirty;
+						trackedOutput = true;
+						session.borrowedBaseline = template;
+						return template;
+					}
+				} else if ((functions.length == prevIn.length + 1 || prevIn.length == functions.length + 1)
+					&& template != functions) {
+					var curLen = functions.length,
+						prevLen = prevIn.length,
+						prefixLen = 0,
+						minLen = curLen < prevLen ? curLen : prevLen;
+					while (prefixLen < minLen
+						&& functions[prefixLen].symbol.functionKey() == prevIn[prefixLen].symbol.functionKey())
+						prefixLen++;
+					var suffixLen = 0, maxSuffix = minLen - prefixLen;
+					while (suffixLen < maxSuffix
+						&& functions[curLen - 1 - suffixLen].symbol.functionKey() == prevIn[prevLen - 1 - suffixLen]
+						.symbol.functionKey())
+						suffixLen++;
+					var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+					if (midCur == 1 && midPrev == 0 && !dropped.exists(functions[prefixLen].symbol.symbolId())) {
+						var insertOut = -1;
+						for (k in prefixLen...prevLen)
+							if (outIndexOfIn[k] >= 0) {
+								insertOut = outIndexOfIn[k];
+								break;
+							}
+						if (insertOut < 0) {
+							var lastKeep = -1;
+							var k = prefixLen - 1;
+							while (k >= 0) {
+								if (outIndexOfIn[k] >= 0) {
+									lastKeep = outIndexOfIn[k];
+									break;
+								}
+								k--;
+							}
+							insertOut = lastKeep + 1;
+						}
+						holdHelpers();
+						var insertedFn = functions[prefixLen];
+						prevIn.insert(prefixLen, insertedFn);
+						outIndexOfIn.insert(prefixLen, insertOut);
+						for (k in (prefixLen + 1)...outIndexOfIn.length)
+							if (outIndexOfIn[k] >= 0)
+								outIndexOfIn[k]++;
+						template.insert(insertOut, insertedFn);
+						for (i in 0...curLen) {
+							var fn = functions[i];
+							if (prevIn[i] != fn) {
+								prevIn[i] = fn;
+								var outPos = outIndexOfIn[i];
+								if (outPos >= 0)
+									template[outPos] = fn;
 							}
 						}
-					cache.finishedRun = finishRunNumber;
-					lastFinishChanged = outDirty;
-					trackedOutput = true;
-					session.borrowedBaseline = template;
-					return template;
+						cache.finishedRun = finishRunNumber;
+						lastFinishChanged = null;
+						trackedOutput = true;
+						session.borrowedBaseline = template;
+						return template;
+					} else if (midCur == 0 && midPrev == 1 && outIndexOfIn[prefixLen] >= 0) {
+						var removeOut = outIndexOfIn[prefixLen];
+						holdHelpers();
+						prevIn.splice(prefixLen, 1);
+						outIndexOfIn.splice(prefixLen, 1);
+						for (k in prefixLen...outIndexOfIn.length)
+							if (outIndexOfIn[k] >= 0)
+								outIndexOfIn[k]--;
+						template.splice(removeOut, 1);
+						for (i in 0...curLen) {
+							var fn = functions[i];
+							if (prevIn[i] != fn) {
+								prevIn[i] = fn;
+								var outPos = outIndexOfIn[i];
+								if (outPos >= 0)
+									template[outPos] = fn;
+							}
+						}
+						cache.finishedRun = finishRunNumber;
+						lastFinishChanged = null;
+						trackedOutput = true;
+						session.borrowedBaseline = template;
+						return template;
+					}
 				}
 			}
 		}
 		var canCacheFinish = cache != null && session != null && !session.checks,
-			baselineIn = canCacheFinish ? functions.copy() : null,
-			outIndexOfIn = canCacheFinish ? [] : null;
+			baselineIn = canCacheFinish ? IrFunctionStages.copyWithHeadroom(functions) : null,
+			outIndexOfIn:Null<Array<Int>> = canCacheFinish ? [] : null;
 		var rewritten:Array<IrFunction> = [];
-		if (outIndexOfIn != null)
+		if (outIndexOfIn != null) {
+			outIndexOfIn.reserve(functions.length + 16);
 			outIndexOfIn.resize(functions.length);
+		}
 		var hasDropped = !dropped.isEmpty();
 		for (i in 0...functions.length) {
 			var fn = functions[i];
@@ -893,7 +1137,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			cache.finishBaselineIn = baselineIn;
 			cache.finishedRun = finishRunNumber;
 			// The stages after this one may edit the array they are given in place (`IrEntryPrune` stubs into it).
-			cache.finishTemplate = rewritten.copy();
+			cache.finishTemplate = IrFunctionStages.copyWithHeadroom(rewritten);
 			cache.finishOutIndexOfIn = outIndexOfIn;
 			cache.finishUnboxNames = unboxKeyNames;
 			cache.finishTestNames = testKeyNames;

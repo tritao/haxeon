@@ -2193,7 +2193,7 @@ typedef IrInterfaceDispatchCache = {
 typedef IrGenericOwnerErasureCache = {
 	final facts:compiler.ir.pipeline.ProgramFacts;
 	final objects:Array<compiler.ir.Ir.IrObject>;
-	final functionsIn:Array<IrFunction>;
+	var functionsIn:Array<IrFunction>;
 	final generated:Array<IrFunction>;
 	final derivedSlots:Array<Int>;
 }
@@ -2206,13 +2206,13 @@ typedef IrEntryPruneCache = {
 	/** The walk last pruned by, and the revision of the liveness it published (`IrLiveness.changedIn`). */
 	var walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 
-	final liveness:Int;
+	var liveness:Int;
 	final roots:Array<String>;
 	final initializers:Array<String>;
 	final initializerSet:SymbolMap<Bool>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
-	final functionsIn:Array<IrFunction>;
-	final keptOutIndex:Array<Int>;
+	var functionsIn:Array<IrFunction>;
+	var keptOutIndex:Array<Int>;
 	final functionsOut:Array<IrFunction>;
 	final objectsOut:Array<compiler.ir.Ir.IrObject>;
 	final stubSlots:Array<Int>;
@@ -2224,12 +2224,12 @@ typedef IrDispatchWalkCache = {
 	/** The walk the unreached set was made from, and the revision of the liveness it published (`IrLiveness.changedIn`). */
 	var walked:compiler.ir.analysis.IrTypeAwareWalk.IrWalkResult;
 
-	final liveness:Int;
+	var liveness:Int;
 
 	/** The keys (`IrSymbol.functionKey`) of the functions the set was made for, in their order: the cache holds none of them. */
-	final keys:Array<Int>;
+	var keys:Array<Int>;
 
-	final unreached:Map<String, Bool>;
+	var unreached:Map<String, Bool>;
 }
 
 typedef IrTypedDispatchPlacement = {
@@ -2254,7 +2254,7 @@ typedef IrTypedDispatchCache = {
 typedef IrEnumDynamicDispatchInputCache = {
 
 	/** The revision of the dispatch walk's liveness the filtered functions were made from (`IrLiveness.changedIn`). */
-	final liveness:Int;
+	var liveness:Int;
 	final pruneFromEntry:Bool;
 	final entryPoint:Null<String>;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
@@ -2264,8 +2264,8 @@ typedef IrEnumDynamicDispatchInputCache = {
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
 	final reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>>;
-	final functionsIn:Array<IrFunction>;
-	final reachedPosOfIndex:Array<Int>;
+	var functionsIn:Array<IrFunction>;
+	var reachedPosOfIndex:Array<Int>;
 	var functionsOut:Array<IrFunction>;
 	final nativesOut:Array<compiler.ir.Ir.IrNative>;
 	final cNativesOut:Array<compiler.ir.Ir.IrCNative>;
@@ -2273,7 +2273,7 @@ typedef IrEnumDynamicDispatchInputCache = {
 
 typedef IrEnumDynamicDispatchCache = {
 	var preparedRun:Int;
-	final unreached:Null<Map<String, Bool>>;
+	var unreached:Null<Map<String, Bool>>;
 	final hasReflection:Bool;
 	final usedReflection:Bool;
 	final reflectable:Null<Array<String>>;
@@ -2284,8 +2284,8 @@ typedef IrEnumDynamicDispatchCache = {
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final cNativesIn:Array<compiler.ir.Ir.IrCNative>;
 	final reachedNatives:Null<compiler.core.Symbol.SymbolMap<Bool>>;
-	final functionsIn:Array<IrFunction>;
-	final summariesIn:Array<Int>;
+	var functionsIn:Array<IrFunction>;
+	var summariesIn:Array<Int>;
 	final sensitiveNames:SymbolMap<Bool>;
 	final requests:SymbolMap<compiler.ir.Ir.IrType>;
 	final requestedIds:Array<String>;
@@ -2372,15 +2372,16 @@ typedef IrClosedEnumTagTableCache = {
 }
 
 typedef IrValueDynamicDispatchCache = {
+	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
-	final unreached:Null<Map<String, Bool>>;
+	var unreached:Null<Map<String, Bool>>;
 	final createdClasses:Null<Map<String, Bool>>;
 	final reachedNatives:Null<SymbolMap<Bool>>;
-	final functionsIn:Array<IrFunction>;
-	final summariesIn:Array<Int>;
-	final escapeSigs:Null<haxe.ds.IntMap<Array<Int>>>;
+	var functionsIn:Array<IrFunction>;
+	var summariesIn:Array<Int>;
+	var escapeSigs:Null<haxe.ds.IntMap<Array<Int>>>;
 	final requested:Array<compiler.ir.passes.values.IrValueDynamicDispatch.IrValueDynamicRequest>;
 	final needsEqual:Bool;
 	var hasEqualOut:Bool;
@@ -2391,7 +2392,7 @@ typedef IrValueDynamicDispatchCache = {
 typedef IrOverrideBridgesCache = {
 	var preparedRun:Int;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
-	final functionsIn:Array<IrFunction>;
+	var functionsIn:Array<IrFunction>;
 	final methodNames:SymbolMap<Bool>;
 	final byName:compiler.ir.IrObjectTable;
 	final bridges:Array<IrFunction>;

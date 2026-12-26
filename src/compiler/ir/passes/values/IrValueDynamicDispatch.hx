@@ -78,6 +78,18 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	final stageMemos:Null<IrStageMemos>;
 	var cacheHit:Null<IrValueDynamicDispatchCache> = null;
 	var pendingCache:Null<IrValueDynamicDispatchCache> = null;
+	var currentRunNumber = 0;
+	var currentRunSince = 0;
+	var currentRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		currentRunNumber = run.number;
+		currentRunSince = run.since;
+		currentRunChanged = run.changed;
+		prepare(functions, summaries, names);
+		currentRunChanged = null;
+	}
 
 	/** In a session `stageMemos` derives the dispatcher (`IrDerivedHelpers`) lazily; without, it is made. */
 	public function new(declarations:IrProgramIndex, ?unreached:Map<String, Bool>, ?createdClasses:Map<String, Bool>,
@@ -268,16 +280,30 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return false;
 	}
 
+	static function sameNameSetExcept(prev:Null<Map<String, Bool>>, next:Null<Map<String, Bool>>,
+			removed:Map<String, Bool>, added:Map<String, Bool>):Bool {
+		if (prev == next)
+			return true;
+		if (prev == null || next == null)
+			return false;
+		for (name in prev.keys())
+			if (!next.exists(name) && !removed.exists(name))
+				return false;
+		for (name in next.keys())
+			if (!prev.exists(name) && !added.exists(name))
+				return false;
+		return true;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		this.names = names;
 		var memos = stageMemos,
 			cache = memos != null ? memos.valueDynamicDispatchCache.active(memos.checks) : null;
 		if (cache != null && memos != null
-			&& cache.functionsIn.length == functions.length
+			&& summaries.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)
 			&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, declarations.interfaces())
 			&& IrDeclarationEquality.sameEnums(cache.enumsIn, declarations.enums())
-			&& IrDeclarationEquality.sameNameSet(cache.unreached, unreached)
 			&& IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
 			&& IrDeclarationEquality.sameSymbolSet(cache.reachedNatives, reachedNatives)) {
 			var hasValues = false;
@@ -289,37 +315,151 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			var reflectsEnums = cache.needsEqual && hasValues && reachesEnumReflection();
 			var escapeMask = HAS_VALUE_ESCAPE | HAS_DYN_FIELD | (reflectsEnums ? HAS_ENUM_ESCAPE : 0);
 			var cachedEscapes = cache.escapeSigs;
-			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
-				var fn = functions[i], prev = cache.functionsIn[i];
-				if (fn != prev) {
-					var declMatters = fn.retention != Reachable || prev.retention != Reachable
-						|| isValueEquality(fn) || isValueEquality(prev);
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| summaries[i] != cache.summariesIn[i]
-						|| (declMatters && !IrWalkTables.sameDeclaration(fn, prev))
-						|| (cache.needsEqual && hasValues
-						&& (unreached == null || !unreached.exists(fn.name))
-						&& ((summaries[i] | cache.summariesIn[i]) & escapeMask) != 0
-						&& !sameFunctionEscapes(fn, prev, reflectsEnums,
-						cachedEscapes == null ? null : cachedEscapes.get(i), cachedEscapes != null))) {
-						ok = false;
-						break;
+			var prevFns = cache.functionsIn,
+				prevSums = cache.summariesIn,
+				curLen = functions.length,
+				prevLen = prevFns.length;
+			if (curLen == prevLen && IrDeclarationEquality.sameNameSet(cache.unreached, unreached)) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				var fastChanged = currentRunSince != 0
+					&& cache.preparedRun == currentRunSince ? currentRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : curLen;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
+					var fn = functions[i], prev = prevFns[i];
+					if (fn != prev) {
+						var declMatters = fn.retention != Reachable || prev.retention != Reachable
+							|| isValueEquality(fn) || isValueEquality(prev);
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()
+							|| summaries[i] != prevSums[i]
+							|| (declMatters && !IrWalkTables.sameDeclaration(fn, prev))
+							|| (cache.needsEqual && hasValues
+							&& (unreached == null || !unreached.exists(fn.name))
+							&& ((summaries[i] | prevSums[i]) & escapeMask) != 0
+							&& !sameFunctionEscapes(fn, prev, reflectsEnums,
+							cachedEscapes == null ? null : cachedEscapes.get(i), cachedEscapes != null))) {
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
 					}
-					if (dirty == null)
-						dirty = [];
-					dirty.push(i);
 				}
-			}
-			if (ok) {
-				memos.valueDynamicDispatchCache.changeInPlace();
-				if (dirty != null)
-					for (idx in dirty)
-						cache.functionsIn[idx] = functions[idx];
-				requested = cache.requested;
-				needsEqual = cache.needsEqual;
-				cacheHit = cache;
-				return;
+				if (ok) {
+					memos.valueDynamicDispatchCache.changeInPlace();
+					if (dirty != null)
+						for (idx in dirty)
+							prevFns[idx] = functions[idx];
+					cache.preparedRun = currentRunNumber;
+					requested = cache.requested;
+					needsEqual = cache.needsEqual;
+					cacheHit = cache;
+					return;
+				}
+			} else if (curLen > prevLen ? curLen - prevLen <= 32 : prevLen - curLen <= 32) {
+				var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+				while (prefixLen < minLen
+					&& functions[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& functions[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
+					.symbol.functionKey())
+					suffixLen++;
+				var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+				if (midCur <= 32 && midPrev <= 32) {
+					var ok = true,
+						removedNames:Map<String, Bool> = [],
+						addedNames:Map<String, Bool> = [];
+					inline function inertFn(fn:IrFunction, sum:Int, unr:Null<Map<String, Bool>>):Bool
+						return (unr != null && unr.exists(fn.name))
+							|| ((sum & (CALLS_EQUAL | escapeMask)) == 0 && !isValueEquality(fn)
+							&& fn.retention == Reachable);
+					inline function samePair(i:Int, old:Int):Bool {
+						var fn = functions[i], prev = prevFns[old];
+						if (fn == prev)
+							return true;
+						var declMatters = fn.retention != Reachable || prev.retention != Reachable
+							|| isValueEquality(fn) || isValueEquality(prev);
+						return summaries[i] == prevSums[old]
+							&& (!declMatters || IrWalkTables.sameDeclaration(fn, prev))
+							&& (!cache.needsEqual || !hasValues
+							|| (unreached != null && unreached.exists(fn.name))
+							|| ((summaries[i] | prevSums[old]) & escapeMask) == 0
+							|| sameFunctionEscapes(fn, prev, reflectsEnums,
+							cachedEscapes == null ? null : cachedEscapes.get(old), cachedEscapes != null));
+					}
+					for (i in 0...prefixLen)
+						if (!samePair(i, i)) {
+							ok = false;
+							break;
+						}
+					var shift = prevLen - curLen;
+					if (ok)
+						for (i in (curLen - suffixLen)...curLen)
+							if (!samePair(i, i + shift)) {
+								ok = false;
+								break;
+							}
+					if (ok) {
+						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						for (old in prefixLen...prefixLen + midPrev)
+							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
+						for (i in prefixLen...prefixLen + midCur) {
+							var fn = functions[i], old = midPrevByKey.get(fn.symbol.functionKey());
+							if (old != null) {
+								matchedPrev.set(old, true);
+								if (!samePair(i, old)) {
+									ok = false;
+									break;
+								}
+							} else {
+								if (!inertFn(fn, summaries[i], unreached)) {
+									ok = false;
+									break;
+								}
+								addedNames.set(fn.name, true);
+							}
+						}
+						if (ok)
+							for (old in prefixLen...prefixLen + midPrev)
+								if (!matchedPrev.exists(old)) {
+									var prev = prevFns[old];
+									if (!inertFn(prev, prevSums[old], cache.unreached)) {
+										ok = false;
+										break;
+									}
+									removedNames.set(prev.name, true);
+								}
+					}
+					if (ok && sameNameSetExcept(cache.unreached, unreached, removedNames, addedNames)) {
+						memos.valueDynamicDispatchCache.changeInPlace();
+						if (midCur == 1 && midPrev == 0) {
+							prevFns.insert(prefixLen, functions[prefixLen]);
+							prevSums.insert(prefixLen, summaries[prefixLen]);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i])
+									prevFns[i] = functions[i];
+						} else if (midCur == 0 && midPrev == 1) {
+							prevFns.splice(prefixLen, 1);
+							prevSums.splice(prefixLen, 1);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i])
+									prevFns[i] = functions[i];
+						} else {
+							cache.functionsIn = functions.copy();
+							cache.summariesIn = summaries.copy();
+						}
+						cache.escapeSigs = null;
+						cache.unreached = unreached;
+						cache.preparedRun = currentRunNumber;
+						requested = cache.requested;
+						needsEqual = cache.needsEqual;
+						cacheHit = cache;
+						return;
+					}
+				}
 			}
 		}
 		for (index in 0...functions.length)
@@ -379,14 +519,15 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		requested = found;
 		if (memos != null && !memos.checks) {
 			pendingCache = {
+				preparedRun: currentRunNumber,
 				objectsIn: objects.copy(),
 				interfacesIn: declarations.interfaces().copy(),
 				enumsIn: declarations.enums().copy(),
 				unreached: unreached,
 				createdClasses: createdClasses,
 				reachedNatives: reachedNatives,
-				functionsIn: functions.copy(),
-				summariesIn: summaries.copy(),
+				functionsIn: compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions),
+				summariesIn: compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(summaries),
 				escapeSigs: recordedEscapes,
 				requested: requested,
 				needsEqual: needsEqual,

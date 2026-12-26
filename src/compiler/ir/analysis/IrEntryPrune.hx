@@ -150,99 +150,202 @@ class IrEntryPrune {
 		var cache = stageMemos != null ? stageMemos.entryPruneCache.active(stageMemos.checks) : null;
 		if (cache != null && stageMemos != null && liveness != null
 			&& cache.declaredMethods == declaredMethods
-			&& cache.liveness == liveness.changedIn
 			&& (cache.walked == walked
 			|| (compiler.ir.IrDeclarationEquality.sameSymbolSet(cache.walked.readGlobals, walked.readGlobals)
 			&& compiler.ir.IrDeclarationEquality.sameSymbolSet(cache.walked.calledNatives,
 			walked.calledNatives)))
 			&& IrObjectTools.sameNames(cache.roots, roots)
 			&& IrObjectTools.sameNames(cache.initializers, initializers)
-			&& cache.functionsIn.length == program.functions.length
 			&& compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, program.objects)) {
 			var fns = program.functions,
 				prevFns = cache.functionsIn,
-				dirtyKept:Null<Array<Int>> = null,
-				dirtyRemoved:Null<Array<Int>> = null,
-				ok = true;
-			var fastCandidates = inPrevious != 0 && inPrevious == cache.receivedRun ? inCurrent : null;
-			var scanFrom = fastCandidates != null ? inPrefix : 0;
-			inline function checkPos(i:Int):Bool {
-				var fn = fns[i], prev = prevFns[i];
-				var valid = true;
-				if (fn != prev) {
-					if (fn.name != prev.name || cache.initializerSet.exists(fn.symbol.symbolId())
-						|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
-						valid = false;
-					} else if (cache.keptOutIndex[i] >= 0) {
-						if (dirtyKept == null)
-							dirtyKept = [];
-						dirtyKept.push(i);
-					} else if (declaredMethods || !cache.result.removed.exists(fn.symbol.symbolId())) {
-						valid = false;
-					} else {
-						if (dirtyRemoved == null)
-							dirtyRemoved = [];
-						dirtyRemoved.push(i);
+				curLen = fns.length,
+				prevLen = prevFns.length;
+			if (cache.liveness == liveness.changedIn && curLen == prevLen) {
+				var dirtyKept:Null<Array<Int>> = null,
+					dirtyRemoved:Null<Array<Int>> = null,
+					ok = true;
+				var fastCandidates = inPrevious != 0 && inPrevious == cache.receivedRun ? inCurrent : null;
+				var scanFrom = fastCandidates != null ? inPrefix : 0;
+				inline function checkPos(i:Int):Bool {
+					var fn = fns[i], prev = prevFns[i];
+					var valid = true;
+					if (fn != prev) {
+						if (fn.name != prev.name || cache.initializerSet.exists(fn.symbol.symbolId())
+							|| cache.result.stubbed.exists(fn.symbol.symbolId())) {
+							valid = false;
+						} else if (cache.keptOutIndex[i] >= 0) {
+							if (dirtyKept == null)
+								dirtyKept = [];
+							dirtyKept.push(i);
+						} else if (declaredMethods || !cache.result.removed.exists(fn.symbol.symbolId())) {
+							valid = false;
+						} else {
+							if (dirtyRemoved == null)
+								dirtyRemoved = [];
+							dirtyRemoved.push(i);
+						}
+					}
+					return valid;
+				}
+				if (fastCandidates != null)
+					for (i in fastCandidates) {
+						if (i >= scanFrom)
+							break;
+						if (!checkPos(i)) {
+							ok = false;
+							break;
+						}
+					}
+				if (ok)
+					for (i in scanFrom...curLen)
+						if (!checkPos(i)) {
+							ok = false;
+							break;
+						}
+				if (ok) {
+					stageMemos.entryPruneCache.changeInPlace();
+					cache.walked = walked;
+					var db = stageMemos.database;
+					if (cache.stubSlots.length > 0) {
+						var stubsKind = STUBS.of(stageMemos);
+						for (slot in cache.stubSlots)
+							stubsKind.hold(db, slot);
+					}
+					if (cache.initDerivedSlots.length > 0) {
+						var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+						for (slot in cache.initDerivedSlots)
+							derivedKind.hold(db, slot);
+					}
+					if (initializers.length > 0)
+						stageMemos.stageFacts.markStageLive(db, STAGE + ":helpers");
+					if (dirtyRemoved != null)
+						for (i in dirtyRemoved)
+							prevFns[i] = fns[i];
+					var outDirty:Array<Int> = [];
+					if (dirtyKept != null)
+						for (i in dirtyKept) {
+							var fn = fns[i], outPos = cache.keptOutIndex[i];
+							prevFns[i] = fn;
+							cache.functionsOut[outPos] = fn;
+							outDirty.push(outPos);
+						}
+					var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+					if (changes != null)
+						stageMemos.borrowedBaseline = out;
+					var runNumber = stageMemos.nextRun(), prevSent = cache.sentRun;
+					cache.receivedRun = received;
+					cache.sentRun = runNumber;
+					if (changes != null)
+						changes.produced(runNumber, prevSent, prevSent != 0 ? outDirty : null, out.length);
+					program.functions = out;
+					program.objects = cache.objectsOut;
+					return cache.result;
+				}
+			} else if (!declaredMethods && cache.walked == walked
+				&& (curLen == prevLen + 1 || prevLen == curLen + 1)) {
+				var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+				while (prefixLen < minLen
+					&& fns[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& fns[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
+					.symbol.functionKey())
+					suffixLen++;
+				var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+				var canSplice = false;
+				if (midCur == 1 && midPrev == 0) {
+					var added = fns[prefixLen], addId = added.symbol.symbolId();
+					if (!walked.reached.exists(addId) && !walked.declarationOnly.exists(addId)
+						&& !cache.initializerSet.exists(addId) && !cache.result.stubbed.exists(addId))
+						canSplice = true;
+				} else if (midCur == 0 && midPrev == 1) {
+					var removedFn = prevFns[prefixLen], remId = removedFn.symbol.symbolId();
+					if (cache.keptOutIndex[prefixLen] < 0 && !cache.initializerSet.exists(remId)
+						&& !cache.result.stubbed.exists(remId) && cache.result.removed.exists(remId))
+						canSplice = true;
+				}
+				if (canSplice) {
+					var ok = true, shift = prevLen - curLen;
+					inline function validSurviving(i:Int, old:Int):Bool {
+						var fn = fns[i], prev = prevFns[old];
+						if (fn == prev)
+							return true;
+						var symId = fn.symbol.symbolId();
+						if (fn.name != prev.name || cache.initializerSet.exists(symId)
+							|| cache.result.stubbed.exists(symId))
+							return false;
+						return cache.keptOutIndex[old] >= 0 || cache.result.removed.exists(symId);
+					}
+					for (i in 0...prefixLen)
+						if (!validSurviving(i, i)) {
+							ok = false;
+							break;
+						}
+					if (ok)
+						for (i in (curLen - suffixLen)...curLen)
+							if (!validSurviving(i, i + shift)) {
+								ok = false;
+								break;
+							}
+					if (ok) {
+						stageMemos.entryPruneCache.changeInPlace();
+						if (midCur == 1) {
+							var added = fns[prefixLen];
+							prevFns.insert(prefixLen, added);
+							cache.keptOutIndex.insert(prefixLen, -1);
+							cache.result.removed.set(added.symbol.symbolId(), true);
+						} else {
+							var removedFn = prevFns[prefixLen];
+							prevFns.splice(prefixLen, 1);
+							cache.keptOutIndex.splice(prefixLen, 1);
+							cache.result.removed.remove(removedFn.symbol.symbolId());
+						}
+						cache.walked = walked;
+						cache.liveness = liveness.changedIn;
+						var db = stageMemos.database;
+						if (cache.stubSlots.length > 0) {
+							var stubsKind = STUBS.of(stageMemos);
+							for (slot in cache.stubSlots)
+								stubsKind.hold(db, slot);
+						}
+						if (cache.initDerivedSlots.length > 0) {
+							var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
+							for (slot in cache.initDerivedSlots)
+								derivedKind.hold(db, slot);
+						}
+						if (initializers.length > 0)
+							stageMemos.stageFacts.markStageLive(db, STAGE + ":helpers");
+						var outDirty:Array<Int> = [];
+						for (i in 0...curLen) {
+							var fn = fns[i];
+							if (prevFns[i] != fn) {
+								prevFns[i] = fn;
+								var outPos = cache.keptOutIndex[i];
+								if (outPos >= 0) {
+									cache.functionsOut[outPos] = fn;
+									outDirty.push(outPos);
+								}
+							}
+						}
+						var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+						if (changes != null)
+							stageMemos.borrowedBaseline = out;
+						var runNumber = stageMemos.nextRun(), prevSent = cache.sentRun;
+						cache.receivedRun = received;
+						cache.sentRun = runNumber;
+						if (changes != null)
+							changes.produced(runNumber, prevSent, prevSent != 0 ? outDirty : null, out.length);
+						program.functions = out;
+						program.objects = cache.objectsOut;
+						return cache.result;
 					}
 				}
-				return valid;
-			}
-			if (fastCandidates != null)
-				for (i in fastCandidates) {
-					if (i >= scanFrom)
-						break;
-					if (!checkPos(i)) {
-						ok = false;
-						break;
-					}
-				}
-			if (ok)
-				for (i in scanFrom...fns.length)
-					if (!checkPos(i)) {
-						ok = false;
-						break;
-					}
-			if (ok) {
-				stageMemos.entryPruneCache.changeInPlace();
-				cache.walked = walked;
-				var db = stageMemos.database;
-				if (cache.stubSlots.length > 0) {
-					var stubsKind = STUBS.of(stageMemos);
-					for (slot in cache.stubSlots)
-						stubsKind.hold(db, slot);
-				}
-				if (cache.initDerivedSlots.length > 0) {
-					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
-					for (slot in cache.initDerivedSlots)
-						derivedKind.hold(db, slot);
-				}
-				if (initializers.length > 0)
-					stageMemos.stageFacts.markStageLive(db, STAGE + ":helpers");
-				if (dirtyRemoved != null)
-					for (i in dirtyRemoved)
-						prevFns[i] = fns[i];
-				var outDirty:Array<Int> = [];
-				if (dirtyKept != null)
-					for (i in dirtyKept) {
-						var fn = fns[i], outPos = cache.keptOutIndex[i];
-						prevFns[i] = fn;
-						cache.functionsOut[outPos] = fn;
-						outDirty.push(outPos);
-					}
-				var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
-				if (changes != null)
-					stageMemos.borrowedBaseline = out;
-				var runNumber = stageMemos.nextRun(), prevSent = cache.sentRun;
-				cache.receivedRun = received;
-				cache.sentRun = runNumber;
-				if (changes != null)
-					changes.produced(runNumber, prevSent, prevSent != 0 ? outDirty : null, out.length);
-				program.functions = out;
-				program.objects = cache.objectsOut;
-				return cache.result;
 			}
 		}
-		var cacheInputFns = stageMemos != null && !stageMemos.checks ? program.functions.copy() : null;
+		var cacheInputFns = stageMemos != null && !stageMemos.checks
+			? compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(program.functions) : null;
 		var cacheInputObjs = stageMemos != null && !stageMemos.checks ? program.objects.copy() : null;
 		var beforeBodies = declaredMethods ? (cacheInputFns ?? program.functions.copy()) : null;
 		var reachable = walked.reached;

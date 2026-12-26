@@ -117,39 +117,124 @@ class IrOverrideBridges extends IrFunctionPass {
 		var memos = stageMemos,
 			cache = memos != null ? memos.overrideBridgesCache.active(memos.checks) : null;
 		if (cache != null && memos != null
-			&& cache.functionsIn.length == functions.length
 			&& IrWalkTables.sameObjectList(cache.objectsIn, objects)) {
-			var ok = true, dirty:Null<Array<Int>> = null;
-			var fastChanged = currentRunSince != 0 && cache.preparedRun == currentRunSince ? currentRunChanged : null;
-			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
-			for (pos in 0...scanCount) {
-				var i = fastChanged != null ? fastChanged[pos] : pos;
-				var fn = functions[i], prev = cache.functionsIn[i];
-				if (fn != prev) {
-					if (fn.symbol.functionKey() != prev.symbol.functionKey()
-						|| (cache.methodNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))) {
-						ok = false;
-						break;
+			var prevFns = cache.functionsIn, curLen = functions.length, prevLen = prevFns.length;
+			if (curLen == prevLen) {
+				var ok = true, dirty:Null<Array<Int>> = null;
+				var fastChanged = currentRunSince != 0
+					&& cache.preparedRun == currentRunSince ? currentRunChanged : null;
+				var scanCount = fastChanged != null ? fastChanged.length : curLen;
+				for (pos in 0...scanCount) {
+					var i = fastChanged != null ? fastChanged[pos] : pos;
+					var fn = functions[i], prev = prevFns[i];
+					if (fn != prev) {
+						if (fn.symbol.functionKey() != prev.symbol.functionKey()
+							|| (cache.methodNames.exists(fn.symbol.symbolId())
+							&& !IrWalkTables.sameSignature(fn, prev))) {
+							ok = false;
+							break;
+						}
+						if (dirty == null)
+							dirty = [];
+						dirty.push(i);
 					}
-					if (dirty == null)
-						dirty = [];
-					dirty.push(i);
 				}
-			}
-			if (ok) {
-				memos.overrideBridgesCache.changeInPlace();
-				if (dirty != null)
-					for (idx in dirty)
-						cache.functionsIn[idx] = functions[idx];
-				cache.preparedRun = currentRunNumber;
-				index = names;
-				byName = cache.byName;
-				bridges = cache.bridges;
-				if (bridges.length > 0) {
-					rewrittenByName = cache.rewrittenByName;
-					objects = cache.objectsOut;
+				if (ok) {
+					memos.overrideBridgesCache.changeInPlace();
+					if (dirty != null)
+						for (idx in dirty)
+							prevFns[idx] = functions[idx];
+					cache.preparedRun = currentRunNumber;
+					index = names;
+					byName = cache.byName;
+					bridges = cache.bridges;
+					if (bridges.length > 0) {
+						rewrittenByName = cache.rewrittenByName;
+						objects = cache.objectsOut;
+					}
+					return;
 				}
-				return;
+			} else if (curLen > prevLen ? curLen - prevLen <= 32 : prevLen - curLen <= 32) {
+				var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+				while (prefixLen < minLen
+					&& functions[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& functions[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
+					.symbol.functionKey())
+					suffixLen++;
+				var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+				if (midCur <= 32 && midPrev <= 32) {
+					var ok = true, methodNames = cache.methodNames;
+					for (i in 0...prefixLen) {
+						var fn = functions[i], prev = prevFns[i];
+						if (fn != prev && methodNames.exists(fn.symbol.symbolId())
+							&& !IrWalkTables.sameSignature(fn, prev)) {
+							ok = false;
+							break;
+						}
+					}
+					var shift = prevLen - curLen;
+					if (ok)
+						for (i in (curLen - suffixLen)...curLen) {
+							var fn = functions[i], prev = prevFns[i + shift];
+							if (fn != prev && methodNames.exists(fn.symbol.symbolId())
+								&& !IrWalkTables.sameSignature(fn, prev)) {
+								ok = false;
+								break;
+							}
+						}
+					if (ok) {
+						var midPrevByKey = new haxe.ds.IntMap<Int>(), matchedPrev = new haxe.ds.IntMap<Bool>();
+						for (old in prefixLen...prefixLen + midPrev)
+							midPrevByKey.set(prevFns[old].symbol.functionKey(), old);
+						for (i in prefixLen...prefixLen + midCur) {
+							var fn = functions[i], old = midPrevByKey.get(fn.symbol.functionKey());
+							if (old != null) {
+								matchedPrev.set(old, true);
+								if (fn != prevFns[old] && methodNames.exists(fn.symbol.symbolId())
+									&& !IrWalkTables.sameSignature(fn, prevFns[old])) {
+									ok = false;
+									break;
+								}
+							} else if (methodNames.exists(fn.symbol.symbolId())) {
+								ok = false;
+								break;
+							}
+						}
+						if (ok)
+							for (old in prefixLen...prefixLen + midPrev)
+								if (!matchedPrev.exists(old) && methodNames.exists(prevFns[old].symbol.symbolId())) {
+									ok = false;
+									break;
+								}
+					}
+					if (ok) {
+						memos.overrideBridgesCache.changeInPlace();
+						if (midCur == 1 && midPrev == 0) {
+							prevFns.insert(prefixLen, functions[prefixLen]);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i])
+									prevFns[i] = functions[i];
+						} else if (midCur == 0 && midPrev == 1) {
+							prevFns.splice(prefixLen, 1);
+							for (i in 0...curLen)
+								if (prevFns[i] != functions[i])
+									prevFns[i] = functions[i];
+						} else
+							cache.functionsIn = functions.copy();
+						cache.preparedRun = currentRunNumber;
+						index = names;
+						byName = cache.byName;
+						bridges = cache.bridges;
+						if (bridges.length > 0) {
+							rewrittenByName = cache.rewrittenByName;
+							objects = cache.objectsOut;
+						}
+						return;
+					}
+				}
 			}
 		}
 		var inputObjects = memos != null && !memos.checks ? objects.copy() : null;
@@ -193,7 +278,7 @@ class IrOverrideBridges extends IrFunctionPass {
 			memos.overrideBridgesCache.set({
 				preparedRun: currentRunNumber,
 				objectsIn: inputObjects,
-				functionsIn: functions.copy(),
+				functionsIn: compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions),
 				methodNames: methodNames,
 				byName: byName,
 				bridges: bridges,

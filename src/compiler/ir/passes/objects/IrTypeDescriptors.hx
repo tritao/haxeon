@@ -764,14 +764,20 @@ class IrTypeDescriptors {
 	 */
 	public static function initializers(descriptors:Array<TypeDescriptorContents>):Array<IrFunction> {
 		var parts:Array<IrFunction> = [];
-		function part(all:Array<TypeDescriptorContents>, fill:IrBuilder->Array<TypeDescriptorContents>->Void):Void
-			for (index in 0...Std.int((all.length + PART - 1) / PART)) {
-				var builder = new IrBuilder();
-				fill(builder, all.slice(index * PART, (index + 1) * PART));
-				builder.returnValue(builder.constVoid());
-				parts.push(builder.finish(INITIALIZER + parts.length, Void, Ordinary));
-			}
-		part(descriptors, (builder, chunk) -> for (descriptor in chunk) {
+		var createCount = Std.int((descriptors.length + PART - 1) / PART);
+		for (index in 0...createCount)
+			parts.push(buildCreatePart(descriptors.slice(index * PART, (index + 1) * PART),
+				INITIALIZER + parts.length));
+		var withBase = descriptors.filter(descriptor -> descriptor.base != null);
+		var baseCount = Std.int((withBase.length + PART - 1) / PART);
+		for (index in 0...baseCount)
+			parts.push(buildBasePart(withBase.slice(index * PART, (index + 1) * PART), INITIALIZER + parts.length));
+		return parts;
+	}
+
+	public static function buildCreatePart(chunk:Array<TypeDescriptorContents>, name:String):IrFunction {
+		var builder = new IrBuilder();
+		for (descriptor in chunk) {
 			var value = builder.newObject(StdlibNames.TYPE_DESCRIPTOR);
 			builder.fieldSet(value, "name", builder.constString(descriptor.name));
 			builder.fieldSet(value, "ownInstanceFieldList",
@@ -779,15 +785,22 @@ class IrTypeDescriptors {
 			builder.fieldSet(value, "classFieldList", builder.constString(descriptor.classFields.join(SEPARATOR)));
 			builder.fieldSet(value, "caseList", builder.constString(descriptor.cases.join(SEPARATOR)));
 			builder.globalSet(global(descriptor.name), value);
-		});
-		part(descriptors.filter(descriptor -> descriptor.base != null), (builder, chunk) -> for (descriptor in chunk) {
+		}
+		builder.returnValue(builder.constVoid());
+		return builder.finish(name, Void, Ordinary);
+	}
+
+	public static function buildBasePart(chunk:Array<TypeDescriptorContents>, name:String):IrFunction {
+		var builder = new IrBuilder();
+		for (descriptor in chunk) {
 			var base = descriptor.base;
 			if (base != null)
 				builder.fieldSet(builder.globalGet(global(descriptor.name),
 					Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))), "base",
 					builder.globalGet(global(base), Obj(SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR))));
-		});
-		return parts;
+		}
+		builder.returnValue(builder.constVoid());
+		return builder.finish(name, Void, Ordinary);
 	}
 }
 
@@ -852,6 +865,7 @@ class IrTypeDescriptorsKept {
 	// `described` cache.
 	var describedKept = false;
 	var describedDeclarations:Null<DeclarationIndex> = null;
+	var describedDeclarationsRevision = -1;
 	var describedAlso:Array<String> = [];
 	var describedFunctions:Array<IrFunction> = [];
 	var describedPerFn:Array<Null<Array<String>>> = [];
@@ -913,6 +927,7 @@ class IrTypeDescriptorsKept {
 		keptClassOfPresent = false;
 		describedKept = false;
 		describedDeclarations = null;
+		describedDeclarationsRevision = -1;
 		describedAlso = [];
 		describedFunctions = [];
 		describedPerFn = [];
@@ -1324,7 +1339,8 @@ class IrTypeDescriptorsKept {
 
 	public function describedHolds(declarations:DeclarationIndex, functions:Array<IrFunction>,
 			references:IrFunction->IrStaticReferences, also:Null<Array<String>>):Bool {
-		if (!describedKept || describedDeclarations != declarations)
+		if (!describedKept || describedDeclarations != declarations
+			|| describedDeclarationsRevision != declarations.revision)
 			return false;
 		var alsoList = also ?? [];
 		if (alsoList != describedAlso && !sameStrings(alsoList, describedAlso))
@@ -1385,6 +1401,7 @@ class IrTypeDescriptorsKept {
 			references:IrFunction->IrStaticReferences, also:Null<Array<String>>,
 			result:Array<TypeDescriptorContents>):Void {
 		describedDeclarations = declarations;
+		describedDeclarationsRevision = declarations.revision;
 		describedAlso = also ?? [];
 		describedFunctions = functions.copy();
 		describedPerFn = [];
@@ -1427,10 +1444,30 @@ class IrTypeDescriptorsKept {
 		}
 	}
 
+	static function sameDescriptorNames(left:Null<Array<TypeDescriptorContents>>,
+			right:Array<TypeDescriptorContents>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || left.length != right.length)
+			return false;
+		for (index in 0...right.length)
+			if (left[index].name != right[index].name)
+				return false;
+		return true;
+	}
+
+	static function sameDescriptorContents(a:TypeDescriptorContents, b:TypeDescriptorContents):Bool
+		return a == b
+			|| (a.name == b.name && a.base == b.base && sameStrings(a.ownInstanceFields, b.ownInstanceFields)
+			&& sameStrings(a.classFields, b.classFields) && sameStrings(a.cases, b.cases));
+
 	public function isInstanceHolds(natives:Array<IrNative>, currentDescriptors:Array<TypeDescriptorContents>,
 			declarations:DeclarationIndex, profile:TargetProfile, facts:ProgramFacts):Bool {
-		if (!isInstanceKept || isInstanceDescriptors != currentDescriptors || isInstanceDeclarations != declarations
-			|| isInstanceProfile != profile)
+		// `__type_is_instance` depends only on descriptor names and declaration shapes/kinds, never on class fields or
+		// methods; `DeclarationIndex.patchClasses` preserves all headers and non-class declarations, so object identity
+		// on `declarations` remains valid across member-only patches.
+		if (!isInstanceKept || !sameDescriptorNames(isInstanceDescriptors, currentDescriptors)
+			|| isInstanceDeclarations != declarations || isInstanceProfile != profile)
 			return false;
 		var native = findNative(natives, IrTypeDescriptors.IS_INSTANCE);
 		if (!sameNative(native, hasIsInstanceNative, isInstanceNativeName, isInstanceNativeResult))
@@ -1487,7 +1524,8 @@ class IrTypeDescriptorsKept {
 
 	public function initializersOf(currentDescriptors:Array<TypeDescriptorContents>,
 			checks:Bool = false):Array<IrFunction> {
-		if (initializersKept && initializersDescriptors == currentDescriptors) {
+		var prevDescriptors = initializersDescriptors;
+		if (initializersKept && prevDescriptors == currentDescriptors) {
 			if (checks) {
 				var fresh = IrTypeDescriptors.initializers(currentDescriptors);
 				if (fresh.length != keptInitializers.length)
@@ -1498,7 +1536,56 @@ class IrTypeDescriptorsKept {
 			}
 			return keptInitializers.copy();
 		}
-		var made = IrTypeDescriptors.initializers(currentDescriptors);
+		var made:Array<IrFunction>;
+		if (initializersKept && prevDescriptors != null && prevDescriptors.length == currentDescriptors.length) {
+			var partSize = 128;
+			var createCount = Std.int((currentDescriptors.length + partSize - 1) / partSize);
+			var prevWithBase = prevDescriptors.filter(d -> d.base != null);
+			var curWithBase = currentDescriptors.filter(d -> d.base != null);
+			var baseCount = Std.int((curWithBase.length + partSize - 1) / partSize);
+			if (prevWithBase.length == curWithBase.length && keptInitializers.length == createCount + baseCount) {
+				made = [];
+				for (p in 0...createCount) {
+					var start = p * partSize,
+						end = start + partSize < currentDescriptors.length
+							? start + partSize : currentDescriptors.length;
+					var same = true;
+					for (i in start...end)
+						if (!sameDescriptorContents(prevDescriptors[i], currentDescriptors[i])) {
+							same = false;
+							break;
+						}
+					made.push(same ? keptInitializers[p]
+						: IrTypeDescriptors.buildCreatePart(currentDescriptors.slice(start, end),
+						IrTypeDescriptors.INITIALIZER + p));
+				}
+				for (b in 0...baseCount) {
+					var start = b * partSize,
+						end = start + partSize < curWithBase.length ? start + partSize : curWithBase.length;
+					var same = true;
+					for (i in start...end)
+						if (prevWithBase[i].name != curWithBase[i].name
+							|| prevWithBase[i].base != curWithBase[i].base) {
+							same = false;
+							break;
+						}
+					var partIdx = createCount + b;
+					made.push(same ? keptInitializers[partIdx]
+						: IrTypeDescriptors.buildBasePart(curWithBase.slice(start, end),
+						IrTypeDescriptors.INITIALIZER + partIdx));
+				}
+				if (checks) {
+					var fresh = IrTypeDescriptors.initializers(currentDescriptors);
+					if (fresh.length != made.length)
+						throw new InternalError("the patched type-descriptor initializers differ in count from the fresh ones");
+					for (index in 0...fresh.length)
+						if (!IrFunctionStateEquality.same(made[index], fresh[index]))
+							throw new InternalError('the patched initializer "${made[index].name}" differs from the fresh one');
+				}
+			} else
+				made = IrTypeDescriptors.initializers(currentDescriptors);
+		} else
+			made = IrTypeDescriptors.initializers(currentDescriptors);
 		initializersDescriptors = currentDescriptors;
 		keptInitializers = made;
 		initializersKept = true;

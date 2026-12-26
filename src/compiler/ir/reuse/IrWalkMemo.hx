@@ -297,6 +297,112 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			noted.add(kindName, count, told && changed != null ? changed.length : count);
 		// Whichever way it settles, a list it keeps (`lastFunctions`) is this run's functions.
 		settledRun = run == null ? 0 : run.number;
+		if (whole && !joins && !database.checkReuse && prev != null && tables != null
+			&& (count == prev.length + 1 || prev.length == count + 1)
+			&& (known != null && known.holds(program) || growth != null)) {
+			var prevList:Array<IrFunction> = prev,
+				prevLen = prevList.length,
+				prefixLen = 0,
+				minLen = count < prevLen ? count : prevLen;
+			while (prefixLen < minLen && functions[prefixLen].symbol.functionKey() == order[prefixLen])
+				prefixLen++;
+			var suffixLen = 0, maxSuffix = minLen - prefixLen;
+			while (suffixLen < maxSuffix
+				&& functions[count - 1 - suffixLen].symbol.functionKey() == order[prevLen - 1 - suffixLen])
+				suffixLen++;
+			var midCur = count - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+			if (midCur == 1 && midPrev == 0) {
+				var added = functions[prefixLen], addedKey = added.symbol.functionKey();
+				if (addedKey >= kept.length || kept[addedKey] == null) {
+					inline function ensureKey(k:Int):Void {
+						if (k >= kept.length) {
+							var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+							if (k >= length)
+								length = k + 1;
+							kept.resize(length);
+							QueryRead.extend(readMarks, length);
+							QueryRead.extend(changes, 2 * length + 1);
+						}
+						if (read != null && k >= summaries.length)
+							summaries.resize(kept.length);
+					}
+					ensureKey(addedKey);
+					settleFunction(addedKey, added, null, false, read, revision);
+					for (index in 0...prefixLen) {
+						var fn = functions[index];
+						if (fn != prevList[index]) {
+							var key = order[index];
+							ensureKey(key);
+							settleFunction(key, fn, kept[key], false, read, revision);
+							prevList[index] = fn;
+						}
+					}
+					for (index in (prefixLen + 1)...count) {
+						var fn = functions[index], oldIdx = index - 1;
+						if (fn != prevList[oldIdx]) {
+							var key = order[oldIdx];
+							ensureKey(key);
+							settleFunction(key, fn, kept[key], false, read, revision);
+							prevList[oldIdx] = fn;
+						}
+					}
+					changes[0] = revision;
+					if (revision > maxChangedRevision)
+						maxChangedRevision = revision;
+					var grows = growth;
+					if (grows != null)
+						grows.joined.push(added);
+					order.insert(prefixLen, addedKey);
+					prevList.insert(prefixLen, added);
+					return;
+				}
+			} else if (midCur == 0 && midPrev == 1) {
+				var removedKey = order[prefixLen];
+				inline function ensureKey(k:Int):Void {
+					if (k >= kept.length) {
+						var named = compiler.ir.IrSymbol.functionKeysGiven(), length = named + (named >> 4);
+						if (k >= length)
+							length = k + 1;
+						kept.resize(length);
+						QueryRead.extend(readMarks, length);
+						QueryRead.extend(changes, 2 * length + 1);
+					}
+					if (read != null && k >= summaries.length)
+						summaries.resize(kept.length);
+				}
+				for (index in 0...prefixLen) {
+					var fn = functions[index];
+					if (fn != prevList[index]) {
+						var key = order[index];
+						ensureKey(key);
+						settleFunction(key, fn, kept[key], false, read, revision);
+						prevList[index] = fn;
+					}
+				}
+				for (index in prefixLen...count) {
+					var fn = functions[index], oldIdx = index + 1;
+					if (fn != prevList[oldIdx]) {
+						var key = order[oldIdx];
+						ensureKey(key);
+						settleFunction(key, fn, kept[key], false, read, revision);
+						prevList[oldIdx] = fn;
+					}
+				}
+				changes[0] = revision;
+				if (revision > maxChangedRevision)
+					maxChangedRevision = revision;
+				if (wasRead(removedKey, 3))
+					growth = null;
+				kept[removedKey] = null;
+				if (removedKey < summaries.length)
+					summaries[removedKey] = null;
+				changes[2 * removedKey + 1] = revision;
+				changes[2 * removedKey + 2] = revision;
+				order.splice(prefixLen, 1);
+				prevList.splice(prefixLen, 1);
+				return;
+			}
+		}
 		if (!whole && prev != null && prev.length == count) {
 			var prevList:Array<IrFunction> = prev;
 			inline function settleAt(index:Int):Void {
@@ -371,7 +477,11 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		changes[0] = revision;
 		if (revision > maxChangedRevision)
 			maxChangedRevision = revision;
-		var now = [for (fn in functions) fn.symbol.functionKey()], grows = growth;
+		var now:Array<Int> = [];
+		now.reserve(count + 16);
+		for (fn in functions)
+			now.push(fn.symbol.functionKey());
+		var grows = growth;
 		if (grows != null) {
 			var held:Array<Int> = [];
 			QueryRead.extend(held, kept.length);
@@ -409,7 +519,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			}
 		if (!distinct)
 			growth = null;
-		lastFunctions = distinct ? functions.copy() : null;
+		lastFunctions = distinct ? compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions) : null;
 	}
 
 	/**
@@ -582,7 +692,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				distinct = false;
 				break;
 			}
-		lastFunctions = distinct ? functions.copy() : null;
+		lastFunctions = distinct ? compiler.ir.pipeline.IrFunctionStages.copyWithHeadroom(functions) : null;
 		changedIn = revision;
 		joinedInert = true;
 		return true;
