@@ -616,7 +616,7 @@ class WasmGcDynamicArrays {
 			var live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> functions.exists(fn.name));
 			for (object in program.objects)
 				if (!object.isValue && plan.hasObjectType(object.name)
-					&& !WasmModuleSupport.isSyntheticRuntimeObject(object)
+					&& !WasmGcContext.isSyntheticRuntimeObject(object)
 					&& (live.reflects || live.objects.exists(object.name)))
 					liveClass.set(object.name, true);
 			var classId = allocateLocal(I32),
@@ -676,24 +676,42 @@ class WasmGcDynamicArrays {
 			classIds = program.classIds.ids,
 			root = plan.objectRootTypeIndex;
 		if (root >= 0) {
-			var classId = allocateLocal(I32), entry = allocateLocal(I32);
+			var classId = allocateLocal(I32),
+				entry = allocateLocal(I32),
+				count = plan.runtimeTypeIds.classHashes.length,
+				sparseObjects:Array<{id:Int, name:String}> = [];
+			for (object in program.objects)
+				if (!object.isValue && plan.hasObjectType(object.name) && !classIds.exists(object.name)
+					&& !WasmGcContext.isSyntheticRuntimeObject(object)
+					&& (live.reflects || live.objects.exists(object.name)))
+					sparseObjects.push({
+						id: plan.runtimeTypeIds.id(Obj(compiler.core.Symbol.SymbolTable.intern(object.name))),
+						name: WasmModuleSupport.runtimeClassName(object.name)
+					});
+			var typeIdLocal = sparseObjects.length > 0 ? allocateLocal(I32) : -1;
 			push([
 				LocalGet(valueLocal),
 				RefTest({nullable: false, heap: Type(root)}),
 				If(null),
 				LocalGet(valueLocal),
 				RefCast({nullable: false, heap: Type(root)}),
-				StructGet(root, 0),
+				StructGet(root, 0)
+			]);
+			if (typeIdLocal >= 0)
+				body.push(LocalTee(typeIdLocal));
+			push([
 				I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
 				I32Sub,
 				LocalSet(classId)
 			]);
 			push(gc.emitClassNameLookup(classId, entry, result));
-			// Fallback only for live non-value classes without a dense class id (normally empty).
-			for (object in objectsBaseFirst(live.objects, live.reflects))
-				if (plan.hasObjectType(object) && !classIds.exists(object))
-					when([RefTest({nullable: false, heap: Type(plan.objectType(object))})],
-						WasmModuleSupport.runtimeClassName(object));
+			if (sparseObjects.length > 0) {
+				if (count > 0)
+					push([LocalGet(classId), I32Const(count), I32LtU, I32Eqz, If(null)]);
+				push(gc.emitSparseObjectNameLookup(typeIdLocal, sparseObjects, allocateLocal, result));
+				if (count > 0)
+					body.push(End);
+			}
 			body.push(Else);
 		}
 		if (plan.enumRootTypeIndex >= 0) {
@@ -723,17 +741,6 @@ class WasmGcDynamicArrays {
 		if (root >= 0)
 			body.push(End);
 		return result;
-	}
-
-	function objectsBaseFirst(constructed:Map<String, Bool>, reflects:Bool):Array<String> {
-		var depthOf = WasmRuntimeSupport.objectInheritanceDepth(program);
-		var names = [
-			for (object in program.objects)
-				if (!object.isValue && !WasmModuleSupport.isSyntheticRuntimeObject(object)
-				&& (reflects || constructed.exists(object.name))) object.name
-		];
-		names.sort((left, right) -> depthOf(left) - depthOf(right));
-		return names;
 	}
 
 	function raiseCast(valueLocal:Int, typeLocal:Int):Void

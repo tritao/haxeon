@@ -160,6 +160,21 @@ class WasmGcContext {
 	}
 
 	/**
+	 * Whether `object` is an internal compiler/backend synthetic helper (closure capture/adapter environments,
+	 * value/enum/scalar wrappers) that never reaches user-visible `Std.string` or dynamic-array diagnostics.
+	 */
+	public static function isSyntheticRuntimeObject(object:compiler.ir.Ir.IrObject):Bool {
+		if (compiler.backend.wasm.WasmModuleSupport.isSyntheticRuntimeObject(object))
+			return true;
+		var name = object.name;
+		return StringTools.startsWith(name, "$wasm:closure-escape:")
+			|| StringTools.startsWith(name, "$wasm:closure-restored:")
+			|| StringTools.startsWith(name, "$scalar-closure:environment:")
+			|| StringTools.startsWith(name, "$scalar-closure:restored-environment:")
+			|| name == "__haxeon_varargs_capture";
+	}
+
+	/**
 	 * Dense passive table mapping `classId -> stringPoolId + 1` (0 when absent) shared by `__std_string` and
 	 * `__haxeon_value_type_name`, replacing per-class Wasm code arms with one O(1) array lookup.
 	 */
@@ -182,7 +197,7 @@ class WasmGcContext {
 		var liveClass:Map<String, Bool> = [];
 		for (object in program.objects)
 			if (!object.isValue && plan.hasObjectType(object.name)
-				&& !compiler.backend.wasm.WasmModuleSupport.isSyntheticRuntimeObject(object)
+				&& !isSyntheticRuntimeObject(object)
 				&& (live.reflects || live.objects.exists(object.name)))
 				liveClass.set(object.name, true);
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];

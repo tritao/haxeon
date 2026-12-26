@@ -36,6 +36,7 @@ class DemandDynamicHelpersMain {
 		checkWasmGcClosureDispatchScaling();
 		checkWasmGcClosureDispatchSemantics();
 		checkWasmGcStdStringScalingAndSemantics();
+		checkWasmGcStdStringNonClassIdScalingAndSemantics();
 		checkWasmGcValueEqualScalingAndSemantics();
 		checkBlockLocalCoalescingAboveCap();
 		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal dispatch, and large-function block-local coalescing");
@@ -1003,6 +1004,175 @@ class DemandDynamicHelpersMain {
 		if (sys.FileSystem.exists(path))
 			sys.FileSystem.deleteFile(path);
 		expect(code == 0, 'Wasm GC __std_string scaling Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Scaling non-`classIds` non-value objects — both backend-synthesized scalar-closure environments
+	 * (`$wasm:closure-escape:*` / `$wasm:closure-restored:*`), anonymous structures, and unindexed classes
+	 * with own `toString()`, inherited `toString()`, and no `toString()` — from 2 -> 40 must keep Wasm GC
+	 * `__std_string` and `__haxeon_value_type_name` strictly O(1) in size, and produce exact `Std.string(...)`
+	 * output for every dense and non-`classIds` object under Node.js.
+	 */
+	static function checkWasmGcStdStringNonClassIdScalingAndSemantics():Void {
+		// Part 1: Real end-to-end compilation with 2 -> 40 escaping/restored value-struct closures (generating
+		// `$wasm:closure-escape:*` / `$wasm:closure-restored:*` non-classId objects) + anonymous records +
+		// reflection-instantiated classes (`Type.createEmptyInstance`).
+		function measureEndToEnd(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [
+				"class DensePlain { public final v:Int; public function new(v:Int) this.v = v; }",
+				"class DenseStr { public final v:Int; public function new(v:Int) this.v = v; public function toString():String return \"DS:\" + v; }",
+				"class ReflBase { public function new() {} public function toString():String return \"ReflBase\"; }"
+			];
+			for (i in 0...count) {
+				lines.push('struct BoxVal$i { public final a:Int; public final b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } }');
+				lines.push('class ReflStr$i { public function new() {} public function toString():String return "RS$i"; }');
+				lines.push('class ReflSub$i extends ReflBase { public function new() super(); }');
+				lines.push('class ReflPlain$i { public final k:Int; public function new(k:Int) this.k = k; }');
+			}
+			lines.push("function fmt(x:Dynamic):String return '$x';");
+			lines.push("function bounce(f:Dynamic):Dynamic return f;");
+			lines.push("function main():Int {");
+			lines.push("\tvar arr:Array<DensePlain> = [new DensePlain(1)];");
+			lines.push("\tvar dynArr:Array<Dynamic> = cast arr;");
+			lines.push("\tdynArr.push(new DensePlain(2));");
+			lines.push("\tif (dynArr.length != 2) return 1;");
+			lines.push("\tif (fmt(new DensePlain(3)) != \"DensePlain\" || fmt(new DenseStr(4)) != \"DS:4\") return 2;");
+			lines.push("\tvar sum = 0;");
+			for (i in 0...count) {
+				lines.push('\tvar fn$i:(BoxVal$i) -> BoxVal$i = (v:BoxVal$i) -> new BoxVal$i(v.a + 1, v.b + 2);');
+				lines.push('\tvar restored$i:(BoxVal$i) -> BoxVal$i = cast bounce(fn$i);');
+				lines.push('\tvar out$i = restored$i(new BoxVal$i($i, ${i + 1}));');
+				lines.push('\tsum += out$i.a;');
+				lines.push('\tvar anon$i = {f$i: $i};');
+				lines.push('\tif (fmt(anon$i) != "{f$i : $i}") return ${10 + i};');
+				lines.push('\tvar rs$i = Type.createEmptyInstance(ReflStr$i);');
+				lines.push('\tif (fmt(rs$i) != "RS$i") return ${100 + i};');
+				lines.push('\tvar rsub$i = Type.createEmptyInstance(ReflSub$i);');
+				lines.push('\tif (fmt(rsub$i) != "ReflBase") return ${200 + i};');
+				lines.push('\tvar rp$i = Type.createEmptyInstance(ReflPlain$i);');
+				lines.push('\tif (fmt(rp$i) != "ReflPlain$i") return ${300 + i};');
+			}
+			// sum_{i=0..count-1} (i + 1) = count * (count + 1) / 2.
+			var expectedSum = Std.int(count * (count + 1) / 2);
+			lines.push('\treturn sum == $expectedSum ? 42 : 99;');
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.options = new compiler.CompileOptions({compatHaxe: true});
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var e2eSmall = measureEndToEnd(2), e2eMed = measureEndToEnd(20), e2eLarge = measureEndToEnd(40);
+		for (name in ["__std_string", "__haxeon_value_type_name"]) {
+			var s = e2eSmall.sizes.get(name), m = e2eMed.sizes.get(name), l = e2eLarge.sizes.get(name);
+			if (s == null || m == null || l == null)
+				throw 'expected Wasm GC helper $name to be emitted';
+			var sv:Int = s, mv:Int = m, lv:Int = l;
+			var medToLarge = lv > mv ? lv - mv : mv - lv;
+			expect(medToLarge <= 32,
+				'$name grew from 20->40 non-classId closure-env/reflection/anon objects: small=${sv}B, medium=${mv}B, large=${lv}B');
+			expect(lv <= 1050, '$name exceeded O(1) budget at 40 non-classId objects: ${lv}B');
+		}
+		var e2ePath = "out/demand-std-string-non-classid-e2e-wasm-gc.wasm";
+		sys.io.File.saveBytes(e2ePath, e2eLarge.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, e2ePath]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(e2ePath))
+			sys.FileSystem.deleteFile(e2ePath);
+		expect(code == 0, 'Wasm GC non-classId __std_string e2e Node.js execution failed ($code): $output $error');
+
+		// Part 2: Explicitly strip dense `classIds` from 2 -> 40 live non-value classes (with own `toString()`,
+		// inherited `toString()`, and plain class-name fallback) while keeping dense classes present, verifying
+		// O(1) `__std_string` size and exact mixed dense + sparse non-value formatting under Node.js.
+		function measureUnindexed(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [
+				"class DenseKeep { public final v:Int; public function new(v:Int) this.v = v; public function toString():String return \"DK:\" + v; }",
+				"class DensePlain { public final v:Int; public function new(v:Int) this.v = v; }",
+				"class UnindexedBase { public final v:Int; public function new(v:Int) this.v = v; public function toString():String return \"UB:\" + v; }"
+			];
+			for (i in 0...count) {
+				lines.push('class UnStr$i { public final n:Int; public function new(n:Int) this.n = n; public function toString():String return "US$i:" + n; }');
+				lines.push('class UnSub$i extends UnindexedBase { public function new(v:Int) super(v); }');
+				lines.push('class UnPlain$i { public final n:Int; public function new(n:Int) this.n = n; }');
+			}
+			lines.push("function fmt(x:Dynamic):String return '$x';");
+			lines.push("function main():Int {");
+			lines.push("\tif (fmt(new DenseKeep(7)) != \"DK:7\" || fmt(new DensePlain(9)) != \"DensePlain\") return 1;");
+			lines.push("\tif (fmt(new UnindexedBase(3)) != \"UB:3\") return 2;");
+			for (i in 0...count) {
+				lines.push('\tif (fmt(new UnStr$i($i)) != "US$i:$i") return ${10 + i};');
+				lines.push('\tif (fmt(new UnSub$i(${i + 5})) != "UB:${i + 5}") return ${100 + i};');
+				lines.push('\tif (fmt(new UnPlain$i($i)) != "UnPlain$i") return ${200 + i};');
+			}
+			lines.push("\treturn 42;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			// Keep only DenseKeep/DensePlain (and stdlib classes) in `classIds`, forcing all UnStr/UnSub/UnPlain
+			// non-value classes through the sparse non-classId dispatch path.
+			var filteredIds:Map<String, Int> = [];
+			var nextId = 0;
+			var names = [for (name in ir.classIds.ids.keys()) name];
+			names.sort(Reflect.compare);
+			for (name in names) {
+				if (name == "UnindexedBase" || StringTools.startsWith(name, "UnStr")
+					|| StringTools.startsWith(name, "UnSub") || StringTools.startsWith(name, "UnPlain"))
+					continue;
+				filteredIds.set(name, nextId++);
+			}
+			ir.classIds = {
+				ids: filteredIds,
+				next: nextId,
+				ofProgram: false,
+				parents: null,
+				subtrees: null
+			};
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var unSmall = measureUnindexed(2), unMed = measureUnindexed(20), unLarge = measureUnindexed(40);
+		var us = unSmall.sizes.get("__std_string"),
+			um = unMed.sizes.get("__std_string"),
+			ul = unLarge.sizes.get("__std_string");
+		if (us == null || um == null || ul == null)
+			throw "expected Wasm GC __std_string to be emitted";
+		var usv:Int = us, umv:Int = um, ulv:Int = ul;
+		var unMedToLarge = ulv > umv ? ulv - umv : umv - ulv;
+		expect(unMedToLarge <= 32,
+			'__std_string grew from 20->40 unindexed non-value classes: small=${usv}B, medium=${umv}B, large=${ulv}B');
+		expect(ulv <= 1050, '__std_string exceeded O(1) budget at 40 unindexed non-value classes: ${ulv}B');
+		var unPath = "out/demand-std-string-unindexed-wasm-gc.wasm";
+		sys.io.File.saveBytes(unPath, unLarge.bytes);
+		var unChild = new sys.io.Process("node", ["-e", js, unPath]);
+		var unOut = unChild.stdout.readAll().toString(),
+			unErr = unChild.stderr.readAll().toString(),
+			unCode = unChild.exitCode();
+		unChild.close();
+		if (sys.FileSystem.exists(unPath))
+			sys.FileSystem.deleteFile(unPath);
+		expect(unCode == 0,
+			'Wasm GC unindexed non-value __std_string Node.js execution failed ($unCode): $unOut $unErr');
 	}
 
 	/**

@@ -489,9 +489,10 @@ class WasmGcStrings {
 	 * Objects print through their class's toString, or their class name without one, as on HL. Distinct `toString`
 	 * methods are dispatched in O(1) code size through compact `(anyref) -> $String` thunks in `module.tableElements`
 	 * (indexed by a passive dense `u8`/`u16`/`i32` table over dense class ids, and a sorted passive `i32` binary-search
-	 * table for value structs); classes without `toString` read their name in O(1) from the shared passive class-name
-	 * table (`WasmGcContext.emitClassNameLookup`), and plain value structs use a sorted binary-search name table so
-	 * `__std_string` stays O(1) in code size regardless of class or struct count.
+	 * table over runtime type ids for every non-class-id object, both value structs and unindexed/reflection classes);
+	 * dense classes without `toString` read their name in O(1) from the shared passive class-name table
+	 * (`WasmGcContext.emitClassNameLookup`), and all remaining plain objects use `WasmGcContext.emitSparseObjectNameLookup`
+	 * so `__std_string` stays strictly O(1) in code size regardless of class, struct, or anonymous-record count.
 	 */
 	function dynamicObjectString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var program = plan.program,
@@ -514,13 +515,11 @@ class WasmGcStrings {
 			}
 		var liveClass:Map<String, Bool> = [],
 			toStringOfClass:Map<String, Int> = [],
-			valueToString:Array<{id:Int, name:String, methodIndex:Int}> = [],
-			nonValueToString:Array<{name:String, methodIndex:Int}> = [],
-			sparseNames:Array<{id:Int, name:String}> = [],
-			testedPlain:Array<String> = [];
+			sparseToString:Array<{id:Int, castClass:String, methodIndex:Int}> = [],
+			sparseNames:Array<{id:Int, name:String}> = [];
 		for (object in program.objects) {
 			var name = object.name;
-			if (!plan.hasObjectType(name) || WasmModuleSupport.isSyntheticRuntimeObject(object)
+			if (!plan.hasObjectType(name) || WasmGcContext.isSyntheticRuntimeObject(object)
 				|| !(live.reflects || live.objects.exists(name)))
 				continue;
 			var method = IrReachability.stringMethod(program, name),
@@ -530,21 +529,18 @@ class WasmGcStrings {
 				if (methodIndex != null)
 					toStringOfClass.set(name, methodIndex);
 			} else if (methodIndex != null) {
-				if (object.isValue)
-					valueToString.push({
-						id: plan.runtimeTypeIds.id(Obj(compiler.core.Symbol.SymbolTable.intern(name))),
-						name: name,
-						methodIndex: methodIndex
-					});
-				else
-					nonValueToString.push({name: name, methodIndex: methodIndex});
-			} else if (object.isValue) {
+				var castClass = receiverClassOfMethod.get(methodIndex);
+				var targetClass = (castClass != null && plan.hasObjectType(castClass)) ? castClass : name;
+				sparseToString.push({
+					id: plan.runtimeTypeIds.id(Obj(compiler.core.Symbol.SymbolTable.intern(name))),
+					castClass: targetClass,
+					methodIndex: methodIndex
+				});
+			} else {
 				sparseNames.push({
 					id: plan.runtimeTypeIds.id(Obj(compiler.core.Symbol.SymbolTable.intern(name))),
 					name: WasmModuleSupport.runtimeClassName(name)
 				});
-			} else {
-				testedPlain.push(name);
 			}
 		}
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
@@ -585,9 +581,10 @@ class WasmGcStrings {
 				maxId = id;
 		}
 		var thunkWasmType = plan.wasmFunctionType([Dyn], Bytes),
-			thunkTypeIndex = (denseTargets.length > 0 || valueToString.length > 0)
+			thunkTypeIndex = (denseTargets.length > 0 || sparseToString.length > 0)
 				? gc.module.typeIndex(thunkWasmType) : -1,
-			thunkSerial = 0;
+			thunkSerial = 0,
+			slotByMethodKey:Map<String, Int> = [];
 		function addToStringThunk(castClass:String, methodIndex:Int):Int {
 			var fnBody:Array<WasmInstruction> = [
 				LocalGet(0),
@@ -609,13 +606,17 @@ class WasmGcStrings {
 			I32Sub,
 			LocalSet(classIdLocal)
 		];
-		var needsDoneBlock = denseTargets.length > 0 || valueToString.length > 0;
+		var needsDoneBlock = denseTargets.length > 0 || sparseToString.length > 0,
+			hasSparse = sparseToString.length > 0 || sparseNames.length > 0,
+			guardSparse = hasSparse && count > 0;
 		if (needsDoneBlock)
 			body.push(Block(null));
 		if (denseTargets.length > 0) {
 			var tableBase = gc.module.tableElements.length;
-			for (target in denseTargets)
-				addToStringThunk(target.castClass, target.methodIndex);
+			for (target in denseTargets) {
+				var slot = addToStringThunk(target.castClass, target.methodIndex);
+				slotByMethodKey.set(target.methodIndex + ":" + target.castClass, slot);
+			}
 			gc.module.tableMin = gc.module.tableElements.length;
 			var span = maxId - minId + 1,
 				targetCount = denseTargets.length,
@@ -679,17 +680,23 @@ class WasmGcStrings {
 		}
 		for (ins in gc.emitClassNameLookup(classIdLocal, entryLocal, outputLocal))
 			body.push(ins);
-		if (valueToString.length > 0) {
-			valueToString.sort((left, right) -> left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-			var slotByMethodKey:Map<String, Int> = [],
-				valueCount = valueToString.length,
-				sparseBytes = haxe.io.Bytes.alloc(valueCount * 8);
-			for (i in 0...valueCount) {
-				var entry = valueToString[i],
-					key = entry.methodIndex + ":" + entry.name,
+		if (guardSparse) {
+			body.push(LocalGet(classIdLocal));
+			body.push(I32Const(count));
+			body.push(I32LtU);
+			body.push(I32Eqz);
+			body.push(If(null));
+		}
+		if (sparseToString.length > 0) {
+			sparseToString.sort((left, right) -> left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+			var sparseCount = sparseToString.length,
+				sparseBytes = haxe.io.Bytes.alloc(sparseCount * 8);
+			for (i in 0...sparseCount) {
+				var entry = sparseToString[i],
+					key = entry.methodIndex + ":" + entry.castClass,
 					slot = slotByMethodKey.get(key);
 				if (slot == null) {
-					slot = addToStringThunk(entry.name, entry.methodIndex);
+					slot = addToStringThunk(entry.castClass, entry.methodIndex);
 					slotByMethodKey.set(key, slot);
 				}
 				sparseBytes.setInt32(i * 8, entry.id);
@@ -697,7 +704,8 @@ class WasmGcStrings {
 			}
 			gc.module.tableMin = gc.module.tableElements.length;
 			var sparseArrayType = gc.immutableI32ArrayType(),
-				sparseGlobal = gc.addPassiveArrayTable(sparseBytes, valueCount * 2, sparseArrayType, "value toString"),
+				sparseGlobal = gc.addPassiveArrayTable(sparseBytes, sparseCount * 2, sparseArrayType,
+					"sparse toString"),
 				low = representation.allocateLocal(I32),
 				high = representation.allocateLocal(I32),
 				mid = representation.allocateLocal(I32),
@@ -705,7 +713,7 @@ class WasmGcStrings {
 			for (ins in [
 				I32Const(0),
 				LocalSet(low),
-				I32Const(valueCount),
+				I32Const(sparseCount),
 				LocalSet(high),
 				Block(null),
 				Loop(null),
@@ -739,7 +747,7 @@ class WasmGcStrings {
 				ArrayGet(sparseArrayType),
 				CallIndirect(thunkTypeIndex),
 				LocalSet(outputLocal),
-				Br(3),
+				Br(guardSparse ? 4 : 3),
 				End,
 				LocalGet(keyLocal),
 				LocalGet(typeIdLocal),
@@ -759,59 +767,13 @@ class WasmGcStrings {
 			])
 				body.push(ins);
 		}
-		if (nonValueToString.length > 0) {
-			var depth = WasmRuntimeSupport.objectInheritanceDepth(program);
-			nonValueToString.sort((left, right) -> depth(right.name) - depth(left.name));
-			for (entry in nonValueToString) {
-				body.push(LocalGet(valueLocal));
-				body.push(RefTest({nullable: false, heap: Type(plan.objectType(entry.name))}));
-				body.push(If(null));
-				body.push(LocalGet(valueLocal));
-				body.push(RefCast({nullable: false, heap: Type(plan.objectType(entry.name))}));
-				body.push(Call(entry.methodIndex));
-				body.push(LocalSet(outputLocal));
-				body.push(Else);
-			}
-			for (_ in nonValueToString)
-				body.push(End);
-		}
 		for (ins in gc.emitSparseObjectNameLookup(typeIdLocal, sparseNames, representation.allocateLocal, outputLocal))
 			body.push(ins);
-		for (ins in testedObjectString(testedPlain, valueLocal, outputLocal))
-			body.push(ins);
+		if (guardSparse)
+			body.push(End);
 		if (needsDoneBlock)
 			body.push(End);
 		return body;
-	}
-
-	/** The text of an object of one of `classes`, tested most-derived first so exactly one toString runs. */
-	function testedObjectString(classes:Array<String>, valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
-		var depth = WasmRuntimeSupport.objectInheritanceDepth(plan.program);
-		classes.sort((left, right) -> depth(right) - depth(left));
-		var body:Array<WasmInstruction> = [];
-		for (name in classes) {
-			body.push(LocalGet(valueLocal));
-			body.push(RefTest({nullable: false, heap: Type(plan.objectType(name))}));
-			body.push(If(null));
-			for (instruction in classString(name, valueLocal, outputLocal))
-				body.push(instruction);
-			body.push(Else);
-		}
-		for (_ in classes)
-			body.push(End);
-		return body;
-	}
-
-	/** Sets `outputLocal` to the text of the object of class `name` in `valueLocal`. */
-	function classString(name:String, valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
-		var method = IrReachability.stringMethod(plan.program, name),
-			methodIndex = method == null ? null : gc.functions.get(method);
-		return methodIndex == null ? gc.stringLiteral(WasmModuleSupport.runtimeClassName(name), outputLocal) : [
-			LocalGet(valueLocal),
-			RefCast({nullable: false, heap: Type(plan.objectType(name))}),
-			Call(methodIndex),
-			LocalSet(outputLocal)
-		];
 	}
 
 	/** The text of a number, by the box reader (`WasmNumberBoxes`): an integer past the Int64 range unsigned. */
