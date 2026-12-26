@@ -64,7 +64,7 @@ class CompareGenerator {
 					throw new InternalError('Missing compare-generation request "$name"');
 				var kept = session.keptHelper(name,
 					session.helperSpan(requested.type, requested.span));
-				if (kept != null && EnumConformanceMethods.method(session, requested.type, "compare") == null) {
+				if (kept != null) {
 					generated.set(name, kept);
 					continue;
 				}

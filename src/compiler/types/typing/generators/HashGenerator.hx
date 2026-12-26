@@ -62,7 +62,7 @@ class HashGenerator {
 					throw new InternalError('Missing hash-generation request "$name"');
 				var kept = session.keptHelper(name,
 					session.helperSpan(requested.type, requested.span));
-				if (kept != null && EnumConformanceMethods.method(session, requested.type, "hash") == null) {
+				if (kept != null) {
 					generated.set(name, kept);
 					continue;
 				}

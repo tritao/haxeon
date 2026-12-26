@@ -123,8 +123,11 @@ class FrontendTypingPhase {
 			selected = semanticAssembly.selected,
 			syntaxResolutions = semanticAssembly.syntaxResolutions;
 		semanticAssembly.syntaxResolutions = null;
-		if (build.indexSemantics || context.readsBodies)
+		var retentionSelected = selected;
+		if (build.indexSemantics || context.readsBodies) {
+			retentionSelected = selected.copy();
 			selectReleasedIndexedBodies(build, selected);
+		}
 		build.allocationAfterAnalysis = build.allocationAfterSemantic;
 		build.analysisDoneAt = build.frontendDoneAt;
 		build.typingDoneAt = build.frontendDoneAt;
@@ -195,8 +198,11 @@ class FrontendTypingPhase {
 					recordedChecks(build, reads));
 				// The new index records again what the declarations name that there is not; the bodies that had a name there is
 				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
-				if (previousSemantic != null && context.tolerateUnresolved)
+				if (previousSemantic != null && context.tolerateUnresolved) {
 					reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
+					if (retentionSelected != selected)
+						reselectTolerating(previousSemantic, semantic, canonicalProgram, retentionSelected);
+				}
 			}
 			toleratedFrom = semantic;
 			semantic.staticExtensions = semanticAssembly.staticExtensions;
@@ -280,7 +286,7 @@ class FrontendTypingPhase {
 					nativeOrder: nativeOrder,
 					lazySlots: lazySlots,
 					facts: semanticAssembly.facts,
-					retained: retainedFromPrevious(context, names, selected, semanticAssembly.invalidated,
+					retained: retainedFromPrevious(context, names, retentionSelected, semanticAssembly.invalidated,
 						semanticAssembly.owners, build.lowerToIr, semanticAssembly.unitsReach),
 					kept: keptDeclarations(context, names, semanticAssembly, typeUses,
 						summary -> nextRegistrationSummary = summary),
@@ -1775,10 +1781,8 @@ class FrontendTypingPhase {
 				}
 		}
 		var specializations = retainedOwners(session, previous.classes, invalidated, facts);
-		if (cached != null) {
-			checkRetained("helper", cached.helpers, helpers);
+		if (cached != null)
 			checkRetained("owner", cached.specializations, specializations);
-		}
 		// A generated class is named as one (`ModuleFunctionEdges.generatedTypeName`): a source declaration removed by this edit is
 		// absent from the new program too, and is not one.
 		var known:Map<String, Bool> = [
@@ -1792,6 +1796,7 @@ class FrontendTypingPhase {
 			];
 		if (Maps.isEmpty(known) && Maps.isEmpty(knownEnums)) {
 			if (cached != null) {
+				checkRetained("helper", cached.helpers, helpers);
 				demand.check(known, knownEnums, new RetentionScan());
 				return cached;
 			}
@@ -1842,6 +1847,9 @@ class FrontendTypingPhase {
 		var anySelected = !Maps.isEmpty(selected),
 			irFacts = context.options.checkReuse || session == null ? null : session.unitIrFacts,
 			calledAgain = helpersMadeAgain(context.state, modules, selected, invalidated, owners, irFacts);
+		dropUnretainedNonStandaloneHelpers(facts, helpers, calledAgain);
+		if (cached != null)
+			checkRetained("helper", cached.helpers, helpers);
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
@@ -2378,6 +2386,7 @@ class FrontendTypingPhase {
 			calledAgain = helpersMadeAgain(session, modules, selected, invalidated, owners, scope.unitIrFacts,
 				activeCache,
 				excludedModules, anySelected, refreshedHelperMods, context.options.checkReuse, usedAgain);
+		dropUnretainedNonStandaloneHelpers(facts, helpers, calledAgain);
 
 		var excluded:SymbolMap<Bool> = excludedModules;
 		function members(kind:RetentionGroup, key:String, into:Array<RetentionEntry>):Void {
@@ -2459,6 +2468,58 @@ class FrontendTypingPhase {
 			helpers: helpers,
 			specializations: specializations
 		};
+	}
+
+	/**
+	 * Drops from `helpers` any unretained helper (`calledAgain == false`) that reaches, through its `Unit` reads, another
+	 * unretained helper which is not standalone: reusing the outer helper would skip typing the inner one, losing the
+	 * generated types that `retainedFromPrevious` did not retain for it.
+	 */
+	static function dropUnretainedNonStandaloneHelpers(facts:compiler.semantic.DeclarationFacts,
+			helpers:Map<String, compiler.types.TypedAst.TypedFunction>, calledAgain:SymbolMap<Bool>):Void {
+		if (calledAgain.isEmpty())
+			return;
+		var unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
+		var toRemove:Array<String> = [];
+		for (nameSym => kept in calledAgain) {
+			if (kept)
+				continue;
+			var name = nameSym.name();
+			if (!helpers.exists(name))
+				continue;
+			var rootId = facts.existing(unitAspect, name);
+			if (rootId < 0)
+				continue;
+			var seen:Map<Int, Bool> = [rootId => true],
+				stack:Array<Int> = [rootId],
+				unsafe = false;
+			while (stack.length > 0 && !unsafe) {
+				var id = stack.pop();
+				if (id == null)
+					break;
+				var record = facts.unitRecord(id);
+				if (record == null)
+					continue;
+				for (fact in record.reads) {
+					if (facts.aspect(fact) != unitAspect || seen.exists(fact))
+						continue;
+					var calleeSym = SymbolTable.known(facts.name(fact));
+					if (calleeSym.isNone() || calledAgain.get(calleeSym) != false)
+						continue;
+					var calleeRecord = facts.unitRecord(fact);
+					if (calleeRecord == null || !calleeRecord.standalone) {
+						unsafe = true;
+						break;
+					}
+					seen.set(fact, true);
+					stack.push(fact);
+				}
+			}
+			if (unsafe)
+				toRemove.push(name);
+		}
+		for (name in toRemove)
+			helpers.remove(name);
 	}
 
 	/**

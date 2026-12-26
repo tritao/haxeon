@@ -61,6 +61,7 @@ class StoredModulesRestartMain {
 		genericEnumAfterRestart();
 		sharedHelperAfterEntryEdit();
 		enumMethodAfterRestart();
+		enumCustomConformanceAfterRestart();
 		for (program in PROGRAMS)
 			restartsAsBuilt(program, sys.io.File.getContent("tests/programs/" + program));
 		editsAfterRestart();
@@ -233,6 +234,73 @@ class StoredModulesRestartMain {
 			var changed = restarted.compile("Main");
 			expect(run(changed) == 42, "a changed enum method must invalidate its cached caller");
 			matchesFresh(restarted, changed, edited, "enum method edit after restart");
+		}
+	}
+
+	/**
+	 * An enum implementing `Equatable`/`Hashable`/`Comparable` with custom methods — including a non-standalone `equals`
+	 * using a generic owner (`Map<String, Val>`) and a reflected field holding the enum — must reuse its `$enum-equals:`,
+	 * `$hash$value$equality:`, `$compare$value:` and `$enum-custom:` helpers with zero retyping on unchanged restarts,
+	 * re-request the generic owner when the sole caller is edited, and invalidate cleanly on custom method edits.
+	 */
+	static function enumCustomConformanceAfterRestart():Void {
+		var val = "enum Val implements Equatable implements Hashable implements Comparable {\n"
+			+ "\tEmpty;\n"
+			+ "\tRecord(fields:Map<String, Val>);\n"
+			+ "\tpublic function equals(other:Val):Bool {\n"
+			+ "\t\treturn switch [this, other] {\n"
+			+ "\t\t\tcase [Empty, Empty]: true;\n"
+			+ "\t\t\tcase [Record(a), Record(b)]: a.size() == b.size();\n"
+			+ "\t\t\tdefault: false;\n"
+			+ "\t\t};\n"
+			+ "\t}\n"
+			+ "\tpublic function hash():Int return switch this { case Empty: 7; case Record(m): m.size(); };\n"
+			+ "\tpublic function compare(other:Val):Int return this.hash() - other.hash();\n"
+			+ "}";
+		var holder = "class Holder { public var val:Val; public function new(v:Val) val = v; }";
+		var main = "function main():Int {\n"
+			+ "\tvar h = new Holder(Val.Empty);\n"
+			+ "\tvar same = h.val == Val.Empty;\n"
+			+ "\tvar hval = std.Hashing.hash(h.val);\n"
+			+ "\tvar ord = std.Comparison.compare(h.val, Val.Empty);\n"
+			+ "\treturn same && ord == 0 ? hval + 34 : 0;\n"
+			+ "}";
+		var sources = ["Val.hx" => val, "Holder.hx" => holder, "Main.hx" => main];
+		var first = compiler(sources), built = first.compile("Main"), whole = save(first, true);
+		expect(run(built) == 41, "initial custom enum conformance build must return 41");
+		for (check in [false, true]) {
+			var restarted = loaded([whole], check);
+			update(restarted, sources);
+			var unchanged = restarted.compile("Main");
+			expect(unchanged.metrics.retypedFunctions == 0 && sameBytes(built, unchanged),
+				'unchanged restart (check=$check) retyped ${unchanged.metrics.retypedFunctions} functions (${unchanged.retyped.join(", ")}) for custom enum conformance');
+
+			// Editing the sole caller while keeping `==` / `hash` / `compare` must retain/re-request `Map<String, Val>`.
+			var callerEdited = sources.copy();
+			callerEdited.set("Main.hx", StringTools.replace(main, "hval + 34", "hval + 35"));
+			update(restarted, callerEdited);
+			var afterCallerEdit = restarted.compile("Main");
+			expect(run(afterCallerEdit) == 42, 'sole-caller edit (check=$check) must return 42');
+			matchesFresh(restarted, afterCallerEdit, callerEdited,
+				'custom enum conformance sole-caller edit (check=$check)');
+
+			// Editing the custom `hash` / `equals` body must invalidate the generated conformance helpers.
+			var methodEdited = callerEdited.copy();
+			methodEdited.set("Val.hx", StringTools.replace(val, "case Empty: 7", "case Empty: 10"));
+			update(restarted, methodEdited);
+			var afterMethodEdit = restarted.compile("Main");
+			expect(run(afterMethodEdit) == 45, 'custom enum method edit (check=$check) must return 45');
+			matchesFresh(restarted, afterMethodEdit, methodEdited,
+				'custom enum conformance method edit (check=$check)');
+
+			// Removing the custom `equals` switches back to synthesized equality; removing calls drops the helpers.
+			var removedCalls = methodEdited.copy();
+			removedCalls.set("Main.hx", "function main():Int return 42;");
+			update(restarted, removedCalls);
+			var afterRemovedCalls = restarted.compile("Main");
+			expect(run(afterRemovedCalls) == 42, 'removed calls (check=$check) must return 42');
+			matchesFresh(restarted, afterRemovedCalls, removedCalls,
+				'custom enum conformance removed calls (check=$check)');
 		}
 	}
 

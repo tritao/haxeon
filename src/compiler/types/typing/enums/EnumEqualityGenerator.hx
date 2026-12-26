@@ -128,14 +128,13 @@ class EnumEqualityGenerator {
 				var request = session.programOutput.requests.byKind().enumEqualities.get(name);
 				if (request == null)
 					throw new InternalError('Missing enum equality request "$name"');
-				// Which helper it is reads from its name's prefix. One that calls the enum's own `equals` makes that method too,
-				// which a kept helper would not.
+				// Which helper it is reads from its name's prefix. A kept helper's `Unit` reads keep its custom `equals`
+				// method in the program and invalidate this helper whenever that method changes (`ProgramUnits`).
 				var kept = session.keptHelper(name, session.helperSpan(request.type, request.span)),
 					parameters = StringTools.startsWith(name, PARAMETERS_PREFIX),
 					creator = StringTools.startsWith(name, CREATE_PREFIX),
 					reflective = StringTools.startsWith(name, REFLECTIVE_PREFIX);
-				if (kept != null && (parameters || creator || reflective
-					|| EnumConformanceMethods.method(session, request.type, "equals") == null)) {
+				if (kept != null) {
 					// A creator makes values of its enum at `Dynamic` arguments (`creatorType`), which code asking for it by the
 					// enum's declaration does not name: kept, it names that specialization as typing it does.
 					if (creator)
