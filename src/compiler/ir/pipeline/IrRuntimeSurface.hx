@@ -58,10 +58,12 @@ class IrRuntimeSurface {
 	public static function finish(assembly:IrAssembly, context:IrPipelineContext,
 			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):IrProgram {
 		// What the changes say of the functions given; the program's functions are told only when the cache is reused below.
-		var received = changes == null ? 0 : changes.producer,
+		var since = IrFunction.versionsGiven(),
+			received = changes == null ? 0 : changes.producer,
 			told = changes != null && changes.previous != 0 ? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
-			toldPrefix = changes == null ? 0 : changes.prefix;
+			toldPrefix = changes == null ? 0 : changes.prefix,
+			toldRun = changes == null ? null : changes.outputRun(assembly.functions.length);
 		if (changes != null)
 			changes.clear();
 		var allFunctions = assembly.functions,
@@ -102,7 +104,7 @@ class IrRuntimeSurface {
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| (cache.sensitiveEntryNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))
 					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId())
-					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, null), IrRuntimeNeeds.of(prev, null))
+					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, stageMemos), IrRuntimeNeeds.of(prev, stageMemos))
 					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev, typeMarks))
 					return false;
 				dirty.push(i);
@@ -130,7 +132,7 @@ class IrRuntimeSurface {
 				walkProgram.cNatives = cNatives;
 				ok = NEEDS_STEP.of(stageMemos).kept(stageMemos.database, walkProgram, allFunctions, cache.givenNatives,
 					[],
-					fn -> IrRuntimeNeeds.of(fn, stageMemos)) != null;
+					fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun) != null;
 			}
 			if (ok) {
 				var outProgram = new IrProgram("__entry");
@@ -157,7 +159,10 @@ class IrRuntimeSurface {
 					cache.functionsOut[idx] = allFunctions[idx];
 				}
 				cache.received = received;
-				outProgram.functions = cache.functionsOut.copy();
+				var outFns = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+				if (changes != null)
+					stageMemos.borrowedBaseline = outFns;
+				outProgram.functions = outFns;
 				// The output is last build's but at the functions that changed, which keep their places, when last build's was the
 				// cache's too (`sent`).
 				var runNumber = stageMemos.nextRun();
@@ -252,7 +257,7 @@ class IrRuntimeSurface {
 				walkProgram = new IrProgram("__entry");
 			walkProgram.cNatives = program.cNatives;
 			var summary = walk.kept(stageMemos.database, walkProgram, allFunctions, givenNatives, [],
-				fn -> IrRuntimeNeeds.of(fn, stageMemos));
+				fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun);
 			if (summary == null) {
 				walk.begin(stageMemos.database);
 				var cNativeSet:Array<String> = [];
@@ -352,6 +357,8 @@ class IrRuntimeSurface {
 		var entryFn = synthesizeEntry(allFunctions, mainFunction, staticInitializers, stageMemos,
 			context.profile.kind == compiler.ir.pipeline.TargetProfile.TargetKind.HashLink);
 		program.functions.push(entryFn);
+		if (stageMemos != null)
+			stageMemos.settle("runtime-surface", program.functions, since, context.passScratch.bodyBuilder, 0);
 		if (functionsInputCopy != null && stageMemos != null && !stageMemos.checks
 			&& context.unreachedBodies.length == 0) {
 			var sensitiveEntryNames = new SymbolMap<Bool>();
@@ -368,11 +375,29 @@ class IrRuntimeSurface {
 			}
 			var entryDerivedSlot = derivedKind.slotOf(derivedQueries.sharedKey("runtime-surface",
 				entryFn.symbol.functionKey()));
-			// The stage list may settle what this build made after it (`IrAssemblyStage.runSettled`): the cache's output is not
-			// named, so the next build tells no changes against it.
+			var runNumber = stageMemos.nextRun();
+			if (changes != null) {
+				var outDirty:Null<Array<Int>> = null;
+				if (cache != null && cache.sent != 0 && cache.functionsOut.length == program.functions.length) {
+					var prevOut = cache.functionsOut, curOut = program.functions, okOut = true, diff:Array<Int> = [];
+					for (i in 0...curOut.length) {
+						if (curOut[i] != prevOut[i]) {
+							if (curOut[i].symbol.functionKey() != prevOut[i].symbol.functionKey()) {
+								okOut = false;
+								break;
+							}
+							diff.push(i);
+						}
+					}
+					if (okOut)
+						outDirty = diff;
+				}
+				changes.produced(runNumber, outDirty != null && cache != null ? cache.sent : 0, outDirty,
+					program.functions.length);
+			}
 			stageMemos.runtimeSurfaceCache.set({
 				received: received,
-				sent: 0,
+				sent: runNumber,
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,

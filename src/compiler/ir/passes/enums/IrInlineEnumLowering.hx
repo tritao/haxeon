@@ -1358,6 +1358,10 @@ class IrInlineEnumLoweringPass extends IrFunctionPass {
 		});
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
-		return functions;
+	override public function finishAppends():Bool
+		return true;
+
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
+		return [];
 }

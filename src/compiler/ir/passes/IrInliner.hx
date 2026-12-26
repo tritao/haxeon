@@ -1528,6 +1528,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				preCleaned = results;
 			}
 		}
+		var sameLayout = last != null && unique && last.sentRun != 0 && last.published.length == inputFunctions.length;
+		var changedIds:Null<Array<Int>> = sameLayout ? [] : null;
 		for (index in 0...inputFunctions.length) {
 			var fn = inputFunctions[index],
 				key = fn.symbol.functionKey(),
@@ -1551,6 +1553,10 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				lastId = last.idOf(key);
 				if (lastId >= 0)
 					previous = last.published[lastId];
+				if (sameLayout && lastId != index) {
+					sameLayout = false;
+					changedIds = null;
+				}
 			}
 			// Probes go in after inlining, into the published form only: a caller that inlines this function inlines it
 			// without them. The last run's instrumented form holds while it was made from this cleaned form, in this scope.
@@ -1575,10 +1581,16 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					// The next compile then finds the published form itself and compares nothing.
 					if (instrument == null)
 						cleaned = previous;
-				} else
+				} else {
 					changed.push(fn.name);
-			} else if (previous == null)
+					if (changedIds != null)
+						changedIds.push(index);
+				}
+			} else if (previous == null) {
 				changed.push(fn.name);
+				if (changedIds != null)
+					changedIds.push(index);
+			}
 			inliner.keepCleaned(id, cleaned);
 			if (inliner.memos != null && result != cleaned && result != fn && result != previous)
 				inliner.memos.keptFunction(fn, result);
@@ -1603,7 +1615,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			queries.runs.write(0, new IrInlineRun(inliner.idsByKey.copy(), inliner.functions.copy(), published,
 				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy(), received, runNumber));
 			if (changes != null && unique)
-				changes.produced(runNumber, 0, null, program.functions.length);
+				changes.produced(runNumber, sameLayout && last != null ? last.sentRun : 0, changedIds,
+					program.functions.length);
 			queries.forgetIndex();
 			queries.scratch.release();
 			queries.scratch.releaseFast();
@@ -1704,6 +1717,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		}
 		var nextDirtyEdges:Array<IrCallEdges> = [];
 		var stored = CALL_EDGES.of(stageMemos);
+		var callsChanged = false;
 		for (d in dirty) {
 			var nextFn = inputFunctions[d];
 			var nextBody = nextFn.encodedBody();
@@ -1712,9 +1726,98 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			var prevEdge = last.edges[d];
 			if (prevEdge == null)
 				prevEdge = stored.made(prevInput[d], fn -> IrCallEdges.read(fn.encodedBody()));
-			if (!IrCallEdges.sameCalls(prevEdge, nextEdge))
-				return null;
+			if (!IrCallEdges.sameCalls(prevEdge, nextEdge)) {
+				if (dirty.length > 16)
+					return null;
+				callsChanged = true;
+			}
 			nextDirtyEdges.push(nextEdge);
+		}
+		if (callsChanged) {
+			// Verify that the changed call edges preserve every Tarjan SCC in `layout.components`:
+			// removed edges must cross distinct components, and added edges must not create a path back to `d`'s component.
+			var comps = layout.components,
+				idsByKey = last.idsByKey,
+				resolution:Null<IrMethodResolution> = null;
+			function resolveTargets(record:IrCallEdges):Array<Int> {
+				var out:Array<Int> = [];
+				for (site in record.sites) {
+					if (site >= 0) {
+						var key = IrSymbol.at(site).givenFunctionKey();
+						var target = key >= 0 && key < idsByKey.length ? idsByKey[key] : -1;
+						if (target >= 0)
+							out.push(target);
+					} else {
+						var resolved = resolution;
+						if (resolved == null) {
+							resolved = IrMethodResolution.of(IrProgramIndex.of(program));
+							resolution = resolved;
+						}
+						var method = -site - 1,
+							receiver = record.receivers[method],
+							typeName = switch receiver {
+								case Obj(nameSym): nameSym.name();
+								default: null;
+							},
+								callee = typeName == null
+								|| resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk ? null
+								: resolved.uniqueImplementationReadOnly(typeName, record.methods[method]);
+						if (callee != null) {
+							var sym = IrSymbol.known(callee);
+							if (sym != null) {
+								var key = sym.givenFunctionKey();
+								var target = key >= 0 && key < idsByKey.length ? idsByKey[key] : -1;
+								if (target >= 0)
+									out.push(target);
+							}
+						}
+					}
+				}
+				return out;
+			}
+			var dirtyIdx = new haxe.ds.IntMap<Int>();
+			for (k in 0...dirty.length)
+				dirtyIdx.set(dirty[k], k);
+			for (k in 0...dirty.length) {
+				var d = dirty[k],
+					prevE = last.edges[d] ?? stored.made(prevInput[d], fn -> IrCallEdges.read(fn.encodedBody())),
+					nextE = nextDirtyEdges[k];
+				if (IrCallEdges.sameCalls(prevE, nextE))
+					continue;
+				var myComp = comps[d],
+					prevTargets = resolveTargets(prevE),
+					nextTargets = resolveTargets(nextE);
+				for (t in prevTargets)
+					if (nextTargets.indexOf(t) < 0 && comps[t] == myComp)
+						return null;
+				var added:Array<Int> = [];
+				for (t in nextTargets)
+					if (prevTargets.indexOf(t) < 0 && t != d && comps[t] != myComp && added.indexOf(t) < 0)
+						added.push(t);
+				if (added.length > 0) {
+					var visited = new haxe.ds.IntMap<Bool>(),
+						queue = added.copy(),
+						head = 0;
+					for (t in added)
+						visited.set(t, true);
+					while (head < queue.length) {
+						if (queue.length > 64)
+							return null;
+						var u = queue[head++];
+						var dk = dirtyIdx.get(u);
+						var uEdge = dk != null ? nextDirtyEdges[dk] : (last.edges[u] ?? stored.made(prevInput[u],
+							fn -> IrCallEdges.read(fn.encodedBody())));
+						for (v in resolveTargets(uEdge)) {
+							if (comps[v] == myComp)
+								return null;
+							if (!visited.exists(v)) {
+								visited.set(v, true);
+								queue.push(v);
+							}
+						}
+					}
+				}
+			}
 		}
 		// This run's own columns by function: the last run's, with the functions that changed.
 		var edges = last.edges.copy(), sources = prevInput.copy();

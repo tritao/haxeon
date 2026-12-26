@@ -97,12 +97,29 @@ class IrValueConstructorJoins extends IrValueConstructors {
 		};
 	}
 
+	var preparedRunNumber = 0;
+	var preparedRunSince = 0;
+	var preparedRunChanged:Null<haxe.ds.ReadOnlyArray<Int>> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		preparedRunNumber = run.number;
+		preparedRunSince = run.since;
+		preparedRunChanged = run.changed;
+		prepare(functions, summaries, names);
+		preparedRunChanged = null;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
 		var cache = cacheHit, memos = stageMemos;
 		if (cache != null && cache.functionsIn.length == functions.length) {
 			var ok = true, dirty:Null<Array<Int>> = null;
-			for (i in 0...functions.length) {
+			var fastChanged = cache.preparedRun != 0 && cache.preparedRun == preparedRunSince
+				? preparedRunChanged : null;
+			var scanCount = fastChanged != null ? fastChanged.length : functions.length;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
@@ -121,6 +138,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 				if (dirty != null)
 					for (idx in dirty)
 						cache.functionsIn[idx] = functions[idx];
+				cache.preparedRun = preparedRunNumber;
 				valueObjects = cache.valueObjects;
 				prepared = cache.prepared;
 				branches = cache.branches;
@@ -146,6 +164,7 @@ class IrValueConstructorJoins extends IrValueConstructors {
 			candidateKeys = keys;
 			var factVal = hasCachedPhiFact ? cachedPhiFact : phiDeclarations();
 			memos.valueConstructorJoinsCache.set({
+				preparedRun: preparedRunNumber,
 				scalarizeJoins: scalarizeJoins,
 				objectsIn: program.objects.copy(),
 				enumsIn: program.enums.copy(),

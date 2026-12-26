@@ -532,12 +532,15 @@ class IrValueArrayProgramRewrite {
 					}
 			if (ok) {
 				stageMemos.valueArrayRewriteCache.changeInPlace();
-				var out = cache.functionsOut.copy();
+				var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+				if (changes != null)
+					stageMemos.borrowedBaseline = out;
 				for (k in 0...dirty.length) {
 					var idx = dirty[k];
 					prevIn[idx] = functions[idx];
-					out[idx] = lowered[k];
 					cache.functionsOut[idx] = lowered[k];
+					if (out != cache.functionsOut)
+						out[idx] = lowered[k];
 				}
 				// The output is last build's but at the functions that changed, which keep their places (`sent`).
 				var runNumber = stageMemos.nextRun();
@@ -753,10 +756,26 @@ class IrValueArrayProgramRewrite {
 				if (aSlot >= 0)
 					addedSlots.push(aSlot);
 			}
-			// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
 			var runNumber = stageMemos.nextRun();
-			if (changes != null)
-				changes.produced(runNumber, 0, null, program.functions.length);
+			if (changes != null) {
+				var outDirty:Null<Array<Int>> = null;
+				if (cache != null && cache.sent != 0 && cache.functionsOut.length == program.functions.length) {
+					var prevOut = cache.functionsOut, curOut = program.functions, okOut = true, diff:Array<Int> = [];
+					for (i in 0...curOut.length) {
+						if (curOut[i] != prevOut[i]) {
+							if (curOut[i].symbol.functionKey() != prevOut[i].symbol.functionKey()) {
+								okOut = false;
+								break;
+							}
+							diff.push(i);
+						}
+					}
+					if (okOut)
+						outDirty = diff;
+				}
+				changes.produced(runNumber, outDirty != null && cache != null ? cache.sent : 0, outDirty,
+					program.functions.length);
+			}
 			stageMemos.valueArrayRewriteCache.set({
 				received: received,
 				sent: runNumber,

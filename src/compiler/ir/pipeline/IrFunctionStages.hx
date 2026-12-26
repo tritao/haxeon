@@ -599,9 +599,10 @@ class IrFunctionStages {
 			return buffer;
 		}
 		// `owned`: `baseline` is the output this run wrote (`copyFrom`), which no one else holds, so what `finish` appends goes onto it.
+		// `borrowAppends`: `baseline` is this stage's own `prevBaseline` (already truncated to `count`), so `finishAppends` pushes onto it directly.
 		// `compared`: how many of the functions given were compared with last run's.
-		inline function finishMemoized(baseline:Array<IrFunction>, owned:Bool, finishRun:IrStageRun,
-				compared:Int):Array<IrFunction> {
+		inline function finishMemoized(baseline:Array<IrFunction>, owned:Bool, borrowAppends:Bool,
+				finishRun:IrStageRun, compared:Int):Array<IrFunction> {
 			if (shared)
 				memos.columnsTaken = false;
 			var result = if (pass.finishAppends()) {
@@ -609,7 +610,7 @@ class IrFunctionStages {
 				if (added.length == 0)
 					baseline;
 				else {
-					var into = owned ? baseline : copyFrom(baseline);
+					var into = owned || borrowAppends ? baseline : copyFrom(baseline);
 					for (fn in added)
 						into.push(fn);
 					into;
@@ -696,12 +697,28 @@ class IrFunctionStages {
 			if (canFast)
 				for (index in dirty)
 					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()
-						|| opcodes != null && (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes)) {
+						|| (part != null && opcodes != null
+						&& (prevSlots[index] == SKIPPED) == rewritten(functions[index], opcodes))) {
 						canFast = false;
 						break;
 					}
 			if (canFast) {
 				var summariesChanged = false;
+				if (part == null && opcodes != null)
+					for (index in dirty) {
+						var fn = functions[index], wants = rewritten(fn, opcodes), had = prevSlots[index] != SKIPPED;
+						if (wants != had) {
+							if (wants) {
+								prevSlots[index] = kind.slotFor(fn.symbol.functionKey());
+							} else {
+								prevSlots[index] = SKIPPED;
+								if (hasSummary && prevSummaries != null && prevSummaries[index] != 0) {
+									prevSummaries[index] = 0;
+									summariesChanged = true;
+								}
+							}
+						}
+					}
 				if (hasSummary && prevSummaries != null)
 					for (index in dirty) {
 						var fn = functions[index], slot = prevSlots[index];
@@ -735,6 +752,8 @@ class IrFunctionStages {
 					? facts.markReadersUnchanged(database, space, stage.visits)
 					: facts.markReaders(database, space, stage.visits);
 				if (!anyMarkedFast && !stage.visits.hasAlwaysVisited) {
+					if (prevBaseline != null && prevBaseline.length > count)
+						prevBaseline.truncate(count);
 					var reader:Null<IrFactReader> = null,
 						borrowPrev = prevBaseline != null && shared && functions == memos.runChain
 							&& (pass.finishAppends() || (pass.keepsPlaces() && !pass.makesRequests())),
@@ -822,17 +841,27 @@ class IrFunctionStages {
 						}
 					if (nextReq != null)
 						runState.lastRequestIndices = nextReq;
+					// A newly-activated slot (`SKIPPED -> active`) sets `kind.grown`, which would cause `QueryDatabase.sweep()`
+					// to drop every unchanged slot whose `verifiedAt` predates this build. Hold all live slots when that happens.
+					if (part == null && kind.hasGrown())
+						for (s in prevSlots)
+							if (s != SKIPPED)
+								kind.hold(database, s);
 					if (prevBaseline == null && output != null)
 						runState.lastBaseline = output.copy();
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
 					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
+						borrowPrev && output == prevBaseline && pass.finishAppends(),
 						new IrStageRun(runNumber, prevRun, dirty),
 						candidates == null ? count : candidates.length + count - scanFrom);
+					if (prevBaseline == null && output == null && part == null && pass.finishAppends()
+						&& result != functions)
+						runState.lastBaseline = result.copy();
 					if (borrowPrev && result == prevBaseline)
 						memos.borrowedBaseline = prevBaseline;
-					else if (result != functions)
+					else if (result != functions && result != memos.borrowedBaseline)
 						memos.borrowedBaseline = null;
 					runState.received = received;
 					if (changes != null) {
@@ -1185,8 +1214,11 @@ class IrFunctionStages {
 				runState.lastRun = runNumber;
 			}
 		}
-		var result = finishMemoized(output ?? functions, output != null, new IrStageRun(runNumber, 0, null), count);
-		if (result != functions)
+		var result = finishMemoized(output ?? functions, output != null, false, new IrStageRun(runNumber, 0, null),
+			count);
+		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions)
+			runState.lastBaseline = result.copy();
+		if (result != functions && result != memos.borrowedBaseline)
 			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.
 		runState.received = received;

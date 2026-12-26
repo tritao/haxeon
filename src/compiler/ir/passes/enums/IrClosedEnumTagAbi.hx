@@ -260,6 +260,16 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	 * Chooses the closed tags: the payload-free enums that nothing lets escape. In a session the choice is the session's step
 	 * `CHOICE`, kept while the program's tables and declarations and what each function lets escape are the same.
 	 */
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		var known = stageMemos;
 		if (known == null) {
@@ -293,7 +303,7 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 			memo = CHOICE.of(known),
 			records = ESCAPES.of(known),
 			kept = memo.kept(known.database, program, functions, given, [],
-				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)));
+				fn -> records.made(fn, fn -> IrTagEscapeRecord.of(fn, builder)), stageRun);
 		if (kept != null) {
 			keptChoice = true;
 			closed = kept;
@@ -479,6 +489,9 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 
 	override public function makesRequests():Bool
 		return false;
+
+	override public function keepsPlaces():Bool
+		return true;
 
 	override public function prepareParallel():Void {
 		if (Maps.isEmpty(closed))

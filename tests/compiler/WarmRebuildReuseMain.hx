@@ -124,6 +124,7 @@ class WarmRebuildReuseMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		bodyEditVisits(failures);
+		releaseCallAndMethodEdit(failures);
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
@@ -285,7 +286,7 @@ class WarmRebuildReuseMain {
 	 * What looks at every function when one body changes (`IrStageVisits`). A stage that joins the list costs every edit the
 	 * program's size: make it follow what changed. One that leaves it comes off the list here.
 	 */
-	static final WHOLE_IN_A_BODY_EDIT = ["dispatch-walk", "entry-prune-walk", "nullable-scalar-flow"];
+	static final WHOLE_IN_A_BODY_EDIT = ["dispatch-walk", "entry-prune-walk"];
 
 	static function bodyEditVisits(failures:Array<String>):Void
 		try {
@@ -312,6 +313,56 @@ class WarmRebuildReuseMain {
 				throw 'what changed was lost after ${visits.losses.join(", ")}';
 		} catch (error:Dynamic) {
 			failures.push('visits of a body edit: ${Std.string(error)}');
+		}
+
+	/**
+	 * In release mode, a call edit that adds a call to an already-reached function keeps change tracking through inlining and
+	 * post-inline prune, and activating a previously skipped function slot does not cause `sweep()` to evict unchanged stage
+	 * memos when a following method addition falls back to the full stage path.
+	 */
+	static function releaseCallAndMethodEdit(failures:Array<String>):Void
+		try {
+			var files = initialSources(), compiler = newCompiler(files);
+			compiler.developmentMetadata = false;
+			compiler.options = new CompileOptions({compatHaxe: true});
+			compiler.compile("Main");
+			// Warm baselines across two body edits on a non-inlined function (`Area.step`).
+			for (round in 1...3)
+				rebuild(compiler, files,
+					files -> files.set("Area.hx",
+					StringTools.replace(areaSource, "side * side", 'side * side + $round')));
+			// Call edit: adds a call to `Lib.name()` (already reached) and transitions `Area.step` across skipped/active opcodes.
+			var callEdit = rebuild(compiler, files,
+				files -> files.set("Area.hx",
+				StringTools.replace(areaSource, "side * side", "side * side + (n < 0 ? Lib.name().length : 0)")));
+			var visits = callEdit.metrics.stageVisits;
+			if (visits == null)
+				throw "the release call edit counted no visits";
+			if (visits.losses.length > 0)
+				throw 'release call edit lost changes after ${visits.losses.join(", ")}';
+			var freshCallCompiler = newCompiler(files).withClassIdsOf(compiler);
+			freshCallCompiler.developmentMetadata = false;
+			freshCallCompiler.options = new CompileOptions({compatHaxe: true});
+			var freshCall = freshCallCompiler.compile("Main");
+			if (callEdit.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(freshCall.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw "the release call edit module differs from a fresh build";
+			// Method addition after a skipped->active transition: must keep unchanged stage memos instead of rewriting all of them.
+			var methodEdit = rebuild(compiler, files,
+				files -> files.set("Lib.hx",
+				StringTools.replace(libSource, "public static function add",
+				"static function unusedHelper(x:Int):Int return x + 1; public static function add")));
+			var freshMethodCompiler = newCompiler(files).withClassIdsOf(compiler);
+			freshMethodCompiler.developmentMetadata = false;
+			freshMethodCompiler.options = new CompileOptions({compatHaxe: true});
+			var freshMethod = freshMethodCompiler.compile("Main");
+			if (methodEdit.artifact.hashLink().hashLinkBytes().flatten()
+				.compare(freshMethod.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+				throw "the release method edit module differs from a fresh build";
+			if (methodEdit.metrics.stageRewrites > 100)
+				throw 'the release method edit rewrote ${methodEdit.metrics.stageRewrites} functions (unchanged memos were dropped)';
+		} catch (error:Dynamic) {
+			failures.push('release call and method edit: ${Std.string(error)}');
 		}
 
 	/** Applies `change` to `files` and to `compiler`'s session, and builds again. */

@@ -382,7 +382,11 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	static function typeTestName(valueName:String, exact:Bool):String
 		return "$value-interface-type-test:" + (exact ? "exact:" : "instance:") + valueName;
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppends():Bool
+		return true;
+
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var functionMap = index();
 		if (needsTypeId && !functionMap.exists(TYPE_ID)) {
 			// The physical class of an interface box is an implementation detail.
@@ -422,7 +426,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 				builder.finish(TYPE_ID, I32, GeneratedHelper);
 			}));
 		}
-		return generated.length == 0 ? functions : functions.concat(generated);
+		return generated;
 	}
 
 	/** The functions the helpers must not be made again for (`prepare`). */

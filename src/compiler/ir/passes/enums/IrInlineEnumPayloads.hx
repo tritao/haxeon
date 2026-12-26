@@ -230,6 +230,16 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			summariesChanged:Bool, signaturesChanged:Bool):Bool
 		return stage.sameLayoutPrint(factSignature);
 
+	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
+	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+		stageRun = run;
+		prepare(functions, summaries, names);
+		stageRun = null;
+	}
+
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
 		factSignature = "0";
 		var candidatePlans:Map<String, EnumPayloadPlan> = [];
@@ -247,7 +257,7 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 			var memo = CHOICE.of(known),
 				escapes = ESCAPES.of(known),
 				kept = memo.kept(known.database, program, functions, choiceInputs(), [],
-					fn -> escapes.made(fn, IrEnumPayloadEscapeRecord.of));
+					fn -> escapes.made(fn, IrEnumPayloadEscapeRecord.of), stageRun);
 			if (kept != null) {
 				chosen = kept;
 				if (known.checks && !sameMap(chosen, choose(candidatePlans, functions, names, null)))
@@ -578,6 +588,9 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 					return field;
 		throw new InternalError('Missing field "$name" on value object "$ownerName"');
 	}
+
+	override public function keepsPlaces():Bool
+		return true;
 
 	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
 		if (Maps.isEmpty(plans)) {

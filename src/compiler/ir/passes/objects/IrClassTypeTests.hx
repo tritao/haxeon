@@ -277,9 +277,13 @@ class IrClassTypeTests extends IrFunctionPass {
 		helpers.push(plan.helper);
 	}
 
+	override public function finishAppends():Bool
+		return true;
+
 	/** The helpers asked for, after the functions; a plan no build asks for goes with the kind's sweep. */
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
-		return helpers.length == 0 ? functions : functions.concat(helpers);
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
+		return helpers;
 
 	static function provider(kind:Int, type:IrType):IrFunctionKind
 		return Provider(type, ProviderOperations.detailed(ProviderOperation.ClassTypeTest, TESTS[kind]));

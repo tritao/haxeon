@@ -222,6 +222,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The run `prepareRun` was told of, while it prepares: the choice's walk then settles the positions that changed alone. */
 	var stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun> = null;
 
+	/** The input functions given to `prepare` (their names match `finishAppended`'s `rewritten`). */
+	var preparedFunctions:Array<IrFunction> = [];
+
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
 		stageRun = run;
@@ -232,6 +235,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	/** The candidate closure types: what each function does with closures (by its summary), decided against the program. */
 	override public function prepare(inputs:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		preparedFunctions = inputs;
 		var memos = stageMemos;
 		if (memos != null) {
 			var walk = CHOICE.of(memos),
@@ -536,10 +540,14 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	override public function keepsPlaces():Bool
 		return true;
 
-	/** The program with the candidates' types mapped, the adapters made and the rewritten functions. */
-	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppends():Bool
+		return true;
+
+	/** The adapters made for the candidates' mapped types (`finishAppends`). */
+	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		if (Maps.isEmpty(candidates))
-			return rewritten;
+			return [];
 		var generated:Array<IrFunction> = [],
 			generatedIndex = 0;
 		// Rewriting an adapter can ask for more.
@@ -548,7 +556,8 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		mapTables();
 		// The adapters' interface boxes and checked casts are derived from each adapter's version, so a kept adapter keeps them.
 		generated = IrValueInterfaceBoxes.rewriteDerived(BOX_STAGE, generated.concat(generatedMakers),
-			IrProgramIndex.of(program), rewritten, stageMemos, scratch.bodyBuilder, program.createdClasses, made -> {
+			IrProgramIndex.of(program), preparedFunctions, stageMemos, scratch.bodyBuilder, program.createdClasses,
+			made -> {
 				if (made.length > 0) {
 					var next = program.objects.copy();
 					for (box in made)
@@ -557,11 +566,9 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 				}
 			});
 		generated = IrCheckedDynamicCasts.rewriteBodies(CAST_STAGE, generated, IrProgramIndex.of(program), false,
-			rewritten,
+			preparedFunctions,
 			false,
 			false, program.natives, scratch.bodyBuilder, stageMemos);
-		var result = rewritten.concat(generated);
-		program.functions = result;
 		var hasTypeTest = false;
 		for (native in program.natives)
 			if (native.name == "__std_is_of_type")
@@ -578,6 +585,13 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 		// natives the program's own calls need.
 		if (generated.length > 0)
 			IrInstructions.declareSizedBoxes(program.natives);
+		return generated;
+	}
+
+	/** The program with the candidates' types mapped, the adapters made and the rewritten functions. */
+	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
+		var result = super.finish(rewritten);
+		program.functions = result;
 		return result;
 	}
 

@@ -267,7 +267,11 @@ class IrStaticNullChecks extends IrFunctionPass {
 		helpers.set(helperName(name, valueType), {name: name, valueType: valueType});
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppends():Bool
+		return true;
+
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var memos = stageMemos, cached = cacheHit;
 		if (cached != null && memos != null) {
 			var helperKeys = cached.finishHelperKeys,
@@ -280,7 +284,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 					for (slot in derivedSlots)
 						derivedKind.hold(db, slot);
 				}
-				return madeHelpers.length == 0 ? functions : functions.concat(madeHelpers);
+				return madeHelpers;
 			}
 		}
 		var names = [for (name in helpers.keys()) name];
@@ -292,7 +296,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 				target.finishMadeHelpers = [];
 				target.finishDerivedSlots = [];
 			}
-			return functions;
+			return [];
 		}
 		var made:Array<IrFunction> = [];
 		for (helperName in names) {
@@ -321,7 +325,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 			target.finishMadeHelpers = made;
 			target.finishDerivedSlots = slots;
 		}
-		return functions.concat(made);
+		return made;
 	}
 
 	static function sameHelperKeys<T>(map:Map<String, T>, expected:Array<String>):Bool {

@@ -89,8 +89,19 @@ class IrEnumTagLowering {
 	public static function addAdapters(program:IrProgram, required:SymbolMap<Bool>, existing:IrFunctionIndex,
 			boxNames:SymbolMap<String>, unboxNames:SymbolMap<String>,
 			?helpers:compiler.ir.pipeline.IrDerivedHelpers):Void {
+		for (helper in makeAdapters(program, required, existing, boxNames, unboxNames, helpers))
+			program.functions.push(helper);
+	}
+
+	/**
+	 * Builds the adapters the `required` tags need that `existing` lacks, updating `existing` and declaring any needed
+	 * runtime native, and returns the appended adapters without mutating `program.functions`.
+	 */
+	public static function makeAdapters(program:IrProgram, required:SymbolMap<Bool>, existing:IrFunctionIndex,
+			boxNames:SymbolMap<String>, unboxNames:SymbolMap<String>,
+			?helpers:compiler.ir.pipeline.IrDerivedHelpers):Array<IrFunction> {
 		if (required.isEmpty())
-			return;
+			return [];
 		var names = [for (id in required.keys()) id.name()];
 		names.sort(Reflect.compare);
 		if (names.length > 0)
@@ -102,6 +113,7 @@ class IrEnumTagLowering {
 				var declaration = id.isNone() ? null : declarations.get(id);
 				declaration == null ? "" : IrEnumTagStorage.adapterInput(declaration);
 			};
+		var made:Array<IrFunction> = [];
 		for (name in names) {
 			var id = SymbolTable.intern(name),
 				declaration = declarations.get(id),
@@ -109,16 +121,18 @@ class IrEnumTagLowering {
 				unbox = unboxNames.get(id);
 			if (declaration == null || box == null || unbox == null)
 				throw new InternalError('Enum tag "$name" needs adapters but has no declaration or adapter names');
-			if (!existing.exists(box))
-				addAdapter(program, existing, adapter(helpers, declaration, box, true));
-			if (!existing.exists(unbox))
-				addAdapter(program, existing, adapter(helpers, declaration, unbox, false));
+			if (!existing.exists(box)) {
+				var helper = adapter(helpers, declaration, box, true);
+				existing.add(helper);
+				made.push(helper);
+			}
+			if (!existing.exists(unbox)) {
+				var helper = adapter(helpers, declaration, unbox, false);
+				existing.add(helper);
+				made.push(helper);
+			}
 		}
-	}
-
-	static function addAdapter(program:IrProgram, existing:IrFunctionIndex, helper:IrFunction):Void {
-		existing.add(helper);
-		program.functions.push(helper);
+		return made;
 	}
 
 	/** The adapter `name` of `declaration`, which boxes when `box`; with `helpers`, last build's when made of the same. */
@@ -603,15 +617,21 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 		return rewritten;
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppends():Bool
+		return true;
+
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var names = existing;
-		if (tags && names != null && !required.isEmpty()) {
-			program.functions = functions.copy();
-			IrEnumTagLowering.addAdapters(program, required, names, boxNames, unboxNames);
-			return program.functions;
-		}
-		program.functions = functions;
-		return functions;
+		if (tags && names != null && !required.isEmpty())
+			return IrEnumTagLowering.makeAdapters(program, required, names, boxNames, unboxNames);
+		return [];
+	}
+
+	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+		var result = super.finish(functions);
+		program.functions = result;
+		return result;
 	}
 }
 
@@ -1791,9 +1811,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 					cache.finishedRun = finishRunNumber;
 					lastFinishChanged = outDirty;
 					trackedOutput = true;
-					var out = prevOut.copy();
-					program.functions = out;
-					return out;
+					memos.borrowedBaseline = prevOut;
+					program.functions = prevOut;
+					return prevOut;
 				}
 			}
 		}

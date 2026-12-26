@@ -159,11 +159,12 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		return IrFunction.ofOwnedBody(edited, fn);
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
-		var result = super.finish(functions);
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
+		var added = super.finishAppended(functions, run);
 		var d = devirt;
 		if (d != null)
-			d.finish(result);
-		return result;
+			d.finish([]);
+		return added;
 	}
 }

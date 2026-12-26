@@ -227,10 +227,19 @@ class IrNullFoldRound {
 	}
 }
 
-/** What a build keeps for the next one's folds: each function's facts by name, and its rounds. */
+/** What a build keeps for the next one's folds: each function's facts by name, its rounds, and its prune layouts. */
 class IrNullFoldBuild {
 	public final facts = new SymbolMap<IrNullFoldFacts>();
 	public final rounds:Array<IrNullFoldRound> = [];
+	public var receivedRun = 0;
+	public var sentRun = 0;
+	public final pruneIn:Array<Array<IrFunction>> = [];
+	public final pruneOut:Array<Array<IrFunction>> = [];
+	public final pruneKeptOut:Array<Array<Int>> = [];
+	public final pruneReaches:Array<IrFoldReach> = [];
+	public final pruneObjectsIn:Array<Array<IrObject>> = [];
+	public final pruneObjectsOut:Array<Array<IrObject>> = [];
+	public final pruneRuns:Array<Int> = [];
 
 	public function new() {}
 }
@@ -240,9 +249,9 @@ class IrNullFoldBuild {
  * the last build's again.
  */
 class IrNullFoldSession {
-	final memos:IrStageMemos;
-	final previous:Null<IrNullFoldBuild>;
-	final current = new IrNullFoldBuild();
+	public final memos:IrStageMemos;
+	public final previous:Null<IrNullFoldBuild>;
+	public final current = new IrNullFoldBuild();
 
 	public final checks:Bool;
 
@@ -276,10 +285,11 @@ class IrNullFoldSession {
 		current.rounds.push(round);
 
 	/** The walk before round `round`: last build's while no function it reached gives it anything else. */
-	public function reach(program:IrProgram, exported:Null<Array<String>>, round:Int):IrFoldReach {
+	public function reach(program:IrProgram, exported:Null<Array<String>>, round:Int,
+			?stageRun:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrFoldReach {
 		var memo = IrWholeProgramNullFold.WALKS[round].of(memos), database = memos.database;
 		var kept = memo.kept(database, program, program.functions,
-			exported == null ? [program.entryPoint] : [program.entryPoint].concat(exported), [], facts);
+			exported == null ? [program.entryPoint] : [program.entryPoint].concat(exported), [], facts, stageRun);
 		if (kept != null) {
 			if (checks && !sameReach(IrWholeProgramNullFold.reach(program, exported), kept))
 				throw new InternalError('--check-reuse: the post-inline walk $round reused a result that differs from walking the program now');
@@ -301,6 +311,16 @@ class IrNullFoldSession {
 	static function sameReach(a:IrFoldReach, b:IrFoldReach):Bool
 		return IrDeclarationEquality.sameSymbolSet(a.reachable, b.reachable)
 			&& IrDeclarationEquality.sameSymbolSet(a.declared, b.declared);
+}
+
+private class IrFoldStep {
+	public final folded:Bool;
+	public final dirty:Null<Array<Int>>;
+
+	public function new(folded:Bool, dirty:Null<Array<Int>>) {
+		this.folded = folded;
+		this.dirty = dirty;
+	}
 }
 
 /**
@@ -331,19 +351,39 @@ class IrWholeProgramNullFold {
 
 	/** Prunes and folds `program` in place; whether anything folded. With `memos`, a session's, what is the same as last build is taken from it. */
 	public static function run(program:IrProgram, exportedFunctions:Null<Array<String>>, scratch:IrPassScratch,
-			?memos:IrStageMemos):Bool {
+			?memos:IrStageMemos, ?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Bool {
+		var received = changes == null ? 0 : changes.producer,
+			inRun = changes == null ? null : changes.outputRun(program.functions.length);
+		if (changes != null)
+			changes.clear();
 		var session = memos == null ? null : new IrNullFoldSession(memos);
-		prune(program, exportedFunctions, 0, session);
+		var dirty = prune(program, exportedFunctions, 0, session, inRun, received);
 		var knownGlobals = new SymbolMap<Bool>();
 		for (field in program.staticFields)
 			knownGlobals.set(SymbolTable.intern(field.name), true);
 		var excludedObjects = unfoldableObjects(program), folded = false;
 		for (round in 0...MAX_ROUNDS) {
-			if (!fold(program, round, knownGlobals, excludedObjects, scratch, session))
+			var step = fold(program, round, knownGlobals, excludedObjects, scratch, session, dirty);
+			if (!step.folded)
 				break;
 			folded = true;
 			program.index = null;
-			prune(program, exportedFunctions, round + 1, session);
+			var roundRun = session == null || step.dirty == null ? null : {var prev = session.previous,
+				prevRun = prev != null && round + 1 < prev.pruneRuns.length ? prev.pruneRuns[round + 1] : 0;
+			new compiler.ir.pipeline.IrFunctionPass.IrStageRun(session.memos.nextRun(), prevRun, step.dirty);
+			};
+			dirty = prune(program, exportedFunctions, round + 1, session, roundRun, 0);
+		}
+		if (session != null && memos != null) {
+			var runNumber = memos.nextRun(),
+				prev = session.previous;
+			session.current.receivedRun = received;
+			session.current.sentRun = runNumber;
+			if (changes != null) {
+				var prevSent = !session.checks && dirty != null && prev != null && prev.sentRun != 0
+					&& prev.pruneOut.length == session.current.pruneOut.length ? prev.sentRun : 0;
+				changes.produced(runNumber, prevSent, prevSent != 0 ? dirty : null, program.functions.length);
+			}
 		}
 		return folded;
 	}
@@ -370,23 +410,38 @@ class IrWholeProgramNullFold {
 
 	/** Round `round`: folds the reads of what no function writes a value to, and simplifies the functions it folded in. */
 	static function fold(program:IrProgram, round:Int, knownGlobals:SymbolMap<Bool>, excludedObjects:Map<String, Bool>,
-			scratch:IrPassScratch, session:Null<IrNullFoldSession>):Bool {
+			scratch:IrPassScratch, session:Null<IrNullFoldSession>,
+			dirtyIn:Null<Array<Int>>):IrFoldStep {
 		var functions = program.functions, last = session == null ? null : session.last(round);
 		if (last != null && last.functions.length != functions.length)
 			last = null;
-		var facts:Array<IrNullFoldFacts> = [], changed:Array<Int> = [], sameWrites = last != null;
-		facts.reserve(functions.length);
-		for (index in 0...functions.length) {
-			var fn = functions[index];
-			if (last != null && last.functions[index] == fn) {
-				facts.push(last.facts[index]);
-				continue;
-			}
-			var read = session == null ? collect(fn, false) : session.facts(fn);
-			facts.push(read);
-			if (last != null) {
+		var facts:Array<IrNullFoldFacts>, changed:Array<Int> = [], sameWrites = last != null;
+		if (last != null && dirtyIn != null) {
+			facts = dirtyIn.length == 0 ? last.facts : last.facts.copy();
+			for (index in dirtyIn) {
+				var fn = functions[index];
+				if (last.functions[index] == fn)
+					continue;
+				var read = session == null ? collect(fn, false) : session.facts(fn);
+				facts[index] = read;
 				changed.push(index);
 				sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
+			}
+		} else {
+			facts = [];
+			facts.reserve(functions.length);
+			for (index in 0...functions.length) {
+				var fn = functions[index];
+				if (last != null && last.functions[index] == fn) {
+					facts.push(last.facts[index]);
+					continue;
+				}
+				var read = session == null ? collect(fn, false) : session.facts(fn);
+				facts.push(read);
+				if (last != null) {
+					changed.push(index);
+					sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
+				}
 			}
 		}
 		var answers:Null<IrNullFoldAnswers> = null;
@@ -400,13 +455,15 @@ class IrWholeProgramNullFold {
 				last = null;
 		}
 		var made = new IrNullFoldRound(session == null ? functions : functions.copy(), facts, answers);
+		var outDirty:Null<Array<Int>> = null;
 		if (last != null) {
 			// The functions that did not change fold as they did; the others are read again.
+			outDirty = changed.copy();
 			var next = 0;
 			for (index in changed) {
 				next = takeFolded(made, last, next, index);
 				if (answers.folds(facts[index]))
-					foldPlace(made, index, scratch, true);
+					foldPlace(made, index, scratch, session);
 			}
 			takeFolded(made, last, next, functions.length);
 			if (session != null && session.checks)
@@ -414,12 +471,12 @@ class IrWholeProgramNullFold {
 		} else
 			for (index in 0...functions.length)
 				if (answers.folds(facts[index]))
-					foldPlace(made, index, scratch, session != null);
+					foldPlace(made, index, scratch, session);
 		for (at in 0...made.places.length)
 			functions[made.places[at]] = made.made[at];
 		if (session != null)
 			session.keep(made);
-		return made.places.length > 0;
+		return new IrFoldStep(made.places.length > 0, outDirty);
 	}
 
 	/** Takes what `last` folded from its entry `next` on at the places before `end` that hold the function it was given; the entry after them. */
@@ -435,8 +492,9 @@ class IrWholeProgramNullFold {
 		return next;
 	}
 
-	/** Folds the function at `place`; `kept` past this compile, it is frozen, as the stages after edit copies. */
-	static function foldPlace(round:IrNullFoldRound, place:Int, scratch:IrPassScratch, kept:Bool):Void {
+	/** Folds the function at `place`; with `session`, it is frozen and registered for packing, as the stages after edit copies. */
+	static function foldPlace(round:IrNullFoldRound, place:Int, scratch:IrPassScratch,
+			session:Null<IrNullFoldSession>):Void {
 		var fn = round.functions[place], edited = fn.encodedBody().forEditing(scratch.bodyBuilder);
 		foldReads(edited, round.answers);
 		var sccp = IrSccp.worker();
@@ -444,8 +502,14 @@ class IrWholeProgramNullFold {
 			sccp.apply(edited, scratch);
 		IrReceiverCheckElision.runBody(edited, scratch);
 		IrDeadPureValues.runBody(edited, scratch);
+		var madeFn = IrFunction.ofOwnedBody(edited.freeze(session != null, scratch.bodyBuilder), fn);
+		if (session != null) {
+			madeFn = session.memos.sharedStage("ir-settled", true).settle(session.memos.database,
+				"post-inline-prune", madeFn, scratch.bodyBuilder);
+			session.memos.keptFunction(fn, madeFn);
+		}
 		round.places.push(place);
-		round.made.push(IrFunction.ofOwnedBody(edited.freeze(kept, scratch.bodyBuilder), fn));
+		round.made.push(madeFn);
 	}
 
 	/** `--check-reuse`: the round folds what one that takes nothing from last build folds, to the same functions. */
@@ -456,7 +520,7 @@ class IrWholeProgramNullFold {
 				new IrNullFoldAnswers(knownGlobals, excludedObjects, facts));
 		for (place in 0...facts.length)
 			if (fresh.answers.folds(facts[place]))
-				foldPlace(fresh, place, scratch, false);
+				foldPlace(fresh, place, scratch, null);
 		var same = fresh.places.length == round.places.length;
 		for (at in 0...fresh.places.length)
 			same = same && fresh.places[at] == round.places[at]
@@ -493,23 +557,110 @@ class IrWholeProgramNullFold {
 
 	/**
 	 * Removes the functions nothing reaches. A method of a class nothing constructs stays as a declaration when a reached
-	 * `MethodCall` names it, as the verifier asks (`IrEntryPrune`).
+	 * `MethodCall` names it, as the verifier asks (`IrEntryPrune`). Returns the pruned output positions that changed relative
+	 * to the previous build's same round when the layout stayed identical; null otherwise.
 	 */
 	static function prune(program:IrProgram, exportedFunctions:Null<Array<String>>, round:Int,
-			session:Null<IrNullFoldSession>):Void {
+			session:Null<IrNullFoldSession>, stageRun:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>,
+			received:Int):Null<Array<Int>> {
 		var reach = session == null ? reach(program, exportedFunctions) : session.reach(program, exportedFunctions,
-			round),
+			round, stageRun),
 			declared = reach.declared,
-			before = program.functions.length;
-		if (declared != null)
-			for (i in 0...before) {
-				var fn = program.functions[i];
-				if (declared.exists(fn.symbol.symbolId()))
-					program.functions[i] = declarationStub(fn);
+			fns = program.functions,
+			before = fns.length;
+		var prev = session == null || session.checks ? null : session.previous;
+		if (session != null && prev != null && round < prev.pruneIn.length
+			&& prev.pruneReaches[round] == reach
+			&& prev.pruneIn[round].length == before
+			&& compiler.ir.reuse.IrWalkTables.sameObjectList(prev.pruneObjectsIn[round], program.objects)) {
+			var prevIn = prev.pruneIn[round],
+				keptOut = prev.pruneKeptOut[round],
+				ok = true,
+				dirty:Array<Int> = [];
+			var fastChanged = stageRun != null && stageRun.since != 0
+				&& (round == 0 ? stageRun.since == prev.receivedRun
+				: round < prev.pruneRuns.length && stageRun.since == prev.pruneRuns[round])
+				? stageRun.changed : null;
+			var scanCount = fastChanged != null ? fastChanged.length : before;
+			for (pos in 0...scanCount) {
+				var i = fastChanged != null ? fastChanged[pos] : pos;
+				var fn = fns[i], last = prevIn[i];
+				if (fn != last) {
+					if (fn.symbol.functionKey() != last.symbol.functionKey()
+						|| (declared != null && declared.exists(fn.symbol.symbolId()))) {
+						ok = false;
+						break;
+					}
+					dirty.push(i);
+				}
 			}
+			if (ok) {
+				var nextIn = dirty.length == 0 ? prevIn : prevIn.copy(),
+					nextOut = dirty.length == 0 ? prev.pruneOut[round] : prev.pruneOut[round].copy(),
+					outDirty:Array<Int> = [];
+				for (i in dirty) {
+					var fn = fns[i];
+					nextIn[i] = fn;
+					var outPos = keptOut[i];
+					if (outPos >= 0) {
+						nextOut[outPos] = fn;
+						outDirty.push(outPos);
+					}
+				}
+				var cur = session.current;
+				cur.pruneIn.push(nextIn);
+				cur.pruneOut.push(nextOut);
+				cur.pruneKeptOut.push(keptOut);
+				cur.pruneReaches.push(reach);
+				cur.pruneObjectsIn.push(prev.pruneObjectsIn[round]);
+				cur.pruneObjectsOut.push(prev.pruneObjectsOut[round]);
+				cur.pruneRuns.push(stageRun != null ? stageRun.number : 0);
+				program.functions = nextOut.copy();
+				program.objects = prev.pruneObjectsOut[round];
+				if (outDirty.length > 1)
+					outDirty.sort((a, b) -> a - b);
+				return outDirty;
+			}
+		}
+		var inCopy = session != null && !session.checks ? fns.copy() : null,
+			objsInCopy = session != null && !session.checks ? program.objects.copy() : null,
+			keptOut:Null<Array<Int>> = inCopy == null ? null : [];
+		if (declared != null) {
+			var active = session,
+				stubs = active == null ? null : active.memos.sharedStage("ir-settled", true);
+			for (i in 0...before) {
+				var fn = fns[i];
+				if (declared.exists(fn.symbol.symbolId())) {
+					var stub = declarationStub(fn);
+					fns[i] = active == null || stubs == null ? stub
+						: stubs.settle(active.memos.database, "post-inline-prune", stub, null);
+				}
+			}
+		}
+		if (keptOut != null) {
+			var nextPos = 0;
+			for (i in 0...before) {
+				var id = fns[i].symbol.symbolId();
+				if (reach.reachable.exists(id) || (declared != null && declared.exists(id)))
+					keptOut.push(nextPos++);
+				else
+					keptOut.push(-1);
+			}
+		}
 		IrReachability.prune(program, reach.reachable, declared);
 		if (program.functions.length != before || declared != null)
 			program.index = null;
+		if (session != null && !session.checks && inCopy != null && objsInCopy != null && keptOut != null) {
+			var cur = session.current;
+			cur.pruneIn.push(inCopy);
+			cur.pruneOut.push(program.functions.copy());
+			cur.pruneKeptOut.push(keptOut);
+			cur.pruneReaches.push(reach);
+			cur.pruneObjectsIn.push(objsInCopy);
+			cur.pruneObjectsOut.push(program.objects);
+			cur.pruneRuns.push(stageRun != null ? stageRun.number : 0);
+		}
+		return null;
 	}
 
 	static function declarationStub(fn:IrFunction):IrFunction {

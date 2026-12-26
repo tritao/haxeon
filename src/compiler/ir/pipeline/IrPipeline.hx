@@ -124,7 +124,7 @@ class IrPipeline {
 		IrFunctionStages.stage(IrOptionalFieldStorage.STAGE, optionalFieldStorage,
 			physicalFields).when(hasOptionalFields),
 		IrFunctionStages.stage("nullable-scalar-fields", nullFields).checksPrune(REFLECTION),
-		new IrAssemblyStage("runtime-surface", runtimeSurface).withChanges(runtimeSurfaceWithChanges),
+		new IrAssemblyStage("runtime-surface", runtimeSurface).withChanges(runtimeSurfaceWithChanges).memoized(),
 		IrFunctionStages.stage("enum-tag-escapes", assemblyEnumTagEscapes, escapedProgram)
 	]);
 
@@ -148,7 +148,9 @@ class IrPipeline {
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPreInlineFinalize.STAGE,
 			compiler.ir.passes.cleanup.IrPreInlineFinalize.stage),
 		new IrStage("inliner", inliner).withChanges(inlinerWithChanges),
-		new IrStage("post-inline-prune", postInlinePrune).when(pruningProgram).inRelease(),
+		new IrStage("post-inline-prune", postInlinePrune).withChanges(postInlinePruneWithChanges).memoized()
+			.when(pruningProgram)
+			.inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.scalars.IrFreshArgumentClones.STAGE,
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
@@ -1257,9 +1259,13 @@ class IrPipeline {
 	 * flags, value-constructor, and optional-scalar forwarding helpers), so `IrFreshArgumentClones`, `IrPostInlineCleanup`,
 	 * and `IrVerifyStage` only process live functions.
 	 */
-	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram {
+	static function postInlinePrune(program:IrProgram, context:IrPipelineContext):IrProgram
+		return postInlinePruneWithChanges(program, context, null);
+
+	static function postInlinePruneWithChanges(program:IrProgram, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrProgram {
 		compiler.ir.passes.cleanup.IrWholeProgramNullFold.run(program, context.exportedFunctions, context.passScratch,
-			context.stageMemos);
+			context.stageMemos, changes);
 		return program;
 	}
 

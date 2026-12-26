@@ -346,7 +346,13 @@ class IrStageList {
 	public function run(program:IrProgram, context:IrPipelineContext):IrProgram {
 		if (context.stageMemos == null && context.meter == null)
 			return runColdFused(program, context);
-		var changes = new IrStageChanges(), memos = context.stageMemos;
+		var memos = context.stageMemos,
+			changes = memos != null && memos.assemblyChanges != null && memos.assemblyChangesProgram == program
+				? memos.assemblyChanges : new IrStageChanges();
+		if (memos != null) {
+			memos.assemblyChanges = null;
+			memos.assemblyChangesProgram = null;
+		}
 		for (stage in stages) {
 			if (memos != null)
 				memos.chainRuns(program.functions);
@@ -371,10 +377,6 @@ class IrStageList {
 						program.functions = functions;
 						var done = stage.donePass;
 						if (done != null) {
-							if (memos != null) {
-								program.functions = memos.detachBorrowed(program.functions);
-								functions = program.functions;
-							}
 							program = done(program, pass);
 							// A program `done` made has functions of its own, not the ones the changes describe.
 							if (program.functions != functions)
@@ -662,8 +664,6 @@ class IrAssemblyStageList {
 								assembly.functions = functions;
 								var done = stage.donePass;
 								if (done != null) {
-									assembly.functions = memos.detachBorrowed(assembly.functions);
-									functions = assembly.functions;
 									done(assembly, pass);
 									// `done` reads the pass into the tables: a list it replaced is not the one the changes describe.
 									if (assembly.functions != functions)
@@ -706,8 +706,15 @@ class IrAssemblyStageList {
 				IrEntryPrune.watching(null);
 			throw error;
 		}
-		if (memos != null)
-			assembly.functions = memos.detachBorrowed(assembly.functions);
+		if (memos != null) {
+			var detached = memos.detachBorrowed(assembly.functions);
+			assembly.functions = detached;
+			if (assembly.program != null) {
+				assembly.program.functions = detached;
+				memos.assemblyChanges = changes;
+				memos.assemblyChangesProgram = assembly.program;
+			}
+		}
 		// The watch ends with the list, as the prune's check mode covers only the passes after it.
 		if (watches)
 			IrEntryPrune.watching(null);

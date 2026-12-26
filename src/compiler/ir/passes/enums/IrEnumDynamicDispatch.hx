@@ -821,7 +821,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 					cache.finishedRun = finishRunNumber;
 					lastFinishChanged = outDirty;
 					trackedOutput = true;
-					return template.copy();
+					session.borrowedBaseline = template;
+					return template;
 				}
 			}
 		}

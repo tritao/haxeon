@@ -98,6 +98,11 @@ class IrStageMemos {
 	 */
 	public var borrowedBaseline:Null<Array<IrFunction>> = null;
 
+	/** Changes produced at the end of `IrPipeline.assembly` for `IrPipeline.target` to continue when given the same program. */
+	public var assemblyChanges:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges> = null;
+
+	public var assemblyChangesProgram:Null<compiler.ir.Ir.IrProgram> = null;
+
 	public var columnsTaken = false;
 
 	/** The number of the last stage run in this session (`IrFunctionPass.prepareRun`), each run's unique. */
@@ -376,6 +381,8 @@ class IrStageMemos {
 		for (_ => summary in summaries)
 			summary.visits = visits;
 		columnsTaken = false;
+		assemblyChanges = null;
+		assemblyChangesProgram = null;
 		releaseRunBuffers();
 		this.checks = checks;
 		indexTables.startBuild(checks);
@@ -748,6 +755,8 @@ class IrStageMemos {
 		indexTables.clear();
 		prevStartFunctions = null;
 		startSent = 0;
+		assemblyChanges = null;
+		assemblyChangesProgram = null;
 		livenessByWalk.clear();
 		dispatchWalkCache = null;
 		classIdsCache = null;
@@ -2219,6 +2228,7 @@ typedef IrValueArrayRewriteCache = {
 }
 
 typedef IrValueConstructorJoinsCache = {
+	var preparedRun:Int;
 	final scalarizeJoins:Bool;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
 	final enumsIn:Array<compiler.ir.Ir.IrEnum>;

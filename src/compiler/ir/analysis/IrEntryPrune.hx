@@ -227,7 +227,9 @@ class IrEntryPrune {
 						cache.functionsOut[outPos] = fn;
 						outDirty.push(outPos);
 					}
-				var out = cache.functionsOut.copy();
+				var out = changes != null ? cache.functionsOut : cache.functionsOut.copy();
+				if (changes != null)
+					stageMemos.borrowedBaseline = out;
 				var runNumber = stageMemos.nextRun(), prevSent = cache.sentRun;
 				cache.receivedRun = received;
 				cache.sentRun = runNumber;

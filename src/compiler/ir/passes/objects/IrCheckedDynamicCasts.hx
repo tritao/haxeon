@@ -140,8 +140,12 @@ class IrCheckedDynamicCasts extends IrFunctionPass {
 			helperFor(type);
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
-		return generated.length == 0 ? functions : functions.concat(generated);
+	override public function finishAppends():Bool
+		return true;
+
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction>
+		return generated;
 
 	/** The object whose declaration decides a cast to `type`; empty for a type that names none. */
 	static function castObject(type:IrType):String
