@@ -110,16 +110,19 @@ target_compile_definitions(libhl PRIVATE
 )
 
 include("${HAXEON_ROOT}/native/runtime.cmake")
+include("${HAXEON_ROOT}/cmake/haxeon-blake3.cmake")
 add_library(haxeon SHARED
     haxeon_jni.c
     "${HAXEON_ROOT}/native/app/haxeon_app.c"
     ${HAXEON_RUNTIME_SOURCES}
+    $<TARGET_OBJECTS:haxeon_blake3_objects>
     ${HL_VM_SOURCES}
     ${HL_JIT_SOURCES}
 )
 
 target_include_directories(haxeon PRIVATE
     "${HAXEON_ROOT}/vendor/hashlink/src"
+    "${HAXEON_ROOT}/vendor/blake3"
     "${HAXEON_ROOT}/native"
 )
 target_compile_definitions(haxeon PRIVATE HAXEON_ANDROID_HOST=1)

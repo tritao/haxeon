@@ -24,11 +24,6 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   file responses on the I/O thread; NativeKit ADR 0020, proposed pending spike),
   bound in Haxeon via HXI. HashLink's `uv.hdll` must share NativeKit's libuv or
   be disabled so the process links one copy.
-- **BLAKE3 SIMD bindings.** `std.crypto.Blake3` (one-shot and streaming, tested
-  in [tests/programs/std-crypto.hx](tests/programs/std-crypto.hx)) currently uses
-  a portable scalar C implementation (`native/shared/blake3.h` + Wasm bindings).
-  Bind the official C implementation with its SIMD paths through HXI (checked
-  against official test vectors) when asset-hashing throughput requires it.
 - **Simplify NativeKit shader reflection.** Upstream `bare_json` and declared
   uniform layout patches to `sokol-shdc`, plus live shader replacement and
   precompiled DXBC/metallib, are tracked in

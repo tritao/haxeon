@@ -113,9 +113,10 @@ haxeon_use_unix_main_stack(hl)
 option(HAXEON_ENABLE_FFI "Build dynamic C FFI dispatch (native/ffi) with libffi" ON)
 
 include(native/runtime.cmake)
+include(cmake/haxeon-blake3.cmake)
 add_library(haxeon_runtime_objects OBJECT ${HAXEON_RUNTIME_SOURCES})
 set_target_properties(haxeon_runtime_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
-target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/src)
+target_include_directories(haxeon_runtime_objects PRIVATE vendor/hashlink/src vendor/blake3)
 # Linked into the VM with libhl (HL_LIBHL_IN_VM), so it references libhl's functions directly, not as DLL imports.
 target_compile_definitions(haxeon_runtime_objects PRIVATE HL_LIBHL_IN_VM)
 # C11, as HashLink compiles its sources (MSVC's <stdatomic.h> requires it); nothing linked here carries libhl's setting.
@@ -148,7 +149,7 @@ elseif(APPLE)
 endif()
 
 # HashLink links hl with the plain target_link_libraries signature, which a target cannot mix with the keyword one.
-target_sources(hl PRIVATE $<TARGET_OBJECTS:haxeon_runtime_objects> ${_haxeon_ffi_objects})
+target_sources(hl PRIVATE $<TARGET_OBJECTS:haxeon_runtime_objects> $<TARGET_OBJECTS:haxeon_blake3_objects> ${_haxeon_ffi_objects})
 target_compile_definitions(hl PRIVATE HAXEON_EMBEDDED_RUNTIME)
 target_link_libraries(hl ${_haxeon_ffi_libs} ${HAXEON_RUNTIME_SYSTEM_LIBRARIES})
 
@@ -159,6 +160,7 @@ add_library(hlvm STATIC
   "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  $<TARGET_OBJECTS:haxeon_blake3_objects>
   ${_haxeon_ffi_objects}
 )
 target_include_directories(hlvm INTERFACE vendor/hashlink/src)
@@ -193,6 +195,7 @@ add_library(haxeon_app STATIC
   "$<FILTER:$<TARGET_OBJECTS:hl>,EXCLUDE,/src/main\\.c\\.(o|obj)$>"
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  $<TARGET_OBJECTS:haxeon_blake3_objects>
   ${_haxeon_ffi_objects}
   $<TARGET_OBJECTS:haxeon_app_entry>
 )
@@ -217,6 +220,7 @@ add_library(hlvm_aot STATIC
   $<TARGET_OBJECTS:hlc_zlib>
   $<TARGET_OBJECTS:libhl>
   $<TARGET_OBJECTS:haxeon_runtime_objects>
+  $<TARGET_OBJECTS:haxeon_blake3_objects>
   ${_haxeon_ffi_objects}
 )
 set_target_properties(hlvm_aot PROPERTIES OUTPUT_NAME hl-aot)
