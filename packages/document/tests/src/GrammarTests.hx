@@ -58,7 +58,7 @@ function expectProblem(source:String, token:String, message:String):Void {
 		'Invalid block ID "#foo!bar": "!" is not allowed there; $rule');
 	expectProblem("wall #-foo { }", "#-foo", 'Invalid block ID "#-foo": "-" is not allowed there; $rule');
 	expectProblem("wall #joão { }", "#joão", 'Invalid block ID "#joão": "ã" is not allowed there; $rule');
-	expectProblem("a { x = #b.width }", "#b.width", 'Invalid block ID "#b.width": "." is not allowed there; $rule');
+	expectProblem("wall #b.width { }", "#b.width", 'Invalid block ID "#b.width": "." is not allowed there; $rule');
 	expectProblem("a { x = [#b, #] }", "#", 'Empty block ID: write its name after "#", as in #north-wall');
 	expectProblem('wall #w "W" { }', '"', 'Labels come before the ID: move this one ahead of "#w"');
 	expectProblem('wall #w #v { }', "#", 'Block already has the ID "#w"');
@@ -105,6 +105,48 @@ function expectProblem(source:String, token:String, message:String):Void {
 	Expect.that(doc.referenceAt(file, source.indexOf("#41484D")) == null);
 	Expect.equal(doc.referencesTo("p2").length, 1);
 	Expect.equal(doc.edit([{field: fields[0], text: "#other"}]).unwrap().references[0].id, "other");
+}
+
+@:test function referenceFieldExpressions():Void {
+	final source =
+		'plan {\n  space "Bedroom" #bedroom_1 { width = 4m }\n  space "Hall" #hall-main { width = #bedroom_1.width + #hall-main.depth }\n  wall #w1 { target = #bedroom_1 path = [#bedroom_1, #hall-main] total = #bedroom_1 /* c */ . width }\n}\n';
+	final doc = Document.parse(source).unwrap();
+	final plan = doc.roots[0];
+	final hall = plan.children[1];
+	final wall = plan.children[2];
+	Expect.that(hall.fields[0].expression.match(Binary("+", ReferencePath("bedroom_1", ["width"]),
+		ReferencePath("hall-main", ["depth"]))));
+	Expect.that(wall.fields[2].expression.match(ReferencePath("bedroom_1", ["width"])));
+	Expect.equal(doc.references.map(r -> r.id).join(","),
+		"bedroom_1,hall-main,bedroom_1,bedroom_1,hall-main,bedroom_1");
+	// Exact spans cover `#id` without `.field`.
+	final firstRef = doc.references[0];
+	Expect.equal(Bytes.ofString(source).getString(firstRef.start, firstRef.end - firstRef.start), "#bedroom_1");
+	Expect.that(doc.referenceAt(doc.files[0], firstRef.start) == firstRef);
+	Expect.that(doc.referenceAt(doc.files[0], firstRef.end) == null);
+	Expect.equal(doc.referencesTo("bedroom_1").length, 4);
+	// Formatter preserves `#id` fields, lists, and `#id.field` expressions idempotently.
+	final formatted = doc.format().unwrap();
+	Expect.equal(formatted.format().unwrap().source, formatted.source);
+	Expect.that(formatted.source.contains("#bedroom_1.width + #hall-main.depth"));
+	Expect.that(formatted.source.contains("path = [#bedroom_1, #hall-main]"));
+	// StructureTransaction Identify rewrites BOTH `#id` fields/lists AND `#id.field` expressions!
+	function path(block:std.document.Block):String return block.kind + "." + (block.id ?? "none");
+	final renamed = doc.restructure([Identify(plan.children[0], "master_bed")], path).unwrap();
+	Expect.that(renamed.source.contains("space \"Bedroom\" #master_bed { width = 4m }"));
+	Expect.that(renamed.source.contains("width = #master_bed.width + #hall-main.depth"));
+	Expect.that(renamed.source.contains("target = #master_bed path = [#master_bed, #hall-main]"));
+	Expect.that(renamed.source.contains("total = #master_bed /* c */ . width"));
+	// Deleting a block referenced by `#id.field` is rejected.
+	final refOnly = Document.parse('plan { a #a { x = 1 } b #b { x = #a.x + 2 } }').unwrap();
+	switch refOnly.restructure([Delete(refOnly.roots[0].children[0])], path) {
+		case Err(problem): Expect.equal(problem.message, "Referenced block #a was deleted");
+		case Ok(_): throw Exception("Expected dangling #a.x error");
+	}
+	// Invalid member syntax after `#id`.
+	Expect.that(Document.parse("a { x = #b. }").isErr());
+	Expect.that(Document.parse("a { x = #b..width }").isErr());
+	Expect.that(Document.parse("a { x = #.width }").isErr());
 }
 
 @:test function renamingIds():Void {

@@ -134,23 +134,25 @@ internal class Parser {
 		return text;
 	}
 
-	/** Whether an ID may end here: at a space, a comment, a bracket, a comma or a string. */
-	function idBoundary():Bool {
+	/** Whether an ID may end here: at a space, a comment, a bracket, a comma, a string, or `.` in an expression. */
+	function idBoundary(allowMember:Bool = false):Bool {
 		final c = peek();
+		if (allowMember && c == ".".code) return true;
 		if (c == "/".code) return at(pos + 1) == "/".code || at(pos + 1) == "*".code;
 		return c <= 32 || c == 34 || c == "{".code || c == "}".code || c == "[".code || c == "]".code || c == "(".code
 			|| c == ")".code || c == ",".code;
 	}
 
 	/** An ID after `#`, in a block's header or as a value. */
-	function identity():String {
+	function identity(allowMember:Bool = false):String {
 		final hash = pos++;
 		final start = pos;
 		if (digit(peek()) || (letter(peek()) && peek() != "_".code)) while (idCharacter(peek())) pos++;
-		if (pos == start || !idBoundary()) {
-			if (idBoundary()) fail('Empty block ID: write its name after "#", as in #north-wall', hash, start);
+		if (pos == start || !idBoundary(allowMember)) {
+			if (idBoundary(allowMember)) fail('Empty block ID: write its name after "#", as in #north-wall', hash,
+				start);
 			final wrong = file.slice(pos, idCharacter(peek()) ? pos + 1 : tokenEnd(pos));
-			while (!idBoundary()) pos++;
+			while (!idBoundary(allowMember)) pos++;
 			fail('Invalid block ID "${slice(hash)}": "$wrong" is not allowed there; $ID_RULE', hash, pos);
 		}
 		final id = slice(start);
@@ -371,8 +373,13 @@ internal class Parser {
 		if (peek() == 34) return Text(quoted());
 		if (peek() == "#".code) {
 			final start = pos;
-			final id = identity();
+			final id = identity(true);
 			references.push(new BlockReference(id, file, start, last));
+			if (take(".".code)) {
+				final parts = [name()];
+				while (take(".".code)) parts.push(name());
+				return ReferencePath(id, parts);
+			}
 			return Reference(id);
 		}
 		if (take("-".code)) return Negative(expression(UNARY, depth + 1));

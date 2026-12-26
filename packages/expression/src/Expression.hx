@@ -9,6 +9,8 @@ enum Expression {
 	Path(parts:Array<String>);
 	/** `#id`: a block named by its ID. It evaluates to the ID's text; whether the block exists is the host's to check. */
 	Reference(id:String);
+	/** `#id.field`: a field of the block named by `#id`. */
+	ReferencePath(id:String, parts:Array<String>);
 	Items(values:Array<Expression>);
 	Record(fields:Map<String, Expression>);
 	Call(name:String, arguments:Array<Expression>);
@@ -34,7 +36,7 @@ enum Expression {
 				condition.visit(visitor);
 				then.visit(visitor);
 				otherwise.visit(visitor);
-			case Decimal(_, _) | Text(_) | Boolean(_) | Nil | Path(_) | Reference(_):
+			case Decimal(_, _) | Text(_) | Boolean(_) | Nil | Path(_) | Reference(_) | ReferencePath(_, _):
 		}
 	}
 }

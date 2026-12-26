@@ -22,11 +22,14 @@ class Binding<T> {
 	public final context:Context;
 	public final path:Block->String;
 	final decode:JsonValue->Result<T, String>;
+	final headerKinds:Null<Map<String, Bool>>;
+	final defaultHeader:Bool;
 	final blocks:Map<String, Block>;
 	final keys:Map<Block, String>;
 
 	internal function new(value:T, document:Document, model:Evaluator, schema:Schema, context:Context,
-			path:Block->String, decode:JsonValue->Result<T, String>, keys:Map<Block, String>) {
+			path:Block->String, decode:JsonValue->Result<T, String>, keys:Map<Block, String>,
+			?headerKinds:Map<String, Bool>, defaultHeader:Bool = true) {
 		this.value = value;
 		this.document = document;
 		this.model = model;
@@ -34,24 +37,28 @@ class Binding<T> {
 		this.context = context;
 		this.path = path;
 		this.decode = decode;
+		this.headerKinds = headerKinds;
+		this.defaultHeader = defaultHeader;
 		this.keys = keys;
 		blocks = [for (block => key in keys) key => block];
 	}
 
 	internal static function build<R>(document:Document, schema:Schema, context:Context, path:Block->String,
 			decode:JsonValue->Result<R, String>, ?previous:Evaluator,
-			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>):Result<Binding<R>, String> {
+			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>,
+			?headerKinds:Map<String, Bool>, defaultHeader:Bool = true):Result<Binding<R>, String> {
 		final checked = try schema.check(document, context, path, previous, invalidate);
 		final model = checked.model;
 		final keys = checked.keys;
 		if (projectEdit != null) {
 			final updated = projectEdit(model);
 			if (updated != null) return Ok(new Binding(updated, document, model, schema, context, path, decode,
-				keys));
+				keys, headerKinds, defaultHeader));
 		}
-		final tree = try project(document.roots[0], schema, model, keys);
+		final tree = try project(document.roots[0], schema, model, keys, headerKinds, defaultHeader);
 		final value = try decode(tree);
-		return Ok(new Binding(value, document, model, schema, context, path, decode, keys));
+		return Ok(new Binding(value, document, model, schema, context, path, decode, keys, headerKinds,
+			defaultHeader));
 	}
 
 	/**
@@ -81,11 +88,12 @@ class Binding<T> {
 
 	/** Recheck host capabilities. Explicitly invalidate fields reading changed captured state. */
 	public function refresh(?invalidate:Array<String>):Result<Binding<T>, String>
-		return build(document, schema, context, path, decode, model, invalidate);
+		return build(document, schema, context, path, decode, model, invalidate, null, headerKinds, defaultHeader);
 
 	/** Rebind a modified document snapshot using this binding's schema, context, path mapping, and decoder. */
 	public function rebind(nextDocument:Document, incremental:Bool = true):Result<Binding<T>, String>
-		return build(nextDocument, schema, context, path, decode, incremental ? model : null);
+		return build(nextDocument, schema, context, path, decode, incremental ? model : null, null, null,
+			headerKinds, defaultHeader);
 
 	/**
 	 * Rebind raw HXON source text using this binding's schema, context, path mapping, and decoder. It replaces the main file;
@@ -96,7 +104,8 @@ class Binding<T> {
 			case Ok(parsed): parsed;
 			case Err(problem): return Err(problem.describe(nextSource));
 		}
-		return build(doc, schema, context, path, decode, incremental ? model : null);
+		return build(doc, schema, context, path, decode, incremental ? model : null, null, null, headerKinds,
+			defaultHeader);
 	}
 
 	/** Apply all structural changes together and publish only a completely rebound tree. */
@@ -106,7 +115,7 @@ class Binding<T> {
 			case Ok(doc): doc;
 			case Err(problem): return Err(problem.describe(document.source));
 		}
-		return build(candidate, schema, context, path, decode, model);
+		return build(candidate, schema, context, path, decode, model, null, null, headerKinds, defaultHeader);
 	}
 
 	function defaultReferences(block:Block):Array<String> {
@@ -118,6 +127,8 @@ class Binding<T> {
 			case Contextual(value) | SchemaDefault(value):
 				value.visit(part -> switch part {
 					case Path(parts): refs.push(parts.join("."));
+					case Reference(id): refs.push("#" + id);
+					case ReferencePath(id, parts): refs.push("#" + id + "." + parts.join("."));
 					default:
 				});
 			default:
@@ -164,24 +175,29 @@ class Binding<T> {
 			case Ok(doc): doc;
 			case Err(problem): return Err(problem.describe(document.source));
 		}
-		return build(candidate, schema, context, path, decode, model, null, projectEdit);
+		return build(candidate, schema, context, path, decode, model, null, projectEdit, headerKinds, defaultHeader);
 	}
 
 	static function project(block:Block, schema:Schema, model:Evaluator,
-			keys:Map<Block, String>):Result<JsonValue, String> {
+			keys:Map<Block, String>, headerKinds:Null<Map<String, Bool>>,
+			defaultHeader:Bool):Result<JsonValue, String> {
 		final rule = schema.rule(block.kind);
 		final prefix = keys.get(block);
 		if (rule == null || prefix == null) return Err('Missing contract for ${block.kind}');
-		final header = JsonObject.of([
-			new JsonField("kind", Text(block.kind)),
-			new JsonField("labels", List([for (label in block.labels) JsonValue.Text(label)])),
-			new JsonField("id", block.id == null ? JsonValue.Null : Text(block.id))
-		]);
-		final fields = [new JsonField("header", Object(header))];
-		if (rule.fields.exists("header")) return Err('Reserved binding field $prefix.header');
+		final includeHeader = headerKinds?.get(block.kind) ?? defaultHeader;
+		final fields:Array<JsonField> = [];
+		if (includeHeader) {
+			final header = JsonObject.of([
+				new JsonField("kind", Text(block.kind)),
+				new JsonField("labels", List([for (label in block.labels) JsonValue.Text(label)])),
+				new JsonField("id", block.id == null ? JsonValue.Null : Text(block.id))
+			]);
+			fields.push(new JsonField("header", Object(header)));
+			if (rule.fields.exists("header")) return Err('Reserved binding field $prefix.header');
+		}
 		final groups:Map<String, Array<JsonValue>> = [];
 		for (kind in rule.children) {
-			if (kind == "header" || rule.fields.exists(kind) || groups.exists(kind))
+			if ((includeHeader && kind == "header") || rule.fields.exists(kind) || groups.exists(kind))
 				return Err('Ambiguous child binding $prefix.$kind');
 			groups.set(kind, []);
 		}
@@ -196,7 +212,7 @@ class Binding<T> {
 		for (child in block.children) {
 			final group = groups.get(child.kind);
 			if (group == null) return Err('Unexpected child ${child.kind}');
-			group.push(try project(child, schema, model, keys));
+			group.push(try project(child, schema, model, keys, headerKinds, defaultHeader));
 		}
 		for (name => items in groups) fields.push(new JsonField(name, List(items)));
 		return Ok(Object(JsonObject.of(fields)));

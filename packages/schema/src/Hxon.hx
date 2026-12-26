@@ -1,5 +1,6 @@
 package std.schema;
 
+import runtime.TypeInfo;
 import std.document.Block;
 import std.document.Document;
 import std.document.ImportResolver;
@@ -33,8 +34,26 @@ internal enum BindShape {
 /** Resolve one HXON block into a typed record, including schema defaults and expressions. */
 @:generic function decode<T>(source:String, ?schema:Schema, ?context:Context):Result<T, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
-	final tree = try payload(contract, source, context ?? new Context());
-	return decodeTree<T>(tree, contract.root);
+	final tree = try payload(contract, source, context ?? new Context(), true);
+	final built = buildBindShape(typeInfo<T>());
+	return decodeTree<T>(adaptForBind(tree, built.shape, built.records), contract.root);
+}
+
+/**
+ * Derive a schema directly from struct `T` (via `Schema.fromType<T>()`) and bind an HXON source
+ * document into a typed `Binding<T>` with full provenance, validation, and lossless editing.
+ */
+@:generic function bindStruct<T>(source:String, ?context:Context, ?path:Block->String,
+		?rootKind:String):Result<Binding<T>, String> {
+	final schema = try Schema.fromType<T>(rootKind);
+	return bind<T>(source, schema, context ?? new Context(), path ?? HxonPath.blockPath);
+}
+
+/** Derive a schema directly from struct `T` and bind a parsed `Document` into a typed `Binding<T>`. */
+@:generic function bindStructDocument<T>(doc:Document, ?context:Context, ?path:Block->String,
+		?rootKind:String):Result<Binding<T>, String> {
+	final schema = try Schema.fromType<T>(rootKind);
+	return bindDocument<T>(doc, schema, context ?? new Context(), path ?? HxonPath.blockPath);
 }
 
 /** Bind a complete HXON hierarchy to a typed snapshot, retaining its source and reference graph. */
@@ -64,6 +83,52 @@ internal enum BindShape {
 @:generic function bindDocument<T>(doc:Document, schema:Schema, context:Context,
 		path:Block->String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
+	final built = buildBindShape(info);
+	final rootHeader = hasBlockHeaderFields(info.fields);
+	final headerKinds = collectHeaderKinds(schema.root, info.fields, rootHeader);
+	return Binding.build(doc, schema, context, path,
+		tree -> decodeTree<T>(adaptForBind(tree, built.shape, built.records), schema.root), null, null, null,
+		headerKinds, rootHeader);
+}
+
+internal function hasBlockHeaderFields(fields:std.collections.ReadonlyArray<runtime.TypeInfo.TypeInfoNode>):Bool {
+	for (f in fields) if (f.name == "header" && StructSchema.isBlockHeader(f)) return true;
+	return false;
+}
+
+internal function collectHeaderKinds(rootKind:String,
+		rootFields:std.collections.ReadonlyArray<runtime.TypeInfo.TypeInfoNode>, rootHeader:Bool):Map<String, Bool> {
+	final result:Map<String, Bool> = [rootKind => rootHeader];
+	final queue = [{fields: rootFields}];
+	var cursor = 0;
+	while (cursor < queue.length) {
+		final item = queue[cursor++];
+		for (f in item.fields) {
+			if (!f.type.startsWith("Array<") || !f.type.endsWith(">")) continue;
+			var elem:Null<runtime.TypeInfo.TypeInfoNode> = null;
+			for (arg in f.arguments) if (arg.name == "element") {
+				elem = arg;
+				break;
+			}
+			if (elem == null || elem.fields.length == 0 || result.exists(f.name)) continue;
+			final childHasHeader = hasBlockHeaderFields(elem.fields);
+			result.set(f.name, childHasHeader);
+			queue.push({fields: elem.fields});
+		}
+	}
+	return result;
+}
+
+internal function hasQuantityAnnotation(node:runtime.TypeInfo.TypeInfoNode):Bool {
+	for (ann in node.annotationValues) {
+		final dot = ann.name.lastIndexOf(".");
+		final short = dot >= 0 ? ann.name.substring(dot + 1) : ann.name;
+		if (short == "Quantity") return true;
+	}
+	return false;
+}
+
+internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<String, Map<String, BindShape>>} {
 	final records:Map<String, Map<String, BindShape>> = [];
 	final rootMap:Map<String, BindShape> = [];
 	records.set(info.type, rootMap);
@@ -72,6 +137,7 @@ internal enum BindShape {
 	while (idx < pending.length) {
 		final item = pending[idx++];
 		var cur = item.node;
+		final annotatedQuantity = hasQuantityAnnotation(cur);
 		final wrappers:Array<String> = [];
 		var isFloatAbstract = false;
 		while (true) {
@@ -108,6 +174,9 @@ internal enum BindShape {
 				}
 			} else break;
 		}
+		if (!isFloatAbstract && annotatedQuantity && (cur.type == "Float" || cur.type == "native-scalar:f32")) {
+			isFloatAbstract = true;
+		}
 		var leaf:BindShape = if (isFloatAbstract) {
 			BindShape.FloatAbstract;
 		} else if (cur.recursive) {
@@ -124,9 +193,7 @@ internal enum BindShape {
 		while (wi-- > 0) leaf = wrappers[wi] == "Null" ? BindShape.Nullable(leaf) : BindShape.ListOf(leaf);
 		item.target.set(item.key, leaf);
 	}
-	final shape = BindShape.Record(info.type, rootMap);
-	return Binding.build(doc, schema, context, path,
-		tree -> decodeTree<T>(adaptForBind(tree, shape, records), schema.root));
+	return {shape: BindShape.Record(info.type, rootMap), records: records};
 }
 
 /**
@@ -224,7 +291,8 @@ internal function checkFields(input:JsonValue, output:JsonValue, path:String):Re
 	return Ok();
 }
 
-internal function payload(schema:Schema, source:String, ctx:Context):Result<JsonValue, String> {
+internal function payload(schema:Schema, source:String, ctx:Context,
+		quantities:Bool = false):Result<JsonValue, String> {
 	final doc = switch Document.parse(source) {
 		case Ok(value): value;
 		case Err(problem): return Err(problem.describe(source));
@@ -237,9 +305,12 @@ internal function payload(schema:Schema, source:String, ctx:Context):Result<Json
 	if (rule == null) return Err("Missing root contract");
 	final fields:Array<JsonField> = [];
 	for (name in rule.fields.keys()) {
-		if (!model.hasBinding(schema.root + "." + name)) continue;
+		if (!model.hasBinding(schema.root + "." + name)) {
+			fields.push(new JsonField(name, JsonValue.Null));
+			continue;
+		}
 		final value = try model.resolve(schema.root + "." + name);
-		fields.push(new JsonField(name, try toJson(value)));
+		fields.push(new JsonField(name, try toJson(value, quantities)));
 	}
 	return Ok(Object(JsonObject.of(fields)));
 }

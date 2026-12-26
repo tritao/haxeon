@@ -1,5 +1,6 @@
 package std.schema;
 
+import runtime.TypeInfo;
 import std.collections.ReadonlyArray;
 import std.document.Block;
 import std.document.Document;
@@ -10,6 +11,8 @@ import std.expression.Evaluator;
 import std.expression.Expression;
 import std.expression.Value;
 import std.json.Json;
+import std.json.JsonValue;
+import std.wire.JsonSchema;
 
 typedef FieldRule = {
 	final type:String;
@@ -17,6 +20,10 @@ typedef FieldRule = {
 	final fallback:Null<Expression>;
 	/** The texts the field allows, or those of its elements, in the order an editor offers them. Null allows any. */
 	final values:Null<ReadonlyArray<String>>;
+	/** Optional inclusive minimum for numeric fields (in base units for quantities). */
+	final min:Null<Float>;
+	/** Optional inclusive maximum for numeric fields (in base units for quantities). */
+	final max:Null<Float>;
 	/** What the field means, for people. */
 	final description:Null<String>;
 }
@@ -52,6 +59,12 @@ class Schema {
 	function new(root:String, ?defaults:(Block, String) -> Null<Expression>) {
 		this.root = root;
 		this.defaults = defaults;
+	}
+
+	internal static function ofRules(root:String, rules:Map<String, BlockRule>):Schema {
+		final schema = new Schema(root);
+		for (kind => rule in rules) schema.rules.set(kind, rule);
+		return schema;
 	}
 
 	/** Derive a contract with contextual expressions for omitted fields.
@@ -179,6 +192,15 @@ class Schema {
 				final stray = values == null || fallback == null ? null : strayLiteral(fallback, values);
 				if (values != null && stray != null)
 					return Err(about(attr, 'Default of $kind.$name: ' + unlisted(stray, values), "default"));
+				final min = try bound(attr, '$kind.$name', type, "min");
+				final max = try bound(attr, '$kind.$name', type, "max");
+				if (min != null && max != null && min > max)
+					return Err(about(attr, 'Invalid range for $kind.$name: min ($min) exceeds max ($max)', "min"));
+				final elem = elementType(type);
+				if (fallback != null && (min != null || max != null) && (elem == "Int" || elem == "Float")) {
+					final boundErr = outOfRangeDefault(fallback, min, max);
+					if (boundErr != null) return Err(about(attr, 'Default of $kind.$name: $boundErr', "default"));
+				}
 				final description = switch attr.field("description")?.expression {
 					case null: null;
 					case Text(text): text;
@@ -189,6 +211,8 @@ class Schema {
 					required: required,
 					fallback: fallback,
 					values: values,
+					min: min,
+					max: max,
 					description: description
 				});
 			}
@@ -263,6 +287,77 @@ class Schema {
 		return '${quote(text)} is not allowed, expected ' + (values.length == 1 ? listed : "one of " + listed);
 	}
 
+	internal static function strayDefault(expr:Expression, values:ReadonlyArray<String>):Null<String>
+		return strayLiteral(expr, values);
+
+	internal static function describeUnlisted(text:String, values:ReadonlyArray<String>):String
+		return unlisted(text, values);
+
+	internal static function isNumericType(element:String):Bool
+		return element == "Int" || element == "Float" || element.startsWith("quantity:");
+
+	static function literalNumber(expr:Expression):Null<Float> {
+		return switch expr {
+			case Decimal(text, ""): switch Float.parse(text) {
+					case Ok(n) if (n.isFinite()): n;
+					default: null;
+				}
+			case Negative(Decimal(text, "")): switch Float.parse(text) {
+					case Ok(n) if (n.isFinite()): -n;
+					default: null;
+				}
+			default: null;
+		}
+	}
+
+	static function bound(attr:Block, name:String, type:String, key:String):Result<Null<Float>, Problem> {
+		final field = attr.field(key);
+		if (field == null) return Ok(null);
+		if (!isNumericType(elementType(type)))
+			return Err(about(attr, 'Only a numeric field can declare $key, and $name is $type', key));
+		final value = literalNumber(field.expression);
+		if (value == null) return Err(about(attr, 'Expected a literal number for $key of $name', key));
+		return Ok(value);
+	}
+
+	internal static function outOfRangeDefault(expr:Expression, min:Null<Float>, max:Null<Float>):Null<String> {
+		return switch expr {
+			case Decimal(_, "") | Negative(Decimal(_, "")):
+				final n = literalNumber(expr);
+				n == null ? null : outOfRangeNumber(n, min, max);
+			case Items(items):
+				for (item in items) {
+					final fault = outOfRangeDefault(item, min, max);
+					if (fault != null) return fault;
+				}
+				null;
+			case Conditional(_, then, otherwise): outOfRangeDefault(then, min, max)
+				?? outOfRangeDefault(otherwise, min, max);
+			default: null;
+		}
+	}
+
+	static function outOfRangeNumber(n:Float, min:Null<Float>, max:Null<Float>):Null<String> {
+		if (min != null
+			&& n < min) return '${StructSchema.formatNumber(n)} is below minimum ${StructSchema.formatNumber(min)}';
+		if (max != null
+			&& n > max) return '${StructSchema.formatNumber(n)} exceeds maximum ${StructSchema.formatNumber(max)}';
+		return null;
+	}
+
+	static function outOfRange(value:Value, min:Null<Float>, max:Null<Float>):Null<String> {
+		return switch value {
+			case Number(n, _): outOfRangeNumber(n, min, max);
+			case List(items):
+				for (item in items) {
+					final fault = outOfRange(item, min, max);
+					if (fault != null) return fault;
+				}
+				null;
+			default: null;
+		}
+	}
+
 	/** A default there would read as part of the contract, and which one wins would be unclear. */
 	static function rejectDefaults(defaults:Array<Block>):Result<Void, Problem>
 		return defaults.length == 0 ? Ok()
@@ -275,59 +370,23 @@ class Schema {
 			: new Problem(field.start, message, length: field.end - field.start, file: field.file);
 	}
 
-	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
-	@:generic public static function derive<T>():Result<Schema, String> {
-		final info = typeInfo<T>();
-		return fromFields(info.name, [for (f in info.fields) {
-			var cur = f;
-			final wrappers:Array<String> = [];
-			while (true) {
-				final t = cur.type;
-				if (t.startsWith("Array<") && t.endsWith(">")) {
-					var found = null;
-					for (arg in cur.arguments) if (arg.name == "element") {
-						found = arg;
-						break;
-					}
-					if (found == null) break;
-					wrappers.push("List");
-					cur = found;
-				} else if (t.startsWith("Null<") && t.endsWith(">")) {
-					var found = null;
-					for (arg in cur.arguments) if (arg.name == "element") {
-						found = arg;
-						break;
-					}
-					if (found == null) break;
-					wrappers.push("Null");
-					cur = found;
-				} else if (t.startsWith("abstract:")) {
-					var found = null;
-					for (arg in cur.arguments) if (arg.name == "representation") {
-						found = arg;
-						break;
-					}
-					if (found == null) break;
-					cur = found;
-				} else break;
-			}
-			var resolved = descriptorType(cur.type);
-			var i = wrappers.length;
-			while (i-- > 0) resolved = wrappers[i] + "<" + resolved + ">";
-			{
-				name: f.name, type: resolved
-			};
-		}]);
-	}
+	/** Derive a complete `Schema` from a struct's `TypeInfo` descriptor (with annotations, bounds, defaults, and nested block structs). */
+	public static function fromStruct(info:TypeInfo, ?rootKind:String,
+			?jsonSchema:JsonValue):Result<Schema, String>
+		return StructSchema.fromTypeInfo(info, rootKind, jsonSchema);
 
-	static function descriptorType(type:String):String {
-		if (type.startsWith("Array<") && type.endsWith(">"))
-			return "List<" + descriptorType(type.substring(6, type.length - 1)) + ">";
-		if (type.startsWith("Null<") && type.endsWith(">"))
-			return "Null<" + descriptorType(type.substring(5, type.length - 1)) + ">";
-		if (type.startsWith("class:")) return "Record";
-		return type;
-	}
+	/** Derive a complete `Schema` directly from a Haxeon struct type `T`, including `enum:String` choices and doc comments. */
+	@:generic public static function fromType<T>(?rootKind:String):Result<Schema, String>
+		return StructSchema.fromTypeInfo(typeInfo<T>(), rootKind, JsonSchema.of<T>());
+
+	/** Export a `Schema` as deterministic canonical `.schema.hxon` text. */
+	public static function exportHxon(schema:Schema):String return StructSchema.exportHxon(schema);
+
+	/** Export this schema as deterministic canonical `.schema.hxon` text. */
+	public function toHxon():String return StructSchema.exportHxon(this);
+
+	/** Derive the root contract for a plain Haxeon record. Generated codecs check nested record fields. */
+	@:generic public static function derive<T>():Result<Schema, String> return fromType<T>();
 
 	/** Pass typeInfo<T>().name and the name/type fields projected from its descriptor. */
 	public static function fromFields(kind:String,
@@ -342,12 +401,16 @@ class Schema {
 				required: true,
 				fallback: null,
 				values: null,
+				min: null,
+				max: null,
 				description: null
 			});
 		}
 		schema.rules.set(kind, {fields: fields, children: [], labels: null});
 		return Ok(schema);
 	}
+
+	internal static function knownType(type:String):Bool return known(type);
 
 	static function known(type:String, depth:Int = 0):Bool {
 		if (depth >= 64) return false;
@@ -486,15 +549,19 @@ class Schema {
 
 		// Blocks that share a path are told apart by their order. No formula can spell such a key.
 		final order:Map<String, Int> = [];
+		final aliases:Map<String, String> = [];
 		for (i in 0...nodes.length) {
+			final node = nodes[i];
 			final prefix = prefixes[i];
-			if (sharing.get(prefix) == 1) {
-				keys.set(nodes[i], prefix);
-				continue;
-			}
-			final place = (order.get(prefix) ?? 0) + 1;
-			order.set(prefix, place);
-			keys.set(nodes[i], '$prefix~$place');
+			final key = if (sharing.get(prefix) == 1) {
+				prefix;
+			} else {
+				final place = (order.get(prefix) ?? 0) + 1;
+				order.set(prefix, place);
+				'$prefix~$place';
+			};
+			keys.set(node, key);
+			if (node.id != null) aliases.set(node.id, key);
 		}
 		final bindings:Map<String, Expression> = [];
 		final expected:Map<String, {rule:FieldRule, node:Block, field:Null<Field>}> = [];
@@ -523,9 +590,9 @@ class Schema {
 			}
 		}
 		if (problems.length > 0 && mode != Editor) return abandon();
-		final evaluator = previous == null ? new Evaluator(context, bindings) : previous.update(bindings, context,
-			invalidate);
-		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings) : [];
+		final evaluator = previous == null ? new Evaluator(context, bindings, aliases) : previous.update(bindings,
+			context, invalidate, aliases);
+		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases) : [];
 		for (key => target in expected) if (!foreign.exists(key)) {
 			final fault = switch evaluator.resolve(key) {
 				case Err(message): message;
@@ -555,7 +622,12 @@ class Schema {
 		if (fault != null) return 'Wrong reference in $key: $fault';
 		final values = rule.values;
 		final text = values == null ? null : stray(value, values);
-		return values == null || text == null ? null : 'Wrong value of $key: ' + unlisted(text, values);
+		if (values != null && text != null) return 'Wrong value of $key: ' + unlisted(text, values);
+		if (rule.min != null || rule.max != null) {
+			final rangeFault = outOfRange(value, rule.min, rule.max);
+			if (rangeFault != null) return 'Value of $key out of range: $rangeFault';
+		}
+		return null;
 	}
 
 	static function measures(context:Context, dimension:String):Bool {
@@ -564,20 +636,25 @@ class Schema {
 	}
 
 	/** The fields whose value depends on a unit, function or field that is not known here. */
-	static function beyond(context:Context, bindings:Map<String, Expression>):Map<String, Bool> {
+	static function beyond(context:Context, bindings:Map<String, Expression>,
+			aliases:Map<String, String>):Map<String, Bool> {
 		final users:Map<String, Array<String>> = [];
 		final queue:Array<String> = [];
+		function track(key:String, target:String):Void {
+			if (!bindings.exists(target)) queue.push(key);
+			else {
+				final others = users.get(target);
+				if (others == null) users.set(target, [key]);
+				else others.push(key);
+			}
+		}
 		for (key => expr in bindings) expr.visit(part -> switch part {
 			case Decimal(_, suffix) if (suffix != "" && !context.units.exists(suffix)): queue.push(key);
 			case Call(name, _) if (!context.functions.exists(name)): queue.push(key);
-			case Path(parts):
-				final target = parts.join(".");
-				if (!bindings.exists(target)) queue.push(key);
-				else {
-					final others = users.get(target);
-					if (others == null) users.set(target, [key]);
-					else others.push(key);
-				}
+			case Path(parts): track(key, parts.join("."));
+			case ReferencePath(id, parts):
+				final prefix = aliases.get(id);
+				track(key, (prefix ?? ('#$id')) + "." + parts.join("."));
 			default:
 		});
 		final found:Map<String, Bool> = [];
@@ -616,7 +693,8 @@ class Schema {
 		var fault:Null<String> = null;
 		expr.visit(part -> {
 			if (fault == null) switch part {
-				case Reference(id) if (doc.byId(id) == null): fault = 'No block has the ID #$id, used';
+				case Reference(id) | ReferencePath(id, _) if (doc.byId(id) == null):
+					fault = 'No block has the ID #$id, used';
 				case Path(parts):
 					final owner = parts.slice(0, parts.length - 1).join(".");
 					final count = sharing.get(owner) ?? 0;

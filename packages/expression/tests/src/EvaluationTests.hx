@@ -163,6 +163,82 @@ import std.test.Expect;
 	Expect.equal(model.update(inputs).reusedKeys().length, 0);
 }
 
+@:test function referencePaths():Void {
+	final ctx = new Context();
+	ctx.units.set("m", {factor: 1000.0, dimension: "length"});
+	// Direct `#id.field` binding without aliases.
+	final direct = new Evaluator(ctx, [
+		"#bedroom_1.width" => Decimal("4", "m"),
+		"#hall.width" => Decimal("2", "m"),
+		"total" => Binary("+", ReferencePath("bedroom_1", ["width"]), ReferencePath("hall", ["width"]))
+	]);
+	Expect.that(direct.resolve("total").unwrap().match(Number(6000.0, "length")));
+	Expect.equal(direct.dependencies("total").join(","), "#bedroom_1.width,#hall.width");
+
+	// Aliased `#id.field` binding (as Schema uses: `#id` -> block path prefix).
+	final inputs:Map<String, Expression> = [
+		"space.master.width" => Decimal("4", "m"),
+		"space.hall.width" => Binary("+", ReferencePath("bedroom_1", ["width"]), Decimal("1", "m")),
+		"space.total.width" => Binary("*", ReferencePath("hall", ["width"]), Decimal("2", "")),
+		"space.other.width" => Decimal("3", "m")
+	];
+	final aliases:Map<String, String> = [
+		"bedroom_1" => "space.master",
+		"hall" => "space.hall",
+		"total" => "space.total",
+		"other" => "space.other"
+	];
+	final first = new Evaluator(ctx, inputs, aliases);
+	Expect.that(first.resolve("space.total.width").unwrap().match(Number(10000.0, "length")));
+	Expect.that(first.resolve("space.other.width").unwrap().match(Number(3000.0, "length")));
+	Expect.equal(first.dependencies("space.hall.width").join(","), "space.master.width");
+	Expect.equal(first.dependencies("space.total.width").join(","), "space.hall.width");
+
+	// Incremental update: changing `#bedroom_1.width` re-evaluates only its transitive dependents.
+	inputs.set("space.master.width", Decimal("5", "m"));
+	final second = first.update(inputs, ctx, null, aliases);
+	Expect.that(second.resolve("space.total.width").unwrap().match(Number(12000.0, "length")));
+	Expect.equal(second.evaluatedKeys().join(","), "space.master.width,space.hall.width,space.total.width");
+	Expect.equal(second.reusedKeys().join(","), "space.other.width");
+
+	// Alias remapping invalidates dependents of the remapped ID.
+	final renamedInputs:Map<String, Expression> = [
+		"space.primary.width" => Decimal("6", "m"),
+		"space.hall.width" => Binary("+", ReferencePath("bedroom_1", ["width"]), Decimal("1", "m")),
+		"space.total.width" => Binary("*", ReferencePath("hall", ["width"]), Decimal("2", "")),
+		"space.other.width" => Decimal("3", "m")
+	];
+	final renamedAliases:Map<String, String> = [
+		"bedroom_1" => "space.primary",
+		"hall" => "space.hall",
+		"total" => "space.total",
+		"other" => "space.other"
+	];
+	final third = second.update(renamedInputs, ctx, null, renamedAliases);
+	Expect.that(third.resolve("space.total.width").unwrap().match(Number(14000.0, "length")));
+	Expect.equal(third.dependencies("space.hall.width").join(","), "space.primary.width");
+	Expect.equal(third.reusedKeys().join(","), "space.other.width");
+
+	// Cycles and unknown fields via `#id.field` fail cleanly.
+	final cyclic = new Evaluator(ctx, [
+		"a.x" => ReferencePath("b", ["x"]),
+		"b.x" => ReferencePath("a", ["x"])
+	], [
+		"a" => "a",
+		"b" => "b"
+	]);
+	Expect.that(cyclic.resolve("a.x").isErr());
+	Expect.that(first.resolve("space.master.missing").isErr());
+
+	// Expression.visit visits ReferencePath.
+	var visited = 0;
+	Binary("+", ReferencePath("a", ["x"]), ReferencePath("b", ["y"])).visit(e -> switch e {
+		case ReferencePath(_, _): visited++;
+		default:
+	});
+	Expect.equal(visited, 2);
+}
+
 /** The value of `expr` with `on` true, `off` false, `wide` 2m and `loop` a cycle. */
 function evaluated(expr:Expression):Result<Value, String> {
 	final context = new Context();

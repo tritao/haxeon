@@ -4,15 +4,17 @@ package std.expression;
 class Evaluator {
 	final context:Context;
 	final bindings:Map<String, Expression> = [];
+	final aliases:Map<String, String> = [];
 	final evaluated:Array<String> = [];
 	final reused:Array<String> = [];
 	final values:Map<String, Value> = [];
 	final active:Map<String, Bool> = [];
 	final edges:Map<String, Array<String>> = [];
 
-	public function new(context:Context, bindings:Map<String, Expression>) {
+	public function new(context:Context, bindings:Map<String, Expression>, ?aliases:Map<String, String>) {
 		this.context = context.snapshot();
 		for (key => expr in bindings) this.bindings.set(key, expr);
+		if (aliases != null) for (id => prefix in aliases) this.aliases.set(id, prefix);
 	}
 
 	/** Successful evaluations in completion order. Repeated reads within this pass do not count. */
@@ -22,9 +24,10 @@ class Evaluator {
 	public function reusedKeys():Array<String> return reused.copy();
 
 	/** Start an independent pass. Supply all current expressions, including unchanged ones. */
-	public function update(inputs:Map<String, Expression>, ?context:Context, ?invalidate:Array<String>):Evaluator {
-		final next = new Evaluator(context ?? this.context, inputs);
-		final compare = new ExpressionMatch(this.context, next.context);
+	public function update(inputs:Map<String, Expression>, ?context:Context, ?invalidate:Array<String>,
+			?aliases:Map<String, String>):Evaluator {
+		final next = new Evaluator(context ?? this.context, inputs, aliases ?? this.aliases);
+		final compare = new ExpressionMatch(this.context, next.context, this.aliases, next.aliases);
 		final reverse:Map<String, Array<String>> = [];
 		final dirty:Map<String, Bool> = [];
 		final queue:Array<String> = [];
@@ -104,6 +107,12 @@ class Evaluator {
 				}
 			case Text(s): Ok(Text(s));
 			case Reference(id): Ok(Text(id));
+			case ReferencePath(id, parts):
+				final prefix = aliases.get(id);
+				final key = (prefix ?? ('#$id')) + "." + parts.join(".");
+				final names = edges.get(owner);
+				if (names != null) names.push(key);
+				lookup(key, next);
 			case Boolean(b): Ok(Boolean(b));
 			case Nil: Ok(Nil);
 			case Path(parts):

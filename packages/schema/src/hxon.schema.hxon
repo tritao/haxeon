@@ -13,6 +13,8 @@ schema "schema" {
     field "required" { type = "Bool" required = false }
     field "default" { type = "Any" required = false }
     field "values" { type = "List<String>" required = false }
+    field "min" { type = "Float" required = false }
+    field "max" { type = "Float" required = false }
     field "description" { type = "String" required = false }
   }
 }

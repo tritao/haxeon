@@ -721,7 +721,8 @@ class HxonSession<T> {
 		return switch expr {
 			case Decimal(_, _), Text(_), Boolean(_), Nil, Reference(_): false;
 			case Negative(Decimal(_, _)): false;
-			case Path(_), Binary(_, _, _), Call(_, _), Negative(_), Not(_), Conditional(_, _, _): true;
+			case Path(_), ReferencePath(_, _), Binary(_, _, _), Call(_, _), Negative(_), Not(_),
+				Conditional(_, _, _): true;
 			case Items(values):
 				for (item in values) if (isFormulaExpression(item)) return true;
 				false;

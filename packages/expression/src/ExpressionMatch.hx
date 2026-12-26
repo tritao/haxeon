@@ -4,10 +4,15 @@ package std.expression;
 internal class ExpressionMatch {
 	final before:Context;
 	final after:Context;
+	final beforeAliases:Map<String, String>;
+	final afterAliases:Map<String, String>;
 
-	public function new(before:Context, after:Context) {
+	public function new(before:Context, after:Context, beforeAliases:Map<String, String>,
+			afterAliases:Map<String, String>) {
 		this.before = before;
 		this.after = after;
+		this.beforeAliases = beforeAliases;
+		this.afterAliases = afterAliases;
 	}
 
 	function sameUnit(name:String):Bool {
@@ -39,6 +44,8 @@ internal class ExpressionMatch {
 			case [Decimal(x, u), Decimal(y, v)]: x == y && u == v && sameUnit(u);
 			case [Text(x), Text(y)]: x == y;
 			case [Reference(x), Reference(y)]: x == y;
+			case [ReferencePath(x, xp), ReferencePath(y, yp)]:
+				x == y && xp.join(".") == yp.join(".") && beforeAliases.get(x) == afterAliases.get(y);
 			case [Boolean(x), Boolean(y)]: x == y;
 			case [Nil, Nil]: true;
 			case [Path(x), Path(y)]: x.join(".") == y.join(".");
