@@ -37,6 +37,10 @@ class SemanticSignature {
 	public static function isRecursiveAnonymousName(name:String):Bool
 		return StringTools.startsWith(name, RECURSIVE_ANONYMOUS_PREFIX);
 
+	/** The typedef declaration spelling carried by a recursive anonymous name (`$anon:rec:Tree` -> `Tree`). */
+	public static function recursiveAnonymousDeclaration(name:String):String
+		return isRecursiveAnonymousName(name) ? name.substr(RECURSIVE_ANONYMOUS_PREFIX.length) : name;
+
 	static inline final RECURSIVE_ANONYMOUS_PREFIX = '$' + 'anon:rec:';
 
 	public static function isAnonymousName(name:String):Bool
@@ -127,6 +131,10 @@ class SemanticSignature {
 
 	/** A source-level spelling for diagnostics; unlike `type`, this omits compiler-only nominal prefixes. */
 	public static function display(semanticType:CompilerType):String
+		return displayWithin(semanticType, null);
+
+	static function displayWithin(semanticType:CompilerType,
+			visiting:Null<Array<Array<compiler.types.Type.AnonymousField>>>):String
 		return switch semanticType {
 			case TInt: "Int";
 			case TInt64: "Int64";
@@ -143,23 +151,32 @@ class SemanticSignature {
 			case TVoid: "Void";
 			case TTypeParameter(_, name): name;
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
-				displayApplied(name.name, arguments);
+				displayApplied(name.name, arguments, visiting);
 			case TNull: "null";
-			case TNullable(element): 'Null<${display(element)}>';
-			case TArray(element): 'Array<${display(element)}>';
-			case TIterator(element): 'Iterator<${display(element)}>';
-			case TMap(key, value): 'Map<${display(key)},${display(value)}>';
+			case TNullable(element): 'Null<${displayWithin(element, visiting)}>';
+			case TArray(element): 'Array<${displayWithin(element, visiting)}>';
+			case TIterator(element): 'Iterator<${displayWithin(element, visiting)}>';
+			case TMap(key, value): 'Map<${displayWithin(key, visiting)},${displayWithin(value, visiting)}>';
 			case TKeyPath(root, value,
-				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + display(root) + "," + display(value) + ">";
+				writable): (writable ? "WritableKeyPath<" : "KeyPath<") + displayWithin(root, visiting) + ","
+				+ displayWithin(value, visiting) + ">";
 			case TFunction(arguments, result,
-				flags): '(${[for (index in 0...arguments.length) flagMark(compiler.types.FunctionTypes.escapingOnFunctions(arguments, flags), index) + display(arguments[index])].join(",")})->${display(result)}';
+				flags): '(${[for (index in 0...arguments.length) flagMark(compiler.types.FunctionTypes.escapingOnFunctions(arguments, flags), index) + displayWithin(arguments[index], visiting)].join(",")})->${displayWithin(result, visiting)}';
 			// A structure's name is a digest; a recursive one is shown by the typedef that declares it, since its fields contain it.
-			case TAnonymous(name,
-				_) if (isRecursiveAnonymousName(name)): name.substr(RECURSIVE_ANONYMOUS_PREFIX.length);
-			case TAnonymous(_, fields): "{"
-				+ [for (field in fields)(field.optional ? "?" : "") + field.name + ":" + display(field.type)].join(",")
-				+ "}";
-			case TMonomorph(cell): cell.bound == null ? "Unknown" : display(cell.bound);
+			case TAnonymous(name, _) if (isRecursiveAnonymousName(name)): recursiveAnonymousDeclaration(name);
+			case TAnonymous(_, fields):
+				if (visiting != null && visiting.indexOf(fields) >= 0) "{...}";
+				else {
+					var active = visiting == null ? [] : visiting;
+					active.push(fields);
+					var shown = "{"
+						+ [for (field in fields)(field.optional ? "?" : "") + field.name + ":"
+						+ displayWithin(field.type, active)].join(",")
+						+ "}";
+					active.pop();
+					shown;
+				}
+			case TMonomorph(cell): cell.bound == null ? "Unknown" : displayWithin(cell.bound, visiting);
 		};
 
 	/** An argument's flags as they are written: `@:escaping` and `@:scoped` before `?`. */
@@ -168,9 +185,11 @@ class SemanticSignature {
 			+ (compiler.syntax.ArgumentFlags.isScoped(flags, index) ? "@:scoped " : "")
 			+ (compiler.syntax.ArgumentFlags.isOptional(flags, index) ? "?" : "");
 
-	static function displayApplied(name:String, arguments:Array<CompilerType>):String {
+	static function displayApplied(name:String, arguments:Array<CompilerType>,
+			visiting:Null<Array<Array<compiler.types.Type.AnonymousField>>>):String {
 		var shown = StdlibNames.displayName(name);
-		return arguments.length == 0 ? shown : '$shown<${[for (argument in arguments) display(argument)].join(",")}>';
+		return arguments.length == 0
+			? shown : '$shown<${[for (argument in arguments) displayWithin(argument, visiting)].join(",")}>';
 	}
 
 	public static function parsedFunction(fn:AstFunction, aliases:Array<AstTypeAlias>):String

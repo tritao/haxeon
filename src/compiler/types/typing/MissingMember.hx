@@ -7,6 +7,7 @@ import compiler.core.StdlibNames;
 import compiler.semantic.SemanticSignature;
 import compiler.syntax.ArgumentFlags;
 import compiler.types.Monomorphs;
+import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
 
 /**
@@ -40,36 +41,57 @@ class MissingMember extends CompileError {
 			declaration.member == null ? span : AbstractProperties.nameSpan(span, declaration.member, true));
 
 	/**
-	 * `type` as Haxe spells it in that error: platform types by their Haxe paths, a structure by its fields, a function type as
-	 * `Int -> Int` or `(Int, String) -> Void`.
+	 * `type` as Haxe spells it in that error: platform types by their Haxe paths, a structure by its fields (or by its
+	 * typedef when recursive), a function type as `Int -> Int` or `(Int, String) -> Void`.
 	 */
 	public static function haxeType(type:CompilerType):String
+		return haxeTypeWithin(type, null);
+
+	/**
+	 * `visiting` tracks the anonymous structures currently being formatted, so a recursive typedef is shown by its
+	 * declaration name and any other structural cycle closes locally instead of recursing forever.
+	 */
+	static function haxeTypeWithin(type:CompilerType, visiting:Null<Array<Array<AnonymousField>>>):String
 		return switch Monomorphs.follow(type) {
 			case TBytes: StdlibNames.BYTES;
-			case TNullable(element): 'Null<${haxeType(element)}>';
-			case TArray(element): 'Array<${haxeType(element)}>';
-			case TIterator(element): 'Iterator<${haxeType(element)}>';
-			case TMap(key, value): 'haxe.ds.Map<${haxeType(key)}, ${haxeType(value)}>';
+			case TNullable(element): 'Null<${haxeTypeWithin(element, visiting)}>';
+			case TArray(element): 'Array<${haxeTypeWithin(element, visiting)}>';
+			case TIterator(element): 'Iterator<${haxeTypeWithin(element, visiting)}>';
+			case TMap(key, value): 'haxe.ds.Map<${haxeTypeWithin(key, visiting)}, ${haxeTypeWithin(value, visiting)}>';
+			case TKeyPath(root, value, writable):
+				(writable ? "WritableKeyPath<" : "KeyPath<") + haxeTypeWithin(root, visiting) + ", "
+					+ haxeTypeWithin(value, visiting) + ">";
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
 				var shown = StdlibNames.displayName(name.name);
 				arguments.length == 0
-					? shown : '$shown<${[for (argument in arguments) haxeType(argument)].join(", ")}>';
+					? shown : '$shown<${[for (argument in arguments) haxeTypeWithin(argument, visiting)].join(", ")}>';
+			case TAnonymous(name, _) if (SemanticSignature.isRecursiveAnonymousName(name)):
+				SemanticSignature.recursiveAnonymousDeclaration(name);
 			case TAnonymous(_, fields) if (fields.length == 0): "{ }";
 			case TAnonymous(_, fields):
-				'{ ${[for (field in fields) (field.optional ? "?" : "") + field.name + " : " + haxeType(field.type)].join(", ")} }';
+				if (visiting != null && visiting.indexOf(fields) >= 0) "{ ... }";
+				else {
+					var active = visiting == null ? [] : visiting;
+					active.push(fields);
+					var shown =
+						'{ ${[for (field in fields) (field.optional ? "?" : "") + field.name + " : " + haxeTypeWithin(field.type, active)].join(", ")} }';
+					active.pop();
+					shown;
+				}
 			case TFunction(arguments, result, flags):
 				var spelled = [
 					for (index in 0...arguments.length)
-						(ArgumentFlags.isOptional(flags, index) ? "?" : "") + functionPart(arguments[index])
+						(ArgumentFlags.isOptional(flags, index) ? "?" : "") + functionPart(arguments[index], visiting)
 				];
-				(arguments.length == 1 ? spelled[0] : '(${spelled.join(", ")})') + " -> " + functionPart(result);
+				(arguments.length == 1 ? spelled[0] : '(${spelled.join(", ")})') + " -> "
+					+ functionPart(result, visiting);
 			case followed: SemanticSignature.display(followed);
 		};
 
 	/** A function type's argument or result, parenthesized when it is a function type itself. */
-	static function functionPart(type:CompilerType):String
+	static function functionPart(type:CompilerType, visiting:Null<Array<Array<AnonymousField>>>):String
 		return switch Monomorphs.follow(type) {
-			case TFunction(_, _, _): '(${haxeType(type)})';
-			default: haxeType(type);
+			case TFunction(_, _, _): '(${haxeTypeWithin(type, visiting)})';
+			default: haxeTypeWithin(type, visiting);
 		};
 }

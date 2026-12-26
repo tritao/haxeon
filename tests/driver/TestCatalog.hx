@@ -297,6 +297,7 @@ class TestCatalog {
 		"SemanticModelMain",
 		"DeclarationAliasCacheMain",
 		"RecursiveTypedefMain",
+		"MissingMemberRecursiveTypeMain",
 		"SemanticWorkspaceMain",
 		"SemanticProgramMain",
 		"LazyDeclarationTableMain",
