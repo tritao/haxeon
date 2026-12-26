@@ -759,7 +759,7 @@ class IrFunctionStages {
 						prevBaseline.truncate(count);
 					var reader:Null<IrFactReader> = null,
 						borrowPrev = prevBaseline != null && shared && functions == memos.runChain
-							&& (pass.finishAppends() || (pass.keepsPlaces() && !pass.makesRequests())),
+							&& pass.finishReadsOnly(),
 						output:Null<Array<IrFunction>> = prevBaseline == null
 							? null : (borrowPrev ? prevBaseline : copyFrom(prevBaseline)),
 						hasRequests = stage.hasRequests;

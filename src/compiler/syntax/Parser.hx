@@ -26,6 +26,7 @@ import compiler.syntax.Ast.AstInterface;
 import compiler.syntax.Ast.AstTypeAlias;
 import compiler.syntax.Ast.AstEnum;
 import compiler.syntax.Ast.AstAbstract;
+import compiler.syntax.Ast.AstUnit;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstImport;
 import compiler.syntax.Ast.AstUsing;
@@ -375,6 +376,7 @@ class Parser {
 			aliases:Array<AstTypeAlias> = [],
 			enums:Array<AstEnum> = [],
 			abstracts:Array<AstAbstract> = [],
+			dimensions:Array<compiler.syntax.Ast.AstDimension> = [],
 			interfaces:Array<AstInterface> = [],
 			classes = [],
 			statements:Array<AstStatement> = [];
@@ -462,6 +464,14 @@ class Parser {
 					fields.push(parseField(metadata,
 						declared == AstVisibility.Unwritten ? AstVisibility.Public : declared, true,
 						isInline, isFinal, start, null, functions, privateSetSpan));
+				} else if (check(TokenKind.Identifier) && textOf(current()) == "dimension"
+					&& peekKind(1) == TokenKind.Identifier && peekKind(2) == TokenKind.Semicolon) {
+					if (externDeclaration)
+						fail(current(), "A dimension cannot be declared extern");
+					if (isFinalClass)
+						fail(finalToken, "A dimension cannot be declared final");
+					var start = visibility != null ? spanOf(visibility) : spanOf(current());
+					dimensions.push(parseDimension(start, declared, metadata));
 				} else if (visibility != null)
 					fail(current(), "Top-level visibility modifier is not supported for this declaration");
 				else if (check(TokenKind.Identifier) && textOf(current()) == "abstract") {
@@ -526,6 +536,7 @@ class Parser {
 			aliases: aliases,
 			enums: enums,
 			abstracts: abstracts,
+			dimensions: dimensions,
 			interfaces: interfaces,
 			classes: classes,
 			functions: functions,
@@ -591,7 +602,8 @@ class Parser {
 			case TokenKind.Function, TokenKind.Class, TokenKind.Interface, TokenKind.Enum, TokenKind.Typedef,
 				TokenKind.Public, TokenKind.Private, TokenKind.Var, TokenKind.Final,
 				TokenKind.At: true;
-			case TokenKind.Identifier: textOf(token) == "abstract" || textOf(token) == "extern";
+			case TokenKind.Identifier: textOf(token) == "abstract" || textOf(token) == "extern"
+				|| textOf(token) == "dimension";
 			default: false;
 		};
 
@@ -695,8 +707,20 @@ class Parser {
 			consume(TokenKind.RightParen);
 			written;
 		};
-		var fromTypes = [], toTypes = [], conformances:Array<AstType> = [];
+		var fromTypes = [],
+			toTypes = [],
+			conformances:Array<AstType> = [],
+			dimension:Null<compiler.syntax.Ast.AstDimensionExpr> = null;
 		while (!check(TokenKind.LeftBrace)) {
+			if (check(TokenKind.Identifier) && textOf(current()) == "dimension") {
+				if (rawEnum || isEnum)
+					fail(current(), 'Dimension clauses are only allowed on plain abstract(Float) declarations');
+				if (dimension != null)
+					fail(current(), 'Abstract "$name": duplicate dimension clause');
+				advance();
+				dimension = parseDimensionExpr();
+				continue;
+			}
 			if (rawEnum && !check(TokenKind.Implements))
 				fail(current(), 'Enum "$name": expected "implements" or "{"');
 			if (isEnum && match(TokenKind.Implements)) {
@@ -709,7 +733,8 @@ class Parser {
 				'Enum abstract "$name": use "implements" to declare conformance');
 			var conversion = consume(TokenKind.Identifier);
 			if (textOf(conversion) != "from" && textOf(conversion) != "to")
-				fail(conversion, isEnum ? 'Expected "from", "to" or "implements"' : 'Expected "from" or "to"');
+				fail(conversion,
+					isEnum ? 'Expected "from", "to" or "implements"' : 'Expected "from", "to" or "dimension"');
 			var conversionType = parseType();
 			if (textOf(conversion) == "from")
 				fromTypes.push(conversionType);
@@ -719,6 +744,8 @@ class Parser {
 		consume(TokenKind.LeftBrace);
 		var methods:Array<AstFunction> = [],
 			fields:Array<AstField> = [],
+			units:Null<Array<AstUnit>> = null,
+			seenUnits:Null<Map<String, Bool>> = null,
 			values:Null<Array<compiler.syntax.Ast.AstEnumAbstractValue>> = isEnum ? [] : null;
 		// Haxe assigns omitted values: Int counts up from the previous literal (starting at 0); String uses the value's name.
 		var nextImplicitInt:Null<Int> = 0;
@@ -783,6 +810,39 @@ class Parser {
 				values.push(value);
 				continue;
 			}
+			if (!rawEnum && check(TokenKind.Identifier) && textOf(current()) == "unit") {
+				if (values != null)
+					failAt(memberStart, 'Unit declarations are only allowed inside plain abstract(Float) declarations');
+				if (isStatic || isInline || isFinal || isExternMember || isDynamic || isAsync || privateSetSpan != null
+					|| isInternalMember || isPublic == false)
+					failAt(memberStart, 'Invalid modifier on unit declaration');
+				advance();
+				var suffixToken = check(TokenKind.In) ? advance() : consume(TokenKind.Identifier),
+					suffixName = textOf(suffixToken),
+					suffixSpan = spanOf(suffixToken),
+					firstCode = StringTools.fastCodeAt(suffixName, 0);
+				if (!((firstCode >= "A".code && firstCode <= "Z".code)
+					|| (firstCode >= "a".code && firstCode <= "z".code)))
+					failAt(suffixSpan, 'Unit suffix "$suffixName" must start with an ASCII letter');
+				if (seenUnits == null)
+					seenUnits = [];
+				if (seenUnits.exists(suffixName))
+					failAt(suffixSpan, 'Duplicate unit "$suffixName" on abstract "$name"');
+				seenUnits.set(suffixName, true);
+				consume(TokenKind.Assign);
+				var factor = parseExpression(),
+					semi = consume(TokenKind.Semicolon);
+				if (units == null)
+					units = [];
+				units.push({
+					name: suffixName,
+					nameSpan: suffixSpan,
+					metadata: methodMetadata,
+					factor: factor,
+					span: spanTo(memberStart, semi)
+				});
+				continue;
+			}
 			if (!check(TokenKind.Function)) {
 				// A property: what it may be is checked with its type (`AbstractProperties`), as Haxe does.
 				var field = parseField(methodMetadata, memberVisibility, isStatic, isInline, isFinal, memberStart, null,
@@ -828,9 +888,81 @@ class Parser {
 			methods: methods,
 			values: values,
 			isRawEnum: rawEnum ? true : null,
+			units: units,
+			dimension: dimension,
 			span: start.merge(end)
 		};
 	}
+
+	/** Parse a top-level base dimension declaration: `dimension Length;`. */
+	function parseDimension(start:SourceSpan, visibility:AstVisibility,
+			metadata:Array<compiler.syntax.Ast.AstMetadata>):compiler.syntax.Ast.AstDimension {
+		advance(); // consume 'dimension'
+		var nameToken = consume(TokenKind.Identifier),
+			name = textOf(nameToken),
+			nameSpan = spanOf(nameToken),
+			semi = consume(TokenKind.Semicolon);
+		return {
+			name: name,
+			nameSpan: nameSpan,
+			visibility: visibility,
+			metadata: metadata,
+			span: spanTo(start, semi)
+		};
+	}
+
+	/** Parse a dimension expression: `dim_term ( ("*" | "/") dim_term )*`. */
+	function parseDimensionExpr():compiler.syntax.Ast.AstDimensionExpr {
+		var left = parseDimensionTerm();
+		while (check(TokenKind.Star) || check(TokenKind.Slash)) {
+			var isMul = kindOf(advance()) == TokenKind.Star,
+				right = parseDimensionTerm(),
+				span = dimensionExprSpan(left).merge(dimensionExprSpan(right));
+			left = isMul ? DimMul(left, right, span) : DimDiv(left, right, span);
+		}
+		return left;
+	}
+
+	function parseDimensionTerm():compiler.syntax.Ast.AstDimensionExpr {
+		var base = parseDimensionAtom();
+		if (match(TokenKind.Caret)) {
+			var negative = false;
+			if (match(TokenKind.Minus))
+				negative = true;
+			else
+				match(TokenKind.Plus);
+			var expToken = consume(TokenKind.Integer),
+				parsed = Std.parseInt(textOf(expToken));
+			if (parsed == null)
+				throw new CompileError(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
+					'Invalid integer exponent "${textOf(expToken)}" in dimension expression', spanOf(expToken)));
+			var exp:Int = negative ? -parsed : parsed;
+			return DimPow(base, exp, dimensionExprSpan(base).merge(spanOf(expToken)));
+		}
+		return base;
+	}
+
+	function parseDimensionAtom():compiler.syntax.Ast.AstDimensionExpr {
+		if (match(TokenKind.LeftParen)) {
+			var inner = parseDimensionExpr();
+			consume(TokenKind.RightParen);
+			return inner;
+		}
+		if (check(TokenKind.Integer)) {
+			var token = advance();
+			if (textOf(token) != "1")
+				fail(token, 'Expected dimension name, "(", or "1" in dimension expression');
+			return DimOne(spanOf(token));
+		}
+		var start = spanOf(current()),
+			name = parseQualifiedName();
+		return DimRef(name, spanTo(start, previous()));
+	}
+
+	static function dimensionExprSpan(expr:compiler.syntax.Ast.AstDimensionExpr):SourceSpan
+		return switch expr {
+			case DimOne(span) | DimRef(_, span) | DimMul(_, _, span) | DimDiv(_, _, span) | DimPow(_, _, span): span;
+		};
 
 	/** Whether a raw-value enum's member ahead is a case, `Name;` or `Name = value;`, which takes no modifiers. */
 	function isRawEnumCase(start:SourceSpan, modified:Bool):Bool {
@@ -1035,6 +1167,9 @@ class Parser {
 			}
 			if (privateSetSpan != null)
 				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
+			if (isUnitDeclarationStart())
+				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'Unit declarations are only allowed inside abstract(Float) declarations', spanOf(current())));
 			if (isStatic || isInline || isPublic != null || isInternalMember) fail(current(),
 				"Enum constructor cannot have method modifiers");
 			var caseToken = consumeName(),
@@ -1851,6 +1986,10 @@ class Parser {
 						isOverride, isDynamic, isAbstractMember, isAsync,
 						(methodName == "new" && !isStatic) ? fields : null));
 				} else {
+					if (!isFinal && !check(TokenKind.Var) && isUnitDeclarationStart())
+						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+							'Unit declarations are only allowed inside abstract(Float) declarations',
+							spanOf(current())));
 					var field = parseField(memberMetadata, memberVisibility, isStatic, isInline, isFinal, null,
 						modifierStart, methods, privateSetSpan);
 					rejectDynamicVariable(isDynamic, field.name, modifierStart);
@@ -2444,6 +2583,9 @@ class Parser {
 			}
 			if (privateSetSpan != null)
 				failAt(privateSetSpan, 'Modifier "private(set)" can only be used on var declarations');
+			if (isUnitDeclarationStart())
+				throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+					'Unit declarations are only allowed inside abstract(Float) declarations', spanOf(current())));
 			var methodStart = spanOf(consume(TokenKind.Function)),
 				methodNameToken = consume(TokenKind.Identifier),
 				methodName = textOf(methodNameToken),
@@ -3814,6 +3956,7 @@ class Parser {
 				textOf(ahead(1)) != "is" && !startsSafeCast(1);
 			case TokenKind.This | TokenKind.New | TokenKind.Try | TokenKind.Switch | TokenKind.If
 				| TokenKind.BoolTrue | TokenKind.BoolFalse | TokenKind.Integer | TokenKind.Float
+				| TokenKind.QuantityLiteral
 				| TokenKind.StringLiteral | TokenKind.RegexLiteral | TokenKind.At | TokenKind.Not
 				| TokenKind.BitNot | TokenKind.Minus | TokenKind.LeftBrace | TokenKind.Function:
 				true;
@@ -4040,6 +4183,11 @@ class Parser {
 		if (match(TokenKind.Float))
 			return parsePostfix(b.emitFloatLiteral(Std.parseFloat(normalizeNumericLiteral(textOf(previous()))),
 				spanOf(previous())));
+		if (match(TokenKind.QuantityLiteral)) {
+			var token = previous(),
+				parts = splitQuantityLiteral(textOf(token));
+			return parsePostfix(b.emitQuantityLiteral(parts.spelling, parts.suffix, spanOf(token)));
+		}
 		if (match(TokenKind.StringLiteral))
 			return parsePostfix(parseStringExpressionCol(previous()));
 		if (match(TokenKind.RegexLiteral)) {
@@ -6046,10 +6194,62 @@ class Parser {
 		return activeBuilder.emitKeyPathLiteral(root, fields, spanTo(start, previous()));
 	}
 
+	function isUnitDeclarationStart():Bool
+		return check(TokenKind.Identifier) && textOf(current()) == "unit"
+			&& (peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.In)
+			&& peekKind(2) == TokenKind.Assign;
+
+	public static function splitQuantityLiteral(text:String):{spelling:String, suffix:String} {
+		var index = 0, length = text.length;
+		while (index < length) {
+			var code = StringTools.fastCodeAt(text, index);
+			if ((code >= "0".code && code <= "9".code) || code == "_".code)
+				index++;
+			else
+				break;
+		}
+		if (index + 1 < length && StringTools.fastCodeAt(text, index) == ".".code) {
+			var next = StringTools.fastCodeAt(text, index + 1);
+			if (next >= "0".code && next <= "9".code) {
+				index++;
+				while (index < length) {
+					var code = StringTools.fastCodeAt(text, index);
+					if ((code >= "0".code && code <= "9".code) || code == "_".code)
+						index++;
+					else
+						break;
+				}
+			}
+		}
+		if (index + 1 < length) {
+			var exp = StringTools.fastCodeAt(text, index);
+			if (exp == "e".code || exp == "E".code) {
+				var next = StringTools.fastCodeAt(text, index + 1);
+				if ((next >= "0".code && next <= "9".code) || next == "+".code || next == "-".code) {
+					index++;
+					if (next == "+".code || next == "-".code)
+						index++;
+					while (index < length) {
+						var code = StringTools.fastCodeAt(text, index);
+						if ((code >= "0".code && code <= "9".code) || code == "_".code)
+							index++;
+						else
+							break;
+					}
+				}
+			}
+		}
+		return {
+			spelling: text.substring(0, index),
+			suffix: text.substring(index, length)
+		};
+	}
+
 	public static function expressionSpan(expression:AstExpression):SourceSpan
 		return switch expression {
 			case AnnotatedExpression(_, _, span): span;
 			case IntegerLiteral(_, span), HexBitsLiteral(_, span), Int64Literal(_, span), FloatLiteral(_, span),
+				QuantityLiteral(_, _, span),
 				StringLiteral(_, span),
 				BoolLiteral(_, span),
 				NullLiteral(span), Unreachable(span),

@@ -397,6 +397,38 @@ typedef AstEnumAbstractValue = {
 	final span:SourceSpan;
 }
 
+/** One unit suffix declared inside a plain `abstract(Float)` body: `unit mm = 1e-3;`. */
+typedef AstUnit = {
+	final name:String;
+	final nameSpan:SourceSpan;
+	final metadata:Array<AstMetadata>;
+	final factor:AstExpression;
+	final span:SourceSpan;
+}
+
+/** Top-level base dimension declaration: `dimension Length;`. */
+typedef AstDimension = {
+	final name:String;
+	final nameSpan:Null<SourceSpan>;
+	final visibility:AstVisibility;
+	final metadata:Array<AstMetadata>;
+	final span:SourceSpan;
+}
+
+/** Dimension expression on `abstract(Float) dimension <expr>`: products, quotients, and integer powers. */
+enum AstDimensionExpr {
+	/** Dimensionless identity `1` (e.g. `1 / Time`). */
+	DimOne(span:SourceSpan);
+	/** Reference to a base `dimension` or another dimensional `abstract(Float)`. */
+	DimRef(name:String, span:SourceSpan);
+	/** Product `left * right`. */
+	DimMul(left:AstDimensionExpr, right:AstDimensionExpr, span:SourceSpan);
+	/** Quotient `left / right`. */
+	DimDiv(left:AstDimensionExpr, right:AstDimensionExpr, span:SourceSpan);
+	/** Integer power `base^exponent`. */
+	DimPow(base:AstDimensionExpr, exponent:Int, span:SourceSpan);
+}
+
 /**
  * Parsed abstract. An enum abstract (`enum abstract`) is an abstract that also declares values; like any abstract it may have
  * methods, properties and statics.
@@ -437,6 +469,12 @@ typedef AstAbstract = {
 	 * `rawValue` and `fromRaw()` and no implicit conversions.
 	 */
 	final ?isRawEnum:Bool;
+
+	/** Unit suffix declarations (`unit mm = 1e-3;`) on a plain `abstract(Float)`. */
+	final ?units:Array<AstUnit>;
+
+	/** Optional compile-time dimension expression (`abstract Area(Float) dimension Length^2`). */
+	final ?dimension:AstDimensionExpr;
 
 	final span:SourceSpan;
 }
@@ -499,6 +537,9 @@ enum AstExpression {
 	/** An integer literal beyond the 32-bit range: an `Int64` (ADR 0019). */
 	Int64Literal(value:haxe.Int64, span:SourceSpan);
 	FloatLiteral(value:Float, span:SourceSpan);
+
+	/** A decimal numeric literal with an attached unit suffix (`14mm`, `30deg`, `1.27Nm`, `5eV`). */
+	QuantityLiteral(spelling:String, suffix:String, span:SourceSpan);
 	StringLiteral(value:String, span:SourceSpan);
 	BoolLiteral(value:Bool, span:SourceSpan);
 	NullLiteral(span:SourceSpan);
@@ -838,6 +879,7 @@ typedef AstProgram = {
 	final aliases:Array<AstTypeAlias>;
 	final enums:Array<AstEnum>;
 	final abstracts:Array<AstAbstract>;
+	final ?dimensions:Array<AstDimension>;
 	final interfaces:Array<AstInterface>;
 	final classes:Array<AstClass>;
 	final functions:Array<AstFunction>;

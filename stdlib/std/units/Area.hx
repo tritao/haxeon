@@ -1,12 +1,29 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A physical area stored in canonical SI square metres (`m2`). Zero-overhead `abstract(Float)` with no implicit `Float`
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Area(Float) {
+abstract Area(Float) dimension Length^2 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "area";
+
+	/** Canonical SI square metre (`1 m2`). */
+	unit m2 = 1.0;
+
+	/** Square centimetre (`1e-4 m2`). */
+	unit cm2 = 1e-4;
+
+	/** Square millimetre (`1e-6 m2`). */
+	unit mm2 = 1e-6;
+
+	/** Square inch (`0.0254^2 m2`). */
+	unit in2 = 0.0254 * 0.0254;
+
+	/** Square foot (`0.3048^2 m2`). */
+	unit ft2 = 0.3048 * 0.3048;
 
 	inline function new(squareMetres:Float)
 		this = squareMetres;
@@ -94,72 +111,4 @@ abstract Area(Float) {
 	/** Format in canonical SI square metres. */
 	public function toString():String
 		return '${this}m2';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Area, b:Area):Area
-		return new Area(a.toM2() + b.toM2());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Area, b:Area):Area
-		return new Area(a.toM2() - b.toM2());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Area):Area
-		return new Area(-a.toM2());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Area, factor:Float):Area
-		return new Area(a.toM2() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Area):Area
-		return new Area(factor * a.toM2());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Area, factor:Int):Area
-		return new Area(a.toM2() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Area):Area
-		return new Area(factor * a.toM2());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Area, divisor:Float):Area
-		return new Area(a.toM2() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Area, divisor:Int):Area
-		return new Area(a.toM2() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Area, b:Area):Float
-		return a.toM2() / b.toM2();
-
-	/** Compute `Length` via `A / B` (`divideLength`). */
-	@:op(A / B) @:pure public static inline function divideLength(area:Area, length:Length):Length
-		return Length.m(area.toM2() / length.toM());
-
-	/** Compute `Volume` via `A * B` (`extrude`). */
-	@:op(A * B) @:pure public static inline function extrude(area:Area, length:Length):Volume
-		return Volume.m3(area.toM2() * length.toM());
-
-	/** Compute `Volume` via `A * B` (`extrudeLeft`). */
-	@:op(A * B) @:pure public static inline function extrudeLeft(length:Length, area:Area):Volume
-		return Volume.m3(length.toM() * area.toM2());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Area, b:Area):Bool
-		return a.toM2() < b.toM2();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Area, b:Area):Bool
-		return a.toM2() <= b.toM2();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Area, b:Area):Bool
-		return a.toM2() > b.toM2();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Area, b:Area):Bool
-		return a.toM2() >= b.toM2();
 }

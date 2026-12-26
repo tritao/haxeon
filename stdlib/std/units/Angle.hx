@@ -1,12 +1,26 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A plane angle stored in canonical SI radians (`rad`). Zero-overhead `abstract(Float)` with no implicit `Float`
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Angle(Float) {
+abstract Angle(Float) dimension Angle {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "angle";
+
+	/** Canonical SI radian (`1 rad`). */
+	unit rad = 1.0;
+
+	/** Milliradian (`1e-3 rad`). */
+	unit mrad = 1e-3;
+
+	/** Degree (`pi / 180 rad`). */
+	unit deg = Math.PI / 180.0;
+
+	/** Full revolution (`2 * pi rad`). */
+	unit rev = 2.0 * Math.PI;
 
 	inline function new(radians:Float)
 		this = radians;
@@ -110,68 +124,4 @@ abstract Angle(Float) {
 	/** Format in canonical SI radians. */
 	public function toString():String
 		return '${this}rad';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Angle, b:Angle):Angle
-		return new Angle(a.toRad() + b.toRad());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Angle, b:Angle):Angle
-		return new Angle(a.toRad() - b.toRad());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Angle):Angle
-		return new Angle(-a.toRad());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Angle, factor:Float):Angle
-		return new Angle(a.toRad() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Angle):Angle
-		return new Angle(factor * a.toRad());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Angle, factor:Int):Angle
-		return new Angle(a.toRad() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Angle):Angle
-		return new Angle(factor * a.toRad());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Angle, divisor:Float):Angle
-		return new Angle(a.toRad() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Angle, divisor:Int):Angle
-		return new Angle(a.toRad() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Angle, b:Angle):Float
-		return a.toRad() / b.toRad();
-
-	/** Compute `AngularVelocity` via `A / B` (`angularVelocity`). */
-	@:op(A / B) @:pure public static inline function angularVelocity(angle:Angle, time:Time):AngularVelocity
-		return AngularVelocity.radPerSec(angle.toRad() / time.toS());
-
-	/** Compute `Time` via `A / B` (`rotationTime`). */
-	@:op(A / B) @:pure public static inline function rotationTime(angle:Angle, speed:AngularVelocity):Time
-		return Time.s(angle.toRad() / speed.toRadPerSec());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Angle, b:Angle):Bool
-		return a.toRad() < b.toRad();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Angle, b:Angle):Bool
-		return a.toRad() <= b.toRad();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Angle, b:Angle):Bool
-		return a.toRad() > b.toRad();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Angle, b:Angle):Bool
-		return a.toRad() >= b.toRad();
 }

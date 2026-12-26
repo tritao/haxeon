@@ -101,6 +101,7 @@ enum abstract TokenKind(Int) {
 	var Eof = 91;
 	var QuestionDot = 92;
 	var DotDotEquals = 93;
+	var QuantityLiteral = 94;
 
 	/** The kind's name, as messages and token dumps spell it. */
 	public function toString():String
@@ -199,6 +200,7 @@ enum abstract TokenKind(Int) {
 			case Eof: "Eof";
 			case QuestionDot: "QuestionDot";
 			case DotDotEquals: "DotDotEquals";
+			case QuantityLiteral: "QuantityLiteral";
 		};
 }
 

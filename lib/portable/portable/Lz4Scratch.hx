@@ -6,6 +6,7 @@ import haxe.io.Bytes;
 @:nullSafety(Strict)
 class Lz4Scratch {
 	var rawBytes = Bytes.alloc(0);
+	var extraBytes = Bytes.alloc(0);
 	var compressedBytes = Bytes.alloc(0);
 
 	/** Empty buffers, which grow to the largest body asked for. */
@@ -16,6 +17,13 @@ class Lz4Scratch {
 		if (rawBytes.length < size)
 			rawBytes = Bytes.alloc(size + (size >> 2));
 		return rawBytes;
+	}
+
+	/** A second scratch buffer of at least `size` bytes (e.g. for byte-plane transposition before compression). */
+	public function extra(size:Int):Bytes {
+		if (extraBytes.length < size)
+			extraBytes = Bytes.alloc(size + (size >> 2));
+		return extraBytes;
 	}
 
 	/** A buffer of at least `size` bytes to compress into. */

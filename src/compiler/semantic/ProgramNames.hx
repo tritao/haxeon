@@ -47,6 +47,24 @@ class ModuleNameParts {
 	public final otherNames:Array<OtherName> = [];
 	public final enumCases:Array<{type:String, cases:Array<String>}> = [];
 
+	/** The module's `abstract(Float)` types that declare `unit` members, and their suffixes. */
+	public final unitAbstracts:Array<{type:String, suffixes:Array<String>}> = [];
+
+	/** The module's `abstract(Float)` types that declare a `dimension` clause. */
+	public final dimensionalAbstracts:Array<String> = [];
+
+	/** The module's public base `dimension` declarations: source spellings -> canonical dimension ID. */
+	public final dimensionAliases:Array<SourceAlias> = [];
+
+	/** The module's private base `dimension` declarations (canonical IDs). */
+	public final privateDimensions:Array<String> = [];
+
+	/** The module's import paths (`import pkg.Type;`, `import pkg.*;`) for unit suffix scope resolution. */
+	public final unitImports:Array<String> = [];
+
+	/** The module's declared package name, or null for the root package. */
+	public final packageName:Null<String>;
+
 	/** The canonical names of the declarations whose type is inferred from their own body or initializer. */
 	public final inferred:Array<String> = [];
 
@@ -64,12 +82,16 @@ class ModuleNameParts {
 	/** The module's `using`s and its types' `@:using` paths (`StaticExtensionTable.usingsKey`). */
 	final usings:String;
 
-	public function new(moduleName:String, ast:Null<AstProgram>, ?precomputedUsings:String) {
+	public function new(moduleName:String, ast:Null<AstProgram>, ?precomputedUsings:String,
+			?precomputedPackageName:Null<String>) {
 		usings = ast == null
 			? (precomputedUsings == null ? "" : precomputedUsings) : StaticExtensionTable.usingsKey(ast);
+		packageName = ast == null ? precomputedPackageName : ast.packageName;
 		if (ast == null)
 			return;
 		var packageName = ast.packageName;
+		for (imported in ast.imports)
+			unitImports.push(imported.path);
 		for (declaration in ast.aliases) {
 			var first = aliases.length;
 			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
@@ -99,7 +121,21 @@ class ModuleNameParts {
 						declaration.visibility),
 					cases: [for (value in values) value.name]
 				});
+			var units = declaration.units;
+			if (units != null && units.length > 0)
+				unitAbstracts.push({
+					type: ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+						declaration.visibility),
+					suffixes: [for (unit in units) unit.name]
+				});
+			if (declaration.dimension != null)
+				dimensionalAbstracts.push(ModuleCanonicalizer.typePath(moduleName, packageName, declaration.name,
+					declaration.visibility));
 		}
+		var astDimensions = ast.dimensions;
+		if (astDimensions != null)
+			for (declaration in astDimensions)
+				addDimensionAlias(moduleName, declaration.name, packageName, declaration.visibility);
 		for (declaration in ast.interfaces)
 			addAlias(moduleName, declaration.name, packageName, declaration.visibility);
 		for (declaration in ast.classes)
@@ -183,6 +219,28 @@ class ModuleNameParts {
 			output.flag(field.isInline);
 			output.flag(field.typeStatic);
 		}
+		output.text(packageName == null ? "" : packageName);
+		output.count(unitImports.length);
+		for (path in unitImports)
+			output.text(path);
+		output.count(unitAbstracts.length);
+		for (entry in unitAbstracts) {
+			output.text(entry.type);
+			output.count(entry.suffixes.length);
+			for (suffix in entry.suffixes)
+				output.text(suffix);
+		}
+		output.count(dimensionalAbstracts.length);
+		for (type in dimensionalAbstracts)
+			output.text(type);
+		output.count(dimensionAliases.length);
+		for (alias in dimensionAliases) {
+			output.text(alias.sourceName);
+			output.text(alias.declarationName);
+		}
+		output.count(privateDimensions.length);
+		for (dim in privateDimensions)
+			output.text(dim);
 	}
 
 	/** Reads parts written by `write` (`ModuleOutline.read`). */
@@ -211,7 +269,30 @@ class ModuleNameParts {
 				isInline: input.flag(),
 				typeStatic: input.flag()
 			});
-		return result;
+		var pkg = input.text();
+		var withPkg = new ModuleNameParts("", null, usings, pkg.length == 0 ? null : pkg);
+		for (v in result.inferred) withPkg.inferred.push(v);
+		for (v in result.inlineStatics) withPkg.inlineStatics.push(v);
+		for (v in result.members) withPkg.members.push(v);
+		for (v in result.privateTypes) withPkg.privateTypes.push(v);
+		for (v in result.aliases) withPkg.aliases.push(v);
+		for (v in result.otherNames) withPkg.otherNames.push(v);
+		for (v in result.enumCases) withPkg.enumCases.push(v);
+		for (v in result.fields) withPkg.fields.push(v);
+		for (_ in 0...input.count())
+			withPkg.unitImports.push(input.text());
+		for (_ in 0...input.count()) {
+			var type = input.text();
+			var suffixes = [for (_ in 0...input.count()) input.text()];
+			withPkg.unitAbstracts.push({type: type, suffixes: suffixes});
+		}
+		for (_ in 0...input.count())
+			withPkg.dimensionalAbstracts.push(input.text());
+		for (_ in 0...input.count())
+			withPkg.dimensionAliases.push({sourceName: input.text(), declarationName: input.text()});
+		for (_ in 0...input.count())
+			withPkg.privateDimensions.push(input.text());
+		return withPkg;
 	}
 
 	/** Feeds these names to `digest`, in order. */
@@ -243,6 +324,25 @@ class ModuleNameParts {
 		digest.int(fields.length);
 		for (field in fields)
 			digest.string(field.path).string(field.storage).bool(field.isInline).bool(field.typeStatic);
+		digest.string(packageName == null ? "" : packageName);
+		digest.int(unitImports.length);
+		for (path in unitImports)
+			digest.string(path);
+		digest.int(unitAbstracts.length);
+		for (entry in unitAbstracts) {
+			digest.string(entry.type).int(entry.suffixes.length);
+			for (suffix in entry.suffixes)
+				digest.string(suffix);
+		}
+		digest.int(dimensionalAbstracts.length);
+		for (type in dimensionalAbstracts)
+			digest.string(type);
+		digest.int(dimensionAliases.length);
+		for (alias in dimensionAliases)
+			digest.string(alias.sourceName).string(alias.declarationName);
+		digest.int(privateDimensions.length);
+		for (dim in privateDimensions)
+			digest.string(dim);
 	}
 
 	static function declaresOnlyTypes(ast:AstProgram):Bool {
@@ -289,6 +389,21 @@ class ModuleNameParts {
 			aliases.push({sourceName: moduleName + "." + declarationName, declarationName: canonicalName});
 	}
 
+	function addDimensionAlias(moduleName:String, declarationName:String, packageName:Null<String>,
+			visibility:compiler.syntax.Ast.AstVisibility):Void {
+		if (visibility == compiler.syntax.Ast.AstVisibility.Private) {
+			privateDimensions.push(ModuleCanonicalizer.typePath(moduleName, packageName, declarationName, visibility));
+			return;
+		}
+		var canonicalName = ModuleCanonicalizer.qualifiedTypeName(packageName, declarationName);
+		dimensionAliases.push({
+			sourceName: ModuleCanonicalizer.sourceDeclarationPath(moduleName, declarationName),
+			declarationName: canonicalName
+		});
+		if (compiler.core.QualifiedName.last(moduleName) == declarationName)
+			dimensionAliases.push({sourceName: moduleName + "." + declarationName, declarationName: canonicalName});
+	}
+
 	/** Adds this module's parts to `names`, which is made from the modules in order. */
 	public function addTo(names:ProgramNames, moduleName:String):Void {
 		var moduleAliases:Array<SourceAlias> = [];
@@ -297,6 +412,16 @@ class ModuleNameParts {
 			names.sourceTypeAliases.set(alias.sourceName, alias.declarationName);
 			moduleAliases.push(alias);
 		}
+		if (dimensionAliases.length > 0) {
+			var moduleDimensions:Array<SourceAlias> = [];
+			names.dimensionsByModule.set(moduleName, moduleDimensions);
+			for (alias in dimensionAliases) {
+				names.sourceDimensionAliases.set(alias.sourceName, alias.declarationName);
+				moduleDimensions.push(alias);
+			}
+		}
+		for (dim in privateDimensions)
+			names.privateDimensionModules.set(dim, moduleName);
 		for (entry in enumCases)
 			names.enumCasesByType.set(entry.type, entry.cases);
 		for (name in inferred)
@@ -423,6 +548,9 @@ class ModuleNames {
 class ProgramNames {
 	public final sourceTypeAliases:Map<String, String>;
 	public final aliasesByModule:Map<String, Array<SourceAlias>>;
+	public final sourceDimensionAliases:Map<String, String>;
+	public final dimensionsByModule:Map<String, Array<SourceAlias>>;
+	public final privateDimensionModules:Map<String, String>;
 	public final enumCasesByType:Map<String, Array<String>>;
 	public final inferredDeclarations:Map<String, Bool>;
 	public final patternConstants:Map<String, Bool>;
@@ -440,6 +568,9 @@ class ProgramNames {
 
 	/** Where each module's `using` and each type's `@:using` find static extensions. */
 	public final staticExtensions:StaticExtensionTable;
+
+	/** Per-file in-scope `abstract(Float)` types declaring `unit` members (`UnitScopeTable`). */
+	public var unitScopes(default, null):UnitScopeTable = UnitScopeTable.empty();
 
 	/** The alias universe: every name a canonicalization can resolve differently, sorted and joined. */
 	public var universe(default, null):String;
@@ -490,6 +621,9 @@ class ProgramNames {
 		if (same != null) {
 			sourceTypeAliases = same.sourceTypeAliases;
 			aliasesByModule = same.aliasesByModule;
+			sourceDimensionAliases = same.sourceDimensionAliases;
+			dimensionsByModule = same.dimensionsByModule;
+			privateDimensionModules = same.privateDimensionModules;
 			enumCasesByType = same.enumCasesByType;
 			inferredDeclarations = same.inferredDeclarations;
 			patternConstants = same.patternConstants;
@@ -502,11 +636,15 @@ class ProgramNames {
 			otherNameDeclarations = same.otherNameDeclarations;
 			otherNameTargets = same.otherNameTargets;
 			staticExtensions = same.staticExtensions;
+			unitScopes = same.unitScopes;
 			// The index reads only these tables, so it holds for them as made for `same`.
 			nameIndex = same.nameIndex;
 		} else {
 			sourceTypeAliases = [];
 			aliasesByModule = [];
+			sourceDimensionAliases = [];
+			dimensionsByModule = [];
+			privateDimensionModules = [];
 			enumCasesByType = [];
 			inferredDeclarations = [];
 			patternConstants = [];
@@ -523,10 +661,14 @@ class ProgramNames {
 			for (index in 0...moduleOrder.length)
 				parts[index].addTo(this, moduleOrder[index]);
 			nameOtherNames(parts);
+			unitScopes = UnitScopeTable.build(moduleOrder, parts, states, sourceTypeAliases, aliasesByModule,
+				privateTypeModules);
 			var names = [
 				for (sourceName => declarationName in sourceTypeAliases)
 					sourceName + "=" + declarationName
 			];
+			for (sourceName => declarationName in sourceDimensionAliases)
+				names.push("dim:" + sourceName + "=" + declarationName);
 			for (typeName => caseNames in enumCasesByType)
 				for (caseName in caseNames) {
 					names.push(typeName + "#" + caseName);
@@ -555,6 +697,13 @@ class ProgramNames {
 						made.set(alias.declarationName, module);
 			for (name => module in privateTypeModules)
 				made.set(name, module);
+			for (module => aliases in dimensionsByModule)
+				for (alias in aliases)
+					if (!made.exists(alias.declarationName))
+						made.set(alias.declarationName, module);
+			for (name => module in privateDimensionModules)
+				if (!made.exists(name))
+					made.set(name, module);
 			declarationModules = made;
 		}
 		return made.get(name);

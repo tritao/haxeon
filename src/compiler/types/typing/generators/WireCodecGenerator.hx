@@ -684,7 +684,7 @@ class WireCodecGenerator {
 			type:CompilerType):Bool
 		return switch value {
 			case null, IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
-				StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_): true;
+				QuantityLiteral(_, _, _), StringLiteral(_, _), BoolLiteral(_, _), NullLiteral(_): true;
 			case Negate(inner, _): isPlainDefault(session, inner, type);
 			case ArrayLiteral(values, _):
 				var element = switch viewedCollection(type) {
@@ -1269,6 +1269,16 @@ class WireCodecGenerator {
 		return {text: text, integer: value, number: Std.parseFloat(text)};
 	}
 
+	/** Formats a finite `Float` as a canonical JSON number (`5` for `5.0`), or null if non-finite. */
+	public static function floatJson(value:Float):Null<String> {
+		if (!Math.isFinite(value))
+			return null;
+		// A whole number is written alike by every build of the compiler, `5` for `5.0`.
+		if (value == Math.ffloor(value) && Math.abs(value) < 9007199254740992.0)
+			return haxe.Int64.toStr(haxe.Int64.fromFloat(value));
+		return haxe.Json.stringify(value);
+	}
+
 	/** The bound the numeric literal `value`, negated or not, writes; null for any other expression. */
 	static function numericBound(value:compiler.syntax.Ast.AstExpression, negated:Bool = false):Null<WireBound>
 		return switch value {
@@ -1294,13 +1304,26 @@ class WireCodecGenerator {
 	 * literal the type holds as written: an expression, or a literal a `@:from` function converts.
 	 */
 	public static function literalDefault(session:TypingSession, value:Null<compiler.syntax.Ast.AstExpression>,
-			type:CompilerType):Null<String> {
+			type:CompilerType, ?typer:compiler.types.typing.BodyTyping):Null<String> {
 		if (value == null)
 			return null;
 		var target = switch type {
 			case TNullable(element): element;
 			default: type;
-		}, literal = switch value {
+		};
+		switch value {
+			case QuantityLiteral(spelling, suffix, span) if (typer != null && target.match(TAbstract(_, _, TFloat))):
+				var resolved = compiler.types.typing.AbstractUnits.resolveQuantityLiteral(session, typer, spelling,
+					suffix, target, span);
+				return TypeRelations.equals(resolved.type, target) ? floatJson(resolved.value) : null;
+			case Negate(QuantityLiteral(spelling, suffix, span), _)
+				if (typer != null && target.match(TAbstract(_, _, TFloat))):
+				var resolved = compiler.types.typing.AbstractUnits.resolveQuantityLiteral(session, typer, spelling,
+					suffix, target, span);
+				return TypeRelations.equals(resolved.type, target) ? floatJson(-resolved.value) : null;
+			default:
+		}
+		var literal = switch value {
 			case Negate(inner, _): inner;
 			default: value;
 		}, written = switch literal {

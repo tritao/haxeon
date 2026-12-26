@@ -2,6 +2,7 @@ package compiler.types.typing;
 
 import compiler.types.TypedAst.TypedExpression;
 import compiler.types.TypedBody;
+import compiler.types.typing.AbstractUnits.ResolvedAbstractUnits;
 
 typedef ResolvedInlineConstant = {
 	/** Constants and enum abstract types read while resolving this value, including cached aliases. */
@@ -19,6 +20,8 @@ class InlineConstantState {
 	public final inlineConstantsInProgress:Map<String, Bool> = [];
 	public final enumAbstractConstants:Map<String, TypedExpression> = [];
 	public final enumAbstractConstantsInProgress:Map<String, Bool> = [];
+	public final abstractUnits:Map<String, ResolvedAbstractUnits> = [];
+	public final abstractUnitsInProgress:Map<String, Bool> = [];
 
 	/** The enum abstract whose value is being resolved, if any. */
 	public var enumAbstractConstantOwner:Null<String> = null;
@@ -31,6 +34,8 @@ class InlineConstantState {
 			inlineConstants.set(key, value);
 		for (key => value in parent.enumAbstractConstants)
 			enumAbstractConstants.set(key, value);
+		for (key => value in parent.abstractUnits)
+			abstractUnits.set(key, value);
 	}
 
 	/** Merges newly resolved constants into `target`. */
@@ -41,11 +46,16 @@ class InlineConstantState {
 		for (key => value in enumAbstractConstants)
 			if (!target.enumAbstractConstants.exists(key))
 				target.enumAbstractConstants.set(key, value);
+		for (key => value in abstractUnits)
+			if (!target.abstractUnits.exists(key))
+				target.abstractUnits.set(key, value);
 	}
 
 	/** Forgets the enum abstract values, which the next program may define differently. */
 	public function clearEnumAbstractValues():Void {
 		enumAbstractConstants.clear();
 		enumAbstractConstantsInProgress.clear();
+		abstractUnits.clear();
+		abstractUnitsInProgress.clear();
 	}
 }

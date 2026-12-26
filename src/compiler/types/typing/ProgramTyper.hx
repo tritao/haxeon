@@ -395,6 +395,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			session.usePureFunctions(facts.pure, facts.inference, kept != null && kept.check);
 		}
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
+		for (decl in program.abstracts)
+			if (decl.units != null && decl.units.length > 0)
+				AbstractUnits.validate(session, bodyTyper, decl);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
 		var partialKept = keptTyped != null && unkeptSources != null;
 		var partialIndex:Null<ProgramTyperReuse.PartialKeptIndex> = keptTyped != null && unkeptSources != null

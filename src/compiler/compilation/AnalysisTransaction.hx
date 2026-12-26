@@ -812,6 +812,14 @@ class AnalysisTransaction {
 				d -> d.abstractDeclaration(newAst.abstracts[i], PositionsCount.Ignored)))
 				return null;
 
+		var oldDims = oldAst.dimensions ?? [], newDims = newAst.dimensions ?? [];
+		if (oldDims.length != newDims.length)
+			return null;
+		for (i in 0...oldDims.length)
+			if (!sameDigest(d -> d.dimensionDeclaration(oldDims[i], PositionsCount.Ignored),
+				d -> d.dimensionDeclaration(newDims[i], PositionsCount.Ignored)))
+				return null;
+
 		var oldFields = oldAst.fields ?? [], newFields = newAst.fields ?? [];
 		if (oldFields.length != newFields.length)
 			return null;

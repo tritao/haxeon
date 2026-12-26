@@ -573,7 +573,8 @@ class IrRuntimeSurface {
 		fastPathNames.sort(Reflect.compare);
 		for (name in fastPathNames)
 			if (!hasNative(natives, name)) {
-				var operands = name == "__string_from_int" ? [I32] : name == "__string_from_f64"
+				var operands = name == "__string_from_int" ? [I32] : name == "__int64_to_string" ? [I64] : name
+					== "__string_from_f64"
 					? [F64] : [
 						for (_ in 0...(Std.parseInt(name.substr("__string_concat".length))
 							?? throw new InternalError('No arity in $name'))) Bytes
@@ -1009,7 +1010,7 @@ class IrRuntimeNeeds {
 			|| name == "__string_from_char_code" || name == "__string_substring"
 			|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
 			flags |= STRING;
-		if (name == "__string_from_int" || name == "__string_from_f64"
+		if (name == "__string_from_int" || name == "__int64_to_string" || name == "__string_from_f64"
 			|| StringTools.startsWith(name, "__string_concat") && name != "__string_concat")
 			once(needs.fastPaths, name);
 		needs.flags = flags;

@@ -1378,6 +1378,9 @@ class IrContributionSummary<T> {
 
 	var lastVersions:Array<Int> = [];
 
+	/** The stage run (`IrStageRun.number`) whose functions `lastKeys`/`lastVersions` hold, or 0. */
+	var lastRun = 0;
+
 	/** Where the build under way notes what is compared here, set by the session (`IrStageMemos.startBuild`). */
 	public var visits:Null<IrStageVisits> = null;
 
@@ -1421,26 +1424,44 @@ class IrContributionSummary<T> {
 	 */
 	public function collect(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
 			read:IrFunction->haxe.ds.ReadOnlyArray<T>,
-			text:T->String, checks:Bool, what:String):Array<T> {
+			text:T->String, checks:Bool, what:String,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<T> {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length, noted = visits;
+		var fastChanged = !checks && prevKeys != null && prevKeys.length == count
+			&& run != null && run.since != 0 && run.since == lastRun ? run.changed : null;
 		if (noted != null)
-			noted.add(what, count, count);
+			noted.add(what, count, fastChanged != null ? fastChanged.length : count);
 		if (!checks && prevKeys != null && prevKeys.length == count) {
 			var dirty:Null<Array<Int>> = null;
 			var canPatch = true;
-			for (index in 0...count) {
-				var fn = functions[index];
-				if (fn.version == prevVersions[index])
-					continue;
-				if (fn.symbol.functionKey() != prevKeys[index]) {
-					canPatch = false;
-					break;
+			if (fastChanged != null) {
+				for (index in fastChanged) {
+					var fn = functions[index];
+					if (fn.version == prevVersions[index])
+						continue;
+					if (fn.symbol.functionKey() != prevKeys[index]) {
+						canPatch = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(index);
 				}
-				if (dirty == null)
-					dirty = [];
-				dirty.push(index);
+			} else {
+				for (index in 0...count) {
+					var fn = functions[index];
+					if (fn.version == prevVersions[index])
+						continue;
+					if (fn.symbol.functionKey() != prevKeys[index]) {
+						canPatch = false;
+						break;
+					}
+					if (dirty == null)
+						dirty = [];
+					dirty.push(index);
+				}
 			}
 			if (canPatch) {
 				if (dirty != null)
@@ -1450,6 +1471,7 @@ class IrContributionSummary<T> {
 							summary.updateExisting(database, key, keysOf(read(fn), text), fn.version);
 						prevVersions[index] = fn.version;
 					}
+				lastRun = run == null ? 0 : run.number;
 				return [for (key in summary.keys(database)) items[key]];
 			}
 		}
@@ -1467,6 +1489,7 @@ class IrContributionSummary<T> {
 		summary.close(database);
 		lastKeys = [for (fn in functions) fn.symbol.functionKey()];
 		lastVersions = [for (fn in functions) fn.version];
+		lastRun = run == null ? 0 : run.number;
 		return [for (key in summary.keys(database)) items[key]];
 	}
 
@@ -1482,6 +1505,7 @@ class IrContributionSummary<T> {
 		keys.updateExisting(database, key, keysOf(read(fn), text), fn.version);
 		// The versions by place are the last collection's: one the function goes back to would read as unchanged.
 		lastKeys = null;
+		lastRun = 0;
 	}
 
 	/** The revision at which an item last joined or left those some function names. */
@@ -2250,6 +2274,9 @@ typedef IrValueArrayRewriteCache = {
 
 	/** The run that named the last output (`IrStageChanges.producer`); 0 when none. */
 	var sent:Int;
+
+	/** The synthetic run number passed to `IrArrayFactory.lower` after element rewrites, or 0. */
+	var beforeFactorySent:Int;
 	final pointerBits:Int;
 	final target:compiler.ir.passes.values.IrValueLaneLayout.IrValueLaneTarget;
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;

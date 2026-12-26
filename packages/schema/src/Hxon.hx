@@ -5,6 +5,7 @@ import std.document.Block;
 import std.document.Document;
 import std.document.ImportResolver;
 import std.expression.Context;
+import std.expression.Units;
 import std.expression.Value;
 import std.json.Json;
 import std.json.JsonField;
@@ -14,6 +15,7 @@ import std.json.JsonValue;
 internal enum BindShape {
 	Scalar;
 	FloatAbstract;
+	QuantityAbstract(dimension:String, canonicalUnit:String);
 	Record(type:String, fields:Map<String, BindShape>);
 	Recursive(type:String);
 	Nullable(element:BindShape);
@@ -21,22 +23,26 @@ internal enum BindShape {
 }
 
 /** Serialize a plain record as a single HXON block. Use one authoritative schema per call. */
-@:generic function encode<T>(value:T, ?schema:Schema):Result<String, String> {
+@:generic function encode<T>(value:T, ?schema:Schema, ?context:Context):Result<String, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
+	final built = buildBindShape<T>();
+	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
 	final json = try {
 		Json.encode(value);
 	} catch (error:Exception) {
 		return Err(error.message);
 	}
-	return render(contract, json);
+	return render(contract, json, built.shape, built.records, ctx, built.hasQuantities);
 }
 
 /** Resolve one HXON block into a typed record, including schema defaults and expressions. */
 @:generic function decode<T>(source:String, ?schema:Schema, ?context:Context):Result<T, String> {
 	final contract = schema == null ? try Schema.derive<T>() : schema;
-	final tree = try payload(contract, source, context ?? new Context(), true);
-	final built = buildBindShape(typeInfo<T>());
-	return decodeTree<T>(adaptForBind(tree, built.shape, built.records), contract.root);
+	final built = buildBindShape<T>();
+	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
+	final tree = try payload(contract, source, ctx, built.hasQuantities);
+	final adapted = try adaptForBind(tree, built.shape, built.records, ctx);
+	return decodeTree<T>(adapted, contract.root);
 }
 
 /**
@@ -46,14 +52,18 @@ internal enum BindShape {
 @:generic function bindStruct<T>(source:String, ?context:Context, ?path:Block->String,
 		?rootKind:String):Result<Binding<T>, String> {
 	final schema = try Schema.fromType<T>(rootKind);
-	return bind<T>(source, schema, context ?? new Context(), path ?? HxonPath.blockPath);
+	final built = buildBindShape<T>();
+	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
+	return bind<T>(source, schema, ctx, path ?? HxonPath.blockPath);
 }
 
 /** Derive a schema directly from struct `T` and bind a parsed `Document` into a typed `Binding<T>`. */
 @:generic function bindStructDocument<T>(doc:Document, ?context:Context, ?path:Block->String,
 		?rootKind:String):Result<Binding<T>, String> {
 	final schema = try Schema.fromType<T>(rootKind);
-	return bindDocument<T>(doc, schema, context ?? new Context(), path ?? HxonPath.blockPath);
+	final built = buildBindShape<T>();
+	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
+	return bindDocument<T>(doc, schema, ctx, path ?? HxonPath.blockPath);
 }
 
 /** Bind a complete HXON hierarchy to a typed snapshot, retaining its source and reference graph. */
@@ -83,12 +93,22 @@ internal enum BindShape {
 @:generic function bindDocument<T>(doc:Document, schema:Schema, context:Context,
 		path:Block->String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
-	final built = buildBindShape(info);
+	final built = buildBindShapeFromInfo(info);
 	final rootHeader = hasBlockHeaderFields(info.fields);
 	final headerKinds = collectHeaderKinds(schema.root, info.fields, rootHeader);
-	return Binding.build(doc, schema, context, path,
-		tree -> decodeTree<T>(adaptForBind(tree, built.shape, built.records), schema.root), null, null, null,
-		headerKinds, rootHeader);
+	return Binding.build(doc, schema, context, path, tree -> switch adaptForBind(tree, built.shape, built.records,
+		context) {
+			case Ok(adapted): decodeTree<T>(adapted, schema.root);
+			case Err(message): Err(message);
+		}, null, null, null, headerKinds, rootHeader);
+}
+
+@:generic internal function buildBindShape<T>():{
+	shape:BindShape,
+	records:Map<String, Map<String, BindShape>>,
+	hasQuantities:Bool
+} {
+	return buildBindShapeFromInfo(typeInfo<T>());
 }
 
 internal function hasBlockHeaderFields(fields:std.collections.ReadonlyArray<runtime.TypeInfo.TypeInfoNode>):Bool {
@@ -128,11 +148,16 @@ internal function hasQuantityAnnotation(node:runtime.TypeInfo.TypeInfoNode):Bool
 	return false;
 }
 
-internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<String, Map<String, BindShape>>} {
+internal function buildBindShapeFromInfo(info:TypeInfo):{
+	shape:BindShape,
+	records:Map<String, Map<String, BindShape>>,
+	hasQuantities:Bool
+} {
 	final records:Map<String, Map<String, BindShape>> = [];
 	final rootMap:Map<String, BindShape> = [];
 	records.set(info.type, rootMap);
 	final pending = [for (f in info.fields) {node: f, target: rootMap, key: f.name}];
+	var hasQuantities = false;
 	var idx = 0;
 	while (idx < pending.length) {
 		final item = pending[idx++];
@@ -140,6 +165,7 @@ internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<St
 		final annotatedQuantity = hasQuantityAnnotation(cur);
 		final wrappers:Array<String> = [];
 		var isFloatAbstract = false;
+		var quantity:Null<runtime.TypeInfo.TypeInfoQuantity> = null;
 		while (true) {
 			final t = cur.type;
 			if (t.startsWith("Null<") && t.endsWith(">")) {
@@ -161,6 +187,11 @@ internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<St
 				wrappers.push("List");
 				cur = found;
 			} else if (t.startsWith("abstract:")) {
+				if (cur.quantity != null) {
+					quantity = cur.quantity;
+					hasQuantities = true;
+					break;
+				}
 				var found = null;
 				for (arg in cur.arguments) if (arg.name == "representation") {
 					found = arg;
@@ -174,10 +205,14 @@ internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<St
 				}
 			} else break;
 		}
-		if (!isFloatAbstract && annotatedQuantity && (cur.type == "Float" || cur.type == "native-scalar:f32")) {
+		if (quantity == null && !isFloatAbstract && annotatedQuantity
+			&& (cur.type == "Float" || cur.type == "native-scalar:f32")) {
 			isFloatAbstract = true;
+			hasQuantities = true;
 		}
-		var leaf:BindShape = if (isFloatAbstract) {
+		var leaf:BindShape = if (quantity != null) {
+			BindShape.QuantityAbstract(quantity.dimension, quantity.canonicalUnit);
+		} else if (isFloatAbstract) {
 			BindShape.FloatAbstract;
 		} else if (cur.recursive) {
 			BindShape.Recursive(cur.type);
@@ -193,19 +228,53 @@ internal function buildBindShape(info:TypeInfo):{shape:BindShape, records:Map<St
 		while (wi-- > 0) leaf = wrappers[wi] == "Null" ? BindShape.Nullable(leaf) : BindShape.ListOf(leaf);
 		item.target.set(item.key, leaf);
 	}
-	return {shape: BindShape.Record(info.type, rootMap), records: records};
+	return {shape: BindShape.Record(info.type, rootMap), records: records, hasQuantities: hasQuantities};
 }
 
 /**
- * Adapts a projected HXON JSON tree to the target struct's shape: when a field expects a `Float`-backed scalar
- * abstract (including inside `Null<T>` or `Array<T>`), unwraps a projected quantity object
- * `{"amount": n, "dimension": d}` to its scaled scalar `n`. `Quantity` fields and untyped `Float` fields are left
- * untouched.
+ * Adapts a projected HXON JSON tree to the target struct's shape:
+ * - For `QuantityAbstract(dimension, canonicalUnit)` fields (`std.units` and any `abstract(Float)` declaring `unit`
+ *   members + `DIMENSION`), validates that the HXON value carries `dimension` and converts from the HXON `Context`'s
+ *   canonical scale to the type's canonical SI unit via `context.units.get(canonicalUnit).factor`.
+ * - For plain `FloatAbstract` fields without `unit` declarations, unwraps `{"amount": n, "dimension": d}` to `n`.
+ * - `Quantity` fields and untyped `Float` fields are left untouched.
  */
-internal function adaptForBind(tree:JsonValue, shape:BindShape,
-		records:Map<String, Map<String, BindShape>>):JsonValue {
+internal function adaptForBind(tree:JsonValue, shape:BindShape, records:Map<String, Map<String, BindShape>>,
+		context:Context):Result<JsonValue, String> {
 	return switch shape {
-		case Scalar: tree;
+		case Scalar: Ok(tree);
+		case QuantityAbstract(expectedDim, canonicalUnit):
+			switch tree {
+				case Object(fields):
+					final amount = tree.field("amount");
+					final dimension = tree.field("dimension");
+					var count = 0;
+					for (_ in fields) count++;
+					if (count == 2 && amount != null && dimension != null) {
+						final rawAmount:Null<Float> = switch amount {
+							case Number(n): n;
+							case Integer(n): n.toFloat();
+							default: null;
+						};
+						final actualDim:Null<String> = switch dimension {
+							case Text(d): d;
+							default: null;
+						};
+						if (rawAmount == null || actualDim == null)
+							return Err('Expected quantity of dimension "$expectedDim"');
+						if (actualDim != expectedDim)
+							return Err('Quantity dimension mismatch: expected "$expectedDim", found "$actualDim"');
+						final unit = context.units.get(canonicalUnit);
+						if (unit == null || unit.dimension != expectedDim || !(unit.factor > 0.0)
+							|| !unit.factor.isFinite())
+							return Err('Unit context does not define canonical unit "$canonicalUnit" for dimension "$expectedDim"');
+						final si = rawAmount / unit.factor;
+						if (!si.isFinite())
+							return Err('Non-finite quantity conversion for dimension "$expectedDim"');
+						Ok(Number(si));
+					} else Err('Expected quantity of dimension "$expectedDim"');
+				default: Err('Expected quantity of dimension "$expectedDim"');
+			}
 		case FloatAbstract:
 			switch tree {
 				case Object(fields):
@@ -215,43 +284,46 @@ internal function adaptForBind(tree:JsonValue, shape:BindShape,
 					for (_ in fields) count++;
 					if (count == 2 && amount != null && dimension != null) {
 						switch [amount, dimension] {
-							case [Number(_) | Integer(_), Text(_)]: amount;
-							default: tree;
+							case [Number(_) | Integer(_), Text(_)]: Ok(amount);
+							default: Ok(tree);
 						}
-					} else tree;
-				default: tree;
+					} else Ok(tree);
+				default: Ok(tree);
 			}
 		case Nullable(element):
 			switch tree {
-				case Null: tree;
-				default: adaptForBind(tree, element, records);
+				case Null: Ok(tree);
+				default: adaptForBind(tree, element, records, context);
 			}
 		case ListOf(element):
 			switch tree {
 				case List(items):
-					List([for (item in items) adaptForBind(item, element, records)]);
-				default: tree;
+					final adapted:Array<JsonValue> = [];
+					for (item in items) adapted.push(try adaptForBind(item, element, records, context));
+					Ok(List(adapted));
+				default: Ok(tree);
 			}
 		case Record(_, fields):
-			adaptRecordForBind(tree, fields, records);
+			adaptRecordForBind(tree, fields, records, context);
 		case Recursive(type):
 			final fields = records.get(type);
-			fields == null ? tree : adaptRecordForBind(tree, fields, records);
+			fields == null ? Ok(tree) : adaptRecordForBind(tree, fields, records, context);
 	}
 }
 
 internal function adaptRecordForBind(tree:JsonValue, fields:Map<String, BindShape>,
-		records:Map<String, Map<String, BindShape>>):JsonValue {
+		records:Map<String, Map<String, BindShape>>, context:Context):Result<JsonValue, String> {
 	return switch tree {
 		case Object(entries):
 			final out:Array<JsonField> = [];
 			for (entry in entries) {
 				final fieldShape = fields.get(entry.name);
-				out.push(new JsonField(entry.name,
-					fieldShape == null ? entry.value : adaptForBind(entry.value, fieldShape, records)));
+				final value = fieldShape == null ? entry.value : try adaptForBind(entry.value, fieldShape, records,
+					context);
+				out.push(new JsonField(entry.name, value));
 			}
-			Object(JsonObject.of(out));
-		default: tree;
+			Ok(Object(JsonObject.of(out)));
+		default: Ok(tree);
 	}
 }
 
@@ -343,21 +415,28 @@ internal function toJson(value:Value, quantities:Bool = false):Result<JsonValue,
 	}
 }
 
-internal function render(schema:Schema, json:String):Result<String, String> {
+internal function render(schema:Schema, json:String, shape:BindShape, records:Map<String, Map<String, BindShape>>,
+		context:Context, quantities:Bool = false):Result<String, String> {
 	final fields = switch Json.parse(json) {
 		case Ok(Object(obj)): obj;
 		default: return Err("Expected a record");
 	}
 	if (!identifier(schema.root)) return Err("Invalid block name");
+	final fieldShapes = switch shape {
+		case Record(_, map): map;
+		case Recursive(type): records.get(type);
+		default: null;
+	};
 	final lines = [schema.root + " {"];
 	for (field in fields) {
 		if (!identifier(field.name)) return Err('Invalid field name ${field.name}');
-		lines.push('  ${field.name} = ' + (try literal(field.value)));
+		final fieldShape = fieldShapes == null ? BindShape.Scalar : (fieldShapes.get(field.name) ?? BindShape.Scalar);
+		lines.push('  ${field.name} = ' + (try literal(field.value, fieldShape, records, context)));
 	}
 	lines.push("}");
 	final source = lines.join("\n") + "\n";
 	// Check generated syntax and the same schema the reader will apply.
-	_ = try payload(schema, source, new Context());
+	_ = try payload(schema, source, context, quantities);
 	return Ok(source);
 }
 
@@ -371,18 +450,79 @@ internal function identifier(name:String):Bool {
 	return true;
 }
 
-internal function literal(value:JsonValue):Result<String, String> {
+internal function literal(value:JsonValue, shape:BindShape, records:Map<String, Map<String, BindShape>>,
+		context:Context):Result<String, String> {
+	switch shape {
+		case Nullable(element):
+			return switch value {
+				case Null: Ok("null");
+				default: literal(value, element, records, context);
+			};
+		case QuantityAbstract(dimension, canonicalUnit):
+			final si:Null<Float> = switch value {
+				case Number(n): n;
+				case Integer(n): n.toFloat();
+				default: null;
+			};
+			if (si == null || !si.isFinite()) return Err('Non-finite quantity for dimension "$dimension"');
+			final siUnit = context.units.get(canonicalUnit);
+			if (siUnit == null || siUnit.dimension != dimension || !(siUnit.factor > 0.0) || !siUnit.factor.isFinite())
+				return Err('Unit context does not define canonical unit "$canonicalUnit" for dimension "$dimension"');
+			final outSuffix = siUnit.factor == 1.0 ? canonicalUnit
+				: (Units.canonicalSuffix(context, dimension) ?? canonicalUnit);
+			final scale = outSuffix == canonicalUnit && siUnit.factor != 1.0 ? 1.0 : siUnit.factor;
+			final scaled = si * scale;
+			if (!scaled.isFinite()) return Err('Non-finite quantity for dimension "$dimension"');
+			final numText = scaled.floor() == scaled && scaled >= -2147483648.0 && scaled <= 2147483647.0
+				? '${scaled.toInt()}' : Json.print(Number(scaled));
+			return Ok(numText + outSuffix);
+		case ListOf(element):
+			return switch value {
+				case List(items):
+					final entries:Array<String> = [];
+					for (item in items) entries.push(try literal(item, element, records, context));
+					Ok("[" + entries.join(", ") + "]");
+				default: Err("Expected a list");
+			};
+		case Record(_, fields):
+			return literalRecord(value, fields, records, context);
+		case Recursive(type):
+			final fields = records.get(type);
+			return fields == null ? literalScalar(value, records, context)
+				: literalRecord(value, fields, records, context);
+		case Scalar | FloatAbstract:
+			return literalScalar(value, records, context);
+	}
+}
+
+internal function literalRecord(value:JsonValue, fieldShapes:Map<String, BindShape>,
+		records:Map<String, Map<String, BindShape>>, context:Context):Result<String, String> {
 	return switch value {
 		case Object(fields):
 			final entries:Array<String> = [];
 			for (field in fields) {
 				if (!identifier(field.name)) return Err('Invalid record key ${field.name}');
-				entries.push(field.name + " = " + (try literal(field.value)));
+				final fieldShape = fieldShapes.get(field.name) ?? BindShape.Scalar;
+				entries.push(field.name + " = " + (try literal(field.value, fieldShape, records, context)));
+			}
+			Ok("{" + entries.join(", ") + "}");
+		default: literalScalar(value, records, context);
+	}
+}
+
+internal function literalScalar(value:JsonValue, records:Map<String, Map<String, BindShape>>,
+		context:Context):Result<String, String> {
+	return switch value {
+		case Object(fields):
+			final entries:Array<String> = [];
+			for (field in fields) {
+				if (!identifier(field.name)) return Err('Invalid record key ${field.name}');
+				entries.push(field.name + " = " + (try literalScalar(field.value, records, context)));
 			}
 			Ok("{" + entries.join(", ") + "}");
 		case List(items):
 			final entries:Array<String> = [];
-			for (item in items) entries.push(try literal(item));
+			for (item in items) entries.push(try literalScalar(item, records, context));
 			Ok("[" + entries.join(", ") + "]");
 		case Integer(n) if (n > 9007199254740991 || n < -9007199254740991):
 			Err("Integer exceeds exact HXON evaluation range");

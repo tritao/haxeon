@@ -51,6 +51,9 @@ class TokenRoles {
 	/** The `->` of an old-style function type, written tight (`Int->Void`); a lambda's and a new-style type's are spaced. */
 	public final tightArrows = new Map<Int, Bool>();
 
+	/** The `^` of an abstract `dimension` clause exponent (`Length^2`, `Time^-2`), written tight unlike bitwise XOR. */
+	public final tightCarets = new Map<Int, Bool>();
+
 	/** The last token of a metadata expression: `@:keep`, `@name`, `@:native("x")`. */
 	public final metadataEnds = new Map<Int, Bool>();
 
@@ -105,6 +108,9 @@ class TokenRoles {
 				case TokenKind.Plus | TokenKind.Minus:
 					if (isUnary(index))
 						unarySigns.set(token.start, true);
+				case TokenKind.Caret:
+					if (inDimensionClause(step))
+						tightCarets.set(token.start, true);
 				case TokenKind.Identifier:
 					if (isSpacedPrefixKeyword(step))
 						spacedPrefixKeywords.set(token.start, true);
@@ -173,6 +179,31 @@ class TokenRoles {
 		if (before >= 0 && (kind(before) == TokenKind.Identifier || kind(before) == TokenKind.New))
 			before--;
 		return before >= 0 && kind(before) == TokenKind.Function;
+	}
+
+	function inDimensionClause(step:Int):Bool {
+		var cursor = step - 1, parenDepth = 0;
+		while (cursor >= 0) {
+			var k = kind(cursor);
+			switch k {
+				case TokenKind.RightParen:
+					parenDepth++;
+				case TokenKind.LeftParen:
+					if (parenDepth > 0)
+						parenDepth--;
+					else
+						return false;
+				case TokenKind.LeftBrace | TokenKind.RightBrace | TokenKind.Semicolon | TokenKind.Assign
+					| TokenKind.Comma | TokenKind.Colon:
+					return false;
+				case TokenKind.Identifier if (parenDepth == 0 && tokens[code[cursor]].text == "dimension"):
+					return cursor > 0 && (kind(cursor - 1) == TokenKind.RightParen
+						|| kind(cursor - 1) == TokenKind.Identifier);
+				default:
+			}
+			cursor--;
+		}
+		return false;
 	}
 
 	function isSpacedPrefixKeyword(step:Int):Bool {
@@ -248,7 +279,7 @@ class TokenRoles {
 			return false;
 		return switch FormatTokenTools.syntaxKind(tokens[previous]) {
 			case TokenKind.Identifier, TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace,
-				TokenKind.Integer, TokenKind.Float,
+				TokenKind.Integer, TokenKind.Float, TokenKind.QuantityLiteral,
 				TokenKind.StringLiteral, TokenKind.RegexLiteral, TokenKind.BoolTrue, TokenKind.BoolFalse,
 				TokenKind.This, TokenKind.Increment,
 				TokenKind.Decrement, TokenKind.TypeInt, TokenKind.TypeBool, TokenKind.TypeFloat, TokenKind.TypeString:

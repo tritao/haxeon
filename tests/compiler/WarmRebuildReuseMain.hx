@@ -286,7 +286,7 @@ class WarmRebuildReuseMain {
 	 * What looks at every function when one body changes (`IrStageVisits`). A stage that joins the list costs every edit the
 	 * program's size: make it follow what changed. One that leaves it comes off the list here.
 	 */
-	static final WHOLE_IN_A_BODY_EDIT = ["dispatch-walk", "entry-prune-walk"];
+	static final WHOLE_IN_A_BODY_EDIT:Array<String> = [];
 
 	static function bodyEditVisits(failures:Array<String>):Void
 		try {

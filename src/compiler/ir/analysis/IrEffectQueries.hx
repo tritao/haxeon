@@ -95,6 +95,8 @@ class IrEffectQueries {
 	public static function isLengthPreservingRuntimeCall(name:String, allowMap:Bool = true):Bool {
 		if (name.length < 7 || StringTools.fastCodeAt(name, 0) != 95 || StringTools.fastCodeAt(name, 1) != 95)
 			return false;
+		if (name == "__int64_to_string")
+			return true;
 		if (StringTools.startsWith(name, "__string_"))
 			return switch name {
 				case "__string_length", "__string_equal", "__string_compare_full", "__string_hash",

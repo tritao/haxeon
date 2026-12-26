@@ -189,14 +189,26 @@ class Lexer {
 						"Numeric separator must appear between digits",
 						file.span(start, position + 2)));
 				}
+				// Match HXON (`packages/document/src/Parser.hx:418`): `e`/`E` begins a scientific exponent only when
+				// followed by digits or a sign so suffixes like `5eV` stay distinct from `1.5e3mm`.
 				if (position < source.length
-					&& (source.get(position) == "e".code || source.get(position) == "E".code)) {
+					&& (source.get(position) == "e".code || source.get(position) == "E".code)
+					&& position + 1 < source.length
+					&& (isDigit(source.get(position + 1))
+					|| source.get(position + 1) == "+".code
+					|| source.get(position + 1) == "-".code)) {
 					kind = TokenKind.Float;
 					position++;
 					if (position < source.length
 						&& (source.get(position) == "+".code || source.get(position) == "-".code))
 						position++;
 					scanNumericDigits(start, 10, false, true);
+				}
+				if (position < source.length && isAsciiLetter(source.get(position))) {
+					kind = TokenKind.QuantityLiteral;
+					position++;
+					while (position < source.length && isIdentifierPart(source.get(position)))
+						position++;
 				}
 				tokens.add(kind, text(start, position), start, position);
 				continue;
@@ -481,8 +493,11 @@ class Lexer {
 	static inline function isDigit(code:Int):Bool
 		return code >= "0".code && code <= "9".code;
 
+	static inline function isAsciiLetter(code:Int):Bool
+		return (code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code);
+
 	static inline function isIdentifierStart(code:Int):Bool
-		return (code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code) || code == "_".code;
+		return isAsciiLetter(code) || code == "_".code;
 
 	static inline function isIdentifierPart(code:Int):Bool
 		return isIdentifierStart(code) || isDigit(code);

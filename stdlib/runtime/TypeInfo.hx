@@ -51,6 +51,15 @@ typedef TypeInfoNode = {
 
 	/** Whether this is a record the node is inside, whose fields are not described again. */
 	final recursive:Bool;
+
+	/** Physical quantity metadata for `abstract(Float)` types declaring `unit` members; null otherwise. */
+	final quantity:Null<TypeInfoQuantity>;
+}
+
+/** Physical quantity metadata emitted for `abstract(Float)` types declaring `unit` members. */
+typedef TypeInfoQuantity = {
+	final dimension:String;
+	final canonicalUnit:String;
 }
 
 /** The constant a field starts as, and its type: `Int`, `Float`, `String`, `Bool` or `Null`. */
@@ -101,9 +110,10 @@ private class TypeShape {
 	public final fields:Array<TypeInfoNode>;
 	public final arguments:Array<TypeInfoNode>;
 	public final recursive:Bool;
+	public final quantity:Null<TypeInfoQuantity>;
 
 	public function new(type:String, layout:Int, size:Null<Int>, alignment:Null<Int>, fields:Array<TypeInfoNode>,
-			arguments:Array<TypeInfoNode>, recursive:Bool) {
+			arguments:Array<TypeInfoNode>, recursive:Bool, quantity:Null<TypeInfoQuantity>) {
 		this.type = type;
 		flat = layout & 1 != 0;
 		portable = layout & 2 != 0;
@@ -112,6 +122,7 @@ private class TypeShape {
 		this.fields = fields;
 		this.arguments = arguments;
 		this.recursive = recursive;
+		this.quantity = quantity;
 	}
 }
 
@@ -166,6 +177,7 @@ private class TypeTable {
 		final size = row.optionalInteger();
 		final alignment = row.optionalInteger();
 		final record = row.optionalInteger();
+		final quantity = row.quantity();
 		final recursive = record != null && enclosing.contains(record);
 		var fields:Array<TypeInfoNode> = [];
 		if (recursive)
@@ -175,7 +187,7 @@ private class TypeTable {
 			fields = nodes(new TableRow(rows[record]), true);
 			enclosing.pop();
 		}
-		final shape = new TypeShape(type, layout, size, alignment, fields, nodes(row, false), recursive);
+		final shape = new TypeShape(type, layout, size, alignment, fields, nodes(row, false), recursive, quantity);
 		if (!recurred)
 			shapes.set(index, shape);
 		recurred = recurred || outer;
@@ -200,7 +212,8 @@ private class TypeTable {
 				annotationValues: ofRecord ? row.annotations() : [],
 				fields: shape.fields,
 				arguments: shape.arguments,
-				recursive: shape.recursive
+				recursive: shape.recursive,
+				quantity: shape.quantity
 			};
 			node;
 		}];
@@ -227,6 +240,12 @@ private class TableRow {
 	public function optionalInteger():Null<Int> {
 		final value = cell();
 		return value == "" ? null : Int.parse(value).unwrap();
+	}
+
+	public function quantity():Null<TypeInfoQuantity> {
+		final dimension = text();
+		final canonicalUnit = text();
+		return dimension == "" ? null : {dimension: dimension, canonicalUnit: canonicalUnit};
 	}
 
 	public function texts():Array<String>

@@ -83,6 +83,12 @@ class IrStageFacts extends QueryKindBase {
 	var edgeNext:Array<Int> = [];
 	var edgesKept = 0;
 
+	/**
+	 * Whether `edgeReader` may hold dropped, duplicate or swept reader edges. False during a cold build's first pass over every
+	 * stage (every edge pushed is live and unique), so `markReaders` does not compact 100%-live lists repeatedly on build 1.
+	 */
+	var readersDirty = false;
+
 	/** By space, the memos whose keys read its facts (`markReaders`). */
 	final readerKinds:Array<Null<IrFactReaders>> = [];
 
@@ -478,6 +484,8 @@ class IrStageFacts extends QueryKindBase {
 		if (spaceHasUnknown[space])
 			return markReaders(database, space, stage);
 		readerKinds[space] = stage;
+		if (runsBefore[space] != 0)
+			readersDirty = true;
 		var revision = database.revision;
 		usedAt = revision;
 		var buildRev = database.buildRevision;
@@ -564,7 +572,11 @@ class IrStageFacts extends QueryKindBase {
 				edge = edgeNext[edge];
 			}
 		}
-		if (edgeReader.length > 2 * edgesKept + 65536)
+		if (marked || runsBefore[space] != 0)
+			readersDirty = true;
+		if (!readersDirty)
+			edgesKept = edgeReader.length;
+		else if (edgeReader.length > 2 * edgesKept + 65536)
 			compactReaders();
 		heldAgainst(space);
 		return marked;
@@ -608,6 +620,7 @@ class IrStageFacts extends QueryKindBase {
 		edgeReader = readers;
 		edgeNext = next;
 		edgesKept = readers.length;
+		readersDirty = false;
 	}
 
 	/** Drops every reader, for a compile that keeps no session (`IrStageMemos.clear`). */
@@ -619,6 +632,7 @@ class IrStageFacts extends QueryKindBase {
 		edgeReader = [];
 		edgeNext = [];
 		edgesKept = 0;
+		readersDirty = false;
 		for (space in 0...readerKinds.length)
 			readerKinds[space] = null;
 	}

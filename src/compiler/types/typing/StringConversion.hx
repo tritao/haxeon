@@ -165,6 +165,9 @@ class StringConversion {
 			return bodyTyper.coerceId(valueId, TString, "string conversion",
 				DiagnosticCode.OPERATOR_OR_STRING_CONVERSION);
 		switch vt {
+			case TQuantity(_):
+				valueId = b.emitCastId(valueId, TFloat, span);
+				vt = TFloat;
 			// A Null<String> is the same reference as a String; conversion itself writes null as "null".
 			case TNullable(inner) if (TypeRelations.equals(inner, TString)):
 				return b.emitCastId(valueId, TString, span);

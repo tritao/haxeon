@@ -3134,16 +3134,27 @@ private typedef HlCollected = {
  * build reads in the same order, which reads the same while `same` holds and `complete` says every value was read again.
  */
 private class HlSectionReads {
-	final ints:Array<Int> = [];
-	final floats:Array<Float> = [];
-	final strings:Array<String> = [];
-	final types:Array<HlTypeDef> = [];
-	final objects:Array<HlFunction> = [];
+	@:processWide("shared empty arrays for section reads with no entries of a kind")
+	static final EMPTY_INTS:Array<Int> = [];
+	@:processWide("shared empty arrays for section reads with no entries of a kind")
+	static final EMPTY_FLOATS:Array<Float> = [];
+	@:processWide("shared empty arrays for section reads with no entries of a kind")
+	static final EMPTY_STRINGS:Array<String> = [];
+	@:processWide("shared empty arrays for section reads with no entries of a kind")
+	static final EMPTY_TYPES:Array<HlTypeDef> = [];
+	@:processWide("shared empty arrays for section reads with no entries of a kind")
+	static final EMPTY_OBJECTS:Array<HlFunction> = [];
+
+	var ints:Array<Int> = EMPTY_INTS;
+	var floats:Array<Float> = EMPTY_FLOATS;
+	var strings:Array<String> = EMPTY_STRINGS;
+	var types:Array<HlTypeDef> = EMPTY_TYPES;
+	var objects:Array<HlFunction> = EMPTY_OBJECTS;
 	var checking = false;
 	var digest:Null<WideDigest> = null;
 	var digestOnly = false;
-	final labelMap:Map<Int, Int> = [];
-	final anchorMap:Map<Int, Int> = [];
+	var labelMap:Null<Map<Int, Int>> = null;
+	var anchorMap:Null<Map<Int, Int>> = null;
 	var intAt = 0;
 	var floatAt = 0;
 	var stringAt = 0;
@@ -3159,11 +3170,26 @@ private class HlSectionReads {
 	public static function withRoomOf(last:Null<HlSectionReads>):HlSectionReads {
 		var made = new HlSectionReads();
 		if (last != null) {
-			made.ints.reserve(last.ints.length);
-			made.floats.reserve(last.floats.length);
-			made.strings.reserve(last.strings.length);
-			made.types.reserve(last.types.length);
-			made.objects.reserve(last.objects.length);
+			if (last.ints.length > 0) {
+				made.ints = [];
+				made.ints.reserve(last.ints.length);
+			}
+			if (last.floats.length > 0) {
+				made.floats = [];
+				made.floats.reserve(last.floats.length);
+			}
+			if (last.strings.length > 0) {
+				made.strings = [];
+				made.strings.reserve(last.strings.length);
+			}
+			if (last.types.length > 0) {
+				made.types = [];
+				made.types.reserve(last.types.length);
+			}
+			if (last.objects.length > 0) {
+				made.objects = [];
+				made.objects.reserve(last.objects.length);
+			}
 		}
 		return made;
 	}
@@ -3177,6 +3203,10 @@ private class HlSectionReads {
 		digest = d;
 		digestOnly = false;
 		same = true;
+		if (d == null) {
+			labelMap = null;
+			anchorMap = null;
+		}
 	}
 
 	/** Feeds `d` directly without recording into arrays or allocating local type tables (`isChecking() == true`). */
@@ -3216,6 +3246,8 @@ private class HlSectionReads {
 			return;
 		}
 		if (!checking) {
+			if (ints == EMPTY_INTS)
+				ints = [];
 			ints.push(value);
 			if (d != null)
 				d.int(value);
@@ -3235,6 +3267,8 @@ private class HlSectionReads {
 			return;
 		}
 		if (!checking) {
+			if (floats == EMPTY_FLOATS)
+				floats = [];
 			floats.push(value);
 			if (d != null)
 				digestFloat(value, d);
@@ -3264,6 +3298,8 @@ private class HlSectionReads {
 			return;
 		}
 		if (!checking) {
+			if (strings == EMPTY_STRINGS)
+				strings = [];
 			strings.push(value);
 			if (d != null)
 				d.string(value);
@@ -3282,6 +3318,8 @@ private class HlSectionReads {
 			return;
 		}
 		if (!checking) {
+			if (types == EMPTY_TYPES)
+				types = [];
 			types.push(value);
 			if (d != null)
 				digestType(value, d);
@@ -3616,6 +3654,8 @@ private class HlSectionReads {
 			return;
 		}
 		if (!checking) {
+			if (objects == EMPTY_OBJECTS)
+				objects = [];
 			objects.push(value);
 			if (d != null)
 				digestObject(value, spans, d);
@@ -3640,12 +3680,17 @@ private class HlSectionReads {
 		var body = fn.body;
 		d.int(body.length);
 		var nextLabel = 0;
+		var labels = labelMap;
+		if (labels == null) {
+			labels = [];
+			labelMap = labels;
+		}
 		inline function canonicalLabel(label:Int):Int {
-			var mapped = labelMap.get(label);
+			var mapped = labels.get(label);
 			var result:Int;
 			if (mapped == null) {
 				result = nextLabel++;
-				labelMap.set(label, result);
+				labels.set(label, result);
 			} else {
 				result = mapped;
 			}
@@ -3713,8 +3758,13 @@ private class HlSectionReads {
 			}
 		}
 		if (nextLabel > 0)
-			labelMap.clear();
-		fn.digestDebugLocations(d, anchorMap, spans);
+			labels.clear();
+		var anchors = anchorMap;
+		if (anchors == null) {
+			anchors = [];
+			anchorMap = anchors;
+		}
+		fn.digestDebugLocations(d, anchors, spans);
 		var assignments = fn.debugAssignments;
 		d.int(assignments.length);
 		for (assignment in assignments) {

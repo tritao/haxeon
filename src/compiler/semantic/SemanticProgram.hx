@@ -72,6 +72,9 @@ class SemanticProgram {
 	 */
 	public var staticExtensions:StaticExtensionTable = StaticExtensionTable.empty();
 
+	/** Per-file in-scope unit-bearing `abstract(Float)` types (`UnitScopeTable`). */
+	public var unitScopes:UnitScopeTable = UnitScopeTable.empty();
+
 	/**
 	 * The canonical class each of `program.classes` was last refreshed from by `replaceBodies`, by position; null for one it has
 	 * not refreshed (and past its end). A class whose canonical form has the same parts has nothing to refresh.
@@ -197,6 +200,7 @@ class SemanticProgram {
 			aliases: program.aliases.copy(),
 			enums: program.enums.copy(),
 			abstracts: program.abstracts.copy(),
+			dimensions: program.dimensions == null ? null : program.dimensions.copy(),
 			interfaces: program.interfaces.copy(),
 			classes: program.classes.copy(),
 			functions: program.functions.copy()
@@ -214,6 +218,10 @@ class SemanticProgram {
 			program.functions.push(fn);
 		for (abs in inferred.abstracts)
 			program.abstracts.push(abs);
+		var inferredDims = inferred.dimensions, targetDims = program.dimensions;
+		if (inferredDims != null && targetDims != null)
+			for (dim in inferredDims)
+				targetDims.push(dim);
 		fillSignatures(inferred.interfaces, inferred.classes, inferred.abstracts, inferred.functions, signatures,
 			methodInfo, signaturesByOwner, signaturesByOwnerId, methodsByOwner, methodsByOwnerId);
 		for (name => group in LifetimeGroups.of(inferred))
@@ -332,6 +340,7 @@ class SemanticProgram {
 			aliases: program.aliases,
 			enums: current.enums,
 			abstracts: abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: classes,
 			functions: functions

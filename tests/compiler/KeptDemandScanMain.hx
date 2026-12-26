@@ -144,6 +144,43 @@ class KeptDemandScanMain {
 		step(compiler, files, check, "a class with its base's constructor moves a line", 1, 0);
 	}
 
+	/**
+	 * Built-in compiler metadata on a dependency field (such as `@:allow(UnusedFriend)`) names access-control targets rather
+	 * than value expressions, so the demand walk must not pull `UnusedFriend` into the program. User-defined `@:annotation`
+	 * metadata on a struct field (such as `@:Bounds(nominal: 10mm)`) still demands any unit abstract its arguments name.
+	 */
+	static function fieldMetadataDemand():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.options = new CompileOptions({inlining: false});
+		compiler.addSourceRoot("stdlib");
+		compiler.update("UnusedFriend.hx",
+			"class UnusedFriend { public function new() {} public function paint():Int return 99; }", null, null, true);
+		compiler.update("Holder.hx",
+			"class Holder { @:allow(UnusedFriend) var secret:Int = 1; public function new() {} public function paint():Int return secret; }",
+			null, null, true);
+		compiler.update("Bounds.hx",
+			"import std.units.Length;\n@:annotation struct Bounds { public final nominal:Length; }", null, null, true);
+		compiler.update("Spec.hx",
+			"import Bounds;\nimport std.units.Length;\nstruct Spec { @:Bounds(nominal: 10mm) public final count:Int = 1; }",
+			null, null, true);
+		compiler.update("Main.hx",
+			"import Holder;\nimport Spec;\n"
+			+ "class Main { static function main():Int {\n"
+			+ "\tfinal h = new Holder();\n"
+			+ "\tfinal info = typeInfo<Spec>();\n"
+			+ "\tfinal arg = info.fields[0].annotationValues[0].arguments[0];\n"
+			+ "\treturn h.paint() + (Math.abs((cast arg.value:Float) - 0.01) < 1e-9 ? 1 : 0);\n"
+			+ "} }");
+		var compiled = compiler.compile("Main");
+		var names = [for (fn in compiled.ir.functions) fn.name => true];
+		if (names.exists("UnusedFriend.paint") || names.exists("UnusedFriend.new"))
+			throw "field @:allow(UnusedFriend) falsely demanded UnusedFriend into the program";
+		var exitCode = GeneratedProgramRunner.exitCode(compiled);
+		if (exitCode != 2)
+			throw 'fieldMetadataDemand expected exit code 2, got $exitCode';
+	}
+
 	static function main():Void {
 		run(false);
 		run(true);
@@ -152,6 +189,7 @@ class KeptDemandScanMain {
 		inheritedConstructor();
 		inheritedConstructorMoves(false);
 		inheritedConstructorMoves(true);
+		fieldMetadataDemand();
 		Sys.println("PASS: the demand walk reads a body it typed again only when the body changed, from the packed body the session holds");
 	}
 }

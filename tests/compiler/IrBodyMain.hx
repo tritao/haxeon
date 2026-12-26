@@ -807,10 +807,45 @@ class IrBodyMain {
 		}
 	}
 
+	/** Boxing an Int, Int64, or Float for `__std_string` lowers directly to its unboxed native formatter when enabled. */
+	static function numericTextLowering():Void {
+		for (profile in [compiler.ir.pipeline.TargetProfile.hashLink, compiler.ir.pipeline.TargetProfile.portable]) {
+			for (spec in [
+				{type: I32, expected: "__string_from_int"},
+				{type: I64, expected: "__int64_to_string"},
+				{type: F64, expected: "__string_from_f64"}
+			]) {
+				nextId = 0;
+				var input = value("input", spec.type), boxed = value("boxed", Dyn), out = value("out", Bytes);
+				var box:RowWriter = (rows, at) -> rows.unary(IrOpcode.ToDyn, boxed, input, at);
+				var fn = built("main", [input], Bytes, [
+					{id: 0, rows: [box, call(out, "__std_string", [boxed]), returns(out)]}
+				]);
+				var original = fn.freezeBody(), program = new IrProgram("main");
+				program.functions = [fn];
+				var pass = new compiler.ir.passes.IrTargetLowering(profile, compiler.ir.IrProgramIndex.of(program),
+					false);
+				var lowered = pass.transform(fn, 0, new compiler.ir.reuse.IrFactReader(pass, null, null)).body;
+				var row = lowered.definingRow(IrValueId.of(out.id));
+				if (profile.nativeStringFastPaths) {
+					expect(lowered.symbol(row).name == spec.expected
+						&& lowered.operand(row, 0) == IrValueId.of(input.id)
+						&& lowered.layoutDifference() == null, 'direct ${spec.expected} lowering');
+				} else {
+					expect(lowered.symbol(row).name == "__std_string"
+						&& lowered.operand(row, 0) == IrValueId.of(boxed.id), "preserve boxed __std_string");
+				}
+				expect(original.symbol(original.definingRow(IrValueId.of(out.id))).name == "__std_string",
+					"preserve frozen __std_string");
+			}
+		}
+	}
+
 	static function bodyPasses():Void {
 		sharedConstantFolding();
 		concatLowering();
 		literalLowering();
+		numericTextLowering();
 		nextId = 0;
 		var condition = value("condition", Bool),
 			x = value("x", I32),

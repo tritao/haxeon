@@ -709,6 +709,11 @@ class TypeRelations {
 							&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
 				}
+			case TQuantity(dims):
+				switch right {
+					case TQuantity(other): DimensionAlgebra.equals(dims, other);
+					default: false;
+				}
 			case TTypeParameter(owner, name):
 				switch right {
 					case TTypeParameter(otherOwner, otherName): owner == otherOwner && name == otherName;
@@ -1043,7 +1048,30 @@ class TypeRelations {
 		return declarations.inheritance.reaches(actual, expected);
 	}
 
+	/**
+	 * Whether `actual` and `expected` are an anonymous dimensional `TQuantity(dims)` and a parameterless
+	 * dimensional `abstract(Float)` with the exact same canonical dimension vector (in either direction).
+	 */
+	public function isQuantityAbstractConversion(actual:CompilerType, expected:CompilerType):Bool {
+		return switch [Monomorphs.follow(actual), Monomorphs.follow(expected)] {
+			case [TQuantity(dims), TAbstract(id, args, TFloat)] if (args.length == 0):
+				var targetDims = declarations.dimensionOfAbstract(id.name);
+				targetDims != null && DimensionAlgebra.equals(dims, targetDims);
+			case [TAbstract(id, args, TFloat), TQuantity(dims)] if (args.length == 0):
+				var sourceDims = declarations.dimensionOfAbstract(id.name);
+				sourceDims != null && DimensionAlgebra.equals(sourceDims, dims);
+			default: false;
+		};
+	}
+
 	function abstractConversion(actual:CompilerType, expected:CompilerType):Bool {
+		switch [actual, expected] {
+			case [TQuantity(_), TAbstract(_, args, TFloat)] if (args.length == 0):
+				return isQuantityAbstractConversion(actual, expected);
+			case [TAbstract(_, args, TFloat), TQuantity(_)] if (args.length == 0):
+				return isQuantityAbstractConversion(actual, expected);
+			default:
+		}
 		return declarations.conversions.allows(actual, expected);
 	}
 }

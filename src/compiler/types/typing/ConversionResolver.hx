@@ -795,8 +795,10 @@ class ConversionResolver {
 	function abstractCastId(b:TypedBodyBuilder, valueId:TypedExprId, expected:CompilerType, context:String,
 			position:Int, code:DiagnosticCode):TypedExprId {
 		var actual = b.exprTypeAt(valueId),
-			span = b.exprSpanAt(valueId),
-			route = session.declarations.conversions.route(actual, expected);
+			span = b.exprSpanAt(valueId);
+		if (session.relations.isQuantityAbstractConversion(actual, expected))
+			return session.representation.boundaryCastId(b, valueId, expected);
+		var route = session.declarations.conversions.route(actual, expected);
 		return switch route {
 			case FromFunction(name, argument):
 				var argId = convertId(b, valueId, argument, context, position, code);

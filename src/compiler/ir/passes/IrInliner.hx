@@ -835,6 +835,8 @@ private class IrInlineBudget {
 	var instructions:Int;
 	var growth = 0;
 	var inlines = 0;
+	var lastKind = 0;
+	var lastSize = 0;
 
 	public function new(caller:IrBody) {
 		instructions = caller.instructionCount();
@@ -848,24 +850,63 @@ private class IrInlineBudget {
 
 	/**
 	 * Whether the call at `row` of `body` may take `callee`, a form that may be spliced there. `closure`: the call was one of a
-	 * closure made in this body. Inlining it, a callee declared `inline`, or one given a fresh object that stays local
-	 * removes more than a call (an allocation, which scalar replacement then takes apart), so only the absolute limits hold for it.
+	 * closure made in this body. Inlining it, a callee declared `inline`, or one given a fresh local object or closure removes
+	 * more than a call (an allocation or indirect closure call that scalar replacement or devirtualization then takes apart),
+	 * so only the absolute limits hold for it and it does not burn the ordinary caller-growth room.
 	 */
 	public function admits(body:IrBody, row:Int, callee:IrBody, closure:Bool):Bool {
 		var size = callee.instructionCount();
-		if (replacesCall(body, row, callee, size))
+		if (replacesCall(body, row, callee, size)) {
+			lastKind = 0;
+			lastSize = size;
 			return true;
+		}
 		if (spent())
 			return false;
-		if (growth + size <= room || closure || callee.inlineHint)
+		if (closure || callee.inlineHint || hasFreshLocalArgument(body, row)) {
+			lastKind = 1;
+			lastSize = size;
 			return true;
-		for (index in 0...body.operandCount(row))
-			{
-			var fresh = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index), IrEscapeSroa.MAX_ARRAY_LEN);
+		}
+		if (growth + size <= room) {
+			lastKind = 2;
+			lastSize = size;
+			return true;
+		}
+		return false;
+	}
+
+	static function hasFreshLocalArgument(body:IrBody, row:Int):Bool {
+		for (index in 0...body.operandCount(row)) {
+			var operand = body.operand(row, index);
+			var fresh = IrArgEscapeSummary.freshAllocation(body, operand, IrEscapeSroa.MAX_ARRAY_LEN);
 			if (fresh.exists() && IrArgEscapeSummary.staysLocalBut(body, fresh, row))
+				return true;
+			if (isFreshLocalClosure(body, operand, row))
 				return true;
 		}
 		return false;
+	}
+
+	/**
+	 * Whether `value` is a closure created in `body` (seen through transparent casts) that stays local to `row`, so inlining
+	 * `row` lets the inliner devirtualize its call and drop the closure allocation and any adapter.
+	 */
+	static function isFreshLocalClosure(body:IrBody, value:IrValueId, row:Int):Bool {
+		var current = body.resolve(value);
+		while (true) {
+			var def = (current:Int) < body.valueLimit() ? body.definingRow(current) : -1;
+			if (def < 0)
+				return false;
+			switch body.opcode(def) {
+				case IrOpcode.Upcast, IrOpcode.ExactCast if (body.operandCount(def) == 1):
+					current = body.resolve(body.operand(def, 0));
+				case IrOpcode.StaticClosure, IrOpcode.InstanceClosure:
+					return IrArgEscapeSummary.staysLocalBut(body, current, row);
+				default:
+					return false;
+			}
+		}
 	}
 
 	/**
@@ -893,14 +934,14 @@ private class IrInlineBudget {
 		return true;
 	}
 
-	/** Counts `callee` as inlined, before its rows are the caller's. */
-	public function take(body:IrBody, row:Int, callee:IrBody):Void {
-		var size = callee.instructionCount();
-		if (replacesCall(body, row, callee, size))
+	/** Counts the last admitted callee as inlined, before its rows are the caller's. */
+	public function take():Void {
+		if (lastKind == 0)
 			return;
 		inlines++;
-		instructions += size;
-		growth += size;
+		instructions += lastSize;
+		if (lastKind == 2)
+			growth += lastSize;
 	}
 }
 
@@ -2454,6 +2495,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (index in 0...(count < IrArgEscapeSummary.MAX_ARGUMENTS ? count : IrArgEscapeSummary.MAX_ARGUMENTS)) {
 			if (mask & (1 << index) == 0)
 				continue;
+			if (form.valueType(form.argument(index)).match(Function(_, _))) {
+				if (closureDefinition(body, body.operand(row, index)) >= 0)
+					return true;
+				continue;
+			}
 			var allocation = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index),
 				IrEscapeSroa.MAX_ARRAY_LEN);
 			if (allocation.exists() && passesOnlyFor(body, row, allocation, mask)
@@ -2481,13 +2527,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return rule == 1 || rule < 0;
 
 	/**
-	 * Within the allocation budget, record which arguments stay local and whether the only escape of a fresh
-	 * object is its return. A form declared `inline` already has its own larger budget.
+	 * Within the allocation budget, record which arguments stay local (fresh allocations or non-escaping
+	 * invoked closure parameters) and whether the only escape of a fresh object is its return. A form declared
+	 * `inline` already has its own larger budget.
 	 */
 	public static function allocationMaskOf(form:IrBody):Int {
 		if (form.inlineHint || !fitsWithin(form, MaxBlocks, AllocationBudget))
 			return 0;
-		var mask = IrArgEscapeSummary.noEscapeArgMask(form);
+		var mask = IrArgEscapeSummary.noEscapeArgMask(form) | IrArgEscapeSummary.invokedClosureArgMask(form);
 		return IrArgEscapeSummary.returnsFreshObject(form) ? mask | FreshResult : mask;
 	}
 
@@ -2996,7 +3043,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				index++;
 				continue;
 			}
-			budget.take(body, call, callee);
+			budget.take();
 			if (isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				// Splice into the calling block: no new block, no phi. Rescan the block for the caller's own calls after it.
@@ -3028,8 +3075,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * The defining `StaticClosure` or `InstanceClosure` row of `CallClosure` at `row` when its callable operand resolves to one
 	 * (directly or through a single-write field of a fresh closure/adapter environment), else -1.
 	 */
-	static function closureTarget(body:IrBody, row:Int):Int {
-		var closure = body.resolve(body.operand(row, 0));
+	static inline function closureTarget(body:IrBody, row:Int):Int
+		return closureDefinition(body, body.operand(row, 0));
+
+	/**
+	 * The defining `StaticClosure` or `InstanceClosure` row of `operand` when it resolves to one (directly or through
+	 * a single-write field of a fresh closure/adapter environment), else -1.
+	 */
+	static function closureDefinition(body:IrBody, operand:IrValueId):Int {
+		var closure = body.resolve(operand);
 		switch body.valueType(closure) {
 			case Function(_, _):
 			default:
@@ -3495,7 +3549,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				index++;
 				continue;
 			}
-			budget.take(body, call, callee);
+			budget.take();
 			if (isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				scratch.callExpansion.splice(body, index, call, callee, needsReceiverCheck(body, call));
@@ -3832,7 +3886,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				index++;
 				continue;
 			}
-			budget.take(body, call, callee);
+			budget.take();
 			if (isStraightLine(callee)) {
 				var before = body.previousRow(call);
 				scratch.callExpansion.splice(body, index, call, callee,

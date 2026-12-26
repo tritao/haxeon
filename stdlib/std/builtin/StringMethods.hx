@@ -101,6 +101,14 @@ class StringMethods {
 	public static function removePrefix(text:String, prefix:String):String
 		return startsWith(text, prefix) ? Storage.slice(text, Storage.end(prefix), Storage.end(text)) : text;
 
+	/** `text.removeSuffix(suffix)`: `text` without `suffix` when it ends with it, else `text` as it is. */
+	public static function removeSuffix(text:String, suffix:String):String {
+		var textEnd = Storage.end(text), suffixEnd = Storage.end(suffix);
+		return suffixEnd > 0 && suffixEnd <= textEnd && Storage.matchesAt(text, suffix, textEnd - suffixEnd, suffixEnd)
+			? Storage.slice(text, 0, textEnd - suffixEnd)
+			: text;
+	}
+
 	/** `text.isEmpty()`: whether `text` has no code units. */
 	public static inline function isEmpty(text:String):Bool
 		return text.length == 0;
@@ -249,6 +257,36 @@ class StringMethods {
 		var found = Storage.findLast(text, needle,
 			before == null ? Storage.end(text) : boundary(text, before, "findLast"));
 		return found < 0 ? null : TextIndex(found);
+	}
+
+	/**
+		`text.splitOnce(delimiter)`: `{before, after}` around the first occurrence of `delimiter` in `text`, or null when
+		there is none. An empty `delimiter` splits at the start (`before` is `""`, `after` is `text`).
+	**/
+	public static function splitOnce(text:String, delimiter:String):Null<{before:String, after:String}> {
+		var found = Storage.find(text, delimiter, 0);
+		if (found < 0)
+			return null;
+		var end = Storage.end(text), after = found + Storage.end(delimiter);
+		return {
+			before: found == 0 ? "" : Storage.slice(text, 0, found),
+			after: after == end ? "" : (after == 0 ? text : Storage.slice(text, after, end))
+		};
+	}
+
+	/**
+		`text.splitOnceLast(delimiter)`: `{before, after}` around the last occurrence of `delimiter` in `text`, or null
+		when there is none. An empty `delimiter` splits at the end (`before` is `text`, `after` is `""`).
+	**/
+	public static function splitOnceLast(text:String, delimiter:String):Null<{before:String, after:String}> {
+		var end = Storage.end(text), found = Storage.findLast(text, delimiter, end);
+		if (found < 0)
+			return null;
+		var after = found + Storage.end(delimiter);
+		return {
+			before: found == 0 ? "" : (found == end ? text : Storage.slice(text, 0, found)),
+			after: after == end ? "" : Storage.slice(text, after, end)
+		};
 	}
 
 	/** `text.slice(from, to)`: the text between the indices `from` and `to` (the end by default); `to` before `from` throws. */

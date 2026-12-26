@@ -70,32 +70,50 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
 
 ### Architecture & reachability
 
-- **Reachability: remaining liveness-flip cases.** Per-function liveness
-  (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`), `IrVerifyFunctions`,
-  presence-tracked walks, key-indexed incremental `inliner-components` (inert
-  leaf flips + singleton-preserving caller edge flips), and inert dead-to-live
-  method flips in `inline-enum-eligibility` are landed
+- **Reachability: remaining liveness-flip & pruning follow-ups.** ADR 0003 §13
+  steps 4 (single-pass frontend via `seedRuntimeModules`,
+  [docs/design/FRONTEND_RESTART.md](docs/design/FRONTEND_RESTART.md)) and 5
+  (live-build pruning with declared host roots,
+  [docs/design/LIVE_PRUNING.md](docs/design/LIVE_PRUNING.md) slices 1/3/4, and
+  per-method pruning `keepCreatedClassMethods = false`) are landed, along with
+  per-function liveness (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`),
+  `IrVerifyFunctions`, presence-tracked walks, key-indexed incremental
+  `inliner-components` (inert leaf flips + singleton-preserving caller edge
+  flips), and inert dead-to-live method flips in `inline-enum-eligibility`
   ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)).
   Left: method-removal liveness flips for passes whose tables still depend on
-  class method lists.
-- **Architecture plan §13 steps 4 & 5.** Held on typer drain order (step 4) and
-  live pruning (step 5); see
-  [docs/reports/2026-11-architecture-review.md](docs/reports/2026-11-architecture-review.md).
-- **Decompose remaining large compiler files.** Main candidates:
+  class method lists; retiring the plain backend's second prune
+  (`HlPlainBuild.reachable`, `LIVE_PRUNING.md` slice 2); and demand-driven
+  IR/reflection helper generation (`REACHABILITY_WALK.md` 3b / `LIVE_PRUNING.md`
+  slice 5).
+- **Decompose remaining large compiler files.** *Done:*
   [src/compiler/ir/gen/IrGenerator.hx](src/compiler/ir/gen/IrGenerator.hx)
-  (~1,325 lines) and
+  (1,370 → 661 lines, extracted `IrTypeLowering.hx` and removed forwarding
+  boilerplate) and
   [src/compiler/types/typing/BodyTyper.hx](src/compiler/types/typing/BodyTyper.hx)
-  (~5,778 lines).
+  (5,777 → 2,745 lines, extracted `BodySwitchPatterns.hx`, `BodyMemberTyper.hx`,
+  `BodyCallTyper.hx`). *Remaining large candidates:*
+  [src/compiler/types/typing/ProgramTyper.hx](src/compiler/types/typing/ProgramTyper.hx)
+  (~4,681 lines),
+  [src/compiler/types/typing/ExpressionTyper.hx](src/compiler/types/typing/ExpressionTyper.hx)
+  (~4,680 lines), and
+  [src/compiler/ir/gen/IrBodyLowering.hx](src/compiler/ir/gen/IrBodyLowering.hx)
+  (~4,380 lines).
 - **Retire remaining `nullSafety` manifest toggle (post-ADR 0006).** Strict
   null safety, sound non-null IR Stages 2–3
   ([docs/adr/0041-sound-non-null-ir.md](docs/adr/0041-sound-non-null-ir.md)),
   and retirement of `Loose` and `warn` (`W1003`) modes are landed; manifests
-  currently accept only `"strict"` (default), `"strict-threaded"`, and legacy
-  `"off"` (with boundary null checks). Once stock-Haxe Stage 1 bootstrap is
-  dropped ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md)),
-  decide whether to also drop the `"nullSafety"` manifest key once existing
-  workspace defaults stop naming `"strict"` (keeping legacy-compat `off` for
-  Haxelib packages and `IrNonNullFacts` for `Null<T>` flow narrowing).
+  currently accept `"strict"` (default), `"strict-threaded"`, and legacy
+  `"off"` (with boundary null checks). Audited: existing workspaces (including
+  Materia's `materia.workspace.toml`) still declare `nullSafety = "strict"` and
+  `null-safety-downgrade = true`, `test-null-safety-setting.hx` and
+  `NullSafetySettingMain` cover all three modes, and remaining `@:nullSafety(Off)`
+  annotations are down to 5 in `src/`, 4 in `stdlib/compat/`, and 17 in
+  `packages/ui/`. Full manifest-key retirement remains gated on dropping
+  stock-Haxe Stage 1 bootstrap
+  ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md))
+  and workspace cleanup (keeping legacy-compat `off` for Haxelib packages and
+  `IrNonNullFacts` for `Null<T>` flow narrowing).
 
 ### Incremental compiler
 
@@ -106,49 +124,60 @@ steps, in order:
 - [ ] **List what a member edit makes again, and why (gap 2).**
 - [ ] **Pass the change through the pipeline (gap 1).** *Partial:* `IrStageChanges`
   now flows continuously from `IrPipeline.assembly` through `IrPipeline.target`
-  with zero stages losing changes on body edits (compared `513,419 -> 237,746`
-  `-53.7%`, copied `442,915 -> 134,116` `-69.7%`), line edits (compared
+  with zero stages losing changes and zero whole-program stages left in
+  `WHOLE_IN_A_BODY_EDIT` on body edits (compared `513,419 -> 237,746 -> 9,488`
+  `-98.2%`, copied `442,915 -> 134,116 -> 2,078` `-99.5%`, first warm body edit
+  compared `396,572 -> 168,314`, signature edit compared `897,424 -> 683,805`
+  and copied `241,120 -> 109,082` `-54.8%`), line edits (compared
   `404,889 -> 164,746`, copied `405,323 -> 96,524` `-76.2%`), and call edits
   (compared `589,002 -> 216,516`, copied `496,199 -> 96,524` `-80.5%`, alloc
-  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`
-  and cache-hit passes, `SKIPPED <-> active` fast-path slot transitions with
-  sweep-safe live holding, SCC-preserving call edits in `IrInliner.runFast`, and
-  `IrStageRun` tracking in `post-inline-prune`, `runtime-surface`,
-  `closed-enum-tag-abi`, `inline-enum-payloads`, and `value-constructor-joins`
-  (`nullable-scalar-flow` left `WHOLE_IN_A_BODY_EDIT`). *Remaining:* grow
+  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`,
+  `finishReadsOnly()` (`enum-tag-lowering`, `enum-dynamic-dispatch`),
+  `array-factory`, `fresh-argument-clones`, and cache-hit passes, `IrStageRun`
+  change-scoped collection in `IrContributionSummary.collect` (`array types`,
+  `typed dispatch requests`, `enum specializations`, `interface call requests`)
+  and `IrWalkMemo.settle` (`dispatch-walk`, `entry-prune-walk`),
+  `SKIPPED <-> active` fast-path slot transitions with sweep-safe live holding,
+  SCC-preserving call edits in `IrInliner.runFast`, and `IrStageRun` tracking in
+  `post-inline-prune`, `runtime-surface`, `closed-enum-tag-abi`,
+  `inline-enum-payloads`, and `value-constructor-joins`. *Remaining:* grow
   `ProgramChange` out of `IrStageChanges` so the front end states it and the
   backend consumes it directly, then add the two-size test.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
-- [ ] **Memory by kind (gap 3).** *Partial:* Heap census found 50,578 unpacked
-  `IrBody`s (121.16 MB) in the plain server and 28.88 MB `IrBody` + 15.10 MB
-  `IntColumnStorage` + 7.16 MB unpacked `HlFunction` in the live UI server.
-  Input IR (`startBuild`), shared-stage IR (`ir-derived`/`ir-added`/`ir-settled`),
-  `IrInlinedForm.known`, live `HlFunction` bodies, and RLE `HlFunction.debugLocations`
-  are now packed between builds (with `UnitIrFacts.keepingLatest()` fixing
-  body-edit sweep eviction of all 27k `UnitIrFacts`). Plain server live memory
-  dropped `1,250.0 MB -> 1,213.3 MB` (`-36.7 MB`; `late_server_live_bytes`
-  `1,255.0 MB -> 1,218.0 MB`, `-3.1%`; `IrBody` `121.16 MB -> < 1 MB`); live UI
-  server live memory dropped `346.97 MB -> 327.47 MB` (`-19.5 MB / -5.54%`, peak
-  RSS `902 MB -> 667 MB`, `IrBody` `28.88 MB -> < 1 MB`, `IntColumnStorage`
-  `15.10 MB -> 3.83 MB`). *Remaining:* explain the remaining UI memory above
-  299 MB (dominated by `HashMap` tables, `AstBody`, `DeclarationFacts`,
-  `IrPackedBody`), declare per-kind memory classes with server reporting by kind,
-  and share publications as differences.
+- [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
+  IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
+  `1,250.0 -> 1,215.2 MiB`, live UI `346.97 -> 328.10 MB / 312.9 MiB`, `IrBody`
+  `121.16 MB -> < 1 MB`). Phase 2 added native zigzag byte-plane LZ4 packing
+  (`__store_transpose4` / `__store_lz4_decompress_transpose4` /
+  `__store_transpose8` / `__store_lz4_decompress_transpose8`) for `IrPackedBody`,
+  `AstBody` slabs + shared `AstSpanSlab` spans, and `HlFunction` bodies, lazy
+  scratch maps / shared empty arrays in `HlSectionReads`, and clearing
+  `CompilerServer.afterReply` before `request-done`. Plain server live memory
+  dropped `1,274.2 MB -> 1,185.3 MB` (`1,215.2 -> 1,130.4 MiB`, `-88.9 MB`;
+  `late_server_live_bytes` `1,278.6 -> 1,190.2 MB`, `-9.69%` vs baseline, peak
+  RSS `1,558 -> 1,458 MB`); live UI server live memory dropped
+  `328.10 MB -> 312.69 MB` (`312.9 -> 298.2 MiB`, `-15.41 MB`, `-9.80%` vs
+  baseline, peak RSS `886 -> 633 MB`, `IrPackedBody` `46.97 -> 37.31 MB`,
+  `HlFunction` `11.68 -> 9.66 MB`, `AstBody` `12.24 -> 9.59 MB` + `1.51 MB`
+  `AstSpanSlab`, `HashMap<Int,Int>` `4.55 -> 4.16 MB`). *Remaining:* declare
+  per-kind memory classes with server reporting by kind, shrink remaining
+  `IrPackedBody` string pools (`valueNames`/`bindingIdentities`) and `HashMap` /
+  `DeclarationFacts` tables, and share publications as differences.
 - [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
   name them exceptions.
 
 Known costs and leftovers:
 
-- **Body edit:** remaining non-borrowed output copies (`copyFrom` cut 70–80% by
-  borrowing `finishAppends()` and cache-hit baselines); typing (~19M insns) and
-  semantic assembly (~15M insns) at 1,200 units; the first warm build after a
-  cold one compares the full outputs of stages that created entries, and rebuilds
-  the read filters of `DeclarationFacts` once.
-- **Signature edit:** mostly per changed function; load/store forwarding's field
-  dataflow is the inliner's largest part. *(Done: finding callers of moved slots
-  in live mode now reads cached `HlFunction.referencedSlots()` instead of scanning
-  lowered bytecode in `HlModuleAssembler.referencesAny`, cutting live UI
-  signature-edit `incremental-backend` from 18 ms to 14 ms.)*
+- **Body edit:** typing (~19M insns) and semantic assembly (~15M insns) at 1,200
+  units; settled body-edit IR copies are down to 2,078 (`-99.5%`, only value-array
+  sub-parts); the first warm build after a cold one compares the full outputs of
+  stages that created entries, and rebuilds the read filters of `DeclarationFacts`
+  once.
+- **Signature edit:** mostly per changed function. *(Done: live moved-slot caller
+  scans read cached `HlFunction.referencedSlots()`, cutting live UI
+  `incremental-backend` from 18 ms to 14 ms; `IrLoadStoreForwarding.incomingFields`
+  now uses a sparse `BodyFieldStates` active-key set and an RPO dirty-block
+  worklist, cutting AOT signature-edit wall from `2.86 s -> 2.69 s`.)*
 - **Live server:** `IrStageEntry.output`, `InlineMemo` and copied publication tables
   hold functions of earlier builds. If publications are shared, share whole ones,
   with no cost per lookup.
@@ -172,8 +201,18 @@ Known costs and leftovers:
   enforced in `.github/workflows/compiler-guards.yml` via `--machine-independent`
   (gating bytecode bytes, opcodes, registers, Wasm-GC bytes/locals, dynamic/boxing
   and closure opcode counts, and exact runtime allocations while tracking local
-  runtimes). *Remaining:* run `IrOpportunityCensus` over large real programs
-  (compiler, UI apps) to rank candidate IR passes by measured impact.
+  runtimes). Direct `Int64` stringification (`__int64_to_string` in
+  `IrTargetLowering`), known-closure parameter splicing in `IrInliner` (with
+  closure devirtualization and capture scalar replacement), exact `I32` identity
+  simplifications in `IrStrengthReduction`, `ConstInt` operand unification in
+  `IrGvn`, and release HL copy-coalescing / dead-load & self-move cleanup /
+  boolean-branch fusion (`HlRegisterAllocation`, `HlLower`) cut total codegen
+  HL bytes `74,812 -> 56,943` (`-23.9%`), HL opcodes `5,765 -> 4,075`
+  (`-29.3%`), `hl_dyn_box_ops` `56 -> 23` (`-58.9%`), `closures` `hl_closure_ops`
+  `13 -> 7` (`-46.2%`), `closures` allocations `6,412 -> 3,612` (`-43.7%`), and
+  `closures` Wasm-GC bytes `7,637 -> 7,065` (`-7.5%`). *Remaining:* run
+  `IrOpportunityCensus` over large real programs (compiler, UI apps) to rank
+  further candidate IR passes by measured impact.
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /

@@ -1,13 +1,24 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A linear stiffness (spring rate) stored in canonical SI newtons per metre (`N/m`). Zero-overhead `abstract(Float)`
  * with no implicit `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and
  * `Portable`.
  */
-abstract Stiffness(Float) {
+abstract Stiffness(Float) dimension Mass * Time^-2 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "stiffness";
+
+	/** Canonical SI newton per metre (`1 N/m`). */
+	unit N_m = 1.0;
+
+	/** Newton per millimetre (`1e3 N/m`). */
+	unit N_mm = 1e3;
+
+	/** Kilonewton per metre (`1e3 N/m`). */
+	unit kN_m = 1e3;
 
 	inline function new(newtonsPerMetre:Float)
 		this = newtonsPerMetre;
@@ -75,68 +86,4 @@ abstract Stiffness(Float) {
 	/** Format in canonical SI newtons per metre. */
 	public function toString():String
 		return '${this}N/m';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Stiffness, b:Stiffness):Stiffness
-		return new Stiffness(a.toNPerM() + b.toNPerM());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Stiffness, b:Stiffness):Stiffness
-		return new Stiffness(a.toNPerM() - b.toNPerM());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Stiffness):Stiffness
-		return new Stiffness(-a.toNPerM());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Stiffness, factor:Float):Stiffness
-		return new Stiffness(a.toNPerM() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Stiffness):Stiffness
-		return new Stiffness(factor * a.toNPerM());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Stiffness, factor:Int):Stiffness
-		return new Stiffness(a.toNPerM() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Stiffness):Stiffness
-		return new Stiffness(factor * a.toNPerM());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Stiffness, divisor:Float):Stiffness
-		return new Stiffness(a.toNPerM() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Stiffness, divisor:Int):Stiffness
-		return new Stiffness(a.toNPerM() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Stiffness, b:Stiffness):Float
-		return a.toNPerM() / b.toNPerM();
-
-	/** Compute `Force` via `A * B` (`force`). */
-	@:op(A * B) @:pure public static inline function force(stiffness:Stiffness, deflection:Length):Force
-		return Force.n(stiffness.toNPerM() * deflection.toM());
-
-	/** Compute `Force` via `A * B` (`forceLeft`). */
-	@:op(A * B) @:pure public static inline function forceLeft(deflection:Length, stiffness:Stiffness):Force
-		return Force.n(deflection.toM() * stiffness.toNPerM());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Stiffness, b:Stiffness):Bool
-		return a.toNPerM() < b.toNPerM();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Stiffness, b:Stiffness):Bool
-		return a.toNPerM() <= b.toNPerM();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Stiffness, b:Stiffness):Bool
-		return a.toNPerM() > b.toNPerM();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Stiffness, b:Stiffness):Bool
-		return a.toNPerM() >= b.toNPerM();
 }

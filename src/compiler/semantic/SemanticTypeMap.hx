@@ -123,6 +123,11 @@ class SemanticTypeMap<V> {
 					case TAbstract(b, argumentsB, _): a == b && sameAll(argumentsA, argumentsB);
 					default: false;
 				}
+			case TQuantity(dimsA):
+				switch right {
+					case TQuantity(dimsB): compiler.types.DimensionAlgebra.equals(dimsA, dimsB);
+					default: false;
+				}
 			case TInstance(kindA, a, argumentsA):
 				switch right {
 					case TInstance(kindB, b, argumentsB): kindA == kindB && a == b && sameAll(argumentsA, argumentsB);
@@ -193,6 +198,10 @@ class SemanticTypeMap<V> {
 				for (argument in arguments)
 					code = mix(code) ^ hash(argument);
 				code;
+			case TQuantity(dimensions):
+				for (factor in dimensions)
+					code = mix(code ^ mix(factor.dimension.index)) ^ mix(factor.exponent);
+				code;
 			case TNullable(element), TArray(element), TIterator(element): code ^ hash(element);
 			case TMap(key, value), TKeyPath(key, value, _): mix(code ^ hash(key)) ^ hash(value);
 			case TFunction(arguments, result, flags):
@@ -248,6 +257,7 @@ class SemanticTypeMap<V> {
 			case TFunction(_, _, _): 27;
 			case TAnonymous(_, _): 28;
 			case TMonomorph(_): 29;
+			case TQuantity(_): 30;
 		};
 
 	/** A filled type variable's type, followed through chains, as `spell` follows it. */

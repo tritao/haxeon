@@ -159,7 +159,11 @@ class FormatScanner {
 						position++;
 				}
 				if (position < source.length
-					&& (source.get(position) == "e".code || source.get(position) == "E".code)) {
+					&& (source.get(position) == "e".code || source.get(position) == "E".code)
+					&& position + 1 < source.length
+					&& (isDigit(source.get(position + 1))
+					|| source.get(position + 1) == "+".code
+					|| source.get(position + 1) == "-".code)) {
 					numberKind = TokenKind.Float;
 					position++;
 					if (position < source.length
@@ -167,6 +171,12 @@ class FormatScanner {
 						position++;
 					while (position < source.length
 						&& (isDigit(source.get(position)) || source.get(position) == "_".code))
+						position++;
+				}
+				if (position < source.length && isAsciiLetter(source.get(position))) {
+					numberKind = TokenKind.QuantityLiteral;
+					position++;
+					while (position < source.length && isIdentifierPart(source.get(position)))
 						position++;
 				}
 				push(result, FormatTokenKind.Syntax(numberKind), start, position);
@@ -460,8 +470,11 @@ class FormatScanner {
 	static inline function isDigit(code:Int):Bool
 		return code >= "0".code && code <= "9".code;
 
+	static inline function isAsciiLetter(code:Int):Bool
+		return code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code;
+
 	static inline function isIdentifierStart(code:Int):Bool
-		return code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code || code == "_".code;
+		return isAsciiLetter(code) || code == "_".code;
 
 	static inline function isIdentifierPart(code:Int):Bool
 		return isIdentifierStart(code) || isDigit(code);

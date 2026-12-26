@@ -199,8 +199,17 @@ class LanguageServiceReferences {
 			return result;
 		state = service.ensureBodiesIndexed(state, token);
 		var tokens = service.tokensOf(state),
-			model = service.modelOf(state);
+			model = service.modelOf(state),
+			ast = LanguageService.effectiveAst(state);
 		var semanticTypes:Map<String, String> = [];
+		var dimKeywordStarts:Map<Int, Bool> = [],
+			dimNameStarts:Map<Int, Bool> = [],
+			dimRefStarts:Map<Int, Bool> = [],
+			unitKeywordStarts:Map<Int, Bool> = [],
+			unitNameStarts:Map<Int, Bool> = [];
+		if (ast != null)
+			collectQuantitySyntaxPositions(ast, tokens, dimKeywordStarts, dimNameStarts, dimRefStarts,
+				unitKeywordStarts, unitNameStarts);
 		if (tokens == null)
 			return result;
 		for (index in 0...tokens.length) {
@@ -210,12 +219,23 @@ class LanguageServiceReferences {
 			// The `=` of a `>=`, which is one operator with its `>`.
 			if (tokens.kind(lexical) == Eof || index > 0 && tokens.startsGreaterEqual(TokenId.ofRow(index - 1)))
 				continue;
-			var type:Null<String> = switch tokens.kind(lexical) {
-				case Identifier: var semantic = semanticTokenType(service, model, tokens.start(lexical),
-					semanticTypes);
+			var tokenStart = tokens.start(lexical),
+				extraModifiers:Null<Array<String>> = null;
+			var type:Null<String> = if (dimKeywordStarts.exists(tokenStart) || unitKeywordStarts.exists(tokenStart)) {
+				"keyword";
+			} else if (dimNameStarts.exists(tokenStart)) {
+				extraModifiers = ["declaration"];
+				"type";
+			} else if (dimRefStarts.exists(tokenStart)) {
+				"type";
+			} else if (unitNameStarts.exists(tokenStart)) {
+				extraModifiers = ["declaration", "readonly"];
+				"property";
+			} else switch tokens.kind(lexical) {
+				case Identifier: var semantic = semanticTokenType(service, model, tokenStart, semanticTypes);
 					semantic == "variable" && isParameterToken(tokens, index) ? "parameter" : semantic;
 				case TypeInt, TypeBool, TypeFloat, TypeString, Void: "type";
-				case Integer, Float: "number";
+				case Integer, Float, QuantityLiteral: "number";
 				case StringLiteral: "string";
 				case LeftParen, RightParen, LeftBrace, RightBrace, Colon, Semicolon, Comma, Dot, Assign, PlusAssign,
 					MinusAssign, Increment, Decrement, Plus,
@@ -225,8 +245,10 @@ class LanguageServiceReferences {
 				default: "keyword";
 			};
 			if (type != null) {
-				var indexed = model == null ? null : model.index.symbolAt(tokens.start(lexical)), modifiers = [];
-				if (model != null && indexed != null && semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
+				var indexed = model == null ? null : model.index.symbolAt(tokenStart),
+					modifiers = extraModifiers != null ? extraModifiers : [];
+				if (extraModifiers == null && model != null && indexed != null
+					&& semanticDeclaration(model, indexed.id, tokens.span(lexical))) {
 					modifiers.push("declaration");
 					if (service.documentationFor(state, indexed.declaration).deprecated)
 						modifiers.push("deprecated");
@@ -237,7 +259,7 @@ class LanguageServiceReferences {
 				}
 				var end = tokens.startsGreaterEqual(lexical)
 					? tokens.end(TokenId.ofRow(index + 1)) : tokens.end(lexical);
-				addSemanticSpan(state.source, tokens.start(lexical), end, type, modifiers, result);
+				addSemanticSpan(state.source, tokenStart, end, type, modifiers, result);
 			}
 		}
 		addCommentTokens(state.source, result);
@@ -247,6 +269,70 @@ class LanguageServiceReferences {
 
 	static function sameSpan(left:SourceSpan, right:SourceSpan):Bool
 		return left.file.path == right.file.path && left.start == right.start && left.end == right.end;
+
+	static function collectQuantitySyntaxPositions(ast:compiler.syntax.Ast.AstProgram, tokens:Null<TokenTable>,
+			dimKeywords:Map<Int, Bool>, dimNames:Map<Int, Bool>, dimRefs:Map<Int, Bool>,
+			unitKeywords:Map<Int, Bool>, unitNames:Map<Int, Bool>):Void {
+		function markKeywordBefore(offset:Int, word:String):Void {
+			if (tokens == null)
+				return;
+			for (i in 0...tokens.length) {
+				var tok = TokenId.ofRow(i);
+				if (tokens.start(tok) == offset) {
+					var cursor = i - 1;
+					while (word == "dimension" && cursor >= 0 && tokens.kind(TokenId.ofRow(cursor)) == LeftParen)
+						cursor--;
+					if (cursor >= 0) {
+						var prev = TokenId.ofRow(cursor);
+						if (tokens.kind(prev) == Identifier && tokens.text(prev) == word)
+							if (word == "dimension")
+								dimKeywords.set(tokens.start(prev), true);
+							else
+								unitKeywords.set(tokens.start(prev), true);
+					}
+					return;
+				}
+			}
+		}
+		function collectDimRefs(expr:compiler.syntax.Ast.AstDimensionExpr):Void
+			switch expr {
+				case DimOne(_):
+				case DimRef(_, span): dimRefs.set(span.start, true);
+				case DimMul(left, right, _), DimDiv(left, right, _):
+					collectDimRefs(left);
+					collectDimRefs(right);
+				case DimPow(base, _, _):
+					collectDimRefs(base);
+			}
+		var dimensions = ast.dimensions;
+		if (dimensions != null)
+			for (dim in dimensions) {
+				var nameSpan = dim.nameSpan ?? dim.span;
+				dimNames.set(nameSpan.start, true);
+				markKeywordBefore(nameSpan.start, "dimension");
+			}
+		for (decl in ast.abstracts) {
+			var dimExpr = decl.dimension;
+			if (dimExpr != null) {
+				var firstStart = firstDimExprStart(dimExpr);
+				if (firstStart != null)
+					markKeywordBefore(firstStart, "dimension");
+				collectDimRefs(dimExpr);
+			}
+			var units = decl.units;
+			if (units != null)
+				for (unit in units) {
+					unitNames.set(unit.nameSpan.start, true);
+					markKeywordBefore(unit.nameSpan.start, "unit");
+				}
+		}
+	}
+
+	static function firstDimExprStart(expr:compiler.syntax.Ast.AstDimensionExpr):Null<Int>
+		return switch expr {
+			case DimOne(span), DimRef(_, span): span.start;
+			case DimMul(left, _, _), DimDiv(left, _, _), DimPow(left, _, _): firstDimExprStart(left);
+		};
 
 	static function assignmentFollows(source:SourceFile, position:Int):Bool {
 		while (position < source.bytes.length) {
@@ -407,6 +493,15 @@ class LanguageServiceReferences {
 				detail: '${fn.name}():${LanguageService.resultText(state, ast, null, fn)}',
 				span: fn.span
 			});
+		var astDimensions = ast.dimensions;
+		if (astDimensions != null)
+			for (dim in astDimensions)
+				result.push({
+					name: dim.name,
+					kind: "type",
+					detail: 'dimension ${dim.name}',
+					span: dim.span
+				});
 		for (alias in ast.aliases)
 			result.push({
 				name: alias.name,
@@ -614,6 +709,11 @@ class LanguageServiceReferences {
 				addWorkspaceSymbol(service, result, state, fn.name, "function", null,
 					'${fn.name}():${LanguageService.resultText(state, ast, null, fn)}',
 					fn.span);
+			var astDimensions = ast.dimensions;
+			if (astDimensions != null)
+				for (dim in astDimensions)
+					addWorkspaceSymbol(service, result, state, dim.name, "type", null, 'dimension ${dim.name}',
+						dim.span);
 			for (alias in ast.aliases)
 				addWorkspaceSymbol(service, result, state, alias.name, "type", null,
 					'typedef ${alias.name}=${LanguageService.typeName(alias.type)}', alias.span);

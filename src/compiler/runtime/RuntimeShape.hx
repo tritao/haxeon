@@ -22,7 +22,7 @@ class RuntimeShapes {
 			case TAbstract(_, _, representation): of(representation);
 			case TInt: RuntimeShape.I32;
 			case TInt64: RuntimeShape.I64;
-			case TFloat: RuntimeShape.F64;
+			case TFloat | TQuantity(_): RuntimeShape.F64;
 			case TBool: RuntimeShape.Bool;
 			case TString, TBytes, THlBytes: RuntimeShape.Bytes;
 			case TDynamic: RuntimeShape.Dynamic;

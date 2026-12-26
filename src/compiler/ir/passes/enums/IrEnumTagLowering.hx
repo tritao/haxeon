@@ -1188,6 +1188,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 	/** Whether `finish` keeps its output in the cache, so the next build's can tell what changed in it (`finishTracksOutput`). */
 	var trackedOutput = false;
 
+	override public function finishReadsOnly():Bool
+		return true;
+
 	override public function finishTracksOutput():Bool
 		return trackedOutput;
 
@@ -1889,7 +1892,9 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 			}
 		}
 		// The wrappers are made each build: their escapes are finished here, as a rewritten function's are in its transform.
-		program.functions = rewrittenWrappers.length == 0 ? result : result.concat(rewrittenWrappers);
+		// Copy before `addAdapters` when `result` is still the caller's `functions` array (which may be a borrowed baseline).
+		program.functions = rewrittenWrappers.length > 0 ? result.concat(rewrittenWrappers)
+			: (result == functions && tags && !required.isEmpty() ? result.copy() : result);
 		var adaptersStart = program.functions.length;
 		// The adapters are looked up in the stage's input: the rewrite renames nothing, the equalities it drops and the wrappers
 		// are no adapters, and what `addAdapters` adds it indexes.

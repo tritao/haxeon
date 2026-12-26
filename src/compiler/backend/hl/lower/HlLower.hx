@@ -2974,9 +2974,12 @@ class HlLower {
 		// what a debugger shows a variable from.
 		var allocated = developmentMetadata ? registerTypes : scratch.registerAllocation.run(instructions,
 			registerTypes, argumentCount);
-		if (!developmentMetadata)
+		if (!developmentMetadata) {
 			scratch.registerAllocation.foldIncrements(instructions, allocated, argumentCount, internType(IrType.I32),
 				internType(IrType.I64), internInt(1));
+			allocated = scratch.registerAllocation.cleanup(instructions, allocated, argumentCount, debugLocations,
+				scopedAssignments);
+		}
 		var argTypes = argumentCount == 0
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
 			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
@@ -2994,6 +2997,11 @@ class HlLower {
 	static inline function isBoolFalse(body:IrBody, value:IrValueId):Bool {
 		var def = body.definingRow(value);
 		return def >= 0 && body.opcode(def) == IrOpcode.ConstBool && body.aux(def) == 0;
+	}
+
+	static inline function isBoolTrue(body:IrBody, value:IrValueId):Bool {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstBool && body.aux(def) == 1;
 	}
 
 	static inline function isIntRegisterType(type:IrType):Bool
@@ -3260,9 +3268,23 @@ class HlLower {
 					leftNull = operation == 2 && scratch.nullValues[left],
 					rightNull = operation == 2 && scratch.nullValues[right];
 				if ((output:Int) == fusedCondition) {
-					setFusedComparison(operation, leftNull, rightNull, requireRegister(left, registers),
-						requireRegister(right, registers),
-						operation < 2 && (isFloat(body.valueType(left)) || isFloat(body.valueType(right))));
+					if (operation == 2 && body.valueType(left) == IrType.Bool
+						&& (isBoolFalse(body, right) || isBoolTrue(body, right))) {
+						fusedPendingFloat = false;
+						fusedPendingOp = isBoolFalse(body, right) ? HlOp.JumpFalse : HlOp.JumpTrue;
+						fusedPendingA = requireRegister(left, registers);
+						fusedPendingB = 0;
+					} else if (operation == 2 && body.valueType(right) == IrType.Bool
+						&& (isBoolFalse(body, left) || isBoolTrue(body, left))) {
+						fusedPendingFloat = false;
+						fusedPendingOp = isBoolFalse(body, left) ? HlOp.JumpFalse : HlOp.JumpTrue;
+						fusedPendingA = requireRegister(right, registers);
+						fusedPendingB = 0;
+					} else {
+						setFusedComparison(operation, leftNull, rightNull, requireRegister(left, registers),
+							requireRegister(right, registers),
+							operation < 2 && (isFloat(body.valueType(left)) || isFloat(body.valueType(right))));
+					}
 				} else if (operation == 2 && body.valueType(left) == IrType.Bool && isBoolFalse(body, right))
 					instructions.emit(HlOp.Not, defineRegister(output, registers, registerTypes),
 						requireRegister(left, registers));
@@ -4562,6 +4584,10 @@ class HlLower {
 					instructions.emit(HlOp.JumpSignedGreater, left, right, target);
 			case HlOp.JumpNull:
 				instructions.emit(HlOp.JumpNotNull, left, target);
+			case HlOp.JumpTrue:
+				instructions.emit(HlOp.JumpFalse, left, target);
+			case HlOp.JumpFalse:
+				instructions.emit(HlOp.JumpTrue, left, target);
 			case HlOp.JumpEqual:
 				instructions.emit(HlOp.JumpNotEqual, left, right, target);
 			default:
@@ -4578,8 +4604,8 @@ class HlLower {
 		switch op {
 			case HlOp.JumpSignedLess, HlOp.JumpSignedLessOrEqual, HlOp.JumpEqual:
 				instructions.emit(op, left, right, target);
-			case HlOp.JumpNull:
-				instructions.emit(HlOp.JumpNull, left, target);
+			case HlOp.JumpNull, HlOp.JumpTrue, HlOp.JumpFalse:
+				instructions.emit(op, left, target);
 			default:
 				throw new InternalError("Not a comparison jump");
 		}

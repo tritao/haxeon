@@ -1,12 +1,26 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A physical power stored in canonical SI watts (`W`). Zero-overhead `abstract(Float)` with no implicit `Float`
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Power(Float) {
+abstract Power(Float) dimension Length^2 * Mass * Time^-3 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "power";
+
+	/** Canonical SI watt (`1 W`). */
+	unit W = 1.0;
+
+	/** Milliwatt (`1e-3 W`). */
+	unit mW = 1e-3;
+
+	/** Kilowatt (`1e3 W`). */
+	unit kW = 1e3;
+
+	/** Megawatt (`1e6 W`). */
+	unit MW = 1e6;
 
 	inline function new(watts:Float)
 		this = watts;
@@ -90,85 +104,4 @@ abstract Power(Float) {
 	/** Format in canonical SI watts. */
 	public function toString():String
 		return '${this}W';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Power, b:Power):Power
-		return new Power(a.toWatts() + b.toWatts());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Power, b:Power):Power
-		return new Power(a.toWatts() - b.toWatts());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Power):Power
-		return new Power(-a.toWatts());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Power, factor:Float):Power
-		return new Power(a.toWatts() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Power):Power
-		return new Power(factor * a.toWatts());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Power, factor:Int):Power
-		return new Power(a.toWatts() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Power):Power
-		return new Power(factor * a.toWatts());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Power, divisor:Float):Power
-		return new Power(a.toWatts() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Power, divisor:Int):Power
-		return new Power(a.toWatts() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Power, b:Power):Float
-		return a.toWatts() / b.toWatts();
-
-	/** Compute `Torque` via `A / B` (`torqueAtSpeed`). */
-	@:op(A / B) @:pure public static inline function torqueAtSpeed(power:Power, speed:AngularVelocity):Torque
-		return Torque.nm(power.toWatts() / speed.toRadPerSec());
-
-	/** Compute `AngularVelocity` via `A / B` (`angularVelocityForTorque`). */
-	@:op(A / B) @:pure public static inline function angularVelocityForTorque(power:Power,
-			torque:Torque):AngularVelocity
-		return AngularVelocity.radPerSec(power.toWatts() / torque.toNm());
-
-	/** Compute `Force` via `A / B` (`forceAtSpeed`). */
-	@:op(A / B) @:pure public static inline function forceAtSpeed(power:Power, speed:Speed):Force
-		return Force.n(power.toWatts() / speed.toMps());
-
-	/** Compute `Speed` via `A / B` (`speedForForce`). */
-	@:op(A / B) @:pure public static inline function speedForForce(power:Power, force:Force):Speed
-		return Speed.mps(power.toWatts() / force.toN());
-
-	/** Compute `Current` via `A / B` (`currentAtVoltage`). */
-	@:op(A / B) @:pure public static inline function currentAtVoltage(power:Power, voltage:Voltage):Current
-		return Current.amps(power.toWatts() / voltage.toVolts());
-
-	/** Compute `Voltage` via `A / B` (`voltageForCurrent`). */
-	@:op(A / B) @:pure public static inline function voltageForCurrent(power:Power, current:Current):Voltage
-		return Voltage.volts(power.toWatts() / current.toAmps());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Power, b:Power):Bool
-		return a.toWatts() < b.toWatts();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Power, b:Power):Bool
-		return a.toWatts() <= b.toWatts();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Power, b:Power):Bool
-		return a.toWatts() > b.toWatts();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Power, b:Power):Bool
-		return a.toWatts() >= b.toWatts();
 }

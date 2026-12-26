@@ -135,6 +135,12 @@ class TargetOnly {
 						abstractWithMembers(declaration, keptFields, keptMethods);
 				}
 			}],
+				dimensions: program.dimensions == null ? null : [
+					for (declaration in program.dimensions)
+						if (keep(declaration.metadata, typePath(declaration.name, declaration.visibility), null,
+						declaration.span, false))
+						declaration
+				],
 				interfaces: [for (declaration in program.interfaces) {
 			var type = typePath(declaration.name, declaration.visibility);
 			if (keep(declaration.documentationMetadata, type, null, declaration.span, false)) {
@@ -244,6 +250,8 @@ class TargetOnly {
 			methods: methods,
 			values: declaration.values,
 			isRawEnum: declaration.isRawEnum,
+			units: declaration.units,
+			dimension: declaration.dimension,
 			span: declaration.span
 		};
 

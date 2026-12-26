@@ -988,7 +988,8 @@ private class PurityWalker {
 	/** Syntactically numeric: numeric literals, locals, declared call results, and arithmetic over them. */
 	function isNumeric(value:AstExpression):Bool
 		return switch value {
-			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _): true;
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				QuantityLiteral(_, _, _): true;
 			case Variable(name, _): isNumericLocal(name);
 			case Add(left, right, _), Sub(left, right, _), Mul(left, right, _), Div(left, right, _),
 				Mod(left, right, _): isNumeric(left) && isNumeric(right);
@@ -1187,6 +1188,7 @@ private class PurityWalker {
 		return switch value {
 			case AnnotatedExpression(_, inner, _): expression(inner);
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
+				QuantityLiteral(_, _, _),
 				StringLiteral(_, _), BoolLiteral(_, _),
 				NullLiteral(_),
 				Unreachable(_), EmptyExpression(_), BreakExpression(_), ContinueExpression(_),
@@ -1926,7 +1928,8 @@ private class PurityWalker {
 	function columnarExpression(b:AstBody, id:AstExprId):Bool {
 		return switch b.exprKindAt(id) {
 			case KAnnotatedExpression: columnarExpression(b, b.exprArg1At(id));
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral
+				| KStringLiteral | KBoolLiteral
 				| KNullLiteral | KUnreachable | KEmptyExpression | KBreakExpression | KContinueExpression
 				| KNativeLayoutQuery | KKeyPathLiteral | KNewMap | KDefaultArgument:
 				true;
@@ -2192,7 +2195,7 @@ private class PurityWalker {
 
 	function isNumericCol(b:AstBody, id:AstExprId):Bool
 		return switch b.exprKindAt(id) {
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral: true;
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral: true;
 			case KVariable: isNumericLocal(b.strings[b.exprArg0At(id)]);
 			case KAdd | KSub | KMul | KDiv | KMod: isNumericCol(b, b.exprArg0At(id))
 				&& isNumericCol(b, b.exprArg1At(id));

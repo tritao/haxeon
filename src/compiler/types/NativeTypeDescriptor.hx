@@ -29,6 +29,12 @@ typedef NativeTypeDescriptorDefault = {
 	final value:NativeTypeAnnotationValue;
 }
 
+/** Physical quantity metadata emitted for `abstract(Float)` types declaring `unit` members. */
+typedef NativeTypeQuantity = {
+	final dimension:String;
+	final canonicalUnit:String;
+}
+
 /** One source field or nested type in a compile-time descriptor tree. */
 typedef NativeTypeDescriptorField = {
 	final name:String;
@@ -47,6 +53,9 @@ typedef NativeTypeDescriptorField = {
 	final fields:Array<NativeTypeDescriptorField>;
 	final arguments:Array<NativeTypeDescriptorField>;
 	final recursive:Bool;
+
+	/** Physical quantity metadata for `abstract(Float)` types declaring `unit` members; null otherwise. */
+	final ?quantity:Null<NativeTypeQuantity>;
 
 	/** The record `fields` are of, whether listed or `recursive`, for `TypeInfoGenerator` alone: absent for another type or a generic record. */
 	final ?record:String;
@@ -244,6 +253,12 @@ class NativeTypeDescriptor {
 			appendNodes(buffer, node.fields);
 			appendNodes(buffer, node.arguments);
 			append(buffer, node.recursive ? "1" : "0");
+			var quantity = node.quantity;
+			if (quantity != null) {
+				append(buffer, "q");
+				append(buffer, quantity.dimension);
+				append(buffer, quantity.canonicalUnit);
+			}
 		}
 	}
 

@@ -1,12 +1,23 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A linear velocity or speed stored in canonical SI metres per second (`m/s`). Zero-overhead `abstract(Float)` with no
  * implicit `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Speed(Float) {
+abstract Speed(Float) dimension Length * Time^-1 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "linear_velocity";
+
+	/** Canonical SI metre per second (`1 m/s`). */
+	unit m_s = 1.0;
+
+	/** Millimetre per second (`1e-3 m/s`). */
+	unit mm_s = 1e-3;
+
+	/** Kilometre per hour (`1 / 3.6 m/s`). */
+	unit km_h = 1.0 / 3.6;
 
 	inline function new(metresPerSecond:Float)
 		this = metresPerSecond;
@@ -74,68 +85,4 @@ abstract Speed(Float) {
 	/** Format in canonical SI metres per second. */
 	public function toString():String
 		return '${this}m/s';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Speed, b:Speed):Speed
-		return new Speed(a.toMps() + b.toMps());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Speed, b:Speed):Speed
-		return new Speed(a.toMps() - b.toMps());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Speed):Speed
-		return new Speed(-a.toMps());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Speed, factor:Float):Speed
-		return new Speed(a.toMps() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Speed):Speed
-		return new Speed(factor * a.toMps());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Speed, factor:Int):Speed
-		return new Speed(a.toMps() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Speed):Speed
-		return new Speed(factor * a.toMps());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Speed, divisor:Float):Speed
-		return new Speed(a.toMps() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Speed, divisor:Int):Speed
-		return new Speed(a.toMps() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Speed, b:Speed):Float
-		return a.toMps() / b.toMps();
-
-	/** Compute `Length` via `A * B` (`distance`). */
-	@:op(A * B) @:pure public static inline function distance(speed:Speed, time:Time):Length
-		return Length.m(speed.toMps() * time.toS());
-
-	/** Compute `Length` via `A * B` (`distanceLeft`). */
-	@:op(A * B) @:pure public static inline function distanceLeft(time:Time, speed:Speed):Length
-		return Length.m(time.toS() * speed.toMps());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Speed, b:Speed):Bool
-		return a.toMps() < b.toMps();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Speed, b:Speed):Bool
-		return a.toMps() <= b.toMps();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Speed, b:Speed):Bool
-		return a.toMps() > b.toMps();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Speed, b:Speed):Bool
-		return a.toMps() >= b.toMps();
 }

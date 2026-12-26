@@ -456,7 +456,8 @@ class IrValueArrayProgramRewrite {
 		var received = changes == null ? 0 : changes.producer,
 			told = changes != null && changes.previous != 0 ? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
-			toldPrefix = changes == null ? 0 : changes.prefix;
+			toldPrefix = changes == null ? 0 : changes.prefix,
+			summaryRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
 		if (scratch == null)
@@ -548,6 +549,8 @@ class IrValueArrayProgramRewrite {
 					changes.produced(runNumber, cache.sent, cache.sent != 0 ? dirty : null, out.length);
 				cache.received = received;
 				cache.sent = runNumber;
+				if (dirty.length > 0)
+					cache.beforeFactorySent = 0;
 				var db = stageMemos.database;
 				if (cache.derivedSlots.length > 0) {
 					var derivedKind = stageMemos.sharedStage("ir-derived", true).functions;
@@ -569,6 +572,9 @@ class IrValueArrayProgramRewrite {
 				return;
 			}
 		}
+		if (stageMemos != null)
+			program.functions = stageMemos.detachBorrowed(program.functions);
+		var initialCount = program.functions.length;
 		var cacheObjects = canCache ? program.objects.copy() : null,
 			cacheEnums = canCache ? program.enums.copy() : null,
 			cacheInterfaces = canCache ? program.interfaces.copy() : null,
@@ -644,7 +650,7 @@ class IrValueArrayProgramRewrite {
 			visit(native.result);
 		}
 		// SSA arguments and definitions cover every operand type, including phi edge uses; each type is visited once.
-		for (id in arrayTypes(program.functions, stageMemos))
+		for (id in arrayTypes(program.functions, stageMemos, summaryRun))
 			visit(IrTypeIds.type(id));
 		var keyed = [for (id => element in elements) {
 			key: id.name(), element: element
@@ -726,19 +732,52 @@ class IrValueArrayProgramRewrite {
 			ensureDynamicNatives(program, shared.nativeNames);
 		}
 		var lanes = new IrValueArrayLanes(program);
-		var afterElements = canCache && stageMemos != null ? program.functions.copy() : null;
-		var beforeFactoryCount = program.functions.length;
-		IrArrayFactory.lower(program, scratch, stageMemos, lanes);
-		if (canCache && stageMemos != null && cacheObjects != null && cacheEnums != null && cacheInterfaces != null
-			&& cacheStatics != null && cacheNatives != null && cacheFunctionsIn != null && afterElements != null
-			&& cacheDerivedSlots != null && cacheSpaceNames != null) {
-			var sensitiveIds = new SymbolMap<Bool>();
+		var sensitiveIds:Null<SymbolMap<Bool>> = null;
+		var factoryChanges:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges> = null;
+		var beforeFactoryRun = 0;
+		if (canCache && stageMemos != null && cacheFunctionsIn != null) {
+			sensitiveIds = new SymbolMap<Bool>();
+			var fns = program.functions;
 			for (i in 0...cacheFunctionsIn.length)
-				if (afterElements[i] != cacheFunctionsIn[i])
+				if (fns[i] != cacheFunctionsIn[i])
 					sensitiveIds.set(cacheFunctionsIn[i].symbol.symbolId(), true);
 			if (cacheOriginNames != null)
 				for (name in cacheOriginNames)
 					sensitiveIds.set(SymbolTable.intern(name), true);
+			beforeFactoryRun = stageMemos.nextRun();
+			factoryChanges = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
+			if (cache != null && cache.beforeFactorySent != 0 && told != null && toldPrevious == cache.received
+				&& cacheObjects != null && cacheEnums != null && cacheInterfaces != null
+				&& cacheStatics != null && cacheNatives != null
+				&& cache.pointerBits == pointerBits
+				&& cache.target == target
+				&& cache.functionsIn.length == initialCount
+				&& IrDeclarationEquality.sameObjects(cache.objectsIn, cacheObjects)
+				&& IrDeclarationEquality.sameEnums(cache.enumsIn, cacheEnums)
+				&& IrDeclarationEquality.sameInterfaces(cache.interfacesIn, cacheInterfaces)
+				&& IrDeclarationEquality.sameStaticFields(cache.staticsIn, cacheStatics)
+				&& IrDeclarationEquality.sameNatives(cache.nativesIn, cacheNatives)) {
+				var dirtySet:Map<Int, Bool> = [];
+				for (idx in told)
+					if (idx < toldPrefix && idx < initialCount)
+						dirtySet.set(idx, true);
+				for (idx in toldPrefix...initialCount)
+					dirtySet.set(idx, true);
+				for (i in 0...initialCount)
+					if (fns[i] != cacheFunctionsIn[i])
+						dirtySet.set(i, true);
+				var dirtyList = [for (idx in dirtySet.keys()) idx];
+				dirtyList.sort((a, b) -> a - b);
+				factoryChanges.produced(beforeFactoryRun, cache.beforeFactorySent, dirtyList, initialCount);
+			} else {
+				factoryChanges.produced(beforeFactoryRun, 0, null, fns.length);
+			}
+		}
+		var beforeFactoryCount = program.functions.length;
+		IrArrayFactory.lower(program, scratch, stageMemos, lanes, factoryChanges);
+		if (canCache && stageMemos != null && cacheObjects != null && cacheEnums != null && cacheInterfaces != null
+			&& cacheStatics != null && cacheNatives != null && cacheFunctionsIn != null && sensitiveIds != null
+			&& cacheDerivedSlots != null && cacheSpaceNames != null) {
 			cacheSpaceNames.push(IrArrayFactory.IrArrayFactoryPass.STAGE);
 			var hasTypedRuntime = hasNativeNamed(program.natives, "__array_alloc_typed_ref")
 				&& hasNativeNamed(program.natives, "__array_check_cast");
@@ -779,6 +818,7 @@ class IrValueArrayProgramRewrite {
 			stageMemos.valueArrayRewriteCache.set({
 				received: received,
 				sent: runNumber,
+				beforeFactorySent: beforeFactoryRun,
 				pointerBits: pointerBits,
 				target: target,
 				objectsIn: cacheObjects,
@@ -810,7 +850,8 @@ class IrValueArrayProgramRewrite {
 	 * of what each function names (`IrContributionSummary`), read again only of a function that changed; else read now.
 	 */
 	static function arrayTypes(functions:Array<IrFunction>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<Int> {
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<Int> {
 		if (stageMemos == null) {
 			var count = functions.length,
 				threads = count >= 64 ? compiler.ir.pipeline.IrFunctionStages.irThreads() : 1,
@@ -870,7 +911,7 @@ class IrValueArrayProgramRewrite {
 		}
 		var summary = ARRAY_TYPES.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, fn -> readArrayTypes(fn.encodedBody()),
-			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types");
+			id -> IrTypeIdentity.text(IrTypeIds.type(id)), stageMemos.checks, "array types", run);
 	}
 
 	static function namesArray(type:IrType):Bool

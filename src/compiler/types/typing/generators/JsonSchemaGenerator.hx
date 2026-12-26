@@ -18,6 +18,7 @@ import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedEnum;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedFunctionRole;
+import compiler.types.typing.AbstractUnits;
 import compiler.types.typing.BodyTyper;
 import compiler.types.typing.HelperRequests;
 import compiler.types.typing.HelperRequests.WireCodecRequest;
@@ -33,6 +34,8 @@ private typedef JsonMembers = Array<{name:String, json:String}>;
  * JSON codec's generator (`WireCodecGenerator`) for the fields, constructors, names and payloads the codec is made of, so a
  * schema accepts what the codec writes and refuses the types it refuses. The helper returns the schema's text, a constant.
  */
+@:access(compiler.types.typing.BodyTyper)
+@:access(compiler.types.typing.ExpressionTyper)
 @:access(compiler.types.typing.generators.WireCodecGenerator)
 class JsonSchemaGenerator {
 	static inline final NULL_SCHEMA = '{"type":"null"}';
@@ -157,6 +160,11 @@ class JsonSchemaGenerator {
 					values = typer.closedEnumAbstractValues(type);
 				if (values != null && values.length > 0)
 					members.push({name: "enum", json: array(constants(values))});
+				var quantity = AbstractUnits.quantityDescriptor(session, typer, type);
+				if (quantity != null) {
+					members.push({name: "x-dimension", json: text(quantity.dimension)});
+					members.push({name: "x-unit", json: text(quantity.canonicalUnit)});
+				}
 				declaration == null ? members : describedType(members, declaration.name, declaration.span,
 					declaration.metadata);
 			case TAnonymous(_, _):
@@ -201,11 +209,12 @@ class JsonSchemaGenerator {
 		};
 		for (entry in codec.recordFields(session, type, classes, span)) {
 			var field = entry.field,
-				value = constrained(field.type, entry.constraints, field.span),
+				constraints = withRangeConstraints(entry.constraints, field.metadata),
+				value = constrained(field.type, constraints, field.span),
 				source = declaration == null ? null : Lambda.find(declaration.fields,
 					other -> other.name == field.name),
 				fallback = source == null ? null
-					: WireCodecGenerator.literalDefault(session, source.initializer, field.type);
+					: WireCodecGenerator.literalDefault(session, source.initializer, field.type, typer);
 			if (fallback != null)
 				value.push({name: "default", json: fallback});
 			properties.push({
@@ -217,6 +226,43 @@ class JsonSchemaGenerator {
 				required.push(entry.wireName);
 		}
 		return objectSchema(properties, required);
+	}
+
+	/** Appends `"minimum"` and `"maximum"` from typed `@:Range(min: ..., max: ...)` metadata when not already constrained. */
+	function withRangeConstraints(existing:Array<WireConstraint>,
+			metadata:Array<AstMetadata>):Array<WireConstraint> {
+		if (metadata.length == 0)
+			return existing;
+		var typed = typer.expressionTyper.typedMetadata(metadata);
+		if (typed.length == 0)
+			return existing;
+		var result:Null<Array<WireConstraint>> = null;
+		var hasMin = Lambda.exists(existing, c -> c.keyword == "minimum"),
+			hasMax = Lambda.exists(existing, c -> c.keyword == "maximum");
+		for (annotation in typed) {
+			if (annotation.name != "Range" && !StringTools.endsWith(annotation.name, ".Range"))
+				continue;
+			for (argument in annotation.arguments) {
+				var keyword = argument.name == "min" ? "minimum" : argument.name == "max" ? "maximum" : null;
+				if (keyword == null || (keyword == "minimum" && hasMin) || (keyword == "maximum" && hasMax))
+					continue;
+				var json:Null<String> = switch argument.value {
+					case IntValue(v): Std.string(v);
+					case FloatValue(v): WireCodecGenerator.floatJson(v);
+					default: null;
+				};
+				if (json == null)
+					continue;
+				if (result == null)
+					result = existing.copy();
+				result.push({keyword: keyword, json: json});
+				if (keyword == "minimum")
+					hasMin = true;
+				else
+					hasMax = true;
+			}
+		}
+		return result == null ? existing : result;
 	}
 
 	/**

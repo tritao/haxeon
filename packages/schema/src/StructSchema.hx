@@ -5,6 +5,7 @@ import runtime.TypeInfo.TypeInfoAnnotation;
 import runtime.TypeInfo.TypeInfoAnnotationArgument;
 import runtime.TypeInfo.TypeInfoDefault;
 import runtime.TypeInfo.TypeInfoNode;
+import runtime.TypeInfo.TypeInfoQuantity;
 import std.collections.ReadonlyArray;
 import std.document.Document;
 import std.expression.Expression;
@@ -68,8 +69,10 @@ class StructSchema {
 					final listed = [for (v in field.values) Json.print(Text(v))].join(", ");
 					out.append('      values = [$listed]\n');
 				}
-				if (field.min != null) out.append('      min = ${formatNumber(field.min)}\n');
-				if (field.max != null) out.append('      max = ${formatNumber(field.max)}\n');
+				final outMin:Null<Float> = field.min != null ? field.min : field.range?.min;
+				final outMax:Null<Float> = field.max != null ? field.max : field.range?.max;
+				if (outMin != null) out.append('      min = ${formatNumber(outMin)}\n');
+				if (outMax != null) out.append('      max = ${formatNumber(outMax)}\n');
 				if (field.description != null)
 					out.append('      description = ${Json.print(Text(field.description))}\n');
 				out.append('    }\n');
@@ -141,11 +144,12 @@ class StructSchema {
 		final doc = docAnnotation(anns) ?? jsonDescription(jsonField);
 		final defaultExprText = defaultAnnotation(anns);
 
-		// Unwrap Null<>, Array<>, and scalar abstracts.
+		// Unwrap Null<>, Array<>, and scalar abstracts (detecting H5 physical quantity types).
 		var cur = field;
 		final wrappers:Array<String> = [];
 		var topNullable = false;
 		var first = true;
+		var typeQuantity:Null<TypeInfoQuantity> = null;
 		while (true) {
 			final t = cur.type;
 			if (t.startsWith("Null<") && t.endsWith(">")) {
@@ -162,13 +166,23 @@ class StructSchema {
 				cur = elem;
 				first = false;
 			} else if (t.startsWith("abstract:")) {
+				if (cur.quantity != null) {
+					typeQuantity = cur.quantity;
+					break;
+				}
 				final rep = findArgument(cur, "representation");
 				if (rep == null) break;
 				cur = rep;
 			} else break;
 		}
 
-		final leafType = try resolveLeafType(cur, qualified, quantity, ref);
+		final effectiveQuantity = typeQuantity != null
+			? {dimension: typeQuantity.dimension, unit: quantity?.unit ?? typeQuantity.canonicalUnit} : quantity;
+		if (typeQuantity != null && ref != null)
+			return Err('Field $qualified cannot combine physical quantity type with @:Reference');
+
+		final leafType = typeQuantity != null
+			? "quantity:" + typeQuantity.dimension : try resolveLeafType(cur, qualified, effectiveQuantity, ref);
 		var resolvedType = leafType;
 		var wi = wrappers.length;
 		while (wi-- > 0) resolvedType = wrappers[wi] + "<" + resolvedType + ">";
@@ -204,7 +218,7 @@ class StructSchema {
 			fallback = try parseExpression(defaultExprText, qualified);
 			required = false;
 		} else if (field.defaultValue != null) {
-			fallback = try defaultToExpression(field.defaultValue, elemType, quantity, qualified);
+			fallback = try defaultToExpression(field.defaultValue, elemType, effectiveQuantity, qualified);
 			required = false;
 		}
 
@@ -217,14 +231,18 @@ class StructSchema {
 			if (boundErr != null) return Err('Default of $qualified: $boundErr');
 		}
 
+		final fieldRange:Null<Schema.FieldRange> = (min != null && max != null && typeQuantity != null)
+			? {min: min, max: max, canonicalUnit: typeQuantity.canonicalUnit} : null;
+
 		return Ok({
 			type: resolvedType,
 			required: required,
 			fallback: fallback,
 			values: values,
-			min: min,
-			max: max,
-			description: doc
+			min: fieldRange != null ? null : min,
+			max: fieldRange != null ? null : max,
+			description: doc,
+			range: fieldRange
 		});
 	}
 
@@ -379,7 +397,7 @@ class StructSchema {
 			final raw:Null<Int> = arg.value;
 			return raw == null ? null : raw * 1.0;
 		}
-		if (arg.type == "Float" || arg.type == "Null<Float>") {
+		if (arg.type == "Float" || arg.type == "Null<Float>" || arg.type.startsWith("abstract:")) {
 			final raw:Null<Float> = arg.value;
 			return raw;
 		}

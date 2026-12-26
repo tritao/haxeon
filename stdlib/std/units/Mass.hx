@@ -1,12 +1,26 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A physical mass stored in canonical SI kilograms (`kg`). Zero-overhead `abstract(Float)` with no implicit `Float`
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Mass(Float) {
+abstract Mass(Float) dimension Mass {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "mass";
+
+	/** Canonical SI kilogram (`1 kg`). */
+	unit kg = 1.0;
+
+	/** Gram (`1e-3 kg`). */
+	unit g = 1e-3;
+
+	/** Milligram (`1e-6 kg`). */
+	unit mg = 1e-6;
+
+	/** Metric tonne (`1e3 kg`). */
+	unit t = 1e3;
 
 	inline function new(kilograms:Float)
 		this = kilograms;
@@ -82,60 +96,4 @@ abstract Mass(Float) {
 	/** Format in canonical SI kilograms. */
 	public function toString():String
 		return '${this}kg';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Mass, b:Mass):Mass
-		return new Mass(a.toKg() + b.toKg());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Mass, b:Mass):Mass
-		return new Mass(a.toKg() - b.toKg());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Mass):Mass
-		return new Mass(-a.toKg());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Mass, factor:Float):Mass
-		return new Mass(a.toKg() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Mass):Mass
-		return new Mass(factor * a.toKg());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Mass, factor:Int):Mass
-		return new Mass(a.toKg() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Mass):Mass
-		return new Mass(factor * a.toKg());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Mass, divisor:Float):Mass
-		return new Mass(a.toKg() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Mass, divisor:Int):Mass
-		return new Mass(a.toKg() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Mass, b:Mass):Float
-		return a.toKg() / b.toKg();
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Mass, b:Mass):Bool
-		return a.toKg() < b.toKg();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Mass, b:Mass):Bool
-		return a.toKg() <= b.toKg();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Mass, b:Mass):Bool
-		return a.toKg() > b.toKg();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Mass, b:Mass):Bool
-		return a.toKg() >= b.toKg();
 }

@@ -36,9 +36,9 @@ import compiler.ir.reuse.IrFactReader;
  *   cast of a Dynamic to an array of other elements checks them (`__array_check_cast`); an array of other references is
  *   allocated typed (`IrArrayFactory.NAME`), and so is an empty array of them (`IrArrayFactory.EMPTY_TYPED`);
  * - natives that join several strings and print a number without boxing it (`nativeStringFastPaths`): a concatenation of N
- *   parts is made of concatenations of up to eight (`__string_concat<N>`), and the text of an Int or a Float
- *   (`__std_string` or `runtime.ValueText.of` of its box) `__string_from_int` or `__string_from_f64`; elsewhere a
- *   concatenation is a chain of pairs;
+ *   parts is made of concatenations of up to eight (`__string_concat<N>`), and the text of an Int, Int64, or Float
+ *   (`__std_string` or `runtime.ValueText.of` of its box) `__string_from_int`, `__int64_to_string`, or `__string_from_f64`;
+ *   elsewhere a concatenation is a chain of pairs;
  * - dynamic objects of the runtime's own (`dynamicObjectLiterals`): a Dynamic object literal is one of those
  *   (`__reflect_dynamic_object`) rather than the standard library's `runtime.DynamicObject`, and its fields are stored by the
  *   runtime's store for it (`__dynamic_object_set_field`), which no class's field reflection stands in for; calls to
@@ -102,7 +102,8 @@ class IrTargetLowering extends IrFunctionPass {
 		if (StringTools.startsWith(name, STRING_CONCAT))
 			return name != STRING_CONCAT;
 		return switch name {
-			case "__string_from_int", "__string_from_f64", IrArrayFactory.NAME, IrArrayFactory.EMPTY_TYPED: true;
+			case "__string_from_int", "__int64_to_string", "__string_from_f64", IrArrayFactory.NAME,
+				IrArrayFactory.EMPTY_TYPED: true;
 			default: false;
 		};
 	}
@@ -253,7 +254,7 @@ class IrTargetLowering extends IrFunctionPass {
 
 	// What the rules match, read off the row and the rows that define its operands.
 
-	/** The Int or Float a text call's operand boxes, when that box is made right before the call and read by it alone. */
+	/** The Int, Int64, or Float a text call's operand boxes, when that box is made right before the call and read by it alone. */
 	static function textOperand(body:IrBody, row:Int):Null<IrValueId> {
 		if (body.operandCount(row) != 1 || !IrTypeIdentity.same(body.valueType(body.output(row)), Bytes))
 			return null;
@@ -263,7 +264,7 @@ class IrTargetLowering extends IrFunctionPass {
 			return null;
 		var value = body.operand(box, 0);
 		return switch body.valueType(value) {
-			case I32, F64: value;
+			case I32, I64, F64: value;
 			default: null;
 		};
 	}
@@ -499,8 +500,12 @@ private class IrTargetBodyLowering {
 				return;
 			var box = body.definingRow(body.operand(row, 0));
 			body.setOperand(row, 0, value);
-			body.setOperation(row, IrOpcode.Call,
-				symbol(body.valueType(value).match(I32) ? "__string_from_int" : "__string_from_f64"));
+			var targetName = switch body.valueType(value) {
+				case I32: "__string_from_int";
+				case I64: "__int64_to_string";
+				default: "__string_from_f64";
+			};
+			body.setOperation(row, IrOpcode.Call, symbol(targetName));
 			body.removeRow(block, box);
 		} else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE) {
 			literalCreates.push(row);

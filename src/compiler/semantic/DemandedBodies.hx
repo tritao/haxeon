@@ -585,6 +585,8 @@ class DemandedBodies {
 			mentionType(classDecl.base, classDecl.typeParameters, giver);
 			for (implemented in classDecl.interfaces)
 				mentionType(implemented, classDecl.typeParameters, giver);
+			if (classDecl.isStruct == true && classDecl.metadata.length > 0)
+				scanTypeAnnotations(classDecl.metadata, classDecl.typeParameters, name, giver);
 			for (field in classDecl.fields)
 				scanField(field, classDecl.typeParameters, name, giver);
 			return;
@@ -609,6 +611,19 @@ class DemandedBodies {
 				mentionType(type, abstractDecl.typeParameters, giver);
 			for (field in abstractDecl.fields)
 				scanField(field, abstractDecl.typeParameters, name, giver);
+			var units = abstractDecl.units;
+			if (units != null && units.length > 0) {
+				var dependencies = scanner(), references = required(dependencies);
+				for (unit in units)
+					DependencyScanner.scanExpression(unit.factor, dependencies, abstractDecl.typeParameters);
+				followBodyReferences(references, names.declarationModule(name), name, giver);
+				release(dependencies);
+				var storage = TypeStatics.storageName(name);
+				if (names.declarationModule(storage) != null && takes(TYPES, storage, giver))
+					create(storage);
+			}
+			if (abstractDecl.dimension != null)
+				followDimensionExpr(abstractDecl.dimension, giver);
 			return;
 		}
 		var interfaceDecl = found.interfaces.get(name);
@@ -762,8 +777,66 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		followBodyReferences(references, owners.get(owner + ".new"), owner, giver);
+		if (typed && !field.isStatic && field.metadata.length > 0)
+			scanAnnotationMetadata(field.metadata, dependencies, typeParameters);
+		followBodyReferences(references, owners.get(owner + ".new") ?? names.declarationModule(owner), owner, giver);
 		release(dependencies);
+	}
+
+	/** Scans arguments of user-defined `@:annotation` metadata on a struct declaration. */
+	function scanTypeAnnotations(metadata:Array<AstMetadata>, typeParameters:Array<String>, owner:String,
+			giver:String):Void {
+		var dependencies = scanner(), references = required(dependencies);
+		if (scanAnnotationMetadata(metadata, dependencies, typeParameters))
+			followBodyReferences(references, names.declarationModule(owner), owner, giver);
+		release(dependencies);
+	}
+
+	/**
+	 * Scans arguments of user-defined `@:annotation` metadata (such as `@:Range(min: 6mm, max: 60mm)`) so referenced
+	 * unit abstracts and compile-time constants are demanded, while skipping built-in compiler directives like `@:allow`,
+	 * `@:access`, and `@:forward` whose arguments are not value expressions.
+	 */
+	function scanAnnotationMetadata(metadata:Array<AstMetadata>, dependencies:ScannedDependencies,
+			typeParameters:Array<String>):Bool {
+		var scannedAny = false;
+		for (meta in metadata) {
+			if (!isAnnotationType(meta.name))
+				continue;
+			scannedAny = true;
+			var references = dependencies.references;
+			if (references != null)
+				references.types.set(meta.name, true);
+			for (arg in meta.arguments)
+				switch arg {
+					case NamedArgument(_, value, _):
+						DependencyScanner.scanExpression(value, dependencies, typeParameters);
+					case AssignmentValue(Assignment(_, value, _), _):
+						DependencyScanner.scanExpression(value, dependencies, typeParameters);
+					default:
+						DependencyScanner.scanExpression(arg, dependencies, typeParameters);
+				}
+		}
+		return scannedAny;
+	}
+
+	function isAnnotationType(name:String):Bool {
+		var found = typeLookup(name);
+		if (found == null)
+			return false;
+		var classDecl = found.classes.get(name);
+		if (classDecl != null)
+			return hasAnnotationMarker(classDecl.metadata);
+		var abstractDecl = found.abstracts.get(name);
+		return abstractDecl != null && hasAnnotationMarker(abstractDecl.metadata);
+	}
+
+	static function hasAnnotationMarker(metadata:Null<Array<AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "annotation")
+					return true;
+		return false;
 	}
 
 	function scanner():ScannedDependencies {
@@ -912,11 +985,12 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
+			filePath = state == null ? null : state.source.path,
 			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (index in 0...references.methodsCount()) {
 			var method = references.method(index);
 			if (takes(methods, method, giver))
-				followMethod(method, usings);
+				followMethod(method, usings, filePath);
 		}
 	}
 
@@ -936,10 +1010,11 @@ class DemandedBodies {
 			return;
 		var state = module == null ? null : modules.get(module),
 			usings = state == null ? null : extensions.ofModule(state.source.path),
+			filePath = state == null ? null : state.source.path,
 			methods = contexts() ? METHODS + (module ?? "") : METHODS;
 		for (method in references.methods.keys())
 			if (takes(methods, method, giver))
-				followMethod(method, usings);
+				followMethod(method, usings, filePath);
 	}
 
 	function followName(name:String, own:Null<ModuleLookup>, ownClass:Null<AstClass>, scope:Null<String>):Void {
@@ -964,7 +1039,40 @@ class DemandedBodies {
 		}
 	}
 
-	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>):Void {
+	function followDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr, giver:String):Void
+		switch expr {
+			case DimOne(_):
+			case DimRef(refName, _):
+				if (!created.exists(refName)) {
+					var found = typeLookup(refName);
+					if (found != null && found.abstracts.exists(refName) && takes(TYPES, refName, giver))
+						create(refName);
+				}
+			case DimMul(left, right, _) | DimDiv(left, right, _):
+				followDimensionExpr(left, giver);
+				followDimensionExpr(right, giver);
+			case DimPow(base, _, _):
+				followDimensionExpr(base, giver);
+		}
+
+	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>,
+			?filePath:Null<String>):Void {
+		if (StringTools.startsWith(method, "$unit:")) {
+			if (filePath != null)
+				for (typeName in names.unitScopes.candidatesFor(filePath, method.substr(6)))
+					create(typeName);
+			return;
+		}
+		if (filePath != null) {
+			var dimTypes = names.unitScopes.dimensionalTypesInFile(filePath);
+			for (typeName in dimTypes) {
+				if (created.exists(typeName))
+					continue;
+				var found = typeLookup(typeName);
+				if (found != null && found.member(typeName, method) != null)
+					create(typeName);
+			}
+		}
 		if (usings != null)
 			for (owner in usings) {
 				var ext = typeLookup(owner.name);

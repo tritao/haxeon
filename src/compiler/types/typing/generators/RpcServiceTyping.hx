@@ -183,7 +183,7 @@ class RpcServiceTyping {
 				BodyTyper.fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 					'Service methods "$owner.$previous" and "$qualified" have the same name "$name"', method.span);
 			names.set(name, method.name);
-			methods.push(dispatchMethod(session, method, qualified, name,
+			methods.push(dispatchMethod(session, body, method, qualified, name,
 				comments.ofMember(owner, method.name, method.span, metadata),
 				TemporaryVariable(implementation, span), span, async));
 		}
@@ -195,8 +195,9 @@ class RpcServiceTyping {
 	}
 
 	/** The `ServiceMethodInfo` of `method`, or with `async` its `AsyncServiceMethodInfo`, called on `implementation`. */
-	static function dispatchMethod(session:TypingSession, method:AstFunction, qualified:String, name:String,
-			documentation:Documentation, implementation:AstExpression, span:SourceSpan, async:Bool):AstExpression {
+	static function dispatchMethod(session:TypingSession, body:BodyTyping, method:AstFunction, qualified:String,
+			name:String, documentation:Documentation, implementation:AstExpression, span:SourceSpan,
+			async:Bool):AstExpression {
 		var at = InternalAccess.generatedCall(span, qualified),
 			metadata = method.metadata ?? [],
 			input = session.temporary("$rpc:input"),
@@ -252,7 +253,7 @@ class RpcServiceTyping {
 						described,
 						parsedSchema("{" + [for (limit in limits) '"${limit.keyword}":${limit.json}'].join(",") + "}")
 					], at);
-				var defaultJson = WireCodecGenerator.literalDefault(session, fallback, resolved(type));
+				var defaultJson = WireCodecGenerator.literalDefault(session, fallback, resolved(type), body);
 				properties.push(runtime("property", [
 					key,
 					StringLiteral(documentation.parameters.get(argument.name) ?? "", at),
@@ -367,8 +368,7 @@ class RpcServiceTyping {
 	static function isLiteral(value:AstExpression):Bool
 		return switch value {
 			case IntegerLiteral(_, _), HexBitsLiteral(_, _), Int64Literal(_, _), FloatLiteral(_, _),
-				StringLiteral(_, _),
-				BoolLiteral(_, _): true;
+				QuantityLiteral(_, _, _), StringLiteral(_, _), BoolLiteral(_, _): true;
 			case Negate(inner, _): isLiteral(inner);
 			default: false;
 		};

@@ -14,6 +14,13 @@ import std.json.Json;
 import std.json.JsonValue;
 import std.wire.JsonSchema;
 
+/** Compile-time `@:Range(min, max)` bounds derived from a struct field, in canonical SI (or scalar) units. */
+typedef FieldRange = {
+	final min:Float;
+	final max:Float;
+	final canonicalUnit:Null<String>;
+}
+
 typedef FieldRule = {
 	final type:String;
 	final required:Bool;
@@ -26,6 +33,8 @@ typedef FieldRule = {
 	final max:Null<Float>;
 	/** What the field means, for people. */
 	final description:Null<String>;
+	/** Optional numeric or physical-quantity bounds derived from `@:Range(min, max)`. */
+	final ?range:Null<FieldRange>;
 }
 
 typedef BlockRule = {
@@ -596,7 +605,7 @@ class Schema {
 		for (key => target in expected) if (!foreign.exists(key)) {
 			final fault = switch evaluator.resolve(key) {
 				case Err(message): message;
-				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null);
+				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
 			}
 			if (fault == null) continue;
 			problems.push(valueProblem(target.node, target.field, fault));
@@ -611,11 +620,28 @@ class Schema {
 	}
 
 	/** What is wrong with a field's value, or null. An editor passes its `known` units, and takes others for the host's. */
-	static function misfit(rule:FieldRule, value:Value, key:String, doc:Document, known:Null<Context>):Null<String> {
+	static function misfit(rule:FieldRule, value:Value, key:String, doc:Document, known:Null<Context>,
+			evalContext:Context):Null<String> {
 		if (!accepts(rule.type, value)) {
 			final element = elementType(rule.type);
 			if (known != null && element.startsWith("quantity:") && !measures(known, element.substring(9))) return null;
 			return 'Expected ${rule.type} for $key';
+		}
+		final range = rule.range;
+		if (range != null) {
+			switch value {
+				case Number(n, _):
+					var canonical = n;
+					final unitName = range.canonicalUnit;
+					if (unitName != null) {
+						final unit = evalContext.units.get(unitName);
+						if (unit != null && unit.factor > 0.0 && unit.factor.isFinite())
+							canonical = n / unit.factor;
+					}
+					if (canonical < range.min || canonical > range.max)
+						return 'Value of $key is outside allowed range [${range.min}, ${range.max}]';
+				default:
+			}
 		}
 		final kind = referenceKind(rule.type);
 		final fault = kind == null ? null : misdirected(kind, value, doc);
@@ -623,7 +649,7 @@ class Schema {
 		final values = rule.values;
 		final text = values == null ? null : stray(value, values);
 		if (values != null && text != null) return 'Wrong value of $key: ' + unlisted(text, values);
-		if (rule.min != null || rule.max != null) {
+		if (range == null && (rule.min != null || rule.max != null)) {
 			final rangeFault = outOfRange(value, rule.min, rule.max);
 			if (rangeFault != null) return 'Value of $key out of range: $rangeFault';
 		}

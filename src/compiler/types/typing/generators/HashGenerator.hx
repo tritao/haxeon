@@ -103,9 +103,9 @@ class HashGenerator {
 				b.pushStmt(b.emitReturnId(primitiveHash(b, type, valueId, span), span));
 			case TInt64:
 				b.pushStmt(b.emitReturnId(b.emitCall1(StdlibNames.INT64_TO_INT, valueId, TInt, span), span));
-			case TFloat:
+			case TFloat | TQuantity(_):
 				session.runtimeDependencyTracker.record(session.currentContext.name, StdlibNames.FLOAT_BITS);
-				emitFloatHashStatements(b, valueId, span);
+				emitFloatHashStatements(b, type.match(TFloat) ? valueId : b.emitCastId(valueId, TFloat, span), span);
 			case TString:
 				b.pushStmt(b.emitReturnId(stringHash(b, valueId, span), span));
 			case TKeyPath(_, _, _):

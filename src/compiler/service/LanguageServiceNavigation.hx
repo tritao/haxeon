@@ -33,7 +33,10 @@ class LanguageServiceNavigation {
 			return null;
 		state = service.ensureBodiesIndexed(state, null, position);
 		var model = service.modelOf(state),
-			indexedId = model == null ? null : model.index.symbolIdAt(position),
+			quantityHit = QuantityHover.hoverAt(service, state, ast, model, position);
+		if (quantityHit != null)
+			return quantityHit.label;
+		var indexedId = model == null ? null : model.index.symbolIdAt(position),
 			described = indexedId == null ? null : service.apiEntry(indexedId);
 		// A declaration is shown as the API reference shows it; a local, or an edit not yet analyzed, as the index has it.
 		switch described {
@@ -51,7 +54,12 @@ class LanguageServiceNavigation {
 			var indexed = model.index.symbol(indexedId),
 				indexedType = model.index.typeAt(position);
 			if (indexed != null && indexedType != null)
-				return indexed.name + ":" + LanguageService.compilerTypeName(indexedType);
+				return indexed.name + ":" + QuantityHover.formatType(service, state, indexedType);
+		}
+		if (indexedId == null && model != null) {
+			var exprType = model.index.typeAt(position);
+			if (exprType != null && exprType.match(TQuantity(_)))
+				return QuantityHover.formatType(service, state, exprType);
 		}
 		var name = LanguageService.identifierPrefix(state.source, position);
 		if (name.length == 0)
@@ -86,6 +94,14 @@ class LanguageServiceNavigation {
 
 	public static function hoverDocumentation(service:LanguageService, path:String,
 			position:Int):Null<SymbolDocumentation> {
+		var state = service.stateFor(path),
+			ast = state == null ? null : LanguageService.effectiveAst(state);
+		if (state != null && ast != null) {
+			state = service.ensureBodiesIndexed(state, null, position);
+			var quantityHit = QuantityHover.hoverAt(service, state, ast, service.modelOf(state), position);
+			if (quantityHit != null)
+				return QuantityHover.documentationOf(service, quantityHit);
+		}
 		var context = service.semanticQuery(path, position),
 			symbolId = context == null ? null : context.symbol;
 		if (symbolId == null)
@@ -364,6 +380,15 @@ class LanguageServiceNavigation {
 						detail: "enum " + decl.name,
 						symbolName: decl.name
 					};
+			var astDimensions = ast.dimensions;
+			if (astDimensions != null)
+				for (decl in astDimensions)
+					if (decl.name == declaration)
+						return {
+							span: decl.nameSpan ?? decl.span,
+							detail: "dimension " + decl.name,
+							symbolName: decl.name
+						};
 			for (decl in ast.abstracts)
 				if (decl.name == declaration)
 					return {
@@ -441,6 +466,15 @@ class LanguageServiceNavigation {
 									symbolName: decl.name + "." + method.name
 								};
 				}
+			var astDimensions = ast.dimensions;
+			if (astDimensions != null)
+				for (decl in astDimensions)
+					if (decl.name == declaration)
+						return {
+							span: decl.nameSpan ?? decl.span,
+							detail: "dimension " + decl.name,
+							symbolName: decl.name
+						};
 			for (decl in ast.abstracts)
 				if (ownerType == null || decl.name == ownerType) {
 					var values = decl.values;

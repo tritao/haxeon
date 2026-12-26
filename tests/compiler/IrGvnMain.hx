@@ -773,6 +773,25 @@ class IrGvnMain {
 			"ArraySize SHOULD be deduplicated across StructureSet");
 	}
 
+	static function testDuplicateConstOperandCse():Void {
+		// Distinct ConstInt rows with the same value unify for expression keys without deleting the ConstInt rows.
+		var b = new IrBuilder();
+		var x = b.argument("x", I32);
+		var m1 = b.bitAnd(x, b.constInt(255));
+		var m2 = b.bitAnd(x, b.constInt(255));
+		b.returnValue(b.mul(m1, m2));
+
+		var fn = runPass(b.finish("const_operand_cse", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcode(body, IrOpcode.BitAnd) == 1,
+			"duplicate BitAnd with distinct equal ConstInt rows must be CSE'd");
+		expect(countOpcode(body, IrOpcode.ConstInt) == 2,
+			"ConstInt rows themselves are not deleted by GVN");
+		var prog = makeProgram([fn]);
+		expect(new IrInterpreter(prog).run("const_operand_cse", [300]) == (300 & 255) * (300 & 255),
+			"const_operand_cse semantics preserved");
+	}
+
 	public static function main():Void {
 		testCommutativeAndCascade();
 		testNestedDominatorScopesAndPhi();
@@ -789,6 +808,7 @@ class IrGvnMain {
 		testRuntimePurityAndPureEqual();
 		testPureCallsEnumFieldAndGlobalGet();
 		testImpureEqualAndStructureSetSoundness();
+		testDuplicateConstOperandCse();
 		Sys.println("OK");
 	}
 }

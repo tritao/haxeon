@@ -143,7 +143,8 @@ class ExternTyper {
 
 	static inline function isLiteral(kind:AstExprKind):Bool
 		return switch kind {
-			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KBoolLiteral
+			case KIntegerLiteral | KHexBitsLiteral | KInt64Literal | KFloatLiteral | KQuantityLiteral
+				| KStringLiteral | KBoolLiteral
 				| KNullLiteral: true;
 			default: false;
 		};

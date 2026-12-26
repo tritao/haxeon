@@ -2,22 +2,22 @@
 	"about": "scripts/perf-guard.py, codegen part: curated strict-null-safe Haxeon generated-code benchmarks under tests/perf/codegen/ (numeric, trees, dispatch, closures, collections) compiled in release mode with --ir-census for both HashLink (--target=hl) and Wasm-GC (--target=wasm-gc) using checkout-independent relative paths. Each HL binary is executed to verify its exact deterministic checksum and capture exact single-threaded runtime allocations/bytes (std.memory.Collector) plus local median runtime (_ms). All bytecode, opcode, register, local, and allocation metrics are deterministic and machine-independent (enforced in CI); _runtime_ms is guarded locally and printed without failing under --machine-independent. Measured on Linux x86-64; scripts/perf-guard.py --update writes metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason).",
 	"metrics": {
 		"codegen_numeric_hl_bytes": {
-			"value": 14090,
+			"value": 10664,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for numeric (tight numeric loops (N-body gravity + spectral-norm float arrays)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_numeric_hl_opcodes": {
-			"value": 975,
+			"value": 708,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in numeric (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_numeric_hl_registers": {
-			"value": 217,
+			"value": 182,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_numeric_hl_max_bytes": {
-			"value": 544,
+			"value": 514,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in numeric; catches pathological inlining or lowering growth."
 		},
@@ -27,7 +27,7 @@
 			"why": "Maximum HL registers in any single function of numeric; guards single-function register pressure."
 		},
 		"codegen_numeric_hl_dyn_box_ops": {
-			"value": 9,
+			"value": 3,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in numeric; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -37,7 +37,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in numeric; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_numeric_hl_call_ops": {
-			"value": 98,
+			"value": 60,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in numeric; guards inlining and devirtualization."
 		},
@@ -72,22 +72,22 @@
 			"why": "Median local HashLink JIT runtime in ms for numeric (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_trees_hl_bytes": {
-			"value": 12847,
+			"value": 9269,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for trees (recursive tree allocation and traversal (class nodes, Null<Int> Merkle nodes, structural record nodes)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_trees_hl_opcodes": {
-			"value": 692,
+			"value": 442,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in trees (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_trees_hl_registers": {
-			"value": 183,
+			"value": 138,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in trees (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_trees_hl_max_bytes": {
-			"value": 400,
+			"value": 311,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in trees; catches pathological inlining or lowering growth."
 		},
@@ -97,7 +97,7 @@
 			"why": "Maximum HL registers in any single function of trees; guards single-function register pressure."
 		},
 		"codegen_trees_hl_dyn_box_ops": {
-			"value": 11,
+			"value": 3,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in trees; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -107,7 +107,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in trees; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_trees_hl_call_ops": {
-			"value": 103,
+			"value": 62,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in trees; guards inlining and devirtualization."
 		},
@@ -142,22 +142,22 @@
 			"why": "Median local HashLink JIT runtime in ms for trees (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_dispatch_hl_bytes": {
-			"value": 13815,
+			"value": 10146,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for dispatch (closed-enum ADT matching, polymorphic interface dispatch across 4 implementors, and structural record updates); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_dispatch_hl_opcodes": {
-			"value": 782,
+			"value": 518,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in dispatch (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_dispatch_hl_registers": {
-			"value": 176,
+			"value": 135,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in dispatch (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_dispatch_hl_max_bytes": {
-			"value": 671,
+			"value": 510,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in dispatch; catches pathological inlining or lowering growth."
 		},
@@ -167,7 +167,7 @@
 			"why": "Maximum HL registers in any single function of dispatch; guards single-function register pressure."
 		},
 		"codegen_dispatch_hl_dyn_box_ops": {
-			"value": 14,
+			"value": 8,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in dispatch; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -177,7 +177,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in dispatch; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_dispatch_hl_call_ops": {
-			"value": 103,
+			"value": 61,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in dispatch; guards inlining and devirtualization."
 		},
@@ -212,17 +212,17 @@
 			"why": "Median local HashLink JIT runtime in ms for dispatch (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_closures_hl_bytes": {
-			"value": 13193,
+			"value": 9366,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for closures (capturing higher-order map/filter/fold pipelines, escaping closures, and instance-method closures); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_closures_hl_opcodes": {
-			"value": 665,
+			"value": 415,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in closures (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_closures_hl_registers": {
-			"value": 188,
+			"value": 124,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in closures (EMITTED_CENSUS); guards register pressure."
 		},
@@ -237,32 +237,32 @@
 			"why": "Maximum HL registers in any single function of closures; guards single-function register pressure."
 		},
 		"codegen_closures_hl_dyn_box_ops": {
-			"value": 9,
+			"value": 3,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in closures; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
 		"codegen_closures_hl_closure_ops": {
-			"value": 13,
+			"value": 7,
 			"tolerance_abs": 0,
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in closures; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_closures_hl_call_ops": {
-			"value": 91,
+			"value": 47,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in closures; guards inlining and devirtualization."
 		},
 		"codegen_closures_allocations": {
-			"value": 6412,
+			"value": 3612,
 			"tolerance_abs": 0,
 			"why": "Exact single-threaded runtime heap allocations during closures runWorkload(1) via std.memory.Collector.allocations(); zero tolerance catches accidental boxing or temporary allocations."
 		},
 		"codegen_closures_alloc_bytes": {
-			"value": 5050864,
+			"value": 4986864,
 			"tolerance": 0.01,
 			"why": "Deterministic runtime heap bytes allocated during closures runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_closures_wasm_gc_bytes": {
-			"value": 7637,
+			"value": 7065,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for closures; deterministic across machines."
 		},
@@ -282,22 +282,22 @@
 			"why": "Median local HashLink JIT runtime in ms for closures (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_collections_hl_bytes": {
-			"value": 20867,
+			"value": 17498,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for collections (IntMap LRU cache + doubly-linked list, StringMap aggregation, Bytes buffer transform, and Array sorting); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_collections_hl_opcodes": {
-			"value": 2651,
+			"value": 1992,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in collections (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_collections_hl_registers": {
-			"value": 462,
+			"value": 391,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in collections (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_collections_hl_max_bytes": {
-			"value": 1410,
+			"value": 1114,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in collections; catches pathological inlining or lowering growth."
 		},
@@ -307,7 +307,7 @@
 			"why": "Maximum HL registers in any single function of collections; guards single-function register pressure."
 		},
 		"codegen_collections_hl_dyn_box_ops": {
-			"value": 13,
+			"value": 6,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in collections; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -317,7 +317,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in collections; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_collections_hl_call_ops": {
-			"value": 197,
+			"value": 150,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in collections; guards inlining and devirtualization."
 		},
@@ -352,17 +352,17 @@
 			"why": "Median local HashLink JIT runtime in ms for collections (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_total_hl_bytes": {
-			"value": 74812,
+			"value": 56943,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_opcodes": {
-			"value": 5765,
+			"value": 4075,
 			"tolerance": 0.02,
 			"why": "Sum of lowered HL opcodes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_dyn_box_ops": {
-			"value": 56,
+			"value": 23,
 			"tolerance_abs": 0,
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},

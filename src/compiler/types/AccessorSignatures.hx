@@ -29,6 +29,7 @@ class AccessorSignatures {
 			aliases: program.aliases,
 			enums: program.enums,
 			abstracts: program.abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: classes,
 			functions: program.functions

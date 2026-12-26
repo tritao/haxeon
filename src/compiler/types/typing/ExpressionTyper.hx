@@ -141,6 +141,10 @@ class ExpressionTyper {
 				emitIntLiteralId(body.exprArg0At(id), expectedType, span);
 			case KFloatLiteral:
 				emitFloatLiteralId(body.floats[body.exprArg0At(id)], expectedType, span);
+			case KQuantityLiteral:
+				var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper,
+					body.strings[body.exprArg0At(id)], body.strings[body.exprArg1At(id)], expectedType, span);
+				b.emitAbiCastId(b.emitFloatLiteral(resolved.value, TFloat, span), resolved.type, span);
 			case KStringLiteral:
 				b.emitStringLiteral(body.strings[body.exprArg0At(id)], TString, span);
 			case KBoolLiteral:
@@ -216,7 +220,12 @@ class ExpressionTyper {
 					case TNullable(element = TNativeScalar(_)): element;
 					default: expectedType;
 				};
-				if (negateExpected != null && isSizedInteger(negateExpected)
+				if (body.exprKindAt(innerId) == KQuantityLiteral) {
+					var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper,
+						body.strings[body.exprArg0At(innerId)], body.strings[body.exprArg1At(innerId)],
+						expectedType, span);
+					b.emitAbiCastId(b.emitFloatLiteral(-resolved.value, TFloat, span), resolved.type, span);
+				} else if (negateExpected != null && isSizedInteger(negateExpected)
 					&& (body.exprKindAt(innerId) == KIntegerLiteral || body.exprKindAt(innerId) == KHexBitsLiteral)) {
 					var number = body.exprArg0At(innerId);
 					requireFits(-number, negateExpected, span);
@@ -245,7 +254,7 @@ class ExpressionTyper {
 					case KAdd: finishFastBinaryId(lId, rId, scope, KAdd, span, expectedType);
 					case KSub: finishFastBinaryId(lId, rId, scope, KSub, span, expectedType);
 					case KMul: finishFastBinaryId(lId, rId, scope, KMul, span, expectedType);
-					case KDiv: finishFastDivId(lId, rId, scope, span);
+					case KDiv: finishFastDivId(lId, rId, scope, span, expectedType);
 					case KMod: finishFastBinaryId(lId, rId, scope, KMod, span, expectedType);
 					case KBitAnd: finishFastBitwiseId(lId, rId, scope, 0, KBitAnd, span);
 					case KBitXor: finishFastBitwiseId(lId, rId, scope, 1, KBitXor, span);
@@ -852,13 +861,14 @@ class ExpressionTyper {
 		return switch kind {
 			case KAdd: arithmeticTypedId(lId, rId, scope, true, span, expected);
 			case KSub: arithmeticTypedId(lId, rId, scope, false, span, expected);
-			case KMul: numericTypedId(lId, rId, scope, 2, span);
+			case KMul: numericTypedId(lId, rId, scope, 2, span, expected);
 			case KMod: moduloTypedId(lId, rId, scope, span);
 			default: throw new InternalError("Unexpected binary kind");
 		};
 	}
 
-	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
+	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if (lt.match(TFloat) && rt.match(TFloat))
@@ -866,7 +876,7 @@ class ExpressionTyper {
 		if (lt.match(TInt) && rt.match(TInt))
 			return b.emitBinary(KDiv, b.emitIntToFloatId(lId, b.exprSpanAt(lId)),
 				b.emitIntToFloatId(rId, b.exprSpanAt(rId)), TFloat, span);
-		return numericTypedId(lId, rId, scope, 3, span);
+		return numericTypedId(lId, rId, scope, 3, span, expected);
 	}
 
 	function finishNewArrayId(lenId:TypedExprId, element:AstType, span:SourceSpan):TypedExprId {
@@ -1524,17 +1534,28 @@ class ExpressionTyper {
 			var schema = structSchemas.get(name);
 			if (schema == null)
 				continue;
+			if (schema.typeParameters.length > 1)
+				fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+					'Annotation struct "$name" supports at most one type parameter', schema.span);
+			var paramSubs:Null<Map<String, CompilerType>> = null;
+			var typeParam:Null<String> = null;
+			if (schema.typeParameters.length == 1) {
+				typeParam = schema.typeParameters[0];
+				paramSubs = [typeParam => TTypeParameter(DeclarationId.of(name), typeParam)];
+			}
 			for (field in schema.fields) {
 				var fieldType = field.type;
 				if (fieldType == null)
 					throw new InternalError('Annotation field "$name.${field.name}" is missing a type');
-				var expected = session.declarations.resolve(fieldType, field.span);
-				if (!isAnnotationScalar(expected))
+				var expected = session.declarations.resolve(fieldType, field.span, paramSubs);
+				if (!isAnnotationScalar(expected)
+					&& !(typeParam != null && isAnnotationTypeParameter(expected, name, typeParam)))
 					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 						'Annotation field "${name}.${field.name}" must use a supported scalar type',
 						field.span);
-				if (field.initializer != null)
-					typeAnnotationArgument(field.name, expected, field.initializer, {
+				var fieldInit = field.initializer;
+				if (fieldInit != null && (typeParam == null || !isAnnotationTypeParameter(expected, name, typeParam)))
+					typeAnnotationArgument(field.name, expected, fieldInit, {
 						name: name,
 						arguments: [],
 						span: field.span
@@ -1545,17 +1566,25 @@ class ExpressionTyper {
 		for (declaration in program.classes)
 			if (isStructDeclaration(session.classDecls.get(declaration.name))) {
 				typeAnnotationUses(declaration.metadata, declaration.name, annotationNames, structSchemas,
-					abstractSchemas);
+					abstractSchemas, null);
+				var declSubs:Null<Map<String, CompilerType>> = declaration.typeParameters.length == 0 ? null : [
+					for (param in declaration.typeParameters)
+						param => TTypeParameter(DeclarationId.of(declaration.name), param)
+				];
 				for (field in declaration.fields)
-					if (!field.isStatic)
+					if (!field.isStatic && field.metadata.length > 0) {
+						var fieldType = field.type == null ? null : session.declarations.resolve(field.type,
+							field.span, declSubs);
 						typeAnnotationUses(field.metadata, declaration.name + "." + field.name, annotationNames,
-							structSchemas, abstractSchemas);
+							structSchemas, abstractSchemas, fieldType);
+					}
 			}
 	}
 
 	function typeAnnotationUses(metadata:Array<AstMetadata>, owner:String, annotationNames:Map<String, Bool>,
 			structSchemas:Map<String, AstClass>,
-			abstractSchemas:Map<String, AstAbstract>):Void {
+			abstractSchemas:Map<String, AstAbstract>,
+			targetFieldType:Null<CompilerType>):Void {
 		var seen:Map<String, Bool> = [];
 		for (annotation in metadata) {
 			if (annotation.name == "annotation" || isBuiltInMetadata(annotation.name))
@@ -1605,12 +1634,28 @@ class ExpressionTyper {
 						positionalCount++;
 					}
 				}
+				var typeSubs:Null<Map<String, CompilerType>> = null;
+				if (structSchema.typeParameters.length == 1) {
+					if (targetFieldType == null)
+						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Generic annotation "${annotation.name}" can only be applied to a typed field',
+							annotation.span);
+					var substituted = switch targetFieldType {
+						case TNullable(inner) if (isAnnotationScalar(inner)): inner;
+						default: targetFieldType;
+					};
+					if (!isAnnotationScalar(substituted))
+						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+							'Generic annotation "${annotation.name}" requires a scalar field type on "$owner"',
+							annotation.span);
+					typeSubs = [structSchema.typeParameters[0] => substituted];
+				}
 				for (index in 0...fields.length) {
 					var field = fields[index],
 						fieldType = field.type;
 					if (fieldType == null)
 						throw new InternalError('Annotation field "${annotation.name}.${field.name}" is missing a type');
-					var expected = session.declarations.resolve(fieldType, field.span),
+					var expected = session.declarations.resolve(fieldType, field.span, typeSubs),
 						expression = argumentsByName.get(field.name);
 					if (expression == null)
 						expression = field.initializer;
@@ -1804,6 +1849,13 @@ class ExpressionTyper {
 			case _: false;
 		};
 
+	static function isAnnotationTypeParameter(type:CompilerType, owner:String, param:String):Bool
+		return switch type {
+			case TTypeParameter(o, p) if (o.name == owner && p == param): true;
+			case TNullable(inner): isAnnotationTypeParameter(inner, owner, param);
+			default: false;
+		};
+
 	static function isBuiltInMetadata(name:String):Bool
 		return switch name {
 			case "access" | "allow" | "annotation" | "arrayAccess" | "assertLayout" | "borrowed" | "cNative"
@@ -1895,6 +1947,7 @@ class ExpressionTyper {
 			fields: nested,
 			arguments: arguments,
 			recursive: recursive,
+			quantity: AbstractUnits.quantityDescriptor(session, bodyTyper, type),
 			record: generic || declaration == null ? null : name
 		};
 	}
@@ -1970,7 +2023,18 @@ class ExpressionTyper {
 					case NullLiteral(_): NullValue;
 					case _: descriptorDefaultConstant(element, initializer);
 				};
-			case TAbstract(_, _, representation): descriptorDefaultConstant(representation, initializer);
+			case TAbstract(_, _, representation):
+				switch initializer {
+					case QuantityLiteral(spelling, suffix, span):
+						var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper, spelling, suffix,
+							type, span);
+						sameType(resolved.type, type) ? FloatValue(resolved.value) : null;
+					case Negate(QuantityLiteral(spelling, suffix, span), _):
+						var resolved = AbstractUnits.resolveQuantityLiteral(session, bodyTyper, spelling, suffix,
+							type, span);
+						sameType(resolved.type, type) ? FloatValue(-resolved.value) : null;
+					case _: descriptorDefaultConstant(representation, initializer);
+				};
 			case TNativeScalar("f32"):
 				var value = floatDefaultLiteral(initializer);
 				if (value == null) null;
@@ -2022,7 +2086,8 @@ class ExpressionTyper {
 
 	static function isLiteralDefault(initializer:AstExpression):Bool
 		return switch initializer {
-			case NullLiteral(_) | BoolLiteral(_, _) | StringLiteral(_, _): true;
+			case NullLiteral(_) | BoolLiteral(_, _) | StringLiteral(_, _) | QuantityLiteral(_, _, _)
+				| Negate(QuantityLiteral(_, _, _), _): true;
 			case _: floatDefaultLiteral(initializer) != null;
 		};
 
@@ -2942,6 +3007,9 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator1Id("u-", vId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeNegateId(session, bodyTyper, vId, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		var b = bodyTyper.activeBuilder;
 		vId = ConversionResolver.plainValueId(vId, bodyTyper, UnaryOperand(span));
 		var dynamicResult = dynamicOperation1Id("neg", vId, TFloat, span);
@@ -3500,6 +3568,9 @@ class ExpressionTyper {
 			rightId = StringConversion.convertId(session, rightId, bodyTyper, scope);
 			return b.emitBinary(KAdd, leftId, rightId, TString, span);
 		}
+		var dimensional = DimensionalOps.typeAddSubId(session, bodyTyper, leftId, rightId, add, span, expected);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
 		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
 		var dynamicResult = dynamicOperation2Id(add ? "add" : "sub", leftId, rightId, add ? TDynamic : TFloat, span);
@@ -3515,13 +3586,17 @@ class ExpressionTyper {
 	}
 
 	function numericTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExprId {
+			span:SourceSpan, ?expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operation == 2 ? "*" : "/", leftId, rightId,
 			span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeMulDivId(session, bodyTyper, leftId, rightId, operation == 2, span,
+			expected);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
 		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
 		var dynamicResult = dynamicOperation2Id(operation == 2 ? "mul" : "div", leftId, rightId, TFloat, span);
@@ -3675,6 +3750,10 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operatorSymbol, leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeComparisonId(session, bodyTyper, leftId, rightId, operation, reversed,
+			false, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		return compareTypedId(leftId, rightId, operation, span, reversed, scope);
 	}
 
@@ -3684,6 +3763,9 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("!=", leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeComparisonId(session, bodyTyper, leftId, rightId, 2, false, true, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		return b.emitUnary(KNot, compareTypedId(leftId, rightId, 2, span, false, scope), TBool, span);
 	}
 

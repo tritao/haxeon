@@ -64,6 +64,13 @@ class CompilerTypeWriter {
 				declaration(decl);
 				types(arguments);
 				type(representation);
+			case TQuantity(dimensions):
+				output.scalar(CompilerTypeTag.QUANTITY);
+				output.count(dimensions.length);
+				for (factor in dimensions) {
+					declaration(factor.dimension);
+					output.scalar(factor.exponent);
+				}
 			case TInstance(kind, decl, arguments):
 				output.scalar(CompilerTypeTag.INSTANCE);
 				output.text(cast kind);
@@ -164,6 +171,13 @@ class CompilerTypeReader {
 			case CompilerTypeTag.ABSTRACT:
 				var decl = declaration(), arguments = types();
 				CompilerTypes.abstractType(decl, arguments, type());
+			case CompilerTypeTag.QUANTITY:
+				var count = input.count();
+				var dims:Array<compiler.types.Type.DimensionFactor> = [
+					for (_ in 0...count)
+						{dimension: declaration(), exponent: input.scalar()}
+				];
+				TQuantity(dims);
 			case CompilerTypeTag.INSTANCE:
 				var kind:NominalKind = cast input.text(), decl = declaration();
 				CompilerTypes.instance(kind, decl, types());
@@ -243,4 +257,5 @@ private class CompilerTypeTag {
 	public static inline final FUNCTION = 22;
 	public static inline final ANONYMOUS = 23;
 	public static inline final ANONYMOUS_AGAIN = 24;
+	public static inline final QUANTITY = 25;
 }

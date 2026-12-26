@@ -1318,23 +1318,52 @@ def frozen_ui_input(work):
 
 
 def name_as_registry(tree):
-    """Names each package of the frozen input, and its dependencies, as the checkout's haxeon registry does (its directory's
-    name, project.RegistryPublisher.publishedManifest), so the app's [patch.haxeon] can point `ui` at it. The dependencies
-    between them stay paths, within the frozen input."""
+    """Names each package of the frozen input, its dependencies, and its friends as the checkout's haxeon registry does (its
+    directory's name, project.RegistryPublisher.publishedManifest), so the app's [patch.haxeon] can point `ui` at it. The
+    dependencies between them stay paths, within the frozen input."""
     packages = os.path.join(tree, "packages")
-    for name in os.listdir(packages):
+    names = sorted(os.listdir(packages))
+    renamed = {}
+    for name in names:
         toml_path = os.path.join(packages, name, "haxeon.toml")
         if os.path.exists(toml_path):
+            with open(toml_path, "rb") as source:
+                pkg_name = tomllib.load(source).get("package", {}).get("name")
+            if pkg_name:
+                renamed[pkg_name] = name
+            continue
+        json_path = os.path.join(packages, name, "haxeon.json")
+        if os.path.exists(json_path):
+            with open(json_path) as source:
+                pkg_name = json.load(source).get("package", {}).get("name")
+            if pkg_name:
+                renamed[pkg_name] = name
+    for name in names:
+        toml_path = os.path.join(packages, name, "haxeon.toml")
+        if os.path.exists(toml_path):
+            with open(toml_path, "rb") as source:
+                manifest = tomllib.load(source)
             with open(toml_path) as source:
                 lines = source.readlines()
             section = ""
+            in_friends = False
             out = []
             for line in lines:
                 stripped = line.strip()
+                if in_friends:
+                    if "]" in stripped:
+                        in_friends = False
+                    continue
                 if stripped.startswith("[") and stripped.endswith("]"):
                     section = stripped[1:-1].strip()
                 elif section == "package" and re.match(r'^name\s*=', stripped):
                     line = f'name = "{name}"\n'
+                elif section == "package" and re.match(r'^friends\s*=', stripped):
+                    if "]" not in stripped:
+                        in_friends = True
+                    friends = manifest.get("package", {}).get("friends", [])
+                    mapped = [renamed.get(friend, friend) for friend in friends]
+                    line = "friends = [" + ", ".join(json.dumps(friend) for friend in mapped) + "]\n"
                 elif section == "dependencies":
                     match = re.match(r'^(\s*)([A-Za-z0-9_-]+)(\s*=\s*\{[^}]*path\s*=\s*"([^"]+)"[^}]*\}.*\n?)$', line)
                     if match:
@@ -1348,6 +1377,8 @@ def name_as_registry(tree):
         with open(path) as source:
             manifest = json.load(source)
         manifest["package"]["name"] = name
+        if "friends" in manifest["package"]:
+            manifest["package"]["friends"] = [renamed.get(friend, friend) for friend in manifest["package"]["friends"]]
         manifest["dependencies"] = {os.path.basename(os.path.normpath(value["path"])) if "path" in value else key: value
                                     for key, value in manifest.get("dependencies", {}).items()}
         with open(path, "w") as target:

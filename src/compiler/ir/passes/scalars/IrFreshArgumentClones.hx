@@ -503,6 +503,9 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
+	override public function finishAppends():Bool
+		return true;
+
 	override public function summarize(fn:IrFunction):Int
 		return 0;
 
@@ -583,7 +586,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	 * The rewritten functions, then the clones the rewrites asked for, by name: with the clones those clones ask for in turn, for
 	 * the calls they pass a parameter taken apart on to (`passOn`), until none asks for another.
 	 */
-	override public function finish(rewritten:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppended(rewritten:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<IrStageRun>):Array<IrFunction> {
 		var published = new compiler.core.Symbol.SymbolMap<IrFunction>(), names:Array<String> = [];
 		while (true) {
 			var pending = [for (name in wanted.keys()) {
@@ -609,7 +613,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				.writeString('IR_FRESH_ARGUMENTS calls=$redirectedCalls functions=$redirectedFunctions clones=${names.length} passing=$passing\n');
 		}
 		if (names.length == 0)
-			return rewritten;
+			return [];
 		names.sort(Reflect.compare);
 		var clones:Array<IrFunction> = [];
 		for (name in names) {
@@ -618,7 +622,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			if (fn != null)
 				clones.push(fn);
 		}
-		return rewritten.concat(clones);
+		return clones;
 	}
 
 	static inline function cloneName(mask:Int, callee:String):String

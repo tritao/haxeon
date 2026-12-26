@@ -140,6 +140,8 @@ class InlineConstantEvaluator {
 		switch type {
 			case TAbstract(_, _, representation):
 				return b.emitAbiCastId(emitLiteralId(b, value, span, representation), type, span);
+			case TQuantity(_):
+				return b.emitAbiCastId(emitLiteralId(b, value, span, TFloat), type, span);
 			case TNullable(element):
 				var innerId = switch value {
 					case NullValue: b.emitNullLiteral(TNull, span);
@@ -244,6 +246,8 @@ class InlineConstantEvaluator {
 		switch type {
 			case TAbstract(_, _, representation):
 				return new TypedExpression(TAbiCast(literal(value, span, representation)), type, span);
+			case TQuantity(_):
+				return new TypedExpression(TAbiCast(literal(value, span, TFloat)), type, span);
 			case TNullable(element):
 				var inner = switch value {
 					case NullValue: new TypedExpression(TNullLiteral, TNull, span);

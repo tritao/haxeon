@@ -250,11 +250,14 @@ class IrArrayFactory {
 	 * function lowered is checked to leave no ordinary array operation on inline value lanes (`IrValueArrayLanes`).
 	 */
 	public static function lower(program:IrProgram, ?scratch:IrPassScratch,
-			?stageMemos:compiler.ir.reuse.IrStageMemos, ?lanes:compiler.ir.IrVerifier.IrValueArrayLanes):Void {
+			?stageMemos:compiler.ir.reuse.IrStageMemos, ?lanes:compiler.ir.IrVerifier.IrValueArrayLanes,
+			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):Void {
 		var builder = scratch == null ? new compiler.ir.IrBodyBuilder() : scratch.bodyBuilder;
+		if (stageMemos != null)
+			stageMemos.chainRuns(program.functions);
 		program.functions = compiler.ir.pipeline.IrFunctionStages.run(IrArrayFactoryPass.STAGE,
 			new IrArrayFactoryPass(program, builder, lanes, stageMemos),
-			program.functions, stageMemos, builder);
+			program.functions, stageMemos, builder, null, changes);
 	}
 
 	/** Whether `body` calls the factory, whose symbol id is `name`. */
@@ -336,6 +339,7 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	final memos:Null<compiler.ir.reuse.IrStageMemos>;
 	final facts:Null<compiler.ir.reuse.IrStageFacts>;
 	final name = IrSymbol.of(IrArrayFactory.NAME).id;
+	var names:Null<compiler.ir.pipeline.IrFunctionIndex> = null;
 	var typed = false;
 	final emptyHelpers:Map<String, IrType> = [];
 
@@ -367,6 +371,9 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 	override public function appendsOnly():Bool
 		return true;
 
+	override public function finishAppends():Bool
+		return true;
+
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries,
 			summariesChanged:Bool, signaturesChanged:Bool):Bool {
 		var checked = lanes;
@@ -384,9 +391,15 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex):Void {
+		this.names = names;
 		if (memos == null && lanes != null)
 			lanes.prepareParallel();
 	}
+
+	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
+			names:compiler.ir.pipeline.IrFunctionIndex,
+			run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void
+		prepare(functions, summaries, names);
 
 	override public function fact(kind:Int, key:String):Int {
 		var checked = lanes, interned = facts;
@@ -432,18 +445,23 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 		}
 	}
 
-	override public function finish(functions:Array<IrFunction>):Array<IrFunction> {
+	override public function finishAppended(functions:haxe.ds.ReadOnlyArray<IrFunction>,
+			run:Null<compiler.ir.pipeline.IrFunctionPass.IrStageRun>):Array<IrFunction> {
 		var hasEmpty = !Maps.isEmpty(emptyHelpers);
 		if (!typed && !hasEmpty)
-			return functions;
-		var result = hasEmpty ? functions.copy() : functions;
+			return [];
+		var added:Array<IrFunction> = [];
 		if (hasEmpty) {
 			var helperNames = [for (key in emptyHelpers.keys()) key];
 			helperNames.sort(Reflect.compare);
-			var presentFunctions:Map<String, Bool> = [];
-			for (fn in result)
-				if (emptyHelpers.exists(fn.name))
-					presentFunctions.set(fn.name, true);
+			var index = names;
+			var presentFunctions:Null<Map<String, Bool>> = null;
+			if (index == null) {
+				presentFunctions = [];
+				for (fn in functions)
+					if (emptyHelpers.exists(fn.name))
+						presentFunctions.set(fn.name, true);
+			}
 			var wantedGlobals:Map<String, Bool> = [for (h in helperNames) IrArrayFactory.emptyGlobalName(h) => true],
 				presentFields:Map<String, Bool> = [],
 				nextFields:Null<Array<IrStaticField>> = null;
@@ -461,17 +479,19 @@ class IrArrayFactoryPass extends compiler.ir.pipeline.IrFunctionPass {
 					nextFields.push({name: globalName, type: arrayType});
 					presentFields.set(globalName, true);
 				}
-				if (!presentFunctions.exists(helperName)) {
+				var alreadyPresent = index != null ? index.exists(helperName)
+					: (presentFunctions != null && presentFunctions.exists(helperName));
+				if (!alreadyPresent) {
 					var make = () -> IrArrayFactory.buildEmptyHelper(helperName, arrayType);
-					result.push(memos == null ? make() : memos.namedHelpers.take(helperName, make, builder));
-					presentFunctions.set(helperName, true);
+					added.push(memos == null ? make() : memos.namedHelpers.take(helperName, make, builder));
+					if (presentFunctions != null)
+						presentFunctions.set(helperName, true);
 				}
 			}
 			if (nextFields != null)
 				program.staticFields = nextFields;
 		}
-		program.functions = result;
 		IrProgramAssembler.ensureArrayRuntime(program, typed, typed, false);
-		return program.functions;
+		return added;
 	}
 }

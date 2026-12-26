@@ -978,3 +978,4 @@ indexed-narrowing	42
 intersection-narrowing	42
 safe-cast	42
 switch-type-tests	42
+string-split-once	42

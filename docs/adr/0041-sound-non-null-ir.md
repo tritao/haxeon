@@ -4,7 +4,7 @@ Date: 2026-12-12
 
 ## Status
 
-Proposed.
+Accepted (Stages 1–3 landed; Stage 4 gated on [ADR 0006](0006-haxeon-only-compiler-source.md)).
 
 ## Context
 

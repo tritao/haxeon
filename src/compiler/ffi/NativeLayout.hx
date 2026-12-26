@@ -152,7 +152,7 @@ class NativeLayout {
 			case TInt: Primitive("i32");
 			case TInt64: Primitive("i64");
 			case TBool: Primitive("c_bool");
-			case TFloat: Primitive("f64");
+			case TFloat | TQuantity(_): Primitive("f64");
 			case TNativeScalar(name): Primitive(name);
 			case TAbstract(declaration, _,
 				_) if (StringTools.endsWith(declaration.name, "RawPtr")): Pointer(Primitive("void"));
