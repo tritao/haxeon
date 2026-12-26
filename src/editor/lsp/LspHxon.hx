@@ -22,6 +22,7 @@ import std.expression.Context;
 import std.schema.FieldProvenance;
 import std.schema.HxonPath;
 import std.schema.Schema;
+import std.schema.StructSchema;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -210,6 +211,8 @@ class LspHxon {
 			var key = Paths.key(path);
 			files.remove(key);
 			programCache.remove(key);
+			if (!FileSystem.exists(path))
+				catalog = null;
 		}
 		if (!opened.keys().hasNext())
 			programCache.clear();
@@ -279,8 +282,14 @@ class LspHxon {
 			case Ok(parsed): parsed;
 			case Err(_): null;
 		}
-		var imports = document == null ? (previous == null ? [] : previous.imports)
-			: [for (directive in document.imports) importedPath(path, directive.target)];
+		var scan:Null<HxonScan> = null;
+		var imports = if (document != null) {
+			[for (directive in document.imports) importedPath(path, directive.target)];
+		} else {
+			scan = new HxonScan(source.bytes);
+			var scanned = [for (directive in scan.imports) importedPath(path, directive.target)];
+			scanned.length > 0 || previous == null ? scanned : previous.imports;
+		};
 		var schema = document == null || !document.roots.exists(root -> root.kind == "schema") ? null
 			: switch Schema.ofDocument(document) {
 				case Ok(contract): contract;
@@ -294,7 +303,8 @@ class LspHxon {
 			document: document,
 			imports: imports,
 			schema: schema,
-			revision: ++fileRevision
+			revision: ++fileRevision,
+			scan: scan
 		};
 		files.set(key, entry);
 		return entry;
@@ -321,6 +331,7 @@ class LspHxon {
 		for (folder in folders)
 			search(folder, true, found, visited);
 		for (path in opened) {
+			found.paths.set(Paths.key(path), path);
 			if (!Path.isAbsolute(path)
 				|| folders.exists(folder -> Paths.keyContains(Paths.key(folder), Paths.key(path))))
 				continue;
@@ -613,28 +624,75 @@ class LspHxon {
 		var path = contract.path,
 			entry = path == null ? null : file(path),
 			document = entry == null ? null : entry.document;
-		if (document == null)
-			return null;
-		for (rule in document.roots[0].children)
-			if (rule.labels.contains(kind))
-				for (field in rule.children)
-					if (field.labels.contains(name)) {
-						var value = field.field("default");
-						return value == null ? null : value.text();
-					}
-		return null;
+		if (document != null)
+			for (rule in document.roots[0].children)
+				if (rule.labels.contains(kind))
+					for (field in rule.children)
+						if (field.labels.contains(name)) {
+							var value = field.field("default");
+							if (value != null)
+								return value.text();
+						}
+		var fallback = contract.schema.fieldRule(kind, name)?.fallback;
+		return fallback == null ? null : StructSchema.formatExpression(fallback);
 	}
 
-	/** What `contract` says of a field: its type, values, default and description, as Markdown. */
+	static function fieldBounds(rule:Schema.FieldRule):{
+		min:Null<Float>,
+		max:Null<Float>,
+		minUnit:Null<String>,
+		maxUnit:Null<String>
+	} {
+		var range = rule.range;
+		return {
+			min: range != null ? range.min : rule.min,
+			max: range != null ? range.max : rule.max,
+			minUnit: range != null ? range.canonicalUnit : rule.minUnit,
+			maxUnit: range != null ? range.canonicalUnit : rule.maxUnit
+		};
+	}
+
+	static function formatBound(n:Float, unit:Null<String>):String {
+		var text = n == 0.0 ? "0" : (Math.floor(n) == n && n >= -2147483648.0 && n <= 2147483647.0
+			? Std.string(Std.int(n)) : Std.string(n));
+		return unit == null || unit == "" ? text : text + unit;
+	}
+
+	static function fieldDetail(field:Schema.FieldRule):String {
+		var detail = field.type,
+			bounds = fieldBounds(field),
+			min = bounds.min,
+			max = bounds.max;
+		if (min != null && max != null)
+			detail += ' [${formatBound(min, bounds.minUnit)}..${formatBound(max, bounds.maxUnit)}]';
+		else if (min != null)
+			detail += ' [>= ${formatBound(min, bounds.minUnit)}]';
+		else if (max != null)
+			detail += ' [<= ${formatBound(max, bounds.maxUnit)}]';
+		if (field.required)
+			detail += ", required";
+		return detail;
+	}
+
+	/** What `contract` says of a field: its type, values, bounds, default and description, as Markdown. */
 	function ruleText(contract:Null<HxonContract>, kind:String, name:String):Null<String> {
 		var rule = contract == null ? null : contract.schema.fieldRule(kind, name);
 		if (contract == null || rule == null)
 			return null;
-		var line = '`${rule.type}`', values = rule.values, value = defaultText(contract, kind, name);
+		var line = '`${rule.type}`',
+			values = rule.values,
+			bounds = fieldBounds(rule),
+			min = bounds.min,
+			max = bounds.max,
+			value = defaultText(contract, kind, name);
 		if (rule.required)
 			line += ", required";
 		if (values != null)
 			line += ", one of " + [for (value in values) '`${haxe.Json.stringify(value)}`'].join(", ");
+		if (min != null)
+			line += ', min `${formatBound(min, bounds.minUnit)}`';
+		if (max != null)
+			line += ', max `${formatBound(max, bounds.maxUnit)}`';
 		if (value != null)
 			line += ', default `${oneLine(value)}`';
 		return rule.description == null ? line : line + "\n\n" + rule.description;
@@ -850,18 +908,30 @@ class LspHxon {
 		});
 		if (found != null)
 			return found;
-		// The directive opens its file even while that file does not parse.
-		var entry = file(path), own = entry == null ? null : entry.document;
-		if (own == null)
+		// The directive opens its file even while that file or this one does not parse.
+		var entry = file(path);
+		if (entry == null)
 			return null;
-		for (directive in own.imports)
-			if (touches(offset, directive.start, directive.end)) {
-				var target = importedPath(path, directive.target);
-				if (file(target) == null)
-					return null;
-				var start = {line: 0, character: 0};
-				return {uri: documents.uri(target), range: {start: start, end: start}};
-			}
+		var own = entry.document;
+		if (own != null) {
+			for (directive in own.imports)
+				if (touches(offset, directive.start, directive.end)) {
+					var target = importedPath(path, directive.target);
+					if (file(target) == null)
+						return null;
+					var start = {line: 0, character: 0};
+					return {uri: documents.uri(target), range: {start: start, end: start}};
+				}
+		} else {
+			for (directive in scanOf(entry).imports)
+				if (touches(offset, directive.start, directive.end)) {
+					var target = importedPath(path, directive.target);
+					if (file(target) == null)
+						return null;
+					var start = {line: 0, character: 0};
+					return {uri: documents.uri(target), range: {start: start, end: start}};
+				}
+		}
 		return null;
 	}
 
@@ -992,7 +1062,8 @@ class LspHxon {
 				var rule = ruleText(contract, target.kind, refPath.field);
 				if (rule != null)
 					return hoverJson(program, refPath.fullRange,
-						code('#${refPath.id}.${refPath.field}') + "\n\n" + rule);
+						code('#${refPath.id}.${refPath.field}') + "\n\n" + rule
+						+ '\n\nFrom `${header(target)}` at ${place(program, target.range())}.');
 				return null;
 			}
 			for (rule in defaultBlocks(parsed)) {
@@ -1151,8 +1222,7 @@ class LspHxon {
 						continue;
 					for (name => field in rule.fields)
 						if (!frame.fields.contains(name))
-							offer(name, FIELD_ITEM, cursor.assigned ? name : name + " = ",
-								field.required ? field.type + ", required" : field.type,
+							offer(name, FIELD_ITEM, cursor.assigned ? name : name + " = ", fieldDetail(field),
 								ruleText(contract, kind, name));
 					if (!frame.defaults)
 						for (child in rule.children)
@@ -1181,8 +1251,8 @@ class LspHxon {
 										block.label == null ? block.kind : block.kind + " " + block.label,
 										Path.withoutDirectory(member.path));
 				case ReferenceField(id):
-					var kind:Null<String> = null;
-					for (member in parts(main)) {
+					var kind:Null<String> = null, members = parts(main);
+					for (member in members) {
 						for (block in scanOf(member).headers)
 							if (block.id == id) {
 								kind = block.kind;
@@ -1195,8 +1265,7 @@ class LspHxon {
 						var rule = schema.rule(kind);
 						if (rule != null)
 							for (name => field in rule.fields)
-								offer(name, FIELD_ITEM, name, field.required ? field.type + ", required" : field.type,
-									ruleText(contract, kind, name));
+								offer(name, FIELD_ITEM, name, fieldDetail(field), ruleText(contract, kind, name));
 					}
 					var parsed = program(main).document,
 						target = parsed == null ? null : parsed.byId(id);
@@ -1204,6 +1273,15 @@ class LspHxon {
 						for (field in target.fields)
 							offer(field.name, FIELD_ITEM, field.name, null,
 								ruleText(contract, target.kind, field.name));
+					else
+						for (member in members) {
+							var authored = scanOf(member).blockFields.get(id);
+							if (authored == null)
+								continue;
+							for (name in authored)
+								offer(name, FIELD_ITEM, name, null,
+									kind == null ? null : ruleText(contract, kind, name));
+						}
 				case Nowhere:
 			}
 		}
@@ -1285,6 +1363,7 @@ private typedef HxonToken = {
 private class HxonFrame {
 	/** The block's kind, null for the file itself, a record or a bracket. */
 	public final kind:Null<String>;
+	public final id:Null<String>;
 	public final defaults:Bool;
 
 	/** What opened a record or bracket, empty for a block or the file. */
@@ -1299,8 +1378,9 @@ private class HxonFrame {
 	/** Whether the kind of a nested block was read, but not its braces. */
 	public var header = false;
 
-	public function new(kind:Null<String>, defaults:Bool, bracket:String) {
+	public function new(kind:Null<String>, defaults:Bool, bracket:String, ?id:Null<String>) {
 		this.kind = kind;
+		this.id = id;
 		this.defaults = defaults;
 		this.bracket = bracket;
 	}
@@ -1341,6 +1421,12 @@ private class HxonScan {
 	public final roots:Array<String> = [];
 
 	public final headers:Array<{kind:String, label:Null<String>, id:Null<String>}> = [];
+
+	/** `import "..."` directives scanned directly from tokens, even while the file does not parse. */
+	public final imports:Array<{target:String, start:Int, end:Int}> = [];
+
+	/** Field names authored inside blocks with an `#id`, keyed by block ID. */
+	public final blockFields:Map<String, Array<String>> = [];
 
 	public function new(bytes:Bytes) {
 		this.bytes = bytes;
@@ -1470,6 +1556,13 @@ private class HxonScan {
 		return typed == Text || typed == Identity ? Nowhere : Item(top);
 	}
 
+	static function decodeString(literal:String):Null<String> {
+		if (literal.length < 2 || !StringTools.startsWith(literal, "\"") || !StringTools.endsWith(literal, "\""))
+			return null;
+		var parsed:Dynamic = try haxe.Json.parse(literal) catch (_:haxe.Exception) null;
+		return (parsed is String) ? cast parsed : null;
+	}
+
 	/** Reads every token and returns what was open before the one at `stop`. The first walk (`stop` -1) also finds the blocks. */
 	function walk(stop:Int):Array<HxonFrame> {
 		var stack = [new HxonFrame(null, false, "")], found = stack;
@@ -1480,6 +1573,16 @@ private class HxonScan {
 			var token = tokens[index], top = stack[stack.length - 1], after = stop >= 0 && index >= stop;
 			switch token.type {
 				case Word if (top.bracket == "" && !after):
+					if (stop < 0 && token.text == "import" && !operand(index) && index + 1 < tokens.length
+						&& tokens[index + 1].type == Text) {
+						var nextToken = index + 2 < tokens.length ? tokens[index + 2] : null;
+						if (nextToken == null || (nextToken.type != Text && nextToken.type != Identity
+							&& !(nextToken.type == Mark && nextToken.text == "{"))) {
+							var target = decodeString(tokens[index + 1].text);
+							if (target != null && target != "")
+								imports.push({target: target, start: token.start, end: tokens[index + 1].end});
+						}
+					}
 					top.header = token.text != "else" && !operand(index);
 				case Mark:
 					switch token.text {
@@ -1493,7 +1596,7 @@ private class HxonScan {
 									roots.push(block.kind);
 							}
 							stack.push(block == null ? new HxonFrame(null, false, "{")
-								: new HxonFrame(block.kind, block.defaults, ""));
+								: new HxonFrame(block.kind, block.defaults, "", block.id));
 						case "[" | "(":
 							stack.push(new HxonFrame(null, false, token.text));
 						case "]" | ")":
@@ -1506,9 +1609,17 @@ private class HxonScan {
 							if (stack.length > 1)
 								stack.pop();
 						case "=" if (top.bracket == "" && index > 0 && tokens[index - 1].type == Word):
-							top.fields.push(tokens[index - 1].text);
+							var name = tokens[index - 1].text;
+							top.fields.push(name);
+							if (stop < 0 && top.id != null) {
+								var list = blockFields.get(top.id);
+								if (list == null)
+									blockFields.set(top.id, list = []);
+								if (!list.contains(name))
+									list.push(name);
+							}
 							if (!after) {
-								top.field = tokens[index - 1].text;
+								top.field = name;
 								top.header = false;
 							}
 						default:

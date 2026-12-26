@@ -41,6 +41,8 @@ class LspHxonMain {
 		hovers();
 		completions();
 		brokenCompletions();
+		crossFileImportsAndInMemoryEdits();
+		schemaCompletionAndRangeHover();
 		formatting();
 		otherRequests();
 		deferred();
@@ -544,6 +546,217 @@ class LspHxonMain {
 			"walls"
 		],
 			"#id.field completion on an incomplete document");
+	}
+
+	static function completionItem(protocol:LspProtocol, path:String, text:String, label:String):Null<Dynamic> {
+		var at = text.indexOf("|"),
+			source = text.substr(0, at) + text.substr(at + 1),
+			version = 2 + sequence;
+		change(protocol, path, version, source);
+		var position = new SourceFile("", source).lspPosition(haxe.io.Bytes.ofString(text.substr(0, at)).length),
+			items:Array<Dynamic> = ask(protocol, "completion", path, position).items;
+		for (item in items)
+			if (item.label == label)
+				return item;
+		return null;
+	}
+
+	/** Recursive imports, cycle safety, and unsaved in-memory edits in imported files across definition, hover, and completion. */
+	static function crossFileImportsAndInMemoryEdits():Void {
+		var protocol = workspace();
+		var kitSchema =
+			'schema "Project" {\n'
+			+ '  block "Project" { labels = 1 children = ["wall", "pipe", "finish"] }\n'
+			+ '  block "wall" {\n'
+			+ '    labels = 1\n'
+			+ '    field "material" { type = "String" values = ["oak", "cedar", "brick"] default = "brick" description = "Wall surface." }\n'
+			+ '    field "thickness" { type = "quantity:length" default = 150mm min = 50mm max = 5000mm description = "Total wall thickness." }\n'
+			+ '    field "coat" { type = "reference:finish" required = false }\n'
+			+ '  }\n'
+			+ '  block "finish" {\n'
+			+ '    labels = 1\n'
+			+ '    field "sheen" { type = "String" values = ["matte", "satin", "gloss"] default = "matte" description = "Surface sheen." }\n'
+			+ '  }\n'
+			+ '  block "pipe" {\n'
+			+ '    labels = 1\n'
+			+ '    field "through" { type = "reference:wall" required = false }\n'
+			+ '    field "clear" { type = "quantity:length" required = false }\n'
+			+ '  }\n'
+			+ '}\n';
+		var partsFinish = 'finish "Oil" #oil { sheen = "satin" }\n';
+		var kitDisk =
+			'import "parts/finish.hxon"\n\nwall "Timber" #timber { material = "oak" thickness = 180mm coat = #oil }\n';
+		var siteDoc = 'import "kits/kit.hxon"\n\nProject "Cabin" {\n'
+			+ '  pipe "Supply" #sup { through = #timber clear = #timber.thickness }\n'
+			+ '  wall "Gable" #gable { coat = #oil material = #oil.sheen }\n'
+			+ '}\n';
+		write("site/project.schema.hxon", kitSchema);
+		write("site/kits/parts/finish.hxon", partsFinish);
+		write("site/kits/kit.hxon", kitDisk);
+		write("site/site.hxon", siteDoc);
+		protocol = serve();
+		open(protocol, "site/site.hxon", siteDoc);
+
+		// 1. Go-to-definition on import path string (including nested relative paths and broken host file).
+		var startPos = {line: 0, character: 0};
+		same(ask(protocol, "definition", "site/site.hxon", where(siteDoc, "kits/kit.hxon").start),
+			{uri: uri("site/kits/kit.hxon"), range: {start: startPos, end: startPos}},
+			"import path string jumps to line 1 of imported kit");
+
+		// 2. Transitive recursive import go-to-definition & hover (#oil and #oil.sheen from kits/parts/finish.hxon).
+		same(ask(protocol, "definition", "site/site.hxon", where(siteDoc, "#oil", "coat = ").start),
+			{uri: uri("site/kits/parts/finish.hxon"), range: where(partsFinish, "#oil")},
+			"recursive import #id jumps to leaf file");
+		same(ask(protocol, "definition", "site/site.hxon", where(siteDoc, "sheen", "#oil.").start),
+			{uri: uri("site/kits/parts/finish.hxon"), range: where(partsFinish, 'sheen = "satin"')},
+			"recursive import #id.field jumps to leaf field");
+		var oilHover = hoverText(protocol, "site/site.hxon", where(siteDoc, "#oil", "coat = ").start);
+		contains(oilHover, 'finish "Oil" #oil', "hover on recursively imported #id shows header");
+		contains(oilHover, 'sheen = "satin"', "hover on recursively imported #id shows fields");
+		contains(oilHover, "site/kits/parts/finish.hxon:1:1", "hover on recursively imported #id shows source file");
+
+		// 3. Unsaved in-memory edits in imported file take precedence over disk for definition, hover, and completion!
+		var kitUnsaved = 'import "parts/finish.hxon"\n\n// Added in memory only\n'
+			+ 'wall "Timber" #timber { material = "oak" thickness = 220mm coat = #oil }\n'
+			+ 'wall "Cedar" #cedar { material = "cedar" thickness = 240mm }\n';
+		open(protocol, "site/kits/kit.hxon", kitUnsaved);
+		var siteWithCedar = StringTools.replace(siteDoc, "through = #timber clear = #timber.thickness",
+			"through = #cedar clear = #cedar.thickness");
+		change(protocol, "site/site.hxon", 2, siteWithCedar);
+
+		same(ask(protocol, "definition", "site/site.hxon", where(siteWithCedar, "#cedar", "through = ").start),
+			{uri: uri("site/kits/kit.hxon"), range: where(kitUnsaved, "#cedar")},
+			"unsaved imported #id go-to-definition");
+		same(ask(protocol, "definition", "site/site.hxon", where(siteWithCedar, "thickness", "#cedar.").start),
+			{uri: uri("site/kits/kit.hxon"), range: where(kitUnsaved, "thickness = 240mm")},
+			"unsaved imported #id.field go-to-definition");
+		var cedarHover = hoverText(protocol, "site/site.hxon", where(siteWithCedar, "#cedar", "through = ").start);
+		contains(cedarHover, 'wall "Cedar" #cedar', "unsaved imported #id hover shows header");
+		contains(cedarHover, "thickness = 240mm", "unsaved imported #id hover shows unsaved fields");
+		contains(cedarHover, "site/kits/kit.hxon:5:1", "unsaved imported #id hover shows updated line");
+		var cedarFieldHover = hoverText(protocol, "site/site.hxon", where(siteWithCedar, "thickness", "#cedar.").start);
+		contains(cedarFieldHover, "thickness = 240mm", "unsaved imported #id.field hover shows value");
+		contains(cedarFieldHover, "min `50mm`, max `5000mm`", "unsaved imported #id.field hover shows schema range");
+		contains(cedarFieldHover, "Total wall thickness.", "unsaved imported #id.field hover shows doc");
+		contains(cedarFieldHover, "site/kits/kit.hxon:5:42", "unsaved imported #id.field hover shows updated location");
+
+		// 4. Cross-file completion respects @:Reference(kind) and picks up unsaved in-memory imported blocks & fields!
+		var head = 'import "kits/kit.hxon"\nProject "Cabin" {\n';
+		same(complete(protocol, "site/site.hxon", head + '  pipe "P" { through = #| }\n}').labels,
+			["#timber", "#cedar"], "reference:wall completion includes unsaved imported #cedar and excludes #oil");
+		same(complete(protocol, "site/site.hxon", head + '  pipe "P" { clear = #| }\n}').labels,
+			["#timber", "#cedar", "#oil"],
+			"untyped # completion includes recursively imported #oil and unsaved #cedar");
+		same(complete(protocol, "site/site.hxon", head + '  pipe "P" { clear = #cedar.| }\n}', "thickness").text,
+			head + '  pipe "P" { clear = #cedar.thickness }\n}', "#id.field completion on unsaved imported block");
+
+		// 5. Clicking import path still works even while the importing file has a syntax error (freshly opened incomplete file).
+		var brokenImportDoc = 'import "kits/kit.hxon"\nProject "Broken" {\n  pipe "P" { through = #';
+		open(protocol, "site/broken.hxon", brokenImportDoc);
+		same(ask(protocol, "definition", "site/broken.hxon", where(brokenImportDoc, "kits/kit.hxon").start),
+			{uri: uri("site/kits/kit.hxon"), range: {start: startPos, end: startPos}},
+			"import go-to-definition works inside a freshly opened incomplete file");
+		same(complete(protocol, "site/broken.hxon", brokenImportDoc + "|").labels,
+			["#timber", "#cedar"], "completion resolves imports inside a freshly opened incomplete file");
+
+		// 6. Schema-less #id.field completion still discovers fields from imported blocks even when main is incomplete.
+		write("free_imp/kit.hxon", 'item #k1 { alpha = 1 beta = 2 }\n');
+		var freeMain = 'import "kit.hxon"\nRoot { x = #k1.|';
+		open(protocol, "free_imp/main.hxon", 'import "kit.hxon"\nRoot { x = 1 }\n');
+		same(complete(protocol, "free_imp/main.hxon", freeMain).labels, ["alpha", "beta"],
+			"schema-less #id.field completion on imported block in incomplete document");
+
+		// 7. Import cycle detection: does not hang, reports cycle diagnostic, and import go-to-definition still works.
+		var cycA = 'import "b.hxon"\nNode #a { next = #b }\n';
+		var cycB = 'import "a.hxon"\nNode #b { next = #a }\n';
+		write("cycle/a.hxon", cycA);
+		write("cycle/b.hxon", cycB);
+		var cycDiags = open(protocol, "cycle/a.hxon", cycA);
+		contains((cycDiags.get("cycle/b.hxon") ?? []).join("\n"), "Import cycle", "import cycle diagnostic");
+		same(ask(protocol, "definition", "cycle/a.hxon", where(cycA, "b.hxon").start),
+			{uri: uri("cycle/b.hxon"), range: {start: startPos, end: startPos}},
+			"import go-to-definition still works in an import cycle");
+		same(complete(protocol, "cycle/a.hxon", 'import "b.hxon"\nNode #a { next = #| }\n').labels,
+			["#a", "#b"], "completion terminates cleanly on import cycle");
+	}
+
+	/** `.schema.hxon`-driven child-block, field-name (with docs/units/ranges), enum/choice completion, and rich range/unit hover. */
+	static function schemaCompletionAndRangeHover():Void {
+		var protocol = workspace();
+		var richSchema =
+			'schema "Assembly" {\n'
+			+ '  block "Assembly" { labels = 1 children = ["panel", "fastener"] }\n'
+			+ '  block "panel" {\n'
+			+ '    labels = 1\n'
+			+ '    children = ["cutout"]\n'
+			+ '    field "width" { type = "quantity:length" min = 400mm max = 3m default = 1200mm description = "Clear panel width." }\n'
+			+ '    field "thickness" { type = "quantity:length" min = 12mm max = 100mm default = 24mm description = "Core thickness." }\n'
+			+ '    field "plies" { type = "Int" min = 1 max = 9 default = 3 description = "Ply count." }\n'
+			+ '    field "finish" { type = "String" values = ["raw", "oiled", "lacquered"] default = "raw" description = "Surface finish." }\n'
+			+ '  }\n'
+			+ '  block "cutout" {\n'
+			+ '    field "diameter" { type = "quantity:length" min = 5mm description = "Hole diameter." }\n'
+			+ '  }\n'
+			+ '  block "fastener" {\n'
+			+ '    field "grade" { type = "String" values = ["A2", "A4"] }\n'
+			+ '  }\n'
+			+ '}\n';
+		// Open the schema in memory only (unsaved) to verify unsaved schema discovery too!
+		open(protocol, "asm/assembly.schema.hxon", richSchema);
+		var doc = 'Assembly "Frame" {\n'
+			+ '  panel "Side" #side {\n'
+			+ '    width = 1500mm\n'
+			+ '    thickness = 30mm\n'
+			+ '    plies = 5\n'
+			+ '    finish = "oiled"\n'
+			+ '    cutout { diameter = 12mm }\n'
+			+ '  }\n'
+			+ '}\n';
+		open(protocol, "asm/frame.hxon", doc);
+
+		// 1. Child-block + field-name completion inside matching schema blocks.
+		var panelBody = 'Assembly "Frame" {\n  panel "Side" {\n    |\n  }\n}\n';
+		same(complete(protocol, "asm/frame.hxon", panelBody).labels,
+			["width", "thickness", "plies", "finish", "cutout"],
+			"panel block completes valid fields and child block kinds");
+		var widthItem = completionItem(protocol, "asm/frame.hxon", panelBody, "width");
+		if (widthItem == null)
+			throw "Missing width completion item";
+		contains(widthItem.detail, "quantity:length [400mm..3m]", "completion detail includes type and unit range");
+		contains(widthItem.documentation.value, "min `400mm`, max `3m`",
+			"completion doc includes mixed-unit min/max range");
+		contains(widthItem.documentation.value, "Clear panel width.", "completion doc includes description");
+		var cutoutItem = completionItem(protocol, "asm/frame.hxon",
+			'Assembly "Frame" {\n  panel "Side" { cutout { | } }\n}\n', "diameter");
+		if (cutoutItem == null)
+			throw "Missing diameter completion item";
+		contains(cutoutItem.detail, "quantity:length [>= 5mm], required",
+			"completion detail includes min-only unit bound and required");
+
+		// 2. Enum/choice string value completion on assignment.
+		same(complete(protocol, "asm/frame.hxon", 'Assembly "Frame" {\n  panel "Side" { finish = | }\n}\n',
+			"oiled").text,
+			'Assembly "Frame" {\n  panel "Side" { finish = "oiled" }\n}\n',
+			"enum choice value completion on bare assignment");
+		same(complete(protocol, "asm/frame.hxon", 'Assembly "Frame" {\n  panel "Side" { finish = "|" }\n}\n',
+			"lacquered").text,
+			'Assembly "Frame" {\n  panel "Side" { finish = "lacquered" }\n}\n',
+			"enum choice value completion inside quotes");
+
+		// 3. Schema-backed hover displays field documentation, type, unit, and min/max ranges!
+		change(protocol, "asm/frame.hxon", sequence + 10, doc);
+		var widthHover = hoverText(protocol, "asm/frame.hxon", where(doc, "width = 1500mm").start);
+		for (part in ["`quantity:length`", "min `400mm`", "max `3m`", "default `1200mm`", "Clear panel width."])
+			contains(widthHover, part, "hover on mixed-unit ranged field");
+		var thickHover = hoverText(protocol, "asm/frame.hxon", where(doc, "thickness = 30mm").start);
+		for (part in ["`quantity:length`", "min `12mm`", "max `100mm`", "default `24mm`", "Core thickness."])
+			contains(thickHover, part, "hover on same-unit ranged field");
+		var pliesHover = hoverText(protocol, "asm/frame.hxon", where(doc, "plies = 5").start);
+		for (part in ["`Int`", "min `1`", "max `9`", "default `3`", "Ply count."])
+			contains(pliesHover, part, "hover on scalar Int ranged field");
+		var diamHover = hoverText(protocol, "asm/frame.hxon", where(doc, "diameter = 12mm").start);
+		for (part in ["`quantity:length`", "required", "min `5mm`", "Hole diameter."])
+			contains(diamHover, part, "hover on min-only required quantity field");
 	}
 
 	static function formatting():Void {
