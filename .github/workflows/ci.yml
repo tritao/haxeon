@@ -285,7 +285,7 @@ jobs:
 
       - name: Fast checks (format, type-check, docs, boundaries)
         if: matrix.platform == 'linux-fast'
-        run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
+        run: scripts/test.sh ci --only format-check,self-build,package-modules,no-nul-literals,no-null-safety-off,no-untyped,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting
 
       - name: Linux GC_DEBUG native tests
         if: matrix.platform == 'linux-fast'
@@ -323,7 +323,7 @@ jobs:
 
       - name: Integration suites
         if: matrix.platform == 'linux-integration'
-        run: scripts/test.sh ci --exclude format-check,self-build,package-modules,no-nul-literals,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler,self-hosting,bootstrap-loads,differential-tests
+        run: scripts/test.sh ci --exclude format-check,self-build,package-modules,no-nul-literals,no-null-safety-off,no-untyped,test-registration,host-bindings,cli-boundary,api-model,docs-guides,integer-text,null-safety-setting,driver-default,wasm-backend,wasm-parity,static-init-order-wasm,structural-iteration-wasm,dynamic-string-wasm,compiler-gaps-wasm,null-reassignment-wasm,mixed-array-wasm,enum-typedef-wasm,nullable-enum-pattern-wasm,wasm-gc-wasmtime,aot-programs,aot-programs-release,aot-programs-sanitized,aot-compiler,self-hosting,bootstrap-loads,differential-tests
 
       - name: Compiler, differential, and runtime gates (full on schedule/dispatch)
         if: matrix.platform == 'linux-arm64' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
