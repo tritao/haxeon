@@ -85,6 +85,68 @@ class HlTrapRegionMain {
 			rejected = Std.string(error).indexOf("is not between it and its handler") >= 0;
 		expect(rejected, "an instruction of the try placed after its handler is rejected");
 		Sys.println("PASS: an instruction that runs inside a trap but lies past its handler is rejected");
+
+		verifyReleaseCleanup();
+	}
+
+	/**
+	 * Release HL lowering eliminates self-moves, dead constant loads left by fused jumps and `Incr`/`Decr`,
+	 * and fuses boolean equality branches into `JumpTrue`/`JumpFalse` while keeping validation intact.
+	 */
+	static function verifyReleaseCleanup():Void {
+		var program =
+			Frontend.compile("
+			@:noInline function work(n:Int, s:Null<String>, flag:Bool):Int {
+				var count = 0;
+				if (s != null) count++;
+				if (flag == false) count += 2;
+				for (i in 0...n)
+					if ((i & 1) == 0) count++;
+				return count;
+			}
+			function main():Int return work(10, 'ok', false) + work(5, null, true);
+		");
+		var indices:Map<String, Int> = [];
+		var code = HlLower.lowerStableMeasured(program, new compiler.backend.hl.incremental.HlSymbolTable(), indices,
+			null, null, 0, false).code;
+		HlValidator.validate(code, null, false);
+		var workIndex = indices.get(Frontend.functionName("work"));
+		expect(workIndex != null, "work function present in lowered release module");
+		var foundWork = false;
+		for (fn in code.functions) {
+			for (op in fn.opcodes)
+				switch op {
+					case Move(dst, src):
+						expect(dst != src, "release lowering must eliminate self-moves");
+					default:
+				}
+			if (fn.functionIndex != workIndex)
+				continue;
+			foundWork = true;
+			var hasJumpNull = false, hasIncr = false, hasJumpBool = false;
+			for (index in 0...fn.opcodes.length) {
+				switch fn.opcodes[index] {
+					case LoadNull(_):
+						throw "dead LoadNull left in work";
+					case JumpNull(_, _) | JumpNotNull(_, _):
+						hasJumpNull = true;
+					case Incr(_) | Decr(_):
+						hasIncr = true;
+						if (index > 0)
+							switch fn.opcodes[index - 1] {
+								case LoadInt(_, _): throw "dead LoadInt left before Incr/Decr";
+								default:
+							}
+					case JumpTrue(_, _) | JumpFalse(_, _):
+						hasJumpBool = true;
+					default:
+				}
+			}
+			expect(hasJumpNull && hasIncr && hasJumpBool,
+				"expected work function to emit null jump, bool jump, and Incr without dead loads");
+		}
+		expect(foundWork, "work function found in release module");
+		Sys.println("PASS: release HL cleanup strips self-moves, dead constant loads, and fuses boolean branches");
 	}
 
 	static function expect(condition:Bool, message:String):Void {

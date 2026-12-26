@@ -72,11 +72,26 @@ class HlRegisterAllocation {
 	final writtenOnceWithOne:Array<Bool> = [];
 	final oneInBlock:Array<Int> = [];
 
+	/** Copy-coalescing adjacency list per register for `run`: all `Move` partners of a register. */
+	final moveHead:Array<Int> = [];
+
+	final moveTarget:Array<Int> = [];
+	final moveNext:Array<Int> = [];
+
+	/** Scratch for `cleanup`: dead-instruction flags, live bitset, compacted positions, referenced labels, used registers. */
+	final deadOps:Array<Bool> = [];
+
+	final liveRow:Array<Int> = [];
+	final keptPositions:Array<Int> = [];
+	final referencedLabels:Array<Bool> = [];
+	final usedRegs:Array<Bool> = [];
+
 	/** Bound callbacks for `HlRegisters.each`, avoiding per-function closure allocations. */
 	var noteRegister:(Int, Bool) -> Void = (_, _) -> {};
 
 	var collectOp:(Int, Bool) -> Void = (_, _) -> {};
 	var noteWrite:(Int, Bool) -> Void = (_, _) -> {};
+	var markUsed:(Int, Bool) -> Void = (_, _) -> {};
 	var livenessRow = 0;
 
 	public function new() {
@@ -97,6 +112,7 @@ class HlRegisterAllocation {
 			if (written)
 				writtenReg = register;
 		};
+		markUsed = (register, _) -> usedRegs[register] = true;
 	}
 
 	inline function blockEnd(block:Int, blocks:Int, length:Int):Int
@@ -218,103 +234,15 @@ class HlRegisterAllocation {
 			if (body.opcodes[index] == HlOp.Ref)
 				pinned[body.b[index]] = true;
 		// Blocks: a block starts at the first instruction, at a label and after any jump or exit.
-		labels.truncate(0);
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Label) {
-				var id = body.a[index];
-				while (labels.length <= id)
-					labels.push(-1);
-				labels[id] = index;
-			}
-		fillFalse(starts, length + 1);
-		starts[0] = true;
-		for (index in 0...length) {
-			var op:HlOp = body.opcodes[index];
-			if (op == HlOp.Label)
-				starts[index] = true;
-			if (HlBody.jumpsOp(op) || exits(op))
-				starts[index + 1] = true;
-		}
-		blockStarts.truncate(0);
-		blockOf.truncate(0);
-		for (index in 0...length) {
-			if (starts[index])
-				blockStarts.push(index);
-			blockOf.push(blockStarts.length - 1);
-		}
-		var blocks = blockStarts.length;
-		successorStart.truncate(0);
-		successors.truncate(0);
-		for (block in 0...blocks) {
-			var end = blockEnd(block, blocks, length) - 1, op:HlOp = body.opcodes[end];
-			successorStart.push(successors.length);
-			if (op == HlOp.Switch) {
-				var start = body.c[end], targetCount = body.d[end];
-				for (i in 0...targetCount)
-					addSuccessor(block, blockOf[labels[body.pool[start + i]]]);
-			} else {
-				var target = HlBody.jumpTargetOf(op, body.a[end], body.b[end], body.c[end]);
-				if (target >= 0)
-					addSuccessor(block, blockOf[labels[target]]);
-			}
-			var falls = op != HlOp.Jump && !exits(op);
-			if (falls && block + 1 < blocks)
-				successors.push(block + 1);
-		}
-		successorStart.push(successors.length);
+		var blocks = buildBlocks(body, length);
 		// Most functions have no trap; only those need the handlers each block is protected by.
-		var handlers:Null<Array<Array<Int>>> = null;
-		for (index in 0...length)
-			if (body.opcodes[index] == HlOp.Trap) {
-				handlers = activeHandlers(body, blocks, length);
-				if (handlers == null)
-					return registerTypes;
-				break;
-			}
+		var handlers = computeHandlers(body, blocks, length);
+		if (hasTrap && handlers == null)
+			return registerTypes;
 		// Uses before definitions per block, then the live sets to a fixed point. Each set is a row of `words` words in one
 		// array per kind, block after block.
 		var words = (count + 31) >> 5;
-		fill(used, blocks * words, 0);
-		fill(defined, blocks * words, 0);
-		fill(liveIn, blocks * words, 0);
-		fill(liveOut, blocks * words, 0);
-		fill(thrown, words, 0);
-		for (block in 0...blocks) {
-			livenessRow = block * words;
-			for (index in blockStarts[block]...blockEnd(block, blocks, length))
-				HlRegisters.each(body, index, noteRegister);
-		}
-		var changed = true;
-		while (changed) {
-			changed = false;
-			var block = blocks;
-			while (block-- > 0) {
-				var base = block * words;
-				for (edge in successorStart[block]...successorStart[block + 1]) {
-					var from = successors[edge] * words;
-					for (word in 0...words)
-						liveOut[base + word] |= liveIn[from + word];
-				}
-				for (word in 0...words)
-					thrown[word] = 0;
-				// What a handler protecting this block reads is live from its first instruction to its last.
-				if (handlers != null)
-					for (handler in handlers[block]) {
-						var from = handler * words;
-						for (word in 0...words) {
-							liveOut[base + word] |= liveIn[from + word];
-							thrown[word] |= liveIn[from + word];
-						}
-					}
-				for (word in 0...words) {
-					var at = base + word, next = used[at] | (liveOut[at] & ~defined[at]) | thrown[word];
-					if (next != liveIn[at]) {
-						liveIn[at] = next;
-						changed = true;
-					}
-				}
-			}
-		}
+		computeLiveness(body, blocks, length, words, handlers);
 		// Exact live intervals built by walking blocks and instructions backwards (producing ascending lists per register).
 		fill(regHead, count, -1);
 		rangeStart.truncate(0);
@@ -418,6 +346,25 @@ class HlRegisterAllocation {
 				slots.truncate(0);
 		}
 		typesWithSlots.truncate(0);
+		fill(moveHead, count, -1);
+		moveTarget.truncate(0);
+		moveNext.truncate(0);
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Move) {
+				var dst = body.a[index], src = body.b[index];
+				if (dst != src && registerTypes[dst] == registerTypes[src]) {
+					if (!pinned[src]) {
+						moveTarget.push(src);
+						moveNext.push(moveHead[dst]);
+						moveHead[dst] = moveTarget.length - 1;
+					}
+					if (!pinned[dst]) {
+						moveTarget.push(dst);
+						moveNext.push(moveHead[src]);
+						moveHead[src] = moveTarget.length - 1;
+					}
+				}
+			}
 		for (register in order) {
 			var head = regHead[register], firstStart = rangeStart[head];
 			var type = registerTypes[register], slots = slotsByType.get(type), chosen = -1;
@@ -427,12 +374,25 @@ class HlRegisterAllocation {
 			}
 			if (slots.length == 0)
 				typesWithSlots.push(type);
-			// Fast path: reuse a slot whose live ranges all end at or before `firstStart`.
-			for (slot in slots)
-				if (slotEnd[slot] <= firstStart) {
-					chosen = slot;
+			// Coalescing preference: share a copy partner's already-assigned slot when live intervals are disjoint,
+			// turning `Move(dst, src)` into a removable self-move `Move(r, r)`.
+			var edge = moveHead[register];
+			while (edge >= 0) {
+				var partner = moveTarget[edge];
+				var preferred = mapping[partner];
+				if (preferred >= 0 && (slotEnd[preferred] <= firstStart || intervalsDisjoint(head, preferred))) {
+					chosen = preferred;
 					break;
 				}
+				edge = moveNext[edge];
+			}
+			// Fast path: reuse a slot whose live ranges all end at or before `firstStart`.
+			if (chosen < 0)
+				for (slot in slots)
+					if (slotEnd[slot] <= firstStart) {
+						chosen = slot;
+						break;
+					}
 			// Exact-hole path: reuse a slot whose intervals are disjoint from `register`'s intervals.
 			if (chosen < 0)
 				for (slot in slots)
@@ -454,13 +414,320 @@ class HlRegisterAllocation {
 			assignToSlot(head, chosen);
 			mapping[register] = chosen;
 		}
-		if (types.length == count)
+		var identity = types.length == count;
+		if (identity)
+			for (register in 0...count)
+				if (mapping[register] >= 0 && mapping[register] != register) {
+					identity = false;
+					break;
+				}
+		if (identity)
 			return registerTypes;
 		// A register no instruction names keeps no slot; nothing refers to it.
 		for (index in 0...length)
 			HlRegisters.renameInPlace(body, index, mapping);
 		return types.copy();
 	}
+
+	var hasTrap = false;
+
+	function buildBlocks(body:HlBodyBuilder, length:Int):Int {
+		labels.truncate(0);
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Label) {
+				var id = body.a[index];
+				while (labels.length <= id)
+					labels.push(-1);
+				labels[id] = index;
+			}
+		fillFalse(starts, length + 1);
+		starts[0] = true;
+		for (index in 0...length) {
+			var op:HlOp = body.opcodes[index];
+			if (op == HlOp.Label)
+				starts[index] = true;
+			if (HlBody.jumpsOp(op) || exits(op))
+				starts[index + 1] = true;
+		}
+		blockStarts.truncate(0);
+		blockOf.truncate(0);
+		for (index in 0...length) {
+			if (starts[index])
+				blockStarts.push(index);
+			blockOf.push(blockStarts.length - 1);
+		}
+		var blocks = blockStarts.length;
+		successorStart.truncate(0);
+		successors.truncate(0);
+		for (block in 0...blocks) {
+			var end = blockEnd(block, blocks, length) - 1, op:HlOp = body.opcodes[end];
+			successorStart.push(successors.length);
+			if (op == HlOp.Switch) {
+				var start = body.c[end], targetCount = body.d[end];
+				for (i in 0...targetCount)
+					addSuccessor(block, blockOf[labels[body.pool[start + i]]]);
+			} else {
+				var target = HlBody.jumpTargetOf(op, body.a[end], body.b[end], body.c[end]);
+				if (target >= 0)
+					addSuccessor(block, blockOf[labels[target]]);
+			}
+			var falls = op != HlOp.Jump && !exits(op);
+			if (falls && block + 1 < blocks)
+				successors.push(block + 1);
+		}
+		successorStart.push(successors.length);
+		return blocks;
+	}
+
+	function computeHandlers(body:HlBodyBuilder, blocks:Int, length:Int):Null<Array<Array<Int>>> {
+		hasTrap = false;
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Trap) {
+				hasTrap = true;
+				return activeHandlers(body, blocks, length);
+			}
+		return null;
+	}
+
+	function computeLiveness(body:HlBodyBuilder, blocks:Int, length:Int, words:Int,
+			handlers:Null<Array<Array<Int>>>):Void {
+		fill(used, blocks * words, 0);
+		fill(defined, blocks * words, 0);
+		fill(liveIn, blocks * words, 0);
+		fill(liveOut, blocks * words, 0);
+		fill(thrown, words, 0);
+		for (block in 0...blocks) {
+			livenessRow = block * words;
+			for (index in blockStarts[block]...blockEnd(block, blocks, length))
+				HlRegisters.each(body, index, noteRegister);
+		}
+		var changed = true;
+		while (changed) {
+			changed = false;
+			var block = blocks;
+			while (block-- > 0) {
+				var base = block * words;
+				for (edge in successorStart[block]...successorStart[block + 1]) {
+					var from = successors[edge] * words;
+					for (word in 0...words)
+						liveOut[base + word] |= liveIn[from + word];
+				}
+				for (word in 0...words)
+					thrown[word] = 0;
+				// What a handler protecting this block reads is live from its first instruction to its last.
+				if (handlers != null)
+					for (handler in handlers[block]) {
+						var from = handler * words;
+						for (word in 0...words) {
+							liveOut[base + word] |= liveIn[from + word];
+							thrown[word] |= liveIn[from + word];
+						}
+					}
+				for (word in 0...words) {
+					var at = base + word, next = used[at] | (liveOut[at] & ~defined[at]) | thrown[word];
+					if (next != liveIn[at]) {
+						liveIn[at] = next;
+						changed = true;
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Post-allocation cleanup for release functions:
+	 * 1. Removes no-op self-moves (`Move(r, r)`),
+	 * 2. Removes dead pure definitions (`LoadInt`, `LoadFloat`, `LoadBool`, `LoadNull`, `LoadString`, `LoadType`, `Move`)
+	 *    left behind by fused null/bool jumps, `foldIncrements`, or dead copies, using exact CFG/trap-aware liveness,
+	 * 3. Removes fall-through `Jump(L)` instructions that land directly on `Label(L)` and any labels made unreferenced,
+	 * 4. Compacts `debugLocations`, `assignments`, and any non-argument registers that are no longer referenced.
+	 */
+	public function cleanup(body:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int,
+			debugLocations:Array<compiler.backend.hl.HlFunction.HlDebugLocation>,
+			assignments:Null<Array<compiler.backend.hl.HlFunction.HlDebugAssignment>>):Array<Int> {
+		var length = body.length;
+		if (length == 0)
+			return registerTypes;
+		var count = registerTypes.length;
+		fillFalse(pinned, count);
+		for (index in 0...length)
+			if (body.opcodes[index] == HlOp.Ref)
+				pinned[body.b[index]] = true;
+		var blocks = buildBlocks(body, length);
+		var handlers = computeHandlers(body, blocks, length);
+		fillFalse(deadOps, length);
+		var anyDead = false;
+		if (hasTrap && handlers == null) {
+			for (index in 0...length)
+				if (body.opcodes[index] == HlOp.Move && body.a[index] == body.b[index]) {
+					deadOps[index] = true;
+					anyDead = true;
+				}
+		} else {
+			var words = (count + 31) >> 5;
+			computeLiveness(body, blocks, length, words, handlers);
+			fill(liveRow, words, 0);
+			var block = blocks;
+			while (block-- > 0) {
+				var start = blockStarts[block], end = blockEnd(block, blocks, length) - 1;
+				var base = block * words;
+				var hasThrown = false;
+				if (handlers != null && handlers[block].length > 0) {
+					hasThrown = true;
+					for (word in 0...words)
+						thrown[word] = 0;
+					for (handler in handlers[block]) {
+						var from = handler * words;
+						for (word in 0...words)
+							thrown[word] |= liveIn[from + word];
+					}
+				}
+				for (word in 0...words)
+					liveRow[word] = liveOut[base + word] | (hasThrown ? thrown[word] : 0);
+				var index = end;
+				while (index >= start) {
+					var op:HlOp = body.opcodes[index];
+					if (op == HlOp.Move && body.a[index] == body.b[index]) {
+						deadOps[index] = true;
+						anyDead = true;
+						index--;
+						continue;
+					}
+					if (isPureDef(op)) {
+						var dst = body.a[index], word = dst >> 5, bit = 1 << (dst & 31);
+						if (!pinned[dst] && (liveRow[word] & bit) == 0) {
+							deadOps[index] = true;
+							anyDead = true;
+							index--;
+							continue;
+						}
+					}
+					writtenReg = -1;
+					readRegs.truncate(0);
+					HlRegisters.each(body, index, collectOp);
+					if (writtenReg >= 0) {
+						var word = writtenReg >> 5, bit = 1 << (writtenReg & 31);
+						if (!hasThrown || (thrown[word] & bit) == 0)
+							liveRow[word] &= ~bit;
+					}
+					for (k in 0...readRegs.length) {
+						var reg = readRegs[k];
+						liveRow[reg >> 5] |= 1 << (reg & 31);
+					}
+					index--;
+				}
+			}
+		}
+		// Remove unconditional jumps to an immediately following label (skipping dead ops and adjacent labels).
+		var droppedJump = false;
+		for (index in 0...length) {
+			if (deadOps[index] || body.opcodes[index] != HlOp.Jump)
+				continue;
+			var target = body.a[index], next = index + 1;
+			while (next < length) {
+				if (deadOps[next]) {
+					next++;
+					continue;
+				}
+				if (body.opcodes[next] == HlOp.Label) {
+					if (body.a[next] == target) {
+						deadOps[index] = true;
+						anyDead = true;
+						droppedJump = true;
+						break;
+					}
+					next++;
+					continue;
+				}
+				break;
+			}
+		}
+		if (droppedJump && labels.length > 0) {
+			fillFalse(referencedLabels, labels.length);
+			for (index in 0...length) {
+				if (deadOps[index])
+					continue;
+				var op:HlOp = body.opcodes[index];
+				if (op == HlOp.Switch) {
+					var start = body.c[index], targetCount = body.d[index];
+					for (i in 0...targetCount) {
+						var id = body.pool[start + i];
+						if (id >= 0 && id < referencedLabels.length)
+							referencedLabels[id] = true;
+					}
+				} else {
+					var target = HlBody.jumpTargetOf(op, body.a[index], body.b[index], body.c[index]);
+					if (target >= 0 && target < referencedLabels.length)
+						referencedLabels[target] = true;
+				}
+			}
+			for (index in 0...length)
+				if (!deadOps[index] && body.opcodes[index] == HlOp.Label) {
+					var id = body.a[index];
+					if (id < referencedLabels.length && !referencedLabels[id])
+						deadOps[index] = true;
+				}
+		}
+		if (!anyDead)
+			return registerTypes;
+		var located = debugLocations.length == length, kept = 0;
+		keptPositions.truncate(0);
+		for (index in 0...length) {
+			keptPositions.push(kept);
+			if (deadOps[index])
+				continue;
+			if (kept != index)
+				body.copyRow(kept, index);
+			if (located)
+				debugLocations[kept] = debugLocations[index];
+			kept++;
+		}
+		keptPositions.push(kept);
+		body.truncate(kept);
+		if (located)
+			debugLocations.truncate(kept);
+		if (assignments != null)
+			for (index in 0...assignments.length) {
+				var assignment = assignments[index];
+				assignments[index] = {
+					name: assignment.name,
+					position: assignment.position < 0 ? assignment.position : keptPositions[assignment.position],
+					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : keptPositions[assignment.scopeEnd]
+				};
+			}
+		// Compact away any non-argument registers that have no remaining uses or definitions.
+		fillFalse(usedRegs, count);
+		for (reg in 0...argumentCount)
+			usedRegs[reg] = true;
+		for (index in 0...kept)
+			HlRegisters.each(body, index, markUsed);
+		var allUsed = true;
+		for (reg in argumentCount...count)
+			if (!usedRegs[reg]) {
+				allUsed = false;
+				break;
+			}
+		if (allUsed)
+			return registerTypes;
+		fill(mapping, count, -1);
+		var nextTypes = this.types;
+		nextTypes.truncate(0);
+		for (reg in 0...count)
+			if (usedRegs[reg]) {
+				mapping[reg] = nextTypes.length;
+				nextTypes.push(registerTypes[reg]);
+			}
+		for (index in 0...kept)
+			HlRegisters.renameInPlace(body, index, mapping);
+		return nextTypes.copy();
+	}
+
+	static inline function isPureDef(op:HlOp):Bool
+		return switch op {
+			case HlOp.LoadInt, HlOp.LoadFloat, HlOp.LoadString, HlOp.LoadBool, HlOp.LoadNull, HlOp.LoadType,
+				HlOp.Move: true;
+			default: false;
+		};
 
 	/**
 	 * Rewrites `r = r + one` and `r = r - one` in `body`, whose registers are allocated, to `Incr r` and `Decr r`: a value and the
