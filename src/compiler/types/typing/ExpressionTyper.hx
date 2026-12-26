@@ -1557,6 +1557,16 @@ class ExpressionTyper {
 			anyAnnotation = true;
 		}
 		if (!anyAnnotation) {
+			for (declaration in program.classes)
+				if (isStructDeclaration(session.classDecls.get(declaration.name))) {
+					if (declaration.metadata.length > 0)
+						typeAnnotationUses(declaration.metadata, declaration.name, annotationNames, structSchemas,
+							abstractSchemas, null);
+					for (field in declaration.fields)
+						if (!field.isStatic && field.metadata.length > 0)
+							typeAnnotationUses(field.metadata, declaration.name + "." + field.name, annotationNames,
+								structSchemas, abstractSchemas, null);
+				}
 			if (semantic != null)
 				semantic.hasNativeAnnotations = false;
 			return;

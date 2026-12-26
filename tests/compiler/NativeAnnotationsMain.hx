@@ -351,6 +351,20 @@ function main():Int {
 		var reflectionExit = GeneratedProgramRunner.exitCode(reflectionResult);
 		expect(reflectionExit == 42, 'nested TypeInfo reflection test returned $reflectionExit');
 
+		// Warm struct-member patch must still reject unknown annotations even when the program declares no @:annotation.
+		var warmUnknown = new Compiler("stdlib");
+		warmUnknown.update("Position.hx", "struct Position { public var value:Int; }");
+		warmUnknown.update("Main.hx", "class Main { static function main():Int return new Position(1).value; }");
+		warmUnknown.compile("Main");
+		warmUnknown.update("Position.hx", "struct Position { @:Unknown(1) public var value:Int; }");
+		var rejectedWarmUnknown = false;
+		try {
+			warmUnknown.compile("Main");
+		} catch (error:CompileError) {
+			rejectedWarmUnknown = error.diagnostic.message.indexOf('Unknown annotation "Unknown"') >= 0;
+		}
+		expect(rejectedWarmUnknown, 'warm struct edit without declared annotations must reject unknown annotation');
+
 		Sys.println("PASS: declared annotations are checked and typed values reach descriptors");
 	}
 

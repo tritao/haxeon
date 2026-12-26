@@ -985,163 +985,174 @@ class DeclarationIndex {
 	 * running recorded signature checks only for unkept declarations. Restores prior index state on any error.
 	 */
 	public function patchClasses(patches:Array<{prev:AstClass, next:AstClass}>, allClasses:Array<AstClass>,
-			recorded:Null<RecordedChecks>):Void->Void {
-				var prevRevision = revision;
-				// Pre-check that no patched class introduces a duplicate member or collides with a module-level function.
-				for (patch in patches) {
-					var decl = patch.next, seen = new SymbolMap<Bool>();
-					for (field in decl.fields) {
-						var qn = decl.name + "." + field.name, sym = SymbolTable.intern(field.name);
-						if (seen.exists(sym))
-							fail('Duplicate declaration "$qn"', field.span);
-						if (moduleFunctions.exists(qn))
-							fail('Module-level function "${field.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
-								field.span);
-						seen.set(sym, true);
-					}
-					for (method in decl.methods) {
-						var qn = decl.name + "." + method.name, sym = SymbolTable.intern(method.name);
-						if (seen.exists(sym))
-							fail('Duplicate declaration "$qn"', method.span);
-						if (moduleFunctions.exists(qn))
-							fail('Module-level function "${method.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
-								method.span);
-						seen.set(sym, true);
-					}
-				}
-				// Snapshot overwritten entries so any validation CompileError leaves the committed index intact.
-				var backups:Array<{
-					prev:AstClass,
-					next:AstClass,
-					prevEntry:Null<ResolvedTypeEntry>,
-					wasChecked:Bool,
-					oldConstraints:Array<{
-						owner:SymbolId,
-						params:Null<Map<String, CompilerType>>,
-						constraints:Null<SymbolMap<Array<AstTypeConstraint>>>
-					}>
+			recorded:Null<RecordedChecks>):{
+				rollback:Void->Void,
+				commit:Void->Void
+			} {
+		var prevRevision = revision, prevTypes = types;
+		// Pre-check that no patched class introduces a duplicate member or collides with a module-level function.
+		for (patch in patches) {
+			var decl = patch.next, seen = new SymbolMap<Bool>();
+			for (field in decl.fields) {
+				var qn = decl.name + "." + field.name, sym = SymbolTable.intern(field.name);
+				if (seen.exists(sym))
+					fail('Duplicate declaration "$qn"', field.span);
+				if (moduleFunctions.exists(qn))
+					fail('Module-level function "${field.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
+						field.span);
+				seen.set(sym, true);
+			}
+			for (method in decl.methods) {
+				var qn = decl.name + "." + method.name, sym = SymbolTable.intern(method.name);
+				if (seen.exists(sym))
+					fail('Duplicate declaration "$qn"', method.span);
+				if (moduleFunctions.exists(qn))
+					fail('Module-level function "${method.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
+						method.span);
+				seen.set(sym, true);
+			}
+		}
+		// Snapshot overwritten entries so any validation CompileError leaves the committed index intact.
+		var backups:Array<{
+			prev:AstClass,
+			next:AstClass,
+			prevEntry:Null<ResolvedTypeEntry>,
+			wasChecked:Bool,
+			oldConstraints:Array<{
+				owner:SymbolId,
+				params:Null<Map<String, CompilerType>>,
+				constraints:Null<SymbolMap<Array<AstTypeConstraint>>>
+			}>
+		}> = [];
+		var invalidatedChecked:Array<SymbolId> = [];
+		for (patch in patches) {
+			var prev = patch.prev,
+				next = patch.next,
+				nameSym = SymbolTable.intern(prev.name),
+				oldConstraints:Array<{
+					owner:SymbolId,
+					params:Null<Map<String, CompilerType>>,
+					constraints:Null<SymbolMap<Array<AstTypeConstraint>>>
 				}> = [];
-				var invalidatedChecked:Array<SymbolId> = [];
-				for (patch in patches) {
-					var prev = patch.prev,
-						next = patch.next,
-						nameSym = SymbolTable.intern(prev.name),
-						oldConstraints:Array<{
-							owner:SymbolId,
-							params:Null<Map<String, CompilerType>>,
-							constraints:Null<SymbolMap<Array<AstTypeConstraint>>>
-						}> = [];
-					for (method in prev.methods) {
-						var mSym = SymbolTable.known(prev.name + "." + method.name);
-						if (!mSym.isNone() && (typeParametersByOwner.exists(mSym) || typeConstraints.exists(mSym)))
-							oldConstraints.push({
-								owner: mSym,
-								params: typeParametersByOwner.get(mSym),
-								constraints: typeConstraints.get(mSym)
-							});
-					}
-					backups.push({
-						prev: prev,
-						next: next,
-						prevEntry: typeEntries.get(nameSym),
-						wasChecked: checked.exists(nameSym),
-						oldConstraints: oldConstraints
+			for (method in prev.methods) {
+				var mSym = SymbolTable.known(prev.name + "." + method.name);
+				if (!mSym.isNone() && (typeParametersByOwner.exists(mSym) || typeConstraints.exists(mSym)))
+					oldConstraints.push({
+						owner: mSym,
+						params: typeParametersByOwner.get(mSym),
+						constraints: typeConstraints.get(mSym)
 					});
-				}
-				function restore():Void {
-					symbolsCache = null;
-					for (b in backups) {
-						var nameSym = SymbolTable.intern(b.prev.name);
-						for (method in b.next.methods) {
-							var mSym = SymbolTable.known(b.next.name + "." + method.name);
-							if (!mSym.isNone()) {
-								typeParametersByOwner.remove(mSym);
-								typeConstraints.remove(mSym);
-							}
-						}
-						for (c in b.oldConstraints) {
-							if (c.params != null)
-								typeParametersByOwner.set(c.owner, c.params);
-							if (c.constraints != null)
-								typeConstraints.set(c.owner, c.constraints);
-						}
-						classes.set(b.prev.name, b.prev);
-						if (b.prevEntry != null)
-							typeEntries.set(nameSym, b.prevEntry);
-						if (b.wasChecked)
-							checked.set(nameSym, true);
-						else
-							checked.remove(nameSym);
+			}
+			backups.push({
+				prev: prev,
+				next: next,
+				prevEntry: typeEntries.get(nameSym),
+				wasChecked: checked.exists(nameSym),
+				oldConstraints: oldConstraints
+			});
+		}
+		function restore():Void {
+			symbolsCache = null;
+			for (b in backups) {
+				var nameSym = SymbolTable.intern(b.prev.name);
+				for (field in b.next.fields)
+					declaredTypes.forgetField(field);
+				for (method in b.next.methods) {
+					declaredTypes.forgetFunction(method);
+					var mSym = SymbolTable.known(b.next.name + "." + method.name);
+					if (!mSym.isNone()) {
+						typeParametersByOwner.remove(mSym);
+						typeConstraints.remove(mSym);
 					}
-					for (sym in invalidatedChecked)
-						checked.set(sym, true);
-					revision = prevRevision;
 				}
+				for (c in b.oldConstraints) {
+					if (c.params != null)
+						typeParametersByOwner.set(c.owner, c.params);
+					if (c.constraints != null)
+						typeConstraints.set(c.owner, c.constraints);
+				}
+				classes.set(b.prev.name, b.prev);
+				if (b.prevEntry != null)
+					typeEntries.set(nameSym, b.prevEntry);
+				if (b.wasChecked)
+					checked.set(nameSym, true);
+				else
+					checked.remove(nameSym);
+			}
+			for (sym in invalidatedChecked)
+				checked.set(sym, true);
+			bindTypes(prevTypes);
+			revision = prevRevision;
+		}
+		function commit():Void {
+			for (b in backups) {
+				for (field in b.prev.fields)
+					declaredTypes.forgetField(field);
+				for (method in b.prev.methods)
+					declaredTypes.forgetFunction(method);
+			}
+		}
+		try {
+			symbolsCache = null;
+			for (b in backups) {
+				var next = b.next, nameSym = SymbolTable.intern(next.name);
+				for (c in b.oldConstraints) {
+					typeParametersByOwner.remove(c.owner);
+					typeConstraints.remove(c.owner);
+				}
+				classes.set(next.name, next);
+				var internalSpan = next.visibility.isInternal() ? next.span : null;
+				if (internalSpan != null)
+					internalTypes.set(next.name, internalSpan);
+				typeEntries.set(nameSym, new ResolvedTypeEntry(ClassType(next), internalSpan));
+				for (method in next.methods)
+					indexMethodTypeParameters(next.name, method);
+				checked.remove(nameSym);
+			}
+			if (recorded != null) {
+				var reads = recorded.reads, depth = reads.depth, kept = recorded.kept;
+				bindReads(reads);
 				try {
-					symbolsCache = null;
-					for (b in backups) {
-						var prev = b.prev, next = b.next, nameSym = SymbolTable.intern(next.name);
-						for (field in prev.fields)
-							declaredTypes.forgetField(field);
-						for (method in prev.methods)
-							declaredTypes.forgetFunction(method);
-						for (c in b.oldConstraints) {
-							typeParametersByOwner.remove(c.owner);
-							typeConstraints.remove(c.owner);
+					for (decl in allClasses) {
+						var path = decl.span.file.origin.path;
+						if (kept(decl.name, path))
+							continue;
+						var sym = SymbolTable.intern(decl.name);
+						if (checked.exists(sym)) {
+							checked.remove(sym);
+							invalidatedChecked.push(sym);
 						}
-						classes.set(next.name, next);
-						var internalSpan = next.visibility.isInternal() ? next.span : null;
-						if (internalSpan != null)
-							internalTypes.set(next.name, internalSpan);
-						typeEntries.set(nameSym, new ResolvedTypeEntry(ClassType(next), internalSpan));
-						for (method in next.methods)
-							indexMethodTypeParameters(next.name, method);
-						checked.remove(nameSym);
-					}
-					if (recorded != null) {
-						var reads = recorded.reads, depth = reads.depth, kept = recorded.kept;
-						bindReads(reads);
-						try {
-							for (decl in allClasses) {
-								var path = decl.span.file.origin.path;
-								if (kept(decl.name, path))
-									continue;
-								var sym = SymbolTable.intern(decl.name);
-								if (checked.exists(sym)) {
-									checked.remove(sym);
-									invalidatedChecked.push(sym);
-								}
-								reads.beginDeclaration(decl.name, path, decl.methods);
-								checkClass(decl);
-								reads.endTo(depth);
-							}
-						} catch (error:haxe.Exception) {
-							reads.endTo(depth);
-							bindReads(null);
-							throw error;
-						}
-						bindReads(null);
-						if (recorded.verify) {
-							var name = "";
-							try {
-								for (decl in allClasses)
-									if (kept(name = decl.name, decl.span.file.origin.path))
-										classChecks(decl);
-							} catch (error:CompileError) {
-								throw new InternalError('The record of the declaration of "$name" holds, but its checks now fail: ${error.message}');
-							}
-						}
-					} else {
-						for (patch in patches)
-							checkClass(patch.next);
+						reads.beginDeclaration(decl.name, path, decl.methods);
+						checkClass(decl);
+						reads.endTo(depth);
 					}
 				} catch (error:haxe.Exception) {
-					restore();
+					reads.endTo(depth);
+					bindReads(null);
 					throw error;
 				}
-				revision++;
-				return restore;
+				bindReads(null);
+				if (recorded.verify) {
+					var name = "";
+					try {
+						for (decl in allClasses)
+							if (kept(name = decl.name, decl.span.file.origin.path))
+								classChecks(decl);
+					} catch (error:CompileError) {
+						throw new InternalError('The record of the declaration of "$name" holds, but its checks now fail: ${error.message}');
+					}
+				}
+			} else {
+				for (patch in patches)
+					checkClass(patch.next);
 			}
+		} catch (error:haxe.Exception) {
+			restore();
+			throw error;
+		}
+		revision++;
+		return {rollback: restore, commit: commit};
+	}
 
 	/**
 	 * Registers all declarations from `program` (typically one lazily parsed and canonicalized module) into this index

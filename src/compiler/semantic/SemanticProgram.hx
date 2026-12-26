@@ -247,7 +247,8 @@ class SemanticProgram {
 			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
 				semantic:SemanticProgram,
 				hasExternChange:Bool,
-				rollback:Void->Void
+				rollback:Void->Void,
+				commit:Void->Void
 			}> {
 		if (isLazy || tolerated != null || declarations.revision != declarationsRevision
 			|| !declarations.sameLeftOut(leftOut))
@@ -261,7 +262,7 @@ class SemanticProgram {
 			|| program.classes.length != current.classes.length)
 			return null;
 		var patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}> = [];
-		var hasExternChange = false, hasGenericPatch = false, hasParallelMeta = false;
+		var hasExternChange = false, hasGenericPatch = false, hasParallelMeta = false, hasStructPatch = false;
 		var sources = classSources;
 		for (index in 0...current.classes.length) {
 			var prev = program.classes[index], cur = current.classes[index];
@@ -277,6 +278,8 @@ class SemanticProgram {
 				hasExternChange = true;
 			if (inferred.typeParameters.length > 0)
 				hasGenericPatch = true;
+			if (inferred.isStruct == true || prev.isStruct == true)
+				hasStructPatch = true;
 			if (hasParallelMetadata(prev) || hasParallelMetadata(inferred))
 				hasParallelMeta = true;
 			patches.push({index: index, prev: prev, next: inferred, raw: cur});
@@ -294,7 +297,7 @@ class SemanticProgram {
 			nextClassSources[p.index] = p.raw;
 			indexPatches.push({prev: p.prev, next: p.next});
 		}
-		var rollback = declarations.patchClasses(indexPatches, nextClasses, checks);
+		var patchedIndex = declarations.patchClasses(indexPatches, nextClasses, checks);
 		var nextSignatures = signatures.copy(),
 			nextMethodInfo = methodInfo.copy(),
 			nextSignaturesByOwner = signaturesByOwner.copy(),
@@ -362,9 +365,14 @@ class SemanticProgram {
 		next.replacedEnums = [];
 		next.parallelSafetyMetadata = hasParallelMeta ? null : parallelSafetyMetadata;
 		next.demandDeclarations = hasGenericPatch ? null : demandDeclarations;
-		next.hasNativeAnnotations = hasNativeAnnotations;
+		next.hasNativeAnnotations = hasStructPatch ? null : hasNativeAnnotations;
 		declarations.tolerateUnresolvedReadOnly = false;
-		return {semantic: next, hasExternChange: hasExternChange, rollback: rollback};
+		return {
+			semantic: next,
+			hasExternChange: hasExternChange,
+			rollback: patchedIndex.rollback,
+			commit: patchedIndex.commit
+		};
 	}
 
 	static function sameObjectArray<T>(left:Array<T>, right:Array<T>):Bool {

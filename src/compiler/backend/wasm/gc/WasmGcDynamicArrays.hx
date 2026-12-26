@@ -1021,8 +1021,8 @@ class WasmGcDynamicArrays {
 					var name = nameSym.name();
 					if (plan.hasEnumType(name))
 						enumElements.push({type: element, wasmType: plan.enumType(name)});
-				case Iterator(_):
-					iterators.push({type: element, wasmType: plan.iteratorType(element)});
+				case Iterator(inner):
+					iterators.push({type: element, wasmType: plan.iteratorType(inner)});
 				case Array(_):
 					var nested = WasmArraySemantics.nestedElement(element, true);
 					if (nested == null)

@@ -217,7 +217,7 @@ class FrontendTypingPhase {
 					semantic = patched.semantic;
 					patchedSemantic = true;
 					patchedHasExternChange = patched.hasExternChange;
-					context.state.registerDeclarationRollback(patched.rollback);
+					context.state.registerDeclarationPatch(patched.rollback, patched.commit);
 				} else {
 					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
 						recordedChecks(build, reads));

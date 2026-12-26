@@ -588,12 +588,15 @@ class SessionState {
 	 * no commit took is undone, the session scope's written values with the rest (`SessionScope`). A build starts with it, and a
 	 * build that fails or is dropped ends with it, so the state reads as it was taken.
 	 */
-	/** Registers a rollback closure to undo an in-place `DeclarationIndex.patchClasses` if this candidate build is not taken. */
-	public function registerDeclarationRollback(@:escaping rollback:Void->Void):Void
+	/** Registers rollback and commit closures for an in-place `DeclarationIndex.patchClasses` on this candidate build. */
+	public function registerDeclarationPatch(@:escaping rollback:Void->Void, @:escaping commit:Void->Void):Void {
 		sessionScope.pendingDeclarationRollback = rollback;
+		sessionScope.pendingDeclarationCommit = commit;
+	}
 
 	public function undoUntaken():Void {
 		var rollback = sessionScope.pendingDeclarationRollback;
+		sessionScope.pendingDeclarationCommit = null;
 		if (rollback != null) {
 			sessionScope.pendingDeclarationRollback = null;
 			rollback();

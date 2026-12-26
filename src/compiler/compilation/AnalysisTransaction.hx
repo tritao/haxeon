@@ -457,6 +457,7 @@ class AnalysisTransaction {
 			var prevSourcePackages = new compiler.SourcePackages(context.options.sourcePackages);
 			var localTolerated:Null<Array<Diagnostic>> = tolerateUnresolved ? [] : null;
 			var localToleratedIn:Null<Array<Null<String>>> = tolerateUnresolved ? [] : null;
+			var prevDeclTypes = semantic.declarations.types;
 			semantic.declarations.bindSourcePackages(prevSourcePackages);
 			semantic.declarations.tolerateUnresolvedReadOnly = false;
 			semantic.declarations.bindTolerated(localTolerated, localToleratedIn);
@@ -546,7 +547,7 @@ class AnalysisTransaction {
 				if (recoveredErrors.length > 0)
 					partial = typingSession.typePartialBodies();
 			} catch (error:haxe.Exception) {
-				cleanupTypingBindings(semantic, typingSession);
+				cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
 				if (PeakProbe.on())
 					PeakProbe.mark("fast-type-done", "typed=" + typedCount);
 				if (error is compiler.core.CancellationError)
@@ -554,7 +555,7 @@ class AnalysisTransaction {
 				// Unexpected typing condition (e.g. generic/dynamic edge case): fall back cleanly to full frontend.
 				return null;
 			}
-			cleanupTypingBindings(semantic, typingSession);
+			cleanupTypingBindings(semantic, typingSession, prevDeclTypes);
 			if (typingSession.recordsUnitLintFacts) {
 				var lintUnits = typingSession.programOutput.records.lintFacts().byUnit();
 				for (fn in typedFunctions)
@@ -756,10 +757,11 @@ class AnalysisTransaction {
 	}
 
 	static function cleanupTypingBindings(semantic:compiler.semantic.SemanticProgram,
-			typingSession:TypingSession):Void {
+			typingSession:TypingSession, prevTypes:compiler.types.DeclarationTypes):Void {
 		semantic.declarations.bindTolerated(semantic.tolerated, semantic.toleratedIn);
 		semantic.declarations.tolerateUnresolvedReadOnly = (semantic.tolerated != null);
 		semantic.declarations.bindReads(null);
+		semantic.declarations.bindTypes(prevTypes);
 		if (typingSession.types != null)
 			typingSession.types.endTyping();
 	}
