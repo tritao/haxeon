@@ -9,14 +9,18 @@ import std.thread.Thread;
 private typedef PreparationJob<T> = {
 	var prepare:Void->T;
 	var ready:T->Void;
-	var failed:Dynamic->Void;
+	var failed:Exception->Void;
 	var discard:T->Void;
 }
+
+private enum PreparationOutcome<T> {
+	Succeeded(value:T);
+	Failed(error:Exception);
+}
+
 private typedef PreparationResult<T> = {
 	var job:PreparationJob<T>;
-	var value:Null<T>;
-	var error:Dynamic;
-	var success:Bool;
+	var outcome:PreparationOutcome<T>;
 }
 
 /** Bounded worker for score compilation, patch/sample preparation and SF2 loading.
@@ -44,7 +48,7 @@ class AudioPreparation<T> implements Disposable {
 		#end
 	}
 	/** Returns false without taking ownership when the bounded queue is full. */
-	public function submit(escaping prepare:Void->T, escaping ready:T->Void, escaping failed:Dynamic->Void,
+	public function submit(escaping prepare:Void->T, escaping ready:T->Void, escaping failed:Exception->Void,
 			escaping discard:T->Void):Bool {
 		condition.acquire();
 		if (closed || outstanding == capacity) {
@@ -67,8 +71,8 @@ class AudioPreparation<T> implements Disposable {
 		return true;
 	}
 	function execute(job:PreparationJob<T>):PreparationResult<T> {
-		try return {job: job, value: job.prepare(), error: null, success: true}
-		catch (error:Exception) return {job: job, value: null, error: error, success: false};
+		try return {job: job, outcome: Succeeded(job.prepare())}
+		catch (error:Exception) return {job: job, outcome: Failed(error)};
 	}
 	#if !wasm
 	function run():Void {
@@ -100,19 +104,19 @@ class AudioPreparation<T> implements Disposable {
 		var failure:Null<Exception> = null;
 		for (result in ready) {
 			try {
-				if (disposed) {
-					if (result.success) result.job.discard(cast result.value);
-				} else if (!result.success) result.job.failed(result.error);
-				else {
-					var value:T = cast result.value;
-					try result.job.ready(value) catch (error:Exception) {
-						var cleanup:Null<Exception> = null;
-						try result.job.discard(value) catch (discardError:Exception) {
-							cleanup = discardError;
+				switch result.outcome {
+					case Succeeded(value):
+						if (disposed) result.job.discard(value);
+						else try result.job.ready(value) catch (error:Exception) {
+							var cleanup:Null<Exception> = null;
+							try result.job.discard(value) catch (discardError:Exception) {
+								cleanup = discardError;
+							}
+							result.job.failed(error);
+							if (cleanup != null) throw cleanup;
 						}
-						result.job.failed(error);
-						if (cleanup != null) throw cleanup;
-					}
+					case Failed(error):
+						if (!disposed) result.job.failed(error);
 				}
 			} catch (error:Exception) {
 				if (failure == null)
@@ -138,11 +142,13 @@ class AudioPreparation<T> implements Disposable {
 		condition.release();
 		disposed = true;
 		var failure:Null<Exception> = null;
-		for (result in abandoned) if (result.success) {
-			try result.job.discard(cast result.value) catch (error:Exception) {
-				if (failure == null)
-					failure = error;
-			}
+		for (result in abandoned) switch result.outcome {
+			case Succeeded(value):
+				try result.job.discard(value) catch (error:Exception) {
+					if (failure == null)
+						failure = error;
+				}
+			case Failed(_):
 		}
 		if (failure != null) throw failure;
 	}

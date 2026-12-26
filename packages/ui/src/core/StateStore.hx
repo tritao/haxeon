@@ -9,7 +9,7 @@ import haxeon.ui.core.NodeId;
 
 /** Haxe-owned per-widget state retained while views are rebuilt. */
 class StateStore implements Disposable {
-	final handles:IntNodeMap<Dynamic> = IntNodeMap(64);
+	final handles:IntNodeMap<Any> = IntNodeMap(64);
 	/** A native scope is its own lifetime record, rather than a signal-valued state wrapper. */
 	final scopes:IntNodeMap<ComponentScope> = IntNodeMap(64);
 	// A cached alternative owns its component instances even when their widget IDs match the visible alternative.
@@ -92,7 +92,7 @@ class StateStore implements Disposable {
 	}
 
 	/** The value stored for `id`: a mount's state or a node's binding. Throws when there is none. */
-	internal function value(id:NodeId):Dynamic {
+	internal function value(id:NodeId):Null<Any> {
 		if (!handles.exists(id.value)) throw Exception('Widget state has not been initialized for ${describe(id)}');
 		return handles.get(id.value);
 	}

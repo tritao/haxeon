@@ -277,8 +277,35 @@ class CommandResult {
 		return CommandResult(Cancelled(message));
 
 	/** The command failed with `error`, described as text. */
-	public static function failed(error:Dynamic):CommandResult
-		return CommandResult(Failed(error == null ? "Command failed" : '$error'));
+	public static function failed(error:Null<CommandFailure>):CommandResult {
+		var message:Null<String> = error;
+		return CommandResult(Failed(message == null ? "Command failed" : message));
+	}
+}
+
+/** Error text or `Exception` accepted by `CommandResult.failed`. */
+abstract CommandFailure(String) {
+	inline function new(message:String) this = message;
+
+	/** Wraps failure message text for `CommandResult.failed`. */
+	@:from public static inline function fromString(message:String):CommandFailure
+		return CommandFailure(message);
+
+	/** Wraps an `Exception` for `CommandResult.failed`. */
+	@:from public static inline function fromException(error:Exception):CommandFailure
+		return CommandFailure(error == null ? "Command failed" : '$error');
+
+	/** The failure message as text. */
+	@:to public inline function toString():String
+		return this;
+}
+
+/** Trace payload emitted for each property edit attempt (`CommandContext.onPropertyEdit`). */
+typedef PropertyEditEvent = {
+	final id:String;
+	final label:String;
+	final value:String;
+	final result:String;
 }
 
 /** Stable invocation data shared by menus, shortcuts, palettes, and scripts. */
@@ -298,7 +325,7 @@ class CommandContext {
 	/** What invoked the command, as the application names it, for its logs and tracing; ui does not read it. */
 	public final source:Null<String>;
 	/** Optional application trace hook for inspector edits. */
-	public var onPropertyEdit:Null<Dynamic->Void> = null;
+	public var onPropertyEdit:Null<PropertyEditEvent->Void> = null;
 
 	/** Invocation data for a command; everything is optional. */
 	public function new(?document:EditorDocument, ?selection:Array<String>,
