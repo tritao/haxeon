@@ -198,22 +198,25 @@ class ProgramTyperReuse {
 					}
 				}
 			} else if (carryClasses && (carriedSpecializations != null || !session.classDecls.exists(cached.name))) {
-				carried.push({
-					name: cached.name,
-					genericParameters: cached.genericParameters,
-					isValue: cached.isValue,
-					isFlat: cached.isFlat,
-					isPortable: cached.isPortable,
-					isNativeValue: cached.isNativeValue,
-					isNullSafe: cached.isNullSafe,
-					nativeLayouts: cached.nativeLayouts,
-					base: cached.base,
-					erasedStorage: cached.erasedStorage,
-					interfaces: cached.interfaces,
-					fields: cached.fields.copy(),
-					methods: cached.methods,
-					span: cached.span
-				});
+				if (StringTools.startsWith(cached.name, "$keypath:"))
+					carried.push({
+						name: cached.name,
+						genericParameters: cached.genericParameters,
+						isValue: cached.isValue,
+						isFlat: cached.isFlat,
+						isPortable: cached.isPortable,
+						isNativeValue: cached.isNativeValue,
+						isNullSafe: cached.isNullSafe,
+						nativeLayouts: cached.nativeLayouts,
+						base: cached.base,
+						erasedStorage: cached.erasedStorage,
+						interfaces: cached.interfaces,
+						fields: cached.fields.copy(),
+						methods: cached.methods,
+						span: cached.span
+					});
+				else
+					carried.push(cached);
 			}
 		}
 		if (carriedSpecializations == null)

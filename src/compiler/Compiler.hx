@@ -1299,6 +1299,7 @@ class Compiler {
 		var oldest = publication.oldestSnapshot();
 		// A computed memo the taken build did not use, of a kind it used, is of a function its program no longer has.
 		var session = candidate.sessionScope, snapshot = session.pipelineSnapshot;
+		session.pendingDeclarationRollback = null;
 		if (snapshot != null)
 			session.storedPipelineSnapshot.record(snapshot);
 		candidate.queries.sweep();

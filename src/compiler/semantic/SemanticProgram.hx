@@ -50,6 +50,7 @@ class SemanticProgram {
 	/** The lifetime group of each declaration that names one (`LifetimeGroups`), checked when the program is made. */
 	public final lifetimeGroups:Map<String, String>;
 	public final declarations:DeclarationIndex;
+	public final declarationsRevision:Int;
 	public final relations:TypeRelations;
 	public final signatures:Map<String, AstFunction>;
 	public final methodInfo:Map<String, SemanticMethodInfo>;
@@ -233,6 +234,190 @@ class SemanticProgram {
 		for (name => group in LifetimeGroups.of(inferred))
 			lifetimeGroups.set(name, group);
 		positions = null;
+	}
+
+	/**
+	 * Incrementally patches this validated semantic program when only class members changed (e.g. adding, editing, or
+	 * removing a private method or field in one module) while all non-class declarations and all class headers (names,
+	 * visibility, inheritance, interfaces, type parameters, modifiers, and metadata) remained identical. Returns null to
+	 * fall back to full `SemanticProgram.analyze` if any structural precondition does not hold.
+	 */
+	public function patchClasses(current:AstProgram,
+			leftOut:Null<Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>>,
+			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
+				semantic:SemanticProgram,
+				hasExternChange:Bool,
+				rollback:Void->Void
+			}> {
+		if (isLazy || tolerated != null || declarations.revision != declarationsRevision
+			|| !declarations.sameLeftOut(leftOut))
+			return null;
+		if (!sameObjectArray(program.aliases, current.aliases)
+			|| !sameObjectArray(program.enums, current.enums)
+			|| !sameObjectArray(program.abstracts, current.abstracts)
+			|| !sameNullableObjectArray(program.dimensions, current.dimensions)
+			|| !sameObjectArray(program.interfaces, current.interfaces)
+			|| !sameObjectArray(program.functions, current.functions)
+			|| program.classes.length != current.classes.length)
+			return null;
+		var patches:Array<{index:Int, prev:AstClass, next:AstClass, raw:AstClass}> = [];
+		var hasExternChange = false, hasGenericPatch = false, hasParallelMeta = false;
+		var sources = classSources;
+		for (index in 0...current.classes.length) {
+			var prev = program.classes[index], cur = current.classes[index];
+			if (prev.name != cur.name)
+				return null;
+			if (cur == prev || (index < sources.length && sources[index] == cur))
+				continue;
+			if (!sameClassHeader(prev, cur))
+				return null;
+			var inferred = AccessorSignatures.classWithPropertyTypes(cur);
+			if (prev.isExtern == true || inferred.isExtern == true || hasExternOrNativeMeta(prev)
+				|| hasExternOrNativeMeta(inferred))
+				hasExternChange = true;
+			if (inferred.typeParameters.length > 0)
+				hasGenericPatch = true;
+			if (hasParallelMetadata(prev) || hasParallelMetadata(inferred))
+				hasParallelMeta = true;
+			patches.push({index: index, prev: prev, next: inferred, raw: cur});
+		}
+		if (patches.length == 0)
+			return null;
+		var nextClasses = program.classes.copy();
+		var nextClassSources:Array<Null<AstClass>> = [
+			for (pos in 0...program.classes.length)
+				pos < sources.length ? sources[pos] : null
+		];
+		var indexPatches:Array<{prev:AstClass, next:AstClass}> = [];
+		for (p in patches) {
+			nextClasses[p.index] = p.next;
+			nextClassSources[p.index] = p.raw;
+			indexPatches.push({prev: p.prev, next: p.next});
+		}
+		var rollback = declarations.patchClasses(indexPatches, nextClasses, checks);
+		var nextSignatures = signatures.copy(),
+			nextMethodInfo = methodInfo.copy(),
+			nextSignaturesByOwner = signaturesByOwner.copy(),
+			nextSignaturesByOwnerId = signaturesByOwnerId.copy(),
+			nextMethodsByOwner = methodsByOwner.copy(),
+			nextMethodsByOwnerId = methodsByOwnerId.copy();
+		for (p in patches) {
+			var prev = p.prev, next = p.next, owner = next.name, ownerSym = SymbolTable.intern(owner);
+			for (method in prev.methods) {
+				var qn = owner + "." + method.name;
+				nextSignatures.remove(qn);
+				nextMethodInfo.remove(qn);
+			}
+			if (next.methods.length == 0) {
+				nextSignaturesByOwner.remove(owner);
+				nextSignaturesByOwnerId.remove(ownerSym);
+				nextMethodsByOwner.remove(owner);
+				nextMethodsByOwnerId.remove(ownerSym);
+			} else {
+				var sigMembers:Map<String, AstFunction> = [],
+					infoMembers:Map<String, SemanticMethodInfo> = [];
+				for (method in next.methods) {
+					var qn = owner + "." + method.name;
+					nextSignatures.set(qn, method);
+					sigMembers.set(method.name, method);
+					var info:SemanticMethodInfo = {
+						owner: owner,
+						ownerSymbol: ownerSym,
+						isStatic: method.isStatic,
+						isConstructor: method.name == "new",
+						qualifiedName: qn,
+						signature: method
+					};
+					nextMethodInfo.set(qn, info);
+					infoMembers.set(method.name, info);
+				}
+				nextSignaturesByOwner.set(owner, sigMembers);
+				nextSignaturesByOwnerId.set(ownerSym, sigMembers);
+				nextMethodsByOwner.set(owner, infoMembers);
+				nextMethodsByOwnerId.set(ownerSym, infoMembers);
+			}
+		}
+		var nextProgram:AstProgram = {
+			packageName: program.packageName,
+			imports: program.imports,
+			usings: program.usings,
+			aliases: program.aliases,
+			enums: program.enums,
+			abstracts: program.abstracts,
+			dimensions: program.dimensions,
+			interfaces: program.interfaces,
+			classes: nextClasses,
+			functions: program.functions
+		};
+		var next = new SemanticProgram(nextProgram, declarations, nextSignatures, nextMethodInfo, relations,
+			lifecycle.restarted(SignatureTyped), {
+				declarationMs: 0.0,
+				shapeConnectionMs: 0.0,
+				signatureTypingMs: 0.0
+			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId,
+			lifetimeGroups);
+		next.classSources = nextClassSources;
+		next.written = current;
+		next.positions = positions;
+		next.replacedEnums = [];
+		next.parallelSafetyMetadata = hasParallelMeta ? null : parallelSafetyMetadata;
+		next.demandDeclarations = hasGenericPatch ? null : demandDeclarations;
+		next.hasNativeAnnotations = hasNativeAnnotations;
+		declarations.tolerateUnresolvedReadOnly = false;
+		return {semantic: next, hasExternChange: hasExternChange, rollback: rollback};
+	}
+
+	static function sameObjectArray<T>(left:Array<T>, right:Array<T>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i] != right[i])
+				return false;
+		return true;
+	}
+
+	static function sameNullableObjectArray<T>(left:Null<Array<T>>, right:Null<Array<T>>):Bool {
+		if (left == right)
+			return true;
+		if (left == null || right == null)
+			return false;
+		return sameObjectArray(left, right);
+	}
+
+	static function sameClassHeader(a:AstClass, b:AstClass):Bool
+		return a.name == b.name && a.isStruct == b.isStruct && a.isExtern == b.isExtern
+			&& a.isAbstract == b.isAbstract && a.isFinal == b.isFinal && a.visibility == b.visibility
+			&& compiler.syntax.CanonicalDigest.sameClassHeaders(a, b);
+
+	static function hasExternOrNativeMeta(decl:AstClass):Bool {
+		var meta = decl.metadata;
+		if (meta != null)
+			for (m in meta)
+				if (m.name == ":hlNative" || m.name == "hlNative" || m.name == ":native" || m.name == "native"
+					|| m.name == ":cNative" || m.name == "cNative" || m.name == ":extern" || m.name == "extern")
+					return true;
+		for (method in decl.methods)
+			if (method.isExtern == true)
+				return true;
+		return false;
+	}
+
+	static function hasParallelMetadata(decl:AstClass):Bool {
+		var meta = decl.metadata;
+		if (meta != null)
+			for (m in meta)
+				if (m.name == ":parallel" || m.name == "parallel" || m.name == ":threadSafe" || m.name == "threadSafe")
+					return true;
+		for (method in decl.methods) {
+			var mm = method.metadata;
+			if (mm != null)
+				for (m in mm)
+					if (m.name == ":parallel" || m.name == "parallel")
+						return true;
+		}
+		return false;
 	}
 
 	/**
@@ -593,6 +778,7 @@ class SemanticProgram {
 		this.program = program;
 		written = program;
 		this.declarations = declarations;
+		this.declarationsRevision = declarations.revision;
 		lifetimeGroups = preparedLifetimeGroups ?? LifetimeGroups.of(program);
 		tolerated = declarations.tolerated;
 		toleratedIn = declarations.toleratedIn;
