@@ -2380,6 +2380,7 @@ typedef IrValueDynamicDispatchCache = {
 	final reachedNatives:Null<SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
+	final escapeSigs:Null<haxe.ds.IntMap<Array<Int>>>;
 	final requested:Array<compiler.ir.passes.values.IrValueDynamicDispatch.IrValueDynamicRequest>;
 	final needsEqual:Bool;
 	var hasEqualOut:Bool;
@@ -2435,6 +2436,9 @@ typedef IrRuntimeSurfaceCache = {
 
 	/** The run that named the last output (`IrStageChanges.producer`); 0 when the stage list may have settled it after. */
 	var sent:Int;
+
+	/** The stage run number last passed to `IrProgramAssembler.RUNTIME_MENTIONS.collect`. */
+	var enumMentionsRun:Int;
 	final entryPoint:Null<String>;
 	final hasInit:Bool;
 	final unreachedBodiesEmpty:Bool;

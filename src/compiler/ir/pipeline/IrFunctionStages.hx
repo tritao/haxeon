@@ -655,10 +655,10 @@ class IrFunctionStages {
 		var skipEmpty = hasSummary && pass.skipsEmptySummary() && !checks;
 		// Record a changed input even when its summary rules out a rewrite. This replaces any old reads
 		// and helper requests, and a restart can reuse the summary without decoding the body.
-		function keepInput(slot:Int, fn:IrFunction):Void {
+		function keepInput(slot:Int, fn:IrFunction, summary:Int):Void {
 			kind.begin(database, slot);
 			kind.endChanged(database, slot, fn);
-			stage.made(slot, fn.version, 0, null);
+			stage.made(slot, fn.version, summary, null);
 			stage.visits.readersOf(slot, facts);
 		}
 		var copies = 0;
@@ -1129,8 +1129,9 @@ class IrFunctionStages {
 							if (hasRequests)
 								stage.replay(slot, pass);
 							askedNow = stage.asked(slot);
-						} else if (!made && skipEmpty && prevSummaries != null && prevSummaries[index] == 0) {
-							keepInput(slot, fn);
+						} else if (!made && skipEmpty && prevSummaries != null
+							&& pass.skipsSummary(prevSummaries[index])) {
+							keepInput(slot, fn, prevSummaries[index]);
 							outFn = fn;
 							askedNow = null;
 						} else {
@@ -1344,8 +1345,8 @@ class IrFunctionStages {
 				var slot = slots[index], same = slot >= 0;
 				if (slot == SKIPPED)
 					continue;
-				if (!same && skipEmpty && summaries[index] == 0) {
-					keepInput(~slot, functions[index]);
+				if (!same && skipEmpty && pass.skipsSummary(summaries[index])) {
+					keepInput(~slot, functions[index], summaries[index]);
 					continue;
 				}
 				if (fastVisits) {
@@ -1489,8 +1490,8 @@ class IrFunctionStages {
 				// A function the pass does not rewrite is in the output as it is, as one a memo gives back unchanged is.
 				if (slot == SKIPPED)
 					continue;
-				if (!same && skipEmpty && summaries[index] == 0) {
-					keepInput(~slot, functions[index]);
+				if (!same && skipEmpty && pass.skipsSummary(summaries[index])) {
+					keepInput(~slot, functions[index], summaries[index]);
 					continue;
 				}
 				if (fastVisits) {

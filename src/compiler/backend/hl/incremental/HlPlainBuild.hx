@@ -2,6 +2,7 @@ package compiler.backend.hl.incremental;
 
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrReachability;
+import compiler.ir.analysis.IrReachability.IrTableUsesScratch;
 
 /**
  * A plain HashLink build, which no running module addresses by slot or stable id: it writes only what the entry reaches, from a
@@ -18,12 +19,15 @@ class HlPlainBuild {
 	 * (`program.reachedNatives == null`, e.g. standalone `HlBackend` tests), prunes from `program.entryPoint` first.
 	 * `program` itself keeps everything (other backends and tools read it).
 	 */
-	public static function trim(program:IrProgram, checkReuse:Bool = false, ?queries:HlFunctionQueries):IrProgram {
+	public static function trim(program:IrProgram, checkReuse:Bool = false, ?queries:HlFunctionQueries,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrProgram {
 		var trimmed = program.copy();
 		if (program.reachedNatives != null) {
 			if (queries != null) {
+				var scratch = new IrTableUsesScratch();
 				var uses = queries.plainTableUses.collect(queries.database, trimmed.functions,
-					IrReachability.tableUsesOf, item -> item, checkReuse, "plain table uses");
+					fn -> IrReachability.tableUsesWithScratch(fn, scratch), item -> item, checkReuse,
+					"plain table uses", run);
 				IrReachability.trimTablesFromSummary(trimmed, uses);
 			} else {
 				IrReachability.trimTablesFromProgram(trimmed);

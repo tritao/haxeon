@@ -29,6 +29,7 @@ class DemandDynamicHelpersMain {
 		checkDemandValueDynamicEqual();
 		checkInterfaceAndArrayEscape();
 		checkDemandObjectReflection();
+		checkEscapeSummarySkipsRewrite();
 		checkWasmGcTableScaling();
 		checkWasmGcDynamicArrayScaling();
 		checkWasmGcDynamicArraySemantics();
@@ -312,6 +313,66 @@ class DemandDynamicHelpersMain {
 		if (sys.FileSystem.exists(hlPath))
 			sys.FileSystem.deleteFile(hlPath);
 		expect(hlCode == 42, 'expected HL inherited non-null guard test to exit 42, got $hlCode: $hlOut $hlErr');
+	}
+
+	/**
+	 * A function whose summary only records Dynamic escape (`HAS_VALUE_ESCAPE`) without calling `__dynamic_equal`
+	 * must not run `IrValueDynamicDispatch.transform` or add a stage rewrite, while still detecting new struct
+	 * escapes across warm edits with `escapeSigs` caching.
+	 */
+	static function checkEscapeSummarySkipsRewrite():Void {
+		var prog = new IrProgram("main");
+		var box = new compiler.ir.IrBuilder();
+		var arg = box.argument("x", Obj(SymbolTable.intern("Box")));
+		box.returnValue(box.toDyn(arg));
+		var boxFn = box.finish("boxOnly", Dyn, Ordinary);
+		boxFn.encodedBody().freeze(false);
+		var mainB = new compiler.ir.IrBuilder();
+		mainB.returnValue(mainB.constInt(0));
+		var mainFn = mainB.finish("main", I32, Ordinary);
+		mainFn.encodedBody().freeze(false);
+		prog.functions = [boxFn, mainFn];
+		var database = new compiler.query.QueryDatabase();
+		var memos = new compiler.ir.reuse.IrStageMemos(database,
+			database.register(new compiler.query.ComputedQueryKind<compiler.ir.IrFunction>("ir-generation",
+			compiler.ir.codec.IrFunctionStateEquality.same)),
+			database.registerTable(new compiler.ir.codec.IrFunctionTable()),
+			compiler.ir.pipeline.IrPipeline.memoDeclarations());
+		memos.startBuild(prog.functions, false);
+		var pass = new compiler.ir.passes.values.IrValueDynamicDispatch(compiler.ir.IrProgramIndex.of(prog), null, null,
+			null, null, memos, null);
+		var summary = pass.summarize(boxFn);
+		expect(summary != 0, "ToDyn(Obj) must produce a non-zero escape summary");
+		expect(pass.skipsSummary(summary), "escape-only summary without __dynamic_equal must be skipped");
+		compiler.ir.pipeline.IrFunctionStages.run(compiler.ir.passes.values.IrValueDynamicDispatch.STAGE, pass,
+			prog.functions, memos);
+		expect(memos.rewrites == 0,
+			'IrValueDynamicDispatch must not count rewrites for escape-only functions, got ${memos.rewrites}');
+
+		// Warm edit that starts escaping a previously local-only struct must invalidate escapeSigs and register it.
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		var base = [
+			"struct First implements Equatable { public final v:Int; public function new(v:Int) this.v = v; }",
+			"struct Second implements Equatable { public final v:Int; public function new(v:Int) this.v = v; }",
+			"function eq(a:Dynamic, b:Dynamic):Bool return a == b;",
+			"function boxIt(flag:Bool):Dynamic return flag ? (new First(1):Dynamic) : null;",
+			"function main():Int {",
+			"\tvar s = new Second(2);",
+			"\tvar d = boxIt(true);",
+			"\treturn eq(d, new First(1)) && s.v == 2 ? 42 : 1;",
+			"}"
+		].join("\n");
+		compiler.update("Main.hx", base);
+		var first = compiler.compile("Main");
+		expect(!valueEqualTestedTypes(first.ir).exists("Second"), "Second starts local-only");
+		compiler.update("Main.hx",
+			StringTools.replace(base, "return flag ? (new First(1):Dynamic) : null;",
+			"return flag ? (new First(1):Dynamic) : (new Second(2):Dynamic);"));
+		var second = compiler.compile("Main");
+		expect(valueEqualTestedTypes(second.ir).exists("Second"),
+			"warm edit introducing ToDyn(Second) in a cached HAS_VALUE_ESCAPE function must register Second");
+		expect(new IrInterpreter(second.ir).run("Main.main") == 42, "updated program still returns 42");
 	}
 
 	static function valueEqualTestedTypes(program:IrProgram):Map<String, Bool> {

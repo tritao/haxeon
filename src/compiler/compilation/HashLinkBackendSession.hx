@@ -812,7 +812,8 @@ class HashLinkBackendSession implements BackendSession {
 				regenerated:Array<String>,
 				change:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange>
 			} {
-		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, queries),
+		var run = programChange == null ? null : programChange.outputRun(ir.functions.length);
+		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, queries, run),
 			present = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in plain.functions)
 			present.set(fn.symbol.symbolId(), true);

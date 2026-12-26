@@ -268,19 +268,54 @@ class IrReachability {
 	 * and `"U"` when any block terminates in `IrOpcode.Unreachable`. Depends only on `fn`, so `IrContributionSummary` can persist it
 	 * across restarts without decoding stored bodies.
 	 */
-	public static function tableUsesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<String> {
-		var result:Array<String> = [], seen:Map<String, Bool> = [];
-		inline function emit(entry:String):Void
-			if (!seen.exists(entry)) {
-				seen.set(entry, true);
-				result.push(entry);
-			}
+	public static function tableUsesOf(fn:IrFunction):haxe.ds.ReadOnlyArray<String>
+		return tableUsesWithScratch(fn, new IrTableUsesScratch());
+
+	public static function tableUsesWithScratch(fn:IrFunction,
+			scratch:IrTableUsesScratch):haxe.ds.ReadOnlyArray<String> {
+		var result:Array<String> = [],
+			seenClasses = scratch.seenClasses,
+			seenNatives = scratch.seenNatives,
+			seenGlobals = scratch.seenGlobals,
+			seenTypeIds = scratch.seenTypeIds,
+			seenUnreachable = false;
+		seenClasses.clear();
+		seenNatives.clear();
+		seenGlobals.clear();
+		seenTypeIds.clear();
 		function addClass(name:String):Void
-			emit("C:" + name);
-		function addNative(name:String):Void
-			emit("N:" + name);
-		inline function addGlobal(name:String):Void
-			emit("G:" + name);
+			if (!seenClasses.exists(name)) {
+				seenClasses.set(name, true);
+				result.push("C:" + name);
+			}
+		function addNativeId(sym:IrSymbol):Void {
+			var id = sym.symbolId();
+			if (!seenNatives.exists(id)) {
+				seenNatives.set(id, true);
+				result.push("N:" + sym.name);
+			}
+		}
+		function addNativeName(name:String):Void {
+			var id = SymbolTable.intern(name);
+			if (!seenNatives.exists(id)) {
+				seenNatives.set(id, true);
+				result.push("N:" + name);
+			}
+		}
+		inline function addGlobalId(sym:IrSymbol):Void {
+			var id = sym.symbolId();
+			if (!seenGlobals.exists(id)) {
+				seenGlobals.set(id, true);
+				result.push("G:" + sym.name);
+			}
+		}
+		inline function addGlobalName(name:String):Void {
+			var id = SymbolTable.intern(name);
+			if (!seenGlobals.exists(id)) {
+				seenGlobals.set(id, true);
+				result.push("G:" + name);
+			}
+		}
 		namedClasses(fn.result, addClass);
 		for (argument in fn.arguments)
 			namedClasses(argument.type, addClass);
@@ -289,18 +324,23 @@ class IrReachability {
 			var terminator = body.terminatorRow(block), row = body.firstRow(block);
 			while (row >= 0 && row != terminator) {
 				var output = body.output(row);
-				if (output.exists())
-					namedClasses(body.valueType(output), addClass);
+				if (output.exists()) {
+					var typeId = body.valueTypeId(output);
+					if (!seenTypeIds.exists(typeId)) {
+						seenTypeIds.set(typeId, true);
+						namedClasses(body.valueType(output), addClass);
+					}
+				}
 				switch body.opcode(row) {
 					case IrOpcode.Call | IrOpcode.StaticClosure:
-						addNative(body.symbol(row).name);
+						addNativeId(body.symbol(row));
 					case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
-						addGlobal(body.symbol(row).name);
+						addGlobalId(body.symbol(row));
 					case IrOpcode.TypeDescriptor:
-						addGlobal(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
+						addGlobalName(compiler.ir.passes.objects.IrTypeDescriptors.global(body.symbol(row).name));
 					case IrOpcode.IteratorNext:
 						if (body.valueType(output).match(Dyn | SharedRef | Structure(_)))
-							addNative("__array_get_any");
+							addNativeName("__array_get_any");
 					case IrOpcode.TypeValue:
 						namedClasses(body.typeOperand(row), addClass);
 					case IrOpcode.StructureGet | IrOpcode.StructureSet:
@@ -308,13 +348,15 @@ class IrReachability {
 							case Structure(shape): addClass(shape.name());
 							default:
 						}
-						IrStructureAccess.eachRequiredHelper(body, row, addNative);
+						IrStructureAccess.eachRequiredHelper(body, row, addNativeName);
 					default:
 				}
 				row = body.nextRow(row);
 			}
-			if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
-				emit("U");
+			if (!seenUnreachable && terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable) {
+				seenUnreachable = true;
+				result.push("U");
+			}
 		}
 		return result;
 	}
@@ -1124,4 +1166,14 @@ class IrReachabilityReport {
 			+ "\n";
 		sys.io.File.saveContent(path, (sys.FileSystem.exists(path) ? sys.io.File.getContent(path) : "") + text);
 	}
+}
+
+/** Reusable per-function deduplication maps for `IrReachability.tableUsesWithScratch`. */
+class IrTableUsesScratch {
+	public final seenClasses:Map<String, Bool> = [];
+	public final seenNatives = new compiler.core.Symbol.SymbolMap<Bool>();
+	public final seenGlobals = new compiler.core.Symbol.SymbolMap<Bool>();
+	public final seenTypeIds = new haxe.ds.IntMap<Bool>();
+
+	public function new() {}
 }

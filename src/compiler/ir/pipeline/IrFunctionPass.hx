@@ -59,6 +59,15 @@ class IrFunctionPass extends IrFactSource {
 	public function skipsEmptySummary():Bool
 		return false;
 
+	/**
+	 * Whether `summary` proves that `transform` returns the input without reading facts or asking for helpers
+	 * (default: `summary == 0 && skipsEmptySummary()`). Passes whose summaries encode analysis-only bits alongside
+	 * rewrite bits override this while keeping `skipsEmptySummary() == true` so skipped functions still persist
+	 * their non-zero analysis summary without running `transform` or counting as a stage rewrite.
+	 */
+	public function skipsSummary(summary:Int):Bool
+		return summary == 0 && skipsEmptySummary();
+
 	/** Whether `summarize` computes per-function information (false when `summarize` always returns 0). */
 	public function hasSummary():Bool
 		return true;

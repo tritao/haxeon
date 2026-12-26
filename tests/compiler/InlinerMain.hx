@@ -561,7 +561,7 @@ class InlinerMain {
 		])));
 		made.functions.push(caller("small", 4, many));
 		made.functions.push(caller("larger", 400, many));
-		made.functions.push(caller("hints", 4, [for (_ in 0...5) "hinted"].concat(["medium"])));
+		made.functions.push(caller("hints", 4, [for (_ in 0...5) "hinted"]));
 		var withClosure = new IrBuilder(), cwVal = withClosure.argument("value", I32), cwTotal = cwVal;
 		for (_ in 0...5)
 			cwTotal = withClosure.call("medium", [cwTotal], I32);
@@ -569,7 +569,15 @@ class InlinerMain {
 		cwTotal = withClosure.call("applyClosure", [cwTotal, freshFn], I32);
 		withClosure.returnValue(cwTotal);
 		made.functions.push(withClosure.finish("closureArg", I32, Ordinary));
-		made.functions.push(caller("entry", 0, ["huge", "small", "larger", "hints", "closureArg"]));
+		var closureFirst = new IrBuilder(), cfVal = closureFirst.argument("value", I32), cfTotal = cfVal;
+		for (_ in 0...6) {
+			var cfFn = closureFirst.staticClosure("tiny", fnType);
+			cfTotal = closureFirst.call("applyClosure", [cfTotal, cfFn], I32);
+		}
+		cfTotal = closureFirst.call("medium", [cfTotal], I32);
+		closureFirst.returnValue(cfTotal);
+		made.functions.push(closureFirst.finish("closureFirst", I32, Ordinary));
+		made.functions.push(caller("entry", 0, ["huge", "small", "larger", "hints", "closureArg", "closureFirst"]));
 		return made;
 	}
 
@@ -585,10 +593,11 @@ class InlinerMain {
 			'a small caller has the least room ($how): ${left("small", "medium")}');
 		expect(left("larger", "medium") == 10,
 			'a larger caller has room for half its size ($how): ${left("larger", "medium")}');
-		expect(left("hints", "hinted") == 0 && left("hints", "medium") == 0,
-			'a callee declared inline is not held to the room and does not starve ordinary callees ($how)');
+		expect(left("hints", "hinted") == 0, 'a callee declared inline is not held to the room ($how)');
 		expect(left("closureArg", "applyClosure") == 0 && left("closureArg", "tiny") == 0,
 			'a callee given a fresh local closure is admitted past the room so its closure devirtualizes ($how)');
+		expect(left("closureFirst", "applyClosure") == 0 && left("closureFirst", "medium") == 0,
+			'fresh local closure inlines do not starve ordinary callees ($how)');
 	}
 
 	/** A function the test's source declares at its top, by the name it has in the program (`Frontend.functionName`). */

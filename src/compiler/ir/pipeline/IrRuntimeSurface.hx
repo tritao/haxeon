@@ -16,7 +16,6 @@ import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrInstructions;
 import compiler.ir.IrOpcode;
-import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrTypeTools;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
@@ -97,7 +96,6 @@ class IrRuntimeSurface {
 			// Told what changed since the functions `functionsIn` holds, only those and what follows the producer's prefix differ.
 			var candidates = told != null && toldPrevious == cache.received ? told : null,
 				scanFrom = candidates != null ? toldPrefix : 0;
-			var typeMarks = new IrValueMarks();
 			inline function holds(i:Int):Bool {
 				var fn = allFunctions[i], prev = prevIn[i];
 				if (fn == prev)
@@ -105,8 +103,7 @@ class IrRuntimeSurface {
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
 					|| (cache.sensitiveEntryNames.exists(fn.symbol.symbolId()) && !IrWalkTables.sameSignature(fn, prev))
 					|| cache.cNativeCallerNames.exists(fn.symbol.symbolId())
-					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, stageMemos), IrRuntimeNeeds.of(prev, stageMemos))
-					|| !IrEnumRuntimeSpecializations.sameFunctionMentions(fn, prev, typeMarks))
+					|| !IrRuntimeNeeds.same(IrRuntimeNeeds.of(fn, stageMemos), IrRuntimeNeeds.of(prev, stageMemos)))
 					return false;
 				dirty.push(i);
 				return true;
@@ -135,6 +132,16 @@ class IrRuntimeSurface {
 					[],
 					fn -> IrRuntimeNeeds.of(fn, stageMemos), toldRun) != null;
 			}
+			var nextEnumRun = 0;
+			if (ok) {
+				nextEnumRun = stageMemos.nextRun();
+				var enumRun = cache.enumMentionsRun != 0
+					? new compiler.ir.pipeline.IrFunctionPass.IrStageRun(nextEnumRun, cache.enumMentionsRun, dirty)
+					: new compiler.ir.pipeline.IrFunctionPass.IrStageRun(nextEnumRun, 0, null);
+				var nextEnums = IrEnumRuntimeSpecializations.materialize(enums, allFunctions, objects, staticFields,
+					natives, interfaces, cNatives, IrProgramAssembler.RUNTIME_MENTIONS, stageMemos, enumRun);
+				ok = IrEnumRuntimeSpecializations.sameEnumArray(nextEnums, cache.enumsOut);
+			}
 			if (ok) {
 				var outProgram = new IrProgram("__entry");
 				outProgram.prunedFunctions = removedByPrune;
@@ -155,6 +162,7 @@ class IrRuntimeSurface {
 				// A function that changed passes through as it is. Its cached input and output change together: a later build that
 				// finds the new input unchanged takes its output from the cache.
 				stageMemos.runtimeSurfaceCache.changeInPlace();
+				cache.enumMentionsRun = nextEnumRun;
 				for (idx in dirty) {
 					prevIn[idx] = allFunctions[idx];
 					cache.functionsOut[idx] = allFunctions[idx];
@@ -327,11 +335,14 @@ class IrRuntimeSurface {
 		}
 		program.interfaces = interfaces;
 		compiler.ir.IrProgramIndex.of(program).adopt(assembly.index);
+		var coldEnumRunNum = stageMemos != null ? stageMemos.nextRun() : 0;
+		var coldEnumRun = coldEnumRunNum != 0
+			? new compiler.ir.pipeline.IrFunctionPass.IrStageRun(coldEnumRunNum, 0, null) : null;
 		program.enums = IrEnumRuntimeSpecializations.materialize(enums, allFunctions,
 			objects,
 			staticFields, natives,
 			interfaces, cNatives,
-			IrProgramAssembler.RUNTIME_MENTIONS, stageMemos);
+			IrProgramAssembler.RUNTIME_MENTIONS, stageMemos, coldEnumRun);
 		program.staticFields = staticFields;
 		var needsStringRuntime = needFlags & IrRuntimeNeeds.STRING != 0;
 		declareCoreNatives(program, natives, needFlags);
@@ -387,6 +398,7 @@ class IrRuntimeSurface {
 			stageMemos.runtimeSurfaceCache.set({
 				received: received,
 				sent: runNumber,
+				enumMentionsRun: coldEnumRunNum,
 				entryPoint: entryPoint,
 				hasInit: hasInit,
 				unreachedBodiesEmpty: true,

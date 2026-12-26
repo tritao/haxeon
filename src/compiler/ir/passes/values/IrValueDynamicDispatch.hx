@@ -38,8 +38,14 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	/** The summary of a function that calls `__dynamic_equal`. */
 	static inline final CALLS_EQUAL = 1;
 
-	/** The summary of a function that may box or expose a value into `Dynamic` (`ToDyn`, dynamic cast, enum payload, or export). */
-	static inline final HAS_ESCAPE = 2;
+	/** The summary of a function that may box or expose a non-primitive value into `Dynamic` (`ToDyn`, dynamic cast, dynamic array, or export). */
+	static inline final HAS_VALUE_ESCAPE = 2;
+
+	/** The summary of a function that constructs an enum (`MakeEnum`), relevant only when enum reflection is reached. */
+	static inline final HAS_ENUM_ESCAPE = 4;
+
+	/** The summary of a function that reads a field/structure through a `Dynamic` receiver. */
+	static inline final HAS_DYN_FIELD = 8;
 
 	/** The program-wide fact: 1 when a struct registers a Dynamic equality, so `__dynamic_equal` calls the dispatcher. */
 	static inline final REGISTERED = 0;
@@ -90,14 +96,18 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	override public function skipsEmptySummary():Bool
 		return true;
 
+	override public function skipsSummary(summary:Int):Bool
+		return (summary & CALLS_EQUAL) == 0;
+
 	override public function summarize(fn:IrFunction):Int {
-		var flags = fn.retention != Reachable ? HAS_ESCAPE : 0;
+		var flags = fn.retention != Reachable ? HAS_VALUE_ESCAPE : 0;
 		var hasCall = fn.mayContain(IrOpcode.Call);
 		var mayEscape = fn.mayContain(IrOpcode.ToDyn) || fn.mayContain(IrOpcode.SafeCast)
 			|| fn.mayContain(IrOpcode.MakeEnum) || fn.mayContain(IrOpcode.FieldGet)
 			|| fn.mayContain(IrOpcode.StructureGet);
 		if (!hasCall && !mayEscape)
 			return flags;
+		var allFlags = CALLS_EQUAL | HAS_VALUE_ESCAPE | HAS_ENUM_ESCAPE | HAS_DYN_FIELD;
 		var body = fn.encodedBody();
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -107,29 +117,45 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 					var name = body.symbol(row).name;
 					if (name == "__dynamic_equal")
 						flags |= CALLS_EQUAL;
-					else if (isDynamicArrayEscapeCall(name))
-						flags |= HAS_ESCAPE;
-				} else if ((flags & HAS_ESCAPE) == 0) {
+					else if ((flags & HAS_VALUE_ESCAPE) == 0 && isDynamicArrayEscapeCall(name)
+						&& body.operandCount(row) > 0
+						&& mayContainValueType(body.valueType(body.operand(row, 0))))
+						flags |= HAS_VALUE_ESCAPE;
+				} else {
 					switch op {
-						case IrOpcode.ToDyn | IrOpcode.MakeEnum:
-							flags |= HAS_ESCAPE;
+						case IrOpcode.ToDyn:
+							if ((flags & HAS_VALUE_ESCAPE) == 0
+								&& mayContainValueType(body.valueType(body.operand(row, 0))))
+								flags |= HAS_VALUE_ESCAPE;
+						case IrOpcode.MakeEnum:
+							flags |= HAS_ENUM_ESCAPE;
 						case IrOpcode.SafeCast:
-							var out = body.output(row);
-							if (out.exists() && isDynamicTargetType(body.valueType(out)))
-								flags |= HAS_ESCAPE;
+							if ((flags & HAS_VALUE_ESCAPE) == 0) {
+								var out = body.output(row);
+								if (out.exists() && isDynamicTargetType(body.valueType(out))
+									&& mayContainValueType(body.valueType(body.operand(row, 0))))
+									flags |= HAS_VALUE_ESCAPE;
+							}
 						case IrOpcode.FieldGet | IrOpcode.StructureGet:
-							if (body.operandCount(row) > 0 && body.valueType(body.operand(row, 0)).match(Dyn))
-								flags |= HAS_ESCAPE;
+							if ((flags & HAS_DYN_FIELD) == 0 && body.operandCount(row) > 0
+								&& body.valueType(body.operand(row, 0)).match(Dyn))
+								flags |= HAS_DYN_FIELD;
 						default:
 					}
 				}
-				if (flags == (CALLS_EQUAL | HAS_ESCAPE))
+				if (flags == allFlags)
 					return flags;
 				row = body.nextRow(row);
 			}
 		}
 		return flags;
 	}
+
+	static inline function mayContainValueType(type:IrType):Bool
+		return switch type {
+			case Void | Bool | I32 | I64 | F32 | F64 | Bytes | EnumTag(_): false;
+			default: true;
+		};
 
 	static inline function isDynamicTargetType(type:IrType):Bool
 		return switch type {
@@ -152,15 +178,24 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			default: false;
 		};
 
-	static function collectFunctionEscapeSignature(fn:IrFunction):Array<Int> {
-		var seen:Map<Int, Bool> = [], ids:Array<Int> = [];
-		inline function addId(id:Int):Void
-			if (!seen.exists(id)) {
-				seen.set(id, true);
+	static function collectFunctionEscapeSignature(fn:IrFunction, reflectsEnums:Bool):Array<Int> {
+		var seen:Null<Map<Int, Bool>> = null, ids:Array<Int> = [];
+		inline function addId(id:Int):Void {
+			if (seen != null) {
+				if (!seen.exists(id)) {
+					seen.set(id, true);
+					ids.push(id);
+				}
+			} else if (ids.indexOf(id) < 0) {
 				ids.push(id);
+				if (ids.length == 16) {
+					seen = [for (existing in ids) existing => true];
+				}
 			}
+		}
 		inline function addType(type:IrType):Void
-			addId(compiler.ir.IrTypeIds.id(type));
+			if (mayContainValueType(type))
+				addId(compiler.ir.IrTypeIds.id(type));
 		if (fn.retention != Reachable) {
 			addType(fn.result);
 			for (arg in fn.arguments)
@@ -172,12 +207,17 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			while (row >= 0) {
 				switch body.opcode(row) {
 					case IrOpcode.ToDyn:
-						addId(body.valueTypeId(body.operand(row, 0)));
+						var operand = body.operand(row, 0);
+						if (mayContainValueType(body.valueType(operand)))
+							addId(body.valueTypeId(operand));
 					case IrOpcode.SafeCast:
 						var out = body.output(row);
-						if (out.exists() && isDynamicTargetType(body.valueType(out)))
-							addId(body.valueTypeId(body.operand(row, 0)));
-					case IrOpcode.MakeEnum:
+						if (out.exists() && isDynamicTargetType(body.valueType(out))) {
+							var operand = body.operand(row, 0);
+							if (mayContainValueType(body.valueType(operand)))
+								addId(body.valueTypeId(operand));
+						}
+					case IrOpcode.MakeEnum if (reflectsEnums):
 						var out = body.output(row);
 						if (out.exists())
 							addId(-1 - body.valueTypeId(out));
@@ -188,7 +228,9 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 							addId(-1000000000);
 					case IrOpcode.Call if (isDynamicArrayEscapeCall(body.symbol(row).name)
 						&& body.operandCount(row) > 0):
-						addId(body.valueTypeId(body.operand(row, 0)));
+						var operand = body.operand(row, 0);
+						if (mayContainValueType(body.valueType(operand)))
+							addId(body.valueTypeId(operand));
 					default:
 				}
 				row = body.nextRow(row);
@@ -198,14 +240,32 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return ids;
 	}
 
-	static function sameFunctionEscapes(left:IrFunction, right:IrFunction):Bool {
-		var a = collectFunctionEscapeSignature(left), b = collectFunctionEscapeSignature(right);
-		if (a.length != b.length)
+	static function sameIntArray(a:Null<Array<Int>>, b:Null<Array<Int>>):Bool {
+		var aLen = a == null ? 0 : a.length, bLen = b == null ? 0 : b.length;
+		if (aLen != bLen)
 			return false;
-		for (i in 0...a.length)
-			if (a[i] != b[i])
-				return false;
+		if (a != null && b != null)
+			for (i in 0...aLen)
+				if (a[i] != b[i])
+					return false;
 		return true;
+	}
+
+	static function sameFunctionEscapes(left:IrFunction, right:IrFunction, reflectsEnums:Bool,
+			cachedRight:Null<Array<Int>>, hasCached:Bool):Bool {
+		var a = collectFunctionEscapeSignature(left, reflectsEnums);
+		var b = hasCached ? cachedRight : collectFunctionEscapeSignature(right, reflectsEnums);
+		return sameIntArray(a, b);
+	}
+
+	function reachesEnumReflection():Bool {
+		if (reachedNatives == null)
+			return true;
+		for (native in declarations.nativesByName())
+			if (native.symbol == "__type_enum_parameters"
+				&& reachedNatives.exists(SymbolTable.intern(native.name)))
+				return true;
+		return false;
 	}
 
 	override public function prepare(functions:Array<IrFunction>, summaries:Array<Int>, names:IrFunctionIndex):Void {
@@ -220,15 +280,29 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			&& IrDeclarationEquality.sameNameSet(cache.unreached, unreached)
 			&& IrDeclarationEquality.sameNameSet(cache.createdClasses, createdClasses)
 			&& IrDeclarationEquality.sameSymbolSet(cache.reachedNatives, reachedNatives)) {
+			var hasValues = false;
+			for (object in objects)
+				if (object.isValue) {
+					hasValues = true;
+					break;
+				}
+			var reflectsEnums = cache.needsEqual && hasValues && reachesEnumReflection();
+			var escapeMask = HAS_VALUE_ESCAPE | HAS_DYN_FIELD | (reflectsEnums ? HAS_ENUM_ESCAPE : 0);
+			var cachedEscapes = cache.escapeSigs;
 			var ok = true, dirty:Null<Array<Int>> = null;
 			for (i in 0...functions.length) {
 				var fn = functions[i], prev = cache.functionsIn[i];
 				if (fn != prev) {
+					var declMatters = fn.retention != Reachable || prev.retention != Reachable
+						|| isValueEquality(fn) || isValueEquality(prev);
 					if (fn.symbol.functionKey() != prev.symbol.functionKey()
 						|| summaries[i] != cache.summariesIn[i]
-						|| !IrWalkTables.sameDeclaration(fn, prev)
-						|| (((summaries[i] | cache.summariesIn[i]) & HAS_ESCAPE) != 0
-						&& !sameFunctionEscapes(fn, prev))) {
+						|| (declMatters && !IrWalkTables.sameDeclaration(fn, prev))
+						|| (cache.needsEqual && hasValues
+						&& (unreached == null || !unreached.exists(fn.name))
+						&& ((summaries[i] | cache.summariesIn[i]) & escapeMask) != 0
+						&& !sameFunctionEscapes(fn, prev, reflectsEnums,
+						cachedEscapes == null ? null : cachedEscapes.get(i), cachedEscapes != null))) {
 						ok = false;
 						break;
 					}
@@ -255,9 +329,17 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				break;
 			}
 		var found:Array<IrValueDynamicRequest> = [];
+		var recordedEscapes:Null<haxe.ds.IntMap<Array<Int>>> = null;
 		if (needsEqual) {
-			var values:Map<String, Bool> = [for (object in objects) if (object.isValue) object.name => true];
-			var escapedValues = collectEscapedValues(functions, summaries, values);
+			var values:Map<String, Bool> = [], hasValues = false;
+			for (object in objects)
+				if (object.isValue) {
+					values.set(object.name, true);
+					hasValues = true;
+				}
+			if (memos != null && !memos.checks && hasValues)
+				recordedEscapes = new haxe.ds.IntMap<Array<Int>>();
+			var escapedValues = collectEscapedValues(functions, summaries, values, recordedEscapes);
 			var registeredValues:Map<String, Bool> = [];
 			function valueType(type:IrType):Null<IrType> return switch type {
 				case Nullable(inner): valueType(inner);
@@ -305,6 +387,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				reachedNatives: reachedNatives,
 				functionsIn: functions.copy(),
 				summariesIn: summaries.copy(),
+				escapeSigs: recordedEscapes,
 				requested: requested,
 				needsEqual: needsEqual,
 				hasEqualOut: false,
@@ -322,7 +405,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 	 * fields of created objects.
 	 */
 	function collectEscapedValues(functions:Array<IrFunction>, summaries:Array<Int>,
-			values:Map<String, Bool>):Map<String, Bool> {
+			values:Map<String, Bool>, ?recordedEscapes:haxe.ds.IntMap<Array<Int>>):Map<String, Bool> {
 		var escapedValues:Map<String, Bool> = [];
 		var reflectsFields = reachedNatives == null,
 			reflectsEnums = reachedNatives == null;
@@ -399,16 +482,38 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 			drainTypes();
 		}
 		var enumPayloads:Array<IrType> = [];
+		var escapeMask = HAS_VALUE_ESCAPE | HAS_DYN_FIELD | (reflectsEnums ? HAS_ENUM_ESCAPE : 0);
 		for (index in 0...functions.length) {
-			if ((summaries[index] & HAS_ESCAPE) == 0)
+			if ((summaries[index] & escapeMask) == 0)
 				continue;
 			var fn = functions[index];
 			if (unreached != null && unreached.exists(fn.name))
 				continue;
+			var sigIds:Null<Array<Int>> = recordedEscapes != null ? [] : null;
+			var sigSeen:Null<Map<Int, Bool>> = null;
+			inline function recordId(id:Int):Void {
+				if (sigIds != null) {
+					if (sigSeen != null) {
+						if (!sigSeen.exists(id)) {
+							sigSeen.set(id, true);
+							sigIds.push(id);
+						}
+					} else if (sigIds.indexOf(id) < 0) {
+						sigIds.push(id);
+						if (sigIds.length == 16)
+							sigSeen = [for (existing in sigIds) existing => true];
+					}
+				}
+			}
 			if (fn.retention != Reachable) {
 				markType(fn.result);
-				for (arg in fn.arguments)
+				if (mayContainValueType(fn.result))
+					recordId(compiler.ir.IrTypeIds.id(fn.result));
+				for (arg in fn.arguments) {
 					markType(arg.type);
+					if (mayContainValueType(arg.type))
+						recordId(compiler.ir.IrTypeIds.id(arg.type));
+				}
 			}
 			var body = fn.encodedBody();
 			for (block in 0...body.blockCount()) {
@@ -416,29 +521,50 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				while (row >= 0) {
 					switch body.opcode(row) {
 						case IrOpcode.ToDyn:
-							markType(body.valueType(body.operand(row, 0)));
+							var op = body.operand(row, 0), t = body.valueType(op);
+							markType(t);
+							if (mayContainValueType(t))
+								recordId(body.valueTypeId(op));
 						case IrOpcode.SafeCast:
 							var out = body.output(row);
-							if (out.exists() && isDynamicTargetType(body.valueType(out)))
-								markType(body.valueType(body.operand(row, 0)));
+							if (out.exists() && isDynamicTargetType(body.valueType(out))) {
+								var op = body.operand(row, 0), t = body.valueType(op);
+								markType(t);
+								if (mayContainValueType(t))
+									recordId(body.valueTypeId(op));
+							}
 						case IrOpcode.MakeEnum:
 							if (reflectsEnums) {
 								var out = body.output(row);
-								if (out.exists())
+								if (out.exists()) {
 									enumPayloads.push(body.valueType(out));
-								for (k in 0...body.operandCount(row))
-									enumPayloads.push(body.valueType(body.operand(row, k)));
+									recordId(-1 - body.valueTypeId(out));
+								}
+								for (k in 0...body.operandCount(row)) {
+									var op = body.operand(row, k);
+									enumPayloads.push(body.valueType(op));
+									recordId(-1 - body.valueTypeId(op));
+								}
 							}
 						case IrOpcode.FieldGet | IrOpcode.StructureGet:
-							if (body.operandCount(row) > 0 && body.valueType(body.operand(row, 0)).match(Dyn))
+							if (body.operandCount(row) > 0 && body.valueType(body.operand(row, 0)).match(Dyn)) {
 								reflectsFields = true;
+								recordId(-1000000000);
+							}
 						case IrOpcode.Call
 							if (isDynamicArrayEscapeCall(body.symbol(row).name) && body.operandCount(row) > 0):
-							markType(body.valueType(body.operand(row, 0)));
+							var op = body.operand(row, 0), t = body.valueType(op);
+							markType(t);
+							if (mayContainValueType(t))
+								recordId(body.valueTypeId(op));
 						default:
 					}
 					row = body.nextRow(row);
 				}
+			}
+			if (recordedEscapes != null && sigIds != null && sigIds.length > 0) {
+				sigIds.sort((a, b) -> a - b);
+				recordedEscapes.set(index, sigIds);
 			}
 		}
 		for (payload in enumPayloads)
