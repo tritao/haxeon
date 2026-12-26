@@ -200,7 +200,7 @@ function main():Int {
 			"package game; import schema.Range; import schema.Replicate; struct Position { @:Range(0.25, 1.0) public var x:Int; @:Replicate(owner) public var flags:Int; }");
 		incremental.update("game/Main.hx",
 			"package game; import game.Position; class Main { static function main():Int return typeInfo<Position>().hash.length; }");
-		var firstCompile = incremental.compile("game.Main", null, false),
+		var firstCompile = incremental.compile("game.Main"),
 			firstPosition = requireDescriptor(Needed.present(incremental.lastTypedProgram,
 				"incremental.lastTypedProgram").nativeTypeDescriptors, "game.Position"),
 			firstHash = firstPosition.hash;
@@ -208,7 +208,7 @@ function main():Int {
 			"typeInfo for an imported annotation must publish a descriptor hash");
 		incremental.update("game/Position.hx",
 			"package game; import schema.Range; import schema.Replicate; struct Position { @:Range(0.5, 1.0) public var x:Int; @:Replicate(owner) public var flags:Int; }");
-		var changedCompile = incremental.compile("game.Main", null, false),
+		var changedCompile = incremental.compile("game.Main"),
 			changedPosition = requireDescriptor(Needed.present(incremental.lastTypedProgram,
 				"incremental.lastTypedProgram").nativeTypeDescriptors, "game.Position");
 		expect(changedPosition.hash != firstHash
@@ -220,7 +220,7 @@ function main():Int {
 			"imported annotation declarations must resolve and the updated artifact must hold the new value");
 		incremental.update("schema/Range.hx",
 			"package schema; @:annotation struct Range { public var floor:Float; public var ceiling:Float; }");
-		var schemaCompile = incremental.compile("game.Main", null, false),
+		var schemaCompile = incremental.compile("game.Main"),
 			schemaPosition = requireDescriptor(Needed.present(incremental.lastTypedProgram,
 				"incremental.lastTypedProgram").nativeTypeDescriptors, "game.Position");
 		expect(schemaPosition.fields[0].annotationValues[0].arguments[0].name == "floor",
@@ -233,7 +233,7 @@ function main():Int {
 		var schemaHash = schemaPosition.hash;
 		incremental.update("schema/Replicate.hx",
 			"package schema; @:annotation enum abstract Replicate(Int) { var all = 1; var owner = 7; }");
-		var abstractCompile = incremental.compile("game.Main", null, false),
+		var abstractCompile = incremental.compile("game.Main"),
 			abstractPosition = requireDescriptor(Needed.present(incremental.lastTypedProgram,
 				"incremental.lastTypedProgram").nativeTypeDescriptors, "game.Position");
 		expect(Type.enumEq(abstractPosition.fields[1].annotationValues[0].arguments[0].value, IntValue(7)),
@@ -250,7 +250,7 @@ function main():Int {
 			"package game; import schema.Options; @:Options(\"server\") struct Config { public var id:Int; }");
 		defaultIncremental.update("game/Main.hx",
 			"package game; import game.Config; class Main { static function main():Int return typeInfo<Config>().hash.length; }");
-		defaultIncremental.compile("game.Main", null, false);
+		defaultIncremental.compile("game.Main");
 		var firstConfig = requireDescriptor(Needed.present(defaultIncremental.lastTypedProgram,
 			"defaultIncremental.lastTypedProgram").nativeTypeDescriptors, "game.Config"),
 			firstConfigHash = firstConfig.hash;
@@ -258,7 +258,7 @@ function main():Int {
 			"an omitted imported annotation value must use its schema default");
 		defaultIncremental.update("schema/Options.hx",
 			"package schema; @:annotation struct Options { public var label:String; public var enabled:Bool = false; }");
-		var defaultCompile = defaultIncremental.compile("game.Main", null, false),
+		var defaultCompile = defaultIncremental.compile("game.Main"),
 			changedConfig = requireDescriptor(Needed.present(defaultIncremental.lastTypedProgram,
 				"defaultIncremental.lastTypedProgram").nativeTypeDescriptors, "game.Config");
 		expect(Type.enumEq(changedConfig.annotationValues[0].arguments[1].value, BoolValue(false))

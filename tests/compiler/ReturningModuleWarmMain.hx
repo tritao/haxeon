@@ -11,9 +11,9 @@ class ReturningModuleWarmMain {
 	static final box = "class Box { public function new() {} public function value():Int return 1; }";
 	/** Module-level functions only: the file declares no type, so its going and coming back leaves every other module's names as they were. */
 	static final first = "function run():Int { var box = new Box(); return box.value() + first(); }\n"
-		+ "function first():Int return 1;\n";
+		+ "@:keep function first():Int return 1;\n";
 	static final second = "function run():Int { var box = new Box(); return box.value() + second(); }\n"
-		+ "function second():Int return 2;\n";
+		+ "@:keep function second():Int return 2;\n";
 	static final withT = "class Main { public static function main():Int return T.run() + new Box().value(); }";
 	static final withoutT = "class Main { public static function main():Int return new Box().value(); }";
 

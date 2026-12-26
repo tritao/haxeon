@@ -555,7 +555,7 @@ async function hotReload(cwd) {
     patchedAgain: await checkpoint("patchedAgain"),
     retired: await checkpoint("retired")
   };
-  const scoped = await lineOf("Value.hx", "scoped = scoped + 0;");
+  const scoped = await lineOf("Value.hx", "scoped = scoped + 1;");
   await scenario(cwd, [join(root, "stdlib"), source], async debug => {
     await debug.setBreakpoints(join(cwd, "src", file), Object.values(stages).map(line => ({line})));
     await debug.request("configurationDone");

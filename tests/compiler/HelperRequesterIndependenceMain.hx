@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 
 /**
@@ -29,6 +30,7 @@ class HelperRequesterIndependenceMain {
 	static function newCompiler(live:Bool):Compiler {
 		var c = new Compiler("stdlib");
 		c.livePatching = live;
+		c.options = new CompileOptions({inlining: false});
 		c.configure("independence", "independence", compiler.backend.BackendTargets.defines("hl"));
 		for (name => text in declarations)
 			c.update(name, text);
@@ -40,8 +42,8 @@ class HelperRequesterIndependenceMain {
 	static function helpers(result:compiler.Compiler.CompileResult):Map<String, String> {
 		var found:Map<String, String> = [];
 		for (fn in result.ir.functions)
-			if (StringTools.startsWith(fn.name, "$value$equality:")
-				|| StringTools.startsWith(fn.name, "$enum-equals:")) {
+			if (fn.name.indexOf("$value$equality:") >= 0
+				|| fn.name.indexOf("$enum-equals:") >= 0) {
 				var paths:Array<String> = [];
 				for (row in fn.body.rows()) {
 					if (fn.body.opcode(row).isTerminator())

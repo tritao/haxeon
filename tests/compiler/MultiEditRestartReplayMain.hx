@@ -455,7 +455,7 @@ class MultiEditRestartReplayMain {
 		File.saveContent(layoutsPath, layouts("public var a:Float;\n  public var b:Float;", "a = 1; b = 2;"));
 		File.saveContent(extraPath, "class Extra {\n  public static function value():Int return 1;\n}\n");
 		File.saveContent(src + "/Main.hx", "import Layouts;\nclass Main {\n"
-			+ "  public static function run():Int return new Big().size() + Extra.value();\n"
+			+ "  @:keep public static function run():Int return new Big().size() + Extra.value();\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 
 		var server1 = new CompilerSession();
@@ -504,7 +504,7 @@ class MultiEditRestartReplayMain {
 				+ "    return counted + registry.kinds.length;\n  }\n}\n";
 		File.saveContent(cachesPath, caches("final a:Int;", "{a: 1}"));
 		File.saveContent(src + "/Main.hx", "import Caches;\nclass Main {\n"
-			+ "  public static function run():Int return Caches.count();\n"
+			+ "  @:keep public static function run():Int return Caches.count();\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 
 		var server1 = new CompilerSession();
@@ -541,7 +541,8 @@ class MultiEditRestartReplayMain {
 			+ "  public static function count(seed:Int):Int {\n    var k = seed;\n"
 			+ "    var moved = new Holder(seed).map(x -> x + k), listed = moved.map(x -> [x, k]);\n"
 			+ "    return moved.value + listed.value.length + new Uses().twice(k) + new Uses().less(k) + new Slot(\"s\").after(k);\n  }\n}\n");
-		File.saveContent(src + "/Main.hx", "class Main {\n  public static function run():Int return Uses.count(2);\n"
+		File.saveContent(src + "/Main.hx",
+			"class Main {\n  @:keep public static function run():Int return Uses.count(2);\n"
 			+ "  public static function main():Void {\n    println(run());\n  }\n}\n");
 		var field = "  public var revision:Int = 0;\n";
 		for (edit in [

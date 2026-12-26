@@ -5,7 +5,7 @@ import compiler.Compiler;
 class NestedAdapterRetentionMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");
-		compiler.options = new CompileOptions({checkReuse: true});
+		compiler.options = new CompileOptions({inlining: false, checkReuse: true});
 		compiler.update("Util.hx",
 			"function wrap<T>(value:T):Int { var f = function(x:Int):Int return x+1; var nested = function():Int { var d:Dynamic->Dynamic = f; return d(41); }; return nested(); }");
 		compiler.update("Other.hx", "function other():Int return 0;");

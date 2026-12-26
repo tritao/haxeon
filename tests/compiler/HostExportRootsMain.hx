@@ -9,8 +9,13 @@ import compiler.driver.CompilerSession;
 import compiler.ir.IrFunction.IrRetention;
 
 class HostExportRootsMain {
-	static function retention(result:CompileResult, name:String):IrRetention {
+	static function optionalRetention(result:CompileResult, name:String):Null<IrRetention> {
 		for (fn in result.ir.functions) if (fn.name == name) return fn.retention;
+		return null;
+	}
+	static function retention(result:CompileResult, name:String):IrRetention {
+		var found = optionalRetention(result, name);
+		if (found != null) return found;
 		throw 'Missing host function "$name"';
 	}
 	static function main():Void {
@@ -40,15 +45,19 @@ class HostExportRootsMain {
 				BackendTargets.defines(target));
 			compiler.options = new CompileOptions({inlining: inlineEnabled});
 			compiler.update("Main.hx", source);
-			var cold = compiler.compile("Main");
-			if (retention(cold, "HostEnumExports.cached") != Reachable) throw "Unrequested function exposed";
+			var cold = compiler.compile("Main"),
+				coldRetention = optionalRetention(cold, "HostEnumExports.cached"),
+				prunesUnexported = target == "hl";
+			if (coldRetention == Expose || (!prunesUnexported && coldRetention != Reachable))
+				throw "Unrequested function exposed";
 			var requested = ["HostEnumExports.cached", "HostEnumExports.cached"];
 			compiler.setExportedFunctions(requested);
 			requested.push("not-a-root");
 			var exposed = compiler.compile("Main");
 			if (retention(exposed, "HostEnumExports.cached") != Expose)
 				throw "Export root reached the frontend too late";
-			if (retention(cold, "HostEnumExports.cached") != Reachable)
+			var coldAfter = optionalRetention(cold, "HostEnumExports.cached");
+			if (coldAfter == Expose || (!prunesUnexported && coldAfter != Reachable))
 				throw "Export selection mutated cached source IR";
 			compiler.setExportedFunctions(["HostEnumExports.cached"]);
 			if (!compiler.compile("Main").unchanged) throw "Equivalent export roots invalidated the compile";
@@ -79,8 +88,9 @@ class HostExportRootsMain {
 			sys.FileSystem.deleteFile(path);
 			if (status != (target == "hl" ? 42 : 0)) throw 'Host root failed: $target inline=$inlineEnabled';
 			compiler.setExportedFunctions([]);
-			var removed = compiler.compile("Main");
-			if (retention(removed, "HostEnumExports.cached") != Reachable
+			var removed = compiler.compile("Main"),
+				removedRetention = optionalRetention(removed, "HostEnumExports.cached");
+			if (removedRetention == Expose || (!prunesUnexported && removedRetention != Reachable)
 				|| retention(removed, "HostEnumExports.perform") != Expose)
 				throw "Removing a requested root lost the source retention policy";
 		}

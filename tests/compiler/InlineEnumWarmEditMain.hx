@@ -97,10 +97,14 @@ class InlineEnumWarmEditMain {
 
 	/** Whether the inline enum lowering of the function of `warm`'s program named `name` was made after revision `before`. */
 	static function loweredSince(session:Compiler, warm:CompileResult, name:String, before:Int):Bool {
-		var fn = Lambda.find(warm.ir.functions, fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name));
+		var fn = Lambda.find(warm.ir.functions,
+			fn -> fn.name == name || StringTools.endsWith(fn.name, "." + name)
+			|| StringTools.endsWith(fn.name, ":" + name));
 		if (fn == null)
 			throw 'the program has no function $name';
 		var memos = session.sessionScope.stageMemos.stage(IrInlineEnumLoweringPass.STAGE).functions,
+			slot = memos.slotOf(IrSymbol.of(name).functionKey());
+		if (slot < 0)
 			slot = memos.slotOf(IrSymbol.of(fn.name).functionKey());
 		if (slot < 0)
 			throw 'the inline enum lowering keeps no memo of $name';

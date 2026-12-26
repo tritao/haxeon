@@ -3,7 +3,7 @@ function value():Int { // @formatter:off: the debugger test addresses this file 
 	if (true) {
 		var scoped = result + 100;
 		result = scoped - 99;
-		scoped = scoped + 0;
+		scoped = scoped + 1;
 	}
 	result = result - 1;
 	try {

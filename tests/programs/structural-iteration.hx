@@ -65,7 +65,7 @@ class Stored {
 		return values.iterator();
 }
 
-@:noInline function concreteLoop(values:Counter):Int {
+@:keep @:noInline function concreteLoop(values:Counter):Int {
 	var result = 0;
 	for (value in values)
 		result += value;

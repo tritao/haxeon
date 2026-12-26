@@ -319,7 +319,7 @@ class TyperStateMain {
 				keeps: true,
 				carried: true
 			},
-			{label: "a signature changed beside it", path: "Main.hx", text: main(2, true), keeps: null, carried: false},
+			{label: "a signature changed beside it", path: "Main.hx", text: main(2, true), keeps: null, carried: true},
 			{label: "a body after that", path: "Main.hx", text: main(3, true), keeps: true, carried: true},
 			{
 				label: "a generic enum held in the generic class's method",

@@ -1,3 +1,4 @@
+import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.backend.BackendTargets;
 import compiler.core.Diagnostic.CompileError;
@@ -12,6 +13,7 @@ import compiler.ir.inspect.IrInterpreter;
 class FunctionModifiersMain {
 	static function main():Void {
 		var session = new Compiler("stdlib");
+		session.options = new CompileOptions({inlining: false});
 		session.configure("function-modifiers", "function-modifiers", BackendTargets.defines("hl"));
 		session.update("Main.hx",
 			"import Edited.Length; "

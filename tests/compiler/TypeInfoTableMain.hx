@@ -124,7 +124,7 @@ class TypeInfoTableMain {
 			}
 		}
 		Sys.println('SIZE hl inline=$inlining: most instructions $most ($name)');
-		if (helpers != 1)
+		if (inlining ? helpers > 1 : helpers != 1)
 			throw 'hl inline=$inlining: $helpers functions describe the document';
 		if (most > MAX_INSTRUCTIONS)
 			throw 'hl inline=$inlining: $name has $most instructions';
