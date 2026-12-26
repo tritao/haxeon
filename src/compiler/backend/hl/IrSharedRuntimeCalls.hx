@@ -54,12 +54,12 @@ class IrSharedRuntimeCalls {
 		// O(changed) fast path when `ProgramChange` identifies the few changed functions since the last `apply`.
 		if (!checks && !consumes && queries != null && programChange != null
 			&& programChange.previous != 0 && programChange.previousPositions == null
-			&& programChange.current != null && programChange.prefix == program.functions.length) {
-			var cache = queries.sharedCallsCache;
-			if (cache != null && cache.inputProducer == programChange.previous
+			&& programChange.prefix == program.functions.length) {
+			var dirty = programChange.current,
+				cache = dirty == null ? null : queries.sharedCallsCache.value(0);
+			if (dirty != null && cache != null && cache.inputProducer == programChange.previous
 				&& cache.inputFunctions.length == program.functions.length) {
-				var dirty = programChange.current,
-					srcFns = program.functions,
+				var srcFns = program.functions,
 					ok = dirty.length <= 64,
 					patched:Array<{index:Int, fn:IrFunction, out:IrFunction}> = [],
 					deltaCounts:Map<String, Int> = [],
@@ -157,6 +157,7 @@ class IrSharedRuntimeCalls {
 					}
 				}
 				if (ok) {
+					queries.sharedCallsCache.changeInPlace(0);
 					var outDirty:Array<Int> = [];
 					var nextOutput = patched.length == 0 ? cache.outputFunctions : cache.outputFunctions.copy();
 					for (p in patched) {
@@ -326,7 +327,7 @@ class IrSharedRuntimeCalls {
 		var outChange:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange> = null;
 		if (!checks && !consumes && queries != null && programChange != null && programChange.producer != 0) {
 			var outputRun = queries.nextSharedCallsRun();
-			queries.sharedCallsCache = {
+			queries.sharedCallsCache.write(0, {
 				inputProducer: programChange.producer,
 				outputProducer: outputRun,
 				inputFunctions: program.functions.copy(),
@@ -334,7 +335,7 @@ class IrSharedRuntimeCalls {
 				helpers: added,
 				helperNames: helperNames,
 				helperRefCounts: helperRefCounts
-			};
+			});
 			outChange = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
 			outChange.produced(outputRun, 0, null, result.functions.length);
 			outChange.tablesUnchanged = programChange.tablesUnchanged;

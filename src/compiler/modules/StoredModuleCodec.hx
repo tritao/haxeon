@@ -1327,18 +1327,16 @@ class StoredParse {
 		output.flag(suppressions != null);
 		if (suppressions == null)
 			return;
-		@:privateAccess {
-			output.count(suppressions.starts.length);
-			for (index in 0...suppressions.starts.length) {
-				output.count(suppressions.starts[index]);
-				output.count(suppressions.ends[index]);
-				var listed = suppressions.names[index];
-				output.flag(listed != null);
-				if (listed != null) {
-					output.count(listed.length);
-					for (name in listed)
-						output.text(name);
-				}
+		output.count(suppressions.starts.length);
+		for (index in 0...suppressions.starts.length) {
+			output.count(suppressions.starts[index]);
+			output.count(suppressions.ends[index]);
+			var listed = suppressions.names[index];
+			output.flag(listed != null);
+			if (listed != null) {
+				output.count(listed.length);
+				for (name in listed)
+					output.text(name);
 			}
 		}
 	}
@@ -1352,7 +1350,7 @@ class StoredParse {
 			};
 		}];
 		var suppressions:Null<compiler.WarningRule.WarningSuppressions> = null;
-		if (input.flag()) @:privateAccess {
+		if (input.flag()) {
 			var read = new compiler.WarningRule.WarningSuppressions();
 			for (_ in 0...input.count()) {
 				read.starts.push(input.count());

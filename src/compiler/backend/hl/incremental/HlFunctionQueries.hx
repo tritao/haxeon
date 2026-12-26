@@ -34,8 +34,10 @@ class HlFunctionQueries {
 	/** Each function's form with its runtime calls through helpers (`IrSharedRuntimeCalls`), and the helpers by name. */
 	public final sharedCalls:IrFunctionValues<SharedCalls>;
 
-	/** Warm cache for O(changed) `IrSharedRuntimeCalls.apply` driven by `ProgramChange`. */
-	public var sharedCallsCache:Null<compiler.backend.hl.IrSharedRuntimeCalls.SharedCallsCache> = null;
+	/** Warm cache for O(changed) `IrSharedRuntimeCalls.apply` driven by `ProgramChange` (`WrittenQueryKind`, `namesMemos`). */
+	public final sharedCallsCache = new compiler.query
+		.WrittenQueryKind<compiler.backend.hl.IrSharedRuntimeCalls.SharedCallsCache>("hl-warm shared-calls",
+		true);
 
 	/** Monotonic run counter for `IrSharedRuntimeCalls.apply` output producers. */
 	var sharedCallsRuns = 0;
@@ -95,8 +97,10 @@ class HlFunctionQueries {
 
 	final relocatedAs:Array<Int> = [];
 
-	/** The non-null fields the last build's lowering read (`IrNonNullFields.of`), which a build that reads the same takes. */
-	public var nonNullFields:Null<compiler.ir.analysis.IrNonNullFields> = null;
+	/** The non-null fields the last build's lowering read (`IrNonNullFields.of`), kept transactionally (`WrittenQueryKind`). */
+	public final nonNullFields =
+		new compiler.query.WrittenQueryKind<compiler.ir.analysis.IrNonNullFields>("hl-warm non-null-fields",
+		true);
 
 	/** The numbers of the requests the lowered functions made (`HlLoweredFunction.keys`), which only grow. */
 	public final requestKeys = new HlRequestKeys();
@@ -191,9 +195,19 @@ class HlFunctionQueries {
 		return kept;
 	}
 
-	/** Registers the written values (`lastLowering`) with the database, after every other kind of the session (`SessionScope`). */
-	public function registerWarmCaches():Void
+	/** Registers the written warm caches with the database, after every other kind of the session (`SessionScope`). */
+	public function registerWarmCaches():Void {
 		database.register(lastLowering, Recomputable);
+		database.register(sharedCallsCache, Recomputable);
+		database.register(nonNullFields, Recomputable);
+	}
+
+	/** Clears the non-persisted warm caches when a session ends (`SessionScope.release`). */
+	public function clearWarmCaches():Void {
+		lastLowering.clear();
+		sharedCallsCache.clear();
+		nonNullFields.clear();
+	}
 
 	/**
 	 * The memo of what lowering made of `fn` in `slot` of `lowered`, when it holds for `fn`: made from `fn` or from a function equal

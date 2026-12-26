@@ -288,8 +288,29 @@ steps, in order:
       packed `HlDebugAssignment` round-trips.
   - *Optional follow-ups:* share live publications as differences across builds
     and further compact remaining `HashMap` / `SemanticProgram` tables.
-- [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
-  name them exceptions.
+- [x] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
+  name them exceptions. Completed in the Gap 4 reuse audit
+  ([COMPILER_FOUNDATIONS.md](docs/design/COMPILER_FOUNDATIONS.md#reuse-audit-and-named-exceptions)):
+  - *Moved onto `QueryDatabase` (way 3 `WrittenQueryKind` / `IrWarmCache`, transactional rollback + `QueryMemoryClass.Recomputable` accounting):*
+    `IrStageMemos.dispatchWalkCache` (`ir-warm dispatch-walk`), `IrStageMemos.classIdsCache` (`ir-warm class-ids`),
+    `IrStageMemos.valueDeclarationsCache` (`ir-warm value-declarations`), `HlFunctionQueries.sharedCallsCache`
+    (`hl-warm shared-calls`), and `HlFunctionQueries.nonNullFields` (`hl-warm non-null-fields`); added
+    `SessionScope.changeOpenedStructuresInPlace()` rollback guard for in-place `OpenedStructuresCache` updates and
+    `HlFunctionQueries.clearWarmCaches()` on `SessionScope.release()`.
+  - *Documented named exceptions* (with owner, invalidation rule, and complete `SessionMemoryReport` coverage including newly
+    reported `state.editorModels`, `state.irAuxiliaryTables`, `state.backend.wasm`, and live `HlModuleAssembler` slots):
+    live running-module state (`HlModuleAssembler`, `HlFunctionCache`, `WasmBackendSession.patchState`, `CompilerPublication`),
+    no-edit build shortcut (`Compiler.cachedCompileResult`), HashLink section/lowering wire state (`HlSectionCache`,
+    `HlValidationMarks`, `HlSectionEncoderScratch`, `HlLoweredTables`, `HlSnapshotAnchorCache`), on-disk/per-build unit
+    caches (`CompilationUnitCache`, `WasmUnitCache`, `CUnitCache`), frontend candidate state & derived table accelerators
+    (`SessionState.modules`/`semanticProgram`/`lastTypedProgram`/`lastBuild`, `TypingWarnings`, `ProgramTyperReuse`,
+    `AssemblyOrder`, `ProgramObjectOrder`, `IrTypeDescriptorsKept`/`IrDeclarationTablesKept`/`IrIndexTablesKept`/
+    `StaticInitializationKept` class-order cache), interactive editor & driver caches (`EditorModels`, `AnalysisTransaction`
+    fast path, `CompilerSession` I/O caches), pre-typing conservative helper-retention filter (`ModuleFunctionEdges.stillCalled`,
+    cached inside way-3 `SessionScope.retention`), and `@:processWide` interning tables.
+  - *Bonus hygiene:* removed all 7 remaining `@:privateAccess` code sites in `src/` (`StoredModuleCodec.hx`,
+    `IrInterfaceDispatch.hx`, `IrValuePhiScalarization.hx`, `CompilerMemoryCensus.hx`, `CompilerMemoryLog.hx`) using
+    stock-Haxe-compatible `@:allow(...)` annotations.
 
 Known costs and leftovers:
 

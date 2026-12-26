@@ -121,6 +121,7 @@ class WarningRule {
  * reports none of the named warnings inside it, and with no argument none at all. Read from the module's syntax when it is
  * parsed (`ModuleState.warningSuppressions`).
  */
+@:allow(compiler.modules.StoredParse)
 class WarningSuppressions {
 	public static inline final METADATA = "noWarning";
 

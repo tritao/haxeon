@@ -272,6 +272,22 @@ class IrStageMemos {
 		inlineQueries.releaseScratch();
 	}
 
+	/** Estimated bytes retained by non-database auxiliary table caches (`SessionMemoryReport`). */
+	public function auxiliaryTablesBytes():Int {
+		var bytes = (prevStartFunctions == null ? 0 : prevStartFunctions.length * 8)
+			+ (prevFinalObjects == null ? 0 : prevFinalObjects.length * 8)
+			+ (prevFinalEnums == null ? 0 : prevFinalEnums.length * 8)
+			+ (prevFinalInterfaces == null ? 0 : prevFinalInterfaces.length * 8)
+			+ (prevFinalStatics == null ? 0 : prevFinalStatics.length * 8)
+			+ (prevFinalNatives == null ? 0 : prevFinalNatives.length * 8)
+			+ (prevFinalCNatives == null ? 0 : prevFinalCNatives.length * 8)
+			+ closedTagNames.length * 8
+			+ closedChanging.length * 4
+			+ typeDescriptors.descriptors.length * 128
+			+ staticInitialization.inits.length * 8;
+		return bytes;
+	}
+
 	/** Estimated scratch bytes retained by `IrStageMemos` outside `QueryDatabase`. */
 	public function scratchBytes():Int {
 		var bytes = (runSlots.length + runSummaries.length) * 4 + (runOutputsA.length + runOutputsB.length
@@ -392,6 +408,7 @@ class IrStageMemos {
 		genericOwnerErasureCache = new IrWarmCache<IrGenericOwnerErasureCache>(warmCaches,
 			"ir-warm generic-owner-erasure");
 		entryPruneCache = new IrWarmCache<IrEntryPruneCache>(warmCaches, "ir-warm entry-prune");
+		dispatchWalkCache = new IrWarmCache<IrDispatchWalkCache>(warmCaches, "ir-warm dispatch-walk");
 		typedDispatchCaches = new IrWarmCache<IrTypedDispatchCache>(warmCaches, "ir-warm typed-dispatch");
 		enumDynamicDispatchInputCache = new IrWarmCache<IrEnumDynamicDispatchInputCache>(warmCaches,
 			"ir-warm enum-dynamic-dispatch-input");
@@ -399,7 +416,9 @@ class IrStageMemos {
 			"ir-warm enum-dynamic-dispatch");
 		reflectableCache = new IrWarmCache<IrReflectableCache>(warmCaches, "ir-warm reflectable");
 		objectReflectionCache = new IrWarmCache<IrObjectReflectionCache>(warmCaches, "ir-warm object-reflection");
+		classIdsCache = new IrWarmCache<IrClassIdsCache>(warmCaches, "ir-warm class-ids");
 		fieldHelpersCache = new IrWarmCache<IrFieldHelpersCache>(warmCaches, "ir-warm field-helpers");
+		valueDeclarationsCache = new IrWarmCache<IrValueDeclarationsCache>(warmCaches, "ir-warm value-declarations");
 		closedEnumTagTableCache = new IrWarmCache<IrClosedEnumTagTableCache>(warmCaches,
 			"ir-warm closed-enum-tag-table");
 		scalarArgumentsFinishCache = new IrWarmCache<IrScalarArgumentsFinishCache>(warmCaches,
@@ -792,7 +811,7 @@ class IrStageMemos {
 	public final entryPruneCache:IrWarmCache<IrEntryPruneCache>;
 
 	/** Cached unreached set of `IrPipeline.dispatchWalk`. */
-	public var dispatchWalkCache:Null<IrDispatchWalkCache> = null;
+	public final dispatchWalkCache:IrWarmCache<IrDispatchWalkCache>;
 
 	/** Cached per-site typed dispatchers (`IrTypedDispatch.generate`). */
 	public final typedDispatchCaches:IrWarmCache<IrTypedDispatchCache>;
@@ -825,13 +844,13 @@ class IrStageMemos {
 	public final objectReflectionCache:IrWarmCache<IrObjectReflectionCache>;
 
 	/** Cached `IrClassIdState` for `IrPipeline.classIds`. */
-	public var classIdsCache:Null<IrClassIdsCache> = null;
+	public final classIdsCache:IrWarmCache<IrClassIdsCache>;
 
 	/** Cached split-field helper functions for `IrNullableScalarFlow.fieldHelpers`. */
 	public final fieldHelpersCache:IrWarmCache<IrFieldHelpersCache>;
 
 	/** Cached `IrInlineValueLayout.valueDeclarations` fact id keyed by objects array identity. */
-	public var valueDeclarationsCache:Null<IrValueDeclarationsCache> = null;
+	public final valueDeclarationsCache:IrWarmCache<IrValueDeclarationsCache>;
 
 	/** Cached lowered tables of `IrClosedEnumTagAbi`. */
 	public final closedEnumTagTableCache:IrWarmCache<IrClosedEnumTagTableCache>;
@@ -911,9 +930,6 @@ class IrStageMemos {
 			stage.clearFactSnapshot();
 		}
 		inlineQueries.onRollback();
-		dispatchWalkCache = null;
-		classIdsCache = null;
-		valueDeclarationsCache = null;
 		compiler.ir.IrBody.releaseEditScratch();
 	}
 
@@ -958,9 +974,6 @@ class IrStageMemos {
 		prevFinalCNatives = null;
 		prevFinalClassIds = null;
 		livenessByWalk.clear();
-		dispatchWalkCache = null;
-		classIdsCache = null;
-		valueDeclarationsCache = null;
 		lastClosedReflectable = null;
 		lastClosedReflectableJoined = "";
 		closedTagNames.truncate(0);

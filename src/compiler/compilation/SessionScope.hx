@@ -306,6 +306,7 @@ class SessionScope {
 	public function release():Void {
 		clearTransientCaches();
 		stageMemos.clear();
+		hlFunctions.clearWarmCaches();
 		objectPublication.clear();
 		unitIrFacts.clear();
 		pipelineSnapshots.clear();
@@ -364,6 +365,10 @@ class SessionScope {
 		openedStructures.write(0, value);
 		return value;
 	}
+
+	/** Marks `openedStructures` as modified in place so a rollback drops it instead of keeping half-mutated state. */
+	public inline function changeOpenedStructuresInPlace():Void
+		openedStructures.changeInPlace(0);
 
 	inline function get_hlLinkedIndices():Null<HlLinkedIndices>
 		return linkedIndices.value(0);

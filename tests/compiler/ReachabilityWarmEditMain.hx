@@ -146,7 +146,7 @@ class ReachabilityWarmEditMain {
 				session.compile("Main");
 				var memos = session.sessionScope.stageMemos,
 					pruned = memos.entryPruneCache.value(0),
-					unreached = memos.dispatchWalkCache,
+					unreached = memos.dispatchWalkCache.value(0),
 					steps = inertSteps(memos),
 					walks = [for (name => step in steps) name => step.walkCount],
 					checked = [for (name => step in steps) name => step.checkedJoins],
@@ -246,7 +246,8 @@ class ReachabilityWarmEditMain {
 							throw '$name was walked $walked times and compared $compared times, not once and once';
 					}
 				if (!check && flipped.length == 0) {
-					var prunedNow = memos.entryPruneCache.value(0), unreachedNow = memos.dispatchWalkCache;
+					var prunedNow = memos.entryPruneCache.value(0),
+						unreachedNow = memos.dispatchWalkCache.value(0);
 					if (pruned == null || prunedNow == null || prunedNow.result != pruned.result)
 						throw "the prune ran again, though no function's liveness changed";
 					if (unreached == null || unreachedNow == null || unreachedNow.unreached != unreached.unreached)

@@ -448,8 +448,11 @@ class Compiler {
 	var heldSources = new haxe.ds.ObjectMap<SourceFile, Bool>();
 	/** The input revision (`BuildInputs`) the cached result was built at. */
 	var cachedCompileRevision = -1;
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
 	var cachedCompileEntry:Null<String>;
 	var cachedCompileSettings = "";
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
+	@:allow(cli.diagnostics.CompilerMemoryLog)
 	var cachedCompileResult:Null<CompileResult>;
 
 	/** Whether the store this compiler was made with was loaded: one of another identity or version is not (`QueryDatabase.load`). */

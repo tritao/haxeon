@@ -75,11 +75,11 @@ class IrInlineValueLayout {
 				var facts = knownMemos.stageFacts;
 				return () -> {
 					if (extra == "") {
-						var cached = knownMemos.valueDeclarationsCache;
+						var cached = knownMemos.valueDeclarationsCache.get();
 						if (cached != null && cached.objects == objects)
 							return cached.factId;
 						var factId = facts.intern(valueDeclarations(objects));
-						knownMemos.valueDeclarationsCache = {objects: objects, factId: factId};
+						knownMemos.valueDeclarationsCache.set({objects: objects, factId: factId});
 						return factId;
 					}
 					return facts.intern(valueDeclarations(objects) + extra);

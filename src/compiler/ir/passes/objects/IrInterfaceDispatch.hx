@@ -40,6 +40,7 @@ import compiler.ir.Ir;
  * value default is reached through its dispatch entry, which takes the default nullable, and a method table would take it boxed,
  * where the entry's specialization (`IrNullableScalarFlow`) takes its flag and payload and passes them to each override's own.
  */
+@:allow(compiler.ir.passes.objects.IrInterfaceDispatchPlan)
 class IrInterfaceDispatch {
 	/** The plan of each dispatch entry, by the entry's name, kept with the store (`IrInterfaceDispatchPlan`). */
 	@:processWide("a contribution's declaration, only ever read")
@@ -901,7 +902,7 @@ class IrInterfaceDispatchPlan {
 		} else {
 			var declaration = byInterface.get(owner),
 				contract = declaration == null
-					? null : @:privateAccess IrInterfaceDispatch.findInterfaceMethod(declaration,
+					? null : IrInterfaceDispatch.findInterfaceMethod(declaration,
 					method, byInterface);
 			if (contract == null || !sameTypes(contract.arguments, signature.arguments, 1)
 				|| !IrTypeIdentity.same(contract.result, signature.result))
@@ -928,7 +929,7 @@ class IrInterfaceDispatchPlan {
 		if (matched != targets.length)
 			return false;
 		for (index in 0...named.length)
-			if (@:privateAccess IrInterfaceDispatch.kindOf(byName, named[index]) != kinds[index])
+			if (IrInterfaceDispatch.kindOf(byName, named[index]) != kinds[index])
 				return false;
 		return true;
 	}

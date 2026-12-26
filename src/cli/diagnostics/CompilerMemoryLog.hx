@@ -47,17 +47,15 @@ class CompilerMemoryLog {
 	/** Whether the places that keep a module refer to one module's bytes: the cached result and the reuse snapshot. */
 	static function moduleIdentities(session:CompilerSession):String {
 		#if hl
-		@:privateAccess {
-			var compiler = session.compiler;
-			if (compiler == null)
-				return "no-compiler";
-			var cached = compiler.cachedCompileResult,
-				pipeline = compiler.sessionScope.pipelineSnapshot;
-			var backend = pipeline == null ? null : pipeline.backend;
-			var result = cached == null ? null : BackendArtifacts.hashLink(cached.artifact).sections,
-				snapshot = backend == null ? null : BackendArtifacts.hashLink(backend.artifact).sections;
-			return 'result==snapshot:${result == snapshot} result:${result != null} snapshot:${snapshot != null}';
-		}
+		var compiler = session.activeCompiler();
+		if (compiler == null)
+			return "no-compiler";
+		var cached = compiler.cachedCompileResult,
+			pipeline = compiler.sessionScope.pipelineSnapshot;
+		var backend = pipeline == null ? null : pipeline.backend;
+		var result = cached == null ? null : BackendArtifacts.hashLink(cached.artifact).sections,
+			snapshot = backend == null ? null : BackendArtifacts.hashLink(backend.artifact).sections;
+		return 'result==snapshot:${result == snapshot} result:${result != null} snapshot:${snapshot != null}';
 		#else
 		return "";
 		#end

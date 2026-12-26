@@ -1525,6 +1525,19 @@ class WarmRebuildReuseMain {
 				throw "expected hl-lowered query kind to have Output memory class";
 			if (byName.get("hl-sections") != QueryMemoryClass.Output)
 				throw "expected hl-sections query kind to have Output memory class";
+			for (moved in [
+				"ir-warm dispatch-walk",
+				"ir-warm class-ids",
+				"ir-warm value-declarations",
+				"hl-warm shared-calls",
+				"hl-warm non-null-fields"
+			])
+				if (byName.get(moved) != QueryMemoryClass.Recomputable)
+					throw 'expected $moved to be registered with Recomputable memory class';
+			var storeNames = [for (s in cold.stores) s.name => true];
+			for (expectedStore in ["state.editorModels", "state.irAuxiliaryTables", "state.backend.hashLink"])
+				if (!storeNames.exists(expectedStore))
+					throw 'expected $expectedStore in SessionMemoryReport stores';
 
 			// After a warm body edit, releasing scratch again must leave 0 scratch bytes and 0 undeclared kinds.
 			rebuild(instance, files,

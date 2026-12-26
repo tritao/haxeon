@@ -993,6 +993,8 @@ class FrontendTypingPhase {
 							prevVer = cache.moduleVersions.get(modSym),
 							hasSkip = skipModules != null && skipModules.exists(modSym);
 						if (prevVer != ver) {
+							if (!rawChanged)
+								scope.changeOpenedStructuresInPlace();
 							var oldEntries = cache.moduleEntries.get(modSym);
 							if (oldEntries != null)
 								for (e in oldEntries) {
@@ -1082,6 +1084,7 @@ class FrontendTypingPhase {
 						combinedRaw.set(k, true);
 					var resolved = resolveOpenedStructures(combinedRaw);
 					if (deltaSame) {
+						scope.changeOpenedStructuresInPlace();
 						cache.lastTypedOpenKeys = nextTypedKeys;
 						cache.lastResult = resolved;
 						cache.dirtyResult = false;

@@ -116,6 +116,12 @@ class SessionMemoryReport {
 					backendFuncs = lowered.codeFunctions.length;
 					backendBytes += backendFuncs * 256;
 				}
+				if (hashLink.assembler.isPublished()) {
+					var liveSlots = hashLink.assembler.cache.slots.length;
+					if (liveSlots > backendFuncs)
+						backendFuncs = liveSlots;
+					backendBytes += liveSlots * 512;
+				}
 				var sections = hashLink.sections;
 				if (sections != null) {
 					var exported = sections.exportStored();
@@ -129,6 +135,35 @@ class SessionMemoryReport {
 				memoryClass: Output,
 				entries: backendFuncs,
 				estimatedBytes: backendBytes
+			});
+
+			var wasm = active.backend.wasm();
+			if (wasm != null) {
+				var wasmBytes = wasm.retainedBytes();
+				stores.push({
+					name: "state.backend.wasm",
+					memoryClass: Output,
+					entries: wasmBytes > 0 ? 1 : 0,
+					estimatedBytes: wasmBytes
+				});
+			}
+
+			var editorCounts = state.editorModels.counts();
+			stores.push({
+				name: "state.editorModels",
+				memoryClass: Recomputable,
+				entries: editorCounts.models,
+				estimatedBytes: editorCounts.models * 2048 + editorCounts.full * 8192
+			});
+
+			var auxEntries = state.assemblyOrder.names.length + state.programObjectOrder.count;
+			var auxBytes = active.sessionScope.stageMemos.auxiliaryTablesBytes()
+				+ state.assemblyOrder.names.length * 16 + state.programObjectOrder.count * 16;
+			stores.push({
+				name: "state.irAuxiliaryTables",
+				memoryClass: Recomputable,
+				entries: auxEntries,
+				estimatedBytes: auxBytes
 			});
 
 			var snapshots = active.publicationSnapshots();

@@ -437,9 +437,9 @@ class HlLower {
 			if (!trustCache) {
 				var fields = compiler.ir.analysis.IrNonNullFields.of(p, queries == null ? null : queries.fieldStores,
 					queries == null ? null : queries.fieldKeys, !trustCache && checkReuse,
-					queries == null ? null : queries.nonNullFields);
+					queries == null ? null : queries.nonNullFields.value(0));
 				if (queries != null)
-					queries.nonNullFields = fields;
+					queries.nonNullFields.write(0, fields);
 				loweringView.useNonNullFields(fields);
 			}
 			this.view = loweringView;

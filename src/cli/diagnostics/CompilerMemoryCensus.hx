@@ -34,124 +34,122 @@ class CompilerMemoryCensus {
 			return false;
 		done = true;
 		FileSystem.createDirectory(directory);
-		@:privateAccess {
-			var activeCompiler:Null<Compiler> = session.compiler;
-			if (activeCompiler == null)
-				return false;
-			var compiler:Compiler = activeCompiler;
-			var steps:Array<{name:String, release:() -> Void}> = [{name: "baseline", release: () -> {}
-			},
-				{name: "cached compile result",
-				release: () -> {
-					compiler.cachedCompileResult = null;
-					compiler.cachedCompileEntry = null;
-				}
-			},
-				{
-					name: "pipeline snapshot (final IR, module)",
-					release: () -> compiler.sessionScope.pipelineSnapshots.clear()
-				},
-				{name: "lowered function cache",
-				release: () -> {
-					var hashLink = compiler.backend.hashLink();
-					if (hashLink != null) {
-						hashLink.loweredTables = null;
-						hashLink.sections = null;
-					}
-					compiler.sessionScope.hlFunctions.lowered.clear();
-				}
-			},
-				{name: "last assembler (function cache, symbols)",
-				release: () -> {
-					var hashLink = compiler.backend.hashLink();
-					if (hashLink != null)
-						hashLink.assembler = new HlModuleAssembler();
-				}
-			},
-				{
-					name: "inliner runs (published forms)",
-					release: () -> compiler.sessionScope.stageMemos.inliner().runs.clear()
-				},
-				{name: "objects",
-				release: () -> {
-					for (state in compiler.modules)
-						state.units.releaseMade();
-					compiler.state.irObjects.clear();
-				}
-			},
-				{name: "last typed program and semantic program",
-				release: () -> {
-					compiler.state.releaseTypedProgram();
-					compiler.state.semanticProgram = null;
-				}
-			},
-				{name: "typed functions of modules",
-				release: () -> for (state in compiler.modules) {
-					state.units.releaseTyped();
-					state.units.clearTypedBodies();
-					var record = state.sessionRecord;
-					if (record != null) {
-						record.bodyReferences = [];
-						record.structures = null;
-					}
-				}
-			},
-				{name: "IR functions of modules",
-				release: () -> {
-					for (state in compiler.modules) {
-						state.units.releaseIr();
-						state.units.clearPending();
-					}
-					compiler.state.irGeneration.clear();
-					compiler.state.initializerInputs.clear();
-				}
-			},
-				{
-					name: "canonical declarations of modules",
-					release: () -> for (state in compiler.modules)
-						state.releaseCanonical()
-				},
-				{name: "semantic models of modules",
-				release: () -> for (state in compiler.modules) {
-					state.semanticModel = null;
-					state.recoveredSemanticModel = null;
-					state.lastGoodSemanticModel = null;
-				}
-			},
-				{name: "tokens and syntax trees of modules",
-				release: () -> for (state in compiler.modules) {
-					state.tokens = TokenTable.empty;
-					state.recoveredTokens = TokenTable.empty;
-					state.lastGoodTokens = TokenTable.empty;
-					state.ast = null;
-					state.recoveredAst = null;
-					state.lastGoodAst = null;
-				}
-			},
-				{name: "reachability and declaration owners",
-				release: () -> {
-					compiler.sessionScope.reachabilities.clear();
-					compiler.sessionScope.moduleGraphFacts.clear();
-					compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
-				}
-			},
-				];
-			var report = File.append(directory + "/census.txt");
-			var limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS");
-			for (index in 0...(limit == null
-				? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit) ?? steps.length)))) {
-				steps[index].release();
-				Collector.collectFully();
-				var dump = directory + "/step.dump",
-					tally = directory + "/step-" + index + ".tsv";
-				Collector.writeHeapDump(dump);
-				Sys.command("sh", ["-c", quote(tool) + " " + quote(dump) + " > " + quote(tally)]);
-				FileSystem.deleteFile(dump);
-				report.writeString(index + "\t" + steps[index].name + "\n");
-				report.flush();
+		var activeCompiler:Null<Compiler> = session.activeCompiler();
+		if (activeCompiler == null)
+			return false;
+		var compiler:Compiler = activeCompiler;
+		var steps:Array<{name:String, release:() -> Void}> = [{name: "baseline", release: () -> {}
+		},
+			{name: "cached compile result",
+			release: () -> {
+				compiler.cachedCompileResult = null;
+				compiler.cachedCompileEntry = null;
 			}
-			report.close();
+		},
+			{
+				name: "pipeline snapshot (final IR, module)",
+				release: () -> compiler.sessionScope.pipelineSnapshots.clear()
+			},
+			{name: "lowered function cache",
+			release: () -> {
+				var hashLink = compiler.backend.hashLink();
+				if (hashLink != null) {
+					hashLink.loweredTables = null;
+					hashLink.sections = null;
+				}
+				compiler.sessionScope.hlFunctions.lowered.clear();
+			}
+		},
+			{name: "last assembler (function cache, symbols)",
+			release: () -> {
+				var hashLink = compiler.backend.hashLink();
+				if (hashLink != null)
+					hashLink.assembler = new HlModuleAssembler();
+			}
+		},
+			{
+				name: "inliner runs (published forms)",
+				release: () -> compiler.sessionScope.stageMemos.inliner().runs.clear()
+			},
+			{name: "objects",
+			release: () -> {
+				for (state in compiler.modules)
+					state.units.releaseMade();
+				compiler.state.irObjects.clear();
+			}
+		},
+			{name: "last typed program and semantic program",
+			release: () -> {
+				compiler.state.releaseTypedProgram();
+				compiler.state.semanticProgram = null;
+			}
+		},
+			{name: "typed functions of modules",
+			release: () -> for (state in compiler.modules) {
+				state.units.releaseTyped();
+				state.units.clearTypedBodies();
+				var record = state.sessionRecord;
+				if (record != null) {
+					record.bodyReferences = [];
+					record.structures = null;
+				}
+			}
+		},
+			{name: "IR functions of modules",
+			release: () -> {
+				for (state in compiler.modules) {
+					state.units.releaseIr();
+					state.units.clearPending();
+				}
+				compiler.state.irGeneration.clear();
+				compiler.state.initializerInputs.clear();
+			}
+		},
+			{
+				name: "canonical declarations of modules",
+				release: () -> for (state in compiler.modules)
+					state.releaseCanonical()
+			},
+			{name: "semantic models of modules",
+			release: () -> for (state in compiler.modules) {
+				state.semanticModel = null;
+				state.recoveredSemanticModel = null;
+				state.lastGoodSemanticModel = null;
+			}
+		},
+			{name: "tokens and syntax trees of modules",
+			release: () -> for (state in compiler.modules) {
+				state.tokens = TokenTable.empty;
+				state.recoveredTokens = TokenTable.empty;
+				state.lastGoodTokens = TokenTable.empty;
+				state.ast = null;
+				state.recoveredAst = null;
+				state.lastGoodAst = null;
+			}
+		},
+			{name: "reachability and declaration owners",
+			release: () -> {
+				compiler.sessionScope.reachabilities.clear();
+				compiler.sessionScope.moduleGraphFacts.clear();
+				compiler.state.declarationOwners = new compiler.semantic.DeclarationOwners();
+			}
+		},
+			];
+		var report = File.append(directory + "/census.txt");
+		var limit = Sys.getEnv("HAXEON_COMPILER_CENSUS_STEPS");
+		for (index in 0...(limit == null
+			? steps.length : Std.int(Math.min(steps.length, Std.parseInt(limit) ?? steps.length)))) {
+			steps[index].release();
+			Collector.collectFully();
+			var dump = directory + "/step.dump",
+				tally = directory + "/step-" + index + ".tsv";
+			Collector.writeHeapDump(dump);
+			Sys.command("sh", ["-c", quote(tool) + " " + quote(dump) + " > " + quote(tally)]);
+			FileSystem.deleteFile(dump);
+			report.writeString(index + "\t" + steps[index].name + "\n");
+			report.flush();
 		}
+		report.close();
 		return true;
 		#else
 		return false;

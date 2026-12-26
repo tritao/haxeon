@@ -401,7 +401,7 @@ class IrPipeline {
 			var liveness = memos == null ? null : memos.liveness(IrEntryPrune.DISPATCH_LIVENESS);
 			if (liveness != null)
 				liveness.publish(functions, walk);
-			var walkCache = memos != null && !memos.checks ? memos.dispatchWalkCache : null;
+			var walkCache = memos != null ? memos.dispatchWalkCache.active(memos.checks) : null;
 			var reusedUnreached:Null<Map<String, Bool>> = null;
 			if (walkCache != null && liveness != null) {
 				if (walkCache.liveness == liveness.changedIn && walkCache.keys.length == functions.length) {
@@ -433,6 +433,8 @@ class IrPipeline {
 						var nextUnreached = walkCache.unreached.copy();
 						if (!walk.reached.exists(added.symbol.symbolId()))
 							nextUnreached.set(added.name, true);
+						if (memos != null)
+							memos.dispatchWalkCache.changeInPlace();
 						keys.insert(prefixLen, added.symbol.functionKey());
 						walkCache.unreached = nextUnreached;
 						walkCache.liveness = liveness.changedIn;
@@ -443,6 +445,8 @@ class IrPipeline {
 						if (removedSym != null) {
 							var nextUnreached = walkCache.unreached.copy();
 							nextUnreached.remove(removedSym.name);
+							if (memos != null)
+								memos.dispatchWalkCache.changeInPlace();
 							keys.splice(prefixLen, 1);
 							walkCache.unreached = nextUnreached;
 							walkCache.liveness = liveness.changedIn;
@@ -452,19 +456,23 @@ class IrPipeline {
 				}
 			}
 			if (walkCache != null && reusedUnreached != null) {
-				walkCache.walked = walk;
+				if (walkCache.walked != walk) {
+					if (memos != null)
+						memos.dispatchWalkCache.changeInPlace();
+					walkCache.walked = walk;
+				}
 				assembly.unreached = reusedUnreached;
 			} else {
 				var unreached = [for (fn in functions) if (!walk.reached.exists(fn.symbol.symbolId())) fn.name => true];
 				assembly.unreached = unreached;
 				if (memos != null && liveness != null && !memos.checks)
-					memos.dispatchWalkCache = {
+					memos.dispatchWalkCache.set({
 						walked: walk,
 						liveness: liveness.changedIn,
 						keys: compiler.ir.pipeline.IrFunctionStages
 							.copyWithHeadroom([for (fn in functions) fn.symbol.functionKey()]),
 						unreached: unreached
-					};
+					});
 			}
 		}
 		return assembly;
@@ -547,53 +555,56 @@ class IrPipeline {
 						assembly.reflectionInput = reflectionInput;
 						return assembly;
 					}
-				} else if ((curLen == prevLen + 1 || prevLen == curLen + 1)
-					&& memos.dispatchWalkCache != null && memos.dispatchWalkCache.walked == walk) {
-					var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
-					while (prefixLen < minLen
-						&& functions[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
-						prefixLen++;
-					var suffixLen = 0, maxSuffix = minLen - prefixLen;
-					while (suffixLen < maxSuffix
-						&& functions[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
-						.symbol.functionKey())
-						suffixLen++;
-					var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
-					var canSplice = (midCur == 1 && midPrev == 0
-						&& !walk.reached.exists(functions[prefixLen].symbol.symbolId()))
-						|| (midCur == 0 && midPrev == 1 && cache.reachedPosOfIndex[prefixLen] < 0);
-					if (canSplice) {
-						memos.enumDynamicDispatchInputCache.changeInPlace();
-						if (midCur == 1) {
-							prevFns.insert(prefixLen, functions[prefixLen]);
-							cache.reachedPosOfIndex.insert(prefixLen, -1);
-						} else {
-							prevFns.splice(prefixLen, 1);
-							cache.reachedPosOfIndex.splice(prefixLen, 1);
-						}
-						var outFunctions = cache.functionsOut, patched:Null<Array<IrFunction>> = null;
-						for (i in 0...curLen) {
-							var fn = functions[i];
-							if (prevFns[i] != fn) {
-								prevFns[i] = fn;
-								var outPos = cache.reachedPosOfIndex[i];
-								if (outPos >= 0) {
-									if (patched == null)
-										patched = outFunctions.copy();
-									patched[outPos] = fn;
+				} else if (curLen == prevLen + 1 || prevLen == curLen + 1) {
+					var dispatchCache = memos.dispatchWalkCache.get();
+					if (dispatchCache != null && dispatchCache.walked == walk) {
+						var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+						while (prefixLen < minLen
+							&& functions[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+							prefixLen++;
+						var suffixLen = 0, maxSuffix = minLen - prefixLen;
+						while (suffixLen < maxSuffix
+							&& functions[curLen - 1 - suffixLen].symbol.functionKey()
+							== prevFns[prevLen - 1 - suffixLen]
+							.symbol.functionKey())
+							suffixLen++;
+						var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+						var canSplice = (midCur == 1 && midPrev == 0
+							&& !walk.reached.exists(functions[prefixLen].symbol.symbolId()))
+							|| (midCur == 0 && midPrev == 1 && cache.reachedPosOfIndex[prefixLen] < 0);
+						if (canSplice) {
+							memos.enumDynamicDispatchInputCache.changeInPlace();
+							if (midCur == 1) {
+								prevFns.insert(prefixLen, functions[prefixLen]);
+								cache.reachedPosOfIndex.insert(prefixLen, -1);
+							} else {
+								prevFns.splice(prefixLen, 1);
+								cache.reachedPosOfIndex.splice(prefixLen, 1);
+							}
+							var outFunctions = cache.functionsOut, patched:Null<Array<IrFunction>> = null;
+							for (i in 0...curLen) {
+								var fn = functions[i];
+								if (prevFns[i] != fn) {
+									prevFns[i] = fn;
+									var outPos = cache.reachedPosOfIndex[i];
+									if (outPos >= 0) {
+										if (patched == null)
+											patched = outFunctions.copy();
+										patched[outPos] = fn;
+									}
 								}
 							}
+							if (patched != null) {
+								outFunctions = patched;
+								cache.functionsOut = patched;
+							}
+							cache.liveness = liveness;
+							reflectionInput.functions = outFunctions;
+							reflectionInput.natives = cache.nativesOut;
+							reflectionInput.cNatives = cache.cNativesOut;
+							assembly.reflectionInput = reflectionInput;
+							return assembly;
 						}
-						if (patched != null) {
-							outFunctions = patched;
-							cache.functionsOut = patched;
-						}
-						cache.liveness = liveness;
-						reflectionInput.functions = outFunctions;
-						reflectionInput.natives = cache.nativesOut;
-						reflectionInput.cNatives = cache.cNativesOut;
-						assembly.reflectionInput = reflectionInput;
-						return assembly;
 					}
 				}
 			}
@@ -934,7 +945,7 @@ class IrPipeline {
 			retainsObjects = context.livePatching
 				&& context.profile.kind != compiler.ir.pipeline.TargetProfile.TargetKind.Wasm,
 			memos = context.stageMemos;
-		var cache = memos != null && !memos.checks ? memos.classIdsCache : null;
+		var cache = memos != null ? memos.classIdsCache.active(memos.checks) : null;
 		var activeWalk = walk == null || retainsObjects ? null : walk;
 		if (cache != null && cache.state == context.classIds && cache.retainsObjects == retainsObjects
 			&& (cache.objectsIn == objects || compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, objects))
@@ -948,13 +959,13 @@ class IrPipeline {
 		};
 		context.classIds = next;
 		if (memos != null && !memos.checks)
-			memos.classIdsCache = {
+			memos.classIdsCache.set({
 				objectsIn: objects,
 				retainsObjects: retainsObjects,
 				walk: activeWalk,
 				interfaceBoxes: activeWalk == null ? [] : assembly.interfaceBoxes.copy(),
 				state: next
-			};
+			});
 		return assembly;
 	}
 

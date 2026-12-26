@@ -20,6 +20,7 @@ import compiler.ir.IrValueId;
 import compiler.ir.passes.scalars.IrScalarReplacement;
 
 /** Split a value phi into scalar snapshots when every incoming value is known to exist. */
+@:allow(compiler.ir.passes.values)
 class IrValuePhiScalarization {
 	/** `rewriteBodies` with fresh scratch, the result owned by the next stage. */
 	public static function rewrite(program:IrProgram):Void
@@ -133,7 +134,7 @@ private class IrBodyValuePhis {
 	}
 
 	inline function valueName(body:IrBody, value:IrValueId):Null<String>
-		return @:privateAccess IrValuePhiScalarization.valueObject(body.valueType(value), table);
+		return IrValuePhiScalarization.valueObject(body.valueType(value), table);
 
 	function packet(name:Null<String>):Bool {
 		var set = alwaysPresent;

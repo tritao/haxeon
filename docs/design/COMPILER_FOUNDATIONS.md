@@ -204,10 +204,56 @@ lost function and marked the whole program again. No rule was wrong; one list wa
    a fresh build's, and only the expected work is done. It found that a line above a specialized generic class marked the program
    again, as one above an inline constant had. It also shows what is left for gap 1: code that names a new function, or stops
    naming one, still walks the demand and marks the units whole.
-3. List the mechanisms that keep a result, from QUERY_ENGINE.md's inventory, and put each in one of the three ways, or name it an
-   exception. Move the rest, one at a time.
-4. Fold `ModuleFunctionEdges.stillCalled` and the retention rules before typing into the units' mark, so one answer decides what
-   stays.
+3. Done: audited every remaining reuse/memo/cache mechanism in `src/compiler/` and `src/compiler/driver/`, moved the remaining
+   unmanaged stage and backend warm caches onto `QueryDatabase` (`WrittenQueryKind` / `IrWarmCache`), and documented every
+   intentional exception with its owner, invalidation rule, and `SessionMemoryReport` accounting (see "Reuse audit and named
+   exceptions" below).
+4. Done (by exception): `ProgramUnits` (`SessionScope.units`, way 2) is the single authoritative post-typing liveness mark;
+   pre-typing `ModuleFunctionEdges.stillCalled` / `stillCalledCached` stays as a conservative pre-typing retention filter whose
+   per-module helper-call index lives inside `RetentionCache` (`SessionScope.retention`, way 3 `WrittenQueryKind`), bypassed when
+   excluded modules have no matching root entries and safe on cold query-store restarts where `ProgramUnitsMark` is not yet built.
+
+### Reuse audit and named exceptions
+
+Every retained mechanism in the compiler now falls into one of the three canonical ways or the explicit exceptions below.
+
+**The three canonical ways (in `QueryDatabase`, each declaring its `QueryMemoryClass`):**
+
+1. *By its reads* (`ComputedQueryKind`, `RecordedQueryKind`, `QuerySummary`, `IrFunctionValues`, `IrNamedHelpers`, `IrStageFacts`):
+   - Inputs and frontend facts: `BuildInputs`, `DeclarationFacts` (unit reads and `ModulePrintTables`), `StoredPurity`,
+     `irGeneration`, `irObjects`, `initializerInputs`, `loweringFacts`, `staticReferences`, `declarationKeys`, `moduleNames`,
+     `programNames`, `canonicalModules`, `aliasUniverse`, `modulePrunes`, `ownerSpecializations`, `typeUses`, `ParallelSafetyCache`,
+     `moduleGraphFacts`, `reachabilities`, `ObjectPublication` (`PublishedObjects`), and `UnitIrFacts`.
+   - IR stages and backend per-function queries: `IrStageQueries` (all per-function stages, shared stages, and `ir-settled`),
+     `IrStageFacts` (with `IrVerifyAnswers` and `HlLoweringAnswers`), `IrNamedHelpers`, `IrContributionSummary`, `IrFunctionValues`
+     (`edgeLists` and pass contributions), `IrInlineQueries`, `typeEncodings`, `laneKinds`, `StaticInitializationKept.boot`, and
+     `HlFunctionQueries` (`lowered`, `abi`, `natives`, `fieldStores`, `sharedCalls`, `sharedHelpers`, `enumUses`, `plainTableUses`).
+2. *By a reason* (reachability walks with first-giver records):
+   - `DemandedBodies` (`SessionScope.demandWalkGivers` / `EdgeGivers`), `ProgramUnits` (`SessionScope.programUnits` /
+     `ProgramUnitsMark` + `EdgeGivers`), and `IrWalkMemo` (entry prune, dispatch walk, representation choices, post-inline null
+     fold reachability, `HlPlainBuild.reachable`).
+3. *By comparison* (transactional `WrittenQueryKind` / `IrWarmCache`, rolled back automatically by `QueryDatabase.rollBack`):
+   - `SessionScope` written values: `pipelineSnapshots` (`PipelineSnapshot`), `pipelineInputs`, `registrations`, `retention`
+     (`RetentionCache`), `openedStructures` (`OpenedStructuresCache`, using `changeInPlace` on in-place refreshes), `linkedIndices`,
+     `assemblySnapshots` (`AssemblySnapshot`), `units`, `demandGivers`, `unitChecks`, `loweringChanges`, and `ProgramPurity`
+     answers.
+   - `IrStageMemos` `IrWarmCache`s (all 30, including `dispatchWalkCache`, `classIdsCache`, and `valueDeclarationsCache` moved in
+     gap 4) and `HlFunctionQueries` warm caches (`lastLowering`, plus `sharedCallsCache` and `nonNullFields` moved in gap 4).
+   - Persisted store kinds: `StoredModules`, `BuildResults`, `StoredPipelineSnapshot`, `StoredHlSections`, `StoredHlManifest`,
+     `StoredHlcUnits`/`StoredHlcManifest`, `StoredWasmUnits`/`StoredWasmManifest`.
+
+**Named exceptions:**
+
+| Exception | What it holds | Why not one of the three ways | Owner & invalidation | Memory accounting (`SessionMemoryReport`) |
+|---|---|---|---|---|
+| **Live running-module state** (`HlModuleAssembler`, `HlFunctionCache`, `HlSymbolTable` published prefix, `SessionState.classIds` / `rehydrationBaseline`, `WasmBackendSession.patchState`, `CompilerPublication`) | Published slot/code layout, section digests, class ids, and up to `RETRACTABLE = 3` snapshots | Input state that live patches apply to or retract to, not a recomputable cache | `HashLinkBackendSession` / `WasmBackendSession` / `Compiler`; candidate copy & `CompilerPublication.retract`; archived snapshots trimmed by `clearSnapshotCache()` | `state.backend.hashLink` / `state.backend.wasm` (`Output`), `compiler.publications` (`History`) |
+| **No-edit build shortcut** (`Compiler.cachedCompileResult`) | Last `CompileResult` for the current `inputRevision` and compile settings | Avoids opening a transaction when no input changed; disabled when publication tracking is active | `Compiler`; invalidated on any `inputRevision` bump, setting change, or new build | `compiler.cachedCompileResult` (`Output`) |
+| **HashLink section & lowering wire state** (`HashLinkBackendSession.sections` / `HlSectionCache` / `HlValidationMarks` / `HlSectionEncoderScratch`, `loweredTables`, `snapshotCache`, `placedSources` / `placedAnchors`) | Encoded section bytes, dense layout, validation marks, single-section encoder scratch, source anchor refcounts | External wire/section encoder state and dense relocation tables whose lifetime is tied to the last plain build | `HashLinkBackendSession`; copied per candidate (`forCandidate`), superseded by `HlSectionCache.following` and `HlLoweredTables.serial` | `state.backend.hashLink` (`Output`) |
+| **On-disk artifact caches & backend fingerprinters** (`CompilationUnitCache` / `CompilationUnitSession`, `WasmUnitCache`, `CUnitCache`) | Content-addressed `.hxcu` package artifacts on disk (ADR 0005); build-local 128-bit backend fingerprinters | `.hxcu` is a cross-session disk cache; `WasmUnitCache`/`CUnitCache` are build-local codecs writing into `StoredBackendUnits` (way 3) | Disk cache pruned by size/mtime; fingerprinters live for one backend `assemble` call | Disk-only / `StoredBackendUnits` (`Output` in `QueryDatabase`) |
+| **Frontend candidate state & derived table accelerators** (`SessionState.modules` / `ModuleState` / `ModuleSessionRecord`, `TypingWarnings`, `semanticProgram`, `lastTypedProgram`, `typedDeclarations`, `lastProgramFacts`, `lastBuild`, `ProgramTyperReuse`, `AssemblyOrder`, `ProgramObjectOrder`, `IrTypeDescriptorsKept`, `IrDeclarationTablesKept`, `IrIndexTablesKept`, `StaticInitializationKept` class-order cache, `IrStageMemos.closedTagNames` / `closedChanging` / `lastClosedReflectable`) | Per-module parsed/typed/IR state, warnings, candidate-owned semantic/typed programs, and zero-overhead positional/table lookup accelerators | Candidate state is rolled back by `SessionState.copyForCandidate()` (and `pendingDeclarationRollback` for in-place `DeclarationIndex.patchClasses`); accelerators validate directly by object identity or version stamps and hold derived views of canonical outputs | `SessionState` / `IrStageMemos`; cleared by `releaseRetained()`, `releaseGeneratedIr()`, `IrStageMemos.clear()`, or object-identity mismatch | `state.modules`, `state.semanticProgram`, `state.lastTypedProgram`, `state.irAuxiliaryTables` (`Recomputable`) |
+| **Interactive editor & driver caches** (`SessionState.editorModels` / `EditorModels`, `AnalysisTransaction` fast path, `CompilerSession` `sourceReads` / `sourcePlaces` / `functionMap` / `descriptors` / `lastWritten*`) | On-demand LSP semantic models (off until queried), file-stat text cache, output map/descriptor sidecars | Editor models are checked against `inputRevision`, `SourceFile`, `EditorTyping`, and `SemanticResolutions`; driver caches sit outside the compiler around filesystem I/O | `SessionState` / `CompilerSession`; reset on configuration change or `CompilerSession.reset()`, pruned on every `prepare()` | `state.editorModels` (`Recomputable`), `session.sourceReads` (`Decides`), `session.functionMap` (`Output`) |
+| **Pre-typing conservative helper-retention filter** (`ModuleFunctionEdges.stillCalled` / `stillCalledCached`) | Transient answer of whether a shared helper used by a retyped unit is still called by staying units | Runs before typing (when `ProgramUnitsMark` may not exist, e.g., after a query-store restart); per-module helper-call cache already lives in `SessionScope.retention` (`RetentionCache`, way 3) | `FrontendTypingPhase.helpersMadeAgain`; authoritative post-typing liveness remains `ProgramUnits` (way 2) | `session-retention` (`Recomputable` in `QueryDatabase`) |
+| **Process-wide immutable interning tables** (`IrSymbol`, `IrTypeIds`, `SymbolTable`, `SourceSpan` file table) | Interned symbol/type ids and file spans | Process-wide immutable tables whose answers never change (`@:processWide`) | Process lifetime; source file texts retired by `Compiler.retireSources()` | Governed by gap 3 compaction |
 
 ## Order
 

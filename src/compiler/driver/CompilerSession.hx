@@ -105,6 +105,8 @@ class CompilerSession {
 	}
 
 	@:allow(compiler.driver.SessionMemoryReport)
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
+	@:allow(cli.diagnostics.CompilerMemoryLog)
 	function activeCompiler():Null<Compiler>
 		return compiler;
 

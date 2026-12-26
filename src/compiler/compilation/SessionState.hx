@@ -255,6 +255,7 @@ class SessionState {
 	 */
 	public var removedModules:Map<String, ModuleState> = [];
 
+	@:allow(cli.diagnostics.CompilerMemoryCensus)
 	public var declarationOwners(default, null):DeclarationOwners = new DeclarationOwners();
 
 	/**
