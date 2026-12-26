@@ -11,18 +11,15 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import portable.FileStamp;
 import project.PackageManifest;
-import std.document.Block;
 import std.document.Document;
-import std.document.Field;
 import std.document.Problem;
 import std.document.SourceFile as HxonSource;
-import std.document.SourceRange;
-import std.document.StructureEdit;
-import std.expression.Context;
-import std.schema.FieldProvenance;
-import std.schema.HxonPath;
+import std.schema.HxonAssist;
+import std.schema.HxonAssist.HxonCompletionKind;
+import std.schema.HxonAssist.HxonDiagnosticSeverity;
+import std.schema.HxonAssist.HxonScan;
+import std.schema.HxonAssist.HxonScanPart;
 import std.schema.Schema;
-import std.schema.StructSchema;
 import sys.FileSystem;
 import sys.io.File;
 
@@ -84,33 +81,19 @@ private typedef HxonContract = {
 	final whole:Bool;
 }
 
-private typedef HxonDiagnostic = {
+private typedef LspHxonDiagnostic = {
 	final start:Int;
 	final end:Int;
 	final severity:Int;
 	final message:String;
 }
 
-/** The `#id` under the cursor, as a value or in a block's header. */
-private typedef HxonIdentity = {
-	final id:String;
-	final range:SourceRange;
-}
-
-/** The `#id.field` path under the cursor when the cursor is on the field segment(s) after `#id.`. */
-private typedef HxonReferencePath = {
-	final id:String;
-	final field:String;
-	final fieldRange:SourceRange;
-	final fullRange:SourceRange;
-}
-
 /**
- * HXON documents in the language server. Nothing here asks a compiler: a `.hxon` file is parsed with the files it imports, open
- * ones as the editor holds them, and checked against the schema whose root is the document's.
+ * Thin LSP adapter over `std.schema.HxonAssist`.
  *
- * The files of a workspace import one another, so a file is read as part of each document it belongs to (`programs`): a catalog on
- * its own has neither the references to its blocks nor a root to check.
+ * Manages open buffers, workspace `.hxon` / `.schema.hxon` discovery, cross-root program caching,
+ * and JSON-RPC protocol translation while delegating scanning, completion, hover, go-to-definition,
+ * diagnostics, and rename to `std.schema.HxonAssist`.
  */
 @:allow(editor.lsp)
 class LspHxon {
@@ -120,11 +103,14 @@ class LspHxon {
 	/** Directories a workspace is searched through before giving up on the rest of it. */
 	static inline final DIRECTORY_LIMIT = 20000;
 
-	/** Fields a hover on a reference shows of its block. */
-	static inline final SUMMARY_FIELDS = 8;
-
 	/** What the client is told of a document that is wrong. */
 	static inline final SOURCE = "hxon";
+
+	// CompletionItemKind's Field, Class, Reference and EnumMember.
+	static inline final FIELD_ITEM = 5;
+	static inline final BLOCK_ITEM = 7;
+	static inline final REFERENCE_ITEM = 18;
+	static inline final VALUE_ITEM = 20;
 
 	final documents:DocumentStore;
 	final project:ProjectWorkspace;
@@ -286,7 +272,7 @@ class LspHxon {
 		var imports = if (document != null) {
 			[for (directive in document.imports) importedPath(path, directive.target)];
 		} else {
-			scan = new HxonScan(source.bytes);
+			scan = HxonAssist.scan(text);
 			var scanned = [for (directive in scan.imports) importedPath(path, directive.target)];
 			scanned.length > 0 || previous == null ? scanned : previous.imports;
 		};
@@ -313,7 +299,7 @@ class LspHxon {
 	static function scanOf(entry:HxonFile):HxonScan {
 		var cached = entry.scan;
 		if (cached == null)
-			entry.scan = cached = new HxonScan(entry.source.bytes);
+			entry.scan = cached = HxonAssist.scan(entry.text);
 		return cached;
 	}
 
@@ -512,41 +498,20 @@ class LspHxon {
 			: document.files.find(source -> Paths.equals(pathOf(program, source), path));
 	}
 
-	static function blocks(document:Document):Array<Block> {
-		var all = document.roots.copy(), next = 0;
-		while (next < all.length)
-			for (child in all[next++].children)
-				all.push(child);
-		return all;
+	function rangeJson(program:HxonProgram, targetPath:String, start:Int, end:Int):Dynamic {
+		var entry = file(targetPath),
+			docSource = fileOf(program, targetPath),
+			source = entry != null && (docSource == null || entry.text == docSource.text) ? entry.source
+				: new SourceFile(targetPath, docSource == null ? "" : docSource.text);
+		return LspProtocol.sourceRange(source, start, end);
 	}
 
-	/** Every `defaults KIND { }` of `document`. */
-	static function defaultBlocks(document:Document):Array<Block> {
-		var all:Array<Block> = [];
-		for (source in document.files)
-			for (rule in source.defaultBlocks())
-				all.push(rule);
-		for (block in blocks(document))
-			for (rule in block.defaults)
-				all.push(rule);
-		return all;
-	}
-
-	function rangeJson(program:HxonProgram, range:SourceRange):Dynamic {
-		var path = pathOf(program, range.file), entry = file(path);
-		return LspProtocol.sourceRange(entry != null && entry.text == range.file.text ? entry.source
-			: new SourceFile(path, range.file.text), range.start, range.end);
-	}
-
-	/** `path:line:column` for a person, below the workspace folder that holds it. */
-	function place(program:HxonProgram, range:SourceRange):String {
-		var path = pathOf(program, range.file), at = range.from();
+	/** Workspace-relative path for hover display. */
+	function displayPath(path:String):String {
 		for (folder in project.folders())
-			if (path != folder && Paths.keyContains(Paths.key(folder), Paths.key(path))) {
-				path = path.substr(StringTools.endsWith(folder, "/") ? folder.length : folder.length + 1);
-				break;
-			}
-		return '$path:${at.line}:${at.column}';
+			if (path != folder && Paths.keyContains(Paths.key(folder), Paths.key(path)))
+				return path.substr(StringTools.endsWith(folder, "/") ? folder.length : folder.length + 1);
+		return path;
 	}
 
 	// ---- Schemas ----
@@ -619,123 +584,46 @@ class LspHxon {
 		return contract(program.main, document == null || document.roots.length == 0 ? null : document.roots[0].kind);
 	}
 
-	/** The default a schema gives a field, as it is written there. */
-	function defaultText(contract:HxonContract, kind:String, name:String):Null<String> {
-		var path = contract.path,
-			entry = path == null ? null : file(path),
-			document = entry == null ? null : entry.document;
-		if (document != null)
-			for (rule in document.roots[0].children)
-				if (rule.labels.contains(kind))
-					for (field in rule.children)
-						if (field.labels.contains(name)) {
-							var value = field.field("default");
-							if (value != null)
-								return value.text();
-						}
-		var fallback = contract.schema.fieldRule(kind, name)?.fallback;
-		return fallback == null ? null : StructSchema.formatExpression(fallback);
-	}
-
-	static function fieldBounds(rule:Schema.FieldRule):{
-		min:Null<Float>,
-		max:Null<Float>,
-		minUnit:Null<String>,
-		maxUnit:Null<String>
-	} {
-		var range = rule.range;
-		return {
-			min: range != null ? range.min : rule.min,
-			max: range != null ? range.max : rule.max,
-			minUnit: range != null ? range.canonicalUnit : rule.minUnit,
-			maxUnit: range != null ? range.canonicalUnit : rule.maxUnit
-		};
-	}
-
-	static function formatBound(n:Float, unit:Null<String>):String {
-		var text = n == 0.0 ? "0" : (Math.floor(n) == n && n >= -2147483648.0 && n <= 2147483647.0
-			? Std.string(Std.int(n)) : Std.string(n));
-		return unit == null || unit == "" ? text : text + unit;
-	}
-
-	static function fieldDetail(field:Schema.FieldRule):String {
-		var detail = field.type,
-			bounds = fieldBounds(field),
-			min = bounds.min,
-			max = bounds.max;
-		if (min != null && max != null)
-			detail += ' [${formatBound(min, bounds.minUnit)}..${formatBound(max, bounds.maxUnit)}]';
-		else if (min != null)
-			detail += ' [>= ${formatBound(min, bounds.minUnit)}]';
-		else if (max != null)
-			detail += ' [<= ${formatBound(max, bounds.maxUnit)}]';
-		if (field.required)
-			detail += ", required";
-		return detail;
-	}
-
-	/** What `contract` says of a field: its type, values, bounds, default and description, as Markdown. */
-	function ruleText(contract:Null<HxonContract>, kind:String, name:String):Null<String> {
-		var rule = contract == null ? null : contract.schema.fieldRule(kind, name);
-		if (contract == null || rule == null)
-			return null;
-		var line = '`${rule.type}`',
-			values = rule.values,
-			bounds = fieldBounds(rule),
-			min = bounds.min,
-			max = bounds.max,
-			value = defaultText(contract, kind, name);
-		if (rule.required)
-			line += ", required";
-		if (values != null)
-			line += ", one of " + [for (value in values) '`${haxe.Json.stringify(value)}`'].join(", ");
-		if (min != null)
-			line += ', min `${formatBound(min, bounds.minUnit)}`';
-		if (max != null)
-			line += ', max `${formatBound(max, bounds.maxUnit)}`';
-		if (value != null)
-			line += ', default `${oneLine(value)}`';
-		return rule.description == null ? line : line + "\n\n" + rule.description;
+	function schemaDocOf(contract:Null<HxonContract>):Null<Document> {
+		var path = contract == null ? null : contract.path,
+			entry = path == null ? null : file(path);
+		return entry == null ? null : entry.document;
 	}
 
 	// ---- Diagnostics ----
 
+	static inline function severityCode(severity:HxonDiagnosticSeverity):Int
+		return switch severity {
+			case Error: 1;
+			case Warning: 2;
+		}
+
 	/** What is wrong with the document `main`, by the file it is in. */
-	function diagnose(main:String, into:Map<String, Array<HxonDiagnostic>>):Void {
+	function diagnose(main:String, into:Map<String, Array<LspHxonDiagnostic>>):Void {
 		var program = program(main), document = program.document;
-		function report(problem:Problem, severity:Int):Void {
-			var path = problem.file == null ? main : pathOf(program, problem.file), all = into.get(path);
+		function add(path:String, start:Int, end:Int, severity:Int, message:String):Void {
+			var all = into.get(path);
 			if (all == null)
 				into.set(path, all = []);
 			// A file two documents share has its own mistakes once.
-			if (!all.exists(other -> other.start == problem.offset && other.message == problem.message))
-				all.push({
-					start: problem.offset,
-					end: problem.offset + problem.length,
-					severity: severity,
-					message: problem.message
-				});
+			if (!all.exists(other -> other.start == start && other.message == message))
+				all.push({start: start, end: end, severity: severity, message: message});
 		}
-		if (program.problem != null)
-			report(program.problem, 1);
+		if (program.problem != null) {
+			var diag = HxonAssist.problemToDiagnostic(program.problem, "", Error, main);
+			add(diag.file, diag.start, diag.end, severityCode(diag.severity), diag.message);
+		}
 		if (document == null)
 			return;
-		var contract = contractOf(program);
-		if (contract != null && contract.whole) {
-			var problems = contract.path == null ? Schema.diagnoseSchema(document)
-				: contract.schema.diagnose(document, new Context(), HxonPath.blockPath);
-			for (problem in problems)
-				report(problem, 1);
-			return;
-		}
-		// Without a contract a document may be a part of one outside the workspace, which has the block.
-		for (reference in document.references)
-			if (document.byId(reference.id) == null)
-				report(new Problem(reference.start, 'No block has the ID #${reference.id}',
-					length: reference.end - reference.start, file: reference.file), 2);
+		var contract = contractOf(program),
+			whole = contract != null && contract.whole,
+			isSchemaDoc = whole && contract != null && contract.path == null,
+			schema = whole && !isSchemaDoc && contract != null ? contract.schema : null;
+		for (diag in HxonAssist.diagnoseDocument(document, schema, null, isSchemaDoc, main))
+			add(diag.file, diag.start, diag.end, severityCode(diag.severity), diag.message);
 	}
 
-	function diagnosticsJson(entry:HxonFile, diagnostics:Array<HxonDiagnostic>):Array<Dynamic> {
+	function diagnosticsJson(entry:HxonFile, diagnostics:Array<LspHxonDiagnostic>):Array<Dynamic> {
 		var ordered = diagnostics.copy();
 		ordered.sort((left, right) -> left.start - right.start);
 		return [for (diagnostic in ordered)
@@ -755,7 +643,7 @@ class LspHxon {
 		if (!pending)
 			return [];
 		pending = false;
-		var found:Map<String, Array<HxonDiagnostic>> = [],
+		var found:Map<String, Array<LspHxonDiagnostic>> = [],
 			done:Map<String, Bool> = [],
 			result:Array<String> = [],
 			current:Map<String, Bool> = [];
@@ -798,7 +686,7 @@ class LspHxon {
 	}
 
 	function pull(document:LspDocument):Dynamic {
-		var path = normalized(document.path), found:Map<String, Array<HxonDiagnostic>> = [], entry = file(path);
+		var path = normalized(document.path), found:Map<String, Array<LspHxonDiagnostic>> = [], entry = file(path);
 		for (main in mains(path))
 			diagnose(main, found);
 		if (PeakProbe.on())
@@ -811,99 +699,16 @@ class LspHxon {
 	static function offsetOf(document:LspDocument, request:Dynamic):Int
 		return LspProtocol.positionOffset(document, LspProtocol.position(request)).toInt();
 
-	/** Whether the cursor is on or right after what `start` to `end` holds, as an editor counts it. */
-	static inline function touches(offset:Int, start:Int, end:Int):Bool
-		return start <= offset && offset <= end;
-
-	static function identityAt(document:Document, source:HxonSource, offset:Int):Null<HxonIdentity> {
-		var used = document.references.find(reference -> reference.file == source
-			&& touches(offset, reference.start, reference.end));
-		if (used != null)
-			return {id: used.id, range: new SourceRange(source, used.start, used.end)};
-		for (block in blocks(document)) {
-			var id = block.id, range = block.idRange();
-			if (id != null && range != null && block.file == source && touches(offset, range.start, range.end))
-				return {id: id, range: range};
-		}
-		return null;
-	}
-
-	static function referencePathAt(document:Document, source:HxonSource, offset:Int):Null<HxonReferencePath> {
-		if (document.references.length == 0)
-			return null;
-		var bytes = Bytes.ofString(source.text), length = bytes.length;
-		for (reference in document.references) {
-			if (reference.file != source)
-				continue;
-			var at = reference.end;
-			while (at < length && bytes.get(at) <= 32)
-				at++;
-			if (at >= length || bytes.get(at) != ".".code)
-				continue;
-			at++;
-			while (at < length && bytes.get(at) <= 32)
-				at++;
-			var fieldStart = at;
-			while (at < length && HxonScan.wordCharacter(bytes.get(at)))
-				at++;
-			if (at == fieldStart)
-				continue;
-			var fieldEnd = at;
-			var pathEnd = fieldEnd;
-			while (true) {
-				var next = pathEnd;
-				while (next < length && bytes.get(next) <= 32)
-					next++;
-				if (next >= length || bytes.get(next) != ".".code)
-					break;
-				next++;
-				while (next < length && bytes.get(next) <= 32)
-					next++;
-				var segStart = next;
-				while (next < length && HxonScan.wordCharacter(bytes.get(next)))
-					next++;
-				if (next == segStart)
-					break;
-				pathEnd = next;
-			}
-			if (touches(offset, fieldStart, pathEnd))
-				return {
-					id: reference.id,
-					field: bytes.getString(fieldStart, fieldEnd - fieldStart),
-					fieldRange: new SourceRange(source, fieldStart, fieldEnd),
-					fullRange: new SourceRange(source, reference.start, pathEnd)
-				};
-		}
-		return null;
-	}
-
 	function definition(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path), offset = offsetOf(document, request);
 		var found = firstProgram(path, (program, source) -> {
 			var parsed = program.document;
 			if (parsed == null)
 				return null;
-			var identity = identityAt(parsed, source, offset),
-				target = identity == null ? null : parsed.byId(identity.id),
-				range = target == null ? null : target.idRange();
-			if (range != null)
-				return ({
-					uri: documents.uri(pathOf(program, range.file)),
-					range: rangeJson(program, range)
-				}:Dynamic);
-			var refPath = referencePathAt(parsed, source, offset);
-			if (refPath == null)
-				return null;
-			var owner = parsed.byId(refPath.id);
-			if (owner == null)
-				return null;
-			var ownField = owner.field(refPath.field),
-				sharedField = ownField == null ? owner.inherited(refPath.field) : null,
-				targetRange:Null<SourceRange> = ownField != null ? ownField.range()
-					: (sharedField != null ? sharedField.range() : owner.idRange());
-			return targetRange == null ? null : ({
-				uri: documents.uri(pathOf(program, targetRange.file)),
-				range: rangeJson(program, targetRange)
+			var def = HxonAssist.definitionInDocument(parsed, source, offset, program.main);
+			return def == null ? null : ({
+				uri: documents.uri(def.file),
+				range: rangeJson(program, def.file, def.start, def.end)
 			}:Dynamic);
 		});
 		if (found != null)
@@ -912,27 +717,14 @@ class LspHxon {
 		var entry = file(path);
 		if (entry == null)
 			return null;
-		var own = entry.document;
-		if (own != null) {
-			for (directive in own.imports)
-				if (touches(offset, directive.start, directive.end)) {
-					var target = importedPath(path, directive.target);
-					if (file(target) == null)
-						return null;
-					var start = {line: 0, character: 0};
-					return {uri: documents.uri(target), range: {start: start, end: start}};
-				}
-		} else {
-			for (directive in scanOf(entry).imports)
-				if (touches(offset, directive.start, directive.end)) {
-					var target = importedPath(path, directive.target);
-					if (file(target) == null)
-						return null;
-					var start = {line: 0, character: 0};
-					return {uri: documents.uri(target), range: {start: start, end: start}};
-				}
-		}
-		return null;
+		var imp = HxonAssist.importAtOffset(entry.text, offset, entry.document, scanOf(entry), path);
+		if (imp == null)
+			return null;
+		var target = importedPath(path, imp.target);
+		if (file(target) == null)
+			return null;
+		var start = {line: 0, character: 0};
+		return {uri: documents.uri(target), range: {start: start, end: start}};
 	}
 
 	function prepareRename(document:LspDocument, request:Dynamic):Dynamic {
@@ -941,11 +733,11 @@ class LspHxon {
 			var parsed = program.document;
 			if (parsed == null)
 				return null;
-			var identity = identityAt(parsed, source, offset);
-			return identity != null && parsed.byId(identity.id) != null ? ({
-				range: LspProtocol.sourceRange(document.snapshot, identity.range.start + 1, identity.range.end),
-				placeholder: identity.id
-			}:Dynamic) : null;
+			var target = HxonAssist.prepareRenameInDocument(parsed, source, offset);
+			return target == null ? null : ({
+				range: LspProtocol.sourceRange(document.snapshot, target.range.start, target.range.end),
+				placeholder: target.id
+			}:Dynamic);
 		});
 	}
 
@@ -959,7 +751,7 @@ class LspHxon {
 				var parsed = program.document;
 				if (parsed == null)
 					return null;
-				var identity = identityAt(parsed, source, offset),
+				var identity = HxonAssist.identityAt(parsed, source, offset),
 					target = identity == null ? null : parsed.byId(identity.id);
 				return identity != null && target != null ? {id: identity.id,
 					home: pathOf(program, target.file)} : null;
@@ -979,52 +771,23 @@ class LspHxon {
 				throw new LspRequestError(-32803, 'Cannot rename #$id while a document that uses it has an error: '
 					+ (problem == null || entry == null ? main : problem.describe(entry.text)));
 			}
-			var target = parsed.byId(id);
-			if (target == null)
-				continue;
-			var renamed = switch parsed.restructure([StructureEdit.Identify(target, name)], HxonPath.blockPath) {
-				case Ok(next): next;
-				case Err(problem): throw new LspRequestError(-32803,
-					'Cannot rename #$id to #$name: ${problem.message}');
+			var fileEdits = switch HxonAssist.renameInDocument(parsed, id, name, main) {
+				case Ok(list): list;
+				case Err(message): throw new LspRequestError(-32803, message);
 			};
-			for (index in 0...parsed.files.length) {
-				var before = parsed.files[index], beforePath = pathOf(program, before);
-				for (edit in wordEdits(before.text, renamed.files[index].text)) {
-					var key = Paths.key(beforePath) + ":" + edit.start;
-					if (seen.exists(key))
-						continue;
-					seen.set(key, true);
-					edits.push({
-						path: beforePath,
-						range: rangeJson(program, new SourceRange(before, edit.start, edit.end)),
-						newText: edit.text
-					});
-				}
+			for (edit in fileEdits) {
+				var key = Paths.key(edit.file) + ":" + edit.start;
+				if (seen.exists(key))
+					continue;
+				seen.set(key, true);
+				edits.push({
+					path: edit.file,
+					range: rangeJson(program, edit.file, edit.start, edit.end),
+					newText: edit.newText
+				});
 			}
 		}
 		return protocol.features.workspaceEditJson(protocol, edits);
-	}
-
-	/** The words of `before` that `after`, the same text but for some of its words, has others for. */
-	static function wordEdits(before:String, after:String):Array<{start:Int, end:Int, text:String}> {
-		var old = Bytes.ofString(before), next = Bytes.ofString(after), result = [], left = 0, right = 0;
-		while (left < old.length || right < next.length) {
-			if (left < old.length && right < next.length && old.get(left) == next.get(right)) {
-				left++;
-				right++;
-				continue;
-			}
-			var shared = 0;
-			while (shared < left && HxonScan.idCharacter(old.get(left - shared - 1)))
-				shared++;
-			var start = left - shared, from = right - shared;
-			while (left < old.length && HxonScan.idCharacter(old.get(left)))
-				left++;
-			while (right < next.length && HxonScan.idCharacter(next.get(right)))
-				right++;
-			result.push({start: start, end: left, text: next.getString(from, right - from)});
-		}
-		return result;
 	}
 
 	// ---- Hover ----
@@ -1035,264 +798,70 @@ class LspHxon {
 			var parsed = program.document;
 			if (parsed == null)
 				return null;
-			var identity = identityAt(parsed, source, offset);
-			if (identity != null) {
-				var target = parsed.byId(identity.id);
-				if (target != null)
-					return hoverJson(program, identity.range, summary(program, target));
-				return null;
-			}
-			var contract = contractOf(program);
-			var refPath = referencePathAt(parsed, source, offset);
-			if (refPath != null) {
-				var target = parsed.byId(refPath.id);
-				if (target == null)
-					return null;
-				var own = target.field(refPath.field);
-				if (own != null)
-					return hoverJson(program, refPath.fullRange, fieldText(contract, target.kind, own) + "\n\n"
-						+ origin(program, contract, target, own));
-				var shared = target.inherited(refPath.field);
-				if (shared != null) {
-					var rule = ruleText(contract, target.kind, refPath.field);
-					return hoverJson(program, refPath.fullRange, code('${refPath.field} = ${oneLine(shared.text())}')
-						+ (rule == null ? "" : "\n\n" + rule)
-						+ '\n\nInherited from `defaults ${target.kind}` at ${place(program, shared.range())}.');
-				}
-				var rule = ruleText(contract, target.kind, refPath.field);
-				if (rule != null)
-					return hoverJson(program, refPath.fullRange,
-						code('#${refPath.id}.${refPath.field}') + "\n\n" + rule
-						+ '\n\nFrom `${header(target)}` at ${place(program, target.range())}.');
-				return null;
-			}
-			for (rule in defaultBlocks(parsed)) {
-				var field = rule.file == source ? fieldAt(rule, offset) : null;
-				if (field != null)
-					return hoverJson(program, field.range(), fieldText(contract, rule.kind, field)
-						+ '\n\nThe default of every `${rule.kind}` around it that does not set its own.');
-			}
-			for (block in blocks(parsed)) {
-				if (block.file != source)
-					continue;
-				var field = fieldAt(block, offset);
-				if (field != null)
-					return hoverJson(program, field.range(), fieldText(contract, block.kind, field) + "\n\n"
-						+ origin(program, contract, block, field));
-				var kindEnd = block.start + block.kind.length;
-				if (touches(offset, block.start, kindEnd))
-					return hoverJson(program, new SourceRange(source, block.start, kindEnd),
-						effective(program, contract, block));
-			}
-			return null;
+			var contract = contractOf(program),
+				found = HxonAssist.hoverInDocument(parsed, source, offset, contract == null ? null : contract.schema,
+					schemaDocOf(contract), displayPath, program.main);
+			return found == null ? null : ({
+				contents: {kind: "markdown", value: found.doc},
+				range: LspProtocol.sourceRange(document.snapshot, found.range.start, found.range.end)
+			}:Dynamic);
 		});
-	}
-
-	function hoverJson(program:HxonProgram, range:SourceRange, text:String):Dynamic
-		return {contents: {kind: "markdown", value: text}, range: rangeJson(program, range)};
-
-	static function fieldAt(block:Block, offset:Int):Null<Field>
-		return block.fields.find(field -> {
-			var range = field.range();
-			return touches(offset, range.start, range.end);
-		});
-
-	static function oneLine(text:String):String {
-		var flat = ~/\s+/g.replace(text, " ");
-		return flat.length > 80 ? flat.substr(0, 79) + "…" : flat;
-	}
-
-	static function code(text:String):String
-		return "```hxon\n" + text + "\n```";
-
-	static function header(block:Block):String
-		return block.kind + [for (label in block.labels) " " + haxe.Json.stringify(label)].join("")
-			+ (block.id == null ? "" : ' #${block.id}');
-
-	/** A block a reference names: its header and first fields, and where it is. */
-	function summary(program:HxonProgram, block:Block):String {
-		var lines = [for (field in block.fields.slice(0, SUMMARY_FIELDS)) '  ${field.name} = ${oneLine(field.text())}'];
-		if (block.fields.length > SUMMARY_FIELDS)
-			lines.push("  …");
-		return code(lines.length == 0 ? header(block) + " { }" : header(block) + " {\n" + lines.join("\n") + "\n}")
-			+ "\n\n" + place(program, block.range());
-	}
-
-	function fieldText(contract:Null<HxonContract>, kind:String, field:Field):String {
-		var rule = ruleText(contract, kind, field.name);
-		return code('${field.name} = ${oneLine(field.text())}') + (rule == null ? "" : "\n\n" + rule);
-	}
-
-	/** Where a field a block sets has its value from, and what it would be without it. */
-	function origin(program:HxonProgram, contract:Null<HxonContract>, block:Block, field:Field):String {
-		var text = "Set at " + place(program, field.range()),
-			shared = block.inherited(field.name),
-			fallback = contract == null ? null : defaultText(contract, block.kind, field.name);
-		if (shared != null)
-			text += ', over `${oneLine(shared.text())}` from `defaults ${block.kind}` at ' + place(program,
-				shared.range());
-		else if (fallback != null)
-			text += ', over the schema default `${oneLine(fallback)}`';
-		return text + ".";
-	}
-
-	/** Every field a block has under its contract, with where each value comes from. */
-	function effective(program:HxonProgram, contract:Null<HxonContract>, block:Block):String {
-		var lines:Array<String> = [],
-			rule = contract == null ? null : contract.schema.rule(block.kind),
-			names = rule == null ? [for (field in block.fields) field.name] : [for (name in rule.fields.keys()) name];
-		for (name in names) {
-			var own = block.field(name),
-				found:Null<FieldProvenance> = contract == null
-					? (own == null ? null : Explicit(own)) : contract.schema.fieldProvenance(block, name);
-			switch found {
-				case Explicit(field):
-					lines.push('- `$name = ${oneLine(field.text())}`, set at ${place(program, field.range())}');
-				case Inherited(field, scope):
-					lines.push('- `$name = ${oneLine(field.text())}`, `defaults ${scope.kind}` at '
-						+ place(program, field.range()));
-				case Contextual(_) | SchemaDefault(_):
-					var value = contract == null ? null : defaultText(contract, block.kind, name);
-					lines.push(value == null
-						? '- `$name`, schema default' : '- `$name = ${oneLine(value)}`, schema default');
-				case null:
-					if (contract != null && contract.schema.fieldRule(block.kind, name)?.required == true)
-						lines.push('- `$name` is missing');
-			}
-		}
-		return code(header(block)) + (lines.length == 0 ? "" : "\n\n" + lines.join("\n"));
 	}
 
 	// ---- Completion ----
+
+	static inline function completionKindCode(kind:HxonCompletionKind):Int
+		return switch kind {
+			case Block: BLOCK_ITEM;
+			case Field: FIELD_ITEM;
+			case Value: VALUE_ITEM;
+			case Reference: REFERENCE_ITEM;
+		}
 
 	/** Offers what the schema allows at the cursor. The document need not parse, as it seldom does while one is typed. */
 	function completion(document:LspDocument, request:Dynamic):Dynamic {
 		var path = normalized(document.path),
 			offset = offsetOf(document, request),
 			current = file(path),
-			scan = current != null ? scanOf(current) : new HxonScan(document.snapshot.bytes),
-			cursor = scan.at(offset),
-			token = cursor.token,
-			start = token == null ? offset : token.start,
-			range = LspProtocol.sourceRange(document.snapshot, start, token == null ? offset : token.end),
+			scan = current != null ? scanOf(current) : HxonAssist.scan(document.source),
+			needsDoc = scan.at(offset).place.match(ReferenceField(_)),
 			items:Array<Dynamic> = [],
 			offered:Map<String, Bool> = [],
 			roots = mains(path);
-		function offer(label:String, kind:Int, text:String, ?detail:String, ?documentation:String):Void {
-			if (offered.exists(label))
-				return;
-			offered.set(label, true);
-			var item:Dynamic = {
-				label: label,
-				kind: kind,
-				// Clients compare with what is typed, which has the quote or the "#".
-				filterText: text,
-				sortText: StringTools.lpad(Std.string(items.length), "0", 4),
-				insertTextFormat: 1,
-				textEdit: {range: range, newText: text}
-			};
-			if (detail != null)
-				Reflect.setField(item, "detail", detail);
-			if (documentation != null)
-				Reflect.setField(item, "documentation", {kind: "markdown", value: documentation});
-			items.push(item);
-		}
 		for (main in roots) {
 			var entry = file(main),
 				kinds = entry == null ? [] : scanOf(entry).roots,
 				contract = contract(main, kinds.length == 0 ? null : kinds[0]),
-				schema = contract == null ? null : contract.schema;
-			switch cursor.place {
-				case Item(frame) if (frame.kind == null):
-					if (isSchema(main))
-						offer("schema", BLOCK_ITEM, "schema");
-					else if (!Paths.equals(main, path)) {
-						if (schema != null)
-							for (kind in schema.kinds())
-								offer(kind, BLOCK_ITEM, kind);
-					} else
-						for (candidate in schemas(main)) {
-							var declared = candidate.schema;
-							if (declared != null)
-								offer(declared.root, BLOCK_ITEM, declared.root);
-						}
-				case Item(frame):
-					var kind = frame.kind, rule = schema == null || kind == null ? null : schema.rule(kind);
-					if (rule == null || kind == null)
-						continue;
-					for (name => field in rule.fields)
-						if (!frame.fields.contains(name))
-							offer(name, FIELD_ITEM, cursor.assigned ? name : name + " = ", fieldDetail(field),
-								ruleText(contract, kind, name));
-					if (!frame.defaults)
-						for (child in rule.children)
-							offer(child, BLOCK_ITEM, child);
-				case Defaults:
-					if (schema != null)
-						for (kind in schema.kinds())
-							offer(kind, BLOCK_ITEM, kind);
-				case Value(kind, name):
-					var rule = schema == null || kind == null || name == null ? null : schema.fieldRule(kind, name),
-						target = rule == null ? null : Schema.referenceKind(rule.type),
-						values = rule == null ? null : rule.values;
-					var quoted = token != null && token.type == Text;
-					if (values != null)
-						for (value in values)
-							offer(value, VALUE_ITEM, haxe.Json.stringify(value));
-					else if (rule != null && Schema.elementType(rule.type) == "Bool" && !quoted) {
-						offer("true", VALUE_ITEM, "true");
-						offer("false", VALUE_ITEM, "false");
-					}
-					if (!quoted && (target != null || token != null && token.type == Identity))
-						for (member in parts(main))
-							for (block in scanOf(member).headers)
-								if (block.id != null && (target == null || target == "" || block.kind == target))
-									offer("#" + block.id, REFERENCE_ITEM, "#" + block.id,
-										block.label == null ? block.kind : block.kind + " " + block.label,
-										Path.withoutDirectory(member.path));
-				case ReferenceField(id):
-					var kind:Null<String> = null, members = parts(main);
-					for (member in members) {
-						for (block in scanOf(member).headers)
-							if (block.id == id) {
-								kind = block.kind;
-								break;
-							}
-						if (kind != null)
-							break;
-					}
-					if (kind != null && schema != null) {
-						var rule = schema.rule(kind);
-						if (rule != null)
-							for (name => field in rule.fields)
-								offer(name, FIELD_ITEM, name, fieldDetail(field), ruleText(contract, kind, name));
-					}
-					var parsed = program(main).document,
-						target = parsed == null ? null : parsed.byId(id);
-					if (target != null)
-						for (field in target.fields)
-							offer(field.name, FIELD_ITEM, field.name, null,
-								ruleText(contract, target.kind, field.name));
-					else
-						for (member in members) {
-							var authored = scanOf(member).blockFields.get(id);
-							if (authored == null)
-								continue;
-							for (name in authored)
-								offer(name, FIELD_ITEM, name, null,
-									kind == null ? null : ruleText(contract, kind, name));
-						}
-				case Nowhere:
+				schema = contract == null ? null : contract.schema,
+				rootKinds:Array<String> = if (isSchema(main))["schema"]
+					else if (!Paths.equals(main, path)) schema == null ? [] : schema.kinds()
+					else [for (candidate in schemas(main)) if (candidate.schema != null) candidate.schema.root],
+				scanParts:Array<HxonScanPart> = [for (member in parts(main)) {path: member.path, scan: scanOf(member)}],
+				parsed = needsDoc ? program(main).document : null;
+			for (candidate in HxonAssist.completeScanned(scan, offset, schema, scanParts, parsed, rootKinds,
+				schemaDocOf(contract))) {
+				if (offered.exists(candidate.label))
+					continue;
+				offered.set(candidate.label, true);
+				var range = LspProtocol.sourceRange(document.snapshot, candidate.replaceStart, candidate.replaceEnd);
+				var item:Dynamic = {
+					label: candidate.label,
+					kind: completionKindCode(candidate.kind),
+					// Clients compare with what is typed, which has the quote or the "#".
+					filterText: candidate.insertText,
+					sortText: StringTools.lpad(Std.string(items.length), "0", 4),
+					insertTextFormat: 1,
+					textEdit: {range: range, newText: candidate.insertText}
+				};
+				if (candidate.detail != null)
+					Reflect.setField(item, "detail", candidate.detail);
+				if (candidate.doc != null)
+					Reflect.setField(item, "documentation", {kind: "markdown", value: candidate.doc});
+				items.push(item);
 			}
 		}
 		return {isIncomplete: false, items: items};
 	}
-
-	// CompletionItemKind's Field, Class, Reference and EnumMember.
-	static inline final FIELD_ITEM = 5;
-	static inline final BLOCK_ITEM = 7;
-	static inline final REFERENCE_ITEM = 18;
-	static inline final VALUE_ITEM = 20;
 
 	/** The files of the document `main`, itself first, whether or not they parse. */
 	function parts(main:String):Array<HxonFile> {
@@ -1341,314 +910,6 @@ class LspHxon {
 		for (index in 0...count)
 			length += Bytes.ofString(lines[index]).length + (index + 1 < lines.length ? 1 : 0);
 		return length;
-	}
-}
-
-private enum HxonTokenType {
-	Word;
-	Number;
-	Text;
-	Identity;
-	Mark;
-}
-
-private typedef HxonToken = {
-	final type:HxonTokenType;
-	final start:Int;
-	final end:Int;
-	final text:String;
-}
-
-/** A block, record or bracket open at a place in a document. */
-private class HxonFrame {
-	/** The block's kind, null for the file itself, a record or a bracket. */
-	public final kind:Null<String>;
-	public final id:Null<String>;
-	public final defaults:Bool;
-
-	/** What opened a record or bracket, empty for a block or the file. */
-	public final bracket:String;
-
-	/** The fields the whole block sets, before and after the cursor. */
-	public final fields:Array<String> = [];
-
-	/** The field whose value was read last. */
-	public var field:Null<String> = null;
-
-	/** Whether the kind of a nested block was read, but not its braces. */
-	public var header = false;
-
-	public function new(kind:Null<String>, defaults:Bool, bracket:String, ?id:Null<String>) {
-		this.kind = kind;
-		this.id = id;
-		this.defaults = defaults;
-		this.bracket = bracket;
-	}
-}
-
-private enum HxonPlace {
-	/** Where a field or block of `frame` starts. */
-	Item(frame:HxonFrame);
-	/** After `defaults`. */
-	Defaults;
-	/** Where a value starts, of the field `name` of a `kind` when it is that field's own or an element of its list. */
-	Value(kind:Null<String>, name:Null<String>);
-	/** After `#id.` in an expression, completing fields of the referenced block. */
-	ReferenceField(id:String);
-	Nowhere;
-}
-
-private typedef HxonCursor = {
-	final place:HxonPlace;
-
-	/** The word, string or ID being typed, which a completion replaces. */
-	final token:Null<HxonToken>;
-
-	/** Whether a "=" follows. */
-	final assigned:Bool;
-}
-
-/**
- * The tokens of a text that need not be a document: what is being typed seldom is one. It finds the blocks and where a cursor is
- * among them, and judges nothing: `std.document` does.
- */
-private class HxonScan {
-	final bytes:Bytes;
-	final tokens:Array<HxonToken> = [];
-	final comments:Array<{start:Int, end:Int}> = [];
-
-	/** The kinds of the blocks at the top level. */
-	public final roots:Array<String> = [];
-
-	public final headers:Array<{kind:String, label:Null<String>, id:Null<String>}> = [];
-
-	/** `import "..."` directives scanned directly from tokens, even while the file does not parse. */
-	public final imports:Array<{target:String, start:Int, end:Int}> = [];
-
-	/** Field names authored inside blocks with an `#id`, keyed by block ID. */
-	public final blockFields:Map<String, Array<String>> = [];
-
-	public function new(bytes:Bytes) {
-		this.bytes = bytes;
-		tokenize();
-		walk(-1);
-	}
-
-	/** Whether `code` may be in an ID, and so in any word. */
-	public static function idCharacter(code:Int):Bool
-		return wordCharacter(code) || code == "-".code;
-
-	public static function wordCharacter(code:Int):Bool
-		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code || digit(code)
-			|| code == "_".code;
-
-	static function digit(code:Int):Bool
-		return code >= "0".code && code <= "9".code;
-
-	function tokenize():Void {
-		var at = 0, length = bytes.length;
-		function peek(offset:Int):Int
-			return offset < length ? bytes.get(offset) : -1;
-		while (at < length) {
-			var start = at, code = bytes.get(at++), type = Mark;
-			if (code <= 32)
-				continue;
-			if (code == "/".code && peek(at) == "/".code) {
-				while (at < length && bytes.get(at) != "\n".code)
-					at++;
-				comments.push({start: start, end: at});
-				continue;
-			}
-			if (code == "/".code && peek(at) == "*".code) {
-				at++;
-				while (at < length && !(bytes.get(at) == "*".code && peek(at + 1) == "/".code))
-					at++;
-				var closed = at < length;
-				at = closed ? at + 2 : length;
-				// The cursor after the "*/" is outside, but at the end of an open comment still in it.
-				comments.push({start: start, end: closed ? at - 1 : at});
-				continue;
-			}
-			if (code == "\"".code) {
-				type = Text;
-				// An open string ends with its line, so that it does not swallow the rest of the document.
-				while (at < length && bytes.get(at) != "\n".code && bytes.get(at) != "\r".code) {
-					var next = bytes.get(at++);
-					if (next == "\\".code && at < length && bytes.get(at) != "\n".code)
-						at++;
-					else if (next == "\"".code)
-						break;
-				}
-			} else if (code == "#".code) {
-				type = Identity;
-				while (at < length && idCharacter(bytes.get(at)))
-					at++;
-			} else if (wordCharacter(code)) {
-				type = digit(code) ? Number : Word;
-				while (at < length && wordCharacter(bytes.get(at)))
-					at++;
-			} else if (peek(at) == "=".code
-				&& (code == "=".code || code == "!".code || code == "<".code || code == ">".code)
-				|| (code == "&".code || code == "|".code) && peek(at) == code)
-				at++;
-			tokens.push({type: type, start: start, end: at, text: bytes.getString(start, at - start)});
-		}
-	}
-
-	function mark(index:Int, text:String):Bool
-		return index >= 0 && index < tokens.length && tokens[index].type == Mark && tokens[index].text == text;
-
-	/** Whether the token before `index` needs a value after it. */
-	function operand(index:Int):Bool {
-		if (index == 0)
-			return false;
-		var before = tokens[index - 1];
-		return before.type == Word ? before.text == "else" : before.type == Mark && switch before.text {
-			case "{" | "}" | ")" | "]": false;
-			default: true;
-		}
-	}
-
-	/** Where the cursor at `offset` is. */
-	public function at(offset:Int):HxonCursor {
-		var index = 0;
-		while (index < tokens.length && tokens[index].end < offset)
-			index++;
-		var under = index < tokens.length ? tokens[index] : null,
-			token = under != null && under.start < offset && under.type != Mark ? under : null;
-		if (token == null && under != null && under.start < offset)
-			index++;
-		var cursor:HxonPlace = Nowhere;
-		// Right after a whole string, a number or in a comment there is nothing to complete.
-		var idle = comments.exists(comment -> comment.start < offset && offset <= comment.end)
-			|| token != null
-			&& (token.type == Number || token.type == Text && token.end == offset && token.end - token.start > 1
-			&& StringTools.endsWith(token.text, "\""));
-		if (!idle)
-			cursor = place(index, walk(index), token);
-		return {place: cursor, token: idle ? null : token, assigned: mark(token == null ? index : index + 1, "=")};
-	}
-
-	function place(index:Int, stack:Array<HxonFrame>, token:Null<HxonToken>):HxonPlace {
-		var top = stack[stack.length - 1], value = operand(index), typed = token == null ? null : token.type;
-		if (!top.header && typed != Text && typed != Identity && mark(index - 1, ".") && index >= 2
-			&& tokens[index - 2].type == Identity)
-			return ReferenceField(tokens[index - 2].text.substr(1));
-		if (top.bracket != "") {
-			if (!value && !mark(index - 1, "[") && !mark(index - 1, "("))
-				return Nowhere;
-			// In a list of lists still the field's; in a call, condition or record not.
-			var depth = stack.length - 1;
-			while (stack[depth].bracket == "[")
-				depth--;
-			var owner = stack[depth];
-			if (top.bracket == "{" && mark(index - 1, ","))
-				return Nowhere;
-			return owner.bracket == "" ? Value(owner.kind, owner.field) : Value(null, null);
-		}
-		if (value) {
-			var own = mark(index - 1, "=") || index > 0 && tokens[index - 1].text == "else";
-			return own ? Value(top.kind, top.field) : Value(null, null);
-		}
-		if (top.header)
-			return index > 0 && tokens[index - 1].text == "defaults" && typed != Text
-				&& typed != Identity ? Defaults : Nowhere;
-		return typed == Text || typed == Identity ? Nowhere : Item(top);
-	}
-
-	static function decodeString(literal:String):Null<String> {
-		if (literal.length < 2 || !StringTools.startsWith(literal, "\"") || !StringTools.endsWith(literal, "\""))
-			return null;
-		var parsed:Dynamic = try haxe.Json.parse(literal) catch (_:haxe.Exception) null;
-		return (parsed is String) ? cast parsed : null;
-	}
-
-	/** Reads every token and returns what was open before the one at `stop`. The first walk (`stop` -1) also finds the blocks. */
-	function walk(stop:Int):Array<HxonFrame> {
-		var stack = [new HxonFrame(null, false, "")], found = stack;
-		for (index in 0...tokens.length) {
-			if (index == stop)
-				found = stack.copy();
-			// The names of fields after the cursor belong to frames that `found` shares, but not whether one is in a header.
-			var token = tokens[index], top = stack[stack.length - 1], after = stop >= 0 && index >= stop;
-			switch token.type {
-				case Word if (top.bracket == "" && !after):
-					if (stop < 0 && token.text == "import" && !operand(index) && index + 1 < tokens.length
-						&& tokens[index + 1].type == Text) {
-						var nextToken = index + 2 < tokens.length ? tokens[index + 2] : null;
-						if (nextToken == null || (nextToken.type != Text && nextToken.type != Identity
-							&& !(nextToken.type == Mark && nextToken.text == "{"))) {
-							var target = decodeString(tokens[index + 1].text);
-							if (target != null && target != "")
-								imports.push({target: target, start: token.start, end: tokens[index + 1].end});
-						}
-					}
-					top.header = token.text != "else" && !operand(index);
-				case Mark:
-					switch token.text {
-						case "{":
-							var block = opened(index, top);
-							if (!after)
-								top.header = false;
-							if (block != null && stop < 0) {
-								headers.push({kind: block.kind, label: block.label, id: block.id});
-								if (stack.length == 1)
-									roots.push(block.kind);
-							}
-							stack.push(block == null ? new HxonFrame(null, false, "{")
-								: new HxonFrame(block.kind, block.defaults, "", block.id));
-						case "[" | "(":
-							stack.push(new HxonFrame(null, false, token.text));
-						case "]" | ")":
-							if (top.bracket == "[" || top.bracket == "(")
-								stack.pop();
-						case "}":
-							while (stack.length > 1
-								&& (stack[stack.length - 1].bracket == "[" || stack[stack.length - 1].bracket == "("))
-								stack.pop();
-							if (stack.length > 1)
-								stack.pop();
-						case "=" if (top.bracket == "" && index > 0 && tokens[index - 1].type == Word):
-							var name = tokens[index - 1].text;
-							top.fields.push(name);
-							if (stop < 0 && top.id != null) {
-								var list = blockFields.get(top.id);
-								if (list == null)
-									blockFields.set(top.id, list = []);
-								if (!list.contains(name))
-									list.push(name);
-							}
-							if (!after) {
-								top.field = name;
-								top.header = false;
-							}
-						default:
-					}
-				default:
-			}
-		}
-		if (stop >= tokens.length)
-			found = stack;
-		return found;
-	}
-
-	/** The block whose brace is at `index`, null when it opens a record. */
-	function opened(index:Int, top:HxonFrame):Null<{kind:String, label:Null<String>, id:Null<String>, defaults:Bool}> {
-		if (top.bracket != "")
-			return null;
-		var at = index - 1, id:Null<String> = null, label:Null<String> = null;
-		if (at >= 0 && tokens[at].type == Identity)
-			id = tokens[at--].text.substr(1);
-		while (at >= 0 && tokens[at].type == Text)
-			label = tokens[at--].text;
-		if (at < 0 || tokens[at].type != Word || tokens[at].text == "else" || operand(at))
-			return null;
-		return {
-			kind: tokens[at].text,
-			label: label,
-			id: id,
-			defaults: at == index - 1 && at > 0 && tokens[at - 1].text == "defaults" && !operand(at - 1)
-		};
 	}
 }
 #else
