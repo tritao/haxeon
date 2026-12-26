@@ -6,6 +6,8 @@ import compiler.backend.wasm.WasmBackend;
 import compiler.core.Diagnostic.CompileError;
 import compiler.formatter.Formatter;
 
+using compiler.compilation.BackendArtifact.BackendArtifacts;
+
 /**
  * End-to-end verification of Phase 1 `std.units` physical quantities: unit constructors/accessors, SI canonical
  * storage, cross-dimension `@:op` algebra, `approxEqual`, `Equatable`/`Hashable`/`Comparable`/`Flat`/`Portable`
@@ -33,7 +35,42 @@ class UnitsMain {
 		+ "\tpublic inline function toSteps():Float return this;\n"
 		+ "}\n";
 
+	static final TORQUE_API = "import std.units.Energy;\n"
+		+ "import std.units.Torque;\n"
+		+ "\n"
+		+ "function torqueNm(t:Torque):Float return t.toNm();\n"
+		+ "function optionalTorqueNm(t:Null<Torque>):Float return t == null ? -1.0 : t.toNm();\n"
+		+ "function makeTorque(nm:Float):Torque return Torque.nm(nm);\n"
+		+ "function makeEnergy(j:Float):Energy return Energy.j(j);\n";
+
+	// Deliberately does NOT import `std.units.Torque` or `std.units.*`, so `power / speed` has anonymous `TQuantity(...)`.
+	static final NO_TORQUE_SCOPE = "import TorqueApi.*;\n"
+		+ "import std.units.AngularVelocity;\n"
+		+ "import std.units.Power;\n"
+		+ "\n"
+		+ "function passAnonymousTorque(power:Power, speed:AngularVelocity):Float {\n"
+		+ "\tfinal raw = power / speed;\n"
+		+ "\treturn torqueNm(raw);\n"
+		+ "}\n"
+		+ "\n"
+		+ "function passNullableAnonymousTorque(power:Power, speed:AngularVelocity, present:Bool):Float {\n"
+		+ "\tfinal raw = power / speed;\n"
+		+ "\tfinal maybeRaw = present ? raw : null;\n"
+		+ "\tfinal a = optionalTorqueNm(raw);\n"
+		+ "\tfinal b = optionalTorqueNm(maybeRaw);\n"
+		+ "\treturn present ? (a + b) * 0.5 : b;\n"
+		+ "}\n"
+		+ "\n"
+		+ "function acceptTorqueIntoAnonymousQuantity(power:Power, speed:AngularVelocity, useNamed:Bool):Float {\n"
+		+ "\tvar raw = power / speed;\n"
+		+ "\tif (useNamed)\n"
+		+ "\t\traw = makeTorque(5.0);\n"
+		+ "\tfinal picked = useNamed ? makeTorque(2.5) : (power / speed);\n"
+		+ "\treturn torqueNm(raw) + torqueNm(picked);\n"
+		+ "}\n";
+
 	static final PROGRAM = "import DomainDims.*;\n"
+		+ "import NoTorqueScope.*;\n"
 		+ "import std.Comparison;\n"
 		+ "import std.Equality;\n"
 		+ "import std.Hashing;\n"
@@ -318,6 +355,14 @@ class UnitsMain {
 		+ "\tif (!close(totalSteps.toSteps(), 20000.0, 1e-6)) return 54;\n"
 		+ "\tfinal pxRoot:Pixels = (9px * 4px).sqrt();\n"
 		+ "\tif (!close(pxRoot.toPx(), 6.0, 1e-9)) return 55;\n"
+		+ "\n"
+		+ "\t// 12. Anonymous TQuantity <-> dimensional TAbstract(Float) casts across modules (Torque not imported at call site)\n"
+		+ "\tfinal expectedNm = 400.0 / (100.0 * Math.PI);\n"
+		+ "\tif (!close(passAnonymousTorque(400W, 3000rpm), expectedNm, 1e-9)) return 56;\n"
+		+ "\tif (!close(passNullableAnonymousTorque(400W, 3000rpm, true), expectedNm, 1e-9)\n"
+		+ "\t\t|| !close(passNullableAnonymousTorque(400W, 3000rpm, false), -1.0, 1e-9)) return 57;\n"
+		+ "\tif (!close(acceptTorqueIntoAnonymousQuantity(400W, 3000rpm, true), 7.5, 1e-9)\n"
+		+ "\t\t|| !close(acceptTorqueIntoAnonymousQuantity(400W, 3000rpm, false), 2.0 * expectedNm, 1e-9)) return 58;\n"
 		+ "\treturn 42;\n"
 		+ "}\n";
 
@@ -329,16 +374,25 @@ class UnitsMain {
 			inlining: inlining
 		});
 		if (target != HashLink) {
-			var name = target == WasmGc ? "wasm-gc" : "wasm32";
+			var name = switch target {
+				case HashLinkC: "hlc";
+				case WasmGc: "wasm-gc";
+				default: "wasm32";
+			};
 			compiler.configure('std-units-$name', 'std-units-$name', BackendTargets.defines(name));
 		}
 		compiler.update("DomainDims.hx", DOMAIN_DIMS);
+		compiler.update("TorqueApi.hx", TORQUE_API);
+		compiler.update("NoTorqueScope.hx", NO_TORQUE_SCOPE);
 		compiler.update("Main.hx", PROGRAM);
 		var result = compiler.compile("Main");
 		if (target == HashLink) {
 			var exit = GeneratedProgramRunner.exitCode(result);
 			if (exit != 42)
 				throw new haxe.Exception('std.units (inlining=$inlining) failed with exit $exit');
+		} else if (target == HashLinkC) {
+			if (result.artifact.c().files.length == 0)
+				throw new haxe.Exception('std.units ($target) emitted empty HLC C output');
 		} else {
 			var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
 			if (bytes.length == 0)
@@ -364,6 +418,20 @@ class UnitsMain {
 		compiler.update("Main.hx", source);
 		try {
 			compiler.compile("Main");
+			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+		} catch (_:CompileError) {
+			// Expected compile error.
+		}
+	}
+
+	static function expectRejectedModules(label:String, modules:Array<{path:String, source:String}>,
+			entry:String):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		for (module in modules)
+			compiler.update(module.path, module.source);
+		try {
+			compiler.compile(entry);
 			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
 		} catch (_:CompileError) {
 			// Expected compile error.
@@ -426,6 +494,7 @@ class UnitsMain {
 	static function main():Void {
 		compileAndVerify(HashLink, true);
 		compileAndVerify(HashLink, false);
+		compileAndVerify(HashLinkC, true);
 		compileAndVerify(Wasm32, true);
 		compileAndVerify(WasmGc, true);
 		verifyFormatterRoundTrip();
@@ -491,6 +560,47 @@ class UnitsMain {
 			+ "abstract Bad(Int) dimension D {}\nfunction main():Void {}\n");
 		expectRejectedProgram("duplicate dimension declaration",
 			"dimension D;\ndimension D;\nfunction main():Void {}\n");
+		expectRejectedModules("incompatible anonymous TQuantity (Energy) -> Torque parameter", [
+			{path: "TorqueApi.hx", source: TORQUE_API},
+			{
+				path: "Main.hx",
+				source: "import TorqueApi.*;\n"
+					+ "import std.units.Force;\n"
+					+ "import std.units.Length;\n"
+					+ "function main():Void {\n"
+					+ "\tfinal raw = Force.n(100.0) * Length.m(2.0);\n"
+					+ "\ttorqueNm(raw);\n"
+					+ "}\n"
+			}
+		], "Main");
+		expectRejectedModules("incompatible Energy -> anonymous TQuantity (Torque)", [
+			{path: "TorqueApi.hx", source: TORQUE_API},
+			{
+				path: "Main.hx",
+				source: "import TorqueApi.*;\n"
+					+ "import std.units.AngularVelocity;\n"
+					+ "import std.units.Power;\n"
+					+ "function main():Void {\n"
+					+ "\tvar raw = Power.watts(400.0) / AngularVelocity.rpm(3000.0);\n"
+					+ "\traw = makeEnergy(10.0);\n"
+					+ "}\n"
+			}
+		], "Main");
+		expectRejectedProgram("anonymous TQuantity -> non-dimensional abstract(Float)",
+			"import std.units.AngularVelocity;\n"
+			+ "import std.units.Power;\n"
+			+ "abstract PlainFloat(Float) {}\n"
+			+ "function main():Void {\n"
+			+ "\tfinal raw = Power.watts(400.0) / AngularVelocity.rpm(3000.0);\n"
+			+ "\tfinal p:PlainFloat = raw;\n"
+			+ "}\n");
+		expectRejectedProgram("anonymous TQuantity -> Float",
+			"import std.units.AngularVelocity;\n"
+			+ "import std.units.Power;\n"
+			+ "function main():Void {\n"
+			+ "\tfinal raw = Power.watts(400.0) / AngularVelocity.rpm(3000.0);\n"
+			+ "\tfinal f:Float = raw;\n"
+			+ "}\n");
 
 		Sys.println("PASS: std.units H5a+H5b sparse dimensions, F#-lite algebra, unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
 	}
