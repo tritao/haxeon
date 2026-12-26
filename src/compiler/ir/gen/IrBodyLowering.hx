@@ -90,7 +90,8 @@ class IrBodyLowering {
 			case KIndex:
 				var arrType = body.types[body.exprTypeAt(body.exprArg0At(id))];
 				switch arrType {
-					case TArray(el): gen.isValueType(el) || gen.isNullableValueType(el);
+					case TArray(el): IrValueAndArrayLowering.isValueType(gen, el)
+						|| IrValueAndArrayLowering.isNullableValueType(gen, el);
 					default: false;
 				};
 			case KCall:
@@ -99,7 +100,7 @@ class IrBodyLowering {
 			case KCast | KAbiCast:
 				var inner = body.exprArg0At(id);
 				if (body.exprKindAt(inner) == KField
-					&& gen.isNullableValueType(body.types[body.exprTypeAt(inner)]))
+					&& IrValueAndArrayLowering.isNullableValueType(gen, body.types[body.exprTypeAt(inner)]))
 					true;
 				else
 					hasSpecialPlace(gen, body, inner);
@@ -120,7 +121,7 @@ class IrBodyLowering {
 	}
 
 	static function isNullableEnumExpr(gen:IrGenerator, body:TypedBody, id:TypedExprId):Bool {
-		if (gen.isNullableEnumType(body.types[body.exprTypeAt(id)]))
+		if (IrSwitchLowering.isNullableEnumType(gen, body.types[body.exprTypeAt(id)]))
 			return true;
 		return switch body.exprKindAt(id) {
 			case KCast | KAbiCast: isNullableEnumExpr(gen, body, body.exprArg0At(id));
@@ -135,7 +136,7 @@ class IrBodyLowering {
 			rt = gen.lowerType(body.types[body.exprTypeAt(b)]);
 		if (!compiler.ir.IrTypeIdentity.same(lt, rt))
 			return false;
-		return IrGenerator.isNullableScalar(lt);
+		return IrValueAndArrayLowering.isNullableScalar(lt);
 	}
 
 	static function isCurrentObjectInBody(body:TypedBody, id:TypedExprId):Bool
@@ -149,7 +150,7 @@ class IrBodyLowering {
 			id:TypedExprId):Null<BodyFlatProjection> {
 		return switch body.exprKindAt(id) {
 			case KCall if (body.strings[body.exprArg0At(id)] == "$rawptr.ref.flat" && body.exprAuxAt(id) == 1):
-				var recordName = gen.flatValueObjectName(body.types[body.exprTypeAt(id)]);
+				var recordName = IrValueAndArrayLowering.flatValueObjectName(gen, body.types[body.exprTypeAt(id)]);
 				recordName == null ? null : {
 					pointer: body.poolAt(body.exprArg1At(id)),
 					recordName: recordName,
@@ -176,7 +177,8 @@ class IrBodyLowering {
 				if (existing != null)
 					return existing;
 				var st = storageTypeOf(body, id);
-				if (gen.scratch.cells.exists(local) && st != null && gen.isNullableValueType(st)) {
+				if (gen.scratch.cells.exists(local) && st != null
+					&& IrValueAndArrayLowering.isNullableValueType(gen, st)) {
 					return {
 						ownerKind: 2,
 						ownerExpr: TypedExprId.NONE,
@@ -193,7 +195,8 @@ class IrBodyLowering {
 			case KCaptured:
 				var name = body.strings[body.exprArg0At(id)];
 				var st = storageTypeOf(body, id);
-				if (gen.scratch.cellCaptures.exists(name) && st != null && gen.isNullableValueType(st)) {
+				if (gen.scratch.cellCaptures.exists(name) && st != null
+					&& IrValueAndArrayLowering.isNullableValueType(gen, st)) {
 					return {
 						ownerKind: 3,
 						ownerExpr: TypedExprId.NONE,
@@ -214,7 +217,7 @@ class IrBodyLowering {
 				var innerType = body.types[body.exprTypeAt(inner)];
 				switch body.exprKindAt(inner) {
 					case KLocal if (gen.scratch.cells.exists(body.locals[body.exprArg0At(inner)])
-						&& gen.isNullableValueType(innerType)):
+						&& IrValueAndArrayLowering.isNullableValueType(gen, innerType)):
 						var local = body.locals[body.exprArg0At(inner)];
 						{
 							ownerKind: 2,
@@ -228,7 +231,7 @@ class IrBodyLowering {
 							checkedDepth: -1
 						};
 					case KCaptured if (gen.scratch.cellCaptures.exists(body.strings[body.exprArg0At(inner)])
-						&& gen.isNullableValueType(innerType)):
+						&& IrValueAndArrayLowering.isNullableValueType(gen, innerType)):
 						var name = body.strings[body.exprArg0At(inner)];
 						{
 							ownerKind: 3,
@@ -241,7 +244,7 @@ class IrBodyLowering {
 							path: [],
 							checkedDepth: -1
 						};
-					case KField if (gen.isNullableValueType(innerType)):
+					case KField if (IrValueAndArrayLowering.isNullableValueType(gen, innerType)):
 						var ownerId:TypedExprId = body.exprArg0At(inner);
 						var field = body.strings[body.exprArg1At(inner)];
 						var parent = optionalFieldPlaceInBody(gen, body, ownerId);
@@ -270,7 +273,8 @@ class IrBodyLowering {
 				}
 			case KField:
 				var t = body.types[body.exprTypeAt(id)];
-				if (!gen.isValueType(t) && !gen.isNullableValueType(t))
+				if (!IrValueAndArrayLowering.isValueType(gen, t)
+					&& !IrValueAndArrayLowering.isNullableValueType(gen, t))
 					return null;
 				var place = optionalFieldPlaceInBody(gen, body, body.exprArg0At(id));
 				place == null ? null : {
@@ -309,7 +313,8 @@ class IrBodyLowering {
 				var env = gen.environmentType(localTypes, "Captured cell", name);
 				builder.fieldGet(builder.load(TypedLocal.RECEIVER, env), name, Obj(SymbolTable.intern(cls)));
 		};
-		return gen.prepareOptionalFieldPlaceFromOwner(ownerVal, place.field, place.path, place.checkedDepth, builder,
+		return IrValueAndArrayLowering.prepareOptionalFieldPlaceFromOwner(gen, ownerVal, place.field, place.path,
+			place.checkedDepth, builder,
 			localTypes);
 	}
 
@@ -322,14 +327,15 @@ class IrBodyLowering {
 					case TArray(value): value;
 					default: null;
 				};
-				element != null && (gen.isValueType(element) || gen.isNullableValueType(element)) ? {
-					array: arrId,
-					index: idxId,
-					root: id,
-					elementType: element,
-					path: []
-				} : null;
-			case KField if (gen.isValueType(body.types[body.exprTypeAt(id)])):
+				element != null && (IrValueAndArrayLowering.isValueType(gen, element)
+					|| IrValueAndArrayLowering.isNullableValueType(gen, element)) ? {
+						array: arrId,
+						index: idxId,
+						root: id,
+						elementType: element,
+						path: []
+					} : null;
+			case KField if (IrValueAndArrayLowering.isValueType(gen, body.types[body.exprTypeAt(id)])):
 				var parentPlace = arrayValuePlaceInBody(gen, body, body.exprArg0At(id));
 				parentPlace == null ? null : {
 					array: parentPlace.array,
@@ -413,7 +419,7 @@ class IrBodyLowering {
 			},
 				rootLocal = new TypedLocal('$' + 'array-place-binding:${gen.scratch.arrayValuePlaceSerial++}');
 		var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-		var root = gen.elementGet(builder, arrVal, idxVal, rootType, place.elementType);
+		var root = IrValueAndArrayLowering.elementGet(gen, builder, arrVal, idxVal, rootType, place.elementType);
 		builder.restoreSource(previous);
 		if (!gen.sameIrType(rootType, gen.lowerType(valueType))) {
 			var missing = builder.createBlock(),
@@ -441,7 +447,7 @@ class IrBodyLowering {
 		if (body.exprKindAt(id) != KCopy)
 			return null;
 		var valId:TypedExprId = body.exprArg0At(id);
-		if (!gen.isNullableValueType(body.types[body.exprTypeAt(valId)]))
+		if (!IrValueAndArrayLowering.isNullableValueType(gen, body.types[body.exprTypeAt(valId)]))
 			return null;
 		if (body.exprKindAt(valId) != KField)
 			return null;
@@ -458,14 +464,16 @@ class IrBodyLowering {
 				field:String
 			}> {
 		var candidate:TypedExprId = isNullExpr(body, a) ? b : isNullExpr(body, b) ? a : TypedExprId.NONE;
-		if (candidate == TypedExprId.NONE || !gen.isNullableValueType(body.types[body.exprTypeAt(candidate)]))
+		if (candidate == TypedExprId.NONE
+			|| !IrValueAndArrayLowering.isNullableValueType(gen, body.types[body.exprTypeAt(candidate)]))
 			return null;
 		if (body.exprKindAt(candidate) != KField)
 			return null;
 		var ownerId:TypedExprId = body.exprArg0At(candidate);
 		var field = body.strings[body.exprArg1At(candidate)];
 		if (optionalFieldPlaceInBody(gen, body, ownerId) != null
-			|| gen.optionalStoredFieldOwner(gen.lowerType(body.types[body.exprTypeAt(ownerId)]), field) != null)
+			|| IrValueAndArrayLowering.optionalStoredFieldOwner(gen,
+			gen.lowerType(body.types[body.exprTypeAt(ownerId)]), field) != null)
 			return {owner: ownerId, field: field};
 		return null;
 	}
@@ -648,7 +656,7 @@ class IrBodyLowering {
 								localTypes);
 						} else {
 							var owner = prepareBodyOptionalFieldPlace(gen, body, place, builder, localTypes),
-								declaring = gen.optionalFieldOwner(owner.type, place.field),
+								declaring = IrValueAndArrayLowering.optionalFieldOwner(gen, owner.type, place.field),
 								receiver = builder.load(owner.local, owner.type);
 							if (!gen.sameIrType(owner.type, Obj(SymbolTable.intern(declaring))))
 								receiver = builder.upcast(receiver, Obj(SymbolTable.intern(declaring)));
@@ -701,7 +709,8 @@ class IrBodyLowering {
 					var objType = body.types[body.exprTypeAt(objId)];
 					if (gen.observableFieldBit(objType, name) != null || gen.isErasedGenericOwner(objType)
 						|| hasSpecialPlace(gen, body, objId)
-						|| gen.optionalStoredFieldOwner(gen.lowerType(objType), name) != null) {
+						|| IrValueAndArrayLowering.optionalStoredFieldOwner(gen, gen.lowerType(objType), name) != null)
+						{
 						lowerFieldAssignSpecial(gen, body, objId, objType, name, valId, builder, localTypes);
 					} else {
 						var v0 = lowerExpr(gen, body, objId, builder, localTypes);
@@ -724,7 +733,7 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.elementSet(builder, v0, v1, v2);
+								IrValueAndArrayLowering.elementSet(gen, builder, v0, v1, v2);
 						}
 					}
 				case SMapAssign:
@@ -739,7 +748,7 @@ class IrBodyLowering {
 						if (!builder.isTerminated()) {
 							var v2 = lowerExpr(gen, body, sArg2, builder, localTypes);
 							if (!builder.isTerminated())
-								gen.lowerMapSet(builder, v0, v1, v2, mapType.key, mapType.value);
+								IrMapLowering.lowerMapSet(gen, builder, v0, v1, v2, mapType.key, mapType.value);
 						}
 					}
 				case SReturn:
@@ -1055,8 +1064,10 @@ class IrBodyLowering {
 			if (gen.scratch.observableConstructorInitialization && isCurrentObjectInBody(body, objId))
 				builder.fieldSet(v0, name, v1);
 			else {
-				var before = gen.observableOwnerGet(builder, v0, objType, name, gen.lowerType(valType));
-				gen.lowerObservableFieldWrite(v0, objType, name, observableBit, valType, before, v1, builder,
+				var before = IrValueAndArrayLowering.observableOwnerGet(gen, builder, v0,
+					IrValueAndArrayLowering.erasedObservableOwner(gen, v0, objType), name, gen.lowerType(valType));
+				IrValueAndArrayLowering.lowerObservableFieldWrite(gen, v0, objType, name, observableBit, valType,
+					before, v1, builder,
 					localTypes);
 			}
 		} else {
@@ -1064,7 +1075,7 @@ class IrBodyLowering {
 				projection = flatRawPointerProjectionInBody(gen, body, objId),
 				optionalPlace = optionalFieldPlaceInBody(gen, body, objId),
 				copy = optionalFieldCopyInBody(gen, body, valId),
-				targetOwner = gen.optionalStoredFieldOwner(gen.lowerType(objType), name);
+				targetOwner = IrValueAndArrayLowering.optionalStoredFieldOwner(gen, gen.lowerType(objType), name);
 			if (arrayPlace != null && simpleBodyArrayValuePath(gen, arrayPlace)) {
 				var arrVal = lowerExpr(gen, body, arrayPlace.array, builder, localTypes);
 				if (builder.isTerminated())
@@ -1094,7 +1105,7 @@ class IrBodyLowering {
 				builder.store(arrayLocal, arrVal);
 				builder.store(indexLocal, idxVal);
 				var placeOrigin = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-				var rawRoot = gen.elementGet(builder, builder.load(arrayLocal, arrVal.type),
+				var rawRoot = IrValueAndArrayLowering.elementGet(gen, builder, builder.load(arrayLocal, arrVal.type),
 					builder.load(indexLocal, idxVal.type), rootType, arrayPlace.elementType);
 				builder.restoreSource(placeOrigin);
 				builder.store(rootLocal, rawRoot);
@@ -1120,14 +1131,15 @@ class IrBodyLowering {
 				var assigned = lowerExpr(gen, body, valId, builder, localTypes);
 				if (!builder.isTerminated()) {
 					builder.fieldSet(builder.load(receiverLocal, receiver.type), name, assigned);
-					gen.elementSet(builder, builder.load(arrayLocal, arrVal.type),
+					IrValueAndArrayLowering.elementSet(gen, builder, builder.load(arrayLocal, arrVal.type),
 						builder.load(indexLocal, idxVal.type),
 						gen.sameIrType(rootType, rootObjectType) ? builder.load(rootObjectLocal,
 						rootObjectType) : builder.toDyn(builder.load(rootObjectLocal, rootObjectType), rootType));
 				}
 			} else if (projection == null && optionalPlace == null && copy != null && targetOwner != null
 				&& gen.sameIrType(gen.lowerType(valType), gen.lowerType(body.types[body.exprTypeAt(copy.value)]))) {
-				var sourceOwner = gen.optionalStoredFieldOwner(gen.lowerType(body.types[body.exprTypeAt(copy.owner)]),
+				var sourceOwner = IrValueAndArrayLowering.optionalStoredFieldOwner(gen,
+					gen.lowerType(body.types[body.exprTypeAt(copy.owner)]),
 					copy.field);
 				if (sourceOwner != null && optionalFieldPlaceInBody(gen, body, copy.owner) == null
 					&& flatRawPointerProjectionInBody(gen, body, copy.owner) == null) {
@@ -1152,10 +1164,11 @@ class IrBodyLowering {
 				if (!builder.isTerminated()) {
 					var path = optionalPlace.path.concat([name]),
 						target = builder.load(owner.local, owner.type);
-					if (gen.isInlineAtomic(gen.lowerType(valType)))
+					if (IrValueAndArrayLowering.isInlineAtomic(gen, gen.lowerType(valType)))
 						builder.fieldSet(target, IrOptionalFieldPlaces.value(optionalPlace.field, path), assigned);
 					else {
-						var declaring = gen.optionalFieldOwner(owner.type, optionalPlace.field);
+						var declaring = IrValueAndArrayLowering.optionalFieldOwner(gen, owner.type,
+							optionalPlace.field);
 						if (!gen.sameIrType(owner.type, Obj(SymbolTable.intern(declaring))))
 							target = builder.upcast(target, Obj(SymbolTable.intern(declaring)));
 						builder.call(IrOptionalFieldPlaces.setName(optionalPlace.field, path), [target, assigned],
@@ -1163,7 +1176,8 @@ class IrBodyLowering {
 					}
 				}
 			} else if (projection != null) {
-				var field = gen.flatFieldAtPath(projection.recordName, projection.path.concat([name])),
+				var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName,
+					projection.path.concat([name])),
 					layout = field.field.nativeLayout;
 				if (layout == null)
 					throw new InternalError('Missing Flat field layout for "${field.field.name}"');
@@ -1172,12 +1186,12 @@ class IrBodyLowering {
 					return;
 				var assigned = lowerExpr(gen, body, valId, builder, localTypes);
 				if (!builder.isTerminated()) {
-					var address = gen.flatFieldPointer(ptrVal, field.offset, builder);
+					var address = IrValueAndArrayLowering.flatFieldPointer(gen, ptrVal, field.offset, builder);
 					if (layout.inlineRecord) {
-						var nested = gen.flatObjectName(field.field.type);
+						var nested = IrValueAndArrayLowering.flatObjectName(gen, field.field.type);
 						if (nested == null)
 							throw new InternalError('Flat inline field "${field.field.name}" has no Flat value type');
-						gen.lowerFlatValueStore(nested, address, assigned, builder, []);
+						IrValueAndArrayLowering.lowerFlatValueStore(gen, nested, address, assigned, builder, []);
 					} else {
 						if (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8)
 							throw new InternalError('Unsupported scalar field width ${layout.size} in Flat value "${projection.recordName}"');
@@ -1507,7 +1521,7 @@ class IrBodyLowering {
 			valueLocal:Null<TypedLocal>, mapExprId:TypedExprId, keyType:CompilerType, valueType:CompilerType,
 			bodyStart:Int, bodyCount:Int, span:compiler.core.Source.SourceSpan, builder:IrBuilder,
 			localTypes:IrLocalTypes):Void {
-		var names = gen.mapWalkNames(builder),
+		var names = IrMapLowering.mapWalkNames(gen, builder),
 			breakFlag = builder.internalLocal('for-break'),
 			scopeEnd = stmtsScopeEnd(body, bodyStart, bodyCount, span.end),
 			mapIrType = gen.lowerType(body.types[body.exprTypeAt(mapExprId)]);
@@ -1520,7 +1534,8 @@ class IrBodyLowering {
 			localTypes.set(valueLocal, gen.lowerType(valueType));
 			builder.debugLocal(valueLocal, span, scopeEnd);
 		}
-		gen.startMapWalkValue(keyType, valueType, mapIrType, lowerExpr(gen, body, mapExprId, builder, localTypes),
+		IrMapLowering.startMapWalkValue(gen, keyType, valueType, mapIrType,
+			lowerExpr(gen, body, mapExprId, builder, localTypes),
 			names, builder, localTypes);
 		builder.store(breakFlag, builder.constBool(false));
 		var conditionBlock = builder.createBlock(),
@@ -1529,9 +1544,10 @@ class IrBodyLowering {
 			afterBlock = builder.createBlock();
 		builder.jump(conditionBlock);
 		builder.select(checkBlock);
-		gen.stepMapWalkByTypes(keyType, valueType, mapIrType, names, bodyBlock, afterBlock, builder);
+		IrMapLowering.stepMapWalkByTypes(gen, keyType, valueType, mapIrType, names, bodyBlock, afterBlock, builder);
 		builder.select(bodyBlock);
-		gen.bindMapWalkEntryByTypes(keyType, valueType, mapIrType, names, keyLocal, valueLocal, builder, localTypes);
+		IrMapLowering.bindMapWalkEntryByTypes(gen, keyType, valueType, mapIrType, names, keyLocal, valueLocal, builder,
+			localTypes);
 		var loop:IrLoopContext = {
 			breakBlock: afterBlock,
 			continueBlock: conditionBlock,
@@ -1635,7 +1651,8 @@ class IrBodyLowering {
 			var bodyArray = builder.load(arrayLocal, arrayType),
 				bodyIndex = builder.load(indexLocal, I32);
 			gen.initializeLocal(item,
-				gen.elementGet(builder, bodyArray, bodyIndex, elementType, elementCompilerType), builder, localTypes);
+				IrValueAndArrayLowering.elementGet(gen, builder, bodyArray, bodyIndex, elementType,
+				elementCompilerType), builder, localTypes);
 		}
 		var loops = gen.loopContexts;
 		var loop:IrLoopContext = {
@@ -1675,7 +1692,7 @@ class IrBodyLowering {
 			var tStart = body.exprArg0At(subjId), tCount = body.exprArg1At(subjId);
 			for (index in 0...tCount) {
 				var elId:TypedExprId = body.poolAt(tStart + index);
-				var elementLocal = gen.tupleElementLocal(switchLocal, index);
+				var elementLocal = IrSwitchLowering.tupleElementLocal(gen, switchLocal, index);
 				localTypes.set(elementLocal, gen.lowerType(body.types[body.exprTypeAt(elId)]));
 				builder.store(elementLocal, lowerExpr(gen, body, elId, builder, localTypes));
 			}
@@ -1722,9 +1739,9 @@ class IrBodyLowering {
 			lowerBodyTableSwitch(gen, body, tablePlan, bodyArms, switchLocal, switchType, defaultBlock, true, builder,
 				localTypes, armIndex -> lowerCaseBody(caseOf[armIndex]));
 			builder.select(defaultBlock);
-			if (!hasDefault && tablePlan.catchAll < 0 && gen.isNullableEnumType(subjType))
-				gen.throwUnmatchedNull(builder);
-			else if (!hasDefault && (gen.isEnumType(subjType) || tablePlan.catchAll >= 0))
+			if (!hasDefault && tablePlan.catchAll < 0 && IrSwitchLowering.isNullableEnumType(gen, subjType))
+				IrSwitchLowering.throwUnmatchedNull(gen, builder);
+			else if (!hasDefault && (IrSwitchLowering.isEnumType(gen, subjType) || tablePlan.catchAll >= 0))
 				builder.markUnreachable();
 			else
 				lowerStmts(gen, body, defStart, defCount, builder, localTypes,
@@ -1740,7 +1757,7 @@ class IrBodyLowering {
 		} else {
 			var checkBlock = builder.currentBlock(),
 				matchesEverything = false,
-				nullAsFalse = gen.readsNullAsFalse(body, subjType, bodyArms, hasDefault);
+				nullAsFalse = IrSwitchLowering.readsNullAsFalse(gen, body, subjType, bodyArms, hasDefault);
 			for (armIndex in 0...bodyArms.length) {
 				var caseIndex = caseOf[armIndex], arm = bodyArms[armIndex];
 				if (arm.guardExpr == TypedExprId.NONE && arm.isCatchAll)
@@ -1749,7 +1766,8 @@ class IrBodyLowering {
 					bodyBlock = arm.guardExpr == TypedExprId.NONE ? matchBlock : builder.createBlock(),
 					nextBlock = builder.createBlock();
 				if (arm.arrayPattern != null)
-					gen.lowerSwitchArrayPattern(body, arm.arrayPattern, switchLocal, switchType, tuple, armIndex,
+					IrSwitchLowering.lowerSwitchArrayPattern(gen, body, arm.arrayPattern, switchLocal, switchType,
+						tuple, armIndex,
 						checkBlock, matchBlock, nextBlock, builder, localTypes);
 				else if (tuple) {
 					builder.select(checkBlock);
@@ -1757,16 +1775,16 @@ class IrBodyLowering {
 				} else {
 					builder.select(checkBlock);
 					var subjectValue = builder.load(switchLocal, switchType);
-					if (gen.isNullableEnumType(subjType) && arm.constructorIndex >= 0) {
+					if (IrSwitchLowering.isNullableEnumType(gen, subjType) && arm.constructorIndex >= 0) {
 						var nonNullBlock = builder.createBlock();
 						builder.branch(builder.equal(subjectValue, builder.constNull(switchType)), nextBlock,
 							nonNullBlock);
 						builder.select(nonNullBlock);
 						subjectValue = builder.load(switchLocal, switchType);
 					}
-					var valueType = gen.nullableSwitchValueType(subjType),
+					var valueType = IrSwitchLowering.nullableSwitchValueType(gen, subjType),
 						predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock(),
-						boolPattern = IrGenerator.boolLiteral(body, arm.valueExpr);
+						boolPattern = IrSwitchLowering.boolLiteral(body, arm.valueExpr);
 					if (valueType != null && !isNullExpr(body, arm.valueExpr) && !arm.isCatchAll) {
 						var nonNullBlock = builder.createBlock();
 						builder.branch(builder.equal(subjectValue, builder.constNull(switchType)),
@@ -1782,7 +1800,8 @@ class IrBodyLowering {
 							boolPattern ? nextBlock : predicateBlock);
 					else {
 						var switchValue = arm.constructorIndex >= 0
-							&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
+							&& IrSwitchLowering.isEnumType(gen, subjType)
+							? builder.enumIndex(subjectValue) : subjectValue;
 						var caseValue = arm.constructorIndex >= 0
 							? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
 							localTypes);
@@ -1793,12 +1812,14 @@ class IrBodyLowering {
 							default: false;
 						})) builder.call("__string_equal", [switchValue, caseValue], Bool);
 						else if (IrValueAndArrayLowering.isNullableScalar(switchValue.type))
-							gen.lowerNullableScalarEquality(switchValue, caseValue, builder, localTypes);
+							IrValueAndArrayLowering.lowerNullableScalarEquality(gen, switchValue, caseValue, builder,
+								localTypes);
 						else builder.equal(switchValue, caseValue);
 						builder.branch(matches, predicateBlock, nextBlock);
 					}
 					if (arm.predicates.length > 0)
-						gen.lowerEnumPredicates(body, switchLocal, switchType, arm.constructorIndex, arm.predicates,
+						IrSwitchLowering.lowerEnumPredicates(gen, body, switchLocal, switchType, arm.constructorIndex,
+							arm.predicates,
 							predicateBlock, matchBlock, nextBlock, builder, localTypes);
 				}
 				builder.select(matchBlock);
@@ -1810,7 +1831,8 @@ class IrBodyLowering {
 						arm.spanEnd);
 				}
 				if (arm.arrayPattern != null)
-					gen.lowerSwitchArrayPatternBindings(body, arm.arrayPattern, switchLocal, switchType, tuple,
+					IrSwitchLowering.lowerSwitchArrayPatternBindings(gen, body, arm.arrayPattern, switchLocal,
+						switchType, tuple,
 						body.files[arm.spanFile], arm.spanStart, arm.spanEnd, builder, localTypes);
 				else {
 					if (arm.constructorIndex >= 0)
@@ -1821,7 +1843,8 @@ class IrBodyLowering {
 						}
 					for (binding in arm.bindings)
 						gen.initializeLocal(binding.local,
-							gen.lowerEnumBinding(builder, builder.load(switchLocal, switchType), arm.constructorIndex,
+							IrSwitchLowering.lowerEnumBinding(gen, builder, builder.load(switchLocal, switchType),
+							arm.constructorIndex,
 							binding), builder, localTypes);
 				}
 				if (arm.guardExpr != TypedExprId.NONE) {
@@ -1832,9 +1855,11 @@ class IrBodyLowering {
 				checkBlock = nextBlock;
 			}
 			builder.select(checkBlock);
-			if (!hasDefault && (tuple || gen.nullReachesFallback(subjType, nullAsFalse) && !matchesEverything))
-				gen.throwUnmatchedNull(builder);
-			else if (!hasDefault && (gen.isEnumType(subjType) || IrGenerator.isBoolType(subjType) || matchesEverything))
+			if (!hasDefault
+				&& (tuple || IrSwitchLowering.nullReachesFallback(gen, subjType, nullAsFalse) && !matchesEverything))
+				IrSwitchLowering.throwUnmatchedNull(gen, builder);
+			else if (!hasDefault && (IrSwitchLowering.isEnumType(gen, subjType) || IrSwitchLowering.isBoolType(subjType)
+				|| matchesEverything))
 				builder.markUnreachable();
 			else
 				lowerStmts(gen, body, defStart, defCount, builder, localTypes,
@@ -1871,7 +1896,7 @@ class IrBodyLowering {
 			var tStart = body.exprArg0At(subjId), tCount = body.exprArg1At(subjId);
 			for (index in 0...tCount) {
 				var elId:TypedExprId = body.poolAt(tStart + index);
-				var elementLocal = gen.tupleElementLocal(subjectLocal, index);
+				var elementLocal = IrSwitchLowering.tupleElementLocal(gen, subjectLocal, index);
 				localTypes.set(elementLocal, gen.lowerType(body.types[body.exprTypeAt(elId)]));
 				builder.store(elementLocal, lowerExpr(gen, body, elId, builder, localTypes));
 			}
@@ -1920,8 +1945,8 @@ class IrBodyLowering {
 			lowerBodyTableSwitch(gen, body, tablePlan, bodyArms, subjectLocal, subjectType, fallbackBlock, false,
 				builder, localTypes, armIndex -> lowerCaseResult(caseOf[armIndex], afterBlock));
 			builder.select(fallbackBlock);
-			if (!hasDefault && tablePlan.catchAll < 0 && gen.isNullableEnumType(subjType))
-				gen.throwUnmatchedNull(builder);
+			if (!hasDefault && tablePlan.catchAll < 0 && IrSwitchLowering.isNullableEnumType(gen, subjType))
+				IrSwitchLowering.throwUnmatchedNull(gen, builder);
 			else if (!hasDefault)
 				builder.markUnreachable();
 			else {
@@ -1936,8 +1961,9 @@ class IrBodyLowering {
 			return builder.load(resultLocal, resultType);
 		}
 		var entryBlock = builder.currentBlock(),
-			nullAsFalse = gen.readsNullAsFalse(body, subjType, bodyArms, hasDefault),
-			throwsAtFallback = !hasDefault && (tuple || gen.nullReachesFallback(subjType, nullAsFalse));
+			nullAsFalse = IrSwitchLowering.readsNullAsFalse(gen, body, subjType, bodyArms, hasDefault),
+			throwsAtFallback = !hasDefault
+				&& (tuple || IrSwitchLowering.nullReachesFallback(gen, subjType, nullAsFalse));
 		var bodyBlocks:Array<IrBlockId> = [];
 		var matchBlocks:Array<IrBlockId> = [];
 		var checkBlocks:Array<IrBlockId> = [entryBlock];
@@ -1962,7 +1988,8 @@ class IrBodyLowering {
 					: (!hasDefault && !throwsAtFallback ? afterBlock : fallbackBlock);
 			var matchBlock = matchBlocks[armIndex];
 			if (arm.arrayPattern != null)
-				gen.lowerSwitchArrayPattern(body, arm.arrayPattern, subjectLocal, subjectType, tuple, armIndex,
+				IrSwitchLowering.lowerSwitchArrayPattern(gen, body, arm.arrayPattern, subjectLocal, subjectType, tuple,
+					armIndex,
 					checkBlocks[armIndex], matchBlocks[armIndex], nextBlock, builder, localTypes);
 			else if (tuple) {
 				builder.select(checkBlocks[armIndex]);
@@ -1970,15 +1997,16 @@ class IrBodyLowering {
 			} else {
 				builder.select(checkBlocks[armIndex]);
 				var subjectValue = builder.load(subjectLocal, subjectType);
-				if (gen.isNullableEnumType(subjType) && arm.constructorIndex >= 0 && !isExhaustiveFinalCase) {
+				if (IrSwitchLowering.isNullableEnumType(gen, subjType) && arm.constructorIndex >= 0
+					&& !isExhaustiveFinalCase) {
 					var nonNullBlock = builder.createBlock();
 					builder.branch(builder.equal(subjectValue, builder.constNull(subjectType)), nextBlock,
 						nonNullBlock);
 					builder.select(nonNullBlock);
 					subjectValue = builder.load(subjectLocal, subjectType);
 				}
-				var valueType = gen.nullableSwitchValueType(subjType),
-					boolPattern = IrGenerator.boolLiteral(body, arm.valueExpr);
+				var valueType = IrSwitchLowering.nullableSwitchValueType(gen, subjType),
+					boolPattern = IrSwitchLowering.boolLiteral(body, arm.valueExpr);
 				if (valueType != null && !isNullExpr(body, arm.valueExpr) && !arm.isCatchAll
 					&& !isExhaustiveFinalCase) {
 					var nonNullBlock = builder.createBlock();
@@ -1991,7 +2019,7 @@ class IrBodyLowering {
 				if (arm.isCatchAll)
 					builder.jump(matchBlock);
 				else if (isExhaustiveFinalCase) {
-					if (arm.constructorIndex >= 0 && gen.isEnumType(subjType))
+					if (arm.constructorIndex >= 0 && IrSwitchLowering.isEnumType(gen, subjType))
 						builder.enumIndex(subjectValue);
 					builder.jump(matchBlock);
 				} else if (boolPattern != null)
@@ -1999,7 +2027,7 @@ class IrBodyLowering {
 						boolPattern ? nextBlock : matchBlock);
 				else {
 					var comparisonValue = arm.constructorIndex >= 0
-						&& gen.isEnumType(subjType) ? builder.enumIndex(subjectValue) : subjectValue;
+						&& IrSwitchLowering.isEnumType(gen, subjType) ? builder.enumIndex(subjectValue) : subjectValue;
 					var caseValue = arm.constructorIndex >= 0
 						? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
 						localTypes);
@@ -2010,12 +2038,14 @@ class IrBodyLowering {
 						default: false;
 					})) builder.call("__string_equal", [comparisonValue, caseValue], Bool);
 					else if (IrValueAndArrayLowering.isNullableScalar(comparisonValue.type))
-						gen.lowerNullableScalarEquality(comparisonValue, caseValue, builder, localTypes);
+						IrValueAndArrayLowering.lowerNullableScalarEquality(gen, comparisonValue, caseValue, builder,
+							localTypes);
 					else builder.equal(comparisonValue, caseValue);
 					var predicateBlock = arm.predicates.length == 0 ? matchBlock : builder.createBlock();
 					builder.branch(matches, predicateBlock, nextBlock);
 					if (arm.predicates.length > 0)
-						gen.lowerEnumPredicates(body, subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
+						IrSwitchLowering.lowerEnumPredicates(gen, body, subjectLocal, subjectType, arm.constructorIndex,
+							arm.predicates,
 							predicateBlock, matchBlock, nextBlock, builder, localTypes);
 				}
 			}
@@ -2026,13 +2056,15 @@ class IrBodyLowering {
 				gen.initializeLocal(subjectBinding, builder.load(subjectLocal, subjectType), builder, localTypes);
 			}
 			if (arm.arrayPattern != null)
-				gen.lowerSwitchArrayPatternBindings(body, arm.arrayPattern, subjectLocal, subjectType, tuple,
+				IrSwitchLowering.lowerSwitchArrayPatternBindings(gen, body, arm.arrayPattern, subjectLocal, subjectType,
+					tuple,
 					body.files[arm.spanFile], arm.spanStart, arm.spanEnd, builder, localTypes);
 			else {
 				for (binding in arm.bindings) {
 					localTypes.set(binding.local, gen.lowerType(binding.type));
 					gen.initializeLocal(binding.local,
-						gen.lowerEnumBinding(builder, builder.load(subjectLocal, subjectType), arm.constructorIndex,
+						IrSwitchLowering.lowerEnumBinding(gen, builder, builder.load(subjectLocal, subjectType),
+						arm.constructorIndex,
 						binding), builder, localTypes);
 				}
 			}
@@ -2044,7 +2076,7 @@ class IrBodyLowering {
 		}
 		if (throwsAtFallback) {
 			builder.select(fallbackBlock);
-			gen.throwUnmatchedNull(builder);
+			IrSwitchLowering.throwUnmatchedNull(gen, builder);
 		} else if (hasDefault) {
 			builder.select(fallbackBlock);
 			var fallbackResult = gen.abiBoundaryCast(builder, lowerExpr(gen, body, defId, builder, localTypes),
@@ -2067,8 +2099,8 @@ class IrBodyLowering {
 	}
 
 	static function bodySwitchTablePlan(gen:IrGenerator, body:TypedBody, subject:CompilerType,
-			arms:Array<TypedBodySwitchArm>, hasFallback:Bool):Null<compiler.ir.gen.IrGenerator.SwitchTablePlan> {
-		if (!gen.isEnumType(subject)) {
+			arms:Array<TypedBodySwitchArm>, hasFallback:Bool):Null<compiler.ir.gen.IrSwitchLowering.SwitchTablePlan> {
+		if (!IrSwitchLowering.isEnumType(gen, subject)) {
 			switch subject {
 				case TInt:
 				default:
@@ -2097,10 +2129,11 @@ class IrBodyLowering {
 				constants++;
 				keys.push(value);
 			}
-			if (constants < IrGenerator.MIN_INT_TABLE_CASES || catchAll < 0 && !hasFallback)
+			if (constants < IrSwitchLowering.MIN_INT_TABLE_CASES || catchAll < 0 && !hasFallback)
 				return null;
 			var size = high - low + 1;
-			if (size <= 0 || size > IrGenerator.MAX_INT_TABLE_SIZE || size > constants * IrGenerator.INT_TABLE_SPREAD)
+			if (size <= 0 || size > IrSwitchLowering.MAX_INT_TABLE_SIZE
+				|| size > constants * IrSwitchLowering.INT_TABLE_SPREAD)
 				return null;
 			var fallbacks:Array<Int> = [], entries = [for (_ in 0...size) -1];
 			for (index in 0...arms.length) {
@@ -2126,7 +2159,7 @@ class IrBodyLowering {
 		}
 		if (arms.length < 2)
 			return null;
-		var nullable = gen.isNullableEnumType(subject), catchAll = -1;
+		var nullable = IrSwitchLowering.isNullableEnumType(gen, subject), catchAll = -1;
 		for (index in 0...arms.length) {
 			var arm = arms[index];
 			if (arm.arrayPattern != null)
@@ -2176,7 +2209,8 @@ class IrBodyLowering {
 	}
 
 	static function lowerBodyTableSwitch(gen:IrGenerator, body:TypedBody,
-			plan:compiler.ir.gen.IrGenerator.SwitchTablePlan, arms:Array<TypedBodySwitchArm>, subjectLocal:TypedLocal,
+			plan:compiler.ir.gen.IrSwitchLowering.SwitchTablePlan, arms:Array<TypedBodySwitchArm>,
+			subjectLocal:TypedLocal,
 			subjectType:IrType, defaultBlock:IrBlockId, debugBindings:Bool, builder:IrBuilder,
 			localTypes:IrLocalTypes, lowerArm:Int->Void):Void {
 		var entryBlocks = [for (_ in arms) builder.createBlock()],
@@ -2208,7 +2242,8 @@ class IrBodyLowering {
 		for (index in 0...arms.length) {
 			var arm = arms[index], failure = blockOf(plan.fallbacks[index]);
 			if (arm.predicates.length > 0)
-				gen.lowerEnumPredicates(body, subjectLocal, subjectType, arm.constructorIndex, arm.predicates,
+				IrSwitchLowering.lowerEnumPredicates(gen, body, subjectLocal, subjectType, arm.constructorIndex,
+					arm.predicates,
 					entryBlocks[index], matchBlocks[index], failure, builder, localTypes);
 			builder.select(matchBlocks[index]);
 			if (arm.subjectBinding >= 0) {
@@ -2228,7 +2263,8 @@ class IrBodyLowering {
 				}
 				for (binding in arm.bindings)
 					gen.initializeLocal(binding.local,
-						gen.lowerEnumBinding(builder, builder.load(subjectLocal, subjectType), arm.constructorIndex,
+						IrSwitchLowering.lowerEnumBinding(gen, builder, builder.load(subjectLocal, subjectType),
+						arm.constructorIndex,
 						binding), builder, localTypes);
 			}
 			if (arm.guardExpr != TypedExprId.NONE) {
@@ -2457,20 +2493,23 @@ class IrBodyLowering {
 	static inline function emitArithmeticOp(gen:IrGenerator, kind:TypedExprKind, value:IrValue, right:IrValue,
 			nodeType:CompilerType, builder:IrBuilder):IrValue {
 		return switch kind {
-			case KAdd: gen.wrapNarrow(builder.add(value, right), nodeType, builder);
-			case KSub: gen.wrapNarrow(builder.sub(value, right), nodeType, builder);
-			case KMul: gen.wrapNarrow(builder.mul(value, right), nodeType, builder);
-			case KDiv: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedDiv(value,
+			case KAdd: IrTypeLowering.wrapNarrow(gen, builder.add(value, right), nodeType, builder);
+			case KSub: IrTypeLowering.wrapNarrow(gen, builder.sub(value, right), nodeType, builder);
+			case KMul: IrTypeLowering.wrapNarrow(gen, builder.mul(value, right), nodeType, builder);
+			case KDiv: IrTypeLowering.wrapNarrow(gen,
+				TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedDiv(value,
 				right) : builder.div(value, right), nodeType, builder);
-			case KMod: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedMod(value,
+			case KMod: IrTypeLowering.wrapNarrow(gen,
+				TypeRelations.isUnsignedInteger(nodeType) ? builder.unsignedMod(value,
 				right) : builder.mod(value, right), nodeType, builder);
-			case KBitAnd: gen.wrapNarrow(builder.bitAnd(value, right), nodeType, builder);
-			case KBitXor: gen.wrapNarrow(builder.bitXor(value, right), nodeType, builder);
-			case KBitOr: gen.wrapNarrow(builder.bitOr(value, right), nodeType, builder);
-			case KShiftLeft: gen.wrapNarrow(builder.shiftLeft(value, right), nodeType, builder);
-			case KShiftRight: gen.wrapNarrow(TypeRelations.isUnsignedInteger(nodeType)
+			case KBitAnd: IrTypeLowering.wrapNarrow(gen, builder.bitAnd(value, right), nodeType, builder);
+			case KBitXor: IrTypeLowering.wrapNarrow(gen, builder.bitXor(value, right), nodeType, builder);
+			case KBitOr: IrTypeLowering.wrapNarrow(gen, builder.bitOr(value, right), nodeType, builder);
+			case KShiftLeft: IrTypeLowering.wrapNarrow(gen, builder.shiftLeft(value, right), nodeType, builder);
+			case KShiftRight: IrTypeLowering.wrapNarrow(gen, TypeRelations.isUnsignedInteger(nodeType)
 				? builder.unsignedShiftRight(value, right) : builder.shiftRight(value, right), nodeType, builder);
-			case KUnsignedShiftRight: gen.wrapNarrow(builder.unsignedShiftRight(value, right), nodeType, builder);
+			case KUnsignedShiftRight: IrTypeLowering.wrapNarrow(gen, builder.unsignedShiftRight(value, right), nodeType,
+				builder);
 			default: throw new InternalError("Expected arithmetic operator in TypedBody chain");
 		};
 	}
@@ -2598,7 +2637,8 @@ class IrBodyLowering {
 					case TNullable(_):
 						builder.call(IrOptionalValueFlow.copyName(layout.name),
 							[lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes)], gen.lowerType(exprType));
-					default: gen.copyValue(builder, lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
+					default: IrValueAndArrayLowering.copyValue(gen, builder,
+						lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes),
 						layout, localTypes);
 				}
 			case KIntLiteral: builder.constInt(a0, gen.lowerType(exprType));
@@ -2618,13 +2658,14 @@ class IrBodyLowering {
 				]);
 			case KEnumIndex: builder.enumIndex(lowerExpr(gen, body, a0, builder, localTypes));
 			case KEnumField:
-				gen.enumPayload(builder, lowerExpr(gen, body, a0, builder, localTypes), a1, ints[base + 4],
+				IrSwitchLowering.enumPayload(gen, builder, lowerExpr(gen, body, a0, builder, localTypes), a1,
+					ints[base + 4],
 					gen.lowerType(exprType));
 			case KNullLiteral:
 				throw new InternalError('Uncoerced null literal typed as $exprType at ${body.files[body.exprSpanFileAt(id)].path}:${body.exprSpanStartAt(id)}');
 			case KVoidLiteral: builder.constVoid();
 			case KUnreachable:
-				var placeholder = gen.unreachableValue(gen.lowerType(exprType), builder);
+				var placeholder = IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 				builder.markUnreachable();
 				placeholder;
 			case KNoReturn:
@@ -2634,7 +2675,7 @@ class IrBodyLowering {
 					default:
 						builder.markUnreachable();
 						builder.select(builder.createBlock());
-						gen.unreachableValue(gen.lowerType(exprType), builder);
+						IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 				}
 			case KClassRef: builder.typeDescriptor(body.strings[a0]);
 			case KStaticField:
@@ -2666,7 +2707,8 @@ class IrBodyLowering {
 				if (body.exprKindAt(innerId) == KNullLiteral)
 					builder.constNull(Dyn);
 				else
-					gen.boxTyped(body.types[body.exprTypeAt(innerId)], lowerExpr(gen, body, innerId, builder,
+					IrTypeLowering.boxTyped(gen, body.types[body.exprTypeAt(innerId)],
+						lowerExpr(gen, body, innerId, builder,
 						localTypes), builder, localTypes);
 			// The helpers are named by the enum, which `IrEnumDynamicDispatch` reads back from the name and makes them for.
 			case KEnumDynamicBox:
@@ -2775,7 +2817,7 @@ class IrBodyLowering {
 					case TFloat: builder.mul(typed, builder.constFloat(-1.0));
 					case TNativeScalar("f32"): builder.mul(typed, builder.constFloat(-1.0, F32));
 					case TNativeScalar("i8" | "u8" | "i16" | "u16"):
-						gen.wrapNarrow(builder.sub(builder.constInt(0), typed), innerType, builder);
+						IrTypeLowering.wrapNarrow(gen, builder.sub(builder.constInt(0), typed), innerType, builder);
 					default: throw new InternalError('Cannot lower numeric negation for $innerType');
 				}
 			case KLess:
@@ -2821,8 +2863,10 @@ class IrBodyLowering {
 					builder.call("__string_equal", [left, right], Bool);
 				} else {
 					var aIsNull = isNullExpr(body, a), bIsNull = isNullExpr(body, b);
-					var nullableField = ((aIsNull && body.exprKindAt(b) == KField && gen.isNullableValueType(bType))
-						|| (bIsNull && body.exprKindAt(a) == KField && gen.isNullableValueType(aType)))
+					var nullableField = ((aIsNull && body.exprKindAt(b) == KField
+						&& IrValueAndArrayLowering.isNullableValueType(gen, bType))
+						|| (bIsNull && body.exprKindAt(a) == KField
+						&& IrValueAndArrayLowering.isNullableValueType(gen, aType)))
 						? nullableFieldComparedWithNullInBody(gen, body, a, b) : null;
 					if (nullableField != null) {
 						var place = optionalFieldPlaceInBody(gen, body, nullableField.owner), present:IrValue;
@@ -2844,7 +2888,7 @@ class IrBodyLowering {
 						var right = lowerExpr(gen, body, b, builder, localTypes);
 						if (builder.isTerminated())
 							return right;
-						gen.lowerNullableScalarEquality(left, right, builder, localTypes);
+						IrValueAndArrayLowering.lowerNullableScalarEquality(gen, left, right, builder, localTypes);
 					} else if ((aIsNull && isNullableEnumExpr(gen, body, b))
 						|| (bIsNull && isNullableEnumExpr(gen, body, a))) {
 						// A test for null, which reads no case: the other operand may be typed non-null by what was last
@@ -2860,7 +2904,7 @@ class IrBodyLowering {
 						var right = lowerExpr(gen, body, b, builder, localTypes);
 						if (builder.isTerminated())
 							return right;
-						gen.lowerNullableEnumEqualityFlags(isNullableEnumExpr(gen, body, a),
+						IrValueAndArrayLowering.lowerNullableEnumEqualityFlags(gen, isNullableEnumExpr(gen, body, a),
 							isNullableEnumExpr(gen, body, b), left, right, builder, localTypes);
 					} else {
 						var left = lowerExpr(gen, body, a, builder, localTypes);
@@ -2869,12 +2913,13 @@ class IrBodyLowering {
 						var right = lowerExpr(gen, body, b, builder, localTypes);
 						if (builder.isTerminated())
 							return right;
-						var isEnum = gen.isDirectEnumType(aType) && !aIsNull && !bIsNull;
+						var isEnum = IrSwitchLowering.isDirectEnumType(gen, aType) && !aIsNull && !bIsNull;
 						if (isEnum) {
 							left = builder.enumIndex(left);
 							right = builder.enumIndex(right);
 						}
-						if (!aIsNull && !bIsNull && gen.isIdentityReference(aType) && gen.isIdentityReference(bType))
+						if (!aIsNull && !bIsNull && IrTypeLowering.isIdentityReference(gen, aType)
+							&& IrTypeLowering.isIdentityReference(gen, bType))
 							builder.callSymbol(IrReferenceIdentity.symbol(), [left, right], Bool);
 						else if (aIsNull || bIsNull)
 							builder.equal(left, right);
@@ -2967,8 +3012,10 @@ class IrBodyLowering {
 						var v1 = lowerExpr(gen, body, rightId, builder, localTypes);
 						if (builder.isTerminated())
 							return v1;
-						handledCall = IrTypeTools.isDynamic(v0.type) ? gen.lowerDynamicChangeEquality(v0, v1, builder,
-							localTypes) : builder.equal(gen.observableFieldChanged(body.types[body.exprTypeAt(leftId)],
+						handledCall = IrTypeTools.isDynamic(v0.type)
+							? IrValueAndArrayLowering.lowerDynamicChangeEquality(gen, v0, v1, builder,
+							localTypes) : builder.equal(IrValueAndArrayLowering.observableFieldChanged(gen,
+							body.types[body.exprTypeAt(leftId)],
 							v0, v1, builder, localTypes), builder.constBool(false));
 					} else if (name == "$optional-cell-local" && argsCount == 1) {
 						var markerId:TypedExprId = body.poolAt(argsStart);
@@ -2985,10 +3032,10 @@ class IrBodyLowering {
 						handledCall = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), capName,
 							gen.lowerType(exprType));
 					} else if ((name == "$rawptr.load.flat" || name == "$rawptr.ref.flat") && argsCount == 1) {
-						var flatName = gen.flatValueObjectName(exprType);
+						var flatName = IrValueAndArrayLowering.flatValueObjectName(gen, exprType);
 						if (flatName == null)
 							throw new InternalError('RawPtr flat load lost its concrete value record type: $exprType');
-						handledCall = gen.lowerFlatValueLoad(flatName,
+						handledCall = IrValueAndArrayLowering.lowerFlatValueLoad(gen, flatName,
 							lowerExpr(gen, body, body.poolAt(argsStart), builder, localTypes), builder, []);
 					} else if (name == "$rawptr.store" && argsCount == 3) {
 						var ptrId:TypedExprId = body.poolAt(argsStart),
@@ -3008,7 +3055,7 @@ class IrBodyLowering {
 						var ptrId:TypedExprId = body.poolAt(argsStart),
 							valId:TypedExprId = body.poolAt(argsStart + 1);
 						var valType = body.types[body.exprTypeAt(valId)];
-						var flatName = gen.flatValueObjectName(valType);
+						var flatName = IrValueAndArrayLowering.flatValueObjectName(gen, valType);
 						if (flatName == null)
 							throw new InternalError('RawPtr flat store lost its concrete value record type: $valType');
 						var v0 = lowerExpr(gen, body, ptrId, builder, localTypes);
@@ -3017,7 +3064,7 @@ class IrBodyLowering {
 						var v1 = lowerExpr(gen, body, valId, builder, localTypes);
 						if (builder.isTerminated())
 							return v1;
-						gen.lowerFlatValueStore(flatName, v0, v1, builder, []);
+						IrValueAndArrayLowering.lowerFlatValueStore(gen, flatName, v0, v1, builder, []);
 						handledCall = builder.constVoid();
 					} else if (name == "$rawptr.frameBytes" && argsCount == 1) {
 						handledCall = builder.call(compiler.ir.passes.IrTargetLowering.FRAME_BYTES,
@@ -3029,7 +3076,8 @@ class IrBodyLowering {
 						var v1 = lowerExpr(gen, body, body.poolAt(argsStart + 1), builder, localTypes);
 						if (builder.isTerminated())
 							return v1;
-						handledCall = gen.lowerFloatMapKeyEquality(v0, v1, builder, localTypes);
+						handledCall = IrValueAndArrayLowering.lowerFloatMapKeyEquality(gen, v0, v1, builder,
+							localTypes);
 					}
 				} else if (firstChar == "_".code) {
 					if (name == "__iterator_new" && argsCount == 1) {
@@ -3050,7 +3098,8 @@ class IrBodyLowering {
 								? builder.iteratorHasNext(value) : builder.iteratorNext(value, nextType);
 						else
 							handledCall = nextType == null ? builder.less(builder.constInt(0), builder.arraySize(value))
-								: gen.elementGet(builder, value, builder.constInt(0), nextType, exprType);
+								: IrValueAndArrayLowering.elementGet(gen, builder, value, builder.constInt(0), nextType,
+								exprType);
 					} else if (name == "__std_string" && argsCount == 1) {
 						// A target with natives that print an Int or a Float without boxing it calls them (`IrTargetLowering`).
 						handledCall = builder.call(name,
@@ -3063,15 +3112,16 @@ class IrBodyLowering {
 						var v1 = lowerExpr(gen, body, body.poolAt(argsStart + 1), builder, localTypes);
 						if (builder.isTerminated())
 							return v1;
-						var element = gen.arrayElementType(v0);
+						var element = IrValueAndArrayLowering.arrayElementType(gen, v0);
 						if (element == null)
 							throw new InternalError("An array slot clear lost its array operand");
 						// A value object has no default to store: the element is made empty, by its array's storage
 						// (`IrValueArrayElementRewrite`).
-						if (gen.arrayValueElement(element))
+						if (IrValueAndArrayLowering.arrayValueElement(gen, element))
 							builder.call(IrValueArrayElementRewrite.CLEAR_SLOT, [v0, v1], Void);
 						else
-							gen.elementSet(builder, v0, v1, IrInstructions.zero(builder, element));
+							IrValueAndArrayLowering.elementSet(gen, builder, v0, v1,
+								IrInstructions.zero(builder, element));
 						handledCall = builder.constVoid();
 					} else if (name == "__reference_equal" && argsCount == 2) {
 						handledCall = builder.callSymbol(IrReferenceIdentity.symbol(),
@@ -3101,7 +3151,7 @@ class IrBodyLowering {
 					if (specPlace != null) {
 						var owner = prepareBodyOptionalFieldPlace(gen, body, specPlace, builder, localTypes),
 							arguments = lowerOperands(gen, body, argsStart + 1, argsCount - 1, builder, localTypes),
-							declaring = gen.optionalFieldOwner(owner.type, specPlace.field),
+							declaring = IrValueAndArrayLowering.optionalFieldOwner(gen, owner.type, specPlace.field),
 							receiver = builder.load(owner.local, owner.type);
 						if (!gen.sameIrType(owner.type, Obj(SymbolTable.intern(declaring))))
 							receiver = builder.upcast(receiver, Obj(SymbolTable.intern(declaring)));
@@ -3109,7 +3159,7 @@ class IrBodyLowering {
 							withReceiver(receiver, arguments), gen.lowerType(exprType));
 					} else {
 						var directBase = argsCount > 0 && isCurrentObjectInBody(body, body.poolAt(argsStart))
-							&& gen.directBaseMethod(name, localTypes);
+							&& IrTypeLowering.directBaseMethod(gen, name, localTypes);
 						builder.call(name, lowerOperands(gen, body, argsStart, argsCount, builder, localTypes,
 							directBase), gen.lowerType(exprType));
 					}
@@ -3146,21 +3196,24 @@ class IrBodyLowering {
 					recVal;
 				else switch recType {
 					case TArray(element) if ((operation == "value_index_of" || operation == "index_of")
-						&& gen.usesArraySearchEquality(element)):
-						gen.lowerValueArrayIndexOf(builder, localTypes, element, lowered);
-					case TArray(element) if (operation == "remove" && gen.usesArraySearchEquality(element)):
-						gen.lowerValueArrayRemove(builder, localTypes, element, lowered);
+						&& IrValueAndArrayLowering.usesArraySearchEquality(gen, element)):
+						IrValueAndArrayLowering.lowerValueArrayIndexOf(gen, builder, localTypes, element, lowered);
+					case TArray(element) if (operation == "remove"
+						&& IrValueAndArrayLowering.usesArraySearchEquality(gen, element)):
+						IrValueAndArrayLowering.lowerValueArrayRemove(gen, builder, localTypes, element, lowered);
 					case TArray(element):
-						gen.lowerArrayNativeCall(builder, element, operation, lowered, gen.lowerType(exprType));
+						IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, element, operation, lowered,
+							gen.lowerType(exprType));
 					case TMap(key, value) if (operation == "set"):
-						gen.lowerMapSet(builder, lowered[0], lowered[1], lowered[2], key, value);
+						IrMapLowering.lowerMapSet(gen, builder, lowered[0], lowered[1], lowered[2], key, value);
 					case TMap(key, value) if (operation == "keys"):
-						gen.lowerMapKeys(builder, localTypes, lowered[0], key, value);
+						IrMapLowering.lowerMapKeys(gen, builder, localTypes, lowered[0], key, value);
 					case TMap(key, value):
 						var arguments = lowered.slice(1);
 						if ((operation == "exists" || operation == "remove") && arguments.length > 0)
-							arguments[0] = gen.lowerMapKey(builder, arguments[0], key);
-						gen.lowerSpecializedMapCall(builder, lowered[0], operation, arguments, key, value,
+							arguments[0] = IrMapLowering.lowerMapKey(gen, builder, arguments[0], key);
+						IrMapLowering.lowerSpecializedMapCall(gen, builder, lowered[0], operation, arguments, key,
+							value,
 							gen.lowerType(exprType));
 					default: throw new InternalError("Collection operation requires an Array or Map receiver");
 				}
@@ -3187,7 +3240,7 @@ class IrBodyLowering {
 				builder.select(afterBlock);
 				builder.load(conditionalLocal, resultType);
 			case KBlockExpression:
-				var placeholder = gen.unreachableValue(gen.lowerType(exprType), builder);
+				var placeholder = IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 				lowerStmts(gen, body, body.exprArg0At(id), body.exprArg1At(id), builder, localTypes,
 					body.exprSpanEndAt(id));
 				if (builder.isTerminated()) placeholder;
@@ -3199,7 +3252,7 @@ class IrBodyLowering {
 				else
 					builder.throwValue(thrown);
 				builder.select(builder.createBlock());
-				gen.unreachableValue(gen.lowerType(exprType), builder);
+				IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 			case KCast | KAbiCast:
 				var valId:TypedExprId = a0;
 				var valType = body.types[body.exprTypeAt(valId)];
@@ -3213,7 +3266,7 @@ class IrBodyLowering {
 					}
 				}
 				if (emptyRoElement != null)
-					gen.lowerEmptyReadOnlyArray(builder, emptyRoElement);
+					IrValueAndArrayLowering.lowerEmptyReadOnlyArray(gen, builder, emptyRoElement);
 				else
 					lowerCastValue(gen, body, id, valId, valType, exprType, exprKind == KCast, builder, localTypes);
 			case KSwitchExpression:
@@ -3292,7 +3345,8 @@ class IrBodyLowering {
 						builder.call(StdlibNames.DYNAMIC_OBJECT_INITIALIZE, [
 							builder.load(objectLocal, objectType),
 							builder.constString(fName),
-							gen.boxTyped(body.types[body.exprTypeAt(fValId)], fieldValue, builder, localTypes)
+							IrTypeLowering.boxTyped(gen, body.types[body.exprTypeAt(fValId)], fieldValue, builder,
+								localTypes)
 						], Void);
 					}
 					builder.toDyn(builder.load(objectLocal, objectType));
@@ -3328,10 +3382,11 @@ class IrBodyLowering {
 				};
 				var vStart = body.exprArg0At(id), vCount = body.exprArg1At(id);
 				if (vCount == 0)
-					gen.lowerArrayAllocation(builder, element, builder.constInt(0));
+					IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, element, builder.constInt(0));
 				else {
 					var arrayType:IrType = Array(gen.lowerArrayElement(element)),
-						array = gen.lowerArrayAllocation(builder, element, builder.constInt(vCount)),
+						array = IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, element,
+							builder.constInt(vCount)),
 						arrayLocal = builder.internalLocal('array-literal');
 					localTypes.set(arrayLocal, arrayType);
 					builder.store(arrayLocal, array);
@@ -3346,7 +3401,8 @@ class IrBodyLowering {
 				var types = switch exprType {
 					case TMap(key, value): {key: key, value: value};
 					default: throw new InternalError("Map literal requires a map type");
-				}, resultType = gen.lowerType(exprType), map = gen.lowerMapAllocation(builder, types.key, types.value),
+				}, resultType = gen.lowerType(exprType),
+					map = IrMapLowering.lowerMapAllocation(gen, builder, types.key, types.value),
 					mapLocal = builder.internalLocal('map-literal');
 				localTypes.set(mapLocal, resultType);
 				builder.store(mapLocal, map);
@@ -3360,22 +3416,24 @@ class IrBodyLowering {
 					var vVal = lowerExpr(gen, body, body.poolAt(eStart + i * 2 + 1), builder, localTypes);
 					if (builder.isTerminated())
 						break;
-					gen.lowerMapSet(builder, builder.load(mapLocal, resultType), kVal, vVal, types.key,
+					IrMapLowering.lowerMapSet(gen, builder, builder.load(mapLocal, resultType), kVal, vVal, types.key,
 						types.value);
 				}
 				builder.load(mapLocal, resultType);
 			case KNewArray:
-				gen.lowerArrayAllocation(builder, body.types[body.exprArg0At(id)],
+				IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, body.types[body.exprArg0At(id)],
 					lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes));
 			case KNewMap:
-				gen.lowerMapAllocation(builder, body.types[body.exprArg0At(id)], body.types[body.exprArg1At(id)]);
+				IrMapLowering.lowerMapAllocation(gen, builder, body.types[body.exprArg0At(id)],
+					body.types[body.exprArg1At(id)]);
 			case KField:
 				var objId:TypedExprId = a0;
 				var name = body.strings[a1];
 				var objType = body.types[body.exprTypeAt(objId)];
 				var observableBit = gen.observableFieldBit(objType, name);
 				if (observableBit != null)
-					gen.lowerObservableFieldReadValue(lowerOwnerReceiver(gen, body, objId, builder, localTypes),
+					IrValueAndArrayLowering.lowerObservableFieldReadValue(gen,
+						lowerOwnerReceiver(gen, body, objId, builder, localTypes),
 						objType, name,
 						observableBit, gen.lowerType(exprType), builder, localTypes);
 				else {
@@ -3397,7 +3455,7 @@ class IrBodyLowering {
 				if (place != null) {
 					var owner = prepareBodyOptionalFieldPlace(gen, body, place, builder, localTypes),
 						arguments = lowerOperands(gen, body, argsStart, argsCount, builder, localTypes),
-						declaring = gen.optionalFieldOwner(owner.type, place.field),
+						declaring = IrValueAndArrayLowering.optionalFieldOwner(gen, owner.type, place.field),
 						receiver = builder.load(owner.local, owner.type);
 					if (!gen.sameIrType(owner.type, Obj(SymbolTable.intern(declaring))))
 						receiver = builder.upcast(receiver, Obj(SymbolTable.intern(declaring)));
@@ -3417,7 +3475,8 @@ class IrBodyLowering {
 						receiverLocal = new TypedLocal('$'
 							+ 'array-method-place-receiver:${gen.scratch.arrayValuePlaceSerial - 1}');
 					var previous = builder.beginGenerated(IrGenerator.ArrayValuePlaceReason);
-					var root = gen.elementGet(builder, arrVal, idxVal, rootType, rootCompilerType);
+					var root = IrValueAndArrayLowering.elementGet(gen, builder, arrVal, idxVal, rootType,
+						rootCompilerType);
 					builder.restoreSource(previous);
 					localTypes.set(rootLocal, rootType);
 					builder.store(rootLocal, root);
@@ -3451,7 +3510,8 @@ class IrBodyLowering {
 							case TInstance(NominalKind.Class, _, _):
 							default:
 								argIrTypes = [for (argument in callArgs) argument.type];
-								typedInterface = gen.typedInterfaceForCall(objType, method, retIr, argIrTypes);
+								typedInterface = IrTypeLowering.typedInterfaceForCall(gen, objType, method, retIr,
+									argIrTypes);
 						}
 						if (typedInterface == null || argIrTypes == null)
 							builder.methodCall(receiver, method, callArgs, retIr,
@@ -3481,21 +3541,22 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, a1, builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.elementGet(builder, v0, v1, gen.lowerType(exprType), exprType);
+				IrValueAndArrayLowering.elementGet(gen, builder, v0, v1, gen.lowerType(exprType), exprType);
 			case KPostfixLocal:
 				var local = body.locals[body.exprArg0At(id)], delta = body.exprArg1At(id);
 				if (!gen.scratch.cells.exists(local)) {
 					var type = gen.lowerType(exprType),
 						oldValue = builder.load(local, type),
-						one = gen.incrementOne(exprType, builder);
-					builder.store(local, gen.stepped(exprType, oldValue, one, delta, builder));
+						one = IrTypeLowering.incrementOne(exprType, builder);
+					builder.store(local, IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 					oldValue;
 				} else {
 					var cell = builder.load(gen.scratch.cellLocal(local),
 						Obj(SymbolTable.intern(gen.scratch.cells.get(local) ?? ""))),
 						oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
-						one = gen.incrementOne(exprType, builder);
-					builder.fieldSet(cell, "value", gen.stepped(exprType, oldValue, one, delta, builder));
+						one = IrTypeLowering.incrementOne(exprType, builder);
+					builder.fieldSet(cell, "value",
+						IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 					oldValue;
 				}
 			case KPostfixCaptured:
@@ -3504,15 +3565,15 @@ class IrBodyLowering {
 				var cell = builder.fieldGet(builder.load(TypedLocal.RECEIVER, owner), name,
 					Obj(SymbolTable.intern(gen.captureCell(name)))),
 					oldValue = builder.fieldGet(cell, "value", gen.lowerType(exprType)),
-					one = gen.incrementOne(exprType, builder);
-				builder.fieldSet(cell, "value", gen.stepped(exprType, oldValue, one, delta, builder));
+					one = IrTypeLowering.incrementOne(exprType, builder);
+				builder.fieldSet(cell, "value", IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 				oldValue;
 			case KPostfixStaticField:
 				var key = body.strings[body.exprArg0At(id)] + "." + body.strings[body.exprArg1At(id)];
 				var delta = body.exprAuxAt(id);
 				var oldValue = builder.globalGet(key, gen.lowerType(exprType)),
-					one = gen.incrementOne(exprType, builder);
-				builder.globalSet(key, gen.stepped(exprType, oldValue, one, delta, builder));
+					one = IrTypeLowering.incrementOne(exprType, builder);
+				builder.globalSet(key, IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 				oldValue;
 			case KPostfixIndex:
 				var v0 = lowerExpr(gen, body, body.exprArg0At(id), builder, localTypes);
@@ -3521,9 +3582,11 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				var oldValue = gen.elementGet(builder, v0, v1, gen.lowerType(exprType), exprType),
-					one = gen.incrementOne(exprType, builder);
-				gen.elementSet(builder, v0, v1, gen.stepped(exprType, oldValue, one, body.exprAuxAt(id), builder));
+				var oldValue = IrValueAndArrayLowering.elementGet(gen, builder, v0, v1, gen.lowerType(exprType),
+					exprType),
+					one = IrTypeLowering.incrementOne(exprType, builder);
+				IrValueAndArrayLowering.elementSet(gen, builder, v0, v1,
+					IrTypeLowering.stepped(gen, exprType, oldValue, one, body.exprAuxAt(id), builder));
 				oldValue;
 			case KMapGet:
 				var mapId:TypedExprId = body.exprArg0At(id);
@@ -3537,7 +3600,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.lowerMapGet(builder, v0, v1, mapType.key, mapType.value, exprType);
+				IrMapLowering.lowerMapGet(gen, builder, v0, v1, mapType.key, mapType.value, exprType);
 			case KArrayLength:
 				builder.arraySize(lowerExpr(gen, body, a0, builder, localTypes));
 			case KStringLength:
@@ -3594,7 +3657,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.lowerArrayNativeCall(builder, element, "push", [v0, v1], I32);
+				IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, element, "push", [v0, v1], I32);
 			case KArrayUnshift:
 				var arrId:TypedExprId = body.exprArg0At(id);
 				var element = switch body.types[body.exprTypeAt(arrId)] {
@@ -3607,7 +3670,7 @@ class IrBodyLowering {
 				var v1 = lowerExpr(gen, body, body.exprArg1At(id), builder, localTypes);
 				if (builder.isTerminated())
 					return v1;
-				gen.lowerArrayNativeCall(builder, element, "unshift", [v0, v1], I32);
+				IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, element, "unshift", [v0, v1], I32);
 			case KArrayPop:
 				var arrId:TypedExprId = body.exprArg0At(id);
 				var element = switch body.types[body.exprTypeAt(arrId)] {
@@ -3616,7 +3679,7 @@ class IrBodyLowering {
 				};
 				var resultType = gen.lowerType(element),
 					loweredArray = lowerExpr(gen, body, arrId, builder, localTypes);
-				gen.lowerArrayNativeCall(builder, element, "pop", [loweredArray], resultType);
+				IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, element, "pop", [loweredArray], resultType);
 			case KRuntimeDataAddress:
 				var raw:Array<Int> = [];
 				for (i in 0...a1)
@@ -3636,12 +3699,13 @@ class IrBodyLowering {
 				var typedDispatch:Null<String> = null;
 				switch closureType {
 					case Function(arguments, result):
-						var interfaceName = gen.typedInterfaceForCall(objType, member, result, arguments);
+						var interfaceName = IrTypeLowering.typedInterfaceForCall(gen, objType, member, result,
+							arguments);
 						if (interfaceName != null)
 							typedDispatch = IrTypedDispatch.callName(interfaceName, member, arguments, result);
 					default:
 				}
-				var target = typedDispatch != null ? typedDispatch : gen.dispatchesVirtually(objType)
+				var target = typedDispatch != null ? typedDispatch : IrTypeLowering.dispatchesVirtually(gen, objType)
 					? IrMethodReferences.name(owner,
 					dynCode == 2 ? IrMethodReferences.dynamicSlot(member) : member,
 					compiler.semantic.SemanticSignature.type(objType),
@@ -3659,7 +3723,7 @@ class IrBodyLowering {
 					builder.jump(loop.continueBlock);
 				}
 				builder.select(builder.createBlock());
-				gen.unreachableValue(gen.lowerType(exprType), builder);
+				IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 			case KContinueExpression:
 				var loops = gen.loopContexts;
 				if (loops.length == 0)
@@ -3669,7 +3733,7 @@ class IrBodyLowering {
 				if (!builder.isTerminated())
 					builder.jump(loop.continueBlock);
 				builder.select(builder.createBlock());
-				gen.unreachableValue(gen.lowerType(exprType), builder);
+				IrTypeLowering.unreachableValue(gen.lowerType(exprType), builder);
 			case KTuple:
 				var span = body.decodeExprSpan(id);
 				throw new InternalError('A tuple is only a switch subject, at ${span.file.path}:${span.start}');
@@ -3704,7 +3768,8 @@ class IrBodyLowering {
 				builder.store(lengthLocal, builder.load(differenceLocal, I32));
 				builder.jump(allocateBlock);
 				builder.select(allocateBlock);
-				builder.store(resultLocal, gen.lowerArrayAllocation(builder, TInt, builder.load(lengthLocal, I32)));
+				builder.store(resultLocal,
+					IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, TInt, builder.load(lengthLocal, I32)));
 				builder.store(indexLocal, builder.constInt(0));
 				var conditionBlock = builder.createOpenBlock(),
 					bodyBlock = builder.createBlock(),
@@ -3736,7 +3801,8 @@ class IrBodyLowering {
 				var cmpVal = lowerExpr(gen, body, cmpId, builder, localTypes);
 				if (builder.isTerminated())
 					return cmpVal;
-				gen.lowerArraySortValues(element, gen.lowerType(body.types[body.exprTypeAt(cmpId)]),
+				IrValueAndArrayLowering.lowerArraySortValues(gen, element,
+					gen.lowerType(body.types[body.exprTypeAt(cmpId)]),
 					body.exprSpanStartAt(id), arrVal, cmpVal, builder, localTypes);
 			default:
 				throw new InternalError('Unhandled TypedExprKind in IrBodyLowering');
@@ -3752,17 +3818,19 @@ class IrBodyLowering {
 					case TNullable(element): element;
 					default: valType;
 				}, targetType))
-					return gen.wrapNarrow(lowerCastValue(gen, body, id, valId, valType, TInt, true, builder,
+					return IrTypeLowering.wrapNarrow(gen,
+					lowerCastValue(gen, body, id, valId, valType, TInt, true, builder,
 					localTypes),
 					targetType, builder);
 			if ((switch targetType {
-				case TNativeScalar(name): gen.cLongBits(name) == 32;
+				case TNativeScalar(name): IrTypeLowering.cLongBits(gen, name) == 32;
 				default: false;
 			}) && !TypeRelations.equals(valType, targetType))
-				return gen.wrapNarrow(lowerCastValue(gen, body, id, valId, valType, TInt64, true, builder, localTypes),
+				return IrTypeLowering.wrapNarrow(gen,
+				lowerCastValue(gen, body, id, valId, valType, TInt64, true, builder, localTypes),
 				targetType, builder);
 			if ((switch targetType {
-				case TNullable(TNativeScalar(name)): gen.cLongBits(name) == 32;
+				case TNullable(TNativeScalar(name)): IrTypeLowering.cLongBits(gen, name) == 32;
 				default: false;
 			}) && !valType.match(TNullable(_))) {
 				var element = switch targetType {
@@ -3774,8 +3842,9 @@ class IrBodyLowering {
 					gen.lowerType(targetType));
 			}
 			var target = gen.lowerType(targetType);
-			if (target.match(Dyn) && gen.boxesByWidth(valType))
-				return gen.boxTyped(valType, lowerExpr(gen, body, valId, builder, localTypes), builder, localTypes);
+			if (target.match(Dyn) && IrTypeLowering.boxesByWidth(gen, valType))
+				return IrTypeLowering.boxTyped(gen, valType, lowerExpr(gen, body, valId, builder, localTypes), builder,
+					localTypes);
 		}
 		var source = lowerExpr(gen, body, valId, builder, localTypes);
 		return lowerCastFromSource(gen, body, id, source, valType, targetType, false, builder, localTypes);
@@ -3791,16 +3860,18 @@ class IrBodyLowering {
 					case TNullable(element): element;
 					default: valType;
 				}, targetType))
-					return gen.wrapNarrow(lowerCastFromSource(gen, body, id, source, valType, TInt, false, builder,
+					return IrTypeLowering.wrapNarrow(gen,
+					lowerCastFromSource(gen, body, id, source, valType, TInt, false, builder,
 					localTypes), targetType, builder);
 			if ((switch targetType {
-				case TNativeScalar(name): gen.cLongBits(name) == 32;
+				case TNativeScalar(name): IrTypeLowering.cLongBits(gen, name) == 32;
 				default: false;
 			}) && !TypeRelations.equals(valType, targetType))
-				return gen.wrapNarrow(lowerCastFromSource(gen, body, id, source, valType, TInt64, false, builder,
+				return IrTypeLowering.wrapNarrow(gen,
+				lowerCastFromSource(gen, body, id, source, valType, TInt64, false, builder,
 				localTypes), targetType, builder);
 			if ((switch targetType {
-				case TNullable(TNativeScalar(name)): gen.cLongBits(name) == 32;
+				case TNullable(TNativeScalar(name)): IrTypeLowering.cLongBits(gen, name) == 32;
 				default: false;
 			}) && !valType.match(TNullable(_))) {
 				var element = switch targetType {
@@ -3810,12 +3881,12 @@ class IrBodyLowering {
 				return gen.abiBoundaryCast(builder,
 					lowerCastFromSource(gen, body, id, source, valType, element, true, builder, localTypes), target);
 			}
-			if (target.match(Dyn) && gen.boxesByWidth(valType))
-				return gen.boxTyped(valType, source, builder, localTypes);
+			if (target.match(Dyn) && IrTypeLowering.boxesByWidth(gen, valType))
+				return IrTypeLowering.boxTyped(gen, valType, source, builder, localTypes);
 		}
 		var unwrapValue = switch valType {
 			case TNullable(element):
-				var name = gen.valueRepresentationName(element);
+				var name = IrValueAndArrayLowering.valueRepresentationName(gen, element);
 				name != null && gen.sameIrType(target, Obj(SymbolTable.intern(name)));
 			default: false;
 		};
@@ -3848,7 +3919,7 @@ class IrBodyLowering {
 			return builder.toDyn(source, target);
 		if (source.type.match(Dyn | SharedRef)) {
 			var casted = provenReference(gen, target) && provenBoundary(body, id) ? builder.provenCast(source, target)
-				: gen.checkedCast(builder, source, target);
+				: IrTypeLowering.checkedCast(builder, source, target);
 			if (needsNonNullCheck)
 				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
 			return casted;
@@ -3859,8 +3930,8 @@ class IrBodyLowering {
 				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [upcasted], Void);
 			return upcasted;
 		}
-		if (gen.referenceCastType(source.type) && gen.referenceCastType(target)) {
-			var casted = gen.checkedCast(builder, builder.toDyn(source), target);
+		if (IrTypeLowering.referenceCastType(source.type) && IrTypeLowering.referenceCastType(target)) {
+			var casted = IrTypeLowering.checkedCast(builder, builder.toDyn(source), target);
 			if (needsNonNullCheck)
 				builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [casted], Void);
 			return casted;
@@ -3869,7 +3940,7 @@ class IrBodyLowering {
 			return builder.int64ToInt(source);
 		if (source.type.match(I32) && target.match(I64)) {
 			var extended = builder.intToInt64(source);
-			return gen.isUnsigned32(valType) ? builder.bitAnd(extended,
+			return IrTypeLowering.isUnsigned32(valType) ? builder.bitAnd(extended,
 				builder.unsignedShiftRight(builder.constInt(-1, I64), builder.constInt(32))) : extended;
 		}
 		if (source.type.match(F64) && target.match(I32))
@@ -3877,9 +3948,9 @@ class IrBodyLowering {
 		if (source.type.match(F32) && target.match(I32))
 			return builder.floatToInt(builder.floatToFloat(source, F64));
 		if (source.type.match(I32) && target.match(F64))
-			return gen.isUnsigned32(valType) ? builder.unsignedToFloat(source) : builder.intToFloat(source);
+			return IrTypeLowering.isUnsigned32(valType) ? builder.unsignedToFloat(source) : builder.intToFloat(source);
 		if (source.type.match(I32) && target.match(F32))
-			return builder.floatToFloat(gen.isUnsigned32(valType) ? builder.unsignedToFloat(source)
+			return builder.floatToFloat(IrTypeLowering.isUnsigned32(valType) ? builder.unsignedToFloat(source)
 				: builder.intToFloat(source), F32);
 		if (source.type.match(I64) && (target.match(F64) || target.match(F32))) {
 			var wide = TypeRelations.isUnsignedInteger(valType) ? builder.unsignedToFloat(source)
@@ -3905,8 +3976,8 @@ class IrBodyLowering {
 				type = gen.lowerType(exprType),
 				oldValue = receiver.type.match(Dyn) ? builder.call(gen.erasedOwnerOperation(objType, "get", name),
 					[receiver], type) : builder.fieldGet(receiver, name, type),
-				one = gen.incrementOne(exprType, builder),
-				after = gen.stepped(exprType, oldValue, one, delta, builder);
+				one = IrTypeLowering.incrementOne(exprType, builder),
+				after = IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder);
 			if (receiver.type.match(Dyn))
 				builder.call(gen.erasedOwnerOperation(objType, "set", name), [receiver, after], Void);
 			else
@@ -3915,10 +3986,13 @@ class IrBodyLowering {
 		}
 		if (observableBit != null) {
 			var receiver = lowerOwnerReceiver(gen, body, objId, builder, localTypes),
-				before = gen.observableOwnerGet(builder, receiver, objType, name, gen.lowerType(exprType)),
-				one = gen.incrementOne(exprType, builder),
-				after = gen.stepped(exprType, before, one, delta, builder);
-			return gen.lowerObservableFieldWrite(receiver, objType, name, observableBit, exprType, before, after,
+				before = IrValueAndArrayLowering.observableOwnerGet(gen, builder, receiver,
+					IrValueAndArrayLowering.erasedObservableOwner(gen, receiver, objType), name,
+					gen.lowerType(exprType)),
+				one = IrTypeLowering.incrementOne(exprType, builder),
+				after = IrTypeLowering.stepped(gen, exprType, before, one, delta, builder);
+			return IrValueAndArrayLowering.lowerObservableFieldWrite(gen, receiver, objType, name, observableBit,
+				exprType, before, after,
 				builder,
 				localTypes);
 		}
@@ -3926,31 +4000,33 @@ class IrBodyLowering {
 			var owner = prepareBodyOptionalFieldPlace(gen, body, optionalPlace, builder, localTypes),
 				field = IrOptionalFieldPlaces.value(optionalPlace.field, optionalPlace.path.concat([name])),
 				oldValue = builder.fieldGet(builder.load(owner.local, owner.type), field, gen.lowerType(exprType)),
-				one = gen.incrementOne(exprType, builder);
+				one = IrTypeLowering.incrementOne(exprType, builder);
 			builder.fieldSet(builder.load(owner.local, owner.type), field,
-				gen.stepped(exprType, oldValue, one, delta, builder));
+				IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 			return oldValue;
 		}
 		if (projection != null) {
-			var field = gen.flatFieldAtPath(projection.recordName, projection.path.concat([name])),
+			var field = IrValueAndArrayLowering.flatFieldAtPath(gen, projection.recordName,
+				projection.path.concat([name])),
 				layout = field.field.nativeLayout;
 			if (layout == null || layout.inlineRecord
 				|| (layout.size != 1 && layout.size != 2 && layout.size != 4 && layout.size != 8))
 				throw new InternalError('Unsupported Flat increment field "${projection.recordName}.${name}"');
 			var pointer = lowerExpr(gen, body, projection.pointer, builder, localTypes),
-				address = gen.flatFieldPointer(pointer, field.offset, builder),
+				address = IrValueAndArrayLowering.flatFieldPointer(gen, pointer, field.offset, builder),
 				oldValue = builder.memoryLoad(address, IrTypeTools.valueType(field.field.type), layout.size,
 					layout.signed),
-				one = gen.incrementOne(exprType, builder);
-			builder.memoryStore(address, gen.stepped(exprType, oldValue, one, delta, builder), layout.size);
+				one = IrTypeLowering.incrementOne(exprType, builder);
+			builder.memoryStore(address, IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder),
+				layout.size);
 			return oldValue;
 		}
 		var receiver = (arrayPlace != null && simpleBodyArrayValuePath(gen, arrayPlace))
 			? lowerArrayValueReceiverInBody(gen, body, objId, arrayPlace, builder, localTypes)
 			: lowerExpr(gen, body, objId, builder, localTypes),
 			oldValue = builder.fieldGet(receiver, name, gen.lowerType(exprType)),
-			one = gen.incrementOne(exprType, builder);
-		builder.fieldSet(receiver, name, gen.stepped(exprType, oldValue, one, delta, builder));
+			one = IrTypeLowering.incrementOne(exprType, builder);
+		builder.fieldSet(receiver, name, IrTypeLowering.stepped(gen, exprType, oldValue, one, delta, builder));
 		return oldValue;
 	}
 
@@ -3985,9 +4061,13 @@ class IrBodyLowering {
 		builder.branch(builder.less(builder.load(indexLocal, I32),
 			builder.arraySize(builder.load(sourceLocal, sourceType))), bodyBlock, afterBlock);
 		builder.select(bodyBlock);
-		var element = gen.elementGet(builder, builder.load(sourceLocal, sourceType), builder.load(indexLocal, I32),
+		var element = IrValueAndArrayLowering.elementGet(gen, builder, builder.load(sourceLocal, sourceType),
+			builder.load(indexLocal, I32),
 			gen.lowerType(resultElement), resultElement);
-		gen.lowerArrayNativeCall(builder, resultElement, "push", [builder.load(resultLocal, resultType), element], I32);
+		IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, resultElement, "push", [
+			builder.load(resultLocal, resultType),
+			element
+		], I32);
 		builder.store(indexLocal, builder.add(builder.load(indexLocal, I32), builder.constInt(1)));
 		builder.jump(conditionBlock);
 		builder.select(afterBlock);
@@ -4036,7 +4116,7 @@ class IrBodyLowering {
 			default:
 		}
 		var isWalk = walkKey != null;
-		var walkNames = gen.mapWalkNames(builder),
+		var walkNames = IrMapLowering.mapWalkNames(gen, builder),
 			itemLocal = keyLocal ?? builder.internalLocal('comprehension-item');
 		var inputLocal = builder.internalLocal('comprehension-input'),
 			resultLocal = targetResultLocal ?? builder.internalLocal('comprehension-result'),
@@ -4081,7 +4161,8 @@ class IrBodyLowering {
 			builder.jump(lengthKnown);
 			builder.select(lengthKnown);
 		} else if (walkKey != null && walkVal != null) {
-			gen.startMapWalkValue(walkKey, walkVal, mapIrType, lowerExpr(gen, body, iterableId, builder, localTypes),
+			IrMapLowering.startMapWalkValue(gen, walkKey, walkVal, mapIrType,
+				lowerExpr(gen, body, iterableId, builder, localTypes),
 				walkNames, builder, localTypes);
 		} else {
 			builder.store(inputLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
@@ -4098,7 +4179,7 @@ class IrBodyLowering {
 				if (isRange)
 					builder.load(rangeLengthLocal, I32);
 				else if (walkKey != null && walkVal != null)
-					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
+					IrMapLowering.lowerMapWalkCallByTypes(gen, builder, walkKey, walkVal, "size",
 						[builder.load(walkNames.map, mapIrType)], I32);
 				else {
 					inputLengthLocal = builder.internalLocal('comprehension-input-length');
@@ -4108,7 +4189,8 @@ class IrBodyLowering {
 				}
 			} else
 				builder.constInt(0);
-			builder.store(resultLocal, gen.lowerArrayAllocation(builder, resultElement, capacity));
+			builder.store(resultLocal,
+				IrValueAndArrayLowering.lowerArrayAllocation(gen, builder, resultElement, capacity));
 		}
 		builder.store(indexLocal, builder.constInt(0));
 		var conditionBlock = builder.createOpenBlock(),
@@ -4122,7 +4204,8 @@ class IrBodyLowering {
 		if (isRange)
 			builder.branch(builder.less(index, builder.load(rangeLengthLocal, I32)), bodyBlock, afterBlock);
 		else if (walkKey != null && walkVal != null)
-			gen.stepMapWalkByTypes(walkKey, walkVal, mapIrType, walkNames, bodyBlock, afterBlock, builder);
+			IrMapLowering.stepMapWalkByTypes(gen, walkKey, walkVal, mapIrType, walkNames, bodyBlock, afterBlock,
+				builder);
 		else if (iterator)
 			builder.branch(builder.iteratorHasNext(builder.load(inputLocal, inputType)), bodyBlock, afterBlock);
 		else if (inputLengthLocal != null)
@@ -4134,12 +4217,14 @@ class IrBodyLowering {
 		if (isRange)
 			builder.store(itemLocal, builder.add(builder.load(rangeStartLocal, I32), builder.load(indexLocal, I32)));
 		else if (walkKey != null && walkVal != null)
-			gen.bindMapWalkEntryByTypes(walkKey, walkVal, mapIrType, walkNames, keyLocal, valueLocal, builder,
+			IrMapLowering.bindMapWalkEntryByTypes(gen, walkKey, walkVal, mapIrType, walkNames, keyLocal, valueLocal,
+				builder,
 				localTypes);
 		else if (iterator)
 			builder.store(itemLocal, builder.iteratorNext(builder.load(inputLocal, inputType), gen.lowerType(keyType)));
 		else
-			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
+			builder.store(itemLocal,
+				IrValueAndArrayLowering.elementGet(gen, builder, builder.load(inputLocal, inputType),
 				builder.load(indexLocal, I32), gen.lowerType(keyType), keyType));
 		if (loop != null)
 			gen.loopContexts.push(loop);
@@ -4153,7 +4238,7 @@ class IrBodyLowering {
 					true);
 			} else {
 				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
-				gen.lowerArrayNativeCall(builder, resultElement, "push",
+				IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, resultElement, "push",
 					[builder.load(resultLocal, resultType), loweredValue], I32);
 			}
 		} else {
@@ -4169,7 +4254,7 @@ class IrBodyLowering {
 					localTypes);
 			else {
 				var loweredValue = lowerExpr(gen, body, valId, builder, localTypes);
-				gen.lowerArrayNativeCall(builder, resultElement, "push",
+				IrValueAndArrayLowering.lowerArrayNativeCall(gen, builder, resultElement, "push",
 					[builder.load(resultLocal, resultType), loweredValue], I32);
 			}
 			builder.jump(nextBlock);
@@ -4216,7 +4301,7 @@ class IrBodyLowering {
 			default:
 		}
 		var isWalk = walkKey != null;
-		var walkNames = gen.mapWalkNames(builder),
+		var walkNames = IrMapLowering.mapWalkNames(gen, builder),
 			itemLocal = keyLocal ?? builder.internalLocal('map-comprehension-item');
 		var inputLocal = builder.internalLocal('map-comprehension-input'),
 			resultLocal = builder.internalLocal('map-comprehension-result'),
@@ -4247,11 +4332,12 @@ class IrBodyLowering {
 		if (!isWalk)
 			localTypes.set(itemLocal, gen.lowerType(itemType));
 		if (walkKey != null && walkVal != null)
-			gen.startMapWalkValue(walkKey, walkVal, mapIrType, lowerExpr(gen, body, iterableId, builder, localTypes),
+			IrMapLowering.startMapWalkValue(gen, walkKey, walkVal, mapIrType,
+				lowerExpr(gen, body, iterableId, builder, localTypes),
 				walkNames, builder, localTypes);
 		else
 			builder.store(inputLocal, lowerExpr(gen, body, iterableId, builder, localTypes));
-		var map = gen.lowerMapAllocation(builder, resultKey, resultVal);
+		var map = IrMapLowering.lowerMapAllocation(gen, builder, resultKey, resultVal);
 		builder.store(resultLocal, map);
 		// Only a range or a map walk gives distinct inputs. Preserve the original key and take every entry.
 		var jumps = containsLoopJumpInBody(body, keyExprId) || containsLoopJumpInBody(body, valExprId)
@@ -4260,7 +4346,7 @@ class IrBodyLowering {
 			&& body.locals[body.exprArg0At(keyExprId)] == keyLocal) {
 			if (walkKey != null && walkVal != null)
 				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
-					gen.lowerMapWalkCallByTypes(builder, walkKey, walkVal, "size",
+					IrMapLowering.lowerMapWalkCallByTypes(gen, builder, walkKey, walkVal, "size",
 					[builder.load(walkNames.map, mapIrType)], I32));
 			else if (body.exprKindAt(iterableId) == KRange)
 				IrMapLowering.reserve(gen, builder, map, resultKey, resultVal,
@@ -4275,7 +4361,8 @@ class IrBodyLowering {
 		builder.jump(conditionBlock);
 		builder.select(conditionBlock);
 		if (walkKey != null && walkVal != null)
-			gen.stepMapWalkByTypes(walkKey, walkVal, mapIrType, walkNames, bodyBlock, afterBlock, builder);
+			IrMapLowering.stepMapWalkByTypes(gen, walkKey, walkVal, mapIrType, walkNames, bodyBlock, afterBlock,
+				builder);
 		else if (iterator)
 			builder.branch(builder.iteratorHasNext(builder.load(inputLocal, inputType)), bodyBlock, afterBlock);
 		else
@@ -4283,13 +4370,15 @@ class IrBodyLowering {
 				builder.arraySize(builder.load(inputLocal, inputType))), bodyBlock, afterBlock);
 		builder.select(bodyBlock);
 		if (walkKey != null && walkVal != null)
-			gen.bindMapWalkEntryByTypes(walkKey, walkVal, mapIrType, walkNames, keyLocal, valueLocal, builder,
+			IrMapLowering.bindMapWalkEntryByTypes(gen, walkKey, walkVal, mapIrType, walkNames, keyLocal, valueLocal,
+				builder,
 				localTypes);
 		else if (iterator)
 			builder.store(itemLocal,
 				builder.iteratorNext(builder.load(inputLocal, inputType), gen.lowerType(itemType)));
 		else
-			builder.store(itemLocal, gen.elementGet(builder, builder.load(inputLocal, inputType),
+			builder.store(itemLocal,
+				IrValueAndArrayLowering.elementGet(gen, builder, builder.load(inputLocal, inputType),
 				builder.load(indexLocal, I32), gen.lowerType(itemType), itemType));
 		if (loop != null)
 			gen.loopContexts.push(loop);
@@ -4298,7 +4387,8 @@ class IrBodyLowering {
 			if (!builder.isTerminated()) {
 				var vVal = lowerExpr(gen, body, valExprId, builder, localTypes);
 				if (!builder.isTerminated())
-					gen.lowerMapSet(builder, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
+					IrMapLowering.lowerMapSet(gen, builder, builder.load(resultLocal, resultType), kVal, vVal,
+						resultKey,
 						resultVal);
 			}
 		} else {
@@ -4313,7 +4403,8 @@ class IrBodyLowering {
 			if (!builder.isTerminated()) {
 				var vVal = lowerExpr(gen, body, valExprId, builder, localTypes);
 				if (!builder.isTerminated())
-					gen.lowerMapSet(builder, builder.load(resultLocal, resultType), kVal, vVal, resultKey,
+					IrMapLowering.lowerMapSet(gen, builder, builder.load(resultLocal, resultType), kVal, vVal,
+						resultKey,
 						resultVal);
 			}
 			builder.jump(nextBlock);

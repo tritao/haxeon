@@ -96,7 +96,8 @@ class IrSwitchLowering {
 							expected
 						], Bool);
 					else if (IrValueAndArrayLowering.isNullableScalar(elementValue.type))
-						gen.lowerNullableScalarEquality(elementValue, expected, builder, localTypes);
+						IrValueAndArrayLowering.lowerNullableScalarEquality(gen, elementValue, expected, builder,
+							localTypes);
 					else builder.equal(elementValue, expected);
 					builder.branch(matches, successBlock, nextBlock);
 				}
@@ -192,7 +193,7 @@ class IrSwitchLowering {
 					builder.equal(builder.enumIndex(field), builder.enumIndex(expected));
 				else if (!IrBodyLowering.isNullExpr(body, patternValue)
 					&& IrValueAndArrayLowering.isNullableScalar(field.type))
-					gen.lowerNullableScalarEquality(field, expected, builder, localTypes);
+					IrValueAndArrayLowering.lowerNullableScalarEquality(gen, field, expected, builder, localTypes);
 				else
 					builder.equal(field, expected);
 			}
@@ -340,4 +341,22 @@ class IrSwitchLowering {
 			case TAbstract(_, _, representation): isDirectEnumType(gen, representation);
 			default: false;
 		};
+}
+
+/** A switch on an enum or dense `Int` as a jump table (`IrBodyLowering.bodySwitchTablePlan`). Arms are by index; -1 is none (the default). */
+typedef SwitchTablePlan = {
+	/** Per arm, the arm to run when its argument patterns or guard fail. */
+	final fallbacks:Array<Int>;
+
+	/** Per constructor index, the first arm naming it. */
+	final entries:Array<Int>;
+
+	/** The arm a null subject goes to: the first `case null`, else the catch-all. */
+	final nullArm:Int;
+
+	final catchAll:Int;
+	final nullable:Bool;
+
+	/** Null for a switch on an enum's constructor index; for an `Int` switch, the smallest case, which is entry 0. */
+	final offset:Null<Int>;
 }
