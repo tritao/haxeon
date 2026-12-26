@@ -5,6 +5,7 @@ import compiler.Compiler.CompileResult;
 import compiler.core.Source.SourceSpan;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.analysis.IrReachability;
+import compiler.modules.ModuleReachability;
 import compiler.semantic.ModuleCanonicalizer;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.TypeStatics;
@@ -19,7 +20,6 @@ import compiler.types.Type.CompilerType;
 import compiler.types.Type.NominalKind;
 import compiler.types.TypedAst.FunctionOriginKind;
 import compiler.types.TypedAst.ParameterOperation;
-import compiler.types.TypedAst.TypedClass;
 import compiler.types.TypedAst.TypedFunction;
 import compiler.types.TypedAst.TypedProgram;
 import compiler.types.TypedBody;
@@ -100,7 +100,7 @@ class UnreachableFunctions {
 			return {unreached: [], reached: []};
 		var extra = collectRoots(compiler, analysis.moduleNames, libraryModules);
 		var entryPoint:Null<String> = null;
-		if (entryModule != null && entryModule != compiler.modules.ModuleReachability.NO_ENTRY)
+		if (entryModule != null && entryModule != ModuleReachability.NO_ENTRY)
 			entryPoint = compiler.state.executableEntryPoint(entryModule);
 		var walk = new TypedReachability(compiler, typed, analysis.checkedBodies, extra, entryPoint, exported,
 			libraryModules);
