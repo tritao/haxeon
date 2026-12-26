@@ -9,7 +9,9 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   `escaping-metadata`, `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`,
   `redundant-boolean`).
 - **`correctness`**: compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
-  `integer-text`, `missing-import`, `shadowed-local`).
+  `integer-text`, `missing-import`, `shadowed-local`). `unreachable` is library-aware: executable packages root from
+  `entry`, while library packages (no `entry`) root from every `public` API declaration so dead `private`/`internal`
+  helpers are caught without flagging public library APIs.
 - **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
   `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, `catch-exception`, `catch-string`,
   `unwrap-in-try`, `silent-catch`, `catch-cleanup-defer`, `no-unsafe-cast`, `no-dynamic`, `no-untyped`,

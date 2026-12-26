@@ -291,27 +291,35 @@ program does not type, and has no `--fix`. Haxeon's own sources keep to the
 subset: the compiler and its tools throw `CompileError` for a located compile
 error and `compiler.core.InternalError` for any other failure.
 
-The opt-in rule `unreachable` names each function of the files given that its
-program never runs: no call, closure, dispatch to a class the program constructs,
-or reflection by name reaches it from the entry, a `@:keep` or `@:expose`
-function, or one the live host calls (`start`, `tick`, `liveRebuild`, ...):
+The rule `unreachable` names each function of the files given that its program
+never runs: no call, closure, dispatch to a class the program constructs, or
+reflection by name reaches it from the project's roots — in an executable
+project (`entry` set), its entry point(s), live host hooks (`start`, `tick`,
+`liveRebuild`, ...), `@:keep`, `@:expose`, `@:native`, `@:test`, and `__init__`;
+in a library project (no `entry`), every `public` API declaration (public module
+functions, public classes/structs/abstracts/enums and their public methods,
+constructors, property accessors, operators/conversions, static initializers,
+and public interface contracts) in addition to those metadata roots:
 
 ```bash
 haxeon lint --only unreachable src
+haxeon lint --only unreachable --workspace demo.workspace.toml
 ```
 
 ```text
 src/Tools.hx:14: function app.Tools.unused is never run from the entry (Main)
+lib/src/Helper.hx:9: function mylib.Helper.deadPrivate is never run from any public API
 ```
 
-It compiles the program of each project that holds one of the files, from every
-entry it has, without inlining; a function is named only when every one of those
-programs leaves it out, so an app's code that its tests project runs is not named.
-A generic function counts as run when one of its specializations is, and a method
-when an override of it is. A project without an entry is not judged: a library's
-functions are its API. Interface and enum methods and extern functions are not
-named. It exits with 1 when it names a function or a program does not compile,
-and has no `--fix`.
+In a workspace or multi-project build, library packages are judged against their
+own `public` API roots rather than downstream executable entries, so unused
+`public` library methods are never flagged while genuinely dead `private` and
+`internal` helpers in libraries and dead code in executables are still caught. A
+function is named only when no analyzed project reaches it, so code run by a
+tests project is not named. A generic function counts as run when one of its
+specializations is, and a method when an override of it is. Interface and enum
+methods and extern/native functions are not named. It exits with 1 when it names
+a function or a program does not type, and has no `--fix`.
 
 `haxeon lint --workspace FILE` lints a whole workspace in one pass: every `.hx` file below the workspace file's directory, each
 with the rules of its nearest `haxeon.toml`, which include those of the workspace's `[defaults.lint]`. Imports resolve as if every

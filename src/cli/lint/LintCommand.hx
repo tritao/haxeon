@@ -99,7 +99,7 @@ class LintCommand {
 
 	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
 
-	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES;
+	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES.concat(["unreachable"]);
 
 	/** Typed rules in check order (report mode). */
 	static final TYPED_RULES_ORDER = [

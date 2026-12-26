@@ -88,8 +88,11 @@ typedef TypedLintReport = {
  *   (`AnalysisResult.unclosedDisposables`).
  * - `mutex-defer-release`: each zero-argument `<receiver>.acquire()` call on a `std.thread.Mutex` instance receiver with
  *   no matching `<receiver>.release()` call in the same function or lambda body (`AnalysisResult.mutexDeferReleases`).
- * - `unreachable`: each function of the project that its program never runs from its entry (`UnreachableFunctions`). It compiles
- *   the program, so it needs the project's entry; it reports in the files named.
+ * - `unreachable`: each function of a project that its program never runs (`UnreachableFunctions`). In an executable
+ *   project (`entry` set), reachability starts from the entry point(s), live host hooks, `@:keep`/`@:expose`/`@:native`/
+ *   `@:test`, and `__init__`. In a library project (no `entry`), every `public` declaration of the library is treated as a
+ *   reachability root while unused `private`/`internal` helpers are reported. Dependency library modules are never flagged as
+ *   unreachable merely because a downstream executable does not call them.
  * - `missing-import`: each name that does not resolve and that an import would bring in, with the imports that would (a type
  *   declared beside its module's own type, named from another module). With `--fix` a name that one import brings in gets it, in
  *   order among the file's imports, and the files are typed again until no import is added: an analysis stops at the first errors
@@ -256,8 +259,8 @@ class TypedLint {
 	 */
 	public static function findWorkspace(rule:String, workspaceFile:String, filterPaths:Array<String>, base:String,
 			stdlib:String = "stdlib", ?policyFile:String, shareTyping = true):TypedLintReport {
-		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0)
-			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.join(", ")})');
+		if (CompilerServerProtocol.LINT_RULES.indexOf(rule) < 0 && rule != "unreachable")
+			throw new InternalError('Rule "$rule" does not support --workspace (supported: ${CompilerServerProtocol.LINT_RULES.concat(["unreachable"]).join(", ")})');
 		var lint = new TypedLint(rule, stdlib);
 		lint.workspaceDirect = true;
 		var workspace = WorkspaceManifest.load(workspaceFile),
@@ -283,7 +286,42 @@ class TypedLint {
 			sources:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>
 		}> = [];
 		var ownerByFile:Map<String, {index:Int, isEntry:Bool, isRoot:Bool, depCount:Int, pkg:ResolvedPackage}> = [];
+		var projectEntries:Array<{name:String, manifestPath:String}> = [];
+		var seenManifests:Map<String, Bool> = [];
 		for (member in workspace.projects) {
+			var norm = Path.normalize(FileSystem.exists(member.manifestPath)
+				? FileSystem.fullPath(member.manifestPath) : member.manifestPath);
+			if (!seenManifests.exists(norm)) {
+				seenManifests.set(norm, true);
+				projectEntries.push({name: member.name, manifestPath: member.manifestPath});
+			}
+		}
+		// For `unreachable`, also include local workspace `[dependencies]` manifests so library and application packages
+		// listed only in `[dependencies]` (not `[[projects]]`) own and judge their own root sources directly.
+		if (rule == "unreachable") {
+			var depEntries:Array<{name:String, manifestPath:String}> = [];
+			for (depName => source in workspace.dependencies) {
+				var dir:Null<String> = switch source {
+					case Path(path) | Workspace(path): path;
+					default: null;
+				};
+				if (dir == null)
+					continue;
+				var resolvedDir = Path.isAbsolute(dir) ? dir : Path.join([workspace.root, dir]);
+				var manifest = Path.join([resolvedDir, "haxeon.toml"]);
+				if (!FileSystem.exists(manifest))
+					continue;
+				var norm = Path.normalize(FileSystem.fullPath(manifest));
+				if (seenManifests.exists(norm) || workspaceFiles.excludes(norm))
+					continue;
+				seenManifests.set(norm, true);
+				depEntries.push({name: depName, manifestPath: norm});
+			}
+			depEntries.sort((left, right) -> Reflect.compare(left.name, right.name));
+			for (dep in depEntries)
+				projectEntries.push(dep);
+		}
+		for (member in projectEntries) {
 			var project = ProjectDiscovery.resolve(member.manifestPath, null, false, null, false),
 				target = Target.parse(project.manifest.target),
 				layout = new TargetLayout(new BuildEnvironment(project.root, project.buildDirectory,
@@ -338,6 +376,8 @@ class TypedLint {
 			allLintedPaths.push(abs);
 		}
 		allLintedPaths.sort(Reflect.compare);
+		if (rule == "unreachable")
+			return findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib);
 		function prepare(memberIndex:Int):LintMember {
 			var entry = members[memberIndex], project = entry.project, owned = ownedByMember[memberIndex];
 			return new LintMember(entry.name, project, entry.layout, inputs -> [for (item in owned) {
@@ -771,10 +811,162 @@ class TypedLint {
 	}
 
 	/**
-	 * The `unreachable` rule over `paths`: every project that compiles one of them is compiled from each of its entries, whole (no
-	 * inlining, nothing dropped), and a function of theirs is reported when every compile that includes its module never runs it
-	 * (`UnreachableFunctions`). A file in two projects (an app's sources that its tests project compiles too) is judged by both.
-	 * A project without an entry judges nothing: a library's functions are its API.
+	 * Runs library-aware `unreachable` analysis across the resolved workspace members owning `allLintedPaths`.
+	 * Library members (no `entry`) analyze all of their own root-package sources with their `public` APIs as roots;
+	 * executable members (`entry` set) analyze from their entry point and judge only their own package's modules while
+	 * recording everything they reach so cross-package `@:allow` / `friends` callers are respected.
+	 */
+	static function findWorkspaceUnreachable(lint:TypedLint, members:Array<{
+		name:String,
+		project:ResolvedProject,
+		target:Target,
+		layout:TargetLayout,
+		sources:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>
+	}>, ownedByMember:Array<Array<{
+		path:String,
+		pkg:ResolvedPackage,
+		isRoot:Bool
+	}>>, allLintedPaths:Array<String>,
+			workspaceFiles:WorkspaceFiles, stdlib:String):TypedLintReport {
+		var failed = false,
+			globalReached:Map<String, Bool> = [],
+			candidates:Map<String, {
+				fn:compiler.service.UnreachableFunctions.UnreachableFunction,
+				isLibrary:Bool,
+				entries:Array<String>
+			}> = [];
+		for (memberIndex in 0...members.length) {
+			var owned = ownedByMember[memberIndex];
+			if (owned.length == 0)
+				continue;
+			var entry = members[memberIndex],
+				project = entry.project,
+				entryModule = project.manifest.entry;
+			// Collect all non-excluded sources of this member's own root package so intra-library callers outside
+			// `filterPaths` (or excluded only by `excludeFilesByRule`) are still analyzed.
+			var memberFiles:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}> = [],
+				fileSeen:Map<String, Bool> = [];
+			function addMemberFile(path:String, pkg:ResolvedPackage, isRoot:Bool):Void {
+				if (!fileSeen.exists(path)) {
+					fileSeen.set(path, true);
+					memberFiles.push({path: path, pkg: pkg, isRoot: isRoot});
+				}
+			}
+			for (src in project.rootPackage.sources) {
+				if (!StringTools.endsWith(src, ".hx"))
+					continue;
+				var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
+				if (workspaceFiles.excludes(abs))
+					continue;
+				addMemberFile(abs, project.rootPackage, true);
+			}
+			for (item in owned)
+				addMemberFile(item.path, item.pkg, item.isRoot);
+			memberFiles.sort((left, right) -> Reflect.compare(left.path, right.path));
+			if (memberFiles.length == 0)
+				continue;
+			var member = new LintMember(entry.name, project, entry.layout, inputs -> [for (item in memberFiles) {
+				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
+					project.manifest.entry);
+				{
+					path: item.path, relPath: info.relPath, source: info.source, module: info.module,
+					dependency: !item.isRoot
+				};
+			}]);
+			var compiler = member.compiler(stdlib);
+			try {
+				if (entryModule == null) {
+					var libModules:Array<String> = [], modSeen:Map<String, Bool> = [];
+					for (src in member.sources)
+						if (!src.dependency && !modSeen.exists(src.module)) {
+							modSeen.set(src.module, true);
+							libModules.push(src.module);
+						}
+					if (libModules.length == 0)
+						libModules = member.modules.copy();
+					if (libModules.length > 0) {
+						var libModuleMap:Map<String, Bool> = [for (name in libModules) name => true];
+						var analysis = compiler.analyze(compiler.modules.ModuleReachability.NO_ENTRY, null, {
+							requireEntry: false,
+							roots: libModules,
+							repairsSyntax: true,
+							indexSemantics: false,
+							readsBodies: true
+						});
+						var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, libModules,
+							libModuleMap);
+						for (name in found.reached.keys())
+							globalReached.set(name, true);
+						for (unreachedFunction in found.unreached)
+							if (!candidates.exists(unreachedFunction.name))
+								candidates.set(unreachedFunction.name, {
+									fn: unreachedFunction,
+									isLibrary: true,
+									entries: []
+								});
+					}
+				} else {
+					var exported = [for (point in LiveEntryPoints.ALL) entryModule + "." + point];
+					compiler.setExportedFunctions(exported);
+					var analysis = compiler.analyze(entryModule, null, {
+						requireEntry: true,
+						repairsSyntax: true,
+						indexSemantics: false,
+						readsBodies: true
+					});
+					var ownInGraph:Array<String> = [];
+					for (name in analysis.moduleNames) {
+						var state = compiler.modules.get(name);
+						if (state != null && !state.packageCode && !state.source.isStandardLibrarySource)
+							ownInGraph.push(name);
+					}
+					var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, ownInGraph, null,
+						entryModule, exported);
+					for (name in found.reached.keys())
+						globalReached.set(name, true);
+					for (unreachedFunction in found.unreached) {
+						var existing = candidates.get(unreachedFunction.name);
+						if (existing == null)
+							candidates.set(unreachedFunction.name, {
+								fn: unreachedFunction,
+								isLibrary: false,
+								entries: [entryModule]
+							});
+						else if (!existing.isLibrary && existing.entries.indexOf(entryModule) < 0)
+							existing.entries.push(entryModule);
+					}
+				}
+			} catch (error:CompileError) {
+				lint.reportErrors(error);
+				failed = true;
+			}
+			compiler.retireSources();
+			compiler.close();
+		}
+		lint.collect([
+			for (name => candidate in candidates)
+				if (!globalReached.exists(name))
+				{
+					span: candidate.fn.span,
+					message: candidate.isLibrary
+						? 'function $name is never run from any public API'
+						: 'function $name is never run from ${describeEntries(candidate.entries)}'
+				}
+		]);
+		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
+		return {lines: lint.lines(files), failed: failed, cleared: []};
+	}
+
+	static function describeEntries(entries:Array<String>):String
+		return entries.length == 1 ? 'the entry (${entries[0]})' : 'any entry (${entries.join(", ")})';
+
+	/**
+	 * The `unreachable` rule over `paths`:
+	 * - Executable projects (`entries.length > 0`) are analyzed from each entry (plus live host entry points) and judge
+	 *   only their own modules (not dependency libraries), while recording all functions they reach.
+	 * - Library projects (`entries.length == 0`) are analyzed over all of their own modules with every `public` API
+	 *   declaration treated as a reachability root, catching unused `private`/`internal` helpers cleanly.
+	 * A function is reported only when no analyzed project reaches it.
 	 */
 	function findUnreachable(paths:Array<String>):Bool {
 		var configurations:Array<HaxeProjectConfiguration> = [], ids:Map<String, Bool> = [], failed = false;
@@ -787,50 +979,104 @@ class TypedLint {
 					configurations.push(configuration);
 				}
 		}
-		// Per function: how many compiles included its module, and how many of those never ran it.
-		var compiled:Array<Map<String, Bool>> = [],
-			unreached:Map<String, Int> = [],
-			functions:Map<String, compiler.service.UnreachableFunctions.UnreachableFunction> = [],
-			entries:Array<String> = [];
+		var globalReached:Map<String, Bool> = [],
+			candidates:Map<String, {
+				fn:compiler.service.UnreachableFunctions.UnreachableFunction,
+				isLibrary:Bool,
+				entries:Array<String>
+			}> = [];
 		for (configuration in configurations) {
-			if (configuration.entries.length == 0) {
-				Sys.stderr()
-					.writeString('haxeon lint: ${configuration.file}: no entry point, so nothing is unreachable from it\n');
-				continue;
-			}
 			service().configure(configuration.id, configuration.scopeId, configuration.defines.copy(),
 				configuration.ffi,
-				configuration.ffiIdentity, configuration.nullSafety.copy(), null, null, null,
-				configuration.escapingClosures.copy(), null, null, configuration.compatHaxe);
-			var options = service().compiler.options;
-			service().compiler.options = options.withInlining(false);
+				configuration.ffiIdentity, configuration.nullSafety.copy(), configuration.sourcePackages.copy(),
+				configuration.documentedPackage, null,
+				configuration.escapingClosures.copy(), configuration.classPaths.copy(), null,
+				configuration.compatHaxe);
+			var compiler = service().compiler;
 			try {
-				for (entry in configuration.entries) {
-					entries.push(entry);
-					// The live host calls these by name; a live build exports them, so they are roots here too.
-					service().compiler.setExportedFunctions([for (point in LiveEntryPoints.ALL) entry + "." + point]);
-					var result = service().compile(entry);
-					compiled.push([for (name in result.moduleNames) name => true]);
-					var found = compiler.service.UnreachableFunctions.find(service().compiler, result,
-						result.moduleNames);
-					for (unreachedFunction in found) {
-						functions.set(unreachedFunction.name, unreachedFunction);
-						unreached.set(unreachedFunction.name, (unreached.get(unreachedFunction.name) ?? 0) + 1);
+				if (configuration.entries.length == 0) {
+					var ownModules:Array<String> = [];
+					for (name => state in compiler.modules) {
+						if (state.source.isStandardLibrarySource)
+							continue;
+						var disk = workspace.diskPath(state.source.path);
+						if (configuration.ownsDirectly(disk))
+							ownModules.push(name);
+					}
+					ownModules.sort(Reflect.compare);
+					if (ownModules.length == 0)
+						continue;
+					var libModuleMap:Map<String, Bool> = [for (name in ownModules) name => true];
+					var analysis = compiler.analyze(compiler.modules.ModuleReachability.NO_ENTRY, null, {
+						requireEntry: false,
+						roots: ownModules,
+						repairsSyntax: true,
+						indexSemantics: false,
+						readsBodies: true
+					});
+					var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, ownModules,
+						libModuleMap);
+					for (name in found.reached.keys())
+						globalReached.set(name, true);
+					for (unreachedFunction in found.unreached)
+						if (!candidates.exists(unreachedFunction.name))
+							candidates.set(unreachedFunction.name, {
+								fn: unreachedFunction,
+								isLibrary: true,
+								entries: []
+							});
+				} else {
+					for (entry in configuration.entries) {
+						// The live host calls these by name; a live build exports them, so they are roots here too.
+						var exported = [for (point in LiveEntryPoints.ALL) entry + "." + point];
+						compiler.setExportedFunctions(exported);
+						var analysis = compiler.analyze(entry, null, {
+							requireEntry: true,
+							repairsSyntax: true,
+							indexSemantics: false,
+							readsBodies: true
+						});
+						var ownInGraph:Array<String> = [];
+						for (name in analysis.moduleNames) {
+							var state = compiler.modules.get(name);
+							if (state == null || state.source.isStandardLibrarySource)
+								continue;
+							var disk = workspace.diskPath(state.source.path);
+							if (configuration.ownsDirectly(disk))
+								ownInGraph.push(name);
+						}
+						var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, ownInGraph,
+							null, entry, exported);
+						for (name in found.reached.keys())
+							globalReached.set(name, true);
+						for (unreachedFunction in found.unreached) {
+							var existing = candidates.get(unreachedFunction.name);
+							if (existing == null)
+								candidates.set(unreachedFunction.name, {
+									fn: unreachedFunction,
+									isLibrary: false,
+									entries: [entry]
+								});
+							else if (!existing.isLibrary && existing.entries.indexOf(entry) < 0)
+								existing.entries.push(entry);
+						}
 					}
 				}
 			} catch (error:CompileError) {
 				reportErrors(error);
 				failed = true;
 			}
-			service().compiler.options = options;
-			service().compiler.setExportedFunctions([]);
+			compiler.setExportedFunctions([]);
 		}
-		var described = entries.length == 1 ? 'the entry (${entries[0]})' : 'any entry (${entries.join(", ")})';
 		collect([
-			for (name => unreachedFunction in functions)
-				if (unreached.get(name)
-				== [for (modules in compiled) if (modules.exists(unreachedFunction.module)) modules].length)
-				{span: unreachedFunction.span, message: 'function $name is never run from $described'}
+			for (name => candidate in candidates)
+				if (!globalReached.exists(name))
+				{
+					span: candidate.fn.span,
+					message: candidate.isLibrary
+						? 'function $name is never run from any public API'
+						: 'function $name is never run from ${describeEntries(candidate.entries)}'
+				}
 		]);
 		return !failed;
 	}

@@ -31,6 +31,8 @@ class HaxeProjectConfiguration {
 	public final classPaths:ReadOnlyArray<String>;
 	@:allow(editor.lsp.ProjectWorkspace)
 	final classPathKeys:ReadOnlyArray<String>;
+	public final ownClassPaths:ReadOnlyArray<String>;
+	final ownClassPathKeys:ReadOnlyArray<String>;
 	public final entries:ReadOnlyArray<String>;
 	public final defines:ReadOnlyArray<String>;
 	public final libraries:ReadOnlyArray<String>;
@@ -69,7 +71,8 @@ class HaxeProjectConfiguration {
 			?ffi:compiler.ffi.FfiRegistry.FfiConfiguration, ?nullSafety:Array<compiler.NullSafetyRule>,
 			?sourcePackages:Array<compiler.SourcePackages.SourcePackage>, ?documentedPackage:String,
 			?warnings:Array<compiler.WarningRule>, ?escapingClosures:Array<String>,
-			?buildCacheDirectories:Array<String>, ?checkSession:String, compatHaxe:Bool = false) {
+			?buildCacheDirectories:Array<String>, ?checkSession:String, compatHaxe:Bool = false,
+			?ownClassPaths:Array<String>) {
 		this.checkSession = checkSession;
 		this.documentedPackage = documentedPackage;
 		this.escapingClosures = escapingClosures == null ? [] : escapingClosures.copy();
@@ -83,6 +86,8 @@ class HaxeProjectConfiguration {
 		this.file = file;
 		this.classPaths = sortedCopy(classPaths);
 		this.classPathKeys = [for (classPath in this.classPaths) Paths.key(classPath)];
+		this.ownClassPaths = ownClassPaths == null ? this.classPaths : sortedCopy(ownClassPaths);
+		this.ownClassPathKeys = [for (classPath in this.ownClassPaths) Paths.key(classPath)];
 		this.entries = sortedCopy(entries);
 		this.defines = sortedCopy(defines);
 		this.libraries = sortedCopy(libraries);
@@ -108,6 +113,15 @@ class HaxeProjectConfiguration {
 	public function owns(path:String):Bool {
 		var candidate = Paths.key(path);
 		for (root in classPathKeys)
+			if (Paths.keyContains(root, candidate))
+				return true;
+		return false;
+	}
+
+	/** Whether `path` belongs to this project's own source roots (excluding dependency packages). */
+	public function ownsDirectly(path:String):Bool {
+		var candidate = Paths.key(path);
+		for (root in ownClassPathKeys)
 			if (Paths.keyContains(root, candidate))
 				return true;
 		return false;
@@ -819,13 +833,16 @@ class ProjectWorkspace {
 		var projectQueries = Path.join([Path.directory(file), ".haxeon", "queries"]);
 		if (!Paths.equals(buildCacheDirectories[0], projectQueries))
 			buildCacheDirectories.push(projectQueries);
+		var dependencyRootKeys:Map<String, Bool> =
+			[for (root in inputs.dependencyRoots) Paths.key(local(root)) => true],
+			ownRoots = [for (root in roots) if (!dependencyRootKeys.exists(Paths.key(root))) root];
 		return new HaxeProjectConfiguration(file, roots,
 			recordGlobalState && inputs.entry != null ? [inputs.entry] : [],
 			defines, [], ffi, inputs.nullSafety, sourcePackages, documentedPackage, inputs.warnings([]),
 			inputs.escapingClosures, buildCacheDirectories,
 			recordGlobalState && (inputs.entry != null || documentedPackage != null)
 			? build.execution.CompilerClient.checkSessionPath(ProjectBuild.outputDirectory(resolved,
-			false)) : null, inputs.compatHaxe);
+			false)) : null, inputs.compatHaxe, ownRoots);
 	}
 
 	/** A class path that is its configuration's own directory is a project directory, where build and out are presumed outputs. */
