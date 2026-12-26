@@ -27,10 +27,14 @@ typedef FieldRule = {
 	final fallback:Null<Expression>;
 	/** The texts the field allows, or those of its elements, in the order an editor offers them. Null allows any. */
 	final values:Null<ReadonlyArray<String>>;
-	/** Optional inclusive minimum for numeric fields (in base units for quantities). */
+	/** Optional inclusive minimum for numeric fields (in base units for quantities unless `minUnit` is set). */
 	final min:Null<Float>;
-	/** Optional inclusive maximum for numeric fields (in base units for quantities). */
+	/** Optional inclusive maximum for numeric fields (in base units for quantities unless `maxUnit` is set). */
 	final max:Null<Float>;
+	/** Optional unit suffix for `min` on quantity fields (e.g. `"mm"`, `"m"`). */
+	final ?minUnit:Null<String>;
+	/** Optional unit suffix for `max` on quantity fields (e.g. `"mm"`, `"m"`). */
+	final ?maxUnit:Null<String>;
 	/** What the field means, for people. */
 	final description:Null<String>;
 	/** Optional numeric or physical-quantity bounds derived from `@:Range(min, max)`. */
@@ -184,46 +188,7 @@ class Schema {
 				_ = try rejectDefaults(attr.defaults);
 				final name = attr.labels[0];
 				if (fields.exists(name)) return Err(about(attr, 'Duplicate field rule $kind.$name'));
-				final type = switch attr.field("type")?.expression {
-					case Text(text): text;
-					default: return Err(about(attr, 'Missing literal type for $kind.$name', "type"));
-				}
-				if (!known(type)) return Err(about(attr, 'Unknown type $type', "type"));
-				final fallback = attr.field("default")?.expression;
-				final required = switch attr.field("required")?.expression {
-					case null: fallback == null;
-					case Boolean(flag): flag;
-					default: return Err(about(attr, "Expected literal boolean", "required"));
-				}
-				if (required
-					&& fallback != null) return Err(about(attr, 'Required field $name has a default', "default"));
-				final values = try choices(attr, '$kind.$name', type);
-				final stray = values == null || fallback == null ? null : strayLiteral(fallback, values);
-				if (values != null && stray != null)
-					return Err(about(attr, 'Default of $kind.$name: ' + unlisted(stray, values), "default"));
-				final min = try bound(attr, '$kind.$name', type, "min");
-				final max = try bound(attr, '$kind.$name', type, "max");
-				if (min != null && max != null && min > max)
-					return Err(about(attr, 'Invalid range for $kind.$name: min ($min) exceeds max ($max)', "min"));
-				final elem = elementType(type);
-				if (fallback != null && (min != null || max != null) && (elem == "Int" || elem == "Float")) {
-					final boundErr = outOfRangeDefault(fallback, min, max);
-					if (boundErr != null) return Err(about(attr, 'Default of $kind.$name: $boundErr', "default"));
-				}
-				final description = switch attr.field("description")?.expression {
-					case null: null;
-					case Text(text): text;
-					default: return Err(about(attr, 'Expected a literal description of $kind.$name', "description"));
-				}
-				fields.set(name, {
-					type: type,
-					required: required,
-					fallback: fallback,
-					values: values,
-					min: min,
-					max: max,
-					description: description
-				});
+				fields.set(name, try readFieldRule(attr, kind, name));
 			}
 			schema.rules.set(kind, {fields: fields, children: children, labels: labels});
 		}
@@ -237,6 +202,57 @@ class Schema {
 				return Err(about(attr, 'Unknown block kind $target in the type of $kind.$name', "type"));
 		}
 		return Ok(schema);
+	}
+
+	static function readFieldRule(attr:Block, kind:String, name:String):Result<FieldRule, Problem> {
+		final type = switch attr.field("type")?.expression {
+			case Text(text): text;
+			default: return Err(about(attr, 'Missing literal type for $kind.$name', "type"));
+		}
+		if (!known(type)) return Err(about(attr, 'Unknown type $type', "type"));
+		final fallback = attr.field("default")?.expression;
+		final required = switch attr.field("required")?.expression {
+			case null: fallback == null;
+			case Boolean(flag): flag;
+			default: return Err(about(attr, "Expected literal boolean", "required"));
+		}
+		if (required && fallback != null) return Err(about(attr, 'Required field $name has a default', "default"));
+		final values = try choices(attr, '$kind.$name', type);
+		final stray = values == null || fallback == null ? null : strayLiteral(fallback, values);
+		if (values != null && stray != null)
+			return Err(about(attr, 'Default of $kind.$name: ' + unlisted(stray, values), "default"));
+		final minBound = try bound(attr, '$kind.$name', type, "min");
+		final maxBound = try bound(attr, '$kind.$name', type, "max");
+		final min = minBound == null ? null : minBound.value;
+		final max = maxBound == null ? null : maxBound.value;
+		final minUnit = minBound == null ? null : minBound.unit;
+		final maxUnit = maxBound == null ? null : maxBound.unit;
+		if (min != null && max != null && minUnit == maxUnit && min > max)
+			return Err(about(attr, 'Invalid range for $kind.$name: min ($min) exceeds max ($max)', "min"));
+		final elem = elementType(type);
+		if (fallback != null && (min != null || max != null) && (elem == "Int" || elem == "Float")) {
+			final boundErr = outOfRangeDefault(fallback, min, max);
+			if (boundErr != null) return Err(about(attr, 'Default of $kind.$name: $boundErr', "default"));
+		}
+		final description = switch attr.field("description")?.expression {
+			case null: null;
+			case Text(text): text;
+			default: return Err(about(attr, 'Expected a literal description of $kind.$name', "description"));
+		}
+		final fieldRange:Null<FieldRange> = (min != null && max != null && minUnit != null && minUnit == maxUnit)
+			? {min: min, max: max, canonicalUnit: minUnit} : null;
+		return Ok({
+			type: type,
+			required: required,
+			fallback: fallback,
+			values: values,
+			min: fieldRange != null ? null : min,
+			max: fieldRange != null ? null : max,
+			minUnit: fieldRange != null ? null : minUnit,
+			maxUnit: fieldRange != null ? null : maxUnit,
+			description: description,
+			range: fieldRange
+		});
 	}
 
 	/** The `values` of a field rule. */
@@ -319,14 +335,32 @@ class Schema {
 		}
 	}
 
-	static function bound(attr:Block, name:String, type:String, key:String):Result<Null<Float>, Problem> {
+	static function literalBound(expr:Expression):Null<{value:Float, unit:Null<String>}> {
+		return switch expr {
+			case Decimal(text, suffix): switch Float.parse(text) {
+					case Ok(n) if (n.isFinite()): {value: n, unit: suffix == "" ? null : suffix};
+					default: null;
+				}
+			case Negative(Decimal(text, suffix)): switch Float.parse(text) {
+					case Ok(n) if (n.isFinite()): {value: -n, unit: suffix == "" ? null : suffix};
+					default: null;
+				}
+			default: null;
+		}
+	}
+
+	static function bound(attr:Block, name:String, type:String,
+			key:String):Result<Null<{value:Float, unit:Null<String>}>, Problem> {
 		final field = attr.field(key);
 		if (field == null) return Ok(null);
-		if (!isNumericType(elementType(type)))
+		final elem = elementType(type);
+		if (!isNumericType(elem))
 			return Err(about(attr, 'Only a numeric field can declare $key, and $name is $type', key));
-		final value = literalNumber(field.expression);
-		if (value == null) return Err(about(attr, 'Expected a literal number for $key of $name', key));
-		return Ok(value);
+		final parsed = literalBound(field.expression);
+		if (parsed == null) return Err(about(attr, 'Expected a literal number or quantity for $key of $name', key));
+		if (parsed.unit != null && !elem.startsWith("quantity:"))
+			return Err(about(attr, 'Unexpected unit "${parsed.unit}" for $key of non-quantity field $name', key));
+		return Ok(parsed);
 	}
 
 	internal static function outOfRangeDefault(expr:Expression, min:Null<Float>, max:Null<Float>):Null<String> {
@@ -585,8 +619,9 @@ class Schema {
 					if (field.required) problems.push(about(node, 'Missing $key'));
 					continue;
 				}
-				// Defaults are syntax owned by the destination contract. Resolve them in the consumer's context.
-				if (mode == Meta && node.kind == "field" && name == "default") continue;
+				// Defaults and unit-bearing bounds are syntax owned by the destination contract; resolve in the consumer's context.
+				if (mode == Meta && node.kind == "field" && (name == "default" || name == "min" || name == "max"))
+					continue;
 				final value = source.value();
 				final written = source.assignment();
 				final fault = misreference(value, doc, mode == Editor ? [] : sharing);
@@ -628,19 +663,25 @@ class Schema {
 			return 'Expected ${rule.type} for $key';
 		}
 		final range = rule.range;
+		final element = elementType(rule.type);
 		if (range != null) {
-			switch value {
-				case Number(n, _):
-					var canonical = n;
-					final unitName = range.canonicalUnit;
-					if (unitName != null) {
-						final unit = evalContext.units.get(unitName);
-						if (unit != null && unit.factor > 0.0 && unit.factor.isFinite())
-							canonical = n / unit.factor;
-					}
-					if (canonical < range.min || canonical > range.max)
-						return 'Value of $key is outside allowed range [${range.min}, ${range.max}]';
-				default:
+			final unitName = range.canonicalUnit;
+			var factor = 1.0;
+			var skipRange = false;
+			if (unitName != null) {
+				final unit = evalContext.units.get(unitName);
+				if (unit == null || !(unit.factor > 0.0) || !unit.factor.isFinite()) {
+					if (known != null) skipRange = true;
+					else return 'Unknown unit $unitName in range of $key';
+				} else {
+					if (element.startsWith("quantity:") && unit.dimension != element.substring(9))
+						return 'Unit $unitName does not match ${rule.type} in range of $key';
+					factor = unit.factor;
+				}
+			}
+			if (!skipRange) {
+				final rangeFault = outOfFieldRange(value, range.min, range.max, factor);
+				if (rangeFault != null) return 'Value of $key $rangeFault';
 			}
 		}
 		final kind = referenceKind(rule.type);
@@ -650,10 +691,51 @@ class Schema {
 		final text = values == null ? null : stray(value, values);
 		if (values != null && text != null) return 'Wrong value of $key: ' + unlisted(text, values);
 		if (range == null && (rule.min != null || rule.max != null)) {
-			final rangeFault = outOfRange(value, rule.min, rule.max);
-			if (rangeFault != null) return 'Value of $key out of range: $rangeFault';
+			final minResolved = resolveBoundLimit(rule.min, rule.minUnit, element, rule.type, key, "min", known,
+				evalContext);
+			if (minResolved.error != null) return minResolved.error;
+			final maxResolved = resolveBoundLimit(rule.max, rule.maxUnit, element, rule.type, key, "max", known,
+				evalContext);
+			if (maxResolved.error != null) return maxResolved.error;
+			if (minResolved.limit != null || maxResolved.limit != null) {
+				final rangeFault = outOfRange(value, minResolved.limit, maxResolved.limit);
+				if (rangeFault != null) return 'Value of $key out of range: $rangeFault';
+			}
 		}
 		return null;
+	}
+
+	static function outOfFieldRange(value:Value, min:Float, max:Float, factor:Float):Null<String> {
+		return switch value {
+			case Number(n, _):
+				final canonical = n / factor;
+				canonical < min || canonical > max ? 'is outside allowed range [$min, $max]' : null;
+			case List(items):
+				for (item in items) {
+					final fault = outOfFieldRange(item, min, max, factor);
+					if (fault != null) return fault;
+				}
+				null;
+			default: null;
+		}
+	}
+
+	static function resolveBoundLimit(boundVal:Null<Float>, unitName:Null<String>, element:String, fieldType:String,
+			key:String, boundKey:String, known:Null<Context>,
+			evalContext:Context):{
+				limit:Null<Float>,
+				error:Null<String>
+			} {
+		if (boundVal == null) return {limit: null, error: null};
+		if (unitName == null) return {limit: boundVal, error: null};
+		final unit = evalContext.units.get(unitName);
+		if (unit == null || !(unit.factor > 0.0) || !unit.factor.isFinite()) {
+			return known != null ? {limit: null, error: null}
+				: {limit: null, error: 'Unknown unit $unitName in $boundKey bound of $key'};
+		}
+		if (element.startsWith("quantity:") && unit.dimension != element.substring(9))
+			return {limit: null, error: 'Unit $unitName does not match $fieldType in $boundKey bound of $key'};
+		return {limit: boundVal * unit.factor, error: null};
 	}
 
 	static function measures(context:Context, dimension:String):Bool {

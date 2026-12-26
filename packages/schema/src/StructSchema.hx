@@ -71,8 +71,10 @@ class StructSchema {
 				}
 				final outMin:Null<Float> = field.min != null ? field.min : field.range?.min;
 				final outMax:Null<Float> = field.max != null ? field.max : field.range?.max;
-				if (outMin != null) out.append('      min = ${formatNumber(outMin)}\n');
-				if (outMax != null) out.append('      max = ${formatNumber(outMax)}\n');
+				final outMinUnit:Null<String> = field.minUnit != null ? field.minUnit : field.range?.canonicalUnit;
+				final outMaxUnit:Null<String> = field.maxUnit != null ? field.maxUnit : field.range?.canonicalUnit;
+				if (outMin != null) out.append('      min = ${formatBound(outMin, outMinUnit)}\n');
+				if (outMax != null) out.append('      max = ${formatBound(outMax, outMaxUnit)}\n');
 				if (field.description != null)
 					out.append('      description = ${Json.print(Text(field.description))}\n');
 				out.append('    }\n');
@@ -141,15 +143,15 @@ class StructSchema {
 			return Err('Field $qualified cannot have both @:Quantity and @:Reference');
 		final range = try rangeAnnotation(anns, qualified);
 		final explicitChoices = try choiceAnnotation(anns, qualified);
-		final doc = docAnnotation(anns) ?? jsonDescription(jsonField);
 		final defaultExprText = defaultAnnotation(anns);
 
-		// Unwrap Null<>, Array<>, and scalar abstracts (detecting H5 physical quantity types).
+		// Unwrap Null<>, Array<>, and scalar abstracts (detecting H5 physical quantity types and closed string enums).
 		var cur = field;
 		final wrappers:Array<String> = [];
 		var topNullable = false;
 		var first = true;
 		var typeQuantity:Null<TypeInfoQuantity> = null;
+		var typeEnumValues:Null<ReadonlyArray<String>> = null;
 		while (true) {
 			final t = cur.type;
 			if (t.startsWith("Null<") && t.endsWith(">")) {
@@ -166,6 +168,8 @@ class StructSchema {
 				cur = elem;
 				first = false;
 			} else if (t.startsWith("abstract:")) {
+				if (typeEnumValues == null && cur.enumValues != null && cur.enumValues.length > 0)
+					typeEnumValues = cur.enumValues;
 				if (cur.quantity != null) {
 					typeQuantity = cur.quantity;
 					break;
@@ -175,6 +179,11 @@ class StructSchema {
 				cur = rep;
 			} else break;
 		}
+
+		// Prefer explicit @:Doc, then the field's own doc comment from TypeInfo, then jsonSchema description
+		// (without inheriting std.schema.Quantity's own struct doc onto undocumented Quantity fields).
+		final doc:Null<String> = docAnnotation(anns) ?? field.doc
+			?? (isQuantityStruct(cur) ? null : jsonDescription(jsonField));
 
 		final effectiveQuantity = typeQuantity != null
 			? {dimension: typeQuantity.dimension, unit: quantity?.unit ?? typeQuantity.canonicalUnit} : quantity;
@@ -190,15 +199,19 @@ class StructSchema {
 
 		final elemType = Schema.elementType(resolvedType);
 
-		// Resolve allowed string choices: explicit @:Choice overrides inferred enum:String values.
+		// Resolve allowed string choices: explicit @:Choice overrides TypeInfo enumValues and JSON Schema enum.
 		var values:Null<ReadonlyArray<String>> = null;
 		if (explicitChoices != null) {
 			if (elemType != "String")
 				return Err('Only a String field can list its values, and $qualified is $resolvedType');
 			values = explicitChoices;
-		} else if (elemType == "String" && jsonField != null) {
-			final inferred = jsonStringEnum(jsonField);
-			if (inferred != null && inferred.length > 0) values = inferred;
+		} else if (elemType == "String") {
+			if (typeEnumValues != null && typeEnumValues.length > 0) {
+				values = typeEnumValues;
+			} else if (jsonField != null) {
+				final inferred = jsonStringEnum(jsonField);
+				if (inferred != null && inferred.length > 0) values = inferred;
+			}
 		}
 
 		// Resolve numeric bounds: explicit @:Range overrides JSON Schema minimum/maximum.
@@ -233,6 +246,10 @@ class StructSchema {
 
 		final fieldRange:Null<Schema.FieldRange> = (min != null && max != null && typeQuantity != null)
 			? {min: min, max: max, canonicalUnit: typeQuantity.canonicalUnit} : null;
+		final minUnit:Null<String> = (fieldRange == null && min != null && typeQuantity != null)
+			? typeQuantity.canonicalUnit : null;
+		final maxUnit:Null<String> = (fieldRange == null && max != null && typeQuantity != null)
+			? typeQuantity.canonicalUnit : null;
 
 		return Ok({
 			type: resolvedType,
@@ -241,6 +258,8 @@ class StructSchema {
 			values: values,
 			min: fieldRange != null ? null : min,
 			max: fieldRange != null ? null : max,
+			minUnit: minUnit,
+			maxUnit: maxUnit,
 			description: doc,
 			range: fieldRange
 		});
@@ -249,6 +268,11 @@ class StructSchema {
 	static function resolveLeafType(cur:TypeInfoNode, qualified:String,
 			quantity:Null<{dimension:String, unit:Null<String>}>, ref:Null<String>):Result<String, String> {
 		final t = cur.type;
+		if (t == "enum:std.json.JsonValue<>" || t == "enum:JsonValue<>") {
+			if (quantity != null) return Err('@:Quantity on $qualified cannot be used on JsonValue');
+			if (ref != null) return Err('@:Reference on $qualified cannot be used on JsonValue');
+			return Ok("Any");
+		}
 		if (isQuantityStruct(cur)) {
 			if (quantity == null) return Err('Quantity field $qualified requires @:Quantity("dimension")');
 			return Ok("quantity:" + quantity.dimension);
@@ -580,6 +604,10 @@ class StructSchema {
 				final text = 'if (${formatExpr(cond, 0)}) ${formatExpr(then, 0)} else ${formatExpr(otherwise, 0)}';
 				parentPrec > 0 ? '($text)' : text;
 		}
+	}
+
+	static function formatBound(n:Float, unit:Null<String>):String {
+		return unit == null || unit == "" ? formatNumber(n) : formatNumber(n) + unit;
 	}
 
 	internal static function formatNumber(n:Float):String {

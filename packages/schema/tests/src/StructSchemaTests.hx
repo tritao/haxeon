@@ -1,5 +1,6 @@
 import std.document.Document;
 import std.expression.Units;
+import std.json.JsonValue;
 import std.schema.BlockHeader;
 import std.schema.FieldProvenance;
 import std.schema.Hxon;
@@ -16,11 +17,19 @@ import std.schema.meta.Quantity;
 import std.schema.meta.Range;
 import std.schema.meta.Reference;
 import std.test.Expect;
+import std.units.Angle;
+import std.units.Length;
 
 enum WallRole:String {
 	Interior = "interior";
 	Exterior = "exterior";
 	Partition = "partition";
+}
+
+enum abstract FinishKind(String) {
+	var Matte = "matte";
+	var Satin = "satin";
+	var Gloss = "gloss";
 }
 
 enum FireRating:Int {
@@ -95,10 +104,34 @@ struct DerivedRoom {
 	@:Default("4m")
 	public final depth:QuantityValue;
 
+	/** Documented quantity field keeps its own doc. */
+	@:Quantity("length")
+	@:Default("2.8m")
+	public final ceiling:QuantityValue;
+
 	@:Reference("material")
 	public final floorMaterial:Null<String>;
 
 	public final role:WallRole;
+}
+
+@:Block("door")
+@:Labels(1)
+struct UnitRangeDoor {
+	/** Door leaf clear width. */
+	@:Range(min: 0.4, max: 3.0)
+	public final width:Length = 900mm;
+
+	/** Minimum sill clearance. */
+	@:Range(min: 0.01)
+	public final sill:Length = 20mm;
+
+	@:Range(min: -3.141592653589793, max: 3.141592653589793)
+	public final swing:Angle = 90deg;
+
+	public final finishKind:FinishKind = FinishKind.Matte;
+	public final meta:Null<JsonValue>;
+	public final extras:Array<JsonValue>;
 }
 
 struct DecodeSpec {
@@ -180,15 +213,121 @@ struct UnannotatedQuantityDefault {
 	final rating = schema.fieldRule("wall", "rating");
 	Expect.equal(rating?.type ?? "", "Int");
 
-	// 2. Schema.fromStruct(typeInfo<WallSpec>()) and StructSchema.fromTypeInfo work from TypeInfo directly too.
+	// 2. Schema.fromStruct(typeInfo<WallSpec>()) is 100% self-contained: enumValues and doc come natively from TypeInfo!
 	final fromInfo = Schema.fromStruct(typeInfo<WallSpec>()).unwrap();
 	Expect.equal(fromInfo.root, "wall");
 	Expect.equal(fromInfo.fieldRule("wall", "thickness")?.type ?? "", "quantity:length");
 	Expect.equal(fromInfo.fieldRule("wall", "layers")?.type ?? "", "Int");
 	Expect.equal(fromInfo.fieldRule("wall", "finish")?.values?.join(",") ?? "", "paint,plaster,brick");
+	Expect.equal(fromInfo.fieldRule("wall", "role")?.values?.join(",") ?? "", "interior,exterior,partition");
+	Expect.equal(fromInfo.fieldRule("wall", "backupRole")?.values?.join(",") ?? "", "interior,exterior,partition");
+	Expect.equal(fromInfo.fieldRule("wall", "allowedRoles")?.values?.join(",") ?? "", "interior,exterior,partition");
+	Expect.equal(fromInfo.fieldRule("wall", "role")?.description ?? "", "Wall classification inferred from raw enum.");
 	Expect.equal(fromInfo.fieldRule("wall", "thickness")?.min ?? -1.0, 50.0);
 	Expect.equal(StructSchema.exportHxon(StructSchema.fromTypeInfo(typeInfo<WallSpec>()).unwrap()),
 		Schema.exportHxon(fromInfo));
+	Expect.equal(Schema.exportHxon(fromInfo), Schema.exportHxon(schema));
+
+	// 3. Nested struct annotations (@:Labels on DerivedRoom) and Quantity doc guard work natively from TypeInfo!
+	final buildingFromInfo = Schema.fromStruct(typeInfo<DerivedBuilding>()).unwrap();
+	Expect.equal(buildingFromInfo.rule("room")?.labels ?? -1, 1);
+	Expect.equal(buildingFromInfo.fieldRule("room", "role")?.values?.join(",") ?? "", "interior,exterior,partition");
+	// Undocumented Quantity field must NOT inherit std.schema.Quantity's own struct doc; documented one keeps its own doc.
+	Expect.that(buildingFromInfo.fieldRule("room", "depth")?.description == null);
+	Expect.equal(buildingFromInfo.fieldRule("room", "ceiling")?.description ?? "",
+		"Documented quantity field keeps its own doc.");
+	final buildingFromType = Schema.fromType<DerivedBuilding>().unwrap();
+	Expect.equal(buildingFromType.rule("room")?.labels ?? -1, 1);
+	Expect.that(buildingFromType.fieldRule("room", "depth")?.description == null);
+	Expect.equal(buildingFromType.fieldRule("room", "ceiling")?.description ?? "",
+		"Documented quantity field keeps its own doc.");
+
+	// 4. Native JsonValue -> "Any", closed enum abstract(String), and unit-aware FieldRange derivation from TypeInfo!
+	final doorInfo = typeInfo<UnitRangeDoor>();
+	final doorSchema = Schema.fromStruct(doorInfo).unwrap();
+	Expect.equal(doorSchema.root, "door");
+	Expect.equal(doorSchema.rule("door")?.labels ?? -1, 1);
+	Expect.equal(doorSchema.fieldRule("door", "finishKind")?.values?.join(",") ?? "", "matte,satin,gloss");
+	Expect.equal(doorSchema.fieldRule("door", "meta")?.type ?? "", "Null<Any>");
+	Expect.equal(doorSchema.fieldRule("door", "extras")?.type ?? "", "List<Any>");
+	Expect.equal(doorSchema.fieldRule("door", "width")?.description ?? "", "Door leaf clear width.");
+	Expect.equal(doorSchema.fieldRule("door", "width")?.range?.canonicalUnit ?? "", "m");
+	Expect.equal(doorSchema.fieldRule("door", "sill")?.minUnit ?? "", "m");
+}
+
+@:test function unitAwareRangesExportAndValidation():Void {
+	// 1. Struct-derived unit ranges export with canonicalUnit (`min = 0.4m`, `max = 3m`) and round-trip losslessly!
+	final doorSchema = Schema.fromStruct(typeInfo<UnitRangeDoor>()).unwrap();
+	final exported = Schema.exportHxon(doorSchema);
+	Expect.that(exported.contains("min = 0.4m"));
+	Expect.that(exported.contains("max = 3m"));
+	Expect.that(exported.contains("min = 0.01m"));
+	final reparsed = Schema.parse(exported).unwrap();
+	Expect.equal(Schema.exportHxon(reparsed), exported);
+	Expect.equal(reparsed.fieldRule("door", "width")?.range?.canonicalUnit ?? "", "m");
+	Expect.equal(reparsed.fieldRule("door", "width")?.range?.min ?? -1.0, 0.4);
+	Expect.equal(reparsed.fieldRule("door", "width")?.range?.max ?? -1.0, 3.0);
+	Expect.equal(reparsed.fieldRule("door", "sill")?.minUnit ?? "", "m");
+
+	// Validate reparsed unit-aware schema under BOTH Units.metricMm() and Units.si()!
+	final okDoc =
+		Document.parse('door "Entry" { width = 900mm sill = 15mm swing = 45deg finishKind = "matte" extras = [] }')
+		.unwrap();
+	final lowDoc =
+		Document.parse('door "Entry" { width = 300mm sill = 15mm swing = 45deg finishKind = "matte" extras = [] }')
+		.unwrap();
+	final highDoc =
+		Document.parse('door "Entry" { width = 3500mm sill = 15mm swing = 45deg finishKind = "matte" extras = [] }')
+		.unwrap();
+	final lowSillDoc =
+		Document.parse('door "Entry" { width = 900mm sill = 5mm swing = 45deg finishKind = "matte" extras = [] }')
+		.unwrap();
+	for (ctx in [Units.metricMm(), Units.si()]) {
+		Expect.that(reparsed.validate(okDoc, ctx, HxonPath.blockPath).isOk());
+		Expect.that(reparsed.validate(lowDoc, ctx, HxonPath.blockPath).isErr());
+		Expect.that(reparsed.validate(highDoc, ctx, HxonPath.blockPath).isErr());
+		Expect.that(reparsed.validate(lowSillDoc, ctx, HxonPath.blockPath).isErr());
+	}
+
+	// 2. Hand-authored `.schema.hxon` with `min = 400mm` / `max = 3000mm`, mixed units, negative units, and plain numbers!
+	final handAuthored =
+		Schema.parse('schema "panel" {
+  block "panel" {
+    field "width" { type = "quantity:length" min = 400mm max = 3000mm }
+    field "height" { type = "quantity:length" min = 400mm max = 3m }
+    field "angle" { type = "quantity:angle" min = -90deg max = 90deg }
+    field "count" { type = "Int" min = 0 max = 100 }
+  }
+}')
+		.unwrap();
+	final handExported = Schema.exportHxon(handAuthored);
+	Expect.that(handExported.contains("min = 400mm"));
+	Expect.that(handExported.contains("max = 3000mm"));
+	Expect.that(handExported.contains("max = 3m"));
+	Expect.that(handExported.contains("min = -90deg"));
+	Expect.equal(Schema.exportHxon(Schema.parse(handExported).unwrap()), handExported);
+
+	final validPanel = Document.parse('panel { width = 1.2m height = 2400mm angle = -45deg count = 10 }').unwrap();
+	final badWidth = Document.parse('panel { width = 0.2m height = 2400mm angle = 0deg count = 10 }').unwrap();
+	final badHeight = Document.parse('panel { width = 1m height = 3500mm angle = 0deg count = 10 }').unwrap();
+	final badAngle = Document.parse('panel { width = 1m height = 2m angle = -120deg count = 10 }').unwrap();
+	final badCount = Document.parse('panel { width = 1m height = 2m angle = 0deg count = 101 }').unwrap();
+	for (ctx in [Units.metricMm(), Units.si()]) {
+		Expect.that(handAuthored.validate(validPanel, ctx, HxonPath.blockPath).isOk());
+		Expect.that(handAuthored.validate(badWidth, ctx, HxonPath.blockPath).isErr());
+		Expect.that(handAuthored.validate(badHeight, ctx, HxonPath.blockPath).isErr());
+		Expect.that(handAuthored.validate(badAngle, ctx, HxonPath.blockPath).isErr());
+		Expect.that(handAuthored.validate(badCount, ctx, HxonPath.blockPath).isErr());
+	}
+
+	// 3. Reject unit on non-quantity field and mismatched dimension in unit bound.
+	Expect.that(Schema.parse('schema "a" { block "a" { field "x" { type = "Int" min = 5mm } } }').isErr());
+	Expect.that(Schema.parse('schema "a" { block "a" { field "x" { type = "Float" max = 2m } } }').isErr());
+	final mismatchedDim =
+		Schema.parse('schema "a" { block "a" { field "x" { type = "quantity:length" min = 10deg max = 90deg } } }')
+		.unwrap();
+	Expect.that(mismatchedDim.validate(Document.parse('a { x = 500mm }').unwrap(), Units.metricMm(),
+		HxonPath.blockPath).isErr());
 }
 
 @:test function exportHxonRoundTripAndDeterminism():Void {
