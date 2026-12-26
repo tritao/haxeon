@@ -106,25 +106,51 @@ The design and the order are in
 steps, in order:
 
 - [ ] **List what a member edit makes again, and why (gap 2).**
-- [ ] **Pass the change through the pipeline (gap 1).** `ProgramChange` grows out of
-  `IrStageChanges`: the front end states it, no stage drops it, and the backend
-  takes it. Then the two-size test.
+- [ ] **Pass the change through the pipeline (gap 1).** *Partial:* `IrStageChanges`
+  now flows continuously from `IrPipeline.assembly` through `IrPipeline.target`
+  with zero stages losing changes on body edits (compared `513,419 -> 237,746`
+  `-53.7%`, copied `442,915 -> 134,116` `-69.7%`), line edits (compared
+  `404,889 -> 164,746`, copied `405,323 -> 96,524` `-76.2%`), and call edits
+  (compared `589,002 -> 216,516`, copied `496,199 -> 96,524` `-80.5%`, alloc
+  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`
+  and cache-hit passes, `SKIPPED <-> active` fast-path slot transitions with
+  sweep-safe live holding, SCC-preserving call edits in `IrInliner.runFast`, and
+  `IrStageRun` tracking in `post-inline-prune`, `runtime-surface`,
+  `closed-enum-tag-abi`, `inline-enum-payloads`, and `value-constructor-joins`
+  (`nullable-scalar-flow` left `WHOLE_IN_A_BODY_EDIT`). *Remaining:* grow
+  `ProgramChange` out of `IrStageChanges` so the front end states it and the
+  backend consumes it directly, then add the two-size test.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
-- [ ] **Memory by kind (gap 3).** First explain the UI app's 299 to 345 MB. Then each
-  kind declares its class, the server reports bytes by kind, and publications
-  become differences.
+- [ ] **Memory by kind (gap 3).** *Partial:* Heap census found 50,578 unpacked
+  `IrBody`s (121.16 MB) in the plain server and 28.88 MB `IrBody` + 15.10 MB
+  `IntColumnStorage` + 7.16 MB unpacked `HlFunction` in the live UI server.
+  Input IR (`startBuild`), shared-stage IR (`ir-derived`/`ir-added`/`ir-settled`),
+  `IrInlinedForm.known`, live `HlFunction` bodies, and RLE `HlFunction.debugLocations`
+  are now packed between builds (with `UnitIrFacts.keepingLatest()` fixing
+  body-edit sweep eviction of all 27k `UnitIrFacts`). Plain server live memory
+  dropped `1,250.0 MB -> 1,213.3 MB` (`-36.7 MB`; `late_server_live_bytes`
+  `1,255.0 MB -> 1,218.0 MB`, `-3.1%`; `IrBody` `121.16 MB -> < 1 MB`); live UI
+  server live memory dropped `346.97 MB -> 327.47 MB` (`-19.5 MB / -5.54%`, peak
+  RSS `902 MB -> 667 MB`, `IrBody` `28.88 MB -> < 1 MB`, `IntColumnStorage`
+  `15.10 MB -> 3.83 MB`). *Remaining:* explain the remaining UI memory above
+  299 MB (dominated by `HashMap` tables, `AstBody`, `DeclarationFacts`,
+  `IrPackedBody`), declare per-kind memory classes with server reporting by kind,
+  and share publications as differences.
 - [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
   name them exceptions.
 
 Known costs and leftovers:
 
-- **Body edit:** the output copy of each stage that rewrites (`copyFrom`, ~0.7%
-  each); typing (~19M insns) and semantic assembly (~15M insns) at 1,200 units;
-  the first warm build after a cold one compares the full outputs of stages that
-  created entries, and rebuilds the read filters of `DeclarationFacts` once.
+- **Body edit:** remaining non-borrowed output copies (`copyFrom` cut 70–80% by
+  borrowing `finishAppends()` and cache-hit baselines); typing (~19M insns) and
+  semantic assembly (~15M insns) at 1,200 units; the first warm build after a
+  cold one compares the full outputs of stages that created entries, and rebuilds
+  the read filters of `DeclarationFacts` once.
 - **Signature edit:** mostly per changed function; load/store forwarding's field
-  dataflow is the inliner's largest part. Finding the callers of a function that
-  moved to a new slot scans all lowered code (~6.5 ms in the UI app).
+  dataflow is the inliner's largest part. *(Done: finding callers of moved slots
+  in live mode now reads cached `HlFunction.referencedSlots()` instead of scanning
+  lowered bytecode in `HlModuleAssembler.referencesAny`, cutting live UI
+  signature-edit `incremental-backend` from 18 ms to 14 ms.)*
 - **Live server:** `IrStageEntry.output`, `InlineMemo` and copied publication tables
   hold functions of earlier builds. If publications are shared, share whole ones,
   with no cost per lookup.
