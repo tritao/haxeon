@@ -450,7 +450,52 @@ class InlinerMain {
 		expect(cache.run(program).length == 0, "what a taken build published is unaffected by a discarded build");
 		expect(programFunction(program, named("main")) == editedMain,
 			"the caller keeps the identity the taken build published");
+		closureArgumentSplicing();
 		Sys.println("PASS: inliner replaces small calls, keeps recursion and handlers, verifies, and leaves cached IR alone");
+	}
+
+	/**
+	 * A small non-`inline` higher-order function that invokes a non-escaping closure parameter is spliced into callers
+	 * passing a known closure, devirtualizing the `CallClosure` and eliminating its closure/environment allocation, while
+	 * callers passing an unknown closure or helpers that escape the closure stay un-spliced.
+	 */
+	static function closureArgumentSplicing():Void {
+		var makeSource = (bodyExpr:String) -> 'class Sink { public static var saved:Null<Int->Int> = null; } '
+			+ 'function sumRange(n:Int, fn:Int->Int):Int { var total = 0; for (i in 0...n) total += fn(i); return total; } '
+			+ 'function escapeRange(n:Int, @:escaping fn:Int->Int):Int { Sink.saved = fn; var total = 0; for (i in 0...n) total += fn(i); return total; } '
+			+ 'function knownCaller(n:Int, scale:Int):Int return sumRange(n, x -> $bodyExpr); '
+			+ 'function unknownCaller(n:Int, fn:Int->Int):Int return sumRange(n, fn); '
+			+ 'function escapeCaller(n:Int, scale:Int):Int return escapeRange(n, x -> x + scale); '
+			+ 'function main():Int return knownCaller(5, 3) + unknownCaller(5, x -> x + 1) + escapeCaller(5, 2);';
+		var program = Frontend.compile(makeSource("x * scale + 1"));
+		IrInliner.run(program, compiler.ir.pipeline.TargetProfile.hashLink);
+		IrVerifier.verify(program);
+		var known = programFunction(program, named("knownCaller"));
+		expect(callsIn(known).indexOf(named("sumRange")) < 0,
+			"known-closure call to non-escaping higher-order helper should be spliced");
+		expect(IrRows.count(known, IrOpcode.CallClosure) == 0,
+			"spliced higher-order helper should devirtualize CallClosure");
+		expect(IrRows.count(known, IrOpcode.InstanceClosure) == 0 && allocations(known) == 0,
+			"devirtualized capturing closure should eliminate InstanceClosure and environment allocation");
+		var unknown = programFunction(program, named("unknownCaller"));
+		expect(callsIn(unknown).indexOf(named("sumRange")) >= 0,
+			"higher-order call with unknown closure parameter must not splice");
+		var escaped = programFunction(program, named("escapeCaller"));
+		expect(callsIn(escaped).indexOf(named("escapeRange")) >= 0,
+			"higher-order helper that escapes its closure parameter must not splice");
+		expect(new compiler.ir.inspect.IrInterpreter(program).run(named("knownCaller"), [5, 3]) == 35,
+			"inlined higher-order closure must compute the exact result");
+		// Incremental reuse: editing the lambda body updates the caller in the session.
+		var session = new InlinerSession();
+		var first = Frontend.compile(makeSource("x * scale + 1"));
+		session.run(first);
+		var edited = Frontend.compile(makeSource("x * scale + 2"));
+		var changed = session.run(edited);
+		IrVerifier.verify(edited);
+		expect(changed.indexOf(named("knownCaller")) >= 0,
+			"editing a spliced closure body reports its caller as changed");
+		expect(new compiler.ir.inspect.IrInterpreter(edited).run(named("knownCaller"), [5, 3]) == 40,
+			"warm-rebuilt spliced closure must compute the updated result");
 	}
 
 	/**

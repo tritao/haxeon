@@ -55,6 +55,45 @@ class IrArgEscapeSummary {
 	}
 
 	/**
+	 * The bits of `body`'s `Function`-typed parameters (`index < MAX_ARGUMENTS`) that are invoked via `CallClosure`
+	 * (as operand 0) and do not escape `body` (any other use is a comparison with `null`). Splicing `body` into a caller
+	 * that passes a known closure devirtualizes every such call so the inliner can inline the closure body and eliminate
+	 * its closure and environment allocations.
+	 */
+	public static function invokedClosureArgMask(body:IrBody):Int {
+		var count = body.argumentCount() < MAX_ARGUMENTS ? body.argumentCount() : MAX_ARGUMENTS, candidates = 0;
+		for (index in 0...count)
+			if (body.valueType(body.argument(index)).match(Function(_, _)))
+				candidates |= 1 << index;
+		if (candidates == 0)
+			return 0;
+		var invoked = 0, escaped = 0;
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var opcode = body.opcode(row), operands = body.operandCount(row);
+				for (index in 0...operands) {
+					var root = rootOf(body, body.operand(row, index));
+					if (body.definingRow(root) >= 0)
+						continue;
+					var parameter = parameterIndex(body, root);
+					if (parameter < 0 || parameter >= MAX_ARGUMENTS || (candidates & (1 << parameter)) == 0)
+						continue;
+					if (opcode == IrOpcode.CallClosure && index == 0)
+						invoked |= 1 << parameter;
+					else if (opcode == IrOpcode.Equal && operands == 2
+						&& isNull(body, body.operand(row, 1 - index)))
+						continue;
+					else
+						escaped |= 1 << parameter;
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return invoked & ~escaped;
+	}
+
+	/**
 	 * The bits of `body`'s parameters that can hold an allocation and that it only reads: every use is the receiver of a
 	 * field, tag, payload, length or constant-index read, a receiver check, a comparison with null, or a transparent cast
 	 * whose result is only read in turn. A copy of the function that takes the

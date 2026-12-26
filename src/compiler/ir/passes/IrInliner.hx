@@ -2495,6 +2495,11 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		for (index in 0...(count < IrArgEscapeSummary.MAX_ARGUMENTS ? count : IrArgEscapeSummary.MAX_ARGUMENTS)) {
 			if (mask & (1 << index) == 0)
 				continue;
+			if (form.valueType(form.argument(index)).match(Function(_, _))) {
+				if (closureDefinition(body, body.operand(row, index)) >= 0)
+					return true;
+				continue;
+			}
 			var allocation = IrArgEscapeSummary.freshAllocation(body, body.operand(row, index),
 				IrEscapeSroa.MAX_ARRAY_LEN);
 			if (allocation.exists() && passesOnlyFor(body, row, allocation, mask)
@@ -2522,13 +2527,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		return rule == 1 || rule < 0;
 
 	/**
-	 * Within the allocation budget, record which arguments stay local and whether the only escape of a fresh
-	 * object is its return. A form declared `inline` already has its own larger budget.
+	 * Within the allocation budget, record which arguments stay local (fresh allocations or non-escaping
+	 * invoked closure parameters) and whether the only escape of a fresh object is its return. A form declared
+	 * `inline` already has its own larger budget.
 	 */
 	public static function allocationMaskOf(form:IrBody):Int {
 		if (form.inlineHint || !fitsWithin(form, MaxBlocks, AllocationBudget))
 			return 0;
-		var mask = IrArgEscapeSummary.noEscapeArgMask(form);
+		var mask = IrArgEscapeSummary.noEscapeArgMask(form) | IrArgEscapeSummary.invokedClosureArgMask(form);
 		return IrArgEscapeSummary.returnsFreshObject(form) ? mask | FreshResult : mask;
 	}
 
@@ -3069,8 +3075,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 	 * The defining `StaticClosure` or `InstanceClosure` row of `CallClosure` at `row` when its callable operand resolves to one
 	 * (directly or through a single-write field of a fresh closure/adapter environment), else -1.
 	 */
-	static function closureTarget(body:IrBody, row:Int):Int {
-		var closure = body.resolve(body.operand(row, 0));
+	static inline function closureTarget(body:IrBody, row:Int):Int
+		return closureDefinition(body, body.operand(row, 0));
+
+	/**
+	 * The defining `StaticClosure` or `InstanceClosure` row of `operand` when it resolves to one (directly or through
+	 * a single-write field of a fresh closure/adapter environment), else -1.
+	 */
+	static function closureDefinition(body:IrBody, operand:IrValueId):Int {
+		var closure = body.resolve(operand);
 		switch body.valueType(closure) {
 			case Function(_, _):
 			default:
