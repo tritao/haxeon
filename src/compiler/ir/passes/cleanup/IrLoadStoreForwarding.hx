@@ -339,9 +339,13 @@ private class IrBodyLoadStoreForwarding {
 		}
 		// A block with a row that forgets every field leaves with what the rows after the last such one give: its state is made
 		// once, from nothing. `resumeAt` is that row's successor, or -2 for a block that meets its predecessors.
-		var resumeAt = IrPassScratch.filledInts(tables.resumeAt, blockCount, -2), settled = tables.settled;
-		settled.clear();
-		for (id in graph.order) {
+		var resumeAt = IrPassScratch.filledInts(tables.resumeAt, blockCount, -2),
+			dirty = IrPassScratch.filledBools(tables.dirty, blockCount, true),
+			posOf = IrPassScratch.filledInts(tables.posOf, blockCount, -1),
+			order = graph.order;
+		for (pos in 0...order.length) {
+			var id = order[pos];
+			posOf[id] = pos;
 			var block = graph.indexOf(id), row = body.firstRow(block);
 			while (row >= 0) {
 				if (forgetsFields(body, row, objects))
@@ -352,11 +356,13 @@ private class IrBodyLoadStoreForwarding {
 		var changed = true;
 		while (changed) {
 			changed = false;
-			for (id in graph.order) {
+			for (pos in 0...order.length) {
+				var id = order[pos];
+				if (!dirty[id])
+					continue;
+				dirty[id] = false;
 				var block = graph.indexOf(id), resume = resumeAt[id], row = body.firstRow(block);
 				if (resume != -2) {
-					if (!settled.add(id))
-						continue;
 					after.clear();
 					row = resume;
 				} else
@@ -364,26 +370,43 @@ private class IrBodyLoadStoreForwarding {
 				while (row >= 0) {
 					switch body.opcode(row) {
 						case IrOpcode.FieldSet:
+							if (after.everything)
+								after.materializeEverything(count);
 							var key = fieldFirst.get(body.aux(row)) ?? -1;
 							while (key >= 0) {
 								after.present[key] = false;
 								key = nextOfField[key];
 							}
 						case IrOpcode.FieldGet if (!excludedFieldValue(body, body.output(row), objects)):
+							if (after.everything)
+								after.materializeEverything(count);
 							var key = tables.keyOf(body.operand(row, 0), body.aux(row));
 							if (key < 0)
 								throw new InternalError('No field key for ${IrSymbol.at(body.aux(row)).name}');
 							if (!after.present[key]) {
 								after.present[key] = true;
 								after.values[key] = body.output(row);
+								after.active.push(key);
 							}
 						default:
 					}
 					row = body.nextRow(row);
 				}
-				if (!after.matches(outgoing[id])) {
+				after.compact();
+				if (!after.matches(outgoing[id], count)) {
 					after.storeInto(outgoing[id]);
-					changed = true;
+					var term = body.terminatorRow(block);
+					if (term >= 0) {
+						var succCount = body.successorCount(term);
+						for (s in 0...succCount) {
+							var succ = body.successor(term, s);
+							if (succ >= 0 && succ < blockCount && posOf[succ] >= 0 && resumeAt[succ] == -2) {
+								dirty[succ] = true;
+								if (posOf[succ] <= pos)
+									changed = true;
+							}
+						}
+					}
 				}
 			}
 		}
@@ -393,14 +416,16 @@ private class IrBodyLoadStoreForwarding {
 			values = tables.incomingValues;
 		keys.truncate(0);
 		values.truncate(0);
-		for (id in graph.order) {
+		for (id in order) {
 			meet(id, before);
 			starts[id] = keys.length;
-			for (key in 0...count) {
-				var value = before.values[key];
-				if (before.present[key] && value >= 0) {
-					keys.push(key);
-					values.push(value);
+			if (!before.everything) {
+				for (key in before.active) {
+					var value = before.values[key];
+					if (before.present[key] && value >= 0) {
+						keys.push(key);
+						values.push(value);
+					}
 				}
 			}
 			counts[id] = keys.length - starts[id];
@@ -512,12 +537,14 @@ private class BodyBlockFields {
 }
 
 /**
- * The available-field state being computed at one program point, one slot per field key of the function: a key is absent,
- * present with -1 (the analysis top), or present with its value id. A function keeps only a few of these.
+ * The available-field state being computed at one program point, one slot per field key of the function: either `everything`
+ * (every key implicitly present with top value -1), or sparse `active` listing the distinct keys whose `present[key]` is true.
  */
 private class BodyFieldStates {
+	public var everything = false;
 	public final present:Array<Bool> = [];
 	public final values:Array<Int> = [];
+	public final active:Array<Int> = [];
 
 	final marks:Array<Int> = [];
 	final marked:Array<Int> = [];
@@ -526,6 +553,8 @@ private class BodyFieldStates {
 	public function new() {}
 
 	public function reset(count:Int):BodyFieldStates {
+		everything = false;
+		active.truncate(0);
 		IrPassScratch.filledBools(present, count, false);
 		IrPassScratch.filledInts(marks, count, 0);
 		IrPassScratch.filledInts(values, count, -1);
@@ -533,38 +562,72 @@ private class BodyFieldStates {
 		return this;
 	}
 
-	public function clear():Void
-		for (key in 0...present.length)
+	public function clear():Void {
+		everything = false;
+		for (key in active)
 			present[key] = false;
+		active.truncate(0);
+	}
+
+	public function materializeEverything(count:Int):Void {
+		everything = false;
+		active.truncate(0);
+		for (key in 0...count) {
+			present[key] = true;
+			values[key] = -1;
+			active.push(key);
+		}
+	}
+
+	public function compact():Void {
+		if (everything)
+			return;
+		var kept = 0;
+		for (i in 0...active.length) {
+			var key = active[i];
+			if (present[key])
+				active[kept++] = key;
+		}
+		active.truncate(kept);
+	}
 
 	public function load(fields:Null<BodyBlockFields>):Void {
+		clear();
 		if (fields != null && fields.everything) {
-			for (key in 0...present.length) {
-				present[key] = true;
-				values[key] = -1;
-			}
+			everything = true;
 			return;
 		}
-		clear();
 		if (fields != null)
 			for (index in 0...fields.keys.length) {
 				var key = fields.keys[index];
 				present[key] = true;
 				values[key] = fields.values[index];
+				active.push(key);
 			}
 	}
 
 	public function intersect(fields:Null<BodyBlockFields>):Void {
 		if (fields != null && fields.everything)
 			return;
+		if (everything) {
+			load(fields);
+			return;
+		}
+		if (active.length == 0)
+			return;
+		if (fields == null || fields.keys.length == 0) {
+			clear();
+			return;
+		}
 		generation++;
-		if (fields != null)
-			for (index in 0...fields.keys.length) {
-				var key = fields.keys[index];
-				marks[key] = generation;
-				marked[key] = fields.values[index];
-			}
-		for (key in 0...present.length) {
+		for (index in 0...fields.keys.length) {
+			var key = fields.keys[index];
+			marks[key] = generation;
+			marked[key] = fields.values[index];
+		}
+		var kept = 0;
+		for (i in 0...active.length) {
+			var key = active[i];
 			if (!present[key])
 				continue;
 			if (marks[key] != generation) {
@@ -572,25 +635,30 @@ private class BodyFieldStates {
 				continue;
 			}
 			var mine = values[key], theirs = marked[key];
-			if (mine < 0)
+			if (mine < 0) {
 				values[key] = theirs;
-			else if (theirs >= 0 && mine != theirs)
+				active[kept++] = key;
+			} else if (theirs >= 0 && mine != theirs) {
 				present[key] = false;
+			} else {
+				active[kept++] = key;
+			}
 		}
+		active.truncate(kept);
 	}
 
-	public function matches(fields:BodyBlockFields):Bool {
+	public function matches(fields:BodyBlockFields, totalCount:Int):Bool {
+		if (everything)
+			return fields.everything;
 		if (fields.everything) {
-			for (key in 0...present.length)
-				if (!present[key] || values[key] >= 0)
+			if (active.length != totalCount)
+				return false;
+			for (key in active)
+				if (values[key] >= 0)
 					return false;
 			return true;
 		}
-		var count = 0;
-		for (key in 0...present.length)
-			if (present[key])
-				count++;
-		if (count != fields.keys.length)
+		if (active.length != fields.keys.length)
 			return false;
 		for (index in 0...fields.keys.length) {
 			var key = fields.keys[index], mine = values[key], theirs = fields.values[index];
@@ -601,11 +669,11 @@ private class BodyFieldStates {
 	}
 
 	public function storeInto(fields:BodyBlockFields):Void {
-		fields.everything = false;
+		fields.everything = everything;
 		fields.keys.truncate(0);
 		fields.values.truncate(0);
-		for (key in 0...present.length)
-			if (present[key]) {
+		if (!everything)
+			for (key in active) {
 				fields.keys.push(key);
 				fields.values.push(values[key]);
 			}
@@ -651,7 +719,8 @@ class IrBodyLoadStoreScratch {
 	final incomingValues:Array<Int> = [];
 	final outgoing:Array<BodyBlockFields> = [];
 	final resumeAt:Array<Int> = [];
-	final settled = new IrValueMarks();
+	final dirty:Array<Bool> = [];
+	final posOf:Array<Int> = [];
 	final before = new BodyFieldStates();
 	final after = new BodyFieldStates();
 

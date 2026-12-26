@@ -85,7 +85,9 @@ class IrPipeline {
 		// Erased dispatch can reach a specialized body that the original callers do not name.
 		// Expose those targets before the walk filters typed enum/value conversions.
 		new IrAssemblyStage("generic-owner-erasure", genericOwnerErasure).keepsPlaces(),
-		new IrAssemblyStage("dispatch-walk", dispatchWalk).when(walking).keepsPlaces(),
+		new IrAssemblyStage("dispatch-walk", dispatchWalk).withChanges(dispatchWalkWithChanges)
+			.when(walking)
+			.keepsPlaces(),
 		new IrAssemblyStage("enum-dynamic-dispatch-input", enumDynamicDispatchInput).keepsPlaces(),
 		IrFunctionStages.stage(IrEnumDynamicDispatch.STAGE, enumDynamicDispatch),
 		new IrAssemblyStage("reachability-report", reachabilityReport).when(reportsReachability).keepsPlaces(),
@@ -106,7 +108,10 @@ class IrPipeline {
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses)
 			.inRelease(),
 		IrFunctionStages.stage("exported-functions", exportedFunctions).when(exportsFunctions),
-		new IrAssemblyStage("enum-specializations", enumSpecializations).when(lowersEnums).keepsPlaces(),
+		new IrAssemblyStage("enum-specializations", enumSpecializations)
+			.withChanges(enumSpecializationsWithChanges)
+			.when(lowersEnums)
+			.keepsPlaces(),
 		IrFunctionStages.stage(IrEnumTagLoweringPass.STAGE, enumTagLowering, loweredEnumInput).when(lowersEnums),
 		new IrAssemblyStage("inline-enum-lowering", inlineEnums).withChanges(inlineEnumsWithChanges)
 			.when(lowersEnums)
@@ -378,10 +383,15 @@ class IrPipeline {
 	 * unreached code asked for, change nothing (the dispatches rewrite every `__dynamic_equal` site once any type registers). A build
 	 * that keeps what it does not reach (Wasm, whose builders emit only what they reach) rewrites every function.
 	 */
-	static function dispatchWalk(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function dispatchWalk(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return dispatchWalkWithChanges(assembly, context, null);
+
+	static function dispatchWalkWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		var functions = assembly.functions;
+		var walkRun = changes == null ? null : changes.outputRun(functions.length);
 		var walk = IrEntryPrune.walk(pruneInputOf(assembly, context, functions), context.pruneRoots,
-			IrEntryPrune.DISPATCH_WALK, pruneDependencies(assembly), context.stageMemos);
+			IrEntryPrune.DISPATCH_WALK, pruneDependencies(assembly), context.stageMemos, walkRun);
 		assembly.dispatchWalk = walk;
 		assembly.reachedNatives = walk.calledNatives;
 		if (context.pruneFromEntry) {
@@ -862,7 +872,11 @@ class IrPipeline {
 		return new IrExportedFunctions(context.exportedFunctions ?? []);
 
 	/** Choose source enum storage before optional-flow and reflection helpers choose their ABI. */
-	static function enumSpecializations(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
+	static function enumSpecializations(assembly:IrAssembly, context:IrPipelineContext):IrAssembly
+		return enumSpecializationsWithChanges(assembly, context, null);
+
+	static function enumSpecializationsWithChanges(assembly:IrAssembly, context:IrPipelineContext,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>):IrAssembly {
 		if (context.canonicalObjects == null)
 			throw new InternalError("Inline enum lowering requires canonical objects");
 		var entryPoint = context.entryPoint;
@@ -874,9 +888,10 @@ class IrPipeline {
 		enumInput.staticFields = assembly.staticFields;
 		enumInput.natives = assembly.natives;
 		enumInput.cNatives = assembly.cNatives;
+		var summaryRun = changes == null ? null : changes.outputRun(assembly.functions.length);
 		enumInput.enums = IrEnumRuntimeSpecializations.materialize(assembly.enums, assembly.functions,
 			enumInput.objects, enumInput.staticFields, enumInput.natives, enumInput.interfaces, enumInput.cNatives,
-			ENUM_MENTIONS, context.stageMemos);
+			ENUM_MENTIONS, context.stageMemos, summaryRun);
 		IrProgramIndex.of(enumInput).adopt(assembly.index);
 		assembly.enumInput = enumInput;
 		return assembly;

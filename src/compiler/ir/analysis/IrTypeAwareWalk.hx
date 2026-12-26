@@ -239,7 +239,8 @@ class IrTypeAwareWalk {
 	public static function runKept(key:IrWalkKey<IrWalkResult>, program:IrProgram,
 			roots:IrWalkRoots, keepCreatedClassMethods:Bool,
 			classDependencies:Null<IrClassDependencies>,
-			stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
+			stageMemos:compiler.ir.reuse.IrStageMemos,
+			?stageRun:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrWalkResult {
 		// The settings and what the class dependencies read besides the program, then the roots.
 		var given = [
 			keepCreatedClassMethods ? "keep created class methods" : "",
@@ -247,7 +248,7 @@ class IrTypeAwareWalk {
 		].concat(roots.functions),
 			memo:compiler.ir.reuse.IrWalkMemo<IrEdges, IrWalkResult> = key.of(stageMemos),
 			kept = memo.kept(stageMemos.database, program, program.functions, given,
-				roots.types.copy(), stageMemos.edgesOf);
+				roots.types.copy(), stageMemos.edgesOf, stageRun);
 		if (kept != null) {
 			if (stageMemos.checks
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))

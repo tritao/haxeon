@@ -167,6 +167,13 @@ class IrFunctionPass extends IrFactSource {
 		return finish(functions);
 
 	/**
+	 * Whether `finish` / `finishRun` treats its `functions` argument as read-only (never mutating it in place), so
+	 * `IrFunctionStages` can hand it the cached baseline directly without `copyFrom`.
+	 */
+	public function finishReadsOnly():Bool
+		return finishAppends() || (keepsPlaces() && !makesRequests());
+
+	/**
 	 * Whether `finishRun` tracks its output layout across builds even when `keepsPlaces()` is false (for example, when `finish`
 	 * drops functions compared to its input, yet preserves the places of its own previous output on warm hits).
 	 */

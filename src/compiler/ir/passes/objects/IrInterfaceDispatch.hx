@@ -240,14 +240,15 @@ class IrInterfaceDispatch {
 	 * again only of a function that changed; else read now, in program order.
 	 */
 	static function requests(functions:Array<IrFunction>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<String> {
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
 		var listed:Array<String>;
 		if (stageMemos == null)
 			listed = [for (fn in functions) for (name in readRequests(fn)) name];
 		else {
 			var summary = CALL_REQUESTS.of(stageMemos);
 			listed = summary.collect(stageMemos.database, functions, readRequests, name -> name, stageMemos.checks,
-				"interface call requests");
+				"interface call requests", run);
 		}
 		var seen:Map<String, Bool> = [], result:Array<String> = [];
 		for (name in listed)
@@ -299,7 +300,8 @@ class IrInterfaceDispatch {
 		var received = changes == null ? 0 : changes.producer,
 			told = changes != null && changes.previous != 0 ? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
-			toldPrefix = changes == null ? 0 : changes.prefix;
+			toldPrefix = changes == null ? 0 : changes.prefix,
+			summaryRun = changes == null ? null : changes.outputRun(functions.length);
 		inline function overlaid(places:Null<Array<Int>>, made:Null<Array<IrFunction>>):Void
 			if (changes != null) {
 				if (memos == null)
@@ -378,7 +380,7 @@ class IrInterfaceDispatch {
 				return;
 			}
 		}
-		var asked = requests(functions, memos);
+		var asked = requests(functions, memos, summaryRun);
 		if (asked.length == 0) {
 			if (memos != null && !memos.checks)
 				memos.interfaceDispatchCache.set({

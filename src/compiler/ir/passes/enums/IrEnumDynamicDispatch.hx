@@ -152,6 +152,9 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 		currentRunChanged = null;
 	}
 
+	override public function finishReadsOnly():Bool
+		return true;
+
 	override public function finishTracksOutput():Bool
 		return trackedOutput;
 

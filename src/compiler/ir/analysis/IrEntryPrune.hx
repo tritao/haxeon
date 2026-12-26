@@ -103,7 +103,8 @@ class IrEntryPrune {
 	public static function walk(program:IrProgram, roots:Array<String>,
 			key:IrWalkKey<IrWalkResult>,
 			?classDependencies:IrClassDependencies,
-			?stageMemos:compiler.ir.reuse.IrStageMemos):IrWalkResult {
+			?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):IrWalkResult {
 		var entries = roots.copy();
 		for (fn in program.functions)
 			if (fn.retention != Reachable)
@@ -111,7 +112,7 @@ class IrEntryPrune {
 		var walkRoots:IrWalkRoots = {functions: entries, types: []};
 		if (stageMemos == null)
 			return IrTypeAwareWalk.run(program, walkRoots, null, false, false, classDependencies);
-		return IrTypeAwareWalk.runKept(key, program, walkRoots, false, classDependencies, stageMemos);
+		return IrTypeAwareWalk.runKept(key, program, walkRoots, false, classDependencies, stageMemos, run);
 	}
 
 	/**
@@ -132,13 +133,14 @@ class IrEntryPrune {
 		var inPrevious = changes == null ? 0 : changes.previous;
 		var inCurrent = changes == null ? null : changes.current;
 		var inPrefix = changes == null ? 0 : changes.prefix;
+		var walkRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
 		var removedMethods:Map<String, Bool> = [];
 		// The type-aware walk alone: a class that is only mentioned, never created, keeps none of its methods. Its reach beyond what the old walk
 		// keeps are the provider rows a dynamic site reaches over the created types (the equality helper of a struct that only `__dynamic_equal`
 		// uses), which nothing calls by name until a later pass writes the call.
-		var walked = walk(program, roots, PRUNE_WALK, classDependencies, stageMemos);
+		var walked = walk(program, roots, PRUNE_WALK, classDependencies, stageMemos, walkRun);
 		// What the prune reads of the walk per function is each one's liveness; besides it, the statics reached code reads (the
 		// initializers' stores) and the natives it calls (the result). A walk that ran again and changed none of them prunes as
 		// last build did.

@@ -38,7 +38,8 @@ class IrEnumRuntimeSpecializations {
 	 */
 	static function mentionsOf(functions:Array<IrFunction>,
 			mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):Array<String> {
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<String> {
 		var marks = new IrValueMarks();
 		if (stageMemos == null)
 			return [for (fn in functions) for (name in readMentions(fn, marks)) name];
@@ -46,7 +47,7 @@ class IrEnumRuntimeSpecializations {
 		return summary.collect(stageMemos.database, functions, fn -> {
 			marks.clear();
 			return readMentions(fn, marks);
-		}, name -> name, stageMemos.checks, "enum specializations");
+		}, name -> name, stageMemos.checks, "enum specializations", run);
 	}
 
 	/** Read each type once, in encounter order. Keep marks for a union, clear them between independent reads. */
@@ -76,8 +77,9 @@ class IrEnumRuntimeSpecializations {
 	public static function materialize(enums:Array<IrEnum>, functions:Array<IrFunction>, objects:Array<IrObject>,
 			staticFields:Array<IrStaticField>, natives:Array<IrNative>, interfaces:Array<IrInterface>,
 			cNatives:Array<IrCNative>, mentions:compiler.ir.reuse.IrStageMemos.IrSummaryKey<String>,
-			?stageMemos:compiler.ir.reuse.IrStageMemos):Array<IrEnum> {
-		var asked = mentionsOf(functions, mentions, stageMemos);
+			?stageMemos:compiler.ir.reuse.IrStageMemos,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrEnum> {
+		var asked = mentionsOf(functions, mentions, stageMemos, run);
 		var memos = stageMemos,
 			site = memos == null ? 0 : memos.warmSite(mentions.name()),
 			cached = memos != null ? memos.enumRuntimeSpecCaches.active(memos.checks, site) : null;

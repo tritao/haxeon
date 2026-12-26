@@ -189,12 +189,13 @@ class IrTypedDispatch {
 	 * else read now, in program order.
 	 */
 	static function requests(functions:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
-			site:IrTypedDispatchSite):Array<IrTypedDispatchRequest> {
+			site:IrTypedDispatchSite,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<IrTypedDispatchRequest> {
 		if (stageMemos == null)
 			return [for (fn in functions) for (request in readRequests(fn)) request];
 		var summary = site.requests.of(stageMemos);
 		return summary.collect(stageMemos.database, functions, readRequests, requestText, stageMemos.checks,
-			"typed dispatch requests");
+			"typed dispatch requests", run);
 	}
 
 	/** Textual identity of a dispatcher request (`name argTypes:resultType`). */
@@ -258,7 +259,8 @@ class IrTypedDispatch {
 				else
 					stageMemos.overlaid(site.name, changes, places, made, start);
 			}
-		var collected = IrTypedDispatch.requests(functions, stageMemos, site);
+		var summaryRun = changes == null ? null : changes.outputRun(functions.length);
+		var collected = IrTypedDispatch.requests(functions, stageMemos, site, summaryRun);
 		if (collected.length == 0) {
 			overlaid(NO_PLACES, NO_FUNCTIONS);
 			return;
