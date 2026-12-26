@@ -35,8 +35,10 @@ class DemandDynamicHelpersMain {
 		checkWasmGcDynamicArraySemantics();
 		checkWasmGcClosureDispatchScaling();
 		checkWasmGcClosureDispatchSemantics();
+		checkWasmGcStdStringScalingAndSemantics();
+		checkWasmGcValueEqualScalingAndSemantics();
 		checkBlockLocalCoalescingAboveCap();
-		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure dispatch, and large-function block-local coalescing");
+		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal dispatch, and large-function block-local coalescing");
 	}
 
 	/** Only structs that can escape into Dynamic get arms in `$value-dynamic-equal`. */
@@ -921,6 +923,169 @@ class DemandDynamicHelpersMain {
 		if (sys.FileSystem.exists(path))
 			sys.FileSystem.deleteFile(path);
 		expect(code == 0, 'Wasm GC closure dispatch semantics Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Scaling distinct `toString()` classes, value structs with `toString()`, and enums (unit + payload constructors)
+	 * from 2 -> 40 must keep Wasm GC `__std_string` strictly O(1) in size (zero `br_table`), and produce exact
+	 * formatting for every class, struct, enum, and primitive under Node.js.
+	 */
+	static function checkWasmGcStdStringScalingAndSemantics():Void {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [
+				"class BaseStr {",
+				"\tpublic final tag:Int;",
+				"\tpublic function new(tag:Int) this.tag = tag;",
+				"\tpublic function toString():String return \"Base(\" + tag + \")\";",
+				"}",
+				"class InheritedStr extends BaseStr { public function new(tag:Int) super(tag); }",
+				"class PlainNoStr { public final x:Int; public function new(x:Int) this.x = x; }",
+				"struct PlainVal { public final n:Int; public function new(n:Int) this.n = n; }"
+			];
+			for (i in 0...count) {
+				lines.push('class StrCls$i { public final n:Int; public function new(n:Int) this.n = n; public function toString():String return "C$i:" + n; }');
+				lines.push('struct ValStr$i { public final n:Int; public function new(n:Int) this.n = n; public function toString():String return "V$i:" + n; }');
+				lines.push('enum En$i { Unit$i; Pay$i(a:Int, b:String); }');
+			}
+			lines.push("function fmt(x:Dynamic):String return '$x';");
+			lines.push("function main():Int {");
+			lines.push("\tif (fmt(null) != \"null\" || fmt(123) != \"123\" || fmt(true) != \"true\" || fmt(\"ok\") != \"ok\") return 1;");
+			lines.push("\tif (fmt(new InheritedStr(7)) != \"Base(7)\") return 2;");
+			lines.push("\tif (fmt(new PlainNoStr(1)) != \"PlainNoStr\") return 3;");
+			lines.push("\tif (fmt(new PlainVal(5)) != \"PlainVal\") return 4;");
+			for (i in 0...count) {
+				lines.push('\tif (fmt(new StrCls$i($i)) != "C$i:$i") return ${10 + i};');
+				lines.push('\tif (fmt(new ValStr$i(${i + 1})) != "V$i:${i + 1}") return ${100 + i};');
+				lines.push('\tif (fmt(Unit$i) != "Unit$i") return ${200 + i};');
+				lines.push('\tif (fmt(Pay$i($i, "x")) != "Pay$i($i,x)") return ${300 + i};');
+			}
+			lines.push("\treturn 42;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var small = measure(2), medium = measure(20), large = measure(40);
+		var s = small.sizes.get("__std_string"),
+			m = medium.sizes.get("__std_string"),
+			l = large.sizes.get("__std_string");
+		if (s == null || m == null || l == null)
+			throw "expected Wasm GC __std_string to be emitted";
+		var sv:Int = s, mv:Int = m, lv:Int = l;
+		var smallToLarge = lv > sv ? lv - sv : sv - lv;
+		var medToLarge = lv > mv ? lv - mv : mv - lv;
+		// Crossing 128 types/functions widens LEB128 immediates by ~1 B each; 20 -> 40 stays flat.
+		expect(smallToLarge <= 80,
+			'__std_string size grew with 2->40 toString classes/structs/enums: small=${sv}B, medium=${mv}B, large=${lv}B');
+		expect(medToLarge <= 32,
+			'__std_string size grew from 20->40 toString classes/structs/enums: medium=${mv}B, large=${lv}B');
+		expect(lv <= 1000, '__std_string exceeded O(1) budget at 40 classes/structs/enums: ${lv}B');
+		var path = "out/demand-std-string-scaling-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, large.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC __std_string scaling Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Scaling Dynamic-escaped value structs (plain equatable, interface-boxed equatable, and non-equatable)
+	 * from 2 -> 40 must keep Wasm GC `$value-dynamic-equal` and `__haxeon_value_eq_tag` strictly O(1) in size,
+	 * and verify equality, inequality, cross-type, null, interface-box, and non-equatable throw semantics under Node.js.
+	 */
+	static function checkWasmGcValueEqualScalingAndSemantics():Void {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [
+				"interface Tag extends Equatable { function getV():Int; }",
+				"class PlainObj { public final id:Int; public function new(id:Int) this.id = id; }",
+				"struct IfaceEq implements Tag {",
+				"\tpublic final v:Int;",
+				"\tpublic function new(v:Int) this.v = v;",
+				"\tpublic function getV():Int return v;",
+				"}"
+			];
+			for (i in 0...count) {
+				lines.push('struct EqS$i implements Equatable { public final a:Int; public final b:Int; public function new(a:Int, b:Int) { this.a = a; this.b = b; } }');
+				lines.push('struct NonEqS$i { public final a:Int; public function new(a:Int) this.a = a; }');
+			}
+			lines.push("function dynEq(x:Dynamic, y:Dynamic):Bool return x == y;");
+			lines.push("function throwsNonEq(x:Dynamic, y:Dynamic):Bool {");
+			lines.push("\ttry { dynEq(x, y); return false; } catch (err:Dynamic) { return '$err' == \"Struct value does not conform to Equatable\"; }");
+			lines.push("}");
+			lines.push("function main():Int {");
+			lines.push("\tvar p1 = new PlainObj(1), p2 = new PlainObj(1);");
+			lines.push("\tif (!dynEq(p1, p1) || dynEq(p1, p2) || !dynEq(null, null) || !dynEq(7, 7) || dynEq(7, 8)) return 1;");
+			lines.push("\tif (!dynEq(\"abc\", \"abc\") || dynEq(\"abc\", \"xyz\")) return 2;");
+			lines.push("\tvar t:Tag = new IfaceEq(99);");
+			lines.push("\tvar dBox:Dynamic = t, dRaw:Dynamic = new IfaceEq(99), dDiff:Dynamic = new IfaceEq(100);");
+			lines.push("\tif (!dynEq(dBox, dRaw) || !dynEq(dRaw, dBox) || dynEq(dBox, dDiff) || dynEq(dBox, null)) return 3;");
+			for (i in 0...count) {
+				lines.push('\tvar e1_$i:Dynamic = new EqS$i($i, ${i * 3});');
+				lines.push('\tvar e2_$i:Dynamic = new EqS$i($i, ${i * 3});');
+				lines.push('\tvar e3_$i:Dynamic = new EqS$i($i, ${i * 3 + 1});');
+				lines.push('\tvar n1_$i:Dynamic = new NonEqS$i($i);');
+				lines.push('\tvar n2_$i:Dynamic = new NonEqS$i($i);');
+				lines.push('\tif (!dynEq(e1_$i, e2_$i) || dynEq(e1_$i, e3_$i) || dynEq(e1_$i, null) || dynEq(null, e1_$i)) return ${10 + i};');
+				lines.push('\tif (dynEq(e1_$i, n1_$i) || dynEq(n1_$i, e1_$i) || dynEq(n1_$i, p1) || dynEq(p1, n1_$i)) return ${100 + i};');
+				lines.push('\tif (!throwsNonEq(n1_$i, n2_$i)) return ${200 + i};');
+			}
+			lines.push("\tif (dynEq(e1_0, e1_1) || dynEq(n1_0, n1_1)) return 9;");
+			lines.push("\treturn 42;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var small = measure(2), large = measure(40);
+		for (name in ["$value-dynamic-equal", "__haxeon_value_eq_tag"]) {
+			var s = small.sizes.get(name), l = large.sizes.get(name);
+			if (s == null || l == null)
+				throw 'expected Wasm GC value equality helper $name to be emitted';
+			var sv:Int = s, lv:Int = l;
+			var diff = lv > sv ? lv - sv : sv - lv;
+			expect(diff <= 16, '$name size grew with 2->40 value structs: small=${sv}B, large=${lv}B');
+			expect(lv <= 160, '$name exceeded O(1) budget at 40 value structs: ${lv}B');
+		}
+		var path = "out/demand-value-equal-scaling-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, large.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC $$value-dynamic-equal scaling Node.js execution failed ($code): $output $error');
 	}
 
 	/** Functions exceeding `MAX_LOCALS` still coalesce block-local temporaries cleanly. */
