@@ -368,8 +368,9 @@ class IrWholeProgramNullFold {
 				break;
 			folded = true;
 			program.index = null;
-			var roundRun = session == null || step.dirty == null ? null : {var prev = session.previous,
-				prevRun = prev != null && round + 1 < prev.pruneRuns.length ? prev.pruneRuns[round + 1] : 0;
+			var roundRun = session == null ? null : {var prev = session.previous,
+				prevRun = step.dirty != null && prev != null && round + 1 < prev.pruneRuns.length
+				? prev.pruneRuns[round + 1] : 0;
 			new compiler.ir.pipeline.IrFunctionPass.IrStageRun(session.memos.nextRun(), prevRun, step.dirty);
 			};
 			dirty = prune(program, exportedFunctions, round + 1, session, roundRun, 0);

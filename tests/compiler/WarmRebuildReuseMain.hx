@@ -290,27 +290,31 @@ class WarmRebuildReuseMain {
 
 	static function bodyEditVisits(failures:Array<String>):Void
 		try {
-			var files = initialSources(), compiler = newCompiler(files), warm:Null<CompileResult> = null;
-			compiler.compile("Main");
-			// The first edits of a session make what the later ones follow.
-			for (round in 1...5)
-				warm = rebuild(compiler, files,
-					files -> files.set("Lib.hx",
-					StringTools.replace(libSource, "return a + b;", 'return a + b + $round;')));
-			var visits = warm == null ? null : warm.metrics.stageVisits;
-			if (visits == null)
-				throw "the build counted no visits";
-			var names:Array<String> = [];
-			for (place in visits.whole()) {
-				var name = visits.names[place];
-				if (visits.given[place] > 100 && !names.contains(name))
-					names.push(name);
+			for (release in [false, true]) {
+				var files = initialSources(), compiler = newCompiler(files);
+				if (release)
+					compiler.developmentMetadata = false;
+				compiler.compile("Main");
+				for (round in 1...4) {
+					var warm = rebuild(compiler, files,
+						files -> files.set("Lib.hx",
+						StringTools.replace(libSource, "return a + b;", 'return a + b + $round;')));
+					var visits = warm.metrics.stageVisits;
+					if (visits == null)
+						throw 'round $round (release=$release): the build counted no visits';
+					var names:Array<String> = [];
+					for (place in visits.whole()) {
+						var name = visits.names[place];
+						if (visits.given[place] > 100 && !names.contains(name))
+							names.push(name);
+					}
+					names.sort(Reflect.compare);
+					if (names.join(",") != WHOLE_IN_A_BODY_EDIT.join(","))
+						throw 'round $round (release=$release): other stages than those listed looked at every function: ${names.join(", ")} (losses: ${visits.losses.join(", ")})';
+					if (visits.losses.length > 0)
+						throw 'round $round (release=$release): what changed was lost after ${visits.losses.join(", ")}';
+				}
 			}
-			names.sort(Reflect.compare);
-			if (names.join(",") != WHOLE_IN_A_BODY_EDIT.join(","))
-				throw 'other stages than those listed looked at every function: ${names.join(", ")}';
-			if (visits.losses.length > 0)
-				throw 'what changed was lost after ${visits.losses.join(", ")}';
 		} catch (error:Dynamic) {
 			failures.push('visits of a body edit: ${Std.string(error)}');
 		}

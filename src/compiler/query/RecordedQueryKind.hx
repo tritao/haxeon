@@ -365,6 +365,20 @@ class RecordedQueryKind extends QueryKindBase {
 		return keys;
 	}
 
+	/**
+	 * Pre-builds the read Bloom filters when they have outgrown their last build (`ReadFilter.full`), so the next warm edit
+	 * does not pay for the rebuild on its critical path.
+	 */
+	public function sealFilters():Void {
+		if (pendingDatabase != null || !readers.full)
+			return;
+		readers.rebuild(keyLimit(), visit -> forEachResult((key, held) -> {
+			var group = readerGroup(held);
+			if (group >= 0)
+				visit(group, key, held.reads);
+		}));
+	}
+
 	static function readsAny(reads:Array<Int>, keys:Map<Int, Bool>):Bool {
 		for (read in reads)
 			if (keys.exists(read))

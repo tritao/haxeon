@@ -485,6 +485,7 @@ class IrDeclarationTablesKept {
 	var interfacesFacts:Null<ProgramFacts> = null;
 	var interfacesInput:Null<Array<compiler.types.TypedAst.TypedInterface>> = null;
 	var keptInterfaces:Array<IrInterface> = [];
+	var keptInterfacesByName:Map<String, IrInterface> = [];
 
 	var enumsFacts:Null<ProgramFacts> = null;
 	var enumsInput:Null<Array<compiler.types.TypedAst.TypedEnum>> = null;
@@ -513,6 +514,7 @@ class IrDeclarationTablesKept {
 		interfacesFacts = null;
 		interfacesInput = null;
 		keptInterfaces = [];
+		keptInterfacesByName = [];
 		enumsFacts = null;
 		enumsInput = null;
 		keptEnums = [];
@@ -698,9 +700,16 @@ class IrDeclarationTablesKept {
 			return keptInterfaces.copy();
 		}
 		var made = IrProgramDeclarations.interfacesFrom(generator, typed);
+		if (!checks && keptInterfaces.length > 0)
+			for (index in 0...made.length) {
+				var prev = keptInterfacesByName.get(made[index].name);
+				if (prev != null && compiler.ir.IrDeclarationEquality.sameInterface(prev, made[index]))
+					made[index] = prev;
+			}
 		interfacesFacts = generator.facts;
 		interfacesInput = typed.interfaces;
 		keptInterfaces = made;
+		keptInterfacesByName = [for (entry in made) entry.name => entry];
 		return made.copy();
 	}
 
@@ -719,6 +728,12 @@ class IrDeclarationTablesKept {
 			return keptEnums.copy();
 		}
 		var made = IrProgramDeclarations.enumsFrom(generator, typed);
+		if (!checks && keptEnums.length > 0)
+			for (index in 0...made.length) {
+				var prev = keptEnumsByName.get(made[index].name);
+				if (prev != null && compiler.ir.IrDeclarationEquality.sameEnum(prev, made[index]))
+					made[index] = prev;
+			}
 		enumsFacts = generator.facts;
 		enumsInput = typed.enums;
 		keptEnums = made;

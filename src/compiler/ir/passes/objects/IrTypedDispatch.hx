@@ -608,8 +608,16 @@ class IrTypedDispatch {
 				derivedSlots: derivedSlots
 			});
 		}
-		// The functions made here are new, and the stage list may settle them after: the next build cannot compare with them.
-		overlaid(null, null);
+		// Every function made here is frozen and settled via `IrDerivedHelpers` (`ir-derived`), so the next build can compare directly.
+		if (placements != null) {
+			var places:Array<Int> = [], made:Array<IrFunction> = [];
+			for (placement in placements) {
+				places.push(placement.index);
+				made.push(placement.fn);
+			}
+			overlaid(places, made);
+		} else
+			overlaid(null, null);
 	}
 
 	@:processWide("an empty array, only ever read")

@@ -485,8 +485,11 @@ class IrInterfaceDispatch {
 				planSlots: cachePlanSlots,
 				derivedSlots: cacheDerivedSlots
 			});
-		// The entries made here are new, and the stage list may settle them after: the next build cannot compare with them.
-		overlaid(null, null);
+		// Every entry made here is frozen and settled via `IrDerivedHelpers` (`ir-derived`), so the next build can compare directly.
+		if (cachePositions != null && cacheEntries != null)
+			overlaid(cachePositions, cacheEntries);
+		else
+			overlaid(null, null);
 	}
 
 	@:processWide("an empty array, only ever read")

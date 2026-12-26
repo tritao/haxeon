@@ -94,6 +94,8 @@ class CompilerSession {
 		if (current != null) {
 			current.sessionScope.stageMemos.pack();
 			current.state.packBodies();
+			current.state.declarationFacts.sealFilters();
+			current.state.purity.stored.sealFilters();
 		}
 		IrPassScratch.releaseThreadScratch();
 		IrBodyBuilder.releaseThreadScratch();

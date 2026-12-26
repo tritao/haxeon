@@ -298,8 +298,16 @@ class IrAssemblyStage extends IrStageHooks {
 	/** The stage keeps memos of its own (`IrFunctionStages`), so the list does not settle after it. */
 	public var memoizes(default, null) = false;
 
+	/** The stage already settles every function it creates (e.g. through `IrDerivedHelpers`), so the list skips `settle`. */
+	public var settledByStage(default, null) = false;
+
 	public function memoized():IrAssemblyStage {
 		memoizes = true;
+		return this;
+	}
+
+	public function selfSettled():IrAssemblyStage {
+		settledByStage = true;
 		return this;
 	}
 
@@ -325,7 +333,7 @@ class IrAssemblyStage extends IrStageHooks {
 			return runSettled(assembly, context);
 		}
 		var memos = context.stageMemos;
-		if (memos == null || memoizes)
+		if (memos == null || memoizes || settledByStage)
 			return runner(assembly, context, changes);
 		var since = IrFunction.versionsGiven(), result = runner(assembly, context, changes);
 		memos.settle(name, result.functions, since, context.passScratch.bodyBuilder, 0);

@@ -99,10 +99,11 @@ class IrPipeline {
 			addBoxObjects).fusesAcrossDone().checksPrune(),
 		IrFunctionStages.stage("typed-interface-calls", typedInterfaceCalls),
 		new IrAssemblyStage("typed-interface-dispatch",
-			typedInterfaceDispatch).withChanges(typedInterfaceDispatchWithChanges),
+			typedInterfaceDispatch).withChanges(typedInterfaceDispatchWithChanges).selfSettled(),
 		new IrAssemblyStage("class-ids", classIds).keepsPlaces(),
 		IrFunctionStages.stage("interface-calls", interfaceCalls),
-		new IrAssemblyStage("interface-dispatch", interfaceDispatch).withChanges(interfaceDispatchWithChanges),
+		new IrAssemblyStage("interface-dispatch", interfaceDispatch).withChanges(interfaceDispatchWithChanges)
+			.selfSettled(),
 		IrFunctionStages.stage(IrStructureAccess.STAGE, structureAccess),
 		IrFunctionStages.stage("checked-dynamic-casts", checkedDynamicCasts).checksPrune(),
 		IrFunctionStages.stage(IrClassTypeTests.STAGE, classTypeTests, classIdNative).when(numbersClasses)

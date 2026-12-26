@@ -154,8 +154,11 @@ class IrTargetLowering extends IrFunctionPass {
 		};
 
 	override public function factsUnchanged(stage:compiler.ir.reuse.IrStageMemos.IrStageQueries, summariesChanged:Bool,
-			signaturesChanged:Bool):Bool
-		return stage.sameObjects(indexRef.objects()) && stage.sameExtra(profileFlags());
+			signaturesChanged:Bool):Bool {
+		var sameObjects = stage.sameObjects(indexRef.objects()),
+			sameProfile = stage.sameExtra(profileFlags());
+		return sameObjects && sameProfile;
+	}
 
 	override public function finish(functions:Array<IrFunction>):Array<IrFunction>
 		return functions;
