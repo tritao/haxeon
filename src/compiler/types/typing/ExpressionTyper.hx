@@ -1839,6 +1839,21 @@ class ExpressionTyper {
 				});
 				continue;
 			}
+			if (annotation.name == "rename") {
+				if (annotation.arguments.length != 1)
+					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, "@:rename requires exactly one string literal",
+						annotation.span);
+				var renamed = switch annotation.arguments[0] {
+					case StringLiteral(value, _): value;
+					case _: throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						"@:rename requires exactly one string literal", annotation.span));
+				};
+				result.push({
+					name: "rename",
+					arguments: [{name: "value", type: "String", value: StringValue(renamed)}]
+				});
+				continue;
+			}
 			var values = typedAnnotationValues.get(metadataKey(annotation));
 			if (values != null) {
 				// The values were typed against the annotation's declaration (`prepareNativeTypeAnnotations`): using them reads it.
@@ -1854,6 +1869,15 @@ class ExpressionTyper {
 				}
 				for (value in values)
 					result.push(value);
+			} else if (annotation.name == "name" && annotation.arguments.length == 1) {
+				switch annotation.arguments[0] {
+					case StringLiteral(value, _):
+						result.push({
+							name: "name",
+							arguments: [{name: "value", type: "String", value: StringValue(value)}]
+						});
+					case _:
+				}
 			}
 		}
 		return result;

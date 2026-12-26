@@ -27,7 +27,7 @@ class StructSchema {
 	 * Supports `Int` vs `Float`, `Bool`, `String`, `Null<T>`, `Array<T>`, scalar abstracts,
 	 * `Quantity`, `BlockHeader` hierarchies (child block arrays), literal field defaults,
 	 * `@:Quantity`, `@:Range`, `@:Choice`, `@:Doc`, `@:Reference`, `@:Default`, `@:Labels`,
-	 * and `@:Block` annotations. When `jsonSchema` (from `std.wire.JsonSchema.of<T>()`) is
+	 * `@:Block`, and `@:rename` annotations. When `jsonSchema` (from `std.wire.JsonSchema.of<T>()`) is
 	 * supplied, raw-value `enum:String` choices and doc comments are also inferred automatically.
 	 */
 	public static function fromTypeInfo(info:TypeInfo, ?rootKind:String,
@@ -111,21 +111,22 @@ class StructSchema {
 		final jsonProps = jsonObj?.field("properties");
 		for (field in fields) {
 			if (field.name == "header" && isBlockHeader(field)) continue;
+			final externalName = try fieldExternalName(kind, field);
 			final childNode = childBlockElement(field);
 			if (childNode != null) {
-				if (!Hxon.identifier(field.name)) return Err('Invalid child block kind "${field.name}" in $kind');
-				if (children.contains(field.name) || fieldRules.exists(field.name))
-					return Err('Duplicate member "${field.name}" in $kind');
-				children.push(field.name);
-				final childJson = jsonProps?.field(field.name)?.field("items");
-				pending.push({kind: field.name, node: childNode, jsonObj: childJson});
+				if (!Hxon.identifier(externalName)) return Err('Invalid child block kind "$externalName" in $kind');
+				if (children.contains(externalName) || fieldRules.exists(externalName))
+					return Err('Duplicate member "$externalName" in $kind');
+				children.push(externalName);
+				final childJson = jsonProps?.field(externalName)?.field("items");
+				pending.push({kind: externalName, node: childNode, jsonObj: childJson});
 				continue;
 			}
-			if (!Hxon.identifier(field.name)) return Err('Invalid field name "${field.name}" in $kind');
-			if (fieldRules.exists(field.name) || children.contains(field.name))
-				return Err('Duplicate field "$kind.${field.name}"');
-			final rule = try deriveField(kind, field, jsonProps?.field(field.name));
-			fieldRules.set(field.name, rule);
+			if (!Hxon.identifier(externalName)) return Err('Invalid field name "$externalName" in $kind');
+			if (fieldRules.exists(externalName) || children.contains(externalName))
+				return Err('Duplicate field "$kind.$externalName"');
+			final rule = try deriveField(kind, externalName, field, jsonProps?.field(externalName));
+			fieldRules.set(externalName, rule);
 		}
 		rules.set(kind, {fields: fieldRules, children: children, labels: labels});
 		for (child in pending)
@@ -134,8 +135,9 @@ class StructSchema {
 		return Ok();
 	}
 
-	static function deriveField(kind:String, field:TypeInfoNode, jsonField:Null<JsonValue>):Result<FieldRule, String> {
-		final qualified = '$kind.${field.name}';
+	static function deriveField(kind:String, externalName:String, field:TypeInfoNode,
+			jsonField:Null<JsonValue>):Result<FieldRule, String> {
+		final qualified = '$kind.$externalName';
 		final anns = field.annotationValues;
 		final quantity = try quantityAnnotation(anns, qualified);
 		final ref = try referenceAnnotation(anns, qualified);
@@ -181,9 +183,9 @@ class StructSchema {
 		}
 
 		// Prefer explicit @:Doc, then the field's own doc comment from TypeInfo, then jsonSchema description
-		// (without inheriting std.schema.Quantity's own struct doc onto undocumented Quantity fields).
+		// (without inheriting Quantity/unit type docs onto undocumented fields).
 		final doc:Null<String> = docAnnotation(anns) ?? field.doc
-			?? (isQuantityStruct(cur) ? null : jsonDescription(jsonField));
+			?? (isQuantityStruct(cur) || typeQuantity != null ? null : jsonDescription(jsonField));
 
 		final effectiveQuantity = typeQuantity != null
 			? {dimension: typeQuantity.dimension, unit: quantity?.unit ?? typeQuantity.canonicalUnit} : quantity;
@@ -512,6 +514,32 @@ class StructSchema {
 	static function defaultAnnotation(anns:ReadonlyArray<TypeInfoAnnotation>):Null<String> {
 		final ann = findAnnotation(anns, "Default");
 		return ann == null ? null : argString(ann, ["expression", "value"], 0);
+	}
+
+	internal static function effectiveFieldName(field:TypeInfoNode):String {
+		return switch renameAnnotation(field.annotationValues, field.name) {
+			case Ok(renamed) if (renamed != null): renamed;
+			default: field.name;
+		}
+	}
+
+	static function fieldExternalName(kind:String, field:TypeInfoNode):Result<String, String> {
+		final renamed = try renameAnnotation(field.annotationValues, '$kind.${field.name}');
+		return Ok(renamed ?? field.name);
+	}
+
+	static function renameAnnotation(anns:ReadonlyArray<TypeInfoAnnotation>,
+			qualified:String):Result<Null<String>, String> {
+		var renamed:Null<String> = null;
+		for (ann in anns) {
+			final name = shortName(ann.name);
+			if (name != "rename" && name != "name") continue;
+			if (renamed != null) return Err('Duplicate @:$name annotation on $qualified');
+			final value = argString(ann, ["name", "value"], 0);
+			if (value == null || value.trim() == "") return Err('Empty @:$name value on $qualified');
+			renamed = value;
+		}
+		return Ok(renamed);
 	}
 
 	/** Unwrap `anyOf: [inner, {"type":"null"}]` and `items` to reach the element JSON Schema node. */

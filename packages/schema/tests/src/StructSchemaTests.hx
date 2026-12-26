@@ -172,6 +172,92 @@ struct UnannotatedQuantityDefault {
 	public final span:Float = 100.0;
 }
 
+@:Block("service")
+struct RenamedService {
+	public final header:BlockHeader;
+
+	@:rename("function")
+	@:Doc("Entry handler name.")
+	public final method:String = "main";
+
+	@:rename("default")
+	public final isDefault:Bool = false;
+
+	@:rename("span")
+	@:Range(min: 0.5, max: 10.0)
+	public final rawSpan:Length = 2m;
+
+	@:rename("gap")
+	@:Quantity("length", "mm")
+	@:Range(min: 10.0, max: 500.0)
+	public final gapMm:Float = 20.0;
+
+	@:rename("role_kind")
+	@:Default("\"interior\"")
+	public final role:WallRole;
+
+	@:rename("primary")
+	@:Reference("package")
+	public final primaryPkg:Null<String>;
+
+	@:rename("package")
+	public final packages:Array<RenamedPkg>;
+}
+
+@:Labels(1)
+struct RenamedPkg {
+	public final header:BlockHeader;
+
+	@:rename("class")
+	@:Choice("core,plugin,tool")
+	public final kind:String = "core";
+
+	@:rename("return")
+	public final exitCode:Int = 0;
+
+	@:rename("width")
+	@:Quantity("length", "mm")
+	@:Range(min: 100.0, max: 5000.0)
+	public final widthMm:Float = 500.0;
+}
+
+@:Block("flat_spec")
+struct RenamedFlatSpec {
+	@:rename("function")
+	public final method:String = "run";
+
+	@:rename("span")
+	@:Range(min: 0.1, max: 5.0)
+	public final rawSpan:Length = 1m;
+
+	@:rename("class")
+	public final role:WallRole;
+}
+
+struct BadEmptyRename {
+	@:rename("")
+	public final a:String;
+}
+
+struct BadIdentifierRename {
+	@:rename("bad-name")
+	public final a:String;
+}
+
+struct BadDuplicateRename {
+	@:rename("dup")
+	public final a:String;
+	@:rename("dup")
+	public final b:String;
+}
+
+struct BadChildDuplicateRename {
+	@:rename("item")
+	public final a:String;
+	@:rename("item")
+	public final items:Array<RenamedPkg>;
+}
+
 @:test function fromStructAndFromTypeDerivation():Void {
 	// 1. Schema.fromType<WallSpec>() infers enum:String choices, doc comments, Int vs Float, bounds, and defaults.
 	final schema = Schema.fromType<WallSpec>().unwrap();
@@ -474,4 +560,133 @@ struct UnannotatedQuantityDefault {
 	Expect.that(Schema.parse('schema "a" { block "a" { field "x" { type = "String" min = 1 } } }').isErr());
 	Expect.that(Schema.parse('schema "a" { block "a" { field "x" { type = "Int" min = 10 max = 5 } } }').isErr());
 	Expect.that(Schema.parse('schema "a" { block "a" { field "x" { type = "Int" min = 5 default = 2 } } }').isErr());
+	// Invalid @:rename annotations are rejected cleanly (duplicate checks tested via fromStruct since JsonSchema catches them at compile time).
+	Expect.that(Schema.fromStruct(typeInfo<BadEmptyRename>()).isErr());
+	Expect.that(Schema.fromStruct(typeInfo<BadIdentifierRename>()).isErr());
+	Expect.that(Schema.fromStruct(typeInfo<BadDuplicateRename>()).isErr());
+	Expect.that(Schema.fromStruct(typeInfo<BadChildDuplicateRename>()).isErr());
+	Expect.that(Schema.fromType<BadEmptyRename>().isErr());
+	Expect.that(Schema.fromType<BadIdentifierRename>().isErr());
+}
+
+@:test function renameAnnotationSchemaExportAndBinding():Void {
+	// 1. Both Schema.fromType<T>() and Schema.fromStruct(typeInfo<T>()) natively honor @:rename on scalars and child block arrays.
+	final fromType = Schema.fromType<RenamedService>().unwrap();
+	final fromInfo = Schema.fromStruct(typeInfo<RenamedService>()).unwrap();
+	Expect.equal(fromType.root, "service");
+	Expect.equal(fromType.kinds().join(","), "service,package");
+	Expect.equal(fromInfo.kinds().join(","), "service,package");
+	Expect.equal(fromType.rule("service")?.children?.join(",") ?? "", "package");
+	Expect.equal(fromType.rule("package")?.labels ?? -1, 1);
+
+	// Scalar renamed fields appear under their external @:rename names, never their Haxe field names.
+	Expect.that(fromType.fieldRule("service", "method") == null);
+	Expect.that(fromType.fieldRule("service", "packages") == null);
+	Expect.equal(fromType.fieldRule("service", "function")?.type ?? "", "String");
+	Expect.equal(fromType.fieldRule("service", "function")?.description ?? "", "Entry handler name.");
+	Expect.equal(fromType.fieldRule("service", "default")?.type ?? "", "Bool");
+	Expect.equal(fromType.fieldRule("service", "span")?.type ?? "", "quantity:length");
+	Expect.equal(fromType.fieldRule("service", "span")?.range?.canonicalUnit ?? "", "m");
+	Expect.equal(fromType.fieldRule("service", "gap")?.type ?? "", "quantity:length");
+	Expect.equal(fromType.fieldRule("service", "role_kind")?.values?.join(",") ?? "", "interior,exterior,partition");
+	Expect.equal(fromType.fieldRule("service", "primary")?.type ?? "", "Null<reference:package>");
+
+	// Child block renamed fields appear under their external @:rename names.
+	Expect.that(fromType.fieldRule("package", "kind") == null);
+	Expect.that(fromType.fieldRule("package", "exitCode") == null);
+	Expect.that(fromType.fieldRule("package", "widthMm") == null);
+	Expect.equal(fromType.fieldRule("package", "class")?.values?.join(",") ?? "", "core,plugin,tool");
+	Expect.equal(fromType.fieldRule("package", "return")?.type ?? "", "Int");
+	Expect.equal(fromType.fieldRule("package", "width")?.type ?? "", "quantity:length");
+
+	// 2. Schema.exportHxon produces identical canonical output for fromType and fromStruct and round-trips cleanly.
+	final exported = Schema.exportHxon(fromType);
+	Expect.equal(Schema.exportHxon(fromInfo), exported);
+	Expect.that(exported.contains('children = ["package"]'));
+	Expect.that(exported.contains('field "function"'));
+	Expect.that(exported.contains('block "package"'));
+	Expect.that(exported.contains('field "class"'));
+	Expect.that(exported.contains('field "return"'));
+	final reparsed = Schema.parse(exported).unwrap();
+	Expect.equal(Schema.exportHxon(reparsed), exported);
+
+	// 3. Hxon.bindStruct<T> binds renamed scalar fields, quantity fields, #id references, and renamed child block arrays.
+	final ctx = Units.metricMm();
+	final source =
+		'service #svc {
+  function = "serve"
+  default = true
+  span = 3m
+  gap = 45mm
+  role_kind = "exterior"
+  primary = #core
+  package "Core" #core { class = "plugin" return = 7 width = 1.2m }
+  package "Tool" #tool { width = #core.width * 2 }
+}';
+	final bound = Hxon.bindStruct<RenamedService>(source, ctx).unwrap();
+	Expect.equal(bound.value.method, "serve");
+	Expect.that(bound.value.isDefault);
+	Expect.equal(bound.value.rawSpan.toM(), 3.0);
+	Expect.equal(bound.value.gapMm, 45.0);
+	Expect.that(bound.value.role == WallRole.Exterior);
+	Expect.equal(bound.value.primaryPkg ?? "", "core");
+	Expect.equal(bound.value.packages.length, 2);
+	Expect.equal(bound.value.packages[0].kind, "plugin");
+	Expect.equal(bound.value.packages[0].exitCode, 7);
+	Expect.equal(bound.value.packages[0].widthMm, 1200.0);
+	Expect.equal(bound.value.packages[1].kind, "core");
+	Expect.equal(bound.value.packages[1].exitCode, 0);
+	Expect.equal(bound.value.packages[1].widthMm, 2400.0);
+
+	// Provenance and lossless editing work on renamed fields.
+	final svcBlock = bound.document.roots[0];
+	Expect.that(bound.fieldProvenance(svcBlock, "function")?.match(Explicit(_)) == true);
+	final pkgTool = bound.document.byId("tool");
+	if (pkgTool == null) throw Exception("Missing #tool");
+	Expect.that(bound.fieldProvenance(pkgTool, "class")?.match(SchemaDefault(_)) == true);
+	final gapField = svcBlock.field("gap");
+	if (gapField == null) throw Exception("Missing gap");
+	final edited = bound.edit([{field: gapField, value: Number(80.0, "length")}]).unwrap();
+	Expect.equal(edited.value.gapMm, 80.0);
+	Expect.that(edited.document.source.contains("gap = 80mm"));
+
+	// Validation catches errors on renamed fields and references to renamed child block kinds.
+	Expect.that(Hxon.bindStruct<RenamedService>('service { gap = 2mm }', ctx).isErr());
+	Expect.that(Hxon.bindStruct<RenamedService>('service #s { primary = #s }', ctx).isErr());
+	Expect.that(Hxon.bindStruct<RenamedService>('service { package "P" { class = "bogus" } }', ctx).isErr());
+
+	// 4. Hxon.bindStructWithImports<T> imports renamed child blocks from another file.
+	final pkgKit = 'package "Shared" #shared { class = "tool" return = 2 width = 800mm }';
+	final importSource =
+		'service #svc {
+  import "kit.hxon"
+  primary = #shared
+}';
+	final boundImport = Hxon.bindStructWithImports<RenamedService>(importSource,
+		target -> target == "kit.hxon" ? Ok(pkgKit) : Err('Missing $target'), ctx).unwrap();
+	Expect.equal(boundImport.value.primaryPkg ?? "", "shared");
+	Expect.equal(boundImport.value.packages.length, 1);
+	Expect.equal(boundImport.value.packages[0].kind, "tool");
+	Expect.equal(boundImport.value.packages[0].exitCode, 2);
+	Expect.equal(boundImport.value.packages[0].widthMm, 800.0);
+
+	// 5. Hxon.bindDocument<T> works with the reparsed schema on renamed structs.
+	final parsedDoc = Document.parse(source).unwrap();
+	final boundDoc = Hxon.bindDocument<RenamedService>(parsedDoc, reparsed, ctx, HxonPath.blockPath).unwrap();
+	Expect.equal(boundDoc.value.method, "serve");
+	Expect.equal(boundDoc.value.packages[0].kind, "plugin");
+
+	// 6. Hxon.decode<T> and Hxon.encode<T> round-trip flat structs with @:rename and physical quantities.
+	final flatSource = 'flat_spec { function = "dispatch" span = 2.5m class = "partition" }';
+	final decoded = Hxon.decode<RenamedFlatSpec>(flatSource, null, Units.si()).unwrap();
+	Expect.equal(decoded.method, "dispatch");
+	Expect.equal(decoded.rawSpan.toM(), 2.5);
+	Expect.that(decoded.role == WallRole.Partition);
+	final encoded = Hxon.encode<RenamedFlatSpec>(decoded, null, Units.si()).unwrap();
+	Expect.that(encoded.contains('function = "dispatch"'));
+	Expect.that(encoded.contains('class = "partition"'));
+	final redecoded = Hxon.decode<RenamedFlatSpec>(encoded, null, Units.si()).unwrap();
+	Expect.equal(redecoded.method, "dispatch");
+	Expect.equal(redecoded.rawSpan.toM(), 2.5);
+	Expect.that(redecoded.role == WallRole.Partition);
 }

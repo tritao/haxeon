@@ -161,9 +161,10 @@ internal function collectHeaderKinds(rootKind:String,
 				elem = arg;
 				break;
 			}
-			if (elem == null || elem.fields.length == 0 || result.exists(f.name)) continue;
+			final childKind = StructSchema.effectiveFieldName(f);
+			if (elem == null || elem.fields.length == 0 || result.exists(childKind)) continue;
 			final childHasHeader = hasBlockHeaderFields(elem.fields);
-			result.set(f.name, childHasHeader);
+			result.set(childKind, childHasHeader);
 			queue.push({fields: elem.fields});
 		}
 	}
@@ -187,7 +188,7 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 	final records:Map<String, Map<String, BindShape>> = [];
 	final rootMap:Map<String, BindShape> = [];
 	records.set(info.type, rootMap);
-	final pending = [for (f in info.fields) {node: f, target: rootMap, key: f.name}];
+	final pending = [for (f in info.fields) {node: f, target: rootMap, key: StructSchema.effectiveFieldName(f)}];
 	var hasQuantities = false;
 	var idx = 0;
 	while (idx < pending.length) {
@@ -250,7 +251,11 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 		} else if (cur.fields.length > 0) {
 			final childMap:Map<String, BindShape> = [];
 			records.set(cur.type, childMap);
-			for (child in cur.fields) pending.push({node: child, target: childMap, key: child.name});
+			for (child in cur.fields) pending.push({
+				node: child,
+				target: childMap,
+				key: StructSchema.effectiveFieldName(child)
+			});
 			BindShape.Record(cur.type, childMap);
 		} else {
 			BindShape.Scalar;
