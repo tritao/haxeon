@@ -618,12 +618,22 @@ class HlRegisterAllocation {
 				}
 			}
 		}
-		// Remove unconditional jumps to an immediately following label (skipping dead ops and adjacent labels).
+		// Remove unconditional and conditional jumps to an immediately following label (skipping dead ops and adjacent
+		// labels). Removing dead pure definitions between a conditional jump and its target (e.g. an unused bool
+		// comparison result) can turn a conditional branch into a zero-offset jump onto an `OLabel`, which the
+		// HashLink JIT rejects when both edges land on the same loop header.
 		var droppedJump = false;
-		for (index in 0...length) {
-			if (deadOps[index] || body.opcodes[index] != HlOp.Jump)
+		var index = length;
+		while (index-- > 0) {
+			if (deadOps[index])
 				continue;
-			var target = body.a[index], next = index + 1;
+			var op:HlOp = body.opcodes[index];
+			if (op == HlOp.Switch || op == HlOp.Trap)
+				continue;
+			var target = HlBody.jumpTargetOf(op, body.a[index], body.b[index], body.c[index]);
+			if (target < 0)
+				continue;
+			var next = index + 1;
 			while (next < length) {
 				if (deadOps[next]) {
 					next++;
