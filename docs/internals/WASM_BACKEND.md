@@ -93,23 +93,35 @@ remain available for reflection and dispatch.
 
 An ordinary Wasm-GC module exports `main` and does not export linear memory.
 The current FFI boundary can add memory when needed: scalar C-native values use
-typed Wasm imports, while HXI scalar `@out`/`@inout` slots and declared byte
-slices are copied through guest scratch memory. Returned native byte pointers
-also require guest memory. Other aggregate and raw-memory ABI forms remain
-unsupported. A GC module that needs this bridge may import host-owned memory
-with `--wasm-import-memory --wasm-memory-contract=<path>`; the contract is
-embedded in the same custom section used by Wasm32. Allocator statistics remain
-Wasm32-only.
+typed Wasm imports, while HXI scalar `@out`/`@inout` slots, strings, fixed
+aggregates, and declared byte slices are copied through scratch memory. Returned
+native byte pointers and `RawPtr`/`Span` views (such as `NativeArena` or the UI
+layout scene store) also read/write linear memory. A GC module that imports
+host-owned memory with `--wasm-import-memory` supports two host modes:
 
-Wasm32 uses the same `--wasm-import-memory --wasm-memory-contract=<path>`
-interface for host-owned memory. The JSON contract is validated at compile
-time and copied into the `haxeon.memory.contract` custom section. Hosts should
-compare that section with their own contract before calling the guest.
+- **Host-managed memory (contract v2, or `--wasm-import-memory` without a fixed
+  base/contract):** the Emscripten host uses its own native allocator with
+  dynamic growth (`-sALLOW_MEMORY_GROWTH=1`) rather than a fixed shared dlmalloc
+  arena. The guest allocates explicit FFI scratch chunks via
+  `haxeon_runtime.native_alloc`/`native_free` (reusing one 64 KiB warm chunk on
+  the fast path and freeing spilled/oversized chunks on call exit).
+- **Partitioned linear memory (contract v1):** `--wasm-memory-contract=<path>`
+  with a v1 JSON contract reserves `[guest_base, guest_limit)` for guest bump
+  scratch, matching Wasm32 hosts.
+
+Allocator statistics (`--wasm-memory-stats`) remain Wasm32-only.
+
+Wasm32 uses a version 1 `--wasm-import-memory --wasm-memory-contract=<path>`
+interface for host-owned memory (v2 contracts are rejected on Wasm32). The JSON
+contract is validated at compile time and copied into the
+`haxeon.memory.contract` custom section. Hosts compare that section with their
+own contract before calling the guest.
 
 For hosts using pthreads or AudioWorklets, add `--wasm-shared-memory`.
-This requires imported memory and a bounded memory contract. Both backends
-encode a shared import with an explicit maximum matching the contract size;
-the browser rejects incompatible sharing or maximum limits at link time.
+This requires imported memory and a bounded memory contract (v1 with a fixed
+`memory_size`, or v2 with a positive page-aligned `memory_size` maximum). Both
+backends encode a shared import with an explicit maximum matching the contract
+size; the browser rejects incompatible sharing or maximum limits at link time.
 The Haxe guest still runs on one thread: this option permits shared native
 host memory, and does not make Haxe objects or its collector thread safe.
 

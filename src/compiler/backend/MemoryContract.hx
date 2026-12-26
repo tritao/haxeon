@@ -22,6 +22,10 @@ class MemoryContractCodec {
 	public static inline final MAGIC = "HMC";
 	public static inline final SECTION_NAME = "haxeon.memory.contract";
 	public static inline final CURRENT_VERSION:Int = 1;
+	public static inline final HOST_MANAGED_VERSION:Int = 2;
+
+	public static inline function isHostManaged(contract:MemoryContract):Bool
+		return contract.version == HOST_MANAGED_VERSION;
 
 	public static function load(path:String):MemoryContract {
 		var parsed:Dynamic;
@@ -48,12 +52,20 @@ class MemoryContractCodec {
 	public static function validate(contract:MemoryContract):Void {
 		if (contract.name != "nativekit-haxeon-linear-memory")
 			throw new InternalError('Unsupported Wasm memory contract name "${contract.name}"');
-		if (contract.version != CURRENT_VERSION)
-			throw new InternalError('Unsupported Wasm memory contract version ${contract.version}');
 		if (contract.addressModel != "wasm32")
 			throw new InternalError('Unsupported Wasm memory address model "${contract.addressModel}"');
 		if (contract.pageSize != 65536)
 			throw new InternalError('Wasm memory contract page size must be 65536, got ${contract.pageSize}');
+		if (contract.version == HOST_MANAGED_VERSION) {
+			if (contract.hostBase != 0 || contract.hostLimit != 0 || contract.guestBase != 0
+				|| contract.guestLimit != 0)
+				throw new InternalError("Host-managed Wasm memory contract (version 2) must not define fixed partitions");
+			if (contract.memorySize < 0 || contract.memorySize % contract.pageSize != 0)
+				throw new InternalError("Host-managed Wasm memory contract size must be 0 or Wasm-page aligned");
+			return;
+		}
+		if (contract.version != CURRENT_VERSION)
+			throw new InternalError('Unsupported Wasm memory contract version ${contract.version}');
 		if (contract.hostBase != 0 || contract.hostBase % 8 != 0 || contract.hostLimit % 8 != 0
 			|| contract.guestBase % 8 != 0 || contract.guestLimit % 8 != 0)
 			throw new InternalError("Wasm memory contract boundaries must be non-negative 8-byte aligned values");

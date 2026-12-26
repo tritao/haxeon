@@ -52,6 +52,7 @@ function main() {
 	write(app, "counter/bindings/counter.hxi", [
 		'interface CounterNative @target("portable") @library("counter_native") {',
 		"\textern fn counter_step(value: i32) -> i32;",
+		'\textern fn counter_sum_bytes(data: ptr<const<u8>> @in_array("length"), length: u32) -> i32;',
 		"}",
 		""
 	].join("\n"));
@@ -68,9 +69,26 @@ function main() {
 		"/** One more than `value`, from the package's C library. */",
 		"function step(value:Int):Int",
 		"\treturn counter.ffi.CounterNative.counter_step(value);",
+		"",
+		"/** Sum of bytes across linear memory (including >64 KiB scratch spills on wasm-gc). */",
+		"function sumLarge(size:Int):Int {",
+		"\tvar bytes = std.bytes.Bytes.alloc(size);",
+		"\tbytes.set(0, 10);",
+		"\tbytes.set(size - 1, 32);",
+		"\treturn counter.ffi.CounterNative.counter_sum_bytes(bytes);",
+		"}",
 		""
 	].join("\n"));
-	write(app, "counter/native/counter.c", "int counter_step(int value) { return value + 1; }\n");
+	write(app, "counter/native/counter.c", [
+		"#include <stdint.h>",
+		"int counter_step(int value) { return value + 1; }",
+		"int counter_sum_bytes(const uint8_t *data, uint32_t length) {",
+		"  int sum = 0;",
+		"  for (uint32_t i = 0; i < length; ++i) sum += data[i];",
+		"  return sum;",
+		"}",
+		""
+	].join("\n"));
 	var manifest = Files.readText('$app/haxeon.toml').unwrap();
 	write(app, "haxeon.toml",
 		manifest.replace("[dependencies]\n", '[dependencies]\ncounter = { path = "counter" }\n'));
@@ -80,10 +98,14 @@ function main() {
 		"/** The counter package's C function, called by the test through the page's exports. */",
 		"function counterStep(value:Int):Int",
 		"\treturn counter.Counter.step(value);",
+		"",
+		"/** Exercises small + >64 KiB FFI byte marshalling across linear memory. */",
+		"function counterSumLarge():Int",
+		"\treturn counter.Counter.sumLarge(16) == 42 && counter.Counter.sumLarge(131072) == 42 ? 42 : 1;",
 		""
 	].join("\n"));
 	Files.writeText('$app/web/exports.txt', Files.readText('$app/web/exports.txt').unwrap()
-		+ "Main.counterStep\n").unwrap();
+		+ "Main.counterStep\nMain.counterSumLarge\n").unwrap();
 
 	var emscripten = '$root/vendor/nativekit/.tools/emsdk/upstream/emscripten/emcmake';
 	if (!exists(emscripten) && Environment.variable("EMSDK") == null) {
@@ -114,12 +136,26 @@ function main() {
 		var exports = Files.readText('$app/build/generated/web/host-exports.json').unwrap();
 		if (exports.indexOf('"_counter_step"') < 0)
 			Script.fail('FAIL: the host does not export the program\'s import counter_step: $exports');
+		var contractText = Files.readText('$bundle/host/haxeon_memory_contract.json').unwrap();
+		var expectedVersion = target == "wasm-gc" ? '"version": 2' : '"version": 1';
+		if (contractText.indexOf(expectedVersion) < 0)
+			Script.fail('FAIL: expected $expectedVersion in $target host contract, got:\n$contractText');
 		log = '$work/$target-node.log';
-		expectStatus(Script.run("node", ['$root/tests/integration/web-native-host.cjs', bundle],
+		expectStatus(Script.run("node", ['$root/tests/integration/web-native-host.cjs', bundle, target],
 			{log: log}), 0, log,
 			'running the $target program on its native host');
 		expectText(log, "counterStep(41) = 42", 'the $target program\'s call into its native package');
+		expectText(log, "counterSumLarge() = 42", 'the $target program\'s large FFI buffer transfer');
 	}
+	// Cross-check: loading the v1 wasm32 guest against the v2 wasm-gc host must fail cleanly.
+	log = '$work/v1-on-v2-reject.log';
+	expectStatus(Script.run("node", [
+		'$root/tests/integration/web-native-host.cjs',
+		'$app/build/web/wasm-gc',
+		"expect-reject",
+		'$app/build/web/wasm32/main.wasm'
+	], {log: log}), 0, log, "rejecting a v1 wasm32 guest on a v2 wasm-gc host");
+	expectText(log, "REJECTED v1 on v2", "rejecting a v1 wasm32 guest on a v2 wasm-gc host");
 	println("PASS: a web app builds its native packages into its own host with Emscripten, for wasm32 and wasm-gc, and its "
 		+ "program calls them through haxeon-host.js");
 }

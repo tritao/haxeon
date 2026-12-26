@@ -27,8 +27,10 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	final functionContext:Null<WasmGcFunctionContext>;
 	final moduleInterop:WasmGcInterop;
 
+	final scratchChunk:Int;
 	final scratchTop:Int;
 	final scratchAllocator:Int;
+	final scratchRestorer:Int;
 	final nativePointerReleaseIndices:Array<Int>;
 	final nativePointerReleaseBySymbol:SymbolMap<Int>;
 
@@ -38,22 +40,27 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	/** `__haxeon_gc_restore_root_tokens`, created with rootRelocator. */
 	var rootTokenRestorer = -1;
 
-	public function new(gc:WasmGcContext, scratchTop:Int, scratchAllocator:Int, pointerReleases:SymbolMap<Int>,
+	public function new(gc:WasmGcContext, scratchChunk:Int, scratchTop:Int, scratchAllocator:Int,
+			scratchRestorer:Int, pointerReleases:SymbolMap<Int>,
 			?functionContext:WasmGcFunctionContext,
 			?moduleInterop:WasmGcInterop) {
 		this.gc = gc;
 		this.plan = gc.plan;
 		this.functionContext = functionContext;
 		if (moduleInterop == null) {
+			this.scratchChunk = scratchChunk;
 			this.scratchTop = scratchTop;
 			this.scratchAllocator = scratchAllocator;
+			this.scratchRestorer = scratchRestorer;
 			this.nativePointerReleaseBySymbol = pointerReleases.copy();
 			this.nativePointerReleaseIndices =
 				[for (symbol in pointerReleases.keys()) pointerReleases.get(symbol) ?? 0];
 			this.nativePointerReleaseIndices.sort((left, right) -> left - right);
 		} else {
+			this.scratchChunk = -1;
 			this.scratchTop = -1;
 			this.scratchAllocator = -1;
+			this.scratchRestorer = -1;
 			this.nativePointerReleaseBySymbol = new SymbolMap();
 			this.nativePointerReleaseIndices = [];
 		}
@@ -61,7 +68,7 @@ class WasmGcInterop implements WasmInteropRepresentation {
 	}
 
 	public function forFunctionContext(context:WasmGcFunctionContext):WasmGcInterop
-		return new WasmGcInterop(gc, -1, -1, new SymbolMap(), context, moduleInterop);
+		return new WasmGcInterop(gc, -1, -1, -1, -1, new SymbolMap(), context, moduleInterop);
 
 	function allocateLocal(type:WasmValueType):Int
 		return functionState().allocateLocal(type);
@@ -422,11 +429,16 @@ class WasmGcInterop implements WasmInteropRepresentation {
 		if (usesScratchBridge && (moduleInterop.scratchAllocator < 0 || moduleInterop.scratchTop < 0))
 			throw new InternalError('Wasm GC C native "${native.name}" requires a configured linear scratch bridge');
 		var body:Array<WasmInstruction> = [],
+			hostScratch = usesScratchBridge && moduleInterop.scratchChunk >= 0,
+			savedChunk = hostScratch ? allocateLocal(I32) : -1,
 			savedTop = usesScratchBridge ? allocateLocal(I32) : -1,
 			bytePointers:Array<Null<Int>> = [];
 		bytePointers.resize(arguments.length);
-		if (usesScratchBridge)
+		if (usesScratchBridge) {
+			if (hostScratch)
+				body = body.concat([GlobalGet(moduleInterop.scratchChunk), LocalSet(savedChunk)]);
 			body = body.concat([GlobalGet(moduleInterop.scratchTop), LocalSet(savedTop)]);
+		}
 		for (index in 0...arguments.length)
 			switch native.argumentModes[index] {
 				case BytesInput(_) | BytesInputOutput(_):
@@ -747,8 +759,6 @@ class WasmGcInterop implements WasmInteropRepresentation {
 					body.push(End);
 				case _:
 			}
-		if (usesScratchBridge)
-			body = body.concat([LocalGet(savedTop), GlobalSet(moduleInterop.scratchTop)]);
 		if (bytePointerResult)
 			body = body.concat(copyNativeBytesResult(native, argumentLocals, resultLocal, outputLocal,
 				pointerLengthImportIndex, pointerReleaseImportIndex));
@@ -762,6 +772,17 @@ class WasmGcInterop implements WasmInteropRepresentation {
 				native.pointerNullable, outputLocal));
 		else if (resultLocal >= 0)
 			body = body.concat([LocalGet(resultLocal), LocalSet(outputLocal)]);
+		// Restore/free scratch memory AFTER copying any scratch-backed fixed aggregate result back to GC storage.
+		if (usesScratchBridge) {
+			if (hostScratch)
+				body = body.concat([
+					LocalGet(savedChunk),
+					LocalGet(savedTop),
+					Call(moduleInterop.scratchRestorer)
+				]);
+			else
+				body = body.concat([LocalGet(savedTop), GlobalSet(moduleInterop.scratchTop)]);
+		}
 		return Handled(body);
 	}
 
@@ -1057,7 +1078,8 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			nextLocal = 2;
 		rootRelocator = index;
 		gc.functions.set(name, index);
-		var lowering = new WasmGcInterop(gc, scratchTop, scratchAllocator, new SymbolMap(),
+		var lowering = new WasmGcInterop(gc, scratchChunk, scratchTop, scratchAllocator, scratchRestorer,
+			new SymbolMap(),
 			new WasmGcFunctionContext(gc, null, null, valueType -> {
 				locals.push({type: valueType});
 				return nextLocal++;
@@ -1069,7 +1091,8 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			restoreNext = 2;
 		rootTokenRestorer = module.addFunction(new WasmFunction(restoreName, type));
 		gc.functions.set(restoreName, rootTokenRestorer);
-		var restoring = new WasmGcInterop(gc, scratchTop, scratchAllocator, new SymbolMap(),
+		var restoring = new WasmGcInterop(gc, scratchChunk, scratchTop, scratchAllocator, scratchRestorer,
+			new SymbolMap(),
 			new WasmGcFunctionContext(gc, null, null, valueType -> {
 				restoreLocals.push({type: valueType});
 				return restoreNext++;

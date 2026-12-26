@@ -7,15 +7,25 @@
 #include <emscripten/emscripten.h>
 #include <stdint.h>
 
+#ifndef HAXEON_WEB_MEMORY_CONTRACT_VERSION
+#define HAXEON_WEB_MEMORY_CONTRACT_VERSION 1
+#endif
+
+#if HAXEON_WEB_MEMORY_CONTRACT_VERSION == 1
 /* NativeKit's bounded host heap: 0 when it sits below its limit, which the contract's host_limit repeats. */
 uint32_t nk_wasm_host_allocator_status(void);
+#endif
 
 EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_status(void) {
+#if HAXEON_WEB_MEMORY_CONTRACT_VERSION == 1
     return nk_wasm_host_allocator_status();
+#else
+    return 0;
+#endif
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_version(void) {
-    return 1;
+    return HAXEON_WEB_MEMORY_CONTRACT_VERSION;
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_page_size(void) {
@@ -35,7 +45,11 @@ EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_guest_base(void) {
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_guest_limit(void) {
+#if HAXEON_WEB_MEMORY_CONTRACT_VERSION == 1
     return HAXEON_WEB_MEMORY_SIZE;
+#else
+    return 0;
+#endif
 }
 
 EMSCRIPTEN_KEEPALIVE uint32_t haxeon_memory_contract_memory_size(void) {

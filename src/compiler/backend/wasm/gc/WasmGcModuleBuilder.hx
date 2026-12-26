@@ -122,21 +122,48 @@ class WasmGcModuleBuilder {
 		WasmModulePipeline.configureModuleMemory(module, options, memoryConfig);
 		// Static data lives in an immutable GC array rather than linear memory, so a module
 		// needs linear memory only for C FFI scratch space or an imported memory contract.
+		// When linear memory is imported without a partitioned v1 guest range, FFI scratch buffers
+		// are explicitly allocated from the host allocator (haxeon_runtime.native_alloc / native_free)
+		// instead of reserving a fixed linear-memory guest partition.
+		var hostManagedScratch = importMemory
+			&& (contract == null ? memoryBase
+			== 0 : compiler.backend.MemoryContract.MemoryContractCodec.isHostManaged(contract));
 		var staticData = WasmModuleSupport.layoutStaticData(program, 8, reachable, module),
 			staticDataInit = addGcStaticData(module, globals, plan, staticData),
 			reflectionTable = WasmGcReflection.addTable(module, globals, plan, program, usedNatives, reachable),
 			memoryEnd = memoryBase + 8;
-		var scratchTop = -1;
+		var scratchChunk = -1, scratchTop = -1, scratchEnd = -1;
 		if (requiresScratchMemory || requiresLinearMemory || importMemory) {
-			module.memoryMin = WasmModuleSupport.memoryPages(contract == null ? memoryEnd : contract.memorySize);
+			module.memoryMin = hostManagedScratch
+				? 0 : WasmModuleSupport.memoryPages(contract == null ? memoryEnd : contract.memorySize);
 			module.exportMemory = !importMemory && (requiresScratchMemory || requiresLinearMemory);
 		}
 		if (requiresScratchMemory) {
-			scratchTop = module.globals.length;
-			module.globals.push({type: I32, mutable: true, init: [I32Const(memoryEnd)]});
+			if (hostManagedScratch) {
+				scratchChunk = module.globals.length;
+				module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
+				scratchTop = module.globals.length;
+				module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
+				scratchEnd = module.globals.length;
+				module.globals.push({type: I32, mutable: true, init: [I32Const(0)]});
+			} else {
+				scratchTop = module.globals.length;
+				module.globals.push({type: I32, mutable: true, init: [I32Const(memoryEnd)]});
+			}
 		}
 		addGcCNativeImports(module, functions, program, usedCNatives);
 		addGcRuntimeImports(module, functions, program, usedNatives, options.wasmHostStacks == true);
+		var nativeAllocImport = -1, nativeFreeImport = -1;
+		if (requiresScratchMemory && hostManagedScratch) {
+			nativeAllocImport = findOrAddHostImport(module, "haxeon_runtime", "native_alloc", {
+				parameters: [I32],
+				results: [I32]
+			});
+			nativeFreeImport = findOrAddHostImport(module, "haxeon_runtime", "native_free", {
+				parameters: [I32],
+				results: []
+			});
+		}
 		// The program's functions come before the runtime's, so a runtime function calls any of them by index: a failed
 		// check calls `std.RuntimeError.raise` (ADR 0033).
 		WasmModulePipeline.populateMethods(program, methods);
@@ -182,11 +209,18 @@ class WasmGcModuleBuilder {
 		addGcWalkRecordFunctions(module, functions, plan, program, usedNatives);
 		WasmGcValueArrays.register(gcContext, module, functions, plan, program, usedNatives, scalarAccessors);
 		WasmGcDynamicArrays.register(module, functions, plan, gcRepresentation, program, usedNatives);
-		var scratchAllocator = -1;
+		var scratchAllocator = -1, scratchRestorer = -1;
 		if (requiresScratchMemory) {
-			scratchAllocator = addGcScratchAllocator(module, scratchTop);
+			if (hostManagedScratch) {
+				scratchAllocator = addGcHostScratchAllocator(module, scratchChunk, scratchTop, scratchEnd,
+					nativeAllocImport);
+				scratchRestorer = addGcHostScratchRestorer(module, scratchChunk, scratchTop, scratchEnd,
+					nativeFreeImport);
+			} else {
+				scratchAllocator = addGcScratchAllocator(module, scratchTop);
+			}
 		}
-		var gcInterop = new WasmGcInterop(gcContext, scratchTop, scratchAllocator,
+		var gcInterop = new WasmGcInterop(gcContext, scratchChunk, scratchTop, scratchAllocator, scratchRestorer,
 			gcPointerReleaseFunctionIndices(program, reachable, functions));
 		// Records hold roots in an Array<ManagedBytes>; without one, no pointer field borrows GC bytes.
 		if (requiresScratchMemory
@@ -289,7 +323,11 @@ class WasmGcModuleBuilder {
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
 				plan.objectRootTypeIndex,
-				plan.staticDataTypeIndex
+				plan.staticDataTypeIndex,
+				scratchChunk,
+				scratchTop,
+				scratchAllocator,
+				scratchRestorer
 			], gcContext.closureProbeQueryTargets);
 		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
 			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
@@ -1117,6 +1155,195 @@ class WasmGcModuleBuilder {
 				importName = native.symbol;
 			functions.set(native.name, module.addImport(importModule, importName, type));
 		}
+	}
+
+	static function findOrAddHostImport(module:WasmModule, importModule:String, importName:String,
+			type:WasmFunctionType):Int {
+		for (index in 0...module.imports.length) {
+			var imported = module.imports[index];
+			if (imported.module == importModule && imported.name == importName)
+				return index;
+		}
+		return module.addImport(importModule, importName, type);
+	}
+
+	/**
+	 * Explicit host-allocated FFI scratch bump allocator for host-managed linear memory (contract v2 / imported memory
+	 * without a fixed guest partition). Keeps a reusable 64 KiB chunk allocated via `haxeon_runtime.native_alloc` for the
+	 * fast path and chains spilled or oversized chunks with a 16-byte intrusive header (`prevChunk`, `prevEnd`) so
+	 * re-entrant callbacks and large uploads never corrupt active arguments or host heap allocations.
+	 */
+	static function addGcHostScratchAllocator(module:WasmModule, scratchChunk:Int, scratchTop:Int, scratchEnd:Int,
+			nativeAllocImport:Int):Int {
+		var body:Array<WasmInstruction> = [
+			// Guard negative or huge sizes before adding alignment/header overhead.
+			LocalGet(0),
+			I32Const(0x7FFF0000),
+			I32LtU,
+			I32Eqz,
+			If(null),
+			Unreachable,
+			End,
+			// Fast path: bump within the active host-allocated scratch chunk.
+			GlobalGet(scratchChunk),
+			If(null),
+			GlobalGet(scratchTop),
+			LocalGet(1),
+			I32Const(1),
+			I32Sub,
+			I32Add,
+			I32Const(0),
+			LocalGet(1),
+			I32Sub,
+			I32And,
+			LocalSet(2),
+			GlobalGet(scratchTop),
+			LocalGet(2),
+			I32LeU,
+			If(null),
+			LocalGet(2),
+			LocalGet(0),
+			I32Add,
+			LocalSet(3),
+			LocalGet(2),
+			LocalGet(3),
+			I32LeU,
+			LocalGet(3),
+			GlobalGet(scratchEnd),
+			I32LeU,
+			I32And,
+			If(null),
+			LocalGet(3),
+			GlobalSet(scratchTop),
+			LocalGet(2),
+			Return,
+			End,
+			End,
+			End,
+			// Slow path: allocate a fresh chunk (at least 64 KiB, rounded up to 8 bytes) from the host.
+			I32Const(16),
+			LocalGet(0),
+			I32Add,
+			LocalGet(1),
+			I32Add,
+			I32Const(1),
+			I32Sub,
+			I32Const(7),
+			I32Add,
+			I32Const(-8),
+			I32And,
+			LocalSet(4),
+			LocalGet(4),
+			I32Const(65536),
+			I32LtU,
+			If(null),
+			I32Const(65536),
+			LocalSet(4),
+			End,
+			LocalGet(4),
+			Call(nativeAllocImport),
+			LocalTee(5),
+			I32Eqz,
+			If(null),
+			Unreachable,
+			End,
+			LocalGet(5),
+			GlobalGet(scratchChunk),
+			I32Store(0),
+			LocalGet(5),
+			GlobalGet(scratchEnd),
+			I32Store(4),
+			LocalGet(5),
+			GlobalSet(scratchChunk),
+			LocalGet(5),
+			LocalGet(4),
+			I32Add,
+			GlobalSet(scratchEnd),
+			LocalGet(5),
+			I32Const(16),
+			I32Add,
+			LocalGet(1),
+			I32Const(1),
+			I32Sub,
+			I32Add,
+			I32Const(0),
+			LocalGet(1),
+			I32Sub,
+			I32And,
+			LocalSet(2),
+			LocalGet(2),
+			LocalGet(0),
+			I32Add,
+			GlobalSet(scratchTop),
+			LocalGet(2),
+			Return
+		];
+		var type:WasmFunctionType = {parameters: [I32, I32], results: [I32]};
+		return module.addFunction(new WasmFunction("__haxeon_gc_ffi_scratch_alloc", type, [
+			{type: I32},
+			{type: I32},
+			{type: I32},
+			{type: I32}
+		], body));
+	}
+
+	/**
+	 * Restores the host-allocated FFI scratch stack to `(savedChunk, savedTop)`, freeing any spilled or oversized chunks
+	 * via `haxeon_runtime.native_free` while keeping one 64 KiB base chunk warm for subsequent calls.
+	 */
+	static function addGcHostScratchRestorer(module:WasmModule, scratchChunk:Int, scratchTop:Int, scratchEnd:Int,
+			nativeFreeImport:Int):Int {
+		var body:Array<WasmInstruction> = [
+			Block(null),
+			Loop(null),
+			GlobalGet(scratchChunk),
+			LocalTee(2),
+			LocalGet(0),
+			I32Eq,
+			BrIf(1),
+			LocalGet(2),
+			I32Load(0),
+			LocalSet(3),
+			LocalGet(2),
+			I32Load(4),
+			LocalSet(4),
+			LocalGet(0),
+			I32Eqz,
+			LocalGet(3),
+			I32Eqz,
+			I32And,
+			GlobalGet(scratchEnd),
+			LocalGet(2),
+			I32Sub,
+			I32Const(65536),
+			I32LeU,
+			I32And,
+			If(null),
+			LocalGet(2),
+			I32Const(16),
+			I32Add,
+			GlobalSet(scratchTop),
+			Return,
+			End,
+			LocalGet(3),
+			GlobalSet(scratchChunk),
+			LocalGet(4),
+			GlobalSet(scratchEnd),
+			LocalGet(2),
+			Call(nativeFreeImport),
+			Br(0),
+			End,
+			End,
+			LocalGet(1),
+			GlobalSet(scratchTop),
+			Return
+		];
+		var type:WasmFunctionType = {parameters: [I32, I32], results: []};
+		return module.addFunction(new WasmFunction("__haxeon_gc_ffi_scratch_restore", type, [
+			{type: I32},
+			{type: I32},
+			{type: I32}
+		], body));
 	}
 
 	static function addGcScratchAllocator(module:WasmModule, scratchTop:Int):Int {

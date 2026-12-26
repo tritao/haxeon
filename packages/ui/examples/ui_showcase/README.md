@@ -117,20 +117,22 @@ Japanese fonts plus Noto Emoji from the Skribidi test assets. Caret cases assert
 code-point offset, affinity, and direction for Latin, Arabic, Hebrew, CJK, and
 emoji runs, independent of fonts installed on the CI host.
 
-The Web host uses version 1 of a generated shared linear-memory contract:
+The Web host uses a versioned linear-memory contract between C++, Haxeon, and
+the browser:
 
-```text
-[0, 128 MiB)       NativeKit/Emscripten host heap
-[128, 256 MiB)     Haxeon guest heap
-```
+- **`wasm32` (contract version 1, partitioned):** fixed linear memory split into
+  `[0, 128 MiB)` for NativeKit's bounded dlmalloc host allocator and
+  `[128, 256 MiB)` for the Haxeon `wasm32` managed guest heap.
+- **`wasm-gc` (contract version 2, host-managed):** guest objects live in the
+  browser engine's GC heap, so the host drops `NativeKit::wasm_host_allocator`
+  and uses Emscripten's own native allocator with dynamic memory growth
+  (`-sALLOW_MEMORY_GROWTH=1`, starting at 16 MiB). FFI scratch buffers and
+  explicit native buffers (UI scene store, `NativeArena`) are allocated from
+  Emscripten's allocator.
 
-The generated JSON contract is consumed by C++, Haxeon, and the browser. The
-NativeKit host uses an explicit bounded allocator rooted at Emscripten's heap
-base and refuses allocations outside the host region. The browser compares the
-host exports with the guest Wasm contract section before instantiating the
-guest. This keeps the two allocators from silently overlapping; a future
-dynamic-memory implementation must negotiate a new contract version instead of
-enabling independent growth.
+The browser compares the host `haxeon_memory_contract_*` exports with the guest
+Wasm `haxeon.memory.contract` section before instantiating the guest, rejecting
+any mismatch (such as loading a v1 `wasm32` guest against a v2 host).
 
 On the web the same showcase project builds with its `web/` runner: the page
 (`web/index.html`), the program's exports (`web/exports.txt`) and the native

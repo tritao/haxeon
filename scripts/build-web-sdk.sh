@@ -70,7 +70,14 @@ generated_ui="$build/generated-ui"
 write_fragment "$generated" nativekit canvas ui audio
 write_fragment "$generated_ui" nativekit canvas ui
 
-EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
+if [[ -f "$nativekit/.tools/emsdk/emsdk_env.sh" ]]; then
+    EMSDK_QUIET=1 source "$nativekit/.tools/emsdk/emsdk_env.sh"
+elif [[ -n "${EMSDK:-}" && -f "$EMSDK/emsdk_env.sh" ]]; then
+    EMSDK_QUIET=1 source "$EMSDK/emsdk_env.sh"
+elif ! command -v emcmake >/dev/null 2>&1; then
+    echo "Emscripten not found: install vendor/nativekit/.tools/emsdk or set EMSDK" >&2
+    exit 1
+fi
 mkdir -p "$destination/.."
 cp "$root/stdlib/runtime/wasm/haxeon-host.js" "$destination/../"
 
@@ -93,6 +100,18 @@ build_profile() {
     cp "$pbuild"/host/{host.js,host.wasm,haxeon_memory_contract.json} "$dest/"
 }
 
-build_profile canvas "$destination" "$generated" -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
-build_profile ui "$destination-ui" "$generated_ui" -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
-build_profile skribidi "$destination-skribidi" "$generated" -DNKCANVAS_WEB_CANVAS_TEXT=OFF -DNKCANVAS_EMBED_DEFAULT_FONT=ON
+# Partitioned (v1, bounded dlmalloc arena) hosts for wasm32.
+build_profile canvas "$destination" "$generated" \
+    -DHAXEON_WEB_MEMORY_MODE=partitioned -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile ui "$destination-ui" "$generated_ui" \
+    -DHAXEON_WEB_MEMORY_MODE=partitioned -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile skribidi "$destination-skribidi" "$generated" \
+    -DHAXEON_WEB_MEMORY_MODE=partitioned -DNKCANVAS_WEB_CANVAS_TEXT=OFF -DNKCANVAS_EMBED_DEFAULT_FONT=ON
+
+# Host-managed (v2, Emscripten native allocator with ALLOW_MEMORY_GROWTH=1) hosts for wasm-gc.
+build_profile canvas-gc "$destination-gc" "$generated" \
+    -DHAXEON_WEB_MEMORY_MODE=host-managed -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile ui-gc "$destination-gc-ui" "$generated_ui" \
+    -DHAXEON_WEB_MEMORY_MODE=host-managed -DNKCANVAS_WEB_CANVAS_TEXT=ON -DNKCANVAS_EMBED_DEFAULT_FONT=OFF
+build_profile skribidi-gc "$destination-gc-skribidi" "$generated" \
+    -DHAXEON_WEB_MEMORY_MODE=host-managed -DNKCANVAS_WEB_CANVAS_TEXT=OFF -DNKCANVAS_EMBED_DEFAULT_FONT=ON

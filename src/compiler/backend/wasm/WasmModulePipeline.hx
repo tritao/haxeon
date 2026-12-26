@@ -53,7 +53,7 @@ class WasmModulePipeline {
 		module.sharedMemory = options.sharedMemory == true;
 		if (module.sharedMemory) {
 			var contract = config.contract;
-			if (!config.importMemory || contract == null)
+			if (!config.importMemory || contract == null || contract.memorySize <= 0)
 				throw new InternalError("Shared Wasm memory requires imported memory and a bounded contract");
 			module.memoryMax = WasmModuleSupport.memoryPages(contract.memorySize);
 		}

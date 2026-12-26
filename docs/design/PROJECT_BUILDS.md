@@ -181,7 +181,8 @@ app template. The SDK builds the host AAR from `native/android` when the Android
 
 `web/` owns the page, canvas and fonts. Its build stages the page, the program (`main.wasm`), the SDK's
 `platforms/web/haxeon-host.js` and the app's **native host** under `build/web/<target>/`. Both Wasm targets use the same
-page, loader and host.
+page and loader; `wasm32` builds a partitioned (v1) host (`build/web/native/`) and `wasm-gc` builds a host-managed (v2)
+host (`build/web/native-wasm-gc/`).
 
 The native host is the app's native packages built with Emscripten into one module (`host/host.js` and `host/host.wasm`),
 whose linear memory the program imports and whose exports are the C functions the program calls. `web/CMakeLists.txt` is
@@ -192,7 +193,8 @@ on the desktop, and links their libraries (`native.cmake.libraries`, or the targ
 
 1. writes the fragment and configures the host once with `emcmake` (Emscripten's from `EMSDK`, then `PATH`, then the
    emsdk a checkout installs with `vendor/nativekit/tools/setup-web.sh`; without one the build fails and says to install
-   emsdk), into `build/web/native/`;
+   emsdk), into `build/web/native/` (`-DHAXEON_WEB_MEMORY_MODE=partitioned`) for `wasm32` or
+   `build/web/native-wasm-gc/` (`-DHAXEON_WEB_MEMORY_MODE=host-managed`) for `wasm-gc`;
 2. compiles the program against the host's memory contract, `host/haxeon_memory_contract.json`, which configuring wrote,
    with the instrumentation a benchmark reads when the build asks for it (`--wasm-memory-stats` on wasm32,
    `--wasm-gc-allocation-count` on wasm-gc), so an instrumented bundle is built and staged like any other;
@@ -201,24 +203,34 @@ on the desktop, and links their libraries (`native.cmake.libraries`, or the targ
    section, so the host keeps only what the program calls;
 4. builds the host with CMake, and stages it as the page's `host/`.
 
-Host and program share one memory by the **memory contract**: the host's heap from address 0 up to NativeKit's bounded
-host allocator's limit (`NK_WASM_HOST_HEAP_LIMIT`), the program's memory from there to the end (`HAXEON_WEB_MEMORY_SIZE`),
-a fixed size. The compiler places the program's memory by the contract file, the host exports it as
-`haxeon_memory_contract_*`, and `haxeon-host.js` (`mountApp`) loads `host/host.js`, reads and checks the host's contract
-against the program's `haxeon.memory.contract` section, forwards each import to the host's `_name` export, and adds the
-program's callbacks to the host's function table (`addFunction`, `-sALLOW_TABLE_GROWTH`). The allocator is NativeKit's, so
-a host needs the `haxeon-nativekit` package in the graph, which every native package for the web builds on.
+Host and program agree on linear memory by a versioned **memory contract** (`haxeon_memory_contract.json` at compile time,
+`haxeon_memory_contract_*` exports checked against the program's `haxeon.memory.contract` section by `haxeon-host.js`):
+
+- **Version 1 (`wasm32`, `partitioned`):** the host's heap runs from address 0 up to NativeKit's bounded host allocator's
+  limit (`NK_WASM_HOST_HEAP_LIMIT`), and the `wasm32` program's managed heap runs from there to the end of fixed memory
+  (`HAXEON_WEB_MEMORY_SIZE`). This links `NativeKit::wasm_host_allocator`, so a `wasm32` host needs the `haxeon-nativekit`
+  package in its graph.
+- **Version 2 (`wasm-gc`, `host-managed`):** guest objects live in the engine's GC heap rather than linear memory, so the
+  host drops `NativeKit::wasm_host_allocator` and uses Emscripten's own native allocator with dynamic growth
+  (`-sALLOW_MEMORY_GROWTH=1`, starting at `HAXEON_WEB_INITIAL_MEMORY`, 16 MiB by default). The `wasm-gc` guest allocates
+  explicit FFI scratch chunks and `NativeArena` blocks from Emscripten's `malloc`/`free`, and reads/writes host-owned
+  buffers (such as the UI layout scene store) directly through `env.memory`.
+
+In both modes `haxeon-host.js` (`mountApp`) loads `host/host.js`, reads and checks the host's contract against the
+program's `haxeon.memory.contract` section (rejecting a v1 `wasm32` guest against a v2 host), forwards each import to the
+host's `_name` export, and adds the program's callbacks to the host's function table (`addFunction`, `-sALLOW_TABLE_GROWTH`).
 
 An app with event-driven rendering can pass `wakeOnDemand: true` to `mountApp`. Native events and surface frame callbacks
 wake the guest. The app's poll interval, animation deadlines and caret timers can also schedule work. Apps that need to
 poll continuously can omit the option. Bundles with older hosts or guests keep the continuous loop until rebuilt with
 wake support.
 
-An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host`: NativeKit, the UI and audio,
-exporting every function of their bindings) uses that one instead and needs no Emscripten; `scripts/build-web-sdk.sh`
-builds it with the same `haxeon_add_web_host`, from a fragment of its own. The UI package's showcase is such an app
-(`packages/ui/examples/ui_showcase`): its web diagnostics C is a native package of its own, so it builds its host, and its
-runner subsets the fonts its page loads into the host's `fonts/`.
+An app whose native packages are all in the SDK's **prebuilt host** (`platforms/web/host*` for `wasm32`,
+`platforms/web/host-gc*` for `wasm-gc`: NativeKit, the UI and audio, exporting every function of their bindings) uses that
+one instead and needs no Emscripten; `scripts/build-web-sdk.sh` builds both profiles with the same `haxeon_add_web_host`,
+from a fragment of its own. The UI package's showcase is such an app (`packages/ui/examples/ui_showcase`): its web
+diagnostics C is a native package of its own, so it builds its host, and its runner subsets the fonts its page loads into
+the host's `fonts/`.
 
 ## Runner versions, SDK-managed defaults, and ejection
 

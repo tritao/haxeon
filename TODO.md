@@ -35,14 +35,6 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   [docs/design/APP_PLATFORM_CLEANUP.md](docs/design/APP_PLATFORM_CLEANUP.md).
   Writing shaders in Haxeon itself is deferred to
   [docs/design/SHADERS.md](docs/design/SHADERS.md).
-- **Drop the shared Wasm host heap once web uses `wasm-gc`.** On the web,
-  NativeKit's Emscripten host and Haxeon's `wasm32` guest share one linear
-  memory via a fixed dlmalloc arena
-  ([vendor/nativekit/docs/wasm-host-memory.md](vendor/nativekit/docs/wasm-host-memory.md)).
-  With `wasm-gc`, guest objects live in the engine heap so the host can return
-  to Emscripten's own allocator. First audit what still needs shared byte
-  regions (pointer-passed buffers, audio worklet memory) and give those explicit
-  shared buffers.
 - **Upstream HashLink fork fixes (waiting on user go-ahead).** Offer patches
   upstream so merges stay easy: self-looping block (`696b2c1`), catch slots
   (`56f9452`), referenced registers in one stack home (`e289d5c`), and

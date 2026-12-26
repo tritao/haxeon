@@ -119,10 +119,22 @@ var HaxeonWasmHost = (() => {
     const module = source instanceof WebAssembly.Module ? source
       : await WebAssembly.compileStreaming(source instanceof Response || source instanceof Promise ? source : fetch(source));
     const guestContract = memoryContract(module);
-    if (contract && guestContract)
-      for (const field of CONTRACT_FIELDS)
-        if (guestContract[field] !== contract[field])
-          throw new Error(`guest and host memory contracts differ in ${field}`);
+    if (contract && guestContract) {
+      if (contract.version === 2 && guestContract.version === 1)
+        throw new Error("guest requires partitioned linear memory (contract v1), but host uses host-managed memory (contract v2)");
+      if (contract.version === 1 && guestContract.version === 1) {
+        for (const field of CONTRACT_FIELDS)
+          if (guestContract[field] !== contract[field])
+            throw new Error(`guest and host memory contracts differ in ${field}`);
+      } else if (guestContract.version === 2) {
+        if (guestContract.pageSize !== contract.pageSize)
+          throw new Error("guest and host memory contracts differ in pageSize");
+        if (contract.version === 2 && guestContract.memorySize !== contract.memorySize)
+          throw new Error("guest and host memory contracts differ in memorySize");
+      } else {
+        throw new Error(`unsupported guest memory contract version ${guestContract.version}`);
+      }
+    }
     let exports = null;
     const pending = ["", ""], sinks = [print, printError];
     const decoder = new TextDecoder();
@@ -311,8 +323,11 @@ var HaxeonWasmHost = (() => {
 
   /**
    * The memory contract the Emscripten host keeps with the guest (cmake/sdk/HaxeonWebHost.cmake), read from its
-   * haxeon_memory_contract_* exports and checked: the host's heap below the guest's memory, which runs to the end of
-   * `hostMemory`, and the host's allocator inside its part.
+   * haxeon_memory_contract_* exports and checked:
+   * - version 1 (partitioned, for wasm32): the host's bounded heap below the guest's linear memory, which runs to the
+   *   end of fixed `hostMemory`;
+   * - version 2 (host-managed, for wasm-gc): Emscripten's own native allocator with no fixed guest linear partition;
+   *   `memorySize` is 0 for growable memory or a page-aligned maximum for bounded/shared memory.
    */
   function emscriptenContract(Module, hostMemory) {
     // The exports return i32, which reads as negative at and past 2 GiB.
@@ -326,17 +341,29 @@ var HaxeonWasmHost = (() => {
       memorySize: Module["_haxeon_memory_contract_memory_size"]() >>> 0
     };
     const status = Module["_haxeon_memory_contract_status"]();
-    if (contract.version !== 1)
-      throw new Error("unsupported memory contract version " + contract.version);
-    if (status !== 0)
-      throw new Error("native heap crossed the Haxeon guest boundary");
-    if (contract.hostBase !== 0 || contract.hostLimit !== contract.guestBase ||
-        contract.guestBase >= contract.guestLimit || contract.guestLimit !== contract.memorySize ||
-        contract.pageSize !== 65536 || contract.memorySize % contract.pageSize !== 0)
-      throw new Error("native memory partition is invalid");
-    if (!hostMemory || hostMemory.buffer.byteLength !== contract.memorySize)
-      throw new Error("shared memory size does not match the Haxeon contract");
-    return contract;
+    if (contract.version === 1) {
+      if (status !== 0)
+        throw new Error("native heap crossed the Haxeon guest boundary");
+      if (contract.hostBase !== 0 || contract.hostLimit !== contract.guestBase ||
+          contract.guestBase >= contract.guestLimit || contract.guestLimit !== contract.memorySize ||
+          contract.pageSize !== 65536 || contract.memorySize % contract.pageSize !== 0)
+        throw new Error("native memory partition is invalid");
+      if (!hostMemory || hostMemory.buffer.byteLength !== contract.memorySize)
+        throw new Error("shared memory size does not match the Haxeon contract");
+      return contract;
+    }
+    if (contract.version === 2) {
+      if (status !== 0)
+        throw new Error("native host memory initialization failed");
+      if (contract.hostBase !== 0 || contract.hostLimit !== 0 ||
+          contract.guestBase !== 0 || contract.guestLimit !== 0 ||
+          contract.pageSize !== 65536 || contract.memorySize % contract.pageSize !== 0)
+        throw new Error("host-managed memory contract is invalid");
+      if (!hostMemory || (contract.memorySize !== 0 && hostMemory.buffer.byteLength > contract.memorySize))
+        throw new Error("host memory does not satisfy the Haxeon contract");
+      return contract;
+    }
+    throw new Error("unsupported memory contract version " + contract.version);
   }
 
 
@@ -347,7 +374,8 @@ var HaxeonWasmHost = (() => {
     const bytes = await response.arrayBuffer();
     onBytes(bytes);
     const {instance} = await WebAssembly.instantiate(bytes, imports);
-    const memory = Object.values(instance.exports).find(value => value instanceof WebAssembly.Memory);
+    const memory = Object.values(instance.exports).find(value => value instanceof WebAssembly.Memory)
+      || (imports && imports.env && imports.env.memory instanceof WebAssembly.Memory ? imports.env.memory : null);
     return {instance, memory};
   }
 

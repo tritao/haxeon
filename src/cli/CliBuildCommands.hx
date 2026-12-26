@@ -254,7 +254,7 @@ class CliBuildCommands {
 
 		var home = Cli.haxeonHome(),
 			app = program == null ? project.manifest.app : null,
-			webHost = app != null && targetInfo.isWasm() ? AppRunner.webHost(project, home) : null;
+			webHost = app != null && targetInfo.isWasm() ? AppRunner.webHost(project, home, targetInfo) : null;
 		NativeTargetSupport.validate(project, targetInfo, webHost != null || (command == Test && targetInfo.isWasm()),
 			targetInfo.isWasm());
 		if (hostBuild) {
@@ -574,7 +574,7 @@ class CliBuildCommands {
 				"main.wasm"
 			]) : Cli.resolvePath(options.output, project.root);
 			if (webHost != null && app != null && !options.plan)
-				AppRunner.prepareWebHost(project, app, home, webHost, output, options.quiet);
+				AppRunner.prepareWebHost(project, app, home, targetInfo, webHost, output, options.quiet);
 			if (options.quiet)
 				BuildOutput.capture();
 			var started = announceBuild(options, project, targetName, options.buildMode);

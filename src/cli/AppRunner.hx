@@ -205,10 +205,12 @@ class AppRunner {
 	/**
 	 * The directory of the native host a web app's page loads beside its program, or null when no package the app depends on has
 	 * native code. The host directory holds `host.js`, `host.wasm` and the `haxeon_memory_contract.json` the program is compiled
-	 * against, and is bundled as the page's `host/`. It is the SDK's prebuilt host when that has every native package of the app,
-	 * and otherwise the host the app's web runner builds from the generated fragment with Emscripten (`prepareWebHost`).
+	 * against, and is bundled as the page's `host/`. `wasm32` uses a partitioned (v1) host with NativeKit's bounded allocator;
+	 * `wasm-gc` uses a host-managed (v2) host with Emscripten's own native allocator. It is the SDK's prebuilt host when that
+	 * has every native package of the app, and otherwise the host the app's web runner builds from the generated fragment with
+	 * Emscripten (`prepareWebHost`).
 	 */
-	public static function webHost(project:ResolvedProject, home:String):Null<String> {
+	public static function webHost(project:ResolvedProject, home:String, target:Target):Null<String> {
 		var needsHost = false, prebuilt = true, usesAudio = false;
 		for (resolved in project.packages.packages) {
 			var native = resolved.manifest.native;
@@ -225,20 +227,31 @@ class AppRunner {
 		var app = project.manifest.app;
 		if (app != null && app.webTrimHost && emcmake(home) != null)
 			prebuilt = false;
-		var sdkHost = if (app != null && app.webText == "skribidi")
-			Path.join([home, "platforms", "web", "host-skribidi"]);
-		else {
-			var uiHost = Path.join([home, "platforms", "web", "host-ui"]);
-			!usesAudio && FileSystem.exists(Path.join([uiHost, CONTRACT])) ? uiHost : Path.join([
-				home,
-				"platforms",
-				"web",
-				"host"
-			]);
-		};
-		return prebuilt && FileSystem.exists(Path.join([sdkHost, CONTRACT])) ? sdkHost : Path.join([
-			webNativeDirectory(project),
-			"host"
+		var wasmGc = isWasmGc(target);
+		if (prebuilt) {
+			var preferred = prebuiltWebHost(home, app, usesAudio, wasmGc);
+			if (FileSystem.exists(Path.join([preferred, CONTRACT])))
+				return preferred;
+			// Fall back to a prebuilt v1 host on older SDKs without host-gc when Emscripten is unavailable.
+			if (wasmGc && emcmake(home) == null) {
+				var legacy = prebuiltWebHost(home, app, usesAudio, false);
+				if (FileSystem.exists(Path.join([legacy, CONTRACT])))
+					return legacy;
+			}
+		}
+		return Path.join([webNativeDirectory(project, target), "host"]);
+	}
+
+	static function prebuiltWebHost(home:String, app:Null<AppManifest>, usesAudio:Bool, wasmGc:Bool):String {
+		var prefix = wasmGc ? "host-gc" : "host";
+		if (app != null && app.webText == "skribidi")
+			return Path.join([home, "platforms", "web", '$prefix-skribidi']);
+		var uiHost = Path.join([home, "platforms", "web", '$prefix-ui']);
+		return !usesAudio && FileSystem.exists(Path.join([uiHost, CONTRACT])) ? uiHost : Path.join([
+			home,
+			"platforms",
+			"web",
+			prefix
 		]);
 	}
 
@@ -247,12 +260,11 @@ class AppRunner {
 	 * one its build makes (`webHost`), so that the host's memory contract is there for the program's compile. The build itself
 	 * follows the program's (`bundleWeb`), whose imports are the host's exports.
 	 */
-	public static function prepareWebHost(project:ResolvedProject, app:AppManifest, home:String, host:String,
-			module:String,
-			quiet:Bool):Void {
-		if (!builtByRunner(project, host))
+	public static function prepareWebHost(project:ResolvedProject, app:AppManifest, home:String, target:Target,
+			host:String, module:String, quiet:Bool):Void {
+		if (!builtByRunner(project, target, host))
 			return;
-		var binary = webNativeDirectory(project);
+		var binary = webNativeDirectory(project, target);
 		var runner = runnerDirectory(project, app, home, "web");
 		if (!FileSystem.exists(Path.join([runner, "CMakeLists.txt"])))
 			throw new UsageError('The SDK\'s prebuilt web host lacks native packages this app depends on (${hostPackages(project).join(", ")}), '
@@ -266,6 +278,7 @@ class AppRunner {
 				+ 'the SDK\'s prebuilt web host does not replace: install emsdk (https://emscripten.org/docs/getting_started/) and put '
 				+ 'emcmake on PATH or set EMSDK');
 		var ninja = NativeCMakeProvider.ninjaExecutable(home);
+		var memoryMode = isWasmGc(target) ? "host-managed" : "partitioned";
 		var status = ProcessRunner.run(emcmake, [
 			"cmake",
 			"-S",
@@ -277,6 +290,7 @@ class AppRunner {
 			"-DCMAKE_BUILD_TYPE=Release",
 			"-DCMAKE_C_FLAGS_RELEASE=-Oz -DNDEBUG",
 			"-DCMAKE_CXX_FLAGS_RELEASE=-Oz -DNDEBUG",
+			'-DHAXEON_WEB_MEMORY_MODE=$memoryMode',
 			'-DHAXEON_GENERATED_DIR=${Path.directory(fragment)}'
 		].concat(Path.isAbsolute(ninja) ? ['-DCMAKE_MAKE_PROGRAM=$ninja'] : [])
 			.concat(NativeCompilerCache.configureArguments(NativeCompilerCache.executable(home))),
@@ -297,7 +311,7 @@ class AppRunner {
 			runner = runnerDirectory(project, app, home, platform),
 			targetName = target.toString(),
 			bundle = Path.join([buildDirectory(project, platform), targetName]),
-			binary = webNativeDirectory(project);
+			binary = webNativeDirectory(project, target);
 		FileSystem.createDirectory(bundle);
 		for (entry in FileSystem.readDirectory(runner))
 			// The host's CMake project and runner metadata are not part of the page.
@@ -309,7 +323,7 @@ class AppRunner {
 			File.copy(module, bundledModule);
 		if (release && (targetName == "wasm32" || targetName == "wasm-gc"))
 			optimizeWasmModule(home, bundledModule, project.root, targetName == "wasm-gc");
-		if (host != null && builtByRunner(project, host)) {
+		if (host != null && builtByRunner(project, target, host)) {
 			writeIfChanged(webExports(project), haxe.Json.stringify(hostExports(project, bundledModule)) + "\n");
 			if (ProcessRunner.run("cmake", ["--build", binary], project.root, new Map(), !quiet) != 0)
 				throw new UsageError('Building the web app\'s native host in $binary failed');
@@ -328,13 +342,16 @@ class AppRunner {
 	/** The memory contract's file in a host directory. */
 	static inline final CONTRACT = "haxeon_memory_contract.json";
 
+	static inline function isWasmGc(target:Target):Bool
+		return target.toString() == "wasm-gc";
+
 	/** The CMake build of the app's web native host, whose `host/` is the host directory. */
-	static function webNativeDirectory(project:ResolvedProject):String
-		return Path.join([buildDirectory(project, "web"), "native"]);
+	static function webNativeDirectory(project:ResolvedProject, target:Target):String
+		return Path.join([buildDirectory(project, "web"), isWasmGc(target) ? "native-wasm-gc" : "native"]);
 
 	/** Whether `host` is the one the app's web runner builds, not the SDK's prebuilt host. */
-	static function builtByRunner(project:ResolvedProject, host:String):Bool
-		return Path.normalize(Path.directory(host)) == Path.normalize(webNativeDirectory(project));
+	static function builtByRunner(project:ResolvedProject, target:Target, host:String):Bool
+		return Path.normalize(Path.directory(host)) == Path.normalize(webNativeDirectory(project, target));
 
 	/** The JSON list of the host's exports, which the fragment names as HAXEON_WEB_EXPORTS. */
 	static function webExports(project:ResolvedProject):String

@@ -176,6 +176,8 @@ class WasmLinearModuleBuilder {
 		var memoryConfig = WasmModulePipeline.validateMemoryConfig(options);
 		importMemory = memoryConfig.importMemory;
 		contract = memoryConfig.contract;
+		if (contract != null && compiler.backend.MemoryContract.MemoryContractCodec.isHostManaged(contract))
+			throw new InternalError("Wasm32 requires a partitioned linear-memory contract (version 1); version 2 is for Wasm GC only");
 		var memoryBase = memoryConfig.memoryBase;
 		exportedFunctions = boundaryExportNames;
 		WasmModulePipeline.configureModuleMemory(module, options, memoryConfig);

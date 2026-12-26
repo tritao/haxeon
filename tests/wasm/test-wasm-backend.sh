@@ -1175,3 +1175,110 @@ vm.runInThisContext(fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-
   process.exitCode = 1;
 });
 JS
+
+# Host-managed wasm-gc FFI scratch allocator: warm 64 KiB chunk reuse, >64 KiB spill + immediate free,
+# re-entrant callback spill preserving outer arguments, and fixed-aggregate copy-before-free (poison-on-free).
+cat > "$out_dir/HostScratch.hxi" <<'HXI'
+interface HostScratch @target("portable-abi32") @library("host_scratch") {
+  struct pair_val { a: i32; b: i32; }
+  extern fn sum_bytes(data: ptr<const<u8>> @in_array("len"), len: u32) -> i32;
+  extern fn reenter_with_bytes(data: ptr<const<u8>> @in_array("len"), len: u32) -> i32;
+  extern fn make_pair_after_bytes(data: ptr<const<u8>> @in_array("len"), len: u32) -> pair_val;
+}
+HXI
+cat > "$out_dir/host-scratch-test.hx" <<'HX'
+import HostScratch;
+function onReenter():Int {
+  var big = haxe.io.Bytes.alloc(131072);
+  big.set(0, 7);
+  big.set(131071, 8);
+  return HostScratch.sum_bytes(big);
+}
+function main():Int {
+  var small = haxe.io.Bytes.alloc(16);
+  small.set(0, 1);
+  small.set(15, 2);
+  if (HostScratch.sum_bytes(small) != 3) return 1;
+  if (HostScratch.sum_bytes(small) != 3) return 2;
+  var large = haxe.io.Bytes.alloc(131072);
+  large.set(0, 10);
+  large.set(131071, 20);
+  if (HostScratch.sum_bytes(large) != 30) return 3;
+  // Re-entrant callback spills a >64 KiB chunk while outer small bytes remain live.
+  if (HostScratch.reenter_with_bytes(small) != 18) return 4;
+  // Fixed aggregate returned by value after a >64 KiB argument spilled a chunk: must be copied before chunk free.
+  var pair = HostScratch.make_pair_after_bytes(large);
+  if (pair.get_a() != 30 || pair.get_b() != 12) return 5;
+  return 42;
+}
+HX
+cat > "$out_dir/contract-v2.json" <<'JSON'
+{"name":"nativekit-haxeon-linear-memory","version":2,"address_model":"wasm32","page_size":65536,"host_base":0,"host_limit":0,"guest_base":0,"guest_limit":0,"memory_size":0}
+JSON
+haxeon_compile_async \
+  --target=wasm-gc --output="$out_dir/wasm-gc-host-scratch.wasm" --entry=host-scratch-test \
+  --export=host-scratch-test.onReenter --wasm-import-memory --wasm-memory-contract="$out_dir/contract-v2.json" \
+  --root="$out_dir" --ffi-interface="$out_dir/HostScratch.hxi" "$out_dir/host-scratch-test.hx"
+haxeon_compile_wait
+node - "$root_dir" "$out_dir" <<'JS'
+const fs = require("fs"), path = require("path"), vm = require("vm");
+const root = process.argv[2], out = process.argv[3];
+vm.runInThisContext(fs.readFileSync(path.join(root, "stdlib/runtime/wasm/haxeon-host.js"), "utf8"));
+(async () => {
+  const memory = new WebAssembly.Memory({initial: 16});
+  const live = new Map();
+  let cursor = 65536, totalAllocs = 0, totalFrees = 0;
+  const allocate = size => {
+    const aligned = (size + 15) & ~15;
+    while (cursor + aligned > memory.buffer.byteLength) memory.grow(16);
+    const ptr = cursor;
+    cursor += aligned;
+    live.set(ptr, aligned);
+    totalAllocs++;
+    return ptr;
+  };
+  const release = ptr => {
+    const size = live.get(ptr);
+    if (size === undefined) throw new Error(`invalid or double free at ${ptr}`);
+    // Poison freed memory immediately to catch any use-after-free (e.g. fixed-struct return or outer arg).
+    new Uint8Array(memory.buffer, ptr, size).fill(0xdd);
+    live.delete(ptr);
+    totalFrees++;
+  };
+  let exports;
+  const emscripten = {
+    _sum_bytes: (ptr, len) => {
+      const bytes = new Uint8Array(memory.buffer, ptr >>> 0, len >>> 0);
+      let sum = 0;
+      for (let i = 0; i < bytes.length; i++) sum += bytes[i];
+      return sum;
+    },
+    _reenter_with_bytes: (ptr, len) => {
+      const before = emscripten._sum_bytes(ptr, len);
+      const inner = exports["host-scratch-test.onReenter"]();
+      const after = emscripten._sum_bytes(ptr, len);
+      if (before !== after) throw new Error(`outer scratch corrupted across re-entrant spill (${before} vs ${after})`);
+      return after + inner;
+    },
+    _make_pair_after_bytes: (outPtr, dataPtr, len) => {
+      const sum = emscripten._sum_bytes(dataPtr, len);
+      const view = new DataView(memory.buffer);
+      view.setInt32(outPtr >>> 0, sum, true);
+      view.setInt32((outPtr >>> 0) + 4, 12, true);
+    }
+  };
+  const contract = {version: 2, pageSize: 65536, hostBase: 0, hostLimit: 0, guestBase: 0, guestLimit: 0, memorySize: 0};
+  const mod = new WebAssembly.Module(fs.readFileSync(path.join(out, "wasm-gc-host-scratch.wasm")));
+  const started = await HaxeonWasmHost.instantiate(mod, {emscripten, memory, contract, allocate, release});
+  exports = started.exports;
+  const result = exports.main();
+  if (result !== 42) throw new Error(`wasm-gc host scratch test failed with ${result}`);
+  // Only the single reusable 64 KiB warm slab remains live; all 3 spilled >64 KiB chunks were freed!
+  if (live.size !== 1 || totalFrees !== 3 || totalAllocs !== 4)
+    throw new Error(`unexpected scratch allocator stats: allocs=${totalAllocs}, frees=${totalFrees}, live=${live.size}`);
+  console.log("PASS: wasm-gc host-managed FFI scratch chunk reuse, spill/free, re-entrancy, and poison-on-free fixed return");
+})().catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});
+JS
