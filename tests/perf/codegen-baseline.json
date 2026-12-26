@@ -27,7 +27,7 @@
 			"why": "Maximum HL registers in any single function of numeric; guards single-function register pressure."
 		},
 		"codegen_numeric_hl_dyn_box_ops": {
-			"value": 3,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in numeric; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -97,7 +97,7 @@
 			"why": "Maximum HL registers in any single function of trees; guards single-function register pressure."
 		},
 		"codegen_trees_hl_dyn_box_ops": {
-			"value": 3,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in trees; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -167,7 +167,7 @@
 			"why": "Maximum HL registers in any single function of dispatch; guards single-function register pressure."
 		},
 		"codegen_dispatch_hl_dyn_box_ops": {
-			"value": 8,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in dispatch; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -237,7 +237,7 @@
 			"why": "Maximum HL registers in any single function of closures; guards single-function register pressure."
 		},
 		"codegen_closures_hl_dyn_box_ops": {
-			"value": 3,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in closures; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -307,7 +307,7 @@
 			"why": "Maximum HL registers in any single function of collections; guards single-function register pressure."
 		},
 		"codegen_collections_hl_dyn_box_ops": {
-			"value": 6,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Exact count of ToDyn + SafeCast + DynGet opcodes in collections; zero tolerance so accidental boxing or dynamic dispatch regressions fail CI immediately."
 		},
@@ -362,7 +362,7 @@
 			"why": "Sum of lowered HL opcodes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_dyn_box_ops": {
-			"value": 23,
+			"value": 0,
 			"tolerance_abs": 0,
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},

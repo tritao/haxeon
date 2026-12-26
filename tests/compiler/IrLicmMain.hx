@@ -1306,6 +1306,122 @@ class IrLicmMain {
 		run(allocated.fn, driver -> driver.constNull(Obj(SymbolTable.intern("Box"))), 15, "hoist_class_id");
 	}
 
+	/**
+	 * Floating-point LICM mirrors the integer live-register budget in call-free loops and declines to hoist cheap
+	 * float `FieldGet` loads across loops that retain a real call (where all XMM registers are caller-saved on x64),
+	 * while still hoisting a loop-invariant `__math_sqrt` call and unlocking float `FieldGet`s once that call leaves.
+	 */
+	static function testFloatPressureAndCallFieldGet():Void {
+		var fbox:IrObject = {
+			name: "FBox",
+			base: null,
+			interfaces: [],
+			isValue: false,
+			fields: [
+				{name: "x", type: F64, nativeLayout: null},
+				{name: "y", type: F64, nativeLayout: null}
+			],
+			methods: []
+		};
+		var fboxProg = new IrProgram("main");
+		fboxProg.objects = [fbox];
+		var fboxTable = IrObjectTable.ofIndex(IrProgramIndex.of(fboxProg));
+
+		function buildFloatLoop(name:String, mode:String):{fn:IrFunction, preheader:Int} {
+			var b = new IrBuilder();
+			var box = b.argument("box", Obj(SymbolTable.intern("FBox")));
+			var n = b.argument("n", I32);
+			var preheader = b.createBlock();
+			var header = b.createBlock();
+			var bodyBlock = b.createBlock();
+			var exit = b.createBlock();
+			var bail = b.createBlock();
+
+			b.branch(b.equal(box, b.constNull(Obj(SymbolTable.intern("FBox")))), bail, preheader);
+			b.select(bail);
+			b.returnValue(b.constFloat(0.0));
+
+			b.select(preheader);
+			var zero = b.constInt(0), one = b.constInt(1), fzero = b.constFloat(0.0), four = b.constFloat(4.0);
+			b.jump(header);
+
+			b.select(header);
+			var iInputs:Array<IrPhiInput> = [{block: preheader.id, value: zero}];
+			var sumInputs:Array<IrPhiInput> = [{block: preheader.id, value: fzero}];
+			var i = b.phi(I32, iInputs), sum = b.phi(F64, sumInputs);
+			b.branch(b.less(i, n), bodyBlock, exit);
+
+			b.select(bodyBlock);
+			var fx = b.fieldGet(box, "x", F64);
+			var fy = b.fieldGet(box, "y", F64);
+			var term = switch mode {
+				case "variant-call":
+					var fi = b.intToFloat(i);
+					var rt = b.call("__math_sqrt", [b.add(fi, four)], F64);
+					b.add(b.add(fx, fy), rt);
+				case "invariant-call":
+					var rt = b.call("__math_sqrt", [four], F64);
+					b.add(b.add(fx, fy), rt);
+				default:
+					b.add(fx, fy);
+			};
+			var nextSum = b.add(sum, term);
+			var nextI = b.add(i, one);
+			b.jump(header);
+			iInputs.push({block: bodyBlock.id, value: nextI});
+			sumInputs.push({block: bodyBlock.id, value: nextSum});
+
+			b.select(exit);
+			b.returnValue(sum);
+			return {
+				fn: IrLicm.rewriteBody(b.finish(name, F64, Ordinary), new IrPassScratch(), fboxTable),
+				preheader: preheader.id
+			};
+		}
+
+		// 1. Call-free loop: hoists both F64 FieldGets.
+		var callFree = buildFloatLoop("f_call_free", "call-free");
+		expect(countOpcodeInBlock(callFree.fn.encodedBody(), callFree.preheader, IrOpcode.FieldGet) == 2,
+			"call-free loop should hoist both F64 FieldGets");
+
+		// 2. Loop with a loop-variant __math_sqrt call: keeps F64 FieldGets inside the loop.
+		var variantCall = buildFloatLoop("f_variant_call", "variant-call");
+		expect(countOpcodeInBlock(variantCall.fn.encodedBody(), variantCall.preheader, IrOpcode.FieldGet) == 0,
+			"loop with a variant call must not hoist F64 FieldGets across the call");
+
+		// 3. Loop whose only call is a loop-invariant __math_sqrt: hoists the call AND then both F64 FieldGets.
+		var invCall = buildFloatLoop("f_inv_call", "invariant-call");
+		expect(countOpcodeInBlock(invCall.fn.encodedBody(), invCall.preheader, IrOpcode.Call) == 1,
+			"loop-invariant __math_sqrt should still hoist");
+		expect(countOpcodeInBlock(invCall.fn.encodedBody(), invCall.preheader, IrOpcode.FieldGet) == 2,
+			"once the sole call hoists out, F64 FieldGets should hoist too");
+
+		// 4. Independent float computations stop hoisting at FLOAT_LIVE_BUDGET.
+		var bp = new IrBuilder();
+		var n = bp.argument("n", I32), x = bp.argument("x", F64);
+		var entry = bp.currentBlock(), header = bp.createBlock(), step = bp.createBlock(), exit = bp.createBlock();
+		var zero = bp.constInt(0), one = bp.constInt(1), fzero = bp.constFloat(0.0);
+		bp.jump(header);
+		bp.select(header);
+		var indices:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sums:Array<IrPhiInput> = [{block: entry.id, value: fzero}];
+		var i = bp.phi(I32, indices), sum = bp.phi(F64, sums);
+		bp.branch(bp.less(i, n), step, exit);
+		bp.select(step);
+		var nextSum = sum;
+		for (k in 1...13)
+			nextSum = bp.add(nextSum, bp.mul(x, bp.constFloat(k * 1.5)));
+		indices.push({block: step.id, value: bp.add(i, one)});
+		sums.push({block: step.id, value: nextSum});
+		bp.jump(header);
+		bp.select(exit);
+		bp.returnValue(sum);
+		var fpFn = IrLicm.rewriteBody(bp.finish("f_pressure", F64, Ordinary), new IrPassScratch(), fboxTable);
+		var movedMuls = countOpcodeInBlock(fpFn.encodedBody(), entry.id, IrOpcode.Mul);
+		expect(movedMuls > 0 && movedMuls < 12,
+			'expected float live budget to cap independent float hoists, got $movedMuls');
+	}
+
 	public static function main():Void {
 		testIntegerPressure();
 		testHoistProfitability();
@@ -1329,6 +1445,7 @@ class IrLicmMain {
 		testHoistGlobalGetAndRespectWrite();
 		testHoistEnumIndexAcrossOpaqueCall();
 		testNoHoistGuardedClassIdOnNullable();
+		testFloatPressureAndCallFieldGet();
 		Sys.println("OK");
 	}
 }

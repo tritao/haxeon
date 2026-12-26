@@ -320,13 +320,20 @@ class IrBodyLicm {
 	var moveDest:Array<Int> = [];
 	final checkFieldSymbol:Int;
 
-	// Estimate integer register pressure at the loop header. Eight is the number of
-	// general scratch registers available to the SysV x64 JIT. Leave the saved
-	// registers for temporaries and values that must survive calls.
+	// Estimate register pressure at the loop header. Eight is the number of general
+	// scratch registers available to the SysV x64 JIT (leave saved registers for
+	// temporaries and values that must survive calls); keep a symmetric budget for
+	// floating-point values, and avoid hoisting cheap float loads across loops that
+	// execute a call (all XMM registers are caller-saved on SysV x64, so a hoisted
+	// float field load trades `[obj + off]` for a preheader spill and per-iteration
+	// stack reload while inflating registers and Wasm-GC locals).
 	static inline final INTEGER_LIVE_BUDGET = 8;
+	static inline final FLOAT_LIVE_BUDGET = 8;
 	var seen = new IrValueMarks();
 	var reads:Array<Int> = [];
 	var liveInts = 0;
+	var liveFloats = 0;
+	var loopCalls = 0;
 	var products:Array<Int> = [];
 	final loopTables = new IrLoopBoundsTables([]);
 
@@ -504,6 +511,8 @@ class IrBodyLicm {
 		products.truncate(0);
 		seen.clear();
 		liveInts = 0;
+		liveFloats = 0;
+		loopCalls = 0;
 		// Summarize loop memory effects across all rows currently in the loop.
 		var arraysStable = true;
 		var hasUnknownFieldWrite = false;
@@ -516,6 +525,8 @@ class IrBodyLicm {
 			while (row >= 0) {
 				if (currentBlock[row] == id) {
 					countLoopInputs(body, loops, loop, row, id == header);
+					if (isLoopCall(body, row))
+						loopCalls++;
 					if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, row, false, false))
 						arraysStable = false;
 					if (!hasUnknownFieldWrite && recordFieldEffect(body, row, objects, writtenFields, writtenGlobals))
@@ -529,6 +540,8 @@ class IrBodyLicm {
 						var hRow = moveRow[k];
 						if (currentBlock[hRow] == id) {
 							countLoopInputs(body, loops, loop, hRow, false);
+							if (isLoopCall(body, hRow))
+								loopCalls++;
 							if (arraysStable && !IrEffectQueries.keepsArrayLengths(body, hRow, false, false))
 								arraysStable = false;
 							if (!hasUnknownFieldWrite
@@ -596,13 +609,32 @@ class IrBodyLicm {
 			default: false;
 		};
 
-	/** Count each integer live-in once. Header phis replace their initial inputs on the back edge. */
+	static inline function floatValue(body:IrBody, value:IrValueId):Bool
+		return switch body.valueType(value) {
+			case F64, F32: true;
+			default: false;
+		};
+
+	static inline function isLoopCall(body:IrBody, row:Int):Bool
+		return switch body.opcode(row) {
+			case IrOpcode.Call:
+				!body.symbol(row).hasFlag(IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_REFERENCE_IDENTITY);
+			case IrOpcode.CNativeCall | IrOpcode.MethodCall | IrOpcode.CallClosure:
+				true;
+			default:
+				false;
+		};
+
+	/** Count each scalar live-in once. Header phis replace their initial inputs on the back edge. */
 	function countLoopInputs(body:IrBody, loops:IrLoopForest, loop:Int, row:Int, header:Bool):Void {
 		if (body.opcode(row) == IrOpcode.Mul && integerValue(body, body.output(row)))
 			products.push(row);
 		if (header && body.opcode(row) == IrOpcode.Phi) {
-			if (integerValue(body, body.output(row)))
+			var out = body.output(row);
+			if (integerValue(body, out))
 				liveInts++;
+			else if (floatValue(body, out))
+				liveFloats++;
 			return;
 		}
 		for (i in 0...body.operandCount(row)) {
@@ -610,9 +642,12 @@ class IrBodyLicm {
 			if (seen.add(value)) {
 				reads[value] = 0;
 				var def = body.definingRow(value);
-				if ((def < 0 || !loops.contains(loop, currentBlock[def]) && !isConstOpcode(body.opcode(def)))
-					&& integerValue(body, value))
-					liveInts++;
+				if (def < 0 || !loops.contains(loop, currentBlock[def]) && !isConstOpcode(body.opcode(def))) {
+					if (integerValue(body, value))
+						liveInts++;
+					else if (floatValue(body, value))
+						liveFloats++;
+				}
 			}
 			reads[value]++;
 		}
@@ -628,19 +663,47 @@ class IrBodyLicm {
 		return false;
 	}
 
+	function consumesLiveFloat(body:IrBody, row:Int):Bool {
+		for (i in 0...body.operandCount(row)) {
+			var value = body.operand(row, i), def = body.definingRow(value);
+			if (reads[value] == 1 && (def < 0 || !isConstOpcode(body.opcode(def))) && floatValue(body, value))
+				return true;
+		}
+		return false;
+	}
+
+	function exceedsLiveBudget(body:IrBody, row:Int, out:IrValueId, cheapLoad:Bool):Bool {
+		if (integerValue(body, out))
+			return liveInts >= INTEGER_LIVE_BUDGET && !consumesLiveInt(body, row);
+		if (floatValue(body, out)) {
+			if (cheapLoad && loopCalls > 0)
+				return true;
+			return liveFloats >= FLOAT_LIVE_BUDGET && !consumesLiveFloat(body, row);
+		}
+		return false;
+	}
+
 	function hoistWithConstOperands(body:IrBody, loops:IrLoopForest, loop:Int, row:Int, preheader:Int,
 			kind:Int):Void {
 		for (i in 0...body.operandCount(row)) {
 			var operand = body.operand(row, i);
 			var defRow = body.definingRow(operand);
-			if (--reads[operand] == 0 && (defRow < 0 || !isConstOpcode(body.opcode(defRow)))
-				&& integerValue(body, operand))
-				liveInts--;
+			if (--reads[operand] == 0 && (defRow < 0 || !isConstOpcode(body.opcode(defRow)))) {
+				if (integerValue(body, operand))
+					liveInts--;
+				else if (floatValue(body, operand))
+					liveFloats--;
+			}
 			if (defRow >= 0 && loops.contains(loop, currentBlock[defRow]) && isConstOpcode(body.opcode(defRow)))
 				recordHoist(defRow, preheader, KIND_PURE);
 		}
-		if (integerValue(body, body.output(row)))
+		var out = body.output(row);
+		if (integerValue(body, out))
 			liveInts++;
+		else if (floatValue(body, out))
+			liveFloats++;
+		if (isLoopCall(body, row))
+			loopCalls--;
 		recordHoist(row, preheader, kind);
 	}
 
@@ -688,7 +751,7 @@ class IrBodyLicm {
 			}
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
-			if (liveInts >= INTEGER_LIVE_BUDGET && integerValue(body, out) && !consumesLiveInt(body, row))
+			if (exceedsLiveBudget(body, row, out, false))
 				return KIND_NONE;
 			return KIND_PURE;
 		}
@@ -698,7 +761,7 @@ class IrBodyLicm {
 				return KIND_NONE;
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
-			if (liveInts >= INTEGER_LIVE_BUDGET && integerValue(body, out) && !consumesLiveInt(body, row))
+			if (exceedsLiveBudget(body, row, out, false))
 				return KIND_NONE;
 			return KIND_PURE;
 		}
@@ -755,6 +818,8 @@ class IrBodyLicm {
 						return KIND_NONE;
 				default:
 			}
+			if (exceedsLiveBudget(body, row, out, true))
+				return KIND_NONE;
 			return KIND_FIELD_GET;
 		}
 
@@ -762,6 +827,8 @@ class IrBodyLicm {
 			if (!arraysStable)
 				return KIND_NONE;
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			if (exceedsLiveBudget(body, row, out, true))
 				return KIND_NONE;
 			var arr = body.operand(row, 0);
 			if (isNonNullAtPreheader(body, graph, arr, preheader, isReceiver)
@@ -778,6 +845,8 @@ class IrBodyLicm {
 			if (fieldSym == checkFieldSymbol || isFieldWritten(fieldSym))
 				return KIND_NONE;
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			if (exceedsLiveBudget(body, row, out, true))
 				return KIND_NONE;
 			var obj = body.operand(row, 0);
 			if (isValueObject(body, obj, objects) || isValueObject(body, out, objects))
