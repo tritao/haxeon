@@ -70,32 +70,50 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
 
 ### Architecture & reachability
 
-- **Reachability: remaining liveness-flip cases.** Per-function liveness
-  (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`), `IrVerifyFunctions`,
-  presence-tracked walks, key-indexed incremental `inliner-components` (inert
-  leaf flips + singleton-preserving caller edge flips), and inert dead-to-live
-  method flips in `inline-enum-eligibility` are landed
+- **Reachability: remaining liveness-flip & pruning follow-ups.** ADR 0003 §13
+  steps 4 (single-pass frontend via `seedRuntimeModules`,
+  [docs/design/FRONTEND_RESTART.md](docs/design/FRONTEND_RESTART.md)) and 5
+  (live-build pruning with declared host roots,
+  [docs/design/LIVE_PRUNING.md](docs/design/LIVE_PRUNING.md) slices 1/3/4, and
+  per-method pruning `keepCreatedClassMethods = false`) are landed, along with
+  per-function liveness (`IrLiveness`), inert flips (`IrWalkMemo.inertWhen`),
+  `IrVerifyFunctions`, presence-tracked walks, key-indexed incremental
+  `inliner-components` (inert leaf flips + singleton-preserving caller edge
+  flips), and inert dead-to-live method flips in `inline-enum-eligibility`
   ([docs/design/REACHABILITY_WALK.md](docs/design/REACHABILITY_WALK.md#steps-after-the-prune-a-flip-costs-only-the-steps-it-gives-something-to)).
   Left: method-removal liveness flips for passes whose tables still depend on
-  class method lists.
-- **Architecture plan §13 steps 4 & 5.** Held on typer drain order (step 4) and
-  live pruning (step 5); see
-  [docs/reports/2026-11-architecture-review.md](docs/reports/2026-11-architecture-review.md).
-- **Decompose remaining large compiler files.** Main candidates:
+  class method lists; retiring the plain backend's second prune
+  (`HlPlainBuild.reachable`, `LIVE_PRUNING.md` slice 2); and demand-driven
+  IR/reflection helper generation (`REACHABILITY_WALK.md` 3b / `LIVE_PRUNING.md`
+  slice 5).
+- **Decompose remaining large compiler files.** *Done:*
   [src/compiler/ir/gen/IrGenerator.hx](src/compiler/ir/gen/IrGenerator.hx)
-  (~1,325 lines) and
+  (1,370 → 661 lines, extracted `IrTypeLowering.hx` and removed forwarding
+  boilerplate) and
   [src/compiler/types/typing/BodyTyper.hx](src/compiler/types/typing/BodyTyper.hx)
-  (~5,778 lines).
+  (5,777 → 2,745 lines, extracted `BodySwitchPatterns.hx`, `BodyMemberTyper.hx`,
+  `BodyCallTyper.hx`). *Remaining large candidates:*
+  [src/compiler/types/typing/ProgramTyper.hx](src/compiler/types/typing/ProgramTyper.hx)
+  (~4,681 lines),
+  [src/compiler/types/typing/ExpressionTyper.hx](src/compiler/types/typing/ExpressionTyper.hx)
+  (~4,680 lines), and
+  [src/compiler/ir/gen/IrBodyLowering.hx](src/compiler/ir/gen/IrBodyLowering.hx)
+  (~4,380 lines).
 - **Retire remaining `nullSafety` manifest toggle (post-ADR 0006).** Strict
   null safety, sound non-null IR Stages 2–3
   ([docs/adr/0041-sound-non-null-ir.md](docs/adr/0041-sound-non-null-ir.md)),
   and retirement of `Loose` and `warn` (`W1003`) modes are landed; manifests
-  currently accept only `"strict"` (default), `"strict-threaded"`, and legacy
-  `"off"` (with boundary null checks). Once stock-Haxe Stage 1 bootstrap is
-  dropped ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md)),
-  decide whether to also drop the `"nullSafety"` manifest key once existing
-  workspace defaults stop naming `"strict"` (keeping legacy-compat `off` for
-  Haxelib packages and `IrNonNullFacts` for `Null<T>` flow narrowing).
+  currently accept `"strict"` (default), `"strict-threaded"`, and legacy
+  `"off"` (with boundary null checks). Audited: existing workspaces (including
+  Materia's `materia.workspace.toml`) still declare `nullSafety = "strict"` and
+  `null-safety-downgrade = true`, `test-null-safety-setting.hx` and
+  `NullSafetySettingMain` cover all three modes, and remaining `@:nullSafety(Off)`
+  annotations are down to 5 in `src/`, 4 in `stdlib/compat/`, and 17 in
+  `packages/ui/`. Full manifest-key retirement remains gated on dropping
+  stock-Haxe Stage 1 bootstrap
+  ([docs/adr/0006-haxeon-only-compiler-source.md](docs/adr/0006-haxeon-only-compiler-source.md))
+  and workspace cleanup (keeping legacy-compat `off` for Haxelib packages and
+  `IrNonNullFacts` for `Null<T>` flow narrowing).
 
 ### Incremental compiler
 
