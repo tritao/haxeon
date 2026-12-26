@@ -144,8 +144,9 @@ size and locals of a function that calls many helpers:
   one IR row but many instructions, so it does not count as such; nor does one that calls beside other rows (a
   default-arguments entry), which would put a longer call in every caller.
 - Every other callee needs room: growth of up to half the caller's own instructions, and of 96 in any caller.
-- A callee declared `inline`, a closure made in the caller, and one given a fresh object that stays local are not held to that
-  room, as they remove more than a call. They and the rest stop at 48 calls, or once the caller has 3,000 instructions.
+- A callee declared `inline`, a closure made in the caller, and one given a fresh object or closure that stays local are not
+  held to that room (and do not consume it), as they remove more than a call. They and the rest stop at 48 calls, or once the
+  caller has 3,000 instructions.
 - A struct's boxing helper (`$value-interface-wrap:`) is never inlined: an interface's cast calls one for each struct that
   implements it, and each copy would take the struct apart field by field.
 

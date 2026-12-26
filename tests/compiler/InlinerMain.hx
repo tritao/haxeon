@@ -492,13 +492,23 @@ class InlinerMain {
 
 	/** The program of `callerBudget`, whose huge function has `edit` instructions more. */
 	static function budgetProgram(edit = 0):IrProgram {
-		var many = [for (_ in 0...20) "medium"], made = new IrProgram("entry");
+		var many = [for (_ in 0...20) "medium"],
+			fnType = IrType.Function([I32], I32),
+			made = new IrProgram("entry");
 		made.functions.push(sum("tiny", 1));
 		made.functions.push(sum("medium", 20));
 		var forward = new IrBuilder(), first = forward.argument("a", I32), second = forward.argument("b", I32);
 		forward.returnValue(forward.call("medium", [forward.add(first, second)], I32));
 		made.functions.push(forward.finish("forward", I32, Ordinary));
 		made.functions.push(sum("hinted", 40, true));
+		var apply = new IrBuilder(),
+			applyVal = apply.argument("value", I32),
+			applyFn = apply.argument("fn", fnType),
+			applyTotal = applyVal;
+		for (_ in 0...15)
+			applyTotal = apply.add(applyTotal, applyVal);
+		apply.returnValue(apply.callClosure(applyFn, [applyTotal], I32));
+		made.functions.push(apply.finish("applyClosure", I32, Ordinary));
 		made.functions.push(caller("huge", 3100 + edit, [for (_ in 0...60) "tiny"].concat([
 			"medium",
 			"hinted",
@@ -506,8 +516,15 @@ class InlinerMain {
 		])));
 		made.functions.push(caller("small", 4, many));
 		made.functions.push(caller("larger", 400, many));
-		made.functions.push(caller("hints", 4, [for (_ in 0...5) "hinted"]));
-		made.functions.push(caller("entry", 0, ["huge", "small", "larger", "hints"]));
+		made.functions.push(caller("hints", 4, [for (_ in 0...5) "hinted"].concat(["medium"])));
+		var withClosure = new IrBuilder(), cwVal = withClosure.argument("value", I32), cwTotal = cwVal;
+		for (_ in 0...5)
+			cwTotal = withClosure.call("medium", [cwTotal], I32);
+		var freshFn = withClosure.staticClosure("tiny", fnType);
+		cwTotal = withClosure.call("applyClosure", [cwTotal, freshFn], I32);
+		withClosure.returnValue(cwTotal);
+		made.functions.push(withClosure.finish("closureArg", I32, Ordinary));
+		made.functions.push(caller("entry", 0, ["huge", "small", "larger", "hints", "closureArg"]));
 		return made;
 	}
 
@@ -523,7 +540,10 @@ class InlinerMain {
 			'a small caller has the least room ($how): ${left("small", "medium")}');
 		expect(left("larger", "medium") == 10,
 			'a larger caller has room for half its size ($how): ${left("larger", "medium")}');
-		expect(left("hints", "hinted") == 0, 'a callee declared inline is not held to the room ($how)');
+		expect(left("hints", "hinted") == 0 && left("hints", "medium") == 0,
+			'a callee declared inline is not held to the room and does not starve ordinary callees ($how)');
+		expect(left("closureArg", "applyClosure") == 0 && left("closureArg", "tiny") == 0,
+			'a callee given a fresh local closure is admitted past the room so its closure devirtualizes ($how)');
 	}
 
 	/** A function the test's source declares at its top, by the name it has in the program (`Frontend.functionName`). */
