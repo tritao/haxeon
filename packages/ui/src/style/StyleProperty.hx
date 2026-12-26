@@ -113,7 +113,7 @@ class StylePropertyBase {
 		throw Exception('Style property $name has no value kind');
 
 	/* A value unlike the default, for the registry's check of where the property is held; null for a field of its own. */
-	function probe():Null<StyleValue>
+	internal function probe():Null<StyleValue>
 		return null;
 }
 
@@ -122,8 +122,6 @@ class StylePropertyBase {
  * `StyleBuilder`. Properties of value types have classes of their own (`StyleNumberProperty` and its kin), which hold key
  * paths to their fields so their values are never boxed.
  */
-@:access(haxeon.ui.style.ComputedStyle)
-@:access(haxeon.ui.style.StyleBuilder)
 class StyleTypedProperty<T> extends StylePropertyBase {
 	/** The value when no rule sets the property. */
 	public final defaultValue:T;
@@ -177,7 +175,7 @@ class StyleTypedProperty<T> extends StylePropertyBase {
 			case _: throw Exception('Style property $name has a value kind of its own class');
 		};
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return switch kind {
 			case DirectionValue: StyleValue.direction(StyleProperty.Direction.defaultValue
 				== LayoutDirection.LeftToRight
@@ -224,7 +222,7 @@ class StyleNumberProperty extends StyleTypedProperty<Float> {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.number(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.number(this, defaultValue + 1.0);
 }
 
@@ -258,7 +256,7 @@ class StyleBooleanProperty extends StyleTypedProperty<Bool> {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.boolean(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.boolean(this, !defaultValue);
 }
 
@@ -280,7 +278,7 @@ class StyleIntegerProperty extends StyleTypedProperty<Int> {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.integer(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.integer(this, defaultValue + 1);
 }
 
@@ -727,7 +725,7 @@ class StyleColorProperty extends StylePropertyBase {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.color(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.color(this, Color.rgba(defaultValue.red, defaultValue.green, defaultValue.blue,
 			defaultValue.alpha == 0.5 ? 0.25 : 0.5));
 }
@@ -754,7 +752,7 @@ class StyleInsetsProperty extends StylePropertyBase {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.insets(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.insets(this, Insets(defaultValue.left + 1.0, defaultValue.top, defaultValue.right,
 			defaultValue.bottom));
 }
@@ -782,7 +780,7 @@ class StyleRadiiProperty extends StylePropertyBase {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.radius(writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.radius(CornerRadii(defaultValue.topLeft + 1.0, defaultValue.topRight,
 			defaultValue.bottomRight, defaultValue.bottomLeft));
 }
@@ -811,7 +809,7 @@ class StyleAxisProperty extends StylePropertyBase {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.axis(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.axis(this, LayoutAxis.fixed(1.0));
 }
 
@@ -838,6 +836,6 @@ class StyleTransformProperty extends StylePropertyBase {
 	override internal function declarationInBuilder(builder:StyleBuilder):StyleValue
 		return StyleValue.matrix(this, writePath.get(builder));
 
-	override function probe():Null<StyleValue>
+	override internal function probe():Null<StyleValue>
 		return StyleValue.matrix(this, Transform2D.translation(1.0, 0.0));
 }

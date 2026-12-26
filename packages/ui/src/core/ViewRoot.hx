@@ -18,8 +18,7 @@ abstract ViewRoot(RenderNode) {
 	 * The node itself, for the framework that places, compares, caches and replaces roots: the core, components
 	 * (`TrackedScope` applies its own style option) and the dock's pane caches.
 	 */
-	@:allow(haxeon.ui.core) @:allow(haxeon.ui.component) @:allow(haxeon.ui.docking)
-	@:allow(haxeon.ui.widgets.overlays.TooltipOverlayHost) inline function node():RenderNode
+	internal inline function node():RenderNode
 		return this;
 
 	/** The root's widget ID. */

@@ -25,10 +25,8 @@ import std.bytes.Bytes;
  * A style being made: the resolver's cascade, or other values for a resolved style (`ComputedStyle.edit`). `build`
  * makes the style, which never changes; the builder may go on, and copies its sources before their next change.
  */
-@:access(haxeon.ui.style.ComputedStyle)
 class StyleBuilder {
-	@:allow(haxeon.ui.style.StyleProperty)
-	var values:StyleValues;
+	internal var values:StyleValues;
 	var codes:Bytes;
 	var matchingRules:Array<StyleSource>;
 	/* Whether a style holds `codes`, so a change copies them first. */

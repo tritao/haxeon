@@ -58,7 +58,7 @@ class RpcMethod<Request, Response> {
 		this.decodeResponse = decodeResponse;
 	}
 
-	function route(escaping handler:(Request, RpcContext<Response>) -> Void,
+	internal function route(escaping handler:(Request, RpcContext<Response>) -> Void,
 			escaping finish:(RpcRequestState, Bytes, Null<RpcError>) -> Bool):RpcRoute {
 		var selectors = [key];
 		if (id > 0 && name != null)

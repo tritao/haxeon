@@ -697,6 +697,12 @@ class BuildContext {
 	 */
 	internal private(set) var frameSerial:Int = 0;
 
+	/** Advances frame state at the start of one submit pass (`pass == 0` starts a new frame). */
+	internal inline function beginSubmitPass(pass:Int):Void {
+		buildFeedbackPass = pass;
+		if (pass == 0) frameSerial++;
+	}
+
 	/** Requests a rebuild before another layout pass can consume geometry from a view the callback just changed. */
 	public function requestBuildFeedbackBeforeLayout():Void {
 		buildFeedbackRequested = true;
@@ -2200,7 +2206,7 @@ private class KeptNodeIds implements haxeon.ui.core.Key.NodeIdKeep {
 	public function mountedOrHeld(mounted:IntNodeMap<RenderNode>, states:StateStore):IdSet {
 		this.mounted = mounted;
 		this.states = states;
-		var ids = @:privateAccess states.retainedNodeIds(mounted);
+		var ids = states.retainedNodeIds(mounted);
 		retained = ids;
 		return ids;
 	}

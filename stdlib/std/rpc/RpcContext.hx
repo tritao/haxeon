@@ -34,7 +34,7 @@ class RpcContext<Response> {
 
 	@:noWarning("catch-dynamic", "throw-non-exception")
 	function respondFuture(future:Future<Response>):Void {
-		@:privateAccess state.onCancel = () -> future.cancel();
+		state.onCancel = () -> future.cancel();
 		future.onComplete(outcome -> {
 			if (!state.isActive())
 				return;

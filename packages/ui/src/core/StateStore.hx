@@ -166,7 +166,7 @@ class StateStore implements Disposable {
 	}
 
 	/** Borrowed membership for one key-cache prune, including hidden native bodies. */
-	@:allow(haxeon.ui.core.BuildContext) function retainedNodeIds(mounted:IntNodeMap<RenderNode>):IdSet {
+	internal function retainedNodeIds(mounted:IntNodeMap<RenderNode>):IdSet {
 		retainedWidgetScratch.clear();
 		for (index in 0...managed.count()) {
 			var id = ResourceId(managed.at(index));

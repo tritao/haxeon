@@ -64,9 +64,11 @@ module-sections                  ci          -- bash tests/integration/test-modu
 external-tool-build              wave,ci     -- bash tests/integration/test-external-tool-build.sh
 no-nul-literals                  quick,ci    -- bash tests/integration/test-no-nul-literals.sh
 # No @:nullSafety(Off) or @:nullSafety(false) in compiler/CLI, first-party packages, portable library, or stdlib/std
-# (stdlib/compat keeps legacy Haxe 4 compat shims), and no untyped/Reflect in first-party packages or stdlib/std.
+# (stdlib/compat keeps legacy Haxe 4 compat shims), and no untyped/Reflect or @:privateAccess/@:access(...) in first-party
+# packages or stdlib/std.
 no-null-safety-off               quick,ci    -- scripts/haxeon lint --only no-null-safety-off src packages stdlib/std lib
 no-untyped                       quick,ci    -- scripts/haxeon lint --only no-untyped packages stdlib/std
+no-private-access                quick,ci    -- hits=$(find packages stdlib/std -name '*.hx' -not -path '*/tests/*' -not -path '*/out/*' -not -path '*/.haxeon/*' -print0 | xargs -0 grep -nE '@:privateAccess\b|@:access\(' || true); if [[ -n "$hits" ]]; then printf '%s\n' "$hits" >&2; echo "Use internal visibility or narrow internal helpers instead of @:privateAccess/@:access(...) in packages/ and stdlib/std/." >&2; exit 1; fi
 # Every test script, hxml entry file and test main under tests/ is run by a suite, the driver or a workflow, or is listed with its
 # reason in tests/unregistered.txt (src/cli/dev/TestRegistration.hx).
 test-registration                quick,ci    -- scripts/haxeon dev check-tests

@@ -411,7 +411,7 @@ class RenderNode {
 		var box = layoutBox;
 		if (box == null) return replacedGeometry;
 		var solver = box.solver;
-		return solver == null ? null : @:privateAccess solver.itemOfBox(box);
+		return solver == null ? null : solver.itemOfBox(box);
 	}
 
 
@@ -427,7 +427,7 @@ class RenderNode {
 			return geometry != null && geometry.visible;
 		}
 		var solver = box.solver;
-		return solver != null && @:privateAccess solver.drawnOfBox(box);
+		return solver != null && solver.drawnOfBox(box);
 	}
 
 	/** Its bounds in viewport coordinates under its transform, unclipped, read without making its resolved item. */
@@ -442,7 +442,7 @@ class RenderNode {
 			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.viewportBounds();
 		}
 		var solver = box.solver;
-		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.boundsOfBox(box);
+		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : solver.boundsOfBox(box);
 	}
 
 	/** Its bounds in viewport coordinates within its clip, as laid out; empty when it is not. */
@@ -457,7 +457,7 @@ class RenderNode {
 			return geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clippedViewportBounds();
 		}
 		var solver = box.solver;
-		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : @:privateAccess solver.clippedBoundsOfBox(box);
+		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : solver.clippedBoundsOfBox(box);
 	}
 
 
@@ -481,7 +481,7 @@ class RenderNode {
 	public function precedes(other:RenderNode):Bool {
 		var mine = layoutBox, theirs = other.layoutBox;
 		return mine != null && theirs != null && mine != theirs
-			&& @:privateAccess haxeon.ui.layout.LayoutSolver.before(mine, theirs);
+			&& haxeon.ui.layout.LayoutSolver.before(mine, theirs);
 	}
 
 	/**
@@ -625,7 +625,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.TreeDiffFrame)
 	var diffMarkedStamp:Int = 0;
 	/** Committed tree topology recorded by TreeDiffFrame, avoiding a separate topology hash table. */
-	static final NoChildIds:Array<Int> = [];
+	internal static final NoChildIds:Array<Int> = [];
 	@:allow(haxeon.ui.core.TreeDiff)
 	@:allow(haxeon.ui.core.TreeDiffFrame)
 	var topologyStamp:Int = 0;
@@ -741,12 +741,10 @@ class RenderNode {
 		return created;
 	}
 
-	@:allow(haxeon.ui.core.ScopeRootBoundary)
-	inline function paintHandlerCount():Int
+	internal inline function paintHandlerCount():Int
 		return paintData == null || paintData.handlers == null ? 0 : paintData.handlers.length;
 
-	@:allow(haxeon.ui.core.ScopeRootBoundary)
-	inline function decorationCount():Int
+	internal inline function decorationCount():Int
 		return paintData == null || paintData.decorations == null ? 0 : paintData.decorations.length;
 	/** Shared by every node without classes; never mutated. */
 	static final NoStrings:Array<String> = [];
@@ -1026,7 +1024,7 @@ class RenderNode {
 	/** Inputs before a leaf's explicitly owned live updates; other inputs remain fully checked. */
 	public function submittedFingerprint():Int return fingerprint();
 
-	function fingerprintText(text:Null<String>, label:Null<String>):Int {
+	internal function fingerprintText(text:Null<String>, label:Null<String>):Int {
 		var hash = fingerprintHash.reset();
 		hash.addInt(std.Diff.fingerprint(style)).addInt(visualKind.rawValue).addString(text)
 			.addInt(measureVersion).addInt(textRangeStart).addInt(textRangeEnd).addBool(hitTestSelf).addBool(focusable)
@@ -1182,10 +1180,12 @@ class RenderNode {
 		return this;
 	}
 
-	@:allow(haxeon.ui.core.RootModifier) function handlerCount():Int return handlers == null ? 0 : handlers.length;
+	internal inline function handlerCount():Int return handlers == null ? 0 : handlers.length;
 
-	@:allow(haxeon.ui.core.RootModifier) @:allow(haxeon.ui.core.TreeDiffFrame)
-	function resolvedHandlerCount():Int return resolvedHandlers == null ? 0
+	internal inline function outsidePointerDownHandlerCount():Int
+		return outsidePointerDownHandlers == null ? 0 : outsidePointerDownHandlers.length;
+
+	internal inline function resolvedHandlerCount():Int return resolvedHandlers == null ? 0
 		: resolvedHandlers.length;
 
 	/** Removes the `count` listeners a modifier added from `start`. */

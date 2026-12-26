@@ -2494,7 +2494,7 @@ internal class LayoutSolver {
 	 * their nearest common ancestor that hold them; boxes of different trees in neither order. It walks parents and makes
 	 * nothing, as a sort calls it for every comparison.
 	 */
-	static function before(a:LayoutBox, b:LayoutBox):Bool {
+	internal static function before(a:LayoutBox, b:LayoutBox):Bool {
 		var depthA = depthOf(a), depthB = depthOf(b);
 		var x:LayoutBox = a, y:LayoutBox = b;
 		for (_ in depthB...depthA)

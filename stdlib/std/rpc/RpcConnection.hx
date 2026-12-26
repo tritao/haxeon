@@ -92,7 +92,7 @@ class RpcConnection {
 	 */
 	public function register<Request, Response>(method:RpcMethod<Request, Response>,
 			escaping handler:(Request, RpcContext<Response>) -> Void):Void {
-		installRoutes([@:privateAccess method.route(handler, finish)]);
+		installRoutes([method.route(handler, finish)]);
 	}
 
 	/** Check every selector before publishing any route in a service. */
