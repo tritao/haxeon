@@ -1,5 +1,5 @@
 {
-	"about": "scripts/perf-guard.py, lsp part: editor.lsp.LspMain over stdio JSON-RPC (--no-server --build-cache=off --unit-cache=off) on deterministic multi-file .hx (tests/perf/small-project plus 20 inventory modules) and zero-compiler .hxon (schema, 10 catalogs with 200 walls, 5 plans) workspaces. Measures cold open diagnostics, warm incremental didChange -> diagnostics + hover + completion + definition/formatting latencies, peak/steady RSS, and deterministic heap-census live bytes and per-edit live growth. Measured on Linux x86-64; scripts/perf-guard.py --update writes metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason). Tolerances are fractions of the value (tolerance) or absolute amounts (tolerance_abs).",
+	"about": "scripts/perf-guard.py, lsp part: editor.lsp.LspMain over stdio JSON-RPC on deterministic multi-file .hx (tests/perf/small-project plus 20 inventory modules, --no-server), zero-compiler .hxon (schema, 10 catalogs with 200 walls, 5 plans, --no-server), and simultaneous LspMain + haxeon check with check-session delegation on the frozen app + haxeon-ui workspace (ui_input_revision in tests/perf/live-baseline.json, 576 modules). Measures cold startup, warm incremental didChange -> diagnostics + hover + completion + definition/formatting and interleaved warm haxeon check latencies/allocations, peak/steady RSS, and deterministic heap-census live bytes and per-edit live growth. Measured on Linux x86-64; scripts/perf-guard.py --update writes metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason). Tolerances are fractions of the value (tolerance) or absolute amounts (tolerance_abs).",
 	"metrics": {
 		"lsp_hx_cold_open_ms": {
 			"value": 399.0,
@@ -90,6 +90,76 @@
 			"value": 0,
 			"tolerance_abs": 262144,
 			"why": "Live heap growth over 10 warm .hxon edits after warm-up; catches programCache/file-table retention leaks."
+		},
+		"lsp_ui_cold_check_ms": {
+			"value": 1900.0,
+			"tolerance": 0.5,
+			"why": "Cold `haxeon check` wall time on the frozen app + haxeon-ui workspace (576 modules, starting the shared check-session server on the VM from empty caches with worker bytecode prebuilt)."
+		},
+		"lsp_ui_cold_open_ms": {
+			"value": 445.0,
+			"tolerance": 0.5,
+			"why": "Cold `LspMain` startup (initialize + didOpen + initial pull diagnostics delegated to the active check session) on the app + haxeon-ui workspace."
+		},
+		"lsp_ui_edit_diagnostics_ms": {
+			"value": 140.0,
+			"tolerance": 0.5,
+			"why": "Median incremental didChange -> delegated pull diagnostics latency across warm Main.hx body edits in the shared app + haxeon-ui check session."
+		},
+		"lsp_ui_hover_ms": {
+			"value": 80.0,
+			"tolerance": 0.5,
+			"why": "Median delegated hover latency on cross-package `Theme.light()` in Main.hx after warm body edits (served from the shared check session via on-demand EditorModels)."
+		},
+		"lsp_ui_completion_ms": {
+			"value": 48.0,
+			"tolerance": 0.5,
+			"why": "Median delegated member completion latency after `Theme.` in Main.hx after warm body edits."
+		},
+		"lsp_ui_definition_ms": {
+			"value": 48.0,
+			"tolerance": 0.5,
+			"why": "Median delegated go-to-definition latency resolving across packages to `packages/ui/src/theme/Theme.hx` after warm body edits."
+		},
+		"lsp_ui_warm_check_ms": {
+			"value": 120.0,
+			"tolerance": 0.5,
+			"why": "Median warm `haxeon check` wall time interleaved with open `LspMain` after saving each Main.hx body edit."
+		},
+		"lsp_ui_warm_check_allocated_bytes": {
+			"value": 10130000,
+			"tolerance": 0.05,
+			"why": "Median bytes allocated by the shared CompilerServer during a warm `haxeon check` interleaved with `LspMain`. Deterministic; catches session thrashing or redundant retyping between LSP Analyze/Query and `haxeon check`."
+		},
+		"lsp_ui_lsp_peak_rss_bytes": {
+			"value": 280000000,
+			"tolerance": 0.12,
+			"why": "Peak resident set (VmHWM) of the delegated `LspMain` process on the VM while checking and editing the full app + haxeon-ui workspace."
+		},
+		"lsp_ui_lsp_steady_rss_bytes": {
+			"value": 224360000,
+			"tolerance": 0.12,
+			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
+		},
+		"lsp_ui_server_peak_rss_bytes": {
+			"value": 732000000,
+			"tolerance": 0.12,
+			"why": "Peak resident set (VmHWM) of the shared `CompilerServer` check-session process serving both `haxeon check` and `LspMain` on the 576-module app + haxeon-ui workspace."
+		},
+		"lsp_ui_server_steady_rss_bytes": {
+			"value": 450300000,
+			"tolerance": 0.12,
+			"why": "Steady resident set (VmRSS) of the shared `CompilerServer` check-session process at the end of interleaved warm edits."
+		},
+		"lsp_ui_server_live_bytes": {
+			"value": 216426086,
+			"tolerance": 0.03,
+			"why": "Deterministic GC heap live bytes of the shared `CompilerServer` after settled interleaved LSP + `haxeon check` edits (`HAXEON_PEAK_CENSUS=request-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
+		},
+		"lsp_ui_server_live_growth_bytes": {
+			"value": 0,
+			"tolerance_abs": 524288,
+			"why": "Live heap growth of the shared `CompilerServer` across settled interleaved LSP + `haxeon check` edits; catches per-edit overlay, EditorModels, or check-session retention leaks."
 		}
 	}
 }

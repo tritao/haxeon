@@ -1831,6 +1831,8 @@ def measure_live_edits(out, owners=False):
 # `HL_GC_CENSUS_PAGES_ONLY=1`) so live bytes and per-edit live growth are deterministic and machine-independent.
 LSP_WARM_EDITS = 2
 LSP_EDIT_REPEATS = 10
+LSP_UI_WARM_EDITS = 2
+LSP_UI_EDIT_REPEATS = 6
 
 
 def file_uri(path):
@@ -2263,18 +2265,320 @@ def measure_lsp_hxon(command, workspace, out):
     }
 
 
+def frozen_ui_check_input(work):
+    """The app template and `haxeon-ui` package graph at `ui_input_revision`, without NativeKit's native submodules:
+    enough for `haxeon check` and `LspMain` check-session delegation without any CMake or native build."""
+    with open(LIVE_BASELINE) as source:
+        revision = json.load(source)["ui_input_revision"]
+    tree = os.path.join(work, "ui-check-input-" + revision[:12])
+    complete = os.path.join(tree, ".complete")
+    current_format = open(complete).read().strip() if os.path.exists(complete) else ""
+    if current_format != UI_INPUT_FORMAT:
+        for name in os.listdir(work):
+            if name.startswith("ui-check-input-"):
+                shutil.rmtree(os.path.join(work, name))
+        os.makedirs(tree)
+        roots = [os.path.join("templates", "app")] + ui_input_packages(revision)
+        extract(ROOT, revision, roots, tree)
+        name_as_registry(tree)
+        with open(complete, "w") as stamp:
+            stamp.write(UI_INPUT_FORMAT + "\n")
+    return tree
+
+
+def measure_lsp_ui_check_session(hl, lsp_command, work, out):
+    """Simultaneous `LspMain` + `haxeon check` check-session delegation on the frozen `app` + `haxeon-ui` workspace.
+
+    Runs an isolated `CompilerServer` (in a dedicated `HAXEON_COMPILER_SESSION_DIR`) started by `haxeon check`, opens
+    `LspMain` with check-session delegation enabled (no `--no-server`), and interleaves warm editor `didChange` ->
+    diagnostics/hover/completion/definition with saved edits + warm `haxeon check`. Asserts 100% check-session
+    delegation (same server PID, `reusing compiler session`, 0 functions retyped on matching saved edits, and zero
+    `lsp-analyze-done` local fallback analyses in `LspMain`)."""
+    frozen = frozen_ui_check_input(work)
+    project = os.path.join(work, "ui-app")
+    session_dir = os.path.join(work, "ui-session")
+    digest_store = os.path.join(work, "ui-content-digests")
+    os.makedirs(session_dir, exist_ok=True)
+    haxeon = os.path.join(ROOT, "scripts", "haxeon")
+    main_path = os.path.join(project, "src", "Main.hx")
+
+    def reset_project():
+        prepare_ui_project(project, frozen)
+        for subdir in ("build", ".haxeon"):
+            shutil.rmtree(os.path.join(project, subdir), ignore_errors=True)
+        with open(main_path) as source:
+            orig_text = source.read()
+        lines = orig_text.splitlines()
+        hover_line = next(i for i, line in enumerate(lines) if "Theme.light()" in line)
+        hover_col = lines[hover_line].index("Theme.light()") + len("Theme.")
+        return orig_text, hover_line, hover_col
+
+    def base_check_env():
+        return dict(
+            os.environ,
+            HAXEON_COMPILER_SESSION_DIR=session_dir,
+            HAXEON_DIGEST_STORE=digest_store,
+            HAXEON_COMPILER_IDLE_SECONDS="180",
+            HAXEON_BUILD_CACHE=os.path.join(project, ".haxeon", "queries"),
+            HAXEON_UNIT_CACHE=os.path.join(project, ".haxeon", "unit-cache"),
+            HAXEON_IR_THREADS=os.environ.get("HAXEON_IR_THREADS", "4"),
+            HAXEON_SECTION_THREADS=os.environ.get("HAXEON_SECTION_THREADS", "4"),
+            HAXEON_NATIVE_READY="1",
+            HL_GC_MARK_SERIAL="1",
+        )
+
+    def load_check_session():
+        link_path = os.path.join(project, "build", ".haxeon", "check-session.json")
+        if not os.path.exists(link_path):
+            raise SystemExit(f"perf-guard: lsp ui check did not write {link_path}")
+        with open(link_path) as source:
+            link = json.load(source)
+        state_path = link["state"]
+        if os.path.realpath(os.path.dirname(state_path)) != os.path.realpath(session_dir):
+            raise SystemExit(f"perf-guard: lsp ui check-session state {state_path} is outside {session_dir}")
+        with open(state_path) as source:
+            state = json.load(source)
+        server_exe = os.path.basename(os.readlink(f"/proc/{state['pid']}/exe"))
+        if server_exe != "hl":
+            raise SystemExit(f"perf-guard: lsp ui check-session server is {server_exe!r}, expected 'hl'")
+        return state_path, state
+
+    def run_check(env, label, log_path):
+        started = time.monotonic()
+        result = subprocess.run(
+            [haxeon, "check", "--project", "haxeon.toml", "-v", "detailed"],
+            cwd=project, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        wall_ms = (time.monotonic() - started) * 1000.0
+        with open(log_path, "w") as log:
+            log.write(result.stdout)
+        if result.returncode != 0:
+            sys.stderr.write(result.stdout[-4000:])
+            raise SystemExit(f"perf-guard: lsp ui {label} failed (exit {result.returncode}); log: {log_path}")
+        if "Compiler session unavailable" in result.stdout:
+            raise SystemExit(f"perf-guard: lsp ui {label} fell back to one-shot compilation; log: {log_path}")
+        return wall_ms, result.stdout
+
+    def parse_worker_alloc(output, label, log_path):
+        line = next((row for row in output.splitlines() if row.startswith("worker allocations: ")), None)
+        if line is None:
+            raise SystemExit(f"perf-guard: lsp ui {label} reported no worker allocations; log: {log_path}")
+        fields = dict(field.split("=", 1) for field in line.split(":", 1)[1].split())
+        return int(fields["bytes"])
+
+    def edited_text(orig_text, index):
+        return orig_text.replace("times')", f"times ({index + 1})')")
+
+    # Set haxeon-aot aside so the CLI and shared CompilerServer always run on the VM (`hl`), matching `--only=lsp`.
+    executable = os.path.join(os.path.dirname(hl), "haxeon-aot")
+    aside = os.path.exists(executable)
+    if aside:
+        os.rename(executable, executable + AOT_ASIDE_SUFFIX)
+    total_edits = LSP_UI_WARM_EDITS + LSP_UI_EDIT_REPEATS
+    try:
+        # Unmeasured warm-up: builds the CompilerServer bytecode once for this session_dir and fills the digest store.
+        stop_workers(session_dir)
+        reset_project()
+        run_check(base_check_env(), "warm-up check", os.path.join(out, "lsp-ui-warmup-check.log"))
+        stop_workers(session_dir)
+
+        # Session 1: timed latency, warm check allocations, and RSS (no heap census).
+        orig_text, hover_line, hover_col = reset_project()
+        main_uri = file_uri(main_path)
+        timed_env = base_check_env()
+        cold_check_ms, _ = run_check(timed_env, "cold check", os.path.join(out, "lsp-ui-cold-check.log"))
+        _, srv_state = load_check_session()
+        server_pid = srv_state["pid"]
+
+        timed_lsp_log = os.path.join(out, "lsp-ui-timed.log")
+        started = time.monotonic()
+        lsp = LspSession(lsp_command, project, dict(os.environ), timed_lsp_log)
+        diag_ms, hover_ms, comp_ms, def_ms, check_ms, check_allocs = [], [], [], [], [], []
+        try:
+            lsp.initialize(project, "ui-app")
+            lsp.notify("textDocument/didOpen", {
+                "textDocument": {"uri": main_uri, "languageId": "haxeon", "version": 1, "text": orig_text}
+            })
+            cold_diag = lsp.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+            cold_open_ms = (time.monotonic() - started) * 1000.0
+            if cold_diag.get("items"):
+                raise SystemExit(f"perf-guard: lsp ui cold diagnostic had errors: {cold_diag['items'][:2]}")
+
+            for index in range(total_edits):
+                text = edited_text(orig_text, index)
+                t0 = time.monotonic()
+                lsp.notify("textDocument/didChange", {
+                    "textDocument": {"uri": main_uri, "version": index + 2},
+                    "contentChanges": [{"text": text}],
+                })
+                diag = lsp.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+                t_diag = (time.monotonic() - t0) * 1000.0
+                if diag.get("items"):
+                    raise SystemExit(f"perf-guard: lsp ui edit {index + 1} diagnostic had errors: {diag['items'][:2]}")
+
+                t0 = time.monotonic()
+                hover = lsp.request("textDocument/hover", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col + 2},
+                })
+                t_hover = (time.monotonic() - t0) * 1000.0
+                if not hover or "light" not in json.dumps(hover):
+                    raise SystemExit(f"perf-guard: lsp ui hover missed Theme.light: {hover}")
+
+                t0 = time.monotonic()
+                completion = lsp.request("textDocument/completion", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col},
+                })
+                t_comp = (time.monotonic() - t0) * 1000.0
+                items = completion.get("items", []) if isinstance(completion, dict) else (completion or [])
+                if not any(item.get("label") == "light" for item in items):
+                    raise SystemExit(f"perf-guard: lsp ui completion missed 'light' ({len(items)} items)")
+
+                t0 = time.monotonic()
+                definition = lsp.request("textDocument/definition", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col + 2},
+                })
+                t_def = (time.monotonic() - t0) * 1000.0
+                target_uri = definition["uri"] if isinstance(definition, dict) else (
+                    definition[0]["uri"] if definition else "")
+                if not target_uri.endswith("Theme.hx"):
+                    raise SystemExit(f"perf-guard: lsp ui definition did not resolve to Theme.hx: {definition}")
+
+                with open(main_path, "w") as target:
+                    target.write(text)
+                lsp.notify("textDocument/didSave", {"textDocument": {"uri": main_uri}})
+                check_log = os.path.join(out, f"lsp-ui-warm-check-{index + 1}.log")
+                t_check, check_out = run_check(timed_env, f"warm check {index + 1}", check_log)
+                if "reusing compiler session" not in check_out:
+                    raise SystemExit(f"perf-guard: lsp ui warm check {index + 1} did not reuse check session; "
+                                     f"log: {check_log}")
+                if "0 functions retyped" not in check_out:
+                    raise SystemExit(f"perf-guard: lsp ui warm check {index + 1} retyped functions after matching "
+                                     f"editor overlay (session thrash); log: {check_log}")
+                _, current_state = load_check_session()
+                if current_state["pid"] != server_pid:
+                    raise SystemExit(f"perf-guard: lsp ui check-session server respawned ({server_pid} -> "
+                                     f"{current_state['pid']})")
+                alloc_bytes = parse_worker_alloc(check_out, f"warm check {index + 1}", check_log)
+
+                if index >= LSP_UI_WARM_EDITS:
+                    diag_ms.append(t_diag)
+                    hover_ms.append(t_hover)
+                    comp_ms.append(t_comp)
+                    def_ms.append(t_def)
+                    check_ms.append(t_check)
+                    check_allocs.append(alloc_bytes)
+
+            lsp_steady_rss, lsp_peak_rss = process_memory(lsp.process.pid)
+            srv_steady_rss, srv_peak_rss = process_memory(server_pid)
+        finally:
+            lsp.stop()
+            stop_workers(session_dir)
+
+        # Session 2: deterministic heap census on both CompilerServer (`request-done`) and LspMain (`lsp-analyze-done`).
+        for name in os.listdir(session_dir):
+            if name.endswith(".log"):
+                os.remove(os.path.join(session_dir, name))
+        orig_text, hover_line, hover_col = reset_project()
+        census_env = dict(base_check_env(), HAXEON_PEAK_CENSUS="request-done", HL_GC_CENSUS_PAGES_ONLY="1")
+        run_check(census_env, "census cold check", os.path.join(out, "lsp-ui-census-cold-check.log"))
+        state_path, census_state = load_check_session()
+        server_log = state_path[:-len(".json")] + ".log"
+        lsp_census_log = os.path.join(out, "lsp-ui-census-lsp.log")
+        lsp_census_env = dict(os.environ, HAXEON_PEAK_CENSUS="lsp-analyze-done", HL_GC_CENSUS_PAGES_ONLY="1",
+                              HL_GC_MARK_SERIAL="1")
+        census_lsp = LspSession(lsp_command, project, lsp_census_env, lsp_census_log)
+        live_after_edit = []
+        try:
+            census_lsp.initialize(project, "ui-app")
+            census_lsp.notify("textDocument/didOpen", {
+                "textDocument": {"uri": main_uri, "languageId": "haxeon", "version": 1, "text": orig_text}
+            })
+            census_lsp.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+            for index in range(total_edits):
+                text = edited_text(orig_text, index)
+                census_lsp.notify("textDocument/didChange", {
+                    "textDocument": {"uri": main_uri, "version": index + 2},
+                    "contentChanges": [{"text": text}],
+                })
+                census_lsp.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+                census_lsp.request("textDocument/hover", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col + 2},
+                })
+                census_lsp.request("textDocument/completion", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col},
+                })
+                census_lsp.request("textDocument/definition", {
+                    "textDocument": {"uri": main_uri},
+                    "position": {"line": hover_line, "character": hover_col + 2},
+                })
+                with open(main_path, "w") as target:
+                    target.write(text)
+                census_lsp.notify("textDocument/didSave", {"textDocument": {"uri": main_uri}})
+                run_check(census_env, f"census warm check {index + 1}",
+                          os.path.join(out, f"lsp-ui-census-check-{index + 1}.log"))
+                # Wait until the server finishes its post-check `request-done` census before reading the log.
+                server_request(census_state, {"ping": True})
+                samples = parse_census_live(server_log, "request-done")
+                if not samples:
+                    raise SystemExit(f"perf-guard: lsp ui census server recorded no request-done census; log: {server_log}")
+                live_after_edit.append(samples[-1])
+        finally:
+            census_lsp.stop()
+            stop_workers(session_dir)
+
+        local_analyses = parse_census_live(lsp_census_log, "lsp-analyze-done")
+        if local_analyses:
+            raise SystemExit(f"perf-guard: lsp ui fell back to local LanguageService ({len(local_analyses)} analyses) "
+                             f"instead of delegating to the check session; log: {lsp_census_log}")
+        settled = live_after_edit[LSP_UI_WARM_EDITS:]
+        print(f"perf-guard: lsp ui    cold check {cold_check_ms:6.1f} ms, cold open {cold_open_ms:5.1f} ms, "
+              f"warm median diag {median(diag_ms):.2f} ms, hover {median(hover_ms):.2f} ms, "
+              f"completion {median(comp_ms):.2f} ms, definition {median(def_ms):.2f} ms, "
+              f"check {median(check_ms):.1f} ms ({median(check_allocs) / 1048576.0:.1f} MB alloc); "
+              f"LSP RSS {lsp_steady_rss / 1048576.0:.1f}/{lsp_peak_rss / 1048576.0:.1f} MB (0 local analyses), "
+              f"server RSS {srv_steady_rss / 1048576.0:.1f}/{srv_peak_rss / 1048576.0:.1f} MB, "
+              f"server live {settled[-1] / 1048576.0:.1f} MB (growth {(settled[-1] - settled[0]) / 1048576.0:+.1f} MB)")
+        return {
+            "lsp_ui_cold_check_ms": round(cold_check_ms, 1),
+            "lsp_ui_cold_open_ms": round(cold_open_ms, 1),
+            "lsp_ui_edit_diagnostics_ms": round(median(diag_ms), 2),
+            "lsp_ui_hover_ms": round(median(hover_ms), 2),
+            "lsp_ui_completion_ms": round(median(comp_ms), 2),
+            "lsp_ui_definition_ms": round(median(def_ms), 2),
+            "lsp_ui_warm_check_ms": round(median(check_ms), 1),
+            "lsp_ui_warm_check_allocated_bytes": round(median(check_allocs)),
+            "lsp_ui_lsp_peak_rss_bytes": lsp_peak_rss,
+            "lsp_ui_lsp_steady_rss_bytes": lsp_steady_rss,
+            "lsp_ui_server_peak_rss_bytes": srv_peak_rss,
+            "lsp_ui_server_steady_rss_bytes": srv_steady_rss,
+            "lsp_ui_server_live_bytes": settled[-1],
+            "lsp_ui_server_live_growth_bytes": settled[-1] - settled[0],
+        }
+    finally:
+        stop_workers(session_dir)
+        if aside:
+            os.rename(executable + AOT_ASIDE_SUFFIX, executable)
+
+
 def measure_lsp(hl, out):
-    """Measures `.hx` compiler-backed and `.hxon` zero-compiler LSP sessions on deterministic multi-file workspaces."""
+    """Measures `.hx` compiler-backed, `.hxon` zero-compiler, and simultaneous `app`+`haxeon-ui` check-session LSP sessions."""
     stdlib = measured_stdlib()
     shutil.rmtree(stdlib, ignore_errors=True)
     shutil.copytree(os.path.join(ROOT, "stdlib"), stdlib)
     lsp_tool = run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path", LSP_ENTRY]).strip()
-    command = [hl, lsp_tool, f"--stdlib={stdlib}", "--no-server", "--build-cache=off", "--unit-cache=off"]
+    local_command = [hl, lsp_tool, f"--stdlib={stdlib}", "--no-server", "--build-cache=off", "--unit-cache=off"]
+    delegated_command = [hl, lsp_tool, f"--stdlib={stdlib}", "--build-cache=off", "--unit-cache=off"]
     work = os.path.join(MEASURED, "lsp")
     os.makedirs(work, exist_ok=True)
     metrics = {}
-    metrics.update(measure_lsp_hx(command, os.path.join(work, "hx-workspace"), out))
-    metrics.update(measure_lsp_hxon(command, os.path.join(work, "hxon-workspace"), out))
+    metrics.update(measure_lsp_hx(local_command, os.path.join(work, "hx-workspace"), out))
+    metrics.update(measure_lsp_hxon(local_command, os.path.join(work, "hxon-workspace"), out))
+    metrics.update(measure_lsp_ui_check_session(hl, delegated_command, work, out))
     return metrics
 
 
@@ -2441,6 +2745,7 @@ REGRESSION_GUARDS = [(BASELINE, "main_thread_instructions", "self-compile"),
                      (BASELINE, "peak_rss_bytes", "self-compile peak"),
                      (LSP_BASELINE, "lsp_hx_live_bytes", "LSP .hx live"),
                      (LSP_BASELINE, "lsp_hxon_live_bytes", "LSP .hxon live"),
+                     (LSP_BASELINE, "lsp_ui_server_live_bytes", "LSP UI check-session live"),
                      (CODEGEN_BASELINE, "codegen_total_hl_bytes", "codegen HL"),
                      (CODEGEN_BASELINE, "codegen_total_hl_opcodes", "codegen HL ops"),
                      (CODEGEN_BASELINE, "codegen_total_hl_dyn_box_ops", "codegen dyn/box"),
@@ -2481,6 +2786,8 @@ def measures_frozen_input(path, name):
         return not name.startswith("generated_")
     if path == LIVE_BASELINE:
         return name.startswith("ui_") or name.startswith("aot_ui_")
+    if path == LSP_BASELINE:
+        return name.startswith("lsp_ui_")
     return False
 
 

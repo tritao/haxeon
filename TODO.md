@@ -52,14 +52,6 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   pinned commands (`.NET` local tools model: `[commands]`, `[tools]`, lockfile
   pinning, content-addressed restore built on `ToolArtifacts`, `haxeon tool run`).
   Design and open questions: [docs/design/PROJECT_TOOLS.md](docs/design/PROJECT_TOOLS.md).
-- **Language-service memory & latency benchmarking (extended app + check session).**
-  Deterministic `.hx` (multi-file incremental edits, diagnostics, hover, completion,
-  definition) and zero-compiler `.hxon` (diagnostics, `#ref` hover, completion,
-  formatting) LSP memory & latency guards are landed in
-  [scripts/perf-guard.py](scripts/perf-guard.py) (`--only=lsp`,
-  [tests/perf/lsp-baseline.json](tests/perf/lsp-baseline.json)). Remaining: measure
-  LSP memory and latency with an editor and `haxeon check` check-session delegation
-  open simultaneously on the full `app` / `haxeon-ui` workspace.
 
 ## Compiler
 
