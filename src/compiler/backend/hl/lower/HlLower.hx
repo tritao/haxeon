@@ -2900,7 +2900,8 @@ class HlLower {
 				fusedA = 0,
 				fusedB = 0,
 				fusedFloat = false;
-			if (terminator >= 0 && last >= 0 && body.opcode(terminator) == IrOpcode.Branch) {
+			if (terminator >= 0 && last >= 0 && body.opcode(terminator) == IrOpcode.Branch
+				&& body.auxInt(terminator, 0) != body.auxInt(terminator, 1)) {
 				var condition = body.operand(terminator, 0);
 				if (uses[condition] == 1 && firstBinding[condition] < 0
 					&& (body.output(last):Int) == (condition:Int))
@@ -2975,7 +2976,10 @@ class HlLower {
 						no = body.auxInt(terminator, 1);
 					if (hasPhiMoves(id, yes) || hasPhiMoves(id, no))
 						throw new InternalError("Phi elimination requires split critical edges");
-					if (yes == fallsThroughTo && no != fallsThroughTo) {
+					if (yes == no) {
+						if (yes != fallsThroughTo)
+							instructions.emit(HlOp.Jump, yes);
+					} else if (yes == fallsThroughTo && no != fallsThroughTo) {
 						// The taken side is written next: jump to the other side on the complement, and fall through.
 						if (fusedOp >= 0)
 							emitComplementJump(instructions, cast fusedOp, fusedA, fusedB, no, fusedFloat);
@@ -3076,7 +3080,7 @@ class HlLower {
 			fast.emit(HlOp.Call1, handle, requireFunction(HlTypedMethodTables.SLOT_NATIVE), keyRegister);
 			fast.emit(HlOp.GlobalSet, global, handle);
 			fast.emit(HlOp.Label, ready);
-			fast.emit(HlOp.ToDyn, receiver, 0);
+			emitToDyn(fast, receiver, 0, body.valueType(body.argument(0)), registerTypes);
 			fast.emit(HlOp.Call2, entry, requireFunction(HlTypedMethodTables.ENTRY_NATIVE), receiver, handle);
 			fast.emit(HlOp.JumpNull, entry, fallback);
 			fast.emit(HlOp.UnsafeCast, callable, entry);
@@ -3105,10 +3109,11 @@ class HlLower {
 		var allocated = developmentMetadata ? registerTypes : scratch.registerAllocation.run(instructions,
 			registerTypes, argumentCount);
 		if (!developmentMetadata) {
-			scratch.registerAllocation.foldIncrements(instructions, allocated, argumentCount, internType(IrType.I32),
-				internType(IrType.I64), internInt(1));
+			var i32Type = internType(IrType.I32), i64Type = internType(IrType.I64);
+			scratch.registerAllocation.foldIncrements(instructions, allocated, argumentCount, i32Type, i64Type,
+				internInt(1));
 			allocated = scratch.registerAllocation.cleanup(instructions, allocated, argumentCount, debugLocations,
-				scopedAssignments);
+				scopedAssignments, i32Type, i64Type);
 		}
 		var argTypes = argumentCount == 0
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
@@ -3284,8 +3289,9 @@ class HlLower {
 					lowerEqualityBool(actual, expected, output, instructions, registers, registerTypes);
 			case IrOpcode.ToDyn:
 				if (!scratch.unboxedArrays.has(output) || firstBinding[output] >= 0) {
-					instructions.emit(HlOp.ToDyn, defineRegister(output, registers, registerTypes),
-						requireRegister(body.operand(row, 0), registers));
+					var source = body.operand(row, 0);
+					emitToDyn(instructions, defineRegister(output, registers, registerTypes),
+						requireRegister(source, registers), body.valueType(source), registerTypes);
 				}
 			case IrOpcode.IntToFloat, IrOpcode.Int64ToFloat, IrOpcode.FloatToFloat:
 				instructions.emit(HlOp.ToSFloat, defineRegister(output, registers, registerTypes),
@@ -3429,8 +3435,10 @@ class HlLower {
 					firstBinding);
 			case IrOpcode.IteratorNew:
 				var destination = defineRegister(output, registers, registerTypes),
-					boxedArray = temporaryRegister(IrType.Dyn, registerTypes);
-				instructions.emit(HlOp.ToDyn, boxedArray, requireRegister(body.operand(row, 0), registers));
+					boxedArray = temporaryRegister(IrType.Dyn, registerTypes),
+					source = body.operand(row, 0);
+				emitToDyn(instructions, boxedArray, requireRegister(source, registers), body.valueType(source),
+					registerTypes);
 				instructions.emit(HlOp.Call1, destination, requireFunction("__iterator_new"), boxedArray);
 			case IrOpcode.IteratorHasNext:
 				instructions.emit(HlOp.Call1, defineRegister(output, registers, registerTypes),
@@ -3489,8 +3497,9 @@ class HlLower {
 					requireRegister(body.operand(row, 0), registers));
 			case IrOpcode.ToVirtual:
 				// An interface value is its object, in a Dyn register (docs/design/INTERFACE_VALUES.md).
-				instructions.emit(HlOp.ToDyn, defineRegister(output, registers, registerTypes),
-					requireRegister(body.operand(row, 0), registers));
+				var source = body.operand(row, 0);
+				emitToDyn(instructions, defineRegister(output, registers, registerTypes),
+					requireRegister(source, registers), body.valueType(source), registerTypes);
 			case IrOpcode.MethodCall:
 				var object = body.operand(row, 0),
 					objectType = body.valueType(object),
@@ -4043,7 +4052,7 @@ class HlLower {
 				switch body.valueType(body.operand(row, index)) {
 					case Function(_, _):
 						var dynamicClosure = temporaryRegister(IrType.Dyn, registerTypes);
-						instructions.emit(HlOp.ToDyn, dynamicClosure, args[index]);
+						instructions.emit(HlOp.UnsafeCast, dynamicClosure, args[index]);
 						args[index] = dynamicClosure;
 					default:
 				}
@@ -4095,7 +4104,8 @@ class HlLower {
 			if (scratch.nullValues[argument])
 				instructions.emit(HlOp.LoadNull, boxed);
 			else
-				instructions.emit(HlOp.ToDyn, boxed, requireRegister(argument, registers));
+				emitToDyn(instructions, boxed, requireRegister(argument, registers), body.valueType(argument),
+					registerTypes);
 			callArguments.push(boxed);
 		}
 		var dynamicResult = temporaryRegister(invocation.result, registerTypes);
@@ -5491,6 +5501,37 @@ class HlLower {
 			return compiler.ir.IrFieldStorage.scalar(field.type, field.nativeLayout);
 		return descriptor.base == null ? null : objectFieldNativeLayoutForType(Std.string(descriptor.base), name);
 	}
+
+	/**
+	 * Lowers a conversion from `sourceReg` (whose IR type is `sourceType`) to a `Dynamic` register `dstReg`.
+	 * HashLink's JIT (`jit_emit.c`) lowers `OToDyn` on already-dynamic types (`hl_is_dynamic`) to a bare
+	 * `STORE(dst, LOAD(src))` without emitting an `einstr`, leaving `current_block->start_pos == emit_pos - 1`; if that
+	 * block then falls through to a forward-jump arrival point or `OLabel`, `split_block` refuses to split and merges
+	 * predecessors directly into it, letting the `OToDyn` write clobber `dst` across every incoming edge. Emit `Move`
+	 * (same `Dyn` register type) or `UnsafeCast` (other dynamic pointer types) instead, both of which emit a `MOV`
+	 * `einstr` (coalesced by `jit_regs.c` when unneeded), while keeping `ToDyn` for types that require boxing.
+	 */
+	function emitToDyn(target:HlBodyBuilder, dstReg:Int, sourceReg:Int, sourceType:IrType,
+			registerTypes:Array<Int>):Void {
+		if (isDynamicHlSource(sourceType)) {
+			if (registerTypes[dstReg] == registerTypes[sourceReg])
+				target.emit(HlOp.Move, dstReg, sourceReg);
+			else
+				target.emit(HlOp.UnsafeCast, dstReg, sourceReg);
+		} else
+			target.emit(HlOp.ToDyn, dstReg, sourceReg);
+	}
+
+	function isDynamicHlSource(type:IrType):Bool
+		return switch type {
+			case Dyn, SharedRef, Virtual(_), Structure(_), Bytes, Array(_), Enum(_), Function(_, _), Nullable(_):
+				true;
+			case Obj(nameSym):
+				var descriptor = view.shapeById(nameSym);
+				descriptor == null || !descriptor.isValue;
+			default:
+				false;
+		};
 
 	/** Whether `name`, the type of `value`, is a value object: one other objects hold inline, not a reference. */
 	function isValueObject(value:IrValueId, name:String):Bool {

@@ -544,7 +544,8 @@ class HlRegisterAllocation {
 	 */
 	public function cleanup(body:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int,
 			debugLocations:Array<compiler.backend.hl.HlFunction.HlDebugLocation>,
-			assignments:Null<Array<compiler.backend.hl.HlFunction.HlDebugAssignment>>):Array<Int> {
+			assignments:Null<Array<compiler.backend.hl.HlFunction.HlDebugAssignment>>, i32Type:Int = -1,
+			i64Type:Int = -1):Array<Int> {
 		var length = body.length;
 		if (length == 0)
 			return registerTypes;
@@ -618,10 +619,11 @@ class HlRegisterAllocation {
 				}
 			}
 		}
-		// Remove unconditional and conditional jumps to an immediately following label (skipping dead ops and adjacent
-		// labels). Removing dead pure definitions between a conditional jump and its target (e.g. an unused bool
-		// comparison result) can turn a conditional branch into a zero-offset jump onto an `OLabel`, which the
-		// HashLink JIT rejects when both edges land on the same loop header.
+		// Remove fall-through jumps (unconditional or pure conditional) to an immediately following label (skipping dead
+		// ops and adjacent labels). Walking backwards collapses dead comparison diamonds whose `LoadBool` branches and
+		// inner `Jump` were dropped above. HashLink's JIT (`jit_regs.c`) emits `PHI_NEXT` moves after a `JCOND`, so a
+		// zero-offset conditional jump would skip fall-through phi moves into a following loop header or merge block; if
+		// a potentially side-effecting comparison jump (`__compare`) would become zero-offset, keep one dead spacer op.
 		var droppedJump = false;
 		var index = length;
 		while (index-- > 0) {
@@ -633,7 +635,7 @@ class HlRegisterAllocation {
 			var target = HlBody.jumpTargetOf(op, body.a[index], body.b[index], body.c[index]);
 			if (target < 0)
 				continue;
-			var next = index + 1;
+			var next = index + 1, landsOnTarget = false;
 			while (next < length) {
 				if (deadOps[next]) {
 					next++;
@@ -641,15 +643,37 @@ class HlRegisterAllocation {
 				}
 				if (body.opcodes[next] == HlOp.Label) {
 					if (body.a[next] == target) {
-						deadOps[index] = true;
-						anyDead = true;
-						droppedJump = true;
+						landsOnTarget = true;
 						break;
 					}
 					next++;
 					continue;
 				}
 				break;
+			}
+			if (!landsOnTarget)
+				continue;
+			if (isPureFallthroughJump(op, body.a[index], body.b[index], registerTypes, i32Type, i64Type)) {
+				deadOps[index] = true;
+				anyDead = true;
+				droppedJump = true;
+			} else {
+				var keptSpacer = -1;
+				for (k in index + 1...next) {
+					if (!deadOps[k])
+						continue;
+					var kop:HlOp = body.opcodes[k];
+					if (kop == HlOp.Label)
+						continue;
+					if (!HlBody.jumpsOp(kop)) {
+						keptSpacer = k;
+						break;
+					}
+					if (keptSpacer < 0)
+						keptSpacer = k;
+				}
+				if (keptSpacer >= 0)
+					deadOps[keptSpacer] = false;
 			}
 		}
 		if (droppedJump && labels.length > 0) {
@@ -737,6 +761,20 @@ class HlRegisterAllocation {
 			case HlOp.LoadInt, HlOp.LoadFloat, HlOp.LoadString, HlOp.LoadBool, HlOp.LoadNull, HlOp.LoadType,
 				HlOp.Move: true;
 			default: false;
+		};
+
+	static inline function isPureFallthroughJump(op:HlOp, regA:Int, regB:Int, registerTypes:Array<Int>, i32Type:Int,
+			i64Type:Int):Bool
+		return switch op {
+			case HlOp.Jump, HlOp.JumpNull, HlOp.JumpNotNull, HlOp.JumpTrue, HlOp.JumpFalse, HlOp.JumpUnsignedLess,
+				HlOp.JumpUnsignedGreaterOrEqual, HlOp.JumpNotLess, HlOp.JumpNotGreaterOrEqual:
+				true;
+			case HlOp.JumpSignedLess, HlOp.JumpSignedLessOrEqual, HlOp.JumpSignedGreater,
+				HlOp.JumpSignedGreaterOrEqual, HlOp.JumpEqual, HlOp.JumpNotEqual:
+				i32Type >= 0 && (registerTypes[regA] == i32Type || registerTypes[regA] == i64Type)
+					&& (registerTypes[regB] == i32Type || registerTypes[regB] == i64Type);
+			default:
+				false;
 		};
 
 	/**
