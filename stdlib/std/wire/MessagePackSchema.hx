@@ -544,7 +544,7 @@ class MessagePackSchema {
 			var docValue = node.field("doc");
 			if (docValue != null && !docValue.match(Null)) {
 				var doc = docValue.asText();
-				if (doc != null && doc.length > 0) {
+				if (doc != null && doc != "") {
 					append(buffer, "d");
 					append(buffer, doc);
 				}
