@@ -28,11 +28,19 @@ class WasmLocalCoalescing {
 		locals:Array<WasmLocal>
 	} {
 		var count = locals.length;
-		if (count < 2 || count > MAX_LOCALS)
+		if (count < 2)
 			return {body: body, locals: locals};
 		var flow = ControlFlow.of(body, arena);
 		if (flow == null)
 			return {body: body, locals: locals};
+		if (count > MAX_LOCALS) {
+			var reduced = coalesceBlockLocals(body, locals, parameters, flow, arena);
+			body = reduced.body;
+			locals = reduced.locals;
+			count = locals.length;
+			if (count < 2 || count > MAX_LOCALS)
+				return {body: body, locals: locals};
+		}
 		var words = (count + 31) >> 5, interference = arena.allocInts(count * words);
 		interference.fill(0);
 		interferenceOf(body, flow, parameters, words, interference, arena);
@@ -136,6 +144,120 @@ class WasmLocalCoalescing {
 			index++;
 		}
 		return {body: result, locals: merged};
+	}
+
+	/**
+	 * Linear-time pre-pass for huge functions exceeding `MAX_LOCALS`: coalesces locals whose entire lifetime is
+	 * contained within one basic block (first access is a write, all accesses in the same block) into a shared
+	 * per-type scratch pool across all blocks. Because such locals are never live across any block boundary,
+	 * they cannot interfere across blocks or exception edges, and shrinking them typically brings the function
+	 * well below `MAX_LOCALS` for full CFG coalescing.
+	 */
+	static function coalesceBlockLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
+			flow:ControlFlow, arena:Arena):{
+				body:Array<WasmInstruction>,
+				locals:Array<WasmLocal>
+			} {
+		var count = locals.length,
+			ownerBlock = arena.allocInts(count),
+			firstPos = arena.allocInts(count),
+			lastPos = arena.allocInts(count);
+		ownerBlock.fill(-1);
+		firstPos.fill(-1);
+		lastPos.fill(-1);
+		for (block in 0...flow.starts.length) {
+			var start = flow.starts[block], end = flow.ends[block];
+			for (pos in start...end + 1)
+				switch body[pos] {
+					case LocalGet(index) if (index >= parameters):
+						var l = index - parameters, ob = ownerBlock.get(l);
+						if (ob != block)
+							ownerBlock.set(l, -2);
+						else
+							lastPos.set(l, pos);
+					case LocalSet(index) | LocalTee(index) if (index >= parameters):
+						var l = index - parameters, ob = ownerBlock.get(l);
+						if (ob == -1) {
+							ownerBlock.set(l, block);
+							firstPos.set(l, pos);
+							lastPos.set(l, pos);
+						} else if (ob == block) {
+							lastPos.set(l, pos);
+						} else {
+							ownerBlock.set(l, -2);
+						}
+					default:
+				}
+		}
+		var perBlock:Map<Int, Array<Int>> = [],
+			slotOf:Array<Int> = [for (_ in 0...count) -1],
+			merged:Array<WasmLocal> = [],
+			anyBlockLocal = false;
+		for (l in 0...count) {
+			var ob = ownerBlock.get(l);
+			if (ob >= 0) {
+				var list = perBlock.get(ob);
+				if (list == null) {
+					list = [];
+					perBlock.set(ob, list);
+				}
+				list.push(l);
+				anyBlockLocal = true;
+			} else {
+				slotOf[l] = merged.length;
+				merged.push(locals[l]);
+			}
+		}
+		if (!anyBlockLocal)
+			return {body: body, locals: locals};
+		var poolByType:Map<String, Array<Int>> = [];
+		for (block in 0...flow.starts.length) {
+			var list = perBlock.get(block);
+			if (list == null)
+				continue;
+			list.sort((a, b) -> {
+				var diff = firstPos.get(a) - firstPos.get(b);
+				return diff != 0 ? diff : a - b;
+			});
+			var busyByType:Map<String, Array<Int>> = [];
+			for (l in list) {
+				var key = WasmModule.valueTypeKey(locals[l].type),
+					pool = poolByType.get(key);
+				if (pool == null) {
+					pool = [];
+					poolByType.set(key, pool);
+				}
+				var busy = busyByType.get(key);
+				if (busy == null) {
+					busy = [for (_ in 0...pool.length) -1];
+					busyByType.set(key, busy);
+				}
+				var start = firstPos.get(l), end = lastPos.get(l), chosen = -1;
+				for (i in 0...pool.length)
+					if (busy[i] < start) {
+						chosen = pool[i];
+						busy[i] = end;
+						break;
+					}
+				if (chosen < 0) {
+					chosen = merged.length;
+					merged.push(locals[l]);
+					pool.push(chosen);
+					busy.push(end);
+				}
+				slotOf[l] = chosen;
+			}
+		}
+		if (merged.length == count)
+			return {body: body, locals: locals};
+		var rewritten = [for (instruction in body)
+			switch instruction {
+				case LocalGet(local) if (local >= parameters): LocalGet(parameters + slotOf[local - parameters]);
+				case LocalSet(local) if (local >= parameters): LocalSet(parameters + slotOf[local - parameters]);
+				case LocalTee(local) if (local >= parameters): LocalTee(parameters + slotOf[local - parameters]);
+				default: instruction;
+			}];
+		return {body: rewritten, locals: merged};
 	}
 
 	static inline function interferes(matrix:ArenaInts, words:Int, left:Int, right:Int):Bool

@@ -2253,8 +2253,11 @@ typedef IrClosedEnumTagTableCache = {
 
 typedef IrValueDynamicDispatchCache = {
 	final objectsIn:Array<compiler.ir.Ir.IrObject>;
+	final interfacesIn:Array<compiler.ir.Ir.IrInterface>;
+	final enumsIn:Array<compiler.ir.Ir.IrEnum>;
 	final unreached:Null<Map<String, Bool>>;
 	final createdClasses:Null<Map<String, Bool>>;
+	final reachedNatives:Null<SymbolMap<Bool>>;
 	final functionsIn:Array<IrFunction>;
 	final summariesIn:Array<Int>;
 	final requested:Array<compiler.ir.passes.values.IrValueDynamicDispatch.IrValueDynamicRequest>;

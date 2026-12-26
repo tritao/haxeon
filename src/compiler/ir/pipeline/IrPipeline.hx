@@ -576,7 +576,7 @@ class IrPipeline {
 		// The created set holds whenever the build walked from its entry, as for the interface boxes (IrProgram.createdClasses).
 		return new IrValueDynamicDispatch(IrProgramIndex.ofAssembly(assembly), assembly.unreached,
 			walk == null ? null : walk.createdClasses, context.passScratch.bodyBuilder, null,
-			context.stageMemos);
+			context.stageMemos, assembly.reachedNatives);
 	}
 
 	static function genericOwnerErasure(assembly:IrAssembly, context:IrPipelineContext):IrAssembly {
