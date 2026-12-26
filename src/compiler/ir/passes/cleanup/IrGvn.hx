@@ -599,6 +599,19 @@ class IrBodyGvn {
 		var row = body.firstRow(blockIdx);
 		while (row >= 0 && row != term) {
 			var op = body.opcode(row);
+			if (op == IrOpcode.ConstInt) {
+				var out = body.output(row);
+				if (out.exists()) {
+					var outId:Int = out, outTypeId = body.valueTypeId(out), value = body.aux(row);
+					var prev = lookup(IrOpcode.ConstInt, outTypeId, value, -1, -1);
+					if (prev >= 0)
+						canon[outId] = prev;
+					else
+						insert(IrOpcode.ConstInt, outTypeId, value, -1, -1, outId);
+				}
+				row = body.nextRow(row);
+				continue;
+			}
 			var bit = OPCODE_BIT[op];
 			if (bit == 0 && op == IrOpcode.Call && isCsePureCall(body, row))
 				bit = BIT_PURE_CALL;

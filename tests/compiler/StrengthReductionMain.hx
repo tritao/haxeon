@@ -70,5 +70,37 @@ class StrengthReductionMain {
 		}
 		var left = build(2.0, true);
 		expect(reduce(left) == left, "constant numerator");
+		verifyIntIdentities();
+	}
+
+	static function verifyIntIdentities():Void {
+		// (x + 1) - 1 -> x, 0 + x -> x, x - 0 -> x, x * 1 -> x, x | 0 -> x, x ^ 0 -> x, x << 0 -> x.
+		var builder = new IrBuilder(),
+			x = builder.argument("x", I32),
+			v0 = builder.add(builder.constInt(0), x),
+			v1 = builder.sub(builder.add(v0, builder.constInt(1)), builder.constInt(1)),
+			v2 = builder.add(builder.sub(v1, builder.constInt(7)), builder.constInt(7)),
+			v3 = builder.mul(v2, builder.constInt(1)),
+			v4 = builder.bitOr(v3, builder.constInt(0)),
+			v5 = builder.bitXor(v4, builder.constInt(0)),
+			v6 = builder.shiftLeft(v5, builder.constInt(0)),
+			v7 = builder.sub(v6, builder.constInt(0));
+		builder.returnValue(v7);
+		var source = builder.finish("identities", I32, Ordinary),
+			result = reduce(source);
+		expect(IrRows.count(result, IrOpcode.Add) == 1 && IrRows.count(result, IrOpcode.Sub) == 1,
+			"outer inverse Add/Sub simplify directly to x while inner rows become dead pure values");
+		expect(IrRows.count(result, IrOpcode.Mul) == 0 && IrRows.count(result, IrOpcode.BitOr) == 0
+			&& IrRows.count(result, IrOpcode.BitXor) == 0 && IrRows.count(result, IrOpcode.ShiftLeft) == 0,
+			"neutral Mul/BitOr/BitXor/ShiftLeft identities are eliminated");
+		var ret = result.body.terminatorRow(0);
+		expect(result.body.operand(ret, 0) == result.body.argument(0),
+			"identity chain simplifies directly to argument x");
+		// Non-matching constants must not cancel: (x + 1) - 2 stays.
+		var keep = new IrBuilder(),
+			y = keep.argument("y", I32);
+		keep.returnValue(keep.sub(keep.add(y, keep.constInt(1)), keep.constInt(2)));
+		var keepFn = keep.finish("keep", I32, Ordinary);
+		expect(reduce(keepFn) == keepFn, "non-matching (y + 1) - 2 must not be eliminated");
 	}
 }
