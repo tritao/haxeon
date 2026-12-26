@@ -200,10 +200,10 @@ cast, where stock Haxe reads the box inline. The IR now has a nullable primitive
 
 ## Haxeon compile status
 
-`haxeon` and `haxeon-aot` build and verify `binarytrees/1`, `nbody/1`, `spectral-norm/1`,
-`fasta/1`, `merkletrees/1` and `lru/1`. Not yet built: the alternate variants
-that use `using` static extensions (`binarytrees/2`, `nbody/2`, `nbody/3`),
-because static extensions are not implemented.
+`haxeon` and `haxeon-aot` build and verify all six primary benchmark variants
+(`binarytrees/1`, `nbody/1`, `spectral-norm/1`, `fasta/1`, `merkletrees/1`, `lru/1`)
+as well as the three `using` static-extension alternate variants (`binarytrees/2`,
+`nbody/2`, `nbody/3`).
 
 Haxeon deliberately differs from stock Haxe here, so the sources were adapted
 (see `NOTICE.md`): value-returning functions and ordinary parameters need type

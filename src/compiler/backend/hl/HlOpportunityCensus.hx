@@ -39,6 +39,8 @@ class HlOpportunityCensus {
 				+ index
 				+ ",\"instructions\":"
 				+ fn.opcodes.length
+				+ ",\"registers\":"
+				+ fn.registers.length
 				+ ",\"bytes\":"
 				+ HlWriter.encodeFunction(fn).length
 				+ ",\"histogram\":"

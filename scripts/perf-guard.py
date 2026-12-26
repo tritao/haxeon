@@ -9,7 +9,7 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --repin=REV=REASON       move both frozen inputs (input_revision, ui_input_revision) to REV, a commit
                                                    origin/main holds, and write the metrics measured on them that moved beyond
                                                    their tolerance either way, the higher ones with the move and REASON beside them
-    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project, live or lsp)
+    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project, live, lsp or codegen)
     scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
                                                    session (see below): a few minutes, for a change to the IR, the backends or
                                                    the typer
@@ -102,6 +102,7 @@ files, the frozen inputs, this script and the machine. So a commit is measured o
 base, or checking again after writing a baseline, measures only what was not measured before. A checkout with uncommitted
 changes, or untracked files where the guard reads sources, is measured every time.
 """
+import collections
 import functools
 import glob
 import hashlib
@@ -125,7 +126,10 @@ BASELINE = os.path.join(ROOT, "tests", "perf", "self-compile-baseline.json")
 INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline.json")
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
 LSP_BASELINE = os.path.join(ROOT, "tests", "perf", "lsp-baseline.json")
+CODEGEN_BASELINE = os.path.join(ROOT, "tests", "perf", "codegen-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
+CODEGEN_DIR = os.path.join(ROOT, "tests", "perf", "codegen")
+ALL_PARTS = ("self-compile", "incremental", "small-project", "live", "lsp", "codegen")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # What the frozen input pins: the program compiled, `src` and the libraries under `lib`. The standard library ships with the compiler,
 # which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
@@ -2235,6 +2239,151 @@ def measure_lsp(hl, out):
     return metrics
 
 
+# The codegen part (tests/perf/codegen-baseline.json): compiles curated strict-null-safe Haxeon workloads in release mode with
+# `--ir-census` for both HashLink (`--target=hl`) and Wasm-GC (`--target=wasm-gc`) using relative paths from an isolated work
+# directory so serialized bytecode sizes and census counts are bit-for-bit deterministic across checkouts and CI runners.
+# Each HL binary is executed to verify its exact deterministic checksum and capture exact single-thread runtime allocations
+# (`std.memory.Collector`) plus local median runtime (`_ms`, machine-dependent: guarded locally and excused under
+# `--machine-independent`).
+CODEGEN_WORKLOADS = (
+    ("numeric", -3967659),
+    ("trees", 753568),
+    ("dispatch", -105309040),
+    ("closures", -1035354060),
+    ("collections", 2329647),
+)
+HL_DYN_BOX_OPCODES = ("ToDyn", "SafeCast", "DynGet")
+HL_CLOSURE_OPCODES = ("StaticClosure", "InstanceClosure", "CallClosure")
+HL_CALL_OPCODES = ("Call0", "Call1", "Call2", "CallN", "CallMethod", "CallClosure")
+
+
+def parse_emitted_census(log_path, target):
+    """Parses `EMITTED_CENSUS` JSON lines for `target` from `log_path`."""
+    rows = []
+    with open(log_path, encoding="utf-8") as source:
+        for line in source:
+            if line.startswith("EMITTED_CENSUS "):
+                row = json.loads(line[len("EMITTED_CENSUS "):])
+                if row.get("target") == target:
+                    rows.append(row)
+    if not rows:
+        raise SystemExit(f"perf-guard: no EMITTED_CENSUS rows for target {target!r} in {log_path}")
+    return rows
+
+
+def measure_codegen(hl, out):
+    """Compiles, censuses (HL + Wasm-GC), runs and verifies the curated generated-code benchmark suite."""
+    compiler = os.environ.get("HAXEON_COMPILER_HL") or run(
+        [os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path", ENTRY]).strip()
+    work_root = os.path.join(MEASURED, "codegen")
+    shutil.rmtree(work_root, ignore_errors=True)
+    os.makedirs(work_root, exist_ok=True)
+    # Place stdlib next to the workload directories so `--stdlib=../stdlib` is a short, checkout-independent relative path.
+    shutil.copytree(os.path.join(ROOT, "stdlib"), os.path.join(work_root, "stdlib"))
+    pin, _ = performance_cores()
+    run_env = dict(os.environ, HL_GC_MARK_SERIAL="1")
+    metrics = {}
+    total_hl_bytes = total_hl_opcodes = total_hl_dyn_box_ops = total_wasm_gc_bytes = 0
+    for name, expected_checksum in CODEGEN_WORKLOADS:
+        src_dir = os.path.join(CODEGEN_DIR, name)
+        work = os.path.join(work_root, name)
+        shutil.copytree(src_dir, work)
+
+        # 1. Compile for HashLink in release mode with `--ir-census`.
+        hl_log = os.path.join(out, f"codegen-{name}-hl-census.log")
+        hl_out = os.path.join(work, "main.hl")
+        with open(hl_log, "w", encoding="utf-8") as log:
+            status = subprocess.run(
+                [hl, compiler, "--target=hl", "--build-mode=release", "--ir-census",
+                 "--entry=Main", "--root=.", "--stdlib=../stdlib", "--output=main.hl", "Main.hx"],
+                cwd=work, env=run_env, stdout=subprocess.DEVNULL, stderr=log).returncode
+        if status != 0 or not os.path.isfile(hl_out):
+            raise SystemExit(f"perf-guard: codegen {name} HL compile failed (exit {status}); log: {hl_log}")
+        hl_fns = parse_emitted_census(hl_log, "hl")
+        hist = collections.Counter()
+        for fn in hl_fns:
+            if "registers" not in fn:
+                raise SystemExit(f"perf-guard: codegen {name} HL census missing 'registers'; log: {hl_log}")
+            for entry in fn["histogram"]:
+                hist[entry["opcode"]] += entry["count"]
+        hl_bytes = os.path.getsize(hl_out)
+        hl_opcodes = sum(fn["instructions"] for fn in hl_fns)
+        hl_registers = sum(fn["registers"] for fn in hl_fns)
+        hl_max_bytes = max(fn["bytes"] for fn in hl_fns)
+        hl_max_regs = max(fn["registers"] for fn in hl_fns)
+        hl_dyn_box_ops = sum(hist[op] for op in HL_DYN_BOX_OPCODES)
+        hl_closure_ops = sum(hist[op] for op in HL_CLOSURE_OPCODES)
+        hl_call_ops = sum(hist[op] for op in HL_CALL_OPCODES)
+
+        # 2. Execute the HL binary, verify exact deterministic checksum, and read runtime allocations and median ms.
+        exec_result = subprocess.run(
+            pin + [hl, hl_out], cwd=work, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if exec_result.returncode != 0:
+            sys.stderr.write(exec_result.stderr[-2000:])
+            raise SystemExit(f"perf-guard: codegen {name} execution failed (exit {exec_result.returncode})")
+        bench_line = next((line for line in exec_result.stdout.splitlines() if line.startswith(f"BENCH {name} ")), None)
+        if bench_line is None:
+            raise SystemExit(f"perf-guard: codegen {name} printed no BENCH summary line: {exec_result.stdout!r}")
+        fields = dict(token.split("=", 1) for token in bench_line.split()[2:])
+        checksum = int(fields["checksum"])
+        if checksum != expected_checksum:
+            raise SystemExit(f"perf-guard: codegen {name} checksum mismatch: got {checksum}, expected {expected_checksum}")
+        allocations = int(fields["allocs"])
+        alloc_bytes = int(fields["alloc_bytes"])
+        runtime_ms = round(float(fields["median_ms"]), 2)
+
+        # 3. Compile the same workload for Wasm-GC in release mode with `--ir-census`.
+        wasm_log = os.path.join(out, f"codegen-{name}-wasm-gc-census.log")
+        wasm_out = os.path.join(work, "main.wasm")
+        with open(wasm_log, "w", encoding="utf-8") as log:
+            status = subprocess.run(
+                [hl, compiler, "--target=wasm-gc", "--build-mode=release", "--ir-census",
+                 "--entry=Main", "--root=.", "--stdlib=../stdlib", "--output=main.wasm", "Main.hx"],
+                cwd=work, env=run_env, stdout=subprocess.DEVNULL, stderr=log).returncode
+        if status != 0 or not os.path.isfile(wasm_out):
+            raise SystemExit(f"perf-guard: codegen {name} Wasm-GC compile failed (exit {status}); log: {wasm_log}")
+        wasm_fns = parse_emitted_census(wasm_log, "wasm-gc")
+        if any("locals" not in fn for fn in wasm_fns):
+            raise SystemExit(f"perf-guard: codegen {name} Wasm-GC census missing 'locals'; log: {wasm_log}")
+        wasm_gc_bytes = os.path.getsize(wasm_out)
+        wasm_gc_max_bytes = max(fn["bytes"] for fn in wasm_fns)
+        wasm_gc_max_locals = max(fn["locals"] for fn in wasm_fns)
+
+        prefix = f"codegen_{name}"
+        metrics.update({
+            f"{prefix}_hl_bytes": hl_bytes,
+            f"{prefix}_hl_opcodes": hl_opcodes,
+            f"{prefix}_hl_registers": hl_registers,
+            f"{prefix}_hl_max_bytes": hl_max_bytes,
+            f"{prefix}_hl_max_regs": hl_max_regs,
+            f"{prefix}_hl_dyn_box_ops": hl_dyn_box_ops,
+            f"{prefix}_hl_closure_ops": hl_closure_ops,
+            f"{prefix}_hl_call_ops": hl_call_ops,
+            f"{prefix}_allocations": allocations,
+            f"{prefix}_alloc_bytes": alloc_bytes,
+            f"{prefix}_wasm_gc_bytes": wasm_gc_bytes,
+            f"{prefix}_wasm_gc_max_bytes": wasm_gc_max_bytes,
+            f"{prefix}_wasm_gc_max_locals": wasm_gc_max_locals,
+            f"{prefix}_runtime_ms": runtime_ms,
+        })
+        total_hl_bytes += hl_bytes
+        total_hl_opcodes += hl_opcodes
+        total_hl_dyn_box_ops += hl_dyn_box_ops
+        total_wasm_gc_bytes += wasm_gc_bytes
+        print(f"perf-guard: codegen {name:12} hl={hl_bytes:>5}B ({hl_opcodes:>4} ops, {hl_registers:>3} regs, "
+              f"max {hl_max_bytes:>4}B/{hl_max_regs:>2}r, dyn/box={hl_dyn_box_ops:>2}, clos={hl_closure_ops:>2}, "
+              f"calls={hl_call_ops:>3}) allocs={allocations:>6} ({alloc_bytes:>8}B) "
+              f"wasm-gc={wasm_gc_bytes:>5}B (max {wasm_gc_max_bytes:>4}B/{wasm_gc_max_locals:>2}L) "
+              f"runtime={runtime_ms:>5.2f}ms")
+    metrics.update({
+        "codegen_total_hl_bytes": total_hl_bytes,
+        "codegen_total_hl_opcodes": total_hl_opcodes,
+        "codegen_total_hl_dyn_box_ops": total_hl_dyn_box_ops,
+        "codegen_total_wasm_gc_bytes": total_wasm_gc_bytes,
+    })
+    return metrics
+
+
 # The metrics the compiler is optimized for, in the order of the priorities, and those that only guard against regressions:
 # each is (baseline, metric, label) and appears in the summary the run ends with. A primary metric's row is marked with `*`.
 PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
@@ -2252,7 +2401,11 @@ PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
 REGRESSION_GUARDS = [(BASELINE, "main_thread_instructions", "self-compile"),
                      (BASELINE, "peak_rss_bytes", "self-compile peak"),
                      (LSP_BASELINE, "lsp_hx_live_bytes", "LSP .hx live"),
-                     (LSP_BASELINE, "lsp_hxon_live_bytes", "LSP .hxon live")]
+                     (LSP_BASELINE, "lsp_hxon_live_bytes", "LSP .hxon live"),
+                     (CODEGEN_BASELINE, "codegen_total_hl_bytes", "codegen HL"),
+                     (CODEGEN_BASELINE, "codegen_total_hl_opcodes", "codegen HL ops"),
+                     (CODEGEN_BASELINE, "codegen_total_hl_dyn_box_ops", "codegen dyn/box"),
+                     (CODEGEN_BASELINE, "codegen_total_wasm_gc_bytes", "codegen Wasm-GC")]
 
 
 def summary(heading, metrics, compared):
@@ -2261,8 +2414,12 @@ def summary(heading, metrics, compared):
     for path, name, label in metrics:
         if (path, name) in compared:
             value, change = compared[(path, name)]
-            amount = (f"{value / 1e9:.2f}G instructions" if value >= 1e8 else f"{value / 1e6:.2f}M instructions") \
-                if name.endswith("instructions") else f"{value / 1048576.0:.0f} MB"
+            if name.endswith("instructions"):
+                amount = f"{value / 1e9:.2f}G instructions" if value >= 1e8 else f"{value / 1e6:.2f}M instructions"
+            elif name.endswith("_bytes"):
+                amount = f"{value / 1048576.0:.0f} MB" if value >= 1048576 else f"{value / 1024.0:.1f} KB"
+            else:
+                amount = f"{value}"
             parts.append(f"{label} {amount} ({change:+.1f}%)")
     if parts:
         print(f"perf-guard: {heading}: " + ", ".join(parts))
@@ -2336,7 +2493,7 @@ def compare(path, metrics, update, raises, compared, machine_independent=False, 
                 verdict = "improved: update the baseline"
         compared[(path, name)] = (value, change)
         allowed = f"{slack:.0f}" if slack >= 1 else f"{slack:g}"
-        print(f"{'*' if name in primary else ' '} {name:34} {value:>16} baseline {expected:>16} {change:+7.2f}% "
+        print(f"{'*' if name in primary else ' '} {name:38} {value:>16} baseline {expected:>16} {change:+7.2f}% "
               f"(allowed +-{allowed})  {verdict}")
     written = raised + (improvements if update else [])
     if written:
@@ -2350,7 +2507,7 @@ def compare(path, metrics, update, raises, compared, machine_independent=False, 
 def baseline_metrics():
     """The names of the metrics the baselines hold."""
     names = set()
-    for path in (BASELINE, INCREMENTAL_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE, LSP_BASELINE):
+    for path in (BASELINE, INCREMENTAL_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE, LSP_BASELINE, CODEGEN_BASELINE):
         with open(path) as source:
             names.update(json.load(source)["metrics"])
     return names
@@ -2419,7 +2576,7 @@ def main(arguments):
     machine_independent = "--machine-independent" in arguments
     owners = "--live-owners" in arguments
     use_cache = "--no-cache" not in arguments
-    parts = ["self-compile", "incremental", "small-project", "live", "lsp"]
+    parts = list(ALL_PARTS)
     raises = {}
     repin = None
     for argument in arguments:
@@ -2442,7 +2599,7 @@ def main(arguments):
     if machine_independent and (update or raises or repin):
         raise SystemExit("perf-guard: --machine-independent measures on a machine other than the baselines'; "
                          "--update, --raise and --repin write them from theirs")
-    if repin and (quick or len(parts) < 5):
+    if repin and (quick or len(parts) < len(ALL_PARTS)):
         raise SystemExit("perf-guard: --repin moves the inputs every part measures, so it runs them all: drop --only and --quick")
     if repin:
         repin = move_frozen_inputs(*repin)
@@ -2567,6 +2724,9 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
     if "lsp" in parts:
         metrics, _ = timed("lsp", lambda: (measure_lsp(hl, out), {}, True))
         gather(compare(LSP_BASELINE, metrics, update, raises, compared, machine_independent, repin))
+    if "codegen" in parts:
+        metrics, _ = timed("codegen", lambda: (measure_codegen(hl, out), {}, True))
+        gather(compare(CODEGEN_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     summary("primary", PRIMARY, compared)
     summary("regression guards", REGRESSION_GUARDS, compared)
     unmeasured = sorted(set(raises) - {name for _, name in compared})

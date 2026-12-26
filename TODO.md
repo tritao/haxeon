@@ -164,9 +164,16 @@ Known costs and leftovers:
 
 ### Generated code & VM optimizations
 
-- **Benchmarking & census.** Add a generated-code benchmark suite in CI and run
-  `IrOpportunityCensus` over real programs (compiler, apps) to rank candidate
-  passes by measured impact.
+- **Benchmarking & census.** *Partial:* deterministic generated-code benchmarks
+  and HL / Wasm-GC codegen census guards (`numeric`, `trees`, `dispatch`,
+  `closures`, `collections`) are landed in
+  [scripts/perf-guard.py](scripts/perf-guard.py) (`--only=codegen`,
+  [tests/perf/codegen-baseline.json](tests/perf/codegen-baseline.json)) and
+  enforced in `.github/workflows/compiler-guards.yml` via `--machine-independent`
+  (gating bytecode bytes, opcodes, registers, Wasm-GC bytes/locals, dynamic/boxing
+  and closure opcode counts, and exact runtime allocations while tracking local
+  runtimes). *Remaining:* run `IrOpportunityCensus` over large real programs
+  (compiler, UI apps) to rank candidate IR passes by measured impact.
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /

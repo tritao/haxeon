@@ -29,6 +29,8 @@ class WasmOpportunityCensus {
 				+ haxe.Json.stringify(fn.name)
 				+ ",\"instructions\":"
 				+ fn.body.length
+				+ ",\"locals\":"
+				+ fn.locals.length
 				+ ",\"opaqueBytes\":"
 				+ (fn.encodedBody == null ? 0 : fn.encodedBody.length)
 				+ ",\"bytes\":"

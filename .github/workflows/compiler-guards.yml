@@ -98,8 +98,9 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # Instructions depend on the runner's CPU, which is not the baselines' and differs from run to run: they and the times are
-      # printed and never fail here; allocated and live bytes, collections, peak RSS and function counts do.
+      # Instructions and wall-clock runtimes depend on the runner's CPU, which is not the baselines' and differs from run to
+      # run: they are printed and never fail here; allocated and live bytes, collections, peak RSS, function counts, and
+      # generated-code bytecode/opcode/register/local/allocation census metrics do.
       - name: Performance guard
         run: python3 -u scripts/perf-guard.py --machine-independent 2>&1 | tee "$RUNNER_TEMP/perf-guard.txt"
 
@@ -108,7 +109,7 @@ jobs:
         run: |
           {
             echo '```'
-            grep -E '^perf-guard: (primary|regression guards|.*skipped|machine-dependent|FAILED|passed|better)|REGRESSION' \
+            grep -E '^perf-guard: (primary|regression guards|codegen |.*skipped|machine-dependent|FAILED|passed|better)|REGRESSION' \
               "$RUNNER_TEMP/perf-guard.txt" || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
