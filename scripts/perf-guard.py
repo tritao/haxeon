@@ -1297,6 +1297,12 @@ def ui_input_roots(revision):
     return [os.path.join("templates", "app")] + ui_input_packages(revision) + [os.path.join("vendor", "nativekit")]
 
 
+# Bump whenever `ui_input_roots` or `name_as_registry` changes how a frozen UI tree is materialized, so existing
+# checkouts re-extract instead of reusing a stale `.complete` directory (e.g. pre-63f5c35bc trees lacking rewritten
+# `[package].friends` entries).
+UI_INPUT_FORMAT = "2"
+
+
 def frozen_ui_input(work):
     """The tree of ui_input_roots at the live baseline's `ui_input_revision`, made once per revision, the layout of a checkout's,
     so the packages' paths to each other and to NativeKit hold."""
@@ -1304,7 +1310,8 @@ def frozen_ui_input(work):
         revision = json.load(source)["ui_input_revision"]
     tree = os.path.join(work, "ui-input-" + revision[:12])
     complete = os.path.join(tree, ".complete")
-    if not os.path.exists(complete):
+    current_format = open(complete).read().strip() if os.path.exists(complete) else ""
+    if current_format != UI_INPUT_FORMAT:
         for name in os.listdir(work):
             if name.startswith("ui-input-"):
                 shutil.rmtree(os.path.join(work, name))
@@ -1313,7 +1320,8 @@ def frozen_ui_input(work):
         extract(ROOT, revision, roots, tree)
         extract_submodules(ROOT, "", revision, roots, tree, os.path.join(work, "ui-clones"))
         name_as_registry(tree)
-        open(complete, "w").close()
+        with open(complete, "w") as stamp:
+            stamp.write(UI_INPUT_FORMAT + "\n")
     return tree
 
 
