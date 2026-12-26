@@ -406,6 +406,29 @@ typedef AstUnit = {
 	final span:SourceSpan;
 }
 
+/** Top-level base dimension declaration: `dimension Length;`. */
+typedef AstDimension = {
+	final name:String;
+	final nameSpan:Null<SourceSpan>;
+	final visibility:AstVisibility;
+	final metadata:Array<AstMetadata>;
+	final span:SourceSpan;
+}
+
+/** Dimension expression on `abstract(Float) dimension <expr>`: products, quotients, and integer powers. */
+enum AstDimensionExpr {
+	/** Dimensionless identity `1` (e.g. `1 / Time`). */
+	DimOne(span:SourceSpan);
+	/** Reference to a base `dimension` or another dimensional `abstract(Float)`. */
+	DimRef(name:String, span:SourceSpan);
+	/** Product `left * right`. */
+	DimMul(left:AstDimensionExpr, right:AstDimensionExpr, span:SourceSpan);
+	/** Quotient `left / right`. */
+	DimDiv(left:AstDimensionExpr, right:AstDimensionExpr, span:SourceSpan);
+	/** Integer power `base^exponent`. */
+	DimPow(base:AstDimensionExpr, exponent:Int, span:SourceSpan);
+}
+
 /**
  * Parsed abstract. An enum abstract (`enum abstract`) is an abstract that also declares values; like any abstract it may have
  * methods, properties and statics.
@@ -449,6 +472,9 @@ typedef AstAbstract = {
 
 	/** Unit suffix declarations (`unit mm = 1e-3;`) on a plain `abstract(Float)`. */
 	final ?units:Array<AstUnit>;
+
+	/** Optional compile-time dimension expression (`abstract Area(Float) dimension Length^2`). */
+	final ?dimension:AstDimensionExpr;
 
 	final span:SourceSpan;
 }
@@ -853,6 +879,7 @@ typedef AstProgram = {
 	final aliases:Array<AstTypeAlias>;
 	final enums:Array<AstEnum>;
 	final abstracts:Array<AstAbstract>;
+	final ?dimensions:Array<AstDimension>;
 	final interfaces:Array<AstInterface>;
 	final classes:Array<AstClass>;
 	final functions:Array<AstFunction>;

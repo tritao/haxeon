@@ -154,6 +154,17 @@ class CallResolver {
 		}
 	}
 
+	function tryDimensionalMathSqrtId(arguments:AstExprList, scope:Scope, expectedType:Null<CompilerType>,
+			span:SourceSpan):TypedExprId {
+		var mark = session.checkpoint();
+		var b = bodyTyper.activeBuilder;
+		var argId = bodyTyper.typeArgumentId(arguments, 0, scope, null);
+		if (session.declarations.dimensionOfType(b.exprTypeAt(argId)) != null)
+			return DimensionalOps.typeSqrtId(session, bodyTyper, argId, expectedType, span);
+		session.rewind(mark);
+		return TypedExprId.NONE;
+	}
+
 	/** Columnar version of `typeStaticExtensionCall`; returns `TypedExprId.NONE` when none applies. */
 	function typeStaticExtensionCallId(declaredId:TypedExprId, receiverId:TypedExprId, name:String,
 			arguments:AstExprList, span:SourceSpan, scope:Scope,
@@ -346,6 +357,26 @@ class CallResolver {
 		if (forwardedMap != null)
 			return builtinMethods.typeMapMethodId(session.representation.boundaryCastId(b, receiverId, forwardedMap),
 				name, arguments, span, scope);
+		if (isClassRef && name == "sqrt" && arguments.length == 1) {
+			var owner = b.stringAt(b.exprArg0At(receiverId));
+			if (owner == "Math" || owner == "std.Math") {
+				var dimSqrtId = tryDimensionalMathSqrtId(arguments, scope, expectedType, span);
+				if (dimSqrtId != TypedExprId.NONE)
+					return dimSqrtId;
+			}
+		}
+		if (!isClassRef && name == "sqrt" && arguments.length == 0) {
+			switch compiler.types.Monomorphs.follow(recvType) {
+				case TQuantity(_):
+					return DimensionalOps.typeSqrtId(session, bodyTyper, receiverId, expectedType, span);
+				case TAbstract(id, args, TFloat) if (args.length == 0
+					&& session.declarations.dimensionOfAbstract(id.name) != null):
+					var decl = session.declarations.abstractDeclarationById(id.symbol);
+					if (decl == null || !AbstractCalls.declaresMethod(decl, "sqrt", false))
+						return DimensionalOps.typeSqrtId(session, bodyTyper, receiverId, expectedType, span);
+				default:
+			}
+		}
 		if (!isClassRef && recvType.match(TAbstract(_, _, _))) {
 			var abstractCallId = abstracts.typeAbstractMethodCallId(receiverId, name, arguments, span, scope);
 			if (abstractCallId != TypedExprId.NONE)
@@ -1119,6 +1150,11 @@ class CallResolver {
 	/** Columnar version of `typeNamedCall`. */
 	public function typeNamedCallId(name:String, arguments:AstExprList, span:SourceSpan,
 			reference:Null<AstReference>, scope:Scope, expectedType:Null<CompilerType>):TypedExprId {
+		if ((name == "std.Math.sqrt" || name == "Math.sqrt") && arguments.length == 1) {
+			var dimSqrtId = tryDimensionalMathSqrtId(arguments, scope, expectedType, span);
+			if (dimSqrtId != TypedExprId.NONE)
+				return dimSqrtId;
+		}
 		var b = bodyTyper.activeBuilder;
 		var lastDot = name.lastIndexOf("."),
 			qualifier = lastDot < 0 ? "" : name.substring(0, lastDot),

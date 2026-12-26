@@ -98,6 +98,9 @@ class CanonicalDigest {
 	public function abstractDeclaration(decl:AstAbstract, positions:PositionsCount, ?skipped:Array<String>):Void
 		with(positions, skipped).astAbstract(decl);
 
+	public function dimensionDeclaration(decl:AstDimension, positions:PositionsCount):Void
+		with(positions, null).astDimension(decl);
+
 	public function abstractValues(values:Null<Array<AstEnumAbstractValue>>, positions:PositionsCount):Void
 		with(positions, null).optionalArray(values, astEnumAbstractValue);
 
@@ -966,6 +969,40 @@ class CanonicalDigest {
 		span(node.span);
 	}
 
+	function astDimension(node:AstDimension):Void {
+		string(node.name);
+		visibility(node.visibility);
+		array(node.metadata, astMetadata);
+		span(node.span);
+	}
+
+	function astDimensionExpr(node:AstDimensionExpr):Void {
+		switch node {
+			case DimOne(s):
+				digest.int(0);
+				span(s);
+			case DimRef(name, s):
+				digest.int(1);
+				string(name);
+				span(s);
+			case DimMul(left, right, s):
+				digest.int(2);
+				astDimensionExpr(left);
+				astDimensionExpr(right);
+				span(s);
+			case DimDiv(left, right, s):
+				digest.int(3);
+				astDimensionExpr(left);
+				astDimensionExpr(right);
+				span(s);
+			case DimPow(base, exp, s):
+				digest.int(4);
+				astDimensionExpr(base);
+				int(exp);
+				span(s);
+		}
+	}
+
 	function astAbstract(node:AstAbstract):Void {
 		string(node.name);
 		visibility(node.visibility);
@@ -986,6 +1023,7 @@ class CanonicalDigest {
 			optionalArray(node.values, astEnumAbstractValue);
 		if (!skips("units"))
 			optionalArray(node.units, astUnit);
+		optional(node.dimension, astDimensionExpr);
 		span(node.span);
 	}
 

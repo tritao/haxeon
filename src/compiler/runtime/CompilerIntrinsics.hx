@@ -61,6 +61,7 @@ class CompilerIntrinsics {
 		definitions.push(pureNative("__math_ceil", "haxeon_runtime", "__math_ceil", [TFloat], TInt));
 		definitions.push(pureNative("__math_floor", "haxeon_runtime", "__math_floor", [TFloat], TInt));
 		definitions.push(pureNative("__math_fmod", "haxeon_runtime", "__math_fmod", [TFloat, TFloat], TFloat));
+		definitions.push(pureNative("__math_sqrt", "haxeon_runtime", "__math_sqrt", [TFloat], TFloat));
 
 		// Primitive String methods lowered directly by the typer.
 		definitions.push(pureNative("__string_compare_full", "haxeon_runtime", "__string_compare_full", [

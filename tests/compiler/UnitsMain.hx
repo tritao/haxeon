@@ -13,7 +13,28 @@ import compiler.formatter.Formatter;
  * `Float` conversions, across HashLink (with and without inlining) and Wasm32 / WasmGC.
  */
 class UnitsMain {
-	static final PROGRAM = "import std.Comparison;\n"
+	static final DOMAIN_DIMS = "/** Custom pixel dimension (non-SI). */\n"
+		+ "dimension Pixel;\n"
+		+ "/** Custom stepper motor step dimension (non-SI). */\n"
+		+ "dimension Step;\n"
+		+ "\n"
+		+ "abstract Pixels(Float) dimension Pixel {\n"
+		+ "\tunit px = 1.0;\n"
+		+ "\tinline function new(v:Float) this = v;\n"
+		+ "\tpublic static inline function px(v:Float):Pixels return new Pixels(v);\n"
+		+ "\tpublic inline function toPx():Float return this;\n"
+		+ "}\n"
+		+ "\n"
+		+ "abstract Steps(Float) dimension Step {\n"
+		+ "\tunit step = 1.0;\n"
+		+ "\tunit steps = 1.0;\n"
+		+ "\tinline function new(v:Float) this = v;\n"
+		+ "\tpublic static inline function count(v:Float):Steps return new Steps(v);\n"
+		+ "\tpublic inline function toSteps():Float return this;\n"
+		+ "}\n";
+
+	static final PROGRAM = "import DomainDims.*;\n"
+		+ "import std.Comparison;\n"
 		+ "import std.Equality;\n"
 		+ "import std.Hashing;\n"
 		+ "import std.time.Duration;\n"
@@ -28,7 +49,6 @@ class UnitsMain {
 		+ "}\n"
 		+ "abstract ElectronEnergy(Float) {\n"
 		+ "\tpublic static inline final DIMENSION:String = \"energy\";\n"
-		+ "\tunit J = 1.0;\n"
 		+ "\tunit eV = 1.602176634e-19;\n"
 		+ "\tinline function new(j:Float) this = j;\n"
 		+ "\tpublic inline function toJ():Float return this;\n"
@@ -69,6 +89,11 @@ class UnitsMain {
 		+ "\n"
 		+ "function requiredTorque(power:Power, speed:AngularVelocity, safetyFactor:Float):Torque\n"
 		+ "\treturn (power / speed) * safetyFactor;\n"
+		+ "\n"
+		+ "function cantileverDeflection(load:Force, span:Length, modulus:Pressure, width:Length, height:Length):Length {\n"
+		+ "\tfinal inertia = width * height * height * height / 12.0;\n"
+		+ "\treturn (load * span * span * span) / (3.0 * modulus * inertia);\n"
+		+ "}\n"
 		+ "\n"
 		+ "function main():Int {\n"
 		+ "\t// 1. Length conversions, operators, comparisons, and helpers\n"
@@ -146,16 +171,26 @@ class UnitsMain {
 		+ "\t\t|| !(Time.s(0.5) * omega).approxEqual(Angle.rev(25.0), Angle.rad(1e-9))\n"
 		+ "\t\t|| !(Angle.rev(25.0) / omega).approxEqual(Time.s(0.5), Time.ns(1.0))) return 21;\n"
 		+ "\n"
-		+ "\t// 5. Mechanics: Force, Torque, Power, Pressure, Stiffness, Mass\n"
+		+ "\t// 5. Mechanics: Force, Energy, Torque (Angle^-1), RotationalStiffness, Power, Pressure, Stiffness, Mass\n"
 		+ "\tfinal load = Force.kn(2.5);\n"
 		+ "\tfinal arm = Length.mm(200.0);\n"
-		+ "\tfinal tau:Torque = load * arm;\n"
-		+ "\tfinal tauLeft:Torque = arm * load;\n"
+		+ "\tfinal work:Energy = load * arm;\n"
+		+ "\tfinal workLeft:Energy = arm * load;\n"
+		+ "\tif (!work.approxEqual(Energy.j(500.0), Energy.mj(1e-3))\n"
+		+ "\t\t|| !workLeft.approxEqual(work, Energy.mj(1e-3))\n"
+		+ "\t\t|| !Energy.wh(1.0).approxEqual(Energy.kj(3.6), Energy.mj(1e-3))\n"
+		+ "\t\t|| !Energy.kwh(1.0).approxEqual(Energy.megajoules(3.6), Energy.j(1e-3))) return 22;\n"
+		+ "\tfinal tau:Torque = Torque.fromLever(load, arm);\n"
 		+ "\tif (!tau.approxEqual(Torque.nm(500.0), Torque.mnm(1e-6))\n"
-		+ "\t\t|| !tauLeft.approxEqual(tau, Torque.mnm(1e-6))\n"
 		+ "\t\t|| !Torque.nmm(1270.0).approxEqual(Torque.nm(1.27), Torque.mnm(1e-6))\n"
-		+ "\t\t|| !(tau / arm).approxEqual(load, Force.mn(1e-3))\n"
-		+ "\t\t|| !(tau / load).approxEqual(arm, Length.um(1e-3))) return 22;\n"
+		+ "\t\t|| !tau.forceAtArm(arm).approxEqual(load, Force.mn(1e-3))\n"
+		+ "\t\t|| !tau.armForForce(load).approxEqual(arm, Length.um(1e-3))) return 47;\n"
+		+ "\tfinal rotWork:Energy = tau * Angle.rad(2.0);\n"
+		+ "\tfinal rotStiff:RotationalStiffness = tau / Angle.rad(0.5);\n"
+		+ "\tif (!rotWork.approxEqual(1kJ, 1e-6J)\n"
+		+ "\t\t|| !rotStiff.approxEqual(1000Nm_rad, RotationalStiffness.nmPerRad(1e-6))\n"
+		+ "\t\t|| !(rotStiff * Angle.rad(0.5)).approxEqual(tau, Torque.mnm(1e-6))\n"
+		+ "\t\t|| !(1.5kWh / 1.5kW).approxEqual(Time.minutes(60.0), Time.ms(1.0))) return 48;\n"
 		+ "\tfinal motorPower = Power.watts(400.0);\n"
 		+ "\tfinal motorSpeed = AngularVelocity.rpm(3000.0);\n"
 		+ "\tfinal motorTorque:Torque = requiredTorque(motorPower, motorSpeed, 1.0);\n"
@@ -257,6 +292,32 @@ class UnitsMain {
 		+ "\tif (travelField.defaultValue == null || !close((cast travelField.defaultValue.value:Float), -Math.PI / 6.0)) return 45;\n"
 		+ "\tif (!close((cast travelField.annotationValues[0].arguments[0].value:Float), -Math.PI)\n"
 		+ "\t\t|| !close((cast travelField.annotationValues[0].arguments[1].value:Float), Math.PI)) return 46;\n"
+		+ "\n"
+		+ "\t// 10. H5b sparse dimension algebra: cantilever deflection (m^4 intermediate -> Length) and sqrt\n"
+		+ "\tfinal tipDefl:Length = cantileverDeflection(100N, 500mm, 200GPa, 20mm, 10mm);\n"
+		+ "\t// Expected: F*L^3 / (3*E*(b*h^3/12)) = 100 * 0.5^3 / (3 * 2e11 * (0.02 * 0.01^3 / 12)) = 0.0125 m = 12.5 mm\n"
+		+ "\tif (!close(tipDefl.toMm(), 12.5, 1e-9)) return 49;\n"
+		+ "\tfinal m4 = 2m * 3m * 3m * 2m;\n"
+		+ "\tfinal m4Added = m4 + m4;\n"
+		+ "\tif (!(m4Added > m4) || !(m4 == m4) || !(m4 < m4Added)) return 50;\n"
+		+ "\tfinal rootFromM4:Area = m4.sqrt();\n"
+		+ "\tfinal rootFromM4Math:Area = Math.sqrt(m4);\n"
+		+ "\tfinal rootFromAreaMath:Length = Math.sqrt(Area.m2(16.0));\n"
+		+ "\tif (!close(rootFromM4.toM2(), 6.0) || !close(rootFromM4Math.toM2(), 6.0)\n"
+		+ "\t\t|| !close(rootFromAreaMath.toM(), 4.0)) return 51;\n"
+		+ "\tfinal invFreq:Frequency = 1.0 / 20ms;\n"
+		+ "\tif (!invFreq.approxEqual(50Hz, Frequency.hz(1e-9))) return 52;\n"
+		+ "\n"
+		+ "\t// 11. H5b custom user-declared domain dimensions (Pixel, Step — zero SI hardcoding)\n"
+		+ "\tfinal dpi = 300px / 1in;\n"
+		+ "\tfinal bannerWidth:Pixels = dpi * 2in;\n"
+		+ "\tif (!close(bannerWidth.toPx(), 600.0, 1e-9)) return 53;\n"
+		+ "\tfinal stepsPerRev = 200steps / 1rev;\n"
+		+ "\tfinal stepRate = stepsPerRev * 3000rpm;\n"
+		+ "\tfinal totalSteps:Steps = stepRate * 2s;\n"
+		+ "\tif (!close(totalSteps.toSteps(), 20000.0, 1e-6)) return 54;\n"
+		+ "\tfinal pxRoot:Pixels = (9px * 4px).sqrt();\n"
+		+ "\tif (!close(pxRoot.toPx(), 6.0, 1e-9)) return 55;\n"
 		+ "\treturn 42;\n"
 		+ "}\n";
 
@@ -271,6 +332,7 @@ class UnitsMain {
 			var name = target == WasmGc ? "wasm-gc" : "wasm32";
 			compiler.configure('std-units-$name', 'std-units-$name', BackendTargets.defines(name));
 		}
+		compiler.update("DomainDims.hx", DOMAIN_DIMS);
 		compiler.update("Main.hx", PROGRAM);
 		var result = compiler.compile("Main");
 		if (target == HashLink) {
@@ -310,9 +372,16 @@ class UnitsMain {
 
 	static function verifyFormatterRoundTrip():Void {
 		var source = "import std.units.*;\n\n"
-			+ "abstract CustomLen(Float) {\n"
+			+ "dimension Pixel;\n\n"
+			+ "abstract CustomLen(Float) dimension Length {\n"
 			+ "\tunit m = 1.0;\n"
 			+ "\tunit in = 0.0254;\n"
+			+ "}\n\n"
+			+ "abstract CustomTorque(Float) dimension Length^2 * Mass * Time^-2 * Angle^-1 {\n"
+			+ "\tunit Nm = 1.0;\n"
+			+ "}\n\n"
+			+ "abstract CustomRotStiff(Float) dimension Torque / Angle {\n"
+			+ "\tunit Nm_rad = 1.0;\n"
 			+ "}\n\n"
 			+ "struct Motor {\n"
 			+ "\t@:Range(min: 6mm, max: 60mm)\n"
@@ -336,6 +405,10 @@ class UnitsMain {
 		if (formatted != second)
 			throw new haxe.Exception('Formatter not idempotent on quantity literals:\n$formatted\n---\n$second');
 		for (expected in [
+			"dimension Pixel;",
+			"abstract CustomLen(Float) dimension Length {",
+			"abstract CustomTorque(Float) dimension Length^2 * Mass * Time^-2 * Angle^-1 {",
+			"abstract CustomRotStiff(Float) dimension Torque / Angle {",
 			"14mm",
 			"-30deg",
 			"1.27Nm",
@@ -389,6 +462,36 @@ class UnitsMain {
 			"function runtimeVal():Float return 1.0;\n"
 			+ "abstract Bad(Float) { unit m = runtimeVal(); }\nfunction main():Void {}\n");
 
-		Sys.println("PASS: std.units H5a unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
+		// H5b negative checks: odd sqrt exponents, Torque vs Energy, cross-domain dims, invalid dimension declarations
+		expectRejected("odd sqrt exponent Length.sqrt()", "\tfinal x = (14mm).sqrt();");
+		expectRejected("odd sqrt exponent Math.sqrt(Length)", "\tfinal x = Math.sqrt(14mm);");
+		expectRejected("odd sqrt exponent Volume.sqrt()", "\tfinal x = (2m * 2m * 2m).sqrt();");
+		expectRejected("Torque + Energy", "\tfinal x = 1.27Nm + 1.27J;");
+		expectRejected("Torque == Energy", "\tfinal x = 1.27Nm == 1.27J;");
+		expectRejected("Force * Length is Energy, not Torque", "\tfinal x:Torque = 100N * 2m;");
+		expectRejected("AngularVelocity + Frequency", "\tfinal x = 3000rpm + 50Hz;");
+		expectRejected("AngularVelocity == Frequency", "\tfinal x = 3000rpm == 50Hz;");
+		expectRejected("Stiffness + RotationalStiffness", "\tfinal x = 100N_m + 100Nm_rad;");
+		expectRejectedProgram("Length + Pixel",
+			"import std.units.*;\n"
+			+ "dimension Pixel;\n"
+			+ "abstract Pixels(Float) dimension Pixel { unit px = 1.0; }\n"
+			+ "function main():Void { final x = 14mm + 10px; }\n");
+		expectRejectedProgram("unknown dimension in clause",
+			"abstract Bad(Float) dimension NoSuchDim {}\nfunction main():Void {}\n");
+		expectRejectedProgram("cyclic dimension clauses",
+			"abstract A(Float) dimension B {}\n"
+			+ "abstract B(Float) dimension A {}\n"
+			+ "function main():Void {}\n");
+		expectRejectedProgram("dimensionless abstract dimension clause",
+			"dimension D;\n"
+			+ "abstract Bad(Float) dimension D / D {}\nfunction main():Void {}\n");
+		expectRejectedProgram("dimension clause on non-Float abstract",
+			"dimension D;\n"
+			+ "abstract Bad(Int) dimension D {}\nfunction main():Void {}\n");
+		expectRejectedProgram("duplicate dimension declaration",
+			"dimension D;\ndimension D;\nfunction main():Void {}\n");
+
+		Sys.println("PASS: std.units H5a+H5b sparse dimensions, F#-lite algebra, unit literals, annotations, TypeInfo, formatter, and negative checks verified across HL, Wasm32, WasmGC");
 	}
 }

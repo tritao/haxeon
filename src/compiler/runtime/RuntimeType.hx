@@ -145,7 +145,7 @@ class RuntimeType {
 			case TAbstract(_, _, representation): arrayName(representation);
 			case TInt: "i32";
 			case TInt64: "i64";
-			case TFloat: "f64";
+			case TFloat | TQuantity(_): "f64";
 			// A sized scalar's array is a kind of its width (ADR 0024 decision 7).
 			case TNativeScalar(tag = "f32" | "i8" | "u8" | "i16" | "u16" | "u32" | "u64"): tag;
 			case TBool: "bool";

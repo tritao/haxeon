@@ -790,6 +790,7 @@ class ModuleAnalyzer {
 					aliases: program.aliases,
 					enums: program.enums,
 					abstracts: program.abstracts,
+					dimensions: program.dimensions,
 					interfaces: program.interfaces,
 					classes: program.classes,
 					functions: program.functions,
@@ -837,11 +838,27 @@ class ModuleAnalyzer {
 			scanFunctionBodies(enumDecl.methods ?? [], enumDecl.typeParameters, scanned);
 		for (abstractDecl in ast.abstracts)
 			scanFunctionBodies(abstractDecl.methods, abstractDecl.typeParameters, scanned);
-		for (abstractDecl in ast.abstracts)
+		for (abstractDecl in ast.abstracts) {
 			if (abstractDecl.values != null)
 				for (value in abstractDecl.values)
 					DependencyScanner.scanExpression(value.value, scanned);
+			if (abstractDecl.dimension != null)
+				scanDimensionDependencies(abstractDecl.dimension, scanned);
+		}
 	}
+
+	static function scanDimensionDependencies(expr:compiler.syntax.Ast.AstDimensionExpr,
+			scanned:ScannedDependencies):Void
+		switch expr {
+			case DimOne(_):
+			case DimRef(name, _):
+				scanned.optional.set(name, true);
+			case DimMul(left, right, _) | DimDiv(left, right, _):
+				scanDimensionDependencies(left, scanned);
+				scanDimensionDependencies(right, scanned);
+			case DimPow(base, _, _):
+				scanDimensionDependencies(base, scanned);
+		}
 
 	/**
 	 * Gives `file` its member declarations as anchors (`SourceAnchor`): the methods, fields and constructors of its types, and its

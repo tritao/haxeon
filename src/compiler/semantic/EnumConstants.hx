@@ -54,6 +54,7 @@ class EnumConstants {
 			aliases: program.aliases,
 			enums: [for (declaration in program.enums) withGetters(declaration)],
 			abstracts: program.abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: program.classes,
 			functions: program.functions,

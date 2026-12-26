@@ -10,6 +10,12 @@ enum abstract NominalKind(String) {
 	var NativeValue = "native-value";
 }
 
+/** One non-zero `(dimension, exponent)` factor in a canonical sorted sparse dimension vector. */
+typedef DimensionFactor = {
+	final dimension:DeclarationId;
+	final exponent:Int;
+}
+
 /**
  * Canonical semantic types produced by type checking.
  *
@@ -35,6 +41,14 @@ enum CompilerType {
 	TVoid;
 	TTypeParameter(owner:DeclarationId, name:String);
 	TAbstract(declaration:DeclarationId, arguments:Array<CompilerType>, representation:CompilerType);
+
+	/**
+	 * Anonymous compile-time dimensional Float64 quantity whose canonical sorted sparse `(dimension, exponent)` vector is
+	 * non-empty and does not uniquely match an in-scope named dimensional `abstract(Float)`. Erased completely to `Float64`
+	 * before IR lowering.
+	 */
+	TQuantity(dimensions:Array<DimensionFactor>);
+
 	TInstance(kind:NominalKind, declaration:DeclarationId, arguments:Array<CompilerType>);
 	TNull;
 	TNullable(element:CompilerType);

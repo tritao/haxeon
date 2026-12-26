@@ -1,10 +1,12 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * An angular velocity stored in canonical SI radians per second (`rad/s`). Zero-overhead `abstract(Float)` with no
  * implicit `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract AngularVelocity(Float) {
+abstract AngularVelocity(Float) dimension Angle * Time^-1 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "angular_velocity";
 
@@ -83,68 +85,4 @@ abstract AngularVelocity(Float) {
 	/** Format in canonical SI radians per second. */
 	public function toString():String
 		return '${this}rad/s';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:AngularVelocity, b:AngularVelocity):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() + b.toRadPerSec());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:AngularVelocity, b:AngularVelocity):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() - b.toRadPerSec());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:AngularVelocity):AngularVelocity
-		return new AngularVelocity(-a.toRadPerSec());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:AngularVelocity, factor:Float):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:AngularVelocity):AngularVelocity
-		return new AngularVelocity(factor * a.toRadPerSec());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:AngularVelocity, factor:Int):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:AngularVelocity):AngularVelocity
-		return new AngularVelocity(factor * a.toRadPerSec());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:AngularVelocity, divisor:Float):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:AngularVelocity, divisor:Int):AngularVelocity
-		return new AngularVelocity(a.toRadPerSec() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:AngularVelocity, b:AngularVelocity):Float
-		return a.toRadPerSec() / b.toRadPerSec();
-
-	/** Compute `Angle` via `A * B` (`angle`). */
-	@:op(A * B) @:pure public static inline function angle(speed:AngularVelocity, time:Time):Angle
-		return Angle.rad(speed.toRadPerSec() * time.toS());
-
-	/** Compute `Angle` via `A * B` (`angleLeft`). */
-	@:op(A * B) @:pure public static inline function angleLeft(time:Time, speed:AngularVelocity):Angle
-		return Angle.rad(time.toS() * speed.toRadPerSec());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:AngularVelocity, b:AngularVelocity):Bool
-		return a.toRadPerSec() < b.toRadPerSec();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:AngularVelocity, b:AngularVelocity):Bool
-		return a.toRadPerSec() <= b.toRadPerSec();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:AngularVelocity, b:AngularVelocity):Bool
-		return a.toRadPerSec() > b.toRadPerSec();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:AngularVelocity, b:AngularVelocity):Bool
-		return a.toRadPerSec() >= b.toRadPerSec();
 }

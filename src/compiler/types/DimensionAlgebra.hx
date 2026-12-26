@@ -1,0 +1,147 @@
+package compiler.types;
+
+import compiler.core.QualifiedName;
+import compiler.types.DeclarationIndex.DeclarationId;
+import compiler.types.Type.DimensionFactor;
+
+/**
+ * Pure compile-time algebra over canonical sorted sparse `(dimension, exponent)` vectors.
+ *
+ * Invariants on every vector returned by this module:
+ * - Sorted strictly ascending by `dimension.name` (no duplicate dimensions).
+ * - Every `exponent` is strictly non-zero (`exponent != 0`).
+ * - The empty vector `[]` represents dimensionless `Float`.
+ */
+class DimensionAlgebra {
+	public static final EMPTY:Array<DimensionFactor> = [];
+
+	/** Canonicalize an arbitrary factor list: sort by dimension name, merge duplicates, drop zeros. */
+	public static function canonical(factors:Array<DimensionFactor>):Array<DimensionFactor> {
+		if (factors.length == 0)
+			return EMPTY;
+		var sorted = factors.copy();
+		sorted.sort((left, right) -> Reflect.compare(left.dimension.name, right.dimension.name));
+		var result:Array<DimensionFactor> = [];
+		var i = 0;
+		while (i < sorted.length) {
+			var dim = sorted[i].dimension;
+			var exp = sorted[i].exponent;
+			i++;
+			while (i < sorted.length && sorted[i].dimension == dim) {
+				exp += sorted[i].exponent;
+				i++;
+			}
+			if (exp != 0)
+				result.push({dimension: dim, exponent: exp});
+		}
+		return result.length == 0 ? EMPTY : result;
+	}
+
+	/** Componentwise equality of two canonical sparse dimension vectors. */
+	public static function equals(left:Array<DimensionFactor>, right:Array<DimensionFactor>):Bool {
+		if (left == right)
+			return true;
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (left[i].dimension != right[i].dimension || left[i].exponent != right[i].exponent)
+				return false;
+		return true;
+	}
+
+	/** Componentwise addition of exponents (`left * right`), dropping zero sums. */
+	public static function multiply(left:Array<DimensionFactor>, right:Array<DimensionFactor>):Array<DimensionFactor>
+		return combine(left, right, 1);
+
+	/** Componentwise subtraction of exponents (`left / right`), dropping zero differences. */
+	public static function divide(left:Array<DimensionFactor>, right:Array<DimensionFactor>):Array<DimensionFactor>
+		return combine(left, right, -1);
+
+	/** Raise every exponent in `base` by integer `exponent`. */
+	public static function power(base:Array<DimensionFactor>, exponent:Int):Array<DimensionFactor> {
+		if (exponent == 0 || base.length == 0)
+			return EMPTY;
+		if (exponent == 1)
+			return base;
+		return [for (f in base) {dimension: f.dimension, exponent: f.exponent * exponent}];
+	}
+
+	/** Halve every exponent if all exponents are even; returns null if any exponent is odd. */
+	public static function sqrt(dims:Array<DimensionFactor>):Null<Array<DimensionFactor>> {
+		for (f in dims)
+			if ((f.exponent & 1) != 0)
+				return null;
+		if (dims.length == 0)
+			return EMPTY;
+		return [for (f in dims) {dimension: f.dimension, exponent: Std.int(f.exponent / 2)}];
+	}
+
+	/** First factor with an odd exponent (for clear `sqrt` diagnostics), or null if all are even. */
+	public static function firstOdd(dims:Array<DimensionFactor>):Null<DimensionFactor> {
+		for (f in dims)
+			if ((f.exponent & 1) != 0)
+				return f;
+		return null;
+	}
+
+	/** Deterministic canonical signature key for `SemanticSignature`, hashing, and codecs. */
+	public static function key(dims:Array<DimensionFactor>):String {
+		if (dims.length == 0)
+			return "";
+		var parts = [for (f in dims) f.dimension.name + ":" + f.exponent];
+		return parts.join(",");
+	}
+
+	/** Human-readable product notation for diagnostics (e.g. `Length^4`, `Length^2 * Mass * Time^-2`, `Pixel * Length^-1`). */
+	public static function display(dims:Array<DimensionFactor>, ?labelOf:DeclarationId->String):String {
+		if (dims.length == 0)
+			return "Float";
+		var positives:Array<DimensionFactor> = [],
+			negatives:Array<DimensionFactor> = [];
+		for (f in dims)
+			if (f.exponent > 0)
+				positives.push(f);
+			else
+				negatives.push(f);
+		var ordered = positives.concat(negatives);
+		var parts = [for (f in ordered) {
+			var label = labelOf != null ? labelOf(f.dimension) : QualifiedName.last(f.dimension.name);
+			f.exponent == 1 ? label : '$label^${f.exponent}';
+		}];
+		return parts.join(" * ");
+	}
+
+	static function combine(left:Array<DimensionFactor>, right:Array<DimensionFactor>,
+			sign:Int):Array<DimensionFactor> {
+		if (left.length == 0 && sign == 1)
+			return right;
+		if (right.length == 0)
+			return left;
+		var result:Array<DimensionFactor> = [],
+			i = 0,
+			j = 0;
+		while (i < left.length && j < right.length) {
+			var a = left[i], b = right[j];
+			if (a.dimension == b.dimension) {
+				var sum = a.exponent + sign * b.exponent;
+				if (sum != 0)
+					result.push({dimension: a.dimension, exponent: sum});
+				i++;
+				j++;
+			} else if (a.dimension.name < b.dimension.name) {
+				result.push(a);
+				i++;
+			} else {
+				result.push({dimension: b.dimension, exponent: sign * b.exponent});
+				j++;
+			}
+		}
+		while (i < left.length)
+			result.push(left[i++]);
+		while (j < right.length) {
+			var b = right[j++];
+			result.push({dimension: b.dimension, exponent: sign * b.exponent});
+		}
+		return result.length == 0 ? EMPTY : result;
+	}
+}

@@ -211,6 +211,15 @@ class DeclarationIndex {
 	/** Every abstract, enum abstracts included. */
 	public final abstracts:DeclarationTable<compiler.syntax.Ast.AstAbstract>;
 
+	/** Every user-declared base `dimension` (`dimension Length;`). */
+	public final dimensions:DeclarationTable<compiler.syntax.Ast.AstDimension>;
+
+	/** Cached resolved sparse dimension vector per dimensional `abstract(Float)` name. */
+	final abstractDimensions:SymbolMap<Array<compiler.types.Type.DimensionFactor>>;
+
+	/** Cycle-detection guard while resolving `AstDimensionExpr` references across abstracts. */
+	final abstractDimensionInProgress:Map<String, Bool>;
+
 	/** The abstracts that are enum abstracts (they declare values), for the lookups of values. */
 	public final enumAbstracts:DeclarationTable<compiler.syntax.Ast.AstAbstract>;
 
@@ -253,6 +262,8 @@ class DeclarationIndex {
 		enums.onReadAll = onAll;
 		abstracts.onMiss = onMiss;
 		abstracts.onReadAll = onAll;
+		dimensions.onMiss = onMiss;
+		dimensions.onReadAll = onAll;
 		enumAbstracts.onMiss = onMiss;
 		enumAbstracts.onReadAll = onAll;
 		interfaces.onMiss = onMiss;
@@ -291,6 +302,7 @@ class DeclarationIndex {
 		aliases.reads = reads;
 		enums.reads = reads;
 		abstracts.reads = reads;
+		dimensions.reads = reads;
 		enumAbstracts.reads = reads;
 		interfaces.reads = reads;
 		classes.reads = reads;
@@ -423,6 +435,86 @@ class DeclarationIndex {
 
 	public inline function abstractDeclarationById(id:SymbolId):Null<compiler.syntax.Ast.AstAbstract>
 		return abstracts.getById(id);
+
+	/**
+	 * Resolves and caches the canonical sparse `(dimension, exponent)` vector for `abstractName`, returning null if
+	 * `abstractName` does not declare a `dimension` clause.
+	 */
+	public function dimensionOfAbstract(name:String):Null<Array<compiler.types.Type.DimensionFactor>> {
+		var sym = SymbolTable.intern(name);
+		var cached = abstractDimensions.get(sym);
+		if (cached != null)
+			return cached;
+		var decl = abstractDeclaration(name);
+		if (decl == null)
+			return null;
+		var dimExpr = decl.dimension;
+		if (dimExpr == null)
+			return null;
+		if (abstractDimensionInProgress.exists(name))
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Cyclic dimension declaration in "$name"', decl.span));
+		if (decl.values != null)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Dimension clauses are only allowed on plain abstract(Float) declarations', decl.span));
+		if (decl.typeParameters.length > 0)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Generic abstract "$name" cannot declare a dimension', decl.span));
+		var underlying = resolve(decl.underlying, decl.span);
+		if (!underlying.match(TFloat))
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Abstract "$name" declares a dimension, which requires underlying type Float', decl.span));
+		abstractDimensionInProgress.set(name, true);
+		var dims:Array<compiler.types.Type.DimensionFactor>;
+		try {
+			dims = evaluateDimensionExpr(dimExpr);
+			abstractDimensionInProgress.remove(name);
+		} catch (error:haxe.Exception) {
+			abstractDimensionInProgress.remove(name);
+			throw error;
+		}
+		if (dims.length == 0)
+			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+				'Abstract "$name" dimension expression reduces to dimensionless (use Float instead)', decl.span));
+		if (!isWorker)
+			abstractDimensions.set(sym, dims);
+		return dims;
+	}
+
+	/** Canonical sparse dimension vector of `type` (`TQuantity` or dimensional `TAbstract(Float)`), or null if non-dimensional. */
+	public function dimensionOfType(type:CompilerType):Null<Array<compiler.types.Type.DimensionFactor>>
+		return switch Monomorphs.follow(type) {
+			case TQuantity(dims): dims;
+			case TAbstract(id, args, TFloat) if (args.length == 0): dimensionOfAbstract(id.name);
+			default: null;
+		};
+
+	function evaluateDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr):Array<compiler.types.Type.DimensionFactor>
+		return switch expr {
+			case DimOne(_): DimensionAlgebra.EMPTY;
+			case DimRef(refName, span):
+				var baseDim = dimensions.get(refName);
+				if (baseDim != null) {
+					readShape(refName);
+					return [{dimension: DeclarationId.of(refName), exponent: 1}];
+				}
+				var absDecl = abstractDeclaration(refName);
+				if (absDecl != null) {
+					var absDims = dimensionOfAbstract(refName);
+					if (absDims == null)
+						throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
+							'Abstract "$refName" does not declare a dimension', span));
+					return absDims;
+				}
+				throw new CompileError(new Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
+					'Unknown dimension "$refName"', span));
+			case DimMul(left, right, _):
+				DimensionAlgebra.multiply(evaluateDimensionExpr(left), evaluateDimensionExpr(right));
+			case DimDiv(left, right, _):
+				DimensionAlgebra.divide(evaluateDimensionExpr(left), evaluateDimensionExpr(right));
+			case DimPow(base, exponent, _):
+				DimensionAlgebra.power(evaluateDimensionExpr(base), exponent);
+		};
 
 	public function abstractNames():Array<String> {
 		var names = [for (name in abstracts.withoutReads().keys()) name];
@@ -606,8 +698,10 @@ class DeclarationIndex {
 				default:
 			}
 		}
-		for (name in abstracts.withoutReads().keys())
+		for (name in abstracts.withoutReads().keys()) {
 			declaresEqualityOperator(name);
+			dimensionOfAbstract(name);
+		}
 	}
 
 	/**
@@ -626,6 +720,9 @@ class DeclarationIndex {
 			aliases = source.aliases.withReads(workerReads);
 			enums = source.enums.withReads(workerReads);
 			abstracts = source.abstracts.withReads(workerReads);
+			dimensions = source.dimensions.withReads(workerReads);
+			abstractDimensions = source.abstractDimensions;
+			abstractDimensionInProgress = [];
 			enumAbstracts = source.enumAbstracts.withReads(workerReads);
 			enumAbstractList = source.enumAbstractList;
 			aliasList = source.aliasList;
@@ -664,6 +761,10 @@ class DeclarationIndex {
 				null, true);
 			abstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
 				DeclarationFacts.KIND_ABSTRACTS, null, true);
+			dimensions = new DeclarationTable<compiler.syntax.Ast.AstDimension>(FactAspect.Shape, FactAspect.Shape,
+				DeclarationFacts.KIND_ABSTRACTS, null, true);
+			abstractDimensions = new SymbolMap();
+			abstractDimensionInProgress = [];
 			enumAbstracts = new DeclarationTable<compiler.syntax.Ast.AstAbstract>(FactAspect.Shape, FactAspect.Shape,
 				DeclarationFacts.KIND_ENUM_ABSTRACTS, null, true);
 			enumAbstractList = [];
@@ -734,6 +835,14 @@ class DeclarationIndex {
 			for (enumCase in decl.cases)
 				declare(DeclarationKind.EnumCase, decl.name + "." + enumCase.name, enumCase.span);
 		}
+		var astDimensions = program.dimensions;
+		if (astDimensions != null)
+			for (decl in astDimensions) {
+				if (dimensions.withoutReads().exists(decl.name))
+					throw new CompileError(new Diagnostic(DiagnosticCode.LOOKUP_OR_DECLARATION,
+						'Duplicate dimension declaration "${decl.name}"', decl.span));
+				dimensions.set(decl.name, decl);
+			}
 		for (decl in program.abstracts) {
 			declareType(decl.name, DeclarationKind.Abstract, decl.span);
 			abstracts.set(decl.name, decl);
@@ -812,6 +921,8 @@ class DeclarationIndex {
 			for (method in decl.methods)
 				resolveFunction(method, decl.name, substitutions);
 			validateIndexMethods(decl);
+			if (decl.dimension != null)
+				dimensionOfAbstract(decl.name);
 		}
 		if (recorded == null) {
 			for (decl in program.enums)
@@ -2036,6 +2147,7 @@ class DeclarationIndex {
 			case TTypeParameter(owner, name): 'type-parameter:${owner.name}:$name';
 			case TAbstract(name, arguments, _): arguments.length == 0
 				? name.name : '${name.name}<${[for (argument in arguments) typeKey(argument)].join(",")}>';
+			case TQuantity(dims): 'quantity:[${DimensionAlgebra.key(dims)}]';
 			case TInstance(_, name, arguments): arguments.length == 0
 				? name.name : '${name.name}<${[for (argument in arguments) typeKey(argument)].join(",")}>';
 			case TNull: "null";

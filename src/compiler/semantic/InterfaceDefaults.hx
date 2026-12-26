@@ -196,6 +196,7 @@ class InterfaceDefaults {
 			aliases: program.aliases,
 			enums: enums,
 			abstracts: program.abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: classes,
 			functions: program.functions,

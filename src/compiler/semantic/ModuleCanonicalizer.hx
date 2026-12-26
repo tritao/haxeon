@@ -727,9 +727,39 @@ class ModuleCanonicalizer {
 		return result == null ? metadata : result;
 	}
 
+	public static function canonicalDimension(decl:compiler.syntax.Ast.AstDimension, packageName:Null<String>,
+			module:String):compiler.syntax.Ast.AstDimension
+		return {
+			name: typePath(module, packageName, decl.name, decl.visibility),
+			nameSpan: decl.nameSpan,
+			visibility: decl.visibility,
+			metadata: decl.metadata,
+			span: decl.span
+		};
+
+	public static function canonicalDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr,
+			dimAliases:Null<Map<String, String>>, aliases:AliasTable):compiler.syntax.Ast.AstDimensionExpr
+		return switch expr {
+			case DimOne(span): DimOne(span);
+			case DimRef(name, span):
+				var resolved:Null<String> = dimAliases == null ? null : dimAliases.get(name);
+				if (resolved == null)
+					resolved = aliases.get(name);
+				DimRef(resolved != null ? resolved : name, span);
+			case DimMul(left, right, span):
+				DimMul(canonicalDimensionExpr(left, dimAliases, aliases),
+					canonicalDimensionExpr(right, dimAliases, aliases), span);
+			case DimDiv(left, right, span):
+				DimDiv(canonicalDimensionExpr(left, dimAliases, aliases),
+					canonicalDimensionExpr(right, dimAliases, aliases), span);
+			case DimPow(base, exponent, span):
+				DimPow(canonicalDimensionExpr(base, dimAliases, aliases), exponent, span);
+		};
+
 	public static function canonicalAbstract(decl:compiler.syntax.Ast.AstAbstract, aliases:AliasTable,
 			packageName:Null<String>, module:String, locals:LocalScope,
-			?bodyBuilder:AstBodyBuilder):compiler.syntax.Ast.AstAbstract
+			?bodyBuilder:AstBodyBuilder,
+			?dimAliases:Map<String, String>):compiler.syntax.Ast.AstAbstract
 		return {
 			name: typePath(module, packageName, decl.name, decl.visibility),
 			nameSpan: decl.nameSpan,
@@ -769,6 +799,7 @@ class ModuleCanonicalizer {
 					factor: canonicalExpression(unit.factor, module, locals, aliases),
 					span: unit.span
 				}],
+			dimension: decl.dimension == null ? null : canonicalDimensionExpr(decl.dimension, dimAliases, aliases),
 			span: decl.span
 		};
 

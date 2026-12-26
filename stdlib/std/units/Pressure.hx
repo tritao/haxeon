@@ -1,10 +1,12 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * A physical pressure or stress stored in canonical SI pascals (`Pa`). Zero-overhead `abstract(Float)` with no implicit
  * `Float` conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Pressure(Float) {
+abstract Pressure(Float) dimension Length^-1 * Mass * Time^-2 {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "pressure";
 
@@ -105,68 +107,4 @@ abstract Pressure(Float) {
 	/** Format in canonical SI pascals. */
 	public function toString():String
 		return '${this}Pa';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Pressure, b:Pressure):Pressure
-		return new Pressure(a.toPa() + b.toPa());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Pressure, b:Pressure):Pressure
-		return new Pressure(a.toPa() - b.toPa());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Pressure):Pressure
-		return new Pressure(-a.toPa());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Pressure, factor:Float):Pressure
-		return new Pressure(a.toPa() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Pressure):Pressure
-		return new Pressure(factor * a.toPa());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Pressure, factor:Int):Pressure
-		return new Pressure(a.toPa() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Pressure):Pressure
-		return new Pressure(factor * a.toPa());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Pressure, divisor:Float):Pressure
-		return new Pressure(a.toPa() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Pressure, divisor:Int):Pressure
-		return new Pressure(a.toPa() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Pressure, b:Pressure):Float
-		return a.toPa() / b.toPa();
-
-	/** Compute `Force` via `A * B` (`forceOnArea`). */
-	@:op(A * B) @:pure public static inline function forceOnArea(pressure:Pressure, area:Area):Force
-		return Force.n(pressure.toPa() * area.toM2());
-
-	/** Compute `Force` via `A * B` (`forceOnAreaLeft`). */
-	@:op(A * B) @:pure public static inline function forceOnAreaLeft(area:Area, pressure:Pressure):Force
-		return Force.n(area.toM2() * pressure.toPa());
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Pressure, b:Pressure):Bool
-		return a.toPa() < b.toPa();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Pressure, b:Pressure):Bool
-		return a.toPa() <= b.toPa();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Pressure, b:Pressure):Bool
-		return a.toPa() > b.toPa();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Pressure, b:Pressure):Bool
-		return a.toPa() >= b.toPa();
 }

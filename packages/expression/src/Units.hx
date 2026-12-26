@@ -16,12 +16,14 @@ class Units {
 	public static inline var FREQUENCY:String = "frequency";
 	public static inline var MASS:String = "mass";
 	public static inline var FORCE:String = "force";
+	public static inline var ENERGY:String = "energy";
 	public static inline var TORQUE:String = "torque";
 	public static inline var POWER:String = "power";
 	public static inline var PRESSURE:String = "pressure";
 	public static inline var VOLTAGE:String = "voltage";
 	public static inline var CURRENT:String = "current";
 	public static inline var STIFFNESS:String = "stiffness";
+	public static inline var ROTATIONAL_STIFFNESS:String = "rotational_stiffness";
 	public static inline var DAMPING:String = "damping";
 	public static inline var LINEAR_VELOCITY:String = "linear_velocity";
 	public static inline var ANGULAR_VELOCITY:String = "angular_velocity";
@@ -110,6 +112,13 @@ class Units {
 		context.units.set("mN", {factor: 1e-3, dimension: FORCE});
 		context.units.set("kN", {factor: 1e3, dimension: FORCE});
 
+		context.units.set("J", {factor: 1.0, dimension: ENERGY});
+		context.units.set("mJ", {factor: 1e-3, dimension: ENERGY});
+		context.units.set("kJ", {factor: 1e3, dimension: ENERGY});
+		context.units.set("MJ", {factor: 1e6, dimension: ENERGY});
+		context.units.set("Wh", {factor: 3600.0, dimension: ENERGY});
+		context.units.set("kWh", {factor: 3.6e6, dimension: ENERGY});
+
 		context.units.set("Nm", {factor: 1.0, dimension: TORQUE});
 		context.units.set("mNm", {factor: 1e-3, dimension: TORQUE});
 		context.units.set("Nmm", {factor: 1e-3, dimension: TORQUE});
@@ -133,7 +142,7 @@ class Units {
 		context.units.set("mA", {factor: 1e-3, dimension: CURRENT});
 		context.units.set("uA", {factor: 1e-6, dimension: CURRENT});
 
-		context.units.set("Nm_rad", {factor: 1.0, dimension: STIFFNESS});
+		context.units.set("Nm_rad", {factor: 1.0, dimension: ROTATIONAL_STIFFNESS});
 		context.units.set("N_m", {factor: 1.0, dimension: STIFFNESS});
 		context.units.set("N_mm", {factor: 1e3, dimension: STIFFNESS});
 		context.units.set("Nms_rad", {factor: 1.0, dimension: DAMPING});
@@ -174,7 +183,8 @@ class Units {
 	/** Find a canonical (unit-factor `1.0`) suffix for `dimension` registered on `context`, if any. */
 	public static function canonicalSuffix(context:Context, dimension:String):Null<String> {
 		final preferred = switch dimension {
-			case STIFFNESS: "Nm_rad";
+			case STIFFNESS: "N_m";
+			case ROTATIONAL_STIFFNESS: "Nm_rad";
 			case DAMPING: "Nms_rad";
 			default: null;
 		};
@@ -221,6 +231,9 @@ class Units {
 	/** Construct a force quantity in canonical newtons. */
 	public static inline function force(newtons:Float):Value return Value.Number(newtons, FORCE);
 
+	/** Construct an energy quantity in canonical joules. */
+	public static inline function energy(joules:Float):Value return Value.Number(joules, ENERGY);
+
 	/** Construct a torque quantity in canonical newton-metres. */
 	public static inline function torque(newtonMetres:Float):Value return Value.Number(newtonMetres, TORQUE);
 
@@ -236,8 +249,13 @@ class Units {
 	/** Construct a current quantity in canonical amperes. */
 	public static inline function current(amperes:Float):Value return Value.Number(amperes, CURRENT);
 
-	/** Construct a stiffness quantity in canonical Nm/rad (or N/m). */
-	public static inline function stiffness(nmPerRad:Float):Value return Value.Number(nmPerRad, STIFFNESS);
+	/** Construct a linear stiffness quantity in canonical N/m. */
+	public static inline function stiffness(newtonsPerMetre:Float):Value return Value.Number(newtonsPerMetre,
+		STIFFNESS);
+
+	/** Construct a rotational stiffness quantity in canonical Nm/rad. */
+	public static inline function rotationalStiffness(nmPerRad:Float):Value return Value.Number(nmPerRad,
+		ROTATIONAL_STIFFNESS);
 
 	/** Construct a damping quantity in canonical Nms/rad (or Ns/m). */
 	public static inline function damping(nmsPerRad:Float):Value return Value.Number(nmsPerRad, DAMPING);

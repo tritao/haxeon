@@ -64,7 +64,7 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 	expectNumber(ev.resolve("torque").unwrap(), 12.0, Units.TORQUE);
 	expectNumber(ev.resolve("pressure").unwrap(), 2e5, Units.PRESSURE);
 	expectNumber(ev.resolve("mpa").unwrap(), 1.5e6, Units.PRESSURE);
-	expectNumber(ev.resolve("kp").unwrap(), 40.0, Units.STIFFNESS);
+	expectNumber(ev.resolve("kp").unwrap(), 40.0, Units.ROTATIONAL_STIFFNESS);
 	expectNumber(ev.resolve("kd").unwrap(), 1.5, Units.DAMPING);
 	expectNumber(ev.resolve("vel").unwrap(), 0.5, Units.LINEAR_VELOCITY);
 	expectNumber(ev.resolve("w").unwrap(), Math.PI, Units.ANGULAR_VELOCITY);
@@ -125,7 +125,9 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 
 	Expect.that(Units.canonicalSuffix(Units.si(), Units.LENGTH) == "m");
 	Expect.that(Units.canonicalSuffix(Units.metricMm(), Units.LENGTH) == "mm");
-	Expect.that(Units.canonicalSuffix(Units.si(), Units.STIFFNESS) == "Nm_rad");
+	Expect.that(Units.canonicalSuffix(Units.si(), Units.STIFFNESS) == "N_m");
+	Expect.that(Units.canonicalSuffix(Units.si(), Units.ROTATIONAL_STIFFNESS) == "Nm_rad");
+	Expect.that(Units.canonicalSuffix(Units.si(), Units.ENERGY) == "J");
 	Expect.that(Units.canonicalSuffix(Units.si(), Units.DAMPING) == "Nms_rad");
 	Expect.that(Units.canonicalSuffix(Units.si(), "unknown") == null);
 }
@@ -141,12 +143,14 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 	expectNumber(Units.frequency(50.0), 50.0, Units.FREQUENCY);
 	expectNumber(Units.mass(3.5), 3.5, Units.MASS);
 	expectNumber(Units.force(100.0), 100.0, Units.FORCE);
+	expectNumber(Units.energy(250.0), 250.0, Units.ENERGY);
 	expectNumber(Units.torque(15.0), 15.0, Units.TORQUE);
 	expectNumber(Units.power(400.0), 400.0, Units.POWER);
 	expectNumber(Units.pressure(101325.0), 101325.0, Units.PRESSURE);
 	expectNumber(Units.voltage(24.0), 24.0, Units.VOLTAGE);
 	expectNumber(Units.current(16.5), 16.5, Units.CURRENT);
 	expectNumber(Units.stiffness(80.0), 80.0, Units.STIFFNESS);
+	expectNumber(Units.rotationalStiffness(40.0), 40.0, Units.ROTATIONAL_STIFFNESS);
 	expectNumber(Units.damping(2.0), 2.0, Units.DAMPING);
 	expectNumber(Units.linearVelocity(1.5), 1.5, Units.LINEAR_VELOCITY);
 	expectNumber(Units.angularVelocity(3.0), 3.0, Units.ANGULAR_VELOCITY);
@@ -162,6 +166,12 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 		"min" => Decimal("2", "min"),
 		"mg" => Decimal("250", "mg"),
 		"mn" => Decimal("500", "mN"),
+		"j" => Decimal("120", "J"),
+		"mj" => Decimal("500", "mJ"),
+		"kj" => Decimal("2.5", "kJ"),
+		"megaj" => Decimal("1.5", "MJ"),
+		"wh" => Decimal("2", "Wh"),
+		"kwh" => Decimal("0.5", "kWh"),
 		"mnm" => Decimal("450", "mNm"),
 		"nmm" => Decimal("1270", "Nmm"),
 		"w" => Decimal("400", "W"),
@@ -187,6 +197,12 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 	expectNumber(ev.resolve("min").unwrap(), 120.0, Units.TIME);
 	expectNumber(ev.resolve("mg").unwrap(), 2.5e-4, Units.MASS);
 	expectNumber(ev.resolve("mn").unwrap(), 0.5, Units.FORCE);
+	expectNumber(ev.resolve("j").unwrap(), 120.0, Units.ENERGY);
+	expectNumber(ev.resolve("mj").unwrap(), 0.5, Units.ENERGY);
+	expectNumber(ev.resolve("kj").unwrap(), 2500.0, Units.ENERGY);
+	expectNumber(ev.resolve("megaj").unwrap(), 1.5e6, Units.ENERGY);
+	expectNumber(ev.resolve("wh").unwrap(), 7200.0, Units.ENERGY);
+	expectNumber(ev.resolve("kwh").unwrap(), 1.8e6, Units.ENERGY);
 	expectNumber(ev.resolve("mnm").unwrap(), 0.45, Units.TORQUE);
 	expectNumber(ev.resolve("nmm").unwrap(), 1.27, Units.TORQUE);
 	expectNumber(ev.resolve("w").unwrap(), 400.0, Units.POWER);

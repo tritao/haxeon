@@ -105,7 +105,7 @@ class CompareGenerator {
 				emitOrderStatements(b, boolAsInt(b, leftId, span), boolAsInt(b, rightId, span), span);
 			case TInt64:
 				b.pushStmt(b.emitReturnId(b.emitCall2(StdlibNames.INT64_COMPARE, leftId, rightId, TInt, span), span));
-			case TFloat | TNativeScalar(_):
+			case TFloat | TQuantity(_) | TNativeScalar(_):
 				var a = b.emitCastId(leftId, TFloat, span),
 					bVal = b.emitCastId(rightId, TFloat, span),
 					aNaN = b.emitUnary(KNot, b.emitBinary(KEqual, a, a, TBool, span), TBool, span),

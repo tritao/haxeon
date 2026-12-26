@@ -77,6 +77,7 @@ class TypeStatics {
 			aliases: program.aliases,
 			enums: enums,
 			abstracts: abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: classes,
 			functions: program.functions,
@@ -134,6 +135,7 @@ class TypeStatics {
 			values: declaration.values,
 			isRawEnum: declaration.isRawEnum,
 			units: declaration.units,
+			dimension: declaration.dimension,
 			span: declaration.span
 		};
 }

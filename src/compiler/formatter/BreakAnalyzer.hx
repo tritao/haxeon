@@ -602,6 +602,10 @@ class BreakAnalyzer {
 			var arrow = left == TokenKind.Arrow ? index : index + 1;
 			return syntax.roles.tightArrows.exists(tokens[arrow].start) ? 0 : 1;
 		}
+		if (left == TokenKind.Caret && syntax.roles.tightCarets.exists(tokens[index].start))
+			return 0;
+		if (right == TokenKind.Caret && syntax.roles.tightCarets.exists(tokens[index + 1].start))
+			return 0;
 		if (right == TokenKind.Colon)
 			return syntax.roles.ternaryColons.exists(tokens[index + 1].start) ? 1 : 0;
 		if (left == TokenKind.At || left == TokenKind.Backslash)

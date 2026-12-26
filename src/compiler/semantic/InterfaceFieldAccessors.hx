@@ -139,6 +139,7 @@ class InterfaceFieldAccessors {
 			aliases: program.aliases,
 			enums: program.enums,
 			abstracts: program.abstracts,
+			dimensions: program.dimensions,
 			interfaces: interfaces,
 			classes: classes,
 			functions: program.functions,

@@ -33,6 +33,7 @@ class ModuleFields {
 			aliases: program.aliases,
 			enums: program.enums,
 			abstracts: program.abstracts,
+			dimensions: program.dimensions,
 			interfaces: program.interfaces,
 			classes: program.classes.concat([
 				{

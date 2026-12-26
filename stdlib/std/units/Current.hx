@@ -1,10 +1,12 @@
 package std.units;
 
+import std.units.Dimensions.*;
+
 /**
  * An electrical current stored in canonical SI amperes (`A`). Zero-overhead `abstract(Float)` with no implicit `Float`
  * conversions; automatically satisfies `Equatable`, `Hashable`, `Comparable`, `Flat`, and `Portable`.
  */
-abstract Current(Float) {
+abstract Current(Float) dimension Current {
 	/** Canonical HXON/Units dimension identifier for this quantity. */
 	public static inline final DIMENSION:String = "current";
 
@@ -91,60 +93,4 @@ abstract Current(Float) {
 	/** Format in canonical SI amperes. */
 	public function toString():String
 		return '${this}A';
-
-	/** Sum of two quantities of the same dimension. */
-	@:op(A + B) @:pure public static inline function add(a:Current, b:Current):Current
-		return new Current(a.toAmps() + b.toAmps());
-
-	/** Difference between two quantities of the same dimension. */
-	@:op(A - B) @:pure public static inline function subtract(a:Current, b:Current):Current
-		return new Current(a.toAmps() - b.toAmps());
-
-	/** Additive inverse of this quantity. */
-	@:op(-A) @:pure public static inline function negate(a:Current):Current
-		return new Current(-a.toAmps());
-
-	/** Scale this quantity by a floating-point factor. */
-	@:op(A * B) @:pure public static inline function scale(a:Current, factor:Float):Current
-		return new Current(a.toAmps() * factor);
-
-	/** Scale this quantity by a leading floating-point factor. */
-	@:op(A * B) @:pure public static inline function scaleLeft(factor:Float, a:Current):Current
-		return new Current(factor * a.toAmps());
-
-	/** Scale this quantity by an integer factor. */
-	@:op(A * B) @:pure public static inline function scaleInt(a:Current, factor:Int):Current
-		return new Current(a.toAmps() * factor);
-
-	/** Scale this quantity by a leading integer factor. */
-	@:op(A * B) @:pure public static inline function scaleIntLeft(factor:Int, a:Current):Current
-		return new Current(factor * a.toAmps());
-
-	/** Divide this quantity by a floating-point divisor. */
-	@:op(A / B) @:pure public static inline function divideScalar(a:Current, divisor:Float):Current
-		return new Current(a.toAmps() / divisor);
-
-	/** Divide this quantity by an integer divisor. */
-	@:op(A / B) @:pure public static inline function divideInt(a:Current, divisor:Int):Current
-		return new Current(a.toAmps() / divisor);
-
-	/** Dimensionless ratio of two quantities of the same dimension. */
-	@:op(A / B) @:pure public static inline function ratio(a:Current, b:Current):Float
-		return a.toAmps() / b.toAmps();
-
-	/** Whether `a` is strictly less than `b`. */
-	@:op(A < B) @:pure public static inline function less(a:Current, b:Current):Bool
-		return a.toAmps() < b.toAmps();
-
-	/** Whether `a` is less than or equal to `b`. */
-	@:op(A <= B) @:pure public static inline function lessEqual(a:Current, b:Current):Bool
-		return a.toAmps() <= b.toAmps();
-
-	/** Whether `a` is strictly greater than `b`. */
-	@:op(A > B) @:pure public static inline function greater(a:Current, b:Current):Bool
-		return a.toAmps() > b.toAmps();
-
-	/** Whether `a` is greater than or equal to `b`. */
-	@:op(A >= B) @:pure public static inline function greaterEqual(a:Current, b:Current):Bool
-		return a.toAmps() >= b.toAmps();
 }

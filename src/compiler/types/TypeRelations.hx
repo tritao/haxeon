@@ -709,6 +709,11 @@ class TypeRelations {
 							&& (arguments == otherArguments || sameTypes(arguments, otherArguments, visiting));
 					default: false;
 				}
+			case TQuantity(dims):
+				switch right {
+					case TQuantity(other): DimensionAlgebra.equals(dims, other);
+					default: false;
+				}
 			case TTypeParameter(owner, name):
 				switch right {
 					case TTypeParameter(otherOwner, otherName): owner == otherOwner && name == otherName;
@@ -1044,6 +1049,15 @@ class TypeRelations {
 	}
 
 	function abstractConversion(actual:CompilerType, expected:CompilerType):Bool {
+		switch [actual, expected] {
+			case [TQuantity(dims), TAbstract(id, args, TFloat)] if (args.length == 0):
+				var targetDims = declarations.dimensionOfAbstract(id.name);
+				return targetDims != null && DimensionAlgebra.equals(dims, targetDims);
+			case [TAbstract(id, args, TFloat), TQuantity(dims)] if (args.length == 0):
+				var sourceDims = declarations.dimensionOfAbstract(id.name);
+				return sourceDims != null && DimensionAlgebra.equals(sourceDims, dims);
+			default:
+		}
 		return declarations.conversions.allows(actual, expected);
 	}
 }

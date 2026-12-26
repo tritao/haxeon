@@ -97,6 +97,7 @@ class SemanticSignature {
 			case TVoid: "Void";
 			case TTypeParameter(owner, name): 'type-parameter:${owner.name}:$name';
 			case TAbstract(name, arguments, _): 'abstract:${name.name}<${spellArguments(arguments, provisional)}>';
+			case TQuantity(dimensions): 'quantity:[${compiler.types.DimensionAlgebra.key(dimensions)}]';
 			case TInstance(kind, name, arguments):
 				var prefix = switch kind {
 					case NominalKind.Class: "class";
@@ -152,6 +153,8 @@ class SemanticSignature {
 			case TTypeParameter(_, name): name;
 			case TAbstract(name, arguments, _), TInstance(_, name, arguments):
 				displayApplied(name.name, arguments, visiting);
+			case TQuantity(dimensions):
+				compiler.types.DimensionAlgebra.display(dimensions);
 			case TNull: "null";
 			case TNullable(element): 'Null<${displayWithin(element, visiting)}>';
 			case TArray(element): 'Array<${displayWithin(element, visiting)}>';

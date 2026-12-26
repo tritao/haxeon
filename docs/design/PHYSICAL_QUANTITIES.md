@@ -1,8 +1,9 @@
 # Physical quantities and unit literals
 
-Status: Phase 1 (`std.units` + `std.expression.Units` alignment) and Track H5a (suffixed unit literals, `unit`
+Status: Phase 1 (`std.units` + `std.expression.Units` alignment), Track H5a (suffixed unit literals, `unit`
 declarations, `typeInfo<T>()` quantity metadata, `Schema.derive<T>()`, and `Hxon.bind<T>()`/`Hxon.encode<T>()` scale
-conversion) implemented; Tracks H5b (sparse user-declared base dimensions) and H5c (JSON Schema, LSP, domain package
+conversion), and Track H5b (sparse user-declared `dimension`s, concrete F#-lite compile-time dimensional algebra,
+`Energy`, `RotationalStiffness`, and `Torque` `Angle^-1`) implemented; Track H5c (JSON Schema, LSP, domain package
 ports) specified (2026-12-26). First-class physical quantity types (`Length`, `Angle`, `Area`, `Volume`, `Time`,
 `Frequency`, `Mass`, `Force`, `Torque`, `Energy`, `Power`, `Pressure`, `Speed`, `AngularVelocity`, `Voltage`, `Current`,
 `Stiffness`, `RotationalStiffness`, ...) and suffixed numeric literals (`14mm`, `400W`, `30deg`, `1.27Nm`) backed in
@@ -124,7 +125,7 @@ linear stiffness (`N/m`) with rotational stiffness (`N·m/rad`):
 | `Frequency` | `"frequency"` | `Hz` | `Time^-1` | `Hz`, `kHz`, `MHz` |
 | `Mass` | `"mass"` | `kg` | `Mass^1` | `kg`, `g`, `mg` |
 | `Force` | `"force"` | `N` | `Length^1 * Mass^1 * Time^-2` | `N`, `mN`, `kN` |
-| `Energy` *(H5b)* | `"energy"` | `J` | `Length^2 * Mass^1 * Time^-2` | `J`, `mJ`, `kJ`, `MJ` |
+| `Energy` | `"energy"` | `J` | `Length^2 * Mass^1 * Time^-2` | `J`, `mJ`, `kJ`, `MJ`, `Wh`, `kWh` |
 | `Torque` | `"torque"` | `Nm` (`N·m/rad`) | `Length^2 * Mass^1 * Time^-2 * Angle^-1` | `Nm`, `mNm`, `Nmm` |
 | `Power` | `"power"` | `W` | `Length^2 * Mass^1 * Time^-3` | `W`, `mW`, `kW`, `MW` |
 | `Pressure` | `"pressure"` | `Pa` | `Length^-1 * Mass^1 * Time^-2` | `Pa`, `kPa`, `MPa`, `GPa`, `bar` |
@@ -133,7 +134,7 @@ linear stiffness (`N/m`) with rotational stiffness (`N·m/rad`):
 | `Voltage` | `"voltage"` | `V` | `Length^2 * Mass^1 * Time^-3 * Current^-1` | `V`, `mV`, `kV` |
 | `Current` | `"current"` | `A` | `Current^1` | `A`, `mA`, `uA` |
 | `Stiffness` | `"stiffness"` | `N_m` | `Mass^1 * Time^-2` | `N_m`, `N_mm` |
-| `RotationalStiffness` *(H5b)* | `"rotational_stiffness"` | `Nm_rad` | `Length^2 * Mass^1 * Time^-2 * Angle^-2` | `Nm_rad` |
+| `RotationalStiffness` | `"rotational_stiffness"` | `Nm_rad` | `Length^2 * Mass^1 * Time^-2 * Angle^-2` | `Nm_rad` |
 
 #### Why `Torque` carries `Angle^-1` (SI `Torque` vs `Energy` physics invariant)
 
@@ -195,14 +196,14 @@ Rather than hardcoding an SI 8-int vector in the compiler or adding general cons
 constraint solver, Track H5b introduces **sparse user-declared base dimensions**:
 
 ```haxe
-// In std.units (standard physical base dimensions — declared in library code, NOT hardcoded in the compiler!):
+// In std.units.Dimensions (standard physical base dimensions — declared in library code, NOT hardcoded in the compiler!):
 dimension Length;
 dimension Mass;
 dimension Time;
 dimension Current;
 dimension Temperature;
-dimension Amount;
-dimension LuminousIntensity;
+dimension Substance;
+dimension Luminosity;
 dimension Angle;
 
 // In user/domain packages (first-class, identical compiler mechanism):
@@ -212,7 +213,9 @@ dimension Byte;
 dimension Currency;
 ```
 
-An `abstract(Float)` binds itself to a base or derived dimension expression:
+An `abstract(Float)` binds itself to a base or derived dimension expression (supporting base dimensions, other
+dimensional `abstract(Float)` names, `*`, `/`, integer powers `^n`, grouping parentheses `(...)`, and dimensionless
+identity `1`):
 
 ```haxe
 abstract Length(Float) dimension Length { ... }
@@ -221,7 +224,7 @@ abstract Energy(Float) dimension Length^2 * Mass * Time^-2 { ... }
 abstract Torque(Float) dimension Length^2 * Mass * Time^-2 * Angle^-1 { ... }
 abstract Power(Float) dimension Length^2 * Mass * Time^-3 { ... }
 abstract Stiffness(Float) dimension Mass * Time^-2 { ... }
-abstract RotationalStiffness(Float) dimension Length^2 * Mass * Time^-2 * Angle^-2 { ... }
+abstract RotationalStiffness(Float) dimension Torque / Angle { ... }
 abstract Pixels(Float) dimension Pixel { ... }
 ```
 
@@ -441,22 +444,25 @@ End-to-end integration:
    - `Hxon.bind<T>()` validating dimension and applying `Context` <-> SI scale conversion; `Hxon.encode<T>()` formatting
      in target context scale/suffix.
 
-### Track H5b (next): Sparse user-declared base dimensions & F#-lite dimensional algebra
+### Track H5b (implemented): Sparse user-declared base dimensions & F#-lite dimensional algebra
 
-1. **Syntax & declarations:** Top-level `dimension <Name>;` declarations and `abstract <Q>(Float) dimension <DimExpr>`
-   bindings (supporting base dimensions, `*`, `/`, and integer powers `^n`).
+1. **Syntax & declarations:** Top-level `dimension <Name>;` declarations (with optional visibility and doc comments) and
+   `abstract <Q>(Float) dimension <DimExpr>` bindings (supporting base dimensions, derived dimensional abstracts, `*`,
+   `/`, integer powers `^n`, parentheses, and `1`).
 2. **Typer algebra (`CompilerType.TQuantity(dims)`):**
    - Canonical sorted sparse list of `(dimId, exp)` pairs with zero SI hardcoding and no polymorphic unit-variable
      solver, erased completely to `Float64` before IR lowering.
-   - Componentwise `+`/`-`/comparisons, `*` exponent addition, `/` exponent subtraction, `sqrt` halving of even
-     exponents, and empty-list collapse to `Float`.
+   - Componentwise `+`/`-`/unary `-`/comparisons, `*` exponent addition, `/` exponent subtraction, `sqrt` (`.sqrt()` and
+     `Math.sqrt(q)`) halving of even exponents (compile error on odd exponents), empty-list collapse to `Float`, and
+     canonical alias snap-back to unique in-scope named dimensional `abstract(Float)` types.
    - Friendly named diagnostics matching in-scope abstracts, falling back to canonical product notation (`Length^4`,
-     `Mass * Length^2`, `Pixel * Length^-1`).
+     `Length^2 * Mass`, `Pixel * Length^-1`).
 3. **`std.units` physics completion:**
-   - Declare the 8 SI base dimensions (`Length`, `Mass`, `Time`, `Current`, `Temperature`, `Amount`,
-     `LuminousIntensity`, `Angle`) in `std.units`, bind all existing 16 types, add `Energy` (`J`) and
-     `RotationalStiffness` (`Nm_rad`), move `Torque` to `Length^2 * Mass * Time^-2 * Angle^-1`, set `Force * Length ->
-     Energy`, and add explicit `Torque.fromLever(force, arm)`.
+   - Declare the 8 SI+Angle base dimensions (`Length`, `Mass`, `Time`, `Current`, `Temperature`, `Substance`,
+     `Luminosity`, `Angle`) in `std.units.Dimensions`, bind all 18 `std.units` types, add `Energy` (`J`, `mJ`, `kJ`,
+     `MJ`, `Wh`, `kWh`) and `RotationalStiffness` (`Nm_rad`, `Torque / Angle`), move `Torque` to
+     `Length^2 * Mass * Time^-2 * Angle^-1`, set `Force * Length -> Energy`, add explicit `Torque.fromLever(force, arm)`
+     / `forceAtArm` / `armForForce`, remove redundant `@:op` boilerplate, and align `std.expression.Units`.
 
 ### Track H5c (follow-on): JSON Schema, LSP tooling, and domain package ports
 

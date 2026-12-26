@@ -39,6 +39,8 @@ typedef AssemblyModuleSlice = {
 	final enumCount:Int;
 	final abstractStart:Int;
 	final abstractCount:Int;
+	final dimensionStart:Int;
+	final dimensionCount:Int;
 	final interfaceStart:Int;
 	final interfaceCount:Int;
 	final classStart:Int;
@@ -72,6 +74,7 @@ typedef AssemblySnapshot = {
 	final typeAliases:Array<compiler.syntax.Ast.AstTypeAlias>;
 	final enums:Array<compiler.syntax.Ast.AstEnum>;
 	final abstracts:Array<compiler.syntax.Ast.AstAbstract>;
+	final dimensions:Array<compiler.syntax.Ast.AstDimension>;
 	final interfaces:Array<compiler.syntax.Ast.AstInterface>;
 	final classes:Array<AstClass>;
 	final owners:Map<String, String>;
@@ -331,6 +334,7 @@ class SemanticAssembly {
 			typeAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [],
 			enums:Array<compiler.syntax.Ast.AstEnum> = [],
 			abstracts:Array<compiler.syntax.Ast.AstAbstract> = [],
+			dimensions:Array<compiler.syntax.Ast.AstDimension> = [],
 			interfaces:Array<compiler.syntax.Ast.AstInterface> = [],
 			classes:Array<compiler.syntax.Ast.AstClass> = [],
 			owners:Map<String, String> = [],
@@ -864,6 +868,7 @@ class SemanticAssembly {
 			typeAliases = [];
 			enums = [];
 			abstracts = [];
+			dimensions = [];
 			interfaces = [];
 			classes = [];
 			owners = [];
@@ -891,6 +896,7 @@ class SemanticAssembly {
 				var aliasStart = typeAliases.length,
 					enumStart = enums.length,
 					abstractStart = abstracts.length,
+					dimensionStart = dimensions.length,
 					interfaceStart = interfaces.length,
 					classStart = classes.length,
 					fnStart = functions.length,
@@ -903,6 +909,8 @@ class SemanticAssembly {
 				}
 				for (value in canonical.abstracts)
 					abstracts.push(value);
+				for (value in canonical.dimensions)
+					dimensions.push(value);
 				for (value in canonical.interfaces) {
 					interfaces.push(value);
 					interfaceModules.set(value.name, name);
@@ -934,6 +942,8 @@ class SemanticAssembly {
 					enumCount: canonical.enums.length,
 					abstractStart: abstractStart,
 					abstractCount: canonical.abstracts.length,
+					dimensionStart: dimensionStart,
+					dimensionCount: canonical.dimensions.length,
 					interfaceStart: interfaceStart,
 					interfaceCount: canonical.interfaces.length,
 					classStart: classStart,
@@ -977,6 +987,7 @@ class SemanticAssembly {
 					|| canonical.aliases.length != slice.aliasCount
 					|| canonical.enums.length != slice.enumCount
 					|| canonical.abstracts.length != slice.abstractCount
+					|| canonical.dimensions.length != slice.dimensionCount
 					|| canonical.interfaces.length != slice.interfaceCount
 					|| canonical.classes.length != slice.classCount
 					|| canonical.functions.length != slice.fnCount
@@ -1113,6 +1124,7 @@ class SemanticAssembly {
 			typeAliases = prevSnap.typeAliases;
 			enums = prevSnap.enums;
 			abstracts = prevSnap.abstracts;
+			dimensions = prevSnap.dimensions;
 			interfaces = prevSnap.interfaces;
 			classes = prevSnap.classes;
 			owners = prevSnap.owners.copy();
@@ -1163,6 +1175,12 @@ class SemanticAssembly {
 						abstracts = prevSnap.abstracts.copy();
 					for (j in 0...slice.abstractCount)
 						abstracts[slice.abstractStart + j] = canonical.abstracts[j];
+				}
+				if (slice.dimensionCount > 0) {
+					if (dimensions == prevSnap.dimensions)
+						dimensions = prevSnap.dimensions.copy();
+					for (j in 0...slice.dimensionCount)
+						dimensions[slice.dimensionStart + j] = canonical.dimensions[j];
 				}
 				if (slice.interfaceCount > 0) {
 					if (interfaces == prevSnap.interfaces)
@@ -1558,6 +1576,7 @@ class SemanticAssembly {
 			aliases: typeAliases,
 			enums: enums,
 			abstracts: abstracts,
+			dimensions: dimensions,
 			interfaces: interfaces,
 			classes: classes,
 			functions: programFunctions
@@ -1764,6 +1783,7 @@ class SemanticAssembly {
 				aliases: typeAliases,
 				enums: enums,
 				abstracts: abstracts,
+				dimensions: dimensions,
 				interfaces: interfaces,
 				classes: classes,
 				functions: programFunctions
@@ -1995,6 +2015,7 @@ class SemanticAssembly {
 					aliases: built.aliases,
 					enums: modEnums,
 					abstracts: built.abstracts,
+					dimensions: built.dimensions,
 					interfaces: built.interfaces,
 					classes: modClasses,
 					functions: built.programFunctions
@@ -2040,6 +2061,7 @@ class SemanticAssembly {
 					typeAliases: typeAliases,
 					enums: enums,
 					abstracts: abstracts,
+					dimensions: dimensions,
 					interfaces: interfaces,
 					classes: classes,
 					owners: canReuseSnap && prevSnap != null ? prevSnap.owners : owners.copy(),
@@ -2155,6 +2177,7 @@ class SemanticAssembly {
 		var localAliases:Array<compiler.syntax.Ast.AstTypeAlias> = [],
 			localEnums:Array<compiler.syntax.Ast.AstEnum> = [],
 			localAbstracts:Array<compiler.syntax.Ast.AstAbstract> = [],
+			localDimensions:Array<compiler.syntax.Ast.AstDimension> = [],
 			localInterfaces:Array<compiler.syntax.Ast.AstInterface> = [],
 			localClasses:Array<AstClass> = [],
 			localFunctions:Array<AstFunction> = [],
@@ -2181,9 +2204,23 @@ class SemanticAssembly {
 					LambdaCollector.collectBody(method.body, qualified, name, localGenerated);
 				}
 		}
+		var astDimensions = ast.dimensions;
+		if (astDimensions != null)
+			for (dimDecl in astDimensions)
+				localDimensions.push(ModuleCanonicalizer.canonicalDimension(dimDecl, ast.packageName, name));
+		var dimAliases:Null<Map<String, String>> = null;
+		var hasAnyDimension = localDimensions.length > 0;
+		if (!hasAnyDimension)
+			for (abstractDecl in ast.abstracts)
+				if (abstractDecl.dimension != null) {
+					hasAnyDimension = true;
+					break;
+				}
+		if (hasAnyDimension)
+			dimAliases = buildDimensionAliases(name, ast, programNames);
 		for (abstractDecl in ast.abstracts) {
 			var canonicalAbstract = ModuleCanonicalizer.canonicalAbstract(abstractDecl, aliases, ast.packageName,
-				name, locals, bodyBuilder);
+				name, locals, bodyBuilder, dimAliases);
 			localAbstracts.push(canonicalAbstract);
 			for (method in canonicalAbstract.methods) {
 				var qualified = canonicalAbstract.name + "." + method.name;
@@ -2280,7 +2317,79 @@ class SemanticAssembly {
 		var generatedList = generatedMap == null ? [] : [for (functionName in generatedMap.keys()) functionName];
 		return new CanonicalModule(scope, localAliases, localEnums, localAbstracts, localInterfaces, localClasses,
 			localFunctions, localProgramFunctions, namespaceUses, constructors, generatedList, job.revision,
-			aliasRevision);
+			aliasRevision, localDimensions);
+	}
+
+	static function buildDimensionAliases(moduleName:String, ast:AstProgram,
+			programNames:ProgramNames):Map<String, String> {
+		var result:Map<String, String> = [];
+		// 1. All public source paths -> canonical ID (`std.units.Dimensions.Length`, `std.units.Length`, etc.).
+		for (sourceName => canonicalName in programNames.sourceDimensionAliases) {
+			result.set(sourceName, canonicalName);
+			result.set(canonicalName, canonicalName);
+		}
+		// 2. Root-package, enclosing-package, and same-package public dimensions by short name.
+		var pkgList:Array<String> = [""];
+		var pkg = ast.packageName;
+		if (pkg != null && pkg.length > 0) {
+			var parts = pkg.split("."), acc = "";
+			for (part in parts) {
+				acc = acc.length == 0 ? part : acc + "." + part;
+				pkgList.push(acc);
+			}
+		}
+		for (prefix in pkgList) {
+			for (canonicalName in programNames.sourceDimensionAliases) {
+				var dot = canonicalName.lastIndexOf("."),
+					dimPkg = dot < 0 ? "" : canonicalName.substring(0, dot),
+					shortName = dot < 0 ? canonicalName : canonicalName.substring(dot + 1);
+				if (dimPkg == prefix)
+					result.set(shortName, canonicalName);
+			}
+		}
+		// 3. Explicit, module, and wildcard imports (`import pkg.*;`, `import pkg.Dims.*;`, `import pkg.Dims.Length;`, `as Alias`).
+		for (imported in ast.imports) {
+			var path = imported.path;
+			if (ModuleAnalyzer.isWildcardImport(path)) {
+				var prefix = ModuleAnalyzer.importModulePath(path);
+				var modDims = programNames.dimensionsByModule.get(prefix);
+				if (modDims != null)
+					for (entry in modDims)
+						result.set(compiler.core.QualifiedName.last(entry.declarationName), entry.declarationName);
+				for (canonicalName in programNames.sourceDimensionAliases) {
+					var dot = canonicalName.lastIndexOf("."),
+						dimPkg = dot < 0 ? "" : canonicalName.substring(0, dot);
+					if (dimPkg == prefix)
+						result.set(compiler.core.QualifiedName.last(canonicalName), canonicalName);
+				}
+			} else {
+				var direct = programNames.sourceDimensionAliases.get(path);
+				if (direct != null) {
+					var shortName = imported.alias != null ? imported.alias : compiler.core.QualifiedName.last(path);
+					result.set(shortName, direct);
+				}
+				var modDims = programNames.dimensionsByModule.get(path);
+				if (modDims != null) {
+					var modShort = imported.alias != null ? imported.alias : compiler.core.QualifiedName.last(path);
+					for (entry in modDims) {
+						var shortName = compiler.core.QualifiedName.last(entry.declarationName);
+						result.set(shortName, entry.declarationName);
+						result.set(modShort + "." + shortName, entry.declarationName);
+					}
+				}
+			}
+		}
+		// 4. Module's own base dimensions (highest precedence, including private ones).
+		var ownDims = ast.dimensions;
+		if (ownDims != null)
+			for (decl in ownDims) {
+				var canonical = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+				result.set(decl.name, canonical);
+				result.set(canonical, canonical);
+				if (ast.packageName != null && ast.packageName.length > 0)
+					result.set(ModuleCanonicalizer.qualifiedTypeName(ast.packageName, decl.name), canonical);
+			}
+		return result;
 	}
 
 	/**

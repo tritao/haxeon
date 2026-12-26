@@ -25,6 +25,7 @@ class CanonicalModule {
 	public final aliases:Array<AstTypeAlias>;
 	public final enums:Array<AstEnum>;
 	public final abstracts:Array<AstAbstract>;
+	public final dimensions:Array<AstDimension>;
 	public final interfaces:Array<AstInterface>;
 	public final classes:Array<AstClass>;
 
@@ -52,11 +53,13 @@ class CanonicalModule {
 			abstracts:Array<AstAbstract>, interfaces:Array<AstInterface>, classes:Array<AstClass>,
 			functions:Array<AstFunction>, programFunctions:Array<AstFunction>,
 			namespaceUses:Array<AliasTable.ModuleNamespaceUse>, constructors:Array<String>,
-			generated:Array<String>, moduleRevision:Int, aliasRevision:Int) {
+			generated:Array<String>, moduleRevision:Int, aliasRevision:Int,
+			?dimensions:Array<AstDimension>) {
 		this.scope = scope;
 		this.aliases = aliases;
 		this.enums = enums;
 		this.abstracts = abstracts;
+		this.dimensions = dimensions == null ? [] : dimensions;
 		this.interfaces = interfaces;
 		this.classes = classes;
 		this.functions = functions;

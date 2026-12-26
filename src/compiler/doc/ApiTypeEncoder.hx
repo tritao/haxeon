@@ -34,6 +34,8 @@ class ApiTypeEncoder {
 					path: path.name,
 					arguments: [for (argument in arguments) encodeWithin(argument, active)]
 				};
+			case TQuantity(dimensions):
+				builtin(compiler.types.DimensionAlgebra.display(dimensions));
 			case TNullable(element): builtin("Null", [encodeWithin(element, active)]);
 			case TArray(element): builtin("Array", [encodeWithin(element, active)]);
 			case TIterator(element): builtin("Iterator", [encodeWithin(element, active)]);

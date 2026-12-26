@@ -254,7 +254,7 @@ class ExpressionTyper {
 					case KAdd: finishFastBinaryId(lId, rId, scope, KAdd, span, expectedType);
 					case KSub: finishFastBinaryId(lId, rId, scope, KSub, span, expectedType);
 					case KMul: finishFastBinaryId(lId, rId, scope, KMul, span, expectedType);
-					case KDiv: finishFastDivId(lId, rId, scope, span);
+					case KDiv: finishFastDivId(lId, rId, scope, span, expectedType);
 					case KMod: finishFastBinaryId(lId, rId, scope, KMod, span, expectedType);
 					case KBitAnd: finishFastBitwiseId(lId, rId, scope, 0, KBitAnd, span);
 					case KBitXor: finishFastBitwiseId(lId, rId, scope, 1, KBitXor, span);
@@ -861,13 +861,14 @@ class ExpressionTyper {
 		return switch kind {
 			case KAdd: arithmeticTypedId(lId, rId, scope, true, span, expected);
 			case KSub: arithmeticTypedId(lId, rId, scope, false, span, expected);
-			case KMul: numericTypedId(lId, rId, scope, 2, span);
+			case KMul: numericTypedId(lId, rId, scope, 2, span, expected);
 			case KMod: moduloTypedId(lId, rId, scope, span);
 			default: throw new InternalError("Unexpected binary kind");
 		};
 	}
 
-	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan):TypedExprId {
+	function finishFastDivId(lId:TypedExprId, rId:TypedExprId, scope:Scope, span:SourceSpan,
+			expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var lt = b.exprTypeAt(lId), rt = b.exprTypeAt(rId);
 		if (lt.match(TFloat) && rt.match(TFloat))
@@ -875,7 +876,7 @@ class ExpressionTyper {
 		if (lt.match(TInt) && rt.match(TInt))
 			return b.emitBinary(KDiv, b.emitIntToFloatId(lId, b.exprSpanAt(lId)),
 				b.emitIntToFloatId(rId, b.exprSpanAt(rId)), TFloat, span);
-		return numericTypedId(lId, rId, scope, 3, span);
+		return numericTypedId(lId, rId, scope, 3, span, expected);
 	}
 
 	function finishNewArrayId(lenId:TypedExprId, element:AstType, span:SourceSpan):TypedExprId {
@@ -3006,6 +3007,9 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator1Id("u-", vId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeNegateId(session, bodyTyper, vId, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		var b = bodyTyper.activeBuilder;
 		vId = ConversionResolver.plainValueId(vId, bodyTyper, UnaryOperand(span));
 		var dynamicResult = dynamicOperation1Id("neg", vId, TFloat, span);
@@ -3564,6 +3568,9 @@ class ExpressionTyper {
 			rightId = StringConversion.convertId(session, rightId, bodyTyper, scope);
 			return b.emitBinary(KAdd, leftId, rightId, TString, span);
 		}
+		var dimensional = DimensionalOps.typeAddSubId(session, bodyTyper, leftId, rightId, add, span, expected);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
 		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
 		var dynamicResult = dynamicOperation2Id(add ? "add" : "sub", leftId, rightId, add ? TDynamic : TFloat, span);
@@ -3579,13 +3586,17 @@ class ExpressionTyper {
 	}
 
 	function numericTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
-			span:SourceSpan):TypedExprId {
+			span:SourceSpan, ?expected:Null<CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operation == 2 ? "*" : "/", leftId, rightId,
 			span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeMulDivId(session, bodyTyper, leftId, rightId, operation == 2, span,
+			expected);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		leftId = ConversionResolver.plainValueId(leftId, bodyTyper, Operand(span));
 		rightId = ConversionResolver.plainValueId(rightId, bodyTyper, Operand(span));
 		var dynamicResult = dynamicOperation2Id(operation == 2 ? "mul" : "div", leftId, rightId, TFloat, span);
@@ -3739,6 +3750,10 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operatorSymbol, leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeComparisonId(session, bodyTyper, leftId, rightId, operation, reversed,
+			false, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		return compareTypedId(leftId, rightId, operation, span, reversed, scope);
 	}
 
@@ -3748,6 +3763,9 @@ class ExpressionTyper {
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id("!=", leftId, rightId, span, scope);
 		if (overloaded != TypedExprId.NONE)
 			return overloaded;
+		var dimensional = DimensionalOps.typeComparisonId(session, bodyTyper, leftId, rightId, 2, false, true, span);
+		if (dimensional != TypedExprId.NONE)
+			return dimensional;
 		return b.emitUnary(KNot, compareTypedId(leftId, rightId, 2, span, false, scope), TBool, span);
 	}
 

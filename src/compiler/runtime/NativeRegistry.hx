@@ -118,7 +118,7 @@ class NativeRegistry {
 			case TInt: I32;
 			case TInt64: I64;
 			case TBool: Bool;
-			case TFloat: F64;
+			case TFloat | TQuantity(_): F64;
 			case TNativeScalar("f32"): F32;
 			case TNativeScalar("i64" | "u64" | "c_long" | "c_ulong" | "c_long_long" | "c_ulong_long" | "c_size"): I64;
 			case TNativeScalar("c_bool"): Bool;

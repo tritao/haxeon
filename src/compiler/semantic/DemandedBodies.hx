@@ -620,6 +620,8 @@ class DemandedBodies {
 				if (names.declarationModule(storage) != null && takes(TYPES, storage, giver))
 					create(storage);
 			}
+			if (abstractDecl.dimension != null)
+				followDimensionExpr(abstractDecl.dimension, giver);
 			return;
 		}
 		var interfaceDecl = found.interfaces.get(name);
@@ -980,6 +982,22 @@ class DemandedBodies {
 		}
 	}
 
+	function followDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr, giver:String):Void
+		switch expr {
+			case DimOne(_):
+			case DimRef(refName, _):
+				if (!created.exists(refName)) {
+					var found = typeLookup(refName);
+					if (found != null && found.abstracts.exists(refName) && takes(TYPES, refName, giver))
+						create(refName);
+				}
+			case DimMul(left, right, _) | DimDiv(left, right, _):
+				followDimensionExpr(left, giver);
+				followDimensionExpr(right, giver);
+			case DimPow(base, _, _):
+				followDimensionExpr(base, giver);
+		}
+
 	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>,
 			?filePath:Null<String>):Void {
 		if (StringTools.startsWith(method, "$unit:")) {
@@ -987,6 +1005,16 @@ class DemandedBodies {
 				for (typeName in names.unitScopes.candidatesFor(filePath, method.substr(6)))
 					create(typeName);
 			return;
+		}
+		if (filePath != null) {
+			var dimTypes = names.unitScopes.dimensionalTypesInFile(filePath);
+			for (typeName in dimTypes) {
+				if (created.exists(typeName))
+					continue;
+				var found = typeLookup(typeName);
+				if (found != null && found.member(typeName, method) != null)
+					create(typeName);
+			}
 		}
 		if (usings != null)
 			for (owner in usings) {
