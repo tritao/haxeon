@@ -6199,7 +6199,7 @@ class Parser {
 			&& (peekKind(1) == TokenKind.Identifier || peekKind(1) == TokenKind.In)
 			&& peekKind(2) == TokenKind.Assign;
 
-	static function splitQuantityLiteral(text:String):{spelling:String, suffix:String} {
+	public static function splitQuantityLiteral(text:String):{spelling:String, suffix:String} {
 		var index = 0, length = text.length;
 		while (index < length) {
 			var code = StringTools.fastCodeAt(text, index);

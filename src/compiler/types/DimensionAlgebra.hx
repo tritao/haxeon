@@ -92,10 +92,17 @@ class DimensionAlgebra {
 		return parts.join(",");
 	}
 
-	/** Human-readable product notation for diagnostics (e.g. `Length^4`, `Length^2 * Mass * Time^-2`, `Pixel * Length^-1`). */
+	/**
+	 * Human-readable dimension notation for diagnostics and hover (e.g. `Length^4`, `Pixel / Length`,
+	 * `Length^2 * Mass / Time^2`, `Time^-1`).
+	 */
 	public static function display(dims:Array<DimensionFactor>, ?labelOf:DeclarationId->String):String {
 		if (dims.length == 0)
 			return "Float";
+		inline function formatFactor(f:DimensionFactor, exp:Int):String {
+			var label = labelOf != null ? labelOf(f.dimension) : QualifiedName.last(f.dimension.name);
+			return exp == 1 ? label : '$label^$exp';
+		}
 		var positives:Array<DimensionFactor> = [],
 			negatives:Array<DimensionFactor> = [];
 		for (f in dims)
@@ -103,12 +110,13 @@ class DimensionAlgebra {
 				positives.push(f);
 			else
 				negatives.push(f);
-		var ordered = positives.concat(negatives);
-		var parts = [for (f in ordered) {
-			var label = labelOf != null ? labelOf(f.dimension) : QualifiedName.last(f.dimension.name);
-			f.exponent == 1 ? label : '$label^${f.exponent}';
-		}];
-		return parts.join(" * ");
+		if (positives.length == 0)
+			return [for (f in negatives) formatFactor(f, f.exponent)].join(" * ");
+		var numerator = [for (f in positives) formatFactor(f, f.exponent)].join(" * ");
+		if (negatives.length == 0)
+			return numerator;
+		var denominator = [for (f in negatives) formatFactor(f, -f.exponent)].join(" * ");
+		return negatives.length == 1 ? '$numerator / $denominator' : '$numerator / ($denominator)';
 	}
 
 	static function combine(left:Array<DimensionFactor>, right:Array<DimensionFactor>,

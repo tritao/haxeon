@@ -13,6 +13,7 @@ class JsonSchemaMain {
 		checkWarmEdits();
 		checkWarmAnnotations();
 		checkCommentsAlone();
+		checkPhysicalQuantities();
 		Sys.println("PASS: JSON schemas and service dispatch reject what they cannot describe, and follow warm edits");
 	}
 
@@ -345,6 +346,142 @@ function main():Int {
 			if (statuses[0] == previous)
 				throw 'comments "$words" changed nothing';
 			previous = statuses[0];
+		}
+	}
+
+	/** Physical quantity structs emit `x-dimension`, `x-unit`, `minimum`/`maximum` from `@:Range`, and defaults, including warm edits and `ServiceDispatch`. */
+	static function checkPhysicalQuantities():Void {
+		var compiler = new Compiler("stdlib");
+		compiler.update("Main.hx", 'import std.json.Json;
+import std.rpc.ServiceDispatch;
+import std.units.*;
+import std.wire.JsonSchema;
+
+@:annotation struct Range<T> {
+	public final min:T;
+	public final max:T;
+}
+
+/** Servo motor specification. */
+struct ServoMotor {
+	/** Shaft diameter. */
+	@:Range(min: 6mm, max: 60mm)
+	public final shaftDiameter:Length = 14mm;
+
+	@:Range(min: 50W, max: 2kW)
+	public final ratedPower:Power = 400W;
+
+	@:Range(min: -180deg, max: 180deg)
+	public final travelLimit:Null<Angle> = null;
+
+	public final ratedTorque:Torque;
+}
+
+interface MotorService {
+	function configure(motor:ServoMotor):Length;
+	function jog(distance:Length = 14mm):Length;
+}
+
+class MotorImpl implements MotorService {
+	public function new() {}
+	public function configure(motor:ServoMotor):Length return motor.shaftDiameter;
+	public function jog(distance:Length = 14mm):Length return distance;
+}
+
+function main():Int {
+	final directLength = JsonSchema.of<Length>();
+	if (directLength.field("type")?.asText() != "number") return 1;
+	if (directLength.field("x-dimension")?.asText() != "length") return 2;
+	if (directLength.field("x-unit")?.asText() != "m") return 3;
+
+	final schema = JsonSchema.of<ServoMotor>();
+	final props = schema.field("properties");
+	final shaft = props?.field("shaftDiameter");
+	if (shaft == null) return 4;
+	if (shaft.field("type")?.asText() != "number") return 5;
+	if (shaft.field("x-dimension")?.asText() != "length") return 6;
+	if (shaft.field("x-unit")?.asText() != "m") return 7;
+	if (shaft.field("minimum")?.asNumber() != 0.006) return 8;
+	if (shaft.field("maximum")?.asNumber() != 0.06) return 9;
+	if (shaft.field("default")?.asNumber() != 0.014) return 10;
+	if (shaft.field("description")?.asText() != "Shaft diameter.") return 11;
+
+	final power = props?.field("ratedPower");
+	if (power?.field("type")?.asText() != "number") return 12;
+	if (power?.field("x-dimension")?.asText() != "power") return 13;
+	if (power?.field("x-unit")?.asText() != "W") return 14;
+	if (power?.field("minimum")?.asNumber() != 50.0) return 15;
+	if (power?.field("maximum")?.asNumber() != 2000.0) return 16;
+	if (power?.field("default")?.asNumber() != 400.0) return 17;
+
+	final travel = props?.field("travelLimit");
+	final travelValue = travel?.field("anyOf")?.at(0);
+	if (travelValue?.field("type")?.asText() != "number") return 18;
+	if (travelValue?.field("x-dimension")?.asText() != "angle") return 19;
+	if (travelValue?.field("x-unit")?.asText() != "rad") return 20;
+	final minAngle = travelValue?.field("minimum")?.asNumber() ?? 0.0;
+	final maxAngle = travelValue?.field("maximum")?.asNumber() ?? 0.0;
+	if (Math.abs(minAngle + Math.PI) > 1e-12 || Math.abs(maxAngle - Math.PI) > 1e-12) return 21;
+
+	final torque = props?.field("ratedTorque");
+	if (torque?.field("type")?.asText() != "number") return 22;
+	if (torque?.field("x-dimension")?.asText() != "torque") return 23;
+	if (torque?.field("x-unit")?.asText() != "Nm") return 24;
+	if (schema.field("required")?.toString() != \'["ratedTorque"]\') return 25;
+
+	final methods = ServiceDispatch.of<MotorService>(new MotorImpl());
+	final configure = methods[0];
+	final jog = methods[1];
+	if (configure.outputSchema.field("x-dimension")?.asText() != "length") return 26;
+	if (configure.outputSchema.field("x-unit")?.asText() != "m") return 27;
+	final okCall = configure.invokeJson(Json.parse(\'{"shaftDiameter":0.014,"ratedPower":400,"ratedTorque":1.27}\').unwrap());
+	switch okCall {
+		case Ok(v): if (v.asNumber() != 0.014) return 28;
+		case Err(_): return 29;
+	}
+	// @:Range(min: 6mm, max: 60mm) is enforced by ServiceDispatch via JSON Schema minimum/maximum!
+	final tooSmall = configure.invokeJson(Json.parse(\'{"shaftDiameter":0.001,"ratedPower":400,"ratedTorque":1.27}\').unwrap());
+	switch tooSmall {
+		case Ok(_): return 30;
+		case Err(_):
+	}
+	final jogDist = jog.inputSchema.field("properties")?.field("distance");
+	if (jogDist?.field("anyOf")?.at(0)?.field("x-dimension")?.asText() != "length") return 31;
+	if (jogDist?.field("anyOf")?.at(0)?.field("x-unit")?.asText() != "m") return 35;
+	if (jogDist?.field("default")?.asNumber() != 0.014) return 32;
+	switch jog.invokeJson(Json.parse("{}").unwrap()) {
+		case Ok(v): if (v.asNumber() != 0.014) return 33;
+		case Err(_): return 34;
+	}
+	return 42;
+}');
+		var status = GeneratedProgramRunner.exitCode(compiler.compile("Main"));
+		if (status != 42)
+			throw 'checkPhysicalQuantities: expected 42, got $status';
+
+		// Warm edit of @:Range bounds must update the emitted JSON Schema.
+		var warm = new Compiler("stdlib");
+		for (pair in [
+			{min: "6mm", max: "60mm", lo: "0.006", hi: "0.06"},
+			{min: "10mm", max: "50mm", lo: "0.01", hi: "0.05"}
+		]) {
+			warm.update("Types.hx",
+				'import std.units.*;
+@:annotation struct Range<T> { public final min:T; public final max:T; }
+struct Shaft { @:Range(min: ${pair.min}, max: ${pair.max}) public final bore:Length = 14mm; }');
+			warm.update("Main.hx",
+				'import std.wire.JsonSchema; import Types;
+function main():Int {
+	final bore = JsonSchema.of<Shaft>().field("properties")?.field("bore");
+	if (bore?.field("minimum")?.asNumber() != ${pair.lo}) return 1;
+	if (bore?.field("maximum")?.asNumber() != ${pair.hi}) return 2;
+	if (bore?.field("x-dimension")?.asText() != "length") return 3;
+	if (bore?.field("x-unit")?.asText() != "m") return 4;
+	return 42;
+}');
+			var warmStatus = GeneratedProgramRunner.exitCode(warm.compile("Main"));
+			if (warmStatus != 42)
+				throw 'checkPhysicalQuantities warm edit (${pair.min}..${pair.max}): expected 42, got $warmStatus';
 		}
 	}
 

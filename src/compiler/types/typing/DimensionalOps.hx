@@ -101,7 +101,7 @@ class DimensionalOps {
 				span);
 		if (!DimensionAlgebra.equals(ld, rd))
 			throw error(DiagnosticCode.OPERATOR_OR_STRING_CONVERSION,
-				'Cannot $verb ${describeType(session, rt)} (${DimensionAlgebra.display(rd)}) ${add ? "to" : "from"} ${describeType(session, lt)} (${DimensionAlgebra.display(ld)})',
+				'Cannot $verb ${describeWithDims(session, rt, rd)} ${add ? "to" : "from"} ${describeWithDims(session, lt, ld)}',
 				span);
 		var preferred = lt.match(TAbstract(_, _, _)) ? lt : rt.match(TAbstract(_, _, _)) ? rt : null;
 		var resultType = resolveResultType(session, ld, span.file.path, expectedType, preferred);
@@ -194,7 +194,7 @@ class DimensionalOps {
 				span);
 		if (!DimensionAlgebra.equals(ld, rd))
 			throw error(DiagnosticCode.LOGIC_OR_COMPARISON,
-				'Cannot compare ${describeType(session, lt)} (${DimensionAlgebra.display(ld)}) and ${describeType(session, rt)} (${DimensionAlgebra.display(rd)})',
+				'Cannot compare ${describeWithDims(session, lt, ld)} and ${describeWithDims(session, rt, rd)}',
 				span);
 		var leftF = b.emitCastId(leftId, TFloat, span),
 			rightF = b.emitCastId(rightId, TFloat, span);
@@ -260,6 +260,12 @@ class DimensionalOps {
 			case TQuantity(dims): DimensionAlgebra.display(dims);
 			case other: SemanticSignature.display(other);
 		};
+
+	static function describeWithDims(session:TypingSession, type:CompilerType, dims:Array<DimensionFactor>):String {
+		var shown = describeType(session, type),
+			dimText = DimensionAlgebra.display(dims);
+		return shown == dimText ? shown : '$shown ($dimText)';
+	}
 
 	static function error(code:DiagnosticCode, message:String, span:SourceSpan):CompileError
 		return new CompileError(new Diagnostic(code, message, span));

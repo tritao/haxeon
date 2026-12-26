@@ -2,9 +2,10 @@
 
 Status: Phase 1 (`std.units` + `std.expression.Units` alignment), Track H5a (suffixed unit literals, `unit`
 declarations, `typeInfo<T>()` quantity metadata, `Schema.derive<T>()`, and `Hxon.bind<T>()`/`Hxon.encode<T>()` scale
-conversion), and Track H5b (sparse user-declared `dimension`s, concrete F#-lite compile-time dimensional algebra,
-`Energy`, `RotationalStiffness`, and `Torque` `Angle^-1`) implemented; Track H5c (JSON Schema, LSP, domain package
-ports) specified (2026-12-26). First-class physical quantity types (`Length`, `Angle`, `Area`, `Volume`, `Time`,
+conversion), Track H5b (sparse user-declared `dimension`s, concrete F#-lite compile-time dimensional algebra, `Energy`,
+`RotationalStiffness`, and `Torque` `Angle^-1`), and Track H5c (`JsonSchema.of<T>()` / `ServiceDispatch` quantity
+metadata + `@:Range` bounds, and LSP hover, semantic tokens, and diagnostics for physical quantities) implemented
+(2026-12-26); downstream domain package ports tracked separately. First-class physical quantity types (`Length`, `Angle`, `Area`, `Volume`, `Time`,
 `Frequency`, `Mass`, `Force`, `Torque`, `Energy`, `Power`, `Pressure`, `Speed`, `AngularVelocity`, `Voltage`, `Current`,
 `Stiffness`, `RotationalStiffness`, ...) and suffixed numeric literals (`14mm`, `400W`, `30deg`, `1.27Nm`) backed in
 H5b by **sparse user-declared base dimensions** (`dimension Length;`, `dimension Mass;`, ..., `dimension Angle;`, plus
@@ -464,14 +465,21 @@ End-to-end integration:
      `Length^2 * Mass * Time^-2 * Angle^-1`, set `Force * Length -> Energy`, add explicit `Torque.fromLever(force, arm)`
      / `forceAtArm` / `armForForce`, remove redundant `@:op` boilerplate, and align `std.expression.Units`.
 
-### Track H5c (follow-on): JSON Schema, LSP tooling, and domain package ports
+### Track H5c (implemented): JSON Schema & LSP tooling for physical quantities
 
-1. **JSON Schema (`std.wire.JsonSchema.of<T>()`):** Emit `x-dimension`, `x-unit`, and `minimum`/`maximum` from
-   `TypeInfoNode.quantity` and `@:Range`.
-2. **LSP tooling:** Hover (`14mm` -> `Length (0.014 m)`, anonymous intermediates -> `Length^4`), completion for in-scope
-   unit suffixes, and semantic tokens for quantity literals.
-3. **Domain package migration:** Port downstream domain structs (`spatialkit`, `machinekit`, `robotkit`, etc.) to
-   `std.units`, deleting redundant local unit abstracts and `@:Quantity` annotations.
+1. **JSON Schema (`std.wire.JsonSchema.of<T>()`) & `ServiceDispatch`:** Emits `"x-dimension"`, `"x-unit"`, canonical
+   unit-literal defaults (`= 14mm`), and `"minimum"`/`"maximum"` from `@:Range(min: ..., max: ...)` while preserving
+   `"type": "number"` and `Null<...>` `anyOf` wrappers (enforced automatically by `ServiceDispatch.invokeJson`).
+2. **LSP tooling:**
+   - Hover on quantity literals (`14mm` -> `Length (0.014 m)`, `30deg` -> `Angle (0.523599 rad)`, `400W` ->
+     `Power (400 W)`, `1.27Nm` -> `Torque (1.27 Nm)`) with unit doc comments.
+   - Hover on anonymous sparse `TQuantity(dims)` locals and expressions (`inertia:Length^4 (m^4)`,
+     `Pixel / Length (px / m)`).
+   - Hover and doc comments on `dimension` declarations, `unit` members, and `dimension` clause references.
+   - Semantic token classification for quantity literals (`number`), contextual `dimension`/`unit` keywords, dimension
+     names, and unit names, plus readable dimensional mismatch diagnostics (`Length`, `Torque`, `Energy`, `Length^4`).
+3. **Downstream domain package migration (follow-on):** Port downstream domain structs (`spatialkit`, `machinekit`,
+   `robotkit`, etc.) to `std.units`, deleting redundant local unit abstracts and `@:Quantity` annotations.
 
 ## Trade-offs and non-goals
 
