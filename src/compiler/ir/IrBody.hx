@@ -2232,9 +2232,8 @@ class IrBodyTrial {
 
 /**
  * The columns of a body as a store holds them (`IrBodyCodec`), for `IrBody.ofColumns`: rows in block order, `blockRows` rows to
- * each block, each row's operands by where they end, values, arguments and bindings by id. The reader sets every field.
+ * each block, each row's operands by where they end, values, arguments and bindings by id.
  */
-@:nullSafety(Off)
 class IrBodyColumns {
 	/** Keep names indexed by value id without extending the array for trailing temporaries. */
 	public static function setName(names:Array<String>, id:Int, name:String):Void {
@@ -2247,28 +2246,53 @@ class IrBodyColumns {
 		}
 	}
 
-	public var opcodes:IrByteColumn;
-	public var outputs:IrColumn;
-	public var auxes:IrColumn;
-	public var positions:IrColumn;
-	public var operandEnds:IrColumn;
-	public var operands:IrColumn;
-	public var ints:IrColumn;
-	public var floats:Array<Float>;
-	public var strings:Array<String>;
-	public var blockIds:IrColumn;
-	public var blockRows:IrColumn;
-	public var valueTypes:IrColumn;
-	public var valueNames:Array<String>;
-	public var argumentIds:IrColumn;
-	public var bindingIdentities:Array<String>;
-	public var bindingNames:Array<String>;
-	public var bindingAnchors:IrColumn;
-	public var bindingStarts:IrColumn;
-	public var bindingEnds:IrColumn;
-	public var bindingValues:IrColumn;
+	public final opcodes:IrByteColumn;
+	public final outputs:IrColumn;
+	public final auxes:IrColumn;
+	public final positions:IrColumn;
+	public final operandEnds:IrColumn;
+	public final operands:IrColumn;
+	public final ints:IrColumn;
+	public final floats:Array<Float>;
+	public final strings:Array<String>;
+	public final blockIds:IrColumn;
+	public final blockRows:IrColumn;
+	public final valueTypes:IrColumn;
+	public final valueNames:Array<String>;
+	public final argumentIds:IrColumn;
+	public final bindingIdentities:Array<String>;
+	public final bindingNames:Array<String>;
+	public final bindingAnchors:IrColumn;
+	public final bindingStarts:IrColumn;
+	public final bindingEnds:IrColumn;
+	public final bindingValues:IrColumn;
 
-	public function new() {}
+	public function new(opcodes:IrByteColumn, outputs:IrColumn, auxes:IrColumn, positions:IrColumn,
+			operandEnds:IrColumn, operands:IrColumn, ints:IrColumn, floats:Array<Float>, strings:Array<String>,
+			blockIds:IrColumn, blockRows:IrColumn, valueTypes:IrColumn, valueNames:Array<String>,
+			argumentIds:IrColumn, bindingIdentities:Array<String>, bindingNames:Array<String>,
+			bindingAnchors:IrColumn, bindingStarts:IrColumn, bindingEnds:IrColumn, bindingValues:IrColumn) {
+		this.opcodes = opcodes;
+		this.outputs = outputs;
+		this.auxes = auxes;
+		this.positions = positions;
+		this.operandEnds = operandEnds;
+		this.operands = operands;
+		this.ints = ints;
+		this.floats = floats;
+		this.strings = strings;
+		this.blockIds = blockIds;
+		this.blockRows = blockRows;
+		this.valueTypes = valueTypes;
+		this.valueNames = valueNames;
+		this.argumentIds = argumentIds;
+		this.bindingIdentities = bindingIdentities;
+		this.bindingNames = bindingNames;
+		this.bindingAnchors = bindingAnchors;
+		this.bindingStarts = bindingStarts;
+		this.bindingEnds = bindingEnds;
+		this.bindingValues = bindingValues;
+	}
 }
 
 /**

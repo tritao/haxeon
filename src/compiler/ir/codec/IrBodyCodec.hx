@@ -1675,7 +1675,6 @@ private class IrBodyReader {
 		var kind = new IrKindReader(identities, column(IrBodyCodec.KIND)).read();
 
 		// The columns are copied as they lie, then their ids made this process's in place.
-		var stored = new IrBodyColumns();
 		var valueTypes = section(IrBodyCodec.VALUE_TYPES),
 			valueCount = valueTypes.length,
 			names = offsets[IrBodyCodec.VALUE_NAMES],
@@ -1769,26 +1768,9 @@ private class IrBodyReader {
 			at += IrBodyCodec.BINDING_STRIDE;
 		}
 
-		stored.opcodes = opcodes;
-		stored.outputs = outputs;
-		stored.auxes = auxes;
-		stored.positions = positions;
-		stored.operandEnds = operandEnds;
-		stored.operands = operands;
-		stored.ints = ints;
-		stored.floats = floats;
-		stored.strings = strings;
-		stored.blockIds = blockIds;
-		stored.blockRows = blockRows;
-		stored.valueTypes = valueTypes;
-		stored.valueNames = valueNames;
-		stored.argumentIds = argumentIds;
-		stored.bindingIdentities = bindingIdentities;
-		stored.bindingNames = bindingNames;
-		stored.bindingAnchors = bindingAnchors;
-		stored.bindingStarts = bindingStarts;
-		stored.bindingEnds = bindingEnds;
-		stored.bindingValues = bindingValues;
+		var stored = new IrBodyColumns(opcodes, outputs, auxes, positions, operandEnds, operands, ints, floats, strings,
+			blockIds, blockRows, valueTypes, valueNames, argumentIds, bindingIdentities, bindingNames, bindingAnchors,
+			bindingStarts, bindingEnds, bindingValues);
 		return IrBody.ofColumns(name, kind, result, inlineHint, retention, stored, nonNullMask);
 	}
 

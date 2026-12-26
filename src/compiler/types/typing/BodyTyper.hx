@@ -1215,17 +1215,19 @@ class BodyTyper implements BodyTyping {
 	function provisionalSignature(fn:AstFunction, name:String,
 			substitutions:Null<Map<String, CompilerType>>):compiler.types.DeclarationTypes.InferredSignature {
 		var arguments:Array<Null<CompilerType>> = [];
-		for (argument in fn.arguments)
+		for (argument in fn.arguments) {
+			var defaultValue = argument.defaultValue;
 			if (!compiler.syntax.AstFunctions.isInferred(argument.type))
 				arguments.push(null);
-			else if (argument.defaultValue != null)
+			else if (defaultValue != null)
 				arguments.push(session.declarations.declaredTypes.argumentType(argument, substitutions,
-					defaultValueType(argument.defaultValue, context.lexicalOwner)));
+					defaultValueType(defaultValue, context.lexicalOwner)));
 			else {
 				var variable = requiredType(session.monomorphs.create(argumentOrigin(argument.name, name),
 					argument.span));
 				arguments.push(AstPredicates.isNullableArgument(argument) ? TNullable(variable) : variable);
 			}
+		}
 		return {
 			arguments: arguments,
 			result: compiler.syntax.AstFunctions.isInferred(fn.result)

@@ -539,8 +539,29 @@ class DeclarationIndex {
 	/** The local generic functions a worker clone indexed (`indexLocalTypeParameters`), for its parent to take after the wave. */
 	var localOwners:Null<Array<SymbolId>> = null;
 
-	@:nullSafety(Off) public final inheritance:NominalInheritance;
-	@:nullSafety(Off) public final conversions:AbstractConversionGraph;
+	var inheritanceCache:Null<NominalInheritance> = null;
+	var conversionsCache:Null<AbstractConversionGraph> = null;
+
+	public var inheritance(get, never):NominalInheritance;
+	public var conversions(get, never):AbstractConversionGraph;
+
+	function get_inheritance():NominalInheritance {
+		var current = inheritanceCache;
+		if (current == null) {
+			current = new NominalInheritance(this);
+			inheritanceCache = current;
+		}
+		return current;
+	}
+
+	function get_conversions():AbstractConversionGraph {
+		var current = conversionsCache;
+		if (current == null) {
+			current = new AbstractConversionGraph(this, false);
+			conversionsCache = current;
+		}
+		return current;
+	}
 
 	final aliasSpans:SymbolMap<SourceSpan>;
 
@@ -747,10 +768,11 @@ class DeclarationIndex {
 			sourcePackages = source.sourcePackages;
 			leftOut = source.leftOut;
 			resolvedAliases = source.resolvedAliases.copy();
-			declaredTypes = source.declaredTypes.workerClone(this);
-			types = declaredTypes;
-			inheritance = new NominalInheritance(this);
-			conversions = new AbstractConversionGraph(this, false);
+			var declared = source.declaredTypes.workerClone(this);
+			declaredTypesCache = declared;
+			boundTypes = declared;
+			inheritanceCache = new NominalInheritance(this);
+			conversionsCache = new AbstractConversionGraph(this, false);
 		} else {
 			if (program == null)
 				throw new InternalError("Missing AST program");
@@ -784,12 +806,13 @@ class DeclarationIndex {
 			aliasList = program.aliases;
 			initialAliases = program.aliases;
 			recursiveAliases = new SymbolMap();
-			declaredTypes = new DeclaredTypes(this);
-			types = declaredTypes;
+			var declared = new DeclaredTypes(this);
+			declaredTypesCache = declared;
+			boundTypes = declared;
 			registerDeclarations(program);
 			recursiveAliases = findRecursiveAliases();
-			inheritance = new NominalInheritance(this);
-			conversions = new AbstractConversionGraph(this, false);
+			inheritanceCache = new NominalInheritance(this);
+			conversionsCache = new AbstractConversionGraph(this, false);
 			if (validate) {
 				connectShapes();
 				validateProgramSignatures(program);
@@ -1189,18 +1212,35 @@ class DeclarationIndex {
 		return made.exists(target) ? null : made;
 	}
 
+	var boundTypes:Null<DeclarationTypes> = null;
+	var declaredTypesCache:Null<DeclaredTypes> = null;
+
 	/**
 	 * The resolved types of declarations: the declared ones (DeclaredTypes) until the typer binds its table
 	 * (TypingSession.bindSemantic). Every reader of a field's type or a function's signature asks here.
 	 */
-	@:nullSafety(Off) public var types(default, null):DeclarationTypes;
+	public var types(get, never):DeclarationTypes;
+
+	function get_types():DeclarationTypes {
+		var current = boundTypes;
+		return current != null ? current : declaredTypes;
+	}
 
 	/** Gives the typer's table, which answers for declarations whose type their initializer or body gives. */
 	public function bindTypes(table:DeclarationTypes):Void
-		types = table;
+		boundTypes = table;
 
 	/** The declared types, as the syntax gives them, which the typer's table falls back on. */
-	@:nullSafety(Off) public final declaredTypes:DeclaredTypes;
+	public var declaredTypes(get, never):DeclaredTypes;
+
+	function get_declaredTypes():DeclaredTypes {
+		var current = declaredTypesCache;
+		if (current == null) {
+			current = new DeclaredTypes(this);
+			declaredTypesCache = current;
+		}
+		return current;
+	}
 
 	/**
 	 * A field's annotation. An unannotated field has none: its type is its initializer's, which only the typer's table gives
