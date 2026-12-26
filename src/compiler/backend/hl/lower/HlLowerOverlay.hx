@@ -922,14 +922,8 @@ class HlLowerMerger {
 		}
 
 		// In-place remap of debug assignment names.
-		if (remapStrings.length > 0 && fn.debugAssignments.length > 0) {
-			for (i in 0...fn.debugAssignments.length) {
-				var assignment = fn.debugAssignments[i];
-				var name = assignment.name;
-				if (name >= baseStrings)
-					assignment.name = remapStrings[name - baseStrings];
-			}
-		}
+		if (remapStrings.length > 0 && fn.packedDebugAssignments.length > 0)
+			fn.remapDebugAssignmentNames(baseStrings, remapStrings);
 	}
 
 	/**

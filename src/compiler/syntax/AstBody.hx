@@ -325,7 +325,7 @@ final class AstSpanSlab {
 			var transposed = scratch.extra(size);
 			portable.Lz4.transpose8(rawBytes, 0, transposed, 0, count);
 			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
+				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return 0;
@@ -615,7 +615,7 @@ final class AstBody {
 				source = transposed;
 			}
 			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-				made = portable.Lz4.compressInto(source, size, target, portable.Lz4.FAST);
+				made = portable.Lz4.compressInto(source, size, target, portable.Lz4.COMPACT);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
 				return freed;

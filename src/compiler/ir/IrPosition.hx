@@ -68,7 +68,8 @@ abstract IrPosition(Int) {
 
 	/** Same as `isAt`, without allocating a `SourceSpan`. */
 	public function isAtCoords(file:SourceFile, spanStart:Int, spanEnd:Int):Bool {
-		if (field(IrPositionTable.FLAGS) != IrPositionTable.LOCATED || file.generatedReason != null
+		if ((IrPositionTable.flagsOf(this) & ~IrPositionTable.WIDE) != IrPositionTable.LOCATED
+			|| file.generatedReason != null
 			|| end() - start() != spanEnd - spanStart)
 			return false;
 		var index = file.anchorAt(spanStart);
@@ -107,50 +108,47 @@ abstract IrPosition(Int) {
 	public function asGeneratedSymbol(reasonSymbolId:Int):IrPosition
 		return new IrPosition(IrPositionTable.asGenerated(this, reasonSymbolId));
 
-	inline function field(index:Int):Int
-		return IrPositionTable.field(this, index);
-
 	/** Whether the position has a source location. */
 	public inline function located():Bool
-		return field(IrPositionTable.FLAGS) & IrPositionTable.LOCATED != 0;
+		return IrPositionTable.flagsOf(this) & IrPositionTable.LOCATED != 0;
 
 	/** Whether the compiler generated the row (`CompilerGenerated`), rather than translating source. */
 	public inline function isGenerated():Bool
-		return field(IrPositionTable.FLAGS) & IrPositionTable.GENERATED != 0;
+		return IrPositionTable.flagsOf(this) & IrPositionTable.GENERATED != 0;
 
 	/** Why the compiler generated the row, or null for a translation of source. */
 	public function generatedReason():Null<String>
-		return isGenerated() ? IrSymbol.at(field(IrPositionTable.FLAGS) >>> IrPositionTable.REASON_SHIFT).name : null;
+		return isGenerated() ? IrSymbol.at(IrPositionTable.flagsOf(this) >>> IrPositionTable.REASON_SHIFT).name : null;
 
 	/** The `IrSymbol` id of why the compiler generated the row, or -1 for a translation of source. */
 	public inline function generatedReasonSymbol():Int
-		return isGenerated() ? (field(IrPositionTable.FLAGS) >>> IrPositionTable.REASON_SHIFT) : -1;
+		return isGenerated() ? (IrPositionTable.flagsOf(this) >>> IrPositionTable.REASON_SHIFT) : -1;
 
 	/** The location's anchor (`SourceLocation.anchor`); meaningful only when `located`. */
 	public inline function anchor():Int
-		return field(IrPositionTable.ANCHOR);
+		return IrPositionTable.anchorOf(this);
 
 	public inline function start():Int
-		return field(IrPositionTable.START);
+		return IrPositionTable.startOf(this);
 
 	public inline function end():Int
-		return field(IrPositionTable.END);
+		return IrPositionTable.endOf(this);
 
 	public inline function line():Int
-		return field(IrPositionTable.LINE);
+		return IrPositionTable.lineOf(this);
 
 	public inline function column():Int
-		return field(IrPositionTable.COLUMN);
+		return IrPositionTable.columnOf(this);
 
 	public inline function endLine():Int
-		return field(IrPositionTable.END_LINE);
+		return IrPositionTable.endLineOf(this);
 
 	public inline function endColumn():Int
-		return field(IrPositionTable.END_COLUMN);
+		return IrPositionTable.endColumnOf(this);
 
 	/** Whether the location's span is text the compiler wrote (`SourceLocation.generatedText`). */
 	public inline function generatedText():Bool
-		return field(IrPositionTable.FLAGS) & IrPositionTable.GENERATED_TEXT != 0;
+		return IrPositionTable.flagsOf(this) & IrPositionTable.GENERATED_TEXT != 0;
 
 	/** The location as an object, for a reader of objects; null when the position has none. */
 	public function location():Null<SourceLocation>
@@ -164,23 +162,34 @@ abstract IrPosition(Int) {
 	}
 }
 
-/** The interned positions: eight integers each, in chunks that never move, and a hash of them for interning. */
+/**
+ * The interned positions: four integers each (`anchor`, `flags`, packed `span`, packed `lines`) in chunks that never move,
+ * with a rare 6-integer overflow side table (`wideChunks`) for positions whose offsets or line/column deltas exceed the packed
+ * bit widths. Halves process-wide position storage (16 bytes vs 32 bytes per entry) with lock-free reads.
+ */
 @:allow(compiler.ir.IrPosition)
 private class IrPositionTable {
 	static inline final ANCHOR = 0;
-	static inline final START = 1;
-	static inline final END = 2;
-	static inline final LINE = 3;
-	static inline final COLUMN = 4;
-	static inline final END_LINE = 5;
-	static inline final END_COLUMN = 6;
-	static inline final FLAGS = 7;
-	static inline final FIELDS = 8;
+	static inline final FLAGS = 1;
+	static inline final SPAN = 2;
+	static inline final LINES = 3;
+	static inline final FIELDS = 4;
+
+	static inline final WIDE_START = 0;
+	static inline final WIDE_END = 1;
+	static inline final WIDE_LINE = 2;
+	static inline final WIDE_COLUMN = 3;
+	static inline final WIDE_END_LINE = 4;
+	static inline final WIDE_END_COLUMN = 5;
+	static inline final WIDE_FIELDS = 6;
+	static inline final WIDE_CHUNK_BITS = 8;
+	static inline final WIDE_CHUNK_SIZE = 1 << WIDE_CHUNK_BITS;
 
 	static inline final LOCATED = 1;
 	static inline final GENERATED_TEXT = 2;
 	static inline final GENERATED = 4;
-	static inline final REASON_SHIFT = 3;
+	static inline final WIDE = 8;
+	static inline final REASON_SHIFT = 4;
 
 	static inline final CHUNK_BITS = 9;
 	static inline final CHUNK_SIZE = 1 << CHUNK_BITS;
@@ -194,14 +203,19 @@ private class IrPositionTable {
 	/**
 	 * The fields of the interned positions, `FIELDS` per id, in packed integer columns.
 	 * Each chunk gets one exact-size block with no array storage header. The outer array is made at its full length and a chunk
-	 * never moves once made, so `field`, which every read of a row's position goes through, needs no lock. An id reaches a
-	 * reader only after `intern` stored it.
+	 * never moves once made, so reads need no lock. An id reaches a reader only after `intern` stored it.
 	 */
 	@:processWide("interned positions, by id: the chunks only fill")
 	static final chunks:Array<Null<IrColumn>> = [for (_ in 0...1 << 14) null];
 
 	@:processWide("next chunk index to allocate, written under chunkLock")
 	static var nextChunk = 0;
+
+	@:processWide("overflow 6-int position records for coordinates outside the compact 4-int packing")
+	static final wideChunks:Array<Null<IrColumn>> = [for (_ in 0...1 << 12) null];
+
+	@:processWide("next overflow entry index, written under chunkLock")
+	static var nextWide = 0;
 
 	@:processWide("sharded interning hash tables so parallel IR generation does not contend on one global lock")
 	static final shards:Array<IrPositionShard> = [
@@ -214,11 +228,101 @@ private class IrPositionTable {
 	static function emptySlots(size:Int):Array<Int>
 		return [for (_ in 0...size) -1];
 
-	static inline function field(id:Int, index:Int):Int {
+	static inline function chunkOf(id:Int):IrColumn {
 		var chunk = chunks[id >> CHUNK_BITS];
 		if (chunk == null)
 			throw new InternalError('No IR position $id');
-		return chunk[(id & (CHUNK_SIZE - 1)) * FIELDS + index];
+		return chunk;
+	}
+
+	static inline function wideField(wideId:Int, field:Int):Int {
+		var chunk = wideChunks[wideId >> WIDE_CHUNK_BITS];
+		if (chunk == null)
+			throw new InternalError('No wide IR position $wideId');
+		return chunk[(wideId & (WIDE_CHUNK_SIZE - 1)) * WIDE_FIELDS + field];
+	}
+
+	static inline function anchorOf(id:Int):Int
+		return chunkOf(id)[(id & (CHUNK_SIZE - 1)) * FIELDS + ANCHOR];
+
+	static inline function flagsOf(id:Int):Int
+		return chunkOf(id)[(id & (CHUNK_SIZE - 1)) * FIELDS + FLAGS];
+
+	static inline function startOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		return (chunk[at + FLAGS] & WIDE) == 0 ? (chunk[at + SPAN] & 0xFFFF) : wideField(chunk[at + SPAN], WIDE_START);
+	}
+
+	static inline function endOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		if ((chunk[at + FLAGS] & WIDE) == 0) {
+			var span = chunk[at + SPAN];
+			return (span & 0xFFFF) + (span >>> 16);
+		}
+		return wideField(chunk[at + SPAN], WIDE_END);
+	}
+
+	static inline function lineOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		return (chunk[at + FLAGS] & WIDE) == 0 ? (chunk[at + LINES] & 0x3FF) : wideField(chunk[at + SPAN], WIDE_LINE);
+	}
+
+	static inline function columnOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		return (chunk[at + FLAGS] & WIDE) == 0 ? ((chunk[at + LINES] >>> 16) & 0xFF) : wideField(chunk[at + SPAN],
+			WIDE_COLUMN);
+	}
+
+	static inline function endLineOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		if ((chunk[at + FLAGS] & WIDE) == 0) {
+			var lines = chunk[at + LINES];
+			return (lines & 0x3FF) + ((lines >>> 10) & 0x3F);
+		}
+		return wideField(chunk[at + SPAN], WIDE_END_LINE);
+	}
+
+	static inline function endColumnOf(id:Int):Int {
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		return (chunk[at + FLAGS] & WIDE) == 0 ? (chunk[at + LINES] >>> 24) : wideField(chunk[at + SPAN],
+			WIDE_END_COLUMN);
+	}
+
+	static inline function fitsCompact(start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int):Bool {
+		var spanLen = end - start, lineDelta = endLine - line;
+		return (start & ~0xFFFF) == 0 && (spanLen & ~0xFFFF) == 0 && (line & ~0x3FF) == 0 && (lineDelta & ~0x3F) == 0
+			&& (column & ~0xFF) == 0 && (endColumn & ~0xFF) == 0;
+	}
+
+	static inline function packSpan(start:Int, end:Int):Int
+		return start | ((end - start) << 16);
+
+	static inline function packLines(line:Int, column:Int, endLine:Int, endColumn:Int):Int
+		return line | ((endLine - line) << 10) | (column << 16) | (endColumn << 24);
+
+	static function allocWide(start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int):Int {
+		chunkLock.acquire();
+		var wideId = nextWide++;
+		var chunkIndex = wideId >> WIDE_CHUNK_BITS;
+		if (chunkIndex >= wideChunks.length) {
+			chunkLock.release();
+			throw new InternalError('More than ${wideChunks.length * WIDE_CHUNK_SIZE} wide IR positions');
+		}
+		var chunk = wideChunks[chunkIndex];
+		if (chunk == null) {
+			chunk = new IrColumn();
+			chunk.resize(WIDE_CHUNK_SIZE * WIDE_FIELDS);
+			wideChunks[chunkIndex] = chunk;
+		}
+		var at = (wideId & (WIDE_CHUNK_SIZE - 1)) * WIDE_FIELDS;
+		chunk[at + WIDE_START] = start;
+		chunk[at + WIDE_END] = end;
+		chunk[at + WIDE_LINE] = line;
+		chunk[at + WIDE_COLUMN] = column;
+		chunk[at + WIDE_END_LINE] = endLine;
+		chunk[at + WIDE_END_COLUMN] = endColumn;
+		chunkLock.release();
+		return wideId;
 	}
 
 	static inline function mix(anchor:Int, start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int,
@@ -236,17 +340,28 @@ private class IrPositionTable {
 	}
 
 	static function asGenerated(id:Int, reasonSymbolId:Int):Int {
-		var chunk = chunks[id >> CHUNK_BITS];
-		if (chunk == null)
-			throw new InternalError('No IR position $id');
-		var at = (id & (CHUNK_SIZE - 1)) * FIELDS;
-		var flags = chunk[at + FLAGS] & (LOCATED | GENERATED_TEXT);
-		return intern(chunk[at + ANCHOR], chunk[at + START], chunk[at + END], chunk[at + LINE], chunk[at + COLUMN],
-			chunk[at + END_LINE], chunk[at + END_COLUMN], flags | GENERATED | reasonSymbolId << REASON_SHIFT);
+		var chunk = chunkOf(id), at = (id & (CHUNK_SIZE - 1)) * FIELDS;
+		var rawFlags = chunk[at + FLAGS],
+			flags = (rawFlags & (LOCATED | GENERATED_TEXT)) | GENERATED
+				| (reasonSymbolId << REASON_SHIFT);
+		if ((rawFlags & WIDE) == 0) {
+			var span = chunk[at + SPAN], lines = chunk[at + LINES];
+			var s = span & 0xFFFF, l = lines & 0x3FF;
+			return intern(chunk[at + ANCHOR], s, s + (span >>> 16), l, (lines >>> 16) & 0xFF,
+				l + ((lines >>> 10) & 0x3F), lines >>> 24, flags);
+		}
+		var wideId = chunk[at + SPAN];
+		return intern(chunk[at + ANCHOR], wideField(wideId, WIDE_START), wideField(wideId, WIDE_END),
+			wideField(wideId, WIDE_LINE), wideField(wideId, WIDE_COLUMN), wideField(wideId, WIDE_END_LINE),
+			wideField(wideId, WIDE_END_COLUMN), flags);
 	}
 
 	static function intern(anchor:Int, start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int,
 			flags:Int):Int {
+		var compact = fitsCompact(start, end, line, column, endLine, endColumn),
+			storedFlags = compact ? flags : (flags | WIDE),
+			packedSpan = compact ? packSpan(start, end) : 0,
+			packedLines = compact ? packLines(line, column, endLine, endColumn) : 0;
 		var hash = mix(anchor, start, end, line, column, endLine, endColumn, flags);
 		var shard = shards[hash & (SHARD_COUNT - 1)];
 		shard.lock.acquire();
@@ -258,11 +373,22 @@ private class IrPositionTable {
 			var chunk = chunks[id >> CHUNK_BITS];
 			if (chunk != null) {
 				var at = (id & (CHUNK_SIZE - 1)) * FIELDS;
-				if (chunk[at + START] == start && chunk[at + ANCHOR] == anchor && chunk[at + FLAGS] == flags
-					&& chunk[at + END] == end && chunk[at + LINE] == line && chunk[at + COLUMN] == column
-					&& chunk[at + END_LINE] == endLine && chunk[at + END_COLUMN] == endColumn) {
-					shard.lock.release();
-					return id;
+				if (chunk[at + ANCHOR] == anchor && chunk[at + FLAGS] == storedFlags) {
+					if (compact) {
+						if (chunk[at + SPAN] == packedSpan && chunk[at + LINES] == packedLines) {
+							shard.lock.release();
+							return id;
+						}
+					} else {
+						var wid = chunk[at + SPAN];
+						if (wideField(wid, WIDE_START) == start && wideField(wid, WIDE_END) == end
+							&& wideField(wid, WIDE_LINE) == line && wideField(wid, WIDE_COLUMN) == column
+							&& wideField(wid, WIDE_END_LINE) == endLine
+							&& wideField(wid, WIDE_END_COLUMN) == endColumn) {
+							shard.lock.release();
+							return id;
+						}
+					}
 				}
 			}
 			slot = (slot + 1) & mask;
@@ -288,13 +414,14 @@ private class IrPositionTable {
 		}
 		var localIndex = shard.chunkNext++, id = shard.chunkBase + localIndex, at = localIndex * FIELDS;
 		chunk[at + ANCHOR] = anchor;
-		chunk[at + START] = start;
-		chunk[at + END] = end;
-		chunk[at + LINE] = line;
-		chunk[at + COLUMN] = column;
-		chunk[at + END_LINE] = endLine;
-		chunk[at + END_COLUMN] = endColumn;
-		chunk[at + FLAGS] = flags;
+		chunk[at + FLAGS] = storedFlags;
+		if (compact) {
+			chunk[at + SPAN] = packedSpan;
+			chunk[at + LINES] = packedLines;
+		} else {
+			chunk[at + SPAN] = allocWide(start, end, line, column, endLine, endColumn);
+			chunk[at + LINES] = 0;
+		}
 		slots[slot] = id;
 		shard.count++;
 		if (shard.count * 3 > slots.length * 2)
@@ -314,8 +441,18 @@ private class IrPositionTable {
 			if (chunk == null)
 				continue;
 			var at = (id & (CHUNK_SIZE - 1)) * FIELDS;
-			var hash = mix(chunk[at + ANCHOR], chunk[at + START], chunk[at + END], chunk[at + LINE],
-				chunk[at + COLUMN], chunk[at + END_LINE], chunk[at + END_COLUMN], chunk[at + FLAGS]);
+			var anchor = chunk[at + ANCHOR], rawFlags = chunk[at + FLAGS], flags = rawFlags & ~WIDE;
+			var hash:Int;
+			if ((rawFlags & WIDE) == 0) {
+				var span = chunk[at + SPAN], lines = chunk[at + LINES];
+				var s = span & 0xFFFF, l = lines & 0x3FF;
+				hash = mix(anchor, s, s + (span >>> 16), l, (lines >>> 16) & 0xFF, l + ((lines >>> 10) & 0x3F),
+					lines >>> 24, flags);
+			} else {
+				var wid = chunk[at + SPAN];
+				hash = mix(anchor, wideField(wid, WIDE_START), wideField(wid, WIDE_END), wideField(wid, WIDE_LINE),
+					wideField(wid, WIDE_COLUMN), wideField(wid, WIDE_END_LINE), wideField(wid, WIDE_END_COLUMN), flags);
+			}
 			var slot = (hash >>> SHARD_BITS) & mask;
 			while (larger[slot] >= 0)
 				slot = (slot + 1) & mask;

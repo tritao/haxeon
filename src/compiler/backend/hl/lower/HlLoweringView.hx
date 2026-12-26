@@ -23,56 +23,57 @@ typedef HlLoweringInputs = {
  * when it is not.
  */
 class HlLoweringAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
-	public final objects:Array<Null<IrObject>> = [];
+	public final objects = new haxe.ds.IntMap<Null<IrObject>>();
 
 	/** By fact id, the field of a `FIELD` fact, null when its class declares none of that name. */
-	public final fields:Array<Null<IrObjectField>> = [];
+	public final fields = new haxe.ds.IntMap<Null<IrObjectField>>();
 
 	/** By fact id, the non-null field names for `NON_NULL` facts. */
-	public final fieldNames:Array<Null<haxe.ds.ReadOnlyArray<String>>> = [];
-	public final texts:Array<Null<String>> = [];
+	public final fieldNames = new haxe.ds.IntMap<haxe.ds.ReadOnlyArray<String>>();
+	public final texts = new haxe.ds.IntMap<String>();
 
 	/** By fact id, whether this process has the fact's answer, which for an object fact may be null. */
-	public final answered:Array<Bool> = [];
+	public final answered = new haxe.ds.IntMap<Bool>();
 
 	public function new() {}
 
 	public function dropAnswer(id:Int, kind:Int):Void {
-		if (id < answered.length)
-			answered[id] = false;
-		if (id < objects.length)
-			objects[id] = null;
-		if (id < fields.length)
-			fields[id] = null;
-		if (id < fieldNames.length)
-			fieldNames[id] = null;
-		if (id < texts.length)
-			texts[id] = null;
+		answered.remove(id);
+		switch kind {
+			case HlLoweringView.OBJECT | HlLoweringView.SHAPE:
+				objects.remove(id);
+			case HlLoweringView.FIELD:
+				fields.remove(id);
+			case HlLoweringView.NON_NULL:
+				fieldNames.remove(id);
+			case _:
+				texts.remove(id);
+		}
 	}
 
 	public function printOf(id:Int, kind:Int, output:compiler.ir.codec.DigestOutput):Bool {
-		if (id >= answered.length || !answered[id])
+		if (!answered.exists(id))
 			return false;
 		switch kind {
 			case HlLoweringView.OBJECT | HlLoweringView.SHAPE:
-				var object = objects[id];
+				var object = objects.get(id);
 				output.writeByte(object == null ? 0 : 1);
 				if (object != null && kind == HlLoweringView.OBJECT)
 					CanonicalIrCodec.writeObjectEntry(output, object);
 				else if (object != null)
 					CanonicalIrCodec.writeObjectBesideFields(output, object);
 			case HlLoweringView.FIELD:
-				var field = fields[id];
+				var field = fields.get(id);
 				output.writeByte(field == null ? 0 : 1);
 				if (field != null)
 					CanonicalIrCodec.writeObjectField(output, field);
 			case HlLoweringView.NON_NULL:
-				var names = (id < fieldNames.length ? fieldNames[id] : null) ?? [];
+				var names = fieldNames.get(id) ?? [];
 				output.writeInt32(names.length);
 				for (name in names)
 					output.text(name);
 			case _:
-				var text = texts[id];
+				var text = texts.get(id);
 				if (text == null)
 					return false;
 				output.text(text);
@@ -391,20 +392,15 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		if (kept == null)
 			return 0;
 		var answers = kept.loweringAnswers,
-			objectAnswers = answers.objects,
-			textAnswers = answers.texts,
 			held = answers.answered;
-		while (objectAnswers.length <= id) {
-			objectAnswers.push(null);
-			textAnswers.push(null);
-			held.push(false);
-		}
-		var loaded = known && !held[id];
-		held[id] = true;
+		var loaded = known && !held.exists(id);
+		held.set(id, true);
 		if (kind == OBJECT) {
 			var keyId = SymbolTable.known(key);
-			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
-			objectAnswers[id] = after;
+			var objectAnswers = answers.objects,
+				before = objectAnswers.get(id),
+				after = keyId.isNone() ? null : objects.get(keyId);
+			objectAnswers.set(id, after);
 			if (loaded)
 				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
@@ -417,8 +413,10 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		}
 		if (kind == SHAPE) {
 			var keyId = SymbolTable.known(key);
-			var before = objectAnswers[id], after = keyId.isNone() ? null : objects.get(keyId);
-			objectAnswers[id] = after;
+			var objectAnswers = answers.objects,
+				before = objectAnswers.get(id),
+				after = keyId.isNone() ? null : objects.get(keyId);
+			objectAnswers.set(id, after);
 			if (loaded)
 				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
@@ -432,13 +430,11 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 		}
 		if (kind == FIELD) {
 			var fieldAnswers = answers.fields;
-			while (fieldAnswers.length <= id)
-				fieldAnswers.push(null);
 			var split = key.lastIndexOf(FIELD_OF),
 				owner = SymbolTable.known(key.substr(0, split)),
-				before = fieldAnswers[id],
+				before = fieldAnswers.get(id),
 				after = owner.isNone() ? null : IrObjectTools.declaredField(objects.get(owner), key.substr(split + 1));
-			fieldAnswers[id] = after;
+			fieldAnswers.set(id, after);
 			if (loaded)
 				return kept.facts.settlePrinted(answers, id, kind, last);
 			if (!known || before == null || after == null)
@@ -453,14 +449,12 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			// Compared in place: the names are made only when they changed.
 			var fields = nonNullFields,
 				fieldNameAnswers = answers.fieldNames;
-			if (id >= fieldNameAnswers.length)
-				fieldNameAnswers.resize(id + 1 + (id >> 2));
-			var before = fieldNameAnswers[id];
+			var before = fieldNameAnswers.get(id);
 			var same = !loaded && before != null
 				&& (fields == null ? before.length == 0 : fields.hasNames(key, before));
 			if (!same) {
 				var names:haxe.ds.ReadOnlyArray<String> = fields == null ? [] : fields.namesOf(key);
-				fieldNameAnswers[id] = names;
+				fieldNameAnswers.set(id, names);
 			}
 			if (loaded)
 				return kept.facts.settlePrinted(answers, id, kind, last);
@@ -474,8 +468,9 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			: kind == RETURNS ? (nonNullFields != null && nonNullFields.returnsNonNull(key) ? "1" : "0")
 			: kind == GLOBALS ? (nonNullFields != null && nonNullFields.isNonNullGlobal(key) ? "1" : "0") : settings,
 			after = text == null ? "-" : text,
-			before = textAnswers[id];
-		textAnswers[id] = after;
+			textAnswers = answers.texts,
+			before = textAnswers.get(id);
+		textAnswers.set(id, after);
 		if (loaded)
 			return kept.facts.settlePrinted(answers, id, kind, last);
 		return known && before == after ? last : last + 1;

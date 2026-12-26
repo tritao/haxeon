@@ -1435,9 +1435,6 @@ private class SectionEncoder {
 	/** In `local`, an entry the section names, whose index `settleIndices` gives. */
 	static inline final NAMED = -2;
 
-	@:processWide("shared empty reads for one-shot non-memoized section encoding, never mutated")
-	static final EMPTY_READS = new HlSectionReads();
-
 	/** The scratch of an encoder that has encoded nothing compressed, or has released it: empty, so never written. */
 	static final NO_SCRATCH = Bytes.alloc(0);
 
@@ -1495,6 +1492,7 @@ private class SectionEncoder {
 
 	/** Reusable 128-bit digester and zero-allocation reader for section fingerprints (`StoredHlSections`). */
 	final sectionDigest = new WideDigest();
+	final ownDigest = new WideDigest();
 
 	final digestReads = new HlSectionReads();
 
@@ -1529,14 +1527,14 @@ private class SectionEncoder {
 			var known:HlSectionEntry = kept;
 			var entry = held || !laidOut ? known : known.placed(writer.filesOf(owned));
 			if (checkReuse) {
-				if (held && kept.own != null
+				if (held && kept.ownFingerprint != null
 					&& !unchanged(kept, sameHomes, owned, ownedTypes, ownedGlobals, snapshots, true))
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				collect(id, owned, ownedGlobals, ownedTypes);
 				settleIndices();
 				var keptFp = kept.fingerprint;
-				if (held && kept.own == null
-					&& (keptFp == null || !sameFingerprint(computeFingerprint(owned, snapshots), keptFp)))
+				if (held && kept.ownFingerprint == null
+					&& (keptFp == null || !sameFingerprint(computeFingerprints(owned, snapshots).full, keptFp)))
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} was held, but what its encoding reads changed');
 				if (sectionBytes(snapshots).compare(kept.bytes) != 0)
 					throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
@@ -1550,40 +1548,22 @@ private class SectionEncoder {
 		}
 		collect(id, owned, ownedGlobals, ownedTypes);
 		settleIndices();
-		var own:Null<HlSectionReads> = null,
-			named:Null<HlSectionReads> = null,
+		var ownedFns:Null<Array<HlFunction>> = null,
+			ownFingerprint:Null<HlSectionFingerprint> = null,
 			fingerprint:Null<HlSectionFingerprint> = null,
 			bytes:Null<Bytes> = null;
 		var matchedKept = false;
-		if (memoize && kept != null) {
-			var keptOwn = kept.own, keptNamed = kept.named, keptFp = kept.fingerprint;
-			if (keptOwn != null && keptNamed != null) {
-				keptOwn.check();
-				if (readOwn(keptOwn, owned, snapshots) && keptOwn.complete()) {
-					keptNamed.check();
-					if (readNamed(keptNamed) && keptNamed.complete())
-						matchedKept = true;
-				}
-			} else if (keptFp != null) {
-				var computed = computeFingerprint(owned, snapshots);
-				fingerprint = computed;
-				if (sameFingerprint(computed, keptFp))
-					matchedKept = true;
-			}
+		if (memoize && kept != null && kept.fingerprint != null) {
+			var computed = computeFingerprints(owned, snapshots);
+			ownFingerprint = computed.own;
+			fingerprint = computed.full;
+			if (sameFingerprint(computed.full, kept.fingerprint))
+				matchedKept = true;
 		}
 		var wasEncoded = false;
 		if (matchedKept && kept != null) {
 			var known:HlSectionEntry = kept;
-			if (known.own != null && known.named != null) {
-				if (known.own.exactObjects)
-					own = known.own;
-				else {
-					own = new HlSectionReads();
-					readOwn(own, owned, snapshots);
-				}
-				named = known.named;
-			}
-			fingerprint = known.fingerprint;
+			ownedFns = reuseOwnedFunctions(known.ownedFunctions, owned);
 			bytes = known.bytes;
 			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
 				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
@@ -1593,29 +1573,12 @@ private class SectionEncoder {
 			for (position in owned)
 				code.functions[position].unpack();
 			if (memoize) {
-				own = HlSectionReads.withRoomOf(kept == null ? null : kept.own);
-				named = HlSectionReads.withRoomOf(kept == null ? null : kept.named);
-				var activeDigest = fingerprint == null ? sectionDigest : null;
-				if (activeDigest != null)
-					activeDigest.reset();
-				own.recordWith(activeDigest);
-				readOwn(own, owned, snapshots);
-				own.recordWith(null);
-				named.recordWith(activeDigest);
-				readNamed(named);
-				named.recordWith(null);
-				if (activeDigest != null) {
-					activeDigest.finish();
-					fingerprint = {
-						first: activeDigest.first,
-						second: activeDigest.second,
-						third: activeDigest.third,
-						fourth: activeDigest.fourth
-					};
+				if (fingerprint == null) {
+					var computed = computeFingerprints(owned, snapshots);
+					ownFingerprint = computed.own;
+					fingerprint = computed.full;
 				}
-			} else {
-				own = EMPTY_READS;
-				named = EMPTY_READS;
+				ownedFns = reuseOwnedFunctions(kept == null ? null : kept.ownedFunctions, owned);
 			}
 			bytes = sectionBytes(snapshots);
 			wasEncoded = true;
@@ -1632,7 +1595,7 @@ private class SectionEncoder {
 			lazyUses.sort(Reflect.compare);
 		var lazyGlobals = keptCollected != null && HlSectionWriter.sameStrings(lazyUses, keptCollected.lazyGlobals)
 			? keptCollected.lazyGlobals : (lazyUses.length == 0 ? writer.noFilePaths : lazyUses);
-		var entry = HlSectionEntry.of(own, named, fingerprint, {
+		var entry = HlSectionEntry.of(ownedFns, ownFingerprint, fingerprint, {
 			chain: relocations.chain,
 			ownedTypes: ownedTypes,
 			ownedDefinitions: [for (type in ownedTypes) code.types[type]],
@@ -1653,19 +1616,61 @@ private class SectionEncoder {
 		};
 	}
 
-	function computeFingerprint(owned:Array<Int>,
+	function reuseOwnedFunctions(previous:Null<Array<HlFunction>>, owned:Array<Int>):Array<HlFunction> {
+		if (previous != null && previous.length == owned.length) {
+			var same = true;
+			for (i in 0...owned.length)
+				if (previous[i] != code.functions[owned[i]]) {
+					same = false;
+					break;
+				}
+			if (same)
+				return previous;
+		}
+		return [for (position in owned) code.functions[position]];
+	}
+
+	function computeOwnFingerprint(owned:Array<Int>,
 			snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):HlSectionFingerprint {
+		ownDigest.reset();
+		digestReads.digestOnlyWith(ownDigest);
+		readOwn(digestReads, owned, snapshots);
+		digestReads.recordWith(null);
+		ownDigest.finish();
+		return {
+			first: ownDigest.first,
+			second: ownDigest.second,
+			third: ownDigest.third,
+			fourth: ownDigest.fourth
+		};
+	}
+
+	function computeFingerprints(owned:Array<Int>,
+			snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>):{
+				own:HlSectionFingerprint,
+				full:HlSectionFingerprint
+			} {
 		sectionDigest.reset();
 		digestReads.digestOnlyWith(sectionDigest);
 		readOwn(digestReads, owned, snapshots);
+		sectionDigest.copyInto(ownDigest);
+		ownDigest.finish();
 		readNamed(digestReads);
 		digestReads.recordWith(null);
 		sectionDigest.finish();
 		return {
-			first: sectionDigest.first,
-			second: sectionDigest.second,
-			third: sectionDigest.third,
-			fourth: sectionDigest.fourth
+			own: {
+				first: ownDigest.first,
+				second: ownDigest.second,
+				third: ownDigest.third,
+				fourth: ownDigest.fourth
+			},
+			full: {
+				first: sectionDigest.first,
+				second: sectionDigest.second,
+				third: sectionDigest.third,
+				fourth: sectionDigest.fourth
+			}
 		};
 	}
 
@@ -1819,24 +1824,19 @@ private class SectionEncoder {
 			});
 			uses.push(value);
 		});
-		for (assignment in fn.debugAssignments) {
+		var packed = fn.packedDebugAssignments, at = 0;
+		while (at < packed.length) {
 			uses.push(HlSectionWriter.USE_DEBUG_NAME);
-			uses.push(assignment.name);
+			uses.push(packed[at]);
+			at += 3;
 		}
 		return uses;
 	}
 
-	/** Only builds that keep lowered functions memoize their uses across sections and builds. */
+	/** Computes what the function at `position` names directly; only dirty sections are collected on warm rebuilds. */
 	function usesAt(position:Int):Array<Int> {
 		var lowered = relocations.lowered;
-		if (lowered == null)
-			return usesOf(code.functions[position]);
-		var entry = lowered[position], known = entry.uses;
-		if (known == null) {
-			known = usesOf(entry.fn);
-			entry.uses = known;
-		}
-		return known;
+		return usesOf(lowered == null ? code.functions[position] : lowered[position].fn);
 	}
 
 	/** What a type this section defines names. */
@@ -2241,11 +2241,11 @@ private class SectionEncoder {
 	function unchanged(kept:HlSectionEntry, sameHomes:Bool, owned:Array<Int>, ownedTypes:Array<Int>,
 			ownedGlobals:Array<Int>, snapshots:Array<compiler.backend.hl.HlCode.HlSourceSnapshot>,
 			relocatedAlike = false):Bool {
-		var collected = kept.collected, own = kept.own;
-		if (collected == null || own == null)
+		var collected = kept.collected, ownedFns = kept.ownedFunctions, ownFp = kept.ownFingerprint;
+		if (collected == null || ownedFns == null || ownFp == null)
 			return false;
 		if (collected.chain != relocations.chain || writer.sharedRedefined || !sameHomes
-			|| own.functions() != owned.length
+			|| ownedFns.length != owned.length
 			|| !HlSectionWriter.sameInts(collected.ownedTypes, ownedTypes)
 			|| !HlSectionWriter.sameInts(collected.ownedGlobals, ownedGlobals)
 			|| collected.sharedGroups != writer.sharedGroups)
@@ -2256,7 +2256,7 @@ private class SectionEncoder {
 				return false;
 		for (index in 0...owned.length) {
 			var position = owned[index];
-			if (code.functions[position] != own.functionAt(index) || relocations.moves[position] && !relocatedAlike)
+			if (code.functions[position] != ownedFns[index] || relocations.moves[position] && !relocatedAlike)
 				return false;
 		}
 		// A build can define a type of its own otherwise (`HlRelocations.redefined`).
@@ -2269,8 +2269,7 @@ private class SectionEncoder {
 			if (position < 0 || writer.functionType(position) != collected.importTypes[index])
 				return false;
 		}
-		own.check();
-		return readOwn(own, owned, snapshots) && own.complete();
+		return sameFingerprint(computeOwnFingerprint(owned, snapshots), ownFp);
 	}
 
 	/** The lifetime groups of `ownedTypes`, by position: null when none names one. */
@@ -3067,8 +3066,8 @@ private class HlSectionLayout {
  * hashes of the files its functions' lines are in.
  */
 private class HlSectionEntry {
-	public final own:Null<HlSectionReads>;
-	public final named:Null<HlSectionReads>;
+	public final ownedFunctions:Null<Array<HlFunction>>;
+	public final ownFingerprint:Null<HlSectionFingerprint>;
 	public final fingerprint:Null<HlSectionFingerprint>;
 	public final collected:Null<HlCollected>;
 
@@ -3096,11 +3095,11 @@ private class HlSectionEntry {
 	/** The digest as 16 hexadecimal digits. */
 	public final digest:String;
 
-	function new(own:Null<HlSectionReads>, named:Null<HlSectionReads>, fingerprint:Null<HlSectionFingerprint>,
-			collected:Null<HlCollected>, files:Array<Int>, bytes:Bytes, digestLow:Int, digestHigh:Int,
-			digest:String) {
-		this.own = own;
-		this.named = named;
+	function new(ownedFunctions:Null<Array<HlFunction>>, ownFingerprint:Null<HlSectionFingerprint>,
+			fingerprint:Null<HlSectionFingerprint>, collected:Null<HlCollected>, files:Array<Int>, bytes:Bytes,
+			digestLow:Int, digestHigh:Int, digest:String) {
+		this.ownedFunctions = ownedFunctions;
+		this.ownFingerprint = ownFingerprint;
 		this.fingerprint = fingerprint;
 		this.collected = collected;
 		this.files = files;
@@ -3116,12 +3115,12 @@ private class HlSectionEntry {
 			stored.digestHigh, stored.digest);
 
 	/** The entry of `bytes`, with the digest of `same` when it holds the same bytes. */
-	public static function of(own:Null<HlSectionReads>, named:Null<HlSectionReads>,
+	public static function of(ownedFunctions:Null<Array<HlFunction>>, ownFingerprint:Null<HlSectionFingerprint>,
 			fingerprint:Null<HlSectionFingerprint>, collected:HlCollected, files:Array<Int>, bytes:Bytes,
 			same:Null<HlSectionEntry>):HlSectionEntry {
 		if (same != null)
-			return new HlSectionEntry(own, named, fingerprint, collected, files, same.bytes, same.digestLow,
-				same.digestHigh, same.digest);
+			return new HlSectionEntry(ownedFunctions, ownFingerprint, fingerprint, collected, files, same.bytes,
+				same.digestLow, same.digestHigh, same.digest);
 		var low = 0x811C9DC5, high = 0x01000193 ^ bytes.length, index = 0, words = bytes.length & ~3;
 		// A word read at a time, its bytes taken in order (little endian): one read per four bytes.
 		while (index < words) {
@@ -3144,7 +3143,7 @@ private class HlSectionEntry {
 			low = (low ^ byte) * 0x01000193;
 			high = (high ^ byte) * 0x01000197;
 		}
-		return new HlSectionEntry(own, named, fingerprint, collected, files, bytes, low, high,
+		return new HlSectionEntry(ownedFunctions, ownFingerprint, fingerprint, collected, files, bytes, low, high,
 			StringTools.hex(high, 8) + StringTools.hex(low, 8));
 	}
 
@@ -3158,7 +3157,8 @@ private class HlSectionEntry {
 			if (same)
 				return this;
 		}
-		return new HlSectionEntry(own, named, fingerprint, collected, files, bytes, digestLow, digestHigh, digest);
+		return new HlSectionEntry(ownedFunctions, ownFingerprint, fingerprint, collected, files, bytes, digestLow,
+			digestHigh, digest);
 	}
 }
 
@@ -3824,11 +3824,13 @@ private class HlSectionReads {
 			anchorMap = anchors;
 		}
 		fn.digestDebugLocations(d, anchors, spans);
-		var assignments = fn.debugAssignments;
-		d.int(assignments.length);
-		for (assignment in assignments) {
-			d.int(assignment.position);
-			d.int(assignment.scopeEnd);
+		var assignments = fn.packedDebugAssignments;
+		d.int(Std.int(assignments.length / 3));
+		var at = 0;
+		while (at < assignments.length) {
+			d.int(assignments[at + 1]);
+			d.int(assignments[at + 2]);
+			at += 3;
 		}
 	}
 

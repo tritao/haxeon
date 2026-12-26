@@ -125,7 +125,7 @@ class CompilationPipeline {
 			backendAssemblyDoneAt = backend.backendAssemblyDoneAt,
 			patchEncodingDoneAt = backend.patchEncodingDoneAt;
 		var allocationBeforeFinalize = AllocationMeter.sample();
-		context.state.lastTypedProgram = typedNew;
+		context.state.lastTypedProgram = indexSemantics ? typedNew : null;
 		context.state.lastProgramFacts = frontend.programFacts;
 		var previousDeclarations = context.state.typedDeclarations;
 		context.state.typedDeclarations = typedNew == null ? null

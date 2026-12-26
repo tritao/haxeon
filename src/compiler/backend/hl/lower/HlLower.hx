@@ -32,7 +32,6 @@ import compiler.backend.hl.HlFunction;
 import compiler.backend.hl.HlOp;
 import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.backend.hl.HlCode.HlDebugSection;
-import compiler.backend.hl.HlFunction.HlDebugAssignment;
 import portable.Lz4;
 import compiler.backend.hl.HlType;
 import compiler.backend.hl.HlWriter;
@@ -2980,7 +2979,9 @@ class HlLower {
 			for (argument in 0...body.argumentCount()) {
 				var binding = firstBinding[body.argument(argument)];
 				while (binding >= 0) {
-					debugAssignments.push({name: internString(body.bindingName(binding)), position: -1, scopeEnd: -1});
+					debugAssignments.push(internString(body.bindingName(binding)));
+					debugAssignments.push(-1);
+					debugAssignments.push(-1);
 					assignmentBindings.push(binding);
 					binding = nextBinding[binding];
 				}
@@ -3161,20 +3162,20 @@ class HlLower {
 			appendDebugLocations(debugLocations, instructions.length - terminatorStart, body.position(terminator));
 		}
 
-		var scopedAssignments:Null<Array<HlDebugAssignment>> = null;
+		var scopedAssignments:Null<Array<Int>> = null;
 		if (debugAssignments.length > 0) {
-			var assignments:Array<HlDebugAssignment> = [],
+			var assignments:Array<Int> = [],
 				scopeEnds = compiler.ir.IrPassScratch.filledInts(scratch.scopeEnds, body.bindingCount(), -2);
+			assignments.resize(debugAssignments.length);
 			collectLocatedRuns(debugLocations);
-			for (index in 0...debugAssignments.length) {
-				var assignment = debugAssignments[index];
-				assignments.push({
-					name: assignment.name,
-					position: assignment.position,
-					scopeEnd: assignment.position < 0 ? -1 : scopeEndPosition(assignmentBindings[index],
-						assignment.position,
-						instructions.length, scopeEnds)
-				});
+			var at = 0;
+			for (index in 0...assignmentBindings.length) {
+				var position = debugAssignments[at + 1];
+				assignments[at] = debugAssignments[at];
+				assignments[at + 1] = position;
+				assignments[at + 2] = position < 0 ? -1 : scopeEndPosition(assignmentBindings[index], position,
+					instructions.length, scopeEnds);
+				at += 3;
 			}
 			scopedAssignments = assignments;
 		}
@@ -3217,15 +3218,16 @@ class HlLower {
 				? debugLocation(IrPosition.generated("typed interface method table")) : debugLocations[0];
 			debugLocations = [for (_ in 0...fastLen) first].concat(debugLocations);
 			instructions.prepend(fast);
-			if (scopedAssignments != null)
-				for (i in 0...scopedAssignments.length) {
-					var assignment = scopedAssignments[i];
-					scopedAssignments[i] = {
-						name: assignment.name,
-						position: assignment.position < 0 ? assignment.position : assignment.position + fastLen,
-						scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : assignment.scopeEnd + fastLen
-					};
+			if (scopedAssignments != null) {
+				var at = 0;
+				while (at < scopedAssignments.length) {
+					if (scopedAssignments[at + 1] >= 0)
+						scopedAssignments[at + 1] += fastLen;
+					if (scopedAssignments[at + 2] >= 0)
+						scopedAssignments[at + 2] += fastLen;
+					at += 3;
 				}
+			}
 		}
 		dropUnreferencedLabels(instructions, debugLocations, scopedAssignments);
 		// Release code shares registers between values that are not live at once; development code keeps one per value, which is
@@ -3243,7 +3245,7 @@ class HlLower {
 			? EMPTY_IR_TYPES : [for (i in 0...argumentCount) body.valueType(body.argument(i))],
 			lowered = HlFunction.ofBody(internFunctionType(argTypes, result), requireFunction(name),
 				allocated == scratch.registerTypes ? allocated.copy() : allocated, instructions.finish(),
-				debugLocations.length == 0 ? null : debugLocations.copy(), scopedAssignments);
+				debugLocations.length == 0 ? null : debugLocations.copy(), null, scopedAssignments);
 		scratch.release();
 		return lowered;
 	}
@@ -3287,8 +3289,8 @@ class HlLower {
 		var body = requireBody();
 		var debugAssignments = scratch.debugAssignments, assignmentBindings = scratch.assignmentBindings;
 		while (binding >= 0) {
-			var identity = body.bindingIdentity(binding), seen = false, index = debugAssignments.length;
-			while (index > 0 && debugAssignments[index - 1].position == position) {
+			var identity = body.bindingIdentity(binding), seen = false, index = assignmentBindings.length;
+			while (index > 0 && debugAssignments[(index - 1) * 3 + 1] == position) {
 				index--;
 				if (body.bindingIdentity(assignmentBindings[index]) == identity) {
 					seen = true;
@@ -3296,8 +3298,9 @@ class HlLower {
 				}
 			}
 			if (!seen) {
-				debugAssignments.push({name: internString(body.bindingName(binding)), position: position,
-					scopeEnd: -1});
+				debugAssignments.push(internString(body.bindingName(binding)));
+				debugAssignments.push(position);
+				debugAssignments.push(-1);
 				assignmentBindings.push(binding);
 			}
 			binding = nextBinding[binding];
@@ -4395,7 +4398,7 @@ class HlLower {
 	 * debug assignments follow the instructions that stay.
 	 */
 	function dropUnreferencedLabels(instructions:HlBodyBuilder, debugLocations:Array<HlDebugLocation>,
-			assignments:Null<Array<HlDebugAssignment>>):Void {
+			assignments:Null<Array<Int>>):Void {
 		var referenced = scratch.referencedLabels;
 		referenced.clear();
 		var length = instructions.length;
@@ -4430,15 +4433,18 @@ class HlLower {
 		instructions.truncate(kept);
 		if (located)
 			debugLocations.truncate(kept);
-		if (assignments != null)
-			for (index in 0...assignments.length) {
-				var assignment = assignments[index];
-				assignments[index] = {
-					name: assignment.name,
-					position: assignment.position < 0 ? assignment.position : positions[assignment.position],
-					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : positions[assignment.scopeEnd]
-				};
+		if (assignments != null) {
+			var at = 0;
+			while (at < assignments.length) {
+				var pos = assignments[at + 1];
+				if (pos >= 0)
+					assignments[at + 1] = positions[pos];
+				var scopeEnd = assignments[at + 2];
+				if (scopeEnd >= 0)
+					assignments[at + 2] = positions[scopeEnd];
+				at += 3;
 			}
+		}
 	}
 
 	function appendDebugLocations(output:Array<HlDebugLocation>, count:Int, position:IrPosition):Void

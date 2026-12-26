@@ -140,12 +140,13 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
+		var packedAssignments = fn.packedDebugAssignments;
 		var payloadSize = 8
 			+ 4 + fn.registers.length * 4
 			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
-			+ 4 + fn.debugAssignments.length * 12
+			+ 4 + packedAssignments.length * 4
 			+ 4 + entry.keys.length * 4
 			+ 4 + entry.answers.length * 4;
 		if (worker.rawScratch.length < payloadSize)
@@ -177,12 +178,9 @@ class HlLoweredStore extends QueryObjectTable {
 			putInt(location.generatedText ? 1 : 0);
 		}
 		putInts(debugRuns);
-		putInt(fn.debugAssignments.length);
-		for (assignment in fn.debugAssignments) {
-			putInt(assignment.name);
-			putInt(assignment.position);
-			putInt(assignment.scopeEnd);
-		}
+		putInt(Std.int(packedAssignments.length / 3));
+		for (value in packedAssignments)
+			putInt(value);
 		putInt(entry.keys.length);
 		for (key in entry.keys)
 			putInt(requestNumbers.knownNumberOf(key));
@@ -241,12 +239,13 @@ class HlLoweredStore extends QueryObjectTable {
 			debugRuns.push(end - at);
 			at = end;
 		}
+		var packedAssignments = fn.packedDebugAssignments;
 		var payloadSize = 8
 			+ 4 + fn.registers.length * 4
 			+ body.storedSize()
 			+ 4 + debugOrder.length * 36
 			+ 4 + debugRuns.length * 4
-			+ 4 + fn.debugAssignments.length * 12
+			+ 4 + packedAssignments.length * 4
 			+ 4 + entry.keys.length * 4
 			+ 4 + entry.answers.length * 4;
 		if (rawScratch.length < payloadSize)
@@ -278,12 +277,9 @@ class HlLoweredStore extends QueryObjectTable {
 			putInt(location.generatedText ? 1 : 0);
 		}
 		putInts(debugRuns);
-		putInt(fn.debugAssignments.length);
-		for (assignment in fn.debugAssignments) {
-			putInt(assignment.name);
-			putInt(assignment.position);
-			putInt(assignment.scopeEnd);
-		}
+		putInt(Std.int(packedAssignments.length / 3));
+		for (value in packedAssignments)
+			putInt(value);
 		putInt(entry.keys.length);
 		for (key in entry.keys)
 			putInt(requests.numberOf(key));
@@ -383,14 +379,17 @@ class HlLoweredStore extends QueryObjectTable {
 			at += 2;
 		}
 		var assignCount = nextInt();
-		if (assignCount < 0)
+		if (assignCount < 0 || pos + assignCount * 12 > limit)
 			throw new InternalError("invalid debug assignment count in query store");
-		var assignments:Array<HlDebugAssignment> = [];
-		for (_ in 0...assignCount) {
-			var assignName = nextInt(), assignPos = nextInt(), scopeEnd = nextInt();
-			assignments.push({name: assignName, position: assignPos, scopeEnd: scopeEnd});
+		var assignments:Null<Array<Int>> = null;
+		if (assignCount > 0) {
+			var total = assignCount * 3;
+			assignments = [];
+			assignments.resize(total);
+			for (i in 0...total)
+				assignments[i] = nextInt();
 		}
-		var fn = HlFunction.ofBody(type, functionIndex, registers, body, locations, assignments);
+		var fn = HlFunction.ofBody(type, functionIndex, registers, body, locations, null, assignments);
 		var keyCount = nextInt();
 		if (keyCount < 0)
 			throw new InternalError("invalid request key count in query store");

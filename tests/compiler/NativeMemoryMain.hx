@@ -44,6 +44,7 @@ class NativeMemoryMain {
 			throw "Native pointer memory instructions and F32 types must survive IR persistence";
 
 		var u32Compiler = new Compiler("stdlib");
+		u32Compiler.options = new compiler.CompileOptions({inlining: false});
 		u32Compiler.update("NativeU32RuntimeValues.hx", File.getContent("tests/programs/NativeU32RuntimeValues.hx"));
 		var u32Result = u32Compiler.compile("NativeU32RuntimeValues"),
 			u32RoundTrip:Null<compiler.ir.IrFunction> = null,
@@ -80,6 +81,7 @@ class NativeMemoryMain {
 			throw "A managed UInt32 field must declare its U32 width (DECLARED_WIDTHS)";
 
 		var incrementalFlat = new Compiler("stdlib");
+		incrementalFlat.options = new compiler.CompileOptions({inlining: false});
 		incrementalFlat.update("model/Packet.hx", "package model; struct Packet { public var value:Int32; }");
 		incrementalFlat.update("app/Reader.hx",
 			"package app; import model.Packet; import runtime.memory.NativeSpan; class Reader { public static function copy(span:NativeSpan<Packet>):Packet return span.get(0); }");

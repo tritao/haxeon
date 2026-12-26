@@ -113,7 +113,7 @@ class IrPackedBody implements IrBodySource {
 		portable.Lz4.transpose4(raw, 0, transposed, 0, body.length, true);
 		var room = portable.Lz4.maxCompressedSize(size),
 			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
+			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
 		var compressed = made > 0 && made < size;
 		columns = compressed ? target.sub(0, made) : raw.sub(0, size);
 		var f = compressed ? FLAG_COMPRESSED_COLUMNS : 0;
@@ -592,7 +592,7 @@ class IrPackedBody implements IrBodySource {
 		}
 		var room = portable.Lz4.maxCompressedSize(size),
 			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(buf, size, target, portable.Lz4.FAST);
+			made = portable.Lz4.compressInto(buf, size, target, portable.Lz4.COMPACT);
 		if (made > 0 && made < size)
 			return {bytes: target.sub(0, made), uncompressed: size, flags: stringFlags};
 		return {bytes: buf.sub(0, size), uncompressed: 0, flags: stringFlags};

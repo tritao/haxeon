@@ -82,15 +82,23 @@ class HlLink {
 	}
 
 	/** `fn` with the indices `remap` gives it, as function `own`. */
-	public static function rewritten(fn:HlFunction, own:Int, remap:HlRemap):HlFunction
+	public static function rewritten(fn:HlFunction, own:Int, remap:HlRemap):HlFunction {
+		var src = fn.packedDebugAssignments, dst:Null<Array<Int>> = null;
+		if (src.length > 0) {
+			dst = [];
+			dst.resize(src.length);
+			var at = 0;
+			while (at < src.length) {
+				dst[at] = index(remap, HlRequestKeys.STRINGS, src[at], "debug name");
+				dst[at + 1] = src[at + 1];
+				dst[at + 2] = src[at + 2];
+				at += 3;
+			}
+		}
 		return HlFunction.ofBody(index(remap, HlRequestKeys.TYPES, fn.type, "function type"), own,
 			[for (register in fn.registers) index(remap, HlRequestKeys.TYPES, register, "register type")],
-			rewriteBody(fn.body, remap), fn.debugLocations,
-			[for (assignment in fn.debugAssignments)
-			{
-				name: index(remap, HlRequestKeys.STRINGS, assignment.name, "debug name"), position: assignment.position,
-				scopeEnd: assignment.scopeEnd
-			}]).sharingAnchors(fn);
+			rewriteBody(fn.body, remap), fn.debugLocations, null, dst).sharingAnchors(fn);
+	}
 
 	static function describe(request:HlSymbolRequest):String
 		return switch request {

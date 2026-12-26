@@ -40,12 +40,15 @@ class HlFunctionEquality {
 					return 'debug location $index differs';
 			}
 		}
-		if (a.debugAssignments.length != b.debugAssignments.length)
-			return 'debug assignment counts ${a.debugAssignments.length} and ${b.debugAssignments.length}';
-		for (index in 0...a.debugAssignments.length) {
-			var x = a.debugAssignments[index], y = b.debugAssignments[index];
-			if (indexed && x.name != y.name || x.position != y.position || x.scopeEnd != y.scopeEnd)
-				return 'debug assignment $index differs';
+		var aAssign = a.packedDebugAssignments, bAssign = b.packedDebugAssignments;
+		if (aAssign.length != bAssign.length)
+			return 'debug assignment counts ${Std.int(aAssign.length / 3)} and ${Std.int(bAssign.length / 3)}';
+		var at = 0;
+		while (at < aAssign.length) {
+			if (indexed && aAssign[at] != bAssign[at] || aAssign[at + 1] != bAssign[at + 1]
+				|| aAssign[at + 2] != bAssign[at + 2])
+				return 'debug assignment ${Std.int(at / 3)} differs';
+			at += 3;
 		}
 		return null;
 	}

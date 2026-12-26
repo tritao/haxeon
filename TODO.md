@@ -231,38 +231,63 @@ steps, in order:
   - *Remaining:* field/method-level incremental `DemandedBodies` & `ProgramUnits`
     preservation on member removal (`method edit undo` `semantic` / `prune-modules`),
     and per-member edits on generic classes / fields.
-- [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
-  IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
-  `1,250.0 -> 1,215.2 MiB`, live UI `346.97 -> 328.10 MB / 312.9 MiB`, `IrBody`
-  `121.16 MB -> < 1 MB`). Phase 2 added native zigzag byte-plane LZ4 packing
-  (`__store_transpose4` / `__store_lz4_decompress_transpose4` /
-  `__store_transpose8` / `__store_lz4_decompress_transpose8`) for `IrPackedBody`,
-  `AstBody` slabs + shared `AstSpanSlab` spans, and `HlFunction` bodies, lazy
-  scratch maps / shared empty arrays in `HlSectionReads`, and clearing
-  `CompilerServer.afterReply` before `request-done`. Plain server live memory
-  dropped `1,274.2 MB -> 1,185.3 MB` (`1,215.2 -> 1,130.4 MiB`, `-88.9 MB`;
-  `late_server_live_bytes` `1,278.6 -> 1,190.2 MB`, `-9.69%` vs baseline, peak
-  RSS `1,558 -> 1,458 MB`); live UI server live memory dropped
-  `328.10 MB -> 312.69 MB` (`312.9 -> 298.2 MiB`, `-15.41 MB`, `-9.80%` vs
-  baseline, peak RSS `886 -> 633 MB`, `IrPackedBody` `46.97 -> 37.31 MB`,
-  `HlFunction` `11.68 -> 9.66 MB`, `AstBody` `12.24 -> 9.59 MB` + `1.51 MB`
-  `AstSpanSlab`, `HashMap<Int,Int>` `4.55 -> 4.16 MB`). Phase 3A packed
-  `IrPackedBody` string pools (`strings`, sparse delta-coded `valueNames`,
-  `bindingIdentities`, `bindingNames`) into a single lazily-indexed LZ4 blob
-  shared zero-copy across unchanged stages with zero-allocation UTF-8 equality
-  in `IrFunctionStateEquality`, immediate rollback of uncommitted failed-build
-  stage memos/packing queues/run buffers (`QueryDatabase.rollBack` +
-  `IrStageMemos.onRollback`), between-build `IrStageQueries.pruneDroppedSlots`,
-  and archived snapshot cache trimming + shared immutable tables in
-  `HlModuleAssembler`/`CompilerPublication`. Plain server live memory dropped
-  `1,186.5 -> 1,144.4 MB` (`1,131.5 -> 1,091.4 MiB`, `-42.0 MB`, `-11.55%` vs
-  baseline; `late_server_live_bytes` `1,196.4 -> 1,154.1 MB`, `-12.44%` vs
-  baseline; AOT no-op peak RSS `1,364 -> 1,316 MB`, `-48 MB`; `live aot small`
-  `IrPackedBody` `0.50 MB / 5,249 blocks -> 0.38 MB / 2,853 blocks`, `-24%`
-  bytes / `-45.6%` blocks; `signature_edit_allocated_bytes` unchanged at
-  `1,868.8 -> 1,868.0 MB`). *Remaining:* declare per-kind memory classes with
-  server reporting by kind, shrink remaining `HashMap` / `DeclarationFacts`
-  tables, and share publications as differences.
+- [x] **Memory by kind (gap 3).** Completed through Phase 3D:
+  - *Phases 1–3A:* packed input/shared/inlined IR (`IrPackedBody` columns +
+    string pools via native zigzag byte-plane LZ4), `AstBody`/`AstSpanSlab`,
+    live `HlFunction` bodies and RLE `debugLocations`, immediate failed-build
+    memo rollback (`QueryDatabase.rollBack` + `IrStageMemos.onRollback`),
+    between-build `IrStageQueries.pruneDroppedSlots`, archived snapshot trimming
+    and shared immutable tables in `HlModuleAssembler`/`CompilerPublication`
+    (plain server live `1,250.0 -> 1,103.1 MiB`, live UI `312.9 -> 292.1 MiB`).
+  - *Phase 3D (per-kind memory classes, server reporting, and `< 1 GiB` warm
+    server):*
+    - Added `QueryMemoryClass` (`Decides`, `Output`, `Recomputable`, `History`,
+      `Scratch`) and declared explicit classes across all `202` registered query
+      kinds (`undeclared = 0`), plus `SessionMemoryReport` (`HAXEON_MEMORY_REPORT=1`
+      at `request-done`) classifying every database kind and non-database session
+      store and reporting bytes/function (`total=273.3 MB`, `functions=33,145`,
+      `bytes/fn=8,647`, `decides=128.8 MB / 90 kinds`, `recomputable=95.1 MB /
+      96 kinds`, `output=49.4 MB / 16 kinds`, `history=0.0 MB`, `scratch=0 B`).
+    - Added `QueryDatabase.releaseScratch()` + `IrStageMemos.releaseScratch()`
+      in `CompilerSession.betweenBuilds()`, backed by hybrid sparse-then-dense
+      scratch caches (`QueryKindBase.recordedBy`, `RecordedQueryKind.effective`/
+      `effectiveIn`, `IrWalkMemo.presenceMarks`, `QuerySummary.inOld` fast path)
+      and lazy `IrStageMemos.packQueued`, keeping `0 B` scratch retained between
+      requests with zero dense-array reallocation on sparse warm body edits.
+    - Shrank top measured warm retainers: replaced sparse global-id arrays in
+      `HlLoweringAnswers` with `IntMap`, dropped retained `HlSectionReads` from
+      `HlSectionEntry` (keeping digests only via `WideDigest.copyInto`), packed
+      `IrPositionTable` from `8` to `4` ints (`wideChunks` overflow), made
+      `DeclarationIndex.symbols` lazy (using `loadedEntries()` so lazy store
+      restarts stay lazy), dropped `lastTypedProgram` on unindexed builds,
+      switched between-build body packing (`IrPackedBody`, `HlFunction`,
+      `AstBody`/`AstSpanSlab`) to `Lz4.COMPACT` (level 6), made
+      `ComputedQueryKind.readsAt` lazy with `1.25x` growth and exact
+      opcode-filtered slot reservation in `IrFunctionStages`, split
+      `DeclarationFacts.memberSymbolRows`/`memberRows`, dropped retained
+      `HlLoweredFunction.uses`, and packed `HlFunction.debugAssignments` into
+      flat `packedDebugAssignments` int triples.
+    - *Measured Phase 3D impact (`perf-guard --no-cache`, on frozen input):*
+      plain warm server `server_live_bytes` dropped `1,156,684,186 -> 1,050,568,294`
+      bytes (`1,103.1 -> 1,001.9 MiB`, **`-101.2 MiB`**, `-18.80%` vs baseline,
+      **below 1 GiB**; `late_server_live_bytes` `1,164,233,933 -> 1,057,174,323`
+      bytes / `1,110.3 -> 1,008.2 MiB`, `-19.79%` vs baseline; `server_live_growth_bytes = 0`;
+      `cold_allocated_bytes` `5,740.9 -> 5,638.8 MB`; `body_edit_allocated_bytes`
+      `112.5 -> 110.4 MB`; `late_body_edit_allocated_bytes` `80.0 MB` (`-1.23%`
+      vs baseline); AOT no-op peak RSS `1,330 -> 1,226 MB` (`-104 MB`), AOT body
+      edit 3 peak RSS `1,389 -> 1,280 MB` (`-109 MB`, `0.18 s`, `0` GCs), AOT
+      signature edit peak RSS `2,290 -> 2,255 MB` (`3.17 s`)); live UI server
+      `aot_ui_server_live_bytes` dropped `306,289,050 -> 280,494,080` bytes
+      (`292.1 -> 267.5 MiB`, **`-24.6 MiB`**, `-19.09%` vs baseline; peak RSS
+      `684 -> 642 MB`, resident `480 -> 460 MB`), and `aot_small_server_live_bytes`
+      dropped `13.3 -> 12.5 MiB` (`-8.09%` vs baseline).
+    - Added `memoryByKindAndScratchRelease` and
+      `packedIrPositionsAndDebugAssignments` tests in
+      `tests/compiler/WarmRebuildReuseMain.hx` verifying `0` undeclared kinds,
+      `0 B` scratch after cold and warm edits, and compact/wide `IrPosition` and
+      packed `HlDebugAssignment` round-trips.
+  - *Optional follow-ups:* share live publications as differences across builds
+    and further compact remaining `HashMap` / `SemanticProgram` tables.
 - [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
   name them exceptions.
 

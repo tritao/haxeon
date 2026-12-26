@@ -123,31 +123,80 @@ class HlFunction {
 	var packedDebugLocations:Null<Bytes> = null;
 	var packedDebugLocationCount = 0;
 
-	public final debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>;
+	/** Flat `[name, position, scopeEnd, ...]` triples for debug assignments, avoiding per-assignment heap objects. */
+	public final packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>;
+
+	public var debugAssignments(get, never):haxe.ds.ReadOnlyArray<HlDebugAssignment>;
 
 	public function new(type:Int, functionIndex:Int, registers:Array<Int>, opcodes:Null<Array<HlInstruction>>,
 			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
-			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>, ?body:HlBody) {
+			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>, ?body:HlBody,
+			?packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>) {
 		this.type = type;
 		this.functionIndex = functionIndex;
 		this.registers = registers;
 		this.columns = body != null ? body : opcodes == null ? HlBody.EMPTY : HlBody.encode(opcodes);
 		this.knownDebugLocations = if (debugLocations == null
 			|| debugLocations.length == 0) EMPTY_LOCATIONS else debugLocations;
-		this.debugAssignments = if (debugAssignments == null
-			|| debugAssignments.length == 0) EMPTY_ASSIGNMENTS else debugAssignments;
+		if (packedDebugAssignments != null && packedDebugAssignments.length > 0) {
+			this.packedDebugAssignments = packedDebugAssignments;
+		} else if (debugAssignments != null && debugAssignments.length > 0) {
+			var packed:Array<Int> = [];
+			packed.resize(debugAssignments.length * 3);
+			var at = 0;
+			for (assignment in debugAssignments) {
+				packed[at] = assignment.name;
+				packed[at + 1] = assignment.position;
+				packed[at + 2] = assignment.scopeEnd;
+				at += 3;
+			}
+			this.packedDebugAssignments = packed;
+		} else {
+			this.packedDebugAssignments = EMPTY_SLOTS;
+		}
 	}
 
 	/** Constructs a function directly from a flat `HlBody` without allocating `HlInstruction` objects. */
 	public static inline function ofBody(type:Int, functionIndex:Int, registers:Array<Int>, body:HlBody,
 			?debugLocations:haxe.ds.ReadOnlyArray<HlDebugLocation>,
-			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>):HlFunction
-		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body);
+			?debugAssignments:haxe.ds.ReadOnlyArray<HlDebugAssignment>,
+			?packedDebugAssignments:haxe.ds.ReadOnlyArray<Int>):HlFunction
+		return new HlFunction(type, functionIndex, registers, null, debugLocations, debugAssignments, body,
+			packedDebugAssignments);
 
 	/** Updates `type` in place during Phase 2 of parallel lowering before the function is published. */
 	@:allow(compiler.backend.hl.lower)
 	inline function setType(next:Int):Void
 		type = next;
+
+	/** Remaps string indices in `packedDebugAssignments` in place during Phase 2 merge before the function is published. */
+	@:allow(compiler.backend.hl.lower)
+	function remapDebugAssignmentNames(baseStrings:Int, remapStrings:Array<Int>):Void {
+		var packed = packedDebugAssignments;
+		if (packed.length == 0)
+			return;
+		var mutable:Array<Int> = cast packed;
+		var at = 0;
+		while (at < mutable.length) {
+			var name = mutable[at];
+			if (name >= baseStrings)
+				mutable[at] = remapStrings[name - baseStrings];
+			at += 3;
+		}
+	}
+
+	function get_debugAssignments():haxe.ds.ReadOnlyArray<HlDebugAssignment> {
+		var packed = packedDebugAssignments;
+		if (packed.length == 0)
+			return EMPTY_ASSIGNMENTS;
+		var result:Array<HlDebugAssignment> = [];
+		var at = 0;
+		while (at < packed.length) {
+			result.push({name: packed[at], position: packed[at + 1], scopeEnd: packed[at + 2]});
+			at += 3;
+		}
+		return result;
+	}
 
 	function get_opcodes():Array<HlInstruction>
 		return body.decode();
@@ -275,7 +324,7 @@ class HlFunction {
 				portable.Lz4.transpose4(raw, prefix, transposed, prefix, wordCount, true);
 			var room = portable.Lz4.maxCompressedSize(size),
 				target = scratch.compressed(room),
-				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
+				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.COMPACT);
 			if (made > 0 && made < size) {
 				packed = target.sub(0, made);
 				packedSize = size;

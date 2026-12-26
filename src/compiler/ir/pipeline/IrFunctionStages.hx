@@ -1278,7 +1278,14 @@ class IrFunctionStages {
 		}
 		slots.resize(count);
 		summaries.resize(count);
-		kind.reserve(count, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
+		var reserveSlots = count;
+		if (opcodes != null) {
+			reserveSlots = 0;
+			for (index in 0...count)
+				if (rewritten(functions[index], opcodes))
+					reserveSlots++;
+		}
+		kind.reserve(reserveSlots, partKeys == null ? IrSymbol.functionKeysGiven() : 0);
 		// The slot of each function, its complement for one whose memo was not made from it: the second loop then reads nothing
 		// of a function it takes as held.
 		var threads = !checks && count >= PARALLEL_MIN_FUNCTIONS ? irThreads() : 1;

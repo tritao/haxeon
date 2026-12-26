@@ -544,7 +544,7 @@ class HlRegisterAllocation {
 	 */
 	public function cleanup(body:HlBodyBuilder, registerTypes:Array<Int>, argumentCount:Int,
 			debugLocations:Array<compiler.backend.hl.HlFunction.HlDebugLocation>,
-			assignments:Null<Array<compiler.backend.hl.HlFunction.HlDebugAssignment>>, i32Type:Int = -1,
+			assignments:Null<Array<Int>>, i32Type:Int = -1,
 			i64Type:Int = -1):Array<Int> {
 		var length = body.length;
 		if (length == 0)
@@ -720,15 +720,18 @@ class HlRegisterAllocation {
 		body.truncate(kept);
 		if (located)
 			debugLocations.truncate(kept);
-		if (assignments != null)
-			for (index in 0...assignments.length) {
-				var assignment = assignments[index];
-				assignments[index] = {
-					name: assignment.name,
-					position: assignment.position < 0 ? assignment.position : keptPositions[assignment.position],
-					scopeEnd: assignment.scopeEnd < 0 ? assignment.scopeEnd : keptPositions[assignment.scopeEnd]
-				};
+		if (assignments != null) {
+			var at = 0;
+			while (at < assignments.length) {
+				var pos = assignments[at + 1];
+				if (pos >= 0)
+					assignments[at + 1] = keptPositions[pos];
+				var scopeEnd = assignments[at + 2];
+				if (scopeEnd >= 0)
+					assignments[at + 2] = keptPositions[scopeEnd];
+				at += 3;
 			}
+		}
 		// Compact away any non-argument registers that have no remaining uses or definitions.
 		fillFalse(usedRegs, count);
 		for (reg in 0...argumentCount)

@@ -30,7 +30,7 @@ class DeclarationLifecycle {
 		return new DeclarationLifecycle(declarations, initial);
 
 	public function stage(id:String):DeclarationStage {
-		if (!declarations.symbols.exists(id))
+		if (!declarations.hasSymbolId(id))
 			throw new InternalError('Unknown declaration lifecycle identity "$id"');
 		return current;
 	}

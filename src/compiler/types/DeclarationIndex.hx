@@ -530,7 +530,140 @@ class DeclarationIndex {
 
 	/** Every class: `get` reads its members, `exists` its shape. */
 	public final classes:DeclarationTable<AstClass>;
-	public final symbols:Map<String, DeclarationSymbol>;
+
+	/** Module-level functions by qualified name (for duplicate checks and lazy `symbols` construction). */
+	final moduleFunctions:Map<String, SourceSpan>;
+
+	var symbolsCache:Null<Map<String, DeclarationSymbol>> = null;
+
+	public var symbols(get, never):Map<String, DeclarationSymbol>;
+
+	function get_symbols():Map<String, DeclarationSymbol> {
+		var cached = symbolsCache;
+		if (cached != null)
+			return cached;
+		var built:Map<String, DeclarationSymbol> = [];
+		inline function put(kind:DeclarationKind, name:String, span:SourceSpan):Void {
+			var key = '$kind:$name';
+			built.set(key, {
+				id: key,
+				kind: kind,
+				name: name,
+				span: span
+			});
+		}
+		for (alias in aliases.withoutReads())
+			put(DeclarationKind.Alias, alias.name, alias.span);
+		for (decl in enums.withoutReads()) {
+			put(DeclarationKind.Enum, decl.name, decl.span);
+			for (enumCase in decl.cases)
+				put(DeclarationKind.EnumCase, decl.name + "." + enumCase.name, enumCase.span);
+		}
+		for (decl in abstracts.withoutReads()) {
+			put(DeclarationKind.Abstract, decl.name, decl.span);
+			final values = decl.values;
+			if (values != null)
+				for (value in values)
+					put(DeclarationKind.Member, decl.name + "." + value.name, value.span);
+			for (method in decl.methods)
+				put(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+		}
+		for (decl in interfaces.withoutReads()) {
+			put(DeclarationKind.Interface, decl.name, decl.span);
+			for (field in decl.fields)
+				put(DeclarationKind.Member, decl.name + "." + field.name, field.span);
+			for (method in decl.methods)
+				put(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+		}
+		for (decl in classes.withoutReads()) {
+			put(DeclarationKind.Class, decl.name, decl.span);
+			for (field in decl.fields)
+				put(DeclarationKind.Member, decl.name + "." + field.name, field.span);
+			for (method in decl.methods)
+				put(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+		}
+		for (name => span in moduleFunctions)
+			put(DeclarationKind.Function, name, span);
+		symbolsCache = built;
+		return built;
+	}
+
+	/** Checks whether a `kind:name` declaration identity exists without materializing `symbols` or triggering lazy full load. */
+	public function hasSymbolId(id:String):Bool {
+		var cached = symbolsCache;
+		if (cached != null)
+			return cached.exists(id);
+		var sep = id.indexOf(":");
+		if (sep < 0)
+			return false;
+		var kind = id.substr(0, sep), name = id.substr(sep + 1);
+		return switch (cast kind:DeclarationKind) {
+			case Alias: aliases.loadedEntries().exists(name);
+			case Enum: enums.loadedEntries().exists(name);
+			case Abstract: abstracts.loadedEntries().exists(name);
+			case Interface: interfaces.loadedEntries().exists(name);
+			case Class: classes.loadedEntries().exists(name);
+			case Function: moduleFunctions.exists(name);
+			case Member: hasMember(name);
+			case EnumCase:
+				var dot = name.lastIndexOf(".");
+				if (dot < 0) false;
+				else {
+					var decl = enums.loadedEntries().get(name.substr(0, dot));
+					if (decl == null) false;
+					else {
+						var cname = name.substr(dot + 1), found = false;
+						for (c in decl.cases)
+							if (c.name == cname) {
+								found = true;
+								break;
+							}
+						found;
+					}
+				}
+			case TypeParameter: false;
+		};
+	}
+
+	function hasMember(qualifiedName:String):Bool {
+		var dot = qualifiedName.lastIndexOf(".");
+		if (dot < 0)
+			return false;
+		var owner = qualifiedName.substr(0, dot), member = qualifiedName.substr(dot + 1);
+		var cls = classes.loadedEntries().get(owner);
+		if (cls != null) {
+			for (f in cls.fields)
+				if (f.name == member)
+					return true;
+			for (m in cls.methods)
+				if (m.name == member)
+					return true;
+			return false;
+		}
+		var iface = interfaces.loadedEntries().get(owner);
+		if (iface != null) {
+			for (f in iface.fields)
+				if (f.name == member)
+					return true;
+			for (m in iface.methods)
+				if (m.name == member)
+					return true;
+			return false;
+		}
+		var abs = abstracts.loadedEntries().get(owner);
+		if (abs != null) {
+			var vals = abs.values;
+			if (vals != null)
+				for (v in vals)
+					if (v.name == member)
+						return true;
+			for (m in abs.methods)
+				if (m.name == member)
+					return true;
+			return false;
+		}
+		return false;
+	}
 
 	/** The constraints of each owner's type parameters, by owner: a worker clone's are its parent's until it indexes its own. */
 	var typeConstraints:SymbolMap<SymbolMap<Array<AstTypeConstraint>>>;
@@ -761,7 +894,8 @@ class DeclarationIndex {
 			abstractEqualityOperators = source.abstractEqualityOperators;
 			interfaces = source.interfaces.withReads(workerReads);
 			classes = source.classes.withReads(workerReads);
-			symbols = source.symbols;
+			moduleFunctions = source.moduleFunctions;
+			symbolsCache = source.symbolsCache;
 			typeConstraints = source.typeConstraints;
 			typeParametersByOwner = source.typeParametersByOwner;
 			aliasSpans = source.aliasSpans;
@@ -799,7 +933,7 @@ class DeclarationIndex {
 				DeclarationFacts.KIND_INTERFACES, null, true);
 			classes = new DeclarationTable<AstClass>(FactAspect.Members, FactAspect.Shape,
 				DeclarationFacts.KIND_CLASSES, null, true);
-			symbols = [];
+			moduleFunctions = [];
 			typeConstraints = new SymbolMap();
 			typeParametersByOwner = new SymbolMap();
 			aliasSpans = new SymbolMap();
@@ -860,7 +994,7 @@ class DeclarationIndex {
 						var qn = decl.name + "." + field.name, sym = SymbolTable.intern(field.name);
 						if (seen.exists(sym))
 							fail('Duplicate declaration "$qn"', field.span);
-						if (symbols.exists('${DeclarationKind.Function}:$qn'))
+						if (moduleFunctions.exists(qn))
 							fail('Module-level function "${field.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
 								field.span);
 						seen.set(sym, true);
@@ -869,7 +1003,7 @@ class DeclarationIndex {
 						var qn = decl.name + "." + method.name, sym = SymbolTable.intern(method.name);
 						if (seen.exists(sym))
 							fail('Duplicate declaration "$qn"', method.span);
-						if (symbols.exists('${DeclarationKind.Function}:$qn'))
+						if (moduleFunctions.exists(qn))
 							fail('Module-level function "${method.name}" has the name of a field of its module\'s class ${decl.name}; rename one of them',
 								method.span);
 						seen.set(sym, true);
@@ -881,7 +1015,6 @@ class DeclarationIndex {
 					next:AstClass,
 					prevEntry:Null<ResolvedTypeEntry>,
 					wasChecked:Bool,
-					oldSymbols:Array<{key:String, sym:DeclarationSymbol}>,
 					oldConstraints:Array<{
 						owner:SymbolId,
 						params:Null<Map<String, CompilerType>>,
@@ -893,23 +1026,12 @@ class DeclarationIndex {
 					var prev = patch.prev,
 						next = patch.next,
 						nameSym = SymbolTable.intern(prev.name),
-						oldSymbols:Array<{key:String, sym:DeclarationSymbol}> = [],
 						oldConstraints:Array<{
 							owner:SymbolId,
 							params:Null<Map<String, CompilerType>>,
 							constraints:Null<SymbolMap<Array<AstTypeConstraint>>>
 						}> = [];
-					for (field in prev.fields) {
-						var key = '${DeclarationKind.Member}:${prev.name}.${field.name}',
-							existing = symbols.get(key);
-						if (existing != null)
-							oldSymbols.push({key: key, sym: existing});
-					}
 					for (method in prev.methods) {
-						var key = '${DeclarationKind.Member}:${prev.name}.${method.name}',
-							existing = symbols.get(key);
-						if (existing != null)
-							oldSymbols.push({key: key, sym: existing});
 						var mSym = SymbolTable.known(prev.name + "." + method.name);
 						if (!mSym.isNone() && (typeParametersByOwner.exists(mSym) || typeConstraints.exists(mSym)))
 							oldConstraints.push({
@@ -923,25 +1045,20 @@ class DeclarationIndex {
 						next: next,
 						prevEntry: typeEntries.get(nameSym),
 						wasChecked: checked.exists(nameSym),
-						oldSymbols: oldSymbols,
 						oldConstraints: oldConstraints
 					});
 				}
 				function restore():Void {
+					symbolsCache = null;
 					for (b in backups) {
 						var nameSym = SymbolTable.intern(b.prev.name);
-						for (field in b.next.fields)
-							symbols.remove('${DeclarationKind.Member}:${b.next.name}.${field.name}');
 						for (method in b.next.methods) {
-							symbols.remove('${DeclarationKind.Member}:${b.next.name}.${method.name}');
 							var mSym = SymbolTable.known(b.next.name + "." + method.name);
 							if (!mSym.isNone()) {
 								typeParametersByOwner.remove(mSym);
 								typeConstraints.remove(mSym);
 							}
 						}
-						for (s in b.oldSymbols)
-							symbols.set(s.key, s.sym);
 						for (c in b.oldConstraints) {
 							if (c.params != null)
 								typeParametersByOwner.set(c.owner, c.params);
@@ -961,14 +1078,13 @@ class DeclarationIndex {
 					revision = prevRevision;
 				}
 				try {
+					symbolsCache = null;
 					for (b in backups) {
 						var prev = b.prev, next = b.next, nameSym = SymbolTable.intern(next.name);
 						for (field in prev.fields)
 							declaredTypes.forgetField(field);
 						for (method in prev.methods)
 							declaredTypes.forgetFunction(method);
-						for (s in b.oldSymbols)
-							symbols.remove(s.key);
 						for (c in b.oldConstraints) {
 							typeParametersByOwner.remove(c.owner);
 							typeConstraints.remove(c.owner);
@@ -978,12 +1094,8 @@ class DeclarationIndex {
 						if (internalSpan != null)
 							internalTypes.set(next.name, internalSpan);
 						typeEntries.set(nameSym, new ResolvedTypeEntry(ClassType(next), internalSpan));
-						for (field in next.fields)
-							declare(DeclarationKind.Member, next.name + "." + field.name, field.span);
-						for (method in next.methods) {
-							declare(DeclarationKind.Member, next.name + "." + method.name, method.span);
+						for (method in next.methods)
 							indexMethodTypeParameters(next.name, method);
-						}
 						checked.remove(nameSym);
 					}
 					if (recorded != null) {
@@ -1049,6 +1161,8 @@ class DeclarationIndex {
 	}
 
 	function registerDeclarations(program:AstProgram):Void {
+		if (symbolsCache != null)
+			symbolsCache = null;
 		for (alias in program.aliases) {
 			declareType(alias.name, DeclarationKind.Alias, alias.span);
 			aliases.set(alias.name, alias);
@@ -1066,8 +1180,7 @@ class DeclarationIndex {
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
 			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(EnumType(decl), internalSpan));
-			for (enumCase in decl.cases)
-				declare(DeclarationKind.EnumCase, decl.name + "." + enumCase.name, enumCase.span);
+			checkUniqueNames(decl.name, [for (c in decl.cases) c.name], [for (c in decl.cases) c.span]);
 		}
 		var astDimensions = program.dimensions;
 		if (astDimensions != null)
@@ -1088,11 +1201,11 @@ class DeclarationIndex {
 			if (values != null) {
 				enumAbstracts.set(decl.name, decl);
 				enumAbstractList.push(decl);
-				for (value in values)
-					declare(DeclarationKind.Member, decl.name + "." + value.name, value.span);
-			}
-			for (method in decl.methods)
-				declare(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+				checkUniqueMembers(decl.name, values.length, i -> values[i].name, i -> values[i].span,
+					decl.methods.length, i -> decl.methods[i].name, i -> decl.methods[i].span);
+			} else
+				checkUniqueMembers(decl.name, 0, _ -> "", _ -> decl.span, decl.methods.length,
+					i -> decl.methods[i].name, i -> decl.methods[i].span);
 		}
 		for (decl in program.interfaces) {
 			declareType(decl.name, DeclarationKind.Interface, decl.span);
@@ -1101,10 +1214,8 @@ class DeclarationIndex {
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
 			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(InterfaceType(decl), internalSpan));
-			for (field in decl.fields)
-				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
-			for (method in decl.methods)
-				declare(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+			checkUniqueMembers(decl.name, decl.fields.length, i -> decl.fields[i].name, i -> decl.fields[i].span,
+				decl.methods.length, i -> decl.methods[i].name, i -> decl.methods[i].span);
 		}
 		for (decl in program.classes) {
 			declareType(decl.name, DeclarationKind.Class, decl.span);
@@ -1113,20 +1224,80 @@ class DeclarationIndex {
 			if (internalSpan != null)
 				internalTypes.set(decl.name, internalSpan);
 			typeEntries.set(SymbolTable.intern(decl.name), new ResolvedTypeEntry(ClassType(decl), internalSpan));
-			for (field in decl.fields)
-				declare(DeclarationKind.Member, decl.name + "." + field.name, field.span);
-			for (method in decl.methods)
-				declare(DeclarationKind.Member, decl.name + "." + method.name, method.span);
+			checkUniqueMembers(decl.name, decl.fields.length, i -> decl.fields[i].name, i -> decl.fields[i].span,
+				decl.methods.length, i -> decl.methods[i].name, i -> decl.methods[i].span);
 		}
 		for (fn in program.functions) {
 			// A module-level function and a field of the module's class of the same name have one path, `Mod.f`: Haxe resolves
 			// it to the function, silently. Here the two declarations are an error, so `Mod.f` always means one of them.
-			if (symbols.exists('${DeclarationKind.Member}:${fn.name}'))
+			if (hasMember(fn.name))
 				fail('Module-level function "${compiler.core.QualifiedName.last(fn.name)}" has the name of a field of its module\'s class ${fn.name.substr(0, fn.name.lastIndexOf("."))}; rename one of them',
 					fn.span);
-			declare(DeclarationKind.Function, fn.name, fn.span);
+			if (moduleFunctions.exists(fn.name))
+				fail('Duplicate declaration "${fn.name}"', fn.span);
+			moduleFunctions.set(fn.name, fn.span);
 		}
 		indexProgramTypeConstraints(program);
+	}
+
+	function checkUniqueNames(owner:String, names:Array<String>, spans:Array<SourceSpan>):Void {
+		var count = names.length;
+		if (count <= 1)
+			return;
+		if (count <= 16) {
+			for (i in 1...count) {
+				var name = names[i];
+				for (j in 0...i)
+					if (names[j] == name)
+						fail('Duplicate declaration "$owner.$name"', spans[i]);
+			}
+			return;
+		}
+		var seen:Map<String, Bool> = [];
+		for (i in 0...count) {
+			var name = names[i];
+			if (seen.exists(name))
+				fail('Duplicate declaration "$owner.$name"', spans[i]);
+			seen.set(name, true);
+		}
+	}
+
+	function checkUniqueMembers(owner:String, firstCount:Int, firstName:Int->String, firstSpan:Int->SourceSpan,
+			secondCount:Int, secondName:Int->String, secondSpan:Int->SourceSpan):Void {
+		var total = firstCount + secondCount;
+		if (total <= 1)
+			return;
+		if (total <= 16) {
+			for (i in 0...firstCount) {
+				var name = firstName(i);
+				for (j in 0...i)
+					if (firstName(j) == name)
+						fail('Duplicate declaration "$owner.$name"', firstSpan(i));
+			}
+			for (i in 0...secondCount) {
+				var name = secondName(i);
+				for (j in 0...firstCount)
+					if (firstName(j) == name)
+						fail('Duplicate declaration "$owner.$name"', secondSpan(i));
+				for (j in 0...i)
+					if (secondName(j) == name)
+						fail('Duplicate declaration "$owner.$name"', secondSpan(i));
+			}
+			return;
+		}
+		var seen:Map<String, Bool> = [];
+		for (i in 0...firstCount) {
+			var name = firstName(i);
+			if (seen.exists(name))
+				fail('Duplicate declaration "$owner.$name"', firstSpan(i));
+			seen.set(name, true);
+		}
+		for (i in 0...secondCount) {
+			var name = secondName(i);
+			if (seen.exists(name))
+				fail('Duplicate declaration "$owner.$name"', secondSpan(i));
+			seen.set(name, true);
+		}
 	}
 
 	public function connectShapes():Void
@@ -2915,19 +3086,6 @@ class DeclarationIndex {
 		var known = SymbolTable.known(name);
 		if (!known.isNone() && typeEntries.exists(known))
 			fail('Duplicate type name "$name"', span);
-		declare(kind, name, span);
-	}
-
-	function declare(kind:DeclarationKind, name:String, span:SourceSpan):Void {
-		var key = '$kind:$name';
-		if (symbols.exists(key))
-			fail('Duplicate declaration "$name"', span);
-		symbols.set(key, {
-			id: key,
-			kind: kind,
-			name: name,
-			span: span
-		});
 	}
 
 	static function firstSpan(program:AstProgram, emptySpan:Null<SourceSpan>):SourceSpan {

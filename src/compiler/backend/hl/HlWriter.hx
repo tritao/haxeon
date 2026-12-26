@@ -895,11 +895,15 @@ class HlWriter {
 		}
 		if (hasDebug) {
 			writeDebugLocations(fn, positions, scratch.located);
-			writeUnsignedIndex(fn.debugAssignments.length);
-			for (assignment in fn.debugAssignments) {
-				writeUnsignedIndex(local == null ? assignment.name : local.strings[assignment.name]);
-				writeIndex(assignment.position < 0 ? 0 : positions[assignment.position] + 1);
-				writeIndex(assignment.scopeEnd < 0 ? 0 : positions[assignment.scopeEnd] + 1);
+			var packed = fn.packedDebugAssignments;
+			writeUnsignedIndex(Std.int(packed.length / 3));
+			var at = 0;
+			while (at < packed.length) {
+				var name = packed[at], pos = packed[at + 1], scopeEnd = packed[at + 2];
+				writeUnsignedIndex(local == null ? name : local.strings[name]);
+				writeIndex(pos < 0 ? 0 : positions[pos] + 1);
+				writeIndex(scopeEnd < 0 ? 0 : positions[scopeEnd] + 1);
+				at += 3;
 			}
 		}
 	}

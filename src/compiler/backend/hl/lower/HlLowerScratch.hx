@@ -1,7 +1,6 @@
 package compiler.backend.hl.lower;
 
 import compiler.backend.hl.HlBody.HlBodyBuilder;
-import compiler.backend.hl.HlFunction.HlDebugAssignment;
 import compiler.backend.hl.HlFunction.HlDebugLocation;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrBodyGraph;
@@ -54,8 +53,8 @@ class HlLowerScratch {
 
 	public final nextBinding:Array<Int> = [];
 
-	/** The debug assignments made, with the binding of each; per binding, where its scope's last location is (-2 until found). */
-	public final debugAssignments:Array<HlDebugAssignment> = [];
+	/** Flat `[name, position, scopeEnd, ...]` triples for debug assignments, with the binding of each; per binding, where its scope's last location is (-2 until found). */
+	public final debugAssignments:Array<Int> = [];
 
 	public final assignmentBindings:Array<Int> = [];
 	public final scopeEnds:Array<Int> = [];

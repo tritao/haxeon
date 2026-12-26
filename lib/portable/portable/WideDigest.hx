@@ -52,6 +52,21 @@ class WideDigest {
 		finished = false;
 	}
 
+	/** Copies this digest's intermediate state into `target` without allocating, so `target.finish()` can snapshot a prefix. */
+	public function copyInto(target:WideDigest):Void {
+		target.first = first;
+		target.second = second;
+		target.third = third;
+		target.fourth = fourth;
+		target.k1 = k1;
+		target.k2 = k2;
+		target.k3 = k3;
+		target.k4 = k4;
+		target.pending = pending;
+		target.words = words;
+		target.finished = finished;
+	}
+
 	/** One 32-bit word. */
 	public function int(value:Int):Void {
 		if (finished)

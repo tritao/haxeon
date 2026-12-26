@@ -3,7 +3,9 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.core.Symbol.SymbolTable;
+import compiler.driver.SessionMemoryReport;
 import compiler.ir.IrSymbol;
+import compiler.query.QueryMemoryClass;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
@@ -231,6 +233,8 @@ class WarmRebuildReuseMain {
 		creatorOfAGenericEnum(failures);
 		genericClassCallingItsOwnMethods(failures);
 		staticInitializerDropped(failures);
+		memoryByKindAndScratchRelease(failures);
+		packedIrPositionsAndDebugAssignments(failures);
 		if (failures.length > 0)
 			throw failures.join("\n");
 		Sys.println("PASS: a warm plain build equals a fresh one, and reuses its module when nothing changed");
@@ -1489,6 +1493,164 @@ class WarmRebuildReuseMain {
 		];
 		names.sort(Reflect.compare);
 		return names.join("\n");
+	}
+
+	static function memoryByKindAndScratchRelease(failures:Array<String>):Void {
+		try {
+			var files = initialSources();
+			var instance = newCompiler(files);
+			instance.compile("Main");
+			instance.sessionScope.stageMemos.pack();
+			instance.sessionScope.stageMemos.releaseScratch();
+			instance.state.queries.releaseScratch();
+			var cold = SessionMemoryReport.snapshotCompiler(instance);
+			if (cold.kinds.length == 0)
+				throw "expected registered query kinds";
+			if (cold.undeclaredKinds.length > 0)
+				throw 'undeclared query memory classes: ${cold.undeclaredKinds.join(", ")}';
+			if (cold.scratchBytes != 0)
+				throw 'expected 0 scratch bytes after releaseScratch, got ${cold.scratchBytes}';
+			if (cold.functions <= 0 || cold.totalBytes <= 0 || cold.bytesPerFunction <= 0)
+				throw 'unexpected memory totals: functions=${cold.functions} total=${cold.totalBytes}';
+			if (cold.byClass.length != QueryMemoryClass.COUNT)
+				throw 'expected ${QueryMemoryClass.COUNT} memory classes, got ${cold.byClass.length}';
+			var byName = new Map<String, QueryMemoryClass>();
+			for (k in cold.kinds)
+				byName.set(k.name, k.memoryClass);
+			if (byName.get("fact") != QueryMemoryClass.Decides)
+				throw "expected fact query kind to have Decides memory class";
+			if (byName.get("ir-generation") != QueryMemoryClass.Recomputable)
+				throw "expected ir-generation query kind to have Recomputable memory class";
+			if (byName.get("hl-lowered") != QueryMemoryClass.Output)
+				throw "expected hl-lowered query kind to have Output memory class";
+			if (byName.get("hl-sections") != QueryMemoryClass.Output)
+				throw "expected hl-sections query kind to have Output memory class";
+
+			// After a warm body edit, releasing scratch again must leave 0 scratch bytes and 0 undeclared kinds.
+			rebuild(instance, files,
+				f -> f.set("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;")));
+			instance.sessionScope.stageMemos.pack();
+			instance.sessionScope.stageMemos.releaseScratch();
+			instance.state.queries.releaseScratch();
+			var warm = SessionMemoryReport.snapshotCompiler(instance);
+			if (warm.undeclaredKinds.length > 0)
+				throw 'undeclared query memory classes after warm edit: ${warm.undeclaredKinds.join(", ")}';
+			if (warm.scratchBytes != 0)
+				throw 'expected 0 scratch bytes after warm edit releaseScratch, got ${warm.scratchBytes}';
+		} catch (error:Dynamic) {
+			failures.push("memory by kind and scratch release: " + Std.string(error));
+		}
+	}
+
+	static function packedIrPositionsAndDebugAssignments(failures:Array<String>):Void {
+		try {
+			var anchor = compiler.core.SourceAnchor.file("PackedPosTest.hx");
+			var cases:Array<{
+				located:Bool,
+				start:Int,
+				end:Int,
+				line:Int,
+				col:Int,
+				endLine:Int,
+				endCol:Int,
+				genText:Bool,
+				reason:Null<String>
+			}> = [
+				{
+					located: true,
+					start: 12,
+					end: 25,
+					line: 3,
+					col: 4,
+					endLine: 3,
+					endCol: 17,
+					genText: false,
+					reason: null
+				},
+				{
+					located: true,
+					start: 65535,
+					end: 65535 + 65535,
+					line: 1023,
+					col: 255,
+					endLine: 1023 + 63,
+					endCol: 255,
+					genText: true,
+					reason: "debug location"
+				},
+				{
+					located: true,
+					start: 120000,
+					end: 250000,
+					line: 2500,
+					col: 400,
+					endLine: 2650,
+					endCol: 512,
+					genText: false,
+					reason: "wide-test"
+				},
+				{
+					located: true,
+					start: -1,
+					end: -1,
+					line: 42,
+					col: 0,
+					endLine: 42,
+					endCol: 1,
+					genText: true,
+					reason: null
+				},
+				{
+					located: true,
+					start: 100,
+					end: 90,
+					line: 10,
+					col: 5,
+					endLine: 9,
+					endCol: 2,
+					genText: false,
+					reason: null
+				},
+				{
+					located: false,
+					start: 0,
+					end: 0,
+					line: 0,
+					col: 0,
+					endLine: 0,
+					endCol: 0,
+					genText: false,
+					reason: "unlocated"
+				}
+			];
+			for (c in cases) {
+				var p = compiler.ir.IrPosition.make(c.located, anchor, c.start, c.end, c.line, c.col, c.endLine,
+					c.endCol, c.genText, c.reason);
+				var expectedAnchor = c.located ? anchor : 0;
+				if (p.located() != c.located || p.anchor() != expectedAnchor || p.start() != c.start
+					|| p.end() != c.end || p.line() != c.line || p.column() != c.col || p.endLine() != c.endLine
+					|| p.endColumn() != c.endCol || p.generatedText() != c.genText
+					|| p.generatedReason() != c.reason)
+					throw 'IrPosition roundtrip mismatch for start=${c.start} line=${c.line}';
+			}
+			var unpacked:haxe.ds.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment> = [
+				{name: 7, position: -1, scopeEnd: -1},
+				{name: 11, position: 4, scopeEnd: 19}
+			];
+			var packed:haxe.ds.ReadOnlyArray<Int> = [7, -1, -1, 11, 4, 19];
+			var fnFromStructs = compiler.backend.hl.HlFunction.ofBody(0, 0, [], compiler.backend.hl.HlBody.EMPTY,
+				null, unpacked);
+			var fnFromPacked = compiler.backend.hl.HlFunction.ofBody(0, 0, [], compiler.backend.hl.HlBody.EMPTY, null,
+				null, packed);
+			if (compiler.backend.hl.HlFunctionEquality.difference(fnFromStructs, fnFromPacked) != null)
+				throw "packed and struct HlDebugAssignment functions differ";
+			var roundtrip = fnFromPacked.debugAssignments;
+			if (roundtrip.length != 2 || roundtrip[0].name != 7 || roundtrip[0].position != -1
+				|| roundtrip[1].name != 11 || roundtrip[1].position != 4 || roundtrip[1].scopeEnd != 19)
+				throw "HlFunction.debugAssignments getter roundtrip mismatch";
+		} catch (error:Dynamic) {
+			failures.push("packed IrPosition and HlDebugAssignment: " + Std.string(error));
+		}
 	}
 
 	static function newCompiler(files:Map<String, String>):Compiler {

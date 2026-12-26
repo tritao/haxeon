@@ -12,6 +12,9 @@ class Lz4 {
 	/** LZ4 HC's default level: within a percent of its best ratio, at several times the speed. */
 	public static inline final HIGH = 9;
 
+	/** Balanced LZ4 HC level for between-build packed body caches: most of HC's ratio at ~3x the speed of level 9. */
+	public static inline final COMPACT = 6;
+
 	/** LZ4's fast mode. */
 	public static inline final FAST = 0;
 
