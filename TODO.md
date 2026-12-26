@@ -201,8 +201,18 @@ Known costs and leftovers:
   enforced in `.github/workflows/compiler-guards.yml` via `--machine-independent`
   (gating bytecode bytes, opcodes, registers, Wasm-GC bytes/locals, dynamic/boxing
   and closure opcode counts, and exact runtime allocations while tracking local
-  runtimes). *Remaining:* run `IrOpportunityCensus` over large real programs
-  (compiler, UI apps) to rank candidate IR passes by measured impact.
+  runtimes). Direct `Int64` stringification (`__int64_to_string` in
+  `IrTargetLowering`), known-closure parameter splicing in `IrInliner` (with
+  closure devirtualization and capture scalar replacement), exact `I32` identity
+  simplifications in `IrStrengthReduction`, `ConstInt` operand unification in
+  `IrGvn`, and release HL copy-coalescing / dead-load & self-move cleanup /
+  boolean-branch fusion (`HlRegisterAllocation`, `HlLower`) cut total codegen
+  HL bytes `74,812 -> 56,943` (`-23.9%`), HL opcodes `5,765 -> 4,075`
+  (`-29.3%`), `hl_dyn_box_ops` `56 -> 23` (`-58.9%`), `closures` `hl_closure_ops`
+  `13 -> 7` (`-46.2%`), `closures` allocations `6,412 -> 3,612` (`-43.7%`), and
+  `closures` Wasm-GC bytes `7,637 -> 7,065` (`-7.5%`). *Remaining:* run
+  `IrOpportunityCensus` over large real programs (compiler, UI apps) to rank
+  further candidate IR passes by measured impact.
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /
