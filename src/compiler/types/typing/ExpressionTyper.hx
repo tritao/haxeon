@@ -9,6 +9,8 @@ import compiler.core.InternalError;
 import compiler.core.Diagnostic;
 import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceSpan;
+import compiler.doc.DeclarationComments;
+import compiler.doc.Documentation;
 import compiler.ffi.hxi.HxiAbi;
 import compiler.ffi.NativeLayout;
 import compiler.semantic.SemanticSignature;
@@ -80,6 +82,8 @@ class ExpressionTyper {
 	final anonymousTypeRegistry:AnonymousTypeRegistry;
 	final bodyTyper:BodyTyping;
 	var typedAnnotationValues:Map<String, Array<NativeTypeAnnotationData>> = [];
+	var declarationComments:Null<DeclarationComments> = null;
+	public var softConditionalExpected:Bool = false;
 
 	public function new(session:TypingSession, conversionResolver:ConversionResolver, callResolver:CallResolver,
 			closureTyper:ClosureTyper, anonymousTypeRegistry:AnonymousTypeRegistry, bodyTyper:BodyTyping) {
@@ -106,6 +110,8 @@ class ExpressionTyper {
 
 	function typeColumnarExpressionInId(body:AstBody, id:AstExprId, scope:Scope, ?expectedType:CompilerType,
 			inferDynamicLambdaResult:Bool = false):TypedExprId {
+		var isSoftExpected = softConditionalExpected;
+		softConditionalExpected = false;
 		var b = bodyTyper.activeBuilder;
 		if (expectedType != null && session.monomorphs.active())
 			expectedType = compiler.types.Monomorphs.expectation(expectedType);
@@ -119,9 +125,11 @@ class ExpressionTyper {
 					var condId:AstExprId = body.exprArg0At(innerId);
 					if (body.exprKindAt(condId) == KEqual && body.exprKindAt(body.exprArg1At(condId)) == KNullLiteral
 						&& !StructurePatterns.keepsNullBranch(b.exprTypeAt(typeColumnarExpressionId(body,
-						body.exprArg0At(condId), scope))))
+						body.exprArg0At(condId), scope)))) {
+						softConditionalExpected = isSoftExpected;
 						return typeColumnarExpressionId(body, body.exprAuxAt(innerId), scope, expectedType,
 							inferDynamicLambdaResult);
+					}
 				}
 				if (meta == Tested && body.exprKindAt(innerId) == KSafeCast)
 					return callResolver.builtinFunctions
@@ -129,9 +137,11 @@ class ExpressionTyper {
 						body.typeAt(body.exprArg1At(innerId)), span, scope);
 				session.currentContext.scopeMetadata(meta, 1);
 				var value:TypedExprId;
-				try
-					value = typeColumnarExpressionId(body, innerId, scope, expectedType, inferDynamicLambdaResult)
-				catch (error:haxe.Exception) {
+				try {
+					softConditionalExpected = isSoftExpected;
+					value = typeColumnarExpressionId(body, innerId, scope, expectedType, inferDynamicLambdaResult);
+				} catch (error:haxe.Exception) {
+					softConditionalExpected = false;
 					session.currentContext.scopeMetadata(meta, -1);
 					throw error;
 				}
@@ -179,13 +189,13 @@ class ExpressionTyper {
 			case KCast:
 				typeColumnarCastId(body, id, scope, expectedType);
 			case KConditional:
-				typeColumnarConditionalId(body, id, scope, expectedType);
+				typeColumnarConditionalId(body, id, scope, expectedType, isSoftExpected);
 			case KArrayLiteral:
 				typeColumnarArrayLiteralId(body, id, scope, expectedType);
 			case KMapLiteral:
 				typeColumnarMapLiteralId(body, id, scope, expectedType);
 			case KBlockExpression:
-				bodyTyper.typeColumnarBlockExpressionId(body, id, scope, expectedType);
+				bodyTyper.typeColumnarBlockExpressionId(body, id, scope, expectedType, isSoftExpected);
 			case KNew:
 				typeColumnarNewId(body, id, scope, expectedType);
 			case KClosureCall:
@@ -319,6 +329,8 @@ class ExpressionTyper {
 			case KNullLiteral: true;
 			case KConditional: containsNullLiteralColumnar(body, body.exprArg1At(id))
 				|| containsNullLiteralColumnar(body, body.exprAuxAt(id));
+			case KBlockExpression: containsNullLiteralColumnar(body, body.exprAuxAt(id));
+			case KAnnotatedExpression: containsNullLiteralColumnar(body, body.exprArg1At(id));
 			default: false;
 		};
 
@@ -454,12 +466,13 @@ class ExpressionTyper {
 	}
 
 	function typeColumnarConditionalId(body:AstBody, id:AstExprId, scope:Scope,
-			expectedType:Null<CompilerType>):TypedExprId {
+			expectedType:Null<CompilerType>, isSoftExpected:Bool = false):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var predId:AstExprId = body.exprArg0At(id),
 			trueExprId:AstExprId = body.exprArg1At(id),
 			falseExprId:AstExprId = body.exprAuxAt(id),
-			span = body.exprSpanAt(id);
+			span = body.exprSpanAt(id),
+			hardExpected = isSoftExpected ? null : expectedType;
 		var rawCondId = typeColumnarExpressionId(body, predId, scope, TBool);
 		var condId = ConversionResolver.boolValueId(rawCondId, bodyTyper, Condition("if"));
 		if (!sameType(b.exprTypeAt(condId), TBool))
@@ -471,11 +484,11 @@ class ExpressionTyper {
 			contextualType = bodyTyper.contextualColumnarExpressionType(body, trueExprId, trueScope);
 			if (contextualType == null)
 				contextualType = bodyTyper.contextualColumnarExpressionType(body, falseExprId, falseScope);
-			var hasNull = containsNullLiteralColumnar(body, trueExprId)
-				|| containsNullLiteralColumnar(body, falseExprId);
-			if (contextualType != null && !isNullable(contextualType) && !contextualType.match(TNull) && hasNull)
-				contextualType = CompilerTypes.nullable(contextualType);
 		}
+		if (hardExpected == null && contextualType != null && !isNullable(contextualType)
+			&& !contextualType.match(TNull)
+			&& (containsNullLiteralColumnar(body, trueExprId) || containsNullLiteralColumnar(body, falseExprId)))
+			contextualType = CompilerTypes.nullable(contextualType);
 		var earlyFalseId:TypedExprId = TypedExprId.NONE;
 		if (contextualType == null && isEmptyLiteralColumnar(body, trueExprId)) {
 			earlyFalseId = typeColumnarExpressionId(body, falseExprId, falseScope);
@@ -483,17 +496,22 @@ class ExpressionTyper {
 			if (!eft.match(TNull) && !eft.match(TNever))
 				contextualType = eft;
 		}
-		if (expectedType == null && !objectLiteralFits(body, trueExprId, contextualType))
+		if (hardExpected == null && !objectLiteralFits(body, trueExprId, contextualType))
 			contextualType = null;
+		if (hardExpected == null && contextualType != null)
+			softConditionalExpected = true;
 		var trueId = typeColumnarExpressionId(body, trueExprId, trueScope, contextualType),
 			trueType = b.exprTypeAt(trueId),
 			falseHasNull = containsNullLiteralColumnar(body, falseExprId),
-			branchExpected = expectedType == null && !trueType.match(TNull) && !trueType.match(TNever)
+			branchExpected = hardExpected == null && !trueType.match(TNull) && !trueType.match(TNever)
 				&& objectLiteralFits(body, falseExprId, trueType)
-				? (falseHasNull ? CompilerTypes.nullable(trueType) : trueType) : expectedType,
-			falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
-				falseScope, branchExpected),
-			resultType = expectedType == null ? commonResultType(trueType, falseId, trueId) : expectedType;
+				? (falseHasNull ? CompilerTypes.nullable(trueType) : trueType) : (hardExpected != null ? hardExpected
+				: (objectLiteralFits(body, falseExprId, expectedType) ? expectedType : null));
+		if (hardExpected == null && branchExpected != null)
+			softConditionalExpected = true;
+		var falseId = earlyFalseId != TypedExprId.NONE ? earlyFalseId : typeColumnarExpressionId(body, falseExprId,
+			falseScope, branchExpected),
+			resultType = hardExpected == null ? commonResultType(trueType, falseId, trueId) : hardExpected;
 		if (resultType == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.TYPE_CONSTRAINT,
 				"Conditional branches must have matching types", span));
@@ -1919,9 +1937,47 @@ class ExpressionTyper {
 		return values;
 	}
 
+	function comments():DeclarationComments {
+		var cached = declarationComments;
+		if (cached == null)
+			declarationComments = cached = new DeclarationComments(session.env.written);
+		return cached;
+	}
+
+	function descriptorDoc(comment:Documentation, span:SourceSpan):Null<String> {
+		var reads = session.declarations.reads;
+		if (reads != null && span.file.origin.byteLength > 0)
+			reads.read(compiler.semantic.DeclarationFacts.FactAspect.Snapshot, span.file.path);
+		var prose = DeclarationComments.prose(comment);
+		return prose.length == 0 ? null : prose;
+	}
+
+	function descriptorEnumValues(type:CompilerType):Null<Array<String>> {
+		switch type {
+			case TAbstract(_, _, _):
+				if (!TypeRelations.abstractRepresentation(type).match(TString))
+					return null;
+				var closed = bodyTyper.closedEnumAbstractValues(type);
+				if (closed == null || closed.length == 0)
+					return null;
+				var values:Array<String> = [];
+				for (entry in closed) {
+					if (!StringTools.startsWith(entry.key, "string:"))
+						return null;
+					var raw = entry.key.substr("string:".length);
+					if (values.indexOf(raw) < 0)
+						values.push(raw);
+				}
+				return values.length == 0 ? null : values;
+			default:
+				return null;
+		}
+	}
+
 	function descriptorNode(fieldName:String, type:CompilerType, offset:Null<Int>, annotations:Array<String>,
 			annotationValues:Array<NativeTypeAnnotationData>, visiting:Array<String>,
-			defaultValue:Null<NativeTypeDescriptorDefault> = null):NativeTypeDescriptorField {
+			defaultValue:Null<NativeTypeDescriptorDefault> = null,
+			doc:Null<String> = null):NativeTypeDescriptorField {
 		var id = descriptorRecordId(type),
 			name = id == null ? null : id.name,
 			recursive = name != null && visiting.indexOf(name) >= 0,
@@ -1932,7 +1988,16 @@ class ExpressionTyper {
 			generic = declaration != null && declaration.typeParameters.length > 0,
 			nested = recursive || name == null || declaration == null || generic ? [] : descriptorFields(name,
 				declaration, visiting),
-			arguments = descriptorArguments(type, visiting);
+			arguments = descriptorArguments(type, visiting),
+			directId = directDescriptorRecordId(type),
+			directDeclaration = directId == null ? null : session.classDecls.getById(directId.symbol),
+			recordAnnotations = directDeclaration == null ? null : [
+				for (metadata in directDeclaration.metadata)
+					metadata.name
+			],
+			recordAnnotationValues = directDeclaration == null ? null : typedMetadata(directDeclaration.metadata),
+			recordDoc = directDeclaration == null ? null : descriptorDoc(comments().ofType(directDeclaration.name,
+				directDeclaration.span, directDeclaration.metadata), directDeclaration.span);
 		return {
 			name: fieldName,
 			type: SemanticSignature.type(type),
@@ -1948,7 +2013,12 @@ class ExpressionTyper {
 			arguments: arguments,
 			recursive: recursive,
 			quantity: AbstractUnits.quantityDescriptor(session, bodyTyper, type),
-			record: generic || declaration == null ? null : name
+			enumValues: descriptorEnumValues(type),
+			doc: doc,
+			record: generic || declaration == null ? null : name,
+			recordAnnotations: recordAnnotations,
+			recordAnnotationValues: recordAnnotationValues,
+			recordDoc: recordDoc
 		};
 	}
 
@@ -1966,10 +2036,11 @@ class ExpressionTyper {
 				var fieldType = session.declarations.resolve(field.type, field.span,
 					session.currentContext.typeSubstitutions),
 					fieldAnnotations = [for (metadata in field.metadata) metadata.name],
-					defaultValue = descriptorDefaultValue(name, field.name, fieldType, field.initializer, field.span);
+					defaultValue = descriptorDefaultValue(name, field.name, fieldType, field.initializer, field.span),
+					fieldDoc = descriptorDoc(comments().ofMember(name, field.name, field.span, field.metadata),
+						field.span);
 				fields.push(descriptorNode(field.name, fieldType, offsets.get(field.name), fieldAnnotations,
-					typedMetadata(field.metadata), nestedVisiting,
-					defaultValue));
+					typedMetadata(field.metadata), nestedVisiting, defaultValue, fieldDoc));
 			}
 		return fields;
 	}
@@ -2124,11 +2195,25 @@ class ExpressionTyper {
 				}];
 			case _: [];
 		};
-		return [
-			for (argument in arguments)
-				descriptorNode(argument.name, argument.type, null, [], [], visiting)
-		];
+		return [for (argument in arguments) {
+			var argId = directDescriptorRecordId(argument.type),
+				argDecl = argId == null ? null : session.classDecls.getById(argId.symbol),
+				argAnnotations = argDecl == null ? [] : [for (metadata in argDecl.metadata) metadata.name],
+				argAnnotationValues = argDecl == null ? [] : typedMetadata(argDecl.metadata),
+				argDoc = argDecl == null ? null : descriptorDoc(comments().ofType(argDecl.name, argDecl.span,
+					argDecl.metadata), argDecl.span);
+			descriptorNode(argument.name, argument.type, null, argAnnotations, argAnnotationValues, visiting,
+				null, argDoc);
+		}];
 	}
+
+	function directDescriptorRecordId(type:CompilerType):Null<DeclarationId>
+		return switch type {
+			case TInstance(NominalKind.NativeValue, name, _): name;
+			case TInstance(NominalKind.Class, name,
+				_) if (isStructDeclaration(session.classDecls.headerById(name.symbol))): name;
+			case _: null;
+		};
 
 	function descriptorLayout(type:CompilerType):Null<{size:Int, alignment:Int}> {
 		var recordId = descriptorRecordId(type);
@@ -3476,6 +3561,21 @@ class ExpressionTyper {
 			return left;
 		if (session.relations.isAssignable(left, right))
 			return right;
+		switch [left, right] {
+			case [TNullable(l), TNullable(r)]:
+				var inner = commonConditionalType(l, r);
+				if (inner != null)
+					return isNullable(inner) ? inner : CompilerTypes.nullable(inner);
+			case [TNullable(l), _]:
+				var inner = commonConditionalType(l, right);
+				if (inner != null)
+					return isNullable(inner) ? inner : CompilerTypes.nullable(inner);
+			case [_, TNullable(r)]:
+				var inner = commonConditionalType(left, r);
+				if (inner != null)
+					return isNullable(inner) ? inner : CompilerTypes.nullable(inner);
+			default:
+		}
 		return null;
 	}
 

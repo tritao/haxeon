@@ -310,6 +310,47 @@ function main():Int {
 		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
 			+ "@:Range(min: 1.0 + 2.0) struct S { public var x:Float; }",
 			"compile-time scalar constants");
+
+		// Verify nested struct type-level annotations, closed string enumValues, and doc comments in runtime typeInfo<T>().
+		var reflectionCompiler = new Compiler("stdlib");
+		reflectionCompiler.livePatching = false;
+		reflectionCompiler.update("Main.hx",
+			"@:annotation struct Labels { public final count:Int; }\n"
+			+ "@:annotation struct Block { public final kind:String; }\n"
+			+ "enum WallRole:String { Interior = \"interior\"; Exterior = \"exterior\"; }\n"
+			+ "enum abstract Finish(String) { var Matte = \"matte\"; var Gloss = \"gloss\"; }\n"
+			+ "/** A child wall block. */\n"
+			+ "@:Block(\"wall\") @:Labels(1) struct ChildWall {\n"
+			+ "\t/** Structural role. */\n"
+			+ "\tpublic final role:WallRole;\n"
+			+ "\tpublic final finish:Null<Finish>;\n"
+			+ "\tpublic final plain:Int;\n"
+			+ "}\n"
+			+ "struct Building {\n"
+			+ "\t/** Child walls. */\n"
+			+ "\tpublic final wall:Array<ChildWall>;\n"
+			+ "}\n"
+			+ "function main():Int {\n"
+			+ "\tfinal info = typeInfo<Building>();\n"
+			+ "\tfinal wallField = info.fields[0];\n"
+			+ "\tif (wallField.doc != \"Child walls.\") return 1;\n"
+			+ "\tfinal elem = wallField.arguments[0];\n"
+			+ "\tif (elem.doc != \"A child wall block.\") return 2;\n"
+			+ "\tif (elem.annotationValues.length != 2) return 3;\n"
+			+ "\tif (elem.annotationValues[0].name != \"Block\" || elem.annotationValues[0].arguments[0].value != \"wall\") return 4;\n"
+			+ "\tif (elem.annotationValues[1].name != \"Labels\" || elem.annotationValues[1].arguments[0].value != 1) return 5;\n"
+			+ "\tfinal roleField = elem.fields[0];\n"
+			+ "\tif (roleField.doc != \"Structural role.\") return 6;\n"
+			+ "\tif (roleField.enumValues == null || roleField.enumValues.join(\",\") != \"interior,exterior\") return 7;\n"
+			+ "\tfinal finishElem = elem.fields[1].arguments[0];\n"
+			+ "\tif (finishElem.enumValues == null || finishElem.enumValues.join(\",\") != \"matte,gloss\") return 8;\n"
+			+ "\tif (elem.fields[2].doc != null || elem.fields[2].enumValues != null) return 9;\n"
+			+ "\treturn 42;\n"
+			+ "}\n");
+		var reflectionResult = reflectionCompiler.compile("Main");
+		var reflectionExit = GeneratedProgramRunner.exitCode(reflectionResult);
+		expect(reflectionExit == 42, 'nested TypeInfo reflection test returned $reflectionExit');
+
 		Sys.println("PASS: declared annotations are checked and typed values reach descriptors");
 	}
 

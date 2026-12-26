@@ -527,6 +527,28 @@ class MessagePackSchema {
 			appendNodes(buffer, fieldArray(node, "fields"));
 			appendNodes(buffer, fieldArray(node, "arguments"));
 			append(buffer, fieldBool(node, "recursive") ? "1" : "0");
+			var quantity = node.field("quantity");
+			if (quantity != null && !quantity.match(Null)) {
+				append(buffer, "q");
+				append(buffer, fieldString(quantity, "dimension"));
+				append(buffer, fieldString(quantity, "canonicalUnit"));
+			}
+			var enumValues = node.field("enumValues");
+			if (enumValues != null && !enumValues.match(Null)) {
+				var list = enumValues.asList();
+				if (list != null && list.length > 0) {
+					append(buffer, "e");
+					appendStrings(buffer, list);
+				}
+			}
+			var docValue = node.field("doc");
+			if (docValue != null && !docValue.match(Null)) {
+				var doc = docValue.asText();
+				if (doc != null && doc.length > 0) {
+					append(buffer, "d");
+					append(buffer, doc);
+				}
+			}
 		}
 	}
 

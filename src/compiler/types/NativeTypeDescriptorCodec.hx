@@ -245,6 +245,14 @@ class NativeTypeDescriptorCodec {
 				writeString(output, quantity.dimension);
 				writeString(output, quantity.canonicalUnit);
 			}
+			var enumValues = node.enumValues;
+			writeBool(output, enumValues != null && enumValues.length > 0);
+			if (enumValues != null && enumValues.length > 0)
+				writeStrings(output, enumValues);
+			var doc = node.doc;
+			writeBool(output, doc != null && doc.length > 0);
+			if (doc != null && doc.length > 0)
+				writeString(output, doc);
 		}
 	}
 
@@ -269,7 +277,9 @@ class NativeTypeDescriptorCodec {
 				quantity: readBool(input) ? {
 					dimension: readString(input, limit),
 					canonicalUnit: readString(input, limit)
-				} : null
+				} : null,
+				enumValues: readBool(input) ? readStrings(input, limit) : null,
+				doc: readBool(input) ? readString(input, limit) : null
 			});
 		return result;
 	}
@@ -389,6 +399,10 @@ class NativeTypeDescriptorCodec {
 				dimension: node.quantity.dimension,
 				canonicalUnit: node.quantity.canonicalUnit
 			};
+		if (node.enumValues != null && node.enumValues.length > 0)
+			result.enumValues = node.enumValues;
+		if (node.doc != null && node.doc.length > 0)
+			result.doc = node.doc;
 		return result;
 	}
 

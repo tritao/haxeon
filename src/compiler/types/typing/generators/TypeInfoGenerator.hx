@@ -115,7 +115,7 @@ private class TypeInfoTable {
 
 	public function of(descriptor:NativeTypeDescriptorData):String {
 		var root = reserve(),
-			type = typeRow({
+			descriptorType = typeRow({
 				name: descriptor.name,
 				type: descriptor.type,
 				flat: descriptor.flat,
@@ -129,15 +129,17 @@ private class TypeInfoTable {
 				fields: descriptor.fields,
 				arguments: descriptor.arguments,
 				recursive: false,
-				record: descriptor.name
+				record: descriptor.name,
+				recordAnnotations: descriptor.annotations,
+				recordAnnotationValues: descriptor.annotationValues
 			});
 		rows[root] = [
 			Std.string(descriptor.version),
 			text(descriptor.name),
 			text(descriptor.sourceKind),
-			Std.string(type)
+			Std.string(descriptorType)
 		].concat(texts(descriptor.interfaces)).concat(texts(descriptor.annotations))
-			.concat(annotations(descriptor.annotationValues)).join("|");
+			.concat(annotations(descriptor.annotationValues)).concat(["t2"]).join("|");
 		return rows.join("\n");
 	}
 
@@ -152,6 +154,10 @@ private class TypeInfoTable {
 		var row = reserve();
 		typeRows.set(node.type, row);
 		var quantity = node.quantity;
+		var enumValues = node.enumValues;
+		var recordAnnotations = node.recordAnnotations;
+		var recordAnnotationValues = node.recordAnnotationValues;
+		var recordDoc = node.recordDoc;
 		var cells = [
 			text(node.type),
 			Std.string((node.flat ? 1 : 0) | (node.portable ? 2 : 0)),
@@ -159,9 +165,12 @@ private class TypeInfoTable {
 			optional(node.alignment),
 			optional(recordRow(node)),
 			quantity == null ? "" : text(quantity.dimension),
-			quantity == null ? "" : text(quantity.canonicalUnit),
-			Std.string(node.arguments.length)
-		];
+			quantity == null ? "" : text(quantity.canonicalUnit)
+		].concat(texts(enumValues == null ? [] : enumValues))
+			.concat(texts(recordAnnotations == null ? [] : recordAnnotations))
+			.concat(annotations(recordAnnotationValues == null ? [] : recordAnnotationValues));
+		cells.push(recordDoc == null ? "" : text(recordDoc));
+		cells.push(Std.string(node.arguments.length));
 		for (argument in node.arguments) {
 			cells.push(text(argument.name));
 			cells.push(Std.string(typeRow(argument)));
@@ -185,12 +194,14 @@ private class TypeInfoTable {
 		var cells = [Std.string(node.fields.length)];
 		for (field in node.fields) {
 			var fallback = field.defaultValue;
+			var doc = field.doc;
 			cells = cells.concat([
 				text(field.name),
 				Std.string(typeRow(field)),
 				optional(field.offset),
 				fallback == null ? "" : constant(fallback.value)
 			]).concat(texts(field.annotations)).concat(annotations(field.annotationValues));
+			cells.push(doc == null ? "" : text(doc));
 		}
 		rows[row] = cells.join("|");
 		return row;

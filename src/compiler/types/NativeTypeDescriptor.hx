@@ -57,8 +57,20 @@ typedef NativeTypeDescriptorField = {
 	/** Physical quantity metadata for `abstract(Float)` types declaring `unit` members; null otherwise. */
 	final ?quantity:Null<NativeTypeQuantity>;
 
+	/** Allowed string values for closed `enum X:String` and closed `enum abstract X(String)` types; null otherwise. */
+	final ?enumValues:Null<Array<String>>;
+
+	/** Doc comment prose for a field or nested type declaration; null when absent. */
+	final ?doc:Null<String>;
+
 	/** The record `fields` are of, whether listed or `recursive`, for `TypeInfoGenerator` alone: absent for another type or a generic record. */
 	final ?record:String;
+
+	/** Type-level annotations and doc of the record `type` names, for `TypeInfoGenerator` alone. */
+	final ?recordAnnotations:Array<String>;
+
+	final ?recordAnnotationValues:Array<NativeTypeAnnotationData>;
+	final ?recordDoc:Null<String>;
 }
 
 /** Complete descriptor emitted by typeInfo<T>(). */
@@ -258,6 +270,16 @@ class NativeTypeDescriptor {
 				append(buffer, "q");
 				append(buffer, quantity.dimension);
 				append(buffer, quantity.canonicalUnit);
+			}
+			var enumValues = node.enumValues;
+			if (enumValues != null && enumValues.length > 0) {
+				append(buffer, "e");
+				appendStrings(buffer, enumValues);
+			}
+			var doc = node.doc;
+			if (doc != null && doc.length > 0) {
+				append(buffer, "d");
+				append(buffer, doc);
 			}
 		}
 	}

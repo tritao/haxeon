@@ -54,6 +54,12 @@ typedef TypeInfoNode = {
 
 	/** Physical quantity metadata for `abstract(Float)` types declaring `unit` members; null otherwise. */
 	final quantity:Null<TypeInfoQuantity>;
+
+	/** Allowed string values for closed `enum X:String` and closed `enum abstract X(String)` types; null otherwise. */
+	final ?enumValues:Null<ReadonlyArray<String>>;
+
+	/** Doc comment prose for a field or nested type declaration; null when absent. */
+	final ?doc:Null<String>;
 }
 
 /** Physical quantity metadata emitted for `abstract(Float)` types declaring `unit` members. */
@@ -111,9 +117,15 @@ private class TypeShape {
 	public final arguments:Array<TypeInfoNode>;
 	public final recursive:Bool;
 	public final quantity:Null<TypeInfoQuantity>;
+	public final enumValues:Null<Array<String>>;
+	public final annotations:Array<String>;
+	public final annotationValues:Array<TypeInfoAnnotation>;
+	public final doc:Null<String>;
 
 	public function new(type:String, layout:Int, size:Null<Int>, alignment:Null<Int>, fields:Array<TypeInfoNode>,
-			arguments:Array<TypeInfoNode>, recursive:Bool, quantity:Null<TypeInfoQuantity>) {
+			arguments:Array<TypeInfoNode>, recursive:Bool, quantity:Null<TypeInfoQuantity>,
+			enumValues:Null<Array<String>>, annotations:Array<String>, annotationValues:Array<TypeInfoAnnotation>,
+			doc:Null<String>) {
 		this.type = type;
 		flat = layout & 1 != 0;
 		portable = layout & 2 != 0;
@@ -123,6 +135,10 @@ private class TypeShape {
 		this.arguments = arguments;
 		this.recursive = recursive;
 		this.quantity = quantity;
+		this.enumValues = enumValues;
+		this.annotations = annotations;
+		this.annotationValues = annotationValues;
+		this.doc = doc;
 	}
 }
 
@@ -138,6 +154,9 @@ private class TypeTable {
 	/** Whether the type being made came back to an enclosing record. */
 	var recurred = false;
 
+	/** Whether this table uses the extended row encoding (`t2`) carrying enumValues, type annotations, and doc prose. */
+	var extended = false;
+
 	public function new(table:String)
 		rows = table.split("\n");
 
@@ -146,19 +165,24 @@ private class TypeTable {
 		final version = row.integer();
 		final name = row.text();
 		final sourceKind = row.text();
-		final shape = shapeOf(row.integer());
+		final shapeIndex = row.integer();
+		final interfaces = row.texts();
+		final annotations = row.texts();
+		final annotationValues = row.annotations();
+		extended = row.hasMore() && row.text() == "t2";
+		final shape = shapeOf(shapeIndex);
 		return {
 			version: version,
 			name: name,
 			type: shape.type,
 			sourceKind: sourceKind,
-			interfaces: row.texts(),
+			interfaces: interfaces,
 			flat: shape.flat,
 			portable: shape.portable,
 			size: shape.size,
 			alignment: shape.alignment,
-			annotations: row.texts(),
-			annotationValues: row.annotations(),
+			annotations: annotations,
+			annotationValues: annotationValues,
 			fields: shape.fields,
 			arguments: shape.arguments,
 			hash: hash
@@ -178,6 +202,10 @@ private class TypeTable {
 		final alignment = row.optionalInteger();
 		final record = row.optionalInteger();
 		final quantity = row.quantity();
+		final enumValues = extended ? row.optionalTexts() : null;
+		final typeAnnotations = extended ? row.texts() : [];
+		final typeAnnotationValues = extended ? row.annotations() : [];
+		final typeDoc = extended ? row.optionalText() : null;
 		final recursive = record != null && enclosing.contains(record);
 		var fields:Array<TypeInfoNode> = [];
 		if (recursive)
@@ -187,14 +215,15 @@ private class TypeTable {
 			fields = nodes(new TableRow(rows[record]), true);
 			enclosing.pop();
 		}
-		final shape = new TypeShape(type, layout, size, alignment, fields, nodes(row, false), recursive, quantity);
+		final shape = new TypeShape(type, layout, size, alignment, fields, nodes(row, false), recursive, quantity,
+			enumValues, typeAnnotations, typeAnnotationValues, typeDoc);
 		if (!recurred)
 			shapes.set(index, shape);
 		recurred = recurred || outer;
 		return shape;
 	}
 
-	/** The nodes `row` lists: a record's fields, or a type's arguments, which have a name and a type alone. */
+	/** The nodes `row` lists: a record's fields, or a type's arguments, which carry the type's own annotations and doc. */
 	function nodes(row:TableRow, ofRecord:Bool):Array<TypeInfoNode>
 		return [for (_ in 0...row.integer()) {
 			final name = row.text();
@@ -208,12 +237,14 @@ private class TypeTable {
 				alignment: shape.alignment,
 				offset: ofRecord ? row.optionalInteger() : null,
 				defaultValue: ofRecord ? row.defaultValue() : null,
-				annotations: ofRecord ? row.texts() : [],
-				annotationValues: ofRecord ? row.annotations() : [],
+				annotations: ofRecord ? row.texts() : shape.annotations,
+				annotationValues: ofRecord ? row.annotations() : shape.annotationValues,
 				fields: shape.fields,
 				arguments: shape.arguments,
 				recursive: shape.recursive,
-				quantity: shape.quantity
+				quantity: shape.quantity,
+				enumValues: shape.enumValues,
+				doc: ofRecord ? (extended ? row.optionalText() : null) : shape.doc
 			};
 			node;
 		}];
@@ -231,6 +262,9 @@ private class TableRow {
 	inline function cell():String
 		return cells[at++];
 
+	public inline function hasMore():Bool
+		return at < cells.length;
+
 	public function text():String
 		return unescaped(cell());
 
@@ -246,6 +280,16 @@ private class TableRow {
 		final dimension = text();
 		final canonicalUnit = text();
 		return dimension == "" ? null : {dimension: dimension, canonicalUnit: canonicalUnit};
+	}
+
+	public function optionalText():Null<String> {
+		final value = text();
+		return value == "" ? null : value;
+	}
+
+	public function optionalTexts():Null<Array<String>> {
+		final count = integer();
+		return count == 0 ? null : [for (_ in 0...count) text()];
 	}
 
 	public function texts():Array<String>

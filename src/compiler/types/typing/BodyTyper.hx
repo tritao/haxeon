@@ -2244,8 +2244,9 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function typeColumnarBlockExpressionId(body:AstBody, id:AstExprId, scope:Scope,
-			expectedType:Null<CompilerType>):compiler.types.TypedBody.TypedExprId {
+			expectedType:Null<CompilerType>, softExpected:Bool = false):compiler.types.TypedBody.TypedExprId {
 		var b = activeBuilder;
+		var hardExpected = softExpected ? null : expectedType;
 		var stmtsStartSrc = body.exprArg0At(id), stmtsCountSrc = body.exprArg1At(id);
 		var resultIdSrc:AstExprId = body.exprAuxAt(id);
 		var span = body.exprSpanAt(id);
@@ -2283,9 +2284,9 @@ class BodyTyper implements BodyTyping {
 		// A block whose value is a local it declares without a type (a try expression's result) gives that local its expected
 		// type; when the value is discarded, the local is not needed and what it would be assigned is only evaluated, so the
 		// branches may differ in type, as Haxe allows for a try expression used as a statement.
-		if (expectedType != null && resultName != null
+		if (hardExpected != null && resultName != null
 			&& declaresUntyped(body, stmtsStartSrc, stmtsCountSrc, resultName)) {
-			if (expectedType.match(TVoid)) {
+			if (hardExpected.match(TVoid)) {
 				var mark = b.markStmts();
 				typeBuiltStatements(discardResult(body.decodeBlock(stmtsStartSrc, stmtsCountSrc), resultName),
 					new Scope(scope), context.expectedReturnType);
@@ -2295,7 +2296,7 @@ class BodyTyper implements BodyTyping {
 			}
 			var locals = context.ensureResultLocalTypes();
 			if (!locals.exists(resultName))
-				locals.set(resultName, expectedType);
+				locals.set(resultName, hardExpected);
 		}
 		var blockScope = new Scope(scope);
 		var mark = b.markStmts();
@@ -2306,8 +2307,10 @@ class BodyTyper implements BodyTyping {
 			var unreachId = b.emitUnreachable(TNever, span);
 			return b.emitBlockExpr(start, count, unreachId, TNever, span);
 		}
+		if (softExpected && expectedType != null)
+			expressionTyper.softConditionalExpected = true;
 		var resultId = typeColumnarExpressionId(body, resultIdSrc, blockScope, expectedType);
-		return finishBlockExpressionId(start, count, resultId, blockScope, scope, span, expectedType);
+		return finishBlockExpressionId(start, count, resultId, blockScope, scope, span, hardExpected);
 	}
 
 	function finishBlockExpressionId(start:Int, count:Int, resultId:compiler.types.TypedBody.TypedExprId,

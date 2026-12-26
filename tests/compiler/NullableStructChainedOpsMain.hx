@@ -60,6 +60,39 @@ class NullableStructChainedOpsMain {
 		+ "function shortCircuitChained(maybeOuter:Null<Outer>, key:String):Bool return maybeOuter?.find(key) != null && (maybeOuter?.find(key)?.name == key);\n"
 		+ "function returnFromAlias(maybeOuter:Null<Outer>):Null<Inner> return maybeOuter?.find(\"a\");\n"
 		+ "function storeFromAlias(b:Box, maybeOuter:Null<Outer>):Null<String> { b.saved = maybeOuter?.find(\"a\"); return b.saved?.tag(); }\n"
+		+ "struct Bounds {\n"
+		+ "\tpublic final min:Float;\n"
+		+ "\tpublic final max:Float;\n"
+		+ "}\n"
+		+ "struct FieldLike {\n"
+		+ "\tpublic final min:Null<Float>;\n"
+		+ "\tpublic final max:Null<Float>;\n"
+		+ "\tpublic final range:Null<Bounds>;\n"
+		+ "}\n"
+		+ "function coalesceNullablePair(a:Null<Float>, b:Null<Float>):Null<Float> {\n"
+		+ "\tfinal chosen = a ?? b;\n"
+		+ "\treturn chosen;\n"
+		+ "}\n"
+		+ "function coalesceSafeNavNullable(field:FieldLike):Null<Float> {\n"
+		+ "\tfinal outMin = field.min ?? field.range?.min;\n"
+		+ "\treturn outMin;\n"
+		+ "}\n"
+		+ "function coalesceTripleNullable(a:Null<Float>, b:Null<Float>, c:Null<Float>):Null<Float> {\n"
+		+ "\tfinal chosen = a ?? b ?? c;\n"
+		+ "\treturn chosen;\n"
+		+ "}\n"
+		+ "function coalesceSafeNavDefault(field:FieldLike):Float {\n"
+		+ "\tfinal outMin = field.min ?? field.range?.min ?? 0.0;\n"
+		+ "\treturn outMin;\n"
+		+ "}\n"
+		+ "function coalesceTripleNonNull(a:Null<Float>, b:Null<Float>):Float {\n"
+		+ "\tfinal chosen = a ?? b ?? 1.5;\n"
+		+ "\treturn chosen;\n"
+		+ "}\n"
+		+ "function coalesceMixedNumericNullable(a:Null<Int>, b:Null<Float>):Null<Float> {\n"
+		+ "\tfinal chosen = a ?? b;\n"
+		+ "\treturn chosen;\n"
+		+ "}\n"
 		+ "function main():Int {\n"
 		+ "\tfinal innerA = new Inner(\"a\", 1, new Leaf(\"L\"));\n"
 		+ "\tfinal innerB = new Inner(\"b\", 2, null);\n"
@@ -99,6 +132,15 @@ class NullableStructChainedOpsMain {
 		+ "\tif (!shortCircuitChained(outer, \"a\") || shortCircuitChained(null, \"a\") || shortCircuitChained(outer, \"z\")) return 23;\n"
 		+ "\tif (returnFromAlias(outer)?.name != \"a\" || returnFromAlias(null) != null) return 24;\n"
 		+ "\tif (storeFromAlias(box, outer) != \"a\" || storeFromAlias(box, null) != null) return 25;\n"
+		+ "\tif (coalesceNullablePair(null, 2.5) != 2.5 || coalesceNullablePair(1.5, 2.5) != 1.5 || coalesceNullablePair(null, null) != null) return 26;\n"
+		+ "\tfinal f1 = new FieldLike(null, null, new Bounds(0.4, 3.0));\n"
+		+ "\tfinal f2 = new FieldLike(0.2, null, new Bounds(0.4, 3.0));\n"
+		+ "\tfinal f3 = new FieldLike(null, null, null);\n"
+		+ "\tif (coalesceSafeNavNullable(f1) != 0.4 || coalesceSafeNavNullable(f2) != 0.2 || coalesceSafeNavNullable(f3) != null) return 27;\n"
+		+ "\tif (coalesceTripleNullable(null, null, 9.0) != 9.0 || coalesceTripleNullable(null, 4.0, 9.0) != 4.0 || coalesceTripleNullable(null, null, null) != null) return 28;\n"
+		+ "\tif (coalesceSafeNavDefault(f1) != 0.4 || coalesceSafeNavDefault(f2) != 0.2 || coalesceSafeNavDefault(f3) != 0.0) return 29;\n"
+		+ "\tif (coalesceTripleNonNull(null, null) != 1.5 || coalesceTripleNonNull(null, 3.5) != 3.5 || coalesceTripleNonNull(2.5, 3.5) != 2.5) return 30;\n"
+		+ "\tif (coalesceMixedNumericNullable(null, 2.5) != 2.5 || coalesceMixedNumericNullable(3, null) != 3.0 || coalesceMixedNumericNullable(null, null) != null) return 31;\n"
 		+ "\treturn 42;\n"
 		+ "}\n";
 
@@ -127,7 +169,42 @@ class NullableStructChainedOpsMain {
 		}
 	}
 
+	static function checkStrictNullSafetyRejects():Void {
+		var cases = [
+			{
+				name: "Null<Float> ?? Null<Float> assigned to Float",
+				source: "function f(a:Null<Float>, b:Null<Float>):Float { final x = a ?? b; return x; }\nfunction main():Void {}\n"
+			},
+			{
+				name: "a ?? b?.c assigned to Float",
+				source: "struct R { public final min:Float; }\nfunction f(a:Null<Float>, r:Null<R>):Float { final x = a ?? r?.min; return x; }\nfunction main():Void {}\n"
+			},
+			{
+				name: "a ?? b?.c with explicit Float expected type",
+				source: "struct R { public final min:Float; }\nfunction f(a:Null<Float>, r:Null<R>):Float { final x:Float = a ?? r?.min; return x; }\nfunction main():Void {}\n"
+			},
+			{
+				name: "a ?? b ?? c (all nullable) assigned to Float",
+				source: "function f(a:Null<Float>, b:Null<Float>, c:Null<Float>):Float { final x = a ?? b ?? c; return x; }\nfunction main():Void {}\n"
+			}
+		];
+		for (entry in cases) {
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.update("Main.hx", entry.source);
+			var failed = false;
+			try {
+				compiler.compile("Main");
+			} catch (_:compiler.core.Diagnostic.CompileError) {
+				failed = true;
+			}
+			if (!failed)
+				throw 'Expected strict null safety error for ${entry.name}';
+		}
+	}
+
 	static function main():Void {
+		checkStrictNullSafetyRejects();
 		compileAndVerify(HashLink, true);
 		compileAndVerify(HashLink, false);
 		compileAndVerify(Wasm32, true);
