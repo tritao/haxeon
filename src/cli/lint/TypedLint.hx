@@ -7,6 +7,7 @@ import build.TargetLayout;
 import build.WorkspaceManifest;
 import cli.WorkspaceFiles;
 import cli.lint.SharedLint.LintMember;
+import cli.lint.SharedLint.UnreachableMemberSpec;
 import cli.live.LiveEntryPoints;
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
@@ -321,8 +322,19 @@ class TypedLint {
 			for (dep in depEntries)
 				projectEntries.push(dep);
 		}
+		var resolver = new project.PackageResolver(ProjectDiscovery.sourceAcquirer(false), true);
+		var fileCache:Map<String, String> = [];
+		var canonCache:Map<String, String> = [];
+		inline function cachedCanon(path:String):String {
+			var cached = canonCache.get(path);
+			if (cached != null)
+				return cached;
+			var resolved = Path.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path) : path);
+			canonCache.set(path, resolved);
+			return resolved;
+		}
 		for (member in projectEntries) {
-			var project = ProjectDiscovery.resolve(member.manifestPath, null, false, null, false),
+			var project = ProjectDiscovery.resolveWith(resolver, member.manifestPath, null, null, false),
 				target = Target.parse(project.manifest.target),
 				layout = new TargetLayout(new BuildEnvironment(project.root, project.buildDirectory,
 					BuildProfile.Debug, target)),
@@ -334,7 +346,7 @@ class TypedLint {
 				for (src in pkg.sources) {
 					if (!StringTools.endsWith(src, ".hx"))
 						continue;
-					var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
+					var abs = cachedCanon(src);
 					if (workspaceFiles.excludes(abs) || workspaceFiles.excludedRules(abs).indexOf(rule) >= 0)
 						continue;
 					if (!matchesFilters(abs))
@@ -345,7 +357,8 @@ class TypedLint {
 						var base = Path.withoutExtension(Path.withoutDirectory(abs));
 						var entryLeaf = compiler.core.QualifiedName.last(currentEntry);
 						if (base == entryLeaf)
-							isEntry = projectFileInfo(abs, pkg, true, null, currentEntry).module == currentEntry;
+							isEntry = projectFileInfo(abs, pkg, true, null, currentEntry, fileCache).module
+								== currentEntry;
 					}
 					candidates.push({path: abs, pkg: pkg, isRoot: isRoot});
 					var existing = ownerByFile.get(abs);
@@ -377,17 +390,18 @@ class TypedLint {
 		}
 		allLintedPaths.sort(Reflect.compare);
 		if (rule == "unreachable")
-			return findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib);
+			return findWorkspaceUnreachable(lint, members, ownedByMember, allLintedPaths, workspaceFiles, stdlib,
+				shareTyping, fileCache, canonCache);
 		function prepare(memberIndex:Int):LintMember {
 			var entry = members[memberIndex], project = entry.project, owned = ownedByMember[memberIndex];
 			return new LintMember(entry.name, project, entry.layout, inputs -> [for (item in owned) {
 				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
-					project.manifest.entry);
+					project.manifest.entry, fileCache);
 				{
 					path: item.path, relPath: info.relPath, source: info.source, module: info.module,
 					dependency: !item.isRoot
 				};
-			}]);
+			}], fileCache);
 		}
 		var failed = false,
 			prepared:Map<Int, LintMember> = [];
@@ -433,15 +447,19 @@ class TypedLint {
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
 	static function projectFileInfo(absPath:String, pkg:ResolvedPackage, isRoot:Bool,
-			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:Null<String>):{
+			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:Null<String>,
+			?fileCache:Map<String, String>):{
 				relPath:String,
 				source:String,
 				module:String
 			} {
 		var normalized = Path.normalize(absPath),
-			source = File.getContent(normalized),
+			cached = fileCache == null ? null : fileCache.get(normalized),
+			source = cached != null ? cached : File.getContent(normalized),
 			bestRoot:Null<String> = null,
 			bestRel:Null<String> = null;
+		if (fileCache != null && cached == null)
+			fileCache.set(normalized, source);
 		for (sourceRoot in pkg.sourceRoots) {
 			var normRoot = Path.removeTrailingSlashes(Path.normalize(FileSystem.exists(sourceRoot)
 				? FileSystem.fullPath(sourceRoot) : sourceRoot));
@@ -834,10 +852,14 @@ class TypedLint {
 		pkg:ResolvedPackage,
 		isRoot:Bool
 	}>>, allLintedPaths:Array<String>,
-			workspaceFiles:WorkspaceFiles, stdlib:String):TypedLintReport {
-		var failed = false,
+			workspaceFiles:WorkspaceFiles, stdlib:String, shareTyping:Bool = true,
+			?fileCache:Map<String, String>, ?canonCache:Map<String, String>):TypedLintReport {
+		var filesCache = fileCache ?? new Map<String, String>(),
+			pathCache = canonCache ?? new Map<String, String>(),
+			failed = false,
 			globalReached:Map<String, Bool> = [],
 			analyzedMembers:Map<Int, Bool> = [],
+			clearedNames:Array<String> = [],
 			candidates:Map<String, {
 				fn:compiler.service.UnreachableFunctions.UnreachableFunction,
 				isLibrary:Bool,
@@ -845,18 +867,76 @@ class TypedLint {
 				owners:Array<Int>
 			}> = [];
 
-		function analyzeMember(memberIndex:Int, extraOwned:Array<{
+		inline function cachedCanonical(path:String):String {
+			var cached = pathCache.get(path);
+			if (cached != null)
+				return Path.removeTrailingSlashes(cached);
+			var resolved = canonicalPath(path);
+			pathCache.set(path, resolved);
+			return resolved;
+		}
+
+		function recordResult(memberIndex:Int, entryModule:Null<String>,
+				found:compiler.service.UnreachableFunctions.UnreachableAnalysis, recordCandidates:Bool,
+				sharedWithOwners:Null<Map<Int, Bool>>):Void {
+			for (name in found.reached.keys())
+				globalReached.set(name, true);
+			if (entryModule == null) {
+				if (recordCandidates)
+					for (unreachedFunction in found.unreached) {
+						var existing = candidates.get(unreachedFunction.name);
+						if (existing == null)
+							candidates.set(unreachedFunction.name, {
+								fn: unreachedFunction,
+								isLibrary: true,
+								entries: [],
+								owners: [memberIndex]
+							});
+						else if (existing.owners.indexOf(memberIndex) < 0)
+							existing.owners.push(memberIndex);
+					}
+			} else if (recordCandidates) {
+				for (unreachedFunction in found.unreached) {
+					var existing = candidates.get(unreachedFunction.name);
+					if (existing == null)
+						candidates.set(unreachedFunction.name, {
+							fn: unreachedFunction,
+							isLibrary: false,
+							entries: [entryModule],
+							owners: [memberIndex]
+						});
+					else {
+						if (!existing.isLibrary && existing.entries.indexOf(entryModule) < 0)
+							existing.entries.push(entryModule);
+						if (existing.owners.indexOf(memberIndex) < 0)
+							existing.owners.push(memberIndex);
+					}
+				}
+			} else if (sharedWithOwners != null) {
+				for (name => candidate in candidates) {
+					if (candidate.isLibrary || globalReached.exists(name)
+						|| candidate.entries.indexOf(entryModule) >= 0)
+						continue;
+					for (ownerIndex in candidate.owners)
+						if (sharedWithOwners.exists(ownerIndex)) {
+							candidate.entries.push(entryModule);
+							break;
+						}
+				}
+			}
+		}
+
+		function collectMemberFiles(memberIndex:Int, extraOwned:Array<{
 			path:String,
 			pkg:ResolvedPackage,
 			isRoot:Bool
-		}>, recordCandidates:Bool, sharedWithOwners:Null<Map<Int, Bool>>):Void {
-			analyzedMembers.set(memberIndex, true);
-			var entry = members[memberIndex],
-				project = entry.project,
-				entryModule = project.manifest.entry;
-			// Collect all non-excluded sources of this member's own root package so intra-library callers outside
-			// `filterPaths` (or excluded only by `excludeFilesByRule`) are still analyzed.
-			var memberFiles:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}> = [],
+		}>):Array<{
+			path:String,
+			pkg:ResolvedPackage,
+			isRoot:Bool
+		}> {
+			var project = members[memberIndex].project,
+				memberFiles:Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}> = [],
 				fileSeen:Map<String, Bool> = [];
 			function addMemberFile(path:String, pkg:ResolvedPackage, isRoot:Bool):Void {
 				if (!fileSeen.exists(path)) {
@@ -867,7 +947,7 @@ class TypedLint {
 			for (src in project.rootPackage.sources) {
 				if (!StringTools.endsWith(src, ".hx"))
 					continue;
-				var abs = Path.normalize(FileSystem.exists(src) ? FileSystem.fullPath(src) : src);
+				var abs = cachedCanonical(src);
 				if (workspaceFiles.excludes(abs))
 					continue;
 				addMemberFile(abs, project.rootPackage, true);
@@ -875,29 +955,61 @@ class TypedLint {
 			for (item in extraOwned)
 				addMemberFile(item.path, item.pkg, item.isRoot);
 			memberFiles.sort((left, right) -> Reflect.compare(left.path, right.path));
-			if (memberFiles.length == 0)
-				return;
+			return memberFiles;
+		}
+
+		function buildLintMember(memberIndex:Int, memberFiles:Array<{
+			path:String,
+			pkg:ResolvedPackage,
+			isRoot:Bool
+		}>):LintMember {
+			var entry = members[memberIndex], project = entry.project;
+			return new LintMember(entry.name, project, entry.layout, inputs -> [for (item in memberFiles) {
+				var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
+					project.manifest.entry, filesCache);
+				{
+					path: item.path, relPath: info.relPath, source: info.source, module: info.module,
+					dependency: !item.isRoot
+				};
+			}], filesCache);
+		}
+
+		function rootsFor(member:LintMember, entryModule:Null<String>):Array<String> {
+			if (entryModule != null)
+				return [entryModule];
+			var libModules:Array<String> = [], modSeen:Map<String, Bool> = [];
+			for (src in member.sources)
+				if (!src.dependency && !modSeen.exists(src.module)) {
+					modSeen.set(src.module, true);
+					libModules.push(src.module);
+				}
+			return libModules.length > 0 ? libModules : member.modules.copy();
+		}
+
+		function analyzeMember(memberIndex:Int, extraOwned:Array<{
+			path:String,
+			pkg:ResolvedPackage,
+			isRoot:Bool
+		}>, recordCandidates:Bool, sharedWithOwners:Null<Map<Int, Bool>>, ?prepared:LintMember):Void {
+			analyzedMembers.set(memberIndex, true);
+			var entry = members[memberIndex],
+				project = entry.project,
+				entryModule = project.manifest.entry;
 
 			var compiler:Null<Compiler> = null;
 			try {
-				var member = new LintMember(entry.name, project, entry.layout, inputs -> [for (item in memberFiles) {
-					var info = projectFileInfo(item.path, item.pkg, item.isRoot, inputs.packageRoots,
-						project.manifest.entry);
-					{
-						path: item.path, relPath: info.relPath, source: info.source, module: info.module,
-						dependency: !item.isRoot
-					};
-				}]);
+				var member:LintMember;
+				if (prepared != null) {
+					member = prepared;
+				} else {
+					var memberFiles = collectMemberFiles(memberIndex, extraOwned);
+					if (memberFiles.length == 0)
+						return;
+					member = buildLintMember(memberIndex, memberFiles);
+				}
 				compiler = member.compiler(stdlib);
 				if (entryModule == null) {
-					var libModules:Array<String> = [], modSeen:Map<String, Bool> = [];
-					for (src in member.sources)
-						if (!src.dependency && !modSeen.exists(src.module)) {
-							modSeen.set(src.module, true);
-							libModules.push(src.module);
-						}
-					if (libModules.length == 0)
-						libModules = member.modules.copy();
+					var libModules = rootsFor(member, null);
 					if (libModules.length > 0) {
 						var libModuleMap:Map<String, Bool> = [for (name in libModules) name => true];
 						var analysis = compiler.analyze(compiler.modules.ModuleReachability.NO_ENTRY, null, {
@@ -909,21 +1021,7 @@ class TypedLint {
 						});
 						var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis,
 							recordCandidates ? libModules : [], libModuleMap);
-						for (name in found.reached.keys())
-							globalReached.set(name, true);
-						if (recordCandidates)
-							for (unreachedFunction in found.unreached) {
-								var existing = candidates.get(unreachedFunction.name);
-								if (existing == null)
-									candidates.set(unreachedFunction.name, {
-										fn: unreachedFunction,
-										isLibrary: true,
-										entries: [],
-										owners: [memberIndex]
-									});
-								else if (existing.owners.indexOf(memberIndex) < 0)
-									existing.owners.push(memberIndex);
-							}
+						recordResult(memberIndex, null, found, recordCandidates, sharedWithOwners);
 					}
 				} else {
 					var exported = [for (point in LiveEntryPoints.ALL) entryModule + "." + point];
@@ -943,37 +1041,7 @@ class TypedLint {
 						}
 					var found = compiler.service.UnreachableFunctions.findInTyped(compiler, analysis, ownInGraph, null,
 						entryModule, exported);
-					for (name in found.reached.keys())
-						globalReached.set(name, true);
-					if (recordCandidates) {
-						for (unreachedFunction in found.unreached) {
-							var existing = candidates.get(unreachedFunction.name);
-							if (existing == null)
-								candidates.set(unreachedFunction.name, {
-									fn: unreachedFunction,
-									isLibrary: false,
-									entries: [entryModule],
-									owners: [memberIndex]
-								});
-							else {
-								if (!existing.isLibrary && existing.entries.indexOf(entryModule) < 0)
-									existing.entries.push(entryModule);
-								if (existing.owners.indexOf(memberIndex) < 0)
-									existing.owners.push(memberIndex);
-							}
-						}
-					} else if (sharedWithOwners != null) {
-						for (name => candidate in candidates) {
-							if (candidate.isLibrary || globalReached.exists(name)
-								|| candidate.entries.indexOf(entryModule) >= 0)
-								continue;
-							for (ownerIndex in candidate.owners)
-								if (sharedWithOwners.exists(ownerIndex)) {
-									candidate.entries.push(entryModule);
-									break;
-								}
-						}
-					}
+					recordResult(memberIndex, entryModule, found, recordCandidates, sharedWithOwners);
 				}
 			} catch (error:CompileError) {
 				if (recordCandidates) {
@@ -990,12 +1058,53 @@ class TypedLint {
 			}
 		}
 
-		// Phase 1: analyze every workspace member owning at least one linted file.
-		for (memberIndex in 0...members.length) {
-			var owned = ownedByMember[memberIndex];
-			if (owned.length == 0)
+		// Phase 1: analyze every workspace member owning at least one linted file, sharing typing across compatible members.
+		var phase1Indices:Array<Int> = [];
+		for (memberIndex in 0...members.length)
+			if (ownedByMember[memberIndex].length > 0)
+				phase1Indices.push(memberIndex);
+
+		var preparedPhase1:Map<Int, LintMember> = [];
+		if (shareTyping && phase1Indices.length >= 2) {
+			var specs:Array<UnreachableMemberSpec> = [];
+			for (memberIndex in phase1Indices) {
+				var memberFiles = collectMemberFiles(memberIndex, ownedByMember[memberIndex]);
+				if (memberFiles.length == 0) {
+					analyzedMembers.set(memberIndex, true);
+					continue;
+				}
+				try {
+					var member = buildLintMember(memberIndex, memberFiles),
+						entryModule = members[memberIndex].project.manifest.entry,
+						roots = rootsFor(member, entryModule);
+					preparedPhase1.set(memberIndex, member);
+					if (roots.length > 0)
+						specs.push({
+							index: memberIndex,
+							member: member,
+							entryModule: entryModule,
+							roots: roots,
+							recordCandidates: true
+						});
+				} catch (_:haxe.Exception) {
+					// Reported below via standalone fallback.
+				}
+			}
+			if (specs.length >= 2) {
+				var answered = SharedLint.analyzeUnreachable(specs, stdlib, (spec, found) -> {
+					recordResult(spec.index, spec.entryModule, found, true, null);
+				});
+				for (memberIndex in answered) {
+					analyzedMembers.set(memberIndex, true);
+					clearedNames.push(members[memberIndex].name);
+				}
+			}
+		}
+
+		for (memberIndex in phase1Indices) {
+			if (analyzedMembers.exists(memberIndex))
 				continue;
-			analyzeMember(memberIndex, owned, true, null);
+			analyzeMember(memberIndex, ownedByMember[memberIndex], true, null, preparedPhase1.get(memberIndex));
 		}
 
 		// Phase 2: lazily check unanalyzed sibling/dependent workspace manifests when linted candidates remain.
@@ -1045,10 +1154,10 @@ class TypedLint {
 				var srcFiles:Map<String, Bool> = [];
 				for (src in ownerProject.rootPackage.sources)
 					if (StringTools.endsWith(src, ".hx"))
-						srcFiles.set(canonicalPath(src), true);
+						srcFiles.set(cachedCanonical(src), true);
 				ownerInfo.set(ownerIndex, {
-					root: canonicalPath(ownerProject.root),
-					sourceRoots: [for (r in ownerProject.rootPackage.sourceRoots) canonicalPath(r)],
+					root: cachedCanonical(ownerProject.root),
+					sourceRoots: [for (r in ownerProject.rootPackage.sourceRoots) cachedCanonical(r)],
 					sourceFiles: srcFiles,
 					friends: ownerProject.manifest.friends,
 					isExecutable: ownerProject.manifest.entry != null,
@@ -1056,16 +1165,15 @@ class TypedLint {
 				});
 			}
 
-			var fileTextCache:Map<String, String> = [];
 			function fileMentionsAny(path:String, tokens:Array<String>):Bool {
-				var abs = canonicalPath(path);
+				var abs = cachedCanonical(path);
 				if (workspaceFiles.excludes(abs))
 					return false;
-				var cached = fileTextCache.get(abs);
+				var cached = filesCache.get(abs);
 				var text:String;
 				if (cached == null) {
 					text = FileSystem.exists(abs) ? File.getContent(abs) : "";
-					fileTextCache.set(abs, text);
+					filesCache.set(abs, text);
 				} else {
 					text = cached;
 				}
@@ -1084,7 +1192,7 @@ class TypedLint {
 						return true;
 				// Also scan intermediate executable dependencies (e.g. an example harness run by a test project).
 				for (dep in otherProject.packages.packages) {
-					if (dep.manifest.entry == null || canonicalPath(dep.root) == ownerRoot)
+					if (dep.manifest.entry == null || cachedCanonical(dep.root) == ownerRoot)
 						continue;
 					for (src in dep.sources)
 						if (StringTools.endsWith(src, ".hx") && fileMentionsAny(src, tokens))
@@ -1104,10 +1212,10 @@ class TypedLint {
 				if (analyzedMembers.exists(otherIndex))
 					continue;
 				var otherProject = members[otherIndex].project;
-				var otherSourceRoots = [for (r in otherProject.rootPackage.sourceRoots) canonicalPath(r)];
+				var otherSourceRoots = [for (r in otherProject.rootPackage.sourceRoots) cachedCanonical(r)];
 				var otherDepRoots:Map<String, String> = [];
 				for (dep in otherProject.packages.packages)
-					otherDepRoots.set(canonicalPath(dep.root), dep.name);
+					otherDepRoots.set(cachedCanonical(dep.root), dep.name);
 
 				var bestTier = 3,
 					forOwners:Array<Int> = [],
@@ -1121,7 +1229,7 @@ class TypedLint {
 						}
 					if (!sharesRoot)
 						for (src in otherProject.rootPackage.sources)
-							if (StringTools.endsWith(src, ".hx") && info.sourceFiles.exists(canonicalPath(src))) {
+							if (StringTools.endsWith(src, ".hx") && info.sourceFiles.exists(cachedCanonical(src))) {
 								sharesRoot = true;
 								break;
 							}
@@ -1162,29 +1270,109 @@ class TypedLint {
 				return left.index - right.index;
 			});
 
-			for (item in phase2Queue) {
-				var stillNeeded = false;
+			function itemStillNeeded(item:{
+				index:Int,
+				tier:Int,
+				depCount:Int,
+				forOwners:Array<Int>,
+				sharedOwners:Map<Int, Bool>
+			}):Bool {
 				var otherName = members[item.index].project.rootPackage.name;
 				for (ownerIndex in item.forOwners) {
 					if (!remaining.exists(ownerIndex))
 						continue;
-					if (item.sharedOwners.exists(ownerIndex)) {
-						stillNeeded = true;
-						break;
-					}
+					if (item.sharedOwners.exists(ownerIndex))
+						return true;
 					var info = ownerInfo.get(ownerIndex);
 					if (info == null || info.isExecutable || info.friends.indexOf(otherName) >= 0
-						|| memberMentionsAny(item.index, info.root, currentTokensFor(ownerIndex))) {
-						stillNeeded = true;
-						break;
-					}
+						|| memberMentionsAny(item.index, info.root, currentTokensFor(ownerIndex)))
+						return true;
 				}
-				if (!stillNeeded)
+				return false;
+			}
+
+			// Probe the cheapest candidate(s) lazily first so a single direct test/sibling hit exits immediately;
+			// batch any larger remaining Phase 2 set via SharedLint when `shareTyping` is enabled.
+			var probeLimit = shareTyping ? 2 : phase2Queue.length,
+				probed = 0,
+				queuePos = 0;
+			while (queuePos < phase2Queue.length && probed < probeLimit) {
+				var item = phase2Queue[queuePos++];
+				if (!itemStillNeeded(item))
 					continue;
+				probed++;
 				analyzeMember(item.index, [], false, item.sharedOwners);
 				remaining = unresolvedOwners();
 				if (!hasAnyOwner(remaining))
 					break;
+			}
+
+			if (hasAnyOwner(remaining) && queuePos < phase2Queue.length) {
+				var batchItems:Array<{
+					index:Int,
+					tier:Int,
+					depCount:Int,
+					forOwners:Array<Int>,
+					sharedOwners:Map<Int, Bool>
+				}> = [];
+				while (queuePos < phase2Queue.length) {
+					var item = phase2Queue[queuePos++];
+					if (itemStillNeeded(item))
+						batchItems.push(item);
+				}
+				if (batchItems.length >= 2 && shareTyping) {
+					var specs:Array<UnreachableMemberSpec> = [],
+						preparedPhase2:Map<Int, LintMember> = [],
+						sharedByIndex:Map<Int, Map<Int, Bool>> = [];
+					for (item in batchItems) {
+						sharedByIndex.set(item.index, item.sharedOwners);
+						var memberFiles = collectMemberFiles(item.index, []);
+						if (memberFiles.length == 0) {
+							analyzedMembers.set(item.index, true);
+							continue;
+						}
+						try {
+							var member = buildLintMember(item.index, memberFiles),
+								entryModule = members[item.index].project.manifest.entry,
+								roots = rootsFor(member, entryModule);
+							preparedPhase2.set(item.index, member);
+							if (roots.length > 0)
+								specs.push({
+									index: item.index,
+									member: member,
+									entryModule: entryModule,
+									roots: roots,
+									recordCandidates: false
+								});
+						} catch (_:haxe.Exception) {}
+					}
+					if (specs.length >= 2) {
+						var answered = SharedLint.analyzeUnreachable(specs, stdlib, (spec, found) -> {
+							recordResult(spec.index, spec.entryModule, found, false, sharedByIndex.get(spec.index));
+						});
+						for (memberIndex in answered)
+							analyzedMembers.set(memberIndex, true);
+						remaining = unresolvedOwners();
+					}
+					if (hasAnyOwner(remaining))
+						for (item in batchItems) {
+							if (analyzedMembers.exists(item.index) || !itemStillNeeded(item))
+								continue;
+							analyzeMember(item.index, [], false, item.sharedOwners, preparedPhase2.get(item.index));
+							remaining = unresolvedOwners();
+							if (!hasAnyOwner(remaining))
+								break;
+						}
+				} else {
+					for (item in batchItems) {
+						if (!itemStillNeeded(item))
+							continue;
+						analyzeMember(item.index, [], false, item.sharedOwners);
+						remaining = unresolvedOwners();
+						if (!hasAnyOwner(remaining))
+							break;
+					}
+				}
 			}
 		}
 
@@ -1199,7 +1387,7 @@ class TypedLint {
 				}
 		]);
 		var files:Array<LintedFile> = [for (path in allLintedPaths) {display: path, absolute: path}];
-		return {lines: lint.lines(files), failed: failed, cleared: []};
+		return {lines: lint.lines(files), failed: failed, cleared: clearedNames};
 	}
 
 	static function canonicalPath(path:String):String

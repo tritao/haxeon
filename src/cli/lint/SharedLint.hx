@@ -2,6 +2,7 @@ package cli.lint;
 
 import build.TargetLayout;
 import build.generator.GeneratorBuild;
+import cli.live.LiveEntryPoints;
 import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.AnalysisResult;
@@ -14,13 +15,25 @@ import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ffi.hxi.HxiParser;
 import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.modules.ModulePath;
+import compiler.modules.ModuleReachability;
 import compiler.modules.SharedHelperModule;
+import compiler.service.UnreachableFunctions;
+import compiler.service.UnreachableFunctions.UnreachableAnalysis;
 import haxe.io.Path;
 import project.CompilerInputs;
 import project.ResolvedProject;
 import project.ShaderInputs;
 import sys.FileSystem;
 import sys.io.File;
+
+/** One member scheduled into a shared `unreachable` lint pass (`SharedLint.analyzeUnreachable`). */
+typedef UnreachableMemberSpec = {
+	final index:Int;
+	final member:LintMember;
+	final entryModule:Null<String>;
+	final roots:Array<String>;
+	final recordCandidates:Bool;
+}
 
 /** A file a workspace's lint reads as a source of one member. */
 typedef LintSource = {
@@ -65,19 +78,30 @@ class LintMember {
 
 	/** The inputs of `project`, whose generated sources are made first; `read` gives a file of `files` as the project names it. */
 	public function new(name:String, project:ResolvedProject, layout:TargetLayout,
-			sourcesOf:CompilerInputs->Array<LintSource>) {
+			sourcesOf:CompilerInputs->Array<LintSource>, ?fileCache:Map<String, String>) {
 		this.name = name;
+		inline function readFile(path:String):String {
+			if (fileCache != null) {
+				var cached = fileCache.get(path);
+				if (cached != null)
+					return cached;
+				var text = File.getContent(path);
+				fileCache.set(path, text);
+				return text;
+			}
+			return File.getContent(path);
+		}
 		var inputs = CompilerInputs.of(project, layout);
 		if (inputs.generatedSources.length > 0)
 			GeneratorBuild.materialize(project, layout);
 		for (path in inputs.ffiInterfaces)
-			interfaces.set(path, File.getContent(path));
+			interfaces.set(path, readFile(path));
 		for (path in inputs.ffiProjections)
-			projections.set(path, File.getContent(path));
+			projections.set(path, readFile(path));
 		for (ffi in inputs.generatedFfi) {
 			if (!FileSystem.exists(ffi.interfacePath))
 				continue;
-			interfaces.set(ffi.interfacePath, File.getContent(ffi.interfacePath));
+			interfaces.set(ffi.interfacePath, readFile(ffi.interfacePath));
 			var projRoot = ffi.projectionRoot;
 			if (projRoot != null && FileSystem.exists(projRoot) && generatedRoots.indexOf(projRoot) < 0)
 				generatedRoots.push(projRoot);
@@ -111,30 +135,58 @@ class LintMember {
 	static function isDirectory(path:String):Bool
 		return FileSystem.exists(path) && FileSystem.isDirectory(path);
 
-	/** The files of each root read so far, which many members share. */
-	static final listed:Map<String, Array<String>> = [];
+	/** The `.hx` files of each root read so far (with their declared package), which many members share. */
+	static final listed:Map<String, Array<{rel:String, path:String, declared:String}>> = [];
 
 	var heldFiles:Null<Map<String, String>> = null;
 	var nameUses:Null<NameUses> = null;
 
-	/** The `.hx` files the member's roots hold, by package and path in the root: one name for two files is an error in a compile. */
+	/**
+	 * The modules the member's roots actually hold under `ModuleSourceLoader`'s package rules, keyed by canonical module
+	 * name: two roots only collide in a shared compiler when they map the same module name to different files.
+	 */
 	public function held():Map<String, String> {
 		var known = heldFiles;
 		if (known != null)
 			return known;
 		var result:Map<String, String> = [];
 		for (root in roots) {
-			var base = canonicalPath(root.path), names = listed.get(base);
-			if (names == null) {
-				names = [];
-				list(base, "", names);
-				listed.set(base, names);
+			var base = canonicalPath(root.path), entries = listed.get(base);
+			if (entries == null) {
+				entries = [];
+				list(base, "", entries);
+				listed.set(base, entries);
 			}
-			for (name in names)
-				result.set((root.packageName ?? "") + "=" + name, base + "/" + name);
+			var pkg = root.packageName;
+			for (entry in entries) {
+				var mod = moduleHeldByRoot(entry.rel, entry.declared, pkg);
+				if (mod != null)
+					result.set(mod, entry.path);
+			}
 		}
 		heldFiles = result;
 		return result;
+	}
+
+	static function moduleHeldByRoot(rel:String, declared:String, packageName:Null<String>):Null<String> {
+		if (rel == "import.hx" || StringTools.endsWith(rel, "/import.hx"))
+			return null;
+		var relative = ModulePath.fromFile(rel),
+			dot = relative.lastIndexOf("."),
+			relPkg = dot < 0 ? "" : relative.substr(0, dot);
+		if (packageName == null)
+			return declared.length == 0 || declared == relPkg ? relative : null;
+		if ((relPkg == packageName || StringTools.startsWith(relPkg, packageName + "."))
+			&& (declared.length == 0 || declared == relPkg))
+			return relative;
+		if (declared.length == 0)
+			return null;
+		var scoped = ModulePath.inPackageRoot(relative, packageName, declared),
+			sDot = scoped.lastIndexOf("."),
+			scopedPkg = sDot < 0 ? "" : scoped.substr(0, sDot);
+		return scopedPkg == declared
+			&& (scopedPkg == packageName || StringTools.startsWith(scopedPkg, packageName + "."))
+			? scoped : null;
 	}
 
 	public function names():NameUses {
@@ -144,12 +196,13 @@ class LintMember {
 		return known;
 	}
 
-	static function list(root:String, within:String, into:Array<String>):Void {
+	static function list(root:String, within:String, into:Array<{rel:String, path:String, declared:String}>):Void {
 		for (entry in FileSystem.readDirectory(root + "/" + within)) {
 			var path = within + entry;
-			if (StringTools.endsWith(entry, ".hx"))
-				into.push(path);
-			else if (entry.indexOf(".") < 0 && FileSystem.isDirectory(root + "/" + path))
+			if (StringTools.endsWith(entry, ".hx")) {
+				var full = root + "/" + path;
+				into.push({rel: path, path: full, declared: ModulePath.declaredPackage(File.getContent(full))});
+			} else if (entry.indexOf(".") < 0 && FileSystem.isDirectory(root + "/" + path))
 				list(root, path + "/", into);
 		}
 	}
@@ -254,17 +307,15 @@ private class NameUses {
 		return order;
 	}
 
-	/** Of the files `holds`, by package and path in the root (`LintMember.held`). */
+	/** Of the modules `holds`, by canonical module name (`LintMember.held`). */
 	public static function of(holds:Map<String, String>):NameUses {
 		var uses = new NameUses(), known:Map<String, Bool> = [];
-		for (key => path in holds) {
-			// A flat package's files are at the top of its root, and name their package.
-			if (key.indexOf("/", key.indexOf("=")) >= 0 || ModulePath.declaredPackage(File.getContent(path)) != "")
+		for (moduleName => _ in holds) {
+			if (moduleName.indexOf(".") >= 0)
 				continue;
-			var name = Path.withoutExtension(key.substr(key.indexOf("=") + 1));
-			if (!known.exists(name)) {
-				known.set(name, true);
-				uses.held.push(name);
+			if (!known.exists(moduleName)) {
+				known.set(moduleName, true);
+				uses.held.push(moduleName);
 			}
 		}
 		for (path in holds)
@@ -316,9 +367,19 @@ private class NameUses {
 			|| code >= "0".code && code <= "9".code;
 }
 
+/** Per-run caches shared across `LintGroup` construction within a single `SharedLint` call. */
+private class GroupCaches {
+	public final generatedFiles:Map<String, {files:Array<{path:String, text:String}>, digest:String}> = [];
+	public final parsedInterfaces:Map<String, {name:String, dependencies:Array<String>}> = [];
+	public final parsedProjections:Map<String, Null<String>> = [];
+
+	public function new() {}
+}
+
 /** The members one compiler types together. */
 private class LintGroup {
 	public final members:Array<LintMember> = [];
+	final caches:GroupCaches;
 
 	/** Each linted module's file. */
 	final files:Map<String, String> = [];
@@ -344,7 +405,9 @@ private class LintGroup {
 	final interfaces:Map<String, LintInterface> = [];
 	final interfacesOf:Array<Map<String, LintInterface>> = [];
 
-	public function new() {}
+	public function new(caches:GroupCaches) {
+		this.caches = caches;
+	}
 
 	/** Takes `member` in, unless it gives a module, a generated file, an FFI interface or a package another meaning than one here. */
 	public function accept(member:LintMember):Bool {
@@ -371,7 +434,7 @@ private class LintGroup {
 		for (name in names.mentioned)
 			if (unpackaged.exists(name))
 				return false;
-		var own = interfacesIn(member);
+		var own = interfacesIn(member, caches);
 		if (own == null)
 			return false;
 		for (name => shared in own) {
@@ -379,15 +442,17 @@ private class LintGroup {
 			if (known != null && known.identity != shared.identity)
 				return false;
 		}
-		var contents:Map<String, String> = [];
+		var contents:Map<String, {files:Array<{path:String, text:String}>, digest:String}> = [];
 		for (root in member.generatedRoots) {
-			var held = filesUnder(root), digest = [for (file in held) file.path + "\n" + file.text].join("\n");
-			for (file in held) {
+			var entry = cachedFilesUnder(root, caches);
+			var escapes = member.options.escapesByDefault(root + "/_.hx", false);
+			var keyDigest = (escapes ? "E:" : "B:") + entry.digest;
+			for (file in entry.files) {
 				var known = generated.get(file.path);
-				if (known != null && known != digest)
+				if (known != null && known != keyDigest)
 					return false;
 			}
-			contents.set(root, digest);
+			contents.set(root, {files: entry.files, digest: keyDigest});
 		}
 		for (source in member.sources)
 			files.set(source.module, source.path);
@@ -401,16 +466,34 @@ private class LintGroup {
 			if (!interfaces.exists(name))
 				interfaces.set(name, shared);
 		for (root in member.generatedRoots) {
-			var digest = contents.get(root) ?? "";
-			for (file in filesUnder(root))
-				generated.set(file.path, digest);
-			if (!standIns.exists(digest))
-				standIns.set(digest, root);
-			canonical.set(root, standIns.get(digest) ?? root);
+			var entry = contents.get(root);
+			if (entry == null)
+				continue;
+			for (file in entry.files)
+				generated.set(file.path, entry.digest);
+			if (!standIns.exists(entry.digest))
+				standIns.set(entry.digest, root);
+			canonical.set(root, standIns.get(entry.digest) ?? root);
 		}
 		members.push(member);
 		interfacesOf.push(own);
 		return true;
+	}
+
+	static function cachedFilesUnder(root:String,
+			caches:GroupCaches):{
+				files:Array<{path:String, text:String}>,
+				digest:String
+			} {
+		var key = LintMember.canonicalPath(root);
+		var cached = caches.generatedFiles.get(key);
+		if (cached != null)
+			return cached;
+		var held = filesUnder(root);
+		var digest = [for (file in held) file.path + "\n" + file.text].join("\n");
+		var built = {files: held, digest: digest};
+		caches.generatedFiles.set(key, built);
+		return built;
 	}
 
 	/** The `.hx` files under `root`, sorted, each by its path there. */
@@ -432,26 +515,40 @@ private class LintGroup {
 	}
 
 	/** The member's FFI interfaces by name; null when they are not whole, which its own compiler reports. */
-	static function interfacesIn(member:LintMember):Null<Map<String, LintInterface>> {
+	static function interfacesIn(member:LintMember, caches:GroupCaches):Null<Map<String, LintInterface>> {
 		var projections:Map<String, {path:String, text:String}> = [],
 			result:Map<String, LintInterface> = [],
 			needed:Array<String> = [];
 		for (path => text in member.projections) {
-			var name = HxiProjectionProfile.parse(path, text).interfaceName;
+			var key = path + "\n" + text;
+			var name:Null<String>;
+			if (caches.parsedProjections.exists(key))
+				name = caches.parsedProjections.get(key);
+			else {
+				name = HxiProjectionProfile.parse(path, text).interfaceName;
+				caches.parsedProjections.set(key, name);
+			}
 			if (name == null || projections.exists(name))
 				return null;
 			projections.set(name, {path: path, text: text});
 		}
 		for (path => text in member.interfaces) {
-			var model = HxiParser.parse(path, text), projection = projections.get(model.name);
-			if (result.exists(model.name))
+			var key = path + "\n" + text;
+			var parsed = caches.parsedInterfaces.get(key);
+			if (parsed == null) {
+				var model = HxiParser.parse(path, text);
+				parsed = {name: model.name, dependencies: model.dependencies};
+				caches.parsedInterfaces.set(key, parsed);
+			}
+			var projection = projections.get(parsed.name);
+			if (result.exists(parsed.name))
 				return null;
-			result.set(model.name, {
+			result.set(parsed.name, {
 				identity: text + "\n--projection--\n" + (projection == null ? "" : projection.text),
 				path: path,
 				projectionPath: projection == null ? null : projection.path
 			});
-			for (dependency in model.dependencies)
+			for (dependency in parsed.dependencies)
 				needed.push(dependency);
 		}
 		for (name in projections.keys())
@@ -468,11 +565,7 @@ private class LintGroup {
 	/** How many times the group leaves out the members with an error and types the others, before it gives up. */
 	static inline final ATTEMPTS = 8;
 
-	/**
-	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
-	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
-	 */
-	public function clean(stdlib:String, findings:AnalysisResult->Array<String>):Array<LintMember> {
+	function makeSharedCompiler(stdlib:String):{compiler:Compiler, options:SharedOptions} {
 		var texts:Map<String, String> = [], profiles:Map<String, String> = [];
 		for (shared in interfaces) {
 			var projection = shared.projectionPath;
@@ -489,9 +582,36 @@ private class LintGroup {
 		compiler.configure("workspace", "workspace", members[0].defines);
 		compiler.options = options.options;
 		addRoots(compiler, generatedRoots);
+		// Keep `packageCode = false` whenever any member in the group owns the module as a root source.
+		var moduleDependency:Map<String, Bool> = [],
+			sourceByModule:Map<String, LintSource> = [],
+			moduleOrder:Array<String> = [];
 		for (member in members)
-			for (source in member.sources)
-				compiler.update(source.relPath, source.source, source.module, source.path, source.dependency);
+			for (source in member.sources) {
+				var known = moduleDependency.get(source.module);
+				if (known == null) {
+					moduleOrder.push(source.module);
+					sourceByModule.set(source.module, source);
+				}
+				moduleDependency.set(source.module, source.dependency && known != false);
+			}
+		for (mod in moduleOrder) {
+			var source = sourceByModule.get(mod);
+			if (source != null)
+				compiler.update(source.relPath, source.source, source.module, source.path,
+					moduleDependency.get(mod) == true);
+		}
+		return {compiler: compiler, options: options};
+	}
+
+	/**
+	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
+	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
+	 */
+	public function clean(stdlib:String, findings:AnalysisResult->Array<String>):Array<LintMember> {
+		var built = makeSharedCompiler(stdlib),
+			compiler = built.compiler,
+			options = built.options;
 		var typed = [for (index in 0...members.length) index], result:Null<AnalysisResult> = null;
 		for (_ in 0...ATTEMPTS) {
 			if (typed.length < 2)
@@ -527,6 +647,127 @@ private class LintGroup {
 		compiler.retireSources();
 		compiler.close();
 		return proven;
+	}
+
+	/**
+	 * Types all members in this group once with `readsBodies: true` and runs isolated per-member `unreachable` analysis
+	 * via a shared `TypedReachabilityIndex`. Returns the specs whose program matched standalone semantics (`isOwn` and,
+	 * for executables, valid entry point); any remaining specs fall back to standalone analysis.
+	 */
+	public function analyzeUnreachable(stdlib:String, specByMember:haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>,
+			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void):Array<UnreachableMemberSpec> {
+		var built = makeSharedCompiler(stdlib),
+			compiler = built.compiler,
+			options = built.options;
+		var specs = [for (member in members) specByMember.get(member)];
+		var typed = [for (index in 0...members.length) if (specs[index] != null) index],
+			result:Null<AnalysisResult> = null;
+		for (_ in 0...ATTEMPTS) {
+			if (typed.length < 2)
+				break;
+			var modules:Array<String> = [], modSeen:Map<String, Bool> = [];
+			for (index in typed) {
+				var spec = specs[index];
+				if (spec == null)
+					continue;
+				for (module in spec.roots)
+					if (!modSeen.exists(module)) {
+						modSeen.set(module, true);
+						modules.push(module);
+					}
+			}
+			if (modules.length == 0)
+				break;
+			try {
+				result = compiler.analyze(ModuleReachability.NO_ENTRY, null, {
+					requireEntry: false,
+					roots: modules,
+					repairsSyntax: true,
+					indexSemantics: false,
+					readsBodies: true
+				});
+				break;
+			} catch (error:CompileError) {
+				var sound = soundIn(typed, error);
+				if (sound.length == typed.length)
+					break;
+				leaveOut(compiler, typed, sound, specs);
+				typed = sound;
+			}
+		}
+		var analysis = result, answered:Array<UnreachableMemberSpec> = [];
+		if (analysis != null) {
+			var reachIndex = UnreachableFunctions.indexTyped(compiler, analysis);
+			if (reachIndex != null) {
+				var implied = analysis.impliedModules ?? [],
+					holders:Map<String, Array<compiler.modules.ModuleSourceLoader.HeldModule>> = [];
+				for (index in typed) {
+					var spec = specs[index];
+					if (spec == null || spec.roots.length == 0)
+						continue;
+					var entryModule = spec.entryModule;
+					if (entryModule != null && !reachIndex.hasValidExecutableEntry(entryModule))
+						continue;
+					var program = compiler.programOf(spec.roots, implied);
+					if (!isOwn(index, compiler, options, program, holders))
+						continue;
+					if (entryModule == null) {
+						var libModuleMap:Map<String, Bool> = [for (name in spec.roots) name => true];
+						var found = reachIndex.findInProgram(program, spec.recordCandidates ? spec.roots : [],
+							libModuleMap, null, null, true);
+						onResult(spec, found);
+						answered.push(spec);
+					} else {
+						var exported = [for (point in LiveEntryPoints.ALL) entryModule + "." + point];
+						var ownInGraph = spec.recordCandidates ? ownModulesOf(index, compiler, program) : [];
+						var found = reachIndex.findInProgram(program, ownInGraph, null, entryModule, exported, true);
+						onResult(spec, found);
+						answered.push(spec);
+					}
+				}
+			}
+		}
+		compiler.retireSources();
+		compiler.close();
+		return answered;
+	}
+
+	/**
+	 * The modules in `program` that would be non-`packageCode`, non-stdlib modules in `members[index]`'s own compiler.
+	 */
+	function ownModulesOf(index:Int, compiler:Compiler, program:Array<String>):Array<String> {
+		var member = members[index],
+			ownSources:Map<String, Bool> = [for (s in member.sources) if (!s.dependency) s.module => true],
+			projected:Map<String, Bool> = [],
+			ownDirs:Array<String> = [];
+		for (name in interfacesOf[index].keys())
+			for (file in compiler.ffi.projectedFiles(name))
+				projected.set(ModulePath.fromFile(file), true);
+		for (root in member.roots)
+			if (root.packageName == null && !root.dependency)
+				ownDirs.push(Path.addTrailingSlash(LintMember.canonicalPath(root.path)));
+		for (root in member.generatedRoots)
+			ownDirs.push(Path.addTrailingSlash(LintMember.canonicalPath(canonical.get(root) ?? root)));
+		var result:Array<String> = [];
+		for (name in program) {
+			var state = compiler.modules.get(name);
+			if (state == null || state.source.isStandardLibrarySource)
+				continue;
+			if (ownSources.exists(name)) {
+				result.push(name);
+				continue;
+			}
+			var file = state.source.physicalPath;
+			if (projected.exists(name) && !Path.isAbsolute(file))
+				continue;
+			var canon = LintMember.canonicalPath(file);
+			for (dir in ownDirs)
+				if (StringTools.startsWith(canon, dir)) {
+					result.push(name);
+					break;
+				}
+		}
+		return result;
 	}
 
 	/** Adds every member's roots: as a dependency's only where each member that has the root has it as one, which types least of it. */
@@ -593,16 +834,32 @@ private class LintGroup {
 	}
 
 	/** Takes the sources only members of `typed` outside `sound` lint out of `compiler`: one may be a file others read by another name. */
-	function leaveOut(compiler:Compiler, typed:Array<Int>, sound:Array<Int>):Void {
+	function leaveOut(compiler:Compiler, typed:Array<Int>, sound:Array<Int>,
+			?specs:Array<Null<UnreachableMemberSpec>>):Void {
 		var kept:Map<String, Bool> = [];
-		for (index in sound)
+		for (index in sound) {
 			for (module in members[index].modules)
 				kept.set(module, true);
+			if (specs != null) {
+				var spec = specs[index];
+				if (spec != null)
+					for (module in spec.roots)
+						kept.set(module, true);
+			}
+		}
 		for (index in typed)
-			if (sound.indexOf(index) < 0)
+			if (sound.indexOf(index) < 0) {
 				for (module in members[index].modules)
 					if (!kept.exists(module))
 						compiler.removeModule(module);
+				if (specs != null) {
+					var spec = specs[index];
+					if (spec != null)
+						for (module in spec.roots)
+							if (!kept.exists(module))
+								compiler.removeModule(module);
+				}
+			}
 	}
 
 	static function anyFound(compiler:Compiler, program:Array<String>, found:Map<String, Bool>):Bool {
@@ -705,10 +962,11 @@ class SharedLint {
 			findings:AnalysisResult->Array<String>):Array<LintMember> {
 		var proven:Array<LintMember> = [],
 			pending = [for (member in members) if (member.modules.length > 0) member],
-			tried = 0;
+			tried = 0,
+			caches = new GroupCaches();
 		for (_ in 0...ROUNDS) {
 			var known = proven.length, reporting:Array<LintMember> = [];
-			for (group in groupsOf(pending)) {
+			for (group in groupsOf(pending, caches)) {
 				if (group.members.length < 2)
 					continue;
 				try {
@@ -730,8 +988,55 @@ class SharedLint {
 		return proven;
 	}
 
+	/**
+	 * Types compatible workspace members together for `unreachable` lint and delivers isolated per-member reachability
+	 * results to `onResult`. Returns the `spec.index` values answered by shared typing; any remaining members must be
+	 * analyzed standalone.
+	 */
+	public static function analyzeUnreachable(specs:Array<UnreachableMemberSpec>, stdlib:String,
+			onResult:(UnreachableMemberSpec, UnreachableAnalysis) -> Void):Array<Int> {
+		var answered:Array<Int> = [],
+			answeredSet:Map<Int, Bool> = [],
+			pending = [for (spec in specs) if (spec.roots.length > 0) spec],
+			caches = new GroupCaches();
+		for (_ in 0...ROUNDS) {
+			if (pending.length < 2)
+				break;
+			var known = answered.length,
+				specByMember = new haxe.ds.ObjectMap<LintMember, UnreachableMemberSpec>(),
+				members:Array<LintMember> = [],
+				failedMembers = new haxe.ds.ObjectMap<LintMember, Bool>();
+			for (spec in pending) {
+				specByMember.set(spec.member, spec);
+				members.push(spec.member);
+			}
+			for (group in groupsOf(members, caches)) {
+				if (group.members.length < 2)
+					continue;
+				try {
+					for (spec in group.analyzeUnreachable(stdlib, specByMember, onResult))
+						if (!answeredSet.exists(spec.index)) {
+							answeredSet.set(spec.index, true);
+							answered.push(spec.index);
+						}
+				} catch (_:haxe.Exception) {
+					// Fall back to standalone for this group's members.
+				}
+				for (member in group.reporting)
+					failedMembers.set(member, true);
+			}
+			if (answered.length == known)
+				break;
+			pending = [
+				for (spec in pending)
+					if (!answeredSet.exists(spec.index) && !failedMembers.exists(spec.member)) spec
+			];
+		}
+		return answered;
+	}
+
 	/** `members` in groups one compiler can hold; without those whose inputs do not parse, which their own compiler reports. */
-	static function groupsOf(members:Array<LintMember>):Array<LintGroup> {
+	static function groupsOf(members:Array<LintMember>, caches:GroupCaches):Array<LintGroup> {
 		var groups:Array<{profile:String, group:LintGroup}> = [];
 		for (index in NameUses.calmestFirst(members)) {
 			var member = members[index],
@@ -742,7 +1047,7 @@ class SharedLint {
 					if (!taken && entry.profile == profile)
 						taken = entry.group.accept(member);
 				if (!taken) {
-					var group = new LintGroup();
+					var group = new LintGroup(caches);
 					if (group.accept(member))
 						groups.push({profile: profile, group: group});
 				}

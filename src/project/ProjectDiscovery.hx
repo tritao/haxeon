@@ -23,11 +23,16 @@ class ProjectDiscovery {
 	 * `requireNativeInputs` is `false` for check-only commands that never build native libraries.
 	 */
 	public static function resolve(manifestPath:String, ?target:Target, offline:Bool = false,
+			?program:PackageManifest, requireNativeInputs:Bool = true):ResolvedProject
+		return resolveWith(new PackageResolver(sourceAcquirer(offline)), manifestPath, target, program,
+			requireNativeInputs);
+
+	/** Resolves using a caller-owned `PackageResolver` (e.g. a batch-cached resolver across a workspace). */
+	public static function resolveWith(resolver:PackageResolver, manifestPath:String, ?target:Target,
 			?program:PackageManifest, requireNativeInputs:Bool = true):ResolvedProject {
 		var lockPath = lockfilePath(manifestPath),
 			lockfile = FileSystem.exists(lockPath) ? PackageLockfile.parse(lockPath, File.getContent(lockPath)) : null;
-		return new PackageResolver(sourceAcquirer(offline)).resolve(manifestPath, lockfile, lockfile != null, target,
-			program, false, requireNativeInputs);
+		return resolver.resolve(manifestPath, lockfile, lockfile != null, target, program, false, requireNativeInputs);
 	}
 
 	/** What every `haxeon` command acquires packages with: the source cache, and the SDK's registry as the `haxeon` registry. */

@@ -18,9 +18,85 @@ import sys.io.File;
 /** Resolves a package graph independently of the source acquisition mechanism. */
 class PackageResolver {
 	final sourceAcquirer:SourceAcquirer;
+	final batchCache:Bool;
+	final parsedManifests:Map<String, PackageManifest> = [];
+	final collectedSourcesByRoot:Map<String, Array<String>> = [];
+	final fullPaths:Map<String, String> = [];
+	final filePaths:Map<String, String> = [];
+	final dirPaths:Map<String, String> = [];
+	final hxiInterfaceNames:Map<String, String> = [];
+	final hxiProjectionNames:Map<String, String> = [];
 
-	public function new(sourceAcquirer:SourceAcquirer)
+	public function new(sourceAcquirer:SourceAcquirer, batchCache:Bool = false) {
 		this.sourceAcquirer = sourceAcquirer;
+		this.batchCache = batchCache;
+	}
+
+	function parseManifest(path:String):PackageManifest {
+		if (batchCache) {
+			var cached = parsedManifests.get(path);
+			if (cached != null)
+				return cached;
+		}
+		var parsed = PackageManifest.parse(path, File.getContent(path));
+		if (batchCache)
+			parsedManifests.set(path, parsed);
+		return parsed;
+	}
+
+	function cachedFullPath(path:String):String {
+		if (batchCache) {
+			var cached = fullPaths.get(path);
+			if (cached != null)
+				return cached;
+		}
+		var resolved = FileSystem.fullPath(path);
+		if (batchCache)
+			fullPaths.set(path, resolved);
+		return resolved;
+	}
+
+	function collectSourcesCached(sourceRoots:Array<String>):Array<String> {
+		if (!batchCache)
+			return collectSources(sourceRoots);
+		var result:Array<String> = [];
+		for (sourceRoot in sourceRoots) {
+			var cached = collectedSourcesByRoot.get(sourceRoot);
+			if (cached == null) {
+				cached = [];
+				collect(sourceRoot, cached);
+				collectedSourcesByRoot.set(sourceRoot, cached);
+			}
+			for (path in cached)
+				result.push(path);
+		}
+		result.sort(Reflect.compare);
+		return result;
+	}
+
+	function interfaceNameOf(path:String):String {
+		if (batchCache) {
+			var cached = hxiInterfaceNames.get(path);
+			if (cached != null)
+				return cached;
+		}
+		var name = compiler.ffi.hxi.HxiParser.interfaceOf(path, File.getContent(path));
+		if (batchCache)
+			hxiInterfaceNames.set(path, name);
+		return name;
+	}
+
+	function projectionNameOf(path:String):String {
+		if (batchCache) {
+			var cached = hxiProjectionNames.get(path);
+			if (cached != null)
+				return cached;
+		}
+		var name = compiler.ffi.hxi.HxiProjectionProfile.interfaceOf(path, File.getContent(path));
+		if (batchCache)
+			hxiProjectionNames.set(path, name);
+		return name;
+	}
 
 	/**
 	 * The project of the manifest at `manifestPath`, or of `program`, a root manifest made in memory (`PackageManifest.program`):
@@ -36,12 +112,11 @@ class PackageResolver {
 		if (locked && lockfile == null)
 			throw new InternalError("haxeon.lock is required for --locked resolution");
 		var absoluteManifest = program != null ? Path.join([
-			FileSystem.fullPath(Path.directory(manifestPath)),
+			cachedFullPath(Path.directory(manifestPath)),
 			Path.withoutDirectory(manifestPath)
 		]) : canonicalExistingFile(manifestPath, 'Project file not found: $manifestPath'),
 			projectRoot = Path.directory(absoluteManifest),
-			rootManifest:PackageManifest = program != null ? program : PackageManifest.parse(absoluteManifest,
-				File.getContent(absoluteManifest)),
+			rootManifest:PackageManifest = program != null ? program : parseManifest(absoluteManifest),
 			requestedTarget:Target = target == null ? Target.parse(rootManifest.target) : target,
 			visited = new Map<String, ResolvedPackage>(),
 			active = new Map<String, Bool>(),
@@ -61,8 +136,7 @@ class PackageResolver {
 				workspaceManifestPath = PackageManifest.find(workspaceRoot);
 			if (workspaceManifestPath == null)
 				throw new InternalError('Workspace member "$workspacePath" has no ${PackageManifest.TOML_NAME} in $workspaceRoot');
-			var workspaceManifest = PackageManifest.parse(workspaceManifestPath,
-				File.getContent(workspaceManifestPath));
+			var workspaceManifest = parseManifest(workspaceManifestPath);
 			if (workspaceManifest.packageName == rootManifest.packageName)
 				throw new InternalError('Workspace member "$workspacePath" duplicates root package "${rootManifest.packageName}"');
 			if (workspaceMembers.exists(workspaceManifest.packageName))
@@ -77,7 +151,7 @@ class PackageResolver {
 				?manifestOverride:String, ?manifestValue:PackageManifest, ?prior:PackageLockEntry):ResolvedPackage {
 			if (manifestValue == null)
 				manifestValue = acquired.manifest;
-			var resolvedRoot = Path.normalize(FileSystem.fullPath(acquired.root)),
+			var resolvedRoot = Path.normalize(cachedFullPath(acquired.root)),
 				manifestFile = manifestOverride != null ? manifestOverride : acquired.manifestFile != null
 					? acquired.manifestFile : PackageManifest.pathIn(resolvedRoot),
 				resolvedManifest = manifestValue != null ? manifestFile : canonicalExistingFile(manifestFile,
@@ -88,8 +162,7 @@ class PackageResolver {
 			var existing = visited.get(resolvedManifest);
 			if (existing != null)
 				return existing;
-			var manifest = manifestValue != null ? manifestValue : PackageManifest.parse(resolvedManifest,
-				File.getContent(resolvedManifest)),
+			var manifest = manifestValue != null ? manifestValue : parseManifest(resolvedManifest),
 				priorManifest = nameToManifest.get(manifest.packageName);
 			if (acquired.compatibility != null)
 				compatibilities.set(manifest.packageName, acquired.compatibility);
@@ -106,9 +179,8 @@ class PackageResolver {
 					for (sourceRoot in manifest.unscopedSourceRoots)
 						resolveDirectory(resolvedRoot, sourceRoot, 'unscoped source root', manifest.packageName)
 				],
-				sources = manifest.legacySources.length == 0 ? collectSources(sourceRoots) : resolveFiles(resolvedRoot,
-					manifest.legacySources,
-					manifest.packageName, "source"),
+				sources = manifest.legacySources.length == 0 ? collectSourcesCached(sourceRoots)
+					: resolveFiles(resolvedRoot, manifest.legacySources, manifest.packageName, "source"),
 				nativeSources:Array<String> = [],
 				includeDirs:Array<String> = [],
 				nativeCMakeInputs:Array<String> = [],
@@ -308,18 +380,34 @@ class PackageResolver {
 			resolvedLockfile);
 	}
 
-	static function canonicalExistingFile(path:String, message:String):String {
+	function canonicalExistingFile(path:String, message:String):String {
 		var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
+		if (batchCache) {
+			var cached = filePaths.get(absolute);
+			if (cached != null)
+				return cached;
+		}
 		if (!FileSystem.exists(absolute) || FileSystem.isDirectory(absolute))
 			throw new InternalError(message);
-		return FileSystem.fullPath(absolute);
+		var resolved = cachedFullPath(absolute);
+		if (batchCache)
+			filePaths.set(absolute, resolved);
+		return resolved;
 	}
 
-	static function resolveDirectory(root:String, relative:String, kind:String, packageName:String):String {
+	function resolveDirectory(root:String, relative:String, kind:String, packageName:String):String {
 		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		if (batchCache) {
+			var cached = dirPaths.get(path);
+			if (cached != null)
+				return cached;
+		}
 		if (!FileSystem.exists(path) || !FileSystem.isDirectory(path))
 			throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
-		return FileSystem.fullPath(path);
+		var resolved = cachedFullPath(path);
+		if (batchCache)
+			dirPaths.set(path, resolved);
+		return resolved;
 	}
 
 	/**
@@ -328,15 +416,15 @@ class PackageResolver {
 	 * interface the package declares for any target (`declared`) is a mistake, not a projection some other build uses.
 	 * Interfaces imported from headers (`imported`, by name) exist on every build.
 	 */
-	static function projectionsFor(packageName:String, projections:Array<String>, interfaces:Array<String>,
+	function projectionsFor(packageName:String, projections:Array<String>, interfaces:Array<String>,
 			declared:Array<String>, imported:Array<String>):Array<String> {
 		inline function names(paths:Array<String>):Array<String>
-			return [for (path in paths) compiler.ffi.hxi.HxiParser.interfaceOf(path, File.getContent(path))];
+			return [for (path in paths) interfaceNameOf(path)];
 		var present = names(interfaces).concat(imported),
 			known = names(declared).concat(imported),
 			result:Array<String> = [];
 		for (path in projections) {
-			var projected = compiler.ffi.hxi.HxiProjectionProfile.interfaceOf(path, File.getContent(path));
+			var projected = projectionNameOf(path);
 			if (known.indexOf(projected) < 0)
 				throw new UsageError('Package "$packageName" lists the projection $path of interface "$projected", '
 					+ 'which none of its FFI interfaces declares');
@@ -346,31 +434,49 @@ class PackageResolver {
 		return result;
 	}
 
-	static function resolveFiles(root:String, paths:Array<String>, packageName:String, kind:String):Array<String> {
+	function resolveFiles(root:String, paths:Array<String>, packageName:String, kind:String):Array<String> {
 		var result = [];
 		for (relative in paths) {
 			var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+			var cached = batchCache ? filePaths.get(path) : null;
+			if (cached != null) {
+				result.push(cached);
+				continue;
+			}
 			if (!FileSystem.exists(path) || FileSystem.isDirectory(path))
 				throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
-			result.push(FileSystem.fullPath(path));
+			var resolved = cachedFullPath(path);
+			if (batchCache)
+				filePaths.set(path, resolved);
+			result.push(resolved);
 		}
 		result.sort(Reflect.compare);
 		return result;
 	}
 
-	static function resolveInput(root:String, relative:String, kind:String, packageName:String):String {
+	function resolveInput(root:String, relative:String, kind:String, packageName:String):String {
 		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
+		if (batchCache) {
+			var cached = fullPaths.get(path);
+			if (cached != null)
+				return cached;
+		}
 		if (!FileSystem.exists(path))
 			throw new InternalError(MissingPath.describe('Package "$packageName" $kind', path));
-		return FileSystem.fullPath(path);
+		return cachedFullPath(path);
 	}
 
-	static function resolveOptionalPath(root:String, relative:String):String {
+	function resolveOptionalPath(root:String, relative:String):String {
 		var path = Path.normalize(Path.isAbsolute(relative) ? relative : Path.join([root, relative]));
-		return FileSystem.exists(path) ? FileSystem.fullPath(path) : path;
+		if (batchCache) {
+			var cached = fullPaths.get(path);
+			if (cached != null)
+				return cached;
+		}
+		return FileSystem.exists(path) ? cachedFullPath(path) : path;
 	}
 
-	static function resolveOptionalPaths(root:String, paths:Array<String>):Array<String> {
+	function resolveOptionalPaths(root:String, paths:Array<String>):Array<String> {
 		var result = [for (relative in paths) resolveOptionalPath(root, relative)];
 		result.sort(Reflect.compare);
 		return result;

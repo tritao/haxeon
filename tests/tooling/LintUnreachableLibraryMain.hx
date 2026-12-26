@@ -23,6 +23,7 @@ class LintUnreachableLibraryMain {
 		testMemberLevelAllow(Path.join([base, "member-allow"]));
 		testWorkspaceCrossManifestCallers(Path.join([base, "workspace-cross-manifest"]));
 		testWorkspaceMultiEntryRoot(Path.join([base, "workspace-multi-entry"]));
+		testSharedMatchesStandalone(Path.join([base, "workspace-shared"]));
 		removeTree(base);
 		Sys.println("PASS: library-aware unreachable lint catches dead private/app code without false positives on library public APIs");
 	}
@@ -502,6 +503,275 @@ class LintUnreachableLibraryMain {
 		assertExactFindings("multi-entry Shared.hx", singleReport.lines, [
 			'function Shared.usedByNeither is never run from any entry (MainA, MainB)'
 		]);
+	}
+
+	/**
+	 * Shared workspace typing (`SharedLint.analyzeUnreachable` + `TypedReachabilityIndex`) produces exact standalone
+	 * results across:
+	 * - flat-layout packages with colliding filenames (`ui/src/Renderer.hx` vs `gpu/src/Renderer.hx`),
+	 * - relative-path collisions (`app-a/src/Main.hx` unpackaged module `function main()` vs `app-b/src/Main.hx`
+	 *   declaring `package appb;`),
+	 * - incompatible defines (`EXTRA_FEATURE` on `app-alt`),
+	 * - `@:allow` friend exports & cross-manifest callers,
+	 * - value-class (`struct`) implementors in another member (must not leak into a sibling's reachability walk),
+	 * - a broken sibling member with a compile error (must fall back cleanly without breaking healthy siblings).
+	 */
+	static function testSharedMatchesStandalone(root:String):Void {
+		write(root, "demo.workspace.toml", [
+			'version = 1',
+			'buildDir = "build/workspace"',
+			'',
+			'[dependencies]',
+			'core = { path = "core" }',
+			'demo-ui = { path = "ui" }',
+			'demo-gpu = { path = "gpu" }',
+			'',
+			'[[projects]]',
+			'name = "app-a"',
+			'path = "app-a/haxeon.toml"',
+			'',
+			'[[projects]]',
+			'name = "app-b"',
+			'path = "app-b/haxeon.toml"',
+			'',
+			'[[projects]]',
+			'name = "app-alt"',
+			'path = "app-alt/haxeon.toml"',
+			'',
+			'[[projects]]',
+			'name = "core-tests"',
+			'path = "core/tests/haxeon.toml"',
+			''
+		].join("\n"));
+
+		write(root, "core/haxeon.toml",
+			'version = 1\nsourceRoots = ["src"]\nrootPackage = "core"\n\n[package]\nname = "core"\n');
+		write(root, "core/src/Runner.hx", [
+			'package core;',
+			'',
+			'interface Runner {',
+			'	public function run():Int;',
+			'}',
+			''
+		].join("\n"));
+		write(root, "core/src/Core.hx", [
+			'package core;',
+			'',
+			'class Core {',
+			'	public static function api(r:Runner):Int return r.run() + usedHelper();',
+			'	@:allow(demo.ui) static function friendExport():Int return friendChain();',
+			'	static function friendChain():Int return 10;',
+			'	static function usedHelper():Int return 1;',
+			'	static function testHook():Int return 2;',
+			'	static function deadCorePrivate():Int return 99;',
+			'}',
+			''
+		].join("\n"));
+
+		write(root, "ui/haxeon.toml", [
+			'version = 1',
+			'sourceRoots = ["src"]',
+			'rootPackage = "demo.ui"',
+			'',
+			'[package]',
+			'name = "demo-ui"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "ui/src/Renderer.hx", [
+			'package demo.ui;',
+			'',
+			'class Renderer {',
+			'	public static function draw():Int return uiHelper();',
+			'	static function uiHelper():Int return 3;',
+			'	static function deadUiPrivate():Int return 4;',
+			'}',
+			''
+		].join("\n"));
+
+		write(root, "gpu/haxeon.toml", [
+			'version = 1',
+			'sourceRoots = ["src"]',
+			'rootPackage = "demo.gpu"',
+			'',
+			'[package]',
+			'name = "demo-gpu"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "gpu/src/Renderer.hx", [
+			'package demo.gpu;',
+			'',
+			'class Renderer {',
+			'	public static function submit():Int return gpuHelper();',
+			'	static function gpuHelper():Int return 5;',
+			'	static function deadGpuPrivate():Int return 6;',
+			'}',
+			''
+		].join("\n"));
+
+		// Unpackaged module-level `function main()` in `src/Main.hx`.
+		write(root, "app-a/haxeon.toml", [
+			'version = 1',
+			'entry = "Main"',
+			'sourceRoots = ["src"]',
+			'',
+			'[package]',
+			'name = "app-a"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			'demo-ui = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "app-a/src/Main.hx", [
+			'function save():Int return demo.ui.Renderer.draw();',
+			'function deadMainHelper():Int return 7;',
+			'function main():Void {',
+			'	trace(save());',
+			'}',
+			''
+		].join("\n"));
+
+		// Packaged `src/Main.hx` (`package appb;`) + a `struct` implementing `core.Runner` to verify isolation.
+		write(root, "app-b/haxeon.toml", [
+			'version = 1',
+			'entry = "appb.Main"',
+			'sourceRoots = ["src"]',
+			'rootPackage = "appb"',
+			'',
+			'[package]',
+			'name = "app-b"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			'demo-gpu = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "app-b/src/Main.hx", [
+			'package appb;',
+			'',
+			'struct LocalRunner implements core.Runner {',
+			'	public final value:Int;',
+			'	public function run():Int return value;',
+			'}',
+			'',
+			'class Main {',
+			'	public static function main():Void {',
+			'		var r = new LocalRunner(demo.gpu.Renderer.submit());',
+			'		trace(core.Core.api(r));',
+			'	}',
+			'	public static function deadAppB():Int return 8;',
+			'}',
+			''
+		].join("\n"));
+
+		// Different define set: `#if EXTRA_FEATURE` keeps `extraEnabled()` alive only under `EXTRA_FEATURE`.
+		write(root, "app-alt/haxeon.toml", [
+			'version = 1',
+			'entry = "alt.AltMain"',
+			'sourceRoots = ["src"]',
+			'defines = ["EXTRA_FEATURE"]',
+			'',
+			'[package]',
+			'name = "app-alt"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "app-alt/src/alt/AltMain.hx", [
+			'package alt;',
+			'',
+			'class AltMain {',
+			'	public static function main():Void {',
+			'		#if EXTRA_FEATURE',
+			'		trace(extraEnabled());',
+			'		#end',
+			'	}',
+			'	static function extraEnabled():Int return 11;',
+			'	static function deadAlt():Int return 12;',
+			'}',
+			''
+		].join("\n"));
+
+		write(root, "core/tests/haxeon.toml", [
+			'version = 1',
+			'entry = "CoreTests"',
+			'sourceRoots = ["src"]',
+			'',
+			'[package]',
+			'name = "core-tests"',
+			'',
+			'[dependencies]',
+			'core = { workspace = true }',
+			''
+		].join("\n"));
+		write(root, "core/tests/src/CoreTests.hx", [
+			'class CoreTests {',
+			'	public static function main():Void {',
+			'		trace(@:privateAccess core.Core.testHook());',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+
+		var wsPath = Path.join([root, "demo.workspace.toml"]);
+		var alone = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, false);
+		var shared = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, true);
+
+		if (alone.failed || shared.failed)
+			throw 'shared-vs-standalone failed unexpectedly: alone=${alone.failed} shared=${shared.failed}';
+		if (shared.lines.join("\n") != alone.lines.join("\n"))
+			throw 'shared-vs-standalone mismatch:\n  shared:\n    ${shared.lines.join("\n    ")}\n  alone:\n    ${alone.lines.join("\n    ")}';
+		var cleared = shared.cleared ?? [];
+		if (cleared.length < 5)
+			throw 'expected >= 5 members to be answered via shared typing, got ${cleared.length}: $cleared';
+		if ((alone.cleared ?? []).length != 0)
+			throw 'expected shareTyping=false to clear 0 members, got ${alone.cleared}';
+
+		assertExactFindings("shared workspace unreachable", shared.lines, [
+			'function Main.deadMainHelper is never run from the entry (Main)',
+			'function alt.AltMain.deadAlt is never run from the entry (alt.AltMain)',
+			'function appb.Main.deadAppB is never run from the entry (appb.Main)',
+			'function core.Core.deadCorePrivate is never run from any public API',
+			'function demo.gpu.Renderer.deadGpuPrivate is never run from any public API',
+			'function demo.ui.Renderer.deadUiPrivate is never run from any public API'
+		]);
+
+		// Adding a broken member with a compile error still produces identical output to standalone.
+		write(root, "broken/haxeon.toml",
+			'version = 1\nentry = "broken.Broken"\nsourceRoots = ["src"]\n\n[package]\nname = "broken"\n');
+		write(root, "broken/src/broken/Broken.hx", [
+			'package broken;',
+			'import nowhere.Missing;',
+			'class Broken {',
+			'	public static function main():Void {',
+			'		var x:Int = "nope";',
+			'	}',
+			'}',
+			''
+		].join("\n"));
+		write(root, "demo.workspace.toml", File.getContent(wsPath) + [
+			'',
+			'[[projects]]',
+			'name = "broken"',
+			'path = "broken/haxeon.toml"',
+			''
+		].join("\n"));
+
+		var aloneBroken = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, false);
+		var sharedBroken = TypedLint.findWorkspace("unreachable", wsPath, [], root, "stdlib", null, true);
+		if (!aloneBroken.failed || !sharedBroken.failed)
+			throw 'expected broken workspace to fail: alone=${aloneBroken.failed} shared=${sharedBroken.failed}';
+		if (sharedBroken.lines.join("\n") != aloneBroken.lines.join("\n"))
+			throw 'broken workspace shared-vs-standalone mismatch:\n  shared:\n    ${sharedBroken.lines.join("\n    ")}\n  alone:\n    ${aloneBroken.lines.join("\n    ")}';
+		if ((sharedBroken.cleared ?? []).length < 5)
+			throw 'expected healthy members to still share typing despite broken sibling, got ${sharedBroken.cleared}';
 	}
 
 	static function assertExactFindings(label:String, lines:Array<String>, expectedSubstrings:Array<String>):Void {

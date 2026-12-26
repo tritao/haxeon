@@ -53,6 +53,768 @@ private typedef CollectedRoots = {
 	final externalOverridesByClass:Map<String, Array<String>>;
 }
 
+/** Module-local `@:keep`/`@:expose`/`@:native`/`@:test`/`__init__` roots cached once per module. */
+private typedef AlwaysModuleRoots = {
+	final functions:Array<String>;
+	final instantiatedClasses:Array<String>;
+	final staticInitClasses:Array<String>;
+	final dispatches:Array<{type:String, isInterface:Bool, method:String}>;
+}
+
+/** Pre-indexed metadata for one class in a `TypedReachabilityIndex`. */
+private typedef IndexedClass = {
+	final name:String;
+	final module:Null<String>;
+	final isValue:Bool;
+	final specializationArguments:Null<Array<CompilerType>>;
+	final hasStaticInits:Bool;
+}
+
+/**
+ * Reusable reachability index built once from a typed `Compiler` analysis (`UnreachableFunctions.indexTyped`), enabling
+ * fast per-member reachability queries over a shared multi-member `TypedProgram` with strict module-set isolation.
+ */
+class TypedReachabilityIndex {
+	public final compiler:Compiler;
+	public final typed:TypedProgram;
+	public final exactFunctions:Map<String, TypedFunction> = [];
+	public final functionModule:Map<String, Null<String>> = [];
+	public final checkedByOrigin:Map<String, Array<TypedFunction>> = [];
+	public final keptFunctionsByModule:Map<String, Array<TypedFunction>> = [];
+	public final syntheticKeptFunctions:Array<TypedFunction> = [];
+	public final classesByModule:Map<String, Array<IndexedClass>> = [];
+	public final syntheticClasses:Array<IndexedClass> = [];
+	public final classInfo:Map<String, IndexedClass> = [];
+	public final classBase:Map<String, String> = [];
+	public final classAncestors:Map<String, Array<String>> = [];
+	public final classAllInterfaces:Map<String, Array<String>> = [];
+	public final classMethods:Map<String, Map<String, String>> = [];
+	public final specializationOriginOfClass:Map<String, String> = [];
+	public final staticInitsByClass:Map<String, Array<TypedBody>> = [];
+	public final instanceInitsByClass:Map<String, Array<TypedBody>> = [];
+	public final nativeResults:Map<String, String> = [];
+	public final classByName:Map<String, AstClass> = [];
+	public final classOwnerModule:Map<String, String> = [];
+	public final typeOwnerModule:Map<String, String> = [];
+	final moduleByPhysicalPath:Map<String, String> = [];
+	final moduleByFilePath:Map<String, String> = [];
+	final alwaysRootsCache:Map<String, AlwaysModuleRoots> = [];
+
+	public function new(compiler:Compiler, typed:TypedProgram, checkedBodies:Array<TypedFunction>) {
+		this.compiler = compiler;
+		this.typed = typed;
+		buildIndex(checkedBodies);
+	}
+
+	function moduleOfSpan(span:SourceSpan):Null<String> {
+		var mod = moduleByPhysicalPath.get(span.file.physicalPath);
+		if (mod == null) {
+			mod = moduleByFilePath.get(span.file.path);
+			if (mod == "")
+				mod = null;
+		}
+		return mod;
+	}
+
+	function buildIndex(checkedBodies:Array<TypedFunction>):Void {
+		var semantic = compiler.state.semanticProgram;
+		var declarations = semantic == null ? null : semantic.declarations;
+		if (declarations != null)
+			for (name => decl in declarations.classes.withoutReads())
+				classByName.set(name, decl);
+
+		for (modName => state in compiler.modules) {
+			moduleByPhysicalPath.set(state.source.physicalPath, modName);
+			if (!moduleByFilePath.exists(state.source.path))
+				moduleByFilePath.set(state.source.path, modName);
+			else if (moduleByFilePath.get(state.source.path) != modName)
+				// Relative source.path is ambiguous across modules; rely on physicalPath.
+				moduleByFilePath.set(state.source.path, "");
+			if (state.ast == null)
+				continue;
+			var ast = state.parsedAst();
+			for (decl in ast.classes) {
+				var owner = ModuleCanonicalizer.typePath(modName, ast.packageName, decl.name, decl.visibility);
+				classOwnerModule.set(owner, modName);
+				typeOwnerModule.set(owner, modName);
+				if (!classByName.exists(owner))
+					classByName.set(owner, decl);
+			}
+			for (decl in ast.interfaces) {
+				var owner = ModuleCanonicalizer.typePath(modName, ast.packageName, decl.name, decl.visibility);
+				typeOwnerModule.set(owner, modName);
+			}
+			for (decl in ast.enums) {
+				var owner = ModuleCanonicalizer.typePath(modName, ast.packageName, decl.name, decl.visibility);
+				typeOwnerModule.set(owner, modName);
+			}
+			for (decl in ast.abstracts) {
+				var owner = ModuleCanonicalizer.typePath(modName, ast.packageName, decl.name, decl.visibility);
+				typeOwnerModule.set(owner, modName);
+			}
+		}
+
+		for (fn in typed.functions) {
+			exactFunctions.set(fn.name, fn);
+			var mod = moduleOfSpan(fn.span);
+			if (mod != null)
+				functionModule.set(fn.name, mod);
+			if (fn.isKept == true || fn.isExposed == true) {
+				if (mod == null)
+					syntheticKeptFunctions.push(fn);
+				else {
+					var list = keptFunctionsByModule.get(mod);
+					if (list == null) {
+						list = [];
+						keptFunctionsByModule.set(mod, list);
+					}
+					list.push(fn);
+				}
+			}
+		}
+		for (fn in checkedBodies) {
+			if (!exactFunctions.exists(fn.name)) {
+				exactFunctions.set(fn.name, fn);
+				var mod = moduleOfSpan(fn.span);
+				if (mod != null)
+					functionModule.set(fn.name, mod);
+			}
+			var origin = fn.origin;
+			if (origin != null && fn.originKind != FunctionOriginKind.Lambda) {
+				var list = checkedByOrigin.get(origin);
+				if (list == null) {
+					list = [];
+					checkedByOrigin.set(origin, list);
+				}
+				list.push(fn);
+			}
+		}
+
+		// Interface base chains from typed and semantic declarations.
+		var interfaceBases:Map<String, Array<String>> = [];
+		for (iface in typed.interfaces)
+			interfaceBases.set(iface.name, iface.bases.copy());
+		if (declarations != null)
+			for (name => decl in declarations.interfaces.withoutReads())
+				if (!interfaceBases.exists(name)) {
+					var bases:Array<String> = [];
+					for (base in decl.bases) {
+						var baseName = UnreachableFunctions.baseTypeName(base);
+						if (baseName != null)
+							bases.push(baseName);
+					}
+					interfaceBases.set(name, bases);
+				}
+
+		function recordMethod(className:String, shortName:String, fnName:String):Void {
+			var table = classMethods.get(className);
+			if (table == null) {
+				table = [];
+				classMethods.set(className, table);
+			}
+			if (!table.exists(shortName))
+				table.set(shortName, fnName);
+		}
+
+		var classInterfaces:Map<String, Array<String>> = [];
+		var allClassNames:Array<String> = [], classSeen:Map<String, Bool> = [];
+		var classModuleTemp:Map<String, Null<String>> = [];
+		var classIsValueTemp:Map<String, Bool> = [];
+		var classSpecArgsTemp:Map<String, Null<Array<CompilerType>>> = [];
+
+		function registerClass(name:String, base:Null<String>, ifaces:Array<String>, isValue:Bool,
+				mod:Null<String>, specArgs:Null<Array<CompilerType>>):Void {
+			if (!classSeen.exists(name)) {
+				classSeen.set(name, true);
+				allClassNames.push(name);
+			}
+			if (mod != null && !classModuleTemp.exists(name))
+				classModuleTemp.set(name, mod);
+			if (specArgs != null && !classSpecArgsTemp.exists(name))
+				classSpecArgsTemp.set(name, specArgs);
+			if (base != null && !classBase.exists(name))
+				classBase.set(name, base);
+			var existing = classInterfaces.get(name);
+			if (existing == null)
+				classInterfaces.set(name, ifaces.copy());
+			else
+				for (iface in ifaces)
+					if (existing.indexOf(iface) < 0)
+						existing.push(iface);
+			if (isValue)
+				classIsValueTemp.set(name, true);
+		}
+
+		for (c in typed.classes) {
+			var mod = moduleOfSpan(c.span);
+			if (mod == null)
+				mod = classOwnerModule.get(c.specializationOrigin ?? c.name);
+			registerClass(c.name, c.base, c.interfaces, c.isValue == true, mod, c.specializationArguments);
+			if (c.specializationOrigin != null)
+				specializationOriginOfClass.set(c.name, c.specializationOrigin);
+			for (method in c.methods)
+				if (!method.isStatic)
+					recordMethod(c.name, UnreachableFunctions.shortNameOf(method.name), method.name);
+			for (field in c.fields) {
+				var init = field.initializer;
+				if (init == null)
+					continue;
+				if (field.isStatic) {
+					var list = staticInitsByClass.get(c.name);
+					if (list == null) {
+						list = [];
+						staticInitsByClass.set(c.name, list);
+					}
+					list.push(init);
+				} else {
+					var list = instanceInitsByClass.get(c.name);
+					if (list == null) {
+						list = [];
+						instanceInitsByClass.set(c.name, list);
+					}
+					list.push(init);
+				}
+			}
+		}
+
+		// Also index generic classes (which may not appear in `typed.classes` when unspecialized).
+		if (declarations != null)
+			for (name => decl in declarations.classes.withoutReads()) {
+				var ifaces:Array<String> = [];
+				for (iface in decl.interfaces) {
+					var ifaceName = UnreachableFunctions.baseTypeName(iface);
+					if (ifaceName != null)
+						ifaces.push(ifaceName);
+				}
+				var mod = classOwnerModule.get(name);
+				if (mod == null)
+					mod = moduleOfSpan(decl.span);
+				registerClass(name, UnreachableFunctions.baseTypeName(decl.base), ifaces, decl.isStruct == true, mod,
+					null);
+				for (method in decl.methods)
+					if (!method.isStatic)
+						recordMethod(name, method.name, name + "." + method.name);
+			}
+
+		// Ensure any instance methods in `exactFunctions` / `checkedBodies` are in `classMethods`.
+		for (fn in exactFunctions)
+			if (!fn.isStatic && fn.owner != null) {
+				var owner:String = fn.owner;
+				var short = UnreachableFunctions.shortNameOf(fn.origin != null
+					&& fn.originKind != FunctionOriginKind.Lambda ? fn.origin : fn.name);
+				recordMethod(owner, short, fn.name);
+			}
+
+		// Precompute each class's transitive ancestors and transitive implemented interfaces.
+		function collectIfaceTransitive(iface:String, visited:Map<String, Bool>, out:Array<String>):Void {
+			if (visited.exists(iface))
+				return;
+			visited.set(iface, true);
+			out.push(iface);
+			var bases = interfaceBases.get(iface);
+			if (bases != null)
+				for (base in bases)
+					collectIfaceTransitive(base, visited, out);
+		}
+
+		for (name in allClassNames) {
+			var ancestors:Array<String> = [],
+				ifacesOut:Array<String> = [],
+				seen:Map<String, Bool> = [],
+				ifaceSeen:Map<String, Bool> = [];
+			var current:Null<String> = name;
+			while (current != null && !seen.exists(current)) {
+				seen.set(current, true);
+				ancestors.push(current);
+				var ifaces = classInterfaces.get(current);
+				if (ifaces != null)
+					for (iface in ifaces)
+						collectIfaceTransitive(iface, ifaceSeen, ifacesOut);
+				current = classBase.get(current);
+			}
+			classAncestors.set(name, ancestors);
+			if (ifacesOut.length > 0)
+				classAllInterfaces.set(name, ifacesOut);
+
+			var mod = classModuleTemp.get(name);
+			var info:IndexedClass = {
+				name: name,
+				module: mod,
+				isValue: classIsValueTemp.exists(name),
+				specializationArguments: classSpecArgsTemp.get(name),
+				hasStaticInits: staticInitsByClass.exists(name)
+			};
+			classInfo.set(name, info);
+			if (mod == null)
+				syntheticClasses.push(info);
+			else {
+				var list = classesByModule.get(mod);
+				if (list == null) {
+					list = [];
+					classesByModule.set(mod, list);
+				}
+				list.push(info);
+			}
+		}
+
+		// Natives returning class instances.
+		for (native in typed.natives) {
+			var returned = UnreachableFunctions.classNameOfType(native.result);
+			if (returned != null)
+				nativeResults.set(native.name, returned);
+		}
+	}
+
+	/**
+	 * True when `entryModule` exists in this compiler and defines a valid zero-argument `Int`/`Void` entry point,
+	 * matching `ProgramTyper`'s `requireMain` validation.
+	 */
+	public function hasValidExecutableEntry(entryModule:String):Bool {
+		if (entryModule == ModuleReachability.NO_ENTRY || !compiler.modules.exists(entryModule))
+			return false;
+		var entryPoint = compiler.state.executableEntryPoint(entryModule);
+		var fn = exactFunctions.get(entryPoint);
+		if (fn == null || fn.arguments.length != 0)
+			return false;
+		return switch fn.result {
+			case TInt | TVoid: true;
+			default: false;
+		};
+	}
+
+	/**
+	 * Runs reachability analysis scoped to `programModules` (a single member's reachable module set), returning
+	 * unreached functions in `checkedModules` and all canonical names reached by this program.
+	 */
+	public function findInProgram(programModules:Array<String>, checkedModules:Array<String>,
+			?libraryModules:Map<String, Bool>, ?entryModule:String, ?exported:Array<String>,
+			isolateProgram:Bool = true):UnreachableAnalysis {
+		var programSet:Null<Map<String, Bool>> = isolateProgram ? [for (name in programModules) name => true] : null;
+		var extra = collectRootsFor(programModules, libraryModules);
+		var entryPoint:Null<String> = null;
+		if (entryModule != null && entryModule != ModuleReachability.NO_ENTRY)
+			entryPoint = compiler.state.executableEntryPoint(entryModule);
+		var walk = new TypedReachability(this, programModules, programSet, extra, entryPoint, exported);
+		var reached = walk.run();
+		return {
+			unreached: UnreachableFunctions.collectUnreached(compiler, checkedModules, reached),
+			reached: reached
+		};
+	}
+
+	/** Checks whether every nominal type referenced in `types` belongs to `programSet` (or is external/stdlib). */
+	public function typesInProgram(types:Null<Array<CompilerType>>, programSet:Map<String, Bool>):Bool {
+		if (types == null || types.length == 0)
+			return true;
+		var seenAnon:Map<String, Bool> = [];
+		for (t in types)
+			if (!typeInProgram(t, programSet, seenAnon))
+				return false;
+		return true;
+	}
+
+	function typeInProgram(type:CompilerType, programSet:Map<String, Bool>, seenAnon:Map<String, Bool>):Bool
+		return switch type {
+			case TNullable(inner) | TArray(inner) | TIterator(inner):
+				typeInProgram(inner, programSet, seenAnon);
+			case TInstance(_, id, params):
+				var owner = typeOwnerModule.get(id.name);
+				if (owner != null && !programSet.exists(owner))
+					return false;
+				for (p in params)
+					if (!typeInProgram(p, programSet, seenAnon))
+						return false;
+				true;
+			case TAbstract(id, params, repr):
+				var owner = typeOwnerModule.get(id.name);
+				if (owner != null && !programSet.exists(owner))
+					return false;
+				for (p in params)
+					if (!typeInProgram(p, programSet, seenAnon))
+						return false;
+				typeInProgram(repr, programSet, seenAnon);
+			case TMap(k, v):
+				typeInProgram(k, programSet, seenAnon) && typeInProgram(v, programSet, seenAnon);
+			case TKeyPath(root, value, _):
+				typeInProgram(root, programSet, seenAnon) && typeInProgram(value, programSet, seenAnon);
+			case TFunction(args, ret, _):
+				for (a in args)
+					if (!typeInProgram(a, programSet, seenAnon))
+						return false;
+				typeInProgram(ret, programSet, seenAnon);
+			case TAnonymous(name, fields):
+				if (seenAnon.exists(name))
+					return true;
+				seenAnon.set(name, true);
+				for (f in fields)
+					if (!typeInProgram(f.type, programSet, seenAnon))
+						return false;
+				true;
+			case TMonomorph(cell):
+				cell.bound == null ? true : typeInProgram(cell.bound, programSet, seenAnon);
+			default:
+				true;
+		};
+
+	function alwaysRootsOf(moduleName:String):AlwaysModuleRoots {
+		var cached = alwaysRootsCache.get(moduleName);
+		if (cached != null)
+			return cached;
+		var functions:Array<String> = [],
+			instantiatedClasses:Array<String> = [],
+			staticInitClasses:Array<String> = [],
+			dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
+		var state = compiler.modules.get(moduleName);
+		if (state != null && state.ast != null && !state.source.isStandardLibrarySource) {
+			var ast = state.parsedAst();
+			for (fn in ast.functions)
+				if (!UnreachableFunctions.isExternFunction(fn) && UnreachableFunctions.hasRootMetadata(fn.metadata))
+					functions.push(ModuleCanonicalizer.canonicalName(moduleName, fn.name));
+			for (decl in ast.classes) {
+				if (decl.isExtern == true)
+					continue;
+				var owner = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+				var classKept = UnreachableFunctions.hasTypeRootMetadata(decl.metadata);
+				if (classKept) {
+					instantiatedClasses.push(owner);
+					staticInitClasses.push(owner);
+				}
+				for (method in decl.methods) {
+					if (UnreachableFunctions.isExternFunction(method))
+						continue;
+					if (classKept || UnreachableFunctions.hasRootMetadata(method.metadata)
+						|| (method.isStatic && method.name == "__init__")) {
+						functions.push(ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name));
+						if (!method.isStatic && method.name != "new")
+							dispatches.push({type: owner, isInterface: false, method: method.name});
+					}
+				}
+			}
+			for (decl in ast.abstracts) {
+				if (decl.isExtern == true)
+					continue;
+				var owner = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+				var absKept = UnreachableFunctions.hasTypeRootMetadata(decl.metadata);
+				if (absKept)
+					staticInitClasses.push(TypeStatics.storageName(owner));
+				for (method in decl.methods) {
+					if (UnreachableFunctions.isExternFunction(method))
+						continue;
+					if (absKept || UnreachableFunctions.hasRootMetadata(method.metadata))
+						functions.push(ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name));
+				}
+			}
+		}
+		var built:AlwaysModuleRoots = {
+			functions: functions,
+			instantiatedClasses: instantiatedClasses,
+			staticInitClasses: staticInitClasses,
+			dispatches: dispatches
+		};
+		alwaysRootsCache.set(moduleName, built);
+		return built;
+	}
+
+	function collectRootsFor(programModules:Array<String>, libraryModules:Null<Map<String, Bool>>):CollectedRoots {
+		var functions:Array<String> = [],
+			functionSeen:Map<String, Bool> = [],
+			instantiatedClasses:Array<String> = [],
+			instantiatedSeen:Map<String, Bool> = [],
+			staticInitClasses:Array<String> = [],
+			staticInitSeen:Map<String, Bool> = [],
+			dispatches:Array<{type:String, isInterface:Bool, method:String}> = [],
+			dispatchSeen:Map<String, Bool> = [],
+			externalOverridesByClass:Map<String, Array<String>> = [];
+
+		inline function addFunction(name:String):Void
+			if (!functionSeen.exists(name)) {
+				functionSeen.set(name, true);
+				functions.push(name);
+			}
+		inline function addInstantiated(name:String):Void
+			if (!instantiatedSeen.exists(name)) {
+				instantiatedSeen.set(name, true);
+				instantiatedClasses.push(name);
+			}
+		inline function addStaticInit(name:String):Void
+			if (!staticInitSeen.exists(name)) {
+				staticInitSeen.set(name, true);
+				staticInitClasses.push(name);
+			}
+		inline function addDispatch(type:String, isInterface:Bool, method:String):Void {
+			var key = (isInterface ? "I:" : "C:") + type + "." + method;
+			if (!dispatchSeen.exists(key)) {
+				dispatchSeen.set(key, true);
+				dispatches.push({type: type, isInterface: isInterface, method: method});
+			}
+		}
+
+		var semantic = compiler.state.semanticProgram;
+		var declarations = semantic == null ? null : semantic.declarations;
+
+		function overrideIsLibraryRoot(owner:String, method:AstFunction):{isRoot:Bool, isExternal:Bool} {
+			var decl = classByName.get(owner);
+			var current = decl == null ? null : UnreachableFunctions.baseTypeName(decl.base);
+			var seen:Map<String, Bool> = [];
+			while (current != null && !seen.exists(current)) {
+				seen.set(current, true);
+				var baseDecl = classByName.get(current);
+				if (baseDecl == null)
+					return {isRoot: true, isExternal: true};
+				var baseModule = classOwnerModule.get(current);
+				var isExternal = libraryModules == null || baseModule == null || !libraryModules.exists(baseModule);
+				var basePublicByDefault = baseDecl.isExtern == true
+					|| UnreachableFunctions.hasMeta(baseDecl.metadata, "publicFields");
+				for (inherited in baseDecl.methods) {
+					if (inherited.name != method.name)
+						continue;
+					if (isExternal)
+						return {isRoot: true, isExternal: true};
+					if (inherited.visibility != AstVisibility.Unwritten || inherited.isOverride != true) {
+						var basePublic = UnreachableFunctions.isPublicVisibility(inherited.visibility,
+							basePublicByDefault);
+						return {isRoot: basePublic, isExternal: false};
+					}
+					break;
+				}
+				current = UnreachableFunctions.baseTypeName(baseDecl.base);
+			}
+			return {isRoot: true, isExternal: true};
+		}
+
+		var rootedInterfaces:Map<String, Bool> = [];
+		function rootInterfaceContract(ifaceName:String):Void {
+			if (rootedInterfaces.exists(ifaceName))
+				return;
+			rootedInterfaces.set(ifaceName, true);
+			var decls = declarations;
+			if (decls == null)
+				return;
+			var iface = decls.interfaces.get(ifaceName);
+			if (iface == null)
+				return;
+			for (method in iface.methods)
+				if (method.visibility != AstVisibility.Private && method.visibility != AstVisibility.Internal)
+					addDispatch(ifaceName, true, method.name);
+			for (field in iface.fields)
+				if (field.visibility != AstVisibility.Private && field.visibility != AstVisibility.Internal) {
+					if (field.readAccess == AstFieldAccess.GetAccess)
+						addDispatch(ifaceName, true, "get_" + field.name);
+					if (field.writeAccess == AstFieldAccess.SetAccess)
+						addDispatch(ifaceName, true, "set_" + field.name);
+				}
+			for (base in iface.bases) {
+				var baseName = UnreachableFunctions.baseTypeName(base);
+				if (baseName != null)
+					rootInterfaceContract(baseName);
+			}
+		}
+
+		for (moduleName in programModules) {
+			var isLibrary = libraryModules != null && libraryModules.exists(moduleName);
+			if (!isLibrary) {
+				var always = alwaysRootsOf(moduleName);
+				for (fn in always.functions)
+					addFunction(fn);
+				for (cls in always.instantiatedClasses)
+					addInstantiated(cls);
+				for (cls in always.staticInitClasses)
+					addStaticInit(cls);
+				for (d in always.dispatches)
+					addDispatch(d.type, d.isInterface, d.method);
+				continue;
+			}
+			var state = compiler.modules.get(moduleName);
+			if (state == null || state.ast == null || state.source.isStandardLibrarySource)
+				continue;
+			var ast = state.parsedAst();
+
+			// Module-level functions (default visibility is public).
+			for (fn in ast.functions) {
+				if (UnreachableFunctions.isExternFunction(fn))
+					continue;
+				var name = ModuleCanonicalizer.canonicalName(moduleName, fn.name);
+				if (UnreachableFunctions.hasRootMetadata(fn.metadata)
+					|| UnreachableFunctions.isPublicVisibility(fn.visibility, true)
+					|| UnreachableFunctions.hasMeta(fn.metadata, "allow"))
+					addFunction(name);
+			}
+
+			// Module-level fields (default visibility is public).
+			var moduleFields = ast.fields;
+			if (moduleFields != null) {
+				var storage = ModuleFields.storageName(moduleName);
+				for (field in moduleFields)
+					if (UnreachableFunctions.isPublicVisibility(field.visibility, true)
+						|| UnreachableFunctions.hasMeta(field.metadata, "allow")) {
+						addStaticInit(storage);
+						if (field.readAccess == AstFieldAccess.GetAccess)
+							addFunction(ModuleCanonicalizer.canonicalName(moduleName, "get_" + field.name));
+						if (field.writeAccess == AstFieldAccess.SetAccess)
+							addFunction(ModuleCanonicalizer.canonicalName(moduleName, "set_" + field.name));
+					}
+			}
+
+			// Public interfaces in library modules.
+			for (decl in ast.interfaces)
+				if (UnreachableFunctions.isPublicVisibility(decl.visibility, true)) {
+					var ifaceName = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name,
+						decl.visibility);
+					rootInterfaceContract(ifaceName);
+					for (method in decl.methods)
+						if (method.visibility != AstVisibility.Private
+							&& method.visibility != AstVisibility.Internal) {
+							addDispatch(ifaceName, true, method.name);
+							if (method.isDefault == true)
+								addFunction(ModuleCanonicalizer.canonicalName(moduleName,
+									ifaceName + "." + method.name));
+						}
+					for (field in decl.fields)
+						if (field.visibility != AstVisibility.Private
+							&& field.visibility != AstVisibility.Internal) {
+							if (field.readAccess == AstFieldAccess.GetAccess)
+								addDispatch(ifaceName, true, "get_" + field.name);
+							if (field.writeAccess == AstFieldAccess.SetAccess)
+								addDispatch(ifaceName, true, "set_" + field.name);
+						}
+				}
+
+			// Classes and structs.
+			for (decl in ast.classes) {
+				if (decl.isExtern == true)
+					continue;
+				var owner = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+				var classKept = UnreachableFunctions.hasTypeRootMetadata(decl.metadata);
+				var classIsPublic = UnreachableFunctions.isPublicVisibility(decl.visibility, true);
+				var publicByDefault = UnreachableFunctions.hasMeta(decl.metadata, "publicFields");
+				var publicAccessors = UnreachableFunctions.collectPublicAccessors(decl.fields, publicByDefault);
+
+				if (classKept || classIsPublic) {
+					addInstantiated(owner);
+					addStaticInit(owner);
+				}
+
+				var canonicalClass = classByName.get(owner);
+				if (canonicalClass != null)
+					for (iface in canonicalClass.interfaces) {
+						var ifaceName = UnreachableFunctions.baseTypeName(iface);
+						if (ifaceName != null) {
+							var ifaceDecl = declarations == null ? null : declarations.interfaces.get(ifaceName);
+							if (ifaceDecl == null
+								|| UnreachableFunctions.isPublicVisibility(ifaceDecl.visibility, true))
+								rootInterfaceContract(ifaceName);
+						}
+					}
+
+				for (method in decl.methods) {
+					if (UnreachableFunctions.isExternFunction(method))
+						continue;
+					var fnName = ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name);
+					var alwaysRoot = classKept || UnreachableFunctions.hasRootMetadata(method.metadata)
+						|| (method.isStatic && method.name == "__init__");
+					if (alwaysRoot) {
+						addFunction(fnName);
+						if (!method.isStatic && method.name != "new")
+							addDispatch(owner, false, method.name);
+						continue;
+					}
+					if (classIsPublic) {
+						var isPublicMethod = UnreachableFunctions.isPublicVisibility(method.visibility,
+							publicByDefault)
+							|| publicAccessors.exists(method.name)
+							|| UnreachableFunctions.hasMeta(method.metadata, "allow")
+							|| UnreachableFunctions.hasMeta(method.metadata, "resolve")
+							|| method.name == "toString";
+						if (!isPublicMethod && method.isOverride == true) {
+							var over = overrideIsLibraryRoot(owner, method);
+							isPublicMethod = over.isRoot;
+						}
+						if (isPublicMethod) {
+							addFunction(fnName);
+							if (!method.isStatic && method.name != "new")
+								addDispatch(owner, false, method.name);
+						}
+					} else if (UnreachableFunctions.hasMeta(method.metadata, "allow")) {
+						addFunction(fnName);
+						if (!method.isStatic && method.name != "new")
+							addDispatch(owner, false, method.name);
+					} else if (method.isOverride == true) {
+						var over = overrideIsLibraryRoot(owner, method);
+						if (over.isExternal) {
+							var list = externalOverridesByClass.get(owner);
+							if (list == null) {
+								list = [];
+								externalOverridesByClass.set(owner, list);
+							}
+							list.push(fnName);
+						}
+					}
+				}
+			}
+
+			// Abstracts (including enum abstracts and raw enums).
+			for (decl in ast.abstracts) {
+				if (decl.isExtern == true)
+					continue;
+				var owner = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+				var absKept = UnreachableFunctions.hasTypeRootMetadata(decl.metadata);
+				var absIsPublic = UnreachableFunctions.isPublicVisibility(decl.visibility, true);
+				var publicByDefault = UnreachableFunctions.hasMeta(decl.metadata, "publicFields");
+				var publicAccessors = UnreachableFunctions.collectPublicAccessors(decl.fields, publicByDefault);
+				if (absKept || absIsPublic)
+					addStaticInit(TypeStatics.storageName(owner));
+				for (method in decl.methods) {
+					if (UnreachableFunctions.isExternFunction(method))
+						continue;
+					var fnName = ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name);
+					var alwaysRoot = absKept || UnreachableFunctions.hasRootMetadata(method.metadata);
+					if (alwaysRoot) {
+						addFunction(fnName);
+						continue;
+					}
+					if (!absIsPublic) {
+						if (UnreachableFunctions.hasMeta(method.metadata, "allow"))
+							addFunction(fnName);
+						continue;
+					}
+					var isPublicMethod = UnreachableFunctions.isPublicVisibility(method.visibility, publicByDefault)
+						|| publicAccessors.exists(method.name)
+						|| UnreachableFunctions.hasMeta(method.metadata, "allow")
+						|| UnreachableFunctions.hasMeta(method.metadata, "op")
+						|| UnreachableFunctions.hasMeta(method.metadata, "from")
+						|| UnreachableFunctions.hasMeta(method.metadata, "to")
+						|| UnreachableFunctions.hasMeta(method.metadata, "arrayAccess")
+						|| UnreachableFunctions.hasMeta(method.metadata, "resolve")
+						|| method.name == "toString";
+					if (isPublicMethod)
+						addFunction(fnName);
+				}
+			}
+
+			// Public enums in library modules: root static field initializers and any public enum methods.
+			for (decl in ast.enums)
+				if (UnreachableFunctions.isPublicVisibility(decl.visibility, true)) {
+					var owner = ModuleCanonicalizer.typePath(moduleName, ast.packageName, decl.name, decl.visibility);
+					addStaticInit(TypeStatics.storageName(owner));
+					for (method in decl.methods ?? [])
+						if (!UnreachableFunctions.isExternFunction(method)
+							&& (UnreachableFunctions.isPublicVisibility(method.visibility, false)
+							|| UnreachableFunctions.hasMeta(method.metadata, "allow")
+							|| method.name == "toString"))
+							addFunction(ModuleCanonicalizer.canonicalName(moduleName, owner + "." + method.name));
+				}
+		}
+
+		return {
+			functions: functions,
+			instantiatedClasses: instantiatedClasses,
+			staticInitClasses: staticInitClasses,
+			dispatches: dispatches,
+			externalOverridesByClass: externalOverridesByClass
+		};
+	}
+}
+
 /**
  * The functions declared in some modules that their program never runs: neither the entry nor a `@:keep`, `@:expose`,
  * `@:native`, `@:test`, `__init__`, nor (for library modules) a `public` API declaration reaches them (calls, closures,
@@ -83,6 +845,15 @@ class UnreachableFunctions {
 	}
 
 	/**
+	 * Builds a reusable `TypedReachabilityIndex` over `compiler.lastTypedProgram` and `analysis.checkedBodies` so
+	 * multiple workspace members sharing one compiler can query isolated reachability without re-indexing.
+	 */
+	public static function indexTyped(compiler:Compiler, analysis:AnalysisResult):Null<TypedReachabilityIndex> {
+		var typed = compiler.lastTypedProgram;
+		return typed == null ? null : new TypedReachabilityIndex(compiler, typed, analysis.checkedBodies);
+	}
+
+	/**
 	 * The functions of `modules` that the typed analysis `analysis` never reaches.
 	 *
 	 * - When `entryModule` is non-null, its executable entry point (and any `exported` functions such as live host hooks)
@@ -96,23 +867,14 @@ class UnreachableFunctions {
 	public static function findInTyped(compiler:Compiler, analysis:AnalysisResult, modules:Array<String>,
 			?libraryModules:Map<String, Bool>, ?entryModule:String,
 			?exported:Array<String>):UnreachableAnalysis {
-		var typed = compiler.lastTypedProgram;
-		if (typed == null)
+		var index = indexTyped(compiler, analysis);
+		if (index == null)
 			return {unreached: [], reached: []};
-		var extra = collectRoots(compiler, analysis.moduleNames, libraryModules);
-		var entryPoint:Null<String> = null;
-		if (entryModule != null && entryModule != ModuleReachability.NO_ENTRY)
-			entryPoint = compiler.state.executableEntryPoint(entryModule);
-		var walk = new TypedReachability(compiler, typed, analysis.checkedBodies, extra, entryPoint, exported,
-			libraryModules);
-		var reached = walk.run();
-		return {
-			unreached: collectUnreached(compiler, modules, reached),
-			reached: reached
-		};
+		return index.findInProgram(analysis.moduleNames, modules, libraryModules, entryModule, exported, false);
 	}
 
 	/** Collects the declared non-extern functions in `modules` whose canonical name is not in `reached`. */
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function collectUnreached(compiler:Compiler, modules:Array<String>,
 			reached:Map<String, Bool>):Array<UnreachableFunction> {
 		var found:Array<UnreachableFunction> = [];
@@ -513,6 +1275,7 @@ class UnreachableFunctions {
 		};
 	}
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function collectPublicAccessors(fields:Array<AstField>, publicByDefault:Bool):Map<String, Bool> {
 		var accessors:Map<String, Bool> = [];
 		for (field in fields)
@@ -525,6 +1288,7 @@ class UnreachableFunctions {
 		return accessors;
 	}
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function isPublicVisibility(visibility:AstVisibility, defaultPublic:Bool):Bool
 		return switch visibility {
 			case Public: true;
@@ -532,16 +1296,20 @@ class UnreachableFunctions {
 			case Private | Internal: false;
 		};
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function isExternFunction(fn:AstFunction):Bool
 		return fn.isExtern == true || hasMeta(fn.metadata, "hlNative") || hasMeta(fn.metadata, "cNative");
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function hasRootMetadata(metadata:Null<Array<AstMetadata>>):Bool
 		return hasMeta(metadata, "keep") || hasMeta(metadata, "expose") || hasMeta(metadata, "native")
 			|| hasMeta(metadata, "test");
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function hasTypeRootMetadata(metadata:Null<Array<AstMetadata>>):Bool
 		return hasMeta(metadata, "keep") || hasMeta(metadata, "expose") || hasMeta(metadata, "native");
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function hasMeta(metadata:Null<Array<AstMetadata>>, name:String):Bool {
 		if (metadata == null)
 			return false;
@@ -552,6 +1320,7 @@ class UnreachableFunctions {
 		return false;
 	}
 
+	@:allow(compiler.service.TypedReachabilityIndex)
 	static function baseTypeName(type:Null<AstType>):Null<String>
 		return switch type {
 			case null: null;
@@ -559,39 +1328,42 @@ class UnreachableFunctions {
 			case AppliedType(name, _): name;
 			default: null;
 		};
+
+	@:allow(compiler.service)
+	static function shortNameOf(name:String):String {
+		var dot = name.lastIndexOf(".");
+		return dot < 0 ? name : name.substr(dot + 1);
+	}
+
+	@:allow(compiler.service.TypedReachabilityIndex)
+	static function classNameOfType(type:CompilerType):Null<String>
+		return switch type {
+			case TNullable(inner): classNameOfType(inner);
+			case TInstance(NominalKind.Class, id, _): id.name;
+			default: null;
+		};
 }
 
 /**
- * Rapid-type-analysis reachability walk directly over a `TypedProgram` and its `checkedBodies` (generics, uncalled
- * abstract members, and interface defaults). Supports both executable roots and library public-API roots without
- * requiring IR lowering or an executable entry point.
+ * Rapid-type-analysis reachability walk over a prebuilt `TypedReachabilityIndex`, scoped to a single member's
+ * `programModules` / `programSet` when running inside a shared multi-member compiler.
  */
 private class TypedReachability {
-	final compiler:Compiler;
-	final typed:TypedProgram;
+	final index:TypedReachabilityIndex;
+	final programModules:Array<String>;
+	final programSet:Null<Map<String, Bool>>;
 	final extra:CollectedRoots;
 	final entryPoint:Null<String>;
 	final exported:Null<Array<String>>;
-	final libraryModules:Null<Map<String, Bool>>;
 
-	/** Functions indexed by exact canonical/specialized name (`typed.functions`, then `checkedBodies`). */
-	final exactFunctions:Map<String, TypedFunction> = [];
-
-	/** Checked bodies indexed by their declaration origin (e.g. uncalled abstract member `Meters.length`). */
-	final checkedByOrigin:Map<String, Array<TypedFunction>> = [];
-
-	/** Class hierarchy and method tables across typed classes and generic class declarations. */
-	final classBase:Map<String, String> = [];
-
-	final classInterfaces:Map<String, Array<String>> = [];
+	/** Per-program subtype, interface implementor, and active class tables. */
 	final subtypes:Map<String, Array<String>> = [];
+
 	final implementors:Map<String, Array<String>> = [];
-	final classMethods:Map<String, Map<String, String>> = [];
-	final isValueClass:Map<String, Bool> = [];
-	final specializationOriginOfClass:Map<String, String> = [];
-	final staticInitsByClass:Map<String, Array<TypedBody>> = [];
-	final instanceInitsByClass:Map<String, Array<TypedBody>> = [];
-	final nativeResults:Map<String, String> = [];
+	final activeClasses:Array<String> = [];
+	final activeClassSet:Map<String, Bool> = [];
+	final valueClasses:Array<String> = [];
+	final valueClassSet:Map<String, Bool> = [];
 
 	/** Walk state. */
 	final visitedFunctions:Map<String, Bool> = [];
@@ -599,187 +1371,99 @@ private class TypedReachability {
 	final reachedNames:Map<String, Bool> = [];
 	final instantiated:Map<String, Bool> = [];
 	final touchedClasses:Map<String, Bool> = [];
-	final dispatches:Array<{type:String, isInterface:Bool, method:String}> = [];
+	final dispatchesByClass:Map<String, Array<String>> = [];
+	final dispatchesByInterface:Map<String, Array<String>> = [];
 	final dispatchSeen:Map<String, Bool> = [];
 	final dynamicMethods:Map<String, Bool> = [];
 	final pending:Array<String> = [];
 	var stringRoots = false;
 	var reflectsMethods = false;
 
-	public function new(compiler:Compiler, typed:TypedProgram, checkedBodies:Array<TypedFunction>,
-			extra:CollectedRoots, entryPoint:Null<String>, exported:Null<Array<String>>,
-			libraryModules:Null<Map<String, Bool>>) {
-		this.compiler = compiler;
-		this.typed = typed;
+	public function new(index:TypedReachabilityIndex, programModules:Array<String>,
+			programSet:Null<Map<String, Bool>>, extra:CollectedRoots, entryPoint:Null<String>,
+			exported:Null<Array<String>>) {
+		this.index = index;
+		this.programModules = programModules;
+		this.programSet = programSet;
 		this.extra = extra;
 		this.entryPoint = entryPoint;
 		this.exported = exported;
-		this.libraryModules = libraryModules;
-		indexProgram(checkedBodies);
+		buildProgramTables();
 	}
 
-	function indexProgram(checkedBodies:Array<TypedFunction>):Void {
-		for (fn in typed.functions)
-			exactFunctions.set(fn.name, fn);
-		for (fn in checkedBodies) {
-			if (!exactFunctions.exists(fn.name))
-				exactFunctions.set(fn.name, fn);
-			var origin = fn.origin;
-			if (origin != null && fn.originKind != FunctionOriginKind.Lambda) {
-				var list = checkedByOrigin.get(origin);
-				if (list == null) {
-					list = [];
-					checkedByOrigin.set(origin, list);
-				}
-				list.push(fn);
-			}
-		}
-
-		// Interface base chains from typed and semantic declarations.
-		var interfaceBases:Map<String, Array<String>> = [];
-		for (iface in typed.interfaces)
-			interfaceBases.set(iface.name, iface.bases.copy());
-		var semantic = compiler.state.semanticProgram;
-		if (semantic != null)
-			for (name => decl in semantic.declarations.interfaces.withoutReads())
-				if (!interfaceBases.exists(name)) {
-					var bases:Array<String> = [];
-					for (base in decl.bases) {
-						var baseName = astTypeName(base);
-						if (baseName != null)
-							bases.push(baseName);
-					}
-					interfaceBases.set(name, bases);
-				}
-
-		function recordMethod(className:String, shortName:String, fnName:String):Void {
-			var table = classMethods.get(className);
-			if (table == null) {
-				table = [];
-				classMethods.set(className, table);
-			}
-			if (!table.exists(shortName))
-				table.set(shortName, fnName);
-		}
-
-		var allClassNames:Array<String> = [], classSeen:Map<String, Bool> = [];
-		function registerClass(name:String, base:Null<String>, ifaces:Array<String>, isValue:Bool):Void {
-			if (!classSeen.exists(name)) {
-				classSeen.set(name, true);
-				allClassNames.push(name);
-			}
-			if (base != null && !classBase.exists(name))
-				classBase.set(name, base);
-			var existing = classInterfaces.get(name);
-			if (existing == null)
-				classInterfaces.set(name, ifaces.copy());
-			else
-				for (iface in ifaces)
-					if (existing.indexOf(iface) < 0)
-						existing.push(iface);
-			if (isValue)
-				isValueClass.set(name, true);
-		}
-
-		for (c in typed.classes) {
-			registerClass(c.name, c.base, c.interfaces, c.isValue == true);
-			if (c.specializationOrigin != null)
-				specializationOriginOfClass.set(c.name, c.specializationOrigin);
-			for (method in c.methods)
-				if (!method.isStatic)
-					recordMethod(c.name, shortName(method.name), method.name);
-			for (field in c.fields) {
-				var init = field.initializer;
-				if (init == null)
-					continue;
-				if (field.isStatic) {
-					var list = staticInitsByClass.get(c.name);
-					if (list == null) {
-						list = [];
-						staticInitsByClass.set(c.name, list);
-					}
-					list.push(init);
-				} else {
-					var list = instanceInitsByClass.get(c.name);
-					if (list == null) {
-						list = [];
-						instanceInitsByClass.set(c.name, list);
-					}
-					list.push(init);
-				}
-			}
-		}
-
-		// Also index generic classes (which may not appear in `typed.classes` when unspecialized).
-		if (semantic != null)
-			for (name => decl in semantic.declarations.classes.withoutReads()) {
-				var ifaces:Array<String> = [];
-				for (iface in decl.interfaces) {
-					var ifaceName = astTypeName(iface);
-					if (ifaceName != null)
-						ifaces.push(ifaceName);
-				}
-				registerClass(name, astTypeName(decl.base), ifaces, decl.isStruct == true);
-				for (method in decl.methods)
-					if (!method.isStatic)
-						recordMethod(name, method.name, name + "." + method.name);
-			}
-
-		// Ensure any instance methods in `exactFunctions` / `checkedBodies` are in `classMethods`.
-		for (fn in exactFunctions)
-			if (!fn.isStatic && fn.owner != null) {
-				var owner:String = fn.owner;
-				var short = shortName(fn.origin != null
-					&& fn.originKind != FunctionOriginKind.Lambda ? fn.origin : fn.name);
-				recordMethod(owner, short, fn.name);
-			}
-
-		// Build transitive subtype and interface implementor tables.
-		function addSubtype(ancestor:String, sub:String):Void {
-			var list = subtypes.get(ancestor);
-			if (list == null) {
-				list = [];
-				subtypes.set(ancestor, list);
-			}
-			if (list.indexOf(sub) < 0)
-				list.push(sub);
-		}
-		function addImplementor(iface:String, impl:String, visited:Map<String, Bool>):Void {
-			if (visited.exists(iface))
+	function buildProgramTables():Void {
+		inline function addClass(info:IndexedClass):Void {
+			var ps = programSet;
+			if (ps != null && info.specializationArguments != null
+				&& !index.typesInProgram(info.specializationArguments, ps))
 				return;
-			visited.set(iface, true);
-			var list = implementors.get(iface);
-			if (list == null) {
-				list = [];
-				implementors.set(iface, list);
+			var name = info.name;
+			if (activeClassSet.exists(name))
+				return;
+			activeClassSet.set(name, true);
+			activeClasses.push(name);
+			if (info.isValue) {
+				valueClassSet.set(name, true);
+				valueClasses.push(name);
 			}
-			if (list.indexOf(impl) < 0)
-				list.push(impl);
-			var bases = interfaceBases.get(iface);
-			if (bases != null)
-				for (base in bases)
-					addImplementor(base, impl, visited);
+			var ancestors = index.classAncestors.get(name);
+			if (ancestors != null)
+				for (anc in ancestors) {
+					var list = subtypes.get(anc);
+					if (list == null) {
+						list = [];
+						subtypes.set(anc, list);
+					}
+					list.push(name);
+				}
+			var ifaces = index.classAllInterfaces.get(name);
+			if (ifaces != null)
+				for (iface in ifaces) {
+					var list = implementors.get(iface);
+					if (list == null) {
+						list = [];
+						implementors.set(iface, list);
+					}
+					list.push(name);
+				}
 		}
 
-		for (name in allClassNames) {
-			var current:Null<String> = name, seen:Map<String, Bool> = [], ifaceSeen:Map<String, Bool> = [];
-			while (current != null && !seen.exists(current)) {
-				seen.set(current, true);
-				addSubtype(current, name);
-				var ifaces = classInterfaces.get(current);
-				if (ifaces != null)
-					for (iface in ifaces)
-						addImplementor(iface, name, ifaceSeen);
-				current = classBase.get(current);
-			}
+		for (info in index.syntheticClasses)
+			addClass(info);
+		for (modName in programModules) {
+			var list = index.classesByModule.get(modName);
+			if (list != null)
+				for (info in list)
+					addClass(info);
 		}
+	}
 
-		// Natives returning class instances.
-		for (native in typed.natives) {
-			var returned = classNameOfType(native.result);
-			if (returned != null)
-				nativeResults.set(native.name, returned);
-		}
+	inline function classAllowed(className:String):Bool {
+		var ps = programSet;
+		if (ps == null)
+			return true;
+		if (activeClassSet.exists(className))
+			return true;
+		var info = index.classInfo.get(className);
+		if (info == null)
+			return true;
+		var mod = info.module;
+		return (mod == null || ps.exists(mod))
+			&& (info.specializationArguments == null || index.typesInProgram(info.specializationArguments, ps));
+	}
+
+	inline function functionAllowed(fn:TypedFunction):Bool {
+		var ps = programSet;
+		if (ps == null)
+			return true;
+		var mod = index.functionModule.get(fn.name);
+		if (mod != null && !ps.exists(mod))
+			return false;
+		if (fn.owner != null && !classAllowed(fn.owner))
+			return false;
+		if (fn.typeArguments != null && !index.typesInProgram(fn.typeArguments, ps))
+			return false;
+		return true;
 	}
 
 	public function run():Map<String, Bool> {
@@ -787,17 +1471,25 @@ private class TypedReachability {
 		if (entryPoint != null) {
 			enqueue(entryPoint);
 			// In an executable, `__init` runs all static initializers in the program.
-			for (className in staticInitsByClass.keys())
-				touchClass(className);
+			for (className in activeClasses)
+				if (index.staticInitsByClass.exists(className))
+					touchClass(className);
 		}
 		if (exported != null)
 			for (name in exported)
 				enqueue(name);
 
-		// Seed `@:keep` and `@:expose` functions from typed program.
-		for (fn in typed.functions)
-			if (fn.isKept == true || fn.isExposed == true)
+		// Seed `@:keep` and `@:expose` functions from the program's modules.
+		for (fn in index.syntheticKeptFunctions)
+			if (functionAllowed(fn))
 				enqueue(fn.name);
+		for (modName in programModules) {
+			var kept = index.keptFunctionsByModule.get(modName);
+			if (kept != null)
+				for (fn in kept)
+					if (functionAllowed(fn))
+						enqueue(fn.name);
+		}
 
 		// Seed collected metadata & library public API roots.
 		for (className in extra.staticInitClasses)
@@ -813,24 +1505,27 @@ private class TypedReachability {
 		drain();
 
 		// Propagate reached methods up each class's base chain (an override fulfils its base contract).
-		for (className => methods in classMethods) {
+		for (className in activeClasses) {
+			var methods = index.classMethods.get(className);
+			if (methods == null)
+				continue;
 			for (short => fnName in methods) {
 				if (!reachedNames.exists(fnName))
 					continue;
-				var originClass = specializationOriginOfClass.get(className);
+				var originClass = index.specializationOriginOfClass.get(className);
 				if (originClass != null)
 					reachedNames.set(originClass + "." + short, true);
-				var base = classBase.get(className), seen:Map<String, Bool> = [];
+				var base = index.classBase.get(className), seen:Map<String, Bool> = [];
 				while (base != null && !seen.exists(base)) {
 					seen.set(base, true);
 					var ancestorMethod = findDirectMethod(base, short);
 					if (ancestorMethod != null)
 						reachedNames.set(ancestorMethod, true);
 					reachedNames.set(base + "." + short, true);
-					var baseOrigin = specializationOriginOfClass.get(base);
+					var baseOrigin = index.specializationOriginOfClass.get(base);
 					if (baseOrigin != null)
 						reachedNames.set(baseOrigin + "." + short, true);
-					base = classBase.get(base);
+					base = index.classBase.get(base);
 				}
 			}
 		}
@@ -851,14 +1546,16 @@ private class TypedReachability {
 			var name = pending.pop();
 			if (name == null)
 				break;
-			var fn = exactFunctions.get(name);
+			var fn = index.exactFunctions.get(name);
 			if (fn != null) {
-				visitFunction(fn);
+				if (functionAllowed(fn))
+					visitFunction(fn);
 			} else {
-				var checked = checkedByOrigin.get(name);
+				var checked = index.checkedByOrigin.get(name);
 				if (checked != null)
 					for (candidate in checked)
-						visitFunction(candidate);
+						if (functionAllowed(candidate))
+							visitFunction(candidate);
 			}
 		}
 	}
@@ -878,33 +1575,33 @@ private class TypedReachability {
 	}
 
 	function touchClass(className:String):Void {
-		if (touchedClasses.exists(className))
+		if (touchedClasses.exists(className) || !classAllowed(className))
 			return;
 		touchedClasses.set(className, true);
-		var inits = staticInitsByClass.get(className);
+		var inits = index.staticInitsByClass.get(className);
 		if (inits != null)
 			for (initBody in inits)
 				walkBody(initBody);
 		// Also run `__init__` on touched classes if present.
 		var initName = className + ".__init__";
-		if (exactFunctions.exists(initName))
+		if (index.exactFunctions.exists(initName))
 			enqueue(initName);
 	}
 
 	function construct(className:String):Void {
-		if (instantiated.exists(className))
+		if (instantiated.exists(className) || !classAllowed(className))
 			return;
 		instantiated.set(className, true);
 		touchClass(className);
 
-		var originClass = specializationOriginOfClass.get(className);
+		var originClass = index.specializationOriginOfClass.get(className);
 		if (originClass != null)
 			construct(originClass);
 		var genericIdx = className.indexOf("$generic:");
 		if (genericIdx > 0)
 			construct(className.substr(0, genericIdx));
 
-		var instanceInits = instanceInitsByClass.get(className);
+		var instanceInits = index.instanceInitsByClass.get(className);
 		if (instanceInits != null)
 			for (initBody in instanceInits)
 				walkBody(initBody);
@@ -921,20 +1618,39 @@ private class TypedReachability {
 		for (method in dynamicMethods.keys())
 			enqueueMethod(className, method);
 
-		for (call in dispatches)
-			if (call.isInterface ? implementsInterface(className, call.type) : isSubtype(className, call.type))
-				enqueueMethod(className, call.method);
+		var ancestors = index.classAncestors.get(className);
+		if (ancestors != null)
+			for (anc in ancestors) {
+				var methods = dispatchesByClass.get(anc);
+				if (methods != null)
+					for (method in methods)
+						enqueueMethod(className, method);
+			}
+		var ifaces = index.classAllInterfaces.get(className);
+		if (ifaces != null)
+			for (iface in ifaces) {
+				var methods = dispatchesByInterface.get(iface);
+				if (methods != null)
+					for (method in methods)
+						enqueueMethod(className, method);
+			}
 	}
 
-	function hasInstances(className:String):Bool
-		return instantiated.exists(className) || isValueClass.exists(className);
+	inline function hasInstances(className:String):Bool
+		return instantiated.exists(className) || valueClassSet.exists(className);
 
 	function dispatch(typeName:String, isInterface:Bool, method:String):Void {
 		var key = (isInterface ? "I:" : "C:") + typeName + "." + method;
 		if (dispatchSeen.exists(key))
 			return;
 		dispatchSeen.set(key, true);
-		dispatches.push({type: typeName, isInterface: isInterface, method: method});
+		var byType = isInterface ? dispatchesByInterface : dispatchesByClass;
+		var dispatched = byType.get(typeName);
+		if (dispatched == null) {
+			dispatched = [];
+			byType.set(typeName, dispatched);
+		}
+		dispatched.push(method);
 		var candidates = isInterface ? implementors.get(typeName) : subtypes.get(typeName);
 		if (candidates != null)
 			for (candidate in candidates)
@@ -948,7 +1664,7 @@ private class TypedReachability {
 		dynamicMethods.set(method, true);
 		for (className in instantiated.keys())
 			enqueueMethod(className, method);
-		for (className in isValueClass.keys())
+		for (className in valueClasses)
 			enqueueMethod(className, method);
 	}
 
@@ -958,7 +1674,7 @@ private class TypedReachability {
 		stringRoots = true;
 		for (className in instantiated.keys())
 			enqueueMethod(className, "toString");
-		for (className in isValueClass.keys())
+		for (className in valueClasses)
 			enqueueMethod(className, "toString");
 	}
 
@@ -968,7 +1684,7 @@ private class TypedReachability {
 		reflectsMethods = true;
 		for (className in instantiated.keys())
 			keepAllMethodsOf(className);
-		for (className in isValueClass.keys())
+		for (className in valueClasses)
 			keepAllMethodsOf(className);
 	}
 
@@ -976,11 +1692,11 @@ private class TypedReachability {
 		var current:Null<String> = className, seen:Map<String, Bool> = [];
 		while (current != null && !seen.exists(current)) {
 			seen.set(current, true);
-			var methods = classMethods.get(current);
+			var methods = index.classMethods.get(current);
 			if (methods != null)
 				for (fnName in methods)
 					enqueue(fnName);
-			current = classBase.get(current);
+			current = index.classBase.get(current);
 		}
 	}
 
@@ -990,8 +1706,8 @@ private class TypedReachability {
 			enqueue(resolved);
 	}
 
-	function findDirectMethod(className:String, method:String):Null<String> {
-		var methods = classMethods.get(className);
+	inline function findDirectMethod(className:String, method:String):Null<String> {
+		var methods = index.classMethods.get(className);
 		return methods == null ? null : methods.get(method);
 	}
 
@@ -1002,19 +1718,9 @@ private class TypedReachability {
 			var found = findDirectMethod(current, method);
 			if (found != null)
 				return found;
-			current = classBase.get(current);
+			current = index.classBase.get(current);
 		}
 		return null;
-	}
-
-	function isSubtype(candidate:String, ancestor:String):Bool {
-		var list = subtypes.get(ancestor);
-		return list != null && list.indexOf(candidate) >= 0;
-	}
-
-	function implementsInterface(candidate:String, iface:String):Bool {
-		var list = implementors.get(iface);
-		return list != null && list.indexOf(candidate) >= 0;
 	}
 
 	function walkBody(body:TypedBody):Void {
@@ -1025,7 +1731,7 @@ private class TypedReachability {
 					var field = body.strings[body.stmtArg1At(stmtId)];
 					touchClass(owner);
 					var setter = owner + ".set_" + field;
-					if (exactFunctions.exists(setter))
+					if (index.exactFunctions.exists(setter))
 						enqueue(setter);
 				case TypedStmtKind.SForIn:
 					var iterId = body.stmtArg0At(stmtId);
@@ -1040,7 +1746,7 @@ private class TypedReachability {
 				case TypedExprKind.KCall:
 					var name = body.strings[body.exprArg0At(exprId)];
 					enqueue(name);
-					var made = nativeResults.get(name);
+					var made = index.nativeResults.get(name);
 					if (made != null)
 						construct(made);
 					if (name == "__std_string")
@@ -1050,7 +1756,7 @@ private class TypedReachability {
 						enableReflection();
 				case TypedExprKind.KCNativeCall:
 					var name = body.strings[body.exprArg0At(exprId)];
-					var made = nativeResults.get(name);
+					var made = index.nativeResults.get(name);
 					if (made != null)
 						construct(made);
 				case TypedExprKind.KFunctionRef:
@@ -1071,19 +1777,19 @@ private class TypedReachability {
 					var fnName = body.strings[body.exprArg1At(exprId)];
 					enqueue(fnName);
 					var objId = body.exprArg0At(exprId);
-					dispatchForType(body.types[body.exprTypeAt(objId)], shortName(fnName));
+					dispatchForType(body.types[body.exprTypeAt(objId)], UnreachableFunctions.shortNameOf(fnName));
 				case TypedExprKind.KMethodCall:
 					var objId = body.exprArg0At(exprId);
 					var fnName = body.strings[body.exprArg1At(exprId)];
-					var short = shortName(fnName);
+					var short = UnreachableFunctions.shortNameOf(fnName);
 					var objType = unwrapNullable(body.types[body.exprTypeAt(objId)]);
 					switch objType {
 						case TInstance(NominalKind.Class, id, _):
 							var className = id.name;
 							dispatch(className, false, short);
 							// Specialized generic method calls or methods whose canonical name differs from `className.short`.
-							if (fnName.indexOf("$generic:") >= 0 || exactFunctions.exists(fnName)
-								&& !classMethods.exists(className))
+							if (fnName.indexOf("$generic:") >= 0 || index.exactFunctions.exists(fnName)
+								&& !index.classMethods.exists(className))
 								enqueue(fnName);
 						case TInstance(NominalKind.Interface, id, _):
 							dispatch(id.name, true, short);
@@ -1100,7 +1806,7 @@ private class TypedReachability {
 					var field = body.strings[body.exprArg1At(exprId)];
 					touchClass(owner);
 					var getter = owner + ".get_" + field;
-					if (exactFunctions.exists(getter))
+					if (index.exactFunctions.exists(getter))
 						enqueue(getter);
 				case TypedExprKind.KClassRef:
 					touchClass(body.strings[body.exprArg0At(exprId)]);
@@ -1126,7 +1832,7 @@ private class TypedReachability {
 							case ParameterOperation.GenericCall(call):
 								enqueue(call.baseName);
 								if (call.hasReceiver && !call.isStatic && call.owner != null)
-									dispatch(call.owner, false, shortName(call.baseName));
+									dispatch(call.owner, false, UnreachableFunctions.shortNameOf(call.baseName));
 							case ParameterOperation.ToString:
 								keepAllToStrings();
 							case ParameterOperation.Equality(_):
@@ -1159,24 +1865,5 @@ private class TypedReachability {
 		return switch type {
 			case TNullable(inner): unwrapNullable(inner);
 			default: type;
-		};
-
-	static function classNameOfType(type:CompilerType):Null<String>
-		return switch unwrapNullable(type) {
-			case TInstance(NominalKind.Class, id, _): id.name;
-			default: null;
-		};
-
-	static function shortName(name:String):String {
-		var dot = name.lastIndexOf(".");
-		return dot < 0 ? name : name.substr(dot + 1);
-	}
-
-	static function astTypeName(type:Null<AstType>):Null<String>
-		return switch type {
-			case null: null;
-			case NamedType(name): name;
-			case AppliedType(name, _): name;
-			default: null;
 		};
 }
