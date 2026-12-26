@@ -414,13 +414,14 @@ class IrInlineQueries {
 	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable) {
 		var name = (key:Int) -> IrSymbol.ofFunctionKey(key).name,
 			identity = compiler.ir.reuse.IrStageMemos.functionKeyIdentity;
-		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name));
-		runs = database.register(new WrittenQueryKind<IrInlineRun>("inliner-runs"));
+		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name),
+			Recomputable);
+		runs = database.register(new WrittenQueryKind<IrInlineRun>("inliner-runs"), Recomputable);
 		callees = database.register(new ComputedQueryKind<IrInlineCallee>("inliner-callees", IrInlineCallee.same, null,
 			name)
 			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
 			output) -> IrInlineCallee.write(table, callee, output),
-			(input, _) -> IrInlineCallee.read(table, input)), table));
+			(input, _) -> IrInlineCallee.read(table, input)), table), Decides);
 		forms.persistAs(identity,
 			new compiler.query.QueryStore.QueryValueCodec<IrInlinedForm>((form, slot, output) -> writeForm(table, form,
 			slot, output),
@@ -607,6 +608,14 @@ class IrInlineQueries {
 	public var outImpure:Array<Bool> = [];
 	public var callersOfImpure:Array<Int> = [];
 
+	/** Releases transient inliner scratch buffers between requests. */
+	public function releaseScratch():Void
+		scratch.release();
+
+	/** Estimated transient scratch bytes retained by `IrInlineQueries` outside `QueryDatabase`. */
+	public function scratchBytes():Int
+		return formsToPack.length * 8 + scratch.transientBytes();
+
 	/** Lets go of every memo (`IrStageMemos.clear`). */
 	public function clear():Void {
 		forms.clear();
@@ -781,6 +790,9 @@ private class IrInlinerScratch {
 		cleanedForms.truncate(0);
 		edges.truncate(0);
 	}
+
+	public function transientBytes():Int
+		return (functions.length + done.length + heldForms.length + cleanedForms.length + edges.length) * 8;
 
 	public function releaseFast():Void {
 		idsByKey.truncate(0);

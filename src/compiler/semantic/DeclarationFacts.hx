@@ -212,8 +212,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Dense row index per `SymbolId` (`-1` if none), and flat `row * ASPECT_COUNT + aspect` fact-id cache (`-1` if unset). */
 	var symbolRows:Array<Int> = [];
 	var aspectRows:Array<Int> = [];
-	var memberRows:Array<Null<Map<String, Int>>> = [];
 	var symbolRowCount = 0;
+
+	/** Separate dense row table for owner symbols that look up member facts, avoiding 18 null slots on non-owner symbols. */
+	var memberSymbolRows:Array<Int> = [];
+	var memberRows:Array<Null<Map<String, Int>>> = [];
+	var memberRowCount = 0;
 
 	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
 	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...ASPECT_COUNT)[]];
@@ -234,7 +238,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function new(database:compiler.query.QueryDatabase) {
 		super("fact", database);
 		prints = new compiler.semantic.DeclarationPrints.ModulePrintTables(database, this);
-		database.register(this);
+		database.register(this, Decides);
 		if (index != 0)
 			throw new compiler.core.InternalError("the declaration facts must be their database's first kind");
 		keyIdentity = new compiler.query.QueryStore.QueryKeyIdentity(writeFact, readFact);
@@ -273,8 +277,10 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		ids = [for (_ in 0...ASPECT_COUNT)[]];
 		symbolRows = [];
 		aspectRows = [];
-		memberRows = [];
 		symbolRowCount = 0;
+		memberSymbolRows = [];
+		memberRows = [];
+		memberRowCount = 0;
 		memberIds = [for (_ in 0...ASPECT_COUNT)[]];
 		aspects = [];
 		names = [];
@@ -377,7 +383,6 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 				symbolRows[symInt] = row;
 				var start = aspectRows.length;
 				aspectRows.resize(start + ASPECT_COUNT);
-				memberRows.resize(start + ASPECT_COUNT);
 				for (i in 0...ASPECT_COUNT)
 					aspectRows[start + i] = -1;
 			}
@@ -419,8 +424,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Dense `SymbolId`-indexed lookup matching `memberId(aspect, owner.name(), member)` without hashing `owner` on hits. */
 	public function memberIdBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
 		var symInt = owner.toInt();
-		if (symInt >= 0 && symInt < symbolRows.length) {
-			var row = symbolRows[symInt];
+		if (symInt >= 0 && symInt < memberSymbolRows.length) {
+			var row = memberSymbolRows[symInt];
 			if (row >= 0) {
 				var members = memberRows[row * ASPECT_COUNT + (aspect:Int)];
 				if (members != null) {
@@ -435,21 +440,17 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		}
 		var ownerName = owner.name(), factId = memberId(aspect, ownerName, member);
 		if (symInt >= 0) {
-			if (symInt >= symbolRows.length) {
-				var oldLen = symbolRows.length;
-				symbolRows.resize(symInt + 1);
-				for (i in oldLen...symbolRows.length)
-					symbolRows[i] = -1;
+			if (symInt >= memberSymbolRows.length) {
+				var oldLen = memberSymbolRows.length;
+				memberSymbolRows.resize(symInt + 1);
+				for (i in oldLen...memberSymbolRows.length)
+					memberSymbolRows[i] = -1;
 			}
-			var row = symbolRows[symInt];
+			var row = memberSymbolRows[symInt];
 			if (row < 0) {
-				row = symbolRowCount++;
-				symbolRows[symInt] = row;
-				var start = aspectRows.length;
-				aspectRows.resize(start + ASPECT_COUNT);
-				memberRows.resize(start + ASPECT_COUNT);
-				for (i in 0...ASPECT_COUNT)
-					aspectRows[start + i] = -1;
+				row = memberRowCount++;
+				memberSymbolRows[symInt] = row;
+				memberRows.resize(memberRows.length + ASPECT_COUNT);
 			}
 			memberRows[row * ASPECT_COUNT + (aspect:Int)] = memberIds[aspect].get(ownerName);
 		}
@@ -459,8 +460,8 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Read-only `SymbolId`-indexed lookup matching `indexedMember(aspect, owner.name(), member)` for parallel workers. */
 	public function indexedMemberBySymbol(aspect:FactAspect, owner:compiler.core.Symbol.SymbolId, member:String):Int {
 		var symInt = owner.toInt();
-		if (symInt >= 0 && symInt < symbolRows.length) {
-			var row = symbolRows[symInt];
+		if (symInt >= 0 && symInt < memberSymbolRows.length) {
+			var row = memberSymbolRows[symInt];
 			if (row >= 0) {
 				var members = memberRows[row * ASPECT_COUNT + (aspect:Int)];
 				if (members != null) {

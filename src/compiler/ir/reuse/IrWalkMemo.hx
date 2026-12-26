@@ -122,6 +122,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	/** By function key, the walk (`walks`) that last recorded its presence in `presenceReads`. */
 	var presenceMarks:Array<Int> = [];
+	var presenceSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var presenceSparseWalk = 0;
+	var presenceSparseCount = 0;
 
 	var walks = 0;
 
@@ -243,6 +246,37 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 
 	override function finishLoad():Void
 		settled = true;
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (presenceMarks.length > 0)
+			presenceMarks = [];
+		presenceSparse = null;
+		presenceSparseWalk = 0;
+		presenceSparseCount = 0;
+	}
+
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var live = 0;
+		for (fn in functions)
+			if (fn != null)
+				live++;
+		var bytes = (order.length + changes.length + reads.length + readMarks.length + presenceReads.length
+			+ joinedReads.length + givenTypes.length) * 4 + (functions.length + summaries.length
+			+ (lastFunctions == null ? 0 : lastFunctions.length) + given.length) * 8;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: functions.length,
+			liveEntries: live,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes() + presenceMarks.length * 4
+				+ (presenceSparse == null ? 0 : presenceSparseCount * 16 + 64)
+		};
+	}
 
 	/**
 	 * Brings each key up to date with `program`, the walk's `functions` in order, what its caller gives it as names and type ids, and,
@@ -905,10 +939,40 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		if (!recording)
 			return;
 		var key = compiler.ir.IrSymbol.of(name).functionKey();
-		if (key >= presenceMarks.length)
-			QueryRead.extend(presenceMarks, key + 1 + (key >> 2));
-		if (presenceMarks[key] != walks) {
-			presenceMarks[key] = walks;
+		if (presenceMarks.length > 0) {
+			if (key >= presenceMarks.length)
+				QueryRead.extend(presenceMarks, key + 1 + (key >> 2));
+			if (presenceMarks[key] != walks) {
+				presenceMarks[key] = walks;
+				presenceReads.push(key);
+			}
+			return;
+		}
+		var sparse = presenceSparse;
+		if (sparse == null || presenceSparseWalk != walks) {
+			sparse = new haxe.ds.IntMap<Int>();
+			presenceSparse = sparse;
+			presenceSparseWalk = walks;
+			presenceSparseCount = 0;
+		}
+		if (!sparse.exists(key)) {
+			presenceSparseCount++;
+			if (presenceSparseCount > 1024 && presenceSparseCount * 16 > key) {
+				var maxKey = key;
+				for (existing in sparse.keys())
+					if (existing > maxKey)
+						maxKey = existing;
+				QueryRead.extend(presenceMarks, maxKey + 1 + (maxKey >> 2));
+				for (existing in sparse.keys())
+					presenceMarks[existing] = walks;
+				presenceMarks[key] = walks;
+				presenceSparse = null;
+				presenceSparseWalk = 0;
+				presenceSparseCount = 0;
+				presenceReads.push(key);
+				return;
+			}
+			sparse.set(key, walks);
 			presenceReads.push(key);
 		}
 	}
@@ -1092,6 +1156,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		joinedReads.truncate(0);
 		presenceReads.truncate(0);
 		presenceMarks = [];
+		presenceSparse = null;
+		presenceSparseWalk = 0;
+		presenceSparseCount = 0;
 		result = null;
 		followed = null;
 		goOn = null;

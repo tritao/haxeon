@@ -435,9 +435,9 @@ class SessionState {
 		if (sharing == null) {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
-			var storedPurity = queries.register(new compiler.semantic.StoredPurity(queries, declarationFacts));
+			var storedPurity = queries.register(new compiler.semantic.StoredPurity(queries, declarationFacts), Decides);
 			var purityAnswers = queries.register(new compiler.query
-				.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>("program-purity-answers"));
+				.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>("program-purity-answers"), Decides);
 			purity = new compiler.semantic.ProgramPurity(declarationFacts, storedPurity, purityAnswers);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
@@ -453,18 +453,18 @@ class SessionState {
 				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _,
 				output) -> output.int(functions.numberOf(fn)),
-				(input, _) -> functions.loadedAt(input.int())), functions));
+				(input, _) -> functions.loadedAt(input.int())), functions), Recomputable);
 			irGeneration = generation;
 			// An object holds typed declarations a store cannot: it is kept by its canonical encoding, so the printers made from an
 			// object a restarted build makes the same hold.
 			irObjects = queries.register(new ComputedQueryKind<KeptObject>("ir-objects", KeptObject.same, null,
 				symbolName)
 				.persistByFingerprint(symbolKeys,
-				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)));
+				kept -> compiler.ir.codec.CanonicalIrCodec.encodeObject(kept.object)), Recomputable);
 			var objectPublication = new FrontendIrAssemblyPhase.ObjectPublication(queries);
 			initializerInputs = queries.register(new ComputedQueryKind<Array<TypedField>>("initializer-inputs",
 				sameFields, null,
-				symbolName));
+				symbolName), Recomputable);
 			loweringFacts = new LoweringFacts(queries, symbolKeys);
 			staticReferences = queries.register(new ComputedQueryKind<IrStaticReferences>("static-references",
 				IrStaticReferences.same, (database, key) -> IrStaticReferences.of(generation.get(database, key)),
@@ -472,42 +472,42 @@ class SessionState {
 				.persistAs(symbolKeys,
 				new compiler.query.QueryStore.QueryValueCodec<IrStaticReferences>((references, _,
 				output) -> IrStaticReferences.write(references, output),
-				(input, _) -> IrStaticReferences.read(input)), functions));
+				(input, _) -> IrStaticReferences.read(input)), functions), Decides);
 			var moduleInputs = inputs;
 			declarationKeys = queries.register(new ComputedQueryKind<ModuleDeclarationKeys>("declaration-keys",
-				(left, right) -> left == right, null, moduleInputs.moduleName, true));
+				(left, right) -> left == right, null, moduleInputs.moduleName, true), Recomputable);
 			moduleNames =
 				queries.register(new ComputedQueryKind<compiler.semantic.ProgramNames.ModuleNames>("module-names",
-				(left, right) -> left == right, null, moduleInputs.moduleName, true));
+				(left, right) -> left == right, null, moduleInputs.moduleName, true), Recomputable);
 			programNames = queries.register(new ComputedQueryKind<compiler.semantic.ProgramNames>("program-names",
-				(left, right) -> left == right, null, null, true));
+				(left, right) -> left == right, null, null, true), Recomputable);
 			var provider = new CanonicalModuleProvider();
 			canonicalProvider = provider;
 			aliasUniverse = queries.register(new ComputedQueryKind<String>("alias-universe",
-				(left, right) -> left == right, null, null, true));
+				(left, right) -> left == right, null, null, true), Decides);
 			canonicalModules = queries.register(new ComputedQueryKind<CanonicalModule>("canonical-modules",
 				(left, right) -> left == right, (db, id) -> {
 					var compute = provider.compute;
 					if (compute == null)
 						throw new InternalError('canonical module "${moduleInputs.moduleName(id)}" requested without an active assembly');
 					return compute(db, id);
-				}, moduleInputs.moduleName, true));
+				}, moduleInputs.moduleName, true), Recomputable);
 			modulePrunes = queries.register(new ComputedQueryKind<FrontendPrunePhase.ModulePruneRecord>("module-prunes",
-				(left, right) -> left == right, null, moduleInputs.moduleName, true));
+				(left, right) -> left == right, null, moduleInputs.moduleName, true), Decides);
 			var ownerSpecializations =
 				queries.register(new ComputedQueryKind<OwnerSpecialization>("owner-specializations",
-				(left, right) -> left == right, null, symbolName, true));
+				(left, right) -> left == right, null, symbolName, true), Recomputable);
 			var stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
 				compiler.ir.pipeline.IrPipeline.memoDeclarations());
 			var unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
-			storedModules = queries.register(new compiler.modules.StoredModules());
-			buildResults = queries.register(new BuildResults());
-			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions)),
-				storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true)),
-				storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions)),
-				storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true)),
+			storedModules = queries.register(new compiler.modules.StoredModules(), Decides);
+			buildResults = queries.register(new BuildResults(), Output);
+			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions), Output),
+				storedHlcUnits = queries.register(new compiler.query.StoredBackendUnits("hlc-units", true), Output),
+				storedHlcManifest = queries.register(new compiler.backend.c.StoredHlcManifest(functions), Output),
+				storedWasmUnits = queries.register(new compiler.query.StoredBackendUnits("wasm-units", true), Output),
 				storedWasmManifest =
-					queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions));
+					queries.register(new compiler.backend.wasm.incremental.StoredWasmManifest(functions), Output);
 			// Registered last, as it always was: the database numbers its kinds in order.
 			var hlFunctions = new compiler.backend.hl.incremental.HlFunctionQueries(queries, stageMemos,
 				stageMemos.table);

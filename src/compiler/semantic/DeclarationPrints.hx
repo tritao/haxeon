@@ -211,10 +211,10 @@ class ModulePrintTables {
 	}
 
 	public function register():Void {
-		database.register(kind);
-		database.register(parked);
-		database.register(validation);
-		database.register(derived);
+		database.register(kind, Decides);
+		database.register(parked, Decides);
+		database.register(validation, Decides);
+		database.register(derived, Decides);
 	}
 
 	/** Both sections project the live table. Never propagate an unverified hint into a new unit. */

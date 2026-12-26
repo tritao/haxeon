@@ -2,6 +2,7 @@ package compiler.query;
 
 import compiler.query.QueryKind.QueryKindBase;
 import compiler.query.QueryKind.QueryRead;
+import compiler.query.QueryMemoryClass.QueryKindMemory;
 
 /** One kind in an independent snapshot. A projection uses the same wire format as the full kind. */
 typedef QuerySnapshotSection = {
@@ -109,14 +110,41 @@ class QueryDatabase {
 
 	public function new() {}
 
-	public function register<K:QueryKindBase>(kind:K):K {
+	public function register<K:QueryKindBase>(kind:K, ?memoryClass:QueryMemoryClass):K {
 		if (kindNames.exists(kind.kindName))
 			throw new compiler.core.InternalError("two query kinds are named " + kind.kindName);
 		kindNames.set(kind.kindName, true);
+		if (memoryClass != null)
+			kind.setMemoryClass(memoryClass);
 		kind.register(kinds.length);
 		kinds.push(kind);
 		return kind;
 	}
+
+	/**
+	 * Releases build-local scratch buffers across the database and every registered kind between requests.
+	 * Safe only when no recording frame is open (`frames.length == 0`).
+	 */
+	public function releaseScratch():Void {
+		if (frames.length != 0)
+			return;
+		reads.truncate(0);
+		lastStamp = 0;
+		for (kind in kinds)
+			kind.releaseScratch();
+	}
+
+	/** Estimated scratch bytes currently retained by the database stack itself (`frames`, `reads`). */
+	public function databaseScratchBytes():Int
+		return (frames.length + reads.length) * 4;
+
+	/** Per-kind memory report across all registered kinds in registration order. */
+	public function memoryByKind():Array<QueryKindMemory>
+		return [for (kind in kinds) kind.memoryUsage()];
+
+	/** Names of any registered kinds whose `QueryMemoryClass` has not been explicitly declared. */
+	public function undeclaredMemoryKinds():Array<String>
+		return [for (kind in kinds) if (!kind.memoryClassDeclared) kind.kindName];
 
 	/** Adds a table of objects the persisted kinds' codecs write by number. */
 	public function registerTable<T:compiler.query.QueryStore.QueryObjectTable>(table:T):T {

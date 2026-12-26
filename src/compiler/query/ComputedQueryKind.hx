@@ -366,12 +366,26 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		}
 	}
 
+	inline function readSlotAt(slot:Int):Int
+		return slot < readsAt.length ? readsAt[slot] : 0;
+
+	inline function setReadSlotAt(slot:Int, value:Int):Void {
+		if (value == 0) {
+			if (slot < readsAt.length)
+				readsAt[slot] = 0;
+			return;
+		}
+		if (slot >= readsAt.length)
+			QueryRead.extend(readsAt, keys.length > slot ? keys.length : slot + 1);
+		readsAt[slot] = value;
+	}
+
 	inline function writeMemoHeader(output:compiler.query.QueryStore.QueryStoreWriter, slot:Int, previousSlot:Int,
 			commonVerified:Int, commonChanged:Int, commonComputed:Int):Int {
 		var nextSlot = slot == previousSlot + 1,
 			sameRevs = verifiedAt[slot] == commonVerified && changes[slot] == commonChanged
 				&& computedAt[slot] == commonComputed,
-			at = readsAt[slot],
+			at = readSlotAt(slot),
 			unknownReads = at == QueryKindBase.UNKNOWN_READS,
 			hasReads = !unknownReads && at != 0 && pool[at] > 0;
 		var tag = (nextSlot ? compiler.query.QueryStore.QueryStoreWriter.MEMO_NEXT_SLOT : 0)
@@ -506,7 +520,6 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			changes = this.changes,
 			computedAt = this.computedAt,
 			values = this.values,
-			readsAt = this.readsAt,
 			fingerprint = this.fingerprint;
 		for (_ in 0...count) {
 			var tag = input.int(),
@@ -569,9 +582,9 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			if (printed != null)
 				loadedFingerprints.set(slot, printed);
 			if (unknownReads || hasReads && !readsComplete)
-				readsAt[slot] = QueryKindBase.UNKNOWN_READS;
+				setReadSlotAt(slot, QueryKindBase.UNKNOWN_READS);
 			else if (readsPoolAt > 0)
-				readsAt[slot] = readsPoolAt;
+				setReadSlotAt(slot, readsPoolAt);
 		}
 	}
 
@@ -635,7 +648,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	function giveSlot(key:Int):Int {
 		if (key >= slots.length)
-			QueryRead.extend(slots, key + 1 + (key >> 1));
+			QueryRead.extend(slots, key + 1 + (key >> 2));
 		var slot;
 		if (free.length > 0) {
 			slot = free[free.length - 1];
@@ -644,7 +657,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		} else {
 			slot = given++;
 			if (slot >= keys.length)
-				grow(slot + 1 + (slot >> 1));
+				grow(slot + 1 + (slot >> 2));
 		}
 		keys[slot] = key;
 		slots[key] = slot + 1;
@@ -657,7 +670,8 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		QueryRead.extend(verifiedAt, length);
 		QueryRead.extend(changes, length);
 		QueryRead.extend(computedAt, length);
-		QueryRead.extend(readsAt, length);
+		if (readsAt.length > 0)
+			QueryRead.extend(readsAt, length);
 		if (lazy) {
 			lazyReaders.resize(length);
 			QueryRead.extend(lazyOffsets, length);
@@ -729,7 +743,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		var verifiedAt = this.verifiedAt, revision = database.revision, verified = verifiedAt[slot];
 		if (verified == revision)
 			return true;
-		var at = readsAt[slot];
+		var at = readSlotAt(slot);
 		if (verified == 0 || at == QueryKindBase.UNKNOWN_READS || database.onStack(index, slot))
 			return false;
 		if (at == 0) {
@@ -827,13 +841,13 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 */
 	public inline function readsMade(slot:Int):Int {
 		ensureLoaded();
-		var at = readsAt[slot];
+		var at = readSlotAt(slot);
 		return at < 0 ? 0 : pool[at];
 	}
 
 	public inline function readMade(slot:Int, position:Int):Int {
 		ensureLoaded();
-		return pool[readsAt[slot] + 1 + position];
+		return pool[readSlotAt(slot) + 1 + position];
 	}
 
 	/** The value of the memo in `slot`, as `current` or `end` left it: a slot with no value is a bug in the caller. */
@@ -1115,7 +1129,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	inline function forgetReads(slot:Int):Void {
-		var at = readsAt[slot];
+		var at = readSlotAt(slot);
 		if (at != 0) {
 			if (at > 0)
 				garbage += pool[at] + 1;
@@ -1128,7 +1142,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * `verified`.
 	 */
 	function heldReads(database:QueryDatabase, slot:Int, reads:Array<Int>, verified:Int):Bool {
-		var at = readsAt[slot];
+		var at = readSlotAt(slot);
 		if (at == QueryKindBase.UNKNOWN_READS || (at == 0 ? 0 : pool[at]) != reads.length)
 			return false;
 		if (reads.length == 0)
@@ -1156,7 +1170,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 
 	/** Puts `reads` from `from` on in the pool as the reads of the memo in `slot`: in place of its old ones when they fit. */
 	function keepReads(slot:Int, reads:Array<Int>, from:Int):Void {
-		var count = reads.length - from, at = readsAt[slot], pool = this.pool;
+		var count = reads.length - from, at = readSlotAt(slot), pool = this.pool;
 		if (count == 0) {
 			forgetReads(slot);
 			return;
@@ -1174,14 +1188,18 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		pool[at] = count;
 		for (index in 0...count)
 			pool[at + 1 + index] = reads[from + index];
-		readsAt[slot] = at;
+		setReadSlotAt(slot, at);
 	}
 
 	/** Copies the memos' reads into a pool of their own, without the garbage. */
 	function compact():Void {
+		if (readsAt.length == 0) {
+			garbage = 0;
+			return;
+		}
 		var kept:Array<Int> = [0];
 		for (slot in 0...given) {
-			var at = readsAt[slot];
+			var at = readSlotAt(slot);
 			if (at > 0) {
 				readsAt[slot] = kept.length;
 				for (index in at...at + 1 + pool[at])
@@ -1190,5 +1208,26 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		}
 		pool = kept;
 		garbage = 0;
+	}
+
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var live = 0;
+		for (slot in 0...given)
+			if (keys[slot] >= 0 && verifiedAt[slot] != 0)
+				live++;
+		var bytes = (slots.length + keys.length + free.length + verifiedAt.length + changes.length + computedAt.length
+			+ readsAt.length + pool.length + lazyOffsets.length) * 4 + (values.length + lazyReaders.length
+			+ lazyDecoders.length) * 8;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: given,
+			liveEntries: live,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes()
+		};
 	}
 }

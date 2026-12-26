@@ -55,17 +55,17 @@ class LoweringFacts {
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _,
 			output) -> output.int(value == OPEN ? 1 : 0),
-			(input, _) -> input.int() != 0 ? OPEN : CLOSED)));
+			(input, _) -> input.int() != 0 ? OPEN : CLOSED)), Decides);
 		owners = queries.register(new ComputedQueryKind<String>("owner-aliases", (left, right) -> left == right, null,
 			symbolName)
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
-			(input, _) -> input.text())));
+			(input, _) -> input.text())), Decides);
 		layouts = queries.register(new ComputedQueryKind<String>("class-layouts", (left, right) -> left == right,
 			null, symbolName)
 			.persistAs(keys,
 			new compiler.query.QueryStore.QueryValueCodec<String>((value, _, output) -> output.text(value),
-			(input, _) -> input.text())));
+			(input, _) -> input.text())), Decides);
 	}
 
 	/**

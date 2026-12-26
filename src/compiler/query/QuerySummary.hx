@@ -51,7 +51,7 @@ class QuerySummary extends QueryKindBase {
 	var opened = false;
 
 	/** By key, the last replacement whose old contribution names it (`replace`). */
-	final inOld:Array<Int> = [];
+	var inOld:Array<Int> = [];
 
 	var replacement = 0;
 
@@ -303,6 +303,34 @@ class QuerySummary extends QueryKindBase {
 	override public function describe(key:Int):String
 		return kindName + "(" + (key == 0 ? "all" : keyName == null ? Std.string(key - 1) : keyName(key - 1)) + ")";
 
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var contribInts = 0;
+		for (c in contributions)
+			if (c != null)
+				contribInts += c.length;
+		var bytes = (counts.length + changes.length + givenIn.length + givenAt.length + givenFrom.length
+			+ retractedAt.length + contribInts) * 4 + contributions.length * 8;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: contributions.length,
+			liveEntries: contributors,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes() + inOld.length * 4
+		};
+	}
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (inOld.length > 0) {
+			inOld = [];
+			replacement = 0;
+		}
+	}
+
 	inline function readable():Void
 		if (opened)
 			throw new InternalError("summary " + kindName + " is read while its contributions are open");
@@ -310,6 +338,30 @@ class QuerySummary extends QueryKindBase {
 	/** Replaces contribution `old` with `keys` (either null for none): a key whose count leaves or reaches 0 changes. */
 	function replace(revision:Int, old:Null<ReadOnlyArray<Int>>, keys:Null<ReadOnlyArray<Int>>):Void {
 		replaced++;
+		if (inOld.length == 0 && (old == null || old.length <= 16)) {
+			if (old != null)
+				for (key in old)
+					counts[key]--;
+			if (keys != null)
+				for (key in keys) {
+					if (key >= keyLimit)
+						keyLimit = key + 1;
+					if (key >= counts.length) {
+						var length = key + 1 + (key >> 1);
+						QueryRead.extend(counts, length);
+						QueryRead.extend(changes, length + 1);
+					}
+					if (counts[key]++ == 0 && (old == null || !containsKey(old, key)))
+						changed(key, revision);
+				}
+			if (old != null)
+				for (key in old)
+					if (counts[key] == 0)
+						changed(key, revision);
+			return;
+		}
+		if (inOld.length < counts.length)
+			QueryRead.extend(inOld, counts.length);
 		var mark = ++replacement;
 		if (old != null)
 			for (key in old) {
@@ -333,6 +385,16 @@ class QuerySummary extends QueryKindBase {
 			for (key in old)
 				if (counts[key] == 0)
 					changed(key, revision);
+	}
+
+	static inline function containsKey(keys:ReadOnlyArray<Int>, target:Int):Bool {
+		var found = false;
+		for (k in keys)
+			if (k == target) {
+				found = true;
+				break;
+			}
+		return found;
 	}
 
 	override function changedSince(since:Int):Bool {

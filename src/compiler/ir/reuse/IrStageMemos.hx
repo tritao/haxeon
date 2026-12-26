@@ -155,7 +155,7 @@ class IrStageMemos {
 	final madeToPack:Array<IrFunction> = [];
 
 	/** Versions already queued in `madeToPack` this build so each function is packed at most once. */
-	final packQueued = new haxe.ds.IntMap<Bool>();
+	var packQueued:Null<haxe.ds.IntMap<Bool>> = null;
 
 	/** The functions held packed that the build's thread holds decoded for a stage (`unpack`), which `pack` lets go again. */
 	final unpacked:Array<IrFunction> = [];
@@ -185,11 +185,19 @@ class IrStageMemos {
 			packFunction(kept);
 
 	/** Queues `fn` for between-build body packing when it currently holds a decoded body and is not already queued. */
-	public inline function packFunction(fn:IrFunction):Void
-		if (fn.bodyDecoded() && !packQueued.exists(fn.version)) {
-			packQueued.set(fn.version, true);
-			madeToPack.push(fn);
+	public inline function packFunction(fn:IrFunction):Void {
+		if (fn.bodyDecoded()) {
+			var queued = packQueued;
+			if (queued == null) {
+				queued = new haxe.ds.IntMap<Bool>();
+				packQueued = queued;
+			}
+			if (!queued.exists(fn.version)) {
+				queued.set(fn.version, true);
+				madeToPack.push(fn);
+			}
 		}
+	}
 
 	/** Takes out of `made` the forms the build ended with (`ended`): only those made as late as the earliest of `made` can be. */
 	function leaveEnded(made:Array<IrFunction>):Void {
@@ -251,8 +259,27 @@ class IrStageMemos {
 		for (fn in unpacked)
 			fn.holdPacked(null);
 		unpacked.truncate(0);
-		packQueued.clear();
+		packQueued = null;
 		inlineQueries.pack();
+	}
+
+	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
+	public function releaseScratch():Void {
+		releaseRunBuffers();
+		runSlots.resize(0);
+		runSummaries.resize(0);
+		packQueued = null;
+		inlineQueries.releaseScratch();
+	}
+
+	/** Estimated scratch bytes retained by `IrStageMemos` outside `QueryDatabase`. */
+	public function scratchBytes():Int {
+		var bytes = (runSlots.length + runSummaries.length) * 4 + (runOutputsA.length + runOutputsB.length
+			+ madeToPack.length + unpacked.length + endedWith.length) * 8;
+		var queued = packQueued;
+		if (queued != null)
+			bytes += 64;
+		return bytes + inlineQueries.scratchBytes();
 	}
 
 	/**
@@ -311,11 +338,11 @@ class IrStageMemos {
 		this.table = table;
 		staticInitialization = new compiler.ir.pipeline.StaticInitializationOrder.StaticInitializationKept(database,
 			inputs);
-		stageFacts = database.register(new IrStageFacts(table));
+		stageFacts = database.register(new IrStageFacts(table), Decides);
 		namedHelpers = new IrNamedHelpers(database, table, "ir-helpers");
 		edgeLists = new IrFunctionValues<IrEdges>(database,
 			"ir-edges",
-			IrEdges.same)
+			IrEdges.same, Decides)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrEdges>((edges, _,
 			output) -> IrEdges.write(edges, table, output),
 			(input, _) -> IrEdges.read(table, input)));
@@ -331,11 +358,11 @@ class IrStageMemos {
 			summaries.set(SymbolTable.intern(key.name()), key.register(database, table));
 		inlineQueries = new compiler.ir.passes.IrInliner.IrInlineQueries(database, table);
 		typeEncodings = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
-			(left, right) -> left == right));
+			(left, right) -> left == right), Recomputable);
 		for (configuration in declarations.laneConfigurations)
 			laneKinds.set(SymbolTable.intern(configuration), database.register(new compiler.query
 				.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
-				+ configuration, (left, right) -> left == right)));
+				+ configuration, (left, right) -> left == right), Recomputable));
 		verifyAnswers = new compiler.ir.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		stageRuns = new IrWarmCache<IrStageRunState>(warmCaches, "ir-warm stage-runs");
 		livenessPublished = new IrWarmCache<IrLiveness.IrLivenessPublished>(warmCaches, "ir-warm liveness");
@@ -859,7 +886,7 @@ class IrStageMemos {
 	 */
 	public function onRollback():Void {
 		madeToPack.truncate(0);
-		packQueued.clear();
+		packQueued = null;
 		for (fn in unpacked)
 			fn.holdPacked(null);
 		unpacked.truncate(0);
@@ -897,7 +924,7 @@ class IrStageMemos {
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
 		madeToPack.truncate(0);
-		packQueued.clear();
+		packQueued = null;
 		unpacked.truncate(0);
 		endedWith = [];
 		for (cache in warmCaches)
@@ -970,7 +997,7 @@ class IrWarmCache<T> extends IrWarmCacheBase {
 	}
 
 	override public function register(database:compiler.query.QueryDatabase):Void
-		database.register(kind);
+		database.register(kind, Recomputable);
 
 	override public function clear():Void
 		kind.clear();
@@ -1101,7 +1128,8 @@ class IrStageQueries {
 			output.writeNamed(IrStageMemos.functionKeys, byKey[key], IrStageMemos.functionName);
 		}
 		functions = database.register(new compiler.query.ComputedQueryKind<IrFunction>(name,
-			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName));
+			settles ? compiler.ir.codec.IrFunctionStateEquality.same : IrStageMemos.sameObject, null, keyName),
+			Recomputable);
 		visits = new IrStageFacts.IrFactVisits<IrFunction>(functions);
 		functions.persistAs(parted ? new compiler.query.QueryStore.QueryKeyIdentity(writeKey,
 			readKey) : IrStageMemos.functionKeyIdentity,
@@ -1805,7 +1833,7 @@ class IrKeptKey<V> implements IrContributionDeclaration {
 			table:compiler.ir.codec.IrFunctionTable):compiler.query.QueryKind.QueryKindBase {
 		var write = this.write, read = this.read;
 		return database.register(new compiler.query.ComputedQueryKind<V>(kindName, same, null,
-			key -> compiler.ir.IrSymbol.ofFunctionKey(key).name))
+			key -> compiler.ir.IrSymbol.ofFunctionKey(key).name), Decides)
 			.persistAs(IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<V>((value, _, output) -> write(value, table, output),
 			(input, _) -> read(table, input)), table);
@@ -1991,7 +2019,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	public function registerStep(database:compiler.query.QueryDatabase, table:compiler.ir.codec.IrFunctionTable,
 			edgeLists:IrFunctionValues<IrEdges>,
 			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
-		var made = database.register(new IrWalkMemo<S, R>(kindName, same)),
+		var made = database.register(new IrWalkMemo<S, R>(kindName, same), Decides),
 			stored = codec,
 			res = resultCodec,
 			quiet = inert;
@@ -2038,7 +2066,7 @@ class IrWalkKey<R> implements IrStepDeclaration {
 			contributions:SymbolMap<compiler.query.QueryKind.QueryKindBase>):IrWalkMemo<Dynamic, Dynamic> {
 		var made =
 			database.register(new IrWalkMemo<IrEdges, R>(kindName,
-			IrEdges.same)),
+			IrEdges.same), Decides),
 			quiet = inert;
 		if (quiet != null)
 			made.inertWhen(quiet);
@@ -2584,7 +2612,7 @@ class IrSummaryKey<T> implements IrSummaryDeclaration {
 
 	public function register(database:compiler.query.QueryDatabase,
 			table:compiler.ir.codec.IrFunctionTable):IrContributionSummary<Dynamic> {
-		var made = new IrContributionSummary<T>(database.register(new compiler.query.QuerySummary(kindName)));
+		var made = new IrContributionSummary<T>(database.register(new compiler.query.QuerySummary(kindName), Decides));
 		made.persist(table, items);
 		return cast made;
 	}

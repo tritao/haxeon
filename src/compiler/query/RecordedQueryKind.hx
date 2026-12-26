@@ -70,10 +70,13 @@ class RecordedQueryKind extends QueryKindBase {
 	/** The database the kind is registered in, whose revision its walks are memoized for. */
 	public final database:QueryDatabase;
 
-	/** The latest change of each key and of what it reads, for the revision in `effectiveIn`. */
+	/** The latest change of each key and of what it reads, for the revision in `effectiveIn` (sparse until dense). */
 	var effective:Array<Int> = [];
 
 	var effectiveIn:Array<Int> = [];
+	var effectiveSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var effectiveSparseRevision = 0;
+	var effectiveSparseCount = 0;
 
 	/** Each key's result as written so far (`write`), committed or not; null for none. */
 	var results:Array<Null<RecordedResult>> = [];
@@ -386,6 +389,40 @@ class RecordedQueryKind extends QueryKindBase {
 		return false;
 	}
 
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var live = 0, readInts = 0;
+		for (held in results)
+			if (held != null) {
+				live++;
+				readInts += held.reads.length;
+			}
+		var history = (undoCommits.length + undoKeys.length) * 4 + undoResults.length * 8;
+		var bytes = results.length * 8 + (writtenAt.length + groupVersions.length + readInts) * 4 + live * 32;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: results.length,
+			liveEntries: live,
+			estimatedBytes: bytes,
+			historyBytes: history,
+			scratchBytes: recordedScratchBytes() + (effective.length + effectiveIn.length) * 4
+				+ (effectiveSparse == null ? 0 : effectiveSparseCount * 16 + 64)
+		};
+	}
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (effective.length > 0) {
+			effective = [];
+			effectiveIn = [];
+		}
+		effectiveSparse = null;
+		effectiveSparseRevision = 0;
+		effectiveSparseCount = 0;
+	}
+
 	/** The revision at which `key` last changed itself. */
 	function ownChange(key:Int):Int
 		throw new compiler.core.InternalError("query kind " + kindName + " has no ownChange");
@@ -418,8 +455,9 @@ class RecordedQueryKind extends QueryKindBase {
 	public function latestChange(key:Int):Int {
 		ensureLoaded();
 		var revision = database.revision;
-		if (key < effectiveIn.length && effectiveIn[key] == revision)
-			return effective[key];
+		var memoized = lookupEffective(key, revision);
+		if (memoized >= 0)
+			return memoized;
 		var reads = readsOf(key);
 		if (reads == null) {
 			var change = ownChange(key);
@@ -439,9 +477,10 @@ class RecordedQueryKind extends QueryKindBase {
 					continue;
 				}
 				var successor = QueryRead.key(read);
-				if (successor < effectiveIn.length && effectiveIn[successor] == revision) {
-					if (effective[successor] > latest[node])
-						latest[node] = effective[successor];
+				var succChange = lookupEffective(successor, revision);
+				if (succChange >= 0) {
+					if (succChange > latest[node])
+						latest[node] = succChange;
 				} else if (successor >= order.length || order[successor] == 0)
 					enter(successor, readsOf(successor));
 				else if (order[successor] < lowest[node])
@@ -470,22 +509,67 @@ class RecordedQueryKind extends QueryKindBase {
 				var parent = path[path.length - 1];
 				if (lowest[node] < lowest[parent])
 					lowest[parent] = lowest[node];
-				var change = node < effectiveIn.length
-					&& effectiveIn[node] == revision ? effective[node] : latest[node];
+				var knownNode = lookupEffective(node, revision);
+				var change = knownNode >= 0 ? knownNode : latest[node];
 				if (change > latest[parent])
 					latest[parent] = change;
 			}
 		}
-		return effective[key];
+		var result = lookupEffective(key, revision);
+		return result >= 0 ? result : 0;
 	}
 
-	inline function remember(key:Int, change:Int, revision:Int):Void {
-		while (effectiveIn.length <= key) {
-			effectiveIn.push(0);
-			effective.push(0);
+	inline function lookupEffective(key:Int, revision:Int):Int
+		return if (effectiveIn.length > 0) {
+			key < effectiveIn.length && effectiveIn[key] == revision ? effective[key] : -1;
+		} else if (effectiveSparseRevision == revision && effectiveSparse != null) {
+			var known = effectiveSparse.get(key);
+			known != null ? known : -1;
+		} else {
+			-1;
+		};
+
+	function remember(key:Int, change:Int, revision:Int):Void {
+		if (effectiveIn.length > 0) {
+			if (key >= effectiveIn.length) {
+				var nextLen = key + 1 + (key >> 2);
+				QueryRead.extend(effectiveIn, nextLen);
+				QueryRead.extend(effective, nextLen);
+			}
+			effective[key] = change;
+			effectiveIn[key] = revision;
+			return;
 		}
-		effective[key] = change;
-		effectiveIn[key] = revision;
+		var sparse = effectiveSparse;
+		if (sparse == null || effectiveSparseRevision != revision) {
+			sparse = new haxe.ds.IntMap<Int>();
+			effectiveSparse = sparse;
+			effectiveSparseRevision = revision;
+			effectiveSparseCount = 0;
+		}
+		if (!sparse.exists(key)) {
+			effectiveSparseCount++;
+			if (effectiveSparseCount > 4096 && effectiveSparseCount * 16 > key) {
+				var maxKey = key;
+				for (existing in sparse.keys())
+					if (existing > maxKey)
+						maxKey = existing;
+				var nextLen = maxKey + 1 + (maxKey >> 2);
+				QueryRead.extend(effectiveIn, nextLen);
+				QueryRead.extend(effective, nextLen);
+				for (existing => seen in sparse) {
+					effective[existing] = seen;
+					effectiveIn[existing] = revision;
+				}
+				effective[key] = change;
+				effectiveIn[key] = revision;
+				effectiveSparse = null;
+				effectiveSparseRevision = 0;
+				effectiveSparseCount = 0;
+				return;
+			}
+		}
+		sparse.set(key, change);
 	}
 
 	/** Puts `node` on the walk's path, with what it reads. */
@@ -516,6 +600,9 @@ class RecordedQueryKind extends QueryKindBase {
 		undoResults = [];
 		effective = [];
 		effectiveIn = [];
+		effectiveSparse = null;
+		effectiveSparseRevision = 0;
+		effectiveSparseCount = 0;
 		members = [];
 		path = [];
 		positions = [];

@@ -101,11 +101,11 @@ class ObjectPublication {
 	public function new(queries:QueryDatabase) {
 		inputs =
 			queries.register(new ComputedQueryKind<ObjectInputs>("object-inputs",
-			(left, right) -> left.same(right)));
+			(left, right) -> left.same(right)), Decides);
 		published = queries.register(new ComputedQueryKind<PublishedObjects>("published-objects",
-			(left, right) -> left == right));
+			(left, right) -> left == right), Recomputable);
 		kept = queries.register(new ComputedQueryKind<KeptStructureObjects>("kept-structure-objects",
-			(left, right) -> left == right));
+			(left, right) -> left == right), Recomputable);
 	}
 
 	/** Drops every memo, as `SessionState.irObjects` is dropped: the values hold the typed program and its objects. */

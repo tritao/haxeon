@@ -17,10 +17,11 @@ class IrNamedHelpers {
 	final database:QueryDatabase;
 	final kind:ComputedQueryKind<IrFunction>;
 
-	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable, name:String) {
+	public function new(database:QueryDatabase, table:compiler.ir.codec.IrFunctionTable, name:String,
+			?memoryClass:compiler.query.QueryMemoryClass) {
 		this.database = database;
 		kind = database.register(new ComputedQueryKind<IrFunction>(name, (left, right) -> left == right, null,
-			IrStageMemos.functionName))
+			IrStageMemos.functionName), memoryClass ?? Recomputable)
 			.persistAs(IrStageMemos.functionKeyIdentity,
 			new compiler.query.QueryStore.QueryValueCodec<IrFunction>((fn, _, output) -> output.int(table.numberOf(fn)),
 			(input, _) -> table.loadedAt(input.int())), table);

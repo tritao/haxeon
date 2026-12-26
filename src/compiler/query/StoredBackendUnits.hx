@@ -52,6 +52,26 @@ class StoredBackendUnits extends QueryKindBase {
 		super(name);
 		this.lazy = lazy;
 		keyIdentity = QueryKeyIdentity.unnamed();
+		setMemoryClass(Output);
+	}
+
+	override public function memoryUsage():QueryMemoryClass.QueryKindMemory {
+		var count = 0, bytes = 0;
+		for (entry in entries) {
+			count++;
+			bytes += entry.bytes.length + 64;
+		}
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: count,
+			liveEntries: count,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes()
+		};
 	}
 
 	override function supportsLazyLoad():Bool

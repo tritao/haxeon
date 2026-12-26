@@ -336,6 +336,8 @@ class CompilerServer {
 					Parallel.releaseWorkers();
 					// What the session keeps from one edit to the next: the build's result and its response are gone.
 					PeakProbe.mark("request-done");
+					if (compiler.driver.SessionMemoryReport.isEnabled())
+						compiler.driver.SessionMemoryReport.print("request-done", session);
 					// Beside the census, which does not see them: the store's segments, mapped outside the collector's heap.
 					if (PeakProbe.on())
 						Sys.stderr().writeString("store request-done mapped "

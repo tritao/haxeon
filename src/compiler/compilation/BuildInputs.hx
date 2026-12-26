@@ -54,15 +54,17 @@ class BuildInputs {
 		var idOf = (name:String) -> internModuleId(moduleIds, moduleNames, name);
 		var byModule = QueryKeyIdentity.byName(nameOf, idOf), single = QueryKeyIdentity.byName(_ -> "", _ -> 0);
 		sources = database.register(QueryKind.input("source", digestSource, sameSource,
-			nameOf).persistAs(byModule));
+			nameOf).persistAs(byModule), Decides);
 		embedded = database.register(QueryKind.input("embedded", digestString, sameString,
-			nameOf).persistAs(byModule));
-		options = database.register(QueryKind.input("options", digestString, sameString).persistAs(single));
-		target = database.register(QueryKind.input("target", digestProfile, sameProfile).persistAs(single));
-		configuration = database.register(QueryKind.input("configuration", digestString, sameString).persistAs(single));
-		sourceRoots = database.register(QueryKind.input("source-roots", digestString, sameString).persistAs(single));
-		exports = database.register(QueryKind.input("exports", digestString, sameString).persistAs(single));
-		ffi = database.register(QueryKind.input("ffi", digestString, sameString).persistAs(single));
+			nameOf).persistAs(byModule), Decides);
+		options = database.register(QueryKind.input("options", digestString, sameString).persistAs(single), Decides);
+		target = database.register(QueryKind.input("target", digestProfile, sameProfile).persistAs(single), Decides);
+		configuration = database.register(QueryKind.input("configuration", digestString, sameString).persistAs(single),
+			Decides);
+		sourceRoots = database.register(QueryKind.input("source-roots", digestString, sameString).persistAs(single),
+			Decides);
+		exports = database.register(QueryKind.input("exports", digestString, sameString).persistAs(single), Decides);
+		ffi = database.register(QueryKind.input("ffi", digestString, sameString).persistAs(single), Decides);
 	}
 
 	/** The id of module `name`, interned the first time it is named. */

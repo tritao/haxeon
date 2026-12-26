@@ -270,7 +270,7 @@ class RuntimeAbiTextKind<T> {
 	public function new(database:compiler.query.QueryDatabase, name:String) {
 		this.database = database;
 		texts = database.register(new compiler.query.ComputedQueryKind<RuntimeAbiText<T>>(name,
-			(left, right) -> left.same(right)));
+			(left, right) -> left.same(right)), Output);
 	}
 
 	/**

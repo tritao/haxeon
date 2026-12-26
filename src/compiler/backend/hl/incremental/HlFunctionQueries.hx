@@ -121,37 +121,39 @@ class HlFunctionQueries {
 			new compiler.query.QueryStore.QueryValueCodec<HlLoweredFunction>((entry, _, output) -> store.write(entry,
 			output),
 			(input, _) -> store.read(input)).withBatchSave(store.prepareBatch, store.finishBatch),
-			() -> store.segmentReader(), store));
+			() -> store.segmentReader(), store), Output);
 		loweredVisits = new compiler.ir.reuse.IrStageFacts.IrFactVisits<HlLoweredFunction>(lowered);
 		facts.printWith(compiler.backend.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
-		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives)
+		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives,
+			Decides)
 			.keepingLatest()
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<IrNative>>((found, _,
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
 		var fieldKeyTable = fieldKeys;
 		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
-			(left, right) -> left.same(right))
+			(left, right) -> left.same(right), Decides)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrFieldStores>((stores, _,
 			output) -> IrFieldStores.write(stores, fieldKeyTable, output),
 			(input, _) -> IrFieldStores.read(fieldKeyTable, input)));
-		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
+		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same, Output)
 			.keepingLatest()
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
 			output) -> SharedCalls.write(form, table, output),
 			(input, _) -> SharedCalls.read(table, input)));
 		// Kept with the store, so a restart is handed the helper its lowering was made from.
-		sharedHelpers = new compiler.ir.reuse.IrNamedHelpers(database, table, "hl-shared-helpers");
+		sharedHelpers = new compiler.ir.reuse.IrNamedHelpers(database, table, "hl-shared-helpers", Output);
 		enumUses =
-			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
+			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses"),
+			Decides));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
 		plainTableUses =
 			new IrContributionSummary<String>(database.register(new compiler.query
-			.QuerySummary("hl-plain-table-uses")));
+			.QuerySummary("hl-plain-table-uses"), Decides));
 		plainTableUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
-		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections());
-		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table));
+		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections(), Output);
+		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table), Output);
 	}
 
 	/** A number for the tables a build's lowering makes, which no other tables of the session have. */
@@ -191,7 +193,7 @@ class HlFunctionQueries {
 
 	/** Registers the written values (`lastLowering`) with the database, after every other kind of the session (`SessionScope`). */
 	public function registerWarmCaches():Void
-		database.register(lastLowering);
+		database.register(lastLowering, Recomputable);
 
 	/**
 	 * The memo of what lowering made of `fn` in `slot` of `lowered`, when it holds for `fn`: made from `fn` or from a function equal

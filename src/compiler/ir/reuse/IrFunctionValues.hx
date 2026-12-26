@@ -83,11 +83,32 @@ class IrFunctionValues<V> extends QueryKindBase {
 
 	var table:Null<compiler.ir.codec.IrFunctionTable> = null;
 
-	public function new(database:QueryDatabase, name:String, @:escaping same:(V, V) -> Bool) {
+	public function new(database:QueryDatabase, name:String, @:escaping same:(V, V) -> Bool,
+			?memoryClass:compiler.query.QueryMemoryClass) {
 		super(name);
 		this.database = database;
 		this.same = same;
-		database.register(this);
+		database.register(this, memoryClass ?? compiler.query.QueryMemoryClass.Decides);
+	}
+
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var live = 0;
+		for (v in from)
+			if (v != 0)
+				live++;
+		var bytes = (from.length + askedIn.length + keptAt.length + keys.length + next.length + heads.length
+			+ free.length + lazyOffsets.length + lazySourceIds.length) * 4 + values.length * 8;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: values.length,
+			liveEntries: live,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes()
+		};
 	}
 
 	/** Writes the kind's values to a store with `codec`, their functions numbered in `table`. */

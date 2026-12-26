@@ -262,4 +262,23 @@ class WrittenQueryKind<V> extends QueryKindBase {
 			values[key] = loaded;
 		}
 	}
+
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var live = 0;
+		for (v in values)
+			if (v != null)
+				live++;
+		var history = (undoCommits.length + undoKeys.length) * 4 + undoValues.length * 8;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: values.length,
+			liveEntries: live,
+			estimatedBytes: values.length * 8 + writtenAt.length * 4,
+			historyBytes: history,
+			scratchBytes: recordedScratchBytes()
+		};
+	}
 }

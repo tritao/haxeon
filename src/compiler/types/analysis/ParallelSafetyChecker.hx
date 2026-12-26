@@ -55,9 +55,9 @@ class ParallelSafetyCache {
 	public function new(queries:QueryDatabase) {
 		this.queries = queries;
 		params = queries.register(new ComputedQueryKind<ParallelParamsSnapshot>("session-parallel-safety-params",
-			sameParams, null, null, true));
+			sameParams, null, null, true), Decides);
 		closures = queries.register(new ComputedQueryKind<ParallelFunctionClosures>("session-parallel-safety-closures",
-			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true));
+			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Recomputable);
 	}
 
 	public function updateParams(parallelParams:Map<String, Array<Int>>):Void

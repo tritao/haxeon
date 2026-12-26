@@ -2,6 +2,7 @@ package compiler.query;
 
 import compiler.query.QueryErrors.QueryCycle;
 import compiler.query.QueryErrors.QueryReuseMismatch;
+import compiler.query.QueryMemoryClass.QueryKindMemory;
 
 /**
  * A recorded read: a kind's index and a key in one Int (of a computed kind, the key's slot, `ComputedQueryKind.slotOf`), so that a
@@ -42,8 +43,45 @@ class QueryKindBase {
 	/** The kind's position in its database; -1 until registered. */
 	public var index(default, null):Int = -1;
 
-	/** The recording frame that last recorded each key (`QueryDatabase.record`), so that a frame records a read once. */
+	/** Declared memory retention class for this kind (`docs/design/COMPILER_FOUNDATIONS.md`, gap 3). */
+	public var memoryClass(default, null):QueryMemoryClass = Decides;
+
+	/** Whether this kind's memory class was explicitly declared. */
+	public var memoryClassDeclared(default, null):Bool = false;
+
+	@:allow(compiler.query)
+	function setMemoryClass(value:QueryMemoryClass):Void {
+		memoryClass = value;
+		memoryClassDeclared = true;
+	}
+
+	/** Releases build-local scratch buffers (such as deduplication stamps) between requests. */
+	@:allow(compiler.query)
+	function releaseScratch():Void
+		clearRecorded();
+
+	/** Reports estimated retained, history, and scratch bytes for this kind. */
+	public function memoryUsage():QueryKindMemory
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: 0,
+			liveEntries: 0,
+			estimatedBytes: (verifiedAt.length + changes.length) * 4,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes()
+		};
+
+	/** The recording frame that last recorded each key (`QueryDatabase.record`), promoted to dense once a build records many keys. */
 	var recordedBy:Array<Int> = [];
+
+	var recordedSparse:Null<haxe.ds.IntMap<Int>> = null;
+	var recordedSparseCount = 0;
+
+	inline function recordedScratchBytes():Int
+		return recordedBy.length * 4 + (recordedSparse == null ? 0 : recordedSparseCount * 16 + 64);
 
 	/**
 	 * For a kind that keeps its memos in columns (`ComputedQueryKind`, `IrStageFacts`), by the key a read of it records (`readOf`):
@@ -275,17 +313,62 @@ class QueryKindBase {
 
 	/** Whether recording frame `stamp` has not recorded `key` yet, marking it recorded. */
 	public inline function firstRecord(key:Int, stamp:Int):Bool {
-		while (recordedBy.length <= key)
-			recordedBy.push(0);
-		if (recordedBy[key] == stamp)
-			return false;
+		if (recordedBy.length > 0) {
+			if (key < recordedBy.length) {
+				if (recordedBy[key] == stamp)
+					return false;
+				recordedBy[key] = stamp;
+				return true;
+			}
+			return firstRecordDenseGrow(key, stamp);
+		}
+		return firstRecordSparse(key, stamp);
+	}
+
+	function firstRecordDenseGrow(key:Int, stamp:Int):Bool {
+		QueryRead.extend(recordedBy, key + 1 + (key >> 2));
 		recordedBy[key] = stamp;
 		return true;
 	}
 
+	function firstRecordSparse(key:Int, stamp:Int):Bool {
+		var sparse = recordedSparse;
+		if (sparse == null) {
+			sparse = new haxe.ds.IntMap<Int>();
+			recordedSparse = sparse;
+		}
+		var known = sparse.get(key);
+		if (known != null) {
+			if (known == stamp)
+				return false;
+			sparse.set(key, stamp);
+			return true;
+		}
+		recordedSparseCount++;
+		if (recordedSparseCount > 4096 && recordedSparseCount * 16 > key) {
+			var maxKey = key;
+			for (existing in sparse.keys())
+				if (existing > maxKey)
+					maxKey = existing;
+			QueryRead.extend(recordedBy, maxKey + 1 + (maxKey >> 2));
+			for (existing => seen in sparse)
+				recordedBy[existing] = seen;
+			recordedBy[key] = stamp;
+			recordedSparse = null;
+			recordedSparseCount = 0;
+			return true;
+		}
+		sparse.set(key, stamp);
+		return true;
+	}
+
 	/** Forgets which frames recorded which keys, for a kind that forgets its keys. */
-	function clearRecorded():Void
-		recordedBy = [];
+	function clearRecorded():Void {
+		if (recordedBy.length > 0)
+			recordedBy = [];
+		recordedSparse = null;
+		recordedSparseCount = 0;
+	}
 }
 
 /** One query's result, with what its computation read and when it last changed. */
@@ -350,7 +433,7 @@ class QueryKind<V> extends QueryKindBase {
 	final onCycle:Null<Int->V>;
 	final keyName:Null<Int->String>;
 	final memos:Array<Null<Memo<V>>> = [];
-	final active:Array<Bool> = [];
+	var active:Array<Bool> = [];
 	final scratch = new Digest();
 
 	function new(name:String, compute:Null<(QueryDatabase, Int) -> V>, @:escaping digestValue:(V, Digest) -> Void,
@@ -728,6 +811,35 @@ class QueryKind<V> extends QueryKindBase {
 
 	inline function memoAt(key:Int):Null<Memo<V>>
 		return key < memos.length ? memos[key] : null;
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (active.length > 0)
+			active = [];
+	}
+
+	override public function memoryUsage():QueryKindMemory {
+		var live = 0, bytes = memos.length * 8;
+		for (memo in memos)
+			if (memo != null) {
+				live++;
+				bytes += 48 + memo.reads.length * 4;
+			}
+		var vl = valueless;
+		if (vl != null)
+			bytes += vl.length;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: memos.length,
+			liveEntries: live,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: recordedScratchBytes() + active.length
+		};
+	}
 
 	/** Holds `memo` for `key`, lengthening the table to it: keys are numbered across kinds, so a kind's are sparse. */
 	function placeMemo(key:Int, memo:Memo<V>):Void {

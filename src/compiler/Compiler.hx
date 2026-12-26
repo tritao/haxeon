@@ -1292,6 +1292,22 @@ class Compiler {
 		cachedCompileResult = tracking ? null : result;
 	}
 
+	/** Retraction snapshots currently retained by publication history (`SessionMemoryReport`). */
+	public function publicationSnapshots():Array<SessionState>
+		return publication.snapshots();
+
+	/** Estimated bytes retained by `cachedCompileResult`'s serialized sections, or 0 when none is cached. */
+	public function cachedResultBytes():Int {
+		var cached = cachedCompileResult;
+		if (cached == null)
+			return 0;
+		return switch cached.artifact {
+			case HashLinkBuild(build): build.sections.length;
+			case WasmBuild(build): build.bytes.length;
+			case HashLinkCBuild(_): 0;
+		};
+	}
+
 	/** Returns to a state the compiler held before, with the query database's results as that state was taken with. */
 	function restore(snapshot:SessionState):Void {
 		state = snapshot;

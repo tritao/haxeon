@@ -384,7 +384,7 @@ class StaticInitializationKept {
 		this.database = database;
 		this.generation = generation;
 		boot = database.register(new compiler.query.ComputedQueryKind<StaticInitializers>("static-initializers",
-			(left, right) -> left == right));
+			(left, right) -> left == right), Recomputable);
 	}
 
 	/** Drops the order, the places and the memo: they hold the typed program and its functions. */

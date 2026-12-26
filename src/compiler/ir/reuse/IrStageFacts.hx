@@ -102,7 +102,7 @@ class IrStageFacts extends QueryKindBase {
 	final readAlone:SymbolMap<Array<SymbolId>> = new SymbolMap();
 
 	/** Where the source's table records the lookups of the fact being worked out, and the table while it does. */
-	final lookedUp:Map<String, Bool> = [];
+	var lookedUp:Map<String, Bool> = [];
 
 	var recording:Null<compiler.ir.IrObjectTable> = null;
 
@@ -173,6 +173,34 @@ class IrStageFacts extends QueryKindBase {
 
 	override function supportsLazyLoad():Bool
 		return true;
+
+	override function releaseScratch():Void {
+		super.releaseScratch();
+		if (!compiler.core.Maps.isEmpty(lookedUp))
+			lookedUp = [];
+	}
+
+	override public function memoryUsage():compiler.query.QueryMemoryClass.QueryKindMemory {
+		var spaceFactInts = 0;
+		for (list in spaceFacts)
+			spaceFactInts += list.length;
+		var bytes = (spaceOf.length + kinds.length + values.length + computedIn.length + verifiedAt.length
+			+ changes.length + readerHead.length + edgeReader.length + edgeNext.length + free.length + spaceFactInts)
+			* 4
+			+ (keys.length + objectsRead.length) * 8 + versionValued.length;
+		var scratch = recordedScratchBytes() + compiler.core.Maps.size(lookedUp) * 24;
+		return {
+			name: kindName,
+			memoryClass: memoryClass,
+			declared: memoryClassDeclared,
+			persists: persists(),
+			entries: keys.length,
+			liveEntries: liveCount,
+			estimatedBytes: bytes,
+			historyBytes: 0,
+			scratchBytes: scratch
+		};
+	}
 
 	override function keysFollowEarlierSegments():Bool
 		return true;

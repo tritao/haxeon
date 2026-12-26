@@ -30,4 +30,10 @@ class IndexText {
 		lastCount = count;
 		return encoded;
 	}
+
+	public function entryCount():Int
+		return lastCount;
+
+	public function retainedBytes():Int
+		return encoded.length + lastCount * 32;
 }

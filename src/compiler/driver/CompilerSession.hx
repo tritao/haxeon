@@ -96,11 +96,21 @@ class CompilerSession {
 			current.state.packBodies();
 			current.state.declarationFacts.sealFilters();
 			current.state.purity.stored.sealFilters();
+			current.sessionScope.stageMemos.releaseScratch();
+			current.state.queries.releaseScratch();
 		}
 		IrPassScratch.releaseThreadScratch();
 		IrBodyBuilder.releaseThreadScratch();
 		IrDevirtualization.releaseThreadScratch();
 	}
+
+	@:allow(compiler.driver.SessionMemoryReport)
+	function activeCompiler():Null<Compiler>
+		return compiler;
+
+	@:allow(compiler.driver.SessionMemoryReport)
+	function cachedSourceReads():Map<String, SourceRead>
+		return sourceReads;
 
 	/**
 	 * The digest of the identity state this session last wrote (`writeBaseline`). A `baseline` request naming exactly that state
