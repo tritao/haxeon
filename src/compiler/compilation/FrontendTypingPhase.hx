@@ -105,6 +105,21 @@ class RetentionCache {
 	}
 }
 
+/** Incremental per-module cache for `FrontendTypingPhase.collectAllOpenedStructures`. */
+class OpenedStructuresCache {
+	public final moduleOrder:Array<String>;
+	public final moduleVersions:SymbolMap<Int> = new SymbolMap();
+	public final moduleEntries:SymbolMap<Array<String>> = new SymbolMap();
+	public final rawCounts:Map<String, Int> = [];
+	public var lastTypedOpenKeys:Array<String> = [];
+	public var lastResult:Map<String, Bool> = [];
+	public var dirtyResult = true;
+
+	public function new(moduleOrder:Array<String>) {
+		this.moduleOrder = moduleOrder;
+	}
+}
+
 /**
  * Typing phase of the frontend: semantic analysis reuse and lazy/settled store restoration,
  * program typing, retained generated types from previous builds, tolerated diagnostics relocation,
@@ -919,9 +934,147 @@ class FrontendTypingPhase {
 			typedNew:compiler.types.TypedAst.TypedProgram, typedUnits:Map<String, Bool>,
 			invalidated:Map<String, Bool>, settled:Bool = false,
 			?unitsReach:Map<String, Bool>):Map<String, Bool> {
-		var result:Map<String, Bool> = [];
 		if (context.livePatching)
-			return result;
+			return [];
+		var scope = context.session;
+		if (scope != null && !context.options.checkReuse && !settled && unitsReach == null) {
+			var cache = scope.openedStructuresCache;
+			if (cache != null && SessionState.sameDependencies(cache.moduleOrder, names)) {
+				var skip:Map<String, Bool> = [];
+				for (unit in typedUnits.keys())
+					skip.set(unit, true);
+				for (unit in invalidated.keys())
+					skip.set(unit, true);
+				var skipEmpty = Maps.isEmpty(skip),
+					typedByName:Null<Map<String, compiler.types.TypedAst.TypedFunction>> = null,
+					skipModules:Null<SymbolMap<Bool>> = null;
+				if (!skipEmpty) {
+					var map = new SymbolMap<Bool>();
+					var facts = context.state.declarationFacts,
+						unitAspect = compiler.semantic.DeclarationFacts.FactAspect.Unit;
+					var allResolved = true;
+					for (unit in skip.keys()) {
+						var id = facts.existing(unitAspect, unit),
+							rec = id >= 0 ? facts.unitRecord(id) : null;
+						if (rec != null)
+							map.set(SymbolTable.intern(rec.module), true);
+						else {
+							allResolved = false;
+							break;
+						}
+					}
+					if (allResolved)
+						skipModules = map;
+				}
+				if (skipEmpty || skipModules != null) {
+					var rawChanged = false;
+					var tempRaw:Map<String, Bool> = [];
+					var skippedModuleDeltas:Array<{modSym:SymbolId, oldEntries:Array<String>,
+						tempEntries:Array<String>}> = [];
+					for (name in names) {
+						var modState = context.state.modules.get(name),
+							modSym = SymbolTable.intern(name),
+							ver = modState == null ? -1 : modState.units.version,
+							prevVer = cache.moduleVersions.get(modSym),
+							hasSkip = skipModules != null && skipModules.exists(modSym);
+						if (prevVer != ver) {
+							var oldEntries = cache.moduleEntries.get(modSym);
+							if (oldEntries != null)
+								for (e in oldEntries) {
+									var c = (cache.rawCounts.get(e) ?? 0) - 1;
+									if (c <= 0) {
+										cache.rawCounts.remove(e);
+										rawChanged = true;
+									} else
+										cache.rawCounts.set(e, c);
+								}
+							var nextEntries:Array<String> = [];
+							if (modState != null && modState.units.anyOpenedStructures()) {
+								tempRaw.clear();
+								modState.units.collectOpenedStructures([], [], [], tempRaw, false, null);
+								for (e in tempRaw.keys()) {
+									nextEntries.push(e);
+									var prevC = cache.rawCounts.get(e) ?? 0;
+									if (prevC == 0)
+										rawChanged = true;
+									cache.rawCounts.set(e, prevC + 1);
+								}
+							}
+							cache.moduleVersions.set(modSym, ver);
+							cache.moduleEntries.set(modSym, nextEntries);
+						}
+						if (hasSkip) {
+							var oldEntries = cache.moduleEntries.get(modSym) ?? [];
+							var tempEntries:Array<String> = [];
+							if (modState != null && modState.units.anyOpenedStructures()) {
+								if (typedByName == null)
+									typedByName = [for (fn in typedNew.functions) fn.name => fn];
+								tempRaw.clear();
+								modState.units.collectOpenedStructures(typedUnits, skip, typedByName, tempRaw, false,
+									null);
+								for (e in tempRaw.keys())
+									tempEntries.push(e);
+							}
+							skippedModuleDeltas.push({
+								modSym: modSym,
+								oldEntries: oldEntries,
+								tempEntries: tempEntries
+							});
+						}
+					}
+					var typedOpened = typedNew.openStructures,
+						nextTypedKeys:Array<String> = typedOpened == null ? [] : [for (k in typedOpened.keys()) k];
+					var sameTypedKeys = nextTypedKeys.length == cache.lastTypedOpenKeys.length;
+					if (sameTypedKeys && nextTypedKeys.length > 0) {
+						var prevSet:Map<String, Bool> = [for (k in cache.lastTypedOpenKeys) k => true];
+						for (k in nextTypedKeys)
+							if (!prevSet.exists(k)) {
+								sameTypedKeys = false;
+								break;
+							}
+					}
+					var deltaSame = true;
+					for (d in skippedModuleDeltas) {
+						if (d.oldEntries.length != d.tempEntries.length) {
+							deltaSame = false;
+							break;
+						}
+						if (d.oldEntries.length > 0) {
+							var s:Map<String, Bool> = [for (e in d.oldEntries) e => true];
+							for (e in d.tempEntries)
+								if (!s.exists(e)) {
+									deltaSame = false;
+									break;
+								}
+							if (!deltaSame)
+								break;
+						}
+					}
+					if (!rawChanged && sameTypedKeys && deltaSame && !cache.dirtyResult)
+						return cache.lastResult;
+					var combinedRaw:Map<String, Bool> = [for (k in cache.rawCounts.keys()) k => true];
+					if (!deltaSame) {
+						for (d in skippedModuleDeltas) {
+							for (e in d.oldEntries)
+								if ((cache.rawCounts.get(e) ?? 0) <= 1)
+									combinedRaw.remove(e);
+						}
+						for (d in skippedModuleDeltas)
+							for (e in d.tempEntries)
+								combinedRaw.set(e, true);
+					}
+					for (k in nextTypedKeys)
+						combinedRaw.set(k, true);
+					var resolved = resolveOpenedStructures(combinedRaw);
+					if (deltaSame) {
+						cache.lastTypedOpenKeys = nextTypedKeys;
+						cache.lastResult = resolved;
+						cache.dirtyResult = false;
+					}
+					return resolved;
+				}
+			}
+		}
 		var raw:Map<String, Bool> = [],
 			typedOpened = typedNew.openStructures;
 		if (typedOpened != null)
@@ -936,13 +1089,45 @@ class FrontendTypingPhase {
 			for (fn in typedNew.functions)
 				fn.name => fn
 		];
+		var buildCache = scope != null && !context.options.checkReuse && !settled && unitsReach == null
+			? new OpenedStructuresCache(names.copy()) : null;
+		var modRaw:Null<Map<String, Bool>> = buildCache == null ? null : [];
 		for (name in names) {
 			var modState = context.state.modules.get(name);
-			if (modState != null && modState.units.anyOpenedStructures())
+			if (modState != null && modState.units.anyOpenedStructures()) {
 				modState.units.collectOpenedStructures(typedUnits, skip, typedByName, raw, settled,
 					modState.packageCode ? unitsReach : null);
+				if (buildCache != null && modRaw != null) {
+					modRaw.clear();
+					modState.units.collectOpenedStructures([], [], [], modRaw, false, null);
+					var entries:Array<String> = [];
+					for (e in modRaw.keys()) {
+						entries.push(e);
+						buildCache.rawCounts.set(e, (buildCache.rawCounts.get(e) ?? 0) + 1);
+					}
+					var modSym = SymbolTable.intern(name);
+					buildCache.moduleVersions.set(modSym, modState.units.version);
+					buildCache.moduleEntries.set(modSym, entries);
+				}
+			} else if (buildCache != null) {
+				var modSym = SymbolTable.intern(name);
+				buildCache.moduleVersions.set(modSym, modState == null ? -1 : modState.units.version);
+				buildCache.moduleEntries.set(modSym, []);
+			}
 		}
-		var openedParams:Null<SymbolMap<Bool>> = null,
+		var result = resolveOpenedStructures(raw);
+		if (buildCache != null && scope != null) {
+			buildCache.lastTypedOpenKeys = typedOpened == null ? [] : [for (k in typedOpened.keys()) k];
+			buildCache.lastResult = result;
+			buildCache.dirtyResult = !Maps.isEmpty(skip);
+			scope.openedStructuresCache = buildCache;
+		}
+		return result;
+	}
+
+	static function resolveOpenedStructures(raw:Map<String, Bool>):Map<String, Bool> {
+		var result:Map<String, Bool> = [],
+			openedParams:Null<SymbolMap<Bool>> = null,
 			paramPrefix = compiler.types.typing.ConversionResolver.TYPE_PARAM_PREFIX,
 			instPrefix = compiler.types.typing.ConversionResolver.TYPE_INST_PREFIX;
 		for (entry in raw.keys()) {
@@ -1676,6 +1861,7 @@ class FrontendTypingPhase {
 			signature: signature,
 			check: context.options.checkReuse,
 			memberDemands: lastUnits == null ? null : lastUnits.unitNotes,
+			memberNoteSummary: lastUnits == null ? null : lastUnits.memberNoteSummary(),
 			forEachKeptFunction: forEachKeptFunction,
 			typeUses: typeUsesLookup,
 			keepTypeUses: keepsSession ? (name, uses) -> typeUses.set(name, uses) : null,

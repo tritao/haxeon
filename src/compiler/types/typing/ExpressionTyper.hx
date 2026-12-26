@@ -1504,8 +1504,11 @@ class ExpressionTyper {
 	public function shareAnnotationValues(parent:ExpressionTyper):Void
 		typedAnnotationValues = parent.typedAnnotationValues;
 
-	public function prepareNativeTypeAnnotations(program:AstProgram):Void {
+	public function prepareNativeTypeAnnotations(program:AstProgram,
+			?semantic:compiler.semantic.SemanticProgram):Void {
 		typedAnnotationValues = [];
+		if (semantic != null && semantic.hasNativeAnnotations == false)
+			return;
 		var structSchemas:Map<String, AstClass> = [],
 			abstractSchemas:Map<String, AstAbstract> = [];
 		for (declaration in program.classes)
@@ -1544,10 +1547,22 @@ class ExpressionTyper {
 		}
 
 		var annotationNames:Map<String, Bool> = [];
-		for (name in structSchemas.keys())
+		var anyAnnotation = false;
+		for (name in structSchemas.keys()) {
 			annotationNames.set(name, true);
-		for (name in abstractSchemas.keys())
+			anyAnnotation = true;
+		}
+		for (name in abstractSchemas.keys()) {
 			annotationNames.set(name, true);
+			anyAnnotation = true;
+		}
+		if (!anyAnnotation) {
+			if (semantic != null)
+				semantic.hasNativeAnnotations = false;
+			return;
+		}
+		if (semantic != null)
+			semantic.hasNativeAnnotations = true;
 		for (name in structSchemas.keys()) {
 			var schema = structSchemas.get(name);
 			if (schema == null)

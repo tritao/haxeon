@@ -169,23 +169,12 @@ class CompilerInputs {
 			if (resolvedPackage.name != project.rootPackage.name)
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					dependencyRoots.push(sourceRoot);
-			var rootPackage = resolvedPackage.manifest.rootPackage;
-			if (rootPackage != null) {
+			var rootPackage = sourceRootPackage(resolvedPackage, resolvedPackage.name == project.rootPackage.name,
+				entry);
+			if (rootPackage != null)
 				for (sourceRoot in resolvedPackage.sourceRoots)
 					if (resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
 						packageRoots.push({packageName: rootPackage, path: sourceRoot});
-			} else {
-				// A dependency's files belong to its package; the root package's do when it has no entry (a library)
-				// or when the entry is one of them.
-				var scoped = resolvedPackage.manifest.scopeSourceRoots
-					&& (resolvedPackage.name != project.rootPackage.name
-					|| entry == null
-					|| entry == resolvedPackage.name
-					|| StringTools.startsWith(entry, resolvedPackage.name + "."));
-				for (sourceRoot in resolvedPackage.sourceRoots)
-					if (scoped && resolvedPackage.unscopedSourceRoots.indexOf(sourceRoot) < 0)
-						packageRoots.push({packageName: resolvedPackage.name, path: sourceRoot});
-			}
 			var rules = packageRules(resolvedPackage);
 			for (rule in rules.nullSafety)
 				nullSafety.push(rule);
@@ -243,6 +232,69 @@ class CompilerInputs {
 					new compiler.SourcePackages.SourcePackage(resolvedPackage.name, resolvedPackage.root,
 					resolvedPackage.manifest.friends)
 			], escapingClosures, compatHaxe, project.manifest.warningsAsErrors);
+	}
+
+	/**
+	 * The package prefix applied to `resolvedPackage`'s scoped source roots, or null when its roots are unscoped: an
+	 * explicit `rootPackage` always applies; otherwise, when `scopeSourceRoots` is on, a dependency scopes to its own
+	 * package name and the root package does when it has no entry (a library) or its entry lies in its package.
+	 */
+	public static function sourceRootPackage(resolvedPackage:ResolvedPackage, isRoot:Bool,
+			entry:Null<String>):Null<String> {
+		if (resolvedPackage.manifest.rootPackage != null)
+			return resolvedPackage.manifest.rootPackage;
+		var scoped = resolvedPackage.manifest.scopeSourceRoots
+			&& (!isRoot
+			|| entry == null
+			|| entry == resolvedPackage.name
+			|| StringTools.startsWith(entry, resolvedPackage.name + "."));
+		return scoped ? resolvedPackage.name : null;
+	}
+
+	/**
+	 * The file on disk that holds module `moduleName` inside `resolvedPackage`'s source roots (including a root scoped to
+	 * `rootPackage` or `resolvedPackage.name`, where `app.Main` may live at `src/Main.hx` with `package app;` as well as
+	 * `src/app/Main.hx`), or null when none of its source roots hold it. Matches `ModuleSourceLoader.heldBy`.
+	 */
+	public static function resolveModuleFile(resolvedPackage:ResolvedPackage, moduleName:String, isRoot:Bool,
+			entry:Null<String>):Null<String> {
+		var segments = moduleName.split("."),
+			expectedPackage = compiler.modules.ModulePath.packageName(moduleName),
+			expected = expectedPackage == null ? "" : expectedPackage,
+			fullRelative = segments.join("/") + ".hx",
+			scopePrefix = sourceRootPackage(resolvedPackage, isRoot, entry);
+		for (root in resolvedPackage.sourceRoots) {
+			var fullPath = Path.join([root, fullRelative]);
+			if (sys.FileSystem.exists(fullPath) && !sys.FileSystem.isDirectory(fullPath)) {
+				var declared = compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(fullPath));
+				if (declared == "" || declared == expected)
+					return fullPath;
+			}
+			if (scopePrefix != null && resolvedPackage.unscopedSourceRoots.indexOf(root) < 0) {
+				var prefixNames = scopePrefix.split(".");
+				if (segments.length > prefixNames.length) {
+					var matchesPrefix = true;
+					for (index in 0...prefixNames.length)
+						if (segments[index] != prefixNames[index]) {
+							matchesPrefix = false;
+							break;
+						}
+					if (matchesPrefix) {
+						var strippedSegments = segments.slice(prefixNames.length),
+							strippedPath = Path.join([root, strippedSegments.join("/") + ".hx"]);
+						if (sys.FileSystem.exists(strippedPath) && !sys.FileSystem.isDirectory(strippedPath)) {
+							var declared =
+								compiler.modules.ModulePath.declaredPackage(sys.io.File.getContent(strippedPath));
+							if ((declared == "" || declared == expected)
+								&& compiler.modules.ModulePath.inPackageRoot(strippedSegments.join("."), scopePrefix,
+								declared) == moduleName)
+								return strippedPath;
+						}
+					}
+				}
+			}
+		}
+		return null;
 	}
 
 	/**

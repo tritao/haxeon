@@ -146,7 +146,58 @@ class HlTrapRegionMain {
 				"expected work function to emit null jump, bool jump, and Incr without dead loads");
 		}
 		expect(foundWork, "work function found in release module");
+		verifyNoFallthroughConditionalJump();
 		Sys.println("PASS: release HL cleanup strips self-moves, dead constant loads, and fuses boolean branches");
+	}
+
+	/**
+	 * Deleting a dead pure definition (such as an unused boolean result) between a conditional jump and its target
+	 * label must also eliminate the now fall-through conditional jump, so HashLink JIT never sees a zero-offset
+	 * conditional branch onto a loop header `OLabel`.
+	 */
+	static function verifyNoFallthroughConditionalJump():Void {
+		var program =
+			Frontend.compile("
+			@:noInline function scan(items:Array<Null<String>>):Int {
+				var i = 0, seen = 0;
+				while (i < items.length) {
+					var cur = items[i++];
+					var unused = cur != null;
+					if (cur != null) seen++;
+				}
+				return seen;
+			}
+			function main():Int return scan(['a', null, 'b']);
+		");
+		var indices:Map<String, Int> = [];
+		var code = HlLower.lowerStableMeasured(program, new compiler.backend.hl.incremental.HlSymbolTable(), indices,
+			null, null, 0, false).code;
+		HlValidator.validate(code, null, false);
+		for (fn in code.functions) {
+			var ops = fn.opcodes;
+			for (i in 0...ops.length) {
+				var target = switch ops[i] {
+					case Jump(l) | JumpTrue(_, l) | JumpFalse(_, l) | JumpNull(_, l) | JumpNotNull(_, l)
+						| JumpSignedLessOrEqual(_, _, l) | JumpSignedLess(_, _, l) | JumpUnsignedLess(_, _, l)
+						| JumpEqual(_, _, l) | JumpSignedGreaterOrEqual(_, _, l) | JumpUnsignedGreaterOrEqual(_, _, l)
+						| JumpSignedGreater(_, _, l) | JumpNotEqual(_, _, l) | JumpNotLess(_, _, l)
+						| JumpNotGreaterOrEqual(_, _, l): l;
+					default: -1;
+				};
+				if (target < 0)
+					continue;
+				var next = i + 1;
+				while (next < ops.length)
+					switch ops[next] {
+						case Label(id):
+							if (id == target)
+								throw 'fall-through jump at $i to immediately following label $target';
+							next++;
+						default:
+							break;
+					}
+			}
+		}
 	}
 
 	static function expect(condition:Bool, message:String):Void {

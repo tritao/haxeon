@@ -1826,9 +1826,15 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				program.objects.copy(), program.enums.copy(), inliner.settings, queries) : null;
 			queries.runs.write(0, new IrInlineRun(inliner.idsByKey.copy(), inliner.functions.copy(), published,
 				instrumentedFrom, scope, layout, layout == null ? [] : inliner.edges.copy(), received, runNumber));
-			if (changes != null && unique)
-				changes.produced(runNumber, sameLayout && last != null ? last.sentRun : 0, changedIds,
-					program.functions.length);
+			if (changes != null && unique) {
+				if (sameLayout && last != null)
+					changes.produced(runNumber, last.sentRun, changedIds, program.functions.length);
+				else if (last != null && last.sentRun != 0)
+					changes.diffOutputs(runNumber, last.sentRun, last.published, program.functions,
+						program.functions.length);
+				else
+					changes.produced(runNumber, 0, null, program.functions.length);
+			}
 			queries.forgetIndex();
 			queries.scratch.release();
 			queries.scratch.releaseFast();
@@ -1889,7 +1895,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// not taken, its memos are not, so after one they may be that build's.
 		var dirty:Array<Int> = [], prevInput = last.sources, slots = layout.slots;
 		var received = changes == null ? 0 : changes.producer;
-		var fastCandidates = changes != null && changes.previous != 0 && changes.previous == last.receivedRun
+		var fastCandidates = changes != null && changes.previous != 0 && changes.previousPositions == null
+			&& changes.previous == last.receivedRun
 			? changes.current : null;
 		var scanFrom = changes != null && fastCandidates != null ? changes.prefix : 0;
 		if (fastCandidates != null)

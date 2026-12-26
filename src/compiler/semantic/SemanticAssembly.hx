@@ -81,6 +81,7 @@ typedef AssemblySnapshot = {
 	final interfaceModules:Map<String, String>;
 	final enumModules:Map<String, String>;
 	final canonicalGeneratedByModule:SymbolMap<Array<String>>;
+	final canonicalGeneratedMap:Map<String, Map<String, Bool>>;
 	final derived:Array<String>;
 	final derivedClasses:Map<String, AstClass>;
 	final derivedMethodsByClass:SymbolMap<Array<AstFunction>>;
@@ -960,11 +961,12 @@ class SemanticAssembly {
 			}
 		}
 		var prevSnap = context.session == null ? null : context.session.assemblySnapshot;
-		var canReuseSnap = prevSnap != null && !stayLazy && !lazyActive && arriving == null && !missingBeforePrints
-			&& facts.declarationsChangedAt <= prevSnap.builtAt
+		var snapEligible = prevSnap != null && !stayLazy && !lazyActive && arriving == null && !missingBeforePrints
 			&& prevSnap.entryModule == entryModule
 			&& prevSnap.aliasRevision == aliasRevision
 			&& compiler.compilation.SessionState.sameDependencies(prevSnap.moduleOrder, names);
+		var canReuseSnap = snapEligible && prevSnap != null && facts.declarationsChangedAt <= prevSnap.builtAt;
+		var canSpliceSnap = false;
 		if (canReuseSnap && prevSnap != null) {
 			for (idx in rebuiltIndices) {
 				var name = names[idx],
@@ -1043,6 +1045,83 @@ class SemanticAssembly {
 				}
 			}
 		}
+		// Single-module member edit splice: when one module added, removed, or edited methods/fields on existing
+		// non-struct classes without changing type declarations, inheritance, interfaces, or constructor signatures,
+		// splice that module's declarations and function slice into `prevSnap` instead of re-collecting all modules.
+		if (!canReuseSnap && snapEligible && prevSnap != null && rebuiltIndices.length == 1) {
+			var idx = rebuiltIndices[0],
+				name = names[idx],
+				nameSym = SymbolTable.known(name),
+				canonical = session.canonicalOf(name),
+				slice = nameSym.isNone() ? null : prevSnap.moduleSlices.get(nameSym);
+			if (canonical != null && slice != null
+				&& canonical.aliases.length == slice.aliasCount
+				&& canonical.enums.length == slice.enumCount
+				&& canonical.abstracts.length == slice.abstractCount
+				&& canonical.dimensions.length == slice.dimensionCount
+				&& canonical.interfaces.length == slice.interfaceCount
+				&& canonical.classes.length == slice.classCount
+				&& slice.aliasCount == 0 && slice.enumCount == 0 && slice.interfaceCount == 0) {
+				var ok = true;
+				var defaultNames:Null<Map<String, Bool>> = null;
+				for (j in 0...slice.classCount) {
+					var nextCls = canonical.classes[j],
+						prevCls = prevSnap.classes[slice.classStart + j],
+						clsSym = SymbolTable.known(nextCls.name);
+					if (nextCls.name != prevCls.name
+						|| nextCls.isStruct == true || prevCls.isStruct == true
+						|| !sameSimpleTypeList(nextCls.interfaces, prevCls.interfaces)
+						|| !sameSimpleBase(nextCls.base, prevCls.base)
+						|| DemandedBodies.kept(nextCls.metadata) != DemandedBodies.kept(prevCls.metadata)
+						|| (!clsSym.isNone() && prevSnap.derivedMethodsByClass.exists(clsSym))) {
+						ok = false;
+						break;
+					}
+					var prevNew = hasDeclaredConstructor(prevCls),
+						nextNew = hasDeclaredConstructor(nextCls);
+					if (prevNew != nextNew) {
+						ok = false;
+						break;
+					}
+					if (nextNew
+						&& facts.changedAfter(facts.id(FactAspect.Signature, nextCls.name + ".new"),
+						prevSnap.builtAt)) {
+						ok = false;
+						break;
+					}
+					if (!Maps.isEmpty(prevSnap.defaultUnits)) {
+						if (defaultNames == null) {
+							defaultNames = [];
+							for (unitName in prevSnap.defaultUnits.keys()) {
+								var dot = unitName.lastIndexOf(".");
+								if (dot >= 0)
+									defaultNames.set(unitName.substr(dot + 1), true);
+							}
+						}
+						var prevMethodSet = new Map<String, Bool>();
+						for (m in prevCls.methods)
+							prevMethodSet.set(m.name, true);
+						var nextMethodSet = new Map<String, Bool>();
+						for (m in nextCls.methods) {
+							nextMethodSet.set(m.name, true);
+							if (!prevMethodSet.exists(m.name) && defaultNames.exists(m.name)) {
+								ok = false;
+								break;
+							}
+						}
+						if (ok)
+							for (m in prevCls.methods)
+								if (!nextMethodSet.exists(m.name) && defaultNames.exists(m.name)) {
+									ok = false;
+									break;
+								}
+					}
+					if (!ok)
+						break;
+				}
+				canSpliceSnap = ok;
+			}
+		}
 
 		var derived:Array<String> = [],
 			derivedClasses:Map<String, AstClass> = [],
@@ -1117,6 +1196,7 @@ class SemanticAssembly {
 		}
 
 		var canonicalGeneratedByModule = new SymbolMap<Array<String>>();
+		var canonicalGeneratedMap:Map<String, Map<String, Bool>> = [];
 		if (canReuseSnap && prevSnap != null) {
 			var reuseStartedAt = Sys.time() * 1000.0;
 			functions = prevSnap.functions;
@@ -1131,9 +1211,8 @@ class SemanticAssembly {
 			interfaceModules = prevSnap.interfaceModules;
 			enumModules = prevSnap.enumModules;
 			canonicalGeneratedByModule = prevSnap.canonicalGeneratedByModule;
-			generatedByModule = [];
-			for (mod => genNames in canonicalGeneratedByModule)
-				generatedByModule.set(mod.name(), [for (genName in genNames) genName => true]);
+			canonicalGeneratedMap = prevSnap.canonicalGeneratedMap;
+			generatedByModule = canonicalGeneratedMap.copy();
 			moduleSlices = prevSnap.moduleSlices;
 			derived = prevSnap.derived;
 			derivedClasses = prevSnap.derivedClasses;
@@ -1220,6 +1299,166 @@ class SemanticAssembly {
 			var nowMs = Sys.time() * 1000.0;
 			contributionReuseMs += nowMs - reuseStartedAt;
 			canonicalizedAt = nowMs;
+		} else if (canSpliceSnap && prevSnap != null) {
+			var reuseStartedAt = Sys.time() * 1000.0;
+			var idx = rebuiltIndices[0],
+				name = names[idx],
+				nameSym = SymbolTable.known(name),
+				canonical = session.canonicalOf(name),
+				slice = nameSym.isNone() ? null : prevSnap.moduleSlices.get(nameSym);
+			if (canonical == null || slice == null)
+				throw new InternalError('missing canonical module "$name" during snapshot splice');
+			typeAliases = prevSnap.typeAliases;
+			enums = prevSnap.enums;
+			abstracts = prevSnap.abstracts;
+			dimensions = prevSnap.dimensions;
+			interfaces = prevSnap.interfaces;
+			classes = prevSnap.classes;
+			interfaceModules = prevSnap.interfaceModules;
+			enumModules = prevSnap.enumModules;
+			derived = prevSnap.derived;
+			derivedClasses = prevSnap.derivedClasses;
+			derivedMethodsByClass = prevSnap.derivedMethodsByClass;
+			derivedMethodsByEnum = prevSnap.derivedMethodsByEnum;
+			derivedByModule = prevSnap.derivedByModule;
+			defaultCopies = prevSnap.defaultCopies;
+			defaultUnits = prevSnap.defaultUnits;
+			keptClasses = prevSnap.keptClasses;
+			implicitInitConstructors = prevSnap.implicitInitConstructors;
+
+			if (slice.abstractCount > 0) {
+				abstracts = prevSnap.abstracts.copy();
+				for (j in 0...slice.abstractCount)
+					abstracts[slice.abstractStart + j] = canonical.abstracts[j];
+			}
+			if (slice.dimensionCount > 0) {
+				dimensions = prevSnap.dimensions.copy();
+				for (j in 0...slice.dimensionCount)
+					dimensions[slice.dimensionStart + j] = canonical.dimensions[j];
+			}
+			if (slice.classCount > 0) {
+				classes = prevSnap.classes.copy();
+				for (j in 0...slice.classCount)
+					classes[slice.classStart + j] = canonical.classes[j];
+			}
+
+			var deltaFn = canonical.functions.length - slice.fnCount,
+				deltaProgFn = canonical.programFunctions.length - slice.programFnCount;
+			if (deltaFn == 0) {
+				functions = prevSnap.functions.copy();
+				for (j in 0...slice.fnCount)
+					functions[slice.fnStart + j] = canonical.functions[j];
+			} else {
+				var prevFns = prevSnap.functions;
+				functions = [];
+				functions.reserve(prevFns.length + deltaFn);
+				for (k in 0...slice.fnStart)
+					functions.push(prevFns[k]);
+				for (fn in canonical.functions)
+					functions.push(fn);
+				for (k in (slice.fnStart + slice.fnCount)...prevFns.length)
+					functions.push(prevFns[k]);
+			}
+			derivedStart = prevSnap.derivedStart + deltaFn;
+
+			if (deltaProgFn == 0) {
+				if (slice.programFnCount > 0) {
+					programFunctions = prevSnap.programFunctions.copy();
+					for (j in 0...slice.programFnCount)
+						programFunctions[slice.programFnStart + j] = canonical.programFunctions[j];
+				} else
+					programFunctions = prevSnap.programFunctions;
+			} else {
+				var prevProgFns = prevSnap.programFunctions;
+				programFunctions = [];
+				programFunctions.reserve(prevProgFns.length + deltaProgFn);
+				for (k in 0...slice.programFnStart)
+					programFunctions.push(prevProgFns[k]);
+				for (fn in canonical.programFunctions)
+					programFunctions.push(fn);
+				for (k in (slice.programFnStart + slice.programFnCount)...prevProgFns.length)
+					programFunctions.push(prevProgFns[k]);
+			}
+
+			if (deltaFn == 0 && deltaProgFn == 0) {
+				moduleSlices = prevSnap.moduleSlices;
+			} else {
+				moduleSlices = prevSnap.moduleSlices.copy();
+				moduleSlices.set(nameSym, {
+					aliasStart: slice.aliasStart,
+					aliasCount: slice.aliasCount,
+					enumStart: slice.enumStart,
+					enumCount: slice.enumCount,
+					abstractStart: slice.abstractStart,
+					abstractCount: slice.abstractCount,
+					dimensionStart: slice.dimensionStart,
+					dimensionCount: slice.dimensionCount,
+					interfaceStart: slice.interfaceStart,
+					interfaceCount: slice.interfaceCount,
+					classStart: slice.classStart,
+					classCount: slice.classCount,
+					fnStart: slice.fnStart,
+					fnCount: canonical.functions.length,
+					programFnStart: slice.programFnStart,
+					programFnCount: canonical.programFunctions.length
+				});
+				for (k in (idx + 1)...names.length) {
+					var nextSym = SymbolTable.known(names[k]);
+					var nextSlice = nextSym.isNone() ? null : moduleSlices.get(nextSym);
+					if (nextSlice != null)
+						moduleSlices.set(nextSym, {
+							aliasStart: nextSlice.aliasStart,
+							aliasCount: nextSlice.aliasCount,
+							enumStart: nextSlice.enumStart,
+							enumCount: nextSlice.enumCount,
+							abstractStart: nextSlice.abstractStart,
+							abstractCount: nextSlice.abstractCount,
+							dimensionStart: nextSlice.dimensionStart,
+							dimensionCount: nextSlice.dimensionCount,
+							interfaceStart: nextSlice.interfaceStart,
+							interfaceCount: nextSlice.interfaceCount,
+							classStart: nextSlice.classStart,
+							classCount: nextSlice.classCount,
+							fnStart: nextSlice.fnStart + deltaFn,
+							fnCount: nextSlice.fnCount,
+							programFnStart: nextSlice.programFnStart + deltaProgFn,
+							programFnCount: nextSlice.programFnCount
+						});
+				}
+			}
+
+			owners = prevSnap.owners.copy();
+			for (j in 0...slice.fnCount) {
+				var oldName = prevSnap.functions[slice.fnStart + j].name;
+				if (owners.get(oldName) == name)
+					owners.remove(oldName);
+			}
+			var prevGen = prevSnap.canonicalGeneratedByModule.get(nameSym);
+			if (prevGen != null)
+				for (genName in prevGen)
+					if (owners.get(genName) == name)
+						owners.remove(genName);
+			for (cls in canonical.classes)
+				owners.set(cls.name + ".new", name);
+			for (fn in canonical.functions)
+				owners.set(fn.name, name);
+			for (genName in canonical.generated)
+				owners.set(genName, name);
+
+			canonicalGeneratedByModule = prevSnap.canonicalGeneratedByModule.copy();
+			canonicalGeneratedMap = prevSnap.canonicalGeneratedMap.copy();
+			if (canonical.generated.length > 0) {
+				canonicalGeneratedByModule.set(nameSym, canonical.generated.copy());
+				canonicalGeneratedMap.set(name, [for (genName in canonical.generated) genName => true]);
+			} else {
+				canonicalGeneratedByModule.remove(nameSym);
+				canonicalGeneratedMap.remove(name);
+			}
+			generatedByModule = canonicalGeneratedMap.copy();
+
+			var nowMs = Sys.time() * 1000.0;
+			contributionReuseMs += nowMs - reuseStartedAt;
+			canonicalizedAt = nowMs;
 		} else {
 			collectContributions();
 
@@ -1270,6 +1509,7 @@ class SemanticAssembly {
 					list.push(lambdaName);
 				}
 				canonicalGeneratedByModule.set(SymbolTable.intern(module), list);
+				canonicalGeneratedMap.set(module, lambdaNames.copy());
 			}
 			// A class without a constructor has its base class's: give it one, so it is typed, tracked and invalidated like any other.
 			// Its signature is its base constructor's, so its signature fact goes through that one.
@@ -1711,6 +1951,7 @@ class SemanticAssembly {
 			stayLazy = false;
 			collectContributions();
 			canonicalGeneratedByModule = new SymbolMap();
+			canonicalGeneratedMap = [];
 			for (module => lambdaNames in generatedByModule) {
 				var list:Array<String> = [];
 				for (lambdaName in lambdaNames.keys()) {
@@ -1718,6 +1959,7 @@ class SemanticAssembly {
 					list.push(lambdaName);
 				}
 				canonicalGeneratedByModule.set(SymbolTable.intern(module), list);
+				canonicalGeneratedMap.set(module, lambdaNames.copy());
 			}
 			derived = [];
 			derivedClasses = [];
@@ -2068,6 +2310,7 @@ class SemanticAssembly {
 					interfaceModules: interfaceModules,
 					enumModules: enumModules,
 					canonicalGeneratedByModule: canonicalGeneratedByModule,
+					canonicalGeneratedMap: canonicalGeneratedMap,
 					derived: derived,
 					derivedClasses: derivedClasses,
 					derivedMethodsByClass: derivedMethodsByClass,
@@ -2760,6 +3003,33 @@ class SemanticAssembly {
 			&& state.units.hasTyped(name)
 			&& state.units.typedAt(name) == state.revision
 			&& (state.units.hasIr(name) || state.units.irPending(name));
+
+	static function hasDeclaredConstructor(cls:AstClass):Bool {
+		for (method in cls.methods)
+			if (method.name == "new")
+				return true;
+		return false;
+	}
+
+	static function sameSimpleBase(left:Null<AstType>, right:Null<AstType>):Bool {
+		if (left == null && right == null)
+			return true;
+		if (left == null || right == null)
+			return false;
+		return switch [left, right] {
+			case [NamedType(a), NamedType(b)]: a == b;
+			default: false;
+		};
+	}
+
+	static function sameSimpleTypeList(left:Array<AstType>, right:Array<AstType>):Bool {
+		if (left.length != right.length)
+			return false;
+		for (i in 0...left.length)
+			if (!sameSimpleBase(left[i], right[i]))
+				return false;
+		return true;
+	}
 
 	static function invalidate(invalid:Map<String, Bool>, reasons:Null<SymbolMap<Array<InvalidationReason>>>,
 			artifact:String, kind:InvalidationKind,

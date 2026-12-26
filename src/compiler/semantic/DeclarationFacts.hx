@@ -505,6 +505,12 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 			declarationChanged();
 	}
 
+	/** Whether fact `id`'s print changed after revision `since`. */
+	public function changedAfter(id:Int, since:Int):Bool {
+		ensureLoaded();
+		return id >= 0 && id < printChangedAt.length && printChangedAt[id] > since;
+	}
+
 	/**
 	 * Records that what fact `id` stands for is at other lines in this build and is otherwise the same: what reads it is made again,
 	 * as its code names those lines, but no declaration changed.

@@ -298,11 +298,22 @@ class MemberDemands {
 	 */
 	public function new(classes:Array<AstClass>, typedClasses:Array<compiler.types.TypedAst.TypedClass>,
 			owners:Map<String, Bool>,
-			everyMember:Bool, checkReuse:Bool) {
+			everyMember:Bool, checkReuse:Bool, ?cachedDeclarations:DemandDeclarations) {
 		this.checkReuse = checkReuse;
-		declarations = everyMember ? DemandDeclarations.NONE : new DemandDeclarations(classes);
+		declarations = everyMember ? DemandDeclarations.NONE : (cachedDeclarations ?? new DemandDeclarations(classes));
 		this.typedClasses = typedClasses;
 		this.owners = owners;
+	}
+
+	/** The demanded owner-specialization classes currently in `typedClasses`, in order. */
+	public function demandedClasses():Array<compiler.types.TypedAst.TypedClass> {
+		var list:Array<compiler.types.TypedAst.TypedClass> = [];
+		for (typed in typedClasses) {
+			var origin = typed.specializationOrigin;
+			if (origin != null && declarations.has(origin) && owners.exists(typed.name))
+				list.push(typed);
+		}
+		return list;
 	}
 
 	/** Whether unit `name` is a member of a current owner that waits for code to reach it (not `alwaysTyped`). */

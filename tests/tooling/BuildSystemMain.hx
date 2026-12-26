@@ -1280,6 +1280,72 @@ class BuildSystemMain {
 		expect(missing("package app;\nclass Main {") == all,
 			"an entry module that does not parse has none of the entry points");
 		FileTree.remove(root);
+
+		// Scoped package-name flat layout: `[package] name = "app"`, `sourceRoots = ["src"]`, `entry = "app.Main"` -> `src/Main.hx`.
+		var flatRoot = temporaryDirectory("live-entry-points-flat");
+		writePackage(flatRoot, '{"version":1,"package":{"name":"app"},"entry":"app.Main","sourceRoots":["src"]}', []);
+		var flatProject = ProjectDiscovery.discover(Path.join([flatRoot, "haxeon.toml"])),
+			flatMain = Path.join([flatRoot, "src", "Main.hx"]);
+		function missingFlat(source:Null<String>):String {
+			if (source != null) {
+				ensureDirectory(Path.directory(flatMain));
+				File.saveContent(flatMain, source);
+			}
+			return LiveHostBuild.missingEntryPoints(flatProject).join(",");
+		}
+		expect(missingFlat(null) == all, "a flat scoped project without src/Main.hx has none of the entry points");
+		expect(missingFlat('package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n') == "",
+			"a flat scoped project's src/Main.hx with all live entry points can be patched live");
+		expect(missingFlat('package app;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "tick", "step")}}\n')
+			== "tick", "a flat scoped project's src/Main.hx without tick reports tick as missing");
+		expect(missingFlat('class Main {\n\tstatic function main() {}\n\t$points}\n') == all,
+			"a flat src/Main.hx declaring no package is module Main, not app.Main");
+		expect(missingFlat('package other;\nclass Main {\n\tstatic function main() {}\n\t$points}\n') == all,
+			"a flat src/Main.hx declaring another package is not app.Main");
+		FileTree.remove(flatRoot);
+
+		// Explicit `rootPackage` flat and nested-under-prefix layouts (even with `scopeSourceRoots = false`).
+		var rooted = temporaryDirectory("live-entry-points-root-package");
+		writePackage(rooted,
+			'{"version":1,"package":{"name":"studio"},"rootPackage":"acme.studio","scopeSourceRoots":false,"entry":"acme.studio.Main","sourceRoots":["src"]}',
+			[]);
+		var rootedProject = ProjectDiscovery.discover(Path.join([rooted, "haxeon.toml"])),
+			rootedMain = Path.join([rooted, "src", "Main.hx"]);
+		ensureDirectory(Path.directory(rootedMain));
+		File.saveContent(rootedMain, 'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
+		expect(LiveHostBuild.missingEntryPoints(rootedProject).join(",") == "",
+			"rootPackage flat src/Main.hx resolves acme.studio.Main regardless of scopeSourceRoots");
+		File.saveContent(rootedMain,
+			'package acme.studio;\nclass Main {\n\tstatic function main() {}\n\t${StringTools.replace(points, "close", "finish")}}\n');
+		expect(LiveHostBuild.missingEntryPoints(rootedProject).join(",") == "close",
+			"rootPackage flat src/Main.hx reports missing entry points");
+		FileTree.remove(rooted);
+
+		var rootedSub = temporaryDirectory("live-entry-points-root-package-sub");
+		writePackage(rootedSub,
+			'{"version":1,"package":{"name":"studio"},"rootPackage":"acme.studio","entry":"acme.studio.app.Main","sourceRoots":["src"]}',
+			[]);
+		var rootedSubProject = ProjectDiscovery.discover(Path.join([rootedSub, "haxeon.toml"])),
+			rootedSubMain = Path.join([rootedSub, "src", "app", "Main.hx"]);
+		ensureDirectory(Path.directory(rootedSubMain));
+		File.saveContent(rootedSubMain,
+			'package acme.studio.app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
+		expect(LiveHostBuild.missingEntryPoints(rootedSubProject).join(",") == "",
+			"rootPackage subpackage src/app/Main.hx resolves acme.studio.app.Main");
+		FileTree.remove(rootedSub);
+
+		// Without `rootPackage` and with `scopeSourceRoots = false`, `src/Main.hx` is not `app.Main`.
+		var unscoped = temporaryDirectory("live-entry-points-unscoped");
+		writePackage(unscoped,
+			'{"version":1,"package":{"name":"app"},"scopeSourceRoots":false,"entry":"app.Main","sourceRoots":["src"]}',
+			[]);
+		var unscopedProject = ProjectDiscovery.discover(Path.join([unscoped, "haxeon.toml"])),
+			unscopedMain = Path.join([unscoped, "src", "Main.hx"]);
+		ensureDirectory(Path.directory(unscopedMain));
+		File.saveContent(unscopedMain, 'package app;\nclass Main {\n\tstatic function main() {}\n\t$points}\n');
+		expect(LiveHostBuild.missingEntryPoints(unscopedProject).join(",") == all,
+			"an unscoped source root does not resolve app.Main from flat src/Main.hx");
+		FileTree.remove(unscoped);
 	}
 
 	/** The watch snapshot stats each Haxe file under the source roots and the manifest, and nothing else. */

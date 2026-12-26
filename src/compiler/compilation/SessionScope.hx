@@ -177,6 +177,12 @@ class SessionScope {
 	 */
 	public var retentionCache(get, set):Null<FrontendTypingPhase.RetentionCache>;
 
+	/**
+	 * Per-module opened-structures summary of the last build, refreshed incrementally for changed modules
+	 * (`FrontendTypingPhase.collectAllOpenedStructures`). A written value (`openedStructures`).
+	 */
+	public var openedStructuresCache(get, set):Null<FrontendTypingPhase.OpenedStructuresCache>;
+
 	/** The function indices of the last HashLink build (`HlLinkedIndices`), or null before one. A written value (`linkedIndices`). */
 	public var hlLinkedIndices(get, set):Null<HlLinkedIndices>;
 
@@ -219,6 +225,7 @@ class SessionScope {
 	final pipelineInputs:WrittenQueryKind<PipelineInputsCache>;
 	final registrations:WrittenQueryKind<KeptRegistrationSummary>;
 	final retention:WrittenQueryKind<FrontendTypingPhase.RetentionCache>;
+	final openedStructures:WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>;
 	final linkedIndices:WrittenQueryKind<HlLinkedIndices>;
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
 	final units:WrittenQueryKind<ProgramUnits.ProgramUnitsMark>;
@@ -260,6 +267,8 @@ class SessionScope {
 		registrations = queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration"));
 		parallelSafety = new ParallelSafetyCache(queries);
 		retention = queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention"));
+		openedStructures =
+			queries.register(new WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>("session-opened-structures"));
 		moduleGraphFacts = queries.register(new ComputedQueryKind<ModuleGraphFacts>("session-module-graph-facts",
 			sameModuleGraphFacts, null, inputs.moduleName, true));
 		reachabilities = queries.register(new ComputedQueryKind<ReachabilityCache>("session-reachability",
@@ -293,6 +302,7 @@ class SessionScope {
 		pipelineInputs.clear();
 		registrations.clear();
 		retention.clear();
+		openedStructures.clear();
 		linkedIndices.clear();
 		assemblySnapshots.clear();
 		units.clear();
@@ -334,6 +344,14 @@ class SessionScope {
 
 	inline function set_retentionCache(value:Null<FrontendTypingPhase.RetentionCache>):Null<FrontendTypingPhase.RetentionCache> {
 		retention.write(0, value);
+		return value;
+	}
+
+	inline function get_openedStructuresCache():Null<FrontendTypingPhase.OpenedStructuresCache>
+		return openedStructures.value(0);
+
+	inline function set_openedStructuresCache(value:Null<FrontendTypingPhase.OpenedStructuresCache>):Null<FrontendTypingPhase.OpenedStructuresCache> {
+		openedStructures.write(0, value);
 		return value;
 	}
 

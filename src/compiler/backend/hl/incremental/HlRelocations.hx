@@ -163,11 +163,34 @@ class HlLoweredTables {
 	/** By position, the functions as that build lowered or kept them. */
 	public final lowered:Array<HlLoweredFunction>;
 
+	/** By position, the `HlFunction` values of `code.functions` from that build. */
+	public final codeFunctions:Array<HlFunction>;
+
+	/** By position, the relocated function type indices from that build. */
+	public final relocatedTypes:Array<Int>;
+
+	/** By position, whether each function moved indices in that build. */
+	public final relocatedMoves:Array<Bool>;
+
+	/** Count of moved functions in `relocatedMoves`. */
+	public final movedCount:Int;
+
+	/**
+	 * Epoch shared across consecutive builds whose tables, declarations, and slot layout are unchanged, so unchanged slots
+	 * stay validly relocated without updating `relocatedIn` for every function.
+	 */
+	public final relocationEpoch:Int;
+
+	/** The `ProgramChange.producer` run that produced `programFunctions`, or 0 when untracked. */
+	public final inputProducer:Int;
+
 	public function new(begun:HlTableLengths, declarations:Null<HlLoweredDeclarations>, slots:HlFunctionSlots,
 			settings:String, tables:HlSymbolTable, answers:HlRequestAnswers,
 			constants:Array<compiler.backend.hl.HlCode.HlConstant>,
 			chain:Int, serial:Int, functionNames:Array<String>, functionIndices:Null<Array<Int>>,
-			programFunctions:Array<compiler.ir.IrFunction>, lowered:Array<HlLoweredFunction>) {
+			programFunctions:Array<compiler.ir.IrFunction>, lowered:Array<HlLoweredFunction>,
+			codeFunctions:Array<HlFunction>, relocatedTypes:Array<Int>, relocatedMoves:Array<Bool>,
+			movedCount:Int, relocationEpoch:Int, inputProducer:Int) {
 		this.chain = chain;
 		this.serial = serial;
 		this.settings = settings;
@@ -181,6 +204,12 @@ class HlLoweredTables {
 		this.functionIndices = functionIndices;
 		this.programFunctions = programFunctions;
 		this.lowered = lowered;
+		this.codeFunctions = codeFunctions;
+		this.relocatedTypes = relocatedTypes;
+		this.relocatedMoves = relocatedMoves;
+		this.movedCount = movedCount;
+		this.relocationEpoch = relocationEpoch;
+		this.inputProducer = inputProducer;
 	}
 
 	/**

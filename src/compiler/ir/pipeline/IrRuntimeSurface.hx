@@ -60,7 +60,8 @@ class IrRuntimeSurface {
 		// What the changes say of the functions given; the program's functions are told only when the cache is reused below.
 		var since = IrFunction.versionsGiven(),
 			received = changes == null ? 0 : changes.producer,
-			told = changes != null && changes.previous != 0 ? changes.current : null,
+			told = changes != null && changes.previous != 0 && changes.previousPositions == null
+				? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
 			toldPrefix = changes == null ? 0 : changes.prefix,
 			toldRun = changes == null ? null : changes.outputRun(assembly.functions.length);
@@ -377,23 +378,11 @@ class IrRuntimeSurface {
 				entryFn.symbol.functionKey()));
 			var runNumber = stageMemos.nextRun();
 			if (changes != null) {
-				var outDirty:Null<Array<Int>> = null;
-				if (cache != null && cache.sent != 0 && cache.functionsOut.length == program.functions.length) {
-					var prevOut = cache.functionsOut, curOut = program.functions, okOut = true, diff:Array<Int> = [];
-					for (i in 0...curOut.length) {
-						if (curOut[i] != prevOut[i]) {
-							if (curOut[i].symbol.functionKey() != prevOut[i].symbol.functionKey()) {
-								okOut = false;
-								break;
-							}
-							diff.push(i);
-						}
-					}
-					if (okOut)
-						outDirty = diff;
-				}
-				changes.produced(runNumber, outDirty != null && cache != null ? cache.sent : 0, outDirty,
-					program.functions.length);
+				if (cache != null && cache.sent != 0)
+					changes.diffOutputs(runNumber, cache.sent, cache.functionsOut, program.functions,
+						program.functions.length);
+				else
+					changes.produced(runNumber, 0, null, program.functions.length);
 			}
 			stageMemos.runtimeSurfaceCache.set({
 				received: received,

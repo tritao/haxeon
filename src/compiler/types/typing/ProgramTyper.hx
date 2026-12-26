@@ -132,6 +132,9 @@ typedef KeptDeclarations = {
 	 */
 	final ?memberDemands:Null<Map<String, Array<String>>>;
 
+	/** Pre-computed ref-counted notes across non-owner-member `memberDemands` entries (`ProgramUnitsMark.nonWaitingNoteCounts`). */
+	final ?memberNoteSummary:Null<compiler.compilation.ProgramUnits.MemberNoteSummary>;
+
 	/**
 	 * Visits functions restored from disk (`StoredModules`) when no in-memory `memberDemands` exists yet, so
 	 * specialization member demands of unchanged restored bodies are still accounted for during partial builds.
@@ -329,9 +332,16 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		memberWalked = 0;
 		memberWalkedGenerated.clear();
 		memberClassesWalked = 0;
-		demandDeclarations = everyMember
-			? SpecializationMembers.DemandDeclarations.NONE
-			: new SpecializationMembers.DemandDeclarations(semantic.program.classes);
+		if (everyMember) {
+			demandDeclarations = SpecializationMembers.DemandDeclarations.NONE;
+		} else {
+			var cachedDecls = semantic.demandDeclarations;
+			if (cachedDecls == null) {
+				cachedDecls = new SpecializationMembers.DemandDeclarations(semantic.program.classes);
+				semantic.demandDeclarations = cachedDecls;
+			}
+			demandDeclarations = cachedDecls;
+		}
 		this.retained = retained;
 		typesBodies = selected != null && !Maps.isEmpty(selected);
 		declarationsKept = keptTyped != null;
@@ -363,6 +373,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		var program = semantic.program;
 		var lazyKept = keptTyped != null && semantic.isLazy;
+		var keptAllDeclarations = keptTyped != null && unkeptSources == null && !(kept != null && kept.check);
 		// An enum abstract value may call a class's static, as a constant that is not one does before it is rejected.
 		session.bindNominalDeclarations();
 		if (lazyKept) {
@@ -375,7 +386,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						EnumAbstractValues.raw(bodyTyper, decl, value);
 				}
 			}
-		} else {
+		} else if (!keptAllDeclarations) {
 			for (decl in session.declarations.enumAbstractsInOrder()) {
 				RawEnumGenerator.validate(session, bodyTyper, decl);
 				FlagsGenerator.validate(session, bodyTyper, decl);
@@ -398,7 +409,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		for (decl in program.abstracts)
 			if (decl.units != null && decl.units.length > 0)
 				AbstractUnits.validate(session, bodyTyper, decl);
-		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program);
+		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program, semantic);
 		var partialKept = keptTyped != null && unkeptSources != null;
 		var partialIndex:Null<ProgramTyperReuse.PartialKeptIndex> = keptTyped != null && unkeptSources != null
 			? new ProgramTyperReuse.PartialKeptIndex(keptTyped, unkeptSources, !semantic.isLazy) : null;
@@ -676,7 +687,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var lastUnitNotes = kept == null ? null : kept.memberDemands;
 		memberNotesSeeded = lastUnitNotes != null;
 		if (lastUnitNotes != null)
-			seedMemberNotes(lastUnitNotes, selected, carriedSpecializations);
+			seedMemberNotes(lastUnitNotes, selected, carriedSpecializations,
+				kept == null || kept.check ? null : kept.memberNoteSummary);
 		else if (kept != null && kept.forEachKeptFunction != null)
 			seedRestoredMemberNotes(kept.forEachKeptFunction, selected, carriedSpecializations);
 		if (keptTyped != null && !partialKept)
@@ -1480,8 +1492,62 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * it reads as it keeps them (`readMemberNotes`), unless they are carried as they are.
 	 */
 	function seedMemberNotes(units:Map<String, Array<String>>, selected:Null<Map<String, Bool>>,
-			carried:Null<Map<String, TypedClass>>):Void {
+			carried:Null<Map<String, TypedClass>>,
+			?noteSummary:compiler.compilation.ProgramUnits.MemberNoteSummary):Void {
 		var invalidated:Map<String, Bool> = invalidatedUnits ?? [], typedAgain:Map<String, Bool> = selected ?? [];
+		if (noteSummary != null) {
+			var excluded:Map<String, Bool> = [], excludedCount = 0;
+			for (name in typedAgain.keys()) {
+				if (!excluded.exists(name)) {
+					excluded.set(name, true);
+					excludedCount++;
+				}
+				var nested = noteSummary.lambdasByOuter.get(name);
+				if (nested != null)
+					for (lambdaUnit in nested)
+						if (!excluded.exists(lambdaUnit)) {
+							excluded.set(lambdaUnit, true);
+							excludedCount++;
+						}
+			}
+			for (name in invalidated.keys())
+				if (!excluded.exists(name)) {
+					excluded.set(name, true);
+					excludedCount++;
+				}
+			if (excludedCount <= 128) {
+				var subtracted = new SymbolMap<Int>();
+				for (unit in excluded.keys()) {
+					var notes = units.get(unit);
+					if (notes != null && notes.length > 0) {
+						var split = unit.lastIndexOf(">.");
+						if (split < 0 || !compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
+							for (note in notes) {
+								var sym = SymbolTable.intern(note);
+								subtracted.set(sym, (subtracted.get(sym) ?? 0) + 1);
+							}
+					}
+				}
+				for (sym => count in noteSummary.counts)
+					if (count > (subtracted.get(sym) ?? 0))
+						memberNotes.set(sym, true);
+				if (carried != null)
+					for (unit in noteSummary.waitingUnits) {
+						if (typedAgain.exists(unit) || invalidated.exists(unit)
+							|| compiler.semantic.LambdaName.is(unit)
+							&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
+							continue;
+						var split = unit.lastIndexOf(">.");
+						if (split < 0 || !carried.exists(unit.substr(0, split + 1)))
+							continue;
+						var notes = units.get(unit);
+						if (notes != null)
+							for (note in notes)
+								memberNotes.set(SymbolTable.intern(note), true);
+					}
+				return;
+			}
+		}
 		for (unit => notes in units) {
 			if (typedAgain.exists(unit) || invalidated.exists(unit)
 				|| compiler.semantic.LambdaName.is(unit)

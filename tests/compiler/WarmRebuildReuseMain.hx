@@ -126,6 +126,7 @@ class WarmRebuildReuseMain {
 		var failures:Array<String> = [];
 		bodyEditVisits(failures);
 		releaseCallAndMethodEdit(failures);
+		twoSizeScaling(failures);
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
@@ -368,6 +369,115 @@ class WarmRebuildReuseMain {
 				throw 'the release method edit rewrote ${methodEdit.metrics.stageRewrites} functions (unchanged memos were dropped)';
 		} catch (error:Dynamic) {
 			failures.push('release call and method edit: ${Std.string(error)}');
+		}
+
+	/**
+	 * Two-size scaling proof (O(changed), not O(program size)): builds the same edit scenario at two program sizes (6 vs 48
+	 * extra reachable modules, +252 user functions) and verifies that both a settled 1-file body edit and a 1-file private
+	 * member addition keep byte-identical output, zero `ProgramChange` losses, zero stage copies, identical stage rewrites,
+	 * and non-scaling settled body-edit comparisons.
+	 */
+	static function twoSizeScaling(failures:Array<String>):Void
+		try {
+			function measureSize(extraModules:Int):{
+				bodyCompared:Int,
+				bodyCopied:Int,
+				bodyRewrites:Int,
+				memberCopied:Int,
+				memberRewrites:Int
+			} {
+				var targetBase = "class Target {\n"
+					+ "\tpublic static function compute(n:Int):Int {\n"
+					+ "\t\tif (n <= 0) return 1;\n"
+					+ "\t\treturn compute(n - 1) + 2;\n"
+					+ "\t}\n"
+					+ "}\n";
+				var files:Map<String, String> = ["Target.hx" => targetBase];
+				var sumExprs:Array<String> = ["Target.compute(3)"];
+				for (i in 0...extraModules) {
+					var cls = 'Mod$i';
+					files.set('$cls.hx', 'class $cls {\n'
+						+ '\tpublic static function f0(x:Int):Int return f1(x + 1);\n'
+						+ '\tstatic function f1(x:Int):Int return f2(x + 2);\n'
+						+ '\tstatic function f2(x:Int):Int return f3(x + 3);\n'
+						+ '\tstatic function f3(x:Int):Int return f4(x + 4);\n'
+						+ '\tstatic function f4(x:Int):Int return f5(x + 5);\n'
+						+ '\tstatic function f5(x:Int):Int return x <= 0 ? 1 : f5(x - 1) + $i;\n'
+						+ '}\n');
+					sumExprs.push('$cls.f0(1)');
+				}
+				files.set("Main.hx",
+					'class Main {\n\tstatic function main():Int {\n\t\tvar s = ${sumExprs.join(" + ")};\n\t\treturn s > 0 ? 0 : 1;\n\t}\n}\n');
+				var compiler = newCompiler(files);
+				compiler.developmentMetadata = false;
+				compiler.options = new CompileOptions({compatHaxe: true});
+				compiler.compile("Main", null, false);
+				// Warm body edit #1, then settled body edit #2.
+				rebuild(compiler, files,
+					f -> f.set("Target.hx", StringTools.replace(targetBase, "+ 2;", "+ 3;")), false);
+				var settledBody = rebuild(compiler, files,
+					f -> f.set("Target.hx", StringTools.replace(targetBase, "+ 2;", "+ 4;")), false);
+				var bodyFresh = newCompiler(files).withClassIdsOf(compiler);
+				bodyFresh.developmentMetadata = false;
+				bodyFresh.options = new CompileOptions({compatHaxe: true});
+				if (settledBody.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(bodyFresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw 'size=$extraModules: settled body edit bytes differ from fresh build';
+				var bodyVisits = settledBody.metrics.stageVisits;
+				if (bodyVisits == null)
+					throw 'size=$extraModules: settled body edit counted no visits';
+				if (bodyVisits.losses.length > 0)
+					throw 'size=$extraModules: settled body edit lost changes after ${bodyVisits.losses.join(", ")}';
+				var bodyCompared = 0, bodyCopied = 0;
+				for (i in 0...bodyVisits.names.length) {
+					bodyCompared += bodyVisits.compared[i];
+					bodyCopied += bodyVisits.copied[i];
+				}
+				if (bodyCopied != 0)
+					throw 'size=$extraModules: settled body edit copied $bodyCopied entries (expected 0)';
+				// Private member addition edit (adds a new reachable private static method in Target.hx).
+				var memberEdit = rebuild(compiler, files, f -> f.set("Target.hx",
+					"class Target {\n"
+					+ "\tstatic function helperGuard(x:Int):Int return x <= 0 ? 7 : helperGuard(x - 1) + 1;\n"
+					+ "\tpublic static function compute(n:Int):Int {\n"
+					+ "\t\tif (n <= 0) return 1;\n"
+					+ "\t\treturn compute(n - 1) + helperGuard(n);\n"
+					+ "\t}\n"
+					+ "}\n"), false);
+				var memberFresh = newCompiler(files).withClassIdsOf(compiler);
+				memberFresh.developmentMetadata = false;
+				memberFresh.options = new CompileOptions({compatHaxe: true});
+				if (memberEdit.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(memberFresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes()
+					.flatten()) != 0)
+					throw 'size=$extraModules: member addition bytes differ from fresh build';
+				var memberVisits = memberEdit.metrics.stageVisits;
+				if (memberVisits == null)
+					throw 'size=$extraModules: member addition counted no visits';
+				if (memberVisits.losses.length > 0)
+					throw 'size=$extraModules: member addition lost changes after ${memberVisits.losses.join(", ")}';
+				var memberCopied = 0;
+				for (i in 0...memberVisits.names.length)
+					memberCopied += memberVisits.copied[i];
+				return {
+					bodyCompared: bodyCompared,
+					bodyCopied: bodyCopied,
+					bodyRewrites: settledBody.metrics.stageRewrites,
+					memberCopied: memberCopied,
+					memberRewrites: memberEdit.metrics.stageRewrites
+				};
+			}
+			var small = measureSize(6), large = measureSize(48);
+			if (large.bodyRewrites != small.bodyRewrites)
+				throw 'body edit stageRewrites scaled with program size: small=${small.bodyRewrites} large=${large.bodyRewrites}';
+			if (large.bodyCompared != small.bodyCompared)
+				throw 'body edit stage comparisons scaled with program size: small=${small.bodyCompared} large=${large.bodyCompared}';
+			if (large.memberRewrites != small.memberRewrites)
+				throw 'member addition stageRewrites scaled with program size: small=${small.memberRewrites} large=${large.memberRewrites}';
+			if (large.memberCopied != small.memberCopied)
+				throw 'member addition stage copies scaled with program size: small=${small.memberCopied} large=${large.memberCopied}';
+		} catch (error:Dynamic) {
+			failures.push('two-size scaling: ${Std.string(error)}');
 		}
 
 	/** Applies `change` to `files` and to `compiler`'s session, and builds again. */

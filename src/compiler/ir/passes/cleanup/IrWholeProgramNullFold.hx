@@ -403,9 +403,14 @@ class IrWholeProgramNullFold {
 			session.current.receivedRun = received;
 			session.current.sentRun = runNumber;
 			if (changes != null) {
-				var prevSent = !session.checks && dirty != null && prev != null && prev.sentRun != 0
-					&& prev.pruneOut.length == session.current.pruneOut.length ? prev.sentRun : 0;
-				changes.produced(runNumber, prevSent, prevSent != 0 ? dirty : null, program.functions.length);
+				if (!session.checks && dirty != null && prev != null && prev.sentRun != 0
+					&& prev.pruneOut.length == session.current.pruneOut.length)
+					changes.produced(runNumber, prev.sentRun, dirty, program.functions.length);
+				else if (!session.checks && prev != null && prev.sentRun != 0 && prev.pruneOut.length > 0)
+					changes.diffOutputs(runNumber, prev.sentRun, prev.pruneOut[prev.pruneOut.length - 1],
+						program.functions, program.functions.length);
+				else
+					changes.produced(runNumber, 0, null, program.functions.length);
 			}
 		}
 		return folded;

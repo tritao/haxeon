@@ -259,6 +259,40 @@ class IrGenerator {
 		return result;
 	}
 
+	/**
+	 * Builds the immutable object lookup tables (`inlineValueObjects`, `flatValueObjects`, `inlineValueTable`) once for a
+	 * published object list so warm builds can bind them in O(1) via `withPreindexedObjects`.
+	 */
+	public static function indexObjects(objects:Array<IrObject>):{
+		inlineValueObjects:SymbolMap<IrObject>,
+		flatValueObjects:SymbolMap<IrObject>,
+		inlineValueTable:IrObjectTable
+	} {
+		var inlineMap = new SymbolMap<IrObject>(), flatMap = new SymbolMap<IrObject>();
+		for (object in objects) {
+			var id = SymbolTable.intern(object.name);
+			inlineMap.set(id, object);
+			if (object.isValue && object.nativeLayout != null)
+				flatMap.set(id, object);
+		}
+		return {
+			inlineValueObjects: inlineMap,
+			flatValueObjects: flatMap,
+			inlineValueTable: IrObjectTable.ofSymbolMap(inlineMap)
+		};
+	}
+
+	/** The same generator bound to pre-indexed read-only object maps (`indexObjects`), avoiding O(objects) rebuilds on warm edits. */
+	public function withPreindexedObjects(inlineObjects:SymbolMap<IrObject>, flatObjects:SymbolMap<IrObject>,
+			table:IrObjectTable):IrGenerator {
+		var result = new IrGenerator(facts);
+		result.inlineValueObjects = inlineObjects;
+		result.flatValueObjects = flatObjects;
+		result.inlineValueTable = table;
+		result.recordsReads = recordsReads;
+		return result;
+	}
+
 	/** The specialized owner the program's generic owner aliases name for `type`, spelling each distinct type once. */
 	function ownerAlias(type:CompilerType):Null<String> {
 		var known = ownerAliases.get(type);

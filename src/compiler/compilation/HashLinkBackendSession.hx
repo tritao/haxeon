@@ -210,15 +210,18 @@ class HashLinkBackendSession implements BackendSession {
 			nextAbi = context.describesRuntimeAbi() ? RuntimeAbi.describe(ir,
 				queries == null ? null : queries.abi, previousAbi) : null,
 			baseAssembler = assembler;
-		var assemblyIr = ir;
+		var assemblyIr = ir,
+			programChange:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange> = session != null
+				&& session.stageMemos.finalChangesProgram == ir ? session.stageMemos.finalChanges : null;
 		if (!context.livePatching) {
 			// A plain HashLink build writes only what is reachable from the entry: a function nothing reaches is not lowered or
 			// encoded, and a class no reachable function mentions loses its methods. The program in the result keeps everything
 			// (other backends and tools read it). A live module was pruned with the same walk and keeps every class, global and
 			// declared method, so a reachability change moves nothing in its layout (docs/design/LIVE_PRUNING.md).
-			var plain = preparePlain(context, ir, regenerated);
+			var plain = preparePlain(context, ir, regenerated, programChange);
 			assemblyIr = plain.program;
 			regenerated = plain.regenerated;
+			programChange = plain.change;
 		}
 		// Lambdas are named by their position among their siblings. When an edit moved those names onto other functions, give
 		// the running module's lambdas the names their functions have now (see `LambdaAlignment`), so the plan compares, and
@@ -294,7 +297,8 @@ class HashLinkBackendSession implements BackendSession {
 		}
 		var assembly = candidateAssembler.assemble(assemblyIr, regenerated, decision,
 			context.livePatching ? movesSlot : null, context.state.rehydrationBaseline,
-			session == null || plainBuild ? null : session.stageMemos.verifyAnswers.preparedProgram());
+			session == null || plainBuild ? null : session.stageMemos.verifyAnswers.preparedProgram(),
+			plainBuild ? programChange : null);
 		for (detail in assembly.layoutReasons)
 			reloadReasons.push(AssemblyLayoutChanged(detail));
 		for (reason in assembly.objectReasons)
@@ -603,6 +607,10 @@ class HashLinkBackendSession implements BackendSession {
 			for (position in plan.dirtyPositions)
 				for (anchor in code.functions[position].anchors())
 					noteAnchor(anchor);
+		} else if (snapshotCache != null && snapshotCache.functions == code.functions) {
+			// `attachSourceTexts` already maintained the exact active anchor set across `code.functions`.
+			for (anchor in snapshotCache.anchorCounts.keys())
+				noteAnchor(anchor);
 		} else {
 			for (fn in code.functions)
 				for (anchor in fn.anchors())
@@ -635,20 +643,35 @@ class HashLinkBackendSession implements BackendSession {
 			for (position in plan.dirtyPositions)
 				reference(code.functions[position]);
 		} else {
-			var fns = code.functions;
+			var fns = code.functions, relocations = code.relocations;
 			var counts:Map<Int, Int>;
 			if (cache != null) {
 				var prevFns = cache.functions;
 				var minLen = fns.length < prevFns.length ? fns.length : prevFns.length;
 				var dirty:Null<Array<Int>> = null;
-				for (i in 0...minLen)
-					if (fns[i] != prevFns[i]) {
-						if (dirty == null)
-							dirty = [];
-						dirty.push(i);
-					}
+				if (relocations != null && relocations.changed != null && relocations.extended != 0
+					&& cache.serial == relocations.extended && fns.length == prevFns.length) {
+					for (i in relocations.changed)
+						if (fns[i] != prevFns[i]) {
+							if (dirty == null)
+								dirty = [];
+							dirty.push(i);
+						}
+				} else {
+					for (i in 0...minLen)
+						if (fns[i] != prevFns[i]) {
+							if (dirty == null)
+								dirty = [];
+							dirty.push(i);
+						}
+				}
 				if (dirty == null && fns.length == prevFns.length) {
 					counts = cache.anchorCounts;
+					nextCache = {
+						serial: relocations == null ? 0 : relocations.serial,
+						functions: fns,
+						anchorCounts: counts
+					};
 				} else {
 					counts = cache.anchorCounts.copy();
 					inline function addAnchors(fn:compiler.backend.hl.HlFunction):Void
@@ -672,7 +695,8 @@ class HashLinkBackendSession implements BackendSession {
 					for (i in minLen...fns.length)
 						addAnchors(fns[i]);
 					nextCache = {
-						functions: fns.copy(),
+						serial: relocations == null ? 0 : relocations.serial,
+						functions: fns,
 						anchorCounts: counts
 					};
 				}
@@ -682,7 +706,8 @@ class HashLinkBackendSession implements BackendSession {
 					for (anchor in fn.anchors())
 						counts.set(anchor, (counts.get(anchor) ?? 0) + 1);
 				nextCache = {
-					functions: fns.copy(),
+					serial: relocations == null ? 0 : relocations.serial,
+					functions: fns,
 					anchorCounts: counts
 				};
 			}
@@ -779,21 +804,24 @@ class HashLinkBackendSession implements BackendSession {
 	}
 
 	/** Trim declaration tables for a plain build whose functions were already pruned in `IrPipeline`. */
-	static function preparePlain(context:CompilationContext, ir:IrProgram, regenerated:Array<String>):{
-		program:IrProgram,
-		regenerated:Array<String>
-	} {
+	static function preparePlain(context:CompilationContext, ir:IrProgram, regenerated:Array<String>,
+			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):{
+				program:IrProgram,
+				regenerated:Array<String>,
+				change:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange>
+			} {
 		var plain = HlPlainBuild.trim(ir, context.options.checkReuse),
 			present = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (fn in plain.functions)
 			present.set(fn.symbol.symbolId(), true);
 		var names =
 			[for (name in regenerated) if (present.exists(compiler.core.Symbol.SymbolTable.intern(name))) name];
-		return {program: plain, regenerated: names};
+		return {program: plain, regenerated: names, change: ir.reachedNatives != null ? programChange : null};
 	}
 }
 
 typedef HlSnapshotAnchorCache = {
+	final serial:Int;
 	final functions:Array<compiler.backend.hl.HlFunction>;
 	final anchorCounts:Map<Int, Int>;
 }
