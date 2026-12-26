@@ -538,6 +538,16 @@ class IrInlineQueries {
 	public static inline function thawed(fn:IrFunction):Bool
 		return !fn.bodyFrozen();
 
+	/** Discards failed-build unpacked forms queued for packing and prunes rolled-back slots (`IrStageMemos.onRollback`). */
+	public function onRollback():Void {
+		formsToPack.truncate(0);
+		pruneDropped();
+	}
+
+	/** How many unpacked inlined forms are currently queued for packing. */
+	public inline function pendingPackCount():Int
+		return formsToPack.length;
+
 	/**
 	 * Clears slot columns (`inputs`, `asIs`, `cleaned`) for any slot that `forms` dropped during `QueryDatabase.sweep()` or
 	 * rollback so swept slots never retain dead `IrFunction`s between builds.

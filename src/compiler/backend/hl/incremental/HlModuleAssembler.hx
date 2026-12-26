@@ -287,21 +287,33 @@ class HlModuleAssembler {
 		result.published = published.copy();
 		result.liveChain = liveChain;
 		result.sectionDigests = sectionDigests;
-		result.pendingRenames = pendingRenames.copy();
+		result.pendingRenames = pendingRenames;
 		result.livePatching = livePatching;
-		result.runtimeNatives = runtimeNatives.copy();
-		result.dispatchNatives = dispatchNatives == null ? null : dispatchNatives.copy();
+		result.runtimeNatives = runtimeNatives;
+		result.dispatchNatives = dispatchNatives;
 		result.fieldReserve = fieldReserve;
 		result.developmentMetadata = developmentMetadata;
 		result.loweredTables = loweredTables;
 		result.queries = queries;
 		result.irVerified = irVerified;
-		result.retiredFields = retiredFields.copy();
-		result.renamed = renamed.copy();
+		result.retiredFields = retiredFields.isEmpty() ? new SymbolMap() : retiredFields.copy();
+		result.renamed = renamed.isEmpty() ? new SymbolMap() : renamed.copy();
 		result.programNames = programNames;
 		result.plannedObjects = plannedObjects;
-		result.stubs = stubs.copy();
+		result.stubs = stubs.isEmpty() ? new SymbolMap() : stubs.copy();
 		return result;
+	}
+
+	/**
+	 * Releases rebuildable bytecode/table caches on an archived retractable snapshot (`CompilerPublication.acknowledge`)
+	 * while keeping the published function entries, symbol table, and revision state needed if a live host retracts to it.
+	 */
+	public function clearArchivedCaches():Void {
+		published.sections = null;
+		published.declarations = null;
+		loweredTables = null;
+		programNames = null;
+		plannedObjects = new SymbolMap();
 	}
 
 	/** The sections the last live build wrote, which the next keeps those it writes alike from; null after a fresh layout. */

@@ -120,8 +120,8 @@ class CompilerPublication {
 			acknowledged.truncate(0);
 			return;
 		}
-		// Archived snapshots are only kept for retraction; drop observer-only typed AST and the incremental anchor cache
-		// (recomputed on demand by `attachSourceSnapshots` if this snapshot is ever retracted to).
+		// Archived snapshots are only kept for retraction; drop observer-only typed AST and rebuildable backend caches
+		// (sections, lowered tables, anchor cache) which are recomputed on demand if this snapshot is ever retracted to.
 		candidate.snapshot.lastTypedProgram = null;
 		var hashLink = candidate.snapshot.backend.hashLink();
 		if (hashLink != null)

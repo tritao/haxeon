@@ -1070,22 +1070,25 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		return dropped;
 	}
 
-	override function forgetComputedAfter(since:Int):Void {
+	override function forgetComputedAfter(since:Int):Bool {
 		if (pendingDatabase != null)
-			return;
+			return false;
 		var dropped = false;
 		for (slot in 0...given)
 			if (verifiedAt[slot] != 0 && computedAt[slot] > since) {
 				drop(slot);
 				dropped = true;
 			}
-		if (dropped)
+		if (dropped) {
 			rollbackDrops++;
+			if (garbage > pool.length >> 1)
+				compact();
+		}
+		return dropped;
 	}
 
-	override function forgetStateAfter(since:Int):Void
-		if (ofState)
-			forgetComputedAfter(since);
+	override function forgetStateAfter(since:Int):Bool
+		return ofState ? forgetComputedAfter(since) : false;
 
 	override public function describe(slot:Int):String {
 		ensureLoaded();

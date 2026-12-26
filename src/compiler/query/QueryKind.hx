@@ -92,16 +92,23 @@ class QueryKindBase {
 	public function sweep(since:Int):Int
 		return 0;
 
-	/** Drops the memos computed after revision `since`: a rollback undid results they may have read (`QueryDatabase.rollBack`). */
+	/** Drops the memos computed after revision `since`: a rollback undid results they may have read (`QueryDatabase.rollBack`). Returns whether any memo was dropped. */
 	@:allow(compiler.query.QueryDatabase)
-	function forgetComputedAfter(since:Int):Void {}
+	function forgetComputedAfter(since:Int):Bool
+		return false;
 
 	/**
 	 * Drops the values a build put from its own state after revision `since` (`ComputedQueryKind`'s `ofState`): the state a rollback
-	 * returns to did not make them, whether or not it undid any result.
+	 * returns to did not make them, whether or not it undid any result. Returns whether any memo was dropped.
 	 */
 	@:allow(compiler.query.QueryDatabase)
-	function forgetStateAfter(since:Int):Void {}
+	function forgetStateAfter(since:Int):Bool
+		return false;
+
+	/** Whether this kind stores cached slot/memo references that must be cleared when a rollback drops computed memos. */
+	@:allow(compiler.query.QueryDatabase)
+	function holdsMemoNames():Bool
+		return false;
 
 	/**
 	 * Marks the results the build in progress wrote as taken by commit `commit` (`QueryDatabase.commit`). A computed memo is a
@@ -592,15 +599,18 @@ class QueryKind<V> extends QueryKindBase {
 		return dropped;
 	}
 
-	override function forgetComputedAfter(since:Int):Void {
+	override function forgetComputedAfter(since:Int):Bool {
+		var dropped = false;
 		if (compute != null)
 			for (key in 0...memos.length) {
 				var memo = memos[key];
 				if (memo != null && memo.computedAt > since) {
 					memos[key] = null;
 					markValueless(key, false);
+					dropped = true;
 				}
 			}
+		return dropped;
 	}
 
 	/**

@@ -170,9 +170,14 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		}
 	}
 
-	override function forgetComputedAfter(since:Int):Void
+	override function holdsMemoNames():Bool
+		return namesMemos;
+
+	override function forgetComputedAfter(since:Int):Bool {
 		if (namesMemos)
 			clear();
+		return false;
+	}
 
 	override function forgetUndo(through:Int):Void {
 		var count = 0;

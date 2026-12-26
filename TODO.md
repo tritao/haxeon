@@ -127,8 +127,11 @@ steps, in order:
   with zero stages losing changes and zero whole-program stages left in
   `WHOLE_IN_A_BODY_EDIT` on body edits (compared `513,419 -> 237,746 -> 9,488`
   `-98.2%`, copied `442,915 -> 134,116 -> 2,078` `-99.5%`, first warm body edit
-  compared `396,572 -> 168,314`, signature edit compared `897,424 -> 683,805`
-  and copied `241,120 -> 109,082` `-54.8%`), line edits (compared
+  compared `396,572 -> 168,210 -> 9,533` `-94.3%` with zero change losses and
+  `body_edit_allocated_bytes` `123.6 -> 113.8 MB` `-7.96%`, `late body edit 1`
+  compared `105,994 -> 9,528` `-91.0%`, `line edit 1` compared `37,122 -> 7,285`
+  `-80.4%`, signature edit compared `897,424 -> 727,762 -> 607,702` and copied
+  `241,120 -> 109,082` `-54.8%`), line edits (compared
   `404,889 -> 164,746`, copied `405,323 -> 96,524` `-76.2%`), and call edits
   (compared `589,002 -> 216,516`, copied `496,199 -> 96,524` `-80.5%`, alloc
   `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`,
@@ -138,11 +141,17 @@ steps, in order:
   `typed dispatch requests`, `enum specializations`, `interface call requests`)
   and `IrWalkMemo.settle` (`dispatch-walk`, `entry-prune-walk`),
   `SKIPPED <-> active` fast-path slot transitions with sweep-safe live holding,
-  SCC-preserving call edits in `IrInliner.runFast`, and `IrStageRun` tracking in
+  SCC-preserving call edits in `IrInliner.runFast`, `IrStageRun` tracking in
   `post-inline-prune`, `runtime-surface`, `closed-enum-tag-abi`,
-  `inline-enum-payloads`, and `value-constructor-joins`. *Remaining:* grow
-  `ProgramChange` out of `IrStageChanges` so the front end states it and the
-  backend consumes it directly, then add the two-size test.
+  `inline-enum-payloads`, and `value-constructor-joins`, and Phase 3A edit-#1
+  baseline sealing (`selfSettled` on `typed-interface-dispatch` /
+  `interface-dispatch` with real cold overlay tracking, numbered cold
+  `IrWholeProgramNullFold` round-2 walk, eager `IrTargetLowering.factsUnchanged`
+  seeding, `IrDeclarationTablesKept` interface/enum identity preservation across
+  `ProgramFacts` rebuilds, and `RecordedQueryKind.sealFilters` in
+  `betweenBuilds`, cutting Edit-#1 invalidation `13.29 MB / 23.1 ms -> 7.50 MB / 2.1 ms`).
+  *Remaining:* grow `ProgramChange` out of `IrStageChanges` so the front end
+  states it and the backend consumes it directly, then add the two-size test.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
 - [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
   IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
@@ -159,10 +168,23 @@ steps, in order:
   `328.10 MB -> 312.69 MB` (`312.9 -> 298.2 MiB`, `-15.41 MB`, `-9.80%` vs
   baseline, peak RSS `886 -> 633 MB`, `IrPackedBody` `46.97 -> 37.31 MB`,
   `HlFunction` `11.68 -> 9.66 MB`, `AstBody` `12.24 -> 9.59 MB` + `1.51 MB`
-  `AstSpanSlab`, `HashMap<Int,Int>` `4.55 -> 4.16 MB`). *Remaining:* declare
-  per-kind memory classes with server reporting by kind, shrink remaining
-  `IrPackedBody` string pools (`valueNames`/`bindingIdentities`) and `HashMap` /
-  `DeclarationFacts` tables, and share publications as differences.
+  `AstSpanSlab`, `HashMap<Int,Int>` `4.55 -> 4.16 MB`). Phase 3A packed
+  `IrPackedBody` string pools (`strings`, sparse delta-coded `valueNames`,
+  `bindingIdentities`, `bindingNames`) into a single lazily-indexed LZ4 blob
+  shared zero-copy across unchanged stages with zero-allocation UTF-8 equality
+  in `IrFunctionStateEquality`, immediate rollback of uncommitted failed-build
+  stage memos/packing queues/run buffers (`QueryDatabase.rollBack` +
+  `IrStageMemos.onRollback`), between-build `IrStageQueries.pruneDroppedSlots`,
+  and archived snapshot cache trimming + shared immutable tables in
+  `HlModuleAssembler`/`CompilerPublication`. Plain server live memory dropped
+  `1,186.5 -> 1,144.4 MB` (`1,131.5 -> 1,091.4 MiB`, `-42.0 MB`, `-11.55%` vs
+  baseline; `late_server_live_bytes` `1,196.4 -> 1,154.1 MB`, `-12.44%` vs
+  baseline; AOT no-op peak RSS `1,364 -> 1,316 MB`, `-48 MB`; `live aot small`
+  `IrPackedBody` `0.50 MB / 5,249 blocks -> 0.38 MB / 2,853 blocks`, `-24%`
+  bytes / `-45.6%` blocks; `signature_edit_allocated_bytes` unchanged at
+  `1,868.8 -> 1,868.0 MB`). *Remaining:* declare per-kind memory classes with
+  server reporting by kind, shrink remaining `HashMap` / `DeclarationFacts`
+  tables, and share publications as differences.
 - [ ] **Move the remaining reuse mechanisms (gap 4)** to one of the three ways, or
   name them exceptions.
 
@@ -170,21 +192,34 @@ Known costs and leftovers:
 
 - **Body edit:** typing (~19M insns) and semantic assembly (~15M insns) at 1,200
   units; settled body-edit IR copies are down to 2,078 (`-99.5%`, only value-array
-  sub-parts); the first warm build after a cold one compares the full outputs of
-  stages that created entries, and rebuilds the read filters of `DeclarationFacts`
-  once.
+  sub-parts); *(Done in Phase 3A: first warm body edit after a cold build now
+  matches settled edits at `9,533` comparisons with zero whole-program stages or
+  change losses, and `DeclarationFacts`/`StoredPurity` read filters are sealed in
+  `betweenBuilds()`.)*
 - **Signature edit:** mostly per changed function. *(Done: live moved-slot caller
   scans read cached `HlFunction.referencedSlots()`, cutting live UI
   `incremental-backend` from 18 ms to 14 ms; `IrLoadStoreForwarding.incomingFields`
   now uses a sparse `BodyFieldStates` active-key set and an RPO dirty-block
   worklist, cutting AOT signature-edit wall from `2.86 s -> 2.69 s`.)*
 - **Live server:** `IrStageEntry.output`, `InlineMemo` and copied publication tables
-  hold functions of earlier builds. If publications are shared, share whole ones,
-  with no cost per lookup.
-- **Edit replay server:** the collector keeps ~2.4 GB resident for 1.25 GB live
-  (measure against the heap census); retired source versions keep line tables and
-  declarations (~8 KB a file); a failed build holds its stage-memo writes (~36 MB on
-  self-compile) until the next build rolls back.
+  hold functions of earlier builds *(Partially trimmed in Phase 3A: pruned dropped
+  `IrStageQueries` slots between builds, cleared archived snapshot bytecode/table
+  caches in `CompilerPublication.acknowledge`, and shared immutable native/rename
+  tables in `HlModuleAssembler.copy()`)*. If publications are shared further,
+  share whole ones, with no cost per lookup.
+- **Edit replay server:** profiled with `HAXEON_PEAK_CENSUS=request-done` on
+  `test-edit-replay.py 2` — at `request-done` (which runs before
+  `ProcessMemory.betweenRequests()` compaction/trim), `--check-reuse` edit 1/2
+  shows `2,270.5 MB` RSS (`2,032.8 MB` GC resident for `1,131.7 MB` live +
+  `237.6 MB` outside GC pages + `64.0 MB` untrimmed empty-page pool), driven by
+  `~450 MB` of fragmentation in variable-size `class 20/21/22` noptr/dynamic
+  pages after `--check-reuse` allocates ~5 GB per edit; `betweenRequests()`
+  immediately compacts `-265.9 MB` (`2,032.8 -> 1,766.9 MB` resident, RSS
+  `2,270.5 -> 2,003.0 MB`), and normal non-`--check-reuse` warm servers settle at
+  `1.14×` (`~1,250 MB` resident / `1,091 MB` live). Retired source versions keep
+  line tables and declarations (~8 KB a file). *(Done in Phase 3A: failed/discarded
+  builds now immediately drop uncommitted `ComputedQueryKind` stage memos,
+  packing queues, run buffers, and pass fact sources in `SessionState.undoUntaken()`.)*
 - **Per-function scratch:** mostly debug local records, and phis past
   `IrBuilderScratch`'s pool of 128.
 - **To measure:** small-project VM allocation after `SpecializationMembers`

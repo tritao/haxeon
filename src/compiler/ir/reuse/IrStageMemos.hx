@@ -216,6 +216,8 @@ class IrStageMemos {
 	 * requester has its answer (`CompilerSession.betweenBuilds`), else by the next build before it starts.
 	 */
 	public function pack():Void {
+		for (stage in queries)
+			stage.pruneDroppedSlots();
 		inlineQueries.pruneDropped();
 		var made = madeToPack;
 		leaveEnded(made);
@@ -750,6 +752,39 @@ class IrStageMemos {
 			cache.register(database);
 	}
 
+	/**
+	 * Immediately discards transient stage-memo state left by a failed or rolled-back build (`SessionState.undoUntaken`):
+	 * drops queued unpacked outputs, re-packs unpacked inputs, releases run buffers and pass fact sources, prunes rolled-back
+	 * stage/inliner slots, and clears non-transactional pass caches so failed builds retain none of their IR writes.
+	 */
+	public function onRollback():Void {
+		madeToPack.truncate(0);
+		packQueued.clear();
+		for (fn in unpacked)
+			fn.holdPacked(null);
+		unpacked.truncate(0);
+		endedWith = [];
+		releaseRunBuffers();
+		assemblyChanges = null;
+		assemblyChangesProgram = null;
+		prevStartFunctions = null;
+		startSent = 0;
+		stageFacts.clearSources();
+		for (stage in queries) {
+			stage.pruneDroppedSlots();
+			stage.clearFactSnapshot();
+		}
+		inlineQueries.onRollback();
+		dispatchWalkCache = null;
+		classIdsCache = null;
+		valueDeclarationsCache = null;
+		compiler.ir.IrBody.releaseEditScratch();
+	}
+
+	/** How many unpacked/queued functions remain pending in transient build packing buffers (0 after `pack` or `onRollback`). */
+	public function pendingPackCount():Int
+		return madeToPack.length + unpacked.length + inlineQueries.pendingPackCount();
+
 	/** Lets go of every memo, for a compile that keeps no session: their values would keep the functions alive. */
 	public function clear():Void {
 		madeToPack.truncate(0);
@@ -1273,6 +1308,37 @@ class IrStageQueries {
 		}
 		state.lastPartFunctions = functions.copy();
 		return false;
+	}
+
+	/** Clears slot metadata (`inputs`, `summaries`, `asks`, `requests`) for slots dropped by `sweep()` or rollback. */
+	public function pruneDroppedSlots():Void {
+		var limit = inputs.length;
+		if (limit == 0)
+			return;
+		var cap = functions.capacity();
+		if (limit > cap)
+			limit = cap;
+		for (slot in 0...limit)
+			if (functions.verifiedIn(slot) == 0) {
+				inputs[slot] = 0;
+				if (slot < summaries.length)
+					summaries[slot] = 0;
+				if (slot < asks.length && asks[slot] != 0) {
+					asks[slot] = 0;
+					requests.remove(slot);
+				}
+			}
+	}
+
+	/** Clears non-transactional fact snapshots on rollback so a failed build's tables do not stay pinned. */
+	public function clearFactSnapshot():Void {
+		lastFactTables = null;
+		lastFactObjects = null;
+		lastFactInterfaces = null;
+		lastFactFlag = false;
+		hasFactFlag = false;
+		lastFactExtra = null;
+		lastLayoutPrint = null;
 	}
 
 	/** Lets go of every memo (`IrStageMemos.clear`). */

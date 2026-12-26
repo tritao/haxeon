@@ -623,6 +623,11 @@ class IrStageFacts extends QueryKindBase {
 		readersDirty = false;
 	}
 
+	/** Lets go of the stages that computed this build's facts (`IrStageMemos.onRollback`) so failed builds retain no passes. */
+	public function clearSources():Void
+		for (space in 0...sources.length)
+			sources[space] = null;
+
 	/** Drops every reader, for a compile that keeps no session (`IrStageMemos.clear`). */
 	public function clearReaders():Void {
 		if (pendingDatabase != null)

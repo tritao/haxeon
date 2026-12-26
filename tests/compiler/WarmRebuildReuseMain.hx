@@ -3,6 +3,7 @@ import compiler.CompileOptions;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.core.Symbol.SymbolTable;
+import compiler.ir.IrSymbol;
 import compiler.semantic.DeclarationFacts.FactAspect;
 
 /**
@@ -659,10 +660,27 @@ class WarmRebuildReuseMain {
 			}
 		}
 		// The expression's build moves the program purity every state shares to its own program: undone with it, so a checked build
-		// after it finds the purity of its own program.
+		// after it finds the purity of its own program. Its uncommitted stage memos and packing queues must be dropped immediately.
 		if (compiler.compileExpressionInt("Lib.add(1, 2)").artifact.hashLink().hashLinkBytes().flatten().length == 0)
 			throw "the expression compiled to nothing";
 		check("after an expression compiled on a copy of the state");
+		var stageMemos = compiler.sessionScope.stageMemos;
+		if (stageMemos.pendingPackCount() != 0)
+			throw 'after discarded expression compile, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
+		var replKey = IrSymbol.of("__repl_value").id;
+		if (compiler.state.irGeneration.kept(replKey) != null)
+			throw "after discarded expression compile, uncommitted __repl_value memo remained in irGeneration";
+		var syntaxBroken = StringTools.replace(libSource, "return a + b;", "return a + ;");
+		compiler.update("Lib.hx", syntaxBroken);
+		var syntaxFailed = try {
+			compiler.compile("Main");
+			false;
+		} catch (error:Dynamic) true;
+		if (!syntaxFailed)
+			throw "the edit with a syntax error built";
+		check("after a build that failed to parse");
+		if (stageMemos.pendingPackCount() != 0)
+			throw 'after syntax-failed build, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
 		var broken = StringTools.replace(libSource, "return a + b;", "return a + \"b\";");
 		compiler.update("Lib.hx", broken);
 		var failed = try {
@@ -672,8 +690,12 @@ class WarmRebuildReuseMain {
 		if (!failed)
 			throw "the edit that does not type built";
 		check("after a build that failed");
+		if (stageMemos.pendingPackCount() != 0)
+			throw 'after type-failed build, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
 		compiler.validate("Lib.hx", StringTools.replace(libSource, "return a + b;", "return a + b + 0;"), "Main");
 		check("after a validation");
+		if (stageMemos.pendingPackCount() != 0)
+			throw 'after validation, ${stageMemos.pendingPackCount()} functions remained queued in stageMemos';
 		var warm = rebuild(compiler, files, files -> files.set("Lib.hx",
 			StringTools.replace(libSource, "return a + b;", "return b + a;"))),
 			fresh = newCompiler(files).withClassIdsOf(compiler).compile("Main");

@@ -69,9 +69,13 @@ class HashLinkBackendSession implements BackendSession {
 	public function wasm():Null<WasmBackendSession>
 		return null;
 
-	/** Drops the incremental source-snapshot anchor cache; the next assembly recomputes it from the module's functions. */
-	public function clearSnapshotCache():Void
+	/** Drops rebuildable caches on an archived retractable snapshot; retracted builds recompute them on demand. */
+	public function clearSnapshotCache():Void {
 		snapshotCache = null;
+		sections = null;
+		loweredTables = null;
+		assembler.clearArchivedCaches();
+	}
 
 	/** Lowering keeps what it made of each function (`HlFunctionQueries`), and lowers again the ones a build changed. */
 	public function readsEveryFunction():Bool

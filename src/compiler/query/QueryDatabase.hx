@@ -168,7 +168,7 @@ class QueryDatabase {
 	 * it changed at, older than what was computed over the undone one, so what was computed after the commit is dropped too:
 	 * verified against the older revision, it would hold.
 	 */
-	public function rollBack(commit:Int):Void {
+	public function rollBack(commit:Int, discardUncommitted:Bool = false):Bool {
 		if (commit < rollbackFloor)
 			throw new compiler.core.InternalError("query results cannot return to commit " + commit + ", before "
 				+ rollbackFloor);
@@ -178,15 +178,27 @@ class QueryDatabase {
 				undoes = true;
 				break;
 			}
+		if (!undoes && commit == lastCommit && buildRevision <= since)
+			return false;
 		if (undoes)
 			revision++;
+		var droppedComputed = false;
 		for (kind in kinds) {
 			kind.undoAfter(commit);
-			kind.forgetStateAfter(since);
+			if (kind.forgetStateAfter(since))
+				droppedComputed = true;
 		}
-		if (undoes)
+		if (undoes || discardUncommitted) {
 			for (kind in kinds)
-				kind.forgetComputedAfter(since);
+				if (!kind.holdsMemoNames() && kind.forgetComputedAfter(since))
+					droppedComputed = true;
+			if (undoes || droppedComputed)
+				for (kind in kinds)
+					if (kind.holdsMemoNames())
+						kind.forgetComputedAfter(since);
+		}
+		buildRevision = since;
+		return true;
 	}
 
 	/** Keeps what returns to commit `commit` or a later one (`rollBack`), and forgets what returns before it. */

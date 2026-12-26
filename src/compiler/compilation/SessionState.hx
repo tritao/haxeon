@@ -588,7 +588,8 @@ class SessionState {
 	 * build that fails or is dropped ends with it, so the state reads as it was taken.
 	 */
 	public function undoUntaken():Void
-		queries.rollBack(committed);
+		if (queries.rollBack(committed, true))
+			sessionScope.stageMemos.onRollback();
 
 	/** Whether two lists hold the same typed fields, in order: a typed field is never changed once made. */
 	static function sameFields(left:Array<TypedField>, right:Array<TypedField>):Bool {
