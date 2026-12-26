@@ -414,8 +414,36 @@ class IrStageList {
 				IrStageHooks.mark(stage.name);
 			}
 		}
-		if (memos != null)
+		if (memos != null) {
 			program.functions = memos.detachBorrowed(program.functions);
+			var prevObj = memos.prevFinalObjects,
+				prevEnum = memos.prevFinalEnums,
+				prevIface = memos.prevFinalInterfaces,
+				prevStat = memos.prevFinalStatics,
+				prevNat = memos.prevFinalNatives,
+				prevCNat = memos.prevFinalCNatives;
+			changes.tablesUnchanged = !memos.checks
+				&& prevObj != null && prevEnum != null && prevIface != null
+				&& prevStat != null && prevNat != null && prevCNat != null
+				&& memos.prevFinalClassIds == program.classIds.ids
+				&& compiler.ir.IrDeclarationEquality.sameObjects(prevObj, program.objects)
+				&& compiler.ir.IrDeclarationEquality.sameEnums(prevEnum, program.enums)
+				&& compiler.ir.IrDeclarationEquality.sameInterfaces(prevIface, program.interfaces)
+				&& compiler.ir.IrDeclarationEquality.sameStaticFields(prevStat, program.staticFields)
+				&& compiler.ir.IrDeclarationEquality.sameNatives(prevNat, program.natives)
+				&& compiler.ir.IrDeclarationEquality.sameCNatives(prevCNat, program.cNatives);
+			if (!memos.checks) {
+				memos.prevFinalObjects = program.objects.copy();
+				memos.prevFinalEnums = program.enums.copy();
+				memos.prevFinalInterfaces = program.interfaces.copy();
+				memos.prevFinalStatics = program.staticFields.copy();
+				memos.prevFinalNatives = program.natives.copy();
+				memos.prevFinalCNatives = program.cNatives.copy();
+				memos.prevFinalClassIds = program.classIds.ids;
+			}
+			memos.finalChanges = changes;
+			memos.finalChangesProgram = program;
+		}
 		return program;
 	}
 

@@ -103,6 +103,20 @@ class IrStageMemos {
 
 	public var assemblyChangesProgram:Null<compiler.ir.Ir.IrProgram> = null;
 
+	/** End-to-end `ProgramChange` produced at the end of `IrPipeline.target` for the backend to consume directly. */
+	public var finalChanges:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges> = null;
+
+	public var finalChangesProgram:Null<compiler.ir.Ir.IrProgram> = null;
+
+	/** Last build's final declaration table snapshots for O(N_tables) `ProgramChange.tablesUnchanged` detection. */
+	public var prevFinalObjects:Null<Array<compiler.ir.Ir.IrObject>> = null;
+	public var prevFinalEnums:Null<Array<compiler.ir.Ir.IrEnum>> = null;
+	public var prevFinalInterfaces:Null<Array<compiler.ir.Ir.IrInterface>> = null;
+	public var prevFinalStatics:Null<Array<compiler.ir.Ir.IrStaticField>> = null;
+	public var prevFinalNatives:Null<Array<compiler.ir.Ir.IrNative>> = null;
+	public var prevFinalCNatives:Null<Array<compiler.ir.Ir.IrCNative>> = null;
+	public var prevFinalClassIds:Null<Map<String, Int>> = null;
+
 	public var columnsTaken = false;
 
 	/** The number of the last stage run in this session (`IrFunctionPass.prepareRun`), each run's unique. */
@@ -396,6 +410,8 @@ class IrStageMemos {
 		columnsTaken = false;
 		assemblyChanges = null;
 		assemblyChangesProgram = null;
+		finalChanges = null;
+		finalChangesProgram = null;
 		releaseRunBuffers();
 		this.checks = checks;
 		indexTables.startBuild(checks);
@@ -430,6 +446,90 @@ class IrStageMemos {
 					changes.produced(start, startSent, dirty ?? [], count);
 				startSent = start;
 				return;
+			}
+		} else if (!checks && prev != null && count > 0) {
+			var prevLen = prev.length, maxDiff = count >> 3;
+			if (maxDiff < 16)
+				maxDiff = 16;
+			var lenDiff = count > prevLen ? count - prevLen : prevLen - count;
+			if (lenDiff <= maxDiff) {
+				var prefixLen = 0, minLen = count < prevLen ? count : prevLen;
+				while (prefixLen < minLen && functions[prefixLen].symbol.id == prev[prefixLen].symbol.id)
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& functions[count - 1 - suffixLen].symbol.id == prev[prevLen - 1 - suffixLen].symbol.id)
+					suffixLen++;
+				var midCur = count - prefixLen - suffixLen,
+					midPrev = prevLen - prefixLen - suffixLen;
+				if (midCur <= maxDiff && midPrev <= maxDiff) {
+					var prevPos:Array<Int> = [];
+					prevPos.resize(count);
+					var dirty:Array<Int> = [];
+					var canPatch = true;
+					for (i in 0...prefixLen) {
+						prevPos[i] = i;
+						if (functions[i] != prev[i]) {
+							if (inputs.slotOf(functions[i].symbol.id) < 0) {
+								canPatch = false;
+								break;
+							}
+							dirty.push(i);
+						}
+					}
+					if (canPatch && midCur > 0) {
+						var midPrevById = new haxe.ds.IntMap<Int>();
+						for (old in prefixLen...prefixLen + midPrev)
+							midPrevById.set(prev[old].symbol.id, old);
+						for (i in prefixLen...prefixLen + midCur) {
+							var fn = functions[i], old = midPrevById.get(fn.symbol.id);
+							if (old != null) {
+								prevPos[i] = old;
+								if (fn != prev[old])
+									dirty.push(i);
+							} else {
+								prevPos[i] = -1;
+								dirty.push(i);
+							}
+						}
+					}
+					if (canPatch) {
+						var shift = prevLen - count;
+						for (i in (count - suffixLen)...count) {
+							var old = i + shift;
+							prevPos[i] = old;
+							if (functions[i] != prev[old]) {
+								if (inputs.slotOf(functions[i].symbol.id) < 0) {
+									canPatch = false;
+									break;
+								}
+								dirty.push(i);
+							}
+						}
+					}
+					if (canPatch) {
+						for (index in dirty) {
+							var fn = functions[index], kept = inputs.put(database, fn.symbol.id, fn);
+							if (kept != fn)
+								functions[index] = kept;
+							else
+								packFunction(kept);
+						}
+						// If a newly inserted function grew `inputs`, hold every live unchanged slot so sweep keeps it.
+						if (inputs.hasGrown())
+							for (index in 0...count) {
+								var slot = inputs.slotOf(functions[index].symbol.id);
+								if (slot >= 0)
+									inputs.hold(database, slot);
+							}
+						prevStartFunctions = functions.copy();
+						var start = nextRun();
+						if (changes != null)
+							changes.producedStructural(start, startSent, dirty, prevPos, count);
+						startSent = start;
+						return;
+					}
+				}
 			}
 		}
 		// Not compared, the functions are still named, so the next build tells its changes against them.
@@ -767,6 +867,15 @@ class IrStageMemos {
 		releaseRunBuffers();
 		assemblyChanges = null;
 		assemblyChangesProgram = null;
+		finalChanges = null;
+		finalChangesProgram = null;
+		prevFinalObjects = null;
+		prevFinalEnums = null;
+		prevFinalInterfaces = null;
+		prevFinalStatics = null;
+		prevFinalNatives = null;
+		prevFinalCNatives = null;
+		prevFinalClassIds = null;
 		prevStartFunctions = null;
 		startSent = 0;
 		stageFacts.clearSources();
@@ -812,6 +921,15 @@ class IrStageMemos {
 		startSent = 0;
 		assemblyChanges = null;
 		assemblyChangesProgram = null;
+		finalChanges = null;
+		finalChangesProgram = null;
+		prevFinalObjects = null;
+		prevFinalEnums = null;
+		prevFinalInterfaces = null;
+		prevFinalStatics = null;
+		prevFinalNatives = null;
+		prevFinalCNatives = null;
+		prevFinalClassIds = null;
 		livenessByWalk.clear();
 		dispatchWalkCache = null;
 		classIdsCache = null;
@@ -2337,6 +2455,16 @@ typedef IrRuntimeSurfaceCache = {
 	final functionsOut:Array<IrFunction>;
 }
 
+typedef IrValueArrayCachedElement = {
+	final element:compiler.ir.Ir.IrType;
+	final slotNamespace:Int;
+	final expandAll:Bool;
+	final hasOptional:Bool;
+	final tagUnboxes:SymbolMap<compiler.ir.Ir.IrType>;
+	final dynamicCasts:SymbolMap<Bool>;
+	final generated:Array<IrFunction>;
+}
+
 typedef IrValueArrayRewriteCache = {
 	/** The producer (`IrStageChanges.producer`) of the functions `functionsIn` holds; 0 when none. */
 	var received:Int;
@@ -2355,8 +2483,14 @@ typedef IrValueArrayRewriteCache = {
 	final nativesIn:Array<compiler.ir.Ir.IrNative>;
 	final functionsIn:Array<IrFunction>;
 	final sensitiveNames:SymbolMap<Bool>;
+	final originNames:SymbolMap<Bool>;
+	final adapterNames:SymbolMap<Bool>;
 	final trackedValues:SymbolMap<Bool>;
 	final trackedInlineEnums:SymbolMap<Bool>;
+	final cachedElements:Array<IrValueArrayCachedElement>;
+	final objectTable:Null<compiler.ir.IrObjectTable>;
+	final existingFunctions:SymbolMap<Bool>;
+	final existingNatives:SymbolMap<Bool>;
 	final hasTypedRuntime:Bool;
 	final lanes:compiler.ir.IrVerifier.IrValueArrayLanes;
 	final functionsOut:Array<IrFunction>;

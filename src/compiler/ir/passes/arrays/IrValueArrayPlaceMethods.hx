@@ -189,6 +189,18 @@ class IrValueArrayPlaceMethods {
 		finished = true;
 	}
 
+	/** Names of all place methods and accessors requested so far, without building their bodies. */
+	public function requestedNames():Array<String> {
+		var names:Array<String> = [];
+		for (request in requests)
+			names.push(request.name);
+		for (request in valueWrites)
+			names.push(request.name);
+		for (request in scalarReads)
+			names.push(request.name);
+		return names;
+	}
+
 	static function byName(a:ArrayPlaceAccessor, b:ArrayPlaceAccessor):Int
 		return Reflect.compare(a.name, b.name);
 

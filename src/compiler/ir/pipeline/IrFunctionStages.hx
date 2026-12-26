@@ -13,12 +13,21 @@ import compiler.ir.reuse.IrStageMemos.IrStageQueries;
 import compiler.ir.reuse.IrWalkTables;
 
 /**
+ * End-to-end change summary flowing continuously from the frontend through `IrPipeline.assembly`,
+ * `IrPipeline.target`, and into the backend (`docs/design/COMPILER_FOUNDATIONS.md`, Gap 1).
+ * Grows directly out of `IrStageChanges` so every stage speaks one change format.
+ */
+typedef ProgramChange = IrStageChanges;
+
+/**
  * Where a stage list's functions come from, for the next per-function run: the run that produced them (`producer`), a per-function
  * run whose `finish` keeps the places of its functions (`IrFunctionPass.keepsPlaces`) or the start of the assembly
  * (`IrStageMemos.startBuild`), and, when it knows them, the positions that changed since its run of last build (`previous`). A
  * consumer whose last input was that run's output (`IrStageRunState.received`) then compares those positions alone and what was
- * appended from `prefix` on: the others hold the same function as its last input. A stage between the two either keeps the places of
- * the functions it is given (`IrStageHooks.placesKept`), which keeps all this, or clears it.
+ * appended from `prefix` on: the others hold the same function as its last input. When functions were added or removed,
+ * `previousPositions` maps each current index to its index in `previous` (or `-1` if newly inserted), so consumers can splice
+ * their cached state without dropping the memoized fast path. `tablesUnchanged` records whether the program's declaration tables
+ * match the last build.
  */
 class IrStageChanges {
 	/** The producer's run (`IrStageRun.number`) of last build whose output `current` is told against; 0 when none. */
@@ -27,8 +36,17 @@ class IrStageChanges {
 	/** The run whose output the functions are, which a consumer records as received; 0 when none. */
 	public var producer = 0;
 
-	/** The positions before `prefix` that changed since the producer's `previous` run, in order; null when not known. */
+	/** The positions before `prefix` that changed (or were inserted) since the producer's `previous` run, in order; null when not known. */
 	public var current:Null<Array<Int>> = null;
+
+	/**
+	 * When the function list length/order changed since `previous`, maps each current index `< prefix` to its previous index
+	 * (or `-1` for an added function); null when the list kept the same length and indices.
+	 */
+	public var previousPositions:Null<Array<Int>> = null;
+
+	/** Whether all program declaration tables match the previous build at this pipeline boundary. */
+	public var tablesUnchanged = false;
 
 	/** The producer's input length. Its finish may have appended helpers after this prefix. */
 	public var prefix = 0;
@@ -39,6 +57,7 @@ class IrStageChanges {
 		previous = 0;
 		producer = 0;
 		current = null;
+		previousPositions = null;
 	}
 
 	/** The functions are the output of run `producer`, which changed `current` since its run `previous`. */
@@ -46,6 +65,17 @@ class IrStageChanges {
 		this.producer = producer;
 		this.previous = previous;
 		this.current = current;
+		this.previousPositions = null;
+		this.prefix = prefix;
+	}
+
+	/** The functions are the output of run `producer` with structural insertions/removals mapped by `previousPositions`. */
+	public function producedStructural(producer:Int, previous:Int, current:Null<Array<Int>>,
+			previousPositions:Null<Array<Int>>, prefix:Int):Void {
+		this.producer = producer;
+		this.previous = previous;
+		this.current = current;
+		this.previousPositions = previousPositions;
 		this.prefix = prefix;
 	}
 
@@ -53,7 +83,7 @@ class IrStageChanges {
 	 * the whole list, including any helpers appended beyond the unchanged prefix. */
 	public function outputRun(length:Int):IrStageRun {
 		var places = current;
-		if (previous == 0 || places == null)
+		if (previous == 0 || places == null || previousPositions != null)
 			return new IrStageRun(producer, 0, null);
 		if (prefix >= length && (places.length == 0 || places[places.length - 1] < length))
 			return new IrStageRun(producer, previous, places);
@@ -80,6 +110,7 @@ class IrStageChanges {
 	public function forget():Void {
 		previous = 0;
 		current = null;
+		previousPositions = null;
 	}
 
 	/**
@@ -91,8 +122,11 @@ class IrStageChanges {
 			start:Int):Void {
 		keepBefore(start);
 		var given = current;
-		if (given == null || previous == 0)
+		if (given == null || previous == 0 || previousPositions != null) {
+			if (previousPositions != null)
+				forget();
 			return;
+		}
 		var lastPlaces = last == null ? null : last.places, lastMade = last == null ? null : last.made;
 		if (last == null || last.received != previous || places == null || made == null || lastPlaces == null
 			|| lastMade == null) {
@@ -663,15 +697,218 @@ class IrFunctionStages {
 			preparedNames:Null<IrFunctionIndex> = null,
 			anyMarkedFast = false;
 		// A different predecessor, skipped run or plain run must never inherit the old positions.
-		var candidates = changes != null && changes.previous != 0 && changes.previous == runState.received
-			? changes.current : null;
+		var receivedMatch = changes != null && changes.previous != 0 && changes.previous == runState.received;
+		var candidates = receivedMatch && changes != null ? changes.current : null;
+		var toldPrevPositions = receivedMatch && changes != null ? changes.previousPositions : null;
 		var scanFrom = changes != null && candidates != null ? changes.prefix : 0;
 		var received = changes == null || part != null ? 0 : changes.producer, previousOutput = runState.sent;
 		runState.sent = 0;
 		runState.received = 0;
-		runState.toldChanges = candidates != null;
+		runState.toldChanges = candidates != null && toldPrevPositions == null;
 		if (changes != null)
 			changes.clear();
+		// When functions were added or removed (e.g. a private method edit), align `prevInput`/`prevSlots`/
+		// `prevSummaries`/`prevBaseline`/`prevReqIndices` to the new list by `functionKey` so the O(changed) fast
+		// path still handles all unchanged functions without falling back to a whole-program rebuild.
+		var structuralPrevPos:Null<Array<Int>> = null;
+		var structuralAdded:Null<Array<Int>> = null;
+		var structuralRemoved = false;
+		if (!checks && part == null && count > 0 && prevInput != null && prevSlots != null
+			&& prevInput.length != count && runState.lastRunRevision == previous && previous != 0
+			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == prevInput.length))
+			&& (prevBaseline == null || prevBaseline.length >= prevInput.length)) {
+			var prevLen = prevInput.length,
+				maxStructDirty = count >> 3;
+			if (maxStructDirty < 16)
+				maxStructDirty = 16;
+			var lenDiff = count > prevLen ? count - prevLen : prevLen - count;
+			if (lenDiff <= maxStructDirty) {
+				var mapPos:Null<Array<Int>> = null;
+				var prefixLen = 0, minLen = count < prevLen ? count : prevLen;
+				while (prefixLen < minLen
+					&& functions[prefixLen].symbol.functionKey() == prevInput[prefixLen].symbol.functionKey())
+					prefixLen++;
+				var suffixLen = 0, maxSuffix = minLen - prefixLen;
+				while (suffixLen < maxSuffix
+					&& functions[count - 1 - suffixLen].symbol.functionKey() == prevInput[prevLen - 1 - suffixLen]
+					.symbol.functionKey())
+					suffixLen++;
+				var midCur = count - prefixLen - suffixLen,
+					midPrev = prevLen - prefixLen - suffixLen;
+				if (midCur == 1 && midPrev == 0 && (prevBaseline == null || prevBaseline != functions)) {
+					// Fast zero-allocation single insertion: splice in place without allocating full-size shadow arrays.
+					var insertAt = prefixLen, fn = functions[insertAt];
+					prevInput.insert(insertAt, fn);
+					prevSlots.insert(insertAt, rewritten(fn, opcodes) ? kind.slotFor(fn.symbol.functionKey())
+						: SKIPPED);
+					if (prevSummaries != null)
+						prevSummaries.insert(insertAt, 0);
+					if (prevBaseline != null)
+						prevBaseline.insert(insertAt, fn);
+					if (prevReqIndices != null)
+						for (k in 0...prevReqIndices.length)
+							if (prevReqIndices[k] >= insertAt)
+								prevReqIndices[k]++;
+					runState.positions = null;
+					structuralPrevPos = [];
+					structuralAdded = [insertAt];
+				} else if (midCur == 0 && midPrev == 1 && (prevBaseline == null || prevBaseline != functions)) {
+					// Fast zero-allocation single removal: splice in place without allocating full-size shadow arrays.
+					var removeAt = prefixLen;
+					prevInput.splice(removeAt, 1);
+					prevSlots.splice(removeAt, 1);
+					if (prevSummaries != null)
+						prevSummaries.splice(removeAt, 1);
+					if (prevBaseline != null)
+						prevBaseline.splice(removeAt, 1);
+					if (prevReqIndices != null) {
+						var keptReq = 0;
+						for (k in 0...prevReqIndices.length) {
+							var idx = prevReqIndices[k];
+							if (idx < removeAt)
+								prevReqIndices[keptReq++] = idx;
+							else if (idx > removeAt)
+								prevReqIndices[keptReq++] = idx - 1;
+						}
+						prevReqIndices.truncate(keptReq);
+					}
+					runState.positions = null;
+					structuralPrevPos = [];
+					structuralAdded = [];
+					structuralRemoved = true;
+				} else if (toldPrevPositions != null && toldPrevPositions.length >= scanFrom && scanFrom <= count) {
+					var validMap = true;
+					mapPos = [];
+					mapPos.resize(count);
+					for (i in 0...scanFrom) {
+						var old = toldPrevPositions[i];
+						if (old >= prevLen || (old >= 0
+							&& functions[i].symbol.functionKey() != prevInput[old].symbol.functionKey())) {
+							validMap = false;
+							break;
+						}
+						mapPos[i] = old;
+					}
+					if (validMap && scanFrom < count) {
+						var prevByKey = new haxe.ds.IntMap<Int>();
+						for (old in 0...prevLen)
+							prevByKey.set(prevInput[old].symbol.functionKey(), old);
+						for (i in scanFrom...count) {
+							var old = prevByKey.get(functions[i].symbol.functionKey());
+							mapPos[i] = old == null ? -1 : old;
+						}
+					}
+					if (!validMap)
+						mapPos = null;
+				}
+				if (structuralPrevPos == null && mapPos == null && midCur <= maxStructDirty
+					&& midPrev <= maxStructDirty) {
+					mapPos = [];
+					mapPos.resize(count);
+					for (i in 0...prefixLen)
+						mapPos[i] = i;
+					if (midCur > 0) {
+						var midPrevByKey = new haxe.ds.IntMap<Int>();
+						for (old in prefixLen...prefixLen + midPrev)
+							midPrevByKey.set(prevInput[old].symbol.functionKey(), old);
+						for (i in prefixLen...prefixLen + midCur) {
+							var old = midPrevByKey.get(functions[i].symbol.functionKey());
+							mapPos[i] = old == null ? -1 : old;
+						}
+					}
+					var shift = prevLen - count;
+					for (i in (count - suffixLen)...count)
+						mapPos[i] = i + shift;
+				}
+				if (mapPos != null) {
+					var addedList:Array<Int> = [],
+						usedOldCount = 0,
+						seenOld:Array<Bool> = [],
+						dupOld = false;
+					seenOld.resize(prevLen);
+					for (i in 0...count) {
+						var old = mapPos[i];
+						if (old < 0)
+							addedList.push(i);
+						else if (seenOld[old]) {
+							dupOld = true;
+							break;
+						} else {
+							seenOld[old] = true;
+							usedOldCount++;
+						}
+					}
+					if (!dupOld && addedList.length <= maxStructDirty) {
+						var alignedInput:Array<IrFunction> = [],
+							alignedSlots:Array<Int> = [],
+							alignedSummaries:Null<Array<Int>> = hasSummary ? [] : null,
+							alignedBaseline:Null<Array<IrFunction>> = prevBaseline != null ? [] : null;
+						alignedInput.reserve(count);
+						alignedSlots.resize(count);
+						if (alignedSummaries != null)
+							alignedSummaries.resize(count);
+						if (alignedBaseline != null)
+							alignedBaseline.reserve(count);
+						for (i in 0...count) {
+							var old = mapPos[i];
+							if (old >= 0) {
+								alignedInput.push(prevInput[old]);
+								alignedSlots[i] = prevSlots[old];
+								if (alignedSummaries != null && prevSummaries != null)
+									alignedSummaries[i] = prevSummaries[old];
+								if (alignedBaseline != null && prevBaseline != null)
+									alignedBaseline.push(prevBaseline[old]);
+							} else {
+								var fn = functions[i];
+								alignedInput.push(fn);
+								alignedSlots[i] = rewritten(fn, opcodes) ? kind.slotFor(fn.symbol.functionKey())
+									: SKIPPED;
+								if (alignedSummaries != null)
+									alignedSummaries[i] = 0;
+								if (alignedBaseline != null)
+									alignedBaseline.push(fn);
+							}
+						}
+						var alignedReq:Null<Array<Int>> = null;
+						if (prevReqIndices != null && prevReqIndices.length > 0) {
+							var oldToNew:Array<Int> = [];
+							oldToNew.resize(prevLen);
+							for (old in 0...prevLen)
+								oldToNew[old] = -1;
+							for (i in 0...count) {
+								var old = mapPos[i];
+								if (old >= 0)
+									oldToNew[old] = i;
+							}
+							var mapped:Array<Int> = [];
+							for (old in prevReqIndices) {
+								var nextIdx = old < prevLen ? oldToNew[old] : -1;
+								if (nextIdx >= 0)
+									mapped.push(nextIdx);
+							}
+							mapped.sort((a, b) -> a - b);
+							alignedReq = mapped;
+						} else if (prevReqIndices != null) {
+							alignedReq = [];
+						}
+						runState.lastInput = alignedInput;
+						runState.lastSlots = alignedSlots;
+						runState.lastSummaries = alignedSummaries;
+						runState.lastBaseline = alignedBaseline;
+						runState.lastRequestIndices = alignedReq;
+						runState.positions = null;
+						prevInput = alignedInput;
+						prevSlots = alignedSlots;
+						prevSummaries = alignedSummaries;
+						prevBaseline = alignedBaseline;
+						prevReqIndices = alignedReq;
+						structuralPrevPos = mapPos;
+						structuralAdded = addedList;
+						structuralRemoved = usedOldCount < prevLen;
+					}
+				}
+			}
+		}
 		if (!checks && count > 0 && prevInput != null && prevSlots != null && prevInput.length == count
 			&& runState.lastRunRevision == previous && previous != 0
 			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == count))) {
@@ -682,21 +919,65 @@ class IrFunctionStages {
 			// Filter rewrites that settled back to their previous output. Always compare any
 			// appended helpers, or the whole list when the input's provenance is unknown. A stage after the producer may have
 			// lowered the prefix (`IrStageChanges.keepBefore`): the scan then compares the changed positions from there on.
-			if (candidates != null)
-				for (index in candidates) {
-					if (index >= scanFrom)
-						break;
-					if (functions[index] != prevInput[index])
-						dirty.push(index);
-				}
-			for (index in scanFrom...count)
-				if (functions[index] != prevInput[index]) {
-					if (dirty.length >= maxDirty) {
-						canFast = false;
-						break;
+			if (structuralPrevPos != null) {
+				if (candidates != null && toldPrevPositions != null) {
+					var addedCursor = 0, addedLen = structuralAdded == null ? 0 : structuralAdded.length;
+					for (index in candidates) {
+						if (index >= scanFrom)
+							break;
+						while (structuralAdded != null && addedCursor < addedLen
+							&& structuralAdded[addedCursor] < index)
+							dirty.push(structuralAdded[addedCursor++]);
+						if (structuralAdded != null && addedCursor < addedLen
+							&& structuralAdded[addedCursor] == index) {
+							dirty.push(index);
+							addedCursor++;
+						} else if (functions[index] != prevInput[index])
+							dirty.push(index);
 					}
-					dirty.push(index);
+					while (structuralAdded != null && addedCursor < addedLen && structuralAdded[addedCursor] < scanFrom)
+						dirty.push(structuralAdded[addedCursor++]);
+					for (index in scanFrom...count) {
+						var isAdded = structuralPrevPos.length == count ? structuralPrevPos[index] < 0
+							: (structuralAdded != null && structuralAdded.length == 1 && structuralAdded[0] == index);
+						if (isAdded || functions[index] != prevInput[index]) {
+							if (dirty.length >= maxDirty) {
+								canFast = false;
+								break;
+							}
+							dirty.push(index);
+						}
+					}
+				} else {
+					for (index in 0...count) {
+						var isAdded = structuralPrevPos.length == count ? structuralPrevPos[index] < 0
+							: (structuralAdded != null && structuralAdded.length == 1 && structuralAdded[0] == index);
+						if (isAdded || functions[index] != prevInput[index]) {
+							if (dirty.length >= maxDirty) {
+								canFast = false;
+								break;
+							}
+							dirty.push(index);
+						}
+					}
 				}
+			} else {
+				if (candidates != null)
+					for (index in candidates) {
+						if (index >= scanFrom)
+							break;
+						if (functions[index] != prevInput[index])
+							dirty.push(index);
+					}
+				for (index in scanFrom...count)
+					if (functions[index] != prevInput[index]) {
+						if (dirty.length >= maxDirty) {
+							canFast = false;
+							break;
+						}
+						dirty.push(index);
+					}
+			}
 			if (canFast)
 				for (index in dirty)
 					if (functions[index].symbol.functionKey() != prevInput[index].symbol.functionKey()
@@ -706,7 +987,7 @@ class IrFunctionStages {
 						break;
 					}
 			if (canFast) {
-				var summariesChanged = false;
+				var summariesChanged = structuralRemoved || (structuralAdded != null && structuralAdded.length > 0);
 				if (part == null && opcodes != null)
 					for (index in dirty) {
 						var fn = functions[index], wants = rewritten(fn, opcodes), had = prevSlots[index] != SKIPPED;
@@ -734,12 +1015,13 @@ class IrFunctionStages {
 							summariesChanged = true;
 						}
 					}
-				var signaturesChanged = false;
-				for (index in dirty)
-					if (!IrWalkTables.sameDeclaration(functions[index], prevInput[index])) {
-						signaturesChanged = true;
-						break;
-					}
+				var signaturesChanged = structuralRemoved || (structuralAdded != null && structuralAdded.length > 0);
+				if (!signaturesChanged)
+					for (index in dirty)
+						if (!IrWalkTables.sameDeclaration(functions[index], prevInput[index])) {
+							signaturesChanged = true;
+							break;
+						}
 				if (hasPrepare) {
 					// Every dirty position passed the function-key check. Keep one lazy index per whole-program
 					// stage, never a dense column per part. The functions themselves come from this run.
@@ -748,7 +1030,8 @@ class IrFunctionStages {
 					preparedNames = new IrFunctionIndex(name, functions, shared ? memos.functions : null,
 						runState.positions);
 					pass.prepareRun(functions, prevSummaries ?? [], preparedNames,
-						new IrStageRun(runNumber, runState.lastRun, dirty));
+						structuralPrevPos != null ? new IrStageRun(runNumber, 0, null)
+						: new IrStageRun(runNumber, runState.lastRun, dirty));
 				}
 				preparedFast = true;
 				anyMarkedFast = pass.factsUnchanged(stage, summariesChanged, signaturesChanged)
@@ -844,9 +1127,9 @@ class IrFunctionStages {
 						}
 					if (nextReq != null)
 						runState.lastRequestIndices = nextReq;
-					// A newly-activated slot (`SKIPPED -> active`) sets `kind.grown`, which would cause `QueryDatabase.sweep()`
-					// to drop every unchanged slot whose `verifiedAt` predates this build. Hold all live slots when that happens.
-					if (part == null && kind.hasGrown())
+					// A newly-activated slot (`SKIPPED -> active` or newly inserted function) sets `kind.grown`, which would
+					// cause `QueryDatabase.sweep()` to drop every unchanged slot whose `verifiedAt` predates this build.
+					if (part == null && (kind.hasGrown() || structuralRemoved))
 						for (s in prevSlots)
 							if (s != SKIPPED)
 								kind.hold(database, s);
@@ -857,8 +1140,11 @@ class IrFunctionStages {
 					runState.lastRunRevision = stageRev;
 					var result = finishMemoized(output ?? functions, output != null && !borrowPrev,
 						borrowPrev && output == prevBaseline && pass.finishAppends(),
-						new IrStageRun(runNumber, prevRun, dirty),
-						candidates == null ? count : candidates.length + count - scanFrom);
+						structuralPrevPos != null ? new IrStageRun(runNumber, 0, null)
+						: new IrStageRun(runNumber, prevRun, dirty),
+						structuralPrevPos != null ? (candidates != null && toldPrevPositions != null
+						? candidates.length + count - scanFrom : count)
+						: (candidates == null ? count : candidates.length + count - scanFrom));
 					if (prevBaseline == null && output == null && part == null && pass.finishAppends()
 						&& result != functions)
 						runState.lastBaseline = result.copy();
@@ -869,7 +1155,11 @@ class IrFunctionStages {
 					runState.received = received;
 					if (changes != null) {
 						if (pass.keepsPlaces() && result.length >= count) {
-							changes.produced(runNumber, previousOutput, dirty, count);
+							if (structuralPrevPos != null)
+								changes.producedStructural(runNumber, previousOutput, dirty,
+									structuralPrevPos.length == count ? structuralPrevPos : null, count);
+							else
+								changes.produced(runNumber, previousOutput, dirty, count);
 							runState.sent = runNumber;
 						} else if (pass.finishTracksOutput()) {
 							var outChanged = pass.finishChanged();

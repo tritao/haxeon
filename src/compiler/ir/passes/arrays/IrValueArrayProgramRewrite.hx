@@ -436,6 +436,158 @@ class IrValueArrayProgramRewrite {
 		return false;
 	}
 
+	static function collectTrackedElementsAndDynamic(fn:IrFunction, values:SymbolMap<Bool>,
+			inlineEnums:SymbolMap<Bool>, outElements:SymbolMap<Bool>):{
+				hasEmptyFactory:Bool,
+				hasDynamic:Bool
+			} {
+		var body = fn.encodedBody(),
+			arrayDyn = IrTypeIds.id(Array(Dyn)),
+			dyn = IrTypeIds.id(Dyn),
+			hasEmpty = false,
+			hasDyn = false;
+		function visitType(type:IrType):Void
+			switch type {
+				case Array(element), Iterator(element):
+					switch element {
+						case EnumTag(_):
+							outElements.set(SymbolTable.intern(IrTypeIdentity.text(element)), true);
+						case Enum(nameSym):
+							var id = SymbolTable.known(nameSym.name());
+							if (!id.isNone() && inlineEnums.exists(id))
+								outElements.set(SymbolTable.intern(IrTypeIdentity.text(element)), true);
+						case Obj(nameSym), Nullable(Obj(nameSym)):
+							var id = SymbolTable.known(nameSym.name());
+							if (!id.isNone() && values.exists(id))
+								outElements.set(SymbolTable.intern(IrTypeIdentity.text(element)), true);
+						default:
+					}
+					visitType(element);
+				case Nullable(inner):
+					visitType(inner);
+				case Function(arguments, result):
+					for (arg in arguments)
+						visitType(arg);
+					visitType(result);
+				default:
+			}
+		visitType(IrTypeIds.type(body.result));
+		for (index in 0...body.argumentCount())
+			visitType(IrTypeIds.type(body.valueTypeId(body.argument(index))));
+		for (block in 0...body.blockCount()) {
+			var row = body.firstRow(block);
+			while (row >= 0) {
+				var output = body.output(row);
+				if (output.exists())
+					visitType(IrTypeIds.type(body.valueTypeId(output)));
+				var opcode = body.opcode(row);
+				if (opcode == IrOpcode.TypeValue)
+					visitType(IrTypeIds.type(body.aux(row)));
+				if (opcode == IrOpcode.Call && IrArrayFactory.isEmptyRequest(body.symbol(row).name))
+					hasEmpty = true;
+				if (dynamicViewKind(body, row, arrayDyn, dyn) != 0)
+					hasDyn = true;
+				row = body.nextRow(row);
+			}
+		}
+		return {hasEmptyFactory: hasEmpty, hasDynamic: hasDyn};
+	}
+
+	static function sameSymbolSet(left:SymbolMap<Bool>, right:SymbolMap<Bool>):Bool {
+		var count = 0;
+		for (k in left.keys()) {
+			if (!right.exists(k))
+				return false;
+			count++;
+		}
+		for (_ in right.keys())
+			count--;
+		return count == 0;
+	}
+
+	/**
+	 * Rewrites one dirty function against the cached value-array element plans without scanning the whole program.
+	 * Returns null if any new helper, native, or unknown element would be required (caller falls back to full rewrite).
+	 */
+	static function rewriteSingleCached(src:IrFunction, kept:compiler.ir.reuse.IrStageMemos.IrValueArrayRewriteCache,
+			enums:Array<IrEnum>, scratch:IrPassScratch,
+			requestedHelpers:SymbolMap<Bool>):Null<IrFunction> {
+		var objects = kept.objectTable;
+		if (objects == null || kept.cachedElements.length == 0)
+			return null;
+		var builder = scratch.bodyBuilder,
+			uses = scratch.firstInts,
+			current = src,
+			dynamicRewritten = false;
+		for (cachedElem in kept.cachedElements) {
+			var elemMap = new SymbolMap<Bool>(),
+				info = collectTrackedElementsAndDynamic(current, kept.trackedValues, kept.trackedInlineEnums, elemMap);
+			if (info.hasEmptyFactory)
+				return null;
+			var elemKey = SymbolTable.intern(IrTypeIdentity.text(cachedElem.element)),
+				selected = elemMap.exists(elemKey),
+				needsDyn = !dynamicRewritten && info.hasDynamic;
+			if (!selected && !needsDyn)
+				continue;
+			var factory = new IrValueArrayFactory(objects, cachedElem.element, kept.pointerBits, kept.target,
+				cachedElem.slotNamespace, enums),
+				elements = new IrValueArrayElements(cachedElem.element, factory.helpers, factory.bridge),
+				methods = new IrValueArrayPlaceMethods(objects, cachedElem.element, factory.helpers),
+				optional = cachedElem.hasOptional
+					? new IrValueArrayOptionalComponents(objects, cachedElem.element, factory.helpers) : null;
+			var source = current.encodedBody(),
+				body = source.frozen ? source.thaw(builder) : IrBodyBuilder.copy(source, builder),
+				changed = false;
+			if (selected) {
+				changed = IrValueArrayRangeRewrite.rewriteBody(body, cachedElem.element, factory, uses) || changed;
+				var roots = IrValueArrayPlaceRewrite.bodyRoots(body, cachedElem.element);
+				if (!Maps.isEmpty(roots)) {
+					IrValueArrayPlaceRewrite.rewriteBody(body, cachedElem.element, objects, factory.helpers, methods,
+						roots);
+					changed = true;
+				}
+				if (optional != null)
+					changed = IrValueArrayOptionalRewrite.rewriteBody(body, cachedElem.element, optional, uses)
+						|| changed;
+				changed = IrValueArrayElementRewrite.rewriteBody(body, cachedElem.element, elements,
+					cachedElem.tagUnboxes, cachedElem.dynamicCasts, uses) || changed;
+			}
+			changed = rewriteDynamicViews(body) || changed;
+			dynamicRewritten = true;
+			if (selected) {
+				changed = rewriteAllocations(body, cachedElem.element, factory.allocateName()) || changed;
+				changed = rewriteCasts(body, cachedElem.element, factory.retypeName()) || changed;
+			}
+			// Verify every helper and native requested already exists in the cached output.
+			var missingHelper = false;
+			inline function checkHelper(name:String):Void {
+				var sym = SymbolTable.intern(name);
+				requestedHelpers.set(sym, true);
+				if (!kept.existingFunctions.exists(sym))
+					missingHelper = true;
+			}
+			for (name in methods.requestedNames())
+				checkHelper(name);
+			factory.emit((name, _) -> checkHelper(name));
+			elements.emit((name, _) -> checkHelper(name));
+			if (optional != null)
+				optional.emit((name, _) -> checkHelper(name));
+			factory.helpers.emit((name, _) -> checkHelper(name));
+			if (missingHelper)
+				return null;
+			for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives()))
+				if (!kept.existingNatives.exists(SymbolTable.intern(native.name)))
+					return null;
+			if (changed) {
+				var stepOut = IrFunction.ofOwnedBody(body);
+				var lowered = IrValueArrayScalarLowering.rewrite([stepOut], cachedElem.generated, cachedElem.element,
+					cachedElem.expandAll, scratch, null);
+				current = lowered[0];
+			}
+		}
+		return current;
+	}
+
 	static function hasNativeNamed(natives:Array<IrNative>, name:String):Bool {
 		for (native in natives)
 			if (native.name == name)
@@ -460,9 +612,8 @@ class IrValueArrayProgramRewrite {
 			summaryRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
 			changes.clear();
-		if (scratch == null)
-			scratch = new IrPassScratch();
-		var builder = scratch.bodyBuilder;
+		var activeScratch:IrPassScratch = scratch ?? new IrPassScratch();
+		var builder = activeScratch.bodyBuilder;
 		var canCache = stageMemos != null && !stageMemos.checks;
 		var cache = canCache && stageMemos != null ? stageMemos.valueArrayRewriteCache.get() : null;
 		if (cache != null && stageMemos != null
@@ -492,13 +643,38 @@ class IrValueArrayProgramRewrite {
 					return true;
 				if (dirty.length >= 64)
 					return false;
+				var id = fn.symbol.symbolId();
 				if (fn.symbol.functionKey() != prev.symbol.functionKey()
-					|| kept.sensitiveNames.exists(fn.symbol.symbolId())
-					|| !IrWalkTables.sameDeclaration(fn, prev)
-					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, tv, ti, false)
-					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, tv, ti, false))
+					|| kept.originNames.exists(id)
+					|| kept.adapterNames.exists(id)
+					|| !IrWalkTables.sameDeclaration(fn, prev))
 					return false;
-				var out = fn, body = fn.encodedBody();
+				var out = fn;
+				if (kept.sensitiveNames.exists(id)
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(prev, tv, ti, false)
+					|| hasAnyTrackedArrayOrFactoryOrDynamic(fn, tv, ti, false)) {
+					if (kept.cachedElements.length == 0)
+						return false;
+					var prevElems = new SymbolMap<Bool>(),
+						fnElems = new SymbolMap<Bool>(),
+						prevInfo = collectTrackedElementsAndDynamic(prev, tv, ti, prevElems),
+						fnInfo = collectTrackedElementsAndDynamic(fn, tv, ti, fnElems);
+					if (prevInfo.hasEmptyFactory || fnInfo.hasEmptyFactory || !sameSymbolSet(prevElems, fnElems))
+						return false;
+					var prevHelpers = new SymbolMap<Bool>(),
+						fnHelpers = new SymbolMap<Bool>();
+					if (rewriteSingleCached(prev, kept, program.enums, activeScratch, prevHelpers) == null)
+						return false;
+					var rewrittenSingle = rewriteSingleCached(fn, kept, program.enums, activeScratch, fnHelpers);
+					if (rewrittenSingle == null)
+						return false;
+					// Ensure `fn` did not drop any helper request that `prev` previously made (which could leave a dead helper).
+					for (req in prevHelpers.keys())
+						if (!fnHelpers.exists(req))
+							return false;
+					out = rewrittenSingle;
+				}
+				var body = out.encodedBody();
 				if (IrArrayFactory.requests(body, factoryId)) {
 					var edited = body.forEditing(builder);
 					if (IrArrayFactory.emit(edited, factoryId) && !kept.hasTypedRuntime)
@@ -583,7 +759,10 @@ class IrValueArrayProgramRewrite {
 			cacheFunctionsIn = canCache ? program.functions.copy() : null,
 			cacheOriginNames:Null<Array<String>> = canCache ? [] : null,
 			cacheDerivedSlots:Null<Array<Int>> = canCache ? [] : null,
-			cacheSpaceNames:Null<Array<String>> = canCache ? [] : null;
+			cacheSpaceNames:Null<Array<String>> = canCache ? [] : null,
+			cacheElements:Null<Array<compiler.ir.reuse.IrStageMemos.IrValueArrayCachedElement>> = canCache ? [] : null,
+			cacheObjectTable:Null<IrObjectTable> = null,
+			cacheAdapterNames:Null<SymbolMap<Bool>> = canCache ? new SymbolMap() : null;
 		var values = new SymbolMap<Bool>(),
 			inlineEnums = new SymbolMap<Bool>(),
 			elements = new SymbolMap<IrType>();
@@ -725,9 +904,22 @@ class IrValueArrayProgramRewrite {
 					cachedObjectTable = IrObjectTable.ofIndex(IrProgramIndex.of(program));
 				}
 				rewriteIndexed(program, entry.element, pointerBits, target, index,
-					shared.allocateSlotNamespace(entry.element), scratch,
+					shared.allocateSlotNamespace(entry.element), activeScratch,
 					stageMemos, valueDeclarations, shared, cachedObjectTable, cacheOriginNames, cacheDerivedSlots,
-					cacheSpaceNames);
+					cacheSpaceNames, cacheElements);
+			}
+			cacheObjectTable = cachedObjectTable;
+			if (cacheAdapterNames != null) {
+				for (id in shared.tagUnboxes.keys())
+					cacheAdapterNames.set(id, true);
+				for (id in shared.dynamicCasts.keys())
+					cacheAdapterNames.set(id, true);
+				for (fn in program.functions)
+					switch fn.kind {
+						case ValueArraySlot(_, _, _) | EnumTagAdapter(_, _):
+							cacheAdapterNames.set(fn.symbol.symbolId(), true);
+						default:
+					}
 			}
 			ensureDynamicNatives(program, shared.nativeNames);
 		}
@@ -774,7 +966,7 @@ class IrValueArrayProgramRewrite {
 			}
 		}
 		var beforeFactoryCount = program.functions.length;
-		IrArrayFactory.lower(program, scratch, stageMemos, lanes, factoryChanges);
+		IrArrayFactory.lower(program, activeScratch, stageMemos, lanes, factoryChanges);
 		if (canCache && stageMemos != null && cacheObjects != null && cacheEnums != null && cacheInterfaces != null
 			&& cacheStatics != null && cacheNatives != null && cacheFunctionsIn != null && sensitiveIds != null
 			&& cacheDerivedSlots != null && cacheSpaceNames != null) {
@@ -815,6 +1007,16 @@ class IrValueArrayProgramRewrite {
 				changes.produced(runNumber, outDirty != null && cache != null ? cache.sent : 0, outDirty,
 					program.functions.length);
 			}
+			var originSet = new SymbolMap<Bool>();
+			if (cacheOriginNames != null)
+				for (name in cacheOriginNames)
+					originSet.set(SymbolTable.intern(name), true);
+			var existingFunctions = new SymbolMap<Bool>();
+			for (fn in program.functions)
+				existingFunctions.set(fn.symbol.symbolId(), true);
+			var existingNatives = new SymbolMap<Bool>();
+			for (native in program.natives)
+				existingNatives.set(SymbolTable.intern(native.name), true);
 			stageMemos.valueArrayRewriteCache.set({
 				received: received,
 				sent: runNumber,
@@ -828,8 +1030,14 @@ class IrValueArrayProgramRewrite {
 				nativesIn: cacheNatives,
 				functionsIn: cacheFunctionsIn,
 				sensitiveNames: sensitiveIds,
+				originNames: originSet,
+				adapterNames: cacheAdapterNames ?? new SymbolMap(),
 				trackedValues: values,
 				trackedInlineEnums: inlineEnums,
+				cachedElements: cacheElements ?? [],
+				objectTable: cacheObjectTable,
+				existingFunctions: existingFunctions,
+				existingNatives: existingNatives,
 				hasTypedRuntime: hasTypedRuntime,
 				lanes: lanes,
 				functionsOut: program.functions.copy(),
@@ -995,7 +1203,8 @@ class IrValueArrayProgramRewrite {
 			?stageMemos:compiler.ir.reuse.IrStageMemos, ?valueDeclarations:() -> String,
 			?sharedState:ValueArrayProgramState, ?cachedObjects:IrObjectTable,
 			?cacheOriginNames:Array<String>, ?cacheDerivedSlots:Array<Int>,
-			?cacheSpaceNames:Array<String>):Void {
+			?cacheSpaceNames:Array<String>,
+			?cacheElements:Array<compiler.ir.reuse.IrStageMemos.IrValueArrayCachedElement>):Void {
 		var shared = sharedState ?? ValueArrayProgramState.of(program),
 			beforeObjects = program.objects.length,
 			beforeFunctions = program.functions.length;
@@ -1207,6 +1416,16 @@ class IrValueArrayProgramRewrite {
 		factory.helpers.emit((name, build) -> deriveHelper(name, null, build));
 		for (fn in generated)
 			program.functions.push(fn);
+		if (cacheElements != null)
+			cacheElements.push({
+				element: element,
+				slotNamespace: slotNamespace,
+				expandAll: target != HashLink || nullableScalars,
+				hasOptional: optional != null,
+				tagUnboxes: tagUnboxes,
+				dynamicCasts: dynamicCasts,
+				generated: generated
+			});
 		for (native in factory.natives().concat(factory.helpers.natives()).concat(elements.natives())) {
 			var nativeId = SymbolTable.intern(native.name);
 			if (!shared.nativeNames.exists(nativeId)) {

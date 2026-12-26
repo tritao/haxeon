@@ -34,6 +34,15 @@ class HlFunctionQueries {
 	/** Each function's form with its runtime calls through helpers (`IrSharedRuntimeCalls`), and the helpers by name. */
 	public final sharedCalls:IrFunctionValues<SharedCalls>;
 
+	/** Warm cache for O(changed) `IrSharedRuntimeCalls.apply` driven by `ProgramChange`. */
+	public var sharedCallsCache:Null<compiler.backend.hl.IrSharedRuntimeCalls.SharedCallsCache> = null;
+
+	/** Monotonic run counter for `IrSharedRuntimeCalls.apply` output producers. */
+	var sharedCallsRuns = 0;
+
+	public inline function nextSharedCallsRun():Int
+		return ++sharedCallsRuns;
+
 	/** The stages' memos, which hold packed between builds the forms the backend makes of functions as they do their own. */
 	final stageMemos:compiler.ir.reuse.IrStageMemos;
 
@@ -114,6 +123,7 @@ class HlFunctionQueries {
 		facts.printWith(compiler.backend.hl.lower.HlLoweringView.SPACE, loweringAnswers);
 		abi = new compiler.abi.RuntimeAbi.RuntimeAbiTexts(database);
 		natives = new IrFunctionValues<haxe.ds.ReadOnlyArray<IrNative>>(database, "hl-runtime-natives", sameNatives)
+			.keepingLatest()
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<haxe.ds.ReadOnlyArray<IrNative>>((found, _,
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
@@ -124,6 +134,7 @@ class HlFunctionQueries {
 			output) -> IrFieldStores.write(stores, fieldKeyTable, output),
 			(input, _) -> IrFieldStores.read(fieldKeyTable, input)));
 		sharedCalls = new IrFunctionValues<SharedCalls>(database, "hl-shared-calls", SharedCalls.same)
+			.keepingLatest()
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<SharedCalls>((form, _,
 			output) -> SharedCalls.write(form, table, output),
 			(input, _) -> SharedCalls.read(table, input)));
@@ -142,21 +153,26 @@ class HlFunctionQueries {
 
 	/**
 	 * Starts lowering a build's functions in the run of lowering's facts in `view.space` (`HlLoweringView`): brings the facts the memos
-	 * read up to date and marks the readers of those that changed, so `loweredFor` verifies only those.
+	 * read up to date and marks the readers of those that changed, so `loweredFor` verifies only those. Returns whether any reader
+	 * was marked as invalidated in this run.
 	 */
-	public function startLowering(view:compiler.backend.hl.lower.HlLoweringView):Void {
+	public function startLowering(view:compiler.backend.hl.lower.HlLoweringView):Bool {
 		loweredLoaded = true;
 		var space = view.space, previous = lastLowering.value(0);
 		previousLowering = facts.previousRun(space);
-		if (!database.checkReuse && previous != null && previousLowering == previous.revision
+		var anyMarked = if (!database.checkReuse && previous != null && previousLowering == previous.revision
 			&& view.sameFacts(previous.inputs))
-			facts.markReadersUnchanged(database, space, loweredVisits);
-		else
-			facts.markReaders(database, space, loweredVisits);
+			facts.markReadersUnchanged(database, space, loweredVisits)
+			else facts.markReaders(database, space, loweredVisits);
 		loweringRun = facts.runOf(space);
 		var inputs = view.inputs();
 		lastLowering.write(0, inputs == null ? null : new HlLastLowering(inputs, database.revision));
+		return anyMarked;
 	}
+
+	/** Whether any lowered memo always requires verification on every build. */
+	public inline function hasAlwaysVisited():Bool
+		return loweredVisits.hasAlwaysVisited;
 
 	/** Keeps `form` as `fn`'s with its runtime calls through helpers (`sharedCalls`), to be held packed between builds. */
 	public function keepSharedCalls(fn:IrFunction, form:SharedCalls):SharedCalls {

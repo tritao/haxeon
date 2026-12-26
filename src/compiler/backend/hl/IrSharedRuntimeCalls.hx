@@ -45,10 +45,154 @@ class IrSharedRuntimeCalls {
 	 * session, `CompileOptions.keepIr` off): a body only one function holds is rewritten in place rather than shared by a copy.
 	 */
 	public static function apply(program:IrProgram, ?queries:compiler.backend.hl.incremental.HlFunctionQueries,
-			checks = false, consumes = false):{
+			checks = false, consumes = false,
+			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):{
 				program:IrProgram,
-				helpers:Array<String>
+				helpers:Array<String>,
+				change:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange>
 			} {
+		// O(changed) fast path when `ProgramChange` identifies the few changed functions since the last `apply`.
+		if (!checks && !consumes && queries != null && programChange != null
+			&& programChange.previous != 0 && programChange.previousPositions == null
+			&& programChange.current != null && programChange.prefix == program.functions.length) {
+			var cache = queries.sharedCallsCache;
+			if (cache != null && cache.inputProducer == programChange.previous
+				&& cache.inputFunctions.length == program.functions.length) {
+				var dirty = programChange.current,
+					srcFns = program.functions,
+					ok = dirty.length <= 64,
+					patched:Array<{index:Int, fn:IrFunction, out:IrFunction}> = [],
+					deltaCounts:Map<String, Int> = [],
+					graph:Null<IrBodyGraph> = null,
+					builder:Null<IrBodyBuilder> = null,
+					rows:Array<Int> = [],
+					targets:Array<Int> = [];
+				for (i in dirty) {
+					if (!ok)
+						break;
+					var fn = srcFns[i], prev = cache.inputFunctions[i];
+					if (fn == prev)
+						continue;
+					if (isHelper(fn.name) || isHelper(prev.name)) {
+						ok = false;
+						break;
+					}
+					var prevKept = queries.sharedCalls.of(prev);
+					if (prevKept == null) {
+						ok = false;
+						break;
+					}
+					var made = queries.sharedCalls.of(fn);
+					if (made == null) {
+						if (graph == null)
+							graph = new IrBodyGraph();
+						if (builder == null)
+							builder = new IrBodyBuilder();
+						var body = fn.freezeBody(builder),
+							calls:Array<SharedCall> = [],
+							loops:Null<IrLoopForest> = null;
+						rows.truncate(0);
+						targets.truncate(0);
+						for (block in 0...body.blockCount()) {
+							var row = body.firstRow(block);
+							while (row >= 0) {
+								if (body.opcode(row) == IrOpcode.Call && shared(body.symbol(row).name)) {
+									if (body.symbol(row).name == "__bytes_try_set") {
+										if (loops == null)
+											loops = new IrLoopForest(body, graph.reset(body));
+										if (loops.loopOf(body.blockId(block)) >= 0) {
+											row = body.nextRow(row);
+											continue;
+										}
+									}
+									var sig = IrTypeIds.id(IrType.Function([
+										for (operand in 0...body.operandCount(row)) body.valueType(body.operand(row,
+											operand))
+									], body.valueType(body.output(row))));
+									var call:SharedCall = {name: body.symbol(row).name, signature: sig};
+									var key = helperKeyOf(call.name, sig);
+									if (!cache.helperRefCounts.exists(key)) {
+										ok = false;
+										break;
+									}
+									calls.push(call);
+									rows.push(row);
+									targets.push(IrSymbol.of(key).id);
+								}
+								row = body.nextRow(row);
+							}
+							if (!ok)
+								break;
+						}
+						if (!ok)
+							break;
+						var created = rows.length == 0
+							? SharedCalls.NONE : new SharedCalls(IrFunction.ofBody(body.withAuxes(rows, targets)),
+							calls);
+						made = queries.keepSharedCalls(fn, created);
+					}
+					for (call in prevKept.calls) {
+						var k = helperKeyOf(call.name, call.signature);
+						deltaCounts.set(k, (deltaCounts.get(k) ?? 0) - 1);
+					}
+					for (call in made.calls) {
+						var k = helperKeyOf(call.name, call.signature);
+						if (!cache.helperRefCounts.exists(k)) {
+							ok = false;
+							break;
+						}
+						deltaCounts.set(k, (deltaCounts.get(k) ?? 0) + 1);
+					}
+					if (!ok)
+						break;
+					patched.push({index: i, fn: fn, out: made.result ?? fn});
+				}
+				if (ok) {
+					for (k => delta in deltaCounts) {
+						var cur = cache.helperRefCounts.get(k) ?? 0;
+						if (cur + delta <= 0) {
+							ok = false;
+							break;
+						}
+					}
+				}
+				if (ok) {
+					var outDirty:Array<Int> = [];
+					var nextOutput = patched.length == 0 ? cache.outputFunctions : cache.outputFunctions.copy();
+					for (p in patched) {
+						cache.inputFunctions[p.index] = p.fn;
+						nextOutput[p.index] = p.out;
+						outDirty.push(p.index);
+					}
+					cache.outputFunctions = nextOutput;
+					for (k => delta in deltaCounts)
+						if (delta != 0)
+							cache.helperRefCounts.set(k, (cache.helperRefCounts.get(k) ?? 0) + delta);
+					for (h in cache.helpers) {
+						var slot = queries.sharedHelpers.slotOf(h.name);
+						if (slot >= 0)
+							queries.sharedHelpers.holdSlot(slot);
+					}
+					var nextOutputRun = queries.nextSharedCallsRun(),
+						prevOutputRun = cache.outputProducer;
+					cache.inputProducer = programChange.producer;
+					cache.outputProducer = nextOutputRun;
+					var outProgram = new IrProgram(program.entryPoint);
+					outProgram.natives = program.natives;
+					outProgram.cNatives = program.cNatives;
+					outProgram.objects = program.objects;
+					outProgram.interfaces = program.interfaces;
+					outProgram.enums = program.enums;
+					outProgram.staticFields = program.staticFields;
+					outProgram.keepFacts(program);
+					outProgram.functions = nextOutput;
+					var outChange = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
+					outChange.produced(nextOutputRun, prevOutputRun, outDirty, nextOutput.length);
+					outChange.tablesUnchanged = programChange.tablesUnchanged;
+					return {program: outProgram, helpers: cache.helperNames, change: outChange};
+				}
+			}
+		}
 		// A helper may follow its callers. Resolve names during the walk, then build only the missing helpers.
 		var present:Map<String, Bool> = [];
 		var pending:Array<{key:String, make:Void->IrFunction}> = [];
@@ -93,13 +237,16 @@ class IrSharedRuntimeCalls {
 			builder = new IrBodyBuilder(),
 			rows:Array<Int> = [],
 			targets:Array<Int> = [];
+		var helperRefCounts:Map<String, Int> = [];
+		function noteHelperRef(key:String):Void
+			helperRefCounts.set(key, (helperRefCounts.get(key) ?? 0) + 1);
 		// The copy already owns its function list. Only replace callers whose bodies changed.
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index];
 			var kept = queries == null ? null : queries.sharedCalls.of(fn);
 			if (kept != null && !checks) {
 				for (call in kept.calls)
-					helper(call.name, call.signature);
+					noteHelperRef(helper(call.name, call.signature));
 				if (kept.result != null)
 					result.functions[index] = kept.result;
 				continue;
@@ -135,9 +282,11 @@ class IrSharedRuntimeCalls {
 								for (operand in 0...body.operandCount(row)) body.valueType(body.operand(row, operand))
 							], body.valueType(body.output(row))))
 						};
+						var helperName = helper(call.name, call.signature);
+						noteHelperRef(helperName);
 						calls.push(call);
 						rows.push(row);
-						targets.push(IrSymbol.of(helper(call.name, call.signature)).id);
+						targets.push(IrSymbol.of(helperName).id);
 					}
 					row = body.nextRow(row);
 				}
@@ -173,8 +322,45 @@ class IrSharedRuntimeCalls {
 		added.sort((left, right) -> left.name < right.name ? -1 : left.name > right.name ? 1 : 0);
 		for (fn in added)
 			result.functions.push(fn);
-		return {program: result, helpers: [for (fn in added) fn.name]};
+		var helperNames = [for (fn in added) fn.name];
+		var outChange:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange> = null;
+		if (!checks && !consumes && queries != null && programChange != null && programChange.producer != 0) {
+			var outputRun = queries.nextSharedCallsRun();
+			queries.sharedCallsCache = {
+				inputProducer: programChange.producer,
+				outputProducer: outputRun,
+				inputFunctions: program.functions.copy(),
+				outputFunctions: result.functions.copy(),
+				helpers: added,
+				helperNames: helperNames,
+				helperRefCounts: helperRefCounts
+			};
+			outChange = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
+			outChange.produced(outputRun, 0, null, result.functions.length);
+			outChange.tablesUnchanged = programChange.tablesUnchanged;
+		}
+		return {program: result, helpers: helperNames, change: outChange};
 	}
+
+	static function helperKeyOf(name:String, signature:Int):String {
+		switch IrTypeIds.type(signature) {
+			case Function(parameters, returned):
+				return name + SUFFIX + IrTypeIdentity.listText(parameters) + "->" + IrTypeIdentity.text(returned);
+			default:
+				throw new compiler.core.InternalError('runtime call $name has no function signature');
+		}
+	}
+}
+
+/** Warm cache for O(changed) `IrSharedRuntimeCalls.apply` driven by `ProgramChange`. */
+typedef SharedCallsCache = {
+	var inputProducer:Int;
+	var outputProducer:Int;
+	final inputFunctions:Array<IrFunction>;
+	var outputFunctions:Array<IrFunction>;
+	final helpers:Array<IrFunction>;
+	final helperNames:Array<String>;
+	final helperRefCounts:Map<String, Int>;
 }
 
 /** A runtime call `IrSharedRuntimeCalls` sends through a helper: the runtime function and the id of its function type. */

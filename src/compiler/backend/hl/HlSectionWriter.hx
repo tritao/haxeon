@@ -337,11 +337,20 @@ class HlSectionWriter {
 			spans = manifestPlan.manifest.spans;
 		} else {
 			var debug = false;
-			for (fn in code.functions)
-				if (fn.hasDebugLocations()) {
-					debug = true;
-					break;
-				}
+			if (previousLayout != null && !previousLayout.hasDebug && relocations.extended == previousLayout.serial
+				&& relocations.changed != null && code.functions.length == previousLayout.functionIndices.length) {
+				for (position in relocations.changed)
+					if (code.functions[position].hasDebugLocations()) {
+						debug = true;
+						break;
+					}
+			} else {
+				for (fn in code.functions)
+					if (fn.hasDebugLocations()) {
+						debug = true;
+						break;
+					}
+			}
 			hasDebug = debug;
 			var withSpans = false;
 			for (section in code.debugSections)
@@ -1032,7 +1041,11 @@ class HlSectionWriter {
 		}
 		if (pending.length == 1) {
 			var id = pending[0];
-			results[id] = newEncoder().encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
+			var sharedScratch = memoize ? cache.takeEncoderScratch(code.ints.length, code.floats.length,
+				code.strings.length, code.types.length, code.globals.length, functionPositions.length) : null;
+			var encoder = new SectionEncoder(this, false, sharedScratch);
+			encoders.push(encoder);
+			results[id] = encoder.encodeSection(id, keptBySection[id], heldBySection[id], sameHomes, snapshots[id],
 				checkReuse, memoize, laidOut);
 		} else if (pending.length > 1) {
 			var threads = sectionThreads();
@@ -1109,7 +1122,7 @@ class HlSectionWriter {
 			functionHomes, typeHomes, globalHomes, code.types.length, code.globals.length, code.natives,
 			code.constants.length, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
 			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, code.sourceTexts, modules, written,
-			linked, typeGroups) : null;
+			linked, typeGroups, hasDebug) : null;
 		var nextManifest:Null<compiler.backend.hl.persistence.HlSectionManifest> = null;
 		if (memoize) {
 			if (manifestPlan != null) {
@@ -1454,6 +1467,7 @@ private class SectionEncoder {
 
 	/** The section being written. */
 	var section = 0;
+	var globalUseStamp = 0;
 	var lazyUses:Array<String> = [];
 	final lastGlobalUse:Array<Int>;
 
@@ -1466,7 +1480,8 @@ private class SectionEncoder {
 	 */
 	final anchorIndices:Array<Int> = [];
 
-	final local = new HlSectionIndices();
+	final local:HlSectionIndices;
+	final sharedScratch:Null<HlSectionEncoderScratch>;
 	final tables = new HlSectionTables();
 
 	/** A section lists each string once. Only encoders serving multiple sections can reuse the bytes. */
@@ -1477,18 +1492,25 @@ private class SectionEncoder {
 
 	final digestReads = new HlSectionReads();
 
-	public function new(writer:HlSectionWriter, cacheStrings:Bool) {
+	public function new(writer:HlSectionWriter, cacheStrings:Bool, ?reused:HlSectionEncoderScratch) {
 		encodedStrings = cacheStrings ? [] : null;
 		this.writer = writer;
 		code = writer.code;
-		lastGlobalUse = [for (_ in 0...code.globals.length) -1];
 		relocations = writer.relocations;
-		HlSectionWriter.fill(local.ints, code.ints.length);
-		HlSectionWriter.fill(local.floats, code.floats.length);
-		HlSectionWriter.fill(local.strings, code.strings.length);
-		HlSectionWriter.fill(local.types, code.types.length);
-		HlSectionWriter.fill(local.globals, code.globals.length);
-		HlSectionWriter.fill(local.functions, writer.functionPositions.length);
+		sharedScratch = reused;
+		if (reused != null) {
+			local = reused.local;
+			lastGlobalUse = reused.lastGlobalUse;
+		} else {
+			local = new HlSectionIndices();
+			lastGlobalUse = [for (_ in 0...code.globals.length) -1];
+			HlSectionWriter.fill(local.ints, code.ints.length);
+			HlSectionWriter.fill(local.floats, code.floats.length);
+			HlSectionWriter.fill(local.strings, code.strings.length);
+			HlSectionWriter.fill(local.types, code.types.length);
+			HlSectionWriter.fill(local.globals, code.globals.length);
+			HlSectionWriter.fill(local.functions, writer.functionPositions.length);
+		}
 	}
 
 	public function encodeSection(id:Int, kept:Null<HlSectionEntry>, held:Bool, sameHomes:Bool,
@@ -1699,8 +1721,8 @@ private class SectionEncoder {
 
 	function useGlobal(index:Int):Void {
 		// Local definitions are already named before collection. Record demand before that early return.
-		if (lastGlobalUse[index] != section) {
-			lastGlobalUse[index] = section;
+		if (lastGlobalUse[index] != globalUseStamp) {
+			lastGlobalUse[index] = globalUseStamp;
 			var name = index < code.globalNames.length ? code.globalNames[index] : null;
 			if (name != null && compiler.backend.hl.lower.HlLoweringDecisions.lazyGlobalType(name) != null)
 				lazyUses.push(name);
@@ -1873,6 +1895,11 @@ private class SectionEncoder {
 	function collect(id:Int, owned:Array<Int>, ownedGlobals:Array<Int>, ownedTypes:Array<Int>):Void {
 		forget();
 		section = id;
+		var reused = sharedScratch;
+		if (reused != null)
+			globalUseStamp = ++reused.globalUseEpoch;
+		else
+			globalUseStamp = id;
 		lazyUses = [];
 		tables.reset();
 		for (position in owned) {
@@ -2425,6 +2452,10 @@ private class SectionEncoder {
 
 	/** Drops the scratch `sectionBytes` grew. */
 	public function releaseScratch():Void {
+		if (sharedScratch != null) {
+			forget();
+			tables.reset();
+		}
 		payloadScratch = NO_SCRATCH;
 		blockScratch = NO_SCRATCH;
 	}
@@ -2693,6 +2724,20 @@ class HlSectionCache {
 	 */
 	var layout:Null<HlSectionLayout> = null;
 
+	/** Reusable dense scratch arrays for single-section warm encodes (`pending.length == 1`). */
+	var encoderScratch:Null<HlSectionEncoderScratch> = null;
+
+	function takeEncoderScratch(ints:Int, floats:Int, strings:Int, types:Int, globals:Int,
+			functions:Int):HlSectionEncoderScratch {
+		var s = encoderScratch;
+		if (s == null) {
+			s = new HlSectionEncoderScratch();
+			encoderScratch = s;
+		}
+		s.ensure(ints, floats, strings, types, globals, functions);
+		return s;
+	}
+
 	function new(entries, validation, format, homes, declared, declaredRevision, declaredModules, moduleCount) {
 		this.entries = entries;
 		this.validation = validation;
@@ -2723,6 +2768,7 @@ class HlSectionCache {
 			result.ordered = previous.ordered;
 			result.moved = [];
 			result.layout = layout;
+			result.encoderScratch = previous.encoderScratch;
 			return result;
 		}
 		var declaredModules = new SymbolMap<Bool>(), moduleCount = 0;
@@ -2735,6 +2781,7 @@ class HlSectionCache {
 		if (previous != null && changed != null && changed.length <= FEW_CHANGES)
 			result.keepHomes(previous, changed, declarations, modules);
 		result.layout = layout;
+		result.encoderScratch = previous == null ? null : previous.encoderScratch;
 		return result;
 	}
 
@@ -2833,6 +2880,7 @@ class HlSectionCache {
 		result.order = order;
 		result.ordered = ordered;
 		result.layout = layout;
+		result.encoderScratch = encoderScratch;
 		return result;
 	}
 
@@ -2967,12 +3015,17 @@ private class HlSectionLayout {
 	/** By type index, its lifetime group (`HlSectionWriter.typeGroups`). */
 	public final typeGroups:Array<Null<String>>;
 
+	/** Whether any function in this layout carried debug locations. */
+	public final hasDebug:Bool;
+
 	public function new(serial, functionIndices, functionTypes, paths, ids, functionHomes, typeHomes, globalHomes,
 			types, globals,
 			natives, constants, functionPositions, nativePositions, constantOfGlobal, valueOfGlobal,
-			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked, typeGroups) {
+			ownedFunctions, ownedTypes, ownedGlobals, snapshotHomes, snapshots, modules, sections, linked, typeGroups,
+			hasDebug) {
 		this.linked = linked;
 		this.typeGroups = typeGroups;
+		this.hasDebug = hasDebug;
 		this.serial = serial;
 		this.functionIndices = functionIndices;
 		this.functionTypes = functionTypes;
@@ -3794,5 +3847,38 @@ private class HlSectionReads {
 				return false;
 		}
 		return true;
+	}
+}
+
+/** Reusable dense scratch arrays for single-section warm encodes, avoiding per-edit 200k-int allocations. */
+private class HlSectionEncoderScratch {
+	public final local = new HlSectionIndices();
+	public final lastGlobalUse:Array<Int> = [];
+	public var globalUseEpoch = 0;
+
+	public function new() {}
+
+	static function grow(values:Array<Int>, length:Int):Void {
+		if (values.length >= length)
+			return;
+		var start = values.length;
+		values.resize(length);
+		for (i in start...length)
+			values[i] = -1;
+	}
+
+	public function ensure(ints:Int, floats:Int, strings:Int, types:Int, globals:Int, functions:Int):Void {
+		grow(local.ints, ints);
+		grow(local.floats, floats);
+		grow(local.strings, strings);
+		grow(local.types, types);
+		grow(local.globals, globals);
+		grow(local.functions, functions);
+		if (globalUseEpoch >= 0x3fffffff) {
+			globalUseEpoch = 0;
+			for (i in 0...lastGlobalUse.length)
+				lastGlobalUse[i] = -1;
+		}
+		grow(lastGlobalUse, globals);
 	}
 }

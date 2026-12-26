@@ -1077,14 +1077,18 @@ class HlModuleAssembler {
 	 */
 	public function assemble(program:IrProgram, regenerated:Array<String>, decision:PatchDecision,
 			?movesSlot:(name:String) -> Bool, ?resumed:Map<String, haxe.io.Bytes>,
-			?verified:IrVerifyProgram):HlAssemblyResult {
+			?verified:IrVerifyProgram,
+			?programChange:compiler.ir.pipeline.IrFunctionStages.ProgramChange):HlAssemblyResult {
 		var startedAt = Sys.time() * 1000.0, sources = this.sources ?? new SourceAnchors([]);
 		// Runtime calls the lowering writes a fast path for go through one helper each (`IrSharedRuntimeCalls`); a helper this module
 		// has not published yet is new code, which a patch must carry. A function that is the same object keeps the form the last
 		// build gave it, so the states a live session keeps to take back share it instead of each holding its own.
 		var consumes = consumesProgram && !keepsProgram && !livePatching && queries == null && !checkReuse,
-			shared = compiler.backend.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse, consumes);
+			isPlain = !livePatching && !initialized,
+			shared = compiler.backend.hl.IrSharedRuntimeCalls.apply(program, queries, checkReuse, consumes,
+				isPlain ? programChange : null);
 		program = shared.program;
+		var activeChange = shared.change;
 		var reload = switch decision {
 			case Patch: false;
 			case ReloadDomain(_): true;
@@ -1221,6 +1225,11 @@ class HlModuleAssembler {
 			prevDecls = prevTables == null ? null : prevTables.declarations,
 			prevFns = prevTables == null ? null : prevTables.programFunctions,
 			namesMatchPrev = false;
+		var toldChange = plain && !reuseLowered && activeChange != null && prevTables != null
+			&& prevFns != null && prevFns.length == ordered.functions.length
+			&& activeChange.previous != 0 && activeChange.previous == prevTables.inputProducer
+			&& activeChange.previousPositions == null && activeChange.current != null
+			&& activeChange.prefix == ordered.functions.length ? activeChange : null;
 		if (reuseLowered && previousNatives.length > 0) {
 			var extended = HlLower.extendRuntimeNatives(previousNatives, ordered, regenerated, nativeUses);
 			runtimeNatives = extended.natives;
@@ -1229,13 +1238,25 @@ class HlModuleAssembler {
 			var changedFns:Array<IrFunction> = [],
 				fns = ordered.functions,
 				sameOrder = true;
-			for (i in 0...fns.length) {
-				var fn = fns[i], prev = prevFns[i];
-				if (fn == prev)
-					continue;
-				if (fn.name != prev.name)
-					sameOrder = false;
-				changedFns.push(fn);
+			var toldDirty = toldChange == null ? null : toldChange.current;
+			if (toldDirty != null) {
+				for (i in toldDirty) {
+					var fn = fns[i], prev = prevFns[i];
+					if (fn == prev)
+						continue;
+					if (fn.name != prev.name)
+						sameOrder = false;
+					changedFns.push(fn);
+				}
+			} else {
+				for (i in 0...fns.length) {
+					var fn = fns[i], prev = prevFns[i];
+					if (fn == prev)
+						continue;
+					if (fn.name != prev.name)
+						sameOrder = false;
+					changedFns.push(fn);
+				}
 			}
 			namesMatchPrev = sameOrder;
 			if (prevDecls.sameProgramNatives(ordered.natives)
@@ -1371,7 +1392,7 @@ class HlModuleAssembler {
 			sources, liveChain,
 			queries, livePatching ? null : loweredTables,
 			consumes ? IrFunction.soleBodies(ordered.functions) : null,
-			livePatching ? null : manifestInputs, slots),
+			livePatching ? null : manifestInputs, slots, plain ? activeChange : null),
 			module = lowered.code;
 		if (!livePatching)
 			loweredTables = lowered.tables;
