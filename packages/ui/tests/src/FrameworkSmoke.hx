@@ -382,12 +382,12 @@ class FrameworkSmoke {
 		editor.updateLayout(520.0);
 		sameAsFresh(520.0, "after a width change");
 		// The editor's value compares by revision: unchanged without being assembled, changed after an edit.
-		var before = LiveSemantics.ofValue(editor, editor.documentLength());
-		if (before != LiveSemantics.ofValue(editor, editor.documentLength()))
+		var before = LiveSemantics.ofValue(editor);
+		if (before != LiveSemantics.ofValue(editor))
 			throw new Exception("an unchanged editor value compared unequal");
 		document.replace(0, 0, "x");
 		editor.syncDocument(document);
-		var after = LiveSemantics.ofValue(editor, editor.documentLength());
+		var after = LiveSemantics.ofValue(editor);
 		if (before == after || LiveSemantics.readValue(after, null) != editor.text)
 			throw new Exception("an edited editor value compared equal");
 		editor.dispose();

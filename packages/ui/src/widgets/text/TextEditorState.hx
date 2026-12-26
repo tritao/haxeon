@@ -556,7 +556,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			first = first.min(compositionStart);
 			last = last.max(compositionEnd);
 		}
-		var start = (first - maxBefore.max(0)).max(0);
+		// A document edited elsewhere can be shorter than the caret this editor has until it takes the edit.
+		var start = (first.min(offsets.codepointCount) - maxBefore.max(0)).max(0);
 		var end = offsets.codepointCount.min(last + maxAfter.max(0));
 		var reportedStart = start.max(end.min(selectionStart));
 		var reportedEnd = start.max(end.min(selectionEnd));
@@ -1300,7 +1301,8 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		var first = selectionFocus;
 		if (compositionStart >= 0 && compositionEnd >= compositionStart)
 			first = first.min(compositionStart);
-		return (first - semanticsWindowRadius).max(0);
+		// As `surroundingText` starts, whose text this is where.
+		return (first.min(offsets.codepointCount) - semanticsWindowRadius).max(0);
 	}
 
 	function semanticsWindowEnd():Int {
@@ -1319,15 +1321,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	 */
 	internal function describeText(role:AccessibilityRole, label:String, states:AccessibilityState,
 			actions:AccessibilityAction):Semantics {
-		var start = semanticsWindowStart();
-		var end = semanticsWindowEnd();
-		return Semantics(role, label, states:, actions:, textStart: start,
-			selectionStart: start.max(end.min(selectionStart)), selectionEnd: start.max(end.min(selectionEnd)));
+		return Semantics(role, label, states:, actions:, textStart: semanticsTextStart(),
+			selectionStart: semanticsSelectionStart(), selectionEnd: semanticsSelectionEnd());
 	}
 
 	/** What the editor's semantics read while it is shown: its document's exposed text. */
 	internal function liveSemantics():LiveSemantics
-		return LiveSemantics.ofValue(this, offsets.codepointCount);
+		return LiveSemantics.ofValue(this);
 
 	/** The accessible text value: the whole document when small, or a bounded surrounding window when large. */
 	public function semanticsValue():String {
@@ -1335,6 +1335,18 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			return offsets.text;
 		return surroundingText(semanticsWindowRadius, semanticsWindowRadius).text;
 	}
+
+	public function semanticsTextStart():Int
+		return semanticsWindowStart();
+
+	public function semanticsDocumentLength():Int
+		return offsets.codepointCount;
+
+	public function semanticsSelectionStart():Int
+		return semanticsWindowStart().max(semanticsWindowEnd().min(selectionStart));
+
+	public function semanticsSelectionEnd():Int
+		return semanticsWindowStart().max(semanticsWindowEnd().min(selectionEnd));
 
 	/** Advances when the text or exposed window changes, including when the editor switches to another document. */
 	public function semanticsValueRevision():Int {

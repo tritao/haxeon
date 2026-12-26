@@ -187,10 +187,10 @@ internal class AccessibilityBridge implements Disposable {
 		node.numeric_value = item.numericValue;
 		node.numeric_minimum = item.semantics.numericMinimum;
 		node.numeric_maximum = item.numericMaximum;
-		node.text_start = item.semantics.textStart;
+		node.text_start = item.textStart;
 		node.document_length = item.documentLength;
-		node.selection_start = item.semantics.selectionStart;
-		node.selection_end = item.semantics.selectionEnd;
+		node.selection_start = item.selectionStart;
+		node.selection_end = item.selectionEnd;
 		node.set_size = item.semantics.setSize;
 		node.position_in_set = item.semantics.positionInSet;
 		node.row_count = item.semantics.rowCount;
@@ -268,6 +268,12 @@ internal class AccessibilitySnapshotNode {
 	/** The length of the document its value is part of, in code points. */
 	public final documentLength:Int;
 
+	/** Where its value starts in that document and what is selected there, read when the value was. */
+	public final textStart:Int;
+
+	public final selectionStart:Int;
+	public final selectionEnd:Int;
+
 	/** Its value source's revision when the value was read. */
 	final readRevision:Int;
 
@@ -292,6 +298,9 @@ internal class AccessibilitySnapshotNode {
 		readRevision = source == null ? 0 : source.value.semanticsValueRevision();
 		value = LiveSemantics.readValue(live, semantics.value);
 		documentLength = LiveSemantics.readDocumentLength(live, value);
+		textStart = LiveSemantics.readTextStart(live, semantics.textStart);
+		selectionStart = LiveSemantics.readSelectionStart(live, semantics.selectionStart);
+		selectionEnd = LiveSemantics.readSelectionEnd(live, semantics.selectionEnd);
 		numericValue = LiveSemantics.readRangeValue(live, semantics.numericValue);
 		numericMaximum = LiveSemantics.readRangeMaximum(live, semantics.numericMaximum);
 	}
@@ -333,10 +342,13 @@ internal class AccessibilitySnapshotNode {
 		var read = this.live;
 		if (read == null || live == null)
 			return read == null && live == null;
-		if (read.value != live.value || read.documentLength != live.documentLength || read.range != live.range)
+		if (read.value != live.value || read.range != live.range)
 			return false;
 		var source = live.value;
-		if (source != null && readRevision != source.value.semanticsValueRevision())
+		// The selection moves without the value changing.
+		if (source != null && (readRevision != source.value.semanticsValueRevision()
+			|| selectionStart != source.value.semanticsSelectionStart()
+			|| selectionEnd != source.value.semanticsSelectionEnd()))
 			return false;
 		var range = live.range;
 		return range == null || sameFloat(numericValue, range.value.semanticsRangeValue())
@@ -349,6 +361,8 @@ internal class AccessibilitySnapshotNode {
 		var sameSource = read != null && otherRead != null && read.value != null && read.value == otherRead.value
 			&& readRevision == other.readRevision;
 		return (sameSource || value == other.value) && documentLength == other.documentLength
+			&& textStart == other.textStart && selectionStart == other.selectionStart
+			&& selectionEnd == other.selectionEnd
 			&& sameFloat(numericValue, other.numericValue) && sameFloat(numericMaximum, other.numericMaximum);
 	}
 

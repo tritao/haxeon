@@ -48,16 +48,19 @@ class AccessibilityAudit {
 			var live = node.liveSemantics;
 			var value = LiveSemantics.readValue(live, semantics.value);
 			var documentLength = LiveSemantics.readDocumentLength(live, value);
-			var valueEnd = semantics.textStart + (value == null ? 0 : value.codePointCount());
-			if (semantics.textStart < 0 || valueEnd > documentLength)
+			var textStart = LiveSemantics.readTextStart(live, semantics.textStart);
+			var selectionStart = LiveSemantics.readSelectionStart(live, semantics.selectionStart);
+			var selectionEnd = LiveSemantics.readSelectionEnd(live, semantics.selectionEnd);
+			var valueEnd = textStart + (value == null ? 0 : value.codePointCount());
+			if (textStart < 0 || valueEnd > documentLength)
 				issues.push(AccessibilityIssue(node.id.value, "text-range-out-of-bounds",
-					'Text range ${semantics.textStart}...${valueEnd} must fit within document length ${documentLength}'));
-			var noSelection = semantics.selectionStart == -1 && semantics.selectionEnd == -1;
-			var validSelection = semantics.selectionStart >= semantics.textStart
-				&& semantics.selectionStart <= semantics.selectionEnd && semantics.selectionEnd <= valueEnd;
+					'Text range ${textStart}...${valueEnd} must fit within document length ${documentLength}'));
+			var noSelection = selectionStart == -1 && selectionEnd == -1;
+			var validSelection = selectionStart >= textStart
+				&& selectionStart <= selectionEnd && selectionEnd <= valueEnd;
 			if (!noSelection && !validSelection)
 				issues.push(AccessibilityIssue(node.id.value, "selection-out-of-bounds",
-					'Selection ${semantics.selectionStart}...${semantics.selectionEnd} must be unset or fit within text range ${semantics.textStart}...${valueEnd}'));
+					'Selection ${selectionStart}...${selectionEnd} must be unset or fit within text range ${textStart}...${valueEnd}'));
 			if ((semantics.role == AccessibilityRole.Dialog || semantics.role == AccessibilityRole.MenuItem)
 				&& (semantics.label == null || isBlank(semantics.label))) {
 				var code = semantics.role == AccessibilityRole.Dialog

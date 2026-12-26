@@ -91,19 +91,12 @@ struct LiveSemantics implements Equatable {
 	/** The value source's revision when the node was built. */
 	public final valueRevision:Int = 0;
 
-	/** The length of the document the value is part of, in code points. */
-	public final documentLength:Int = 0;
-
 	/** Where the range's value and maximum are read from, in place of `Semantics.numericValue` and `numericMaximum`. */
 	public final range:Null<Shared<SemanticsRangeSource>> = null;
 
-	/** A value read from `source`, part of a document `documentLength` code points long. */
-	public static function ofValue(source:SemanticsValueSource, documentLength:Int):LiveSemantics {
-		if (documentLength < 0)
-			throw Exception("Document length cannot be negative");
-		return LiveSemantics(value: Shared(source), valueRevision: source.semanticsValueRevision(),
-			documentLength:);
-	}
+	/** A value read from `source`, with where it lies in its document. */
+	public static function ofValue(source:SemanticsValueSource):LiveSemantics
+		return LiveSemantics(value: Shared(source), valueRevision: source.semanticsValueRevision());
 
 	/** A range read from `source`. */
 	public static function ofRange(source:SemanticsRangeSource):LiveSemantics
@@ -117,9 +110,28 @@ struct LiveSemantics implements Equatable {
 
 	/** The length of the document `value`, as `readValue` gave it, is part of: the live document's, or `value`'s own. */
 	public static function readDocumentLength(live:Null<LiveSemantics>, value:Null<String>):Int {
-		if (live != null && live.value != null)
-			return live.documentLength;
+		var source = live == null ? null : live.value;
+		if (source != null)
+			return source.value.semanticsDocumentLength();
 		return value == null ? 0 : value.codePointCount();
+	}
+
+	/** Where the value starts in its document: read from `live`'s source, or `declared` when it reads none. */
+	public static function readTextStart(live:Null<LiveSemantics>, declared:Int):Int {
+		var source = live == null ? null : live.value;
+		return source == null ? declared : source.value.semanticsTextStart();
+	}
+
+	/** Where the selection starts: read from `live`'s source, or `declared` when it reads none. */
+	public static function readSelectionStart(live:Null<LiveSemantics>, declared:Int):Int {
+		var source = live == null ? null : live.value;
+		return source == null ? declared : source.value.semanticsSelectionStart();
+	}
+
+	/** Where the selection ends: read from `live`'s source, or `declared` when it reads none. */
+	public static function readSelectionEnd(live:Null<LiveSemantics>, declared:Int):Int {
+		var source = live == null ? null : live.value;
+		return source == null ? declared : source.value.semanticsSelectionEnd();
 	}
 
 	/** The range's value: read from `live`'s source, or `declared` when it reads none. */
@@ -137,14 +149,28 @@ struct LiveSemantics implements Equatable {
 
 /**
 	A value read only when a consumer asks for it, and compared by revision instead of by content, so an editor's whole
-	document is neither assembled nor compared on frames where it did not change.
+	document is neither assembled nor compared on frames where it did not change. Its document can change after the node that
+	shows it was built, so where the value lies in the document is read with it: a length or a selection of the text before the
+	change does not fit the text after it, and NativeKit refuses the whole update.
 **/
 interface SemanticsValueSource extends Reference {
 	/** The current value. */
 	function semanticsValue():String;
 
-	/** A number that changes whenever `semanticsValue` would return something different. */
+	/** A number that changes whenever `semanticsValue`, its start or its document's length would be different. */
 	function semanticsValueRevision():Int;
+
+	/** Where the current value starts in the document, in code points. */
+	function semanticsTextStart():Int;
+
+	/** The document's current length, in code points. */
+	function semanticsDocumentLength():Int;
+
+	/** Where the selection starts, in document code points and within the current value, or -1 for none. */
+	function semanticsSelectionStart():Int;
+
+	/** Where it ends, or -1 for none. */
+	function semanticsSelectionEnd():Int;
 }
 
 /** A range read when asked, for a range that follows state, such as a scroll offset. */

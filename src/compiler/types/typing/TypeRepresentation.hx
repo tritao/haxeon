@@ -960,10 +960,19 @@ class TypeRepresentation {
 		return result;
 	}
 
-	/** Whether every class, enum and interface named in `types` is declared, so a specialization of them can still be made. */
-	public function typeNamesExist(types:Array<CompilerType>):Bool {
-		for (type in types)
-			switch type {
+	/**
+	 * Whether every class, enum and interface named in `types` is declared, so a specialization of them can still be made. A
+	 * compilation unit holds specializations of types whose modules this program does not load, and a structure or an abstract
+	 * names them as well as an argument does (`Once<ReadonlyArray<{kind:Kind}>>`).
+	 */
+	public function typeNamesExist(types:Array<CompilerType>):Bool
+		return namesExist(types, []);
+
+	/** `typeNamesExist`; `explored` holds the structures already looked into, as one can contain itself. */
+	function namesExist(types:Array<CompilerType>,
+			explored:Array<Array<compiler.types.Type.AnonymousField>>):Bool {
+		for (type in types) {
+			var exist = switch type {
 				case TInstance(kind, name, arguments):
 					var declared = switch kind {
 						case NominalKind.Class: session.classDecls.existsById(name.symbol);
@@ -971,19 +980,24 @@ class TypeRepresentation {
 						case NominalKind.Interface: session.interfaceDecls.existsById(name.symbol);
 						default: true;
 					};
-					if (!declared || !typeNamesExist(arguments))
-						return false;
-				case TNullable(element), TArray(element), TIterator(element):
-					if (!typeNamesExist([element]))
-						return false;
-				case TMap(key, value):
-					if (!typeNamesExist([key, value]))
-						return false;
+					declared && namesExist(arguments, explored);
+				case TAbstract(_, arguments, representation):
+					namesExist(arguments, explored) && namesExist([representation], explored);
+				case TNullable(element), TArray(element), TIterator(element): namesExist([element], explored);
+				case TMap(key, value), TKeyPath(key, value, _): namesExist([key, value], explored);
 				case TFunction(arguments, result, _):
-					if (!typeNamesExist(arguments) || !typeNamesExist([result]))
-						return false;
-				default:
-			}
+					namesExist(arguments, explored) && namesExist([result], explored);
+				case TAnonymous(_, fields):
+					if (explored.indexOf(fields) >= 0) true;
+					else {
+						explored.push(fields);
+						namesExist([for (field in fields) field.type], explored);
+					}
+				default: true;
+			};
+			if (!exist)
+				return false;
+		}
 		return true;
 	}
 

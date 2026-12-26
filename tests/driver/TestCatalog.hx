@@ -161,6 +161,7 @@ class TestCatalog {
 		"StoredModulesRestartMain",
 		"CompilationUnitArtifactMain",
 		"CompilationUnitReuseMain",
+		"UnitUnreachedEnumMain",
 		"MultiEditRestartReplayMain",
 		"IrFunctionDigestMain",
 		"WholeNumberMain",
