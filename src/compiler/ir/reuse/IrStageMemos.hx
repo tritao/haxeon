@@ -1502,6 +1502,7 @@ class IrStageRunState {
 	public var positions:Null<Array<Int>> = null;
 	public var lastInput:Null<Array<IrFunction>> = null;
 	public var lastBaseline:Null<Array<IrFunction>> = null;
+	public var lastOutput:Null<Array<IrFunction>> = null;
 	public var lastSlots:Null<Array<Int>> = null;
 	public var lastSummaries:Null<Array<Int>> = null;
 	public var lastRequestIndices:Null<Array<Int>> = null;
@@ -1523,6 +1524,7 @@ class IrStageRunState {
 		positions = null;
 		lastInput = null;
 		lastBaseline = null;
+		lastOutput = null;
 		lastSlots = null;
 		lastSummaries = null;
 		lastRequestIndices = null;

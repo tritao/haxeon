@@ -29,23 +29,33 @@ import compiler.types.TypedAst.TypedProgram;
 class PublishedObjects {
 	public final classes:Array<compiler.types.TypedAst.TypedClass>;
 	public final anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>;
+	public final closurePlan:compiler.types.TypedAst.TypedClosurePlan;
 	public final closureObjects:Map<String, IrObject>;
 	public final specializedOwners:Map<String, Bool>;
 	public final declaredObjects:Array<IrObject>;
 	public final typedObjects:Array<IrObject>;
 	public final canonicalObjects:Map<String, IrObject>;
+	public final inlineValueObjects:compiler.core.Symbol.SymbolMap<IrObject>;
+	public final flatValueObjects:compiler.core.Symbol.SymbolMap<IrObject>;
+	public final inlineValueTable:compiler.ir.IrObjectTable;
 
 	public function new(classes:Array<compiler.types.TypedAst.TypedClass>,
-			anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>, closureObjects:Map<String, IrObject>,
+			anonymousTypes:Array<compiler.types.TypedAst.TypedAnonymous>,
+			closurePlan:compiler.types.TypedAst.TypedClosurePlan, closureObjects:Map<String, IrObject>,
 			specializedOwners:Map<String, Bool>, declaredObjects:Array<IrObject>, typedObjects:Array<IrObject>,
 			canonicalObjects:Map<String, IrObject>) {
 		this.classes = classes;
 		this.anonymousTypes = anonymousTypes;
+		this.closurePlan = closurePlan;
 		this.closureObjects = closureObjects;
 		this.specializedOwners = specializedOwners;
 		this.declaredObjects = declaredObjects;
 		this.typedObjects = typedObjects;
 		this.canonicalObjects = canonicalObjects;
+		var indexed = IrGenerator.indexObjects(typedObjects);
+		inlineValueObjects = indexed.inlineValueObjects;
+		flatValueObjects = indexed.flatValueObjects;
+		inlineValueTable = indexed.inlineValueTable;
 	}
 }
 
@@ -224,7 +234,8 @@ class FrontendIrAssemblyPhase {
 		build.declaredObjects = objects.declaredObjects.copy();
 		build.closureObjects = objects.closureObjects;
 		build.canonicalObjects = objects.canonicalObjects;
-		build.generator = build.generator.withObjects(objects.typedObjects);
+		build.generator = build.generator.withPreindexedObjects(objects.inlineValueObjects, objects.flatValueObjects,
+			objects.inlineValueTable);
 		build.allocationAfterObjects = AllocationMeter.sample();
 	}
 
@@ -242,15 +253,16 @@ class FrontendIrAssemblyPhase {
 			generator = build.generator;
 		if (held == null || held.classes.length != typedNew.classes.length
 			|| !sameAnonymousList(held.anonymousTypes, typedNew.anonymousTypes)
-			|| !sameClosureMap(held.closureObjects,
-			IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan)))
+			|| (!sameClosurePlan(held.closurePlan, typedNew.closurePlan)
+			&& !sameClosureMap(held.closureObjects,
+			IrProgramAssembler.closureObjectsFrom(generator, typedNew.closurePlan))))
 			return null;
 		var typedAgain = 0, classesByName:Null<Map<String, compiler.types.TypedAst.TypedClass>> = null;
 		for (index in 0...typedNew.classes.length) {
 			var classDecl = typedNew.classes[index], before = held.classes[index];
 			if (classDecl == before)
 				continue;
-			if (++typedAgain > 8 || classDecl.name != before.name || classDecl.isNativeValue != before.isNativeValue
+			if (++typedAgain > 32 || classDecl.name != before.name || classDecl.isNativeValue != before.isNativeValue
 				|| (classDecl.isNullSafe == true) != (before.isNullSafe == true)
 				|| classDecl.specializationOrigin != before.specializationOrigin)
 				return null;
@@ -352,8 +364,24 @@ class FrontendIrAssemblyPhase {
 				for (object in IrProgramAssembler.objectsFrom(generator, typedNew, canonicalAbi, true))
 					canonicalObjects.set(object.name, object);
 		}
-		return new PublishedObjects(typedNew.classes.copy(), typedNew.anonymousTypes, closureObjects, specializedOwners,
+		return new PublishedObjects(typedNew.classes.copy(), typedNew.anonymousTypes, typedNew.closurePlan,
+			closureObjects, specializedOwners,
 			declaredObjects, typedObjects, canonicalObjects);
+	}
+
+	static function sameClosurePlan(left:compiler.types.TypedAst.TypedClosurePlan,
+			right:compiler.types.TypedAst.TypedClosurePlan):Bool {
+		if (left == right)
+			return true;
+		if (left.storage.length != right.storage.length || left.environments.length != right.environments.length)
+			return false;
+		for (i in 0...left.storage.length)
+			if (left.storage[i] != right.storage[i])
+				return false;
+		for (i in 0...left.environments.length)
+			if (left.environments[i] != right.environments[i])
+				return false;
+		return true;
 	}
 
 	/** `--check-reuse`: the objects of the typed program kept as a whole (`held`) are the ones made again (`made`). */

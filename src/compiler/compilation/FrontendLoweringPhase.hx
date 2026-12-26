@@ -167,6 +167,7 @@ class FrontendLoweringPhase {
 			indexedBodies = context.indexedBodyModules;
 		var touchedModules:Map<String, Bool> = [],
 			typedByName:Map<String, compiler.types.TypedAst.TypedFunction> = [],
+			ownedGeneratedModules:Map<String, Bool> = [],
 			queries = context.state.queries,
 			lowering = context.state.loweringFacts,
 			loweringFactsChanged = build.loweringFactsChanged,
@@ -245,11 +246,18 @@ class FrontendLoweringPhase {
 					typedNew.classes);
 			if (generated) {
 				var generatedNames = generatedByModule.get(module);
-				if (generatedNames == null) {
-					generatedNames = [];
-					generatedByModule.set(module, generatedNames);
+				if (generatedNames == null || !generatedNames.exists(fn.name)) {
+					if (generatedNames == null) {
+						generatedNames = [];
+						generatedByModule.set(module, generatedNames);
+						ownedGeneratedModules.set(module, true);
+					} else if (!ownedGeneratedModules.exists(module)) {
+						generatedNames = generatedNames.copy();
+						generatedByModule.set(module, generatedNames);
+						ownedGeneratedModules.set(module, true);
+					}
+					generatedNames.set(fn.name, true);
 				}
-				generatedNames.set(fn.name, true);
 			}
 			var current = modules.get(module),
 				unit = current == null ? null : current.units.get(fn.name),

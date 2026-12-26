@@ -79,6 +79,60 @@ class IrStageChanges {
 		this.prefix = prefix;
 	}
 
+	/**
+	 * Computes exact `ProgramChange` (either same-length or structural) by comparing `curOut` against `prevOut` from run
+	 * `previous`. Allows stages that fell back to a non-incremental path (or pruned functions) to restore continuous
+	 * `ProgramChange` propagation for every downstream IR stage and backend consumer.
+	 */
+	public function diffOutputs(producer:Int, previous:Int, prevOut:Array<IrFunction>, curOut:Array<IrFunction>,
+			fallbackPrefix:Int):Void {
+		if (previous == 0) {
+			produced(producer, 0, null, fallbackPrefix);
+			return;
+		}
+		var curLen = curOut.length, prevLen = prevOut.length;
+		if (curLen == prevLen) {
+			var sameKeys = true, dirty:Array<Int> = [];
+			for (i in 0...curLen) {
+				var cur = curOut[i], prev = prevOut[i];
+				if (cur != prev) {
+					if (cur.symbol.functionKey() != prev.symbol.functionKey()) {
+						sameKeys = false;
+						break;
+					}
+					dirty.push(i);
+				}
+			}
+			if (sameKeys) {
+				produced(producer, previous, dirty, curLen);
+				return;
+			}
+		}
+		var prevByKey = new haxe.ds.IntMap<Int>();
+		for (i in 0...prevLen) {
+			var key = prevOut[i].symbol.functionKey();
+			if (prevByKey.exists(key)) {
+				produced(producer, 0, null, fallbackPrefix);
+				return;
+			}
+			prevByKey.set(key, i);
+		}
+		var prevPos:Array<Int> = [], dirty:Array<Int> = [];
+		prevPos.resize(curLen);
+		for (i in 0...curLen) {
+			var cur = curOut[i], old = prevByKey.get(cur.symbol.functionKey());
+			if (old == null) {
+				prevPos[i] = -1;
+				dirty.push(i);
+			} else {
+				prevPos[i] = old;
+				if (cur != prevOut[old])
+					dirty.push(i);
+			}
+		}
+		producedStructural(producer, previous, dirty, prevPos, curLen);
+	}
+
 	/** A walk over the current output can use the producer's changes too. Its run must cover
 	 * the whole list, including any helpers appended beyond the unchanged prefix. */
 	public function outputRun(length:Int):IrStageRun {
@@ -713,8 +767,13 @@ class IrFunctionStages {
 		var structuralPrevPos:Null<Array<Int>> = null;
 		var structuralAdded:Null<Array<Int>> = null;
 		var structuralRemoved = false;
+		var origPrevOutput:Null<Array<IrFunction>> = part == null && !checks ? (prevBaseline ?? prevInput) : null;
+		var splicedInsertAt = -1;
+		var splicedRemoveAt = -1;
+		var splicedRemovedFn:Null<IrFunction> = null;
 		if (!checks && part == null && count > 0 && prevInput != null && prevSlots != null
-			&& prevInput.length != count && runState.lastRunRevision == previous && previous != 0
+			&& (prevInput.length != count || toldPrevPositions != null) && runState.lastRunRevision == previous
+			&& previous != 0
 			&& (!hasSummary || (prevSummaries != null && prevSummaries.length == prevInput.length))
 			&& (prevBaseline == null || prevBaseline.length >= prevInput.length)) {
 			var prevLen = prevInput.length,
@@ -738,6 +797,7 @@ class IrFunctionStages {
 				if (midCur == 1 && midPrev == 0 && (prevBaseline == null || prevBaseline != functions)) {
 					// Fast zero-allocation single insertion: splice in place without allocating full-size shadow arrays.
 					var insertAt = prefixLen, fn = functions[insertAt];
+					splicedInsertAt = insertAt;
 					prevInput.insert(insertAt, fn);
 					prevSlots.insert(insertAt, rewritten(fn, opcodes) ? kind.slotFor(fn.symbol.functionKey())
 						: SKIPPED);
@@ -755,6 +815,9 @@ class IrFunctionStages {
 				} else if (midCur == 0 && midPrev == 1 && (prevBaseline == null || prevBaseline != functions)) {
 					// Fast zero-allocation single removal: splice in place without allocating full-size shadow arrays.
 					var removeAt = prefixLen;
+					splicedRemoveAt = removeAt;
+					splicedRemovedFn = origPrevOutput != null && removeAt < origPrevOutput.length
+						? origPrevOutput[removeAt] : null;
 					prevInput.splice(removeAt, 1);
 					prevSlots.splice(removeAt, 1);
 					if (prevSummaries != null)
@@ -962,14 +1025,15 @@ class IrFunctionStages {
 					}
 				}
 			} else {
-				if (candidates != null)
+				var plainScanFrom = toldPrevPositions == null ? scanFrom : 0;
+				if (candidates != null && toldPrevPositions == null)
 					for (index in candidates) {
-						if (index >= scanFrom)
+						if (index >= plainScanFrom)
 							break;
 						if (functions[index] != prevInput[index])
 							dirty.push(index);
 					}
-				for (index in scanFrom...count)
+				for (index in plainScanFrom...count)
 					if (functions[index] != prevInput[index]) {
 						if (dirty.length >= maxDirty) {
 							canFast = false;
@@ -1162,9 +1226,30 @@ class IrFunctionStages {
 								changes.produced(runNumber, previousOutput, dirty, count);
 							runState.sent = runNumber;
 						} else if (pass.finishTracksOutput()) {
+							var prevOut = runState.lastOutput;
 							var outChanged = pass.finishChanged();
-							changes.produced(runNumber, outChanged != null ? previousOutput : 0, outChanged,
-								result.length);
+							if (outChanged != null) {
+								if (prevOut != null && prevOut.length == result.length) {
+									for (idx in outChanged)
+										prevOut[idx] = result[idx];
+								} else
+									runState.lastOutput = result.copy();
+								changes.produced(runNumber, previousOutput, outChanged, result.length);
+							} else if (!checks && part == null && previousOutput != 0 && prevOut != null) {
+								runState.lastOutput = result.copy();
+								changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+							} else {
+								runState.lastOutput = result.copy();
+								changes.produced(runNumber, 0, null, result.length);
+							}
+							runState.sent = runNumber;
+						} else if (!checks && part == null) {
+							var prevOut = runState.lastOutput;
+							runState.lastOutput = result.copy();
+							if (previousOutput != 0 && prevOut != null)
+								changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+							else
+								changes.produced(runNumber, 0, null, result.length);
 							runState.sent = runNumber;
 						}
 					}
@@ -1475,6 +1560,13 @@ class IrFunctionStages {
 				stage.visits.readersOf(slot, facts);
 			}
 		}
+		var prevOutputSnapshot = origPrevOutput;
+		if (prevOutputSnapshot != null) {
+			if (splicedInsertAt >= 0 && splicedInsertAt < prevOutputSnapshot.length)
+				prevOutputSnapshot.splice(splicedInsertAt, 1);
+			else if (splicedRemoveAt >= 0 && splicedRemovedFn != null && splicedRemoveAt <= prevOutputSnapshot.length)
+				prevOutputSnapshot.insert(splicedRemoveAt, splicedRemovedFn);
+		}
 		if (part == null && !checks) {
 			var cachedSlots:Array<Int> = [];
 			cachedSlots.resize(count);
@@ -1517,10 +1609,26 @@ class IrFunctionStages {
 		runState.received = received;
 		if (changes != null && part == null) {
 			if (pass.keepsPlaces() && result.length >= count) {
-				changes.produced(runNumber, 0, null, count);
+				if (!checks && previousOutput != 0 && prevOutputSnapshot != null)
+					changes.diffOutputs(runNumber, previousOutput, prevOutputSnapshot, result, count);
+				else
+					changes.produced(runNumber, 0, null, count);
 				runState.sent = runNumber;
 			} else if (pass.finishTracksOutput()) {
-				changes.produced(runNumber, 0, null, result.length);
+				var prevOut = runState.lastOutput;
+				runState.lastOutput = result.copy();
+				if (!checks && previousOutput != 0 && prevOut != null)
+					changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+				else
+					changes.produced(runNumber, 0, null, result.length);
+				runState.sent = runNumber;
+			} else if (!checks) {
+				var prevOut = runState.lastOutput;
+				runState.lastOutput = result.copy();
+				if (previousOutput != 0 && prevOut != null)
+					changes.diffOutputs(runNumber, previousOutput, prevOut, result, result.length);
+				else
+					changes.produced(runNumber, 0, null, result.length);
 				runState.sent = runNumber;
 			}
 		}

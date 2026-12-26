@@ -114,10 +114,20 @@ class FrontendPrunePhase {
 	/** The program's units, which the prune keeps (`ProgramUnits`). */
 	public static function programUnits(build:FrontendBuild):ProgramUnits.ProgramUnitsMark {
 		var reads = build.reads,
-			demands = new compiler.types.typing.SpecializationMembers
-				.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
-				build.typed().classes, build.currentSpecializedOwners, build.context.livePatching,
-				build.context.options.checkReuse);
+			semantic = build.context.state.semanticProgram,
+			cachedDecls:Null<compiler.types.typing.SpecializationMembers.DemandDeclarations> = null;
+		if (!build.context.livePatching && semantic != null) {
+			cachedDecls = semantic.demandDeclarations;
+			if (cachedDecls == null) {
+				cachedDecls = new compiler.types.typing.SpecializationMembers
+					.DemandDeclarations(build.semanticAssembly.canonicalProgram.classes);
+				semantic.demandDeclarations = cachedDecls;
+			}
+		}
+		var demands = new compiler.types.typing.SpecializationMembers
+			.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
+			build.typed().classes, build.currentSpecializedOwners, build.context.livePatching,
+			build.context.options.checkReuse, cachedDecls);
 		build.memberDemands = demands;
 		return ProgramUnits.of({
 			session: build.context.state,
@@ -242,8 +252,22 @@ class FrontendPrunePhase {
 		var demands = build.memberDemands;
 		if (demands == null)
 			return;
-		var classes = build.typed().classes, scope = build.context.session;
-		for (change in demands.dropUnasked(reached.unitNotes)) {
+		var currentDemanded = demands.demandedClasses(),
+			verified = build.context.options.checkReuse ? null : reached.dropUnaskedVerified;
+		if (verified != null && verified.length == currentDemanded.length) {
+			var same = true;
+			for (i in 0...verified.length)
+				if (verified[i] != currentDemanded[i]) {
+					same = false;
+					break;
+				}
+			if (same)
+				return;
+		}
+		var classes = build.typed().classes,
+			scope = build.context.session,
+			changes = demands.dropUnasked(reached.unitNotes);
+		for (change in changes) {
 			var before = classes[change.index], trimmed = change.typed;
 			classes[change.index] = trimmed;
 			FrontendIrAssemblyPhase.replaceClassObject(build, trimmed);
@@ -259,6 +283,8 @@ class FrontendPrunePhase {
 				methodOutputs: outputs == null ? null : [for (entry in outputs) if (names.exists(entry.name)) entry]
 			});
 		}
+		if (!build.context.options.checkReuse)
+			reached.dropUnaskedVerified = changes.length == 0 ? currentDemanded : demands.demandedClasses();
 	}
 
 	/** Whether `fn`, a member of an owner specialization, is one its specialization has (`MemberDemands.stays`). */

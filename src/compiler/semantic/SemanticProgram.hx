@@ -108,6 +108,12 @@ class SemanticProgram {
 	/** Cached `@:parallel` parameter and thread-safe declaration metadata across declaration-preserving body edits. */
 	public var parallelSafetyMetadata:Null<compiler.types.analysis.ParallelSafetyChecker.ParallelMetadata> = null;
 
+	/** Cached `DemandDeclarations` across declaration-preserving body edits. */
+	public var demandDeclarations:Null<compiler.types.typing.SpecializationMembers.DemandDeclarations> = null;
+
+	/** Cached check for whether `program` declares any `@:annotation` struct/abstract, preserved across body edits. */
+	public var hasNativeAnnotations:Null<Bool> = null;
+
 	public static function analyze(program:AstProgram,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false, ?checks:compiler.types.DeclarationIndex.RecordedChecks):SemanticProgram {
@@ -346,17 +352,19 @@ class SemanticProgram {
 			functions: functions
 		};
 		// The enums are the current program's: those made again are other objects than the ones this program resolved.
-		var currentEnums = new SymbolMap<compiler.syntax.Ast.AstEnum>(),
-			replacedEnums:Map<String, Bool> = [];
-		for (decl in current.enums)
-			currentEnums.set(SymbolTable.intern(decl.name), decl);
-		for (decl in program.enums) {
-			var declId = SymbolTable.known(decl.name),
-				replacement = declId.isNone() ? null : currentEnums.get(declId);
-			if (replacement != null && replacement != decl) {
-				declarations.declaredTypes.forgetEnum(decl);
-				declarations.enums.set(decl.name, replacement);
-				replacedEnums.set(decl.name, true);
+		var replacedEnums:Map<String, Bool> = [];
+		if (current.enums != program.enums) {
+			var currentEnums = new SymbolMap<compiler.syntax.Ast.AstEnum>();
+			for (decl in current.enums)
+				currentEnums.set(SymbolTable.intern(decl.name), decl);
+			for (decl in program.enums) {
+				var declId = SymbolTable.known(decl.name),
+					replacement = declId.isNone() ? null : currentEnums.get(declId);
+				if (replacement != null && replacement != decl) {
+					declarations.declaredTypes.forgetEnum(decl);
+					declarations.enums.set(decl.name, replacement);
+					replacedEnums.set(decl.name, true);
+				}
 			}
 		}
 		var nextSignatures = signatures,
@@ -427,12 +435,15 @@ class SemanticProgram {
 				declarationMs: 0.0,
 				shapeConnectionMs: 0.0,
 				signatureTypingMs: 0.0
-			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId);
+			}, nextSignaturesByOwner, nextMethodsByOwner, nextSignaturesByOwnerId, nextMethodsByOwnerId,
+			lifetimeGroups);
 		next.classSources = nextClassSources;
 		next.written = current;
 		next.positions = positions;
 		next.replacedEnums = replacedEnums;
 		next.parallelSafetyMetadata = parallelSafetyMetadata;
+		next.demandDeclarations = demandDeclarations;
+		next.hasNativeAnnotations = hasNativeAnnotations;
 		next.tolerated = tolerated == null ? null : tolerated.copy();
 		next.toleratedIn = toleratedIn == null ? null : toleratedIn.copy();
 		declarations.tolerateUnresolvedReadOnly = (next.tolerated != null);
@@ -577,11 +588,12 @@ class SemanticProgram {
 			?preparedSignaturesByOwner:Map<String, Map<String, AstFunction>>,
 			?preparedMethodsByOwner:Map<String, Map<String, SemanticMethodInfo>>,
 			?preparedSignaturesByOwnerId:SymbolMap<Map<String, AstFunction>>,
-			?preparedMethodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>) {
+			?preparedMethodsByOwnerId:SymbolMap<Map<String, SemanticMethodInfo>>,
+			?preparedLifetimeGroups:Map<String, String>) {
 		this.program = program;
 		written = program;
 		this.declarations = declarations;
-		lifetimeGroups = LifetimeGroups.of(program);
+		lifetimeGroups = preparedLifetimeGroups ?? LifetimeGroups.of(program);
 		tolerated = declarations.tolerated;
 		toleratedIn = declarations.toleratedIn;
 		relations = preparedRelations == null ? new TypeRelations(declarations) : preparedRelations;

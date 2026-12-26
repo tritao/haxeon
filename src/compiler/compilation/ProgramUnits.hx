@@ -15,6 +15,12 @@ import compiler.types.typing.SpecializationMembers;
  * one before it; never written once made. It holds the units that are `Unit` facts, as a set of their ids: a unit without one (a
  * lambda) is part of its function's, and only its marking needs it.
  */
+typedef MemberNoteSummary = {
+	final counts:compiler.core.Symbol.SymbolMap<Int>;
+	final lambdasByOuter:Map<String, Array<String>>;
+	final waitingUnits:Array<String>;
+}
+
 class ProgramUnitsMark {
 	final facts:compiler.semantic.DeclarationFacts;
 	final words:Array<Int>;
@@ -42,6 +48,64 @@ class ProgramUnitsMark {
 	 * one added a unit that only its own build has a reason for (`ProgramUnits.extended`).
 	 */
 	public final givers:Null<EdgeGivers>;
+
+	/** Lazily cached subset of `unitNotes` keys that are members of owner specializations (typically ~100 vs 27k). */
+	var cachedWaitingUnits:Null<Array<String>> = null;
+
+	/** Lazily cached ref-counted notes across non-owner-member `unitNotes`, for O(selected) `seedMemberNotes`. */
+	var cachedNoteSummary:Null<MemberNoteSummary> = null;
+
+	/** Demanded specialized `TypedClass` instances already verified clean by `dropUnasked` against this mark. */
+	public var dropUnaskedVerified:Null<Array<compiler.types.TypedAst.TypedClass>> = null;
+
+	/** The units in `unitNotes` that are members of owner specializations (`GeneratedNames.inOwnerSpecialization`). */
+	public function waitingUnitNames():Array<String> {
+		var known = cachedWaitingUnits;
+		if (known != null)
+			return known;
+		var list:Array<String> = [];
+		for (name in unitNotes.keys())
+			if (compiler.semantic.GeneratedNames.inOwnerSpecialization(name))
+				list.push(name);
+		cachedWaitingUnits = list;
+		return list;
+	}
+
+	/** Ref-counted interned notes across all non-owner-member entries of `unitNotes`, plus lambda-to-outer index. */
+	public function memberNoteSummary():MemberNoteSummary {
+		var known = cachedNoteSummary;
+		if (known != null)
+			return known;
+		var counts = new compiler.core.Symbol.SymbolMap<Int>();
+		var lambdasByOuter:Map<String, Array<String>> = [];
+		for (unit => notes in unitNotes) {
+			if (notes.length == 0)
+				continue;
+			var split = unit.lastIndexOf(">.");
+			if (split >= 0 && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit))
+				continue;
+			for (note in notes) {
+				var sym = compiler.core.Symbol.SymbolTable.intern(note);
+				counts.set(sym, (counts.get(sym) ?? 0) + 1);
+			}
+			if (compiler.semantic.LambdaName.is(unit)) {
+				var outer = compiler.semantic.LambdaName.outermost(unit);
+				var list = lambdasByOuter.get(outer);
+				if (list == null) {
+					list = [];
+					lambdasByOuter.set(outer, list);
+				}
+				list.push(unit);
+			}
+		}
+		var summary:MemberNoteSummary = {
+			counts: counts,
+			lambdasByOuter: lambdasByOuter,
+			waitingUnits: waitingUnitNames()
+		};
+		cachedNoteSummary = summary;
+		return summary;
+	}
 
 	public function new(facts:compiler.semantic.DeclarationFacts, words:Array<Int>, built:Array<String>,
 			builtSet:Map<String, Bool>, joined:Array<String>, specializedOwners:Array<String>,
@@ -482,7 +546,7 @@ class ProgramUnits {
 					return true;
 			}
 		// A member its specialization no longer has leaves the program, and what it reached with it.
-		for (name in last.unitNotes.keys())
+		for (name in last.waitingUnitNames())
 			if (!build.memberDemands.stays(name))
 				return true;
 		var lostRead = false;

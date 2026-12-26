@@ -124,38 +124,74 @@ The design and the order are in
 [docs/design/COMPILER_FOUNDATIONS.md](docs/design/COMPILER_FOUNDATIONS.md). Next
 steps, in order:
 
-- [ ] **List what a member edit makes again, and why (gap 2).**
-- [ ] **Pass the change through the pipeline (gap 1).** *Partial:* `IrStageChanges`
-  now flows continuously from `IrPipeline.assembly` through `IrPipeline.target`
-  with zero stages losing changes and zero whole-program stages left in
-  `WHOLE_IN_A_BODY_EDIT` on body edits (compared `513,419 -> 237,746 -> 9,488`
-  `-98.2%`, copied `442,915 -> 134,116 -> 2,078` `-99.5%`, first warm body edit
-  compared `396,572 -> 168,210 -> 9,533` `-94.3%` with zero change losses and
-  `body_edit_allocated_bytes` `123.6 -> 113.8 MB` `-7.96%`, `late body edit 1`
-  compared `105,994 -> 9,528` `-91.0%`, `line edit 1` compared `37,122 -> 7,285`
-  `-80.4%`, signature edit compared `897,424 -> 727,762 -> 607,702` and copied
-  `241,120 -> 109,082` `-54.8%`), line edits (compared
-  `404,889 -> 164,746`, copied `405,323 -> 96,524` `-76.2%`), and call edits
-  (compared `589,002 -> 216,516`, copied `496,199 -> 96,524` `-80.5%`, alloc
-  `117.8 MB -> 102.9 MB`), with zero-copy baseline borrowing for `finishAppends()`,
-  `finishReadsOnly()` (`enum-tag-lowering`, `enum-dynamic-dispatch`),
-  `array-factory`, `fresh-argument-clones`, and cache-hit passes, `IrStageRun`
-  change-scoped collection in `IrContributionSummary.collect` (`array types`,
-  `typed dispatch requests`, `enum specializations`, `interface call requests`)
-  and `IrWalkMemo.settle` (`dispatch-walk`, `entry-prune-walk`),
-  `SKIPPED <-> active` fast-path slot transitions with sweep-safe live holding,
-  SCC-preserving call edits in `IrInliner.runFast`, `IrStageRun` tracking in
-  `post-inline-prune`, `runtime-surface`, `closed-enum-tag-abi`,
-  `inline-enum-payloads`, and `value-constructor-joins`, and Phase 3A edit-#1
-  baseline sealing (`selfSettled` on `typed-interface-dispatch` /
-  `interface-dispatch` with real cold overlay tracking, numbered cold
-  `IrWholeProgramNullFold` round-2 walk, eager `IrTargetLowering.factsUnchanged`
-  seeding, `IrDeclarationTablesKept` interface/enum identity preservation across
-  `ProgramFacts` rebuilds, and `RecordedQueryKind.sealFilters` in
-  `betweenBuilds`, cutting Edit-#1 invalidation `13.29 MB / 23.1 ms -> 7.50 MB / 2.1 ms`).
-  *Remaining:* grow `ProgramChange` out of `IrStageChanges` so the front end
-  states it and the backend consumes it directly, then add the two-size test.
+- [x] **List what a member edit makes again, and why (gap 2).** Audited in Phase
+  3B on the incremental server (`perf-guard.py --only=incremental`,
+  `edit cost body edit` vs `edit cost method edit` adding private static
+  `IrInliner.guardEdit` to a 14-class file):
+  - *Settled 1-file body edit (`body edit 6`, `77.02 MB -> 64.07 MB`):* remaining
+    allocation is `ir-assembly` (`24.36 MB`), `typing-lowering` (`24.93 MB`:
+    `publication-prune-modules` `5.81 MB`, `typer-generated` `4.52 MB`,
+    `typer-metadata` `2.33 MB`, `publication-functions` `2.21 MB`,
+    `publication-index-rebuild` `2.15 MB`, `semantic-analysis` `1.65 MB`,
+    `publication-objects` `1.44 MB`, `typer-setup` `1.17 MB`), `backend-assembly`
+    (`5.52 MB`), `sections` (`4.02 MB`), `semantic` (`1.61 MB`), and
+    `source-snapshots` (`1.03 MB`).
+  - *1-file private member addition (`method edit`, `285.05 MB`, 61 functions
+    retyped due to line shifts in `IrInliner.hx` vs `97.60 MB` for 60-function
+    `call edit`):* the `~187 MB` gap over `call edit` comes from `ir-assembly`
+    (`105.42 MB` vs `26.76 MB`: structural length change triggers `dispatch-walk`,
+    `entry-prune-walk`, `enum-dynamic-dispatch`, `override-bridges`), `sections`
+    (`39.42 MB` vs `8.72 MB`: function-count change breaks `HlSectionWriter.continues`
+    re-linking), `semantic-analysis` (`26.89 MB` vs `1.85 MB`: `canReuseSemantic`
+    misses on declaration-fact bump and re-runs `SemanticProgram.analyze`),
+    `program-typing` (`46.79 MB` vs `21.97 MB`: `typer-class-bodies` `13.76 MB`,
+    `typer-generated` `13.54 MB`, `typer-setup` `7.80 MB` without
+    `registrationSummary`), `semantic` (`15.95 MB` vs `5.03 MB`, cut from
+    `18.91 MB` via `canSpliceSnap`), and `publication-objects` (`5.49 MB` vs
+    `1.49 MB`).
+- [x] **Pass the change through the pipeline (gap 1).** Completed in Phase 3B:
+  grew `ProgramChange` directly out of `IrStageChanges` (`previousPositions`,
+  `tablesUnchanged`, `producedStructural`, `diffOutputs`) and passed it
+  continuously from `IrStageMemos.startBuild` through `IrPipeline.assembly`
+  (`entry-prune`, `enum-dynamic-dispatch`, `enum-tag-lowering`, `runtime-surface`),
+  `IrPipeline.target` (`value-array-rewrite`, `inliner`, `post-inline-prune`),
+  and into the HashLink backend (`HlPlainBuild`, `IrSharedRuntimeCalls`
+  `.keepingLatest()` cache, `HlModuleAssembler`, `HlLower`, `HlSectionWriter`
+  dense encoder scratch & `hasDebug`), with zero-allocation single-insertion /
+  single-removal structural splicing in `IrFunctionStages.runMemoized` and
+  incremental per-function value-array rewriting in `IrValueArrayProgramRewrite`.
+  - *Measured Phase 3B impact:* settled body edit (`body edit 6`) allocated
+    `77.02 MB -> 64.07 MB` (`-16.8%`; AOT body edit 3 `0.14 s` / `0` GCs),
+    stage copies `2,078 -> 0` (`-100%`, eliminating all value-array sub-part
+    copies), comparisons `9,616 -> 7,368` (`-23.4%`), rewrites `23 -> 21`
+    (`WHOLE_IN_A_BODY_EDIT = []`, zero change losses), `ir-assembly`
+    `31.18 -> 24.36 MB`, `backend-assembly` `8.98 -> 5.52 MB` (`backend-functions`
+    `3.27 -> 0.78 MB`), `sections` `4.95 -> 4.02 MB`, `body_edit_allocated_bytes`
+    `113.72 -> 102.69 MB` (`-16.94%` vs baseline), `late_body_edit_allocated_bytes`
+    `78.68 -> 65.81 MB` (`-18.78%` vs baseline); `method edit` stage copies
+    `487,265 -> 0` (`-100%`), comparisons `431,587 -> 340,933` (`-21.0%`),
+    zero change losses; `signature edit` allocated `1,867.52 -> 1,777.27 MB`
+    (`-90.26 MB`, AOT wall `2.86 -> 2.67 s`), comparisons `673,892 -> 518,970`
+    (`-23.0%`), copies `302,807 -> 205,430` (`-32.2%`), zero change losses.
+  - Added two-size O(changed) scaling test `twoSizeScaling` in
+    `tests/compiler/WarmRebuildReuseMain.hx` (6 vs 48 extra reachable modules,
+    +252 user functions) proving byte-identical output, zero `ProgramChange`
+    losses, zero body-edit copies, identical stage rewrites, and non-scaling
+    comparisons on both settled body edits and private member additions.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
+  *Partial (Phase 3B):* cached `DemandDeclarations` and `hasNativeAnnotations` on
+  `SemanticProgram` (`typer-setup` `2.40 -> 1.17 MB`), reused `lifetimeGroups`
+  and `enums` in `SemanticProgram.replaceBodies`, added lazily cached
+  `ProgramUnitsMark.waitingUnitNames()` / `memberNoteSummary()` /
+  `dropUnaskedVerified`, incremental `OpenedStructuresCache` in `SessionScope`,
+  pre-indexed `PublishedObjects` + `sameClosurePlan` fast check (raising
+  `heldPublishedObjects` multi-class limit `8 -> 32`), copy-on-write
+  `generatedByModule` inner maps, and single-module `canSpliceSnap` in
+  `SemanticAssembly` (`method edit` `semantic` `18.91 -> 15.95 MB`,
+  `contribution-reuse` `2.47 -> 0.74 ms`). *Remaining:* per-member
+  `SemanticProgram` / `TypedDeclarations` patching so adding/editing a private
+  member avoids full `SemanticProgram.analyze`, `typer-class-bodies`,
+  `typer-generated`, and `HlSectionWriter` full relink (`~187 MB` gap above).
 - [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
   IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
   `1,250.0 -> 1,215.2 MiB`, live UI `346.97 -> 328.10 MB / 312.9 MiB`, `IrBody`
@@ -194,11 +230,11 @@ steps, in order:
 Known costs and leftovers:
 
 - **Body edit:** typing (~19M insns) and semantic assembly (~15M insns) at 1,200
-  units; settled body-edit IR copies are down to 2,078 (`-99.5%`, only value-array
-  sub-parts); *(Done in Phase 3A: first warm body edit after a cold build now
-  matches settled edits at `9,533` comparisons with zero whole-program stages or
-  change losses, and `DeclarationFacts`/`StoredPurity` read filters are sealed in
-  `betweenBuilds()`.)*
+  units; *(Done in Phase 3A & 3B: first warm body edit matches settled edits at
+  zero whole-program stages / zero change losses; Phase 3B cut settled body-edit
+  IR copies `2,078 -> 0` (`-100%`), comparisons `9,616 -> 7,368`, and settled
+  allocation `77.02 -> 64.07 MB` via end-to-end `ProgramChange` into the
+  HashLink backend and front-end setup/prune/publication cuts.)*
 - **Signature edit:** mostly per changed function. *(Done: live moved-slot caller
   scans read cached `HlFunction.referencedSlots()`, cutting live UI
   `incremental-backend` from 18 ms to 14 ms; `IrLoadStoreForwarding.incomingFields`

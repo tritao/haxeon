@@ -131,7 +131,7 @@ class IrEntryPrune {
 			?changes:compiler.ir.pipeline.IrFunctionStages.IrStageChanges):IrPruneResult {
 		var received = changes == null ? 0 : changes.producer;
 		var inPrevious = changes == null ? 0 : changes.previous;
-		var inCurrent = changes == null ? null : changes.current;
+		var inCurrent = changes == null || changes.previousPositions != null ? null : changes.current;
 		var inPrefix = changes == null ? 0 : changes.prefix;
 		var walkRun = changes == null ? null : changes.outputRun(program.functions.length);
 		if (changes != null)
@@ -373,6 +373,8 @@ class IrEntryPrune {
 						initDerivedSlots.push(slot);
 				}
 			}
+			var prevSentRun = cache == null ? 0 : cache.sentRun;
+			var prevOutFns = cache == null ? null : cache.functionsOut;
 			var runNumber = stageMemos.nextRun();
 			stageMemos.entryPruneCache.set({
 				receivedRun: received,
@@ -392,8 +394,12 @@ class IrEntryPrune {
 				initDerivedSlots: initDerivedSlots,
 				result: result
 			});
-			if (changes != null)
-				changes.produced(runNumber, 0, null, program.functions.length);
+			if (changes != null) {
+				if (prevSentRun != 0 && prevOutFns != null)
+					changes.diffOutputs(runNumber, prevSentRun, prevOutFns, outFns, outFns.length);
+				else
+					changes.produced(runNumber, 0, null, outFns.length);
+			}
 		}
 		return result;
 	}

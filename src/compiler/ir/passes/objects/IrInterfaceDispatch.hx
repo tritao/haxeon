@@ -298,7 +298,8 @@ class IrInterfaceDispatch {
 		var memos = stageMemos, start = functions.length;
 		// What the changes say of the functions given, read before the overlay below updates them for the functions this leaves.
 		var received = changes == null ? 0 : changes.producer,
-			told = changes != null && changes.previous != 0 ? changes.current : null,
+			told = changes != null && changes.previous != 0 && changes.previousPositions == null
+				? changes.current : null,
 			toldPrevious = changes == null ? 0 : changes.previous,
 			toldPrefix = changes == null ? 0 : changes.prefix,
 			summaryRun = changes == null ? null : changes.outputRun(functions.length);
