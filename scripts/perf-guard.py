@@ -9,7 +9,7 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --repin=REV=REASON       move both frozen inputs (input_revision, ui_input_revision) to REV, a commit
                                                    origin/main holds, and write the metrics measured on them that moved beyond
                                                    their tolerance either way, the higher ones with the move and REASON beside them
-    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project or live)
+    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project, live or lsp)
     scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
                                                    session (see below): a few minutes, for a change to the IR, the backends or
                                                    the typer
@@ -118,11 +118,13 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, "tests", "perf", "self-compile-baseline.json")
 INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline.json")
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
+LSP_BASELINE = os.path.join(ROOT, "tests", "perf", "lsp-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # What the frozen input pins: the program compiled, `src` and the libraries under `lib`. The standard library ships with the compiler,
@@ -134,6 +136,7 @@ PROGRAM_DIRECTORIES = ["src", "lib"]
 ENTRY = "compiler.driver.CompilerMain"
 INPUT_ENTRY = "compiler.driver.CompilerMain"
 SERVER_ENTRY = "cli.CompilerServer"
+LSP_ENTRY = "editor.lsp.LspMain"
 # Where the measured programs and the trees they compile are written (measured_root), set by main. A compile's work follows the
 # length of the paths it reads and writes, so under the output directory, whose path is the checkout's, two checkouts would
 # measure differently with nothing else changed. The logs stay in the output directory.
@@ -1778,6 +1781,460 @@ def measure_live_edits(out, owners=False):
     return metrics
 
 
+# The LSP part (tests/perf/lsp-baseline.json): `editor.lsp.LspMain` over real stdio JSON-RPC (`--no-server --build-cache=off
+# --unit-cache=off`), measuring both `.hx` compiler-backed sessions and zero-compiler `.hxon` sessions (`LspHxon`). Each
+# workload runs a timed session (cold open diagnostics, warm repeated `didChange` -> diagnostics + hover + completion +
+# definition/formatting, peak/steady RSS) and a heap-census session (`HAXEON_PEAK_CENSUS=lsp-analyze-done` / `lsp-hxon-pull-done`,
+# `HL_GC_CENSUS_PAGES_ONLY=1`) so live bytes and per-edit live growth are deterministic and machine-independent.
+LSP_WARM_EDITS = 2
+LSP_EDIT_REPEATS = 10
+
+
+def file_uri(path):
+    return "file://" + urllib.parse.quote(os.path.abspath(path))
+
+
+def process_memory(pid):
+    """Current and peak resident set (VmRSS, VmHWM) in bytes for `pid`."""
+    with open(f"/proc/{pid}/status") as source:
+        rows = dict(line.split(":", 1) for line in source.read().splitlines() if ":" in line)
+    return int(rows["VmRSS"].split()[0]) * 1024, int(rows["VmHWM"].split()[0]) * 1024
+
+
+class LspSession:
+    """Drives `editor.lsp.LspMain` over stdio JSON-RPC with Content-Length framing."""
+
+    def __init__(self, command, cwd, env, log_path):
+        self.log = open(log_path, "w")
+        self.process = subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=self.log)
+        self.next_id = 1
+        self.notifications = []
+
+    def _send(self, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.process.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
+        self.process.stdin.flush()
+
+    def _read_one(self):
+        length = None
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise SystemExit(f"perf-guard: LSP server closed stdout unexpectedly; log: {self.log.name}")
+            if line in (b"\r\n", b"\n"):
+                break
+            lower = line.decode("ascii", errors="ignore").lower()
+            if lower.startswith("content-length:"):
+                length = int(lower.split(":", 1)[1].strip())
+        if length is None:
+            raise SystemExit(f"perf-guard: LSP server sent frame without Content-Length; log: {self.log.name}")
+        body = self.process.stdout.read(length)
+        if len(body) != length:
+            raise SystemExit(f"perf-guard: truncated LSP frame; log: {self.log.name}")
+        return json.loads(body.decode("utf-8"))
+
+    def notify(self, method, params):
+        self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def request(self, method, params):
+        request_id = self.next_id
+        self.next_id += 1
+        self._send({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params})
+        while True:
+            message = self._read_one()
+            if "id" in message and message["id"] == request_id and "method" not in message:
+                if "error" in message:
+                    raise SystemExit(f"perf-guard: LSP {method} failed: {message['error']}; log: {self.log.name}")
+                return message.get("result")
+            if "id" in message and "method" in message:
+                # Server-initiated request (e.g. client/registerCapability).
+                self._send({"jsonrpc": "2.0", "id": message["id"], "result": None})
+            else:
+                self.notifications.append(message)
+
+    def initialize(self, root, name):
+        root_uri = file_uri(root)
+        result = self.request("initialize", {
+            "processId": os.getpid(),
+            "rootUri": root_uri,
+            "workspaceFolders": [{"uri": root_uri, "name": name}],
+            "capabilities": {
+                "textDocument": {
+                    "hover": {"contentFormat": ["markdown", "plaintext"]},
+                    "completion": {"completionItem": {"snippetSupport": False}},
+                }
+            },
+        })
+        if not result or "capabilities" not in result:
+            raise SystemExit(f"perf-guard: LSP initialize returned no capabilities; log: {self.log.name}")
+        self.notify("initialized", {})
+
+    def stop(self):
+        try:
+            if self.process.poll() is None:
+                self.request("shutdown", None)
+                self.notify("exit", None)
+                self.process.stdin.close()
+                self.process.wait(timeout=30)
+        except (OSError, subprocess.TimeoutExpired, SystemExit):
+            self.process.kill()
+            self.process.wait()
+        self.log.close()
+
+
+def prepare_lsp_hx_workspace(directory):
+    """Realistic multi-file `.hx` workspace: tests/perf/small-project plus 20 cross-referencing inventory modules."""
+    shutil.rmtree(directory, ignore_errors=True)
+    shutil.copytree(SMALL_PROJECT, directory)
+    inventory = os.path.join(directory, "src", "inventory")
+    for index in range(20):
+        with open(os.path.join(inventory, f"Catalog{index:02d}.hx"), "w") as target:
+            target.write(
+                f"package inventory;\n\n"
+                f"/** Generated benchmark module {index:02d}. */\n"
+                f"class Catalog{index:02d} {{\n"
+                f"\tpublic final code:Int = {index};\n\n"
+                f"\tpublic function new() {{}}\n\n"
+                f"\tpublic function score(item:Item, weight:Float):Float\n"
+                f"\t\treturn item.value() * weight + code;\n\n"
+                f"\tpublic static function summary(stock:Stock):String\n"
+                f"\t\treturn Report.money(stock.total());\n"
+                f"}}\n"
+            )
+    main_path = os.path.join(directory, "src", "Main.hx")
+    with open(main_path) as source:
+        main_text = source.read()
+    lines = main_text.splitlines()
+    render_line = next(i for i, line in enumerate(lines) if "Report.render(" in line)
+    render_col = lines[render_line].index("Report.render(") + len("Report.")
+    return main_path, main_text, render_line, render_col
+
+
+def prepare_lsp_hxon_workspace(directory):
+    """Realistic multi-file `.hxon` workspace: schema, 10 imported catalogs (200 walls), and 5 plans with `#ref`s."""
+    shutil.rmtree(directory, ignore_errors=True)
+    os.makedirs(os.path.join(directory, "schemas"))
+    os.makedirs(os.path.join(directory, "plans", "catalog"))
+    schema = (
+        'schema "Building" {\n'
+        '  block "Building" { labels = 1 children = ["wall", "pipe", "space"] }\n'
+        '  block "wall" { labels = 1 field "material" { type = "String" default = "brick" } }\n'
+        '  block "pipe" {\n'
+        '    labels = 1\n'
+        '    field "system" { type = "String" values = ["power", "water", "drainage"] default = "power"'
+        ' description = "What it carries." }\n'
+        '    field "through" { type = "reference:wall" required = false }\n'
+        '    field "hidden" { type = "Bool" required = false }\n'
+        '  }\n'
+        '  block "space" {\n'
+        '    labels = 1\n'
+        '    field "height" { type = "quantity:length" default = 2400mm }\n'
+        '    field "walls" { type = "List<reference:wall>" required = false }\n'
+        '  }\n'
+        '}\n'
+    )
+    with open(os.path.join(directory, "schemas", "building.schema.hxon"), "w") as target:
+        target.write(schema)
+    imports = []
+    for catalog in range(10):
+        rel = f"catalog/walls_{catalog}.hxon"
+        imports.append(f'import "{rel}"')
+        walls = [f'wall "Wall {catalog}-{wall}" #wall-{catalog}-{wall} {{ material = "oak" }}' for wall in range(20)]
+        with open(os.path.join(directory, "plans", rel), "w") as target:
+            target.write("\n".join(walls) + "\n")
+    body = [
+        'Building "Tower" {',
+        '  defaults space { height = 2600mm }',
+        '  pipe "Main" #main { system = "power" through = #wall-0-0 }',
+        '  space "Hall" #hall { walls = [#wall-0-0, #wall-1-1, #wall-2-2] }',
+    ] + [
+        f'  space "Room {room}" #room-{room} {{ height = {2400 + room * 10}mm walls = [#wall-{room % 10}-{room % 20}] }}'
+        for room in range(30)
+    ] + ['}']
+    house_text = "\n".join(imports) + "\n\n" + "\n".join(body) + "\n"
+    house_path = os.path.join(directory, "plans", "house.hxon")
+    with open(house_path, "w") as target:
+        target.write(house_text)
+    for plan in range(1, 5):
+        with open(os.path.join(directory, "plans", f"other_{plan}.hxon"), "w") as target:
+            target.write(house_text.replace('Building "Tower"', f'Building "Tower {plan}"'))
+    lines = house_text.splitlines()
+    pipe_line = next(i for i, line in enumerate(lines) if 'pipe "Main"' in line)
+    ref_col = lines[pipe_line].index("#wall-0-0") + 2
+    return house_path, house_text, pipe_line, ref_col
+
+
+def parse_census_live(log_path, mark):
+    """The live bytes (in bytes) from every `census <mark> total ... live L MB` line in `log_path`."""
+    prefix = f"census {mark} total "
+    values = []
+    with open(log_path) as source:
+        for line in source:
+            if line.startswith(prefix):
+                words = line.split()
+                values.append(round(float(words[words.index("live") + 1]) * 1048576))
+    return values
+
+
+def measure_lsp_hx(command, workspace, out):
+    """Timed + RSS session and heap-census session for a multi-file `.hx` LSP workspace."""
+    main_path, orig_text, render_line, render_col = prepare_lsp_hx_workspace(workspace)
+    main_uri = file_uri(main_path)
+    total_edits = LSP_WARM_EDITS + LSP_EDIT_REPEATS
+
+    def edited_text(index):
+        return orig_text.replace('stock.remove("pear", 1);', f'stock.remove("pear", {index + 2});')
+
+    # Session 1: timed latency and RSS without heap census.
+    timed_log = os.path.join(out, "lsp-hx-timed.log")
+    started = time.monotonic()
+    session = LspSession(command, workspace, dict(os.environ), timed_log)
+    diag_ms, hover_ms, comp_ms, def_ms, rss_samples = [], [], [], [], []
+    try:
+        session.initialize(workspace, "lsp-hx")
+        session.notify("textDocument/didOpen", {
+            "textDocument": {"uri": main_uri, "languageId": "haxeon", "version": 1, "text": orig_text}
+        })
+        cold_diag = session.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+        cold_open_ms = (time.monotonic() - started) * 1000.0
+        if cold_diag.get("items"):
+            raise SystemExit(f"perf-guard: lsp .hx cold diagnostic had errors: {cold_diag['items'][:2]}")
+        cold_rss, _ = process_memory(session.process.pid)
+        for index in range(total_edits):
+            text = edited_text(index)
+            t0 = time.monotonic()
+            session.notify("textDocument/didChange", {
+                "textDocument": {"uri": main_uri, "version": index + 2},
+                "contentChanges": [{"text": text}],
+            })
+            diag = session.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+            t_diag = (time.monotonic() - t0) * 1000.0
+            if diag.get("items"):
+                raise SystemExit(f"perf-guard: lsp .hx edit {index + 1} diagnostic had errors: {diag['items'][:2]}")
+
+            t0 = time.monotonic()
+            hover = session.request("textDocument/hover", {
+                "textDocument": {"uri": main_uri},
+                "position": {"line": render_line, "character": render_col + 2},
+            })
+            t_hover = (time.monotonic() - t0) * 1000.0
+            if not hover or "render" not in json.dumps(hover):
+                raise SystemExit(f"perf-guard: lsp .hx hover missed Report.render: {hover}")
+
+            t0 = time.monotonic()
+            completion = session.request("textDocument/completion", {
+                "textDocument": {"uri": main_uri},
+                "position": {"line": render_line, "character": render_col},
+            })
+            t_comp = (time.monotonic() - t0) * 1000.0
+            items = completion.get("items", []) if isinstance(completion, dict) else (completion or [])
+            if not any(item.get("label") == "render" for item in items):
+                raise SystemExit(f"perf-guard: lsp .hx completion missed 'render' ({len(items)} items)")
+
+            t0 = time.monotonic()
+            definition = session.request("textDocument/definition", {
+                "textDocument": {"uri": main_uri},
+                "position": {"line": render_line, "character": render_col + 2},
+            })
+            t_def = (time.monotonic() - t0) * 1000.0
+            target_uri = definition["uri"] if isinstance(definition, dict) else (definition[0]["uri"] if definition else "")
+            if not target_uri.endswith("Report.hx"):
+                raise SystemExit(f"perf-guard: lsp .hx definition did not resolve to Report.hx: {definition}")
+
+            rss, _ = process_memory(session.process.pid)
+            if index >= LSP_WARM_EDITS:
+                diag_ms.append(t_diag)
+                hover_ms.append(t_hover)
+                comp_ms.append(t_comp)
+                def_ms.append(t_def)
+                rss_samples.append(rss)
+        steady_rss, peak_rss = process_memory(session.process.pid)
+    finally:
+        session.stop()
+
+    # Session 2: deterministic heap census per analysis (`lsp-analyze-done`).
+    census_log = os.path.join(out, "lsp-hx-census.log")
+    census_env = dict(os.environ, HAXEON_PEAK_CENSUS="lsp-analyze-done", HL_GC_CENSUS_PAGES_ONLY="1",
+                      HL_GC_MARK_SERIAL="1")
+    census = LspSession(command, workspace, census_env, census_log)
+    try:
+        census.initialize(workspace, "lsp-hx")
+        census.notify("textDocument/didOpen", {
+            "textDocument": {"uri": main_uri, "languageId": "haxeon", "version": 1, "text": orig_text}
+        })
+        census.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+        for index in range(total_edits):
+            census.notify("textDocument/didChange", {
+                "textDocument": {"uri": main_uri, "version": index + 2},
+                "contentChanges": [{"text": edited_text(index)}],
+            })
+            census.request("textDocument/diagnostic", {"textDocument": {"uri": main_uri}})
+    finally:
+        census.stop()
+
+    live = parse_census_live(census_log, "lsp-analyze-done")
+    expected_samples = 1 + total_edits
+    if len(live) < expected_samples:
+        raise SystemExit(f"perf-guard: lsp .hx census recorded {len(live)} analyses, expected at least {expected_samples}; "
+                         f"log: {census_log}")
+    settled = live[1 + LSP_WARM_EDITS:expected_samples]
+    rss_growth = max(0, rss_samples[-1] - rss_samples[0])
+    print(f"perf-guard: lsp .hx   cold open {cold_open_ms:5.1f} ms (RSS {cold_rss / 1048576.0:.1f} MB), "
+          f"warm median diag {median(diag_ms):.2f} ms, hover {median(hover_ms):.2f} ms, "
+          f"completion {median(comp_ms):.2f} ms, definition {median(def_ms):.2f} ms; "
+          f"steady RSS {steady_rss / 1048576.0:.1f} MB, peak RSS {peak_rss / 1048576.0:.1f} MB, "
+          f"RSS delta {rss_growth / 1048576.0:+.1f} MB, live {settled[-1] / 1048576.0:.1f} MB "
+          f"(growth {(settled[-1] - settled[0]) / 1048576.0:+.1f} MB)")
+    return {
+        "lsp_hx_cold_open_ms": round(cold_open_ms, 1),
+        "lsp_hx_edit_diagnostics_ms": round(median(diag_ms), 2),
+        "lsp_hx_hover_ms": round(median(hover_ms), 2),
+        "lsp_hx_completion_ms": round(median(comp_ms), 2),
+        "lsp_hx_definition_ms": round(median(def_ms), 2),
+        "lsp_hx_peak_rss_bytes": peak_rss,
+        "lsp_hx_steady_rss_bytes": steady_rss,
+        "lsp_hx_live_bytes": settled[-1],
+        "lsp_hx_live_growth_bytes": settled[-1] - settled[0],
+    }
+
+
+def measure_lsp_hxon(command, workspace, out):
+    """Timed + RSS session and heap-census session for a multi-file zero-compiler `.hxon` LSP workspace."""
+    house_path, orig_text, pipe_line, ref_col = prepare_lsp_hxon_workspace(workspace)
+    house_uri = file_uri(house_path)
+    total_edits = LSP_WARM_EDITS + LSP_EDIT_REPEATS
+
+    def edited_text(index):
+        return orig_text.replace("height = 2600mm", f"height = {2600 + index + 1}mm")
+
+    # Session 1: timed latency and RSS without heap census.
+    timed_log = os.path.join(out, "lsp-hxon-timed.log")
+    started = time.monotonic()
+    session = LspSession(command, workspace, dict(os.environ), timed_log)
+    diag_ms, hover_ms, comp_ms, fmt_ms, rss_samples = [], [], [], [], []
+    try:
+        session.initialize(workspace, "lsp-hxon")
+        session.notify("textDocument/didOpen", {
+            "textDocument": {"uri": house_uri, "languageId": "hxon", "version": 1, "text": orig_text}
+        })
+        cold_diag = session.request("textDocument/diagnostic", {"textDocument": {"uri": house_uri}})
+        cold_open_ms = (time.monotonic() - started) * 1000.0
+        if cold_diag.get("items"):
+            raise SystemExit(f"perf-guard: lsp .hxon cold diagnostic had errors: {cold_diag['items'][:2]}")
+        cold_rss, _ = process_memory(session.process.pid)
+        for index in range(total_edits):
+            text = edited_text(index)
+            t0 = time.monotonic()
+            session.notify("textDocument/didChange", {
+                "textDocument": {"uri": house_uri, "version": index + 2},
+                "contentChanges": [{"text": text}],
+            })
+            diag = session.request("textDocument/diagnostic", {"textDocument": {"uri": house_uri}})
+            t_diag = (time.monotonic() - t0) * 1000.0
+            if diag.get("items"):
+                raise SystemExit(f"perf-guard: lsp .hxon edit {index + 1} diagnostic had errors: {diag['items'][:2]}")
+
+            t0 = time.monotonic()
+            hover = session.request("textDocument/hover", {
+                "textDocument": {"uri": house_uri},
+                "position": {"line": pipe_line, "character": ref_col},
+            })
+            t_hover = (time.monotonic() - t0) * 1000.0
+            if not hover or "#wall-0-0" not in json.dumps(hover):
+                raise SystemExit(f"perf-guard: lsp .hxon hover missed #wall-0-0: {hover}")
+
+            t0 = time.monotonic()
+            completion = session.request("textDocument/completion", {
+                "textDocument": {"uri": house_uri},
+                "position": {"line": pipe_line, "character": ref_col},
+            })
+            t_comp = (time.monotonic() - t0) * 1000.0
+            items = completion.get("items", []) if isinstance(completion, dict) else (completion or [])
+            if len(items) != 200:
+                raise SystemExit(f"perf-guard: lsp .hxon completion returned {len(items)} items, expected 200")
+
+            t0 = time.monotonic()
+            formatted = session.request("textDocument/formatting", {
+                "textDocument": {"uri": house_uri},
+                "options": {"tabSize": 2, "insertSpaces": True},
+            })
+            t_fmt = (time.monotonic() - t0) * 1000.0
+            if not isinstance(formatted, list):
+                raise SystemExit(f"perf-guard: lsp .hxon formatting returned unexpected result: {formatted}")
+
+            rss, _ = process_memory(session.process.pid)
+            if index >= LSP_WARM_EDITS:
+                diag_ms.append(t_diag)
+                hover_ms.append(t_hover)
+                comp_ms.append(t_comp)
+                fmt_ms.append(t_fmt)
+                rss_samples.append(rss)
+        steady_rss, peak_rss = process_memory(session.process.pid)
+    finally:
+        session.stop()
+
+    # Session 2: deterministic heap census per pull (`lsp-hxon-pull-done`).
+    census_log = os.path.join(out, "lsp-hxon-census.log")
+    census_env = dict(os.environ, HAXEON_PEAK_CENSUS="lsp-hxon-pull-done", HL_GC_CENSUS_PAGES_ONLY="1",
+                      HL_GC_MARK_SERIAL="1")
+    census = LspSession(command, workspace, census_env, census_log)
+    try:
+        census.initialize(workspace, "lsp-hxon")
+        census.notify("textDocument/didOpen", {
+            "textDocument": {"uri": house_uri, "languageId": "hxon", "version": 1, "text": orig_text}
+        })
+        census.request("textDocument/diagnostic", {"textDocument": {"uri": house_uri}})
+        for index in range(total_edits):
+            census.notify("textDocument/didChange", {
+                "textDocument": {"uri": house_uri, "version": index + 2},
+                "contentChanges": [{"text": edited_text(index)}],
+            })
+            census.request("textDocument/diagnostic", {"textDocument": {"uri": house_uri}})
+    finally:
+        census.stop()
+
+    live = parse_census_live(census_log, "lsp-hxon-pull-done")
+    expected_samples = 1 + total_edits
+    if len(live) != expected_samples:
+        raise SystemExit(f"perf-guard: lsp .hxon census recorded {len(live)} pulls, expected {expected_samples}; "
+                         f"log: {census_log}")
+    settled = live[1 + LSP_WARM_EDITS:]
+    rss_growth = max(0, rss_samples[-1] - rss_samples[0])
+    print(f"perf-guard: lsp .hxon cold open {cold_open_ms:5.1f} ms (RSS {cold_rss / 1048576.0:.1f} MB), "
+          f"warm median diag {median(diag_ms):.2f} ms, hover {median(hover_ms):.2f} ms, "
+          f"completion {median(comp_ms):.2f} ms, formatting {median(fmt_ms):.2f} ms; "
+          f"steady RSS {steady_rss / 1048576.0:.1f} MB, peak RSS {peak_rss / 1048576.0:.1f} MB, "
+          f"RSS delta {rss_growth / 1048576.0:+.1f} MB, live {settled[-1] / 1048576.0:.1f} MB "
+          f"(growth {(settled[-1] - settled[0]) / 1048576.0:+.1f} MB)")
+    return {
+        "lsp_hxon_cold_open_ms": round(cold_open_ms, 1),
+        "lsp_hxon_edit_diagnostics_ms": round(median(diag_ms), 2),
+        "lsp_hxon_hover_ms": round(median(hover_ms), 2),
+        "lsp_hxon_completion_ms": round(median(comp_ms), 2),
+        "lsp_hxon_formatting_ms": round(median(fmt_ms), 2),
+        "lsp_hxon_peak_rss_bytes": peak_rss,
+        "lsp_hxon_steady_rss_bytes": steady_rss,
+        "lsp_hxon_live_bytes": settled[-1],
+        "lsp_hxon_live_growth_bytes": settled[-1] - settled[0],
+    }
+
+
+def measure_lsp(hl, out):
+    """Measures `.hx` compiler-backed and `.hxon` zero-compiler LSP sessions on deterministic multi-file workspaces."""
+    stdlib = measured_stdlib()
+    shutil.rmtree(stdlib, ignore_errors=True)
+    shutil.copytree(os.path.join(ROOT, "stdlib"), stdlib)
+    lsp_tool = run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path", LSP_ENTRY]).strip()
+    command = [hl, lsp_tool, f"--stdlib={stdlib}", "--no-server", "--build-cache=off", "--unit-cache=off"]
+    work = os.path.join(MEASURED, "lsp")
+    os.makedirs(work, exist_ok=True)
+    metrics = {}
+    metrics.update(measure_lsp_hx(command, os.path.join(work, "hx-workspace"), out))
+    metrics.update(measure_lsp_hxon(command, os.path.join(work, "hxon-workspace"), out))
+    return metrics
+
+
 # The metrics the compiler is optimized for, in the order of the priorities, and those that only guard against regressions:
 # each is (baseline, metric, label) and appears in the summary the run ends with. A primary metric's row is marked with `*`.
 PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
@@ -1792,7 +2249,10 @@ PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
            (SMALL_PROJECT_BASELINE, "aot_build_instructions", "cold build ahead of time"),
            (SMALL_PROJECT_BASELINE, "aot_check_instructions", "check ahead of time"),
            (INCREMENTAL_BASELINE, "server_live_bytes", "server live")]
-REGRESSION_GUARDS = [(BASELINE, "main_thread_instructions", "self-compile"), (BASELINE, "peak_rss_bytes", "self-compile peak")]
+REGRESSION_GUARDS = [(BASELINE, "main_thread_instructions", "self-compile"),
+                     (BASELINE, "peak_rss_bytes", "self-compile peak"),
+                     (LSP_BASELINE, "lsp_hx_live_bytes", "LSP .hx live"),
+                     (LSP_BASELINE, "lsp_hxon_live_bytes", "LSP .hxon live")]
 
 
 def summary(heading, metrics, compared):
@@ -1890,7 +2350,7 @@ def compare(path, metrics, update, raises, compared, machine_independent=False, 
 def baseline_metrics():
     """The names of the metrics the baselines hold."""
     names = set()
-    for path in (BASELINE, INCREMENTAL_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE):
+    for path in (BASELINE, INCREMENTAL_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE, LSP_BASELINE):
         with open(path) as source:
             names.update(json.load(source)["metrics"])
     return names
@@ -1959,7 +2419,7 @@ def main(arguments):
     machine_independent = "--machine-independent" in arguments
     owners = "--live-owners" in arguments
     use_cache = "--no-cache" not in arguments
-    parts = ["self-compile", "incremental", "small-project", "live"]
+    parts = ["self-compile", "incremental", "small-project", "live", "lsp"]
     raises = {}
     repin = None
     for argument in arguments:
@@ -1982,7 +2442,7 @@ def main(arguments):
     if machine_independent and (update or raises or repin):
         raise SystemExit("perf-guard: --machine-independent measures on a machine other than the baselines'; "
                          "--update, --raise and --repin write them from theirs")
-    if repin and (quick or len(parts) < 4):
+    if repin and (quick or len(parts) < 5):
         raise SystemExit("perf-guard: --repin moves the inputs every part measures, so it runs them all: drop --only and --quick")
     if repin:
         repin = move_frozen_inputs(*repin)
@@ -2104,6 +2564,9 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
     if "live" in parts:
         metrics, _ = timed("live", lambda: (measure_live_edits(out, owners), {}, not owners))
         gather(compare(LIVE_BASELINE, metrics, update, raises, compared, machine_independent, repin))
+    if "lsp" in parts:
+        metrics, _ = timed("lsp", lambda: (measure_lsp(hl, out), {}, True))
+        gather(compare(LSP_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     summary("primary", PRIMARY, compared)
     summary("regression guards", REGRESSION_GUARDS, compared)
     unmeasured = sorted(set(raises) - {name for _, name in compared})

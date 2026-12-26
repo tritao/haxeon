@@ -185,7 +185,11 @@ git submodule update --init --recursive vendor/nativekit packages/ui
 Move `ui_input_revision` deliberately, to measure a newer UI library (or when the frozen one no longer builds with the compiler),
 with `--repin` (below), in a commit of its own. The first run after the move extracts the new input and rebuilds the native
 libraries.
-`--only=self-compile`, `--only=incremental`, `--only=small-project` or `--only=live` runs one part. The `edit-replay-short` suite (`wave`)
+`--only=self-compile`, `--only=incremental`, `--only=small-project`, `--only=live` or `--only=lsp` runs one part.
+
+The `lsp` part (`tests/perf/lsp-baseline.json`) drives `editor.lsp.LspMain` directly over stdio JSON-RPC (`--no-server --build-cache=off --unit-cache=off`) against two deterministic multi-file workspaces: a 25-file `.hx` project (`tests/perf/small-project` plus 20 cross-referencing inventory modules) and a zero-compiler `.hxon` workspace (schema, 10 imported catalogs with 200 `#wall-*` blocks, and 5 plan files). For each workload it runs a timed session (cold open diagnostics, warm median `didChange` → diagnostics, hover, completion, and definition/formatting latency, plus peak and steady RSS) and a heap-census session (`HAXEON_PEAK_CENSUS=lsp-analyze-done` / `lsp-hxon-pull-done`, pages only) that gates deterministic live heap bytes and per-edit live growth (verifying `.hxon` stays zero-compiler at ~2 MB live heap and neither workload leaks across repeated edits).
+
+The `edit-replay-short` suite (`wave`)
 replays the last two commits that change `src/compiler` as warm builds in one server, each checked against a fresh build;
 `edit-replay` (`ci`) replays four. In a shallow clone each fetches the history it needs.
 
@@ -195,8 +199,8 @@ above the one-shot peak. They are marked `*` and summed up in the first line of 
 self-compile (instructions, wall, peak, allocation, live data) and the incremental allocation and function counts are regression
 guards.
 
-Each metric is compared with `tests/perf/self-compile-baseline.json`, `tests/perf/incremental-baseline.json` or
-`tests/perf/small-project-baseline.json` or `tests/perf/live-baseline.json`, which hold its
+Each metric is compared with `tests/perf/self-compile-baseline.json`, `tests/perf/incremental-baseline.json`,
+`tests/perf/small-project-baseline.json`, `tests/perf/live-baseline.json` or `tests/perf/lsp-baseline.json`, which hold its
 value and tolerance and why the tolerance is what it is. Above the tolerance the suite fails; below it the suite passes and asks
 for the baseline to be updated, so a gain is locked in. A baseline never moves up by itself: `--update` writes only the
 metrics that improved beyond their tolerance, so a metric that got worse within it stays where it was and a series of updates
@@ -269,6 +273,7 @@ A failure reproduces on a Linux x86-64 checkout at the same commit:
 ```sh
 python3 scripts/perf-guard.py --machine-independent     # what CI ran; without the option the instructions and times fail too
 python3 scripts/perf-guard.py --only=incremental        # one part, when the failing metric is there
+python3 scripts/perf-guard.py --only=lsp                # LSP .hx and .hxon latency, RSS and live-heap guard
 python3 tests/integration/test-edit-replay.py 16        # the same edits; its logs are in out/edit-replay
 bash tests/integration/test-store-restart.sh
 python3 tests/integration/test-edit-replay.py --restart 8

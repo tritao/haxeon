@@ -1,0 +1,95 @@
+{
+	"about": "scripts/perf-guard.py, lsp part: editor.lsp.LspMain over stdio JSON-RPC (--no-server --build-cache=off --unit-cache=off) on deterministic multi-file .hx (tests/perf/small-project plus 20 inventory modules) and zero-compiler .hxon (schema, 10 catalogs with 200 walls, 5 plans) workspaces. Measures cold open diagnostics, warm incremental didChange -> diagnostics + hover + completion + definition/formatting latencies, peak/steady RSS, and deterministic heap-census live bytes and per-edit live growth. Measured on Linux x86-64; scripts/perf-guard.py --update writes metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason). Tolerances are fractions of the value (tolerance) or absolute amounts (tolerance_abs).",
+	"metrics": {
+		"lsp_hx_cold_open_ms": {
+			"value": 399.0,
+			"tolerance": 0.5,
+			"why": "Cold startup (initialize + didOpen + initial pull diagnostics) for the multi-file .hx workspace. Wall varies with machine load, so tolerance catches stalls or added startup work."
+		},
+		"lsp_hx_edit_diagnostics_ms": {
+			"value": 6.1,
+			"tolerance_abs": 10.0,
+			"why": "Median incremental didChange -> pull diagnostics latency across 10 warm .hx body edits (analysis + LspLint)."
+		},
+		"lsp_hx_hover_ms": {
+			"value": 0.31,
+			"tolerance_abs": 3.0,
+			"why": "Median hover latency on a cross-module method call (`Report.render`) after warm .hx edits."
+		},
+		"lsp_hx_completion_ms": {
+			"value": 0.2,
+			"tolerance_abs": 3.0,
+			"why": "Median member completion latency after `Report.` on warm .hx edits."
+		},
+		"lsp_hx_definition_ms": {
+			"value": 0.11,
+			"tolerance_abs": 3.0,
+			"why": "Median go-to-definition latency resolving across modules to `Report.hx` on warm .hx edits."
+		},
+		"lsp_hx_peak_rss_bytes": {
+			"value": 291600000,
+			"tolerance": 0.12,
+			"why": "Peak resident set (VmHWM) of the .hx LSP process on the VM; gated loosely as JIT and collection timing move it."
+		},
+		"lsp_hx_steady_rss_bytes": {
+			"value": 208870000,
+			"tolerance": 0.12,
+			"why": "Steady resident set (VmRSS) at the end of 10 warm .hx edits; catches unbounded RSS growth."
+		},
+		"lsp_hx_live_bytes": {
+			"value": 16462643,
+			"tolerance": 0.03,
+			"why": "Deterministic GC heap live bytes after settled warm .hx edits (`HAXEON_PEAK_CENSUS=lsp-analyze-done`, pages only). Repeats to the census's 0.1 MB step across runs and machines."
+		},
+		"lsp_hx_live_growth_bytes": {
+			"value": 0,
+			"tolerance_abs": 314572,
+			"why": "Live heap growth over 10 warm .hx edits after warm-up; catches per-edit SourceFile, LspLint, or semantic-model retention leaks."
+		},
+		"lsp_hxon_cold_open_ms": {
+			"value": 316.0,
+			"tolerance": 0.5,
+			"why": "Cold startup (initialize + didOpen + initial pull diagnostics) for the zero-compiler multi-file .hxon workspace."
+		},
+		"lsp_hxon_edit_diagnostics_ms": {
+			"value": 1.6,
+			"tolerance_abs": 5.0,
+			"why": "Median didChange -> pull diagnostics latency across 10 warm .hxon edits with schema and reference validation."
+		},
+		"lsp_hxon_hover_ms": {
+			"value": 0.16,
+			"tolerance_abs": 3.0,
+			"why": "Median #ref hover latency on an imported catalog block after warm .hxon edits (guards LspHxon programCache hit path)."
+		},
+		"lsp_hxon_completion_ms": {
+			"value": 3.5,
+			"tolerance_abs": 5.0,
+			"why": "Median #ref completion latency across 200 imported catalog walls (guards cached HxonScan headers)."
+		},
+		"lsp_hxon_formatting_ms": {
+			"value": 0.31,
+			"tolerance_abs": 3.0,
+			"why": "Median document formatting latency on the multi-file .hxon plan document."
+		},
+		"lsp_hxon_peak_rss_bytes": {
+			"value": 291000000,
+			"tolerance": 0.12,
+			"why": "Peak resident set (VmHWM) of the zero-compiler .hxon LSP process on the VM."
+		},
+		"lsp_hxon_steady_rss_bytes": {
+			"value": 180010000,
+			"tolerance": 0.12,
+			"why": "Steady resident set (VmRSS) at the end of 10 warm .hxon edits."
+		},
+		"lsp_hxon_live_bytes": {
+			"value": 1992294,
+			"tolerance_abs": 314572,
+			"why": "Deterministic GC heap live bytes after settled warm .hxon edits (`HAXEON_PEAK_CENSUS=lsp-hxon-pull-done`, pages only). Stays under 2 MB because LspHxon never constructs LanguageService or loads stdlib; any accidental compiler initialization fails this gate."
+		},
+		"lsp_hxon_live_growth_bytes": {
+			"value": 0,
+			"tolerance_abs": 262144,
+			"why": "Live heap growth over 10 warm .hxon edits after warm-up; catches programCache/file-table retention leaks."
+		}
+	}
+}
