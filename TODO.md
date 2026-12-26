@@ -178,19 +178,67 @@ steps, in order:
     losses, zero body-edit copies, identical stage rewrites, and non-scaling
     comparisons on both settled body edits and private member additions.
 - [ ] **Facts per member, field place and method entry past the front end (gap 2).**
-  *Partial (Phase 3B):* cached `DemandDeclarations` and `hasNativeAnnotations` on
-  `SemanticProgram` (`typer-setup` `2.40 -> 1.17 MB`), reused `lifetimeGroups`
-  and `enums` in `SemanticProgram.replaceBodies`, added lazily cached
-  `ProgramUnitsMark.waitingUnitNames()` / `memberNoteSummary()` /
-  `dropUnaskedVerified`, incremental `OpenedStructuresCache` in `SessionScope`,
-  pre-indexed `PublishedObjects` + `sameClosurePlan` fast check (raising
-  `heldPublishedObjects` multi-class limit `8 -> 32`), copy-on-write
-  `generatedByModule` inner maps, and single-module `canSpliceSnap` in
-  `SemanticAssembly` (`method edit` `semantic` `18.91 -> 15.95 MB`,
-  `contribution-reuse` `2.47 -> 0.74 ms`). *Remaining:* per-member
-  `SemanticProgram` / `TypedDeclarations` patching so adding/editing a private
-  member avoids full `SemanticProgram.analyze`, `typer-class-bodies`,
-  `typer-generated`, and `HlSectionWriter` full relink (`~187 MB` gap above).
+  *Partial (Phase 3B & 3C):*
+  - *Phase 3B:* cached `DemandDeclarations` and `hasNativeAnnotations` on
+    `SemanticProgram` (`typer-setup` `2.40 -> 1.17 MB`), reused `lifetimeGroups`
+    and `enums` in `SemanticProgram.replaceBodies`, added lazily cached
+    `ProgramUnitsMark.waitingUnitNames()` / `memberNoteSummary()` /
+    `dropUnaskedVerified`, incremental `OpenedStructuresCache` in `SessionScope`,
+    pre-indexed `PublishedObjects` + `sameClosurePlan` fast check (raising
+    `heldPublishedObjects` multi-class limit `8 -> 32`), copy-on-write
+    `generatedByModule` inner maps, and single-module `canSpliceSnap` in
+    `SemanticAssembly` (`method edit` `semantic` `18.91 -> 15.95 MB`,
+    `contribution-reuse` `2.47 -> 0.74 ms`).
+  - *Phase 3C (private-member edit fast path):*
+    - Incremental `SemanticProgram.patchClasses` & `DeclarationIndex.patchClasses`
+      with `CanonicalDigest.sameClassHeaders`, monotonic `DeclarationIndex.revision`,
+      and transactional `SessionState.registerDeclarationRollback` / `undoUntaken()`
+      rollback on failed builds; `FrontendTypingPhase` keeps `setupAgain = false`,
+      `nativeOrder`, and `registrationSummary` across member-only class patches.
+    - Narrowed `DeclarationFacts.ownerDecisionsVersion` (tagging `OWNER_BODY` on
+      generic classes' `Members` and instance-method `Signature` facts in
+      `DeclarationPrints`) so non-generic class member edits preserve
+      `ProgramTypeUses.resolved` across all generic owner specializations; enabled
+      incremental `registrationSummary` reuse on `partialKept`, copy-on-write
+      `typedNatives`, skipped kept `enumAbstractsInOrder`/`AbstractUnits.validate`,
+      avoided cloning carried non-`$keypath:` `TypedClass` in `ProgramTyperReuse`,
+      and enabled `canSpliceSnap` for `settledWarm`/`staticExtensions` in
+      `SemanticAssembly`.
+    - Structural single-insert/remove fast paths with `+16` headroom arrays across
+      `IrValueDynamicDispatch`, `IrOverrideBridges`, `IrEnumDynamicDispatch`,
+      `IrEntryPrune`, `IrPipeline` (`dispatch-walk`, `enum-dynamic-dispatch-input`,
+      `generic-owner-erasure`), `IrTypeAwareWalk`, `IrLiveness`, and `IrWalkMemo`;
+      `IrTypeDescriptors` preserves `__type_is_instance` across member-only
+      patches and patches only changed 128-descriptor initializer chunks in
+      `initializersOf`.
+    - Isolated each `__init$type-descriptors*` chunk into its own section in
+      `HlSectionWriter.homeOf`, decoupled `hasDebug` and `constantOfGlobal`/
+      `valueOfGlobal` reuse from exact function-count equality, reused encoder
+      scratch serially for small pending sets, and extended `HlLower`'s
+      `usedFastLower` fast path across structural function-count changes
+      (`test-store-restart.sh` stays at 0 decoded stored bodies).
+    - *Measured Phase 3C impact (on frozen `feef0ef61` input, `perf-guard --only=incremental --no-cache` + diagnostic breakdown):*
+      `edit cost method edit` allocated `337,979,608 -> 183,754,152` bytes
+      (`322.32 -> 175.24 MB`, `-45.6%`, wall `0.53 -> 0.35 s`, `0` GCs);
+      diagnostic `method edit` total `315.32 -> 171.17 MB` (`-45.7%`):
+      `semantic-analysis` `25.64 -> 3.08 MB` (`-88.0%`), `program-typing`
+      `44.50 -> 25.78 MB` (`-42.1%`: `typer-setup` `7.44 -> 1.27 MB`,
+      `typer-class-bodies` `13.12 -> 0.00 MB`, `typer-generated`
+      `12.93 -> 4.47 MB`), `publication-objects` `5.23 -> 1.42 MB` (`-72.8%`),
+      `ir-assembly` `132.57 -> 58.84 MB` (`-55.6%`), `sections`
+      `37.60 -> 11.54 MB` (`-69.3%`, only `2 of 895` sections encoded);
+      `method edit undo` `353.40 -> 213.92 MB` (`ir-assembly` `112.20 -> 43.26 MB`);
+      `signature_edit_allocated_bytes` also improved `1,818.30 -> 1,737.17 MB`
+      (`-81.13 MB`, `-4.5%`) and `body_edit_allocated_bytes`
+      `115.06 -> 111.86 MB` (`-3.20 MB`).
+    - Extended `twoSizeScaling` and added `privateMemberEditReuseAndRollback` in
+      `tests/compiler/WarmRebuildReuseMain.hx` verifying `--check-reuse`,
+      byte-identical cold output, non-scaling rewrites/copies/encoded sections on
+      uncalled/called private member additions & removals, and transactional
+      rollback after declaration and typing errors.
+  - *Remaining:* field/method-level incremental `DemandedBodies` & `ProgramUnits`
+    preservation on member removal (`method edit undo` `semantic` / `prune-modules`),
+    and per-member edits on generic classes / fields.
 - [ ] **Memory by kind (gap 3).** *Partial:* Phase 1 packed input/shared/inlined
   IR, live `HlFunction` bodies, and RLE `HlFunction.debugLocations` (plain server
   `1,250.0 -> 1,215.2 MiB`, live UI `346.97 -> 328.10 MB / 312.9 MiB`, `IrBody`
