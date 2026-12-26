@@ -255,7 +255,8 @@ class CliBuildCommands {
 		var home = Cli.haxeonHome(),
 			app = program == null ? project.manifest.app : null,
 			webHost = app != null && targetInfo.isWasm() ? AppRunner.webHost(project, home) : null;
-		NativeTargetSupport.validate(project, targetInfo, webHost != null || (command == Test && targetInfo.isWasm()));
+		NativeTargetSupport.validate(project, targetInfo, webHost != null || (command == Test && targetInfo.isWasm()),
+			targetInfo.isWasm());
 		if (hostBuild) {
 			// An app builds through its runner project (docs/design/PROJECT_BUILDS.md); a script or another program as before.
 			if (app != null && options.profile)

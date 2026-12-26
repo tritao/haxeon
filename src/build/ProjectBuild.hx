@@ -141,13 +141,15 @@ class ProjectBuild {
 		timings.add("resolve", options.resolutionMs == null ? 0.0 : options.resolutionMs);
 		if (instrument)
 			defines = defines.concat(instrumentDefines(project));
+		var skipUnsupportedWasmNative = buildTarget.isWasm() && !nativesFromHost;
 		var environment = new BuildEnvironment(project.root, outputDirectory(project, instrument), BuildProfile.Release,
 			buildTarget, null,
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
 				nativesFromHost || scope == Check
 				|| scope == CompilerOnly ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
-				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true),
+				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true,
+				skipUnsupportedWasmNative),
 			lowerStarted = Sys.time() * 1000.0;
 		var execution = PlanLowerer.lower(plan,
 			new LoweringContext(environment, {
@@ -171,6 +173,7 @@ class ProjectBuild {
 				reportStyle: timingsEnabled ? shown.withVerbosity(Verbosity.Diagnostic) : shown,
 				checkOnly: scope == Check,
 				skipNative: scope == CompilerOnly,
+				skipUnsupportedWasmNative: skipUnsupportedWasmNative,
 				scriptModule: options.scriptModule,
 				webHost: webHost,
 				webRunner: options.webRunner,

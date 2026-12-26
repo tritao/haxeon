@@ -212,7 +212,7 @@ class CliDocAndFormatCommands {
 	public static function webHostOf(project:ResolvedProject, target:Target):Null<String> {
 		var webHost = target.isWasm() && project.manifest.app != null ? AppRunner.webHost(project,
 			Cli.haxeonHome()) : null;
-		NativeTargetSupport.validate(project, target, webHost != null);
+		NativeTargetSupport.validate(project, target, webHost != null, target.isWasm());
 		return webHost;
 	}
 

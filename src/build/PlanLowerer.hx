@@ -68,7 +68,11 @@ class PlanLowerer {
 			var nativePackages = new Map<String, Bool>(),
 				skipNative = context.nativesFromHost || context.checkOnly || context.skipNative;
 			for (resolvedPackage in project.packages.packages)
-				if (!skipNative && (resolvedPackage.nativeSources.length > 0
+				if (!skipNative
+					&& !(context.skipUnsupportedWasmNative
+					&& NativeTargetSupport.isSkippedForWasm(resolvedPackage.manifest.native,
+					context.environment.target))
+					&& (resolvedPackage.nativeSources.length > 0
 					|| (resolvedPackage.manifest.native != null
 					&& (resolvedPackage.manifest.native.cmake != null
 					|| resolvedPackage.manifest.native.cargo != null)))) {

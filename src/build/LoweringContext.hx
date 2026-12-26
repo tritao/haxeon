@@ -46,6 +46,7 @@ typedef LoweringOptions = {
 	final ?reportStyle:compiler.driver.ReportStyle;
 	final ?checkOnly:Bool;
 	final ?skipNative:Bool;
+	final ?skipUnsupportedWasmNative:Bool;
 	final ?scriptModule:String;
 	final ?webHost:String;
 	final ?webRunner:String;
@@ -131,6 +132,9 @@ class LoweringContext {
 	public final checkOnly:Bool;
 	public final skipNative:Bool;
 
+	/** Skip host-only `[native]` blocks whose `native.targets` do not include the Wasm build target. */
+	public final skipUnsupportedWasmNative:Bool;
+
 	public final scriptModule:Null<String>;
 
 	public final webHost:Null<String>;
@@ -180,6 +184,7 @@ class LoweringContext {
 		this.reportStyle = given.reportStyle == null ? compiler.driver.ReportStyle.DEFAULT : given.reportStyle;
 		this.checkOnly = given.checkOnly == true;
 		this.skipNative = given.skipNative == true;
+		this.skipUnsupportedWasmNative = given.skipUnsupportedWasmNative == true;
 		this.scriptModule = given.scriptModule;
 		this.webHost = given.webHost;
 		this.webRunner = given.webRunner;

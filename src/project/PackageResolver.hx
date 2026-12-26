@@ -27,7 +27,8 @@ class PackageResolver {
 	 * then `manifestPath` only places it, in the directory that must exist, and no file is read for it. `locked` follows
 	 * `lockfile`, whose graph the result must match; a registry entry whose version is gone (an upgraded SDK no longer has it)
 	 * or out of the manifest's range is picked again within the range, unless `strict` (`--locked`). When `requireNativeInputs`
-	 * is `false` (used by `haxeon check`, `haxeon doc` and `haxeon workspace check`), native build inputs under `[native]` are
+	 * is `false` (used by `haxeon check`, `haxeon doc` and `haxeon workspace check`), or when resolving for a Wasm target and a
+	 * package's `[native]` block does not declare support for that Wasm target, native build inputs under `[native]` are
 	 * normalized without requiring them to exist on disk; Haxe sources, generators and FFI files are still validated.
 	 */
 	public function resolve(manifestPath:String, ?lockfile:PackageLockfile, locked:Bool = false, ?target:Target,
@@ -119,28 +120,30 @@ class PackageResolver {
 				ffiAudits:Array<ResolvedFfiAudit> = [];
 			var native = manifest.native;
 			if (native != null) {
-				nativeSources = requireNativeInputs ? resolveFiles(resolvedRoot, native.sources, manifest.packageName,
+				var requirePackageNative = requireNativeInputs
+					&& (!requestedTarget.isWasm() || native.supportsTarget(requestedTarget));
+				nativeSources = requirePackageNative ? resolveFiles(resolvedRoot, native.sources, manifest.packageName,
 					"native source") : resolveOptionalPaths(resolvedRoot, native.sources);
-				includeDirs = requireNativeInputs ? [
+				includeDirs = requirePackageNative ? [
 					for (includeDir in native.includeDirs)
 						resolveDirectory(resolvedRoot, includeDir, "native include directory", manifest.packageName)
 				] : resolveOptionalPaths(resolvedRoot, native.includeDirs);
 				var cmake = native.cmake;
 				if (cmake != null) {
-					if (requireNativeInputs)
+					if (requirePackageNative)
 						resolveDirectory(resolvedRoot, cmake.source, "native CMake source directory",
 							manifest.packageName);
-					nativeCMakeInputs = requireNativeInputs ? [
+					nativeCMakeInputs = requirePackageNative ? [
 						for (input in cmake.inputs)
 							resolveInput(resolvedRoot, input, "native CMake input", manifest.packageName)
 					] : resolveOptionalPaths(resolvedRoot, cmake.inputs);
 				}
 				var cargo = native.cargo;
 				if (cargo != null) {
-					nativeCargoManifest = requireNativeInputs ? resolveFiles(resolvedRoot, [cargo.manifest],
+					nativeCargoManifest = requirePackageNative ? resolveFiles(resolvedRoot, [cargo.manifest],
 						manifest.packageName, "native Cargo manifest")[0]
 						: resolveOptionalPath(resolvedRoot, cargo.manifest);
-					nativeCargoInputs = requireNativeInputs ? [
+					nativeCargoInputs = requirePackageNative ? [
 						for (input in cargo.inputs)
 							resolveInput(resolvedRoot, input, "native Cargo input", manifest.packageName)
 					] : resolveOptionalPaths(resolvedRoot, cargo.inputs);

@@ -89,6 +89,7 @@ class WorkspaceGeneratorMain {
 		testGeneratorBuildGraphIncrementalAndWorkspaceMerge();
 		testWorkspaceCheckSubcommand();
 		testCheckSkipsMissingNativeInputs();
+		testWasmSkipsHostOnlyNativeCmake();
 		Sys.println("PASS: workspace manifests, canonical units, CMake prefix scope, HXON schema codegen, and workspace check");
 	}
 
@@ -1010,6 +1011,178 @@ schema "rig" {
 		var buildPlanErr = buildPlan.stderr.toString() + buildPlan.stdout.toString();
 		expect(buildPlan.status != 0 && buildPlanErr.indexOf("native CMake input") >= 0,
 			'haxeon build --plan must fail with missing native CMake input error (exit=${buildPlan.status}):\n$buildPlanErr');
+
+		FileTree.remove(root);
+	}
+
+	/**
+	 * A pure-Haxeon `--target wasm-gc` or `--target wasm32` build must skip transitive host-only `[native]` CMake
+	 * dependencies (including missing CMake source directories or uninitialized vendor submodule inputs) while preserving
+	 * host input validation and explicit Wasm-targeted `[native]` providers.
+	 */
+	static function testWasmSkipsHostOnlyNativeCmake():Void {
+		var root = temporaryDirectory("wasm-skip-host-native"),
+			nativeDep = Path.join([root, "collisionkit_native"]),
+			missingDirDep = Path.join([root, "missing_cmake_dir"]),
+			midLib = Path.join([root, "mid"]),
+			appDir = Path.join([root, "app"]),
+			wasmNativeDep = Path.join([root, "wasm_native"]),
+			wasmAppDir = Path.join([root, "wasm_app"]),
+			launcher = Path.join([sdk(), "bin", Sys.systemName() == "Windows" ? "haxeon.exe" : "haxeon"]),
+			resolver = new PackageResolver(new PathSourceAcquirer());
+
+		// Transitive host-only CMake package with a CMakeLists that fails if configured and missing vendor submodule inputs.
+		ensureDirectory(Path.join([nativeDep, "src", "collisionkit"]));
+		ensureDirectory(Path.join([nativeDep, "native"]));
+		ensureDirectory(Path.join([nativeDep, "ffi"]));
+		File.saveContent(Path.join([nativeDep, "src", "collisionkit", "NativeApi.hx"]),
+			"package collisionkit;\nclass NativeApi {\n\tpublic static function unused():Int return 7;\n}\n");
+		File.saveContent(Path.join([nativeDep, "native", "CMakeLists.txt"]),
+			'cmake_minimum_required(VERSION 3.21)\nmessage(FATAL_ERROR "wasm build must not configure host CMake")\n');
+		File.saveContent(Path.join([nativeDep, "ffi", "collisionkit.hxi"]),
+			'interface CollisionKit @target("portable") @library("collisionkit_core") {\n\textern fn ck_ping() -> i32;\n}\n');
+		File.saveContent(Path.join([nativeDep, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "collisionkit_native"\n\n'
+			+ '[native.cmake]\nsource = "native"\ntarget = "collisionkit_core"\nlibrary = "collisionkit_core"\n'
+			+ 'inputs = ["native/vendor/coal/CMakeLists.txt"]\n\n'
+			+ '[ffi]\ninterfaces = ["ffi/collisionkit.hxi"]\n');
+
+		// Second host-only CMake package whose CMake source directory itself does not exist.
+		ensureDirectory(Path.join([missingDirDep, "src", "missingdir"]));
+		File.saveContent(Path.join([missingDirDep, "src", "missingdir", "Helper.hx"]),
+			"package missingdir;\nclass Helper {\n\tpublic static function value():Int return 1;\n}\n");
+		File.saveContent(Path.join([missingDirDep, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "missing_cmake_dir"\n\n'
+			+ '[native]\ntargets = ["host"]\n\n'
+			+ '[native.cmake]\nsource = "native/absent"\ntarget = "absent_native"\nlibrary = "absent_native"\n');
+
+		// Intermediate pure-Haxeon library depending on both host-only native packages.
+		ensureDirectory(Path.join([midLib, "src", "mid"]));
+		File.saveContent(Path.join([midLib, "src", "mid", "Math.hx"]),
+			"package mid;\nclass Math {\n\tpublic static function answer():Int return 42;\n}\n");
+		File.saveContent(Path.join([midLib, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "mid"\n\n'
+			+ '[dependencies]\ncollisionkit_native = { path = "../collisionkit_native" }\n'
+			+ 'missing_cmake_dir = { path = "../missing_cmake_dir" }\n');
+
+		// Pure-Haxeon entry app using only `mid.Math`.
+		ensureDirectory(Path.join([appDir, "src"]));
+		File.saveContent(Path.join([appDir, "src", "Main.hx"]),
+			'import mid.Math;\nclass Main {\n\tpublic static function main():Void {\n'
+			+ '\t\tif (Math.answer() != 42) throw "bad";\n\t}\n}\n');
+		var appManifest = Path.join([appDir, "haxeon.toml"]);
+		File.saveContent(appManifest,
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "pure_wasm_app"\n\n'
+			+ '[dependencies]\nmid = { path = "../mid" }\n');
+
+		// 1. PackageResolver skips host-only native inputs on wasm-gc and wasm32, but still enforces them on host.
+		var wasmGc = Target.parse("wasm-gc"), wasm32 = Target.parse("wasm32");
+		var resolvedWasmGc = resolver.resolve(appManifest, null, false, wasmGc);
+		var resolvedCmake = resolvedWasmGc.packages.get("collisionkit_native");
+		expect(resolvedCmake != null && resolvedCmake.nativeCMakeInputs.length == 1
+			&& StringTools.endsWith(resolvedCmake.nativeCMakeInputs[0], "native/vendor/coal/CMakeLists.txt"),
+			"wasm-gc resolution should skip missing host-only CMake inputs while keeping normalized paths");
+		var resolvedWasm32 = resolver.resolve(appManifest, null, false, wasm32);
+		expect(resolvedWasm32.packages.get("missing_cmake_dir") != null,
+			"wasm32 resolution should skip missing host-only CMake source directories");
+		expectThrows(() -> resolver.resolve(appManifest), "native CMake");
+
+		// 2. BuildPlanner + PlanLowerer skip host-only native artifacts/actions on wasm-gc when requested.
+		var wasmEnv = new BuildEnvironment(resolvedWasmGc.root, Path.join([resolvedWasmGc.root, "build"]),
+			BuildProfile.Release, wasmGc),
+			wasmPlan = BuildPlanner.project(resolvedWasmGc, BuildIntent.Build, wasmGc, NativeArtifactDemand.Shared,
+				false, false, false, true),
+			wasmExecution = PlanLowerer.lower(wasmPlan,
+				new LoweringContext(wasmEnv, {
+					project: resolvedWasmGc,
+					output: new TargetLayout(wasmEnv).wasmModulePath("main"),
+					compilerHome: sdk(),
+					skipUnsupportedWasmNative: true
+				}));
+		expect(wasmPlan.toDebugString().indexOf("NativeSharedLibrary") < 0,
+			"wasm-gc plan must not include host-only NativeSharedLibrary artifacts");
+		for (act in wasmExecution.actions)
+			expect(!StringTools.startsWith(act.id.key(), "native-cmake-"),
+				'wasm-gc lowered plan must not include host-only CMake action ${act.id.key()}');
+
+		// 3. A package explicitly targeting wasm32 still validates inputs and plans native artifacts for wasm32.
+		ensureDirectory(Path.join([wasmNativeDep, "src", "wasmnative"]));
+		File.saveContent(Path.join([wasmNativeDep, "src", "wasmnative", "Api.hx"]),
+			"package wasmnative;\nclass Api {\n\tpublic static function ok():Int return 1;\n}\n");
+		File.saveContent(Path.join([wasmNativeDep, "haxeon.toml"]),
+			'version = 1\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "wasm_native"\n\n'
+			+ '[native]\ntargets = ["host", "wasm32"]\nsources = ["native/missing_wasm.c"]\n');
+		ensureDirectory(Path.join([wasmAppDir, "src"]));
+		File.saveContent(Path.join([wasmAppDir, "src", "Main.hx"]),
+			'import wasmnative.Api;\nclass Main {\n\tpublic static function main():Void { Api.ok(); }\n}\n');
+		var wasmAppManifest = Path.join([wasmAppDir, "haxeon.toml"]);
+		File.saveContent(wasmAppManifest,
+			'version = 1\nentry = "Main"\nsourceRoots = ["src"]\nscopeSourceRoots = false\nnullSafety = "strict"\n\n'
+			+ '[package]\nname = "explicit_wasm_native_app"\n\n'
+			+ '[dependencies]\nwasm_native = { path = "../wasm_native" }\n');
+		expectThrows(() -> resolver.resolve(wasmAppManifest, null, false, wasm32), "native source");
+		// On wasm-gc, wasm_native (targets = ["host", "wasm32"]) does NOT target wasm-gc, so it is skipped.
+		var resolvedExplicitOnGc = resolver.resolve(wasmAppManifest, null, false, wasmGc);
+		expect(resolvedExplicitOnGc.packages.get("wasm_native") != null,
+			"wasm-gc resolution should skip a native package whose targets list only host and wasm32");
+
+		// 4. End-to-end CLI: wasm-gc check, plan, and full build succeed; wasm32 build succeeds; host plan still fails.
+		var checkGc = ProcessRunner.captureBytes(launcher, [
+			"check",
+			"--target",
+			"wasm-gc",
+			"--project",
+			appDir
+		], root);
+		expect(checkGc.status == 0,
+			'haxeon check --target wasm-gc must succeed with host-only CMake deps (exit=${checkGc.status}):\n${checkGc.stderr.toString()}\n${checkGc.stdout.toString()}');
+
+		var planGc = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--target",
+			"wasm-gc",
+			"--plan",
+			"--project",
+			appDir
+		], root);
+		var planGcOut = planGc.stdout.toString() + planGc.stderr.toString();
+		expect(planGc.status == 0 && planGcOut.indexOf("native-cmake-") < 0,
+			'haxeon build --target wasm-gc --plan must succeed without host CMake actions (exit=${planGc.status}):\n$planGcOut');
+
+		var buildGc = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--target",
+			"wasm-gc",
+			"--project",
+			appDir
+		], root);
+		expect(buildGc.status == 0 && FileSystem.exists(Path.join([appDir, "build", "wasm-gc", "main.wasm"])),
+			'haxeon build --target wasm-gc must produce main.wasm (exit=${buildGc.status}):\n${buildGc.stderr.toString()}\n${buildGc.stdout.toString()}');
+
+		var buildWasm32 = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--target",
+			"wasm32",
+			"--project",
+			appDir
+		], root);
+		expect(buildWasm32.status == 0 && FileSystem.exists(Path.join([appDir, "build", "wasm32", "main.wasm"])),
+			'haxeon build --target wasm32 must produce main.wasm (exit=${buildWasm32.status}):\n${buildWasm32.stderr.toString()}\n${buildWasm32.stdout.toString()}');
+
+		var hostPlan = ProcessRunner.captureBytes(launcher, [
+			"build",
+			"--plan",
+			"--project",
+			appDir
+		], root);
+		var hostPlanOut = hostPlan.stderr.toString() + hostPlan.stdout.toString();
+		expect(hostPlan.status != 0 && hostPlanOut.indexOf("native CMake") >= 0,
+			'host haxeon build --plan must still fail on missing native CMake inputs (exit=${hostPlan.status}):\n$hostPlanOut');
 
 		FileTree.remove(root);
 	}

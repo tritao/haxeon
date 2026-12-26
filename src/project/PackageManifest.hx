@@ -33,6 +33,18 @@ class NativeManifest {
 		this.cargo = cargo;
 		this.supportedTargets = supportedTargets == null ? ["host", "android"] : supportedTargets.copy();
 	}
+
+	/** Whether this native provider declares support for `target` in `native.targets`. */
+	public function supportsTarget(target:Target):Bool {
+		for (supportedTarget in supportedTargets)
+			try {
+				if (Target.parse(supportedTarget).equals(target))
+					return true;
+			} catch (_:haxe.Exception) {
+				// PackageManifest validates these values; keep this check defensive.
+			}
+		return false;
+	}
 }
 
 class NativeCargoManifest {

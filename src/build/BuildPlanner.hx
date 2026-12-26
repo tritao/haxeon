@@ -38,8 +38,8 @@ class BuildPlanner {
 	 */
 	public static function project(project:ResolvedProject, intent:BuildIntent, target:Target,
 			nativeDemand:NativeArtifactDemand, aheadOfTime:Bool = false, nativesFromHost:Bool = false,
-			consoleProgram:Bool = false):BuildPlan {
-		NativeTargetSupport.validate(project, target, nativesFromHost);
+			consoleProgram:Bool = false, skipUnsupportedWasmNative:Bool = false):BuildPlan {
+		NativeTargetSupport.validate(project, target, nativesFromHost, skipUnsupportedWasmNative);
 		var artifacts:Array<Artifact> = [],
 			nativeShared = new Map<String, ArtifactId>(),
 			nativeStatic = new Map<String, ArtifactId>(),
@@ -84,6 +84,9 @@ class BuildPlanner {
 			var thunkImports = [for (ffi in resolvedPackage.ffiImports) if (ffi.config.cxxThunks) ffi];
 			if (resolvedPackage.nativeSources.length == 0 && resolvedPackage.manifest.native == null
 				&& thunkImports.length == 0)
+				continue;
+			if (skipUnsupportedWasmNative
+				&& NativeTargetSupport.isSkippedForWasm(resolvedPackage.manifest.native, target))
 				continue;
 			var objects:Array<ArtifactId> = [],
 				baseObjects:Array<ArtifactId> = [],
