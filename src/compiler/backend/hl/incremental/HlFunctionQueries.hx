@@ -3,12 +3,10 @@ package compiler.backend.hl.incremental;
 import compiler.backend.hl.IrSharedRuntimeCalls.SharedCalls;
 import compiler.ir.Ir.IrNative;
 import compiler.ir.IrFunction;
-import compiler.ir.analysis.IrEdges;
 import compiler.ir.analysis.IrNonNullFields.IrFieldKeys;
 import compiler.ir.analysis.IrNonNullFields.IrFieldStores;
 import compiler.ir.reuse.IrFunctionValues;
 import compiler.ir.reuse.IrStageMemos.IrContributionSummary;
-import compiler.ir.reuse.IrWalkMemo;
 import compiler.query.ComputedQueryKind;
 import compiler.query.QueryDatabase;
 
@@ -43,12 +41,6 @@ class HlFunctionQueries {
 
 	/** The enums each function may need boxed descriptors of (`IrEnumRuntimeTypes.declarations`). */
 	public final enumUses:IrContributionSummary<String>;
-
-	/** The plain build's walk from the entry and its trim of the tables (`HlPlainBuild.reachable`). */
-	public final plainReach:IrWalkMemo<IrEdges, HlPlainBuild.HlPlainNames>;
-
-	/** Each function's edges, as `plainReach` reads them, kept with the store (`edgesOf`). */
-	final bodyEdges:IrFunctionValues<IrEdges>;
 
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
@@ -140,36 +132,9 @@ class HlFunctionQueries {
 		enumUses =
 			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-enum-uses")));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
-		bodyEdges = new IrFunctionValues<IrEdges>(database, "hl-body-edges", IrEdges.same)
-			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrEdges>((edges, _,
-			output) -> IrEdges.write(edges, table, output),
-			(input, _) -> IrEdges.read(table, input)));
-		plainReach = database.register(new IrWalkMemo<IrEdges, HlPlainBuild.HlPlainNames>("hl-plain-reach",
-			IrEdges.same))
-			.persistResultAs(table, bodyEdges.of, (names, _, output) -> {
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeSymbolSet(names.reachable, output);
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.natives, output);
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.globals, output);
-				compiler.ir.reuse.IrStageMemos.IrResultCodec.writeNameSet(names.classes, output);
-			}, (_, input) -> {
-			var reachable = compiler.ir.reuse.IrStageMemos.IrResultCodec.readSymbolSet(input),
-				natives = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
-				globals = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input),
-				classes = compiler.ir.reuse.IrStageMemos.IrResultCodec.readNameSet(input);
-			{
-				reachable: reachable,
-				natives: natives,
-				globals: globals,
-				classes: classes
-			};
-		});
 		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections());
 		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table));
 	}
-
-	/** The edges of `fn` for `plainReach`, kept by the function: read from its body only when the session has none for it. */
-	public inline function edgesOf(fn:IrFunction):IrEdges
-		return bodyEdges.made(fn, fn -> IrEdges.ofModule(fn));
 
 	/** A number for the tables a build's lowering makes, which no other tables of the session have. */
 	public function numberTables():Int

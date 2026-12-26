@@ -79,10 +79,14 @@ in enum/value conversion selection before their representations change.
   (`IrReachability`), rerun on the grown program; it is not a second walker. The prune happens after the second walk, before
   boxes, scalar rewrites and inlining, so everything after sees the reachable program. Dispatchers are built from reachable
   providers only.
-- **3b** (later): move provider generation to demand, driven by typed operations, so one walk before everything is enough (phase 1).
-  3b removes the first walk without changing the dispatch's signature beyond its input. It depends on a1's producers.
-- The backends' own prune after assembly stays until it removes nothing in check mode, then goes. Until then the same `IrReachability` is
-  called from both places.
+- **3b** (partial): `$value-dynamic-equal` (`IrValueDynamicDispatch`) is now demand-driven over structs that can actually escape
+  to `Dynamic` (direct `ToDyn`, dynamic casts, boxed interfaces, `Array<Dynamic>`, enum payloads, exports, or reflected object
+  fields), and Wasm GC's `__std_string` and `__haxeon_value_type_name` use a shared passive class-name table with deduplicated
+  `toString` dispatch instead of per-class code arms. Moving remaining provider generation (interface boxes, object reflection)
+  ahead of the walk so one walk before everything is enough remains open.
+- The plain HashLink backend's duplicate reachability walk (`HlPlainBuild.reachable`) is retired: `IrPipeline.target` runs
+  `IrWholeProgramNullFold.pruneOnly` in plain development builds (and full `run` in release), and `HlPlainBuild.trim` trims
+  declaration tables directly from the already-pruned functions (`IrReachability.trimTablesFromProgram`).
 
 **Live and hot-reload builds.** The first version does not prune live builds: a patch can still call any function, and a reachability
 change must not move the module's layout. This matches the backends today. The walk and the invariant still run on live builds in check

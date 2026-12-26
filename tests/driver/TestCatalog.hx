@@ -392,6 +392,7 @@ class TestCatalog {
 		"UnreachableDeclarationMain",
 		"WasmBackendMain",
 		"WasmStringFinalizationMain",
+		"DemandDynamicHelpersMain",
 		"WasmClosureReceiverRuntimeMain",
 		"ReflectionTagProjectionMain",
 		"FreshDynamicObjectSetFieldMain",

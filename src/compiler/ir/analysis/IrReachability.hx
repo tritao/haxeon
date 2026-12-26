@@ -263,6 +263,81 @@ class IrReachability {
 	}
 
 	/**
+	 * Trims `program.natives`, `program.staticFields`, and `program.objects` (plus dangling class method entries)
+	 * directly from the already-pruned `program.functions`, without running a second reachability walk.
+	 */
+	public static function trimTablesFromProgram(program:IrProgram):Void {
+		var objects = compiler.ir.IrObjectTable.ofIndex(IrProgramIndex.of(program)),
+			presentFunctions = new compiler.core.Symbol.SymbolMap<Bool>(),
+			usedNatives = new compiler.core.Symbol.SymbolMap<Bool>(),
+			accessedGlobals = new compiler.core.Symbol.SymbolMap<Bool>(),
+			kept:Map<String, Bool> = [],
+			classes:Array<String> = [],
+			endsUnreachable = false;
+		function keep(name:String):Void
+			if (!kept.exists(name)) {
+				kept.set(name, true);
+				classes.push(name);
+			}
+		function mention(type:IrType):Void
+			namedClasses(type, keep);
+		for (fn in program.functions) {
+			presentFunctions.set(fn.symbol.symbolId(), true);
+			functionTypes(fn, (_, type) -> mention(type));
+			var body = fn.encodedBody();
+			for (block in 0...body.blockCount()) {
+				var terminator = body.terminatorRow(block), row = body.firstRow(block);
+				while (row >= 0 && row != terminator) {
+					switch body.opcode(row) {
+						case IrOpcode.Call | IrOpcode.StaticClosure:
+							usedNatives.set(body.symbol(row).symbolId(), true);
+						case IrOpcode.GlobalGet | IrOpcode.GlobalSet:
+							accessedGlobals.set(body.symbol(row).symbolId(), true);
+						case IrOpcode.TypeDescriptor:
+							accessedGlobals.set(SymbolTable.intern(compiler.ir.passes.objects.IrTypeDescriptors
+								.global(body.symbol(row).name)),
+								true);
+						case IrOpcode.IteratorNext:
+							if (body.valueType(body.output(row)).match(Dyn | SharedRef | Structure(_)))
+								usedNatives.set(SymbolTable.intern("__array_get_any"), true);
+						case IrOpcode.StructureGet | IrOpcode.StructureSet:
+							IrStructureAccess.eachRequiredHelper(body, row,
+								name -> usedNatives.set(SymbolTable.intern(name), true));
+						default:
+					}
+					row = body.nextRow(row);
+				}
+				if (terminator >= 0 && body.opcode(terminator) == IrOpcode.Unreachable)
+					endsUnreachable = true;
+			}
+		}
+		program.natives = [
+			for (native in program.natives)
+				if (usedNatives.exists(SymbolTable.intern(native.name))
+				|| (endsUnreachable && native.name == "__unreachable")) native
+		];
+		program.staticFields = [
+			for (field in program.staticFields)
+				if (accessedGlobals.exists(SymbolTable.intern(field.name))) field
+		];
+		tableTypes(program, (_, type) -> mention(type));
+		var index = 0;
+		while (index < classes.length) {
+			var object = objects.get(classes[index++]);
+			if (object != null)
+				objectTypes(object, (_, type) -> mention(type));
+		}
+		program.objects = [for (object in program.objects)
+			if (kept.exists(object.name)) {
+				var methods = [
+					for (method in object.methods)
+						if (presentFunctions.exists(method.functionName.symbolId())) method
+				];
+				methods.length == object.methods.length ? object : IrObjectTools.withMethods(object, methods);
+			}];
+	}
+
+	/**
 	 * A closure that crosses a Dynamic boundary (`ToDyn` of one, `SafeCast` of Dynamic to one) with an enum stored inline in its
 	 * signature is adapted after this walk (`WasmScalarClosureEscapes`), and the adapter boxes and unboxes that enum: `keep` is
 	 * called with the names of those helpers, for every such enum of `type`.

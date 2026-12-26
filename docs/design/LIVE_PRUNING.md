@@ -176,7 +176,7 @@ ci-tier hot-reload suite and perf-guard's live part (first build, edits and serv
 | # | Slice | Size (est.) | Extra checks | Depends on |
 |---|---|---|---|---|
 | 1 | Host entry points in the live request's `exports`; live builds run the prune walk without pruning and report its counts. Folded into 3: the exports landed with it | +80 | the driver's live runs report the reach; a host started with a pruned module starts | — |
-| 2 | The reach set as an engine summary over per-function contributions, for plain builds; `IrWalkRecord` of the prune walk goes | −200 / +300 | `--check-reuse` recomputes contributions and the walk | engine slice 3 (or beside it) |
+| 2 | Retire the plain backend's duplicate reachability walk (`HlPlainBuild.reachable` / `hl-plain-reach`): plain dev builds run `IrWholeProgramNullFold.pruneOnly` at `post-inline-prune`, and `HlPlainBuild.trim` trims declaration tables directly from the pruned functions (`IrReachability.trimTablesFromProgram`). Landed | −220 / +100 | `--check-reuse`, `TrimTablesMain`, `perf-guard --only=codegen,small-project` | engine slice 3 (or beside it) |
 | 3 | Live prune on sections: layouts from declarations, the growing published set, `firstReached` carried, planner causes narrowed, live `--check-reuse`. Landed ("As built in slice 3") | −150 / +450 compiler, +60 fork | the new live edits; the patch mains; an Android watch run | 1, 2, MODULE_SECTIONS slice 4 |
 | 4 | Remove the unpruned path: the driver's unpruned runs, `--no-early-prune` and its `CompileOptions` switch. Landed | −150 | — | 3, two pushes |
 | 5 | IR generation on demand from the walk (REACHABILITY_WALK.md 3b) | not estimated | live data of unreached modules | 3 |
@@ -234,6 +234,9 @@ Landed as module sections slice 4c ([MODULE_SECTIONS.md](MODULE_SECTIONS.md), "A
   natives and the fork's patch linker to bind them).
 - **Reach on the engine.** The prune's walk is the session's walk (`IrTypeAwareWalk.runKept` over `IrWalkMemo`): per-function
   summaries as keys of the database and the walk's result memoized by what it read, so an edit that changes no summary or
-  table the walk read takes the reach set without walking, and one that does walks over held summaries. Publishing the reach
-  set as a `QuerySummary` for the stages after it, and the plain backend's second prune with its `IrWalkRecord`, are slice 2
-  and still open.
+  table the walk read takes the reach set without walking, and one that does walks over held summaries.
+- **Plain backend prune retired (slice 2).** `IrPipeline.target`'s `post-inline-prune` now runs for plain development builds too
+  (`IrWholeProgramNullFold.pruneOnly`, reusing the memoized round-0 reach walk without release null-folding), so every plain
+  build's functions are already pruned before `HashLinkBackendSession` and `CBackendSession`. `HlPlainBuild.reachable` and its
+  persisted `hl-plain-reach` / `hl-body-edges` queries are retired; `HlPlainBuild.trim` trims only declaration tables
+  (`IrReachability.trimTablesFromProgram`) from the already-pruned functions with no second reachability walk.
