@@ -5,6 +5,9 @@ import compiler.core.Diagnostic.CompileError;
 import compiler.core.Source.SourceFile;
 import compiler.types.NativeTypeDescriptor.NativeTypeAnnotationValue;
 import compiler.types.NativeTypeDescriptorCodec;
+import sys.FileSystem;
+import sys.io.File;
+import sys.io.Process;
 
 class NativeAnnotationsMain {
 	static function main():Void {
@@ -83,6 +86,110 @@ class NativeAnnotationsMain {
 			&& Type.enumEq(mixedValues[1].value, BoolValue(true))
 			&& Type.enumEq(mixedValues[2].value, IntValue(2)),
 			"a positional prefix may be combined with named arguments and defaults");
+
+		var colonNamedAnnotation = Frontend.typeFile(new SourceFile("ColonNamedAnnotations.hx",
+			"@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:annotation struct Options { public var label:String; public var enabled:Bool = true; public var retries:Int = 3; } "
+			+ "@:Options(retries: 5, label: \"server\") struct ColonConfig { "
+			+ "@:Range(min: 50.0) public var onlyMin:Float; "
+			+ "@:Range(max: 2000.0) public var onlyMax:Float; "
+			+ "@:Range(max: 5000.0, min: 50.0) public var reordered:Float; "
+			+ "@:Range(min: 50.0, max: 5000.0) public var ordered:Float; "
+			+ "@:Range(50.0, max: 5000.0) public var mixed:Float; "
+			+ "@:Range(50.0, 5000.0) public var positional:Float; "
+			+ "@:Range(min: -50, max: 5000.0) public var negInt:Float; "
+			+ "@:Range() public var defaults:Float; } "
+			+ "@:Options(\"client\", retries: 2) struct ColonMixedConfig { public var id:Int; }"),
+			Frontend.DEFAULT_TARGET, true),
+			colonConfig = requireDescriptor(colonNamedAnnotation.nativeTypeDescriptors, "ColonConfig"),
+			colonConfigArgs = colonConfig.annotationValues[0].arguments,
+			colonMixedArgs = requireDescriptor(colonNamedAnnotation.nativeTypeDescriptors,
+				"ColonMixedConfig").annotationValues[0].arguments;
+		expect(colonConfigArgs.length == 3
+			&& colonConfigArgs[0].name == "label"
+			&& Type.enumEq(colonConfigArgs[0].value, StringValue("server"))
+			&& colonConfigArgs[1].name == "enabled"
+			&& Type.enumEq(colonConfigArgs[1].value, BoolValue(true))
+			&& colonConfigArgs[2].name == "retries"
+			&& Type.enumEq(colonConfigArgs[2].value, IntValue(5)),
+			"colon-named annotation arguments must canonicalize by schema order and fill defaults");
+		expect(Type.enumEq(colonMixedArgs[0].value, StringValue("client"))
+			&& Type.enumEq(colonMixedArgs[1].value, BoolValue(true))
+			&& Type.enumEq(colonMixedArgs[2].value, IntValue(2)),
+			"positional prefix combined with colon-named arguments must work");
+		var fOnlyMin = colonConfig.fields[0].annotationValues[0].arguments,
+			fOnlyMax = colonConfig.fields[1].annotationValues[0].arguments,
+			fReordered = colonConfig.fields[2].annotationValues[0].arguments,
+			fOrdered = colonConfig.fields[3].annotationValues[0].arguments,
+			fMixed = colonConfig.fields[4].annotationValues[0].arguments,
+			fPositional = colonConfig.fields[5].annotationValues[0].arguments,
+			fNegInt = colonConfig.fields[6].annotationValues[0].arguments,
+			fDefaults = colonConfig.fields[7].annotationValues[0].arguments;
+		expect(fOnlyMin.length == 2 && fOnlyMin[0].name == "min"
+			&& Type.enumEq(fOnlyMin[0].value, FloatValue(50.0)) && fOnlyMin[1].name == "max"
+			&& Type.enumEq(fOnlyMin[1].value, NullValue),
+			"@:Range(min: 50.0) must keep min and default max to null");
+		expect(fOnlyMax.length == 2 && fOnlyMax[0].name == "min" && Type.enumEq(fOnlyMax[0].value, NullValue)
+			&& fOnlyMax[1].name == "max" && Type.enumEq(fOnlyMax[1].value, FloatValue(2000.0)),
+			"@:Range(max: 2000.0) must default min to null and keep max");
+		for (pair in [fReordered, fOrdered, fMixed, fPositional])
+			expect(pair.length == 2 && pair[0].name == "min" && Type.enumEq(pair[0].value, FloatValue(50.0))
+				&& pair[1].name == "max" && Type.enumEq(pair[1].value, FloatValue(5000.0)),
+				"reordered, ordered, mixed, and positional @:Range arguments must canonicalize identically");
+		expect(fNegInt.length == 2 && Type.enumEq(fNegInt[0].value, FloatValue(-50.0))
+			&& Type.enumEq(fNegInt[1].value, FloatValue(5000.0)),
+			"negative integer named annotation arguments must coerce cleanly to Null<Float>");
+		expect(fDefaults.length == 2 && Type.enumEq(fDefaults[0].value, NullValue)
+			&& Type.enumEq(fDefaults[1].value, NullValue),
+			"@:Range() with all defaults must emit both default values");
+
+		// Verify runtime typeInfo<T>().fields[i].annotationValues emission for named, mixed, and positional args.
+		var runtimeCompiler = new Compiler("stdlib");
+		runtimeCompiler.update("Main.hx",
+			'@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; }
+@:annotation struct Tag { public var name:String; public var priority:Int = 1; }
+@:Tag(priority: 7, name: "slider")
+struct Slider {
+	@:Range(min: 50.0) public var low:Float;
+	@:Range(max: 2000.0) public var high:Float;
+	@:Range(max: 5000.0, min: 50.0) public var both:Float;
+	@:Range(50.0, max: 5000.0) public var mixed:Float;
+	@:Range(50.0, 5000.0) public var pos:Float;
+	@:Range() public var empty:Float;
+}
+function main():Int {
+	var info = typeInfo<Slider>();
+	if (info.annotationValues.length != 1) return 1;
+	var tag = info.annotationValues[0];
+	if (tag.name != "Tag" || tag.arguments.length != 2) return 2;
+	if (tag.arguments[0].name != "name" || tag.arguments[0].value != "slider") return 3;
+	if (tag.arguments[1].name != "priority" || tag.arguments[1].value != 7) return 4;
+	var f0 = info.fields[0].annotationValues[0].arguments;
+	if (f0[0].name != "min" || f0[0].value != 50.0 || f0[1].name != "max" || f0[1].value != null) return 5;
+	var f1 = info.fields[1].annotationValues[0].arguments;
+	if (f1[0].name != "min" || f1[0].value != null || f1[1].name != "max" || f1[1].value != 2000.0) return 6;
+	for (idx in [2, 3, 4]) {
+		var args = info.fields[idx].annotationValues[0].arguments;
+		if (args[0].name != "min" || args[0].value != 50.0 || args[1].name != "max" || args[1].value != 5000.0)
+			return 10 + idx;
+	}
+	var f5 = info.fields[5].annotationValues[0].arguments;
+	if (f5[0].name != "min" || f5[0].value != null || f5[1].name != "max" || f5[1].value != null) return 7;
+	return 42;
+}');
+		var runtimeBytes = runtimeCompiler.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var runtimePath = "out/native-annotations-runtime.hl";
+		File.saveBytes(runtimePath, runtimeBytes);
+		var sdkDir = Sys.getEnv("HAXEON_SDK");
+		var hlBin = (sdkDir != null && sdkDir != "" ? sdkDir : "out/sdk") + "/bin/hl"
+			+ (Sys.systemName() == "Windows" ? ".exe" : "");
+		var child = new Process(hlBin, [runtimePath]);
+		var childOutput = child.stdout.readAll().toString() + child.stderr.readAll().toString(),
+			childCode = child.exitCode();
+		child.close();
+		if (FileSystem.exists(runtimePath))
+			FileSystem.deleteFile(runtimePath);
+		expect(childCode == 42, 'runtime typeInfo annotationValues test returned $childCode: $childOutput');
 
 		var incremental = new Compiler("stdlib");
 		incremental.update("schema/Range.hx",
@@ -181,6 +288,27 @@ class NativeAnnotationsMain {
 			+ "@:Options(label = \"server\", 2) struct Config { public var id:Int; }",
 			"Positional annotation arguments cannot follow named arguments");
 		expectTypeError("@:annotation struct Options { public var enabled:Bool = !false; }",
+			"compile-time scalar constants");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(step: 1.0) struct S { public var x:Float; }",
+			"unknown named argument \"step\"");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(min: 1.0, min: 2.0) struct S { public var x:Float; }",
+			"Duplicate named argument \"min\"");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(1.0, min: 2.0) struct S { public var x:Float; }",
+			"Duplicate named argument \"min\"");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(min: 1.0, 2.0) struct S { public var x:Float; }",
+			"Positional annotation arguments cannot follow named arguments");
+		expectTypeError("@:annotation struct Options { public var label:String; public var count:Int = 1; } "
+			+ "@:Options(count: 2) struct Config { public var id:Int; }",
+			"missing required argument \"label\"");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(max: \"high\") struct S { public var x:Float; }",
+			"annotation argument \"max\"");
+		expectTypeError("@:annotation struct Range { public var min:Null<Float> = null; public var max:Null<Float> = null; } "
+			+ "@:Range(min: 1.0 + 2.0) struct S { public var x:Float; }",
 			"compile-time scalar constants");
 		Sys.println("PASS: declared annotations are checked and typed values reach descriptors");
 	}

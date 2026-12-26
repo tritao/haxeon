@@ -1666,6 +1666,11 @@ class ExpressionTyper {
 		span:SourceSpan
 	}> {
 		return switch expression {
+			case NamedArgument(assignedName, value, span): {
+				name: assignedName,
+				value: value,
+				span: span
+			};
 			case AssignmentValue(compiler.syntax.Ast.AstStatement.Assignment(assignedName, value, _), span): {
 				name: assignedName,
 				value: value,
@@ -1713,6 +1718,12 @@ class ExpressionTyper {
 				var innerId = b.exprArg0At(id);
 				switch b.exprKindAt(innerId) {
 					case KIntLiteral: FloatValue(b.exprArg0At(innerId));
+					case KNegate:
+						var negatedId = b.exprArg0At(innerId);
+						switch b.exprKindAt(negatedId) {
+							case KIntLiteral: FloatValue(-b.exprArg0At(negatedId));
+							case _: invalidAnnotationConstant(annotation);
+						}
 					case _: invalidAnnotationConstant(annotation);
 				}
 			case KFloatToInt:

@@ -649,7 +649,17 @@ class Parser {
 			if (check(TokenKind.LeftParen) && startOf(current()) == endOf(previous())) {
 				advance();
 				if (!check(TokenKind.RightParen))
-					do arguments.push(parseExpression()) while (match(TokenKind.Comma));
+					do {
+						if (check(TokenKind.Identifier) && peekKind(1) == TokenKind.Colon) {
+							var nameToken = current(), argumentName = textOf(nameToken);
+							advance();
+							advance();
+							var value = parseExpression();
+							arguments.push(AstExpression.NamedArgument(argumentName, value,
+								spanFrom(nameToken, expressionSpan(value))));
+						} else
+							arguments.push(parseExpression());
+					} while (match(TokenKind.Comma));
 				var span = start.merge(spanOf(consume(TokenKind.RightParen)));
 				if (name == AstPredicates.BORROWED_METADATA && arguments.length != 0)
 					throw new CompileError(new Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
