@@ -585,6 +585,8 @@ class DemandedBodies {
 			mentionType(classDecl.base, classDecl.typeParameters, giver);
 			for (implemented in classDecl.interfaces)
 				mentionType(implemented, classDecl.typeParameters, giver);
+			if (classDecl.isStruct == true && classDecl.metadata.length > 0)
+				scanTypeAnnotations(classDecl.metadata, classDecl.typeParameters, name, giver);
 			for (field in classDecl.fields)
 				scanField(field, classDecl.typeParameters, name, giver);
 			return;
@@ -775,11 +777,66 @@ class DemandedBodies {
 		var initializer = field.initializer;
 		if (initializer != null)
 			DependencyScanner.scanExpression(initializer, dependencies, typeParameters);
-		for (meta in field.metadata)
-			for (arg in meta.arguments)
-				DependencyScanner.scanExpression(arg, dependencies, typeParameters);
+		if (typed && !field.isStatic && field.metadata.length > 0)
+			scanAnnotationMetadata(field.metadata, dependencies, typeParameters);
 		followBodyReferences(references, owners.get(owner + ".new") ?? names.declarationModule(owner), owner, giver);
 		release(dependencies);
+	}
+
+	/** Scans arguments of user-defined `@:annotation` metadata on a struct declaration. */
+	function scanTypeAnnotations(metadata:Array<AstMetadata>, typeParameters:Array<String>, owner:String,
+			giver:String):Void {
+		var dependencies = scanner(), references = required(dependencies);
+		if (scanAnnotationMetadata(metadata, dependencies, typeParameters))
+			followBodyReferences(references, names.declarationModule(owner), owner, giver);
+		release(dependencies);
+	}
+
+	/**
+	 * Scans arguments of user-defined `@:annotation` metadata (such as `@:Range(min: 6mm, max: 60mm)`) so referenced
+	 * unit abstracts and compile-time constants are demanded, while skipping built-in compiler directives like `@:allow`,
+	 * `@:access`, and `@:forward` whose arguments are not value expressions.
+	 */
+	function scanAnnotationMetadata(metadata:Array<AstMetadata>, dependencies:ScannedDependencies,
+			typeParameters:Array<String>):Bool {
+		var scannedAny = false;
+		for (meta in metadata) {
+			if (!isAnnotationType(meta.name))
+				continue;
+			scannedAny = true;
+			var references = dependencies.references;
+			if (references != null)
+				references.types.set(meta.name, true);
+			for (arg in meta.arguments)
+				switch arg {
+					case NamedArgument(_, value, _):
+						DependencyScanner.scanExpression(value, dependencies, typeParameters);
+					case AssignmentValue(Assignment(_, value, _), _):
+						DependencyScanner.scanExpression(value, dependencies, typeParameters);
+					default:
+						DependencyScanner.scanExpression(arg, dependencies, typeParameters);
+				}
+		}
+		return scannedAny;
+	}
+
+	function isAnnotationType(name:String):Bool {
+		var found = typeLookup(name);
+		if (found == null)
+			return false;
+		var classDecl = found.classes.get(name);
+		if (classDecl != null)
+			return hasAnnotationMarker(classDecl.metadata);
+		var abstractDecl = found.abstracts.get(name);
+		return abstractDecl != null && hasAnnotationMarker(abstractDecl.metadata);
+	}
+
+	static function hasAnnotationMarker(metadata:Null<Array<AstMetadata>>):Bool {
+		if (metadata != null)
+			for (entry in metadata)
+				if (entry.name == "annotation")
+					return true;
+		return false;
 	}
 
 	function scanner():ScannedDependencies {
