@@ -164,13 +164,17 @@ class IrBodyBuilder {
 	 * Empties the builder for a copy of `source`: the new body keeps its arguments, and every value of it under the same id, name
 	 * and type, so rows can be copied as they are. Rows, blocks and bindings start empty.
 	 */
-	public function startFrom(source:IrBody):Void {
+	public function startFrom(source:IrBody):Void
+		startFromWithNames(source, true);
+
+	function startFromWithNames(source:IrBody, copyNames:Bool):Void {
 		reset();
 		var limit = source.valueLimit();
 		for (id in 0...limit)
 			values.push2(source.valueTypeId(IrValueId.of(id)), -1);
-		for (name in source.valueNames)
-			valueNames.push(name);
+		if (copyNames)
+			for (name in source.valueNamesForPack())
+				valueNames.push(name);
 		for (index in 0...source.argumentCount())
 			argumentIds.push(source.argument(index));
 	}
@@ -206,7 +210,7 @@ class IrBodyBuilder {
 				floats.push(source.floats[aux]);
 				floats.length - 1;
 			case StringIndex:
-				strings.push(source.strings[aux]);
+				strings.push(source.string(row));
 				strings.length - 1;
 			case IntRun, SymbolRun, SymbolPair:
 				copyInts(source, aux, source.runLength(row));
@@ -224,8 +228,8 @@ class IrBodyBuilder {
 
 	/** Appends `source`'s debug binding `index`, its value replaced by `value`. */
 	public function copyBinding(source:IrBody, index:Int, value:IrValueId):Void {
-		bindingIdentities.push(source.bindingIdentities[index]);
-		bindingNames.push(source.bindingNames[index]);
+		bindingIdentities.push(source.bindingIdentity(index));
+		bindingNames.push(source.bindingName(index));
 		bindings.push4(source.bindingAnchor(index), source.bindingScopeStart(index), source.bindingScopeEnd(index),
 			value);
 	}
@@ -292,7 +296,8 @@ class IrBodyBuilder {
 			retention:IrRetention, ?builder:IrBodyBuilder):IrBody {
 		if (builder == null)
 			builder = new IrBodyBuilder();
-		builder.startFrom(source);
+		var shareNames = source.draftOf == null;
+		builder.startFromWithNames(source, !shareNames);
 		for (block in 0...source.blockCount()) {
 			builder.beginBlock(source.blockId(block));
 			var row = source.firstRow(block);
@@ -301,12 +306,17 @@ class IrBodyBuilder {
 				row = source.nextRow(row);
 			}
 		}
-		for (index in 0...source.bindingCount())
-			builder.copyBinding(source, index, source.bindingValue(index));
+		if (shareNames) {
+			for (index in 0...source.bindingCount())
+				builder.bindings.push4(source.bindingAnchor(index), source.bindingScopeStart(index),
+					source.bindingScopeEnd(index), source.bindingValue(index));
+		} else {
+			for (index in 0...source.bindingCount())
+				builder.copyBinding(source, index, source.bindingValue(index));
+		}
 		// The copy keeps every value and binding as it was, so its names are `source`'s: it shares them rather than copy them.
-		var names = source.draftOf == null && source.valueNames.length == builder.valueNames.length ? source : null;
-		return new IrBody(builder, name, kind, result, inlineHint, retention, null, null, null, names,
-			source.nonNullMask);
+		return new IrBody(builder, name, kind, result, inlineHint, retention, null, null, null,
+			shareNames ? source : null, source.nonNullMask);
 	}
 
 	/** Copies the linked rows and their values. The caller adds bindings before finishing the compact body. */
@@ -417,17 +427,18 @@ class IrBodyBuilder {
 		source.readColumn(IrBody.INTS, builder.ints);
 		for (value in source.floats)
 			builder.floats.push(value);
-		for (value in source.strings)
+		for (value in source.stringsForPack())
 			builder.strings.push(value);
 		source.readColumn(IrBody.BLOCKS, builder.blocks);
 		builder.numBlocks = source.numBlocks;
 		source.readColumn(IrBody.VALUES, builder.values);
-		for (name in source.valueNames)
+		for (name in source.valueNamesForPack())
 			builder.valueNames.push(name);
 		source.readColumn(IrBody.ARGUMENT_IDS, builder.argumentIds);
-		for (index in 0...source.bindingIdentities.length) {
-			builder.bindingIdentities.push(source.bindingIdentities[index]);
-			builder.bindingNames.push(source.bindingNames[index]);
+		var bIds = source.bindingIdentitiesForPack(), bNames = source.bindingNamesForPack();
+		for (index in 0...bIds.length) {
+			builder.bindingIdentities.push(bIds[index]);
+			builder.bindingNames.push(bNames[index]);
 		}
 		source.readColumn(IrBody.BINDINGS, builder.bindings);
 		builder.operandsFrom = builder.operands.length;

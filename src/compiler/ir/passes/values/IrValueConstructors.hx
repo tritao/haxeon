@@ -307,7 +307,7 @@ class IrValueConstructors extends IrFunctionPass {
 
 	function isAccessor(body:IrBody):Bool {
 		if (!body.inlineHint || body.argumentCount() == 0 || body.blockCount() != 1
-			|| body.valueName(body.argument(0)) != "this")
+			|| !body.isThisValue(body.argument(0)))
 			return false;
 		var owner = switch body.valueType(body.argument(0)) {
 			case Obj(nameSym) if (isValueStruct(nameSym.name())): var name = nameSym.name();

@@ -40,8 +40,7 @@ class IrFunctionStateEquality {
 			if (!bodyValue(left, left.argument(i), right, right.argument(i)))
 				return false;
 		for (i in 0...left.bindingCount())
-			if (left.bindingIdentity(i) != right.bindingIdentity(i)
-				|| left.bindingName(i) != right.bindingName(i)
+			if (!left.sameBindingStrings(i, right, i)
 				|| left.bindingAnchor(i) != right.bindingAnchor(i)
 				|| left.bindingScopeStart(i) != right.bindingScopeStart(i)
 				|| left.bindingScopeEnd(i) != right.bindingScopeEnd(i)
@@ -63,8 +62,8 @@ class IrFunctionStateEquality {
 
 	/** Two bodies' types are ids of one table (`IrTypeIds`), so equal types are equal ids. */
 	static function bodyValue(left:IrBody, a:IrValueId, right:IrBody, b:IrValueId):Bool
-		return (a:Int) == (b:Int) && left.valueName(a) == right.valueName(b)
-			&& left.valueTypeId(a) == right.valueTypeId(b);
+		return (a:Int) == (b:Int) && left.valueTypeId(a) == right.valueTypeId(b)
+			&& left.sameValueName(a, right, b);
 
 	/** Whether row `x` of `left` and row `y` of `right` are the same instruction or terminator, from the same place. */
 	static function sameRow(left:IrBody, x:Int, right:IrBody, y:Int):Bool {
@@ -82,7 +81,7 @@ class IrFunctionStateEquality {
 				return false;
 		var ints = switch opcode {
 			case IrOpcode.ConstFloat: return sameFloat(left.float(x), right.float(y));
-			case IrOpcode.ConstString: return left.string(x) == right.string(y);
+			case IrOpcode.ConstString: return left.sameString(x, right, y);
 			case IrOpcode.Phi: count;
 			case IrOpcode.StaticDataAddress: 1 + left.auxInt(x, 0);
 			case IrOpcode.BeginTry: 3;

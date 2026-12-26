@@ -52,6 +52,7 @@ class IrPackedBodyMain {
 		hlFunctionPacking();
 		inlinedFormPacking();
 		transposeAndAstSpanPacking();
+		packedStringPoolRoundTrip();
 		Sys.println("IrPackedBodyMain: ok");
 	}
 
@@ -311,6 +312,121 @@ class IrPackedBodyMain {
 			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 		if (warm.compare(fresh) != 0)
 			throw "after AstBody slab+span packing, warm rebuild differs from fresh build";
+	}
+
+	/**
+	 * Verifies `IrPackedBody` string-pool packing (`strings`, sparse `valueNames`, `bindingIdentities`, `bindingNames`)
+	 * across empty pools, sparse temporaries, UTF-8 text, and large LZ4-compressible binding tables.
+	 */
+	static function packedStringPoolRoundTrip():Void {
+		var scratch = new portable.Lz4Scratch();
+		// 1. All-empty string pools store null `packedStrings`.
+		var emptyBuilder = new compiler.ir.IrBuilder();
+		emptyBuilder.returnValue(emptyBuilder.constInt(7));
+		var emptyFn = emptyBuilder.finish("EmptyPools.f", compiler.ir.Ir.IrType.I32, Ordinary),
+			emptyBody = emptyFn.freezeBody(),
+			emptyPacked = IrPackedBody.of(emptyBody, scratch);
+		if (emptyPacked == null)
+			throw "empty-pool body failed to pack";
+		@:privateAccess if (emptyPacked.packedStrings != null)
+			throw "empty-pool body should not allocate packedStrings";
+		var emptyDecoded = emptyPacked.body();
+		if (!IrFunctionStateEquality.sameBodies(emptyBody, emptyDecoded) || !sameWords(emptyBody, emptyDecoded))
+			throw "empty-pool packed body round-trip mismatch";
+
+		// 2. Sparse `valueNames` (many unnamed temps between named locals), UTF-8 string constants, and repeated bindings.
+		var builder = new compiler.ir.IrBuilder();
+		var argThis = builder.argument("this", compiler.ir.Ir.IrType.I32);
+		var lastVal = argThis;
+		for (i in 0...40) {
+			var tmp = builder.constInt(i);
+			lastVal = tmp;
+		}
+		var named = builder.constString("caf\u00e9-lambda-\u03bb");
+		var emptyConst = builder.constString("");
+		var tail = builder.constString("shared-prefix-value-alpha-shared-prefix-value-beta");
+		var sum = builder.add(argThis, lastVal);
+		var bindings:Array<compiler.ir.IrFunction.IrDebugBinding> = [
+			for (i in 0...16) {
+				identity: 'local:slot_$i:shared_scope_prefix',
+				name: 'item_$i',
+				value: sum,
+				anchor: 0,
+				scopeStart: i * 10,
+				scopeEnd: i * 10 + 9
+			}
+		];
+		bindings.push({
+			identity: "local:utf8:\u00e9",
+			name: "name_\u03bb",
+			value: named,
+			anchor: 0,
+			scopeStart: 200,
+			scopeEnd: 210
+		});
+		bindings.push({
+			identity: "local:empty",
+			name: "emptyStr",
+			value: emptyConst,
+			anchor: 0,
+			scopeStart: 210,
+			scopeEnd: 220
+		});
+		bindings.push({
+			identity: "local:tail",
+			name: "tailStr",
+			value: tail,
+			anchor: 0,
+			scopeStart: 220,
+			scopeEnd: 230
+		});
+		builder.returnValue(sum);
+		var fn = builder.finish("PackedPools.run", compiler.ir.Ir.IrType.I32, Ordinary, bindings),
+			body = fn.freezeBody(),
+			packed = IrPackedBody.of(body, scratch);
+		if (packed == null)
+			throw "populated-pool body failed to pack";
+		if (!packed.matchesHeader(body))
+			throw "matchesHeader rejected identical body with bindings";
+		if (packed.matchesHeader(emptyBody))
+			throw "matchesHeader accepted mismatched body";
+		var decoded = packed.body();
+		// String pools remain lazily packed on decode until materialized by an edit.
+		if (decoded.strings.length != 0 || decoded.valueNames.length != 0 || decoded.bindingIdentities.length != 0
+			|| decoded.bindingNames.length != 0)
+			throw "packed string pools were eagerly materialized on decode";
+		if (!decoded.isThisValue(compiler.ir.IrValueId.of(argThis.id)))
+			throw "isThisValue failed on lazily packed body";
+		if (!IrFunctionStateEquality.sameBodies(body, decoded) || !sameWords(body, decoded))
+			throw "populated-pool packed body round-trip mismatch";
+		if (decoded.bindingCount() != bindings.length)
+			throw "decoded bindingCount mismatch";
+		for (i in 0...body.valueNames.length)
+			if (decoded.valueName(compiler.ir.IrValueId.of(i)) != body.valueNames[i])
+				throw 'decoded valueNames[$i] mismatch';
+		for (i in 0...body.bindingIdentities.length)
+			if (decoded.bindingIdentity(i) != body.bindingIdentities[i]
+				|| decoded.bindingName(i) != body.bindingNames[i])
+				throw 'decoded binding[$i] mismatch';
+		// Re-packing a decoded body whose string pools were not mutated shares the packed string blob directly.
+		var repacked = IrPackedBody.of(decoded, scratch);
+		if (repacked == null || !repacked.sharesPackedStrings(packed))
+			throw "unchanged packed body did not reuse packedStrings blob";
+		// Verify thawed mutations do not corrupt decoded bodies or shared EMPTY_STRINGS.
+		var thawedEmpty = emptyDecoded.thaw();
+		thawedEmpty.newValue("extra", compiler.ir.IrTypeIds.id(compiler.ir.Ir.IrType.I32));
+		if (emptyDecoded.valueName(compiler.ir.IrValueId.of(0)) != "")
+			throw "thawed mutation corrupted empty decoded body valueNames";
+		var thawedPopulated = decoded.thaw();
+		thawedPopulated.removeBinding(0);
+		if (decoded.bindingCount() != bindings.length)
+			throw "thawed removeBinding corrupted decoded body";
+		thawedPopulated.addString("added-after-thaw");
+		var repackedMutated = IrPackedBody.of(thawedPopulated.freeze(true), scratch);
+		if (repackedMutated == null || repackedMutated.sharesPackedStrings(packed))
+			throw "mutated packed body erroneously reused old packedStrings blob";
+		if (repackedMutated.body().bindingCount() != bindings.length - 1)
+			throw "mutated repacked body bindingCount mismatch";
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool, ?target:String):Compiler {

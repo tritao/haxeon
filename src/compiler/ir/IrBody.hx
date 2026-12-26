@@ -187,6 +187,14 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	var bindingIdentities:Array<String>;
 	var bindingNames:Array<String>;
 
+	/**
+	 * When non-null, the pools whose bits are set in `packedPoolMask` are still stored in `packedPools`'s compressed blob and
+	 * decoded lazily on demand (thread-safely via `IrPackedBody`'s per-thread cache) instead of materialized on this body.
+	 */
+	var packedPools:Null<IrPackedBody> = null;
+
+	var packedPoolMask = 0;
+
 	// The pools, a bit each in `sharedPools`; the bindings' identities and names go together.
 	static inline final FLOAT_POOL = 1;
 	static inline final STRING_POOL = 2;
@@ -295,16 +303,18 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			valueNames = shared.valueNames;
 			bindingIdentities = shared.bindingIdentities;
 			bindingNames = shared.bindingNames;
+			packedPools = shared.packedPools;
+			packedPoolMask = shared.packedPoolMask;
 			sharedPools = ALL_POOLS;
 			if (shared.wideRanges.length > 0)
 				wideRanges = shared.wideRanges.copy();
 			useLayoutOf(shared);
 		} else if (packed != null) {
 			floats = packed.floats;
-			strings = packed.strings;
-			valueNames = packed.valueNames;
-			bindingIdentities = packed.bindingIdentities;
-			bindingNames = packed.bindingNames;
+			strings = EMPTY_STRINGS;
+			valueNames = EMPTY_STRINGS;
+			bindingIdentities = EMPTY_STRINGS;
+			bindingNames = EMPTY_STRINGS;
 			// Whatever else holds the pools (the packed form, the body it was made from) never writes them either.
 			sharedPools = ALL_POOLS;
 			packed.decodeInto(this);
@@ -404,6 +414,11 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 					valueNames = names.valueNames;
 					bindingIdentities = names.bindingIdentities;
 					bindingNames = names.bindingNames;
+					var inheritedMask = names.packedPoolMask & (VALUE_NAME_POOL | BINDING_POOLS);
+					if (inheritedMask != 0) {
+						packedPools = names.packedPools;
+						packedPoolMask = inheritedMask;
+					}
 					// A frozen body writes no pool (`claim` takes them all as shared), and is not written to.
 					if (!names.frozen)
 						names.sharedPools |= VALUE_NAME_POOL | BINDING_POOLS;
@@ -787,8 +802,10 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	/** Drops this thread's spare blocks after the IR passes. Bodies still in use own their blocks independently. */
-	public static function releaseEditScratch():Void
+	public static function releaseEditScratch():Void {
 		IrEditBlock.spares.value = null;
+		IrPackedBody.releaseDecodeScratch();
+	}
 
 	/** Moves the columns to a block of their exact size, or to none when they are all empty. */
 	function pack():Void
@@ -1158,8 +1175,59 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	public inline function float(row:Int):Float
 		return floats[aux(row)];
 
-	public inline function string(row:Int):String
-		return strings[aux(row)];
+	public inline function string(row:Int):String {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & STRING_POOL) != 0 ? packed.stringAt(aux(row)) : strings[aux(row)];
+	}
+
+	/** Whether row `row`'s string constant equals `other`'s row `otherRow` without allocating Strings for packed pools. */
+	public function sameString(row:Int, other:IrBody, otherRow:Int):Bool {
+		var lp = (packedPoolMask & STRING_POOL) != 0 ? packedPools : null,
+			rp = (other.packedPoolMask & STRING_POOL) != 0 ? other.packedPools : null;
+		if (lp != null && rp != null)
+			return lp.stringEqualsPacked(aux(row), rp, other.aux(otherRow));
+		if (lp != null)
+			return lp.stringEquals(aux(row), other.strings[other.aux(otherRow)]);
+		if (rp != null)
+			return rp.stringEquals(other.aux(otherRow), strings[aux(row)]);
+		return strings[aux(row)] == other.strings[other.aux(otherRow)];
+	}
+
+	inline function hasStrings():Bool {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & STRING_POOL) != 0 ? packed.hasStrings() : strings.length > 0;
+	}
+
+	inline function stringCount():Int {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & STRING_POOL) != 0 ? packed.stringCount() : strings.length;
+	}
+
+	inline function valueNameLength():Int {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & VALUE_NAME_POOL) != 0 ? packed.valueNameLength() : valueNames.length;
+	}
+
+	function stringsForPack():Array<String> {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & STRING_POOL) != 0 ? packed.decodedStrings() : strings;
+	}
+
+	function valueNamesForPack():Array<String> {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & VALUE_NAME_POOL) != 0 ? packed.decodedValueNames() : valueNames;
+	}
+
+	function bindingIdentitiesForPack():Array<String> {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & BINDING_POOLS) != 0
+			? packed.decodedBindingIdentities() : bindingIdentities;
+	}
+
+	function bindingNamesForPack():Array<String> {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & BINDING_POOLS) != 0 ? packed.decodedBindingNames() : bindingNames;
+	}
 
 	/** The name a row refers to, for the opcodes whose auxiliary field is a symbol id. */
 	public function symbol(row:Int):IrSymbol
@@ -1278,8 +1346,33 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return IrTypeIds.symbolId(valuesCell((value:Int) << 1));
 
 	/** The source name of `value`, or `""` for a temporary. */
-	public inline function valueName(value:IrValueId):String
-		return (value:Int) < valueNames.length ? valueNames[value] : "";
+	public inline function valueName(value:IrValueId):String {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & VALUE_NAME_POOL) != 0 ? packed.valueNameAt(value)
+			: (value:Int) < valueNames.length ? valueNames[value] : "";
+	}
+
+	/** Whether `value` is named `"this"`, avoiding string-pool decompression on packed bodies for value 0. */
+	public inline function isThisValue(value:IrValueId):Bool {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & VALUE_NAME_POOL) != 0 ? packed.isThisValue(value)
+			: (value:Int) < valueNames.length && valueNames[value] == "this";
+	}
+
+	/** Whether `value`'s name equals `other`'s `otherValue` without allocating Strings for packed pools. */
+	public inline function sameValueName(value:IrValueId, other:IrBody, otherValue:IrValueId):Bool {
+		var lp = (packedPoolMask & VALUE_NAME_POOL) != 0 ? packedPools : null,
+			rp = (other.packedPoolMask & VALUE_NAME_POOL) != 0 ? other.packedPools : null;
+		return if (lp != null && rp != null)
+			lp.valueNameEqualsPacked(value, rp, otherValue);
+		else if (lp != null)
+			lp.valueNameEquals(value, (otherValue:Int) < other.valueNames.length ? other.valueNames[otherValue] : "");
+		else if (rp != null)
+			rp.valueNameEquals(otherValue, (value:Int) < valueNames.length ? valueNames[value] : "");
+		else
+			((value:Int) < valueNames.length ? valueNames[value] : "")
+				== ((otherValue:Int) < other.valueNames.length ? other.valueNames[otherValue] : "");
+	}
 
 	/** Value `value` as an `IrValue` (its id, name and type), for code that reads values as objects. */
 	public function value(value:IrValueId):IrValue
@@ -1302,16 +1395,39 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	// Debug bindings.
 
 	public inline function bindingCount():Int
-		return bindingIdentities.length;
+		return bindingsLength >> 2;
 
 	public inline function bindingValue(index:Int):IrValueId
 		return IrValueId.of(bindingsCell((index << 2) | BINDING_VALUE));
 
-	public inline function bindingIdentity(index:Int):String
-		return bindingIdentities[index];
+	public inline function bindingIdentity(index:Int):String {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & BINDING_POOLS) != 0
+			? packed.bindingIdentityAt(index) : bindingIdentities[index];
+	}
 
-	public inline function bindingName(index:Int):String
-		return bindingNames[index];
+	public inline function bindingName(index:Int):String {
+		var packed = packedPools;
+		return packed != null && (packedPoolMask & BINDING_POOLS) != 0
+			? packed.bindingNameAt(index) : bindingNames[index];
+	}
+
+	/** Whether binding `index`'s identity and name match `other`'s without allocating Strings for packed pools. */
+	public function sameBindingStrings(index:Int, other:IrBody, otherIndex:Int):Bool {
+		var lp = (packedPoolMask & BINDING_POOLS) != 0 ? packedPools : null,
+			rp = (other.packedPoolMask & BINDING_POOLS) != 0 ? other.packedPools : null;
+		if (lp != null && rp != null)
+			return lp.bindingIdentityEqualsPacked(index, rp, otherIndex)
+				&& lp.bindingNameEqualsPacked(index, rp, otherIndex);
+		if (lp != null)
+			return lp.bindingIdentityEquals(index, other.bindingIdentities[otherIndex])
+				&& lp.bindingNameEquals(index, other.bindingNames[otherIndex]);
+		if (rp != null)
+			return rp.bindingIdentityEquals(otherIndex, bindingIdentities[index])
+				&& rp.bindingNameEquals(otherIndex, bindingNames[index]);
+		return bindingIdentities[index] == other.bindingIdentities[otherIndex]
+			&& bindingNames[index] == other.bindingNames[otherIndex];
+	}
 
 	public inline function bindingAnchor(index:Int):Int
 		return bindingsCell(index << 2);
@@ -1376,6 +1492,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		valueNames = EMPTY_STRINGS;
 		bindingIdentities = EMPTY_STRINGS;
 		bindingNames = EMPTY_STRINGS;
+		packedPools = null;
+		packedPoolMask = 0;
 	}
 
 	/**
@@ -1430,7 +1548,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		if (frozen || sharing || draftOf != null || trial != null || (aliases != null && aliases.length > 0))
 			return false;
 		var limit = valueLimit();
-		if (valueNames.length > limit)
+		if (valueNameLength() > limit)
 			return false;
 		var row = 0, operandAt = 0, intAt = 0, floatAt = 0, stringAt = 0, set0 = 0, set1 = 0, set2 = 0;
 		for (block in 0...numBlocks) {
@@ -1480,7 +1598,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 				return false;
 		}
 		if (row != opcodesLength || operandAt != operandPoolLength || intAt != intsLength || floatAt != floats.length
-			|| stringAt != strings.length)
+			|| stringAt != stringCount())
 			return false;
 		for (value in 0...limit) {
 			var defining = valuesCell((value << 1) | 1);
@@ -1596,7 +1714,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	function ownStrings():Array<String> {
-		if (strings == EMPTY_STRINGS)
+		var packed = packedPools;
+		if (packed != null && (packedPoolMask & STRING_POOL) != 0) {
+			strings = packed.copyStrings();
+			packedPoolMask &= ~STRING_POOL;
+			if (packedPoolMask == 0)
+				packedPools = null;
+		} else if (strings == EMPTY_STRINGS)
 			strings = [];
 		else if (sharedPools & STRING_POOL != 0)
 			strings = strings.copy();
@@ -1605,7 +1729,13 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	function ownValueNames():Array<String> {
-		if (valueNames == EMPTY_STRINGS)
+		var packed = packedPools;
+		if (packed != null && (packedPoolMask & VALUE_NAME_POOL) != 0) {
+			valueNames = packed.copyValueNames();
+			packedPoolMask &= ~VALUE_NAME_POOL;
+			if (packedPoolMask == 0)
+				packedPools = null;
+		} else if (valueNames == EMPTY_STRINGS)
 			valueNames = [];
 		else if (sharedPools & VALUE_NAME_POOL != 0)
 			valueNames = valueNames.copy();
@@ -1614,7 +1744,14 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	function ownBindingNames():Void {
-		if (sharedPools & BINDING_POOLS != 0) {
+		var packed = packedPools;
+		if (packed != null && (packedPoolMask & BINDING_POOLS) != 0) {
+			bindingIdentities = packed.copyBindingIdentities();
+			bindingNames = packed.copyBindingNames();
+			packedPoolMask &= ~BINDING_POOLS;
+			if (packedPoolMask == 0)
+				packedPools = null;
+		} else if (sharedPools & BINDING_POOLS != 0) {
 			bindingIdentities = bindingIdentities.copy();
 			bindingNames = bindingNames.copy();
 		}
@@ -1871,7 +2008,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		var aux = source.rowDataCell(srcBase + ROW_AUX), opcode = source.opcode(row);
 		var copied = switch opcode {
 			case IrOpcode.ConstFloat: addFloat(source.floats[aux]);
-			case IrOpcode.ConstString: addString(source.strings[aux]);
+			case IrOpcode.ConstString: addString(source.string(row));
 			case IrOpcode.StaticDataAddress: copyInts(source, aux, 1 + source.intsCell(aux));
 			case IrOpcode.MakeEnum, IrOpcode.EnumField, IrOpcode.ConstInt64, IrOpcode.StructureGet,
 				IrOpcode.StructureSet: copyInts(source, aux, 2);
@@ -2011,7 +2148,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		overwriting();
 		for (index in 0...operandPoolLength)
 			setOperandPoolCell(index, resolve(IrValueId.of(operandPoolCell(index))));
-		var bCount = bindingIdentities.length;
+		var bCount = bindingCount();
 		for (index in 0...bCount) {
 			var idx = (index << 2) | BINDING_VALUE;
 			setBindingsCell(idx, resolve(IrValueId.of(bindingsCell(idx))));
@@ -2037,8 +2174,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		into.wide = wideRanges.length;
 		into.ints = intsLength;
 		into.floats = floats.length;
-		into.strings = strings.length;
-		into.nameCount = valueNames.length;
+		into.strings = stringCount();
+		into.nameCount = valueNameLength();
 		into.numBlocks = numBlocks;
 		readColumn(ROW_DATA, into.rowData);
 		readColumn(BLOCKS, into.blocks);
@@ -2068,8 +2205,10 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 			wideRanges.truncate(saved.wide);
 		truncateColumn(INTS, saved.ints);
 		floats.truncate(saved.floats);
-		strings.truncate(saved.strings);
-		valueNames.truncate(saved.nameCount);
+		if ((packedPoolMask & STRING_POOL) == 0 && strings.length > saved.strings)
+			strings.truncate(saved.strings);
+		if ((packedPoolMask & VALUE_NAME_POOL) == 0 && valueNames.length > saved.nameCount)
+			valueNames.truncate(saved.nameCount);
 		assignColumn(ROW_DATA, saved.rowData);
 		assignColumn(BLOCKS, saved.blocks);
 		numBlocks = saved.numBlocks;

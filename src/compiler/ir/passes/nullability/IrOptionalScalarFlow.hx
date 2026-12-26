@@ -1082,7 +1082,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 	/** A receiver that is only read can be reconstructed from optional components without changing place semantics. */
 	function snapshotOnlyReceiver(fn:IrFunction, allowWrites:Bool = false):Bool {
 		var body = fn.encodedBody();
-		if (body.argumentCount() == 0 || body.valueName(body.argument(0)) != "this")
+		if (body.argumentCount() == 0 || !body.isThisValue(body.argument(0)))
 			return false;
 		var rows = rowsOf(body), roots:Map<Int, Bool> = [(body.argument(0):Int) => true], changed = true;
 		while (changed) {
@@ -1133,7 +1133,7 @@ class IrOptionalScalarFlow extends IrFunctionPass {
 		for (index in 0...arguments.length)
 			if (aliases.exists(arguments[index])) {
 				var formal = formals.argument(index);
-				if ((formals.valueName(formal) == "this" && !snapshotOnlyReceiver(called, terminalReceiver))
+				if ((formals.isThisValue(formal) && !snapshotOnlyReceiver(called, terminalReceiver))
 					|| !IrTypeIdentity.same(formals.valueType(formal), body.valueType(arguments[index])))
 					return false;
 			}

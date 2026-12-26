@@ -556,7 +556,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			hasValue = true;
 			if (index != 0)
 				pinnedHasValue = true;
-			if (body.valueName(arg) == "this" && !receiverReadOnly(body)) {
+			if (body.isThisValue(arg) && !receiverReadOnly(body)) {
 				if (receiverSnapshotOnly(body, arg, null))
 					fresh = true;
 				else if (receiverSnapshotOnly(body, arg, null, true)) {
@@ -581,7 +581,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		return {
 			eligible: hasValue && eligible,
 			pinnedEligible: pinnedEligible && pinnedHasValue && body.argumentCount() > 0
-				&& body.valueName(body.argument(0)) == "this" && isValue(body.valueType(body.argument(0))),
+				&& body.isThisValue(body.argument(0)) && isValue(body.valueType(body.argument(0))),
 			fresh: fresh,
 			terminal: terminal
 		};

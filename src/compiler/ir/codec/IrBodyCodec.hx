@@ -496,7 +496,7 @@ class IrBodyCodec {
 			}
 			for (index in 0...operands)
 				named[body.operandPoolCell(index)] = true;
-			if (body.floats.length > 0 || body.strings.length > 0 || body.intsLength > 0) {
+			if (body.floats.length > 0 || body.hasStrings() || body.intsLength > 0) {
 				for (row in 0...rows) {
 					var op:IrOpcode = body.opcodeAt(row);
 					switch op.aux() {
@@ -1330,7 +1330,7 @@ class IrBodyCodec {
 			}
 			for (index in 0...operands)
 				named[body.operandPoolCell(index)] = true;
-			if (body.floats.length > 0 || body.strings.length > 0 || body.intsLength > 0) {
+			if (body.floats.length > 0 || body.hasStrings() || body.intsLength > 0) {
 				for (row in 0...rows) {
 					var op:IrOpcode = body.opcodeAt(row);
 					switch op.aux() {
