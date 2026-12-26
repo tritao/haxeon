@@ -485,59 +485,177 @@ class WasmGcStrings {
 	}
 
 	/**
-	 * Objects print through their class's toString, or their class name without one, as on HL. An object's class id, read
-	 * from its type id, picks its text from a jump table; only a class without an id is found by testing for it.
+	 * Objects print through their class's toString, or their class name without one, as on HL. Distinct `toString`
+	 * methods are dispatched once via a compact jump table over dense class ids; classes without `toString` read their
+	 * name in O(1) from the shared passive class-name table (`WasmGcContext.emitClassNameLookup`), and structs without
+	 * class ids use a sorted binary-search name table so `__std_string` stays O(distinct toString methods) in code size.
 	 */
 	function dynamicObjectString(valueLocal:Int, outputLocal:Int):Array<WasmInstruction> {
 		var program = plan.program,
 			live = WasmRuntimeSupport.collectLiveRuntimeTypes(program, fn -> gc.functions.exists(fn.name)),
 			classIds = program.classIds.ids,
-			count = plan.runtimeTypeIds.classHashes.length;
-		var arms:Array<Array<WasmInstruction>> = [], armOf:Map<String, Int> = [], tested:Array<String> = [];
+			count = plan.runtimeTypeIds.classHashes.length,
+			root = plan.objectRootTypeIndex,
+			typeIdLocal = representation.allocateLocal(I32),
+			classIdLocal = representation.allocateLocal(I32),
+			entryLocal = representation.allocateLocal(I32);
+		var receiverClassOfMethod:Map<Int, String> = [];
+		for (fn in program.functions)
+			if (fn.arguments.length >= 1) {
+				var fnIndex = gc.functions.get(fn.name);
+				if (fnIndex != null)
+					switch fn.arguments[0].type {
+						case Obj(nameSym): receiverClassOfMethod.set(fnIndex, nameSym.name());
+						default:
+					}
+			}
+		var liveClass:Map<String, Bool> = [],
+			toStringOfClass:Map<String, Int> = [],
+			testedToString:Array<{name:String, methodIndex:Int, isValue:Bool}> = [],
+			sparseNames:Array<{id:Int, name:String}> = [],
+			testedPlain:Array<String> = [];
 		for (object in program.objects) {
 			var name = object.name;
 			if (!plan.hasObjectType(name) || WasmModuleSupport.isSyntheticRuntimeObject(object)
 				|| !(live.reflects || live.objects.exists(name)))
 				continue;
+			var method = IrReachability.stringMethod(program, name),
+				methodIndex = method == null ? null : gc.functions.get(method);
 			if (classIds.exists(name)) {
-				armOf.set(name, arms.length);
-				arms.push(classString(name, valueLocal, outputLocal));
-			} else
-				tested.push(name);
+				liveClass.set(name, true);
+				if (methodIndex != null)
+					toStringOfClass.set(name, methodIndex);
+			} else if (methodIndex != null) {
+				testedToString.push({name: name, methodIndex: methodIndex, isValue: object.isValue});
+			} else if (object.isValue) {
+				sparseNames.push({
+					id: plan.runtimeTypeIds.id(Obj(compiler.core.Symbol.SymbolTable.intern(name))),
+					name: WasmModuleSupport.runtimeClassName(name)
+				});
+			} else {
+				testedPlain.push(name);
+			}
 		}
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
-		// The arm past the last is for the ids of no class that prints.
-		var other = arms.length, targets = [for (_ in 0...count) other];
+		var arms:Array<Array<WasmInstruction>> = [],
+			armByMethod:Map<Int, Int> = [],
+			idToArm:Map<Int, Int> = [],
+			minId = count,
+			maxId = -1;
 		for (name => id in classIds) {
-			// A class left out above prints as its nearest superclass that is not.
+			if (id < 0 || id >= count)
+				continue;
+			// A class left out above prints as its nearest superclass that is live.
 			var printed:Null<String> = name;
-			while (printed != null && !armOf.exists(printed))
+			while (printed != null && !liveClass.exists(printed))
 				printed = bases.get(printed);
-			var arm = printed == null ? null : armOf.get(printed);
-			if (arm != null && id < count)
-				targets[id] = arm;
+			if (printed == null)
+				continue;
+			var methodIndex = toStringOfClass.get(printed);
+			if (methodIndex == null)
+				continue;
+			var castClass = receiverClassOfMethod.get(methodIndex);
+			var arm:Int;
+			if (castClass != null && plan.hasObjectType(castClass)) {
+				var existing = armByMethod.get(methodIndex);
+				if (existing != null)
+					arm = existing;
+				else {
+					arm = arms.length;
+					armByMethod.set(methodIndex, arm);
+					arms.push([
+						LocalGet(valueLocal),
+						RefCast({nullable: false, heap: Type(plan.objectType(castClass))}),
+						Call(methodIndex),
+						LocalSet(outputLocal)
+					]);
+				}
+			} else {
+				arm = arms.length;
+				arms.push([
+					LocalGet(valueLocal),
+					RefCast({nullable: false, heap: Type(plan.objectType(printed))}),
+					Call(methodIndex),
+					LocalSet(outputLocal)
+				]);
+			}
+			idToArm.set(id, arm);
+			if (id < minId)
+				minId = id;
+			if (id > maxId)
+				maxId = id;
 		}
-		// Appended in place: there is an arm per class, so rebuilding the array each time is quadratic.
-		var body:Array<WasmInstruction> = [for (_ in 0...arms.length + 2) Block(null)];
-		var root = plan.objectRootTypeIndex;
-		for (instruction in [
+		var body:Array<WasmInstruction> = [
 			LocalGet(valueLocal),
 			RefCast({nullable: false, heap: Type(root)}),
 			StructGet(root, 0),
+			LocalTee(typeIdLocal),
 			I32Const(compiler.backend.wasm.WasmTypeIdPlan.CLASS_BASE),
 			I32Sub,
-			BrTable(targets, other),
-			End
-		])
-			body.push(instruction);
+			LocalSet(classIdLocal)
+		];
+		var fallbackCode:Array<WasmInstruction> = gc.emitClassNameLookup(classIdLocal, entryLocal, outputLocal);
+		if (testedToString.length > 0) {
+			var depth = WasmRuntimeSupport.objectInheritanceDepth(program);
+			var nonValueToString = [for (e in testedToString) if (!e.isValue) e];
+			nonValueToString.sort((left, right) -> depth(right.name) - depth(left.name));
+			for (entry in testedToString)
+				if (entry.isValue) {
+					fallbackCode.push(LocalGet(typeIdLocal));
+					fallbackCode.push(I32Const(plan.runtimeTypeIds
+						.id(Obj(compiler.core.Symbol.SymbolTable.intern(entry.name)))));
+					fallbackCode.push(I32Eq);
+					fallbackCode.push(If(null));
+					fallbackCode.push(LocalGet(valueLocal));
+					fallbackCode.push(RefCast({nullable: false, heap: Type(plan.objectType(entry.name))}));
+					fallbackCode.push(Call(entry.methodIndex));
+					fallbackCode.push(LocalSet(outputLocal));
+					fallbackCode.push(End);
+				}
+			if (nonValueToString.length > 0) {
+				for (entry in nonValueToString) {
+					fallbackCode.push(LocalGet(valueLocal));
+					fallbackCode.push(RefTest({nullable: false, heap: Type(plan.objectType(entry.name))}));
+					fallbackCode.push(If(null));
+					fallbackCode.push(LocalGet(valueLocal));
+					fallbackCode.push(RefCast({nullable: false, heap: Type(plan.objectType(entry.name))}));
+					fallbackCode.push(Call(entry.methodIndex));
+					fallbackCode.push(LocalSet(outputLocal));
+					fallbackCode.push(Else);
+				}
+				for (_ in nonValueToString)
+					fallbackCode.push(End);
+			}
+		}
+		for (ins in gc.emitSparseObjectNameLookup(typeIdLocal, sparseNames, representation.allocateLocal, outputLocal))
+			fallbackCode.push(ins);
+		for (ins in testedObjectString(testedPlain, valueLocal, outputLocal))
+			fallbackCode.push(ins);
+		if (arms.length == 0) {
+			for (ins in fallbackCode)
+				body.push(ins);
+			return body;
+		}
+		var span = maxId - minId + 1,
+			other = arms.length,
+			targets = [for (i in 0...span) idToArm.get(minId + i) ?? other];
+		for (_ in 0...arms.length + 2)
+			body.push(Block(null));
+		body.push(LocalGet(classIdLocal));
+		if (minId != 0) {
+			body.push(I32Const(minId));
+			body.push(I32Sub);
+		}
+		body.push(BrTable(targets, other));
+		body.push(End);
 		for (index in 0...arms.length) {
 			for (instruction in arms[index])
 				body.push(instruction);
 			body.push(Br(arms.length - index));
 			body.push(End);
 		}
-		for (instruction in testedObjectString(tested, valueLocal, outputLocal))
-			body.push(instruction);
+		for (ins in fallbackCode)
+			body.push(ins);
 		body.push(End);
 		return body;
 	}

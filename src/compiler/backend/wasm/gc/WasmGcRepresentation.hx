@@ -38,6 +38,7 @@ import compiler.backend.wasm.runtime.WasmScalarAbi;
  */
 @:allow(compiler.backend.wasm.gc.WasmGcAggregates)
 @:allow(compiler.backend.wasm.gc.WasmGcBytes)
+@:allow(compiler.backend.wasm.gc.WasmGcDynamicArrays)
 @:allow(compiler.backend.wasm.gc.WasmGcStrings)
 class WasmGcRepresentation implements WasmValueRepresentation implements WasmAggregateRepresentation implements WasmCallRepresentation implements WasmModelRepresentation {
 	/** Global holding the module's static data array (see WasmGcModuleBuilder.addGcStaticData). */
@@ -1073,8 +1074,11 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(SymbolTable.intern(enumDecl.name)),
 					plan.enumType(enumDecl.name));
 		appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
-		for (interfaceDecl in plan.program.interfaces)
-			appendInterfaceTypeTest(body, valueLocal, typeLocal, outputLocal, interfaceDecl.name);
+		// Exact tests on objects already returned inside `objectRootTypeTest`, and no exact type is an interface;
+		// when `byClassId` holds, class-id implementors were already answered by `classIdTests` inside `objectRootTypeTest`.
+		if (!(exact && hasObjectRoot))
+			for (interfaceDecl in plan.program.interfaces)
+				appendInterfaceTypeTest(body, valueLocal, typeLocal, outputLocal, interfaceDecl.name, byClassId);
 		return body;
 	}
 
@@ -1230,8 +1234,9 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 	}
 
 	function appendInterfaceTypeTest(body:Array<WasmInstruction>, valueLocal:Int, typeLocal:Int, outputLocal:Int,
-			interfaceName:String):Void {
-		var implementors = plan.interfaceImplementors(interfaceName);
+			interfaceName:String, skipClassIds:Bool = false):Void {
+		var implementors = skipClassIds ? plan.nonClassIdInterfaceImplementors(interfaceName)
+			: plan.interfaceImplementors(interfaceName);
 		if (implementors.length == 0)
 			return;
 		body.push(LocalGet(typeLocal));
