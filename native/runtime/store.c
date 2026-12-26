@@ -300,3 +300,161 @@ HL_PRIM int HL_NAME(__store_lz4_decompress)(vbyte *source, int offset, int lengt
 	return LZ4_decompress_safe((const char *)source + offset, (char *)target, length, capacity);
 }
 DEFINE_PRIM(_I32,__store_lz4_decompress,_BYTES _I32 _I32 _BYTES _I32);
+
+static inline uint32_t store_zigzag_encode(uint32_t word) {
+	return (word << 1) ^ (0u - (word >> 31));
+}
+
+static inline uint32_t store_zigzag_decode(uint32_t value) {
+	return (value >> 1) ^ (0u - (value & 1u));
+}
+
+static void store_transpose4_raw(const unsigned char *src, unsigned char *dst, int word_count, bool zigzag) {
+	unsigned char *p0 = dst;
+	unsigned char *p1 = dst + word_count;
+	unsigned char *p2 = dst + word_count * 2;
+	unsigned char *p3 = dst + word_count * 3;
+	if (zigzag) {
+		for (int i = 0; i < word_count; i++) {
+			uint32_t w = store_word(src + i * 4);
+			uint32_t v = store_zigzag_encode(w);
+			p0[i] = (unsigned char)(v & 0xFFu);
+			p1[i] = (unsigned char)((v >> 8) & 0xFFu);
+			p2[i] = (unsigned char)((v >> 16) & 0xFFu);
+			p3[i] = (unsigned char)(v >> 24);
+		}
+	} else {
+		for (int i = 0; i < word_count; i++) {
+			const unsigned char *at = src + i * 4;
+			p0[i] = at[0];
+			p1[i] = at[1];
+			p2[i] = at[2];
+			p3[i] = at[3];
+		}
+	}
+}
+
+static void store_untranspose4_raw(const unsigned char *src, unsigned char *dst, int word_count, bool zigzag) {
+	const unsigned char *p0 = src;
+	const unsigned char *p1 = src + word_count;
+	const unsigned char *p2 = src + word_count * 2;
+	const unsigned char *p3 = src + word_count * 3;
+	if (zigzag) {
+		for (int i = 0; i < word_count; i++) {
+			uint32_t v = (uint32_t)p0[i] | ((uint32_t)p1[i] << 8) | ((uint32_t)p2[i] << 16) | ((uint32_t)p3[i] << 24);
+			uint32_t w = store_zigzag_decode(v);
+			unsigned char *out = dst + i * 4;
+			out[0] = (unsigned char)(w & 0xFFu);
+			out[1] = (unsigned char)((w >> 8) & 0xFFu);
+			out[2] = (unsigned char)((w >> 16) & 0xFFu);
+			out[3] = (unsigned char)(w >> 24);
+		}
+	} else {
+		for (int i = 0; i < word_count; i++) {
+			unsigned char *out = dst + i * 4;
+			out[0] = p0[i];
+			out[1] = p1[i];
+			out[2] = p2[i];
+			out[3] = p3[i];
+		}
+	}
+}
+
+static void store_transpose8_raw(const unsigned char *src, unsigned char *dst, int quad_count) {
+	unsigned char *p0 = dst;
+	unsigned char *p1 = dst + quad_count;
+	unsigned char *p2 = dst + quad_count * 2;
+	unsigned char *p3 = dst + quad_count * 3;
+	unsigned char *p4 = dst + quad_count * 4;
+	unsigned char *p5 = dst + quad_count * 5;
+	unsigned char *p6 = dst + quad_count * 6;
+	unsigned char *p7 = dst + quad_count * 7;
+	for (int i = 0; i < quad_count; i++) {
+		const unsigned char *at = src + i * 8;
+		p0[i] = at[0];
+		p1[i] = at[1];
+		p2[i] = at[2];
+		p3[i] = at[3];
+		p4[i] = at[4];
+		p5[i] = at[5];
+		p6[i] = at[6];
+		p7[i] = at[7];
+	}
+}
+
+static void store_untranspose8_raw(const unsigned char *src, unsigned char *dst, int quad_count) {
+	const unsigned char *p0 = src;
+	const unsigned char *p1 = src + quad_count;
+	const unsigned char *p2 = src + quad_count * 2;
+	const unsigned char *p3 = src + quad_count * 3;
+	const unsigned char *p4 = src + quad_count * 4;
+	const unsigned char *p5 = src + quad_count * 5;
+	const unsigned char *p6 = src + quad_count * 6;
+	const unsigned char *p7 = src + quad_count * 7;
+	for (int i = 0; i < quad_count; i++) {
+		unsigned char *out = dst + i * 8;
+		out[0] = p0[i];
+		out[1] = p1[i];
+		out[2] = p2[i];
+		out[3] = p3[i];
+		out[4] = p4[i];
+		out[5] = p5[i];
+		out[6] = p6[i];
+		out[7] = p7[i];
+	}
+}
+
+/* Splits `word_count` little-endian 32-bit words into 4 contiguous byte planes (optionally zigzag-encoded first). */
+HL_PRIM void HL_NAME(__store_transpose4)(vbyte *source, int offset, vbyte *target, int target_offset, int word_count, bool zigzag) {
+	if (source == NULL || target == NULL || offset < 0 || target_offset < 0 || word_count <= 0) return;
+	store_transpose4_raw((const unsigned char *)source + offset, (unsigned char *)target + target_offset, word_count, zigzag);
+}
+DEFINE_PRIM(_VOID,__store_transpose4,_BYTES _I32 _BYTES _I32 _I32 _BOOL);
+
+/*
+ * Decompresses an LZ4 block of `prefix_bytes + word_count * 4` bytes, copies `prefix_bytes` verbatim into `target`, and
+ * untransposes the trailing `word_count` 32-bit words from 4 byte planes directly into `target + prefix_bytes` with no GC allocation.
+ */
+HL_PRIM int HL_NAME(__store_lz4_decompress_transpose4)(vbyte *source, int offset, int length, vbyte *target, int prefix_bytes, int word_count, bool zigzag) {
+	if (source == NULL || offset < 0 || length < 0 || prefix_bytes < 0 || word_count < 0) return -1;
+	if (word_count > (INT32_MAX - prefix_bytes) / 4) return -1;
+	int total = prefix_bytes + word_count * 4;
+	if (total == 0) return 0;
+	if (target == NULL) return -1;
+	unsigned char stack_buf[32768];
+	unsigned char *tmp = total <= (int)sizeof(stack_buf) ? stack_buf : (unsigned char *)malloc((size_t)total);
+	if (tmp == NULL) return -1;
+	int decoded = LZ4_decompress_safe((const char *)source + offset, (char *)tmp, length, total);
+	if (decoded == total) {
+		if (prefix_bytes > 0) memcpy(target, tmp, (size_t)prefix_bytes);
+		if (word_count > 0) store_untranspose4_raw(tmp + prefix_bytes, (unsigned char *)target + prefix_bytes, word_count, zigzag);
+	}
+	if (tmp != stack_buf) free(tmp);
+	return decoded;
+}
+DEFINE_PRIM(_I32,__store_lz4_decompress_transpose4,_BYTES _I32 _I32 _BYTES _I32 _I32 _BOOL);
+
+/* Splits `quad_count` little-endian 64-bit values into 8 contiguous byte planes. */
+HL_PRIM void HL_NAME(__store_transpose8)(vbyte *source, int offset, vbyte *target, int target_offset, int quad_count) {
+	if (source == NULL || target == NULL || offset < 0 || target_offset < 0 || quad_count <= 0) return;
+	store_transpose8_raw((const unsigned char *)source + offset, (unsigned char *)target + target_offset, quad_count);
+}
+DEFINE_PRIM(_VOID,__store_transpose8,_BYTES _I32 _BYTES _I32 _I32);
+
+/* Decompresses an LZ4 block of `quad_count * 8` bytes and untransposes 8 byte planes directly into `target` with no GC allocation. */
+HL_PRIM int HL_NAME(__store_lz4_decompress_transpose8)(vbyte *source, int offset, int length, vbyte *target, int quad_count) {
+	if (source == NULL || offset < 0 || length < 0 || quad_count < 0 || quad_count > INT32_MAX / 8) return -1;
+	int total = quad_count * 8;
+	if (total == 0) return 0;
+	if (target == NULL) return -1;
+	unsigned char stack_buf[32768];
+	unsigned char *tmp = total <= (int)sizeof(stack_buf) ? stack_buf : (unsigned char *)malloc((size_t)total);
+	if (tmp == NULL) return -1;
+	int decoded = LZ4_decompress_safe((const char *)source + offset, (char *)tmp, length, total);
+	if (decoded == total) {
+		store_untranspose8_raw(tmp, (unsigned char *)target, quad_count);
+	}
+	if (tmp != stack_buf) free(tmp);
+	return decoded;
+}
+DEFINE_PRIM(_I32,__store_lz4_decompress_transpose8,_BYTES _I32 _I32 _BYTES _I32);

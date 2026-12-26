@@ -92,9 +92,11 @@ class IrPackedBody implements IrBodySource {
 		var size = body.length << 2, raw = scratch.raw(size);
 		IrBody.copyOut(body.currentBlock(), raw, size);
 		predict(IrBody.blockOf(raw), Std.int(rowDataLength / IrBody.ROW_STRIDE), body.valuesAt, valuesLength);
+		var transposed = scratch.extra(size);
+		portable.Lz4.transpose4(raw, 0, transposed, 0, body.length, true);
 		var room = portable.Lz4.maxCompressedSize(size),
 			target = scratch.compressed(room),
-			made = portable.Lz4.compressInto(raw, size, target, portable.Lz4.FAST);
+			made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
 		compressed = made > 0 && made < size;
 		columns = compressed ? target.sub(0, made) : raw.sub(0, size);
 	}

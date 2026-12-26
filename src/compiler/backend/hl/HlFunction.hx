@@ -100,10 +100,11 @@ class HlFunction {
 	/** The columns, or null while the body is packed. */
 	var columns:Null<HlBody>;
 
-	/** The body's stored layout (`HlBody.writeTo`), LZ4-compressed when `packedSize` is not 0, once `pack` made it. */
+	/** The body's stored layout (`HlBody.writeTo`), zigzag-transposed and LZ4-compressed when `packedSize` is not 0. */
 	var packed:Null<Bytes> = null;
 
 	var packedSize = 0;
+	var packedPrefix = 0;
 
 	@:processWide("shared empty list for functions with no debug locations")
 	static final EMPTY_LOCATIONS:haxe.ds.ReadOnlyArray<HlDebugLocation> = [];
@@ -161,7 +162,9 @@ class HlFunction {
 		var size = packedSize;
 		if (size == 0)
 			return HlBody.readFrom(stored, 0, stored.length, true);
-		return HlBody.readFrom(portable.Lz4.decompress(stored, 0, stored.length, size), 0, size, false);
+		var prefix = packedPrefix;
+		var decoded = portable.Lz4.decompressTranspose4(stored, 0, stored.length, prefix, (size - prefix) >> 2, true);
+		return HlBody.readFrom(decoded, 0, size, false);
 	}
 
 	function get_debugLocations():haxe.ds.ReadOnlyArray<HlDebugLocation> {
@@ -265,15 +268,22 @@ class HlFunction {
 			var size = held.storedSize();
 			var raw = scratch.raw(size);
 			held.writeTo(raw, 0);
+			var prefix = 4 + ((held.length + 3) & ~3), wordCount = (size - prefix) >> 2;
+			var transposed = scratch.extra(size);
+			transposed.blit(0, raw, 0, prefix);
+			if (wordCount > 0)
+				portable.Lz4.transpose4(raw, prefix, transposed, prefix, wordCount, true);
 			var room = portable.Lz4.maxCompressedSize(size),
 				target = scratch.compressed(room),
-				made = portable.Lz4.compressInto(raw, size, target, portable.Lz4.FAST);
+				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
 			if (made > 0 && made < size) {
 				packed = target.sub(0, made);
 				packedSize = size;
+				packedPrefix = prefix;
 			} else {
 				packed = raw.sub(0, size);
 				packedSize = 0;
+				packedPrefix = 0;
 			}
 		}
 		columns = null;

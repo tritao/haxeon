@@ -519,10 +519,10 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return data;
 	}
 
-	/** Fills the first `size` bytes of `block` with what `stored` holds: its bytes, or with `compressed` what its LZ4 block decodes to. */
+	/** Fills the first `size` bytes of `block` with what `stored` holds: its bytes, or with `compressed` its zigzag-transposed LZ4 block. */
 	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
 		if (compressed)
-			portable.Lz4.decompressTo(stored, 0, stored.length, cast block.asBytes(), size);
+			portable.Lz4.decompressTranspose4To(stored, 0, stored.length, cast block.asBytes(), 0, size >> 2, true);
 		else
 			block.copyFrom(0, blockOf(stored), 0, size);
 	#else
@@ -574,7 +574,8 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 		return bytes;
 
 	static inline function copyIn(block:IrBodyBlock, stored:haxe.io.Bytes, compressed:Bool, size:Int):Void
-		block.blit(0, compressed ? portable.Lz4.decompress(stored, 0, stored.length, size) : stored, 0, size);
+		block.blit(0, compressed ? portable.Lz4.decompressTranspose4(stored, 0, stored.length, 0, size >> 2, true)
+			: stored, 0, size);
 	#end
 
 	/**

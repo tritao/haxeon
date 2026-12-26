@@ -285,6 +285,86 @@ final class AstBodyCold {
  * A body a session keeps is read again by few builds, so its keeper holds the slab packed between them (`pack`): compressed, and
  * the slab freed. The readers never see that: the first to read a packed body unpacks it (`columns`), on whichever thread it is.
  */
+#if haxeon
+/**
+ * Shared holder for an `AstBody`'s 64-bit `SourceSpan` column, shared copy-on-write between a parsed body and its canonical
+ * copy so packing compresses and releases the raw slab once for both.
+ */
+@:lifetime(syntax)
+@:allow(compiler.syntax.AstBody)
+final class AstSpanSlab {
+	/** Pack span slabs from 16 spans (128 bytes) up; smaller slabs save less than the `Bytes` wrapper costs. */
+	static inline final PACK_MIN = 128;
+
+	@:processWide("one span slab is unpacked at a time, by whichever thread reads it first")
+	static final unpacking = new sys.thread.Mutex();
+
+	var raw:AtomicSlab;
+	var packed:Null<haxe.io.Bytes>;
+	final count:Int;
+	var packsPoorly:Bool;
+
+	public function new(raw:AtomicSlab, count:Int) {
+		this.raw = raw;
+		this.packed = null;
+		this.count = count;
+		this.packsPoorly = false;
+	}
+
+	/** Holds the span slab packed (8-byte plane transpose + LZ4) and frees the raw slab; returns bytes freed. */
+	public function pack(scratch:portable.Lz4Scratch):Int {
+		var at = raw;
+		if (at.isNull())
+			return 0;
+		var size = count << 3;
+		if (packed == null) {
+			if (size < PACK_MIN || packsPoorly)
+				return 0;
+			var rawBytes = scratch.raw(size);
+			at.copyToBytes(rawBytes, 0, 0, size);
+			var transposed = scratch.extra(size);
+			portable.Lz4.transpose8(rawBytes, 0, transposed, 0, count);
+			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
+				made = portable.Lz4.compressInto(transposed, size, target, portable.Lz4.FAST);
+			if (made <= 0 || made > size - (size >> 2)) {
+				packsPoorly = true;
+				return 0;
+			}
+			packed = target.sub(0, made);
+		}
+		at.free();
+		raw = AtomicSlab.nullSlab();
+		return size;
+	}
+
+	inline function slab():AtomicSlab {
+		var at = raw;
+		return at.isNull() ? unpacked() : at;
+	}
+
+	function unpacked():AtomicSlab {
+		var stored = packed;
+		if (stored == null)
+			throw new InternalError("A function body's span slab was read after release");
+		unpacking.acquire();
+		var at = raw;
+		if (at.isNull())
+			try {
+				var size = count << 3;
+				at = AtomicSlab.alloc(size);
+				portable.Lz4.decompressTranspose8To(stored, 0, stored.length, cast at.asBytes(), count);
+				MemoryFence.full();
+				raw = at;
+			} catch (error:haxe.Exception) {
+				unpacking.release();
+				throw error;
+			}
+		unpacking.release();
+		return at;
+	}
+}
+#end
+
 @:lifetime(syntax)
 final class AstBody {
 	public static inline final EXPR_STRIDE = 3;
@@ -330,7 +410,7 @@ final class AstBody {
 	var packsPoorly:Bool;
 
 	@:allow(compiler.semantic)
-	var spans:AtomicSlab;
+	var spans:Null<AstSpanSlab>;
 	@:allow(compiler.semantic)
 	var intsBase:Int;
 	@:allow(compiler.semantic)
@@ -359,7 +439,7 @@ final class AstBody {
 		this.slab = AtomicSlab.nullSlab();
 		this.packed = null;
 		this.packsPoorly = false;
-		this.spans = AtomicSlab.nullSlab();
+		this.spans = null;
 		this.intsBase = 0;
 		this.slabIntsEnd = 0;
 		this.spanCount = 0;
@@ -382,7 +462,7 @@ final class AstBody {
 	#if haxeon
 	@:allow(compiler.syntax.AstBodyBuilder)
 	@:allow(compiler.semantic)
-	static function fromSlab(slab:AtomicSlab, spans:AtomicSlab, intsBase:Int, slabIntsEnd:Int,
+	static function fromSlab(slab:AtomicSlab, spans:Null<AstSpanSlab>, intsBase:Int, slabIntsEnd:Int,
 			spanCount:Int, exprCount:Int, stmtBase:Int, poolBase:Int, extraSpanBase:Int, rootStart:Int, rootCount:Int,
 			strings:ReadOnlyArray<String>, floats:ReadOnlyArray<Float>,
 			cold:Null<AstBodyCold>):AstBody {
@@ -431,8 +511,7 @@ final class AstBody {
 	/** An empty `AstBody`, which allocates no storage. */
 	public static inline function empty():AstBody {
 		#if haxeon
-		return fromSlab(AtomicSlab.nullSlab(), AtomicSlab.nullSlab(), 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS,
-			EMPTY_FLOATS, null);
+		return fromSlab(AtomicSlab.nullSlab(), null, 0, 0, 0, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
 		#else
 		return fromColumns(EMPTY_BYTES, EMPTY_INTS, EMPTY_SPANS, 0, 0, 0, 0, 0, 0, EMPTY_STRINGS, EMPTY_FLOATS, null);
 		#end
@@ -481,7 +560,7 @@ final class AstBody {
 		#if haxeon
 		slab = wasReleased ? AtomicSlab.nullSlab() : slab.freeIfNonNull();
 		packed = null;
-		spans = AtomicSlab.nullSlab();
+		spans = null;
 		intsBase = 0;
 		slabIntsEnd = 0;
 		spanCount = 0;
@@ -513,26 +592,39 @@ final class AstBody {
 	 */
 	public function pack(scratch:portable.Lz4Scratch):Int {
 		#if haxeon
+		var freed = 0;
+		var spanBlock = spans;
+		if (spanBlock != null)
+			freed += spanBlock.pack(scratch);
 		var at = slab;
 		if (at.isNull())
-			return 0;
+			return freed;
 		var size = slabIntsEnd * 4;
 		if (packed == null) {
 			if (size < PACK_MIN || packsPoorly)
-				return 0;
+				return freed;
 			var raw = scratch.raw(size);
 			at.copyToBytes(raw, 0, 0, size);
+			var prefixBytes = intsBase * 4, wordCount = slabIntsEnd - intsBase;
+			var source = raw;
+			if (wordCount > 0) {
+				var transposed = scratch.extra(size);
+				if (prefixBytes > 0)
+					transposed.blit(0, raw, 0, prefixBytes);
+				portable.Lz4.transpose4(raw, prefixBytes, transposed, prefixBytes, wordCount, true);
+				source = transposed;
+			}
 			var target = scratch.compressed(portable.Lz4.maxCompressedSize(size)),
-				made = portable.Lz4.compressInto(raw, size, target, portable.Lz4.FAST);
+				made = portable.Lz4.compressInto(source, size, target, portable.Lz4.FAST);
 			if (made <= 0 || made > size - (size >> 2)) {
 				packsPoorly = true;
-				return 0;
+				return freed;
 			}
 			packed = target.sub(0, made);
 		}
 		at.free();
 		slab = AtomicSlab.nullSlab();
-		return size;
+		return freed + size;
 		#else
 		return 0;
 		#end
@@ -551,6 +643,14 @@ final class AstBody {
 		return at.isNull() ? unpacked() : at;
 	}
 
+	inline function spanSlab():AtomicSlab {
+		var block = spans;
+		if (block == null)
+			throw new InternalError(released
+				? "A function body was read after its owner released it" : "A function body without spans was read");
+		return block.slab();
+	}
+
 	function unpacked():AtomicSlab {
 		var stored = packed;
 		if (stored == null)
@@ -562,7 +662,12 @@ final class AstBody {
 			try {
 				var size = slabIntsEnd * 4;
 				at = AtomicSlab.alloc(size);
-				portable.Lz4.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
+				var prefixBytes = intsBase * 4, wordCount = slabIntsEnd - intsBase;
+				if (wordCount > 0)
+					portable.Lz4.decompressTranspose4To(stored, 0, stored.length, cast at.asBytes(), prefixBytes,
+						wordCount, true);
+				else
+					portable.Lz4.decompressTo(stored, 0, stored.length, cast at.asBytes(), size);
 				MemoryFence.full();
 				slab = at;
 			} catch (error:haxe.Exception) {
@@ -577,7 +682,7 @@ final class AstBody {
 		return columns().getByte(id);
 
 	public inline function exprSpanAt(id:AstExprId):SourceSpan
-		return cast spans.getInt64(id);
+		return cast spanSlab().getInt64(id);
 
 	public inline function exprArg0At(id:AstExprId):Int
 		return columns().getInt(intsBase + id * EXPR_STRIDE);
@@ -599,7 +704,7 @@ final class AstBody {
 		return columns().getByte(exprCount + id) >= FINAL_DECLARATION;
 
 	public inline function stmtSpanAt(id:AstStmtId):SourceSpan
-		return cast spans.getInt64(exprCount + id);
+		return cast spanSlab().getInt64(exprCount + id);
 
 	public inline function stmtArg0At(id:AstStmtId):Int
 		return columns().getInt(stmtBase + id * STMT_STRIDE);
@@ -614,7 +719,7 @@ final class AstBody {
 		return columns().getInt(poolBase + offset);
 
 	public inline function extraSpanAt(offset:Int):SourceSpan
-		return cast spans.getInt64(extraSpanBase + offset);
+		return cast spanSlab().getInt64(extraSpanBase + offset);
 	#else
 	public inline function exprKindAt(id:AstExprId):AstExprKind
 		return bytes[id];
@@ -1597,15 +1702,19 @@ final class AstBodyBuilder {
 			slab.copyFrom(intsByteBase + pBase * 4, intPool.rawSlab(), 0, intPool.length * 4);
 
 		var totalSpans = extraBase + extraSpans.length;
-		var spansRaw = AtomicSlab.alloc(totalSpans * 8);
-		if (eCount > 0)
-			spansRaw.copyFrom(0, exprSpans.rawSlab(), 0, eCount * 8);
-		if (sCount > 0)
-			spansRaw.copyFrom(eCount * 8, stmtSpans.rawSlab(), 0, sCount * 8);
-		if (extraSpans.length > 0)
-			spansRaw.copyFrom(extraBase * 8, extraSpans.rawSlab(), 0, extraSpans.length * 8);
+		var spanBlock:Null<AstSpanSlab> = null;
+		if (totalSpans > 0) {
+			var spansRaw = AtomicSlab.alloc(totalSpans * 8);
+			if (eCount > 0)
+				spansRaw.copyFrom(0, exprSpans.rawSlab(), 0, eCount * 8);
+			if (sCount > 0)
+				spansRaw.copyFrom(eCount * 8, stmtSpans.rawSlab(), 0, sCount * 8);
+			if (extraSpans.length > 0)
+				spansRaw.copyFrom(extraBase * 8, extraSpans.rawSlab(), 0, extraSpans.length * 8);
+			spanBlock = new AstSpanSlab(spansRaw, totalSpans);
+		}
 
-		return AstBody.fromSlab(slab, spansRaw, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
+		return AstBody.fromSlab(slab, spanBlock, intsBase, slabIntsEnd, totalSpans, eCount, intsBase + sBase,
 			intsBase + pBase, extraBase, rootStart, rootCount, outStrings, outFloats, cold);
 		#else
 		var bytes = new AstByteBuffer();

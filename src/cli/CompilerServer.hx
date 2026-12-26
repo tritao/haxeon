@@ -313,8 +313,12 @@ class CompilerServer {
 				}
 				// Before the next request is accepted, so it finds the published module whole.
 				var finish = afterReply;
-				if (finish != null)
+				afterReply = null;
+				if (finish != null) {
 					finish();
+					finish = null;
+				}
+				request = null;
 				if (built != null) {
 					// Written now, not at the next pause as the query store is: another project's first build may follow at once and
 					// start from these units, and once a session has saved them there is little to do.

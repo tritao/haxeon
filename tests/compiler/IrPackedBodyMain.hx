@@ -51,6 +51,7 @@ class IrPackedBodyMain {
 		numberedOnce();
 		hlFunctionPacking();
 		inlinedFormPacking();
+		transposeAndAstSpanPacking();
 		Sys.println("IrPackedBodyMain: ok");
 	}
 
@@ -256,6 +257,60 @@ class IrPackedBodyMain {
 			if (IrBody.load(left.currentBlock(), word) != IrBody.load(right.currentBlock(), word))
 				return false;
 		return true;
+	}
+
+	/**
+	 * Verifies byte-plane transpose/untranspose (4-byte with zigzag and prefix, 8-byte quads) and `AstBody.pack`
+	 * round-tripping both the syntax slab and shared `AstSpanSlab` across parsed and canonical bodies.
+	 */
+	static function transposeAndAstSpanPacking():Void {
+		// 4-byte transpose + LZ4 with raw prefix and negative/boundary signed ints.
+		var prefix = 7, words = 64, total = prefix + words * 4;
+		var raw = haxe.io.Bytes.alloc(total);
+		for (i in 0...prefix)
+			raw.set(i, (i * 37 + 11) & 0xFF);
+		for (i in 0...words) {
+			var v = switch (i & 7) {
+				case 0: 0;
+				case 1: -1;
+				case 2: 1;
+				case 3: -2;
+				case 4: 0x7FFFFFFF;
+				case 5: -2147483648;
+				case 6: i * 17 - 400;
+				default: (i << 16) | i;
+			};
+			raw.setInt32(prefix + i * 4, v);
+		}
+		for (zigzag in [false, true]) {
+			var transposed = haxe.io.Bytes.alloc(total);
+			transposed.blit(0, raw, 0, prefix);
+			portable.Lz4.transpose4(raw, prefix, transposed, prefix, words, zigzag);
+			var compressed = portable.Lz4.compress(transposed, portable.Lz4.FAST);
+			if (compressed != null) {
+				var decoded = portable.Lz4.decompressTranspose4(compressed, 0, compressed.length, prefix, words,
+					zigzag);
+				if (decoded.compare(raw) != 0)
+					throw 'Lz4.decompressTranspose4 mismatch (zigzag=$zigzag)';
+			}
+		}
+		// AstBody packing: pack a compiled session's bodies (including shared AstSpanSlab), then verify a warm edit matches fresh.
+		var big = "class Big { public static function run(n:Int):Int { var s = 0; "
+			+ [for (i in 0...40) 's += (n + $i) * ${i + 1};'].join(" ") + " return s; } }";
+		var files = initialSources();
+		files.set("Big.hx", big);
+		files.set("Main.hx", "class Main { static function main():Int return Big.run(3) + Sum.of(new Pos(1, 2)); }");
+		var session = newCompiler(files, false);
+		session.compile("Main");
+		session.state.packBodies();
+		// Edit Main.hx and Big.hx after packing so both packed slab and packed shared spans are unpacked on demand.
+		var editedBig = StringTools.replace(big, "var s = 0;", "var s = 1;");
+		files.set("Big.hx", editedBig);
+		session.update("Big.hx", editedBig);
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
+			fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (warm.compare(fresh) != 0)
+			throw "after AstBody slab+span packing, warm rebuild differs from fresh build";
 	}
 
 	static function newCompiler(files:Map<String, String>, check:Bool, ?target:String):Compiler {
