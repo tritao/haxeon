@@ -192,7 +192,7 @@
 			"why": "Deterministic runtime heap bytes allocated during dispatch runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_dispatch_wasm_gc_bytes": {
-			"value": 7605,
+			"value": 7366,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for dispatch; deterministic across machines."
 		},
@@ -332,7 +332,7 @@
 			"why": "Deterministic runtime heap bytes allocated during collections runWorkload(1) via std.memory.Collector.allocatedBytes()."
 		},
 		"codegen_collections_wasm_gc_bytes": {
-			"value": 25614,
+			"value": 24743,
 			"tolerance": 0.03,
 			"why": "Serialized release Wasm-GC module bytes for collections; deterministic across machines."
 		},
@@ -367,7 +367,7 @@
 			"why": "Sum of ToDyn + SafeCast + DynGet opcodes across all 5 codegen workloads; zero tolerance catches accidental boxing regressions."
 		},
 		"codegen_total_wasm_gc_bytes": {
-			"value": 56323,
+			"value": 54463,
 			"tolerance": 0.02,
 			"why": "Sum of serialized release Wasm-GC module bytes across all 5 codegen workloads (regression guard)."
 		}

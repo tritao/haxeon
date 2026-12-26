@@ -35,9 +35,11 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
  * signature while requiring different Dynamic boxes for a varargs call or different closure-cast behavior.
  *
  * The code is linear in the signatures rather than in their pairs, as on Wasm32 (`WasmLinearClosureAdapters.generate`). A
- * target has ONE adapter, which boxes its arguments to Dynamic and calls the dispatcher of its arity; that switches on the
- * original's signature to the signature's invoker, which unboxes the arguments, calls the original and boxes its result.
- * Only a signature with a part that has no Dynamic form (`hasDynamicForm`) has an adapter for each pair it is in.
+ * target has ONE adapter, which boxes its arguments to Dynamic and calls the dispatcher of its arity; each dispatched
+ * arity's signatures receive contiguous IDs and contiguous funcref table slots, so the dispatcher bounds-checks the
+ * closure's signature and calls its invoker in O(1) via `call_indirect`, and `__haxeon_closure_arity` checks one range
+ * per arity. Only a signature with a part that has no Dynamic form (`hasDynamicForm`) has an adapter for each pair it
+ * is in.
  */
 class WasmGcClosureAdapters {
 	final plan:WasmGcTypePlan;
@@ -46,6 +48,10 @@ class WasmGcClosureAdapters {
 	final targetTypes:Map<Int, IrType> = [];
 	final targets:Array<Int> = [];
 	final sources:Array<Int> = [];
+	/** Contiguous `[first, first + count)` signature ID range for each dispatched arity. */
+	final arityRanges:Map<Int, {first:Int, count:Int}> = [];
+	/** Module function index of each dispatched source signature's boxed invoker. */
+	final invokerFunctions:Map<Int, Int> = [];
 	/** The signatures with a part that has no Dynamic form, which no invoker or dispatcher can carry. */
 	final direct:Map<Int, Bool> = [];
 	/** The payload-free enums whose tags convert to Dynamic and back. */
@@ -149,42 +155,90 @@ class WasmGcClosureAdapters {
 			program:IrProgram,
 			reachable:compiler.core.Symbol.SymbolMap<Bool>):WasmGcClosureAdapters {
 		var adapters = new WasmGcClosureAdapters(module, plan),
-			created:Map<Int, Bool> = [],
-			castTo:Map<Int, Bool> = [];
-		function note(type:IrType, into:Map<Int, Bool>):Void {
-			var key = signatureId(plan, type);
-			if (!adapters.types.exists(key))
-				adapters.types.set(key, type);
-			into.set(key, true);
-		}
-		function noteTarget(type:IrType):Void {
-			var key = signatureId(plan, type);
-			adapters.targetTypes.set(key, type);
-			castTo.set(key, true);
-		}
-		WasmClosureAdapterSupport.scanProgramClosures(program, reachable, plan.scalarClosures, {onVarargs: type -> {
-			adapters.types.set(-1, type);
-			created.set(-1, true);
-		},
-			onCreated: type -> note(type, created),
-			onCastTarget: noteTarget});
-		// An adapted closure has its target's signature and may be cast again.
-		for (key in castTo.keys())
-			note(adapters.requireTargetType(key), created);
-		for (key in castTo.keys())
-			adapters.targets.push(key);
-		for (key in created.keys())
-			adapters.sources.push(key);
-		adapters.targets.sort((left, right) -> left - right);
-		adapters.sources.sort((left, right) -> left - right);
+			createdById:Map<Int, IrType> = [],
+			targetById:Map<Int, IrType> = [],
+			varargsType:Null<IrType> = null;
 		for (fn in program.functions)
 			switch fn.kind {
 				case EnumTagAdapter(EnumTag(tag), _): adapters.boxedTags.set(tag.name(), true);
 				default:
 			}
-		for (key => type in adapters.types)
-			if (key != -1 && !adapters.hasDynamicForm(type))
-				adapters.direct.set(key, true);
+		WasmClosureAdapterSupport.scanProgramClosures(program, reachable, plan.scalarClosures,
+			{onVarargs: type -> varargsType = type,
+			onCreated: type -> {
+				var id = compiler.ir.IrTypeIds.id(type);
+				if (!createdById.exists(id))
+					createdById.set(id, type);
+			},
+				onCastTarget: type -> targetById.set(compiler.ir.IrTypeIds.id(type), type)});
+		// An adapted closure has its target's signature and may be cast again.
+		for (id => type in targetById)
+			if (!createdById.exists(id))
+				createdById.set(id, type);
+		var dispatchedArityList:Array<Int> = [],
+			isDispatchedArity:Map<Int, Bool> = [];
+		for (type in targetById)
+			if (adapters.hasDynamicForm(type)) {
+				var arity = WasmClosureAdapterSupport.closureArity(type);
+				if (!isDispatchedArity.exists(arity)) {
+					isDispatchedArity.set(arity, true);
+					dispatchedArityList.push(arity);
+				}
+			}
+		dispatchedArityList.sort((left, right) -> left - right);
+		var byArity:Map<Int, Array<{text:String, type:IrType}>> = [],
+			remaining:Array<{text:String, type:IrType}> = [];
+		for (type in createdById) {
+			var arity = WasmClosureAdapterSupport.closureArity(type),
+				entry = {text: IrTypeIdentity.text(type), type: type};
+			if (adapters.hasDynamicForm(type) && isDispatchedArity.exists(arity)) {
+				var group = byArity.get(arity);
+				if (group == null) {
+					group = [];
+					byArity.set(arity, group);
+				}
+				group.push(entry);
+			} else
+				remaining.push(entry);
+		}
+		// Assign contiguous closure signature IDs per dispatched arity so `__haxeon_closure_arity` is O(arities)
+		// and `__haxeon_closure_invoke_<arity>` dispatches in O(1) via `call_indirect`.
+		for (arity in dispatchedArityList) {
+			var group = byArity.get(arity);
+			if (group == null || group.length == 0)
+				continue;
+			group.sort((left, right) -> Reflect.compare(left.text, right.text));
+			var first = -1;
+			for (index in 0...group.length) {
+				var sig = signatureId(plan, group[index].type);
+				if (index == 0)
+					first = sig;
+				else if (sig != first + index)
+					throw new InternalError('Wasm GC closure signatures for arity $arity are not contiguous');
+				adapters.types.set(sig, group[index].type);
+				adapters.sources.push(sig);
+			}
+			adapters.arityRanges.set(arity, {first: first, count: group.length});
+		}
+		remaining.sort((left, right) -> Reflect.compare(left.text, right.text));
+		for (entry in remaining) {
+			var sig = signatureId(plan, entry.type);
+			adapters.types.set(sig, entry.type);
+			adapters.sources.push(sig);
+			if (!adapters.hasDynamicForm(entry.type))
+				adapters.direct.set(sig, true);
+		}
+		for (type in targetById) {
+			var sig = signatureId(plan, type);
+			adapters.targetTypes.set(sig, type);
+			adapters.targets.push(sig);
+		}
+		if (varargsType != null) {
+			adapters.types.set(-1, varargsType);
+			adapters.sources.push(-1);
+		}
+		adapters.targets.sort((left, right) -> left - right);
+		adapters.sources.sort((left, right) -> left - right);
 		function add(name:String, type:WasmFunctionType):Void
 			functions.set(name, module.addFunction(new WasmFunction(name, type)));
 		var closure = plan.valueType(Function([], Void)), any = plan.valueType(Dyn);
@@ -195,8 +249,11 @@ class WasmGcClosureAdapters {
 		for (arity in adapters.dispatchedArities()) {
 			var boxed:WasmFunctionType = {parameters: [for (_ in 0...arity + 1) any], results: [any]};
 			add(WasmClosureAdapterSupport.dispatcherName(arity), boxed);
-			for (source in adapters.dispatched(arity))
-				add(WasmClosureAdapterSupport.invokerName(source), boxed);
+			for (source in adapters.dispatched(arity)) {
+				var fnIndex = module.addFunction(new WasmFunction(WasmClosureAdapterSupport.invokerName(source),
+					boxed));
+				adapters.invokerFunctions.set(source, fnIndex);
+			}
 		}
 		for (target in adapters.targets) {
 			var type = adapters.requireTargetType(target),
@@ -276,9 +333,20 @@ class WasmGcClosureAdapters {
 			defineArity(functions);
 		}
 		for (arity in dispatchedArities()) {
-			defineDispatcher(arity, functions);
-			for (source in dispatched(arity))
-				defineInvoker(source, functions, representation);
+			var range = arityRanges.get(arity);
+			var first = range == null ? 0 : range.first,
+				count = range == null ? 0 : range.count,
+				tableBase = module.tableElements.length;
+			for (source in first...first + count) {
+				var fnIndex = invokerFunctions.get(source);
+				if (fnIndex == null)
+					throw new InternalError('Missing Wasm GC closure invoker for signature $source');
+				module.tableElements.push(fnIndex);
+				defineInvoker(source, fnIndex, functions, representation);
+			}
+			if (count > 0)
+				module.tableMin = module.tableElements.length;
+			defineDispatcher(arity, functions, first, count, tableBase);
 		}
 		for (target in targets) {
 			defineCast(target, functions, representation, tableSlots);
@@ -295,72 +363,70 @@ class WasmGcClosureAdapters {
 		module.setFunction(index, new WasmFunction(name, module.functionType(index), locals, body));
 	}
 
-	/**
-	 * Jumps on `key` (instructions that push a signature) to the code of the case that lists it: `cases[i]` must not fall
-	 * through, and a signature none lists leaves the switch.
-	 */
-	static function switchOn(key:Array<WasmInstruction>,
-			cases:Array<{signatures:Array<Int>, body:Array<WasmInstruction>}>):Array<WasmInstruction> {
-		var first = 0, last = -1;
-		for (entry in cases)
-			for (signature in entry.signatures) {
-				first = last < 0 || signature < first ? signature : first;
-				last = signature > last ? signature : last;
-			}
-		if (last < 0)
-			return [];
-		var depths = [for (_ in first...last + 1) cases.length];
-		for (index in 0...cases.length)
-			for (signature in cases[index].signatures)
-				depths[signature - first] = index;
-		var code:Array<WasmInstruction> = [for (_ in 0...cases.length + 1) Block(null)];
-		for (instruction in key)
-			code.push(instruction);
-		code.push(I32Const(first));
-		code.push(I32Sub);
-		code.push(BrTable(depths, cases.length));
-		for (entry in cases) {
-			code.push(End);
-			for (instruction in entry.body)
-				code.push(instruction);
-		}
-		code.push(End);
-		return code;
-	}
-
+	/** Maps a closure's signature ID to its arity via one unsigned range check per dispatched arity (O(arities)). */
 	function defineArity(functions:Map<String, Int>):Void {
-		var body = switchOn([LocalGet(0)], [
-			for (arity in dispatchedArities())
-				{signatures: dispatched(arity), body: [I32Const(arity), Return]}
-		]);
+		var body:Array<WasmInstruction> = [];
+		for (arity in dispatchedArities()) {
+			var range = arityRanges.get(arity);
+			if (range == null || range.count == 0)
+				continue;
+			body.push(LocalGet(0));
+			if (range.first != 0) {
+				body.push(I32Const(range.first));
+				body.push(I32Sub);
+			}
+			body.push(I32Const(range.count));
+			body.push(I32LtU);
+			body.push(If(null));
+			body.push(I32Const(arity));
+			body.push(Return);
+			body.push(End);
+		}
 		body.push(I32Const(-1));
 		setBody(ARITY_FUNCTION, functions, [], body);
 	}
 
-	/** Calls a closure with boxed arguments through the invoker of its signature. */
-	function defineDispatcher(arity:Int, functions:Map<String, Int>):Void {
-		var arguments:Array<WasmInstruction> = [for (index in 0...arity + 1) LocalGet(index)],
-			body = switchOn([
+	/** Calls a closure with boxed arguments through the invoker of its signature in O(1) via `call_indirect`. */
+	function defineDispatcher(arity:Int, functions:Map<String, Int>, first:Int, count:Int, tableBase:Int):Void {
+		var name = WasmClosureAdapterSupport.dispatcherName(arity);
+		if (count == 0) {
+			setBody(name, functions, [], [Unreachable]);
+			return;
+		}
+		var dispatcherIndex = WasmModuleSupport.requiredFunctionIndex(functions, name),
+			boxedType = module.typeIndex(module.functionType(dispatcherIndex)),
+			offsetLocal = arity + 1,
+			body:Array<WasmInstruction> = [
 				LocalGet(0),
 				RefCast({nullable: false, heap: Type(plan.closureTypeIndex)}),
 				StructGet(plan.closureTypeIndex, WasmGcTypePlan.CLOSURE_SIGNATURE_FIELD)
-			], [
-				for (source in dispatched(arity)) {
-					signatures: [source],
-					body: arguments.concat([
-						Call(WasmModuleSupport.requiredFunctionIndex(functions,
-							WasmClosureAdapterSupport.invokerName(source))),
-						Return
-					])
-				}
-			]);
+			];
+		if (first != 0) {
+			body.push(I32Const(first));
+			body.push(I32Sub);
+		}
+		body.push(LocalTee(offsetLocal));
+		body.push(I32Const(count));
+		body.push(I32LtU);
+		body.push(If(null));
+		for (index in 0...arity + 1)
+			body.push(LocalGet(index));
+		body.push(LocalGet(offsetLocal));
+		if (tableBase != 0) {
+			body.push(I32Const(tableBase));
+			body.push(I32Add);
+		}
+		body.push(CallIndirect(boxedType));
+		body.push(Return);
+		body.push(End);
 		// A cast adapts only the signatures the arity function lists.
 		body.push(Unreachable);
-		setBody(WasmClosureAdapterSupport.dispatcherName(arity), functions, [], body);
+		setBody(name, functions, [{type: I32}], body);
 	}
 
 	/** Unboxes the arguments to the source signature, calls the closure at it and boxes the result (null for Void). */
-	function defineInvoker(source:Int, functions:Map<String, Int>, representation:WasmGcRepresentation):Void {
+	function defineInvoker(source:Int, functionIndex:Int, functions:Map<String, Int>,
+			representation:WasmGcRepresentation):Void {
 		var arguments = WasmClosureAdapterSupport.closureArguments(requireType(source)),
 			locals:Array<WasmLocal> = [];
 		function allocateLocal(valueType:WasmValueType):Int {
@@ -377,7 +443,8 @@ class WasmGcClosureAdapters {
 			called = callOriginal(lowering, allocateLocal, body, source, converted);
 		body.push(called < 0 ? RefNull(Any) : LocalGet(convert(lowering, functions, allocateLocal, body, result, Dyn,
 			called)));
-		setBody(WasmClosureAdapterSupport.invokerName(source), functions, locals, body);
+		module.setFunction(functionIndex, new WasmFunction(WasmClosureAdapterSupport.invokerName(source),
+			module.functionType(functionIndex), locals, body));
 	}
 
 	/** Receives the original closure and the target's arguments; calls it through the dispatcher with them boxed. */
