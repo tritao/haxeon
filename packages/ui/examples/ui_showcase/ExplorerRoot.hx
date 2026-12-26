@@ -23,7 +23,7 @@ struct ExplorerRoot implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot {
 		var explorer = this.explorer.value;
-		return context.build(@:privateAccess explorer.buildRoot(),
+		return context.build(explorer.buildRoot(),
 			inspector.InspectionOverlay.pickingModifier(explorer));
 	}
 }

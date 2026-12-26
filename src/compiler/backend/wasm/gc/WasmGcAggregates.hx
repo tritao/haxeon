@@ -660,7 +660,8 @@ class WasmGcAggregates {
 			LocalSet(newLength),
 			LocalGet(storage),
 			LocalGet(newLength),
-			plan.arrayElementGet(element),
+			plan.arrayElementGet(element)
+		]).concat(plan.arrayElementCast(element)).concat([
 			LocalSet(destination),
 			LocalGet(storage),
 			LocalGet(newLength)
@@ -984,7 +985,8 @@ class WasmGcAggregates {
 			StructGet(wrapperType, WasmGcTypePlan.arrayDataFieldIndex()),
 			RefCast({nullable: false, heap: Type(storageType)}),
 			LocalGet(indexLocal),
-			plan.arrayElementGet(element),
+			plan.arrayElementGet(element)
+		]).concat(plan.arrayElementCast(element)).concat([
 			LocalSet(destination)
 		]);
 		return body;
@@ -1186,7 +1188,7 @@ class WasmGcAggregates {
 			LocalGet(iteratorLocal),
 			StructGet(iteratorType, WasmGcTypePlan.iteratorPositionFieldIndex()),
 			plan.arrayElementGet(element)
-		]);
+		].concat(plan.arrayElementCast(element)));
 		body = body.concat([
 			LocalSet(destination),
 			LocalGet(iteratorLocal),

@@ -115,7 +115,7 @@ class InputFiles {
 	}
 
 	/** `path`, from `directory` when it is relative, without `.`, `..` or repeated separators, so that one file has one name. */
-	static function absolute(path:String, directory:String):String {
+	internal static function absolute(path:String, directory:String):String {
 		var parsed = Path.of(path);
 		var combined = parsed.isAbsolute() ? parsed.toString() : Path.of(directory).join(parsed).toString();
 		var parts:Array<String> = [];
@@ -147,35 +147,35 @@ class InputFiles {
 		return prefix + parts.join("/");
 	}
 
-	static function bytesRead(path:String, bytes:Bytes):Void
+	internal static function bytesRead(path:String, bytes:Bytes):Void
 		note(path, "bytes", digest(bytes));
 
-	static function textRead(path:String, text:String):Void
+	internal static function textRead(path:String, text:String):Void
 		note(path, "text", digest(Bytes.ofString(text)));
 
 	/** A read that failed: the file is missing (or unreadable) now, and appearing later must invalidate. */
-	static function readFailed(path:String):Void {
+	internal static function readFailed(path:String):Void {
 		note(path, "bytes", "missing");
 		note(path, "text", "missing");
 	}
 
-	static function existsQuery(path:String, result:Bool):Void
+	internal static function existsQuery(path:String, result:Bool):Void
 		note(path, "exists", result ? "1" : "0");
 
-	static function directoryQuery(path:String, result:Bool):Void
+	internal static function directoryQuery(path:String, result:Bool):Void
 		note(path, "directory", result ? "1" : "0");
 
-	static function listingRead(path:String, names:Array<String>):Void {
+	internal static function listingRead(path:String, names:Array<String>):Void {
 		var sorted = names.copy();
 		sorted.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
 		note(path, "listing", digest(Bytes.ofString(sorted.join("\n"))));
 	}
 
-	static function listingFailed(path:String):Void
+	internal static function listingFailed(path:String):Void
 		note(path, "listing", "missing");
 
 	/** The program wrote `path`: whatever it reads there afterwards, or before, is its own output. */
-	static function wrote(path:String):Void {
+	internal static function wrote(path:String):Void {
 		var recording = current();
 		if (recording != null) {
 			recording.lock.acquire();
@@ -328,7 +328,6 @@ private class Recording {
 }
 
 /** Takes what `std.fs.FileObservation` notes, once a program uses `InputFiles`. */
-@:access(std.build.InputFiles)
 private class InputRecorder implements FileObserver {
 	public function new() {}
 

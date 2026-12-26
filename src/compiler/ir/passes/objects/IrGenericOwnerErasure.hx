@@ -103,6 +103,9 @@ class IrGenericOwnerErasure {
 			+ IrTypeIdentity.text(request.result);
 
 	/** Whether two functions ask for the same erased operations, type tests, and method references. */
+	public static function hasNoRequests(fn:IrFunction):Bool
+		return readRequests(fn).length == 0;
+
 	public static function sameFunctionRequests(left:IrFunction, right:IrFunction):Bool {
 		var a = readRequests(left), b = readRequests(right);
 		if (a.length != b.length)

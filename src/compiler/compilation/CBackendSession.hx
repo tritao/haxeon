@@ -83,7 +83,7 @@ class CBackendSession implements BackendSession {
 				]
 			};
 		}
-		var plain = HlPlainBuild.trim(ir, context.options.checkReuse),
+		var plain = HlPlainBuild.trim(ir, context.options.checkReuse, session == null ? null : session.hlFunctions),
 			assembler = HlPlainBuild.assembler(false);
 		assembler.keepsProgram = true;
 		assembler.sources = context.sourceAnchors();

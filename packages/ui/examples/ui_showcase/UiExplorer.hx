@@ -895,7 +895,7 @@ class UiExplorer implements Disposable {
 	function submitRoot(layout:LayoutFrame):haxeon.ui.core.RenderNode
 		return context.submit(ExplorerRoot(this), layout);
 
-	function buildRoot():Stack {
+	internal function buildRoot():Stack {
 		var rootStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.grow()};
 		var layers:Array<StackChild> = [
 			StackChild("explorer-shell", buildShell()),

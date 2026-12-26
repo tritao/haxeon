@@ -165,7 +165,7 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 			var index = range.first + offset;
 			var node = kept.get(keys[offset]);
 			if (node != null) rows.value.keepRow(context, index, node);
-			else node = @:privateAccess context.buildKeyed(Key(keys[offset]),
+			else node = context.buildKeyed(Key(keys[offset]),
 				rows.value.rowView(index, keys[offset])).node();
 			var at = offset + 1;
 			if (column.children[at] == node) continue;

@@ -171,7 +171,7 @@ import haxeon.ui.widgets.text.TextField;
 
 	static function heading(value:String):Text return text(value, null, TextRole.Heading);
 
-	static function caption(value:String):Text return text(value, null, TextRole.Caption);
+	internal static function caption(value:String):Text return text(value, null, TextRole.Caption);
 
 	static function label(value:String):Text return text(value, null, TextRole.Label);
 

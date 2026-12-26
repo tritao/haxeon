@@ -36,7 +36,7 @@ class AccessorSignatures {
 		};
 	}
 
-	static function classWithPropertyTypes(classDecl:AstClass):AstClass {
+	public static function classWithPropertyTypes(classDecl:AstClass):AstClass {
 		var changed = false;
 		var methods = [for (method in classDecl.methods) {
 			var withType = accessorWithPropertyType(method, classDecl.fields);

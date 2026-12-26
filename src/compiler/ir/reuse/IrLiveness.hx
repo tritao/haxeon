@@ -105,6 +105,54 @@ class IrLiveness {
 			changed = [];
 			return;
 		}
+		if (!sameKeys && last != null && walk == last.walk && !memos.checks
+			&& (count == keys.length + 1 || keys.length == count + 1)) {
+			var prevLen = keys.length,
+				prefixLen = 0,
+				minLen = count < prevLen ? count : prevLen;
+			while (prefixLen < minLen && functions[prefixLen].symbol.functionKey() == keys[prefixLen])
+				prefixLen++;
+			var suffixLen = 0, maxSuffix = minLen - prefixLen;
+			while (suffixLen < maxSuffix
+				&& functions[count - 1 - suffixLen].symbol.functionKey() == keys[prevLen - 1 - suffixLen])
+				suffixLen++;
+			var midCur = count - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+			if (midCur == 1 && midPrev == 0) {
+				var added = functions[prefixLen],
+					id = added.symbol.functionKey(),
+					state = of(walk, added.symbol.symbolId());
+				kind.put(database, id, state);
+				if (kind.hasGrown())
+					for (k in keys)
+						kind.hold(database, kind.slotOf(k));
+				var now = keys.copy();
+				now.insert(prefixLen, id);
+				memos.livenessPublished.setAt(site, {
+					walk: walk,
+					keys: now,
+					changedIn: database.revision
+				});
+				put = true;
+				changed = [added.name];
+				return;
+			} else if (midCur == 0 && midPrev == 1) {
+				var removedId = keys[prefixLen];
+				kind.put(database, removedId, Unreached);
+				var now = keys.copy();
+				now.splice(prefixLen, 1);
+				if (kind.hasGrown())
+					for (k in now)
+						kind.hold(database, kind.slotOf(k));
+				memos.livenessPublished.setAt(site, {
+					walk: walk,
+					keys: now,
+					changedIn: database.revision
+				});
+				put = true;
+				changed = [IrStageMemos.functionName(removedId)];
+				return;
+			}
+		}
 		// The functions published last, when this process published them over the database as it is: a function that joins the
 		// program is new to its readers even when the kind still holds a value of it from before.
 		var previous:Null<Map<Int, Bool>> = null;

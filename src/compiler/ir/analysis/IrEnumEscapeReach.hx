@@ -139,6 +139,9 @@ class IrEnumEscapeReach {
 	static final NO_CLOSURES:Array<Int> = [];
 
 	/** Whether two functions produce identical closure contributions without recording memo reads. */
+	public static function hasFunctionClosures(fn:IrFunction):Bool
+		return closuresOf(fn).length > 0;
+
 	public static function sameFunctionClosures(left:IrFunction, right:IrFunction):Bool
 		return left == right || IrTypeIds.sameList(closuresOf(left), closuresOf(right));
 

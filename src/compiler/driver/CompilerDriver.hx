@@ -865,7 +865,30 @@ class CompilerDriver {
 	static function functionMap(indices:Map<String, Int>):Bytes {
 		var names = [for (name in indices.keys()) name];
 		names.sort(Reflect.compare);
-		return Bytes.ofString([for (name in names) Std.string(indices.get(name)) + "\t" + name].join("\n") + "\n");
+		var buf = new haxe.io.BytesBuffer();
+		var digits = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+		for (name in names) {
+			var idx = indices.get(name) ?? 0;
+			if (idx == 0) {
+				buf.addByte("0".code);
+			} else {
+				if (idx < 0) {
+					buf.addByte("-".code);
+					idx = -idx;
+				}
+				var count = 0;
+				while (idx > 0) {
+					digits[count++] = "0".code + (idx % 10);
+					idx = Std.int(idx / 10);
+				}
+				while (count > 0)
+					buf.addByte(digits[--count]);
+			}
+			buf.addByte("\t".code);
+			buf.addString(name);
+			buf.addByte("\n".code);
+		}
+		return buf.getBytes();
 	}
 
 	static function wasmFunctionMap(program:IrProgram):String {

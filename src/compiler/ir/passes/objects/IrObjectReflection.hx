@@ -621,17 +621,27 @@ class IrObjectReflection {
 				var obj = byObjectName.get(name);
 				if (obj == null || !guardOnly.exists(name))
 					return null;
-				var parentName:Null<String> = null, baseName = obj.base;
+				var parentName:Null<String> = null, parentBase:Null<String> = null, baseName = obj.base;
 				while (baseName != null && parentName == null) {
-					if (guardOnly.exists(baseName))
+					if (guardOnly.exists(baseName)) {
 						parentName = resolveGuard(baseName);
+						parentBase = baseName;
+					}
 					var baseObj = byObjectName.get(baseName);
 					baseName = baseObj == null ? null : baseObj.base;
 				}
 				var layout = byLayoutName.get(name);
 				if (layout == null)
 					return parentName;
-				var ownNames = [for (field in obj.fields) field.name => true];
+				// Collect fields declared by this class and any skipped intermediate bases (e.g. an uncreated base
+				// omitted from demand-driven layouts) up to the base class whose guard helper we chain to.
+				var ownNames:Map<String, Bool> = [];
+				var cursor:Null<IrObject> = obj;
+				while (cursor != null && cursor.name != parentBase) {
+					for (field in cursor.fields)
+						ownNames.set(field.name, true);
+					cursor = cursor.base == null ? null : byObjectName.get(cursor.base);
+				}
 				var ownGuarded = [
 					for (field in layout.fields)
 						if (guards.guarded(layout, field) && ownNames.exists(field.name)) field

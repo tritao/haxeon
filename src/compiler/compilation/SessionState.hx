@@ -587,9 +587,19 @@ class SessionState {
 	 * no commit took is undone, the session scope's written values with the rest (`SessionScope`). A build starts with it, and a
 	 * build that fails or is dropped ends with it, so the state reads as it was taken.
 	 */
-	public function undoUntaken():Void
+	/** Registers a rollback closure to undo an in-place `DeclarationIndex.patchClasses` if this candidate build is not taken. */
+	public function registerDeclarationRollback(@:escaping rollback:Void->Void):Void
+		sessionScope.pendingDeclarationRollback = rollback;
+
+	public function undoUntaken():Void {
+		var rollback = sessionScope.pendingDeclarationRollback;
+		if (rollback != null) {
+			sessionScope.pendingDeclarationRollback = null;
+			rollback();
+		}
 		if (queries.rollBack(committed, true))
 			sessionScope.stageMemos.onRollback();
+	}
 
 	/** Whether two lists hold the same typed fields, in order: a typed field is never changed once made. */
 	static function sameFields(left:Array<TypedField>, right:Array<TypedField>):Bool {

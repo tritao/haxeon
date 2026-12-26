@@ -613,8 +613,11 @@ class DeclarationPrints {
 				facts.signatureSourceChanged();
 			if ((tag & OWNER_BODY) != 0)
 				facts.ownerBodyChanged();
-		} else
+		} else {
 			changedDeclaration(id);
+			if ((tag & (OWNER_BODY | ENUMS)) != 0)
+				facts.ownerBodyChanged();
+		}
 	}
 
 	/** The entries made, sorted by key; the entries of a name declared twice are digested as one. */
@@ -853,7 +856,7 @@ class DeclarationPrints {
 		shape.feed(digest);
 		fields.feed(digest);
 		methods.feed(digest);
-		entry(membersId, FACT, 0);
+		entry(membersId, FACT, decl.typeParameters.length > 0 ? OWNER_BODY : 0);
 		if (genericFields != null) {
 			genericFields.feed(digest);
 			genericMethods.feed(digest);
@@ -923,13 +926,15 @@ class DeclarationPrints {
 			signatureId = facts.id(FactAspect.Signature, name);
 		canonical.functionDeclaration(fn, PositionsCount.Ignored, SIGNATURE_PARTS);
 		canonical.expressions([for (argument in fn.arguments) argument.defaultValue], PositionsCount.Lines);
-		entry(signatureId, FACT, FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0));
+		var methods = ownerMethods;
+		var isOwnerMethod = methods != null && methods.exists(name);
+		entry(signatureId, FACT,
+			FUNCTIONS | (DemandedBodies.kept(fn.metadata) ? KEPT : 0) | (isOwnerMethod ? OWNER_BODY : 0));
 		// A function named as a setter, added or removed, is a setter some type may have (`DeclarationFacts.KIND_ACCESSORS`).
 		if (StringTools.startsWith(name.substr(name.lastIndexOf(".") + 1), "set_"))
 			record(signatureId, KINDS_ONLY, ACCESSORS, 0, 0, 0, 0);
 		facts.setDependencies(signatureId, kindsOf(signatureTypes([fn])));
-		var methods = ownerMethods;
-		body(facts.id(FactAspect.Body, name), fn, methods != null && methods.exists(name) ? OWNER_BODY : 0);
+		body(facts.id(FactAspect.Body, name), fn, isOwnerMethod ? OWNER_BODY : 0);
 	}
 
 	/** An unannotated result with no value return closes to Void (BodyTyper.closeSignature).

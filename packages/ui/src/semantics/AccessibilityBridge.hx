@@ -43,10 +43,14 @@ internal class AccessibilityBridge implements Disposable {
 		disposed = false;
 	}
 
+	/** Whether the native tree has already received a snapshot at `scale`. */
+	public inline function isReadyForScale(scale:Float):Bool
+		return sentOnce && sentScale == scale;
+
 	/** Builds a stable, parent-first snapshot for the current resolved tree. */
 	public static function project(root:Null<RenderNode>, focused:Null<NodeId>):Array<AccessibilitySnapshotNode> {
 		var projection = AccessibilityProjection();
-		projection.update(root, focused, @:privateAccess haxeon.ui.core.FocusManager.searchTrap(root),
+		projection.update(root, focused, haxeon.ui.core.FocusManager.searchTrap(root),
 			IntNodeMap(16));
 		var snapshot:Array<AccessibilitySnapshotNode> = [];
 		projection.parentFirst(true, snapshot);

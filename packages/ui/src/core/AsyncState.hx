@@ -26,6 +26,8 @@ enum AsyncState<T> implements Equatable {
 		return switch [this, other] {
 			case [Idle, Idle] | [Loading, Loading] | [Cancelled, Cancelled] | [Stopped, Stopped]: true;
 			case [Ready(a), Ready(b)]:
+				// Monomorphized non-Equatable enums (e.g. Result<V, Exception>) require Dynamic so
+				// Equality.sameForChange dispatches to runtime change equality instead of E1025.
 				final left:Dynamic = a;
 				final right:Dynamic = b;
 				std.Equality.sameForChange(left, right);

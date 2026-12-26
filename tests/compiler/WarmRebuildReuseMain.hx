@@ -127,6 +127,7 @@ class WarmRebuildReuseMain {
 		bodyEditVisits(failures);
 		releaseCallAndMethodEdit(failures);
 		twoSizeScaling(failures);
+		privateMemberEditReuseAndRollback(failures);
 		attempt(failures, "second build without an edit", true, files -> {});
 		attempt(failures, "second build without an edit, checked", true, files -> {}, true);
 		edit(failures, "after a body edit",
@@ -373,18 +374,33 @@ class WarmRebuildReuseMain {
 
 	/**
 	 * Two-size scaling proof (O(changed), not O(program size)): builds the same edit scenario at two program sizes (6 vs 48
-	 * extra reachable modules, +252 user functions) and verifies that both a settled 1-file body edit and a 1-file private
-	 * member addition keep byte-identical output, zero `ProgramChange` losses, zero stage copies, identical stage rewrites,
-	 * and non-scaling settled body-edit comparisons.
+	 * extra reachable modules, +252 user functions) and verifies that a settled 1-file body edit, an uncalled private static
+	 * member addition, a called private static member addition, and private member removal (undo) all keep byte-identical
+	 * output, zero `ProgramChange` losses, non-scaling stage rewrites, stage copies, encoded section counts, and non-scaling
+	 * settled body-edit comparisons.
 	 */
 	static function twoSizeScaling(failures:Array<String>):Void
 		try {
+			function encodedSectionCount(metrics:compiler.Compiler.CompileMetrics):Int {
+				var text = metrics.sectionsEncoded;
+				if (text == null)
+					return 0;
+				var space = text.indexOf(" ");
+				return Std.parseInt(space < 0 ? text : text.substr(0, space)) ?? 0;
+			}
 			function measureSize(extraModules:Int):{
 				bodyCompared:Int,
 				bodyCopied:Int,
 				bodyRewrites:Int,
+				uncalledCopied:Int,
+				uncalledRewrites:Int,
+				uncalledSections:Int,
 				memberCopied:Int,
-				memberRewrites:Int
+				memberRewrites:Int,
+				memberSections:Int,
+				undoCopied:Int,
+				undoRewrites:Int,
+				undoSections:Int
 			} {
 				var targetBase = "class Target {\n"
 					+ "\tpublic static function compute(n:Int):Int {\n"
@@ -412,30 +428,52 @@ class WarmRebuildReuseMain {
 				compiler.developmentMetadata = false;
 				compiler.options = new CompileOptions({compatHaxe: true});
 				compiler.compile("Main", null, false);
+				function checkBytes(label:String, result:CompileResult):Void {
+					var fresh = newCompiler(files).withClassIdsOf(compiler);
+					fresh.developmentMetadata = false;
+					fresh.options = new CompileOptions({compatHaxe: true});
+					if (result.artifact.hashLink().hashLinkBytes().flatten()
+						.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
+						throw 'size=$extraModules: $label bytes differ from fresh build';
+				}
+				function sumVisits(label:String, result:CompileResult):{compared:Int, copied:Int} {
+					var visits = result.metrics.stageVisits;
+					if (visits == null)
+						throw 'size=$extraModules: $label counted no visits';
+					if (visits.losses.length > 0)
+						throw 'size=$extraModules: $label lost changes after ${visits.losses.join(", ")}';
+					var compared = 0, copied = 0;
+					for (i in 0...visits.names.length) {
+						compared += visits.compared[i];
+						copied += visits.copied[i];
+					}
+					return {compared: compared, copied: copied};
+				}
 				// Warm body edit #1, then settled body edit #2.
 				rebuild(compiler, files,
 					f -> f.set("Target.hx", StringTools.replace(targetBase, "+ 2;", "+ 3;")), false);
-				var settledBody = rebuild(compiler, files,
-					f -> f.set("Target.hx", StringTools.replace(targetBase, "+ 2;", "+ 4;")), false);
-				var bodyFresh = newCompiler(files).withClassIdsOf(compiler);
-				bodyFresh.developmentMetadata = false;
-				bodyFresh.options = new CompileOptions({compatHaxe: true});
-				if (settledBody.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(bodyFresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
-					throw 'size=$extraModules: settled body edit bytes differ from fresh build';
-				var bodyVisits = settledBody.metrics.stageVisits;
-				if (bodyVisits == null)
-					throw 'size=$extraModules: settled body edit counted no visits';
-				if (bodyVisits.losses.length > 0)
-					throw 'size=$extraModules: settled body edit lost changes after ${bodyVisits.losses.join(", ")}';
-				var bodyCompared = 0, bodyCopied = 0;
-				for (i in 0...bodyVisits.names.length) {
-					bodyCompared += bodyVisits.compared[i];
-					bodyCopied += bodyVisits.copied[i];
-				}
-				if (bodyCopied != 0)
-					throw 'size=$extraModules: settled body edit copied $bodyCopied entries (expected 0)';
-				// Private member addition edit (adds a new reachable private static method in Target.hx).
+				var settledTarget = StringTools.replace(targetBase, "+ 2;", "+ 4;");
+				var settledBody = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
+				checkBytes("settled body edit", settledBody);
+				var bodyStats = sumVisits("settled body edit", settledBody);
+				if (bodyStats.copied != 0)
+					throw 'size=$extraModules: settled body edit copied ${bodyStats.copied} entries (expected 0)';
+				// Uncalled private static member addition (exact Phase 3C method-edit shape).
+				var uncalledEdit = rebuild(compiler, files, f -> f.set("Target.hx",
+					"class Target {\n"
+					+ "\tstatic function unusedGuard(x:Int):Int return x + 1;\n"
+					+ "\tpublic static function compute(n:Int):Int {\n"
+					+ "\t\tif (n <= 0) return 1;\n"
+					+ "\t\treturn compute(n - 1) + 4;\n"
+					+ "\t}\n"
+					+ "}\n"), false);
+				checkBytes("uncalled private member addition", uncalledEdit);
+				var uncalledStats = sumVisits("uncalled private member addition", uncalledEdit);
+				// Remove uncalled private static member (undo back to settledTarget).
+				var uncalledUndo = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
+				checkBytes("uncalled private member removal", uncalledUndo);
+				var undoStats = sumVisits("uncalled private member removal", uncalledUndo);
+				// Called private member addition edit (adds a new reachable private static method in Target.hx).
 				var memberEdit = rebuild(compiler, files, f -> f.set("Target.hx",
 					"class Target {\n"
 					+ "\tstatic function helperGuard(x:Int):Int return x <= 0 ? 7 : helperGuard(x - 1) + 1;\n"
@@ -444,27 +482,25 @@ class WarmRebuildReuseMain {
 					+ "\t\treturn compute(n - 1) + helperGuard(n);\n"
 					+ "\t}\n"
 					+ "}\n"), false);
-				var memberFresh = newCompiler(files).withClassIdsOf(compiler);
-				memberFresh.developmentMetadata = false;
-				memberFresh.options = new CompileOptions({compatHaxe: true});
-				if (memberEdit.artifact.hashLink().hashLinkBytes().flatten()
-					.compare(memberFresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes()
-					.flatten()) != 0)
-					throw 'size=$extraModules: member addition bytes differ from fresh build';
-				var memberVisits = memberEdit.metrics.stageVisits;
-				if (memberVisits == null)
-					throw 'size=$extraModules: member addition counted no visits';
-				if (memberVisits.losses.length > 0)
-					throw 'size=$extraModules: member addition lost changes after ${memberVisits.losses.join(", ")}';
-				var memberCopied = 0;
-				for (i in 0...memberVisits.names.length)
-					memberCopied += memberVisits.copied[i];
+				checkBytes("member addition", memberEdit);
+				var memberStats = sumVisits("member addition", memberEdit);
+				// Remove called private static member (undo back to settledTarget).
+				var calledUndo = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
+				checkBytes("called private member removal", calledUndo);
+				sumVisits("called private member removal", calledUndo);
 				return {
-					bodyCompared: bodyCompared,
-					bodyCopied: bodyCopied,
+					bodyCompared: bodyStats.compared,
+					bodyCopied: bodyStats.copied,
 					bodyRewrites: settledBody.metrics.stageRewrites,
-					memberCopied: memberCopied,
-					memberRewrites: memberEdit.metrics.stageRewrites
+					uncalledCopied: uncalledStats.copied,
+					uncalledRewrites: uncalledEdit.metrics.stageRewrites,
+					uncalledSections: encodedSectionCount(uncalledEdit.metrics),
+					memberCopied: memberStats.copied,
+					memberRewrites: memberEdit.metrics.stageRewrites,
+					memberSections: encodedSectionCount(memberEdit.metrics),
+					undoCopied: undoStats.copied,
+					undoRewrites: uncalledUndo.metrics.stageRewrites,
+					undoSections: encodedSectionCount(uncalledUndo.metrics)
 				};
 			}
 			var small = measureSize(6), large = measureSize(48);
@@ -472,12 +508,108 @@ class WarmRebuildReuseMain {
 				throw 'body edit stageRewrites scaled with program size: small=${small.bodyRewrites} large=${large.bodyRewrites}';
 			if (large.bodyCompared != small.bodyCompared)
 				throw 'body edit stage comparisons scaled with program size: small=${small.bodyCompared} large=${large.bodyCompared}';
+			if (large.uncalledRewrites != small.uncalledRewrites)
+				throw 'uncalled member addition stageRewrites scaled with program size: small=${small.uncalledRewrites} large=${large.uncalledRewrites}';
+			if (large.uncalledCopied != small.uncalledCopied)
+				throw 'uncalled member addition stage copies scaled with program size: small=${small.uncalledCopied} large=${large.uncalledCopied}';
+			if (large.uncalledSections != small.uncalledSections)
+				throw 'uncalled member addition encoded sections scaled with program size: small=${small.uncalledSections} large=${large.uncalledSections}';
 			if (large.memberRewrites != small.memberRewrites)
 				throw 'member addition stageRewrites scaled with program size: small=${small.memberRewrites} large=${large.memberRewrites}';
 			if (large.memberCopied != small.memberCopied)
 				throw 'member addition stage copies scaled with program size: small=${small.memberCopied} large=${large.memberCopied}';
+			if (large.memberSections != small.memberSections)
+				throw 'member addition encoded sections scaled with program size: small=${small.memberSections} large=${large.memberSections}';
+			if (large.undoRewrites != small.undoRewrites)
+				throw 'member removal stageRewrites scaled with program size: small=${small.undoRewrites} large=${large.undoRewrites}';
+			if (large.undoCopied != small.undoCopied)
+				throw 'member removal stage copies scaled with program size: small=${small.undoCopied} large=${large.undoCopied}';
+			if (large.undoSections != small.undoSections)
+				throw 'member removal encoded sections scaled with program size: small=${small.undoSections} large=${large.undoSections}';
 		} catch (error:Dynamic) {
 			failures.push('two-size scaling: ${Std.string(error)}');
+		}
+
+	/**
+	 * Verifies Phase 3C private-member fast paths under `--check-reuse`: uncalled private static addition, called private
+	 * static addition, removal (undo), type-descriptor classFields updates, and transactional rollback of
+	 * `DeclarationIndex.patchClasses` after both a declaration error and a typing error.
+	 */
+	static function privateMemberEditReuseAndRollback(failures:Array<String>):Void
+		try {
+			var files = initialSources();
+			// Reference `Type.getClassFields(Lib)` so `Lib` has a runtime type descriptor whose `classFields` change on member edits.
+			files.set("Main.hx",
+				StringTools.replace(mainSource, "Driver.report(); return true;",
+				"Driver.report(); return Type.getClassFields(Lib).length >= 3;"));
+			var compiler = newCompiler(files);
+			compiler.developmentMetadata = false;
+			compiler.options = new CompileOptions({compatHaxe: true, checkReuse: true});
+			compiler.compile("Main");
+
+			function checkMatchesFresh(label:String, result:CompileResult):Void {
+				var fresh = newCompiler(files).withClassIdsOf(compiler);
+				fresh.developmentMetadata = false;
+				fresh.options = new CompileOptions({compatHaxe: true});
+				var expected = fresh.compile("Main");
+				if (result.artifact.hashLink().hashLinkBytes().flatten()
+					.compare(expected.artifact.hashLink().hashLinkBytes().flatten()) != 0)
+					throw '$label: warm module bytes differ from fresh cold build';
+			}
+
+			// 1. Add uncalled private static method under --check-reuse.
+			var uncalled = rebuild(compiler, files,
+				f -> f.set("Lib.hx",
+				StringTools.replace(libSource, "public static function add",
+				"static function unusedGuard(x:Int):Int return x + 1; public static function add")));
+			checkMatchesFresh("uncalled private member add", uncalled);
+
+			// 2. Add called private static method under --check-reuse.
+			var called = rebuild(compiler, files,
+				f -> f.set("Lib.hx",
+				StringTools.replace(StringTools.replace(libSource, "public static function add",
+				"static function usedGuard(x:Int):Int return x + 0; public static function add"),
+				"return a + b;", "return usedGuard(a) + b;")));
+			checkMatchesFresh("called private member add", called);
+
+			// 3. Remove private static method (undo back to original Lib.hx) under --check-reuse.
+			var undone = rebuild(compiler, files, f -> f.set("Lib.hx", libSource));
+			checkMatchesFresh("private member removal", undone);
+
+			// 4. Error rollback #1: duplicate member caught inside `DeclarationIndex.patchClasses`.
+			var dupFailed = false;
+			try {
+				rebuild(compiler, files,
+					f -> f.set("Lib.hx",
+					StringTools.replace(libSource, "public static function add",
+					"static function name():Int return 1; public static function add")));
+			} catch (_:compiler.core.Diagnostic.CompileError) {
+				dupFailed = true;
+			}
+			if (!dupFailed)
+				throw "expected duplicate private member error";
+
+			// 5. Error rollback #2: body type error caught in `ProgramTyper` after `patchClasses` succeeded.
+			var typeFailed = false;
+			try {
+				rebuild(compiler, files,
+					f -> f.set("Lib.hx",
+					StringTools.replace(libSource, "public static function add",
+					"static function brokenGuard():Int return \"bad\"; public static function add")));
+			} catch (_:compiler.core.Diagnostic.CompileError) {
+				typeFailed = true;
+			}
+			if (!typeFailed)
+				throw "expected type error in added private member";
+
+			// 6. Recovery after both failed builds: reverting or fixing must succeed cleanly under --check-reuse and match cold.
+			var recovered = rebuild(compiler, files,
+				f -> f.set("Lib.hx",
+				StringTools.replace(libSource, "public static function add",
+				"static function fixedGuard(x:Int):Int return x + 2; public static function add")));
+			checkMatchesFresh("recovery after failed private member edits", recovered);
+		} catch (error:Dynamic) {
+			failures.push('private member edit reuse and rollback: ${Std.string(error)}');
 		}
 
 	/** Applies `change` to `files` and to `compiler`'s session, and builds again. */

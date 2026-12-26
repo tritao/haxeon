@@ -697,6 +697,12 @@ class BuildContext {
 	 */
 	internal private(set) var frameSerial:Int = 0;
 
+	/** Advances frame state at the start of one submit pass (`pass == 0` starts a new frame). */
+	internal inline function beginSubmitPass(pass:Int):Void {
+		buildFeedbackPass = pass;
+		if (pass == 0) frameSerial++;
+	}
+
 	/** Requests a rebuild before another layout pass can consume geometry from a view the callback just changed. */
 	public function requestBuildFeedbackBeforeLayout():Void {
 		buildFeedbackRequested = true;
@@ -1653,13 +1659,15 @@ class BuildContext {
 	/** Keep tracking cleanup local to the direct call, including a throwing body. */
 	function readComponentBody(owner:ComponentScope, capture:Dependencies):RenderNode {
 		var component = owner.component;
-		var state:Dynamic = isStateful(component) ? mountState(owner, cast component) : null;
-		var frame = ReactiveRuntime.enterTracking(capture);
-		defer ReactiveRuntime.leaveTracking(frame);
-		if (state != null) {
-			var stateful:Stateful<Dynamic> = cast component;
+		if (isStateful(component)) {
+			var stateful:Stateful<Any> = cast component;
+			var state = mountState(owner, stateful);
+			var frame = ReactiveRuntime.enterTracking(capture);
+			defer ReactiveRuntime.leaveTracking(frame);
 			return stateful.body(this, state).node();
 		}
+		var frame = ReactiveRuntime.enterTracking(capture);
+		defer ReactiveRuntime.leaveTracking(frame);
 		var stateless:Component = cast component;
 		return stateless.body(this).node();
 	}
@@ -1672,10 +1680,10 @@ class BuildContext {
 	 * scope of the same mount finds it, and released by the sweep when the component is no longer placed. The first run of
 	 * a mount creates it; the first run of each later scope brings it up to the new description.
 	 */
-	function mountState(owner:ComponentScope, component:Stateful<Dynamic>):Dynamic {
+	function mountState(owner:ComponentScope, component:Stateful<Any>):Any {
 		var id = resolveId(MountStateKey);
 		if (!stateStore.contains(id)) {
-			var created:Dynamic = ReactiveRuntime.withoutTracking(() -> component.createState(this));
+			var created:Any = ReactiveRuntime.withoutTracking(() -> component.createState(this));
 			if (created == null) throw Exception('${component.kind().name} created no state');
 			stateStore.initialize(id, created);
 			if (created is Disposable) {
@@ -1686,7 +1694,8 @@ class BuildContext {
 			return created;
 		}
 		stateStore.touch(id);
-		var state:Dynamic = stateStore.value(id);
+		var state = stateStore.value(id);
+		if (state == null) throw Exception('${component.kind().name} has no state');
 		if (owner.root == null) {
 			// Untracked, but a write may only go to the state itself: it counts as made by this computation.
 			var frame = ReactiveRuntime.enterTracking(DiscardedReads.instance);
@@ -1710,8 +1719,8 @@ class BuildContext {
 				var keys = owner.capturedSlot, path = keys.nodePath(MountStateKey);
 				var id = path.id ?? stateStore.resolveNodeId(keys.localHash(MountStateKey), path);
 				if (stateStore.contains(id)) {
-					var state:Dynamic = stateStore.value(id);
-					if (type.isInstance(state)) return cast state;
+					var state = stateStore.value(id);
+					if (state != null && type.isInstance(state)) return cast state;
 				}
 			}
 			owner = owner.parentScope;
@@ -2114,8 +2123,7 @@ class BuildContext {
 	public function bindStyle(node:RenderNode, escaping write:BoundStyle->Void):Void {
 		if (node == null || write == null) throw Exception("A style binding needs a node and a function");
 		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
-			() -> (StyleBinding(this):Dynamic),
-			binding -> (cast binding:StyleBinding).dispose());
+			() -> StyleBinding(this));
 		binding.bind(node, write);
 	}
 
@@ -2123,8 +2131,7 @@ class BuildContext {
 	public function bindSemanticsLabel(node:RenderNode, escaping read:Void->String):Void {
 		if (node == null || read == null) throw Exception("A semantics label binding needs a node and a getter");
 		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),
-			() -> (SemanticsLabelBinding(this):Dynamic),
-			binding -> (cast binding:SemanticsLabelBinding).dispose());
+			() -> SemanticsLabelBinding(this));
 		binding.bind(node, read);
 	}
 
@@ -2133,24 +2140,22 @@ class BuildContext {
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
 	internal function liveTextBinding(key:String, escaping read:Void->haxeon.ui.StyledText):LiveTextBinding {
-		return cast nodeBinding(id("bound-text:" + key),
-			() -> (LiveTextBinding(read, this):Dynamic),
-			binding -> (cast binding:LiveTextBinding).dispose());
+		return cast nodeBinding(id("bound-text:" + key), () -> LiveTextBinding(read, this));
 	}
 
 	/**
-	 * The per-node binding stored under `id`, made by `create` on its first build and disposed with `dispose` when no build
-	 * touches it: the one primitive behind style, label and live-text bindings (ADR 0044).
+	 * The per-node binding stored under `id`, made by `create` on its first build and disposed when no build touches it:
+	 * the one primitive behind style, label and live-text bindings (ADR 0044).
 	 */
-	function nodeBinding(id:NodeId, create:Void->Dynamic, escaping dispose:Dynamic->Void):Dynamic {
+	function nodeBinding(id:NodeId, create:Void->NodeBinding):NodeBinding {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);
-			stateStore.onUnmount(id, () -> {
-				dispose(value);
-			});
+			stateStore.onUnmount(id, value.dispose);
 		} else stateStore.touch(id);
-		return stateStore.value(id);
+		var stored = stateStore.value(id);
+		if (stored == null) throw Exception('Node binding has not been initialized for ${stateStore.describe(id)}');
+		return cast stored;
 	}
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
@@ -2200,7 +2205,7 @@ private class KeptNodeIds implements haxeon.ui.core.Key.NodeIdKeep {
 	public function mountedOrHeld(mounted:IntNodeMap<RenderNode>, states:StateStore):IdSet {
 		this.mounted = mounted;
 		this.states = states;
-		var ids = @:privateAccess states.retainedNodeIds(mounted);
+		var ids = states.retainedNodeIds(mounted);
 		retained = ids;
 		return ids;
 	}

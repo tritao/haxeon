@@ -212,7 +212,7 @@ class TreeDiff {
 
 	static function hasAnyStyleProperty(style:Null<ComputedStyle>):Bool {
 		if (style == null) return false;
-		var codes = @:privateAccess style.codes;
+		var codes = style.codes;
 		var len = codes.length;
 		var index = 0;
 		while (index < len) {
@@ -267,7 +267,7 @@ internal class TreeDiffFrame {
 	/** The ids the last comparison took out of the tree, subtrees included; a node moved elsewhere is not one. */
 	public final removed:Array<Int> = [];
 	/** The submitted nodes this comparison found replaced by another node of their ID. */
-	final replaced:IntNodeMap<RenderNode> = IntNodeMap(32);
+	internal final replaced:IntNodeMap<RenderNode> = IntNodeMap(32);
 
 	internal function new(public final context:BuildContext) {}
 
@@ -349,7 +349,7 @@ internal class TreeDiffFrame {
 			if (node.topologyChildren.length > 0) node.topologyChildren.truncate(0);
 		} else {
 			var children = node.topologyChildren;
-			if (children == @:privateAccess RenderNode.NoChildIds) {
+			if (children == RenderNode.NoChildIds) {
 				children = [];
 				node.topologyChildren = children;
 			} else {

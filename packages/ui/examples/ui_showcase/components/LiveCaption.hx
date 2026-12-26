@@ -42,6 +42,6 @@ struct LiveCaption implements Component implements Equatable {
 			case TextDiagnostics: live.textDiagnostics;
 			case TextInputStatus: live.textInputStatus;
 		};
-		return @:privateAccess ShowcaseKit.caption(text).build(context);
+		return ShowcaseKit.caption(text).build(context);
 	}
 }

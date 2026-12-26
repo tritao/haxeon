@@ -1713,7 +1713,7 @@ class SemanticAssembly {
 		// extensions a module's code sees change, every body of the module is typed again.
 		var changedExtensionModules:Null<SymbolMap<Bool>> = null;
 		if (context.session != null || !initialBuild || recordInvalidations) {
-			if (canReuseSnap && prevSnap != null && prevSnap.staticExtensions == staticExtensions) {
+			if ((canReuseSnap || canSpliceSnap) && prevSnap != null && prevSnap.staticExtensions == staticExtensions) {
 				for (idx in rebuiltIndices) {
 					var moduleName = names[idx], moduleState = modules.get(moduleName);
 					if (moduleState == null)
@@ -1856,7 +1856,7 @@ class SemanticAssembly {
 					break;
 				}
 			}
-		var settledWarm = canReuseSnap && prevSnap != null && !initialBuild && !hasPendingIr
+		var settledWarm = (canReuseSnap || canSpliceSnap) && prevSnap != null && !initialBuild && !hasPendingIr
 			&& prevSnap.demandRoots == demandRoots;
 		var changedKept = [for (name in invalid.keys()) if (kept(name)) name];
 		if (lowers && hasPendingIr)

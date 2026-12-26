@@ -399,6 +399,7 @@ class LanguageService {
 
 	var apiBuilderProgram:Null<compiler.semantic.SemanticProgram> = null;
 	var apiBuilderDeclarations:Null<compiler.types.DeclarationIndex> = null;
+	var apiBuilderDeclarationsRevision = -1;
 	final structuralIndex:Map<String, StructuralIndexEntry> = [];
 	var editorDefines:Map<String, String> = [];
 
@@ -1156,10 +1157,13 @@ class LanguageService {
 		var semantic = compiler.state.semanticProgram, resolved = compiler.semanticWorkspace.indexedSymbol(id);
 		if (semantic == null || resolved == null)
 			return null;
-		if (apiBuilderProgram != semantic && apiBuilderDeclarations != semantic.declarations) {
+		if (apiBuilderProgram != semantic
+			&& (apiBuilderDeclarations != semantic.declarations
+			|| apiBuilderDeclarationsRevision != semantic.declarations.revision)) {
 			apiBuilder = ApiModelBuilder.of(semantic, compiler.modules);
 			apiBuilderProgram = semantic;
 			apiBuilderDeclarations = semantic.declarations;
+			apiBuilderDeclarationsRevision = semantic.declarations.revision;
 		} else if (apiBuilderProgram != semantic) {
 			apiBuilderProgram = semantic;
 		}

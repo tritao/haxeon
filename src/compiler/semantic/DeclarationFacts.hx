@@ -307,24 +307,34 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	/** A body a signature is left to changed (`DeclarationPrints.SIGNATURE_SOURCE`): that signature may be another now. */
 	public function signatureSourceChanged():Void
-		declarationChanged();
+		declarationsChangedAt = revision;
 
 	/**
-	 * Moves whenever what a generic owner is decided from may have changed (`TypeRepresentation.genericOwner`): a declaration, as
-	 * `declarationsChangedAt` does, or the body of a generic class's instance method, which the decision walks for the generic
-	 * enums the class holds (`ownerBodyChanged`). The owners a type resolved to at one value are the owners it resolves to while
-	 * the value stays (`ProgramTypeUses.register`).
+	 * Moves whenever what a generic owner is decided from may have changed (`TypeRepresentation.genericOwner`): a type's shape,
+	 * kind, generic members, field/enum declaration, or a generic class's instance method signature or body (`ownerBodyChanged`).
+	 * Non-generic class method/member edits leave it unchanged. The owners a type resolved to at one value are the owners it
+	 * resolves to while the value stays (`ProgramTypeUses.register`).
 	 */
 	public var ownerDecisionsVersion(default, null) = 0;
 
-	/** A body an owner decision reads changed (`DeclarationPrints.OWNER_BODY`): the owners a type resolves to may be others now. */
+	/** A body or generic-owner member an owner decision reads changed (`DeclarationPrints.OWNER_BODY`): owners may differ now. */
 	public function ownerBodyChanged():Void
 		ownerDecisionsVersion++;
 
-	function declarationChanged():Void {
+	function declarationChanged(aspect:FactAspect, name:String):Void {
 		declarationsChangedAt = revision;
-		ownerDecisionsVersion++;
+		if (affectsOwnerDecisions(aspect, name))
+			ownerDecisionsVersion++;
 	}
+
+	static function affectsOwnerDecisions(aspect:FactAspect, name:String):Bool
+		return switch aspect {
+			case Shape | TypeKind | GenericMembers | ClassField | Case | Initializer: true;
+			case Kind: name != DeclarationPrints.KIND_FUNCTIONS && name != KIND_ACCESSORS
+				&& !StringTools.startsWith(name, "overrides:");
+			case Body | OwnerBody | Snapshot | Location | Purity | NoReturn | Unit | WireShape | WireAliases
+				| Signature | Members: false;
+		};
 
 	static function declares(aspect:FactAspect):Bool
 		return switch aspect {
@@ -501,8 +511,9 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Records that fact `id`'s print changed in this build. */
 	public function changed(id:Int):Void {
 		placed(id);
-		if (declares(cast aspects[id]))
-			declarationChanged();
+		var aspect:FactAspect = cast aspects[id];
+		if (declares(aspect))
+			declarationChanged(aspect, names[id]);
 	}
 
 	/** Whether fact `id`'s print changed after revision `since`. */

@@ -29,9 +29,7 @@ import std.bytes.Bytes;
  */
 class ComputedStyle {
 	/* Assigned only by the constructor; a var because calling a method of a value-type record needs a writable place. */
-	@:allow(haxeon.ui.style.StyleDiff)
-	@:allow(haxeon.ui.style.StyleProperty)
-	var values:StyleValues;
+	internal var values:StyleValues;
 	// Includes covered state rules so inspection can filter them using the current routed states.
 	/* The hash of what children inherit from this style, made the first time a child resolves under it; 0 until then. */
 	internal var inheritedHashValue:Int = 0;
@@ -40,8 +38,8 @@ class ComputedStyle {
 	public static function empty():ComputedStyle
 		return ComputedStyle(StyleValues(), emptyCodes(), []);
 
-	@:allow(haxeon.ui.style.StyleBuilder)
-	function new(values:StyleValues, final codes:Bytes, internal final matchingRules:Array<StyleSource>,
+	internal function new(values:StyleValues, internal final codes:Bytes,
+			internal final matchingRules:Array<StyleSource>,
 			internal final ruleStates:StyleState = StyleState.empty()) {
 		this.values = values;
 	}
@@ -417,7 +415,6 @@ class StyleDiff {
 	 * Checks the registry against the records once, when it is made: every field of `NodeStyle` and `PaintStyle` has one
 	 * property, whose bit names the field its write path changes and whose read paths read that field back.
 	 */
-	@:access(haxeon.ui.style.StylePropertyBase)
 	internal static function checkFields(properties:Array<StylePropertyBase>):Void {
 		var node = 0, paint = 0;
 		var start = StyleBuilder().build();

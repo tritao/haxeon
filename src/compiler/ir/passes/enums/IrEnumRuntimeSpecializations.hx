@@ -169,7 +169,7 @@ class IrEnumRuntimeSpecializations {
 		return true;
 	}
 
-	static function sameEnumArray(left:Array<IrEnum>, right:Array<IrEnum>):Bool {
+	public static function sameEnumArray(left:Array<IrEnum>, right:Array<IrEnum>):Bool {
 		if (left == right)
 			return true;
 		if (left.length != right.length)

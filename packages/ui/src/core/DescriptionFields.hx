@@ -33,6 +33,7 @@ class DescriptionFields {
 					return false;
 			return true;
 		}
+		// Reflected Mirror field values have erased runtime types; Equality.equals dispatches Equatable via Dynamic.
 		var leftValue:Dynamic = left, rightValue:Dynamic = right;
 		return std.Equality.equals(leftValue, rightValue);
 	}

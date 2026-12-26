@@ -271,6 +271,24 @@ class IrFunctionStages {
 		}).withPass(make, done).memoized();
 	}
 
+	/** Copies `src` with `extra` slots of trailing capacity so single-element warm insertions avoid 2x array doubling. */
+	public static function copyWithHeadroom<T>(src:Array<T>, extra:Int = 16):Array<T> {
+		var out:Array<T> = [];
+		out.reserve(src.length + extra);
+		for (item in src)
+			out.push(item);
+		return out;
+	}
+
+	/** Copies `src[0...count]` with `extra` slots of trailing capacity. */
+	public static function sliceWithHeadroom<T>(src:Array<T>, count:Int, extra:Int = 16):Array<T> {
+		var out:Array<T> = [];
+		out.reserve(count + extra);
+		for (i in 0...count)
+			out.push(src[i]);
+		return out;
+	}
+
 	/** `pass` on `functions` without a memo: every function is summarized and rewritten. */
 	public static function apply(name:String, pass:IrFunctionPass, functions:Array<IrFunction>):Array<IrFunction>
 		return run(name, pass, functions, null);
@@ -655,10 +673,10 @@ class IrFunctionStages {
 		var skipEmpty = hasSummary && pass.skipsEmptySummary() && !checks;
 		// Record a changed input even when its summary rules out a rewrite. This replaces any old reads
 		// and helper requests, and a restart can reuse the summary without decoding the body.
-		function keepInput(slot:Int, fn:IrFunction):Void {
+		function keepInput(slot:Int, fn:IrFunction, summary:Int):Void {
 			kind.begin(database, slot);
 			kind.endChanged(database, slot, fn);
-			stage.made(slot, fn.version, 0, null);
+			stage.made(slot, fn.version, summary, null);
 			stage.visits.readersOf(slot, facts);
 		}
 		var copies = 0;
@@ -1129,8 +1147,9 @@ class IrFunctionStages {
 							if (hasRequests)
 								stage.replay(slot, pass);
 							askedNow = stage.asked(slot);
-						} else if (!made && skipEmpty && prevSummaries != null && prevSummaries[index] == 0) {
-							keepInput(slot, fn);
+						} else if (!made && skipEmpty && prevSummaries != null
+							&& pass.skipsSummary(prevSummaries[index])) {
+							keepInput(slot, fn, prevSummaries[index]);
 							outFn = fn;
 							askedNow = null;
 						} else {
@@ -1198,7 +1217,7 @@ class IrFunctionStages {
 							if (s != SKIPPED)
 								kind.hold(database, s);
 					if (prevBaseline == null && output != null)
-						runState.lastBaseline = output.copy();
+						runState.lastBaseline = copyWithHeadroom(output);
 					var prevRun = runState.lastRun;
 					runState.lastRun = runNumber;
 					runState.lastRunRevision = stageRev;
@@ -1211,7 +1230,7 @@ class IrFunctionStages {
 						: (candidates == null ? count : candidates.length + count - scanFrom));
 					if (prevBaseline == null && output == null && part == null && pass.finishAppends()
 						&& result != functions)
-						runState.lastBaseline = result.copy();
+						runState.lastBaseline = copyWithHeadroom(result);
 					if (borrowPrev && result == prevBaseline)
 						memos.borrowedBaseline = prevBaseline;
 					else if (result != functions && result != memos.borrowedBaseline)
@@ -1344,8 +1363,8 @@ class IrFunctionStages {
 				var slot = slots[index], same = slot >= 0;
 				if (slot == SKIPPED)
 					continue;
-				if (!same && skipEmpty && summaries[index] == 0) {
-					keepInput(~slot, functions[index]);
+				if (!same && skipEmpty && pass.skipsSummary(summaries[index])) {
+					keepInput(~slot, functions[index], summaries[index]);
 					continue;
 				}
 				if (fastVisits) {
@@ -1489,8 +1508,8 @@ class IrFunctionStages {
 				// A function the pass does not rewrite is in the output as it is, as one a memo gives back unchanged is.
 				if (slot == SKIPPED)
 					continue;
-				if (!same && skipEmpty && summaries[index] == 0) {
-					keepInput(~slot, functions[index]);
+				if (!same && skipEmpty && pass.skipsSummary(summaries[index])) {
+					keepInput(~slot, functions[index], summaries[index]);
 					continue;
 				}
 				if (fastVisits) {
@@ -1584,10 +1603,10 @@ class IrFunctionStages {
 					reqIndices.push(index);
 			}
 			copies += output == null ? count : 2 * count;
-			runState.lastInput = functions.copy();
-			runState.lastBaseline = output == null ? null : output.copy();
-			runState.lastSlots = cachedSlots;
-			runState.lastSummaries = hasSummary ? summaries.slice(0, count) : null;
+			runState.lastInput = copyWithHeadroom(functions);
+			runState.lastBaseline = output == null ? null : copyWithHeadroom(output);
+			runState.lastSlots = copyWithHeadroom(cachedSlots);
+			runState.lastSummaries = hasSummary ? sliceWithHeadroom(summaries, count) : null;
 			runState.lastRequestIndices = reqIndices;
 			runState.lastRun = runNumber;
 			runState.lastRunRevision = stageRev;
@@ -1602,7 +1621,7 @@ class IrFunctionStages {
 		var result = finishMemoized(output ?? functions, output != null, false, new IrStageRun(runNumber, 0, null),
 			count);
 		if (part == null && !checks && pass.finishAppends() && runState.lastBaseline == null && result != functions)
-			runState.lastBaseline = result.copy();
+			runState.lastBaseline = copyWithHeadroom(result);
 		if (result != functions && result != memos.borrowedBaseline)
 			memos.borrowedBaseline = null;
 		// Not knowing what changed, the run still names its output, which the next build's run tells its changes against.

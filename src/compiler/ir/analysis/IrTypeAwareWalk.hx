@@ -189,6 +189,29 @@ class IrTypeAwareWalk {
 		return true;
 	}
 
+	/** Whether `fn` references any function in `targets` via calls, static closures or instance closures. */
+	public static function referencesAnyTarget(fn:IrFunction, targets:SymbolMap<Bool>):Bool {
+		if (targets.isEmpty())
+			return false;
+		var body = fn.encodedBody();
+		if (!body.mayContain(IrOpcode.Call) && !body.mayContain(IrOpcode.StaticClosure)
+			&& !body.mayContain(IrOpcode.InstanceClosure))
+			return false;
+		for (block in 0...body.blockCount()) {
+			var terminator = body.terminatorRow(block), row = body.firstRow(block);
+			while (row >= 0 && row != terminator) {
+				switch body.opcode(row) {
+					case IrOpcode.Call | IrOpcode.StaticClosure | IrOpcode.InstanceClosure:
+						if (targets.exists(body.symbol(row).symbolId()))
+							return true;
+					default:
+				}
+				row = body.nextRow(row);
+			}
+		}
+		return false;
+	}
+
 	/**
 	 * Whether `left` and `right` reference the exact same subset of `targets` via calls, static closures or
 	 * instance closures (`IrEdges.references`).
@@ -470,6 +493,9 @@ private class IrTypeAwareWalkState {
 	/** The edges a walk outside a session reads each function's into, one after the other. */
 	final scratch = IrEdges.scratch();
 
+	/** The last `IrWalkResult` returned by `finish()`, reused directly when `goOn` adds only inert unreached functions. */
+	var lastResult:Null<IrWalkResult> = null;
+
 	public function new(program:IrProgram, roots:IrWalkRoots, dynamicSites:Map<String, Array<String>>,
 			requireProviders:Bool, keepCreatedClassMethods:Bool,
 			classDependencies:Null<IrClassDependencies>,
@@ -544,8 +570,11 @@ private class IrTypeAwareWalkState {
 	 */
 	public function goOn(program:IrProgram, growth:IrWalkGrowth):Null<IrWalkResult> {
 		for (fn in growth.joined)
-			if (absent.exists(fn.symbol.symbolId()) || !fn.provides.match(None))
+			if (absent.exists(fn.symbol.symbolId()) || !fn.provides.match(None) || fn.retention != Reachable)
 				return null;
+		if (growth.classes.length == 0 && growth.widened.length == 0 && growth.changed.length == 0
+			&& lastResult != null)
+			return lastResult;
 		for (object in growth.classes)
 			if (createdClassIds.exists(SymbolTable.intern(object.name))
 				|| followed.has(IrEdges.edge(IrEdgeKind.Value, IrTypeIds.id(Obj(SymbolTable.intern(object.name))))))
@@ -618,7 +647,7 @@ private class IrTypeAwareWalkState {
 			for (type in types.keys())
 				demanded.set(IrProviders.row(IrTypeIds.type(type), opName), true);
 		}
-		return {
+		var result:IrWalkResult = {
 			reached: reached,
 			createdClasses: createdClasses,
 			demanded: demanded,
@@ -628,6 +657,8 @@ private class IrTypeAwareWalkState {
 			calledNatives: calledNatives,
 			readGlobals: readGlobals
 		};
+		lastResult = result;
+		return result;
 	}
 
 	function get_index():IrProgramIndex {

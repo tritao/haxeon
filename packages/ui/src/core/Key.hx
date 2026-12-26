@@ -37,7 +37,7 @@ class Slot {
 	/* FNV-1a over the UTF-8 bytes of the path: each ancestor's segment, `byteLength:key|`. */
 
 	/* The prune that last found a kept node path below it. */
-	var mark:Int = 0;
+	internal var mark:Int = 0;
 
 	/** A root slot, which a build starts from; `child` makes the deeper ones. */
 	public static function root():Slot
@@ -122,7 +122,7 @@ class Slot {
 		return hashText(hashByte(hashDecimal(hash, name.byteLength()), ":".code), name);
 
 	/* The table slot of the slot or path `name` names under `slot`: from the runtime's string hash, which allocates nothing. */
-	static inline function slotHash(scope:Slot, name:String):Int
+	internal static inline function slotHash(scope:Slot, name:String):Int
 		return Hashing.mix(scope.hash, Hashing.hash(name));
 
 	static inline var FnvOffset = -2128831035;
@@ -178,6 +178,9 @@ class NodePath {
 	/** The ID resolved for the path, once a build caches it. */
 	public private(set) var id:Null<NodeId> = null;
 
+	/** Clears the cached ID when this path is pruned from its key table. */
+	internal inline function clearId():Void id = null;
+
 	function new(slot:Slot, localKey:String) {
 		this.slot = slot;
 		this.localKey = localKey;
@@ -231,7 +234,7 @@ private class KeyTable {
 		return [for (_ in 0...count) null];
 
 	public function findScope(parent:Slot, key:String):Null<Slot> {
-		var mask = scopeSlots.length - 1, slot = @:privateAccess Slot.slotHash(parent, key) & mask;
+		var mask = scopeSlots.length - 1, slot = Slot.slotHash(parent, key) & mask;
 		while (true) {
 			var held = scopeSlots[slot];
 			if (held == null) return null;
@@ -254,13 +257,13 @@ private class KeyTable {
 	static function placeScope(slots:Array<Null<Slot>>, scope:Slot):Void {
 		var parent = scope.parent;
 		if (parent == null) throw Exception("The root scope is not held in its table");
-		var mask = slots.length - 1, slot = @:privateAccess Slot.slotHash(parent, scope.key) & mask;
+		var mask = slots.length - 1, slot = Slot.slotHash(parent, scope.key) & mask;
 		while (slots[slot] != null) slot = (slot + 1) & mask;
 		slots[slot] = scope;
 	}
 
 	public function findPath(scope:Slot, localKey:String):Null<NodePath> {
-		var mask = pathSlots.length - 1, slot = @:privateAccess Slot.slotHash(scope, localKey) & mask;
+		var mask = pathSlots.length - 1, slot = Slot.slotHash(scope, localKey) & mask;
 		while (true) {
 			var held = pathSlots[slot];
 			if (held == null) return null;
@@ -281,7 +284,7 @@ private class KeyTable {
 	}
 
 	static function placePath(slots:Array<Null<NodePath>>, path:NodePath):Void {
-		var mask = slots.length - 1, slot = @:privateAccess Slot.slotHash(path.slot, path.localKey) & mask;
+		var mask = slots.length - 1, slot = Slot.slotHash(path.slot, path.localKey) & mask;
 		while (slots[slot] != null) slot = (slot + 1) & mask;
 		slots[slot] = path;
 	}
@@ -297,14 +300,14 @@ private class KeyTable {
 			pathSlots[index] = null;
 			var id = path.id;
 			if (id == null || !keep.keeps(id.value)) {
-				@:privateAccess path.id = null;
+				path.clearId();
 				continue;
 			}
 			placePath(kept, path);
 			paths++;
 			var scope:Null<Slot> = path.slot;
-			while (scope != null && @:privateAccess scope.mark != generation) {
-				@:privateAccess scope.mark = generation;
+			while (scope != null && scope.mark != generation) {
+				scope.mark = generation;
 				scope = scope.parent;
 			}
 		}
@@ -324,7 +327,7 @@ private class KeyTable {
 			var scope = scopeSlots[index];
 			if (scope == null) continue;
 			scopeSlots[index] = null;
-			if (@:privateAccess scope.mark != generation) continue;
+			if (scope.mark != generation) continue;
 			placeScope(keptScopes, scope);
 			scopes++;
 		}

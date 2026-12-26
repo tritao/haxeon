@@ -9,7 +9,7 @@ import haxeon.ui.style.ComputedStyle;
  * component's root (it passes a RootModifier, which the scope takes off before reading this), so the root differs from
  * this baseline only when one did, which `callerChanges` reports. Stored by value on the native scope.
  */
-@:access(haxeon.ui.core.RenderNode) internal struct ScopeRootBoundary {
+internal struct ScopeRootBoundary {
 	static final DefaultStyle:NodeStyle = new NodeStyle();
 	static final NoChildren:Array<RenderNode> = [];
 
@@ -64,9 +64,9 @@ import haxeon.ui.style.ComputedStyle;
 		computedStyle = root.computedStyle;
 		focusable = root.focusable;
 		enabled = root.enabled;
-		handlers = root.handlers == null ? 0 : root.handlers.length;
-		outside = root.outsidePointerDownHandlers == null ? 0 : root.outsidePointerDownHandlers.length;
-		resolved = root.resolvedHandlers == null ? 0 : root.resolvedHandlers.length;
+		handlers = root.handlerCount();
+		outside = root.outsidePointerDownHandlerCount();
+		resolved = root.resolvedHandlerCount();
 		paint = root.paintHandlerCount();
 		decorations = root.decorationCount();
 	}
@@ -92,10 +92,10 @@ import haxeon.ui.style.ComputedStyle;
 			|| root.enabled != enabled) return "node fields";
 		if (root.computedStyle != computedStyle) return "computed style";
 		if (root.semantics != semantics) return "semantics";
-		if ((root.handlers == null ? 0 : root.handlers.length) != handlers) return "listeners";
-		if ((root.outsidePointerDownHandlers == null ? 0 : root.outsidePointerDownHandlers.length) != outside)
+		if (root.handlerCount() != handlers) return "listeners";
+		if (root.outsidePointerDownHandlerCount() != outside)
 			return "outside-press listeners";
-		if ((root.resolvedHandlers == null ? 0 : root.resolvedHandlers.length) != resolved) return "resolved callbacks";
+		if (root.resolvedHandlerCount() != resolved) return "resolved callbacks";
 		if (root.paintHandlerCount() != paint) return "paint";
 		if (root.decorationCount() != decorations) return "decorations";
 		if (root.children.length != children.length) return "children";

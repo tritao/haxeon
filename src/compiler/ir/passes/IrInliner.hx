@@ -860,9 +860,10 @@ private class IrInlineBudget {
 
 	/**
 	 * Whether the call at `row` of `body` may take `callee`, a form that may be spliced there. `closure`: the call was one of a
-	 * closure made in this body. Inlining it, a callee declared `inline`, or one given a fresh local object or closure removes
-	 * more than a call (an allocation or indirect closure call that scalar replacement or devirtualization then takes apart),
-	 * so only the absolute limits hold for it and it does not burn the ordinary caller-growth room.
+	 * closure made in this body. Inlining a known closure or a callee given a fresh local object or closure removes an allocation
+	 * or indirect closure call that scalar replacement or devirtualization then takes apart, so only the absolute limits hold for it
+	 * and it does not burn the ordinary caller-growth room. A callee declared `inline` is likewise admitted past `room`, while still
+	 * charging `growth` so callers with many `@:inline` expansions do not also pull in unbounded ordinary callees.
 	 */
 	public function admits(body:IrBody, row:Int, callee:IrBody, closure:Bool):Bool {
 		var size = callee.instructionCount();
@@ -873,12 +874,12 @@ private class IrInlineBudget {
 		}
 		if (spent())
 			return false;
-		if (closure || callee.inlineHint || hasFreshLocalArgument(body, row)) {
+		if (closure || hasFreshLocalArgument(body, row)) {
 			lastKind = 1;
 			lastSize = size;
 			return true;
 		}
-		if (growth + size <= room) {
+		if (callee.inlineHint || growth + size <= room) {
 			lastKind = 2;
 			lastSize = size;
 			return true;

@@ -26,22 +26,35 @@ struct Handler<F> implements Equatable {
 	/** Present on both sides: equal (see above). A keep comparison records the pair. */
 	public function equals(other:Handler<F>):Bool {
 		var pairs = HandlerPairs.recording;
-		if (pairs != null && cell != other.cell) pairs.add(cast cell, cast other.cell);
+		if (pairs != null && cell != other.cell) pairs.add(cell, other.cell);
 		return true;
 	}
 }
 
-/** The function a handler calls, shared by every copy of the handler, so a kept one can take a newer function. */
-internal class HandlerCell<F> {
-	public var target:F;
-
+/** Non-generic base for `HandlerCell<F>` so `HandlerPairs` tracks and updates cells without `Dynamic`. */
+internal class HandlerCellBase {
 	/** The handler whose function this one took last, in which build, and for which kept body (`HandlerPairs.adopt`). */
-	public var adoptedFrom:Null<HandlerCell<F>> = null;
+	public var adoptedFrom:Null<HandlerCellBase> = null;
 	public var adoptedBuild:Int = -1;
 	public var adoptedBy:Int = 0;
 
-	public function new(target:F)
+	function new() {}
+
+	public function adoptTarget(next:HandlerCellBase):Void
+		throw Exception("HandlerCellBase.adoptTarget must be overridden");
+}
+
+/** The function a handler calls, shared by every copy of the handler, so a kept one can take a newer function. */
+internal class HandlerCell<F> extends HandlerCellBase {
+	public var target:F;
+
+	public function new(target:F) {
+		super();
 		this.target = target;
+	}
+
+	override public function adoptTarget(next:HandlerCellBase):Void
+		target = (cast next:HandlerCell<F>).target;
 }
 
 /**
@@ -57,12 +70,12 @@ internal class HandlerPairs {
 	/** The pairs the running keep comparison records into, or null outside one. */
 	public static var recording:Null<HandlerPairs> = null;
 
-	final kept:Array<HandlerCell<Dynamic>> = [];
-	final newer:Array<HandlerCell<Dynamic>> = [];
+	final kept:Array<HandlerCellBase> = [];
+	final newer:Array<HandlerCellBase> = [];
 
 	public function new() {}
 
-	public function add(old:HandlerCell<Dynamic>, next:HandlerCell<Dynamic>):Void {
+	public function add(old:HandlerCellBase, next:HandlerCellBase):Void {
 		kept.push(old);
 		newer.push(next);
 	}
@@ -83,7 +96,7 @@ internal class HandlerPairs {
 	public function adopt(build:Int, scope:Int):Void {
 		for (index in 0...kept.length) {
 			var cell = kept[index], next = newer[index];
-			cell.target = next.target;
+			cell.adoptTarget(next);
 			cell.adoptedFrom = next;
 			cell.adoptedBuild = build;
 			cell.adoptedBy = scope;

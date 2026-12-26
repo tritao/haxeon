@@ -691,9 +691,8 @@ class UiContext implements Disposable {
 		diagnosticStage = 1;
 		ensureLive();
 		if (frame == null) throw Exception("A UI frame requires a layout frame");
-		@:privateAccess buildContext.buildFeedbackPass = buildFeedbackPass;
+		buildContext.beginSubmitPass(buildFeedbackPass);
 		if (buildFeedbackPass == 0) {
-			@:privateAccess buildContext.frameSerial++;
 			frameLayoutSolves = 0;
 			frameNodesLaidOut = 0;
 		}
@@ -780,7 +779,7 @@ class UiContext implements Disposable {
 			comparisonFrame, !touchedOnly);
 		submitted.keptRoot = next;
 		buildContext.settleDetachedScopes(submitted.nodesById, comparisonFrame.removed,
-			@:privateAccess comparisonFrame.replaced);
+			comparisonFrame.replaced);
 		if (!buildContext.frameRootRan && (verifyRetentionEvery > 0 || buildContext.checkComponentRoots))
 			buildContext.verifyComponentRoots();
 		if (touchedOnly && verifyRetentionEvery > 0)
@@ -947,8 +946,7 @@ class UiContext implements Disposable {
 		var deferAx = false;
 		if (projection != null) {
 			var bridge = accessibilityBridge;
-			var bridgeReady = bridge == null
-				|| (@:privateAccess bridge.sentOnce && @:privateAccess bridge.sentScale == platformCoordinateScale);
+			var bridgeReady = bridge == null || bridge.isReadyForScale(platformCoordinateScale);
 			deferAx = coalesceScrollAccessibility
 				&& !rebuildRoot && verifyRetentionEvery == 0 && !focusChanged
 				&& bridgeReady

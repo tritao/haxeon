@@ -163,7 +163,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	}
 
 	/** The rows and columns the offset and viewport need, with spacers for the rest of the grid. */
-	function measureRows(state:VirtualGridState, controller:ScrollController, range:VirtualRange):Void {
+	internal function measureRows(state:VirtualGridState, controller:ScrollController, range:VirtualRange):Void {
 		// Virtual content is built for where the offset is: a scroll runs it again.
 		controller.follow();
 		var viewportWidth = controller.viewportWidth > 0.0 ? controller.viewportWidth
@@ -208,7 +208,7 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	}
 
 	/** Row `row`, holding the grid's callbacks. */
-	function rowView(state:VirtualGridState, row:Int):View
+	internal function rowView(state:VirtualGridState, row:Int):View
 		return VirtualGridRow(row, rowCount, columnCount, rowHeight, columnWidth, columnWidths,
 			state.firstColumn, state.lastColumn, state.beforeWidth, state.afterWidth, state.contentWidth, cellBuilder,
 			keyForCell, onCellActivate, cellSelected, onCellKeyDown, onCellBuilt);
@@ -366,11 +366,11 @@ private class GridRows implements VirtualRows {
 	public function new(final grid:VirtualGrid, final state:VirtualGridState, final controller:ScrollController) {}
 
 	public function measureRows(context:BuildContext, range:VirtualRange):Void
-		@:privateAccess grid.measureRows(state, controller, range);
+		grid.measureRows(state, controller, range);
 
 	public function rowKey(index:Int):String return '$index';
 
-	public function rowView(index:Int, scopeKey:String):View return @:privateAccess grid.rowView(state, index);
+	public function rowView(index:Int, scopeKey:String):View return grid.rowView(state, index);
 }
 
 /**

@@ -1598,15 +1598,15 @@ internal class LayoutSolver {
 			box.contentMeasures = cached;
 		}
 		measureRequests++;
-		var source:Dynamic = content != null ? content : fallback;
-		var result = cached.find(source, version, minWidth, maxWidth, minHeight, maxHeight);
+		var activeFallback = content == null ? fallback : null;
+		var result = cached.find(content, activeFallback, version, minWidth, maxWidth, minHeight, maxHeight);
 		if (result != null) measureHits++;
 		else {
 			measureCalls++;
 			var constraints = LayoutMeasureConstraints(minWidth, maxWidth, minHeight, maxHeight);
 			if (content != null) result = content.measure(constraints);
 			else if (fallback != null) result = fallback(node.nodeId, constraints);
-			if (result != null) cached.keep(source, version, constraints, result);
+			if (result != null) cached.keep(content, activeFallback, version, constraints, result);
 		}
 		if (result == null || !(result.width >= 0.0) || !(result.height >= 0.0) || !result.width.isFinite()
 			|| !result.height.isFinite()) return;
@@ -2494,7 +2494,7 @@ internal class LayoutSolver {
 	 * their nearest common ancestor that hold them; boxes of different trees in neither order. It walks parents and makes
 	 * nothing, as a sort calls it for every comparison.
 	 */
-	static function before(a:LayoutBox, b:LayoutBox):Bool {
+	internal static function before(a:LayoutBox, b:LayoutBox):Bool {
 		var depthA = depthOf(a), depthB = depthOf(b);
 		var x:LayoutBox = a, y:LayoutBox = b;
 		for (_ in depthB...depthA)
@@ -2952,16 +2952,19 @@ internal class LayoutBox {
  * same content, or measure callback, at the same version measures it.
  */
 private class ContentMeasures {
-	var source:Dynamic = null;
+	var content:Null<LayoutContent> = null;
+	var fallback:Null<(Int, LayoutMeasureConstraints) -> Null<LayoutMeasureResult>> = null;
 	var version:Int = -1;
 	final constraints:Array<LayoutMeasureConstraints> = [];
 	final results:Array<LayoutMeasureResult> = [];
 
 	public function new() {}
 
-	public function find(source:Dynamic, version:Int, minWidth:Float, maxWidth:Float, minHeight:Float,
+	public function find(content:Null<LayoutContent>,
+			fallback:Null<(Int, LayoutMeasureConstraints) -> Null<LayoutMeasureResult>>,
+			version:Int, minWidth:Float, maxWidth:Float, minHeight:Float,
 			maxHeight:Float):Null<LayoutMeasureResult> {
-		if (source != this.source || version != this.version) return null;
+		if (content != this.content || fallback != this.fallback || version != this.version) return null;
 		for (index in 0...this.constraints.length) {
 			var kept = this.constraints[index];
 			if (kept.minWidth == minWidth && kept.maxWidth == maxWidth
@@ -2971,10 +2974,14 @@ private class ContentMeasures {
 		return null;
 	}
 
-	public function keep(source:Dynamic, version:Int, constraints:LayoutMeasureConstraints,
+	public function keep(content:Null<LayoutContent>,
+			fallback:Null<(Int, LayoutMeasureConstraints) -> Null<LayoutMeasureResult>>,
+			version:Int, constraints:LayoutMeasureConstraints,
 			result:LayoutMeasureResult):Void {
-		if (source != this.source || version != this.version || this.constraints.length >= 2) {
-			this.source = source;
+		if (content != this.content || fallback != this.fallback || version != this.version
+			|| this.constraints.length >= 2) {
+			this.content = content;
+			this.fallback = fallback;
 			this.version = version;
 			this.constraints.truncate(0);
 			results.truncate(0);

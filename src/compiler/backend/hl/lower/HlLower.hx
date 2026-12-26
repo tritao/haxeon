@@ -1015,127 +1015,251 @@ class HlLower {
 			serial = numbering == null ? 0 : numbering.numberTables(),
 			extendedSerial = live != null ? live.serial : extended == null ? 0 : extended.serial,
 			sameEpoch = extended != null && changes != null && changes.none && refreshed == null
-				&& extended.slots == slots && !checkingLinks,
+				&& slots != null && slots.continues(extended.slots) && !checkingLinks,
 			relocationEpoch = sameEpoch && extended != null ? extended.relocationEpoch : serial,
 			extendedEpoch = live != null ? live.serial : extended == null ? 0 : extended.relocationEpoch;
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
 		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [];
 		// O(changed) fast path driven by `ProgramChange`: when tables, slots, and lowering facts are unchanged and only a few
-		// functions changed, copy the previous build's lowered arrays and process only the dirty positions.
+		// functions changed (including small structural insertions/removals), reuse the previous build's lowered arrays and
+		// process only the dirty positions.
 		var usedFastLower = false;
 		if (sameEpoch && extended != null && !trustCache && activePlan == null && memos != null
-			&& !anyLoweredMarked && !memos.hasAlwaysVisited() && relocatable
-			&& program.functions.length == extended.programFunctions.length) {
+			&& !anyLoweredMarked && !memos.hasAlwaysVisited() && relocatable) {
 			var pChange = programChange,
 				prevFns = extended.programFunctions,
 				fns = program.functions,
-				dirtyPositions:Null<Array<Int>> = null;
-			if (pChange != null && pChange.previous != 0 && pChange.previous == extended.inputProducer
-				&& pChange.previousPositions == null && pChange.current != null && pChange.prefix == fns.length) {
-				var list:Array<Int> = [];
-				for (pos in pChange.current)
-					if (fns[pos] != prevFns[pos])
-						list.push(pos);
-				dirtyPositions = list;
-			} else {
-				var list:Array<Int> = [], okScan = true;
-				for (pos in 0...fns.length)
-					if (fns[pos] != prevFns[pos]) {
-						if (list.length >= 256) {
-							okScan = false;
+				prevLen = prevFns.length,
+				curLen = fns.length,
+				dirtyPositions:Null<Array<Int>> = null,
+				prevPosMap:Null<Array<Int>> = null;
+			if (curLen == prevLen) {
+				if (pChange != null && pChange.previous != 0 && pChange.previous == extended.inputProducer
+					&& pChange.previousPositions == null && pChange.current != null && pChange.prefix == curLen) {
+					var list:Array<Int> = [];
+					for (pos in pChange.current)
+						if (fns[pos] != prevFns[pos])
+							list.push(pos);
+					dirtyPositions = list;
+				} else {
+					var list:Array<Int> = [], okScan = true;
+					for (pos in 0...curLen)
+						if (fns[pos] != prevFns[pos]) {
+							if (list.length >= 256) {
+								okScan = false;
+								break;
+							}
+							list.push(pos);
+						}
+					if (okScan)
+						dirtyPositions = list;
+				}
+				if (dirtyPositions != null && dirtyPositions.length <= 256) {
+					for (pos in dirtyPositions)
+						if (fns[pos].symbol.functionKey() != prevFns[pos].symbol.functionKey()) {
+							dirtyPositions = null;
 							break;
 						}
-						list.push(pos);
+				} else
+					dirtyPositions = null;
+			} else if (curLen > prevLen ? curLen - prevLen <= 32 : prevLen - curLen <= 32) {
+				var map = pChange == null ? null : pChange.previousPositions,
+					curDirty = pChange == null ? null : pChange.current;
+				if (pChange != null && pChange.previous != 0 && pChange.previous == extended.inputProducer
+					&& map != null && map.length == curLen && curDirty != null && pChange.prefix == curLen) {
+					var valid = true;
+					for (pos in curDirty) {
+						var old = map[pos];
+						if (old >= prevLen
+							|| (old >= 0 && fns[pos].symbol.functionKey() != prevFns[old].symbol.functionKey())) {
+							valid = false;
+							break;
+						}
 					}
-				if (okScan)
-					dirtyPositions = list;
+					if (valid && curDirty.length <= 256) {
+						prevPosMap = map;
+						dirtyPositions = curDirty;
+					}
+				} else {
+					var prefixLen = 0, minLen = curLen < prevLen ? curLen : prevLen;
+					while (prefixLen < minLen
+						&& fns[prefixLen].symbol.functionKey() == prevFns[prefixLen].symbol.functionKey())
+						prefixLen++;
+					var suffixLen = 0, maxSuffix = minLen - prefixLen;
+					while (suffixLen < maxSuffix
+						&& fns[curLen - 1 - suffixLen].symbol.functionKey() == prevFns[prevLen - 1 - suffixLen]
+						.symbol.functionKey())
+						suffixLen++;
+					var midCur = curLen - prefixLen - suffixLen, midPrev = prevLen - prefixLen - suffixLen;
+					if (midCur <= 32 && midPrev <= 32) {
+						var map:Array<Int> = [], list:Array<Int> = [], okScan = true;
+						map.resize(curLen);
+						for (pos in 0...prefixLen) {
+							map[pos] = pos;
+							if (fns[pos] != prevFns[pos]) {
+								list.push(pos);
+								if (list.length > 256) {
+									okScan = false;
+									break;
+								}
+							}
+						}
+						if (okScan && midCur > 0) {
+							var midByKey = new haxe.ds.IntMap<Int>();
+							for (old in prefixLen...prefixLen + midPrev)
+								midByKey.set(prevFns[old].symbol.functionKey(), old);
+							for (pos in prefixLen...prefixLen + midCur) {
+								var old = midByKey.get(fns[pos].symbol.functionKey());
+								if (old == null) {
+									map[pos] = -1;
+									list.push(pos);
+								} else {
+									map[pos] = old;
+									if (fns[pos] != prevFns[old])
+										list.push(pos);
+								}
+								if (list.length > 256) {
+									okScan = false;
+									break;
+								}
+							}
+						}
+						var shift = prevLen - curLen;
+						if (okScan)
+							for (pos in (curLen - suffixLen)...curLen) {
+								var old = pos + shift;
+								map[pos] = old;
+								if (fns[pos] != prevFns[old]) {
+									list.push(pos);
+									if (list.length > 256) {
+										okScan = false;
+										break;
+									}
+								}
+							}
+						if (okScan) {
+							prevPosMap = map;
+							dirtyPositions = list;
+						}
+					}
+				}
 			}
 			if (dirtyPositions != null && dirtyPositions.length <= 256) {
-				var keysMatch = true;
-				for (pos in dirtyPositions)
-					if (fns[pos].symbol.functionKey() != prevFns[pos].symbol.functionKey()) {
-						keysMatch = false;
-						break;
-					}
-				if (keysMatch) {
-					usedFastLower = true;
+				usedFastLower = true;
+				if (prevPosMap == null) {
 					code.functions = extended.codeFunctions.copy();
 					relocated = extended.lowered.copy();
 					relocatedTypes = extended.relocatedTypes.copy();
 					relocatedMoves = extended.relocatedMoves.copy();
-					reusedFunctions = fns.length - dirtyPositions.length;
+					reusedFunctions = curLen - dirtyPositions.length;
 					movedFunctions = extended.movedCount;
-					for (position in dirtyPositions) {
-						if (relocatedMoves[position])
-							movedFunctions--;
-						var fn = fns[position],
-							slot = memos.lowered.slotFor(fn.symbol.functionKey()),
-							entry = memos.loweredFor(slot, fn);
-						if (entry != null) {
-							var relocation = compiler.backend.hl.incremental.HlLink.relocate(entry, current, remap),
-								type = relocation == compiler.backend.hl.incremental.HlLink.MOVES
-									? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES,
-									entry.fn.type) : entry.fn.type;
-							if (relocation != compiler.backend.hl.incremental.HlLink.STALE) {
-								var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES;
-								if (changed != null)
-									changed.push(position);
-								memos.relocated(slot, relocationEpoch, type, moves);
-								code.functions[position] = entry.fn;
-								relocated[position] = entry;
-								relocatedTypes[position] = type;
-								relocatedMoves[position] = moves;
-								reusedFunctions++;
-								if (moves)
-									movedFunctions++;
-								continue;
-							}
-						}
-						try {
-							recordedKeys = [];
-							recordedAnswers = [];
-							requestKeys.startFunction();
-							memos.lowered.begin(memos.database, slot);
-							view.beginFunction();
-							var own = fn.encodedBody(),
-								source = loweringBody(fn),
-								lowered = lowerFunction(source, fn.symbol.symbolId());
-							var sole = consumed;
-							if (sole != null && sole.get(own) == true) {
-								this.body = null;
-								if (source != own)
-									source.release();
-								own.release();
-							}
-							var keys = recordedKeys;
-							if (keys == null)
-								throw new InternalError("HashLink lowering: a function's requests were not recorded");
-							var made = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered,
-								keys, recordedAnswers);
-							view.endFunction();
-							recordedKeys = null;
-							memos.keepLowered(slot, made);
-							if (changed != null)
-								changed.push(position);
-							memos.relocated(slot, relocationEpoch, lowered.type, false);
-							code.functions[position] = lowered;
-							relocated[position] = made;
-							relocatedTypes[position] = lowered.type;
-							relocatedMoves[position] = false;
-						} catch (error:InternalError) {
-							throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
-								error.span, error);
-						} catch (missing:HlMissingEntity) {
-							throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
+				} else {
+					var extCode = extended.codeFunctions,
+						extLowered = extended.lowered,
+						extTypes = extended.relocatedTypes,
+						extMoves = extended.relocatedMoves;
+					code.functions = [];
+					relocated = [];
+					relocatedTypes = [];
+					relocatedMoves = [];
+					code.functions.reserve(curLen);
+					relocated.reserve(curLen);
+					relocatedTypes.resize(curLen);
+					relocatedMoves.resize(curLen);
+					reusedFunctions = 0;
+					movedFunctions = 0;
+					for (pos in 0...curLen) {
+						var old = prevPosMap[pos];
+						if (old >= 0) {
+							code.functions.push(extCode[old]);
+							relocated.push(extLowered[old]);
+							relocatedTypes[pos] = extTypes[old];
+							var moved = extMoves[old];
+							relocatedMoves[pos] = moved;
+							reusedFunctions++;
+							if (moved)
+								movedFunctions++;
+						} else {
+							code.functions.push(SKIPPED_FUNCTION);
+							relocated.push(SKIPPED_LOWERED);
+							relocatedTypes[pos] = -1;
+							relocatedMoves[pos] = false;
 						}
 					}
-					if (memos.lowered.hasGrown())
-						for (fn in fns) {
-							var s = memos.lowered.slotOf(fn.symbol.functionKey());
-							if (s >= 0)
-								memos.lowered.hold(memos.database, s);
-						}
+					for (pos in dirtyPositions)
+						if (prevPosMap[pos] >= 0)
+							reusedFunctions--;
 				}
+				for (position in dirtyPositions) {
+					if (relocatedMoves[position])
+						movedFunctions--;
+					var fn = fns[position],
+						slot = memos.lowered.slotFor(fn.symbol.functionKey()),
+						entry = memos.loweredFor(slot, fn);
+					if (entry != null) {
+						var relocation = compiler.backend.hl.incremental.HlLink.relocate(entry, current, remap),
+							type = relocation == compiler.backend.hl.incremental.HlLink.MOVES
+								? remap.get(compiler.backend.hl.incremental.HlRequestKeys.TYPES,
+								entry.fn.type) : entry.fn.type;
+						if (relocation != compiler.backend.hl.incremental.HlLink.STALE) {
+							var moves = relocation == compiler.backend.hl.incremental.HlLink.MOVES;
+							if (changed != null)
+								changed.push(position);
+							memos.relocated(slot, relocationEpoch, type, moves);
+							code.functions[position] = entry.fn;
+							relocated[position] = entry;
+							relocatedTypes[position] = type;
+							relocatedMoves[position] = moves;
+							reusedFunctions++;
+							if (moves)
+								movedFunctions++;
+							continue;
+						}
+					}
+					try {
+						recordedKeys = [];
+						recordedAnswers = [];
+						requestKeys.startFunction();
+						memos.lowered.begin(memos.database, slot);
+						view.beginFunction();
+						var own = fn.encodedBody(),
+							source = loweringBody(fn),
+							lowered = lowerFunction(source, fn.symbol.symbolId());
+						var sole = consumed;
+						if (sole != null && sole.get(own) == true) {
+							this.body = null;
+							if (source != own)
+								source.release();
+							own.release();
+						}
+						var keys = recordedKeys;
+						if (keys == null)
+							throw new InternalError("HashLink lowering: a function's requests were not recorded");
+						var made = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered,
+							keys, recordedAnswers);
+						view.endFunction();
+						recordedKeys = null;
+						memos.keepLowered(slot, made);
+						if (changed != null)
+							changed.push(position);
+						memos.relocated(slot, relocationEpoch, lowered.type, false);
+						code.functions[position] = lowered;
+						relocated[position] = made;
+						relocatedTypes[position] = lowered.type;
+						relocatedMoves[position] = false;
+					} catch (error:InternalError) {
+						throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${error.message}',
+							error.span, error);
+					} catch (missing:HlMissingEntity) {
+						throw new InternalError('HashLink lowering failed for ${fn.name}${failingRow()}: ${missing.message}');
+					}
+				}
+				if (memos.lowered.hasGrown() || prevPosMap != null)
+					for (fn in fns) {
+						var s = memos.lowered.slotOf(fn.symbol.functionKey());
+						if (s >= 0)
+							memos.lowered.hold(memos.database, s);
+					}
 			}
 		}
 		var parallelMin = relocatable ? PARALLEL_RELOCATABLE_MIN_FUNCTIONS : PARALLEL_MIN_FUNCTIONS;

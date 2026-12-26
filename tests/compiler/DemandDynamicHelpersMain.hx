@@ -28,9 +28,13 @@ class DemandDynamicHelpersMain {
 	static function main():Void {
 		checkDemandValueDynamicEqual();
 		checkInterfaceAndArrayEscape();
+		checkDemandObjectReflection();
+		checkEscapeSummarySkipsRewrite();
 		checkWasmGcTableScaling();
+		checkWasmGcDynamicArrayScaling();
+		checkWasmGcDynamicArraySemantics();
 		checkBlockLocalCoalescingAboveCap();
-		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, and large-function block-local coalescing");
+		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, and large-function block-local coalescing");
 	}
 
 	/** Only structs that can escape into Dynamic get arms in `$value-dynamic-equal`. */
@@ -164,6 +168,213 @@ class DemandDynamicHelpersMain {
 		expect(!arrayTested.exists("LocalStruct"), "non-escaping struct must be omitted from $value-dynamic-equal");
 	}
 
+	/**
+	 * `IrObjectReflection` emits helpers only for created classes/structs and synthesized interface boxes,
+	 * preserving inherited non-null write guards when a base class is uncreated and updating on incremental edits.
+	 */
+	static function checkDemandObjectReflection():Void {
+		// 1. Wasm-GC object reflection omits uncreated classes/structs while keeping created subclasses & interface boxes.
+		var wasmCompiler = new Compiler("stdlib");
+		wasmCompiler.livePatching = false;
+		wasmCompiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+		wasmCompiler.update("Main.hx", [
+			"interface Boxable { function getX():Int; }",
+			"class UncreatedBase {",
+			"\tpublic var label:String;",
+			"\tpublic function new(label:String) this.label = label;",
+			"}",
+			"class CreatedSub extends UncreatedBase {",
+			"\tpublic var count:Int;",
+			"\tpublic function new(label:String, count:Int) { super(label); this.count = count; }",
+			"}",
+			"class NeverCreated {",
+			"\tpublic var secret:Int;",
+			"\tpublic function new(secret:Int) this.secret = secret;",
+			"}",
+			"struct BoxedValue implements Boxable {",
+			"\tpublic final x:Int;",
+			"\tpublic function new(x:Int) this.x = x;",
+			"\tpublic function getX():Int return x;",
+			"}",
+			"struct UncreatedValue implements Boxable {",
+			"\tpublic final x:Int;",
+			"\tpublic function new(x:Int) this.x = x;",
+			"\tpublic function getX():Int return x;",
+			"}",
+			"function readCount(d:Dynamic):Dynamic return d.count;",
+			"function readX(d:Dynamic):Dynamic return d.x;",
+			"function readLabel(d:Dynamic):Dynamic return d.label;",
+			"function main():Int {",
+			"\tvar unusedRef:Null<NeverCreated> = null;",
+			"\tvar unusedVal:Null<UncreatedValue> = null;",
+			"\tif (unusedRef != null || unusedVal != null) return 1;",
+			"\tvar sub = new CreatedSub(\"ok\", 40);",
+			"\tvar boxed:Boxable = new BoxedValue(2);",
+			"\tvar a:Int = cast readCount(sub);",
+			"\tvar b:Int = cast readX(boxed);",
+			"\tvar s:String = cast readLabel(sub);",
+			"\treturn s == \"ok\" ? a + b : 2;",
+			"}"
+		].join("\n"));
+		var wasmIr = wasmCompiler.compile("Main").ir;
+		var wasmFns:Map<String, Bool> = [for (fn in wasmIr.functions) fn.name => true];
+		expect(wasmFns.exists("runtime.DynamicAccess.objectField.CreatedSub"),
+			"CreatedSub must have Wasm reflection helper");
+		expect(wasmFns.exists("runtime.DynamicAccess.objectField.$value-interface-box:BoxedValue"),
+			"BoxedValue interface box must have Wasm reflection helper");
+		expect(!wasmFns.exists("runtime.DynamicAccess.objectField.NeverCreated"),
+			"NeverCreated must not get Wasm reflection helper");
+		expect(!wasmFns.exists("runtime.DynamicAccess.objectField.UncreatedValue"),
+			"UncreatedValue must not get Wasm reflection helper");
+		var wasmCompiled = new compiler.backend.wasm.WasmBackend().compile(wasmIr, {
+			target: WasmGc,
+			debugNames: true
+		});
+		var wasmPath = "out/demand-object-reflection-wasm-gc.wasm";
+		sys.io.File.saveBytes(wasmPath, wasmCompiled.bytes);
+		var nodeJs =
+			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("expected 42, got "+r);';
+		var nodeProc = new sys.io.Process("node", ["-e", nodeJs, wasmPath]);
+		var nodeOut = nodeProc.stdout.readAll().toString(),
+			nodeErr = nodeProc.stderr.readAll().toString(),
+			nodeCode = nodeProc.exitCode();
+		nodeProc.close();
+		if (sys.FileSystem.exists(wasmPath))
+			sys.FileSystem.deleteFile(wasmPath);
+		expect(nodeCode == 0, 'Wasm GC demand reflection Node.js execution failed ($nodeCode): $nodeOut $nodeErr');
+
+		// Incremental edit that constructs NeverCreated must add its reflection helper.
+		wasmCompiler.update("Main.hx", [
+			"class NeverCreated {",
+			"\tpublic var secret:Int;",
+			"\tpublic function new(secret:Int) this.secret = secret;",
+			"}",
+			"function main():Int {",
+			"\tvar n:Dynamic = new NeverCreated(42);",
+			"\treturn cast n.secret;",
+			"}"
+		].join("\n"));
+		var wasmUpdated = wasmCompiler.compile("Main").ir;
+		var wasmUpdatedFns:Map<String, Bool> = [for (fn in wasmUpdated.functions) fn.name => true];
+		expect(wasmUpdatedFns.exists("runtime.DynamicAccess.objectField.NeverCreated"),
+			"incremental edit constructing NeverCreated must add its Wasm reflection helper");
+
+		// 2. HashLink guard-only setField reflection preserves inherited non-null guards from an uncreated base class.
+		var hlCompiler = new Compiler("stdlib");
+		hlCompiler.livePatching = false;
+		hlCompiler.update("Main.hx", [
+			"class UncreatedBase {",
+			"\tpublic var requiredName:String;",
+			"\tpublic function new(requiredName:String) this.requiredName = requiredName;",
+			"}",
+			"class CreatedSub extends UncreatedBase {",
+			"\tpublic var extra:Int;",
+			"\tpublic var tag:String;",
+			"\tpublic function new(requiredName:String, extra:Int, tag:String) { super(requiredName); this.extra = extra; this.tag = tag; }",
+			"}",
+			"class NeverCreated {",
+			"\tpublic var nonNullField:String;",
+			"\tpublic function new(nonNullField:String) this.nonNullField = nonNullField;",
+			"}",
+			"function main():Int {",
+			"\tvar unused:Null<NeverCreated> = null;",
+			"\tif (unused != null) return 1;",
+			"\tvar sub = new CreatedSub(\"hello\", 7, \"t\");",
+			"\tvar dyn:Dynamic = sub;",
+			"\tdyn.extra = 9;",
+			"\tvar rejectedBase = false;",
+			"\ttry {",
+			"\t\tdyn.requiredName = null;",
+			"\t} catch (err:Dynamic) {",
+			"\t\trejectedBase = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t}",
+			"\tvar rejectedOwn = false;",
+			"\ttry {",
+			"\t\tdyn.tag = null;",
+			"\t} catch (err:Dynamic) {",
+			"\t\trejectedOwn = '$err'.indexOf(\"Cannot set null\") >= 0;",
+			"\t}",
+			"\treturn rejectedBase && rejectedOwn && sub.extra == 9 && sub.requiredName == \"hello\" && sub.tag == \"t\" ? 42 : 2;",
+			"}"
+		].join("\n"));
+		var hlIr = hlCompiler.compile("Main").ir;
+		var hlFns:Map<String, Bool> = [for (fn in hlIr.functions) fn.name => true];
+		expect(hlFns.exists("__reflect_set_field.CreatedSub"), "CreatedSub must have HL setField guard");
+		expect(!hlFns.exists("__reflect_set_field.NeverCreated"),
+			"NeverCreated must not get HL setField guard");
+		var hlCompiled = new compiler.backend.hl.HlBackend().compile(hlIr, {target: HashLink, debugNames: true});
+		var hlPath = "out/demand-object-reflection-hl.hl";
+		sys.io.File.saveBytes(hlPath, hlCompiled.bytes);
+		var hlProc = new sys.io.Process(TestHashLink.vm(), [hlPath]);
+		var hlOut = hlProc.stdout.readAll().toString(),
+			hlErr = hlProc.stderr.readAll().toString(),
+			hlCode = hlProc.exitCode();
+		hlProc.close();
+		if (sys.FileSystem.exists(hlPath))
+			sys.FileSystem.deleteFile(hlPath);
+		expect(hlCode == 42, 'expected HL inherited non-null guard test to exit 42, got $hlCode: $hlOut $hlErr');
+	}
+
+	/**
+	 * A function whose summary only records Dynamic escape (`HAS_VALUE_ESCAPE`) without calling `__dynamic_equal`
+	 * must not run `IrValueDynamicDispatch.transform` or add a stage rewrite, while still detecting new struct
+	 * escapes across warm edits with `escapeSigs` caching.
+	 */
+	static function checkEscapeSummarySkipsRewrite():Void {
+		var prog = new IrProgram("main");
+		var box = new compiler.ir.IrBuilder();
+		var arg = box.argument("x", Obj(SymbolTable.intern("Box")));
+		box.returnValue(box.toDyn(arg));
+		var boxFn = box.finish("boxOnly", Dyn, Ordinary);
+		boxFn.encodedBody().freeze(false);
+		var mainB = new compiler.ir.IrBuilder();
+		mainB.returnValue(mainB.constInt(0));
+		var mainFn = mainB.finish("main", I32, Ordinary);
+		mainFn.encodedBody().freeze(false);
+		prog.functions = [boxFn, mainFn];
+		var database = new compiler.query.QueryDatabase();
+		var memos = new compiler.ir.reuse.IrStageMemos(database,
+			database.register(new compiler.query.ComputedQueryKind<compiler.ir.IrFunction>("ir-generation",
+			compiler.ir.codec.IrFunctionStateEquality.same)),
+			database.registerTable(new compiler.ir.codec.IrFunctionTable()),
+			compiler.ir.pipeline.IrPipeline.memoDeclarations());
+		memos.startBuild(prog.functions, false);
+		var pass = new compiler.ir.passes.values.IrValueDynamicDispatch(compiler.ir.IrProgramIndex.of(prog), null, null,
+			null, null, memos, null);
+		var summary = pass.summarize(boxFn);
+		expect(summary != 0, "ToDyn(Obj) must produce a non-zero escape summary");
+		expect(pass.skipsSummary(summary), "escape-only summary without __dynamic_equal must be skipped");
+		compiler.ir.pipeline.IrFunctionStages.run(compiler.ir.passes.values.IrValueDynamicDispatch.STAGE, pass,
+			prog.functions, memos);
+		expect(memos.rewrites == 0,
+			'IrValueDynamicDispatch must not count rewrites for escape-only functions, got ${memos.rewrites}');
+
+		// Warm edit that starts escaping a previously local-only struct must invalidate escapeSigs and register it.
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		var base = [
+			"struct First implements Equatable { public final v:Int; public function new(v:Int) this.v = v; }",
+			"struct Second implements Equatable { public final v:Int; public function new(v:Int) this.v = v; }",
+			"function eq(a:Dynamic, b:Dynamic):Bool return a == b;",
+			"function boxIt(flag:Bool):Dynamic return flag ? (new First(1):Dynamic) : null;",
+			"function main():Int {",
+			"\tvar s = new Second(2);",
+			"\tvar d = boxIt(true);",
+			"\treturn eq(d, new First(1)) && s.v == 2 ? 42 : 1;",
+			"}"
+		].join("\n");
+		compiler.update("Main.hx", base);
+		var first = compiler.compile("Main");
+		expect(!valueEqualTestedTypes(first.ir).exists("Second"), "Second starts local-only");
+		compiler.update("Main.hx",
+			StringTools.replace(base, "return flag ? (new First(1):Dynamic) : null;",
+			"return flag ? (new First(1):Dynamic) : (new Second(2):Dynamic);"));
+		var second = compiler.compile("Main");
+		expect(valueEqualTestedTypes(second.ir).exists("Second"),
+			"warm edit introducing ToDyn(Second) in a cached HAS_VALUE_ESCAPE function must register Second");
+		expect(new IrInterpreter(second.ir).run("Main.main") == 42, "updated program still returns 42");
+	}
+
 	static function valueEqualTestedTypes(program:IrProgram):Map<String, Bool> {
 		var found:Map<String, Bool> = [];
 		for (fn in program.functions)
@@ -269,6 +480,277 @@ class DemandDynamicHelpersMain {
 			'__haxeon_value_type_name grew with class count: small=${small.valueTypeName}, large=${large.valueTypeName}');
 		expect(small.stdString == large.stdString,
 			'__std_string instruction count grew with plain/inherited classes: small=${small.stdString}, large=${large.stdString}');
+	}
+
+	/** Reads encoded body byte sizes by debug name from a Wasm binary's Code and custom `name` sections. */
+	static function wasmFunctionSizes(bytes:haxe.io.Bytes):Map<String, Int> {
+		var pos = 8, len = bytes.length, importFuncs = 0;
+		function uleb():Int {
+			var result = 0, shift = 0;
+			while (true) {
+				var b = bytes.get(pos++);
+				result |= (b & 0x7F) << shift;
+				if ((b & 0x80) == 0)
+					return result;
+				shift += 7;
+			}
+		}
+		var sizesByIndex:Map<Int, Int> = [], namesByIndex:Map<Int, String> = [];
+		while (pos < len) {
+			var sectionId = bytes.get(pos++), sectionLen = uleb(), sectionEnd = pos + sectionLen;
+			if (sectionId == 0) {
+				var nameLen = uleb(), sectionName = bytes.getString(pos, nameLen);
+				pos += nameLen;
+				if (sectionName == "name") {
+					while (pos < sectionEnd) {
+						var subId = bytes.get(pos++), subLen = uleb(), subEnd = pos + subLen;
+						if (subId == 1) {
+							var count = uleb();
+							for (_ in 0...count) {
+								var idx = uleb(), fnNameLen = uleb();
+								namesByIndex.set(idx, bytes.getString(pos, fnNameLen));
+								pos += fnNameLen;
+							}
+						}
+						pos = subEnd;
+					}
+				}
+			} else if (sectionId == 2) {
+				var count = uleb();
+				for (_ in 0...count) {
+					pos += uleb();
+					pos += uleb();
+					var kind = bytes.get(pos++);
+					if (kind == 0) {
+						uleb();
+						importFuncs++;
+					} else if (kind == 1) {
+						pos++;
+						var flags = bytes.get(pos++);
+						uleb();
+						if ((flags & 1) != 0) uleb();
+					} else if (kind == 2) {
+						var flags = bytes.get(pos++);
+						uleb();
+						if ((flags & 1) != 0) uleb();
+					} else if (kind == 3) {
+						pos += 2;
+					} else if (kind == 4) {
+						pos++;
+						uleb();
+					}
+				}
+			} else if (sectionId == 10) {
+				var count = uleb();
+				for (i in 0...count) {
+					var bodyLen = uleb();
+					sizesByIndex.set(importFuncs + i, bodyLen);
+					pos += bodyLen;
+				}
+			}
+			pos = sectionEnd;
+		}
+		var byName:Map<String, Int> = [];
+		for (index => size in sizesByIndex) {
+			var name = namesByIndex.get(index);
+			if (name != null)
+				byName.set(name, size);
+		}
+		return byName;
+	}
+
+	/**
+	 * Scaling classes with `Array<C>` must keep Wasm GC dynamic-array dispatchers and per-operation helper counts O(1)
+	 * via shared `anyref` reference storage and O(1) dense class-id subtree checks.
+	 */
+	static function checkWasmGcDynamicArrayScaling():Void {
+		function measure(extraClasses:Int):{
+			helpers:Int,
+			ops:Map<String, Int>
+		} {
+			var lines:Array<String> = [
+				"class Base { public final id:Int; public function new(id:Int) this.id = id; }",
+				"class Unref { public final z:Int; public function new(z:Int) this.z = z; }",
+				"class Keep<T> {",
+				"\tpublic final items:Array<T>;",
+				"\tpublic function new(items:Array<T>) this.items = items;",
+				"\tpublic function add(v:T):Void items.push(v);",
+				"\tpublic function setAt(i:Int, v:T):Void items[i] = v;",
+				"\tpublic function make():Array<T> return [for (x in items) x];",
+				"}"
+			];
+			for (i in 0...extraClasses) {
+				lines.push('class Sub$i extends Base { public function new(id:Int) super(id); }');
+				lines.push('class Plain$i { public final v:Int; public function new(v:Int) this.v = v; }');
+			}
+			lines.push("function main():Int {");
+			lines.push("\tvar unref:Null<Array<Unref>> = null;");
+			lines.push("\tvar total = unref == null ? 0 : unref.length;");
+			lines.push("\tvar baseArr:Array<Base> = [new Base(1)];");
+			lines.push("\tvar k = new Keep(baseArr);");
+			lines.push("\tk.add(new Sub0(2));");
+			lines.push("\tk.setAt(0, new Sub1(3));");
+			lines.push("\tvar dyn:Array<Dynamic> = [new Sub0(4)];");
+			lines.push("\tvar typed:Array<Base> = cast dyn;");
+			lines.push("\tdyn.resize(1);");
+			lines.push("\ttotal += k.make().length + typed.length;");
+			for (i in 0...extraClasses) {
+				lines.push('\tvar s$i:Array<Sub$i> = [new Sub$i($i)];');
+				lines.push('\tvar p$i:Array<Plain$i> = [new Plain$i($i)];');
+				lines.push('\ttotal += s$i.length + p$i.length;');
+			}
+			lines.push("\treturn total;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			var sizes = wasmFunctionSizes(compiled.bytes);
+			var ops:Map<String, Int> = [];
+			var helpers = 0;
+			for (name => size in sizes) {
+				if (StringTools.startsWith(name, "__array_"))
+					ops.set(name, size);
+				else if (StringTools.startsWith(name, "__haxeon_array_")) {
+					helpers++;
+					if (name == "__haxeon_array_accepts_ref" || name == "__haxeon_array_retype_ref"
+						|| name == "__haxeon_array_type_name")
+						ops.set(name, size);
+				}
+			}
+			return {helpers: helpers, ops: ops};
+		}
+		var small = measure(2), large = measure(40);
+		expect(small.helpers == large.helpers,
+			'__haxeon_array_* helper count grew with classes: small=${small.helpers}, large=${large.helpers}');
+		for (name in [
+			"__array_alloc_typed_ref",
+			"__array_check_cast",
+			"__array_push_any",
+			"__array_set_any",
+			"__array_get_any",
+			"__array_resize_any",
+			"__haxeon_array_accepts_ref",
+			"__haxeon_array_retype_ref",
+			"__haxeon_array_type_name"
+		]) {
+			var s = small.ops.get(name), l = large.ops.get(name);
+			if (s == null || l == null)
+				throw 'expected Wasm GC helper $name to be emitted';
+			var sv:Int = s, lv:Int = l;
+			// Allow tiny LEB128 index-width growth (<= 32 bytes) as module function/type indices cross 128.
+			var diff = lv > sv ? lv - sv : sv - lv;
+			expect(diff <= 32, '$name size grew with classes: small=${sv}B, large=${lv}B');
+		}
+	}
+
+	/**
+	 * Executes Wasm GC dynamic array alloc, checked cast (pass/fail), push/set via `Array<Dynamic>`,
+	 * subclass/interface/enum/nested-array checks, and unreferenced classes under Node.js.
+	 */
+	static function checkWasmGcDynamicArraySemantics():Void {
+		var source = [
+			"interface Named { function label():String; }",
+			"class Animal implements Named {",
+			"\tpublic final name:String;",
+			"\tpublic function new(name:String) this.name = name;",
+			"\tpublic function label():String return name;",
+			"}",
+			"class Dog extends Animal { public function new(name:String) super(name); }",
+			"class Puppy extends Dog { public function new(name:String) super(name); }",
+			"class Cat extends Animal { public function new(name:String) super(name); }",
+			"class Stone { public final kg:Int; public function new(kg:Int) this.kg = kg; }",
+			"class Ghost { public final id:Int; public function new(id:Int) this.id = id; }",
+			"enum Shape { Circle(r:Int); Square; }",
+			"class Keep<T> {",
+			"\tpublic final values:Array<T>;",
+			"\tpublic function new(values:Array<T>) this.values = values;",
+			"\tpublic function add(v:T):Void values.push(v);",
+			"\tpublic function put(i:Int, v:T):Void values[i] = v;",
+			"\tpublic function cloneTyped():Array<T> return [for (v in values) v];",
+			"}",
+			"function fails(action:() -> Void, fragment:String):Bool {",
+			"\ttry action() catch (err:Dynamic) return '$err'.indexOf(fragment) >= 0;",
+			"\treturn false;",
+			"}",
+			"function main():Int {",
+			"\tvar ghostArr:Null<Array<Ghost>> = null;",
+			"\tif (ghostArr != null) return 1;",
+			"\t// Generic typed ref alloc, push, set with subclass elements.",
+			"\tvar dogs:Array<Dog> = [new Dog(\"a\")];",
+			"\tvar dogKeep = new Keep(dogs);",
+			"\tdogKeep.add(new Puppy(\"b\"));",
+			"\tdogKeep.put(0, new Puppy(\"c\"));",
+			"\tvar clonedDogs = dogKeep.cloneTyped();",
+			"\tif (clonedDogs.length != 2 || clonedDogs[0].name != \"c\" || clonedDogs[1].name != \"b\") return 2;",
+			"\t// Dynamic view push & set on Array<Dog>: accepts subclass/null, rejects Cat/String.",
+			"\tvar dogView:Array<Dynamic> = cast dogs;",
+			"\tdogView.push(new Puppy(\"d\"));",
+			"\tdogView[1] = null;",
+			"\tif (dogs.length != 3 || dogs[1] != null || dogs[2].name != \"d\") return 3;",
+			"\tif (!fails(() -> dogView.push(new Cat(\"x\")), \"Can't cast Cat to Dog\") || dogs.length != 3) return 4;",
+			"\tif (!fails(() -> dogView[0] = new Stone(5), \"Can't cast Stone to Dog\") || dogs[0].name != \"c\") return 5;",
+			"\t// Checked cast passing (subclasses -> Animal) and failing (Cat -> Dog).",
+			"\tvar mixed:Array<Dynamic> = [new Puppy(\"p\"), new Cat(\"m\")];",
+			"\tvar animals:Array<Animal> = cast mixed;",
+			"\tif (animals.length != 2 || animals[0].name != \"p\" || animals[1].name != \"m\") return 6;",
+			"\tvar badDogs:Array<Dynamic> = [new Dog(\"ok\"), new Cat(\"bad\")];",
+			"\tif (!fails(() -> { var d:Array<Dog> = cast badDogs; d.push(new Dog(\"z\")); }, \"element 1 is Cat\")) return 7;",
+			"\t// Interface element array: accepts implementors & null, rejects non-implementors.",
+			"\tvar named:Array<Named> = [new Dog(\"n1\")];",
+			"\tvar namedView:Array<Dynamic> = cast named;",
+			"\tnamedView.push(new Cat(\"n2\"));",
+			"\tnamedView.push(null);",
+			"\tif (named.length != 3 || named[1].label() != \"n2\" || named[2] != null) return 8;",
+			"\tif (!fails(() -> namedView.push(new Stone(1)), \"Can't cast Stone to Named\") || named.length != 3) return 9;",
+			"\tif (!fails(() -> namedView[0] = \"nope\", \"Can't cast String to Named\")) return 10;",
+			"\tvar dynNamedOk:Array<Dynamic> = [new Puppy(\"p2\"), new Cat(\"c2\")];",
+			"\tvar asNamed:Array<Named> = cast dynNamedOk;",
+			"\tif (asNamed[0].label() != \"p2\" || asNamed[1].label() != \"c2\") return 11;",
+			"\tvar dynNamedBad:Array<Dynamic> = [new Dog(\"ok\"), new Stone(9)];",
+			"\tif (!fails(() -> { var n:Array<Named> = cast dynNamedBad; n.push(new Dog(\"x\")); }, \"element 1 is Stone\")) return 12;",
+			"\t// Enum and nested reference/primitive arrays.",
+			"\tvar shapes:Array<Shape> = [Circle(3), Square];",
+			"\tvar shapeView:Array<Dynamic> = cast shapes;",
+			"\tshapeView.push(Circle(7));",
+			"\tif (!fails(() -> shapeView.push(new Stone(2)), \"Can't cast Stone to Shape\")) return 13;",
+			"\tvar animalGrid:Array<Dynamic> = [[new Puppy(\"g1\")]];",
+			"\tvar typedGrid:Array<Array<Animal>> = cast animalGrid;",
+			"\t(cast typedGrid[0]:Array<Dynamic>).push(new Cat(\"g2\"));",
+			"\tif (typedGrid[0].length != 2 || typedGrid[0][1].name != \"g2\") return 14;",
+			"\tif (!fails(() -> (cast typedGrid[0]:Array<Dynamic>).push(new Stone(3)), \"Can't cast Stone to Animal\")) return 15;",
+			"\tvar intGrid:Array<Dynamic> = [[10, 20]];",
+			"\tvar typedIntGrid:Array<Array<Int>> = cast intGrid;",
+			"\tif (typedIntGrid[0][1] != 20) return 16;",
+			"\treturn 42;",
+			"}"
+		].join("\n");
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+		compiler.update("Main.hx", source);
+		var ir = compiler.compile("Main").ir;
+		var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+			target: WasmGc,
+			debugNames: true
+		});
+		var path = "out/demand-dynamic-arrays-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, compiled.bytes);
+		var js =
+			'const fs=require("fs"),e=new WebAssembly.Instance(new WebAssembly.Module(fs.readFileSync(process.argv[1]))).exports;const r=e.main();if(r!==42)throw Error("expected 42, got "+r);';
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC dynamic array Node.js execution failed ($code): $output $error');
 	}
 
 	/** Functions exceeding `MAX_LOCALS` still coalesce block-local temporaries cleanly. */

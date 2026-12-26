@@ -154,6 +154,7 @@ class FrontendTypingPhase {
 			var previousSemantic = context.state.semanticProgram;
 			var canReuseSemantic = previousSemantic != null
 				&& !previousSemantic.isLazy
+				&& previousSemantic.declarations.revision == previousSemantic.declarationsRevision
 				&& (previousSemantic.tolerated != null) == context.tolerateUnresolved
 				&& context.state.declarationFacts.declarationsChangedAt <= context.state.semanticProgramAt
 				&& sameDeclarations(previousSemantic.program, canonicalProgram);
@@ -163,6 +164,7 @@ class FrontendTypingPhase {
 			var reads = new compiler.semantic.DeclarationReads(context.state.declarationFacts,
 				context.session == null && !context.options.checkReuse);
 			var lazyRestart = semanticAssembly.lazyRestart == true && !canReuseSemantic && !context.tolerateUnresolved;
+			var patchedSemantic = false, patchedHasExternChange = false;
 			// Reused declarations are the same declarations, from the same modules, so what they left out is the same too.
 			if (canReuseSemantic && previousSemantic != null) {
 				semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
@@ -209,14 +211,23 @@ class FrontendTypingPhase {
 					if (!semantic.lifetimeGroups.exists(name))
 						semantic.lifetimeGroups.set(name, group);
 			} else {
-				semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
-					recordedChecks(build, reads));
-				// The new index records again what the declarations name that there is not; the bodies that had a name there is
-				// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
-				if (previousSemantic != null && context.tolerateUnresolved) {
-					reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
-					if (retentionSelected != selected)
-						reselectTolerating(previousSemantic, semantic, canonicalProgram, retentionSelected);
+				var patched = previousSemantic != null && !context.tolerateUnresolved
+					? previousSemantic.patchClasses(canonicalProgram, leftOut, recordedChecks(build, reads)) : null;
+				if (patched != null) {
+					semantic = patched.semantic;
+					patchedSemantic = true;
+					patchedHasExternChange = patched.hasExternChange;
+					context.state.registerDeclarationRollback(patched.rollback);
+				} else {
+					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
+						recordedChecks(build, reads));
+					// The new index records again what the declarations name that there is not; the bodies that had a name there is
+					// not are typed again with the selected ones, so what they still miss is recorded, and nothing else is kept.
+					if (previousSemantic != null && context.tolerateUnresolved) {
+						reselectTolerating(previousSemantic, semantic, canonicalProgram, selected);
+						if (retentionSelected != selected)
+							reselectTolerating(previousSemantic, semantic, canonicalProgram, retentionSelected);
+					}
 				}
 			}
 			toleratedFrom = semantic;
@@ -270,7 +281,9 @@ class FrontendTypingPhase {
 					unkeptSources = again;
 				}
 				typedAgain = again;
-				setupAgain = true;
+				setupAgain = !(patchedSemantic && !patchedHasExternChange);
+				if (!setupAgain)
+					nativeOrder = context.state.lastBuild.nativeOrder;
 			}
 			if (keptTyped != null && build.lowerToIr && hasStrippedStaticInitializers(keptTyped.classes)
 				&& hasMissingBootIr(context.state, keptTyped.classes)) {
@@ -452,6 +465,8 @@ class FrontendTypingPhase {
 				if (canReuseSemantic && previousSemantic != null) {
 					semantic = previousSemantic.replaceBodies(canonicalProgram, selected);
 					carryTolerated(context, semantic, selected);
+				} else if (patchedSemantic) {
+					semantic = semantic.replaceBodies(canonicalProgram, selected);
 				} else {
 					semantic = SemanticProgram.analyze(canonicalProgram, leftOut, context.tolerateUnresolved,
 						recordedChecks(build, reads));
@@ -505,7 +520,7 @@ class FrontendTypingPhase {
 			if (!settledLazy && session != null) {
 				if (nextRegistrationSummary != null)
 					session.registrationSummary = nextRegistrationSummary;
-				else if (!canReuseSemantic || session.registrationSummary == null)
+				else if ((!canReuseSemantic && !patchedSemantic) || session.registrationSummary == null)
 					session.registrationSummary = null;
 				for (name => uses in typeUses)
 					session.typeUses.put(context.state.queries, SymbolTable.intern(name).toInt(), uses);

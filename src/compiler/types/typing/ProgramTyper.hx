@@ -374,6 +374,11 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var program = semantic.program;
 		var lazyKept = keptTyped != null && semantic.isLazy;
 		var keptAllDeclarations = keptTyped != null && unkeptSources == null && !(kept != null && kept.check);
+		var partialKept = keptTyped != null && unkeptSources != null;
+		var partialIndex:Null<ProgramTyperReuse.PartialKeptIndex> = keptTyped != null && unkeptSources != null
+			? new ProgramTyperReuse.PartialKeptIndex(keptTyped, unkeptSources, !semantic.isLazy) : null;
+		// Whether the natives and the checks of each declaration are kept with the declarations, or made again for every module.
+		var keptSetup = partialKept && !setupAgain;
 		// An enum abstract value may call a class's static, as a constant that is not one does before it is rejected.
 		session.bindNominalDeclarations();
 		if (lazyKept) {
@@ -388,6 +393,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			}
 		} else if (!keptAllDeclarations) {
 			for (decl in session.declarations.enumAbstractsInOrder()) {
+				if (keptSetup && partialIndex != null && !partialIndex.isUnkeptSpan(decl.span))
+					continue;
 				RawEnumGenerator.validate(session, bodyTyper, decl);
 				FlagsGenerator.validate(session, bodyTyper, decl);
 				var values = decl.values;
@@ -407,16 +414,19 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		validateEnums(program.enums, semantic.replacedEnums, owners, kept != null && kept.check);
 		for (decl in program.abstracts)
-			if (decl.units != null && decl.units.length > 0)
+			if (decl.units != null && decl.units.length > 0
+				&& !(keptSetup && partialIndex != null && !partialIndex.isUnkeptSpan(decl.span)))
 				AbstractUnits.validate(session, bodyTyper, decl);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program, semantic);
-		var partialKept = keptTyped != null && unkeptSources != null;
-		var partialIndex:Null<ProgramTyperReuse.PartialKeptIndex> = keptTyped != null && unkeptSources != null
-			? new ProgramTyperReuse.PartialKeptIndex(keptTyped, unkeptSources, !semantic.isLazy) : null;
-		// Whether the natives and the checks of each declaration are kept with the declarations, or made again for every module.
-		var keptSetup = partialKept && !setupAgain;
-		var typedNatives:Array<TypedNative> = keptTyped == null || partialKept && setupAgain ? []
-			: keptSetup ? keptTyped.natives.copy() : keptTyped.natives;
+		var typedNatives:Array<TypedNative> = keptTyped == null || partialKept && setupAgain ? [] : keptTyped.natives;
+		var copiedNatives = keptTyped == null || partialKept && setupAgain;
+		inline function pushNative(native:TypedNative):Void {
+			if (!copiedNatives) {
+				typedNatives = typedNatives.copy();
+				copiedNatives = true;
+			}
+			typedNatives.push(native);
+		}
 		var keptNativeCount = typedNatives.length;
 		assembler.registerAliasTypes(program.aliases, typedNatives, bodyTyper.lowerType);
 		if (keptTyped == null || partialKept)
@@ -431,7 +441,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				checkOverloads(fn, null);
 				if (fn.isExtern == true && !StdlibNames.isIntrinsic(fn.name)
 					&& (!keptSetup || partialIndex == null || !partialIndex.hasKeptNative(fn.name, fn.span)))
-					typedNatives.push(externTyper.typeExtern(fn));
+					pushNative(externTyper.typeExtern(fn));
 			}
 		if (keptTyped == null || partialKept)
 			for (classDecl in program.classes) {
@@ -474,7 +484,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							? method.name : classDecl.name + "." + method.name;
 						if (!keptSetup || partialIndex == null
 							|| !partialIndex.hasKeptNative(nativeName, classDecl.span))
-							typedNatives.push(externTyper.typeExtern(method, nativeName, null, defaultLibrary, null,
+							pushNative(externTyper.typeExtern(method, nativeName, null, defaultLibrary, null,
 								defaultLibrary != null));
 					}
 			}
@@ -511,7 +521,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 							? session.declarations.resolve(abstractDecl.underlying, abstractDecl.span,
 							BodyTyper.declarationTypeSubstitutions(abstractDecl.name, abstractDecl.typeParameters))
 							: null;
-						typedNatives.push(externTyper.typeExtern(method, nativeName, receiverType, defaultLibrary,
+						pushNative(externTyper.typeExtern(method, nativeName, receiverType, defaultLibrary,
 							resultOverride));
 					}
 			}
@@ -815,6 +825,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// structures, enum specializations, and generic owners carried from the store: registering them
 		// again would lazily materialize every type argument module across the entire program.
 		var usedSummary = false;
+		var usedSummaryBase:Null<TypedProgramAssembler.KeptRegistrationSummary> = null;
 		var summaryReflectedIndices:Null<Array<Int>> = null;
 		var dirtySummaryClasses:Null<Array<Int>> = null;
 		var summaryBaseCount = 0;
@@ -841,29 +852,43 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				unkeptTypedEnums, addedNatives);
 		} else {
 			var summary = kept == null || kept.check ? null : kept.registrationSummary;
-			if (summary != null && keptTyped != null && !partialKept
+			if (summary != null && keptTyped != null && !lazyPartial
 				&& summary.classes.length == typedClasses.length
-				&& summary.interfaces == typedInterfaces
-				&& summary.natives == typedNatives
+				&& summary.interfaces.length == typedInterfaces.length
+				&& summary.natives.length == typedNatives.length
 				&& summary.enums.length == typedEnums.length) {
-				var enumOk = true;
-				for (i in 0...typedEnums.length)
-					if (summary.enums[i] != typedEnums[i]) {
-						enumOk = false;
-						break;
-					}
+				var allOk = true;
+				if (summary.interfaces != typedInterfaces)
+					for (i in 0...typedInterfaces.length)
+						if (summary.interfaces[i] != typedInterfaces[i]) {
+							allOk = false;
+							break;
+						}
+				if (allOk && summary.natives != typedNatives)
+					for (i in 0...typedNatives.length)
+						if (summary.natives[i] != typedNatives[i]) {
+							allOk = false;
+							break;
+						}
+				if (allOk)
+					for (i in 0...typedEnums.length)
+						if (summary.enums[i] != typedEnums[i]) {
+							allOk = false;
+							break;
+						}
 				var dirty:Array<Int> = [];
-				if (enumOk)
+				if (allOk)
 					for (i in 0...typedClasses.length)
 						if (typedClasses[i] != summary.classes[i]) {
 							dirty.push(i);
 							if (dirty.length > 64) {
-								enumOk = false;
+								allOk = false;
 								break;
 							}
 						}
-				if (enumOk) {
+				if (allOk) {
 					usedSummary = true;
+					usedSummaryBase = summary;
 					summaryReflectedIndices = summary.reflectedClassIndices;
 					dirtySummaryClasses = dirty;
 					summaryBaseCount = typedClasses.length;
@@ -1084,6 +1109,47 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					dIdx++;
 				}
 				requestFieldReflection(typedClasses[idx]);
+			}
+			var keepSummary = kept == null ? null : kept.keepRegistrationSummary;
+			if (canTrackSummary && keepSummary != null && usedSummaryBase != null && dirty.length > 0) {
+				var baseSummary = usedSummaryBase;
+				var updatedClasses = baseSummary.classes.copy();
+				var extraActive:Array<Int> = [], extraReflected:Array<Int> = [];
+				for (idx in dirty) {
+					var cls = typedClasses[idx];
+					updatedClasses[idx] = cls;
+					var uses = assembler.settledClassUses(cls.name, cls.fields);
+					if ((cls.isValue && !cls.isNativeValue) || uses == null || !uses.isEmpty())
+						extraActive.push(idx);
+					if (uses == null || uses.hasReflectedEnums)
+						extraReflected.push(idx);
+				}
+				inline function mergeSorted(left:Array<Int>, right:Array<Int>):Array<Int> {
+					if (right.length == 0)
+						return left;
+					var out:Array<Int> = [], i = 0, j = 0;
+					while (i < left.length || j < right.length) {
+						if (j >= right.length || (i < left.length && left[i] < right[j]))
+							out.push(left[i++]);
+						else if (i >= left.length || right[j] < left[i])
+							out.push(right[j++]);
+						else {
+							out.push(left[i++]);
+							j++;
+						}
+					}
+					return out;
+				}
+				keepSummary({
+					classes: updatedClasses,
+					interfaces: baseSummary.interfaces,
+					enums: baseSummary.enums,
+					natives: baseSummary.natives,
+					activeClassIndices: mergeSorted(baseSummary.activeClassIndices, extraActive),
+					activeInterfaceIndices: baseSummary.activeInterfaceIndices,
+					activeEnumIndices: baseSummary.activeEnumIndices,
+					reflectedClassIndices: mergeSorted(baseSummary.reflectedClassIndices, extraReflected)
+				});
 			}
 		} else if (trackedReflectedIndices != null) {
 			while (reflectedClassIndex < trackBaseClassCount) {
@@ -1515,7 +1581,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					excluded.set(name, true);
 					excludedCount++;
 				}
-			if (excludedCount <= 128) {
+			if (excludedCount <= 512) {
 				var subtracted = new SymbolMap<Int>();
 				for (unit in excluded.keys()) {
 					var notes = units.get(unit);

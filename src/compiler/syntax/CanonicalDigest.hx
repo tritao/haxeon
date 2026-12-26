@@ -110,6 +110,23 @@ class CanonicalDigest {
 	public function alias(decl:AstTypeAlias, positions:PositionsCount):Void
 		with(positions, null).astTypeAlias(decl);
 
+	@:processWide("skipped fields for class header comparison, never mutated")
+	static final CLASS_HEADER_SKIP = [
+		"fields",
+		"methods"
+	];
+
+	/** Whether two classes have the same header (name, modifiers, visibility, type parameters/constraints, metadata, base, interfaces). */
+	public static function sameClassHeaders(left:AstClass, right:AstClass):Bool {
+		var digest = new WideDigest(), canonical = new CanonicalDigest(digest);
+		canonical.classDeclaration(left, PositionsCount.Ignored, CLASS_HEADER_SKIP);
+		digest.finish();
+		var first = digest.first, second = digest.second, third = digest.third, fourth = digest.fourth;
+		canonical.classDeclaration(right, PositionsCount.Ignored, CLASS_HEADER_SKIP);
+		digest.finish();
+		return first == digest.first && second == digest.second && third == digest.third && fourth == digest.fourth;
+	}
+
 	/** Whether two aliases have the same digest: the same canonical form, positions counted as `positions` counts them. */
 	public static function sameAliases(left:AstTypeAlias, right:AstTypeAlias, positions:PositionsCount):Bool {
 		var digest = new WideDigest(), canonical = new CanonicalDigest(digest);
