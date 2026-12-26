@@ -1,0 +1,233 @@
+import compiler.CompileOptions;
+import compiler.Compiler;
+import compiler.backend.BackendTarget;
+import compiler.backend.BackendTargets;
+import compiler.backend.wasm.WasmBackend;
+import compiler.core.Diagnostic.CompileError;
+
+/**
+ * End-to-end verification of Phase 1 `std.units` physical quantities: unit constructors/accessors, SI canonical
+ * storage, cross-dimension `@:op` algebra, `approxEqual`, `Equatable`/`Hashable`/`Comparable`/`Flat`/`Portable`
+ * conformance, `Time` <-> `Duration` bridge, negative compile-error rejection of mismatched dimensions and implicit
+ * `Float` conversions, across HashLink (with and without inlining) and Wasm32 / WasmGC.
+ */
+class UnitsMain {
+	static final PROGRAM = "import std.Comparison;\n"
+		+ "import std.Equality;\n"
+		+ "import std.Hashing;\n"
+		+ "import std.time.Duration;\n"
+		+ "import std.units.*;\n"
+		+ "\n"
+		+ "@:flat @:portable struct MotorSpec implements Hashable {\n"
+		+ "\tpublic final bore:Length;\n"
+		+ "\tpublic final power:Power;\n"
+		+ "\tpublic final speed:AngularVelocity;\n"
+		+ "\tpublic final maxTorque:Torque;\n"
+		+ "}\n"
+		+ "struct ClearanceSpec implements Hashable {\n"
+		+ "\tpublic final optionalClearance:Null<Length>;\n"
+		+ "}\n"
+		+ "\n"
+		+ "function close(a:Float, b:Float, tol:Float = 1e-9):Bool\n"
+		+ "\treturn (a - b).abs() <= tol;\n"
+		+ "\n"
+		+ "function requiredTorque(power:Power, speed:AngularVelocity, safetyFactor:Float):Torque\n"
+		+ "\treturn (power / speed) * safetyFactor;\n"
+		+ "\n"
+		+ "function main():Int {\n"
+		+ "\t// 1. Length conversions, operators, comparisons, and helpers\n"
+		+ "\tfinal bore = Length.mm(14);\n"
+		+ "\tfinal span = Length.m(1.2);\n"
+		+ "\tfinal inch = Length.inches(1);\n"
+		+ "\tfinal foot = Length.feet(1);\n"
+		+ "\tif (!close(bore.toM(), 0.014) || !close(bore.toMm(), 14.0) || !close(bore.toCm(), 1.4)\n"
+		+ "\t\t|| !close(bore.toUm(), 14000.0) || !close(Length.km(1.5).toM(), 1500.0)\n"
+		+ "\t\t|| !close(Length.km(1.5).toKm(), 1.5)) return 1;\n"
+		+ "\tif (!close(inch.toMm(), 25.4) || !close(inch.toInches(), 1.0)\n"
+		+ "\t\t|| !close(foot.toM(), 0.3048) || !close(foot.toFeet(), 1.0)) return 2;\n"
+		+ "\tif (!(bore + Length.mm(6.0)).approxEqual(Length.cm(2.0), Length.um(0.001))) return 3;\n"
+		+ "\tif (!(span - Length.cm(20.0)).approxEqual(Length.m(1.0), Length.um(0.001))) return 4;\n"
+		+ "\tif (!close((bore * 2).toMm(), 28.0) || !close((2 * bore).toMm(), 28.0)\n"
+		+ "\t\t|| !close((2.5 * bore).toMm(), 35.0) || !close((bore * 2.5).toMm(), 35.0)\n"
+		+ "\t\t|| !close((bore / 2).toMm(), 7.0) || !close((bore / 2.0).toMm(), 7.0)\n"
+		+ "\t\t|| !close((-bore).toMm(), -14.0) || !close(bore / Length.mm(7.0), 2.0)) return 5;\n"
+		+ "\tif (!(bore < span) || !(bore <= bore) || !(span > bore) || !(span >= span)\n"
+		+ "\t\t|| !(bore == Length.m(0.014)) || !(bore != span)) return 6;\n"
+		+ "\tif (!(-bore).abs().approxEqual(bore, Length.um(1e-6))\n"
+		+ "\t\t|| bore.min(span) != bore || bore.max(span) != span\n"
+		+ "\t\t|| Length.mm(50.0).clamp(Length.mm(10.0), Length.mm(30.0)) != Length.mm(30.0)\n"
+		+ "\t\t|| !Length.zero().isZero() || !bore.isFinite() || bore.isNaN()) return 7;\n"
+		+ "\tif ('$bore' != '0.014m') return 8;\n"
+		+ "\n"
+		+ "\t// 2. Geometry: Length * Length -> Area, Area.sqrt() -> Length, Area * Length -> Volume\n"
+		+ "\tfinal plateArea:Area = Length.mm(14.0) * Length.mm(20.0);\n"
+		+ "\tif (!plateArea.approxEqual(Area.mm2(280.0), Area.mm2(1e-6))) return 9;\n"
+		+ "\tif (!(plateArea / Length.mm(14.0)).approxEqual(Length.mm(20.0), Length.um(1e-3))) return 10;\n"
+		+ "\tif (!Area.m2(9.0).sqrt().approxEqual(Length.m(3.0), Length.um(1e-3))) return 11;\n"
+		+ "\tfinal blockVol:Volume = plateArea * Length.mm(10.0);\n"
+		+ "\tfinal blockVolLeft:Volume = Length.mm(10.0) * plateArea;\n"
+		+ "\tif (!blockVol.approxEqual(Volume.mm3(2800.0), Volume.mm3(1e-3))\n"
+		+ "\t\t|| !blockVolLeft.approxEqual(blockVol, Volume.mm3(1e-3))\n"
+		+ "\t\t|| !close(Volume.litres(2.0).toCm3(), 2000.0)\n"
+		+ "\t\t|| !close(Volume.litres(2.0).toLitres(), 2.0)) return 12;\n"
+		+ "\tif (!(blockVol / plateArea).approxEqual(Length.mm(10.0), Length.um(1e-3))\n"
+		+ "\t\t|| !(blockVol / Length.mm(10.0)).approxEqual(plateArea, Area.mm2(1e-6))) return 13;\n"
+		+ "\n"
+		+ "\t// 3. Angle & trigonometry\n"
+		+ "\tfinal rightAngle = Angle.deg(90.0);\n"
+		+ "\tif (!close(rightAngle.toRad(), Math.PI / 2.0) || !close(rightAngle.toDeg(), 90.0)\n"
+		+ "\t\t|| !close(Angle.rev(0.5).toDeg(), 180.0) || !close(Angle.mrad(500.0).toRad(), 0.5)) return 14;\n"
+		+ "\tif (!close(rightAngle.sin(), 1.0) || !close(rightAngle.cos(), 0.0, 1e-12)\n"
+		+ "\t\t|| !close(Angle.deg(45.0).tan(), 1.0)\n"
+		+ "\t\t|| !Angle.asin(1.0).approxEqual(rightAngle, Angle.rad(1e-9))\n"
+		+ "\t\t|| !Angle.acos(0.0).approxEqual(rightAngle, Angle.rad(1e-9))\n"
+		+ "\t\t|| !Angle.atan(1.0).approxEqual(Angle.deg(45.0), Angle.rad(1e-9))\n"
+		+ "\t\t|| !Angle.atan2(1.0, 0.0).approxEqual(rightAngle, Angle.rad(1e-9))) return 15;\n"
+		+ "\n"
+		+ "\t// 4. Time, Frequency, Duration bridge, Speed, AngularVelocity\n"
+		+ "\tfinal dt = Time.ms(20.0);\n"
+		+ "\tfinal freq:Frequency = dt.frequency();\n"
+		+ "\tif (!freq.approxEqual(Frequency.hz(50.0), Frequency.hz(1e-9))\n"
+		+ "\t\t|| !freq.period().approxEqual(dt, Time.ns(1.0))\n"
+		+ "\t\t|| !close(dt * freq, 1.0) || !close(freq * dt, 1.0)\n"
+		+ "\t\t|| !close(Time.minutes(2.0).toS(), 120.0)) return 16;\n"
+		+ "\tfinal dur:Duration = dt.toDuration();\n"
+		+ "\tif (!close(dur.inMilliseconds(), 20.0)\n"
+		+ "\t\t|| !Time.fromDuration(dur).approxEqual(dt, Time.ns(1.0))) return 17;\n"
+		+ "\tvar threwForever = false;\n"
+		+ "\ttry { Time.fromDuration(Duration.forever()); } catch (_:Exception) { threwForever = true; }\n"
+		+ "\tif (!threwForever) return 18;\n"
+		+ "\tfinal v:Speed = Length.m(10.0) / Time.s(2.0);\n"
+		+ "\tif (!close(v.toMps(), 5.0) || !close(v.toMmps(), 5000.0) || !close(v.toKmh(), 18.0)\n"
+		+ "\t\t|| !Speed.kmh(36.0).approxEqual(Speed.mps(10.0), Speed.mmps(1e-6))) return 19;\n"
+		+ "\tif (!(v * Time.s(3.0)).approxEqual(Length.m(15.0), Length.um(1.0))\n"
+		+ "\t\t|| !(Time.s(3.0) * v).approxEqual(Length.m(15.0), Length.um(1.0))\n"
+		+ "\t\t|| !(Length.m(15.0) / v).approxEqual(Time.s(3.0), Time.ns(1.0))) return 20;\n"
+		+ "\tfinal omega:AngularVelocity = Angle.rev(50.0) / Time.s(1.0);\n"
+		+ "\tif (!omega.approxEqual(AngularVelocity.rpm(3000.0), AngularVelocity.radPerSec(1e-9))\n"
+		+ "\t\t|| !close(omega.toRpm(), 3000.0)\n"
+		+ "\t\t|| !(omega * Time.s(0.5)).approxEqual(Angle.rev(25.0), Angle.rad(1e-9))\n"
+		+ "\t\t|| !(Time.s(0.5) * omega).approxEqual(Angle.rev(25.0), Angle.rad(1e-9))\n"
+		+ "\t\t|| !(Angle.rev(25.0) / omega).approxEqual(Time.s(0.5), Time.ns(1.0))) return 21;\n"
+		+ "\n"
+		+ "\t// 5. Mechanics: Force, Torque, Power, Pressure, Stiffness, Mass\n"
+		+ "\tfinal load = Force.kn(2.5);\n"
+		+ "\tfinal arm = Length.mm(200.0);\n"
+		+ "\tfinal tau:Torque = load * arm;\n"
+		+ "\tfinal tauLeft:Torque = arm * load;\n"
+		+ "\tif (!tau.approxEqual(Torque.nm(500.0), Torque.mnm(1e-6))\n"
+		+ "\t\t|| !tauLeft.approxEqual(tau, Torque.mnm(1e-6))\n"
+		+ "\t\t|| !Torque.nmm(1270.0).approxEqual(Torque.nm(1.27), Torque.mnm(1e-6))\n"
+		+ "\t\t|| !(tau / arm).approxEqual(load, Force.mn(1e-3))\n"
+		+ "\t\t|| !(tau / load).approxEqual(arm, Length.um(1e-3))) return 22;\n"
+		+ "\tfinal motorPower = Power.watts(400.0);\n"
+		+ "\tfinal motorSpeed = AngularVelocity.rpm(3000.0);\n"
+		+ "\tfinal motorTorque:Torque = requiredTorque(motorPower, motorSpeed, 1.0);\n"
+		+ "\tif (!close(motorTorque.toNm(), 400.0 / (100.0 * Math.PI), 1e-9)\n"
+		+ "\t\t|| !(motorTorque * motorSpeed).approxEqual(motorPower, Power.mw(1e-6))\n"
+		+ "\t\t|| !(motorSpeed * motorTorque).approxEqual(motorPower, Power.mw(1e-6))\n"
+		+ "\t\t|| !(motorPower / motorTorque).approxEqual(motorSpeed, AngularVelocity.radPerSec(1e-9))) return 23;\n"
+		+ "\tfinal linPower:Power = Force.n(100.0) * Speed.mps(4.0);\n"
+		+ "\tif (!linPower.approxEqual(Power.watts(400.0), Power.mw(1e-6))\n"
+		+ "\t\t|| !(Speed.mps(4.0) * Force.n(100.0)).approxEqual(linPower, Power.mw(1e-6))\n"
+		+ "\t\t|| !(linPower / Speed.mps(4.0)).approxEqual(Force.n(100.0), Force.mn(1e-3))\n"
+		+ "\t\t|| !(linPower / Force.n(100.0)).approxEqual(Speed.mps(4.0), Speed.mmps(1e-3))\n"
+		+ "\t\t|| !close(Power.kw(1.5).toWatts(), 1500.0) || !close(Power.kw(1.5).toKw(), 1.5)) return 24;\n"
+		+ "\tfinal stress:Pressure = Force.kn(25.0) / Area.mm2(100.0);\n"
+		+ "\tif (!stress.approxEqual(Pressure.mpa(250.0), Pressure.pa(1e-3))\n"
+		+ "\t\t|| !close(stress.toMpa(), 250.0) || !close(Pressure.bar(2.0).toKpa(), 200.0)\n"
+		+ "\t\t|| !close(Pressure.gpa(200.0).toMpa(), 200000.0)\n"
+		+ "\t\t|| !(stress * Area.mm2(100.0)).approxEqual(Force.kn(25.0), Force.mn(1e-3))\n"
+		+ "\t\t|| !(Area.mm2(100.0) * stress).approxEqual(Force.kn(25.0), Force.mn(1e-3))\n"
+		+ "\t\t|| !(Force.kn(25.0) / stress).approxEqual(Area.mm2(100.0), Area.mm2(1e-6))) return 25;\n"
+		+ "\tfinal spring:Stiffness = Force.n(500.0) / Length.mm(20.0);\n"
+		+ "\tif (!spring.approxEqual(Stiffness.nPerMm(25.0), Stiffness.nPerM(1e-6))\n"
+		+ "\t\t|| !close(spring.toNPerM(), 25000.0) || !close(spring.toKnPerM(), 25.0)\n"
+		+ "\t\t|| !(spring * Length.mm(20.0)).approxEqual(Force.n(500.0), Force.mn(1e-3))\n"
+		+ "\t\t|| !(Length.mm(20.0) * spring).approxEqual(Force.n(500.0), Force.mn(1e-3))\n"
+		+ "\t\t|| !(Force.n(500.0) / spring).approxEqual(Length.mm(20.0), Length.um(1e-3))) return 26;\n"
+		+ "\tif (!close(Mass.g(500.0).toKg(), 0.5) || !close(Mass.mg(250.0).toG(), 0.25)\n"
+		+ "\t\t|| !close(Mass.tonnes(1.2).toKg(), 1200.0)) return 27;\n"
+		+ "\n"
+		+ "\t// 6. Electrical: Voltage * Current -> Power\n"
+		+ "\tfinal busV = Voltage.volts(48.0);\n"
+		+ "\tfinal busI = Current.amps(10.0);\n"
+		+ "\tfinal elecP:Power = busV * busI;\n"
+		+ "\tif (!elecP.approxEqual(Power.watts(480.0), Power.mw(1e-6))\n"
+		+ "\t\t|| !(busI * busV).approxEqual(elecP, Power.mw(1e-6))\n"
+		+ "\t\t|| !(elecP / busV).approxEqual(busI, Current.ua(1.0))\n"
+		+ "\t\t|| !(elecP / busI).approxEqual(busV, Voltage.mv(1e-3))\n"
+		+ "\t\t|| !close(Voltage.mv(500.0).toVolts(), 0.5) || !close(Current.ma(250.0).toAmps(), 0.25)) return 28;\n"
+		+ "\n"
+		+ "\t// 7. Equatable / Hashable / Comparable / Map / Comparison.sort / Flat struct / Null<Length>\n"
+		+ "\tfinal specA = new MotorSpec(Length.mm(14.0), Power.watts(400.0), AngularVelocity.rpm(3000.0), Torque.nm(1.27));\n"
+		+ "\tfinal specB = new MotorSpec(Length.m(0.014), Power.kw(0.4), AngularVelocity.rpm(3000.0), Torque.nmm(1270.0));\n"
+		+ "\tif (specA != specB || !Equality.equals(specA, specB) || Hashing.hash(specA) != Hashing.hash(specB)) return 29;\n"
+		+ "\tfinal clrA = new ClearanceSpec(Length.mm(0.5));\n"
+		+ "\tfinal clrB = new ClearanceSpec(Length.um(500.0));\n"
+		+ "\tfinal clrNone = new ClearanceSpec(null);\n"
+		+ "\tif (clrA != clrB || clrA == clrNone || Hashing.hash(clrA) != Hashing.hash(clrB)) return 34;\n"
+		+ "\tfinal specMap:Map<Length, String> = [Length.mm(14.0) => 'shaft'];\n"
+		+ "\tif (specMap.get(Length.m(0.014)) != 'shaft') return 30;\n"
+		+ "\tfinal lengths = [Length.m(1.0), Length.mm(5.0), Length.cm(20.0)];\n"
+		+ "\tComparison.sort(lengths);\n"
+		+ "\tif (lengths[0] != Length.mm(5.0) || lengths[1] != Length.cm(20.0) || lengths[2] != Length.m(1.0)) return 31;\n"
+		+ "\tvar maybeLen:Null<Length> = Length.mm(14.0);\n"
+		+ "\tif (maybeLen == null || maybeLen != Length.m(0.014)) return 32;\n"
+		+ "\tmaybeLen = null;\n"
+		+ "\tif (maybeLen != null) return 33;\n"
+		+ "\treturn 42;\n"
+		+ "}\n";
+
+	static function compileAndVerify(target:BackendTarget, inlining:Bool):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.options = new CompileOptions({
+			checkIrBody: true,
+			inlining: inlining
+		});
+		if (target != HashLink) {
+			var name = target == WasmGc ? "wasm-gc" : "wasm32";
+			compiler.configure('std-units-$name', 'std-units-$name', BackendTargets.defines(name));
+		}
+		compiler.update("Main.hx", PROGRAM);
+		var result = compiler.compile("Main");
+		if (target == HashLink) {
+			var exit = GeneratedProgramRunner.exitCode(result);
+			if (exit != 42)
+				throw new haxe.Exception('std.units (inlining=$inlining) failed with exit $exit');
+		} else {
+			var bytes = new WasmBackend().compile(result.ir, {target: target, debugNames: true}).bytes;
+			if (bytes.length == 0)
+				throw new haxe.Exception('std.units ($target) emitted empty Wasm module');
+		}
+	}
+
+	static function expectRejected(label:String, body:String):Void {
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.update("Main.hx", "import std.units.*;\nfunction main():Void {\n" + body + "\n}\n");
+		try {
+			compiler.compile("Main");
+			throw new haxe.Exception('Expected compile error for "$label", but program compiled');
+		} catch (_:CompileError) {
+			// Expected dimensional or implicit-conversion rejection.
+		}
+	}
+
+	static function main():Void {
+		compileAndVerify(HashLink, true);
+		compileAndVerify(HashLink, false);
+		compileAndVerify(Wasm32, true);
+		compileAndVerify(WasmGc, true);
+
+		expectRejected("Length + Angle", "\tfinal x = Length.mm(14.0) + Angle.deg(30.0);");
+		expectRejected("Length + Float", "\tfinal x = Length.mm(14.0) + 5.0;");
+		expectRejected("implicit Float -> Length", "\tfinal x:Length = 1.0;");
+		expectRejected("implicit Length -> Float", "\tfinal x:Float = Length.m(1.0);");
+		expectRejected("Length == Angle", "\tfinal x = Length.mm(14.0) == Angle.rad(14.0);");
+		expectRejected("Power < Torque", "\tfinal x = Power.watts(400.0) < Torque.nm(2.0);");
+
+		Sys.println("PASS: std.units Phase 1 physical quantities verified across HL, Wasm32, WasmGC, and negative checks");
+	}
+}

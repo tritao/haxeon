@@ -17,7 +17,10 @@ class Units {
 	public static inline var MASS:String = "mass";
 	public static inline var FORCE:String = "force";
 	public static inline var TORQUE:String = "torque";
+	public static inline var POWER:String = "power";
 	public static inline var PRESSURE:String = "pressure";
+	public static inline var VOLTAGE:String = "voltage";
+	public static inline var CURRENT:String = "current";
 	public static inline var STIFFNESS:String = "stiffness";
 	public static inline var DAMPING:String = "damping";
 	public static inline var LINEAR_VELOCITY:String = "linear_velocity";
@@ -37,6 +40,7 @@ class Units {
 		context.units.set("cm", {factor: 0.01, dimension: LENGTH});
 		context.units.set("mm", {factor: 0.001, dimension: LENGTH});
 		context.units.set("um", {factor: 1e-6, dimension: LENGTH});
+		context.units.set("km", {factor: 1e3, dimension: LENGTH});
 		context.units.set("in", {factor: 0.0254, dimension: LENGTH});
 		context.units.set("ft", {factor: 0.3048, dimension: LENGTH});
 
@@ -62,6 +66,7 @@ class Units {
 		context.units.set("um", {factor: 1e-3, dimension: LENGTH});
 		context.units.set("cm", {factor: 10.0, dimension: LENGTH});
 		context.units.set("m", {factor: 1000.0, dimension: LENGTH});
+		context.units.set("km", {factor: 1e6, dimension: LENGTH});
 		context.units.set("in", {factor: 25.4, dimension: LENGTH});
 		context.units.set("ft", {factor: 304.8, dimension: LENGTH});
 
@@ -85,10 +90,13 @@ class Units {
 		context.units.set("rad", {factor: 1.0, dimension: ANGLE});
 		context.units.set("mrad", {factor: 1e-3, dimension: ANGLE});
 		context.units.set("deg", {factor: Math.PI / 180.0, dimension: ANGLE});
+		context.units.set("rev", {factor: 2.0 * Math.PI, dimension: ANGLE});
 
 		context.units.set("s", {factor: 1.0, dimension: TIME});
 		context.units.set("ms", {factor: 1e-3, dimension: TIME});
 		context.units.set("us", {factor: 1e-6, dimension: TIME});
+		context.units.set("ns", {factor: 1e-9, dimension: TIME});
+		context.units.set("min", {factor: 60.0, dimension: TIME});
 
 		context.units.set("Hz", {factor: 1.0, dimension: FREQUENCY});
 		context.units.set("kHz", {factor: 1e3, dimension: FREQUENCY});
@@ -96,19 +104,38 @@ class Units {
 
 		context.units.set("kg", {factor: 1.0, dimension: MASS});
 		context.units.set("g", {factor: 1e-3, dimension: MASS});
+		context.units.set("mg", {factor: 1e-6, dimension: MASS});
 
 		context.units.set("N", {factor: 1.0, dimension: FORCE});
+		context.units.set("mN", {factor: 1e-3, dimension: FORCE});
 		context.units.set("kN", {factor: 1e3, dimension: FORCE});
 
 		context.units.set("Nm", {factor: 1.0, dimension: TORQUE});
+		context.units.set("mNm", {factor: 1e-3, dimension: TORQUE});
+		context.units.set("Nmm", {factor: 1e-3, dimension: TORQUE});
+
+		context.units.set("W", {factor: 1.0, dimension: POWER});
+		context.units.set("mW", {factor: 1e-3, dimension: POWER});
+		context.units.set("kW", {factor: 1e3, dimension: POWER});
+		context.units.set("MW", {factor: 1e6, dimension: POWER});
 
 		context.units.set("Pa", {factor: 1.0, dimension: PRESSURE});
 		context.units.set("kPa", {factor: 1e3, dimension: PRESSURE});
 		context.units.set("MPa", {factor: 1e6, dimension: PRESSURE});
+		context.units.set("GPa", {factor: 1e9, dimension: PRESSURE});
 		context.units.set("bar", {factor: 1e5, dimension: PRESSURE});
+
+		context.units.set("V", {factor: 1.0, dimension: VOLTAGE});
+		context.units.set("mV", {factor: 1e-3, dimension: VOLTAGE});
+		context.units.set("kV", {factor: 1e3, dimension: VOLTAGE});
+
+		context.units.set("A", {factor: 1.0, dimension: CURRENT});
+		context.units.set("mA", {factor: 1e-3, dimension: CURRENT});
+		context.units.set("uA", {factor: 1e-6, dimension: CURRENT});
 
 		context.units.set("Nm_rad", {factor: 1.0, dimension: STIFFNESS});
 		context.units.set("N_m", {factor: 1.0, dimension: STIFFNESS});
+		context.units.set("N_mm", {factor: 1e3, dimension: STIFFNESS});
 		context.units.set("Nms_rad", {factor: 1.0, dimension: DAMPING});
 		context.units.set("Ns_m", {factor: 1.0, dimension: DAMPING});
 
@@ -116,6 +143,7 @@ class Units {
 		context.units.set("mm_s", {factor: 1e-3, dimension: LINEAR_VELOCITY});
 		context.units.set("rad_s", {factor: 1.0, dimension: ANGULAR_VELOCITY});
 		context.units.set("deg_s", {factor: Math.PI / 180.0, dimension: ANGULAR_VELOCITY});
+		context.units.set("rpm", {factor: Math.PI / 30.0, dimension: ANGULAR_VELOCITY});
 		context.units.set("m_s2", {factor: 1.0, dimension: LINEAR_ACCELERATION});
 		context.units.set("mm_s2", {factor: 1e-3, dimension: LINEAR_ACCELERATION});
 		context.units.set("rad_s2", {factor: 1.0, dimension: ANGULAR_ACCELERATION});
@@ -196,8 +224,17 @@ class Units {
 	/** Construct a torque quantity in canonical newton-metres. */
 	public static inline function torque(newtonMetres:Float):Value return Value.Number(newtonMetres, TORQUE);
 
+	/** Construct a power quantity in canonical watts. */
+	public static inline function power(watts:Float):Value return Value.Number(watts, POWER);
+
 	/** Construct a pressure quantity in canonical pascals. */
 	public static inline function pressure(pascals:Float):Value return Value.Number(pascals, PRESSURE);
+
+	/** Construct a voltage quantity in canonical volts. */
+	public static inline function voltage(volts:Float):Value return Value.Number(volts, VOLTAGE);
+
+	/** Construct a current quantity in canonical amperes. */
+	public static inline function current(amperes:Float):Value return Value.Number(amperes, CURRENT);
 
 	/** Construct a stiffness quantity in canonical Nm/rad (or N/m). */
 	public static inline function stiffness(nmPerRad:Float):Value return Value.Number(nmPerRad, STIFFNESS);

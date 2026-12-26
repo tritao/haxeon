@@ -1,8 +1,6 @@
 # Physical quantities and unit literals
 
-Status: proposal (2026-12-26), not scheduled. First-class physical quantity types (`Length`, `Angle`, `Power`, `Torque`,
-`Force`, `Mass`, `Area`, `Volume`, `Time`, ...) and suffixed numeric literals (`14mm`, `400W`, `30deg`, `1.27Nm`) shared
-across Haxeon source code, `typeInfo<T>()` descriptors, and HXON documents (`std.expression` / `std.schema`).
+Status: Phase 1 implemented (`std.units` + `std.expression.Units` alignment); Phases 2–3 proposed (2026-12-26). First-class physical quantity types (`Length`, `Angle`, `Area`, `Volume`, `Time`, `Frequency`, `Mass`, `Force`, `Torque`, `Power`, `Pressure`, `Speed`, `AngularVelocity`, `Voltage`, `Current`, `Stiffness`, ...) and suffixed numeric literals (`14mm`, `400W`, `30deg`, `1.27Nm`) backed in Phase 2 by a lean compile-time 8-int dimension vector `(L, M, T, I, Θ, N, J, Angle)` and shared across Haxeon source code, `typeInfo<T>()` descriptors, and HXON documents (`std.expression` / `std.schema`).
 
 Follows the four rules in [LANGUAGE_ROADMAP.md](LANGUAGE_ROADMAP.md):
 
@@ -50,7 +48,9 @@ Every physical quantity type in `std.units` is a `Flat`, `Portable`, zero-overhe
 ```haxe
 package std.units;
 
-abstract Length(Float) implements Hashable implements Comparable implements Display {
+abstract Length(Float) {
+	public static inline final DIMENSION:String = "length";
+
 	inline function new(metres:Float)
 		this = metres;
 
@@ -59,22 +59,23 @@ abstract Length(Float) implements Hashable implements Comparable implements Disp
 	public static inline function cm(value:Float):Length return new Length(value * 1e-2);
 	public static inline function um(value:Float):Length return new Length(value * 1e-6);
 	public static inline function km(value:Float):Length return new Length(value * 1e3);
-	public static inline function inch(value:Float):Length return new Length(value * 0.0254);
-	public static inline function ft(value:Float):Length return new Length(value * 0.3048);
+	public static inline function inches(value:Float):Length return new Length(value * 0.0254);
+	public static inline function feet(value:Float):Length return new Length(value * 0.3048);
 
-	public inline function inM():Float return this;
-	public inline function inMm():Float return this * 1e3;
-	public inline function inCm():Float return this * 1e2;
-	public inline function inUm():Float return this * 1e6;
-	public inline function inInches():Float return this / 0.0254;
-	public inline function inFeet():Float return this / 0.3048;
+	public inline function toM():Float return this;
+	public inline function toMm():Float return this * 1e3;
+	public inline function toCm():Float return this * 1e2;
+	public inline function toUm():Float return this * 1e6;
+	public inline function toKm():Float return this * 1e-3;
+	public inline function toInches():Float return this / 0.0254;
+	public inline function toFeet():Float return this / 0.3048;
 
 	public inline function abs():Length return new Length(this.abs());
-	public inline function min(other:Length):Length return new Length(this.min(other.inM()));
-	public inline function max(other:Length):Length return new Length(this.max(other.inM()));
-	public inline function clamp(lo:Length, hi:Length):Length return new Length(this.clamp(lo.inM(), hi.inM()));
+	public inline function min(other:Length):Length return new Length(this.min(other.toM()));
+	public inline function max(other:Length):Length return new Length(this.max(other.toM()));
+	public inline function clamp(lo:Length, hi:Length):Length return new Length(this.clamp(lo.toM(), hi.toM()));
 	public inline function approxEqual(other:Length, tolerance:Length):Bool
-		return (this - other.inM()).abs() <= tolerance.inM();
+		return (this - other.toM()).abs() <= tolerance.toM();
 	public inline function isFinite():Bool return this.isFinite();
 }
 ```
@@ -87,47 +88,47 @@ Key layout properties across HashLink, Wasm32, and Wasm GC:
 - **`Null<Length>` stays unboxed** through direct calls, locals, and struct fields via nullable-scalar lowering
   ([ADR 0023](../adr/0023-nullable-scalars-unboxed.md)).
 - **No implicit `from Float` or `to Float`.** Entering or leaving a quantity type is always explicit — via a unit
-  literal (`14mm`), a named unit factory (`Length.mm(x)`), or a named accessor (`bore.inMm()`).
+  literal (`14mm`), a named unit factory (`Length.mm(x)`), or a named accessor (`bore.toMm()`).
 - **One canonical SI base per dimension.** Storing every `Length` in metres (`m`) and every `Angle` in radians (`rad`)
   means CAD (`mm`), kinematics (`m`, `rad`), and motor sizing (`W`, `Nm`, `rad/s`) share one type with zero conversion
   glue at package boundaries and compile-time folding of all unit literals (`14mm` lowers to the constant `0.014` in IR).
-- **Exact `Equatable`/`Hashable`/`Comparable` + explicit tolerance.** `==`, `!=`, `<`, `<=`, `>`, `>=` compare the
-  underlying canonical `Float` (matching `Float` and `std.Comparison.sort`); engineering comparisons that account for
-  unit conversion rounding use `a.approxEqual(b, 1um)`.
-- **`Display` and `Debug` follow [TEXT_FORMATTING.md](TEXT_FORMATTING.md).** `Display` formats using the canonical unit
-  suffix (e.g., `0.014m`, `1.27Nm`) via `Formatter`; domain UIs format in user-selected display units explicitly
-  (e.g., `Numbers.fixed(bore.inMm(), 2) + "mm"`).
+- **Exact `Equatable`/`Hashable`/`Comparable` + explicit tolerance.** Plain `abstract(Float)` types without custom
+  `@:op(A == B)` automatically inherit `Equatable`, `Hashable`, and `Comparable` from `Float` (so `==`, `!=`,
+  `Map<Length, V>`, `Comparison.sort`, and `struct Foo implements Hashable` all work out of the box), while rejecting
+  cross-dimension `==` at compile time. Engineering comparisons that account for unit conversion rounding use
+  `a.approxEqual(b, Length.um(1))`.
+- **Formatting.** `toString()` formats using the canonical unit suffix (e.g., `0.014m`, `1.27Nm`) in interpolation
+  and string concatenation (migrating to `Display`/`Formatter` when [TEXT_FORMATTING.md](TEXT_FORMATTING.md) lands);
+  domain UIs format in user-selected display units explicitly (e.g., `Numbers.fixed(bore.toMm(), 2) + "mm"`).
 
 ### Core quantity catalogue and alignment with `std.expression.Units`
 
 The core `std.units` catalogue matches `std.expression.Units` (`packages/expression/src/Units.hx`) 1:1 in dimension
-names, suffixes, and scale factors, extending `Units.hx` with `POWER` (`W`, `mW`, `kW`, `MW`) and `rpm` so both systems
-share one authoritative table:
+names, suffixes, and scale factors, extending `Units.hx` with `POWER` (`W`, `mW`, `kW`, `MW`), `VOLTAGE` (`V`, `mV`,
+`kV`), `CURRENT` (`A`, `mA`, `uA`), `rpm`, `rev`, `mNm`/`Nmm`, `N_mm`, `GPa`, `mN`, `mg`, `ns`/`min`, and `km` so
+both systems share one authoritative table:
 
-| Haxeon type (`std.units`) | HXON dimension (`Units.*`) | Canonical SI unit | Standard unit suffixes |
-|---|---|---|---|
-| `Length` | `"length"` | `m` | `m`, `cm`, `mm`, `um`, `km`, `in`, `ft` |
-| `Area` | `"area"` | `m2` | `m2`, `cm2`, `mm2`, `in2`, `ft2` |
-| `Volume` | `"volume"` | `m3` | `m3`, `cm3`, `mm3`, `in3`, `ft3` |
-| `Angle` | `"angle"` | `rad` | `rad`, `mrad`, `deg`, `rev` |
-| `Time` | `"time"` | `s` | `s`, `ms`, `us`, `ns`, `min` |
-| `Frequency` | `"frequency"` | `Hz` | `Hz`, `kHz`, `MHz` |
-| `Mass` | `"mass"` | `kg` | `kg`, `g`, `mg` |
-| `Force` | `"force"` | `N` | `N`, `mN`, `kN` |
-| `Torque` | `"torque"` | `Nm` | `Nm`, `mNm`, `Nmm` |
-| `Power` | `"power"` *(new in `Units.hx`)* | `W` | `W`, `mW`, `kW`, `MW` |
-| `Pressure` | `"pressure"` | `Pa` | `Pa`, `kPa`, `MPa`, `GPa`, `bar` |
-| `LinearVelocity` | `"linear_velocity"` | `m_s` | `m_s`, `mm_s` |
-| `AngularVelocity` | `"angular_velocity"` | `rad_s` | `rad_s`, `deg_s`, `rpm` *(new in `Units.hx`)* |
-| `LinearAcceleration` | `"linear_acceleration"` | `m_s2` | `m_s2`, `mm_s2` |
-| `AngularAcceleration` | `"angular_acceleration"` | `rad_s2` | `rad_s2`, `deg_s2` |
-| `RotationalStiffness` | `"stiffness"` | `Nm_rad` | `Nm_rad` |
-| `LinearStiffness` | `"linear_stiffness"` | `N_m` | `N_m`, `N_mm` |
-| `RotationalDamping` | `"damping"` | `Nms_rad` | `Nms_rad` |
-| `LinearDamping` | `"linear_damping"` | `Ns_m` | `Ns_m` |
+| Haxeon type (`std.units`) | HXON dimension (`Units.*`) | Canonical SI unit | Dimension vector `(L,M,T,I,Θ,N,J,Angle)` | Standard unit suffixes |
+|---|---|---|---|---|
+| `Length` | `"length"` | `m` | `(1, 0, 0, 0, 0, 0, 0, 0)` | `m`, `cm`, `mm`, `um`, `km`, `in`, `ft` |
+| `Area` | `"area"` | `m2` | `(2, 0, 0, 0, 0, 0, 0, 0)` | `m2`, `cm2`, `mm2`, `in2`, `ft2` |
+| `Volume` | `"volume"` | `m3` | `(3, 0, 0, 0, 0, 0, 0, 0)` | `m3`, `cm3`, `mm3`, `in3`, `ft3` |
+| `Angle` | `"angle"` | `rad` | `(0, 0, 0, 0, 0, 0, 0, 1)` | `rad`, `mrad`, `deg`, `rev` |
+| `Time` | `"time"` | `s` | `(0, 0, 1, 0, 0, 0, 0, 0)` | `s`, `ms`, `us`, `ns`, `min` |
+| `Frequency` | `"frequency"` | `Hz` | `(0, 0, -1, 0, 0, 0, 0, 0)` | `Hz`, `kHz`, `MHz` |
+| `Mass` | `"mass"` | `kg` | `(0, 1, 0, 0, 0, 0, 0, 0)` | `kg`, `g`, `mg` |
+| `Force` | `"force"` | `N` | `(1, 1, -2, 0, 0, 0, 0, 0)` | `N`, `mN`, `kN` |
+| `Torque` | `"torque"` | `Nm` | `(2, 1, -2, 0, 0, 0, 0, 0)` | `Nm`, `mNm`, `Nmm` |
+| `Power` | `"power"` | `W` | `(2, 1, -3, 0, 0, 0, 0, 0)` | `W`, `mW`, `kW`, `MW` |
+| `Pressure` | `"pressure"` | `Pa` | `(-1, 1, -2, 0, 0, 0, 0, 0)` | `Pa`, `kPa`, `MPa`, `GPa`, `bar` |
+| `Speed` | `"linear_velocity"` | `m_s` | `(1, 0, -1, 0, 0, 0, 0, 0)` | `m_s`, `mm_s` |
+| `AngularVelocity` | `"angular_velocity"` | `rad_s` | `(0, 0, -1, 0, 0, 0, 0, 1)` | `rad_s`, `deg_s`, `rpm` |
+| `Voltage` | `"voltage"` | `V` | `(2, 1, -3, -1, 0, 0, 0, 0)` | `V`, `mV`, `kV` |
+| `Current` | `"current"` | `A` | `(0, 0, 0, 1, 0, 0, 0, 0)` | `A`, `mA`, `uA` |
+| `Stiffness` | `"stiffness"` | `N_m` | `(0, 1, -2, 0, 0, 0, 0, 0)` | `N_m`, `N_mm`, `Nm_rad` |
 
-**Note on `in`:** `in` is a keyword in Haxeon (`for (x in xs)`), so `Length.inch(x)` is used for the factory method in
-Phase 1, while `1.5in` is unambiguous as a suffixed numeric literal in Phase 2 because a numeric literal is never
+**Note on `in`:** `in` is a keyword in Haxeon (`for (x in xs)`), so `Length.inches(x)` is used for the factory method
+in Phase 1, while `1.5in` is unambiguous as a suffixed numeric literal in Phase 2 because a numeric literal is never
 followed immediately by the keyword `in` with zero whitespace.
 
 **Note on `Units.metricMm()`:** CAD/BIM HXON documents often evaluate in `Units.metricMm()`, where canonical `length` is
@@ -139,36 +140,80 @@ in `metricMm()`, `1.0` in `si()`) and `1.0`. A document evaluated with `Units.me
 
 ### Compile-time dimensional safety
 
-All dimensional rules are enforced statically via typed `@:op` overloads on the quantity abstracts — no runtime dimension
-strings and no solver overhead:
+#### Phase 1: Library-only typed `@:op` algebra (implemented)
+
+In Phase 1, dimensional safety is enforced purely in the standard library via typed `@:op` overloads on zero-overhead
+`abstract(Float)` types — zero compiler changes, zero runtime dimension strings, and zero solver overhead:
 
 1. **Same-dimension operations** (every quantity `Q`):
    - `Q + Q -> Q`, `Q - Q -> Q`, `-Q -> Q`
-   - `Q * Float -> Q`, `Float * Q -> Q`, `Q / Float -> Q`
-   - `Q / Q -> Float` (dimensionless ratio, e.g. `14mm / 7mm == 2.0`)
+   - `Q * Float -> Q`, `Float * Q -> Q`, `Q / Float -> Q` (accepting `Int` via widening)
+   - `Q / Q -> Float` (dimensionless ratio, e.g. `Length.mm(14) / Length.mm(7) == 2.0`)
    - `Q == Q`, `Q != Q`, `Q < Q`, `Q <= Q`, `Q > Q`, `Q >= Q` -> `Bool`
-   - Adding or comparing mismatched dimensions (`14mm + 30deg`, `400W == 1.27Nm`, `14mm + 5.0`) is a compile error.
+   - Adding or comparing mismatched dimensions (`Length + Angle`, `Power == Torque`, `Length + 5.0`) is a compile error.
 2. **Closed cross-dimension engineering algebra:**
    - Geometry:
      - `Length * Length -> Area`, `Area / Length -> Length`, `Area.sqrt():Length`
      - `Area * Length -> Volume`, `Length * Area -> Volume`, `Volume / Area -> Length`, `Volume / Length -> Area`
-   - Mechanics and actuation:
+   - Mechanics, actuation, and structures:
      - `Force * Length -> Torque`, `Length * Force -> Torque`, `Torque / Length -> Force`, `Torque / Force -> Length`
      - `Torque * AngularVelocity -> Power`, `AngularVelocity * Torque -> Power`, `Power / AngularVelocity -> Torque`, `Power / Torque -> AngularVelocity`
-     - `Force * LinearVelocity -> Power`, `LinearVelocity * Force -> Power`, `Power / LinearVelocity -> Force`, `Power / Force -> LinearVelocity`
+     - `Force * Speed -> Power`, `Speed * Force -> Power`, `Power / Speed -> Force`, `Power / Force -> Speed`
      - `Force / Area -> Pressure`, `Pressure * Area -> Force`, `Area * Pressure -> Force`, `Force / Pressure -> Area`
-     - `Mass * LinearAcceleration -> Force`, `LinearAcceleration * Mass -> Force`, `Force / Mass -> LinearAcceleration`, `Force / LinearAcceleration -> Mass`
+     - `Force / Length -> Stiffness`, `Stiffness * Length -> Force`, `Length * Stiffness -> Force`, `Force / Stiffness -> Length`
    - Kinematics and timing:
-     - `Length / Time -> LinearVelocity`, `LinearVelocity * Time -> Length`, `Time * LinearVelocity -> Length`, `Length / LinearVelocity -> Time`
+     - `Length / Time -> Speed`, `Speed * Time -> Length`, `Time * Speed -> Length`, `Length / Speed -> Time`
      - `Angle / Time -> AngularVelocity`, `AngularVelocity * Time -> Angle`, `Time * AngularVelocity -> Angle`, `Angle / AngularVelocity -> Time`
-     - `LinearVelocity / Time -> LinearAcceleration`, `LinearAcceleration * Time -> LinearVelocity`
-     - `AngularVelocity / Time -> AngularAcceleration`, `AngularAcceleration * Time -> AngularVelocity`
-     - `Time.frequency():Frequency` and `Frequency.period():Time` (matching `std.expression.Units`'s `period()` / `frequency()`).
-     - `RotationalStiffness * Angle -> Torque`, `LinearStiffness * Length -> Force`
-     - `RotationalDamping * AngularVelocity -> Torque`, `LinearDamping * LinearVelocity -> Force`
+     - `Time * Frequency -> Float`, `Frequency * Time -> Float`, `Time.frequency():Frequency`, `Frequency.period():Time`
+   - Electrical:
+     - `Voltage * Current -> Power`, `Current * Voltage -> Power`, `Power / Voltage -> Current`, `Power / Current -> Voltage`
    - Trigonometry on `Angle`: `angle.sin()`, `angle.cos()`, `angle.tan()`, `Angle.asin(x)`, `Angle.acos(x)`, `Angle.atan(x)`, `Angle.atan2(y, x)` — making degree/radian confusion impossible at trig call sites.
 
-Example of full compile-time checking with zero allocations:
+#### Phase 2: Lean built-in 8-int compile-time dimension vector (F#-lite)
+
+Closed pairwise `@:op` tables cover everyday engineering formulas, but FEM, beam mechanics, robotics dynamics, and
+motion planning routinely pass through intermediate dimensions such as second moment of area (`mm^4`, `L^4`), mass
+moment of inertia (`kg*m^2`, `M*L^2`), linear spring rate (`N/mm`, `M*T^-2`), jerk (`mm/s^3`, `L*T^-3`), or dynamic
+viscosity (`Pa*s`, `L^-1*M*T^-1`).
+
+Rather than adding general const generics or type-level arithmetic to Haxeon, Phase 2 backs `std.units` in the compiler
+with a **lean built-in 8-int compile-time dimension vector** (`Int8` × 8 = 64 bits, erased completely to `Float64`
+before IR generation):
+
+```
+Dim = (L, M, T, I, Θ, N, J, Angle)
+```
+
+where the eight signed integer exponents represent the 7 SI base dimensions plus plane angle:
+
+- `L`: length (`m`)
+- `M`: mass (`kg`)
+- `T`: time (`s`)
+- `I`: electric current (`A`)
+- `Θ`: thermodynamic temperature interval (`K`)
+- `N`: amount of substance (`mol`)
+- `J`: luminous intensity (`cd`)
+- `Angle`: plane angle (`rad`) — tracked independently from dimensionless scalars so `Angle` never silently unifies
+  with `Float`, and `AngularVelocity = (0, 0, -1, 0, 0, 0, 0, 1)` stays distinct from `Frequency = (0, 0, -1, 0, 0, 0, 0, 0)`.
+
+**F#-lite dimensional algebra rules (compile-time only, zero runtime cost):**
+
+- **Addition / subtraction (`+`, `-`) and comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`):** require identical dimension
+  vectors (`d1 == d2`); result has vector `d1` (or `Bool` for comparisons).
+- **Negation (`-q`):** preserves vector `d`.
+- **Multiplication (`*`):** adds vectors componentwise (`d1 + d2`). Bare `Float` has the zero vector
+  `0 = (0, 0, 0, 0, 0, 0, 0, 0)`, so scalar multiplication falls out automatically with no special cases.
+- **Division (`/`):** subtracts vectors componentwise (`d1 - d2`).
+- **Square root (`sqrt`):** requires every exponent in `d` to be even; result has vector `d / 2` (so `Area.sqrt()`
+  yields `Length`, and `(L^4).sqrt()` yields `Area`).
+- **Zero-vector collapse:** any expression whose resulting dimension vector is `(0, 0, 0, 0, 0, 0, 0, 0)` collapses
+  immediately to `Float` (so `Length / Length -> Float`, `Time * Frequency -> Float`, `Voltage / Voltage -> Float`).
+- **Seamless Phase 1 -> Phase 2 upgrade (zero breaking changes):** Every Phase 1 `std.units` type (`Length`, `Angle`,
+  `Area`, `Volume`, `Time`, `Frequency`, `Mass`, `Force`, `Torque`, `Power`, `Pressure`, `Speed`, `AngularVelocity`,
+  `Voltage`, `Current`, `Stiffness`) keeps the exact same public name, unit factories (`Length.mm(14)`), accessors
+  (`.toMm()`), methods, and `typeInfo<T>()` metadata, while becoming a named alias over its 8-int dimension vector!
+  Existing Phase 1 code continues to compile unchanged, and arbitrary FEM/robotics intermediates now type-check
+  automatically:
 
 ```haxe
 import std.units.*;
@@ -177,10 +222,21 @@ function requiredTorque(power:Power, speed:AngularVelocity, safetyFactor:Float):
 	return (power / speed) * safetyFactor;
 }
 
+// Cantilever beam tip deflection: delta = F * L^3 / (3 * E * I)
+// Intermediates have vectors L^4 (I = b * h^3 / 12) and L^3 * F, collapsing cleanly to Length (L^1):
+function cantileverDeflection(load:Force, span:Length, modulus:Pressure, width:Length, height:Length):Length {
+	final inertia = width * height * height * height / 12.0;          // L^4 (e.g. mm^4)
+	return (load * span * span * span) / (3.0 * modulus * inertia);   // L^1 == Length!
+}
+
 final t:Torque = requiredTorque(400W, 3000rpm, 1.5);   // 400 / (3000 * pi / 30) * 1.5 ≈ 1.9099 Nm
 final a:Area = 14mm * 20mm;                            // 2.8e-4 m2 == 280mm2
 final bad = 14mm + 30deg;                              // compile error: Cannot add Angle to Length
 ```
+
+In diagnostics, any vector matching a named `std.units` alias prints its friendly name (`Length`, `Torque`, `Power`,
+`Stiffness`); anonymous intermediate vectors print in canonical SI product notation (e.g., `m^4`, `kg*m^2`, `N/mm`,
+`m/s^3`).
 
 ### Unit literals and declarative `unit` members
 
@@ -330,45 +386,60 @@ This single addition removes all `@:Quantity("length", "mm")` duplication end-to
 
 ## Phased implementation plan
 
-### Phase 1: `std.units` zero-overhead abstracts + `Units.hx` alignment (library only)
+### Phase 1: `std.units` zero-overhead abstracts + `Units.hx` alignment (implemented)
 
 **Scope:** Zero compiler changes; works immediately on HashLink, Wasm32, and Wasm GC.
 
-1. Extend `packages/expression/src/Units.hx` with `POWER` (`W`, `mW`, `kW`, `MW`), `rpm` (`Math.PI / 30.0` on
-   `ANGULAR_VELOCITY`), `rev` (`2 * Math.PI` on `ANGLE`), `ns`/`min` on `TIME`, `mg` on `MASS`, `mN` on `FORCE`,
-   `mNm`/`Nmm` on `TORQUE`, `GPa` on `PRESSURE`, and `km` on `LENGTH`, plus matching constructors (`Units.power(...)`).
-2. Add `stdlib/std/units/` with the core `abstract(Float)` types (`Length`, `Area`, `Volume`, `Angle`, `Time`,
-   `Frequency`, `Mass`, `Force`, `Torque`, `Power`, `Pressure`, `LinearVelocity`, `AngularVelocity`,
-   `LinearAcceleration`, `AngularAcceleration`, `RotationalStiffness`, `LinearStiffness`, `RotationalDamping`,
-   `LinearDamping`), factory methods (`Length.mm(14)`, `Power.w(400)`, `Angle.deg(30)`, `Torque.nm(1.27)`), explicit
-   accessors (`.inMm()`, `.inDeg()`, ...), typed `@:op` dimensional algebra, `Equatable`/`Hashable`/`Comparable`/`Display`,
-   and explicit `Time.toDuration()` bridge to `std.time.Duration`.
-3. Add cross-target tests (HL, Wasm32, Wasm GC) including zero-allocation censuses on `Array<Length>` and arithmetic
-   loops, plus negative compile-error tests confirming `Length + Angle` and `Float -> Length` are rejected.
+1. Extend `packages/expression/src/Units.hx` with `POWER` (`W`, `mW`, `kW`, `MW`), `VOLTAGE` (`V`, `mV`, `kV`),
+   `CURRENT` (`A`, `mA`, `uA`), `rpm` (`Math.PI / 30.0` on `ANGULAR_VELOCITY`), `rev` (`2 * Math.PI` on `ANGLE`),
+   `ns`/`min` on `TIME`, `mg` on `MASS`, `mN` on `FORCE`, `mNm`/`Nmm` on `TORQUE`, `GPa` on `PRESSURE`, `N_mm` on
+   `STIFFNESS`, and `km` on `LENGTH`, plus matching constructors (`Units.power`, `Units.voltage`, `Units.current`).
+2. Add `stdlib/std/units/` with the 16 core `abstract(Float)` types (`Length`, `Area`, `Volume`, `Angle`, `Time`,
+   `Frequency`, `Mass`, `Force`, `Torque`, `Power`, `Pressure`, `Speed`, `AngularVelocity`, `Voltage`, `Current`,
+   `Stiffness`), factory methods (`Length.mm(14)`, `Length.inches(1)`, `Power.watts(400)`, `Power.kw(1.5)`,
+   `Angle.deg(90)`, `Torque.nm(1.27)`, `AngularVelocity.rpm(3000)`, `Pressure.mpa(250)`), explicit accessors
+   (`.toMm()`, `.toM()`, `.toDeg()`, `.toRad()`, ...), typed `@:op` dimensional algebra, `approxEqual`, automatic
+   `Equatable`/`Hashable`/`Comparable`/`Flat`/`Portable` conformance, and explicit `Time.toDuration()` /
+   `Time.fromDuration()` bridge to `std.time.Duration`.
+3. Add cross-target tests (`UnitsMain` on HL, Wasm32, and Wasm GC, plus `packages/expression/tests/src/UnitsTests.hx`),
+   including negative compile-error tests confirming `Length + Angle`, `Length == Angle`, and `Float <-> Length` are
+   rejected.
 
-### Phase 2: Suffixed numeric literals (`14mm`, `400W`) and `unit` declarations (compiler + formatter + LSP)
+### Phase 2: 8-int dimension vector, suffixed numeric literals (`14mm`, `400W`), and `unit` declarations (compiler + formatter + LSP)
 
-**Scope:** Lexer, parser, typer, constant evaluator, formatter, and LSP semantic tokens. No backend IR changes required
-because every unit literal folds to a `Float` constant typed as its quantity abstract before IR generation.
+**Scope:** Lexer, parser, typer, 8-int compile-time dimension algebra, constant evaluator, formatter, and LSP semantic
+tokens. No backend IR changes required because every dimensional quantity erases to `Float64` and every unit literal
+folds to a `Float` constant before IR generation.
 
-1. **Syntax (`Lexer.hx`, `Token.hx`, `Parser.hx`, `Ast.hx`):**
+1. **8-int compile-time dimension vector (`CompilerType.TQuantity(dims)`):**
+   - Represent dimensional types inside the typer as a compact 8-int vector `(L, M, T, I, Θ, N, J, Angle)` (`Int8` × 8)
+     erased to `Float` during IR lowering (`sizeof == 8`, `alignof == 8`, unboxed `Null<Q>`, `Flat`/`Portable`).
+   - Implement F#-lite algebra in `ExpressionTyper`: `+`/`-`/comparisons require equal vectors, `*` adds vectors, `/`
+     subtracts vectors, `sqrt` halves even exponents (rejecting odd exponents at compile time), and the zero vector
+     `(0,0,0,0,0,0,0,0)` collapses directly to `Float`.
+   - Map all Phase 1 `std.units` types (`Length`, `Angle`, `Area`, `Volume`, `Time`, `Frequency`, `Mass`, `Force`,
+     `Torque`, `Power`, `Pressure`, `Speed`, `AngularVelocity`, `Voltage`, `Current`, `Stiffness`) to named aliases
+     over their canonical 8-int vectors so Phase 1 callers upgrade with zero breaking changes while immediately gaining
+     arbitrary FEM/robotics intermediates (`mm^4`, `kg*m^2`, `N/mm`, `mm/s^3`).
+2. **Syntax (`Lexer.hx`, `Token.hx`, `Parser.hx`, `Ast.hx`):**
    - Add `TokenKind.QuantityLiteral` (or decimal literal with attached suffix slice) using the exact exponent rule from
      `packages/document/src/Parser.hx:418`.
-   - Parse `unit <suffix> = <expr>;` members inside `abstract` declarations (reject on classes/structs/enums/non-`Float`
+   - Parse `unit <suffix> = <expr>;` members inside quantity/abstract declarations (reject on classes/structs/enums/non-`Float`
      abstracts).
    - Update `compiler.formatter.Formatter` to emit quantity literals verbatim without inserted whitespace.
-2. **Typing & constant folding (`DeclarationIndex`, `BodyTyper`, `ConstantEvaluator`, `AnnotationTyping`):**
-   - Validate `unit` factors as positive finite compile-time `Float` constants and record them in the abstract's
-     declaration table.
-   - Resolve `QuantityLiteral(spelling, suffix)` against in-scope `abstract(Float)` types, folding `parsed * factor` to
-     a compile-time constant of that abstract type; report unknown or ambiguous suffixes with fix-it diagnostics.
-   - Allow `abstract(Float)` fields and quantity-literal arguments in `@:annotation` structs (`@:Range(min: 6mm, max: 60mm)`)
+3. **Typing & constant folding (`DeclarationIndex`, `BodyTyper`, `ConstantEvaluator`, `AnnotationTyping`):**
+   - Validate `unit` factors as positive finite compile-time `Float` constants and record them in the declaration table.
+   - Resolve `QuantityLiteral(spelling, suffix)` against in-scope unit declarations, folding `parsed * factor` to
+     a compile-time constant of that dimensional type; report unknown or ambiguous suffixes with fix-it diagnostics.
+   - Allow quantity fields and quantity-literal arguments in `@:annotation` structs (`@:Range(min: 6mm, max: 60mm)`)
      and validate field-type compatibility where `@:Range<T>` is parameterized.
-3. **Tooling & tests:**
-   - Update LSP hover/completion/semantic-tokens so hovering `14mm` shows `Length (0.014 m)`.
+4. **Tooling & tests:**
+   - Update LSP hover/completion/semantic-tokens so hovering `14mm` shows `Length (0.014 m)` and hovering anonymous
+     intermediates shows canonical SI exponents (e.g. `Quantity<m^4>`).
    - Preserve stock-Haxe compatibility in `src/` (compiler sources do not use suffixed literals, so `test-type-check-all.sh`
      stays green).
-   - Add parser, typer, formatter, annotation, and negative ambiguity/mismatch tests across all three backends.
+   - Add parser, typer, 8-int dimension algebra, formatter, annotation, and negative ambiguity/mismatch tests across all
+     three backends.
 
 ### Phase 3: `typeInfo<T>()` metadata + HXON schema & JSON Schema integration
 
@@ -392,11 +463,15 @@ because every unit literal folds to a `Float` constant typed as its quantity abs
 
 ## Trade-offs and non-goals
 
-- **Closed engineering algebra vs. general dimensional type parameters (`Quantity<L, M, T, ...>`).** Haxeon does not
-  have const generics or type-level integer arithmetic. A curated set of ~19 concrete `abstract(Float)` types gives
-  concise type names in diagnostics (`Expected Torque, found Force`), fast compilation, clean `typeInfo<T>()` names,
-  and full support for `Flat`/`Portable` structs and FFI. Rare derived dimensions (e.g., thermal conductivity) can be
-  defined in domain packages using the exact same `abstract(Float)` + `unit` mechanism.
+- **Lean 8-int built-in dimension vector vs. general const generics (`Quantity<L, M, T, ...>`).** Adding full const
+  generics and type-level integer arithmetic to Haxeon would carry high type-system complexity for a single use case.
+  Conversely, a permanently closed set of pairwise `@:op` abstracts cannot express intermediate FEM/robotics dimensions
+  such as `mm^4` (second moment of area), `kg*m^2` (moment of inertia), or `mm/s^3` (jerk). Phase 1 ships the clean
+  public `std.units` named types immediately with zero compiler changes; Phase 2 backs those exact same named aliases
+  with a lean, compiler-internal 8-int vector `(L, M, T, I, Θ, N, J, Angle)` (64 bits, F#-lite vector add/subtract/halve
+  and zero-vector collapse to `Float`). That gives full arbitrary dimensional algebra, concise named diagnostics
+  (`Expected Torque, found Force`), zero breaking changes for Phase 1 code, and zero runtime overhead across HashLink,
+  Wasm32, and Wasm GC.
 - **Single SI canonical storage vs. unit-indexed types (`Millimetres` vs `Metres`).** Encoding the display unit in the
   static type splits ecosystems (`cadkit` returning `Millimetres` while `simkit` takes `Metres`) and forces casts across
   every package boundary. Canonical SI storage keeps one `Length` type everywhere while still allowing `14mm` literals

@@ -142,11 +142,77 @@ function expectNumber(value:Value, expected:Float, dimension:String, tolerance:F
 	expectNumber(Units.mass(3.5), 3.5, Units.MASS);
 	expectNumber(Units.force(100.0), 100.0, Units.FORCE);
 	expectNumber(Units.torque(15.0), 15.0, Units.TORQUE);
+	expectNumber(Units.power(400.0), 400.0, Units.POWER);
 	expectNumber(Units.pressure(101325.0), 101325.0, Units.PRESSURE);
+	expectNumber(Units.voltage(24.0), 24.0, Units.VOLTAGE);
+	expectNumber(Units.current(16.5), 16.5, Units.CURRENT);
 	expectNumber(Units.stiffness(80.0), 80.0, Units.STIFFNESS);
 	expectNumber(Units.damping(2.0), 2.0, Units.DAMPING);
 	expectNumber(Units.linearVelocity(1.5), 1.5, Units.LINEAR_VELOCITY);
 	expectNumber(Units.angularVelocity(3.0), 3.0, Units.ANGULAR_VELOCITY);
 	expectNumber(Units.linearAcceleration(9.81), 9.81, Units.LINEAR_ACCELERATION);
 	expectNumber(Units.angularAcceleration(2.5), 2.5, Units.ANGULAR_ACCELERATION);
+}
+
+@:test function alignedEngineeringUnits():Void {
+	final bindings:Map<String, Expression> = [
+		"km" => Decimal("1.5", "km"),
+		"rev" => Decimal("0.5", "rev"),
+		"ns" => Decimal("500", "ns"),
+		"min" => Decimal("2", "min"),
+		"mg" => Decimal("250", "mg"),
+		"mn" => Decimal("500", "mN"),
+		"mnm" => Decimal("450", "mNm"),
+		"nmm" => Decimal("1270", "Nmm"),
+		"w" => Decimal("400", "W"),
+		"mw" => Decimal("250", "mW"),
+		"kw" => Decimal("1.5", "kW"),
+		"megaw" => Decimal("2", "MW"),
+		"power_sum" => Binary("+", Path(["w"]), Path(["kw"])),
+		"gpa" => Decimal("200", "GPa"),
+		"rpm" => Decimal("3000", "rpm"),
+		"stiff_nmm" => Decimal("25", "N_mm"),
+		"v" => Decimal("48", "V"),
+		"mv" => Decimal("500", "mV"),
+		"kv" => Decimal("1.2", "kV"),
+		"a" => Decimal("10", "A"),
+		"ma" => Decimal("250", "mA"),
+		"ua" => Decimal("1000", "uA")
+	];
+	final si = Units.si();
+	final ev = new Evaluator(si, bindings);
+	expectNumber(ev.resolve("km").unwrap(), 1500.0, Units.LENGTH);
+	expectNumber(ev.resolve("rev").unwrap(), Math.PI, Units.ANGLE);
+	expectNumber(ev.resolve("ns").unwrap(), 5e-7, Units.TIME);
+	expectNumber(ev.resolve("min").unwrap(), 120.0, Units.TIME);
+	expectNumber(ev.resolve("mg").unwrap(), 2.5e-4, Units.MASS);
+	expectNumber(ev.resolve("mn").unwrap(), 0.5, Units.FORCE);
+	expectNumber(ev.resolve("mnm").unwrap(), 0.45, Units.TORQUE);
+	expectNumber(ev.resolve("nmm").unwrap(), 1.27, Units.TORQUE);
+	expectNumber(ev.resolve("w").unwrap(), 400.0, Units.POWER);
+	expectNumber(ev.resolve("mw").unwrap(), 0.25, Units.POWER);
+	expectNumber(ev.resolve("kw").unwrap(), 1500.0, Units.POWER);
+	expectNumber(ev.resolve("megaw").unwrap(), 2e6, Units.POWER);
+	expectNumber(ev.resolve("power_sum").unwrap(), 1900.0, Units.POWER);
+	expectNumber(ev.resolve("gpa").unwrap(), 2e11, Units.PRESSURE);
+	expectNumber(ev.resolve("rpm").unwrap(), 100.0 * Math.PI, Units.ANGULAR_VELOCITY);
+	expectNumber(ev.resolve("stiff_nmm").unwrap(), 25000.0, Units.STIFFNESS);
+	expectNumber(ev.resolve("v").unwrap(), 48.0, Units.VOLTAGE);
+	expectNumber(ev.resolve("mv").unwrap(), 0.5, Units.VOLTAGE);
+	expectNumber(ev.resolve("kv").unwrap(), 1200.0, Units.VOLTAGE);
+	expectNumber(ev.resolve("a").unwrap(), 10.0, Units.CURRENT);
+	expectNumber(ev.resolve("ma").unwrap(), 0.25, Units.CURRENT);
+	expectNumber(ev.resolve("ua").unwrap(), 1e-3, Units.CURRENT);
+
+	Expect.that(Units.canonicalSuffix(si, Units.POWER) == "W");
+	Expect.that(Units.canonicalSuffix(si, Units.TORQUE) == "Nm");
+	Expect.that(Units.canonicalSuffix(si, Units.ANGULAR_VELOCITY) == "rad_s");
+	Expect.that(Units.canonicalSuffix(si, Units.FORCE) == "N");
+	Expect.that(Units.canonicalSuffix(si, Units.MASS) == "kg");
+	Expect.that(Units.canonicalSuffix(si, Units.PRESSURE) == "Pa");
+	Expect.that(Units.canonicalSuffix(si, Units.VOLTAGE) == "V");
+	Expect.that(Units.canonicalSuffix(si, Units.CURRENT) == "A");
+
+	final mmEv = new Evaluator(Units.metricMm(), ["km" => Decimal("1.5", "km")]);
+	expectNumber(mmEv.resolve("km").unwrap(), 1.5e6, Units.LENGTH);
 }

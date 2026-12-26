@@ -409,6 +409,7 @@ class TestCatalog {
 		"NativeLayoutMain",
 		"NativeDescriptorConformanceMain",
 		"NativeAnnotationsMain",
+		"UnitsMain",
 		"StructSyntaxMain",
 		"EnumConformanceMain",
 		"EqualityConformanceMain",
