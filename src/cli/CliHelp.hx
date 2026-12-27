@@ -1,6 +1,8 @@
 package cli;
 
 import cli.diagnostics.AllocationReport;
+import compiler.driver.CompilerServerProtocol;
+import project.PackageManifest.LintManifest;
 
 private typedef CommandHelp = {
 	/** The command as typed; a placeholder (`SCRIPT.hx`) for a form that is not a word. */
@@ -313,60 +315,8 @@ class CliHelp {
 				{
 					name: "lint",
 					summary: "Report (or fix) lint issues across default, style, correctness, or custom rule sets",
-					details: [
-						"Usage: haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--no-server] [--manifest FILE]... FILE...",
-						"       haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] --workspace FILE [--layering FILE] [PATH...]",
-						"       haxeon lint --only layering|split-packages|no-compat|manifest-policy[,...] --workspace FILE [--layering FILE]",
-						"       haxeon lint --only TYPED_RULE[,...] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]",
-						"",
-						"  --fix                        Apply safe automatic fixes for active fixable rules (syntax rules and",
-						"                               missing-import); report-only rules still report remaining findings",
-						"  --all                        Run default + style + correctness rule groups (shorthand for --only all)",
-						"  --only RULE[,RULE...]        Run named rules or groups (repeatable, comma-separated):",
-						"                               groups: default, style, correctness, all",
-						"                               default: unused-imports, import-order, redundant-argument-name,",
-						"                                 function-lambda, resize-to-empty",
-						"                               style: legacy-property, redundant-new, constructor-params,",
-						"                                 escaping-metadata, object-init-shorthand, single-arm-switch,",
-						"                                 result-try, prefer-final, redundant-boolean",
-						"                               correctness: unbound-local, unreachable, throw-non-exception,",
-						"                                 integer-text, missing-import, shadowed-local",
-						"                               opt-in: module-namespace, object-initializer, shared-mutable-static,",
-						"                                 class-view, catch-exception, catch-string, unwrap-in-try, silent-catch,",
-						"                                 catch-cleanup-defer, no-unsafe-cast, no-dynamic, no-untyped,",
-						"                                 no-null-safety-off, disposable-interface, nan-comparison, duplicate-branch,",
-						"                                 math-round-overflow, mutex-defer-release, no-typedef-mutation, discarded-result,",
-						"                                 unclosed-disposable, prefer-null-coalesce, prefer-safe-navigation,",
-						"                                 single-declarator-per-var, modern-function-type, prefer-stdlib-methods,",
-						"                                 prefer-inline-final, redundant-optional-param, redundant-same-package-import,",
-						"                                 redundant-qualified-name, prefer-array-predicate-helpers, prefer-std-comparison,",
-						"                                 prefer-map-key-value-iter, map-double-lookup, redundant-else-after-jump,",
-						"                                 prefer-math-sqrt, inline-array-contains, orphaned-doc-comment,",
-						"                                 unused-parameter, mutate-collection-during-iteration, identity-ternary,",
-						"                                 consistent-control-braces, mixed-logical-operators, no-private-access,",
-						"                                 no-access-escape, no-unwrap, no-checked-cast, no-nested-ternary,",
-						"                                 no-wildcard-import, no-chained-assignment, max-parameters,",
-						"                                 max-function-lines, max-nesting-depth, sentinel-extrema-literal,",
-						"                                 layering, split-packages, no-compat, manifest-policy",
-						"  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)",
-						"  --no-server                  Run unbound-local, module-namespace, throw-non-exception, integer-text,",
-						"                               no-typedef-mutation, discarded-result, unclosed-disposable and",
-						"                               mutex-defer-release in a process of their own, not in the compile server",
-						"                               haxeon check keeps for the files' project",
-						"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
-						"  --workspace FILE             Lint every .hx file below the workspace file, each by its nearest haxeon.toml's",
-						"                               rules, with imports resolved against every manifest of the workspace; with PATHs,",
-						"                               only the files they name or hold. Its [lint] exclude (directories) and excludeFiles",
-						"                               (files, with * and **) are left out, and the files [lint.excludeFilesByRule] lists",
-						"                               for a rule or group (RULE = [FILES]) out of that rule alone. With --only layering,",
-						"                               split-packages, no-compat, manifest-policy or a typed rule, the workspace that rule",
-						"                               checks as a whole",
-						"  --layering FILE              Read the layering/lint policy from FILE instead of the workspace file",
-						"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration",
-						"",
-						"When neither --only nor --all is passed, [lint] in the nearest haxeon.toml configures preset,",
-						"enable and disable (default preset: default)."
-					]
+					// Built on demand in lintDetails() so rule groups, --fix support, and --no-server stay in sync with LintManifest.
+					details: []
 				}
 			]
 		},
@@ -530,9 +480,111 @@ class CliHelp {
 		}
 		for (group in GROUPS)
 			for (command in group.commands)
-				if (command.name == name)
-					return command.summary + "\n\n" + command.details.join("\n");
+				if (command.name == name) {
+					var details = name == "lint" ? lintDetails() : command.details;
+					return command.summary + "\n\n" + details.join("\n");
+				}
 		return null;
+	}
+
+	/** Builds `haxeon lint --help` details dynamically from `LintManifest` and `CompilerServerProtocol.LINT_RULES`. */
+	static function lintDetails():Array<String> {
+		inline function fixableOf(group:Array<String>):Array<String>
+			return [for (rule in group) if (LintManifest.FIXABLE_RULES.indexOf(rule) >= 0) rule];
+		var lines = [
+			"Usage: haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--no-server] [--manifest FILE]... FILE...",
+			"       haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] --workspace FILE [--layering FILE] [PATH...]",
+			"       haxeon lint --only " + LintManifest.WORKSPACE_RULES.join("|")
+				+ "[,...] --workspace FILE [--layering FILE]",
+			"       haxeon lint --only TYPED_RULE[,...] [--exclude RULE[,...]] --workspace FILE [--layering FILE] [PATH...]",
+			"",
+			"  --fix                        Apply safe automatic fixes for active fixable rules; report-only rules",
+			"                               still report remaining findings. Fixable rules:"
+		];
+		lines = lines.concat(wrapRuleList("                                 default: ",
+			"                                   ", fixableOf(LintManifest.DEFAULT_RULES)));
+		lines = lines.concat(wrapRuleList("                                 style: ",
+			"                                   ", fixableOf(LintManifest.STYLE_RULES)));
+		lines = lines.concat(wrapRuleList("                                 correctness: ",
+			"                                   ", fixableOf(LintManifest.CORRECTNESS_RULES)));
+		lines = lines.concat(wrapRuleList("                                 opt-in: ",
+			"                                   ", fixableOf(LintManifest.OPT_IN_RULES)));
+		lines.push("  --all                        Run default + style + correctness rule groups (shorthand for --only all)");
+		lines.push("  --only RULE[,RULE...]        Run named rules or groups (repeatable, comma-separated):");
+		lines.push("                               groups: " + LintManifest.PRESETS.join(", "));
+		lines = lines.concat(wrapRuleList("                               default: ",
+			"                                 ", LintManifest.DEFAULT_RULES));
+		lines = lines.concat(wrapRuleList("                               style: ",
+			"                                 ", LintManifest.STYLE_RULES));
+		lines = lines.concat(wrapRuleList("                               correctness: ",
+			"                                 ", LintManifest.CORRECTNESS_RULES));
+		lines = lines.concat(wrapRuleList("                               opt-in: ",
+			"                                 ", LintManifest.OPT_IN_RULES.concat(LintManifest.WORKSPACE_RULES)));
+		lines.push("  --exclude RULE[,RULE...]     Remove named rules or groups from the selected set (repeatable)");
+		lines = lines.concat(wrapWords("  --no-server                  ", "                               ",
+			"Run " + formatEnglishList(CompilerServerProtocol.LINT_RULES)
+			+ " in a process of their own, not in the compile server haxeon check keeps for the files' project"));
+		lines = lines.concat([
+			"  --manifest FILE              A haxeon.toml whose source roots resolve imports",
+			"  --workspace FILE             Lint every .hx file below the workspace file, each by its nearest haxeon.toml's",
+			"                               rules, with imports resolved against every manifest of the workspace; with PATHs,",
+			"                               only the files they name or hold. Its [lint] exclude (directories) and excludeFiles",
+			"                               (files, with * and **) are left out, and the files [lint.excludeFilesByRule] lists",
+			"                               for a rule or group (RULE = [FILES]) out of that rule alone. With --only layering,",
+			"                               split-packages, no-compat, manifest-policy or a typed rule, the workspace that rule",
+			"                               checks as a whole",
+			"  --layering FILE              Read the layering/lint policy from FILE instead of the workspace file",
+			"  --fix --pin-wire TYPE FILE   Add permanent wire IDs to one declaration",
+			"",
+			"When neither --only nor --all is passed, [lint] in the nearest haxeon.toml configures preset,",
+			"enable and disable (default preset: default)."
+		]);
+		return lines;
+	}
+
+	static function wrapRuleList(firstPrefix:String, continuationPrefix:String, items:Array<String>,
+			maxLength:Int = 108):Array<String> {
+		if (items.length == 0)
+			return [firstPrefix + "(none)"];
+		var lines:Array<String> = [];
+		var current = firstPrefix;
+		for (index in 0...items.length) {
+			var piece = items[index] + (index + 1 < items.length ? "," : "");
+			var sep = current == firstPrefix || current == continuationPrefix ? "" : " ";
+			if (sep != "" && current.length + sep.length + piece.length > maxLength) {
+				lines.push(current);
+				current = continuationPrefix + piece;
+			} else {
+				current += sep + piece;
+			}
+		}
+		lines.push(current);
+		return lines;
+	}
+
+	static function wrapWords(firstPrefix:String, continuationPrefix:String, text:String,
+			maxLength:Int = 108):Array<String> {
+		var lines:Array<String> = [];
+		var current = firstPrefix;
+		for (word in text.split(" ")) {
+			var sep = current == firstPrefix || current == continuationPrefix ? "" : " ";
+			if (sep != "" && current.length + sep.length + word.length > maxLength) {
+				lines.push(current);
+				current = continuationPrefix + word;
+			} else {
+				current += sep + word;
+			}
+		}
+		lines.push(current);
+		return lines;
+	}
+
+	static function formatEnglishList(items:Array<String>):String {
+		if (items.length == 0)
+			return "";
+		if (items.length == 1)
+			return items[0];
+		return items.slice(0, items.length - 1).join(", ") + " and " + items[items.length - 1];
 	}
 
 	/** The command closest to `typed` by edit distance, when it is close enough to be a typo. */

@@ -176,7 +176,9 @@ internal class NativeInputAdapter {
 								NativeKitTypes.NativeKitTypesEnumDecoders.decodePointerButton(button))
 								== InputAction.Press, pointerX / coordinateScale, pointerY / coordinateScale);
 						}
-					} catch (_:Exception) {}
+					} catch (_:Exception) {
+						// Ignore undecodable platform pointer button events.
+					}
 				}
 				true;
 			case WindowStateChanged(eventSource, flags) if (matches(eventSource)):

@@ -96,7 +96,9 @@ class Renderer implements Disposable {
 			draw();
 			endFrame();
 		} catch (error:Exception) {
-			try abortFrame() catch (_:Exception) {}
+			try abortFrame() catch (_:Exception) {
+				// Preserve the original draw/endFrame exception during cleanup.
+			}
 			throw error;
 		}
 	}

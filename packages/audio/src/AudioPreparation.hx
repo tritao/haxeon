@@ -145,13 +145,11 @@ class AudioPreparation<T> implements Disposable {
 		disposed = true;
 		var failure:Null<Exception> = null;
 		for (result in abandoned) {
-			switch result.outcome {
-				case Succeeded(value):
-					try result.job.discard(value) catch (error:Exception) {
-						if (failure == null)
-							failure = error;
-					}
-				case Failed(_):
+			if (result.outcome is Succeeded(value)) {
+				try result.job.discard(value) catch (error:Exception) {
+					if (failure == null)
+						failure = error;
+				}
 			}
 		}
 		if (failure != null) throw failure;

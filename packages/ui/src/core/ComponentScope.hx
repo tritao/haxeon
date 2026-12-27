@@ -18,7 +18,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 
 	// A struct held by value and changed in place (a local copy would leave this one stale): starts empty until the first
 	// mount calls `reset`, and is read only once `root` is set.
-	var boundary:ScopeRootBoundary = new ScopeRootBoundary();
+	var boundary:ScopeRootBoundary = ScopeRootBoundary();
 	@:allow(haxeon.ui.core.BuildContext) var parentScope:Null<ComponentScope>;
 
 	/** The body run that last placed this scope's component: a second placement in that run is a duplicate path. */

@@ -401,6 +401,52 @@ class LintManifest {
 		"sentinel-extrema-literal"
 	];
 
+	/** Workspace-only structural lint rules (require `--workspace FILE`, never enabled per-file). */
+	public static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
+
+	/** Rules that support `--fix` (every other file rule and all workspace rules are report-only). */
+	public static final FIXABLE_RULES = [
+		"unused-imports",
+		"import-order",
+		"redundant-argument-name",
+		"function-lambda",
+		"resize-to-empty",
+		"legacy-property",
+		"redundant-new",
+		"constructor-params",
+		"escaping-metadata",
+		"object-init-shorthand",
+		"single-arm-switch",
+		"result-try",
+		"prefer-final",
+		"redundant-boolean",
+		"missing-import",
+		"shadowed-local",
+		"object-initializer",
+		"catch-exception",
+		"catch-string",
+		"disposable-interface",
+		"prefer-null-coalesce",
+		"prefer-safe-navigation",
+		"single-declarator-per-var",
+		"modern-function-type",
+		"prefer-stdlib-methods",
+		"prefer-inline-final",
+		"redundant-optional-param",
+		"redundant-same-package-import",
+		"redundant-qualified-name",
+		"prefer-array-predicate-helpers",
+		"prefer-std-comparison",
+		"prefer-map-key-value-iter",
+		"redundant-else-after-jump",
+		"prefer-math-sqrt",
+		"inline-array-contains",
+		"consistent-control-braces",
+		"mixed-logical-operators",
+		"no-wildcard-import",
+		"no-chained-assignment"
+	];
+
 	/** Valid preset / group names. */
 	public static final PRESETS = ["default", "style", "correctness", "all"];
 

@@ -15,7 +15,7 @@ import std.bytes.Bytes;
 	Streaming POST over the platform's HTTP client. Progress is driven by the host's
 	shared NativeKit event pump: nothing here blocks, polls or owns a thread.
  **/
-class NativeKitHttpTransport implements HttpTransport {
+class NativeKitHttpTransport implements HttpTransport implements std.Disposable {
 	final client:HttpClient;
 
 	/**

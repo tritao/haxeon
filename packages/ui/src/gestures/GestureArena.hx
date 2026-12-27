@@ -96,8 +96,7 @@ class GestureArena {
 		if (active.size() == 0)
 			return;
 		var stale:Array<Int> = [];
-		for (pointerId in active.keys()) {
-			var sequence = active.get(pointerId);
+		for (pointerId => sequence in active) {
 			if (root == null || sequence == null || root.find(sequence.target) == null)
 				stale.push(pointerId);
 		}

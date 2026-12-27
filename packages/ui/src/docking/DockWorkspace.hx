@@ -828,7 +828,6 @@ private struct DockOuterDropOverlay implements Component implements Equatable {
 	}
 }
 
-/** Bounded measured-width cache for tab labels during repeated workspace builds. */
 /** What a tab label's measured width depends on; hashed and compared by field, so a new style field joins the key. */
 private struct DockTextWidthKey implements Hashable {
 

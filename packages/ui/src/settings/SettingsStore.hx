@@ -81,7 +81,7 @@ class SettingsStore implements Observable {
 
 	/** Preserve the running baseline when replacing a store after an external reload. */
 	public function inheritRestartBaseline(previous:SettingsStore):Void {
-		for (path in previous.restartBaseline.keys()) restartBaseline.set(path, previous.restartBaseline.get(path));
+		for (path => value in previous.restartBaseline) restartBaseline.set(path, value);
 	}
 
 	/** Changes from the running application's initial values; never persisted. */

@@ -1570,8 +1570,7 @@ internal class LayoutSolver {
 		var text = size.text;
 		if (text == null || text.isEmpty()) return true;
 		if (text.contains("\n") || text.contains("\r")) return false;
-		if (size.tabWidth > 0 && text.contains("\t")) return false;
-		return true;
+		return !(size.tabWidth > 0 && text.contains("\t"));
 	}
 
 	/**
@@ -2561,7 +2560,6 @@ internal class LayoutSolver {
 		return at < 0 ? null : retainedBoxes[at];
 	}
 
-	/** Whether `a` comes before `b` in tree order: an ancestor before what is below it, siblings in order. */
 	/**
 	 * Whether `a` comes before `b` in tree order: an ancestor before what it holds, else by the order of the two children of
 	 * their nearest common ancestor that hold them; boxes of different trees in neither order. It walks parents and makes

@@ -345,7 +345,6 @@ interface SearchPickerModel extends haxeon.ui.widgets.collections.ListView.ListV
 	public function activate(index:Int):Void;
 }
 
-/** What a picker keeps between builds: its list's scroll, focus, hover, and what it last showed. */
 /**
  * A picker's state while it is mounted: its list's scroll and hovered row, whether its field still has to take focus,
  * and what it last showed.

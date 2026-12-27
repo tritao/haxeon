@@ -1,6 +1,6 @@
 package haxeon.gpu;
 
-/**
+/*
  * The GPU enums of the public API: the generated NativeKit enums themselves, so their values come from the ABI and never
  * need converting.
  */

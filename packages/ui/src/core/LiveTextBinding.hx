@@ -60,7 +60,9 @@ internal class LiveTextBinding extends NodeBinding {
 		try evaluate(false) catch (error:Exception) {
 			node = previousNode;
 			read = previousRead;
-			try evaluate(false) catch (_:Exception) {}
+			try evaluate(false) catch (_:Exception) {
+				// Preserve the original evaluation error after restoring previous binding state.
+			}
 			throw error;
 		}
 	}

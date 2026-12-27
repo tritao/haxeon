@@ -46,11 +46,9 @@ internal class HandlerCellBase {
 
 /** The function a handler calls, shared by every copy of the handler, so a kept one can take a newer function. */
 internal class HandlerCell<F> extends HandlerCellBase {
-	public var target:F;
 
-	public function new(target:F) {
+	public function new(public var target:F) {
 		super();
-		this.target = target;
 	}
 
 	override public function adoptTarget(next:HandlerCellBase):Void

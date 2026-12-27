@@ -7,7 +7,7 @@ import std.bytes.Bytes;
  * One posed copy of an asset. Set up to four blend layers, evaluate, then read
  * the CPU-skinned vertex streams and joint matrices in model space.
  */
-class AnimationInstance {
+class AnimationInstance implements std.Disposable {
 	/** How many clip layers an instance blends at once. */
 	public static inline final MAX_LAYERS:Int = 4;
 	/** Bytes per joint turn in a batch: an int32 joint, then x, y, z, w and weight as float32. */

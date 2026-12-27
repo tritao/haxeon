@@ -46,11 +46,6 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	/** The kind of component it is, "tree-view". */
 	public static final Kind = StyleType("tree-view");
 
-	/**
-	 * Identifies the tree among its siblings, so its scroll position and selection survive rebuilds: required, and
-	 * never empty.
-	 */
-
 	/** Where the hierarchy comes from: its roots, children, expansion defaults and item views. */
 	public final model:Shared<TreeViewModel>;
 

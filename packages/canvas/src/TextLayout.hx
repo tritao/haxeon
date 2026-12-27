@@ -1,6 +1,10 @@
 package haxeon.canvas;
 
-import haxeon.canvas.TextStyle.*;
+import haxeon.canvas.TextStyle.ParagraphStyle;
+import haxeon.canvas.TextStyle.TextDirection;
+import haxeon.canvas.TextStyle.TextPaintRun;
+import haxeon.canvas.TextStyle.TextShapingRun;
+import haxeon.canvas.TextStyle.TextStyle;
 
 import nativekit.ffi.NativeKitCanvas;
 import std.bytes.Bytes;

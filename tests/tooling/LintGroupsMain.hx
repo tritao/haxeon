@@ -1,3 +1,4 @@
+import cli.CliHelp;
 import cli.lint.CatchCleanupDeferLint;
 import cli.lint.CatchStringLint;
 import cli.lint.LintCommand;
@@ -6,6 +7,7 @@ import cli.lint.TypedLint;
 import cli.lint.UnwrapInTryLint;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
+import compiler.driver.CompilerServerProtocol;
 import haxe.Exception;
 import haxe.io.Path;
 import portable.io.FileTree;
@@ -33,6 +35,7 @@ class LintGroupsMain {
 			testUnwrapInTryOptInRule(base);
 			testSilentCatchOptInRule(base);
 			testCatchCleanupDeferOptInRule(base);
+			testRuleRegistryAndCliHelpSync(base);
 			testValidationErrors(base);
 		} catch (e:haxe.Exception) {
 			FileTree.remove(base);
@@ -772,6 +775,68 @@ class LintGroupsMain {
 		}
 		if (!threw)
 			throw new Exception('expected --fix --only $rule to throw InternalError');
+	}
+
+	static function testRuleRegistryAndCliHelpSync(base:String):Void {
+		var emptyPath = Path.join([base, "SyncEmpty.hx"]);
+		File.saveContent(emptyPath, "function ok():Void {}\n");
+
+		// Partition check: FILE_RULES must equal the disjoint union of DEFAULT, STYLE, CORRECTNESS, and OPT_IN.
+		var grouped:Map<String, String> = [];
+		function addGroup(name:String, rules:Array<String>):Void {
+			for (rule in rules) {
+				if (grouped.exists(rule))
+					throw new Exception('rule "$rule" appears in both ${grouped.get(rule)} and $name');
+				grouped.set(rule, name);
+				if (LintManifest.FILE_RULES.indexOf(rule) < 0)
+					throw new Exception('rule "$rule" in $name is missing from LintManifest.FILE_RULES');
+			}
+		}
+		addGroup("default", LintManifest.DEFAULT_RULES);
+		addGroup("style", LintManifest.STYLE_RULES);
+		addGroup("correctness", LintManifest.CORRECTNESS_RULES);
+		addGroup("opt-in", LintManifest.OPT_IN_RULES);
+		for (rule in LintManifest.FILE_RULES)
+			if (!grouped.exists(rule))
+				throw new Exception('rule "$rule" in LintManifest.FILE_RULES is missing from rule group arrays');
+
+		// Fixability check: every rule in FILE_RULES must agree between LintManifest.FIXABLE_RULES and LintCommand --fix.
+		var mockTyped = (_:String, _:Array<String>, _:Bool) -> 0;
+		for (rule in LintManifest.FIXABLE_RULES)
+			if (LintManifest.FILE_RULES.indexOf(rule) < 0)
+				throw new Exception('rule "$rule" in LintManifest.FIXABLE_RULES is missing from LintManifest.FILE_RULES');
+		for (rule in LintManifest.FILE_RULES) {
+			var expectedFixable = LintManifest.FIXABLE_RULES.indexOf(rule) >= 0;
+			if (expectedFixable) {
+				if (LintCommand.run(["--fix", "--only", rule, emptyPath], null, mockTyped) != 0)
+					throw new Exception('expected fixable rule "$rule" to succeed on empty file with --fix');
+			} else {
+				expectUnfixable(rule, emptyPath);
+			}
+		}
+
+		// CliHelp check: `CliHelp.command("lint")` must document every rule, --fix capability, and --no-server rule.
+		var lintHelp = CliHelp.command("lint");
+		if (lintHelp == null)
+			throw new Exception('CliHelp.command("lint") returned null');
+		var fixStart = lintHelp.indexOf("  --fix ");
+		var allStart = lintHelp.indexOf("  --all ");
+		var onlyStart = lintHelp.indexOf("  --only ");
+		var excludeStart = lintHelp.indexOf("  --exclude ");
+		var noServerStart = lintHelp.indexOf("  --no-server ");
+		var manifestStart = lintHelp.indexOf("  --manifest ");
+		var fixSection = lintHelp.substring(fixStart, allStart);
+		var onlySection = lintHelp.substring(onlyStart, excludeStart);
+		var noServerSection = lintHelp.substring(noServerStart, manifestStart);
+		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
+			if (onlySection.indexOf(rule) < 0)
+				throw new Exception('CliHelp lint --only is missing rule "$rule"');
+		for (rule in LintManifest.FIXABLE_RULES)
+			if (fixSection.indexOf(rule) < 0)
+				throw new Exception('CliHelp lint --fix is missing fixable rule "$rule"');
+		for (rule in CompilerServerProtocol.LINT_RULES)
+			if (noServerSection.indexOf(rule) < 0)
+				throw new Exception('CliHelp lint --no-server is missing server rule "$rule"');
 	}
 
 	static function testValidationErrors(base:String):Void {

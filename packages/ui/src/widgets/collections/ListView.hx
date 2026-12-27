@@ -49,11 +49,6 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		ThemeRules.border(RowType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
 	];
 
-	/**
-	 * Identifies the list among its siblings, so its scroll position and selection survive rebuilds: required, and
-	 * never empty.
-	 */
-
 	/** Where the items come from: their count, keys, heights and views. */
 	public final model:Shared<ListViewModel>;
 

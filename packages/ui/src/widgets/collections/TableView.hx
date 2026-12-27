@@ -53,11 +53,6 @@ struct TableView implements Stateful<TableState> implements Equatable {
 
 	static inline final minimumColumnWidth:Float = 24.0;
 
-	/**
-	 * Identifies the table among its siblings, so its scroll position and selection survive rebuilds: required, and
-	 * never empty.
-	 */
-
 	/** How many rows the table has. */
 	public final rowCount:Int;
 

@@ -14,12 +14,9 @@ automatic rewrites with `--fix`. Rules are organized into named groups:
   friend export so dead `private`/`internal` helpers are caught without flagging public library APIs. In `--workspace`
   mode, any remaining candidates lazily consult sibling manifests sharing a source root and dependent workspace
   manifests (such as test harnesses using `@:privateAccess`/`@:access` or cross-package subclasses).
-- **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules
-  `module-namespace`, `object-initializer`, `shared-mutable-static`, `class-view`, `catch-exception`, `catch-string`,
-  `unwrap-in-try`, `silent-catch`, `catch-cleanup-defer`, `no-unsafe-cast`, `no-dynamic`, `no-untyped`,
-  `no-null-safety-off`, `disposable-interface`, `nan-comparison`, `duplicate-branch`, `mutex-defer-release`,
-  `no-typedef-mutation`, `discarded-result`, `unclosed-disposable`, and workspace-only `layering`, `split-packages`,
-  `no-compat`, `manifest-policy`).
+- **`all`** (`--all` or `--only all`): `default` + `style` + `correctness` (excludes opt-in rules enabled individually
+  via `--only RULE` or `[lint] enable = [...]`, and workspace-only `layering`, `split-packages`, `no-compat`,
+  `manifest-policy`).
 
 Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] enable = [...]`:
 
@@ -40,6 +37,8 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, duplicate ternary
   branches (including chained ternaries duplicating the fallback), and self-assignments (`a = a`, `this.a = this.a`) on
   simple identifier/field paths.
+- `math-round-overflow`: flags scaled `Math.round(x * 10^k) / 10^k` expressions that return 32-bit `Int` and overflow
+  past `2^31 - 1` (advise `Float.roundTo(places)` or `Math.fround(...)`).
 - `prefer-null-coalesce` (`--fix`): rewrites `x == null ? fallback : x` and `x != null ? x : fallback` to `x ?? fallback`.
 - `prefer-safe-navigation` (`--fix`): rewrites `x == null ? null : x.m` to `x?.m` and `if (x != null) x.m(...);` to
   `x?.m(...);`.

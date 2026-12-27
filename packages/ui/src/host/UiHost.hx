@@ -75,7 +75,7 @@ class UiHost {
 }
 
 /** Adapts a UI application to the platform's acquired-frame loop. */
-internal class HostedUiApp implements App {
+internal class HostedUiApp implements App implements std.Disposable {
 	final options:UiHostOptions;
 	final create:(DesktopUiHostContext) -> UiApplication;
 	final surface:Surface;

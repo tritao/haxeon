@@ -36,7 +36,7 @@ typedef AssetMaterial = {
  * animation clips. Outputs are in model space (+Z up, +X forward, metres).
  * Every node of the glTF scene is a joint, so names match the source nodes.
  */
-class AnimationAsset {
+class AnimationAsset implements std.Disposable {
 	/** The skeleton's joints, by name, in index order. */
 	public final jointNames:Array<String> = [];
 	/** Parent joint per joint, or -1 for roots; parents precede children. */

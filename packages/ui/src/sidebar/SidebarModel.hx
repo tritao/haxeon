@@ -222,7 +222,7 @@ class SidebarModel {
 	}
 	function encodeShown():String {
 		var shown:Map<String, Bool> = [];
-		for (id in savedVisible.keys()) shown.set(id, savedVisible.get(id));
+		for (id => visible in savedVisible) shown.set(id, visible);
 		for (mode in modes) shown.set(mode.id, mode.visible);
 		var values = [for (id in shown.keys()) id + "," + (shown.get(id) ? "1" : "0")];
 		std.Comparison.sort(values);

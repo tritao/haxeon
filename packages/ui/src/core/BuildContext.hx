@@ -1179,10 +1179,11 @@ class BuildContext {
 		idKeep.clear();
 		stateStore.prunePathsWithRetained(mounted, retained);
 		if (releasedKept.size() > 0) {
-			for (identity in releasedKept.keys()) {
-				var held = releasedKept.get(identity);
-				if (held == null || !stateStore.holdsAny(held)) releasedKept.remove(identity);
-			}
+			var stale:Array<Int> = [];
+			releasedKept.forEach((identity, held) -> {
+				if (!stateStore.holdsAny(held)) stale.push(identity);
+			});
+			for (identity in stale) releasedKept.remove(identity);
 		}
 		prunedIdCount = rootSlot.cachedIds();
 		prunedScopeEntries = rootSlot.cachedEntries() - prunedIdCount;
@@ -1507,10 +1508,6 @@ class BuildContext {
 		if (seen == 0) _ = Stdio.stderr().writeText('explain-rebuilds: $message\n');
 	}
 
-	/**
-	 * Whether `next` describes what `previous` did: by value when both are `Equatable` (structs, whose `==` the compiler
-	 * writes or their `equals` gives). A description that is not `Equatable` is never the same as another.
-	 */
 	/** Whether `next` equals `previous`, recording the handlers the comparison pairs (`handlerPairs`); unequal, none. */
 	function pairedInputs(previous:View, next:View):Bool {
 		var outer = HandlerPairs.recording;

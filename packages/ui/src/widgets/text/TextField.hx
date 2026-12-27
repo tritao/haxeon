@@ -97,11 +97,6 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	static final NoAdditionalSelections:Array<TextSelection> = [];
 	static final EmptyRangeRects:Array<TextRangeRect> = [];
 
-	/**
-	 * Identifies the field among its siblings, so its selection and history survive rebuilds: required, and never
-	 * empty.
-	 */
-
 	/** The text; kept in sync with the document when the field edits one. */
 	public final value:String;
 	/** Paint-only whitespace visibility: off, selection, or all. */
@@ -406,7 +401,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow(),
 			positioning = LayoutPositioning.Absolute,
-			zIndex = zIndex
+			zIndex
 		};
 
 	static function containsAdditionalCaret(selections:Array<TextSelection>):Bool {
@@ -698,15 +693,15 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			var first = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0, editor.scrollOffsetY).offset);
 			var last = offsets.paragraphIndexAtOffset(editor.layout.hitTest(0.0,
 				editor.scrollOffsetY + geometry.height).offset);
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, gutterWidth - 8.0, geometry.height),
+			canvas.fillRectIfPositive(Rect(0.0, 0.0, gutterWidth - 8.0, geometry.height),
 				context.theme.tokens.surface);
-			canvas.fillRectIfPositive(new Rect(gutterWidth - 9.0, 0.0, 1.0, geometry.height),
+			canvas.fillRectIfPositive(Rect(gutterWidth - 9.0, 0.0, 1.0, geometry.height),
 				context.theme.tokens.border);
 			for (line in first...last + 1) {
 				var number = state.lineNumber(line - first, line + 1, gutterFonts, resolvedTextStyle);
 				number.setColor(context.theme.tokens.textSecondary);
 				var codeCaret = editor.layout.caretAt(offsets.paragraphRangeAtIndex(line).start, 0);
-				var numberCaret = number.caret(new TextPosition(0, 0));
+				var numberCaret = number.caret(TextPosition(0, 0));
 				canvas.drawText(number, gutterWidth - 16.0 - number.measure().width,
 					codeCaret.y - editor.scrollOffsetY - numberCaret.y);
 			}
@@ -1691,7 +1686,7 @@ class TextFieldState implements Disposable implements BuildCallbacks {
 	@:allow(haxeon.ui.widgets.text.TextField)
 	function lineNumber(slot:Int, line:Int, fonts:haxeon.ui.FontCollection, style:TextStyle):haxeon.ui.TextLayout {
 		var text = '$line';
-		var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(TextWrap.None);
+		var paragraph = haxeon.ui.TextStyle.ParagraphStyle(TextWrap.None);
 		if (slot == lineNumbers.length)
 			lineNumbers.push(haxeon.ui.TextLayout.create(fonts, text, 256.0, style, paragraph));
 		var layout = lineNumbers[slot];

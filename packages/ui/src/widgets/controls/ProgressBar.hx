@@ -43,10 +43,6 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 		])
 	];
 
-	/**
-	 * Identifies the bar among its siblings, so its animation carries on across rebuilds: required, and never empty.
-	 */
-
 	/** What is in progress, which assistive technology announces. */
 	public final label:Null<String>;
 

@@ -3,8 +3,12 @@ package haxeon.ui.widgets.text;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-import haxeon.ui.*;
-import haxeon.ui.core.*;
+import haxeon.ui.Color;
+import haxeon.ui.LayoutStyle;
+import haxeon.ui.StyledText;
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
+import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.theme.TextRole;
 import std.text.TextCursor;
 

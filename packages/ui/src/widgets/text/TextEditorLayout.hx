@@ -2104,8 +2104,7 @@ class TextEditorLayout implements Disposable {
 			var span = segment.characters + segment.breaks;
 			for (i in 0...rowCount) {
 				var rowStart = i == 0 ? 0 : span;
-				var rowEnd = i + 1 == rowCount ? span : span;
-				result.push(SegmentVisualRow(rowStart, rowEnd, i * rowH, (i + 1) * rowH));
+				result.push(SegmentVisualRow(rowStart, span, i * rowH, (i + 1) * rowH));
 			}
 			return result;
 		}

@@ -154,9 +154,7 @@ class LineCutter {
 	static function isShapingSafe(before:Int, after:Int):Bool {
 		if (before == 0x200c || before == 0x200d || after == 0x200c || after == 0x200d)
 			return false;
-		if (isCursive(before) && isCursive(after))
-			return false;
-		return true;
+		return !(isCursive(before) && isCursive(after));
 	}
 
 	static function isCursive(code:Int):Bool

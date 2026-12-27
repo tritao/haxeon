@@ -461,16 +461,16 @@ internal class AccessibilityProjection {
 					+ " keeps children a full projection has not";
 			}
 		}
-		for (id in full.childrenOf.keys()) {
-			var children = full.childrenOf.get(id);
-			if (children == null) continue;
+		var mismatch:Null<String> = null;
+		full.childrenOf.forEach((id, children) -> {
+			if (mismatch != null) return;
 			var kept = childrenOf.get(id);
 			if (kept == null || kept.join(",") != children.join(",")) {
-				return "accessibility node " + id + "'s children are " + (kept == null ? "none" : kept.join(","))
+				mismatch = "accessibility node " + id + "'s children are " + (kept == null ? "none" : kept.join(","))
 					+ ", a full projection's " + children.join(",");
 			}
-		}
-		return null;
+		});
+		return mismatch;
 	}
 
 	/**

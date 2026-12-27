@@ -252,7 +252,9 @@ internal class EventRecording {
 		if (failed || stopped) return;
 		failed = true;
 		var appState = JsonValue.Null;
-		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:Exception) {}
+		try appState = DesktopFrameRecorder.diagnosticState(application) catch (_:Exception) {
+			// Fall back to JsonValue.Null if diagnostic capture fails after an app crash.
+		}
 		line(record("failure", [
 			JsonField("stage", Text('${error.stage}')),
 			JsonField("message", Text(error.message)),

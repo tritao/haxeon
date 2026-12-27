@@ -201,8 +201,8 @@ class CommandParameters {
 	/** An independent copy of the parameters. */
 	public function copy():CommandParameters {
 		var result = CommandParameters();
-		for (name in values.keys())
-			result.set(name, values.get(name));
+		for (name => value in values)
+			result.set(name, value);
 		return result;
 	}
 }

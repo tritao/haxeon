@@ -101,7 +101,7 @@ private typedef ActiveDrag<T> = {
  *   `removeField`, `renameBlock`, `moveBlock`, `insertBlock`, guarded `deleteBlock`)
  * - Bounded immutable undo/redo snapshot history and dirty tracking
  */
-class HxonSession<T> {
+class HxonSession<T> implements std.Disposable {
 	public static inline final DEFAULT_MAX_HISTORY:Int = 256;
 
 	public var path(default, null):Null<String>;
@@ -778,7 +778,7 @@ class HxonSession<T> {
 		if (Math.abs(normalized - roundedInt) < 1e-9 && Math.abs(normalized) < 1e15) {
 			return '$roundedInt';
 		}
-		final scaled = Math.round(normalized * 1e6) / 1e6;
+		final scaled = normalized.roundTo(6);
 		if (Math.abs(normalized - scaled) < 1e-9) return '$scaled';
 		return '$normalized';
 	}

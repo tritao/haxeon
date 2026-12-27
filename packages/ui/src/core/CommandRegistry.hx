@@ -298,8 +298,7 @@ class CommandRegistry implements Observable {
 			throw error;
 		}
 		notifyInvocation(id, succeeded ? CommandResult.executed() : CommandResult.disabled());
-		if (!succeeded) return false;
-		return true;
+		return succeeded;
 	}
 
 	/** Executes a command by ID with an invocation context and structured result. */

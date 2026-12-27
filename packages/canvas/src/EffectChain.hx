@@ -1,6 +1,7 @@
 package haxeon.canvas;
 
-import haxeon.canvas.VisualEffect.*;
+import haxeon.canvas.VisualEffect.ColorMatrixEffect;
+import haxeon.canvas.VisualEffect.VisualEffect;
 
 /** Ordered, value-semantic collection of post-layout visual effects. */
 class EffectChain {

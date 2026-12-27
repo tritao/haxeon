@@ -4,7 +4,7 @@ import haxeon.canvas.Canvas.CompositeMode;
 import haxeon.canvas.Canvas.LineCap;
 import haxeon.canvas.Canvas.LineJoin;
 import haxeon.canvas.Mask.MaskKind;
-import haxeon.canvas.VisualEffect.*;
+import haxeon.canvas.VisualEffect.VisualEffect;
 
 import nativekit.ffi.NativeKitCanvas;
 import std.bytes.BytesBuffer;

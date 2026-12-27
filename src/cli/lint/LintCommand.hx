@@ -37,15 +37,13 @@ import sys.io.File;
  * `haxeon lint [--fix] [--all | --only RULE[,RULE...]] [--exclude RULE[,RULE...]] [--manifest FILE]... FILE...`
  *
  * Rule groups:
- * - `default` (when no CLI `--only`/`--all` and no manifest `[lint]` overrides it): the 13 fast syntax and idiomatic
- *   rules (`unused-imports`, `import-order`, `redundant-argument-name`, `function-lambda`, `resize-to-empty`,
- *   `legacy-property`, `redundant-new`, `constructor-params`, `escaping-metadata`, `object-init-shorthand`,
- *   `single-arm-switch`, `result-try`, `redundant-boolean`).
- * - `style`: idiomatic syntax & cleanups (the 8 idiomatic syntax rules plus opt-in `prefer-final`).
+ * - `default` (when no CLI `--only`/`--all` and no manifest `[lint]` overrides it): the 5 fast stock-Haxe-safe syntax
+ *   rules (`unused-imports`, `import-order`, `redundant-argument-name`, `function-lambda`, `resize-to-empty`).
+ * - `style`: idiomatic syntax & cleanups (`legacy-property`, `redundant-new`, `constructor-params`, `escaping-metadata`,
+ *   `object-init-shorthand`, `single-arm-switch`, `result-try`, `prefer-final`, `redundant-boolean`).
  * - `correctness`: semantic / compiler-analyzed and binding checks (`unbound-local`, `unreachable`, `throw-non-exception`,
- *   `integer-text`, `module-namespace`, `missing-import`, `shadowed-local`).
- * - `all` (`--all` or `--only all`): `default` + `style` + `correctness` (excludes workspace-only `layering` and opt-in
- *   `shared-mutable-static` / `object-initializer` / `class-view`).
+ *   `integer-text`, `missing-import`, `shadowed-local`).
+ * - `all` (`--all` or `--only all`): `default` + `style` + `correctness` (excludes workspace-only rules and opt-in rules).
  *
  * When neither `--only` nor `--all` is passed on the CLI, `[lint]` in the nearest `haxeon.toml` (`preset`, `enable`,
  * `disable`) configures the active rules, with any CLI `--exclude` removing rules on top.
@@ -93,25 +91,8 @@ class LintCommand {
 	static final GROUPS = "default, style, correctness, all";
 
 	/** The rules `--only` selects; the typed ones run only when it names them. */
-	static final RULES =
-		"unused-imports, import-order, redundant-argument-name, function-lambda, resize-to-empty, redundant-boolean, "
-		+ "object-initializer, shared-mutable-static, class-view, prefer-final, shadowed-local, legacy-property, redundant-new, "
-		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
-		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
-		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
-		+ "duplicate-branch, math-round-overflow, "
-		+ "prefer-null-coalesce, prefer-safe-navigation, single-declarator-per-var, modern-function-type, "
-		+ "prefer-stdlib-methods, prefer-inline-final, redundant-optional-param, redundant-same-package-import, "
-		+ "redundant-qualified-name, prefer-array-predicate-helpers, prefer-std-comparison, prefer-map-key-value-iter, "
-		+ "map-double-lookup, redundant-else-after-jump, "
-		+ "prefer-math-sqrt, inline-array-contains, orphaned-doc-comment, unused-parameter, "
-		+ "mutate-collection-during-iteration, identity-ternary, consistent-control-braces, mixed-logical-operators, "
-		+ "no-private-access, no-access-escape, no-unwrap, no-checked-cast, no-nested-ternary, no-wildcard-import, "
-		+ "no-chained-assignment, max-parameters, max-function-lines, max-nesting-depth, sentinel-extrema-literal, "
-		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, mutex-defer-release, unreachable, missing-import, "
-		+ "layering, split-packages, no-compat, manifest-policy";
-
-	static final WORKSPACE_RULES = ["layering", "split-packages", "no-compat", "manifest-policy"];
+	static function rulesList():String
+		return LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES).join(", ");
 
 	static final WORKSPACE_TYPED_RULES = compiler.driver.CompilerServerProtocol.LINT_RULES.concat(["unreachable"]);
 
@@ -179,29 +160,29 @@ class LintCommand {
 				pinWire = arguments[index++];
 			} else if (argument == "--only") {
 				if (index >= arguments.length)
-					throw new UsageError('Option "--only" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+					throw new UsageError('Option "--only" requires a rule or group (groups: $GROUPS; rules: ${rulesList()})');
 				hasOnly = true;
 				for (part in splitRuleList("--only", arguments[index++])) {
 					onlyTokens.push(part);
-					if (WORKSPACE_RULES.indexOf(part) >= 0) {
+					if (LintManifest.WORKSPACE_RULES.indexOf(part) >= 0) {
 						hasWorkspaceRule = true;
 						workspaceRules.set(part, true);
 					} else {
 						var expanded = LintManifest.expandRuleOrGroup(part);
 						if (expanded == null)
-							throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: $RULES)');
+							throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: ${rulesList()})');
 						for (rule in expanded)
 							onlyRules.set(rule, true);
 					}
 				}
 			} else if (argument == "--exclude") {
 				if (index >= arguments.length)
-					throw new UsageError('Option "--exclude" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+					throw new UsageError('Option "--exclude" requires a rule or group (groups: $GROUPS; rules: ${rulesList()})');
 				hasExclude = true;
 				for (part in splitRuleList("--exclude", arguments[index++])) {
 					var expanded = LintManifest.expandRuleOrGroup(part);
 					if (expanded == null)
-						throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: $RULES)');
+						throw new UsageError('Unknown lint rule or group "$part" (groups: $GROUPS; rules: ${rulesList()})');
 					for (rule in expanded)
 						excludedRules.set(rule, true);
 				}
@@ -1091,7 +1072,7 @@ class LintCommand {
 		var parts = raw.split(",");
 		for (part in parts)
 			if (part.length == 0)
-				throw new UsageError('Option "$option" requires a rule or group (groups: $GROUPS; rules: $RULES)');
+				throw new UsageError('Option "$option" requires a rule or group (groups: $GROUPS; rules: ${rulesList()})');
 		return parts;
 	}
 

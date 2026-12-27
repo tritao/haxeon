@@ -226,11 +226,8 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 				result = checkbox;
 			case PropertyType.Enum:
 				var selected = descriptor.options.length == 0 ? "" : descriptor.options[0].key;
-				switch (value) {
-					case Enum(data):
-						selected = data;
-					default:
-						selected = selected;
+				if (value is Enum(data)) {
+					selected = data;
 				}
 				var enumOptions:Array<SelectOption<String>> = [];
 				for (option in descriptor.options) {

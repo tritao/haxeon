@@ -145,7 +145,7 @@ struct BinaryControl implements Component implements Equatable {
 
 		var indicatorStyle = LayoutStyle {
 			width = LayoutAxis.fixed(context.rem(toggle ? 2.125 : 1.1875)),
-			height = LayoutAxis.fixed(context.rem(toggle ? 1.1875 : 1.1875))
+			height = LayoutAxis.fixed(context.rem(1.1875))
 		};
 		if (!toggle) {
 			indicatorStyle.radius = CornerRadii.all(context.rem(0.25));

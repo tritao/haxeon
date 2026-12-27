@@ -394,7 +394,7 @@ class DockWorkspaceModel implements Observable {
 
 	static function copyPanels(source:Map<String, DockPanelDescriptor>):Map<String, DockPanelDescriptor> {
 		var result:Map<String, DockPanelDescriptor> = Map();
-		for (key in source.keys()) result.set(key, source.get(key));
+		for (key => panel in source) result.set(key, panel);
 		return result;
 	}
 }

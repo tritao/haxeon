@@ -110,16 +110,14 @@ class EventDispatcher {
 		this.nodesById = nodesById;
 		if (capturedIds.size() > 0) {
 			var stale:Array<Int> = [];
-			for (pointerId in capturedIds.keys()) {
-				var id = capturedIds.get(pointerId);
+			for (pointerId => id in capturedIds) {
 				if (root == null || id == null || findNode(id) == null) stale.push(pointerId);
 			}
 			for (pointerId in stale) clearPointerCapture(pointerId);
 		}
 		if (pressedIds.size() > 0) {
 			var stale:Array<Int> = [];
-			for (pointerId in pressedIds.keys()) {
-				var id = pressedIds.get(pointerId);
+			for (pointerId => id in pressedIds) {
 				if (root == null || id == null || findNode(id) == null) stale.push(pointerId);
 			}
 			for (pointerId in stale) {
@@ -452,8 +450,7 @@ class EventDispatcher {
 	function cancelCapturedPointerFor(id:NodeId):Bool {
 		if (id == null) return false;
 		var active:Array<Int> = [];
-		for (pointerId in capturedIds.keys()) {
-			var captured = capturedIds.get(pointerId);
+		for (pointerId => captured in capturedIds) {
 			if (captured != null && captured.equals(id)) active.push(pointerId);
 		}
 		if (active.length == 0) return false;

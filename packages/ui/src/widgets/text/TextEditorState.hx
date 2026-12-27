@@ -321,7 +321,6 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return true;
 	}
 
-	/** Uses a caller-owned document as the source of truth for this editor. */
 	/** Presentation callbacks may change without text or measurement changing. */
 	public function configurePresentation(foreground:Null<(Int, Int) -> Array<TextPaintRun>>,
 			decorations:Null<(Int, Int) -> Array<TextDecoration>>, revision:Int):Void {
@@ -556,7 +555,6 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		return offsets.revision;
 	}
 
-	/** Returns surrounding text while keeping selection and composition in the window. */
 	/**
 		The text around the caret for platform text input: up to `maxBefore` and `maxAfter` code points either side of the
 		selection's focus, widened to hold a composition. The window does not grow with the selection, so a large one is

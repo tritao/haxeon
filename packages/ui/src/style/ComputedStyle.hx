@@ -28,8 +28,6 @@ import std.bytes.Bytes;
  * property in `codes`: 0 when it is unset, 1 when it has no source, and otherwise 2 + the source's global id.
  */
 class ComputedStyle {
-	/* Assigned only by the constructor; a var because calling a method of a value-type record needs a writable place. */
-	internal var values:StyleValues;
 	// Includes covered state rules so inspection can filter them using the current routed states.
 	/* The hash of what children inherit from this style, made the first time a child resolves under it; 0 until then. */
 	internal var inheritedHashValue:Int = 0;
@@ -38,11 +36,10 @@ class ComputedStyle {
 	public static function empty():ComputedStyle
 		return ComputedStyle(StyleValues(), emptyCodes(), []);
 
-	internal function new(values:StyleValues, internal final codes:Bytes,
+	/* `values` is a var because calling a method of a value-type record needs a writable place. */
+	internal function new(internal var values:StyleValues, internal final codes:Bytes,
 			internal final matchingRules:Array<StyleSource>,
-			internal final ruleStates:StyleState = StyleState.empty()) {
-		this.values = values;
-	}
+			internal final ruleStates:StyleState = StyleState.empty()) {}
 
 	/** Codes with every property unset. */
 	internal static function emptyCodes():Bytes {

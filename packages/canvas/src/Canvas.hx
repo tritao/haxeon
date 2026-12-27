@@ -536,7 +536,7 @@ typedef LineJoin = NativeKitCanvas.CanvasLineJoin;
  * Evicted resources are appended to the canvas's `transientResources` so any command already recorded in the current
  * update keeps a live native handle until `submitTo` or `reset`.
  */
-private class WavyUnderlineCache {
+private class WavyUnderlineCache implements std.Disposable {
 	public static inline final MAX_WIDTH = 4096.0;
 	static inline final MAX_WAVES = 512;
 	static inline final MAX_PAINTS = 64;

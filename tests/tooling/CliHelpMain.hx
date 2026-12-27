@@ -1,4 +1,6 @@
+import compiler.driver.CompilerServerProtocol;
 import haxe.io.Path;
+import project.PackageManifest.LintManifest;
 import sys.io.Process;
 
 class CliHelpMain {
@@ -36,5 +38,51 @@ class CliHelpMain {
 			}
 		}
 		help(["dev", "help"]);
+
+		// Verify `haxeon lint --help` stays in sync with LintManifest rules, --fix support, and --no-server rules.
+		var lintHelp = help(["lint"]);
+		var fixStart = lintHelp.indexOf("  --fix ");
+		var allStart = lintHelp.indexOf("  --all ");
+		var onlyStart = lintHelp.indexOf("  --only ");
+		var excludeStart = lintHelp.indexOf("  --exclude ");
+		var noServerStart = lintHelp.indexOf("  --no-server ");
+		var manifestStart = lintHelp.indexOf("  --manifest ");
+		if (fixStart < 0 || allStart <= fixStart || onlyStart <= allStart || excludeStart <= onlyStart
+			|| noServerStart <= excludeStart || manifestStart <= noServerStart)
+			throw 'haxeon lint --help is missing expected option sections:\n$lintHelp';
+		var fixSection = lintHelp.substring(fixStart, allStart);
+		var onlySection = lintHelp.substring(onlyStart, excludeStart);
+		var noServerSection = lintHelp.substring(noServerStart, manifestStart);
+		for (rule in LintManifest.FILE_RULES.concat(LintManifest.WORKSPACE_RULES))
+			if (!containsRuleToken(onlySection, rule))
+				throw 'haxeon lint --help (--only) is missing rule "$rule"';
+		for (rule in LintManifest.FILE_RULES) {
+			var inFixSection = containsRuleToken(fixSection, rule);
+			var isFixable = LintManifest.FIXABLE_RULES.indexOf(rule) >= 0;
+			if (isFixable && !inFixSection)
+				throw 'haxeon lint --help (--fix) is missing fixable rule "$rule"';
+			if (!isFixable && inFixSection)
+				throw 'haxeon lint --help (--fix) lists non-fixable rule "$rule"';
+		}
+		for (rule in CompilerServerProtocol.LINT_RULES)
+			if (!containsRuleToken(noServerSection, rule))
+				throw 'haxeon lint --help (--no-server) is missing server lint rule "$rule"';
 	}
+
+	static function containsRuleToken(text:String, rule:String):Bool {
+		var index = text.indexOf(rule);
+		while (index >= 0) {
+			var beforeOk = index == 0 || !isRuleChar(text.charCodeAt(index - 1));
+			var end = index + rule.length;
+			var afterOk = end >= text.length || !isRuleChar(text.charCodeAt(end));
+			if (beforeOk && afterOk)
+				return true;
+			index = text.indexOf(rule, index + 1);
+		}
+		return false;
+	}
+
+	static function isRuleChar(code:Null<Int>):Bool
+		return code != null && ((code >= "a".code && code <= "z".code) || (code >= "0".code && code <= "9".code)
+			|| code == "-".code);
 }

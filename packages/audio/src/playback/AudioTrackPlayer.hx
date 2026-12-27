@@ -504,10 +504,14 @@ class AudioTrackPlayer implements Disposable {
 			return;
 		try {
 			voice.clearSchedule();
-		} catch (_:Exception) {}
+		} catch (_:Exception) {
+			// Best-effort cleanup while tearing down a voice.
+		}
 		try {
 			voice.stop();
-		} catch (_:Exception) {}
+		} catch (_:Exception) {
+			// Best-effort stop before disposing the voice.
+		}
 		voice.dispose();
 	}
 

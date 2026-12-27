@@ -555,9 +555,7 @@ class TextOffsetMap {
 			return false;
 		if (isRegionalIndicator(previous) && isRegionalIndicator(current))
 			return regionalRun % 2 == 0;
-		if (isHangulNoBreak(previous, current))
-			return false;
-		return true;
+		return !isHangulNoBreak(previous, current);
 	}
 
 	static function isControl(value:Int):Bool

@@ -422,9 +422,8 @@ class ImageDecoration extends Decoration {
 		return 'image:${image.identity}';
 
 	override public function isEqual(other:Decoration):Bool {
-		if (other == null || other.kind != kind)
-			return false;
-		return image == cast(other, ImageDecoration).image;
+		final otherImage = other as? ImageDecoration;
+		return otherImage != null && image == otherImage.image;
 	}
 
 	override public function interpolate(other:Decoration, amount:Float):Decoration
