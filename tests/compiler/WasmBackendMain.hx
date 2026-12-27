@@ -1079,8 +1079,8 @@ class WasmBackendMain {
 			throw "Wasm GC object types must reserve the class id header, then parent-first field indices";
 		var enumIndex = plan.enumType("Choice"),
 			nodeConstructorIndex = plan.enumConstructorType("Choice", 2);
-		if (plan.enumFieldIndex("Choice", 2, 0) != 1)
-			throw "Wasm GC enum payload fields must follow the shared tag";
+		if (plan.enumFieldIndex("Choice", 2, 0) != WasmGcTypePlan.ENUM_HEADER_FIELDS)
+			throw "Wasm GC enum payload fields must follow the shared header";
 		var nodesArrayIndex = plan.arrayType(Obj(SymbolTable.intern("Node"))),
 			nodeStorageIndex = plan.arrayStorageType(Obj(SymbolTable.intern("Node"))),
 			iteratorIndex = plan.iteratorType(Obj(SymbolTable.intern("Node")));

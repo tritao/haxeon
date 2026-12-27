@@ -1206,6 +1206,7 @@ class WasmGcAggregates {
 
 	public function makeEnum(typeName:String, constructor:Int, arguments:Array<IrValue>, destination:Int,
 			argumentLocals:Array<Int>):WasmLoweringResult {
+		var meta = (plan.enumId(typeName) << 1) | (arguments.length == 0 ? 1 : 0);
 		if (arguments.length == 0) {
 			var global = gc.enumCaseGlobal(typeName, constructor);
 			return [
@@ -1213,6 +1214,7 @@ class WasmGcAggregates {
 				RefIsNull,
 				If(null),
 				I32Const(constructor),
+				I32Const(meta),
 				StructNew(plan.enumConstructorType(typeName, constructor)),
 				GlobalSet(global),
 				End,
@@ -1220,7 +1222,7 @@ class WasmGcAggregates {
 				LocalSet(destination)
 			];
 		}
-		var body:Array<WasmInstruction> = [I32Const(constructor)];
+		var body:Array<WasmInstruction> = [I32Const(constructor), I32Const(meta)];
 		for (local in argumentLocals)
 			body.push(LocalGet(local));
 		body.push(StructNew(plan.enumConstructorType(typeName, constructor)));

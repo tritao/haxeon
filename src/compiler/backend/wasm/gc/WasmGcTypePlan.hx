@@ -57,8 +57,16 @@ class WasmGcTypePlan {
 	public final objectTypeIndices:SymbolMap<Int> = new SymbolMap();
 	public final objectFieldIndices:SymbolMap<SymbolMap<Int>> = new SymbolMap();
 	public final enumTypeIndices:SymbolMap<Int> = new SymbolMap();
+	/** Dense 0-based active enum IDs (`0 .. activeEnums.length - 1`), stored in `ENUM_META_FIELD`. */
+	public final enumIds:SymbolMap<Int> = new SymbolMap();
 	/** Boxed enum kind, independent of the concrete declaration and payload. */
 	public var enumRootTypeIndex(default, null):Int = -1;
+	/** Enum header field 0: 0-based constructor tag. */
+	public static inline final ENUM_TAG_FIELD = 0;
+	/** Enum header field 1: `(enumId << 1) | isNullary`, giving O(1) enum identity and nullary checks. */
+	public static inline final ENUM_META_FIELD = 1;
+	/** Fields before an enum constructor's payload: the tag and the enum id + nullary metadata word. */
+	public static inline final ENUM_HEADER_FIELDS = 2;
 	public final enumConstructorTypeIndices:SymbolMap<Array<Int>> = new SymbolMap();
 	public final arrayTypes:Map<Int, WasmGcArrayTypePlan> = [];
 	public final iteratorTypeIndices:Map<Int, Int> = [];
@@ -92,6 +100,18 @@ class WasmGcTypePlan {
 		for (entry in entries) {
 			digest.string(entry.text);
 			digest.int(entry.sig);
+		}
+		digest.finish();
+		return [digest.first, digest.second, digest.third, digest.fourth];
+	}
+
+	/** 128-bit digest of all active enum IDs, for backend unit-cache invalidation. */
+	public function enumIdsDigest():Array<Int> {
+		var digest = new portable.WideDigest();
+		digest.int(activeEnums.length);
+		for (index in 0...activeEnums.length) {
+			digest.string(activeEnums[index].name);
+			digest.int(index);
 		}
 		digest.finish();
 		return [digest.first, digest.second, digest.third, digest.fourth];
@@ -159,7 +179,7 @@ class WasmGcTypePlan {
 	/** Records still used as views into a containing byte payload. */
 	final bytePayloadObjects:SymbolMap<Bool> = new SymbolMap();
 	final enumDeclarations:SymbolMap<IrEnum> = new SymbolMap();
-	final activeEnums:Array<IrEnum> = [];
+	public final activeEnums:Array<IrEnum> = [];
 	final liveObjects:SymbolMap<Bool> = new SymbolMap();
 	final liveEnums:SymbolMap<Bool> = new SymbolMap();
 	final pendingObjects:Array<String> = [];
@@ -340,6 +360,9 @@ class WasmGcTypePlan {
 	public function enumType(name:String):Int
 		return requireSymbolIndex(enumTypeIndices, SymbolTable.known(name), 'Unknown Wasm GC enum type "$name"');
 
+	public function enumId(name:String):Int
+		return requireSymbolIndex(enumIds, SymbolTable.known(name), 'Unknown Wasm GC enum id "$name"');
+
 	public function hasEnumType(name:String):Bool {
 		var id = SymbolTable.known(name);
 		return !id.isNone() && enumTypeIndices.exists(id);
@@ -353,7 +376,7 @@ class WasmGcTypePlan {
 		return constructors[constructor];
 	}
 
-	/** Enum constructors inherit the shared tag at field zero; payload fields start at one. */
+	/** Enum constructors inherit the shared tag and metadata header; payload fields start at `ENUM_HEADER_FIELDS`. */
 	public function enumFieldIndex(name:String, constructor:Int, field:Int):Int {
 		var nameId = SymbolTable.known(name);
 		var declaration = nameId.isNone() ? null : enumDeclarations.get(nameId);
@@ -361,7 +384,7 @@ class WasmGcTypePlan {
 			throw new InternalError('Unknown constructor $constructor in Wasm GC enum "$name"');
 		if (field < 0 || field >= declaration.cases[constructor].params.length)
 			throw new InternalError('Unknown field $field in Wasm GC enum constructor $constructor of "$name"');
-		return field + 1;
+		return field + ENUM_HEADER_FIELDS;
 	}
 
 	/** Every Haxe array shares one wrapper, so `Array<T>` and `Array<Dynamic>` views alias one object. */
@@ -875,13 +898,15 @@ class WasmGcTypePlan {
 		for (object in orderedObjects)
 			objectTypeIndices.set(SymbolTable.intern(object.name), reserveType());
 		if (activeEnums.length > 0) enumRootTypeIndex = reserveType();
-		for (enumDecl in activeEnums) {
-			var enumId = SymbolTable.intern(enumDecl.name);
-			enumTypeIndices.set(enumId, reserveType());
+		for (index in 0...activeEnums.length) {
+			var enumDecl = activeEnums[index],
+				enumIdValue = SymbolTable.intern(enumDecl.name);
+			enumIds.set(enumIdValue, index);
+			enumTypeIndices.set(enumIdValue, reserveType());
 			var constructorTypes:Array<Int> = [];
 			for (_ in enumDecl.cases)
 				constructorTypes.push(reserveType());
-			enumConstructorTypeIndices.set(enumId, constructorTypes);
+			enumConstructorTypeIndices.set(enumIdValue, constructorTypes);
 		}
 		for (object in orderedObjects) {
 			var objId = SymbolTable.intern(object.name);
@@ -1000,6 +1025,10 @@ class WasmGcTypePlan {
 		}
 	}
 
+	/** The constructor tag and `(enumId << 1) | isNullary` metadata word (`ENUM_HEADER_FIELDS`). */
+	static function enumHeaderFields():Array<WasmFieldType>
+		return [{type: Value(I32), mutable: false}, {type: Value(I32), mutable: false}];
+
 	/** The class id and the identity hash, which every class struct starts with (`OBJECT_HEADER_FIELDS`). */
 	static function objectHeaderFields():Array<WasmFieldType>
 		return [{type: Value(I32), mutable: true}, {type: Value(I32), mutable: true}];
@@ -1026,10 +1055,10 @@ class WasmGcTypePlan {
 		if (objectRootTypeIndex >= 0)
 			setType(objectRootTypeIndex, false, [], Struct(objectHeaderFields()));
 		if (enumRootTypeIndex >= 0)
-			setType(enumRootTypeIndex, false, [], Struct([{type: Value(I32), mutable: false}]));
+			setType(enumRootTypeIndex, false, [], Struct(enumHeaderFields()));
 		for (enumDecl in activeEnums) {
 			var base = enumType(enumDecl.name),
-				baseFields:Array<WasmFieldType> = [{type: Value(I32), mutable: false}];
+				baseFields = enumHeaderFields();
 			setType(base, false, [enumRootTypeIndex], Struct(baseFields));
 			var constructorTypes = enumConstructorTypeIndices.get(SymbolTable.known(enumDecl.name));
 			if (constructorTypes == null)

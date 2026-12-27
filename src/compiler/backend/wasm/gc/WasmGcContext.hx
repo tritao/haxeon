@@ -50,6 +50,17 @@ class WasmGcContext {
 		narrow:Bool,
 		segment:Int
 	}> = null;
+	var enumNameTable:Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		narrow:Bool
+	}> = null;
+	var enumTypeIdTable:Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int
+	}> = null;
 	final sparseNameTables:Array<{
 		global:Int,
 		count:Int,
@@ -273,6 +284,136 @@ class WasmGcContext {
 			Call(stringPoolFunction()),
 			LocalSet(outputLocal),
 			End,
+			End
+		];
+	}
+
+	/**
+	 * Dense passive table mapping `enumId -> stringPoolId + 1` (0 when absent) used by `__haxeon_value_type_name`,
+	 * replacing per-enum `ref.test` ladders with one O(1) array lookup.
+	 */
+	public function ensureEnumNameTable():Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int,
+		narrow:Bool
+	}> {
+		if (enumNameTable != null)
+			return enumNameTable;
+		var active = plan.activeEnums, count = active.length;
+		if (count == 0 || plan.enumRootTypeIndex < 0)
+			return null;
+		var live = compiler.backend.wasm.WasmRuntimeSupport.collectLiveRuntimeTypes(plan.program,
+			fn -> functions.exists(fn.name));
+		var entries = [for (_ in 0...count) 0], maxEntry = 0, any = false;
+		for (id in 0...count) {
+			var enumDecl = active[id];
+			if (live.reflects || live.enums.exists(enumDecl.name)) {
+				var entry = internStringPool(enumDecl.name) + 1;
+				entries[id] = entry;
+				if (entry > maxEntry)
+					maxEntry = entry;
+				any = true;
+			}
+		}
+		if (!any)
+			return null;
+		var narrow = maxEntry <= 0xFFFF,
+			bytes = haxe.io.Bytes.alloc(count * (narrow ? 2 : 4));
+		if (narrow)
+			for (i in 0...count)
+				bytes.setUInt16(i * 2, entries[i]);
+		else
+			for (i in 0...count)
+				bytes.setInt32(i * 4, entries[i]);
+		var arrayType = narrow ? immutableI16ArrayType() : immutableI32ArrayType(),
+			global = addPassiveArrayTable(bytes, count, arrayType, "enum names");
+		enumNameTable = {
+			global: global,
+			count: count,
+			arrayType: arrayType,
+			narrow: narrow
+		};
+		return enumNameTable;
+	}
+
+	/** Emits an O(1) lookup of `enumIdLocal` in the shared dense enum-name table into `outputLocal`. */
+	public function emitEnumNameLookup(enumIdLocal:Int, entryLocal:Int, outputLocal:Int):Array<WasmInstruction> {
+		var table = ensureEnumNameTable();
+		if (table == null)
+			return [];
+		var read:WasmInstruction = table.narrow ? ArrayGetUnsigned(table.arrayType) : ArrayGet(table.arrayType);
+		return [
+			LocalGet(enumIdLocal),
+			I32Const(table.count),
+			I32LtU,
+			If(null),
+			GlobalGet(table.global),
+			LocalGet(enumIdLocal),
+			read,
+			LocalTee(entryLocal),
+			If(null),
+			LocalGet(entryLocal),
+			I32Const(1),
+			I32Sub,
+			Call(stringPoolFunction()),
+			LocalSet(outputLocal),
+			End,
+			End
+		];
+	}
+
+	/**
+	 * Dense passive `i32` table mapping `enumId -> runtimeTypeIds.id(Enum(name))`, shared by O(1) enum type tests
+	 * (`__std_is_of_type`, `__std_is_exact_type`, `__haxeon_array_accepts_ref`).
+	 */
+	public function ensureEnumTypeIdTable():Null<{
+		global:Int,
+		count:Int,
+		arrayType:Int
+	}> {
+		if (enumTypeIdTable != null)
+			return enumTypeIdTable;
+		var active = plan.activeEnums, count = active.length;
+		if (count == 0 || plan.enumRootTypeIndex < 0)
+			return null;
+		var bytes = haxe.io.Bytes.alloc(count * 4);
+		for (i in 0...count)
+			bytes.setInt32(i * 4,
+				plan.runtimeTypeIds.id(Enum(compiler.core.Symbol.SymbolTable.intern(active[i].name))));
+		var arrayType = immutableI32ArrayType(),
+			global = addPassiveArrayTable(bytes, count, arrayType, "enum type ids");
+		enumTypeIdTable = {
+			global: global,
+			count: count,
+			arrayType: arrayType
+		};
+		return enumTypeIdTable;
+	}
+
+	/**
+	 * Emits an O(1) enum type check for `valueLocal` against `typeLocal`, returning immediately (`1` or `0`) when
+	 * `valueLocal` is any enum instance.
+	 */
+	public function emitEnumTypeTest(valueLocal:Int, typeLocal:Int):Array<WasmInstruction> {
+		var table = ensureEnumTypeIdTable();
+		if (table == null)
+			return [];
+		var root = plan.enumRootTypeIndex;
+		return [
+			LocalGet(valueLocal),
+			RefTest({nullable: false, heap: Type(root)}),
+			If(null),
+			GlobalGet(table.global),
+			LocalGet(valueLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			StructGet(root, WasmGcTypePlan.ENUM_META_FIELD),
+			I32Const(1),
+			I32ShrU,
+			ArrayGet(table.arrayType),
+			LocalGet(typeLocal),
+			I32Eq,
+			Return,
 			End
 		];
 	}

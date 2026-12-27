@@ -315,35 +315,49 @@ class WasmGcModuleBuilder {
 		closureAdapters.define(functions, gcRepresentation, tableSlots);
 		var functionsById = WasmModulePipeline.symbolIndexMap(gcContext.functions),
 			globalsById = WasmModulePipeline.symbolIndexMap(gcContext.globals);
-		var valueEqualBody:Null<IrFunction> = null;
-		for (index in 0...program.functions.length)
-			if (program.functions[index].name == WasmGcValueEquality.FUNCTION) {
-				valueEqualBody = lowered.bodies[index];
-				break;
-			}
+		var valueEqualBody:Null<IrFunction> = null,
+			enumEqualBodies:Array<IrFunction> = [];
+		for (index in 0...program.functions.length) {
+			var name = program.functions[index].name,
+				loweredFn = lowered.bodies[index];
+			if (loweredFn == null)
+				continue;
+			if (name == WasmGcValueEquality.FUNCTION)
+				valueEqualBody = loweredFn;
+			else if (WasmGcEnumEquality.isTargetFunction(name))
+				enumEqualBodies.push(loweredFn);
+		}
+		var lowerEqualityThunk = (irThunk:IrFunction, fnType:WasmFunctionType) -> WasmFunctionLower.lower(module,
+			irThunk, functionsById, fnType, (cast null:WasmLayout), -1, 0, 0, 0, globalsById, [], closureTypes,
+			tableSlots, exceptionTag, [], program, representation, staticData.addresses, false, false, null, null);
 		var valueDynamicEqualDefined = WasmGcValueEquality.tryDefine(module, plan, gcContext, valueEqualBody,
-			functions, exceptionTag,
-			(irThunk, fnType) -> WasmFunctionLower.lower(module, irThunk, functionsById, fnType,
-			(cast null:WasmLayout), -1, 0, 0, 0, globalsById, [], closureTypes, tableSlots, exceptionTag, [],
-			program, representation, staticData.addresses, false, false, null, null));
+			functions, exceptionTag, lowerEqualityThunk);
+		var enumDynamicEqualDefined:Map<String, Bool> = [];
+		for (enumEqualBody in enumEqualBodies)
+			if (WasmGcEnumEquality.tryDefine(module, plan, gcContext, enumEqualBody, functions, exceptionTag,
+				lowerEqualityThunk))
+				enumDynamicEqualDefined.set(enumEqualBody.name, true);
 
 		var unitCache = unitStore == null ? null : new WasmUnitCache(unitStore,
 			WasmUnitCache.GC_FORMAT, options, program, module, gcContext.functions,
 			gcContext.globals, [], gcContext.methods, tableSlots, staticData.addresses, closureTypes, [
 				exceptionTag == null ? -1 : exceptionTag,
 				plan.objectRootTypeIndex,
+				plan.enumRootTypeIndex,
 				plan.staticDataTypeIndex,
 				scratchChunk,
 				scratchTop,
 				scratchAllocator,
 				scratchRestorer
-			].concat(plan.closureSignatureDigest()), gcContext.closureProbeQueryTargets);
+			].concat(plan.closureSignatureDigest()).concat(plan.enumIdsDigest()), gcContext.closureProbeQueryTargets);
 		var deferredCompaction:Map<Int, Bool> = [];
 		for (index in 0...program.functions.length) {
 			var fn = program.functions[index], loweredBody = lowered.bodies[index];
 			if (loweredBody == null)
 				continue;
 			if (valueDynamicEqualDefined && fn.name == WasmGcValueEquality.FUNCTION)
+				continue;
+			if (enumDynamicEqualDefined.exists(fn.name))
 				continue;
 			// The lowering closure below captures it, and a capture is not narrowed there.
 			var body:IrFunction = loweredBody;

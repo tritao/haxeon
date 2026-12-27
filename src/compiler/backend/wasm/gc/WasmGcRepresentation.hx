@@ -879,54 +879,53 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			.concat([End]);
 	}
 
-	/** Two values of the same enum are equal when they are the same constructor and it takes no arguments. */
+	/**
+	 * Two values of the same enum are equal when they are the same constructor and it takes no arguments.
+	 * Every enum struct carries `(enumId << 1) | isNullary` in `ENUM_META_FIELD` and its tag in `ENUM_TAG_FIELD`,
+	 * so this check is strictly O(1) in both code size and runtime regardless of enum count.
+	 */
 	function nullaryEnumEqual(output:Int, leftLocal:Int, rightLocal:Int):Array<WasmInstruction> {
-		var instructions:Array<WasmInstruction> = [];
-		for (enumDecl in plan.program.enums) {
-			if (!plan.hasEnumType(enumDecl.name))
-				continue;
-			var nullary = [
-				for (index in 0...enumDecl.cases.length)
-					if (enumDecl.cases[index].params.length == 0) index
-			];
-			if (nullary.length == 0)
-				continue;
-			var base = plan.enumType(enumDecl.name);
-			instructions = instructions.concat([
-				LocalGet(leftLocal),
-				RefTest({nullable: false, heap: Type(base)}),
-				LocalGet(rightLocal),
-				RefTest({nullable: false, heap: Type(base)}),
-				I32And,
-				If(null),
-				LocalGet(leftLocal),
-				RefCast({nullable: false, heap: Type(base)}),
-				StructGet(base, 0),
-				LocalGet(rightLocal),
-				RefCast({nullable: false, heap: Type(base)}),
-				StructGet(base, 0),
-				I32Eq,
-				If(null),
-				LocalGet(leftLocal),
-				RefCast({nullable: false, heap: Type(base)}),
-				StructGet(base, 0)
-			]);
-			for (position in 0...nullary.length) {
-				if (position > 0)
-					instructions.push(LocalGet(leftLocal));
-				if (position > 0)
-					instructions = instructions.concat([
-						RefCast({nullable: false, heap: Type(base)}),
-						StructGet(base, 0)
-					]);
-				instructions = instructions.concat([I32Const(nullary[position]), I32Eq]);
-				if (position > 0)
-					instructions.push(I32Or);
-			}
-			// Only ever upgrades the result: the same object is already equal by reference.
-			instructions = instructions.concat([LocalGet(output), I32Or, LocalSet(output), End, End]);
-		}
-		return instructions;
+		var root = plan.enumRootTypeIndex;
+		if (root < 0)
+			return [];
+		var leftEnum = allocateLocal(Ref({nullable: false, heap: Type(root)})),
+			rightEnum = allocateLocal(Ref({nullable: false, heap: Type(root)})),
+			leftMeta = allocateLocal(I32);
+		return [
+			LocalGet(output),
+			I32Eqz,
+			If(null),
+			LocalGet(leftLocal),
+			RefTest({nullable: false, heap: Type(root)}),
+			LocalGet(rightLocal),
+			RefTest({nullable: false, heap: Type(root)}),
+			I32And,
+			If(null),
+			LocalGet(leftLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			LocalTee(leftEnum),
+			StructGet(root, WasmGcTypePlan.ENUM_META_FIELD),
+			LocalTee(leftMeta),
+			I32Const(1),
+			I32And,
+			If(null),
+			LocalGet(rightLocal),
+			RefCast({nullable: false, heap: Type(root)}),
+			LocalTee(rightEnum),
+			StructGet(root, WasmGcTypePlan.ENUM_META_FIELD),
+			LocalGet(leftMeta),
+			I32Eq,
+			LocalGet(leftEnum),
+			StructGet(root, WasmGcTypePlan.ENUM_TAG_FIELD),
+			LocalGet(rightEnum),
+			StructGet(root, WasmGcTypePlan.ENUM_TAG_FIELD),
+			I32Eq,
+			I32And,
+			LocalSet(output),
+			End,
+			End,
+			End
+		];
 	}
 
 	/**
@@ -1019,6 +1018,8 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 		var byClassId = gc.module.classSubtreeEnds >= 0 && hasObjectRoot;
 		if (hasObjectRoot)
 			body = body.concat(objectRootTypeTest(valueLocal, typeLocal, byClassId, exact));
+		if (plan.enumRootTypeIndex >= 0)
+			body = body.concat(gc.emitEnumTypeTest(valueLocal, typeLocal));
 		appendNumberTypeTests(body, valueLocal, typeLocal, outputLocal, exact);
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, Bool, plan.boxedPrimitiveType(Bool));
 		appendTypeTest(body, valueLocal, typeLocal, outputLocal, RawPtr, plan.boxedPrimitiveType(RawPtr));
@@ -1066,10 +1067,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 					plan.objectType(object.name));
 			}
 		}
-		for (enumDecl in plan.program.enums)
-			if (plan.hasEnumType(enumDecl.name))
-				appendTypeTest(body, valueLocal, typeLocal, outputLocal, Enum(SymbolTable.intern(enumDecl.name)),
-					plan.enumType(enumDecl.name));
 		appendArrayTypeTest(body, valueLocal, typeLocal, outputLocal);
 		// Exact tests on objects already returned inside `objectRootTypeTest`, and no exact type is an interface;
 		// when `byClassId` holds, class-id implementors were already answered by `classIdTests` inside `objectRootTypeTest`.

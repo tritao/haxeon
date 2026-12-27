@@ -38,8 +38,10 @@ class DemandDynamicHelpersMain {
 		checkWasmGcStdStringScalingAndSemantics();
 		checkWasmGcStdStringNonClassIdScalingAndSemantics();
 		checkWasmGcValueEqualScalingAndSemantics();
+		checkWasmGcEnumAndDynamicEqualScaling();
+		checkWasmGcDynamicEqualAndTypeNameEdgeCases();
 		checkBlockLocalCoalescingAboveCap();
-		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal dispatch, and large-function block-local coalescing");
+		Sys.println("PASS: demand-driven $value-dynamic-equal, Wasm GC name tables, dynamic array helpers, O(1) closure/string/value-equal/enum-equal/dynamic-equal dispatch, and large-function block-local coalescing");
 	}
 
 	/** Only structs that can escape into Dynamic get arms in `$value-dynamic-equal`. */
@@ -1256,6 +1258,277 @@ class DemandDynamicHelpersMain {
 		if (sys.FileSystem.exists(path))
 			sys.FileSystem.deleteFile(path);
 		expect(code == 0, 'Wasm GC $$value-dynamic-equal scaling Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Scaling unit enums, equatable payload enums, non-equatable enums, classes, and value structs from 2 -> 20 -> 40
+	 * must keep Wasm GC `__dynamic_equal`, `$enum-dynamic-equal`, `$enum-dynamic-reflect`, `__haxeon_value_type_name`,
+	 * and `__std_is_exact_type` strictly O(1) in size (0 B growth from 20 -> 40), and pass full execution under Node.js.
+	 */
+	static function checkWasmGcEnumAndDynamicEqualScaling():Void {
+		function measure(count:Int):{sizes:Map<String, Int>, bytes:haxe.io.Bytes} {
+			var lines:Array<String> = [
+				"class TargetCls { public final id:Int; public function new(id:Int) this.id = id; }"
+			];
+			for (i in 0...count) {
+				lines.push('class Cls$i { public final v:Int; public function new(v:Int) this.v = v; }');
+				lines.push('struct Val$i implements Equatable { public final v:Int; public function new(v:Int) this.v = v; }');
+				lines.push('enum UnitE$i { U${i}_A; U${i}_B; }');
+				lines.push('enum PayE$i implements Equatable { P${i}_None; P${i}_Some(a:Int, b:String); }');
+				lines.push('enum NonEqE$i { N${i}_Box(x:Int); }');
+			}
+			lines.push("function dynEq(a:Dynamic, b:Dynamic):Bool return a == b;");
+			lines.push("function reflEq(a:Dynamic, b:Dynamic):Bool return Type.enumEq(a, b);");
+			lines.push("function failsNonEq(a:Dynamic, b:Dynamic):Bool {");
+			lines.push("\ttry { dynEq(a, b); return false; } catch (err:Dynamic) { return '$err' == \"Enum value does not conform to Equatable\"; }");
+			lines.push("}");
+			lines.push("function castErr(arr:Array<Dynamic>, v:Dynamic):String {");
+			lines.push("\ttry { arr.push(v); return \"\"; } catch (err:Dynamic) { return '$err'; }");
+			lines.push("}");
+			lines.push("function main():Int {");
+			lines.push("\tvar typed:Array<TargetCls> = [new TargetCls(0)];");
+			lines.push("\tvar view:Array<Dynamic> = cast typed;");
+			lines.push("\tif (!dynEq(null, null) || dynEq(null, 0) || !dynEq(5, 5.0) || !dynEq(\"hi\", \"hi\")) return 1;");
+			for (i in 0...count) {
+				lines.push('\tvar c$i:Dynamic = new Cls$i($i);');
+				lines.push('\tvar v1_$i:Dynamic = new Val$i($i), v2_$i:Dynamic = new Val$i($i);');
+				lines.push('\tif (!dynEq(c$i, c$i) || !dynEq(v1_$i, v2_$i) || dynEq(c$i, v1_$i)) return ${10 + i};');
+				lines.push('\tvar ua$i:Dynamic = U${i}_A, ub$i:Dynamic = U${i}_B;');
+				lines.push('\tif (!dynEq(ua$i, U${i}_A) || dynEq(ua$i, ub$i) || !reflEq(ua$i, U${i}_A) || reflEq(ua$i, ub$i)) return ${100 + i};');
+				lines.push('\tvar p1_$i:Dynamic = P${i}_Some($i, "k"), p2_$i:Dynamic = P${i}_Some($i, "k"), p3_$i:Dynamic = P${i}_Some(${i + 1}, "k");');
+				lines.push('\tif (!dynEq(p1_$i, p2_$i) || dynEq(p1_$i, p3_$i) || !dynEq(P${i}_None, P${i}_None) || dynEq(P${i}_None, p1_$i)) return ${200 + i};');
+				lines.push('\tif (!reflEq(p1_$i, p2_$i) || reflEq(p1_$i, p3_$i)) return ${300 + i};');
+				lines.push('\tvar n1_$i:Dynamic = N${i}_Box($i), n2_$i:Dynamic = N${i}_Box($i);');
+				lines.push('\tif (!failsNonEq(n1_$i, n2_$i) || dynEq(n1_$i, ua$i) || dynEq(n1_$i, null)) return ${400 + i};');
+				lines.push('\tif (!reflEq(n1_$i, n2_$i) || reflEq(n1_$i, N${i}_Box(${i + 1}))) return ${500 + i};');
+			}
+			lines.push("\tif (dynEq(U0_A, U1_A) || dynEq(P0_None, P1_None) || dynEq(N0_Box(0), N1_Box(0))) return 7;");
+			lines.push('\tif (castErr(view, U0_A).indexOf("Can\'t cast UnitE0 to TargetCls") < 0) return 8;');
+			lines.push('\tif (castErr(view, P${count - 1}_Some(1, "z")).indexOf("Can\'t cast PayE${count - 1} to TargetCls") < 0) return 9;');
+			lines.push('\tif (castErr(view, new Cls${count - 1}(1)).indexOf("Can\'t cast Cls${count - 1} to TargetCls") < 0) return 6;');
+			lines.push("\treturn 42;");
+			lines.push("}");
+			var compiler = new Compiler("stdlib");
+			compiler.livePatching = false;
+			compiler.options = new compiler.CompileOptions({compatHaxe: true});
+			compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+			compiler.update("Main.hx", lines.join("\n"));
+			var ir = compiler.compile("Main").ir;
+			var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+				target: WasmGc,
+				debugNames: true
+			});
+			return {sizes: wasmFunctionSizes(compiled.bytes), bytes: compiled.bytes};
+		}
+		var small = measure(2), medium = measure(20), large = measure(40), xlarge = measure(60);
+		var budgets:Map<String, Int> = [
+			"__dynamic_equal" => 900,
+			"$enum-dynamic-equal" => 200,
+			"$enum-dynamic-reflect" => 200,
+			"__haxeon_value_type_name" => 350,
+			"__std_is_exact_type" => 650
+		];
+		for (name => budget in budgets) {
+			var s = small.sizes.get(name),
+				m = medium.sizes.get(name),
+				l = large.sizes.get(name),
+				xl = xlarge.sizes.get(name);
+			if (s == null || m == null || l == null || xl == null)
+				throw 'expected Wasm GC helper $name to be emitted';
+			var sv:Int = s, mv:Int = m, lv:Int = l, xlv:Int = xl;
+			var diff20To40 = lv > mv ? lv - mv : mv - lv;
+			// Crossing 128 types/globals/functions widens ULEB128 immediates by 1 B per reference; past 128 it is 0 B.
+			expect(diff20To40 <= 16,
+				'$name grew from 20->40 types: small=${sv}B, medium=${mv}B, large=${lv}B, xlarge=${xlv}B');
+			expect(lv == xlv,
+				'$name grew from 40->60 types (must be 0 B O(1)): small=${sv}B, medium=${mv}B, large=${lv}B, xlarge=${xlv}B');
+			expect(xlv <= budget, '$name exceeded O(1) budget ($budget B) at 60 types: ${xlv}B');
+		}
+		var path = "out/demand-enum-dynamic-equal-scaling-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, large.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC enum/dynamic equality scaling Node.js execution failed ($code): $output $error');
+	}
+
+	/**
+	 * Verifies Wasm GC correctness across edge cases for `__dynamic_equal`, `$enum-dynamic-equal`,
+	 * `$enum-dynamic-reflect`, `__haxeon_value_type_name`, and `Type.typeof` / `getClassName` / `getEnumName`:
+	 * nulls, boxed scalars, strings, closures, arrays, classes, unit/payload/nested/recursive/custom-equals enums,
+	 * structs, cross-type comparisons, and reflection diagnostics.
+	 */
+	static function checkWasmGcDynamicEqualAndTypeNameEdgeCases():Void {
+		var source = [
+			"interface HasId extends Equatable { function getId():Int; }",
+			"class BaseCls { public final id:Int; public function new(id:Int) this.id = id; }",
+			"class SubCls extends BaseCls { public function new(id:Int) super(id); }",
+			"struct EqPair implements HasId {",
+			"\tpublic final a:Int;",
+			"\tpublic final b:Int;",
+			"\tpublic function new(a:Int, b:Int) { this.a = a; this.b = b; }",
+			"\tpublic function getId():Int return a;",
+			"}",
+			"struct NonEqPair { public final a:Int; public function new(a:Int) this.a = a; }",
+			"enum Color { Red; Green; Blue; }",
+			"enum Mood { Happy; Sad; }",
+			"enum Inner implements Equatable { Empty; Num(n:Int); }",
+			"enum Outer implements Equatable { Solo; Wrap(inner:Inner, tag:String); }",
+			"enum Tree implements Equatable { Leaf(v:Int); Branch(l:Tree, r:Tree); }",
+			"enum DynNode implements Equatable {",
+			"\tVal(x:Int);",
+			"\tPair(a:Dynamic, b:Dynamic);",
+			"\tpublic function equals(other:DynNode):Bool {",
+			"\t\treturn switch [this, other] {",
+			"\t\t\tcase [Val(x), Val(y)]: x == y;",
+			"\t\t\tcase [Pair(a1, b1), Pair(a2, b2)]: a1 == a2 && b1 == b2;",
+			"\t\t\tdefault: false;",
+			"\t\t};",
+			"\t}",
+			"}",
+			"enum OpaquePayload { Secret(n:Int); }",
+			"enum CustomEq implements Equatable {",
+			"\tEntry(id:Int, label:String);",
+			"\tpublic function equals(other:CustomEq):Bool {",
+			"\t\treturn switch [this, other] {",
+			"\t\t\tcase [Entry(a, _), Entry(b, _)]: a == b;",
+			"\t\t};",
+			"\t}",
+			"}",
+			"function eq(a:Dynamic, b:Dynamic):Bool return a == b;",
+			"function req(a:Dynamic, b:Dynamic):Bool return Type.enumEq(a, b);",
+			"function throwsMsg(fn:() -> Void, expected:String):Bool {",
+			"\ttry { fn(); return false; } catch (err:Dynamic) { return '$err'.indexOf(expected) >= 0; }",
+			"}",
+			"function staticFn1(x:Int):Int return x + 1;",
+			"function staticFn2(x:Int):Int return x + 2;",
+			"function main():Int {",
+			"\t// Nulls and boxed scalars (Int, Float, Bool, NaN, -0.0).",
+			"\tif (!eq(null, null) || eq(null, 0) || eq(0, null) || eq(null, false) || eq(null, \"\")) return 1;",
+			"\tif (!eq(7, 7) || eq(7, 8) || !eq(7, 7.0) || !eq(7.0, 7) || !eq(3.5, 3.5) || eq(3.5, 3.25)) return 2;",
+			"\tvar negZero:Dynamic = -0.0, posZero:Dynamic = 0.0, nanVal:Dynamic = Math.NaN;",
+			"\tif (!eq(negZero, posZero) || eq(nanVal, nanVal)) return 3;",
+			"\tif (!eq(true, true) || !eq(false, false) || eq(true, false) || eq(true, 1) || eq(false, 0)) return 4;",
+			"\t// Strings.",
+			"\tvar s1:Dynamic = \"hel\" + \"lo\", s2:Dynamic = \"hello\", s3:Dynamic = \"world\";",
+			"\tif (!eq(s1, s2) || eq(s1, s3) || eq(s1, 0) || eq(s1, null)) return 5;",
+			"\t// Closures.",
+			"\tvar f1:Dynamic = staticFn1, f1Copy:Dynamic = staticFn1, f2:Dynamic = staticFn2;",
+			"\tvar adapted:(Dynamic) -> Dynamic = cast f1;",
+			"\tif (!eq(f1, f1Copy) || !eq(f1, adapted) || eq(f1, f2) || eq(f1, null)) return 6;",
+			"\t// Arrays and classes (reference identity).",
+			"\tvar a1:Dynamic = [1, 2], a2:Dynamic = [1, 2];",
+			"\tif (!eq(a1, a1) || eq(a1, a2) || eq(a1, null)) return 7;",
+			"\tvar b1:Dynamic = new BaseCls(1), b2:Dynamic = new BaseCls(1), sub1:Dynamic = new SubCls(1);",
+			"\tif (!eq(b1, b1) || eq(b1, b2) || eq(b1, sub1) || !eq(sub1, sub1)) return 8;",
+			"\t// Unit enums (same constructor, different constructor, different enum with same tag 0).",
+			"\tvar cRed1:Dynamic = Color.Red, cRed2:Dynamic = Color.Red, cBlue:Dynamic = Color.Blue, mHappy:Dynamic = Mood.Happy;",
+			"\tif (!eq(cRed1, cRed2) || eq(cRed1, cBlue) || eq(cRed1, mHappy) || eq(cRed1, 0) || eq(cRed1, null)) return 9;",
+			"\tif (!req(cRed1, cRed2) || req(cRed1, cBlue) || req(cRed1, mHappy)) return 10;",
+			"\t// Payload and nested enums.",
+			"\tvar o1:Dynamic = Outer.Wrap(Inner.Num(9), \"ok\");",
+			"\tvar o2:Dynamic = Outer.Wrap(Inner.Num(9), \"ok\");",
+			"\tvar o3:Dynamic = Outer.Wrap(Inner.Num(10), \"ok\");",
+			"\tvar o4:Dynamic = Outer.Wrap(Inner.Empty, \"ok\");",
+			"\tvar oSolo:Dynamic = Outer.Solo;",
+			"\tif (!eq(o1, o2) || eq(o1, o3) || eq(o1, o4) || eq(o1, oSolo) || !eq(oSolo, Outer.Solo)) return 11;",
+			"\tif (!req(o1, o2) || req(o1, o3) || !req(oSolo, Outer.Solo)) return 12;",
+			"\t// Recursive enums (typed payload and Dynamic payload).",
+			"\tvar t1:Dynamic = Tree.Branch(Tree.Leaf(1), Tree.Branch(Tree.Leaf(2), Tree.Leaf(3)));",
+			"\tvar t2:Dynamic = Tree.Branch(Tree.Leaf(1), Tree.Branch(Tree.Leaf(2), Tree.Leaf(3)));",
+			"\tvar t3:Dynamic = Tree.Branch(Tree.Leaf(1), Tree.Branch(Tree.Leaf(2), Tree.Leaf(4)));",
+			"\tif (!eq(t1, t2) || eq(t1, t3) || eq(t1, o1) || !req(t1, t2) || req(t1, t3)) return 13;",
+			"\tvar d1:Dynamic = DynNode.Pair(DynNode.Val(7), \"x\");",
+			"\tvar d2:Dynamic = DynNode.Pair(DynNode.Val(7), \"x\");",
+			"\tvar d3:Dynamic = DynNode.Pair(DynNode.Val(8), \"x\");",
+			"\tif (!eq(d1, d2) || eq(d1, d3)) return 14;",
+			"\t// Non-equatable enum: same type throws in ==, cross-type returns false, Type.enumEq compares structurally.",
+			"\tvar op1:Dynamic = OpaquePayload.Secret(5), op2:Dynamic = OpaquePayload.Secret(5), op3:Dynamic = OpaquePayload.Secret(6);",
+			"\tif (!throwsMsg(() -> eq(op1, op2), \"Enum value does not conform to Equatable\")) return 15;",
+			"\tif (eq(op1, cRed1) || eq(op1, null) || eq(op1, b1) || eq(op1, new EqPair(1, 2))) return 16;",
+			"\tif (!req(op1, op2) || req(op1, op3) || req(op1, cRed1)) return 17;",
+			"\t// Custom equals vs reflective Type.enumEq.",
+			"\tvar ce1:Dynamic = CustomEq.Entry(1, \"a\"), ce2:Dynamic = CustomEq.Entry(1, \"b\"), ce3:Dynamic = CustomEq.Entry(2, \"a\");",
+			"\tif (!eq(ce1, ce2) || eq(ce1, ce3) || req(ce1, ce2) || !req(ce1, CustomEq.Entry(1, \"a\"))) return 18;",
+			"\t// Structs / value types (raw, interface-boxed, non-equatable, cross-types).",
+			"\tvar ifaceBox:HasId = new EqPair(3, 4);",
+			"\tvar sp1:Dynamic = new EqPair(3, 4), spBox:Dynamic = ifaceBox, spDiff:Dynamic = new EqPair(3, 5);",
+			"\tif (!eq(sp1, spBox) || !eq(spBox, sp1) || eq(sp1, spDiff) || eq(sp1, cRed1) || eq(sp1, b1) || eq(sp1, null)) return 19;",
+			"\tvar np1:Dynamic = new NonEqPair(1), np2:Dynamic = new NonEqPair(1);",
+			"\tif (!throwsMsg(() -> eq(np1, np2), \"Struct value does not conform to Equatable\")) return 20;",
+			"\tif (eq(np1, sp1) || eq(np1, op1) || eq(np1, null)) return 21;",
+			"\t// Type.typeof / Type.getClassName / Type.getEnumName.",
+			"\tif (Type.typeof(null) != TNull || Type.typeof(1) != TInt || Type.typeof(1.5) != TFloat) return 22;",
+			"\tif (Type.typeof(true) != TBool || Type.typeof(f1) != TFunction) return 23;",
+			"\tvar strOk = switch Type.typeof(\"s\") { case TClass(c): Type.getClassName(c) == \"String\"; default: false; };",
+			"\tvar clsOk = switch Type.typeof(sub1) { case TClass(c): Type.getClassName(c) == \"SubCls\"; default: false; };",
+			"\tvar enumUnitOk = switch Type.typeof(cRed1) { case TEnum(e): Type.getEnumName(e) == \"Color\"; default: false; };",
+			"\tvar enumPayOk = switch Type.typeof(t1) { case TEnum(e): Type.getEnumName(e) == \"Tree\"; default: false; };",
+			"\tvar anonOk = Type.typeof({x: 1}) == TObject;",
+			"\tif (!strOk || !clsOk || !enumUnitOk || !enumPayOk || !anonOk) return 24;",
+			"\t// __haxeon_value_type_name via failing Array<Dynamic> checked casts.",
+			"\tvar targetArr:Array<BaseCls> = [new BaseCls(0)];",
+			"\tvar dynArr:Array<Dynamic> = cast targetArr;",
+			"\tif (!throwsMsg(() -> dynArr.push(cRed1), \"Can't cast Color to BaseCls\")) return 25;",
+			"\tif (!throwsMsg(() -> dynArr.push(o1), \"Can't cast Outer to BaseCls\")) return 26;",
+			"\tif (!throwsMsg(() -> dynArr.push(t1), \"Can't cast Tree to BaseCls\")) return 27;",
+			"\tif (!throwsMsg(() -> dynArr.push(op1), \"Can't cast OpaquePayload to BaseCls\")) return 28;",
+			"\tif (!throwsMsg(() -> dynArr.push(\"bad\"), \"Can't cast String to BaseCls\")) return 29;",
+			"\tif (!throwsMsg(() -> dynArr.push(123), \"Can't cast Int to BaseCls\")) return 30;",
+			"\tif (!throwsMsg(() -> dynArr.push(true), \"Can't cast Bool to BaseCls\")) return 31;",
+			"\tif (!throwsMsg(() -> dynArr.push(a1), \"Can't cast Array to BaseCls\")) return 32;",
+			"\t// Unit enum array (EnumTag lane storage) and payload enum array (shared anyref storage).",
+			"\tvar colorArr:Array<Color> = [Color.Red];",
+			"\tvar colorView:Array<Dynamic> = cast colorArr;",
+			"\tcolorView.push(Color.Blue);",
+			"\tif (colorArr.length != 2 || colorArr[1] != Color.Blue) return 33;",
+			"\tif (!throwsMsg(() -> colorView.push(mHappy), \"Array element type mismatch\")) return 34;",
+			"\tif (!throwsMsg(() -> colorView.push(sub1), \"Array element type mismatch\")) return 35;",
+			"\tvar outerArr:Array<Outer> = [Outer.Solo];",
+			"\tvar outerView:Array<Dynamic> = cast outerArr;",
+			"\touterView.push(o1);",
+			"\tif (outerArr.length != 2 || outerArr[1] != o1) return 36;",
+			"\tif (!throwsMsg(() -> outerView.push(mHappy), \"Can't cast Mood to Outer\")) return 37;",
+			"\tif (!throwsMsg(() -> outerView.push(sub1), \"Can't cast SubCls to Outer\")) return 38;",
+			"\treturn 42;",
+			"}"
+		].join("\n");
+		var compiler = new Compiler("stdlib");
+		compiler.livePatching = false;
+		compiler.options = new compiler.CompileOptions({compatHaxe: true});
+		compiler.configure("wasm-gc", "", ["target=wasm-gc"]);
+		compiler.update("Main.hx", source);
+		var ir = compiler.compile("Main").ir;
+		var compiled = new compiler.backend.wasm.WasmBackend().compile(ir, {
+			target: WasmGc,
+			debugNames: true
+		});
+		var path = "out/demand-dynamic-equal-typename-edge-cases-wasm-gc.wasm";
+		sys.io.File.saveBytes(path, compiled.bytes);
+		var js = [
+			'const fs=require("fs"),b=fs.readFileSync(process.argv[1]);',
+			'if(!WebAssembly.validate(b))throw Error("invalid wasm");',
+			'const e=new WebAssembly.Instance(new WebAssembly.Module(b)).exports;',
+			'const r=e.main();if(r!==42)throw Error("expected 42, got "+r);'
+		].join("");
+		var child = new sys.io.Process("node", ["-e", js, path]);
+		var output = child.stdout.readAll().toString(),
+			error = child.stderr.readAll().toString(),
+			code = child.exitCode();
+		child.close();
+		if (sys.FileSystem.exists(path))
+			sys.FileSystem.deleteFile(path);
+		expect(code == 0, 'Wasm GC edge cases Node.js execution failed ($code): $output $error');
 	}
 
 	/** Functions exceeding `MAX_LOCALS` still coalesce block-local temporaries cleanly. */

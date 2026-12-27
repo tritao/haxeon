@@ -715,19 +715,22 @@ class WasmGcDynamicArrays {
 			body.push(Else);
 		}
 		if (plan.enumRootTypeIndex >= 0) {
-			var liveEnums = [
-				for (enumDecl in program.enums)
-					if (plan.hasEnumType(enumDecl.name) && (live.reflects || live.enums.exists(enumDecl.name)))
-					enumDecl
-			];
-			if (liveEnums.length > 0) {
+			var enumIdLocal = allocateLocal(I32),
+				entryLocal = allocateLocal(I32),
+				lookup = gc.emitEnumNameLookup(enumIdLocal, entryLocal, result);
+			if (lookup.length > 0) {
 				push([
 					LocalGet(valueLocal),
 					RefTest({nullable: false, heap: Type(plan.enumRootTypeIndex)}),
-					If(null)
+					If(null),
+					LocalGet(valueLocal),
+					RefCast({nullable: false, heap: Type(plan.enumRootTypeIndex)}),
+					StructGet(plan.enumRootTypeIndex, WasmGcTypePlan.ENUM_META_FIELD),
+					I32Const(1),
+					I32ShrU,
+					LocalSet(enumIdLocal)
 				]);
-				for (enumDecl in liveEnums)
-					when([RefTest({nullable: false, heap: Type(plan.enumType(enumDecl.name))})], enumDecl.name);
+				push(lookup);
 				body.push(End);
 			}
 		}
@@ -1087,8 +1090,14 @@ class WasmGcDynamicArrays {
 		}
 		for (entry in nonClassObjects)
 			emitRefTestArm(typeId(entry.type), entry.wasmType);
-		for (entry in enumElements)
-			emitRefTestArm(typeId(entry.type), entry.wasmType);
+		if (enumElements.length > 0 && plan.enumRootTypeIndex >= 0) {
+			var enumTypeIds = [for (entry in enumElements) typeId(entry.type)],
+				isEnumTarget = allocateLocal(I32);
+			push(gc.emitSparseIdSetTest(typeLocal, enumTypeIds, allocateLocal, isEnumTarget));
+			push([LocalGet(isEnumTarget), If(null)]);
+			push(gc.emitEnumTypeTest(valueLocal, typeLocal));
+			push([I32Const(0), Return, End]);
+		}
 		for (entry in iterators)
 			emitRefTestArm(typeId(entry.type), entry.wasmType);
 		if (interfaces.length > 0) {
