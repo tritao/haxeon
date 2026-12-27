@@ -84,7 +84,9 @@ class FrontendLoweringPhase {
 		for (name in context.exportedFunctions())
 			roots.push(name);
 		roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_RAISE);
-		if (!context.isWasmTarget())
+		if (context.isWasmTarget())
+			roots.push(compiler.core.StdlibNames.WASM_STRINGS_INT_TO_STRING);
+		else
 			roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_INSTALL);
 		var probes:Array<IrFunction> = [],
 			probeMap = new compiler.core.Symbol.SymbolMap<IrFunction>(),
@@ -93,12 +95,8 @@ class FrontendLoweringPhase {
 		for (classDecl in typedNew.classes) {
 			roots.push(classDecl.name + ".__init__");
 			for (field in classDecl.fields)
-				if (field.isStatic && !field.isInline
+				if (field.isStatic && (field.isDynamicMethod == true || !field.isInline)
 					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)) {
-					if (field.isDynamicMethod == true) {
-						roots.push(classDecl.name + "." + field.name);
-						continue;
-					}
 					var global = classDecl.name + "." + field.name,
 						probeName = compiler.ir.pipeline.IrProgramInitializers.PROBE + global,
 						probe:IrFunction;
@@ -111,7 +109,8 @@ class FrontendLoweringPhase {
 						probe = compiler.ir.pipeline.IrProgramInitializers.staticInitializerProbe(generator, classDecl,
 							field);
 					probes.push(probe);
-					probeMap.set(compiler.core.Symbol.SymbolTable.intern(global), probe);
+					if (field.isDynamicMethod != true)
+						probeMap.set(compiler.core.Symbol.SymbolTable.intern(global), probe);
 					probeVersions.set(global, probe.version);
 				}
 		}
@@ -154,7 +153,8 @@ class FrontendLoweringPhase {
 		if (canDemandLower(build)) {
 			FrontendIrAssemblyPhase.prepareDemandTables(build);
 			var readyIr = new compiler.core.Symbol.SymbolMap<IrFunction>(),
-				deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>();
+				deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>(),
+				structurePrinters = FrontendIrAssemblyPhase.seedStructurePrinters(build, readyIr);
 			for (fn in functions)
 				deferredTyped.set(compiler.core.Symbol.SymbolTable.intern(fn.name), fn);
 			var staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
@@ -203,13 +203,20 @@ class FrontendLoweringPhase {
 				}, ir -> compiler.ir.analysis.IrEdges.ofTypes(ir, scratch));
 			for (worker in freeWorkers)
 				worker.releaseScratch();
+			if (structurePrinters != null)
+				for (symId in structurePrinters.keys()) {
+					walk.reached.remove(symId);
+					walk.stubSet.remove(symId);
+					walk.skippedIds.remove(symId);
+				}
 			for (symId in walk.reached.keys()) {
 				var ir = readyIr.get(symId);
 				if (ir != null)
 					generatedIr.push(ir);
 			}
 			for (stub in walk.stubs)
-				generatedIr.push(stub);
+				if (structurePrinters == null || !structurePrinters.exists(stub.symbol.symbolId()))
+					generatedIr.push(stub);
 			if (declaredMethods) {
 				var runtimeSymbols:Map<String, String> = [
 					for (native in build.irNatives)
@@ -501,8 +508,8 @@ class FrontendLoweringPhase {
 					if (previous != null)
 						build.demandPreviousIr.set(fn.name, previous);
 					state.units.setIr(fn.name, null);
-					state.units.setIrPending(fn.name, false);
 					state.units.setIrDeferred(fn.name, true);
+					state.units.setIrPending(fn.name, false);
 					build.demandChangedUnits.push({
 						module: module,
 						fn: fn,
@@ -514,8 +521,8 @@ class FrontendLoweringPhase {
 				if (canDemandLower && fn.releasedReaches != null
 					&& generation.kept(IrSymbol.of(fn.name).id) == null) {
 					state.units.setIr(fn.name, null);
-					state.units.setIrPending(fn.name, false);
 					state.units.setIrDeferred(fn.name, true);
+					state.units.setIrPending(fn.name, false);
 					continue;
 				}
 				var pre = preGenerated == null ? null : preGenerated[pos],
@@ -859,7 +866,11 @@ class FrontendLoweringPhase {
 		var typedNew = build.typed(),
 			declaredMethods = context.livePatching && !context.isWasmTarget(),
 			staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
-			rp = demandRootsAndProbes(build, true);
+			rp = demandRootsAndProbes(build, true),
+			liveRuntimeSymbols:Null<Map<String, String>> = declaredMethods ? [
+				for (native in build.irNatives)
+					if (native.symbol != native.name) native.name => native.symbol
+			] : null;
 
 		inline function commitLowered(module:String, fn:compiler.types.TypedAst.TypedFunction, ir:IrFunction,
 				rawReads:Null<compiler.ir.gen.IrGenerator.LoweringReads>, previous:Null<IrFunction>,
@@ -867,6 +878,19 @@ class FrontendLoweringPhase {
 			var key = ir.symbol.id,
 				kept = generation.kept(key),
 				reads = lowering.readsOf(queries, rawReads, generator.facts);
+			var liveSession = session, liveSyms = liveRuntimeSymbols;
+			if (declaredMethods && liveSession != null && fn.body != null && liveSyms != null) {
+				var fpMap:Map<String, Bool> = [],
+					flags = compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds.scanTyped(fn, liveSyms,
+						fpMap);
+				var fpList:Null<Array<String>> = null;
+				for (name in fpMap.keys()) {
+					if (fpList == null)
+						fpList = [];
+					fpList.push(name);
+				}
+				liveSession.liveRuntimeNeeds.set(ir.symbol.functionKey(), {flags: flags, fastPaths: fpList});
+			}
 			if (releasesBodies && fn.releasedReaches == null)
 				build.releasedBodies.push(fn);
 			if (previous == null && generated)
@@ -966,6 +990,7 @@ class FrontendLoweringPhase {
 		// Full on-demand walk: collect candidates across all build modules, using current owner on duplicates.
 		var owners = build.semanticAssembly.owners,
 			readyIr = new compiler.core.Symbol.SymbolMap<IrFunction>(),
+			structurePrinters = FrontendIrAssemblyPhase.seedStructurePrinters(build, readyIr),
 			deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>(),
 			deferredHeaderOnly:Null<compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>> = null,
 			fallbackModules:Null<compiler.core.Symbol.SymbolMap<String>> = null,
@@ -1099,11 +1124,25 @@ class FrontendLoweringPhase {
 			if (walk.reached.exists(symId))
 				continue;
 			var writable = context.state.writableState(entry.module, build.rollbackModules);
-			writable.units.setIrPending(entry.name, false);
 			if (entry.hasTyped)
 				writable.units.setIrDeferred(entry.name, true);
 			else
 				writable.units.setTypedBody(entry.name, false);
+			writable.units.setIrPending(entry.name, false);
+		}
+		var demandStubs = walk.stubs;
+		if (structurePrinters != null) {
+			for (symId in structurePrinters.keys()) {
+				walk.reached.remove(symId);
+				walk.stubSet.remove(symId);
+				walk.skippedIds.remove(symId);
+				readyIr.remove(symId);
+			}
+			var filteredStubs:Array<IrFunction> = [];
+			for (stub in demandStubs)
+				if (!structurePrinters.exists(stub.symbol.symbolId()))
+					filteredStubs.push(stub);
+			demandStubs = filteredStubs;
 		}
 
 		if (declaredMethods) {
@@ -1150,7 +1189,7 @@ class FrontendLoweringPhase {
 		}
 
 		build.demandReached = walk.reached;
-		build.demandStubs = walk.stubs;
+		build.demandStubs = demandStubs;
 		build.demandLowered = walk.loweredCount + fastLowered;
 		build.demandSkipped = walk.skippedCount;
 		build.demandSkippedIds = walk.skippedIds;
@@ -1160,7 +1199,7 @@ class FrontendLoweringPhase {
 			var snap = new compiler.ir.gen.IrDemandWalk.DemandIrSnapshot(build.semanticAssembly.entryPoint,
 				context.exportedFunctions(), declaredMethods,
 				context.isWasmTarget(), build.objects, build.interfaces, build.irNatives, build.irCNatives,
-				staticFields, rp.probeVersions, walk.reached, walk.stubs, walk.stubSet, walk.createdClassIds,
+				staticFields, rp.probeVersions, walk.reached, demandStubs, walk.stubSet, walk.createdClassIds,
 				walk.created, walk.seenSites, walk.calledNatives, walk.seenGlobals, walk.stringUsed,
 				build.unreachedRuntimeFlags, build.unreachedFastPaths, walk.skippedCount, walk.skippedIds);
 			session.demandIrSnapshot = snap;

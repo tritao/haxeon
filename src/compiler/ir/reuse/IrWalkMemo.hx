@@ -778,7 +778,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				for (entry in methodAdded) {
 					var key = entry.method.functionName.functionKey(),
 						fn = key < kept.length ? kept[key] : null;
-					if (inNow[key] == 0)
+					if (key >= inNow.length || inNow[key] == 0)
 						return false;
 					if (fn == null)
 						for (candidate in functions)
@@ -786,7 +786,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 								fn = candidate;
 								break;
 							}
-					if (!inertByKey(key, entry.object, fn, inBefore[key] == 0))
+					if (!inertByKey(key, entry.object, fn, key >= inBefore.length || inBefore[key] == 0))
 						return false;
 				}
 			if (methodRemoved != null)

@@ -656,7 +656,12 @@ class IrDemandWalk {
 				missingBodies.push(header.name);
 				if (root)
 					createTypedSignature(header);
+				return;
 			}
+		}
+		if (StringTools.endsWith(symbol.name, "." + IrValueAndArrayLowering.ObservableReadMethod)) {
+			reachNamed(StdlibNames.CREATE_OBSERVABLE_SOURCE, false);
+			reachNamed(StdlibNames.RECORD_OBSERVABLE_READ, false);
 		}
 	}
 
@@ -1028,19 +1033,39 @@ class IrDemandWalk {
 								reach(found, false);
 						}
 					var curObj = index.objectById(cur);
-					if (curObj != null)
+					if (curObj != null && curObj.interfaces.length > 0) {
+						var seenIfaces:Null<SymbolMap<Bool>> = null;
+						var ifaceStack:Array<SymbolId> = [];
 						for (iface in curObj.interfaces) {
 							var ifaceId = SymbolTable.known(iface);
-							if (!ifaceId.isNone()) {
-								var ifaceMethods = sitesByType.get(ifaceId);
-								if (ifaceMethods != null)
-									for (method in ifaceMethods) {
-										var found = index.findMethodSymbol(name, method);
-										if (found != null)
-											reach(found, false);
-									}
-							}
+							if (!ifaceId.isNone())
+								ifaceStack.push(ifaceId);
 						}
+						while (ifaceStack.length > 0) {
+							var ifaceId = ifaceStack.pop();
+							if (ifaceId == null)
+								break;
+							if (seenIfaces != null && seenIfaces.exists(ifaceId))
+								continue;
+							if (seenIfaces == null)
+								seenIfaces = new SymbolMap<Bool>();
+							seenIfaces.set(ifaceId, true);
+							var ifaceMethods = sitesByType.get(ifaceId);
+							if (ifaceMethods != null)
+								for (method in ifaceMethods) {
+									var found = index.findMethodSymbol(name, method);
+									if (found != null)
+										reach(found, false);
+								}
+							var ifaceDecl = index.interfaceById(ifaceId);
+							if (ifaceDecl != null)
+								for (baseIface in ifaceDecl.bases) {
+									var baseId = SymbolTable.known(baseIface);
+									if (!baseId.isNone() && !seenIfaces.exists(baseId))
+										ifaceStack.push(baseId);
+								}
+						}
+					}
 					var base = bases.get(cur);
 					cur = base != null ? base : SymbolId.NONE;
 				}

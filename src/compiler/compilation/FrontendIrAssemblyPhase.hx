@@ -806,6 +806,35 @@ class FrontendIrAssemblyPhase {
 		return context.natives.signatures().exists("__std_string");
 
 	/**
+	 * Adds the anonymous structure `__string` printers already prepared by `publishObjects` into `readyIr` for `IrDemandWalk`,
+	 * returning their symbol ids so the caller excludes them from module-owned `cached` (since `assembleTables` appends them).
+	 */
+	public static function seedStructurePrinters(build:FrontendBuild,
+			readyIr:compiler.core.Symbol.SymbolMap<IrFunction>):Null<compiler.core.Symbol.SymbolMap<Bool>> {
+		if (!printsStructures(build.context))
+			return null;
+		var state = build.context.state,
+			queries = state.queries,
+			generation = state.irGeneration,
+			seeded:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
+		for (object in build.objects)
+			if (object.methods.length == 1 && object.methods[0].name == "__string"
+				&& compiler.semantic.SemanticSignature.isAnonymousName(object.name)
+				&& object.methods[0].functionName.name == IrProgramAssembler.anonymousStringName(object.name)) {
+				var sym = object.methods[0].functionName,
+					printer = generation.slotOf(sym.id);
+				if (generation.current(queries, printer)) {
+					var fn = generation.value(printer), symId = sym.symbolId();
+					readyIr.set(symId, fn);
+					if (seeded == null)
+						seeded = new compiler.core.Symbol.SymbolMap<Bool>();
+					seeded.set(symId, true);
+				}
+			}
+		return seeded;
+	}
+
+	/**
 	 * Prepares the declaration tables (`irNatives`, `irCNatives`, `objects`, `interfaces`, `enums`, `liveInitializers`) needed
 	 * before on-demand IR generation; `assembleTables` reuses them directly when `build.tablesPrepared` is true.
 	 */

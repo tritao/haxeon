@@ -7,6 +7,7 @@ import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrFunction;
 import compiler.ir.IrOpcode;
+import compiler.semantic.GeneratedNames;
 import compiler.semantic.LambdaName;
 import compiler.semantic.ModuleFields;
 import compiler.semantic.TypeStatics;
@@ -222,13 +223,18 @@ class StaticInitializationOrder {
 	function reference(callee:String):Void {
 		if (instanceMethods.exists(callee))
 			return;
+		var origin = GeneratedNames.specializationOrigin(callee);
+		if (origin != callee && instanceMethods.exists(origin))
+			return;
 		var owner = memberOwners.get(callee);
+		if (owner == null && origin != callee)
+			owner = memberOwners.get(origin);
 		if (owner == null && !LambdaName.is(callee)) {
 			// A module function (`pack.Mod.f`) is a member of its module, as its variables are: Haxe keeps both in one class. So is
 			// an abstract's static method (`pack.Counter.total`) of the abstract, whose statics its storage class keeps.
-			var dot = callee.lastIndexOf(".");
+			var dot = origin.lastIndexOf(".");
 			if (dot > 0) {
-				var prefix = callee.substr(0, dot), statics = TypeStatics.storageName(prefix);
+				var prefix = origin.substr(0, dot), statics = TypeStatics.storageName(prefix);
 				owner = classes.exists(statics) ? statics : ModuleFields.storageName(prefix);
 			}
 		}
@@ -486,18 +492,41 @@ class StaticInitializationKept {
 			return null;
 		if (!((descriptors.length == 0 && held.descriptors.length == 0) || descriptors == held.descriptors))
 			return null;
-		if (ordered.length != held.ordered.length || functions.length != held.functions.length)
+		if (ordered.length != held.ordered.length)
 			return null;
 		for (i in 0...ordered.length)
 			if (ordered[i] != held.ordered[i]
 				&& (!sameForOrder(ordered[i], held.ordered[i]) || !sameInitializedFields(ordered[i], held.ordered[i])))
 				return null;
-		for (i in 0...functions.length) {
-			var fn = functions[i], prev = held.functions[i];
-			if (fn != prev) {
-				if (fn.name != prev.name)
-					return null;
-				if (held.walked.exists(fn.name) && !sameWalkReferences(references(fn), references(prev)))
+		var aligned = functions.length == held.functions.length;
+		if (aligned)
+			for (i in 0...functions.length) {
+				var fn = functions[i], prev = held.functions[i];
+				if (fn != prev) {
+					if (fn.name != prev.name) {
+						aligned = false;
+						break;
+					}
+					if (held.walked.exists(fn.name) && !sameWalkReferences(references(fn), references(prev)))
+						return null;
+				}
+			}
+		if (!aligned) {
+			// Demand lowering can add or drop functions unrelated to static initialization: verify only the functions
+			// that static initialization walked (which includes every class's `__init__`).
+			var prevByName:Map<String, IrFunction> = [], curByName:Map<String, IrFunction> = [];
+			for (fn in held.functions)
+				if (held.walked.exists(fn.name))
+					prevByName.set(fn.name, fn);
+			for (fn in functions)
+				if (held.walked.exists(fn.name))
+					curByName.set(fn.name, fn);
+			for (name in held.walked.keys()) {
+				var prev = prevByName.get(name), cur = curByName.get(name);
+				if (prev == null) {
+					if (cur != null)
+						return null;
+				} else if (cur == null || (cur != prev && !sameWalkReferences(references(cur), references(prev))))
 					return null;
 			}
 		}

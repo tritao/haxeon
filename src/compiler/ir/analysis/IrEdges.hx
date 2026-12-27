@@ -1,6 +1,7 @@
 package compiler.ir.analysis;
 
 import compiler.core.InternalError;
+import compiler.core.StdlibNames;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
@@ -165,6 +166,8 @@ class IrEdges {
 			switch opcode {
 				case IrOpcode.NewObject:
 					edges.add(Construct, body.symbol(row).id);
+				case IrOpcode.TypeDescriptor:
+					edges.add(Construct, SymbolTable.intern(StdlibNames.TYPE_DESCRIPTOR).toInt());
 				case IrOpcode.MakeEnum:
 					edges.add(Convert, IrTypeIds.id(Enum(body.symbol(row).symbolId())));
 				case IrOpcode.ToDyn:
