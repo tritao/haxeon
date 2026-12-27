@@ -414,6 +414,7 @@ class CompilerSession {
 		var unitCache = request.unitCache;
 		active.eagerUnitLowering = request.compileUnit != null
 			|| (unitCache != null && !request.noOutput && active.options.keepSession
+			&& queryStore == null
 			&& (savedUnits == null || !savedUnits.hold(active.state, unitCache))
 			&& seededUnits.length < 1 + CompilationUnitSession.discoverDependencyPackages(request).length);
 		requestSources = [];

@@ -87,6 +87,12 @@ class CompilationContext {
 	/** See `Compiler.eagerUnitLowering`. */
 	public final eagerUnitLowering:Bool;
 
+	/**
+	 * Restored deferred units that a prior `DemandBodiesNeeded` retry proved are now reached and must be retyped instead of
+	 * restored header-only (`CompilationTransaction.run`, `StoredModules.restore`).
+	 */
+	public var forceDemandUnits:Null<Map<String, Bool>> = null;
+
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
 	/** The passes and self-checks this compile runs (`CompileOptions`). */

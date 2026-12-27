@@ -326,7 +326,8 @@ class SemanticAssembly {
 		var syntaxResolutions = new compiler.types.typing.SyntaxResolutions();
 		// A session a query store started keeps what typing made of a module the store holds, as if it had typed it.
 		var missing:Map<Int, compiler.semantic.DeclarationFacts.LostUnit> = [];
-		context.state.storedModules.restore(context.state, names, rollbackModules, missing);
+		context.state.storedModules.restore(context.state, names, rollbackModules, missing,
+			context.forceDemandUnits);
 		var allocatedAtStart = Collector.allocatedBytes();
 		var contributionReuseMs = 0.0, contributionRebuildMs = 0.0;
 		var modules = context.state.modules;

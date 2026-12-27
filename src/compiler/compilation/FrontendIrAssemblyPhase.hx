@@ -754,7 +754,7 @@ class FrontendIrAssemblyPhase {
 			}
 			order.keep(cached);
 			build.cached = cached;
-			dropUnusedKeyPathFields(build.typed(), cached);
+			dropUnusedKeyPathFields(build.typed(), cached, modules, names);
 			return;
 		}
 		var arranged = order.arranged(modules, names, name -> ownedFunction(build, name));
@@ -1497,7 +1497,8 @@ class FrontendIrAssemblyPhase {
 	 * only once the unused helpers are pruned, so the fields are settled here and a cache carried from the previous program
 	 * does not keep a field for a path nothing reads any more.
 	 */
-	public static function dropUnusedKeyPathFields(typed:TypedProgram, functions:Array<IrFunction>):Void {
+	public static function dropUnusedKeyPathFields(typed:TypedProgram, functions:Array<IrFunction>,
+			?modules:Map<String, compiler.modules.ModuleState>, ?names:Array<String>):Void {
 		var hasCacheClass = false;
 		for (entry in typed.classes)
 			if (entry.name.indexOf(compiler.types.typing.keypaths.KeyPathRuntime.CACHE_SEPARATOR) >= 0) {
@@ -1506,7 +1507,7 @@ class FrontendIrAssemblyPhase {
 			}
 		if (!hasCacheClass)
 			return;
-		var read:Map<String, Bool> = [];
+		var read:Map<String, Bool> = [], deferredFields:Null<Map<String, Bool>> = null;
 		for (fn in functions)
 			if (StringTools.startsWith(fn.name, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
 				{
@@ -1514,6 +1515,20 @@ class FrontendIrAssemblyPhase {
 				for (row in body.rows())
 					if (body.opcode(row) == compiler.ir.IrOpcode.GlobalGet)
 						read.set(body.symbol(row).name, true);
+			}
+		if (modules != null && names != null)
+			for (name in names) {
+				var state = modules.get(name);
+				if (state == null || !state.units.anyDeferred())
+					continue;
+				for (fnName => unit in state.units.all)
+					if (unit.irDeferred
+						&& StringTools.startsWith(fnName, compiler.types.typing.keypaths.KeyPathTyping.LITERAL_PREFIX))
+						{
+						if (deferredFields == null)
+							deferredFields = [];
+						deferredFields.set("$p$" + compiler.core.TextDigest.sha256(fnName).substr(0, 32), true);
+					}
 			}
 		var kept:Array<compiler.types.TypedAst.TypedClass> = [];
 		for (entry in typed.classes) {
@@ -1523,7 +1538,8 @@ class FrontendIrAssemblyPhase {
 			}
 			var fields = [
 				for (field in entry.fields)
-					if (!field.isStatic || read.exists(entry.name + "." + field.name)) field
+					if (!field.isStatic || read.exists(entry.name + "." + field.name)
+					|| (deferredFields != null && deferredFields.exists(field.name))) field
 			];
 			if (fields.length == 0)
 				continue;

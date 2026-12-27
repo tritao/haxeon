@@ -34,7 +34,7 @@ class CompilationTransaction {
 	}
 
 	public function run():CompileResult {
-		var attempts = 0;
+		var attempts = 0, forceDemandUnits:Null<Map<String, Bool>> = null;
 		while (true) {
 			var transactionStartedAt = Sys.time() * 1000.0;
 			compiler.publication.beforeCompile();
@@ -46,6 +46,7 @@ class CompilationTransaction {
 			var rollback:Map<String, compiler.modules.ModuleState> = inPlace ? [] : snapshot.modules;
 			try {
 				var context = new CompilationContext(compiler, candidate, indexSemantics);
+				context.forceDemandUnits = forceDemandUnits;
 				var frontendStartedAt = Sys.time() * 1000.0;
 				var result = CompilationPipeline.compile(context, entryModule, token, rollback,
 					transactionStartedAt, snapshotDoneAt, frontendStartedAt,
@@ -60,15 +61,23 @@ class CompilationTransaction {
 			} catch (needed:DemandBodiesNeeded) {
 				if (!inPlace)
 					compiler.state.undoUntaken();
-				if (++attempts > 4)
-					throw needed;
+				if (forceDemandUnits == null)
+					forceDemandUnits = [];
+				var addedNew = false;
 				for (entry in needed.missing) {
+					if (!forceDemandUnits.exists(entry.name)) {
+						forceDemandUnits.set(entry.name, true);
+						addedNew = true;
+					}
 					var mod = compiler.writableModule(entry.module);
-					if (mod != null) {
+					if (mod != null && mod.units.hasTyped(entry.name)) {
 						mod.units.removeFunction(entry.name);
 						mod.units.setIrPending(entry.name, true);
 					}
 				}
+				if (!addedNew || ++attempts > 32)
+					throw new compiler.core.InternalError('DemandBodiesNeeded failed to converge after $attempts retries: '
+						+ [for (m in needed.missing) m.module + ":" + m.name].join(", "));
 				continue;
 			} catch (error:haxe.Exception) {
 				// What the build wrote to the session's database and no commit took is undone at once, so the compiler's state reads as

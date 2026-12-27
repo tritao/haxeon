@@ -716,24 +716,35 @@ class FrontendLoweringPhase {
 				fn:compiler.types.TypedAst.TypedFunction}> = [];
 			for (name in build.names) {
 				var state = modules.get(name);
-				if (state == null || !state.units.anyPending())
+				if (state == null)
 					continue;
-				var pending = state.units.pendingNames();
-				for (functionName in pending) {
-					var fn = state.units.typed(functionName);
-					if (fn == null) {
-						// An in-memory pending unit (`typedAt != 0`) must always have its typed function.
-						if (state.units.typedAt(functionName) != 0)
-							throw new InternalError('Pending IR function "$functionName" has no typed function');
-						// A check-only unit restored from `.haxeon/queries` (`irPending == true, typed == null`) that
-						// was not demanded by this lowering build is cleared so subsequent builds can settle/stay lazy
-						// while still typing the unit if later demanded.
-						var writable = context.state.writableState(name, build.rollbackModules);
-						writable.units.setIrPending(functionName, false);
-						writable.units.setTypedBody(functionName, false);
-						continue;
+				if (state.units.anyPending()) {
+					var pending = state.units.pendingNames();
+					for (functionName in pending) {
+						var fn = state.units.typed(functionName);
+						if (fn == null) {
+							// An in-memory pending unit (`typedAt != 0`) must always have its typed function.
+							if (state.units.typedAt(functionName) != 0)
+								throw new InternalError('Pending IR function "$functionName" has no typed function');
+							// A check-only unit restored from `.haxeon/queries` (`irPending == true, typed == null`) that
+							// was not demanded by this lowering build is cleared so subsequent builds can settle/stay lazy
+							// while still typing the unit if later demanded.
+							var writable = context.state.writableState(name, build.rollbackModules);
+							writable.units.setIrPending(functionName, false);
+							writable.units.setTypedBody(functionName, false);
+							continue;
+						}
+						pendingEntries.push({module: name, functionName: functionName, fn: fn});
 					}
-					pendingEntries.push({module: name, functionName: functionName, fn: fn});
+				}
+				if (state.units.anyDeferred()) {
+					for (functionName => unit in state.units.all) {
+						if (!unit.irDeferred || unit.ir != null || unit.irPending)
+							continue;
+						var fn = unit.typed;
+						if (fn != null && fn.releasedReaches == null)
+							pendingEntries.push({module: name, functionName: functionName, fn: fn});
+					}
 				}
 			}
 			var preGenerated:Null<Array<Null<IrFunction>>> = null,
@@ -825,7 +836,15 @@ class FrontendLoweringPhase {
 			releasesBodies = session != null && !build.indexSemantics,
 			regenerated = build.regenerated,
 			checkReuse = context.options.checkReuse;
-		if (compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
+		var hasDeferred = false;
+		for (name in build.names) {
+			var state = modules.get(name);
+			if (state != null && state.units.anyDeferred()) {
+				hasDeferred = true;
+				break;
+			}
+		}
+		if (!hasDeferred && compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
 			build.demandReached = null;
 			build.demandStubs = [];
 			build.demandLowered = 0;

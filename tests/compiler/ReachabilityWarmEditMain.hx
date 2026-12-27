@@ -5,6 +5,7 @@ import compiler.Compiler;
 import compiler.ir.analysis.IrEntryPrune;
 import compiler.ir.reuse.IrLiveness;
 import compiler.ir.reuse.IrStageMemos;
+import compiler.query.QueryStore.StoredQueries;
 
 /**
  * Each walk the prune reads publishes one liveness value per function (`IrLiveness`): reached, a declaration only, or unreached. A
@@ -624,6 +625,37 @@ class ReachabilityWarmEditMain {
 		var liveThreeAfter = liveUsedAfter == null ? null : liveUsedAfter.units.get("Used.three");
 		if (liveThreeAfter == null || liveThreeAfter.ir == null || liveThreeAfter.irDeferred)
 			throw 'demand-ir live${check ? ", checked" : ""}: live edit reaching Used.three should lower it';
+
+		// Settled lazy query-store restart with a declaration-stubbed deferred method: an unconstructed class whose `toString()`
+		// is reached via `Std.string` and calls an unreached method (`detail()`) persists `detail` as `irDeferred = true` without
+		// IR. Restarting unchanged from the saved query store must still synthesize `detail`'s declaration stub (instead of
+		// skipping `IrDemandWalk` and dropping the stub) so IR verification passes and output is byte-identical.
+		var stubFiles = [
+			"Ghost.hx"
+				=> "class Ghost {\n\tpublic function new() {}\n\tpublic function detail():String return \"ghost\";\n\tpublic function toString():String return detail();\n}\n"
+				+ "class GhostSub extends Ghost {\n\toverride public function detail():String return \"sub\";\n}\n",
+			"Main.hx"
+				=> "class Main {\n\tstatic function unused(g:Ghost):Int return g == null ? 0 : 1;\n\tstatic function main():Int { var x:Dynamic = 1; return '$x'.length; }\n}\n"
+		];
+		var stubCold = newCompiler(stubFiles, check);
+		var stubColdBytes = stubCold.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var ghostMod = stubCold.state.modules.get("Ghost");
+		var detailUnit = ghostMod == null ? null : ghostMod.units.get("Ghost.detail");
+		if (detailUnit == null || detailUnit.ir != null || !detailUnit.irDeferred)
+			throw 'demand-ir stub restart${check ? ", checked" : ""}: Ghost.detail should remain deferred without IR';
+		var storeBytes = stubCold.state.queries.save("demand-stub-restart", true).bytes();
+		var stubRestart = new Compiler("stdlib", null, null, new StoredQueries("demand-stub-restart", [storeBytes]));
+		stubRestart.livePatching = false;
+		stubRestart.developmentMetadata = false;
+		stubRestart.options = new CompileOptions({inlining: false, checkReuse: check, verifyIr: true});
+		stubRestart.addSourceRoot("stdlib");
+		for (path => text in stubFiles)
+			stubRestart.update(path, text);
+		if (!stubRestart.storeLoaded)
+			throw 'demand-ir stub restart${check ? ", checked" : ""}: query store failed to load';
+		var stubRestartBytes = stubRestart.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (stubColdBytes.compare(stubRestartBytes) != 0)
+			throw 'demand-ir stub restart${check ? ", checked" : ""}: restarted build differs from cold build';
 	}
 
 	/**

@@ -449,7 +449,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * is left to be typed.
 	 */
 	public function restore(state:SessionState, names:Array<String>, rollback:Map<String, ModuleState>,
-			missing:Map<Int, LostUnit>):Void {
+			missing:Map<Int, LostUnit>, ?forceDemandUnits:Map<String, Bool>):Void {
 		unresolved = false;
 		restoredInBuild = [];
 		restoredDeclarationsInBuild = false;
@@ -557,7 +557,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 							|| (!record.standalone && !specialization(unit.name))
 							|| state.irGeneration.kept(IrSymbol.of(unit.name).id) == null)
 							continue;
-						applyUnit(unit, state.writableState(name, rollback), state);
+						applyUnit(unit, state.writableState(name, rollback), state, forceDemandUnits);
 						restoredGenerated.set(unit.name, true);
 					}
 				}
@@ -565,7 +565,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				skipped.set(name, true);
 				continue;
 			}
-			apply(stored, state.writableState(name, rollback), state);
+			apply(stored, state.writableState(name, rollback), state, forceDemandUnits);
 			// The store holds the record as restored. The build may still change the module it goes on with, so the state is not
 			// taken as written: a save compares the module's record with this digest (`capture`).
 			written.set(name, new WrittenRecord(null, record.digest));
@@ -650,7 +650,16 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		return !(unit.recorded && facts.unitRecord(facts.existing(FactAspect.Unit, unit.name)) == null)
 			&& !(unit.typed != null && !unit.irDeferred && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null);
 
-	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState):Void {
+	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState,
+			?forceDemandUnits:Map<String, Bool>):Void {
+		if (unit.irDeferred && forceDemandUnits != null && forceDemandUnits.exists(unit.name)) {
+			if (unit.openedStructures != null)
+				module.units.setOpenedStructures(unit.name, unit.openedStructures);
+			if (unit.lintFacts != null)
+				module.units.setLintFacts(unit.name, unit.lintFacts);
+			module.units.setIrPending(unit.name, true);
+			return;
+		}
 		var typed = unit.typed;
 		if (typed != null) {
 			module.units.setTyped(unit.name, typed, module.revision, unit.openedStructures);
@@ -671,9 +680,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			module.units.setDeferredMentions(unit.name, unit.deferredMentions);
 	}
 
-	static function apply(stored:RestoredModule, module:ModuleState, state:SessionState):Void {
+	static function apply(stored:RestoredModule, module:ModuleState, state:SessionState,
+			?forceDemandUnits:Map<String, Bool>):Void {
 		for (unit in stored.units)
-			applyUnit(unit, module, state);
+			applyUnit(unit, module, state, forceDemandUnits);
 		// The module was built at this text in the session the store was written from, as if this one had built it.
 		module.commitLastGood();
 		if (module.outline == null)
