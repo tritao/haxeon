@@ -11,6 +11,7 @@ import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.scalars.IrEscapeSroa;
+import compiler.ir.passes.scalars.IrScalarReplacement;
 
 class IrEscapeSroaMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -59,7 +60,30 @@ class IrEscapeSroaMain {
 			methods: [],
 			fields: [{name: "x", type: I32}]
 		};
-		return [pair, subPair, holder, vec];
+		var bufBox:IrObject = {
+			name: "BufBox",
+			base: null,
+			isValue: false,
+			interfaces: [],
+			methods: [],
+			fields: [
+				{name: "handle", type: Abstract(SymbolTable.intern("hx_string_buffer"))},
+				{name: "len", type: I32}
+			]
+		};
+		var nestedStyle:IrObject = {
+			name: "NestedStyle",
+			base: null,
+			isValue: true,
+			interfaces: [],
+			methods: [],
+			fields: [
+				{name: "axis", type: Obj(SymbolTable.intern("Vec"))},
+				{name: "flag", type: Bool},
+				{name: "extra", type: I32}
+			]
+		};
+		return [pair, subPair, holder, vec, bufBox, nestedStyle];
 	}
 
 	static function makeEnums():Array<IrEnum> {
@@ -1520,6 +1544,188 @@ class IrEscapeSroaMain {
 		}
 	}
 
+	/**
+	 * Wave-3 `IrEscapeSroa`: ordinary heap objects holding `Abstract(_)` fields (such as `std.text.StringBuilder`'s
+	 * `Abstract(hx_string_buffer)`) are scalar-replaced when non-escaping, default to `ConstNull` when read before
+	 * initialization, and remain intact when escaping or mutated across an exception handler.
+	 */
+	static function testAbstractFieldSroa():Void {
+		var absType = IrType.Abstract(SymbolTable.intern("hx_string_buffer"));
+		var makeHelpers = () -> {
+			var mk = new IrBuilder();
+			mk.returnValue(mk.constNull(absType));
+			var useH = new IrBuilder();
+			useH.argument("h", absType);
+			var n = useH.argument("n", I32);
+			useH.returnValue(useH.add(n, useH.constInt(1)));
+			var esc = new IrBuilder();
+			var o = esc.argument("b", Obj(SymbolTable.intern("BufBox")));
+			esc.returnValue(esc.fieldGet(o, "len", I32));
+			return [
+				mk.finish("mk_buf", absType, Ordinary),
+				useH.finish("use_buf", I32, Ordinary),
+				esc.finish("esc_buf", I32, Ordinary)
+			];
+		};
+
+		// 1. Positive: non-escaping BufBox initialized in entry and read across loop (StringBuilder pattern).
+		{
+			var b = new IrBuilder(), n = b.argument("n", I32);
+			var entry = b.currentBlock(), header = b.createBlock(), step = b.createBlock(), exit = b.createBlock();
+			var obj = b.newObject("BufBox");
+			var h0 = b.call("mk_buf", [], absType);
+			b.fieldSet(obj, "handle", h0);
+			b.fieldSet(obj, "len", b.constInt(0));
+			var zero = b.constInt(0), one = b.constInt(1);
+			b.jump(header);
+			b.select(header);
+			var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+			var i = b.phi(I32, iIn);
+			b.branch(b.less(i, n), step, exit);
+			b.select(step);
+			var curH = b.fieldGet(obj, "handle", absType);
+			var curL = b.fieldGet(obj, "len", I32);
+			var nextL = b.call("use_buf", [curH, curL], I32);
+			b.fieldSet(obj, "len", nextL);
+			iIn.push({block: step.id, value: b.add(i, one)});
+			b.jump(header);
+			b.select(exit);
+			b.returnValue(b.fieldGet(obj, "len", I32));
+			var fn = b.finish("buf_loop", I32, Ordinary);
+			var out = runPass(fn);
+			expect(IrRows.count(out, IrOpcode.NewObject) == 0,
+				"non-escaping object with Abstract field should be scalar-replaced");
+			var prog = makeProgram([out].concat(makeHelpers()));
+			IrVerifier.verify(prog);
+			expect(new IrInterpreter(prog).run("buf_loop", [4]) == 4, "buf_loop result mismatch");
+		}
+
+		// 2. Positive: uninitialized Abstract field on one diamond arm defaults to ConstNull + Phi.
+		{
+			var b = new IrBuilder(), flag = b.argument("flag", Bool);
+			var thenB = b.createBlock(), joinB = b.createBlock();
+			var obj = b.newObject("BufBox");
+			b.branch(flag, thenB, joinB);
+			b.select(thenB);
+			b.fieldSet(obj, "handle", b.call("mk_buf", [], absType));
+			b.jump(joinB);
+			b.select(joinB);
+			var h = b.fieldGet(obj, "handle", absType);
+			b.returnValue(b.call("use_buf", [h, b.constInt(9)], I32));
+			var fn = b.finish("buf_diamond", I32, Ordinary);
+			var out = runPass(fn);
+			expect(IrRows.count(out, IrOpcode.NewObject) == 0,
+				"uninitialized Abstract field on one arm should scalar-replace with ConstNull default");
+			expect(IrRows.count(out, IrOpcode.Phi) == 1, "expected Phi merging Abstract handle and ConstNull");
+			var prog = makeProgram([out].concat(makeHelpers()));
+			IrVerifier.verify(prog);
+			expect(new IrInterpreter(prog).run("buf_diamond", [false]) == 10
+				&& new IrInterpreter(prog).run("buf_diamond", [true]) == 10, "buf_diamond result mismatch");
+		}
+
+		// 3. Negative: escaping BufBox passed to opaque call must NOT be eliminated.
+		{
+			var b = new IrBuilder();
+			var obj = b.newObject("BufBox");
+			b.fieldSet(obj, "handle", b.call("mk_buf", [], absType));
+			b.fieldSet(obj, "len", b.constInt(7));
+			b.returnValue(b.call("esc_buf", [obj], I32));
+			var fn = b.finish("buf_escape", I32, Ordinary);
+			var out = runPass(fn);
+			expect(IrRows.count(out, IrOpcode.NewObject) == 1, "escaping BufBox must NOT be eliminated");
+			var prog = makeProgram([out].concat(makeHelpers()));
+			IrVerifier.verify(prog);
+			expect(new IrInterpreter(prog).run("buf_escape", []) == 7, "buf_escape result mismatch");
+		}
+	}
+
+	/**
+	 * Wave-3 `IrScalarReplacement`: a non-escaping `ValueInit` with nested value fields (like `LayoutStyle`)
+	 * is heap-allocated if kept whole, so it is scalar-replaced even when it requires phis outside a loop
+	 * (`forcePhis = false`), while escaping or handler-mutated nested values remain untouched.
+	 */
+	static function testNestedValueWithPhisOutsideLoop():Void {
+		var objects = table();
+		var styleType = IrType.Obj(SymbolTable.intern("NestedStyle"));
+		var vecType = IrType.Obj(SymbolTable.intern("Vec"));
+
+		// 1. Positive: non-escaping NestedStyle written across a non-loop diamond (LayoutStyle pattern).
+		{
+			var b = new IrBuilder(), flag = b.argument("flag", Bool), base = b.argument("base", I32);
+			var armA = b.createBlock(), armB = b.createBlock(), join = b.createBlock();
+			var st = b.valueInit("NestedStyle");
+			var axis = b.fieldGet(st, "axis", vecType);
+			b.fieldSet(axis, "x", base);
+			b.branch(flag, armA, armB);
+			b.select(armA);
+			b.fieldSet(st, "flag", b.constBool(true));
+			b.fieldSet(st, "extra", b.constInt(10));
+			b.jump(join);
+			b.select(armB);
+			b.fieldSet(st, "flag", b.constBool(false));
+			b.fieldSet(st, "extra", b.constInt(25));
+			b.jump(join);
+			b.select(join);
+			var readAxis = b.fieldGet(st, "axis", vecType);
+			var ax = b.fieldGet(readAxis, "x", I32);
+			var ex = b.fieldGet(st, "extra", I32);
+			b.returnValue(b.add(ax, ex));
+			var fn = b.finish("nested_diamond", I32, Ordinary);
+			var out = IrScalarReplacement.rewriteBody(fn, objects, new IrPassScratch(), false, false);
+			expect(IrRows.count(out, IrOpcode.ValueInit) == 0,
+				"nested value object with phis outside a loop must be scalar-replaced");
+			var prog = makeProgram([out]);
+			IrVerifier.verify(prog);
+			var interp = new IrInterpreter(prog);
+			expect(interp.run("nested_diamond", [true, 5]) == 15 && interp.run("nested_diamond", [false, 5]) == 30,
+				"nested_diamond semantics mismatch");
+		}
+
+		// 2. Negative: escaping NestedStyle (returned) must NOT be replaced.
+		{
+			var b = new IrBuilder(), flag = b.argument("flag", Bool);
+			var armA = b.createBlock(), armB = b.createBlock(), join = b.createBlock();
+			var st = b.valueInit("NestedStyle");
+			b.branch(flag, armA, armB);
+			b.select(armA);
+			b.fieldSet(st, "extra", b.constInt(1));
+			b.jump(join);
+			b.select(armB);
+			b.fieldSet(st, "extra", b.constInt(2));
+			b.jump(join);
+			b.select(join);
+			b.returnValue(st);
+			var fn = b.finish("nested_escape", styleType, Ordinary);
+			var out = IrScalarReplacement.rewriteBody(fn, objects, new IrPassScratch(), false, false);
+			expect(IrRows.count(out, IrOpcode.ValueInit) == 1, "escaping NestedStyle must NOT be replaced");
+			IrVerifier.verify(makeProgram([out]));
+		}
+
+		// 3. Negative: NestedStyle mutated across a BeginTry handler region must NOT be replaced.
+		{
+			var b = new IrBuilder();
+			var tryB = b.createBlock(), catchB = b.createBlock(), after = b.createBlock();
+			var st = b.valueInit("NestedStyle");
+			b.fieldSet(st, "extra", b.constInt(3));
+			b.beginTry(catchB, after);
+			b.jump(tryB);
+			b.select(tryB);
+			b.fieldSet(st, "extra", b.constInt(9));
+			b.endTry(catchB);
+			b.jump(after);
+			b.select(catchB);
+			b.caught();
+			b.jump(after);
+			b.select(after);
+			b.returnValue(b.fieldGet(st, "extra", I32));
+			var fn = b.finish("nested_try", I32, Ordinary);
+			var out = IrScalarReplacement.rewriteBody(fn, objects, new IrPassScratch(), false, false);
+			expect(IrRows.count(out, IrOpcode.ValueInit) == 1,
+				"NestedStyle mutated across a BeginTry region must NOT be replaced");
+			IrVerifier.verify(makeProgram([out]));
+		}
+	}
+
 	static function main():Void {
 		testConditionalPublication();
 		testSingleBlockObject();
@@ -1538,6 +1744,8 @@ class IrEscapeSroaMain {
 		testObjectPhiWebs();
 		testEnumPhiWebs();
 		testEnumPhiWebsPreserved();
+		testAbstractFieldSroa();
+		testNestedValueWithPhisOutsideLoop();
 		Sys.println("PASS: IrEscapeSroa eliminates non-escaping objects/enums/arrays, prunes release bindings, and sinks conditional publications");
 	}
 }

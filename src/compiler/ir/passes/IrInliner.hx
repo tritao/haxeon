@@ -855,9 +855,12 @@ private class IrInlineBudget {
 	final room:Int;
 	var instructions:Int;
 	var growth = 0;
+	var loopGrowth = 0;
 	var inlines = 0;
 	var lastKind = 0;
 	var lastSize = 0;
+	var loopBlocksChecked = false;
+	var loopBlocks:Null<Array<Bool>> = null;
 
 	public function new(caller:IrBody) {
 		instructions = caller.instructionCount();
@@ -870,21 +873,32 @@ private class IrInlineBudget {
 		return inlines >= MaxInlines || instructions >= MaxInstructions;
 
 	/**
-	 * Whether the call at `row` of `body` may take `callee`, a form that may be spliced there. `closure`: the call was one of a
-	 * closure made in this body. Inlining a known closure or a callee given a fresh local object or closure removes an allocation
-	 * or indirect closure call that scalar replacement or devirtualization then takes apart, so only the absolute limits hold for it
-	 * and it does not burn the ordinary caller-growth room. A callee declared `inline` is likewise admitted past `room`, while still
-	 * charging `growth` so callers with many `@:inline` expansions do not also pull in unbounded ordinary callees.
+	 * Whether the call at `row` of `body` (in block `blockIndex`) may take `callee`, a form that may be spliced there.
+	 * `closure`: the call was one of a closure made in this body. Inlining a known closure or a callee given a fresh
+	 * local object or closure removes an allocation or indirect closure call that scalar replacement or devirtualization
+	 * then takes apart, so only the absolute limits hold for it and it does not burn the ordinary caller-growth room.
+	 * A callee declared `inline` is likewise admitted past `room`, while still charging `growth` so callers with many
+	 * `@:inline` expansions do not also pull in unbounded ordinary callees; tiny `inline` leaf accessors remain
+	 * eligible past `MaxInlines` while still charging `growth` and respecting `MaxInstructions`. Small callees inside
+	 * natural loops get a dedicated `loopGrowth` reserve so earlier cold/hinted inlines do not starve hot loops.
 	 */
-	public function admits(body:IrBody, row:Int, callee:IrBody, closure:Bool):Bool {
+	public function admits(body:IrBody, blockIndex:Int, row:Int, callee:IrBody, closure:Bool):Bool {
 		var size = callee.instructionCount();
 		if (replacesCall(body, row, callee, size)) {
 			lastKind = 0;
 			lastSize = size;
 			return true;
 		}
-		if (spent())
+		if (instructions >= MaxInstructions)
 			return false;
+		if (inlines >= MaxInlines) {
+			if (isTinyLeafInline(callee, size)) {
+				lastKind = 2;
+				lastSize = size;
+				return true;
+			}
+			return false;
+		}
 		if (closure || hasFreshLocalArgument(body, row)) {
 			lastKind = 1;
 			lastSize = size;
@@ -895,7 +909,50 @@ private class IrInlineBudget {
 			lastSize = size;
 			return true;
 		}
+		if (size <= IrInliner.SmallBudget && callee.blockCount() == 1 && loopGrowth + size <= room
+			&& isInLoop(body, blockIndex)) {
+			lastKind = 3;
+			lastSize = size;
+			return true;
+		}
 		return false;
+	}
+
+	/** Clears cached loop-block marks after a multi-block callee splits blocks in `body`. */
+	public inline function onExpand():Void {
+		loopBlocksChecked = false;
+		loopBlocks = null;
+	}
+
+	/** Lazily marks blocks belonging to a natural loop so only callers hitting `room` pay for loop analysis. */
+	function isInLoop(body:IrBody, blockIndex:Int):Bool {
+		if (!loopBlocksChecked) {
+			loopBlocksChecked = true;
+			if (body.blockCount() > 1 && body.mayContain(IrOpcode.Jump)) {
+				var scratch = IrPassScratch.worker();
+				var graph = scratch.bodyGraph.reset(body);
+				var loops = new compiler.ir.analysis.IrLoopForest(body, graph);
+				if (loops.count() > 0) {
+					var maxId = 0;
+					for (b in 0...body.blockCount()) {
+						var id = body.blockId(b);
+						if (id >= maxId)
+							maxId = id + 1;
+					}
+					var marks = [for (_ in 0...maxId) false];
+					for (li in 0...loops.count())
+						for (id in graph.order)
+							if (loops.contains(li, id) && id < maxId)
+								marks[id] = true;
+					loopBlocks = marks;
+				}
+			}
+		}
+		var marks = loopBlocks;
+		if (marks == null)
+			return false;
+		var id = body.blockId(blockIndex);
+		return id >= 0 && id < marks.length && marks[id];
 	}
 
 	static function hasFreshLocalArgument(body:IrBody, row:Int):Bool {
@@ -932,28 +989,76 @@ private class IrInlineBudget {
 	}
 
 	/**
-	 * Whether `callee` is no larger than the call at `row`: a field's getter or setter, a constant, one operation on the arguments.
-	 * An allocation or a checked cast is one row that a backend writes as many instructions, so a callee with one is not. Nor is one
-	 * that makes a call of its own beside other rows, such as a default-arguments entry: a longer call would replace the shorter,
-	 * and every caller would change with the arguments the entry fills in.
+	 * Whether `callee` is no larger than the call at `row`: a field's getter or setter, a constant, one operation
+	 * on the arguments, or a 1-call constant-argument tail wrapper (like `HashMap.set` forwarding to `setEntry(..., true)`).
+	 * `ConstVoid` emits zero instructions on every backend and is not counted. Allocations, checked casts, and
+	 * non-trivial wrappers are excluded.
 	 */
 	static function replacesCall(body:IrBody, row:Int, callee:IrBody, size:Int):Bool {
-		var operands = body.operandCount(row);
-		if (size > (operands > 1 ? operands : 1) || callee.blockCount() != 1)
+		if (callee.blockCount() != 1)
 			return false;
+		var operands = body.operandCount(row);
+		var limit = operands > 1 ? operands : 1;
+		// At most `limit` real ops + 1 ConstVoid, or 1 Call + 2 scalar constants + 1 ConstVoid.
+		var maxRows = (limit > 3 ? limit : 3) + 1;
+		if (size > maxRows)
+			return false;
+		var constOps = 0, otherOps = 0, directCalls = 0, indirectCalls = 0;
+		var term = callee.terminatorRow(0);
 		var made = callee.firstRow(0);
-		while (made >= 0) {
+		while (made >= 0 && made != term) {
 			switch callee.opcode(made) {
+				case IrOpcode.ConstVoid:
+				case IrOpcode.ConstBool, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+					IrOpcode.ConstNull:
+					constOps++;
 				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
-					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn:
+					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual,
+					IrOpcode.CNativeCall:
 					return false;
-				case IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure if (size > 1):
-					return false;
+				case IrOpcode.Call:
+					directCalls++;
+				case IrOpcode.MethodCall, IrOpcode.CallClosure:
+					indirectCalls++;
 				default:
+					otherOps++;
 			}
 			made = callee.nextRow(made);
 		}
-		return true;
+		if (indirectCalls > 0)
+			return indirectCalls == 1 && directCalls == 0 && otherOps == 0 && constOps == 0;
+		if (directCalls > 0)
+			return directCalls == 1 && otherOps == 0 && constOps <= 2;
+		return constOps + otherOps <= limit;
+	}
+
+	/**
+	 * A tiny single-block `inline`-hinted leaf accessor (e.g. `IrBody.output`, `IrBody.aux`, `TypedBody.poolAt`):
+	 * zero calls, allocations, or casts, with at most 3 non-constant ops and 3 scalar constants. Still charges
+	 * `growth` and respects `MaxInstructions`, so it never unlocks unrelated non-hint callees.
+	 */
+	static function isTinyLeafInline(callee:IrBody, size:Int):Bool {
+		if (!callee.inlineHint || callee.blockCount() != 1 || size > 7)
+			return false;
+		var constOps = 0, otherOps = 0;
+		var term = callee.terminatorRow(0);
+		var made = callee.firstRow(0);
+		while (made >= 0 && made != term) {
+			switch callee.opcode(made) {
+				case IrOpcode.ConstVoid:
+				case IrOpcode.ConstBool, IrOpcode.ConstInt, IrOpcode.ConstInt64, IrOpcode.ConstFloat,
+					IrOpcode.ConstNull:
+					constOps++;
+				case IrOpcode.NewObject, IrOpcode.ValueInit, IrOpcode.MakeEnum, IrOpcode.StaticClosure,
+					IrOpcode.InstanceClosure, IrOpcode.SafeCast, IrOpcode.ToDyn, IrOpcode.ToVirtual,
+					IrOpcode.Call, IrOpcode.MethodCall, IrOpcode.CallClosure, IrOpcode.CNativeCall:
+					return false;
+				default:
+					otherOps++;
+			}
+			made = callee.nextRow(made);
+		}
+		return otherOps <= 3 && constOps <= 3;
 	}
 
 	/** Counts the last admitted callee as inlined, before its rows are the caller's. */
@@ -964,6 +1069,8 @@ private class IrInlineBudget {
 		instructions += lastSize;
 		if (lastKind == 2)
 			growth += lastSize;
+		else if (lastKind == 3)
+			loopGrowth += lastSize;
 	}
 }
 
@@ -3058,7 +3165,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					}
 				}
 				callee = made || row < ownRows ? calleeOf(body, row) : null;
-				if (callee != null && budget.admits(body, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made)) {
 					call = row;
 					break;
 				}
@@ -3082,6 +3189,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 			nextBlock = passScratch.callExpansion.expand(body, index, call, callee, nextBlock,
 				needsReceiverCheck(body, call));
+			budget.onExpand();
 			expanded = true;
 			// Continue with the first inlined block, which holds no call site of the caller's own.
 			index++;
@@ -3564,7 +3672,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					}
 				}
 				callee = made || row < ownRows ? calleeOfWave(callerId, body, row, resolved) : null;
-				if (callee != null && budget.admits(body, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made)) {
 					call = row;
 					break;
 				}
@@ -3587,6 +3695,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
 				needsReceiverCheck(body, call));
+			budget.onExpand();
 			expanded = true;
 			index++;
 		}
@@ -3899,7 +4008,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 					}
 				}
 				callee = made || row < ownRows ? calleeOfMemoWave(callerId, body, row, resolved, worker) : null;
-				if (callee != null && budget.admits(body, row, callee, made)) {
+				if (callee != null && budget.admits(body, index, row, callee, made)) {
 					call = row;
 					break;
 				}
@@ -3925,6 +4034,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			}
 			nextBlock = scratch.callExpansion.expand(body, index, call, callee, nextBlock,
 				needsReceiverCheckWith(body, call, workerTable));
+			budget.onExpand();
 			expanded = true;
 			index++;
 		}

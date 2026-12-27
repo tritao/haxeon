@@ -481,16 +481,59 @@ Known costs and leftovers:
       `56,746 -> 56,665` (`-81 B`), total HL opcodes `4,043 -> 4,003` (`-40`),
       total Wasm-GC bytes `54,507 -> 54,505` (`-2 B`); `numeric` HL registers
       `181` and Wasm-GC max locals `14` unchanged.
+  - *Wave-3 real-program census wins (nested-value SRoA, `Abstract` escape SRoA,
+    GVN-before-LICM + post-LICM GVN, and structural `IrInlineBudget`):*
+    enabled phi-generating scalar replacement for heap-allocated nested value
+    objects (`IrScalarReplacement.replaceCandidates` matching
+    `IrNestedScalarReplacement.constructInPlace`, eliminating `LayoutStyle` /
+    `NodeStyle` local `ValueInit` allocations), added `Abstract(_)` field
+    support to `IrEscapeSroa.supportedFieldType` (eliminating non-escaping and
+    fresh-argument-cloned `std.text.StringBuilder` allocations across HL and
+    Wasm-GC), reordered `IrPostInlineCleanup` to run `IrGvn` before `IrLicm`
+    plus post-LICM `IrGvn` (collapsing duplicate loop length loads before LICM
+    counts `liveInts` and merging co-located hoisted expressions in preheaders),
+    and refined `IrInlineBudget` (`replacesCall` ignoring zero-cost `ConstVoid`
+    and admitting 1-call constant-argument tail wrappers like `HashMap.set`,
+    tiny `inline`-hinted leaf accessors past `MaxInlines` while still charging
+    `growth` and respecting `MaxInstructions`, and a lazy `loopGrowth` reserve
+    with `onExpand()` invalidation so cold/hinted preambles do not starve hot
+    loop calls):
+    - `ui_showcase` (HL): IR `localAllocations` `483 -> 46` (`-90.5%`,
+      weighted `574 -> 137`), `allocations` `6,708 -> 6,274` (`-434`),
+      `smallDirectCalls` `3,840 -> 3,578` (`-6.8%`, weighted `16,125 -> 10,235`,
+      `-36.5%`), `loopInvariantComputations` `100 -> 83` (`-17.0%`),
+      `repeatedLoads` `56 -> 2` (`-96.4%`), `IR_ESCAPE_SROA` `92 -> 127`
+      (`+38.0%`), emitted HL `New` `5,721 -> 5,285` (`-436`), `FieldGet`
+      `123,818 -> 93,722` (`-24.3%`), HL instructions `830,091 -> 769,975`
+      (`-60,116`, `-7.24%`), fn bytes `3,887,566 -> 3,576,948` (`-303.3 KB`,
+      `-7.99%`), functions `7,386 -> 7,309` (`-77`), artifact `.hl`
+      `4,183,408 -> 4,004,042` (`-175.2 KB`, `-4.29%`).
+    - `ui_showcase` (Wasm-GC): IR `localAllocations` `492 -> 43` (`-91.3%`,
+      weighted `513 -> 64`), `allocations` `16,776 -> 12,351` (`-4,425`,
+      `-26.4%`), `smallDirectCalls` `4,060 -> 3,132` (`-22.9%`, weighted
+      `30,926 -> 5,995`, `-80.6%`), `repeatedLoads` `30 -> 5` (`-83.3%`),
+      functions `10,167 -> 10,007` (`-160`), Wasm-GC locals `151,377 -> 151,306`
+      (`-71`), artifact `.wasm` `6,865,409 -> 6,870,776` (`+0.08%`).
+    - Self-compile (HL): IR `smallDirectCalls` `16,102 -> 14,796` (`-8.1%`,
+      weighted `351,990 -> 167,277`, `-52.5%`), `localAllocations` `1,140 ->
+      1,021` (`-10.4%`, 100% of local `StringBuilder` allocations eliminated),
+      `IR_ESCAPE_SROA` objects `999 -> 1,166` (`+16.7%`),
+      `loopInvariantComputations` `622 -> 600` (`-3.5%`), `IR_BCE` `2,826 ->
+      2,840` (`+14`), `IR_GVN` `13,615 -> 13,734` (`+119`), functions
+      `35,036 -> 34,990` (`-46`), HL `New` `29,261 -> 29,204` (`-57`), artifact
+      `.hl` `11,678,095 -> 11,686,524` (`+0.07%`).
   - *Ranked remaining post-optimization census opportunities* (static `8^depth`
     weighted on self-compile HL / `ui_showcase` HL after `IrPostInlineCleanup`):
     (1) `arrayReads`/`arrayWrites` in loops with opaque user calls or parallel
-    unrelated arrays (`41,551`/`27,350` in self-compile), (2) `smallDirectCalls`
-    (`16,060` / `3,872` remaining outside inline budgets), (3) loop-varying
-    `loopConversions` (`8,577` / `497`, mostly dynamic/array casts across
-    generic containers), (4) surviving `loopInvariantComputations` (`621` /
-    `100` after `IrLicm`), and (5) `loopObjectOrClosureAllocations` (`2,800` /
-    `222`) & `localAllocations` (`1,135` / `496`, mostly ordinary objects
-    passed to calls or nested inline value fields).
+    unrelated arrays (`41,907`/`27,481` in self-compile), (2) `smallDirectCalls`
+    (`14,796` / `3,578`, dominated by non-returning `Throw` helpers, `__init*`
+    callers, dispatch/wrap entries, and callers over `MaxInstructions = 3000`),
+    (3) loop-varying `loopConversions` (`8,771` / `501`, mostly dynamic/array
+    casts across generic containers), (4) surviving `loopInvariantComputations`
+    (`600` / `83`, ~85% intentionally unfused `Branch` comparisons kept fused
+    for HL JIT), and (5) `loopObjectOrClosureAllocations` (`2,900` / `220`,
+    escaping collections/records/interface-boxes) & `localAllocations` (`1,021`
+    / `46`, mostly dynamic-length sort scratch arrays and try-cell objects).
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /

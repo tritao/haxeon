@@ -12,6 +12,7 @@ import compiler.ir.passes.scalars.IrScalarArguments;
 class InlinerMain {
 	static function main():Void {
 		callerBudget();
+		wave3BudgetAndLoopReserve();
 		var scalarCalls = Frontend.compile("struct Pair { public var x:Int; public var y:Int; "
 			+ "public function new(x:Int, y:Int) { this.x = x; this.y = y; } } "
 			+ "function read(value:Pair):Int return value.x + value.y; "
@@ -598,6 +599,163 @@ class InlinerMain {
 			'a callee given a fresh local closure is admitted past the room so its closure devirtualizes ($how)');
 		expect(left("closureFirst", "applyClosure") == 0 && left("closureFirst", "medium") == 0,
 			'fresh local closure inlines do not starve ordinary callees ($how)');
+	}
+
+	/**
+	 * Wave-3 `IrInlineBudget` checks:
+	 * 1. A 1-call constant-argument tail wrapper (e.g. `HashMap.set` -> `setEntry(..., true)`) counts as
+	 *    `replacesCall` even in a huge caller (`> MaxInstructions`), while a wrapper with >2 constants or
+	 *    extra arithmetic (`forward`) does not.
+	 * 2. A tiny single-block `inline`-hinted leaf accessor (<= 3 non-const ops, <= 3 scalar constants, zero
+	 *    calls/allocs/casts) is still admitted past `MaxInlines` (48) while charging `growth` and respecting
+	 *    `MaxInstructions`, so it neither starves hot accessors nor unlocks unrelated non-hint callees.
+	 * 3. Small single-block callees inside a natural loop have a dedicated `loopGrowth` reserve so earlier
+	 *    cold/hinted preamble inlines do not starve hot loops (including after `expand()` splits a loop block).
+	 */
+	static function wave3BudgetAndLoopReserve():Void {
+		var build = () -> {
+			var made = new IrProgram("entry");
+			// Targets of 1-call tail wrappers (too big to inline themselves).
+			made.functions.push(sum("target", 40));
+			var t2 = new IrBuilder(), t2a = t2.argument("a", I32);
+			t2.argument("flag", Bool);
+			var t2sum = t2a;
+			for (_ in 0...40)
+				t2sum = t2.add(t2sum, t2a);
+			t2.returnValue(t2sum);
+			made.functions.push(t2.finish("target2", I32, Ordinary));
+
+			var t4 = new IrBuilder(), t4a = t4.argument("a", I32);
+			t4.argument("c1", I32);
+			t4.argument("c2", I32);
+			t4.argument("c3", I32);
+			var t4sum = t4a;
+			for (_ in 0...40)
+				t4sum = t4.add(t4sum, t4a);
+			t4.returnValue(t4sum);
+			made.functions.push(t4.finish("target4", I32, Ordinary));
+
+			// 1-call constant-arg void wrapper (like HashMap.set): ConstBool #1; Call target2; ConstVoid; Return.
+			var setWrap = new IrBuilder(), swA = setWrap.argument("a", I32);
+			setWrap.call("target2", [swA, setWrap.constBool(true)], I32);
+			setWrap.returnValue(setWrap.constVoid());
+			made.functions.push(setWrap.finish("constWrap", Void, Ordinary));
+
+			// Negative: 1-call wrapper with 3 scalar constants (> 2 cap) — must NOT count as replacesCall.
+			var wideWrap = new IrBuilder(), wwA = wideWrap.argument("a", I32);
+			wideWrap.returnValue(wideWrap.call("target4",
+				[wwA, wideWrap.constInt(1), wideWrap.constInt(2), wideWrap.constInt(3)], I32));
+			made.functions.push(wideWrap.finish("wideWrap", I32, Ordinary));
+
+			// Negative: 2-call wrapper — must NOT count as replacesCall.
+			var twoCalls = new IrBuilder(), tcA = twoCalls.argument("a", I32);
+			var tc1 = twoCalls.call("target", [tcA], I32);
+			twoCalls.returnValue(twoCalls.call("target", [tc1], I32));
+			made.functions.push(twoCalls.finish("twoCalls", I32, Ordinary));
+
+			// Tiny inline-hinted leaf (ConstInt; Mul; Add -> 2 non-const + 1 const): admitted past MaxInlines.
+			var tinyLeaf = new IrBuilder(), tlA = tinyLeaf.argument("a", I32);
+			var tlMul = tinyLeaf.mul(tlA, tinyLeaf.constInt(6));
+			tinyLeaf.returnValue(tinyLeaf.add(tlMul, tlA));
+			made.functions.push(tinyLeaf.finish("tinyLeaf", I32, Ordinary, null, true));
+
+			// Larger inline-hinted leaf (12 adds): must NOT bypass MaxInlines.
+			made.functions.push(sum("bigHint", 12, true));
+
+			// Medium non-hint callee (15 adds): fits SmallBudget (24) and loop reserve, not replacesCall.
+			made.functions.push(sum("loopMed", 15));
+
+			// Multi-block inline-hinted callee for testing `budget.onExpand()` inside a loop.
+			var branchHint = new IrBuilder(), bhA = branchHint.argument("a", I32);
+			var bhThen = branchHint.createBlock(), bhElse = branchHint.createBlock();
+			branchHint.branch(branchHint.less(bhA, branchHint.constInt(10)), bhThen, bhElse);
+			branchHint.select(bhThen);
+			branchHint.returnValue(branchHint.add(bhA, branchHint.constInt(1)));
+			branchHint.select(bhElse);
+			branchHint.returnValue(branchHint.sub(bhA, branchHint.constInt(1)));
+			made.functions.push(branchHint.finish("branchHint", I32, Ordinary, null, true));
+
+			// 1. Huge caller (> 3000 insns): admits constWrap, rejects wideWrap, twoCalls, tinyLeaf.
+			var huge = new IrBuilder(), hVal = huge.argument("v", I32), hCur = hVal;
+			for (_ in 0...3050)
+				hCur = huge.add(hCur, hVal);
+			huge.call("constWrap", [hCur], Void);
+			hCur = huge.call("wideWrap", [hCur], I32);
+			hCur = huge.call("twoCalls", [hCur], I32);
+			hCur = huge.call("tinyLeaf", [hCur], I32);
+			huge.returnValue(hCur);
+			made.functions.push(huge.finish("hugeCaller", I32, Ordinary));
+
+			// 2. Caller exhausting MaxInlines (48) with 50 inline-hinted calls, then calling tinyLeaf + bigHint + loopMed.
+			made.functions.push(sum("pad", 4, true));
+			var many = new IrBuilder(), mVal = many.argument("v", I32), mCur = mVal;
+			for (_ in 0...50)
+				mCur = many.call("pad", [mCur], I32);
+			mCur = many.call("tinyLeaf", [mCur], I32);
+			mCur = many.call("bigHint", [mCur], I32);
+			mCur = many.call("loopMed", [mCur], I32);
+			many.returnValue(mCur);
+			made.functions.push(many.finish("pastMaxInlines", I32, Ordinary));
+
+			// 3. Loop caller whose cold preamble burns `room` via `bigHint` calls, then runs a loop calling
+			//    `branchHint` (triggers `expand()` inside loop) and `loopMed`, plus a cold `loopMed` after loop.
+			var lc = new IrBuilder(), lcN = lc.argument("n", I32);
+			var pre = lc.currentBlock(), header = lc.createBlock(), body = lc.createBlock(), exit = lc.createBlock();
+			var acc0 = lcN;
+			// 10 * 12 = 120 > MinGrowth (96), exhausting `room` before entering the loop.
+			for (_ in 0...10)
+				acc0 = lc.call("bigHint", [acc0], I32);
+			var zero = lc.constInt(0), one = lc.constInt(1);
+			lc.jump(header);
+			lc.select(header);
+			var iIn:Array<IrPhiInput> = [{block: pre.id, value: zero}];
+			var aIn:Array<IrPhiInput> = [{block: pre.id, value: acc0}];
+			var i = lc.phi(I32, iIn), a = lc.phi(I32, aIn);
+			lc.branch(lc.less(i, lcN), body, exit);
+			lc.select(body);
+			var a1 = lc.call("branchHint", [a], I32);
+			var a2 = lc.call("loopMed", [a1], I32);
+			var nextI = lc.add(i, one);
+			iIn.push({block: body.id, value: nextI});
+			aIn.push({block: body.id, value: a2});
+			lc.jump(header);
+			lc.select(exit);
+			// Cold call outside the loop: must remain un-inlined because `room` was already exhausted.
+			var outVal = lc.call("loopMed", [a], I32);
+			lc.returnValue(outVal);
+			made.functions.push(lc.finish("loopCaller", I32, Ordinary));
+
+			made.functions.push(caller("entry", 0, ["hugeCaller", "pastMaxInlines", "loopCaller"]));
+			return made;
+		};
+
+		var verify = (built:IrProgram, how:String) -> {
+			var left = (name:String,
+				callee:String) -> callsIn(programFunction(built, name)).filter(call -> call == callee).length;
+			expect(left("hugeCaller", "constWrap") == 0,
+				'1-call constant-arg tail wrapper replaces call even in huge caller ($how)');
+			expect(left("hugeCaller", "wideWrap") == 1 && left("hugeCaller", "twoCalls") == 1,
+				'wrappers with >2 constants or >1 call do not bypass MaxInstructions ($how)');
+			expect(left("hugeCaller", "tinyLeaf") == 1,
+				'tinyLeaf still respects MaxInstructions in huge caller ($how)');
+			expect(left("pastMaxInlines", "tinyLeaf") == 0,
+				'tiny inline-hinted leaf is admitted past MaxInlines ($how)');
+			expect(left("pastMaxInlines", "bigHint") == 1 && left("pastMaxInlines", "loopMed") == 1,
+				'non-tiny hint and non-hint calls stay blocked past MaxInlines ($how)');
+			expect(left("loopCaller", "branchHint") == 0, 'hinted call in loop is expanded ($how)');
+			expect(left("loopCaller", "loopMed") == 1,
+				'in-loop loopMed is admitted by loop reserve after expand(), while cold exit loopMed stays ($how): ${left("loopCaller", "loopMed")}');
+		};
+
+		var cold = build();
+		IrInliner.run(cold, compiler.ir.pipeline.TargetProfile.hashLink);
+		IrVerifier.verify(cold);
+		verify(cold, "cold");
+
+		var session = new InlinerSession(), warm = build();
+		session.run(warm);
+		IrVerifier.verify(warm);
+		verify(warm, "session");
 	}
 
 	/** A function the test's source declares at its top, by the name it has in the program (`Frontend.functionName`). */

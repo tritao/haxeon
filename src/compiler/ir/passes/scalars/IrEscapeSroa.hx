@@ -2587,7 +2587,7 @@ class IrBodyEscapeSroa {
 		var held = IrTypeTools.valueType(declared);
 		return switch held {
 			case I32, I64, F32, F64, Bool, Dyn, Bytes, ManagedBytes, TypeRef, Array(_), Iterator(_), Virtual(_),
-				Enum(_), EnumTag(_), Nullable(_), Function(_, _):
+				Enum(_), EnumTag(_), Nullable(_), Function(_, _), Abstract(_):
 				true;
 			case Obj(nameSym): var name = nameSym.name();
 				var nested = objects.get(name);

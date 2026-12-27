@@ -349,7 +349,9 @@ class IrBodyScalarReplacement {
 				continue;
 			var descriptor = objects.get(typeName), replaced = false;
 			if (descriptor != null && IrScalarReplacement.hasValueField(descriptor, objects)) {
-				replaced = nested.tryReplace(this, object, typeName, home, allocation, hasHandlers, forcePhis, true);
+				// A value with nested value fields is heap-allocated if kept whole, so scalar-replacing it pays for its phis
+				// (matching `IrNestedScalarReplacement.constructInPlace`).
+				replaced = nested.tryReplace(this, object, typeName, home, allocation, hasHandlers, true, true);
 				// A trial that is taken back writes rows too, so the uses are listed again either way.
 				usesReady = false;
 			} else if (descriptor != null && usesAreFieldAccesses(candidate, home, allocation, descriptor, hasHandlers))

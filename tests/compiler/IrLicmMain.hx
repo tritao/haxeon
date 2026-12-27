@@ -12,6 +12,8 @@ import compiler.ir.IrVerifier;
 import compiler.ir.codec.IrBodyCodec;
 import compiler.ir.inspect.IrInterpreter;
 import compiler.ir.passes.IrLicm;
+import compiler.ir.passes.cleanup.IrPostInlineCleanup;
+import compiler.ir.pipeline.IrFunctionStages;
 
 class IrLicmMain {
 	static function expect(condition:Bool, message:String):Void {
@@ -79,6 +81,13 @@ class IrLicmMain {
 				library: "haxeon_runtime",
 				symbol: "__string_length",
 				arguments: [Bytes],
+				result: I32
+			},
+			{
+				name: "__bytes_length",
+				library: "haxeon_runtime",
+				symbol: "__bytes_length",
+				arguments: [ManagedBytes],
 				result: I32
 			},
 			{
@@ -1481,6 +1490,119 @@ class IrLicmMain {
 		IrVerifier.verify(makeProgram([fn2]));
 	}
 
+	/**
+	 * Wave-3 `IrPostInlineCleanup`: running GVN before LICM collapses duplicate `__bytes_length` calls to the
+	 * dominating preheader length BEFORE LICM counts `liveInts`, so the loop's `Sub(len, 4)` expressions stay
+	 * within `INTEGER_LIVE_BUDGET`, hoist to the preheader, and then post-LICM GVN merges all 4 hoisted `Sub`s
+	 * into a single `Sub` in the preheader (the `TextEditorLayout.wholeLineRects` pattern).
+	 */
+	static function testPostInlineGvnBeforeLicmUnblocksBudget():Void {
+		var b = new IrBuilder();
+		var buf = b.argument("buf", ManagedBytes);
+		var n = b.argument("n", I32);
+		var a1 = b.argument("a1", I32), a2 = b.argument("a2", I32), a3 = b.argument("a3", I32);
+		var entry = b.currentBlock(), header = b.createBlock(), check1 = b.createBlock(), check2 = b.createBlock();
+		var check3 = b.createBlock(), check4 = b.createBlock(), latch = b.createBlock(), exit = b.createBlock();
+
+		var preLen = b.call("__bytes_length", [buf], I32);
+		var zero = b.constInt(0), one = b.constInt(1);
+		b.jump(header);
+
+		b.select(header);
+		var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iIn), sum = b.phi(I32, sumIn);
+		// Pre-populate liveInts = 6 (i, sum, n, a1, a2, a3) + preLen = 7; without pre-LICM GVN, hoisting 4 duplicate
+		// __bytes_length calls would push liveInts to 10 >= INTEGER_LIVE_BUDGET (8) and block the Sub(len, 4) rows.
+		b.branch(b.less(i, n), check1, exit);
+
+		b.select(check1);
+		var l1 = b.call("__bytes_length", [buf], I32);
+		var s1 = b.sub(l1, b.constInt(4));
+		var t1 = b.add(sum, b.add(s1, a1));
+		b.branch(b.less(i, a2), check2, check3);
+
+		b.select(check2);
+		var l2 = b.call("__bytes_length", [buf], I32);
+		var s2 = b.sub(l2, b.constInt(4));
+		var t2 = b.add(t1, s2);
+		b.jump(check4);
+
+		b.select(check3);
+		var l3 = b.call("__bytes_length", [buf], I32);
+		var s3 = b.sub(l3, b.constInt(4));
+		var t3 = b.add(t1, b.add(s3, a3));
+		b.jump(check4);
+
+		b.select(check4);
+		var merged = b.phi(I32, [{block: check2.id, value: t2}, {block: check3.id, value: t3}]);
+		var l4 = b.call("__bytes_length", [buf], I32);
+		var s4 = b.sub(l4, b.constInt(4));
+		var t4 = b.add(merged, s4);
+		b.jump(latch);
+
+		b.select(latch);
+		var nextI = b.add(i, one);
+		iIn.push({block: latch.id, value: nextI});
+		sumIn.push({block: latch.id, value: b.add(t4, preLen)});
+		b.jump(header);
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = b.finish("gvn_before_licm", I32, Ordinary);
+		var prog = makeProgram([fn]);
+		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(prog));
+		prog.functions = IrFunctionStages.apply(IrPostInlineCleanup.STAGE,
+			new IrPostInlineCleanup(objects, new IrPassScratch(), null, false, false, false, false, false, false,
+			false, false, prog),
+			prog.functions);
+		IrVerifier.verify(prog);
+		var body = prog.functions[0].encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Sub) == 1,
+			'expected all 4 Sub(len, 4) to hoist and post-LICM GVN into 1 Sub in preheader, got ${countOpcodeInBlock(body, entry.id, IrOpcode.Sub)}');
+		for (bid in [check1.id, check2.id, check3.id, check4.id])
+			expect(countOpcodeInBlock(body, bid, IrOpcode.Sub) == 0,
+				'expected zero Sub remaining inside loop block $bid');
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.Call) == 1,
+			'expected only 1 __bytes_length call in preheader');
+		for (bid in [check1.id, check2.id, check3.id, check4.id])
+			expect(countOpcodeInBlock(body, bid, IrOpcode.Call) == 0,
+				'expected zero __bytes_length calls remaining inside loop block $bid');
+
+		// Negative soundness check: opaque call inside loop still prevents hoisting mutable FieldGet across it.
+		var b2 = new IrBuilder();
+		var box = b2.argument("box", Obj(SymbolTable.intern("Box")));
+		var n2 = b2.argument("n", I32);
+		var e2 = b2.currentBlock(), h2 = b2.createBlock(), s2 = b2.createBlock(), ex2 = b2.createBlock();
+		var z2 = b2.constInt(0), o2 = b2.constInt(1);
+		var preX = b2.fieldGet(box, "x", I32);
+		b2.jump(h2);
+		b2.select(h2);
+		var i2In:Array<IrPhiInput> = [{block: e2.id, value: z2}];
+		var accIn:Array<IrPhiInput> = [{block: e2.id, value: preX}];
+		var i2 = b2.phi(I32, i2In), acc = b2.phi(I32, accIn);
+		b2.branch(b2.less(i2, n2), s2, ex2);
+		b2.select(s2);
+		b2.call("opaque_box", [box], I32);
+		var loopX = b2.fieldGet(box, "x", I32);
+		i2In.push({block: s2.id, value: b2.add(i2, o2)});
+		accIn.push({block: s2.id, value: b2.add(acc, loopX)});
+		b2.jump(h2);
+		b2.select(ex2);
+		b2.returnValue(acc);
+		var fn2 = b2.finish("gvn_licm_opaque_barrier", I32, Ordinary);
+		var prog2 = makeProgram([fn2, makeHelperOpaque()]);
+		var objects2 = IrObjectTable.ofIndex(IrProgramIndex.of(prog2));
+		prog2.functions = IrFunctionStages.apply(IrPostInlineCleanup.STAGE,
+			new IrPostInlineCleanup(objects2, new IrPassScratch(), null, false, false, false, false, false, false,
+			false, false, prog2),
+			prog2.functions);
+		IrVerifier.verify(prog2);
+		expect(countOpcodeInBlock(prog2.functions[0].encodedBody(), s2.id, IrOpcode.FieldGet) == 1,
+			"FieldGet after opaque call in loop must NOT be CSEd or hoisted across the call");
+	}
+
 	public static function main():Void {
 		testIntegerPressure();
 		testHoistProfitability();
@@ -1506,6 +1628,7 @@ class IrLicmMain {
 		testNoHoistGuardedClassIdOnNullable();
 		testFloatPressureAndCallFieldGet();
 		testHoistLoopInvariantRefToDynAndRespectBudget();
+		testPostInlineGvnBeforeLicmUnblocksBudget();
 		Sys.println("OK");
 	}
 }

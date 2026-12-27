@@ -1,5 +1,5 @@
-; Nested values: the inner value of `declined` is written on one path only and needs phis, which are declined and rolled
-; back (with `declinedPair`), while `outer` and its inner value are replaced.
+; Nested values: an object with nested value fields (`branched`) is heap-allocated if kept whole, so it is scalar-replaced
+; with phis even outside a loop (alongside straight-line `outer`), while a flat value (`declinedPair`) still declines phis.
 test scalar-replacement
 object Inner value {
   a: I32
@@ -16,8 +16,8 @@ object Pair value {
 function Main.nested(%0 condition: Bool, %1 x: I32): I32 {
 b0:
   %10 declinedPair: Obj(Pair) = ValueInit
-  %12 declined: Obj(Outer) = ValueInit
-  %13 declinedInner: Obj(Inner) = FieldGet %12 @inner
+  %12 branched: Obj(Outer) = ValueInit
+  %13 branchedInner: Obj(Inner) = FieldGet %12 @inner
   %15 outer: Obj(Outer) = ValueInit
   %16 inner: Obj(Inner) = FieldGet %15 @inner
   FieldSet %16, %1 @a
@@ -38,17 +38,15 @@ expect
 function Main.nested(%0 condition: Bool, %1 x: I32): I32 {
 b0:
   %2 declinedPair: Obj(Pair) = ValueInit
-  %3 declined: Obj(Outer) = ValueInit
-  %4 declinedInner: Obj(Inner) = FieldGet %3 @inner
-  %5 "outer.$inline:6:scalar:5:inner:1:b:value": I32 = ConstInt
-  %6 total: I32 = Add %1, %5
+  %3 "branched.$inline:6:scalar:5:inner:1:a:value": I32 = ConstInt
+  %4 "outer.$inline:6:scalar:5:inner:1:b:value": I32 = ConstInt
+  %5 total: I32 = Add %1, %4
   Branch %0 [1, 2]
 b1:
-  FieldSet %4, %1 @a
   FieldSet %2, %1 @x
   Jump #2
 b2:
-  %7 joined: I32 = FieldGet %4 @a
-  %8 pairRead: I32 = FieldGet %2 @x
-  Return %6
+  %6 "branched.$inline:6:scalar:5:inner:1:a:value": I32 = Phi %3, %1 [0, 1]
+  %7 pairRead: I32 = FieldGet %2 @x
+  Return %5
 }

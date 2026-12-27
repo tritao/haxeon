@@ -326,8 +326,55 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			}
 		}
 
-		// 3. Loop-invariant code motion (sees BCE's UNCHECKED_AUX marks on the same thawed body).
-		var graphReady = false;
+		// 3. Dominator-tree GVN before LICM so duplicate loop loads/lengths collapse before LICM counts
+		//    register pressure and hoists invariant expressions (eliminating duplicate-hoist budget waste).
+		var gvnChanged = false;
+		if (currentBody.rowLimit() >= 3) {
+			if (memos != null && IrGvn.mayReadObjectFacts(currentBody))
+				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			var gvn = IrGvn.worker();
+			var count = gvn.analyze(currentBody, s.bodyGraph, objects, false);
+			if (count > 0) {
+				if (edited == null) {
+					var thawed = acquireEditable(currentBody, s);
+					if (thawed != currentBody && currentBody.edited)
+						gvn.analyze(thawed, s.bodyGraph, objects, false);
+					var before = thawed.edits;
+					gvn.apply(thawed);
+					if (thawed.edits != before) {
+						edited = thawed;
+						currentBody = thawed;
+						mutated = true;
+						gvnChanged = true;
+						if (gvnStatsEnabled) {
+							gvnPure += gvn.lastPure;
+							gvnArraySize += gvn.lastArraySize;
+							gvnFieldGet += gvn.lastFieldGet;
+							gvnFunctions++;
+						}
+					}
+				} else {
+					var before = edited.edits;
+					gvn.apply(edited);
+					if (edited.edits != before) {
+						mutated = true;
+						gvnChanged = true;
+						if (gvnStatsEnabled) {
+							gvnPure += gvn.lastPure;
+							gvnArraySize += gvn.lastArraySize;
+							gvnFieldGet += gvn.lastFieldGet;
+							gvnFunctions++;
+						}
+					}
+				}
+			}
+			gvn.releaseLargeBuffers();
+		}
+
+		// 4. Loop-invariant code motion (sees BCE's UNCHECKED_AUX marks and GVN's unified values).
 		var licmChanged = false;
 		if (currentBody.blockCount() > 1 && currentBody.mayContain(IrOpcode.Jump)) {
 			if (memos != null
@@ -339,7 +386,6 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			localScratch = s;
 			var licm = IrLicm.worker();
 			var count = licm.analyze(currentBody, s.bodyGraph, objects);
-			graphReady = true;
 			if (count > 0) {
 				if (edited == null) {
 					var thawed = acquireEditable(currentBody, s);
@@ -377,51 +423,31 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			licm.releaseLargeBuffers();
 		}
 
-		// 4. Dominator-tree GVN (reuses the same thawed body and IrBodyGraph when available).
-		var gvnChanged = false;
-		if (currentBody.rowLimit() >= 3) {
-			if (memos != null && IrGvn.mayReadObjectFacts(currentBody))
-				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
+		// 4.25. Post-LICM GVN on functions where LICM hoisted instructions: co-located hoisted ops in
+		//       preheaders now dominate each other and collapse to a single value (reusing LICM's IrBodyGraph).
+		if (licmChanged && edited != null && edited.rowLimit() >= 3) {
+			if (memos != null && IrGvn.mayReadObjectFacts(edited))
+				IrGvn.recordObjectFacts(edited, reader, FACT_OBJECT_IS_VALUE);
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
-			var gvn = IrGvn.worker();
-			var count = gvn.analyze(currentBody, s.bodyGraph, objects, graphReady);
-			if (count > 0) {
-				if (edited == null) {
-					var thawed = acquireEditable(currentBody, s);
-					if (thawed != currentBody && currentBody.edited)
-						gvn.analyze(thawed, s.bodyGraph, objects, false);
-					var before = thawed.edits;
-					gvn.apply(thawed);
-					if (thawed.edits != before) {
-						edited = thawed;
-						currentBody = thawed;
-						mutated = true;
-						gvnChanged = true;
-						if (gvnStatsEnabled) {
-							gvnPure += gvn.lastPure;
-							gvnArraySize += gvn.lastArraySize;
-							gvnFieldGet += gvn.lastFieldGet;
+			var gvn2 = IrGvn.worker();
+			var count2 = gvn2.analyze(edited, s.bodyGraph, objects, true);
+			if (count2 > 0) {
+				var before = edited.edits;
+				gvn2.apply(edited);
+				if (edited.edits != before) {
+					if (gvnStatsEnabled) {
+						gvnPure += gvn2.lastPure;
+						gvnArraySize += gvn2.lastArraySize;
+						gvnFieldGet += gvn2.lastFieldGet;
+						if (!gvnChanged)
 							gvnFunctions++;
-						}
 					}
-				} else {
-					var before = edited.edits;
-					gvn.apply(edited);
-					if (edited.edits != before) {
-						mutated = true;
-						gvnChanged = true;
-						if (gvnStatsEnabled) {
-							gvnPure += gvn.lastPure;
-							gvnArraySize += gvn.lastArraySize;
-							gvnFieldGet += gvn.lastFieldGet;
-							gvnFunctions++;
-						}
-					}
+					gvnChanged = true;
 				}
 			}
-			gvn.releaseLargeBuffers();
+			gvn2.releaseLargeBuffers();
 		}
 
 		// 4.5. Second-chance BCE on already-mutated bodies when LICM/GVN unified array/length values.
