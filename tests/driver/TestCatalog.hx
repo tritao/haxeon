@@ -434,6 +434,7 @@ class TestCatalog {
 		"SafeAnyMain",
 		"OptionalNewMain",
 		"ResultTryAndRangeMain",
+		"GenericFieldIncrementMain",
 		"StdReflectMirrorMain",
 		"NumericGenericsMain",
 		"TypedSerdeMain",

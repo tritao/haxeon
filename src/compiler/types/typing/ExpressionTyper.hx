@@ -3298,19 +3298,21 @@ class ExpressionTyper {
 		var typedTargetId = typeColumnarExpressionId(body, targetId, scope);
 		var targetType = b.exprTypeAt(typedTargetId);
 		if (sameType(targetType, TDynamic) || storesOtherThanNumber(storedTypeId(body, targetId, typedTargetId, scope)))
-			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope);
+			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope,
+				isInstanceFieldTargetId(b, typedTargetId));
 		if (!sameType(targetType, TInt) && !sameType(targetType, TFloat)
 			&& !targetType.match(TNativeScalar("f32"))
 			&& !isSizedInteger(targetType))
 			fail(DiagnosticCode.INCREMENT_TARGET, "Postfix increment requires a numeric target", span);
-		var resultId:TypedExprId = switch b.exprKindAt(typedTargetId) {
+		var targetExprId = unwrapRepresentedFieldId(b, typedTargetId);
+		var resultId:TypedExprId = switch b.exprKindAt(targetExprId) {
 			case KLocal:
-				b.emitPostfixLocalId(b.localAt(b.exprArg0At(typedTargetId)), delta, targetType, span);
-			case KCaptured if (isCellCapture(scope, b.stringAt(b.exprArg0At(typedTargetId)))):
-				b.emitPostfixCapturedId(b.stringAt(b.exprArg0At(typedTargetId)), delta, targetType, span);
+				b.emitPostfixLocalId(b.localAt(b.exprArg0At(targetExprId)), delta, targetType, span);
+			case KCaptured if (isCellCapture(scope, b.stringAt(b.exprArg0At(targetExprId)))):
+				b.emitPostfixCapturedId(b.stringAt(b.exprArg0At(targetExprId)), delta, targetType, span);
 			case KStaticField:
-				var owner = b.stringAt(b.exprArg0At(typedTargetId));
-				var name = b.stringAt(b.exprArg1At(typedTargetId));
+				var owner = b.stringAt(b.exprArg0At(targetExprId));
+				var name = b.stringAt(b.exprArg1At(targetExprId));
 				PropertyWriteRules.rejectStaticMutation(session, owner, name, span);
 				FinalFieldRules.rejectStaticMutation(session, owner, name, span);
 				var place = scope.places.staticField(owner, name, false);
@@ -3318,9 +3320,9 @@ class ExpressionTyper {
 					scope.invalidateExpression(place);
 				b.emitPostfixStaticFieldId(owner, name, delta, targetType, span);
 			case KField:
-				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
+				var objectId:TypedExprId = b.exprArg0At(targetExprId);
 				var objectType = b.exprTypeAt(objectId);
-				var name = b.stringAt(b.exprArg1At(typedTargetId));
+				var name = b.stringAt(b.exprArg1At(targetExprId));
 				PropertyWriteRules.rejectInstanceMutation(session, objectType, name, span);
 				switch objectType {
 					case TAnonymous(_, fields):
@@ -3336,8 +3338,8 @@ class ExpressionTyper {
 				scope.invalidateField(name);
 				b.emitPostfixFieldId(objectId, name, delta, targetType, span);
 			case KIndex:
-				FlowAnalysis.elementsStoredId(scope, b, b.exprArg0At(typedTargetId));
-				b.emitPostfixIndexId(b.exprArg0At(typedTargetId), b.exprArg1At(typedTargetId), delta, targetType,
+				FlowAnalysis.elementsStoredId(scope, b, b.exprArg0At(targetExprId));
+				b.emitPostfixIndexId(b.exprArg0At(targetExprId), b.exprArg1At(targetExprId), delta, targetType,
 					span);
 			default:
 				// An element an abstract reads and stores through `@:arrayAccess` methods.
@@ -3380,6 +3382,34 @@ class ExpressionTyper {
 	}
 
 	/**
+	 * A field read on a generic owner whose representation awaits elaboration (`TypeRepresentation.throughOwnerId`) arrives wrapped
+	 * in `Represented(Reads)` whose view is the `KField`; unwrap it so `++`/`--` targets that field directly.
+	 */
+	static function unwrapRepresentedFieldId(b:TypedBodyBuilder, id:TypedExprId):TypedExprId
+		return switch b.exprKindAt(id) {
+			case KParameterOperation if (b.exprAuxAt(id) == 1):
+				var op = b.exprParamOpAt(id);
+				if (op == null) id else switch op {
+					case Represented(decision) if (decision.shape.match(Reads(_, _))):
+						var viewId:TypedExprId = b.poolAt(b.exprArg1At(id));
+						b.exprKindAt(viewId) == KField ? viewId : id;
+					default: id;
+				};
+			default: id;
+		};
+
+	/** Whether `id` reads an instance field (possibly through a narrowing/ABI cast or deferred generic representation). */
+	static function isInstanceFieldTargetId(b:TypedBodyBuilder, id:TypedExprId):Bool
+		return switch b.exprKindAt(id) {
+			case KField: true;
+			case KCast | KAbiCast | KParameterConversion: isInstanceFieldTargetId(b, b.exprArg0At(id));
+			case KParameterOperation:
+				var unwrapped = unwrapRepresentedFieldId(b, id);
+				unwrapped != id && isInstanceFieldTargetId(b, unwrapped);
+			default: false;
+		};
+
+	/**
 	 * The type a place stores, not what flow narrowing has proved of its current value: after `count++` a `Null<Int>` local
 	 * reads as an Int, but it still holds a `Null<Int>`.
 	 */
@@ -3394,9 +3424,16 @@ class ExpressionTyper {
 			case KField:
 				var objectId:TypedExprId = b.exprArg0At(typedTargetId);
 				var name = b.stringAt(b.exprArg1At(typedTargetId));
-				session.representation.resolveField(b.exprTypeAt(objectId), name, b.exprSpanAt(typedTargetId)).semantic;
-			// A field or element flow has narrowed reads as a cast of what it stores.
-			case KCast: storedTypeId(body, targetId, b.exprArg0At(typedTargetId), scope);
+				var field = session.representation.resolveField(b.exprTypeAt(objectId), name,
+					b.exprSpanAt(typedTargetId));
+				storesOtherThanNumber(field.physical) ? field.physical : field.semantic;
+			// A field or element flow has narrowed reads as a cast of what it stores, and an erased generic field reads through an ABI cast.
+			case KCast | KAbiCast | KParameterConversion:
+				storedTypeId(body, targetId, b.exprArg0At(typedTargetId), scope);
+			case KParameterOperation:
+				var unwrapped = unwrapRepresentedFieldId(b, typedTargetId);
+				unwrapped != typedTargetId ? storedTypeId(body, targetId, unwrapped, scope)
+					: b.exprTypeAt(typedTargetId);
 			default: b.exprTypeAt(typedTargetId);
 		};
 	}
