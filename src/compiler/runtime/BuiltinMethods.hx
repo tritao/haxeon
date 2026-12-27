@@ -94,11 +94,8 @@ class BuiltinMethods {
 			type: "Float",
 			statics: ["PI", "E", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "NaN", "parse"],
 			methods: [
-				"abs", "min", "max", "clamp", "floor", "ceil", "round", "truncate", "toInt", "toInt64", "sqrt", "pow",
-				"exp",
-				"log", "sin",
-				"cos",
-				"tan", "atan2", "isNaN", "isFinite"
+				"abs", "min", "max", "clamp", "floor", "ceil", "round", "roundTo", "truncate", "toInt", "toInt64",
+				"sqrt", "pow", "exp", "log", "sin", "cos", "tan", "atan2", "isNaN", "isFinite"
 			]
 		},
 		{

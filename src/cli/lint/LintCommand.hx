@@ -93,7 +93,7 @@ class LintCommand {
 		+ "escaping-metadata, object-init-shorthand, constructor-params, single-arm-switch, result-try, "
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
 		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
-		+ "duplicate-branch, "
+		+ "duplicate-branch, math-round-overflow, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, mutex-defer-release, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat, manifest-policy";
 
@@ -413,6 +413,7 @@ class LintCommand {
 				checkDisposableInterface = selected.exists("disposable-interface"),
 				checkNanComparison = selected.exists("nan-comparison"),
 				checkDuplicateBranch = selected.exists("duplicate-branch"),
+				checkMathRoundOverflow = selected.exists("math-round-overflow"),
 				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
@@ -420,7 +421,8 @@ class LintCommand {
 				&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkCatchException
 				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer
 				&& !checkNoUnsafeCast && !checkNoDynamic && !checkNoUntyped && !checkNoNullSafetyOff
-				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch)
+				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch
+				&& !checkMathRoundOverflow)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -482,7 +484,8 @@ class LintCommand {
 				|| (checkNoNullSafetyOff && !off.exists("no-null-safety-off"))
 				|| (checkDisposableInterface && !off.exists("disposable-interface"))
 				|| (checkNanComparison && !off.exists("nan-comparison"))
-				|| (checkDuplicateBranch && !off.exists("duplicate-branch"));
+				|| (checkDuplicateBranch && !off.exists("duplicate-branch"))
+				|| (checkMathRoundOverflow && !off.exists("math-round-overflow"));
 			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
 			var unwrapInTries = checkUnwrapInTry && !off.exists("unwrap-in-try")
 				&& errorProgram != null ? UnwrapInTryLint.findInProgram(errorProgram) : [];
@@ -504,6 +507,8 @@ class LintCommand {
 				&& errorProgram != null ? NanComparisonLint.findInProgram(errorProgram) : [];
 			var duplicateBranches = checkDuplicateBranch && !off.exists("duplicate-branch")
 				&& errorProgram != null ? DuplicateBranchLint.findInProgram(errorProgram) : [];
+			var mathRoundOverflows = checkMathRoundOverflow && !off.exists("math-round-overflow")
+				&& errorProgram != null ? MathRoundOverflowLint.findInProgram(errorProgram) : [];
 			var bindings = (checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local"))
 				? LocalBindingLint.find(path, source, fix && checkShadows) : null;
@@ -519,7 +524,7 @@ class LintCommand {
 				&& unwrapInTries.length == 0 && silentCatches.length == 0 && catchCleanupDefers.length == 0
 				&& unsafeCasts.length == 0 && dynamicTypes.length == 0 && untypedUses.length == 0
 				&& nullSafetyOffs.length == 0 && missingDisposables.length == 0 && nanComparisons.length == 0
-				&& duplicateBranches.length == 0
+				&& duplicateBranches.length == 0 && mathRoundOverflows.length == 0
 				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
@@ -533,13 +538,13 @@ class LintCommand {
 				+ catchExceptions.length + catchStrings.length + unwrapInTries.length + silentCatches.length
 				+ catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length + untypedUses.length
 				+ nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
-				+ duplicateBranches.length + finals.length + shadows.length;
+				+ duplicateBranches.length + mathRoundOverflows.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + (shadows.length - fixableShadows.length)
 				+ unwrapInTries.length
 				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
 				+ untypedUses.length + nullSafetyOffs.length
 				+ (missingDisposables.length - fixableDisposables.length) + nanComparisons.length
-				+ duplicateBranches.length + unfixableCatchStrings;
+				+ duplicateBranches.length + mathRoundOverflows.length + unfixableCatchStrings;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -599,6 +604,8 @@ class LintCommand {
 			for (item in nanComparisons)
 				Sys.println('$path:${file.lineAt(item.start)}: Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead');
 			for (item in duplicateBranches)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mathRoundOverflows)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
@@ -810,6 +817,8 @@ class LintCommand {
 				throw new InternalError('Rule "nan-comparison" has no fix: replace Math.NaN comparisons with Math.isNaN(x)');
 			case "duplicate-branch":
 				throw new InternalError('Rule "duplicate-branch" has no fix: remove or fix the duplicate condition, branch body, or self-assignment');
+			case "math-round-overflow":
+				throw new InternalError('Rule "math-round-overflow" has no fix: use Float.roundTo(places), Math.fround(...), or x.round().toInt64()');
 			case "mutex-defer-release":
 				throw new InternalError('Rule "mutex-defer-release" has no fix: add "defer <receiver>.release();" after acquire()');
 			default:

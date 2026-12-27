@@ -1,6 +1,7 @@
 import cli.lint.DisposableInterfaceLint;
 import cli.lint.DuplicateBranchLint;
 import cli.lint.LintCommand;
+import cli.lint.MathRoundOverflowLint;
 import cli.lint.NanComparisonLint;
 import cli.lint.NoDynamicLint;
 import cli.lint.NoNullSafetyOffLint;
@@ -33,6 +34,7 @@ class LintSyntaxCorrectnessMain {
 			testDisposableInterface(base);
 			testNanComparison(base);
 			testDuplicateBranch(base);
+			testMathRoundOverflow(base);
 		} catch (e:Exception) {
 			FileTree.remove(base);
 			throw e;
@@ -450,5 +452,34 @@ class LintSyntaxCorrectnessMain {
 		if (findings.length != 5)
 			throw new Exception('expected 5 duplicate-branch findings, got ${findings.length}: ${[for (f in findings) f.message].join(" | ")}');
 		assertOptInAndUnfixable("duplicate-branch", dir, path, source);
+	}
+
+	static function testMathRoundOverflow(base:String):Void {
+		var dir = Path.join([base, "math-round-overflow"]);
+		FileSystem.createDirectory(dir);
+		var path = Path.join([dir, "Sample.hx"]);
+		var source = [
+			'function check(x:Float, dt:Float):Float {',
+			'\tfinal a = Math.round(x * 1000.0) / 1000.0;',
+			'\tfinal b = Math.round(x * 1e6) / 1e6;',
+			'\tfinal c = std.Math.floor(x * 100.0) / 100.0;',
+			'\tfinal d = Int64.fromFloat(Math.round(dt * 1e9));',
+			'\tfinal e = std.Int64.fromFloat(Math.max(1, Math.round(dt * 1e9)));',
+			'\t// Clean cases:',
+			'\tfinal ok1 = x.roundTo(3);',
+			'\tfinal ok2 = Math.fround(x * 1e6) / 1e6;',
+			'\tfinal ok3 = (dt * 1e9).round().toInt64();',
+			'\tfinal ok4 = Math.round(x);',
+			'\tfinal ok5 = Math.round(x * 100);',
+			'\treturn a + b + c + ok1 + ok2 + ok4 + ok5 + d.toFloat() + e.toFloat() + ok3.toFloat();',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(path, source);
+
+		var findings = MathRoundOverflowLint.find(path, source);
+		if (findings.length != 5)
+			throw new Exception('expected 5 math-round-overflow findings, got ${findings.length}: ${[for (f in findings) f.message].join(" | ")}');
+		assertOptInAndUnfixable("math-round-overflow", dir, path, source);
 	}
 }

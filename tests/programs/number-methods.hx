@@ -35,5 +35,12 @@ function main():Int {
 		return 7;
 	if (7.5.clamp(0.0, 5.0) != 5.0 || !Float.NaN.clamp(0.0, 1.0).isNaN())
 		return 8;
+	if (1.2345.roundTo(2) != 1.23 || 1.235.roundTo(2) != 1.24 || (-2.5).roundTo(0) != -2.0
+		|| 3500.125.roundTo(6) != 3500.125 || 1234.0.roundTo(-2) != 1200.0 || 1250.0.roundTo(-2) != 1300.0
+		|| 1e18.roundTo(3) != 1e18 || !Float.NaN.roundTo(3).isNaN()
+		|| Float.POSITIVE_INFINITY.roundTo(3) != Float.POSITIVE_INFINITY
+		|| 1.0 / (-0.0001).roundTo(2) < 0 || 1.0 / (-0.0).roundTo(3) < 0
+		|| 42.0.roundTo(-2147483648) != 0.0 || 42.5.roundTo(400) != 42.5)
+		return 11;
 	return 42;
 }

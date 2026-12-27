@@ -154,6 +154,35 @@ class FloatMethods {
 		return value - lower >= 0.5 ? lower + 1.0 : lower;
 	}
 
+	/**
+		`value.roundTo(places)`: `value` rounded to `places` decimal places (halves up, like `round`), staying a `Float`.
+		Negative `places` rounds to powers of 10 (`1234.0.roundTo(-2)` is `1200.0`). Non-finite values stay as they are,
+		and a rounded zero is positive `0.0`.
+	**/
+	@:pure public static function roundTo(value:Float, places:Int):Float {
+		if (!isFinite(value) || value == 0.0)
+			return value == 0.0 ? 0.0 : value;
+		if (places == 0) {
+			var r = round(value);
+			return r == 0.0 ? 0.0 : r;
+		}
+		if (places > 0) {
+			if (places > 308)
+				return value;
+			var scale = powNative(10.0, places);
+			var scaled = value * scale;
+			if (!isFinite(scaled) || !(absNative(scaled) < 4503599627370496.0))
+				return value;
+			var r = round(scaled) / scale;
+			return r == 0.0 ? 0.0 : r;
+		}
+		if (places < -308)
+			return 0.0;
+		var factor = powNative(10.0, -places);
+		var r = round(value / factor) * factor;
+		return r == 0.0 ? 0.0 : r;
+	}
+
 	/** `value.truncate()`: `value` without its fraction, toward zero: `-2.7` is -2. Infinities and NaN stay as they are. */
 	@:pure public static function truncate(value:Float):Float // From 2^52 every Float is whole; below it, the remainder of a division by one is the fraction.
 		return !(absNative(value) < 4503599627370496.0) || value == 0.0 ? value : value - value % 1.0;
