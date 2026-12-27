@@ -123,6 +123,7 @@ class ReachabilityWarmEditMain {
 			classGainsField(check);
 			classGainsInertMethod(check);
 			demandIrGeneration(check);
+			wireArrayAnonymousCodec(check);
 			classGainsMembers(check);
 			inlinerComponentsFlip(check);
 			unitsMarkHolds(check);
@@ -656,6 +657,225 @@ class ReachabilityWarmEditMain {
 		var stubRestartBytes = stubRestart.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 		if (stubColdBytes.compare(stubRestartBytes) != 0)
 			throw 'demand-ir stub restart${check ? ", checked" : ""}: restarted build differs from cold build';
+	}
+
+	/**
+	 * On-demand IR generation with nested JSON wire codecs (`Array<{...}>` / `Null<Array<{...}>>`):
+	 * 1. Warm edit to a nested class inside `Array<@:wire typedef>`.
+	 * 2. Kept `$json:value-decode:array_...` while its `$json:value-decode:anonymous_$anon:...` element decoder is missing
+	 *    from `$shared-helpers` (rebuilding still enqueues and regenerates the element decoder).
+	 * 3. `UnitSelector` transitive `leftOut` when the element decoder references a foreign module, plus unit-seeded consumers
+	 *    (both demand-lowered `irDeferred` units and `keepSession = false` one-shot unit consumers).
+	 */
+	static function wireArrayAnonymousCodec(check:Bool):Void {
+		// 1. Nested class edit inside `Array<@:wire typedef>` in a warm session, plus kept array decoder with missing element decoder.
+		var nestedSource = "class WireNested {\n\tpublic var x:Int = 1;\n\tpublic function new() {}\n}\n";
+		var itemSource = "@:wire\ntypedef WireItem = {\n\tvar n:WireNested;\n\tvar b:String;\n}\n";
+		var mainWireSource = "import std.wire.JsonWire;\n"
+			+ "class Main {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar items:Array<WireItem> = [{n: new WireNested(), b: \"x\"}];\n"
+			+ "\t\tvar s = JsonWire.encode(items);\n"
+			+ "\t\treturn switch JsonWire.decode<Array<WireItem>>(s) { case Ok(d): d.length + d[0].n.x; case Err(_): 0; };\n"
+			+ "\t}\n"
+			+ "}\n";
+		var files:Map<String, String> = [
+			"WireNested.hx" => nestedSource,
+			"WireItem.hx" => itemSource,
+			"Main.hx" => mainWireSource
+		];
+		var session = newCompiler(files, check);
+		session.compile("Main");
+
+		var editedNested = StringTools.replace(nestedSource, "public var x:Int = 1;",
+			"public var x:Int = 1;\n\tpublic var y:Int = 2;");
+		files.set("WireNested.hx", editedNested);
+		session.update("WireNested.hx", editedNested);
+		var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (warm.compare(fresh) != 0)
+			throw 'wire-array-anon${check ? ", checked" : ""}: warm edit (nested class field) differs from fresh';
+
+		// Directly exercise `WireCodecGenerator.enqueueDecodeChildren`: keep `$json:value-decode:array_...` in
+		// `$shared-helpers` while removing `$json:value-decode:anonymous_$anon:...` (as occurs on a partial helper
+		// restore or `DemandBodiesNeeded` retry), then retype `Main` and verify IR generation + verification succeed.
+		var shared = session.state.modules.get(compiler.modules.SharedHelperModule.NAME);
+		if (shared == null)
+			throw 'wire-array-anon${check ? ", checked" : ""}: missing shared helper module';
+		var removedAnon = 0, keptArray = 0;
+		for (name in [for (key in shared.units.all.keys()) key]) {
+			if (StringTools.startsWith(name, "$json:value-decode:anonymous_")) {
+				shared.units.removeFunction(name);
+				removedAnon++;
+			} else if (StringTools.startsWith(name, "$json:value-decode:array_")) {
+				keptArray++;
+			}
+		}
+		if (removedAnon == 0 || keptArray == 0)
+			throw 'wire-array-anon${check ? ", checked" : ""}: expected array ($keptArray) and anonymous ($removedAnon) decoders';
+		var editedMain = StringTools.replace(mainWireSource, "d.length + d[0].n.x", "d.length + d[0].n.x + 0");
+		files.set("Main.hx", editedMain);
+		session.update("Main.hx", editedMain);
+		var recovered = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var freshRecovered = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (recovered.compare(freshRecovered) != 0)
+			throw 'wire-array-anon${check ? ", checked" : ""}: kept array decoder recovery differs from fresh';
+
+		// 2. `UnitSelector` transitive `leftOut` when an anonymous element decoder references a foreign module.
+		var foreignSource = "class ForeignRec {\n\tpublic var k:Int = 7;\n\tpublic function new() {}\n}\n";
+		var libForeignSource = "import std.wire.JsonWire;\n"
+			+ "@:wire\ntypedef LibItemF = {\n\tvar f:ForeignRec;\n\tvar tag:String;\n}\n"
+			+ "class LibHolderF {\n\tpublic var items:Null<Array<LibItemF>> = null;\n\tpublic function new() {}\n}\n"
+			+ "class LibApiF {\n"
+			+ "\tpublic static function roundTrip():Int {\n"
+			+ "\t\tvar h = new LibHolderF();\n"
+			+ "\t\th.items = [{f: new ForeignRec(), tag: \"ok\"}];\n"
+			+ "\t\tvar s = JsonWire.encode(h);\n"
+			+ "\t\treturn switch JsonWire.decode<LibHolderF>(s) { case Ok(d): d.items == null ? 0 : d.items[0].f.k; case Err(_): 0; };\n"
+			+ "\t}\n"
+			+ "}\n";
+		var appForeignSource = "import std.wire.JsonWire;\n"
+			+ "class AppHolderF {\n\tpublic var items:Null<Array<LibApiF.LibItemF>> = null;\n\tpublic function new() {}\n}\n"
+			+ "class Main {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar h = new AppHolderF();\n"
+			+ "\t\th.items = [{f: new ForeignRec(), tag: \"app\"}];\n"
+			+ "\t\tvar s = JsonWire.encode(h);\n"
+			+ "\t\tvar app = switch JsonWire.decode<AppHolderF>(s) { case Ok(d): d.items == null ? 0 : d.items[0].f.k; case Err(_): 0; };\n"
+			+ "\t\treturn LibApiF.roundTrip() + app;\n"
+			+ "\t}\n"
+			+ "}\n";
+		var unitFiles:Map<String, String> = [
+			"ForeignRec.hx" => foreignSource,
+			"LibApiF.hx" => libForeignSource,
+			"Main.hx" => appForeignSource
+		];
+		var producer = newCompiler(unitFiles, false);
+		producer.compile("Main");
+		var sel = new compiler.modules.UnitSelector(producer.state).select(mod -> mod.name
+			== compiler.modules.SharedHelperModule.NAME || mod.name == "LibApiF",
+			mod -> mod.source.isStandardLibrarySource);
+		for (id in sel.functions.keys()) {
+			var name = compiler.ir.IrSymbol.at(id).name;
+			if (StringTools.startsWith(name, "$json:value-decode:array_"))
+				throw 'wire-array-anon: UnitSelector saved "$name" while its foreign element decoder was left out';
+		}
+		var foreignUnit = compiler.modules.CompilationUnitBuilder.capture(producer.state, {
+			unitName: "lib-wire-foreign",
+			compilerVersion: "test",
+			targetProfileKey: "hl",
+			optionsKey: producer.options.key(),
+			dependencyInterfaces: [],
+			moduleFilter: mod -> mod.name == "LibApiF",
+			dependsOn: mod -> mod.source.isStandardLibrarySource
+		});
+		var consumer = new Compiler("stdlib", null, null,
+			compiler.modules.CompilationUnitLoader.seed([foreignUnit], true));
+		consumer.livePatching = false;
+		consumer.developmentMetadata = false;
+		consumer.options = new CompileOptions({inlining: false, checkReuse: check, verifyIr: true});
+		consumer.addSourceRoot("stdlib");
+		for (path => text in unitFiles)
+			consumer.update(path, text);
+		var consumerBytes = consumer.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		var freshUnitBytes = newCompiler(unitFiles,
+			false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (consumerBytes.compare(freshUnitBytes) != 0)
+			throw 'wire-array-anon${check ? ", checked" : ""}: unit-seeded build differs from fresh';
+
+		if (check)
+			return;
+
+		// 3. Demand-lowered unit capture (unreached decoder deferred) + eager unit capture with `keepSession = false` (one-shot).
+		var libSource = "import std.wire.JsonWire;\n"
+			+ "@:wire\ntypedef LibItem = {\n\tvar a:Int;\n\tvar b:String;\n}\n"
+			+ "class LibHolder {\n\tpublic var items:Null<Array<LibItem>> = null;\n\tpublic function new() {}\n}\n"
+			+ "class LibApi {\n"
+			+ "\tpublic static function encodeOnly():String {\n"
+			+ "\t\tvar h = new LibHolder();\n"
+			+ "\t\th.items = [{a: 7, b: \"ok\"}];\n"
+			+ "\t\treturn JsonWire.encode(h);\n"
+			+ "\t}\n"
+			+ "\tpublic static function roundTrip():Int {\n"
+			+ "\t\tvar s = encodeOnly();\n"
+			+ "\t\treturn switch JsonWire.decode<LibHolder>(s) { case Ok(d): d.items == null ? 0 : d.items[0].a; case Err(_): 0; };\n"
+			+ "\t}\n"
+			+ "}\n";
+		var appMainSource = "import std.wire.JsonWire;\n"
+			+ "class AppHolder {\n\tpublic var items:Null<Array<LibApi.LibItem>> = null;\n\tpublic function new() {}\n}\n"
+			+ "class Main {\n"
+			+ "\tpublic static function main():Int {\n"
+			+ "\t\tvar h = new AppHolder();\n"
+			+ "\t\th.items = [{a: 9, b: \"app\"}];\n"
+			+ "\t\tvar s = JsonWire.encode(h);\n"
+			+ "\t\treturn switch JsonWire.decode<AppHolder>(s) { case Ok(d): d.items == null ? 0 : d.items[0].a; case Err(_): 0; };\n"
+			+ "\t}\n"
+			+ "}\n";
+		var demandProd = newCompiler([
+			"LibApi.hx" => libSource,
+			"Main.hx" => "class Main { public static function main():Int return LibApi.encodeOnly().length; }\n"
+		], false);
+		demandProd.compile("Main");
+		var demandUnit = compiler.modules.CompilationUnitBuilder.capture(demandProd.state, {
+			unitName: "lib-wire-demand",
+			compilerVersion: "test",
+			targetProfileKey: "hl",
+			optionsKey: demandProd.options.key(),
+			dependencyInterfaces: [],
+			moduleFilter: mod -> mod.name == "LibApi",
+			dependsOn: mod -> mod.source.isStandardLibrarySource
+		});
+		var demandConsumer = new Compiler("stdlib", null, null,
+			compiler.modules.CompilationUnitLoader.seed([demandUnit], true));
+		demandConsumer.livePatching = false;
+		demandConsumer.developmentMetadata = false;
+		demandConsumer.options = new CompileOptions({inlining: false, verifyIr: true});
+		demandConsumer.addSourceRoot("stdlib");
+		demandConsumer.update("LibApi.hx", libSource);
+		demandConsumer.update("Main.hx", appMainSource);
+		demandConsumer.compile("Main");
+
+		var eagerProd = new Compiler("stdlib");
+		eagerProd.livePatching = false;
+		eagerProd.developmentMetadata = false;
+		eagerProd.options = new CompileOptions({inlining: false, verifyIr: true});
+		eagerProd.addSourceRoot("stdlib");
+		var stdUnit:Null<compiler.modules.CompilationUnitArtifact> = null,
+			libUnit:Null<compiler.modules.CompilationUnitArtifact> = null;
+		eagerProd.savesUnitsAfterTables = state -> {
+			stdUnit = compiler.modules.CompilationUnitBuilder.capture(state, {
+				unitName: "stdlib",
+				compilerVersion: "test",
+				targetProfileKey: "hl",
+				optionsKey: eagerProd.options.key(),
+				dependencyInterfaces: [],
+				moduleFilter: compiler.modules.CompilationUnitBuilder.stdlibFilter(),
+				dependsOn: _ -> false
+			});
+			libUnit = compiler.modules.CompilationUnitBuilder.capture(state, {
+				unitName: "lib-wire",
+				compilerVersion: "test",
+				targetProfileKey: "hl",
+				optionsKey: eagerProd.options.key(),
+				dependencyInterfaces: [],
+				moduleFilter: mod -> mod.name == "LibApi",
+				dependsOn: mod -> mod.source.isStandardLibrarySource
+			});
+		};
+		eagerProd.update("LibApi.hx", libSource);
+		eagerProd.update("Main.hx", "class Main { public static function main():Int return LibApi.roundTrip(); }\n");
+		eagerProd.compile("Main");
+		if (stdUnit == null || libUnit == null)
+			throw "wire-array-anon: eager compilation units were not captured";
+		var oneShotConsumer = new Compiler("stdlib", null, null,
+			compiler.modules.CompilationUnitLoader.seed([stdUnit, libUnit], true));
+		oneShotConsumer.livePatching = false;
+		oneShotConsumer.developmentMetadata = false;
+		oneShotConsumer.options = new CompileOptions({inlining: false, keepSession: false, verifyIr: true});
+		oneShotConsumer.addSourceRoot("stdlib");
+		oneShotConsumer.update("LibApi.hx", libSource);
+		oneShotConsumer.update("Main.hx", appMainSource);
+		oneShotConsumer.compile("Main", null, false);
 	}
 
 	/**

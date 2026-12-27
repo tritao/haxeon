@@ -278,17 +278,17 @@ class WireCodecGenerator {
 		// A codec placed at its type's declaration holds positions in it (its span, its members'), so it reads where the declaration
 		// is (`FactAspect.Location`), not the whole file's text.
 		function addIfAbsent(name:String, span:SourceSpan, make:() -> TypedFunction, result:Array<TypedFunction>,
-				?type:CompilerType):Void {
+				?type:CompilerType):Bool {
 			final declared:String = (type == null ? null : declarationName(type)) ?? "";
 			var cache = generated;
 			if (cache != null && cache.exists(name))
-				return;
+				return false;
 			var kept = session.keptHelper(name, span);
 			if (kept != null) {
 				if (cache != null)
 					cache.set(name, kept);
 				result.push(kept);
-				return;
+				return false;
 			}
 			var fn = session.typeHelper(name, () -> {
 				var built = try {
@@ -309,6 +309,7 @@ class WireCodecGenerator {
 			if (cache != null)
 				cache.set(name, fn);
 			result.push(fn);
+			return true;
 		}
 		var classesByName:Map<String, TypedClass> = [];
 		for (classDecl in classes)
@@ -384,9 +385,11 @@ class WireCodecGenerator {
 				if (type == null)
 					continue;
 				final resolvedType:CompilerType = type;
-				addIfAbsent(valueDecodeName(resolvedType), codecRequest(resolvedType).span,
+				var span = codecRequest(resolvedType).span;
+				if (!addIfAbsent(valueDecodeName(resolvedType), span,
 					() -> valueDecoder(session, resolvedType, classesByName, enumsByName, codecRequest(resolvedType)),
-					result, resolvedType);
+					result, resolvedType))
+					enqueueDecodeChildren(session, resolvedType, classesByName, enumsByName, span);
 			}
 		}
 		// The comparators are shared by every codec, so nothing in which codecs a run happened to request may reach them.
@@ -2239,6 +2242,69 @@ class WireCodecGenerator {
 				b.pushStmt(b.emitIfId(readerCall0(readerId, "isNil", TBool, span), thenStart, 2, elseStart, 1, span));
 			default:
 				b.pushStmt(assign(decodeValueExpression(session, classes, enums, readerId, type, span)));
+		}
+	}
+
+	static function needsValueDecoder(type:CompilerType):Bool
+		return switch type {
+			case TNullable(_), TArray(_), TMap(_, _), TAnonymous(_, _), TAbstract(_, _, _),
+				TInstance(NominalKind.Class, _, _), TInstance(NominalKind.Enum, _, _): true;
+			default: false;
+		};
+
+	function enqueueDecodeValue(type:CompilerType):Void
+		if (needsValueDecoder(type))
+			decodeNeeded.set(typeKey(type), type);
+
+	function enqueueDecodeAssignment(type:CompilerType):Void
+		switch type {
+			case TNullable(element):
+				enqueueDecodeValue(element);
+			default:
+				enqueueDecodeValue(type);
+		}
+
+	/**
+	 * Enqueues child value-decoders that `valueDecoder(type)` calls when `addIfAbsent` kept or already cached `type`'s decoder
+	 * without re-running `valueDecoder`, so missing/invalidated nested decoders (e.g. `Array<{...}>`) are still generated.
+	 */
+	function enqueueDecodeChildren(session:TypingSession, type:CompilerType, classes:Map<String, TypedClass>,
+			enums:Map<String, TypedEnum>, span:SourceSpan):Void {
+		switch type {
+			case TAbstract(name, _, representation):
+				if (isRawEnum(session, name.name))
+					compiler.types.typing.enums.RawEnumGenerator.request(session, name.name, "fromRaw", span);
+				enqueueDecodeValue(representation);
+			case TNullable(element):
+				enqueueDecodeValue(element);
+			case TAnonymous(_, fields):
+				for (field in fields)
+					enqueueDecodeAssignment(field.type);
+			case TInstance(NominalKind.Class, name, _):
+				for (wireField in serializableFields(session, requiredClass(classes, name.name, span)))
+					enqueueDecodeAssignment(wireField.field.type);
+			case TArray(element):
+				enqueueDecodeAssignment(element);
+			case TMap(keyType, valueType):
+				switch keyType {
+					case TAbstract(_, _, _):
+						enqueueDecodeValue(keyType);
+					default:
+				}
+				enqueueDecodeAssignment(valueType);
+			case TInstance(NominalKind.Enum, _, _) if (format == Json && isJsonValue(type)):
+			case TInstance(NominalKind.Enum, name, _):
+				var enumAst = session.enumDecls.get(name.name),
+					style = enumAst == null ? null : enumStyle(enumAst);
+				if (style != Text) {
+					var declaration = requiredEnum(enums, name.name, span),
+						cases = wireEnumCases(declaration, span);
+					for (wireCase in cases)
+						for (field in wirePayload(session, type, name.name, wireCase.index))
+							if (field.type != null)
+								enqueueDecodeAssignment(cast field.type);
+				}
+			default:
 		}
 	}
 

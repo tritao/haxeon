@@ -727,7 +727,8 @@ class FrontendCompilation {
 			FrontendIrAssemblyPhase.skipObjects(build);
 		PeakProbe.mark("objects-done");
 		var oneShot = lowerToIr && context.session == null && !build.indexSemantics
-			&& !context.options.checkReuse && !context.options.reverseTypingOrder && !context.state.compiledOnce;
+			&& !context.options.checkReuse && !context.options.reverseTypingOrder && !context.state.compiledOnce
+			&& context.state.typedDeclarations == null;
 		if (oneShot) {
 			FrontendLoweringPhase.publishFunctionsOneShot(build);
 			PeakProbe.mark("publish-functions-done");

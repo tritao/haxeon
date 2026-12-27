@@ -138,6 +138,7 @@ class UnitSelector {
 		var session = state.sessionScope, irFacts = session == null ? null : session.unitIrFacts;
 		var uses:Map<Int, Bool> = [], required:Map<String, Map<String, Bool>> = [];
 		var shared = modules.get(SharedHelperModule.NAME), reached:Map<String, Bool> = [], pending:Array<String> = [];
+		var generatedDeps:Map<String, Array<String>> = [];
 		function reach(name:String):Void
 			if (!reached.exists(name) && shared?.units?.get(name) != null) {
 				reached.set(name, true);
@@ -154,24 +155,39 @@ class UnitSelector {
 		function take(name:String, unit:ModuleUnits.ModuleUnit, ir:IrFunction):Void {
 			uses.clear();
 			usesOf(ir, uses);
-			var outside:Array<{module:ModuleState, name:String}> = [], helpers:Array<String> = [], isForeign = false;
+			var outside:Array<{module:ModuleState, name:String}> = [],
+				helpers:Array<String> = [],
+				genCallees:Null<Array<String>> = null,
+				isForeign = false,
+				isGen = generated(name);
 			for (id in uses.keys()) {
 				var used = owners.get(id);
-				if (used == null)
+				if (used == null) {
+					if (isGen && shared?.units?.get(IrSymbol.at(id).name) != null)
+						isForeign = true;
 					continue;
+				}
 				if (used.module == shared)
 					helpers.push(used.name);
-				if (modules.exists(used.module.name))
+				if (modules.exists(used.module.name)) {
+					if (isGen && generated(used.name)) {
+						if (genCallees == null)
+							genCallees = [];
+						genCallees.push(used.name);
+					}
 					continue;
+				}
 				if (dependsOn != null && !dependsOn(used.module))
 					isForeign = true;
 				outside.push(used);
 			}
-			if (isForeign && generated(name)) {
+			if (isForeign && isGen) {
 				leftOut.set(name, true);
 				return;
 			}
 			functions.set(IrSymbol.of(name).id, true);
+			if (genCallees != null)
+				generatedDeps.set(name, genCallees);
 			for (helper in helpers)
 				reach(helper);
 			var owner = unit.typed?.physicalOwner, mentions = UnitIrFacts.within(irFacts, ir).mentions;
@@ -198,6 +214,8 @@ class UnitSelector {
 					var ir = unit.ir;
 					if (ir != null && saved(unit))
 						take(name, unit, ir);
+					else if (unit.irDeferred && unit.typed != null)
+						leftOut.set(name, true);
 				}
 		if (shared != null) {
 			// Records tell of code without a function too, such as a field's initializer.
@@ -222,6 +240,8 @@ class UnitSelector {
 					var unit = shared.units.get(next), ir = unit?.ir;
 					if (unit != null && ir != null && saved(unit))
 						take(next, unit, ir);
+					else
+						leftOut.set(next, true);
 					if (!leftOut.exists(next)) {
 						reachRead(facts.unitRecord(facts.existing(FactAspect.Unit, next)));
 						for (name in made.get(next) ?? [])
@@ -237,6 +257,23 @@ class UnitSelector {
 			for (name in shared.units.all.keys())
 				if (!reached.exists(name))
 					leftOut.set(name, true);
+		}
+		// Any generated function (e.g. an array wire codec) whose generated callee was left out of this unit must be left out too,
+		// so the saved unit never retains a helper with a dangling call to an omitted callee.
+		var changed = true;
+		while (changed) {
+			changed = false;
+			for (caller => callees in generatedDeps) {
+				if (leftOut.exists(caller))
+					continue;
+				for (callee in callees)
+					if (leftOut.exists(callee)) {
+						leftOut.set(caller, true);
+						functions.remove(IrSymbol.of(caller).id);
+						changed = true;
+						break;
+					}
+			}
 		}
 		return new UnitSelection(modules, functions, leftOut, [
 			for (module => names in required)
