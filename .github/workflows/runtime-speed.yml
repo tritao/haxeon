@@ -64,7 +64,9 @@ jobs:
           scripts/bootstrap-tools.sh
           scripts/build-native.sh
       - name: Install comparison toolchains
+        # .NET NativeAOT (csharp-aot) links with clang and zlib.
         run: |
+          sudo apt-get install -y clang zlib1g-dev
           benchmarks/compile-speed/install-toolchains.sh dotnet dart
           {
             grep -m1 '^model name' /proc/cpuinfo
@@ -72,6 +74,7 @@ jobs:
             .tools/dotnet/dotnet --version | sed 's/^/.NET /'
             .tools/dart-sdk/bin/dart --version 2>&1
             cc --version | sed -n '1p'
+            clang --version | sed -n '1p'
           } | tee out/runtime-host.txt
       - name: Test benchmark harness
         working-directory: benchmarks/cross-lang

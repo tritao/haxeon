@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Cross-language benchmark runner: Haxeon JIT and AOT vs stock Haxe/HashLink, .NET, Dart.
+"""Cross-language benchmark runner: Haxeon, stock Haxe, .NET and Dart, ahead of time and on their JITs.
+
+Targets come in two groups, compared like with like (GROUPS): release native executables, and programs a JIT or VM runs.
 
 Sources live in <problem>/<variant>.{hx,cs,dart}; expected outputs in
 <problem>/<input>_out. Problems and variants are adapted from
 hanabi1224/Programming-Language-Benchmarks (see NOTICE.md).
 
   ./benchmarks/cross-lang/run.py                      # all problems, all available langs
-  ./benchmarks/cross-lang/run.py --langs haxeon,csharp --problems nbody --runs 10
+  ./benchmarks/cross-lang/run.py --langs haxeon-jit,csharp --problems nbody --runs 10
   ./benchmarks/cross-lang/run.py --test-only          # build + verify outputs only
 
 Languages whose toolchain is missing are skipped, not failed; a program that does not build or gives the wrong output
@@ -17,7 +19,7 @@ Timed runs are pinned to one core (a P-core on hybrid CPUs) so results do not de
 the process; this also makes the multi-threaded C# variants single-threaded, matching the single-threaded Haxe.
 Use --no-pin to let the OS schedule freely. The load average is recorded before and after, and a busy machine warns.
 """
-import argparse, hashlib, json, math, os, platform, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, hashlib, json, math, os, platform, re, shutil, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -71,7 +73,9 @@ def tool_env():
 PROBLEMS = {
     "binarytrees": dict(haxe="1.hx", csharp="1.cs", dart="1.dart",
                         tests=[("10", "10_out")], bench=["18", "20"]),
-    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart",
+    # The C# source calls AVX intrinsics unconditionally. The .NET JIT compiles for the host, but NativeAOT's default x64
+    # baseline has no AVX, so this one program asks for it.
+    "nbody": dict(haxe="1.hx", csharp="2.cs", dart="3.dart", csharp_aot_isa="avx",
                   tests=[("1000", "1000_out")], bench=["5000000", "20000000"]),
     "spectral-norm": dict(haxe="1.hx", csharp="3.cs", dart="1.dart",
                           tests=[("100", "100_out")], bench=["2000", "4000"]),
@@ -82,86 +86,194 @@ PROBLEMS = {
     "lru": dict(haxe="1.hx", csharp="2.cs", dart="1.dart",
                 tests=[("10 1000", "10_1000_out")], bench=["100 1000000", "1000 3000000"]),
 }
-LANGS = ["haxeon", "haxeon-aot", "haxe-hl", "csharp", "dart"]
+# Report groups: targets are compared within their group.
+GROUPS = [
+    ("AOT vs. AOT (Release)", ["haxeon-aot", "haxe-hlc", "csharp-aot", "dart-aot"]),
+    ("JIT / VM vs. JIT / VM", ["haxeon-jit", "haxeon", "haxe-hl", "csharp", "dart-jit"]),
+]
+LANGS = [lang for _, langs in GROUPS for lang in langs]
+TITLES = {
+    "haxeon-aot": "Haxeon AOT", "haxe-hlc": "Haxe HL/C", "csharp-aot": "C# NativeAOT", "dart-aot": "Dart AOT",
+    "haxeon-jit": "Haxeon JIT", "haxeon": "Haxeon JIT (dev)", "haxe-hl": "Haxe/HL JIT", "csharp": "C# JIT",
+    "dart-jit": "Dart JIT",
+}
+# Other names --langs accepts; results always carry the canonical one.
+ALIASES = {"dart": "dart-aot", "haxeon-dev": "haxeon"}
+# The targets --baseline-root also builds from the other checkout.
+BASELINE_LANGS = ["haxeon-aot", "haxeon-jit", "haxeon"]
+
+
+def canonical(langs):
+    return list(dict.fromkeys(ALIASES.get(lang, lang) for lang in langs))
 
 
 def source_name(lang, spec):
-    return spec["haxe" if lang in ("haxeon", "haxeon-aot", "haxe-hl") else lang]
+    return spec["haxe" if lang.startswith("haxe") else lang.partition("-")[0]]
 
 
 class Skip(Exception):
     pass
 
 
+class BuildError(RuntimeError):
+    def __init__(self, output):
+        super().__init__(output[-600:])
+        self.output = output
+
+
 def sh(cmd, cwd, env=None):
     r = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError((r.stdout + r.stderr).strip()[-600:])
+        raise BuildError((r.stdout + r.stderr).strip())
+
+
+NATIVE_MISSING = "run scripts/bootstrap-tools.sh and scripts/build-native.sh"
+
+# Stock Haxe's C, built with what a Haxeon release executable gets (haxeon_add_c_executable in the SDK's HaxeonApp.cmake):
+# the same C compiler, code generation flags and optimization level, and the same static runtime without its JIT.
+HLC_CMAKE = """\
+cmake_minimum_required(VERSION 3.24)
+project(app C)
+find_package(Haxeon REQUIRED CONFIG)
+add_executable(app gen/app.c)
+target_include_directories(app PRIVATE gen "${HASHLINK_SOURCE}")
+target_compile_options(app PRIVATE ${HAXEON_C_MODULE_OPTIONS} -O2)
+set_target_properties(app PROPERTIES C_STANDARD 11 C_EXTENSIONS ON ENABLE_EXPORTS ON)
+target_link_libraries(app PRIVATE Haxeon::aot Haxeon::ffi ${HAXEON_APP_SYSTEM_LIBRARIES})
+"""
+
+
+def port_hlc_arrays(directory):
+    """Read array elements the way the pinned HashLink stores them.
+
+    Stock Haxe writes `((T*)(array + 1))[i]`, elements right after the header. The pinned HashLink keeps them behind a
+    pointer in the header, which its `hl_aptr` follows (as its JIT does for stock Haxe's bytecode).
+    """
+    for file in directory.rglob("*.c"):
+        code = file.read_text(encoding="utf-8-sig")
+        ported = re.sub(r"\(\(([^()]+)\*\)\((\w+) \+ 1\)\)\[", r"hl_aptr(\2,\1)[", code)
+        if "+ 1))[" in ported:
+            raise RuntimeError(f"unrecognized array access in {file}")
+        if ported != code:
+            file.write_text(ported, encoding="utf-8")
+
+
+def build_haxe(lang, src, work, root):
+    hl = vm(root)
+    if not HAXE.exists() or not hl.exists():
+        raise Skip(NATIVE_MISSING)
+    shutil.copy(src, work / "App.hx")
+    env = dict(os.environ, HAXE_STD_PATH=str(TOOLS / "haxe" / "std"))
+    if lang == "haxe-hl":
+        sh([str(HAXE), "-m", "App", "--hl", "app.hl"], work, env)
+        return [str(hl), str(work / "app.hl")], hl_env(root, hl)
+    if not shutil.which("cmake"):
+        raise Skip("CMake is required for Haxe HL/C")
+    # no-compilation: only write the C, instead of asking for haxelib's hashlink library to build it.
+    sh([str(HAXE), "-m", "App", "-D", "no-compilation", "--hl", "gen/app.c"], work, env)
+    port_hlc_arrays(work / "gen")
+    (work / "CMakeLists.txt").write_text(HLC_CMAKE)
+    generator = ["-G", "Ninja"] if shutil.which("ninja") else []
+    sh(["cmake", "-S", ".", "-B", "build", *generator, f"-DHaxeon_DIR={root / 'out/sdk/cmake'}",
+        f"-DHASHLINK_SOURCE={root / 'vendor/hashlink/src'}"], work)
+    sh(["cmake", "--build", "build"], work)
+    return [str(work / "build" / "app")], None
+
+
+def build_haxeon(lang, src, work, root):
+    hl = vm(root)
+    if not hl.exists():
+        raise Skip(NATIVE_MISSING)
+    (work / "src").mkdir(exist_ok=True)
+    shutil.copy(src, work / "src" / "App.hx")
+    (work / "haxeon.toml").write_text(
+        'version = 1\n'
+        'entry = "App"\n'
+        'sources = ["src/App.hx"]\n'
+        'sourceRoots = ["src"]\n'
+        'target = "host"\n'
+        'defines = []\n'
+        'compat = ["haxe"]\n'
+        'nullSafety = "off"\n'
+        'outputDir = "build"\n'
+        '\n'
+        '[package]\n'
+        'name = "bench"\n'
+    )
+    build_cmd = [str(root / "scripts" / "haxeon"), "build"]
+    if lang == "haxeon-aot":
+        if not shutil.which("cmake"):
+            raise Skip("CMake is required for Haxeon AOT")
+        sh([*build_cmd, "--build-mode", "release"], work)
+        system = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+        exe = work / "build" / system / "bin" / ("bench.exe" if os.name == "nt" else "bench")
+        if not exe.is_file():
+            raise RuntimeError(f"release build did not produce {exe}")
+        return [str(exe)], None
+    if lang == "haxeon-jit":
+        # A whole release build goes on to C; the compile step alone writes release bytecode.
+        build_cmd += ["--compiler-only", "--build-mode", "release"]
+    sh(build_cmd, work)
+    return [str(hl), str(work / "build" / "host" / "main.hl")], hl_env(root, hl)
+
+
+def build_csharp(lang, src, work, spec):
+    dotnet = find(DOTNET, "dotnet")
+    if not dotnet:
+        raise Skip("dotnet not installed (.tools/dotnet)")
+    aot = lang == "csharp-aot"
+    if aot and os.name != "nt" and not (shutil.which("clang") or shutil.which("gcc")):
+        raise Skip("NativeAOT needs clang or gcc to link (on Ubuntu: apt install clang zlib1g-dev)")
+    mode = "<TieredPGO>true</TieredPGO>"
+    if aot:
+        mode = "<PublishAot>true</PublishAot>"
+        if "csharp_aot_isa" in spec:
+            mode += f"<IlcInstructionSet>{spec['csharp_aot_isa']}</IlcInstructionSet>"
+    (work / "app.csproj").write_text(
+        '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+        "<TargetFramework>net9.0</TargetFramework><Nullable>disable</Nullable>"
+        "<ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>"
+        f"<InvariantGlobalization>true</InvariantGlobalization>{mode}</PropertyGroup></Project>")
+    shutil.copy(src, work / "Program.cs")
+    try:
+        sh([dotnet, "publish", "-c", "Release", "-o", "pub", "-v", "q", "--nologo"], work, tool_env())
+    except BuildError as e:
+        # The linker is missing, or NuGet could not supply the NativeAOT compiler (offline, or no package for this host).
+        reason = re.search(r"(Platform linker .*|error (?:NU1101|NU1102|NU1301|NETSDK1203)\b.*)", e.output)
+        if aot and reason:
+            raise Skip(f"NativeAOT unavailable: {reason[1]}")
+        raise
+    if aot:
+        return [str(work / "pub" / ("app.exe" if os.name == "nt" else "app"))], None
+    return [dotnet, str(work / "pub" / "app.dll")], tool_env()
+
+
+def build_dart(lang, src, work):
+    dart = find(DART, "dart")
+    if not dart:
+        raise Skip("dart not installed (.tools/dart-sdk)")
+    shutil.copy(src, work / "app.dart")
+    if lang == "dart-jit":
+        # A kernel snapshot, so the timed run does not include compiling the source.
+        sh([dart, "compile", "kernel", "app.dart", "-o", "app.dill"], work, tool_env())
+        return [dart, "run", str(work / "app.dill")], tool_env()
+    sh([dart, "compile", "exe", "app.dart", "-o", "app"], work, tool_env())
+    return [str(work / "app")], None
 
 
 def build(lang, problem, spec, work, root=ROOT):
-    hl = vm(root)
+    """Build one target in `work`; returns its command and environment."""
+    if lang not in LANGS:
+        raise ValueError(lang)
     src = HERE / problem / source_name(lang, spec)
     work.mkdir(parents=True, exist_ok=True)
-    if lang == "haxe-hl":
-        if not HAXE.exists() or not hl.exists():
-            raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
-        shutil.copy(src, work / "App.hx")
-        env = dict(os.environ, HAXE_STD_PATH=str(TOOLS / "haxe" / "std"))
-        sh([str(HAXE), "-m", "App", "--hl", "app.hl"], work, env)
-        return [str(hl), str(work / "app.hl")], hl_env(root, hl)
-    if lang in ("haxeon", "haxeon-aot"):
-        if not hl.exists():
-            raise Skip("run scripts/bootstrap-tools.sh and scripts/build-native.sh")
-        (work / "src").mkdir(exist_ok=True)
-        shutil.copy(src, work / "src" / "App.hx")
-        (work / "haxeon.toml").write_text(
-            'version = 1\n'
-            'entry = "App"\n'
-            'sources = ["src/App.hx"]\n'
-            'sourceRoots = ["src"]\n'
-            'target = "host"\n'
-            'defines = []\n'
-            'compat = ["haxe"]\n'
-            'nullSafety = "off"\n'
-            'outputDir = "build"\n'
-            '\n'
-            '[package]\n'
-            'name = "bench"\n'
-        )
-        build_cmd = [str(root / "scripts" / "haxeon"), "build"]
-        if lang == "haxeon-aot":
-            if not shutil.which("cmake"):
-                raise Skip("CMake is required for Haxeon AOT")
-            sh([*build_cmd, "--build-mode", "release"], work)
-            platform = {"darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
-            exe = work / "build" / platform / "bin" / ("bench.exe" if os.name == "nt" else "bench")
-            if not exe.is_file():
-                raise RuntimeError(f"release build did not produce {exe}")
-            return [str(exe)], None
-        sh(build_cmd, work)
-        return [str(hl), str(work / "build" / "host" / "main.hl")], hl_env(root, hl)
-    if lang == "csharp":
-        dotnet = find(DOTNET, "dotnet")
-        if not dotnet:
-            raise Skip("dotnet not installed (.tools/dotnet)")
-        (work / "app.csproj").write_text(
-            '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
-            "<TargetFramework>net9.0</TargetFramework><Nullable>disable</Nullable>"
-            "<ImplicitUsings>enable</ImplicitUsings><AllowUnsafeBlocks>true</AllowUnsafeBlocks>"
-            "<InvariantGlobalization>true</InvariantGlobalization>"
-            "<TieredPGO>true</TieredPGO></PropertyGroup></Project>")
-        shutil.copy(src, work / "Program.cs")
-        sh([dotnet, "publish", "-c", "Release", "-o", "pub", "-v", "q", "--nologo"], work, tool_env())
-        return [dotnet, str(work / "pub" / "app.dll")], tool_env()
-    if lang == "dart":
-        dart = find(DART, "dart")
-        if not dart:
-            raise Skip("dart not installed (.tools/dart-sdk)")
-        shutil.copy(src, work / "app.dart")
-        sh([dart, "compile", "exe", "app.dart", "-o", "app"], work, tool_env())
-        return [str(work / "app")], None
-    raise ValueError(lang)
+    if lang.startswith("haxeon"):
+        return build_haxeon(lang, src, work, root)
+    if lang.startswith("haxe-"):
+        return build_haxe(lang, src, work, root)
+    if lang.startswith("csharp"):
+        return build_csharp(lang, src, work, spec)
+    return build_dart(lang, src, work)
 
 
 def hl_env(root, hl):
@@ -225,7 +337,7 @@ def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
     rows, ready = [], []
     targets = [(lang, ROOT, lang) for lang in langs]
     if baseline:
-        targets.extend((lang, baseline, "base-" + lang) for lang in langs if lang in ("haxeon", "haxeon-aot"))
+        targets.extend((lang, baseline, "base-" + lang) for lang in langs if lang in BASELINE_LANGS)
     for lang, root, label in targets:
         row = dict(problem=problem, lang=label, source=source_name(lang, spec))
         rows.append(row)
@@ -279,18 +391,18 @@ def measure(problem, langs, tmp, size, runs, test_only, baseline=None):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--langs", default=",".join(LANGS), help="comma-separated list (default: %(default)s)")
+    ap.add_argument("--langs", default=",".join(LANGS), help="comma-separated list (default: %(default)s); dart means dart-aot, haxeon-dev means haxeon")
     ap.add_argument("--problems", default=",".join(PROBLEMS))
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--size", type=int, default=0, help="index into each problem's bench sizes")
     ap.add_argument("--test-only", action="store_true")
     ap.add_argument("--cpu", type=int, default=None, help="core to pin timed runs to (default: first performance core)")
     ap.add_argument("--no-pin", action="store_true", help="do not pin timed runs to a core")
-    ap.add_argument("--baseline-root", type=Path, help="also measure JIT and AOT from another built checkout")
+    ap.add_argument("--baseline-root", type=Path, help="also measure Haxeon's targets from another built checkout")
     ap.add_argument("--json", default=str(ROOT / "out" / "cross-lang.json"))
     a = ap.parse_args()
 
-    langs, problems = a.langs.split(","), a.problems.split(",")
+    langs, problems = canonical(a.langs.split(",")), a.problems.split(",")
     if a.runs < 1:
         ap.error("--runs must be positive")
     if not set(langs) <= set(LANGS) or not set(problems) <= set(PROBLEMS):

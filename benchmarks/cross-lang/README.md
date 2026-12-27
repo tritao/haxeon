@@ -1,49 +1,73 @@
 # Cross-language benchmarks
 
-Compare Haxeon JIT and AOT with stock Haxe/HashLink, .NET and Dart on the same algorithms.
+Compare Haxeon with stock Haxe/HashLink, .NET and Dart on the same algorithms, like with like: release native
+executables against each other (AOT vs. AOT), and programs run by a JIT or VM against each other (JIT vs. JIT).
 
 ```sh
 ./benchmarks/cross-lang/run.py --test-only             # build + verify output only
 ./benchmarks/cross-lang/run.py --runs 10 --size 0      # time everything available
-./benchmarks/cross-lang/run.py --langs haxeon,haxeon-aot --problems nbody
+./benchmarks/cross-lang/run.py --langs haxeon-aot,haxe-hlc --problems nbody
 ```
 
 ## GitHub Actions
 
 [Runtime speed](../../.github/workflows/runtime-speed.yml) runs weekly on Tuesday and on demand.
-Choose the candidate branch in **Run workflow**. Leave the baseline blank for the five-way table,
-or enter a commit SHA to compare Haxeon JIT and AOT against an earlier revision. For example,
+Choose the candidate branch in **Run workflow**. Leave the baseline blank for the two comparison tables,
+or enter a commit SHA to also compare Haxeon's three targets against an earlier revision. For example,
 
 ```sh
 gh workflow run runtime-speed.yml --ref main -f baseline=41c68debd236d9f75a2e9bc0dae5e50d25eeac06 -f runs=15 -f size=0
 ```
 
 Each checkout builds its own compiler, SDK and pinned VM. All targets use the candidate's programs
-and expected outputs. The two extra baseline targets join the same rotation on the same CPU.
+and expected outputs. The three extra baseline targets join the same rotation on the same CPU.
 To reproduce locally, build both checkouts first and pass `--baseline-root ../other-checkout`.
 
-The job summary shows median times, ratios, variability and memory. Download the `runtime-speed`
-artifact for individual samples and host information. The default is 15 samples at size 0.
-A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
+The job summary shows one table of median times and ratios for AOT vs. AOT and one for JIT vs. JIT,
+then variability and memory for each group. Download the `runtime-speed` artifact for individual samples
+and host information. The default is 15 samples at size 0. A change of 5% or more is highlighted for review. Shared runner timings can vary, so timing
 changes never fail the job. CI requires every requested target to build, agree on output and
 complete all samples on a pinned CPU.
 
 ## Local results
 
-Results go to `out/cross-lang.json`. The default run includes all five configurations.
+Results go to `out/cross-lang.json`; `report.py out/cross-lang.json` renders them as the job summary does. The default run
+includes all nine targets. Ratios are relative to the first target of each group.
+
+### AOT vs. AOT (Release)
 
 | Option for `--langs` | Build and execution |
 |---|---|
-| `haxeon` | Development build, run as HashLink bytecode with the JIT |
-| `haxeon-aot` | Release build via `scripts/haxeon build --build-mode release`, run as a native executable |
-| `haxe-hl` | Pinned stock Haxe, run on the same HashLink VM as `haxeon` |
-| `csharp` | .NET 9 SDK, release build |
-| `dart` | Dart AOT via `dart compile exe` |
+| `haxeon-aot` | `haxeon build --build-mode release`: Haxeon's C, compiled to a native executable |
+| `haxe-hlc` | Pinned stock Haxe's C (`haxe --hl app.c`), compiled to a native executable |
+| `csharp-aot` | .NET 9 NativeAOT (`dotnet publish -c Release` with `PublishAot`) |
+| `dart-aot` | `dart compile exe` (`dart` is accepted as another name) |
 
-The first three configurations use the same `.hx` source. The generated benchmark project
-sets `nullSafety` to `"off"` for both Haxeon targets because the imported Haxe programs use
-implicit nullability, including null children at tree leaves. Haxeon AOT requires the native SDK,
-a C compiler, CMake 3.24 or newer and a native build tool. Build time is excluded in every configuration.
+### JIT / VM vs. JIT / VM
+
+| Option for `--langs` | Build and execution |
+|---|---|
+| `haxeon-jit` | Release bytecode (`haxeon build --compiler-only --build-mode release`), run on the HashLink JIT |
+| `haxeon` | Development bytecode (`haxeon build`), run on the same JIT (`haxeon-dev` is accepted as another name) |
+| `haxe-hl` | Pinned stock Haxe's bytecode, run on the same JIT |
+| `csharp` | .NET 9 release build, run by the .NET JIT with tiered PGO |
+| `dart-jit` | `dart compile kernel`, then `dart run app.dill` on the Dart VM |
+
+Build time is excluded in every configuration, but JIT compilation happens during the run and counts.
+
+The Haxeon and stock Haxe targets use the same `.hx` source. The generated benchmark project sets `nullSafety` to `"off"`
+for Haxeon because the imported Haxe programs use implicit nullability, including null children at tree leaves.
+`haxeon-aot` and `haxe-hlc` require the native SDK, a C compiler and CMake 3.24 or newer.
+
+- **`haxe-hlc` matches `haxeon-aot`'s build:** the same C compiler, code generation flags and optimization level (the SDK
+  compiles release programs with `-O2`) and the same static HashLink runtime (built with `-O3`). The pinned HashLink keeps
+  array elements behind a pointer in the array header, where the C stock Haxe writes expects them right after it, so the
+  runner rewrites those accesses to the runtime's `hl_aptr`. Nothing else in the generated C changes.
+- **`csharp-aot` needs clang or gcc to link** (on Ubuntu, `apt install clang zlib1g-dev`), and its first build downloads
+  the NativeAOT compiler from NuGet. Where either is unavailable the target is skipped with a message; `report.py` counts
+  a skipped target as an incomplete run, so leave it out of `--langs` there. NativeAOT compiles for a generic x64
+  processor, and only `nbody`, whose source calls AVX intrinsics unconditionally, is built with AVX enabled.
+- **`dart run` adds** a few milliseconds of its own startup to `dart-jit`.
 
 Timed runs are pinned to one core with `taskset` (the first P-core on hybrid CPUs;
 override with `--cpu N` or disable with `--no-pin`), which also makes the
@@ -70,9 +94,10 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 The [Runtime speed run of 2026-12-27](https://github.com/tritao/haxeon/actions/runs/52181160598) measured Haxeon
 `29fefbb7f4` with HashLink `f396928299`. Median whole-process milliseconds (startup included), with peak RSS in MiB in
-parentheses; lower is better for both.
+parentheses; lower is better for both. The run predates the AOT and JIT split: its Haxeon JIT column is the development
+build (`haxeon`), and `haxe-hlc`, `csharp-aot`, `haxeon-jit` and `dart-jit` were not measured.
 
-| Problem (input) | Haxeon JIT | Haxeon AOT | Haxe/HL | C# (.NET 9) | Dart AOT |
+| Problem (input) | Haxeon JIT (dev) | Haxeon AOT | Haxe/HL | C# (.NET 9) | Dart AOT |
 |---|---:|---:|---:|---:|---:|
 | binarytrees (18) | 795.5 (93.4) | 775.5 (93.2) | 919.7 (93.2) | 1339.5 (84.9) | 601.0 (81.3) |
 | nbody (5000000) | 378.2 (4.6) | 306.4 (3.7) | 1552.5 (4.7) | 286.6 (27.0) | 346.0 (6.7) |
