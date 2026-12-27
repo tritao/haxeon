@@ -8,7 +8,7 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 74361872,
+			"value": 71990128,
 			"tolerance": 0.02,
 			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},
@@ -36,7 +36,7 @@
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
-			"value": 74523304,
+			"value": 72203096,
 			"tolerance": 0.02,
 			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
 		},

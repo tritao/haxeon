@@ -87,7 +87,7 @@
 			"why": "Total HL registers allocated across all functions in trees (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_trees_hl_max_bytes": {
-			"value": 311,
+			"value": 294,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in trees; catches pathological inlining or lowering growth."
 		},
@@ -317,7 +317,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in collections; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_collections_hl_call_ops": {
-			"value": 150,
+			"value": 140,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in collections; guards inlining and devirtualization."
 		},
