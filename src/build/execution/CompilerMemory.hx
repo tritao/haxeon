@@ -106,6 +106,20 @@ class CompilerMemory {
 			catch (_:haxe.Exception) {}
 	}
 
+	#if haxeon
+	static function releaseAndRemove(lock:std.fs.FileLock, path:String):Void {
+		// Windows opens lock handles without FILE_SHARE_DELETE, so the handle must close before unlinking;
+		// on POSIX unlink before unlock so no concurrent waiter can lock the unlinked inode.
+		if (Sys.systemName() == "Windows") {
+			lock.release();
+			portable.io.FileTree.removeQuietly(path);
+		} else {
+			portable.io.FileTree.removeQuietly(path);
+			lock.release();
+		}
+	}
+	#end
+
 	/** Notes that a compile of `output` expected to take `expected` runs, until the result is called. */
 	public static function reserve(directory:String, output:String, expected:Float):() -> Void {
 		#if haxeon
@@ -116,10 +130,7 @@ class CompilerMemory {
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):
 					var held:std.fs.FileLock = lock;
-					return () -> {
-						portable.io.FileTree.removeQuietly(path);
-						held.release();
-					};
+					return () -> releaseAndRemove(held, path);
 				case _:
 			}
 		}
@@ -140,8 +151,7 @@ class CompilerMemory {
 				path = Path.join([directory, entry]);
 			switch std.fs.FileLock.tryAcquire(std.fs.Path.of(path)) {
 				case Ok(lock) if (lock != null):
-					portable.io.FileTree.removeQuietly(path);
-					lock.release();
+					releaseAndRemove(lock, path);
 				case _:
 					var expected = (megabytes == null ? 0 : megabytes) * MEGABYTE, known = result.get(output);
 					// Requests for one output are served by one worker, one after another.

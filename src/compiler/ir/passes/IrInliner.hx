@@ -3842,9 +3842,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				continue;
 			}
 			// The sources this wave's workers read are decoded on the main thread: each function's own, and those of what it
-			// calls, which copy elision reads. Any held spliceable callee forms referenced by this wave are decoded too.
+			// calls when copy elision can run (`ValueInit`). Any held spliceable callee forms referenced by this wave are
+			// decoded too; if an inlined callee introduces a `ValueInit` reaching a packed target, `copyCallees.metPacked`
+			// falls back to `finish(id)` on the main thread.
 			for (id in waveDirty) {
 				decodeSource(id);
+				if (!allowInline)
+					continue;
+				var mayCopyElide = functions[id].body.mayContain(IrOpcode.ValueInit);
 				var record = edgesOf(id);
 				for (site in record.sites) {
 					var target = if (site >= 0) functionId(site) else {
@@ -3852,7 +3857,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 							callee = resolveMethodReadOnly(resolved, record.receivers[method], record.methods[method]);
 						callee == null ? -1 : idOfName(callee);
 					};
-					if (target >= 0)
+					if (target >= 0 && mayCopyElide)
 						decodeSource(target);
 					if (target >= 0 && finished[target] && mayKeepForm(splices[target]) && done[target] == null
 						&& heldForms[target] != null)
@@ -3926,8 +3931,13 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		if (allowInline) {
 			if (!canSkipInline)
 				body = inlineCallsMemoWave(id, body, worker, resolved, prePackets);
-			if (worker.deferred || worker.copyCallees.metPacked)
+			if (worker.deferred || worker.copyCallees.metPacked) {
+				if (body == working && body.edits == before)
+					body.release();
+				else
+					body.recycle();
 				return null;
+			}
 		} else if (profile.packedValueFields)
 			IrScalarReplacement.runBody(body, worker.table, scratch, false, true);
 		if (loadStoreForwarding)
@@ -3949,7 +3959,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			// The body the passes edited is done with once compacted copies of it are what is kept.
 			if (body != formBody && body != cleanedBody)
 				body.recycle();
-		}
+		} else
+			body.release();
 		return worker.finishFunction(formBody, rule, cleanedBody, unchanged);
 	}
 

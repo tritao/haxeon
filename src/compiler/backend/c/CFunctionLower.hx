@@ -501,12 +501,9 @@ class CFunctionLower {
 			if (receiver.exists())
 				nullCheck(row, receiver, switch body.opcode(row) {
 					case IrOpcode.FieldGet, IrOpcode.FieldSet: body.symbol(row).name;
-					// The JIT names the field from the instruction after the check: `length` before the array's size, which
-					// a raw array write reads first unless its bounds are known (`HlLower.lowerRawArrayWrite`).
+					// The JIT names the field from the instruction after the check: `length` before the array's size;
+					// raw array writes lower via `OSetArray` (`HlLower.lowerRawArrayWrite`), which checks the array directly.
 					case IrOpcode.ArraySize: "length";
-					case IrOpcode.ArraySet if (rawArray(receiver)
-						&& !arrayBounds.isProven(receiver, body.operand(row, 1))):
-						"length";
 					default: null;
 				});
 			lowerRow(row, traps);

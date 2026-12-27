@@ -1511,6 +1511,9 @@ class HlSymbolTable {
 			case RawPtr: "raw-pointer";
 			case ManagedBytes: "abstract:hx_bytes";
 			case Dyn: "dyn";
+			// Nullable objects, interfaces, and structures lower to `dyn` (`internTypeByKey`), so their key must match `dyn`
+			// to keep parallel `HlLowerOverlay` type indices identical to sequential lowering.
+			case Nullable(Obj(_) | Virtual(_) | Structure(_)): "dyn";
 			case Nullable(element): 'null:${typeKey(element)}';
 			case TypeRef: "type";
 			case Array(element): 'array:${typeKey(element)}';

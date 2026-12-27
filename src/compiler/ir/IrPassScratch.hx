@@ -181,6 +181,9 @@ class IrNonNullScratch {
 	/** The rows of a body whose receiver the last analysis of a body proved non-null (`IrNonNullFacts.analyzeBody`). */
 	public final provenRows = new IrValueMarks();
 
+	/** Field-set rows proven non-null by flow during `IrNonNullFields.read`. */
+	public final flowFreshRows = new IrValueMarks();
+
 	public function new() {}
 
 	/** Releases oversized backing arrays after analyzing an unusually large function so TLS scratch stays bounded. */

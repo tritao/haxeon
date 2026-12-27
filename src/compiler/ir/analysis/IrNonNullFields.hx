@@ -120,6 +120,30 @@ class IrFieldStores {
 		return values;
 	}
 
+	public static inline function containsInt(values:Null<Array<Int>>, target:Int):Bool {
+		if (values == null)
+			return false;
+		var found = false;
+		for (v in values)
+			if (v == target) {
+				found = true;
+				break;
+			}
+		return found;
+	}
+
+	public static inline function containsText(values:Null<Array<String>>, target:String):Bool {
+		if (values == null)
+			return false;
+		var found = false;
+		for (v in values)
+			if (v == target) {
+				found = true;
+				break;
+			}
+		return found;
+	}
+
 	/** The fields it may store null in. */
 	public var nullable:Null<Array<Int>>;
 
@@ -839,12 +863,12 @@ class IrNonNullFields {
 		// their boot initialization completes and declared non-null annotations on functions reachable from `__init`
 		// when any such uninitialized read exists cannot be assumed unconditionally.
 		var initInfo = collectInitReachable(program, stores, functionIndices, children, objectIds),
-			initReachable = initInfo.reachable,
-			initReadGlobals = initInfo.readGlobals,
-			hasInitUnread = !initReadGlobals.isEmpty();
+			initReachable = initInfo == null ? null : initInfo.reachable,
+			initReadGlobals = initInfo == null ? null : initInfo.readGlobals,
+			hasInitUnread = initReadGlobals != null && !initReadGlobals.isEmpty();
 		var declaredNonNullArgs:Array<Bool> = [for (_ in 0...arguments.length) false];
 		for (index in 0...functions.length) {
-			if (hasInitUnread && initReachable[index])
+			if (hasInitUnread && initReachable != null && initReachable[index])
 				continue;
 			var first = argumentSlots[index];
 			if (first < 0)
@@ -867,11 +891,11 @@ class IrNonNullFields {
 			if (declaredNonNull[slot])
 				candidates[slot] = true;
 		var globalIds:Array<SymbolId> = [for (sf in program.staticFields) SymbolTable.intern(sf.name)];
-		initGlobals(program, stores, globalIds, inits != null);
+		initGlobals(program, stores, globalIds, inits);
 		var declaredNonNullGlobals:Array<Bool> = [];
 		for (index in 0...program.staticFields.length) {
 			var sf = program.staticFields[index];
-			var initRead = hasInitUnread && initReadGlobals.exists(globalIds[index]);
+			var initRead = hasInitUnread && initReadGlobals != null && initReadGlobals.exists(globalIds[index]);
 			var declared = !initRead && sf.nonNull == true && isReference(sf.type);
 			declaredNonNullGlobals.push(declared);
 			if (initRead)
@@ -882,7 +906,8 @@ class IrNonNullFields {
 		var declaredNonNullReturns:Array<Bool> = [];
 		for (index in 0...functions.length) {
 			var fn = functions[index], unique = functionIndices.get(fn.symbol.symbolId()) == index;
-			var declared = !(hasInitUnread && initReachable[index]) && fn.hasNonNullReturn() && isReference(fn.result);
+			var declared = !(hasInitUnread && initReachable != null && initReachable[index])
+				&& fn.hasNonNullReturn() && isReference(fn.result);
 			declaredNonNullReturns.push(declared);
 			returns.push(declared || (unique && isReference(fn.result) && !stores[index].returnNullable));
 		}
@@ -996,18 +1021,18 @@ class IrNonNullFields {
 	 * `__init`'s ordered boot chunks so reads of already-initialized statics remain proven non-null.
 	 */
 	function collectInitReachable(program:IrProgram, stores:Array<IrFieldStores>, functionIndices:SymbolMap<Int>,
-			children:SymbolMap<Array<Int>>, objectIds:Array<SymbolId>):{
+			children:SymbolMap<Array<Int>>, objectIds:Array<SymbolId>):Null<{
 				reachable:Array<Bool>,
 				readGlobals:SymbolMap<Bool>
-			} {
-		var reachable = [for (_ in 0...functions.length) false],
-			readGlobals = new SymbolMap<Bool>();
+			}> {
 		if (program.staticFields.length == 0)
-			return {reachable: reachable, readGlobals: readGlobals};
+			return null;
 		var initSym = SymbolTable.known("__init"),
 			initIdx = initSym.isNone() ? null : functionIndices.get(initSym);
 		if (initIdx == null || initIdx < 0)
-			return {reachable: reachable, readGlobals: readGlobals};
+			return null;
+		var reachable = [for (_ in 0...functions.length) false],
+			readGlobals = new SymbolMap<Bool>();
 		var allByName:Null<SymbolMap<Array<Int>>> = null;
 		var methodsByName:Null<Map<String, Array<Int>>> = null;
 		var bootInitialized = new SymbolMap<Bool>();
@@ -1128,6 +1153,20 @@ class IrNonNullFields {
 						if (!bootInitialized.exists(gId))
 							readGlobals.set(gId, true);
 					}
+				var gInitCalls = store.globalInitCalls;
+				if (gInitCalls != null)
+					for (callee in gInitCalls) {
+						var sym = SymbolTable.known(callee);
+						if (!sym.isNone())
+							enqueueBySym(sym);
+					}
+				var pCalls = store.callees;
+				if (pCalls != null)
+					for (callee in pCalls) {
+						var sym = SymbolTable.known(callee);
+						if (!sym.isNone())
+							enqueueBySym(sym);
+					}
 				var dCalls = store.directCalls;
 				if (dCalls != null)
 					for (callee in dCalls) {
@@ -1135,6 +1174,10 @@ class IrNonNullFields {
 						if (!sym.isNone())
 							enqueueBySym(sym);
 					}
+				var mCalls = store.methodCallees;
+				if (mCalls != null)
+					for (mKey in mCalls)
+						enqueueMethod(keys.ownerIds[mKey], keys.fields[mKey]);
 				var dMethods = store.directMethods;
 				if (dMethods != null)
 					for (mKey in dMethods)
@@ -1159,58 +1202,24 @@ class IrNonNullFields {
 
 	/** Initializes candidate non-null static fields: reference-typed, unconditionally set during boot, and never written null. */
 	function initGlobals(program:IrProgram, stores:Array<IrFieldStores>, globalIds:Array<SymbolId>,
-			allowReflectiveFree:Bool):Void {
+			inits:Null<FieldInits>):Void {
 		for (index in 0...program.staticFields.length) {
 			globalIndices.set(globalIds[index], index);
 			globals.push(false);
 		}
-		if (!allowReflectiveFree || program.staticFields.length == 0)
+		if (inits == null || program.staticFields.length == 0)
 			return;
-		var starId = SymbolTable.intern("*"),
-			anyOwner:SymbolMap<Bool> = new SymbolMap(),
-			reflective:SymbolMap<Bool> = new SymbolMap(),
-			dynamicObjects:SymbolMap<Bool> = new SymbolMap(),
-			wrappedReflective:Array<String> = [];
-		for (native in program.natives) {
-			if (isReflectiveWrite(native.symbol)) {
-				reflective.set(SymbolTable.intern(native.name), true);
-				if (StringTools.startsWith(native.name,
-					compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX)) {
-					var wrapped =
-						native.name.substr(compiler.ir.passes.objects.IrObjectReflection.OPTIONAL_PREFIX.length);
-					reflective.set(SymbolTable.intern(wrapped), true);
-					wrappedReflective.push(wrapped);
-				}
-			}
-			if (native.symbol == DYNAMIC_OBJECT)
-				dynamicObjects.set(SymbolTable.intern(native.name), true);
-		}
-		var writtenPairs:SymbolMap<Bool> = new SymbolMap();
-		for (ownerIndex in 0...stores.length) {
-			if (isReflectiveWrapper(functions[ownerIndex].name, wrappedReflective))
-				continue;
-			var list = stores[ownerIndex];
-			for (name in IrFieldStores.texts(list.anyOwner))
-				anyOwner.set(SymbolTable.intern(name), true);
-			var index = 0, calls = IrFieldStores.texts(list.dynamicCalls);
-			while (index < calls.length) {
-				var calleeId = SymbolTable.known(calls[index]);
-				if (!calleeId.isNone() && reflective.exists(calleeId)) {
-					var owner = calls[index + 1], name = calls[index + 2];
-					if (StringTools.startsWith(owner, "()")) {
-						var dynId = SymbolTable.known(owner.substr(2));
-						owner = !dynId.isNone() && dynamicObjects.exists(dynId) ? "" : "*";
-					}
-					if (owner == "*")
-						anyOwner.set(SymbolTable.intern(name), true);
-					else if (owner != "")
-						writtenPairs.set(SymbolTable.intern(owner + "." + name), true);
-				}
-				index += 3;
+		var anyOwner = inits.anyOwner,
+			written = inits.written,
+			writtenPairs:Null<SymbolMap<Bool>> = null;
+		if (written.length > 0) {
+			writtenPairs = new SymbolMap();
+			var index = 0;
+			while (index < written.length) {
+				writtenPairs.set(SymbolTable.intern(written[index] + "." + written[index + 1]), true);
+				index += 2;
 			}
 		}
-		if (anyOwner.exists(starId))
-			return;
 		// Collect static fields unconditionally initialized from `entryPoint` through boot initializer calls.
 		var bootSet:SymbolMap<Bool> = new SymbolMap(), visited:Map<Int, Bool> = [];
 		var entrySym = SymbolTable.known(program.entryPoint),
@@ -1233,7 +1242,7 @@ class IrNonNullFields {
 				}
 			}
 		}
-		var hasAnyOwner = !anyOwner.isEmpty(), hasWrittenPairs = !writtenPairs.isEmpty();
+		var hasAnyOwner = !anyOwner.isEmpty(), hasWrittenPairs = writtenPairs != null && !writtenPairs.isEmpty();
 		for (index in 0...program.staticFields.length) {
 			var field = program.staticFields[index], fieldId = globalIds[index];
 			if (!isReference(field.type) || !bootSet.exists(fieldId))
@@ -1245,8 +1254,8 @@ class IrNonNullFields {
 				var wildId = hasWrittenPairs && dot >= 0
 					? SymbolTable.known(field.name.substr(0, dot) + ".*") : compiler.core.Symbol.SymbolId.NONE;
 				if ((!shortId.isNone() && anyOwner.exists(shortId))
-					|| (hasWrittenPairs && writtenPairs.exists(fieldId))
-					|| (!wildId.isNone() && writtenPairs.exists(wildId)))
+					|| (writtenPairs != null && writtenPairs.exists(fieldId))
+					|| (!wildId.isNone() && writtenPairs != null && writtenPairs.exists(wildId)))
 					continue;
 			}
 			globals[index] = true;
@@ -1423,7 +1432,7 @@ class IrNonNullFields {
 						known.push(new OwnedInit(init, owner));
 					}
 				}
-		return new FieldInits(foreign, constructors, sites);
+		return new FieldInits(foreign, constructors, sites, anyOwner, written);
 	}
 
 	/** Drops each candidate field that an object of a class is not given before it escapes (`sets`); whether it dropped any. */
@@ -1657,11 +1666,23 @@ class IrNonNullFields {
 	 */
 	function resolveMethodTargets(receiverTypeId:SymbolId, methodName:String, children:SymbolMap<Array<Int>>,
 			functionIndices:SymbolMap<Int>, objectIds:Array<SymbolId>):Array<Int> {
-		var targets:Array<Int> = [], seen:Map<Int, Bool> = [];
+		var targets:Array<Int> = [], seen:Null<Map<Int, Bool>> = null;
 		function addTarget(fnSym:SymbolId):Void {
 			var target = functionIndices.get(fnSym) ?? -1;
-			if (target >= 0 && argumentSlots[target] >= 0 && !seen.exists(target)) {
-				seen.set(target, true);
+			if (target < 0 || argumentSlots[target] < 0)
+				return;
+			var map = seen;
+			if (map == null) {
+				if (targets.indexOf(target) >= 0)
+					return;
+				targets.push(target);
+				if (targets.length == 16) {
+					seen = map = [];
+					for (t in targets)
+						map.set(t, true);
+				}
+			} else if (!map.exists(target)) {
+				map.set(target, true);
 				targets.push(target);
 			}
 		}
@@ -1826,9 +1847,9 @@ class IrNonNullFields {
 			bootReadGlobals:Null<Map<Int, Bool>> = null,
 			bootWrittenGlobals:Null<Map<Int, Bool>> = null,
 			seenGlobalReads:Null<Map<Int, Bool>> = null,
-			seenDirectCalls:Null<Map<Int, Bool>> = null,
+			seenDirectCalls:Null<Map<String, Bool>> = null,
 			seenDirectMethods:Null<Map<Int, Bool>> = null,
-			flowFreshFieldSets:Null<Map<Int, Bool>> = null;
+			hasFlowFresh = false;
 		var currentBlock = -1, tries = false;
 		function visitRow(block:Int, row:Int, flow:Null<IrNonNullFlowQuery>):Void {
 			if (block != currentBlock) {
@@ -1853,13 +1874,21 @@ class IrNonNullFields {
 					if (out.exists() && isReference(body.valueType(out))) {
 						var writtenMap = bootWrittenGlobals;
 						if (!(bootActive && writtenMap != null && writtenMap.exists(globalSym.id))) {
+							var gKey = keys.globalKeyBySymbol(globalSym);
 							var seen = seenGlobalReads;
-							if (seen == null)
-								seenGlobalReads = seen = [];
-							if (!seen.exists(globalSym.id)) {
-								seen.set(globalSym.id, true);
-								made.globalReads = IrFieldStores.append(made.globalReads,
-									keys.globalKeyBySymbol(globalSym));
+							if (seen == null) {
+								if (!IrFieldStores.containsInt(made.globalReads, gKey)) {
+									var reads = IrFieldStores.append(made.globalReads, gKey);
+									made.globalReads = reads;
+									if (reads.length == 16) {
+										seenGlobalReads = seen = [];
+										for (k in reads)
+											seen.set(k, true);
+									}
+								}
+							} else if (!seen.exists(gKey)) {
+								seen.set(gKey, true);
+								made.globalReads = IrFieldStores.append(made.globalReads, gKey);
 							}
 						}
 					}
@@ -1893,10 +1922,11 @@ class IrNonNullFields {
 							if (isReference(body.valueType(value))) {
 								var flowProven = flow != null && flow.isNonNull(value);
 								if (flowProven) {
-									var freshRows = flowFreshFieldSets;
-									if (freshRows == null)
-										flowFreshFieldSets = freshRows = [];
-									freshRows.set(row, true);
+									if (!hasFlowFresh) {
+										scratch.flowFreshRows.clear();
+										hasFlowFresh = true;
+									}
+									scratch.flowFreshRows.add(row);
 								}
 								var source = flowProven ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 								var ownerId = body.valueSymbolId(objVal);
@@ -1937,21 +1967,13 @@ class IrNonNullFields {
 						made.anyOwner = IrFieldStores.append(made.anyOwner,
 							compiler.ir.passes.objects.IrStructureAccess.fieldName(body, row));
 				case IrOpcode.Call:
-					var sym = body.symbol(row);
+					var sym = body.symbol(row), recordedBootInit = false;
 					if (bootActive) {
-						if (isBootCallee(sym))
+						if (isBootCallee(sym)) {
 							made.globalInitCalls = IrFieldStores.append(made.globalInitCalls, sym.name);
-						else if (!isBoot && !sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
+							recordedBootInit = true;
+						} else if (!isBoot && !sym.hasFlag(IrSymbol.FLAG_NON_NULL_RETURN))
 							bootActive = false;
-					}
-					if (sym.hasFlag(IrSymbol.FLAG_BOOT_INIT) || !StringTools.startsWith(sym.name, "__")) {
-						var seen = seenDirectCalls;
-						if (seen == null)
-							seenDirectCalls = seen = [];
-						if (!seen.exists(sym.id)) {
-							seen.set(sym.id, true);
-							made.directCalls = IrFieldStores.append(made.directCalls, sym.name);
-						}
 					}
 					if (body.operandCount(row) >= 2)
 						switch body.valueType(body.operand(row, 0)) {
@@ -1959,24 +1981,55 @@ class IrNonNullFields {
 								dynamicCall(body, row, made);
 							default:
 						}
+					var calleesBefore = made.callees == null ? 0 : made.callees.length;
 					passedArguments(body, row, receiver, keys, flow, made);
+					var recordedInCallees = made.callees != null && made.callees.length > calleesBefore;
+					if (!recordedBootInit && !recordedInCallees
+						&& (sym.hasFlag(IrSymbol.FLAG_BOOT_INIT) || !StringTools.startsWith(sym.name, "__"))) {
+						var seen = seenDirectCalls;
+						if (seen == null) {
+							if (!IrFieldStores.containsText(made.directCalls, sym.name)) {
+								var calls = IrFieldStores.append(made.directCalls, sym.name);
+								made.directCalls = calls;
+								if (calls.length == 16) {
+									seenDirectCalls = seen = [];
+									for (name in calls)
+										seen.set(name, true);
+								}
+							}
+						} else if (!seen.exists(sym.name)) {
+							seen.set(sym.name, true);
+							made.directCalls = IrFieldStores.append(made.directCalls, sym.name);
+						}
+					}
 				case IrOpcode.MethodCall:
 					if (bootActive && !isBoot)
 						bootActive = false;
 					var objVal = body.operand(row, 0), methodSym = body.symbol(row);
 					switch body.valueType(objVal) {
 						case Obj(typeSym): var type = typeSym.name();
-							var ownerId = body.valueSymbolId(objVal);
-							var mKey = !ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
-								: keys.key(type, methodSym.name);
-							var seen = seenDirectMethods;
-							if (seen == null)
-								seenDirectMethods = seen = [];
-							if (!seen.exists(mKey)) {
-								seen.set(mKey, true);
-								made.directMethods = IrFieldStores.append(made.directMethods, mKey);
-							}
+							var methodsBefore = made.methodCallees == null ? 0 : made.methodCallees.length;
 							passedMethodArguments(body, row, objVal, type, methodSym, receiver, keys, flow, made);
+							if (made.methodCallees == null || made.methodCallees.length == methodsBefore) {
+								var ownerId = body.valueSymbolId(objVal);
+								var mKey = !ownerId.isNone() ? keys.keyById(ownerId, type, methodSym)
+									: keys.key(type, methodSym.name);
+								var seen = seenDirectMethods;
+								if (seen == null) {
+									if (!IrFieldStores.containsInt(made.directMethods, mKey)) {
+										var methods = IrFieldStores.append(made.directMethods, mKey);
+										made.directMethods = methods;
+										if (methods.length == 16) {
+											seenDirectMethods = seen = [];
+											for (k in methods)
+												seen.set(k, true);
+										}
+									}
+								} else if (!seen.exists(mKey)) {
+									seen.set(mKey, true);
+									made.directMethods = IrFieldStores.append(made.directMethods, mKey);
+								}
+							}
 						default:
 							made.dynamicMethods = IrFieldStores.append(made.dynamicMethods, methodSym.name);
 					}
@@ -1992,7 +2045,7 @@ class IrNonNullFields {
 					if (object != null && !object.isValue)
 						made.inits = IrFieldStores.append(made.inits,
 							tries ? new IrObjectInit(type, false) : initOf(body, block, row,
-							outVal, type, false, receiver, keys, flowFreshFieldSets));
+							outVal, type, false, receiver, keys, hasFlowFresh ? scratch.flowFreshRows : null));
 				case IrOpcode.Return if (checkReturns && !made.returnNullable && body.operandCount(row) > 0):
 					recordReturn(body, body.operand(row, 0), receiver, keys, flow, made);
 				default:
@@ -2015,8 +2068,8 @@ class IrNonNullFields {
 		if (receiverClass != null && receiver.exists() && body.name == receiverClass + ".new")
 			made.inits = IrFieldStores.append(made.inits,
 				body.blockCount() > 1 ? constructorInitOf(body, receiver, receiverClass, keys, graph,
-				flowFreshFieldSets) : initOf(body, 0, -1, receiver, receiverClass, true, receiver, keys,
-				flowFreshFieldSets));
+				hasFlowFresh ? scratch.flowFreshRows : null) : initOf(body, 0, -1, receiver, receiverClass, true,
+				receiver, keys, hasFlowFresh ? scratch.flowFreshRows : null));
 		return made.settled();
 	}
 
@@ -2254,7 +2307,7 @@ class IrNonNullFields {
 	 * that call.
 	 */
 	static function initOf(body:IrBody, block:Int, from:Int, object:IrValueId, type:String, constructor:Bool,
-			receiver:IrValueId, keys:IrFieldKeys, ?flowFresh:Map<Int, Bool>):IrObjectInit {
+			receiver:IrValueId, keys:IrFieldKeys, ?flowFresh:compiler.ir.IrPassScratch.IrValueMarks):IrObjectInit {
 		var init = new IrObjectInit(type, constructor),
 			aliases:Array<Int> = [object],
 			row = from < 0 ? body.firstRow(block) : body.nextRow(from),
@@ -2268,7 +2321,7 @@ class IrNonNullFields {
 				switch opcode {
 					case IrOpcode.FieldSet if (aliases.indexOf(body.operand(row, 0)) >= 0
 						&& aliases.indexOf(body.operand(row, 1)) < 0):
-						var source = flowFresh != null && flowFresh.exists(row) ? IrObjectInit.FRESH : fresh(body,
+						var source = flowFresh != null && flowFresh.has(row) ? IrObjectInit.FRESH : fresh(body,
 							body.operand(row, 1), receiver, keys);
 						if (source != NOT_FRESH)
 							init.set(body.symbol(row).name, source);
@@ -2307,7 +2360,7 @@ class IrNonNullFields {
 	 * a non-null source before `this` escapes on every returning path, plus whether `this` never escapes (`contained`).
 	 */
 	static function constructorInitOf(body:IrBody, receiver:IrValueId, type:String, keys:IrFieldKeys,
-			graph:IrBodyGraph, flowFresh:Null<Map<Int, Bool>>):IrObjectInit {
+			graph:IrBodyGraph, flowFresh:Null<compiler.ir.IrPassScratch.IrValueMarks>):IrObjectInit {
 		graph.reset(body);
 		var aliases:Map<Int, Bool> = [(receiver:Int) => true];
 		for (id in graph.order) {
@@ -2384,7 +2437,7 @@ class IrNonNullFields {
 								case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
 									&& !aliases.exists(body.operand(row, 1))):
 									var source = (flowFresh != null
-										&& flowFresh.exists(row)) ? IrObjectInit.FRESH : fresh(body,
+										&& flowFresh.has(row)) ? IrObjectInit.FRESH : fresh(body,
 										body.operand(row, 1), receiver, keys);
 									if (source != NOT_FRESH)
 										set.set(body.symbol(row).symbolId(), source);
@@ -2612,10 +2665,19 @@ private class FieldInits {
 	/** By object index, the initializations of the objects of it the program makes. */
 	public final sites:Array<Null<Array<OwnedInit>>>;
 
-	public function new(foreign:Array<Bool>, constructors:SymbolMap<OwnedInit>, sites:Array<Null<Array<OwnedInit>>>) {
+	/** Field names written reflectively on unknown owners. */
+	public final anyOwner:SymbolMap<Bool>;
+
+	/** Pairs of `(owner, fieldName)` written reflectively on known classes. */
+	public final written:Array<String>;
+
+	public function new(foreign:Array<Bool>, constructors:SymbolMap<OwnedInit>, sites:Array<Null<Array<OwnedInit>>>,
+			anyOwner:SymbolMap<Bool>, written:Array<String>) {
 		this.foreign = foreign;
 		this.constructors = constructors;
 		this.sites = sites;
+		this.anyOwner = anyOwner;
+		this.written = written;
 	}
 }
 
