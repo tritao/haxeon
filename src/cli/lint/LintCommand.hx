@@ -1889,6 +1889,8 @@ class LintCommand {
 							var program = load(full);
 							if (program != null)
 								addModuleExportedSymbols(program, '$pkgPath.$modName', modName, cached, false);
+							else if (!cached.exists(modName))
+								cached.set(modName, '$pkgPath.$modName');
 						}
 					}
 					dirSymbols.set(cacheKey, cached);

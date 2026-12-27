@@ -588,15 +588,18 @@ class LintQualityRulesMain {
 		FileSystem.createDirectory(wildPkg);
 		File.saveContent(Path.join([wildPkg, "Vec.hx"]), 'package demo.geo;\nclass Vec {}\n');
 		File.saveContent(Path.join([wildPkg, "Mat.hx"]), 'package demo.geo;\nclass Mat {}\nclass Extra {}\n');
+		File.saveContent(Path.join([wildPkg, "Guarded.hx"]),
+			'package demo.geo;\n#if true\nclass Guarded {}\n#end\n');
 		File.saveContent(Path.join([wildPkg, "Unused.hx"]), 'package demo.geo;\nclass Unused {}\n');
 		var wildUser = Path.join([wildRoot, "UseWild.hx"]);
-		var wildSrc = 'import demo.geo.*;\nclass UseWild { var v:Vec; var e:Extra; }\n';
+		var wildSrc = 'import demo.geo.*;\nclass UseWild { var v:Vec; var e:Extra; var g:Guarded; }\n';
 		File.saveContent(wildUser, wildSrc);
 		assertOptIn("no-wildcard-import", dir, wildUser, wildSrc);
 		if (LintCommand.run(["--fix", "--only", "no-wildcard-import", wildUser]) != 0)
 			throw new Exception("expected no-wildcard-import --fix to succeed");
 		var wildOut = File.getContent(wildUser);
 		if (wildOut.indexOf("import demo.geo.Vec;") < 0 || wildOut.indexOf("import demo.geo.Mat.Extra;") < 0
+			|| wildOut.indexOf("import demo.geo.Guarded;") < 0
 			|| wildOut.indexOf("demo.geo.*") >= 0 || wildOut.indexOf("Unused") >= 0)
 			throw new Exception('expected explicit wildcard expansion, got:\n$wildOut');
 		if (LintCommand.run(["--only", "no-wildcard-import", wildUser]) != 0)
