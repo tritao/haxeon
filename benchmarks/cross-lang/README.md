@@ -68,9 +68,34 @@ compare them with that in mind; `size` indexes each problem's two input sizes.
 
 ## Results
 
+The [Runtime speed run of 2026-12-27](https://github.com/tritao/haxeon/actions/runs/52181160598) measured Haxeon
+`29fefbb7f4` with HashLink `f396928299`. Median whole-process milliseconds (startup included), with peak RSS in MiB in
+parentheses; lower is better for both.
+
+| Problem (input) | Haxeon JIT | Haxeon AOT | Haxe/HL | C# (.NET 9) | Dart AOT |
+|---|---:|---:|---:|---:|---:|
+| binarytrees (18) | 795.5 (93.4) | 775.5 (93.2) | 919.7 (93.2) | 1339.5 (84.9) | 601.0 (81.3) |
+| nbody (5000000) | 378.2 (4.6) | 306.4 (3.7) | 1552.5 (4.7) | 286.6 (27.0) | 346.0 (6.7) |
+| spectral-norm (2000) | 223.9 (4.8) | 217.9 (4.1) | 532.8 (6.0) | 242.7 (28.7) | 205.1 (6.7) |
+| fasta (2500000) | 346.6 (4.8) | 347.3 (3.9) | 417.6 (4.9) | 434.1 (112.4) | 312.8 (9.7) |
+| merkletrees (16) | 243.2 (75.2) | 250.2 (84.6) | 265.9 (75.4) | 473.8 (81.3) | 164.7 (56.8) |
+| lru (100 1000000) | 88.4 (4.7) | 63.4 (3.9) | 93.5 (4.8) | 196.0 (29.6) | 156.0 (9.7) |
+
+- Host: GitHub-hosted `ubuntu-24.04` runner, AMD EPYC 9V74, 4 CPUs, Linux 7.0.0-1020-azure.
+- Toolchains: Haxe 4.3.7 (on the same HashLink VM as Haxeon JIT), .NET SDK 9.0.321, Dart 3.14.5, GCC 13.3.0.
+- Method: 15 rotating rounds after one discarded warmup, `--size 0`, pinned to CPU 0. Load went from 2.64 to 1.65.
+- Every target built, passed its expected-output test and agreed on the output of each timed input. The median absolute
+  deviation was at most 1.8% of the median.
+
+These times come from a different machine than the results below, so do not compare across tables.
+
 The [tree memory comparison](../../docs/reports/2026-12-tree-memory.md) records an experiment with a lower collection floor. The default remains 64 MiB.
 The [December comparison](../../docs/reports/2026-12-null-initialization.md#five-way-comparison) includes
-Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs. The earlier four-way baseline follows.
+Haxeon JIT and AOT, stock Haxe, C# and Dart on all six programs on a local machine.
+
+### Earlier four-way baseline
+
+This table and the notes after it are historical. Where they mention the main or cross-language table, they mean this one.
 
 Median of 9 whole-process runs (startup included), pinned to core 0, `--size 0` inputs, load average 3.96 at the start and 6.88 at the end on
 20 CPUs (expect roughly ±5% noise). Seconds; peak RSS in MiB in parentheses.

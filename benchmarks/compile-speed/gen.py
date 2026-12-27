@@ -195,7 +195,10 @@ enum Expr$I {
     else:
         run.append("\t\tacc = (acc + (acc % 100 + $D * -3) + 1000003) % 1000003;")
     if "strbuf" in f:
-        run.append("\t\tvar sb = new StringBuf();\n\t\tfor (j in 0...4) {\n\t\t\tsb.add(j + $C);\n\t\t\tsb.add(\",\");\n\t\t}")
+        # Haxeon's own builder: StringBuf is the haxe compatibility layer's (see the manifest in gen_haxe).
+        add = "#if haxeon sb.append #else sb.add #end"
+        run.append("\t\tvar sb = new #if haxeon std.text.StringBuilder #else StringBuf #end();\n\t\tfor (j in 0...4) {\n"
+                   f"\t\t\t{add}(\"\" + (j + $C));\n\t\t\t{add}(\",\");\n\t\t}}")
         run.append("\t\tacc = (acc + sb.toString().length) % 1000003;")
     else:
         run.append("\t\tvar str = \"\";\n\t\tfor (j in 0...4)\n\t\t\tstr += (j + $C) + \",\";")
@@ -236,7 +239,8 @@ class Holder<T> {{
         write(out / f"src/g{g}/Group.hx",
               f"package g{g};\n\nclass Group {{\n\tpublic static function runAll(acc:Int):Int {{\n{body}\t\treturn acc;\n\t}}\n}}\n")
     write(out / "src/Main.hx", haxe_main(len(groups(units))))
-    # The program is written in Haxe, and prints with Sys: the haxe compatibility layer's.
+    # The live entry points (haxe_main with `live`) use Sys, from the haxe compatibility layer. The rest of
+    # the program must not need the layer: `--self-hosted` builds do not pass `compat` on to bootstrap/compiler.hl.
     write(out / "haxeon.toml", 'version = 1\nentry = "Main"\nsources = ["src/Main.hx"]\nsourceRoots = ["src"]\n'
           'target = "host"\ncompat = ["haxe"]\noutputDir = "build"\n\n[package]\nname = "bench"\n')
 
@@ -290,6 +294,8 @@ class Main {{
 		var acc = 0;
 {body}		#if js
 		js.Syntax.code("console.log({{0}})", acc);
+		#elseif haxeon
+		println(acc);
 		#else
 		Sys.println(acc);
 		#end
