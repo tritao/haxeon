@@ -2894,7 +2894,8 @@ class HlLower {
 			receiver = !receiverClassId.isNone()
 				&& compiler.ir.analysis.IrNonNullFacts.isMethodReceiver(body, view.shapeById(receiverClassId)),
 			nonNull = compiler.ir.analysis.IrNonNullFacts.analyzeBody(body, graph, scratch.nonNull, receiver,
-				view.nonNullById, view.nonNullArgumentsById(fnSymbol), view.nonNullReturnById, view.nonNullGlobalById),
+				view.nonNullById, view.nonNullArgumentsById(fnSymbol), view.nonNullReturnById, view.nonNullGlobalById,
+				isPackedValueField),
 			exactTypes = scratch.exactTypes.reset(body, graph);
 		// Tables about values are indexed by value id, which is dense within a function: a register (-1 before its
 		// definition), whether the value is a null constant, and how many operands read it.
@@ -3021,6 +3022,7 @@ class HlLower {
 			// A comparison that ends its block and feeds only that block's branch becomes the branch itself, with
 			// no Bool in between: the loop test then costs one compare-and-jump instead of a compare, two moves and a test.
 			var fusedCondition = -1,
+				fusedStringEqualRow = -1,
 				fusedOp = -1,
 				fusedA = 0,
 				fusedB = 0,
@@ -3033,10 +3035,15 @@ class HlLower {
 					switch body.opcode(last) {
 						case IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.Equal, IrOpcode.ExactTypeTest:
 							fusedCondition = condition;
-						case IrOpcode.Call if (body.operandCount(last) == 2
-							&& isPointerTest(HlLoweringDecisions.classifyCall(body.symbol(last).name,
-							body.symbol(last).intrinsic()))):
-							fusedCondition = condition;
+						case IrOpcode.Call if (body.operandCount(last) == 2):
+							var callKind = HlLoweringDecisions.classifyCall(body.symbol(last).name,
+								body.symbol(last).intrinsic());
+							if (isPointerTest(callKind))
+								fusedCondition = condition;
+							else if (callKind == StringEqual) {
+								fusedCondition = condition;
+								fusedStringEqualRow = last;
+							}
 						default:
 					}
 			}
@@ -3104,6 +3111,9 @@ class HlLower {
 					if (yes == no) {
 						if (yes != fallsThroughTo)
 							instructions.emit(HlOp.Jump, yes);
+					} else if (fusedStringEqualRow >= 0) {
+						lowerStringEqualBranch(fusedStringEqualRow, yes, no, fallsThroughTo, registers, registerTypes,
+							instructions, nonNull);
 					} else if (yes == fallsThroughTo && no != fallsThroughTo) {
 						// The taken side is written next: jump to the other side on the complement, and fall through.
 						if (fusedOp >= 0)
@@ -3813,6 +3823,8 @@ class HlLower {
 					// A reference-identity test ending its block: compare the two pointers and jump, with no Bool.
 					var pointers = identityPointers(row, instructions, registers, registerTypes);
 					setFusedComparison(2, false, false, pointers[0], pointers[1], false);
+				case StringEqual:
+				// Emitted directly at the `Branch` terminator (`lowerStringEqualBranch`) with no intermediate Bool.
 				default:
 					throw new InternalError('Call of $functionName fused into a branch');
 			}
@@ -3833,32 +3845,7 @@ class HlLower {
 				instructions.emit(HlOp.FieldGet, defineRegister(output, registers, registerTypes), header,
 					compiler.backend.hl.incremental.HlSymbolTable.STRING_LENGTH_FIELD);
 			case StringEqual:
-				// What `__string_equal` decides without reading the text, inline: one object (a map key looked up with the String
-				// it was stored with) is equal; null against another String, or two byte lengths that differ, is not. Only Strings
-				// of equal byte length call the runtime.
-				var pointers = identityPointers(row, instructions, registers, registerTypes),
-					left = requireRegister(body.operand(row, 0), registers),
-					right = requireRegister(body.operand(row, 1), registers),
-					result = defineRegister(output, registers, registerTypes),
-					leftHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
-					rightHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
-					leftLength = temporaryRegister(IrType.I32, registerTypes),
-					rightLength = temporaryRegister(IrType.I32, registerTypes),
-					done = freshLabel();
-				instructions.emit(HlOp.LoadBool, result, 1);
-				instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], done);
-				instructions.emit(HlOp.LoadBool, result, 0);
-				instructions.emit(HlOp.JumpNull, left, done);
-				instructions.emit(HlOp.JumpNull, right, done);
-				instructions.emit(HlOp.UnsafeCast, leftHeader, left);
-				instructions.emit(HlOp.UnsafeCast, rightHeader, right);
-				instructions.emit(HlOp.FieldGet, leftLength, leftHeader,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-				instructions.emit(HlOp.FieldGet, rightLength, rightHeader,
-					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
-				instructions.emit(HlOp.JumpNotEqual, leftLength, rightLength, done);
-				instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
-				instructions.emit(HlOp.Label, done);
+				lowerStringEqual(row, output, functionName, registers, registerTypes, instructions, nonNull);
 			case StringHash:
 				// The hash the string keeps (`HlSymbolTable.internStringObject`), read in place; when it has none yet, or for null,
 				// the runtime's, which computes and keeps it.
@@ -5662,6 +5649,210 @@ class HlLower {
 			default:
 				false;
 		};
+
+	/** The string literal defining `value`, or null. */
+	inline function constStringOf(body:IrBody, value:IrValueId):Null<String> {
+		var def = body.definingRow(value);
+		return def >= 0 && body.opcode(def) == IrOpcode.ConstString ? body.string(def) : null;
+	}
+
+	/**
+	 * Lowers `__string_equal` producing a `Bool` register: specializes against `ConstString` operands (skipping their
+	 * null checks and loading their compile-time UTF-8 byte length as an immediate, with a zero-call fast path for `""`)
+	 * and skips operand null checks when `IrNonNullFacts` proved both operands non-null.
+	 */
+	function lowerStringEqual(row:Int, output:IrValueId, functionName:String, registers:Array<Int>,
+			registerTypes:Array<Int>, instructions:HlBodyBuilder,
+			nonNull:compiler.ir.IrPassScratch.IrValueMarks):Void {
+		var body = requireBody(),
+			leftVal = body.operand(row, 0),
+			rightVal = body.operand(row, 1),
+			leftConst = constStringOf(body, leftVal),
+			rightConst = constStringOf(body, rightVal),
+			result = defineRegister(output, registers, registerTypes);
+		if (leftConst != null && rightConst != null) {
+			instructions.emit(HlOp.LoadBool, result, leftConst == rightConst ? 1 : 0);
+			return;
+		}
+		var left = requireRegister(leftVal, registers),
+			right = requireRegister(rightVal, registers),
+			bothNonNull = nonNull.has(row);
+		if (leftConst != null || rightConst != null) {
+			var literal:String = leftConst != null ? leftConst : (rightConst != null ? rightConst : ""),
+				varReg = leftConst != null ? right : left,
+				byteLen = compiler.backend.hl.incremental.HlSymbolTable.utf8ByteLength(literal),
+				varHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+				varLength = temporaryRegister(IrType.I32, registerTypes),
+				done = freshLabel();
+			if (byteLen == 0) {
+				instructions.emit(HlOp.LoadBool, result, 0);
+				if (!bothNonNull)
+					instructions.emit(HlOp.JumpNull, varReg, done);
+				instructions.emit(HlOp.UnsafeCast, varHeader, varReg);
+				instructions.emit(HlOp.FieldGet, varLength, varHeader,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+				instructions.emit(HlOp.JumpNotEqual, varLength, constantRegister(0, instructions, registerTypes), done);
+				instructions.emit(HlOp.LoadBool, result, 1);
+				instructions.emit(HlOp.Label, done);
+				return;
+			}
+			var pointers = identityPointers(row, instructions, registers, registerTypes);
+			instructions.emit(HlOp.LoadBool, result, 1);
+			instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], done);
+			instructions.emit(HlOp.LoadBool, result, 0);
+			if (!bothNonNull)
+				instructions.emit(HlOp.JumpNull, varReg, done);
+			instructions.emit(HlOp.UnsafeCast, varHeader, varReg);
+			instructions.emit(HlOp.FieldGet, varLength, varHeader,
+				compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+			instructions.emit(HlOp.JumpNotEqual, varLength, constantRegister(byteLen, instructions, registerTypes),
+				done);
+			instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
+			instructions.emit(HlOp.Label, done);
+			return;
+		}
+		var pointers = identityPointers(row, instructions, registers, registerTypes),
+			leftHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+			rightHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+			leftLength = temporaryRegister(IrType.I32, registerTypes),
+			rightLength = temporaryRegister(IrType.I32, registerTypes),
+			done = freshLabel();
+		instructions.emit(HlOp.LoadBool, result, 1);
+		instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], done);
+		instructions.emit(HlOp.LoadBool, result, 0);
+		if (!bothNonNull) {
+			instructions.emit(HlOp.JumpNull, left, done);
+			instructions.emit(HlOp.JumpNull, right, done);
+		}
+		instructions.emit(HlOp.UnsafeCast, leftHeader, left);
+		instructions.emit(HlOp.UnsafeCast, rightHeader, right);
+		instructions.emit(HlOp.FieldGet, leftLength, leftHeader,
+			compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+		instructions.emit(HlOp.FieldGet, rightLength, rightHeader,
+			compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+		instructions.emit(HlOp.JumpNotEqual, leftLength, rightLength, done);
+		instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
+		instructions.emit(HlOp.Label, done);
+	}
+
+	/**
+	 * Lowers `__string_equal` fused directly into a `Branch(cond, yes, no)` terminator (`yes != no`), jumping straight
+	 * to `yes`/`no` without materializing intermediate `LoadBool` values or a merge label.
+	 */
+	function lowerStringEqualBranch(row:Int, yes:Int, no:Int, fallsThroughTo:Int, registers:Array<Int>,
+			registerTypes:Array<Int>, instructions:HlBodyBuilder,
+			nonNull:compiler.ir.IrPassScratch.IrValueMarks):Void {
+		var body = requireBody(),
+			functionName = body.symbol(row).name,
+			leftVal = body.operand(row, 0),
+			rightVal = body.operand(row, 1),
+			leftConst = constStringOf(body, leftVal),
+			rightConst = constStringOf(body, rightVal);
+		if (leftConst != null && rightConst != null) {
+			var target = leftConst == rightConst ? yes : no;
+			if (target != fallsThroughTo)
+				instructions.emit(HlOp.Jump, target);
+			return;
+		}
+		var left = requireRegister(leftVal, registers),
+			right = requireRegister(rightVal, registers),
+			bothNonNull = nonNull.has(row);
+		if (leftConst != null || rightConst != null) {
+			var literal:String = leftConst != null ? leftConst : (rightConst != null ? rightConst : ""),
+				varReg = leftConst != null ? right : left,
+				byteLen = compiler.backend.hl.incremental.HlSymbolTable.utf8ByteLength(literal),
+				varHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+				varLength = temporaryRegister(IrType.I32, registerTypes);
+			if (byteLen == 0) {
+				if (!bothNonNull)
+					instructions.emit(HlOp.JumpNull, varReg, no);
+				instructions.emit(HlOp.UnsafeCast, varHeader, varReg);
+				instructions.emit(HlOp.FieldGet, varLength, varHeader,
+					compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+				var zero = constantRegister(0, instructions, registerTypes);
+				if (yes == fallsThroughTo) {
+					instructions.emit(HlOp.JumpNotEqual, varLength, zero, no);
+				} else {
+					instructions.emit(HlOp.JumpEqual, varLength, zero, yes);
+					if (no != fallsThroughTo)
+						instructions.emit(HlOp.Jump, no);
+				}
+				return;
+			}
+			var pointers = identityPointers(row, instructions, registers, registerTypes),
+				result = defineRegister(body.output(row), registers, registerTypes);
+			instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], yes);
+			if (!bothNonNull)
+				instructions.emit(HlOp.JumpNull, varReg, no);
+			instructions.emit(HlOp.UnsafeCast, varHeader, varReg);
+			instructions.emit(HlOp.FieldGet, varLength, varHeader,
+				compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+			instructions.emit(HlOp.JumpNotEqual, varLength, constantRegister(byteLen, instructions, registerTypes), no);
+			instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
+			if (yes == fallsThroughTo) {
+				instructions.emit(HlOp.JumpFalse, result, no);
+			} else {
+				instructions.emit(HlOp.JumpTrue, result, yes);
+				if (no != fallsThroughTo)
+					instructions.emit(HlOp.Jump, no);
+			}
+			return;
+		}
+		var pointers = identityPointers(row, instructions, registers, registerTypes),
+			leftHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+			rightHeader = temporaryRegisterType(internRuntimeHeader(StringHeader), registerTypes),
+			leftLength = temporaryRegister(IrType.I32, registerTypes),
+			rightLength = temporaryRegister(IrType.I32, registerTypes),
+			result = defineRegister(body.output(row), registers, registerTypes);
+		instructions.emit(HlOp.JumpEqual, pointers[0], pointers[1], yes);
+		if (!bothNonNull) {
+			instructions.emit(HlOp.JumpNull, left, no);
+			instructions.emit(HlOp.JumpNull, right, no);
+		}
+		instructions.emit(HlOp.UnsafeCast, leftHeader, left);
+		instructions.emit(HlOp.UnsafeCast, rightHeader, right);
+		instructions.emit(HlOp.FieldGet, leftLength, leftHeader,
+			compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+		instructions.emit(HlOp.FieldGet, rightLength, rightHeader,
+			compiler.backend.hl.incremental.HlSymbolTable.STRING_BYTE_LENGTH_FIELD);
+		instructions.emit(HlOp.JumpNotEqual, leftLength, rightLength, no);
+		instructions.emit(HlOp.Call2, result, requireFunction(functionName), left, right);
+		if (yes == fallsThroughTo) {
+			instructions.emit(HlOp.JumpFalse, result, no);
+		} else {
+			instructions.emit(HlOp.JumpTrue, result, yes);
+			if (no != fallsThroughTo)
+				instructions.emit(HlOp.Jump, no);
+		}
+	}
+
+	/**
+	 * Whether field `fieldId` on `ownerId` (or an ancestor) is declared with a non-nullable value-object type, stored
+	 * inline as `HlType.Packed` (`&owner->field`): reading it from a non-null owner can never produce null.
+	 */
+	function isPackedValueField(ownerId:SymbolId, fieldId:SymbolId, outId:SymbolId):Bool {
+		var outShape = outId.isNone() ? null : view.shapeById(outId);
+		if (outShape == null || !outShape.isValue)
+			return false;
+		var fieldName = fieldId.name(), current = ownerId;
+		while (!current.isNone()) {
+			var declared = view.field(current, fieldName);
+			if (declared != null) {
+				return switch declared.type {
+					case Obj(valueId):
+						var valueShape = valueId.isNone() ? null : view.shapeById(valueId);
+						valueShape != null && valueShape.isValue;
+					default:
+						false;
+				};
+			}
+			var shape = view.shapeById(current), base = shape == null ? null : shape.base;
+			if (base == null)
+				return false;
+			current = SymbolTable.known(base);
+		}
+		return false;
+	}
 
 	/** Whether `name`, the type of `value`, is a value object: one other objects hold inline, not a reference. */
 	function isValueObject(value:IrValueId, name:String):Bool {

@@ -90,13 +90,14 @@ class IrNonNullFacts {
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
 			receiver = false, ?fields:SymbolId->SymbolMap<Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:SymbolId->Bool, ?globals:SymbolId->Bool):IrValueMarks {
+			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:SymbolId->Bool, ?globals:SymbolId->Bool,
+			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
-				if (checkedRow(body, row).exists()) {
+				if (checkedRow(body, row).exists() || isStringEqualCall(body, row)) {
 					any = true;
 					break;
 				}
@@ -106,9 +107,13 @@ class IrNonNullFacts {
 				break;
 		}
 		if (any)
-			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments, returns, globals).run();
+			new NonNullBodyFlow(body, graph, scratch, receiver, fields, arguments, returns, globals, packedField).run();
 		return scratch.provenRows;
 	}
+
+	static inline function isStringEqualCall(body:IrBody, row:Int):Bool
+		return body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2
+			&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0;
 
 	/** Safe casts whose input is already non-null. Observing a cast does not establish a fact for later rows. */
 	public static function provenCastInputs(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch):IrValueMarks {
@@ -215,6 +220,9 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	/** Whether a static field (`GlobalGet`) is proven non-null, or null when unavailable. */
 	final globals:Null<SymbolId->Bool>;
 
+	/** Whether a `FieldGet(owner, field)` producing `outType` reads an inline packed value field (never null). */
+	final packedField:Null<(SymbolId, SymbolId, SymbolId) -> Bool>;
+
 	/** Per value id, whether it is read from a field never null once constructed. */
 	final fromFields:Array<Bool>;
 
@@ -228,12 +236,14 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
 			fields:Null<SymbolId->SymbolMap<Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
-			returns:Null<SymbolId->Bool>, globals:Null<SymbolId->Bool>) {
+			returns:Null<SymbolId->Bool>, globals:Null<SymbolId->Bool>,
+			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool) {
 		this.receiver = receiver;
 		this.fields = fields;
 		this.arguments = arguments;
 		this.returns = returns;
 		this.globals = globals;
+		this.packedField = packedField;
 		fromFields = scratch.fromFields;
 		this.body = body;
 		this.graph = graph;
@@ -247,6 +257,21 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	inline function query(row:Int, casts:Bool):IrValueId
 		return casts ? (body.opcode(row) == IrOpcode.SafeCast ? body.operand(row, 0) : IrValueId.of(-1))
 			: IrNonNullFacts.checkedRow(body, row);
+
+	/**
+	 * Whether `row`'s null checks are proven redundant under `facts`: its checked receiver (or cast input), or for a
+	 * `__string_equal` call, both string operands. Unlike `checkedRow`, `__string_equal` never establishes non-nullness
+	 * in `transfer` because it accepts null operands without throwing.
+	 */
+	inline function rowProven(row:Int, casts:Bool, facts:Array<Int>, hasStringEqual:Bool):Bool {
+		var checked = query(row, casts);
+		if (checked.exists())
+			return has(facts, checked);
+		if (!casts && hasStringEqual && body.opcode(row) == IrOpcode.Call && body.operandCount(row) == 2
+			&& (body.symbol(row).flags & IrSymbol.FLAG_STRING_EQUAL) != 0)
+			return has(facts, body.operand(row, 0)) && has(facts, body.operand(row, 1));
+		return false;
+	}
 
 	static function noVisit(_:Int, _:Int, _:IrNonNullFlowQuery):Void {}
 
@@ -323,14 +348,25 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 						}
 					case IrOpcode.Equal:
 						hasEqual = true;
-					case IrOpcode.FieldGet if (lookup != null):
+					case IrOpcode.FieldGet if (lookup != null || packedField != null):
 						var objVal = body.operand(row, 0);
 						switch body.valueType(objVal) {
 							case Obj(_):
 								var ownerId = body.valueSymbolId(objVal);
-								if (!ownerId.isNone() && lookup(ownerId).exists(body.symbol(row).symbolId())) {
-									fromFields[out] = true;
-									fresh.push(out);
+								if (!ownerId.isNone()) {
+									var fieldId = body.symbol(row).symbolId();
+									var nonNullField = lookup != null && lookup(ownerId).exists(fieldId);
+									if (!nonNullField && packedField != null) {
+										switch body.valueType(out) {
+											case Obj(_):
+												nonNullField = packedField(ownerId, fieldId, body.valueSymbolId(out));
+											default:
+										}
+									}
+									if (nonNullField) {
+										fromFields[out] = true;
+										fresh.push(out);
+									}
 								}
 							default:
 						}
@@ -440,11 +476,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			while (row >= 0 && row != terminator) {
 				if (hasVisitor)
 					visit(0, row, this);
-				else {
-					var checked = query(row, casts);
-					if (checked.exists() && has(facts, checked))
-						proven.add(row);
-				}
+				else if (rowProven(row, casts, facts, hasStringEqual))
+					proven.add(row);
 				transfer(row, facts, id, false);
 				row = body.nextRow(row);
 			}
@@ -505,11 +538,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 					terminator = body.terminatorRow(block),
 					provenFrom = blockProven.length;
 				while (row >= 0 && row != terminator) {
-					if (!hasVisitor) {
-						var checked = query(row, casts);
-						if (checked.exists() && has(after, checked))
-							blockProven.push(row);
-					}
+					if (!hasVisitor && rowProven(row, casts, after, hasStringEqual))
+						blockProven.push(row);
 					transfer(row, after, id, !isCatch);
 					row = body.nextRow(row);
 				}
@@ -550,8 +580,7 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 				clear(facts);
 				var row = body.firstRow(block), terminator = body.terminatorRow(block);
 				while (row >= 0 && row != terminator) {
-					var receiver = query(row, casts);
-					if (receiver.exists() && has(facts, receiver))
+					if (rowProven(row, casts, facts, hasStringEqual))
 						proven.add(row);
 					transfer(row, facts, id, !isCatch);
 					row = body.nextRow(row);

@@ -51,14 +51,44 @@ class IrGvnMain {
 			base: null,
 			interfaces: [],
 			isValue: true,
-			fields: [{name: "v", type: I32, nativeLayout: null}],
+			fields: [
+				{name: "v", type: I32, nativeLayout: null},
+				{name: "w", type: I32, nativeLayout: null}
+			],
+			methods: []
+		};
+	}
+
+	static function holderObject():IrObject {
+		return {
+			name: "ValHolder",
+			base: null,
+			interfaces: [],
+			isValue: false,
+			fields: [{name: "inner", type: Obj(SymbolTable.intern("ValBox")), nativeLayout: null}],
+			methods: []
+		};
+	}
+
+	static function nativeValObject():IrObject {
+		return {
+			name: "NativeVal",
+			base: null,
+			interfaces: [],
+			isValue: true,
+			nativeLayout: {target: "x86_64-linux-gnu", size: 4, alignment: 4},
+			fields: [{
+				name: "n",
+				type: I32,
+				nativeLayout: {size: 4, alignment: 4, offset: 0, signed: true, inlineRecord: false}
+			}],
 			methods: []
 		};
 	}
 
 	static function makeProgram(functions:Array<IrFunction>):IrProgram {
 		var program = new IrProgram(functions[0].name);
-		program.objects = [baseObject(), boxObject(), valObject()];
+		program.objects = [baseObject(), boxObject(), valObject(), holderObject(), nativeValObject()];
 		program.natives = [
 			{
 				name: "__array_alloc_i32",
@@ -126,7 +156,7 @@ class IrGvnMain {
 
 	static function objectTable():IrObjectTable {
 		var prog = new IrProgram("main");
-		prog.objects = [baseObject(), boxObject(), valObject()];
+		prog.objects = [baseObject(), boxObject(), valObject(), holderObject(), nativeValObject()];
 		return IrObjectTable.ofIndex(IrProgramIndex.of(prog));
 	}
 
@@ -530,7 +560,7 @@ class IrGvnMain {
 		b.fieldSet(box, "x", b.constInt(42));
 		var x2 = b.fieldGet(box, "x", I32);
 
-		// Value object FieldGet must never be eliminated
+		// Plain non-native-layout value-object FieldGet IS deduplicated when unwritten.
 		var v1 = b.fieldGet(val, "v", I32);
 		var v2 = b.fieldGet(val, "v", I32);
 
@@ -538,8 +568,8 @@ class IrGvnMain {
 
 		var fn = runPass(b.finish("no_fieldset_val", I32, Ordinary));
 		var body = fn.encodedBody();
-		expect(countOpcode(body, IrOpcode.FieldGet) == 4,
-			"FieldGet across FieldSet and FieldGet on value objects must NOT be eliminated");
+		expect(countOpcode(body, IrOpcode.FieldGet) == 3,
+			"FieldGet across FieldSet stays (2), duplicate value-object FieldGet deduplicates (1)");
 
 		var driver = new IrBuilder();
 		var obj = driver.newObject("Box");
@@ -549,6 +579,46 @@ class IrGvnMain {
 		driver.returnValue(driver.call("no_fieldset_val", [obj, vobj], I32));
 		// x1=10, x2=42, v1=3, v2=3 -> 58
 		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 58, "no_fieldset_val");
+	}
+
+	static function testValueObjectFieldGvnAndBarriers():Void {
+		// 1. Nested value-object FieldGet chain collapses in one pass, and writing an unrelated scalar field preserves it.
+		var b = new IrBuilder();
+		var holder = b.argument("holder", Obj(SymbolTable.intern("ValHolder")));
+		var a = b.fieldGet(holder, "inner", Obj(SymbolTable.intern("ValBox")));
+		var v1 = b.fieldGet(a, "v", I32);
+		b.fieldSet(a, "w", b.constInt(99));
+		var a2 = b.fieldGet(holder, "inner", Obj(SymbolTable.intern("ValBox")));
+		var v2 = b.fieldGet(a2, "v", I32);
+		b.returnValue(b.add(v1, v2));
+		var fn = runPass(b.finish("val_nested_cse", I32, Ordinary));
+		expect(countOpcode(fn.encodedBody(), IrOpcode.FieldGet) == 2,
+			"nested value-object FieldGet chain must collapse to 2 loads across unrelated scalar FieldSet");
+
+		// 2. Writing a value-object field (interior copy!) MUST invalidate value-object FieldGet facts.
+		var b2 = new IrBuilder();
+		var h2 = b2.argument("holder", Obj(SymbolTable.intern("ValHolder")));
+		var replacement = b2.argument("replacement", Obj(SymbolTable.intern("ValBox")));
+		var interior = b2.fieldGet(h2, "inner", Obj(SymbolTable.intern("ValBox")));
+		var beforeCopy = b2.fieldGet(interior, "v", I32);
+		b2.fieldSet(h2, "inner", replacement);
+		var afterCopy = b2.fieldGet(interior, "v", I32);
+		b2.returnValue(b2.add(beforeCopy, afterCopy));
+		var fn2 = runPass(b2.finish("val_copy_barrier", I32, Ordinary));
+		expect(countOpcode(fn2.encodedBody(), IrOpcode.FieldGet) == 3,
+			"value-object copy FieldSet must block FieldGet CSE on interior pointers");
+
+		// 3. Flat native-layout value objects also deduplicate pure reads, while FieldSet of the same field is a barrier.
+		var b3 = new IrBuilder();
+		var nv = b3.argument("nv", Obj(SymbolTable.intern("NativeVal")));
+		var n1 = b3.fieldGet(nv, "n", I32);
+		var n2 = b3.fieldGet(nv, "n", I32);
+		b3.fieldSet(nv, "n", b3.constInt(7));
+		var n3 = b3.fieldGet(nv, "n", I32);
+		b3.returnValue(b3.add(b3.add(n1, n2), n3));
+		var fn3 = runPass(b3.finish("native_val_cse", I32, Ordinary));
+		expect(countOpcode(fn3.encodedBody(), IrOpcode.FieldGet) == 2,
+			"flat value-object FieldGet deduplicates pure reads but respects FieldSet barrier");
 	}
 
 	static function testNoEliminateWithTryCatch():Void {
@@ -803,6 +873,7 @@ class IrGvnMain {
 		testPreserveBranchFusedComparison();
 		testNoEliminateTrappingAndConsts();
 		testNoEliminateFieldSetBarrierAndValueObject();
+		testValueObjectFieldGvnAndBarriers();
 		testNoEliminateWithTryCatch();
 		testNoEliminateCheckField();
 		testRuntimePurityAndPureEqual();

@@ -200,6 +200,7 @@ class NonNullFactsMain {
 		checkProgramFacts();
 		checkInstanceAllocations();
 		checkStructureWrites();
+		checkPackedValueFieldsAndStringEqual();
 		Sys.println("PASS: non-null facts respect branches, loops, allocation and handlers");
 	}
 
@@ -355,5 +356,117 @@ class NonNullFactsMain {
 			"a field the constructor sets is never null with no structure write");
 		expect(!IrNonNullFields.of(program(true)).hasField("Holder", "label"),
 			"a structure write of null to a field of the name makes it nullable");
+	}
+
+	/**
+	 * Inline packed value-object fields (`HPACKED` in HL) are non-null once their owner is checked, while nullable value
+	 * fields still get a null check; `__string_equal` branches specialize constant literals (including `""`) and elide
+	 * null checks when both operands are proven non-null.
+	 */
+	static function checkPackedValueFieldsAndStringEqual():Void {
+		// 1. Packed value field omits NullCheck on inner dereference; nullable value field keeps it.
+		var program = new IrProgram("main");
+		program.objects = [
+			{
+				name: "Inner",
+				isValue: true,
+				base: null,
+				interfaces: [],
+				fields: [{name: "n", type: I32}],
+				methods: []
+			},
+			{
+				name: "Outer",
+				isValue: false,
+				base: null,
+				interfaces: [],
+				fields: [
+					{name: "packed", type: Obj(SymbolTable.intern("Inner"))},
+					{name: "optional", type: Nullable(Obj(SymbolTable.intern("Inner")))}
+				],
+				methods: []
+			}
+		];
+		var b = new IrBuilder(),
+			outer = b.argument("outer", Obj(SymbolTable.intern("Outer"))),
+			packed = b.fieldGet(outer, "packed", Obj(SymbolTable.intern("Inner"))),
+			v1 = b.fieldGet(packed, "n", I32),
+			optRaw = b.fieldGet(outer, "optional", Nullable(Obj(SymbolTable.intern("Inner")))),
+			opt = b.safeCast(optRaw, Obj(SymbolTable.intern("Inner"))),
+			v2 = b.fieldGet(opt, "n", I32);
+		b.returnValue(b.add(v1, v2));
+		program.functions = [b.finish("main", I32, Ordinary)];
+		var lowered = compiler.backend.hl.lower.HlLower.lower(program);
+		var checks = 0;
+		for (op in lowered.functions[0].opcodes)
+			switch op {
+				case NullCheck(_): checks++;
+				default:
+			}
+		// Expect 2 NullChecks: one on `outer`, one on `opt` (NOT on `packed`!).
+		expect(checks == 2, 'expected 2 NullChecks (outer + optional), got $checks');
+
+		// 2. Fused StringEqual branch against ConstString (non-null arg vs nullable arg, plus empty string `""`).
+		var strProgram = new IrProgram("main");
+		strProgram.natives = [
+			{
+				name: "__string_equal",
+				library: "haxeon_runtime",
+				symbol: "__string_equal",
+				arguments: [Bytes, Bytes],
+				result: Bool
+			}
+		];
+		function buildEqBranch(name:String, literal:String, checkFirst:Bool):compiler.ir.IrFunction {
+			var sb = new IrBuilder(),
+				s = sb.argument("s", Bytes),
+				yes = sb.createBlock(),
+				no = sb.createBlock();
+			if (checkFirst)
+				sb.call(compiler.ir.IrReceiverCheck.NAME, [s], Void);
+			var eq = sb.call("__string_equal", [s, sb.constString(literal)], Bool);
+			sb.branch(eq, yes, no);
+			sb.select(yes);
+			sb.returnValue(sb.constInt(1));
+			sb.select(no);
+			sb.returnValue(sb.constInt(0));
+			return sb.finish(name, I32, Ordinary);
+		}
+		var caller = new IrBuilder();
+		var c1 = caller.call("nonNullLit", [caller.constString("x")], I32);
+		var c2 = caller.call("nullableLit", [caller.constNull(Bytes)], I32);
+		var c3 = caller.call("emptyCheck", [caller.constString("x")], I32);
+		caller.returnValue(caller.add(caller.add(c1, c2), c3));
+		strProgram.functions = [
+			caller.finish("main", I32, Ordinary),
+			buildEqBranch("nonNullLit", "hello", true),
+			buildEqBranch("nullableLit", "hello", false),
+			buildEqBranch("emptyCheck", "", true)
+		];
+		var loweredStr = compiler.backend.hl.lower.HlLower.lower(strProgram);
+		for (index in 1...loweredStr.functions.length) {
+			var fn = loweredStr.functions[index], loadBools = 0, jumpNulls = 0, fieldGets = 0, calls = 0;
+			for (op in fn.opcodes)
+				switch op {
+					case LoadBool(_, _): loadBools++;
+					case JumpNull(_, _): jumpNulls++;
+					case FieldGet(_, _, _): fieldGets++;
+					case Call2(_, _, _, _): calls++;
+					default:
+				}
+			if (index == 1) {
+				expect(loadBools == 0, "fused non-null literal StringEqual emits no LoadBool");
+				expect(jumpNulls == 0, "fused non-null literal StringEqual emits no JumpNull");
+				expect(fieldGets == 1, "fused literal StringEqual reads byte_length only from variable operand");
+				expect(calls == 1, "non-empty literal StringEqual keeps one runtime fallback call");
+			} else if (index == 2) {
+				expect(loadBools == 0, "fused nullable literal StringEqual emits no LoadBool");
+				expect(jumpNulls == 1, "fused nullable literal StringEqual checks only the variable operand for null");
+				expect(fieldGets == 1, "fused nullable literal StringEqual reads byte_length only once");
+			} else {
+				expect(loadBools == 0 && jumpNulls == 0 && fieldGets == 1 && calls == 0,
+					"fused empty-string StringEqual uses byte_length == 0 with zero runtime calls");
+			}
+		}
 	}
 }

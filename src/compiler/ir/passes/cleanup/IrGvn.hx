@@ -30,8 +30,9 @@ import compiler.ir.reuse.IrStageMemos;
  *    commutative ops).
  * 2. Redundant `ArraySize` loads (across the dominator tree when no instruction in the function can
  *    resize any array; otherwise block-locally between array-length barriers).
- * 3. Redundant `FieldGet` loads on non-value objects (across the dominator tree when no instruction
- *    in the function can write that field; otherwise block-locally between field-write barriers).
+ * 3. Redundant `FieldGet` loads on plain objects (including value objects, across the dominator tree
+ *    when no instruction in the function can write that field or perform a value-copy store;
+ *    otherwise block-locally between field-write and value-copy barriers).
  *
  * Soundness invariants:
  * - Functions with exception handlers (`graph.hasTry`) are skipped completely.
@@ -646,8 +647,7 @@ class IrBodyGvn {
 				} else if (bit == BIT_FIELD_GET) {
 					var objRaw = body.operand(row, 0);
 					var fieldSym = body.aux(row);
-					if (fieldSym != checkFieldSymbol && plainObject(body.valueType(objRaw))
-						&& !isExcludedObject(body, objRaw, objects) && !isExcludedObject(body, out, objects)) {
+					if (fieldSym != checkFieldSymbol && plainObject(body.valueType(objRaw))) {
 						var obj = resolveCanon(objRaw);
 						var outTypeId = body.valueTypeId(out);
 						if (hasFuncSummary && !funcHasUnknownFieldWrite && !isFuncFieldWritten(fieldSym)) {
@@ -892,8 +892,7 @@ class IrBodyGvn {
 			case IrOpcode.FieldSet:
 				var obj = body.operand(row, 0);
 				var val = body.operand(row, 1);
-				if (!plainObject(body.valueType(obj)) || isExcludedObject(body, obj, objects)
-					|| isExcludedObject(body, val, objects))
+				if (!plainObject(body.valueType(obj)) || isExcludedObject(body, val, objects))
 					clearLocalFields();
 				else
 					dropLocalField(body.aux(row));
@@ -1124,8 +1123,7 @@ class IrBodyGvn {
 			case IrOpcode.FieldSet:
 				var obj = body.operand(row, 0);
 				var val = body.operand(row, 1);
-				if (!plainObject(body.valueType(obj)) || isExcludedObject(body, obj, objects)
-					|| isExcludedObject(body, val, objects))
+				if (!plainObject(body.valueType(obj)) || isExcludedObject(body, val, objects))
 					return true;
 				var sym = body.aux(row);
 				for (existing in written)

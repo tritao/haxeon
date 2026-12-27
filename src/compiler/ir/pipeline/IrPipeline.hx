@@ -160,6 +160,7 @@ class IrPipeline {
 			compiler.ir.passes.scalars.IrFreshArgumentClones.stage).inRelease(),
 		IrFunctionStages.programStage(compiler.ir.passes.cleanup.IrPostInlineCleanup.STAGE,
 			compiler.ir.passes.cleanup.IrPostInlineCleanup.stage).inRelease(),
+		new IrStage("opportunity-census", opportunityCensus).when(reportsCensus).keepsPlaces(),
 		IrFunctionStages.programStage(compiler.ir.IrVerifyStage.IrVerifyAnswers.SPACE,
 			verifier).when(verifiesHere),
 		new IrStage("verifier-check", verifierCheck).when(checksVerification).keepsPlaces()
@@ -293,6 +294,9 @@ class IrPipeline {
 
 	static function checksVerification(program:IrProgram, context:IrPipelineContext):Bool
 		return !context.isWasm() && context.options.checkReuse;
+
+	static function reportsCensus(program:IrProgram, context:IrPipelineContext):Bool
+		return context.options.irCensus;
 
 	// Assembly stages.
 
@@ -1486,6 +1490,11 @@ class IrPipeline {
 		var memos = context.stageMemos;
 		return new IrVerifyStage(program, memos == null ? null : memos.verifyAnswers, context.options.checkIrBody,
 			memos != null && memos.checks);
+	}
+
+	static function opportunityCensus(program:IrProgram, context:IrPipelineContext):IrProgram {
+		compiler.ir.inspect.IrOpportunityCensus.report(program, context.options.inlining, context.options.irCensus);
+		return program;
 	}
 
 	/** `--check-reuse`: the memoized verification accepted only what a full one accepts, and every provider call is declared. */

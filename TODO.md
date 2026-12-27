@@ -390,26 +390,63 @@ Known costs and leftovers:
 
 ### Generated code & VM optimizations
 
-- **Benchmarking & census.** *Partial:* deterministic generated-code benchmarks
-  and HL / Wasm-GC codegen census guards (`numeric`, `trees`, `dispatch`,
-  `closures`, `collections`) are landed in
+- **Benchmarking & census.** *Done (census & top-2 wins landed):* deterministic
+  generated-code benchmarks and HL / Wasm-GC codegen census guards (`numeric`,
+  `trees`, `dispatch`, `closures`, `collections`) are landed in
   [scripts/perf-guard.py](scripts/perf-guard.py) (`--only=codegen`,
   [tests/perf/codegen-baseline.json](tests/perf/codegen-baseline.json)) and
   enforced in `.github/workflows/compiler-guards.yml` via `--machine-independent`
   (gating bytecode bytes, opcodes, registers, Wasm-GC bytes/locals, dynamic/boxing
   and closure opcode counts, and exact runtime allocations while tracking local
-  runtimes). Direct `Int64` stringification (`__int64_to_string` in
-  `IrTargetLowering`), known-closure parameter splicing in `IrInliner` (with
-  closure devirtualization and capture scalar replacement), exact `I32` identity
-  simplifications in `IrStrengthReduction`, `ConstInt` operand unification in
-  `IrGvn`, and release HL copy-coalescing / dead-load & self-move cleanup /
-  boolean-branch fusion (`HlRegisterAllocation`, `HlLower`) cut total codegen
-  HL bytes `74,812 -> 56,943` (`-23.9%`), HL opcodes `5,765 -> 4,075`
-  (`-29.3%`), `hl_dyn_box_ops` `56 -> 23` (`-58.9%`), `closures` `hl_closure_ops`
-  `13 -> 7` (`-46.2%`), `closures` allocations `6,412 -> 3,612` (`-43.7%`), and
-  `closures` Wasm-GC bytes `7,637 -> 7,065` (`-7.5%`). *Remaining:* run
-  `IrOpportunityCensus` over large real programs (compiler, UI apps) to rank
-  further candidate IR passes by measured impact.
+  runtimes). Earlier wins (`__int64_to_string`, known-closure splicing, exact
+  `I32` identities, `ConstInt` GVN unification, release HL copy-coalescing /
+  dead-load & self-move cleanup / boolean-branch fusion) cut total codegen HL
+  bytes `74,812 -> 56,943` (`-23.9%`), HL opcodes `5,765 -> 4,075` (`-29.3%`),
+  `closures` allocations `6,412 -> 3,612` (`-43.7%`), and `closures` Wasm-GC
+  bytes `7,637 -> 7,065` (`-7.5%`).
+  - *Real-program census & top-2 landed wins:* moved `IrOpportunityCensus.report`
+    to a read-only `opportunity-census` stage right after `IrPostInlineCleanup`
+    in `IrPipeline.target` so `--ir-census` measures final post-optimization IR,
+    and ran it across release self-compile (`compiler.driver.CompilerMain`),
+    `packages/ui/examples/ui_showcase` (HL & Wasm-GC), and `--only=codegen`.
+    Disassembling the top ranked sites exposed two dominant real-program costs:
+    (1) value-object `FieldGet` reloads excluded by `IrGvn` plus redundant
+    `NullCheck`s on HL `HPACKED` inline value fields (`99,058` IR `repeatedLoads`
+    and `85,550` HL `NullCheck`s in `ui_showcase`), and (2) un-fused 14-op
+    `__string_equal` sequences checking `ConstString` operands for null and
+    loading constant `byte_length` fields (`~15k` sites / `~10%` of self-compile
+    HL instructions). Landing sound value-object `FieldGet` CSE in `IrGvn`
+    (preserving value-copy `FieldSet` barriers), HL `HPACKED` inline value-field
+    non-null propagation (`IrNonNullFacts`, `HlLower`), and `__string_equal`
+    constant-literal specialization (`""` zero-call fast path + compile-time
+    UTF-8 byte length), non-null operand elision, and `Branch` fusion
+    (`IrNonNullFacts`, `HlLower`) achieved:
+    - `ui_showcase` (HL): IR `repeatedLoads` `99,058 -> 56` (`-99.9%`), emitted
+      `FieldGet` `228,566 -> 127,553` (`-44.2%`), `NullCheck` `85,550 -> 5,019`
+      (`-94.1%`), HL instructions `1,021,652 -> 838,439` (`-17.9%`), fn bytes
+      `4,741,328 -> 3,927,634` (`-17.2%`), registers `214,377 -> 202,683`
+      (`-5.5%`), artifact `.hl` `4,458,755 -> 4,212,215` (`-5.5%`).
+    - `ui_showcase` (Wasm-GC): IR `repeatedLoads` `26,706 -> 30` (`-99.9%`),
+      Wasm-GC instructions `2,431,082 -> 2,403,658` (`-1.1%`), artifact `.wasm`
+      `6,991,202 -> 6,939,435` (`-51.8 KB`).
+    - Self-compile (HL): instructions `2,354,013 -> 2,294,766` (`-2.5%`), fn
+      bytes `9,201,480 -> 9,002,170` (`-199.3 KB`), registers `471,478 ->
+      468,678` (`-2,800`), `LoadBool` `92,045 -> 64,177` (`-30.3%`), `JumpNull`
+      `55,100 -> 37,123` (`-32.6%`), `UnsafeCast` `134,432 -> 121,166` (`-9.9%`),
+      `FieldGet` `230,403 -> 217,570` (`-5.6%`).
+    - `perf-guard --only=codegen`: total HL bytes `56,892 -> 56,746` (`-146 B`),
+      HL opcodes `4,074 -> 4,043` (`-31`), improving all 5 workloads.
+  - *Ranked remaining post-optimization census opportunities* (static `8^depth`
+    weighted on self-compile HL / `ui_showcase` HL after `IrPostInlineCleanup`):
+    (1) `arrayReads`/`arrayWrites` bounds-check coverage (`41,443`/`27,346` in
+    self-compile, only `3,482` counted), (2) `smallDirectCalls` (`16,060` /
+    `3,872` remaining outside inline budgets), (3) `loopConversions` (`8,962` /
+    `505` loop casts/conversions), (4) surviving `loopInvariantComputations`
+    (`608` / `100` after `IrLicm`), (5) `loopObjectOrClosureAllocations`
+    (`2,800` / `222`) & `localAllocations` (`1,135` / `496`, mostly ordinary
+    objects passed to calls or nested inline value fields), and (6)
+    `jumpsToEmptyJumps` (`2,355` / `579`, exposed after `IrSccp`/`IrLicm`
+    when `IrJumpThreading` does not re-run).
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /

@@ -14,7 +14,6 @@ import compiler.ir.analysis.IrMethodResolution;
 import compiler.ir.IrObjectTable;
 import compiler.ir.IrProgramIndex;
 import compiler.ir.IrOpcode;
-import compiler.ir.inspect.IrOpportunityCensus;
 import compiler.ir.IrPassScratch;
 import compiler.ir.passes.cleanup.IrReceiverCheckElision;
 import compiler.ir.passes.scalars.IrEscapeSroa;
@@ -1852,7 +1851,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			queries.scratch.release();
 			queries.scratch.releaseFast();
 		}
-		IrOpportunityCensus.report(program, inliner.allowInline, options != null && options.irCensus);
 		return changed;
 	}
 
@@ -1944,7 +1942,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				else
 					changes.clear();
 			}
-			IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 			return [];
 		}
 		var nextDirtyEdges:Array<IrCallEdges> = [];
@@ -2226,7 +2223,6 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			changes.produced(runNumber, last.sentRun, last.sentRun != 0 ? changedIds : null, count);
 		}
 		publishFast(program, stageMemos, output, changes != null);
-		IrOpportunityCensus.report(program, options.inlining, options.irCensus);
 		return changed;
 	}
 
