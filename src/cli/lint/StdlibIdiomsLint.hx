@@ -342,14 +342,258 @@ class StdlibIdiomsLint {
 		var stats = {reads: 0, mutates: false};
 		scanMapAccess(body, mapPath, keyVar, stats);
 		if (stats.reads > 0 && !stats.mutates) {
+			var fix = stats.reads == 1 ? tryMapKvFix(keyVar, mapPath, body, span) : null;
 			mapKvFindings.push({
 				start: span.start,
 				message: 'loop iterates "$mapPath.keys()" and calls "$mapPath.get($keyVar)"; use "for ($keyVar => value in $mapPath)" instead',
-				replaceStart: -1,
-				replaceEnd: -1,
-				replacement: null
+				replaceStart: fix != null ? fix.start : -1,
+				replaceEnd: fix != null ? fix.end : -1,
+				replacement: fix != null ? fix.text : null
 			});
 		}
+	}
+
+	/**
+	 * Safely builds a single-span replacement for `for (k in m.keys()) { var/final v = m.get(k); ... }` ->
+	 * `for (k => v in m) { ... }` when `v` is untyped, never reassigned, never null-checked (`== null`/`!= null`/
+	 * `??`/`?.`), and there are no comments between the loop header and the removed declaration.
+	 */
+	function tryMapKvFix(keyVar:String, mapPath:String, body:Array<AstStatement>,
+			span:SourceSpan):Null<{
+				start:Int,
+				end:Int,
+				text:String
+			}> {
+		if (body.length < 1)
+			return null;
+		var valName:Null<String> = null;
+		var declSpan:Null<SourceSpan> = null;
+		switch unwrapAnnotatedStmt(body[0]) {
+			case VarDeclaration(name, type, init, s, _) if (type == null && name != keyVar):
+				if (isDirectMapGet(init, mapPath, keyVar)) {
+					valName = name;
+					declSpan = s;
+				}
+			default:
+		}
+		if (valName == null || declSpan == null)
+			return null;
+		var rest = body.slice(1);
+		if (stmtsReassignOrNullCheckVar(rest, valName))
+			return null;
+		// Find the `for (...)` header closing paren in source.
+		var openParen = findByteForward(span.start, "(".code, declSpan.start);
+		if (openParen < 0)
+			return null;
+		var closeParen = findMatchingParen(openParen, declSpan.start);
+		if (closeParen < 0)
+			return null;
+		// Extend declEnd past trailing semicolon and optional horizontal space + single newline.
+		var declLineStart = declSpan.start;
+		while (declLineStart > closeParen + 1
+			&& (file.bytes.get(declLineStart - 1) == " ".code || file.bytes.get(declLineStart - 1) == "\t".code))
+			declLineStart--;
+		var semi = (declSpan.end > 0 && file.bytes.get(declSpan.end - 1) == ";".code)
+			? declSpan.end - 1 : findByteForward(declSpan.end, ";".code, file.bytes.length);
+		if (semi < 0)
+			return null;
+		// Verify nothing non-whitespace between declSpan.end and `;`.
+		if (semi > declSpan.end)
+			for (p in declSpan.end...semi) {
+				var b = file.bytes.get(p);
+				if (b != " ".code && b != "\t".code && b != "\r".code && b != "\n".code)
+					return null;
+			}
+		var declEnd = semi + 1;
+		while (declEnd < file.bytes.length
+			&& (file.bytes.get(declEnd) == " ".code || file.bytes.get(declEnd) == "\t".code))
+			declEnd++;
+		if (declEnd < file.bytes.length && file.bytes.get(declEnd) == "\r".code)
+			declEnd++;
+		if (declEnd < file.bytes.length && file.bytes.get(declEnd) == "\n".code)
+			declEnd++;
+		var between = slice(closeParen + 1, declLineStart);
+		if (hasComment(between) || hasComment(slice(span.start, declEnd)))
+			return null;
+		// Ensure it is a braced loop body (must contain `{` between `)` and the declaration).
+		if (between.indexOf("{") < 0)
+			return null;
+		return {
+			start: span.start,
+			end: declEnd,
+			text: 'for ($keyVar => $valName in $mapPath)$between'
+		};
+	}
+
+	static function isDirectMapGet(expr:AstExpression, mapPath:String, keyVar:String):Bool
+		return switch unwrapAnnotatedExpr(expr) {
+			case MethodCall(obj, "get", args, _) if (args.length == 1 && simplePath(obj) == mapPath
+				&& isVarNamed(args[0], keyVar)):
+				true;
+			case Call(callee, args, _, _) if (callee == mapPath + ".get" && args.length == 1
+				&& isVarNamed(args[0], keyVar)):
+				true;
+			default:
+				false;
+		};
+
+	static function stmtsReassignOrNullCheckVar(stmts:Array<AstStatement>, name:String):Bool {
+		for (stmt in stmts)
+			if (stmtReassignsOrNullChecksVar(stmt, name))
+				return true;
+		return false;
+	}
+
+	static function stmtReassignsOrNullChecksVar(stmt:AstStatement, name:String):Bool {
+		return switch stmt {
+			case AnnotatedStatement(_, inner, _):
+				stmtReassignsOrNullChecksVar(inner, name);
+			case Assignment(target, expr, _, _, _):
+				target == name || exprNullChecksOrReassignsVar(expr, name);
+			case Increment(target, _, _, _):
+				target == name;
+			case VarDeclaration(_, _, init, _, _) | ScopedDeclaration(_, _, init, _, _)
+				| TemporaryDeclaration(_, _, init, _) | TemporaryAssignment(_, init, _)
+				| DeclaredAssignment(_, _, init, _) | Return(init, _) | Throw(init, _) | Expression(init, _):
+				exprNullChecksOrReassignsVar(init, name);
+			case FieldAssignment(obj, _, expr, _):
+				exprNullChecksOrReassignsVar(obj, name) || exprNullChecksOrReassignsVar(expr, name);
+			case IndexAssignment(arr, idx, expr, _):
+				exprNullChecksOrReassignsVar(arr, name) || exprNullChecksOrReassignsVar(idx, name)
+					|| exprNullChecksOrReassignsVar(expr, name);
+			case If(cond, thenBranch, elseBranch, _):
+				exprNullChecksOrReassignsVar(cond, name) || stmtsReassignOrNullCheckVar(thenBranch, name)
+					|| stmtsReassignOrNullCheckVar(elseBranch, name);
+			case While(cond, body, _):
+				exprNullChecksOrReassignsVar(cond, name) || stmtsReassignOrNullCheckVar(body, name);
+			case DoWhile(body, cond, _):
+				stmtsReassignOrNullCheckVar(body, name) || exprNullChecksOrReassignsVar(cond, name);
+			case ForIn(_, _, iterable, body, _, _, _):
+				exprNullChecksOrReassignsVar(iterable, name) || stmtsReassignOrNullCheckVar(body, name);
+			case Defer(body, _):
+				stmtsReassignOrNullCheckVar(body, name);
+			case Try(tryBranch, catches, _):
+				if (stmtsReassignOrNullCheckVar(tryBranch, name))
+					return true;
+				for (c in catches)
+					if (stmtsReassignOrNullCheckVar(c.statements, name))
+						return true;
+				false;
+			case Switch(expr, cases, defaultBranch, _, _):
+				if (exprNullChecksOrReassignsVar(expr, name))
+					return true;
+				for (c in cases) {
+					if (c.guard != null && exprNullChecksOrReassignsVar(c.guard, name))
+						return true;
+					if (stmtsReassignOrNullCheckVar(c.statements, name))
+						return true;
+				}
+				stmtsReassignOrNullCheckVar(defaultBranch, name);
+			default:
+				false;
+		};
+	}
+
+	static function exprNullChecksOrReassignsVar(expr:AstExpression, name:String):Bool {
+		return switch expr {
+			case Equal(l, r, _) | NotEqual(l, r, _):
+				if ((isVarNamed(l, name) && unwrapAnnotatedExpr(r).match(NullLiteral(_)))
+					|| (isVarNamed(r, name) && unwrapAnnotatedExpr(l).match(NullLiteral(_))))
+					return true;
+				exprNullChecksOrReassignsVar(l, name) || exprNullChecksOrReassignsVar(r, name);
+			case BlockExpression(stmts, res, _):
+				stmtsReassignOrNullCheckVar(stmts, name) || exprNullChecksOrReassignsVar(res, name);
+			case AnnotatedExpression(_, inner, _) | Member(inner, _, _) | Not(inner, _) | Negate(inner, _)
+				| ThrowExpression(inner, _) | Propagate(inner, _) | Await(inner, _) | Cast(inner, _, _)
+				| CheckType(inner, _, _) | IsType(inner, _, _) | SafeCast(inner, _, _) | TextOf(inner, _)
+				| Spread(inner, _) | NamedArgument(_, inner, _) | Capture(_, inner, _):
+				exprNullChecksOrReassignsVar(inner, name);
+			case PostfixIncrement(inner, _, _):
+				isVarNamed(inner, name) || exprNullChecksOrReassignsVar(inner, name);
+			case AssignmentValue(stmt, _):
+				stmtReassignsOrNullChecksVar(stmt, name);
+			case Add(l, r, _) | Sub(l, r, _) | Mul(l, r, _) | Div(l, r, _) | Mod(l, r, _) | BitAnd(l, r, _)
+				| BitXor(l, r, _) | BitOr(l, r, _) | ShiftLeft(l, r, _) | ShiftRight(l, r, _)
+				| UnsignedShiftRight(l, r, _) | Less(l, r, _) | LessEqual(l, r, _) | Greater(l, r, _)
+				| GreaterEqual(l, r, _) | And(l, r, _) | Or(l, r, _) | Range(l, r, _) | Index(l, r, _)
+				| Extractor(l, r, _):
+				exprNullChecksOrReassignsVar(l, name) || exprNullChecksOrReassignsVar(r, name);
+			case Conditional(c, t, f, _):
+				exprNullChecksOrReassignsVar(c, name) || exprNullChecksOrReassignsVar(t, name)
+					|| exprNullChecksOrReassignsVar(f, name);
+			case MethodCall(obj, _, args, _) | ClosureCall(obj, args, _):
+				if (exprNullChecksOrReassignsVar(obj, name))
+					return true;
+				for (a in args)
+					if (exprNullChecksOrReassignsVar(a, name))
+						return true;
+				false;
+			case GenericCall(inner, _, _) | NewArray(_, inner, _):
+				exprNullChecksOrReassignsVar(inner, name);
+			case Call(_, args, _, _) | New(_, args, _) | NewGeneric(_, _, args, _) | ArrayLiteral(args, _):
+				for (a in args)
+					if (exprNullChecksOrReassignsVar(a, name))
+						return true;
+				false;
+			case ObjectLiteral(fields, _):
+				for (f in fields)
+					if (exprNullChecksOrReassignsVar(f.value, name))
+						return true;
+				false;
+			case ObjectInitializer(target, fields, _):
+				if (exprNullChecksOrReassignsVar(target, name))
+					return true;
+				for (f in fields)
+					if (exprNullChecksOrReassignsVar(f.value, name))
+						return true;
+				false;
+			case MapLiteral(entries, _):
+				for (e in entries)
+					if (exprNullChecksOrReassignsVar(e.key, name) || exprNullChecksOrReassignsVar(e.value, name))
+						return true;
+				false;
+			case SwitchExpression(subject, cases, defaultExpr, _):
+				if (exprNullChecksOrReassignsVar(subject, name))
+					return true;
+				for (c in cases) {
+					if (c.guard != null && exprNullChecksOrReassignsVar(c.guard, name))
+						return true;
+					if (exprNullChecksOrReassignsVar(c.result, name))
+						return true;
+				}
+				defaultExpr != null && exprNullChecksOrReassignsVar(defaultExpr, name);
+			case Lambda(_, body, _, _, _, _, _, _):
+				stmtsReassignOrNullCheckVar(body, name);
+			default:
+				false;
+		};
+	}
+
+	function findByteForward(from:Int, byte:Int, limit:Int):Int {
+		var p = from;
+		while (p < limit && p < file.bytes.length) {
+			if (file.bytes.get(p) == byte)
+				return p;
+			p++;
+		}
+		return -1;
+	}
+
+	function findMatchingParen(openParen:Int, limit:Int):Int {
+		var depth = 0;
+		var p = openParen;
+		while (p < limit && p < file.bytes.length) {
+			var b = file.bytes.get(p);
+			if (b == "(".code)
+				depth++;
+			else if (b == ")".code) {
+				depth--;
+				if (depth == 0)
+					return p;
+			}
+			p++;
+		}
+		return -1;
 	}
 
 	function scanMapAccess(stmts:Array<AstStatement>, mapPath:String, keyVar:String,

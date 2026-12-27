@@ -60,8 +60,8 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
   `!xs.any(p)` / `xs.any(p)` / `xs.count(p)`.
 - `prefer-std-comparison` (`--fix`): rewrites hand-rolled three-way sort comparators (`a < b ? -1 : a > b ? 1 : 0`) and
   overflow-prone subtraction comparators (`a - b`) in `.sort(...)` to `std.Comparison.compare(...)`.
-- `prefer-map-key-value-iter`: flags `for (k in m.keys())` loops that look up `m.get(k)` without mutating `m` (advise
-  `for (k => v in m)`).
+- `prefer-map-key-value-iter` (`--fix` for safe `var/final v = m.get(k);` loops): flags `for (k in m.keys())` loops
+  that look up `m.get(k)` without mutating `m` and rewrites safe loops to `for (k => v in m)`.
 - `map-double-lookup`: flags `if (!m.exists(k)) { ... }` followed immediately by `m.get(k)` (advise binding
   `final v = m.get(k);` and checking null once).
 - `redundant-else-after-jump` (`--fix`): removes redundant `else` / `else if` after an `if` branch ending in `return`,
@@ -83,10 +83,14 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `no-unwrap`: flags zero-argument `.unwrap()` calls (handle or propagate `Result` instead).
 - `no-checked-cast`: flags `cast(expr, Type)` (prefer typed abstractions, `expr as? Type`, or `case x is Type:`).
 - `no-nested-ternary`: flags nested/chained ternary expressions.
-- `no-wildcard-import`: flags `import pkg.*;`.
+- `no-wildcard-import` (`--fix`): flags `import pkg.*;` and expands resolvable package/module wildcards into explicit
+  `import` statements for referenced symbols.
 - `no-chained-assignment` (`--fix` for pure literal RHS): flags `a = b = value;` and splits literal chains into separate
   assignment statements.
 - `max-parameters`: flags non-extern functions with 8 or more parameters.
+- `max-function-lines`: flags non-extern functions longer than 120 lines.
+- `max-nesting-depth`: flags non-extern functions with control-flow nesting deeper than 5 levels (`else if` chains are
+  flattened).
 - `sentinel-extrema-literal`: flags magic extrema float literals (`1e300`, `1e30`, `1e9`, `1e12`, `1e18`) in favor of
   `Math.POSITIVE_INFINITY` / `Math.NEGATIVE_INFINITY`.
 

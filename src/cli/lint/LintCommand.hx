@@ -84,6 +84,9 @@ class LintCommand {
 	/** What the shared roots hold at each dotted path asked for: a workspace has hundreds of roots, and most files ask alike. */
 	final sharedModules:Map<String, Null<AstProgram>> = [];
 
+	/** Cached exported symbols per `(rootDir, packagePath)` for `no-wildcard-import --fix`. */
+	final dirSymbols:Map<String, Map<String, String>> = [];
+
 	function new() {}
 
 	/** The rule groups `--only` and `--exclude` accept. */
@@ -104,7 +107,7 @@ class LintCommand {
 		+ "prefer-math-sqrt, inline-array-contains, orphaned-doc-comment, unused-parameter, "
 		+ "mutate-collection-during-iteration, identity-ternary, consistent-control-braces, mixed-logical-operators, "
 		+ "no-private-access, no-access-escape, no-unwrap, no-checked-cast, no-nested-ternary, no-wildcard-import, "
-		+ "no-chained-assignment, max-parameters, sentinel-extrema-literal, "
+		+ "no-chained-assignment, max-parameters, max-function-lines, max-nesting-depth, sentinel-extrema-literal, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, mutex-defer-release, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat, manifest-policy";
 
@@ -455,6 +458,8 @@ class LintCommand {
 				checkNoWildcardImport = selected.exists("no-wildcard-import"),
 				checkNoChainedAssign = selected.exists("no-chained-assignment"),
 				checkMaxParams = selected.exists("max-parameters"),
+				checkMaxFnLines = selected.exists("max-function-lines"),
+				checkMaxNesting = selected.exists("max-nesting-depth"),
 				checkSentinelExtrema = selected.exists("sentinel-extrema-literal"),
 				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
@@ -473,7 +478,7 @@ class LintCommand {
 				&& !checkMutateIter && !checkIdentityTernary && !checkControlBraces && !checkMixedLogical
 				&& !checkNoPrivateAccess && !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast
 				&& !checkNoNestedTernary && !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams
-				&& !checkSentinelExtrema)
+				&& !checkMaxFnLines && !checkMaxNesting && !checkSentinelExtrema)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -483,7 +488,8 @@ class LintCommand {
 				? (try new Lexer(file).tokenize() catch (_:haxe.Exception) null) : null;
 			var orderTokens:Null<Array<compiler.syntax.Token>> = checkOrder
 				? (try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null) : null;
-			var roots = (checkUnused || checkOrder) ? command.rootsFor(path, source) : [],
+			var roots = (checkUnused || checkOrder || (checkNoWildcardImport && fix))
+				? command.rootsFor(path, source) : [],
 				resolve = (importPath:String) -> command.resolve(roots, importPath),
 				off = rulesOff(source);
 			var unused = (checkUnused && !off.exists("unused-imports")
@@ -559,6 +565,8 @@ class LintCommand {
 				|| (checkNoNestedTernary && !off.exists("no-nested-ternary"))
 				|| (checkNoChainedAssign && !off.exists("no-chained-assignment"))
 				|| (checkMaxParams && !off.exists("max-parameters"))
+				|| (checkMaxFnLines && !off.exists("max-function-lines"))
+				|| (checkMaxNesting && !off.exists("max-nesting-depth"))
 				|| (checkSentinelExtrema && !off.exists("sentinel-extrema-literal"));
 			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
 			var unwrapInTries = (checkUnwrapInTry && !off.exists("unwrap-in-try")
@@ -651,13 +659,17 @@ class LintCommand {
 				&& code != null) ? PolicyAndMaintainabilityLint.findNoPrivateAccess(code) : [];
 			var noAccessEscapes = (checkNoAccessEscape && !off.exists("no-access-escape")
 				&& code != null) ? PolicyAndMaintainabilityLint.findNoAccessEscape(code) : [];
+			var listSymbols:(String) -> Null<Map<String, String>> = pkg -> command.listPackageSymbols(roots, pkg);
 			var noWildcardImports = (checkNoWildcardImport && !off.exists("no-wildcard-import")
-				&& code != null) ? PolicyAndMaintainabilityLint.findNoWildcardImport(code) : [];
+				&& code != null) ? PolicyAndMaintainabilityLint.findNoWildcardImport(code, fix ? source : null,
+				fix ? listSymbols : null) : [];
 			var policyWalk = (errorProgram != null && ((checkNoUnwrap && !off.exists("no-unwrap"))
 				|| (checkNoCheckedCast && !off.exists("no-checked-cast"))
 				|| (checkNoNestedTernary && !off.exists("no-nested-ternary"))
 				|| (checkNoChainedAssign && !off.exists("no-chained-assignment"))
 				|| (checkMaxParams && !off.exists("max-parameters"))
+				|| (checkMaxFnLines && !off.exists("max-function-lines"))
+				|| (checkMaxNesting && !off.exists("max-nesting-depth"))
 				|| (checkSentinelExtrema && !off.exists("sentinel-extrema-literal"))))
 				? PolicyAndMaintainabilityLint.findInProgram(file, errorProgram,
 				checkNoUnwrap && !off.exists("no-unwrap"),
@@ -665,13 +677,17 @@ class LintCommand {
 				checkNoNestedTernary && !off.exists("no-nested-ternary"),
 				checkNoChainedAssign && !off.exists("no-chained-assignment"),
 				checkMaxParams && !off.exists("max-parameters"),
-				checkSentinelExtrema && !off.exists("sentinel-extrema-literal"))
+				checkSentinelExtrema && !off.exists("sentinel-extrema-literal"),
+				checkMaxFnLines && !off.exists("max-function-lines"),
+				checkMaxNesting && !off.exists("max-nesting-depth"))
 				: null;
 			var noUnwraps = policyWalk != null ? policyWalk.unwraps : [];
 			var noCheckedCasts = policyWalk != null ? policyWalk.checkedCasts : [];
 			var noNestedTernaries = policyWalk != null ? policyWalk.nestedTernaries : [];
 			var noChainedAssigns = policyWalk != null ? policyWalk.chainedAssigns : [];
 			var maxParamsFindings = policyWalk != null ? policyWalk.maxParams : [];
+			var maxFnLinesFindings = policyWalk != null ? policyWalk.maxFunctionLines : [];
+			var maxNestingFindings = policyWalk != null ? policyWalk.maxNestingDepth : [];
 			var sentinelExtremas = policyWalk != null ? policyWalk.sentinelExtremas : [];
 			var bindings = ((checkFinals && !off.exists("prefer-final"))
 				|| (checkShadows && !off.exists("shadowed-local")))
@@ -700,16 +716,19 @@ class LintCommand {
 				&& mixedLogicals.length == 0 && controlBraces.length == 0 && noPrivateAccesses.length == 0
 				&& noAccessEscapes.length == 0 && noWildcardImports.length == 0 && noUnwraps.length == 0
 				&& noCheckedCasts.length == 0 && noNestedTernaries.length == 0 && noChainedAssigns.length == 0
-				&& maxParamsFindings.length == 0 && sentinelExtremas.length == 0
+				&& maxParamsFindings.length == 0 && maxFnLinesFindings.length == 0 && maxNestingFindings.length == 0
+				&& sentinelExtremas.length == 0
 				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
 			var unfixableCatchStrings = catchStrings.length - fixableCatchStrings.length;
 			var fixableDisposables = [for (item in missingDisposables) if (item.insertAt >= 0) item],
 				fixableShadows = [for (rename in renames) if (rename.edits.length > 0) rename],
+				fixableMapKvIters = [for (item in mapKvIters) if (item.replacement != null) item],
 				fixableInlineContains = [for (item in inlineArrayContains) if (item.replacement != null) item],
 				fixableMixedLogicals = [for (item in mixedLogicals) if (item.replacement != null) item],
 				fixableControlBraces = [for (item in controlBraces) if (item.edits.length > 0) item],
+				fixableWildcards = [for (item in noWildcardImports) if (item.replacement != null) item],
 				fixableChainedAssigns = [for (item in noChainedAssigns) if (item.replacement != null) item];
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
@@ -726,20 +745,23 @@ class LintCommand {
 				+ unusedParams.length + mutateIters.length + identityTernaries.length + mixedLogicals.length
 				+ controlBraces.length + noPrivateAccesses.length + noAccessEscapes.length + noWildcardImports.length
 				+ noUnwraps.length + noCheckedCasts.length + noNestedTernaries.length + noChainedAssigns.length
-				+ maxParamsFindings.length + sentinelExtremas.length + finals.length + shadows.length;
+				+ maxParamsFindings.length + maxFnLinesFindings.length + maxNestingFindings.length
+				+ sentinelExtremas.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + (shadows.length - fixableShadows.length)
 				+ unwrapInTries.length
 				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
 				+ untypedUses.length + nullSafetyOffs.length
 				+ (missingDisposables.length - fixableDisposables.length) + nanComparisons.length
-				+ duplicateBranches.length + mathRoundOverflows.length + unfixableCatchStrings + mapKvIters.length
+				+ duplicateBranches.length + mathRoundOverflows.length + unfixableCatchStrings
+				+ (mapKvIters.length - fixableMapKvIters.length)
 				+ mapDoubleLookups.length + (inlineArrayContains.length - fixableInlineContains.length)
 				+ orphanedDocs.length + unusedParams.length + mutateIters.length + identityTernaries.length
 				+ (mixedLogicals.length - fixableMixedLogicals.length)
 				+ (controlBraces.length - fixableControlBraces.length) + noPrivateAccesses.length
-				+ noAccessEscapes.length + noWildcardImports.length + noUnwraps.length + noCheckedCasts.length
+				+ noAccessEscapes.length + (noWildcardImports.length - fixableWildcards.length)
+				+ noUnwraps.length + noCheckedCasts.length
 				+ noNestedTernaries.length + (noChainedAssigns.length - fixableChainedAssigns.length)
-				+ maxParamsFindings.length
+				+ maxParamsFindings.length + maxFnLinesFindings.length + maxNestingFindings.length
 				+ sentinelExtremas.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
@@ -867,6 +889,10 @@ class LintCommand {
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (item in maxParamsFindings)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in maxFnLinesFindings)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in maxNestingFindings)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (item in sentinelExtremas)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (candidate in finals)
@@ -899,9 +925,11 @@ class LintCommand {
 					+ (samePkgImports.length > 0 ? 1 : 0) + (qualifiedNames.length > 0 ? 1 : 0)
 					+ (redundantElses.length > 0 ? 1 : 0)
 					+ (stdlibMethods.length > 0 ? 1 : 0) + (arrayPredicates.length > 0 ? 1 : 0)
-					+ (stdComparisons.length > 0 ? 1 : 0) + (mathSqrts.length > 0 ? 1 : 0)
+					+ (stdComparisons.length > 0 ? 1 : 0) + (fixableMapKvIters.length > 0 ? 1 : 0)
+					+ (mathSqrts.length > 0 ? 1 : 0)
 					+ (fixableInlineContains.length > 0 ? 1 : 0) + (fixableMixedLogicals.length > 0 ? 1 : 0)
-					+ (fixableControlBraces.length > 0 ? 1 : 0) + (fixableChainedAssigns.length > 0 ? 1 : 0)
+					+ (fixableControlBraces.length > 0 ? 1 : 0) + (fixableWildcards.length > 0 ? 1 : 0)
+					+ (fixableChainedAssigns.length > 0 ? 1 : 0)
 					+ (lambdas.length > 0 ? 1 : 0);
 				if (fixableCount == 0 && unordered.length == 0)
 					continue;
@@ -912,6 +940,7 @@ class LintCommand {
 				if (fixableCount <= 1 && resultTrySwitches.length == 0 && singleArmSwitches.length == 0
 					&& nullCoalesces.length == 0 && safeNavs.length == 0 && redundantElses.length == 0
 					&& fixableControlBraces.length == 0 && stdlibMethods.length == 0
+					&& fixableMapKvIters.length == 0
 					&& fixableInlineContains.length == 0 && fixableMixedLogicals.length == 0
 					&& !(singleVars.length > 0 && checkFinals)) {
 					var edits = new SourceEdits(file);
@@ -975,6 +1004,13 @@ class LintCommand {
 					for (item in mathSqrts)
 						if (item.replacement != null)
 							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in fixableWildcards)
+						if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null) {
+							if (item.replacement == "")
+								edits.removeStatement(item.replaceStart, item.replaceEnd);
+							else
+								edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+						}
 					for (item in fixableChainedAssigns)
 						if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
 							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
@@ -986,7 +1022,8 @@ class LintCommand {
 					edited = edits.apply();
 				} else {
 					// Apply multiple fixable syntax rules sequentially in outer-to-inner order so edits never overlap.
-					edited = applyMultiRuleFixes(path, source, selected, off, compatHaxe, resolve, typedLambdaFiles);
+					edited = applyMultiRuleFixes(path, source, selected, off, compatHaxe, resolve, listSymbols,
+						typedLambdaFiles);
 				}
 				// Sorted after the removal, which can join two runs or empty one.
 				if (checkOrder && !off.exists("import-order")) {
@@ -1126,8 +1163,6 @@ class LintCommand {
 				throw new InternalError('Rule "math-round-overflow" has no fix: use Float.roundTo(places), Math.fround(...), or x.round().toInt64()');
 			case "mutex-defer-release":
 				throw new InternalError('Rule "mutex-defer-release" has no fix: add "defer <receiver>.release();" after acquire()');
-			case "prefer-map-key-value-iter":
-				throw new InternalError('Rule "prefer-map-key-value-iter" has no fix: rewrite the loop as "for (key => value in map)"');
 			case "map-double-lookup":
 				throw new InternalError('Rule "map-double-lookup" has no fix: bind "final v = map.get(k);" and check null instead of exists + get');
 			case "orphaned-doc-comment":
@@ -1148,10 +1183,12 @@ class LintCommand {
 				throw new InternalError('Rule "no-checked-cast" has no fix: replace cast(expr, Type) with typed abstractions, "as?", or "is"');
 			case "no-nested-ternary":
 				throw new InternalError('Rule "no-nested-ternary" has no fix: rewrite nested ternaries with if/else, switch, or ??');
-			case "no-wildcard-import":
-				throw new InternalError('Rule "no-wildcard-import" has no fix: replace wildcard imports with explicit type imports');
 			case "max-parameters":
 				throw new InternalError('Rule "max-parameters" has no fix: group related parameters into an options struct or typedef');
+			case "max-function-lines":
+				throw new InternalError('Rule "max-function-lines" has no fix: extract smaller helper functions');
+			case "max-nesting-depth":
+				throw new InternalError('Rule "max-nesting-depth" has no fix: flatten deeply nested control flow with early returns or helpers');
 			case "sentinel-extrema-literal":
 				throw new InternalError('Rule "sentinel-extrema-literal" has no fix: replace magic extrema literals with Math.POSITIVE_INFINITY / Math.NEGATIVE_INFINITY');
 			default:
@@ -1163,7 +1200,8 @@ class LintCommand {
 	 * modified the source so token offsets stay exact and edits never overlap.
 	 */
 	static function applyMultiRuleFixes(path:String, source:String, selected:Map<String, Bool>, off:Map<String, Bool>,
-			compatHaxe:Bool, resolve:(String) -> Null<ImportTarget>, typedLambdaFiles:Array<String>):String {
+			compatHaxe:Bool, resolve:(String) -> Null<ImportTarget>,
+			@:escaping listSymbols:(String) -> Null<Map<String, String>>, typedLambdaFiles:Array<String>):String {
 		var edited = source;
 		function applyStep(apply:(file:SourceFile, code:Null<Array<compiler.formatter.FormatToken>>,
 			edits:SourceEdits) -> Bool, needsCode:Bool):Bool {
@@ -1390,6 +1428,13 @@ class LintCommand {
 					false, false, false).comparisonFindings;
 				return applyFirstNonOverlappingStdlib(items, edits);
 			}, false);
+		if (selected.exists("prefer-map-key-value-iter") && !off.exists("prefer-map-key-value-iter"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, false, false, false,
+					true, false, false).mapKvFindings;
+				return applyFirstNonOverlappingStdlib(items, edits);
+			}, false)) {}
 		if (selected.exists("prefer-math-sqrt") && !off.exists("prefer-math-sqrt"))
 			applyStep((file, _, edits) -> {
 				var program = UnwrapInTryLint.parseProgram(file);
@@ -1424,6 +1469,21 @@ class LintCommand {
 					}
 				return applied;
 			}, false)) {}
+		if (selected.exists("no-wildcard-import") && !off.exists("no-wildcard-import"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : PolicyAndMaintainabilityLint.findNoWildcardImport(code, edited,
+					listSymbols);
+				var applied = false;
+				for (item in items)
+					if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null) {
+						if (item.replacement == "")
+							edits.removeStatement(item.replaceStart, item.replaceEnd);
+						else
+							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+						applied = true;
+					}
+				return applied;
+			}, true);
 		if (selected.exists("no-chained-assignment") && !off.exists("no-chained-assignment"))
 			applyStep((file, _, edits) -> {
 				var program = UnwrapInTryLint.parseProgram(file);
@@ -1794,6 +1854,124 @@ class LintCommand {
 			if (parts[index] != prefix[index])
 				return false;
 		return true;
+	}
+
+	/**
+	 * Resolves all exported symbols of a wildcard package (`import a.b.*;`) or module (`import a.b.Mod.*;`)
+	 * across `roots` and `sharedRoots`, returning `simpleName => fullImportPath`, or `null` if not found.
+	 */
+	function listPackageSymbols(roots:Array<LintRoot>, pkgPath:String):Null<Map<String, String>> {
+		var parts = pkgPath.split(".");
+		var out:Map<String, String> = [];
+		var foundAny = false;
+		// 1. Check module-level wildcard (`import a.b.Mod.*;`).
+		var modProgram = moduleIn(roots, parts, parts.length) ?? sharedModule(parts, parts.length);
+		if (modProgram != null) {
+			foundAny = true;
+			addModuleExportedSymbols(modProgram, pkgPath, null, out, true);
+		}
+		// 2. Check package-level wildcard (`import a.b.*;`) across project roots and shared roots.
+		inline function scanRoot(root:LintRoot):Void {
+			var dirs = packageDirsInRoot(root, parts);
+			for (dir in dirs) {
+				var cacheKey = dir + "\u0001" + pkgPath;
+				var cached = dirSymbols.get(cacheKey);
+				if (cached == null) {
+					cached = [];
+					if (FileSystem.exists(dir) && FileSystem.isDirectory(dir)) {
+						for (entry in FileSystem.readDirectory(dir)) {
+							if (!StringTools.endsWith(entry, ".hx"))
+								continue;
+							var full = Path.join([dir, entry]);
+							if (FileSystem.isDirectory(full))
+								continue;
+							var modName = entry.substr(0, entry.length - 3);
+							var program = load(full);
+							if (program != null)
+								addModuleExportedSymbols(program, '$pkgPath.$modName', modName, cached, false);
+						}
+					}
+					dirSymbols.set(cacheKey, cached);
+				}
+				for (sym => fullPath in cached) {
+					foundAny = true;
+					if (!out.exists(sym))
+						out.set(sym, fullPath);
+				}
+			}
+		}
+		for (root in roots)
+			scanRoot(root);
+		for (root in sharedRoots)
+			scanRoot(root);
+		return foundAny ? out : null;
+	}
+
+	static function packageDirsInRoot(root:LintRoot, parts:Array<String>):Array<String> {
+		var base = root.path == "" ? "." : root.path;
+		var dirs:Array<String> = [Path.join([base, parts.join("/")])];
+		if (root.packagePrefix != null) {
+			var prefixParts = root.packagePrefix.split(".");
+			if (parts.length >= prefixParts.length && startsWithSegments(parts, prefixParts)) {
+				var stripped = parts.slice(prefixParts.length).join("/");
+				var prefixedDir = stripped.length == 0 ? base : Path.join([base, stripped]);
+				if (dirs.indexOf(prefixedDir) < 0)
+					dirs.push(prefixedDir);
+			}
+		}
+		return dirs;
+	}
+
+	static function addModuleExportedSymbols(program:AstProgram, moduleImportPath:String,
+			primaryName:Null<String>, out:Map<String, String>, includeMembers:Bool):Void {
+		inline function regType(name:String):Void {
+			if (name == null || name.length == 0)
+				return;
+			var full = primaryName != null && name == primaryName ? moduleImportPath : '$moduleImportPath.$name';
+			if (!out.exists(name))
+				out.set(name, full);
+		}
+		for (cls in program.classes) {
+			regType(cls.name);
+			if (includeMembers) {
+				for (field in cls.fields)
+					if (field.isStatic && field.visibility != compiler.syntax.Ast.AstVisibility.Private)
+						out.set(field.name, '$moduleImportPath.${field.name}');
+				for (method in cls.methods)
+					if (method.isStatic && method.visibility != compiler.syntax.Ast.AstVisibility.Private)
+						out.set(method.name, '$moduleImportPath.${method.name}');
+			}
+		}
+		for (iface in program.interfaces)
+			regType(iface.name);
+		for (en in program.enums) {
+			regType(en.name);
+			if (includeMembers)
+				for (c in en.cases)
+					out.set(c.name, '$moduleImportPath.${c.name}');
+		}
+		for (ab in program.abstracts) {
+			regType(ab.name);
+			if (includeMembers) {
+				for (field in ab.fields)
+					if (field.isStatic && field.visibility != compiler.syntax.Ast.AstVisibility.Private)
+						out.set(field.name, '$moduleImportPath.${field.name}');
+				for (method in ab.methods)
+					if (method.isStatic && method.visibility != compiler.syntax.Ast.AstVisibility.Private)
+						out.set(method.name, '$moduleImportPath.${method.name}');
+			}
+		}
+		for (alias in program.aliases)
+			regType(alias.name);
+		if (program.dimensions != null)
+			for (dim in program.dimensions)
+				regType(dim.name);
+		for (fn in program.functions)
+			if (fn.visibility != compiler.syntax.Ast.AstVisibility.Private) {
+				var full = '$moduleImportPath.${fn.name}';
+				if (!out.exists(fn.name))
+					out.set(fn.name, full);
+			}
 	}
 
 	function load(path:String):Null<AstProgram> {

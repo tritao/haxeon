@@ -15,6 +15,24 @@ haxeon-platform = { path = "../platform" }
 
 [lint]
 preset = "all"
+enable = [
+  "identity-ternary",
+  "redundant-else-after-jump",
+  "prefer-math-sqrt",
+  "redundant-same-package-import",
+  "redundant-optional-param",
+  "modern-function-type",
+  "prefer-inline-final",
+  "prefer-array-predicate-helpers",
+  "prefer-stdlib-methods",
+  "prefer-null-coalesce",
+  "prefer-safe-navigation",
+  "redundant-qualified-name",
+  "inline-array-contains",
+  "mixed-logical-operators",
+  "consistent-control-braces",
+  "sentinel-extrema-literal",
+]
 disable = ["prefer-final"]
 
 [publish]

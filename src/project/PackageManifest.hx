@@ -396,6 +396,8 @@ class LintManifest {
 		"no-wildcard-import",
 		"no-chained-assignment",
 		"max-parameters",
+		"max-function-lines",
+		"max-nesting-depth",
 		"sentinel-extrema-literal"
 	];
 
@@ -475,6 +477,8 @@ class LintManifest {
 		"no-wildcard-import",
 		"no-chained-assignment",
 		"max-parameters",
+		"max-function-lines",
+		"max-nesting-depth",
 		"sentinel-extrema-literal"
 	];
 

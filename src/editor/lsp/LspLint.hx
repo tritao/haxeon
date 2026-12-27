@@ -236,6 +236,8 @@ class LspLint {
 			checkNoWildcardImport = selected.exists("no-wildcard-import") && !off.exists("no-wildcard-import"),
 			checkNoChainedAssign = selected.exists("no-chained-assignment") && !off.exists("no-chained-assignment"),
 			checkMaxParams = selected.exists("max-parameters") && !off.exists("max-parameters"),
+			checkMaxFnLines = selected.exists("max-function-lines") && !off.exists("max-function-lines"),
+			checkMaxNesting = selected.exists("max-nesting-depth") && !off.exists("max-nesting-depth"),
 			checkSentinelExtrema = selected.exists("sentinel-extrema-literal")
 				&& !off.exists("sentinel-extrema-literal");
 		if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
@@ -249,7 +251,8 @@ class LspLint {
 			&& !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam && !checkMutateIter
 			&& !checkIdentityTernary && !checkControlBraces && !checkMixedLogical && !checkNoPrivateAccess
 			&& !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast && !checkNoNestedTernary
-			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkSentinelExtrema)
+			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkMaxFnLines
+			&& !checkMaxNesting && !checkSentinelExtrema)
 			return [];
 
 		var result:Array<LintFinding> = [];
@@ -648,7 +651,7 @@ class LspLint {
 					for (item in stdlibWalk.comparisonFindings)
 						pushStdlibFinding(result, file, "prefer-std-comparison", item);
 					for (item in stdlibWalk.mapKvFindings)
-						pushDiagnosticOnly(result, file, "prefer-map-key-value-iter", item.start, item.message);
+						pushStdlibFinding(result, file, "prefer-map-key-value-iter", item);
 					for (item in stdlibWalk.mapDoubleLookupFindings)
 						pushDiagnosticOnly(result, file, "map-double-lookup", item.start, item.message);
 					for (item in stdlibWalk.sqrtFindings)
@@ -687,11 +690,12 @@ class LspLint {
 			}
 
 			if (checkNoUnwrap || checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
-				|| checkSentinelExtrema) {
+				|| checkMaxFnLines || checkMaxNesting || checkSentinelExtrema) {
 				var policyWalk:Null<PolicyAstWalker> = try
 					PolicyAndMaintainabilityLint.findInProgram(file,
 					astProgram, checkNoUnwrap, checkNoCheckedCast, checkNoNestedTernary, checkNoChainedAssign,
-					checkMaxParams, checkSentinelExtrema) catch (_:haxe.Exception) null;
+					checkMaxParams, checkSentinelExtrema, checkMaxFnLines,
+					checkMaxNesting) catch (_:haxe.Exception) null;
 				if (policyWalk != null) {
 					for (item in policyWalk.unwraps)
 						pushDiagnosticOnly(result, file, "no-unwrap", item.start, item.message);
@@ -715,6 +719,10 @@ class LspLint {
 							pushDiagnosticOnly(result, file, "no-chained-assignment", item.start, item.message);
 					for (item in policyWalk.maxParams)
 						pushDiagnosticOnly(result, file, "max-parameters", item.start, item.message);
+					for (item in policyWalk.maxFunctionLines)
+						pushDiagnosticOnly(result, file, "max-function-lines", item.start, item.message);
+					for (item in policyWalk.maxNestingDepth)
+						pushDiagnosticOnly(result, file, "max-nesting-depth", item.start, item.message);
 					for (item in policyWalk.sentinelExtremas)
 						pushDiagnosticOnly(result, file, "sentinel-extrema-literal", item.start, item.message);
 				}

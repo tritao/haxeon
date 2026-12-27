@@ -29,13 +29,17 @@ typedef PolicyFinding = {
  *
  * Maintainability rules:
  * - `no-nested-ternary`: flags nested/chained ternary expressions
- * - `no-wildcard-import`: flags `import a.b.*;`
+ * - `no-wildcard-import`: flags `import a.b.*;` (with `--fix` expansion via workspace roots)
  * - `no-chained-assignment`: flags `a = b = ...`
  * - `max-parameters`: flags non-extern functions with >= 8 parameters
+ * - `max-function-lines`: flags non-extern functions longer than 120 lines
+ * - `max-nesting-depth`: flags non-extern functions with control-flow nesting deeper than 5 levels
  * - `sentinel-extrema-literal`: flags magic extrema floats (`1e300`, `1e30`, `1e18`, etc. / negated) in favor of `Math.POSITIVE_INFINITY`
  */
 class PolicyAndMaintainabilityLint {
 	public static inline final DEFAULT_MAX_PARAMETERS = 8;
+	public static inline final DEFAULT_MAX_FUNCTION_LINES = 120;
+	public static inline final DEFAULT_MAX_NESTING_DEPTH = 5;
 
 	/** `no-private-access`: flags `@:privateAccess` in code tokens (ignoring comments and strings). */
 	public static function findNoPrivateAccess(code:Array<FormatToken>):Array<PolicyFinding> {
@@ -76,43 +80,197 @@ class PolicyAndMaintainabilityLint {
 		return found;
 	}
 
-	/** `no-wildcard-import`: flags `import a.b.*;`. */
-	public static function findNoWildcardImport(code:Array<FormatToken>):Array<PolicyFinding> {
-		var found:Array<PolicyFinding> = [];
+	/**
+	 * `no-wildcard-import`: flags `import a.b.*;`. When `source` and `listPackageSymbols` are provided, computes
+	 * explicit import replacements (`replaceStart`/`replaceEnd`/`replacement`) for resolvable wildcard packages/modules.
+	 */
+	public static function findNoWildcardImport(code:Array<FormatToken>, ?source:String,
+			?listPackageSymbols:(String) -> Null<Map<String, String>>):Array<PolicyFinding> {
+		var wildcards:Array<{start:Int, end:Int, pkgPath:String}> = [];
+		var explicitImports:Map<String, Bool> = [];
+		var currentPkg = "";
 		var i = 0;
+		var bodyStartIdx = code.length;
 		while (i < code.length) {
 			var k = kindOf(code[i]);
+			if (k == TokenKind.Package) {
+				var j = i + 1;
+				var parts:Array<String> = [];
+				while (j < code.length && kindOf(code[j]) != TokenKind.Semicolon) {
+					if (kindOf(code[j]) == TokenKind.Identifier)
+						parts.push(code[j].text);
+					j++;
+				}
+				currentPkg = parts.join(".");
+				i = j + 1;
+				continue;
+			}
 			if (k == TokenKind.Import) {
 				var startOffset = code[i].start;
 				var j = i + 1;
 				var hasStar = false;
+				var parts:Array<String> = [];
+				var alias:Null<String> = null;
 				while (j < code.length && kindOf(code[j]) != TokenKind.Semicolon) {
-					if (kindOf(code[j]) == TokenKind.Star)
+					var jk = kindOf(code[j]);
+					if (jk == TokenKind.Star)
 						hasStar = true;
+					else if (jk == TokenKind.Identifier && code[j].text == "as" && j + 1 < code.length) {
+						j++;
+						alias = code[j].text;
+					} else if (jk == TokenKind.Identifier)
+						parts.push(code[j].text);
 					j++;
 				}
-				if (hasStar) {
-					found.push({
-						start: startOffset,
-						message: "Avoid wildcard imports (import pkg.*); import explicit types instead"
-					});
+				var endOffset = j < code.length ? code[j].end : code[code.length - 1].end;
+				if (hasStar && parts.length > 0) {
+					wildcards.push({start: startOffset, end: endOffset, pkgPath: parts.join(".")});
+				} else if (!hasStar && parts.length > 0) {
+					explicitImports.set(alias != null ? alias : parts[parts.length - 1], true);
 				}
 				i = j + 1;
 				continue;
 			}
+			if (k == TokenKind.Identifier && code[i].text == "using") {
+				var j = i + 1;
+				while (j < code.length && kindOf(code[j]) != TokenKind.Semicolon)
+					j++;
+				i = j + 1;
+				continue;
+			}
 			if (k == TokenKind.Class || k == TokenKind.Interface || k == TokenKind.Enum
-				|| k == TokenKind.Typedef || k == TokenKind.Struct || k == TokenKind.Function) {
+				|| k == TokenKind.Typedef || k == TokenKind.Struct || k == TokenKind.Function
+				|| (k == TokenKind.Identifier && (code[i].text == "abstract" || code[i].text == "extern"))
+				|| k == TokenKind.At || k == TokenKind.Public || k == TokenKind.Private || k == TokenKind.Final) {
+				bodyStartIdx = i;
 				break;
 			}
 			i++;
 		}
+		if (wildcards.length == 0)
+			return [];
+		if (source == null || listPackageSymbols == null)
+			return [
+				for (w in wildcards)
+					{
+						start: w.start,
+						message: "Avoid wildcard imports (import pkg.*); import explicit types instead"
+					}
+			];
+		var localDecls = collectTopLevelDeclarations(code, bodyStartIdx);
+		var usedIdents = collectReferencedIdentifiers(code, bodyStartIdx);
+		// Resolve each wildcard's offered symbols, and assign shared names to the last wildcard (matching Haxe import shadowing).
+		var offeredByIndex:Array<Null<Map<String, String>>> = [for (w in wildcards) w.pkgPath == currentPkg
+			? new Map() : listPackageSymbols(w.pkgPath)];
+		var claimed:Map<String, Bool> = [];
+		for (name in explicitImports.keys())
+			claimed.set(name, true);
+		for (name in localDecls.keys())
+			claimed.set(name, true);
+		var replacements:Array<Null<String>> = [];
+		replacements.resize(wildcards.length);
+		var idx = wildcards.length - 1;
+		while (idx >= 0) {
+			var offered = offeredByIndex[idx];
+			if (offered != null) {
+				var neededPaths:Array<String> = [];
+				var seenPaths:Map<String, Bool> = [];
+				for (sym => fullPath in offered) {
+					if (usedIdents.exists(sym) && !claimed.exists(sym)) {
+						claimed.set(sym, true);
+						if (!seenPaths.exists(fullPath)) {
+							seenPaths.set(fullPath, true);
+							neededPaths.push(fullPath);
+						}
+					}
+				}
+				neededPaths.sort(Reflect.compare);
+				replacements[idx] = neededPaths.length == 0 ? ""
+					: [for (p in neededPaths) 'import $p;'].join("\n");
+			}
+			idx--;
+		}
+		var found:Array<PolicyFinding> = [];
+		for (k in 0...wildcards.length) {
+			var w = wildcards[k];
+			var repl = replacements[k];
+			found.push({
+				start: w.start,
+				message: "Avoid wildcard imports (import pkg.*); import explicit types instead",
+				replaceStart: repl != null ? w.start : null,
+				replaceEnd: repl != null ? w.end : null,
+				replacement: repl
+			});
+		}
 		return found;
+	}
+
+	static function collectTopLevelDeclarations(code:Array<FormatToken>, startIdx:Int):Map<String, Bool> {
+		var decls:Map<String, Bool> = [];
+		var depth = 0;
+		var i = startIdx;
+		while (i < code.length) {
+			var k = kindOf(code[i]);
+			if (k == TokenKind.LeftBrace)
+				depth++;
+			else if (k == TokenKind.RightBrace && depth > 0)
+				depth--;
+			else if (depth == 0
+				&& (k == TokenKind.Class || k == TokenKind.Interface || k == TokenKind.Enum
+				|| k == TokenKind.Typedef || k == TokenKind.Struct
+				|| (k == TokenKind.Identifier && code[i].text == "abstract") || k == TokenKind.Function)
+				&& i + 1 < code.length && kindOf(code[i + 1]) == TokenKind.Identifier) {
+				decls.set(code[i + 1].text, true);
+			}
+			i++;
+		}
+		return decls;
+	}
+
+	static function collectReferencedIdentifiers(code:Array<FormatToken>, startIdx:Int):Map<String, Bool> {
+		var used:Map<String, Bool> = [];
+		var i = startIdx;
+		while (i < code.length) {
+			var k = kindOf(code[i]);
+			if (k == TokenKind.Identifier) {
+				var prevKind = i > 0 ? kindOf(code[i - 1]) : null;
+				if (prevKind != TokenKind.Dot)
+					used.set(code[i].text, true);
+			} else if (k == TokenKind.StringLiteral && code[i].text.length >= 2
+				&& StringTools.startsWith(code[i].text, "'") && code[i].text.indexOf("$") >= 0) {
+				scanInterpolatedIdentifiers(code[i].text, used);
+			}
+			i++;
+		}
+		return used;
+	}
+
+	static function scanInterpolatedIdentifiers(text:String, used:Map<String, Bool>):Void {
+		var n = text.length;
+		var i = 0;
+		while (i < n) {
+			var c = StringTools.fastCodeAt(text, i);
+			if ((c >= "A".code && c <= "Z".code) || (c >= "a".code && c <= "z".code) || c == "_".code) {
+				var start = i;
+				i++;
+				while (i < n) {
+					var ch = StringTools.fastCodeAt(text, i);
+					if ((ch >= "A".code && ch <= "Z".code) || (ch >= "a".code && ch <= "z".code)
+						|| (ch >= "0".code && ch <= "9".code) || ch == "_".code)
+						i++;
+					else
+						break;
+				}
+				used.set(text.substr(start, i - start), true);
+			} else
+				i++;
+		}
 	}
 
 	/** Runs AST-based policy and maintainability checks in a single walk over `program`. */
 	public static function findInProgram(file:SourceFile, program:AstProgram, checkUnwrap:Bool,
 			checkCheckedCast:Bool, checkNestedTernary:Bool, checkChainedAssign:Bool, checkMaxParams:Bool,
-			checkSentinelExtrema:Bool):PolicyAstWalker {
+			checkSentinelExtrema:Bool, checkMaxFnLines:Bool = false, checkMaxNesting:Bool = false):PolicyAstWalker {
 		var walker = new PolicyAstWalker(file, checkUnwrap, checkCheckedCast, checkNestedTernary, checkChainedAssign,
 			checkSentinelExtrema);
 		for (fn in UnwrapInTryLint.functionsOf(program)) {
@@ -122,14 +280,118 @@ class PolicyAndMaintainabilityLint {
 					message: 'Function "${fn.name}" has ${fn.arguments.length} parameters (limit $DEFAULT_MAX_PARAMETERS); group related parameters into an options struct or typedef'
 				});
 			}
+			var bodyStmts = fn.body.decode();
+			if (checkMaxFnLines && fn.isExtern != true) {
+				var lines = file.lineAt(fn.span.end) - file.lineAt(fn.span.start) + 1;
+				if (lines > DEFAULT_MAX_FUNCTION_LINES) {
+					walker.maxFunctionLines.push({
+						start: fn.span.start,
+						message: 'Function "${fn.name}" is $lines lines long (limit $DEFAULT_MAX_FUNCTION_LINES); extract smaller helper functions'
+					});
+				}
+			}
+			if (checkMaxNesting && fn.isExtern != true) {
+				var deep = maxNestingOf(bodyStmts, 0);
+				if (deep.depth > DEFAULT_MAX_NESTING_DEPTH) {
+					walker.maxNestingDepth.push({
+						start: deep.start >= 0 ? deep.start : fn.span.start,
+						message: 'Function "${fn.name}" reaches nesting depth ${deep.depth} (limit $DEFAULT_MAX_NESTING_DEPTH); flatten with early returns or extract helpers'
+					});
+				}
+			}
 			for (arg in fn.arguments)
 				if (arg.defaultValue != null)
 					walker.walkExpr(arg.defaultValue, false);
-			walker.walkStatements(fn.body.decode());
+			walker.walkStatements(bodyStmts);
 		}
 		for (init in UnwrapInTryLint.initializersOf(program))
 			walker.walkExpr(init, false);
 		return walker;
+	}
+
+	static function maxNestingOf(stmts:Array<AstStatement>, depth:Int):{depth:Int, start:Int} {
+		var bestDepth = depth;
+		var bestStart = -1;
+		inline function consider(r:{depth:Int, start:Int}):Void
+			if (r.depth > bestDepth) {
+				bestDepth = r.depth;
+				bestStart = r.start;
+			}
+		for (stmt in stmts)
+			consider(stmtNesting(stmt, depth));
+		return {depth: bestDepth, start: bestStart};
+	}
+
+	static function stmtNesting(stmt:AstStatement, depth:Int):{depth:Int, start:Int} {
+		return switch stmt {
+			case AnnotatedStatement(_, inner, _):
+				stmtNesting(inner, depth);
+			case If(_, thenBranch, elseBranch, span):
+				var next = depth + 1;
+				var best = maxNestingOf(thenBranch, next);
+				if (best.depth == next && best.start < 0)
+					best = {depth: next, start: span.start};
+				if (elseBranch.length == 1) {
+					switch unwrapAnnotatedStmt(elseBranch[0]) {
+						case If(_, _, _, _):
+							// Flatten `else if` chains at the same nesting depth as the parent `if`.
+							var chained = stmtNesting(elseBranch[0], depth);
+							if (chained.depth > best.depth)
+								best = chained;
+						default:
+							var e = maxNestingOf(elseBranch, next);
+							if (e.depth > best.depth)
+								best = e;
+					}
+				} else if (elseBranch.length > 0) {
+					var e = maxNestingOf(elseBranch, next);
+					if (e.depth > best.depth)
+						best = e;
+				}
+				best;
+			case While(_, body, span) | DoWhile(body, _, span) | ForIn(_, _, _, body, span, _, _):
+				var next = depth + 1;
+				var best = maxNestingOf(body, next);
+				if (best.depth == next && best.start < 0)
+					best = {depth: next, start: span.start};
+				best;
+			case Switch(_, cases, defaultBranch, _, span):
+				var next = depth + 1;
+				var best = {depth: next, start: span.start};
+				for (c in cases) {
+					var r = maxNestingOf(c.statements, next);
+					if (r.depth > best.depth)
+						best = r;
+				}
+				var d = maxNestingOf(defaultBranch, next);
+				if (d.depth > best.depth)
+					best = d;
+				best;
+			case Try(tryBranch, catches, span):
+				var next = depth + 1;
+				var best = maxNestingOf(tryBranch, next);
+				if (best.depth == next && best.start < 0)
+					best = {depth: next, start: span.start};
+				for (c in catches) {
+					var r = maxNestingOf(c.statements, next);
+					if (r.depth > best.depth)
+						best = r;
+				}
+				best;
+			case Defer(body, _):
+				maxNestingOf(body, depth);
+			default:
+				{depth: depth, start: -1};
+		};
+	}
+
+	static function unwrapAnnotatedStmt(stmt:AstStatement):AstStatement {
+		var cur = stmt;
+		while (true)
+			switch cur {
+				case AnnotatedStatement(_, inner, _): cur = inner;
+				default: return cur;
+			}
 	}
 
 	static function kindOf(token:FormatToken):Null<TokenKind>
@@ -149,6 +411,8 @@ class PolicyAstWalker {
 	public final nestedTernaries:Array<PolicyFinding> = [];
 	public final chainedAssigns:Array<PolicyFinding> = [];
 	public final maxParams:Array<PolicyFinding> = [];
+	public final maxFunctionLines:Array<PolicyFinding> = [];
+	public final maxNestingDepth:Array<PolicyFinding> = [];
 	public final sentinelExtremas:Array<PolicyFinding> = [];
 
 	public function new(file:SourceFile, checkUnwrap:Bool, checkCheckedCast:Bool, checkNestedTernary:Bool,

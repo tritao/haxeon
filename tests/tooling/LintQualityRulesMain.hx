@@ -338,8 +338,24 @@ class LintQualityRulesMain {
 			''
 		].join("\n");
 		File.saveContent(mapKvPath, mapKvSrc);
-		var supMap = assertOptIn("prefer-map-key-value-iter", dir, mapKvPath, mapKvSrc);
-		assertUnfixable("prefer-map-key-value-iter", supMap);
+		assertOptIn("prefer-map-key-value-iter", dir, mapKvPath, mapKvSrc);
+		// Safe `for (k in m.keys()) { final v = m.get(k); ... }` without null check or reassignment auto-fixes.
+		assertFix("prefer-map-key-value-iter", dir, "MapKvFix.hx", [
+			'function f(m:Map<String, Int>):Int {',
+			'\tvar sum = 0;',
+			'\tfor (k in m.keys()) {',
+			'\t\tfinal v = m.get(k);',
+			'\t\tsum += v;',
+			'\t}',
+			'\treturn sum;',
+			'}',
+			''
+		].join("\n"), [
+			'for (k => v in m)'
+		], [
+			'm.keys()',
+			'm.get(k)'
+		]);
 
 		// std.collections.HashMap and SortedMap do not implement keyValueIterator(), so keys()+get() must not be flagged.
 		var hashMapPath = Path.join([dir, "HashMapKv.hx"]);
@@ -524,11 +540,21 @@ class LintQualityRulesMain {
 				name: "NestedT.hx",
 				src: 'function f(a:Bool, b:Bool):Int return a ? 1 : b ? 2 : 3;\n'
 			},
-			{rule: "no-wildcard-import", name: "Wild.hx", src: 'import std.collections.*;\nclass A {}\n'},
 			{
 				rule: "max-parameters",
 				name: "MaxP.hx",
 				src: 'function big(a:Int, b:Int, c:Int, d:Int, e:Int, f:Int, g:Int, h:Int):Int return a;\n'
+			},
+			{
+				rule: "max-function-lines",
+				name: "MaxLines.hx",
+				src: 'function longFn():Int {\n\tvar x = 0;\n' + [for (_ in 0...122) '\tx++;'].join("\n")
+					+ '\n\treturn x;\n}\n'
+			},
+			{
+				rule: "max-nesting-depth",
+				name: "MaxNest.hx",
+				src: 'function deep(a:Bool):Int {\n\tif (a) { if (a) { if (a) { if (a) { if (a) { if (a) { return 1; } } } } } }\n\treturn 0;\n}\n'
 			},
 			{rule: "sentinel-extrema-literal", name: "Extrema.hx", src: 'function f():Float return 1e300;\n'}
 		];
@@ -538,6 +564,43 @@ class LintQualityRulesMain {
 			var sup = assertOptIn(c.rule, dir, p, c.src);
 			assertUnfixable(c.rule, sup);
 		}
+		// `else if` chains must stay flat and NOT trip `max-nesting-depth`.
+		var flatElseIf = Path.join([dir, "FlatElseIf.hx"]);
+		File.saveContent(flatElseIf, [
+			'function pick(x:Int):Int {',
+			'\tif (x == 0) return 0;',
+			'\telse if (x == 1) return 1;',
+			'\telse if (x == 2) return 2;',
+			'\telse if (x == 3) return 3;',
+			'\telse if (x == 4) return 4;',
+			'\telse if (x == 5) return 5;',
+			'\telse if (x == 6) return 6;',
+			'\telse return 7;',
+			'}',
+			''
+		].join("\n"));
+		if (LintCommand.run(["--only", "max-nesting-depth", flatElseIf]) != 0)
+			throw new Exception("expected flat else-if chain to pass max-nesting-depth");
+
+		// `no-wildcard-import`: expands resolvable wildcard package imports into explicit imports.
+		var wildRoot = Path.join([dir, "wildpkg"]);
+		var wildPkg = Path.join([wildRoot, "demo", "geo"]);
+		FileSystem.createDirectory(wildPkg);
+		File.saveContent(Path.join([wildPkg, "Vec.hx"]), 'package demo.geo;\nclass Vec {}\n');
+		File.saveContent(Path.join([wildPkg, "Mat.hx"]), 'package demo.geo;\nclass Mat {}\nclass Extra {}\n');
+		File.saveContent(Path.join([wildPkg, "Unused.hx"]), 'package demo.geo;\nclass Unused {}\n');
+		var wildUser = Path.join([wildRoot, "UseWild.hx"]);
+		var wildSrc = 'import demo.geo.*;\nclass UseWild { var v:Vec; var e:Extra; }\n';
+		File.saveContent(wildUser, wildSrc);
+		assertOptIn("no-wildcard-import", dir, wildUser, wildSrc);
+		if (LintCommand.run(["--fix", "--only", "no-wildcard-import", wildUser]) != 0)
+			throw new Exception("expected no-wildcard-import --fix to succeed");
+		var wildOut = File.getContent(wildUser);
+		if (wildOut.indexOf("import demo.geo.Vec;") < 0 || wildOut.indexOf("import demo.geo.Mat.Extra;") < 0
+			|| wildOut.indexOf("demo.geo.*") >= 0 || wildOut.indexOf("Unused") >= 0)
+			throw new Exception('expected explicit wildcard expansion, got:\n$wildOut');
+		if (LintCommand.run(["--only", "no-wildcard-import", wildUser]) != 0)
+			throw new Exception("expected no-wildcard-import clean after --fix");
 		assertFix("no-chained-assignment", dir, "Chain.hx", [
 			'function f():Int {',
 			'\tvar a = 0;',
