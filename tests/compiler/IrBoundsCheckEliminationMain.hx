@@ -40,6 +40,20 @@ class IrBoundsCheckEliminationMain {
 				symbol: "__array_resize_i32",
 				arguments: [Array(I32), I32],
 				result: Void
+			},
+			{
+				name: "__array_index_of_i32",
+				library: "haxeon_runtime",
+				symbol: "__array_index_of_i32",
+				arguments: [Array(I32), I32],
+				result: I32
+			},
+			{
+				name: "__array_index_of_any",
+				library: "haxeon_runtime",
+				symbol: "__array_index_of_any",
+				arguments: [Array(I32), Dyn],
+				result: I32
 			}
 		];
 		program.functions = functions;
@@ -883,6 +897,295 @@ class IrBoundsCheckEliminationMain {
 		IrVerifier.verify(makeProgram([fn]));
 	}
 
+	static function testDominatingAccessAcrossBlocks():Void {
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var idx = b.argument("idx", I32);
+		var writeBlock = b.createBlock();
+		var done = b.createBlock();
+
+		var first = b.arrayGet(arr, idx, I32);
+		b.branch(b.less(first, b.constInt(100)), writeBlock, done);
+
+		b.select(writeBlock);
+		b.arraySet(arr, idx, b.add(first, b.constInt(1)));
+		b.jump(done);
+
+		b.select(done);
+		b.returnValue(b.arrayGet(arr, idx, I32));
+
+		var fn = runPass(b.finish("dom_cross_block", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 1 && c.unchecked == 2, 'dominating access across blocks: expected 1/2, got $c');
+		verifyAndRun(fn, [], makeDriver("dom_cross_block", [1]), 21, "dom_cross_block");
+	}
+
+	static function testNoElimDominatingAccessWithDiamondPop():Void {
+		// B0 dominates B3, but side branch B1 calls __array_pop_i32! MUST NOT eliminate B3's check.
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var idx = b.argument("idx", I32);
+		var shrink = b.createBlock();
+		var keep = b.createBlock();
+		var merge = b.createBlock();
+
+		var first = b.arrayGet(arr, idx, I32);
+		b.branch(b.less(first, b.constInt(15)), shrink, keep);
+
+		b.select(shrink);
+		b.call("__array_pop_i32", [arr], I32);
+		b.jump(merge);
+
+		b.select(keep);
+		b.jump(merge);
+
+		b.select(merge);
+		b.returnValue(b.arrayGet(arr, idx, I32));
+
+		var fn = runPass(b.finish("dom_diamond_pop", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 2 && c.unchecked == 0,
+			'diamond pop between dominating access and merge MUST NOT eliminate: got $c');
+		IrVerifier.verify(makeProgram([fn]));
+	}
+
+	static function testBitAndMaskBoundedAndPhiLoop():Void {
+		// Power-of-2 table probing: arr.length != 0, mask = arr.length - 1, slot = phi(h & mask, (slot + 1) & mask).
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var hash = b.argument("hash", I32);
+		var pre = b.createBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var step = b.createBlock();
+		var exit = b.createBlock();
+		var empty = b.createBlock();
+
+		var len = b.arraySize(arr);
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		b.branch(b.equal(len, zero), empty, pre);
+
+		b.select(empty);
+		b.returnValue(b.constInt(-1));
+
+		b.select(pre);
+		var mask = b.sub(len, one);
+		var initSlot = b.bitAnd(hash, mask);
+		b.jump(header);
+
+		b.select(header);
+		var slotInputs:Array<IrPhiInput> = [{block: pre.id, value: initSlot}];
+		var slot = b.phi(I32, slotInputs);
+		b.jump(bodyBlock);
+
+		b.select(bodyBlock);
+		var val = b.arrayGet(arr, slot, I32);
+		b.branch(b.equal(val, b.constInt(30)), exit, step);
+
+		b.select(step);
+		var nextSlot = b.bitAnd(b.add(slot, one), mask);
+		b.jump(header);
+		slotInputs.push({block: step.id, value: nextSlot});
+
+		b.select(exit);
+		b.arraySet(arr, slot, b.constInt(99));
+		b.returnValue(slot);
+
+		var fn = runPass(b.finish("mask_probe", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 2,
+			'bitmask probing loop + dominating exit write: expected 0/2, got $c');
+		verifyAndRun(fn, [], makeDriver("mask_probe", [-7]), 2, "mask_probe");
+	}
+
+	static function testNoElimBitAndMaskZeroLength():Void {
+		// Without proving arr.length >= 1, `arr.length - 1` can be -1 (`hash & -1 == hash`, OOB/negative)!
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var hash = b.argument("hash", I32);
+		var mask = b.sub(b.arraySize(arr), b.constInt(1));
+		var slot = b.bitAnd(hash, mask);
+		b.returnValue(b.arrayGet(arr, slot, I32));
+
+		var fn = runPass(b.finish("mask_unchecked_len", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 1 && c.unchecked == 0, 'unproven arr.length >= 1 mask MUST NOT eliminate: got $c');
+		IrVerifier.verify(makeProgram([fn]));
+	}
+
+	static function testMultiBackEdgeAndStepWithMargin():Void {
+		// 1. Multi-back-edge loop (one back-edge keeps `i`, another increments `i + 1`).
+		var b = new IrBuilder();
+		var arr = b.argument("arr", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var stay = b.createBlock();
+		var advance = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0);
+		var one = b.constInt(1);
+		var len = b.arraySize(arr);
+		b.jump(header);
+
+		b.select(header);
+		var iInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumInputs:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iInputs);
+		var sum = b.phi(I32, sumInputs);
+		b.branch(b.less(i, len), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		var elem = b.arrayGet(arr, i, I32);
+		var nextSum = b.add(sum, elem);
+		b.branch(b.less(nextSum, zero), stay, advance);
+
+		b.select(stay);
+		b.jump(header);
+
+		b.select(advance);
+		var nextI = b.add(i, one);
+		b.jump(header);
+
+		iInputs.push({block: stay.id, value: i});
+		iInputs.push({block: advance.id, value: nextI});
+		sumInputs.push({block: stay.id, value: nextSum});
+		sumInputs.push({block: advance.id, value: nextSum});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("multi_back_edge", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 1, 'multi back-edge loop: expected 0/1, got $c');
+		verifyAndRun(fn, [], makeDriver("multi_back_edge", []), 100, "multi_back_edge");
+
+		// 2. Step 2 with explicit margin `i < arr.length - 1` (overflow-free: i <= INT32_MAX - 2 -> i + 2 <= INT32_MAX).
+		var b2 = new IrBuilder();
+		var arr2 = b2.argument("arr", Array(I32));
+		var e2 = b2.currentBlock(), h2 = b2.createBlock(), bd2 = b2.createBlock(), ex2 = b2.createBlock();
+		var z2 = b2.constInt(0), o2 = b2.constInt(1), t2 = b2.constInt(2);
+		var lim2 = b2.sub(b2.arraySize(arr2), o2);
+		b2.jump(h2);
+
+		b2.select(h2);
+		var i2In:Array<IrPhiInput> = [{block: e2.id, value: z2}];
+		var s2In:Array<IrPhiInput> = [{block: e2.id, value: z2}];
+		var i2 = b2.phi(I32, i2In), s2 = b2.phi(I32, s2In);
+		b2.branch(b2.less(i2, lim2), bd2, ex2);
+
+		b2.select(bd2);
+		var v0 = b2.arrayGet(arr2, i2, I32);
+		var v1 = b2.arrayGet(arr2, b2.add(i2, o2), I32);
+		var ns2 = b2.add(s2, b2.add(v0, v1));
+		var ni2 = b2.add(i2, t2);
+		b2.jump(h2);
+		i2In.push({block: bd2.id, value: ni2});
+		s2In.push({block: bd2.id, value: ns2});
+
+		b2.select(ex2);
+		b2.returnValue(s2);
+
+		var fn2 = runPass(b2.finish("step_two_margin", I32, Ordinary));
+		var c2 = countChecks(fn2);
+		expect(c2.checked == 0 && c2.unchecked == 2, 'step 2 with len-1 margin: expected 0/2, got $c2');
+		verifyAndRun(fn2, [], makeDriver("step_two_margin", []), 100, "step_two_margin");
+
+		// 3. Step 4 with insufficient margin `len - 2` (4 - 1 = 3 > 2, overflow risk -> MUST NOT eliminate!).
+		var b3 = new IrBuilder();
+		var arr3 = b3.argument("arr", Array(I32));
+		var e3 = b3.currentBlock(), h3 = b3.createBlock(), bd3 = b3.createBlock(), ex3 = b3.createBlock();
+		var z3 = b3.constInt(0), two3 = b3.constInt(2), four3 = b3.constInt(4);
+		var lim3 = b3.sub(b3.arraySize(arr3), two3);
+		b3.jump(h3);
+		b3.select(h3);
+		var i3In:Array<IrPhiInput> = [{block: e3.id, value: z3}];
+		var i3 = b3.phi(I32, i3In);
+		b3.branch(b3.less(i3, lim3), bd3, ex3);
+		b3.select(bd3);
+		b3.arrayGet(arr3, i3, I32);
+		i3In.push({block: bd3.id, value: b3.add(i3, four3)});
+		b3.jump(h3);
+		b3.select(ex3);
+		b3.returnValue(z3);
+		var fn3 = runPass(b3.finish("step_four_short_margin", I32, Ordinary));
+		var c3 = countChecks(fn3);
+		expect(c3.checked == 1 && c3.unchecked == 0, 'step 4 with len-2 margin MUST NOT eliminate: got $c3');
+		IrVerifier.verify(makeProgram([fn3]));
+	}
+
+	static function testGuardedSecondArrayAndNonShrinkingCalls():Void {
+		// 1. Inside `for (i in 0...a.length)`, `if (i < b.length) b[i]` proves `i >= 0` from outer loop + upper guard.
+		var b = new IrBuilder();
+		var a = b.argument("a", Array(I32));
+		var arrB = b.argument("b", Array(I32));
+		var entry = b.currentBlock();
+		var header = b.createBlock();
+		var bodyBlock = b.createBlock();
+		var thenBlock = b.createBlock();
+		var latch = b.createBlock();
+		var exit = b.createBlock();
+
+		var zero = b.constInt(0), one = b.constInt(1);
+		var lenA = b.arraySize(a), lenB = b.arraySize(arrB);
+		b.jump(header);
+
+		b.select(header);
+		var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var sumIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iIn), sum = b.phi(I32, sumIn);
+		b.branch(b.less(i, lenA), bodyBlock, exit);
+
+		b.select(bodyBlock);
+		b.call("__array_index_of_i32", [a, one], I32); // non-shrinking runtime call
+		b.branch(b.less(i, lenB), thenBlock, latch);
+
+		b.select(thenBlock);
+		var bv = b.arrayGet(arrB, i, I32);
+		var added = b.add(sum, bv);
+		b.jump(latch);
+
+		b.select(latch);
+		var merged = b.phi(I32, [{block: bodyBlock.id, value: sum}, {block: thenBlock.id, value: added}]);
+		var nextI = b.add(i, one);
+		b.jump(header);
+		iIn.push({block: latch.id, value: nextI});
+		sumIn.push({block: latch.id, value: merged});
+
+		b.select(exit);
+		b.returnValue(sum);
+
+		var fn = runPass(b.finish("guarded_second_arr", I32, Ordinary));
+		var c = countChecks(fn);
+		expect(c.checked == 0 && c.unchecked == 1,
+			'guarded second array in loop with index_of_i32: expected 0/1, got $c');
+		IrVerifier.verify(makeProgram([fn]));
+
+		// 2. `__array_index_of_any` MUST remain conservatively blocking!
+		var b2 = new IrBuilder();
+		var arr2 = b2.argument("arr", Array(I32));
+		var e2 = b2.currentBlock(), h2 = b2.createBlock(), bd2 = b2.createBlock(), ex2 = b2.createBlock();
+		var z2 = b2.constInt(0), o2 = b2.constInt(1), l2 = b2.arraySize(arr2);
+		b2.jump(h2);
+		b2.select(h2);
+		var i2In:Array<IrPhiInput> = [{block: e2.id, value: z2}];
+		var i2 = b2.phi(I32, i2In);
+		b2.branch(b2.less(i2, l2), bd2, ex2);
+		b2.select(bd2);
+		b2.call("__array_index_of_any", [arr2, b2.constNull(Dyn)], I32);
+		b2.arrayGet(arr2, i2, I32);
+		i2In.push({block: bd2.id, value: b2.add(i2, o2)});
+		b2.jump(h2);
+		b2.select(ex2);
+		b2.returnValue(z2);
+		var fn2 = runPass(b2.finish("index_of_any_blocks", I32, Ordinary));
+		var c2 = countChecks(fn2);
+		expect(c2.checked == 1 && c2.unchecked == 0, '__array_index_of_any MUST block BCE: got $c2');
+		IrVerifier.verify(makeProgram([fn2]));
+	}
+
 	public static function main():Void {
 		testCountedLoopPostIncrement();
 		testCountedLoopPreIncrement();
@@ -895,6 +1198,12 @@ class IrBoundsCheckEliminationMain {
 		testSameBlockRedundantAccess();
 		testDescendingLoopPostDecrement();
 		testOffsetIndexPlusOne();
+		testDominatingAccessAcrossBlocks();
+		testNoElimDominatingAccessWithDiamondPop();
+		testBitAndMaskBoundedAndPhiLoop();
+		testNoElimBitAndMaskZeroLength();
+		testMultiBackEdgeAndStepWithMargin();
+		testGuardedSecondArrayAndNonShrinkingCalls();
 		testNoElimCallInsideLoop();
 		testNoElimPopInsideLoop();
 		testNoElimResizeInsideLoop();

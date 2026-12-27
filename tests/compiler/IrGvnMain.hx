@@ -862,6 +862,72 @@ class IrGvnMain {
 			"const_operand_cse semantics preserved");
 	}
 
+	static function testConversionRoundTripAndIdentity():Void {
+		// 1. `SafeCast(ToDyn(x))` with exact same type folds to `x` (non-value Obj and I32),
+		//    and `Int64ToInt(IntToInt64(n))` folds to `n`.
+		var b = new IrBuilder();
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
+		var n = b.argument("n", I32);
+		var dBox = b.toDyn(box);
+		var rtBox = b.safeCast(dBox, Obj(SymbolTable.intern("Box")));
+		var dN = b.toDyn(n);
+		var rtN = b.safeCast(dN, I32);
+		var i64 = b.intToInt64(rtN);
+		var rtI32 = b.int64ToInt(i64);
+		b.returnValue(b.add(b.fieldGet(rtBox, "x", I32), rtI32));
+
+		var fn = runPass(b.finish("conv_roundtrip", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcode(body, IrOpcode.SafeCast) == 0,
+			'same-type SafeCast(ToDyn(x)) should fold away, left ${countOpcode(body, IrOpcode.SafeCast)}');
+		expect(countOpcode(body, IrOpcode.Int64ToInt) == 0,
+			"Int64ToInt(IntToInt64(n)) should fold away");
+		var driver = new IrBuilder();
+		var obj = driver.newObject("Box");
+		driver.fieldSet(obj, "x", driver.constInt(12));
+		driver.returnValue(driver.call("conv_roundtrip", [obj, driver.constInt(30)], I32));
+		verifyAndRun(fn, [], driver.finish("main", I32, Ordinary), 42, "conv_roundtrip");
+
+		// 2. `ToDyn(SafeCast(d))` folds to `d` for plain `Obj(Box)` while preserving `SafeCast`,
+		//    but does NOT fold for `Array(I32)` (preserves backend `isArrayRecast` fast path).
+		var b2 = new IrBuilder();
+		var d = b2.argument("d", Dyn);
+		var castBox = b2.safeCast(d, Obj(SymbolTable.intern("Box")));
+		var reDynBox = b2.toDyn(castBox);
+		var castArr = b2.safeCast(reDynBox, Array(I32));
+		var reDynArr = b2.toDyn(castArr);
+		var castArr2 = b2.safeCast(reDynArr, Array(Dyn));
+		b2.returnValue(b2.arraySize(castArr2));
+
+		var fn2 = runPass(b2.finish("todyn_of_safecast", I32, Ordinary));
+		var body2 = fn2.encodedBody();
+		expect(countOpcode(body2, IrOpcode.SafeCast) == 3, "all SafeCasts must remain intact");
+		expect(countOpcode(body2, IrOpcode.ToDyn) == 1,
+			'plain Obj ToDyn(SafeCast) folds while Array ToDyn(SafeCast) stays for isArrayRecast; got ${countOpcode(body2, IrOpcode.ToDyn)}');
+
+		// 3. Value-object `SafeCast(ToDyn(v))` MUST NOT fold (value objects copy through boxes).
+		var b3 = new IrBuilder();
+		var pt = b3.argument("pt", Obj(SymbolTable.intern("ValPt")));
+		var dPt = b3.toDyn(pt);
+		var rtPt = b3.safeCast(dPt, Obj(SymbolTable.intern("ValPt")));
+		b3.returnValue(b3.fieldGet(rtPt, "x", I32));
+		var prog3 = new IrProgram("val_roundtrip");
+		prog3.objects = [
+			{
+				name: "ValPt",
+				base: null,
+				interfaces: [],
+				isValue: true,
+				fields: [{name: "x", type: I32, nativeLayout: null}],
+				methods: []
+			}
+		];
+		var table3 = IrObjectTable.ofIndex(IrProgramIndex.of(prog3));
+		var fn3 = IrGvn.rewriteBody(b3.finish("val_roundtrip", I32, Ordinary), new IrPassScratch(), table3);
+		expect(countOpcode(fn3.encodedBody(), IrOpcode.SafeCast) == 1,
+			"value-object SafeCast(ToDyn(v)) must NOT be folded");
+	}
+
 	public static function main():Void {
 		testCommutativeAndCascade();
 		testNestedDominatorScopesAndPhi();
@@ -880,6 +946,7 @@ class IrGvnMain {
 		testPureCallsEnumFieldAndGlobalGet();
 		testImpureEqualAndStructureSetSoundness();
 		testDuplicateConstOperandCse();
+		testConversionRoundTripAndIdentity();
 		Sys.println("OK");
 	}
 }

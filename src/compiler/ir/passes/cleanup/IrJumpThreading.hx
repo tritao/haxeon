@@ -37,6 +37,132 @@ class IrJumpThreading {
 	}
 
 	/**
+	 * Read-only check for whether `runBody(body, scratch)` would thread at least one edge.
+	 * Avoids thawing or copying a frozen body when no empty-jump block is threadable.
+	 */
+	public static function hasCandidate(body:IrBody, scratch:IrPassScratch):Bool {
+		var count = body.blockCount();
+		if (count < 3)
+			return false;
+		var candidate = false;
+		for (block in 1...count)
+			if (onlyTerminator(body, block) && body.opcode(body.terminatorRow(block)) == IrOpcode.Jump) {
+				candidate = true;
+				break;
+			}
+		if (!candidate)
+			return false;
+		var graph = scratch.bodyGraph.reset(body), size = blockLimit(body), external = scratch.marked;
+		external.clear();
+		var hasAnyTry = body.mayContain(IrOpcode.BeginTry) || body.mayContain(IrOpcode.EndTry)
+			|| body.mayContain(IrOpcode.Catch);
+		for (block in 0...count) {
+			var id = body.blockId(block), reachable = graph.isReachable(id);
+			if (!reachable) {
+				var terminator = body.terminatorRow(block);
+				if (terminator >= 0)
+					for (index in 0...body.successorCount(terminator))
+						external.add(body.successor(terminator, index));
+			}
+			if (!reachable || hasAnyTry) {
+				var row = body.firstRow(block);
+				while (row >= 0) {
+					switch body.opcode(row) {
+						case IrOpcode.Phi if (!reachable):
+							for (index in 0...body.operandCount(row))
+								external.add(body.auxInt(row, index));
+						case IrOpcode.BeginTry:
+							external.add(body.auxInt(row, 0));
+							external.add(body.auxInt(row, 1));
+						case IrOpcode.EndTry:
+							external.add(body.auxInt(row, 0));
+						case IrOpcode.Catch:
+							external.add(id);
+						default:
+					}
+					row = body.nextRow(row);
+				}
+			}
+		}
+		var entry = body.blockId(0);
+		var jumpTarget = IrPassScratch.filledInts(scratch.firstInts, size, -1), anyEmpty = false;
+		for (block in 0...count) {
+			var id = body.blockId(block);
+			if (id == entry || !onlyTerminator(body, block) || !graph.isReachable(id) || external.has(id))
+				continue;
+			var terminator = body.terminatorRow(block);
+			var target = body.opcode(terminator) == IrOpcode.Jump ? body.aux(terminator) : -1;
+			if (target < 0 || target == id || !graph.contains(target))
+				continue;
+			jumpTarget[id] = target;
+			anyEmpty = true;
+		}
+		if (!anyEmpty)
+			return false;
+		var finalTargets = IrPassScratch.filledInts(scratch.secondInts, size, -2),
+			lastHops = IrPassScratch.filledInts(scratch.thirdInts, size, -1),
+			chain = scratch.blockList;
+		for (id in 0...size) {
+			if (jumpTarget[id] < 0 || finalTargets[id] != -2)
+				continue;
+			chain.truncate(0);
+			var cur = id;
+			while (cur >= 0 && cur < size && jumpTarget[cur] >= 0 && finalTargets[cur] == -2) {
+				finalTargets[cur] = -3;
+				chain.push(cur);
+				cur = jumpTarget[cur];
+			}
+			var dest:Int, hop:Int;
+			if (cur >= 0 && cur < size && jumpTarget[cur] >= 0) {
+				if (finalTargets[cur] == -3 || finalTargets[cur] == -1) {
+					dest = -1;
+					hop = -1;
+				} else {
+					dest = finalTargets[cur];
+					hop = lastHops[cur];
+				}
+			} else {
+				dest = cur;
+				hop = chain[chain.length - 1];
+			}
+			for (index in 0...chain.length) {
+				var node = chain[index];
+				finalTargets[node] = dest;
+				lastHops[node] = hop;
+			}
+		}
+		for (pred in graph.order) {
+			if (pred < size && jumpTarget[pred] >= 0)
+				continue;
+			var predBlock = graph.indexOf(pred);
+			if (hasAnyTry && hasTryRows(body, predBlock))
+				continue;
+			var terminator = body.terminatorRow(predBlock);
+			if (terminator < 0)
+				continue;
+			var targets = targetCount(body, terminator);
+			if (targets == 0)
+				continue;
+			for (index in 0...targets) {
+				var mid = targetAt(body, terminator, index);
+				if (mid < 0 || mid >= size || jumpTarget[mid] < 0)
+					continue;
+				var dest = finalTargets[mid];
+				if (dest < 0)
+					continue;
+				var hop = lastHops[mid];
+				var destBlock = graph.indexOf(dest);
+				if (!blockHasPhis(body, destBlock))
+					return true;
+				var mode = phiThreadMode(body, destBlock, pred, hop);
+				if ((mode == 1 && targets == 1) || mode == 2 || mid != hop)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Threads edges through blocks that only jump, in a function of three blocks or more. Try-bearing blocks and `BeginTry`/
 	 * `EndTry` targets are kept intact so handler and cleanup semantics are preserved. Edges into phi-bearing blocks are threaded
 	 * whenever the predecessor does not already reach the target with a conflicting phi value; otherwise a multi-hop chain still

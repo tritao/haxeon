@@ -3344,14 +3344,19 @@ class HlLower {
 			case IrOpcode.ConstInt64:
 				var high = body.auxInt(row, 0),
 					low = body.auxInt(row, 1),
-					destination = defineRegister(output, registers, registerTypes),
-					shift = temporaryRegister(I32, registerTypes),
-					lowBits = temporaryRegister(I64, registerTypes);
-				instructions.emit(HlOp.LoadInt, destination, internInt(low < 0 ? high + 1 : high));
-				instructions.emit(HlOp.LoadInt, shift, internInt(32));
-				instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
-				instructions.emit(HlOp.LoadInt, lowBits, internInt(low));
-				instructions.emit(HlOp.Add, destination, destination, lowBits);
+					destination = defineRegister(output, registers, registerTypes);
+				if (high == (low < 0 ? -1 : 0)) {
+					// `HlOp.LoadInt` sign-extends the 32-bit immediate directly into an `I64` register.
+					instructions.emit(HlOp.LoadInt, destination, internInt(low));
+				} else {
+					var shift = temporaryRegister(I32, registerTypes),
+						lowBits = temporaryRegister(I64, registerTypes);
+					instructions.emit(HlOp.LoadInt, destination, internInt(low < 0 ? high + 1 : high));
+					instructions.emit(HlOp.LoadInt, shift, internInt(32));
+					instructions.emit(HlOp.ShiftLeft, destination, destination, shift);
+					instructions.emit(HlOp.LoadInt, lowBits, internInt(low));
+					instructions.emit(HlOp.Add, destination, destination, lowBits);
+				}
 			case IrOpcode.ConstFloat:
 				instructions.emit(HlOp.LoadFloat, defineRegister(output, registers, registerTypes),
 					internFloat(body.float(row)));

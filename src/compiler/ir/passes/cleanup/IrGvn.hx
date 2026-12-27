@@ -452,9 +452,10 @@ class IrBodyGvn {
 		if (blockCount == 0)
 			return 0;
 
-		// Fast pre-scan: skip functions with try/catch or with no GVN-eligible opcode appearing >= 2 times.
+		// Fast pre-scan: skip functions with try/catch or with no GVN-eligible duplicate or foldable conversion.
 		var seenOnce = 0;
 		var seenTwice = 0;
+		var hasFoldableConv = false;
 		for (block in 0...blockCount) {
 			var row = body.firstRow(block);
 			while (row >= 0) {
@@ -467,11 +468,13 @@ class IrBodyGvn {
 				if (bit != 0) {
 					seenTwice |= seenOnce & bit;
 					seenOnce |= bit;
+					if (!hasFoldableConv && isFoldableConversionRow(body, row, op, objects))
+						hasFoldableConv = true;
 				}
 				row = body.nextRow(row);
 			}
 		}
-		if (seenTwice == 0)
+		if (seenTwice == 0 && !hasFoldableConv)
 			return 0;
 
 		// Single-block fast path: no CFG or dominator tree needed.
@@ -618,6 +621,12 @@ class IrBodyGvn {
 				bit = BIT_PURE_CALL;
 			var out = body.output(row);
 			var outId:Int = out;
+
+			// Fold single-occurrence identity and round-trip conversions before duplicate-only GVN dispatch.
+			if (out.exists() && foldConversion(body, blockIdx, row, op, out, outId, objects)) {
+				row = body.nextRow(row);
+				continue;
+			}
 
 			if ((seenTwice & bit) != 0 && out.exists()) {
 				if (bit == BIT_ARRAY_SIZE) {
@@ -1060,9 +1069,177 @@ class IrBodyGvn {
 	static inline function isReferenceForToDyn(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
 		return switch body.valueType(value) {
 			case Obj(_): !isExcludedObject(body, value, objects);
-			case Array(_), Function(_, _), Virtual(_): true;
+			case Array(_), Function(_, _), Virtual(_), Bytes, Enum(_), Dyn, SharedRef, Structure(_): true;
 			default: false;
 		};
+
+	/**
+	 * Types where `ToDyn(SafeCast(orig))` can safely reuse `orig` without disrupting backend
+	 * `isArrayRecast` (`Array`) or interface-wrapper (`Virtual`/`Structure`) lowering patterns.
+	 */
+	static inline function isPlainRefForToDynOfCast(body:IrBody, value:IrValueId,
+			objects:Null<IrObjectTable>):Bool
+		return switch body.valueType(value) {
+			case Obj(_): !isExcludedObject(body, value, objects);
+			case Bytes, Enum(_): true;
+			default: false;
+		};
+	/** Types for which `SafeCast(ToDyn(x)) -> T` with exact same type `T` is a guaranteed identity across all backends. */
+	static inline function isRoundTripSafeForSafeCast(body:IrBody, value:IrValueId,
+			objects:Null<IrObjectTable>):Bool
+		return switch body.valueType(value) {
+			case Obj(_): !isExcludedObject(body, value, objects);
+			case I32, I64, F64, F32, Bool, Bytes, Array(_), Enum(_), Virtual(_), Structure(_), Function(_, _): true;
+			default: false;
+		};
+
+	static function isFoldableConversionRow(body:IrBody, row:Int, op:IrOpcode, objects:Null<IrObjectTable>):Bool {
+		var out = body.output(row);
+		if (!out.exists() || body.operandCount(row) != 1)
+			return false;
+		var outTypeId = body.valueTypeId(out);
+		var src = body.operand(row, 0);
+		return switch op {
+			case IrOpcode.SafeCast:
+				if (isExcludedObject(body, out, objects))
+					false;
+				else if (body.valueTypeId(src) == outTypeId)
+					true;
+				else {
+					var def = body.definingRow(src);
+					if (def < 0)
+						false;
+					else switch body.opcode(def) {
+						case IrOpcode.ToDyn:
+							var orig = body.operand(def, 0);
+							body.valueTypeId(orig) == outTypeId && isRoundTripSafeForSafeCast(body, orig, objects);
+						case IrOpcode.Upcast, IrOpcode.ExactCast:
+							body.valueTypeId(body.operand(def, 0)) == outTypeId;
+						default: false;
+					}
+				}
+			case IrOpcode.ToDyn:
+				if (body.valueTypeId(src) == outTypeId)
+					true;
+				else {
+					var def = body.definingRow(src);
+					if (def < 0)
+						false;
+					else switch body.opcode(def) {
+						case IrOpcode.ToDyn:
+							body.valueTypeId(body.operand(def, 0)) == outTypeId;
+						case IrOpcode.SafeCast:
+							isPlainRefForToDynOfCast(body, src, objects)
+								&& body.valueTypeId(body.operand(def, 0)) == outTypeId;
+						default: false;
+					}
+				}
+			case IrOpcode.Int64ToInt:
+				var def = body.definingRow(src);
+				def >= 0 && body.opcode(def) == IrOpcode.IntToInt64
+					&& body.valueTypeId(body.operand(def, 0)) == outTypeId;
+			case IrOpcode.FloatToFloat:
+				body.valueTypeId(src) == outTypeId;
+			default:
+				false;
+		};
+	}
+
+	function foldConversion(body:IrBody, blockIdx:Int, row:Int, op:IrOpcode, out:IrValueId, outId:Int,
+			objects:Null<IrObjectTable>):Bool {
+		switch op {
+			case IrOpcode.SafeCast:
+				if (isExcludedObject(body, out, objects))
+					return false;
+				var outTypeId = body.valueTypeId(out);
+				var src = body.operand(row, 0);
+				var a = resolveCanon(src);
+				if (body.valueTypeId(IrValueId.of(a)) == outTypeId) {
+					recordElimination(blockIdx, row, outId, a);
+					lastPure++;
+					return true;
+				}
+				var def = body.definingRow(IrValueId.of(a));
+				if (def >= 0) {
+					switch body.opcode(def) {
+						case IrOpcode.ToDyn:
+							var orig = body.operand(def, 0);
+							if (body.valueTypeId(orig) == outTypeId
+								&& isRoundTripSafeForSafeCast(body, orig, objects)) {
+								recordElimination(blockIdx, row, outId, resolveCanon(orig));
+								lastPure++;
+								return true;
+							}
+						case IrOpcode.Upcast, IrOpcode.ExactCast:
+							var orig = body.operand(def, 0);
+							if (body.valueTypeId(orig) == outTypeId) {
+								recordElimination(blockIdx, row, outId, resolveCanon(orig));
+								lastPure++;
+								return true;
+							}
+						default:
+					}
+				}
+				return false;
+			case IrOpcode.ToDyn:
+				var outTypeId = body.valueTypeId(out);
+				var src = body.operand(row, 0);
+				var a = resolveCanon(src);
+				if (body.valueTypeId(IrValueId.of(a)) == outTypeId) {
+					recordElimination(blockIdx, row, outId, a);
+					lastPure++;
+					return true;
+				}
+				var def = body.definingRow(IrValueId.of(a));
+				if (def >= 0) {
+					switch body.opcode(def) {
+						case IrOpcode.ToDyn:
+							var orig = body.operand(def, 0);
+							if (body.valueTypeId(orig) == outTypeId) {
+								recordElimination(blockIdx, row, outId, resolveCanon(orig));
+								lastPure++;
+								return true;
+							}
+						case IrOpcode.SafeCast:
+							// Leaves `SafeCast` intact so any dynamic type check still executes, while reusing its
+							// already-dynamic input directly instead of re-wrapping the cast reference.
+							var orig = body.operand(def, 0);
+							if (isPlainRefForToDynOfCast(body, IrValueId.of(a), objects)
+								&& body.valueTypeId(orig) == outTypeId) {
+								recordElimination(blockIdx, row, outId, resolveCanon(orig));
+								lastPure++;
+								return true;
+							}
+						default:
+					}
+				}
+				return false;
+			case IrOpcode.Int64ToInt:
+				var outTypeId = body.valueTypeId(out);
+				var a = resolveCanon(body.operand(row, 0));
+				var def = body.definingRow(IrValueId.of(a));
+				if (def >= 0 && body.opcode(def) == IrOpcode.IntToInt64) {
+					var orig = body.operand(def, 0);
+					if (body.valueTypeId(orig) == outTypeId) {
+						recordElimination(blockIdx, row, outId, resolveCanon(orig));
+						lastPure++;
+						return true;
+					}
+				}
+				return false;
+			case IrOpcode.FloatToFloat:
+				var outTypeId = body.valueTypeId(out);
+				var a = resolveCanon(body.operand(row, 0));
+				if (body.valueTypeId(IrValueId.of(a)) == outTypeId) {
+					recordElimination(blockIdx, row, outId, a);
+					lastPure++;
+					return true;
+				}
+				return false;
+			default:
+				return false;
+		}
+	}
 
 	/** Pure deterministic runtime calls whose dominated duplicates can be eliminated by GVN. */
 	static function isCsePureCall(body:IrBody, row:Int):Bool {

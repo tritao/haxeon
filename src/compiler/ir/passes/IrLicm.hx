@@ -329,10 +329,12 @@ class IrBodyLicm {
 	// stack reload while inflating registers and Wasm-GC locals).
 	static inline final INTEGER_LIVE_BUDGET = 8;
 	static inline final FLOAT_LIVE_BUDGET = 8;
+	static inline final REF_TO_DYN_BUDGET = 4;
 	var seen = new IrValueMarks();
 	var reads:Array<Int> = [];
 	var liveInts = 0;
 	var liveFloats = 0;
+	var hoistedRefToDyn = 0;
 	var loopCalls = 0;
 	var products:Array<Int> = [];
 	final loopTables = new IrLoopBoundsTables([]);
@@ -512,6 +514,7 @@ class IrBodyLicm {
 		seen.clear();
 		liveInts = 0;
 		liveFloats = 0;
+		hoistedRefToDyn = 0;
 		loopCalls = 0;
 		// Summarize loop memory effects across all rows currently in the loop.
 		var arraysStable = true;
@@ -697,6 +700,13 @@ class IrBodyLicm {
 			if (defRow >= 0 && loops.contains(loop, currentBlock[defRow]) && isConstOpcode(body.opcode(defRow)))
 				recordHoist(defRow, preheader, KIND_PURE);
 		}
+		if (body.opcode(row) == IrOpcode.ToDyn) {
+			var src = body.operand(row, 0);
+			var srcDef = body.definingRow(src);
+			var reusedLiveRef = reads[src] == 0 && (srcDef < 0 || !isConstOpcode(body.opcode(srcDef)));
+			if (!reusedLiveRef)
+				hoistedRefToDyn++;
+		}
 		var out = body.output(row);
 		if (integerValue(body, out))
 			liveInts++;
@@ -752,6 +762,19 @@ class IrBodyLicm {
 			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
 				return KIND_NONE;
 			if (exceedsLiveBudget(body, row, out, false))
+				return KIND_NONE;
+			return KIND_PURE;
+		}
+
+		if (op == IrOpcode.ToDyn) {
+			var src = body.operand(row, 0);
+			if (!isReferenceForToDyn(body, src, objects))
+				return KIND_NONE;
+			if (!allOperandsInvariant(body, graph, loops, loop, preheader, row))
+				return KIND_NONE;
+			var srcDef = body.definingRow(src);
+			var reusesLiveRef = reads[src] == 1 && (srcDef < 0 || !isConstOpcode(body.opcode(srcDef)));
+			if (!reusesLiveRef && hoistedRefToDyn >= REF_TO_DYN_BUDGET)
 				return KIND_NONE;
 			return KIND_PURE;
 		}
@@ -1019,6 +1042,13 @@ class IrBodyLicm {
 				return true;
 		return false;
 	}
+
+	static inline function isReferenceForToDyn(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
+		return switch body.valueType(value) {
+			case Obj(_): !isValueObject(body, value, objects);
+			case Array(_), Function(_, _), Virtual(_), Bytes, Enum(_), Dyn, SharedRef, Structure(_): true;
+			default: false;
+		};
 
 	static inline function isValueObject(body:IrBody, value:IrValueId, objects:Null<IrObjectTable>):Bool
 		return switch body.valueType(value) {

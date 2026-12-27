@@ -406,6 +406,42 @@ class JumpThreadingMain {
 		expect(optIds.indexOf(handler.id) >= 0, "BeginTry handler block is preserved");
 		verify(optimized, 88, 88);
 
+		// `hasCandidate` read-only pre-check matches `runBody` on both threadable and non-threadable diamonds.
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		first = b.constInt(50);
+		second = b.constInt(51);
+		var dLeft = b.createBlock(), dRight = b.createBlock(), dExit = b.createBlock();
+		b.branch(condition, dLeft, dRight);
+		b.select(dLeft);
+		b.jump(dExit);
+		b.select(dRight);
+		b.jump(dExit);
+		b.select(dExit);
+		b.returnValue(b.phi(I32, [{block: dLeft.id, value: first}, {block: dRight.id, value: second}]));
+		fn = b.finish("main", I32, Ordinary);
+		var scratch = new compiler.ir.IrPassScratch();
+		expect(!IrJumpThreading.hasCandidate(fn.encodedBody(), scratch),
+			"non-mergeable critical-edge diamond with conflicting phi inputs has no threadable candidate");
+		expect(threadJumps(fn) == fn, "non-mergeable critical-edge diamond remains unchanged");
+		verify(fn, 50, 51);
+
+		b = new IrBuilder();
+		condition = b.argument("condition", Bool);
+		var hMid = b.createBlock(), hEnd = b.createBlock();
+		b.jump(hMid);
+		b.select(hMid);
+		b.jump(hEnd);
+		b.select(hEnd);
+		b.returnValue(b.constInt(99));
+		fn = b.finish("main", I32, Ordinary);
+		expect(IrJumpThreading.hasCandidate(fn.encodedBody(), scratch),
+			"linear empty jump chain reports hasCandidate == true");
+		optimized = threadJumps(fn);
+		expect(!IrJumpThreading.hasCandidate(optimized.encodedBody(), scratch),
+			"after threading, hasCandidate reports false");
+		verify(optimized, 99, 99);
+
 		Sys.println("PASS: jump threading preserves phi edges and exception regions, and threads branches on constants");
 	}
 }

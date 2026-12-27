@@ -27,7 +27,8 @@ class IrSccp {
 	static inline final CONST_FLOAT = 4;
 	static inline final NON_NULL = 5;
 	static inline final CONST_STRING = 6;
-	static inline final BOTTOM = 7;
+	static inline final CONST_I64 = 7;
+	static inline final BOTTOM = 8;
 
 	static inline final INT32_MIN = -2147483648;
 
@@ -45,7 +46,8 @@ class IrSccp {
 
 	/** Fast bitset pre-filter: true only when `fn` has at least one constant/non-null source and one foldable consumer. */
 	public static inline function mayHaveCandidates(fn:IrFunction):Bool
-		return (fn.mayContain(IrOpcode.ConstInt) || fn.mayContain(IrOpcode.ConstBool)
+		return (fn.mayContain(IrOpcode.ConstInt) || fn.mayContain(IrOpcode.ConstInt64)
+			|| fn.mayContain(IrOpcode.ConstBool)
 			|| fn.mayContain(IrOpcode.ConstNull) || fn.mayContain(IrOpcode.ConstFloat)
 			|| fn.mayContain(IrOpcode.NewObject) || fn.mayContain(IrOpcode.MakeEnum)
 			|| fn.mayContain(IrOpcode.ConstString))
@@ -58,10 +60,13 @@ class IrSccp {
 			|| fn.mayContain(IrOpcode.Less) || fn.mayContain(IrOpcode.LessEqual)
 			|| fn.mayContain(IrOpcode.UnsignedLess) || fn.mayContain(IrOpcode.UnsignedLessEqual)
 			|| fn.mayContain(IrOpcode.IntToFloat) || fn.mayContain(IrOpcode.FloatToInt)
+			|| fn.mayContain(IrOpcode.IntToInt64) || fn.mayContain(IrOpcode.Int64ToInt)
+			|| fn.mayContain(IrOpcode.FloatToFloat)
 			|| fn.mayContain(IrOpcode.Call));
 
 	public static inline function mayHaveBodyCandidates(body:IrBody):Bool
-		return (body.mayContain(IrOpcode.ConstInt) || body.mayContain(IrOpcode.ConstBool)
+		return (body.mayContain(IrOpcode.ConstInt) || body.mayContain(IrOpcode.ConstInt64)
+			|| body.mayContain(IrOpcode.ConstBool)
 			|| body.mayContain(IrOpcode.ConstNull) || body.mayContain(IrOpcode.ConstFloat)
 			|| body.mayContain(IrOpcode.NewObject) || body.mayContain(IrOpcode.MakeEnum)
 			|| body.mayContain(IrOpcode.ConstString))
@@ -74,11 +79,14 @@ class IrSccp {
 			|| body.mayContain(IrOpcode.Less) || body.mayContain(IrOpcode.LessEqual)
 			|| body.mayContain(IrOpcode.UnsignedLess) || body.mayContain(IrOpcode.UnsignedLessEqual)
 			|| body.mayContain(IrOpcode.IntToFloat) || body.mayContain(IrOpcode.FloatToInt)
+			|| body.mayContain(IrOpcode.IntToInt64) || body.mayContain(IrOpcode.Int64ToInt)
+			|| body.mayContain(IrOpcode.FloatToFloat)
 			|| body.mayContain(IrOpcode.Call));
 
 	// Per-value lattice state (indexed by value id).
 	final state:Array<Int> = [];
 	final valInt:Array<Int> = [];
+	final valIntHi:Array<Int> = [];
 	final valFloat:Array<Float> = [];
 
 	// CSR SSA use lists: for each value v, uses are in [useStart[v] .. useStart[v + 1]).
@@ -145,6 +153,7 @@ class IrSccp {
 		// Initialize lattice state and CSR use counts.
 		ensureInts(state, values, TOP);
 		ensureInts(valInt, values, 0);
+		ensureInts(valIntHi, values, 0);
 		ensureFloats(valFloat, values);
 		ensureInts(useCount, values, 0);
 
@@ -295,7 +304,7 @@ class IrSccp {
 					var s = state[outId];
 					if (isMaterializableConst(s)) {
 						var where = body.position(row);
-						var newRow = emitConst(body, out, s, valInt[outId], valFloat[outId], where);
+						var newRow = emitConst(body, out, s, valInt[outId], valIntHi[outId], valFloat[outId], where);
 						body.removeRow(b, row);
 						body.linkBefore(b, firstNonPhi, newRow);
 						foldedValues++;
@@ -340,7 +349,8 @@ class IrSccp {
 						var s = state[outId];
 						if (isMaterializableConst(s)) {
 							var where = body.position(row);
-							var newRow = emitConst(body, out, s, valInt[outId], valFloat[outId], where);
+							var newRow = emitConst(body, out, s, valInt[outId], valIntHi[outId], valFloat[outId],
+								where);
 							body.removeRow(b, row);
 							body.linkBefore(b, next, newRow);
 							foldedValues++;
@@ -385,6 +395,7 @@ class IrSccp {
 		if (state.length > 4096) {
 			state.truncate(0);
 			valInt.truncate(0);
+			valIntHi.truncate(0);
 			valFloat.truncate(0);
 			useCount.truncate(0);
 			useStart.truncate(0);
@@ -560,6 +571,7 @@ class IrSccp {
 		var targetId = body.blockId(b);
 		var accState = TOP;
 		var accInt = 0;
+		var accIntHi = 0;
 		var accFloat = 0.0;
 		var count = body.operandCount(row);
 		for (i in 0...count) {
@@ -577,6 +589,7 @@ class IrSccp {
 			if (accState == TOP) {
 				accState = s;
 				accInt = valInt[opId];
+				accIntHi = valIntHi[opId];
 				accFloat = valFloat[opId];
 			} else if (accState != s) {
 				if (isNonNullState(accState) && isNonNullState(s)) {
@@ -587,6 +600,11 @@ class IrSccp {
 				}
 			} else if (s == CONST_I32 || s == CONST_BOOL) {
 				if (accInt != valInt[opId]) {
+					setLattice(outId, BOTTOM, 0, 0.0);
+					return;
+				}
+			} else if (s == CONST_I64) {
+				if (accInt != valInt[opId] || accIntHi != valIntHi[opId]) {
 					setLattice(outId, BOTTOM, 0, 0.0);
 					return;
 				}
@@ -601,7 +619,9 @@ class IrSccp {
 				}
 			}
 		}
-		if (accState != TOP)
+		if (accState == CONST_I64)
+			setLattice64(outId, accIntHi, accInt);
+		else if (accState != TOP)
 			setLattice(outId, accState, accInt, accFloat);
 	}
 
@@ -622,6 +642,11 @@ class IrSccp {
 			case IrOpcode.ConstInt:
 				if (body.valueType(out) == I32)
 					setLattice(outId, CONST_I32, body.aux(row), 0.0);
+				else
+					setLattice(outId, BOTTOM, 0, 0.0);
+			case IrOpcode.ConstInt64:
+				if (body.valueType(out) == I64)
+					setLattice64(outId, body.auxInt(row, 0), body.auxInt(row, 1));
 				else
 					setLattice(outId, BOTTOM, 0, 0.0);
 			case IrOpcode.ConstBool:
@@ -655,8 +680,8 @@ class IrSccp {
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
 				if (sa == CONST_NULL)
 					setLattice(outId, CONST_NULL, 0, 0.0);
-				else if (sa == NON_NULL || sa == CONST_STRING || sa == CONST_I32 || sa == CONST_BOOL
-					|| sa == CONST_FLOAT)
+				else if (sa == NON_NULL || sa == CONST_STRING || sa == CONST_I32 || sa == CONST_I64
+					|| sa == CONST_BOOL || sa == CONST_FLOAT)
 					setLattice(outId, NON_NULL, 0, 0.0);
 				else if (sa != TOP)
 					setLattice(outId, BOTTOM, 0, 0.0);
@@ -672,6 +697,29 @@ class IrSccp {
 				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
 				if (sa == CONST_I32 && body.valueType(out) == F64)
 					setLattice(outId, CONST_FLOAT, 0, valInt[a] * 1.0);
+				else if (sa != TOP)
+					setLattice(outId, BOTTOM, 0, 0.0);
+			case IrOpcode.IntToInt64:
+				var a:Int = body.operand(row, 0);
+				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+				if (sa == CONST_I32 && body.valueType(out) == I64) {
+					var lo = valInt[a] | 0;
+					setLattice64(outId, lo < 0 ? -1 : 0, lo);
+				} else if (sa != TOP) {
+					setLattice(outId, BOTTOM, 0, 0.0);
+				}
+			case IrOpcode.Int64ToInt:
+				var a:Int = body.operand(row, 0);
+				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+				if (sa == CONST_I64 && body.valueType(out) == I32)
+					setLattice(outId, CONST_I32, valInt[a], 0.0);
+				else if (sa != TOP)
+					setLattice(outId, BOTTOM, 0, 0.0);
+			case IrOpcode.FloatToFloat:
+				var a:Int = body.operand(row, 0);
+				var sa = a >= 0 && a < valueLimit ? state[a] : BOTTOM;
+				if (sa == CONST_FLOAT && body.valueType(out) == F64)
+					setLattice(outId, CONST_FLOAT, 0, valFloat[a]);
 				else if (sa != TOP)
 					setLattice(outId, BOTTOM, 0, 0.0);
 			case IrOpcode.FloatToInt:
@@ -894,12 +942,34 @@ class IrSccp {
 		}
 	}
 
+	function setLattice64(id:Int, hi:Int, lo:Int):Void {
+		var prev = state[id];
+		if (prev == BOTTOM)
+			return;
+		if (prev == CONST_I64) {
+			if (valIntHi[id] == hi && valInt[id] == lo)
+				return;
+			state[id] = BOTTOM;
+			ssaWork.push(id);
+			return;
+		}
+		if (prev == TOP) {
+			state[id] = CONST_I64;
+			valIntHi[id] = hi;
+			valInt[id] = lo;
+			ssaWork.push(id);
+		} else {
+			state[id] = BOTTOM;
+			ssaWork.push(id);
+		}
+	}
+
 	static inline function isMaterializableConst(s:Int):Bool
-		return s == CONST_I32 || s == CONST_BOOL || s == CONST_NULL || s == CONST_FLOAT;
+		return s == CONST_I32 || s == CONST_I64 || s == CONST_BOOL || s == CONST_NULL || s == CONST_FLOAT;
 
 	static inline function isAlreadyConstant(op:IrOpcode):Bool
-		return op == IrOpcode.ConstInt || op == IrOpcode.ConstBool || op == IrOpcode.ConstNull
-			|| op == IrOpcode.ConstFloat;
+		return op == IrOpcode.ConstInt || op == IrOpcode.ConstInt64 || op == IrOpcode.ConstBool
+			|| op == IrOpcode.ConstNull || op == IrOpcode.ConstFloat;
 
 	static inline function isNonNullState(s:Int):Bool
 		return s == NON_NULL || s == CONST_STRING;
@@ -912,8 +982,8 @@ class IrSccp {
 			case IrOpcode.Phi, IrOpcode.Add, IrOpcode.Sub, IrOpcode.Mul, IrOpcode.Div, IrOpcode.Mod, IrOpcode.BitAnd,
 				IrOpcode.BitOr, IrOpcode.BitXor, IrOpcode.ShiftLeft, IrOpcode.ShiftRight, IrOpcode.UnsignedShiftRight,
 				IrOpcode.Equal, IrOpcode.Less, IrOpcode.LessEqual, IrOpcode.UnsignedLess, IrOpcode.UnsignedLessEqual,
-				IrOpcode.IntToFloat, IrOpcode.FloatToInt, IrOpcode.Upcast, IrOpcode.ToVirtual, IrOpcode.ExactCast,
-				IrOpcode.ToDyn: true;
+				IrOpcode.IntToFloat, IrOpcode.FloatToInt, IrOpcode.IntToInt64, IrOpcode.Int64ToInt,
+				IrOpcode.FloatToFloat, IrOpcode.Upcast, IrOpcode.ToVirtual, IrOpcode.ExactCast, IrOpcode.ToDyn: true;
 			default: false;
 		};
 
@@ -921,11 +991,15 @@ class IrSccp {
 	 * Make the replacement before unlinking the old definition so a shared body detaches with room to append.
 	 * The new row only becomes the definition when linked, after the old row is removed.
 	 */
-	static inline function emitConst(body:IrBody, out:IrValueId, s:Int, iVal:Int, fVal:Float,
+	static inline function emitConst(body:IrBody, out:IrValueId, s:Int, iVal:Int, iValHi:Int, fVal:Float,
 			where:IrPosition):Int {
 		body.beginRow();
 		return switch s {
 			case CONST_I32: body.endRow(IrOpcode.ConstInt, out, iVal, where);
+			case CONST_I64:
+				var start = body.pushInt(iValHi);
+				body.pushInt(iVal);
+				body.endRow(IrOpcode.ConstInt64, out, start, where);
 			case CONST_BOOL: body.endRow(IrOpcode.ConstBool, out, iVal != 0 ? 1 : 0, where);
 			case CONST_FLOAT: body.endRow(IrOpcode.ConstFloat, out, body.addFloat(fVal), where);
 			default: body.endRow(IrOpcode.ConstNull, out, 0, where);

@@ -328,6 +328,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 
 		// 3. Loop-invariant code motion (sees BCE's UNCHECKED_AUX marks on the same thawed body).
 		var graphReady = false;
+		var licmChanged = false;
 		if (currentBody.blockCount() > 1 && currentBody.mayContain(IrOpcode.Jump)) {
 			if (memos != null
 				&& (currentBody.mayContain(IrOpcode.FieldGet) || currentBody.mayContain(IrOpcode.FieldSet)
@@ -350,6 +351,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 						edited = thawed;
 						currentBody = thawed;
 						mutated = true;
+						licmChanged = true;
 						if (licmStatsEnabled) {
 							hoistedPure += licm.lastPure;
 							hoistedArraySize += licm.lastArraySize;
@@ -362,6 +364,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					licm.applyMoves(edited, s.bodyGraph);
 					if (edited.edits != before) {
 						mutated = true;
+						licmChanged = true;
 						if (licmStatsEnabled) {
 							hoistedPure += licm.lastPure;
 							hoistedArraySize += licm.lastArraySize;
@@ -375,6 +378,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 		}
 
 		// 4. Dominator-tree GVN (reuses the same thawed body and IrBodyGraph when available).
+		var gvnChanged = false;
 		if (currentBody.rowLimit() >= 3) {
 			if (memos != null && IrGvn.mayReadObjectFacts(currentBody))
 				IrGvn.recordObjectFacts(currentBody, reader, FACT_OBJECT_IS_VALUE);
@@ -394,6 +398,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 						edited = thawed;
 						currentBody = thawed;
 						mutated = true;
+						gvnChanged = true;
 						if (gvnStatsEnabled) {
 							gvnPure += gvn.lastPure;
 							gvnArraySize += gvn.lastArraySize;
@@ -406,6 +411,7 @@ class IrPostInlineCleanup extends IrFunctionPass {
 					gvn.apply(edited);
 					if (edited.edits != before) {
 						mutated = true;
+						gvnChanged = true;
 						if (gvnStatsEnabled) {
 							gvnPure += gvn.lastPure;
 							gvnArraySize += gvn.lastArraySize;
@@ -418,12 +424,52 @@ class IrPostInlineCleanup extends IrFunctionPass {
 			gvn.releaseLargeBuffers();
 		}
 
+		// 4.5. Second-chance BCE on already-mutated bodies when LICM/GVN unified array/length values.
+		if ((licmChanged || gvnChanged) && edited != null
+			&& (edited.mayContain(IrOpcode.ArrayGet) || edited.mayContain(IrOpcode.ArraySet))) {
+			var bce2 = IrBoundsCheckElimination.worker();
+			var count2 = bce2.analyze(edited, allArrayTypes);
+			if (count2 > 0) {
+				var before = edited.edits;
+				bce2.applyMarks(edited);
+				if (edited.edits != before && bceStatsEnabled) {
+					eliminatedLoop += bce2.lastLoop;
+					eliminatedGuard += bce2.lastGuard;
+					eliminatedConst += bce2.lastConst;
+					eliminatedRedundant += bce2.lastRedundant;
+				}
+			}
+		}
+
 		// 5. Dead pure value sweep on already-mutated bodies (cleans up pure rows exposed by SRoA/LICM/GVN).
 		if (mutated && edited != null) {
 			var s:IrPassScratch = localScratch != null
 				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
 			localScratch = s;
 			IrDeadPureValues.runBody(edited, s);
+		}
+
+		// 6. Post-cleanup jump threading: collapses empty jump blocks surviving inlining or exposed by
+		//    SRoA/SCCP/LICM/GVN/DeadPureValues (with read-only pre-check to avoid thawing clean bodies).
+		if (currentBody.blockCount() >= 3 && currentBody.mayContain(IrOpcode.Jump)) {
+			var s:IrPassScratch = localScratch != null
+				? localScratch : (parallel() || reader.isRecording() ? IrPassScratch.worker() : scratch);
+			localScratch = s;
+			if (edited != null) {
+				var before = edited.edits;
+				IrJumpThreading.runBody(edited, s);
+				if (edited.edits != before)
+					mutated = true;
+			} else if (IrJumpThreading.hasCandidate(currentBody, s)) {
+				var thawed = acquireEditable(currentBody, s);
+				var before = thawed.edits;
+				IrJumpThreading.runBody(thawed, s);
+				if (thawed.edits != before) {
+					edited = thawed;
+					currentBody = thawed;
+					mutated = true;
+				}
+			}
 		}
 
 		if (localScratch != null)

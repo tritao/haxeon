@@ -441,17 +441,56 @@ Known costs and leftovers:
       `FieldGet` `230,403 -> 217,570` (`-5.6%`).
     - `perf-guard --only=codegen`: total HL bytes `56,892 -> 56,746` (`-146 B`),
       HL opcodes `4,074 -> 4,043` (`-31`), improving all 5 workloads.
+  - *Wave-2 real-program census wins (BCE, post-cleanup jump threading,
+    conversion cleanup/hoisting & 32-bit `ConstInt64` HL fast path):* expanded
+    sound `IrBoundsCheckElimination` (dominator-tree cross-block redundant
+    access elimination with path-wise `unchangedBetween` verification, `BitAnd`
+    power-of-two mask & linear-probing `Phi` proofs, multi-back-edge &
+    overflow-safe `step > 1` with explicit margin, loop-backed lower bounds for
+    guarded secondary arrays, verified non-shrinking runtime helpers, plus
+    second-chance BCE after `IrLicm`/`IrGvn` in `IrPostInlineCleanup`), added
+    read-only `IrJumpThreading.hasCandidate` + post-cleanup jump threading in
+    `IrPostInlineCleanup`, and cut `loopConversions` via `IrGvn` identity /
+    round-trip conversion folding (preserving HL/C `isArrayRecast`),
+    `IrDeadPureValues` pure-conversion sweeping, budgeted `IrLicm` hoisting of
+    loop-invariant reference `ToDyn` (preserving `FLOAT_LIVE_BUDGET = 8`),
+    `IrSccp` `IntToInt64`/`Int64ToInt`/`FloatToFloat` constant folding, and
+    1-op `HlLower` `ConstInt64` lowering for 32-bit-range values:
+    - `ui_showcase` (HL): IR `jumpsToEmptyJumps` `579 -> 63` (`-89.1%`),
+      `loopConversions` `505 -> 497` (`-1.6%`), `IR_BCE` eliminated checks
+      `357 -> 463` (`+29.7%`), emitted `JumpUnsignedLess` `301 -> 203`
+      (`-32.6%`), `Call2` `-98`, `ArraySize` `-98`, `ToInt` `79 -> 52`
+      (`-34.2%`), HL instructions `838,439 -> 838,002` (`-437`), fn bytes
+      `3,927,634 -> 3,926,192` (`-1,442 B`), registers `202,683 -> 202,664`
+      (`-19`), artifact `.hl` `4,209,739 -> 4,209,126` (`-613 B`).
+    - `ui_showcase` (Wasm-GC): IR `jumpsToEmptyJumps` `598 -> 51` (`-91.5%`),
+      `loopConversions` `504 -> 491` (`-2.6%`), `IR_BCE` eliminated checks
+      `765 -> 957` (`+25.1%`), Wasm-GC instructions `2,403,515 -> 2,403,447`
+      (`-68`), locals `154,114 -> 154,094` (`-20`), artifact `.wasm`
+      `6,938,518 -> 6,938,357` (`-161 B`).
+    - Self-compile (HL): IR `jumpsToEmptyJumps` `2,355 -> 97` (`-95.9%`, only
+      try-handler targets remain), `loopConversions` `8,964 -> 8,577`
+      (`-4.3%`), `IR_BCE` eliminated checks `2,224 -> 2,820` (`+26.8%`);
+      apples-to-apples across unchanged functions: instructions
+      `2,232,042 -> 2,229,897` (`-2,145`), fn bytes `8,768,038 -> 8,761,650`
+      (`-6,388 B`), `JumpUnsignedLess` `4,777 -> 4,345` (`-9.0%`), `Call2`
+      `-432`, `ArraySize` `-434`, `ToInt` `3,557 -> 2,908` (`-18.2%`),
+      `UnsafeCast` `-247`, `SafeCast` `-20`.
+    - `perf-guard --only=codegen`: `collections` HL opcodes `1,981 -> 1,941`
+      (`-40`), `collections` calls `150 -> 140` (`-10`), total HL bytes
+      `56,746 -> 56,665` (`-81 B`), total HL opcodes `4,043 -> 4,003` (`-40`),
+      total Wasm-GC bytes `54,507 -> 54,505` (`-2 B`); `numeric` HL registers
+      `181` and Wasm-GC max locals `14` unchanged.
   - *Ranked remaining post-optimization census opportunities* (static `8^depth`
     weighted on self-compile HL / `ui_showcase` HL after `IrPostInlineCleanup`):
-    (1) `arrayReads`/`arrayWrites` bounds-check coverage (`41,443`/`27,346` in
-    self-compile, only `3,482` counted), (2) `smallDirectCalls` (`16,060` /
-    `3,872` remaining outside inline budgets), (3) `loopConversions` (`8,962` /
-    `505` loop casts/conversions), (4) surviving `loopInvariantComputations`
-    (`608` / `100` after `IrLicm`), (5) `loopObjectOrClosureAllocations`
-    (`2,800` / `222`) & `localAllocations` (`1,135` / `496`, mostly ordinary
-    objects passed to calls or nested inline value fields), and (6)
-    `jumpsToEmptyJumps` (`2,355` / `579`, exposed after `IrSccp`/`IrLicm`
-    when `IrJumpThreading` does not re-run).
+    (1) `arrayReads`/`arrayWrites` in loops with opaque user calls or parallel
+    unrelated arrays (`41,551`/`27,350` in self-compile), (2) `smallDirectCalls`
+    (`16,060` / `3,872` remaining outside inline budgets), (3) loop-varying
+    `loopConversions` (`8,577` / `497`, mostly dynamic/array casts across
+    generic containers), (4) surviving `loopInvariantComputations` (`621` /
+    `100` after `IrLicm`), and (5) `loopObjectOrClosureAllocations` (`2,800` /
+    `222`) & `localAllocations` (`1,135` / `496`, mostly ordinary objects
+    passed to calls or nested inline value fields).
 - **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
   machine registers across operations; evaluate fused `OIsExactType` (replaces
   4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /

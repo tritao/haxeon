@@ -1422,6 +1422,65 @@ class IrLicmMain {
 			'expected float live budget to cap independent float hoists, got $movedMuls');
 	}
 
+	static function testHoistLoopInvariantRefToDynAndRespectBudget():Void {
+		// 1. Loop-invariant reference `ToDyn(ConstString)` and `ToDyn(Obj)` hoist to preheader,
+		//    while scalar boxing `ToDyn(I32)` stays inside the loop.
+		var b = new IrBuilder();
+		var n = b.argument("n", I32);
+		var box = b.argument("box", Obj(SymbolTable.intern("Box")));
+		var entry = b.currentBlock(), header = b.createBlock(), step = b.createBlock(), exit = b.createBlock();
+		var zero = b.constInt(0), one = b.constInt(1);
+		b.jump(header);
+		b.select(header);
+		var iIn:Array<IrPhiInput> = [{block: entry.id, value: zero}];
+		var i = b.phi(I32, iIn);
+		b.branch(b.less(i, n), step, exit);
+		b.select(step);
+		var dynStr = b.toDyn(b.constString("tag"));
+		var dynBox = b.toDyn(box);
+		var dynInt = b.toDyn(zero); // scalar boxing must NOT hoist
+		b.equal(dynStr, dynBox);
+		b.equal(dynInt, dynBox);
+		iIn.push({block: step.id, value: b.add(i, one)});
+		b.jump(header);
+		b.select(exit);
+		b.returnValue(zero);
+
+		var fn = runPass(b.finish("hoist_ref_todyn", I32, Ordinary));
+		var body = fn.encodedBody();
+		expect(countOpcodeInBlock(body, entry.id, IrOpcode.ToDyn) == 2,
+			'expected 2 ref ToDyn hoisted to preheader, got ${countOpcodeInBlock(body, entry.id, IrOpcode.ToDyn)}');
+		expect(countOpcodeInBlock(body, step.id, IrOpcode.ToDyn) == 1,
+			"scalar boxing ToDyn(I32) must remain inside loop");
+		IrVerifier.verify(makeProgram([fn]));
+
+		// 2. Cap independent hoisted `ToDyn(ConstString)` at REF_TO_DYN_BUDGET (4).
+		var b2 = new IrBuilder();
+		var n2 = b2.argument("n", I32);
+		var e2 = b2.currentBlock(), h2 = b2.createBlock(), s2 = b2.createBlock(), ex2 = b2.createBlock();
+		var z2 = b2.constInt(0), o2 = b2.constInt(1);
+		b2.jump(h2);
+		b2.select(h2);
+		var i2In:Array<IrPhiInput> = [{block: e2.id, value: z2}];
+		var i2 = b2.phi(I32, i2In);
+		b2.branch(b2.less(i2, n2), s2, ex2);
+		b2.select(s2);
+		var prev = b2.toDyn(b2.constString("s0"));
+		for (k in 1...8) {
+			var cur = b2.toDyn(b2.constString('s$k'));
+			b2.equal(prev, cur);
+			prev = cur;
+		}
+		i2In.push({block: s2.id, value: b2.add(i2, o2)});
+		b2.jump(h2);
+		b2.select(ex2);
+		b2.returnValue(z2);
+		var fn2 = runPass(b2.finish("todyn_budget", I32, Ordinary));
+		var hoisted = countOpcodeInBlock(fn2.encodedBody(), e2.id, IrOpcode.ToDyn);
+		expect(hoisted == 4, 'expected REF_TO_DYN_BUDGET to cap hoisted ConstString ToDyn at 4, got $hoisted');
+		IrVerifier.verify(makeProgram([fn2]));
+	}
+
 	public static function main():Void {
 		testIntegerPressure();
 		testHoistProfitability();
@@ -1446,6 +1505,7 @@ class IrLicmMain {
 		testHoistEnumIndexAcrossOpaqueCall();
 		testNoHoistGuardedClassIdOnNullable();
 		testFloatPressureAndCallFieldGet();
+		testHoistLoopInvariantRefToDynAndRespectBudget();
 		Sys.println("OK");
 	}
 }
