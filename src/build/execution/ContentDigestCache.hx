@@ -2,6 +2,7 @@ package build.execution;
 
 import haxe.io.Path;
 import portable.ContentDigest;
+import portable.WideDigest;
 import sys.FileSystem;
 import sys.io.File;
 #if (target.threaded && !eval)
@@ -33,11 +34,11 @@ private typedef PendingHash = {
 private typedef StattedPath = {
 	final index:Int;
 	final path:String;
-	final key:String;
-	final signature:String;
 	final modified:Float;
 	final changed:Float;
 	final size:Int;
+	final inode:Int;
+	final device:Int;
 }
 
 /**
@@ -152,32 +153,112 @@ class ContentDigestCache {
 	 * Any path that cannot be stat'd or read is left `null` for the caller's `file()` call to report.
 	 */
 	public function resolveAll(paths:Array<String>, threads:Int = 8):Array<Null<String>> {
-		var resolved:Array<Null<String>> = [for (_ in 0...paths.length)(null:Null<String>)];
-		if (paths.length == 0)
-			return resolved;
 		// Capture the timestamp once before stat'ing: strictly earlier than every read, saving one syscall per file.
-		var hashedAt = clock(), statted:Array<StattedPath> = [];
-		for (index in 0...paths.length) {
-			var path = paths[index];
+		var hashedAt = clock();
+		return resolve(paths.length, statAll(paths), hashedAt, threads).digests;
+	}
+
+	/**
+	 * What `make` works out from the contents of `paths` (their digests, in order, null for one that cannot be read) and `inputs`,
+	 * which must name everything else it depends on: a digest of 32 bytes in hexadecimal. It is kept under `key`, here and in the
+	 * store, as a file's digest is and by the same rule: while no file's stat signature changed, it costs one `stat()` per file and
+	 * one lookup. It is kept only when every file had settled before its own hash began, so a file read while still young never
+	 * hides behind it.
+	 *
+	 * When it is not kept, `decide` is asked first, given the index of the file changed last and its digest: an answer that needs
+	 * no other file is returned as it is, so the edit of one file among a thousand looks up the one. It is not kept.
+	 */
+	public function derived(key:String, inputs:String, paths:Array<String>,
+			make:(digests:Array<Null<String>>) -> String,
+			?decide:(index:Int, digest:String) -> Null<String>):String {
+		var hashedAt = clock(), statted = statAll(paths);
+		if (statted.length != paths.length)
+			return make(resolve(paths.length, statted, hashedAt, 8).digests);
+		var modified = 0.0, changed = 0.0, last = -1, digest = new WideDigest();
+		digest.string(inputs);
+		for (item in statted) {
+			digest.string(item.path);
+			digest.int(item.size);
+			digest.int(item.inode);
+			digest.int(item.device);
+			// Whole seconds, as `stat` gives them.
+			digest.int(Std.int(item.modified / 1000.0));
+			digest.int(Std.int(item.changed / 1000.0));
+			if (item.modified > modified)
+				modified = item.modified;
+			// Every write moves this one, whatever the writer sets the other to.
+			if (item.changed > changed) {
+				changed = item.changed;
+				last = item.index;
+			}
+		}
+		digest.finish();
+		var signature = 'derived:${digest.first}:${digest.second}:${digest.third}:${digest.fourth}';
+		acquire();
+		try {
+			var entry = entries.get(key);
+			if (entry == null || entry.signature != signature || !settledTimes(modified, changed, entry.hashedAt)) {
+				entry = store.find(key, signature, modified, changed, racyMarginSeconds);
+				if (entry != null)
+					entries.set(key, entry);
+			}
+			if (entry != null)
+				return release(entry.digest);
+		} catch (error:haxe.Exception) {
+			unlock();
+			throw error;
+		}
+		unlock();
+		if (decide != null && last >= 0) {
+			var decided = decide(last, file(paths[last]));
+			if (decided != null)
+				return decided;
+		}
+		var found = resolve(paths.length, statted, hashedAt, 8), made = make(found.digests);
+		if (found.settled && settledTimes(modified, changed, hashedAt)) {
+			acquire();
 			try {
-				var stat = FileSystem.stat(path),
-					key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
-					modified = stat.mtime.getTime(),
-					changed = stat.ctime.getTime(),
-					signature = stat.dev + ":" + stat.ino + ":" + stat.size + ":" + modified + ":" + changed;
+				entries.set(key, {signature: signature, digest: made, hashedAt: hashedAt});
+				store.record(key, signature, modified, changed, made, hashedAt, racyMarginSeconds);
+			} catch (error:haxe.Exception) {
+				unlock();
+				throw error;
+			}
+			unlock();
+		}
+		return made;
+	}
+
+	/** The files among `paths` that can be stat'd, with what their signatures are made of. */
+	static function statAll(paths:Array<String>):Array<StattedPath> {
+		var statted:Array<StattedPath> = [];
+		for (index in 0...paths.length)
+			try {
+				var path = paths[index], stat = FileSystem.stat(path);
 				statted.push({
 					index: index,
 					path: path,
-					key: key,
-					signature: signature,
-					modified: modified,
-					changed: changed,
-					size: stat.size
+					modified: stat.mtime.getTime(),
+					changed: stat.ctime.getTime(),
+					size: stat.size,
+					inode: stat.ino,
+					device: stat.dev
 				});
 			} catch (_:haxe.Exception) {}
-		}
+		return statted;
+	}
+
+	/**
+	 * The digests of the `statted` files among `count` paths, by index, stat'd after `hashedAt`; and whether all were found and
+	 * had settled before their hashes began.
+	 */
+	function resolve(count:Int, statted:Array<StattedPath>, hashedAt:Float, threads:Int):{
+		digests:Array<Null<String>>,
+		settled:Bool
+	} {
+		var resolved:Array<Null<String>> = [for (_ in 0...count)(null:Null<String>)], settled = statted.length == count;
 		if (statted.length == 0)
-			return resolved;
+			return {digests: resolved, settled: settled};
 		var misses:Array<PendingHash> = [],
 			missByKey:Map<String, PendingHash> = [],
 			totalMissBytes = 0.0;
@@ -187,36 +268,42 @@ class ContentDigestCache {
 			store.lockBatch();
 			storeLocked = true;
 			for (item in statted) {
-				var entry = entries.get(item.key), hit:Null<String> = null;
-				if (entry != null && entry.signature == item.signature
-					&& (!persistent || settledTimes(item.modified, item.changed, entry.hashedAt)))
+				var path = item.path,
+					key = Path.isAbsolute(path) ? path : FileSystem.fullPath(path),
+					signature = item.device + ":" + item.inode + ":" + item.size + ":" + item.modified + ":"
+						+ item.changed,
+					entry = entries.get(key),
+					hit:Null<String> = null;
+				if (entry != null && entry.signature == signature
+					&& (!persistent || settledTimes(item.modified, item.changed, entry.hashedAt))) {
 					hit = entry.digest;
-				else {
-					var stored = store.findLocked(item.key, item.signature, item.modified, item.changed,
-						racyMarginSeconds);
+					if (!settledTimes(item.modified, item.changed, entry.hashedAt))
+						settled = false;
+				} else {
+					var stored = store.findLocked(key, signature, item.modified, item.changed, racyMarginSeconds);
 					if (stored != null) {
-						entries.set(item.key, stored);
+						entries.set(key, stored);
 						hit = stored.digest;
 					}
 				}
 				if (hit != null)
 					resolved[item.index] = hit;
 				else {
-					var existing = missByKey.get(item.key);
+					var existing = missByKey.get(key);
 					if (existing != null)
 						existing.indices.push(item.index);
 					else {
 						var pending:PendingHash = {
-							path: item.path,
-							key: item.key,
-							signature: item.signature,
+							path: path,
+							key: key,
+							signature: signature,
 							modified: item.modified,
 							changed: item.changed,
 							hashedAt: hashedAt,
 							size: item.size,
 							indices: [item.index]
 						};
-						missByKey.set(item.key, pending);
+						missByKey.set(key, pending);
 						misses.push(pending);
 						totalMissBytes += item.size;
 					}
@@ -231,7 +318,7 @@ class ContentDigestCache {
 		store.unlockBatch();
 		unlock();
 		if (misses.length == 0)
-			return resolved;
+			return {digests: resolved, settled: settled};
 		var missDigests:Array<Null<String>> = [for (_ in 0...misses.length)(null:Null<String>)];
 		var hashedInParallel = false;
 		#if (target.threaded && !eval)
@@ -239,13 +326,13 @@ class ContentDigestCache {
 		var byCount = Std.int(misses.length / 16),
 			byBytes = totalMissBytes >= 512.0 * 1024.0 ? Std.int((totalMissBytes + 256.0 * 1024.0 - 1.0)
 				/ (256.0 * 1024.0)) : 0,
-			count = byCount > byBytes ? byCount : byBytes;
-		if (count > misses.length)
-			count = misses.length;
-		if (count > threads)
-			count = threads;
-		if (count >= 2) {
-			var granted = reservePrefetchSlots(count);
+			readers = byCount > byBytes ? byCount : byBytes;
+		if (readers > misses.length)
+			readers = misses.length;
+		if (readers > threads)
+			readers = threads;
+		if (readers >= 2) {
+			var granted = reservePrefetchSlots(readers);
 			if (granted >= 2) {
 				// Schedule the largest files first (LPT) so one large binary does not straggle at the end of the wave.
 				var order = [for (i in 0...misses.length) i];
@@ -300,10 +387,14 @@ class ContentDigestCache {
 			storeLocked = true;
 			for (i in 0...misses.length) {
 				var digest = missDigests[i];
-				if (digest == null)
+				if (digest == null) {
+					settled = false;
 					continue;
+				}
 				var resolvedDigest:String = digest;
 				var miss = misses[i];
+				if (!settledTimes(miss.modified, miss.changed, miss.hashedAt))
+					settled = false;
 				hashes++;
 				entries.set(miss.key, {signature: miss.signature, digest: resolvedDigest, hashedAt: miss.hashedAt});
 				store.recordLocked(miss.key, miss.signature, miss.modified, miss.changed, resolvedDigest,
@@ -319,7 +410,7 @@ class ContentDigestCache {
 		}
 		store.unlockBatch();
 		unlock();
-		return resolved;
+		return {digests: resolved, settled: settled};
 	}
 
 	/**

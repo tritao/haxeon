@@ -56,6 +56,9 @@ class HlFunctionQueries {
 	/** The natives, globals, classes, and fatal exits each function names for plain-build table trimming (`HlPlainBuild.trim`). */
 	public final plainTableUses:IrContributionSummary<String>;
 
+	/** The tables the last plain build trimmed (`HlPlainBuild.trim`), checked against what the next one reads; null before one. */
+	public var trimmedTables:Null<HlTrimmedTables> = null;
+
 	/**
 	 * By the number of a function's name, what a plain build's lowering made of it: its code and requests, kept while the function is
 	 * its source or equal to it and every fact the lowering read (`HlLoweringView`) has the value it read. Nothing reads a memo through
@@ -207,6 +210,7 @@ class HlFunctionQueries {
 		lastLowering.clear();
 		sharedCallsCache.clear();
 		nonNullFields.clear();
+		trimmedTables = null;
 	}
 
 	/**

@@ -847,13 +847,15 @@ class CompilerDriver {
 
 	/**
 	 * Renames over an existing file. On Windows a rename fails while another process has the destination open, as the
-	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up.
+	 * live host briefly has the stamp every tick, so this retries for up to half a second before giving up. `rename` replaces
+	 * the file, where the plain rename would wait for the new one to be written out (`portable.io.PublishedFile`).
 	 */
-	public static function replaceFile(from:String, to:String):Void {
+	public static function replaceFile(from:String, to:String, ?rename:(String, String) -> Void):Void {
+		var move = rename ?? FileSystem.rename;
 		var attempt = 0;
 		while (true) {
 			try {
-				FileSystem.rename(from, to);
+				move(from, to);
 				return;
 			} catch (error:haxe.Exception) {
 				if (++attempt >= 50)

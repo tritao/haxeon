@@ -4,7 +4,13 @@
 # HAXEON_NATIVE_READY=1 says a caller already did that (the suite runner, once: concurrent builds of one tree race).
 set -euo pipefail
 
-root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Taken from the script's own path where that spells it out: each command substitution starts a process.
+case ${BASH_SOURCE[0]} in
+*//* | */./* | */../* | ../*) root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) ;;
+/*/scripts/haxeon) root_dir=${BASH_SOURCE[0]%/scripts/haxeon} ;;
+scripts/haxeon | ./scripts/haxeon) root_dir=$PWD ;;
+*) root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) ;;
+esac
 # The paths scripts/hashlink-path.sh prints, without starting it for each.
 hashlink_dir=$root_dir/out/sdk/bin
 case $OSTYPE in

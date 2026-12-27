@@ -296,6 +296,25 @@ HL_PRIM bool HL_NAME(__fs_rename)( hx_fs_root *root, vstring *path, vstring *tar
 }
 DEFINE_PRIM(_BOOL,__fs_rename,_ABSTRACT(hx_fs_root) _STRING _STRING);
 
+/* Renames `path` over `target` without waiting for its contents to be written out (hx_fs_publish). */
+HL_PRIM bool HL_NAME(__fs_publish)( vstring *path, vstring *target ) {
+	HX_FS_PATH(from,path);
+	HX_FS_PATH(to,target);
+	bool moved = hx_fs_publish(from,to);
+	HX_FS_PATH_END(from);
+	HX_FS_PATH_END(to);
+	return moved;
+}
+DEFINE_PRIM(_BOOL,__fs_publish,_STRING _STRING);
+
+/* Starts writing a published file's contents out, without waiting. */
+HL_PRIM void HL_NAME(__fs_start_writeback)( vstring *path ) {
+	HX_FS_PATH(native,path);
+	hx_fs_start_writeback(native);
+	HX_FS_PATH_END(native);
+}
+DEFINE_PRIM(_VOID,__fs_start_writeback,_STRING);
+
 /* An open file as std.fs.FileHandle holds it: closed when it is, or when it is collected. */
 typedef struct {
 	void (*finalize)( void * );

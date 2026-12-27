@@ -1,3 +1,4 @@
+import compiler.backend.hl.incremental.HlTrimmedTables;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBuilder;
@@ -118,6 +119,37 @@ class TrimTablesMain {
 		expect([for (native in trimmed.natives) native.name].join(",") == "calledNative",
 			"HlPlainBuild.trim kept an uncalled native or dropped the called one");
 		expect(trimmed.staticFields.length == 0, "HlPlainBuild.trim kept an unused global");
+		testKeptTables(prePruned);
 		Sys.println("PASS: trimming the module tables keeps a class named by a type value and keeps a class named by the signature of a kept native, and drops unreferenced classes, natives and globals");
+	}
+
+	/** The tables a session keeps from its last trim stand for a program only while the trim would read the same of it. */
+	static function testKeptTables(program:IrProgram):Void {
+		var uses = ["N:calledNative", "C:Named"], trimmed = program.copy();
+		var tables = new HlTrimmedTables(trimmed, uses);
+		IrReachability.trimTablesFromSummary(trimmed, uses);
+		tables.made(trimmed);
+		var next = program.copy();
+		expect(tables.holdsFor(next, uses.copy()), "Kept tables did not hold for the same program");
+		tables.applyTo(next);
+		tables.verify(next);
+		expect([for (kept in next.objects) kept.name].join(",") == "Named,Declared,Returned"
+			&& next.natives.length == 1 && next.staticFields.length == 0,
+			"Kept tables differ from the trim's");
+		next.natives.push(program.natives[0]);
+		var again = program.copy();
+		tables.applyTo(again);
+		expect(again.natives.length == 1, "A native added to one program reached the kept tables");
+		expect(!tables.holdsFor(program.copy(), ["N:calledNative"]), "Kept tables held for other uses");
+		function changed(change:(IrProgram) -> Void, what:String):Void {
+			var other = program.copy();
+			change(other);
+			expect(!tables.holdsFor(other, uses), 'Kept tables held for a program with $what');
+		}
+		changed(other -> other.objects = other.objects.concat([object("Added")]), "another class");
+		changed(other -> other.staticFields = [{name: "Unused.global", type: F64}], "a global of another type");
+		changed(other -> other.natives.pop(), "one native fewer");
+		changed(other -> other.interfaces = [{name: "Added", bases: [], methods: []}], "another interface");
+		changed(other -> other.functions = [], "no functions");
 	}
 }

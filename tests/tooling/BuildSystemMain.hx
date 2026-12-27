@@ -55,6 +55,7 @@ import haxe.Json;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import portable.io.FileTree;
+import portable.io.PublishedFile;
 import project.CompilerInputs;
 import project.FfiManifest.FfiImportManifest;
 import project.PackageLockfile;
@@ -103,6 +104,8 @@ class BuildSystemMain {
 		testFingerprintsAndSkipping();
 		testPersistentDigestCache();
 		testDigestStore();
+		testDerivedDigests();
+		testPublishedFile();
 		testDirectoryEntries();
 		testServerResponses();
 		testSharedDigestsAcrossExecutions();
@@ -944,6 +947,84 @@ class BuildSystemMain {
 		local.file(source);
 		local.file(source);
 		expect(local.hashes == 1, "a per-execution cache serves a freshly written file from memory");
+		FileTree.remove(root);
+	}
+
+	/** A value worked out from many files' contents is kept as one digest is, and by the same rule (`ContentDigestCache.derived`). */
+	static function testDerivedDigests():Void {
+		var root = temporaryDirectory("derived-digests"),
+			storePath = Path.join([root, "digests"]),
+			paths = [for (index in 0...3) Path.join([root, 'input-$index.txt'])],
+			made = 0;
+		for (index in 0...paths.length)
+			File.saveContent(paths[index], 'contents $index\n');
+		function derive(cache:ContentDigestCache, inputs:String, files:Array<String>):String
+			return cache.derived("a value", inputs, files, digests -> {
+				made++;
+				return Sha256.encode([for (digest in digests) digest ?? "missing"].join(" "));
+			});
+		var now = Sys.time() + 60.0, young = new ContentDigestCache(false, new DigestStore(storePath));
+		var value = derive(young, "one", paths);
+		expect(derive(young, "one", paths) == value && made == 2, "a value of files still young is made each time");
+		// The cache trusts what it hashed while the file was young, but only for its own life: nothing is stored from it.
+		young.clock = () -> now;
+		derive(young, "one", paths);
+		young.save();
+		derive(new ContentDigestCache(false, new DigestStore(storePath)), "one", paths);
+		expect(made == 4, "a value made from the hash of a file still young is not stored, however late it is made");
+		var settled = new ContentDigestCache(false, new DigestStore(storePath));
+		settled.clock = () -> now;
+		expect(derive(settled, "one", paths) == value && derive(settled, "one", paths) == value && made == 5,
+			"a value of settled files is made once");
+		settled.save();
+		var other = new ContentDigestCache(true, new DigestStore(storePath));
+		expect(derive(other, "one", paths) == value && made == 5 && other.hashes == 0,
+			"another process takes the stored value without reading a file");
+		derive(other, "two", paths);
+		derive(other, "one", [paths[1], paths[0], paths[2]]);
+		derive(other, "one", paths.slice(0, 2));
+		expect(made == 8, "other inputs, another order and fewer files each make the value again");
+		File.saveContent(paths[1], "longer contents\n");
+		expect(derive(other, "one", paths) != value && made == 9, "a changed file makes the value again");
+		var changedLast = new ContentDigestCache(false, new DigestStore(Path.join([root, "unused"])));
+		var asked = -1;
+		expect(changedLast.derived("a value", "one", paths, _ -> "all", (index, digest) -> {
+			asked = index;
+			return digest;
+		}) == Sha256.make(File.getBytes(paths[asked])).toHex() && changedLast.hashes == 1,
+			"one file can decide the value alone");
+		for (path in paths)
+			expect(FileSystem.stat(path).ctime.getTime() <= FileSystem.stat(paths[asked]).ctime.getTime(),
+				"the file asked first is one that changed last");
+		expect(changedLast.derived("a value", "one", paths, _ -> "all", (_, _) -> null) == "all",
+			"a file that decides nothing leaves the value to all of them");
+		FileSystem.deleteFile(paths[2]);
+		var without = derive(other, "one", paths);
+		expect(derive(other, "one", paths) == without && made == 11, "a value of a missing file is never kept");
+		FileTree.remove(root);
+	}
+
+	/** A published file replaces the one before it as a rename does, whatever is at the destination. */
+	static function testPublishedFile():Void {
+		var root = temporaryDirectory("published-file"),
+			from = Path.join([root, "staged"]),
+			to = Path.join([root, "module"]);
+		for (content in ["first", "second", ""]) {
+			File.saveContent(from, content);
+			PublishedFile.replace(from, to);
+			PublishedFile.startWriting(to);
+			expect(File.getContent(to) == content && !FileSystem.exists(from),
+				"a published file takes the destination's name and leaves nothing under its own");
+		}
+		expectThrows(() -> PublishedFile.replace(from, to), "publishing a missing file fails");
+		expect(File.getContent(to) == "", "a failed publication leaves the destination as it was");
+		PublishedFile.startWriting(from);
+		var directory = Path.join([root, "directory"]);
+		FileSystem.createDirectory(directory);
+		File.saveContent(from, "staged");
+		expectThrows(() -> PublishedFile.replace(from, directory), "a file is not published over a directory");
+		expect(File.getContent(from) == "staged" && FileSystem.isDirectory(directory),
+			"a refused publication leaves both in place");
 		FileTree.remove(root);
 	}
 

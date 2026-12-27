@@ -28,7 +28,7 @@ class HlPlainBuild {
 				var uses = queries.plainTableUses.collect(queries.database, trimmed.functions,
 					fn -> IrReachability.tableUsesWithScratch(fn, scratch), item -> item, checkReuse,
 					"plain table uses", run);
-				IrReachability.trimTablesFromSummary(trimmed, uses);
+				trimToUses(trimmed, uses, checkReuse, queries);
 			} else {
 				IrReachability.trimTablesFromProgram(trimmed);
 			}
@@ -40,6 +40,22 @@ class HlPlainBuild {
 		if (checkReuse)
 			IrReachability.checkTables(trimmed);
 		return trimmed;
+	}
+
+	/** Trims `program`'s tables to `uses`, taking those of the session's last build when the trim would read the same. */
+	static function trimToUses(program:IrProgram, uses:Array<String>, checkReuse:Bool, queries:HlFunctionQueries):Void {
+		var last = queries.trimmedTables;
+		var held = last != null && last.holdsFor(program, uses) ? last : null;
+		if (held != null && !checkReuse) {
+			held.applyTo(program);
+			return;
+		}
+		var tables = new HlTrimmedTables(program, uses);
+		IrReachability.trimTablesFromSummary(program, uses);
+		if (held != null)
+			held.verify(program);
+		tables.made(program);
+		queries.trimmedTables = tables;
 	}
 
 	/** Assembles `program` as a plain build with no session: trimmed to the reached program, a fresh assembler that keeps nothing. */

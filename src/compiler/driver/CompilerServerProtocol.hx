@@ -484,8 +484,11 @@ class CompilerServerProtocol {
 			case Retire: {token: token, retire: true};
 			case Shutdown: {token: token, shutdown: true};
 		}));
-		output.writeInt32(bytes.length);
-		output.write(bytes);
+		// In one write: on a socket each is a system call and a packet, and the server wakes for the first.
+		var framed = Bytes.alloc(4 + bytes.length);
+		framed.setInt32(0, bytes.length);
+		framed.blit(4, bytes, 0, bytes.length);
+		output.write(framed);
 		output.flush();
 	}
 

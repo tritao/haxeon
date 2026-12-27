@@ -32,6 +32,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #if defined(__linux__) && defined(__has_include)
 #if __has_include(<linux/openat2.h>)
 #include <linux/openat2.h>
@@ -840,6 +843,14 @@ bool hx_fs_rename( hx_fs_directory *root, const wchar_t *path, const wchar_t *ta
 	return moved && hx_fs_succeed();
 }
 
+bool hx_fs_publish( const wchar_t *path, const wchar_t *target ) {
+	return hx_fs_rename(NULL,path,target);
+}
+
+void hx_fs_start_writeback( const wchar_t *path ) {
+	(void)path;
+}
+
 bool hx_fs_root_open( hx_fs_directory *out, const wchar_t *path ) {
 	out->handle = INVALID_HANDLE_VALUE;
 	out->path = NULL;
@@ -1303,6 +1314,47 @@ bool hx_fs_rename( hx_fs_directory *root, const char *path, const char *target )
 	hx_fs_place_release(&from);
 	hx_fs_place_release(&to);
 	return status == 0 ? hx_fs_succeed() : hx_fs_fail(error);
+}
+
+#if defined(__linux__) && defined(SYS_renameat2)
+#define HX_FS_EXCHANGE 2 /* RENAME_EXCHANGE */
+
+/* Puts `path` in `target`'s place by exchanging the two files and deleting the old one. False, with both as they were, when
+   that is not possible here: a plain rename then does it or says why not. */
+static bool hx_fs_publish_exchanging( const char *path, const char *target ) {
+	struct stat from, to;
+	if( lstat(path,&from) != 0 || lstat(target,&to) != 0 || !S_ISREG(from.st_mode) || !S_ISREG(to.st_mode) )
+		return false;
+	/* Two names of one file: exchanging them changes nothing, and deleting one would lose a name rename keeps. */
+	if( from.st_dev != to.st_dev || from.st_ino == to.st_ino ) return false;
+	if( syscall(SYS_renameat2,AT_FDCWD,path,AT_FDCWD,target,HX_FS_EXCHANGE) != 0 ) return false;
+	if( unlink(path) == 0 ) return true;
+	/* The old file cannot be deleted: put it back, unless that fails too, when the new one is in place all the same. */
+	return syscall(SYS_renameat2,AT_FDCWD,path,AT_FDCWD,target,HX_FS_EXCHANGE) != 0;
+}
+#endif
+
+/* Renames `path` over `target` without waiting for its contents to be written out. ext4 (`auto_da_alloc`) allocates and
+   submits a file's pending pages inside a rename that replaces another, so that a crash soon after does not leave an empty
+   file: for a module of megabytes that is most of the time it takes to publish it. Exchanging the two names is as atomic to
+   whoever opens `target`, and writes nothing. The caller asks for the pages once nobody waits (hx_fs_start_writeback). */
+bool hx_fs_publish( const char *path, const char *target ) {
+#if defined(__linux__) && defined(SYS_renameat2)
+	if( hx_fs_publish_exchanging(path,target) ) return hx_fs_succeed();
+#endif
+	return hx_fs_rename(NULL,path,target);
+}
+
+/* Starts writing the file's pending pages, without waiting for them; where the system cannot, it writes them in its time. */
+void hx_fs_start_writeback( const char *path ) {
+#if defined(__linux__) && defined(SYNC_FILE_RANGE_WRITE)
+	int fd = open(path,O_RDONLY | O_CLOEXEC);
+	if( fd < 0 ) return;
+	(void)sync_file_range(fd,0,0,SYNC_FILE_RANGE_WRITE);
+	close(fd);
+#else
+	(void)path;
+#endif
 }
 
 bool hx_fs_root_open( hx_fs_directory *out, const char *path ) {

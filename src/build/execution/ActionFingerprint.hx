@@ -40,7 +40,7 @@ class ActionFingerprint {
 		if (digests == null)
 			digests = new ContentDigestCache();
 		var fields = new FingerprintFields();
-		fields.add("action-v4");
+		fields.add("action-v5");
 		fields.add(action.id.key());
 		fields.add(target);
 		fields.add(action.description);
@@ -51,7 +51,7 @@ class ActionFingerprint {
 				appendCommand(fields, command, arguments, cwd, environment, digests);
 			case Compiler(command, arguments, cwd, environment, _):
 				appendCommand(fields, command, arguments, cwd, environment, digests);
-				appendCompilerInputs(fields, arguments, buildRoot, digests, compiledInputs);
+				appendCompilerInputs(fields, arguments, digests, compiledInputs);
 		}
 		// Walk the inputs once, then resolve all discovered file digests in one pass (only hashing uncached misses in parallel).
 		var tokens:Array<WalkToken> = [], files:Array<String> = [];
@@ -200,9 +200,13 @@ class ActionFingerprint {
 		return stat.size + ":" + stat.mtime.getTime() + ":" + stat.ctime.getTime();
 	}
 
-	/** Read the compiler's dependency report rather than guessing which source-root modules it loaded. */
-	static function appendCompilerInputs(fields:FingerprintFields, arguments:Array<String>, buildRoot:String,
-			digests:ContentDigestCache, compiledInputs:Bool):Void {
+	/**
+	 * Read the compiler's dependency report rather than guessing which source-root modules it loaded. The report names each file
+	 * with the digest of the bytes the compiler read, so it stands for them all while every file still has that content, and with
+	 * `compiledInputs` even if a file was edited during the compilation; otherwise a file that differs is named beside it.
+	 */
+	static function appendCompilerInputs(fields:FingerprintFields, arguments:Array<String>, digests:ContentDigestCache,
+			compiledInputs:Bool):Void {
 		for (argument in arguments) {
 			if (!StringTools.startsWith(argument, "--inputs-output="))
 				continue;
@@ -212,22 +216,39 @@ class ActionFingerprint {
 				continue;
 			}
 			try {
-				var rows:Array<Array<String>> = cast Json.parse(File.getContent(path));
+				var report = File.getBytes(path), reported = portable.ContentDigest.makeHex(report);
+				if (compiledInputs) {
+					fields.add('compiler-inputs:$reported');
+					continue;
+				}
+				var rows:Array<Array<String>> = cast Json.parse(report.toString()),
+					files:Array<String> = [],
+					expected:Array<String> = [];
 				for (row in rows) {
 					if (row.length != 3)
 						throw new InternalError("Invalid compiler input row");
-					fields.add("module:" + row[0]);
-					if (!Path.isAbsolute(row[1])) {
-						// Generated FFI modules have virtual paths; their interface/projection files are declared inputs.
-						fields.add("generated:" + row[1]);
-						fields.add(row[2]);
-					} else if (compiledInputs) {
-						// Save the bytes the compiler read, even if the file was edited during compilation.
-						fields.push('file:${row[1]}');
-						fields.push(row[2]);
-					} else
-						appendPath(fields, row[1], new Map(), buildRoot, digests);
+					// Generated FFI modules have virtual paths; their interface/projection files are declared inputs.
+					if (Path.isAbsolute(row[1])) {
+						files.push(row[1]);
+						expected.push(row[2]);
+					}
 				}
+				// The value for files that differ is only ever compared with the report's own, so one of them is enough.
+				function differing(index:Int, digest:Null<String>):String {
+					var changed = new FingerprintFields();
+					changed.add(reported);
+					changed.add(files[index]);
+					changed.add(digest ?? "missing");
+					return changed.digest();
+				}
+				var current = digests.derived('compiler inputs of ${FileSystem.fullPath(path)}', reported, files,
+					found -> {
+						for (index in 0...files.length)
+							if (found[index] != expected[index])
+								return differing(index, found[index]);
+						return reported;
+					}, (index, digest) -> digest == expected[index] ? null : differing(index, digest));
+				fields.add('compiler-inputs:$current');
 			} catch (_:haxe.Exception) {
 				fields.add("invalid-compiler-inputs");
 			}
@@ -303,38 +324,6 @@ class ActionFingerprint {
 
 	static function recordPath(buildRoot:String, action:ExecutionAction):String
 		return Path.join([buildRoot, ".haxeon", "actions", TextDigest.sha256(action.id.key()) + ".json"]);
-
-	static function appendPath(fields:FingerprintFields, path:String, visitedDirectories:Map<String, Bool>,
-			buildRoot:String, digests:ContentDigestCache):Void {
-		if (!FileSystem.exists(path)) {
-			fields.push('missing:$path');
-			return;
-		}
-		if (FileSystem.isDirectory(path)) {
-			fields.push('directory:$path');
-			var canonicalDirectory = Path.normalize(FileSystem.fullPath(path));
-			if (visitedDirectories.exists(canonicalDirectory)) {
-				fields.push('directory-cycle:$canonicalDirectory');
-				return;
-			}
-			visitedDirectories.set(canonicalDirectory, true);
-			appendGitIdentity(fields, path);
-			var entries = FileSystem.readDirectory(path);
-			entries.sort(Reflect.compare);
-			for (entry in entries) {
-				var child = Path.join([path, entry]);
-				if (ignoredDirectoryEntry(entry, child, buildRoot)) {
-					fields.add('ignored:$entry');
-					continue;
-				}
-				fields.push('entry:$child');
-				appendPath(fields, child, visitedDirectories, buildRoot, digests);
-			}
-			return;
-		}
-		fields.push('file:$path');
-		fields.push(digests.file(path));
-	}
 
 	/**
 	 * Walks `path` once, recording the exact sequence of fingerprint tokens and collecting all regular files to digest via

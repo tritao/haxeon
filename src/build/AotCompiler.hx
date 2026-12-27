@@ -157,13 +157,16 @@ class AotCompiler {
 		if (digests == null)
 			digests = new ContentDigestCache();
 		// Each line names a root or a file, which is followed by its digest; the files are listed first, so their digests are
-		// taken side by side (`ContentDigestCache.prefetch`).
+		// taken side by side, or the whole taken as it was when none changed (`ContentDigestCache.derived`).
 		var lines:Array<String> = [],
 			paths:Array<Null<String>> = [],
 			roots = CompilerSources.roots(compilerSource)
 				.concat(CompilerSources.packageRoots(compilerSource))
-				.concat([Sdk.stdlib(home)]);
+				.concat([Sdk.stdlib(home)]),
+			// The lines but for the digests follow from the paths, once the roots and where each one's files start are known.
+			inputs = 'format $FORMAT';
 		for (index in 0...roots.length) {
+			inputs += '\n${lines.length} ${roots[index]}';
 			lines.push('root $index');
 			paths.push(null);
 			listTree(roots[index], "", lines, paths);
@@ -172,20 +175,21 @@ class AotCompiler {
 		for (path in paths)
 			if (path != null)
 				filePaths.push(path);
-		var resolved = digests.resolveAll(filePaths),
-			fileIndex = 0;
-		var text = new StringBuf();
-		text.add('format $FORMAT\n');
-		for (index in 0...lines.length) {
-			var path = paths[index];
-			if (path == null)
-				text.add(lines[index] + "\n");
-			else {
-				var digest = resolved[fileIndex++];
-				text.add('${lines[index]} ${digest != null ? digest : digests.file(path)}\n');
+		var cache = digests;
+		return digests.derived('compiler sources of $home\n$compilerSource', inputs, filePaths, resolved -> {
+			var fileIndex = 0, text = new StringBuf();
+			text.add('format $FORMAT\n');
+			for (index in 0...lines.length) {
+				var path = paths[index];
+				if (path == null)
+					text.add(lines[index] + "\n");
+				else {
+					var digest = resolved[fileIndex++];
+					text.add('${lines[index]} ${digest != null ? digest : cache.file(path)}\n');
+				}
 			}
-		}
-		return TextDigest.sha256(text.toString());
+			return TextDigest.sha256(text.toString());
+		});
 	}
 
 	static function listTree(root:String, relative:String, lines:Array<String>, paths:Array<Null<String>>):Void {

@@ -34,6 +34,7 @@ import compiler.modules.ModuleReachability;
 import compiler.modules.ModuleState;
 import haxe.io.Path;
 import portable.Collector;
+import portable.io.PublishedFile;
 import std.process.Environment;
 import std.random.SecureRandom;
 import sys.FileSystem;
@@ -166,7 +167,7 @@ class CompilerServer {
 				var request:Null<CompilerRequest> = null;
 				// A request whose compile succeeded: its query store is written at the next pause (`saveQueryStore`).
 				var built:Null<CompilerRequest> = null;
-				// What a live patch left to write once its requester has the answer (`ServedCompile.afterReply`).
+				// What a build left to write once its requester has the answer (`ServedCompile.afterReply`).
 				var afterReply:Null<() -> Void> = null;
 				client.setTimeout(600);
 				try {
@@ -504,17 +505,25 @@ class CompilerServer {
 		var markerDestination = request.output + ".live.full";
 		if (request.output != null && FileSystem.exists(markerDestination))
 			FileSystem.deleteFile(markerDestination);
-		// Promotes what is staged and not yet promoted, in `outputs`' order, which ends with the marker.
+		// Promotes what is staged and not yet promoted, in `outputs`' order, which ends with the marker. The requester does not wait
+		// for the disk to take the module: `written` asks for that once it has its answer.
+		var unwritten:Array<String> = [];
 		function promote():Void
 			for (output in outputs) {
 				if (promoted.exists(output.destination))
 					continue;
 				if (FileSystem.exists(output.temporary)) {
-					CompilerDriver.replaceFile(output.temporary, output.destination);
+					CompilerDriver.replaceFile(output.temporary, output.destination, PublishedFile.replace);
 					promoted.set(output.destination, true);
+					unwritten.push(output.destination);
 				} else if (StringTools.endsWith(output.destination, ".hlp") && FileSystem.exists(output.destination))
 					FileSystem.deleteFile(output.destination);
 			}
+		function written():Void {
+			for (path in unwritten)
+				PublishedFile.startWriting(path);
+			unwritten = [];
+		}
 		promote();
 		var finish = fullModule.write;
 		if (finish == null || (request.output != null && !FileSystem.exists(request.output))) {
@@ -523,7 +532,7 @@ class CompilerServer {
 				promote();
 			}
 			session.confirmPublishedOutput(request.output);
-			return {retyped: retyped, afterReply: null};
+			return {retyped: retyped, afterReply: written};
 		}
 		var runFinish:() -> Void = finish;
 		// The requester's patch is published and applied without these files: they are written after it has its answer. A
@@ -535,6 +544,7 @@ class CompilerServer {
 				try {
 					runFinish();
 					promote();
+					written();
 					session.confirmPublishedOutput(request.output);
 					Sys.println('wrote the full module after the reply: ${Math.round((Sys.time() - started) * 1000)} ms');
 				} catch (error:haxe.Exception) {
@@ -848,6 +858,9 @@ typedef ServedCompile = {
 	/** How many functions the request typed again. */
 	var retyped:Int;
 
-	/** The full module's writes a live patch defers past the answer (`CompilerDriver.compile`'s `finishLater`); null when none. */
+	/**
+	 * What is done once the requester has its answer: asking the disk to take the published files and, after a live patch, the full
+	 * module's writes it defers (`CompilerDriver.compile`'s `finishLater`). Null when nothing is.
+	 */
 	var afterReply:Null<() -> Void>;
 }

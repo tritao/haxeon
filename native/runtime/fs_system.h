@@ -118,6 +118,8 @@ HX_FS_API bool hx_fs_create_directory( hx_fs_directory *root, const wchar_t *pat
 HX_FS_API bool hx_fs_delete_file( hx_fs_directory *root, const wchar_t *path );
 HX_FS_API bool hx_fs_delete_directory( hx_fs_directory *root, const wchar_t *path );
 HX_FS_API bool hx_fs_rename( hx_fs_directory *root, const wchar_t *path, const wchar_t *target );
+HX_FS_API bool hx_fs_publish( const wchar_t *path, const wchar_t *target );
+HX_FS_API void hx_fs_start_writeback( const wchar_t *path );
 HX_FS_API bool hx_fs_root_open( hx_fs_directory *out, const wchar_t *path );
 HX_FS_API bool hx_fs_stream_open( hx_fs_directory *root, const wchar_t *path, int mode, hx_fs_stream *stream );
 #else
@@ -132,6 +134,8 @@ HX_FS_API bool hx_fs_create_directory( hx_fs_directory *root, const char *path )
 HX_FS_API bool hx_fs_delete_file( hx_fs_directory *root, const char *path );
 HX_FS_API bool hx_fs_delete_directory( hx_fs_directory *root, const char *path );
 HX_FS_API bool hx_fs_rename( hx_fs_directory *root, const char *path, const char *target );
+HX_FS_API bool hx_fs_publish( const char *path, const char *target );
+HX_FS_API void hx_fs_start_writeback( const char *path );
 HX_FS_API bool hx_fs_root_open( hx_fs_directory *out, const char *path );
 HX_FS_API bool hx_fs_stream_open( hx_fs_directory *root, const char *path, int mode, hx_fs_stream *stream );
 #endif
