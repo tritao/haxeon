@@ -1547,6 +1547,10 @@ private class SectionEncoder {
 				relinked: false
 			};
 		}
+		// Collecting, digesting and encoding each read every function of the section, so a packed one (`HlFunction.pack`) is decoded
+		// once. They are this section's alone: no other encoder touches them.
+		for (position in owned)
+			code.functions[position].unpack();
 		collect(id, owned, ownedGlobals, ownedTypes);
 		settleIndices();
 		var ownedFns:Null<Array<HlFunction>> = null,
@@ -1569,10 +1573,6 @@ private class SectionEncoder {
 			if (checkReuse && sectionBytes(snapshots).compare(bytes) != 0)
 				throw new InternalError('--check-reuse: section ${writer.paths[id]} kept from the last build differs from one encoded afresh');
 		} else {
-			// Encoding reads each of the section's functions several times, so a packed one (`HlFunction.pack`) is decoded once.
-			// They are this section's alone: no other encoder touches them.
-			for (position in owned)
-				code.functions[position].unpack();
 			if (memoize) {
 				if (fingerprint == null) {
 					var computed = computeFingerprints(owned, snapshots);
@@ -1807,9 +1807,13 @@ private class SectionEncoder {
 		tables.functionImports.push(functionIndex);
 	}
 
-	/** What `fn`'s code names, in the order the encoding meets it: its type, its registers', its instructions', its debug names. */
-	static function usesOf(fn:HlFunction):Array<Int> {
-		var uses = [HlSectionWriter.USE_TYPE, fn.type];
+	/**
+	 * Adds to `uses` what `fn`'s code names, in the order the encoding meets it: its type, its registers', its instructions', its
+	 * debug names.
+	 */
+	static function usesOf(fn:HlFunction, uses:Array<Int>):Void {
+		uses.push(HlSectionWriter.USE_TYPE);
+		uses.push(fn.type);
 		for (register in fn.registers) {
 			uses.push(HlSectionWriter.USE_TYPE);
 			uses.push(register);
@@ -1831,13 +1835,13 @@ private class SectionEncoder {
 			uses.push(packed[at]);
 			at += 3;
 		}
-		return uses;
 	}
 
 	/** Computes what the function at `position` names directly; only dirty sections are collected on warm rebuilds. */
 	function usesAt(position:Int):Array<Int> {
-		var lowered = relocations.lowered;
-		return usesOf(lowered == null ? code.functions[position] : lowered[position].fn);
+		var lowered = relocations.lowered, uses = tables.nextFunctionUses();
+		usesOf(lowered == null ? code.functions[position] : lowered[position].fn, uses);
+		return uses;
 	}
 
 	/** What a type this section defines names. */
@@ -1930,9 +1934,7 @@ private class SectionEncoder {
 		// The section's uses sized at once: a section of many functions names many thousands.
 		var found = tables.uses, count = 0;
 		for (position in owned) {
-			var uses = usesAt(position);
-			tables.functionUses.push(uses);
-			count += uses.length >> 1;
+			count += usesAt(position).length >> 1;
 		}
 		found.resize(count);
 		count = 0;
@@ -2632,8 +2634,10 @@ private class HlSectionTables {
 	/** The anchors its functions' positions count from, by id, in order of first use. */
 	public final anchors:Array<Int> = [];
 
-	/** The use pairs for this section only. A one-shot build drops them when the section is done. */
+	/** The use pairs of each of `functions`, in lists the next section fills again (`nextFunctionUses`); more than it has may follow. */
 	public final functionUses:Array<Array<Int>> = [];
+
+	var functionUseCount = 0;
 
 	/** For each of `functions`, where its entries in `uses` start. */
 	public final useStarts:Array<Int> = [];
@@ -2644,6 +2648,19 @@ private class HlSectionTables {
 	final nameIndices = new SymbolMap<Int>();
 
 	public function new() {}
+
+	/** The empty list of the next function's use pairs. */
+	public function nextFunctionUses():Array<Int> {
+		var index = functionUseCount++;
+		if (index < functionUses.length) {
+			var uses = functionUses[index];
+			uses.truncate(0);
+			return uses;
+		}
+		var made:Array<Int> = [];
+		functionUses.push(made);
+		return made;
+	}
 
 	/** Clears every scratch table for the next section, keeping their backing buffers. */
 	public function reset():Void {
@@ -2665,7 +2682,7 @@ private class HlSectionTables {
 		floats.truncate(0);
 		strings.truncate(0);
 		anchors.truncate(0);
-		functionUses.truncate(0);
+		functionUseCount = 0;
 		useStarts.truncate(0);
 		uses.truncate(0);
 		nameIndices.clear();

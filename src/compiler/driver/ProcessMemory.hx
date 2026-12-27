@@ -40,6 +40,14 @@ class ProcessMemory {
 	static inline final IDLE_COPY_LIMIT_BYTES = 256.0 * MEGABYTE;
 	static inline final SERVER_MIN_TRIGGER_BYTES = 64.0 * MEGABYTE;
 
+	/**
+	 * The part of a compile server's live session a request allocates before a collection starts in it. The mark runs beside the
+	 * request, which allocates on until it ends, so the heap grows past this by what it allocates meanwhile: started late, a
+	 * signature edit through a large program ends with all its garbage still held. Below this the peak hardly falls further, as
+	 * the session's own size and that growth set it, and the marks repeat.
+	 */
+	static inline final COMPILE_SERVER_LIVE_RATIO = 0.4;
+
 	/** The part of the heap a request allocates from which the collection after it may compact: a build of much of the program. */
 	static inline final LARGE_REQUEST_HEAP_FRACTION = 0.25;
 
@@ -118,9 +126,12 @@ class ProcessMemory {
 				Collector.setMode(LowMemory);
 			case _:
 				// Both compile server ("server") and language server ("interactive", "lsp") use the `Interactive`
-				// preset (evacuation off, live-ratio 0.75, concurrent marking on) with the server's 64 MB floor.
+				// preset (evacuation off, live-ratio 0.75, concurrent marking on) with the server's 64 MB floor. The compile
+				// server starts earlier, as its builds allocate most of a session's size in one request.
 				Collector.setMode(Interactive);
 				Collector.setMinimumTriggerBytes(SERVER_MIN_TRIGGER_BYTES);
+				if (profile == "server")
+					Collector.setLiveTriggerRatio(COMPILE_SERVER_LIVE_RATIO);
 		}
 		applyEnvironmentOverrides();
 	}
