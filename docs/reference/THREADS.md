@@ -51,6 +51,10 @@ defer guard.release();
 `Guarded<T>` pairs a value with a recursive lock. `guarded.with(fn)` returns `fn`'s result and releases the lock
 even on a throw. Use `withVoid(fn)` for a callback with no result. Keep access to the value inside the callback.
 
+`Monitor<T>` pairs a value with a `Condition` and its lock so threads can both read/mutate shared state and
+`wait`/`signal`/`broadcast` inside `monitor.with((state, cond) -> ...)` or `monitor.withVoid(...)`, with the lock
+always released via `defer`.
+
 A `Condition` has a lock of its own. A thread holding it waits with `wait()` until another, holding it in turn, calls
 `signal()` (one waiter) or `broadcast()` (all of them). `wait(timeoutSeconds)` gives up after the timeout, answering
 whether it was woken. A wait can end without a signal, so wait in a loop on the state the lock guards:

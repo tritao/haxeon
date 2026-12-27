@@ -21,27 +21,56 @@ def main():
             '[package]\nname = "condition-check"\n'
         )
         (project / "src/Main.hx").write_text('''import std.thread.Condition;
+import std.thread.Monitor;
 import std.thread.Thread;
 import std.time.Instant;
+class MonitorState {
+  public var ready:Bool = false;
+  public var count:Int = 0;
+  public function new() {}
+}
 class Main {
   static function main():Int {
     var condition = new Condition();
-    condition.acquire();
-    var started = Instant.now();
-    _ = condition.wait(0.05);
-    var elapsed = started.elapsed();
-    condition.release();
+    var elapsed = condition.with(() -> {
+      var started = Instant.now();
+      _ = condition.wait(0.05);
+      started.elapsed();
+    });
     if (elapsed < 0.04) throw "Timed wait returned early";
     var done = false;
-    Thread.spawn("test.condition", function() {
-      condition.acquire();
-      done = true;
-      condition.broadcast();
-      condition.release();
+    Thread.spawn("test.condition", () -> {
+      condition.withVoid(() -> {
+        done = true;
+        condition.broadcast();
+      });
     });
-    condition.acquire();
-    while (!done) _ = condition.wait();
-    condition.release();
+    condition.withVoid(() -> {
+      while (!done) _ = condition.wait();
+    });
+    var monitor = new Monitor(new MonitorState());
+    var threw = false;
+    try {
+      monitor.withVoid((s, _) -> {
+        s.count = 1;
+        throw new Exception("boom");
+      });
+    } catch (_:Exception) {
+      threw = true;
+    }
+    if (!threw) throw "Monitor.withVoid did not propagate exception";
+    Thread.spawn("test.monitor", () -> {
+      monitor.withVoid((s, c) -> {
+        s.count += 41;
+        s.ready = true;
+        c.broadcast();
+      });
+    });
+    var total = monitor.with((s, c) -> {
+      while (!s.ready) _ = c.wait();
+      s.count;
+    });
+    if (total != 42) throw 'Unexpected monitor total $total';
     return 0;
   }
 }

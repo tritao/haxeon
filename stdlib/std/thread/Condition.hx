@@ -30,6 +30,14 @@ class Condition {
 			throw Exception("a wait without a timeout would never end on one thread");
 		return false;
 	}
+
+	/** Runs `action` holding the lock: at once, on one thread. Its result. */
+	public function with<T>(action:() -> T):T
+		return action();
+
+	/** Runs `action` holding the lock: at once, on one thread. */
+	public function withVoid(action:() -> Void):Void
+		action();
 }
 #else
 
@@ -72,6 +80,20 @@ class Condition {
 			return true;
 		}
 		return nativeConditionTimedWait(handle, timeoutSeconds);
+	}
+
+	/** Runs `action` holding the lock and gives the lock back however `action` ends: its result. */
+	public function with<T>(action:() -> T):T {
+		acquire();
+		defer release();
+		return action();
+	}
+
+	/** Runs `action` holding the lock and gives the lock back however `action` ends. */
+	public function withVoid(action:() -> Void):Void {
+		acquire();
+		defer release();
+		action();
 	}
 }
 
