@@ -534,10 +534,50 @@ Known costs and leftovers:
     for HL JIT), and (5) `loopObjectOrClosureAllocations` (`2,900` / `220`,
     escaping collections/records/interface-boxes) & `localAllocations` (`1,021`
     / `46`, mostly dynamic-length sort scratch arrays and try-cell objects).
-- **JIT / VM and candidate HL fork opcodes (measure first).** Keep values in
-  machine registers across operations; evaluate fused `OIsExactType` (replaces
-  4-op exact-type guards) and fused bounds-checked `OGetArrayChecked` /
-  `OSpanGet` (especially on ARM64).
+- **JIT / VM and candidate HL fork opcodes (measure first).** *Evaluated &
+  landed zero-ABI-break wins; candidate fork opcodes declined with data:*
+  - *Measured candidate frequencies* across release self-compile (`2,045,787` HL
+    ops), release `ui_showcase` (`721,962` HL ops), and `perf-guard --only=codegen`
+    (`4,003` HL ops):
+    - `OIsExactType` (declined): `ExactTypeTest` (`OType` + `OGetType` +
+      `OJEq`/`OJNotEq`) occurs only `15` times in self-compile (`0.0007%` of
+      ops), `1` time in `ui_showcase` (`0.0001%`), and `0` times in `codegen`
+      (`OStructGet`/`OStructSet` and `IrClassTypeTests` already absorbed
+      structure/class guards; `__std_is_exact_type` is `252` / `962` / `0`).
+    - `OGetArrayChecked` / `OSpanGet` (declined as new bytecode opcodes):
+      `OGetArray` (`42,133` / `2,052` / `99`) and `OSetArray` (`21,095` /
+      `1,026` / `19`) are already single bounds-checked opcodes fused on x86-64
+      JIT (`OJitArrayGet` / `OJitArrayCheck`); `SpanGet` (`12,663` in
+      self-compile, `0` in `ui_showcase`, `0` in `codegen`) is already
+      intrinsified on x86-64 JIT via `INTR_SPAN_GET*` (`OJitSpanGet*`, with its
+      preceding `OUnsafeCast` coalesced to 0 machine instructions), so a new
+      bytecode opcode would save 0 runtime instructions on x86-64 and ~0.5%
+      bytecode only on self-compile while breaking `bootstrap/compiler.hl` ABI.
+  - *Landed zero-ABI-break wins:*
+    (1) Replaced checked raw `Array<Int>`/`Array<Float>` writes in
+    `HlLower.lowerRawArrayWrite` (the legacy 8–9 op bytecode bounds check calling
+    `std.array_out_of_bounds`: `4,540` sites in self-compile, `203` in
+    `ui_showcase`, `34` in `codegen`) with existing `OSetArray` (keeping
+    unchecked `RefData`+`SetMem` for BCE/in-block proven writes and dropping the
+    unused `std.array_out_of_bounds` native import), and (2) folded the two
+    address `OFFSET`s (`+HL_WSIZE` and `+index*scale`) in `jit_emit.c`
+    `OGetArray`/`OSetArray` into a single `LEA`.
+    - Self-compile (release HL): `.hl` `11,728,531 -> 11,692,397 B` (`-35.3 KB`),
+      HL opcodes `2,045,787 -> 2,018,400` (`-27,387`, `-1.34%`), HL registers
+      `472,444 -> 470,831` (`-1,613`), JIT IR instructions `4,380,061 ->
+      4,338,600` (`-41,461`), JIT `code_bytes` `31,726,592 -> 31,682,608 B`
+      (`-43.0 KB`, even with per-line OOB stubs).
+    - `ui_showcase` (release HL): `.hl` `3,988,568 -> 3,984,680 B` (`-3.8 KB`),
+      HL opcodes `721,962 -> 720,744` (`-1,218`), HL registers
+      `200,118 -> 200,027` (`-91`).
+    - `perf-guard --only=codegen`: total HL bytes `56,664 -> 55,839 B` (`-825 B`,
+      `-1.46%`), total HL opcodes `4,003 -> 3,765` (`-238`, `-5.95%`),
+      `collections` opcodes `1,941 -> 1,773` (`-8.66%`), `collections` calls
+      `140 -> 116` (`-17.14%`), `collections` max fn bytes `1,114 -> 1,003`
+      (`-9.96%`).
+  - *Remaining:* keep values in machine registers across operations, and inline
+    `OJitArrayGet`/`OJitArrayCheck`/`OJitSpanGet*` in `jit_aarch64.c` (no new
+    bytecode opcodes needed).
 - **Code size.** UI builders (`build`/`plan` methods) are large by their own
   source, not by inlining: splitting or outlining them is what remains.
 
@@ -555,10 +595,6 @@ See also [docs/reference/LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md
   on `TFunction` and typedef names on resolved structures for error messages.
 - **Enum-keyed `Map` iteration order.** Iterates in insertion order rather than
   stock HashLink's declaration order.
-- **Bounds-check error line on HashLink JIT (VM limitation).**
-  `vendor/hashlink/src/jit_x86_64.c:1119` (`OJitArrayGet`) shares one cold OOB
-  stub per function past the last PC, reporting the function's `return` line.
-  Requires per-op OOB stubs or a PC-to-line override in `vendor/hashlink`.
 - **Anonymous structure field order.** Decide what Haxeon guarantees and whether
   to match stock HashLink where visible (e.g. `haxe.Json`).
 - **Non-`Void` function where `... -> Void` is expected.** Decide whether to

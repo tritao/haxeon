@@ -716,8 +716,6 @@ class HlLower {
 			case IrOpcode.Call if (accesses.isInline(body, row)):
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_HEADER_TYPE, [], IrType.TypeRef);
 				ensureNative(runtimeNatives, HlLoweringDecisions.VALUE_ARRAY_FORWARD_TYPE, [], IrType.TypeRef);
-			case IrOpcode.ArrayGet | IrOpcode.ArraySet:
-				ensureRawArrayCheck(runtimeNatives, body.valueType(body.operand(row, 0)));
 			case IrOpcode.SpanGet:
 				var native = spanNative(body, row);
 				ensureNative(runtimeNatives, '__hl_${native.symbol}', [IrType.RawPtr, IrType.I32], native.result, "std",
@@ -2772,20 +2770,6 @@ class HlLower {
 			case Array(F64): 3;
 			default: null;
 		};
-
-	static function rawArrayCheckName(array:IrType):String
-		return '__hl_array_check_${rawArrayShift(array) == 2 ? "i32" : "f64"}';
-
-	/**
-	 * The out-of-range path of an inlined Int or Float array access, a read's or a write's: `array_out_of_bounds`, which the
-	 * native declaration marks as non-returning. The JIT loads that callee property from its library, so values stay in
-	 * registers across the bounds test.
-	 */
-	static function ensureRawArrayCheck(natives:Array<IrNative>, array:IrType):Void {
-		if (rawArrayShift(array) != null)
-			ensureNative(natives, rawArrayCheckName(array), [array, IrType.I32], IrType.Void, "std",
-				"array_out_of_bounds");
-	}
 
 	static function ensureNative(natives:Array<IrNative>, name:String, arguments:Array<IrType>, result:IrType,
 			?library:String, ?symbol:String):Void {
@@ -5061,12 +5045,10 @@ class HlLower {
 	}
 
 	/**
-	 * An Int or Float array write with the bounds test in the bytecode (reads use OGetArray, whose x86-64 JIT fuses its check
-	 * and address calculation). An index in range (one unsigned test against the size, which also rejects a negative index)
-	 * goes straight to the element; any other raises, as a read does, since a write never lengthens an array (ADR 0031).
-	 *
-	 * A pair proven in range with nothing but arithmetic in between skips the test. A call in between may shrink the array,
-	 * so `a[i] += f(x)` tests again after `f`, and raises if `f` removed the element.
+	 * An Int or Float array write: an unchecked write (proved by BCE or an earlier in-block access with nothing that may
+	 * shrink the array in between) skips the bounds test via `RefData` + `SetMem`; a checked write emits `OSetArray`
+	 * (whose x86-64 JIT fuses the unsigned bounds check via `OJitArrayCheck` and never lengthens the array, ADR 0031)
+	 * and proves the `(array, index)` pair for subsequent writes in the same block.
 	 */
 	function lowerRawArrayWrite(array:IrValueId, index:IrValueId, source:Int, unchecked:Bool,
 			instructions:HlBodyBuilder, registers:Array<Int>, registerTypes:Array<Int>):Void {
@@ -5079,17 +5061,9 @@ class HlLower {
 		if (unchecked)
 			arrayBounds.prove(array, index);
 		else if (!arrayBounds.isProven(array, index)) {
-			var outOfRange = freshLabel(),
-				inRange = freshLabel(),
-				size = temporaryRegister(IrType.I32, registerTypes),
-				unused = temporaryRegister(IrType.Void, registerTypes);
-			instructions.emit(HlOp.ArraySize, size, arrayRegister);
-			instructions.emit(HlOp.JumpUnsignedLess, indexRegister, size, inRange);
-			instructions.emit(HlOp.Label, outOfRange);
-			instructions.emit(HlOp.Call2, unused, requireFunction(rawArrayCheckName(arrayType)), arrayRegister,
-				indexRegister);
-			instructions.emit(HlOp.Label, inRange);
+			instructions.emit(HlOp.ArraySet, arrayRegister, indexRegister, source);
 			arrayBounds.prove(array, index);
+			return;
 		}
 		var key = arrayBounds.pair(array, index), offset = elementOffsets.get(key);
 		if (offset == null) {
