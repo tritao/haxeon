@@ -86,9 +86,9 @@ class AndroidBaselineMain {
 		expect(again.baseRevision == built.revision && !again.requiresReload,
 			"an edit after a rejected one patches the revision the device runs");
 
-		// A changed signature is a reload.
+		// Adding a module variable changes global layout and requires a reload.
 		File.saveContent(main,
-			"function main():Void trace(value(2));\nfunction value(scale:Int):Float return scale * 1.5;\n");
+			"var state:Int = 1;\nfunction main():Void trace(value() + state);\nfunction value():Int return 1;\n");
 		var reload = compile(edit, baseline, session);
 		expect(reload.requiresReload && description(edit).requiresReload == true, "a structural edit is a reload");
 

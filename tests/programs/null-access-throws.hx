@@ -41,7 +41,7 @@ function twice(text:String):Int
 function arrayLength(values:Array<Int>):Int
 	return values.length;
 
-/** An Int array write reads the array's length first, for its bounds. */
+/** An Int array write checks the array receiver before writing via OSetArray. */
 @:nullSafety(Off)
 function writeFirst(values:Array<Int>):Int {
 	values[0] = 1;
@@ -60,7 +60,7 @@ function main():Int {
 	count += throwsBoth(() -> twice(missing), "Null access .length");
 	var noValues:Array<Int> = null;
 	count += throwsBoth(() -> arrayLength(noValues), "Null access .length");
-	count += throwsBoth(() -> writeFirst(noValues), "Null access .length");
+	count += throwsBoth(() -> writeFirst(noValues), "Null access");
 	var holder = new Holder(null);
 	count += throwsBoth(() -> holder.text.length, "Null access .length");
 	count += throwsBoth(() -> holder.other.text, "Null access .text");

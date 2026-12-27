@@ -154,7 +154,7 @@ class WasmStringFinalizationMain {
 		if (originalGroup.compare(encodeGroup()) != 0 || module.types.length <= originalCount)
 			throw "Enum stringification changed the Wasm GC recursive type group";
 		switch module.typeAt(plan.enumConstructorType("Payload", 1)).composite {
-			case Struct(fields) if (fields.length == 4):
+			case Struct(fields) if (fields.length == compiler.backend.wasm.gc.WasmGcTypePlan.ENUM_HEADER_FIELDS + 3):
 			default:
 				throw "Stringification changed the Wasm GC enum payload layout";
 		}

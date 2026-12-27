@@ -34,7 +34,7 @@ class BlockingLanguageService extends LanguageService {
 	}
 
 	public override function completeResult(path:String, position:Int, ?token:CancellationToken,
-			?allowPartialWorkspaceIndex:Bool = false):compiler.service.LanguageService.CompletionResult {
+			allowPartialWorkspaceIndex:Bool = false):compiler.service.LanguageService.CompletionResult {
 		entered.release();
 		resume.wait();
 		return super.completeResult(path, position, token, allowPartialWorkspaceIndex);
