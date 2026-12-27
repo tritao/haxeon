@@ -1,0 +1,10 @@
+version = 1
+sourceRoots = ["src"]
+scopeSourceRoots = false
+publish = false
+
+[package]
+name = "haxeon-mcp-tests"
+
+[dependencies]
+haxeon-mcp = { path = ".." }

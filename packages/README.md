@@ -14,6 +14,7 @@
 | `ui` | `haxeon-ui` | `haxeon.ui.*` |
 | `agentkit` | `haxeon-agentkit` | `haxeon.agent.*` |
 | `agentkit-nativekit` | `haxeon-agentkit-nativekit` | `haxeon.agent.nativekit.*` |
+| `mcp` | `haxeon-mcp` | `haxeon.mcp.*` |
 | `nativekit` | `haxeon-nativekit` | none: NativeKit's native core, which the other native packages build on |
 
 Each package here is in the `haxeon` registry under its folder's name, versioned with Haxeon (`ui = "^0.3"`), unless its

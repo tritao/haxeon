@@ -1,0 +1,7 @@
+version = 1
+sourceRoots = ["src"]
+rootPackage = "haxeon.mcp"
+publish = false
+
+[package]
+name = "haxeon-mcp"
