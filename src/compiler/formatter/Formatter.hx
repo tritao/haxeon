@@ -171,17 +171,48 @@ final class Formatter {
 		var depth = 0, expression = false, last = unit.tokens.length - 1;
 		while (last >= 0 && !FormatTokenTools.isSyntax(unit.tokens[last]))
 			last--;
+		var funcDecl = isFunctionDeclaration(unit);
 		for (index in 0...last)
 			switch FormatTokenTools.syntaxKind(unit.tokens[index]) {
 				case TokenKind.LeftParen, TokenKind.LeftBracket, TokenKind.LeftBrace:
 					depth++;
 				case TokenKind.RightParen, TokenKind.RightBracket, TokenKind.RightBrace:
 					depth--;
-				case TokenKind.Assign, TokenKind.Return, TokenKind.Throw, TokenKind.Arrow if (depth == 0):
+				case TokenKind.Assign, TokenKind.Return, TokenKind.Throw if (depth == 0):
+					expression = true;
+				case TokenKind.Arrow if (depth == 0 && !funcDecl):
 					expression = true;
 				default:
 			}
 		return depth > 0 || expression;
+	}
+
+	/** Whether `unit` starts a function declaration (after optional metadata and modifiers). */
+	static function isFunctionDeclaration(unit:UnwrappedLine):Bool {
+		var metaDepth = 0;
+		for (token in unit.tokens) {
+			if (!FormatTokenTools.isSyntax(token))
+				continue;
+			var kind = FormatTokenTools.syntaxKind(token);
+			if (metaDepth > 0) {
+				if (kind == TokenKind.LeftParen)
+					metaDepth++;
+				else if (kind == TokenKind.RightParen)
+					metaDepth--;
+				continue;
+			}
+			switch kind {
+				case TokenKind.Public, TokenKind.Private, TokenKind.Static, TokenKind.Inline, TokenKind.Final,
+					TokenKind.At, TokenKind.Colon, TokenKind.Identifier:
+				case TokenKind.LeftParen:
+					metaDepth = 1;
+				case TokenKind.Function:
+					return true;
+				default:
+					return false;
+			}
+		}
+		return false;
 	}
 
 	static function firstSyntax(unit:UnwrappedLine):Null<FormatToken> {
@@ -230,8 +261,8 @@ final class Formatter {
 				intersectingUnits++;
 				selectedUnit = unit;
 			}
-		var region = intersectingUnits == 1
-			&& selectedUnit != null ? expandRange(tokens, syntax, start, end, selectedUnit.sourceStart,
+		var region = (intersectingUnits == 1
+			&& selectedUnit != null) ? expandRange(tokens, syntax, start, end, selectedUnit.sourceStart,
 			selectedUnit.sourceEnd) : {
 				start: start,
 				end: end

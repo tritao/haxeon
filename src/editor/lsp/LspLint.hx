@@ -1,16 +1,26 @@
 package editor.lsp;
 
+import cli.lint.BugPreventionLint;
 import cli.lint.ClassViewLint;
 import cli.lint.ConstructorParamsLint;
+import cli.lint.DuplicateBranchLint;
 import cli.lint.EscapingMetadataLint;
 import cli.lint.LegacyPropertyLint;
 import cli.lint.LintCommand;
 import cli.lint.LocalBindingLint;
+import cli.lint.NanComparisonLint;
 import cli.lint.NoUnsafeCastLint;
+import cli.lint.NullIdiomsLint;
 import cli.lint.ObjectInitShorthandLint;
+import cli.lint.PolicyAndMaintainabilityLint;
+import cli.lint.PolicyAndMaintainabilityLint.PolicyAstWalker;
 import cli.lint.RedundantNewLint;
 import cli.lint.ResultTryLint;
 import cli.lint.SingleArmSwitchLint;
+import cli.lint.StdlibIdiomsLint;
+import cli.lint.StdlibIdiomsLint.StdlibFinding;
+import cli.lint.StyleIdiomsLint;
+import cli.lint.StyleIdiomsLint.StyleFinding;
 import cli.lint.UnwrapInTryLint;
 import compiler.core.Source.SourceFile;
 import compiler.formatter.FormatToken;
@@ -93,9 +103,9 @@ class LspLint {
 	public static final EMPTY_FINDINGS:Array<LintFinding> = [];
 
 	final stdlib:Null<String>;
-	final openText:Null<String->Null<String>>;
+	final openText:Null<(String) -> Null<String>>;
 
-	public function new(?stdlib:String, ?openText:String->Null<String>) {
+	public function new(?stdlib:String, ?openText:(String) -> Null<String>) {
 		this.stdlib = stdlib;
 		this.openText = openText;
 	}
@@ -187,11 +197,59 @@ class LspLint {
 			checkConstructorParams = selected.exists("constructor-params") && !off.exists("constructor-params"),
 			checkSingleArmSwitch = selected.exists("single-arm-switch") && !off.exists("single-arm-switch"),
 			checkResultTry = selected.exists("result-try") && !off.exists("result-try"),
-			checkUnsafeCasts = selected.exists("no-unsafe-cast") && !off.exists("no-unsafe-cast");
+			checkUnsafeCasts = selected.exists("no-unsafe-cast") && !off.exists("no-unsafe-cast"),
+			checkNanComparison = selected.exists("nan-comparison") && !off.exists("nan-comparison"),
+			checkDuplicateBranch = selected.exists("duplicate-branch") && !off.exists("duplicate-branch"),
+			checkNullCoalesce = selected.exists("prefer-null-coalesce") && !off.exists("prefer-null-coalesce"),
+			checkSafeNav = selected.exists("prefer-safe-navigation") && !off.exists("prefer-safe-navigation"),
+			checkSingleVar = selected.exists("single-declarator-per-var") && !off.exists("single-declarator-per-var"),
+			checkModernFnType = selected.exists("modern-function-type") && !off.exists("modern-function-type"),
+			checkStdlibMethods = selected.exists("prefer-stdlib-methods") && !off.exists("prefer-stdlib-methods"),
+			checkInlineFinal = selected.exists("prefer-inline-final") && !off.exists("prefer-inline-final"),
+			checkRedundantOptParam = selected.exists("redundant-optional-param")
+				&& !off.exists("redundant-optional-param"),
+			checkSamePkgImport = selected.exists("redundant-same-package-import")
+				&& !off.exists("redundant-same-package-import"),
+			checkQualifiedName = selected.exists("redundant-qualified-name") && !off.exists("redundant-qualified-name"),
+			checkArrayPredicates = selected.exists("prefer-array-predicate-helpers")
+				&& !off.exists("prefer-array-predicate-helpers"),
+			checkStdComparison = selected.exists("prefer-std-comparison") && !off.exists("prefer-std-comparison"),
+			checkMapKvIter = selected.exists("prefer-map-key-value-iter") && !off.exists("prefer-map-key-value-iter"),
+			checkMapDoubleLookup = selected.exists("map-double-lookup") && !off.exists("map-double-lookup"),
+			checkRedundantElse = selected.exists("redundant-else-after-jump")
+				&& !off.exists("redundant-else-after-jump"),
+			checkMathSqrt = selected.exists("prefer-math-sqrt") && !off.exists("prefer-math-sqrt"),
+			checkInlineArrayContains = selected.exists("inline-array-contains") && !off.exists("inline-array-contains"),
+			checkOrphanedDoc = selected.exists("orphaned-doc-comment") && !off.exists("orphaned-doc-comment"),
+			checkUnusedParam = selected.exists("unused-parameter") && !off.exists("unused-parameter"),
+			checkMutateIter = selected.exists("mutate-collection-during-iteration")
+				&& !off.exists("mutate-collection-during-iteration"),
+			checkIdentityTernary = selected.exists("identity-ternary") && !off.exists("identity-ternary"),
+			checkControlBraces = selected.exists("consistent-control-braces")
+				&& !off.exists("consistent-control-braces"),
+			checkMixedLogical = selected.exists("mixed-logical-operators") && !off.exists("mixed-logical-operators"),
+			checkNoPrivateAccess = selected.exists("no-private-access") && !off.exists("no-private-access"),
+			checkNoAccessEscape = selected.exists("no-access-escape") && !off.exists("no-access-escape"),
+			checkNoUnwrap = selected.exists("no-unwrap") && !off.exists("no-unwrap"),
+			checkNoCheckedCast = selected.exists("no-checked-cast") && !off.exists("no-checked-cast"),
+			checkNoNestedTernary = selected.exists("no-nested-ternary") && !off.exists("no-nested-ternary"),
+			checkNoWildcardImport = selected.exists("no-wildcard-import") && !off.exists("no-wildcard-import"),
+			checkNoChainedAssign = selected.exists("no-chained-assignment") && !off.exists("no-chained-assignment"),
+			checkMaxParams = selected.exists("max-parameters") && !off.exists("max-parameters"),
+			checkSentinelExtrema = selected.exists("sentinel-extrema-literal")
+				&& !off.exists("sentinel-extrema-literal");
 		if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 			&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
 			&& !checkLegacyProperties && !checkRedundantNew && !checkEscapingMetadata && !checkObjectInitShorthand
-			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkUnsafeCasts)
+			&& !checkConstructorParams && !checkSingleArmSwitch && !checkResultTry && !checkUnsafeCasts
+			&& !checkNanComparison && !checkDuplicateBranch && !checkNullCoalesce && !checkSafeNav && !checkSingleVar
+			&& !checkModernFnType && !checkStdlibMethods && !checkInlineFinal && !checkRedundantOptParam
+			&& !checkSamePkgImport && !checkQualifiedName && !checkArrayPredicates && !checkStdComparison
+			&& !checkMapKvIter && !checkMapDoubleLookup && !checkRedundantElse && !checkMathSqrt
+			&& !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam && !checkMutateIter
+			&& !checkIdentityTernary && !checkControlBraces && !checkMixedLogical && !checkNoPrivateAccess
+			&& !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast && !checkNoNestedTernary
+			&& !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams && !checkSentinelExtrema)
 			return [];
 
 		var result:Array<LintFinding> = [];
@@ -202,7 +260,7 @@ class LspLint {
 		if (checkUnused) {
 			var tokens:Null<Array<Token>> = try new Lexer(file).tokenize() catch (_:haxe.Exception) null;
 			if (tokens != null) {
-				var unused = try UnusedImports.find(TokenTable.ofTokens(tokens), resolve) catch (_:haxe.Exception)[];
+				var unused = try UnusedImports.find(TokenTable.ofTokens(tokens), resolve) catch (_:haxe.Exception) [];
 				for (item in unused) {
 					var recorder = new RecordingEdits(file);
 					try
@@ -226,7 +284,7 @@ class LspLint {
 			var orderTokens:Null<Array<Token>> = try ImportOrder.tokens(path, source) catch (_:haxe.Exception) null;
 			if (orderTokens != null) {
 				var unordered = try ImportOrder.find(source, orderTokens, resolve)
-					.filter(block -> block.sorted != null) catch (_:haxe.Exception)[];
+					.filter(block -> block.sorted != null) catch (_:haxe.Exception) [];
 				for (block in unordered) {
 					var sorted = block.sorted;
 					result.push({
@@ -246,13 +304,16 @@ class LspLint {
 		var needsCode = checkArguments || checkResize || checkBooleans || checkInitializers || checkStatics
 			|| checkClassViews
 			|| checkLegacyProperties || checkRedundantNew || checkEscapingMetadata || checkObjectInitShorthand
-			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry || checkUnsafeCasts;
+			|| checkConstructorParams || checkSingleArmSwitch || checkResultTry || checkUnsafeCasts
+			|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
+			|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
+			|| checkNoPrivateAccess || checkNoAccessEscape || checkNoWildcardImport;
 		var code:Null<Array<FormatToken>> = needsCode
 			? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
 
 		if (code != null) {
 			if (checkArguments)
-				for (item in (try RedundantArgumentNames.find(code) catch (_:haxe.Exception)[]))
+				for (item in (try RedundantArgumentNames.find(code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "redundant-argument-name",
 						start: item.start,
@@ -265,7 +326,7 @@ class LspLint {
 					});
 
 			if (checkResize)
-				for (call in (try ResizeToEmpty.find(code) catch (_:haxe.Exception)[]))
+				for (call in (try ResizeToEmpty.find(code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "resize-to-empty",
 						start: call.start,
@@ -278,7 +339,7 @@ class LspLint {
 					});
 
 			if (checkBooleans)
-				for (item in (try RedundantBooleans.find(code, source) catch (_:haxe.Exception)[]))
+				for (item in (try RedundantBooleans.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "redundant-boolean",
 						start: item.replaceStart,
@@ -291,7 +352,7 @@ class LspLint {
 					});
 
 			if (checkInitializers)
-				for (item in (try ObjectInitializers.find(code, source) catch (_:haxe.Exception)[]))
+				for (item in (try ObjectInitializers.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "object-initializer",
 						start: item.start,
@@ -304,7 +365,7 @@ class LspLint {
 					});
 
 			if (checkClassViews)
-				for (item in (try ClassViewLint.find(code) catch (_:haxe.Exception)[]))
+				for (item in (try ClassViewLint.find(code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "class-view",
 						start: item.start,
@@ -317,7 +378,7 @@ class LspLint {
 					});
 
 			if (checkStatics)
-				for (shared in (try SharedMutableStatics.find(code) catch (_:haxe.Exception)[]))
+				for (shared in (try SharedMutableStatics.find(code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "shared-mutable-static",
 						start: shared.start,
@@ -332,7 +393,7 @@ class LspLint {
 					});
 
 			if (checkLegacyProperties) {
-				var legacyProperties = try LegacyPropertyLint.find(code) catch (_:haxe.Exception)[];
+				var legacyProperties = try LegacyPropertyLint.find(code) catch (_:haxe.Exception) [];
 				if (legacyProperties.length > 0) {
 					var recorder = new RecordingEdits(file);
 					try
@@ -358,7 +419,7 @@ class LspLint {
 			}
 
 			if (checkRedundantNew)
-				for (item in (try RedundantNewLint.find(code, source) catch (_:haxe.Exception)[]))
+				for (item in (try RedundantNewLint.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "redundant-new",
 						start: item.start,
@@ -371,7 +432,7 @@ class LspLint {
 					});
 
 			if (checkEscapingMetadata)
-				for (item in (try EscapingMetadataLint.find(code) catch (_:haxe.Exception)[]))
+				for (item in (try EscapingMetadataLint.find(code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "escaping-metadata",
 						start: item.replaceStart,
@@ -384,7 +445,7 @@ class LspLint {
 					});
 
 			if (checkObjectInitShorthand)
-				for (item in (try ObjectInitShorthandLint.find(code, source) catch (_:haxe.Exception)[]))
+				for (item in (try ObjectInitShorthandLint.find(code, source) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "object-init-shorthand",
 						start: item.start,
@@ -397,7 +458,7 @@ class LspLint {
 					});
 
 			if (checkConstructorParams)
-				for (item in (try ConstructorParamsLint.find(path, source, code) catch (_:haxe.Exception)[])) {
+				for (item in (try ConstructorParamsLint.find(path, source, code) catch (_:haxe.Exception) [])) {
 					var recorder = new RecordingEdits(file);
 					try
 						ConstructorParamsLint.applyFixes(recorder, [item])
@@ -416,7 +477,7 @@ class LspLint {
 				}
 
 			if (checkSingleArmSwitch)
-				for (item in (try SingleArmSwitchLint.find(path, source, code, true) catch (_:haxe.Exception)[]))
+				for (item in (try SingleArmSwitchLint.find(path, source, code, true) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "single-arm-switch",
 						start: item.replaceStart,
@@ -434,7 +495,7 @@ class LspLint {
 				unsafeCasts(result, code, source, file, resolve);
 
 			if (checkResultTry)
-				for (item in (try ResultTryLint.find(path, source, code) catch (_:haxe.Exception)[]))
+				for (item in (try ResultTryLint.find(path, source, code) catch (_:haxe.Exception) []))
 					result.push({
 						rule: "result-try",
 						start: item.replaceStart,
@@ -445,10 +506,223 @@ class LspLint {
 						fixTitle: 'Replace switch with "${item.replacement}"',
 						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
 					});
+
+			if (checkSingleVar)
+				for (item in (try StyleIdiomsLint.findSingleDeclaratorPerVar(code, source) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "single-declarator-per-var", item,
+						"Split into one variable per declaration");
+
+			if (checkModernFnType)
+				for (item in (try StyleIdiomsLint.findModernFunctionType(code, source) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "modern-function-type", item,
+						"Convert to parenthesized function type");
+
+			if (checkInlineFinal)
+				for (item in (try StyleIdiomsLint.findPreferInlineFinal(code) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "prefer-inline-final", item, 'Replace "var" with "final"');
+
+			if (checkRedundantOptParam)
+				for (item in (try StyleIdiomsLint.findRedundantOptionalParam(code, source) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "redundant-optional-param", item,
+						"Remove redundant optionality marker");
+
+			if (checkSamePkgImport)
+				for (item in (try StyleIdiomsLint.findRedundantSamePackageImports(code, source, path)
+					catch (_:haxe.Exception) [])) {
+					var recorder = new RecordingEdits(file);
+					for (edit in item.edits)
+						try
+							recorder.removeStatement(edit.start, edit.end)
+						catch (_:haxe.Exception) {}
+					result.push({
+						rule: "redundant-same-package-import",
+						start: item.start,
+						end: item.edits.length > 0 ? item.edits[0].end : clampEnd(file, item.start + 6),
+						severity: 4,
+						unnecessary: true,
+						message: item.message,
+						fixTitle: recorder.recorded.length > 0 ? "Remove redundant same-package import" : null,
+						edits: recorder.recorded
+					});
+				}
+
+			if (checkQualifiedName)
+				for (item in (try StyleIdiomsLint.findRedundantQualifiedNames(code,
+					source) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "redundant-qualified-name", item, "Use imported short name");
+
+			if (checkRedundantElse)
+				for (item in (try StyleIdiomsLint.findRedundantElseAfterJump(code, source) catch (_:haxe.Exception) []))
+					pushStyleFinding(result, file, "redundant-else-after-jump", item, 'Remove redundant "else"');
+
+			if (checkControlBraces)
+				for (item in (try BugPreventionLint.findConsistentControlBraces(code, source)
+					catch (_:haxe.Exception) []))
+					result.push({
+						rule: "consistent-control-braces",
+						start: item.start,
+						end: item.edits.length > 0 ? item.edits[item.edits.length - 1].end
+							: clampEnd(file, item.start + 2),
+						severity: 2,
+						unnecessary: false,
+						message: item.message,
+						fixTitle: item.edits.length > 0 ? 'Wrap body in "{ ... }"' : null,
+						edits: [for (e in item.edits) {start: e.start, end: e.end, newText: e.text}]
+					});
+
+			if (checkNoPrivateAccess)
+				for (item in (try PolicyAndMaintainabilityLint.findNoPrivateAccess(code) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "no-private-access", item.start, item.message);
+
+			if (checkNoAccessEscape)
+				for (item in (try PolicyAndMaintainabilityLint.findNoAccessEscape(code) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "no-access-escape", item.start, item.message);
+
+			if (checkNoWildcardImport)
+				for (item in (try PolicyAndMaintainabilityLint.findNoWildcardImport(code) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "no-wildcard-import", item.start, item.message);
+		}
+
+		if (checkOrphanedDoc)
+			for (item in (try BugPreventionLint.findOrphanedDocComments(path, source) catch (_:haxe.Exception) []))
+				pushDiagnosticOnly(result, file, "orphaned-doc-comment", item.start, item.message);
+
+		var needsAst = checkNanComparison || checkDuplicateBranch || checkNullCoalesce || checkSafeNav
+			|| checkStdlibMethods || checkArrayPredicates || checkStdComparison || checkMapKvIter
+			|| checkMapDoubleLookup || checkMathSqrt || checkInlineArrayContains || checkUnusedParam
+			|| checkMutateIter || checkIdentityTernary || checkMixedLogical || checkNoUnwrap
+			|| checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
+			|| checkSentinelExtrema;
+		var astProgram = needsAst ? UnwrapInTryLint.parseProgram(file) : null;
+		if (astProgram != null) {
+			if (checkNanComparison)
+				for (item in (try NanComparisonLint.findInProgram(astProgram) catch (_:haxe.Exception) [])) {
+					var msg = item.selfName != null
+						? 'Self-comparison "${item.selfName} ${item.op} ${item.selfName}" '
+						+ '(if testing Float NaN, use ${item.op == "!=" ? '${item.selfName}.isNaN()' : '!${item.selfName}.isNaN()'} or .isFinite(); otherwise this is a bug)'
+						: 'Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead';
+					pushDiagnosticOnly(result, file, "nan-comparison", item.start, msg);
+				}
+
+			if (checkDuplicateBranch)
+				for (item in (try DuplicateBranchLint.findInProgram(astProgram) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "duplicate-branch", item.start, item.message);
+
+			if (checkNullCoalesce || checkSafeNav) {
+				var nullIdioms = try NullIdiomsLint.findInProgram(file, astProgram, checkNullCoalesce, checkSafeNav)
+					catch (_:haxe.Exception) {coalesce: [], safeNav: []};
+				for (item in nullIdioms.coalesce)
+					result.push({
+						rule: "prefer-null-coalesce",
+						start: item.replaceStart,
+						end: item.replaceEnd,
+						severity: 2,
+						unnecessary: false,
+						message: item.message,
+						fixTitle: 'Replace with "${item.replacement}"',
+						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+					});
+				for (item in nullIdioms.safeNav)
+					result.push({
+						rule: "prefer-safe-navigation",
+						start: item.replaceStart,
+						end: item.replaceEnd,
+						severity: 2,
+						unnecessary: false,
+						message: item.message,
+						fixTitle: 'Replace with "${item.replacement}"',
+						edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+					});
+			}
+
+			if (checkStdlibMethods || checkArrayPredicates || checkStdComparison || checkMapKvIter
+				|| checkMapDoubleLookup || checkMathSqrt || checkInlineArrayContains) {
+				var stdlibWalk:Null<StdlibIdiomsLint> = try StdlibIdiomsLint.findInProgram(file, astProgram,
+					checkStdlibMethods, checkArrayPredicates, checkStdComparison, checkMapKvIter, checkMathSqrt,
+					checkInlineArrayContains, checkMapDoubleLookup) catch (_:haxe.Exception) null;
+				if (stdlibWalk != null) {
+					for (item in stdlibWalk.stdlibFindings)
+						pushStdlibFinding(result, file, "prefer-stdlib-methods", item);
+					for (item in stdlibWalk.predicateFindings)
+						pushStdlibFinding(result, file, "prefer-array-predicate-helpers", item);
+					for (item in stdlibWalk.comparisonFindings)
+						pushStdlibFinding(result, file, "prefer-std-comparison", item);
+					for (item in stdlibWalk.mapKvFindings)
+						pushDiagnosticOnly(result, file, "prefer-map-key-value-iter", item.start, item.message);
+					for (item in stdlibWalk.mapDoubleLookupFindings)
+						pushDiagnosticOnly(result, file, "map-double-lookup", item.start, item.message);
+					for (item in stdlibWalk.sqrtFindings)
+						pushStdlibFinding(result, file, "prefer-math-sqrt", item);
+					for (item in stdlibWalk.inlineContainsFindings)
+						pushStdlibFinding(result, file, "inline-array-contains", item);
+				}
+			}
+
+			if (checkUnusedParam)
+				for (item in (try BugPreventionLint.findUnusedParameters(astProgram, file) catch (_:haxe.Exception) []))
+					pushDiagnosticOnly(result, file, "unused-parameter", item.start, item.message);
+
+			if (checkMutateIter || checkIdentityTernary || checkMixedLogical) {
+				var bugWalk = try BugPreventionLint.findInProgram(file, astProgram, checkMutateIter,
+					checkIdentityTernary, checkMixedLogical)
+					catch (_:haxe.Exception) {mutateIter: [], identityTernary: [], mixedLogical: []};
+				for (item in bugWalk.mutateIter)
+					pushDiagnosticOnly(result, file, "mutate-collection-during-iteration", item.start, item.message);
+				for (item in bugWalk.identityTernary)
+					pushDiagnosticOnly(result, file, "identity-ternary", item.start, item.message);
+				for (item in bugWalk.mixedLogical)
+					if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
+						result.push({
+							rule: "mixed-logical-operators",
+							start: item.replaceStart,
+							end: item.replaceEnd,
+							severity: 2,
+							unnecessary: false,
+							message: item.message,
+							fixTitle: "Add clarifying parentheses",
+							edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+						});
+					else
+						pushDiagnosticOnly(result, file, "mixed-logical-operators", item.start, item.message);
+			}
+
+			if (checkNoUnwrap || checkNoCheckedCast || checkNoNestedTernary || checkNoChainedAssign || checkMaxParams
+				|| checkSentinelExtrema) {
+				var policyWalk:Null<PolicyAstWalker> = try
+					PolicyAndMaintainabilityLint.findInProgram(file,
+					astProgram, checkNoUnwrap, checkNoCheckedCast, checkNoNestedTernary, checkNoChainedAssign,
+					checkMaxParams, checkSentinelExtrema) catch (_:haxe.Exception) null;
+				if (policyWalk != null) {
+					for (item in policyWalk.unwraps)
+						pushDiagnosticOnly(result, file, "no-unwrap", item.start, item.message);
+					for (item in policyWalk.checkedCasts)
+						pushDiagnosticOnly(result, file, "no-checked-cast", item.start, item.message);
+					for (item in policyWalk.nestedTernaries)
+						pushDiagnosticOnly(result, file, "no-nested-ternary", item.start, item.message);
+					for (item in policyWalk.chainedAssigns)
+						if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
+							result.push({
+								rule: "no-chained-assignment",
+								start: item.replaceStart,
+								end: item.replaceEnd,
+								severity: 2,
+								unnecessary: false,
+								message: item.message,
+								fixTitle: "Split into separate assignment statements",
+								edits: [{start: item.replaceStart, end: item.replaceEnd, newText: item.replacement}]
+							});
+						else
+							pushDiagnosticOnly(result, file, "no-chained-assignment", item.start, item.message);
+					for (item in policyWalk.maxParams)
+						pushDiagnosticOnly(result, file, "max-parameters", item.start, item.message);
+					for (item in policyWalk.sentinelExtremas)
+						pushDiagnosticOnly(result, file, "sentinel-extrema-literal", item.start, item.message);
+				}
+			}
 		}
 
 		if (checkLambdas)
-			for (lambda in (try FunctionLambdas.find(path, source) catch (_:haxe.Exception)[]))
+			for (lambda in (try FunctionLambdas.find(path, source) catch (_:haxe.Exception) []))
 				result.push({
 					rule: "function-lambda",
 					start: lambda.start,
@@ -512,12 +786,12 @@ class LspLint {
 
 	/** Adds the unsafe casts of `source`, each with a safe cast as its fix where `NoUnsafeCastLint.fix` gives one. */
 	static function unsafeCasts(result:Array<LintFinding>, code:Array<FormatToken>, source:String, file:SourceFile,
-			resolve:String->Null<ImportTarget>):Void {
+			resolve:(String) -> Null<ImportTarget>):Void {
 		var program = UnwrapInTryLint.parseProgram(file);
 		if (program == null)
 			return;
 		var imports = program.imports;
-		for (item in (try NoUnsafeCastLint.findInProgram(program) catch (_:haxe.Exception)[])) {
+		for (item in (try NoUnsafeCastLint.findInProgram(program) catch (_:haxe.Exception) [])) {
 			var fix = try NoUnsafeCastLint.fix(item, program, code, source,
 				name -> !importsErasedType(imports, name, resolve)) catch (_:haxe.Exception) null;
 			result.push({
@@ -536,7 +810,8 @@ class LspLint {
 	}
 
 	/** Whether an import brings in `name` as an abstract or typedef, which a value cannot be tested against at run time. */
-	static function importsErasedType(imports:Array<AstImport>, name:String, resolve:String->Null<ImportTarget>):Bool {
+	static function importsErasedType(imports:Array<AstImport>, name:String,
+			resolve:(String) -> Null<ImportTarget>):Bool {
 		for (item in imports) {
 			var last = item.path.substr(item.path.lastIndexOf(".") + 1);
 			if ((item.alias ?? last) != name)
@@ -555,6 +830,50 @@ class LspLint {
 
 	static function clampEnd(file:SourceFile, offset:Int):Int
 		return offset > file.bytes.length ? file.bytes.length : offset;
+
+	static function pushDiagnosticOnly(result:Array<LintFinding>, file:SourceFile, rule:String, start:Int,
+			message:String):Void {
+		result.push({
+			rule: rule,
+			start: start,
+			end: clampEnd(file, start + 1),
+			severity: 2,
+			unnecessary: false,
+			message: message,
+			fixTitle: null,
+			edits: []
+		});
+	}
+
+	static function pushStyleFinding(result:Array<LintFinding>, file:SourceFile, rule:String,
+			item:StyleFinding, fixTitle:String):Void {
+		var end = item.edits.length > 0 ? item.edits[item.edits.length - 1].end : clampEnd(file, item.start + 1);
+		result.push({
+			rule: rule,
+			start: item.start,
+			end: end > item.start ? end : clampEnd(file, item.start + 1),
+			severity: 2,
+			unnecessary: false,
+			message: item.message,
+			fixTitle: item.edits.length > 0 ? fixTitle : null,
+			edits: [for (e in item.edits) {start: e.start, end: e.end, newText: e.text}]
+		});
+	}
+
+	static function pushStdlibFinding(result:Array<LintFinding>, file:SourceFile, rule:String,
+			item:StdlibFinding):Void {
+		var rep = item.replacement;
+		result.push({
+			rule: rule,
+			start: item.replaceStart >= 0 ? item.replaceStart : item.start,
+			end: item.replaceEnd > item.start ? item.replaceEnd : clampEnd(file, item.start + 1),
+			severity: 2,
+			unnecessary: false,
+			message: item.message,
+			fixTitle: rep != null ? 'Replace with "$rep"' : null,
+			edits: rep != null ? [{start: item.replaceStart, end: item.replaceEnd, newText: rep}] : []
+		});
+	}
 
 	static function legacyPropertyEnd(code:Array<FormatToken>, start:Int, file:SourceFile):Int {
 		for (index in 0...code.length)

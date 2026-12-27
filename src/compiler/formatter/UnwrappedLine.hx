@@ -82,7 +82,7 @@ class UnwrappedLineBuilder {
 			if (current.length > 0 && pendingNewlines > 0)
 				newlineBefore.set(token.start, true);
 			if (current.length == 0) {
-				blankBefore = pendingNewlines > 1 ? pendingNewlines - 1 : 0;
+				blankBefore = pendingNewlines > 1 ? 1 : 0;
 				pendingNewlines = 0;
 			} else // Newlines inside an unwrapped construct are not blank lines
 				// once another token continues that construct.
@@ -194,8 +194,8 @@ class UnwrappedLineBuilder {
 					begin(token);
 					// A line comment ends the logical line, unless it trails a statement that goes on below it (`var a = 1, // why`
 					// then `b = 2;`, or an argument list): the rest keeps the statement's continuation indent.
-					if (current.length == 1 || token.kind.match(FormatTokenKind.LineComment)
-						&& !((trailing || withinStatement) && statementContinues(current, syntax)))
+					if (current.length == 1 || (token.kind.match(FormatTokenKind.LineComment)
+						&& !((trailing || withinStatement) && statementContinues(current, syntax))))
 						flush();
 				case FormatTokenKind.Syntax(kind):
 					var isBlock = kind == TokenKind.LeftBrace
@@ -234,8 +234,8 @@ class UnwrappedLineBuilder {
 					if (previousSyntax >= 0
 						&& brokenBefore(tokens, previousSyntax, index)
 						&& (functionBody
-						|| kind != TokenKind.LeftBrace && kind != TokenKind.Semicolon && current.length > 0
-						&& opensSingleBody(tokens, previousSyntax, current, syntax, kind))) {
+						|| (kind != TokenKind.LeftBrace && kind != TokenKind.Semicolon && current.length > 0
+						&& opensSingleBody(tokens, previousSyntax, current, syntax, kind)))) {
 						flush();
 						depth++;
 						bodyLevels.push({nesting: nesting, opensIf: headerIsIf(tokens, previousSyntax, syntax)});
@@ -420,7 +420,6 @@ class UnwrappedLineBuilder {
 		return false;
 	}
 
-
 	/** Whether a line break or a comment separates tokens `from` and `to`. */
 	static function brokenBefore(tokens:Array<FormatToken>, from:Int, to:Int):Bool {
 		for (index in from + 1...to)
@@ -496,8 +495,6 @@ class UnwrappedLineBuilder {
 		};
 	}
 
-
-
 	/** How the token at `index` changes the bracket depth inside a return type. */
 	static function returnTypeNesting(tokens:Array<FormatToken>, index:Int, syntax:SyntaxInfo):Int {
 		if (syntax.typeArgumentOpens.exists(tokens[index].start))
@@ -538,8 +535,6 @@ class UnwrappedLineBuilder {
 			default: false;
 		};
 	}
-
-
 
 	static function endsDeclaration(token:FormatToken, syntax:SyntaxInfo):Bool
 		return switch FormatTokenTools.syntaxKind(token) {

@@ -5,10 +5,11 @@ import compiler.syntax.Ast.AstExpression;
 import compiler.syntax.Ast.AstProgram;
 import compiler.syntax.Ast.AstStatement;
 
-/** One `== Math.NaN` or `!= Math.NaN` comparison found by opt-in rule `nan-comparison`. */
+/** One `== Math.NaN`, `!= Math.NaN`, or self-comparison (`x == x` / `x != x`) found by opt-in rule `nan-comparison`. */
 typedef NanComparison = {
 	final start:Int;
 	final op:String;
+	final ?selfName:String;
 }
 
 /**
@@ -62,6 +63,19 @@ class NanComparisonLint {
 				true;
 			default:
 				false;
+		};
+
+	static function simplePath(expr:AstExpression):Null<String>
+		return switch expr {
+			case AnnotatedExpression(_, inner, _):
+				simplePath(inner);
+			case Variable(name, _, _):
+				name;
+			case Member(obj, name, _):
+				var prefix = simplePath(obj);
+				prefix == null ? null : '$prefix.$name';
+			default:
+				null;
 		};
 
 	function walkStatements(stmts:Array<AstStatement>):Void {
@@ -126,11 +140,21 @@ class NanComparisonLint {
 			case Equal(l, r, span):
 				if (isMathNan(l) || isMathNan(r))
 					findings.push({start: span.start, op: "=="});
+				else {
+					var lp = simplePath(l);
+					if (lp != null && lp == simplePath(r))
+						findings.push({start: span.start, op: "==", selfName: lp});
+				}
 				walkExpr(l);
 				walkExpr(r);
 			case NotEqual(l, r, span):
 				if (isMathNan(l) || isMathNan(r))
 					findings.push({start: span.start, op: "!="});
+				else {
+					var lp = simplePath(l);
+					if (lp != null && lp == simplePath(r))
+						findings.push({start: span.start, op: "!=", selfName: lp});
+				}
 				walkExpr(l);
 				walkExpr(r);
 			case AnnotatedExpression(_, obj, _) | Member(obj, _, _) | Negate(obj, _) | Not(obj, _)

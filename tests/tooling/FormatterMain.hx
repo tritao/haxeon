@@ -514,6 +514,7 @@ class FormatterMain {
 			throw "formatter read a constructor body that starts with an assignment as an object initializer";
 
 		assertAsyncAwaitSyntaxAndFormatting();
+		assertWave1Fixes();
 
 		Sys.println("PASS: lossless width-aware formatter");
 	}
@@ -620,5 +621,71 @@ class FormatterMain {
 		var expectedSpaced = "function f() {\n\tvar cb = async (v) -> await g(v);\n}\n";
 		if (Formatter.format(unspaced, config) != expectedSpaced)
 			throw "expected `async(v) ->` to format with space after async";
+	}
+
+	static function assertWave1Fixes():Void {
+		var spaces2 = FormatConfigTools.make(2, true);
+		var tabs = FormatConfigTools.make(4, false);
+
+		// 1. Space between control header `)` and `[` in array comprehension.
+		var compSrc = "function f(n:Int) {\n  var xs = [for (_ in 0...n)[]];\n}\n";
+		var compOut = Formatter.format(compSrc, spaces2) ?? "";
+		if (compOut.indexOf("[for (_ in 0...n) []]") < 0)
+			throw "expected space before [] in comprehension, got:\n" + compOut;
+
+		// 2. Detached `else if` after `}` lines up with `}`.
+		var elseSrc = "function f(a:Bool, b:Bool) {\n\tif (a) {\n\t\tx();\n\t}\n\telse if (b)\n\t\ty();\n}\n";
+		var elseOut = Formatter.format(elseSrc, tabs) ?? "";
+		if (elseOut.indexOf("\t}\n\telse if (b)\n\t\ty();") < 0)
+			throw "expected detached else if to align with closing brace, got:\n" + elseOut;
+
+		// 3. Wrapped function signature with function-type return keeps body at normal indent.
+		var narrow = FormatConfigTools.make(2, true);
+		narrow.lineWidth = 60;
+		var fnRetSrc = [
+			"class A {",
+			"  static function shadows(solid:Shape, top:Float, levels:Array<Float>):Float->Null<Int> {",
+			"    var x = 1;",
+			"    return null;",
+			"  }",
+			"}",
+			""
+		].join("\n");
+		var fnRetOut = Formatter.format(fnRetSrc, narrow) ?? "";
+		if (fnRetOut.indexOf("\n    var x = 1;\n    return null;\n  }\n") < 0)
+			throw "wrapped function with arrow return type shifted body indent:\n" + fnRetOut;
+
+		// 4. Operator-precedence-aware breaking: break before `+` instead of `*`, and after `if (...)` before body.
+		var arithConfig = FormatConfigTools.make(2, true);
+		arithConfig.lineWidth = 50;
+		var arithSrc = "function f() {\n  var total = firstWeight * firstScale + secondWeight * secondScale;\n}\n";
+		var arithOut = Formatter.format(arithSrc, arithConfig) ?? "";
+		if (arithOut.indexOf("\n    + secondWeight * secondScale;") < 0)
+			throw "expected break before + instead of *, got:\n" + arithOut;
+
+		var hdrSrc = "function f() {\n  if (lines.length == 0) throw \"projected no edges from the part\";\n}\n";
+		var hdrOut = Formatter.format(hdrSrc, arithConfig) ?? "";
+		if (hdrOut.indexOf("if (lines.length == 0)\n    throw ") < 0)
+			throw "expected break after if (...) before splitting condition, got:\n" + hdrOut;
+
+		// 5. Do not break inside package-qualified type paths (`compiler.core.Diagnostic.CompileError`).
+		var pathConfig = FormatConfigTools.make(2, true);
+		pathConfig.lineWidth = 55;
+		var pathSrc = "function f() {\n  throw new compiler.core.Diagnostic.CompileError(msg, span);\n}\n";
+		var pathOut = Formatter.format(pathSrc, pathConfig) ?? "";
+		if (pathOut.indexOf("compiler.core.Diagnostic.CompileError") < 0)
+			throw "expected qualified type path to stay unbroken, got:\n" + pathOut;
+
+		// 6. Multi-line doc comment continuation tabs normalized in space-indented files.
+		var docSrc = "class A {\n  /**\n\t * Line one.\n\t * Line two.\n\t */\n  var x:Int;\n}\n";
+		var docOut = Formatter.format(docSrc, spaces2) ?? "";
+		if (docOut.indexOf("\t") >= 0 || docOut.indexOf("  /**\n   * Line one.\n   * Line two.\n   */\n") < 0)
+			throw "expected doc comment tabs normalized to spaces, got:\n" + docOut;
+
+		// 7. Consecutive blank lines collapse to at most 1.
+		var blankSrc = "function f() {\n  a();\n\n\n\n  b();\n}\n";
+		var blankOut = Formatter.format(blankSrc, spaces2) ?? "";
+		if (blankOut != "function f() {\n  a();\n\n  b();\n}\n")
+			throw "expected consecutive blank lines to collapse to 1, got:\n" + blankOut;
 	}
 }

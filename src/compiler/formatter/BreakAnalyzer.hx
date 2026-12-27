@@ -39,7 +39,7 @@ class BreakAnalyzer {
 					default:
 				}
 			var next = index + 1 < tokens.length && closesTypeArguments(tokens, index + 1, syntax);
-			insideTypeArguments.push(next || brackets.length > 0 && brackets[brackets.length - 1]);
+			insideTypeArguments.push(next || (brackets.length > 0 && brackets[brackets.length - 1]));
 		}
 		// Where a break may go at all, before any group is laid out (see opportunity).
 		var breakable = [
@@ -71,11 +71,11 @@ class BreakAnalyzer {
 				continue;
 			else if (holdsLineComment(tokens, group)
 				|| writtenExpanded(line, group, syntax)
-				|| group.commas.length > 0
+				|| (group.commas.length > 0
 				&& FormatTokenTools.syntaxKind(tokens[group.open]) != TokenKind.LeftParen
 				&& !opensTypeArguments(tokens, group.open, syntax)
 				&& groupPrefixWidth(line, breakable, group.open, expanded, line.indent, config,
-				syntax) + rangeWidth(line, group.open, group.close, syntax) > config.lineWidth)
+				syntax) + rangeWidth(line, group.open, group.close, syntax) > config.lineWidth))
 				expanded.push(group);
 
 		var filledEdges:Map<Int, BreakLayout> = [];
@@ -99,7 +99,6 @@ class BreakAnalyzer {
 			if (syntax.roles.parameterOpens.exists(tokens[group.open].start))
 				for (comma in group.commas)
 					parameterCommas.set(comma, true);
-
 
 		// A `var` or `final` declaring several names that does not fit on one line puts one declarator per line.
 		// So does one its author wrote one declarator per line (a line break after any of its declarator commas).
@@ -147,19 +146,19 @@ class BreakAnalyzer {
 					layout = beforeComment.match(Open) ? Separator : beforeComment;
 				}
 			}
-				else if (left.kind.match(FormatTokenKind.BlockComment) && left.text.indexOf("\n") >= 0)
+			else if (left.kind.match(FormatTokenKind.BlockComment) && left.text.indexOf("\n") >= 0)
 				mustBreak = true;
 			else {
 				var opportunityPenalty = opportunity(tokens, index, leftKind, rightKind, syntax);
 				if (opportunityPenalty >= 0 && (rightKind == TokenKind.Catch || rightKind == TokenKind.Else)
-					&& startsWithTryOrIf(tokens)) {
-					// The `catch` of a `try` statement, or the `else` of an `if`, lines up with it.
+					&& startsWithControlContinuation(tokens)) {
+					// The `catch` of a `try` statement, or the `else` of an `if` (including after `}`), lines up with it.
 					canBreak = true;
 					penalty = opportunityPenalty;
 					layout = At(line.indent);
 				} else if (opportunityPenalty >= 0
-					&& (leftKind == TokenKind.Try || leftKind == TokenKind.RightParen
-					&& syntax.roles.controlHeaderCloses.exists(tokens[index].start))) {
+					&& (leftKind == TokenKind.Try || (leftKind == TokenKind.RightParen
+					&& syntax.roles.controlHeaderCloses.exists(tokens[index].start)))) {
 					// A body moved below its header (`if (c)`, `for (...)`, `try`) is an element of its own, one level in: its own wraps
 					// are relative to it, exactly as when the body was written on its own line.
 					canBreak = true;
@@ -236,8 +235,8 @@ class BreakAnalyzer {
 				canBreak = false;
 				mustBreak = false;
 			}
-			beforeComment = mustBreak
-				&& (right.kind.match(FormatTokenKind.LineComment) || right.kind.match(FormatTokenKind.DocComment))
+			beforeComment = (mustBreak
+				&& (right.kind.match(FormatTokenKind.LineComment) || right.kind.match(FormatTokenKind.DocComment)))
 				? layout : null;
 			result.push({
 				spaces: spaces,
@@ -341,9 +340,6 @@ class BreakAnalyzer {
 		return result;
 	}
 
-
-
-
 	/**
 	 * The penalty of breaking between tokens `index` and `index + 1`, or -1 where no break may go. Both the group decisions (whether
 	 * a line its author began there stays) and the boundaries themselves read it, so they cannot disagree.
@@ -352,20 +348,44 @@ class BreakAnalyzer {
 			rightKind:Null<TokenKind>, syntax:SyntaxInfo):Int {
 		if (leftKind == TokenKind.Comma) {
 			return 10;
-		} else if (rightKind != null && isLogicalOperator(rightKind)) {
-			return 20;
-		} else if (rightKind != null
+		}
+		if (rightKind == TokenKind.NullCoalesce) {
+			return 15;
+		}
+		if (rightKind == TokenKind.Question && syntax.roles.ternaryQuestions.exists(tokens[index + 1].start)) {
+			return 18;
+		}
+		if (rightKind == TokenKind.Colon && syntax.roles.ternaryColons.exists(tokens[index + 1].start)) {
+			// Dearer than the break before `?`, so a wrapped ternary keeps `? a : b` together.
+			return 22;
+		}
+		if (rightKind == TokenKind.OrOr) {
+			return 24;
+		}
+		if (rightKind == TokenKind.AndAnd) {
+			return 26;
+		}
+		if (rightKind == TokenKind.Pipe) {
+			return 28;
+		}
+		if (rightKind == TokenKind.Caret) {
+			return 29;
+		}
+		if (rightKind == TokenKind.Ampersand) {
+			return 30;
+		}
+		if (rightKind != null
 			&& isComparisonOperator(rightKind)
 			&& !(rightKind == TokenKind.Less && opensTypeArguments(tokens, index + 1, syntax))) {
-			return 25;
-		} else if (rightKind == TokenKind.Question && syntax.roles.ternaryQuestions.exists(tokens[index + 1].start)) {
-			return 25;
-		} else if (rightKind == TokenKind.Colon && syntax.roles.ternaryColons.exists(tokens[index + 1].start)) {
-			// Dearer than the break before `?`, so a wrapped ternary keeps `? a : b` together.
-			return 30;
-		} else if (rightKind != null && isArithmeticOperator(rightKind)) {
-			return 30;
-		} else if (rightKind == TokenKind.Assign
+			return 32;
+		}
+		if (rightKind == TokenKind.Plus || rightKind == TokenKind.Minus) {
+			return 35;
+		}
+		if (rightKind == TokenKind.Star || rightKind == TokenKind.Slash || rightKind == TokenKind.Percent) {
+			return 45;
+		}
+		if (rightKind == TokenKind.Assign
 			|| rightKind == TokenKind.PlusAssign
 			|| rightKind == TokenKind.MinusAssign
 			|| rightKind == TokenKind.StarAssign
@@ -375,12 +395,16 @@ class BreakAnalyzer {
 			|| rightKind == TokenKind.OrAssign
 			|| rightKind == TokenKind.XorAssign) {
 			return 50;
-		} else if (leftKind == TokenKind.Assign || leftKind == TokenKind.PlusAssign || leftKind == TokenKind.MinusAssign
+		}
+		if (leftKind == TokenKind.Assign || leftKind == TokenKind.PlusAssign || leftKind == TokenKind.MinusAssign
 			|| leftKind == TokenKind.StarAssign || leftKind == TokenKind.SlashAssign
 			|| leftKind == TokenKind.PercentAssign
 			|| leftKind == TokenKind.AndAssign || leftKind == TokenKind.OrAssign || leftKind == TokenKind.XorAssign) {
 			return 40;
-		} else if ((rightKind == TokenKind.Dot || rightKind == TokenKind.QuestionDot) && !loneReceiver(tokens, index)) {
+		}
+		if ((rightKind == TokenKind.Dot || rightKind == TokenKind.QuestionDot)
+			&& !loneReceiver(tokens, index)
+			&& !(rightKind == TokenKind.Dot && isQualifiedTypePathDot(tokens, index))) {
 			return 50;
 		}
 		// `try x catch (e) y` and `if (c) x else y` may break before `catch` and `else`, after `try`, after a `catch (...)`,
@@ -389,7 +413,7 @@ class BreakAnalyzer {
 		if (rightKind == TokenKind.Catch || rightKind == TokenKind.Else || leftKind == TokenKind.Try)
 			return 40;
 		if (leftKind == TokenKind.RightParen && syntax.roles.controlHeaderCloses.exists(tokens[index].start))
-			return 40;
+			return headerBeginsLine(tokens, index, leftKind) ? 18 : 40;
 		if (rightKind == TokenKind.If && leftKind != TokenKind.Else)
 			return 40;
 		return -1;
@@ -428,16 +452,47 @@ class BreakAnalyzer {
 		return true;
 	}
 
-	static function startsWithTryOrIf(tokens:Array<FormatToken>):Bool {
+	static function startsWithControlContinuation(tokens:Array<FormatToken>):Bool {
 		for (token in tokens)
 			if (FormatTokenTools.isSyntax(token))
 				return switch FormatTokenTools.syntaxKind(token) {
-					case TokenKind.Try | TokenKind.If: true;
+					case TokenKind.Try | TokenKind.If | TokenKind.RightBrace: true;
 					default: false;
 				};
 		return false;
 	}
 
+	/** Whether `.` at `index + 1` joins a lowercase package segment to a type/package name (`compiler.core.Diagnostic`). */
+	static function isQualifiedTypePathDot(tokens:Array<FormatToken>, index:Int):Bool {
+		if (FormatTokenTools.syntaxKind(tokens[index]) != TokenKind.Identifier)
+			return false;
+		var next = FormatTokenTools.nextSyntax(tokens, index + 1);
+		if (next < 0 || FormatTokenTools.syntaxKind(tokens[next]) != TokenKind.Identifier)
+			return false;
+		var rightText = tokens[next].text;
+		if (rightText.length == 0)
+			return false;
+		var rightFirst = rightText.charCodeAt(0);
+		if (rightFirst == null || rightFirst < "A".code || rightFirst > "Z".code)
+			return false;
+		// Walk backward across `ident.ident...` to confirm this is a dotted type path (not `obj.UPPER_CONST`).
+		var cursor = index;
+		var prev = FormatTokenTools.previousSyntax(tokens, cursor);
+		if (prev >= 0 && FormatTokenTools.syntaxKind(tokens[prev]) == TokenKind.Dot) {
+			var beforeDot = FormatTokenTools.previousSyntax(tokens, prev);
+			if (beforeDot >= 0 && FormatTokenTools.syntaxKind(tokens[beforeDot]) == TokenKind.Identifier) {
+				var leftText = tokens[index].text;
+				var leftFirst = leftText.length > 0 ? leftText.charCodeAt(0) : null;
+				// Package segment (`core.Diagnostic`) or submodule type (`Diagnostic.CompileError`) preceded by package dot.
+				var isRightAllCaps = rightText.toUpperCase() == rightText && rightText.length > 1;
+				if (!isRightAllCaps && leftFirst != null
+					&& ((leftFirst >= "a".code && leftFirst <= "z".code)
+					|| (leftFirst >= "A".code && leftFirst <= "Z".code)))
+					return true;
+			}
+		}
+		return false;
+	}
 
 	/** Whether the token at `index` is a name standing alone before a `.` (`explorer.caption`): splitting there gains nothing. */
 	static function loneReceiver(tokens:Array<FormatToken>, index:Int):Bool {
@@ -449,8 +504,6 @@ class BreakAnalyzer {
 		var previous = FormatTokenTools.previousSyntax(tokens, index);
 		return previous < 0 || FormatTokenTools.syntaxKind(tokens[previous]) != TokenKind.Dot;
 	}
-
-
 
 	/**
 	 * A line comment directly inside a group (not inside a group nested in it) needs a line break there, so the group is laid out one
@@ -574,8 +627,11 @@ class BreakAnalyzer {
 			&& left != TokenKind.LeftBrace)
 			return endsOperand(tokens, index, left, syntax) || isPrefixOperator(tokens, index, left, syntax) ? 0 : 1;
 		if (right == TokenKind.LeftBracket && left != TokenKind.Colon && left != TokenKind.Comma
-			&& left != TokenKind.LeftBrace)
+			&& left != TokenKind.LeftBrace) {
+			if (left == TokenKind.RightParen && syntax.roles.controlHeaderCloses.exists(tokens[index].start))
+				return 1;
 			return endsOperand(tokens, index, left, syntax) || isPrefixOperator(tokens, index, left, syntax) ? 0 : 1;
+		}
 		if (left == TokenKind.Greater
 			&& closesTypeArguments(tokens, index, syntax)
 			&& (right == TokenKind.LeftParen || right == TokenKind.LeftBracket || right == TokenKind.Dot
@@ -620,19 +676,17 @@ class BreakAnalyzer {
 			|| (left == TokenKind.Minus && right == TokenKind.Minus))
 			return 1;
 		if (right == TokenKind.Increment || right == TokenKind.Decrement)
-			return endsOperand(tokens, index, left, syntax) || left == TokenKind.Not
-				|| left == TokenKind.BitNot ? 0 : 1;
+			return (endsOperand(tokens, index, left, syntax) || left == TokenKind.Not
+				|| left == TokenKind.BitNot) ? 0 : 1;
 		if (left == TokenKind.Increment || left == TokenKind.Decrement)
-			return index == 0
-				|| !endsOperand(tokens, index - 1, FormatTokenTools.syntaxKind(tokens[index - 1]), syntax) ? 0 : 1;
+			return (index == 0
+				|| !endsOperand(tokens, index - 1, FormatTokenTools.syntaxKind(tokens[index - 1]), syntax)) ? 0 : 1;
 		if (left == TokenKind.Not || left == TokenKind.BitNot)
 			return 0;
 		if ((syntax.roles.unarySigns.exists(tokens[index].start)))
 			return 0;
 		return 1;
 	}
-
-
 
 	static function opensTypeArguments(tokens:Array<FormatToken>, index:Int, syntax:SyntaxInfo):Bool
 		return index >= 0 && index < tokens.length && syntax.typeArgumentOpens.exists(tokens[index].start);
@@ -664,22 +718,10 @@ class BreakAnalyzer {
 			|| kind == TokenKind.Decrement || kind == TokenKind.At
 			|| kind == TokenKind.Backslash || (syntax.roles.unarySigns.exists(tokens[index].start));
 
-
-
-
 	static function isComparisonOperator(kind:TokenKind):Bool
 		return kind == TokenKind.LessEqual || kind == TokenKind.GreaterEqual || kind == TokenKind.EqualEqual
 			|| kind == TokenKind.NotEqual
 			|| kind == TokenKind.Less || kind == TokenKind.Greater;
-
-	static function isLogicalOperator(kind:TokenKind):Bool
-		return kind == TokenKind.AndAnd || kind == TokenKind.OrOr;
-
-	static function isArithmeticOperator(kind:TokenKind):Bool
-		return kind == TokenKind.Plus || kind == TokenKind.Minus || kind == TokenKind.Star || kind == TokenKind.Slash
-			|| kind == TokenKind.Percent
-			|| kind == TokenKind.Ampersand || kind == TokenKind.Pipe || kind == TokenKind.Caret
-			|| kind == TokenKind.NullCoalesce;
 
 	static function flatWidth(line:UnwrappedLine, config:FormatConfig, syntax:SyntaxInfo):Int
 		return line.indent * config.indentWidth + rangeWidth(line, 0, line.tokens.length - 1, syntax);
@@ -741,8 +783,8 @@ class BreakAnalyzer {
 			// token after a line comment always starts one, whatever the boundary says, since the comment ends its line.
 			var afterComment = index > token && (line.tokens[index - 1].kind.match(FormatTokenKind.LineComment)
 				|| line.tokens[index - 1].kind.match(FormatTokenKind.DocComment));
-			if (index > token && depth >= 0 && (afterComment || breakable[index - 1]
-				&& UnwrappedLineTools.beganSourceLine(line, line.tokens[index])))
+			if (index > token && depth >= 0 && (afterComment || (breakable[index - 1]
+				&& UnwrappedLineTools.beganSourceLine(line, line.tokens[index]))))
 				starts.push({token: index, depth: index < open && isOpening(line.tokens[index]) ? depth - 1 : depth});
 		}
 		var authored = starts.length == 0 ? -1 : starts[starts.length - 1].token;

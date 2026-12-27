@@ -35,9 +35,60 @@ Opt-in syntax and correctness rules can be enabled via `--only RULE` or `[lint] 
 - `no-null-safety-off`: flags `@:nullSafety(Off)` (and `@:nullSafety(false)` on declarations).
 - `disposable-interface`: flags classes declaring non-override `public function dispose():Void` (zero parameters)
   without implementing `std.Disposable` or `Disposable`. `--fix` adds `implements std.Disposable` to the class.
-- `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`).
-- `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, and self-assignments
-  (`a = a`, `this.a = this.a`) on simple identifier/field paths.
+- `nan-comparison`: flags `== Math.NaN` and `!= Math.NaN` comparisons (advise `Math.isNaN(x)`), as well as
+  self-comparisons (`x == x`, `x != x`, advising `x.isNaN()` / `x.isFinite()` for floats).
+- `duplicate-branch`: flags identical `if`/`else if` conditions, identical `if`/`else` bodies, duplicate ternary
+  branches (including chained ternaries duplicating the fallback), and self-assignments (`a = a`, `this.a = this.a`) on
+  simple identifier/field paths.
+- `prefer-null-coalesce` (`--fix`): rewrites `x == null ? fallback : x` and `x != null ? x : fallback` to `x ?? fallback`.
+- `prefer-safe-navigation` (`--fix`): rewrites `x == null ? null : x.m` to `x?.m` and `if (x != null) x.m(...);` to
+  `x?.m(...);`.
+- `single-declarator-per-var` (`--fix`): splits comma-chained local `var a = 1, b = 2;` / `final a = 1, b = 2;` into
+  one declaration per statement (which also allows `prefer-final` to promote immutable bindings individually).
+- `modern-function-type` (`--fix`): rewrites legacy arrow function types (`Void->R`, `A->R`, `A->B->R`) to
+  parenthesized syntax (`() -> R`, `(A) -> R`, `(A, B) -> R`).
+- `prefer-stdlib-methods` (`--fix`, skipped under `compat = ["haxe"]`): rewrites `.indexOf(x) >= 0` / `< 0` / `== -1` /
+  `!= -1` to `.contains(x)` / `!.contains(x)` and `StringTools.startsWith/endsWith/trim/ltrim/rtrim/replace` to
+  instance methods.
+- `prefer-inline-final` (`--fix`): rewrites `static inline var` to `static inline final`.
+- `redundant-optional-param` (`--fix`): rewrites `?x:Null<T>` to `?x:T` and `?x:T = nonNullDefault` to
+  `x:T = nonNullDefault`.
+- `redundant-same-package-import` (`--fix`): removes redundant `import pkg.Type;` inside `package pkg;`.
+- `redundant-qualified-name` (`--fix`): shortens `pkg.Type` when `Type` is already imported without an alias and
+  unshadowed by a local type declaration.
+- `prefer-array-predicate-helpers` (`--fix`): rewrites `xs.filter(p).length == 0` / `> 0` / `.length` to
+  `!xs.any(p)` / `xs.any(p)` / `xs.count(p)`.
+- `prefer-std-comparison` (`--fix`): rewrites hand-rolled three-way sort comparators (`a < b ? -1 : a > b ? 1 : 0`) and
+  overflow-prone subtraction comparators (`a - b`) in `.sort(...)` to `std.Comparison.compare(...)`.
+- `prefer-map-key-value-iter`: flags `for (k in m.keys())` loops that look up `m.get(k)` without mutating `m` (advise
+  `for (k => v in m)`).
+- `map-double-lookup`: flags `if (!m.exists(k)) { ... }` followed immediately by `m.get(k)` (advise binding
+  `final v = m.get(k);` and checking null once).
+- `redundant-else-after-jump` (`--fix`): removes redundant `else` / `else if` after an `if` branch ending in `return`,
+  `throw`, `continue`, or `break`.
+- `prefer-math-sqrt` (`--fix`): rewrites `Math.pow(x, 0.5)` to `Math.sqrt(x)`.
+- `inline-array-contains` (`--fix` for string/int/bool literals): flags constant array literals passed directly to
+  `.contains(...)` and rewrites literal lists to a `switch` expression.
+- `orphaned-doc-comment`: flags consecutive `/** ... */` doc comments with no declaration between them.
+- `unused-parameter`: flags unused non-`_` parameters on module/static/private functions and standalone class methods.
+- `mutate-collection-during-iteration`: flags `.remove()` / `.clear()` / `.splice()` / `.pop()` / `.shift()` on a
+  collection while iterating over it.
+- `identity-ternary`: flags tautological `x == c ? c : x` and `x != c ? x : c` expressions.
+- `consistent-control-braces` (`--fix`): flags unbraced `if`/`else`/`for`/`while` with nested control statements,
+  multiline headers or bodies, or mixed braced/unbraced `if`/`else` chains.
+- `mixed-logical-operators` (`--fix`): flags unparenthesized `&&` mixed directly with `||`, and multiline
+  unparenthesized compound boolean conditions in ternaries, adding explicit parentheses.
+- `no-private-access`: flags `@:privateAccess` (use `internal` visibility or typed accessors).
+- `no-access-escape`: flags `@:access(...)` (use `internal` visibility or typed public APIs).
+- `no-unwrap`: flags zero-argument `.unwrap()` calls (handle or propagate `Result` instead).
+- `no-checked-cast`: flags `cast(expr, Type)` (prefer typed abstractions, `expr as? Type`, or `case x is Type:`).
+- `no-nested-ternary`: flags nested/chained ternary expressions.
+- `no-wildcard-import`: flags `import pkg.*;`.
+- `no-chained-assignment` (`--fix` for pure literal RHS): flags `a = b = value;` and splits literal chains into separate
+  assignment statements.
+- `max-parameters`: flags non-extern functions with 8 or more parameters.
+- `sentinel-extrema-literal`: flags magic extrema float literals (`1e300`, `1e30`, `1e9`, `1e12`, `1e18`) in favor of
+  `Math.POSITIVE_INFINITY` / `Math.NEGATIVE_INFINITY`.
 
 In an editor, a file's `[lint]` rules that have a safe rewrite show it as a quick fix. With `single-arm-switch` on, a switch whose
 second arm is a `default:` with statements also offers an `if` with an `else`; the rule does not report that switch.

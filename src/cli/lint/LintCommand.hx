@@ -2,7 +2,10 @@ package cli.lint;
 
 import cli.SourceFiles;
 import cli.WorkspaceFiles;
+import cli.lint.BugPreventionLint.BraceFinding;
 import cli.lint.ClassViewLint.ClassView;
+import cli.lint.NullIdiomsLint.NullIdiomFinding;
+import cli.lint.StdlibIdiomsLint.StdlibFinding;
 import compiler.core.InternalError;
 import compiler.core.UsageError;
 import compiler.core.Source.SourceFile;
@@ -94,6 +97,14 @@ class LintCommand {
 		+ "catch-exception, catch-string, unwrap-in-try, silent-catch, catch-cleanup-defer, "
 		+ "no-unsafe-cast, no-dynamic, no-untyped, no-null-safety-off, disposable-interface, nan-comparison, "
 		+ "duplicate-branch, math-round-overflow, "
+		+ "prefer-null-coalesce, prefer-safe-navigation, single-declarator-per-var, modern-function-type, "
+		+ "prefer-stdlib-methods, prefer-inline-final, redundant-optional-param, redundant-same-package-import, "
+		+ "redundant-qualified-name, prefer-array-predicate-helpers, prefer-std-comparison, prefer-map-key-value-iter, "
+		+ "map-double-lookup, redundant-else-after-jump, "
+		+ "prefer-math-sqrt, inline-array-contains, orphaned-doc-comment, unused-parameter, "
+		+ "mutate-collection-during-iteration, identity-ternary, consistent-control-braces, mixed-logical-operators, "
+		+ "no-private-access, no-access-escape, no-unwrap, no-checked-cast, no-nested-ternary, no-wildcard-import, "
+		+ "no-chained-assignment, max-parameters, sentinel-extrema-literal, "
 		+ "unbound-local, module-namespace, throw-non-exception, integer-text, no-typedef-mutation, discarded-result, unclosed-disposable, mutex-defer-release, unreachable, missing-import, "
 		+ "layering, split-packages, no-compat, manifest-policy";
 
@@ -414,6 +425,37 @@ class LintCommand {
 				checkNanComparison = selected.exists("nan-comparison"),
 				checkDuplicateBranch = selected.exists("duplicate-branch"),
 				checkMathRoundOverflow = selected.exists("math-round-overflow"),
+				checkNullCoalesce = selected.exists("prefer-null-coalesce"),
+				checkSafeNav = selected.exists("prefer-safe-navigation"),
+				checkSingleVar = selected.exists("single-declarator-per-var"),
+				checkModernFnType = selected.exists("modern-function-type"),
+				checkStdlibMethods = selected.exists("prefer-stdlib-methods"),
+				checkInlineFinal = selected.exists("prefer-inline-final"),
+				checkRedundantOptParam = selected.exists("redundant-optional-param"),
+				checkSamePkgImport = selected.exists("redundant-same-package-import"),
+				checkQualifiedName = selected.exists("redundant-qualified-name"),
+				checkArrayPredicates = selected.exists("prefer-array-predicate-helpers"),
+				checkStdComparison = selected.exists("prefer-std-comparison"),
+				checkMapKvIter = selected.exists("prefer-map-key-value-iter"),
+				checkMapDoubleLookup = selected.exists("map-double-lookup"),
+				checkRedundantElse = selected.exists("redundant-else-after-jump"),
+				checkMathSqrt = selected.exists("prefer-math-sqrt"),
+				checkInlineArrayContains = selected.exists("inline-array-contains"),
+				checkOrphanedDoc = selected.exists("orphaned-doc-comment"),
+				checkUnusedParam = selected.exists("unused-parameter"),
+				checkMutateIter = selected.exists("mutate-collection-during-iteration"),
+				checkIdentityTernary = selected.exists("identity-ternary"),
+				checkControlBraces = selected.exists("consistent-control-braces"),
+				checkMixedLogical = selected.exists("mixed-logical-operators"),
+				checkNoPrivateAccess = selected.exists("no-private-access"),
+				checkNoAccessEscape = selected.exists("no-access-escape"),
+				checkNoUnwrap = selected.exists("no-unwrap"),
+				checkNoCheckedCast = selected.exists("no-checked-cast"),
+				checkNoNestedTernary = selected.exists("no-nested-ternary"),
+				checkNoWildcardImport = selected.exists("no-wildcard-import"),
+				checkNoChainedAssign = selected.exists("no-chained-assignment"),
+				checkMaxParams = selected.exists("max-parameters"),
+				checkSentinelExtrema = selected.exists("sentinel-extrema-literal"),
 				compatHaxe = fileCompatHaxe.get(path) ?? false;
 			if (!checkUnused && !checkOrder && !checkArguments && !checkLambdas && !checkResize && !checkBooleans
 				&& !checkInitializers && !checkStatics && !checkClassViews && !checkFinals && !checkShadows
@@ -422,7 +464,16 @@ class LintCommand {
 				&& !checkCatchString && !checkUnwrapInTry && !checkSilentCatch && !checkCatchCleanupDefer
 				&& !checkNoUnsafeCast && !checkNoDynamic && !checkNoUntyped && !checkNoNullSafetyOff
 				&& !checkDisposableInterface && !checkNanComparison && !checkDuplicateBranch
-				&& !checkMathRoundOverflow)
+				&& !checkMathRoundOverflow
+				&& !checkNullCoalesce && !checkSafeNav && !checkSingleVar && !checkModernFnType
+				&& !checkStdlibMethods && !checkInlineFinal && !checkRedundantOptParam && !checkSamePkgImport
+				&& !checkQualifiedName && !checkArrayPredicates && !checkStdComparison && !checkMapKvIter
+				&& !checkMapDoubleLookup && !checkRedundantElse
+				&& !checkMathSqrt && !checkInlineArrayContains && !checkOrphanedDoc && !checkUnusedParam
+				&& !checkMutateIter && !checkIdentityTernary && !checkControlBraces && !checkMixedLogical
+				&& !checkNoPrivateAccess && !checkNoAccessEscape && !checkNoUnwrap && !checkNoCheckedCast
+				&& !checkNoNestedTernary && !checkNoWildcardImport && !checkNoChainedAssign && !checkMaxParams
+				&& !checkSentinelExtrema)
 				continue;
 
 			var source = File.getContent(path), file = new SourceFile(path, source);
@@ -435,46 +486,50 @@ class LintCommand {
 			var roots = (checkUnused || checkOrder) ? command.rootsFor(path, source) : [],
 				resolve = (importPath:String) -> command.resolve(roots, importPath),
 				off = rulesOff(source);
-			var unused = checkUnused && !off.exists("unused-imports")
-				&& tokens != null ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens), resolve) : [];
+			var unused = (checkUnused && !off.exists("unused-imports")
+				&& tokens != null) ? UnusedImports.find(compiler.syntax.TokenTable.ofTokens(tokens), resolve) : [];
 			var unordered = orderTokens != null && !off.exists("import-order") ? ImportOrder.find(source, orderTokens,
 				resolve).filter(block -> block.sorted != null) : [];
 			var code:Null<Array<compiler.formatter.FormatToken>> = (checkArguments || checkResize || checkBooleans
 				|| checkInitializers || checkStatics || checkClassViews || checkLegacyProperties || checkRedundantNew
 				|| checkEscapingMetadata || checkObjectInitShorthand || checkConstructorParams || checkSingleArmSwitch
-				|| checkResultTry || checkCatchException || (checkCatchString && !compatHaxe) || checkNoUntyped)
+				|| checkResultTry || checkCatchException || (checkCatchString && !compatHaxe) || checkNoUntyped
+				|| checkSingleVar || checkModernFnType || checkInlineFinal || checkRedundantOptParam
+				|| checkSamePkgImport || checkQualifiedName || checkRedundantElse || checkControlBraces
+				|| checkNoPrivateAccess
+				|| checkNoAccessEscape || checkNoWildcardImport)
 				? (try FormatTokenTools.code(path, source) catch (_:haxe.Exception) null) : null;
-			var redundant = checkArguments && !off.exists("redundant-argument-name")
-				&& code != null ? RedundantArgumentNames.find(code) : [];
+			var redundant = (checkArguments && !off.exists("redundant-argument-name")
+				&& code != null) ? RedundantArgumentNames.find(code) : [];
 			var lambdas = checkLambdas && !off.exists("function-lambda")
-				? (try FunctionLambdas.find(path, source) catch (_:haxe.Exception)[]) : [];
+				? (try FunctionLambdas.find(path, source) catch (_:haxe.Exception) []) : [];
 			var emptied = checkResize && !off.exists("resize-to-empty") && code != null ? ResizeToEmpty.find(code) : [];
-			var booleans = checkBooleans && !off.exists("redundant-boolean")
-				&& code != null ? RedundantBooleans.find(code, source) : [];
-			var initializers = checkInitializers && !off.exists("object-initializer")
-				&& code != null ? ObjectInitializers.find(code, source) : [];
-			var statics = checkStatics && !off.exists("shared-mutable-static")
-				&& code != null ? SharedMutableStatics.find(code) : [];
-			var classViews = checkClassViews && !off.exists("class-view")
-				&& code != null ? ClassViewLint.find(code) : [];
-			var legacyProperties = checkLegacyProperties && !off.exists("legacy-property")
-				&& code != null ? LegacyPropertyLint.find(code) : [];
-			var redundantNews = checkRedundantNew && !off.exists("redundant-new")
-				&& code != null ? RedundantNewLint.find(code, source) : [];
-			var escapingMetas = checkEscapingMetadata && !off.exists("escaping-metadata")
-				&& code != null ? EscapingMetadataLint.find(code) : [];
-			var objectInitShorthands = checkObjectInitShorthand && !off.exists("object-init-shorthand")
-				&& code != null ? ObjectInitShorthandLint.find(code, source) : [];
-			var constructorParams = checkConstructorParams && !off.exists("constructor-params")
-				&& code != null ? ConstructorParamsLint.find(path, source, code) : [];
-			var singleArmSwitches = checkSingleArmSwitch && !off.exists("single-arm-switch")
-				&& code != null ? SingleArmSwitchLint.find(path, source, code) : [];
-			var resultTrySwitches = checkResultTry && !off.exists("result-try")
-				&& code != null ? ResultTryLint.find(path, source, code) : [];
-			var catchExceptions = checkCatchException && !off.exists("catch-exception")
-				&& code != null ? CatchExceptionLint.find(code) : [];
-			var catchStrings = checkCatchString && !compatHaxe && !off.exists("catch-string")
-				&& code != null ? CatchStringLint.find(path, source, code) : [];
+			var booleans = (checkBooleans && !off.exists("redundant-boolean")
+				&& code != null) ? RedundantBooleans.find(code, source) : [];
+			var initializers = (checkInitializers && !off.exists("object-initializer")
+				&& code != null) ? ObjectInitializers.find(code, source) : [];
+			var statics = (checkStatics && !off.exists("shared-mutable-static")
+				&& code != null) ? SharedMutableStatics.find(code) : [];
+			var classViews = (checkClassViews && !off.exists("class-view")
+				&& code != null) ? ClassViewLint.find(code) : [];
+			var legacyProperties = (checkLegacyProperties && !off.exists("legacy-property")
+				&& code != null) ? LegacyPropertyLint.find(code) : [];
+			var redundantNews = (checkRedundantNew && !off.exists("redundant-new")
+				&& code != null) ? RedundantNewLint.find(code, source) : [];
+			var escapingMetas = (checkEscapingMetadata && !off.exists("escaping-metadata")
+				&& code != null) ? EscapingMetadataLint.find(code) : [];
+			var objectInitShorthands = (checkObjectInitShorthand && !off.exists("object-init-shorthand")
+				&& code != null) ? ObjectInitShorthandLint.find(code, source) : [];
+			var constructorParams = (checkConstructorParams && !off.exists("constructor-params")
+				&& code != null) ? ConstructorParamsLint.find(path, source, code) : [];
+			var singleArmSwitches = (checkSingleArmSwitch && !off.exists("single-arm-switch")
+				&& code != null) ? SingleArmSwitchLint.find(path, source, code) : [];
+			var resultTrySwitches = (checkResultTry && !off.exists("result-try")
+				&& code != null) ? ResultTryLint.find(path, source, code) : [];
+			var catchExceptions = (checkCatchException && !off.exists("catch-exception")
+				&& code != null) ? CatchExceptionLint.find(code) : [];
+			var catchStrings = (checkCatchString && !compatHaxe && !off.exists("catch-string")
+				&& code != null) ? CatchStringLint.find(path, source, code) : [];
 			var needsErrorAst = (checkUnwrapInTry && !off.exists("unwrap-in-try"))
 				|| (checkSilentCatch && !off.exists("silent-catch"))
 				|| (checkCatchCleanupDefer && !off.exists("catch-cleanup-defer"))
@@ -485,32 +540,141 @@ class LintCommand {
 				|| (checkDisposableInterface && !off.exists("disposable-interface"))
 				|| (checkNanComparison && !off.exists("nan-comparison"))
 				|| (checkDuplicateBranch && !off.exists("duplicate-branch"))
-				|| (checkMathRoundOverflow && !off.exists("math-round-overflow"));
+				|| (checkMathRoundOverflow && !off.exists("math-round-overflow"))
+				|| (checkNullCoalesce && !off.exists("prefer-null-coalesce"))
+				|| (checkSafeNav && !off.exists("prefer-safe-navigation"))
+				|| (checkStdlibMethods && !compatHaxe && !off.exists("prefer-stdlib-methods"))
+				|| (checkArrayPredicates && !off.exists("prefer-array-predicate-helpers"))
+				|| (checkStdComparison && !off.exists("prefer-std-comparison"))
+				|| (checkMapKvIter && !off.exists("prefer-map-key-value-iter"))
+				|| (checkMapDoubleLookup && !off.exists("map-double-lookup"))
+				|| (checkMathSqrt && !off.exists("prefer-math-sqrt"))
+				|| (checkInlineArrayContains && !off.exists("inline-array-contains"))
+				|| (checkUnusedParam && !off.exists("unused-parameter"))
+				|| (checkMutateIter && !off.exists("mutate-collection-during-iteration"))
+				|| (checkIdentityTernary && !off.exists("identity-ternary"))
+				|| (checkMixedLogical && !off.exists("mixed-logical-operators"))
+				|| (checkNoUnwrap && !off.exists("no-unwrap"))
+				|| (checkNoCheckedCast && !off.exists("no-checked-cast"))
+				|| (checkNoNestedTernary && !off.exists("no-nested-ternary"))
+				|| (checkNoChainedAssign && !off.exists("no-chained-assignment"))
+				|| (checkMaxParams && !off.exists("max-parameters"))
+				|| (checkSentinelExtrema && !off.exists("sentinel-extrema-literal"));
 			var errorProgram = needsErrorAst ? UnwrapInTryLint.parseProgram(file) : null;
-			var unwrapInTries = checkUnwrapInTry && !off.exists("unwrap-in-try")
-				&& errorProgram != null ? UnwrapInTryLint.findInProgram(errorProgram) : [];
-			var silentCatches = checkSilentCatch && !off.exists("silent-catch")
-				&& errorProgram != null ? SilentCatchLint.findInProgram(file, errorProgram) : [];
-			var catchCleanupDefers = checkCatchCleanupDefer && !off.exists("catch-cleanup-defer")
-				&& errorProgram != null ? CatchCleanupDeferLint.findInProgram(file, errorProgram) : [];
-			var unsafeCasts = checkNoUnsafeCast && !off.exists("no-unsafe-cast")
-				&& errorProgram != null ? NoUnsafeCastLint.findInProgram(errorProgram) : [];
-			var dynamicTypes = checkNoDynamic && !off.exists("no-dynamic")
-				&& errorProgram != null ? NoDynamicLint.findInProgram(errorProgram) : [];
+			var unwrapInTries = (checkUnwrapInTry && !off.exists("unwrap-in-try")
+				&& errorProgram != null) ? UnwrapInTryLint.findInProgram(errorProgram) : [];
+			var silentCatches = (checkSilentCatch && !off.exists("silent-catch")
+				&& errorProgram != null) ? SilentCatchLint.findInProgram(file, errorProgram) : [];
+			var catchCleanupDefers = (checkCatchCleanupDefer && !off.exists("catch-cleanup-defer")
+				&& errorProgram != null) ? CatchCleanupDeferLint.findInProgram(file, errorProgram) : [];
+			var unsafeCasts = (checkNoUnsafeCast && !off.exists("no-unsafe-cast")
+				&& errorProgram != null) ? NoUnsafeCastLint.findInProgram(errorProgram) : [];
+			var dynamicTypes = (checkNoDynamic && !off.exists("no-dynamic")
+				&& errorProgram != null) ? NoDynamicLint.findInProgram(errorProgram) : [];
 			var untypedUses = checkNoUntyped && !off.exists("no-untyped")
 				? NoUntypedLint.find(path, source, errorProgram, code) : [];
-			var nullSafetyOffs = checkNoNullSafetyOff && !off.exists("no-null-safety-off")
-				&& errorProgram != null ? NoNullSafetyOffLint.findInProgram(errorProgram) : [];
-			var missingDisposables = checkDisposableInterface && !off.exists("disposable-interface")
-				&& errorProgram != null ? DisposableInterfaceLint.findInProgram(file, errorProgram) : [];
-			var nanComparisons = checkNanComparison && !off.exists("nan-comparison")
-				&& errorProgram != null ? NanComparisonLint.findInProgram(errorProgram) : [];
-			var duplicateBranches = checkDuplicateBranch && !off.exists("duplicate-branch")
-				&& errorProgram != null ? DuplicateBranchLint.findInProgram(errorProgram) : [];
-			var mathRoundOverflows = checkMathRoundOverflow && !off.exists("math-round-overflow")
-				&& errorProgram != null ? MathRoundOverflowLint.findInProgram(errorProgram) : [];
-			var bindings = (checkFinals && !off.exists("prefer-final"))
-				|| (checkShadows && !off.exists("shadowed-local"))
+			var nullSafetyOffs = (checkNoNullSafetyOff && !off.exists("no-null-safety-off")
+				&& errorProgram != null) ? NoNullSafetyOffLint.findInProgram(errorProgram) : [];
+			var missingDisposables = (checkDisposableInterface && !off.exists("disposable-interface")
+				&& errorProgram != null) ? DisposableInterfaceLint.findInProgram(file, errorProgram) : [];
+			var nanComparisons = (checkNanComparison && !off.exists("nan-comparison")
+				&& errorProgram != null) ? NanComparisonLint.findInProgram(errorProgram) : [];
+			var duplicateBranches = (checkDuplicateBranch && !off.exists("duplicate-branch")
+				&& errorProgram != null) ? DuplicateBranchLint.findInProgram(errorProgram) : [];
+			var mathRoundOverflows = (checkMathRoundOverflow && !off.exists("math-round-overflow")
+				&& errorProgram != null) ? MathRoundOverflowLint.findInProgram(errorProgram) : [];
+			var nullIdioms = (errorProgram != null && ((checkNullCoalesce && !off.exists("prefer-null-coalesce"))
+				|| (checkSafeNav && !off.exists("prefer-safe-navigation"))))
+				? NullIdiomsLint.findInProgram(file, errorProgram,
+				checkNullCoalesce && !off.exists("prefer-null-coalesce"),
+				checkSafeNav && !off.exists("prefer-safe-navigation"))
+				: {coalesce: [], safeNav: []};
+			var nullCoalesces = nullIdioms.coalesce;
+			var safeNavs = nullIdioms.safeNav;
+			var singleVars = (checkSingleVar && !off.exists("single-declarator-per-var")
+				&& code != null) ? StyleIdiomsLint.findSingleDeclaratorPerVar(code, source) : [];
+			var modernFnTypes = (checkModernFnType && !off.exists("modern-function-type")
+				&& code != null) ? StyleIdiomsLint.findModernFunctionType(code, source) : [];
+			var inlineFinals = (checkInlineFinal && !off.exists("prefer-inline-final")
+				&& code != null) ? StyleIdiomsLint.findPreferInlineFinal(code) : [];
+			var redundantOptParams = (checkRedundantOptParam && !off.exists("redundant-optional-param")
+				&& code != null) ? StyleIdiomsLint.findRedundantOptionalParam(code, source) : [];
+			var samePkgImports = (checkSamePkgImport && !off.exists("redundant-same-package-import")
+				&& code != null) ? StyleIdiomsLint.findRedundantSamePackageImports(code, source, path) : [];
+			var qualifiedNames = (checkQualifiedName && !off.exists("redundant-qualified-name")
+				&& code != null) ? StyleIdiomsLint.findRedundantQualifiedNames(code, source) : [];
+			var redundantElses = (checkRedundantElse && !off.exists("redundant-else-after-jump")
+				&& code != null) ? StyleIdiomsLint.findRedundantElseAfterJump(code, source) : [];
+			var stdlibWalk = (errorProgram != null && ((checkStdlibMethods && !compatHaxe
+				&& !off.exists("prefer-stdlib-methods"))
+				|| (checkArrayPredicates && !off.exists("prefer-array-predicate-helpers"))
+				|| (checkStdComparison && !off.exists("prefer-std-comparison"))
+				|| (checkMapKvIter && !off.exists("prefer-map-key-value-iter"))
+				|| (checkMapDoubleLookup && !off.exists("map-double-lookup"))
+				|| (checkMathSqrt && !off.exists("prefer-math-sqrt"))
+				|| (checkInlineArrayContains && !off.exists("inline-array-contains"))))
+				? StdlibIdiomsLint.findInProgram(file, errorProgram,
+				checkStdlibMethods && !compatHaxe && !off.exists("prefer-stdlib-methods"),
+				checkArrayPredicates && !off.exists("prefer-array-predicate-helpers"),
+				checkStdComparison && !off.exists("prefer-std-comparison"),
+				checkMapKvIter && !off.exists("prefer-map-key-value-iter"),
+				checkMathSqrt && !off.exists("prefer-math-sqrt"),
+				checkInlineArrayContains && !off.exists("inline-array-contains"),
+				checkMapDoubleLookup && !off.exists("map-double-lookup"))
+				: null;
+			var stdlibMethods = stdlibWalk != null ? stdlibWalk.stdlibFindings : [];
+			var arrayPredicates = stdlibWalk != null ? stdlibWalk.predicateFindings : [];
+			var stdComparisons = stdlibWalk != null ? stdlibWalk.comparisonFindings : [];
+			var mapKvIters = stdlibWalk != null ? stdlibWalk.mapKvFindings : [];
+			var mapDoubleLookups = stdlibWalk != null ? stdlibWalk.mapDoubleLookupFindings : [];
+			var mathSqrts = stdlibWalk != null ? stdlibWalk.sqrtFindings : [];
+			var inlineArrayContains = stdlibWalk != null ? stdlibWalk.inlineContainsFindings : [];
+			var orphanedDocs = checkOrphanedDoc && !off.exists("orphaned-doc-comment")
+				? BugPreventionLint.findOrphanedDocComments(path, source) : [];
+			var unusedParams = (checkUnusedParam && !off.exists("unused-parameter")
+				&& errorProgram != null) ? BugPreventionLint.findUnusedParameters(errorProgram, file) : [];
+			var bugWalk = (errorProgram != null
+				&& ((checkMutateIter && !off.exists("mutate-collection-during-iteration"))
+				|| (checkIdentityTernary && !off.exists("identity-ternary"))
+				|| (checkMixedLogical && !off.exists("mixed-logical-operators"))))
+				? BugPreventionLint.findInProgram(file, errorProgram,
+				checkMutateIter && !off.exists("mutate-collection-during-iteration"),
+				checkIdentityTernary && !off.exists("identity-ternary"),
+				checkMixedLogical && !off.exists("mixed-logical-operators"))
+				: {mutateIter: [], identityTernary: [], mixedLogical: []};
+			var mutateIters = bugWalk.mutateIter;
+			var identityTernaries = bugWalk.identityTernary;
+			var mixedLogicals = bugWalk.mixedLogical;
+			var controlBraces = (checkControlBraces && !off.exists("consistent-control-braces")
+				&& code != null) ? BugPreventionLint.findConsistentControlBraces(code, source) : [];
+			var noPrivateAccesses = (checkNoPrivateAccess && !off.exists("no-private-access")
+				&& code != null) ? PolicyAndMaintainabilityLint.findNoPrivateAccess(code) : [];
+			var noAccessEscapes = (checkNoAccessEscape && !off.exists("no-access-escape")
+				&& code != null) ? PolicyAndMaintainabilityLint.findNoAccessEscape(code) : [];
+			var noWildcardImports = (checkNoWildcardImport && !off.exists("no-wildcard-import")
+				&& code != null) ? PolicyAndMaintainabilityLint.findNoWildcardImport(code) : [];
+			var policyWalk = (errorProgram != null && ((checkNoUnwrap && !off.exists("no-unwrap"))
+				|| (checkNoCheckedCast && !off.exists("no-checked-cast"))
+				|| (checkNoNestedTernary && !off.exists("no-nested-ternary"))
+				|| (checkNoChainedAssign && !off.exists("no-chained-assignment"))
+				|| (checkMaxParams && !off.exists("max-parameters"))
+				|| (checkSentinelExtrema && !off.exists("sentinel-extrema-literal"))))
+				? PolicyAndMaintainabilityLint.findInProgram(file, errorProgram,
+				checkNoUnwrap && !off.exists("no-unwrap"),
+				checkNoCheckedCast && !off.exists("no-checked-cast"),
+				checkNoNestedTernary && !off.exists("no-nested-ternary"),
+				checkNoChainedAssign && !off.exists("no-chained-assignment"),
+				checkMaxParams && !off.exists("max-parameters"),
+				checkSentinelExtrema && !off.exists("sentinel-extrema-literal"))
+				: null;
+			var noUnwraps = policyWalk != null ? policyWalk.unwraps : [];
+			var noCheckedCasts = policyWalk != null ? policyWalk.checkedCasts : [];
+			var noNestedTernaries = policyWalk != null ? policyWalk.nestedTernaries : [];
+			var noChainedAssigns = policyWalk != null ? policyWalk.chainedAssigns : [];
+			var maxParamsFindings = policyWalk != null ? policyWalk.maxParams : [];
+			var sentinelExtremas = policyWalk != null ? policyWalk.sentinelExtremas : [];
+			var bindings = ((checkFinals && !off.exists("prefer-final"))
+				|| (checkShadows && !off.exists("shadowed-local")))
 				? LocalBindingLint.find(path, source, fix && checkShadows) : null;
 			var finals = checkFinals && !off.exists("prefer-final") && bindings != null ? bindings.finals : [],
 				shadows = checkShadows && !off.exists("shadowed-local") && bindings != null ? bindings.shadows : [],
@@ -525,12 +689,28 @@ class LintCommand {
 				&& unsafeCasts.length == 0 && dynamicTypes.length == 0 && untypedUses.length == 0
 				&& nullSafetyOffs.length == 0 && missingDisposables.length == 0 && nanComparisons.length == 0
 				&& duplicateBranches.length == 0 && mathRoundOverflows.length == 0
+				&& nullCoalesces.length == 0 && safeNavs.length == 0 && singleVars.length == 0
+				&& modernFnTypes.length == 0 && inlineFinals.length == 0 && redundantOptParams.length == 0
+				&& samePkgImports.length == 0 && qualifiedNames.length == 0 && redundantElses.length == 0
+				&& stdlibMethods.length == 0
+				&& arrayPredicates.length == 0 && stdComparisons.length == 0 && mapKvIters.length == 0
+				&& mapDoubleLookups.length == 0
+				&& mathSqrts.length == 0 && inlineArrayContains.length == 0 && orphanedDocs.length == 0
+				&& unusedParams.length == 0 && mutateIters.length == 0 && identityTernaries.length == 0
+				&& mixedLogicals.length == 0 && controlBraces.length == 0 && noPrivateAccesses.length == 0
+				&& noAccessEscapes.length == 0 && noWildcardImports.length == 0 && noUnwraps.length == 0
+				&& noCheckedCasts.length == 0 && noNestedTernaries.length == 0 && noChainedAssigns.length == 0
+				&& maxParamsFindings.length == 0 && sentinelExtremas.length == 0
 				&& finals.length == 0 && shadows.length == 0)
 				continue;
 			var fixableCatchStrings = [for (item in catchStrings) if (item.edits != null) item];
 			var unfixableCatchStrings = catchStrings.length - fixableCatchStrings.length;
 			var fixableDisposables = [for (item in missingDisposables) if (item.insertAt >= 0) item],
-				fixableShadows = [for (rename in renames) if (rename.edits.length > 0) rename];
+				fixableShadows = [for (rename in renames) if (rename.edits.length > 0) rename],
+				fixableInlineContains = [for (item in inlineArrayContains) if (item.replacement != null) item],
+				fixableMixedLogicals = [for (item in mixedLogicals) if (item.replacement != null) item],
+				fixableControlBraces = [for (item in controlBraces) if (item.edits.length > 0) item],
+				fixableChainedAssigns = [for (item in noChainedAssigns) if (item.replacement != null) item];
 			found += unused.length + unordered.length + redundant.length + lambdas.length + emptied.length
 				+ booleans.length + initializers.length + statics.length + classViews.length + legacyProperties.length
 				+ redundantNews.length + escapingMetas.length + objectInitShorthands.length
@@ -538,13 +718,29 @@ class LintCommand {
 				+ catchExceptions.length + catchStrings.length + unwrapInTries.length + silentCatches.length
 				+ catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length + untypedUses.length
 				+ nullSafetyOffs.length + missingDisposables.length + nanComparisons.length
-				+ duplicateBranches.length + mathRoundOverflows.length + finals.length + shadows.length;
+				+ duplicateBranches.length + mathRoundOverflows.length + nullCoalesces.length + safeNavs.length
+				+ singleVars.length + modernFnTypes.length + inlineFinals.length + redundantOptParams.length
+				+ samePkgImports.length + qualifiedNames.length + redundantElses.length + stdlibMethods.length
+				+ arrayPredicates.length + stdComparisons.length + mapKvIters.length + mapDoubleLookups.length
+				+ mathSqrts.length + inlineArrayContains.length + orphanedDocs.length
+				+ unusedParams.length + mutateIters.length + identityTernaries.length + mixedLogicals.length
+				+ controlBraces.length + noPrivateAccesses.length + noAccessEscapes.length + noWildcardImports.length
+				+ noUnwraps.length + noCheckedCasts.length + noNestedTernaries.length + noChainedAssigns.length
+				+ maxParamsFindings.length + sentinelExtremas.length + finals.length + shadows.length;
 			unfixableFound += statics.length + classViews.length + (shadows.length - fixableShadows.length)
 				+ unwrapInTries.length
 				+ silentCatches.length + catchCleanupDefers.length + unsafeCasts.length + dynamicTypes.length
 				+ untypedUses.length + nullSafetyOffs.length
 				+ (missingDisposables.length - fixableDisposables.length) + nanComparisons.length
-				+ duplicateBranches.length + mathRoundOverflows.length + unfixableCatchStrings;
+				+ duplicateBranches.length + mathRoundOverflows.length + unfixableCatchStrings + mapKvIters.length
+				+ mapDoubleLookups.length + (inlineArrayContains.length - fixableInlineContains.length)
+				+ orphanedDocs.length + unusedParams.length + mutateIters.length + identityTernaries.length
+				+ (mixedLogicals.length - fixableMixedLogicals.length)
+				+ (controlBraces.length - fixableControlBraces.length) + noPrivateAccesses.length
+				+ noAccessEscapes.length + noWildcardImports.length + noUnwraps.length + noCheckedCasts.length
+				+ noNestedTernaries.length + (noChainedAssigns.length - fixableChainedAssigns.length)
+				+ maxParamsFindings.length
+				+ sentinelExtremas.length;
 			for (item in unused)
 				Sys.println('$path:${file.lineAt(item.start)}: unused import ${item.path}');
 			for (block in unordered)
@@ -602,10 +798,76 @@ class LintCommand {
 			for (item in missingDisposables)
 				Sys.println('$path:${file.lineAt(item.start)}: Class "${item.className}" declares public function dispose():Void without implementing std.Disposable');
 			for (item in nanComparisons)
-				Sys.println('$path:${file.lineAt(item.start)}: Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead');
+				if (item.selfName != null)
+					Sys.println('$path:${file.lineAt(item.start)}: Self-comparison "${item.selfName} ${item.op} ${item.selfName}" '
+						+ '(if testing Float NaN, use ${item.op == "!=" ? '${item.selfName}.isNaN()' : '!${item.selfName}.isNaN()'} or .isFinite(); otherwise this is a bug)');
+				else
+					Sys.println('$path:${file.lineAt(item.start)}: Comparing with Math.NaN using "${item.op}" is always ${item.op == "==" ? "false" : "true"}; use ${item.op == "==" ? "Math.isNaN(x)" : "!Math.isNaN(x)"} instead');
 			for (item in duplicateBranches)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (item in mathRoundOverflows)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in nullCoalesces)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in safeNavs)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in singleVars)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in modernFnTypes)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in inlineFinals)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in redundantOptParams)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in samePkgImports)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in qualifiedNames)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in redundantElses)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in stdlibMethods)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in arrayPredicates)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in stdComparisons)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mapKvIters)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mapDoubleLookups)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mathSqrts)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in inlineArrayContains)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in orphanedDocs)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in unusedParams)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mutateIters)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in identityTernaries)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in mixedLogicals)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in controlBraces)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noPrivateAccesses)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noAccessEscapes)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noWildcardImports)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noUnwraps)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noCheckedCasts)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noNestedTernaries)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in noChainedAssigns)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in maxParamsFindings)
+				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
+			for (item in sentinelExtremas)
 				Sys.println('$path:${file.lineAt(item.start)}: ${item.message}');
 			for (candidate in finals)
 				Sys.println('$path:${file.lineAt(candidate.start)}: '
@@ -631,14 +893,27 @@ class LintCommand {
 					+ (catchExceptions.length > 0 ? 1 : 0) + (fixableCatchStrings.length > 0 ? 1 : 0)
 					+ (legacyProperties.length > 0 ? 1 : 0) + (finals.length > 0 ? 1 : 0)
 					+ (fixableDisposables.length > 0 ? 1 : 0) + (fixableShadows.length > 0 ? 1 : 0)
+					+ (nullCoalesces.length > 0 ? 1 : 0) + (safeNavs.length > 0 ? 1 : 0)
+					+ (singleVars.length > 0 ? 1 : 0) + (modernFnTypes.length > 0 ? 1 : 0)
+					+ (inlineFinals.length > 0 ? 1 : 0) + (redundantOptParams.length > 0 ? 1 : 0)
+					+ (samePkgImports.length > 0 ? 1 : 0) + (qualifiedNames.length > 0 ? 1 : 0)
+					+ (redundantElses.length > 0 ? 1 : 0)
+					+ (stdlibMethods.length > 0 ? 1 : 0) + (arrayPredicates.length > 0 ? 1 : 0)
+					+ (stdComparisons.length > 0 ? 1 : 0) + (mathSqrts.length > 0 ? 1 : 0)
+					+ (fixableInlineContains.length > 0 ? 1 : 0) + (fixableMixedLogicals.length > 0 ? 1 : 0)
+					+ (fixableControlBraces.length > 0 ? 1 : 0) + (fixableChainedAssigns.length > 0 ? 1 : 0)
 					+ (lambdas.length > 0 ? 1 : 0);
 				if (fixableCount == 0 && unordered.length == 0)
 					continue;
 				var config = projects.forFile(path),
 					wasFormatted = Formatter.format(source, config) == source,
 					edited:String;
-				// A propagation or single-arm switch can hold another, which only the step by step rewrite reaches.
-				if (fixableCount <= 1 && resultTrySwitches.length == 0 && singleArmSwitches.length == 0) {
+				// A propagation, single-arm switch, null idiom, or brace rewrite can nest, which step-by-step handles safely.
+				if (fixableCount <= 1 && resultTrySwitches.length == 0 && singleArmSwitches.length == 0
+					&& nullCoalesces.length == 0 && safeNavs.length == 0 && redundantElses.length == 0
+					&& fixableControlBraces.length == 0 && stdlibMethods.length == 0
+					&& fixableInlineContains.length == 0 && fixableMixedLogicals.length == 0
+					&& !(singleVars.length > 0 && checkFinals)) {
 					var edits = new SourceEdits(file);
 					for (item in redundant)
 						edits.replace(item.removeStart, item.removeEnd, "");
@@ -673,6 +948,36 @@ class LintCommand {
 					for (rename in fixableShadows)
 						for (edit in rename.edits)
 							edits.replace(edit.start, edit.end, edit.text);
+					for (item in singleVars)
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+					for (item in modernFnTypes)
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+					for (item in inlineFinals)
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+					for (item in redundantOptParams)
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+					for (item in samePkgImports)
+						for (edit in item.edits)
+							edits.removeStatement(edit.start, edit.end);
+					for (item in qualifiedNames)
+						for (edit in item.edits)
+							edits.replace(edit.start, edit.end, edit.text);
+					for (item in arrayPredicates)
+						if (item.replacement != null)
+							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in stdComparisons)
+						if (item.replacement != null)
+							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in mathSqrts)
+						if (item.replacement != null)
+							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+					for (item in fixableChainedAssigns)
+						if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
+							edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
 					for (lambda in lambdas)
 						if (lambda.proven)
 							FunctionLambdas.convert(edits, lambda);
@@ -821,6 +1126,34 @@ class LintCommand {
 				throw new InternalError('Rule "math-round-overflow" has no fix: use Float.roundTo(places), Math.fround(...), or x.round().toInt64()');
 			case "mutex-defer-release":
 				throw new InternalError('Rule "mutex-defer-release" has no fix: add "defer <receiver>.release();" after acquire()');
+			case "prefer-map-key-value-iter":
+				throw new InternalError('Rule "prefer-map-key-value-iter" has no fix: rewrite the loop as "for (key => value in map)"');
+			case "map-double-lookup":
+				throw new InternalError('Rule "map-double-lookup" has no fix: bind "final v = map.get(k);" and check null instead of exists + get');
+			case "orphaned-doc-comment":
+				throw new InternalError('Rule "orphaned-doc-comment" has no fix: move the orphaned doc comment to its declaration or remove it');
+			case "unused-parameter":
+				throw new InternalError('Rule "unused-parameter" has no fix: remove each unused parameter or prefix its name with "_"');
+			case "mutate-collection-during-iteration":
+				throw new InternalError('Rule "mutate-collection-during-iteration" has no fix: snapshot keys or elements before mutating the collection');
+			case "identity-ternary":
+				throw new InternalError('Rule "identity-ternary" has no fix: remove the tautological ternary or fix its condition');
+			case "no-private-access":
+				throw new InternalError('Rule "no-private-access" has no fix: replace @:privateAccess with internal visibility or typed accessors');
+			case "no-access-escape":
+				throw new InternalError('Rule "no-access-escape" has no fix: replace @:access(...) with internal visibility or typed public APIs');
+			case "no-unwrap":
+				throw new InternalError('Rule "no-unwrap" has no fix: handle or propagate the Result instead of calling .unwrap()');
+			case "no-checked-cast":
+				throw new InternalError('Rule "no-checked-cast" has no fix: replace cast(expr, Type) with typed abstractions, "as?", or "is"');
+			case "no-nested-ternary":
+				throw new InternalError('Rule "no-nested-ternary" has no fix: rewrite nested ternaries with if/else, switch, or ??');
+			case "no-wildcard-import":
+				throw new InternalError('Rule "no-wildcard-import" has no fix: replace wildcard imports with explicit type imports');
+			case "max-parameters":
+				throw new InternalError('Rule "max-parameters" has no fix: group related parameters into an options struct or typedef');
+			case "sentinel-extrema-literal":
+				throw new InternalError('Rule "sentinel-extrema-literal" has no fix: replace magic extrema literals with Math.POSITIVE_INFINITY / Math.NEGATIVE_INFINITY');
 			default:
 		}
 	}
@@ -830,7 +1163,7 @@ class LintCommand {
 	 * modified the source so token offsets stay exact and edits never overlap.
 	 */
 	static function applyMultiRuleFixes(path:String, source:String, selected:Map<String, Bool>, off:Map<String, Bool>,
-			compatHaxe:Bool, resolve:String->Null<ImportTarget>, typedLambdaFiles:Array<String>):String {
+			compatHaxe:Bool, resolve:(String) -> Null<ImportTarget>, typedLambdaFiles:Array<String>):String {
 		var edited = source;
 		function applyStep(apply:(file:SourceFile, code:Null<Array<compiler.formatter.FormatToken>>,
 			edits:SourceEdits) -> Bool, needsCode:Bool):Bool {
@@ -885,7 +1218,7 @@ class LintCommand {
 			}, true);
 		if (selected.exists("function-lambda") && !off.exists("function-lambda"))
 			applyStep((_, _, edits) -> {
-				var items = try FunctionLambdas.find(path, edited) catch (_:haxe.Exception)[];
+				var items = try FunctionLambdas.find(path, edited) catch (_:haxe.Exception) [];
 				var converted = false;
 				for (lambda in items)
 					if (lambda.proven) {
@@ -957,6 +1290,169 @@ class LintCommand {
 					edits.replace(call.start, call.end, "truncate");
 				return items.length > 0;
 			}, true);
+		if (selected.exists("single-declarator-per-var") && !off.exists("single-declarator-per-var"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findSingleDeclaratorPerVar(code, edited);
+				for (item in items)
+					for (edit in item.edits)
+						edits.replace(edit.start, edit.end, edit.text);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("consistent-control-braces") && !off.exists("consistent-control-braces"))
+			while (applyStep((_, code, edits) -> {
+				var items = code == null ? [] : BugPreventionLint.findConsistentControlBraces(code, edited);
+				var firstFixable:Null<BraceFinding> = null;
+				for (item in items)
+					if (item.edits.length > 0) {
+						firstFixable = item;
+						break;
+					}
+				if (firstFixable == null)
+					return false;
+				for (edit in firstFixable.edits)
+					edits.replace(edit.start, edit.end, edit.text);
+				return true;
+			}, true)) {}
+		if (selected.exists("redundant-else-after-jump") && !off.exists("redundant-else-after-jump"))
+			while (applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findRedundantElseAfterJump(code, edited);
+				if (items.length == 0 || items[0].edits.length == 0)
+					return false;
+				for (edit in items[0].edits)
+					edits.replace(edit.start, edit.end, edit.text);
+				return true;
+			}, true)) {}
+		if (selected.exists("prefer-null-coalesce") && !off.exists("prefer-null-coalesce"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : NullIdiomsLint.findInProgram(file, program, true, false).coalesce;
+				if (items.length == 0)
+					return false;
+				var nonOverlapping = nonOverlappingNullIdioms(items);
+				for (item in nonOverlapping)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return nonOverlapping.length > 0;
+			}, false)) {}
+		if (selected.exists("prefer-safe-navigation") && !off.exists("prefer-safe-navigation"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : NullIdiomsLint.findInProgram(file, program, false, true).safeNav;
+				if (items.length == 0)
+					return false;
+				var nonOverlapping = nonOverlappingNullIdioms(items);
+				for (item in nonOverlapping)
+					edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				return nonOverlapping.length > 0;
+			}, false)) {}
+		if (selected.exists("modern-function-type") && !off.exists("modern-function-type"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findModernFunctionType(code, edited);
+				for (item in items)
+					for (edit in item.edits)
+						edits.replace(edit.start, edit.end, edit.text);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("prefer-inline-final") && !off.exists("prefer-inline-final"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findPreferInlineFinal(code);
+				for (item in items)
+					for (edit in item.edits)
+						edits.replace(edit.start, edit.end, edit.text);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("redundant-optional-param") && !off.exists("redundant-optional-param"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findRedundantOptionalParam(code, edited);
+				for (item in items)
+					for (edit in item.edits)
+						edits.replace(edit.start, edit.end, edit.text);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("prefer-stdlib-methods") && !compatHaxe && !off.exists("prefer-stdlib-methods"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, true, false, false,
+					false, false, false).stdlibFindings;
+				var applied = applyFirstNonOverlappingStdlib(items, edits);
+				return applied;
+			}, false)) {}
+		if (selected.exists("prefer-array-predicate-helpers") && !off.exists("prefer-array-predicate-helpers"))
+			applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, false, true, false,
+					false, false, false).predicateFindings;
+				return applyFirstNonOverlappingStdlib(items, edits);
+			}, false);
+		if (selected.exists("prefer-std-comparison") && !off.exists("prefer-std-comparison"))
+			applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, false, false, true,
+					false, false, false).comparisonFindings;
+				return applyFirstNonOverlappingStdlib(items, edits);
+			}, false);
+		if (selected.exists("prefer-math-sqrt") && !off.exists("prefer-math-sqrt"))
+			applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, false, false, false,
+					false, true, false).sqrtFindings;
+				return applyFirstNonOverlappingStdlib(items, edits);
+			}, false);
+		if (selected.exists("inline-array-contains") && !off.exists("inline-array-contains"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : StdlibIdiomsLint.findInProgram(file, program, false, false, false,
+					false, false, true).inlineContainsFindings;
+				return applyFirstNonOverlappingStdlib(items, edits);
+			}, false)) {}
+		if (selected.exists("mixed-logical-operators") && !off.exists("mixed-logical-operators"))
+			while (applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : BugPreventionLint.findInProgram(file, program, false, false,
+					true).mixedLogical;
+				var sorted:Array<{start:Int, end:Int, text:String}> = [];
+				for (item in items)
+					if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null)
+						sorted.push({start: item.replaceStart, end: item.replaceEnd, text: item.replacement});
+				sorted.sort((a, b) -> a.start - b.start);
+				var lastEnd = -1;
+				var applied = false;
+				for (edit in sorted)
+					if (edit.start >= lastEnd) {
+						edits.replace(edit.start, edit.end, edit.text);
+						lastEnd = edit.end;
+						applied = true;
+					}
+				return applied;
+			}, false)) {}
+		if (selected.exists("no-chained-assignment") && !off.exists("no-chained-assignment"))
+			applyStep((file, _, edits) -> {
+				var program = UnwrapInTryLint.parseProgram(file);
+				var items = program == null ? [] : PolicyAndMaintainabilityLint.findInProgram(file, program, false,
+					false, false, true, false, false).chainedAssigns;
+				var applied = false;
+				for (item in items)
+					if (item.replaceStart != null && item.replaceEnd != null && item.replacement != null) {
+						edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+						applied = true;
+					}
+				return applied;
+			}, false);
+		if (selected.exists("redundant-same-package-import") && !off.exists("redundant-same-package-import"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findRedundantSamePackageImports(code, edited, path);
+				for (item in items)
+					for (edit in item.edits)
+						edits.removeStatement(edit.start, edit.end);
+				return items.length > 0;
+			}, true);
+		if (selected.exists("redundant-qualified-name") && !off.exists("redundant-qualified-name"))
+			applyStep((_, code, edits) -> {
+				var items = code == null ? [] : StyleIdiomsLint.findRedundantQualifiedNames(code, edited);
+				for (item in items)
+					for (edit in item.edits)
+						edits.replace(edit.start, edit.end, edit.text);
+				return items.length > 0;
+			}, true);
 		if (selected.exists("prefer-final") && !off.exists("prefer-final"))
 			applyStep((_, _, edits) -> {
 				var bindings = LocalBindingLint.find(path, edited);
@@ -997,6 +1493,36 @@ class LintCommand {
 				return items.length > 0;
 			}, false);
 		return edited;
+	}
+
+	static function nonOverlappingNullIdioms(items:Array<NullIdiomFinding>):Array<NullIdiomFinding> {
+		var sorted = items.copy();
+		sorted.sort((a, b) -> a.replaceStart - b.replaceStart);
+		var out:Array<NullIdiomFinding> = [];
+		var lastEnd = -1;
+		for (item in sorted) {
+			if (item.replaceStart >= lastEnd) {
+				out.push(item);
+				lastEnd = item.replaceEnd;
+			}
+		}
+		return out;
+	}
+
+	static function applyFirstNonOverlappingStdlib(items:Array<StdlibFinding>,
+			edits:SourceEdits):Bool {
+		var sorted = [for (item in items) if (item.replacement != null) item];
+		sorted.sort((a, b) -> a.replaceStart - b.replaceStart);
+		var lastEnd = -1;
+		var applied = false;
+		for (item in sorted) {
+			if (item.replacement != null && item.replaceStart >= lastEnd) {
+				edits.replace(item.replaceStart, item.replaceEnd, item.replacement);
+				lastEnd = item.replaceEnd;
+				applied = true;
+			}
+		}
+		return applied;
 	}
 
 	/**

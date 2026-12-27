@@ -213,6 +213,30 @@ class DuplicateBranchLint {
 				null;
 		};
 
+	/** For `x == const` or `const == x`, returns the scrutinee path `x`; otherwise null. */
+	static function eqScrutinee(expr:AstExpression):Null<String>
+		return switch unwrapAnnotatedExpr(expr) {
+			case Equal(l, r, _):
+				var lp = simplePath(l);
+				if (lp != null && isConstExpr(r))
+					lp;
+				else {
+					var rp = simplePath(r);
+					rp != null && isConstExpr(l) ? rp : null;
+				}
+			default:
+				null;
+		};
+
+	static function isConstExpr(expr:AstExpression):Bool
+		return switch unwrapAnnotatedExpr(expr) {
+			case IntegerLiteral(_, _) | FloatLiteral(_, _) | StringLiteral(_, _) | BoolLiteral(_, _)
+				| NullLiteral(_):
+				true;
+			default:
+				false;
+		};
+
 	static function isPureExpr(expr:AstExpression):Bool
 		return switch expr {
 			case AnnotatedExpression(_, inner, _) | Member(inner, _, _) | Negate(inner, _) | Not(inner, _)
@@ -549,7 +573,46 @@ class DuplicateBranchLint {
 				| Range(l, r, _) | Index(l, r, _) | Extractor(l, r, _):
 				walkExpr(l);
 				walkExpr(r);
-			case Conditional(c, t, f, _):
+			case Conditional(c, t, f, span):
+				if (isPureExpr(t)) {
+					var tk = exprKey(t);
+					if (tk != null) {
+						if (isPureExpr(f) && exprKey(f) == tk) {
+							findings.push({
+								start: span.start,
+								message: "Duplicate branch expression in ternary operator"
+							});
+						} else {
+							// Check chained ternary `x == A ? V : x == B ? W : V` where every condition is a mutually
+							// exclusive equality check on the same scrutinee and the first arm duplicates the fallback.
+							var scrutinee = eqScrutinee(c);
+							if (scrutinee != null) {
+								var tail = unwrapAnnotatedExpr(f);
+								var depth = 0;
+								var exclusive = true;
+								while (depth < 16) {
+									switch tail {
+										case Conditional(nextC, _, nextF, _):
+											if (eqScrutinee(nextC) != scrutinee) {
+												exclusive = false;
+												break;
+											}
+											tail = unwrapAnnotatedExpr(nextF);
+											depth++;
+										default:
+											break;
+									}
+								}
+								if (exclusive && depth > 0 && isPureExpr(tail) && exprKey(tail) == tk) {
+									findings.push({
+										start: span.start,
+										message: "Ternary branch duplicates the final fallback expression"
+									});
+								}
+							}
+						}
+					}
+				}
 				walkExpr(c);
 				walkExpr(t);
 				walkExpr(f);

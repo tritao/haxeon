@@ -19,6 +19,7 @@ class LspLintMain {
 		objectInitializerFixes();
 		singleArmSwitchFixes();
 		unsafeCastFixes();
+		qualityRuleQuickFixes();
 		Sys.println("PASS: LspLintMain");
 	}
 
@@ -570,6 +571,73 @@ class LspLintMain {
 		assertTrue(res.error == null, 'textDocument/diagnostic failed: ${Json.stringify(res)}');
 		assertEqual(res.result.kind, "full", "Expected full diagnostic report");
 		return cast res.result.items;
+	}
+
+	static function qualityRuleQuickFixes():Void {
+		var root = createTempDir("lsp-lint-quality");
+		try {
+			File.saveContent(Path.join([root, "haxeon.toml"]),
+				'[package]\nname = "demo-quality"\nversion = "0.1.0"\n\n[lint]\nenable = ["prefer-null-coalesce", "prefer-safe-navigation", "prefer-inline-final", "orphaned-doc-comment", "unused-parameter"]\n');
+			FileSystem.createDirectory(Path.join([root, "src"]));
+			var filePath = Path.join([root, "src", "Quality.hx"]);
+			var uri = FileUri.fromPath(filePath);
+			var source = [
+				'/** Orphaned doc. */',
+				'/** Attached doc. */',
+				'class Quality {',
+				'\tpublic static inline var LIMIT = 10;',
+				'\tstatic function f(a:Null<String>, unused:Int):String {',
+				'\t\tfinal x = a == null ? "def" : a;',
+				'\t\tfinal n = a == null ? null : a.length;',
+				'\t\treturn x + Std.string(n);',
+				'\t}',
+				'}',
+				''
+			].join("\n");
+
+			var protocol = makeProtocol(root);
+			var messages = openDocument(protocol, uri, source);
+			var pushed = findPublishedDiagnostics(messages, uri);
+			var coalesceDiag = findLintDiagnostic(pushed, "prefer-null-coalesce");
+			var safeNavDiag = findLintDiagnostic(pushed, "prefer-safe-navigation");
+			var inlineFinalDiag = findLintDiagnostic(pushed, "prefer-inline-final");
+			if (coalesceDiag == null)
+				throw new haxe.Exception("Expected prefer-null-coalesce diagnostic in LSP");
+			if (safeNavDiag == null)
+				throw new haxe.Exception("Expected prefer-safe-navigation diagnostic in LSP");
+			if (inlineFinalDiag == null)
+				throw new haxe.Exception("Expected prefer-inline-final diagnostic in LSP");
+			assertTrue(findLintDiagnostic(pushed, "orphaned-doc-comment") != null,
+				"Expected orphaned-doc-comment diagnostic in LSP");
+			assertTrue(findLintDiagnostic(pushed, "unused-parameter") != null,
+				"Expected unused-parameter diagnostic in LSP");
+
+			var coalesceActions = requestCodeActions(protocol, 90, uri, coalesceDiag.range);
+			var coalesceFix = findQuickFix(coalesceActions, "prefer-null-coalesce");
+			if (coalesceFix == null)
+				throw new haxe.Exception("Expected quickfix for prefer-null-coalesce");
+			var fixedCoalesce = applyLspEdits(source, uri, filePath, workspaceChangesFor(coalesceFix, uri));
+			assertTrue(fixedCoalesce.indexOf('a ?? "def"') >= 0, "Expected prefer-null-coalesce quickfix rewrite");
+
+			var safeNavActions = requestCodeActions(protocol, 91, uri, safeNavDiag.range);
+			var safeNavFix = findQuickFix(safeNavActions, "prefer-safe-navigation");
+			if (safeNavFix == null)
+				throw new haxe.Exception("Expected quickfix for prefer-safe-navigation");
+			var fixedSafeNav = applyLspEdits(source, uri, filePath, workspaceChangesFor(safeNavFix, uri));
+			assertTrue(fixedSafeNav.indexOf("a?.length") >= 0, "Expected prefer-safe-navigation quickfix rewrite");
+
+			var inlineFinalActions = requestCodeActions(protocol, 92, uri, inlineFinalDiag.range);
+			var inlineFinalFix = findQuickFix(inlineFinalActions, "prefer-inline-final");
+			if (inlineFinalFix == null)
+				throw new haxe.Exception("Expected quickfix for prefer-inline-final");
+			var fixedInline = applyLspEdits(source, uri, filePath, workspaceChangesFor(inlineFinalFix, uri));
+			assertTrue(fixedInline.indexOf("static inline final LIMIT = 10;") >= 0,
+				"Expected prefer-inline-final quickfix rewrite");
+		} catch (e:haxe.Exception) {
+			FileTree.remove(root);
+			throw e;
+		}
+		FileTree.remove(root);
 	}
 
 	static function requestCodeActions(protocol:LspProtocol, id:Int, uri:String, range:Dynamic):Array<Dynamic> {
