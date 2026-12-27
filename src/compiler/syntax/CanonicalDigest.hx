@@ -19,6 +19,9 @@ enum abstract PositionsCount(Int) {
 
 	/** By offset: a generic function's specializations name their lambdas and debug mappings by offset. */
 	var Offsets = 2;
+
+	/** By file, line, and anchor-relative byte offsets: a generic owner method's IR positions count from its declaration anchor. */
+	var RelativeOffsets = 3;
 }
 
 /**
@@ -38,6 +41,7 @@ class CanonicalDigest {
 
 	final digest:WideDigest;
 	var positions = PositionsCount.Ignored;
+	var baseOffset = 0;
 	var skippedParts:Null<Array<String>> = null;
 
 	public function new(digest:WideDigest) {
@@ -64,7 +68,8 @@ class CanonicalDigest {
 	public function representationType(type:AstType):Void
 		with(PositionsCount.Ignored, null).astType(type);
 
-	public function body(body:AstBody, positions:PositionsCount):Void {
+	public function body(body:AstBody, positions:PositionsCount, baseOffset:Int = 0):Void {
+		this.baseOffset = baseOffset;
 		with(positions, null);
 		columnarBlock(body, body.rootStart, body.rootCount);
 	}
@@ -171,6 +176,11 @@ class CanonicalDigest {
 				string(span.file.path);
 				int(span.start);
 				int(span.end);
+			case RelativeOffsets:
+				string(span.file.path);
+				int(span.file.text.length == 0 ? 0 : span.file.lineAt(span.start));
+				int(span.start - baseOffset);
+				int(span.end - baseOffset);
 		}
 	}
 

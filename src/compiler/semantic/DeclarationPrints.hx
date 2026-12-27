@@ -962,10 +962,15 @@ class DeclarationPrints {
 	/** Records the print of `fn`'s body, fact `id`, with the tag bits `tag` beside what the body itself gives. */
 	function body(id:Int, fn:AstFunction, tag:Int):Void {
 		var positions = (fn.typeParameters != null
-			&& fn.typeParameters.length > 0) ? PositionsCount.Offsets : PositionsCount.Lines;
+			&& fn.typeParameters.length > 0) ? PositionsCount.Offsets
+			: ((tag & OWNER_BODY) != 0 ? PositionsCount.RelativeOffsets : PositionsCount.Lines);
 		printOrWalk(id, fn.span, positions,
 			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
-			() -> canonical.body(fn.body, positions));
+			() -> {
+				if (positions == PositionsCount.RelativeOffsets)
+					digest.int(fn.span.end - fn.span.start);
+				canonical.body(fn.body, positions, fn.span.start);
+			});
 		// Generic methods on ordinary owners and an abstract's members also need a contract. Only OWNER_BODY triggers owner analysis.
 		var members = abstractMembers;
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets
