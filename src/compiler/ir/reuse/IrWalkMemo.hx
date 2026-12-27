@@ -16,6 +16,18 @@ enum abstract IrProviderDependency(Int) {
 	var IgnoresProviders = 1;
 }
 
+/** Whether the walk reads class `IrObject.methods` tables beyond the function list itself. */
+enum abstract IrMethodDependency(Int) {
+	/** Reads class method tables directly; any change to `object.methods` invalidates key 0. */
+	var ReadsMethods = 0;
+
+	/** Never reads `object.methods`; adding or removing inert method entries leaves key 0 unchanged. */
+	var IgnoresMethods = 1;
+
+	/** Reads `object.methods` only for non-inert functions (or methods rejected by `inertMethod`). */
+	var IgnoresInertMethods = 2;
+}
+
 /** What a program adds to what a held walk read of the one before, when it changes nothing else the walk read (`IrWalkMemo.end`). */
 typedef IrWalkGrowth = {
 	/** The functions the walk's list did not have. */
@@ -150,6 +162,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	/** Which summaries give the walk nothing (`inertWhen`); null for a walk every function that joins or leaves changes. */
 	var inert:Null<S->Bool> = null;
 	var providers:IrProviderDependency = ReadsProviders;
+	var methodsPolicy:IrMethodDependency = ReadsMethods;
+	var inertMethod:Null<(IrProgram, IrObject, IrFunction) -> Bool> = null;
 
 	/** Inert arrivals become dependencies of the held result after checking its previous reads. */
 	final joinedReads:Array<Int> = [];
@@ -228,9 +242,13 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * the provider row of an otherwise inert function.
 	 */
 	public function inertWhen(@:escaping inert:S->Bool,
-			providers:IrProviderDependency = ReadsProviders):IrWalkMemo<S, R> {
+			providers:IrProviderDependency = ReadsProviders,
+			methods:IrMethodDependency = ReadsMethods,
+			@:escaping ?inertMethod:(IrProgram, IrObject, IrFunction) -> Bool):IrWalkMemo<S, R> {
 		this.inert = inert;
 		this.providers = providers;
+		this.methodsPolicy = methods;
+		this.inertMethod = inertMethod;
 		return this;
 	}
 
@@ -297,15 +315,29 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			classes: [],
 			widened: []
 		};
+		var methodAdded:Null<Array<{object:IrObject, method:IrObjectMethod}>> = null,
+			methodRemoved:Null<Array<{object:IrObject, method:IrObjectMethod}>> = null;
 		if (known == null || !known.holds(program)) {
 			var grows = growth;
 			if (grows != null && (known == null || !known.grownClasses(program, grows.classes, grows.widened)))
 				growth = null;
+			var handledMethodOnly = false;
+			if (known != null && inert != null && read != null && methodsPolicy != ReadsMethods) {
+				var added:Array<{object:IrObject, method:IrObjectMethod}> = [],
+					removed:Array<{object:IrObject, method:IrObjectMethod}> = [];
+				if (known.methodChanges(program, added, removed)) {
+					handledMethodOnly = true;
+					methodAdded = added;
+					methodRemoved = removed;
+					methodNames = null;
+					methodsOf = null;
+				}
+			}
 			var made = IrWalkTables.of(program), stored = storedTables;
 			tables = made;
 			storedTables = null;
 			// A memo a store gave holds for tables with the digest it was written with.
-			if (known != null || !sameDigest(stored, made)) {
+			if (!handledMethodOnly && (known != null || !sameDigest(stored, made))) {
 				changedIn = revision;
 				whole = true;
 			}
@@ -321,7 +353,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			kept = this.functions,
 			count = functions.length,
 			joins = inert != null && read != null,
-			membership = count != order.length;
+			membership = count != order.length || methodAdded != null || methodRemoved != null;
 		if (membership && !joins)
 			whole = true;
 		var prev = lastFunctions,
@@ -505,7 +537,9 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			}
 		}
 		if (!whole && membership)
-			whole = !settleMembership(program, functions, read, revision);
+			whole = !settleMembership(program, functions, read, revision, methodAdded, methodRemoved);
+		if (whole)
+			changedIn = revision;
 		if (!whole)
 			return;
 		changes[0] = revision;
@@ -619,19 +653,24 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * The read of the summary of one that left is dropped: without it the walk finds what it found with it.
 	 */
 	function settleMembership(program:IrProgram, functions:Array<IrFunction>, read:Null<IrFunction->S>,
-			revision:Int):Bool {
+			revision:Int,
+			methodAdded:Null<Array<{object:IrObject, method:IrObjectMethod}>>,
+			methodRemoved:Null<Array<{object:IrObject, method:IrObjectMethod}>>):Bool {
 		var inert = this.inert, tables = this.tables, kept = this.functions, before = order;
 		if (inert == null || read == null || tables == null)
 			return false;
 		// The program's classes are the tables' (`settle`), so their method names are read once per tables.
-		var methods = methodNames;
-		if (methods == null || methodsOf != tables) {
-			methods = [];
-			for (object in program.objects)
-				for (method in object.methods)
-					methods.set(method.functionName.name, true);
-			methodNames = methods;
-			methodsOf = tables;
+		var methods:Null<Map<String, Bool>> = null;
+		if (methodsPolicy == ReadsMethods) {
+			methods = methodNames;
+			if (methods == null || methodsOf != tables) {
+				methods = [];
+				for (object in program.objects)
+					for (method in object.methods)
+						methods.set(method.functionName.name, true);
+				methodNames = methods;
+				methodsOf = tables;
+			}
 		}
 		var now = [for (fn in functions) fn.symbol.functionKey()],
 			inBefore:Array<Int> = [],
@@ -669,7 +708,20 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		}
 		inline function quiet(fn:IrFunction):Bool
 			return fn.retention == Reachable && (providers == IgnoresProviders || fn.provides.match(None))
-				&& !methods.exists(fn.name);
+				&& (methods == null || !methods.exists(fn.name));
+		var checkMethod = inertMethod,
+			inertRemovedMethodKeys:Null<Map<Int, Bool>> = null;
+		if (methodsPolicy == IgnoresInertMethods && methodRemoved != null && checkMethod != null) {
+			for (entry in methodRemoved) {
+				var key = entry.method.functionName.functionKey(),
+					fn = key < kept.length ? kept[key] : null;
+				if (fn != null && quiet(fn) && checkMethod(program, entry.object, fn)) {
+					if (inertRemovedMethodKeys == null)
+						inertRemovedMethodKeys = [];
+					inertRemovedMethodKeys.set(key, true);
+				}
+			}
+		}
 		var signatureReads:Null<Map<Int, Bool>> = null, leavers:Array<Int> = [];
 		for (key in before)
 			if (inNow[key] == 0) {
@@ -683,10 +735,12 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 					return false;
 				if (signatureReads == null)
 					signatureReads = [for (key in reads) if (key != 0 && (key - 1) & 1 == 1) key => true];
-				if (signatureReads.exists(2 * key + 2))
+				if (signatureReads.exists(2 * key + 2)
+					&& (inertRemovedMethodKeys == null || !inertRemovedMethodKeys.exists(key)))
 					return false;
 				leavers.push(key);
 			}
+		var joinerSummaries:Null<Map<Int, S>> = null;
 		for (index in 0...now.length) {
 			var key = now[index];
 			if (inBefore[key] != 0)
@@ -695,13 +749,60 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 			if (!quiet(fn))
 				return false;
 			var summary = read(fn);
-			summaries[key] = summary;
 			if (!inert(summary))
 				return false;
-			joinedReads.push(2 * key + 1);
-			changes[2 * key + 1] = revision;
-			changes[2 * key + 2] = revision;
+			if (joinerSummaries == null)
+				joinerSummaries = [];
+			joinerSummaries.set(key, summary);
 		}
+		// When class method tables changed under `IgnoresInertMethods`, verify every added/removed method entry refers to an
+		// inert function (and satisfies `inertMethod`, when declared).
+		if (methodsPolicy == IgnoresInertMethods && (methodAdded != null || methodRemoved != null)) {
+			var checkMethod = inertMethod;
+			inline function inertByKey(key:Int, obj:IrObject, fn:Null<IrFunction>, isNew:Bool):Bool {
+				if (fn == null || !quiet(fn))
+					return false;
+				var summary = isNew && joinerSummaries != null ? joinerSummaries.get(key) : null;
+				if (summary == null && key < summaries.length)
+					summary = summaries[key];
+				if (summary == null && lookupSummary != null)
+					summary = lookupSummary(fn);
+				if (summary == null)
+					summary = read(fn);
+				if (!inert(summary))
+					return false;
+				return checkMethod == null || checkMethod(program, obj, fn);
+			}
+			if (methodAdded != null)
+				for (entry in methodAdded) {
+					var key = entry.method.functionName.functionKey(),
+						fn = key < kept.length ? kept[key] : null;
+					if (inNow[key] == 0)
+						return false;
+					if (fn == null)
+						for (candidate in functions)
+							if (candidate.symbol.functionKey() == key) {
+								fn = candidate;
+								break;
+							}
+					if (!inertByKey(key, entry.object, fn, inBefore[key] == 0))
+						return false;
+				}
+			if (methodRemoved != null)
+				for (entry in methodRemoved) {
+					var key = entry.method.functionName.functionKey(),
+						fn = key < kept.length ? kept[key] : null;
+					if (!inertByKey(key, entry.object, fn, false))
+						return false;
+				}
+		}
+		if (joinerSummaries != null)
+			for (key => summary in joinerSummaries) {
+				summaries[key] = summary;
+				joinedReads.push(2 * key + 1);
+				changes[2 * key + 1] = revision;
+				changes[2 * key + 2] = revision;
+			}
 		if (leavers.length > 0) {
 			var gone:Map<Int, Bool> = [];
 			for (key in leavers) {
@@ -710,6 +811,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 				changes[2 * key + 1] = revision;
 				changes[2 * key + 2] = revision;
 				gone.set(2 * key + 1, true);
+				gone.set(2 * key + 2, true);
 			}
 			var at = 0;
 			for (key in reads)

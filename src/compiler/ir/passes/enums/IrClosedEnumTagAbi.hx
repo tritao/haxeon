@@ -50,7 +50,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("closed-tag-choice", IrTagEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrTagEscapeRecord.inert);
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrTagEscapeRecord.inert,
+		ReadsProviders, IgnoresInertMethods, compiler.ir.analysis.IrEnumEscapeReach.inertMethodSignature);
 
 	/** The fact of an enum tag: 1 when it is closed. */
 	static inline final CLOSED = 0;

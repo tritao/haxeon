@@ -72,7 +72,8 @@ class IrInlineEnumPayloads extends IrFunctionPass {
 	@:processWide("a step's declaration, only ever read")
 	public static final CHOICE =
 		IrStepKey.withValues("inline-enum-payloads-choice", IrEnumPayloadEscapeRecord.same, ESCAPES,
-		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrEnumPayloadEscapeRecord.inert);
+		compiler.ir.reuse.IrStageMemos.IrResultCodec.nameSet(), IrEnumPayloadEscapeRecord.inert,
+		ReadsProviders, IgnoresInertMethods, compiler.ir.analysis.IrEnumEscapeReach.inertMethodSignature);
 
 	public static inline final STD_STRING_WRAPPER_NAME = "$enum-payload-std-string";
 	static inline final ENUM_TEXT_PREFIX = "$enum-payload-text:";

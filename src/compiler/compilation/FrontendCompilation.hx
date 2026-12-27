@@ -266,6 +266,28 @@ class FrontendBuild {
 	public var initializers:Array<IrFunction> = [];
 	public var reflectable:Array<String> = [];
 
+	// On-demand IR generation (`IrDemandWalk`).
+	public var tablesPrepared = false;
+	public var liveInitializers:Array<IrFunction> = [];
+	public var staticInitProbes:Null<compiler.core.Symbol.SymbolMap<IrFunction>> = null;
+	public var demandReached:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
+	public var demandStubs:Array<IrFunction> = [];
+	public var demandSortedNames:Null<Array<String>> = null;
+	public var demandStubsByName:Null<Map<String, IrFunction>> = null;
+	public var demandLowered = 0;
+	public var demandSkipped = 0;
+	public var demandSkippedIds:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
+	public var demandPrunedAny = false;
+	public var demandChangedUnits:Array<{
+		module:String,
+		fn:compiler.types.TypedAst.TypedFunction,
+		previous:Null<IrFunction>,
+		generated:Bool
+	}> = [];
+	public var demandPreviousIr:Map<String, IrFunction> = [];
+	public var unreachedRuntimeFlags = 0;
+	public var unreachedFastPaths:Array<String> = [];
+
 	// The IR pipeline and what it changed.
 	public var ir(get, set):IrProgram;
 	var _ir:Null<IrProgram> = null;
@@ -798,6 +820,12 @@ class FrontendCompilation {
 			build.loweringFactsChanged = false;
 			build.runtimeDependencies = [];
 			build.releasedBodies.truncate(0);
+			build.staticInitProbes = null;
+			build.liveInitializers = [];
+			build.demandReached = null;
+			build.demandStubs = [];
+			build.demandChangedUnits = [];
+			build.demandPreviousIr = [];
 			build.cachedNames = [];
 			build.semanticAssembly = SemanticAssembly.summaryOnly(build.semanticAssembly,
 				context.options.checkReuse || Sys.getEnv("HAXEON_EXPLAIN_INVALIDATION") != null);

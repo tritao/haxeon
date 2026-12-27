@@ -273,6 +273,52 @@ class IrObjectTools {
 		return gained != null && gained.length == 0;
 	}
 
+	/** `sameShape` but for the classes' method tables: name, kind, base, role, interfaces, native layout, optional fields and fields. */
+	public static function sameShapeBesideMethods(left:IrObject, right:IrObject):Bool {
+		if (left == right)
+			return true;
+		if (left.name != right.name || left.isValue != right.isValue || left.base != right.base
+			|| !sameRole(left, right) || !sameNames(left.interfaces, right.interfaces)
+			|| !sameNativeLayout(left.nativeLayout, right.nativeLayout)
+			|| left.fields.length != right.fields.length
+			|| !sameOptionalFields(left.optionalFields, right.optionalFields))
+			return false;
+		for (index in 0...left.fields.length) {
+			var a = left.fields[index], b = right.fields[index];
+			if (a.name != b.name || !compiler.ir.IrTypeIdentity.same(a.type, b.type)
+				|| !sameFieldLayout(a.nativeLayout, b.nativeLayout))
+				return false;
+		}
+		return true;
+	}
+
+	/**
+	 * When `now` has the same shape as `held` except for its `methods` list, appends methods added in `now` to `added` and
+	 * methods removed from `held` to `removed`, returning true. Returns false if anything beside `methods` differs or if a
+	 * surviving method changed its implementing function name.
+	 */
+	public static function methodChanges(held:IrObject, now:IrObject,
+			added:Array<{object:IrObject, method:IrObjectMethod}>,
+			removed:Array<{object:IrObject, method:IrObjectMethod}>):Bool {
+		if (!sameShapeBesideMethods(held, now))
+			return false;
+		var heldByName:Map<String, IrObjectMethod> = [for (m in held.methods) m.name => m];
+		var seen:Map<String, Bool> = [];
+		for (m in now.methods) {
+			var prev = heldByName.get(m.name);
+			if (prev == null)
+				added.push({object: now, method: m});
+			else if (prev.functionName.name != m.functionName.name)
+				return false;
+			else
+				seen.set(m.name, true);
+		}
+		for (m in held.methods)
+			if (!seen.exists(m.name))
+				removed.push({object: held, method: m});
+		return true;
+	}
+
 	/**
 	 * The methods `now` has and `held` does not, when `now` is `held` but for its fields and those: the methods of `held` are all
 	 * there, in the same order and naming the same functions. Null when anything else differs.

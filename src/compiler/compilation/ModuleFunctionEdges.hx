@@ -79,11 +79,12 @@ class ModuleFunctionEdges {
 	 * (`ModuleUnit.enumSpecializations`) and the classes of the IR it had, if any.
 	 */
 	public static function retention(state:ModuleState,
-			irFacts:Null<IrFunctionValues<UnitIrFacts>>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
+			irFacts:Null<IrFunctionValues<UnitIrFacts>>,
+			?genericOwnerAliases:Map<String, String>):compiler.core.ReadOnlyMap<String, RetentionEntry> {
 		var made:Null<Map<String, RetentionEntry>> = null;
 		for (name => unit in state.units.all) {
-			var ir = unit.ir, pendingEnums = unit.irPending ? unit.enumSpecializations : null;
-			if (ir == null && pendingEnums == null)
+			var ir = unit.ir, pendingEnums = (unit.irPending || unit.irDeferred) ? unit.enumSpecializations : null;
+			if (ir == null && pendingEnums == null && !unit.irDeferred)
 				continue;
 			// A function written in a method belongs to it: one in a generated class's method names that class as the method does.
 			var fn = unit.typed, root = fn;
@@ -104,7 +105,10 @@ class ModuleFunctionEdges {
 					? null : fn.originKind == FunctionOriginKind.Specialization
 					? name : fn.origin == null
 					? null : FrontendCompilation.functionSpecializationOf(state, fn.origin),
-				mentions = pendingMentions(ir == null ? null : UnitIrFacts.within(irFacts, ir).mentions, unit.irPending,
+				mentions = ir == null && unit.irDeferred
+					? (fn != null && fn.releasedReaches == null
+					? deferredMentionsOf(fn, pendingEnums, genericOwnerAliases) : unit.deferredMentions)
+					: pendingMentions(ir == null ? null : UnitIrFacts.within(irFacts, ir).mentions, unit.irPending,
 					pendingEnums);
 			if (owner == null && enumHash == null && specialization == null && mentions == null)
 				continue;
@@ -129,6 +133,93 @@ class ModuleFunctionEdges {
 		var named = enums == null ? [] : [for (name in enums.keys()) name];
 		named.sort(Reflect.compare);
 		return held == null && named.length == 0 ? null : {classes: held == null ? [] : held.classes, enums: named};
+	}
+
+	/** What a deferred typed function (not yet lowered to IR) names of generated classes and enum specializations. */
+	public static function deferredMentionsOf(fn:TypedFunction, enums:Null<Map<String, Bool>>,
+			genericOwnerAliases:Null<Map<String, String>>):Null<FrontendCompilation.TypeMentions> {
+		var classSet:Map<String, Bool> = [],
+			enumSet:Map<String, Bool> = [],
+			seenAnon:Map<String, Bool> = [];
+		if (enums != null)
+			for (name in enums.keys())
+				enumSet.set(name, true);
+		inline function addGenerated(name:String):Void {
+			if (generatedTypeName(name)) {
+				if (name.indexOf(compiler.types.typing.enums.EnumRuntimeType.SEPARATOR) >= 0)
+					enumSet.set(name, true);
+				else
+					classSet.set(name, true);
+			}
+		}
+		inline function checkAlias(type:compiler.types.Type.CompilerType):Void {
+			if (genericOwnerAliases != null) {
+				var alias = genericOwnerAliases.get(compiler.semantic.SemanticSignature.type(type));
+				if (alias != null)
+					addGenerated(alias);
+			}
+		}
+		function visitType(type:compiler.types.Type.CompilerType):Void
+			switch type {
+				case TInstance(kind, name, args):
+					if (kind == Class && generatedTypeName(name.name))
+						classSet.set(name.name, true);
+					else if (kind == Enum && generatedTypeName(name.name))
+						enumSet.set(name.name, true);
+					if (args.length > 0) {
+						checkAlias(type);
+						for (a in args)
+							visitType(a);
+					}
+				case TAbstract(_, args, representation):
+					checkAlias(type);
+					visitType(representation);
+					for (a in args)
+						visitType(a);
+				case TMap(key, value):
+					checkAlias(type);
+					visitType(key);
+					visitType(value);
+				case TArray(el), TNullable(el), TIterator(el):
+					visitType(el);
+				case TKeyPath(root, value, _):
+					visitType(root);
+					visitType(value);
+				case TFunction(args, res, _):
+					for (a in args)
+						visitType(a);
+					visitType(res);
+				case TAnonymous(name, fields):
+					if (!seenAnon.exists(name)) {
+						seenAnon.set(name, true);
+						for (field in fields)
+							visitType(field.type);
+					}
+				case TMonomorph(cell):
+					if (cell.bound != null)
+						visitType(cell.bound);
+				default:
+			}
+		for (arg in fn.arguments)
+			visitType(arg.type);
+		visitType(fn.result);
+		var body = fn.body;
+		if (body != null) {
+			for (t in body.types)
+				visitType(t);
+			for (s in body.strings) {
+				addGenerated(s);
+				var dot = s.lastIndexOf(".");
+				if (dot > 0)
+					addGenerated(s.substr(0, dot));
+			}
+		}
+		var classes = [for (c in classSet.keys()) c], enumList = [for (e in enumSet.keys()) e];
+		if (classes.length == 0 && enumList.length == 0)
+			return null;
+		classes.sort(Reflect.compare);
+		enumList.sort(Reflect.compare);
+		return {classes: classes, enums: enumList};
 	}
 
 	/**
@@ -191,6 +282,13 @@ class ModuleFunctionEdges {
 			var calls = UnitIrFacts.within(irFacts, ir).sharedCalls;
 			if (calls != null)
 				uses = calls.copy();
+		} else if (unit.irDeferred && unit.typed != null && unit.typed.body != null) {
+			for (s in unit.typed.body.strings)
+				if (UnitKind.sharedHelper(s) && (uses == null || uses.indexOf(s) < 0)) {
+					if (uses == null)
+						uses = [];
+					uses.push(s);
+				}
 		}
 		var record = unit.typed == null
 			? null : facts.unitRecord(facts.existing(compiler.semantic.DeclarationFacts.FactAspect.Unit, name));

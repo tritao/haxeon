@@ -721,13 +721,43 @@ class FrontendIrAssemblyPhase {
 
 	/**
 	 * The IR bodies the program is assembled from, one per cached function name, in name order: the order of the last build's
-	 * when the program has the same names (`AssemblyOrder`).
+	 * when the program has the same names (`AssemblyOrder`). When on-demand IR generation ran (`build.demandReached != null`),
+	 * collects only reached functions' IR plus lightweight declaration stubs (`build.demandStubs`).
 	 */
 	public static function collectCachedIr(build:FrontendBuild):Void {
 		var context = build.context,
 			modules = context.state.modules,
 			names = build.names,
-			order = context.state.assemblyOrder;
+			order = context.state.assemblyOrder,
+			demandReached = build.demandReached,
+			demandStubs = build.demandStubs;
+		if (demandReached != null) {
+			var stubsByName = build.demandStubsByName;
+			var cachedNames = build.demandSortedNames;
+			if (cachedNames == null) {
+				stubsByName = demandStubs.length == 0 ? null : [
+					for (stub in demandStubs) stub.name => stub
+				];
+				cachedNames = [];
+				for (symId in demandReached.keys())
+					cachedNames.push(symId.name());
+				for (stub in demandStubs)
+					cachedNames.push(stub.name);
+				cachedNames.sort(Reflect.compare);
+				cachedNames = FrontendCompilation.uniqueSorted(cachedNames);
+			}
+			build.cachedNames = cachedNames;
+			var cached:Array<IrFunction> = [];
+			cached.reserve(cachedNames.length);
+			for (functionName in cachedNames) {
+				var stub = stubsByName == null ? null : stubsByName.get(functionName);
+				cached.push(stub != null ? stub : ownedFunction(build, functionName));
+			}
+			order.keep(cached);
+			build.cached = cached;
+			dropUnusedKeyPathFields(build.typed(), cached);
+			return;
+		}
 		var arranged = order.arranged(modules, names, name -> ownedFunction(build, name));
 		if (arranged != null) {
 			build.cachedNames = order.names;
@@ -776,8 +806,13 @@ class FrontendIrAssemblyPhase {
 	static function printsStructures(context:CompilationContext):Bool
 		return context.natives.signatures().exists("__std_string");
 
-	/** The declaration tables, natives and initializers the IR pipeline assembles the program from. */
-	public static function assembleTables(build:FrontendBuild):Void {
+	/**
+	 * Prepares the declaration tables (`irNatives`, `irCNatives`, `objects`, `interfaces`, `enums`, `liveInitializers`) needed
+	 * before on-demand IR generation; `assembleTables` reuses them directly when `build.tablesPrepared` is true.
+	 */
+	public static function prepareDemandTables(build:FrontendBuild):Void {
+		if (build.tablesPrepared)
+			return;
 		var context = build.context,
 			generator = build.generator,
 			typedNew = build.typed(),
@@ -815,19 +850,32 @@ class FrontendIrAssemblyPhase {
 		build.irCNatives = irCNatives;
 		// A live HashLink build initializes the fields it adds to running objects (see `IrProgramAssembler.liveInitializersFrom`).
 		var hashLink = context.state.backend.hashLink(),
-			published = hashLink == null ? null : hashLink.assembler,
-			liveInitializers = if (context.livePatching && !context.isWasmTarget() && published != null
-				&& published.isPublished()) {
-					final assembler = published;
-					IrProgramAssembler.liveInitializersFrom(generator, typedNew,
-						name -> assembler.publishedObject(name),
-						(name, field) -> assembler.publishedField(name, field));
-				} else [];
+			published = hashLink == null ? null : hashLink.assembler;
+		build.liveInitializers = if (context.livePatching && !context.isWasmTarget() && published != null
+			&& published.isPublished()) {
+				final assembler = published;
+				IrProgramAssembler.liveInitializersFrom(generator, typedNew,
+					name -> assembler.publishedObject(name),
+					(name, field) -> assembler.publishedField(name, field));
+			} else [];
 		build.objects = programObjects(build);
 		build.interfaces = keptTables != null ? keptTables.interfacesOf(generator, typedNew,
 			checkReuse) : IrProgramAssembler.interfacesFrom(generator, typedNew);
 		build.enums = keptTables != null ? keptTables.enumsOf(generator, typedNew,
 			checkReuse) : IrProgramAssembler.enumsFrom(generator, typedNew);
+		build.tablesPrepared = true;
+	}
+
+	/** The declaration tables, natives and initializers the IR pipeline assembles the program from. */
+	public static function assembleTables(build:FrontendBuild):Void {
+		prepareDemandTables(build);
+		var context = build.context,
+			generator = build.generator,
+			typedNew = build.typed(),
+			session = context.session,
+			keptTables = session == null ? null : session.stageMemos.declarationTables,
+			checkReuse = context.options.checkReuse,
+			liveInitializers = build.liveInitializers;
 		var generationWarnings:Array<compiler.core.Diagnostic> = [];
 		var state = context.state, queries = state.queries, generation = state.irGeneration;
 		var semantic = state.semanticProgram;
@@ -1031,7 +1079,7 @@ class FrontendIrAssemblyPhase {
 			(name, from, make) -> bootFunction(build, name, from, make, settledLazy),
 			session == null ? null : session.stageMemos.functions,
 			session == null ? null : session.stageMemos.staticInitialization,
-			context.options.checkReuse, keptDescriptors).concat(liveInitializers);
+			context.options.checkReuse, keptDescriptors, build.staticInitProbes).concat(liveInitializers);
 		// `__init`, made from names alone, and the live initializers are made every build: one made the same is last build's.
 		for (index in 0...initializers.length)
 			initializers[index] = reuseOrPut(initializers[index]);
@@ -1130,7 +1178,8 @@ class FrontendIrAssemblyPhase {
 				build.initializers, entryPoint, irCNatives, build.reflectable, context.valueArrayTarget(),
 				context.exportedFunctions(), context.livePatching ? Live : Plain,
 				canonicalList, context.options, meter, session == null ? null : session.stageMemos,
-				context.state.classIds);
+				context.state.classIds, build.unreachedRuntimeFlags, build.unreachedFastPaths,
+				build.demandSkippedIds);
 			assembleInput = [];
 			if (retention.releasePipelineTablesAfterAssemble) {
 				build.objects = [];

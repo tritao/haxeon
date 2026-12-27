@@ -21,6 +21,9 @@ import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.enums.IrEnumRuntimeSpecializations;
 import compiler.ir.reuse.IrWalkTables;
 import compiler.runtime.RuntimeType;
+import compiler.types.Type.CompilerType;
+import compiler.types.TypedBody.TypedExprKind;
+import compiler.types.TypedBody.TypedStmtKind;
 
 /**
  * Selects the runtime surface required by an assembled IR program: lowers C native calls,
@@ -48,7 +51,7 @@ class IrRuntimeSurface {
 			fastPaths = [for (_ in 0...input.count()) input.text()],
 			cNativeFunctions = [for (_ in 0...input.count()) input.text()];
 		new IrRuntimeSurfaceSummary(flags, fastPaths, cNativeFunctions);
-	}), IrRuntimeNeeds.inert);
+	}), IrRuntimeNeeds.inert, ReadsProviders, IgnoresMethods);
 	/**
 	 * The runtime surface of an assembled program: the runtime natives its calls need, the C native calls, the concrete enums, the
 	 * entry function that runs the static initializers and main, and the program itself (the `runtime-surface` stage of
@@ -77,9 +80,22 @@ class IrRuntimeSurface {
 			staticInitializers = context.staticInitializers,
 			removedByPrune = context.pruned,
 			reachedNativesAfterPrune = assembly.reachedNatives;
+		var demandPruned = context.demandPruned;
+		if (demandPruned != null) {
+			if (removedByPrune.isEmpty())
+				removedByPrune = demandPruned;
+			else if (!demandPruned.isEmpty()) {
+				var merged = removedByPrune.copy();
+				for (symId in demandPruned.keys())
+					merged.set(symId, true);
+				removedByPrune = merged;
+			}
+		}
 		var hasInit = Lambda.exists(staticInitializers, fn -> fn.name == "__init");
+		var hasUnreachedNeeds = context.unreachedBodies.length > 0 || context.unreachedRuntimeFlags != 0
+			|| context.unreachedFastPaths.length > 0;
 		var stageMemos = context.stageMemos,
-			cache = stageMemos != null && context.unreachedBodies.length == 0
+			cache = stageMemos != null && !hasUnreachedNeeds
 				? stageMemos.runtimeSurfaceCache.active(stageMemos.checks) : null;
 		if (cache != null && stageMemos != null
 			&& cache.entryPoint == entryPoint
@@ -190,7 +206,7 @@ class IrRuntimeSurface {
 				return outProgram;
 			}
 		}
-		var functionsInputCopy = stageMemos != null && !stageMemos.checks && context.unreachedBodies.length == 0
+		var functionsInputCopy = stageMemos != null && !stageMemos.checks && !hasUnreachedNeeds
 			? allFunctions.copy() : null;
 		var cNativeCallerNames = new SymbolMap<Bool>(), cNativeRewritten:Array<IrFunction> = [];
 		var program = new IrProgram("__entry");
@@ -261,7 +277,7 @@ class IrRuntimeSurface {
 				cNativeRewritten.push(rewritten);
 			}
 		}
-		if (stageMemos != null && context.unreachedBodies.length == 0) {
+		if (stageMemos != null && !hasUnreachedNeeds) {
 			var walk = NEEDS_STEP.of(stageMemos),
 				walkProgram = new IrProgram("__entry");
 			walkProgram.cNatives = program.cNatives;
@@ -332,6 +348,9 @@ class IrRuntimeSurface {
 			// function a later edit reaches then calls only natives the running module has. What C natives a body calls is its own.
 			for (fn in context.unreachedBodies)
 				takeFunction(fn);
+			needFlags |= context.unreachedRuntimeFlags;
+			for (name in context.unreachedFastPaths)
+				stringFastPathNames.set(name, true);
 		}
 		program.interfaces = interfaces;
 		compiler.ir.IrProgramIndex.of(program).adopt(assembly.index);
@@ -372,7 +391,7 @@ class IrRuntimeSurface {
 		if (stageMemos != null)
 			stageMemos.settle("runtime-surface", program.functions, since, context.passScratch.bodyBuilder, 0);
 		if (functionsInputCopy != null && stageMemos != null && !stageMemos.checks
-			&& context.unreachedBodies.length == 0) {
+			&& !hasUnreachedNeeds) {
 			var sensitiveEntryNames = new SymbolMap<Bool>();
 			sensitiveEntryNames.set(SymbolTable.intern(entryPoint == null ? "main" : entryPoint), true);
 			sensitiveEntryNames.set(SymbolTable.intern("Main.main"), true);
@@ -1045,6 +1064,84 @@ class IrRuntimeNeeds {
 	static function once(list:Array<String>, name:String):Void
 		if (list.indexOf(name) < 0)
 			list.push(name);
+
+	/**
+	 * Conservatively collects runtime surface flags and string fast paths from a `TypedFunction` whose IR was deferred on a live
+	 * build, so reaching it in a later live edit finds every runtime native already declared before function slots.
+	 */
+	public static function scanTyped(fn:compiler.types.TypedAst.TypedFunction, runtimeSymbols:Map<String, String>,
+			fastPaths:Map<String, Bool>):Int {
+		var body = fn.body;
+		if (body == null)
+			return 0;
+		var flags = 0;
+		inline function addCall(declared:String):Void {
+			var resolved = runtimeSymbols.get(declared) ?? declared;
+			var needs = ofCall(false, resolved);
+			flags |= needs.flags;
+			for (fp in needs.fastPaths)
+				fastPaths.set(fp, true);
+			if (resolved == "__std_string" || resolved == StdlibNames.VALUE_TEXT_OF) {
+				flags |= STRING;
+				fastPaths.set("__string_from_int", true);
+				fastPaths.set("__int64_to_string", true);
+				fastPaths.set("__string_from_f64", true);
+			}
+		}
+		var stmtCount = body.stmtCount();
+		for (s in 0...stmtCount)
+			switch body.stmtKindAt(s) {
+				case STry:
+					flags |= EXCEPTION;
+				case SIndexAssign:
+					flags |= ARRAY | ANY_ARRAY;
+				case SForIn:
+					flags |= MAP_WALK | ARRAY | ANY_ARRAY;
+				case SFieldAssign:
+					if (body.types[body.exprTypeAt(body.stmtArg0At(s))].match(TDynamic))
+						flags |= DYNAMIC_OBJECT_TYPE_ID;
+				default:
+			}
+		var exprCount = body.exprCount;
+		for (e in 0...exprCount)
+			switch body.exprKindAt(e) {
+				case KCall | KCNativeCall:
+					addCall(body.strings[body.exprArg0At(e)]);
+				case KTypeTest:
+					flags |= TYPE_TEST | EXACT_TYPE_TEST | CLOSURE_TYPE_TEST;
+				case KEqual:
+					flags |= DYNAMIC_EQUALITY | STRING;
+				case KAdd:
+					if (body.types[body.exprTypeAt(e)].match(TString)) {
+						flags |= STRING;
+						// Target lowering fuses chains of 3..8 string concatenations into `__string_concat3`..`8`.
+						var chain = 2, cur = body.exprArg0At(e);
+						while (chain < 8 && body.exprKindAt(cur) == KAdd
+							&& body.types[body.exprTypeAt(cur)].match(TString)) {
+							chain++;
+							cur = body.exprArg0At(cur);
+						}
+						if (chain >= 3)
+							fastPaths.set("__string_concat" + chain, true);
+					}
+				case KStringLength | KStringIndexOf | KStringCharAt | KStringCharCodeAt | KStringFromCharCode
+					| KStringSubstring:
+					flags |= STRING;
+				case KNewArray | KArrayLiteral | KArrayComprehension | KIndex | KArrayLength | KArrayPush
+					| KArrayUnshift | KArrayPop | KArraySort | KCollectionCall:
+					flags |= ARRAY | TYPED_REF_ARRAY | ANY_ARRAY | ARRAY_CAST;
+				case KCast | KAbiCast:
+					if (body.types[body.exprTypeAt(e)].match(TArray(_)))
+						flags |= ARRAY | ARRAY_CAST | ANY_ARRAY;
+				case KUnreachable:
+					flags |= UNREACHABLE;
+				case KField | KPostfixField:
+					if (body.types[body.exprTypeAt(body.exprArg0At(e))].match(TDynamic))
+						flags |= DYNAMIC_OBJECT_TYPE_ID;
+				default:
+			}
+		return flags;
+	}
 
 	static function read(fn:IrFunction):IrRuntimeNeeds {
 		var body = fn.encodedBody(), needs = new IrRuntimeNeeds(), flags = 0;

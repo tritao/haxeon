@@ -94,6 +94,14 @@ class IrPipelineContext {
 	 */
 	public var unreachedBodies:Array<IrFunction> = [];
 
+	/** Runtime surface flags and string fast paths conservatively scanned from unreached `TypedFunction`s whose IR was deferred. */
+	public var unreachedRuntimeFlags:Int = 0;
+
+	public var unreachedFastPaths:Array<String> = [];
+
+	/** Functions skipped before assembly by on-demand IR generation (`IrDemandWalk`), merged into `IrProgram.prunedFunctions`. */
+	public var demandPruned:Null<compiler.core.Symbol.SymbolMap<Bool>> = null;
+
 	/** Where the stages record their time and allocation, when the compile reports them; null for pipelines that do not. */
 	public var meter:Null<compiler.core.IrPassMeter> = null;
 

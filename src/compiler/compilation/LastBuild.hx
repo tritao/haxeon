@@ -50,6 +50,11 @@ class LastBuild {
 	public var typeDescriptors:Array<StoredTypeDescriptor> = [];
 	public var anonymousTypes:Array<TypedAnonymous> = [];
 
+	/** On-demand IR generation counts from the last lowering build: functions lowered vs deferred/skipped. */
+	public var demandLowered = 0;
+
+	public var demandSkipped = 0;
+
 	public function new() {}
 
 	public function copy():LastBuild {
@@ -65,6 +70,8 @@ class LastBuild {
 		result.demandRoots = demandRoots;
 		result.typeDescriptors = typeDescriptors;
 		result.anonymousTypes = anonymousTypes;
+		result.demandLowered = demandLowered;
+		result.demandSkipped = demandSkipped;
 		return result;
 	}
 

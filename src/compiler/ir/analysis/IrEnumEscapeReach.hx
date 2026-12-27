@@ -112,7 +112,52 @@ class IrEnumEscapeReach {
 	/** The declaration of a step that reaches by the closures of every function (`collectClosures`): a function with none gives it nothing (`IrWalkMemo.inertWhen`). */
 	public static function closuresStep(name:String):IrStepKey<Array<Int>, SymbolMap<Bool>>
 		return IrStepKey.withValues(name, sameClosures, CLOSURES,
-			compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), closures -> closures.length == 0);
+			compiler.ir.reuse.IrStageMemos.IrResultCodec.symbolSet(), closures -> closures.length == 0,
+			ReadsProviders, IgnoresInertMethods, inertMethodSignature);
+
+	/**
+	 * Whether a method on `object` whose function is `fn` contributes nothing to an `IrEnumEscapeReach` traversal of `object`:
+	 * `object` is a reference class, every non-receiver parameter and the result is a scalar/primitive type that cannot reach any
+	 * enum, object, interface, or closure, and no closure in `program` shares its `Function` signature type.
+	 */
+	public static function inertMethodSignature(program:IrProgram, object:IrObject, fn:IrFunction):Bool {
+		if (object.isValue || object.nativeLayout != null)
+			return false;
+		var ownerName = object.name;
+		for (index in 0...fn.arguments.length) {
+			var type = fn.arguments[index].type;
+			if (index == 0)
+				switch type {
+					case Obj(sym) if (sym.name() == ownerName): continue;
+					default:
+				}
+			if (!isPrimitiveType(type))
+				return false;
+		}
+		if (!isPrimitiveType(fn.result))
+			return false;
+		var sigId = IrTypeIds.id(Function([for (a in fn.arguments) a.type], fn.result));
+		for (other in program.functions) {
+			var body = other.encodedBody();
+			if (!body.mayContain(IrOpcode.StaticClosure) && !body.mayContain(IrOpcode.InstanceClosure))
+				continue;
+			for (row in body.rows()) {
+				var op = body.opcode(row);
+				if ((op == IrOpcode.StaticClosure || op == IrOpcode.InstanceClosure)
+					&& body.valueTypeId(body.output(row)) == sigId)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	static function isPrimitiveType(type:IrType):Bool
+		return switch type {
+			case Nullable(inner): isPrimitiveType(inner);
+			case Void | I32 | I64 | Bool | F32 | F64 | Bytes | I8 | U8 | I16 | U16 | U32 | U64 | RawPtr | ManagedBytes
+				| TypeRef: true;
+			default: false;
+		};
 
 	/** Codec for persisting `IrEscapeResults` in `IrWalkMemo.persistResultAs` (ADR 0025 decision 9). */
 	public static function escapeResultsCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrEscapeResults>

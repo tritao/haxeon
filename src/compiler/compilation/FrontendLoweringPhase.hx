@@ -43,19 +43,94 @@ class FrontendLoweringPhase {
 	 * helper a later build takes as it is (`TypingSession.keptHelper`) is published with the IR the database holds for it, not
 	 * generated again. A build that is not taken leaves the functions it typed unreachable.
 	 */
-	public static function releaseTypedBodies(build:FrontendBuild):Void
+	public static function releaseTypedBodies(build:FrontendBuild):Void {
+		var context = build.context,
+			session = context.session,
+			recordLiveNeeds = session != null && context.livePatching && !context.isWasmTarget();
+		var runtimeSymbols:Null<Map<String, String>> = null;
+		if (recordLiveNeeds && build.releasedBodies.length > 0) {
+			runtimeSymbols = [];
+			for (native in build.irNatives)
+				if (native.symbol != native.name)
+					runtimeSymbols.set(native.name, native.symbol);
+		}
 		for (fn in build.releasedBodies) {
+			if (recordLiveNeeds && session != null && fn.body != null && runtimeSymbols != null) {
+				var fpMap:Map<String, Bool> = [],
+					flags = compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds.scanTyped(fn, runtimeSymbols, fpMap);
+				var fpList:Null<Array<String>> = null;
+				for (name in fpMap.keys()) {
+					if (fpList == null)
+						fpList = [];
+					fpList.push(name);
+				}
+				session.liveRuntimeNeeds.set(IrSymbol.of(fn.name).functionKey(), {flags: flags, fastPaths: fpList});
+			}
 			fn.releasedReaches = compiler.types.TypedAst.TypedReaches.ofFunction(fn);
 			compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
 		}
+	}
+
+	static function demandRootsAndProbes(build:FrontendBuild, forSession:Bool):{
+		roots:Array<String>,
+		probes:Array<IrFunction>,
+		probeVersions:Map<String, Int>
+	} {
+		var context = build.context,
+			typedNew = build.typed(),
+			generator = build.generator,
+			entryPoint = build.semanticAssembly.entryPoint;
+		var roots:Array<String> = entryPoint == null ? ["main", "Main.main"] : [entryPoint];
+		for (name in context.exportedFunctions())
+			roots.push(name);
+		roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_RAISE);
+		if (!context.isWasmTarget())
+			roots.push(compiler.core.StdlibNames.RUNTIME_ERROR_INSTALL);
+		var probes:Array<IrFunction> = [],
+			probeMap = new compiler.core.Symbol.SymbolMap<IrFunction>(),
+			probeVersions:Map<String, Int> = [],
+			settledLazy = forSession && compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly);
+		for (classDecl in typedNew.classes) {
+			roots.push(classDecl.name + ".__init__");
+			for (field in classDecl.fields)
+				if (field.isStatic && !field.isInline
+					&& compiler.types.TypedAst.TypedAstTools.hasInitializer(field)) {
+					if (field.isDynamicMethod == true) {
+						roots.push(classDecl.name + "." + field.name);
+						continue;
+					}
+					var global = classDecl.name + "." + field.name,
+						probeName = compiler.ir.pipeline.IrProgramInitializers.PROBE + global,
+						probe:IrFunction;
+					if (forSession)
+						probe = FrontendIrAssemblyPhase.bootFunction(build, probeName, [field],
+							() -> compiler.ir.pipeline.IrProgramInitializers.staticInitializerProbe(generator,
+							classDecl, field),
+							settledLazy);
+					else
+						probe = compiler.ir.pipeline.IrProgramInitializers.staticInitializerProbe(generator, classDecl,
+							field);
+					probes.push(probe);
+					probeMap.set(compiler.core.Symbol.SymbolTable.intern(global), probe);
+					probeVersions.set(global, probe.version);
+				}
+		}
+		if (!forSession)
+			build.staticInitProbes = probeMap;
+		for (liveInit in build.liveInitializers)
+			probes.push(liveInit);
+		return {roots: roots, probes: probes, probeVersions: probeVersions};
+	}
 
 	/**
 	 * One-shot lowering path (no session, `CompilationContext.session`; `!indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
-	 * lowers every typed function directly to IR in parallel waves, releasing each wave's `TypedStatement` trees immediately
-	 * once lowered, and skips incremental unit/read/digest/prune bookkeeping that no subsequent build will ever read.
+	 * runs on-demand IR generation from the reachability walk (`IrDemandWalk`) so unreached functions are never lowered to IR,
+	 * lowering each reached wave in parallel and releasing `TypedStatement` trees immediately. Falls back to eager lowering only
+	 * when saving a compilation unit (`savesUnitsAfterTables != null`).
 	 */
 	public static function publishFunctionsOneShot(build:FrontendBuild):Void {
-		var token = build.token,
+		var context = build.context,
+			token = build.token,
 			typedNew = build.typed(),
 			generator = build.generator,
 			invalidated = build.semanticAssembly.invalidated,
@@ -65,7 +140,87 @@ class FrontendLoweringPhase {
 		build.touchedModules = [];
 		build.typedByName = [];
 		var generatedIr:Array<IrFunction> = [];
-		if (threads > 1 && count >= 64) {
+		if (context.savesUnitsAfterTables == null) {
+			FrontendIrAssemblyPhase.prepareDemandTables(build);
+			var readyIr = new compiler.core.Symbol.SymbolMap<IrFunction>(),
+				deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>();
+			for (fn in functions)
+				deferredTyped.set(compiler.core.Symbol.SymbolTable.intern(fn.name), fn);
+			var staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
+				rp = demandRootsAndProbes(build, false),
+				declaredMethods = context.livePatching && !context.isWasmTarget(),
+				scratch = compiler.ir.analysis.IrEdges.scratch(),
+				freeWorkers:Array<IrGenerator> = [],
+				workersLock = new sys.thread.Mutex();
+			var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
+				build.irCNatives, staticFields, readyIr, deferredTyped, null, rp.roots, rp.probes, declaredMethods,
+				null, wave -> {
+					var waveCount = wave.length, out:Array<IrFunction> = [];
+					if (threads > 1 && waveCount >= 64) {
+						var slots:Array<Null<IrFunction>> = [];
+						slots.resize(waveCount);
+						var waveWorkers:Array<IrGenerator> = [];
+						compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
+							workersLock.acquire();
+							var worker = freeWorkers.pop();
+							if (worker == null)
+								worker = generator.workerClone();
+							waveWorkers.push(worker);
+							workersLock.release();
+							return worker;
+						}, (index, worker) -> {
+							checkCancelled(token);
+							var fn = wave[index];
+							slots[index] = worker.generateFunction(fn);
+							compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+						}, 16);
+						for (worker in waveWorkers)
+							freeWorkers.push(worker);
+						for (i in 0...waveCount) {
+							var ir = slots[i];
+							if (ir != null)
+								out.push(ir);
+						}
+					} else {
+						for (fn in wave) {
+							checkCancelled(token);
+							out.push(generator.generateFunction(fn));
+							compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+						}
+					}
+					return out;
+				}, ir -> compiler.ir.analysis.IrEdges.ofTypes(ir, scratch));
+			for (worker in freeWorkers)
+				worker.releaseScratch();
+			for (symId in walk.reached.keys()) {
+				var ir = readyIr.get(symId);
+				if (ir != null)
+					generatedIr.push(ir);
+			}
+			for (stub in walk.stubs)
+				generatedIr.push(stub);
+			if (declaredMethods) {
+				var runtimeSymbols:Map<String, String> = [
+					for (native in build.irNatives)
+						if (native.symbol != native.name) native.name => native.symbol
+				];
+				var fpMap:Map<String, Bool> = [], flags = 0;
+				for (symId => fn in deferredTyped)
+					if (!walk.reached.exists(symId))
+						flags |= compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds.scanTyped(fn, runtimeSymbols,
+							fpMap);
+				build.unreachedRuntimeFlags = flags;
+				build.unreachedFastPaths = [for (fp in fpMap.keys()) fp];
+				build.unreachedFastPaths.sort(Reflect.compare);
+			}
+			for (fn in functions)
+				compiler.types.TypedAst.TypedAstTools.releaseBody(fn);
+			build.demandLowered = walk.loweredCount;
+			build.demandSkipped = walk.skippedCount;
+			build.demandSkippedIds = walk.skippedIds;
+			context.state.lastBuild.demandLowered = build.demandLowered;
+			context.state.lastBuild.demandSkipped = build.demandSkipped;
+		} else if (threads > 1 && count >= 64) {
 			var slots:Array<Null<IrFunction>> = [];
 			slots.resize(count);
 			var workers:Array<IrGenerator> = [],
@@ -160,6 +315,7 @@ class FrontendLoweringPhase {
 			regenerated = build.regenerated,
 			indexSemantics = build.indexSemantics,
 			lowerToIr = build.lowerToIr,
+			canDemandLower = lowerToIr && context.savesUnitsAfterTables == null,
 			generation = context.state.irGeneration,
 			releasesBodies = context.session != null && !indexSemantics,
 			keepsLintFacts = context.session != null,
@@ -198,7 +354,7 @@ class FrontendLoweringPhase {
 			var fn = publishOrder[pos];
 			generatedFlags[pos] = fn.origin != null || !owners.exists(fn.name);
 		}
-		if (lowerToIr && threads > 1 && publishOrder.length >= 512) {
+		if (lowerToIr && !canDemandLower && threads > 1 && publishOrder.length >= 512) {
 			var pending:Array<Int> = [];
 			for (pos in 0...publishOrder.length) {
 				var fn = publishOrder[pos];
@@ -264,7 +420,8 @@ class FrontendLoweringPhase {
 				semanticOrigin = fn.origin;
 			var reindexedModule = indexSemantics && build.reindexedModules.exists(module);
 			if (current != null && unit != null && unit.typed == fn && unit.typedAt == current.revision
-				&& (!lowerToIr || (!unit.irPending && unit.ir != null && !loweringFactsChanged))
+				&& (!lowerToIr || (!unit.irPending && (unit.ir != null || (canDemandLower && unit.irDeferred))
+				&& !loweringFactsChanged))
 				&& !typedUnits.exists(fn.name)
 				&& (semanticOrigin == null || !typedUnits.exists(semanticOrigin))
 				&& !(reindexedModule && current.semanticModel != null && !defaultCopy(build, fn))
@@ -274,8 +431,8 @@ class FrontendLoweringPhase {
 			var wasTyped = unit == null || unit.typed != fn || typedUnits.exists(fn.name)
 				|| (semanticOrigin != null && typedUnits.exists(semanticOrigin)),
 				openedRecord = wasTyped ? openedStructures.get(fn.name) : (unit == null ? null : unit.openedStructures),
-				// Kept only while the function waits for its IR: lowered, its IR names them.
-				enumRecord = lowerToIr ? null : wasTyped ? enumSpecializations.get(fn.name)
+				// Kept while the function waits for its IR (`!lowerToIr` or on-demand deferred): lowered, its IR names them.
+				enumRecord = (lowerToIr && !canDemandLower) ? null : wasTyped ? enumSpecializations.get(fn.name)
 					: (unit == null ? null : unit.enumSpecializations),
 				// IR made over a lowering fact that changed since (a shape's openness, a type's owner) is made again, though its
 				// function is the same.
@@ -296,7 +453,8 @@ class FrontendLoweringPhase {
 				&& unit.openedStructures == openedRecord
 				&& unit.enumSpecializations == enumRecord && !factsChanged
 				&& !(reindexedModule && current.semanticModel != null && !defaultCopy(build, fn))
-				&& (lowerToIr ? (!unit.irPending && unit.ir != null) : !wasTyped))
+				&& (lowerToIr ? (!unit.irPending && (unit.ir != null || (canDemandLower && unit.irDeferred)))
+				: !wasTyped))
 				continue;
 			touchedModules.set(module, true);
 			var state = context.state.writableState(module, rollbackModules),
@@ -325,6 +483,30 @@ class FrontendLoweringPhase {
 				// Typed to the very function the module holds (a helper kept as the last build made it): its IR is the one it has.
 				if (held == fn && previous != null && !factsChanged)
 					continue;
+				if (canDemandLower && fn.releasedReaches == null) {
+					// Defer IR generation until `generateDemandIr` runs the reachability walk after pruning.
+					if (previous == null && generated)
+						previous = generation.kept(IrSymbol.of(fn.name).id);
+					if (previous != null)
+						build.demandPreviousIr.set(fn.name, previous);
+					state.units.setIr(fn.name, null);
+					state.units.setIrPending(fn.name, false);
+					state.units.setIrDeferred(fn.name, true);
+					build.demandChangedUnits.push({
+						module: module,
+						fn: fn,
+						previous: previous,
+						generated: generated
+					});
+					continue;
+				}
+				if (canDemandLower && fn.releasedReaches != null
+					&& generation.kept(IrSymbol.of(fn.name).id) == null) {
+					state.units.setIr(fn.name, null);
+					state.units.setIrPending(fn.name, false);
+					state.units.setIrDeferred(fn.name, true);
+					continue;
+				}
 				var pre = preGenerated == null ? null : preGenerated[pos],
 					reads:Null<Array<Int>> = null,
 					ir:IrFunction;
@@ -508,10 +690,14 @@ class FrontendLoweringPhase {
 		}
 	}
 
-	/** Lowers the functions an earlier check-only build typed but did not lower, when this build lowers. */
+	/** Lowers reached functions on demand (`IrDemandWalk`), or all pending IR when saving a compilation unit. */
 	public static function generatePendingIr(build:FrontendBuild):Void {
-		var context = build.context,
-			modules = context.state.modules,
+		var context = build.context;
+		if (build.lowerToIr && context.savesUnitsAfterTables == null) {
+			generateDemandIr(build);
+			return;
+		}
+		var modules = context.state.modules,
 			generator = build.generator,
 			regenerated = build.regenerated;
 		if (build.lowerToIr) {
@@ -604,6 +790,364 @@ class FrontendLoweringPhase {
 		build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
 		build.irGenerationDoneAt = now();
 	}
+
+	/**
+	 * Session-mode on-demand IR generation (`IrDemandWalk`): lowers only functions reached by the reachability walk from the
+	 * build's roots, keeping unreached functions deferred (`irDeferred = true`) with their `TypedBody` intact for zero-retype
+	 * lowering if a later edit reaches them.
+	 *
+	 * Fast paths:
+	 * - Settled lazy restart (`SemanticAssembly.isSettledLazy`): skips walking completely (0 decoded bodies).
+	 * - Warm body edit (`SessionScope.demandIrSnapshot`): lowers only the retyped already-reached function(s) and checks
+	 *   `IrEdgeGivers.hold`, reusing the reached set and stubs in O(changed) without touching unchanged functions.
+	 */
+	static function generateDemandIr(build:FrontendBuild):Void {
+		var context = build.context,
+			modules = context.state.modules,
+			generator = build.generator,
+			queries = context.state.queries,
+			generation = context.state.irGeneration,
+			lowering = context.state.loweringFacts,
+			session = context.session,
+			stageMemos = session == null ? null : session.stageMemos,
+			demandEdges = session == null ? null : session.demandEdges,
+			releasesBodies = session != null && !build.indexSemantics,
+			regenerated = build.regenerated,
+			checkReuse = context.options.checkReuse;
+		if (compiler.semantic.SemanticAssembly.isSettledLazy(build.semanticAssembly)) {
+			build.demandReached = null;
+			build.demandStubs = [];
+			build.demandLowered = 0;
+			build.demandSkipped = 0;
+			context.state.lastBuild.demandLowered = 0;
+			context.state.lastBuild.demandSkipped = 0;
+			build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+			build.irGenerationDoneAt = now();
+			return;
+		}
+		FrontendIrAssemblyPhase.prepareDemandTables(build);
+		var typedNew = build.typed(),
+			declaredMethods = context.livePatching && !context.isWasmTarget(),
+			staticFields = compiler.ir.pipeline.IrProgramAssembler.staticFieldsFrom(generator, typedNew, []),
+			rp = demandRootsAndProbes(build, true);
+
+		inline function commitLowered(module:String, fn:compiler.types.TypedAst.TypedFunction, ir:IrFunction,
+				rawReads:Null<compiler.ir.gen.IrGenerator.LoweringReads>, previous:Null<IrFunction>,
+				generated:Bool):IrFunction {
+			var key = ir.symbol.id,
+				kept = generation.kept(key),
+				reads = lowering.readsOf(queries, rawReads, generator.facts);
+			if (releasesBodies && fn.releasedReaches == null)
+				build.releasedBodies.push(fn);
+			if (previous == null && generated)
+				previous = kept;
+			if (kept != null)
+				ir.encodedBody();
+			var made = generation.put(queries, key, ir, reads);
+			var state = context.state.writableState(module, build.rollbackModules);
+			state.units.setIrPending(fn.name, false);
+			state.units.setIr(fn.name, made);
+			keepIrFacts(context, made);
+			if (made != previous)
+				regenerated.push(fn.name);
+			return made;
+		}
+
+		// Warm body-edit fast path: if tables match and only already-reached functions were retyped without changing retention
+		// or provider rows, lower only those changed functions and check `IrEdgeGivers.hold`.
+		var fastLowered = 0,
+			hadPending = false;
+		for (name in build.names) {
+			var state = modules.get(name);
+			if (state != null && state.units.anyPending()) {
+				hadPending = true;
+				break;
+			}
+		}
+		var snapshot = !checkReuse && session != null ? session.demandIrSnapshot : null;
+		if (snapshot != null && !build.demandPrunedAny && !hadPending && !build.loweringFactsChanged
+			&& build.liveInitializers.length == 0 && build.demandChangedUnits.length <= 32
+			&& snapshot.tablesMatch(build.semanticAssembly.entryPoint, context.exportedFunctions(), declaredMethods,
+			context.isWasmTarget(), build.objects, build.interfaces, build.irNatives, build.irCNatives,
+			staticFields, rp.probeVersions)) {
+			var canFast = true;
+			for (entry in build.demandChangedUnits) {
+				var symId = compiler.core.Symbol.SymbolTable.intern(entry.fn.name),
+					prev = entry.previous;
+				if (prev == null || !snapshot.reached.exists(symId)) {
+					canFast = false;
+					break;
+				}
+				var newRet:compiler.ir.IrFunction.IrRetention = entry.fn.isExposed == true ? Expose
+					: entry.fn.isKept == true ? Keep : Reachable;
+				if (newRet != prev.retention || !sameProviderRow(generator.providerRowOf(entry.fn), prev.provides)) {
+					canFast = false;
+					break;
+				}
+			}
+			if (canFast) {
+				var edgesHeld = true;
+				for (entry in build.demandChangedUnits) {
+					checkCancelled(build.token);
+					generator.takeReads();
+					var ir = generator.generateFunction(entry.fn),
+						rawReads = generator.takeReads(),
+						made = commitLowered(entry.module, entry.fn, ir, rawReads, entry.previous, entry.generated);
+					fastLowered++;
+					if (edgesHeld) {
+						var prev = entry.previous;
+						if (prev == null || (prev.retention != Reachable
+							&& !compiler.ir.reuse.IrWalkTables.sameSignature(prev, made))) {
+							edgesHeld = false;
+						} else {
+							var edges = demandEdges,
+								prevEdges = edges != null
+									? edges.made(prev, fn -> compiler.ir.analysis.IrEdges.ofTypes(fn))
+									: compiler.ir.analysis.IrEdges.ofTypes(prev),
+								newEdges = edges != null
+									? edges.made(made, fn -> compiler.ir.analysis.IrEdges.ofTypes(fn))
+									: compiler.ir.analysis.IrEdges.ofTypes(made);
+							if (!snapshot.edgesHold(prevEdges, newEdges)) {
+								edgesHeld = false;
+								break;
+							}
+						}
+					}
+				}
+				if (edgesHeld && session != null) {
+					build.demandReached = snapshot.reached;
+					build.demandStubs = snapshot.stubs;
+					build.demandSortedNames = snapshot.sortedNames;
+					build.demandStubsByName = snapshot.stubsByName;
+					build.unreachedRuntimeFlags = snapshot.unreachedRuntimeFlags;
+					build.unreachedFastPaths = snapshot.unreachedFastPaths;
+					build.demandLowered = fastLowered;
+					build.demandSkipped = snapshot.skippedCount;
+					build.demandSkippedIds = snapshot.skippedIds;
+					context.state.lastBuild.demandLowered = build.demandLowered;
+					context.state.lastBuild.demandSkipped = build.demandSkipped;
+					build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+					build.irGenerationDoneAt = now();
+					return;
+				}
+			}
+		}
+
+		// Full on-demand walk: collect candidates across all build modules, using current owner on duplicates.
+		var owners = build.semanticAssembly.owners,
+			readyIr = new compiler.core.Symbol.SymbolMap<IrFunction>(),
+			deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>(),
+			deferredHeaderOnly:Null<compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>> = null,
+			fallbackModules:Null<compiler.core.Symbol.SymbolMap<String>> = null,
+			pendingToClear:Array<{module:String, name:String, hasTyped:Bool}> = [];
+		for (moduleName in build.names) {
+			var state = modules.get(moduleName);
+			if (state == null)
+				continue;
+			for (fnName => unit in state.units.all) {
+				var owner = owners.get(fnName);
+				if (owner != null && owner != moduleName)
+					continue;
+				var symId = compiler.core.Symbol.SymbolTable.intern(fnName),
+					ir = unit.irPending ? null : unit.ir;
+				if (ir != null && build.loweringFactsChanged
+					&& lowering.staleIr(queries, generation, ir.symbol.id, ir))
+					ir = null;
+				if (ir != null) {
+					readyIr.set(symId, ir);
+				} else if (unit.typed != null) {
+					var typedFn = unit.typed;
+					if (typedFn.releasedReaches != null && unit.irDeferred) {
+						if (deferredHeaderOnly == null)
+							deferredHeaderOnly =
+								new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>();
+						deferredHeaderOnly.set(symId, typedFn);
+					} else if (typedFn.releasedReaches != null) {
+						readyIr.set(symId, releasedIr(generation, typedFn));
+					} else {
+						deferredTyped.set(symId, typedFn);
+						if (unit.irPending)
+							pendingToClear.push({module: moduleName, name: fnName, hasTyped: true});
+					}
+					if (owner == null) {
+						if (fallbackModules == null)
+							fallbackModules = new compiler.core.Symbol.SymbolMap<String>();
+						fallbackModules.set(symId, moduleName);
+					}
+				} else if (unit.irPending) {
+					if (state.units.typedAt(fnName) != 0)
+						throw new InternalError('Pending IR function "$fnName" has no typed function');
+					pendingToClear.push({module: moduleName, name: fnName, hasTyped: false});
+				}
+			}
+		}
+
+		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
+			scratch = compiler.ir.analysis.IrEdges.scratch(),
+			previousIr = build.demandPreviousIr,
+			freeWorkers:Array<IrGenerator> = [],
+			workersLock = new sys.thread.Mutex();
+		var walk = compiler.ir.gen.IrDemandWalk.run(generator, build.objects, build.interfaces, build.irNatives,
+			build.irCNatives, staticFields, readyIr, deferredTyped, deferredHeaderOnly, rp.roots, rp.probes,
+			declaredMethods, stageMemos, wave -> {
+				var waveCount = wave.length,
+					preGenerated:Null<Array<Null<IrFunction>>> = null,
+					preReads:Null<Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>>> = null;
+				if (threads > 1 && waveCount >= 64) {
+					var generatedIr:Array<Null<IrFunction>> = [],
+						generatedReads:Array<Null<compiler.ir.gen.IrGenerator.LoweringReads>> = [];
+					generatedIr.resize(waveCount);
+					generatedReads.resize(waveCount);
+					var waveWorkers:Array<IrGenerator> = [];
+					compiler.core.Parallel.forEachWith(waveCount, threads, () -> {
+						workersLock.acquire();
+						var worker = freeWorkers.pop();
+						if (worker == null)
+							worker = generator.workerClone();
+						waveWorkers.push(worker);
+						workersLock.release();
+						return worker;
+					}, (index, worker) -> {
+						checkCancelled(build.token);
+						generatedIr[index] = worker.generateFunction(wave[index]);
+						generatedReads[index] = worker.takeReads();
+					}, 16);
+					for (worker in waveWorkers)
+						freeWorkers.push(worker);
+					preGenerated = generatedIr;
+					preReads = generatedReads;
+				}
+				var out:Array<IrFunction> = [];
+				out.reserve(waveCount);
+				for (index in 0...waveCount) {
+					checkCancelled(build.token);
+					var fn = wave[index],
+						mod = owners.get(fn.name),
+						fallbacks = fallbackModules;
+					if (mod == null && fallbacks != null)
+						mod = fallbacks.get(compiler.core.Symbol.SymbolTable.intern(fn.name));
+					if (mod == null)
+						throw new InternalError('Demand-lowered function "${fn.name}" has no owning module');
+					var rawReads:Null<compiler.ir.gen.IrGenerator.LoweringReads>,
+						ir:IrFunction;
+					if (preGenerated != null && preReads != null && preGenerated[index] != null) {
+						ir = preGenerated[index];
+						rawReads = preReads[index];
+					} else {
+						generator.takeReads();
+						ir = generator.generateFunction(fn);
+						rawReads = generator.takeReads();
+					}
+					var prev = previousIr.get(fn.name),
+						isGen = fn.origin != null || !owners.exists(fn.name);
+					out.push(commitLowered(mod, fn, ir, rawReads, prev, isGen));
+				}
+				return out;
+			}, ir -> {
+			var edges = demandEdges;
+			return edges != null ? edges.made(ir, fn -> compiler.ir.analysis.IrEdges.ofTypes(fn))
+				: compiler.ir.analysis.IrEdges.ofTypes(ir, scratch);
+		});
+		for (worker in freeWorkers)
+			worker.releaseScratch();
+		// Clear any lowering reads accumulated while generating declaration stubs or provider rows.
+		generator.takeReads();
+		if (walk.missingBodies.length > 0) {
+			var missing:Array<{module:String, name:String}> = [];
+			for (fnName in walk.missingBodies) {
+				var mod = owners.get(fnName);
+				if (mod == null && fallbackModules != null)
+					mod = fallbackModules.get(compiler.core.Symbol.SymbolTable.intern(fnName));
+				if (mod != null)
+					missing.push({module: mod, name: fnName});
+			}
+			throw new CompilationTransaction.DemandBodiesNeeded(missing);
+		}
+
+		for (entry in pendingToClear) {
+			var symId = compiler.core.Symbol.SymbolTable.intern(entry.name);
+			if (walk.reached.exists(symId))
+				continue;
+			var writable = context.state.writableState(entry.module, build.rollbackModules);
+			writable.units.setIrPending(entry.name, false);
+			if (entry.hasTyped)
+				writable.units.setIrDeferred(entry.name, true);
+			else
+				writable.units.setTypedBody(entry.name, false);
+		}
+
+		if (declaredMethods) {
+			var runtimeSymbols:Map<String, String> = [
+				for (native in build.irNatives)
+					if (native.symbol != native.name) native.name => native.symbol
+			];
+			var fpMap:Map<String, Bool> = [], flags = 0;
+			inline function scanCachedNeeds(symId:compiler.core.Symbol.SymbolId, ir:Null<IrFunction>):Void {
+				var cached = session == null ? null : session.liveRuntimeNeeds.get(IrSymbol.ofSymbol(symId)
+					.functionKey());
+				if (cached != null) {
+					flags |= cached.flags;
+					if (cached.fastPaths != null)
+						for (fp in cached.fastPaths)
+							fpMap.set(fp, true);
+				} else if (ir != null) {
+					var needs = compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds.of(ir, stageMemos)
+						.resolve(-1, declared -> compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds
+						.ofCall(false, runtimeSymbols.get(declared) ?? declared));
+					flags |= needs.flags;
+					for (fp in needs.fastPaths)
+						fpMap.set(fp, true);
+				}
+			}
+			for (symId => fn in deferredTyped)
+				if (!walk.reached.exists(symId)) {
+					if (fn.body != null)
+						flags |= compiler.ir.pipeline.IrRuntimeSurface.IrRuntimeNeeds.scanTyped(fn, runtimeSymbols,
+							fpMap);
+					else
+						scanCachedNeeds(symId, null);
+				}
+			for (symId => ir in readyIr)
+				if (!walk.reached.exists(symId))
+					scanCachedNeeds(symId, ir);
+			if (deferredHeaderOnly != null)
+				for (symId => _ in deferredHeaderOnly)
+					if (!walk.reached.exists(symId))
+						scanCachedNeeds(symId, null);
+			build.unreachedRuntimeFlags = flags;
+			build.unreachedFastPaths = [for (fp in fpMap.keys()) fp];
+			build.unreachedFastPaths.sort(Reflect.compare);
+		}
+
+		build.demandReached = walk.reached;
+		build.demandStubs = walk.stubs;
+		build.demandLowered = walk.loweredCount + fastLowered;
+		build.demandSkipped = walk.skippedCount;
+		build.demandSkippedIds = walk.skippedIds;
+		context.state.lastBuild.demandLowered = build.demandLowered;
+		context.state.lastBuild.demandSkipped = build.demandSkipped;
+		if (session != null && !checkReuse) {
+			var snap = new compiler.ir.gen.IrDemandWalk.DemandIrSnapshot(build.semanticAssembly.entryPoint,
+				context.exportedFunctions(), declaredMethods,
+				context.isWasmTarget(), build.objects, build.interfaces, build.irNatives, build.irCNatives,
+				staticFields, rp.probeVersions, walk.reached, walk.stubs, walk.stubSet, walk.createdClassIds,
+				walk.created, walk.seenSites, walk.calledNatives, walk.seenGlobals, walk.stringUsed,
+				build.unreachedRuntimeFlags, build.unreachedFastPaths, walk.skippedCount, walk.skippedIds);
+			session.demandIrSnapshot = snap;
+			build.demandSortedNames = snap.sortedNames;
+			build.demandStubsByName = snap.stubsByName;
+		}
+		build.regenerated = FrontendCompilation.uniqueSorted(regenerated);
+		build.irGenerationDoneAt = now();
+	}
+
+	static function sameProviderRow(row:Null<{subject:compiler.ir.Ir.IrType, operation:String}>,
+			provides:compiler.core.Provides<compiler.ir.Ir.IrType>):Bool
+		return switch [row, provides] {
+			case [null, None]: true;
+			case [r, Serves(t, op)] if (r != null): r.operation == op && compiler.ir.IrTypeIdentity.same(r.subject, t);
+			default: false;
+		};
 
 	/** The objects among `made` (this build's closure objects) that typing `fn` made: the environment it runs in, its locals' cells. */
 	static function objectsMadeBy(fn:compiler.types.TypedAst.TypedFunction,

@@ -2059,7 +2059,7 @@ class FrontendTypingPhase {
 		for (module in modules) {
 			var state = context.state.modules.get(module);
 			if (state != null)
-				for (name => entry in ModuleFunctionEdges.retention(state, irFacts)) {
+				for (name => entry in ModuleFunctionEdges.retention(state, irFacts, previous.genericOwnerAliases)) {
 					if (anySelected && typedAgainIn(state, selected, name))
 						continue;
 					var hashSym = entry.enumHash == null ? SymbolId.NONE : SymbolTable.known(entry.enumHash),
@@ -2383,7 +2383,8 @@ class FrontendTypingPhase {
 				rootSpecs:Array<Int> = [],
 				seenRootSpec:Map<Int, Bool> = [];
 			if (hasKnown) {
-				for (_ => entry in ModuleFunctionEdges.retention(state, scope.unitIrFacts)) {
+				for (_ => entry in ModuleFunctionEdges.retention(state, scope.unitIrFacts,
+					previous.genericOwnerAliases)) {
 					var hashSym = entry.enumHash == null ? SymbolId.NONE : SymbolTable.known(entry.enumHash),
 						helperOf = hashSym.isNone() ? null : target.enumsByHash.get(hashSym);
 					if (entry.owner != null)

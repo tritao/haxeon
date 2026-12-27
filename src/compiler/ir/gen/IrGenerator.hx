@@ -393,33 +393,94 @@ class IrGenerator {
 		return index;
 	}
 
+	static function retentionOf(fn:TypedFunction):compiler.ir.IrFunction.IrRetention
+		return fn.isExposed == true ? Expose : fn.isKept == true ? Keep : Reachable;
+
+	function kindOf(fn:TypedFunction):compiler.ir.IrFunction.IrFunctionKind
+		return switch fn.role {
+			case UserFunction: Ordinary;
+			case GenericFunction:
+				var generic = fn.origin;
+				if (generic == null)
+					throw new InternalError('Generic specialization ${fn.name} names no generic function');
+				GenericSpecialization(generic);
+			case LambdaFunction: SourceLambda;
+			case IterationFunction: IterationAdapter;
+			case OtherFunction: GeneratedHelper;
+			case DefaultArgumentsFunction: DefaultArgumentsEntry;
+			// Two source types can lower to one IR type (every Int-like hash key is i32), so the semantic type stays in the row as detail.
+			case ProviderFunction(type, operation):
+				switch lowerType(type) {
+					// The enum equality helpers keep the structured role the tag-storage passes read.
+					case Enum(_) if (operation == ProviderOperation.Equals
+						|| operation == ProviderOperation.ReflectEquals): EnumEquality(operation
+						== ProviderOperation.ReflectEquals);
+					case lowered: Provider(lowered,
+						ProviderOperations.detailed(operation, compiler.semantic.SemanticSignature.type(type)));
+				}
+		};
+
+	/**
+	 * The provider row `(subject, operation)` that `fn` serves, derived from `fn.role` without lowering `fn`'s body; null when
+	 * `fn` is not a provider function.
+	 */
+	public function providerRowOf(fn:TypedFunction):Null<{subject:IrType, operation:String}>
+		return switch fn.role {
+			case ProviderFunction(type, operation):
+				var lowered = lowerType(type);
+				switch lowered {
+					case Enum(_) if (operation == ProviderOperation.Equals
+						|| operation == ProviderOperation.ReflectEquals):
+						{subject: lowered, operation: operation};
+					default:
+						{
+							subject: lowered,
+							operation: ProviderOperations.detailed(operation,
+								compiler.semantic.SemanticSignature.type(type))
+						};
+				}
+			default: null;
+		};
+
+	/**
+	 * Lowers only `fn`'s declaration (name, kind, retention, argument types, result type, non-null mask) with a single
+	 * `Unreachable` terminator, without lowering its `TypedBody`: used for declaration-only methods and unreached live-layout
+	 * stubs during on-demand IR generation.
+	 */
+	public function generateDeclarationStub(fn:TypedFunction):IrFunction {
+		var owner = fn.physicalOwner == null ? fn.owner : fn.physicalOwner,
+			isValueCtor = fn.isConstructor && owner != null && facts.isValueClass(owner),
+			builder = new IrBuilder(),
+			nonNullMask = 0,
+			strictFn = fn.isNullSafe == true,
+			argIndex = 0;
+		if (!isValueCtor && fn.owner != null && !fn.isStatic) {
+			builder.argument("this", Obj(SymbolTable.intern(fn.physicalOwner == null ? fn.owner : fn.physicalOwner)));
+			argIndex = 1;
+		}
+		for (argument in fn.arguments) {
+			var type = lowerType(argument.type);
+			if (type.match(Void))
+				continue;
+			builder.argument(argument.local.text, type);
+			if (strictFn && fn.isExposed != true && argument.filledByCallee != true && argIndex < 30
+				&& !compiler.types.typing.NullSafety.acceptsNull(argument.type)
+				&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(type))
+				nonNullMask |= 1 << (argIndex + 1);
+			argIndex++;
+		}
+		builder.unreachable();
+		var resultType = isValueCtor && owner != null ? Obj(SymbolTable.intern(owner)) : lowerResult(fn.result);
+		if (strictFn && !fn.isConstructor
+			&& !compiler.types.typing.NullSafety.acceptsNull(fn.result)
+			&& compiler.ir.pipeline.IrProgramDeclarations.isNonNullReferenceIrType(resultType))
+			nonNullMask |= compiler.ir.IrBody.NON_NULL_RETURN;
+		return builder.finish(fn.name, resultType, kindOf(fn), null, false, retentionOf(fn), nonNullMask);
+	}
+
 	public function generateFunction(fn:TypedFunction):IrFunction {
 		try {
-			var retention:compiler.ir.IrFunction.IrRetention = fn.isExposed == true ? Expose : fn.isKept == true
-				? Keep : Reachable;
-			var kind:compiler.ir.IrFunction.IrFunctionKind = switch fn.role {
-				case UserFunction: Ordinary;
-				case GenericFunction:
-					var generic = fn.origin;
-					if (generic == null)
-						throw new InternalError('Generic specialization ${fn.name} names no generic function');
-					GenericSpecialization(generic);
-				case LambdaFunction: SourceLambda;
-				case IterationFunction: IterationAdapter;
-				case OtherFunction: GeneratedHelper;
-				case DefaultArgumentsFunction: DefaultArgumentsEntry;
-				// Two source types can lower to one IR type (every Int-like hash key is i32), so the semantic type stays in the row as detail.
-				case ProviderFunction(type, operation):
-					switch lowerType(type) {
-						// The enum equality helpers keep the structured role the tag-storage passes read.
-						case Enum(_) if (operation == ProviderOperation.Equals
-							|| operation == ProviderOperation.ReflectEquals): EnumEquality(operation
-							== ProviderOperation.ReflectEquals);
-						case lowered: Provider(lowered,
-							ProviderOperations.detailed(operation, compiler.semantic.SemanticSignature.type(type)));
-					}
-			};
-			return generateBody(fn, kind, retention);
+			return generateBody(fn, kindOf(fn), retentionOf(fn));
 		} catch (error:InternalError) {
 			throw new InternalError('IR generation failed for ${fn.name}: ${error.message}', error.span);
 		}

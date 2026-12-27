@@ -179,7 +179,7 @@ ci-tier hot-reload suite and perf-guard's live part (first build, edits and serv
 | 2 | Retire the plain backend's duplicate reachability walk (`HlPlainBuild.reachable` / `hl-plain-reach`): plain dev builds run `IrWholeProgramNullFold.pruneOnly` at `post-inline-prune`, and `HlPlainBuild.trim` trims declaration tables directly from the pruned functions (`IrReachability.trimTablesFromProgram`). Landed | −220 / +100 | `--check-reuse`, `TrimTablesMain`, `perf-guard --only=codegen,small-project` | engine slice 3 (or beside it) |
 | 3 | Live prune on sections: layouts from declarations, the growing published set, `firstReached` carried, planner causes narrowed, live `--check-reuse`. Landed ("As built in slice 3") | −150 / +450 compiler, +60 fork | the new live edits; the patch mains; an Android watch run | 1, 2, MODULE_SECTIONS slice 4 |
 | 4 | Remove the unpruned path: the driver's unpruned runs, `--no-early-prune` and its `CompileOptions` switch. Landed | −150 | — | 3, two pushes |
-| 5 | IR generation on demand from the walk (REACHABILITY_WALK.md 3b) | not estimated | live data of unreached modules | 3 |
+| 5 | IR generation on demand from the walk (`IrDemandWalk`, `REACHABILITY_WALK.md` 3b). Landed ("As built in slice 5") | +1,000 | `ReachabilityWarmEditMain`, `test-store-restart.sh` (0 decoded), `test-edit-replay.py`, `perf-guard --only=incremental,live` | 3 |
 
 Slice 3 is one change with slice 4 of module sections, as decided: a dense interim would need the debug-file, native and
 dispatch fixes that sections remove.
@@ -240,3 +240,34 @@ Landed as module sections slice 4c ([MODULE_SECTIONS.md](MODULE_SECTIONS.md), "A
   build's functions are already pruned before `HashLinkBackendSession` and `CBackendSession`. `HlPlainBuild.reachable` and its
   persisted `hl-plain-reach` / `hl-body-edges` queries are retired; `HlPlainBuild.trim` trims only declaration tables
   (`IrReachability.trimTablesFromProgram`) from the already-pruned functions with no second reachability walk.
+
+## As built in slice 5
+
+- **On-demand IR generation (`IrDemandWalk`).** Both one-shot (`FrontendLoweringPhase.publishFunctionsOneShot`) and
+  session/live (`FrontendLoweringPhase.generateDemandIr`) builds defer IR body lowering (`ModuleUnit.irDeferred`) until a
+  wave-parallel reachability walk reaches each function from the build's roots (entry point, exports, `@:keep`/`@:expose`,
+  static initializers, `__init__`, runtime-error hooks, and live migration initializers). Unreached functions are never
+  lowered to IR and keep their `TypedBody` in-memory for zero-retype lowering if a later warm edit reaches them.
+  Declaration-only, override-base, and (on live layouts) unreached declared methods receive lightweight signature-only stubs
+  (`IrGenerator.generateDeclarationStub`) without lowering their bodies. Compilation-unit saves (`savesUnitsAfterTables`)
+  keep eager lowering because units have no entry point.
+- **Live runtime surface & patch planning.** On live builds (`declaredMethods`), deferred unreached functions are
+  conservatively scanned at the typed-AST level (`IrRuntimeNeeds.scanTyped`, cached in `SessionScope.liveRuntimeNeeds`
+  before releasing reached bodies) so all required runtime natives are declared ahead of function slots, and skipped candidate
+  ids (`demandSkippedIds`) are merged into `IrProgram.prunedFunctions` so `PatchPlanner` preserves tombstones/slots when
+  constructors or functions leave the reach set.
+- **Warm-edit reuse & store restart.** Pre-pipeline `IrEdges` are cached per generated function in a dedicated persisted
+  `SessionScope.demandEdges` (`IrFunctionValues<IrEdges>`, `QueryStoreFormat.VERSION = 93`) separate from
+  `IrStageMemos.edgeLists` so pipeline rewrites never evict them and store restarts decode 0 bodies. Small warm body edits
+  (`<= 32` changed units) reuse `SessionScope.demandIrSnapshot` in O(changed) without re-walking. `StoredModules` persists
+  lightweight headers, `unit.made`, and `deferredMentions` for deferred units (never IR or bodies); if a post-restart edit
+  newly reaches a header-only deferred function, `CompilationTransaction` transparently retypes only those missing bodies.
+- **Measured impact (vs `origin/main` `17e3755b7`, `perf-guard --only=incremental,live --no-cache`):**
+  - Cold self-compile (`incremental`): allocated `5,630.8 MB → 5,618.7 MB` (`−12.1 MB`), lowered functions `37,029 → 36,321`
+    (`−708` skipped), stage rewrites `581,945 → 578,725`, live `1,390.0 → 1,386.4 MB`.
+  - Warm edits: body edit `110.4 → 109.3 MB` (settled `79.5 → 79.3 MB`), signature edit `1,650.4 → 1,656.3 MB` (`+0.36%`),
+    line edit 1 `241.0 → 144.7 MB`, method edit `197.2 → 156.6 MB` (`−20.6%`), server live `1,001.9 → 1,000.7 MB`.
+  - Live AOT: small server live `13.11 → 12.69 MB` (`−3.2%`), small body edit `46 → 44 ms`, UI server live `280.6 → 281.0 MB`,
+    UI body edit `ir-assembly` `34 → 30 ms`, UI signature edit `ir-assembly` `67 → 58 ms`.
+  - Store restart (`test-store-restart.sh`): 0 moved facts, 0 retyped, 0 stage rewrites, 0 parsed modules, 0 encoded sections,
+    and 0 of 145,730 stored bodies decoded.

@@ -501,6 +501,13 @@ class SessionState {
 			var stageMemos = new compiler.ir.reuse.IrStageMemos(queries, generation, functions,
 				compiler.ir.pipeline.IrPipeline.memoDeclarations());
 			var unitIrFacts = ModuleFunctionEdges.UnitIrFacts.kind(queries, functions);
+			var demandEdges = new compiler.ir.reuse.IrFunctionValues<compiler.ir.analysis.IrEdges>(queries,
+				"demand-ir-edges", compiler.ir.analysis.IrEdges.same)
+				.keepingLatest()
+				.persistAs(functions,
+				new compiler.query.QueryStore.QueryValueCodec<compiler.ir.analysis.IrEdges>((edges, _,
+				output) -> compiler.ir.analysis.IrEdges.write(edges, functions, output),
+				(input, _) -> compiler.ir.analysis.IrEdges.read(functions, input)));
 			storedModules = queries.register(new compiler.modules.StoredModules(), Decides);
 			buildResults = queries.register(new BuildResults(), Output);
 			var storedPipelineSnapshot = queries.register(new StoredPipelineSnapshot(functions), Output),
@@ -514,7 +521,7 @@ class SessionState {
 				stageMemos.table);
 			sessionScope = new SessionScope(queries, inputs, stageMemos, hlFunctions, objectPublication,
 				ownerSpecializations, storedPipelineSnapshot, storedHlcUnits, storedHlcManifest, storedWasmUnits,
-				storedWasmManifest, unitIrFacts);
+				storedWasmManifest, unitIrFacts, demandEdges);
 		} else {
 			queries = sharing.queries;
 			declarationFacts = sharing.declarationFacts;

@@ -77,9 +77,14 @@ Concrete open gaps, follow-ups, and deferred work. Longer-term direction is in
   demand-driven `IrObjectReflection` (scoped to `createdClasses ∪ interfaceBoxes`
   with inherited-guard chaining across uncreated bases, while `IrValueInterfaceBoxes`
   stays demand-driven right after `entry-prune` to consume pruned method tables and
-  feed `assembly.interfaceBoxes`). Left: method-removal liveness flips for passes
-  whose tables still depend on class method lists, and on-demand IR generation from
-  the walk (`LIVE_PRUNING.md` slice 5).
+  feed `assembly.interfaceBoxes`), bidirectional method-liveness flips (both
+  dead→live and live→dead) across all 9 post-prune `IrWalkMemo` steps and
+  `classIds`/`reflectableObjects` caches (`IrMethodDependency`,
+  `IrWalkTables.sameObjectListBesideMethods`), and on-demand IR generation from
+  the reachability walk (`IrDemandWalk`, `LIVE_PRUNING.md` slice 5, skipping IR
+  body lowering for unreached functions in both one-shot and session/live builds
+  with persisted `SessionScope.demandEdges` and O(changed) `DemandIrSnapshot`
+  warm-edit reuse). All planned reachability and live-pruning slices are landed.
 - **Decompose remaining large compiler files.** *Done:*
   [src/compiler/ir/gen/IrGenerator.hx](src/compiler/ir/gen/IrGenerator.hx)
   (1,370 → 661 lines, extracted `IrTypeLowering.hx` and removed forwarding

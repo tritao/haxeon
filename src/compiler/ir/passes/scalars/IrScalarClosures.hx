@@ -45,7 +45,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 			for (type in types)
 				output.int(table.typeIndex(type));
 		}, (table, input) -> [for (_ in 0...input.count()) table.typeAt(input.int())]),
-			uses -> uses.inert());
+			uses -> uses.inert(), ReadsProviders, IgnoresMethods);
 
 	/**
 	 * The runtime symbol of every closure receiver query: whether a closure's target is a probe's, and then its receiver. Each closure

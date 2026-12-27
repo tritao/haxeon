@@ -648,13 +648,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	static function completeUnit(unit:RestoredUnit, state:SessionState,
 			facts:compiler.semantic.DeclarationFacts):Bool
 		return !(unit.recorded && facts.unitRecord(facts.existing(FactAspect.Unit, unit.name)) == null)
-			&& !(unit.typed != null && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null);
+			&& !(unit.typed != null && !unit.irDeferred && state.irGeneration.kept(IrSymbol.of(unit.name).id) == null);
 
 	static function applyUnit(unit:RestoredUnit, module:ModuleState, state:SessionState):Void {
 		var typed = unit.typed;
 		if (typed != null) {
 			module.units.setTyped(unit.name, typed, module.revision, unit.openedStructures);
-			module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
+			if (!unit.irDeferred)
+				module.units.setIr(unit.name, state.irGeneration.kept(IrSymbol.of(unit.name).id));
 			module.units.setMade(unit.name, unit.made);
 		} else if (unit.openedStructures != null)
 			module.units.setOpenedStructures(unit.name, unit.openedStructures);
@@ -664,6 +665,10 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			module.units.setTypedBody(unit.name, true);
 		if (unit.irPending)
 			module.units.setIrPending(unit.name, true);
+		if (unit.irDeferred)
+			module.units.setIrDeferred(unit.name, true);
+		if (unit.deferredMentions != null)
+			module.units.setDeferredMentions(unit.name, unit.deferredMentions);
 	}
 
 	static function apply(stored:RestoredModule, module:ModuleState, state:SessionState):Void {
@@ -721,8 +726,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				helpers.push(name);
 			else if (unit.ir != null && typed != null && !unit.irPending && specialization(name))
 				specializations.push(name);
-			else if (unit.ir != null && typed != null || unit.typedBody || unit.openedStructures != null
-				|| unit.lintFacts != null)
+			else if (unit.ir != null && typed != null || (boot == null && unit.irDeferred) || unit.typedBody
+				|| unit.openedStructures != null || unit.lintFacts != null)
 				names.push(name);
 		}
 		names.sort(Reflect.compare);
@@ -739,9 +744,11 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var unit = state.units.get(name);
 			if (unit == null)
 				continue;
+			var persistDeferred = boot == null && unit.irDeferred;
 			output.text(name);
 			output.flag(unit.typedBody);
 			output.flag(unit.irPending);
+			output.flag(persistDeferred);
 			// A unit's openings are kept without a typed function too: a field initializer's (`publishOpenedStructures`).
 			var opened = unit.openedStructures;
 			output.flag(opened != null);
@@ -751,7 +758,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				writer.texts(keys);
 			}
 			writeLintFacts(output, writer, unit.lintFacts);
-			var typed = unit.ir == null || unit.irPending ? null : unit.typed;
+			var typed = (unit.ir == null && !persistDeferred) || unit.irPending ? null : unit.typed;
 			output.flag(typed != null);
 			if (typed == null)
 				continue;
@@ -761,6 +768,17 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			output.count(made.length);
 			for (object in made)
 				output.bytes(compiler.ir.codec.CanonicalIrCodec.encodeObject(object));
+			if (persistDeferred) {
+				var dm = typed.releasedReaches == null
+					? compiler.compilation.ModuleFunctionEdges.deferredMentionsOf(typed,
+					unit.enumSpecializations, declarations == null ? null : declarations.genericOwnerAliases)
+					: unit.deferredMentions;
+				output.flag(dm != null);
+				if (dm != null) {
+					writer.texts(dm.classes);
+					writer.texts(dm.enums);
+				}
+			}
 		}
 		// A module the session never wrote a record for has none to store.
 		var record = state.sessionRecord ?? new ModuleSessionRecord(),
@@ -939,7 +957,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var name = input.text();
 			if (generatedOnly && !UnitSelector.generated(name))
 				break;
-			var typedBody = input.flag(), irPending = input.flag();
+			var typedBody = input.flag(), irPending = input.flag(), irDeferred = input.flag();
 			var opened:Null<Map<String, Bool>> = input.flag() ? [for (key in reader.texts()) key => true] : null;
 			var lintFacts = readLintFacts(input, reader, name);
 			if (!input.flag()) {
@@ -947,6 +965,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 					break;
 				var unit = new RestoredUnit(name, typedBody, null, opened, null);
 				unit.irPending = irPending;
+				unit.irDeferred = irDeferred;
 				unit.lintFacts = lintFacts;
 				units.push(unit);
 				continue;
@@ -957,8 +976,12 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var made:Array<IrObject> = [
 				for (_ in 0...input.count()) compiler.ir.codec.CanonicalIrCodec.decodeObject(input.bytes())
 			];
+			var dm:Null<compiler.compilation.FrontendCompilation.TypeMentions> = irDeferred && input.flag()
+				? {classes: reader.texts(), enums: reader.texts()} : null;
 			var unit = new RestoredUnit(name, typedBody, typed, opened, made.length == 0 ? null : made);
 			unit.irPending = irPending;
+			unit.irDeferred = irDeferred;
+			unit.deferredMentions = dm;
 			unit.recorded = recorded;
 			unit.lintFacts = lintFacts;
 			units.push(unit);
@@ -1126,6 +1149,12 @@ private class RestoredUnit {
 
 	/** Whether the unit was checked without lowering (`haxeon check --no-output`) and still needs IR on a lowering build. */
 	public var irPending = false;
+
+	/** Whether IR generation was deferred on demand because the unit was unreached in the stored build. */
+	public var irDeferred = false;
+
+	/** Generated classes and enum specializations named by a deferred unit (`ModuleUnit.deferredMentions`). */
+	public var deferredMentions:Null<compiler.compilation.FrontendCompilation.TypeMentions> = null;
 
 	public function new(name:String, typedBody:Bool, typed:Null<TypedFunction>,
 			openedStructures:Null<Map<String, Bool>>, made:Null<Array<IrObject>>) {

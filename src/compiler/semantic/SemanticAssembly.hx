@@ -3006,7 +3006,7 @@ class SemanticAssembly {
 		return state != null
 			&& state.units.hasTyped(name)
 			&& state.units.typedAt(name) == state.revision
-			&& (state.units.hasIr(name) || state.units.irPending(name));
+			&& (state.units.hasIr(name) || state.units.irPending(name) || state.units.irDeferred(name));
 
 	static function hasDeclaredConstructor(cls:AstClass):Bool {
 		for (method in cls.methods)

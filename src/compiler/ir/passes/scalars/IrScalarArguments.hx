@@ -73,7 +73,8 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		new IrStepKey<IrScalarChoiceRead, ScalarArgumentChoice>("scalar-argument-choice",
 		IrScalarChoiceRead.same,
 		new IrStepCodec<IrScalarChoiceRead, ScalarArgumentChoice>(IrScalarChoiceRead.write,
-		IrScalarChoiceRead.read, writeChoice, readChoice), null, null, IrScalarChoiceRead.inert, IgnoresProviders);
+		IrScalarChoiceRead.read, writeChoice, readChoice), null, null, IrScalarChoiceRead.inert, IgnoresProviders,
+		IgnoresInertMethods);
 
 	static function writeChoice(choice:ScalarArgumentChoice, _:compiler.ir.codec.IrFunctionTable,
 			output:compiler.query.QueryStore.QueryStoreWriter):Void {

@@ -354,7 +354,11 @@ left, and that checking reuse finds it the same as a fresh one.
 
 Left, by what a flip still costs there: a per-function stage
 whose input changed length takes its full run, which holds each function but reads every fact again (lining the last run up by
-function key and taking the O(changed) path measured no faster, since every fact is read again either way); the walks that follow
-edges by name would read the presence of each name they look up as a key of its own; and a method made live or dead changes its
-class's pruned entry, so the tables (key 0) change. Nimony's DCE, by contrast, writes one live set per module.
+function key and taking the O(changed) path measured no faster, since every fact is read again either way), and the walks that follow
+edges by name would read the presence of each name they look up as a key of its own. Method-addition and method-removal liveness flips
+(both dead→live and live→dead) are now inert across all 9 post-prune `IrWalkMemo` steps (`IrMethodDependency`: `IgnoresMethods` on
+`runtime-surface-needs`, `nullable-scalar-choice`, `optional-scalar-flow-choice`, `scalar-closure-choice`; `IgnoresInertMethods` on
+`scalar-argument-choice`, `inline-enum-eligibility`, `enum-dispatch-reach`, `closed-tag-choice`, `inline-enum-payloads-choice`, with
+per-method inert predicates and `IrWalkTables.sameObjectListBesideMethods` on `classIds` / `reflectableObjects` caches). Nimony's
+DCE, by contrast, writes one live set per module.
 

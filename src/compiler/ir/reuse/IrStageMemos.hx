@@ -6,6 +6,7 @@ import compiler.ir.IrFunction;
 import compiler.ir.analysis.IrEdges;
 import compiler.ir.passes.cleanup.IrWholeProgramNullFold.IrNullFoldBuild;
 import compiler.ir.pipeline.IrFunctionPass.IrStageRequest;
+import compiler.ir.reuse.IrWalkMemo.IrMethodDependency;
 import compiler.ir.reuse.IrWalkMemo.IrProviderDependency;
 import compiler.query.WrittenQueryKind;
 
@@ -2003,10 +2004,14 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	/** The summaries that give the step nothing (`IrWalkMemo.inertWhen`), or null. */
 	final inert:Null<S->Bool>;
 	final providers:IrProviderDependency;
+	final methods:IrMethodDependency;
+	final inertMethod:Null<(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject, IrFunction) -> Bool>;
 
 	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
 			?lookupFactory:SymbolMap<compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
-			?resultCodec:IrResultCodec<R>, ?inert:S->Bool, providers:IrProviderDependency = ReadsProviders) {
+			?resultCodec:IrResultCodec<R>, ?inert:S->Bool, providers:IrProviderDependency = ReadsProviders,
+			methods:IrMethodDependency = ReadsMethods,
+			@:escaping ?inertMethod:(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject, IrFunction) -> Bool) {
 		this.kindName = kindName;
 		this.same = same;
 		this.codec = codec;
@@ -2014,6 +2019,8 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 		this.resultCodec = resultCodec;
 		this.inert = inert;
 		this.providers = providers;
+		this.methods = methods;
+		this.inertMethod = inertMethod;
 	}
 
 	/**
@@ -2022,9 +2029,12 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	 */
 	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
 			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:S->Bool,
-			providers:IrProviderDependency = ReadsProviders):IrStepKey<S, R>
+			providers:IrProviderDependency = ReadsProviders, methods:IrMethodDependency = ReadsMethods,
+			@:escaping ?inertMethod:(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject,
+		IrFunction) -> Bool):IrStepKey<S, R>
 		return new IrStepKey<S, R>(kindName, same, null,
-			contributions -> cast values.lookupIn(contributions), resultCodec, inert, providers);
+			contributions -> cast values.lookupIn(contributions), resultCodec, inert, providers, methods,
+			inertMethod);
 
 	public function name():String
 		return kindName;
@@ -2037,7 +2047,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 			res = resultCodec,
 			quiet = inert;
 		if (quiet != null)
-			made.inertWhen(quiet, providers);
+			made.inertWhen(quiet, providers, methods, inertMethod);
 		if (stored != null)
 			made.persistAs(table, stored.writeSummary, stored.readSummary, stored.writeResult, stored.readResult);
 		else if (res != null) {

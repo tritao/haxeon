@@ -442,10 +442,18 @@ class WarmRebuildReuseMain {
 						.compare(fresh.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten()) != 0)
 						throw 'size=$extraModules: $label bytes differ from fresh build';
 				}
-				function sumVisits(label:String, result:CompileResult):{compared:Int, copied:Int} {
+				function sumVisits(label:String, result:CompileResult,
+						allowPipelineReuse:Bool = false):{
+							compared:Int,
+							copied:Int
+						} {
 					var visits = result.metrics.stageVisits;
-					if (visits == null)
+					if (visits == null) {
+						if (allowPipelineReuse
+							&& (result.metrics.reuse == "ir" || result.metrics.reuse == "ir+module"))
+							return {compared: 0, copied: 0};
 						throw 'size=$extraModules: $label counted no visits';
+					}
 					if (visits.losses.length > 0)
 						throw 'size=$extraModules: $label lost changes after ${visits.losses.join(", ")}';
 					var compared = 0, copied = 0;
@@ -476,7 +484,7 @@ class WarmRebuildReuseMain {
 					+ "\t}\n"
 					+ "}\n"), false);
 				checkBytes("uncalled private member addition", uncalledEdit);
-				var uncalledStats = sumVisits("uncalled private member addition", uncalledEdit);
+				var uncalledStats = sumVisits("uncalled private member addition", uncalledEdit, true);
 				var demandAfterAdd = compiler.sessionScope.demandWalkGivers,
 					unitsAfterAdd = compiler.sessionScope.programUnits?.givers;
 				if (demandBefore == null || demandAfterAdd == null
@@ -488,7 +496,7 @@ class WarmRebuildReuseMain {
 				// Remove uncalled private static member (undo back to settledTarget).
 				var uncalledUndo = rebuild(compiler, files, f -> f.set("Target.hx", settledTarget), false);
 				checkBytes("uncalled private member removal", uncalledUndo);
-				var undoStats = sumVisits("uncalled private member removal", uncalledUndo);
+				var undoStats = sumVisits("uncalled private member removal", uncalledUndo, true);
 				var demandAfterUndo = compiler.sessionScope.demandWalkGivers,
 					unitsAfterUndo = compiler.sessionScope.programUnits?.givers;
 				if (demandAfterUndo == null

@@ -632,7 +632,8 @@ class IrGenericOwnerErasure {
 		return true;
 	}
 
-	static function derivesFrom(facts:ProgramFacts, object:IrObject, owner:String, objects:IrObjectTable):Bool {
+	public static function derivesFrom(facts:ProgramFacts, object:IrObject, owner:String,
+			objects:IrObjectTable):Bool {
 		var current:Null<IrObject> = object;
 		while (current != null) {
 			if (facts.genericOwnerOrigin(current.name) == owner) return true;

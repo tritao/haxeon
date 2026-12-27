@@ -363,6 +363,7 @@ class FrontendPrunePhase {
 			}
 		}
 		if (removed.length > 0) {
+			build.demandPrunedAny = true;
 			state = build.context.state.writableState(name, build.rollbackModules);
 			removeCachedFunctions(build.context.state, state, removed);
 			if (state.packageCode) {

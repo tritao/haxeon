@@ -167,7 +167,9 @@ class IrProgramAssembler {
 			mode:IrAssemblyMode,
 			?canonicalObjects:Array<IrObject>, ?options:compiler.CompileOptions,
 			?meter:compiler.core.IrPassMeter, ?stageMemos:compiler.ir.reuse.IrStageMemos,
-			?classIds:compiler.ir.Ir.IrClassIdState):IrProgram {
+			?classIds:compiler.ir.Ir.IrClassIdState,
+			unreachedRuntimeFlags:Int = 0, ?unreachedFastPaths:Array<String>,
+			?demandPruned:compiler.core.Symbol.SymbolMap<Bool>):IrProgram {
 		var observableHelpers:Array<IrFunction> = [];
 		if (!generator.facts.observableFieldBitsById.isEmpty())
 			for (object in objects) {
@@ -215,6 +217,10 @@ class IrProgramAssembler {
 		context.walkFromEntry = pruneFromEntry;
 		context.pruneFromEntry = pruneFromEntry;
 		context.declaredMethods = declaredMethods;
+		context.unreachedRuntimeFlags = unreachedRuntimeFlags;
+		if (unreachedFastPaths != null && unreachedFastPaths.length > 0)
+			context.unreachedFastPaths = unreachedFastPaths;
+		context.demandPruned = demandPruned;
 		// What a plain build's prune keeps (docs/design/REACHABILITY_WALK.md): the roots are the entry function, the initializers `__init` runs and the
 		// exported functions.
 		var pruneRoots = entryPoint == null ? ["main", "Main.main"] : [entryPoint];
@@ -325,9 +331,10 @@ class IrProgramAssembler {
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
-			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction>
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept,
+			?prebuiltProbes:compiler.core.Symbol.SymbolMap<IrFunction>):Array<IrFunction>
 		return IrProgramInitializers.staticInitializersFrom(generator, typed, classOrder, program, descriptors,
-			warnings, references, generated, column, kept, checks, typeDescriptors);
+			warnings, references, generated, column, kept, checks, typeDescriptors, prebuiltProbes);
 
 	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:String->Bool,
 			publishedField:(String, String) -> Bool):Array<IrFunction>

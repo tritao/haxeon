@@ -129,6 +129,9 @@ class SessionScope {
 	 */
 	public final unitIrFacts:compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>;
 
+	/** Pre-pipeline `IrEdges` per generated function for `IrDemandWalk`, kept separate from `IrStageMemos.edgeLists` so pipeline rewrites never evict them. */
+	public final demandEdges:compiler.ir.reuse.IrFunctionValues<compiler.ir.analysis.IrEdges>;
+
 	/**
 	 * What the last successful plain build made its final IR and module from (see `PipelineSnapshot`). A build whose inputs are equal
 	 * reuses both. A written value (`pipelineSnapshots`, see the class comment).
@@ -206,6 +209,18 @@ class SessionScope {
 	public var demandWalkGivers(get, set):Null<compiler.semantic.EdgeGivers>;
 
 	/**
+	 * Snapshot of the last on-demand IR generation walk (`IrDemandWalk.DemandIrSnapshot`), reused in O(changed) on warm body
+	 * edits whose new edges stay within `followed`. A written value (`demandIrSnapshots`).
+	 */
+	public var demandIrSnapshot(get, set):Null<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>;
+
+	/**
+	 * Live-build per-function scanned runtime surface needs (`IrRuntimeNeeds.scanTyped`), keyed by `functionKey()`, kept so a
+	 * function whose typed body was released after being reached still contributes identical runtime needs if later unreached.
+	 */
+	public final liveRuntimeNeeds:Map<Int, {flags:Int, fastPaths:Null<Array<String>>}> = [];
+
+	/**
 	 * Where the last check of the units against what they read stood (`DeclarationFacts.UnitCheck`), which the next build's check
 	 * starts from; null before one, and in a compile without a session, whose check takes every unit. A written value (`unitChecks`),
 	 * so it is undone with the units' records it vouches for.
@@ -236,6 +251,7 @@ class SessionScope {
 	final assemblySnapshots:WrittenQueryKind<AssemblySnapshot>;
 	final units:WrittenQueryKind<ProgramUnits.ProgramUnitsMark>;
 	final demandGivers:WrittenQueryKind<compiler.semantic.EdgeGivers>;
+	final demandIrSnapshots:WrittenQueryKind<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>;
 	final unitChecks:WrittenQueryKind<UnitCheck>;
 
 	/**
@@ -255,7 +271,8 @@ class SessionScope {
 			storedHlcUnits:compiler.query.StoredBackendUnits, storedHlcManifest:compiler.backend.c.StoredHlcManifest,
 			storedWasmUnits:compiler.query.StoredBackendUnits,
 			storedWasmManifest:compiler.backend.wasm.incremental.StoredWasmManifest,
-			unitIrFacts:compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>) {
+			unitIrFacts:compiler.ir.reuse.IrFunctionValues<ModuleFunctionEdges.UnitIrFacts>,
+			demandEdges:compiler.ir.reuse.IrFunctionValues<compiler.ir.analysis.IrEdges>) {
 		this.stageMemos = stageMemos;
 		this.hlFunctions = hlFunctions;
 		this.objectPublication = objectPublication;
@@ -266,6 +283,7 @@ class SessionScope {
 		this.storedWasmUnits = storedWasmUnits;
 		this.storedWasmManifest = storedWasmManifest;
 		this.unitIrFacts = unitIrFacts;
+		this.demandEdges = demandEdges;
 		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot"),
 			Output);
 		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs"),
@@ -290,6 +308,9 @@ class SessionScope {
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"), Decides);
 		demandGivers = queries.register(new WrittenQueryKind<compiler.semantic.EdgeGivers>("session-demand-givers"),
 			Decides);
+		demandIrSnapshots =
+			queries.register(new WrittenQueryKind<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>("session-demand-ir"),
+			Recomputable);
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"), Decides);
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"), Decides);
 		stageMemos.registerWarmCaches();
@@ -312,6 +333,7 @@ class SessionScope {
 		hlFunctions.clearWarmCaches();
 		objectPublication.clear();
 		unitIrFacts.clear();
+		demandEdges.clear();
 		pipelineSnapshots.clear();
 		pipelineInputs.clear();
 		registrations.clear();
@@ -321,6 +343,8 @@ class SessionScope {
 		assemblySnapshots.clear();
 		units.clear();
 		demandGivers.clear();
+		demandIrSnapshots.clear();
+		liveRuntimeNeeds.clear();
 		unitChecks.clear();
 	}
 
@@ -402,6 +426,14 @@ class SessionScope {
 
 	inline function set_demandWalkGivers(value:Null<compiler.semantic.EdgeGivers>):Null<compiler.semantic.EdgeGivers> {
 		demandGivers.write(0, value);
+		return value;
+	}
+
+	inline function get_demandIrSnapshot():Null<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>
+		return demandIrSnapshots.value(0);
+
+	inline function set_demandIrSnapshot(value:Null<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>):Null<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot> {
+		demandIrSnapshots.write(0, value);
 		return value;
 	}
 

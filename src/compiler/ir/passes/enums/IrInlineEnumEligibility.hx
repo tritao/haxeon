@@ -58,7 +58,18 @@ class IrInlineEnumEligibility {
 	@:processWide("a step's declaration, only ever read")
 	public static final STEP =
 		IrStepKey.withValues("inline-enum-eligibility", IrInlineEnumUses.same, USES, decisionCodec(),
-		IrInlineEnumUses.inert);
+		IrInlineEnumUses.inert, ReadsProviders, IgnoresInertMethods, inertMethodSignature);
+
+	/** Whether a method on `object` whose function is `fn` contributes no enum or value-layout dependency to `STEP`. */
+	static function inertMethodSignature(program:IrProgram, object:IrObject, fn:IrFunction):Bool {
+		if (object.isValue || object.nativeLayout != null)
+			return false;
+		var objects = IrObjectTable.ofIndex(IrProgramIndex.of(program));
+		for (argument in fn.arguments)
+			if (!inertField(argument.type, objects))
+				return false;
+		return inertField(fn.result, objects);
+	}
 
 	static function decisionCodec():compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>
 		return new compiler.ir.reuse.IrStageMemos.IrResultCodec<IrInlineEnumDecision>((value, table, output) -> {

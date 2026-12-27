@@ -94,6 +94,12 @@ class IrProgramInitializers {
 	 * initializer's unit is current, and a field belongs to one class. With `kept`, the session's, the boot functions are kept as a
 	 * whole while what they were made of holds (`StaticInitializationKept.heldBoot`); `checks` makes them again and compares.
 	 */
+	/** Lowers the static field initializer probe for `classDecl.field` (`PROBE + classDecl.name + "." + field.name`). */
+	public static function staticInitializerProbe(generator:IrGenerator, classDecl:TypedClass,
+			field:TypedField):IrFunction
+		return staticInitializerFunction(generator, PROBE + classDecl.name + "." + field.name, [classDecl], [field],
+			field.span);
+
 	public static function staticInitializersFrom(generator:IrGenerator, typed:TypedProgram,
 			classOrder:Null<Array<String>>,
 			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
@@ -103,7 +109,8 @@ class IrProgramInitializers {
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
 			checks:Bool = false,
-			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept):Array<IrFunction> {
+			?typeDescriptors:compiler.ir.passes.objects.IrTypeDescriptors.IrTypeDescriptorsKept,
+			?prebuiltProbes:SymbolMap<IrFunction>):Array<IrFunction> {
 		var ordered = kept != null ? kept.orderedClassesOf(typed.classes, classOrder,
 			() -> orderedClasses(typed.classes, classOrder)) : orderedClasses(typed.classes, classOrder);
 		var refFn = references ?? StaticInitializationOrder.IrStaticReferences.of;
@@ -123,10 +130,12 @@ class IrProgramInitializers {
 			for (field in classDecl.fields)
 				if (field.isStatic && !field.isInline && field.isDynamicMethod != true
 					&& TypedAstTools.hasInitializer(field)) {
-					var global = classDecl.name + "." + field.name;
+					var global = classDecl.name + "." + field.name,
+						globalId = SymbolTable.intern(global),
+						existing = prebuiltProbes == null ? null : prebuiltProbes.get(globalId);
 					// Named for its field: a probe is never emitted, and a session keeps each by its name.
 					var probe = PROBE + global;
-					probes.set(SymbolTable.intern(global), made(probe, [field],
+					probes.set(globalId, existing != null ? existing : made(probe, [field],
 						() -> staticInitializerFunction(generator, probe, [classDecl], [field], field.span)));
 				}
 		var classes:Array<compiler.types.TypedAst.TypedClass> = [],

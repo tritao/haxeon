@@ -52,19 +52,25 @@ class ModuleUnit {
 	/** Typed by a build that did not lower it: the next build that lowers generates its IR. */
 	public var irPending(get, never):Bool;
 
+	/** Typed by a lowering build, whose on-demand reachability walk did not reach it yet (IR generated lazily if reached). */
+	public var irDeferred(get, never):Bool;
+
+	/** Generated classes and enum specializations named by a deferred unit restored without its typed body. */
+	public var deferredMentions(default, null):Null<compiler.compilation.FrontendCompilation.TypeMentions> = null;
+
 	/**
 	 * The objects the function made when it was typed (its closures' environments, its captured locals' cells), or null for
 	 * none: they are the program's while the function is, and go with it (`FrontendIrAssemblyPhase.programObjects`).
 	 */
 	public var made(default, null):Null<Array<IrObject>> = null;
 
-	/** `typedAt` above the two flags, `typedBody` and `irPending`: one word for the three, as every module holds a unit per function. */
+	/** `typedAt` above the three flags, `typedBody`, `irPending` and `irDeferred`: one word for all four. */
 	var bits = 0;
 
 	function new() {}
 
 	inline function get_typedAt():Int
-		return bits >>> 2;
+		return bits >>> 3;
 
 	inline function get_typedBody():Bool
 		return (bits & TYPED_BODY) != 0;
@@ -72,8 +78,11 @@ class ModuleUnit {
 	inline function get_irPending():Bool
 		return (bits & IR_PENDING) != 0;
 
+	inline function get_irDeferred():Bool
+		return (bits & IR_DEFERRED) != 0;
+
 	inline function setTypedAt(revision:Int):Void
-		bits = (revision << 2) | (bits & (TYPED_BODY | IR_PENDING));
+		bits = (revision << 3) | (bits & (TYPED_BODY | IR_PENDING | IR_DEFERRED));
 
 	inline function setTypedBody(typed:Bool):Void
 		bits = typed ? bits | TYPED_BODY : bits & ~TYPED_BODY;
@@ -81,12 +90,16 @@ class ModuleUnit {
 	inline function setIrPending(pending:Bool):Void
 		bits = pending ? bits | IR_PENDING : bits & ~IR_PENDING;
 
+	inline function setIrDeferred(deferred:Bool):Void
+		bits = deferred ? bits | IR_DEFERRED : bits & ~IR_DEFERRED;
+
 	static inline final TYPED_BODY = 1;
 	static inline final IR_PENDING = 2;
+	static inline final IR_DEFERRED = 4;
 
 	function empty():Bool
-		return typed == null && (bits & (TYPED_BODY | IR_PENDING)) == 0 && ir == null && made == null
-			&& openedStructures == null && enumSpecializations == null && lintFacts == null;
+		return typed == null && (bits & (TYPED_BODY | IR_PENDING | IR_DEFERRED)) == 0 && ir == null && made == null
+			&& openedStructures == null && enumSpecializations == null && deferredMentions == null && lintFacts == null;
 
 	function copy():ModuleUnit {
 		var result = new ModuleUnit();
@@ -94,6 +107,7 @@ class ModuleUnit {
 		result.bits = bits;
 		result.openedStructures = openedStructures == null ? null : openedStructures.copy();
 		result.enumSpecializations = enumSpecializations;
+		result.deferredMentions = deferredMentions;
 		result.lintFacts = lintFacts;
 		result.ir = ir;
 		result.made = made;
@@ -118,6 +132,9 @@ class ModuleUnits {
 
 	/** How many units wait for their IR (`ModuleUnit.irPending`). */
 	var pendingCount = 0;
+
+	/** How many units have deferred IR (`ModuleUnit.irDeferred`). */
+	var deferredCount = 0;
 
 	/** How many units made objects (`ModuleUnit.made`): few do, and a build reads them all. */
 	var madeCount = 0;
@@ -188,6 +205,11 @@ class ModuleUnits {
 		return unit != null && unit.irPending;
 	}
 
+	public function irDeferred(name:String):Bool {
+		var unit = units.get(name);
+		return unit != null && unit.irDeferred;
+	}
+
 	public function typedBody(name:String):Bool {
 		var unit = units.get(name);
 		return unit != null && unit.typedBody;
@@ -208,6 +230,10 @@ class ModuleUnits {
 	/** Whether a unit waits for its IR. */
 	public inline function anyPending():Bool
 		return pendingCount > 0;
+
+	/** Whether a unit has deferred IR. */
+	public inline function anyDeferred():Bool
+		return deferredCount > 0;
 
 	/** Whether a unit is a generated helper (`FunctionOriginKind.Helper`). */
 	public inline function anyHelpers():Bool
@@ -330,7 +356,17 @@ class ModuleUnits {
 		if (unit.ir != ir)
 			version++;
 		unit.ir = ir;
-		if (ir == null)
+		if (ir != null) {
+			if (unit.irDeferred) {
+				unit.setIrDeferred(false);
+				deferredCount--;
+			}
+			unit.deferredMentions = null;
+			if (!unit.irPending && unit.enumSpecializations != null) {
+				version++;
+				unit.enumSpecializations = null;
+			}
+		} else
 			release(name, unit);
 	}
 
@@ -341,11 +377,40 @@ class ModuleUnits {
 		unit.setIrPending(pending);
 		pendingCount += pending ? 1 : -1;
 		if (!pending) {
-			if (unit.enumSpecializations != null)
+			if (!unit.irDeferred && unit.enumSpecializations != null) {
 				version++;
-			unit.enumSpecializations = null;
+				unit.enumSpecializations = null;
+			}
 			release(name, unit);
 		}
+	}
+
+	public function setIrDeferred(name:String, deferred:Bool):Void {
+		var unit = deferred ? writable(name) : units.get(name);
+		if (unit == null || unit.irDeferred == deferred)
+			return;
+		unit.setIrDeferred(deferred);
+		deferredCount += deferred ? 1 : -1;
+		if (!deferred) {
+			unit.deferredMentions = null;
+			if (!unit.irPending && unit.enumSpecializations != null) {
+				version++;
+				unit.enumSpecializations = null;
+			}
+			release(name, unit);
+		}
+	}
+
+	public function setDeferredMentions(name:String,
+			mentions:Null<compiler.compilation.FrontendCompilation.TypeMentions>):Void {
+		var unit = mentions != null ? writable(name) : units.get(name);
+		if (unit == null)
+			return;
+		if (unit.deferredMentions != mentions)
+			version++;
+		unit.deferredMentions = mentions;
+		if (mentions == null)
+			release(name, unit);
 	}
 
 	public function setTypedBody(name:String, typed:Bool):Void {
@@ -395,6 +460,11 @@ class ModuleUnits {
 			unit.setIrPending(false);
 			pendingCount--;
 		}
+		if (unit.irDeferred) {
+			unit.setIrDeferred(false);
+			deferredCount--;
+		}
+		unit.deferredMentions = null;
 		if (unit.made != null)
 			madeCount--;
 		unit.made = null;
@@ -434,6 +504,7 @@ class ModuleUnits {
 	function each(change:ModuleUnit->Void):Void {
 		var emptied:Array<String> = [];
 		pendingCount = 0;
+		deferredCount = 0;
 		madeCount = 0;
 		openedStructuresCount = 0;
 		lintFactsCount = 0;
@@ -454,6 +525,8 @@ class ModuleUnits {
 	function count(name:String, unit:ModuleUnit):Void {
 		if (unit.irPending)
 			pendingCount++;
+		if (unit.irDeferred)
+			deferredCount++;
 		if (unit.made != null)
 			madeCount++;
 		if (unit.openedStructures != null)
@@ -483,6 +556,7 @@ class ModuleUnits {
 		for (name => unit in units)
 			result.units.set(name, unit.copy());
 		result.pendingCount = pendingCount;
+		result.deferredCount = deferredCount;
 		result.madeCount = madeCount;
 		result.openedStructuresCount = openedStructuresCount;
 		result.lintFactsCount = lintFactsCount;

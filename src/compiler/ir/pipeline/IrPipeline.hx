@@ -952,7 +952,8 @@ class IrPipeline {
 		var cache = memos != null ? memos.classIdsCache.active(memos.checks) : null;
 		var activeWalk = walk == null || retainsObjects ? null : walk;
 		if (cache != null && cache.state == context.classIds && cache.retainsObjects == retainsObjects
-			&& (cache.objectsIn == objects || compiler.ir.reuse.IrWalkTables.sameObjectList(cache.objectsIn, objects))
+			&& (cache.objectsIn == objects
+			|| compiler.ir.reuse.IrWalkTables.sameObjectListBesideMethods(cache.objectsIn, objects))
 			&& cache.walk == activeWalk
 			&& (activeWalk == null || IrDeclarationEquality.sameNameSet(cache.interfaceBoxes, assembly.interfaceBoxes)))
 			return assembly;
@@ -1158,7 +1159,7 @@ class IrPipeline {
 			cache = memos != null ? memos.reflectableCache.active(memos.checks) : null;
 		if (cache != null && memos != null
 			&& IrDeclarationEquality.sameStringArrays(cache.reflectableIn, reflectableIn)
-			&& IrDeclarationEquality.sameObjects(cache.objectsIn, objects)) {
+			&& compiler.ir.reuse.IrWalkTables.sameObjectListBesideMethods(cache.objectsIn, objects)) {
 			assembly.reflectableObjects = cache.result;
 			return assembly;
 		}

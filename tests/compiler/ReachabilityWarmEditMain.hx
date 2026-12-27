@@ -121,6 +121,7 @@ class ReachabilityWarmEditMain {
 			declarationsChange(check);
 			classGainsField(check);
 			classGainsInertMethod(check);
+			demandIrGeneration(check);
 			classGainsMembers(check);
 			inlinerComponentsFlip(check);
 			unitsMarkHolds(check);
@@ -474,9 +475,10 @@ class ReachabilityWarmEditMain {
 	}
 
 	/**
-	 * A method liveness flip on a created class: making an inert method live widens the pruned class's method table and adds the
-	 * method function, and `inline-enum-eligibility` holds its decision (`decidesTheSame`), deciding again when a newly live
-	 * method mentions an enum in its signature.
+	 * Method liveness flips (dead -> live and live -> dead) on a created class: adding or removing an inert method changes the
+	 * pruned class's method table and function list, yet every inert post-prune step (`inertSteps` + `runtime-surface-needs`)
+	 * holds its decision without re-walking (and under `--check-reuse` re-walks once and verifies equal digests). Making a
+	 * method that names an enum live still triggers `inline-enum-eligibility` to decide again.
 	 */
 	static function classGainsInertMethod(check:Bool):Void {
 		var files = initialSources();
@@ -487,22 +489,141 @@ class ReachabilityWarmEditMain {
 			+ "public function take(s:Shape):Int return switch s { case Dot: 1; case Box(n): n; }; }"));
 		var session = newCompiler(files, check);
 		session.compile("Main");
-		var step = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(session.sessionScope.stageMemos);
-		function edited(label:String, call:String, grown:Int, walked:Int):Void {
-			var grew = step.growCount,
-				ran = step.walkCount,
-				text = StringTools.replace(mainSource, "new Shapes().get()", 'new Shapes().get() + $call');
-			files.set("Main.hx", text);
-			session.update("Main.hx", text);
+		var memos = session.sessionScope.stageMemos,
+			steps = inertSteps(memos);
+		steps.set("runtime-surface-needs", cast compiler.ir.pipeline.IrRuntimeSurface.NEEDS_STEP.of(memos));
+		var eligibility = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(memos);
+		function edited(label:String, mainText:String, allInert:Bool, eligibilityWalked:Int):Void {
+			var walks = [for (name => step in steps) name => step.walkCount],
+				checked = [for (name => step in steps) name => step.checkedJoins],
+				eligBefore = eligibility.walkCount;
+			files.set("Main.hx", mainText);
+			session.update("Main.hx", mainText);
 			var warm = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten(),
 				fresh = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
 			if (warm.compare(fresh) != 0)
 				throw '$label: the warm module differs from a fresh one';
-			if (step.growCount - grew != grown || step.walkCount - ran != walked)
-				throw '$label${check ? ", checked" : ""}: the eligibility went on ${step.growCount - grew} times and decided ${step.walkCount - ran}, not $grown and $walked';
+			if (allInert) {
+				for (name => step in steps) {
+					var walked = step.walkCount - (walks.get(name) ?? 0),
+						compared = step.checkedJoins - (checked.get(name) ?? 0);
+					if (!check && walked != 0)
+						throw '$label: $name walked $walked times, expected 0';
+					if (check && (walked != 1 || compared != 1))
+						throw '$label, checked: $name walked $walked times and compared $compared times, expected 1 and 1';
+				}
+			} else if (eligibility.walkCount - eligBefore != eligibilityWalked)
+				throw '$label${check ? ", checked" : ""}: inline-enum-eligibility decided ${eligibility.walkCount - eligBefore} times, expected $eligibilityWalked';
 		}
-		edited("an inert method becomes live", "new Shapes().bonus()", 1, 0);
-		edited("a method naming an enum becomes live", "new Shapes().take(Shapes.Shape.Dot)", 0, 1);
+		var withBonus = StringTools.replace(mainSource, "new Shapes().get()",
+			"new Shapes().get() + new Shapes().bonus()"),
+			withTake = StringTools.replace(mainSource, "new Shapes().get()",
+				"new Shapes().get() + new Shapes().take(Shapes.Shape.Dot)");
+		edited("an inert method becomes live", withBonus, true, 0);
+		edited("an inert method becomes dead", mainSource, true, 0);
+		edited("the inert method becomes live again", withBonus, true, 0);
+		edited("a method naming an enum becomes live", withTake, false, 1);
+		edited("the method naming an enum becomes dead", mainSource, false, 1);
+	}
+
+	/**
+	 * On-demand IR generation from the reachability walk (`LIVE_PRUNING.md`, slice 5):
+	 * - Unreached functions in loaded modules (`Used.three`, `Spare.run`, `Spare.helper`) are never lowered to IR on cold builds
+	 *   (`ir == null && irDeferred == true`, `demandSkipped > 0`), in both session and one-shot builds, with byte-identical output.
+	 * - A warm body edit to a reached function lowers only that function (`demandLowered == 1`) while keeping unreached functions
+	 *   deferred.
+	 * - A warm edit that newly calls a deferred function (`Used.three`) lowers it on demand from its kept `TypedBody` without
+	 *   retyping `Used.three` and matches a fresh build byte-for-byte.
+	 * - On a live build (`livePatching = true`), unreached functions remain deferred on cold, and flipping one live patches without
+	 *   reloading.
+	 */
+	static function demandIrGeneration(check:Bool):Void {
+		var files = initialSources(),
+			session = newCompiler(files, check),
+			coldBytes = session.compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (session.state.lastBuild.demandSkipped <= 0 || session.state.lastBuild.demandLowered <= 0)
+			throw 'demand-ir${check ? ", checked" : ""}: expected positive demandSkipped/demandLowered on cold build';
+		var usedMod = session.state.modules.get("Used");
+		if (usedMod == null)
+			throw "demand-ir: Used module missing after cold build";
+		var threeUnit = usedMod.units.get("Used.three");
+		if (threeUnit == null || threeUnit.ir != null || !threeUnit.irDeferred || threeUnit.typed == null)
+			throw 'demand-ir${check ? ", checked" : ""}: unreached Used.three should remain deferred without IR';
+		var oneUnit = usedMod.units.get("Used.one");
+		if (oneUnit == null || oneUnit.ir == null || oneUnit.irDeferred)
+			throw 'demand-ir${check ? ", checked" : ""}: reached Used.one should have IR and not be deferred';
+
+		// One-shot build (`keepSession: false`) also skips unreached functions and produces byte-identical output.
+		var oneShot = new Compiler("stdlib");
+		oneShot.livePatching = false;
+		oneShot.developmentMetadata = false;
+		oneShot.options = new CompileOptions({inlining: false, keepSession: false, verifyIr: true});
+		oneShot.addSourceRoot("stdlib");
+		for (path => text in files)
+			oneShot.update(path, text);
+		var oneShotBytes = oneShot.compile("Main", null, false).artifact.hashLink().hashLinkBytes().flatten();
+		if (oneShot.state.lastBuild.demandSkipped <= 0)
+			throw "demand-ir: one-shot build should skip unreached functions";
+		if (coldBytes.compare(oneShotBytes) != 0)
+			throw "demand-ir: session build bytes differ from one-shot build bytes";
+
+		// Warm body edit to a reached function lowers only that function and keeps Used.three deferred.
+		var editedUsed = StringTools.replace(usedSource, "one():Int return 1;", "one():Int return 9;");
+		files.set("Used.hx", editedUsed);
+		session.update("Used.hx", editedUsed);
+		var bodyResult = session.compile("Main"),
+			bodyBytes = bodyResult.artifact.hashLink().hashLinkBytes().flatten();
+		if (bodyResult.metrics.regeneratedFunctions != 1 || session.state.lastBuild.demandLowered > 2)
+			throw 'demand-ir${check ? ", checked" : ""}: warm body edit regenerated ${bodyResult.metrics.regeneratedFunctions} and lowered ${session.state.lastBuild.demandLowered} functions';
+		var usedAfterBody = session.state.modules.get("Used");
+		var threeAfterBody = usedAfterBody == null ? null : usedAfterBody.units.get("Used.three");
+		if (threeAfterBody == null || threeAfterBody.ir != null || !threeAfterBody.irDeferred)
+			throw 'demand-ir${check ? ", checked" : ""}: warm body edit should keep Used.three deferred';
+		var freshBody = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (bodyBytes.compare(freshBody) != 0)
+			throw 'demand-ir${check ? ", checked" : ""}: warm body edit differs from fresh build';
+
+		// Warm edit reaching deferred Used.three lowers it on demand with 0 retyping of Used.three.
+		var callThree = StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();");
+		files.set("Main.hx", callThree);
+		session.update("Main.hx", callThree);
+		var reachResult = session.compile("Main"),
+			reachBytes = reachResult.artifact.hashLink().hashLinkBytes().flatten();
+		if (reachResult.metrics.retypedFunctions != 1)
+			throw 'demand-ir${check ? ", checked" : ""}: reaching deferred Used.three retyped ${reachResult.metrics.retypedFunctions} functions, expected 1 (Main.main only)';
+		var usedAfterReach = session.state.modules.get("Used");
+		var threeAfterReach = usedAfterReach == null ? null : usedAfterReach.units.get("Used.three");
+		if (threeAfterReach == null || threeAfterReach.ir == null || threeAfterReach.irDeferred)
+			throw 'demand-ir${check ? ", checked" : ""}: Used.three should now have IR and no longer be deferred';
+		var freshReach = newCompiler(files, false).compile("Main").artifact.hashLink().hashLinkBytes().flatten();
+		if (reachBytes.compare(freshReach) != 0)
+			throw 'demand-ir${check ? ", checked" : ""}: reaching deferred function differs from fresh build';
+
+		// Live build keeps unreached functions deferred on cold and patches cleanly when one becomes live.
+		var liveFiles = initialSources(), live = new Compiler("stdlib");
+		live.livePatching = true;
+		live.developmentMetadata = false;
+		live.options = new CompileOptions({inlining: false, checkReuse: check, verifyIr: true});
+		live.addSourceRoot("stdlib");
+		for (path => text in liveFiles)
+			live.update(path, text);
+		live.compile("Main");
+		if (live.state.lastBuild.demandSkipped <= 0)
+			throw 'demand-ir live${check ? ", checked" : ""}: live cold build should skip unreached functions';
+		var liveUsed = live.state.modules.get("Used");
+		var liveThree = liveUsed == null ? null : liveUsed.units.get("Used.three");
+		if (liveThree == null || liveThree.ir != null || !liveThree.irDeferred)
+			throw 'demand-ir live${check ? ", checked" : ""}: live cold build should keep Used.three deferred';
+		var liveCallThree = StringTools.replace(mainSource, "Used.two();", "Used.two() + Used.three();");
+		liveFiles.set("Main.hx", liveCallThree);
+		live.update("Main.hx", liveCallThree);
+		var liveReach = live.compile("Main");
+		if (liveReach.requiresReload)
+			throw 'demand-ir live${check ? ", checked" : ""}: reaching deferred Used.three must patch, not reload';
+		var liveUsedAfter = live.state.modules.get("Used");
+		var liveThreeAfter = liveUsedAfter == null ? null : liveUsedAfter.units.get("Used.three");
+		if (liveThreeAfter == null || liveThreeAfter.ir == null || liveThreeAfter.irDeferred)
+			throw 'demand-ir live${check ? ", checked" : ""}: live edit reaching Used.three should lower it';
 	}
 
 	/**

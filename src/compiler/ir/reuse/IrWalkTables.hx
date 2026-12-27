@@ -221,6 +221,36 @@ class IrWalkTables {
 		return true;
 	}
 
+	/** Whether two object lists have identical shapes ignoring each class's pruned `methods` table. */
+	public static function sameObjectListBesideMethods(kept:Array<IrObject>, now:Array<IrObject>):Bool {
+		if (kept.length != now.length)
+			return false;
+		for (index in 0...kept.length)
+			if (!IrObjectTools.sameShapeBesideMethods(kept[index], now[index]))
+				return false;
+		return true;
+	}
+
+	/**
+	 * Whether `program`'s tables differ from these only in class `methods` entries (a method-addition or method-removal
+	 * liveness flip), collecting every added and removed `(object, method)` pair.
+	 */
+	public function methodChanges(program:IrProgram,
+			added:Array<{object:IrObject, method:IrObjectMethod}>,
+			removed:Array<{object:IrObject, method:IrObjectMethod}>):Bool {
+		var pObjects = program.objects;
+		if (pObjects.length != objects.length || !holdsBesideClasses(program))
+			return false;
+		for (index in 0...objects.length) {
+			var held = objects[index], now = pObjects[index];
+			if (held == now || IrObjectTools.sameShape(held, now))
+				continue;
+			if (!IrObjectTools.methodChanges(held, now, added, removed))
+				return false;
+		}
+		return true;
+	}
+
 	/** Whether two interface lists have identical entries (names, bases, and signatures). */
 	public static function sameInterfaceList(left:Array<IrInterface>, right:Array<IrInterface>):Bool {
 		if (left.length != right.length)
