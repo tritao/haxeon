@@ -411,6 +411,11 @@ class CompilerSession {
 		else
 			for (key in [for (key in sourceReads.keys()) if (!requestSources.exists(key)) key])
 				sourceReads.remove(key);
+		var unitCache = request.unitCache;
+		active.eagerUnitLowering = request.compileUnit != null
+			|| (unitCache != null && !request.noOutput && active.options.keepSession
+			&& (savedUnits == null || !savedUnits.hold(active.state, unitCache))
+			&& seededUnits.length < 1 + CompilationUnitSession.discoverDependencyPackages(request).length);
 		requestSources = [];
 		return active;
 	}

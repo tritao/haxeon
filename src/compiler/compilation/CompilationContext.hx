@@ -84,6 +84,9 @@ class CompilationContext {
 	/** See `Compiler.savesUnitsAfterTables`. */
 	public final savesUnitsAfterTables:Null<(SessionState) -> Void>;
 
+	/** See `Compiler.eagerUnitLowering`. */
+	public final eagerUnitLowering:Bool;
+
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
 	/** The passes and self-checks this compile runs (`CompileOptions`). */
@@ -160,6 +163,7 @@ class CompilationContext {
 		releaseSyntaxAfterTyping = owner.releaseSyntaxAfterTyping;
 		backendOptions = owner.backendOptions;
 		savesUnitsAfterTables = owner.savesUnitsAfterTables;
+		eagerUnitLowering = owner.eagerUnitLowering;
 		options = owner.options;
 		liveFieldReserve = owner.liveFieldReserve;
 		retention = BuildRetentionPolicy.compute(session != null, releaseSyntaxAfterTyping, livePatching,

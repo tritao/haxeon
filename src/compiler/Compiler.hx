@@ -399,6 +399,12 @@ class Compiler {
 	public var savesUnitsAfterTables:Null<(compiler.compilation.SessionState) -> Void> = null;
 
 	/**
+	 * When true, IR lowering runs eagerly instead of on-demand (`IrDemandWalk`) so post-build compilation unit capture
+	 * (`CompilerSession.saveUnitCache`) persists complete `.hxcu` units with IR for every function.
+	 */
+	public var eagerUnitLowering = false;
+
+	/**
 	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
 	 * add to one class before the edit needs a reload, which lays the slots out afresh. Each costs a pointer per instance.
 	 */

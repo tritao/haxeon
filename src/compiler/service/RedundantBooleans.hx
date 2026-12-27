@@ -67,9 +67,15 @@ class RedundantBooleans {
 							continue;
 						}
 					}
-					// Variant 1b: `if (cond) return true; return false;` (when preceded by statement boundary, not `else`).
-					var precededByElse = i > 0 && kindOf(code[i - 1]) == TokenKind.Else;
-					if (!precededByElse && closeParen + 6 < code.length
+					// Variant 1b: `if (cond) return true; return false;` (only at a block/statement boundary so an
+					// unbraced `for (...)`, `while (...)`, `if (...)`, `else`, or `do` does not absorb the fallthrough).
+					var atStatementBoundary = i == 0 || switch kindOf(code[i - 1]) {
+						case TokenKind.LeftBrace | TokenKind.RightBrace | TokenKind.Semicolon | TokenKind.Colon:
+							true;
+						default:
+							false;
+					};
+					if (atStatementBoundary && closeParen + 6 < code.length
 						&& kindOf(code[closeParen + 4]) == TokenKind.Return
 						&& isBoolLiteral(code[closeParen + 5])
 						&& kindOf(code[closeParen + 6]) == TokenKind.Semicolon) {

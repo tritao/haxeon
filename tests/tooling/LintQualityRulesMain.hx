@@ -571,6 +571,32 @@ class LintQualityRulesMain {
 		var rbOut = File.getContent(rbPath);
 		if (rbOut.indexOf("return a;") < 0 || rbOut.indexOf("return !a;") < 0)
 			throw new Exception('expected enhanced redundant-boolean rewrite, got:\n$rbOut');
+		// Guard: `redundant-boolean` must NOT collapse unbraced loop/branch `if (c) return bool; return !bool;`.
+		var rbSafePath = Path.join([dir, "RedBoolSafe.hx"]);
+		var rbSafeSrc = [
+			'function anyZero(xs:Array<Int>):Bool {',
+			'\tfor (x in xs) if (x == 0) return true;',
+			'\treturn false;',
+			'}',
+			'function allPos(xs:Array<Int>):Bool {',
+			'\tvar i = 0;',
+			'\twhile (i < xs.length) if (xs[i++] <= 0) return false;',
+			'\treturn true;',
+			'}',
+			'function nested(a:Bool, b:Bool):Bool {',
+			'\tif (a) if (b) return true;',
+			'\treturn false;',
+			'}',
+			'function chained(a:Bool, b:Bool):Bool {',
+			'\tif (a) return false;',
+			'\telse if (b) return true;',
+			'\treturn false;',
+			'}',
+			''
+		].join("\n");
+		File.saveContent(rbSafePath, rbSafeSrc);
+		if (LintCommand.run(["--only", "redundant-boolean", rbSafePath]) != 0)
+			throw new Exception("redundant-boolean falsely flagged unbraced loop/branch return-bool");
 
 		// Enhanced `nan-comparison`: `x != x` self-comparison.
 		var nanPath = Path.join([dir, "SelfCmp.hx"]);

@@ -727,7 +727,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				helpers.push(name);
 			else if (unit.ir != null && typed != null && !unit.irPending && specialization(name))
 				specializations.push(name);
-			else if ((unit.ir != null && typed != null) || (boot == null && unit.irDeferred) || unit.typedBody
+			else if ((unit.ir != null && typed != null) || unit.irDeferred || unit.typedBody
 				|| unit.openedStructures != null || unit.lintFacts != null)
 				names.push(name);
 		}
@@ -745,7 +745,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 			var unit = state.units.get(name);
 			if (unit == null)
 				continue;
-			var persistDeferred = boot == null && unit.irDeferred;
+			var persistDeferred = unit.irDeferred;
 			output.text(name);
 			output.flag(unit.typedBody);
 			output.flag(unit.irPending);

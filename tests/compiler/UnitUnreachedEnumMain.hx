@@ -98,5 +98,37 @@ class UnitUnreachedEnumMain {
 			throw new haxe.Exception("the dependent library must not load the module that declares the enum");
 		if (!StringTools.endsWith(StringTools.trim(File.getContent(stamp)), ".hxcu"))
 			throw new haxe.Exception("the dependent library's unit was not saved");
+		// Verify a `--compile-unit` with an ObjectMap specialization (erased owner `ObjectMap<Dynamic,Dynamic>`)
+		// lowers all unit methods eagerly so a downstream `--verify-ir` build seeded from the unit cache succeeds.
+		var mapKit = Path.join([root, "mapkit"]),
+			mapApp = Path.join([root, "mapapp"]),
+			mapUnits = Path.join([root, "map-units"]);
+		for (directory in [mapKit, mapApp])
+			FileSystem.createDirectory(directory);
+		File.saveContent(Path.join([mapKit, "Holder.hx"]),
+			"package mapkit;\nclass Key { public final id:Int; public function new(id:Int) this.id = id; }\n"
+			+ "class Holder {\n\tpublic static function run():String {\n"
+			+ "\t\tvar m = new Map<Key, String>();\n\t\tvar k = new Key(1);\n\t\tm.set(k, \"ok\");\n"
+			+ "\t\treturn m.get(k) ?? \"\";\n\t}\n}\n");
+		File.saveContent(Path.join([mapApp, "Main.hx"]),
+			"function main():Int {\n\tvar d:Dynamic = 1;\n\treturn (\"\" + d + mapkit.Holder.run()).length;\n}\n");
+		var mapCommon = [
+			"--stdlib=stdlib",
+			'--unit-cache=$mapUnits',
+			'--package-root=mapkit=$mapKit',
+			'--dependency-root=$mapKit',
+			'--output=${Path.join([root, "map-main.hl"])}'
+		];
+		CompilerDriver.compileUnit(CompilerArguments.parse(mapCommon.concat([
+			"--compile-unit=mapkit",
+			'--unit-stamp=${Path.join([root, "mapkit.stamp"])}',
+			Path.join([mapKit, "Holder.hx"])
+		])), _ -> {}, new CompilerSession("test"));
+		CompilerDriver.compile(CompilerArguments.parse(mapCommon.concat([
+			'--root=$mapApp',
+			"--entry=Main",
+			"--verify-ir",
+			Path.join([mapApp, "Main.hx"])
+		])), _ -> {}, new CompilerSession("test"));
 	}
 }

@@ -123,10 +123,21 @@ class FrontendLoweringPhase {
 	}
 
 	/**
+	 * Whether this build may defer IR lowering via `IrDemandWalk`: only lowering builds with a concrete entry point
+	 * that are not capturing compilation units (`--compile-unit` has `requireEntry == false`, and unit-saving builds
+	 * must lower every library function eagerly so persisted `.hxcu` artifacts are complete).
+	 */
+	static inline function canDemandLower(build:FrontendBuild):Bool {
+		var context = build.context;
+		return build.lowerToIr && build.semanticAssembly.entryPoint != null
+			&& context.savesUnitsAfterTables == null && !context.eagerUnitLowering;
+	}
+
+	/**
 	 * One-shot lowering path (no session, `CompilationContext.session`; `!indexSemantics && !checkReuse && !reverseTypingOrder && !compiledOnce`):
 	 * runs on-demand IR generation from the reachability walk (`IrDemandWalk`) so unreached functions are never lowered to IR,
 	 * lowering each reached wave in parallel and releasing `TypedStatement` trees immediately. Falls back to eager lowering only
-	 * when saving a compilation unit (`savesUnitsAfterTables != null`).
+	 * when saving a compilation unit (`savesUnitsAfterTables != null`) or lowering without an entry point.
 	 */
 	public static function publishFunctionsOneShot(build:FrontendBuild):Void {
 		var context = build.context,
@@ -140,7 +151,7 @@ class FrontendLoweringPhase {
 		build.touchedModules = [];
 		build.typedByName = [];
 		var generatedIr:Array<IrFunction> = [];
-		if (context.savesUnitsAfterTables == null) {
+		if (canDemandLower(build)) {
 			FrontendIrAssemblyPhase.prepareDemandTables(build);
 			var readyIr = new compiler.core.Symbol.SymbolMap<IrFunction>(),
 				deferredTyped = new compiler.core.Symbol.SymbolMap<compiler.types.TypedAst.TypedFunction>();
@@ -315,7 +326,7 @@ class FrontendLoweringPhase {
 			regenerated = build.regenerated,
 			indexSemantics = build.indexSemantics,
 			lowerToIr = build.lowerToIr,
-			canDemandLower = lowerToIr && context.savesUnitsAfterTables == null,
+			canDemandLower = canDemandLower(build),
 			generation = context.state.irGeneration,
 			releasesBodies = context.session != null && !indexSemantics,
 			keepsLintFacts = context.session != null,
@@ -693,7 +704,7 @@ class FrontendLoweringPhase {
 	/** Lowers reached functions on demand (`IrDemandWalk`), or all pending IR when saving a compilation unit. */
 	public static function generatePendingIr(build:FrontendBuild):Void {
 		var context = build.context;
-		if (build.lowerToIr && context.savesUnitsAfterTables == null) {
+		if (canDemandLower(build)) {
 			generateDemandIr(build);
 			return;
 		}
