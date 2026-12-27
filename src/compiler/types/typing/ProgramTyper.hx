@@ -2215,7 +2215,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				prevOut = prevOutputs == null || methodNameSym.isNone() ? null : prevOutputs.get(methodNameSym);
 			if (prevMethod != null && previousAliases != null
 				&& (method.name != "new" || canReuseCtor)
-				&& canReuseOwnerMethod(declaration.name, method.name, methodName)) {
+				&& canReuseOwnerMethod(declaration.name, method.name, methodName)
+				&& compiler.ir.IrPosition.ofSpan(prevMethod.span) == compiler.ir.IrPosition.ofSpan(method.span)) {
 				typedMethods.push(prevMethod);
 				keptSpecializationMethods.set(prevMethod.name, true);
 				if (prevOut != null) {

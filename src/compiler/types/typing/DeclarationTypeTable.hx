@@ -157,16 +157,16 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * an argument without a type): the only signatures typed here, and the only signature reads that are recorded.
 	 */
 	final keys:DeclarationKeys;
-	final session:Null<TypingSession>;
+	var session:Null<TypingSession>;
 	var typing:Null<DeclarationTyping>;
-	final program:compiler.syntax.Ast.AstProgram;
-	final classes:compiler.semantic.DeclarationTable<AstClass>;
+	var program:Null<compiler.syntax.Ast.AstProgram>;
+	var classes:Null<compiler.semantic.DeclarationTable<AstClass>>;
 
 	/** The unannotated fields typed, being typed, failed or known, by key: on a worker clone, those it forced itself. */
 	final fields:Map<String, FieldState>;
 
 	/** The parent's field states, which a worker clone reads and never writes (`fieldState`). */
-	final parentFields:Null<Map<String, FieldState>>;
+	var parentFields:Null<Map<String, FieldState>>;
 
 	/** The unannotated functions typed, being typed, failed or known, by key. */
 	final functions:Map<String, FunctionState>;
@@ -187,13 +187,13 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * The type of an unannotated argument's default value, which the body typer gives; null in a session no body typer binds, where
 	 * such an argument is Dynamic.
 	 */
-	final defaultValueType:Null<DefaultValueType>;
+	var defaultValueType:Null<DefaultValueType>;
 
 	/** The unannotated functions being typed, by key, for the span of a cycle diagnostic. */
 	final forcedFunctions:Map<String, AstFunction> = [];
 
 	/** Read-only parent function signatures consulted first on a worker clone. */
-	final parentFunctions:Null<Map<String, FunctionState>>;
+	var parentFunctions:Null<Map<String, FunctionState>>;
 
 	/** The shapes of the owner specializations requested in this build, by name (`requestOwnerShape`). */
 	final ownerShapes:Map<String, compiler.types.TypedAst.TypedClass> = [];
@@ -336,9 +336,42 @@ class DeclarationTypeTable implements DeclarationTypes {
 				// Read from its own initializer: the type variable the initializer's type fills, as Haxe gives a self-reference.
 				if (forcing[forcing.length - 1] == key) provisional == null ? TDynamic : provisional;
 				else cycle(key);
-			case null: substitute(force(owner, field, key), substitutions);
+			case null:
+				if (typing == null)
+					fallbackUnforcedFieldType(owner, field, substitutions);
+				else
+					substitute(force(owner, field, key), substitutions);
 		};
 	}
+
+	/**
+	 * Post-typing fallback when read-only queries (`ApiModelBuilder`, hover) ask for an unannotated field that typing never
+	 * forced after `endTyping()` released the typer and session: infers simple literal initializers and otherwise defers to
+	 * `DeclaredTypes`.
+	 */
+	function fallbackUnforcedFieldType(owner:String, field:AstField,
+			substitutions:Null<Map<String, CompilerType>>):CompilerType {
+		var initializer = field.initializer;
+		if (initializer != null) {
+			var literal = literalInitializerType(initializer);
+			if (literal != null)
+				return literal;
+		}
+		return declared.fieldType(owner, field, substitutions);
+	}
+
+	static function literalInitializerType(expression:AstExpression):Null<CompilerType>
+		return switch compiler.syntax.AstPredicates.unannotatedExpression(expression) {
+			case IntegerLiteral(_, _), HexBitsLiteral(_, _): TInt;
+			case Int64Literal(_, _): TInt64;
+			case FloatLiteral(_, _): TFloat;
+			case StringLiteral(_, _): TString;
+			case BoolLiteral(_, _): TBool;
+			case Negate(operand, _):
+				var inner = literalInitializerType(operand);
+				inner != null && (inner.match(TInt) || inner.match(TFloat) || inner.match(TInt64)) ? inner : null;
+			default: null;
+		};
 
 	/** The state of unannotated field `key`: this table's, else, on a worker clone, its parent's. */
 	inline function fieldState(key:String):Null<FieldState> {
@@ -383,12 +416,43 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	/**
-	 * Lets go of what only typing the program needs, once it is typed: what gives the seeded signatures (the build's module owners)
-	 * and the keys looked up, which the semantic program would keep with the table.
+	 * Lets go of what only typing the program needs, once it is typed: the typing session, typer, default-value closure,
+	 * typed initializer/function bodies and outputs, owner shapes, and looked-up keys, which `DeclarationIndex.types`
+	 * would otherwise keep alive across warm requests while only resolved field types and inferred signatures are needed.
 	 */
 	public function endTyping():Void {
 		previousSignature = null;
 		selected = null;
+		session = null;
+		typing = null;
+		defaultValueType = null;
+		program = null;
+		classes = null;
+		parentFields = null;
+		parentFunctions = null;
+		declarationOrder = null;
+		forcing.truncate(0);
+		forcedFunctions.clear();
+		inCycle.clear();
+		ownerShapes.clear();
+		shaping.clear();
+		seeded.clear();
+		var knownFields:Array<{key:String, type:CompilerType}> = [];
+		for (key => state in fields)
+			switch state {
+				case Typed(unit): knownFields.push({key: key, type: unit.type});
+				default:
+			}
+		for (entry in knownFields)
+			fields.set(entry.key, Known(entry.type));
+		var knownFunctions:Array<{key:String, signature:InferredSignature}> = [];
+		for (key => state in functions)
+			switch state {
+				case Typed(unit): knownFunctions.push({key: key, signature: unit.signature});
+				default:
+			}
+		for (entry in knownFunctions)
+			functions.set(entry.key, Known(entry.signature));
 		keys.forgetLookups();
 	}
 
@@ -481,7 +545,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	function force(owner:String, field:AstField, key:String):CompilerType {
 		// Not a read of the unit that asks: it read the field and the unit its type comes from (`fieldType`), whether or not this
 		// table has the type yet, which depends on what was asked before it.
-		var classDecl = classes.entry(owner);
+		var classDecl = classes == null ? null : classes.entry(owner);
 		if (typing == null || session == null || classDecl == null || field.initializer == null)
 			throw new InternalError('Unannotated field "$key" has no initializer the typer can type');
 		if (field.isInline) {
@@ -630,6 +694,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 					provisional;
 				}
 			case null:
+				if (typing == null)
+					return null;
 				if (!seed(fn, key))
 					forceFunction(fn, key);
 				functionSignature(fn, key);
@@ -750,7 +816,10 @@ class DeclarationTypeTable implements DeclarationTypes {
 	}
 
 	function fieldSpan(key:String):SourceSpan {
-		var dot = key.lastIndexOf("."), owner = classes.get(key.substr(0, dot)), name = key.substr(dot + 1);
+		var dot = key.lastIndexOf("."),
+			classTable = classes,
+			owner = classTable == null ? null : classTable.get(key.substr(0, dot)),
+			name = key.substr(dot + 1);
 		if (owner != null)
 			for (field in owner.fields)
 				if (field.name == name)
@@ -766,8 +835,10 @@ class DeclarationTypeTable implements DeclarationTypes {
 		var order = declarationOrder;
 		if (order == null) {
 			order = [];
-			var next = 0;
-			for (classDecl in program.classes) {
+			var next = 0, prog = program;
+			if (prog == null)
+				return order;
+			for (classDecl in prog.classes) {
 				var members:Array<{key:String, start:Int}> = [for (field in classDecl.fields)
 					{
 						key: fieldKey(classDecl.name, field), start: field.span.start
@@ -779,10 +850,10 @@ class DeclarationTypeTable implements DeclarationTypes {
 					if (!order.exists(member.key))
 						order.set(member.key, next++);
 			}
-			for (fn in program.functions)
+			for (fn in prog.functions)
 				if (!order.exists(fn.name))
 					order.set(fn.name, next++);
-			for (decl in program.abstracts)
+			for (decl in prog.abstracts)
 				for (method in decl.methods)
 					if (!order.exists(decl.name + "." + method.name))
 						order.set(decl.name + "." + method.name, next++);

@@ -37,7 +37,7 @@ class UnitKindEditsMain {
 	static function program(kind:UnitKind):KindProgram {
 		return switch kind {
 			case Function: {
-				work: ["1 same", "1 same", "1 afresh", "1 afresh", "1 afresh"],
+				work: ["1 same", "1 same", "1 extended", "1 afresh", "1 same"],
 				source: "class Subject {\n\tpublic static function sub(n:Int):Int return n > 0 ? sub(n - 1) : 3;\n}\n",
 				changed: "class Subject {\n\tpublic static function sub(n:Int):Int return n > 0 ? sub(n - 1) : 4;\n}\n",
 				another: "class Another {\n\tpublic static function sub(n:Int):Int return n > 0 ? sub(n - 1) : 5;\n}\n",
@@ -77,7 +77,7 @@ class UnitKindEditsMain {
 				useAnother: "(new Another().note == null ? 3 : 4)"
 			};
 			case Specialization: {
-				work: ["1 same", "1 same", "1 afresh", "2 afresh", "2 afresh"],
+				work: ["1 same", "1 same", "1 extended", "2 afresh", "2 afresh"],
 				source: "class Subject {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x, x];\n}\n",
 				changed: "class Subject {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x, x, x];\n}\n",
 				another: "class Another {\n\t@:generic public static function twice<T>(x:T):Array<T> return [x];\n}\n",
@@ -113,7 +113,7 @@ class UnitKindEditsMain {
 				useAnother: "(Another.One(n) == Another.One(1) ? 3 : 4)"
 			};
 			case Made: {
-				work: ["2 same", "2 same", "1 afresh", "2 afresh", "2 afresh"],
+				work: ["2 same", "2 same", "1 extended", "2 afresh", "2 same"],
 				source: "class Subject {\n\tpublic static function sub(n:Int):Int {\n\t\tvar add = (k:Int) -> k + n;\n"
 					+ "\t\treturn n > 0 ? sub(n - 1) + add(1) : add(2);\n\t}\n}\n",
 				changed: "class Subject {\n\tpublic static function sub(n:Int):Int {\n\t\tvar add = (k:Int) -> k * n;\n"

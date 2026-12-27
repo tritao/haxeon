@@ -432,26 +432,46 @@ class NonNullFactsMain {
 			sb.returnValue(sb.constInt(0));
 			return sb.finish(name, I32, Ordinary);
 		}
+		function buildConstConstEqBranch(name:String, left:String, right:String):compiler.ir.IrFunction {
+			var sb = new IrBuilder(),
+				yes = sb.createBlock(),
+				no = sb.createBlock(),
+				eq = sb.call("__string_equal", [sb.constString(left), sb.constString(right)], Bool);
+			sb.branch(eq, yes, no);
+			sb.select(yes);
+			sb.returnValue(sb.constInt(1));
+			sb.select(no);
+			sb.returnValue(sb.constInt(0));
+			return sb.finish(name, I32, Ordinary);
+		}
 		var caller = new IrBuilder();
 		var c1 = caller.call("nonNullLit", [caller.constString("x")], I32);
 		var c2 = caller.call("nullableLit", [caller.constNull(Bytes)], I32);
 		var c3 = caller.call("emptyCheck", [caller.constString("x")], I32);
-		caller.returnValue(caller.add(caller.add(c1, c2), c3));
+		var c4 = caller.call("constConstEq", [], I32);
+		caller.returnValue(caller.add(caller.add(caller.add(c1, c2), c3), c4));
 		strProgram.functions = [
 			caller.finish("main", I32, Ordinary),
 			buildEqBranch("nonNullLit", "hello", true),
 			buildEqBranch("nullableLit", "hello", false),
-			buildEqBranch("emptyCheck", "", true)
+			buildEqBranch("emptyCheck", "", true),
+			buildConstConstEqBranch("constConstEq", "abc", "abc")
 		];
 		var loweredStr = compiler.backend.hl.lower.HlLower.lower(strProgram);
 		for (index in 1...loweredStr.functions.length) {
-			var fn = loweredStr.functions[index], loadBools = 0, jumpNulls = 0, fieldGets = 0, calls = 0;
+			var fn = loweredStr.functions[index],
+				loadBools = 0,
+				jumpNulls = 0,
+				fieldGets = 0,
+				calls = 0,
+				condJumps = 0;
 			for (op in fn.opcodes)
 				switch op {
 					case LoadBool(_, _): loadBools++;
 					case JumpNull(_, _): jumpNulls++;
 					case FieldGet(_, _, _): fieldGets++;
 					case Call2(_, _, _, _): calls++;
+					case JumpFalse(_, _), JumpTrue(_, _): condJumps++;
 					default:
 				}
 			if (index == 1) {
@@ -463,9 +483,12 @@ class NonNullFactsMain {
 				expect(loadBools == 0, "fused nullable literal StringEqual emits no LoadBool");
 				expect(jumpNulls == 1, "fused nullable literal StringEqual checks only the variable operand for null");
 				expect(fieldGets == 1, "fused nullable literal StringEqual reads byte_length only once");
-			} else {
+			} else if (index == 3) {
 				expect(loadBools == 0 && jumpNulls == 0 && fieldGets == 1 && calls == 0,
 					"fused empty-string StringEqual uses byte_length == 0 with zero runtime calls");
+			} else {
+				expect(loadBools == 1 && condJumps == 1 && calls == 0,
+					"fused ConstString-ConstString StringEqual keeps a conditional jump so both HL blocks stay reachable");
 			}
 		}
 	}

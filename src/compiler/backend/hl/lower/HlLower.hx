@@ -5749,9 +5749,18 @@ class HlLower {
 			leftConst = constStringOf(body, leftVal),
 			rightConst = constStringOf(body, rightVal);
 		if (leftConst != null && rightConst != null) {
-			var target = leftConst == rightConst ? yes : no;
-			if (target != fallsThroughTo)
-				instructions.emit(HlOp.Jump, target);
+			// Keep both branch edges live in HL bytecode: emitting an unconditional Jump (or fall-through) here
+			// would strand the untaken IR successor as unreachable bytecode without an arrival point, which
+			// HashLink's SSA JIT merges into the preceding block and corrupts its register state.
+			var result = defineRegister(body.output(row), registers, registerTypes);
+			instructions.emit(HlOp.LoadBool, result, leftConst == rightConst ? 1 : 0);
+			if (yes == fallsThroughTo) {
+				instructions.emit(HlOp.JumpFalse, result, no);
+			} else {
+				instructions.emit(HlOp.JumpTrue, result, yes);
+				if (no != fallsThroughTo)
+					instructions.emit(HlOp.Jump, no);
+			}
 			return;
 		}
 		var left = requireRegister(leftVal, registers),
