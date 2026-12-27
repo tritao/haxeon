@@ -74,6 +74,7 @@ class HashLinkBackendSession implements BackendSession {
 		snapshotCache = null;
 		sections = null;
 		loweredTables = null;
+		placedSources = null;
 		assembler.clearArchivedCaches();
 	}
 

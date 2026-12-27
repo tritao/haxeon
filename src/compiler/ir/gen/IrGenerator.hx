@@ -133,8 +133,11 @@ class IrGenerator {
 	/** The same nominal class test as TypeRelations.isValueClass for map storage and owner lookup. */
 	final mapValueClass:(CompilerType) -> Bool;
 
-	/** The working storage of building a function with locals (`IrBuilder`), reused from one function to the next. */
-	var builderScratch = new IrBuilderScratch();
+	/** True on `workerClone()` instances, which own a lazy per-worker scratch released cleanly on the main thread. */
+	var isWorker = false;
+
+	/** Per-worker reusable `IrBuilderScratch`, allocated lazily on first function and dropped in `releaseScratch`. */
+	var workerBuilderScratch:Null<IrBuilderScratch> = null;
 
 	/** The lexical loop targets of the function being lowered, innermost last. */
 	final loopContexts:Array<IrLoopContext> = [];
@@ -195,6 +198,7 @@ class IrGenerator {
 	/** A worker-local clone sharing read-only `facts` and object maps with fresh per-worker scratch. */
 	public function workerClone():IrGenerator {
 		var clone = new IrGenerator(facts);
+		clone.isWorker = true;
 		clone.inlineValueObjects = inlineValueObjects;
 		clone.inlineValueTable = inlineValueTable;
 		clone.flatValueObjects = flatValueObjects;
@@ -204,9 +208,12 @@ class IrGenerator {
 
 	/** Releases ephemeral lowering scratch once all functions have been generated; `facts` stay intact. */
 	public function releaseScratch():Void {
-		builderScratch = new IrBuilderScratch();
-		scratch = new FunctionScratch(false);
+		workerBuilderScratch = null;
+		reusableScratch.release();
+		scratch = reusableScratch;
 		ownerAliases = new compiler.semantic.SemanticTypeMap<KnownOwner>();
+		if (!isWorker)
+			IrBuilderScratch.releaseThreadScratch();
 	}
 
 	/** A generator for a typed program, for callers that need one outside a build (tests, tools). */
@@ -531,6 +538,27 @@ class IrGenerator {
 
 	function generateFunctionBody(fn:TypedFunction, kind:compiler.ir.IrFunction.IrFunctionKind,
 			retention:compiler.ir.IrFunction.IrRetention):IrFunction {
+		if (isWorker) {
+			var builderScratch = workerBuilderScratch;
+			if (builderScratch == null) {
+				builderScratch = new IrBuilderScratch();
+				workerBuilderScratch = builderScratch;
+			}
+			return generateFunctionBodyWith(fn, kind, retention, builderScratch);
+		}
+		var builderScratch = IrBuilderScratch.acquire();
+		try {
+			var built = generateFunctionBodyWith(fn, kind, retention, builderScratch);
+			IrBuilderScratch.release(builderScratch);
+			return built;
+		} catch (error:haxe.Exception) {
+			IrBuilderScratch.release(builderScratch);
+			throw error;
+		}
+	}
+
+	function generateFunctionBodyWith(fn:TypedFunction, kind:compiler.ir.IrFunction.IrFunctionKind,
+			retention:compiler.ir.IrFunction.IrRetention, builderScratch:IrBuilderScratch):IrFunction {
 		var builder = new IrBuilder(builderScratch, inlineValueTable, true), localTypes = builder.localTypes();
 		loopContexts.truncate(0);
 		// Arguments are defined at entry, before anything the body emits.

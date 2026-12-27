@@ -1,27 +1,30 @@
 package compiler.ir;
 
 import compiler.core.InternalError;
-import compiler.core.Source.SourceSpan;
+import compiler.core.Source.SourceFile;
 import compiler.ir.Ir;
 import compiler.ir.IrIteratorReplacement.IrIteratorStore;
 import compiler.types.TypedAst.TypedLocal;
 
 /**
  * A lookup through a loop or an open block needs an output before it knows the inputs. Keep these
- * placeholders in creation order, with a range of input edges only for joins that need one.
+ * placeholders in creation order in a growable flat pool reset via `count = 0`, with a range of input
+ * edges only for joins that need one.
  */
 class IrPendingPhis {
-	public final blocks:Array<Int> = [];
-	public final variables:Array<Int> = [];
-	public final outputs:Array<IrValue> = [];
-	public final starts:Array<Int> = [];
-	public final ends:Array<Int> = [];
-	public final removed:Array<Bool> = [];
-	public final inputBlocks:Array<Int> = [];
-	public final inputValues:Array<IrValue> = [];
+	public var count(default, null) = 0;
+	public var inputCount(default, null) = 0;
+	public var blocks:Array<Int> = [];
+	public var variables:Array<Int> = [];
+	public var outputs:Array<IrValue> = [];
+	public var starts:Array<Int> = [];
+	public var ends:Array<Int> = [];
+	public var removed:Array<Bool> = [];
+	public var inputBlocks:Array<Int> = [];
+	public var inputValues:Array<IrValue> = [];
 
 	/** The surviving phi IDs, in creation order until placement. */
-	public final active:Array<Int> = [];
+	public var active:Array<Int> = [];
 	public final byBlock:(Int, Int) -> Int;
 
 	public function new() {
@@ -29,26 +32,66 @@ class IrPendingPhis {
 	}
 
 	public function add(block:Int, variable:Int, output:IrValue):Int {
-		var id = outputs.length;
-		blocks.push(block);
-		variables.push(variable);
+		var id = count++;
+		if (id < blocks.length) {
+			blocks[id] = block;
+			variables[id] = variable;
+			starts[id] = 0;
+			ends[id] = 0;
+			removed[id] = false;
+		} else {
+			blocks.push(block);
+			variables.push(variable);
+			starts.push(0);
+			ends.push(0);
+			removed.push(false);
+		}
 		outputs.push(output);
-		starts.push(0);
-		ends.push(0);
-		removed.push(false);
 		return id;
 	}
 
+	public inline function addInput(block:Int, value:IrValue):Void {
+		var index = inputCount++;
+		if (index < inputBlocks.length)
+			inputBlocks[index] = block;
+		else
+			inputBlocks.push(block);
+		inputValues.push(value);
+	}
+
 	public function reset():Void {
-		blocks.truncate(0);
-		variables.truncate(0);
-		outputs.truncate(0);
-		starts.truncate(0);
-		ends.truncate(0);
-		removed.truncate(0);
-		inputBlocks.truncate(0);
-		inputValues.truncate(0);
-		active.truncate(0);
+		if (count > 0) {
+			outputs.truncate(0);
+			count = 0;
+		}
+		if (inputCount > 0) {
+			inputValues.truncate(0);
+			inputCount = 0;
+		}
+		if (active.length > 0)
+			active.truncate(0);
+	}
+
+	public inline function isOversized(phiLimit:Int = 512, inputLimit:Int = 2048):Bool
+		return blocks.length > phiLimit || inputBlocks.length > inputLimit || active.length > phiLimit;
+
+	/** Drops backing arrays if an outlier function grew the pool past its steady-state bounds. */
+	public function trimIfOversized(phiLimit:Int = 512, inputLimit:Int = 2048):Void {
+		reset();
+		if (blocks.length > phiLimit) {
+			blocks = [];
+			variables = [];
+			outputs = [];
+			starts = [];
+			ends = [];
+			removed = [];
+		}
+		if (inputBlocks.length > inputLimit) {
+			inputBlocks = [];
+			inputValues = [];
+		}
+		if (active.length > phiLimit)
+			active = [];
 	}
 }
 
@@ -119,7 +162,7 @@ class IrSsaVariables {
 		return scratch.definitions.get(block, variable) != null;
 
 	public function removePhisOf(variable:Int):Void
-		for (phi in 0...phis.outputs.length)
+		for (phi in 0...phis.count)
 			if (phis.variables[phi] == variable)
 				phis.removed[phi] = true;
 
@@ -134,9 +177,8 @@ class IrSsaVariables {
 		scratch.lookedThrough.push(false);
 		scratch.predecessorCounts.push(0);
 		scratch.firstPredecessors.push(-1);
-		// A block's list of further predecessors is kept for the same block id of the next function (`addEdge` empties it).
-		if (id == scratch.morePredecessors.length)
-			scratch.morePredecessors.push(null);
+		scratch.predEdgeHead.push(-1);
+		scratch.predEdgeTail.push(-1);
 	}
 
 	public inline function isSealed(block:Int):Bool
@@ -153,13 +195,15 @@ class IrSsaVariables {
 		if (count == 0)
 			scratch.firstPredecessors[to] = from;
 		else {
-			var more = scratch.morePredecessors[to];
-			if (more == null) {
-				more = [];
-				scratch.morePredecessors[to] = more;
-			} else if (count == 1)
-				more.truncate(0);
-			more.push(from);
+			var edge = scratch.predEdgeValue.length;
+			scratch.predEdgeValue.push(from);
+			scratch.predEdgeNext.push(-1);
+			var tail = scratch.predEdgeTail[to];
+			if (tail < 0)
+				scratch.predEdgeHead[to] = edge;
+			else
+				scratch.predEdgeNext[tail] = edge;
+			scratch.predEdgeTail[to] = edge;
 		}
 		scratch.predecessorCounts[to] = count + 1;
 		scratch.edgeFrom.push(from);
@@ -169,15 +213,6 @@ class IrSsaVariables {
 	/** Marks `block` as the one being emitted; a block created sealed is sealed from now on. */
 	public inline function select(block:Int):Void
 		scratch.selected[block] = true;
-
-	inline function predecessor(block:Int, index:Int):Int {
-		if (index == 0)
-			return scratch.firstPredecessors[block];
-		var more = scratch.morePredecessors[block];
-		if (more == null)
-			throw new InternalError('SSA block $block has no predecessor $index');
-		return more[index - 1];
-	}
 
 	public function write(variable:Int, block:Int, value:IrValue):Void
 		scratch.definitions.set(block, variable, value);
@@ -253,11 +288,11 @@ class IrSsaVariables {
 				} else {
 					states[top] = COLLECT;
 					bases[top] = collected.length;
-					indices[top] = 0;
+					indices[top] = scratch.predEdgeHead[block];
 					frames[top] = -1;
 					scratch.collecting[block] = depth;
 				}
-				push(stack, states, depth, predecessor(block, 0));
+				push(stack, states, depth, scratch.firstPredecessors[block]);
 				depth++;
 				continue;
 			}
@@ -269,11 +304,11 @@ class IrSsaVariables {
 			}
 			if (states[top] == COLLECT) {
 				collected.push(result);
-				var next = indices[top] + 1;
-				if (next < scratch.predecessorCounts[block]) {
-					indices[top] = next;
+				var edge = indices[top];
+				if (edge >= 0) {
+					indices[top] = scratch.predEdgeNext[edge];
 					result = null;
-					push(stack, states, depth, predecessor(block, next));
+					push(stack, states, depth, scratch.predEdgeValue[edge]);
 					depth++;
 					continue;
 				}
@@ -317,16 +352,22 @@ class IrSsaVariables {
 
 	/** Commit only after all predecessor reads: a read can itself finish another phi. */
 	function saveInputs(phi:Int, base:Int):Void {
-		var values = phis.inputValues,
-			blocks = phis.inputBlocks,
-			collected = scratch.collected,
-			block = phis.blocks[phi];
-		phis.starts[phi] = values.length;
-		for (index in base...collected.length) {
-			blocks.push(predecessor(block, index - base));
-			values.push(collected[index]);
+		var collected = scratch.collected,
+			block = phis.blocks[phi],
+			end = collected.length;
+		phis.starts[phi] = phis.inputCount;
+		if (base < end) {
+			phis.addInput(scratch.firstPredecessors[block], collected[base]);
+			var edge = scratch.predEdgeHead[block], index = base + 1;
+			while (index < end) {
+				if (edge < 0)
+					throw new InternalError('SSA block $block has no predecessor ${index - base}');
+				phis.addInput(scratch.predEdgeValue[edge], collected[index]);
+				edge = scratch.predEdgeNext[edge];
+				index++;
+			}
 		}
-		phis.ends[phi] = values.length;
+		phis.ends[phi] = phis.inputCount;
 	}
 
 	function push(stack:Array<Int>, states:Array<Int>, depth:Int, block:Int):Void {
@@ -440,7 +481,7 @@ class IrSsaVariables {
 		if (count == 0)
 			return undefined(variable);
 		if (count == 1)
-			return read(variable, predecessor(block, 0));
+			return read(variable, scratch.firstPredecessors[block]);
 		return complete(newPhi(block, variable));
 	}
 
@@ -450,8 +491,14 @@ class IrSsaVariables {
 			count = scratch.predecessorCounts[block],
 			collected = scratch.collected,
 			base = collected.length;
-		for (index in 0...count)
-			collected.push(read(variable, predecessor(block, index)));
+		if (count > 0) {
+			collected.push(read(variable, scratch.firstPredecessors[block]));
+			var edge = scratch.predEdgeHead[block];
+			while (edge >= 0) {
+				collected.push(read(variable, scratch.predEdgeValue[edge]));
+				edge = scratch.predEdgeNext[edge];
+			}
+		}
 		return finishCollected(phi, base);
 	}
 
@@ -476,7 +523,7 @@ class IrSsaVariables {
 		sealAll();
 		var reachable = reachableBlocks(), active = phis.active;
 		// Inputs from blocks no path reaches are dropped; a phi left with one value is then trivial.
-		for (phi in 0...phis.outputs.length)
+		for (phi in 0...phis.count)
 			if (!phis.removed[phi] && reachable[phis.blocks[phi]] && find(phis.outputs[phi]) == phis.outputs[phi]) {
 				var kept = phis.starts[phi], blocks = phis.inputBlocks, values = phis.inputValues;
 				for (i in phis.starts[phi]...phis.ends[phi])
@@ -506,7 +553,7 @@ class IrSsaVariables {
 				throw new InternalError('Local "${scratch.variableNames[reads[index + 1]]}" used before definition');
 			index += 2;
 		}
-		for (phi in 0...phis.outputs.length)
+		for (phi in 0...phis.count)
 			if (!phis.removed[phi] && reachable[phis.blocks[phi]] && find(phis.outputs[phi]).id < 0)
 				throw new InternalError('Local "${scratch.variableNames[phis.variables[phi]]}" used before definition');
 		var rewrite = exposedReplaced;
@@ -650,6 +697,26 @@ class IrBlockVariableTable {
 		count = 0;
 	}
 
+	public inline function isOversized(limit:Int = 4096):Bool
+		return capacity > limit;
+
+	/** Drops backing arrays if an outlier function grew the table, else clears stale value references. */
+	public function trimIfOversized(limit:Int = 4096):Void {
+		if (capacity > limit) {
+			blocks = [];
+			variables = [];
+			values = [];
+			stamps = [];
+			capacity = 0;
+			count = 0;
+			generation = 1;
+			return;
+		}
+		clear();
+		for (index in 0...capacity)
+			values[index] = null;
+	}
+
 	static inline function slot(block:Int, variable:Int, mask:Int):Int {
 		var hash = block * 0x01000193 ^ variable * 0x5bd1e995;
 		return (hash ^ (hash >>> 15)) & mask;
@@ -708,12 +775,143 @@ class IrBlockVariableTable {
 /** The declared IR type of each local of a function being generated, by the local. */
 typedef IrLocalTypes = haxe.ds.ObjectMap<TypedLocal, IrType>;
 
-/** Source-level identity and lexical range of a local the debugger shows. */
-typedef IrDebugLocal = {
-	final identity:String;
-	final name:String;
-	final span:SourceSpan;
-	final scopeEnd:Int;
+/**
+ * Flat reusable SoA storage for source-level debug locals of one function, avoiding per-function `StringMap` buckets,
+ * `IrDebugLocal` records, and `SourceSpan` allocations. Linear-scans small functions (`<= 16` locals) and switches lazily
+ * to a stamp-cleared open-addressing index for larger functions.
+ */
+class IrDebugLocalTable {
+	static inline final LINEAR_LIMIT = 16;
+
+	public var count(default, null) = 0;
+	public var identities:Array<String> = [];
+	public var names:Array<String> = [];
+	public var files:Array<SourceFile> = [];
+	public var starts:Array<Int> = [];
+	public var scopeEnds:Array<Int> = [];
+
+	var tableSlots:Array<Int> = [];
+	var tableStamps:Array<Int> = [];
+	var generation = 1;
+	var capacity = 0;
+	var indexed = false;
+
+	public function new() {}
+
+	static function hash(text:String):Int {
+		var h = 0x01000193;
+		for (i in 0...text.length)
+			h = (h ^ StringTools.fastCodeAt(text, i)) * 0x5bd1e995;
+		return h ^ (h >>> 15);
+	}
+
+	public function find(identity:String):Int {
+		var n = count;
+		if (n == 0)
+			return -1;
+		if (!indexed) {
+			for (i in 0...n)
+				if (identities[i] == identity)
+					return i;
+			return -1;
+		}
+		var mask = capacity - 1, pos = hash(identity) & mask;
+		while (tableStamps[pos] == generation) {
+			var slot = tableSlots[pos];
+			if (identities[slot] == identity)
+				return slot;
+			pos = (pos + 1) & mask;
+		}
+		return -1;
+	}
+
+	/** Records `identity` the first time it is seen in the function; later calls for the same identity are ignored. */
+	public function record(identity:String, name:String, file:SourceFile, start:Int, scopeEnd:Int):Void {
+		if (find(identity) >= 0)
+			return;
+		var slot = count++;
+		identities.push(identity);
+		names.push(name);
+		files.push(file);
+		if (slot < starts.length) {
+			starts[slot] = start;
+			scopeEnds[slot] = scopeEnd;
+		} else {
+			starts.push(start);
+			scopeEnds.push(scopeEnd);
+		}
+		if (indexed) {
+			if (count * 2 > capacity)
+				growIndex();
+			else
+				insertIndex(identity, slot);
+		} else if (count > LINEAR_LIMIT) {
+			buildIndex();
+		}
+	}
+
+	function insertIndex(identity:String, slot:Int):Void {
+		var mask = capacity - 1, pos = hash(identity) & mask;
+		while (tableStamps[pos] == generation)
+			pos = (pos + 1) & mask;
+		tableStamps[pos] = generation;
+		tableSlots[pos] = slot;
+	}
+
+	function buildIndex():Void {
+		indexed = true;
+		if (count * 2 > capacity) {
+			growIndex();
+			return;
+		}
+		for (slot in 0...count)
+			insertIndex(identities[slot], slot);
+	}
+
+	function growIndex():Void {
+		var nextCapacity = capacity == 0 ? 64 : capacity * 2;
+		while (nextCapacity < count * 2)
+			nextCapacity *= 2;
+		capacity = nextCapacity;
+		tableSlots = [for (_ in 0...capacity) 0];
+		tableStamps = [for (_ in 0...capacity) 0];
+		generation = 1;
+		for (slot in 0...count)
+			insertIndex(identities[slot], slot);
+	}
+
+	public function reset():Void {
+		if (count > 0) {
+			identities.truncate(0);
+			names.truncate(0);
+			files.truncate(0);
+			count = 0;
+		}
+		if (indexed) {
+			generation++;
+			indexed = false;
+		}
+	}
+
+	public inline function isOversized(limit:Int = 256):Bool
+		return starts.length > limit || capacity > limit * 2;
+
+	public function trimIfOversized(limit:Int = 256):Void {
+		reset();
+		if (starts.length > limit) {
+			identities = [];
+			names = [];
+			files = [];
+			starts = [];
+			scopeEnds = [];
+		}
+		if (capacity > limit * 2) {
+			tableSlots = [];
+			tableStamps = [];
+			capacity = 0;
+			generation = 1;
+		}
+	}
 }
 
 /**
@@ -722,71 +920,128 @@ typedef IrDebugLocal = {
  * scratch: making a builder with it empties it.
  */
 class IrBuilderScratch {
+	static inline final TRIM_BLOCKS = 1024;
+	static inline final TRIM_EDGES = 2048;
+	static inline final TRIM_VARS = 512;
+	static inline final TRIM_VALUES = 2048;
+
+	@:processWide("per-thread IrBuilderScratch for IR generation")
+	static final threadScratch = new sys.thread.Tls<Null<IrBuilderScratch>>();
+
+	var inUse = false;
+
+	/** Acquires the calling thread's reusable scratch (or a fresh one on nested re-entry). */
+	public static function acquire():IrBuilderScratch {
+		var current = threadScratch.value;
+		if (current == null) {
+			current = new IrBuilderScratch();
+			threadScratch.value = current;
+			current.inUse = true;
+			return current;
+		}
+		if (current.inUse)
+			return new IrBuilderScratch();
+		current.inUse = true;
+		return current;
+	}
+
+	/** Returns `scratch` acquired via `acquire()` without trimming mid-build; trimming runs at request/build end. */
+	public static inline function release(scratch:IrBuilderScratch):Void {
+		if (threadScratch.value == scratch)
+			scratch.inUse = false;
+	}
+
+	/** Trims any oversized arrays and clears references on the calling thread's scratch (`ProcessMemory.betweenRequests`). */
+	public static function trimThreadScratch():Void {
+		var current = threadScratch.value;
+		if (current != null && !current.inUse)
+			current.trimIfOversized();
+	}
+
+	/** Releases the calling thread's cached scratch between server builds (`CompilerSession.betweenBuilds`). */
+	public static function releaseThreadScratch():Void {
+		var current = threadScratch.value;
+		if (current != null && !current.inUse) {
+			current.trimIfOversized();
+			threadScratch.value = null;
+		}
+	}
+
 	/** The declared type of each local, which a phi of it takes; a local not in it has the type it was first used with. */
-	public final localTypes:IrLocalTypes = new IrLocalTypes();
+	public var localTypes:IrLocalTypes = new IrLocalTypes();
 
 	/** The open traps, innermost last: each one's handler block and whether it keeps the exception stack. */
-	public final trapBlocks:Array<Int> = [];
+	public var trapBlocks:Array<Int> = [];
 
-	public final trapPreserves:Array<Bool> = [];
+	public var trapPreserves:Array<Bool> = [];
 
-	/** The locals the debugger shows, by identity. */
-	public final debugLocals:Map<String, IrDebugLocal> = [];
+	/** The locals the debugger shows, stored in flat parallel arrays. */
+	public final debugLocals = new IrDebugLocalTable();
+
+	/** Per variable, cached index into `debugLocals` (-2 unlooked-up, -1 absent, >= 0 slot). */
+	public var variableDebugSlots:Array<Int> = [];
 
 	/** Values stored to locals the debugger may show, by variable, bound when the function is finished. */
-	public final storedVariables:Array<Int> = [];
+	public var storedVariables:Array<Int> = [];
 
-	public final storedValues:Array<IrValue> = [];
+	public var storedValues:Array<IrValue> = [];
 
 	/** Per variable: 0 not asked yet, 1 a name the debugger may show, 2 one it never shows. */
-	public final shown:Array<Int> = [];
+	public var shown:Array<Int> = [];
 
 	/** Stores of iterators, for `IrIteratorReplacement`. */
-	public final iteratorStores:Array<IrIteratorStore> = [];
+	public var iteratorStores:Array<IrIteratorStore> = [];
 
 	/** Per variable, whether it is an argument. */
-	public final argumentVariables:Array<Bool> = [];
+	public var argumentVariables:Array<Bool> = [];
 
-	public final slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
-	public final variableLocals:Array<TypedLocal> = [];
-	public final variableNames:Array<String> = [];
-	public final variableTypes:Array<IrType> = [];
-	public final undefinedValues:Array<Null<IrValue>> = [];
+	public var slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+	public var variableLocals:Array<TypedLocal> = [];
+	public var variableNames:Array<String> = [];
+	public var variableTypes:Array<IrType> = [];
+	public var undefinedValues:Array<Null<IrValue>> = [];
 	public final definitions = new IrBlockVariableTable();
-	public final sealed:Array<Bool> = [];
-	public final lookedThrough:Array<Bool> = [];
-	public final selected:Array<Bool> = [];
-	public final predecessorCounts:Array<Int> = [];
-	public final firstPredecessors:Array<Int> = [];
-	public final morePredecessors:Array<Null<Array<Int>>> = [];
-	public final edgeFrom:Array<Int> = [];
-	public final edgeTo:Array<Int> = [];
-	public final edgeStarts:Array<Int> = [];
-	public final edgeTargets:Array<Int> = [];
-	public final reachable:Array<Bool> = [];
-	public final reachWork:Array<Int> = [];
-	public final reachFill:Array<Int> = [];
-	public final replacements:Array<Null<IrValue>> = [];
-	public final lookupBlocks:Array<Int> = [];
-	public final lookupStates:Array<Int> = [];
-	public final lookupIndices:Array<Int> = [];
-	public final lookupPhis:Array<Int> = [];
+	public var sealed:Array<Bool> = [];
+	public var lookedThrough:Array<Bool> = [];
+	public var selected:Array<Bool> = [];
+	public var predecessorCounts:Array<Int> = [];
+	public var firstPredecessors:Array<Int> = [];
+
+	/** Flat linked edge pool for extra predecessors beyond `firstPredecessors`, preserving insertion order. */
+	public var predEdgeHead:Array<Int> = [];
+
+	public var predEdgeTail:Array<Int> = [];
+	public var predEdgeValue:Array<Int> = [];
+	public var predEdgeNext:Array<Int> = [];
+
+	public var edgeFrom:Array<Int> = [];
+	public var edgeTo:Array<Int> = [];
+	public var edgeStarts:Array<Int> = [];
+	public var edgeTargets:Array<Int> = [];
+	public var reachable:Array<Bool> = [];
+	public var reachWork:Array<Int> = [];
+	public var reachFill:Array<Int> = [];
+	public var replacements:Array<Null<IrValue>> = [];
+	public var lookupBlocks:Array<Int> = [];
+	public var lookupStates:Array<Int> = [];
+	public var lookupIndices:Array<Int> = [];
+	public var lookupPhis:Array<Int> = [];
 
 	/** Per lookup frame on a join that cannot be on a cycle, where its predecessors' values start in `collected`. */
-	public final lookupBases:Array<Int> = [];
+	public var lookupBases:Array<Int> = [];
 
-	public final collected:Array<IrValue> = [];
+	public var collected:Array<IrValue> = [];
 
 	/** Per block, one past the depth of the frame collecting its predecessors' values, or 0 when none is. */
-	public final collecting:Array<Int> = [];
+	public var collecting:Array<Int> = [];
 
 	public final phis = new IrPendingPhis();
-	public final incomplete:Array<Int> = [];
+	public var incomplete:Array<Int> = [];
 
 	/** Where the builder writes a function's rows, and where finishing it lays them out. */
-	public final rows = new IrBodyBuilder();
+	public var rows = new IrBodyBuilder();
 
-	public final layout = new IrBodyBuilder();
+	public var layout = new IrBodyBuilder();
 
 	/** Cached default and phi positions so each function does not acquire global interning locks for fixed reasons. */
 	public final defaultPosition:IrPosition = IrPosition.generated("cfg-builder");
@@ -795,39 +1050,151 @@ class IrBuilderScratch {
 
 	public final ssaPhiPosition:IrPosition = IrPosition.generated("ssa-phi");
 
+	var maxBlocks = 0;
+	var maxVariables = 0;
+	var maxEdges = 0;
+	var maxValues = 0;
+
 	public function new() {}
 
 	/** Empties the tables of the last function, keeping their storage: its variables and blocks are pushed again by id. */
 	public function reset():Void {
+		if (sealed.length > maxBlocks)
+			maxBlocks = sealed.length;
+		if (variableLocals.length > maxVariables)
+			maxVariables = variableLocals.length;
+		if (edgeFrom.length > maxEdges)
+			maxEdges = edgeFrom.length;
+		if (predEdgeValue.length > maxEdges)
+			maxEdges = predEdgeValue.length;
+		if (replacements.length > maxValues)
+			maxValues = replacements.length;
+		if (storedVariables.length > maxValues)
+			maxValues = storedVariables.length;
 		localTypes.clear();
-		trapBlocks.truncate(0);
-		trapPreserves.truncate(0);
-		debugLocals.clear();
-		storedVariables.truncate(0);
-		storedValues.truncate(0);
-		shown.truncate(0);
-		iteratorStores.truncate(0);
-		argumentVariables.truncate(0);
+		if (trapBlocks.length > 0) {
+			trapBlocks.truncate(0);
+			trapPreserves.truncate(0);
+		}
+		debugLocals.reset();
+		if (variableDebugSlots.length > 0)
+			variableDebugSlots.truncate(0);
+		if (storedVariables.length > 0) {
+			storedVariables.truncate(0);
+			storedValues.truncate(0);
+		}
+		if (shown.length > 0)
+			shown.truncate(0);
+		if (iteratorStores.length > 0)
+			iteratorStores.truncate(0);
+		if (argumentVariables.length > 0)
+			argumentVariables.truncate(0);
 		slots.clear();
 		definitions.clear();
-		variableLocals.truncate(0);
-		variableNames.truncate(0);
-		variableTypes.truncate(0);
-		undefinedValues.truncate(0);
-		sealed.truncate(0);
-		collecting.truncate(0);
-		selected.truncate(0);
-		lookedThrough.truncate(0);
-		predecessorCounts.truncate(0);
-		firstPredecessors.truncate(0);
-		edgeFrom.truncate(0);
-		edgeTo.truncate(0);
-		replacements.truncate(0);
-		undefinedReads.truncate(0);
-		collected.truncate(0);
+		if (variableLocals.length > 0) {
+			variableLocals.truncate(0);
+			variableNames.truncate(0);
+			variableTypes.truncate(0);
+			undefinedValues.truncate(0);
+		}
+		if (sealed.length > 0) {
+			sealed.truncate(0);
+			collecting.truncate(0);
+			selected.truncate(0);
+			lookedThrough.truncate(0);
+			predecessorCounts.truncate(0);
+			firstPredecessors.truncate(0);
+			predEdgeHead.truncate(0);
+			predEdgeTail.truncate(0);
+		}
+		if (predEdgeValue.length > 0) {
+			predEdgeValue.truncate(0);
+			predEdgeNext.truncate(0);
+		}
+		if (edgeFrom.length > 0) {
+			edgeFrom.truncate(0);
+			edgeTo.truncate(0);
+		}
+		if (replacements.length > 0)
+			replacements.truncate(0);
+		if (undefinedReads.length > 0)
+			undefinedReads.truncate(0);
+		if (collected.length > 0)
+			collected.truncate(0);
 		phis.reset();
-		incomplete.truncate(0);
+		if (incomplete.length > 0)
+			incomplete.truncate(0);
 	}
 
-	public final undefinedReads:Array<Int> = [];
+	public function isOversized():Bool
+		return maxBlocks > TRIM_BLOCKS || maxEdges > TRIM_EDGES || maxVariables > TRIM_VARS
+			|| maxValues > TRIM_VALUES || lookupBlocks.length > TRIM_BLOCKS
+			|| phis.isOversized() || debugLocals.isOversized() || definitions.isOversized();
+
+	/** Releases oversized reusable buffers so an outlier function does not pin large scratch arrays forever. */
+	public function trimIfOversized():Void {
+		reset();
+		phis.trimIfOversized();
+		debugLocals.trimIfOversized();
+		definitions.trimIfOversized();
+		if (maxBlocks > TRIM_BLOCKS || lookupBlocks.length > TRIM_BLOCKS) {
+			sealed = [];
+			lookedThrough = [];
+			selected = [];
+			predecessorCounts = [];
+			firstPredecessors = [];
+			predEdgeHead = [];
+			predEdgeTail = [];
+			collecting = [];
+			reachable = [];
+			edgeStarts = [];
+			reachWork = [];
+			reachFill = [];
+			lookupBlocks = [];
+			lookupStates = [];
+			lookupIndices = [];
+			lookupPhis = [];
+			lookupBases = [];
+			maxBlocks = 0;
+		}
+		if (maxEdges > TRIM_EDGES) {
+			predEdgeValue = [];
+			predEdgeNext = [];
+			edgeFrom = [];
+			edgeTo = [];
+			edgeTargets = [];
+			maxEdges = 0;
+		}
+		if (maxVariables > TRIM_VARS) {
+			localTypes = new IrLocalTypes();
+			slots = new haxe.ds.ObjectMap<TypedLocal, Int>();
+			variableLocals = [];
+			variableNames = [];
+			variableTypes = [];
+			undefinedValues = [];
+			variableDebugSlots = [];
+			shown = [];
+			argumentVariables = [];
+			iteratorStores = [];
+			undefinedReads = [];
+			collected = [];
+			incomplete = [];
+			trapBlocks = [];
+			trapPreserves = [];
+			maxVariables = 0;
+		}
+		if (maxValues > TRIM_VALUES) {
+			storedVariables = [];
+			storedValues = [];
+			replacements = [];
+			rows = new IrBodyBuilder();
+			layout = new IrBodyBuilder();
+			maxValues = 0;
+		} else {
+			rows.reset();
+			layout.reset();
+		}
+	}
+
+	public var undefinedReads:Array<Int> = [];
 }

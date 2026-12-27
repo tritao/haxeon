@@ -127,6 +127,7 @@ class WarmRebuildReuseMain {
 	static function main():Void {
 		var failures:Array<String> = [];
 		bodyEditVisits(failures);
+		retiredFunctionMemoEviction(failures);
 		releaseCallAndMethodEdit(failures);
 		twoSizeScaling(failures);
 		privateMemberEditReuseAndRollback(failures);
@@ -1973,6 +1974,57 @@ class WarmRebuildReuseMain {
 				throw "HlFunction.debugAssignments getter roundtrip mismatch";
 		} catch (error:Dynamic) {
 			failures.push("packed IrPosition and HlDebugAssignment: " + Std.string(error));
+		}
+	}
+
+	/**
+	 * Removing a function without adding a new one must still sweep its retired slot from `irGeneration`, per-function stage
+	 * memos, and `IrInlineQueries` (`forms`, `callees`, `cleaned`), and acknowledging live publications must discard
+	 * superseded committed undo values on warm caches while keeping retraction working.
+	 */
+	static function retiredFunctionMemoEviction(failures:Array<String>):Void {
+		try {
+			var withHelper =
+				"class Main {\n\tstatic function gone(x:Int):Int return x * 3 + 1;\n\tstatic function main():Int return gone(5);\n}";
+			var withoutHelper = "class Main {\n\tstatic function main():Int return 16;\n}";
+			var compiler = newCompiler(["Main.hx" => withHelper]);
+			compiler.livePatching = true;
+			compiler.enablePublicationTracking();
+			var first = compiler.compile("Main");
+			compiler.acknowledgePublication(first.revision);
+			var goneSymbol = IrSymbol.of("Main.gone"),
+				goneKey = goneSymbol.functionKey(),
+				memos = compiler.sessionScope.stageMemos,
+				inliner = memos.inliner();
+			if (compiler.state.irGeneration.kept(goneSymbol.id) == null)
+				throw "initial build did not record Main.gone in irGeneration";
+			var formSlotBefore = inliner.forms.slotOf(goneKey);
+			if (formSlotBefore < 0 || inliner.cleanedOf(formSlotBefore) == null)
+				throw "initial build did not record Main.gone in inliner";
+
+			// Remove Main.gone without adding any new function.
+			compiler.update("Main.hx", withoutHelper);
+			var second = compiler.compile("Main");
+			compiler.acknowledgePublication(second.revision);
+			memos.pack();
+			if (compiler.state.irGeneration.kept(goneSymbol.id) != null)
+				throw "retired Main.gone remained in irGeneration after removal";
+			if (inliner.forms.kept(goneKey) != null)
+				throw "retired Main.gone remained in IrInlineQueries.forms after removal";
+			if (inliner.cleanedOf(formSlotBefore) != null)
+				throw "retired Main.gone remained in IrInlineQueries.cleaned after pack";
+			if (inliner.callees.kept(goneKey) != null)
+				throw "retired Main.gone remained in IrInlineQueries.callees after removal";
+
+			// Retraction to revision 1 still works after discarding superseded committed undo values on warm caches.
+			if (!compiler.retractPublication(first.revision))
+				throw "retractPublication to revision 1 failed";
+			var third = compiler.compile("Main");
+			compiler.acknowledgePublication(third.revision);
+			if (third.revision <= second.revision)
+				throw "post-retraction revision did not advance";
+		} catch (error:Dynamic) {
+			failures.push("retired function memo eviction: " + Std.string(error));
 		}
 	}
 

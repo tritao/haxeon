@@ -101,6 +101,83 @@ class IrBodyMain {
 			"bindings survive scratch reuse");
 	}
 
+	/**
+	 * Verifies SoA debug locals (crossing the linear -> hash-table threshold with first-wins dedup), flat linked predecessor
+	 * edge ordering on multi-predecessor joins, and `trimIfOversized()` recovery after an outlier function.
+	 */
+	static function checkSoaScratchAndTrim():Void {
+		var scratch = new IrBuilderScratch();
+		var file = new compiler.core.Source.SourceFile("soa.hx", "var x = 0;");
+		// 1. Debug locals past LINEAR_LIMIT (16) with duplicate declarations and generated locals filtered out.
+		var builder = new IrBuilder(scratch);
+		var locals = [for (i in 0...24) new TypedLocal('$' + 'l$i:v$i', 'v$i')];
+		var generated = new TypedLocal("$tmp:0");
+		builder.debugLocalCoords(generated, file, 0, 1, 5);
+		for (i in 0...locals.length) {
+			builder.debugLocalCoords(locals[i], file, i, i + 1, i + 10);
+			// Duplicate registration with different coords must keep the first-wins range.
+			builder.debugLocalCoords(locals[i], file, 99, 100, 200);
+			builder.store(locals[i], builder.constInt(i));
+		}
+		builder.store(generated, builder.constInt(999));
+		builder.returnVoid();
+		var body = builder.finish("manyLocals", Void, Ordinary).body;
+		expect(body.bindingCount() == locals.length, "all 24 source locals bound, generated local filtered");
+		for (i in 0...locals.length) {
+			expect(body.bindingIdentity(i) == locals[i].text && body.bindingName(i) == 'v$i',
+				'debug local $i identity and name preserved');
+			expect(body.bindingScopeStart(i) == i && body.bindingScopeEnd(i) == i + 10,
+				'debug local $i first-wins scope preserved');
+		}
+
+		// 2. Multi-predecessor join via flat edge pool preserves exact insertion order.
+		builder = new IrBuilder(scratch);
+		var joined = new TypedLocal("$l0:joined", "joined");
+		builder.debugLocal(joined, file.span(0, 3), 10);
+		var arms = [for (_ in 0...8) builder.createBlock()];
+		var join = builder.createBlock();
+		builder.switchOn(builder.constInt(0), arms.slice(0, 7), arms[7]);
+		for (i in 0...arms.length) {
+			builder.select(arms[i]);
+			builder.store(joined, builder.constInt(100 + i));
+			builder.jump(join);
+		}
+		builder.select(join);
+		var phiVal = builder.load(joined, I32);
+		builder.returnValue(phiVal);
+		body = builder.finish("multiPred", I32, Ordinary).body;
+		var phiRow = body.definingRow(IrValueId.of(phiVal.id));
+		expect(body.opcode(phiRow) == IrOpcode.Phi && body.operandCount(phiRow) == arms.length,
+			"8-way join phi has 8 inputs");
+		for (i in 0...arms.length)
+			expect(body.auxInt(phiRow, i) == arms[i].id, '8-way join predecessor $i keeps insertion order');
+
+		// 3. Outlier function followed by `trimIfOversized()` drops oversized backing arrays and stays reusable.
+		builder = new IrBuilder(scratch);
+		var acc = new TypedLocal("acc");
+		builder.store(acc, builder.constInt(0));
+		var prev = builder.currentBlock();
+		for (i in 0...1100) {
+			var next = builder.createBlock();
+			builder.jump(next);
+			builder.select(next);
+			prev = next;
+		}
+		builder.returnValue(builder.load(acc, I32));
+		builder.finish("outlier", I32, Ordinary);
+		expect(scratch.isOversized(), "1100-block outlier marks scratch oversized");
+		scratch.trimIfOversized();
+		expect(!scratch.isOversized(), "trimIfOversized restores scratch within steady-state bounds");
+		builder = new IrBuilder(scratch);
+		var afterTrim = new TypedLocal("$l0:after", "after");
+		builder.debugLocal(afterTrim, file.span(0, 1), 2);
+		builder.store(afterTrim, builder.constInt(7));
+		builder.returnValue(builder.load(afterTrim, I32));
+		var afterBody = builder.finish("afterTrim", I32, Ordinary).body;
+		expect(afterBody.bindingCount() == 1 && afterBody.bindingName(0) == "after",
+			"scratch remains fully usable after trimIfOversized");
+	}
+
 	/** Reading the last predecessor completes an inner join while the outer phi already has an input. */
 	static function checkPhiInputs():Void {
 		var scratch = new IrBuilderScratch();
@@ -213,6 +290,7 @@ class IrBodyMain {
 		checkSignatures();
 		checkTemporaryNames();
 		checkScratchBindings();
+		checkSoaScratchAndTrim();
 		checkPhiInputs();
 		checkTrivialPhis();
 		var file = new compiler.core.Source.SourceFile("test.hx", "first\nsecond");

@@ -1370,8 +1370,8 @@ class HlLower {
 							own.release();
 						}
 						if (trustCache) {
-							var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, fn, lowered, [],
-								[]);
+							var entry = new compiler.backend.hl.incremental.HlLoweredFunction(fn.name, null, lowered,
+								[], []);
 							code.functions.push(lowered);
 							entries.set(fn.name, entry);
 							relocated.push(entry);

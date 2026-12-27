@@ -415,7 +415,7 @@ class IrInlineQueries {
 			identity = compiler.ir.reuse.IrStageMemos.functionKeyIdentity;
 		forms = database.register(new ComputedQueryKind<IrInlinedForm>("inliner", IrInlinedForm.same, null, name),
 			Recomputable);
-		runs = database.register(new WrittenQueryKind<IrInlineRun>("inliner-runs"), Recomputable);
+		runs = database.register(new WrittenQueryKind<IrInlineRun>("inliner-runs", false, true), Recomputable);
 		callees = database.register(new ComputedQueryKind<IrInlineCallee>("inliner-callees", IrInlineCallee.same, null,
 			name)
 			.persistAs(identity, new compiler.query.QueryStore.QueryValueCodec<IrInlineCallee>((callee, _,
@@ -549,13 +549,11 @@ class IrInlineQueries {
 		return formsToPack.length;
 
 	/**
-	 * Clears slot columns (`inputs`, `asIs`, `cleaned`) for any slot that `forms` dropped during `QueryDatabase.sweep()` or
-	 * rollback so swept slots never retain dead `IrFunction`s between builds.
+	 * Clears slot columns (`inputs`, `asIs`, `cleaned`) and reverse-dependency entries for any slot that `forms` or `callees`
+	 * dropped during `QueryDatabase.sweep()` or rollback so swept slots never retain dead `IrFunction`s between builds.
 	 */
 	public function pruneDropped():Void {
 		var limit = cleaned.length;
-		if (limit == 0)
-			return;
 		var cap = forms.capacity();
 		if (limit > cap)
 			limit = cap;
@@ -565,6 +563,32 @@ class IrInlineQueries {
 				asIs[slot] = false;
 				cleaned[slot] = null;
 			}
+		var formRevLimit = callersOfForm.length;
+		if (formRevLimit > cap)
+			formRevLimit = cap;
+		for (slot in 0...formRevLimit)
+			if (callersOfForm[slot] != null && forms.verifiedIn(slot) == 0)
+				callersOfForm[slot] = null;
+		var calleeCap = callees.capacity(), calleeRevLimit = callersOfCallee.length;
+		if (calleeRevLimit > calleeCap)
+			calleeRevLimit = calleeCap;
+		for (slot in 0...calleeRevLimit)
+			if (callersOfCallee[slot] != null && callees.verifiedIn(slot) == 0)
+				callersOfCallee[slot] = null;
+	}
+
+	/** Removes retired object entries from `objectFacts` when the program's object table changes. */
+	public function pruneDeadObjects(liveObjects:Map<String, IrObject>):Void {
+		var dead:Null<Array<String>> = null;
+		for (key => fact in objectFacts)
+			if (fact.object != null && !liveObjects.exists(key)) {
+				if (dead == null)
+					dead = [];
+				dead.push(key);
+			}
+		if (dead != null)
+			for (key in dead)
+				objectFacts.remove(key);
 	}
 
 	/** Where the memo keeps a body that is not frozen, or null when everything it keeps is (`--check-reuse`). */
@@ -1938,6 +1962,14 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			program.functions = output;
 		var memos = inliner.memos;
 		if (queries != null && memos != null && published != null) {
+			if (last != null) {
+				if (!sameLayout) {
+					queries.forms.markSweepNeeded();
+					queries.callees.markSweepNeeded();
+				}
+				if (last.layout == null || last.layout.objects != program.objects)
+					queries.pruneDeadObjects(inliner.objects);
+			}
 			// The next build may start from this run when it made or checked the memo of every function as given, once each.
 			var runNumber = memos.nextRun();
 			var layout = !inliner.checkingMemo && instrument == null && unique

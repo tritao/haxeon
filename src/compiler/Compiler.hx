@@ -569,8 +569,12 @@ class Compiler {
 			baseline.set(sym.name(), compiler.ir.codec.IrBodyCodec.encode(fn));
 	}
 
-	public function acknowledgePublication(revision:Int):Void
+	public function acknowledgePublication(revision:Int):Void {
 		publication.acknowledge(revision, livePatching);
+		var oldest = publication.oldestSnapshot();
+		state.queries.keepRollbackTo(oldest != null ? oldest.committed : state.committed);
+		retireSupersededSources();
+	}
 
 	public function rejectPublication(revision:Int):Void
 		restore(publication.reject(revision).snapshot);

@@ -447,46 +447,42 @@ class IrBuilder {
 	}
 
 	/** Records `local` for the debugger, named as the source names it, from `span` to `scopeEnd`; a generated local is not. */
-	public function debugLocal(local:TypedLocal, span:SourceSpan, scopeEnd:Int):Void {
-		var debugLocals = localsScratch().debugLocals, identity = local.text;
-		if (debugLocals.exists(identity))
-			return;
-		var known = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
-		if (known == null)
-			return;
-		var name:String = known;
-		debugLocals.set(identity, {
-			identity: identity,
-			name: name,
-			span: span,
-			scopeEnd: scopeEnd
-		});
-	}
+	public function debugLocal(local:TypedLocal, span:SourceSpan, scopeEnd:Int):Void
+		recordDebugLocal(local, span.file, span.start, scopeEnd);
 
 	/** Same as `debugLocal`, avoiding `SourceSpan` allocation when `local` is already recorded or generated. */
 	public function debugLocalCoords(local:TypedLocal, file:compiler.core.Source.SourceFile, start:Int, end:Int,
+			scopeEnd:Int):Void
+		recordDebugLocal(local, file, start, scopeEnd);
+
+	inline function recordDebugLocal(local:TypedLocal, file:compiler.core.Source.SourceFile, start:Int,
 			scopeEnd:Int):Void {
-		var debugLocals = localsScratch().debugLocals, identity = local.text;
-		if (debugLocals.exists(identity))
-			return;
-		var known = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
-		if (known == null)
-			return;
-		var name:String = known;
-		debugLocals.set(identity, {
-			identity: identity,
-			name: name,
-			span: new SourceSpan(file, start, end),
-			scopeEnd: scopeEnd
-		});
+		var identity = local.text, known = local.sourceName ?? compiler.ir.gen.DebugNames.sourceLocal(identity);
+		if (known != null)
+			localsScratch().debugLocals.record(identity, known, file, start, scopeEnd);
 	}
 
 	function bind(into:IrBodyBuilder, variable:Int, value:IrValue):Void {
-		var local = localsScratch().debugLocals.get(locals().variableName(variable));
-		if (local != null && value.id >= 0) {
-			var file = local.span.file, anchor = file.anchorAt(local.span.start), offset = file.anchorOffset(anchor);
-			into.bindValue(local.identity, local.name, file.anchorId(anchor), local.span.start - offset,
-				local.scopeEnd - offset, value);
+		if (value.id < 0)
+			return;
+		var scratch = localsScratch(), debugLocals = scratch.debugLocals;
+		if (debugLocals.count == 0)
+			return;
+		var slots = scratch.variableDebugSlots;
+		while (slots.length <= variable)
+			slots.push(-2);
+		var slot = slots[variable];
+		if (slot == -2) {
+			slot = debugLocals.find(locals().variableName(variable));
+			slots[variable] = slot;
+		}
+		if (slot >= 0) {
+			var file = debugLocals.files[slot],
+				start = debugLocals.starts[slot],
+				anchor = file.anchorAt(start),
+				offset = file.anchorOffset(anchor);
+			into.bindValue(debugLocals.identities[slot], debugLocals.names[slot], file.anchorId(anchor),
+				start - offset, debugLocals.scopeEnds[slot] - offset, value);
 		}
 	}
 

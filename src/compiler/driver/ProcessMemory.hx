@@ -91,6 +91,7 @@ class ProcessMemory {
 	 */
 	public static function betweenRequests():Bool {
 		Parallel.releaseWorkers();
+		compiler.ir.IrSsaVariables.IrBuilderScratch.trimThreadScratch();
 		var allocated = Collector.allocatedBytes(),
 			large = allocated - allocatedAtRequestEnd >= Collector.heapBytes() * LARGE_REQUEST_HEAP_FRACTION;
 		allocatedAtRequestEnd = allocated;

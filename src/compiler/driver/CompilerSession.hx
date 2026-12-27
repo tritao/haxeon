@@ -17,6 +17,7 @@ import compiler.ffi.FfiRegistry.FfiProjectionSource;
 import compiler.ffi.hxi.HxiInterfaceOrder;
 import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrPassScratch;
+import compiler.ir.IrSsaVariables.IrBuilderScratch;
 import compiler.ir.passes.objects.IrDevirtualization;
 import compiler.backend.hl.HlWriter;
 import compiler.modules.CodeIdentityTable;
@@ -101,6 +102,7 @@ class CompilerSession {
 		}
 		IrPassScratch.releaseThreadScratch();
 		IrBodyBuilder.releaseThreadScratch();
+		IrBuilderScratch.releaseThreadScratch();
 		IrDevirtualization.releaseThreadScratch();
 	}
 

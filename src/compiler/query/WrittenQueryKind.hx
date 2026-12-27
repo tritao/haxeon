@@ -53,9 +53,17 @@ class WrittenQueryKind<V> extends QueryKindBase {
 	 */
 	final namesMemos:Bool;
 
-	public function new(name:String, namesMemos = false) {
+	/**
+	 * Whether superseded values saved in `undoValues` are cleared once their write commits (`commitWrites`): uncommitted rollbacks
+	 * (failed builds, validations) still restore the last committed value, while live sessions with retractable history never keep
+	 * multiple generations of large recomputable caches (`IrInlineRun`, `HlLinkedIndices`, `AssemblySnapshot`).
+	 */
+	final discardCommittedUndo:Bool;
+
+	public function new(name:String, namesMemos = false, discardCommittedUndo = false) {
 		super(name);
 		this.namesMemos = namesMemos;
+		this.discardCommittedUndo = discardCommittedUndo;
 	}
 
 	/** The database whose revisions date what a store's next segment holds (`writtenAt`); null for a kind that is not persisted. */
@@ -150,6 +158,8 @@ class WrittenQueryKind<V> extends QueryKindBase {
 		var index = undoCommits.length - 1;
 		while (index >= 0 && undoCommits[index] == open) {
 			undoCommits[index] = commit;
+			if (discardCommittedUndo)
+				undoValues[index] = null;
 			index--;
 		}
 	}

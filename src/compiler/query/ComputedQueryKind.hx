@@ -84,6 +84,10 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	public inline function hasGrown():Bool
 		return grown;
 
+	/** Marks this kind to sweep unused slots at build end (callers must have held every live slot in this revision). */
+	public inline function markSweepNeeded():Void
+		grown = true;
+
 	/**
 	 * How many times a rollback dropped memos of this kind (`forgetComputedAfter`), or a clear all of them: what keeps slots of the
 	 * kind past a build holds them while this is what it was then, as a dropped slot is given to the next new key. A sweep drops

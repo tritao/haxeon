@@ -267,8 +267,8 @@ class IrStageMemos {
 	/** Releases build-local scratch buffers between requests so scratch retains 0 bytes. */
 	public function releaseScratch():Void {
 		releaseRunBuffers();
-		runSlots.resize(0);
-		runSummaries.resize(0);
+		runSlots.truncate(0);
+		runSummaries.truncate(0);
 		packQueued = null;
 		inlineQueries.releaseScratch();
 	}
@@ -524,6 +524,7 @@ class IrStageMemos {
 							dirty.push(i);
 						}
 					}
+					var matchedMid = 0;
 					if (canPatch && midCur > 0) {
 						var midPrevById = new haxe.ds.IntMap<Int>();
 						for (old in prefixLen...prefixLen + midPrev)
@@ -532,6 +533,7 @@ class IrStageMemos {
 							var fn = functions[i], old = midPrevById.get(fn.symbol.id);
 							if (old != null) {
 								prevPos[i] = old;
+								matchedMid++;
 								if (fn != prev[old])
 									dirty.push(i);
 							} else {
@@ -562,13 +564,17 @@ class IrStageMemos {
 							else
 								packFunction(kept);
 						}
-						// If a newly inserted function grew `inputs`, hold every live unchanged slot so sweep keeps it.
-						if (inputs.hasGrown())
+						// Hold every live unchanged slot when `inputs` grew or any previous function was removed so sweep drops only dead slots.
+						var removedAny = matchedMid < midPrev;
+						if (inputs.hasGrown() || removedAny) {
 							for (index in 0...count) {
 								var slot = inputs.slotOf(functions[index].symbol.id);
 								if (slot >= 0)
 									inputs.hold(database, slot);
 							}
+							if (removedAny)
+								inputs.markSweepNeeded();
+						}
 						prevStartFunctions = functions.copy();
 						var start = nextRun();
 						if (changes != null)

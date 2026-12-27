@@ -284,33 +284,34 @@ class SessionScope {
 		this.storedWasmManifest = storedWasmManifest;
 		this.unitIrFacts = unitIrFacts;
 		this.demandEdges = demandEdges;
-		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot"),
-			Output);
-		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs"),
-			Recomputable);
+		pipelineSnapshots = queries.register(new WrittenQueryKind<PipelineSnapshot>("session-pipeline-snapshot", false,
+			true), Output);
+		pipelineInputs = queries.register(new WrittenQueryKind<PipelineInputsCache>("session-pipeline-inputs", false,
+			true), Recomputable);
 		typeUses = queries.register(new ComputedQueryKind<ProgramTypeUses>("session-type-uses",
 			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Recomputable);
-		registrations = queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration"),
-			Recomputable);
+		registrations = queries.register(new WrittenQueryKind<KeptRegistrationSummary>("session-registration", false,
+			true), Recomputable);
 		parallelSafety = new ParallelSafetyCache(queries);
-		retention = queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention"),
-			Recomputable);
+		retention = queries.register(new WrittenQueryKind<FrontendTypingPhase.RetentionCache>("session-retention",
+			false, true), Recomputable);
 		openedStructures =
-			queries.register(new WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>("session-opened-structures"),
-			Recomputable);
+			queries.register(new WrittenQueryKind<FrontendTypingPhase.OpenedStructuresCache>("session-opened-structures",
+			false, true), Recomputable);
 		moduleGraphFacts = queries.register(new ComputedQueryKind<ModuleGraphFacts>("session-module-graph-facts",
 			sameModuleGraphFacts, null, inputs.moduleName, true), Decides);
 		reachabilities = queries.register(new ComputedQueryKind<ReachabilityCache>("session-reachability",
 			(left, right) -> left == right, null, id -> SymbolTable.nameOf(SymbolId.fromInt(id)), true), Decides);
-		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices"), Output);
-		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot"),
-			Recomputable);
+		linkedIndices = queries.register(new WrittenQueryKind<HlLinkedIndices>("session-hl-linked-indices", false,
+			true), Output);
+		assemblySnapshots = queries.register(new WrittenQueryKind<AssemblySnapshot>("session-assembly-snapshot", false,
+			true), Recomputable);
 		units = queries.register(new WrittenQueryKind<ProgramUnits.ProgramUnitsMark>("session-program-units"), Decides);
 		demandGivers = queries.register(new WrittenQueryKind<compiler.semantic.EdgeGivers>("session-demand-givers"),
 			Decides);
 		demandIrSnapshots =
-			queries.register(new WrittenQueryKind<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>("session-demand-ir"),
-			Recomputable);
+			queries.register(new WrittenQueryKind<compiler.ir.gen.IrDemandWalk.DemandIrSnapshot>("session-demand-ir",
+			false, true), Recomputable);
 		unitChecks = queries.register(new WrittenQueryKind<UnitCheck>("session-unit-check"), Decides);
 		loweringChanges = queries.register(new WrittenQueryKind<Int>("session-lowering-changes-seen"), Decides);
 		stageMemos.registerWarmCaches();

@@ -1261,10 +1261,14 @@ class IrFunctionStages {
 						runState.lastRequestIndices = nextReq;
 					// A newly-activated slot (`SKIPPED -> active` or newly inserted function) sets `kind.grown`, which would
 					// cause `QueryDatabase.sweep()` to drop every unchanged slot whose `verifiedAt` predates this build.
-					if (part == null && (kind.hasGrown() || structuralRemoved))
+					// Conversely, a structural removal with no new slot must explicitly trigger `sweep()` so removed slots drop.
+					if (part == null && (kind.hasGrown() || structuralRemoved)) {
 						for (s in prevSlots)
 							if (s != SKIPPED)
 								kind.hold(database, s);
+						if (structuralRemoved)
+							kind.markSweepNeeded();
+					}
 					if (prevBaseline == null && output != null)
 						runState.lastBaseline = copyWithHeadroom(output);
 					var prevRun = runState.lastRun;
