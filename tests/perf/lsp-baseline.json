@@ -137,7 +137,7 @@
 			"why": "Peak resident set (VmHWM) of the delegated `LspMain` process on the VM while checking and editing the full app + haxeon-ui workspace."
 		},
 		"lsp_ui_lsp_steady_rss_bytes": {
-			"value": 224360000,
+			"value": 190550016,
 			"tolerance": 0.12,
 			"why": "Steady resident set (VmRSS) of the delegated `LspMain` process at the end of warm edits; stays flat and low because check-session delegation never constructs a local LanguageService."
 		},

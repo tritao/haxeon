@@ -8,9 +8,10 @@
 			"raise_reason": "betweenBuilds LZ4 body/memo packing and ADR 0047 stdlib growth since Dec 17"
 		},
 		"vm_build_allocated_bytes": {
-			"value": 71990128,
+			"value": 74107712,
 			"tolerance": 0.02,
-			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project."
+			"why": "What the compile server on the VM allocated for the build (its worker allocations): deterministic for a given compiler and project.",
+			"raise_reason": "0542115fab+4eabc78461 enable eagerUnitLowering on cold unseeded unit-cache builds (queryStore == null) so saveUnitCache persists complete .hxcu units (+2.1 MB on cold build; check unaffected)"
 		},
 		"vm_check_instructions": {
 			"value": 11057024455,
@@ -36,9 +37,10 @@
 			"why": "Instructions of every process the build starts with haxeon-aot, from perf: startup, which dominates a small project's build, and the compile. Compared only where perf is installed and allowed."
 		},
 		"aot_build_allocated_bytes": {
-			"value": 72203096,
+			"value": 74070680,
 			"tolerance": 0.02,
-			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project."
+			"why": "What the compile server with haxeon-aot allocated for the build (its worker allocations): deterministic for a given compiler and project.",
+			"raise_reason": "0542115fab+4eabc78461 enable eagerUnitLowering on cold unseeded unit-cache builds (queryStore == null) so saveUnitCache persists complete .hxcu units (+1.9 MB on cold build; check unaffected)"
 		},
 		"aot_check_instructions": {
 			"value": 973523752,

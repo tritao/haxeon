@@ -7,12 +7,12 @@
 			"why": "Serialized release HL module bytes for numeric (tight numeric loops (N-body gravity + spectral-norm float arrays)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_numeric_hl_opcodes": {
-			"value": 708,
+			"value": 674,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in numeric (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_numeric_hl_registers": {
-			"value": 182,
+			"value": 174,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in numeric (EMITTED_CENSUS); guards register pressure."
 		},
@@ -37,7 +37,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in numeric; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_numeric_hl_call_ops": {
-			"value": 60,
+			"value": 56,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in numeric; guards inlining and devirtualization."
 		},
@@ -77,7 +77,7 @@
 			"why": "Serialized release HL module bytes for trees (recursive tree allocation and traversal (class nodes, Null<Int> Merkle nodes, structural record nodes)); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_trees_hl_opcodes": {
-			"value": 442,
+			"value": 423,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in trees (EMITTED_CENSUS); guards instruction bloat."
 		},
@@ -107,7 +107,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in trees; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_trees_hl_call_ops": {
-			"value": 62,
+			"value": 60,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in trees; guards inlining and devirtualization."
 		},
@@ -147,7 +147,7 @@
 			"why": "Serialized release HL module bytes for dispatch (closed-enum ADT matching, polymorphic interface dispatch across 4 implementors, and structural record updates); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_dispatch_hl_opcodes": {
-			"value": 518,
+			"value": 499,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in dispatch (EMITTED_CENSUS); guards instruction bloat."
 		},
@@ -177,7 +177,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in dispatch; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_dispatch_hl_call_ops": {
-			"value": 61,
+			"value": 59,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in dispatch; guards inlining and devirtualization."
 		},
@@ -217,12 +217,12 @@
 			"why": "Serialized release HL module bytes for closures (capturing higher-order map/filter/fold pipelines, escaping closures, and instance-method closures); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_closures_hl_opcodes": {
-			"value": 415,
+			"value": 396,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in closures (EMITTED_CENSUS); guards instruction bloat."
 		},
 		"codegen_closures_hl_registers": {
-			"value": 124,
+			"value": 120,
 			"tolerance": 0.03,
 			"why": "Total HL registers allocated across all functions in closures (EMITTED_CENSUS); guards register pressure."
 		},
@@ -247,7 +247,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in closures; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_closures_hl_call_ops": {
-			"value": 47,
+			"value": 45,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in closures; guards inlining and devirtualization."
 		},
@@ -282,12 +282,12 @@
 			"why": "Median local HashLink JIT runtime in ms for closures (5 runs, P-core pinned); machine-dependent so skipped under --machine-independent in CI."
 		},
 		"codegen_collections_hl_bytes": {
-			"value": 17498,
+			"value": 16762,
 			"tolerance": 0.03,
 			"why": "Serialized release HL module bytes for collections (IntMap LRU cache + doubly-linked list, StringMap aggregation, Bytes buffer transform, and Array sorting); path-independent and bit-for-bit deterministic."
 		},
 		"codegen_collections_hl_opcodes": {
-			"value": 1992,
+			"value": 1773,
 			"tolerance": 0.03,
 			"why": "Total lowered HL opcodes across all functions in collections (EMITTED_CENSUS); guards instruction bloat."
 		},
@@ -297,7 +297,7 @@
 			"why": "Total HL registers allocated across all functions in collections (EMITTED_CENSUS); guards register pressure."
 		},
 		"codegen_collections_hl_max_bytes": {
-			"value": 1114,
+			"value": 1003,
 			"tolerance": 0.05,
 			"why": "Encoded bytes of the largest single HL function in collections; catches pathological inlining or lowering growth."
 		},
@@ -317,7 +317,7 @@
 			"why": "Exact count of StaticClosure + InstanceClosure + CallClosure opcodes in collections; zero tolerance so missed lambda inlining or unexpected closure creation fails CI."
 		},
 		"codegen_collections_hl_call_ops": {
-			"value": 140,
+			"value": 116,
 			"tolerance": 0.03,
 			"why": "Total HL call opcodes (Call0/1/2/N, CallMethod, CallClosure) in collections; guards inlining and devirtualization."
 		},
@@ -357,7 +357,7 @@
 			"why": "Sum of serialized release HL module bytes across all 5 codegen workloads (regression guard)."
 		},
 		"codegen_total_hl_opcodes": {
-			"value": 4075,
+			"value": 3765,
 			"tolerance": 0.02,
 			"why": "Sum of lowered HL opcodes across all 5 codegen workloads (regression guard)."
 		},
