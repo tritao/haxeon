@@ -338,8 +338,8 @@ private class WorkspaceDemoState implements Observable {
 		gpuSeries.setPoints(gpuPoints);
 	}
 
-	function makeText(id:String, label:String, escaping read:Void->String,
-			escaping write:String->Void):PropertyDescriptor {
+	function makeText(id:String, label:String, escaping read:() -> String,
+			escaping write:(String) -> Void):PropertyDescriptor {
 		var opts = PropertyDescriptorOptions();
 		opts.recordHistory = false;
 		return PropertyDescriptor(id, label, PropertyType.Text,
@@ -351,7 +351,7 @@ private class WorkspaceDemoState implements Observable {
 	}
 
 	function makeEnum(id:String, label:String, options:Array<PropertyOption>,
-			escaping read:Void->String, escaping write:String->Void):PropertyDescriptor {
+			escaping read:() -> String, escaping write:(String) -> Void):PropertyDescriptor {
 		var opts = PropertyDescriptorOptions();
 		opts.recordHistory = false;
 		opts.options = options;
@@ -364,7 +364,7 @@ private class WorkspaceDemoState implements Observable {
 	}
 
 	function makeFloat(id:String, label:String, min:Float, max:Float, step:Float, unit:String,
-			escaping read:Void->Float, escaping write:Float->Void):PropertyDescriptor {
+			escaping read:() -> Float, escaping write:(Float) -> Void):PropertyDescriptor {
 		var opts = PropertyDescriptorOptions();
 		opts.recordHistory = false;
 		opts.minimum = min;
@@ -381,7 +381,7 @@ private class WorkspaceDemoState implements Observable {
 	}
 
 	function makeInt(id:String, label:String, min:Int, max:Int, step:Int, unit:String,
-			escaping read:Void->Int, escaping write:Int->Void):PropertyDescriptor {
+			escaping read:() -> Int, escaping write:(Int) -> Void):PropertyDescriptor {
 		var opts = PropertyDescriptorOptions();
 		opts.recordHistory = false;
 		opts.minimum = min;
@@ -397,8 +397,8 @@ private class WorkspaceDemoState implements Observable {
 			}, opts);
 	}
 
-	function makeBool(id:String, label:String, escaping read:Void->Bool,
-			escaping write:Bool->Void):PropertyDescriptor {
+	function makeBool(id:String, label:String, escaping read:() -> Bool,
+			escaping write:(Bool) -> Void):PropertyDescriptor {
 		var opts = PropertyDescriptorOptions();
 		opts.recordHistory = false;
 		return PropertyDescriptor(id, label, PropertyType.Bool,

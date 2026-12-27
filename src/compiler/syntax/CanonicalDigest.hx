@@ -186,7 +186,7 @@ class CanonicalDigest {
 		array(value.typeArguments, astType);
 	}
 
-	function array<T>(values:Array<T>, each:T->Void):Void {
+	function array<T>(values:Array<T>, each:(T) -> Void):Void {
 		digest.int(values.length);
 		for (value in values)
 			each(value);
@@ -198,13 +198,13 @@ class CanonicalDigest {
 			astType(value);
 	}
 
-	function optional<T>(value:Null<T>, each:T->Void):Void {
+	function optional<T>(value:Null<T>, each:(T) -> Void):Void {
 		digest.bool(value != null);
 		if (value != null)
 			each(value);
 	}
 
-	function optionalArray<T>(values:Null<Array<T>>, each:T->Void):Void {
+	function optionalArray<T>(values:Null<Array<T>>, each:(T) -> Void):Void {
 		digest.bool(values != null);
 		if (values != null)
 			array(values, each);

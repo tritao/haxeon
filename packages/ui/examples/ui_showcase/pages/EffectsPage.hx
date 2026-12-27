@@ -163,9 +163,10 @@ private struct EffectsPlayground implements Stateful<EffectsPlaygroundState> imp
 			effects.push(ColorFactorEffect.brightness(state.brightness));
 		if ((state.saturation - 1.0).abs() > 0.005)
 			effects.push(ColorFactorEffect.saturate(state.saturation));
-		if (state.dropShadow)
+		if (state.dropShadow) {
 			effects.push(DropShadowEffect(0.0, 8.0, 10.0,
 				app.state.lightTheme ? Color.rgba(0.02, 0.06, 0.14, 0.50) : Color.rgba(0.0, 0.0, 0.0, 0.80)));
+		}
 
 		var declarations:Array<StyleValue> = [
 			StyleValue.opacity(state.opacity),

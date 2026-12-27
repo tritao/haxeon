@@ -372,8 +372,8 @@ class ControlFlow {
 
 	static function canBreakBodyLoopFull(body:TypedBody, start:Int, count:Int):Bool {
 		var found = false;
-		var visitExpr:TypedExprId->Void = _ -> {};
-		var visitStmts:Int->Int->Void = (_, _) -> {};
+		var visitExpr:(TypedExprId) -> Void = _ -> {};
+		var visitStmts:(Int, Int) -> Void = (_, _) -> {};
 		visitExpr = (eid:TypedExprId) -> {
 			if (found)
 				return;
@@ -524,7 +524,7 @@ class ControlFlow {
 	 */
 	static function canBreakCurrentLoop(statements:Array<TypedStatement>):Bool {
 		var found = false;
-		var visitStatements:Array<TypedStatement>->Void = _ -> {};
+		var visitStatements:(Array<TypedStatement>) -> Void = _ -> {};
 		function visit(child:TypedExpression):Void {
 			if (found)
 				return;

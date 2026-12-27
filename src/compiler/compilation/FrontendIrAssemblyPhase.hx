@@ -132,8 +132,7 @@ class FrontendIrAssemblyPhase {
 	 * enum whose module is typed again, which may have members the last build did not (a restart stays lazy when methods are added).
 	 */
 	static function heldDescriptors(build:FrontendBuild,
-			declarations:compiler.types
-		.DeclarationIndex):Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor> {
+			declarations:compiler.types.DeclarationIndex):Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor> {
 		var again = FrontendTypingPhase.declarationsTypedAgain(build),
 			classes = declarations.classes.loadedEntries(),
 			enums = declarations.enums.loadedEntries(),
@@ -981,8 +980,8 @@ class FrontendIrAssemblyPhase {
 			lazySemantic = semantic.isLazy,
 			alsoDescribed = classOf == null ? null : classOf.declarations,
 			storedDescriptors:Null<Map<String, compiler.types.TypeDescriptorContents.StoredTypeDescriptor>> =
-				lazySemantic
-				&& state.lastBuild.typeDescriptors.length > 0 ? heldDescriptors(build, declarations) : null,
+				(lazySemantic
+				&& state.lastBuild.typeDescriptors.length > 0) ? heldDescriptors(build, declarations) : null,
 			descriptors:Array<compiler.types.TypeDescriptorContents>;
 		var describedReused = false;
 		if (!lazySemantic && keptDescriptors != null
@@ -1276,8 +1275,8 @@ class FrontendIrAssemblyPhase {
 			if (checkingReuse && context.livePatching && context.state.compiledOnce && !context.isWasmTarget())
 				checkLiveAfresh(build, ir);
 			if (session != null)
-				session.pipelineSnapshot = context.livePatching
-					|| inputs == null ? null : new PipelineSnapshot(inputs, ir, build.context.targetProfile());
+				session.pipelineSnapshot = (context.livePatching
+					|| inputs == null) ? null : new PipelineSnapshot(inputs, ir, build.context.targetProfile());
 		}
 		build.ir = ir;
 		build.inlinerChanged = inlinerChanged;

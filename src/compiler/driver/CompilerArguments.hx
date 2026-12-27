@@ -86,7 +86,7 @@ class CompilerArguments {
 				buildMode = value(argument, "--build-mode=");
 				buildModeExplicit = true;
 			}
-				else if (StringTools.startsWith(argument, "--api-json="))
+			else if (StringTools.startsWith(argument, "--api-json="))
 				apiJsonOutput = value(argument, "--api-json=");
 			else if (StringTools.startsWith(argument, "--api-source="))
 				apiSources.push(value(argument, "--api-source="));
@@ -96,7 +96,7 @@ class CompilerArguments {
 				entry = value(argument, "--entry=");
 				entryGiven = true;
 			}
-				else if (StringTools.startsWith(argument, "--ir-output="))
+			else if (StringTools.startsWith(argument, "--ir-output="))
 				irOutput = value(argument, "--ir-output=");
 			else if (StringTools.startsWith(argument, "--inputs-output="))
 				inputsOutput = value(argument, "--inputs-output=");
@@ -117,7 +117,7 @@ class CompilerArguments {
 			} else if (StringTools.startsWith(argument, "--unit-input=")) {
 				unitInputs.push(value(argument, "--unit-input="));
 			}
-				else if (StringTools.startsWith(argument, "--root="))
+			else if (StringTools.startsWith(argument, "--root="))
 				roots.push(value(argument, "--root="));
 			else if (StringTools.startsWith(argument, "--stdlib="))
 				stdlib = value(argument, "--stdlib=");
@@ -236,7 +236,7 @@ class CompilerArguments {
 		if (apiStandardLibrary && (!describes || apiSources.length > 0))
 			throw new UsageError("--api-standard-library describes the standard library instead of --api-source: use it with --api-json or --require-docs");
 		// So is a check of the sources of `--check-root` alone: a library's own.
-		if ((describes || noOutput && checkRoots.length > 0) && !entryGiven)
+		if ((describes || (noOutput && checkRoots.length > 0)) && !entryGiven)
 			entry = compiler.modules.ModuleReachability.NO_ENTRY;
 		if (compileUnit != null) {
 			if (unitCache == null)

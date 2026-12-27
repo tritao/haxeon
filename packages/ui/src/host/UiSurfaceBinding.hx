@@ -50,12 +50,12 @@ class UiSurfaceBinding implements Disposable {
 	 * request when the host schedules frames itself.
 	 */
 	public static function attachNative(context:UiContext, window:WindowHandle, surface:Surface,
-			events:EventPump, ?requestFrame:Void->Void, redrawOnInput:Bool = false):UiSurfaceBinding {
+			events:EventPump, ?requestFrame:() -> Void, redrawOnInput:Bool = false):UiSurfaceBinding {
 		return connect(context, window, surface, events, redrawOnInput, null, requestFrame);
 	}
 
 	static function connect(context:UiContext, window:WindowHandle, surface:Surface, events:EventPump,
-			redrawOnInput:Bool, managedWindow:Null<Window>, ?requestFrame:Void->Void):UiSurfaceBinding {
+			redrawOnInput:Bool, managedWindow:Null<Window>, ?requestFrame:() -> Void):UiSurfaceBinding {
 		var binding = UiSurfaceBinding(context, window, surface, events);
 		var ready = false;
 		defer if (!ready) binding.dispose();
@@ -67,7 +67,7 @@ class UiSurfaceBinding implements Disposable {
 		binding.input.attach(events, redrawOnInput);
 		binding.followAppearance(events);
 		context.clipboard.attach(events.requests);
-		context.onAnimationFrameRequested = requestFrame == null ? surface.requestFrame : requestFrame;
+		context.onAnimationFrameRequested = requestFrame ?? surface.requestFrame;
 		if (managedWindow != null)
 			binding.owner = managedWindow.registerDependent(binding.dispose);
 		ready = true;
@@ -115,11 +115,11 @@ class UiSurfaceBinding implements Disposable {
 			return;
 		disposed = true;
 		context.onAnimationFrameRequested = null;
-		defer if (owner != null) owner.detach();
+		defer owner?.detach();
 		defer context.detachPlatformSurface(surface);
 		defer if (windowAttached) context.detachPlatformWindow();
 		input.detach();
-		if (appearanceSubscription != null) appearanceSubscription.dispose();
+		appearanceSubscription?.dispose();
 		appearanceSubscription = null;
 		context.clipboard.detach(events.requests);
 	}
@@ -159,9 +159,10 @@ internal class UiSurfaceFrame {
 		if (acquired == null) {
 			defer disposeSteps(applicationSteps);
 			context.render(renderer, target, dimensions);
-			if (applicationSteps.length > 0)
+			if (applicationSteps.length > 0) {
 				throw BindingError.invalidState("UiHostContext.submitFrameStep",
 					"frame steps need a host that draws in acquired surface frames");
+			}
 		} else {
 			defer disposeSteps(applicationSteps);
 			var step = context.frameStep(renderer, acquired, dimensions);

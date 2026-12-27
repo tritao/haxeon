@@ -49,7 +49,7 @@ extern class Gc {
 		Collects now, as the collector would next: only what was allocated since the last collection when young
 		collections are on (HL_GC_YOUNG=1) and no full one is due, else fully. The call for a host that picks its own
 		times, such as between frames.
-	**/
+	 **/
 	@:hlNative("std", "gc_collect") public static function collect():Void;
 
 	/** Unmaps all currently empty collector pages (including the retained pool) and trims C malloc memory. */

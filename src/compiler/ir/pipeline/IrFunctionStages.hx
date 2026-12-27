@@ -399,8 +399,8 @@ class IrFunctionStages {
 	public static function runColdWindow(leaderName:String, leader:IrFunctionPass,
 			followers:Array<IrFunctionPass>, preSummarizeNext:Null<IrFunctionPass>,
 			precomputedSummaries:Null<Array<Int>>, functions:Array<IrFunction>,
-			?onLeaderDone:Array<IrFunction>->Void,
-			?onFollowerDone:Array<Null<Array<IrFunction>->Void>>):{
+			?onLeaderDone:(Array<IrFunction>) -> Void,
+			?onFollowerDone:Array<Null<(Array<IrFunction>) -> Void>>):{
 				functions:Array<IrFunction>,
 				nextSummaries:Null<Array<Int>>
 			} {
@@ -1434,7 +1434,8 @@ class IrFunctionStages {
 						} else if (output != null)
 							output[index] = kept;
 						continue;
-					} else if (!same || !kind.current(database, slot))
+					}
+					if (!same || !kind.current(database, slot))
 						same = false;
 					else
 						stage.visits.verified(slot, facts);
@@ -1581,7 +1582,8 @@ class IrFunctionStages {
 						if (hasRequests)
 							stage.replay(slot, pass);
 						continue;
-					} else if (!same || !kind.current(database, slot))
+					}
+					if (!same || !kind.current(database, slot))
 						same = false;
 					else
 						stage.visits.verified(slot, facts);
@@ -1766,7 +1768,7 @@ class IrFunctionStages {
 	 */
 	public static function derived(stage:String, name:String, pass:IrFunctionPass, input:Int,
 			memos:Null<IrStageMemos>, builder:Null<compiler.ir.IrBodyBuilder>,
-			make:IrFactReader->IrFunction, ?part:String):IrFunction {
+			make:(IrFactReader) -> IrFunction, ?part:String):IrFunction {
 		if (memos == null) {
 			var reader = new IrFactReader(pass, null, null);
 			reader.begin(false);

@@ -4,7 +4,7 @@ import compiler.core.InternalError;
 
 enum ActionKind {
 	Process(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>);
-	Compiler(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>, invoke:Void->Int);
+	Compiler(command:String, arguments:Array<String>, cwd:String, environment:Map<String, String>, invoke:() -> Int);
 }
 
 /** The fields `ExecutionAction.with` replaces; each one left out keeps the action's own. */

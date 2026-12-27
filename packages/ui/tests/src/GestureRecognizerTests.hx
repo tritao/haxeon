@@ -80,7 +80,7 @@ function pad():View
  * Submits a host around a detector three times, each with a new tap callback, wrapped by `wrap`: the host keeps its body,
  * and a tap calls the newest callback.
  */
-function tapCallsTheNewest(wrap:View->View):Void {
+function tapCallsTheNewest(wrap:(View) -> View):Void {
 	var ui = UiContext(LayoutSession.create());
 	ui.buildContext.checkComponentRoots = true;
 	var frame = LayoutFrame(300, 200);

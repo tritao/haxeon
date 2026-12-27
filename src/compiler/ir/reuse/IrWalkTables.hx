@@ -302,7 +302,7 @@ class IrWalkTables {
 		var at = 0;
 		for (object in program.objects) {
 			var held = at < objects.length ? objects[at] : null;
-			if (held != null && (object == held || object.name == held.name && IrObjectTools.sameShape(object, held)))
+			if (held != null && (object == held || (object.name == held.name && IrObjectTools.sameShape(object, held))))
 				at++;
 			else {
 				var wider = held == null || object.name != held.name ? null : widenedBy(held, object);
@@ -426,7 +426,7 @@ private class WalkSectionCache<T> {
 
 	public function new() {}
 
-	public function digest(nextItems:Array<T>, nameOf:T->String,
+	public function digest(nextItems:Array<T>, nameOf:(T) -> String,
 			writeEntry:(haxe.io.BytesOutput, T) -> Void):haxe.io.Bytes {
 		var prevDigests = entryDigests, prevDigest = cachedDigest, prevItems = items, count = nextItems.length;
 		if (prevDigests != null && prevDigest != null && prevItems.length == count) {

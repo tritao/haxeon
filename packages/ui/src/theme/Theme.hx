@@ -26,7 +26,7 @@ class Theme {
 
 	/** A theme over `tokens`, or the default dark tokens when null. */
 	public function new(?tokens:ThemeTokens) {
-		this.tokens = tokens == null ? ThemeTokens() : tokens;
+		this.tokens = tokens ?? ThemeTokens();
 		styles = ThemeRules.sheet;
 		textSelection = Color.rgba(0.2, 0.43, 0.82, 0.55);
 		textSelectionInactive = Color.rgba(0.2, 0.43, 0.82, 0.30);
@@ -74,7 +74,6 @@ class Theme {
 	static inline function rgba(red:Float, green:Float, blue:Float,
 			alpha:Float = 1.0):Color return Color.rgba(red, green, blue, alpha);
 
-
 	/** The body text color, or the disabled one. */
 	public function textColor(enabled:Bool):Color
 		return enabled ? tokens.textPrimary : tokens.textDisabled;
@@ -89,7 +88,7 @@ class Theme {
 			: Color.rgba(background.red * background.alpha + tokens.surface.red * (1 - background.alpha),
 			background.green * background.alpha + tokens.surface.green * (1 - background.alpha),
 			background.blue * background.alpha + tokens.surface.blue * (1 - background.alpha), 1);
-		var foreground = preferred == null ? tokens.textOnAccent : preferred;
+		var foreground = preferred ?? tokens.textOnAccent;
 		if (contrastRatio(foreground, fill) >= 4.5) return foreground;
 		return contrastRatio(White, fill) >= contrastRatio(Black, fill) ? White : Black;
 	}

@@ -90,10 +90,10 @@ class IrInstrumentationScope {
  * Each backend lowers the probes: HashLink calls libhl natives (the x86-64 JIT inlines their recording check), and wasm drops them.
  */
 class IrInstrumentation {
-	public static inline var Enter = "__prof_enter";
-	public static inline var Exit = "__prof_exit";
-	public static inline var Depth = "__prof_depth";
-	public static inline var Unwind = "__prof_unwind";
+	public static inline final Enter = "__prof_enter";
+	public static inline final Exit = "__prof_exit";
+	public static inline final Depth = "__prof_depth";
+	public static inline final Unwind = "__prof_unwind";
 
 	public static function natives():Array<IrNative>
 		return [

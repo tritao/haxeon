@@ -38,7 +38,7 @@ class DimensionalOps {
 	 */
 	public static function resolveResultType(session:TypingSession, dims:ReadOnlyArray<DimensionFactor>,
 			filePath:String,
-			expectedType:Null<CompilerType>, ?preferredAbstract:Null<CompilerType>):CompilerType {
+			expectedType:Null<CompilerType>, ?preferredAbstract:CompilerType):CompilerType {
 		if (dims.length == 0)
 			return TFloat;
 		if (preferredAbstract != null) {

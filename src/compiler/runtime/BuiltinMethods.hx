@@ -8,13 +8,13 @@ import compiler.core.StdlibNames;
 	value by the module's function, with the receiver as its first argument. A static, marked `@:onType` in the module, is
 	named on the type (`Int.MAX`): the scanner loads the module, and the canonical program names the module's member
 	(`staticOf`). A compiler test checks each list against its module.
-**/
+ **/
 class BuiltinMethods {
 	/**
 		Each module, with the type it is for, the methods it gives the type, and the statics it gives it (`@:onType`). A type's
 		methods may be split across modules, each loaded only where a source calls one of its methods; the type's first module
 		gives its statics and its Haxe compatibility class.
-	**/
+	 **/
 	public static final MODULES:Array<{
 		module:String,
 		type:String,

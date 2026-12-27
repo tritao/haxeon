@@ -21,7 +21,6 @@ import std.regex.Regex;
 struct ShortcutKeycaps implements View implements Equatable {
 	static final whitespacePattern = Regex.compile("\\s+").unwrap();
 
-
 	/** Shows `shortcut` as keycaps, in the selected row's colors when `selected`. */
 	public function new(final shortcut:String, final selected:Bool = false) {}
 
@@ -29,8 +28,10 @@ struct ShortcutKeycaps implements View implements Equatable {
 		var children:Array<Keyed> = [];
 		var color = selected ? context.theme.tokens.textOnAccent : context.theme.tokens.textSecondary;
 		for (alternative in shortcut.split(",")) {
-			if (children.length > 0) children.push(Keyed("or-" + children.length,
-				Text("or", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+			if (children.length > 0) {
+				children.push(Keyed("or-" + children.length,
+					Text("or", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+			}
 			var chords = whitespacePattern.split(alternative.trim());
 			for (chord in chords) {
 				if (chord.isEmpty()) continue;
@@ -43,8 +44,10 @@ struct ShortcutKeycaps implements View implements Equatable {
 				var caps:Array<Keyed> = [];
 				for (key in keys) {
 					if (key.isEmpty()) continue;
-					if (caps.length > 0) caps.push(Keyed("plus-" + caps.length,
-						Text("+", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+					if (caps.length > 0) {
+						caps.push(Keyed("plus-" + caps.length,
+							Text("+", null, color, TextStyleOverride.text(Length.rem(0.6875)))));
+					}
 					caps.push(Keyed("key-" + caps.length, ShortcutKeycap(key, selected)));
 				}
 				var chordStyle = LayoutStyle {childGap = 4.0, childAlignY = LayoutAlignmentY.Center};

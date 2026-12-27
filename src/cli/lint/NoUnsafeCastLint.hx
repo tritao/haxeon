@@ -89,7 +89,7 @@ class NoUnsafeCastLint {
 	 * directives in it is skipped.
 	 */
 	public static function fix(item:NoUnsafeCast, program:AstProgram, code:Array<FormatToken>, source:String,
-			isTestable:String->Bool):Null<SafeCastFix> {
+			isTestable:(String) -> Bool):Null<SafeCastFix> {
 		var wasNullable = false, name:Null<String> = switch item.written {
 			case NamedType(name): name;
 			case NullableType(NamedType(name)):
@@ -97,7 +97,7 @@ class NoUnsafeCastLint {
 				name;
 			default: null;
 		};
-		if (name == null || isErased(name, program) || !isTestable(name) || item.check == null && !wasNullable)
+		if (name == null || isErased(name, program) || !isTestable(name) || (item.check == null && !wasNullable))
 			return null;
 		var bytes = Bytes.ofString(source), first = 0;
 		while (first < code.length && code[first].start < item.start)
@@ -126,7 +126,7 @@ class NoUnsafeCastLint {
 			type = bytes.getString(code[typeStart].start, code[typeEnd].end - code[typeStart].start);
 			var colon = wasNullable ? typeStart - 3 : typeStart - 1;
 			if (colon <= first + 1 || kindOf(code[colon]) != TokenKind.Colon
-				|| wasNullable && (code[typeStart - 2].text != "Null" || kindOf(code[to - 1]) != TokenKind.Greater))
+				|| (wasNullable && (code[typeStart - 2].text != "Null" || kindOf(code[to - 1]) != TokenKind.Greater)))
 				return null;
 			last = colon - 1;
 		}

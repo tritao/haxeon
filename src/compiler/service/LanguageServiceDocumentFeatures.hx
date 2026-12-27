@@ -131,8 +131,8 @@ class LanguageServiceDocumentFeatures {
 			// A call's arguments get their parameters' names; a declaration's parameters are named already, and a function
 			// whose inferred result its body failed to type has no signature to describe.
 			if (tokens.kind(current) == LeftParen && index > 0
-				&& (tokens.kind(TokenId.ofRow(index - 1)) == Identifier
-				&& (index < 2 || tokens.kind(TokenId.ofRow(index - 2)) != Function)
+				&& ((tokens.kind(TokenId.ofRow(index - 1)) == Identifier
+				&& (index < 2 || tokens.kind(TokenId.ofRow(index - 2)) != Function))
 				|| tokens.kind(TokenId.ofRow(index - 1)) == New))
 				addParameterHints(service, path, tokens, index, start, end, result);
 		}
@@ -178,8 +178,8 @@ class LanguageServiceDocumentFeatures {
 			parameter = parameters[argument],
 			separator = parameter.indexOf(":"),
 			name = separator < 0 ? parameter : parameter.substring(0, separator);
-		if (tokens.start(first) < rangeStart || tokens.start(first) > rangeEnd || tokens.kind(first) == Identifier
-			&& tokens.text(first) == name)
+		if (tokens.start(first) < rangeStart || tokens.start(first) > rangeEnd || (tokens.kind(first) == Identifier
+			&& tokens.text(first) == name))
 			return;
 		result.push({
 			position: tokens.start(first),

@@ -116,12 +116,13 @@ class DecorationChain {
 
 	function new(decorations:Array<Decoration> = null) {
 		this.decorations = [];
-		if (decorations != null)
+		if (decorations != null) {
 			for (decoration in decorations) {
 				if (decoration == null)
 					throw Exception("Decoration chains cannot contain null decorations");
 				this.decorations.push(decoration.copy());
 			}
+		}
 	}
 
 	/** A chain of no decorations. */
@@ -149,9 +150,10 @@ class DecorationChain {
 	public function isEqual(other:DecorationChain):Bool {
 		if (other == null || decorations.length != other.decorations.length)
 			return false;
-		for (index in 0...decorations.length)
+		for (index in 0...decorations.length) {
 			if (!equalDecoration(decorations[index], other.decorations[index]))
 				return false;
+		}
 		return true;
 	}
 
@@ -209,7 +211,7 @@ class BackgroundDecoration extends Decoration {
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
-		var resolved = color == null ? style.getColor(StyleProperty.Background) : color;
+		var resolved = color ?? style.getColor(StyleProperty.Background);
 		if (resolved.alpha <= 0.0 || geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
 		var radii = style.getRadii(StyleProperty.Radius);
@@ -268,8 +270,8 @@ class BorderDecoration extends Decoration {
 		return BorderDecoration(color, null, true);
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void
-		paintBorder(canvas, geometry, style, color == null ? style.getColor(StyleProperty.BorderColor) : color,
-			width == null ? style.getNumber(StyleProperty.BorderWidth) : width, hairline);
+		paintBorder(canvas, geometry, style, color ?? style.getColor(StyleProperty.BorderColor),
+			width ?? style.getNumber(StyleProperty.BorderWidth), hairline);
 
 	/**
 	 * A border inside the box's edge, `width` wide (one device pixel for a `hairline`). It follows the box's corner radii,
@@ -284,7 +286,7 @@ class BorderDecoration extends Decoration {
 			topRight = radii.topRight,
 			bottomRight = radii.bottomRight,
 			bottomLeft = radii.bottomLeft;
-		if (hairline || topLeft <= 0.0 && topRight <= 0.0 && bottomRight <= 0.0 && bottomLeft <= 0.0) {
+		if (hairline || (topLeft <= 0.0 && topRight <= 0.0 && bottomRight <= 0.0 && bottomLeft <= 0.0)) {
 			canvas.drawRectBorder(Rect(0.0, 0.0, geometry.width, geometry.height), hairline ? 0.0 : width, color);
 			return;
 		}
@@ -337,7 +339,7 @@ class BorderDecoration extends Decoration {
 
 	override public function describe():String
 		return 'border(${color == null ? "style" : color.red + "," + color.green + "," +
-			color.blue + "," + color.alpha},${width == null ? "style" : width},${hairline ? "hairline" : "logical"})';
+			color.blue + "," + color.alpha},${width ?? "style"},${hairline ? "hairline" : "logical"})';
 }
 
 /** Horizontal linear gradient backed by the renderer's native gradient paint. */
@@ -361,12 +363,14 @@ class GradientDecoration extends Decoration {
 		if (geometry.width <= 0.0 || geometry.height <= 0.0)
 			return;
 		var radii = style.getRadii(StyleProperty.Radius);
-		if (Decoration.hasRoundedCorners(radii))
+		if (Decoration.hasRoundedCorners(radii)) {
 			canvas.fillLinearGradientTransient(Decoration.roundedRectPath(geometry.width, geometry.height, radii),
 				0.0, 0.0, geometry.width, 0.0, stops);
-		else
+		}
+		else {
 			canvas.fillLinearGradientRect(Rect(0.0, 0.0, geometry.width, geometry.height),
 				0.0, 0.0, geometry.width, 0.0, stops);
+		}
 	}
 
 	override public function copy():Decoration
@@ -550,14 +554,14 @@ class ShadowDecoration extends Decoration {
 	}
 
 	override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
-		var shadowColor = color == null ? style.getColor(StyleProperty.ShadowColor) : color;
-		var x = offsetX == null ? style.getNumber(StyleProperty.ShadowOffsetX) : offsetX;
-		var y = offsetY == null ? style.getNumber(StyleProperty.ShadowOffsetY) : offsetY;
-		var radius = blurRadius == null ? style.getNumber(StyleProperty.ShadowBlur) : blurRadius;
+		var shadowColor = color ?? style.getColor(StyleProperty.ShadowColor);
+		var x = offsetX ?? style.getNumber(StyleProperty.ShadowOffsetX);
+		var y = offsetY ?? style.getNumber(StyleProperty.ShadowOffsetY);
+		var radius = blurRadius ?? style.getNumber(StyleProperty.ShadowBlur);
 		if (shadowColor == null || shadowColor.alpha <= 0.0)
 			return;
 		var radii = style.getRadii(StyleProperty.Radius);
-		var resolvedSpread = spread == null ? style.getNumber(StyleProperty.ShadowSpread) : spread;
+		var resolvedSpread = spread ?? style.getNumber(StyleProperty.ShadowSpread);
 		canvas.drawBoxShadow(Rect(0.0, 0.0, geometry.width, geometry.height), x, y, radius,
 			resolvedSpread, [radii.topLeft, radii.topRight, radii.bottomRight, radii.bottomLeft], shadowColor);
 	}
@@ -582,8 +586,9 @@ class ShadowDecoration extends Decoration {
 		var value:ShadowDecoration = cast other;
 		if (color == null || value.color == null || offsetX == null || value.offsetX == null || offsetY == null
 			|| value.offsetY == null || blurRadius == null || value.blurRadius == null || spread == null
-			|| value.spread == null)
+			|| value.spread == null) {
 			return amount < 0.5 ? copy() : value.copy();
+		}
 		return ShadowDecoration(VisualEffect.interpolateColor(color, value.color, amount),
 			offsetX + (value.offsetX - offsetX) * amount,
 			offsetY + (value.offsetY - offsetY) * amount,
@@ -593,7 +598,7 @@ class ShadowDecoration extends Decoration {
 
 	override public function describe():String
 		return 'shadow(${color == null ? "style" : color.red + "," + color.green + "," +
-			color.blue + "," + color.alpha},${offsetX == null ? "style" : offsetX},'
-			+ '${offsetY == null ? "style" : offsetY},${blurRadius == null ? "style" : blurRadius},'
-			+ '${spread == null ? "style" : spread})';
+			color.blue + "," + color.alpha},${offsetX ?? "style"},'
+			+ '${offsetY ?? "style"},${blurRadius ?? "style"},'
+			+ '${spread ?? "style"})';
 }

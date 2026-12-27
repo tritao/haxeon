@@ -28,7 +28,7 @@ class ModuleReachability {
 	/**
 		Whether a module that names a module there is not only gets a diagnostic (`finish`), and the analysis goes on without it:
 		an editor's analysis (`AnalysisRequest.tolerateUnresolved`) of a file whose imports do not all resolve still types the rest of it.
-	**/
+	 **/
 	final tolerateMissing:Bool;
 
 	/** The modules that name each module there is not, while `tolerateMissing`: what its placeholder declares. */
@@ -128,7 +128,7 @@ class ModuleReachability {
 		}
 	}
 
-	public function finish(?token:CancellationToken, ?writable:String->ModuleState):Array<String> {
+	public function finish(?token:CancellationToken, ?writable:(String) -> ModuleState):Array<String> {
 		var names = [for (name in seen.keys()) if (modules.exists(name)) name];
 		names.sort(Reflect.compare);
 		for (name in names) {
@@ -171,9 +171,9 @@ class ModuleReachability {
 	/**
 		Gives each module of `names` a diagnostic for each module it names that there is not, or only as a placeholder: at its
 		import, once. The analysis that made the placeholders, or a later one reusing its module graph, goes on.
-	**/
+	 **/
 	public static function reportMissing(modules:Map<String, ModuleState>, names:Array<String>,
-			?writable:String->ModuleState):Array<Diagnostic> {
+			?writable:(String) -> ModuleState):Array<Diagnostic> {
 		var reported:Array<Diagnostic> = [];
 		for (name in names) {
 			var entry = modules.get(name);
@@ -208,7 +208,7 @@ class ModuleReachability {
 		Removes every placeholder module of `modules`, and returns their names: when the set of modules changed, one may now be
 		a real module (by its name or by another a bare name now resolves to), which the next analysis finds as it would without
 		them; those still missing get placeholders again.
-	**/
+	 **/
 	public static function removePlaceholders(modules:Map<String, ModuleState>):Array<ModuleState> {
 		var removed = [for (state in modules) if (isPlaceholder(state)) state];
 		for (state in removed)
@@ -223,7 +223,7 @@ class ModuleReachability {
 		The synthetic source of a module that stands for `name` there is not, so an editor's analysis of the modules naming it
 		(`requesters`) still types the rest of them: each type it is asked for (the module's own, and those the requesters import
 		from it) is `Dynamic`. Its path is below `PLACEHOLDER_PREFIX`; a file of that name added later replaces it as any edit does.
-	**/
+	 **/
 	static function placeholderSource(name:String, requesters:Array<ModuleState>):SourceFile {
 		var dot = name.lastIndexOf("."), module = name.substr(dot + 1), types:Map<String, Bool> = [module => true];
 		for (state in requesters) {
@@ -249,7 +249,7 @@ class ModuleReachability {
 	/**
 		Where the module's text names the module `dependency`: the AST `import`/`using` span first, else the first token
 		sequence matching its dotted path (or last segment), else byte search, else the whole file.
-	**/
+	 **/
 	static function spanNaming(state:ModuleState, dependency:String):SourceSpan {
 		var ast = state.ast;
 		if (ast != null) {
@@ -328,6 +328,6 @@ class ModuleReachability {
 	}
 
 	static inline function isNameByte(code:Int):Bool
-		return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95
+		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 95
 			|| code == 46;
 }

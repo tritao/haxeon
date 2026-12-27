@@ -6,7 +6,7 @@ package std.profile;
   recording is paused are not recorded; calls that span a pause end at it in the trace.
 
   Every function returns false, and does nothing, when no profiling session is open.
-**/
+ **/
 class ProfileRecording {
 	/** Starts (or resumes) recording. */
 	public static function start():Bool

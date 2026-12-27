@@ -43,8 +43,7 @@ class RpcServiceTyping {
 		var owner:String = switch serviceType {
 			case TInstance(NominalKind.Interface, name, []): name.name;
 			default:
-				throw new compiler.core.Diagnostic
-					.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+				throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 					'RpcConnection.$operation expects a service interface, got ${compiler.semantic.SemanticSignature.display(serviceType)}',
 					span));
 		};
@@ -156,8 +155,7 @@ class RpcServiceTyping {
 			default: null;
 		};
 		if (owner == null)
-			throw new compiler.core.Diagnostic
-				.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
+			throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.VALUE_CONVERSION,
 				'ServiceDispatch.$operation expects a service interface, got ${compiler.semantic.SemanticSignature.display(cast serviceType)}',
 				span));
 		if (arguments.length != 1)
@@ -293,7 +291,7 @@ class RpcServiceTyping {
 			returnsNothing = resolved(success).match(TVoid),
 			errorSchema:AstExpression = NullLiteral(at);
 		// The answer of the method as JSON text, or its error, of `value`: what it returned, or its future's value.
-		var outcome:AstExpression->AstExpression;
+		var outcome:(AstExpression) -> AstExpression;
 		if (settled != null) {
 			var error = session.temporary("$rpc:error"),
 				errorValue = TemporaryVariable(error, at),

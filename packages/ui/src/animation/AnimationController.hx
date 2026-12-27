@@ -15,16 +15,15 @@ class AnimationController implements Animation implements Observable {
 	}
 	@:unobservable var running:Bool;
 
-
 	/** Whether this controller currently has an active registration with a scheduler. */
 	public function isScheduled():Bool
 		return running && registration != null && registration.active;
 
 	/** Called with each new value. */
-	@:unobservable public var onUpdate:Null<Float->Void>;
+	@:unobservable public var onUpdate:Null<(Float) -> Void>;
 
 	/** Called when a tween reaches its end. */
-	@:unobservable public var onComplete:Null<Void->Void>;
+	@:unobservable public var onComplete:Null<() -> Void>;
 	@:unobservable var scheduler:Null<AnimationScheduler>;
 	final animationToken:Animation;
 	@:unobservable var registration:Null<AnimationHandle>;
@@ -32,8 +31,8 @@ class AnimationController implements Animation implements Observable {
 	@:unobservable var elapsed:Float;
 
 	/** An idle controller at zero, advanced by `scheduler` once it has one. */
-	public function new(?scheduler:AnimationScheduler, ?onUpdate:Float->Void,
-			?onComplete:Void->Void) {
+	public function new(?scheduler:AnimationScheduler, ?onUpdate:(Float) -> Void,
+			?onComplete:() -> Void) {
 		this.scheduler = scheduler;
 		registration = null;
 		this.onUpdate = onUpdate;
@@ -50,8 +49,7 @@ class AnimationController implements Animation implements Observable {
 		if (scheduler == null)
 			throw Exception("Animation controller requires a scheduler");
 		var wasActive = active;
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 		this.scheduler = scheduler;
 		running = wasActive;
@@ -122,8 +120,7 @@ class AnimationController implements Animation implements Observable {
 	}
 
 	function cancelRegistration():Void {
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 	}
 }
@@ -208,7 +205,6 @@ class SpringController implements Animation implements Observable {
 	}
 	@:unobservable var running:Bool;
 
-
 	/** Whether this spring currently has an active registration with a scheduler. */
 	public function isScheduled():Bool
 		return running && registration != null && registration.active;
@@ -226,7 +222,7 @@ class SpringController implements Animation implements Observable {
 	public final tolerance:Float;
 
 	/** Called with each new position. */
-	@:unobservable public var onUpdate:Null<Float->Void>;
+	@:unobservable public var onUpdate:Null<(Float) -> Void>;
 	@:unobservable var scheduler:Null<AnimationScheduler>;
 	final animationToken:Animation;
 	@:unobservable var registration:Null<AnimationHandle>;
@@ -237,10 +233,11 @@ class SpringController implements Animation implements Observable {
 	 */
 	public function new(initial:Float, stiffness:Float = 180.0, damping:Float = 24.0,
 			mass:Float = 1.0, tolerance:Float = 0.001,
-			?scheduler:AnimationScheduler, ?onUpdate:Float->Void) {
+			?scheduler:AnimationScheduler, ?onUpdate:(Float) -> Void) {
 		if (!finite(initial) || !finite(stiffness) || !finite(damping) || !finite(mass) || !finite(tolerance)
-			|| stiffness <= 0.0 || damping < 0.0 || mass <= 0.0 || tolerance <= 0.0)
+			|| stiffness <= 0.0 || damping < 0.0 || mass <= 0.0 || tolerance <= 0.0) {
 			throw Exception("Spring parameters must be finite and physically valid");
+		}
 		value = initial;
 		velocity = 0.0;
 		target = initial;
@@ -273,8 +270,7 @@ class SpringController implements Animation implements Observable {
 		if (scheduler == null)
 			throw Exception("Spring controller requires a scheduler");
 		var wasActive = active;
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 		this.scheduler = scheduler;
 		running = wasActive;
@@ -322,8 +318,7 @@ class SpringController implements Animation implements Observable {
 	}
 
 	function cancelRegistration():Void {
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 	}
 

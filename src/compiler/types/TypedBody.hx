@@ -567,16 +567,16 @@ final class TypedBody {
 	 * Direct zero-allocation walk of this body's columns for `ReachedBodies.reachesOf`, matching
 	 * `TypedChildren.ofStatement` and `TypedChildren.ofExpression` child-for-child.
 	 */
-	public function reaches(note:String->Void, create:String->Void):Void {
+	public function reaches(note:(String) -> Void, create:(String) -> Void):Void {
 		reachesStmts(rootStart, rootCount, note, create);
 	}
 
-	function reachesStmts(start:Int, count:Int, note:String->Void, create:String->Void):Void {
+	function reachesStmts(start:Int, count:Int, note:(String) -> Void, create:(String) -> Void):Void {
 		for (i in 0...count)
 			reachesStmt(poolAt(start + i), note, create);
 	}
 
-	function reachesStmt(id:TypedStmtId, note:String->Void, create:String->Void):Void {
+	function reachesStmt(id:TypedStmtId, note:(String) -> Void, create:(String) -> Void):Void {
 		switch stmtKindAt(id) {
 			case SDeclare | SReturnVoid | SBreak | SContinue | SIncrement | SCapturedIncrement:
 			case SVar | SAssign | SCapturedAssign:
@@ -643,7 +643,7 @@ final class TypedBody {
 		}
 	}
 
-	function reachesExpr(id:TypedExprId, note:String->Void, create:String->Void):Void {
+	function reachesExpr(id:TypedExprId, note:(String) -> Void, create:(String) -> Void):Void {
 		var kind = exprKindAt(id);
 		switch kind {
 			case KCall:
@@ -825,7 +825,7 @@ final class TypedBody {
 	 * Visits the direct child expressions and statement ranges of statement `id`, matching
 	 * `TypedChildren.ofStatement` child-for-child with zero tree allocation.
 	 */
-	public function forEachStmtChild(id:TypedStmtId, onExpr:TypedExprId->Void, onStmts:Int->Int->Void):Void {
+	public function forEachStmtChild(id:TypedStmtId, onExpr:(TypedExprId) -> Void, onStmts:(Int, Int) -> Void):Void {
 		switch stmtKindAt(id) {
 			case SDeclare | SReturnVoid | SBreak | SContinue | SIncrement | SCapturedIncrement:
 			case SVar | SAssign | SCapturedAssign:
@@ -896,7 +896,7 @@ final class TypedBody {
 	 * Visits the direct child expressions and statement ranges of expression `id`, matching
 	 * `TypedChildren.ofExpression` child-for-child with zero tree allocation.
 	 */
-	public function forEachExprChild(id:TypedExprId, onExpr:TypedExprId->Void, onStmts:Int->Int->Void,
+	public function forEachExprChild(id:TypedExprId, onExpr:(TypedExprId) -> Void, onStmts:(Int, Int) -> Void,
 			walkLambdaCaptures:Bool = true):Void {
 		switch exprKindAt(id) {
 			case KIntLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KRuntimeDataAddress | KBoolLiteral
@@ -1029,10 +1029,11 @@ final class TypedBody {
 	 * Pre-order walk of every reachable statement and expression in this body starting from its root statements,
 	 * with zero tree materialization.
 	 */
-	public function walk(onStmt:TypedStmtId->Void, onExpr:TypedExprId->Void, walkLambdaCaptures:Bool = true):Void {
+	public function walk(onStmt:(TypedStmtId) -> Void, onExpr:(TypedExprId) -> Void,
+			walkLambdaCaptures:Bool = true):Void {
 		// The child callbacks are bound once per walk, so visiting a node allocates nothing.
-		var walkExpr:TypedExprId->Void = _ -> {};
-		var walkStmts:Int->Int->Void = (_, _) -> {};
+		var walkExpr:(TypedExprId) -> Void = _ -> {};
+		var walkStmts:(Int, Int) -> Void = (_, _) -> {};
 		walkExpr = id -> {
 			onExpr(id);
 			forEachExprChild(id, walkExpr, walkStmts, walkLambdaCaptures);
@@ -2885,7 +2886,7 @@ final class TypedBodyBuilder {
 	}
 
 	/** Calls `visit` with the result of each branch of the switch expression `switchId`, its default's included. */
-	public function forEachSwitchResult(switchId:TypedExprId, visit:TypedExprId->Void):Void {
+	public function forEachSwitchResult(switchId:TypedExprId, visit:(TypedExprId) -> Void):Void {
 		var aux = exprAuxAt(switchId), defId:TypedExprId = exprArg1At(switchId), caseTable = switchExprCases;
 		if (aux >= 0 && caseTable != null)
 			for (index in 0...intPool[aux + 1])
@@ -2895,7 +2896,7 @@ final class TypedBodyBuilder {
 	}
 
 	public function emitMappedSwitchExprId(switchId:TypedExprId, type:CompilerType,
-			mapResult:TypedExprId->TypedExprId):TypedExprId {
+			mapResult:(TypedExprId) -> TypedExprId):TypedExprId {
 		var subjId = exprArg0At(switchId);
 		var defId = exprArg1At(switchId);
 		var aux = exprAuxAt(switchId);

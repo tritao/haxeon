@@ -46,10 +46,12 @@ class FocusManager {
 		// A tree taken without its index (a tool, a test) is indexed here.
 		if (nodesById == null || traps == null) {
 			var index = IntNodeMap<RenderNode>(64), found = IntNodeMap<RenderNode>(16);
-			if (root != null) root.walk(node -> {
-				index.set(node.id.value, node);
-				if (node.focusTrap) found.set(node.id.value, node);
-			});
+			if (root != null) {
+				root.walk(node -> {
+					index.set(node.id.value, node);
+					if (node.focusTrap) found.set(node.id.value, node);
+				});
+			}
 			nodesById = index;
 			traps = found;
 		}
@@ -136,7 +138,7 @@ class FocusManager {
 		collected = true;
 		order.truncate(0);
 		eligible.clear();
-		var top = scope != null ? scope : root;
+		var top = scope ?? root;
 		if (top != null) collect(top, true);
 	}
 
@@ -146,16 +148,21 @@ class FocusManager {
 	 */
 	internal function differenceFromWalk():Null<String> {
 		var walked = searchTrap(root);
-		if (walked != scope) return "the focus trap is " + (scope == null ? "none" : "" + scope.id.value)
-			+ ", a search of the tree finds " + (walked == null ? "none" : "" + walked.id.value);
+		if (walked != scope) {
+			return "the focus trap is " + (scope == null ? "none" : "" + scope.id.value)
+				+ ", a search of the tree finds " + (walked == null ? "none" : "" + walked.id.value);
+		}
 		ensureCollected();
 		var nodes = nodesById;
 		var diff:Null<String> = null;
-		if (nodes != null) nodes.forEach((id, node) -> {
-			if (diff == null && inTree(node) && eligibleNow(node) != eligible.exists(id))
-				diff = "node " + id + " is " + (eligibleNow(node) ? "" : "not ")
-					+ "eligible for focus, the collected set says otherwise";
-		});
+		if (nodes != null) {
+			nodes.forEach((id, node) -> {
+				if (diff == null && inTree(node) && eligibleNow(node) != eligible.exists(id)) {
+					diff = "node " + id + " is " + (eligibleNow(node) ? "" : "not ")
+						+ "eligible for focus, the collected set says otherwise";
+				}
+			});
+		}
 		return diff;
 	}
 
@@ -212,7 +219,7 @@ class FocusManager {
 		Stand-in for a request whose widget id did not survive a rebuild: the one eligible tree item with this label. Another
 		kind of widget with the same label (two Close buttons, a menu item named like a tree key) never matches, and nothing
 		is picked when two tree items share the label.
-	**/
+	 **/
 	public function eligibleTreeItemByLabel(label:String):Null<RenderNode> {
 		ensureCollected();
 		var found:Null<RenderNode> = null;
@@ -221,7 +228,9 @@ class FocusManager {
 			if (ambiguous) return;
 			var semantics = node.semantics;
 			if (semantics == null || semantics.role != haxeon.ui.semantics.Semantics.AccessibilityRole.TreeItem
-				|| semantics.label != label) return;
+				|| semantics.label != label) {
+				return;
+			}
 			if (found != null) {
 				found = null;
 				ambiguous = true;
@@ -245,11 +254,12 @@ class FocusManager {
 			return null;
 		}
 		var current = -1;
-		for (index in 0...order.length)
+		for (index in 0...order.length) {
 			if (focusedId != null && order[index].id.equals(focusedId)) {
 				current = index;
 				break;
 			}
+		}
 		var next = current < 0 ? (direction > 0 ? 0 : order.length - 1) : current + direction;
 		if (next < 0)
 			next = order.length - 1;
@@ -267,9 +277,10 @@ class FocusManager {
 			if (node.tabIndex >= 0)
 				insertOrdered(node);
 		}
-		if (visible)
+		if (visible) {
 			for (child in node.children)
 				collect(child, enabled);
+		}
 	}
 
 	function insertOrdered(node:RenderNode):Void {

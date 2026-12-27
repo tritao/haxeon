@@ -1237,8 +1237,8 @@ class CallResolver {
 					firstDot = source.indexOf("."),
 					path = name,
 					firstMember = 1;
-				var initialReceiverName = firstDot < 0 ? source : source == name
-					&& firstDot == lastDot ? qualifier : source.substring(0, firstDot);
+				var initialReceiverName = firstDot < 0 ? source : (source == name
+					&& firstDot == lastDot) ? qualifier : source.substring(0, firstDot);
 				receiverId = bodyTyper.resolveReceiverId(initialReceiverName, span, reference, scope);
 				if (receiverId != TypedExprId.NONE && b.exprKindAt(receiverId) == KClassRef)
 					receiverId = TypedExprId.NONE;
@@ -1276,8 +1276,8 @@ class CallResolver {
 		if (receiverId != TypedExprId.NONE)
 			receiverId = bodyTyper.methodReceiverId(receiverId);
 		var expectedEnumName = EnumCalls.enumName(expectedType);
-		var enumCase = expectedEnumName != null && reference != null
-			&& reference.isBare ? enums.enumCaseInfoOf(expectedEnumName, member) : null;
+		var enumCase = (expectedEnumName != null && reference != null
+			&& reference.isBare) ? enums.enumCaseInfoOf(expectedEnumName, member) : null;
 		if (enumCase == null) {
 			enumCase = lastDot < 0 ? null : enums.enumCaseInfoOf(qualifier, member);
 			if (enumCase == null && expectedEnumName != null && name.indexOf(".") < 0)

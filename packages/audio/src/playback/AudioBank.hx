@@ -27,9 +27,9 @@ class AudioBank implements Disposable {
 	var disposed:Bool = false;
 
 	/** Called once when an async or synchronous entry reaches the ready state. */
-	public var onReady:Null<AudioBankEntry->Void> = null;
+	public var onReady:Null<(AudioBankEntry) -> Void> = null;
 	/** Called once when an async entry fails to load. */
-	public var onFailed:Null<AudioBankEntry->NativeKitError->Void> = null;
+	public var onFailed:Null<(AudioBankEntry, NativeKitError) -> Void> = null;
 
 	/** An empty bank loading through `cache`, told of finished loads by `events`. */
 	public function new(final cache:ResourceCache, final events:EventPump) {
@@ -74,9 +74,10 @@ class AudioBank implements Disposable {
 		ensureLive();
 		if (name == null || name.length == 0)
 			return null;
-		for (entry in entries)
+		for (entry in entries) {
 			if (entry.name == name)
 				return entry;
+		}
 		return null;
 	}
 
@@ -187,16 +188,18 @@ class AudioBank implements Disposable {
 	}
 
 	function indexOf(name:String):Int {
-		for (index in 0...entries.length)
+		for (index in 0...entries.length) {
 			if (entries[index].name == name)
 				return index;
+		}
 		return -1;
 	}
 
 	function ensureNameAvailable(name:String):Void {
-		if (indexOf(name) >= 0)
+		if (indexOf(name) >= 0) {
 			throw BindingError.invalidState("AudioBank.ensureNameAvailable",
 				"Audio bank entry name is already registered: " + name);
+		}
 	}
 
 	static function validateName(name:String):Void {

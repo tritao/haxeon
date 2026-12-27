@@ -488,7 +488,7 @@ class CxxProjection {
 			return false;
 		for (index in 0...value.length) {
 			var code = value.charCodeAt(index) ?? 0,
-				letter = code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code;
+				letter = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 			if (index == 0) {
 				if (!letter && code != "_".code)
 					return false;

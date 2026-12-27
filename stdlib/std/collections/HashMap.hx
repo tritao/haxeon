@@ -482,7 +482,6 @@ class HashMap<K:Hashable, V> {
 	}
 }
 
-
 /**
  * The entries of a `HashMap` as Haxe's `KeyValueIterator` gives them: the keys as they were when it was made, each with
  * its value when `next()` reaches it, so a loop may change the map; a key removed by then gives null. It copies the

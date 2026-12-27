@@ -213,8 +213,8 @@ class IrValueArrayPlaceRewrite {
 						IrValueArrayRows.call2(body, block, row, check, helpers.checker(path, false), place.array,
 							place.index,
 							where);
-						var setter = isValue(value)
-							|| isNullableScalar(value) ? methods.valueSetter(body.valueType(value),
+						var setter = (isValue(value)
+							|| isNullableScalar(value)) ? methods.valueSetter(body.valueType(value),
 							path) : helpers.setter(helpers.slot(path));
 						IrValueArrayRows.call3(body, block, row, body.newValue("$array-place-write", voidType), setter,
 							place.array,

@@ -25,7 +25,7 @@ import haxeon.ui.theme.ThemeTokens;
 
 /** Centered modal composition with trapped keyboard focus and dismissal hooks. */
 struct Dialog implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("dialog");
+	static final SlotKey = Key("dialog");
 
 	/** The style type of the dialog's root, "dialog". */
 	public static final Kind = StyleType("dialog");
@@ -57,7 +57,6 @@ struct Dialog implements View implements Equatable {
 		ThemeRules.textColor(HeadingType, \ThemeTokens.textPrimary)
 	];
 
-
 	/** The dialog's title, which also names it to assistive technology. */
 	public final title:String;
 
@@ -71,17 +70,19 @@ struct Dialog implements View implements Equatable {
 	public final dismissOnEscape:Bool;
 
 	/** Called when the user dismisses it; the caller removes it. Without one, the user cannot dismiss it. */
-	public final onDismiss:Null<Handler<Void->Void>>;
+	public final onDismiss:Null<Handler<() -> Void>>;
 
 	final content:Child;
 
 	/** A modal dialog titled `title` showing `content`, `width` pixels wide. */
-	public function new(title:String, content:View, ?onDismiss:Void->Void, width:Float = 440.0,
+	public function new(title:String, content:View, ?onDismiss:() -> Void, width:Float = 440.0,
 			dismissOnOutside:Bool = true, dismissOnEscape:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (content == null || !finite(width)
-			|| width <= 0.0) throw Exception("Dialog requires content and a positive finite width");
-		this.title = title == null ? "" : title;
+			|| width <= 0.0) {
+			throw Exception("Dialog requires content and a positive finite width");
+		}
+		this.title = title ?? "";
 		this.width = width;
 		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
 		this.content = Child(content);
@@ -114,10 +115,12 @@ struct Dialog implements View implements Equatable {
 			var backdropId = context.id("backdrop");
 			var backdrop = context.styled(backdropId, LayoutVisualKind.Box,
 				StyleIdentity(BackdropType, "backdrop"), backdropStyle);
-			if (dismissOnOutside && hasDismissHandler) backdrop.on(UiEventKind.Click, event -> {
-				onDismiss?.call();
-				event.stopPropagation();
-			});
+			if (dismissOnOutside && hasDismissHandler) {
+				backdrop.on(UiEventKind.Click, event -> {
+					onDismiss?.call();
+					event.stopPropagation();
+				});
+			}
 			root.add(backdrop);
 
 			var centerStyle = LayoutStyle {
@@ -150,8 +153,8 @@ struct Dialog implements View implements Equatable {
 						node.text = title;
 						node.textColor = headingComputed.getColor(haxeon.ui.style.StyleProperty.TextColor);
 						node.textStyle =
-							node.textStyle.withFontSize(headingComputed.getNumber(haxeon.ui.style.StyleProperty
-							.FontSize))
+							node.textStyle
+							.withFontSize(headingComputed.getNumber(haxeon.ui.style.StyleProperty.FontSize))
 							.withLetterSpacing(headingComputed.getNumber(haxeon.ui.style.StyleProperty.LetterSpacing));
 						node.semantics = Semantics(AccessibilityRole.Heading, title);
 						return node;
@@ -169,9 +172,11 @@ struct Dialog implements View implements Equatable {
 					onDismiss?.call();
 				}
 			});
-			if (hasDismissHandler) root.on(UiEventKind.Activate, event -> {
-				if (event.target.equals(root.id)) onDismiss?.call();
-			});
+			if (hasDismissHandler) {
+				root.on(UiEventKind.Activate, event -> {
+					if (event.target.equals(root.id)) onDismiss?.call();
+				});
+			}
 			return root;
 		});
 	}

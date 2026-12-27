@@ -101,7 +101,7 @@ internal function isContinuation(byte:Int):Bool
 	The storage offset `units` UTF-16 units into `text`, counting on from `fromUnits` units at `fromOffset`, an earlier
 	pair: the Haxe API counts in units, and counting on from the last pair keeps a scan forward linear. In an ASCII text, and
 	for the text's end, nothing is counted.
-**/
+ **/
 internal function offsetOfUnits(text:String, units:Int, fromUnits:Int, fromOffset:Int):Int {
 	var count = fromUnits, offset = fromOffset, end = end(text);
 	if (units >= text.length)

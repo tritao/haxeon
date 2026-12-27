@@ -244,8 +244,7 @@ class ProgramTypeUses {
 						made.add(null, specialized);
 			}
 		if (kept != null && made != null && !kept.same(made))
-			throw new compiler.core
-				.InternalError('--check-reuse: the owners kept for the types of "${origin ?? "the natives"}" '
+			throw new compiler.core.InternalError('--check-reuse: the owners kept for the types of "${origin ?? "the natives"}" '
 				+ 'are not those they resolve to');
 		if (made != null)
 			resolved = made;
@@ -262,8 +261,7 @@ class ProgramTypeUses {
 			for (type in waiting)
 				session.monomorphs.whenKnown(type, () -> {
 					if (session.output != expectedOutput || expectedOutput.closed)
-						throw new compiler.core
-							.InternalError("Deferred structure registration ran after its typing unit ended");
+						throw new compiler.core.InternalError("Deferred structure registration ran after its typing unit ended");
 					var settled = structuresOf(session, session.monomorphs.settled(type));
 					if (settled != null)
 						settled.registerStructures(session);
@@ -296,8 +294,7 @@ class ProgramTypeUses {
 			for (type in waiting)
 				session.monomorphs.whenKnown(type, () -> {
 					if (session.output != expectedOutput || expectedOutput.closed)
-						throw new compiler.core
-							.InternalError("Deferred enum registration ran after its typing unit ended");
+						throw new compiler.core.InternalError("Deferred enum registration ran after its typing unit ended");
 					var settled = enumsOf(session, session.monomorphs.settled(type));
 					if (settled != null)
 						settled.registerEnums(session);

@@ -490,7 +490,7 @@ class HlSectionWriter {
 		globalHomes = [for (home in globalHomes) home >= 0 ? renumbered[home] : home];
 		for (hash => home in snapshotHomes)
 			snapshotHomes.set(hash, renumbered[home]);
-		ownedFunctions = [for (_ in paths)[]];
+		ownedFunctions = [for (_ in paths) []];
 		for (position in 0...functionHomes.length)
 			ownedFunctions[functionHomes[position]].push(position);
 		listOwned();
@@ -498,8 +498,8 @@ class HlSectionWriter {
 
 	/** Lists the types and globals each section owns from their homes, each list in key order (`orderByKey`). */
 	function listOwned():Void {
-		ownedGlobals = [for (_ in paths)[]];
-		ownedTypes = [for (_ in paths)[]];
+		ownedGlobals = [for (_ in paths) []];
+		ownedTypes = [for (_ in paths) []];
 		for (global in 0...globalHomes.length)
 			if (globalHomes[global] >= 0)
 				ownedGlobals[globalHomes[global]].push(global);
@@ -517,7 +517,7 @@ class HlSectionWriter {
 	 * them in, which a build that keeps the last one's tables extends at the end where a fresh one starts over: in index order, a
 	 * section would be written otherwise by a warm build than by a fresh one.
 	 */
-	static function orderByKey(owned:Array<Int>, key:Int->String):Void {
+	static function orderByKey(owned:Array<Int>, key:(Int) -> String):Void {
 		if (owned.length < 2)
 			return;
 		var keys = [for (entry in owned) key(entry)], order = [for (index in 0...owned.length) index];
@@ -531,7 +531,7 @@ class HlSectionWriter {
 	}
 
 	/** The home of the type at `index`, by `section` of the module it belongs to; an enum tag's is the one of its enum. */
-	function homeOfType(index:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
+	function homeOfType(index:Int, section:(String) -> Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Int
 		return switch code.types[index] {
 			case Object(name, _, _, _, _, _, _, _) | Structure(name, _, _, _, _, _):
@@ -543,7 +543,7 @@ class HlSectionWriter {
 		};
 
 	/** The homes of the types from `from` on (`homeOfType`). */
-	function placeTypes(from:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
+	function placeTypes(from:Int, section:(String) -> Int, cache:HlSectionCache, modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
 		var types = code.types;
 		typeHomes.resize(types.length);
@@ -562,7 +562,8 @@ class HlSectionWriter {
 	 * literal constant is no one's. A type's globals are as old as it is or its definition, so only the types from `types` on and
 	 * those defined otherwise can own them.
 	 */
-	function placeGlobals(types:Int, globals:Int, section:String->Int, cache:HlSectionCache, modules:Map<String, Int>,
+	function placeGlobals(types:Int, globals:Int, section:(String) -> Int, cache:HlSectionCache,
+			modules:Map<String, Int>,
 			declarations:DeclarationOwners):Void {
 		globalHomes.resize(code.globals.length);
 		for (global in globals...code.globals.length)
@@ -602,7 +603,7 @@ class HlSectionWriter {
 	}
 
 	/** The section of the snapshot of the text with hash `hash` (`HashLinkBackendSession.attachSourceSnapshots`). */
-	function snapshotSection(hash:Int, byHash:Map<Int, String>, section:String->Int, cache:HlSectionCache,
+	function snapshotSection(hash:Int, byHash:Map<Int, String>, section:(String) -> Int, cache:HlSectionCache,
 			modules:Map<String, Int>, declarations:DeclarationOwners):Int {
 		var module = byHash.get(hash);
 		return section(module == null ? SHARED_SECTION : cache.homeOf(module, declarations, modules));
@@ -628,7 +629,7 @@ class HlSectionWriter {
 			if (index >= functionPositions.length)
 				continue;
 			var position = nativePositions[index];
-			if (functionPositions[index] >= 0 || position >= 0 && !sameNative(code.natives[position], native))
+			if (functionPositions[index] >= 0 || (position >= 0 && !sameNative(code.natives[position], native)))
 				return false;
 		}
 		for (native in code.natives)
@@ -665,8 +666,8 @@ class HlSectionWriter {
 	}
 
 	static inline function sameNative(a:HlNative, b:HlNative):Bool
-		return a == b || a.functionIndex == b.functionIndex && a.library == b.library && a.name == b.name
-			&& a.type == b.type;
+		return a == b || (a.functionIndex == b.functionIndex && a.library == b.library && a.name == b.name
+			&& a.type == b.type);
 
 	static function sameNatives(left:Array<HlNative>, right:Array<HlNative>):Bool {
 		if (left.length != right.length)
@@ -815,7 +816,7 @@ class HlSectionWriter {
 					}
 					at++;
 					was++;
-				} else if (was >= before.length || at < now.length && hash < old) {
+				} else if (was >= before.length || (at < now.length && hash < old)) {
 					place(hash);
 					at++;
 				} else {
@@ -851,10 +852,10 @@ class HlSectionWriter {
 	 * The homes of this module's functions, those of `last` with `homeOf` the position of each it did not have, marking the sections
 	 * that own other functions than there, or the same in another order.
 	 */
-	function continueFunctions(last:HlSectionLayout, marks:Array<Bool>, homeOf:Int->Int):Void {
+	function continueFunctions(last:HlSectionLayout, marks:Array<Bool>, homeOf:(Int) -> Int):Void {
 		var indices = relocations.functionIndices,
 			homes:Array<Int> = [],
-			owned:Array<Array<Int>> = [for (_ in paths)[]];
+			owned:Array<Array<Int>> = [for (_ in paths) []];
 		for (position in 0...indices.length) {
 			var index = indices[position],
 				was = index < last.functionPositions.length ? last.functionPositions[index] : -1,
@@ -934,7 +935,7 @@ class HlSectionWriter {
 	}
 
 	function hasGlobalKey(global:Int):Bool
-		return global < code.globalNames.length && code.globalNames[global] != null || valueOfGlobal[global] >= 0;
+		return (global < code.globalNames.length && code.globalNames[global] != null) || valueOfGlobal[global] >= 0;
 
 	static function kindOf(type:HlTypeDef):Int
 		return switch type {
@@ -2256,7 +2257,7 @@ private class SectionEncoder {
 				return false;
 		for (index in 0...owned.length) {
 			var position = owned[index];
-			if (code.functions[position] != ownedFns[index] || relocations.moves[position] && !relocatedAlike)
+			if (code.functions[position] != ownedFns[index] || (relocations.moves[position] && !relocatedAlike))
 				return false;
 		}
 		// A build can define a type of its own otherwise (`HlRelocations.redefined`).
@@ -2761,8 +2762,8 @@ class HlSectionCache {
 	static function following(previous:Null<HlSectionCache>, format:String, modules:Map<String, Int>,
 			declarations:DeclarationOwners):HlSectionCache {
 		var alike = previous != null && previous.format == format,
-			entries:SymbolMap<HlSectionEntry> = previous != null
-				&& alike ? previous.entries : new SymbolMap<HlSectionEntry>(),
+			entries:SymbolMap<HlSectionEntry> = (previous != null
+				&& alike) ? previous.entries : new SymbolMap<HlSectionEntry>(),
 			layout = previous != null && alike ? previous.layout : null,
 			validation = previous == null ? new HlValidationMarks() : previous.validation;
 		var changed = previous == null ? null : previous.changedNames(modules, declarations);
@@ -2976,7 +2977,7 @@ private class HlOwnedLists {
 	}
 
 	/** The lists, each in the order of its entries' keys. */
-	public function ordered(key:Int->String):Array<Array<Int>> {
+	public function ordered(key:(Int) -> String):Array<Array<Int>> {
 		for (id in copied.keys())
 			HlSectionWriter.orderByKey(lists[id], key);
 		return lists;
@@ -3283,7 +3284,11 @@ private class HlSectionReads {
 		digestOnly = false;
 		same = true;
 		exactObjects = true;
-		intAt = floatAt = stringAt = typeAt = objectAt = 0;
+		intAt = 0;
+		floatAt = 0;
+		stringAt = 0;
+		typeAt = 0;
+		objectAt = 0;
 	}
 
 	/** How many functions were read (`object`), and the one read at `index`: the section's functions, in order. */
@@ -3346,8 +3351,8 @@ private class HlSectionReads {
 
 	static function sameBits(left:Float, right:Float):Bool
 		return HlSymbolTable.sameFloat(left, right)
-			|| Math.isNaN(left) && Math.isNaN(right)
-			&& haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right);
+			|| (Math.isNaN(left) && Math.isNaN(right)
+			&& haxe.io.FPHelper.doubleToI64(left) == haxe.io.FPHelper.doubleToI64(right));
 
 	public function string(value:String):Void {
 		var d = digest;
@@ -3849,9 +3854,9 @@ private class HlSectionReads {
 			} else if (mapped != q.anchor || origin != p.anchor)
 				return false;
 			if (p.line != q.line
-				|| spans
+				|| (spans
 				&& (p.column != q.column || p.endLine != q.endLine || p.endColumn != q.endColumn || p.start != q.start
-				|| p.end != q.end || p.flags != q.flags || p.generatedText != q.generatedText))
+				|| p.end != q.end || p.flags != q.flags || p.generatedText != q.generatedText)))
 				return false;
 		}
 		return true;

@@ -28,7 +28,7 @@ class GenericElaboration extends TypedTypeMap {
 	var rename:Null<BodyRename> = null;
 
 	/** The context a decision the body's typing left (`ParameterDecision.context`) is made in; null for its own. */
-	var contexts:Null<TypingContext->TypingContext> = null;
+	var contexts:Null<(TypingContext) -> TypingContext> = null;
 
 	/**
 	 * The elaboration of the type parameters of `owners` (a class, or a function and its owner) as `substitutions` gives them, by
@@ -45,7 +45,7 @@ class GenericElaboration extends TypedTypeMap {
 	 * Makes the function `rename.to` of a body typed as `rename.from`: its names are renamed, and each decision is made in the
 	 * context `contexts` gives for the one the body's typing left it in.
 	 */
-	public function forFunction(rename:Null<BodyRename>, @:escaping contexts:TypingContext->TypingContext):Void {
+	public function forFunction(rename:Null<BodyRename>, @:escaping contexts:(TypingContext) -> TypingContext):Void {
 		this.rename = rename;
 		this.contexts = contexts;
 	}
@@ -111,8 +111,8 @@ class GenericElaboration extends TypedTypeMap {
 						// A call that still names a type parameter is an enclosing elaboration's to make (a local generic function's in a
 						// generic body).
 						if (mentionsParameter(substituted)
-							|| substituted.hasReceiver
-							&& TypeRepresentation.mentionsTypeParameter(type(src.types[src.exprTypeAt(src.poolAt(callArgsStart))])))
+							|| (substituted.hasReceiver
+							&& TypeRepresentation.mentionsTypeParameter(type(src.types[src.exprTypeAt(src.poolAt(callArgsStart))]))))
 							{
 							var newViewId = rewriteExpr(src, viewId, dst);
 							dst.emitParameterOperationIds(GenericCall(substituted), dst.commitExprIds([newViewId]), 1,

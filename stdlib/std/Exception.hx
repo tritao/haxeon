@@ -10,7 +10,7 @@ import std.ValueException;
 	As on Haxe's HashLink target, `throw` throws a value as it is, and a catch clause wraps or unwraps it: a catch of
 	`Exception` or a subclass tests `caught(thrown)`, a catch of any other type tests `caughtValue(thrown)`, and
 	`catch (e:Dynamic)` binds the thrown value itself (the compiler's `TypedCatchSubject`).
-**/
+ **/
 class Exception {
 	/** What went wrong, as the exception was made with. */
 	public private(set) var message:String;
@@ -52,7 +52,7 @@ class Exception {
 	/**
 		The frames taken when this exception was made, until `stack` names them: the frames calling the constructor, or for an
 		exception made for a value already thrown (`caught`), the frames of that throw (`fromThrow`).
-	**/
+	 **/
 	final stackFrames:StackTrace.StackFrames;
 
 	final fromThrow:Bool;
@@ -110,7 +110,7 @@ class Exception {
 	/**
 		`Exception: <message>` and the stack, as Haxe prints it; with a chain of `previous` exceptions, each from the first
 		thrown on, its stack less the frames it shares with the one before it, joined by `Next`.
-	**/
+	 **/
 	public function details():String {
 		if (previous == null)
 			return 'Exception: ${toString()}${StackTrace.format(stackTrace)}';

@@ -106,11 +106,12 @@ internal class AccessibilityBridge implements Disposable {
 			}
 		}
 		var focusTarget = NativeKitConstants.NK_ACCESSIBILITY_ROOT;
-		for (item in snapshot)
+		for (item in snapshot) {
 			if (item.id == focus && !item.states.contains(AccessibilityState.Disabled)) {
 				focusTarget = item.id;
 				break;
 			}
+		}
 		var update = AccessibilityUpdate();
 		prepareUpdate(update, [], sent, focusTarget, coordinateScale);
 		return AccessibilityUpdateBatch(update, packRemoved(removed, null), removed.length);
@@ -214,10 +215,6 @@ internal class AccessibilityBridge implements Disposable {
 			throw Exception("Accessibility host surface has been disposed");
 	}
 
-
-
-
-
 }
 
 /** Surface-local semantic record ready for projection into NativeKit. */
@@ -298,7 +295,7 @@ internal class AccessibilitySnapshotNode {
 		this.live = live;
 		label = semantics.label;
 		// The sources are read now: a record keeps what was sent.
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		readRevision = source == null ? 0 : source.value.semanticsValueRevision();
 		value = LiveSemantics.readValue(live, semantics.value);
 		documentLength = LiveSemantics.readDocumentLength(live, value);
@@ -352,11 +349,12 @@ internal class AccessibilitySnapshotNode {
 		// The selection moves without the value changing.
 		if (source != null && (readRevision != source.value.semanticsValueRevision()
 			|| selectionStart != source.value.semanticsSelectionStart()
-			|| selectionEnd != source.value.semanticsSelectionEnd()))
+			|| selectionEnd != source.value.semanticsSelectionEnd())) {
 			return false;
+		}
 		var range = live.range;
-		return range == null || sameFloat(numericValue, range.value.semanticsRangeValue())
-			&& sameFloat(numericMaximum, range.value.semanticsRangeMaximum());
+		return range == null || (sameFloat(numericValue, range.value.semanticsRangeValue())
+			&& sameFloat(numericMaximum, range.value.semanticsRangeMaximum()));
 	}
 
 	/** Whether `other` read what this record read. */
@@ -371,7 +369,7 @@ internal class AccessibilitySnapshotNode {
 	}
 
 	/** NaN, which a range source may read, equals itself here. */
-	static inline function sameFloat(a:Float, b:Float):Bool return a == b || a.isNaN() && b.isNaN();
+	static inline function sameFloat(a:Float, b:Float):Bool return a == b || (a.isNaN() && b.isNaN());
 }
 
 /** Complete Haxe-owned input for one native accessibility update call. */

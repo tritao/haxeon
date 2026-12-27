@@ -28,7 +28,7 @@ internal struct ScopeRootBoundary {
 	var windowDecorationCursor:Null<CursorShape> = null;
 	var hitTestBehavior:HitTestBehavior = HitTestBehavior.Auto;
 	var focusTrap:Bool = false;
-	var commandShortcutFilter:Null<String->Bool> = null;
+	var commandShortcutFilter:Null<(String) -> Bool> = null;
 	var computedStyle:Null<ComputedStyle> = null;
 	var focusable:Bool = false;
 	var enabled:Bool = true;
@@ -89,7 +89,9 @@ internal struct ScopeRootBoundary {
 			|| root.windowDecoration != windowDecoration || root.windowDecorationCursor != windowDecorationCursor
 			|| root.hitTestBehavior != hitTestBehavior || root.focusTrap != focusTrap
 			|| root.commandShortcutFilter != commandShortcutFilter || root.focusable != focusable
-			|| root.enabled != enabled) return "node fields";
+			|| root.enabled != enabled) {
+			return "node fields";
+		}
 		if (root.computedStyle != computedStyle) return "computed style";
 		if (root.semantics != semantics) return "semantics";
 		if (root.handlerCount() != handlers) return "listeners";
@@ -100,7 +102,9 @@ internal struct ScopeRootBoundary {
 		if (root.decorationCount() != decorations) return "decorations";
 		if (root.children.length != children.length) return "children";
 		// A nested scope that ran again replaced its own root here; the declared child resolves to it.
-		for (child in root.children) if (!owns(child)) return "children";
+		for (child in root.children) {
+			if (!owns(child)) return "children";
+		}
 		return null;
 	}
 }

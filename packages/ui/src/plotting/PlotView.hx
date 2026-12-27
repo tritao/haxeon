@@ -25,7 +25,6 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
-
 	/** The series plotted and their ranges. */
 	public final model:Shared<PlotModel>;
 
@@ -49,7 +48,7 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 		this.model = Shared(model);
 		this.style = defaultStyle().overriddenBy(style);
 		this.appearance = appearance ?? PlotAppearance.standard();
-		this.label = label == null ? "Plot" : label;
+		this.label = label ?? "Plot";
 		this.enabled = enabled;
 	}
 
@@ -68,7 +67,7 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 		node.enabled = enabled;
 		node.hitTestSelf = enabled;
 		node.cachePolicy = CachePolicy.Raster;
-		node.semantics = Semantics(AccessibilityRole.Group, label == null ? "Plot" : label);
+		node.semantics = Semantics(AccessibilityRole.Group, label ?? "Plot");
 		watch.update(model.value, node);
 		node.onPaint((canvas, geometry) -> paint(canvas, geometry));
 		return node;
@@ -116,8 +115,10 @@ struct PlotView implements Stateful<PlotPaintWatch> implements Equatable {
 					spans = spans || px != firstX || py != firstY;
 				}
 			}
-			if (spans) canvas.strokeTransient(path.build(), series.color, series.lineWidth, LineCap.Round,
-				LineJoin.Round);
+			if (spans) {
+				canvas.strokeTransient(path.build(), series.color, series.lineWidth, LineCap.Round,
+					LineJoin.Round);
+			}
 		}
 	}
 

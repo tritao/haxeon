@@ -58,17 +58,17 @@ class NativeKitFileWatchTests {
 			return true;
 		} catch (error:Exception) {
 			println("FAIL: FileWatch: " + error);
-			if (watch != null)
-				watch.dispose();
+			watch?.dispose();
 			deleteTree(root);
 			return false;
 		}
 	}
 
-	static function any(received:Array<FileWatchEvent>, matches:FileWatchEvent->Bool):Bool {
-		for (event in received)
+	static function any(received:Array<FileWatchEvent>, matches:(FileWatchEvent) -> Bool):Bool {
+		for (event in received) {
 			if (matches(event))
 				return true;
+		}
 		return false;
 	}
 
@@ -80,7 +80,7 @@ class NativeKitFileWatchTests {
 		});
 	}
 
-	static function await(events:EventPump, done:Void->Bool, message:String):Void {
+	static function await(events:EventPump, done:() -> Bool, message:String):Void {
 		var deadline = Instant.now().after(5.0);
 		while (!done()) {
 			if (deadline.isBefore(Instant.now()))

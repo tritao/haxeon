@@ -1,6 +1,5 @@
 package haxeon.ui;
 
-
 /**
  * Haxe-owned layout, paint, visibility, and transform inputs: a struct, so binding one copies it, and two are equal when
  * every field is, `assigned` included (a style that sets a field overrides the theme there, so it differs from one that
@@ -314,36 +313,6 @@ struct LayoutStyle implements Diffable implements Equatable {
 			std.Diff.assign(result, overrides, overrides.assigned);
 		return result;
 	}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 }
 

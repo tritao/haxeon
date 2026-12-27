@@ -44,7 +44,7 @@ typedef WasmGcArrayTypePlan = {
 	Plans nominal GC types for an IR program independently from Linear32 byte offsets.
 	The planned types are emitted as one recursive group so mutually referring Haxe types
 	can use stable indices before function lowering begins.
-**/
+ **/
 class WasmGcTypePlan {
 	public final program:IrProgram;
 	public final runtimeTypeIds:compiler.backend.wasm.WasmTypeIdPlan;

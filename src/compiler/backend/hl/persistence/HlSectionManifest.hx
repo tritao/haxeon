@@ -46,7 +46,7 @@ typedef HlManifestInputs = {
 	final previousSections:Null<compiler.backend.hl.HlSectionWriter.HlSectionCache>;
 	final modules:Map<String, Int>;
 	final declarations:DeclarationOwners;
-	final lifetimeGroupOf:String->Null<String>;
+	final lifetimeGroupOf:(String) -> Null<String>;
 	final compression:Null<Int>;
 }
 
@@ -134,7 +134,7 @@ class HlSectionManifest {
 	public static function computeDeclarationsDigest(program:IrProgram, runtimeEnums:Array<IrEnum>,
 			runtimeNatives:Array<IrNative>, cCallNatives:Array<IrNative>,
 			typedEntries:Map<String, Array<IrObjectMethod>>, settings:String,
-			lifetimeGroupOf:String->Null<String>,
+			lifetimeGroupOf:(String) -> Null<String>,
 			?nonNullFields:compiler.ir.analysis.IrNonNullFields):HlSectionFingerprint {
 		var d = new WideDigest();
 		d.string("lazy-global-uses-v2"); // Older manifests omitted returnsNonNull/isNonNullGlobal.

@@ -26,21 +26,18 @@ abstract ViewRoot(RenderNode) {
 		inline get return this.id;
 	}
 
-
 	/** Where layout placed the root, or null before layout. */
 	public var resolved:Null<ResolvedLayoutItem> {
 		inline get return this.resolved;
 	}
-
 
 	/** The root's background, for a parent that matches it around the root. */
 	public var background:haxeon.ui.Color {
 		inline get return this.style.background;
 	}
 
-
 	/** Calls `visit` with the root and each node below it, in tree order, to read them. */
-	public function walk(visit:NodeInfo->Void):Void this.walk(node -> visit(NodeInfo(node)));
+	public function walk(visit:(NodeInfo) -> Void):Void this.walk(node -> visit(NodeInfo(node)));
 
 	/** Whether the node `id` is the root or below it. */
 	public inline function contains(id:NodeId):Bool return this.find(id) != null;

@@ -23,10 +23,10 @@ class UiHostContext {
 	/**
 		Reads where the window is now, for the application to save; null when the host has no native window. The
 		function returns null when the placement cannot be read, or is not worth keeping (minimized, fullscreen).
-	**/
-	public var windowPlacement:Null<Void->Null<WindowPlacement>> = null;
+	 **/
+	public var windowPlacement:Null<() -> Null<WindowPlacement>> = null;
 	/** Whether the window is the active (foreground) window; null when the host has no native window. */
-	public var windowActive:Null<Void->Bool> = null;
+	public var windowActive:Null<() -> Bool> = null;
 	/** Application zoom is independent of the monitor pixel scale. */
 	public var zoom:Float {
 		get return applicationZoom;
@@ -42,13 +42,13 @@ class UiHostContext {
 	}
 	var applicationZoom:Float = 1.0;
 	@:allow(haxeon.ui.host.UiHostRuntime)
-	var onZoomChanged:Null<Float->Void>;
+	var onZoomChanged:Null<(Float) -> Void>;
 	/** True when touch is the primary input (a phone or tablet): hover-only help such as tooltips and autofocus stays off. */
 	public var touchPrimary:Bool = false;
 	/**
 		Where the application may draw without being covered by system bars, a display cutout or the software keyboard, as
 		distances in logical pixels from each edge of the surface. All zero on a desktop window.
-	**/
+	 **/
 	public private(set) var safeLeft:Float = 0;
 
 	/** The inset from the top edge, below the status bar or a display cutout (see `safeLeft`). */
@@ -64,7 +64,7 @@ class UiHostContext {
 	/** Changes whenever the safe area does, so retained views can be rebuilt. */
 	public private(set) var safeAreaRevision:Int = 0;
 	/** Set by the application: handles a system Back request and returns true when it consumed it. */
-	public var onBack:Null<Void->Bool> = null;
+	public var onBack:Null<() -> Bool> = null;
 	/** The platform event pump the host delivers input and window events through. */
 	public final events:EventPump;
 	/**
@@ -73,24 +73,25 @@ class UiHostContext {
 	 */
 	public final scheduler:Scheduler;
 	/** An application may defer closing while it asks to save or confirm. */
-	public var onCloseRequested:Null<(escaping close:Void->Void) -> Void> = null;
-	final close:Void->Void;
-	final scheduleFrame:Void->Void;
+	public var onCloseRequested:Null<(escaping close:() -> Void) -> Void> = null;
+	final close:() -> Void;
+	final scheduleFrame:() -> Void;
 	/** Runs background work during host iterations, independently of rendering. */
-	public var onPoll:Null<Void->Void> = null;
+	public var onPoll:Null<() -> Void> = null;
 	/**
 		The longest the host waits between `onPoll` calls when no event arrives, in seconds; `0.0` (the default) uses
 		one frame of `UiHostOptions.targetFps`, and `Math.POSITIVE_INFINITY` waits for events alone. Events (input,
 		transport data, a wake) run `onPoll` at once whatever this is, so an application whose background work is
 		evented can raise it while idle instead of waking at `targetFps` for nothing. Throws for negative or `NaN`
 		values.
-	**/
+	 **/
 	public var pollIntervalSeconds:Float = 0.0 {
 		get;
 		set(value) {
-			if (value.isNaN() || value < 0.0)
+			if (value.isNaN() || value < 0.0) {
 				throw BindingError.invalidArgument("UiHostContext.pollIntervalSeconds",
 					"Poll interval must be non-negative (or Math.POSITIVE_INFINITY for event-only)");
+			}
 			return pollIntervalSeconds = value;
 		}
 	}
@@ -116,7 +117,7 @@ class UiHostContext {
 
 	/** A context over `fonts` and `events`; `close` closes the window, `scheduleFrame` asks the host for a frame. */
 	internal function new(fonts:FontCollection, events:EventPump,
-			escaping close:Void->Void, escaping scheduleFrame:Void->Void) {
+			escaping close:() -> Void, escaping scheduleFrame:() -> Void) {
 		this.fonts = fonts;
 		this.events = events;
 		this.scheduler = EventPumpScheduler(events);
@@ -130,12 +131,10 @@ class UiHostContext {
 	 * controls or placement.
 	 */
 	public static function detached(fonts:FontCollection, events:EventPump,
-			escaping ?onFrameRequest:Void->Void):UiHostContext {
-		var requested:Void->Void = onFrameRequest ?? () -> {};
+			escaping ?onFrameRequest:() -> Void):UiHostContext {
+		var requested:() -> Void = onFrameRequest ?? () -> {};
 		return UiHostContext(fonts, events, () -> {}, requested);
 	}
-
-
 
 	/** Whether the platform has `capability`, one of NativeKit's capability flags. */
 	public function supports(capability:Capabilities):Bool {
@@ -145,7 +144,9 @@ class UiHostContext {
 	/** Called by a host that has system bars or a software keyboard; `bottom` includes the keyboard. */
 	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void {
 		if (left == safeLeft && top == safeTop && right == safeRight && bottom == safeBottom
-			&& keyboard == keyboardBottom) return;
+			&& keyboard == keyboardBottom) {
+			return;
+		}
 		safeLeft = left;
 		safeTop = top;
 		safeRight = right;
@@ -166,7 +167,7 @@ class UiHostContext {
 	/** The counters of the renderer that draws the application, through its last frame; null before it starts. */
 	public function rendererStats():Null<RendererStats> {
 		var current = renderer;
-		return current == null ? null : current.stats();
+		return current?.stats();
 	}
 
 	@:allow(haxeon.ui.host.UiHostRuntime)
@@ -207,7 +208,7 @@ class DesktopUiHostContext extends UiHostContext {
 
 	@:allow(haxeon.ui.host.HostedUiApp)
 	private function new(runtime:Runtime, fonts:FontCollection, platformWindow:Window, surface:SurfaceHandle,
-			escaping close:Void->Void, escaping scheduleFrame:Void->Void) {
+			escaping close:() -> Void, escaping scheduleFrame:() -> Void) {
 		super(fonts, runtime.events, close, scheduleFrame);
 		this.runtime = runtime;
 		this.platformWindow = platformWindow;

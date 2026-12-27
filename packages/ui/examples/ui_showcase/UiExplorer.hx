@@ -84,13 +84,13 @@ import testing.ExplorerVisualCases;
 @:allow(components.LiveCaption)
 @:allow(shell.OverlayHost)
 class UiExplorer implements Disposable {
-	public static inline var TARGET_FPS:Float = 60.0;
-	public static inline var INITIAL_WIDTH:Int = 1320;
-	public static inline var INITIAL_HEIGHT:Int = 900;
-	static inline var WINDOW_RESIZE_EDGE:Float = 6.0;
-	static inline var LIST_COUNT:Int = 10000;
-	static inline var LIST_ROW_HEIGHT:Float = 32.0;
-	static inline var LIST_HEIGHT:Float = 350.0;
+	public static inline final TARGET_FPS:Float = 60.0;
+	public static inline final INITIAL_WIDTH:Int = 1320;
+	public static inline final INITIAL_HEIGHT:Int = 900;
+	static inline final WINDOW_RESIZE_EDGE:Float = 6.0;
+	static inline final LIST_COUNT:Int = 10000;
+	static inline final LIST_ROW_HEIGHT:Float = 32.0;
+	static inline final LIST_HEIGHT:Float = 350.0;
 
 	final context:UiContext;
 	final paletteCommands:CommandRegistry;
@@ -98,8 +98,8 @@ class UiExplorer implements Disposable {
 	final fonts:FontCollection;
 	final ownsFonts:Bool;
 	final platformLabel:String;
-	final onOpenWindowDemo:Null<Void->Bool>;
-	final onThemeChanged:Null<Bool->Void>;
+	final onOpenWindowDemo:Null<() -> Bool>;
+	final onThemeChanged:Null<(Bool) -> Void>;
 	var listView:Null<ListView> = null;
 	final tweenController:AnimationController;
 	final springController:SpringController;
@@ -125,13 +125,13 @@ class UiExplorer implements Disposable {
 
 	public function new(fonts:FontCollection, platformLabel:String,
 			?demoImagePath:String,
-			?onOpenWindowDemo:Void->Bool, ?onThemeChanged:Bool->Void, ?ownsFonts:Bool) {
+			?onOpenWindowDemo:() -> Bool, ?onThemeChanged:(Bool) -> Void, ?ownsFonts:Bool) {
 		if (fonts == null || fonts.isDisposed())
 			throw Exception("UI Explorer requires a live font collection");
 		this.fonts = fonts;
 		this.ownsFonts = ownsFonts != false;
 		state = ExplorerState();
-		this.platformLabel = platformLabel == null ? "NativeKit runtime" : platformLabel;
+		this.platformLabel = platformLabel ?? "NativeKit runtime";
 		this.onOpenWindowDemo = onOpenWindowDemo;
 		this.onThemeChanged = onThemeChanged;
 		context = UiContext(null, fonts, makeTheme(state.lightTheme));
@@ -272,7 +272,7 @@ class UiExplorer implements Disposable {
 		} else {
 			state.inspector.open = true;
 			state.inspector.picking = width >= 880.0;
-			state.inspector.hoveredNodeId = width >= 880.0 ? inspector.InspectionOverlay.pointerTarget(this) : 0;
+			state.inspector.hoveredNodeId = width >= 880.0 ? InspectionOverlay.pointerTarget(this) : 0;
 		}
 	}
 
@@ -443,8 +443,7 @@ class UiExplorer implements Disposable {
 
 	function reloadWebView():Void {
 		ensureWebView();
-		if (webView != null)
-			webView.setHtml(webViewDemoHtml());
+		webView?.setHtml(webViewDemoHtml());
 	}
 
 	function ensureWebView():Void {
@@ -531,7 +530,7 @@ class UiExplorer implements Disposable {
 
 	static function createDemoImage(width:Int, height:Int):Image {
 		var pixels = Bytes.alloc(width * height * 4);
-		for (y in 0...height)
+		for (y in 0...height) {
 			for (x in 0...width) {
 				var horizon = y < (height * 0.58).toInt();
 				var stripe = ((x + y) % 24) < 12;
@@ -551,13 +550,14 @@ class UiExplorer implements Disposable {
 				pixels.set(offset + 2, blue);
 				pixels.set(offset + 3, 255);
 			}
+		}
 		return Image.create(width, height, ImageFormat.Rgba8, pixels);
 	}
 
 	static function createOverlayImage(size:Int):Image {
 		var pixels = Bytes.alloc(size * size * 4);
 		var center = (size - 1) * 0.5;
-		for (y in 0...size)
+		for (y in 0...size) {
 			for (x in 0...size) {
 				var dx = x - center;
 				var dy = y - center;
@@ -568,12 +568,13 @@ class UiExplorer implements Disposable {
 				pixels.set(offset + 2, inside ? 242 : 0);
 				pixels.set(offset + 3, inside ? 255 : 0);
 			}
+		}
 		return Image.create(size, size, ImageFormat.Rgba8, pixels);
 	}
 
 	static function createNineSliceImage(size:Int):Image {
 		var pixels = Bytes.alloc(size * size * 4);
-		for (y in 0...size)
+		for (y in 0...size) {
 			for (x in 0...size) {
 				var edge = x < 10 || y < 10 || x >= size - 10 || y >= size - 10;
 				var corner = (x < 10 || x >= size - 10) && (y < 10 || y >= size - 10);
@@ -583,6 +584,7 @@ class UiExplorer implements Disposable {
 				pixels.set(offset + 2, corner ? 205 : edge ? 224 : 248);
 				pixels.set(offset + 3, 255);
 			}
+		}
 		return Image.create(size, size, ImageFormat.Rgba8, pixels);
 	}
 
@@ -598,7 +600,7 @@ class UiExplorer implements Disposable {
 	static function createPixelImage(filter:ImageFilter):Image {
 		var size = 12;
 		var pixels = Bytes.alloc(size * size * 4);
-		for (y in 0...size)
+		for (y in 0...size) {
 			for (x in 0...size) {
 				var bright = ((x >> 1) + (y >> 1)) % 2 == 0;
 				var offset = (y * size + x) * 4;
@@ -607,6 +609,7 @@ class UiExplorer implements Disposable {
 				pixels.set(offset + 2, bright ? 74 : 214);
 				pixels.set(offset + 3, 255);
 			}
+		}
 		return Image.create(size, size, ImageFormat.Rgba8, pixels, filter);
 	}
 
@@ -642,28 +645,31 @@ class UiExplorer implements Disposable {
 	function findCombo():Null<NodeId> {
 		var result:Null<NodeId> = null;
 		var root = context.root;
-		if (root != null)
+		if (root != null) {
 			root.walk(node -> {
 				var semantics = node.semantics;
 				if (result != null || semantics == null || semantics.role != AccessibilityRole.ComboBox)
 					return;
 				result = node.id;
 			});
+		}
 		return result;
 	}
 
 	function findExpandedCombo():Null<NodeId> {
 		var result:Null<NodeId> = null;
 		var root = context.root;
-		if (root != null)
+		if (root != null) {
 			root.walk(node -> {
 				var semantics = node.semantics;
 				if (result != null || semantics == null)
 					return;
 				if (semantics.role == AccessibilityRole.ComboBox
-					&& semantics.states.contains(AccessibilityState.Expanded))
+					&& semantics.states.contains(AccessibilityState.Expanded)) {
 					result = node.id;
+				}
 			});
+		}
 		return result;
 	}
 
@@ -715,22 +721,25 @@ class UiExplorer implements Disposable {
 		hash.addInt(node.id.value).addInt(node.fingerprint()).addInt(cast node.states).addInt(node.contentRevision)
 			.addInt(node.geometryRevision).addInt(node.compositeRevision);
 		var placed = node.resolved;
-		if (placed != null)
+		if (placed != null) {
 			hash.addBool(placed.visible).addFloat(placed.x).addFloat(placed.y).addFloat(placed.width)
 				.addFloat(placed.height);
+		}
 		var semantics = node.semantics;
-		if (semantics != null)
+		if (semantics != null) {
 			hash.addInt(cast semantics.role).addInt(cast semantics.states).addInt(cast semantics.actions)
 				.addString(node.accessibleValue());
+		}
 	}
 
 	/** Whether two audits found the same issues in the same order. */
 	static function sameIssues(left:Array<AccessibilityIssue>, right:Array<AccessibilityIssue>):Bool {
 		if (left.length != right.length)
 			return false;
-		for (index in 0...left.length)
+		for (index in 0...left.length) {
 			if (left[index] != right[index])
 				return false;
+		}
 		return true;
 	}
 
@@ -761,7 +770,7 @@ class UiExplorer implements Disposable {
 			framesSinceReshownReadings = 0;
 			var work = pages.GraphicsPage.submitWorkText(metrics),
 				cache = pages.GraphicsPage.rasterCacheText(latestRendererStats()),
-				frame = inspector.InspectorPanel.frameMetricsText(metrics);
+				frame = InspectorPanel.frameMetricsText(metrics);
 			if (live.submitWork != work)
 				live.submitWork = work;
 			if (live.rasterCache != cache)
@@ -822,15 +831,16 @@ class UiExplorer implements Disposable {
 	 */
 	function chooseInspectedNode(root:haxeon.ui.core.RenderNode, focusTarget:Int):Null<haxeon.ui.core.RenderNode> {
 		var inspection = state.inspector;
-		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId])
+		for (id in [inspection.hoveredNodeId, inspection.selectedNodeId]) {
 			if (id != 0) {
 				var node = root.find(NodeId(id));
 				if (node != null)
 					return node;
 			}
+		}
 		if (focusTarget != 0) {
 			var node = root.find(NodeId(focusTarget));
-			if (node != null && inspector.InspectionOverlay.isNodeInPreview(this, node))
+			if (node != null && InspectionOverlay.isNodeInPreview(this, node))
 				return node;
 		}
 		var found:Null<haxeon.ui.core.RenderNode> = null;
@@ -838,8 +848,9 @@ class UiExplorer implements Disposable {
 			var placed = node.resolved;
 			if (found == null && node.focusable && node.semantics != null && node.semantics.role != null
 				&& placed != null
-				&& placed.visible && inspector.InspectionOverlay.isNodeInPreview(this, node))
+				&& placed.visible && InspectionOverlay.isNodeInPreview(this, node)) {
 				found = node;
+			}
 		});
 		return found;
 	}
@@ -849,7 +860,7 @@ class UiExplorer implements Disposable {
 		return context.frameMetrics;
 
 	/** Where the counters of the renderer that draws the explorer come from: its host. */
-	public var rendererStatsSource:Null<Void->Null<RendererStats>> = null;
+	public var rendererStatsSource:Null<() -> Null<RendererStats>> = null;
 
 	/** The counters of the renderer that draws the explorer, through its latest frame, or null before one. */
 	public function latestRendererStats():Null<RendererStats> {
@@ -964,8 +975,7 @@ class UiExplorer implements Disposable {
 		var page = ExplorerCatalog.find(state.selectedPage);
 		if (page == null)
 			page = ExplorerCatalog.find("overview");
-		if (page != null)
-			page.builder(this, items);
+		page?.builder(this, items);
 		var style = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 16.0};
 		// The scroll view's gutter, which its overlay scrollbar draws in (ExplorerShell).
 		style.padding = Insets(0.0, 0.0, 22.0, 0.0);
@@ -990,9 +1000,10 @@ class UiExplorer implements Disposable {
 
 	/** Focuses a text editor by its semantic label for showcase test controls. */
 	function focusTextEditor(label:String):Bool {
-		for (record in context.inspect())
+		for (record in context.inspect()) {
 			if (record.visible && record.enabled && record.focusable && record.label == label)
 				return context.focusWidget(NodeId(record.id));
+		}
 		return false;
 	}
 
@@ -1027,7 +1038,7 @@ class UiExplorer implements Disposable {
 	function slider():Slider
 		return ShowcaseKit.slider(this);
 
-	function button(label:String, key:String, @:escaping action:Void->Void, selected:Bool = false):Button
+	function button(label:String, key:String, @:escaping action:() -> Void, selected:Bool = false):Button
 		return ShowcaseKit.button(this, label, key, action, selected);
 
 	function disabledButton(label:String):Button

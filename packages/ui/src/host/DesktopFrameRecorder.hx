@@ -211,7 +211,7 @@ internal class DesktopFrameRecorder {
 			Collector.startCensus(65536);
 		}
 		var liveApp = liveRuntime.app();
-		var metrics = liveApp == null ? null : liveApp.context().frameMetrics;
+		var metrics = liveApp?.context()?.frameMetrics;
 		var displayedAt:Null<Float> = null;
 		var record:FrameRecord = {
 			frame: liveRuntime.rendered,
@@ -236,8 +236,8 @@ internal class DesktopFrameRecorder {
 			startedAtSeconds: frameStartedAt,
 			presentationFrameId: presentation == null || presentation.frameId == null
 				? null : '${presentation.frameId}',
-			callbackMonotonicSeconds: presentation == null ? null : presentation.callbackSeconds,
-			submittedMonotonicSeconds: presentation == null ? null : presentation.submittedSeconds,
+			callbackMonotonicSeconds: presentation?.callbackSeconds,
+			submittedMonotonicSeconds: presentation?.submittedSeconds,
 			presentedMonotonicSeconds: displayedAt,
 			requestReason: frameRequestReason,
 			requestSerial: frameRequestSerial,
@@ -261,19 +261,19 @@ internal class DesktopFrameRecorder {
 			frameGcSeconds: collectionSeconds,
 			gcCollections: 0.0,
 			gcLastPauseSeconds: Collector.lastPauseSeconds(),
-			submitSeconds: metrics == null ? null : metrics.submitSeconds,
-			styleResolutions: metrics == null ? null : metrics.styleResolutions,
-			styleCacheHits: metrics == null ? null : metrics.styleCacheHits,
-			styleCacheMisses: metrics == null ? null : metrics.styleCacheMisses,
-			styleChangedNodes: metrics == null ? null : metrics.styleChangedNodes,
-			viewSeconds: metrics == null ? null : metrics.viewSeconds,
-			treeAndStyleSeconds: metrics == null ? null : metrics.treeAndStyleSeconds,
-			nativeLayoutSeconds: metrics == null ? null : metrics.nativeLayoutSeconds,
-			reconcileSeconds: metrics == null ? null : metrics.reconcileSeconds,
-			renderSeconds: metrics == null ? null : metrics.renderSeconds,
-			customPaintSeconds: metrics == null ? null : metrics.customPaintSeconds,
-			nativeRenderSeconds: metrics == null ? null : metrics.nativeRenderSeconds,
-			nodeCount: metrics == null ? null : metrics.nodeCount
+			submitSeconds: metrics?.submitSeconds,
+			styleResolutions: metrics?.styleResolutions,
+			styleCacheHits: metrics?.styleCacheHits,
+			styleCacheMisses: metrics?.styleCacheMisses,
+			styleChangedNodes: metrics?.styleChangedNodes,
+			viewSeconds: metrics?.viewSeconds,
+			treeAndStyleSeconds: metrics?.treeAndStyleSeconds,
+			nativeLayoutSeconds: metrics?.nativeLayoutSeconds,
+			reconcileSeconds: metrics?.reconcileSeconds,
+			renderSeconds: metrics?.renderSeconds,
+			customPaintSeconds: metrics?.customPaintSeconds,
+			nativeRenderSeconds: metrics?.nativeRenderSeconds,
+			nodeCount: metrics?.nodeCount
 		};
 		timingRecorder.collect();
 		if (presentation != null && presentation.frameId != null)
@@ -452,7 +452,7 @@ internal class DesktopFrameRecorder {
 
 	static function countsObject(counts:Map<String, Int>):JsonValue {
 		var keys = [for (key in counts.keys()) key];
-		keys.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
+		keys.sort((first, second) -> std.Comparison.compare(first, second));
 		return object([for (key in keys) field(key, Integer(counts.get(key) ?? 0))]);
 	}
 

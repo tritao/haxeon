@@ -14,7 +14,7 @@ class OutputCapture {
 	/** A line longer than this is delivered in pieces. */
 	public static inline final MAX_LINE = 16 * 1024;
 
-	static var listener:Null<String->Void> = null;
+	static var listener:Null<(String) -> Void> = null;
 	static var pending:BytesBuffer = new BytesBuffer();
 
 	#if (target.threaded && !eval)
@@ -22,7 +22,7 @@ class OutputCapture {
 	#end
 
 	/** Sends every line printed from now on to `lines`, until `end`. */
-	public static function begin(@:escaping lines:String->Void):Void {
+	public static function begin(@:escaping lines:(String) -> Void):Void {
 		lock();
 		listener = lines;
 		pending = new BytesBuffer();
@@ -70,7 +70,7 @@ class OutputCapture {
 		unlock();
 	}
 
-	static function deliver(target:String->Void, line:Bytes):Void {
+	static function deliver(target:(String) -> Void, line:Bytes):Void {
 		var text = line.toString();
 		if (StringTools.endsWith(text, "\r"))
 			text = text.substr(0, text.length - 1);

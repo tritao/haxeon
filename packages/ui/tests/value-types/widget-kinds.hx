@@ -38,7 +38,9 @@ function spinnerPhase(kind:SpinnerKind):Int return switch kind {
 
 function main():Int {
 	if (sizeof<WidgetCases>() != 28 || alignof<WidgetCases>() != 4
-		|| offsetof<WidgetCases>("marker") != 24) return 1;
+		|| offsetof<WidgetCases>("marker") != 24) {
+		return 1;
+	}
 	var initial = new WidgetCases(), values:Array<WidgetCases> = [initial];
 	var copy = values[0];
 	if (initial != copy || std.Hashing.hash(initial) != std.Hashing.hash(copy)) return 2;
@@ -51,9 +53,13 @@ function main():Int {
 	if (copy.button != ButtonVariant.Secondary || copy.spinner != SpinnerKind.Ring
 		|| copy.progress != ProgressMode.Determinate || copy.image != ImageFit.Contain
 		|| copy.side != SplitSide.Leading || copy.orientation != SplitOrientation.Horizontal
-		|| values[0] == copy || spinnerPhase(values[0].spinner) != 3) return 3;
+		|| values[0] == copy || spinnerPhase(values[0].spinner) != 3) {
+		return 3;
+	}
 	var spins = [SpinnerKind.Ring, SpinnerKind.Dots, SpinnerKind.Bars, SpinnerKind.Pulse];
-	for (index in 0...1024) if (spinnerPhase(spins[index & 3]) != (index & 3)) return 4;
+	for (index in 0...1024) {
+		if (spinnerPhase(spins[index & 3]) != (index & 3)) return 4;
+	}
 	var field = new WidgetField(), dynamicField:Dynamic = field;
 	DynamicAccess.setField(dynamicField, "button", ButtonVariant.Navigation);
 	var reflected:ButtonVariant = cast DynamicAccess.field(dynamicField, "button");

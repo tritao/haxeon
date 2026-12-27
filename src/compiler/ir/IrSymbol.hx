@@ -4,7 +4,6 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolId;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrCallRequest.IrCallRequests;
-import compiler.ir.IrReceiverCheck;
 import compiler.ir.passes.enums.IrArrayRuntimeNatives;
 import compiler.ir.passes.enums.IrEnumDynamicDispatch;
 import sys.thread.Mutex;

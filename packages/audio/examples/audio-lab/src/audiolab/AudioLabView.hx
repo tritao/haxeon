@@ -273,8 +273,10 @@ class AudioLabView implements View {
 			canvas.fillRoundedRect(new Rect(0.0, 0.0, geometry.width, geometry.height),
 				8.0,
 				Color.rgba(0.025, 0.035, 0.055, 1.0));
-			for (line in 1...4) canvas.fillRect(new Rect(0.0, geometry.height * line / 4.0, geometry.width, 1.0),
-				Color.rgba(0.13, 0.19, 0.27, 0.65));
+			for (line in 1...4) {
+				canvas.fillRect(new Rect(0.0, geometry.height * line / 4.0, geometry.width, 1.0),
+					Color.rgba(0.13, 0.19, 0.27, 0.65));
+			}
 			var path = new PathBuilder();
 			for (index in 0...lab.scope.length) {
 				var x = geometry.width * index / (lab.scope.length - 1);
@@ -301,8 +303,10 @@ class AudioLabView implements View {
 
 	function buildRouteSummary():Column {
 		var children:Array<Keyed> = [];
-		for (index in 0...AudioLabPreset.routeSummary(lab.preset).length) children.push(new Keyed("route-" + index,
-			new Text(AudioLabPreset.routeSummary(lab.preset)[index], null, muted, null, TextRole.Caption)));
+		for (index in 0...AudioLabPreset.routeSummary(lab.preset).length) {
+			children.push(new Keyed("route-" + index,
+				new Text(AudioLabPreset.routeSummary(lab.preset)[index], null, muted, null, TextRole.Caption)));
+		}
 		return new Column(children, fitColumnStyle());
 	}
 

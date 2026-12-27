@@ -12,7 +12,7 @@ import haxeon.ui.gestures.GestureRecognizer;
 
 /** Attaches gesture recognizers (taps, long presses, drags, swipes, pinches) to a child view. */
 struct GestureDetector implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("gesture-detector");
+	static final SlotKey = Key("gesture-detector");
 
 	final child:Child;
 	final recognizers:Array<GestureRecognizer>;
@@ -27,7 +27,7 @@ struct GestureDetector implements View implements Equatable {
 	public function new(child:View, recognizers:Array<GestureRecognizer>, ?style:LayoutStyle) {
 		if (child == null) throw Exception("GestureDetector requires a child view");
 		this.child = Child(child);
-		this.recognizers = recognizers == null ? [] : recognizers;
+		this.recognizers = recognizers ?? [];
 		this.style = style ?? LayoutStyle();
 	}
 

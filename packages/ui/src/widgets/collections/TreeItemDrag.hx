@@ -27,7 +27,9 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 
 	function rowAt(event:UiEvent):Null<String> {
 		var point = Point(event.x, event.y);
-		for (key => row in rows) if (row.containsGlobalPoint(point)) return key;
+		for (key => row in rows) {
+			if (row.containsGlobalPoint(point)) return key;
+		}
 		return null;
 	}
 	public function clear():Void {
@@ -139,11 +141,13 @@ internal class TreeItemDrag implements haxeon.ui.animation.Animation implements 
 				event.stopImmediatePropagation();
 			}
 		}, UiEventPhase.Capture);
-		for (key => row in rows) if (destination == key) {
-			var color = context.theme.tokens.accent;
-			row.onPaint((canvas, geometry) -> {
-				canvas.drawRectBorder(Rect(0, 0, geometry.width, geometry.height), 2, color);
-			});
+		for (key => row in rows) {
+			if (destination == key) {
+				var color = context.theme.tokens.accent;
+				row.onPaint((canvas, geometry) -> {
+					canvas.drawRectBorder(Rect(0, 0, geometry.width, geometry.height), 2, color);
+				});
+			}
 		}
 	}
 }

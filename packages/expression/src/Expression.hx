@@ -23,7 +23,7 @@ enum Expression {
 	Conditional(condition:Expression, then:Expression, otherwise:Expression);
 
 	/** Visit this expression and then every one inside it, in source order. */
-	public function visit(visitor:Expression->Void):Void {
+	public function visit(visitor:(Expression) -> Void):Void {
 		visitor(this);
 		switch this {
 			case Items(values) | Call(_, values): for (value in values) value.visit(visitor);

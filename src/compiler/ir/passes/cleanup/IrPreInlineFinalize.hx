@@ -133,8 +133,8 @@ class IrPreInlineFinalize extends IrTagEscapesPass {
 		var mutated = false;
 
 		// 1. Late enum-tag escapes.
-		var bodyBuilder = parallel()
-			|| reader.isRecording() ? compiler.ir.IrBodyBuilder.worker() : scratch.bodyBuilder;
+		var bodyBuilder = (parallel()
+			|| reader.isRecording()) ? compiler.ir.IrBodyBuilder.worker() : scratch.bodyBuilder;
 		var escaped = rewriteEscapesBody(source, bodyBuilder, reader);
 		if (escaped != null) {
 			edited = escaped;

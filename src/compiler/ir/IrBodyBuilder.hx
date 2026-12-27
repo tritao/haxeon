@@ -139,7 +139,9 @@ class IrBodyBuilder {
 	/** Empties the builder for another body. */
 	public function reset():Void {
 		opcodes.truncate(0);
-		opcodeSet0 = opcodeSet1 = opcodeSet2 = 0;
+		opcodeSet0 = 0;
+		opcodeSet1 = 0;
+		opcodeSet2 = 0;
 		rowData.truncate(0);
 		wideRanges.truncate(0);
 		operandsFrom = 0;

@@ -220,8 +220,8 @@ class HlLoweredTables {
 			dispatchNatives:Array<IrNative>, typedEntries:Map<String, Array<IrObjectMethod>>, slots:HlFunctionSlots,
 			settings:String):Null<HlDeclarationChanges> {
 		var kept = declarations;
-		return kept == null || settings != this.settings || !slots.continues(this.slots)
-			|| outgrown() ? null : kept.changes(program, runtimeEnums, natives, dispatchNatives, typedEntries);
+		return (kept == null || settings != this.settings || !slots.continues(this.slots)
+			|| outgrown()) ? null : kept.changes(program, runtimeEnums, natives, dispatchNatives, typedEntries);
 	}
 
 	/** Whether the run added as much to the tables as it began with, which is mostly what no function names any more. */

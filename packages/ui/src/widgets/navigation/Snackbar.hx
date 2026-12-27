@@ -26,7 +26,6 @@ struct Snackbar implements Component implements Equatable {
 	/** The style type of its action, "snackbar-action". */
 	public static final ActionType = StyleType("snackbar-action");
 
-
 	/** The message. */
 	public final text:String;
 
@@ -34,13 +33,13 @@ struct Snackbar implements Component implements Equatable {
 	public final actionLabel:Null<String>;
 
 	/** Called when the user presses the action. */
-	public final onAction:Null<Handler<Void->Void>>;
+	public final onAction:Null<Handler<() -> Void>>;
 
 	/** The bar's box. */
 	public final style:LayoutStyle;
 
 	/** A message bar showing `text`, with an action when `actionLabel` is given. */
-	public function new(text:String, ?actionLabel:String, ?onAction:Void->Void, ?style:LayoutStyle, ?styleId:String) {
+	public function new(text:String, ?actionLabel:String, ?onAction:() -> Void, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		if (text == null) throw Exception("Snackbars require text");
 		this.text = text;
@@ -52,9 +51,7 @@ struct Snackbar implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
-
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;

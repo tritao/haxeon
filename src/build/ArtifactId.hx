@@ -9,7 +9,7 @@ class ArtifactId {
 	public final target:Target;
 	public final variant:String;
 
-	public function new(packageId:String, kind:ArtifactKind, target:Target, ?variant:String = "") {
+	public function new(packageId:String, kind:ArtifactKind, target:Target, variant:String = "") {
 		this.packageId = packageId;
 		this.kind = kind;
 		this.target = target;

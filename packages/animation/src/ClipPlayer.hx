@@ -12,8 +12,8 @@ class ClipPlayer {
 	public var speed:Float = 1.0;
 
 	/** Layers the instance holds besides the current clip's and the overlay's. */
-	static inline var MAX_OUTGOING:Int = AnimationInstance.MAX_LAYERS - 2;
-	static inline var OVERLAY_LAYER:Int = AnimationInstance.MAX_LAYERS - 1;
+	static inline final MAX_OUTGOING:Int = AnimationInstance.MAX_LAYERS - 2;
+	static inline final OVERLAY_LAYER:Int = AnimationInstance.MAX_LAYERS - 1;
 
 	var clip:Int = -1;
 	var time:Float = 0.0;
@@ -131,11 +131,15 @@ class ClipPlayer {
 	function dropWeakest():Void {
 		while (outgoing.length > MAX_OUTGOING) {
 			var weakest = 0;
-			for (index in 1...outgoing.length) if (outgoing[index].share < outgoing[weakest].share) weakest = index;
+			for (index in 1...outgoing.length) {
+				if (outgoing[index].share < outgoing[weakest].share) weakest = index;
+			}
 			outgoing.splice(weakest, 1);
 			var total = 0.0;
 			for (entry in outgoing) total += entry.share;
-			if (total > 0.0) for (entry in outgoing) entry.share /= total;
+			if (total > 0.0) {
+				for (entry in outgoing) entry.share /= total;
+			}
 		}
 	}
 
@@ -165,12 +169,17 @@ class ClipPlayer {
 			if (index < outgoing.length) {
 				var entry = outgoing[index];
 				instance.setLayer(index + 1, entry.clip, entry.time, entry.share * (1.0 - weight) * base, entry.loop);
-			} else
+			} else {
 				instance.setLayer(index + 1, -1, 0.0, 0.0);
+			}
 		}
-		if (overlayClip >= 0 && overlayWeight > 0.0) instance.setLayer(OVERLAY_LAYER, overlayClip,
-			overlayHold == null ? overlayTime : overlayHold, overlayWeight);
-		else instance.setLayer(OVERLAY_LAYER, -1, 0.0, 0.0);
+		if (overlayClip >= 0 && overlayWeight > 0.0) {
+			instance.setLayer(OVERLAY_LAYER, overlayClip,
+				overlayHold ?? overlayTime, overlayWeight);
+		}
+		else {
+			instance.setLayer(OVERLAY_LAYER, -1, 0.0, 0.0);
+		}
 		if (skin) instance.evaluate();
 		else instance.evaluatePose();
 	}

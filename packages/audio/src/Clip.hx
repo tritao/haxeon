@@ -60,9 +60,10 @@ class Clip implements Disposable {
 	/** A clip of complete, interleaved mono or stereo PCM frames, which it copies. */
 	public static function fromPcm(data:Bytes, sampleRate:Int, channels:Int,
 			format:PcmFormat):Result<Clip, NativeKitError> {
-		if (data == null || data.length == 0 || format == null || sampleRate <= 0 || (channels != 1 && channels != 2))
+		if (data == null || data.length == 0 || format == null || sampleRate <= 0 || (channels != 1 && channels != 2)) {
 			throw BindingError.invalidArgument("Clip.fromPcm",
 				"PCM data, sample rate, channel count, or format is invalid");
+		}
 		var sampleSize = switch format {
 			case Unsigned8: 1;
 			case Signed16LE: 2;

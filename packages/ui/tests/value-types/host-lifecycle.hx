@@ -6,10 +6,12 @@ function main():Int {
 		UiHostLifecycle.Starting, UiHostLifecycle.LoadingResources, UiHostLifecycle.Running, UiHostLifecycle.Stopping,
 		UiHostLifecycle.Stopped, UiHostLifecycle.Failed
 	];
-	for (i in 0...states.length)
-		for (j in 0...states.length)
+	for (i in 0...states.length) {
+		for (j in 0...states.length) {
 			if ((states[i] == states[j]) != (i == j))
 				return 1;
+		}
+	}
 	var active = [for (state in states) switch state {
 		case Starting | LoadingResources | Running: true;
 		case Stopping | Stopped | Failed: false;

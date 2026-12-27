@@ -50,7 +50,10 @@ class HlFunctionCache {
 		result.userSlots = userSlots;
 		result.slots = slots;
 		result.functions = functions;
-		slotsShared = functionsShared = result.slotsShared = result.functionsShared = true;
+		slotsShared = true;
+		functionsShared = true;
+		result.slotsShared = true;
+		result.functionsShared = true;
 		return result;
 	}
 
@@ -226,7 +229,7 @@ class HlFunctionCache {
 	 * Forgets the functions `isRetired` names: their slots and code. Only a fresh module may drop them, since the
 	 * slots of the functions after them move. Returns whether any went.
 	 */
-	public function dropRetired(isRetired:String->Bool):Bool {
+	public function dropRetired(isRetired:(String) -> Bool):Bool {
 		var kept = [for (name in slots) if (!isRetired(name)) name];
 		if (kept.length == slots.length)
 			return false;

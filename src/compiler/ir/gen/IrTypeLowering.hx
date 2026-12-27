@@ -343,8 +343,8 @@ class IrTypeLowering {
 						// An owner alias is made only for a generic class with type arguments, so a class without any needs no signature string.
 						var physical = arguments.length == 0
 							? null : gen.ownerAlias(type);
-						physical == null
-							&& isErasedGenericOwner(gen, type)
+						(physical == null
+							&& isErasedGenericOwner(gen, type))
 							? Dyn : Obj(SymbolTable.intern(physical == null ? name.name : physical));
 					// `EnumValue` is an enum value boxed as for `Dynamic` (`TypeRelations.isEnumValueType`).
 					case NominalKind.Interface: name == DeclarationId.ENUM_VALUE
@@ -376,8 +376,8 @@ class IrTypeLowering {
 			],
 				lowerResult(gen, result));
 			// A value-type record or a closed structure (ADR 0040) is its record object type; an open or live structure is Structure(name).
-			case TAnonymous(name, _): gen.facts.isValueClass(name)
-				|| !gen.isOpenStructure(name) ? Obj(SymbolTable.intern(name)) : Structure(SymbolTable.intern(name));
+			case TAnonymous(name, _): (gen.facts.isValueClass(name)
+				|| !gen.isOpenStructure(name)) ? Obj(SymbolTable.intern(name)) : Structure(SymbolTable.intern(name));
 		};
 
 	/**

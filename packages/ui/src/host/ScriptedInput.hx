@@ -23,10 +23,10 @@ import std.time.Instant;
     Delayed events retain their original deadlines, so overload remains measurable. */
 internal class ScriptedInput {
 	/** Where a `back` event goes: the application sets it to `UiHostContext.handleBack`. */
-	public static var backHandler:Null<Void->Bool> = null;
+	public static var backHandler:Null<() -> Bool> = null;
 
-	static inline var TAP_SECONDS = 0.06;
-	static inline var DRAG_STEP_SECONDS = 0.016;
+	static inline final TAP_SECONDS = 0.06;
+	static inline final DRAG_STEP_SECONDS = 0.016;
 
 	final events:Array<TimedEvent>;
 	var index = 0;
@@ -44,14 +44,14 @@ internal class ScriptedInput {
 		}
 		var version = script.field("version"),
 			eventsValue = script.field("events"),
-			source = eventsValue == null ? null : eventsValue.asList();
+			source = eventsValue?.asList();
 		if (version == null || version.asNumber() != 1 || source == null)
 			throw Exception("Invalid input script version/events");
 		if (source.length == 0) throw Exception("Input script cannot be empty");
 		var previous = -1.0;
 		var expanded:Array<TimedEvent> = [];
 		for (item in source) {
-			var atValue = item.field("at"), at = atValue == null ? null : atValue.asNumber();
+			var atValue = item.field("at"), at = atValue?.asNumber();
 			if (at == null || at < 0 || at < previous)
 				throw Exception("Input script times must be finite, nonnegative and ordered");
 			previous = at;
@@ -68,7 +68,7 @@ internal class ScriptedInput {
 			into.push(TimedEvent(time, into.length, event));
 		var kindValue = item.field("kind");
 		if (kindValue == null || kindValue.match(Null)) kindValue = item.field("type");
-		var kind = kindValue == null ? null : kindValue.asText();
+		var kind = kindValue?.asText();
 		if (kind == null) throw Exception('Unsupported scripted input kind: $kindValue');
 		switch kind {
 			case "move":
@@ -88,18 +88,18 @@ internal class ScriptedInput {
 				add(at, Keystroke(integer(item, "key", kind, null), integer(item, "modifiers", kind, 0)));
 			case "text":
 				var text = item.field("text");
-				var textValue = text == null ? null : text.asText();
+				var textValue = text?.asText();
 				if (textValue == null || textValue.isEmpty())
 					throw Exception("Text events require non-empty text");
 				add(at, TypeText(textValue));
 			case "checkpoint":
 				var label = item.field("label");
-				var labelValue = label == null ? null : label.asText();
+				var labelValue = label?.asText();
 				if (labelValue == null) throw Exception("Checkpoint requires a text label");
 				add(at, Checkpoint(labelValue));
 			case "touch":
 				var actionValue = item.field("action");
-				var action = switch actionValue == null ? null : actionValue.asText() {
+				var action = switch actionValue?.asText() {
 					case "begin": NativeKitTypes.TouchAction.Begin;
 					case "move": NativeKitTypes.TouchAction.Move;
 					case "end": NativeKitTypes.TouchAction.End;
@@ -143,7 +143,7 @@ internal class ScriptedInput {
 
 	/** The number `item.name` holds, which a `kind` event requires. JSON numbers are finite. */
 	static function number(item:JsonValue, name:String, kind:String):Float {
-		var value = item.field(name), result = value == null ? null : value.asNumber();
+		var value = item.field(name), result = value?.asNumber();
 		if (result == null) throw Exception('Scripted $kind events require a numeric $name');
 		return result;
 	}
@@ -176,8 +176,8 @@ internal class ScriptedInput {
 
 	/** Dispatch one due event; the host drains overdue input before requesting the next frame. */
 	public function tick(now:Float, pump:EventPump, window:WindowHandle,
-			?checkpoint:Null<String->Void>, ?before:Null<Float->Void>, ?after:Null<Float->Void>,
-			?onBack:Null<Void->Void>):Bool {
+			?checkpoint:(String) -> Void, ?before:(Float) -> Void, ?after:(Float) -> Void,
+			?onBack:() -> Void):Bool {
 		if (origin < 0 || complete || now < deadline(index)) return false;
 		scheduledAt = deadline(index);
 		var source = Handle(window.rawValue);
@@ -188,7 +188,7 @@ internal class ScriptedInput {
 			case BackRequest:
 				if (before != null) before(scheduledAt);
 				var backStarted = Instant.now();
-				var handler:Null<Void->Void> = onBack != null ? onBack : backHandler;
+				var handler:Null<() -> Void> = onBack ?? backHandler;
 				if (handler != null) handler();
 				if (after != null) after(backStarted.elapsed());
 				delivered++;
@@ -248,8 +248,9 @@ internal class ScriptedInput {
 		if (position.status != NativeKitTypes.Result.Ok)
 			throw Exception("Window position query failed: " + NativeKit.nk_last_error());
 		if (NativeKit.nk_window_set_bounds(window, position.out_x, position.out_y, width, height)
-			!= NativeKitTypes.Result.Ok)
+			!= NativeKitTypes.Result.Ok) {
 			throw Exception("Scripted resize failed: " + NativeKit.nk_last_error());
+		}
 	}
 }
 

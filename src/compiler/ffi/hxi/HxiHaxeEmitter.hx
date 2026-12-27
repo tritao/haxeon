@@ -8,7 +8,6 @@ import compiler.ffi.hxi.HxiModel.HxiInterface;
 import compiler.ffi.hxi.HxiModel.HxiParameter;
 import compiler.ffi.hxi.HxiModel.HxiType;
 import compiler.ffi.hxi.HxiNativeSignature.HxiFunctionAbi;
-import compiler.ffi.hxi.HxiProjectedModule;
 import compiler.ffi.hxi.HxiProjectionProfile.HxiResultErrorProjection;
 import compiler.ir.Ir.IrCNative;
 
@@ -122,8 +121,8 @@ class HxiHaxeEmitter {
 	public static function hasGeneratedOutputResult(parameters:Array<HxiParameter>, result:HxiType):Bool
 		return HxiWrapperEmitter.hasGeneratedOutputResult(parameters, result);
 
-	public static function spanCompanionInputs(semantics:compiler.ffi.hxi.HxiSemantics
-		.HxiSemanticFunction):Null<Map<Int, String>>
+	public static function spanCompanionInputs(semantics:compiler.ffi
+		.hxi.HxiSemantics.HxiSemanticFunction):Null<Map<Int, String>>
 		return HxiWrapperEmitter.spanCompanionInputs(semantics);
 
 	public static function spanElementType(value:HxiAbiValue, readable:Bool = false):Null<String>
@@ -187,15 +186,15 @@ class HxiHaxeEmitter {
 				&& profile.functionModule != null
 				&& profile.constantModule != profile.functionModule,
 			emitFunctions = moduleKind == null || moduleKind == "all" || moduleKind == "functions",
-			emitTypes = moduleKind == null || moduleKind == "all" || moduleKind == "types" || moduleKind == "functions"
-				&& !splitTypes,
+			emitTypes = moduleKind == null || moduleKind == "all" || moduleKind == "types" || (moduleKind == "functions"
+				&& !splitTypes),
 			emitConstants = moduleKind == null || moduleKind == "all" || moduleKind == "constants"
-				|| moduleKind == "functions" && !splitConstants;
+				|| (moduleKind == "functions" && !splitConstants);
 		// On Wasm, native code calls a callback through an exported entry function, named as a module-level function.
 		var callbackEntryModule = (profile == null || profile.packageName == null ? "" : profile.packageName + ".")
 			+ functionModule;
-		var callbackErrorType = profile != null
-			&& profile.callbackErrorType != null ? profile.callbackErrorType : "HxiCallbackError",
+		var callbackErrorType = (profile != null
+			&& profile.callbackErrorType != null) ? profile.callbackErrorType : "HxiCallbackError",
 			pointerCloseHelper = '__hxi_${model.name}_native_pointer_close',
 			pointerIsClosedHelper = '__hxi_${model.name}_native_pointer_is_closed',
 			pointerOwnedSlotHelper = '__hxi_${model.name}_native_pointer_owned_from_slot',

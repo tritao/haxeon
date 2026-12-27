@@ -20,11 +20,11 @@ internal class NativeInputAdapter {
 	var eventSubscription:Null<EventSubscription>;
 	var keySubscription:Null<EventSubscription>;
 	var redrawOnInput = false;
-	final eventListener:PlatformEvent->Void;
+	final eventListener:(PlatformEvent) -> Void;
 	/**
 		Phone form-factor override (EXOSUIT_FORM_FACTOR=phone): the left mouse button is delivered as touch pointer 0, so
 		the phone gestures work with a mouse. Other buttons are dropped, and a move without the button down is not a touch.
-	**/
+	 **/
 	public static var mouseAsTouch:Bool = false;
 	var mouseTouchDown:Bool = false;
 	/** Converts window logical coordinates into application layout coordinates. */
@@ -42,7 +42,7 @@ internal class NativeInputAdapter {
 	public function new(final context:UiContext, final source:Handle, ?accessibilitySource:Handle) {
 		if (context == null || !source.isValid())
 			throw Exception("Native input requires a UI context and window handle");
-		this.accessibilitySource = accessibilitySource == null ? source : accessibilitySource;
+		this.accessibilitySource = accessibilitySource ?? source;
 		window = WindowHandle(source.rawValue);
 		cursor = NativeCursorController(source);
 		attachedEvents = null;
@@ -99,11 +99,9 @@ internal class NativeInputAdapter {
 		pointerModifiers = UiModifier.empty();
 		heldModifierKeys = 0;
 		if (attachedEvents != null) {
-			if (keySubscription != null)
-				keySubscription.dispose();
+			keySubscription?.dispose();
 			keySubscription = null;
-			if (eventSubscription != null)
-				eventSubscription.dispose();
+			eventSubscription?.dispose();
 			eventSubscription = null;
 			attachedEvents = null;
 			context.setPointerCaptureHandler(null);
@@ -121,10 +119,11 @@ internal class NativeInputAdapter {
 				pointerX = x;
 				pointerY = y;
 				if (mouseAsTouch) {
-					if (mouseTouchDown)
+					if (mouseTouchDown) {
 						context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers,
 							touchPointerId(0),
 							UiEventData.Touch(UiTouchData(TouchTool.Finger, 1.0, 0.0, 0.0)));
+					}
 					return true;
 				}
 				context.pointerMove(x / coordinateScale, y / coordinateScale, pointerModifiers);
@@ -151,12 +150,14 @@ internal class NativeInputAdapter {
 					}
 					return true;
 				}
-				if (action == InputAction.Press)
+				if (action == InputAction.Press) {
 					context.pointerDown(x / coordinateScale, y / coordinateScale, button.rawValue,
 						UiModifier.fromRaw(modifiers.rawValue));
-				else if (action == InputAction.Release)
+				}
+				else if (action == InputAction.Release) {
 					context.pointerUp(x / coordinateScale, y / coordinateScale, button.rawValue,
 						UiModifier.fromRaw(modifiers.rawValue));
+				}
 				action == InputAction.Press || action == InputAction.Release;
 			case PointerScroll(eventSource, deltaX, deltaY, device) if (matches(eventSource)):
 				context.scroll(pointerX / coordinateScale, pointerY / coordinateScale, deltaX / coordinateScale,
@@ -170,10 +171,11 @@ internal class NativeInputAdapter {
 					// unavailable. Reconcile the drag against the platform button state.
 					var button = context.events.capturedPointerButton();
 					try {
-						if (button != null)
+						if (button != null) {
 							context.pointerReenter(NativeKit.nk_pointer_button_get_state_checked(window,
 								NativeKitTypes.NativeKitTypesEnumDecoders.decodePointerButton(button))
 								== InputAction.Press, pointerX / coordinateScale, pointerY / coordinateScale);
+						}
 					} catch (_:Exception) {}
 				}
 				true;
@@ -182,7 +184,9 @@ internal class NativeInputAdapter {
 					pointerModifiers = UiModifier.empty();
 					heldModifierKeys = 0;
 					context.windowFocusLost();
-				} else context.windowFocusGained();
+				} else {
+					context.windowFocusGained();
+				}
 				true;
 			case PlatformEvent.Key(eventSource, key, scancode, action, modifiers)
 				if (matches(eventSource)):
@@ -204,18 +208,22 @@ internal class NativeInputAdapter {
 				pointerY = y;
 				var routedId = touchPointerId(pointerId);
 				var data = UiEventData.Touch(UiTouchData(tool, pressure, tiltX, tiltY));
-				if (action == TouchAction.Begin)
+				if (action == TouchAction.Begin) {
 					context.pointerDown(x / coordinateScale, y / coordinateScale, 0,
 						UiModifier.fromRaw(modifiers.rawValue), routedId, data);
-				else if (action == TouchAction.Move)
+				}
+				else if (action == TouchAction.Move) {
 					context.pointerMove(x / coordinateScale, y / coordinateScale,
 						UiModifier.fromRaw(modifiers.rawValue), routedId, data);
-				else if (action == TouchAction.End)
+				}
+				else if (action == TouchAction.End) {
 					context.pointerUp(x / coordinateScale, y / coordinateScale, 0,
 						UiModifier.fromRaw(modifiers.rawValue), routedId, data);
-				else if (action == TouchAction.Cancel)
+				}
+				else if (action == TouchAction.Cancel) {
 					context.pointerCancel(routedId, x / coordinateScale, y / coordinateScale,
 						UiModifier.fromRaw(modifiers.rawValue), data);
+				}
 				action == TouchAction.Begin || action == TouchAction.Move || action == TouchAction.End
 					|| action == TouchAction.Cancel;
 			case _:
@@ -226,9 +234,10 @@ internal class NativeInputAdapter {
 	/** Mouse move/wheel events omit modifiers; retain ordered window input state. */
 	function snapshotModifiers(modifiers:UiModifier):Void {
 		pointerModifiers = modifiers;
-		for (index in 0...4)
+		for (index in 0...4) {
 			if ((modifiers.rawValue & (1 << index)) == 0)
 				heldModifierKeys &= ~((1 << index) | (1 << (index + 4)));
+		}
 	}
 
 	function dispatchKey(key:nativekit.ffi.NativeKitTypes.Key, scancode:Int, action:InputAction,
@@ -362,8 +371,7 @@ internal class NativeCursorController {
 			keys.push(key);
 		for (key in keys) {
 			var owner = cursors.get(key);
-			if (owner != null)
-				owner.close();
+			owner?.close();
 			cursors.remove(key);
 		}
 	}

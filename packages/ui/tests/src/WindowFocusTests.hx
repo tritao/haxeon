@@ -23,8 +23,10 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var children:Array<Keyed> = [];
-		if (showFirst) children.push(new Keyed("first",
-			new CanvasView((_, _) -> {}, style, "First")));
+		if (showFirst) {
+			children.push(new Keyed("first",
+				new CanvasView((_, _) -> {}, style, "First")));
+		}
 		children.push(new Keyed("second", new CanvasView((_, _) -> {}, style, "Second")));
 		var root = new Column(children).build(context).node();
 		for (child in root.children) child.focusable = true;
@@ -52,8 +54,8 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 			lost++;
 		});
 		check(context.focusWidget(first), "initial focus");
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		check(context.focus.focusedId == null && lost == 1, "loss clears focus once");
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(first) && gained == 2,
@@ -61,22 +63,22 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
 		check(gained == 2, "duplicate activation must not refocus");
 		// A background frame rebuild must not lose the remembered stable ID.
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		context.submit(view, frame);
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
 		check(context.focus.focusedId != null && context.focus.focusedId.equals(first), "restore after rebuild");
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		context.clearFocus();
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
 		check(context.focus.focusedId == null, "explicit clear cancels restoration");
 		context.focusWidget(first);
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		context.focusWidget(second);
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
 		var restored = context.focus.focusedId;
 		check(restored != null && restored.equals(second), "activation must preserve a newer focus choice");
 		context.focusWidget(first);
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		view.showFirst = false;
 		context.submit(view, frame);
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
@@ -84,7 +86,7 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 		view.showFirst = true;
 		context.submit(view, frame);
 		context.focusWidget(first);
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		view.enableFirst = false;
 		context.submit(view, frame);
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));
@@ -92,7 +94,7 @@ import nativekit.ffi.NativeKitTypes.WindowStateFlags;
 		view.enableFirst = true;
 		context.submit(view, frame);
 		context.focusWidget(first);
-		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
+		input.consume(WindowStateChanged(source, WindowStateFlags.empty()));
 		view.trapSecond = true;
 		context.submit(view, frame);
 		input.consume(WindowStateChanged(source, WindowStateFlags.Active));

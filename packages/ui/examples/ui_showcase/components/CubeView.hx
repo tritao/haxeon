@@ -32,8 +32,9 @@ class CubeView implements Stateful<CubeViewPainter> {
 	public function new(key:String, rotation:Float, label:String, ?style:LayoutStyle,
 			animated:Bool = false, speed:Float = 0.12) {
 		if (key == null || key.length == 0 || label == null || label.length == 0 || !rotation.isFinite()
-			|| !speed.isFinite() || speed <= 0.0)
+			|| !speed.isFinite() || speed <= 0.0) {
 			throw Exception("Cube views require a stable key, finite rotation, and accessible label");
+		}
 		this.key = key;
 		this.rotation = rotation;
 		this.label = label;
@@ -65,7 +66,7 @@ class CubeView implements Stateful<CubeViewPainter> {
 
 /** A cube view's state while it is mounted: its surface and its spin. */
 class CubeViewPainter implements Disposable {
-	static inline var TwoPi:Float = 6.283185307179586;
+	static inline final TwoPi:Float = 6.283185307179586;
 	final surface:MeshSurface;
 	final scheduler:AnimationScheduler;
 	final loop:LoopAnimation;
@@ -102,8 +103,7 @@ class CubeViewPainter implements Disposable {
 	}
 
 	public function dispose():Void {
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 		surface.dispose();
 	}

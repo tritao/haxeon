@@ -58,12 +58,14 @@ class DspEvent {
 	public static function oscillatorParameter(instrument:DspInstrument, oscillatorIndex:Int,
 			parameter:DspOscillatorParameter, value:Float,
 			frameOffset:Int = 0):DspEvent {
-		if (instrument == null)
+		if (instrument == null) {
 			throw BindingError.invalidArgument("DspEvent.oscillatorParameter",
 				"DSP oscillator parameter instrument must not be null");
-		if (oscillatorIndex < 0)
+		}
+		if (oscillatorIndex < 0) {
 			throw BindingError.invalidArgument("DspEvent.oscillatorParameter",
 				"DSP oscillator parameter index must not be negative");
+		}
 		return DspEvent(DspEventKind.OscillatorParameter, frameOffset, instrument, 0, 0, 0.0, null, parameter,
 			value, oscillatorIndex);
 	}
@@ -72,9 +74,10 @@ class DspEvent {
 	public static function parameterRamp(instrument:DspInstrument, parameter:DspParameter, startValue:Float,
 			endValue:Float, durationFrames:Int,
 			frameOffset:Int = 0):DspEvent {
-		if (instrument == null)
+		if (instrument == null) {
 			throw BindingError.invalidArgument("DspEvent.parameterRamp",
 				"DSP parameter ramp instrument must not be null");
+		}
 		validateRampDuration(durationFrames);
 		if (parameter == DspParameter.Waveform)
 			throw BindingError.invalidArgument("DspEvent.parameterRamp", "DSP parameter ramp cannot target a waveform");
@@ -87,15 +90,18 @@ class DspEvent {
 	public static function oscillatorParameterRamp(instrument:DspInstrument, oscillatorIndex:Int,
 			parameter:DspOscillatorParameter,
 			startValue:Float, endValue:Float, durationFrames:Int, frameOffset:Int = 0):DspEvent {
-		if (instrument == null)
+		if (instrument == null) {
 			throw BindingError.invalidArgument("DspEvent.oscillatorParameterRamp",
 				"DSP oscillator parameter ramp instrument must not be null");
-		if (oscillatorIndex < 0)
+		}
+		if (oscillatorIndex < 0) {
 			throw BindingError.invalidArgument("DspEvent.oscillatorParameterRamp",
 				"DSP oscillator parameter ramp index must not be negative");
-		if (parameter == DspOscillatorParameter.Waveform)
+		}
+		if (parameter == DspOscillatorParameter.Waveform) {
 			throw BindingError.invalidArgument("DspEvent.oscillatorParameterRamp",
 				"DSP parameter ramp cannot target a waveform");
+		}
 		validateRampDuration(durationFrames);
 		return DspEvent(DspEventKind.OscillatorParameterRamp, frameOffset, instrument, 0, 0, 0.0, null, parameter,
 			startValue,
@@ -103,9 +109,10 @@ class DspEvent {
 	}
 
 	static function validateRampDuration(durationFrames:Int):Void {
-		if (durationFrames <= 0)
+		if (durationFrames <= 0) {
 			throw BindingError.invalidArgument("DspEvent.validateRampDuration",
 				"DSP parameter ramp duration must be positive");
+		}
 	}
 
 	@:allow(haxeon.audio.dsp.DspEngine)

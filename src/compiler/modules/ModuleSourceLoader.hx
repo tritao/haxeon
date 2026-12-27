@@ -162,7 +162,7 @@ class ModuleSourceLoader {
 		// A file is the module its package declaration names: under a package-scoped root, "Runner.hx" declaring
 		// `package app` is app.Runner, not a root-package Runner that a plain root would also reach; and one declaring no
 		// package is Runner alone (`ModulePath.inPackageRoot`), not app.Runner as well.
-		return declaresOther(text, packageOf(name)) || stripped && !scopedAs(text, segments, root.prefixNames, name)
+		return declaresOther(text, packageOf(name)) || (stripped && !scopedAs(text, segments, root.prefixNames, name))
 			? null : {path: path, text: text};
 	}
 
@@ -186,15 +186,15 @@ class ModuleSourceLoader {
 	}
 
 	/** Uses a private loader so diagnostic searches cannot populate the build’s lookup caches. */
-	public function visitSources(matches:String->Bool, visit:ModuleState->Void):Void {
+	public function visitSources(matches:(String) -> Bool, visit:(ModuleState) -> Void):Void {
 		var seen:Map<String, ModuleState> = [];
 		var loader = copy();
 		for (root in loader.roots)
 			loader.visitDirectory(root.path, "", root.packagePrefix, matches, seen, visit, [], root.excludedSubdir);
 	}
 
-	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:String->Bool,
-			seen:Map<String, ModuleState>, visit:ModuleState->Void, ancestors:Array<String>,
+	function visitDirectory(directory:String, packageName:String, packageRoot:Null<String>, matches:(String) -> Bool,
+			seen:Map<String, ModuleState>, visit:(ModuleState) -> Void, ancestors:Array<String>,
 			excludedSubdir:Null<String> = null):Void {
 		var real = Paths.key(FileSystem.fullPath(directory));
 		if (ancestors.indexOf(real) >= 0)
@@ -238,7 +238,7 @@ class ModuleSourceLoader {
 	 * The name of each module the standard library roots hold whose source is `available`, sorted, whether or not this
 	 * build loads it.
 	 */
-	public function standardModuleNames(available:SourceFile->Bool):Array<String> {
+	public function standardModuleNames(available:(SourceFile) -> Bool):Array<String> {
 		var seen:Map<String, ModuleState> = [], names:Array<String> = [], loader = copy();
 		for (root in loader.roots)
 			if (root.isStandardLibrary && root.packagePrefix == null)
@@ -317,8 +317,8 @@ class ModuleSourceLoader {
 					var path = directory + "/" + entry,
 						text = FileVersion.readSource(path);
 					if (declaresOther(text, packageName)
-						|| root.packagePrefix != null && relativePackage != packageName
-						&& !scopedAs(text, moduleName.split("."), root.prefixNames, moduleName))
+						|| (root.packagePrefix != null && relativePackage != packageName
+						&& !scopedAs(text, moduleName.split("."), root.prefixNames, moduleName)))
 						continue;
 					var state = new ModuleState(moduleName, new SourceFile(path, text, root.isStandardLibrary));
 					state.packageCode = root.packageCode;

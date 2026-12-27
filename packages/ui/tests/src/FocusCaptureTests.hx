@@ -16,7 +16,9 @@ import std.test.Expect;
 		root.on(kind, event -> {
 			var current = event.currentTarget;
 			if (!event.target.equals(target.id) || event.phase != UiEventPhase.Capture
-				|| current == null || !current.equals(root.id)) throw new Exception("Invalid captured focus event");
+				|| current == null || !current.equals(root.id)) {
+				throw new Exception("Invalid captured focus event");
+			}
 			seen.push("root");
 			if (detach) wrapper.detach();
 		}, UiEventPhase.Capture);
@@ -52,5 +54,7 @@ import std.test.Expect;
 	detach = true;
 	events.focusEvent(target.id, UiEventKind.Focus);
 	if (seen.join(",") != "root,wrapper,target-capture,target" || wrapper.parent != null
-		|| bubbles != 0) return Expect.fail("check 3");
+		|| bubbles != 0) {
+		return Expect.fail("check 3");
+	}
 }

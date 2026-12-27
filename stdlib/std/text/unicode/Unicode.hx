@@ -6,7 +6,7 @@ import std.text.unicode.Tables;
 /**
 	The Unicode properties std.text and std.regex read, from `Tables`: each table is decoded the first time it is read, and
 	a program carries only the tables its calls reach. Code points are Unicode scalars, 0 to 0x10FFFF.
-**/
+ **/
 @:threadSafe
 internal class Unicode {
 	static final lock = std.thread.Mutex();
@@ -33,7 +33,7 @@ internal class Unicode {
 	/**
 		The code points of the general category (or group of them, such as `L` or `Letter`) named `name`, matched loosely,
 		as sorted inclusive ranges; null when no category has that name.
-	**/
+	 **/
 	public static function namedCategoryRanges(name:String):Null<Array<Int>> {
 		var wanted = loose(name), names = Tables.categoryNames();
 		for (entry in Tables.categoryAliases()) {
@@ -211,7 +211,7 @@ internal class Unicode {
 	/**
 		`ranges` (sorted inclusive pairs) with every code point added that folds as one of theirs does: what a
 		case-insensitive match of the set takes. Unsorted; the caller normalizes.
-	**/
+	 **/
 	public static function foldClosure(ranges:Array<Int>):Array<Int> {
 		var out = ranges.copy();
 		for (orbit in orbits()) {

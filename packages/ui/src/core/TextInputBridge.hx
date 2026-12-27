@@ -140,13 +140,13 @@ class TextInputBridge implements Disposable {
 		method sees an empty document, so it composes new text rather than editing the control's. Only the control that
 		activated the bridge (`activate(owner)`) publishes; for any other owner this does nothing. An unchanged caret is
 		not published again.
-	**/
+	 **/
 	public function publishCaret(owner:NodeId, cursor:Rect, inputType:TextInputType = TextInputType.Text,
 			?flags:TextInputFlags):Void {
 		ensureLive();
 		if (!isOwner(owner))
 			return;
-		update(emptyWindow, 0, 0, 0, -1, -1, inputType, flags == null ? TextInputFlags.empty() : flags, cursor,
+		update(emptyWindow, 0, 0, 0, -1, -1, inputType, flags ?? TextInputFlags.empty(), cursor,
 			emptyRects, emptyRects);
 	}
 
@@ -163,8 +163,9 @@ class TextInputBridge implements Disposable {
 			selectionRects:Array<TextRangeRect>, compositionRects:Array<TextRangeRect>, action:Int = 0):Void {
 		ensureLive();
 		if (surface == null || surface.isDisposed() || !requestedActive || cursor == null
-			|| (platformChecked && !platformSupported))
+			|| (platformChecked && !platformSupported)) {
 			return;
+		}
 		var cursorX = cursor.x;
 		var cursorY = cursor.y;
 		var cursorWidth = cursor.width;
@@ -176,8 +177,9 @@ class TextInputBridge implements Disposable {
 			cursorHeight *= coordinateScale;
 		}
 		if (!Math.isFinite(cursorX) || !Math.isFinite(cursorY) || !Math.isFinite(cursorWidth)
-			|| !Math.isFinite(cursorHeight))
+			|| !Math.isFinite(cursorHeight)) {
 			return;
+		}
 		if (coordinateScale != 1.0) {
 			selectionRects = scaleRects(selectionRects);
 			compositionRects = scaleRects(compositionRects);
@@ -209,7 +211,9 @@ class TextInputBridge implements Disposable {
 			published = state;
 		}
 		if (!stateChanged && publishedGeometry && matchesRects(selectionRects, publishedSelection)
-			&& matchesRects(compositionRects, publishedComposition)) return;
+			&& matchesRects(compositionRects, publishedComposition)) {
+			return;
+		}
 		var result = TextInput.updateGeometryResult(activeSurface, selectionStart, selectionEnd,
 			compositionStart, compositionEnd, encodeRangeRects(selectionRects),
 			encodeRangeRects(compositionRects));
@@ -245,11 +249,13 @@ class TextInputBridge implements Disposable {
 	function activatePlatform():Void {
 		var activeSurface = surface;
 		if (platformActive || (platformChecked && !platformSupported) || activeSurface == null
-			|| activeSurface.isDisposed())
+			|| activeSurface.isDisposed()) {
 			return;
+		}
 		if (checkPlatformResult(TextInput.setActiveResult(activeSurface, true),
-			"text-input activation"))
+			"text-input activation")) {
 			platformActive = true;
+		}
 	}
 
 	function deactivatePlatform():Void {
@@ -258,9 +264,10 @@ class TextInputBridge implements Disposable {
 		publishedSelection.truncate(0);
 		publishedComposition.truncate(0);
 		var activeSurface = surface;
-		if (platformActive && platformSupported && activeSurface != null && !activeSurface.isDisposed())
+		if (platformActive && platformSupported && activeSurface != null && !activeSurface.isDisposed()) {
 			checkPlatformResult(TextInput.setActiveResult(activeSurface, false),
 				"text-input deactivation");
+		}
 		platformActive = false;
 	}
 
@@ -293,7 +300,9 @@ class TextInputBridge implements Disposable {
 			var offset = index * 7;
 			if (rect == null || values[offset] != rect.x || values[offset + 1] != rect.y || values[offset + 2]
 				!= rect.width || values[offset + 3] != rect.height || values[offset + 4] != rect.start || values[offset
-				+ 5] != rect.end || values[offset + 6] != (rect.visualLeftIsStart ? 1 : 0)) return false;
+				+ 5] != rect.end || values[offset + 6] != (rect.visualLeftIsStart ? 1 : 0)) {
+				return false;
+			}
 		}
 		return true;
 	}
@@ -329,8 +338,9 @@ class TextInputBridge implements Disposable {
 		for (index in 0...rects.length) {
 			var rect = rects[index];
 			if (rect == null || rect.start < 0 || rect.end < rect.start || !finite(rect.x) || !finite(rect.y)
-				|| !finite(rect.width) || !finite(rect.height) || rect.width < 0.0 || rect.height < 0.0)
+				|| !finite(rect.width) || !finite(rect.height) || rect.width < 0.0 || rect.height < 0.0) {
 				throw Exception("Text input range geometry contains an invalid rectangle");
+			}
 			var offset = index * 32;
 			bytes.setInt32(offset, 32);
 			bytes.setFloat(offset + 4, rect.x);
@@ -351,7 +361,7 @@ class TextInputBridge implements Disposable {
 /**
 	A bounded UTF-8 window with absolute document code-point offsets, and the selection as reported with it: clamped
 	into the window, since platform text input requires it there, when a selection reaches past it.
-**/
+ **/
 internal class TextInputWindow {
 	public final text:String;
 	public final selectionStart:CodepointOffset;
@@ -360,8 +370,8 @@ internal class TextInputWindow {
 	public function new(text:String, public final start:CodepointOffset, public final end:CodepointOffset,
 			?selectionStart:CodepointOffset,
 			?selectionEnd:CodepointOffset) {
-		this.text = text == null ? "" : text;
-		this.selectionStart = selectionStart == null ? start : selectionStart;
-		this.selectionEnd = selectionEnd == null ? this.selectionStart : selectionEnd;
+		this.text = text ?? "";
+		this.selectionStart = selectionStart ?? start;
+		this.selectionEnd = selectionEnd ?? this.selectionStart;
 	}
 }

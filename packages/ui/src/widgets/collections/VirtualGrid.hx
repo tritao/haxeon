@@ -37,7 +37,7 @@ import haxeon.ui.widgets.collections.VirtualWindow.VirtualRange;
 import haxeon.ui.widgets.collections.VirtualWindow.VirtualRows;
 /** Fixed-row virtual grid with optional variable-width columns. */
 struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("virtual-grid");
+	static final SlotKey = Key("virtual-grid");
 
 	/** The kind of component it is, "virtual-grid". */
 	public static final Kind = StyleType("virtual-grid");
@@ -49,7 +49,6 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	public static final Rules:Array<StyleRule> = [
 		ThemeRules.border(CellType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
 	];
-
 
 	/** How many rows the grid has. */
 	public final rowCount:Int;
@@ -75,12 +74,12 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 	 */
 	public final controller:Null<Shared<ScrollController>>;
 
-	final cellBuilder:Builder<Int->Int->View>;
-	final keyForCell:Null<Builder<Int->Int->String>>;
-	final onCellActivate:Null<Handler<Int->Int->Void>>;
-	final cellSelected:Null<Builder<Int->Int->Bool>>;
-	final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>;
-	final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>;
+	final cellBuilder:Builder<(Int, Int) -> View>;
+	final keyForCell:Null<Builder<(Int, Int) -> String>>;
+	final onCellActivate:Null<Handler<(Int, Int) -> Void>>;
+	final cellSelected:Null<Builder<(Int, Int) -> Bool>>;
+	final onCellKeyDown:Null<Handler<(Int, Int, NodeId, UiEvent) -> Void>>;
+	final onCellBuilt:Null<Handler<(Int, Int, NodeId) -> Void>>;
 	final columnWidths:Null<Array<Float>>;
 	final fallbackViewportWidth:Float;
 	final fallbackViewportHeight:Float;
@@ -93,23 +92,24 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 			columnCount:Int,
 			rowHeight:Float,
 			columnWidth:Float,
-			escaping cellBuilder:Int->Int->View,
+			escaping cellBuilder:(Int, Int) -> View,
 			?viewportStyle:LayoutStyle,
-			?keyForCell:Int->Int->String,
+			?keyForCell:(Int, Int) -> String,
 			?controller:ScrollController,
 			viewportWidth:Float = 320.0,
 			viewportHeight:Float = 240.0,
-			?onCellActivate:Int->Int->Void,
-			?cellSelected:Int->Int->Bool,
-			?onCellKeyDown:Int->Int->NodeId->UiEvent->Void,
-			?onCellBuilt:Int->Int->NodeId->Void,
+			?onCellActivate:(Int, Int) -> Void,
+			?cellSelected:(Int, Int) -> Bool,
+			?onCellKeyDown:(Int, Int, NodeId, UiEvent) -> Void,
+			?onCellBuilt:(Int, Int, NodeId) -> Void,
 			?columnWidths:Array<Float>,
 			?virtualization:VirtualizationPolicy) {
 		if (rowCount < 0
 			|| columnCount < 0 || rowHeight <= 0.0 || columnWidth <= 0.0 || !finite(rowHeight) || !finite(columnWidth)
 			|| cellBuilder == null || viewportWidth <= 0.0 || viewportHeight <= 0.0 || !finite(viewportWidth)
-			|| !finite(viewportHeight))
+			|| !finite(viewportHeight)) {
 			throw Exception("VirtualGrid requires stable keys, valid dimensions, and a cell builder");
+		}
 		this.rowCount = rowCount;
 		this.columnCount = columnCount;
 		this.rowHeight = rowHeight;
@@ -121,14 +121,21 @@ struct VirtualGrid implements Stateful<VirtualGridState> implements Equatable {
 		this.onCellKeyDown = onCellKeyDown == null ? null : Handler(onCellKeyDown);
 		this.onCellBuilt = onCellBuilt == null ? null : Handler(onCellBuilt);
 		if (columnWidths != null
-			&& columnWidths.length != columnCount)
+			&& columnWidths.length != columnCount) {
 			throw Exception("VirtualGrid column extents must match the column count");
-		if (columnWidths != null) for (width in columnWidths) if (width <= 0.0
-			|| !finite(width)) throw Exception("VirtualGrid column extents must be finite and positive");
-		this.columnWidths = columnWidths == null ? null : columnWidths.copy();
-		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
-		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
-			viewportHeight) : viewportStyle;
+		}
+		if (columnWidths != null) {
+			for (width in columnWidths) {
+				if (width <= 0.0
+					|| !finite(width)) {
+					throw Exception("VirtualGrid column extents must be finite and positive");
+				}
+			}
+		}
+		this.columnWidths = columnWidths?.copy();
+		this.virtualization = virtualization ?? VirtualizationPolicy();
+		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportWidth,
+			viewportHeight);
 		this.controller = controller == null ? null : Shared(controller);
 		this.fallbackViewportWidth = viewportWidth;
 		this.fallbackViewportHeight = viewportHeight;
@@ -236,12 +243,12 @@ private struct VirtualGridRow implements Component implements Equatable {
 			final beforeWidth:Float,
 			final afterWidth:Float,
 			final contentWidth:Float,
-			final cellBuilder:Builder<Int->Int->View>,
-			final keyForCell:Null<Builder<Int->Int->String>>,
-			final onCellActivate:Null<Handler<Int->Int->Void>>,
-			final cellSelected:Null<Builder<Int->Int->Bool>>,
-			final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>,
-			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>) {}
+			final cellBuilder:Builder<(Int, Int) -> View>,
+			final keyForCell:Null<Builder<(Int, Int) -> String>>,
+			final onCellActivate:Null<Handler<(Int, Int) -> Void>>,
+			final cellSelected:Null<Builder<(Int, Int) -> Bool>>,
+			final onCellKeyDown:Null<Handler<(Int, Int, NodeId, UiEvent) -> Void>>,
+			final onCellBuilt:Null<Handler<(Int, Int, NodeId) -> Void>>) {}
 
 	/** A row is a component, so what its cells read runs it again alone. */
 	public function kind():StyleType
@@ -255,7 +262,9 @@ private struct VirtualGridRow implements Component implements Equatable {
 			for (column in firstColumn...lastColumn) {
 				var cellKey = keyForCell == null ? '$rowIndex:$column' : keyForCell.call(rowIndex, column);
 				if (cellKey == null
-					|| cellKey.isEmpty()) throw Exception('VirtualGrid cell $rowIndex,$column has an empty key');
+					|| cellKey.isEmpty()) {
+					throw Exception('VirtualGrid cell $rowIndex,$column has an empty key');
+				}
 				var cell = cellBuilder.call(rowIndex, column);
 				if (cell == null) throw Exception('VirtualGrid cell builder returned null for $rowIndex,$column');
 				var cellWidth = columnWidths == null ? columnWidth : columnWidths[column];
@@ -287,7 +296,6 @@ private struct VirtualGridRow implements Component implements Equatable {
 private struct VirtualGridCell implements View implements Equatable {
 	static final SlotKey = Key("cell");
 
-
 	final child:Child;
 
 	public function new(child:View,
@@ -297,10 +305,10 @@ private struct VirtualGridCell implements View implements Equatable {
 			final columnWidth:Float,
 			final rowIndex:Int,
 			final columnIndex:Int,
-			final onCellActivate:Null<Handler<Int->Int->Void>>,
-			final cellSelected:Null<Builder<Int->Int->Bool>>,
-			final onCellKeyDown:Null<Handler<Int->Int->NodeId->UiEvent->Void>>,
-			final onCellBuilt:Null<Handler<Int->Int->NodeId->Void>>)
+			final onCellActivate:Null<Handler<(Int, Int) -> Void>>,
+			final cellSelected:Null<Builder<(Int, Int) -> Bool>>,
+			final onCellKeyDown:Null<Handler<(Int, Int, NodeId, UiEvent) -> Void>>,
+			final onCellBuilt:Null<Handler<(Int, Int, NodeId) -> Void>>)
 		this.child = Child(child);
 
 	public function build(context:BuildContext):ViewRoot {
@@ -327,11 +335,11 @@ private struct VirtualGridCell implements View implements Equatable {
 				actions: onCellActivate != null ? AccessibilityAction.Activate : AccessibilityAction.empty(), rowCount:,
 				columnCount:, rowIndex:, columnIndex:);
 			if (onCellActivate != null) {
-				final activated:Handler<Int->Int->Void> = onCellActivate;
+				final activated:Handler<(Int, Int) -> Void> = onCellActivate;
 				node.onActivate((_:UiEvent) -> activated.call(rowIndex, columnIndex));
 			}
 			if (onCellKeyDown != null) {
-				final keyed:Handler<Int->Int->NodeId->UiEvent->Void> = onCellKeyDown;
+				final keyed:Handler<(Int, Int, NodeId, UiEvent) -> Void> = onCellKeyDown;
 				node.on(UiEventKind.KeyDown, (event:UiEvent) -> keyed.call(rowIndex, columnIndex, node.id, event));
 			}
 			onCellBuilt?.call(rowIndex, columnIndex, node.id);

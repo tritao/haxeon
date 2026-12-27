@@ -18,7 +18,6 @@ class PriorityQueue<T:Comparable> {
 		inline get return heap.length;
 	}
 
-
 	/** Whether no value is held. */
 	public function isEmpty():Bool
 		return heap.length == 0;

@@ -207,8 +207,8 @@ class HxiCNativeEmitter {
 						aggregateDescriptors), fn.callConvention),
 					arguments: arguments,
 					argumentModes: argumentModes,
-					result: resultContract.managedBytes
-						|| fixedResult != null ? ManagedBytes : fn.semantics.result.match(NativeSpan(_, _))
+					result: (resultContract.managedBytes
+						|| fixedResult != null) ? ManagedBytes : fn.semantics.result.match(NativeSpan(_, _))
 						? IrType.RawPtr : irType(returnValue.code, true),
 					pointerOwnership: resultContract.ownership,
 					pointerRelease: resultContract.release,
@@ -235,8 +235,8 @@ class HxiCNativeEmitter {
 						aggregateDescriptors), fn.callConvention),
 					arguments: frameArguments,
 					argumentModes: frameModes,
-					result: resultContract.managedBytes
-						|| fixedResult != null ? ManagedBytes : fn.semantics.result.match(NativeSpan(_, _))
+					result: (resultContract.managedBytes
+						|| fixedResult != null) ? ManagedBytes : fn.semantics.result.match(NativeSpan(_, _))
 						? IrType.RawPtr : irType(returnValue.code, true),
 					pointerOwnership: resultContract.ownership,
 					pointerRelease: resultContract.release,
@@ -596,7 +596,7 @@ class HxiCNativeEmitter {
 	/**
 		`value` as a literal of a 64-bit value: decimal, which reads as an `Int64` beyond the `Int` range and widens to one
 		within it, except the least value, whose magnitude no decimal literal reaches.
-	**/
+	 **/
 	public static function int64Literal(value:haxe.Int64):String
 		return haxe.Int64.compare(value, haxe.Int64.make(0x80000000, 0)) == 0
 			? "0x8000000000000000" : haxe.Int64.toStr(value);
@@ -610,7 +610,7 @@ class HxiCNativeEmitter {
 	/**
 		Exact union of consecutive declared codes; gaps remain rejected. `wide` codes are 64-bit, tested against an `Int64`; the
 		others are the `Int` their low 32 bits make.
-	**/
+	 **/
 	public static function nativeEnumCodeGuard(values:Array<String>, wide:Bool):String {
 		var codes:Array<haxe.Int64> = [], seen:Map<String, Bool> = [];
 		for (value in values) {
@@ -662,7 +662,7 @@ class HxiCNativeEmitter {
 	/**
 		The native integer `raw` as the type `value` projects to: flags masked to their declared bits, a closed enum checked by
 		its decoder, a plain integer itself.
-	**/
+	 **/
 	public static function nativeIntegerRead(value:HxiAbiValue, raw:String, abi:HxiAbi,
 			profile:Null<HxiProjectionProfile>):String {
 		var mask = nativeFlagsMask(value, abi);

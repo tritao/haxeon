@@ -308,14 +308,14 @@ class ProgramFacts {
 	 */
 	public function inputState(profile:TargetProfile):String {
 		var out = new StringBuf();
-		function section(label:String, keys:Array<String>, render:String->String):Void {
+		function section(label:String, keys:Array<String>, render:(String) -> String):Void {
 			keys.sort(Reflect.compare);
 			out.add(label + "{");
 			for (key in keys)
 				out.add(key.length + ":" + key + "=" + render(key) + ",");
 			out.add("}\n");
 		}
-		function symbolSection(label:String, ids:Array<SymbolId>, render:SymbolId->String):Void {
+		function symbolSection(label:String, ids:Array<SymbolId>, render:(SymbolId) -> String):Void {
 			var entries = [for (id in ids) {name: id.name(), id: id}];
 			entries.sort((a, b) -> Reflect.compare(a.name, b.name));
 			out.add(label + "{");
@@ -524,7 +524,7 @@ class ProgramFacts {
 		var count = 0;
 		for (key => value in a) {
 			var other = b.get(key);
-			if (other == null || other != value && Std.string(other) != Std.string(value))
+			if (other == null || (other != value && Std.string(other) != Std.string(value)))
 				return false;
 			count++;
 		}

@@ -160,8 +160,8 @@ class BuiltinMethodCalls {
 			case TNullable(inner): inner;
 			default: element;
 		};
-		return session.relations.isValueClass(base) || isEnumValue(base)
-			|| isDynamicType(base) ? "value_index_of" : "index_of";
+		return (session.relations.isValueClass(base) || isEnumValue(base)
+			|| isDynamicType(base)) ? "value_index_of" : "index_of";
 	}
 
 	function requestArrayValueEquality(element:CompilerType, span:SourceSpan):Void {
@@ -1024,7 +1024,7 @@ class BuiltinMethodCalls {
 	 * `pop` and `shift` as Haxe types them: `Null<T>`, null when the array is empty (the runtime operation itself requires an
 	 * element). The receiver is evaluated once.
 	 */
-	function takeOrNullId(receiverId:TypedExprId, element:CompilerType, take:TypedExprId->TypedExprId,
+	function takeOrNullId(receiverId:TypedExprId, element:CompilerType, take:(TypedExprId) -> TypedExprId,
 			span:SourceSpan):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		var resultType:CompilerType = switch element {

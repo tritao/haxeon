@@ -109,7 +109,7 @@ class SpecializationMembers {
 	 * Whether the notes `has` answers ask for member `method` of `owner`, a specialization of `declaration` whose members are on
 	 * demand (`DemandDeclarations`).
 	 */
-	public static function wanted(declaration:AstClass, method:AstFunction, owner:String, has:String->Bool):Bool {
+	public static function wanted(declaration:AstClass, method:AstFunction, owner:String, has:(String) -> Bool):Bool {
 		var name = method.name;
 		if (alwaysTyped(declaration, method) || has(REFLECTION) || has(owner + "." + name) || has(FIELD_READ + name)
 			|| has(declaration.name + "." + name))
@@ -126,7 +126,8 @@ class SpecializationMembers {
 	 * (`DemandDeclarations.concerns`), as typed or as released (`TypedFunction.releasedReaches`); nothing for a general body
 	 * (`generalBody`), and no read by name for the runtime's reflection (`readsForCallers`).
 	 */
-	public static function notesOfFunction(fn:TypedFunction, declarations:DemandDeclarations, note:String->Void):Void {
+	public static function notesOfFunction(fn:TypedFunction, declarations:DemandDeclarations,
+			note:(String) -> Void):Void {
 		if (generalBody(fn, declarations))
 			return;
 		var forCallers = readsForCallers(fn.name);
@@ -143,7 +144,7 @@ class SpecializationMembers {
 	/** Gives `note` what field initializer `value` reaches that concerns the members of specializations of `declarations`. */
 	public static function notesOfInitializer(value:compiler.types.TypedBody,
 			declarations:DemandDeclarations,
-			note:String->Void):Void
+			note:(String) -> Void):Void
 		value.reaches(name -> if (declarations.concerns(name)) note(name), ignore);
 
 	static function ignore(_:String):Void {}
@@ -250,7 +251,7 @@ class SpecializationMembers {
 	 * fields, or as an interface, any (`REFLECTION`); a reader finds them by name when the object is not of the structure's own
 	 * record (`IrStructureAccess`, `IrInterfaceDispatch`).
 	 */
-	public static function castNotes(from:CompilerType, to:CompilerType, note:String->Void):Void {
+	public static function castNotes(from:CompilerType, to:CompilerType, note:(String) -> Void):Void {
 		if (!readsByName(from))
 			return;
 		switch unwrap(to) {
@@ -325,8 +326,7 @@ class MemberDemands {
 			if (receiver != null && origin != null) {
 				var waiting = owners.exists(receiver) && declarations.waits(origin);
 				if (checkReuse && waiting != waitsByName(name))
-					throw new compiler.core
-						.InternalError('--check-reuse: member demand differs for $name from $origin');
+					throw new compiler.core.InternalError('--check-reuse: member demand differs for $name from $origin');
 				return waiting;
 			}
 		}
@@ -343,7 +343,7 @@ class MemberDemands {
 
 	/** Whether unit `name` is the program's as far as the members of owner specializations go: no member that waits, or one its specialization has. */
 	public function stays(name:String, ?fn:TypedFunction):Bool
-		return !waits(name, fn) || members().exists(name) && !dropped.exists(name);
+		return !waits(name, fn) || (members().exists(name) && !dropped.exists(name));
 
 	/**
 	 * Takes out of the specializations of `typedClasses` whose members wait the members the program's units do not ask for
@@ -478,5 +478,5 @@ class DemandDeclarations {
 	 */
 	public function concerns(note:String):Bool
 		return SpecializationMembers.isDemandNote(note) || memberNames.exists(note)
-			|| GeneratedNames.inOwnerSpecialization(note) && note.lastIndexOf(">.") > 0;
+			|| (GeneratedNames.inOwnerSpecialization(note) && note.lastIndexOf(">.") > 0);
 }

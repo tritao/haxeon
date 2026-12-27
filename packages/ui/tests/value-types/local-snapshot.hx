@@ -72,13 +72,17 @@ function main():Int {
 	var a = computed.toNodeStyle();
 	var b = fork.toNodeStyle();
 	if (a.padding.left != 1 || a.background.red != 0.1 || a.transform.tx != 5 || b.padding.top != 2
-		|| b.background.green != 0.2 || b.transform.ty != 6) return 1;
+		|| b.background.green != 0.2 || b.transform.ty != 6) {
+		return 1;
+	}
 	if (StyleDiff.compare(computed, copy).changed || computed.getInsets(StyleProperty.Padding).right != 3) return 2;
 	var paddingEntry = computed.entries();
 	var found = false;
-	for (entry in paddingEntry) if (entry.name == "padding") {
-		var inspectedPadding:Insets = cast DynamicAccess.field(entry, "value");
-		found = inspectedPadding.left == 1 && inspectedPadding.right == 3;
+	for (entry in paddingEntry) {
+		if (entry.name == "padding") {
+			var inspectedPadding:Insets = cast DynamicAccess.field(entry, "value");
+			found = inspectedPadding.left == 1 && inspectedPadding.right == 3;
+		}
 	}
 	if (!found) return 11;
 	var zero = 0.0, minusZero = zero * -1.0;
@@ -94,6 +98,8 @@ function main():Int {
 	var signed = signs.resolve(new StyleTarget(SignType, "negative"), null, null, null, negative).toNodeStyle();
 	if (1.0 / signed.padding.left != Float.NEGATIVE_INFINITY
 		|| 1.0 / signed.background.red != Float.NEGATIVE_INFINITY
-		|| 1.0 / signed.transform.tx != Float.NEGATIVE_INFINITY) return 3;
+		|| 1.0 / signed.transform.tx != Float.NEGATIVE_INFINITY) {
+		return 3;
+	}
 	return 42;
 }

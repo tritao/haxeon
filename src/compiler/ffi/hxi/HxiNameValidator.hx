@@ -107,7 +107,7 @@ class HxiNameValidator {
 			return false;
 		for (index in 0...value.length) {
 			var code = value.charCodeAt(index) ?? 0,
-				letter = code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code;
+				letter = (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 			if (index == 0) {
 				if (!letter && code != "_".code)
 					return false;
@@ -245,12 +245,12 @@ class HxiNameValidator {
 		// Stock Haxe abstracts share one namespace for instance properties and generated helpers.
 		var accessor = StringTools.startsWith(name, "get_") || StringTools.startsWith(name, "set_"),
 			accessed = accessor ? name.substr(4) : "";
-		return isHaxeKeyword(name)
+		return (isHaxeKeyword(name)
 			|| name == "byteSize"
 			|| name == "arrayOf"
-			|| accessor && Lambda.exists(fields, field -> accessed == field || accessed == field + "_bytes"
-			|| accessed == field + "_packed")
-			|| StringTools.startsWith(name, "__hxi_") ? '__hxi_field_$name' : name;
+			|| (accessor && Lambda.exists(fields, field -> accessed == field || accessed == field + "_bytes"
+			|| accessed == field + "_packed"))
+			|| StringTools.startsWith(name, "__hxi_")) ? '__hxi_field_$name' : name;
 	}
 
 	static function stripPrefix(value:String, prefix:Null<String>):String

@@ -282,7 +282,7 @@ class WasmGcContext {
 	 * comparisons for tiny sets and a passive `i32` binary-search table for larger ones (O(1) code size).
 	 */
 	public function emitSparseObjectNameLookup(typeIdLocal:Int, entries:Array<{id:Int, name:String}>,
-			allocateLocal:WasmValueType->Int, outputLocal:Int):Array<WasmInstruction> {
+			allocateLocal:(WasmValueType) -> Int, outputLocal:Int):Array<WasmInstruction> {
 		if (entries.length == 0)
 			return [];
 		entries.sort((left, right) -> left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
@@ -390,7 +390,7 @@ class WasmGcContext {
 	 * Emits a membership test of `idLocal` against `ids` into `outputLocal` (0 or 1), using direct comparisons for
 	 * small sets and a sorted passive `i32` binary-search table for larger sets (O(1) code size).
 	 */
-	public function emitSparseIdSetTest(idLocal:Int, ids:Array<Int>, allocateLocal:WasmValueType->Int,
+	public function emitSparseIdSetTest(idLocal:Int, ids:Array<Int>, allocateLocal:(WasmValueType) -> Int,
 			outputLocal:Int):Array<WasmInstruction> {
 		var unique:Array<Int> = [], seen:Map<Int, Bool> = [];
 		for (id in ids)

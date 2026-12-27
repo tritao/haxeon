@@ -48,9 +48,9 @@ class DiffIntrinsics {
 
 	public static function expand(session:TypingSession, name:String, typeArgument:Null<CompilerType>,
 			arguments:Array<AstExpression>, span:SourceSpan,
-			typeOf:AstExpression->CompilerType,
-			pathOf:AstExpression->Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>,
-			readsInPlace:AstExpression->Bool):AstExpression {
+			typeOf:(AstExpression) -> CompilerType,
+			pathOf:(AstExpression) -> Null<compiler.types.typing.keypaths.KeyPathTyping.KeyPathDefinition>,
+			readsInPlace:(AstExpression) -> Bool):AstExpression {
 		var operation = name.substr(name.lastIndexOf(".") + 1);
 		switch operation {
 			case "fingerprint":
@@ -360,7 +360,7 @@ class DiffIntrinsics {
 	 * type with fields of the same names would otherwise pass by name.
 	 */
 	static function sameValueType(name:String, arguments:Array<AstExpression>, count:Int,
-			typeOf:AstExpression->CompilerType,
+			typeOf:(AstExpression) -> CompilerType,
 			span:SourceSpan):Void {
 		var first = typeOf(arguments[0]);
 		for (index in 1...count) {

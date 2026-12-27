@@ -49,7 +49,7 @@ internal class ThreadList {
 	search takes time proportional to the text times the pattern, whatever either is, and never backtracks. A thread's
 	priority follows the pattern's order of preference (greedy before lazy, left alternative before right), so the match is
 	the one a backtracking engine would find first.
-**/
+ **/
 internal class Program {
 	internal static inline final CODE_POINT = 0;
 	internal static inline final ANY = 1;
@@ -99,7 +99,7 @@ internal class Program {
 	/**
 		`node` read from its end to its start, as a program that matches a text's reverse, for `Dfa` to find where a match
 		that ends at a known place starts; without groups. Null when it would pass the limit of instructions.
-	**/
+	 **/
 	public static function compileReversed(node:PatternNode):Null<Program> {
 		var program = Program(0);
 		try {
@@ -128,7 +128,7 @@ internal class Program {
 	/**
 		What every match starts with, so a search can skip the positions where none can start: the code points the one
 		path from the start reads before it branches, or else every code point the first step of any path can read.
-	**/
+	 **/
 	function findStart():Void {
 		var literal = StringBuilder(), at = 0;
 		while (at < operations.length) {
@@ -275,7 +275,7 @@ internal class Program {
 		its anchors and its word boundaries alike. With `toEnd`, only a match that ends at `end` counts. With `any`, the
 		first match found is answered, whichever the pattern prefers, which is enough to say whether there is one. The
 		threads are `threads`, which no other search may be using.
-	**/
+	 **/
 	public function search(threads:SearchThreads, text:String, start:Int, end:Int, anchored:Bool, toEnd:Bool,
 			any:Bool):Null<Array<Int>> {
 		var position = start, matched:Null<Array<Int>> = null;
@@ -345,7 +345,7 @@ internal class Program {
 	/**
 		Adds the thread at `instruction` to `list`, following jumps, splits, saves and assertions at `position` until each
 		branch reaches an instruction that reads a code point or matches, in priority order.
-	**/
+	 **/
 	function addThread(list:ThreadList, pending:PendingThreads, instruction:Int, slots:Array<Int>, text:String,
 			position:Int, end:Int):Void {
 		var pendingInstructions = pending.instructions, pendingCaptures = pending.captures, depth = 1;

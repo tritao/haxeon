@@ -62,10 +62,10 @@ private typedef MessageDeltaEvent = {
 /** Anthropic Messages API over a host-supplied streaming transport. */
 class AnthropicProvider implements ModelProvider {
 	/** The Anthropic API's address. */
-	public static inline var DefaultBaseUrl = "https://api.anthropic.com";
+	public static inline final DefaultBaseUrl = "https://api.anthropic.com";
 
 	/** The `anthropic-version` header it sends. */
-	public static inline var ApiVersion = "2023-06-01";
+	public static inline final ApiVersion = "2023-06-01";
 
 	/** A provider posting to `baseUrl` over `transport` with `apiKey`. */
 	public function new(final transport:HttpTransport, final apiKey:String, final baseUrl:String = DefaultBaseUrl) {}
@@ -135,8 +135,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 		finished = true;
 		var request = transportRequest;
 		transportRequest = null;
-		if (request != null)
-			request.cancel();
+		request?.cancel();
 	}
 
 	public function headers(status:Int):Void
@@ -176,8 +175,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 		finished = true;
 		var request = transportRequest;
 		transportRequest = null;
-		if (request != null)
-			request.cancel();
+		request?.cancel();
 		sink.fail(message);
 	}
 
@@ -226,7 +224,7 @@ private class AnthropicStream implements HttpStreamSink implements Cancelable {
 				}
 			case "message_stop":
 				finished = true;
-				sink.complete(stopReason == null ? EndTurn : stopReason);
+				sink.complete(stopReason ?? EndTurn);
 			case "error":
 				var message = switch Json.decode<ErrorEnvelope>(data) {
 					case Ok(envelope) if (envelope.error != null && envelope.error.message != null):

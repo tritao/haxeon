@@ -7,7 +7,7 @@ import haxe.io.BytesBuffer;
 	`file:` URIs (RFC 8089) and the paths they name. A URI's path is percent-encoded UTF-8 (RFC 3986): `%XX` is a byte and
 	every other character is itself. In particular `+` is a plus, not a space as in form encoding, so `StringTools.urlDecode`
 	must not be used here: it would read the directory `c++` as `c  `.
-**/
+ **/
 class FileUri {
 	static final windows:Bool = Sys.systemName() == "Windows";
 

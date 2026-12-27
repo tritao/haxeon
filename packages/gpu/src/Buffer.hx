@@ -2,13 +2,8 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.BufferDesc;
-import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.Enums;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
 import haxeon.gpu.Enums.BufferUsage;
@@ -45,9 +40,10 @@ class Buffer implements Disposable {
 
 	/** An immutable vertex buffer holding `values` as 32-bit floats. */
 	public static function vertexFloats(renderer:Renderer, values:Array<Float>):Buffer {
-		if (values == null || values.length == 0 || values.length > 536870911)
+		if (values == null || values.length == 0 || values.length > 536870911) {
 			throw BindingError.invalidArgument("Buffer.vertexFloats",
 				"GPU vertex buffer requires a non-empty, bounded float array");
+		}
 		var data = Bytes.alloc(values.length * 4);
 		for (index in 0...values.length)
 			data.setFloat(index * 4, values[index]);
@@ -56,17 +52,19 @@ class Buffer implements Disposable {
 
 	/** An immutable index buffer holding `values` as 16-bit indices. */
 	public static function indices16(renderer:Renderer, values:Array<Int>):Buffer {
-		if (values == null || values.length == 0 || values.length > 1073741823)
+		if (values == null || values.length == 0 || values.length > 1073741823) {
 			throw BindingError.invalidArgument("Buffer.indices16",
 				"GPU index buffer requires a non-empty, bounded index array");
+		}
 		renderer.ensureResourceOperation();
 		var madeBuilder = NativeKitGpu.nkgpu_buffer_begin_kind(renderer.nativeHandle(), values.length * 2,
 			BufferUsage.Index);
 		GpuResult.check(madeBuilder.status, "buffer.beginIndex");
 		try {
-			for (index in 0...values.length)
+			for (index in 0...values.length) {
 				GpuResult.check(NativeKitGpu.nkgpu_buffer_write_u16(madeBuilder.out_builder, index * 2, values[index]),
 					"buffer.writeIndex");
+			}
 		} catch (error:Exception) {
 			var abandoned = NativeKitGpu.nkgpu_buffer_end(madeBuilder.out_builder);
 			if (abandoned.status == GpuStatus.Ok)
@@ -87,9 +85,10 @@ class Buffer implements Disposable {
 	public function applyVertex(slot:Int, offset:Int = 0):Void {
 		ensureLive();
 		renderer.ensureFrame();
-		if (slot < 0 || offset < 0)
+		if (slot < 0 || offset < 0) {
 			throw BindingError.invalidArgument("Buffer.applyVertex",
 				"GPU vertex-buffer slot and offset must be non-negative");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_apply_vertex_buffer(renderer.nativeHandle(), slot, value, offset),
 			"buffer.applyVertex");
 	}

@@ -10,7 +10,6 @@ class StdlibNamesMain {
 	/** The standard library's roots: the legacy Haxe 4 modules resolve from `stdlib/compat` under their own names (ADR 0047). */
 	static final ROOTS = ["stdlib", "stdlib/compat"];
 
-
 	static function main():Void {
 		var names = [], table = File.getContent(TABLE), pattern = ~/static inline final [A-Z0-9_]+ = "([^"]+)";/;
 		while (pattern.match(table)) {

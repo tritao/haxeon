@@ -36,8 +36,9 @@ struct ImageLayer implements Equatable {
 	/** A layer drawing `image` over the given fraction of the view. */
 	public function new(image:Image, x:Float, y:Float, width:Float, height:Float, opacity:Float = 1.0) {
 		if (image == null || image.isDisposed() || x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0 || opacity < 0.0
-			|| opacity > 1.0)
+			|| opacity > 1.0) {
 			throw Exception("Image layers require a live image, positive normalized bounds, and valid opacity");
+		}
 		this.image = Shared(image);
 		this.x = x;
 		this.y = y;
@@ -49,8 +50,7 @@ struct ImageLayer implements Equatable {
 
 /** Accessible retained composition of multiple image layers. */
 struct LayeredImageView implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("layered-image-view");
-
+	static final SlotKey = Key("layered-image-view");
 
 	/** The layers, bottom first. */
 	public final layers:Array<ImageLayer>;
@@ -64,8 +64,9 @@ struct LayeredImageView implements View implements Equatable {
 	/** A view drawing `layers` one over another. */
 	public function new(layers:Array<ImageLayer>, ?label:String, ?style:LayoutStyle) {
 		if (layers == null
-			|| layers.length == 0)
+			|| layers.length == 0) {
 			throw Exception("Layered image views require at least one layer");
+		}
 		this.layers = layers;
 		this.label = label;
 		this.style = style ?? LayoutStyle();

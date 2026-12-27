@@ -89,7 +89,7 @@ class ObjectInitializers {
 			// Scan `new QualifiedName<...>(...)`.
 			var newCursor = cursor + 2;
 			if (newCursor >= code.length || kindOf(code[newCursor]) != TokenKind.Identifier
-				|| annotated != null && annotated != lastName(code, newCursor)) {
+				|| (annotated != null && annotated != lastName(code, newCursor))) {
 				i++;
 				continue;
 			}

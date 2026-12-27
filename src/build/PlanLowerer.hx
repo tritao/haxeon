@@ -1,7 +1,6 @@
 package build;
 
 import build.Artifact.ArtifactKind;
-import build.BuildPlan;
 import build.ProjectBuild;
 import build.execution.ActionId;
 import build.execution.ActionMerge;

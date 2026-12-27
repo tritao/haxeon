@@ -38,8 +38,9 @@ class KeyChordTests {
 		var y = -1.0;
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem
-				&& node.semantics.label == key)
+				&& node.semantics.label == key) {
 				y = node.globalBounds().y + 12;
+			}
 		});
 		if (y < 0) throw new Exception('Row $key is not visible');
 		return y;
@@ -53,7 +54,7 @@ class KeyChordTests {
 				if (v != null) value = v;
 			}
 		});
-		return value == null ? "" : value;
+		return value ?? "";
 	}
 
 	static function selectAll(fonts:FontCollection, modifiers:UiModifier):String {

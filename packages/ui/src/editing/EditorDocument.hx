@@ -16,7 +16,7 @@ class EditorDocument implements Observable {
 		if (id == null || id.isEmpty())
 			throw Exception("Editor documents require a stable ID");
 		this.id = id;
-		this.history = history == null ? EditHistory() : history;
+		this.history = history ?? EditHistory();
 		savedStateToken = this.history.persistentStateToken;
 		externallyDirty = false;
 	}

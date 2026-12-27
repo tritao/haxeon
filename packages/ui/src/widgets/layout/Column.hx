@@ -31,7 +31,7 @@ struct Column implements View implements Equatable {
 	 */
 	public function new(children:Array<Keyed>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
-		this.children = children == null ? EmptyChildren : children;
+		this.children = children ?? EmptyChildren;
 		this.style = style ?? LayoutStyle();
 		this.style.direction = LayoutDirection.TopToBottom;
 	}

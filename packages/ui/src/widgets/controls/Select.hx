@@ -73,7 +73,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	public final style:Null<LayoutStyle>;
 
 	/** Called with the value of the option the user picks, which the caller accepts by giving it as `value`. */
-	public final onChange:Null<Handler<T->Void>>;
+	public final onChange:Null<Handler<(T) -> Void>>;
 
 	/** The control's accessible name; without one it is named by the selected option. */
 	public final accessibilityLabel:Null<String>;
@@ -82,7 +82,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	 * A drop-down list of `options` showing the one whose value is `value`. Throws when two options
 	 * share a key.
 	 */
-	public function new(options:Array<SelectOption<T>>, value:T, ?onChange:T->Void, ?style:LayoutStyle,
+	public function new(options:Array<SelectOption<T>>, value:T, ?onChange:(T) -> Void, ?style:LayoutStyle,
 			enabled:Bool = true, ?accessibilityLabel:String) {
 		this.options = options == null ? [] : options.copy();
 		this.value = value;
@@ -180,7 +180,9 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		};
 		var toggleOpen = () -> {
 			if (!enabled || firstEnabled < 0) return;
-			if (state.open) close();
+			if (state.open) {
+				close();
+			}
 			else {
 				state.open = true;
 				setActive(selectedIndex >= 0 ? selectedIndex : firstEnabled);
@@ -192,7 +194,7 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		var triggerStyle = style;
 		triggerStyle.width = LayoutAxis.grow();
 		var triggerSemantics = Semantics(AccessibilityRole.ComboBox,
-			accessibilityLabel == null ? selectedLabel : accessibilityLabel,
+			accessibilityLabel ?? selectedLabel,
 			selectedLabel,
 			states: isOpen ? AccessibilityState.HasPopup | AccessibilityState.Expanded : AccessibilityState.HasPopup,
 			actions: AccessibilityAction.Activate | AccessibilityAction.SetValue | (isOpen
@@ -217,7 +219,9 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 				return;
 			}
 			if (event.key != UiKey.Down
-				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
+				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) {
+				return;
+			}
 			var wasOpen = state.open;
 			state.open = true;
 			var base = selectedIndex >= 0 ? selectedIndex : firstEnabled;
@@ -231,11 +235,13 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 		});
 		triggerModifier.on(UiEventKind.AccessibilitySetValue, event -> {
 			if (!enabled || event.text == null) return;
-			for (index in 0...options.length) if (options[index].enabled
-				&& (options[index].key == event.text || options[index].label == event.text)) {
-				selectOption(index);
-				event.preventDefault();
-				return;
+			for (index in 0...options.length) {
+				if (options[index].enabled
+					&& (options[index].key == event.text || options[index].label == event.text)) {
+					selectOption(index);
+					event.preventDefault();
+					return;
+				}
 			}
 		});
 		var builtTrigger = context.withSlot(Key("trigger"),
@@ -269,12 +275,16 @@ struct Select<T:Equatable> implements Stateful<SelectState<T>> implements Equata
 	}
 
 	function enabledValueIndex(value:T):Int {
-		for (index in 0...options.length) if (options[index].enabled && options[index].value == value) return index;
+		for (index in 0...options.length) {
+			if (options[index].enabled && options[index].value == value) return index;
+		}
 		return -1;
 	}
 
 	function firstEnabledIndex():Int {
-		for (index in 0...options.length) if (options[index].enabled) return index;
+		for (index in 0...options.length) {
+			if (options[index].enabled) return index;
+		}
 		return -1;
 	}
 
@@ -340,7 +350,7 @@ struct SelectOption<T:Equatable> implements Equatable {
 	/** An option for a `Select` or `ComboBox`. */
 	public function new(key:String, label:String, value:T, enabled:Bool = true) {
 		this.key = key;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.value = value;
 		this.enabled = enabled;
 	}

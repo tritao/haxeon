@@ -25,7 +25,7 @@ private typedef WasmControl = {
 /** Target-level structural validation before bytes reach an embedding runtime. */
 class WasmValidator {
 	/** Control kind of a block that starts in unreachable code. */
-	static inline var DEAD_FRAME = 5;
+	static inline final DEAD_FRAME = 5;
 
 	static inline final PARALLEL_MIN_FUNCTIONS = 32;
 

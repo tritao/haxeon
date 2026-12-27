@@ -396,7 +396,7 @@ class Compiler {
 	 * units of the state it is given, once the build has made the functions and tables its IR is assembled from. The session ends
 	 * there (`CompilationContext.endSession`), before the passes hold the whole program again.
 	 */
-	public var savesUnitsAfterTables:Null<compiler.compilation.SessionState->Void> = null;
+	public var savesUnitsAfterTables:Null<(compiler.compilation.SessionState) -> Void> = null;
 
 	/**
 	 * Reserved slots a live HashLink build gives each object (see `HlLower.reservedSlots`): how many fields a session can
@@ -532,8 +532,8 @@ class Compiler {
 			hashLink = state.backend.hashLink();
 		// Live patching, and with it the identity a later session resumes, is HashLink's; another backend persists no layout.
 		var assembler = hashLink == null ? null : hashLink.assembler,
-			assemblerState = persistence.tracking && persistence.revision > 0
-				&& assembler != null ? HlAssemblerStateCodec.encode(assembler) : null;
+			assemblerState = (persistence.tracking && persistence.revision > 0
+				&& assembler != null) ? HlAssemblerStateCodec.encode(assembler) : null;
 		return HlRuntimeIdentity.encodePersistent(moduleId, state.types.exportState(), state.publishedAbi,
 			persistence.tracking, persistence.revision,
 			persistence.abi, assemblerState, state.genericSpecializations.exportState(), state.classIds);
@@ -1056,7 +1056,7 @@ class Compiler {
 	 * ones the rules raise to errors (or every emitted warning when `CompileOptions.warningsAsErrors` is true), which fail the
 	 * compile as any error does.
 	 */
-	public function reportWarnings(moduleNames:Array<String>, report:Array<Diagnostic>->Void):Void
+	public function reportWarnings(moduleNames:Array<String>, report:(Array<Diagnostic>) -> Void):Void
 		reportLeveled(warnings(moduleNames), report, options.warningsAsErrors);
 
 	/**
@@ -1064,7 +1064,7 @@ class Compiler {
 	 * give them: a build the store answers has no compiler.
 	 */
 	public static function reportStoredWarnings(rules:Array<compiler.WarningRule>,
-			stored:Array<{module:String, diagnostic:Diagnostic}>, report:Array<Diagnostic>->Void,
+			stored:Array<{module:String, diagnostic:Diagnostic}>, report:(Array<Diagnostic>) -> Void,
 			warningsAsErrors:Bool = false):Void {
 		var leveled:Array<Diagnostic> = [];
 		for (warning in stored) {
@@ -1075,7 +1075,7 @@ class Compiler {
 		reportLeveled(leveled, report, warningsAsErrors);
 	}
 
-	static function reportLeveled(leveled:Array<Diagnostic>, report:Array<Diagnostic>->Void,
+	static function reportLeveled(leveled:Array<Diagnostic>, report:(Array<Diagnostic>) -> Void,
 			warningsAsErrors:Bool = false):Void {
 		var shown:Array<Diagnostic> = [], errors:Array<Diagnostic> = [];
 		for (warning in leveled)
@@ -1151,10 +1151,10 @@ class Compiler {
 	 * (`HlLower.lower`, `BackendOptions.sources`).
 	 */
 	public function sourceAnchors():compiler.core.SourceAnchor.SourceAnchors
-		return new compiler.core.SourceAnchor
-			.SourceAnchors([for (module in state.modules) module.source.path => module.source]);
+		return new compiler.core.SourceAnchor.SourceAnchors([for (module in state.modules)
+			module.source.path => module.source]);
 
-	public function compile(entryModule:String, ?token:CancellationToken, ?indexSemantics = true):CompileResult {
+	public function compile(entryModule:String, ?token:CancellationToken, indexSemantics = true):CompileResult {
 		if (analysisOnly)
 			throw new InternalError("an analysis-only session (Compiler.analysisOnly) does not build");
 		sessionUsed = true;

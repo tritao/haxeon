@@ -10,7 +10,7 @@ interface ExecutionBackend {
 }
 
 class ExecutionBackendFactory {
-	public static function create(environment:build.BuildEnvironment, jobs:Int, ?print:String->Void,
+	public static function create(environment:build.BuildEnvironment, jobs:Int, ?print:(String) -> Void,
 			?session:build.BuildSession, ?verbosity:compiler.driver.Verbosity,
 			saveDigests:Bool = true):ExecutionBackend {
 		var requested = ProcessRunner.environmentValue("HAXEON_EXECUTOR");

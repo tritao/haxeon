@@ -21,9 +21,10 @@ class CredentialsSmoke {
 			read = Credentials.get(service, account).unwrap();
 			if (read == null || read.length != secret.length)
 				throw new Exception("credential round trip returned the wrong size");
-			for (index in 0...secret.length)
+			for (index in 0...secret.length) {
 				if (read.get(index) != secret.get(index))
 					throw new Exception("credential round trip changed the stored bytes");
+			}
 			Credentials.delete(service, account).unwrap();
 			stored = false;
 			if (Credentials.get(service, account).unwrap() != null)
@@ -49,8 +50,9 @@ class CredentialsSmoke {
 	}
 
 	static function wipe(bytes:Null<Bytes>):Void {
-		if (bytes != null)
+		if (bytes != null) {
 			for (index in 0...bytes.length)
 				bytes.set(index, 0);
+		}
 	}
 }

@@ -10,7 +10,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.widgets.text.Text;
+import haxeon.ui.widgets.text.Text as Text;
 
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextLayout.TextRangeRect;
@@ -156,23 +156,23 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 * selection changes on its own reads reactive state, which the field then depends on. Pair it with
 	 * `onSelectionChange` to learn the user's moves.
 	 */
-	public final selectionProvider:Null<Builder<Void->Null<TextSelection>>>;
+	public final selectionProvider:Null<Builder<() -> Null<TextSelection>>>;
 	/** Called with the selection after each user edit or caret move, once `onEdit` and `onChange` have run. */
-	public final onSelectionChange:Null<Handler<TextSelection->Void>>;
+	public final onSelectionChange:Null<Handler<(TextSelection) -> Void>>;
 
 	/**
 	 * Called when an edit or a caret move needs the caret scrolled into view, for a field inside a scroll view of its
 	 * own.
 	 */
-	public final onCaretRevealRequest:Null<Handler<Void->Void>>;
+	public final onCaretRevealRequest:Null<Handler<() -> Void>>;
 	/** Additional owner-controlled selections; the primary stays in selectionProvider. */
-	public final additionalSelectionProvider:Null<Builder<Void->Array<TextSelection>>>;
+	public final additionalSelectionProvider:Null<Builder<() -> Array<TextSelection>>>;
 	/** Logical viewport height when an outer scroll container owns scrolling. */
-	public final pageHeightProvider:Null<Handler<Void->Float>>;
+	public final pageHeightProvider:Null<Handler<() -> Float>>;
 	/** True when the application owns undo and redo, typically alongside `onEditIntent`; the field keeps no history. */
 	public final historyManagedExternally:Bool;
 	/** Optional external viewport scroll; delta uses application layout coordinates. */
-	public final onSelectionDragScroll:Null<Handler<Float->Bool>>;
+	public final onSelectionDragScroll:Null<Handler<(Float) -> Bool>>;
 
 	/**
 	 * Offered each edit before the field makes it; returning true takes it over, for a document owner that applies
@@ -181,11 +181,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 */
 	public final onEditIntent:Null<Handler<(TextEditIntent, TextEditorLayout) -> Bool>>;
 	/** Optional aggregate selected text for clipboard copy/cut. */
-	public final selectionTextProvider:Null<Handler<Void->Null<String>>>;
+	public final selectionTextProvider:Null<Handler<() -> Null<String>>>;
 	/** Optional pointer action at the text offset; true consumes normal selection handling. */
-	public final onTextPointerDown:Null<Handler<Int->UiEvent->Bool>>;
+	public final onTextPointerDown:Null<Handler<(Int, UiEvent) -> Bool>>;
 	/** Hit-tested pointer movement, independent of selection dragging. */
-	public final onTextPointerMove:Null<Handler<Int->UiEvent->Void>>;
+	public final onTextPointerMove:Null<Handler<(Int, UiEvent) -> Void>>;
 	/** Typed selector classes used by composite fields such as ComboBox. */
 	public final classes:Array<StyleClass>;
 
@@ -200,24 +200,24 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 * Called with the whole text after each edit the field makes. With a `document`, prefer `onEdit`: setting this as
 	 * well makes the field rebuild the full text after every edit.
 	 */
-	public final onChange:Null<Handler<String->Void>>;
+	public final onChange:Null<Handler<(String) -> Void>>;
 	/** Called with each edit the field applies to `document`, before `onChange`; requires a `document`. */
-	public final onEdit:Null<Handler<TextEditTransaction->Void>>;
+	public final onEdit:Null<Handler<(TextEditTransaction) -> Void>>;
 	/** The EditorKit document edited in place of `value`, which other editors may share. */
 	public final document:Null<Shared<TextDocument>>;
 
 	/** Called with the text when the user presses Enter in a single-line field. */
-	public final onSubmit:Null<Handler<String->Void>>;
+	public final onSubmit:Null<Handler<(String) -> Void>>;
 
 	/** Called each frame with the editor's state, for an input method debugging panel. */
-	public final onDiagnostics:Null<Handler<TextEditorDiagnostics->Void>>;
+	public final onDiagnostics:Null<Handler<(TextEditorDiagnostics) -> Void>>;
 	/**
 	 * Called after each layout with the caret's bounds in logical screen coordinates, or null when it is clipped out.
 	 * Unlike `onCaretRevealRequest`, it reports where the caret is, not that it should be scrolled to.
 	 */
-	public final onCaretRect:Null<Handler<Null<Rect>->Void>>;
+	public final onCaretRect:Null<Handler<(Null<Rect>) -> Void>>;
 	/** Called after each layout with the text's geometry, borrowed for this call only, for aligned companion views. */
-	public final onLayoutResolved:Null<Handler<TextEditorLayout->ResolvedLayoutItem->Void>>;
+	public final onLayoutResolved:Null<Handler<(TextEditorLayout, ResolvedLayoutItem) -> Void>>;
 	/** Semantic role override used by composite editable controls. */
 	public final semanticRole:AccessibilityRole;
 	/** Semantic action capabilities override used by composite editable controls. */
@@ -242,14 +242,14 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	 * by name (`new TextField(placeholder: "Name", onSubmit: submit)`); none changes after.
 	 */
 	public function new(value:String = "",
-			?onChange:String->Void,
+			?onChange:(String) -> Void,
 			?style:LayoutStyle,
 			?label:String,
 			?textStyle:TextStyle,
 			?textColor:Color,
 			multiline:Bool = false,
 			?document:TextDocument,
-			?onEdit:TextEditTransaction->Void,
+			?onEdit:(TextEditTransaction) -> Void,
 			?placeholder:String,
 			enabled:Bool = true,
 			readOnly:Bool = false,
@@ -268,28 +268,30 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			?semanticActions:AccessibilityAction,
 			?semanticStates:AccessibilityState,
 			?overlays:Array<View>,
-			?onSubmit:String->Void,
-			?onSelectionChange:TextSelection->Void,
-			?onCaretRect:Null<Rect>->Void,
-			?onLayoutResolved:TextEditorLayout->ResolvedLayoutItem->Void,
-			?onDiagnostics:TextEditorDiagnostics->Void,
-			?onCaretRevealRequest:Void->Void,
-			?onSelectionDragScroll:Float->Bool,
+			?onSubmit:(String) -> Void,
+			?onSelectionChange:(TextSelection) -> Void,
+			?onCaretRect:(Null<Rect>) -> Void,
+			?onLayoutResolved:(TextEditorLayout, ResolvedLayoutItem) -> Void,
+			?onDiagnostics:(TextEditorDiagnostics) -> Void,
+			?onCaretRevealRequest:() -> Void,
+			?onSelectionDragScroll:(Float) -> Bool,
 			?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool,
-			?onTextPointerDown:Int->UiEvent->Bool,
-			?onTextPointerMove:Int->UiEvent->Void,
-			?selectionProvider:Void->Null<TextSelection>,
-			?additionalSelectionProvider:Void->Array<TextSelection>,
-			?selectionTextProvider:Void->Null<String>,
+			?onTextPointerDown:(Int, UiEvent) -> Bool,
+			?onTextPointerMove:(Int, UiEvent) -> Void,
+			?selectionProvider:() -> Null<TextSelection>,
+			?additionalSelectionProvider:() -> Array<TextSelection>,
+			?selectionTextProvider:() -> Null<String>,
 			?paintRunProvider:(Int, Int) -> Array<TextPaintRun>,
 			?decorationProvider:(Int, Int) -> Array<TextDecoration>,
-			?pageHeightProvider:Void->Float,
+			?pageHeightProvider:() -> Float,
 			?leading:View,
 			?trailing:View, ?styleId:String, lineNumbers:Bool = false, ?revealOffset:Int) {
 		this.styleId = styleId;
 		if (onEdit != null
-			&& document == null) throw Exception("Transaction callbacks require a shared EditorKit document");
-		this.value = value == null ? "" : value;
+			&& document == null) {
+			throw Exception("Transaction callbacks require a shared EditorKit document");
+		}
+		this.value = value ?? "";
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style ?? defaultStyle(multiline);
 		this.label = label;
@@ -315,9 +317,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		this.historyManagedExternally = historyManagedExternally;
 		this.presentationRevision = presentationRevision;
 		this.semanticRole = semanticRole;
-		this.semanticActions = semanticActions == null
-			? AccessibilityAction.SetValue | AccessibilityAction.SetSelection : semanticActions;
-		this.semanticStates = semanticStates == null ? AccessibilityState.empty() : semanticStates;
+		this.semanticActions = semanticActions ?? AccessibilityAction.SetValue | AccessibilityAction.SetSelection;
+		this.semanticStates = semanticStates ?? AccessibilityState.empty();
 		this.overlays = overlays == null ? [] : [for (overlay in overlays) Child(overlay)];
 		this.leading = leading == null ? null : Child(leading);
 		this.trailing = trailing == null ? null : Child(trailing);
@@ -351,15 +352,17 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function buildField(context:BuildContext, id:NodeId, state:TextFieldState):RenderNode {
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
-		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
-		var resolvedTextColor = textColor == null ? inherited.getColor(StyleProperty.TextColor) : textColor;
+		var resolvedTextStyle = textStyle ?? inherited.textStyle();
+		var resolvedTextColor = textColor ?? inherited.getColor(StyleProperty.TextColor);
 		// Typography is immutable; replace the complete paragraph value for this field.
 		var paragraph = inherited.paragraphStyle();
 		if (tabWidth != null) paragraph = paragraph.withTabWidth(tabWidth);
-		paragraph = paragraph.withWrap(wrap == null ? (multiline ? TextWrap.WordCharacter : TextWrap.None) : wrap);
+		paragraph = paragraph.withWrap(wrap ?? (multiline ? TextWrap.WordCharacter : TextWrap.None));
 		var fonts = context.fonts;
 		if (fonts == null
-			|| fonts.isDisposed()) throw Exception("Text fields require fonts on their build context");
+			|| fonts.isDisposed()) {
+			throw Exception("Text fields require fonts on their build context");
+		}
 		var editor = syncEditor(context, id, state, fonts, resolvedTextStyle, paragraph);
 		var additionalSelections = readAdditionalSelections(editor);
 		var hasAdditionalCaret = containsAdditionalCaret(additionalSelections);
@@ -384,9 +387,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		node.add(editorContent);
 		var trailingView = trailing?.view;
 		if (trailingView != null) node.add(buildAccessory(context, computed, "trailing", trailingView));
-		if (overlays.length > 0) context.withStyleParent(computed, () -> {
-			for (overlay in overlays) node.add(overlay.view.build(context));
-		});
+		if (overlays.length > 0) {
+			context.withStyleParent(computed, () -> {
+				for (overlay in overlays) node.add(overlay.view.build(context));
+			});
+		}
 
 		var touchPan = readOnly && multiline ? state.touchPan() : null;
 		wireLayoutResolution(context, id, state, editor, editorContent, textNode, touchPan);
@@ -405,8 +410,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		};
 
 	static function containsAdditionalCaret(selections:Array<TextSelection>):Bool {
-		for (selection in selections)
+		for (selection in selections) {
 			if (selection.anchor == selection.focus) return true;
+		}
 		return false;
 	}
 
@@ -439,10 +445,12 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	function readAdditionalSelections(editor:TextEditorState):Array<TextSelection> {
 		var provider = additionalSelectionProvider?.call;
 		var selections = provider == null ? NoAdditionalSelections : provider();
-		for (selection in selections)
+		for (selection in selections) {
 			if (selection.anchor > editor.documentLength()
-				|| selection.focus > editor.documentLength())
+				|| selection.focus > editor.documentLength()) {
 				throw Exception("Additional selection is outside the document");
+			}
+		}
 		return selections;
 	}
 
@@ -453,11 +461,11 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		// Accessories sit in a row with the text, centred across it; single-line fields without accessories
 		// centre their text vertically. Put these in the local style before resolveStyled so in-place
 		// focus/hover restyles keep them instead of resetting to the framework defaults.
-		if (leading != null || trailing != null || lineNumbers && multiline) {
+		if (leading != null || trailing != null || (lineNumbers && multiline)) {
 			resolvedLocal.direction = LayoutDirection.LeftToRight;
 			resolvedLocal.childAlignY = LayoutAlignmentY.Center;
-			resolvedLocal.childGap = lineNumbers
-				&& multiline ? 0.0 : context.pixels(context.theme.tokens.spacingMedium);
+			resolvedLocal.childGap = (lineNumbers
+				&& multiline) ? 0.0 : context.pixels(context.theme.tokens.spacingMedium);
 		} else if (!multiline) {
 			resolvedLocal.childDistribution = LayoutDistribution.Center;
 		}
@@ -575,7 +583,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			var visible = geometry.visibleLocalBounds();
 			var selections = additionalSelections.copy();
 			selections.push(TextSelection(editor.selectionAnchor, editor.selectionFocus));
-			var normal = colorOverride == null ? context.theme.tokens.textSecondary : colorOverride;
+			var normal = colorOverride ?? context.theme.tokens.textSecondary;
 			var editorBackground = fieldBackground.compositeOver(context.theme.tokens.surface);
 			var selectionFill = context.textInput.isOwner(id)
 				? context.theme.textSelection : context.theme.textSelectionInactive;
@@ -619,25 +627,31 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var fontSource = computed.source(StyleProperty.FontSize);
 		var letterSource = computed.source(StyleProperty.LetterSpacing);
 		if (textStyle == null && fontSource != null && fontSource.layer
-			!= "framework") textNodeTextStyle =
-			textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
-		if (textStyle == null && letterSource != null && letterSource.layer != "framework") textNodeTextStyle =
-			textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+			!= "framework") {
+			textNodeTextStyle =
+				textNodeTextStyle.withFontSize(computed.getNumber(StyleProperty.FontSize));
+		}
+		if (textStyle == null && letterSource != null && letterSource.layer != "framework") {
+			textNodeTextStyle =
+				textNodeTextStyle.withLetterSpacing(computed.getNumber(StyleProperty.LetterSpacing));
+		}
 		var colorSource = computed.source(StyleProperty.TextColor);
-		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : (colorSource != null
-			&& colorSource.layer != "framework" ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
-		if (showEllipsis) textNode = MiddleEllipsisText(editor.text,
-			false,
-			TextStyleOverride(textNodeTextStyle.font,
-			Length.px(textNodeTextStyle.fontSize),
-			Length.px(textNodeTextStyle.letterSpacing),
-			textNodeTextStyle.fontWeight,
-			textNodeTextStyle.fontStyle,
-			TextWrap.None,
-			null,
-			null,
-			null,
-			textNodeColor)).makeNode(context);
+		var textNodeColor = showsPlaceholder ? context.theme.tokens.textSecondary : ((colorSource != null
+			&& colorSource.layer != "framework") ? computed.getColor(StyleProperty.TextColor) : resolvedTextColor);
+		if (showEllipsis) {
+			textNode = MiddleEllipsisText(editor.text,
+				false,
+				TextStyleOverride(textNodeTextStyle.font,
+				Length.px(textNodeTextStyle.fontSize),
+				Length.px(textNodeTextStyle.letterSpacing),
+				textNodeTextStyle.fontWeight,
+				textNodeTextStyle.fontStyle,
+				TextWrap.None,
+				null,
+				null,
+				null,
+				textNodeColor)).makeNode(context);
+		}
 		textNode.applyTextComponents(textNodeTextStyle, editor.paragraphStyle, textNodeColor);
 		if (!showsPlaceholder) {
 			editor.updateStyle(textNodeTextStyle, editor.paragraphStyle);
@@ -658,7 +672,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				var now = PlatformClock.now();
 				var active = context.textInput.isOwner(id);
 				if (active && (editor.selectionStart == editor.selectionEnd
-					|| hasAdditionalCaret)) context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
+					|| hasAdditionalCaret)) {
+					context.textInput.requestCaretFrameAt(editor.nextCaretBlinkTime(now));
+				}
 				paintEditorDecorations(canvas, editor, active, context.theme, now, true, additionalSelections);
 			}
 		});
@@ -703,7 +719,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			editor.requestCaretReveal();
 			var reveal = onCaretRevealRequest?.call;
 			if (reveal != null) reveal();
-		} else editor.preserveViewport();
+		} else {
+			editor.preserveViewport();
+		}
 		editor.changed();
 	}
 
@@ -753,7 +771,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				} else if (editor.resolveCaretReveal(geometry.height)) editor.changed();
 			}
 		});
-		if (touchPan != null) touchPan.configure(context.animations, editor, () -> editor.changed());
+		touchPan?.configure(context.animations, editor, () -> editor.changed());
 		textNode.onResolved(geometry -> {
 			editor.updateLayout(geometry.width);
 			state.drag.layoutResolved();
@@ -761,7 +779,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (resolvedHandler != null) resolvedHandler(editor.layout, geometry);
 			var contentResolved = editorContent.resolved;
 			if (isMultiline && !isReadOnly && contentResolved != null
-				&& editor.resolveCaretReveal(contentResolved.height)) editor.changed();
+				&& editor.resolveCaretReveal(contentResolved.height)) {
+				editor.changed();
+			}
 			if (isMultiline && contentResolved != null && revealOffset != state.lastRevealOffset) {
 				if (contentResolved.height > 0) {
 					state.lastRevealOffset = revealOffset;
@@ -865,7 +885,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function handlePointerDown(context:BuildContext, editor:TextEditorState, textNode:RenderNode,
 			touchPan:Null<ReadOnlyTouchPanController>, event:UiEvent):Void {
-		if (touchPan != null) touchPan.stopFling();
+		touchPan?.stopFling();
 		var geometry = textNode.resolved;
 		var pointerAction = onTextPointerDown?.call;
 		if (enabled && pointerAction != null && geometry != null) {
@@ -921,7 +941,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				var movedX = event.x - touchPan.startX;
 				var movedY = event.y - touchPan.startY;
 				if (movedX * movedX + movedY * movedY < ReadOnlyTouchPanController.TouchSlop
-					* ReadOnlyTouchPanController.TouchSlop) return;
+					* ReadOnlyTouchPanController.TouchSlop) {
+					return;
+				}
 				var canX = allowX && editor.maxScrollX() > 0.0;
 				var canY = editor.maxScrollY() > 0.0;
 				var absX = movedX.abs();
@@ -964,17 +986,19 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		node.on(UiEventKind.KeyDown, handleKey);
 		node.on(UiEventKind.KeyRepeat, handleKey);
 
-		if (multiline) node.on(UiEventKind.Scroll, event -> {
-			if (touchPan != null) touchPan.stopFling();
-			var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
-				&& editor.scrollByX(event.deltaX);
-			var movedY = scrollViewportY(editor, event.deltaY);
-			if (movedX || movedY) {
-				editor.preserveViewport();
-				editor.changed();
-				event.stopPropagation();
-			}
-		});
+		if (multiline) {
+			node.on(UiEventKind.Scroll, event -> {
+				touchPan?.stopFling();
+				var movedX = editor.paragraphStyle.wrap == TextWrap.None && event.deltaX != 0.0
+					&& editor.scrollByX(event.deltaX);
+				var movedY = scrollViewportY(editor, event.deltaY);
+				if (movedX || movedY) {
+					editor.preserveViewport();
+					editor.changed();
+					event.stopPropagation();
+				}
+			});
+		}
 
 		node.on(UiEventKind.TextInput, event -> {
 			var text = event.text;
@@ -1021,7 +1045,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		// Shift variant. Leave them unconsumed for the command route.
 		if ((event.modifiers & (UiModifier.Control | UiModifier.Alt)) == (UiModifier.Control | UiModifier.Alt)
 			&& (event.key == UiKey.Left
-			|| event.key == UiKey.Right || event.key == UiKey.Up || event.key == UiKey.Down)) return;
+			|| event.key == UiKey.Right || event.key == UiKey.Up || event.key == UiKey.Down)) {
+			return;
+		}
 		var extend = event.modifiers.contains(UiModifier.Shift);
 		var command = (event.modifiers.contains(UiModifier.Control) || event.modifiers.contains(UiModifier.Super));
 		if (command && (event.key == UiKey.Z || event.key == UiKey.Y)) {
@@ -1062,7 +1088,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		var previousRevision = editor.documentRevision();
 		// Select-all is exactly Ctrl+A (Cmd+A on macOS); Shift/Alt variants belong to the application keymap.
 		if (command && event.key == UiKey.A && (!event.modifiers.contains(UiModifier.Shift)
-			&& !event.modifiers.contains(UiModifier.Alt))) changed = editor.selectAll();
+			&& !event.modifiers.contains(UiModifier.Alt))) {
+			changed = editor.selectAll();
+		}
 		else if (command && event.key == UiKey.C) copyCurrentSelection(context, editor);
 		else if (command && event.key == UiKey.X) {
 			copyCurrentSelection(context, editor);
@@ -1080,66 +1108,96 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		}
 		#if (mac || ios)
 		else if (event.modifiers.contains(UiModifier.Super)
-			&& event.key == UiKey.Left) changed = editor.moveCaretToLineBoundary(false,
-			extend);
+			&& event.key == UiKey.Left) {
+			changed = editor.moveCaretToLineBoundary(false,
+				extend);
+		}
 		else if (event.modifiers.contains(UiModifier.Super)
-			&& event.key == UiKey.Right) changed = editor.moveCaretToLineBoundary(true,
-			extend);
+			&& event.key == UiKey.Right) {
+			changed = editor.moveCaretToLineBoundary(true,
+				extend);
+		}
 		#end
-		else if (wordNavigation && event.key == UiKey.Left) changed = editor.moveCaretByWord(
-			-1,
-			extend,
-			macWordNavigation);
-		else if (wordNavigation && event.key == UiKey.Right) changed = editor.moveCaretByWord(1,
-			extend,
-			macWordNavigation);
-		else if (wordNavigation && event.key == UiKey.Up) changed = editor.moveCaretByParagraph(
-			-1,
-			extend,
-			macWordNavigation);
-		else if (wordNavigation && event.key == UiKey.Down) changed = editor.moveCaretByParagraph(1,
-			extend,
-			macWordNavigation);
+		else if (wordNavigation && event.key == UiKey.Left) {
+			changed = editor.moveCaretByWord(
+				-1,
+				extend,
+				macWordNavigation);
+		}
+		else if (wordNavigation && event.key == UiKey.Right) {
+			changed = editor.moveCaretByWord(1,
+				extend,
+				macWordNavigation);
+		}
+		else if (wordNavigation && event.key == UiKey.Up) {
+			changed = editor.moveCaretByParagraph(
+				-1,
+				extend,
+				macWordNavigation);
+		}
+		else if (wordNavigation && event.key == UiKey.Down) {
+			changed = editor.moveCaretByParagraph(1,
+				extend,
+				macWordNavigation);
+		}
 		else if (multiline
-			&& event.key == UiKey.PageUp) changed = editor.moveCaretVertically(pageStep(editor,
-			editorContent, -1),
-			extend);
+			&& event.key == UiKey.PageUp) {
+			changed = editor.moveCaretVertically(pageStep(editor,
+				editorContent, -1),
+				extend);
+		}
 		else if (multiline
-			&& event.key == UiKey.PageDown) changed = editor.moveCaretVertically(pageStep(editor,
-			editorContent, 1),
-			extend);
+			&& event.key == UiKey.PageDown) {
+			changed = editor.moveCaretVertically(pageStep(editor,
+				editorContent, 1),
+				extend);
+		}
 		#if (mac || ios)
-		else if (event.modifiers.contains(UiModifier.Super) && event.key == UiKey.Up) changed = editor.placeCaret(0,
-			extend);
+		else if (event.modifiers.contains(UiModifier.Super) && event.key == UiKey.Up) {
+			changed = editor.placeCaret(0,
+				extend);
+		}
 		else if (event.modifiers.contains(UiModifier.Super)
-			&& event.key == UiKey.Down) changed = editor.placeCaret(editor.documentLength(),
-			extend);
+			&& event.key == UiKey.Down) {
+			changed = editor.placeCaret(editor.documentLength(),
+				extend);
+		}
 		#end
 		else if (multiline && event.key == UiKey.Up) changed = editor.moveCaretVertically(-1, extend);
 		else if (multiline && event.key == UiKey.Down) changed = editor.moveCaretVertically(1, extend);
 		else if (event.key == UiKey.Left) changed = editor.moveCaret(-1, extend);
 		else if (event.key == UiKey.Right) changed = editor.moveCaret(1, extend);
-		else if (event.key == UiKey.Home) changed = multiline && !command ? editor.moveCaretToLineBoundary(false,
-			extend) : editor.placeCaret(0,
-			extend);
-		else if (event.key == UiKey.End) changed = multiline && !command ? editor.moveCaretToLineBoundary(true,
-			extend) : editor.placeCaret(editor.documentLength(),
-			extend);
+		else if (event.key == UiKey.Home) {
+			changed = multiline && !command ? editor.moveCaretToLineBoundary(false,
+				extend) : editor.placeCaret(0,
+				extend);
+		}
+		else if (event.key == UiKey.End) {
+			changed = multiline && !command ? editor.moveCaretToLineBoundary(true,
+				extend) : editor.placeCaret(editor.documentLength(),
+				extend);
+		}
 		else if (event.key == UiKey.Backspace) {
-			if (readOnly) handled = false;
+			if (readOnly) {
+				handled = false;
+			}
 			else {
 				changed = wordNavigation ? editor.deleteWord(-1, macWordNavigation) : editor.deleteBackward();
 				textEdited = true;
 			}
 		} else if (event.key == UiKey.Delete) {
-			if (readOnly) handled = false;
+			if (readOnly) {
+				handled = false;
+			}
 			else {
 				changed = wordNavigation ? editor.deleteWord(1, macWordNavigation) : editor.deleteForward();
 				textEdited = true;
 			}
 		} else if (event.key == UiKey.Enter) {
 			if (multiline) {
-				if (readOnly) handled = false;
+				if (readOnly) {
+					handled = false;
+				}
 				else {
 					changed = editor.insert("\n");
 					textEdited = true;
@@ -1148,7 +1206,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 				var submit = onSubmit?.call;
 				if (submit != null) submit(editor.layoutText());
 			}
-		} else handled = false;
+		} else {
+			handled = false;
+		}
 		if (changed) {
 			if (textEdited) publishTextChange(editor, previousRevision);
 			else updateEditorState(editor, !(command && event.key == UiKey.A));
@@ -1172,7 +1232,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			if (editor.isDisposed() || !editor.focused || !enabled || readOnly) return;
 			if (!multiline) {
 				var out = std.text.StringBuilder();
-				for (cp in pasted.codePoints()) if (cp != 10 && cp != 13) out.appendChar(cp);
+				for (cp in pasted.codePoints()) {
+					if (cp != 10 && cp != 13) out.appendChar(cp);
+				}
 				pasted = out.toString();
 			}
 			if (delegateEditIntent(editor, Paste(pasted))) return;
@@ -1192,14 +1254,18 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (!enabled || readOnly || edit == null) return;
 		#if wasm
 		if (edit.historyKind == nativekit.ffi.NativeKitTypes.TextEditHistoryKind.Paste
-			&& edit.text != null && delegateEditIntent(editor, Paste(edit.text))) return;
+			&& edit.text != null && delegateEditIntent(editor, Paste(edit.text))) {
+			return;
+		}
 		#end
 		// Windows sends Backspace/Delete as both a key event and a text-edit
 		// transaction. handleKey owns deletion; applying this transaction too
 		// would delete a second character, potentially at a stale native caret.
 		#if !wasm
 		if (Environment.operatingSystem() == OperatingSystem.Windows
-			&& edit.action == TextEditAction.Delete) return;
+			&& edit.action == TextEditAction.Delete) {
+			return;
+		}
 		#end
 		var previousRevision = editor.documentRevision();
 		if (editor.applyTextEdit(edit)) {
@@ -1211,7 +1277,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	/** Publishes the focused caret and visible text-input geometry. */
 	function syncCursor(editor:TextEditorState,
 			context:BuildContext,
-			id:haxeon.ui.core.NodeId,
+			id:NodeId,
 			geometry:ResolvedLayoutItem):Void {
 		// Resolved callbacks run on every frame: without a focused editor or a listener, nobody uses the caret.
 		if (!editor.focused && onCaretRect == null && onDiagnostics == null) return;
@@ -1241,7 +1307,9 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (onDiagnostics != null) publishDiagnostics(editor, context, id, caretRect);
 		if (!editor.focused
 			|| !context.textInput.isOwner(id) || context.platformSurface == null || context.platformSurface.isDisposed()
-			|| (context.textInput.platformChecked && !context.textInput.platformSupported)) return;
+			|| (context.textInput.platformChecked && !context.textInput.platformSupported)) {
+			return;
+		}
 		// The field can be document-sized inside an ancestor ScrollView. Its
 		// content height is not the viewport: only publish geometry inside
 		// the resolved ancestor clip, converted back into local text space.
@@ -1257,23 +1325,29 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			for (rect in editor.layout.selectionRangeRects(editor.anchorPosition(),
 				editor.focusPosition(),
 				visibleTop,
-				visibleBottom)) if (rect.start >= window.selectionStart
-				&& rect.end <= window.selectionEnd) list.push(transformTextRangeRect(rect,
-				geometry,
-				transform,
-				editor.scrollOffsetY,
-				editor.scrollOffsetX));
+				visibleBottom)) {
+				if (rect.start >= window.selectionStart
+					&& rect.end <= window.selectionEnd) {
+					list.push(transformTextRangeRect(rect,
+						geometry,
+						transform,
+						editor.scrollOffsetY,
+						editor.scrollOffsetX));
+				}
+			}
 			if (list.length > 0) selectionGeometry = list;
 		}
 		var compositionGeometry:Array<TextRangeRect> = EmptyRangeRects;
 		if (editor.compositionEnd > editor.compositionStart) {
 			var list:Array<TextRangeRect> = [];
 			for (rect in editor.compositionRangeRects(visibleTop,
-				visibleBottom)) list.push(transformTextRangeRect(rect,
-				geometry,
-				transform,
-				editor.scrollOffsetY,
-				editor.scrollOffsetX));
+				visibleBottom)) {
+				list.push(transformTextRangeRect(rect,
+					geometry,
+					transform,
+					editor.scrollOffsetY,
+					editor.scrollOffsetX));
+			}
 			if (list.length > 0) compositionGeometry = list;
 		}
 		context.textInput.update(window,
@@ -1294,10 +1368,12 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 
 	function publishSelection(editor:TextEditorState):Void {
 		var handler = onSelectionChange?.call;
-		if (handler != null) handler(TextSelection(editor.selectionAnchor,
-			editor.selectionFocus,
-			editor.selectionAnchorAffinity,
-			editor.selectionFocusAffinity));
+		if (handler != null) {
+			handler(TextSelection(editor.selectionAnchor,
+				editor.selectionFocus,
+				editor.selectionAnchorAffinity,
+				editor.selectionFocusAffinity));
+		}
 	}
 
 	function copyCurrentSelection(context:BuildContext, editor:TextEditorState):Bool {
@@ -1317,8 +1393,8 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		// The handler is read once: building the report calls into the editor, which may replace it.
 		var diagnostics = onDiagnostics?.call;
 		if (diagnostics == null) return;
-		var compositionText = editor.compositionStart >= 0
-			&& editor.compositionEnd >= editor.compositionStart
+		var compositionText = (editor.compositionStart >= 0
+			&& editor.compositionEnd >= editor.compositionStart)
 			? editor.documentOffsets().sliceCodepoints(editor.compositionStart,
 			editor.compositionEnd) : "";
 		diagnostics(TextEditorDiagnostics(id,
@@ -1342,7 +1418,7 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			.height;
 		var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
 		var lineHeight = editor.layout.paragraphStyle.lineHeight;
-		var step = lineHeight == null ? (caret.descender - caret.ascender).abs() : lineHeight;
+		var step = lineHeight ?? (caret.descender - caret.ascender).abs();
 		// Keep one line of overlap between consecutive pages.
 		return direction
 			* (height.isFinite() && height > 0 ? ((height / step.max(1.0)).floor() - 1).max(1).toInt() : 1);
@@ -1356,9 +1432,10 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 	}
 
 	static function copySelection(clipboard:haxeon.ui.core.ClipboardService, editor:TextEditorState):Void {
-		if (editor.selectionStart != editor.selectionEnd)
+		if (editor.selectionStart != editor.selectionEnd) {
 			clipboard.writeText(editor.documentOffsets().sliceCodepoints(editor.selectionStart,
 				editor.selectionEnd));
+		}
 	}
 
 	static function paintSelection(canvas:Canvas,
@@ -1369,16 +1446,21 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 			minY:Float,
 			maxY:Float):Void {
 		canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
-		for (selection in additional)
+		for (selection in additional) {
 			for (rect in editor.layout.selectionRects(TextPosition(selection.anchor, selection.anchorAffinity),
 				TextPosition(selection.focus, selection.focusAffinity),
 				minY,
-				maxY)) canvas.fillRectIfPositive(rect,
-				active ? theme.textSelection : theme.textSelectionInactive);
+				maxY)) {
+				canvas.fillRectIfPositive(rect,
+					active ? theme.textSelection : theme.textSelectionInactive);
+			}
+		}
 		if (editor.selectionStart != editor.selectionEnd) {
 			for (rect in editor.layout.selectionRects(editor.anchorPosition(),
-				editor.focusPosition(), minY, maxY)) canvas.fillRectIfPositive(rect,
-				active ? theme.textSelection : theme.textSelectionInactive);
+				editor.focusPosition(), minY, maxY)) {
+				canvas.fillRectIfPositive(rect,
+					active ? theme.textSelection : theme.textSelectionInactive);
+			}
 		}
 	}
 
@@ -1392,21 +1474,27 @@ struct TextField implements Stateful<TextFieldState> implements Equatable {
 		if (editor.scrollOffsetX != 0.0 || editor.scrollOffsetY != 0.0)
 			canvas.translate(-editor.scrollOffsetX, -editor.scrollOffsetY);
 		if (active && editor.compositionStart >= 0 && editor.compositionStart != editor.compositionEnd) {
-			for (rect in editor.compositionRects()) canvas.fillRectIfPositive(Rect(rect.x,
-				rect.y + rect.height - 1.0, rect.width, 1.0),
-				Color.rgba(0.95, 0.75, 0.24, 1.0));
+			for (rect in editor.compositionRects()) {
+				canvas.fillRectIfPositive(Rect(rect.x,
+					rect.y + rect.height - 1.0, rect.width, 1.0),
+					Color.rgba(0.95, 0.75, 0.24, 1.0));
+			}
 		}
 		if (showCaret && active && additional != null
-			&& editor.isCaretVisible(timeSeconds)) for (selection in additional) if (selection.anchor
-			== selection.focus) {
-			var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
-			var topX = caret.x + caret.ascender * caret.slope;
-			var bottomX = caret.x + caret.descender * caret.slope;
-			canvas.fillRectIfPositive(Rect(topX.min(bottomX),
-				caret.y + caret.ascender.min(caret.descender),
-				absolute(bottomX - topX).max(1.0),
-				absolute(caret.descender - caret.ascender).max(1.0)),
-				theme.textCaret);
+			&& editor.isCaretVisible(timeSeconds)) {
+			for (selection in additional) {
+				if (selection.anchor
+					== selection.focus) {
+					var caret = editor.layout.caretAt(selection.focus, selection.focusAffinity);
+					var topX = caret.x + caret.ascender * caret.slope;
+					var bottomX = caret.x + caret.descender * caret.slope;
+					canvas.fillRectIfPositive(Rect(topX.min(bottomX),
+						caret.y + caret.ascender.min(caret.descender),
+						absolute(bottomX - topX).max(1.0),
+						absolute(caret.descender - caret.ascender).max(1.0)),
+						theme.textCaret);
+				}
+			}
 		}
 		if (showCaret && active && editor.selectionStart == editor.selectionEnd && editor.isCaretVisible(timeSeconds)) {
 			var caret = editor.layout.caretAt(editor.selectionFocusLayoutOffset, editor.selectionFocusAffinity);
@@ -1497,7 +1585,7 @@ struct FieldControl implements View implements Equatable {
 
 /** Single-finger touch pan and exponential inertial fling for read-only multiline text fields. */
 internal class ReadOnlyTouchPanController implements Animation implements Disposable implements BuildCallbacks {
-	public static inline var TouchSlop:Float = 8.0;
+	public static inline final TouchSlop:Float = 8.0;
 
 	public var tracking:Bool = false;
 	public var panning:Bool = false;
@@ -1513,12 +1601,12 @@ internal class ReadOnlyTouchPanController implements Animation implements Dispos
 	var scheduler:Null<AnimationScheduler> = null;
 	var handle:Null<AnimationHandle> = null;
 	var editor:Null<TextEditorState> = null;
-	var onRefresh:Null<Void->Void> = null;
+	var onRefresh:Null<() -> Void> = null;
 
 	public function new() {}
 
 	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
-			escaping onRefresh:Void->Void):Void {
+			escaping onRefresh:() -> Void):Void {
 		this.scheduler = scheduler;
 		this.editor = editor;
 		this.onRefresh = onRefresh;
@@ -1572,7 +1660,7 @@ internal class ReadOnlyTouchPanController implements Animation implements Dispos
 		flingX = 0.0;
 		flingY = 0.0;
 		var current = handle;
-		if (current != null) current.cancel();
+		current?.cancel();
 		handle = null;
 	}
 
@@ -1638,18 +1726,18 @@ class TextFieldState implements Disposable implements BuildCallbacks {
 	public function releaseBuild():Void {
 		drag.releaseBuild();
 		var current = pan;
-		if (current != null) current.releaseBuild();
+		current?.releaseBuild();
 	}
 
 	public function dispose():Void {
 		var current = editor;
-		if (current != null) current.dispose();
+		current?.dispose();
 		editor = null;
 		drag.dispose();
 		for (number in lineNumbers) number.dispose();
 		lineNumbers.truncate(0);
 		var touch = pan;
-		if (touch != null) touch.dispose();
+		touch?.dispose();
 		pan = null;
 	}
 }

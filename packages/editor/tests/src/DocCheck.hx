@@ -166,10 +166,12 @@ class DocCheck {
 
 	static function asciiGraphemes():Void {
 		// HashLink text strings exclude NUL; exercise every representable ASCII pair.
-		for (previous in 1...128) for (current in 1...128) {
-			var map = new TextOffsetMap(String.fromCharCode(previous) + String.fromCharCode(current));
-			check(map.isGraphemeBoundary(1) == (previous != 13 || current != 10),
-				"ASCII grapheme pair " + previous + ":" + current);
+		for (previous in 1...128) {
+			for (current in 1...128) {
+				var map = new TextOffsetMap(String.fromCharCode(previous) + String.fromCharCode(current));
+				check(map.isGraphemeBoundary(1) == (previous != 13 || current != 10),
+					"ASCII grapheme pair " + previous + ":" + current);
+			}
 		}
 		var map = new TextOffsetMap("a\u0301b");
 		check(!map.isGraphemeBoundary(1) && map.isGraphemeBoundary(2), "ASCII next to combining mark");
@@ -246,15 +248,17 @@ class DocCheck {
 				{start: 1, end: 3, insert: "🇩"},
 				{start: 9, end: 10, insert: "‍"},
 				{start: 0, end: 0, insert: "q"}
-			])
+			]) {
 				text = map.replaceCodepointsIncremental(edit.start, edit.end, edit.insert);
+			}
 			var fresh = new TextOffsetMap(text);
 			check(map.graphemeCount() == fresh.graphemeCount(),
 				"graphemes after edits " + (computedFirst ? "with" : "without") + " boundaries computed first: "
 				+ map.graphemeCount() + ", fresh " + fresh.graphemeCount());
-			for (index in 0...fresh.graphemeBoundaryCount())
+			for (index in 0...fresh.graphemeBoundaryCount()) {
 				check(map.graphemeBoundaryAt(index) == fresh.graphemeBoundaryAt(index),
 					"grapheme boundary " + index + " after edits differs from a fresh map");
+			}
 		}
 	}
 

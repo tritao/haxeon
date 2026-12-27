@@ -14,7 +14,9 @@ class Evaluator {
 	public function new(context:Context, bindings:Map<String, Expression>, ?aliases:Map<String, String>) {
 		this.context = context.snapshot();
 		for (key => expr in bindings) this.bindings.set(key, expr);
-		if (aliases != null) for (id => prefix in aliases) this.aliases.set(id, prefix);
+		if (aliases != null) {
+			for (id => prefix in aliases) this.aliases.set(id, prefix);
+		}
 	}
 
 	/** Successful evaluations in completion order. Repeated reads within this pass do not count. */
@@ -36,13 +38,17 @@ class Evaluator {
 			final current = next.bindings.get(key);
 			if (old == null || current == null || !compare.same(old, current)) queue.push(key);
 			final refs = edges.get(key);
-			if (refs != null) for (ref in refs) {
-				final users = reverse.get(ref);
-				if (users == null) reverse.set(ref, [key]);
-				else users.push(key);
+			if (refs != null) {
+				for (ref in refs) {
+					final users = reverse.get(ref);
+					if (users == null) reverse.set(ref, [key]);
+					else users.push(key);
+				}
 			}
 		}
-		if (invalidate != null) for (key in invalidate) queue.push(key);
+		if (invalidate != null) {
+			for (key in invalidate) queue.push(key);
+		}
 
 		// Traverse the old graph before carrying anything forward. Removed inputs and
 		// rewired references must invalidate their former users, including shared chains.
@@ -52,14 +58,18 @@ class Evaluator {
 			if (dirty.exists(key)) continue;
 			dirty.set(key, true);
 			final users = reverse.get(key);
-			if (users != null) for (user in users) queue.push(user);
+			if (users != null) {
+				for (user in users) queue.push(user);
+			}
 		}
-		for (key => value in values) if (!dirty.exists(key)) {
-			next.values.set(key, value);
-			// Successful dependency lists never change. Public queries return a copy.
-			final refs = edges.get(key);
-			if (refs != null) next.edges.set(key, refs);
-			next.reused.push(key);
+		for (key => value in values) {
+			if (!dirty.exists(key)) {
+				next.values.set(key, value);
+				// Successful dependency lists never change. Public queries return a copy.
+				final refs = edges.get(key);
+				if (refs != null) next.edges.set(key, refs);
+				next.reused.push(key);
+			}
 		}
 		return next;
 	}
@@ -99,7 +109,9 @@ class Evaluator {
 					case Ok(value): value;
 					case Err(_): return Err("Invalid number");
 				};
-				if (suffix == "") number(n, "");
+				if (suffix == "") {
+					number(n, "");
+				}
 				else {
 					final unit = context.units.get(suffix);
 					if (unit == null) return Err('Unknown suffix $suffix');
@@ -111,14 +123,14 @@ class Evaluator {
 				final prefix = aliases.get(id);
 				final key = (prefix ?? ('#$id')) + "." + parts.join(".");
 				final names = edges.get(owner);
-				if (names != null) names.push(key);
+				names?.push(key);
 				lookup(key, next);
 			case Boolean(b): Ok(Boolean(b));
 			case Nil: Ok(Nil);
 			case Path(parts):
 				final key = parts.join(".");
 				final names = edges.get(owner);
-				if (names != null) names.push(key);
+				names?.push(key);
 				lookup(key, next);
 			case Negative(arg):
 				switch evaluate(owner, arg, next) {

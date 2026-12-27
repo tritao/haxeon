@@ -39,7 +39,6 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			[StyleValue.radiusToken(\ThemeTokens.radiusMedium)])
 	];
 
-
 	/** The query. */
 	public final value:String;
 
@@ -56,24 +55,24 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 	public final style:Null<LayoutStyle>;
 
 	/** Called with the query after each edit. */
-	public final onChange:Null<Handler<String->Void>>;
+	public final onChange:Null<Handler<(String) -> Void>>;
 
 	/** Called with the query when the user presses Enter. */
-	public final onSubmit:Null<Handler<String->Void>>;
+	public final onSubmit:Null<Handler<(String) -> Void>>;
 
 	/** A search field showing `value`. */
 	public function new(value:String = "",
-			?onChange:String->Void,
+			?onChange:(String) -> Void,
 			?style:LayoutStyle,
 			placeholder:String = "Search",
 			?label:String,
 			enabled:Bool = true,
-			?onSubmit:String->Void) {
-		this.value = value == null ? "" : value;
+			?onSubmit:(String) -> Void) {
+		this.value = value ?? "";
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.placeholder = placeholder == null || placeholder.isEmpty() ? "Search" : placeholder;
 		this.style = style;
-		this.label = label == null ? this.placeholder : label;
+		this.label = label ?? this.placeholder;
 		this.enabled = enabled;
 		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
 	}
@@ -96,7 +95,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 		var tokens = context.theme.tokens;
 		function changed(query:String):Void {
 			var current = onChange;
-			if (current != null) current.call(query);
+			current?.call(query);
 		}
 		var icon = Icon(IconName.Search, touchSized ? Length.rem(1.125) : Length.rem(0.9375),
 			enabled ? tokens.textSecondary : tokens.textDisabled);
@@ -124,7 +123,7 @@ struct SearchField implements Stateful<ChosenValue<String>> implements Equatable
 			changed(next);
 		}, style, label, placeholder:, enabled:, classes: [InputClass], onSubmit: onSubmit == null ? null : query -> {
 			var current = onSubmit;
-			if (current != null) current.call(query);
+			current?.call(query);
 		}, leading: icon, trailing: clear));
 	}
 

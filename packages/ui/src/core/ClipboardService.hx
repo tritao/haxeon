@@ -37,14 +37,14 @@ class ClipboardService implements Disposable {
 	/** Copies UTF-8 text to the system clipboard. */
 	public function writeText(text:String):Void {
 		ensureLive();
-		NativeKit.nk_clipboard_set_text_checked(text == null ? "" : text);
+		NativeKit.nk_clipboard_set_text_checked(text ?? "");
 	}
 
 	/**
 	 * Reads the clipboard's text and answers `handler` with it, or with why not: `Unsupported` without a host,
 	 * `Cancelled` when the read was, or what the platform reported.
 	 */
-	public function readText(escaping handler:Result<String, NativeKitError>->Void):Void {
+	public function readText(escaping handler:(Result<String, NativeKitError>) -> Void):Void {
 		ensureLive();
 		if (handler == null)
 			throw Exception("Clipboard reads require a completion handler");

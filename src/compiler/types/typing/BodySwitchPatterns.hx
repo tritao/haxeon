@@ -77,7 +77,7 @@ class BodySwitchPatterns {
 				isWildcard = isSwitchCatchAll(elementPattern),
 				subjectBinding = capture != null ? capture.local : isWildcard
 					? null : switchSubjectBinding(typer, elementPattern, elementType, scope),
-				isCatchAll = isWildcard || capture == null && subjectBinding != null,
+				isCatchAll = isWildcard || (capture == null && subjectBinding != null),
 				enumPattern = isCatchAll ? null : typeEnumPattern(typer, elementPattern, elementType, scope),
 				typedValueId:TypedExprId = TypedExprId.NONE,
 				constructorIndex = -1,
@@ -369,7 +369,7 @@ class BodySwitchPatterns {
 			subjectBinding = capture != null ? capture.local : isWildcard ? null : switchSubjectBinding(typer, pattern,
 				expected,
 				scope), // A bare name binds and matches everything; a capture binds and still matches its pattern.
-			isCatchAll = isWildcard || capture == null && subjectBinding != null,
+			isCatchAll = isWildcard || (capture == null && subjectBinding != null),
 			arrayPattern = isCatchAll ? null : typeSwitchArrayPattern(typer, pattern, expected, scope),
 			enumPattern = isCatchAll || arrayPattern != null ? null : typeEnumPattern(typer, pattern, expected, scope);
 		return {
@@ -427,7 +427,6 @@ class BodySwitchPatterns {
 					BodyTyper.fail(DiagnosticCode.PATTERN_OR_DEFER,
 						"Pattern variables are not allowed in .match patterns", span);
 	}
-
 
 	/**
 	 * Fails when the body's resolver names another declaration than the scope does for the local `name`, referenced as
@@ -543,8 +542,8 @@ class BodySwitchPatterns {
 			if (expectedEnumAbstractDeclaresValue(typer, expected, BodyTyper.lastPathSegment(sourceName)))
 				return null;
 			var owner = typer.context.lexicalOwner;
-			if (scope.hasVisibleLocal(sourceName) || owner != null
-				&& BodyMemberTyper.findStaticFieldNullable(typer, owner, sourceName) != null)
+			if (scope.hasVisibleLocal(sourceName) || (owner != null
+				&& BodyMemberTyper.findStaticFieldNullable(typer, owner, sourceName) != null))
 				return null;
 		}
 		var info = name.indexOf(".") >= 0 ? typer.enumCaseInfo(name) : fileEnumCaseInfo(typer, name, span);
@@ -746,8 +745,8 @@ class BodySwitchPatterns {
 		for (switchCase in cases) {
 			if (switchCase.guarded)
 				continue;
-			if (switchCase.isCatchAll || switchCase.constructorIndex == constructorIndex
-				&& switchCase.predicates.length == 0)
+			if (switchCase.isCatchAll || (switchCase.constructorIndex == constructorIndex
+				&& switchCase.predicates.length == 0))
 				return true;
 			if (switchCase.constructorIndex != constructorIndex)
 				continue;
@@ -768,8 +767,8 @@ class BodySwitchPatterns {
 		for (switchCase in cases) {
 			if (switchCase.guarded)
 				continue;
-			if (switchCase.isCatchAll || switchCase.constructorIndex == constructorIndex
-				&& switchCase.predicates.length == 0)
+			if (switchCase.isCatchAll || (switchCase.constructorIndex == constructorIndex
+				&& switchCase.predicates.length == 0))
 				return true;
 			if (switchCase.constructorIndex != constructorIndex)
 				continue;
@@ -872,7 +871,7 @@ class BodySwitchPatterns {
 				specialized:Array<Array<CoverageNode>> = [];
 			for (row in rows) {
 				var node = row[0];
-				if (node.isWildcard() || !node.opaque && node.key == value)
+				if (node.isWildcard() || (!node.opaque && node.key == value))
 					specialized.push((node.arguments.length == argumentTypes.length ? node.arguments : [
 						for (_ in argumentTypes) new CoverageNode()
 					]).concat(row.slice(1)));
@@ -897,8 +896,8 @@ class BodySwitchPatterns {
 		var id = BodyTyper.enumId(type);
 		if (id != null) {
 			var declaration = typer.session.enumDecls.getById(id.symbol);
-			return declaration == null
-				|| declaration.cases.length == 0 ? null : [for (index in 0...declaration.cases.length) 'enum:$index'];
+			return (declaration == null
+				|| declaration.cases.length == 0) ? null : [for (index in 0...declaration.cases.length) 'enum:$index'];
 		}
 		var closed = closedEnumAbstractValues(typer, type);
 		return closed == null || closed.length == 0 ? null : [for (value in closed) if (value.key != "null") value.key];

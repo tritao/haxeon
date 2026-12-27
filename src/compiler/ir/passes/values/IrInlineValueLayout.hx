@@ -69,22 +69,22 @@ class IrInlineValueLayout {
 	/** A fact's value naming `valueDeclarations(objects)` and `extra` in `stageMemos`'s session, computed when asked; 0 without one. */
 	public static function declarationsFact(objects:Array<IrObject>,
 			stageMemos:Null<compiler.ir.reuse.IrStageMemos>, extra = ""):() -> Int {
-				if (stageMemos == null)
-					return () -> 0;
-				var knownMemos:compiler.ir.reuse.IrStageMemos = stageMemos;
-				var facts = knownMemos.stageFacts;
-				return () -> {
-					if (extra == "") {
-						var cached = knownMemos.valueDeclarationsCache.get();
-						if (cached != null && cached.objects == objects)
-							return cached.factId;
-						var factId = facts.intern(valueDeclarations(objects));
-						knownMemos.valueDeclarationsCache.set({objects: objects, factId: factId});
-						return factId;
-					}
-					return facts.intern(valueDeclarations(objects) + extra);
-				};
+		if (stageMemos == null)
+			return () -> 0;
+		var knownMemos:compiler.ir.reuse.IrStageMemos = stageMemos;
+		var facts = knownMemos.stageFacts;
+		return () -> {
+			if (extra == "") {
+				var cached = knownMemos.valueDeclarationsCache.get();
+				if (cached != null && cached.objects == objects)
+					return cached.factId;
+				var factId = facts.intern(valueDeclarations(objects));
+				knownMemos.valueDeclarationsCache.set({objects: objects, factId: factId});
+				return factId;
 			}
+			return facts.intern(valueDeclarations(objects) + extra);
+		};
+	}
 
 	/**
 	 * The text of the layout of the value object `name`: its lines of `valueDeclarations` and those of each value object its
@@ -118,17 +118,17 @@ class IrInlineValueLayout {
 	 * computed once when first asked for; 0 without a session, where nothing checks a fact again. Asked for on one thread only.
 	 */
 	public static function layoutFacts(@:escaping layouts:() -> IrInlineValueLayout,
-			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):String->Int {
-				if (stageMemos == null)
-					return _ -> 0;
-				var facts = stageMemos.stageFacts, made:Map<String, Int> = [];
-				return name -> {
-					var id = made.get(name);
-					if (id == null)
-						made.set(name, id = facts.intern(layouts().layoutText(name)));
-					id;
-				};
-			}
+			stageMemos:Null<compiler.ir.reuse.IrStageMemos>):(String) -> Int {
+		if (stageMemos == null)
+			return _ -> 0;
+		var facts = stageMemos.stageFacts, made:Map<String, Int> = [];
+		return name -> {
+			var id = made.get(name);
+			if (id == null)
+				made.set(name, id = facts.intern(layouts().layoutText(name)));
+			id;
+		};
+	}
 
 	public function slots(type:IrType):Array<IrInlineValueSlot> {
 		var result:Array<IrInlineValueSlot> = [];

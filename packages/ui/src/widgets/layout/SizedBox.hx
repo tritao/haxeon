@@ -32,12 +32,11 @@ struct SizedBox implements View implements Equatable {
 		this.child = Child(child);
 		this.styleId = styleId;
 		var box = LayoutStyle {
-			width = width == null ? LayoutAxis.grow() : width,
-			height = height == null ? LayoutAxis.fit() : height
+			width = width ?? LayoutAxis.grow(),
+			height = height ?? LayoutAxis.fit()
 		};
 		this.style = box.overriddenBy(style);
 	}
-
 
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view);

@@ -601,7 +601,9 @@ class IrBodyCodec {
 		intsAt = base + offsets[INTS];
 		floatsAt = base + offsets[FLOATS];
 		stringsAt = base + offsets[STRINGS];
-		ints = floats = strings = 0;
+		ints = 0;
+		floats = 0;
+		strings = 0;
 		if (!body.edited) {
 			body.writeColumnTo(IrBody.ARGUMENT_IDS, bytes, base + offsets[ARGUMENTS]);
 			var blockCount = body.numBlocks;

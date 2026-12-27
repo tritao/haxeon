@@ -9,7 +9,7 @@ import std.json.JsonValue;
 /** Versioned value snapshot suitable for project or user layout persistence. */
 class DockWorkspaceSnapshot {
 	/** The format version this build writes and reads. */
-	public static inline var CurrentVersion:Int = 1;
+	public static inline final CurrentVersion:Int = 1;
 
 	/** The format version. */
 	public final version:Int;
@@ -102,7 +102,7 @@ class DockWorkspaceSnapshotCodec {
 				panelId == null ? null : DockNode.Panel(panelId);
 			case "tabs":
 				var rawPanels = raw.field("panels"), activePanelId = text(raw, "active");
-				var panels = rawPanels == null ? null : rawPanels.asList();
+				var panels = rawPanels?.asList();
 				if (panels == null || activePanelId == null)
 					return null;
 				var panelIds:Array<String> = [];
@@ -116,7 +116,7 @@ class DockWorkspaceSnapshotCodec {
 			case "split":
 				var axis = parseAxis(text(raw, "axis")),
 					ratioValue = raw.field("ratio"),
-					ratio = ratioValue == null ? null : ratioValue.asNumber(),
+					ratio = ratioValue?.asNumber(),
 					firstValue = raw.field("first"),
 					secondValue = raw.field("second");
 				var first = firstValue == null ? null : decodeNode(firstValue),
@@ -139,7 +139,7 @@ class DockWorkspaceSnapshotCodec {
 	/** The text of the field `name`, or null when it is absent or not text. */
 	static function text(raw:JsonValue, name:String):Null<String> {
 		var value = raw.field(name);
-		return value == null ? null : value.asText();
+		return value?.asText();
 	}
 
 	static function axisName(axis:DockSplitAxis):String

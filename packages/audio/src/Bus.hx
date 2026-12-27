@@ -11,7 +11,7 @@ import nativekit.ffi.NativeKitTypes;
 /** A mixer bus that groups sounds under shared volume and transport controls. */
 class Bus implements Disposable {
 	/** Passed as fade's starting volume to use the current fader volume. */
-	public static inline var CURRENT_VOLUME:Float = -1.0;
+	public static inline final CURRENT_VOLUME:Float = -1.0;
 
 	final value:BusHandle;
 	final effects:Array<BusEffect> = [];
@@ -165,7 +165,7 @@ class Bus implements Disposable {
 	/** Appends a low-pass filter to this bus's effect chain. */
 	public function addLowPass(cutoffFrequencyHz:Float, ?order:Int):BusEffect {
 		ensureLive();
-		var actualOrder = order == null ? 2 : order;
+		var actualOrder = order ?? 2;
 		var made = NativeKitAudio.nk_audio_bus_effect_create_low_pass(value, cutoffFrequencyHz,
 			actualOrder);
 		AudioResult.check(made.status, "audio.bus.addLowPass");
@@ -177,7 +177,7 @@ class Bus implements Disposable {
 	/** Appends a high-pass filter to this bus's effect chain. */
 	public function addHighPass(cutoffFrequencyHz:Float, ?order:Int):BusEffect {
 		ensureLive();
-		var actualOrder = order == null ? 2 : order;
+		var actualOrder = order ?? 2;
 		var made = NativeKitAudio.nk_audio_bus_effect_create_high_pass(value, cutoffFrequencyHz,
 			actualOrder);
 		AudioResult.check(made.status, "audio.bus.addHighPass");
@@ -230,8 +230,10 @@ class Bus implements Disposable {
 	/** Adds an independent post-fader route to a shared return bus. */
 	public function addSend(destination:Bus, volume:Float = 0.0):BusSend {
 		ensureLive();
-		if (destination == null) throw BindingError.invalidArgument("Bus.addSend",
-			"Audio send destination must not be null");
+		if (destination == null) {
+			throw BindingError.invalidArgument("Bus.addSend",
+				"Audio send destination must not be null");
+		}
 		var made = NativeKitAudio.nk_audio_bus_send_create(value, destination.nativeHandle(), volume);
 		AudioResult.check(made.status, "audio.bus.addSend");
 		// Applications may dispose borrowed sends while retaining their source bus.

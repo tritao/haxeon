@@ -190,12 +190,12 @@ class CompilerTypeInternMain {
 		var taskCount = 48;
 		var sharedCount = 64;
 		var sharedDecls = [for (i in 0...sharedCount) DeclarationId.of('test.intern.Parallel_$i')];
-		var bareResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
-		var nullResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
-		var arrResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
-		var tpResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
-		var classValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
-		var enumValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount)[]];
+		var bareResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
+		var nullResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
+		var arrResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
+		var tpResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
+		var classValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
+		var enumValResults:Array<Array<CompilerType>> = [for (_ in 0...taskCount) []];
 
 		Parallel.forEach(taskCount, 8, function(taskIndex:Int):Void {
 			var localsBare:Array<CompilerType> = [];

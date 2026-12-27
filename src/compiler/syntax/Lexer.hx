@@ -503,7 +503,7 @@ class Lexer {
 		return isIdentifierStart(code) || isDigit(code);
 
 	static inline function isHexDigit(code:Int):Bool
-		return isDigit(code) || code >= "A".code && code <= "F".code || code >= "a".code && code <= "f".code;
+		return isDigit(code) || (code >= "A".code && code <= "F".code) || (code >= "a".code && code <= "f".code);
 
 	static inline function isBinaryDigit(code:Int):Bool
 		return code == "0".code || code == "1".code;

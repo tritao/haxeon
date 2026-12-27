@@ -17,8 +17,6 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.SplitView;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.DefaultTextStyle;
-import shell.CatalogSidebar;
-import shell.TopBar;
 
 /** Persistent resizable catalog/content/inspector shell around Explorer pages. */
 class ExplorerShell {

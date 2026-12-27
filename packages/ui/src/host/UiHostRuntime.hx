@@ -74,15 +74,15 @@ internal class UiHostRuntime implements Disposable {
 	var renderer:Null<Renderer> = null;
 	var frame:Null<UiSurfaceFrame> = null;
 	final frameState:UiHostFrameState;
-	final zoomChanged:Null<Float->Void>;
+	final zoomChanged:Null<(Float) -> Void>;
 	var disposed:Bool = false;
 	var started:Bool = false;
 	var callbackDepth:Int = 0;
 	var disposeRequested:Bool = false;
-	internal var onDisposed:Null<Void->Void> = null;
+	internal var onDisposed:Null<() -> Void> = null;
 
 	public function new(context:UiHostContext, window:WindowHandle, surface:SurfaceHandle, width:Int, height:Int,
-			?zoomChanged:Float->Void) {
+			?zoomChanged:(Float) -> Void) {
 		this.context = context;
 		this.window = window;
 		this.surface = surface;
@@ -92,8 +92,7 @@ internal class UiHostRuntime implements Disposable {
 		frameState.setZoom(context.zoom);
 	}
 
-
-	public function start(create:UiHostContext->UiApplication, redrawOnInput:Bool = false):Void {
+	public function start(create:(UiHostContext) -> UiApplication, redrawOnInput:Bool = false):Void {
 		if (started || disposed || state == UiHostLifecycle.Failed || state == UiHostLifecycle.Stopping
 			|| state == UiHostLifecycle.Stopped) {
 			fail(UiHostStage.ApplicationStart,
@@ -105,8 +104,8 @@ internal class UiHostRuntime implements Disposable {
 		try {
 			var created = create(context);
 			if (created == null) throw Exception("UI application factory returned null");
-			if (disposeRequested || state != UiHostLifecycle.Starting
-				&& state != UiHostLifecycle.LoadingResources) {
+			if (disposeRequested || (state != UiHostLifecycle.Starting
+				&& state != UiHostLifecycle.LoadingResources)) {
 				try created.dispose() catch (error:Exception) cleanupFailed(UiHostStage.ApplicationDispose,
 					error);
 			} else {
@@ -144,7 +143,7 @@ internal class UiHostRuntime implements Disposable {
 	function applyZoom(value:Float):Void {
 		if (zoomChanged != null) zoomChanged(value);
 		frameState.setZoom(value);
-		if (binding != null) binding.setCoordinateScale(value);
+		binding?.setCoordinateScale(value);
 	}
 	public function setSurfaceReady(value:Bool):Void frameState.setSurfaceAvailable(value);
 
@@ -156,8 +155,9 @@ internal class UiHostRuntime implements Disposable {
 		var rawRenderer = renderer;
 		var rawFrame = frame;
 		if (disposed || state != UiHostLifecycle.Running || !frameState.canRender() || rawApp == null
-			|| rawRenderer == null || rawFrame == null)
+			|| rawRenderer == null || rawFrame == null) {
 			return false;
+		}
 		final app:UiApplication = rawApp;
 		final activeRenderer:Renderer = rawRenderer;
 		final activeFrame = rawFrame;
@@ -315,25 +315,29 @@ internal class UiHostRuntime implements Disposable {
 		context.onZoomChanged = null;
 		var ownedBinding = binding;
 		binding = null;
-		if (ownedBinding != null)
+		if (ownedBinding != null) {
 			try ownedBinding.dispose() catch (error:Exception) cleanupFailed(UiHostStage.InputDetach, error);
+		}
 		var ownedApplication = application;
 		application = null;
-		if (ownedApplication != null)
+		if (ownedApplication != null) {
 			try ownedApplication.dispose() catch (error:Exception) cleanupFailed(UiHostStage.ApplicationDispose,
 				error);
+		}
 		var ownedRenderer = renderer;
 		renderer = null;
 		context.setRenderer(null);
-		if (ownedRenderer != null)
+		if (ownedRenderer != null) {
 			try ownedRenderer.dispose() catch (error:Exception) cleanupFailed(UiHostStage.RendererDispose,
 				error);
+		}
 		var ownedSurface = nativeSurface;
 		nativeSurface = null;
 		frame = null;
-		if (ownedSurface != null)
+		if (ownedSurface != null) {
 			try ownedSurface.releaseBorrowed() catch (error:Exception) cleanupFailed(UiHostStage.SurfaceRelease,
 				error);
+		}
 		if (state != UiHostLifecycle.Failed) state = UiHostLifecycle.Stopped;
 		var disposedCallback = onDisposed;
 		onDisposed = null;

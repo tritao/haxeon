@@ -25,7 +25,6 @@ abstract IntColumn(IntColumnStorage) {
 	public inline function new()
 		this = IntColumnStorage();
 
-
 	/** Returns the entry at `index`; throws `RuntimeError` if `index` is out of bounds. */
 	@:arrayAccess
 	public inline function get(index:Int):Int
@@ -202,7 +201,6 @@ private class IntColumnStorage {
 	}
 
 	public function new() {}
-
 
 	public inline function get(index:Int):Int
 		return values[index];

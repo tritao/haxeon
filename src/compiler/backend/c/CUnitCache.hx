@@ -540,7 +540,7 @@ class CUnitCache {
 		return input.readString(length);
 	}
 
-	static function writeNames(out:BytesOutput, set:Map<Int, Bool>, nameOf:Int->String):Void {
+	static function writeNames(out:BytesOutput, set:Map<Int, Bool>, nameOf:(Int) -> String):Void {
 		var names = [for (index in set.keys()) nameOf(index)];
 		names.sort(Reflect.compare);
 		out.writeInt32(names.length);

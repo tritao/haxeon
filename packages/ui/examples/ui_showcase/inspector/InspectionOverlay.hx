@@ -37,8 +37,8 @@ class InspectionOverlay {
 		return CanvasView((canvas, overlayGeometry) -> {
 			if (highlightId == 0) return;
 			var root = explorer.context.root;
-			var node = root == null ? null : root.find(NodeId(highlightId));
-			drawHighlight(canvas, node == null ? null : node.resolved, overlayGeometry);
+			var node = root?.find(NodeId(highlightId));
+			drawHighlight(canvas, node?.resolved, overlayGeometry);
 		}, style, null, false);
 	}
 
@@ -149,7 +149,9 @@ class InspectionOverlay {
 
 	public static function findSnapshot(records:Array<UiNodeSnapshot>, id:Int):Null<UiNodeSnapshot> {
 		if (id == 0) return null;
-		for (record in records) if (record.id == id) return record;
+		for (record in records) {
+			if (record.id == id) return record;
+		}
 		return null;
 	}
 }

@@ -57,7 +57,7 @@ class SettingDefinition {
 
 	/** A setting at `path`. Throws for a malformed path, a custom type, or a default that does not fit. */
 	public function new(path:String, type:PropertyType, defaultValue:PropertyValue, ?settings:SettingOptions) {
-		var config = settings == null ? SettingOptions() : settings;
+		var config = settings ?? SettingOptions();
 		if (!validPath(path))
 			throw Exception('Setting paths are slash-separated lowercase segments: "$path"');
 		switch (type) {
@@ -74,7 +74,7 @@ class SettingDefinition {
 			throw Exception('Setting step must be positive: "$path"');
 		this.path = path;
 		this.segments = path.split("/");
-		this.label = config.label == null ? labelFor(segments[segments.length - 1]) : config.label;
+		this.label = config.label ?? labelFor(segments[segments.length - 1]);
 		this.tooltip = config.tooltip;
 		this.type = type;
 		this.minimum = config.minimum;
@@ -165,9 +165,10 @@ class SettingDefinition {
 
 	/** The Enum choice `key`, or null. */
 	public function option(key:String):Null<PropertyOption> {
-		for (item in options)
+		for (item in options) {
 			if (item.key == key)
 				return item;
+		}
 		return null;
 	}
 
@@ -177,10 +178,11 @@ class SettingDefinition {
 		for (word in segment.split("_")) {
 			if (word.isEmpty())
 				continue;
-			if (ACRONYMS.indexOf(word) >= 0)
+			if (ACRONYMS.contains(word))
 				words.push(word.toUpperCase());
-			else if (words.length > 0 && SMALL_WORDS.indexOf(word) >= 0)
+			else if (words.length > 0 && SMALL_WORDS.contains(word)) {
 				words.push(word);
+			}
 			else {
 				var rest = word.isEmpty() ? word.startIndex() : word.indexAfter(word.startIndex());
 				words.push(word.slice(word.startIndex(), rest).toUpperCase() + word.slice(rest));

@@ -212,7 +212,7 @@ import std.test.Expect;
 	}
 	Expect.that(writeGuardThrew, "register inside a tracking scope must throw");
 	Expect.that(registry.get("illegal.tracked") == null, "rejected tracked register must not mutate storage");
-	if (guardedEffect != null) guardedEffect.dispose();
+	guardedEffect?.dispose();
 
 	commandEffect.dispose();
 	shortcutEffect.dispose();

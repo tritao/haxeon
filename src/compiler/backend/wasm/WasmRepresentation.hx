@@ -10,7 +10,7 @@ import compiler.backend.wasm.WasmTypes.WasmValueType;
 import compiler.backend.wasm.runtime.WasmRuntimeFailure;
 
 typedef WasmFunctionRepresentationContext = {
-	final allocateLocal:WasmValueType->Int;
+	final allocateLocal:(WasmValueType) -> Int;
 	final exceptionTag:Null<Int>;
 	/** The body being lowered; null for a helper the backend builds without one. */
 	final body:Null<IrBody>;
@@ -197,12 +197,12 @@ class WasmRepresentationSet {
 	public final interop:Null<WasmInteropRepresentation>;
 	public final model:WasmModelRepresentation;
 
-	final makeFunction:Null<WasmFunctionRepresentationContext->WasmRepresentationSet>;
+	final makeFunction:Null<(WasmFunctionRepresentationContext) -> WasmRepresentationSet>;
 
 	public function new(values:WasmValueRepresentation, aggregates:WasmAggregateRepresentation,
 			calls:Null<WasmCallRepresentation>,
 			interop:Null<WasmInteropRepresentation>, model:WasmModelRepresentation,
-			makeFunction:Null<WasmFunctionRepresentationContext->WasmRepresentationSet>) {
+			makeFunction:Null<(WasmFunctionRepresentationContext) -> WasmRepresentationSet>) {
 		this.values = values;
 		this.aggregates = aggregates;
 		this.calls = calls;

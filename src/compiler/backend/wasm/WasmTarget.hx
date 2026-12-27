@@ -22,7 +22,7 @@ typedef WasmTargetConfig = {
 }
 
 class WasmTarget {
-	public static function forBackend(target:BackendTarget, ?debugNames:Bool = true):WasmTargetConfig {
+	public static function forBackend(target:BackendTarget, debugNames:Bool = true):WasmTargetConfig {
 		return switch target {
 			case Wasm32: {
 				target: target,

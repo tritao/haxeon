@@ -18,8 +18,10 @@ class FlexLayoutTests {
 		style.direction = LayoutDirection.LeftToRight;
 		style.wrapMode = LayoutWrapMode.Wrap;
 		row.style = style;
-		for (i in 0...5) row.add(GridLayoutTests.box(10 + i, LayoutAxis.fixed(100),
-			LayoutAxis.fixed(i == 1 ? 20 : 40)));
+		for (i in 0...5) {
+			row.add(GridLayoutTests.box(10 + i, LayoutAxis.fixed(100),
+				LayoutAxis.fixed(i == 1 ? 20 : 40)));
+		}
 		return row;
 	}
 

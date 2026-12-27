@@ -54,7 +54,7 @@ class ActionMerge {
 		});
 	}
 
-	static function union<T>(left:Array<T>, right:Array<T>, key:T->String):Array<T> {
+	static function union<T>(left:Array<T>, right:Array<T>, key:(T) -> String):Array<T> {
 		var seen = new Map<String, Bool>(), result:Array<T> = [];
 		for (item in left.concat(right))
 			if (!seen.exists(key(item))) {

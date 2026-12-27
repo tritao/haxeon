@@ -99,7 +99,7 @@ class DimensionAlgebra {
 	 * Human-readable dimension notation for diagnostics and hover (e.g. `Length^4`, `Pixel / Length`,
 	 * `Length^2 * Mass / Time^2`, `Time^-1`).
 	 */
-	public static function display(dims:ReadOnlyArray<DimensionFactor>, ?labelOf:DeclarationId->String):String {
+	public static function display(dims:ReadOnlyArray<DimensionFactor>, ?labelOf:(DeclarationId) -> String):String {
 		if (dims.length == 0)
 			return "Float";
 		inline function formatFactor(f:DimensionFactor, exp:Int):String {

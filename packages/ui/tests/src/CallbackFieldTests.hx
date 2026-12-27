@@ -48,8 +48,8 @@ import std.test.Expect;
  * the component of kind `kind` must keep its body. Then `act` uses it, which must reach the newest description's
  * callback, as `seen` reports the generation it reached. Null when all of that holds, else what failed.
  */
-function keptWithNewCallbacks(make:Int->View, kind:StyleType, act:(UiContext, RenderNode) -> Null<String>,
-		seen:Void->Int):Null<String> {
+function keptWithNewCallbacks(make:(Int) -> View, kind:StyleType, act:(UiContext, RenderNode) -> Null<String>,
+		seen:() -> Int):Null<String> {
 	scoped var runtime = Runtime.start();
 	var fonts = FontCollection.create();
 	fonts.addDefaultFonts();
@@ -72,7 +72,9 @@ function keptWithNewCallbacks(make:Int->View, kind:StyleType, act:(UiContext, Re
 	var failure:Null<String> = if (hostRuns <= firstRuns) 'the host did not run again' else if (rebuilt() != before)
 		'the ${kind.name} was built again ${rebuilt() - before} times' else act(ui, root);
 	if (failure == null
-		&& seen() != 2) failure = 'the ${kind.name} called generation ${seen()}\'s callback, not the newest';
+		&& seen() != 2) {
+		failure = 'the ${kind.name} called generation ${seen()}\'s callback, not the newest';
+	}
 	ui.dispose();
 	return failure;
 }
@@ -102,16 +104,16 @@ function typeText(text:String):(UiContext, RenderNode) -> Null<String> {
 /** Sends `action` with `value` to the first node that accepts it, as assistive technology would. */
 function request(action:AccessibilityRequestAction, value:Null<String>,
 		?label:String):(UiContext, RenderNode) -> Null<String> {
-			return (ui, root) -> {
-				var handled = false;
-				root.walk(node -> {
-					var semantics = node.semantics;
-					if (!handled && semantics != null && (label == null || semantics.label == label))
-						handled = ui.accessibilityAction(node.id.value, action, value, 0, 0, 0);
-				});
-				return handled ? null : 'no node took the request';
-			};
-		}
+	return (ui, root) -> {
+		var handled = false;
+		root.walk(node -> {
+			var semantics = node.semantics;
+			if (!handled && semantics != null && (label == null || semantics.label == label))
+				handled = ui.accessibilityAction(node.id.value, action, value, 0, 0, 0);
+		});
+		return handled ? null : 'no node took the request';
+	};
+}
 
 /** A checkbox described again with a new onChange keeps its body and calls the newest one. */
 @:test function checkboxKeptWithNewCallbacks():Void {
@@ -312,7 +314,7 @@ private class FiveRows implements ListViewModel {
 	var ui = UiContext(null, fonts);
 	var generation = Signal<Int>(0);
 	var seen:Array<String> = [];
-	var shared:Handler<Void->Void> = Handler(() -> {
+	var shared:Handler<() -> Void> = Handler(() -> {
 		seen.push("shared");
 	});
 	var host = TrackedScope("host", () -> {
@@ -340,7 +342,7 @@ private class FiveRows implements ListViewModel {
 private struct HandlerButton implements Component implements Equatable {
 	public static final Kind = StyleType("handler-button");
 
-	public function new(final label:String, final onClick:Handler<Void->Void>) {}
+	public function new(final label:String, final onClick:Handler<() -> Void>) {}
 
 	public function kind():StyleType
 		return Kind;

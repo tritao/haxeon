@@ -17,12 +17,12 @@ import portable.WideDigest;
  */
 class QueryKeyIdentity {
 	public final write:(Int, QueryStoreWriter) -> Void;
-	public final read:QueryStoreReader->Int;
+	public final read:(QueryStoreReader) -> Int;
 
 	/** Non-null when this identity is `byNames`/`byName`, allowing bulk readers to resolve without per-key closures. */
 	public final names:Null<QueryNames>;
 
-	public function new(@:escaping write:(Int, QueryStoreWriter) -> Void, @:escaping read:QueryStoreReader->Int,
+	public function new(@:escaping write:(Int, QueryStoreWriter) -> Void, @:escaping read:(QueryStoreReader) -> Int,
 			?names:QueryNames) {
 		this.write = write;
 		this.read = read;
@@ -30,7 +30,8 @@ class QueryKeyIdentity {
 	}
 
 	/** Keys written as names: `nameOf` gives a key's name, `keyOf` the key a name denotes, asked once per name and segment. */
-	public static function byName(@:escaping nameOf:Int->String, @:escaping keyOf:String->Int):QueryKeyIdentity {
+	public static function byName(@:escaping nameOf:(Int) -> String,
+			@:escaping keyOf:(String) -> Int):QueryKeyIdentity {
 		var names = new QueryNames(keyOf);
 		return byNames(nameOf, names);
 	}
@@ -43,7 +44,7 @@ class QueryKeyIdentity {
 		return byName(_ -> "", _ -> -1);
 
 	/** Keys written as names that `names` resolves, which other kinds whose keys are the same names share. */
-	public static function byNames(@:escaping nameOf:Int->String, names:QueryNames):QueryKeyIdentity
+	public static function byNames(@:escaping nameOf:(Int) -> String, names:QueryNames):QueryKeyIdentity
 		return new QueryKeyIdentity((key, output) -> output.writeNamed(names, key, nameOf),
 			input -> input.named(names), names);
 }
@@ -53,12 +54,12 @@ class QueryKeyIdentity {
  * many kinds name it. `idOf` gives the same id for the same name while a store loads.
  */
 class QueryNames {
-	final idOf:String->Int;
+	final idOf:(String) -> Int;
 
 	/** Optional hint returning the upper bound of dense keys assigned so far, so bulk loaders can size slot arrays once. */
 	public final maxKeyHint:Null<() -> Int>;
 
-	public function new(@:escaping idOf:String->Int, ?maxKeyHint:() -> Int) {
+	public function new(@:escaping idOf:(String) -> Int, ?maxKeyHint:() -> Int) {
 		this.idOf = idOf;
 		this.maxKeyHint = maxKeyHint;
 	}
@@ -76,7 +77,7 @@ class QueryNames {
 class QueryValueCodec<V> {
 	public final write:(V, Int, QueryStoreWriter) -> Void;
 	public final read:(QueryStoreReader, Int) -> V;
-	public var prepareSave(default, null):Null<Array<V>->Void> = null;
+	public var prepareSave(default, null):Null<(Array<V>) -> Void> = null;
 	public var finishSave(default, null):Null<() -> Void> = null;
 
 	public function new(@:escaping write:(V, Int, QueryStoreWriter) -> Void,
@@ -86,7 +87,8 @@ class QueryValueCodec<V> {
 	}
 
 	/** Registers optional batch prepare/finish hooks called by `ComputedQueryKind.save` around bounded batches of values. */
-	public function withBatchSave(@:escaping prepare:Array<V>->Void, @:escaping finish:() -> Void):QueryValueCodec<V> {
+	public function withBatchSave(@:escaping prepare:(Array<V>) -> Void,
+			@:escaping finish:() -> Void):QueryValueCodec<V> {
 		prepareSave = prepare;
 		finishSave = finish;
 		return this;
@@ -291,7 +293,7 @@ class QueryStoreWriter {
 	}
 
 	/** Writes the name of `key` in `names`, resolving `nameOf` and the name table once per key in this segment. */
-	public function writeNamed(names:QueryNames, key:Int, nameOf:Int->String):Void {
+	public function writeNamed(names:QueryNames, key:Int, nameOf:(Int) -> String):Void {
 		var digest = running;
 		if (digest != null)
 			digest.string(nameOf(key));

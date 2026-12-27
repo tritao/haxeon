@@ -46,7 +46,9 @@ class SearchPickerTests {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
-				&& node.semantics.label == label) found = node;
+				&& node.semantics.label == label) {
+				found = node;
+			}
 		});
 		if (found == null) throw new Exception("Missing result: " + label);
 		return found;
@@ -114,7 +116,7 @@ class SearchPickerTests {
 		root = ui.submit(picker, frame);
 		check(model.query() == "filter" && model.selected == 0, "Typing escaped the search input");
 		var first = row(root, "Result 0"), disabled = row(root, "Result 1");
-		var disabledSemantics:haxeon.ui.semantics.Semantics = cast disabled.semantics;
+		var disabledSemantics:Semantics = cast disabled.semantics;
 		check(disabledSemantics.states.contains(AccessibilityState.Disabled),
 			"Disabled result lost its accessible state");
 		click(ui, first, 1);

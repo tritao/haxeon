@@ -17,8 +17,9 @@ internal class ServiceEventDecoder {
 		case EventKind.DropFiles: Happened(DropFiles(c.source, EventBytes.decodeDropItems(c.data, c.dataCount)));
 		case EventKind.DropText: Happened(DropText(c.source, EventBytes.decodeDropItems(c.data, c.dataCount).join("")));
 		case EventKind.DialogMessageComplete:
-			if (c.result != NativeResult.Ok)
+			if (c.result != NativeResult.Ok) {
 				Answered(DialogMessage(c.request, Err(failure(c, null))));
+			}
 			else {
 				EventBytes.requireSize(c.data, c.data.length == 4 ? 4 : 8);
 				var button = NativeKitTypesEnumDecoders.decodeMessageResult(EventBytes.readU32(c.data, 0)),

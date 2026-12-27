@@ -611,7 +611,6 @@ class Scope {
 		return found.isOperandUse(value.declaration, span.start);
 	}
 
-
 	/**
 	 * Whether this scope itself, not an enclosing one, defines `name`. A local may be declared again in the same block, the
 	 * later declaration shadowing the earlier, as in Haxe; a pattern may not bind a name twice.

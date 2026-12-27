@@ -753,7 +753,7 @@ class IrBodyLoadStoreScratch {
 	function dropFields(object:Int, field:Int):Void {
 		var kept = 0;
 		for (index in 0...fieldObjects.length)
-			if (fieldNames[index] != field || object >= 0 && fieldObjects[index] != object) {
+			if (fieldNames[index] != field || (object >= 0 && fieldObjects[index] != object)) {
 				fieldObjects[kept] = fieldObjects[index];
 				fieldNames[kept] = fieldNames[index];
 				fieldValues[kept] = fieldValues[index];

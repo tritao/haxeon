@@ -197,8 +197,8 @@ class CModule {
 			var id = SymbolTable.intern(object.name);
 			nonNullFieldsByClass.set(id, nonNullFields.fieldsOfId(id));
 		}
-		view = new compiler.backend.hl.lower
-			.HlLoweringView(new compiler.backend.hl.lower.HlTypedMethodTables(program).keys,
+		view = new compiler.backend.hl
+			.lower.HlLoweringView(new compiler.backend.hl.lower.HlTypedMethodTables(program).keys,
 			objects);
 		for (native in program.cNatives)
 			cNatives.set(SymbolTable.intern(native.name), native);
@@ -787,7 +787,7 @@ class CModule {
 							pathId = SymbolTable.intern(path),
 							count = (counts.get(pathId) ?? 0) + 1;
 						counts.set(pathId, count);
-						if (count > bestCount || count == bestCount && path < best) {
+						if (count > bestCount || (count == bestCount && path < best)) {
 							best = path;
 							bestCount = count;
 						}
@@ -929,7 +929,7 @@ class CModule {
 	}
 
 	/** The indices of `set` sorted by their C names, so declarations are in the same order in every build. */
-	static function sorted(set:Map<Int, Bool>, name:Int->String):Array<Int> {
+	static function sorted(set:Map<Int, Bool>, name:(Int) -> String):Array<Int> {
 		var keyed = [for (index in set.keys()) {
 			index: index, name: name(index)
 		}];

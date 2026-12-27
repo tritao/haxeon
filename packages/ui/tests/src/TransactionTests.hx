@@ -50,8 +50,9 @@ import std.bytes.Bytes;
 	textStyle = textStyle.withFontSize(30.0);
 	paragraphStyle = paragraphStyle.withWrap(TextWrap.None);
 	if (text.textStyle.fontSize != 18.0 || text.textStyle.letterSpacing != -0.25
-		|| text.paragraphStyle.wrap != TextWrap.Word)
+		|| text.paragraphStyle.wrap != TextWrap.Word) {
 		return Expect.fail("check 18");
+	}
 	var updatedTextStyle = new TextStyle(19.5, FontFamily.Default, -0.5);
 	var updatedParagraphStyle = new ParagraphStyle(TextWrap.WordCharacter,
 		TextAlignment.Center, 22.0, TextDirection.Rtl);
@@ -61,8 +62,9 @@ import std.bytes.Bytes;
 	updatedParagraphStyle = updatedParagraphStyle.withAlignment(TextAlignment.End);
 	if (text.textStyle.fontSize != 19.5 || text.textStyle.letterSpacing != -0.5 || text.paragraphStyle.alignment
 		!= TextAlignment.Center || text.paragraphStyle.lineHeight != 22.0 || text.paragraphStyle.direction
-		!= TextDirection.Rtl || textStyle.fontSize != 30.0 || paragraphStyle.wrap != TextWrap.None)
+		!= TextDirection.Rtl || textStyle.fontSize != 30.0 || paragraphStyle.wrap != TextWrap.None) {
 		return Expect.fail("check 19");
+	}
 	var beforeColors = text.measure();
 	text.setPaintRuns([TextPaintRun(0, 3, TextPaint.colored(Color.rgba(1.0, 0.0, 0.0)))]);
 	text.setColor(Color.rgba(0.0, 0.0, 1.0));

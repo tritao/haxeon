@@ -15,7 +15,7 @@ import std.json.JsonValue;
  */
 class ShortcutBindings {
 	/** The store state key the bindings are saved under. */
-	public static inline var STATE_KEY:String = "shortcuts";
+	public static inline final STATE_KEY:String = "shortcuts";
 
 	/** The commands whose shortcuts it manages. */
 	public final commands:CommandRegistry;
@@ -42,7 +42,7 @@ class ShortcutBindings {
 			throw Exception("Assign a shortcut, or clear the command instead");
 		var scope = commands.scopeOf(id);
 		var taken:Array<String> = [];
-		if (scope != null)
+		if (scope != null) {
 			for (other in commands.commandsBoundTo(shortcut, scope)) {
 				if (other == id)
 					continue;
@@ -50,6 +50,7 @@ class ShortcutBindings {
 					[for (existing in commands.shortcutsFor(other)) if (!existing.equals(shortcut)) existing]);
 				taken.push(other);
 			}
+		}
 		commands.setShortcuts(id, [shortcut]);
 		save();
 		return taken;
@@ -76,7 +77,7 @@ class ShortcutBindings {
 
 	function load():Void {
 		var saved = store.getState(STATE_KEY);
-		var fields = saved == null ? null : saved.asObject();
+		var fields = saved?.asObject();
 		if (fields == null)
 			return;
 		for (field in fields) {
@@ -101,7 +102,7 @@ class ShortcutBindings {
 			store.setState(STATE_KEY, null);
 			return;
 		}
-		ids.sort((first, second) -> first < second ? -1 : first > second ? 1 : 0);
+		ids.sort((first, second) -> std.Comparison.compare(first, second));
 		store.setState(STATE_KEY, Object(JsonObject.of([
 			for (id in ids)
 				JsonField(id, List([for (shortcut in commands.shortcutsFor(id)) Text(shortcut.serialize())]))

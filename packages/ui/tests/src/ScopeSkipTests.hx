@@ -109,7 +109,9 @@ class ScopeSkipMain {
 		ui.submit(new KeyedRoot("skip", build), frame);
 		var relabelled = counted(ui);
 		if (Counted.runs != 3 || relabelled == null
-			|| relabelled.styleType != "counted-b") return Expect.fail("check 5");
+			|| relabelled.styleType != "counted-b") {
+			return Expect.fail("check 5");
+		}
 		parent.outer.value = 3;
 		ui.submit(new KeyedRoot("skip", build), frame);
 		if (Counted.runs != 3 || counted(ui) != relabelled) return Expect.fail("check 6");

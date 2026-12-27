@@ -58,8 +58,9 @@ import std.test.Expect;
 		"A { x = 1 } /*",
 		'A "unfinished',
 		'A { x="a"y=4 }'
-	])
+	]) {
 		Expect.that(Document.parse(input).isErr(), input);
+	}
 	var nested = "1";
 	for (_ in 0...70) nested = "(" + nested + ")";
 	Expect.that(Document.parse("A { x = " + nested + " }").isErr());

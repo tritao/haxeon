@@ -5,7 +5,6 @@ import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.overlays.Popup;
 import haxeon.ui.widgets.text.Text;
 
-
 import UiExplorer;
 import testing.ExplorerVisualCase;
 

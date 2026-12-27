@@ -34,7 +34,9 @@ import std.test.Expect;
 	var nextBody = next.add(new RenderNode(new NodeId(4)));
 	boundary.reset(next);
 	if (boundary.callerChanges(next) != null || !boundary.owns(nextBody)
-		|| boundary.owns(body)) return Expect.fail("check 5");
+		|| boundary.owns(body)) {
+		return Expect.fail("check 5");
+	}
 	next.focusable = !next.focusable;
 	if (boundary.callerChanges(next) != "node fields") return Expect.fail("check 6");
 }

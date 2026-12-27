@@ -47,7 +47,7 @@ class DigestNumbers {
 	}
 
 	/** Drops the numbers `keeps` does not accept. */
-	public function retain(keeps:Int->Bool):Void {
+	public function retain(keeps:(Int) -> Bool):Void {
 		var kept = 0;
 		for (entry in 0...numbers.length)
 			if (keeps(numbers[entry])) {

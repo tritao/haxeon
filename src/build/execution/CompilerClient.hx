@@ -63,7 +63,7 @@ class ServedLint {
  * under way (0 when it only waits for idle workers to end).
  */
 private enum Admission {
-	Admitted(done:Void->Void);
+	Admitted(done:() -> Void);
 	Short(missing:Float);
 }
 
@@ -178,7 +178,7 @@ class CompilerClient {
 	 * runs bytecode on the VM, which serves a profiler on that diagnostics port (`haxeon build --compiler-profile-port`).
 	 */
 	public static function run(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
-			buildRoot:String, projectRoot:String, output:String, target:String, fallback:Void->Int,
+			buildRoot:String, projectRoot:String, output:String, target:String, fallback:() -> Int,
 			?session:build.BuildSession, background:Bool = false, ?profilePort:Int, ?lint:ServedLint):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var serverMode = serverMode(session != null || profilePort != null);
@@ -195,10 +195,10 @@ class CompilerClient {
 			return fallback();
 		var retried = false;
 		// Ends the compile's reservation (`admit`), made once for both tries.
-		var releaseMemory:Null<Void->Void> = null;
+		var releaseMemory:Null<() -> Void> = null;
 		while (true) {
 			var connection:Null<Connection> = null;
-			var release:Null<Void->Void> = null, releaseStart:Null<Void->Void> = null;
+			var release:Null<() -> Void> = null, releaseStart:Null<() -> Void> = null;
 			var statePath:Null<String> = null, received = false;
 			try {
 				var directory = preparedSessionDirectory();
@@ -351,7 +351,7 @@ class CompilerClient {
 	 * unsupported hosts or if the one-shot server cannot start. `profilePort` is as for `run`.
 	 */
 	public static function runOneShotServer(command:String, sources:build.AotCompiler.SourcesDigest,
-			arguments:Array<String>, buildRoot:String, fallback:Void->Int, ?session:build.BuildSession,
+			arguments:Array<String>, buildRoot:String, fallback:() -> Int, ?session:build.BuildSession,
 			waitForFlush:Bool = false, ?profilePort:Int, ?outputKey:String):Int {
 		if ((Sys.systemName() != "Linux" && Sys.systemName() != "Mac"
 			&& Sys.systemName() != "Windows") #if eval || Sys.systemName() == "Windows" #end)
@@ -359,7 +359,7 @@ class CompilerClient {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		var connection:Null<Connection> = null;
 		var statePath:Null<String> = null;
-		var releaseMemory:Null<Void->Void> = null;
+		var releaseMemory:Null<() -> Void> = null;
 		try {
 			var directory = preparedSessionDirectory();
 			if (outputKey != null)
@@ -580,19 +580,19 @@ class CompilerClient {
 		return pooledLockName("build", key);
 
 	/** One OS lock serializes session cleanup and worker reuse across processes. */
-	static function lockSessions(directory:String, waitSeconds:Float = 120):Void->Void
+	static function lockSessions(directory:String, waitSeconds:Float = 120):() -> Void
 		return lockFile(directory, "sessions.lock", waitSeconds);
 
 	/** Serializes starting a worker for `key` using the fixed 64-slot start lock pool. */
-	static function lockStart(directory:String, key:String, waitSeconds:Float = 120):Void->Void
+	static function lockStart(directory:String, key:String, waitSeconds:Float = 120):() -> Void
 		return lockFile(directory, startLockName(key), waitSeconds);
 
 	/** Serializes compiling a worker or one-shot artifact for `key` using the fixed 64-slot build lock pool. */
-	static function lockBuild(directory:String, key:String, waitSeconds:Float = 120):Void->Void
+	static function lockBuild(directory:String, key:String, waitSeconds:Float = 120):() -> Void
 		return lockFile(directory, buildLockName(key), waitSeconds);
 
 	/** Acquires an OS file lock at `directory`/`fileName`. Keep lock files so callers always lock the same inode. */
-	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):Void->Void {
+	static function lockFile(directory:String, fileName:String, waitSeconds:Float = 120):() -> Void {
 		#if haxeon
 		var path = std.fs.Path.of(Path.join([directory, fileName])), deadline = Sys.time() + waitSeconds;
 		while (true) {
@@ -834,7 +834,7 @@ class CompilerClient {
 	 * (it may be busy with a build): the connection is closed, and the server drops the request (`CompilerServer`).
 	 */
 	static function askCheckSession(link:CheckSessionLink, request:CompilerServerRequest,
-			token:Null<compiler.core.CancellationToken>, take:CompilerServerResponse->Void):Bool {
+			token:Null<compiler.core.CancellationToken>, take:(CompilerServerResponse) -> Void):Bool {
 		var connection = connect(link.state);
 		if (connection == null)
 			return false;
@@ -964,7 +964,7 @@ class CompilerClient {
 	 * than interpreting it. `fallback` (the interpreter) remains for hosts without that path.
 	 */
 	public static function runOneShot(command:String, sources:build.AotCompiler.SourcesDigest, arguments:Array<String>,
-			buildRoot:String, environment:Map<String, String>, fallback:Void->Int):Int {
+			buildRoot:String, environment:Map<String, String>, fallback:() -> Int):Int {
 		var home = sources.home, compilerSource = sources.compilerSource;
 		// The compiler built ahead of time, or a release's bytecode, when it is current, on every platform.
 		var prebuilt = build.AotCompiler.programOf(sources);
@@ -1030,7 +1030,7 @@ class CompilerClient {
 
 		The paths reach the script through the environment: the spawn quotes each argument for C programs, which `cmd`
 		does not parse, and a batch file is read in the OEM code page, which cannot spell every path.
-	**/
+	 **/
 	static function startWindowsWorker(home:String, launchArguments:Array<String>, logPath:String):Int {
 		var existingPath = ProcessRunner.environmentValue("PATH"),
 			pathEntries = build.HashLinkPath.libraryPath(home),
@@ -1160,42 +1160,42 @@ class CompilerClient {
 	 * The caller holds no lock: whoever it waits for may need it.
 	 */
 	static function admit(directory:String, outputKey:String, ?ownState:String, warm:Bool = false,
-			waits:Bool = true):Null<Void->Void> {
-				if (!CompilerMemory.measured)
-					return () -> {};
-				var expected = CompilerMemory.expected(directory, outputKey);
-				if (warm)
-					return CompilerMemory.reserve(directory, outputKey, expected);
-				var deadline = Sys.time() + MEMORY_WAIT_SECONDS,
-					told = false,
-					// The workers asked to retire, with the time by which their memory should be free.
-					asked:Map<String, Float> = [];
-				while (true) {
-					var release = lockSessions(directory);
-					try {
-						var admitted = tryAdmit(directory, outputKey, ownState, expected, asked,
-							Sys.time() >= deadline);
-						release();
-						switch admitted {
-							case Admitted(done):
-								return done;
-							case Short(missing):
-								if (!waits)
-									return null;
-								if (missing > 0 && !told) {
-									told = true;
-									build.BuildOutput
-										.line('Waiting for memory: other compiles are running, and this one needs about '
-										+ '${Math.ceil(missing / 1048576)} MB more than is free');
-								}
+			waits:Bool = true):Null<() -> Void> {
+		if (!CompilerMemory.measured)
+			return () -> {};
+		var expected = CompilerMemory.expected(directory, outputKey);
+		if (warm)
+			return CompilerMemory.reserve(directory, outputKey, expected);
+		var deadline = Sys.time() + MEMORY_WAIT_SECONDS,
+			told = false,
+			// The workers asked to retire, with the time by which their memory should be free.
+			asked:Map<String, Float> = [];
+		while (true) {
+			var release = lockSessions(directory);
+			try {
+				var admitted = tryAdmit(directory, outputKey, ownState, expected, asked,
+					Sys.time() >= deadline);
+				release();
+				switch admitted {
+					case Admitted(done):
+						return done;
+					case Short(missing):
+						if (!waits)
+							return null;
+						if (missing > 0 && !told) {
+							told = true;
+							build.BuildOutput
+								.line('Waiting for memory: other compiles are running, and this one needs about '
+								+ '${Math.ceil(missing / 1048576)} MB more than is free');
 						}
-					} catch (error:haxe.Exception) {
-						release();
-						throw error;
-					}
-					Sys.sleep(MEMORY_POLL_SECONDS);
 				}
+			} catch (error:haxe.Exception) {
+				release();
+				throw error;
 			}
+			Sys.sleep(MEMORY_POLL_SECONDS);
+		}
+	}
 
 	/** One look at the machine's memory for `admit`, under the session lock, so of two compiles one sees the other's reservation. */
 	static function tryAdmit(directory:String, outputKey:String, ownState:Null<String>, expected:Float,
@@ -1303,7 +1303,7 @@ class CompilerClient {
 	 */
 	static function retireOthers(directory:String, version:String, key:String, lockSeconds:Float = 120,
 			retireSeconds:Float = RETIRE_SECONDS, answerSeconds:Float = 1):Bool {
-		var release:Null<Void->Void> = null, ran = false;
+		var release:Null<() -> Void> = null, ran = false;
 		try {
 			release = lockSessions(directory, lockSeconds);
 			retireWorkers(directory, version, key, retireSeconds, answerSeconds);
@@ -1370,7 +1370,7 @@ class CompilerClient {
 			total += worker.memory;
 		var excess = CompilerMemory.idleExcess(total, memoryLimit());
 		for (worker in resident) {
-			if (count <= limit && excess <= 0 || Sys.time() >= deadline)
+			if ((count <= limit && excess <= 0) || Sys.time() >= deadline)
 				break;
 			if (!worker.busy && requestRetirement(worker.statePath, answerSeconds) == true) {
 				count--;

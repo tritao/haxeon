@@ -10,7 +10,7 @@ package cli.live;
 	through `WatchEvents.append`: one that fails drops those lines and never reaches the build.
 
 	Without threads (the interpreter) each line is appended as it comes, as before.
-**/
+ **/
 class WatchEventLines {
 	public static inline final FLUSH_SECONDS = 0.1;
 

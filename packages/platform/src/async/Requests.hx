@@ -58,8 +58,10 @@ class Requests {
 	public function openResource(parent:Window,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
-		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.openResource",
-			"Parent and options cannot be null");
+		if (parent == null || options == null) {
+			throw BindingError.invalidArgument("Requests.openResource",
+				"Parent and options cannot be null");
+		}
 		return resourceDialog(NativeKit.nk_dialog_open_resource_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue()));
 	}
@@ -68,8 +70,10 @@ class Requests {
 	public function saveResource(parent:Window,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
-		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.saveResource",
-			"Parent and options cannot be null");
+		if (parent == null || options == null) {
+			throw BindingError.invalidArgument("Requests.saveResource",
+				"Parent and options cannot be null");
+		}
 		return resourceDialog(NativeKit.nk_dialog_save_resource_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue()));
 	}
@@ -78,8 +82,10 @@ class Requests {
 	public function selectResourceDirectory(parent:Window,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
-		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.selectResourceDirectory",
-			"Parent and options cannot be null");
+		if (parent == null || options == null) {
+			throw BindingError.invalidArgument("Requests.selectResourceDirectory",
+				"Parent and options cannot be null");
+		}
 		return resourceDialog(NativeKit.nk_dialog_select_resource_directory_checked(Handle(parent.nativeHandle()
 			.rawValue), options.nativeValue()));
 	}
@@ -108,8 +114,10 @@ class Requests {
 	public function messageDialog(parent:Window,
 			options:MessageDialogOptions):Future<Result<MessageAnswer, NativeKitError>> {
 		ensureLive();
-		if (parent == null || options == null) throw BindingError.invalidArgument("Requests.messageDialog",
-			"Parent and options cannot be null");
+		if (parent == null || options == null) {
+			throw BindingError.invalidArgument("Requests.messageDialog",
+				"Parent and options cannot be null");
+		}
 		var request = NativeKit.nk_dialog_message_checked(Handle(parent.nativeHandle().rawValue),
 			options.nativeValue());
 		return registerRequest(request, (value, cancellationRequested) -> switch value {
@@ -121,8 +129,10 @@ class Requests {
 	/** Runs `script` in a web view and resolves with its result as JSON. */
 	public function evaluateWebView(webview:WebView, script:String):Future<Result<String, NativeKitError>> {
 		ensureLive();
-		if (webview == null || script == null) throw BindingError.invalidArgument("Requests.evaluateWebView",
-			"WebView and script cannot be null");
+		if (webview == null || script == null) {
+			throw BindingError.invalidArgument("Requests.evaluateWebView",
+				"WebView and script cannot be null");
+		}
 		return registerRequest(NativeKit.nk_webview_eval_checked(webview.nativeHandle(), script),
 			(value, _) -> switch value {
 				case Answered(WebViewEvaluation(_, json)): settled(json);
@@ -134,8 +144,8 @@ class Requests {
 	 * Explicit interop for a native request, whose `decode` gives its outcome. A decoder that throws has a bug: the future
 	 * settles as `Stopped` and the exception reaches the event pump.
 	 */
-	public function trackNative<T>(request:Int64, escaping decode:PlatformEvent->Outcome<T>,
-			?cancelNative:Void->Void):Future<T> {
+	public function trackNative<T>(request:Int64, escaping decode:(PlatformEvent) -> Outcome<T>,
+			?cancelNative:() -> Void):Future<T> {
 		ensureLive();
 		if (decode == null) throw BindingError.invalidArgument("Requests.trackNative", "Decoder cannot be null");
 		return registerRequest(request, (value, _) -> switch value {
@@ -145,10 +155,12 @@ class Requests {
 	}
 
 	/** Observes a native task without installing a managed worker callback. The caller owns the task. */
-	public function trackTask<T>(task:Task, escaping decode:std.bytes.Bytes->T):Future<Result<T, NativeKitError>> {
+	public function trackTask<T>(task:Task, escaping decode:(std.bytes.Bytes) -> T):Future<Result<T, NativeKitError>> {
 		ensureLive();
-		if (task == null || decode == null) throw BindingError.invalidArgument("Requests.trackTask",
-			"Task and decoder cannot be null");
+		if (task == null || decode == null) {
+			throw BindingError.invalidArgument("Requests.trackTask",
+				"Task and decoder cannot be null");
+		}
 		return register("task:" + task.nativeHandle().rawValue, (value, _) -> switch value {
 			// register() catches decoder exceptions separately from completion-observer exceptions.
 			case Answered(TaskComplete(_, data)): Success(Ok(decode(data)));
@@ -165,15 +177,17 @@ class Requests {
 		}, () -> NativeKit.nk_dialog_cancel_checked(request));
 	}
 
-	function registerRequest<T>(request:Int64, escaping decode:Delivery->Bool->Outcome<T>,
-			?cancelNative:Void->Void):Future<T> {
-		if (request == 0) throw BindingError.invalidArgument("Requests.registerRequest",
-			"Request ID cannot be zero");
+	function registerRequest<T>(request:Int64, escaping decode:(Delivery, Bool) -> Outcome<T>,
+			?cancelNative:() -> Void):Future<T> {
+		if (request == 0) {
+			throw BindingError.invalidArgument("Requests.registerRequest",
+				"Request ID cannot be zero");
+		}
 		return register("request:" + request, decode, cancelNative);
 	}
 
-	function register<T>(key:String, escaping decode:Delivery->Bool->Outcome<T>,
-			cancelNative:Null<Void->Void>):Future<T> {
+	function register<T>(key:String, escaping decode:(Delivery, Bool) -> Outcome<T>,
+			cancelNative:Null<() -> Void>):Future<T> {
 		ensureLive();
 		if (entries.exists(key)) throw BindingError.invalidState("Requests.register", "Operation is already tracked");
 		var promise = Promise<T>();
@@ -243,9 +257,11 @@ class Requests {
 		entries.clear();
 		pendingCount = 0;
 		var failure:Null<Exception> = null;
-		for (entry in pending) try entry.shutdown() catch (error:Exception) {
-			if (failure == null)
-				failure = error;
+		for (entry in pending) {
+			try entry.shutdown() catch (error:Exception) {
+				if (failure == null)
+					failure = error;
+			}
 		}
 		if (failure != null) throw failure;
 	}
@@ -292,10 +308,10 @@ class Requests {
 
 /** The registry owns one delivery path and one shutdown path per operation. */
 private class NativeRequestEntry {
-	public final receive:Delivery->Void;
-	public final shutdown:Void->Void;
+	public final receive:(Delivery) -> Void;
+	public final shutdown:() -> Void;
 
-	public function new(escaping receive:Delivery->Void, escaping shutdown:Void->Void) {
+	public function new(escaping receive:(Delivery) -> Void, escaping shutdown:() -> Void) {
 		this.receive = receive;
 		this.shutdown = shutdown;
 	}

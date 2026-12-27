@@ -25,7 +25,6 @@ abstract ByteColumn(ByteColumnStorage) {
 	public inline function new()
 		this = ByteColumnStorage();
 
-
 	/** Returns the unsigned byte (`0..255`) at `index`; throws `RuntimeError` if `index` is out of bounds. */
 	@:arrayAccess
 	public inline function get(index:Int):Int
@@ -201,7 +200,6 @@ private class ByteColumnStorage {
 	}
 
 	public function new() {}
-
 
 	public inline function get(index:Int):Int
 		return values[index];

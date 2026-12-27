@@ -29,7 +29,6 @@ import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.NodeId;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.properties.PropertyBinding;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyEditorRegistry;
 import haxeon.ui.properties.PropertyValue;
@@ -95,7 +94,6 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		return result;
 	}
 
-
 	/** The properties edited, in order. */
 	public final descriptors:Array<Shared<PropertyDescriptor>>;
 
@@ -140,7 +138,9 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 		var ids:Map<String, Bool> = Map();
 		for (descriptor in descriptors ?? []) {
 			if (descriptor == null
-				|| ids.exists(descriptor.id)) throw Exception("Property descriptor IDs must be unique");
+				|| ids.exists(descriptor.id)) {
+				throw Exception("Property descriptor IDs must be unique");
+			}
 			ids.set(descriptor.id, true);
 		}
 		this.style = defaultStyle().overriddenBy(style);
@@ -233,10 +233,12 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 						selected = selected;
 				}
 				var enumOptions:Array<SelectOption<String>> = [];
-				for (option in descriptor.options) enumOptions.push(SelectOption<String>(option.key,
-					option.label,
-					option.key,
-					option.enabled));
+				for (option in descriptor.options) {
+					enumOptions.push(SelectOption<String>(option.key,
+						option.label,
+						option.key,
+						option.enabled));
+				}
 				var select = Select<String>(enumOptions, selected, next -> {
 					state.applyValue(context, descriptor, PropertyValue.Enum(next));
 				}, GrowInputStyle, enabled: writable, accessibilityLabel: accessibleName(descriptor));
@@ -265,16 +267,22 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			choices.push(SelectOption<String>("true", "true", "true"));
 		} else {
 			choices.push(SelectOption<String>("__mixed__", "Mixed", "__mixed__"));
-			for (option in descriptor.options) choices.push(SelectOption<String>(option.key,
-				option.label,
-				option.key,
-				option.enabled));
+			for (option in descriptor.options) {
+				choices.push(SelectOption<String>(option.key,
+					option.label,
+					option.key,
+					option.enabled));
+			}
 		}
 		var select = Select<String>(choices, "__mixed__", next -> {
 			if (next == "__mixed__") return;
-			if (descriptor.type == PropertyType.Bool) state.applyValue(context, descriptor,
-				PropertyValue.Bool(next == "true"));
-			else state.applyValue(context, descriptor, PropertyValue.Enum(next));
+			if (descriptor.type == PropertyType.Bool) {
+				state.applyValue(context, descriptor,
+					PropertyValue.Bool(next == "true"));
+			}
+			else {
+				state.applyValue(context, descriptor, PropertyValue.Enum(next));
+			}
 		}, enabled: writable, accessibilityLabel: accessibleName(descriptor));
 		return select;
 	}
@@ -294,19 +302,25 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 			default:
 				number = null;
 		}
-		if (number == null || descriptor.minimum == null || descriptor.maximum == null) return textField(context,
-			state,
-			descriptor,
-			value,
-			editorKey,
-			writable);
-		var step = descriptor.step == null ? (descriptor.type == PropertyType.Int ? 1.0 : 0.01) : descriptor.step;
+		if (number == null || descriptor.minimum == null || descriptor.maximum == null) {
+			return textField(context,
+				state,
+				descriptor,
+				value,
+				editorKey,
+				writable);
+		}
+		var step = descriptor.step ?? (descriptor.type == PropertyType.Int ? 1.0 : 0.01);
 		var coalesceKey = "slider:" + descriptor.id;
 		var slider = Slider(accessibleName(descriptor), number, descriptor.minimum, descriptor.maximum, step,
 			next -> {
-				if (descriptor.type == PropertyType.Int) state.applyValue(context, descriptor,
-					PropertyValue.Int(next.round().toInt()), coalesceKey);
-				else state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
+				if (descriptor.type == PropertyType.Int) {
+					state.applyValue(context, descriptor,
+						PropertyValue.Int(next.round().toInt()), coalesceKey);
+				}
+				else {
+					state.applyValue(context, descriptor, PropertyValue.Float(next), coalesceKey);
+				}
 			}, SliderStyle, enabled: writable);
 		return Row([
 			Keyed("slider", slider),
@@ -356,7 +370,6 @@ struct PropertyEditor implements Stateful<PropertyEditorState> implements Equata
 private struct PropertyEditorRow implements Component implements Equatable {
 	/** The kind of component it is, "property-editor-row". */
 	public static final Kind = StyleType("property-editor-row");
-
 
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
 			final descriptor:PropertyDescriptor) {}
@@ -435,7 +448,6 @@ private class PropertyEditorRowContent {
 		return result;
 	}
 
-
 	static final ModifiedTextStyle = TextStyleOverride.paragraph(TextWrap.None);
 
 	public function new(final owner:PropertyEditor, final state:PropertyEditorState,
@@ -445,7 +457,7 @@ private class PropertyEditorRowContent {
 	function buildRoot(context:BuildContext, id:Null<NodeId>, children:Array<Keyed>,
 			style:LayoutStyle):RenderNode {
 		return context.withSlot(RootKey, () -> {
-			var rootId = id == null ? context.id("column") : id;
+			var rootId = id ?? context.id("column");
 			var node = context.styled(rootId, LayoutVisualKind.Box,
 				StyleIdentity(Column.Kind, "row"), style);
 			var computed = node.computedStyle;
@@ -475,8 +487,10 @@ private class PropertyEditorRowContent {
 		var modified = isModified != null ? isModified() : descriptor.defaultValue != null
 			&& !owner.registry.value.same(value,
 			descriptor.defaultValue);
-		if (descriptor.modified != null && modified) controls.push(Keyed("modified",
-			Text("Modified", null, null, ModifiedTextStyle, TextRole.Caption)));
+		if (descriptor.modified != null && modified) {
+			controls.push(Keyed("modified",
+				Text("Modified", null, null, ModifiedTextStyle, TextRole.Caption)));
+		}
 		if (descriptor.defaultValue != null && !descriptor.readOnly && modified) {
 			var reset = IconButton(IconName.Reset,
 				"Reset " + descriptor.label + " to default",
@@ -486,7 +500,9 @@ private class PropertyEditorRowContent {
 			controls.push(Keyed("reset", reset));
 		}
 		var children:Array<Keyed> = [label];
-		if (owner.stackedRows) for (control in controls) children.push(control);
+		if (owner.stackedRows) {
+			for (control in controls) children.push(control);
+		}
 		else {
 			var controlStyle = custom ? ControlStart
 				: descriptor.type == PropertyType.Bool ? ControlCompact : ControlCenter;
@@ -504,29 +520,34 @@ private class PropertyEditorRowContent {
 		var errorStyle = DetailTextStyle;
 		var details:Array<Keyed> = [Keyed("field", row)];
 		if (descriptor.description != null
-			&& !descriptor.description.isEmpty()) details.push(Keyed("description",
-			haxeon.ui.widgets.text.HighlightedText(descriptor.description,
-			owner.searchQuery,
-			errorStyle,
-			context.theme.tokens.textSecondary,
-			haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
-			haxeon.ui.theme.TextRole.Caption)));
-		if (!owner.searchQuery.trim().isEmpty()) details.push(Keyed("path",
-			haxeon.ui.widgets.text.HighlightedText(descriptor.id,
-			owner.searchQuery,
-			errorStyle,
-			context.theme.tokens.textSecondary,
-			null,
-			haxeon.ui.theme.TextRole.Caption)));
-		if (descriptor.restartRequired) details.push(Keyed("restart",
-			Text("Requires restart", errorStyle)));
+			&& !descriptor.description.isEmpty()) {
+			details.push(Keyed("description",
+				haxeon.ui.widgets.text.HighlightedText(descriptor.description,
+				owner.searchQuery,
+				errorStyle,
+				context.theme.tokens.textSecondary,
+				TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter),
+				haxeon.ui.theme.TextRole.Caption)));
+		}
+		if (!owner.searchQuery.trim().isEmpty()) {
+			details.push(Keyed("path",
+				haxeon.ui.widgets.text.HighlightedText(descriptor.id,
+				owner.searchQuery,
+				errorStyle,
+				context.theme.tokens.textSecondary,
+				null,
+				haxeon.ui.theme.TextRole.Caption)));
+		}
+		if (descriptor.restartRequired) {
+			details.push(Keyed("restart",
+				Text("Requires restart", errorStyle)));
+		}
 		if (error != null) details.push(Keyed("message", Text(error, errorStyle)));
 		var result = buildRoot(context, id, details, DetailColumnStyle);
 		if (observed) context.reportBuild("property:" + descriptor.id, 0.0, PlatformClock.now() - started, result);
 		return result;
 	}
 }
-
 
 /**
  * A property editor's state while it is mounted: each row's draft, error and edit in flight, by descriptor id, kept while
@@ -551,7 +572,9 @@ class PropertyEditorState {
 		enabled = editor.enabled;
 		var described:Map<String, Bool> = Map();
 		for (descriptor in editor.descriptors) described.set(descriptor.value.id, true);
-		for (id in [for (id in rows.keys()) id]) if (!described.exists(id)) rows.remove(id);
+		for (id in [for (id in rows.keys()) id]) {
+			if (!described.exists(id)) rows.remove(id);
+		}
 	}
 
 	/**
@@ -565,7 +588,7 @@ class PropertyEditorState {
 		if (!enabled || context == null || descriptor == null) return false;
 		var row = rowState(descriptor);
 		if (row.pending != null) return false;
-		var commandContext = context.commandContext == null ? CommandContext() : context.commandContext;
+		var commandContext = context.commandContext ?? CommandContext();
 		var result = PropertyBinding(descriptor, commandContext, registry).apply(next, coalesceKey);
 		switch result {
 			case Pending(edit):
@@ -584,7 +607,7 @@ class PropertyEditorState {
 	/** The current validation or edit error of the property `id`, or null. */
 	public function errorFor(id:String):Null<String> {
 		var row = rows.get(id);
-		return row == null ? null : row.error;
+		return row?.error;
 	}
 
 	static function finish(row:PropertyRowState, result:PropertyEditResult):Bool {
@@ -621,11 +644,11 @@ class PropertyEditorState {
 	}
 
 	internal function setDraft(descriptor:PropertyDescriptor, value:String):Void
-		rowState(descriptor).draft = value == null ? "" : value;
+		rowState(descriptor).draft = value ?? "";
 
 	internal function draftOrValue(descriptor:PropertyDescriptor, value:PropertyValue):String {
 		var draft = rowState(descriptor).draft;
-		return draft != null ? draft : registry.editableText(value);
+		return draft ?? registry.editableText(value);
 	}
 
 	internal function commitText(context:BuildContext, descriptor:PropertyDescriptor, text:String):Void {

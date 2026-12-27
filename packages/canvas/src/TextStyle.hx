@@ -25,7 +25,7 @@ struct TextStyle implements Hashable {
 		this.font = font;
 		this.fontSize = fontSize;
 		this.letterSpacing = letterSpacing;
-		this.fontWeight = fontWeight == null ? FontWeight.Regular : fontWeight;
+		this.fontWeight = fontWeight ?? FontWeight.Regular;
 		this.fontStyle = fontStyle;
 	}
 
@@ -137,7 +137,7 @@ class TextPaint {
 	/** Paints glyphs with `color`, `decoration` lines in `decorationColor`, and a `mark` behind them. */
 	public function new(?color:Color, ?decoration:TextDecorationLine, ?decorationColor:Color, ?mark:Color) {
 		this.color = color;
-		this.decoration = decoration == null ? TextDecorationLine.None : decoration;
+		this.decoration = decoration ?? TextDecorationLine.None;
 		this.decorationColor = decorationColor;
 		this.mark = mark;
 	}

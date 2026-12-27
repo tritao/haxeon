@@ -7,7 +7,7 @@ import nativekit.ffi.NativeKitAudioTypes;
 /** Configures the process-wide playback device before the first audio use. */
 class DeviceOptions {
 	/** Selects the backend default playback device. */
-	public static inline var DEFAULT_DEVICE:Int = -1;
+	public static inline final DEFAULT_DEVICE:Int = -1;
 
 	/** Playback device index returned by Mixer.deviceCount/deviceName. */
 	public var playbackDeviceIndex:Int = DEFAULT_DEVICE;

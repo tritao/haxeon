@@ -14,7 +14,7 @@ enum SoundEffect {
 }
 
 class Sounds implements Disposable {
-	static inline var sampleRate = 48000;
+	static inline final sampleRate = 48000;
 	final voices:Map<SoundEffect, Voice> = new Map();
 	var started = false;
 	var muted = false;

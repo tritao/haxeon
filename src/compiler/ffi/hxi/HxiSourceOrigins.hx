@@ -14,9 +14,9 @@ class HxiSourceOrigins {
 		var profile = plan.profile;
 		var splitTypes = profile.typeModule != null && profile.typeModule != profile.functionModule;
 		var splitConstants = profile.constantModule != null && profile.constantModule != profile.functionModule;
-		var types = kind == "all" || kind == "types" || kind == "functions" && !splitTypes;
+		var types = kind == "all" || kind == "types" || (kind == "functions" && !splitTypes);
 		var functions = kind == "all" || kind == "functions";
-		var constants = kind == "all" || kind == "constants" || kind == "functions" && !splitConstants;
+		var constants = kind == "all" || kind == "constants" || (kind == "functions" && !splitConstants);
 		if (types) {
 			for (handle in plan.handles) {
 				var origin = span(declarations.get(handle.nativeName));

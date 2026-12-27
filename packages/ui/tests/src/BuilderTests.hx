@@ -4,8 +4,8 @@ import std.test.Expect;
 
 /** A description holding a builder and a handler, compared by its synthesized equality. */
 struct BuilderHolder implements Equatable {
-	final rows:Builder<Int->String>;
-	final onPick:Handler<Int->Void>;
+	final rows:Builder<(Int) -> String>;
+	final onPick:Handler<(Int) -> Void>;
 }
 
 function rowText(index:Int):String
@@ -17,7 +17,7 @@ function rowText(index:Int):String
  */
 @:test function builderComparesTheFunctionValue():Void {
 	var kept = (index:Int) -> 'kept $index';
-	inline function holder(rows:Int->String):BuilderHolder
+	inline function holder(rows:(Int) -> String):BuilderHolder
 		return new BuilderHolder(rows: new Builder(rows), onPick: new Handler(_ -> {}));
 	if (holder(rowText) != holder(rowText)) return Expect.fail("the same function differs");
 	if (holder(kept) != holder(kept)) return Expect.fail("the same closure differs");

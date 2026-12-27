@@ -207,7 +207,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 
 	public static inline final ASPECT_COUNT = (FactAspect.Location:Int) + 1;
 
-	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT)[]];
+	var ids:Array<Map<String, Int>> = [for (_ in 0...ASPECT_COUNT) []];
 
 	/** Dense row index per `SymbolId` (`-1` if none), and flat `row * ASPECT_COUNT + aspect` fact-id cache (`-1` if unset). */
 	var symbolRows:Array<Int> = [];
@@ -220,7 +220,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	var memberRowCount = 0;
 
 	/** By aspect, owner and member, the ids `ids` gives `owner.member`: the lookups that name a member do not build its name. */
-	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...ASPECT_COUNT)[]];
+	var memberIds:Array<Map<String, Map<String, Int>>> = [for (_ in 0...ASPECT_COUNT) []];
 
 	var aspects:Array<Int> = [];
 	var names:Array<String> = [];
@@ -274,14 +274,14 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	public function clear():Void {
 		cancelPendingLoad();
 		storedKeys.forget();
-		ids = [for (_ in 0...ASPECT_COUNT)[]];
+		ids = [for (_ in 0...ASPECT_COUNT) []];
 		symbolRows = [];
 		aspectRows = [];
 		symbolRowCount = 0;
 		memberSymbolRows = [];
 		memberRows = [];
 		memberRowCount = 0;
-		memberIds = [for (_ in 0...ASPECT_COUNT)[]];
+		memberIds = [for (_ in 0...ASPECT_COUNT) []];
 		aspects = [];
 		names = [];
 		printChangedAt = [];
@@ -933,11 +933,11 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	/** Keep the unit records of the selected modules, but for the units `leftOut` names, and the records their reads reach,
 	 * including shared specializations. Preserve the key numbers referenced by owned prints and dependency edges, and by the purity nodes
 	 * of the modules (`StoredPurity.snapshotModules`). */
-	public function snapshotModules(@:escaping include:String->Bool, leftOut:Map<String, Bool>,
+	public function snapshotModules(@:escaping include:(String) -> Bool, leftOut:Map<String, Bool>,
 			purity:StoredPurity):compiler.query.QueryDatabase.QuerySnapshotSection
 		return {kind: this, write: output -> writeSelected(output, include, leftOut, purity)};
 
-	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:String->Bool,
+	function writeSelected(output:compiler.query.QueryStore.QueryStoreWriter, include:(String) -> Bool,
 			leftOut:Map<String, Bool>, purity:StoredPurity):Void {
 		var records = storedSince(0), seen = haxe.io.Bytes.alloc(names.length), pending:Array<Int> = [];
 		var declared:Map<String, Bool> = [];
@@ -989,7 +989,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		for (id in 0...dependencies.length)
 			if (dependencies[id] != null) {
 				var name = names[id], dot = name.lastIndexOf(".");
-				if (seen.get(id) != 0 || declared.exists(name) || dot > 0 && declared.exists(name.substr(0, dot))) {
+				if (seen.get(id) != 0 || declared.exists(name) || (dot > 0 && declared.exists(name.substr(0, dot)))) {
 					retain(id);
 					ahead.push(id);
 				}
@@ -1046,7 +1046,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 		var written = [
 			for (id in 0...names.length)
 				if (stateChangedAt[id] > since
-				&& (selected == null || selected.get(id) == 1 || selected.get(id) != 0 && dependencies[id] != null))
+				&& (selected == null || selected.get(id) == 1 || (selected.get(id) != 0 && dependencies[id] != null)))
 				id
 		];
 		output.int(written.length);
@@ -1252,7 +1252,7 @@ class DeclarationFacts extends compiler.query.RecordedQueryKind {
 	}
 
 	/** The names of the facts of `aspect` that the units of the modules `include` takes read. */
-	public function namesRead(aspect:FactAspect, include:String->Bool):Map<String, Bool> {
+	public function namesRead(aspect:FactAspect, include:(String) -> Bool):Map<String, Bool> {
 		var read:Map<String, Bool> = [];
 		for (id in 0...resultLimit) {
 			var record = unitRecord(id);

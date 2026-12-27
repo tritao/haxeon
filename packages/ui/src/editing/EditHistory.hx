@@ -31,7 +31,7 @@ class EditHistory implements Observable {
 	public private(set) var revision:Int;
 
 	/** A zero limit means unlimited. Project documents opt into explicit limits. */
-	public function new(?maxOperations:Int = 0, ?maxEstimatedBytes:Int = 0) {
+	public function new(maxOperations:Int = 0, maxEstimatedBytes:Int = 0) {
 		if (maxOperations < 0 || maxEstimatedBytes < 0)
 			throw Exception("Edit history limits cannot be negative");
 		undoStack = [];
@@ -87,7 +87,7 @@ class EditHistory implements Observable {
 		if (exceedsSingleOperationBudget(operation))
 			return false;
 		operation.apply();
-		pushApplied(operation, coalesceKey == null ? operation.coalesceKey : coalesceKey);
+		pushApplied(operation, coalesceKey ?? operation.coalesceKey);
 		return true;
 	}
 
@@ -101,7 +101,7 @@ class EditHistory implements Observable {
 			operation.undo();
 			return false;
 		}
-		pushApplied(operation, coalesceKey == null ? operation.coalesceKey : coalesceKey);
+		pushApplied(operation, coalesceKey ?? operation.coalesceKey);
 		return true;
 	}
 
@@ -183,7 +183,9 @@ class EditHistory implements Observable {
 			return false;
 		}
 		var affectsPersistence = false;
-		for (operation in operations) if (operation.affectsPersistence) affectsPersistence = true;
+		for (operation in operations) {
+			if (operation.affectsPersistence) affectsPersistence = true;
+		}
 		var composite = EditOperation(transaction.label,
 			() -> {
 				for (operation in operations)
@@ -313,9 +315,9 @@ class EditOperation {
 	public private(set) var estimatedRetainedBytes:Int;
 	/** Optional caller-owned value used by a coalescing callback. */
 	public final mergeData:Dynamic;
-	var applyAction:Void->Void;
-	var undoAction:Void->Void;
-	final mergeAction:Null<EditOperation->Bool>;
+	var applyAction:() -> Void;
+	var undoAction:() -> Void;
+	final mergeAction:Null<(EditOperation) -> Bool>;
 	@:allow(haxeon.ui.editing.EditHistory)
 	var transactionOperations:Null<Array<EditOperation>>;
 	@:allow(haxeon.ui.editing.EditHistory)
@@ -327,9 +329,9 @@ class EditOperation {
 	 * An operation `label` that `apply` performs and `undo` reverses; `merge` may fold a later operation with the same
 	 * `coalesceKey` into this one.
 	 */
-	public function new(label:String, escaping apply:Void->Void, escaping undo:Void->Void,
-			?coalesceKey:String, ?merge:EditOperation->Bool, ?mergeData:Dynamic,
-			?estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
+	public function new(label:String, escaping apply:() -> Void, escaping undo:() -> Void,
+			?coalesceKey:String, ?merge:(EditOperation) -> Bool, ?mergeData:Dynamic,
+			estimatedRetainedBytes:Int = 256, affectsPersistence:Bool = true) {
 		if (label == null || label.isEmpty() || apply == null || undo == null)
 			throw Exception("Edit operations require a label, apply action, and undo action");
 		if (coalesceKey != null && coalesceKey.isEmpty())
@@ -362,7 +364,7 @@ class EditOperation {
 	 * The merge callback can use this to keep the original undo point while
 	 * extending the operation's final state.
 	 */
-	public function replaceActions(escaping apply:Void->Void, escaping undo:Void->Void):Void {
+	public function replaceActions(escaping apply:() -> Void, escaping undo:() -> Void):Void {
 		if (apply == null || undo == null)
 			throw Exception("Merged edit actions cannot be null");
 		applyAction = apply;

@@ -24,11 +24,15 @@ import std.test.Expect;
 	var root = context.build(new IconButton(IconName.Search, "Search"), modifier).node();
 	store.endFrame();
 	if (root.children.length != 2 || root.children[1] != overlay
-		|| root.style.zIndex != 3) return Expect.fail("check 1");
+		|| root.style.zIndex != 3) {
+		return Expect.fail("check 1");
+	}
 	var button = root;
 	if (button.semantics == null || button.semantics.role != AccessibilityRole.Button
 		|| button.semantics.label != "Search" || !button.semantics.actions.contains(AccessibilityAction.Activate)
-		|| !button.focusable || !button.enabled) return Expect.fail("check 2");
+		|| !button.focusable || !button.enabled) {
+		return Expect.fail("check 2");
+	}
 	var scopeOwner = context.componentScopeAt(button);
 	if (scopeOwner == null || scopeOwner.root != root) return Expect.fail("check 3");
 	context.interactionStates.set(button.id, StyleState.Pressed);
@@ -41,13 +45,17 @@ import std.test.Expect;
 		|| !pressed.id.equals(button.id) || !pressed.states.contains(StyleState.Pressed)
 		|| root.children.length != 2
 		|| root.children[1] != overlay || overlay.parent != root
-		|| root.style.zIndex != 3) return Expect.fail("check 4");
+		|| root.style.zIndex != 3) {
+		return Expect.fail("check 4");
+	}
 	context.beginFrame();
 	var disabled = new IconButton(IconName.Close, "Close", null, null, false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
 		|| disabled.semantics == null || !disabled.semantics.states.contains(AccessibilityState.Disabled)
-		|| !disabled.states.contains(StyleState.Disabled)) return Expect.fail("check 5");
+		|| !disabled.states.contains(StyleState.Disabled)) {
+		return Expect.fail("check 5");
+	}
 	// Equal inputs retain the mounted control. A new model with the same visible key gives it a new callback.
 	var owner = new HistoryOwner();
 	context.beginFrame();
@@ -71,7 +79,9 @@ import std.test.Expect;
 	click.call();
 	// The new model rebuilds the child; the button's inputs are equal apart from its callback, so its body is kept.
 	if (changed != same || HistoryRow.builds != 2 || owner.calls != 1
-		|| replacement.calls != 1) return Expect.fail("check 7");
+		|| replacement.calls != 1) {
+		return Expect.fail("check 7");
+	}
 	context.dispose();
 }
 
@@ -95,7 +105,6 @@ import std.test.Expect;
 
 	public function equals(other:HistoryRow):Bool
 		return owner == other.owner;
-
 
 	public function body(context:BuildContext):ViewRoot {
 		builds++;

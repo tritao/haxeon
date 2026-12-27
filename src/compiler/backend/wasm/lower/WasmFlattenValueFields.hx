@@ -42,9 +42,9 @@ class WasmFlattenValueFields {
 	final originals:SymbolMap<IrFunction>;
 	final methods:Array<PlaceMethod> = [];
 	final requested:Map<String, Bool> = [];
-	final throwsReceiver:String->Bool;
+	final throwsReceiver:(String) -> Bool;
 
-	public function new(program:IrProgram, ?throwsReceiver:String->Bool) {
+	public function new(program:IrProgram, ?throwsReceiver:(String) -> Bool) {
 		this.program = program;
 		declarations = new SymbolMap<IrObject>();
 		for (object in program.objects)
@@ -386,7 +386,6 @@ class WasmFlattenValueFields {
 				name;
 			default: throw new InternalError('Expected an object type, got $type');
 		};
-
 
 	/** Translate a logical field path to its one physical GC field. */
 	function physical(type:IrType, path:Array<String>):String {

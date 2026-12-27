@@ -34,12 +34,14 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	public var retainDrafts:Bool = false;
 
 	/** Called when a staged draft changes. */
-	public var onDraftChanged:Null<Void->Void>;
+	public var onDraftChanged:Null<() -> Void>;
 	final retainedDrafts:Map<String, StructuredPropertyDrafts> = Map();
 
 	/** Whether any staged edit has not been applied. */
 	public function hasDrafts():Bool {
-		for (draft in retainedDrafts) if (draft.dirty) return true;
+		for (draft in retainedDrafts) {
+			if (draft.dirty) return true;
+		}
 		return false;
 	}
 
@@ -66,7 +68,9 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			case [Text(a), Text(b)]: a == b;
 			case [List(a), List(b)]:
 				if (a.length != b.length) return false;
-				for (index in 0...a.length) if (!jsonEquals(a[index], b[index])) return false;
+				for (index in 0...a.length) {
+					if (!jsonEquals(a[index], b[index])) return false;
+				}
 				true;
 			case [Object(a), Object(b)]:
 				if (a.length != b.length) return false;
@@ -92,18 +96,22 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	public function validate(context:CommandContext, descriptor:PropertyDescriptor, value:Dynamic):Null<String> {
 		var root = json(value);
 		if (root == null || !validRoot(root)) return record ? "A record is required" : "A list is required";
-		if (vector) for (item in root.asList() ?? []) {
-			var number = item.asNumber();
-			if (number == null) return "Vector components must be numbers";
-			if (descriptor.minimum != null && number < descriptor.minimum) return "Component is below the minimum";
-			if (descriptor.maximum != null && number > descriptor.maximum) return "Component is above the maximum";
+		if (vector) {
+			for (item in root.asList() ?? []) {
+				var number = item.asNumber();
+				if (number == null) return "Vector components must be numbers";
+				if (descriptor.minimum != null && number < descriptor.minimum) return "Component is below the minimum";
+				if (descriptor.maximum != null && number > descriptor.maximum) return "Component is above the maximum";
+			}
 		}
 		return null;
 	}
 	/** The payload as a JSON tree, or null when it is not one. */
 	static function isAllDigits(text:String):Bool {
 		if (text.isEmpty()) return false;
-		for (cp in text.codePoints()) if (cp < 48 || cp > 57) return false;
+		for (cp in text.codePoints()) {
+			if (cp < 48 || cp > 57) return false;
+		}
 		return true;
 	}
 
@@ -117,7 +125,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
-			escaping apply:PropertyValue->Void):View
+			escaping apply:(PropertyValue) -> Void):View
 		return StructuredValueEditor(this, descriptor, value, enabled, apply);
 
 	/** The editor's controls for `value`, with the drafts staged in `state`'s mount or kept by this editor. */
@@ -126,7 +134,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			descriptor:PropertyDescriptor,
 			value:PropertyValue,
 			enabled:Bool,
-			escaping apply:PropertyValue->Void):View {
+			escaping apply:(PropertyValue) -> Void):View {
 		var committed:JsonValue = switch value {
 			case Custom(_, data) if (data is JsonValue): data;
 			default: JsonValue.List([]);
@@ -138,7 +146,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			found.reset(base, committed);
 		}
 		// Revert's closure replaces `local`, so it is declared non-null rather than null-checked.
-		var local:StructuredPropertyDrafts = found != null ? found : StructuredPropertyDrafts(base, committed);
+		var local:StructuredPropertyDrafts = found ?? StructuredPropertyDrafts(base, committed);
 		if (retainDrafts) retainedDrafts.set(descriptor.id, local);
 		else state.drafts = local;
 		var drafts = local.drafts;
@@ -186,7 +194,9 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (onDraftChanged != null) onDraftChanged();
 		}
 		function stage(copy:JsonValue):Void {
-			if (vector) apply(Custom(id, copy));
+			if (vector) {
+				apply(Custom(id, copy));
+			}
 			else {
 				local.current = copy;
 				drafts.clear();
@@ -194,16 +204,16 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			}
 		}
 		/** Stages `edit` of the current candidate, or reports an invalid value when it has none. */
-		function stageEdit(edit:JsonValue->Null<JsonValue>):Void {
+		function stageEdit(edit:(JsonValue) -> Null<JsonValue>):Void {
 			var copy = candidate(), next = copy == null ? null : edit(copy);
 			if (next == null) invalid();
 			else stage(next);
 		}
 		function send(path:Array<String>, next:JsonValue):Void
 			stageEdit(copy -> put(copy, path, next));
-		function editList(path:Array<String>, edit:Array<JsonValue>->Void):Void
+		function editList(path:Array<String>, edit:(Array<JsonValue>) -> Void):Void
 			stageEdit(copy -> {
-				var list = at(copy, path), items = list == null ? null : list.asList();
+				var list = at(copy, path), items = list?.asList();
 				if (items == null) return null;
 				var edited = items.copy();
 				edit(edited);
@@ -215,8 +225,8 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 				component:Null<String> = null,
 				inlineField:Bool = false):View {
 			var address = addressOf(path), draftKey = address;
-			var label = component == null ? descriptor.label + " " + (vector
-				&& path.length == 1 ? (Int.parse(path[0]).unwrapOr(4) < 4 ? [
+			var label = component == null ? descriptor.label + " " + ((vector
+				&& path.length == 1) ? (Int.parse(path[0]).unwrapOr(4) < 4 ? [
 					"X",
 					"Y",
 					"Z",
@@ -244,7 +254,9 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			if (inlineField) return field;
 			var displayLabel = compact && component != null ? component : label;
 			if (!compact
-				&& path.length > 0 && !isAllDigits(path[path.length - 1])) displayLabel = path[path.length - 1];
+				&& path.length > 0 && !isAllDigits(path[path.length - 1])) {
+				displayLabel = path[path.length - 1];
+			}
 			return Column([
 				Keyed("label", Text(displayLabel)),
 				Keyed("input", field)
@@ -253,61 +265,65 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 		}
 		function tree(path:Array<String>, item:JsonValue, structure:Null<PropertyStructure>):View {
 			if (path.length >= 8) return leaf(path, item);
-			if (structure != null) if (structure is Record(fields)) {
-				if (item.asObject() == null) return leaf(path, item);
-				var children:Array<Keyed> = [];
-				for (field in fields) {
-					var fieldPath = path.concat([field.name]);
-					var label = descriptor.label + " item " + fieldPath.join(".");
-					switch field.structure {
-						case Value(_):
-						default:
-							children.push(Keyed("label:" + field.name, Text(field.name)));
-					}
-					var fieldValue = item.field(field.name);
-					if (fieldValue != null) {
-						children.push(Keyed("field:" + field.name,
-							tree(fieldPath, fieldValue, field.structure)));
-						if (field.optional) {
-							var remove = Button("Remove " + field.name,
-								onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
-								enabled:,
-								accessibilityLabel: label + " Remove");
-
-							children.push(Keyed("remove:" + field.name, remove));
+			if (structure != null) {
+				if (structure is Record(fields)) {
+					if (item.asObject() == null) return leaf(path, item);
+					var children:Array<Keyed> = [];
+					for (field in fields) {
+						var fieldPath = path.concat([field.name]);
+						var label = descriptor.label + " item " + fieldPath.join(".");
+						switch field.structure {
+							case Value(_):
+							default:
+								children.push(Keyed("label:" + field.name, Text(field.name)));
 						}
-					} else {
-						var add = Button("Add " + field.name,
-							onClick: () -> send(fieldPath, field.initialValue()),
-							enabled:,
-							accessibilityLabel: label + " Add");
+						var fieldValue = item.field(field.name);
+						if (fieldValue != null) {
+							children.push(Keyed("field:" + field.name,
+								tree(fieldPath, fieldValue, field.structure)));
+							if (field.optional) {
+								var remove = Button("Remove " + field.name,
+									onClick: () -> stageEdit(copy -> without(copy, path, field.name)),
+									enabled:,
+									accessibilityLabel: label + " Remove");
 
-						children.push(Keyed("add:" + field.name, add));
+								children.push(Keyed("remove:" + field.name, remove));
+							}
+						} else {
+							var add = Button("Add " + field.name,
+								onClick: () -> send(fieldPath, field.initialValue()),
+								enabled:,
+								accessibilityLabel: label + " Add");
+
+							children.push(Keyed("add:" + field.name, add));
+						}
 					}
+					return Column(children, style());
 				}
-				return Column(children, style());
 			}
 			var items = item.asList();
 			if (items == null) return leaf(path, item);
 			var itemStructure:Null<PropertyStructure> = null;
 			var minimumLength:Null<Int> = null, maximumLength:Null<Int> = null;
 			var itemLabel = "Item";
-			if (structure != null) switch structure {
-				case Vector(components):
-					if (components <= 0 || items.length != components) return Text("Invalid vector dimensions");
-					var columns:Array<Keyed> = [];
-					for (index in 0...components) {
-						var label = index < 4 ? ["X", "Y", "Z", "W"][index] : '$index';
-						columns.push(Keyed("component:" + index,
-							leaf(path.concat(['$index']), items[index], true, label)));
-					}
-					return Row(columns, style());
-				case List(child, minimum, maximum, label):
-					itemStructure = child;
-					minimumLength = minimum;
-					maximumLength = maximum;
-					itemLabel = label == null || label.isEmpty() ? "Item" : label;
-				default:
+			if (structure != null) {
+				switch structure {
+					case Vector(components):
+						if (components <= 0 || items.length != components) return Text("Invalid vector dimensions");
+						var columns:Array<Keyed> = [];
+						for (index in 0...components) {
+							var label = index < 4 ? ["X", "Y", "Z", "W"][index] : '$index';
+							columns.push(Keyed("component:" + index,
+								leaf(path.concat(['$index']), items[index], true, label)));
+						}
+						return Row(columns, style());
+					case List(child, minimum, maximum, label):
+						itemStructure = child;
+						minimumLength = minimum;
+						maximumLength = maximum;
+						itemLabel = label == null || label.isEmpty() ? "Item" : label;
+					default:
+				}
 			}
 			var children:Array<Keyed> = [];
 			for (index in 0...items.length) {
@@ -337,7 +353,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 					function action(label:String,
 							suffix:String,
 							icon:haxeon.ui.icons.IconName,
-							escaping edit:Array<JsonValue>->Void,
+							escaping edit:(Array<JsonValue>) -> Void,
 							available:Bool):Void {
 						var buttonStyle = LayoutStyle {
 							width = LayoutAxis.fixed(28),
@@ -425,7 +441,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 			case Vector(components):
 				JsonValue.List([for (_ in 0...components) JsonValue.Integer(0)]);
 			case List(items, minimum, _, _):
-				JsonValue.List([for (_ in 0...(minimum == null ? 0 : minimum)) initial(items)]);
+				JsonValue.List([for (_ in 0...(minimum ?? 0)) initial(items)]);
 			case Record(fields):
 				JsonValue.Object(JsonObject.of([
 					for (field in fields) if (!field.optional) JsonField(field.name, field.initialValue())
@@ -454,7 +470,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 	/**
 		`value` with the item at `path` (from `depth` on) replaced by `next`, or a record field added; null when `path`
 		does not lead to an item or a record field.
-	**/
+	 **/
 	static function put(value:JsonValue, path:Array<String>, next:JsonValue, depth:Int = 0):Null<JsonValue> {
 		if (depth == path.length) return next;
 		var part = path[depth];
@@ -482,7 +498,7 @@ class StructuredPropertyEditor implements PropertyEditorExtension {
 
 	/** `value` with the field `name` of the record at `path` left out, or null when there is no record there. */
 	static function without(value:JsonValue, path:Array<String>, name:String):Null<JsonValue> {
-		var record = at(value, path), fields = record == null ? null : record.asObject();
+		var record = at(value, path), fields = record?.asObject();
 		return fields == null ? null : put(value, path,
 			JsonValue.Object(JsonObject.of([for (field in fields) if (field.name != name) field])));
 	}
@@ -501,11 +517,11 @@ internal struct StructuredValueEditor implements Stateful<StructuredValueEditorS
 
 	final editor:Shared<StructuredPropertyEditor>;
 	final descriptor:Shared<PropertyDescriptor>;
-	final apply:Handler<PropertyValue->Void>;
+	final apply:Handler<(PropertyValue) -> Void>;
 
 	public function new(editor:StructuredPropertyEditor, descriptor:PropertyDescriptor,
 			final value:PropertyValue,
-			final enabled:Bool, escaping apply:PropertyValue->Void) {
+			final enabled:Bool, escaping apply:(PropertyValue) -> Void) {
 		this.editor = Shared(editor);
 		this.descriptor = Shared(descriptor);
 		this.apply = Handler(apply);
@@ -563,7 +579,7 @@ internal class StructuredPropertyDrafts {
 /** Staged list controls share recursive structured-value editing. */
 class ListPropertyEditor extends StructuredPropertyEditor {
 	/** The custom property type id it edits. */
-	public static inline var TYPE = "ui.list";
+	public static inline final TYPE = "ui.list";
 
 	/** A list editor for `TYPE` values. */
 	public function new() {
@@ -574,7 +590,7 @@ class ListPropertyEditor extends StructuredPropertyEditor {
 /** A staged named-field object editor sharing the list transaction/draft owner. */
 class RecordPropertyEditor extends StructuredPropertyEditor {
 	/** The custom property type id it edits. */
-	public static inline var TYPE = "ui.record";
+	public static inline final TYPE = "ui.record";
 
 	/** A record editor for `TYPE` values. */
 	public function new() {
@@ -585,7 +601,7 @@ class RecordPropertyEditor extends StructuredPropertyEditor {
 /** Fixed component controls for numeric vectors; dimensions remain schema-owned. */
 class NumericVectorPropertyEditor extends StructuredPropertyEditor {
 	/** The custom property type id it edits. */
-	public static inline var TYPE = "ui.numeric-vector";
+	public static inline final TYPE = "ui.numeric-vector";
 
 	/** A vector editor for `TYPE` values. */
 	public function new() {

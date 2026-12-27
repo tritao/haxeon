@@ -70,7 +70,6 @@ class WasmGcLaneStorage {
 		]);
 	}
 
-
 	static function build(plan:WasmGcTypePlan, native:IrNative, operation:IrLaneStorageOperation, fail:WasmGcFailure,
 			read:Array<Int>, write:Array<Int>):WasmFunction {
 		var b = new WasmFunctionBuilder(native.name, plan.wasmFunctionType(native.arguments, native.result));
@@ -139,7 +138,6 @@ class WasmGcLaneStorage {
 		}
 		b.emitAll([End, End]);
 	}
-
 
 	/** Select the eager sole reference lane or the lazy mixed lane without allocating. */
 	static function references(b:WasmFunctionBuilder, plan:WasmGcTypePlan, array:Int, output:Int):Void {

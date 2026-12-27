@@ -1211,7 +1211,7 @@ class IrBodyNullableScalars {
 	 */
 	function isFieldHelperCall(body:IrBody, row:Int, make:Bool):Bool {
 		if (body.opcode(row) != IrOpcode.Call || body.operandCount(row) != (make ? 2 : 1)
-			|| make && !body.output(row).exists())
+			|| (make && !body.output(row).exists()))
 			return false;
 		var scalar = IrNullableScalarFlow.inner(body.valueType(make ? body.output(row) : body.operand(row, 0)));
 		return scalar != null && body.symbol(row).id == fieldHelperId(make, scalar);

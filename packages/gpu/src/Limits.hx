@@ -1,7 +1,5 @@
 package haxeon.gpu;
 
-import haxeon.gpu.Renderer;
-
 import nativekit.ffi.NativeKitGpu;
 
 /** Portable resource and binding limits exposed by one renderer. */

@@ -93,7 +93,7 @@ typedef KeptDeclarations = {
 	final moduleKeys:Array<DeclarationKeys.ModuleDeclarationKeys>;
 
 	/** The signature an earlier build gave the unannotated function of a key, which a function this build does not type keeps. */
-	final signature:String->Null<compiler.types.DeclarationTypes.InferredSignature>;
+	final signature:(String) -> Null<compiler.types.DeclarationTypes.InferredSignature>;
 
 	/** `--check-reuse`: what is kept is compared with what this build makes afresh. */
 	final check:Bool;
@@ -102,12 +102,12 @@ typedef KeptDeclarations = {
 	 * The uses an earlier build made of a declaration's types (`ProgramTypeUses`), by the declaration's name, and where this build
 	 * keeps the ones it registers; null in a compile that keeps no session.
 	 */
-	final typeUses:Null<String->Null<ProgramTypeUses>>;
+	final typeUses:Null<(String) -> Null<ProgramTypeUses>>;
 
 	final keepTypeUses:Null<(String, ProgramTypeUses) -> Void>;
 
 	/** The body `name` as an earlier build of the session typed it, which this build keeps without typing it; null if none. */
-	final keptFunction:String->Null<TypedFunction>;
+	final keptFunction:(String) -> Null<TypedFunction>;
 
 	/**
 	 * In a build that restored compilation units: visits a kept function and what it reaches that no walk followed yet
@@ -116,7 +116,7 @@ typedef KeptDeclarations = {
 	final ?followRestored:Null<(String, String -> Void) -> Void>;
 
 	/** Whether the program declares the function `name` (a body or an extern), which the build's own tables answer. */
-	final declares:String->Bool;
+	final declares:(String) -> Bool;
 
 	/** Optional session cache for `@:parallel` closure scanning across unchanged `TypedFunction` values. */
 	final ?parallelCache:compiler.types.analysis.ParallelSafetyChecker.ParallelSafetyCache;
@@ -124,7 +124,7 @@ typedef KeptDeclarations = {
 	/** Cached non-empty registration indices across pure body edits (`TypedProgramAssembler.KeptRegistrationSummary`). */
 	final ?registrationSummary:TypedProgramAssembler.KeptRegistrationSummary;
 
-	final ?keepRegistrationSummary:TypedProgramAssembler.KeptRegistrationSummary->Void;
+	final ?keepRegistrationSummary:(TypedProgramAssembler.KeptRegistrationSummary) -> Void;
 
 	/**
 	 * What each unit of the last build's program reached of owner specializations' members (`SpecializationMembers`,
@@ -174,7 +174,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	var selectedBodies:Null<Map<String, Bool>> = null;
 
 	/** The bodies an earlier build typed that this one keeps (`KeptDeclarations.keptFunction`); null in a compile without one. */
-	var keptFunction:Null<String->Null<TypedFunction>> = null;
+	var keptFunction:Null<(String) -> Null<TypedFunction>> = null;
 
 	/**
 	 * The methods of the specializations this build keeps as the last one typed them: what they reach was typed with them, so
@@ -363,8 +363,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		// Only a program refreshed from an earlier build's asks which declarations the selected functions are members of.
 		var refreshing:Map<String, Bool> = [],
 			cachedClassDeclarations:Array<Null<AstClass>> = [],
-			owners:Map<String, Bool> = selectedOwners != null
-				&& (keptTyped != null || semantic.replacedEnums != null) ? selectedOwners : [];
+			owners:Map<String, Bool> = (selectedOwners != null
+				&& (keptTyped != null || semantic.replacedEnums != null)) ? selectedOwners : [];
 		if (keptTyped != null) {
 			ProgramTyperReuse.bindCachedNativeLayouts(session, keptTyped.classes);
 			cachedClassDeclarations = ProgramTyperReuse.cachedDeclarations(semantic.program.classes, keptTyped.classes);
@@ -418,8 +418,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				&& !(keptSetup && partialIndex != null && !partialIndex.isUnkeptSpan(decl.span)))
 				AbstractUnits.validate(session, bodyTyper, decl);
 		bodyTyper.expressionTyper.prepareNativeTypeAnnotations(program, semantic);
-		var typedNatives:Array<TypedNative> = keptTyped == null || partialKept && setupAgain ? [] : keptTyped.natives;
-		var copiedNatives = keptTyped == null || partialKept && setupAgain;
+		var typedNatives:Array<TypedNative> = keptTyped == null || (partialKept && setupAgain) ? [] : keptTyped.natives;
+		var copiedNatives = keptTyped == null || (partialKept && setupAgain);
 		inline function pushNative(native:TypedNative):Void {
 			if (!copiedNatives) {
 				typedNatives = typedNatives.copy();
@@ -513,8 +513,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 						if (keptSetup && partialIndex != null
 							&& partialIndex.hasKeptNative(nativeName, abstractDecl.span))
 							continue;
-						var receiverType = method.isStatic
-							|| method.name == "new" ? null : session.declarations.resolve(abstractDecl.underlying,
+						var receiverType = (method.isStatic
+							|| method.name == "new") ? null : session.declarations.resolve(abstractDecl.underlying,
 							abstractDecl.span,
 							BodyTyper.declarationTypeSubstitutions(abstractDecl.name, abstractDecl.typeParameters));
 						var resultOverride = method.name == "new"
@@ -599,7 +599,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				};
 			// An unannotated entry point whose body failed has no result type: its body's error is the one to report.
 			var bodyFailed = AstFunctions.isInferred(main.result) && session.recoveredErrors.length > 0;
-			if (main.arguments.length != 0 || !returnsIntOrVoid && !bodyFailed)
+			if (main.arguments.length != 0 || (!returnsIntOrVoid && !bodyFailed))
 				throw new CompileError(new compiler.core.Diagnostic(DiagnosticCode.DECLARATION_CONFLICT,
 					'Executable entry point "${entryPoint == null ? main.name : entryPoint}" must take no arguments and return Int or Void',
 					main.span));
@@ -775,7 +775,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		// After a declaration changed, the classes typed again had their bodies left for now, as a build that keeps no declaration
 		// leaves them: every declaration's errors come before any body's.
-		if (keptTyped == null || partialKept && setupAgain && !lazyPartial)
+		if (keptTyped == null || (partialKept && setupAgain && !lazyPartial))
 			typedClasses = typeClassBodies(program, typedClasses, selected, classUnits);
 		var classBodiesDoneAt = Sys.time() * 1000.0;
 		var allocationAfterClassBodies = AllocationMeter.sample();
@@ -1600,8 +1600,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				if (carried != null)
 					for (unit in noteSummary.waitingUnits) {
 						if (typedAgain.exists(unit) || invalidated.exists(unit)
-							|| compiler.semantic.LambdaName.is(unit)
-							&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
+							|| (compiler.semantic.LambdaName.is(unit)
+							&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))))
 							continue;
 						var split = unit.lastIndexOf(">.");
 						if (split < 0 || !carried.exists(unit.substr(0, split + 1)))
@@ -1616,8 +1616,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		for (unit => notes in units) {
 			if (typedAgain.exists(unit) || invalidated.exists(unit)
-				|| compiler.semantic.LambdaName.is(unit)
-				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
+				|| (compiler.semantic.LambdaName.is(unit)
+				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))))
 				continue;
 			var split = unit.lastIndexOf(">.");
 			if (split >= 0 && compiler.semantic.GeneratedNames.inOwnerSpecialization(unit)
@@ -1642,9 +1642,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		forEach(fn -> {
 			var unit = fn.name, origin = fn.origin;
 			if (typedAgain.exists(unit) || invalidated.exists(unit)
-				|| compiler.semantic.LambdaName.is(unit)
-				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit))
-				|| origin != null && typedAgain.exists(origin))
+				|| (compiler.semantic.LambdaName.is(unit)
+				&& typedAgain.exists(compiler.semantic.LambdaName.outermost(unit)))
+				|| (origin != null && typedAgain.exists(origin)))
 				return;
 			var owner = fn.physicalOwner;
 			if (owner != null) {
@@ -1670,7 +1670,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		while (memberWalked < typedFunctions.length) {
 			var fn = typedFunctions[memberWalked++];
 			if (!skipsKept || fn.physicalOwner != null
-				|| !(keptSpecializationMethods.exists(fn.name) || keptFn != null && keptFn(fn.name) == fn))
+				|| !(keptSpecializationMethods.exists(fn.name) || (keptFn != null && keptFn(fn.name) == fn)))
 				SpecializationMembers.notesOfFunction(fn, declarations, note);
 		}
 		for (made in generated)
@@ -1819,8 +1819,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			unit = session.beginUnit(),
 			typed:TypedFunction;
 		try {
-			typed = declaration.typeParameters.length > 0
-				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0
+			typed = (declaration.typeParameters.length > 0
+				&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0)
 				? elaboratedMethod(declaration.name, method, request.substitutions, request)
 				: bodyTyper.typeFunction(method, declaration.name, method.isStatic, request.substitutions, methodName,
 				null,
@@ -1937,8 +1937,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * The shape of the owner specialization `request`, typed when the owner is first requested: its fields' types, base, interfaces
 	 * and method signatures, without initializers or bodies, which the drain types later (ADR 0036).
 	 */
-	public function typeOwnerShape(request:compiler.types.typing.TypeRepresentation
-		.GenericOwnerRepresentation):TypedClass {
+	public function typeOwnerShape(request:compiler.types
+		.typing.TypeRepresentation.GenericOwnerRepresentation):TypedClass {
 		// A kept specialization is its own shape; typing the shape again would write its unit's record over the one that typed it.
 		var kept = ProgramTyperReuse.keptSpecialization(retained, request);
 		if (kept != null)
@@ -2202,15 +2202,15 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				continue;
 			var genericDynamic = BodyTyper.isGeneric(method)
 				&& DynamicMethods.isDynamic(session, method, declaration.name);
-			if (BodyTyper.isGeneric(method) && !genericDynamic || method.isExtern == true)
+			if ((BodyTyper.isGeneric(method) && !genericDynamic) || method.isExtern == true)
 				continue;
 			if (method.name == "new")
 				hasConstructor = true;
 			if (onDemand && !memberWanted(declaration, method, request.name))
 				continue;
 			var methodName = request.name + "." + method.name,
-				methodNameSym = prevMethods == null
-					&& prevOutputs == null ? SymbolId.NONE : SymbolTable.known(methodName),
+				methodNameSym = (prevMethods == null
+					&& prevOutputs == null) ? SymbolId.NONE : SymbolTable.known(methodName),
 				prevMethod = prevMethods == null || methodNameSym.isNone() ? null : prevMethods.get(methodNameSym),
 				prevOut = prevOutputs == null || methodNameSym.isNone() ? null : prevOutputs.get(methodNameSym);
 			if (prevMethod != null && previousAliases != null
@@ -2235,8 +2235,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 					typedMethod:TypedFunction;
 			try {
 				var physical = genericDynamic ? DynamicMethods.eraseParameters(method, substitutions) : substitutions;
-				typedMethod = if (genericDynamic || declaration.typeParameters.length > 0
-					&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0)
+				typedMethod = if (genericDynamic || (declaration.typeParameters.length > 0
+					&& request.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0))
 					elaboratedMethod(declaration.name, method, physical, request);
 				else
 					bodyTyper.typeFunction(method, declaration.name, method.isStatic, physical, methodName, null,
@@ -2497,7 +2497,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		if ((isValue || isNativeValue) && classDecl.base != null)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Value class "${classDecl.name}" cannot extend another class', classDecl.span);
-		if ((isValue && !isStruct || isNativeValue) && classDecl.interfaces.length > 0)
+		if (((isValue && !isStruct) || isNativeValue) && classDecl.interfaces.length > 0)
 			BodyTyper.fail(DiagnosticCode.NATIVE_OR_CATCH,
 				'Value class "${classDecl.name}" cannot implement interfaces', classDecl.span);
 		if (isNativeValue && classDecl.typeParameters.length > 0)
@@ -2521,8 +2521,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		}
 		var fields:Array<TypedField> = [],
 			fieldNames = new SymbolMap<Bool>(),
-			previousClass = specialization == null
-				&& previousClasses != null ? previousClasses.get(classDecl.name) : null,
+			previousClass = (specialization == null
+				&& previousClasses != null) ? previousClasses.get(classDecl.name) : null,
 			erasedSubstitutions = specialization == null
 				? session.representation.erasedNominalSubstitutions(classDecl.name) : specialization.substitutions;
 		for (field in classDecl.fields) {
@@ -2601,8 +2601,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			});
 		}
 		for (method in classDecl.methods) {
-			if (method.name == "new" || method.isDynamic != true || !method.isStatic
-				&& DynamicMethods.inherited(session, classDecl, method.name))
+			if (method.name == "new" || method.isDynamic != true || (!method.isStatic
+				&& DynamicMethods.inherited(session, classDecl, method.name)))
 				continue;
 			fields.push(DynamicMethods.field(session, classDecl.name, method, erasedSubstitutions));
 		}
@@ -2667,8 +2667,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isNullSafe: isNullSafe,
 			nativeLayouts: [],
 			base: baseName,
-			erasedStorage: isValue
-				|| isNativeValue ? null : erasedStorage(classDecl, fields, classSemanticSubstitutions),
+			erasedStorage: (isValue
+				|| isNativeValue) ? null : erasedStorage(classDecl, fields, classSemanticSubstitutions),
 			interfaces: [
 				for (interfaceType in classDecl.interfaces)
 					if (!StructProperties.isConstraintSyntax(interfaceType)
@@ -3077,7 +3077,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			case Negate(inner, _): constantValueType(inner);
 			case Add(left, right, _):
 				var l = constantValueType(left), r = constantValueType(right);
-				l != null && l.match(TString) || r != null && r.match(TString) ? TString : numeric(l, r);
+				(l != null && l.match(TString)) || (r != null && r.match(TString)) ? TString : numeric(l, r);
 			case Sub(left, right, _), Mul(left, right, _), Mod(left, right, _):
 				numeric(constantValueType(left), constantValueType(right));
 			case Div(_, _, _): TFloat;
@@ -3088,7 +3088,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	}
 
 	static function numeric(left:Null<CompilerType>, right:Null<CompilerType>):Null<CompilerType>
-		return left != null && left.match(TFloat) || right != null && right.match(TFloat) ? TFloat : left;
+		return (left != null && left.match(TFloat)) || (right != null && right.match(TFloat)) ? TFloat : left;
 
 	function constantExpression(value:compiler.syntax.Ast.AstExpression, type:CompilerType, nullable:Bool):Bool {
 		return switch value {
@@ -3166,7 +3166,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function typeDeclaredClasses(declarations:Array<AstClass>, selected:Null<Map<String, Bool>>):Array<TypedClass> {
 		var typed:Array<Null<TypedClass>> = [for (_ in declarations) null],
-			units:Array<Array<TypingOutput>> = [for (_ in declarations)[]];
+			units:Array<Array<TypingOutput>> = [for (_ in declarations) []];
 		for (index in typingOrder(declarations.length)) {
 			var classDecl = declarations[index];
 			if (classDecl.isExtern != true && externTyper.nativeLibrary(classDecl.name, classDecl.metadata) == null) {
@@ -3195,7 +3195,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 
 	public function typeFieldInitializer(classDecl:AstClass, field:compiler.syntax.Ast.AstField,
 			type:Null<CompilerType>,
-			provisional:CompilerType->Void):{
+			provisional:(CompilerType) -> Void):{
 				initializer:TypedBody,
 				warnings:Array<compiler.core.Diagnostic>,
 				type:CompilerType
@@ -3234,7 +3234,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 * type parameter cannot be inferred so: the field needs an annotation.
 	 */
 	function elaboratedInitializer(classDecl:AstClass, field:compiler.syntax.Ast.AstField, unit:String,
-			representation:Map<String, CompilerType>, type:Null<CompilerType>, provisional:CompilerType->Void):{
+			representation:Map<String, CompilerType>, type:Null<CompilerType>, provisional:(CompilerType) -> Void):{
 				initializer:TypedBody,
 				warnings:Array<compiler.core.Diagnostic>,
 				type:CompilerType
@@ -3397,7 +3397,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 	 */
 	function checkGenericBody(key:String, fn:AstFunction, owner:Null<String>, isStatic:Bool, receiver:Bool,
 			checksOnce:Bool,
-			?reword:CompileError->CompileError):Void {
+			?reword:(CompileError) -> CompileError):Void {
 		if (requiredTypes().isInferred(fn)) {
 			// An unannotated function's body is typed for its signature, which records its error.
 			requiredTypes().resultType(fn);
@@ -3703,7 +3703,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 		var declarations = program.classes,
 			byName = new SymbolMap<AstClass>(),
 			methods:Array<Null<Array<TypedFunction>>> = [for (_ in classes) null],
-			outputs:Array<Array<TypingOutput>> = [for (_ in classes)[]],
+			outputs:Array<Array<TypingOutput>> = [for (_ in classes) []],
 			threads = compiler.ir.pipeline.IrFunctionStages.irThreads(),
 			parallelEligible = threads > 1 && !reverseTypingOrder && !session.keepsCheckedBodies
 				&& session.declarations.tolerated == null,
@@ -3848,7 +3848,7 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			// An `extern` method has no body: it is a native (`typeProgramPhases`).
 			var genericDynamic = BodyTyper.isGeneric(method)
 				&& DynamicMethods.isDynamic(session, method, classDecl.name);
-			if (BodyTyper.isGeneric(method) && !genericDynamic || method.isExtern == true)
+			if ((BodyTyper.isGeneric(method) && !genericDynamic) || method.isExtern == true)
 				continue;
 			if (method.name == "new")
 				hasConstructor = true;
@@ -3901,9 +3901,9 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 				// class, an owner specialization, or a generic struct's one representation (docs/design/STRUCTS.md). A class's
 				// specialization for a constrained parameter is typed for its arguments, which reach their members on the
 				// argument (ADR 0032).
-				else if (genericDynamic || classDecl.typeParameters.length > 0
+				else if (genericDynamic || (classDecl.typeParameters.length > 0
 					&& (specialization == null
-					|| specialization.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0))
+					|| specialization.policies.indexOf(compiler.semantic.GenericSpecializationPolicy.CONSTRAINED) < 0)))
 					elaboratedMethod(classDecl.name, method, physical, specialization);
 				else
 					bodyTyper.typeFunction(method, classDecl.name, method.isStatic, physical,
@@ -4377,8 +4377,8 @@ class ProgramTyper implements DeclarationTypeTable.DeclarationTyping {
 			isConstructor: method.name == "new",
 			arguments: arguments,
 			result: result,
-			dispatchEntry: method.name == "new" || !DefaultArguments.hasDispatchEntry(method.arguments,
-				argumentTypes, session.relations)
+			dispatchEntry: (method.name == "new" || !DefaultArguments.hasDispatchEntry(method.arguments,
+				argumentTypes, session.relations))
 				? null : DefaultArguments.dispatchName(named
 				+ "." + method.name),
 			cells: EMPTY_CELLS,
@@ -4722,7 +4722,7 @@ class ReachedBodies {
 	final created:SymbolMap<Bool> = new SymbolMap();
 	final walkedGenerated:SymbolMap<Bool> = new SymbolMap();
 	final program:compiler.syntax.Ast.AstProgram;
-	final declares:Null<String->Bool>;
+	final declares:Null<(String) -> Bool>;
 	final classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>;
 	var walked = 0;
 
@@ -4732,9 +4732,9 @@ class ReachedBodies {
 	/** See `KeptDeclarations.followRestored`. */
 	final followRestored:Null<(String, String -> Void) -> Void>;
 
-	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<String->Bool>,
+	public function new(program:compiler.syntax.Ast.AstProgram, declares:Null<(String) -> Bool>,
 			classes:compiler.semantic.DeclarationTable<compiler.syntax.Ast.AstClass>,
-			?followRestored:Null<(String, String -> Void) -> Void>) {
+			?followRestored:(String, String -> Void) -> Void) {
 		this.program = program;
 		this.followRestored = followRestored;
 		this.declares = declares;
@@ -4794,7 +4794,7 @@ class ReachedBodies {
 	}
 
 	/** Direct column walk when `fn.body` is present. */
-	public static function reachesOfFunction(fn:TypedFunction, note:String->Void, create:String->Void):Void {
+	public static function reachesOfFunction(fn:TypedFunction, note:(String) -> Void, create:(String) -> Void):Void {
 		var body = fn.body;
 		if (body != null)
 			body.reaches(note, create);
@@ -4824,8 +4824,8 @@ class ReachedBodies {
 	 * last build made the same. Of compilation units another program's build typed it: those are followed (`followRestored`).
 	 */
 	public function missing(functions:Array<TypedFunction>, generated:Array<Map<String, TypedFunction>>,
-			adapters:SymbolMap<TypedClass>, absent:String->Bool, unchanged:TypedFunction->Bool,
-			unchangedGenerated:TypedFunction->Bool):Map<String, Bool> {
+			adapters:SymbolMap<TypedClass>, absent:(String) -> Bool, unchanged:(TypedFunction) -> Bool,
+			unchangedGenerated:(TypedFunction) -> Bool):Map<String, Bool> {
 		final result:Map<String, Bool> = [], follow = followRestored;
 		function lacks(name:String):Bool {
 			if (result.exists(name))

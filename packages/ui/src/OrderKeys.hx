@@ -76,7 +76,9 @@ internal class OrderKeys {
 			keep[at] = true;
 			at = links[at];
 		}
-		for (index in 0...count) if (!keep[index]) keys[index] = Unordered;
+		for (index in 0...count) {
+			if (!keep[index]) keys[index] = Unordered;
+		}
 		return fillGaps(keys, keep, low, high);
 	}
 

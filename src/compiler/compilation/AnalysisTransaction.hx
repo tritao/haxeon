@@ -805,7 +805,7 @@ class AnalysisTransaction {
 		return true;
 	}
 
-	static function sameDigest(left:CanonicalDigest->Void, right:CanonicalDigest->Void):Bool {
+	static function sameDigest(left:(CanonicalDigest) -> Void, right:(CanonicalDigest) -> Void):Bool {
 		var a = new WideDigest(), b = new WideDigest();
 		left(new CanonicalDigest(a));
 		a.finish();

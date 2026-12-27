@@ -87,8 +87,8 @@ class IrGraphLifetime {
 					var def = body.definingRow(value);
 					if (recursive(def))
 						linked = true;
-					else if (def < 0 || body.opcode(def) != IrOpcode.NewObject
-						&& body.opcode(def) != IrOpcode.ConstNull)
+					else if (def < 0 || (body.opcode(def) != IrOpcode.NewObject
+						&& body.opcode(def) != IrOpcode.ConstNull))
 						return false;
 				default:
 					for (i in 0...body.operandCount(row))

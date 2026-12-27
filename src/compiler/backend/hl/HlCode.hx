@@ -67,7 +67,7 @@ class HlCode {
 	public function new() {}
 
 	/** Sets `typeLifetimes` from `groupOf`, the group of a type by its name: of the objects, structs and enums named one. */
-	public function assignLifetimes(groupOf:String->Null<String>):Void {
+	public function assignLifetimes(groupOf:(String) -> Null<String>):Void {
 		var byGroup:Map<String, Array<Int>> = [], order:Array<String> = [];
 		for (index in 0...types.length) {
 			var group = switch types[index] {
@@ -121,10 +121,10 @@ class HlDebugSection {
 	public var payload(get, never):portable.io.SegmentedBytes;
 
 	final stored:Null<portable.io.SegmentedBytes>;
-	final produce:Null<Void->portable.io.SegmentedBytes>;
+	final produce:Null<() -> portable.io.SegmentedBytes>;
 
 	function new(kind:Int, version:Int, flags:Int, compression:Null<Int>, stored:Null<portable.io.SegmentedBytes>,
-			produce:Null<Void->portable.io.SegmentedBytes>) {
+			produce:Null<() -> portable.io.SegmentedBytes>) {
 		this.kind = kind;
 		this.version = version;
 		this.flags = flags;
@@ -136,7 +136,7 @@ class HlDebugSection {
 	public static function of(kind:Int, version:Int, flags:Int, payload:haxe.io.Bytes, ?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, portable.io.SegmentedBytes.ofBytes(payload), null);
 
-	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:Void->portable.io.SegmentedBytes,
+	public static function lazy(kind:Int, version:Int, flags:Int, @:escaping produce:() -> portable.io.SegmentedBytes,
 			?compression:Int):HlDebugSection
 		return new HlDebugSection(kind, version, flags, compression, null, produce);
 

@@ -43,10 +43,11 @@ class TreeExpansionTests {
 		var found:Null<RenderNode> = null;
 		root.walk(row -> {
 			if (row.semantics != null && row.semantics.role == AccessibilityRole.TreeItem
-				&& row.semantics.label == rowKey)
+				&& row.semantics.label == rowKey) {
 				row.walk(node -> {
 					if (node.semantics != null && node.semantics.role == AccessibilityRole.Button) found = node;
 				});
+			}
 		});
 		if (found == null) throw new Exception("Missing disclosure for " + rowKey);
 		return found;

@@ -15,9 +15,9 @@ typedef WasmScalarLocal = {
 class WasmScalarLocals {
 	final candidates:Map<Int, WasmScalarLocal> = [];
 
-	public function new(body:Null<IrBody>, isValue:IrType->Bool, physicalFields:String->Array<IrObjectField>,
-			valueType:IrType->WasmValueType,
-			allocate:WasmValueType->Int) {
+	public function new(body:Null<IrBody>, isValue:(IrType) -> Bool, physicalFields:(String) -> Array<IrObjectField>,
+			valueType:(IrType) -> WasmValueType,
+			allocate:(WasmValueType) -> Int) {
 		if (body == null)
 			return;
 		var roots:Map<Int, String> = [], valid:Map<Int, Bool> = [];

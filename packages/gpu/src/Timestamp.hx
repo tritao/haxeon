@@ -4,10 +4,6 @@ import haxeon.platform.BindingError;
 
 import haxeon.gpu.Enums;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
-
 import haxeon.gpu.Enums.TimestampState;
 import nativekit.ffi.NativeKitGpu;
 

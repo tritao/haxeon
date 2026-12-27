@@ -56,7 +56,7 @@ function cancelled<T>(outcome:Null<Outcome<T>>):Bool
 
 @:test function offThreadRunsInlineOnWasm():Void {
 	Expect.equal(succeeded(Future.offThread(_ -> 7).outcome) ?? -1, 7);
-	final fail:CancellationToken->Int = _ -> throw new Exception("inline");
+	final fail:(CancellationToken) -> Int = _ -> throw new Exception("inline");
 	final thrown = Future.offThread(fail);
 	Expect.equal(failure(thrown.outcome) ?? "", "inline");
 	final source = new CancellationSource();
@@ -65,7 +65,7 @@ function cancelled<T>(outcome:Null<Outcome<T>>):Bool
 }
 #else
 /** Polls and waits as a host's loop does, until `done`. */
-function pumpUntil(events:EventPump, done:Void->Bool):Void {
+function pumpUntil(events:EventPump, done:() -> Bool):Void {
 	final deadline = Instant.now().after(10.0);
 	while (!done()) {
 		if (!Instant.now().isBefore(deadline)) throw new Exception("Timed out waiting for a delivery");
@@ -115,8 +115,9 @@ function pumpUntil(events:EventPump, done:Void->Bool):Void {
 		return 1;
 	}, new EventPumpScheduler(events));
 	final started = Instant.now();
-	while (!future.isComplete() && started.elapsed() < 20.0)
+	while (!future.isComplete() && started.elapsed() < 20.0) {
 		if (!events.poll()) events.wait(20.0);
+	}
 	Expect.that(future.isComplete(), "the work was delivered");
 	Expect.that(started.elapsed() < 10.0, "the delivery ended the wait, not its timeout");
 }
@@ -127,7 +128,7 @@ function pumpUntil(events:EventPump, done:Void->Bool):Void {
 	final events = runtime.events;
 	final task = new AsyncTask<Result<Int, Exception>>();
 	defer task.dispose();
-	final fail:CancellationToken->Int = _ -> throw new Exception("disk full");
+	final fail:(CancellationToken) -> Int = _ -> throw new Exception("disk full");
 	final future = task.start(token -> Future.offThread(fail, new EventPumpScheduler(events), token));
 	pumpUntil(events, future.isComplete);
 	Expect.that(!task.loading, "a failure does not leave the task loading");
@@ -210,11 +211,12 @@ function pumpUntil(events:EventPump, done:Void->Bool):Void {
 	final calls = new AtomicInt(0);
 	final done = new Semaphore(0);
 	// The worker settles while this thread registers: each callback must run exactly once whoever is first.
-	for (_ in 0...rounds)
+	for (_ in 0...rounds) {
 		Future.offThread(_ -> 1).onComplete(_ -> {
 			calls.fetchAdd(1);
 			done.release();
 		});
+	}
 	for (_ in 0...rounds)
 		Expect.that(done.tryAcquire(10.0), "a callback was lost");
 	Expect.equal(calls.load(), rounds);

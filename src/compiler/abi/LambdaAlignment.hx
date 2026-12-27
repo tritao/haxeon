@@ -100,7 +100,7 @@ class LambdaAlignment {
 					refused.push(group);
 				continue;
 			}
-			var follow:Null<Int->Null<Int>> = null;
+			var follow:Null<(Int) -> Null<Int>> = null;
 			if (beforePlaces != null && places != null && beforePlaceIndex != null && afterPlaceIndex != null) {
 				final known:Map<String, String> = beforePlaces;
 				final given:LambdaPlaces = places;
@@ -289,7 +289,7 @@ class LambdaAlignment {
 	 * the new build gives to another function (`retired`); null when the group cannot be matched.
 	 */
 	public static function alignGroup(before:Array<Null<String>>, after:Array<Null<String>>,
-			?followEdit:Int->Null<Int>):Null<GroupAlignment> {
+			?followEdit:(Int) -> Null<Int>):Null<GroupAlignment> {
 		var mapping = matchSameCode(before, after);
 		var matchedNew:Map<Int, Bool> = [for (_ => to in mapping) to => true];
 		var unmatchedOld =

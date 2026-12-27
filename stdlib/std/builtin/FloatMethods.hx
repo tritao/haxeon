@@ -42,7 +42,7 @@ internal extern function logNative(value:Float):Float;
 /**
 	`value` truncated toward zero, as an `Int64`, without `toInt64`'s bounds: a value outside the range, or NaN, gives an
 	unspecified result. Haxe's `Int64.fromFloat` is it.
-**/
+ **/
 @:pure @:hlNative("haxeon_runtime", "__int64_from_float")
 extern function truncateToInt64(value:Float):Int64;
 
@@ -50,11 +50,10 @@ extern function truncateToInt64(value:Float):Int64;
 	The bits of the unsigned integer `value` truncated toward zero, for a cast from a `Float` to a `UInt32` or `UInt64`
 	(ADR 0024), which the compiler makes a call of: from 2^63 on, the `Int64` the same 64 bits make. A value outside 0 to
 	2^64, or NaN, gives an unspecified result.
-**/
+ **/
 function unsignedBits(value:Float):Int64
 	return value >= 9223372036854775808.0 ? truncateToInt64(value - 9223372036854775808.0)
 		+ 0x8000000000000000 : truncateToInt64(value);
-
 
 /**
 	Float methods written in Haxe. A call `value.name(arguments)` on a `Float` is typed as `FloatMethods.name(value, arguments)`
@@ -62,7 +61,7 @@ function unsignedBits(value:Float):Int64
 	integers, and the tests `isNaN` and `isFinite`: rounding is exact for every value however large, and an integer is asked
 	for where it is meant, as `value.floor().toInt()`. A static marked `@:onType` is named on the type: `Float.PI` (section
 	26).
-**/
+ **/
 class FloatMethods {
 	/** `Float.PI`: the ratio of a circle's circumference to its diameter. */
 	@:onType public static inline final PI:Float = 3.141592653589793;
@@ -83,7 +82,7 @@ class FloatMethods {
 		`Float.parse(text)`: the `Float` that `text` is: an optional sign, then digits with an optional `.` and fraction (`1.5`,
 		`.5`, `2.`) and an optional exponent (`1e-3`), or `inf`, `infinity` or `nan` in any case, and nothing else.
 		`OutOfRange` when the value is too large to be finite. Haxe's `Std.parseFloat` is the lenient form.
-	**/
+	 **/
 	@:onType public static function parse(text:String):Result<Float, ParseError> {
 		if (text.isEmpty())
 			return Err(Empty);
@@ -158,7 +157,7 @@ class FloatMethods {
 		`value.roundTo(places)`: `value` rounded to `places` decimal places (halves up, like `round`), staying a `Float`.
 		Negative `places` rounds to powers of 10 (`1234.0.roundTo(-2)` is `1200.0`). Non-finite values stay as they are,
 		and a rounded zero is positive `0.0`.
-	**/
+	 **/
 	@:pure public static function roundTo(value:Float, places:Int):Float {
 		if (!isFinite(value) || value == 0.0)
 			return value == 0.0 ? 0.0 : value;
@@ -190,7 +189,7 @@ class FloatMethods {
 	/**
 		`value.toInt()`: `value` toward zero, as an `Int`. A value beyond the `Int` range gives the nearest bound, and NaN gives 0,
 		so every Float has one answer.
-	**/
+	 **/
 	@:pure public static function toInt(value:Float):Int
 		return value != value ? 0 : value >= 2147483647.0 ? 2147483647 : value <= -2147483648.0
 			? -2147483648 : value < 0 ? -__math_floor(-value) : __math_floor(value);
@@ -198,7 +197,7 @@ class FloatMethods {
 	/**
 		`value.toInt64()`: `value` toward zero, as an `Int64`. A value beyond the `Int64` range gives the nearest bound, and
 		NaN gives 0, as `toInt` does.
-	**/
+	 **/
 	@:pure public static function toInt64(value:Float):Int64
 		return value != value ? 0 : value >= 9223372036854775807.0 ? Int64.MAX
 			: value <= -9223372036854775808.0 ? Int64.MIN

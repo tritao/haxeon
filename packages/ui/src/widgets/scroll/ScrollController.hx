@@ -18,7 +18,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	var targetY:Float;
 	var boundScheduler:Null<haxeon.ui.animation.AnimationScheduler>;
 	var boundOwner:Null<ScrollBinding>;
-	var boundChanged:Null<ScrollController->Void>;
+	var boundChanged:Null<(ScrollController) -> Void>;
 
 	/** The range its scrollbar on each axis reports, made when first asked, so a scrollbar built again reads the same one. */
 	var verticalRange:Null<ScrollbarRange> = null;
@@ -55,7 +55,6 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 	final revisionSignal:std.reactive.Signal<Int> = std.reactive.Signal(0);
 	var moves:Int = 0;
-
 
 	/** Moves `revision`, outside a build: its scroll view does, once an input, animation or layout has moved it. */
 	@:allow(haxeon.ui.widgets.scroll.ScrollView)
@@ -114,10 +113,10 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	}
 	/** Fling decay: velocity is multiplied by this much per second, so about 2 s bring 4000 px/s to rest. */
 	@:allow(haxeon.ui.widgets.text)
-	static inline var FlingFriction:Float = 0.135;
+	static inline final FlingFriction:Float = 0.135;
 	/** A fling slower than this (px/s) is not started, and one that decays below it stops. */
 	@:allow(haxeon.ui.widgets.text)
-	static inline var FlingMinVelocity:Float = 30.0;
+	static inline final FlingMinVelocity:Float = 30.0;
 	var flingX:Float = 0.0;
 	var flingY:Float = 0.0;
 	/** While a scrollbar is held, list owners can defer extending the range under the pointer. */
@@ -217,7 +216,6 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		inline get return revealKind != 0;
 	}
 
-
 	var revealKind:Int = 0;
 	var revealVertical:Bool = false;
 	var revealStart:Float = 0.0;
@@ -256,7 +254,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 
 	function settleReveal(content:Null<haxeon.ui.LayoutScroll.LayoutLocator>, finish:Bool = true):Void {
 		var kind = revealKind;
-		if (kind == 0 || kind == 2 && content == null) return;
+		if (kind == 0 || (kind == 2 && content == null)) return;
 		if (finish) revealKind = 0;
 		var vertical = revealVertical, start = revealStart, end = revealEnd;
 		if (kind == 2 && content != null) {
@@ -327,9 +325,13 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		var nextX = clampX(offsetX + flingX * travel);
 		var nextY = clampY(offsetY + flingY * travel);
 		if (nextX == offsetX || (flingX < 0.0 && nextX <= 0.0)
-			|| (flingX > 0.0 && hasMetrics && nextX >= maxScrollX)) flingX = 0.0;
+			|| (flingX > 0.0 && hasMetrics && nextX >= maxScrollX)) {
+			flingX = 0.0;
+		}
 		if (nextY == offsetY || (flingY < 0.0 && nextY <= 0.0)
-			|| (flingY > 0.0 && hasMetrics && nextY >= maxScrollY)) flingY = 0.0;
+			|| (flingY > 0.0 && hasMetrics && nextY >= maxScrollY)) {
+			flingY = 0.0;
+		}
 		flingX = flingNextVelocity(flingX, decay);
 		flingY = flingNextVelocity(flingY, decay);
 		targetX = nextX;
@@ -345,7 +347,9 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** Enables time-based exponential movement; jumpTo always remains immediate. */
 	public function configureAnimation(enabled:Bool, duration:Float = 0.12):Void {
 		if (!duration.isFinite()
-			|| duration < 0) throw Exception("Scroll duration must be finite and non-negative");
+			|| duration < 0) {
+			throw Exception("Scroll duration must be finite and non-negative");
+		}
 		animated = enabled;
 		animationDuration = duration;
 		if (!enabled || duration == 0) jumpTo(targetX, targetY);
@@ -361,14 +365,16 @@ class ScrollController implements haxeon.ui.animation.Animation {
 		if (nextX == targetX && nextY == targetY) return false;
 		targetX = nextX;
 		targetY = nextY;
-		if (boundScheduler != null) boundScheduler.track(this);
+		boundScheduler?.track(this);
 		notifyChanged();
 		return true;
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
 		if (!deltaSeconds.isFinite()
-			|| deltaSeconds < 0) throw Exception("Scroll time must be finite and non-negative");
+			|| deltaSeconds < 0) {
+			throw Exception("Scroll time must be finite and non-negative");
+		}
 		var flinging = advanceFling(deltaSeconds);
 		if (deltaSeconds == 0 || (offsetX == targetX && offsetY == targetY))
 			return flinging || offsetX != targetX || offsetY != targetY;
@@ -388,7 +394,7 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	/** Stops a smooth scroll or a fling where it is. */
 	public function cancelAnimation():Void {
 		stopFling();
-		if (boundScheduler != null) boundScheduler.remove(this);
+		boundScheduler?.remove(this);
 		targetX = offsetX;
 		targetY = offsetY;
 	}
@@ -397,14 +403,16 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	inline function clampY(value:Float):Float return (hasMetrics ? value.min(maxScrollY) : value).max(0);
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
-	function bind(escaping callback:ScrollController->Void, ?clock:haxeon.ui.animation.AnimationScheduler,
+	function bind(escaping callback:(ScrollController) -> Void, ?clock:haxeon.ui.animation.AnimationScheduler,
 			?owner:ScrollBinding):Void {
 		if (boundScheduler != null && boundScheduler != clock) boundScheduler.remove(this);
 		boundChanged = callback;
 		boundScheduler = clock;
 		boundOwner = owner;
 		if (clock != null
-			&& (offsetX != targetX || offsetY != targetY || isFlinging)) clock.track(this);
+			&& (offsetX != targetX || offsetY != targetY || isFlinging)) {
+			clock.track(this);
+		}
 	}
 
 	@:allow(haxeon.ui.widgets.scroll.ScrollBinding)
@@ -430,8 +438,9 @@ class ScrollController implements haxeon.ui.animation.Animation {
 	function updateMetrics(viewportWidth:Float, viewportHeight:Float,
 			contentWidth:Float, contentHeight:Float):Void {
 		if (!finiteNonNegative(viewportWidth) || !finiteNonNegative(viewportHeight) || !finiteNonNegative(contentWidth)
-			|| !finiteNonNegative(contentHeight))
+			|| !finiteNonNegative(contentHeight)) {
 			throw Exception("Scroll metrics must be finite and non-negative");
+		}
 		this.viewportWidth = viewportWidth;
 		this.viewportHeight = viewportHeight;
 		this.contentWidth = contentWidth;

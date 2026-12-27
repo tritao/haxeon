@@ -77,7 +77,7 @@ class HlRuntimeIdentity {
 
 	public static function encodePersistent(moduleId:Bytes, ?typeState:Bytes,
 			?publishedAbi:RuntimeAbiDescriptor,
-			?publicationTracking:Bool = false, ?acknowledgedRevision:Int = 0, ?acknowledgedAbi:RuntimeAbiDescriptor,
+			publicationTracking:Bool = false, acknowledgedRevision:Int = 0, ?acknowledgedAbi:RuntimeAbiDescriptor,
 			?assemblerState:Bytes,
 			?specializationState:Bytes, ?classIds:IrClassIdState):Bytes {
 		if (moduleId.length != 16)

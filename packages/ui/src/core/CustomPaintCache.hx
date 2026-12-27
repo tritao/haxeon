@@ -36,7 +36,7 @@ internal class CustomPaintCache {
 	final staleIds:Array<Int> = [];
 
 	/** Called when a painter's read changes, to ask for a frame. */
-	public var onStale:Null<Void->Void> = null;
+	public var onStale:Null<() -> Void> = null;
 	// The keys of `entries`, which a frame walks without the key array a map's iteration makes.
 	final entryIds:Array<Int> = [];
 	final stale:Array<Int> = [];
@@ -55,17 +55,19 @@ internal class CustomPaintCache {
 	/**
 		Paints or reuses the list of each node in `paintNodes`, binds it in `session`, and drops entries whose node is no
 		longer a current painter in `currentNodes`. `onPaint` gets each painter's time, except for `uninspected`.
-	**/
+	 **/
 	public function update(session:LayoutSession, paintNodes:Array<RenderNode>, currentNodes:IntNodeMap<RenderNode>,
-			onPaint:Null<Int->Float->Void>, uninspected:Null<RenderNode>):Void {
+			onPaint:Null<(Int, Float) -> Void>, uninspected:Null<RenderNode>):Void {
 		painted = 0;
 		skipped = 0;
 		empty = 0;
 		for (node in paintNodes) {
 			var nodeId = node.id.value;
 			var hasGeometry = node.hasResolvedGeometry();
-			if (hasGeometry && node.cachePolicy != CachePolicy.None) session.setCachePolicy(nodeId,
-				node.cachePolicy);
+			if (hasGeometry && node.cachePolicy != CachePolicy.None) {
+				session.setCachePolicy(nodeId,
+					node.cachePolicy);
+			}
 			if (!node.hasPaintHandler() || !hasGeometry) {
 				unbind(session, nodeId);
 				continue;
@@ -98,8 +100,10 @@ internal class CustomPaintCache {
 						session.setCustomPaint(nodeId, existingList);
 						entry.bound = true;
 					}
-					if (node.cachePolicy != CachePolicy.None) session.setCustomPaintCachePolicy(nodeId,
-						node.cachePolicy);
+					if (node.cachePolicy != CachePolicy.None) {
+						session.setCustomPaintCachePolicy(nodeId,
+							node.cachePolicy);
+					}
 				}
 			} else {
 				var canvas = entry.canvas;
@@ -138,8 +142,10 @@ internal class CustomPaintCache {
 					session.clearCustomPaint(nodeId);
 					entry.bound = false;
 				}
-				if (entry.hasCommands && node.cachePolicy != CachePolicy.None) session.setCustomPaintCachePolicy(nodeId,
-					node.cachePolicy);
+				if (entry.hasCommands && node.cachePolicy != CachePolicy.None) {
+					session.setCustomPaintCachePolicy(nodeId,
+						node.cachePolicy);
+				}
 				entry.width = geometry.width;
 				entry.height = geometry.height;
 				entry.inputs = node.paintInputs();
@@ -161,7 +167,7 @@ internal class CustomPaintCache {
 		for (nodeId in stale) {
 			unbind(session, nodeId);
 			var removed = entries.get(nodeId);
-			if (removed != null) removed.release();
+			removed?.release();
 			entries.remove(nodeId);
 		}
 	}
@@ -217,7 +223,7 @@ internal class CustomPaintCache {
 	public inline function hasStale():Bool return staleIds.length > 0;
 
 	/** Gives `each` the id of every node whose painter read a value that changed, once. */
-	public function takeStale(each:Int->Void):Void {
+	public function takeStale(each:(Int) -> Void):Void {
 		if (staleIds.length == 0) return;
 		for (nodeId in staleIds) {
 			var entry = entries.get(nodeId);
@@ -258,15 +264,17 @@ internal class CustomPaintCache {
 	static function canReuse(entry:PaintEntry, node:RenderNode, width:Float, height:Float,
 			currentNodes:IntNodeMap<RenderNode>):Bool {
 		if (entry.dirty || entry.inputs != node.paintInputs() || entry.revision != node.paintRevision
-			|| entry.width != width || entry.height != height || entry.decorationsKey != node.styleDecorationsKey())
+			|| entry.width != width || entry.height != height || entry.decorationsKey != node.styleDecorationsKey()) {
 			return false;
+		}
 		for (placed in entry.placements) {
 			var placedNode = currentNodes.get(placed.id);
-			var item = placedNode == null ? null : placedNode.resolved;
+			var item = placedNode?.resolved;
 			if (item == null || item.x != placed.x || item.y != placed.y || item.width != placed.width
 				|| item.height != placed.height || !std.Equality.equals(item.transform, placed.transform)
-				|| !std.Equality.equals(item.clipBounds, placed.clipBounds))
+				|| !std.Equality.equals(item.clipBounds, placed.clipBounds)) {
 				return false;
+			}
 		}
 		if (!entry.keepsVisibleBounds) return true;
 		var item = node.resolved;
@@ -369,10 +377,10 @@ internal class CustomPaintCache {
 			canvas.releaseRetained();
 		}
 		var list = this.list;
-		if (list != null) list.dispose();
+		list?.dispose();
 		var compositeCanvas = this.compositeCanvas;
-		if (compositeCanvas != null) compositeCanvas.reset();
+		compositeCanvas?.reset();
 		var compositeList = this.compositeList;
-		if (compositeList != null) compositeList.dispose();
+		compositeList?.dispose();
 	}
 }

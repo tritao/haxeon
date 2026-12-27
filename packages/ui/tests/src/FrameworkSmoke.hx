@@ -204,16 +204,17 @@ class FrameworkSmoke {
 		var undecorated = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
 		if (undecorated.visualKind != LayoutVisualKind.Box)
 			throw new Exception("Undecorated button must stay Box");
-		if (context.submitted.paintNodes.indexOf(undecorated) >= 0)
+		if (context.submitted.paintNodes.contains(undecorated))
 			throw new Exception("Plain box entered the painter index");
 		context.key(UiEventKind.KeyDown, UiKey.Tab);
 		if (context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(undecorated.id))
+			|| !context.focus.focusedId.equals(undecorated.id)) {
 			throw new Exception("Tab must enter an unfocused interface");
+		}
 		var decorated = context.submit(new DecoratedButtonSmoke(true), new LayoutFrame(256, 192));
 		if (decorated.visualKind != LayoutVisualKind.Custom)
 			throw new Exception("Decorated button must become Custom");
-		if (context.submitted.paintNodes.indexOf(decorated) < 0)
+		if (!context.submitted.paintNodes.contains(decorated))
 			throw new Exception("Decorated box missing from the painter index");
 		var outlineCanvas = new Canvas();
 		outlineCanvas.fillRect(new Rect(0, 0, 10, 10), Color.fromBytes(255, 0, 0));
@@ -225,7 +226,7 @@ class FrameworkSmoke {
 		var plainAgain = context.submit(new DecoratedButtonSmoke(false), new LayoutFrame(256, 192));
 		if (plainAgain.visualKind != LayoutVisualKind.Box)
 			throw new Exception("Removed decoration must restore Box");
-		if (context.submitted.paintNodes.indexOf(plainAgain) >= 0)
+		if (context.submitted.paintNodes.contains(plainAgain))
 			throw new Exception("Removed decoration stayed in the painter index");
 		if (context.submittingView != null) throw new Exception("A finished submit kept the root it built");
 		var released = context.submitted;
@@ -243,7 +244,7 @@ class FrameworkSmoke {
 		above the scroll anchor reports how far it moved the content there. */
 	/** A frame whose feedback passes never settle fails naming the code that kept writing what it read. */
 	/** The drag over the dock workspace mounted at `root`, which its mount's state holds. */
-	static function dockInteraction(ui:UiContext, root:Null<RenderNode>):haxeon.ui.docking.DockWorkspaceInteraction {
+	static function dockInteraction(ui:UiContext, root:Null<RenderNode>):DockWorkspaceInteraction {
 		var state = root == null ? null : @:privateAccess ui.buildContext.mountStateOf(root,
 			haxeon.ui.docking.DockWorkspace.DockWorkspaceState);
 		if (state == null) throw new Exception("No dock workspace is mounted there");
@@ -255,45 +256,56 @@ class FrameworkSmoke {
 		context.diagnose(diagnostics);
 		var message = "";
 		try {
-			context.submit(new UnsettledRoot(new std.reactive.Signal(0)), new LayoutFrame(200, 100));
+			context.submit(new UnsettledRoot(new Signal(0)), new LayoutFrame(200, 100));
 		} catch (error:Exception) {
 			message = '$error';
 		}
 		context.dispose();
-		return message.indexOf("did not converge") >= 0 && message.indexOf("UnsettledRoot") >= 0;
+		return message.contains("did not converge") && message.contains("UnsettledRoot");
 	}
 
 	static function unwrappedLayoutShapesOnlyWhatIsNeeded(fonts:FontCollection):Bool {
 		var value = new StringBuilder();
-		for (line in 0...20000) value.append(line % 500
-			== 250 ? "é🙂 emoji line " + line + "\n" : "plain unwrapped line " + line + "\n");
+		for (line in 0...20000) {
+			value.append(line % 500
+				== 250 ? "é🙂 emoji line " + line + "\n" : "plain unwrapped line " + line + "\n");
+		}
 		var style = new ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None);
 		var editor = new TextEditorState(fonts, value.toString(), null, style);
 		editor.updateLayout(600.0);
 		var counts = editor.layout.shapedGroups();
 		if (counts.total < 100 || counts.shaped
-			> 2) throw new Exception("opening an unwrapped document shaped " + counts.shaped + " of " + counts.total
-			+ " groups");
-		var full = new haxeon.ui.widgets.text.TextEditorLayout(fonts, editor.text, 600.0, editor.textStyle, style);
+			> 2) {
+			throw new Exception("opening an unwrapped document shaped " + counts.shaped + " of " + counts.total
+				+ " groups");
+		}
+		var full = new TextEditorLayout(fonts, editor.text, 600.0, editor.textStyle, style);
 		// A full-document selection across 20,000 virtualized lines stays O(1) by emitting summary rects for unrealized gaps.
 		var spanning = full.selectionRects(new TextPosition(0, 0), new TextPosition(editor.text.codePointCount(), 0));
-		if (spanning.length == 0 || full.shapedGroups().shaped > 4)
+		if (spanning.length == 0 || full.shapedGroups().shaped > 4) {
 			throw new Exception("a spanning selection over virtualized lines shaped "
 				+ full.shapedGroups().shaped + " segments");
+		}
 		function sameAsFull(label:String):Void {
 			var actual = editor.layout.visualRows(), expected = full.visualRows();
 			if (actual.length
-				!= expected.length) throw label + ": " + actual.length + " rows, a fully shaped layout has "
-				+ expected.length;
+				!= expected.length) {
+				throw label + ": " + actual.length + " rows, a fully shaped layout has "
+					+ expected.length;
+			}
 			for (index in 0...actual.length) {
 				var a = actual[index], b = expected[index];
 				if (a.start != b.start || a.end != b.end || (a.top - b.top).abs() > 0.001
-					|| (a.bottom - b.bottom).abs() > 0.001) throw label + ": row " + index + " is "
-					+ a.start + "-" + a.end + " at " + a.top + ", fully shaped " + b.start + "-" + b.end + " at "
-					+ b.top;
+					|| (a.bottom - b.bottom).abs() > 0.001) {
+					throw label + ": row " + index + " is "
+						+ a.start + "-" + a.end + " at " + a.top + ", fully shaped " + b.start + "-" + b.end + " at "
+						+ b.top;
+				}
 			}
-			if ((editor.layout.measure().height - full.measure().height).abs() > 0.001) throw label
-				+ ": content height " + editor.layout.measure().height + ", fully shaped " + full.measure().height;
+			if ((editor.layout.measure().height - full.measure().height).abs() > 0.001) {
+				throw label
+					+ ": content height " + editor.layout.measure().height + ", fully shaped " + full.measure().height;
+			}
 		}
 		sameAsFull("as opened");
 		// The end of the document: its caret is where the fully shaped layout has it, and only its group was shaped.
@@ -302,21 +314,25 @@ class FrameworkSmoke {
 		if ((a.y - b.y).abs() > 0.001)
 			throw new Exception("the caret at the end is at " + a.y + ", fully shaped at " + b.y);
 		if (editor.layout.shapedGroups().shaped
-			> 3) throw new Exception("reaching the end shaped " + editor.layout.shapedGroups().shaped + " groups");
+			> 3) {
+			throw new Exception("reaching the end shaped " + editor.layout.shapedGroups().shaped + " groups");
+		}
 		// Groups holding emoji, shaped below and above a scroll anchor in the middle.
 		var middle = editor.layout.measure().height / 2;
 		editor.layout.scrollAnchorY = middle;
 		editor.layout.takeScrollShift();
 		var before = editor.layout.measure().height;
 		for (line in [250, 9750, 19750]) {
-			var paragraph = new haxeon.editor.TextDocument(editor.text).paragraphRangeAtIndex(line).start;
+			var paragraph = new TextDocument(editor.text).paragraphRangeAtIndex(line).start;
 			editor.layout.caret(new TextPosition(paragraph, 0));
 		}
 		var shift = editor.layout.takeScrollShift();
 		var moved = editor.layout.measure().height - before;
 		if (shift.abs() > moved.abs()
-			+ 0.001) throw new Exception("shaping moved content above the anchor by " + shift
-			+ " but the document by only " + moved);
+			+ 0.001) {
+			throw new Exception("shaping moved content above the anchor by " + shift
+				+ " but the document by only " + moved);
+		}
 		sameAsFull("after shaping groups across it");
 		full.dispose();
 		editor.dispose();
@@ -327,9 +343,11 @@ class FrameworkSmoke {
 		ends where a fresh layout of the same text would; rows stay right across edits, syncs and width changes. */
 	static function externalEditsRelayoutCorrectly(fonts:FontCollection):Bool {
 		var value = new StringBuilder();
-		for (line in 0...300) value.append("é🙂 external " + line + (line % 7
-			== 0 ? " with a longer line that wraps at narrow widths" : "") + "\n");
-		var document = new haxeon.editor.TextDocument(value.toString());
+		for (line in 0...300) {
+			value.append("é🙂 external " + line + (line % 7
+				== 0 ? " with a longer line that wraps at narrow widths" : "") + "\n");
+		}
+		var document = new TextDocument(value.toString());
 		var editor = new TextEditorState(fonts, "", null, null, document);
 		editor.updateLayout(240.0);
 		function sameAsFresh(width:Float, label:String):Void {
@@ -337,14 +355,19 @@ class FrameworkSmoke {
 			expected.updateLayout(width);
 			var actual = editor.layout.visualRows(), fresh = expected.layout.visualRows();
 			if (actual.length
-				!= fresh.length) throw label + ": " + actual.length + " rows, a fresh layout has " + fresh.length;
+				!= fresh.length) {
+				throw label + ": " + actual.length + " rows, a fresh layout has " + fresh.length;
+			}
 			for (index in 0...actual.length) {
 				var a = actual[index], b = fresh[index];
 				if (a.start != b.start || a.end != b.end || (a.top - b.top).abs() > 0.001
 					|| (a.bottom - b.bottom).abs()
-					> 0.001) throw label + ": row " + index + " is " + a.start + "-" + a.end + " at "
-					+ a.top + "-" + a.bottom + ", a fresh layout's is " + b.start + "-" + b.end + " at " + b.top + "-"
-					+ b.bottom;
+					> 0.001) {
+					throw label + ": row " + index + " is " + a.start + "-" + a.end + " at "
+						+ a.top + "-" + a.bottom + ", a fresh layout's is " + b.start + "-" + b.end + " at " + b.top
+						+ "-"
+						+ b.bottom;
+				}
 			}
 			expected.dispose();
 		}
@@ -399,18 +422,21 @@ class FrameworkSmoke {
 		var value = "wrapped text with café and several words";
 		var style = new TextStyle(), paragraph = new ParagraphStyle(TextWrap.WordCharacter);
 		var native = TextLayout.create(fonts, value, 80.0, style, paragraph);
-		var editor = new haxeon.ui.widgets.text.TextEditorLayout(fonts, value, 80.0, style, paragraph);
+		var editor = new TextEditorLayout(fonts, value, 80.0, style, paragraph);
 		editor.caret(new TextPosition(0, 0));
 		var rectangles = native.lineRects(0, value.codePointCount(), -1.0e30, 1.0e30), rows = editor.visualRows();
 		if (rectangles.length < 2
-			|| rows.length < rectangles.length) throw new Exception("wrapped native lines are missing");
+			|| rows.length < rectangles.length) {
+			throw new Exception("wrapped native lines are missing");
+		}
 		for (index in 0...rectangles.length) {
 			var rect = rectangles[index];
 			var hit = native.hitTest(rect.x + rect.width / 2, rect.y + rect.height / 2);
 			var range = native.lineRangeAt(hit.offset), row = rows[index];
 			if (row.start != range.start || (row.top - rect.y).abs() > 0.001 || (row.bottom
-				- (rect.y + rect.height)).abs() > 0.001)
+				- (rect.y + rect.height)).abs() > 0.001) {
 				throw new Exception("editor visual row differs from its native line rectangle");
+			}
 		}
 		editor.dispose();
 		native.dispose();
@@ -425,10 +451,10 @@ class FrameworkSmoke {
 		var editor = new TextEditorState(fonts, value.toString(), null,
 			new ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None));
 		// A group that starts with right-to-left text takes that direction, so its start alignment is the right edge.
-		var probes = [2, new haxeon.editor.TextDocument(editor.text).paragraphRangeAtIndex(120).start + 3];
+		var probes = [2, new TextDocument(editor.text).paragraphRangeAtIndex(120).start + 3];
 		for (width in [600.0, 900.0, 640.0]) {
 			editor.updateLayout(width);
-			var expected = new haxeon.ui.widgets.text.TextEditorLayout(fonts,
+			var expected = new TextEditorLayout(fonts,
 				editor.text,
 				width,
 				editor.textStyle,
@@ -436,19 +462,27 @@ class FrameworkSmoke {
 			var actual = editor.layout.visualRows(), fresh = expected.visualRows();
 			if (actual.length != fresh.length)
 				throw new Exception("unwrapped rows at width " + width + " differ from a fresh layout");
-			for (index in 0...actual.length) if (actual[index].start != fresh[index].start
-				|| actual[index].end != fresh[index].end || (actual[index].top - fresh[index].top).abs()
-				> 0.001)
-				throw new Exception("unwrapped row " + index + " at width " + width + " differs from a fresh layout");
+			for (index in 0...actual.length) {
+				if (actual[index].start != fresh[index].start
+					|| actual[index].end != fresh[index].end || (actual[index].top - fresh[index].top).abs()
+					> 0.001) {
+					throw new Exception("unwrapped row " + index + " at width " + width
+						+ " differs from a fresh layout");
+				}
+			}
 			for (offset in probes) {
 				var a = editor.layout.caret(new TextPosition(offset, 0)),
 					b = expected.caret(new TextPosition(offset, 0));
-				if ((a.x - b.x).abs() > 0.001 || (a.y - b.y).abs() > 0.001) throw new Exception("caret at "
-					+ offset + " for width " + width + " is at " + a.x + ", a fresh layout's at " + b.x);
+				if ((a.x - b.x).abs() > 0.001 || (a.y - b.y).abs() > 0.001) {
+					throw new Exception("caret at "
+						+ offset + " for width " + width + " is at " + a.x + ", a fresh layout's at " + b.x);
+				}
 			}
 			// Unwrapped content is as wide as the groups shaped so far; the probes have shaped the same ones in both.
 			if ((editor.layout.measure().width - expected.measure().width).abs()
-				> 0.001) throw new Exception("unwrapped content width at " + width + " differs from a fresh layout");
+				> 0.001) {
+				throw new Exception("unwrapped content width at " + width + " differs from a fresh layout");
+			}
 			expected.dispose();
 		}
 		editor.dispose();
@@ -473,7 +507,7 @@ class FrameworkSmoke {
 			throw new Exception("a small document must keep every line realized");
 		canvas.reset();
 		for (step in 0...7) {
-			var offsets = new haxeon.editor.TextDocument(editor.text);
+			var offsets = new TextDocument(editor.text);
 			var start = step == 0 ? 0 : offsets.paragraphRangeAtIndex(step >= 3 ? 190 : 63).start;
 			var end = step == 2 ? offsets.paragraphRangeAtIndex(67).start : start;
 			if (step == 5) {
@@ -481,7 +515,7 @@ class FrameworkSmoke {
 				for (_ in 0...140) many.append("overflow α🙂\n");
 				if (!editor.replace(start, start, many.toString()))
 					throw new Exception("multi-line insertion was ignored");
-				offsets = new haxeon.editor.TextDocument(editor.text);
+				offsets = new TextDocument(editor.text);
 				start = offsets.paragraphRangeAtIndex(190).start;
 				end = start;
 			}
@@ -499,8 +533,10 @@ class FrameworkSmoke {
 			var expectedSize = expected.layout.measure();
 			if ((actualSize.height - expectedSize.height).abs() > 0.001
 				|| (actualSize.width - expectedSize.width).abs()
-				> 0.001) throw new Exception("newline segment metrics differ from fresh layout");
-			var current = new haxeon.editor.TextDocument(editor.text);
+				> 0.001) {
+				throw new Exception("newline segment metrics differ from fresh layout");
+			}
+			var current = new TextDocument(editor.text);
 			paintedRanges = [];
 			editor.layout.paint(canvas, Color.rgba(1.0, 1.0, 1.0), 0.0, actualSize.height);
 			canvas.reset();
@@ -508,14 +544,18 @@ class FrameworkSmoke {
 			while (rangeIndex < paintedRanges.length) {
 				if (current.paragraphIndexAtOffset(paintedRanges[rangeIndex
 					+ 1]) - current.paragraphIndexAtOffset(paintedRanges[rangeIndex]) + 1
-					> 64) throw new Exception("provider range exceeded the 64-line group bound");
+					> 64) {
+					throw new Exception("provider range exceeded the 64-line group bound");
+				}
 				rangeIndex += 2;
 			}
 			for (offset in 0...current.codepointCount + 1) {
 				var actual = editor.layout.caret(new TextPosition(offset, 0));
 				var fresh = expected.layout.caret(new TextPosition(offset, 0));
 				if ((actual.x - fresh.x).abs() > 0.001 || (actual.y - fresh.y).abs()
-					> 0.001) throw new Exception("newline chunk caret differs at step " + step + " offset " + offset);
+					> 0.001) {
+					throw new Exception("newline chunk caret differs at step " + step + " offset " + offset);
+				}
 			}
 			for (paragraph in 0...current.paragraphCount()) {
 				var start = current.paragraphRangeAtIndex(paragraph).start;
@@ -523,7 +563,9 @@ class FrameworkSmoke {
 				var fresh = expected.layout.caret(new TextPosition(start, 0));
 				if ((actual.y - fresh.y).abs() > 0.001
 					|| (actual.x - fresh.x).abs() > 0.001 || editor.layout.paragraphIndexAtY(actual.y)
-					!= paragraph) throw new Exception("logical paragraph geometry differs after newline edit");
+					!= paragraph) {
+					throw new Exception("logical paragraph geometry differs after newline edit");
+				}
 			}
 			expected.dispose();
 		}
@@ -578,17 +620,23 @@ class FrameworkSmoke {
 		var background = new TextDecoration(1, 5, color, Background);
 		var rects = background.rectangles(editor.layout, 0.0, 100.0);
 		if (rects.length == 0 || rects[0].x <= 0.0
-			|| rects[0].width <= 0.0) throw new Exception("decoration range geometry: count="
-			+ rects.length + (rects.length == 0 ? "" : " x=" + rects[0].x + " width=" + rects[0].width));
+			|| rects[0].width <= 0.0) {
+			throw new Exception("decoration range geometry: count="
+				+ rects.length + (rects.length == 0 ? "" : " x=" + rects[0].x + " width=" + rects[0].width));
+		}
 		var line = new TextDecoration(0, 0, color, WholeLineBackground);
 		var lineRects = line.rectangles(editor.layout, 0.0, 100.0);
 		if (lineRects.length != 1 || lineRects[0].x != 0.0
-			|| lineRects[0].width != 200.0) throw new Exception("whole-line geometry");
+			|| lineRects[0].width != 200.0) {
+			throw new Exception("whole-line geometry");
+		}
 		var rangedLine = new TextDecoration(0, 8, color, WholeLineBackground);
 		var rangedRects = rangedLine.rectangles(editor.layout, 0.0, 100.0);
 		if (rangedRects.length != 1 || rangedRects[0].width != 200.0 || rangedLine.rectangles(editor.layout,
 			rangedRects[0].y + rangedRects[0].height,
-			100.0).length != 0) throw new Exception("visible whole-line range geometry");
+			100.0).length != 0) {
+			throw new Exception("visible whole-line range geometry");
+		}
 		var underline = new TextDecoration(1, 5, color, Underline);
 		var wavy = new TextDecoration(1, 5, color, WavyUnderline);
 		var canvas = new Canvas();
@@ -599,8 +647,9 @@ class FrameworkSmoke {
 		var list = DisplayList.create();
 		canvas.update(list);
 		if (list.info().commandCount <= 0
-			|| editor.layout.measure().height != before.height)
+			|| editor.layout.measure().height != before.height) {
 			throw new Exception("decoration transaction measurement");
+		}
 		list.dispose();
 		canvas.reset();
 		var paintCalls = 0;
@@ -627,16 +676,18 @@ class FrameworkSmoke {
 		editor.configurePresentation(null, provider, 2);
 		editor.renderContent.paint(geometry);
 		if (paintCalls != 2 || editor.renderContent.getVersion()
-			!= measurementVersion)
+			!= measurementVersion) {
 			throw new Exception("presentation revision did not repaint independently of measurement");
+		}
 		editor.configurePresentation(null, provider, 2);
 		editor.renderContent.paint(geometry);
 		if (paintCalls != 2) throw new Exception("unchanged presentation revision repainted");
 		editor.configurePresentation(null, null, 3);
 		if (editor.renderContent.paint(geometry).info().commandCount >= decoratedCommands
 			|| editor.renderContent.getVersion() != measurementVersion || editor.layout.measure().height
-			!= before.height)
+			!= before.height) {
 			throw new Exception("cleared presentation retained decoration commands or changed measurement");
+		}
 		if (!editor.replace(0, 0, "zz")) throw new Exception("decoration edit application");
 		var moved = new TextDecoration(3, 7, color, Underline).rectangles(editor.layout, 0.0, 100.0);
 		if (moved.length == 0 || moved[0].x <= rects[0].x) throw new Exception("decoration geometry after edit");
@@ -660,7 +711,7 @@ class FrameworkSmoke {
 	}
 
 	static function clickEvent(time:Float,
-			x:Float = 10.0, button:Int = 0):haxeon.ui.core.UiEvent return new haxeon.ui.core.UiEvent(UiEventKind.Click,
+			x:Float = 10.0, button:Int = 0):UiEvent return new UiEvent(UiEventKind.Click,
 		new NodeId(90502),
 		x,
 		10.0,
@@ -678,7 +729,7 @@ class FrameworkSmoke {
 	static function viewportSelectionGeometryValid(fonts:FontCollection):Bool {
 		var lines = [for (index in 0...200) "line " + index + " abc אבג 🙂 é long wrapped content"];
 		var document = new TextDocument(lines.join("\n"));
-		var layout = new haxeon.ui.widgets.text.TextEditorLayout(fonts,
+		var layout = new TextEditorLayout(fonts,
 			document.text,
 			96.0,
 			new TextStyle(16.0),
@@ -696,7 +747,9 @@ class FrameworkSmoke {
 				else for (index in 0...actual.length) {
 					var a = actual[index], b = expected[index];
 					if ((a.x - b.x).abs() > 0.01 || (a.y - b.y).abs() > 0.01
-						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) valid = false;
+						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) {
+						valid = false;
+					}
 				}
 			}
 		}
@@ -724,7 +777,9 @@ class FrameworkSmoke {
 					if (a.start != b.start || a.end != b.end
 						|| a.visualLeftIsStart != b.visualLeftIsStart || (a.x - b.x).abs() > 0.01
 						|| (a.y - b.y).abs() > 0.01
-						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) valid = false;
+						|| (a.width - b.width).abs() > 0.01 || (a.height - b.height).abs() > 0.01) {
+						valid = false;
+					}
 				}
 			}
 			fresh.dispose();
@@ -752,13 +807,16 @@ class FrameworkSmoke {
 			| UiModifier.Control | UiModifier.Alt | UiModifier.Super | UiModifier.CapsLock
 			| UiModifier.NumLock).rawValue;
 		if (uiModifierMask != NativeKit.__hxi_flags_from_native_nk_modifiers(
-			-1).rawValue) throw new Exception("UI modifiers must cover the native header's declared bits");
+			-1).rawValue) {
+			throw new Exception("UI modifiers must cover the native header's declared bits");
+		}
 
 		var hoverSelector = StyleSelector.widget(Button.Kind).state(StyleState.Hovered | StyleState.Disabled);
 		var plainButton = new StyleTarget(Button.Kind);
 		if (!hoverSelector.matchesWithoutStates(plainButton) || hoverSelector.matches(plainButton)
-			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.Kind)))
+			|| hoverSelector.matchesWithoutStates(new StyleTarget(Text.Kind))) {
 			throw new Exception("Potential hover rules must match structure without fabricating unknown state bits");
+		}
 	}
 
 	static function checkKeyboardRouting(context:UiContext):Void {
@@ -777,11 +835,15 @@ class FrameworkSmoke {
 			InputAction.Press, nativekit.ffi.NativeKitTypes.Modifiers.empty());
 		keyboardPump.dispatch(letter);
 		if (appKeys != 0
-			|| observedKeys != 1) throw new Exception("Focused text did not stop the application shortcut");
+			|| observedKeys != 1) {
+			throw new Exception("Focused text did not stop the application shortcut");
+		}
 		keyboardInput.detach();
 		keyboardPump.dispatch(letter);
 		if (appKeys != 1
-			|| observedKeys != 2) throw new Exception("Unhandled key did not reach the application shortcut");
+			|| observedKeys != 2) {
+			throw new Exception("Unhandled key did not reach the application shortcut");
+		}
 		shortcutListener.dispose();
 		keyObserver.dispose();
 	}
@@ -795,8 +857,9 @@ class FrameworkSmoke {
 		var replacementText = originalText.withFontSize(30.0);
 		var replacementParagraph = originalParagraph.withWrap(TextWrap.Word);
 		if (replacementText.fontSize != 30.0
-			|| replacementParagraph.wrap != TextWrap.Word)
+			|| replacementParagraph.wrap != TextWrap.Word) {
 			throw new Exception("Immutable typography replacements were not constructed");
+		}
 		// A line height of 0 asks for the font's own, which a paragraph style says with null.
 		if (mergedText.fontSize != 20.0 || mergedParagraph.wrap != TextWrap.None || mergedParagraph.lineHeight != null)
 			throw new Exception("Merged typography must preserve overrides and own its style values");
@@ -810,7 +873,9 @@ class FrameworkSmoke {
 			clickEvent(2.0)) != 1 || clickSequence.register("b",
 			clickEvent(2.1, 30.0)) != 1 || clickSequence.register("b",
 			clickEvent(2.2, 30.0, 1)) != 1 || clickSequence.register("b",
-			clickEvent(2.3, 30.0)) != 1) throw new Exception("pointer double-click boundaries failed");
+			clickEvent(2.3, 30.0)) != 1) {
+			throw new Exception("pointer double-click boundaries failed");
+		}
 
 		if (!hostFrameLifecycleValid()) return 270;
 		if (!retainedRectanglesFollowThePaint()) return 278;
@@ -831,7 +896,9 @@ class FrameworkSmoke {
 		var affinityLayout = TextLayout.create(fonts, "abc", 100.0);
 		var affinityStart = new TextPosition(0, 2), affinityEnd = new TextPosition(2, 2);
 		if (affinityLayout.offsetFromPosition(affinityStart) != 1
-			|| affinityLayout.offsetFromPosition(affinityEnd) != 3) return 1021;
+			|| affinityLayout.offsetFromPosition(affinityEnd) != 3) {
+			return 1021;
+		}
 		// Warm canonical entries before querying distinct visual-affinity endpoints.
 		affinityLayout.selectionRangeRects(new TextPosition(0, 0), new TextPosition(3, 0));
 		var affinityRects = affinityLayout.selectionRangeRects(affinityStart, affinityEnd);
@@ -843,7 +910,9 @@ class FrameworkSmoke {
 			var rect = affinityRects[index], reverse = reversedAffinityRects[index];
 			if (rect.start != index + 1 || rect.end != index + 2 || reverse.start != rect.start
 				|| reverse.end != rect.end
-				|| (reverse.x - rect.x).abs() > 0.1 || (reverse.width - rect.width).abs() > 0.1) return 1024;
+				|| (reverse.x - rect.x).abs() > 0.1 || (reverse.width - rect.width).abs() > 0.1) {
+				return 1024;
+			}
 		}
 		affinityLayout.dispose();
 		var affinityEditor = new TextEditorState(fonts, "abc\nabc");
@@ -854,8 +923,12 @@ class FrameworkSmoke {
 			var rects = affinityEditor.layout.selectionRangeRects(affinityEditor.anchorPosition(),
 				affinityEditor.focusPosition());
 			if (rects.length == 0) return 1025;
-			for (rect in rects) if (rect.start < affinityEditor.selectionStart
-				|| rect.end > affinityEditor.selectionEnd) return 1026;
+			for (rect in rects) {
+				if (rect.start < affinityEditor.selectionStart
+					|| rect.end > affinityEditor.selectionEnd) {
+					return 1026;
+				}
+			}
 		}
 		affinityEditor.dispose();
 		var boundaryText = "";
@@ -868,8 +941,12 @@ class FrameworkSmoke {
 			boundaryEditor.focusPosition());
 		// The model retains the preceding newline; only the three visible letters have rectangles.
 		if (boundaryRects.length != 3
-			|| boundaryEditor.selectionStart != 255 || boundaryEditor.selectionEnd != 259) return 1027;
-		for (rect in boundaryRects) if (rect.start < 256 || rect.end > 259) return 1028;
+			|| boundaryEditor.selectionStart != 255 || boundaryEditor.selectionEnd != 259) {
+			return 1027;
+		}
+		for (rect in boundaryRects) {
+			if (rect.start < 256 || rect.end > 259) return 1028;
+		}
 		boundaryEditor.dispose();
 
 		if (!newlineChunksValid(fonts)) return 310;
@@ -990,20 +1067,24 @@ class FrameworkSmoke {
 		var editor = new TextEditorState(fonts, "á🙂");
 		var surrounding = editor.surroundingText(2048, 2048);
 		if (surrounding.text != "á🙂" || surrounding != editor.surroundingText(2048,
-			2048)) throw new Exception("unchanged surrounding text did not retain its window");
+			2048)) {
+			throw new Exception("unchanged surrounding text did not retain its window");
+		}
 		// A large selection does not grow the window: it stays around the caret and reports the selection clamped into it.
 		var long = new TextEditorState(fonts, ("").padEnd(10000, "x"));
 		long.setSelection(0, 10000);
 		var bounded = long.surroundingText(2048, 2048);
 		if (bounded.start != 10000 - 2048
 			|| bounded.end != 10000 || bounded.text.codePointCount() != 2048 || bounded.selectionStart != bounded.start
-			|| bounded.selectionEnd != 10000)
+			|| bounded.selectionEnd != 10000) {
 			throw new Exception("a large selection's text-input window was not bounded around the caret");
+		}
 		long.setSelection(4000, 4100);
 		var whole = long.surroundingText(2048, 2048);
 		if (whole.start != 4100 - 2048 || whole.end != 4100 + 2048 || whole.selectionStart != 4000
-			|| whole.selectionEnd != 4100)
+			|| whole.selectionEnd != 4100) {
 			throw new Exception("a selection within the text-input bounds was not reported whole");
+		}
 		long.dispose();
 		if (editor.text.codePointCount() != 3) return 32;
 		if (!editor.text.startsWith("á")) return 34;
@@ -1026,25 +1107,37 @@ class FrameworkSmoke {
 		if (!editor.applyTextEdit(composition)
 			|| editor.text != "hiá" || editor.selectionEnd != 4 || editor.selectionFocusAffinity != 1
 			|| editor.compositionStart != 2 || editor.compositionEnd != 4 || editor.lastEditTransaction == null
-			|| editor.lastEditTransaction.historyKind != TextEditorHistoryKind.Composition) return 33;
+			|| editor.lastEditTransaction.historyKind != TextEditorHistoryKind.Composition) {
+			return 33;
+		}
 		var compositionGeometry = editor.compositionRangeRects();
 		if (compositionGeometry.length != 1
-			|| compositionGeometry[0].start != 2 || compositionGeometry[0].end != 4) return 275;
+			|| compositionGeometry[0].start != 2 || compositionGeometry[0].end != 4) {
+			return 275;
+		}
 		var publishedRects:Array<Float> = [];
 		var inputRects = [new TextRangeRect(0, 1, 2.0, 3.0, 4.0, 5.0)];
 		haxeon.ui.core.TextInputBridge.rememberRects(inputRects, publishedRects);
 		if (!haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
-			publishedRects)) throw new Exception("Unchanged input geometry should reuse its published snapshot");
+			publishedRects)) {
+			throw new Exception("Unchanged input geometry should reuse its published snapshot");
+		}
 		inputRects[0] = new TextRangeRect(0, 1, 3.0, 3.0, 4.0, 5.0);
 		if (haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
-			publishedRects)) throw new Exception("Moving input geometry must invalidate the published snapshot");
+			publishedRects)) {
+			throw new Exception("Moving input geometry must invalidate the published snapshot");
+		}
 		inputRects[0] = new TextRangeRect(0, 1, 2.0, 3.0, 4.0, 5.0, false);
 		if (haxeon.ui.core.TextInputBridge.matchesRects(inputRects,
 			publishedRects) || haxeon.ui.core.TextInputBridge.matchesRects([],
-			publishedRects)) throw new Exception("Direction changes and cleared selections must be published");
+			publishedRects)) {
+			throw new Exception("Direction changes and cleared selections must be published");
+		}
 		haxeon.ui.core.TextInputBridge.rememberRects(null, publishedRects);
 		if (!haxeon.ui.core.TextInputBridge.matchesRects([],
-			publishedRects)) throw new Exception("Empty input geometry should reuse its published snapshot");
+			publishedRects)) {
+			throw new Exception("Empty input geometry should reuse its published snapshot");
+		}
 		var nativeDeleteEditor = new TextEditorState(fonts, "ab");
 		var nativeDelete = new PlatformTextEdit(TextEditAction.Delete,
 			null,
@@ -1058,7 +1151,9 @@ class FrameworkSmoke {
 			nativekit.ffi.NativeKitTypes.TextEditHistoryKind.DeleteBackward);
 		if (!nativeDeleteEditor.applyTextEdit(nativeDelete) || nativeDeleteEditor.text != "a"
 			|| nativeDeleteEditor.selectionFocusAffinity != 1 || nativeDeleteEditor.lastEditTransaction == null
-			|| nativeDeleteEditor.lastEditTransaction.historyKind != TextEditorHistoryKind.DeleteBackward) return 274;
+			|| nativeDeleteEditor.lastEditTransaction.historyKind != TextEditorHistoryKind.DeleteBackward) {
+			return 274;
+		}
 		nativeDeleteEditor.dispose();
 		editor.dispose();
 		var provisionalEditor = new TextEditorState(fonts, "abcdefghijklmnopqrstuv");
@@ -1066,7 +1161,9 @@ class FrameworkSmoke {
 		if (unconstrained.width < 100.0 || unconstrained.height > 50.0) return 501;
 		provisionalEditor.updateLayout(25.0);
 		if (provisionalEditor.layout.measure().height < unconstrained.height * 3.0
-			|| provisionalEditor.selectionFocus != 22) return 502;
+			|| provisionalEditor.selectionFocus != 22) {
+			return 502;
+		}
 		provisionalEditor.dispose();
 		// Layout measures content at widths it may not keep; a wide probe fits the text in fewer lines, but only the
 		// resolved width decides where a scrolled viewport can be.
@@ -1085,9 +1182,13 @@ class FrameworkSmoke {
 		blinkEditor.focused = true;
 		blinkEditor.resetCaretBlink(10.0);
 		if (!blinkEditor.isCaretVisible(10.49)
-			|| blinkEditor.isCaretVisible(10.5) || !blinkEditor.isCaretVisible(11.0)) return 225;
+			|| blinkEditor.isCaretVisible(10.5) || !blinkEditor.isCaretVisible(11.0)) {
+			return 225;
+		}
 		if ((blinkEditor.nextCaretBlinkTime(10.49) - 10.5).abs() > 0.0001
-			|| (blinkEditor.nextCaretBlinkTime(10.5) - 11.0).abs() > 0.0001) return 304;
+			|| (blinkEditor.nextCaretBlinkTime(10.5) - 11.0).abs() > 0.0001) {
+			return 304;
+		}
 		blinkEditor.focused = false;
 		if (blinkEditor.isCaretVisible(11.1) || blinkEditor.nextCaretBlinkTime(11.1) >= 0.0) return 226;
 		blinkEditor.dispose();
@@ -1097,7 +1198,9 @@ class FrameworkSmoke {
 			placeholder: "Type a message…");
 		var emptyRoot = context.submit(new Keyed("empty-entry", emptyField), new LayoutFrame(256.0, 192.0));
 		if (emptyRoot.semantics == null || emptyRoot.accessibleValue() != ""
-			|| emptyRoot.children[0].children[0].text != "Type a message…") return 39;
+			|| emptyRoot.children[0].children[0].text != "Type a message…") {
+			return 39;
+		}
 		var searchChange = "unchanged";
 		var search = new SearchField("query", next -> searchChange = next, null, "Search components…");
 		var searchRoot = context.submit(new Keyed("search", search), new LayoutFrame(256.0, 38.0));
@@ -1108,7 +1211,9 @@ class FrameworkSmoke {
 			|| searchIcon.hitTestSelf || searchRoot.semantics == null
 			|| searchRoot.semantics.role != AccessibilityRole.TextField
 			|| searchRoot.semantics.label != "Search components…"
-			|| searchClearSemantics.label != "Clear search") return 227;
+			|| searchClearSemantics.label != "Clear search") {
+			return 227;
+		}
 		var searchInput:ResolvedLayoutItem = cast searchRoot.resolved;
 		var searchIconBounds:ResolvedLayoutItem = cast searchIcon.resolved;
 		var clearButton = searchRoot.children[2];
@@ -1119,19 +1224,25 @@ class FrameworkSmoke {
 			clearBounds.y + clearBounds.height / 2.0) || !nearPixel(clearIconBounds.y + clearIconBounds.height / 2.0,
 			clearBounds.y + clearBounds.height / 2.0) || !nearPixel(clearIconBounds.x + clearIconBounds.width / 2.0,
 			clearBounds.x + clearBounds.width / 2.0)
-			|| clearBounds.x + clearBounds.width > searchInput.x + searchInput.width) return 227;
+			|| clearBounds.x + clearBounds.width > searchInput.x + searchInput.width) {
+			return 227;
+		}
 		if (!context.accessibilityAction(searchRoot.children[2].id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate,
 			null,
 			-1,
 			-1,
-			1) || searchChange != "") return 228;
+			1) || searchChange != "") {
+			return 228;
+		}
 		// The caller controls the query: it describes the field again with what the clear reported.
 		searchRoot = context.submit(new Keyed("search",
 			new SearchField(searchChange, next -> searchChange = next, null,
 			"Search components…")), new LayoutFrame(256.0, 38.0));
 		if (searchRoot.children.length != 2
-			|| searchRoot.children[1].children[0].text != "Search components…") return 229;
+			|| searchRoot.children[1].children[0].text != "Search components…") {
+			return 229;
+		}
 		var fieldDiagnostics:Null<TextEditorDiagnostics> = null;
 		var field = new TextField("hello", next -> {
 			editedValue = next;
@@ -1140,16 +1251,22 @@ class FrameworkSmoke {
 		if (fieldRoot.children.length != 1 || fieldRoot.children[0].visualKind != LayoutVisualKind.Box
 			|| fieldRoot.children[0].children.length != 1 || fieldRoot.children[0].children[0].visualKind
 			!= LayoutVisualKind.Text || fieldRoot.children[0].children[0].text != "hello"
-			|| fieldRoot.children[0].children[0].style.zIndex != 1) return 201;
+			|| fieldRoot.children[0].children[0].style.zIndex != 1) {
+			return 201;
+		}
 		if (fieldRoot.semantics == null || fieldRoot.semantics.role != AccessibilityRole.TextField
-			|| fieldRoot.semantics.label != "Message" || !fieldRoot.focusable) return 40;
+			|| fieldRoot.semantics.label != "Message" || !fieldRoot.focusable) {
+			return 40;
+		}
 		var fieldState:TextFieldState = context.mountState(fieldRoot.id, TextFieldState);
 		var fieldEditor:TextEditorState = cast fieldState.editor;
 		if (!context.focusWidget(fieldRoot.id)) return 41;
 		checkKeyboardRouting(context);
 		if (fieldDiagnostics == null
 			|| !fieldDiagnostics.focused || fieldDiagnostics.selectionStart != 5 || fieldDiagnostics.selectionEnd != 5
-			|| fieldDiagnostics.caretOffset != 5 || fieldDiagnostics.caretRect == null) return 209;
+			|| fieldDiagnostics.caretOffset != 5 || fieldDiagnostics.caretRect == null) {
+			return 209;
+		}
 		var applicationArrows = 0;
 		for (key in [UiKey.Left, UiKey.Right, UiKey.Up, UiKey.Down]) {
 			for (extend in [false, true]) {
@@ -1162,8 +1279,9 @@ class FrameworkSmoke {
 				context.key(UiEventKind.KeyDown, key, modifiers);
 				context.commands.unregister(id);
 				if (fieldEditor.selectionStart != 5
-					|| fieldEditor.selectionEnd != 5)
+					|| fieldEditor.selectionEnd != 5) {
 					throw new Exception("application arrow chord changed text selection");
+				}
 			}
 		}
 		if (applicationArrows != 8) throw new Exception("text field swallowed application arrow shortcuts");
@@ -1188,7 +1306,9 @@ class FrameworkSmoke {
 		for (letter in ["a", "b", "c"]) context.text(UiEventKind.TextInput, letter);
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		if (historyDocument.text != ""
-			|| leakedUndo != 0) throw new Exception("typing did not undo as a field-local group");
+			|| leakedUndo != 0) {
+			throw new Exception("typing did not undo as a field-local group");
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier | UiModifier.Shift);
 		if (historyDocument.text != "abc") throw new Exception("shift-Z redo failed");
 		historyEditor.insert(" pasted", TextEditorHistoryKind.Paste);
@@ -1213,12 +1333,16 @@ class FrameworkSmoke {
 		context.text(UiEventKind.TextInput, "X");
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		if (historyDocument.text != "abc!"
-			|| historyEditor.selectionFocus != 1) throw new Exception("navigation did not split typing history");
+			|| historyEditor.selectionFocus != 1) {
+			throw new Exception("navigation did not split typing history");
+		}
 		context.submit(new Keyed("field-history", new TextField(document: historyDocument, readOnly: true)),
 			new LayoutFrame(256.0, 192.0));
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
 		if (historyDocument.text != "abc!"
-			|| leakedUndo != 0) throw new Exception("read-only undo changed text or escaped to application");
+			|| leakedUndo != 0) {
+			throw new Exception("read-only undo changed text or escaped to application");
+		}
 		historyDocument.replace(0, historyDocument.codepointCount, "fresh");
 		context.submit(new Keyed("field-history", historyField), new LayoutFrame(256.0, 192.0));
 		context.key(UiEventKind.KeyDown, UiKey.Z, historyModifier);
@@ -1227,8 +1351,9 @@ class FrameworkSmoke {
 		selectionHistory.setAnchoredSelection(new TextSelection(3, 1));
 		selectionHistory.replace(1, 3, "X");
 		if (!selectionHistory.undo() || selectionHistory.text != "a🙂bc" || selectionHistory.selectionAnchor != 3
-			|| selectionHistory.selectionFocus != 1)
+			|| selectionHistory.selectionFocus != 1) {
 			throw new Exception("undo did not restore a reversed Unicode selection");
+		}
 		selectionHistory.dispose();
 		var compositionHistory = new TextEditorState(fonts, "");
 		compositionHistory.applyTransaction(new TextEditTransaction(0,
@@ -1265,7 +1390,9 @@ class FrameworkSmoke {
 			null,
 			TextEditorHistoryKind.Composition));
 		if (!compositionHistory.undo() || compositionHistory.text != "" || !compositionHistory.redo()
-			|| compositionHistory.text != "あい") throw new Exception("IME composition did not undo as one edit");
+			|| compositionHistory.text != "あい") {
+			throw new Exception("IME composition did not undo as one edit");
+		}
 		compositionHistory.dispose();
 		context.commands.unregister("field-history-global-undo");
 		var wordDocument = new TextDocument("café hello");
@@ -1314,30 +1441,40 @@ class FrameworkSmoke {
 		if (sharedDocument.text != "á🙂" || sharedField.value != "" || sharedEdit == null
 			|| sharedEdit.replacementStart != 0 || sharedEdit.replacementEnd != 5
 			|| sharedEdit.replacementText != "á🙂"
-			|| sharedEdit.replacedText != "start" || sharedEdit.selectionEnd != 3) return 293;
+			|| sharedEdit.replacedText != "start" || sharedEdit.selectionEnd != 3) {
+			return 293;
+		}
 		sharedRoot = context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		var sharedSemantics = sharedRoot.semantics,
 			sharedValue = LiveSemantics.readValue(sharedRoot.liveSemantics, null);
 		if (sharedSemantics == null || sharedValue != "á🙂"
-			|| LiveSemantics.readDocumentLength(sharedRoot.liveSemantics, sharedValue) != 3) return 294;
+			|| LiveSemantics.readDocumentLength(sharedRoot.liveSemantics, sharedValue) != 3) {
+			return 294;
+		}
 		context.text(UiEventKind.TextEdit, null,
 			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Compose, "x", 2, 2, 3, 3, 2, 3)));
 		if (sharedDocument.text != "áx🙂" || sharedEdit == null || sharedEdit.replacementStart != 2
 			|| sharedEdit.replacementEnd != 2 || sharedEdit.replacementText != "x" || sharedEdit.replacedText != ""
 			|| !sharedEdit.hasComposition || sharedEdit.compositionStart != 2
-			|| sharedEdit.compositionEnd != 3) return 214;
+			|| sharedEdit.compositionEnd != 3) {
+			return 214;
+		}
 		sharedRoot = context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		if (sharedEditor.layout.text != sharedDocument.text
-			|| sharedEditor.compositionStart != 2 || sharedEditor.compositionEnd != 3) return 215;
+			|| sharedEditor.compositionStart != 2 || sharedEditor.compositionEnd != 3) {
+			return 215;
+		}
 		context.text(UiEventKind.TextEdit, null,
 			UiEventData.Composition(new PlatformTextEdit(TextEditAction.Commit, "x", 2, 3, 3, 3, -1, -1)));
 		if (sharedDocument.text != "áx🙂" || sharedEditor.compositionStart != -1) return 216;
 		sharedDocument.replace(0, sharedDocument.codepointCount, "external update");
 		context.submit(new Keyed("shared-document-field", sharedField), new LayoutFrame(256.0, 192.0));
 		if (sharedEditor.text != "external update"
-			|| sharedEditor.selectionEnd > sharedDocument.codepointCount) return 295;
+			|| sharedEditor.selectionEnd > sharedDocument.codepointCount) {
+			return 295;
+		}
 		var controlledDocument = new TextDocument("a🙂bc");
-		var controlledSelection = new std.reactive.Signal(new TextSelection(4, 1));
+		var controlledSelection = new Signal(new TextSelection(4, 1));
 		var editDelivered = false;
 		var callbackOrdered = true;
 		function controlled(?onEditIntent:(TextEditIntent, TextEditorLayout) -> Bool):TextField
@@ -1356,7 +1493,9 @@ class FrameworkSmoke {
 		context.text(UiEventKind.TextInput, "x");
 		if (controlledDocument.text != "ax" || !callbackOrdered
 			|| !editDelivered || controlledSelection.value.anchor != 2
-			|| controlledSelection.value.focus != 2) return 341;
+			|| controlledSelection.value.focus != 2) {
+			return 341;
+		}
 		context.submit(controlledField, new LayoutFrame(256.0, 192.0));
 		if (controlledEditor.selectionFocus != 2) return 342;
 		controlledSelection.value = new TextSelection(0, 0);
@@ -1389,11 +1528,15 @@ class FrameworkSmoke {
 		fieldState = context.mountState(fieldRoot.id, TextFieldState);
 		fieldEditor = cast fieldState.editor;
 		if (fieldRoot.children[0].children.length != 2 || fieldRoot.children[0].children[1].visualKind
-			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].style.zIndex != 2) return 230;
+			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[1].style.zIndex != 2) {
+			return 230;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		if (fieldRoot.children[0].children.length != 3 || fieldRoot.children[0].children[0].visualKind
-			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[0].style.zIndex != 0) return 231;
+			!= LayoutVisualKind.Custom || fieldRoot.children[0].children[0].style.zIndex != 0) {
+			return 231;
+		}
 		context.text(UiEventKind.TextInput, "á🙂");
 		if (fieldEditor.text != "á🙂" || editedValue != "á🙂" || fieldEditor.selectionEnd != 3) return 42;
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
@@ -1403,12 +1546,16 @@ class FrameworkSmoke {
 		var compositionEdit = new PlatformTextEdit(TextEditAction.Compose, "x", 1, 1, 2, 2, 1, 2);
 		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(compositionEdit));
 		if (fieldEditor.text != "🙂x" || fieldEditor.compositionStart != 1
-			|| fieldEditor.compositionEnd != 2) return 44;
+			|| fieldEditor.compositionEnd != 2) {
+			return 44;
+		}
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		if (fieldDiagnostics == null
 			|| !fieldDiagnostics.focused || fieldDiagnostics.compositionStart != 1
 			|| fieldDiagnostics.compositionEnd != 2
-			|| fieldDiagnostics.compositionText != "x" || fieldDiagnostics.caretRect == null) return 213;
+			|| fieldDiagnostics.compositionText != "x" || fieldDiagnostics.caretRect == null) {
+			return 213;
+		}
 		var commitEdit = new PlatformTextEdit(TextEditAction.Commit, "x", 1, 2, 2, 2, -1, -1);
 		context.text(UiEventKind.TextEdit, null, UiEventData.Composition(commitEdit));
 		if (fieldEditor.compositionStart != -1 || fieldEditor.text != "🙂x") return 45;
@@ -1422,11 +1569,17 @@ class FrameworkSmoke {
 			2,
 			2,
 			-1,
-			-1)) || fieldEditor.compositionStart != -1) return 210;
+			-1)) || fieldEditor.compositionStart != -1) {
+			return 210;
+		}
 		if (!context.accessibilityAction(fieldRoot.id.value, AccessibilityRequestAction.SetSelection,
-			null, 0, 1, 2) || fieldEditor.selectionStart != 0 || fieldEditor.selectionEnd != 1) return 46;
+			null, 0, 1, 2) || fieldEditor.selectionStart != 0 || fieldEditor.selectionEnd != 1) {
+			return 46;
+		}
 		if (!context.accessibilityAction(fieldRoot.id.value,
-			AccessibilityRequestAction.SetValue, "done", -1, -1, 1) || fieldEditor.text != "done") return 47;
+			AccessibilityRequestAction.SetValue, "done", -1, -1, 1) || fieldEditor.text != "done") {
+			return 47;
+		}
 		fieldRoot = context.submit(field, new LayoutFrame(256.0, 192.0));
 		fieldEditor = cast fieldState.editor;
 		if (fieldEditor.layout.selectionRects(new TextPosition(0, 0), new TextPosition(4, 0)).length == 0) return 48;
@@ -1443,7 +1596,9 @@ class FrameworkSmoke {
 		context.pointerDown(endX, fieldY, 0);
 		context.pointerUp(endX, fieldY, 0);
 		if (fieldEditor.selectionStart != 4 || fieldEditor.selectionEnd != 4
-			|| fieldEditor.selectionFocus != 4) return 98;
+			|| fieldEditor.selectionFocus != 4) {
+			return 98;
+		}
 		var placedCaret = fieldEditor.layout.caret(fieldEditor.focusPosition());
 		var caretDelta = placedCaret.x - endCaret.x;
 		if (caretDelta < -0.1 || caretDelta > 0.1) return 104;
@@ -1483,12 +1638,18 @@ class FrameworkSmoke {
 		if (arabicEditor.layout.selectionRects(new TextPosition(0,
 			0), new TextPosition(arabicLength, 0)).length == 0
 			|| hebrewEditor.layout.selectionRects(new TextPosition(0, 0),
-			new TextPosition(hebrewLength, 0)).length == 0) return 220;
+			new TextPosition(hebrewLength, 0)).length == 0) {
+			return 220;
+		}
 		if (!context.focusWidget(arabicRoot.id)
-			|| !context.textInput.isOwner(arabicRoot.id) || !arabicEditor.focused || hebrewEditor.focused) return 221;
+			|| !context.textInput.isOwner(arabicRoot.id) || !arabicEditor.focused || hebrewEditor.focused) {
+			return 221;
+		}
 		if (!context.focusWidget(hebrewRoot.id) || !context.textInput.isOwner(hebrewRoot.id) || arabicEditor.focused
 			|| !hebrewEditor.focused || arabicEditor.selectionStart != 0 || arabicEditor.selectionEnd != arabicLength
-			|| hebrewEditor.selectionStart != 0 || hebrewEditor.selectionEnd != hebrewLength) return 222;
+			|| hebrewEditor.selectionStart != 0 || hebrewEditor.selectionEnd != hebrewLength) {
+			return 222;
+		}
 		context.textInput.deactivate(arabicRoot.id);
 		if (!context.textInput.isOwner(hebrewRoot.id)) return 223;
 		context.text(UiEventKind.TextInput, "x");
@@ -1514,7 +1675,9 @@ class FrameworkSmoke {
 			* 0.5;
 		context.pointerDown(wordClickX, wordClickY, 0, haxeon.ui.core.UiEvent.UiModifier.empty(), 0, null, 1.0);
 		if (wordEditor.selectionStart != wordEditor.selectionEnd
-			|| wordEditor.selectionFocus < 4 || wordEditor.selectionFocus > 5) return 202;
+			|| wordEditor.selectionFocus < 4 || wordEditor.selectionFocus > 5) {
+			return 202;
+		}
 		context.pointerUp(wordClickX, wordClickY, 0);
 		context.pointerDown(wordClickX, wordClickY, 0, haxeon.ui.core.UiEvent.UiModifier.empty(), 0, null, 1.1);
 		if (wordEditor.selectionStart != 4 || wordEditor.selectionEnd != 7) return 192;
@@ -1530,11 +1693,15 @@ class FrameworkSmoke {
 		wordEditor.placeCaret(4, false);
 		context.key(UiEventKind.KeyDown, UiKey.Right, UiModifier.Alt | UiModifier.Shift);
 		if (wordEditor.selectionFocus != 7 || wordEditor.selectionStart != 4
-			|| wordEditor.selectionEnd != 7) return 195;
+			|| wordEditor.selectionEnd != 7) {
+			return 195;
+		}
 		wordEditor.placeCaret(7, false);
 		context.key(UiEventKind.KeyDown, UiKey.Left, UiModifier.Alt | UiModifier.Shift);
 		if (wordEditor.selectionFocus != 4 || wordEditor.selectionStart != 4
-			|| wordEditor.selectionEnd != 7) return 199;
+			|| wordEditor.selectionEnd != 7) {
+			return 199;
+		}
 		wordEditor.placeCaret(10, false);
 		context.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.Alt);
 		if (wordEditor.selectionFocus != 8) return 197;
@@ -1545,14 +1712,20 @@ class FrameworkSmoke {
 		wordEditor.placeCaret(0, false);
 		context.key(UiEventKind.KeyDown, UiKey.Right, UiModifier.Control);
 		if (wordEditor.selectionFocus != 4 || wordEditor.selectionStart != 4
-			|| wordEditor.selectionEnd != 4) return 194;
+			|| wordEditor.selectionEnd != 4) {
+			return 194;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Right, UiModifier.Control | UiModifier.Shift);
 		if (wordEditor.selectionFocus != 7 || wordEditor.selectionStart != 4
-			|| wordEditor.selectionEnd != 7) return 195;
+			|| wordEditor.selectionEnd != 7) {
+			return 195;
+		}
 		wordEditor.placeCaret(7, false);
 		context.key(UiEventKind.KeyDown, UiKey.Left, UiModifier.Control | UiModifier.Shift);
 		if (wordEditor.selectionFocus != 4 || wordEditor.selectionStart != 4
-			|| wordEditor.selectionEnd != 7) return 199;
+			|| wordEditor.selectionEnd != 7) {
+			return 199;
+		}
 		wordEditor.placeCaret(8, false);
 		context.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.Control);
 		if (wordEditor.selectionFocus != 0) return 197;
@@ -1572,16 +1745,21 @@ class FrameworkSmoke {
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, haxeon.ui.core.UiEvent.UiModifier.empty());
 			var pageEnd = pageEditor.selectionFocus;
 			if (pageEnd <= 14 || pageEnd >= pageText.length
-				|| pageEnd % 11 != 3) throw new Exception("PageDown did not move a page while preserving the column");
+				|| pageEnd % 11 != 3) {
+				throw new Exception("PageDown did not move a page while preserving the column");
+			}
 			context.key(UiEventKind.KeyDown, UiKey.PageUp, haxeon.ui.core.UiEvent.UiModifier.empty());
 			if (pageEditor.selectionFocus != 3) throw new Exception("PageUp did not return to the original line");
 			context.key(UiEventKind.KeyDown, UiKey.PageDown, UiModifier.Shift);
 			if (pageEditor.selectionAnchor != 3
-				|| pageEditor.selectionFocus != pageEnd)
+				|| pageEditor.selectionFocus != pageEnd) {
 				throw new Exception("Shift PageDown did not extend the selection");
+			}
 			context.key(UiEventKind.KeyDown, UiKey.PageUp, UiModifier.Shift);
 			if (pageEditor.selectionAnchor != 3
-				|| pageEditor.selectionFocus != 3) throw new Exception("Shift PageUp did not contract the selection");
+				|| pageEditor.selectionFocus != 3) {
+				throw new Exception("Shift PageUp did not contract the selection");
+			}
 			if (pageEditor.text != pageText) throw new Exception("page navigation changed document text");
 		}
 		var sourceLine = [for (_ in 0...100) "x"].join("");
@@ -1618,9 +1796,13 @@ class FrameworkSmoke {
 		if (!lineEditor.moveCaretToLineBoundary(true, false) || lineEditor.selectionFocus != 17) return 204;
 		lineEditor.placeCaret(15, false);
 		if (!lineEditor.moveCaretVertically(-1,
-			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 0) return 205;
+			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 0) {
+			return 205;
+		}
 		if (!lineEditor.moveCaretVertically(1,
-			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 11) return 206;
+			false) || lineEditor.layout.lineRangeAt(lineEditor.selectionFocus).start != 11) {
+			return 206;
+		}
 		lineEditor.replace(0, lineEditor.text.codePointCount(), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight");
 		lineEditor.updateLayout(lineTextGeometry.width);
 		lineEditor.placeCaret(lineEditor.text.codePointCount(), false);
@@ -1654,7 +1836,9 @@ class FrameworkSmoke {
 		var keyboardCaret = keyboardEditor.layout.caret(keyboardEditor.focusPosition());
 		var caretBottom = keyboardCaret.y + keyboardCaret.ascender.max(keyboardCaret.descender);
 		if (keyboardEditor.scrollOffsetY <= 0.0
-			|| caretBottom > keyboardEditor.scrollOffsetY + keyboardViewport + 0.01) return 217;
+			|| caretBottom > keyboardEditor.scrollOffsetY + keyboardViewport + 0.01) {
+			return 217;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Home, UiModifier.Control);
 		context.submit(new Keyed("keyboard-line-navigation", keyboardArea), new LayoutFrame(256.0, 192.0));
 		if (keyboardEditor.selectionFocus != 0 || keyboardEditor.scrollOffsetY != 0.0) return 218;
@@ -1685,7 +1869,9 @@ class FrameworkSmoke {
 		var areaSemantics:Semantics = cast areaRoot.semantics;
 		var areaGeometry:ResolvedLayoutItem = cast areaRoot.resolved;
 		if (!areaSemantics.states.contains(AccessibilityState.Multiline)
-			|| areaGeometry.height < 100.0 || !context.focusWidget(areaRoot.id)) return 62;
+			|| areaGeometry.height < 100.0 || !context.focusWidget(areaRoot.id)) {
+			return 62;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (areaChanged != "line\n") return 63;
 		var alignStyle = new LayoutStyle {width = LayoutAxis.fixed(160.0), height = LayoutAxis.fixed(80.0)};
@@ -1699,7 +1885,9 @@ class FrameworkSmoke {
 			* 0.5 - 0.1 || alignChildGeometry.x > alignParentGeometry.x + (alignParentGeometry.width
 			- alignChildGeometry.width) * 0.5 + 0.1 || alignChildGeometry.y < alignParentGeometry.y
 			+ (alignParentGeometry.height - alignChildGeometry.height) * 0.5 - 0.1 || alignChildGeometry.y
-			> alignParentGeometry.y + (alignParentGeometry.height - alignChildGeometry.height) * 0.5 + 0.1) return 51;
+			> alignParentGeometry.y + (alignParentGeometry.height - alignChildGeometry.height) * 0.5 + 0.1) {
+			return 51;
+		}
 		var paddingStyle = new LayoutStyle {width = LayoutAxis.fixed(100.0), height = LayoutAxis.fixed(60.0)};
 		var paddingRoot = context.submit(new Keyed("padding-smoke", new Padding(new Text("Inset"),
 			new Insets(7.0, 9.0, 11.0, 13.0), paddingStyle)),
@@ -1707,7 +1895,9 @@ class FrameworkSmoke {
 		var paddingParentGeometry:ResolvedLayoutItem = cast paddingRoot.resolved;
 		var paddingChildGeometry:ResolvedLayoutItem = cast paddingRoot.children[0].resolved;
 		if (paddingChildGeometry.x != paddingParentGeometry.x + 7.0
-			|| paddingChildGeometry.y != paddingParentGeometry.y + 9.0) return 52;
+			|| paddingChildGeometry.y != paddingParentGeometry.y + 9.0) {
+			return 52;
+		}
 		var spacerRowStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(36.0)};
 		var spacerRow = new Row([
 			new Keyed("left", new Text("L")),
@@ -1744,7 +1934,9 @@ class FrameworkSmoke {
 		var checkboxSemantics:Semantics = cast checkboxRoot.semantics;
 		if (checkboxSemantics == null || checkboxSemantics.role != AccessibilityRole.Checkbox
 			|| checkboxSemantics.states.contains(AccessibilityState.Checked)
-			|| !context.focusWidget(checkboxRoot.id)) return 54;
+			|| !context.focusWidget(checkboxRoot.id)) {
+			return 54;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Space);
 		// The caller owns the value: activation reports it, and the caller's next description shows it.
 		if (!checkboxChanged) return 55;
@@ -1755,7 +1947,9 @@ class FrameworkSmoke {
 		var narrowButtonStyle = new LayoutStyle {width = LayoutAxis.fixed(88.0), height = LayoutAxis.fixed(38.0)};
 		var defaultButton = new Button("Selected", narrowButtonStyle);
 		if (defaultButton.variant != ButtonVariant.Secondary
-			|| new CommandButton("missing-command").variant != ButtonVariant.Secondary) return 303;
+			|| new CommandButton("missing-command").variant != ButtonVariant.Secondary) {
+			return 303;
+		}
 		var narrowButtonRoot = context.submit(new Keyed("Selected", defaultButton), new LayoutFrame(256.0, 192.0));
 		if (narrowButtonRoot.children[0].paragraphStyle.wrap != TextWrap.None) return 102;
 		var labeledIconButton = new Button("Search",
@@ -1763,7 +1957,9 @@ class FrameworkSmoke {
 		var labeledIconRoot = context.submit(new Keyed("Search", labeledIconButton), new LayoutFrame(256.0, 192.0));
 		var labeledIconSemantics:Semantics = cast labeledIconRoot.semantics;
 		if (labeledIconRoot.children.length != 2
-			|| labeledIconSemantics == null || labeledIconSemantics.label != "Search") return 236;
+			|| labeledIconSemantics == null || labeledIconSemantics.label != "Search") {
+			return 236;
+		}
 		var toggleChanged = false;
 		var toggle = new Toggle("Enabled", false, next -> {
 			toggleChanged = next;
@@ -1777,7 +1973,9 @@ class FrameworkSmoke {
 		context.pointerUp(toggleGeometry.x + toggleGeometry.width * 0.5, toggleGeometry.y + toggleGeometry.height * 0.5,
 			0);
 		if (!toggleChanged || toggleSemantics.role != AccessibilityRole.Switch
-			|| !toggleSemantics.actions.contains(AccessibilityAction.Toggle)) return 56;
+			|| !toggleSemantics.actions.contains(AccessibilityAction.Toggle)) {
+			return 56;
+		}
 		// The caller controls the value: it records what the slider reports and describes the slider with it.
 		var sliderChanged = 0.5;
 		function sliderView():Slider
@@ -1785,12 +1983,16 @@ class FrameworkSmoke {
 		var sliderRoot = context.submit(sliderView(), new LayoutFrame(256.0, 192.0));
 		var sliderSemantics:Semantics = cast sliderRoot.semantics;
 		if (sliderSemantics == null
-			|| sliderSemantics.role != AccessibilityRole.Slider || !context.focusWidget(sliderRoot.id)) return 57;
+			|| sliderSemantics.role != AccessibilityRole.Slider || !context.focusWidget(sliderRoot.id)) {
+			return 57;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Right);
 		if (sliderChanged < 0.59 || sliderChanged > 0.61) return 58;
 		if (!context.accessibilityAction(sliderRoot.id.value,
 			AccessibilityRequestAction.SetValue, "0.8", -1, -1, 1) || sliderChanged < 0.79
-			|| sliderChanged > 0.81) return 59;
+			|| sliderChanged > 0.81) {
+			return 59;
+		}
 		sliderRoot = context.submit(sliderView(), new LayoutFrame(256.0, 192.0));
 		var sliderGeometry:ResolvedLayoutItem = cast sliderRoot.resolved;
 		var sliderY = sliderGeometry.y + sliderGeometry.height * 0.5;
@@ -1812,7 +2014,9 @@ class FrameworkSmoke {
 		var progressSemantics:Semantics = cast progressRoot.semantics;
 		if (progressSemantics == null || progressSemantics.role != AccessibilityRole.ProgressBar
 			|| !progressSemantics.states.contains(AccessibilityState.ReadOnly)
-			|| progressSemantics.numericValue != 0.75) return 61;
+			|| progressSemantics.numericValue != 0.75) {
+			return 61;
+		}
 		var indeterminateProgress = new ProgressBar(0.0, 0.0, 1.0, "Loading",
 			mode: haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate);
 		var indeterminateRoot = context.submit(new Keyed("indeterminate-progress-smoke", indeterminateProgress),
@@ -1820,13 +2024,17 @@ class FrameworkSmoke {
 		var indeterminateSemantics:Semantics = cast indeterminateRoot.semantics;
 		if (indeterminateSemantics == null || !indeterminateSemantics.states.contains(AccessibilityState.Busy)
 			|| indeterminateSemantics.states.contains(AccessibilityState.ReadOnly)
-			|| context.animations.activeCount == 0) return 232;
+			|| context.animations.activeCount == 0) {
+			return 232;
+		}
 		var imageBytes = std.bytes.Bytes.alloc(16);
 		for (index in 0...16) imageBytes.set(index, 255);
 		var image = Image.create(2, 2, ImageFormat.Rgba8, imageBytes);
 		var loadedImage = Image.loadFile(TestFiles.IMAGE, ImageFilter.Nearest);
 		if (loadedImage.width != 22 || loadedImage.height != 22
-			|| loadedImage.filter != ImageFilter.Nearest) return 239;
+			|| loadedImage.filter != ImageFilter.Nearest) {
+			return 239;
+		}
 		loadedImage.dispose();
 		var imageRoot = context.submit(new Keyed("image-smoke", new ImageView(image, "Picture")),
 			new LayoutFrame(256.0, 192.0));
@@ -1834,7 +2042,9 @@ class FrameworkSmoke {
 		var imageGeometry:ResolvedLayoutItem = cast imageRoot.resolved;
 		if (imageSemantics.role != AccessibilityRole.Image
 			|| imageSemantics.label != "Picture" || imageGeometry.width != 2.0
-			|| imageGeometry.height != 2.0) return 64;
+			|| imageGeometry.height != 2.0) {
+			return 64;
+		}
 		var layeredRoot = context.submit(new Keyed("layers-smoke", new LayeredImageView([
 			new ImageLayer(image, 0.0, 0.0, 1.0, 1.0),
 			new ImageLayer(image, 0.25, 0.25, 0.5, 0.5, 0.5)
@@ -1843,19 +2053,22 @@ class FrameworkSmoke {
 			new LayoutFrame(256.0, 192.0));
 		var layeredSemantics:Semantics = cast layeredRoot.semantics;
 		if (layeredSemantics == null || layeredSemantics.role != AccessibilityRole.Image
-			|| layeredSemantics.label != "Layered picture") throw new Exception("Layered image semantics (check 237)");
+			|| layeredSemantics.label != "Layered picture") {
+			throw new Exception("Layered image semantics (check 237)");
+		}
 		var nineSliceRoot = context.submit(new Keyed("nine-slice-smoke",
 			new NineSliceView(image, 1.0, 1.0, 1.0, 1.0,
 			"Scalable frame")),
 			new LayoutFrame(256.0, 192.0));
 		var nineSliceSemantics:Semantics = cast nineSliceRoot.semantics;
-		var nineSliceDecorations:Null<DecorationChain> = nineSliceRoot.computedStyle
-			== null ? null : nineSliceRoot.computedStyle.getDecorations();
-		var nineSliceDecorationSource:Null<StyleSource> = nineSliceRoot.computedStyle == null
-			? null : nineSliceRoot.computedStyle.source(StyleProperty.Decorations);
+		var nineSliceDecorations:Null<DecorationChain> = nineSliceRoot.computedStyle?.getDecorations();
+		var nineSliceDecorationSource:Null<StyleSource> =
+			nineSliceRoot.computedStyle?.source(StyleProperty.Decorations);
 		if (nineSliceSemantics == null || nineSliceSemantics.role != AccessibilityRole.Image || nineSliceSemantics.label
 			!= "Scalable frame" || nineSliceDecorations == null || nineSliceDecorations.decorations.length != 1
-			|| nineSliceDecorationSource == null || nineSliceDecorationSource.layer != "default") return 238;
+			|| nineSliceDecorationSource == null || nineSliceDecorationSource.layer != "default") {
+			return 238;
+		}
 		var imageCanvas = new Canvas();
 		var imageList = DisplayList.create();
 		imageCanvas.drawImage(image, new Rect(1.0, 2.0, 20.0, 12.0));
@@ -1906,7 +2119,9 @@ class FrameworkSmoke {
 		context.pointerDown(canvasGeometry.x + 10.0, canvasGeometry.y + 10.0, 0);
 		if (canvasEvents != 1
 			|| canvasSemantics.role != AccessibilityRole.Group
-			|| canvasRoot.cachePolicy != CachePolicy.Raster) return 66;
+			|| canvasRoot.cachePolicy != CachePolicy.Raster) {
+			return 66;
+		}
 		var simpleCanvas = CanvasView.simple("simple-canvas", canvas -> {
 			canvas.fillRect(new Rect(0.0, 0.0, 12.0, 12.0), Color.rgba(0.8, 0.2, 0.2, 1.0));
 		}, null, "Simple drawing", true, CachePolicy.Raster);
@@ -1924,7 +2139,9 @@ class FrameworkSmoke {
 		var shapeRoot = context.submit(shape, new LayoutFrame(64.0, 64.0));
 		var shapeSemantics:Semantics = cast shapeRoot.semantics;
 		if (shapeSemantics == null || shapeSemantics.role != AccessibilityRole.Group
-			|| shapeSemantics.label != "Filled shape" || shapeRoot.cachePolicy != CachePolicy.Raster) return 242;
+			|| shapeSemantics.label != "Filled shape" || shapeRoot.cachePolicy != CachePolicy.Raster) {
+			return 242;
+		}
 		shapePath.dispose();
 		shapePaint.dispose();
 		var responsiveCanvasStyle = new LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.fixed(48.0)};
@@ -2009,7 +2226,9 @@ class FrameworkSmoke {
 		var initialId = buttonNode.id, buttonGeometry = buttonNode.resolved;
 		if (root.children.length != 3
 			|| buttonGeometry == null || !buttonNode.focusable || !buttonGeometry.hitTest(4.0,
-			4.0) || context.isDirty()) return 3;
+			4.0) || context.isDirty()) {
+			return 3;
+		}
 		if (context.dirtyFlags != UiDirtyFlag.None) return 221;
 		var rootLocalX = -1.0;
 		root.on(UiEventKind.PointerDown, event -> {
@@ -2024,19 +2243,25 @@ class FrameworkSmoke {
 		var expectedRootPoint = root.globalToLocal(coordinateGlobal);
 		if (!near(rootLocalX, expectedRootPoint.x) || !near(buttonLocalX, coordinatePoint.x)
 			|| !near(coordinateGlobal.x,
-			buttonNode.localToGlobal(coordinatePoint).x)) return 244;
+			buttonNode.localToGlobal(coordinatePoint).x)) {
+			return 244;
+		}
 		var semanticTree = AccessibilityBridge.project(root, buttonNode.id);
 		if (semanticTree.length != 3 || semanticTree[0].id != buttonNode.id.value || semanticTree[0].parentId != 0
 			|| semanticTree[0].role != AccessibilityRole.Button
 			|| (semanticTree[0].states & (AccessibilityState.Focusable
 			| AccessibilityState.Focused)) != (AccessibilityState.Focusable | AccessibilityState.Focused)
 			|| !semanticTree[0].actions.contains(AccessibilityAction.Activate)
-			|| semanticTree[0].semantics.label != "Increment") return 25;
+			|| semanticTree[0].semantics.label != "Increment") {
+			return 25;
+		}
 
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
 		if (clicks != 1 || bubbled != 1
-			|| captured != 1 || context.focus.focusedId == null || !context.focus.focusedId.equals(initialId)) return 4;
+			|| captured != 1 || context.focus.focusedId == null || !context.focus.focusedId.equals(initialId)) {
+			return 4;
+		}
 		suppressNextClick = true;
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
@@ -2050,7 +2275,9 @@ class FrameworkSmoke {
 		root = context.submit(makeView(true), frame);
 		buttonNode = root.children[0];
 		if (!buttonNode.id.equals(initialId) || context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(initialId)) return 6;
+			|| !context.focus.focusedId.equals(initialId)) {
+			return 6;
+		}
 
 		buttonNode.on(UiEventKind.Scroll, event -> {
 			scrollEvents++;
@@ -2120,7 +2347,9 @@ class FrameworkSmoke {
 			1.5,
 			-24.0,
 			NativeKitTypes.ScrollSource.Continuous)) || scrollEvents != 1
-			|| scrollSource != NativeKitTypes.ScrollSource.Continuous) return 13;
+			|| scrollSource != NativeKitTypes.ScrollSource.Continuous) {
+			return 13;
+		}
 		input.coordinateScale = 2;
 		var scaledBounds = buttonNode.globalBounds();
 		var scaledX = (scaledBounds.x + scaledBounds.width * 0.75) * 2;
@@ -2135,7 +2364,9 @@ class FrameworkSmoke {
 			InputAction.Release,
 			nativekit.ffi.NativeKitTypes.Modifiers.empty(),
 			scaledX,
-			scaledY)) || clicks != 2) return 14;
+			scaledY)) || clicks != 2) {
+			return 14;
+		}
 		input.coordinateScale = 1;
 		if (!input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.Enter,
@@ -2146,7 +2377,9 @@ class FrameworkSmoke {
 			28,
 			InputAction.Repeat,
 			nativekit.ffi.NativeKitTypes.Modifiers.empty())) || keyEvents != 1 || repeatEvents != 1
-			|| clicks != 3) return 15;
+			|| clicks != 3) {
+			return 15;
+		}
 		var nextId = root.children[1].id;
 		if (!input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.Tab,
@@ -2178,11 +2411,15 @@ class FrameworkSmoke {
 			15,
 			InputAction.Repeat,
 			nativekit.ffi.NativeKitTypes.Modifiers.Shift)) || context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(initialId)) return 24;
+			|| !context.focus.focusedId.equals(initialId)) {
+			return 24;
+		}
 		if (!input.consume(TextInput(source, 0x1f642)) || committedText != "🙂") return 16;
 		var edit = new PlatformTextEdit(TextEditAction.Compose, "compose", 0, 0, 0, 0, 0, 7);
 		if (input.consume(TextEdit(new Handle(20),
-			edit)) || editSeen || !input.consume(TextEdit(source, edit)) || !editSeen) return 17;
+			edit)) || editSeen || !input.consume(TextEdit(source, edit)) || !editSeen) {
+			return 17;
+		}
 		editSeen = false;
 		if (!input.consume(TextEdit(surface, edit)) || !editSeen) return 17;
 		if (!input.consume(PointerEnter(source, false)) || hoverLeaves == 0) return 18;
@@ -2204,7 +2441,9 @@ class FrameworkSmoke {
 			4.0,
 			0.0,
 			0.0,
-			0.0)) || clicks != 4 || touchPressure != 0.75) return 19;
+			0.0)) || clicks != 4 || touchPressure != 0.75) {
+			return 19;
+		}
 		input.consume(Touch(source,
 			4,
 			TouchAction.Begin,
@@ -2241,7 +2480,9 @@ class FrameworkSmoke {
 		if (clicks != 4) return 8;
 		if (!context.accessibilityAction(initialId.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
-			|| clicks != 5) return 28;
+			|| clicks != 5) {
+			return 28;
+		}
 		if (!context.accessibilityAction(initialId.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Focus, null, -1, -1, 1)
 			|| context.focus.focusedId == null || !context.focus.focusedId.equals(initialId)
@@ -2250,7 +2491,9 @@ class FrameworkSmoke {
 			null,
 			-1,
 			-1,
-			1) || context.focus.focusedId != null) return 29;
+			1) || context.focus.focusedId != null) {
+			return 29;
+		}
 		var moveModifiers = UiModifier.empty();
 		var wheelModifiers = UiModifier.empty();
 		buttonNode.on(UiEventKind.PointerMove, event -> moveModifiers = event.modifiers);
@@ -2263,8 +2506,9 @@ class FrameworkSmoke {
 		input.consume(PointerMove(source, 4.0, 4.0));
 		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (moveModifiers != UiModifier.Shift
-			|| wheelModifiers != UiModifier.Shift)
+			|| wheelModifiers != UiModifier.Shift) {
 			throw new Exception("modifier press must affect subsequent move and wheel events");
+		}
 		input.consume(Key(source,
 			nativekit.ffi.NativeKitTypes.Key.RightShift,
 			0,
@@ -2297,8 +2541,9 @@ class FrameworkSmoke {
 			nativekit.ffi.NativeKitTypes.Modifiers.empty()));
 		input.consume(PointerMove(source, 4.0, 4.0));
 		if (moveModifiers
-			!= (UiModifier.Control | UiModifier.Alt))
+			!= (UiModifier.Control | UiModifier.Alt)) {
 			throw new Exception("foreign window must not change pointer modifiers");
+		}
 		input.consume(WindowStateChanged(source, nativekit.ffi.NativeKitTypes.WindowStateFlags.empty()));
 		input.consume(PointerScroll(source, 0, -40, NativeKitTypes.ScrollSource.Wheel));
 		if (!wheelModifiers.isEmpty()) throw new Exception("focus loss must clear pointer modifiers");
@@ -2357,7 +2602,9 @@ class FrameworkSmoke {
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
 		if (clicks != 5 || context.accessibilityAction(buttonNode.id.value,
-			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)) return 11;
+			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)) {
+			return 11;
+		}
 		return 0;
 	}
 
@@ -2384,7 +2631,9 @@ class FrameworkSmoke {
 		var scrollRoot = context.submit(scrollView, scrollFrame);
 		var contentGeometry:ResolvedLayoutItem = cast scrollRoot.children[0].resolved;
 		if (scrollController.maxScrollY != 320.0
-			|| contentGeometry == null || contentGeometry.clipBounds.height != 80.0) return 25;
+			|| contentGeometry == null || contentGeometry.clipBounds.height != 80.0) {
+			return 25;
+		}
 		// Scrollbar geometry must match the new viewport on the first resize frame.
 		scrollRoot = context.submit(scrollView, scrollFrame);
 		scrollView = scrollViewWithHeight(LayoutAxis.fixed(160.0));
@@ -2426,7 +2675,9 @@ class FrameworkSmoke {
 			null,
 			-1,
 			-1,
-			1) || scrollController.offsetY >= 320.0) return 243;
+			1) || scrollController.offsetY >= 320.0) {
+			return 243;
+		}
 		var scrollbarTrack:ResolvedLayoutItem = cast scrollRoot.children[1].resolved;
 		context.pointerDown(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
 		context.pointerUp(scrollbarTrack.x + scrollbarTrack.width * 0.5, scrollbarTrack.y + 4.0, 0);
@@ -2533,7 +2784,9 @@ class FrameworkSmoke {
 			ownedReplacement);
 		context.submit(new Keyed("owned-scroll", ownedReplacementView), scrollFrame);
 		if (ownedFirstView.controller?.value != ownedFirst || ownedReplacementView.controller?.value != ownedReplacement
-			|| ownedFirst.offsetY != 40.0 || ownedReplacement.offsetY != 90.0) return 1101;
+			|| ownedFirst.offsetY != 40.0 || ownedReplacement.offsetY != 90.0) {
+			return 1101;
+		}
 		var emptyViewport = new VirtualViewport(0, 32.0, 350.0, 0.0);
 		var topViewport = new VirtualViewport(100000, 32.0, 350.0, 0.0);
 		var middleViewport = new VirtualViewport(100000, 32.0, 350.0, 414.0 * 32.0);
@@ -2542,7 +2795,9 @@ class FrameworkSmoke {
 			|| topViewport.first != 0 || topViewport.last != 12 || !topViewport.contains(0) || topViewport.contains(12)
 			|| middleViewport.first != 413 || middleViewport.last != 426 || bottomViewport.first != 99988
 			|| bottomViewport.last != 100000 || !bottomViewport.contains(99999)
-			|| bottomViewport.contains(99987)) return 247;
+			|| bottomViewport.contains(99987)) {
+			return 247;
+		}
 		var extentViewport = new VirtualExtentViewport([40.0, 80.0, 120.0, 60.0], 120.0, 120.0);
 		var extentAtEnd = new VirtualExtentViewport([40.0, 80.0, 120.0, 60.0], 120.0, 1000.0);
 		var policy = new VirtualizationPolicy(2, 3);
@@ -2552,7 +2807,9 @@ class FrameworkSmoke {
 			|| extentViewport.last != 4 || extentViewport.startOffset(2) != 120.0 || extentViewport.count != 3
 			|| extentAtEnd.offset != 180.0 || !extentAtEnd.contains(3) || policyFixed.first != 412
 			|| policyFixed.last != 428
-			|| policyVariable.first != 0 || policyVariable.last != 4) return 253;
+			|| policyVariable.first != 0 || policyVariable.last != 4) {
+			return 253;
+		}
 		var gridController = new ScrollController();
 		var gridStyle = new LayoutStyle {width = LayoutAxis.fixed(240.0), height = LayoutAxis.fixed(160.0)};
 		var builtCells:Array<String> = [];
@@ -2563,7 +2820,9 @@ class FrameworkSmoke {
 		var gridRoot = context.submit(new Keyed("grid-smoke", virtualGrid), new LayoutFrame(240.0, 160.0));
 		var gridSemantics:Semantics = cast gridRoot.semantics;
 		if (gridSemantics.role != AccessibilityRole.Grid || gridSemantics.rowCount != 1000
-			|| gridSemantics.columnCount != 100 || builtCells.length == 0 || builtCells.length > 64) return 248;
+			|| gridSemantics.columnCount != 100 || builtCells.length == 0 || builtCells.length > 64) {
+			return 248;
+		}
 		gridController.jumpTo(40.0 * 80.0, 500.0 * 24.0);
 		builtCells.truncate(0);
 		gridRoot = context.submit(new Keyed("grid-smoke", virtualGrid), new LayoutFrame(240.0, 160.0));
@@ -2606,20 +2865,25 @@ class FrameworkSmoke {
 		tableRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.Cell
-				&& semantics.states.contains(AccessibilityState.Selected))
+				&& semantics.states.contains(AccessibilityState.Selected)) {
 				initiallySelected = semantics.rowIndex * 10 + semantics.columnIndex;
+			}
 		});
 		if (tableSemantics.role != AccessibilityRole.Grid || tableSemantics.rowCount != 100000
 			|| tableSemantics.columnCount
 			!= 3 || initiallySelected != 20 || tableBuiltCells.length == 0 || tableBuiltCells.length > 64
-			|| firstHeaderSemantics == null || firstHeaderSemantics.role != AccessibilityRole.ColumnHeader) return 251;
+			|| firstHeaderSemantics == null || firstHeaderSemantics.role != AccessibilityRole.ColumnHeader) {
+			return 251;
+		}
 		context.pointerDown(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
 		context.pointerUp(12.0, 24.0 + 3.0 * 24.0 + 12.0, 0);
 		if (tableSelection != 3) return 252;
 		var selectedCell:Null<RenderNode> = null;
 		tableRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.Cell
-				&& node.semantics.rowIndex == 3 && node.semantics.columnIndex == 0) selectedCell = node;
+				&& node.semantics.rowIndex == 3 && node.semantics.columnIndex == 0) {
+				selectedCell = node;
+			}
 		});
 		if (selectedCell == null || !context.focusWidget(selectedCell.id)) return 254;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
@@ -2673,12 +2937,16 @@ class FrameworkSmoke {
 			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 1) firstVirtualRowId = node.id.value;
+				&& semantics.positionInSet == 1) {
+				firstVirtualRowId = node.id.value;
+			}
 		});
 		if (virtualSemantics.role != AccessibilityRole.Collection
 			|| virtualSemantics.setSize != 100 || builtRows.length >= 12 || listController.maxScrollY != 1920.0
 			|| windowFirst != 0 || windowLast != 6
-			|| firstVirtualRowId == 0) return 67;
+			|| firstVirtualRowId == 0) {
+			return 67;
+		}
 		listController.jumpTo(0.0, 500.0);
 		builtRows.truncate(0);
 		virtualRoot = context.submit(new Keyed("virtual-smoke", virtualList), new LayoutFrame(256.0, 80.0));
@@ -2689,12 +2957,16 @@ class FrameworkSmoke {
 			window(node);
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 25) scrolledVirtualRowId = node.id.value;
+				&& semantics.positionInSet == 25) {
+				scrolledVirtualRowId = node.id.value;
+			}
 		});
 		if (builtRows.length >= 12 || builtRows.length == 0 || builtRows[0] < 24
 			|| builtRows[0] > 25 || listController.offsetY != 500.0 || windowFirst != 24
 			|| windowLast != 31 || scrolledVirtualRowId == 0
-			|| scrolledVirtualRowId == firstVirtualRowId) return 68;
+			|| scrolledVirtualRowId == firstVirtualRowId) {
+			return 68;
+		}
 		var largeListController = new ScrollController();
 		var largeVirtualStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(350.0)};
 		var largeBuiltRows:Array<Int> = [];
@@ -2709,7 +2981,9 @@ class FrameworkSmoke {
 		var _ = context.submit(new Keyed("large-virtual-list", largeVirtualList), new LayoutFrame(256.0, 350.0));
 		if (largeBuiltRows.length == 0
 			|| largeBuiltRows.length > 16 || largeBuiltRows[0] != 413
-			|| largeListController.offsetY != 13248.0) return 103;
+			|| largeListController.offsetY != 13248.0) {
+			return 103;
+		}
 		var modelBuiltRows:Array<Int> = [];
 		var modelSelection = -1;
 		var model = new SmokeListModel(100000, modelBuiltRows);
@@ -2726,13 +3000,17 @@ class FrameworkSmoke {
 		modelRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 1) firstModelRowId = node.id.value;
+				&& semantics.positionInSet == 1) {
+				firstModelRowId = node.id.value;
+			}
 		});
 		var firstModelExtentCalls = model.extentCalls;
 		if (modelSemantics.role != AccessibilityRole.Collection || modelSemantics.setSize != 100000
 			|| modelBuiltRows.length == 0 || modelBuiltRows.length > 16 || firstModelExtentCalls <= 0
 			|| firstModelExtentCalls >= 100000 || modelBuiltRows[0] != 0
-			|| modelController.maxScrollY <= 0.0) return 160;
+			|| modelController.maxScrollY <= 0.0) {
+			return 160;
+		}
 		modelController.jumpTo(0.0, model.offsetBefore(50000));
 		modelBuiltRows.truncate(0);
 		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
@@ -2740,18 +3018,23 @@ class FrameworkSmoke {
 		modelRoot.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.positionInSet == 50000) scrolledModelRowId = node.id.value;
+				&& semantics.positionInSet == 50000) {
+				scrolledModelRowId = node.id.value;
+			}
 		});
 		if (modelBuiltRows.length == 0 || modelBuiltRows.length > 16
 			|| modelBuiltRows[0] != 49999 || model.extentCalls <= firstModelExtentCalls || model.extentCalls >= 100000
-			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId) return 161;
+			|| scrolledModelRowId == 0 || scrolledModelRowId == firstModelRowId) {
+			return 161;
+		}
 		var incrementalExtentCalls = model.extentCalls;
 		model.bumpExtent(50000);
 		modelBuiltRows.truncate(0);
 		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
 		if (model.extentCalls <= incrementalExtentCalls
-			|| modelListController.extentMeasurements != model.extentCalls || modelListController.extentReuses <= 0)
+			|| modelListController.extentMeasurements != model.extentCalls || modelListController.extentReuses <= 0) {
 			return 174;
+		}
 		if (!modelListController.select(50000) || modelListController.selectedIndex != 50000 || modelSelection != 50000)
 			return 162;
 		modelRoot = context.submit(new Keyed("model-list-smoke", modelList), new LayoutFrame(256.0, 120.0));
@@ -2759,12 +3042,16 @@ class FrameworkSmoke {
 		modelRoot.walk(node -> {
 			var nodeSemantics:Null<Semantics> = node.semantics;
 			if (nodeSemantics != null && nodeSemantics.role == AccessibilityRole.CollectionItem
-				&& nodeSemantics.positionInSet == 50001) selectedModelItem = node;
+				&& nodeSemantics.positionInSet == 50001) {
+				selectedModelItem = node;
+			}
 		});
 		if (selectedModelItem == null) return 163;
 		var selectedModelSemantics:Null<Semantics> = selectedModelItem.semantics;
 		if (selectedModelSemantics == null
-			|| !selectedModelSemantics.states.contains(AccessibilityState.Selected)) return 164;
+			|| !selectedModelSemantics.states.contains(AccessibilityState.Selected)) {
+			return 164;
+		}
 		if (!context.focusWidget(selectedModelItem.id)) return 166;
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		if (modelListController.selectedIndex != 50001 || modelSelection != 50001) return 167;
@@ -2782,7 +3069,7 @@ class FrameworkSmoke {
 		var treeStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(120.0)};
 		// The tree is described afresh with or without a state-ready callback; its state lives in its controller.
 		var smokeItems = new TreeController();
-		function smokeTree(?onStateReady:TreeController->Void):TreeView
+		function smokeTree(?onStateReady:(TreeController) -> Void):TreeView
 			return new TreeView(treeModel, treeStyle, treeController, 120.0, null, null,
 				nodeKey -> {
 					treeSelection = nodeKey;
@@ -2796,7 +3083,9 @@ class FrameworkSmoke {
 		if (treeSemantics.role != AccessibilityRole.Tree || treeSemantics.setSize <= 100000
 			|| treeBuiltKeys.length == 0 || treeBuiltKeys.length > 16 || treeBuiltKeys[0] != "root:0"
 			|| !smokeItems.isExpanded("root:0") || treeModel.extentCalls > 16
-			|| treeModel.childCalls >= 100000) return 168;
+			|| treeModel.childCalls >= 100000) {
+			return 168;
+		}
 		if (!smokeItems.select("root:0:child:2") || treeSelection != "root:0:child:2") return 169;
 		if (!smokeItems.scrollTo("root:0:child:2") || treeController.offsetY <= 0.0) return 170;
 		// External controllers synchronize after retained state loads, without a feedback callback.
@@ -2808,8 +3097,9 @@ class FrameworkSmoke {
 		});
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		if (!treeStateReady || smokeItems.selectedKey != "root:0:child:1" || treeSelection
-			!= "root:0:child:2")
+			!= "root:0:child:2") {
 			throw new Exception("TreeView state-ready synchronization must retain silent external selection");
+		}
 		// Rows measured in this frame move the window's anchor once more; a row already in view then stays put.
 		context.submit(tree, new LayoutFrame(256.0, 120.0));
 		var offsetBeforeReveal = treeController.offsetY;
@@ -2824,14 +3114,18 @@ class FrameworkSmoke {
 		// even before a new viewport build materializes its entry.
 		if (!smokeItems.toggleExpanded("root:0")
 			|| !smokeItems.isExpanded("root:0") || !smokeItems.toggleExpanded("root:0")
-			|| smokeItems.isExpanded("root:0")) return 175;
+			|| smokeItems.isExpanded("root:0")) {
+			return 175;
+		}
 		smokeItems.scrollTo("root:0");
 		treeBuiltKeys.truncate(0);
 		treeRoot = context.submit(tree, new LayoutFrame(256.0, 120.0));
 		if (treeBuiltKeys.length == 0 || treeBuiltKeys[0] != "root:0" || smokeItems.isExpanded("root:0")) return 172;
 		if (!smokeItems.toggleExpanded("root:0") || !smokeItems.isExpanded("root:0")) return 173;
 		if (smokeItems.toggleExpanded("no-longer-visible")
-			|| smokeItems.setExpanded("no-longer-visible", true)) return 174;
+			|| smokeItems.setExpanded("no-longer-visible", true)) {
+			return 174;
+		}
 		// A directory hint keeps an empty folder expandable with no child rows.
 		var emptyFolderItems = new TreeController();
 		var emptyFolderTree = new TreeView(treeModel, treeStyle, new ScrollController(),
@@ -2839,11 +3133,15 @@ class FrameworkSmoke {
 			treeController: emptyFolderItems);
 		context.submit(new Keyed("empty-folder-tree-smoke", emptyFolderTree), new LayoutFrame(256.0, 120.0));
 		if (!emptyFolderItems.toggleExpanded("root:0:child:2")
-			|| !emptyFolderItems.isExpanded("root:0:child:2")) return 176;
+			|| !emptyFolderItems.isExpanded("root:0:child:2")) {
+			return 176;
+		}
 		context.submit(new Keyed("empty-folder-tree-smoke", emptyFolderTree), new LayoutFrame(256.0, 120.0));
 		if (!emptyFolderItems.isExpanded("root:0:child:2")
 			|| !emptyFolderItems.toggleExpanded("root:0:child:2")
-			|| emptyFolderItems.isExpanded("root:0:child:2")) return 177;
+			|| emptyFolderItems.isExpanded("root:0:child:2")) {
+			return 177;
+		}
 		// Exercise the session capacity and the framework as one realistic,
 		// nested settings tree. The custom painter sits between ordinary text
 		// siblings inside the clipped, scrollable content.
@@ -2896,7 +3194,9 @@ class FrameworkSmoke {
 		if (pressureNodeCount < 4000 || innerGeometry.height != 128.0
 			|| innerController.maxScrollY < 47000.0 || outerController.maxScrollY < 300.0 || customParent == null
 			|| customNode.visualKind != LayoutVisualKind.Custom || customParent.children[0].visualKind
-			!= LayoutVisualKind.Text || customParent.children[2].visualKind != LayoutVisualKind.Text) return 101;
+			!= LayoutVisualKind.Text || customParent.children[2].visualKind != LayoutVisualKind.Text) {
+			return 101;
+		}
 		context.scroll(innerGeometry.x + 4.0, innerGeometry.y + 4.0, 0.0, 60.0);
 		if (innerController.offsetY != 60.0 || outerController.offsetY != 0.0) return 102;
 		context.scroll(4.0, 180.0, 0.0, 50.0);
@@ -2931,7 +3231,9 @@ class FrameworkSmoke {
 		if (dialogFocus == null || context.focus.focusedId == null || !context.focus.focusedId.equals(dialogFocus)
 			|| dialogPanelGeometry.x < centeredDialogX - 0.1 || dialogPanelGeometry.x > centeredDialogX + 0.1
 			|| dialogPanelGeometry.y < centeredDialogY - 0.1
-			|| dialogPanelGeometry.y > centeredDialogY + 0.1) return 70;
+			|| dialogPanelGeometry.y > centeredDialogY + 0.1) {
+			return 70;
+		}
 		if (focusFrameRequests == 0) throw new Exception("Initial dialog focus must request a frame");
 		var requestsBeforeBlur = focusFrameRequests;
 		context.windowFocusLost();
@@ -2942,11 +3244,14 @@ class FrameworkSmoke {
 		var requestsBeforeActivation = focusFrameRequests;
 		context.windowFocusGained();
 		if (focusFrameRequests <= requestsBeforeActivation || context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(dialogFocus))
+			|| !context.focus.focusedId.equals(dialogFocus)) {
 			throw new Exception("Window deactivation and activation must request frames for their focus changes");
+		}
 		context.onAnimationFrameRequested = null;
 		var modalSemantics = AccessibilityBridge.project(dialogRoot, dialogFocus);
-		for (semanticNode in modalSemantics) if (semanticNode.semantics.label == "Background") return 79;
+		for (semanticNode in modalSemantics) {
+			if (semanticNode.semantics.label == "Background") return 79;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (dialogDismissals != 1) return 71;
 		returnFocusRoot = context.submit(new Keyed("Return focus", returnFocusView), dialogFrame);
@@ -2973,13 +3278,16 @@ class FrameworkSmoke {
 		if (context.focus.focusedId == null
 			|| menuRoot.children[0].style.background.alpha != 0.0 || (menuGeometry.x
 			- (dialogFrame.width - menuGeometry.width - 8.0).clamp(8.0, 32.0)).abs() > 0.1 || menuGeometry.y != 24.0
-			|| menuRoot.children[1].style.radius.topLeft != 6.0)
+			|| menuRoot.children[1].style.radius.topLeft != 6.0) {
 			throw new Exception('Menu at ${menuGeometry.x}, ${menuGeometry.y} (${menuGeometry.width} wide) in a ${dialogFrame.width} frame (check 74)');
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		var disabledMenuPresent = false;
 		menuRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
-				&& node.semantics.label == "Unavailable" && !node.enabled) disabledMenuPresent = true;
+				&& node.semantics.label == "Unavailable" && !node.enabled) {
+				disabledMenuPresent = true;
+			}
 		});
 		if (selectedMenuItem != "open" || menuDismissals != 1 || !disabledMenuPresent) return 75;
 
@@ -2993,7 +3301,9 @@ class FrameworkSmoke {
 		var unavailableMenuBounds = unavailableMenuRoot.children[1].resolved;
 		if (unavailableMenuBounds == null
 			|| (unavailableMenuBounds.x - 8.0).abs() > 0.1
-			|| (unavailableMenuBounds.y - 8.0).abs() > 0.1) return 1019;
+			|| (unavailableMenuBounds.y - 8.0).abs() > 0.1) {
+			return 1019;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (unavailableMenuDismissals != 1) return 1017;
 
@@ -3010,7 +3320,9 @@ class FrameworkSmoke {
 		var overflowMenuRoot = context.submit(new Keyed("overflow-menu-smoke", overflowMenu), overflowMenuFrame);
 		var overflowMenuBounds = overflowMenuRoot.children[1].resolved;
 		if (overflowMenuBounds == null || overflowMenuBounds.x < 0 || overflowMenuBounds.y < 0 || overflowMenuBounds.x
-			+ overflowMenuBounds.width > 256.1 || overflowMenuBounds.y + overflowMenuBounds.height > 120.1) return 1008;
+			+ overflowMenuBounds.width > 256.1 || overflowMenuBounds.y + overflowMenuBounds.height > 120.1) {
+			return 1008;
+		}
 		// Without room to the right, the menu opens to the left of its anchor.
 		if ((overflowMenuBounds.x + overflowMenuBounds.width - 248.0).abs() > 0.1) return 1020;
 		for (overflowIndex in 0...17) {
@@ -3021,13 +3333,17 @@ class FrameworkSmoke {
 			var stepItem = overflowMenuRoot.find(stepFocus);
 			if (stepItem == null
 				|| stepItem.semantics == null
-				|| stepItem.semantics.label != "Choice " + (overflowIndex + 1)) return 1014;
+				|| stepItem.semantics.label != "Choice " + (overflowIndex + 1)) {
+				return 1014;
+			}
 		}
 		var focusedOverflowItem = context.focus.focusedId;
 		if (focusedOverflowItem == null) return 1009;
 		var lastOverflowItem = overflowMenuRoot.find(focusedOverflowItem);
 		if (lastOverflowItem == null
-			|| lastOverflowItem.semantics == null || lastOverflowItem.semantics.label != "Choice 17") return 1010;
+			|| lastOverflowItem.semantics == null || lastOverflowItem.semantics.label != "Choice 17") {
+			return 1010;
+		}
 		var lastOverflowGeometry = lastOverflowItem.resolved;
 		if (lastOverflowGeometry == null || !lastOverflowGeometry.visible) return 1011;
 		var lastOverflowBounds = lastOverflowGeometry.viewportBounds();
@@ -3042,13 +3358,17 @@ class FrameworkSmoke {
 		boundedMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu), boundedMenuFrame);
 		var boundedMenuBounds = boundedMenuRoot.children[1].resolved;
 		if (boundedMenuBounds == null || boundedMenuBounds.width > 360.1
-			|| boundedMenuBounds.x < 7.9 || boundedMenuBounds.x + boundedMenuBounds.width > 792.1) return 1021;
+			|| boundedMenuBounds.x < 7.9 || boundedMenuBounds.x + boundedMenuBounds.width > 792.1) {
+			return 1021;
+		}
 		var hasEllipsis = false, hasFullActionName = false;
 		boundedMenuRoot.walk(node -> {
 			var shown = node.resolved == null ? null : (cast node.resolved:ResolvedLayoutItem).shownText;
 			if (shown != null && shown != longMenuLabel && shown.endsWith("…")) hasEllipsis = true;
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
-				&& node.semantics.label == longMenuLabel) hasFullActionName = true;
+				&& node.semantics.label == longMenuLabel) {
+				hasFullActionName = true;
+			}
 		});
 		if (!hasEllipsis || !hasFullActionName) return 1022;
 		var narrowMenuRoot = context.submit(new Keyed("bounded-menu-smoke", boundedMenu),
@@ -3057,7 +3377,9 @@ class FrameworkSmoke {
 			new LayoutFrame(180.0, 200.0));
 		var narrowMenuBounds = narrowMenuRoot.children[1].resolved;
 		if (narrowMenuBounds == null
-			|| narrowMenuBounds.x < 7.9 || narrowMenuBounds.x + narrowMenuBounds.width > 172.1) return 1023;
+			|| narrowMenuBounds.x < 7.9 || narrowMenuBounds.x + narrowMenuBounds.width > 172.1) {
+			return 1023;
+		}
 
 		context.pointerLeave();
 		var tooltip = new Tooltip(new Button("Anchor"), new Text("Hint"));
@@ -3092,7 +3414,9 @@ class FrameworkSmoke {
 		var tooltipCardGeometry:ResolvedLayoutItem = cast tooltipCardRoot.resolved;
 		var tooltipCardAnchor:ResolvedLayoutItem = cast tooltipCardRoot.children[1].children[0].resolved;
 		if (tooltipCardAnchor.y + tooltipCardAnchor.height
-			> tooltipCardGeometry.y + tooltipCardGeometry.height - 12.0 + 0.1) return 103;
+			> tooltipCardGeometry.y + tooltipCardGeometry.height - 12.0 + 0.1) {
+			return 103;
+		}
 
 		var radioChanges = 0;
 		var radioValue = "red";
@@ -3109,21 +3433,27 @@ class FrameworkSmoke {
 		var radioFrame = new LayoutFrame(256.0, 192.0);
 		var radioRoot = context.submit(radioGroup, radioFrame);
 		if (radioRoot.children.length != 3 || !hasState(radioRoot.children[0], AccessibilityState.Selected)
-			|| !context.focusWidget(radioRoot.children[0].id)) return 92;
+			|| !context.focusWidget(radioRoot.children[0].id)) {
+			return 92;
+		}
 		var radioIndicator:ResolvedLayoutItem = cast radioRoot.children[0].children[0].resolved;
 		var radioDot:ResolvedLayoutItem = cast radioRoot.children[0].children[0].children[0].resolved;
 		if (((radioIndicator.x + radioIndicator.width * 0.5) - (radioDot.x + radioDot.width * 0.5)).abs() > 0.01
 			|| ((radioIndicator.y + radioIndicator.height * 0.5) - (radioDot.y + radioDot.height * 0.5)).abs()
-			> 0.01) return 253;
+			> 0.01) {
+			return 253;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Right);
 		if (radioValue != "green" || radioChanges != 1
-			|| context.focus.focusedId == null || !context.focus.focusedId.equals(radioRoot.children[2].id)) return 93;
+			|| context.focus.focusedId == null || !context.focus.focusedId.equals(radioRoot.children[2].id)) {
+			return 93;
+		}
 		radioRoot = context.submit(radioView(), radioFrame);
 		if (!hasState(radioRoot.children[2], AccessibilityState.Selected)) return 94;
 
 		var tabChanges = 0;
 		var retainedHeaderBuilds = 0;
-		var retainedHeaderBuilt = function(_:String, _:haxeon.ui.core.RenderNode):Void {
+		var retainedHeaderBuilt = function(_:String, _:RenderNode):Void {
 			retainedHeaderBuilds++;
 		};
 		var firstPage = new Text("first page"), secondPage = new Text("second page");
@@ -3158,11 +3488,15 @@ class FrameworkSmoke {
 		tabsRoot = context.submit(tabs, tabsFrame);
 		var secondPage:Semantics = cast tabsRoot.children[1].semantics;
 		if (secondPage.role != AccessibilityRole.TabPanel || secondPage.label != "Second"
-			|| !hasState(tabStrip(tabsRoot).children[1].children[0], AccessibilityState.Selected)) return 96;
+			|| !hasState(tabStrip(tabsRoot).children[1].children[0], AccessibilityState.Selected)) {
+			return 96;
+		}
 		if (!context.focusWidget(tabStrip(tabsRoot).children[1].children[0].id)) return 97;
 		context.key(UiEventKind.KeyDown, UiKey.Left);
 		if (tabs.selectedKey != "first" || context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(tabStrip(tabsRoot).children[0].children[0].id)) return 98;
+			|| !context.focus.focusedId.equals(tabStrip(tabsRoot).children[0].children[0].id)) {
+			return 98;
+		}
 
 		var tabMenus = 0;
 		var menuTab = "";
@@ -3211,20 +3545,25 @@ class FrameworkSmoke {
 		closeRow = tabStrip(closeRoot).children[1].children[0];
 		closeNode = closeRow.children[1].children[0];
 		if (!closeNode.style.visible || closeRow.globalBounds().width
-			!= closeWidth) throw new Exception("Hover must reveal the close target without changing tab width");
+			!= closeWidth) {
+			throw new Exception("Hover must reveal the close target without changing tab width");
+		}
 		closeBounds = closeNode.globalBounds();
 		context.pointerMove(closeBounds.x + 12, closeBounds.y + 12);
 		context.pointerDown(closeBounds.x + 12, closeBounds.y + 12, 0);
 		context.pointerUp(closeBounds.x + 12, closeBounds.y + 12, 0);
 		if (closes != 1 || closeSelections != 0 || closeDrags != 0
-			|| closeTabs.selectedKey != "keep")
+			|| closeTabs.selectedKey != "keep") {
 			throw new Exception('Closing an inactive tab must not select it or start a drag: closes=$closes selections=$closeSelections drags=$closeDrags selected=${closeTabs.selectedKey}');
+		}
 		var tabBody = closeRow.children[0].globalBounds();
 		context.pointerDown(tabBody.x + 2, tabBody.y + 2, 2);
 		closeRoot = context.submit(new Keyed("close-tabs", closeTabs), tabsFrame);
 		context.pointerUp(tabBody.x + 2, tabBody.y + 2, 2);
 		if (closes != 2 || closeSelections != 0 || closeDrags != 0 || closeTabs.selectedKey
-			!= "keep") throw new Exception("Middle-click must close an inactive tab without selecting or dragging it");
+			!= "keep") {
+			throw new Exception("Middle-click must close an inactive tab without selecting or dragging it");
+		}
 		closeRow = tabStrip(closeRoot).children[1].children[0];
 		closeNode = closeRow.children[1].children[0];
 		context.focusWidget(tabStrip(closeRoot).children[0].children[0].id);
@@ -3262,12 +3601,15 @@ class FrameworkSmoke {
 		var hoveredButton = new StyleTarget(Button.Kind, null, null, StyleState.Hovered);
 		var revisionBefore = tokenContext.styleRevision;
 		if (tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background)
-			!= theme.tokens.accentHover) return 225;
+			!= theme.tokens.accentHover) {
+			return 225;
+		}
 		var customHover = Color.rgba(0.51, 0.52, 0.53, 1.0);
 		theme.tokens.accentHover = customHover;
 		if (tokenContext.styleRevision == revisionBefore
-			|| tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background) != customHover)
+			|| tokenContext.resolveStyle(hoveredButton, null).getColor(StyleProperty.Background) != customHover) {
 			return 225;
+		}
 		// A token no rule refers to leaves the styles as they are.
 		var revisionAfter = tokenContext.styleRevision;
 		theme.tokens.danger = Color.rgba(0.9, 0.1, 0.1, 1.0);
@@ -3297,7 +3639,9 @@ class FrameworkSmoke {
 		var computedSourceSelector = computedSource == null ? "" : computedSource.selector;
 		if (computed.getColor(StyleProperty.Background).red != 0.4 || computed.getAxis(StyleProperty.Width).sizing
 			!= LayoutSizing.Fixed || computed.getAxis(StyleProperty.Width).value != 88.0 || computedSource == null
-			|| computedSourceStylesheet != "StyleApplication" || computedSourceSelector != "button:hovered") return 214;
+			|| computedSourceStylesheet != "StyleApplication" || computedSourceSelector != "button:hovered") {
+			return 214;
+		}
 		var cacheSheet = new StyleSheet("CacheStyles");
 		cacheSheet.rule(StyleSelector.widget(Button.Kind),
 			[
@@ -3310,19 +3654,26 @@ class FrameworkSmoke {
 		var cachedSecond = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheMisses != 1 || cacheResolver.cacheHits != 1
 			|| cacheResolver.cachedStyleCount != 1
-			|| cachedSecond.getColor(StyleProperty.Background).red != 0.3) return 230;
+			|| cachedSecond.getColor(StyleProperty.Background).red != 0.3) {
+			return 230;
+		}
 		if (cachedSecond != cachedFirst) throw new Exception("A cache hit must hand out the style the miss resolved");
 		var cachedAxisLayout = cachedSecond.toNodeStyle();
 		if (cachedAxisLayout.width.sizing != LayoutSizing.Grow || cachedAxisLayout.width.min != 100.0
-			|| cachedAxisLayout.width.max != 500.0 || cachedAxisLayout.width.growWeight != 3.0) return 236;
+			|| cachedAxisLayout.width.max != 500.0 || cachedAxisLayout.width.growWeight != 3.0) {
+			return 236;
+		}
 		var cachedEdit = cachedFirst.edit();
 		cachedEdit.setColor(StyleProperty.Background, Color.rgba(1.0, 0.0, 0.0, 1.0), null);
 		if (cachedEdit.build().getColor(StyleProperty.Background).red != 1.0
-			|| cachedFirst.getColor(StyleProperty.Background).red != 0.3)
+			|| cachedFirst.getColor(StyleProperty.Background).red != 0.3) {
 			throw new Exception("An edit of a resolved style must leave the style as it is");
+		}
 		var cachedThird = cacheResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (cacheResolver.cacheHits != 2 || cachedThird.getColor(StyleProperty.Background).red != 0.3
-			|| cachedThird.getAxis(StyleProperty.Width).value >= 0.0) return 231;
+			|| cachedThird.getAxis(StyleProperty.Width).value >= 0.0) {
+			return 231;
+		}
 		// The cache holds the styles of the sheets it resolves against now: another sheet starts it over, and coming back
 		// resolves again rather than finding what the first sheet left.
 		var sheetResolver = new StyleResolver();
@@ -3332,12 +3683,14 @@ class FrameworkSmoke {
 		sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
 		var switched = sheetResolver.resolve(cacheTarget, null, null, otherSheet);
 		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 2
-			|| switched.getColor(StyleProperty.Background).red != 0.6)
+			|| switched.getColor(StyleProperty.Background).red != 0.6) {
 			throw new Exception("Another sheet must start the style cache over");
+		}
 		var back = sheetResolver.resolve(cacheTarget, null, null, cacheSheet);
 		if (sheetResolver.cachedStyleCount != 1 || sheetResolver.cacheMisses != 3
-			|| back.getColor(StyleProperty.Background).red != 0.3)
+			|| back.getColor(StyleProperty.Background).red != 0.3) {
 			throw new Exception("Coming back to a sheet must resolve again, holding only its styles");
+		}
 		var colorResolver = new StyleResolver();
 		var colorTarget = new StyleTarget(Text.Kind);
 		var red = Color.rgba(1, 0, 0), blue = Color.rgba(0, 0, 1);
@@ -3346,20 +3699,25 @@ class FrameworkSmoke {
 		var coloredSource = colored.source(StyleProperty.TextColor);
 		if (coloredSource == null) throw new Exception("Missing local text provenance");
 		if (colored != sameColor || colorResolver.cacheHits != 1 || coloredSource.selector != "text"
-			|| coloredSource.layer != "local")
+			|| coloredSource.layer != "local") {
 			throw new Exception("Local text color must retain cache sharing and provenance");
+		}
 		var blueStyle = colorResolver.resolve(colorTarget, null, null, null, null, null, blue);
 		var noColor = colorResolver.resolve(colorTarget);
 		var noColorSource = noColor.source(StyleProperty.TextColor);
 		if (noColorSource == null) throw new Exception("Missing framework text provenance");
 		if (blueStyle.getColor(StyleProperty.TextColor).blue != 1 || noColorSource.layer
-			!= "framework") throw new Exception("Text color variants and absent overrides must resolve independently");
+			!= "framework") {
+			throw new Exception("Text color variants and absent overrides must resolve independently");
+		}
 		var coloredEdit = colored.edit();
 		coloredEdit.setColor(StyleProperty.TextColor, blue, null);
 		coloredEdit.build();
 		var redAgain = colorResolver.resolve(colorTarget, null, null, null, null, null, red);
 		if (redAgain.getColor(StyleProperty.TextColor).red
-			!= 1) throw new Exception("Mutating a returned colored style must preserve the cache");
+			!= 1) {
+			throw new Exception("Mutating a returned colored style must preserve the cache");
+		}
 		var localAxis = new LayoutStyle();
 		localAxis.width = LayoutAxis.fit(100.0, 500.0);
 		var localAxisResolver = new StyleResolver();
@@ -3368,16 +3726,22 @@ class FrameworkSmoke {
 		var localAxisFirstValue = localAxisFirst.getAxis(StyleProperty.Width);
 		if (localAxisResolver.cacheMisses != 1 || !localAxisFirst.has(StyleProperty.Width) || localAxisFirstValue.min
 			!= 100.0
-			|| localAxisFirstValue.max != 500.0) throw new Exception("Local axis style resolution (check 237)");
+			|| localAxisFirstValue.max != 500.0) {
+			throw new Exception("Local axis style resolution (check 237)");
+		}
 		localAxis.width = LayoutAxis.grow(100.0, 500.0, 3.0);
 		var localAxisSecond = localAxisResolver.resolve(localAxisTarget, null, null, null, localAxis);
 		var localAxisSecondValue = localAxisSecond.getAxis(StyleProperty.Width);
 		if (localAxisResolver.cacheMisses != 2 || localAxisResolver.cacheHits != 0
-			|| localAxisSecondValue.sizing != LayoutSizing.Grow || localAxisSecondValue.growWeight != 3.0) return 238;
+			|| localAxisSecondValue.sizing != LayoutSizing.Grow || localAxisSecondValue.growWeight != 3.0) {
+			return 238;
+		}
 		localAxis.width = LayoutAxis.grow(100.0, 500.0, 4.0);
 		var localAxisThird = localAxisResolver.resolve(localAxisTarget, null, null, null, localAxis);
 		if (localAxisResolver.cacheMisses != 3
-			|| localAxisThird.getAxis(StyleProperty.Width).growWeight != 4.0) return 239;
+			|| localAxisThird.getAxis(StyleProperty.Width).growWeight != 4.0) {
+			return 239;
+		}
 		var axisBeforeBuilder = new StyleBuilder();
 		axisBeforeBuilder.setAxis(StyleProperty.Width, LayoutAxis.grow(100.0, 500.0, 3.0), null);
 		var axisBefore = axisBeforeBuilder.build();
@@ -3409,7 +3773,9 @@ class FrameworkSmoke {
 			null,
 			cacheEnvironment);
 		if (environmentResolver.cacheHits != 1 || environmentResolver.cacheMisses != 2
-			|| environmentChanged.getInsets(StyleProperty.Padding).left != 12.0) return 234;
+			|| environmentChanged.getInsets(StyleProperty.Padding).left != 12.0) {
+			return 234;
+		}
 		var replacementEnvironment = new StyleEnvironment(800.0, 500.0);
 		var replacementEnvironmentStyle = environmentResolver.resolve(cacheTarget,
 			null,
@@ -3418,7 +3784,9 @@ class FrameworkSmoke {
 			null,
 			replacementEnvironment);
 		if (environmentResolver.cacheMisses != 3
-			|| replacementEnvironmentStyle.getInsets(StyleProperty.Padding).left != 12.0) return 235;
+			|| replacementEnvironmentStyle.getInsets(StyleProperty.Padding).left != 12.0) {
+			return 235;
+		}
 		var inheritedBuilder = new StyleBuilder();
 		inheritedBuilder.setColor(StyleProperty.TextColor, Color.rgba(0.7, 0.7, 0.7, 1.0), null);
 		var inherited = inheritedBuilder.build();
@@ -3433,7 +3801,9 @@ class FrameworkSmoke {
 		var unchangedInherited = inheritedResolver.resolve(inheritedTarget, inherited);
 		if (changedInherited.getColor(StyleProperty.TextColor).red != 0.2
 			|| unchangedInherited.getColor(StyleProperty.TextColor).red != 0.7
-			|| inheritedResolver.cacheMisses != 2 || inheritedResolver.cacheHits != 1) return 268;
+			|| inheritedResolver.cacheMisses != 2 || inheritedResolver.cacheHits != 1) {
+			return 268;
+		}
 		var transitionSheet = new StyleSheet("TransitionSheet");
 		transitionSheet.rule(StyleSelector.widget(Button.Kind),
 			[StyleValue.background(Color.rgba(0.0, 0.0, 0.0, 1.0))]);
@@ -3443,31 +3813,41 @@ class FrameworkSmoke {
 		var transitionScheduler = new AnimationScheduler();
 		var transitionResolver = new StyleResolver(transitionScheduler);
 		var transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
-			haxeon.ui.style.StyleState.empty());
+			StyleState.empty());
 		var normalComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		transitionTarget = new StyleTarget(Button.Kind, "transition-id", null,
 			StyleState.Hovered);
 		var animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 0.0
-			|| transitionScheduler.activeCount != 1) return 216;
+			|| transitionScheduler.activeCount != 1) {
+			return 216;
+		}
 		transitionScheduler.advance(0.05);
 		animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red <= 0.0
-			|| animatedComputed.getColor(StyleProperty.Background).red >= 1.0) return 217;
+			|| animatedComputed.getColor(StyleProperty.Background).red >= 1.0) {
+			return 217;
+		}
 		transitionScheduler.advance(0.05);
 		animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 1.0
 			|| transitionScheduler.activeCount != 0 || normalComputed.getColor(StyleProperty.Background).red != 0.0
-			|| transitionResolver.cacheHits != 0 || transitionResolver.cacheMisses != 4) return 218;
+			|| transitionResolver.cacheHits != 0 || transitionResolver.cacheMisses != 4) {
+			return 218;
+		}
 		animatedComputed = transitionResolver.resolve(transitionTarget, null, transitionSheet);
 		if (animatedComputed.getColor(StyleProperty.Background).red != 1.0
-			|| transitionResolver.cacheHits != 1) return 271;
+			|| transitionResolver.cacheHits != 1) {
+			return 271;
+		}
 		if (!styleTransitionFrames()) return 219;
 		var effectChain = EffectChain.of([new BlurEffect(12.0), ColorFactorEffect.saturate(1.15)]);
 		var effectOverflow = effectChain.inkOverflow();
 		if (effectChain.effects.length != 2
 			|| effectOverflow.left != 36.0 || effectOverflow.top != 36.0 || effectOverflow.right != 36.0
-			|| effectOverflow.bottom != 36.0 || !effectChain.isEqual(effectChain.copy())) return 240;
+			|| effectOverflow.bottom != 36.0 || !effectChain.isEqual(effectChain.copy())) {
+			return 240;
+		}
 		var normalizedEffects = EffectChain.of([
 			ColorFactorEffect.brightness(1.2),
 			ColorFactorEffect.contrast(0.8),
@@ -3476,13 +3856,17 @@ class FrameworkSmoke {
 		]).normalized();
 		if (normalizedEffects.effects.length != 3 || normalizedEffects.effects[0].kind != EffectKind.ColorMatrix
 			|| normalizedEffects.effects[1].kind != EffectKind.Blur
-			|| normalizedEffects.effects[2].kind != EffectKind.ColorMatrix) return 242;
+			|| normalizedEffects.effects[2].kind != EffectKind.ColorMatrix) {
+			return 242;
+		}
 		var blurThenMatrix = EffectChain.of([new BlurEffect(2.0),
 			ColorFactorEffect.brightness(1.2)]).normalized();
 		var multipleBlurs = EffectChain.of([new BlurEffect(2.0), new BlurEffect(4.0)]).normalized();
 		if (blurThenMatrix.effects.length != 2 || blurThenMatrix.effects[0].kind != EffectKind.Blur
 			|| blurThenMatrix.effects[1].kind != EffectKind.ColorMatrix
-			|| multipleBlurs.effects.length != 2) return 246;
+			|| multipleBlurs.effects.length != 2) {
+			return 246;
+		}
 		var customDefinition = new CustomEffectDefinition(7,
 			"wave",
 			[
@@ -3505,7 +3889,9 @@ class FrameworkSmoke {
 		if (custom.components.length != 5 || custom.components[0] != 0.25 || custom.components[4] != 0.4
 			|| !custom.isEqual(customCopy) || custom.inkOverflow().right != 4.0
 			|| (customMid.components[0] - 0.5).abs()
-			> 0.00001 || (customMid.components[1] - 0.3).abs() > 0.00001) return 250;
+			> 0.00001 || (customMid.components[1] - 0.3).abs() > 0.00001) {
+			return 250;
+		}
 		var customRuntime = new CustomEffect(new CustomEffectDefinition(8, "multiply", [EffectParameterType.Float],
 			new InkOverflow(1.0, 1.0, 1.0, 1.0)),
 			[EffectParameter.scalar(0.75)]);
@@ -3513,7 +3899,9 @@ class FrameworkSmoke {
 			customRuntime, new BlurEffect(3.0)]).normalized();
 		if (mixedCustom.effects.length != 3 || mixedCustom.effects[0].kind != EffectKind.ColorMatrix
 			|| mixedCustom.effects[1].kind != EffectKind.Custom
-			|| mixedCustom.effects[2].kind != EffectKind.Blur) return 246;
+			|| mixedCustom.effects[2].kind != EffectKind.Blur) {
+			return 246;
+		}
 		var interpolatedEffects = EffectChain.interpolate(EffectChain.of([
 			new BlurEffect(4.0),
 			ColorFactorEffect.brightness(1.0)
@@ -3526,7 +3914,9 @@ class FrameworkSmoke {
 		var interpolatedBlur:BlurEffect = cast interpolatedEffects.effects[0];
 		var interpolatedBrightness:ColorFactorEffect = cast interpolatedEffects.effects[1];
 		if (interpolatedBlur == null || interpolatedBlur.sigma != 8.0
-			|| interpolatedBrightness == null || interpolatedBrightness.factor != 1.5) return 241;
+			|| interpolatedBrightness == null || interpolatedBrightness.factor != 1.5) {
+			return 241;
+		}
 		var effectTransitionSheet = new StyleSheet("EffectTransitionSheet");
 		effectTransitionSheet.rule(StyleSelector.widget(TestStyles.PanelType),
 			[StyleValue.effects(EffectChain.of([new BlurEffect(4.0)]))]);
@@ -3536,7 +3926,7 @@ class FrameworkSmoke {
 		var effectTransitionScheduler = new AnimationScheduler();
 		var effectTransitionResolver = new StyleResolver(effectTransitionScheduler);
 		var effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id", null,
-			haxeon.ui.style.StyleState.empty());
+			StyleState.empty());
 		effectTransitionResolver.resolve(effectTransitionTarget, null, effectTransitionSheet);
 		effectTransitionTarget = new StyleTarget(TestStyles.PanelType, "effect-transition-id",
 			null, StyleState.Hovered);
@@ -3557,10 +3947,14 @@ class FrameworkSmoke {
 		]).normalized();
 		if (matrixDropMatrix.effects.length != 3 || matrixDropMatrix.effects[0].kind != EffectKind.ColorMatrix
 			|| matrixDropMatrix.effects[1].kind != EffectKind.DropShadow
-			|| matrixDropMatrix.effects[2].kind != EffectKind.ColorMatrix) return 246;
+			|| matrixDropMatrix.effects[2].kind != EffectKind.ColorMatrix) {
+			return 246;
+		}
 		var dropOverflow = dropShadow.inkOverflow();
 		if (dropOverflow.left != 36.0
-			|| dropOverflow.top != 30.0 || dropOverflow.right != 36.0 || dropOverflow.bottom != 42.0) return 242;
+			|| dropOverflow.top != 30.0 || dropOverflow.right != 36.0 || dropOverflow.bottom != 42.0) {
+			return 242;
+		}
 		var effectSheet = new StyleSheet("EffectSheet");
 		effectSheet.rule(StyleSelector.widget(TestStyles.PanelType),
 			[
@@ -3580,7 +3974,9 @@ class FrameworkSmoke {
 		var computedEffects = effectComputed.getEffects(StyleProperty.Effects);
 		if (computedEffects == null || !computedEffects.isEqual(effectChain)
 			|| effectsSource == null || effectsSource.stylesheet != "EffectSheet"
-			|| backdropSource == null || !effectComputed.has(StyleProperty.BackdropEffects)) return 243;
+			|| backdropSource == null || !effectComputed.has(StyleProperty.BackdropEffects)) {
+			return 243;
+		}
 		var emptyEffectsBuilder = new StyleBuilder();
 		emptyEffectsBuilder.setEffects(StyleProperty.Effects, EffectChain.empty(), null);
 		var emptyEffects = emptyEffectsBuilder.build();
@@ -3589,16 +3985,22 @@ class FrameworkSmoke {
 		var changedEffects = changedEffectsBuilder.build();
 		var effectsDiff = StyleDiff.compare(emptyEffects, changedEffects);
 		var effectDescription = "";
-		for (entry in effectComputed.entries()) if (entry.name == "effects") effectDescription = entry.describe();
+		for (entry in effectComputed.entries()) {
+			if (entry.name == "effects") effectDescription = entry.describe();
+		}
 		if (!effectsDiff.changed || effectsDiff.impact != StyleImpact.Composite || effectComputed.entries().length
-			< StyleProperty.all().length || effectDescription.indexOf("[blur(12") != 0) return 244;
+			< StyleProperty.all().length || effectDescription.indexOf("[blur(12") != 0) {
+			return 244;
+		}
 		var decorationContractResult = decorationStyleContract();
 		if (decorationContractResult != 0) return decorationContractResult;
 		var colorAdjustments = EffectChain.of([ColorFactorEffect.brightness(2.0), ColorFactorEffect.contrast(0.5)]);
 		var colorMatrix = colorAdjustments.colorMatrix();
 		if (colorMatrix.length != ColorMatrixEffect.ComponentCount
 			|| colorMatrix[0] != 1.0 || colorMatrix[6] != 1.0 || colorMatrix[12] != 1.0 || colorMatrix[18] != 1.0
-			|| colorMatrix[4] != 0.25 || colorMatrix[9] != 0.25 || colorMatrix[14] != 0.25) return 247;
+			|| colorMatrix[4] != 0.25 || colorMatrix[9] != 0.25 || colorMatrix[14] != 0.25) {
+			return 247;
+		}
 		var effectCanvas = new Canvas();
 		var effectList = DisplayList.create();
 		effectCanvas.withLayer(1.0, canvas -> {
@@ -3652,7 +4054,9 @@ class FrameworkSmoke {
 		var maskSource = maskComputed.source(StyleProperty.Mask);
 		var computedMask = maskComputed.getMask();
 		if (computedMask == null || !computedMask.isEqual(roundedMask)
-			|| maskSource == null || maskSource.stylesheet != "MaskSheet") return 252;
+			|| maskSource == null || maskSource.stylesheet != "MaskSheet") {
+			return 252;
+		}
 		var emptyMaskBuilder = new StyleBuilder();
 		var noMask:Null<Mask> = null;
 		var noMaskSource:Null<StyleSource> = null;
@@ -3739,7 +4143,9 @@ class FrameworkSmoke {
 		responsive = new StyleResolver().resolve(transitionTarget,
 			null, null, responsiveSheet, null, responsiveEnvironment);
 		if (responsive.getInsets(StyleProperty.Padding).left != 12.0
-			|| responsive.getColor(StyleProperty.Background).red != 0.05) return 220;
+			|| responsive.getColor(StyleProperty.Background).red != 0.05) {
+			return 220;
+		}
 		var inheritanceSheet = new StyleSheet("InheritanceSheet");
 		inheritanceSheet.rule(StyleSelector.id("inherit-parent"),
 			[
@@ -3752,11 +4158,12 @@ class FrameworkSmoke {
 			new LayoutFrame(256.0, 192.0));
 		var inheritedTextNode = inheritanceRoot.children[0];
 		var inheritedStyle = inheritedTextNode.computedStyle;
-		var inheritedTextSource:Null<StyleSource> = inheritedStyle == null
-			? null : inheritedStyle.source(StyleProperty.TextColor);
+		var inheritedTextSource:Null<StyleSource> = inheritedStyle?.source(StyleProperty.TextColor);
 		if (inheritedStyle == null || inheritedStyle.getColor(StyleProperty.TextColor).red != 0.75
 			|| inheritedStyle.getNumber(StyleProperty.FontSize) != 22.0
-			|| inheritedTextSource == null || inheritedTextSource.stylesheet != "InheritanceSheet") return 224;
+			|| inheritedTextSource == null || inheritedTextSource.stylesheet != "InheritanceSheet") {
+			return 224;
+		}
 		return 0;
 	}
 
@@ -3769,8 +4176,9 @@ class FrameworkSmoke {
 			lightNeutral,
 			theme.tokens.textPrimary) != theme.tokens.textPrimary || theme.buttonLabelColor(true,
 			accentButton) != theme.tokens.textOnAccent || theme.buttonLabelColor(false,
-			accentButton) != theme.tokens.textDisabled)
+			accentButton) != theme.tokens.textDisabled) {
 			throw new Exception("Button labels must retain readable preferences, choose contrasting defaults and honor disabled colors");
+		}
 		theme.tokens.accentHover = Color.rgba(0.8, 0.1, 0.1, 1.0);
 		theme.tokens.accentPressed = Color.rgba(0.7, 0.05, 0.05, 1.0);
 		theme.tokens.focusRing = Color.rgba(0.4, 0.2, 0.8, 1.0);
@@ -3790,12 +4198,16 @@ class FrameworkSmoke {
 		context.setStyleSheet(rootText);
 		context.setTheme(theme);
 		if (!(context.dirtyFlags).contains(UiDirtyFlag.NeedsStyle)
-			|| !(context.dirtyFlags).contains(UiDirtyFlag.NeedsPaint)) return 222;
+			|| !(context.dirtyFlags).contains(UiDirtyFlag.NeedsPaint)) {
+			return 222;
+		}
 		var themedTextRoot = context.submit(new Text("Theme typography"), new LayoutFrame(256.0, 192.0));
 		if (themedTextRoot.textStyle.fontSize != 17.0 || themedTextRoot.textStyle.letterSpacing != -0.25
 			|| themedTextRoot.paragraphStyle.wrap != TextWrap.Word
 			|| themedTextRoot.paragraphStyle.lineHeight != 21.0 || themedTextRoot.paragraphStyle.direction
-			!= TextDirection.Ltr || themedTextRoot.textColor != theme.tokens.textPrimary) return 214;
+			!= TextDirection.Ltr || themedTextRoot.textColor != theme.tokens.textPrimary) {
+			return 214;
+		}
 		var roleRoot = context.submit(new Keyed("text-roles", new Column([
 			new Keyed("body", new Text("Body")),
 			new Keyed("heading", new Text("Heading", null, null, null, TextRole.Heading)),
@@ -3808,13 +4220,19 @@ class FrameworkSmoke {
 		if (roleRoot.children[1].textStyle.fontSize != 26.0) return 219;
 		// A label takes its size from its role and inherits its color.
 		if (roleRoot.children[2].textStyle.fontSize != 13.0
-			|| roleRoot.children[2].textColor != theme.tokens.textPrimary) return 220;
+			|| roleRoot.children[2].textColor != theme.tokens.textPrimary) {
+			return 220;
+		}
 		if (roleRoot.children[2].paragraphStyle.wrap != TextWrap.None) return 223;
 		if (roleRoot.children[3].textStyle.fontSize != 11.0
-			|| roleRoot.children[3].textColor != theme.tokens.textSecondary) return 221;
+			|| roleRoot.children[3].textColor != theme.tokens.textSecondary) {
+			return 221;
+		}
 		// A button label inherits the size of what it is in.
 		if (roleRoot.children[4].textStyle.fontSize != 17.0
-			|| roleRoot.children[4].paragraphStyle.wrap != TextWrap.None) return 222;
+			|| roleRoot.children[4].paragraphStyle.wrap != TextWrap.None) {
+			return 222;
+		}
 		var appShell = new AppShell(new Text("Content"),
 			new Text("Top bar"),
 			new Text("Sidebar"),
@@ -3822,7 +4240,9 @@ class FrameworkSmoke {
 		var appShellRoot = context.submit(new Keyed("app-shell-smoke", appShell), new LayoutFrame(320.0, 192.0));
 		if (appShellRoot.children.length != 2 || appShellRoot.children[0].visualKind != LayoutVisualKind.Text
 			|| appShellRoot.children[1].style.direction != LayoutDirection.LeftToRight
-			|| appShellRoot.children[1].children.length != 3) return 224;
+			|| appShellRoot.children[1].children.length != 3) {
+			return 224;
+		}
 		var appShellBody = appShellRoot.children[1];
 		var appShellContentSlot = appShellBody.children[1];
 		if (appShellBody.children[0].visualKind != LayoutVisualKind.Text
@@ -3831,7 +4251,9 @@ class FrameworkSmoke {
 			|| appShellBody.children[2].visualKind != LayoutVisualKind.Text
 			|| appShellContentSlot.resolved == null
 			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).width <= 0.0
-			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).height <= 0.0) return 225;
+			|| (cast appShellContentSlot.resolved:ResolvedLayoutItem).height <= 0.0) {
+			return 225;
+		}
 		var shellWithBottom = new AppShell(new Text("Content"),
 			new Text("Top bar"),
 			null,
@@ -3844,7 +4266,9 @@ class FrameworkSmoke {
 		var bottomBody = bottomRoot.children[1].resolved;
 		var bottomBar = bottomRoot.children[2].resolved;
 		if (bottomRoot.children.length != 3 || bottomRoot.children[2].text != "Bottom bar"
-			|| bottomBody == null || bottomBar == null || bottomBody.y + bottomBody.height > bottomBar.y) return 228;
+			|| bottomBody == null || bottomBar == null || bottomBody.y + bottomBody.height > bottomBar.y) {
+			return 228;
+		}
 		for (mask in 0...8) {
 			var hasTopBar = (mask & 1) != 0;
 			var hasSidebar = (mask & 2) != 0;
@@ -3857,17 +4281,23 @@ class FrameworkSmoke {
 			var bodyIndex = hasTopBar ? 1 : 0;
 			var expectedBodyChildren = 1 + (hasSidebar ? 1 : 0) + (hasInspector ? 1 : 0);
 			if (permutationRoot.children.length != (hasTopBar ? 2 : 1)
-				|| permutationRoot.children[bodyIndex].children.length != expectedBodyChildren) return 226;
+				|| permutationRoot.children[bodyIndex].children.length != expectedBodyChildren) {
+				return 226;
+			}
 			var permutationBody = permutationRoot.children[bodyIndex];
 			var contentIndex = hasSidebar ? 1 : 0;
 			var permutationContent = permutationBody.children[contentIndex];
 			if (permutationContent.children.length != 1 || permutationContent.resolved == null
 				|| (cast permutationContent.resolved:ResolvedLayoutItem).width <= 0.0
-				|| (cast permutationContent.resolved:ResolvedLayoutItem).height <= 0.0) return 227;
+				|| (cast permutationContent.resolved:ResolvedLayoutItem).height <= 0.0) {
+				return 227;
+			}
 			var rebuiltRoot = context.submit(permutation, new LayoutFrame(320.0, 192.0));
 			var rebuiltBody = rebuiltRoot.children[bodyIndex];
 			if (!permutationRoot.id.equals(rebuiltRoot.id)
-				|| !permutationContent.id.equals(rebuiltBody.children[contentIndex].id)) return 228;
+				|| !permutationContent.id.equals(rebuiltBody.children[contentIndex].id)) {
+				return 228;
+			}
 		}
 		var sourceStyle = new LayoutStyle {
 			width = LayoutAxis.fixed(280.0),
@@ -3884,7 +4314,9 @@ class FrameworkSmoke {
 			sourceBodyStyle);
 		if (styledAppShell.style.width.value != 280.0 || styledAppShell.style.height.value != 120.0
 			|| styledAppShell.style.padding.left != 11.0 || styledAppShell.bodyStyle.childGap != 17.0
-			|| styledAppShell.bodyStyle.direction != LayoutDirection.LeftToRight) return 229;
+			|| styledAppShell.bodyStyle.direction != LayoutDirection.LeftToRight) {
+			return 229;
+		}
 		var resizedExtent = 0.0, splitExtent = 96.0, splitCollapsed = false;
 		// The caller controls the extent and collapse: it keeps what the view reports and describes the view with it.
 		function smokeSplit():SplitView
@@ -3898,12 +4330,16 @@ class FrameworkSmoke {
 		var split = smokeSplit();
 		var splitRoot = context.submit(split, new LayoutFrame(320.0, 192.0));
 		if (splitRoot.children.length != 3
-			|| splitRoot.children[0].children.length != 1 || splitRoot.children[2].children.length != 1) return 230;
+			|| splitRoot.children[0].children.length != 1 || splitRoot.children[2].children.length != 1) {
+			return 230;
+		}
 		var splitDividerSemantics:Semantics = cast splitRoot.children[1].semantics;
 		if (splitDividerSemantics == null || splitDividerSemantics.role != AccessibilityRole.Separator
 			|| !splitRoot.children[1].focusable
 			|| !splitDividerSemantics.actions.contains(AccessibilityAction.Increment)
-			|| !splitDividerSemantics.actions.contains(AccessibilityAction.Decrement)) return 230;
+			|| !splitDividerSemantics.actions.contains(AccessibilityAction.Decrement)) {
+			return 230;
+		}
 		var splitDividerGeometry:ResolvedLayoutItem = cast splitRoot.children[1].resolved;
 		var splitPointerX = splitDividerGeometry.x + splitDividerGeometry.width * 0.5;
 		var splitPointerY = splitDividerGeometry.y + splitDividerGeometry.height * 0.5;
@@ -3913,14 +4349,18 @@ class FrameworkSmoke {
 		});
 		context.pointerMove(splitPointerX, splitPointerY);
 		if (context.events.cursorShape() != UiCursorShape.HorizontalResize
-			|| observedCursor != UiCursorShape.HorizontalResize) return 236;
+			|| observedCursor != UiCursorShape.HorizontalResize) {
+			return 236;
+		}
 		context.pointerDown(splitPointerX, splitPointerY, 0);
 		// The native showcase rebuilds its view tree between input events. The
 		// divider must retain the active drag across that frame boundary.
 		splitRoot = context.submit(split, new LayoutFrame(320.0, 192.0));
 		context.pointerMove(splitPointerX + 20.0, splitPointerY);
 		if (context.events.cursorShape()
-			!= UiCursorShape.HorizontalResize) throw new Exception("Split drag cursor after rebuild (check 237)");
+			!= UiCursorShape.HorizontalResize) {
+			throw new Exception("Split drag cursor after rebuild (check 237)");
+		}
 		context.pointerUp(splitPointerX + 20.0, splitPointerY, 0);
 		if (resizedExtent != 76.0 || splitExtent != 76.0) return 231;
 		context.pointerMove(splitPointerX, splitPointerY);
@@ -3935,7 +4375,9 @@ class FrameworkSmoke {
 		splitCollapsed = false;
 		var expandedSplitRoot = context.submit(smokeSplit(), new LayoutFrame(320.0, 192.0));
 		if (!expandedSplitRoot.children[2].style.visible
-			|| !splitRoot.children[2].id.equals(expandedSplitRoot.children[2].id)) return 233;
+			|| !splitRoot.children[2].id.equals(expandedSplitRoot.children[2].id)) {
+			return 233;
+		}
 		var verticalSplit = new SplitView(new Text("Top"), new Text("Bottom"),
 			orientation: SplitOrientation.Vertical, resizableSide: SplitSide.Trailing, extent: 72.0,
 			minimumExtent: 48.0, maximumExtent: 120.0, onResize: value -> {
@@ -3944,7 +4386,9 @@ class FrameworkSmoke {
 		var verticalRoot = context.submit(new Keyed("vertical-split-smoke", verticalSplit),
 			new LayoutFrame(320.0, 192.0));
 		if (verticalRoot.children.length != 3
-			|| verticalRoot.style.direction != LayoutDirection.TopToBottom) return 234;
+			|| verticalRoot.style.direction != LayoutDirection.TopToBottom) {
+			return 234;
+		}
 		var verticalDividerGeometry:ResolvedLayoutItem = cast verticalRoot.children[1].resolved;
 		var verticalPointerX = verticalDividerGeometry.x + verticalDividerGeometry.width * 0.5;
 		var verticalPointerY = verticalDividerGeometry.y + verticalDividerGeometry.height * 0.5;
@@ -3983,7 +4427,9 @@ class FrameworkSmoke {
 		context.pointerMove(captureDividerX, captureDividerY);
 		context.pointerDown(captureDividerX, captureDividerY, 0);
 		if (!context.events.hasPointerCapture(captureDivider.id)
-			|| platformCaptureStates.length != 1 || !platformCaptureStates[0]) return 248;
+			|| platformCaptureStates.length != 1 || !platformCaptureStates[0]) {
+			return 248;
+		}
 		context.pointerLeave();
 		if (!context.events.hasPointerCapture(captureDivider.id) || platformCaptureStates.length != 1) return 248;
 		context.pointerMove(captureDividerX - 15.0, captureDividerY);
@@ -3995,25 +4441,33 @@ class FrameworkSmoke {
 		if (!context.events.hasPointerCapture(captureDivider.id, 1) || platformCaptureStates.length != 1) return 253;
 		context.pointerUp(captureDividerX, captureDividerY, 0, haxeon.ui.core.UiEvent.UiModifier.empty(), 1);
 		if (context.events.hasPointerCapture(captureDivider.id,
-			1) || !context.events.hasPointerCapture(captureDivider.id) || platformCaptureStates.length != 1) return 254;
+			1) || !context.events.hasPointerCapture(captureDivider.id) || platformCaptureStates.length != 1) {
+			return 254;
+		}
 		context.pointerMove(captureButtonX, captureButtonY);
 		var captureHovered = context.events.hoveredId();
 		if (captureHoverEnters != 0 || capturePointerDowns != 0 || captureClicks != 0
 			|| captureHovered == null || !captureHovered.equals(captureDivider.id)
-			|| context.events.cursorShape() != UiCursorShape.HorizontalResize) return 249;
+			|| context.events.cursorShape() != UiCursorShape.HorizontalResize) {
+			return 249;
+		}
 		context.pointerUp(captureButtonX, captureButtonY, 0);
 		captureHovered = context.events.hoveredId();
 		if (captureHoverEnters != 1 || captureClicks != 0 || context.events.hasPointerCapture(captureDivider.id)
 			|| platformCaptureStates.length != 2 || platformCaptureStates[1]
 			|| captureHovered == null || captureButton.find(captureHovered) == null
-			|| context.events.cursorShape() != UiCursorShape.Arrow) return 250;
+			|| context.events.cursorShape() != UiCursorShape.Arrow) {
+			return 250;
+		}
 		context.pointerMove(captureDividerX, captureDividerY);
 		context.pointerDown(captureDividerX, captureDividerY, 0);
 		context.pointerMove(captureButtonX, captureButtonY);
 		context.pointerCancel(0, captureButtonX, captureButtonY);
 		if (context.events.hasPointerCapture(captureDivider.id)
 			|| platformCaptureStates.length != 4 || !platformCaptureStates[2] || platformCaptureStates[3]
-			|| context.events.hoveredId() != null || context.events.cursorShape() != UiCursorShape.Arrow) return 251;
+			|| context.events.hoveredId() != null || context.events.cursorShape() != UiCursorShape.Arrow) {
+			return 251;
+		}
 		// Detaching the host bridge releases the OS capture but preserves the
 		// logical owner; reattaching must immediately restore physical capture.
 		context.pointerMove(captureDividerX, captureDividerY);
@@ -4021,18 +4475,26 @@ class FrameworkSmoke {
 		if (!context.events.hasPointerCapture(captureDivider.id) || platformCaptureStates.length != 5) return 255;
 		context.setPointerCaptureHandler(null);
 		if (!context.events.hasPointerCapture(captureDivider.id)
-			|| platformCaptureStates.length != 6 || platformCaptureStates[5]) return 256;
+			|| platformCaptureStates.length != 6 || platformCaptureStates[5]) {
+			return 256;
+		}
 		context.setPointerCaptureHandler(captured -> platformCaptureStates.push(captured));
 		if (!context.events.hasPointerCapture(captureDivider.id)
-			|| platformCaptureStates.length != 7 || !platformCaptureStates[6]) return 257;
+			|| platformCaptureStates.length != 7 || !platformCaptureStates[6]) {
+			return 257;
+		}
 		context.windowFocusLost();
 		if (context.events.hasPointerCapture(captureDivider.id) || platformCaptureStates.length != 8
-			|| platformCaptureStates[7] || context.events.hoveredId() != null) return 258;
+			|| platformCaptureStates[7] || context.events.hoveredId() != null) {
+			return 258;
+		}
 		context.pointerMove(captureDividerX, captureDividerY);
 		context.pointerDown(captureDividerX, captureDividerY, 0);
 		context.submit(new Text("Unmounted capture owner"), new LayoutFrame(320.0, 192.0));
 		if (context.events.hasPointerCapture(captureDivider.id)
-			|| platformCaptureStates.length != 10 || !platformCaptureStates[8] || platformCaptureStates[9]) return 252;
+			|| platformCaptureStates.length != 10 || !platformCaptureStates[8] || platformCaptureStates[9]) {
+			return 252;
+		}
 		context.setPointerCaptureHandler(null);
 		if (!checkSplitKeyboard(context)) return 247;
 		var reentryExtent = 200.0;
@@ -4087,7 +4549,9 @@ class FrameworkSmoke {
 			|| outerText.textColor != inheritedColor || nestedText.textStyle.fontSize != 28.0
 			|| nestedText.textStyle.letterSpacing != 1.25 || nestedText.paragraphStyle.alignment
 			!= TextAlignment.Center || nestedText.textColor != nestedColor
-			|| afterText.textStyle.fontSize != 22.0 || afterText.textColor != inheritedColor) return 215;
+			|| afterText.textStyle.fontSize != 22.0 || afterText.textColor != inheritedColor) {
+			return 215;
+		}
 		var inheritedField = new TextField("edit");
 		var inheritedFieldRoot = context.submit(new DefaultTextStyle(inheritedField,
 			TextStyleOverride.text(Length.px(19.0))),
@@ -4099,7 +4563,9 @@ class FrameworkSmoke {
 		var inheritedEditorState:TextFieldState = context.mountState(inheritedFieldRoot.id, TextFieldState);
 		var inheritedEditor:TextEditorState = cast inheritedEditorState.editor;
 		if (inheritedFieldRoot.children[0].children[0].textStyle.fontSize != 23.0
-			|| inheritedEditor.textStyle.fontSize != 23.0) return 217;
+			|| inheritedEditor.textStyle.fontSize != 23.0) {
+			return 217;
+		}
 		var paragraphField = new TextField("edit", tabWidth: 8, wrap: TextWrap.None);
 		var paragraphRoot = context.submit(new DefaultTextStyle(new Column([
 			new Keyed("field", paragraphField),
@@ -4111,8 +4577,9 @@ class FrameworkSmoke {
 		var siblingParagraph = paragraphRoot.children[1].paragraphStyle;
 		if (fieldParagraph.wrap != TextWrap.None || fieldParagraph.tabWidth != 8
 			|| siblingParagraph.wrap != TextWrap.Word
-			|| siblingParagraph.tabWidth != 3)
+			|| siblingParagraph.tabWidth != 3) {
 			throw new Exception("A text field changed its sibling's inherited paragraph style");
+		}
 		var themedClicks = 0;
 		var themedButton = new Button("Themed", onClick: () -> {
 			themedClicks++;
@@ -4127,13 +4594,16 @@ class FrameworkSmoke {
 		if (themedRoot.style.background != theme.tokens.accent || themedStyle == null
 			|| themedStyle.getColor(StyleProperty.BorderColor) != theme.tokens.textOnAccent
 			|| themedStyle.getNumber(StyleProperty.BorderWidth)
-			!= 1.0) throw new Exception("Focused primary buttons must retain their fill and show a contrasting border");
+			!= 1.0) {
+			throw new Exception("Focused primary buttons must retain their fill and show a contrasting border");
+		}
 		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		// Equal inputs keep the button's body, so the repeated frame resolves nothing that misses the style cache.
 		var repeatedMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (repeatedMetrics == null || repeatedMetrics.nodeCount != 2
-			|| repeatedMetrics.styleCacheMisses != 0)
+			|| repeatedMetrics.styleCacheMisses != 0) {
 			throw new Exception("Repeated themed frame cache hits (check 237)");
+		}
 		if (!frameInvalidationValid(context, false, false)) return 238;
 		var themedLabelGeometry:ResolvedLayoutItem = cast themedRoot.children[0].resolved;
 		var themedX = themedLabelGeometry.x + themedLabelGeometry.width * 0.5;
@@ -4142,7 +4612,9 @@ class FrameworkSmoke {
 		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		var themedSnapshot = context.inspect();
 		if (themedRoot.style.background.red != 0.8
-			|| !themedSnapshot[0].hovered || !themedSnapshot[1].hovered) return 82;
+			|| !themedSnapshot[0].hovered || !themedSnapshot[1].hovered) {
+			return 82;
+		}
 		if (!frameInvalidationValid(context, true, true)) return 239;
 		// The label is on the hover path too; built again or kept, it carries the routed state the same.
 		if (context.verifyRetention(themedFrame) != null) return 505;
@@ -4150,7 +4622,9 @@ class FrameworkSmoke {
 		themedRoot = context.submit(new Keyed("Themed", themedButton), themedFrame);
 		themedSnapshot = context.inspect();
 		if (themedRoot.style.background.red != 0.7
-			|| !themedSnapshot[0].pressed || themedSnapshot[1].pressed) return 83;
+			|| !themedSnapshot[0].pressed || themedSnapshot[1].pressed) {
+			return 83;
+		}
 		context.pointerUp(themedX, themedY, 0);
 		if (themedClicks != 1 || context.inspect()[0].pressed) return 84;
 		themedButton = new Button("Themed", onClick: () -> {
@@ -4165,7 +4639,9 @@ class FrameworkSmoke {
 			|| context.dumpTree().length == 0 || context.auditAccessibility().length != 0
 			|| inspected[0].styleType != "button" || inspected[0].computedStyle == null
 			|| inspectedBackgroundSource == null || inspectedBackgroundSource.selector != "button:disabled"
-			|| !inspected[0].interactionStates.contains(StyleState.Disabled)) return 99;
+			|| !inspected[0].interactionStates.contains(StyleState.Disabled)) {
+			return 99;
+		}
 		var inspectorEffects = new StyleSheet("InspectorEffects");
 		inspectorEffects.rule(StyleSelector.widget(Button.Kind),
 			[
@@ -4184,7 +4660,9 @@ class FrameworkSmoke {
 			!= "effects,backdrop-effects,mask" || effectSnapshot.estimatedIntermediateTargets != 5
 			|| effectSnapshot.inkOverflow.left != 12.0
 			|| effectSnapshot.paintBounds.width <= effectSnapshot.bounds.width
-			|| effectSnapshot.estimatedRenderTargetBytes <= 0.0) return 101;
+			|| effectSnapshot.estimatedRenderTargetBytes <= 0.0) {
+			return 101;
+		}
 		context.setStyleSheet(new StyleSheet("Application"));
 		var unnamedSemantics:Semantics = cast themedRoot.semantics;
 		themedRoot.semantics = unnamedSemantics.with(label: "");
@@ -4197,8 +4675,10 @@ class FrameworkSmoke {
 		context.pointerLeave();
 		var navigationButton = new Button("Navigation", variant: ButtonVariant.Navigation);
 		var navigationRoot = context.submit(new Keyed("Navigation", navigationButton), themedFrame);
-		if (navigationRoot.styleClasses.indexOf("navigation") < 0 || navigationRoot.style.background.red
-			!= 0.11) throw new Exception("FrameworkSmoke: navigation button initial background");
+		if (!navigationRoot.styleClasses.contains("navigation") || navigationRoot.style.background.red
+			!= 0.11) {
+			throw new Exception("FrameworkSmoke: navigation button initial background");
+		}
 		var navigationGeometry:ResolvedLayoutItem = cast navigationRoot.resolved;
 		context.pointerMove(navigationGeometry.x + 2.0, navigationGeometry.y + 2.0);
 		navigationRoot = context.submit(new Keyed("Navigation", navigationButton), themedFrame);
@@ -4207,8 +4687,9 @@ class FrameworkSmoke {
 		var replacementRoot = context.submit(new Keyed("Navigation replacement", navigationReplacement),
 			themedFrame);
 		if (replacementRoot.style.background.red
-			!= 0.31)
+			!= 0.31) {
 			throw new Exception("A newly mounted button under a stationary pointer must resolve its hover style before paint");
+		}
 		return 0;
 	}
 
@@ -4235,37 +4716,45 @@ class FrameworkSmoke {
 		var migratedSlider = new Slider("Level", 0.5);
 		var migratedSliderRoot = context.submit(new Keyed("migrated-slider", migratedSlider),
 			new LayoutFrame(256.0, 192.0));
-		var sliderFillSource:Null<StyleSource> = migratedSliderRoot.computedStyle
-			== null ? null : migratedSliderRoot.computedStyle.source(StyleProperty.SliderFillColor);
+		var sliderFillSource:Null<StyleSource> =
+			migratedSliderRoot.computedStyle?.source(StyleProperty.SliderFillColor);
 		if (migratedSliderRoot.computedStyle == null
 			|| migratedSliderRoot.computedStyle.getColor(StyleProperty.SliderFillColor).red != 0.91
 			|| sliderFillSource == null
-			|| sliderFillSource.stylesheet != "MigratedWidgets" || migratedSliderRoot.styleType != "slider") return 226;
+			|| sliderFillSource.stylesheet != "MigratedWidgets" || migratedSliderRoot.styleType != "slider") {
+			return 226;
+		}
 		var migratedProgressRoot = context.submit(new Keyed("migrated-progress", new ProgressBar(0.5)),
 			new LayoutFrame(256.0, 192.0));
-		var progressFillSource:Null<StyleSource> = migratedProgressRoot.computedStyle
-			== null ? null : migratedProgressRoot.computedStyle.source(StyleProperty.ProgressFillColor);
+		var progressFillSource:Null<StyleSource> =
+			migratedProgressRoot.computedStyle?.source(StyleProperty.ProgressFillColor);
 		if (migratedProgressRoot.computedStyle == null
 			|| migratedProgressRoot.computedStyle.getColor(StyleProperty.ProgressFillColor).green != 0.78
-			|| progressFillSource == null || progressFillSource.stylesheet != "MigratedWidgets") return 227;
+			|| progressFillSource == null || progressFillSource.stylesheet != "MigratedWidgets") {
+			return 227;
+		}
 		var migratedPopupRoot = context.submit(new Keyed("migrated-popup", new Popup(new Text("Popup"))),
 			new LayoutFrame(256.0, 192.0));
 		var migratedPopupPanel = migratedPopupRoot.children[1];
-		var popupBackgroundSource:Null<StyleSource> = migratedPopupPanel.computedStyle
-			== null ? null : migratedPopupPanel.computedStyle.source(StyleProperty.Background);
+		var popupBackgroundSource:Null<StyleSource> =
+			migratedPopupPanel.computedStyle?.source(StyleProperty.Background);
 		if (migratedPopupPanel.computedStyle == null
 			|| migratedPopupPanel.computedStyle.getColor(StyleProperty.Background).red != 0.18
 			|| popupBackgroundSource == null || popupBackgroundSource.stylesheet != "MigratedWidgets"
-			|| migratedPopupPanel.styleType != "popup-content") return 228;
+			|| migratedPopupPanel.styleType != "popup-content") {
+			return 228;
+		}
 		var migratedTooltipRoot = context.submit(new Keyed("migrated-tooltip",
 			new Tooltip(new Text("Anchor"), new Text("Hint"))),
 			new LayoutFrame(256.0, 192.0));
 		var migratedTooltipNode = migratedTooltipRoot.children[1];
-		var tooltipBackgroundSource:Null<StyleSource> = migratedTooltipNode.computedStyle
-			== null ? null : migratedTooltipNode.computedStyle.source(StyleProperty.Background);
+		var tooltipBackgroundSource:Null<StyleSource> =
+			migratedTooltipNode.computedStyle?.source(StyleProperty.Background);
 		if (migratedTooltipNode.computedStyle == null
 			|| migratedTooltipNode.computedStyle.getColor(StyleProperty.Background).red != 0.92
-			|| tooltipBackgroundSource == null || tooltipBackgroundSource.stylesheet != "MigratedWidgets") return 229;
+			|| tooltipBackgroundSource == null || tooltipBackgroundSource.stylesheet != "MigratedWidgets") {
+			return 229;
+		}
 		context.setStyleSheet(new StyleSheet("Application"));
 
 		var taps = 0;
@@ -4355,7 +4844,9 @@ class FrameworkSmoke {
 			|| transformGeometry.width != transformWidth || transformGeometry.height != transformHeight
 			|| transformGeometry.transform.tx == 0.0 || transformRoot.contentRevision != initialContentRevision
 			|| transformRoot.geometryRevision <= initialGeometryRevision
-			|| transformRoot.compositeRevision <= initialCompositeRevision) return 241;
+			|| transformRoot.compositeRevision <= initialCompositeRevision) {
+			return 241;
+		}
 		var opacitySheet = new StyleSheet("RevisionOpacity");
 		opacitySheet.rule(StyleSelector.widget(CanvasView.Kind), [StyleValue.opacity(0.5)]);
 		context.setStyleSheet(opacitySheet);
@@ -4371,7 +4862,9 @@ class FrameworkSmoke {
 		var opacityMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (opacityMetrics == null || opacityMetrics.nativeLayoutSubmitted
 			|| !opacityMetrics.nativeLayoutReused || opacityMetrics.resolvedGeometryChangedNodes != 0
-			|| opacityMetrics.resolvedGeometryReusedNodes != 1) return 243;
+			|| opacityMetrics.resolvedGeometryReusedNodes != 1) {
+			return 243;
+		}
 		context.setStyleSheet(new StyleSheet("Application"));
 		var spring = new SpringController(0.0, 180.0, 24.0, 1.0, 0.001, context.animations);
 		spring.setTarget(1.0);
@@ -4414,16 +4907,22 @@ class FrameworkSmoke {
 			|| (cast spinnerRoot.resolved:ResolvedLayoutItem).height != 24.0
 			|| spinnerSemantics == null || spinnerSemantics.role != AccessibilityRole.ProgressBar
 			|| spinnerSemantics.label != "Loading" || !spinnerSemantics.states.contains(AccessibilityState.Busy)
-			|| context.animations.activeCount != 1 || animationRequests == 0) return 109;
+			|| context.animations.activeCount != 1 || animationRequests == 0) {
+			return 109;
+		}
 		// The dots spinner steps at a fixed rate: the host waits for the next step instead of drawing every refresh, and its
 		// frames rebuild nothing (the spinner's paint has no cache key, so it repaints in a reused frame).
 		var spinnerWait = context.animationWaitSeconds();
 		if (context.needsAnimationFrame || context.isDirty()
-			|| spinnerWait <= 0.0 || spinnerWait > 1.0 / SpinnerClock.StepsPerSecond + 0.0001) return 109;
+			|| spinnerWait <= 0.0 || spinnerWait > 1.0 / SpinnerClock.StepsPerSecond + 0.0001) {
+			return 109;
+		}
 		spinnerFrame.deltaSeconds = 0.25;
 		context.submit(spinner, spinnerFrame);
 		if (context.animations.activeCount != 1
-			|| context.needsAnimationFrame || context.isDirty() || context.animationWaitSeconds() <= 0.0) return 110;
+			|| context.needsAnimationFrame || context.isDirty() || context.animationWaitSeconds() <= 0.0) {
+			return 110;
+		}
 		var cachedSpinner = () -> spinner;
 		context.submit(new KeyedRoot("spinner-smoke", cachedSpinner), spinnerFrame);
 		spinnerFrame.deltaSeconds = 1.0 / SpinnerClock.StepsPerSecond;
@@ -4439,7 +4938,9 @@ class FrameworkSmoke {
 		clock.advance(0.5 / SpinnerClock.StepsPerSecond);
 		if (clock.steps != 0
 			|| clock.phase != 0.0
-			|| (clock.delaySeconds() - 0.5 / SpinnerClock.StepsPerSecond).abs() > 1e-9) return 110;
+			|| (clock.delaySeconds() - 0.5 / SpinnerClock.StepsPerSecond).abs() > 1e-9) {
+			return 110;
+		}
 		// A wake within timer jitter of the boundary takes the step rather than scheduling another wake.
 		clock.advance(0.5 / SpinnerClock.StepsPerSecond - 0.001);
 		if (clock.steps != 1 || clock.delaySeconds() <= 1.0 / SpinnerClock.StepsPerSecond) return 110;
@@ -4449,7 +4950,9 @@ class FrameworkSmoke {
 		spinnerRoot = context.submit(spinnerView(false), spinnerFrame);
 		spinnerSemantics = cast spinnerRoot.semantics;
 		if (context.animations.activeCount != 0 || spinnerSemantics.states.contains(AccessibilityState.Busy)
-			|| spinnerSemantics.value != "Paused" || context.needsAnimationFrame || context.isDirty()) return 111;
+			|| spinnerSemantics.value != "Paused" || context.needsAnimationFrame || context.isDirty()) {
+			return 111;
+		}
 		spinnerRoot = context.submit(spinnerView(true), spinnerFrame);
 		if (context.animations.activeCount != 1) return 112;
 		var spinnerId = spinnerRoot.id;
@@ -4506,7 +5009,9 @@ class FrameworkSmoke {
 		if (degenerateCanvas.fillRectIfPositive(new Rect(0.0,
 			0.0, 0.0, 4.0), Color.rgba(0.2, 0.4, 0.8, 0.5))
 			|| degenerateCanvas.fillRectIfPositive(new Rect(0.0, 0.0, 4.0, -1.0),
-			Color.rgba(0.2, 0.4, 0.8, 0.5))) return 107;
+			Color.rgba(0.2, 0.4, 0.8, 0.5))) {
+			return 107;
+		}
 		degenerateCanvas.update(degenerateList);
 		if (degenerateList.info().commandCount != 0) return 108;
 		degenerateList.dispose();
@@ -4566,7 +5071,9 @@ class FrameworkSmoke {
 		var cachedMetrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (cachedBuilds != 1 || reusedRoot != cachedRoot
 			|| cachedMetrics == null || !cachedMetrics.reusedSubmission
-			|| cachedMetrics.styleResolutions != 0) return 109;
+			|| cachedMetrics.styleResolutions != 0) {
+			return 109;
+		}
 		cachedFrame.deltaSeconds = 0.1;
 		var jitteredRoot = context.submit(new KeyedRoot("framework-cache", () -> {
 			cachedBuilds++;
@@ -4574,7 +5081,9 @@ class FrameworkSmoke {
 		}), cachedFrame);
 		cachedMetrics = context.frameMetrics;
 		if (cachedBuilds != 1
-			|| jitteredRoot != cachedRoot || cachedMetrics == null || !cachedMetrics.reusedSubmission) return 110;
+			|| jitteredRoot != cachedRoot || cachedMetrics == null || !cachedMetrics.reusedSubmission) {
+			return 110;
+		}
 
 		// A component root over observed state, submitted with `submit` every frame as an application does: equal to the last
 		// one and with nothing it read changed, nothing builds and the whole frame is reused; a change to what it read builds
@@ -4609,7 +5118,7 @@ class FrameworkSmoke {
 	}
 
 	static function propertyInputContrastValid(fonts:FontCollection):Bool {
-		var theme = haxeon.ui.theme.Theme.light();
+		var theme = Theme.light();
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
 		var values = ["1.5", "0.1", "Blue box", "#458AFF"];
@@ -4646,7 +5155,7 @@ class FrameworkSmoke {
 	}
 
 	static function defaultTextFieldContrastValid(fonts:FontCollection):Bool {
-		for (theme in [haxeon.ui.theme.Theme.light(), haxeon.ui.theme.Theme.dark()]) {
+		for (theme in [Theme.light(), Theme.dark()]) {
 			var context = new UiContext(null, fonts, theme);
 			context.diagnose(diagnostics);
 			var root = context.submit(new Keyed("default-field", new TextField("Rename me")),
@@ -4677,8 +5186,10 @@ class FrameworkSmoke {
 		var style = TextField.defaultStyle();
 		style.width = LayoutAxis.fixed(320.0);
 		if (TextField.defaultStyle().width.value != 240.0
-			|| TextField.defaultStyle(true).height.value != 120.0) return false;
-		var context = new UiContext(null, fonts, haxeon.ui.theme.Theme.light());
+			|| TextField.defaultStyle(true).height.value != 120.0) {
+			return false;
+		}
+		var context = new UiContext(null, fonts, Theme.light());
 		context.diagnose(diagnostics);
 		var root = context.submit(new Keyed("wide-field", new TextField("Wide", style:)),
 			new LayoutFrame(400.0, 80.0));
@@ -4693,7 +5204,7 @@ class FrameworkSmoke {
 	 * theme gives text fields a background, and a field asked for a transparent one gets it.
 	 */
 	static function localDefaultValueOverridesTheme(fonts:FontCollection):Bool {
-		var theme = haxeon.ui.theme.Theme.light();
+		var theme = Theme.light();
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
 		var style = new LayoutStyle {width = LayoutAxis.fixed(200.0), background = Color.rgba(0.0, 0.0, 0.0, 0.0)};
@@ -4854,7 +5365,9 @@ class FrameworkSmoke {
 		var first = store.changes();
 		if (first.length != 1 || first[0].id != id.value
 			|| !first[0].before.isEmpty() || first[0].after != StyleState.Hovered
-			|| first != store.changes()) return false;
+			|| first != store.changes()) {
+			return false;
+		}
 		store.acknowledge();
 		if (store.changes().length != 0) return false;
 		store.set(id, StyleState.Pressed);
@@ -4877,8 +5390,9 @@ class FrameworkSmoke {
 			if (root.style.background != theme.tokens.surface
 				|| entry.style.background != theme.tokens.surface
 				|| barNode.style.background != theme.tokens.surfaceRaised
-				|| barNode.children[0].style.background != theme.tokens.border)
+				|| barNode.children[0].style.background != theme.tokens.border) {
 				throw new Exception("Navigation surfaces did not follow the active theme");
+			}
 		}
 		context.dispose();
 	}
@@ -4928,7 +5442,9 @@ class FrameworkSmoke {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (node.children.length == 0
-				|| node.children[0].children.length == 0 || node.children[0].children[0].children.length == 0) return;
+				|| node.children[0].children.length == 0 || node.children[0].children[0].children.length == 0) {
+				return;
+			}
 			var semantics = node.children[0].children[0].semantics;
 			if (found == null && semantics != null && semantics.role == AccessibilityRole.Tab) found = node;
 		});
@@ -4937,7 +5453,7 @@ class FrameworkSmoke {
 	}
 
 	static function tabHierarchyValid(fonts:FontCollection):Bool {
-		var theme = haxeon.ui.theme.Theme.light();
+		var theme = Theme.light();
 		var context = new UiContext(null, fonts, theme);
 		context.diagnose(diagnostics);
 		var tabs = new Tabs([
@@ -4999,7 +5515,9 @@ class FrameworkSmoke {
 		state.setScale(2);
 		state.setZoom(1.25);
 		if (state.layoutWidth != 640
-			|| state.layoutHeight != 480 || state.renderScale != 2.5 || state.scale != 2) return false;
+			|| state.layoutHeight != 480 || state.renderScale != 2.5 || state.scale != 2) {
+			return false;
+		}
 		state.setZoom(1);
 		if (!state.canRender() || state.nextDelta(10.0) != 0.0) return false;
 		if (state.nextDelta(10.25) != 0.1) return false;
@@ -5025,7 +5543,9 @@ class FrameworkSmoke {
 		}
 		function count(entries:Null<Map<haxeon.canvas.Canvas.PaintedRect, {path:Path, paint:Paint}>>):Int {
 			var n = 0;
-			if (entries != null) for (_ in entries) n++;
+			if (entries != null) {
+				for (_ in entries) n++;
+			}
 			return n;
 		}
 		paint(600);
@@ -5108,7 +5628,9 @@ class FrameworkSmoke {
 		var app = new HostDiagnostics();
 		var plain = app.withArguments(["--app-flag", "--frame-gc=off", "--input-script=input.txt"]).unwrap();
 		if (plain.capture != null || plain.frameCollection || plain.inputScriptPath != "input.txt"
-			|| !app.frameCollection || app.inputScriptPath != null) return false;
+			|| !app.frameCollection || app.inputScriptPath != null) {
+			return false;
+		}
 		var captured = app.withArguments(["--capture-seconds=2", "--capture=out", "--capture-allocations"]).unwrap();
 		var capture = captured.capture;
 		if (capture == null || capture.directory != "out" || !capture.trigger.match(After(2.0)) || !capture.allocations)
@@ -5117,8 +5639,9 @@ class FrameworkSmoke {
 			|| !app.withArguments(["--capture-allocations"]).match(Err(Requires("--capture-allocations", "--capture")))
 			|| !app.withArguments(["--capture-seconds=soon", "--capture=out"])
 			.match(Err(InvalidValue("--capture-seconds", "soon", _)))
-			|| !app.withArguments(["--frame-gc=maybe"]).match(Err(InvalidValue("--frame-gc", "maybe", _))))
+			|| !app.withArguments(["--frame-gc=maybe"]).match(Err(InvalidValue("--frame-gc", "maybe", _)))) {
 			return false;
+		}
 		// A flag refines the capture the application set, keeping what it does not name.
 		var set = new Capture("app", Frames(5));
 		app.capture = set;
@@ -5158,7 +5681,7 @@ class FrameworkSmoke {
 			tree.setExpanded("branch", true);
 			tree.scrollIntoView("branch:child:30");
 		}, treeController: expansion), new LayoutFrame(256.0, 120.0));
-		var revealed = controller.offsetY > 0.0 && built.indexOf("branch:child:30") >= 0;
+		var revealed = controller.offsetY > 0.0 && built.contains("branch:child:30");
 		context.dispose();
 		return revealed;
 	}
@@ -5199,10 +5722,14 @@ class FrameworkSmoke {
 			throw new Exception("factory failure");
 		});
 		if (failedRuntime.state != UiHostLifecycle.Failed || failedRuntime.error == null
-			|| factoryCalls != 1) return false;
+			|| factoryCalls != 1) {
+			return false;
+		}
 		var originalError:haxeon.ui.host.UiHostError = cast failedRuntime.error;
 		if (originalError.stage != UiHostStage.ApplicationStart || originalError.previous == null
-			|| originalError.message != "factory failure") return false;
+			|| originalError.message != "factory failure") {
+			return false;
+		}
 		var originalFailure = originalError.message;
 		failedRuntime.start(_ -> {
 			factoryCalls++;
@@ -5210,7 +5737,9 @@ class FrameworkSmoke {
 		});
 		var retainedError:haxeon.ui.host.UiHostError = cast failedRuntime.error;
 		if (factoryCalls != 1 || retainedError.message != originalFailure
-			|| originalError.stackTrace.length == 0) return false;
+			|| originalError.stackTrace.length == 0) {
+			return false;
+		}
 
 		// An application that stops while it is made is disposed of at once, and its failure to dispose is kept.
 		var stoppedRuntime = testHostRuntime(fonts);
@@ -5227,7 +5756,7 @@ class FrameworkSmoke {
 		var runtime:Null<UiHostRuntime> = null;
 		var context = new UiHostContext(fonts, new EventPump(), () -> {
 			var started = runtime;
-			if (started != null) started.stop();
+			started?.stop();
 		}, () -> {});
 		var created = new UiHostRuntime(context, WindowHandle.invalid(), SurfaceHandle.invalid(), 800, 600);
 		runtime = created;
@@ -5246,12 +5775,16 @@ class FrameworkSmoke {
 			new BorderDecoration(Color.rgba(1.0, 0.8, 0.2, 1.0), 4.0)
 		]);
 		if (decorationsA.decorations.length != 3
-			|| !decorationsA.isEqual(decorationsA.copy()) || decorationsA.isEqual(decorationsB)) return 260;
+			|| !decorationsA.isEqual(decorationsA.copy()) || decorationsA.isEqual(decorationsB)) {
+			return 260;
+		}
 		var directMid:GradientDecoration = cast DecorationChain.interpolate(decorationsA, decorationsB,
 			0.5).decorations[1];
 		if (directMid == null
 			|| (directMid.start.red - 0.5).abs() > 0.00001
-			|| (directMid.end.green - 0.45).abs() > 0.00001) return 264;
+			|| (directMid.end.green - 0.45).abs() > 0.00001) {
+			return 264;
+		}
 		var customDecorationA = new Decoration();
 		var customDecorationB = new Decoration();
 		var customChainA = DecorationChain.of([customDecorationA]);
@@ -5260,14 +5793,16 @@ class FrameworkSmoke {
 		var customLate = DecorationChain.interpolate(customChainA, customChainB, 0.75);
 		if (!customChainA.isEqual(customChainA.copy()) || customChainA.isEqual(customChainB)
 			|| customEarly.decorations[0] != customDecorationA
-			|| customLate.decorations[0] != customDecorationB) return 265;
+			|| customLate.decorations[0] != customDecorationB) {
+			return 265;
+		}
 		var decorationSheet = new StyleSheet("DecorationSheet");
 		decorationSheet.rule(StyleSelector.widget(TestStyles.PanelType), [StyleValue.decorations(decorationsA)]);
 		decorationSheet.rule(StyleSelector.widget(TestStyles.PanelType).state(StyleState.Hovered),
 			[StyleValue.decorations(decorationsB)]);
 		var decorationResolver = new StyleResolver();
 		var decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
-			haxeon.ui.style.StyleState.empty());
+			StyleState.empty());
 		var normalDecorated = decorationResolver.resolve(decorationTarget, null, null, decorationSheet);
 		decorationTarget = new StyleTarget(TestStyles.PanelType, "decoration-id", null,
 			StyleState.Hovered);
@@ -5279,7 +5814,9 @@ class FrameworkSmoke {
 			|| hoveredDecorations == null || !hoveredDecorations.isEqual(decorationsB)
 			|| decorationSource == null || decorationSource.selector != "panel:hovered"
 			|| StyleDiff.compare(normalDecorated,
-			hoveredDecorated).impact != StyleImpact.Paint) return 261;
+			hoveredDecorated).impact != StyleImpact.Paint) {
+			return 261;
+		}
 		var decorationTransitionSheet = new StyleSheet("DecorationTransitionSheet");
 		decorationTransitionSheet.rule(StyleSelector.widget(TestStyles.PanelType),
 			[StyleValue.decorations(decorationsA)]);
@@ -5289,7 +5826,7 @@ class FrameworkSmoke {
 		var decorationScheduler = new AnimationScheduler();
 		var decorationTransitionResolver = new StyleResolver(decorationScheduler);
 		var decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
-			haxeon.ui.style.StyleState.empty());
+			StyleState.empty());
 		decorationTransitionResolver.resolve(decorationTransitionTarget, null, null, decorationTransitionSheet);
 		decorationTransitionTarget = new StyleTarget(TestStyles.PanelType, "decoration-transition-id", null,
 			StyleState.Hovered);
@@ -5304,7 +5841,9 @@ class FrameworkSmoke {
 		if (midChain == null) return 263;
 		var midGradient:GradientDecoration = cast midChain.decorations[1];
 		if (midGradient == null || (midGradient.start.red - 0.5).abs() > 0.00001
-			|| (midGradient.end.green - 0.45).abs() > 0.00001) return 263;
+			|| (midGradient.end.green - 0.45).abs() > 0.00001) {
+			return 263;
+		}
 		return 0;
 	}
 
@@ -5325,8 +5864,9 @@ class FrameworkSmoke {
 		var ready = false;
 		surface.onReady(() -> ready = true);
 		var deadline = Instant.now().after(5.0);
-		while (!ready && Instant.now().isBefore(deadline))
+		while (!ready && Instant.now().isBefore(deadline)) {
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
+		}
 		if (!ready) throw new Exception("UI overlay surface was not ready");
 		checkPublishedCaret(surface);
 
@@ -5431,8 +5971,9 @@ class FrameworkSmoke {
 		if (bridge.platformChecked && !bridge.platformSupported) return;
 		var published = bridge.published;
 		if (published == null || published.text != "" || published.documentLength != 0 || published.cursorX != 10
-			|| published.cursorY != 20 || published.cursorHeight != 16)
+			|| published.cursorY != 20 || published.cursorHeight != 16) {
 			throw new Exception("The owner's caret was not published as an empty document");
+		}
 		// Non-finite cursor coordinates are ignored so NaN never causes repeated native updates.
 		bridge.publishCaret(owner, new Rect(Math.NaN, 20, 1, 16));
 		if (bridge.published == null || bridge.published.cursorX != 10)
@@ -5440,8 +5981,9 @@ class FrameworkSmoke {
 		bridge.publishCaret(owner, new Rect(10, 20, 1, 16), nativekit.ffi.NativeKitTypes.TextInputType.Text,
 			nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline);
 		if (bridge.published == null
-			|| bridge.published.flags.rawValue != nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline.rawValue)
+			|| bridge.published.flags.rawValue != nativekit.ffi.NativeKitTypes.TextInputFlags.Multiline.rawValue) {
 			throw new Exception("publishCaret did not forward optional TextInputFlags");
+		}
 		bridge.deactivate(owner);
 		if (bridge.published != null) throw new Exception("Deactivating the text input kept the published caret");
 	}
@@ -5454,13 +5996,15 @@ class FrameworkSmoke {
 		frames.delivered = false;
 		surface.requestFrame();
 		var deadline = Instant.now().after(5.0);
-		while (!frames.delivered && Instant.now().isBefore(deadline))
+		while (!frames.delivered && Instant.now().isBefore(deadline)) {
 			if (!events.poll()) events.wait(0.01);
+		}
 		var error = frames.error;
 		if (error != null) throw error;
-		if (!frames.delivered)
+		if (!frames.delivered) {
 			throw new Exception('The UI overlay surface delivered no frame for $step: ${frames.count} delivered and ${frames.completed} '
 				+ 'completed before, last failure ${frames.lastFailure ?? "none"}, ${frames.lost ? "surface lost" : "surface not lost"}');
+		}
 	}
 
 	static function checkWindowChrome(context:UiContext):Bool {
@@ -5527,7 +6071,9 @@ class FrameworkSmoke {
 		if (trailingSemantics == null
 			|| !trailingDivider.focusable || !trailingSemantics.actions.contains(AccessibilityAction.Increment)
 			|| !trailingSemantics.actions.contains(AccessibilityAction.Decrement)
-			|| trailingSemantics.numericValue != 96.0) return false;
+			|| trailingSemantics.numericValue != 96.0) {
+			return false;
+		}
 		if (!context.focusWidget(trailingDivider.id)) return false;
 		context.key(UiEventKind.KeyDown, UiKey.Right);
 		if (trailingExtent != 88.0) return false;
@@ -5537,7 +6083,9 @@ class FrameworkSmoke {
 		if (trailingExtent != 144.0) return false;
 		trailingRoot = context.submit(trailingView(), frame);
 		if (!context.accessibilityAction(trailingRoot.children[1].id.value,
-			AccessibilityRequestAction.Decrement, null, -1, -1, 2) || trailingExtent != 128.0) return false;
+			AccessibilityRequestAction.Decrement, null, -1, -1, 2) || trailingExtent != 128.0) {
+			return false;
+		}
 
 		var leadingResizes = 0;
 		var leadingExpansions = 0;
@@ -5555,11 +6103,15 @@ class FrameworkSmoke {
 		var leadingSplit = leadingView();
 		var leadingRoot = context.submit(leadingSplit, frame);
 		if (leadingRoot.children.length != 3 || leadingRoot.children[0].style.width.sizing != LayoutSizing.Fixed
-			|| leadingRoot.children[2].style.width.sizing != LayoutSizing.Grow) return false;
+			|| leadingRoot.children[2].style.width.sizing != LayoutSizing.Grow) {
+			return false;
+		}
 		var leadingDivider = leadingRoot.children[1];
 		var leadingSemantics:Semantics = cast leadingDivider.semantics;
 		if (leadingSemantics == null
-			|| leadingSemantics.label != "Leading pane divider" || leadingSemantics.numericValue != 96.0) return false;
+			|| leadingSemantics.label != "Leading pane divider" || leadingSemantics.numericValue != 96.0) {
+			return false;
+		}
 		var leadingGeometry:ResolvedLayoutItem = cast leadingDivider.resolved;
 		var leadingX = leadingGeometry.x + leadingGeometry.width * 0.5;
 		var leadingY = leadingGeometry.y + leadingGeometry.height * 0.5;
@@ -5586,14 +6138,18 @@ class FrameworkSmoke {
 		if (leadingExtent != 92.0) return false;
 		leadingRoot = context.submit(leadingView(), frame);
 		if (!context.accessibilityAction(leadingRoot.children[1].id.value,
-			AccessibilityRequestAction.Decrement, null, -1, -1, 2) || leadingExtent != 76.0) return false;
+			AccessibilityRequestAction.Decrement, null, -1, -1, 2) || leadingExtent != 76.0) {
+			return false;
+		}
 		return true;
 	}
 
 	static function frameMetricsValid(context:UiContext, requireCacheHit:Bool):Bool {
 		var metrics:Null<UiFrameMetrics> = context.frameMetrics;
 		if (metrics == null || metrics.frameNumber <= 0 || metrics.nodeCount != 2
-			|| metrics.styleResolutions <= 0 || metrics.submitSeconds < 0.0 || metrics.totalSeconds < 0.0) return false;
+			|| metrics.styleResolutions <= 0 || metrics.submitSeconds < 0.0 || metrics.totalSeconds < 0.0) {
+			return false;
+		}
 		return !requireCacheHit || (metrics.styleCacheHits > 0 && metrics.styleCacheMisses == 0);
 	}
 
@@ -5602,7 +6158,9 @@ class FrameworkSmoke {
 		if (metrics == null || metrics.styleChangedNodes < 0 || metrics.styleUnchangedNodes < 0
 			|| metrics.layoutInvalidatedNodes < 0 || metrics.textLayoutInvalidatedNodes < 0
 			|| metrics.paintInvalidatedNodes
-			< 0 || metrics.compositeInvalidatedNodes < 0 || metrics.semanticsInvalidatedNodes < 0) return false;
+			< 0 || metrics.compositeInvalidatedNodes < 0 || metrics.semanticsInvalidatedNodes < 0) {
+			return false;
+		}
 		if (!requireChanged && metrics.styleChangedNodes != 0) return false;
 		if (!requireChanged && metrics.styleInvalidationFlags != UiDirtyFlag.None) return false;
 		if (requireChanged && metrics.styleChangedNodes <= 0) return false;
@@ -5633,7 +6191,9 @@ class FrameworkSmoke {
 			var global = item.localToViewport(local);
 			var roundTrip = item.viewportToLocal(global);
 			if (!near(roundTrip.x, local.x) || !near(roundTrip.y, local.y)
-				|| !item.hitTest(global.x, global.y)) return false;
+				|| !item.hitTest(global.x, global.y)) {
+				return false;
+			}
 		}
 
 		var parent = Transform2D.translation(100.0, 40.0).rotated(0.23).scaled(1.2, 0.8);
@@ -5678,7 +6238,9 @@ class FrameworkSmoke {
 		transaction.apply(new EditOperation("Translate X", () -> value = 4, () -> value = 0));
 		transaction.apply(new EditOperation("Translate Y", () -> value = 9, () -> value = 4));
 		if (!transaction.commit()
-			|| value != 9 || history.undoCount != 1 || history.undoLabel() != "Transform") return false;
+			|| value != 9 || history.undoCount != 1 || history.undoLabel() != "Transform") {
+			return false;
+		}
 		if (!history.undo() || value != 0 || !history.redo() || value != 9) return false;
 		history.clear();
 		value = 0;
@@ -5693,10 +6255,14 @@ class FrameworkSmoke {
 		var documentValue = 0;
 		if (document.isDirty || !document.apply(new EditOperation("Set value",
 			() -> documentValue = 7,
-			() -> documentValue = 0)) || documentValue != 7 || !document.isDirty) return false;
+			() -> documentValue = 0)) || documentValue != 7 || !document.isDirty) {
+			return false;
+		}
 		document.markSaved();
 		if (document.isDirty || !document.undo() || documentValue != 0
-			|| !document.isDirty || !document.redo() || documentValue != 7 || document.isDirty) return false;
+			|| !document.isDirty || !document.redo() || documentValue != 7 || document.isDirty) {
+			return false;
+		}
 
 		var registry = new CommandRegistry();
 		var globalRuns = 0;
@@ -5719,7 +6285,9 @@ class FrameworkSmoke {
 			new Shortcut(UiKey.S, UiModifier.Control)),
 			"viewport");
 		if (!registry.dispatch(UiKey.S,
-			UiModifier.Control) || scopedRuns != 1 || globalRuns != 1 || !registry.popScope("viewport")) return false;
+			UiModifier.Control) || scopedRuns != 1 || globalRuns != 1 || !registry.popScope("viewport")) {
+			return false;
+		}
 		enabled = false;
 		if (registry.dispatch(UiKey.S, UiModifier.Control)) return false;
 		var paletteRuns = 0;
@@ -5730,14 +6298,18 @@ class FrameworkSmoke {
 		paletteCommand.addShortcut(new Shortcut(UiKey.P, UiModifier.Control));
 		registry.register(paletteCommand);
 		if (!registry.dispatch(UiKey.K, UiModifier.Control) || !registry.dispatch(UiKey.P,
-			UiModifier.Control) || paletteRuns != 2 || registry.ids().length != 3) return false;
+			UiModifier.Control) || paletteRuns != 2 || registry.ids().length != 3) {
+			return false;
+		}
 
 		var parameters = new CommandParameters();
 		parameters.setString("property", "mass");
 		var commandContext = new CommandContext(document, ["body-1"], "main-viewport", parameters, "property-editor");
 		uiContext.setCommandContext(commandContext);
 		if (uiContext.commandContext != commandContext
-			|| uiContext.buildContext.commandContext != commandContext) return false;
+			|| uiContext.buildContext.commandContext != commandContext) {
+			return false;
+		}
 		var mass = 2.0;
 		var massSettings = new PropertyDescriptorOptions {
 			category = "Physics",
@@ -5776,7 +6348,9 @@ class FrameworkSmoke {
 			}, modeSettings);
 		if (modeProperty.validateValue(commandContext, PropertyValue.Enum("wire")) != null
 			|| modeProperty.validateValue(commandContext,
-			PropertyValue.Enum("invalid")) == null) return false;
+			PropertyValue.Enum("invalid")) == null) {
+			return false;
+		}
 		var mixedProperty = new PropertyDescriptor("visible",
 			"Visible", PropertyType.Bool, () -> PropertyValue.Mixed, (_,
 			_) -> {}, null);
@@ -5786,7 +6360,9 @@ class FrameworkSmoke {
 			PropertyEditorState);
 		if (inspectorRoot == null || inspector == null || inspectorRoot.children.length < 4
 			|| !PropertyValue.same(PropertyValue.Float(2.0),
-			PropertyValue.Float(2.0))) return false;
+			PropertyValue.Float(2.0))) {
+			return false;
+		}
 		var sectionChanges = 0, composedState = new PropertyInspectorController();
 		function composed(scrollable:Bool):PropertyInspector
 			return new PropertyInspector([massProperty, modeProperty, mixedProperty], null, null,
@@ -5799,14 +6375,18 @@ class FrameworkSmoke {
 		var composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
 		if (composedRoot == null || composedRoot.semantics == null
 			|| composedRoot.semantics.label != "Inspector"
-			|| !composedState.isExpanded("display")) return false;
+			|| !composedState.isExpanded("display")) {
+			return false;
+		}
 		var displayHeader:Null<RenderNode> = null;
 		composedRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.label == "Display") displayHeader = node;
 		});
 		if (displayHeader == null || !uiContext.accessibilityAction(displayHeader.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate, null, -1, -1, 1)
-			|| sectionChanges != 1 || composedState.isExpanded("display")) return false;
+			|| sectionChanges != 1 || composedState.isExpanded("display")) {
+			return false;
+		}
 		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
 		if (composedState.isExpanded("display")) return false;
 		// The caller's state outlives the mount: an inspector mounted again with it keeps the section the user closed.
@@ -5829,10 +6409,14 @@ class FrameworkSmoke {
 		composedRoot = uiContext.submit(composed(true), new LayoutFrame(480.0, 320.0));
 		if (composedState.isExpanded("display")) return false;
 		if (composedRoot == null || composedRoot.children.length == 0 || composedRoot.children[0].children.length == 0
-			|| composedRoot.children[0].children[0].children.length != 3) return false;
+			|| composedRoot.children[0].children[0].children.length != 3) {
+			return false;
+		}
 		composedRoot = uiContext.submit(composed(false), new LayoutFrame(480.0, 320.0));
 		if (composedRoot.styleType != "column" || composedRoot.semantics == null || composedRoot.semantics.role
-			!= AccessibilityRole.Group || composedRoot.semantics.label != "Inspector") return false;
+			!= AccessibilityRole.Group || composedRoot.semantics.label != "Inspector") {
+			return false;
+		}
 		var embeddedScrolls = 0;
 		composedRoot.walk(node -> {
 			if (node.styleType == "scroll-view") embeddedScrolls++;
@@ -5847,7 +6431,9 @@ class FrameworkSmoke {
 		var cleanAfterUndo = !document.isDirty;
 		var redoneMass = document.redo();
 		if (!undoneMass
-			|| massAfterUndo != 2.0 || !cleanAfterUndo || !redoneMass || mass != 4.0 || !document.isDirty) return false;
+			|| massAfterUndo != 2.0 || !cleanAfterUndo || !redoneMass || mass != 4.0 || !document.isDirty) {
+			return false;
+		}
 		var bindingValue = 1;
 		var bindingDocument = new EditorDocument("binding");
 		var bindingDescriptor = new PropertyDescriptor("value",
@@ -5874,13 +6460,17 @@ class FrameworkSmoke {
 		}
 		if (bindingValue != 3 || bindingDocument.history.undoCount != 1
 			|| !bindingDocument.undo() || bindingValue != 1 || !bindingDocument.redo()
-			|| bindingValue != 3) return false;
+			|| bindingValue != 3) {
+			return false;
+		}
 
 		var camera = new ViewportCamera();
 		var cameraAnchor = camera.viewportToWorld(40.0, 30.0);
 		if (!camera.zoomAt(2.0, 40.0, 30.0) || !near(camera.viewportToWorld(40.0, 30.0).x, cameraAnchor.x)
 			|| !near(camera.viewportToWorld(40.0, 30.0).y,
-			cameraAnchor.y)) return false;
+			cameraAnchor.y)) {
+			return false;
+		}
 		if (!camera.panByScreen(10.0, 6.0) || camera.revision < 3) return false;
 		var plotModel = new PlotModel();
 		var plotSeries = new PlotSeries("temperature", "Temperature", Color.rgba(0.9, 0.35, 0.2, 1.0));
@@ -5895,7 +6485,9 @@ class FrameworkSmoke {
 		var viewport = new GpuViewport(viewportContent, viewportCamera);
 		var viewportRoot = uiContext.submit(viewport, new LayoutFrame(320.0, 180.0));
 		if (viewportRoot == null
-			|| viewportRoot.semantics == null || viewportRoot.semantics.label != "GPU viewport") return false;
+			|| viewportRoot.semantics == null || viewportRoot.semantics.label != "GPU viewport") {
+			return false;
+		}
 		uiContext.pointerDown(40.0, 40.0, 0, haxeon.ui.core.UiEvent.UiModifier.empty(), 7);
 		uiContext.pointerMove(55.0, 52.0, haxeon.ui.core.UiEvent.UiModifier.empty(), 7);
 		uiContext.pointerUp(55.0, 52.0, 0, haxeon.ui.core.UiEvent.UiModifier.empty(), 7);
@@ -5925,7 +6517,9 @@ class FrameworkSmoke {
 		if (customInspector == null || !customPresentationValid) return false;
 		var parsedVector = customRegistry.parse(PropertyType.Custom("vec3"), "7,8,9");
 		if (parsedVector == null || !customRegistry.same(parsedVector,
-			PropertyValue.Custom("vec3", new SmokeVector(7.0, 8.0, 9.0)))) return false;
+			PropertyValue.Custom("vec3", new SmokeVector(7.0, 8.0, 9.0)))) {
+			return false;
+		}
 		var nextVector = new SmokeVector(4.0, 5.0, 6.0);
 		var appliedVector = customInspector.applyValue(uiContext.buildContext,
 			vectorProperty,
@@ -5937,13 +6531,16 @@ class FrameworkSmoke {
 		var redoRestoredVector = vector.x == 4.0 && vector.y == 5.0 && vector.z == 6.0;
 		if (!undoneVector || !undoRestoredVector || !redoneVector || !redoRestoredVector) return false;
 		if (vectorProperty.validateValue(commandContext, PropertyValue.Custom("other", nextVector)) == null || vector
-			!= nextVector || !document.undo() || vector.x != 1.0 || vector.y != 2.0 || vector.z != 3.0) return false;
+			!= nextVector || !document.undo() || vector.x != 1.0 || vector.y != 2.0 || vector.z != 3.0) {
+			return false;
+		}
 		var contextualRuns = 0;
 		var contextualRegistry = new CommandRegistry();
 		contextualRegistry.register(Command.contextual("property.reset", "Reset property", context -> {
 			if (context.document != document || !context.hasSelected("body-1")
-				|| context.parameters.getString("property") != "mass")
+				|| context.parameters.getString("property") != "mass") {
 				return CommandResult.rejected("Wrong command context");
+			}
 			contextualRuns++;
 			return CommandResult.executed();
 		}, new Shortcut(UiKey.R, UiModifier.Control), context -> {
@@ -6006,7 +6603,9 @@ class FrameworkSmoke {
 		dispatcher.setRoot(routingRoot);
 		dispatcher.key(UiEventKind.KeyDown, UiKey.K, UiModifier.Control);
 		if (routed != 1 || globalRouted != 0
-			|| dispatcher.lastCommandResult == null || !dispatcher.lastCommandResult.succeeded) return false;
+			|| dispatcher.lastCommandResult == null || !dispatcher.lastCommandResult.succeeded) {
+			return false;
+		}
 		routingRoot.commandScope = null;
 		dispatcher.key(UiEventKind.KeyDown, UiKey.K, UiModifier.Control);
 		if (routed != 1 || globalRouted != 1) return false;
@@ -6022,35 +6621,49 @@ class FrameworkSmoke {
 		var commandButton:Null<RenderNode> = null;
 		toolbarRoot.walk(node -> {
 			if (commandButton == null && node.styleType == "button" && node.semantics != null
-				&& node.semantics.label == "Run simulation") commandButton = node;
+				&& node.semantics.label == "Run simulation") {
+				commandButton = node;
+			}
 		});
 		if (commandButton == null
-			|| commandButton.semantics == null || commandButton.semantics.label != "Run simulation") return false;
+			|| commandButton.semantics == null || commandButton.semantics.label != "Run simulation") {
+			return false;
+		}
 		if (!uiContext.accessibilityAction(commandButton.id.value,
 			haxeon.ui.semantics.AccessibilityRequest.AccessibilityRequestAction.Activate,
 			null,
 			-1,
 			-1,
-			1) || surfaceRuns != 1) return false;
+			1) || surfaceRuns != 1) {
+			return false;
+		}
 		var commandMenu = new CommandMenu(["surface.run", "surface.stop"], 24.0, 24.0, surfaceRegistry,
 			selectFirstOnOpen: true);
 		var menuRoot = uiContext.submit(commandMenu, new LayoutFrame(480.0, 320.0));
 		if (menuRoot == null
-			|| menuRoot.semantics == null || menuRoot.semantics.role != AccessibilityRole.Menu) return false;
+			|| menuRoot.semantics == null || menuRoot.semantics.role != AccessibilityRole.Menu) {
+			return false;
+		}
 		var firstItem:Null<RenderNode> = null;
 		menuRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.label == "Run simulation"
-				&& node.semantics.role == AccessibilityRole.MenuItem) firstItem = node;
+				&& node.semantics.role == AccessibilityRole.MenuItem) {
+				firstItem = node;
+			}
 		});
 		var firstItemNode = firstItem;
-		var firstItemStyle = firstItemNode == null ? null : firstItemNode.computedStyle;
+		var firstItemStyle = firstItemNode?.computedStyle;
 		if (firstItemNode == null || firstItemStyle == null || firstItemStyle.getColor(StyleProperty.Background).red
-			!= uiContext.buildContext.theme.tokens.surfaceHover.red) return false;
+			!= uiContext.buildContext.theme.tokens.surfaceHover.red) {
+			return false;
+		}
 		var settledMenu = uiContext.submit(commandMenu, new LayoutFrame(480.0, 320.0));
 		var settledFirst:Null<RenderNode> = settledMenu.find(firstItemNode.id);
-		var settledStyle = settledFirst == null ? null : settledFirst.computedStyle;
+		var settledStyle = settledFirst?.computedStyle;
 		if (settledStyle == null || settledStyle.getColor(StyleProperty.Background).red
-			!= firstItemStyle.getColor(StyleProperty.Background).red) return false;
+			!= firstItemStyle.getColor(StyleProperty.Background).red) {
+			return false;
+		}
 		var sceneNudges = 0;
 		uiContext.commands.register(new Command("scene.nudge", "Nudge scene", () -> {
 			sceneNudges++;
@@ -6059,11 +6672,15 @@ class FrameworkSmoke {
 		var focused = uiContext.focus.focusedNode();
 		if (sceneNudges != 0
 			|| focused == null || focused.semantics == null
-			|| focused.semantics.label != "Stop simulation") return false;
+			|| focused.semantics.label != "Stop simulation") {
+			return false;
+		}
 		var palette = new CommandPalette(surfaceRegistry, null, 40.0, 40.0);
 		var paletteRoot = uiContext.submit(palette, new LayoutFrame(640.0, 480.0));
 		if (paletteRoot == null
-			|| paletteRoot.semantics == null || paletteRoot.semantics.label != "Command palette") return false;
+			|| paletteRoot.semantics == null || paletteRoot.semantics.label != "Command palette") {
+			return false;
+		}
 		var resultRows = 0;
 		var nestedButtons = 0;
 		paletteRoot.walk(node -> {
@@ -6081,17 +6698,23 @@ class FrameworkSmoke {
 		if (centeredRoot.children[0].style.zIndex != 1000 || centeredPanel.style.zIndex != 1001
 			|| centeredGeometry == null || centeredGeometry.x < 7.0
 			|| centeredGeometry.x + centeredGeometry.width > 473.0
-			|| centeredGeometry.y < 7.0 || centeredGeometry.y + centeredGeometry.height > 353.0) return false;
+			|| centeredGeometry.y < 7.0 || centeredGeometry.y + centeredGeometry.height > 353.0) {
+			return false;
+		}
 		var centeredSearch:Null<RenderNode> = null;
 		centeredRoot.walk(node -> {
 			if (node.semantics != null
-				&& node.semantics.label == "Search commands" && node.styleType == "text-field") centeredSearch = node;
+				&& node.semantics.label == "Search commands" && node.styleType == "text-field") {
+				centeredSearch = node;
+			}
 		});
 		if (centeredSearch == null) return false;
 		var localCaretLayer = false;
 		centeredSearch.walk(node -> {
 			if (node.visualKind == LayoutVisualKind.Custom
-				&& node.style.zIndex == 2) localCaretLayer = true;
+				&& node.style.zIndex == 2) {
+				localCaretLayer = true;
+			}
 		});
 		if (!localCaretLayer) return false;
 		uiContext.key(UiEventKind.KeyDown, UiKey.Down);
@@ -6113,7 +6736,9 @@ class FrameworkSmoke {
 		if (disabledRow == null) return false;
 		var disabledSemantics:Semantics = cast disabledRow.semantics;
 		if (disabledSemantics.label != "Unavailable"
-			|| !disabledSemantics.states.contains(AccessibilityState.Disabled) || disabledRow.focusable) return false;
+			|| !disabledSemantics.states.contains(AccessibilityState.Disabled) || disabledRow.focusable) {
+			return false;
+		}
 		uiContext.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (disabledRuns != 0) return false;
 		var pointerResults = 0, pointerDismissals = 0;
@@ -6129,7 +6754,9 @@ class FrameworkSmoke {
 		var runRow:Null<RenderNode> = null;
 		pointerRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.CollectionItem
-				&& node.semantics.label == "Run simulation") runRow = node;
+				&& node.semantics.label == "Run simulation") {
+				runRow = node;
+			}
 		});
 		if (runRow == null) return false;
 		var rowBounds = runRow.globalBounds();
@@ -6140,8 +6767,9 @@ class FrameworkSmoke {
 		uiContext.submit(pointerPalette, pointerFrame);
 		uiContext.pointerUp(rowBounds.x + 20, rowBounds.y + 18, 0);
 		if (surfaceRuns != 3 || pointerResults != 1
-			|| pointerDismissals != 1)
+			|| pointerDismissals != 1) {
 			throw new Exception("A palette row primary click must execute exactly once and dismiss the palette");
+		}
 		return true;
 	}
 
@@ -6178,7 +6806,9 @@ class FrameworkSmoke {
 		var track = root.children[0], viewport = root.children[1], fixed = root.children[2];
 		var bounds = track.globalBounds(), side = fixed.globalBounds();
 		if (viewport.children.length != 1 || (bounds.x + bounds.width - 238).abs() > 0.01
-			|| bounds.x < side.x || (controller.viewportWidth - 160).abs() > 0.01) return false;
+			|| bounds.x < side.x || (controller.viewportWidth - 160).abs() > 0.01) {
+			return false;
+		}
 		context.pointerMove(bounds.x + bounds.width - 5, bounds.y + 40);
 		context.scroll(bounds.x + bounds.width - 5, bounds.y + 40, 0, 20);
 		if (controller.offsetY != 20) return false;
@@ -6308,16 +6938,16 @@ class FrameworkSmoke {
 
 		// The thumb losing focus while another scope builds (a rebuild moving focus away): writing the signal there would
 		// invalidate that build, so it is written once that build is laid out (BuildContext.afterBuild), and is not lost.
-		var inBuildClock = new AnimationScheduler(), afterBuild:Array<Void->Void> = [];
+		var inBuildClock = new AnimationScheduler(), afterBuild:Array<() -> Void> = [];
 		var inBuild = new haxeon.ui.widgets.scroll.ScrollbarVisibilityController();
-		inBuild.syncWithBuild(inBuildClock, new haxeon.ui.widgets.scroll.ScrollController(),
+		inBuild.syncWithBuild(inBuildClock, new ScrollController(),
 			haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto, false, false,
 			callback -> afterBuild.push(callback));
 		inBuild.setAvailable(true);
 		inBuild.setFocused(true);
 		inBuildClock.advance(1.0);
 		var inBuildChanges = inBuild.changes.value;
-		std.reactive.ReactiveRuntime.withTracking(new std.reactive.ReactiveDependencySet(true), () -> {
+		ReactiveRuntime.withTracking(new std.reactive.ReactiveDependencySet(true), () -> {
 			inBuild.setFocused(false);
 			return true;
 		});
@@ -6531,8 +7161,10 @@ class FrameworkSmoke {
 			replacement)),
 			frame);
 		if (context.animations.activeCount
-			!= 1) throw new Exception("old scroll mount detached replacement binding: animations="
-			+ context.animations.activeCount);
+			!= 1) {
+			throw new Exception("old scroll mount detached replacement binding: animations="
+				+ context.animations.activeCount);
+		}
 		context.animations.advance(1.0 / 60.0);
 		if (replacement.offsetY <= 40) return false;
 		context.submit(new Text("unmounted"), frame);
@@ -6574,14 +7206,18 @@ class FrameworkSmoke {
 			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Search"));
 		var searchMode = restored.find("search");
 		if (searchMode == null || restored.activeId != "search" || restored.visible
-			|| restored.width != 320) return false;
+			|| restored.width != 320) {
+			return false;
+		}
 		var before = restored.encode();
 		for (invalid in [
 			"2|search|1|",
 			"1|search|1|search,NaN,1",
 			"1|search|1|search,320oops,1",
 			"1|search|1|search,320,1;search,240,1"
-		]) if (restored.restore(invalid) || restored.encode() != before) return false;
+		]) {
+			if (restored.restore(invalid) || restored.encode() != before) return false;
+		}
 		if (!restored.setModeVisible("search", false)) return false;
 		var selected = restored.selected();
 		if (selected == null || selected.id != "files") return false;
@@ -6633,9 +7269,11 @@ class FrameworkSmoke {
 		function make(names:Array<String>):haxeon.ui.sidebar.SidebarModel {
 			var model = new haxeon.ui.sidebar.SidebarModel();
 			var order = 0;
-			for (name in names) model.register(name,
-				() -> new Text(name),
-				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name, order++));
+			for (name in names) {
+				model.register(name,
+					() -> new Text(name),
+					new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name, order++));
+			}
 			return model;
 		}
 		function ids(model:haxeon.ui.sidebar.SidebarModel):String return [for (mode in model.modes) mode.id]
@@ -6659,9 +7297,11 @@ class FrameworkSmoke {
 		var restored = new haxeon.ui.sidebar.SidebarModel();
 		require(restored.restore(saved), "saved order rejected");
 		var order = 0;
-		for (name in ["files", "search", "extra", "scm", "agents"]) restored.register(name,
-			() -> new Text(name),
-			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name, order++));
+		for (name in ["files", "search", "extra", "scm", "agents"]) {
+			restored.register(name,
+				() -> new Text(name),
+				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name, order++));
+		}
 		require(ids(restored) == "agents,search,extra,scm,files",
 			"late registration ignored the saved order: " + ids(restored));
 		require(restored.encode().endsWith("|agents,search,scm,files"),
@@ -6701,8 +7341,10 @@ class FrameworkSmoke {
 			"3|files|1|240||fi les",
 			"3|files|1|240||files|x",
 			"4|files|1|240||files"
-		]) require(!late.restore(invalid) && late.encode() == before && ids(late) == "agents,search,files,scm",
-			"invalid order accepted: " + invalid);
+		]) {
+			require(!late.restore(invalid) && late.encode() == before && ids(late) == "agents,search,files,scm",
+				"invalid order accepted: " + invalid);
+		}
 		// Presets supply the default order; the user's order overrides them until reset.
 		var preset = make(["files", "search", "scm", "agents"]);
 		preset.setDefaultOrder(function(a:haxeon.ui.sidebar.SidebarModel.SidebarMode,
@@ -6799,7 +7441,9 @@ class FrameworkSmoke {
 		switch (reorder.root) {
 			case DockNode.Tabs(ids, active):
 				if (ids.length != 3 || ids[0] != "b" || ids[1] != "c" || ids[2] != "a"
-					|| active != "a") return failDock();
+					|| active != "a") {
+					return failDock();
+				}
 			default:
 				return failDock();
 		}
@@ -6831,15 +7475,19 @@ class FrameworkSmoke {
 			"surface",
 			DockDropZone.TabBefore) || !groupedDock.open("tool-a",
 			"surface") || !groupedDock.open("tool-b",
-			"surface")) return failDock();
-		var groupedSnapshot = new haxeon.ui.docking.DockWorkspaceSnapshot(DockNode.Tabs(["surface", "tool-a", "tool-b"],
+			"surface")) {
+			return failDock();
+		}
+		var groupedSnapshot = new DockWorkspaceSnapshot(DockNode.Tabs(["surface", "tool-a", "tool-b"],
 			"tool-b"),
 			"tool-b");
 		if (!groupedDock.restorePersisted(groupedSnapshot) || groupedDock.activePanelId != "tool-b") return failDock();
 		switch groupedDock.root {
 			case Split(Vertical, _, Panel("surface"), Tabs(ids, selected)):
 				if (ids.length != 2 || ids[0] != "tool-a" || ids[1] != "tool-b"
-					|| selected != "tool-b") return failDock();
+					|| selected != "tool-b") {
+					return failDock();
+				}
 			default:
 				return failDock();
 		}
@@ -6847,7 +7495,9 @@ class FrameworkSmoke {
 		if (!groupedDock.restoreJson(groupedJson) || groupedDock.snapshotJson() != groupedJson) return failDock();
 		if (!groupedDock.canDock("tool-a", "surface", DockDropZone.Right) || !groupedDock.dock("tool-a",
 			"surface",
-			DockDropZone.Right)) return failDock();
+			DockDropZone.Right)) {
+			return failDock();
+		}
 		var contentHeaderDock = new DockWorkspaceModel();
 		contentHeaderDock.register(new DockPanelDescriptor("content-header",
 			"Content header",
@@ -6882,7 +7532,9 @@ class FrameworkSmoke {
 		});
 		if (contentHeaderTabs != 0) return failDock();
 		for (panelId in ["single-source",
-			"single-target"]) singletonDock.register(new DockPanelDescriptor(panelId, panelId));
+			"single-target"]) {
+			singletonDock.register(new DockPanelDescriptor(panelId, panelId));
+		}
 		singletonDock.setDefaultLayout(DockNode.Split(DockSplitAxis.Horizontal,
 			0.5,
 			DockNode.Panel("single-source"),
@@ -6892,13 +7544,15 @@ class FrameworkSmoke {
 		var singletonTabs:Array<RenderNode> = [];
 		var singletonSourceTab:Null<RenderNode> = null;
 		var singletonTargetTab:Null<RenderNode> = null;
-		if (singletonRoot != null) singletonRoot.walk(node -> {
-			if (node.styleType == "tabs") singletonTabs.push(node);
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
-				if (node.semantics.label == "single-source") singletonSourceTab = node;
-				if (node.semantics.label == "single-target") singletonTargetTab = node;
-			}
-		});
+		if (singletonRoot != null) {
+			singletonRoot.walk(node -> {
+				if (node.styleType == "tabs") singletonTabs.push(node);
+				if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
+					if (node.semantics.label == "single-source") singletonSourceTab = node;
+					if (node.semantics.label == "single-target") singletonTargetTab = node;
+				}
+			});
+		}
 		var sourceTab = singletonSourceTab, targetTab = singletonTargetTab;
 		if (singletonTabs.length != 2 || sourceTab == null || targetTab == null) return failDock();
 		var singletonSourceId = sourceTab.id;
@@ -6921,7 +7575,9 @@ class FrameworkSmoke {
 		uiContext.pointerUp(ownPaneX, ownPaneY, 0);
 		if (dockInteraction(uiContext, singletonRoot).preview != null
 			|| uiContext.events.hasPointerCapture(singletonSourceId)
-			|| tabPlatformCaptureStates.length != 0) return failDock();
+			|| tabPlatformCaptureStates.length != 0) {
+			return failDock();
+		}
 		switch (singletonDock.root) {
 			case DockNode.Split(_, _, DockNode.Panel("single-source"), DockNode.Panel("single-target")):
 			default:
@@ -6935,20 +7591,28 @@ class FrameworkSmoke {
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
 		if (dockInteraction(uiContext, singletonRoot).preview != null
-			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
+			|| uiContext.events.hasPointerCapture(singletonSourceId)) {
+			return failDock();
+		}
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
 				if (ids.length != 2 || !ids.contains("single-source")
-					|| !ids.contains("single-target") || active != "single-source") return failDock();
+					|| !ids.contains("single-target") || active != "single-source") {
+					return failDock();
+				}
 			default:
 				return failDock();
 		}
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		singletonTargetTab = null;
-		if (singletonRoot != null) singletonRoot.walk(node -> {
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab
-				&& node.semantics.label == "single-target") singletonTargetTab = node;
-		});
+		if (singletonRoot != null) {
+			singletonRoot.walk(node -> {
+				if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab
+					&& node.semantics.label == "single-target") {
+					singletonTargetTab = node;
+				}
+			});
+		}
 		if (singletonTargetTab == null) return failDock();
 		targetBounds = singletonTargetTab.globalBounds();
 		uiContext.pointerDown(targetBounds.x + targetBounds.width * 0.5, targetBounds.y + targetBounds.height * 0.5, 0);
@@ -6957,12 +7621,14 @@ class FrameworkSmoke {
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		singletonSourceTab = null;
 		singletonTargetTab = null;
-		if (singletonRoot != null) singletonRoot.walk(node -> {
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
-				if (node.semantics.label == "single-source") singletonSourceTab = node;
-				if (node.semantics.label == "single-target") singletonTargetTab = node;
-			}
-		});
+		if (singletonRoot != null) {
+			singletonRoot.walk(node -> {
+				if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
+					if (node.semantics.label == "single-source") singletonSourceTab = node;
+					if (node.semantics.label == "single-target") singletonTargetTab = node;
+				}
+			});
+		}
 		sourceTab = singletonSourceTab;
 		targetTab = singletonTargetTab;
 		if (sourceTab == null || targetTab == null) return failDock();
@@ -6978,27 +7644,37 @@ class FrameworkSmoke {
 		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerLeave();
 		if (dockInteraction(uiContext, singletonRoot).preview != null
-			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
+			|| !uiContext.events.hasPointerCapture(singletonSourceId)) {
+			return failDock();
+		}
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		if (!uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
 		uiContext.pointerMove(targetX, targetY);
 		if (dockInteraction(uiContext, singletonRoot).preview == null) return failDock();
 		uiContext.pointerUp(targetX, targetY, 0);
 		if (dockInteraction(uiContext, singletonRoot).preview != null
-			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
+			|| uiContext.events.hasPointerCapture(singletonSourceId)) {
+			return failDock();
+		}
 		switch (singletonDock.root) {
 			case DockNode.Tabs(ids, active):
 				if (ids.length != 2 || !ids.contains("single-source")
-					|| !ids.contains("single-target") || active != "single-source") return failDock();
+					|| !ids.contains("single-target") || active != "single-source") {
+					return failDock();
+				}
 			default:
 				return failDock();
 		}
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		singletonTargetTab = null;
-		if (singletonRoot != null) singletonRoot.walk(node -> {
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab
-				&& node.semantics.label == "single-target") singletonTargetTab = node;
-		});
+		if (singletonRoot != null) {
+			singletonRoot.walk(node -> {
+				if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab
+					&& node.semantics.label == "single-target") {
+					singletonTargetTab = node;
+				}
+			});
+		}
 		if (singletonTargetTab == null) return failDock();
 		targetBounds = singletonTargetTab.globalBounds();
 		uiContext.pointerDown(targetBounds.x + targetBounds.width * 0.5, targetBounds.y + targetBounds.height * 0.5, 0);
@@ -7007,12 +7683,14 @@ class FrameworkSmoke {
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		singletonSourceTab = null;
 		singletonTargetTab = null;
-		if (singletonRoot != null) singletonRoot.walk(node -> {
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
-				if (node.semantics.label == "single-source") singletonSourceTab = node;
-				if (node.semantics.label == "single-target") singletonTargetTab = node;
-			}
-		});
+		if (singletonRoot != null) {
+			singletonRoot.walk(node -> {
+				if (node.semantics != null && node.semantics.role == AccessibilityRole.Tab) {
+					if (node.semantics.label == "single-source") singletonSourceTab = node;
+					if (node.semantics.label == "single-target") singletonTargetTab = node;
+				}
+			});
+		}
 		sourceTab = singletonSourceTab;
 		targetTab = singletonTargetTab;
 		if (sourceTab == null || targetTab == null) return failDock();
@@ -7026,30 +7704,43 @@ class FrameworkSmoke {
 		uiContext.pointerDown(sourceX, sourceY, 0);
 		uiContext.pointerMove(targetX, targetY);
 		if (dockInteraction(uiContext, singletonRoot).preview == null
-			|| !uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
+			|| !uiContext.events.hasPointerCapture(singletonSourceId)) {
+			return failDock();
+		}
 		// A header needs a drop indicator only while it is the current tab drop target.
 		var tabPreview = dockInteraction(uiContext, singletonRoot).preview;
 		if (tabPreview == null || tabPreview.targetPanelId != "single-target"
-			|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter))
+			|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter)) {
 			return failDock();
+		}
 		singletonRoot = uiContext.submit(singletonWorkspace, new LayoutFrame(640.0, 480.0));
 		var previewTab:Null<RenderNode> = null;
 		singletonRoot.walk(node -> {
 			if (node.semantics != null
 				&& node.semantics.role == AccessibilityRole.Tab
-				&& node.semantics.label == "single-target") previewTab = node;
+				&& node.semantics.label == "single-target") {
+				previewTab = node;
+			}
 		});
 		if (previewTab == null) return failDock();
 		var sawTabIndicator = false;
 		// The indicator goes on the strip's header, around the row that holds a closable tab's button and close slot.
 		var tabHeader:Null<RenderNode> = previewTab.parent?.parent;
-		if (tabHeader != null) for (child in tabHeader.children) if (child.visualKind == LayoutVisualKind.Custom
-			&& child.style.zIndex == 2) sawTabIndicator = true;
+		if (tabHeader != null) {
+			for (child in tabHeader.children) {
+				if (child.visualKind == LayoutVisualKind.Custom
+					&& child.style.zIndex == 2) {
+					sawTabIndicator = true;
+				}
+			}
+		}
 		if (!sawTabIndicator) return failDock();
 		uiContext.key(UiEventKind.KeyDown, UiKey.Escape);
 		if (dockInteraction(uiContext, singletonRoot).draggingPanelId != null
 			|| dockInteraction(uiContext, singletonRoot).preview != null
-			|| uiContext.events.hasPointerCapture(singletonSourceId)) return failDock();
+			|| uiContext.events.hasPointerCapture(singletonSourceId)) {
+			return failDock();
+		}
 		uiContext.setPointerCaptureHandler(null);
 		var changes = 0;
 		model.listen(() -> changes++);
@@ -7057,7 +7748,9 @@ class FrameworkSmoke {
 		var workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		if (workspaceRoot == null
 			|| hierarchyBuilds != 1 || viewportBuilds != 1 || viewportDockWidth < 300.0 || viewportDockWidth > 640.0
-			|| inspectorBuilds != 0 || consoleBuilds != 0 || model.activePanelId != "hierarchy") return failDock();
+			|| inspectorBuilds != 0 || consoleBuilds != 0 || model.activePanelId != "hierarchy") {
+			return failDock();
+		}
 		if (!model.activate("inspector") || changes != 1) return failDock();
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		if (workspaceRoot == null || inspectorBuilds != 1 || viewportBuilds != 1) return failDock();
@@ -7078,15 +7771,21 @@ class FrameworkSmoke {
 			|| !dockInteraction(uiContext, workspaceRoot).moveTabDrag("inspector",
 			11,
 			centerX,
-			centerY) || dockInteraction(uiContext, workspaceRoot).preview == null) return failDock();
+			centerY) || dockInteraction(uiContext, workspaceRoot).preview == null) {
+			return failDock();
+		}
 		// The drag preview must submit while the pointer is held, including when
 		// the target panel's own root is a Text or Box render node.
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		var sawDropPreview = false;
-		if (workspaceRoot != null) workspaceRoot.walk(node -> {
-			if (node.styleType == "dock-drop-preview"
-				&& node.visualKind == LayoutVisualKind.Custom) sawDropPreview = true;
-		});
+		if (workspaceRoot != null) {
+			workspaceRoot.walk(node -> {
+				if (node.styleType == "dock-drop-preview"
+					&& node.visualKind == LayoutVisualKind.Custom) {
+					sawDropPreview = true;
+				}
+			});
+		}
 		if (!sawDropPreview || !dockInteraction(uiContext, workspaceRoot).endTabDrag("inspector", 11, centerX, centerY))
 			return failDock();
 		if (!model.restore(snapshot)) return failDock();
@@ -7096,7 +7795,9 @@ class FrameworkSmoke {
 		DockWorkspaceStorage.save(model, storage, "editor");
 		if (!DockWorkspaceStorage.restore(model, storage, "editor") || DockWorkspaceStorage.restore(model,
 			storage,
-			"missing")) return failDock();
+			"missing")) {
+			return failDock();
+		}
 		var persisted = new DockWorkspaceModel();
 		persisted.register(new DockPanelDescriptor("known", "Known", false));
 		persisted.register(new DockPanelDescriptor("removed", "Removed"));
@@ -7104,7 +7805,9 @@ class FrameworkSmoke {
 		var persistedJson = persisted.snapshotJson();
 		persisted.unregister("removed");
 		if (!persisted.restoreJson(persistedJson) || persisted.isOpen("removed")
-			|| !persisted.isOpen("known") || persisted.activePanelId != "known") return failDock();
+			|| !persisted.isOpen("known") || persisted.activePanelId != "known") {
+			return failDock();
+		}
 		var transientTabs = ["start", "one", "two"],
 			transientRoot = DockNode.Split(DockSplitAxis.Horizontal,
 				0.72,
@@ -7117,7 +7820,7 @@ class FrameworkSmoke {
 			],
 				"one");
 		if (!filteredRoot.same(expectedFiltered)) return failDock();
-		var filteredSnapshot = new haxeon.ui.docking.DockWorkspaceSnapshot(transientRoot,
+		var filteredSnapshot = new DockWorkspaceSnapshot(transientRoot,
 			"start",
 			haxeon.ui.docking.DockWorkspaceSnapshot.CurrentVersion,
 			["start"]);
@@ -7129,12 +7832,16 @@ class FrameworkSmoke {
 		storage.save("broken", "not-json");
 		if (DockWorkspaceStorage.restoreOrDefault(fallback,
 			storage, "broken") || !fallback.isOpen("fallback")
-			|| fallback.activePanelId != "fallback") return failDock();
+			|| fallback.activePanelId != "fallback") {
+			return failDock();
+		}
 		workspaceRoot = uiContext.submit(workspace, new LayoutFrame(640.0, 480.0));
 		var inspectorTab:Null<RenderNode> = null;
 		workspaceRoot.walk(node -> {
 			if (inspectorTab == null && node.styleType == "button" && node.semantics != null
-				&& node.semantics.label == "Inspector") inspectorTab = node;
+				&& node.semantics.label == "Inspector") {
+				inspectorTab = node;
+			}
 		});
 		if (inspectorTab == null) return failDock();
 		var inspectorBounds = inspectorTab.globalBounds();
@@ -7144,7 +7851,9 @@ class FrameworkSmoke {
 		uiContext.pointerMove(inspectorX + 12.0, inspectorY);
 		uiContext.pointerUp(inspectorX + 12.0, inspectorY, 0);
 		if (dockInteraction(uiContext, workspaceRoot).draggingPanelId != null
-			|| model.activePanelId != "inspector" || !model.restore(snapshot)) return failDock();
+			|| model.activePanelId != "inspector" || !model.restore(snapshot)) {
+			return failDock();
+		}
 		if (!model.close("console") || model.isOpen("console") || !model.open("console", "viewport")) return failDock();
 		if (!model.restore(snapshot) || !model.isOpen("console") || model.activePanelId != "console") return failDock();
 		if (!model.setSplitRatio([], 0.6)) return failDock();
@@ -7164,7 +7873,9 @@ class FrameworkSmoke {
 		if (!closeResult.succeeded || model.isOpen("console")) return failDock();
 		var resetResult = commandRegistry.executeContext("workspace.reset", commandContext);
 		if (!resetResult.succeeded || !model.isOpen("hierarchy")
-			|| !model.isOpen("viewport") || model.isOpen("console") || !model.isOpen("inspector")) return failDock();
+			|| !model.isOpen("viewport") || model.isOpen("console") || !model.isOpen("inspector")) {
+			return failDock();
+		}
 		if (!model.restore(snapshot) || !model.isOpen("console")) return failDock();
 		var retainedInteraction:Null<DockWorkspaceInteraction> = null;
 		for (index in 0...20) {
@@ -7263,7 +7974,9 @@ class FrameworkSmoke {
 		dispatcher.setHitTestProvider((_, _) -> HitTest.pathTo(target));
 		dispatcher.pointerDown(globalPoint.x, globalPoint.y, 0);
 		if (order.join(",") != "root-capture,panel-capture,target,panel-bubble,root-bubble" || !near(rootLocalX,
-			expectedRoot.x) || !near(panelLocalX, expectedPanel.x) || !near(targetLocalX, localPoint.x)) return false;
+			expectedRoot.x) || !near(panelLocalX, expectedPanel.x) || !near(targetLocalX, localPoint.x)) {
+			return false;
+		}
 		return true;
 	}
 
@@ -7288,7 +8001,7 @@ class FrameworkSmoke {
 		sheet.transition(StyleProperty.Background, 0.1, Easing.Linear);
 		ui.setStyleSheet(sheet);
 		var outerBuilds = 0;
-		var view:View = new haxeon.ui.component.TrackedScope("transition-frames", () -> {
+		var view:View = new TrackedScope("transition-frames", () -> {
 			outerBuilds++;
 			return new Button("Hover me", null, () -> {});
 		});
@@ -7365,7 +8078,6 @@ private class SmokeListModel implements ListViewModel {
 		return 20.0 + (index % 3) * 4.0 + (index == changedExtentIndex.value ? 4.0 : 0.0);
 	}
 
-
 	public function totalExtent():Null<Float> return null;
 
 	public function bumpExtent(index:Int):Void {
@@ -7376,7 +8088,6 @@ private class SmokeListModel implements ListViewModel {
 		builtRows.push(index);
 		return new Text('Model row $index');
 	}
-
 
 	public function offsetBefore(index:Int):Float {
 		var result = 0.0;
@@ -7421,7 +8132,7 @@ private class SmokeTreeModel implements TreeViewModel {
 
 	public function extentAt(key:String):Float {
 		extentCalls++;
-		return key.indexOf(":child:") >= 0 ? 28.0 : 24.0;
+		return key.contains(":child:") ? 28.0 : 24.0;
 	}
 
 	public function buildItem(key:String):View {
@@ -7528,7 +8239,7 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 	}
 
 	public function parse(text:String):Null<Dynamic> {
-		var parts = (text == null ? "" : text).trim().split(",");
+		var parts = (text ?? "").trim().split(",");
 		if (parts.length != 3) return null;
 		// `Float` here is EffectParameterType's case, from the CustomEffect import: Float's statics are named by their class.
 		var x = FloatMethods.parse(parts[0].trim()).unwrapOr(FloatMethods.NaN);
@@ -7545,7 +8256,7 @@ private class SmokeVectorExtension implements PropertyEditorExtension {
 			value:PropertyValue,
 			context:BuildContext,
 			enabled:Bool,
-			@:escaping apply:PropertyValue->Void):View {
+			@:escaping apply:(PropertyValue) -> Void):View {
 		return new TextField(editableTextValue(value), _ -> {}, null, descriptor.label, enabled:,
 			onSubmit: text -> {
 				var parsed = parse(text);
@@ -7584,9 +8295,9 @@ private class SmokeHostApplication implements UiApplication {
 private class DockPanelSmoke implements Stateful<SmokePanelResource> {
 	public static final Kind = new StyleType("panel-resource");
 
-	final create:Void->Void;
-	final dispose:Void->Void;
-	public function new(@:escaping create:Void->Void, @:escaping dispose:Void->Void) {
+	final create:() -> Void;
+	final dispose:() -> Void;
+	public function new(@:escaping create:() -> Void, @:escaping dispose:() -> Void) {
 		this.create = create;
 		this.dispose = dispose;
 	}
@@ -7601,8 +8312,8 @@ private class DockPanelSmoke implements Stateful<SmokePanelResource> {
 }
 
 private class SmokePanelResource implements Disposable {
-	final release:Void->Void;
-	public function new(@:escaping release:Void->Void) this.release = release;
+	final release:() -> Void;
+	public function new(@:escaping release:() -> Void) this.release = release;
 	public function dispose():Void release();
 }
 
@@ -7663,7 +8374,6 @@ private class DecoratedButtonSmoke implements View {
 	}
 }
 
-
 /** What the UI overlay check's frame callback last saw. */
 private class OverlayFrames {
 	public var width = 0;
@@ -7704,7 +8414,7 @@ private class SmokeBuildCount {
 }
 
 /** A component root over observed state, as an application's (UiApplication). */
-private struct SmokeComponentRoot implements haxeon.ui.core.Component implements Equatable {
+private struct SmokeComponentRoot implements Component implements Equatable {
 	public static final Kind = new StyleType("smoke-root");
 
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
@@ -7718,14 +8428,14 @@ private struct SmokeComponentRoot implements haxeon.ui.core.Component implements
 	public function kind():StyleType
 		return Kind;
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		builds.value.count++;
 		return new Text(state.value.label).build(context);
 	}
 }
 
 /** A component root holding a resource until its state's label reads "Released". */
-private struct SmokeResourceRoot implements haxeon.ui.core.Component implements Equatable {
+private struct SmokeResourceRoot implements Component implements Equatable {
 	public static final Kind = new StyleType("resource-root");
 
 	final state:haxeon.ui.core.Shared<SmokeRootState>;
@@ -7739,7 +8449,7 @@ private struct SmokeResourceRoot implements haxeon.ui.core.Component implements 
 	public function kind():StyleType
 		return Kind;
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var counts = this.counts.value;
 		counts.count++;
 		if (state.value.label == "Released")
@@ -7749,18 +8459,18 @@ private struct SmokeResourceRoot implements haxeon.ui.core.Component implements 
 }
 
 /** A component root that writes, once it is laid out, the signal it read: it never settles. */
-private struct UnsettledRoot implements haxeon.ui.core.Component implements Equatable {
+private struct UnsettledRoot implements Component implements Equatable {
 	public static final Kind = new StyleType("unsettled-root");
 
-	final count:haxeon.ui.core.Shared<std.reactive.Signal<Int>>;
+	final count:haxeon.ui.core.Shared<Signal<Int>>;
 
-	public function new(count:std.reactive.Signal<Int>)
+	public function new(count:Signal<Int>)
 		this.count = new haxeon.ui.core.Shared(count);
 
 	public function kind():StyleType
 		return Kind;
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var signal = count.value, seen = signal.value;
 		context.afterBuild(() -> signal.value = seen + 1);
 		return new Text('$seen').build(context);

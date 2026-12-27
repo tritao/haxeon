@@ -61,12 +61,12 @@ function checkLanes(expected:Array<Int>, tiny:Array<LaneTiny>, mixed:Array<LaneM
 			if (n % 2 == 0) {
 				if (optional == null || (cast optional.a:Int) != ((n + 5) & 255)) return false;
 			}
-				else if (optional != null) return false;
+			else if (optional != null) return false;
 			var value = nullable[i];
 			if (n % 3 == 0) {
 				if (value != null) return false;
 			}
-				else if (value == null || value.number != n || value.owner != owner) return false;
+			else if (value == null || value.number != n || value.owner != owner) return false;
 		}
 	}
 	return true;

@@ -35,7 +35,7 @@ class ControlsPage {
 
 		explorer.pageHeading(items, "Controls",
 			"Focus, hover, pressed, selected and disabled states are part of each widget.");
-		if (explorer.state.visualPropertyInputs)
+		if (explorer.state.visualPropertyInputs) {
 			items.push(explorer.keyed("inspector-fields", explorer.panel("inspector-fields-card", [
 				explorer.keyed("heading", explorer.heading("Inspector input contrast")),
 				explorer.keyed("enabled-label", explorer.label("Enabled values")),
@@ -45,6 +45,7 @@ class ControlsPage {
 				explorer.keyed("disabled-label", explorer.label("Disabled value")),
 				explorer.keyed("disabled", propertyInput("disabled-value", "0.1", false))
 			])));
+		}
 
 		items.push(explorer.keyed("controls-row", Row([explorer.keyed("buttons",
 			explorer.panel("buttons-card", [explorer.keyed("heading", explorer.heading("Buttons")),
@@ -192,9 +193,10 @@ class ControlsPage {
 				explorer.keyed("live", explorer.caption(liveLabel))
 			], explorer.rowStyle(8.0)))
 		];
-		if (controls.checked)
+		if (controls.checked) {
 			children.push(explorer.keyed("details",
 				explorer.caption('Density: $densityLabel · Variant: $variant · Priority: $statusLabel')));
+		}
 		return Column(children, cardStyle);
 	}
 

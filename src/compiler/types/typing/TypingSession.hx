@@ -849,7 +849,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 */
 	public function typeOwnerSpecializationParts(name:String, origin:compiler.syntax.Ast.AstClass,
 			type:() -> RetainedFromPrevious.OwnerSpecialization,
-			?waits:String->Bool):RetainedFromPrevious.OwnerSpecialization {
+			?waits:(String) -> Bool):RetainedFromPrevious.OwnerSpecialization {
 		var recorder = reads();
 		if (recorder != null) {
 			recorder.begin(name, false);
@@ -944,8 +944,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			privateAccessDepth: context == null ? 0 : context.privateAccessDepth,
 			nullSafetyOffDepth: context == null ? 0 : context.nullSafetyOffDepth,
 			generatedDepth: context == null ? 0 : context.generatedDepth,
-			structureSwitches: context == null
-				|| context.structureSwitches == null ? 0 : context.structureSwitches.length,
+			structureSwitches: (context == null
+				|| context.structureSwitches == null) ? 0 : context.structureSwitches.length,
 			nullSafetyFindings: nullSafety.findings.length
 		};
 	}
@@ -1539,7 +1539,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 		The enums declared in the file at `path`. A bare case name resolves against its own file's enums, so this replaces
 		a scan of every enum in the program for each identifier typed. `declarations.enums` is final, so the index lasts
 		until the next `bindSemantic`.
-	**/
+	 **/
 	public inline function enumsInFile(path:String):Array<{name:String, declaration:compiler.syntax.Ast.AstEnum}>
 		return env.enumsInFile(path, enumDecls, declarations != null && declarations.isLazy(), reads());
 
@@ -1857,7 +1857,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * Registers the uses recorded since `from` (`deferParameterUse`) for the types `map` gives them: one that still names a type
 	 * parameter is an enclosing elaboration's (a local generic function's in a generic body), recorded again.
 	 */
-	public function elaborateParameterUses(from:Int, map:CompilerType->CompilerType):Void
+	public function elaborateParameterUses(from:Int, map:(CompilerType) -> CompilerType):Void
 		for (use in output.takeParameterUses(from)) {
 			var type = map(use.type);
 			if (use.isEnum)
@@ -1890,8 +1890,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			valueIds:Array<compiler.types.TypedBody.TypedExprId>, shape:compiler.types.TypedAst.DecisionShape,
 			type:CompilerType, span:compiler.core.Source.SourceSpan,
 			@:escaping makeId:(compiler.types.TypedBody.TypedBodyBuilder, Array<CompilerType>,
-		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody
-		.TypedExprId {
+		Array<compiler.types.TypedBody.TypedExprId>) -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
 		var decision = new compiler.types.TypedAst.ParameterDecision(types, currentContext, shape, makeId),
 			viewId = compiler.types.TypedAst.ParameterDecision.viewId(b, shape, valueIds, type, span);
 		return b.emitParameterOperationIds(Represented(decision), b.commitExprIds([viewId]), 1, type, span);
@@ -1904,7 +1903,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	public function elaborateDecisionId(b:compiler.types.TypedBody.TypedBodyBuilder,
 			decision:compiler.types.TypedAst.ParameterDecision,
 			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
-			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId {
+			@:escaping map:(CompilerType) -> CompilerType):compiler.types.TypedBody.TypedExprId {
 		var context = decision.context, previous = context.localTypeRepresentation;
 		context.localTypeRepresentation = map;
 		try {
@@ -1930,7 +1929,8 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * name until then (`elaborateParameterName`). An elaborated `Channel<Int>` body, typed with its own `T`, calls `isOk` of
 	 * `Result<Int, ChannelError>`.
 	 */
-	public function representedName(type:CompilerType, @:escaping name:CompilerType->String, now:Bool = false):String {
+	public function representedName(type:CompilerType, @:escaping name:(CompilerType) -> String,
+			now:Bool = false):String {
 		function represented(known:CompilerType):String {
 			var closed = helperType(known);
 			if (!TypeRepresentation.mentionsTypeParameter(closed))
@@ -1946,7 +1946,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 	 * The name the provisional `provisional` (`representedName`) stands for in a body whose type parameters `map` substitutes:
 	 * provisional again where the substituted type still names one, which an enclosing elaboration substitutes.
 	 */
-	public function elaborateParameterName(provisional:String, map:CompilerType->CompilerType):String {
+	public function elaborateParameterName(provisional:String, map:(CompilerType) -> CompilerType):String {
 		var deferred = output.deferredParameterName(provisional);
 		if (deferred == null)
 			throw new InternalError('Unknown provisional name "$provisional"');
@@ -2092,7 +2092,7 @@ class TypingSession implements compiler.types.analysis.PurityInference.PurityNam
 			body.parameters = currentContext.parameters;
 		}
 		// A unit's outermost body: a top-level one, or a declaration's unit typed on demand inside another body.
-		if (unit && (bodyContexts.length == 1 || !output.shared && bodyContexts.length == output.baseDepth)) {
+		if (unit && (bodyContexts.length == 1 || (!output.shared && bodyContexts.length == output.baseDepth))) {
 			programOutput.records.typedUnits.set(name, true);
 			if (addedTypedUnits != null)
 				addedTypedUnits.push(name);

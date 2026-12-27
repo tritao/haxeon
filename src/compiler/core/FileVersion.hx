@@ -23,7 +23,7 @@ class FileVersion {
 	 * `read(path)` from a moment the file's version held still across, trying `attempts` times; null when a write overlapped
 	 * every attempt. A missing file fails as `read` fails on it.
 	 */
-	public static function unchangedRead<T>(path:String, read:String->T, attempts:Int):Null<T> {
+	public static function unchangedRead<T>(path:String, read:(String) -> T, attempts:Int):Null<T> {
 		for (_ in 0...attempts) {
 			var before = FileStamp.read(path), text = read(path), after = FileStamp.read(path);
 			if (before != null && after != null && before.compare(after) == 0)

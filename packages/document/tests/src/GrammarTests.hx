@@ -230,9 +230,11 @@ function valueOf(source:String):Expression return Document.parse('a { x = $sourc
 		.match(Binary("||", _, Binary("&&", _, Binary("==", Not(_), _)))));
 	Expect.that(valueOf("!(a.x || b.x)").match(Not(Binary("||", _, _))));
 	Expect.that(valueOf("-a.x<=-1mm").match(Binary("<=", Negative(_), Negative(_))));
-	for (op in ["==", "!=", "<", "<=", ">", ">="]) switch valueOf('#a $op "b"') {
-		case Binary(found, Reference("a"), Text("b")): Expect.equal(found, op);
-		default: throw Exception(op);
+	for (op in ["==", "!=", "<", "<=", ">", ">="]) {
+		switch valueOf('#a $op "b"') {
+			case Binary(found, Reference("a"), Text("b")): Expect.equal(found, op);
+			default: throw Exception(op);
+		}
 	}
 	expectProblem("a { x = 1 < 2 < 3 }", "<", 'Comparisons do not chain: join two with "&&"');
 	expectProblem("a { x = 1 == 2 != true }", "!=", 'Comparisons do not chain: join two with "&&"');

@@ -38,7 +38,6 @@ class NativeLayout {
 			default: null;
 		};
 
-
 	/** The source name of the native scalar tagged `tag` (`"u8"` is `UInt8`): the inverse of `scalarTag`. */
 	public static function scalarName(tag:String):String
 		return switch tag {

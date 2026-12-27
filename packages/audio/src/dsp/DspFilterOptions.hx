@@ -24,8 +24,10 @@ class DspFilterOptions {
 
 	/** Nominal linear SVF Q, [0.5, 100]. Drive suppresses the measured resonance peak. */
 	public function setQ(q:Float):DspFilterOptions {
-		if (!q.isFinite() || q < 0.5 || q > 100) throw BindingError.invalidArgument("DspFilterOptions.setQ",
-			"SVF Q must be 0.5..100");
+		if (!q.isFinite() || q < 0.5 || q > 100) {
+			throw BindingError.invalidArgument("DspFilterOptions.setQ",
+				"SVF Q must be 0.5..100");
+		}
 		// Daisy's damping is 2*(1-resonance^(1/4)); keep its domain behind the facade.
 		resonance = (1 - 0.5 / q).pow(4);
 		return this;

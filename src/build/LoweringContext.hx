@@ -1,9 +1,6 @@
 package build;
 
 import build.BuildEnvironment;
-import build.BuildSession;
-import build.Sdk;
-import build.TargetLayout;
 import build.native.NativeCMakeProvider.CMakeTree;
 import project.ResolvedProject;
 

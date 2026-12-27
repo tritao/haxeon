@@ -58,9 +58,10 @@ class ResourceAsset implements Disposable {
 	public function copyData():Bytes {
 		ensureLive();
 		var byteCount = size();
-		if (byteCount > 0x7fffffff)
+		if (byteCount > 0x7fffffff) {
 			throw BindingError.invalidArgument("ResourceAsset.copyData",
 				"NativeKit resource asset is too large for a Haxe byte buffer");
+		}
 		var bytes = Bytes.alloc(byteCount.toInt());
 		NativeKit.nk_resource_asset_copy_data_checked(value, bytes, byteCount);
 		return bytes;

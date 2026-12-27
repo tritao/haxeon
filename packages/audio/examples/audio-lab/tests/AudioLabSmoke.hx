@@ -36,10 +36,11 @@ function main():Void {
 	}
 	// DaisySP release is an exponential time constant, not time to silence.
 	for (_ in 0...1000) lab.advance(0.01);
-	if (lab.activeVoices != 0 || lab.peak > 0.001)
+	if (lab.activeVoices != 0 || lab.peak > 0.001) {
 		throw new Exception("Audio Lab replacement voices did not release: active=" + lab.activeVoices + " peak="
 			+ lab.peak
 			+ " frame=" + lab.frame);
+	}
 
 	lab.toggleTracker();
 	lab.advance(0.25);

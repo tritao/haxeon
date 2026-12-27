@@ -82,18 +82,18 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 	public final selectedIndex:Int;
 
 	/** Called with the newly selected index when the user selects an item. */
-	public final onSelectionChanged:Null<Handler<Int->Void>>;
+	public final onSelectionChanged:Null<Handler<(Int) -> Void>>;
 
 	/**
 	 * Called with an item's index when the user activates it, by Enter or Space, or by a primary click with
 	 * `activateOnClick`.
 	 */
-	public final onItemActivated:Null<Handler<Int->Void>>;
+	public final onItemActivated:Null<Handler<(Int) -> Void>>;
 	/** Opt in for launcher lists whose primary click invokes the selected item. */
 	public final activateOnClick:Bool;
 
 	/** Called with each scroll event the list handles. */
-	public final onScroll:Null<Handler<UiEvent->Void>>;
+	public final onScroll:Null<Handler<(UiEvent) -> Void>>;
 
 	internal final fallbackViewportHeight:Float;
 	final itemMetadata:Null<Shared<ListViewItemMetadata>>;
@@ -107,16 +107,17 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
 			selectedIndex:Int = -1,
-			?onSelectionChanged:Int->Void,
-			?onItemActivated:Int->Void,
+			?onSelectionChanged:(Int) -> Void,
+			?onItemActivated:(Int) -> Void,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata,
 			activateOnClick:Bool = false,
-			?onScroll:UiEvent->Void,
+			?onScroll:(UiEvent) -> Void,
 			?listController:ListController) {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
-			|| selectedIndex < -1)
+			|| selectedIndex < -1) {
 			throw Exception("ListView requires model, and valid viewport height");
+		}
 		this.model = Shared(model);
 		this.itemMetadata = itemMetadata == null ? null : Shared(itemMetadata);
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
@@ -126,7 +127,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 		this.selectedIndex = selectedIndex;
 		this.onSelectionChanged = onSelectionChanged == null ? null : Handler(onSelectionChanged);
 		this.onItemActivated = onItemActivated == null ? null : Handler(onItemActivated);
-		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization ?? VirtualizationPolicy();
 		this.activateOnClick = activateOnClick;
 		this.onScroll = onScroll == null ? null : Handler(onScroll);
 	}
@@ -168,8 +169,7 @@ struct ListView implements Stateful<ListViewState> implements Equatable {
 
 	internal function itemEnabled(index:Int):Bool return itemMetadata == null || itemMetadata.value.enabledAt(index);
 
-	internal function itemLabel(index:Int):Null<String> return itemMetadata == null
-		? null : itemMetadata.value.labelAt(index);
+	internal function itemLabel(index:Int):Null<String> return itemMetadata?.value?.labelAt(index);
 
 	static function defaultViewportStyle(height:Float):LayoutStyle {
 		var result = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(height)};
@@ -206,7 +206,7 @@ class ListViewState implements Disposable {
 
 	public function dispose():Void {
 		var list = attached;
-		if (list != null) list.detach(this);
+		list?.detach(this);
 		attached = null;
 	}
 }
@@ -264,7 +264,6 @@ class ListController {
 
 	/** A controller with nothing selected, for one list to attach. */
 	public function new() {}
-
 
 	/** Selects an item, or clears the selection with -1. Returns whether the selection changed. */
 	public function select(index:Int):Bool {
@@ -337,7 +336,7 @@ class ListController {
 	internal function shownSelection():Int {
 		var list = required();
 		var current = selected;
-		return current < -1 || current >= cachedCount || current >= 0 && !list.itemEnabled(current) ? -1 : current;
+		return current < -1 || current >= cachedCount || (current >= 0 && !list.itemEnabled(current)) ? -1 : current;
 	}
 
 	internal function rowBuilt(context:BuildContext, index:Int, id:NodeId):Void {
@@ -408,8 +407,10 @@ class ListController {
 		shownFirst = window.first;
 		shownLast = window.last;
 		// A kept row does not run again, so its node stays recorded; only rows that left the window are forgotten.
-		for (index in [for (index in itemIds.keys()) index]) if (index < window.first || index >= window.last)
-			itemIds.remove(index);
+		for (index in [for (index in itemIds.keys()) index]) {
+			if (index < window.first || index >= window.last)
+				itemIds.remove(index);
+		}
 		range.first = window.first;
 		range.last = window.last;
 		range.before = window.count > 0 ? window.startOffset(window.first) : 0.0;
@@ -435,7 +436,7 @@ class ListController {
 
 	internal function ensureModelMetrics(?context:BuildContext):Void {
 		if (modelDependencies.current() && cachedCount >= 0 && extentIndex != null) {
-			if (context != null) context.retainDependencies(modelDependencies);
+			context?.retainDependencies(modelDependencies);
 			return;
 		}
 		var list = required();
@@ -445,7 +446,9 @@ class ListController {
 		if (count < 0) throw Exception("ListView model count must be non-negative");
 		var estimatedExtent = model.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw Exception("ListView estimated extent must be finite and positive");
+			|| !finite(estimatedExtent)) {
+			throw Exception("ListView estimated extent must be finite and positive");
+		}
 		cachedUniform = model.extentIsUniform();
 		cachedCount = count;
 		extentIndex = VirtualExtentIndex(count,
@@ -490,7 +493,9 @@ class ListController {
 				context.dependenciesSince(mark, dependencies);
 			}
 			if (extent <= 0.0
-				|| !finite(extent)) throw Exception('ListView extent for index $index must be finite and positive');
+				|| !finite(extent)) {
+				throw Exception('ListView extent for index $index must be finite and positive');
+			}
 			extentCache.set(itemKey, extent);
 			if (indexMetrics.setExtent(index, extent)) {
 				changed = true;
@@ -549,7 +554,6 @@ private class ListRows implements VirtualRows {
 private struct ListViewRow implements Component implements Equatable {
 	/** The kind of component it is, "list-view-row". */
 	public static final Kind = StyleType("list-view-row");
-
 
 	public function new(final list:Shared<ListController>, final model:Shared<ListViewModel>, final itemKey:String,
 			final setSize:Int,

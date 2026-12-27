@@ -194,12 +194,10 @@ class IrStageHooks {
 	/** `--check-reuse`: stage `name`, which keeps the places of the functions it is given (`placesKept`), left `given` in `now`. */
 	public static function checkPlaces(name:String, given:Array<IrFunction>, now:Array<IrFunction>):Void {
 		if (now.length < given.length)
-			throw new compiler.core
-				.InternalError('--check-reuse: stage $name keeps the places of its functions but dropped some');
+			throw new compiler.core.InternalError('--check-reuse: stage $name keeps the places of its functions but dropped some');
 		for (index in 0...given.length)
 			if (now[index] != given[index])
-				throw new compiler.core
-					.InternalError('--check-reuse: stage $name keeps the places of its functions but replaced '
+				throw new compiler.core.InternalError('--check-reuse: stage $name keeps the places of its functions but replaced '
 					+ given[index].name + ' at $index');
 	}
 }
@@ -249,10 +247,10 @@ class IrAssemblyStage extends IrStageHooks {
 	 * Where the functions whose places the stage keeps (`IrStageHooks.placesKept`) end, read before it runs: the length of its input
 	 * unless `keepsPlaces` names a place of the assembly's, before which the stage keeps them and from which it may rewrite them.
 	 */
-	var placesEnd:Null<IrAssembly->Int> = null;
+	var placesEnd:Null<(IrAssembly) -> Int> = null;
 
 	/** The stage leaves each function it is given in its place (`IrStageHooks.placesKept`), or each before `end` when given. */
-	public function keepsPlaces(?end:IrAssembly->Int):IrAssemblyStage {
+	public function keepsPlaces(?end:(IrAssembly) -> Int):IrAssemblyStage {
 		placesKept = true;
 		placesEnd = end;
 		return this;
@@ -504,13 +502,13 @@ class IrStageList {
 				}
 			}
 
-			var onLeaderDone:Null<Array<IrFunction>->Void> = stage.donePass == null ? null : fns -> {
+			var onLeaderDone:Null<(Array<IrFunction>) -> Void> = stage.donePass == null ? null : fns -> {
 				program.functions = fns;
 				var done = stage.donePass;
 				if (done != null)
 					program = done(program, leader);
 			};
-			var onFollowerDone:Null<Array<Null<Array<IrFunction>->Void>>> = null;
+			var onFollowerDone:Null<Array<Null<(Array<IrFunction>) -> Void>>> = null;
 			for (fIndex in 0...followerStages.length) {
 				var fStage = followerStages[fIndex], fPass = followers[fIndex];
 				if (fStage.donePass != null) {
@@ -635,13 +633,13 @@ class IrAssemblyStageList {
 						}
 					}
 
-					var onLeaderDone:Null<Array<IrFunction>->Void> = stage.donePass == null ? null : fns -> {
+					var onLeaderDone:Null<(Array<IrFunction>) -> Void> = stage.donePass == null ? null : fns -> {
 						assembly.functions = fns;
 						var done = stage.donePass;
 						if (done != null)
 							done(assembly, leader);
 					};
-					var onFollowerDone:Null<Array<Null<Array<IrFunction>->Void>>> = null;
+					var onFollowerDone:Null<Array<Null<(Array<IrFunction>) -> Void>>> = null;
 					for (fIndex in 0...followerStages.length) {
 						var fStage = followerStages[fIndex], fPass = followers[fIndex];
 						if (fStage.donePass != null) {

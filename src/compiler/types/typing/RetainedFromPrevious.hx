@@ -27,7 +27,7 @@ typedef RetainedTypes = {
 	What unchanged code still takes from the previous typed program: the generated classes it refers to (generic owners and
 	other classes no source declares), and the enum specializations it uses. The typer asks for these again when it types the
 	program, so they are built from the current declarations and nothing else of the previous program is kept.
-**/
+ **/
 typedef RetainedFromPrevious = {
 	/** The last build's typed declarations, which the generated classes and enum specializations are taken from. */
 	final declarations:compiler.types.TypedDeclarations;
@@ -40,7 +40,7 @@ typedef RetainedFromPrevious = {
 	 * In a build compilation units gave bodies, which hold more than it reaches: what the kept bodies typing reached since this was
 	 * last asked take besides, or null for nothing. Null when `classes` and `enums` are all there is.
 	 */
-	final ?takenSince:Null<Void->Null<RetainedTypes>>;
+	final ?takenSince:Null<() -> Null<RetainedTypes>>;
 
 	/**
 	 * The generated helpers the build keeps without typing them again, by name: not selected or invalidated, nor made for an origin

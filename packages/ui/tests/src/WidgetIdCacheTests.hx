@@ -36,11 +36,15 @@ private class ParityKeep implements NodeIdKeep {
 		for (frame in 0...8) {
 			keep.parity = frame & 1;
 			keep.all = false;
-			for (i in 0...localKeys.length) if (scope.cachedNodeId(localKeys[i]) == null)
-				scope.cacheNodeId(scope.nodePath(localKeys[i]), ids[i]);
+			for (i in 0...localKeys.length) {
+				if (scope.cachedNodeId(localKeys[i]) == null)
+					scope.cacheNodeId(scope.nodePath(localKeys[i]), ids[i]);
+			}
 			scope.pruneIds(keep);
 			if (scope.cachedIds() != 128
-				|| scope.cachedEntries() != 128) throw new Exception("A prune keeps one parity and its paths");
+				|| scope.cachedEntries() != 128) {
+				throw new Exception("A prune keeps one parity and its paths");
+			}
 			for (i in 0...localKeys.length) {
 				var kept = scope.cachedNodeId(localKeys[i]);
 				if ((i & 1) == keep.parity ? kept != ids[i] : kept != null)

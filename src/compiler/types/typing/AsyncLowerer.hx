@@ -188,7 +188,7 @@ class AsyncLowerer {
 		plan.states[id].rewritten = slotWrites.slice(mark);
 
 	/** What `rewrite` makes of the loop at `s`, which stays a loop within a state. */
-	function rewriteLoop<T>(s:SourceSpan, rewrite:Void->T):T {
+	function rewriteLoop<T>(s:SourceSpan, rewrite:() -> T):T {
 		var mark = slotWrites.length, loop = rewrite();
 		plan.recordLoop(s.start, slotWrites.slice(mark));
 		return loop;
@@ -214,7 +214,7 @@ class AsyncLowerer {
 		emit(Continue(s));
 	}
 
-	function emitStoreSlot(slot:TemporaryLocal, value:AstExpression, s:SourceSpan, ?type:Null<AstType>):Void {
+	function emitStoreSlot(slot:TemporaryLocal, value:AstExpression, s:SourceSpan, ?type:AstType):Void {
 		var tmp = temporaries.make('__async_tmp_${nextId++}');
 		var declType:Null<AstType> = (type == null || type.match(InferredType)) ? null : type;
 		emit(TemporaryDeclaration(tmp, declType, value, s));

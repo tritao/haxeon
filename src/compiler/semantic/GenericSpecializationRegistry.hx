@@ -1,7 +1,6 @@
 package compiler.semantic;
 
 import compiler.core.InternalError;
-import compiler.semantic.SemanticSignature;
 import compiler.types.Type.CompilerType;
 import haxe.io.Bytes;
 import haxe.io.BytesInput;
@@ -178,7 +177,7 @@ class GenericSpecializationRegistry {
 	static function spellRequest(request:GenericSpecializationRequest):String {
 		function part(value:String):String
 			return value.length + ":" + value;
-		function sorted<T>(map:Map<String, T>, spell:T->String):String {
+		function sorted<T>(map:Map<String, T>, spell:(T) -> String):String {
 			var entries = [for (key => value in map) part(key) + part(spell(value))];
 			entries.sort(Reflect.compare);
 			return entries.join(",");

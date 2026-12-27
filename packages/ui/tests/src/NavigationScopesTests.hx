@@ -78,7 +78,6 @@ class NavigationScopesMain {
 		return transform == null ? 0.0 : transform.ty;
 	}
 
-
 	public static function navigationScopeMotion():Void {
 		var ui = new UiContext(LayoutSession.create());
 		ui.verifyRetentionEvery = 1;
@@ -113,16 +112,19 @@ class NavigationScopesMain {
 		ui.submit(new KeyedRoot("stack", buildStack), frame);
 		root = ui.root;
 		if (root == null || find(root, "screen-detail") == null
-			|| find(root, "screen-home") == null) return Expect.fail("check 6");
+			|| find(root, "screen-home") == null) {
+			return Expect.fail("check 6");
+		}
 		frame.deltaSeconds = 0.05;
 		for (_ in 0...20) ui.submit(new KeyedRoot("stack", buildStack), frame);
 		root = ui.root;
 		if (controller.transitionKind != 0) return Expect.fail("check 7");
 		if (root == null || find(root, "screen-detail") == null
-			|| find(root, "screen-home") != null) return Expect.fail("check 8");
+			|| find(root, "screen-home") != null) {
+			return Expect.fail("check 8");
+		}
 		ui.dispose();
 	}
-
 
 	/** A screen below the top stays mounted: popped back to, it has the state it was left with. */
 	public static function screensBelowTheTopKeepTheirState():Void {
@@ -222,7 +224,7 @@ class NavigationScopesMain {
 		ui.submit(new KeyedRoot("restyled", build), frame);
 		var restyled = false;
 		var root = ui.root;
-		if (root != null) root.walk(node -> if (node.styleId == "second") restyled = true);
+		root?.walk(node -> if (node.styleId == "second") restyled = true);
 		if (!restyled) return Expect.fail("the sliding stack kept its old style id");
 		ui.dispose();
 	}

@@ -198,8 +198,8 @@ class AbstractConversionGraph {
 
 	/** Whether a value of `actual` widens to `target`: Int as a Float or a class as its base. */
 	function widens(actual:CompilerType, target:CompilerType):Bool
-		return actual.match(TInt) && target.match(TFloat) || isNominal(actual) && isNominal(target)
-			&& declarations.inheritance.reaches(actual, target);
+		return (actual.match(TInt) && target.match(TFloat)) || (isNominal(actual) && isNominal(target)
+			&& declarations.inheritance.reaches(actual, target));
 
 	static function isAbstract(type:CompilerType):Bool
 		return type.match(TAbstract(_, _, _));

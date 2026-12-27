@@ -32,7 +32,6 @@ class ThreadLocal<T> {
 	public function new()
 		handle = nativeTlsAlloc(true);
 
-
 }
 
 @:hlNative("std", "tls_alloc")

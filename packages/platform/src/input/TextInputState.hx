@@ -67,9 +67,8 @@ class TextInputState {
 			document_length = documentLength,
 			selection_start = selectionStart,
 			selection_end = selectionEnd,
-			composition_start = compositionStart == null
-				? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionStart,
-			composition_end = compositionEnd == null ? NativeKitConstants.NK_TEXT_POSITION_NONE : compositionEnd,
+			composition_start = compositionStart ?? NativeKitConstants.NK_TEXT_POSITION_NONE,
+			composition_end = compositionEnd ?? NativeKitConstants.NK_TEXT_POSITION_NONE,
 			input_type = inputType,
 			flags,
 			action,

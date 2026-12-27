@@ -104,7 +104,7 @@ class IrProgramInitializers {
 			classOrder:Null<Array<String>>,
 			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
 			?warnings:Array<compiler.core.Diagnostic>,
-			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
+			?references:(IrFunction) -> StaticInitializationOrder.IrStaticReferences,
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
@@ -239,7 +239,7 @@ class IrProgramInitializers {
 	 * a field a constructor assigns keeps its zero value. `published(class)` tells whether the running module has the class,
 	 * `publishedField(class, field)` whether it has the field; a class it lacks needs no migration.
 	 */
-	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:String->Bool,
+	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:(String) -> Bool,
 			publishedField:(String, String) -> Bool):Array<IrFunction> {
 		var functions:Array<IrFunction> = [],
 			values:Map<String, Bool> = [for (entry in typed.classes) if (entry.isValue) entry.name => true];

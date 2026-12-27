@@ -24,7 +24,9 @@ internal class ExpressionMatch {
 
 	function sameItems(a:Array<Expression>, b:Array<Expression>):Bool {
 		if (a.length != b.length) return false;
-		for (i in 0...a.length) if (!same(a[i], b[i])) return false;
+		for (i in 0...a.length) {
+			if (!same(a[i], b[i])) return false;
+		}
 		return true;
 	}
 

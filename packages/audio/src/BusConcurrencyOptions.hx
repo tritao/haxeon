@@ -20,9 +20,10 @@ class BusConcurrencyOptions {
 
 	@:allow(haxeon.audio.Bus)
 	private function nativeValue():NativeBusConcurrencyOptions {
-		if (maxVoices < 0)
+		if (maxVoices < 0) {
 			throw BindingError.invalidArgument("BusConcurrencyOptions.nativeValue",
 				"Audio bus maxVoices must be non-negative");
+		}
 		var result = NativeBusConcurrencyOptions {
 			struct_size = NativeBusConcurrencyOptions.byteSize(),
 			max_voices = maxVoices,

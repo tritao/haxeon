@@ -45,7 +45,7 @@ class HlFunctionEquality {
 			return 'debug assignment counts ${Std.int(aAssign.length / 3)} and ${Std.int(bAssign.length / 3)}';
 		var at = 0;
 		while (at < aAssign.length) {
-			if (indexed && aAssign[at] != bAssign[at] || aAssign[at + 1] != bAssign[at + 1]
+			if ((indexed && aAssign[at] != bAssign[at]) || aAssign[at + 1] != bAssign[at + 1]
 				|| aAssign[at + 2] != bAssign[at + 2])
 				return 'debug assignment ${Std.int(at / 3)} differs';
 			at += 3;

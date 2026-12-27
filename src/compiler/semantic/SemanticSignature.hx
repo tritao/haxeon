@@ -209,8 +209,8 @@ class SemanticSignature {
 			+ (fn.isAbstract == true ? " abstract" : "")
 			+ (fn.isInline == true ? " inline" : "")
 			+ (fn.visibility == AstVisibility.Unwritten ? "" : " " + fn.visibility.modifier())
-			+ (typeParameters == null
-			|| typeParameters.length == 0 ? ""
+			+ ((typeParameters == null
+			|| typeParameters.length == 0) ? ""
 			: '<${[for (parameter in typeParameters) parameter + parsedConstraint(fn, parameter, definitions)].join(",")}>')
 			+ "(" // Whether an argument may be omitted is part of the signature: callers are checked against the arity range.
 			+ [for (argument in fn.arguments) parsedArgument(argument, definitions)].join(",") + ")->"

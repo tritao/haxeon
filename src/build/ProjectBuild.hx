@@ -3,7 +3,6 @@ package build;
 import build.BuildEnvironment.BuildProfile;
 import build.BuildScope;
 import build.LoweringContext;
-import build.PlanLowerer;
 import build.execution.ActionFingerprint;
 import build.execution.ActionResult.ExecutionResult;
 import build.execution.ExecutionAction;
@@ -146,8 +145,8 @@ class ProjectBuild {
 			buildTarget, null,
 			instrument ? project.manifest.instrument : null),
 			plan = BuildPlanner.project(project, BuildIntent.Build, environment.target,
-				nativesFromHost || scope == Check
-				|| scope == CompilerOnly ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
+				(nativesFromHost || scope == Check
+				|| scope == CompilerOnly) ? NativeArtifactDemand.None : NativeArtifactDemand.Shared,
 				options.aheadOfTime == true, nativesFromHost, options.consoleProgram == true,
 				skipUnsupportedWasmNative),
 			lowerStarted = Sys.time() * 1000.0;
@@ -216,7 +215,7 @@ class ProjectBuild {
 	/**
 		An `Edit` build: each compile runs unchecked, after its recorded fingerprint is dropped, and records its fingerprint when the
 		watch is idle. The digest store is written then too.
-	**/
+	 **/
 	static function executeEdit(plan:ExecutionPlan, environment:BuildEnvironment, jobs:Int, session:BuildSession,
 			verbosity:Verbosity):ExecutionResult {
 		var target = environment.target.toString(), buildRoot = environment.buildRoot;

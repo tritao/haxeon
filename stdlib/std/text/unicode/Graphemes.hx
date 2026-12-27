@@ -7,7 +7,7 @@ import std.text.unicode.Unicode;
 	Extended grapheme clusters, the user-perceived characters of UAX #29, by its rules GB3 to GB999 (with GB9c, the Indic
 	conjuncts, and GB11, the emoji ZWJ sequences), read from `Unicode.graphemeBreak`. ASCII text other than a CR before a
 	LF breaks after every code point and never reads the table.
-**/
+ **/
 internal class Graphemes {
 	static inline final CR = 1;
 	static inline final LF = 2;

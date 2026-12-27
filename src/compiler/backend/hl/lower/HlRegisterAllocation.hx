@@ -885,7 +885,7 @@ class HlRegisterAllocation {
 	 * two paths reach a block with different traps active, which the lowering does not produce; the function is then left as it is.
 	 */
 	function activeHandlers(body:HlBodyBuilder, blocks:Int, length:Int):Null<Array<Array<Int>>> {
-		var handlers:Array<Array<Int>> = [for (_ in 0...blocks)[]],
+		var handlers:Array<Array<Int>> = [for (_ in 0...blocks) []],
 			entry:Array<Null<Array<Int>>> = [for (_ in 0...blocks) null],
 			work = [0],
 			consistent = true;

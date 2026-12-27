@@ -215,10 +215,10 @@ class IrOptionalFieldPlaces extends IrFunctionPass {
 
 	/** The getter that reads the place of `field` and `path` in `owner` whole as `type`. */
 	static function getter(owner:String, field:String, path:Array<String>, type:IrType, reader:IrFactReader):String {
-		return path.length > 0
+		return (path.length > 0
 			&& reader.read(UNWRAPPED,
 			haxe.Json.stringify([owner, field].concat(path)) + "\n" + IrTypeIdentity.text(type))
-			== 1
+			== 1)
 			? IrOptionalFieldStorage.placeUnwrappedGetterName(owner, field,
 			path) : IrOptionalFieldStorage.placeGetterName(owner, field, path);
 	}

@@ -138,7 +138,7 @@ class HlLower {
 	var loweringRow = -1;
 
 	/** `allocateTemporary`, made once: the scalar locals of each function take their registers through it. */
-	final allocateRegister:IrType->Int;
+	final allocateRegister:(IrType) -> Int;
 
 	/** Reusable register list for `operandRegisters` (always consumed immediately by the caller). */
 	final operandRegisterScratch:Array<Int> = [];
@@ -207,7 +207,7 @@ class HlLower {
 	final checkingTrust:Bool;
 
 	/** Kept functions whose code is frozen on purpose (retired by a signature change, or dropped from the program): check mode leaves them be. */
-	final frozen:Null<String->Bool>;
+	final frozen:Null<(String) -> Bool>;
 
 	/** Kept functions check mode could not lower again, with the missing object or field. */
 	final skippedKept:Array<String> = [];
@@ -258,7 +258,7 @@ class HlLower {
 			?regenerated:Array<String>, ?runtimeNatives:Array<IrNative>, fieldReserve:Int = 0,
 			developmentMetadata:Bool = true,
 			?published:compiler.backend.hl.incremental.HlPublishedFunctions, irVerified:Bool = false,
-			trustCache:Bool = false, ?frozen:String->Bool, checkReuse:Bool = false,
+			trustCache:Bool = false, ?frozen:(String) -> Bool, checkReuse:Bool = false,
 			?sources:compiler.core.SourceAnchor.SourceAnchors, liveChain:Int = 0,
 			?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables,
@@ -355,7 +355,7 @@ class HlLower {
 			?runtimeNatives:Array<IrNative>, fieldReserve:Int = 0,
 			developmentMetadata:Bool = true, ?published:compiler.backend.hl.incremental.HlPublishedFunctions,
 			trustCache:Bool = false,
-			?frozen:String->Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
+			?frozen:(String) -> Bool, checkReuse:Bool = false, ?sources:compiler.core.SourceAnchor.SourceAnchors,
 			relocatable:Bool = false, liveChain:Int = 0, ?queries:compiler.backend.hl.incremental.HlFunctionQueries,
 			?previousTables:compiler.backend.hl.incremental.HlRelocations.HlLoweredTables, sectioned:Bool = false,
 			?workerOf:HlLower, ?manifestInputs:compiler.backend.hl.persistence.HlSectionManifest.HlManifestInputs,
@@ -1018,7 +1018,7 @@ class HlLower {
 			relocationEpoch = sameEpoch && extended != null ? extended.relocationEpoch : serial,
 			extendedEpoch = live != null ? live.serial : extended == null ? 0 : extended.relocationEpoch;
 		// What changed since the build that made the tables this one extends (`HlRelocations.changed`).
-		var changed:Null<Array<Int>> = extendedSerial == 0 || memos == null && live == null ? null : [];
+		var changed:Null<Array<Int>> = extendedSerial == 0 || (memos == null && live == null) ? null : [];
 		// O(changed) fast path driven by `ProgramChange`: when tables, slots, and lowering facts are unchanged and only a few
 		// functions changed (including small structural insertions/removals), reuse the previous build's lowered arrays and
 		// process only the dirty positions.
@@ -1305,8 +1305,8 @@ class HlLower {
 					continue;
 				}
 				var fn = program.functions[position];
-				var kept = trustCache && !regenerated.exists(fn.symbol.symbolId())
-					&& published != null ? published.entries.get(fn.name) : null;
+				var kept = (trustCache && !regenerated.exists(fn.symbol.symbolId())
+					&& published != null) ? published.entries.get(fn.name) : null;
 				if (kept != null) {
 					// A frozen function is the code of an earlier signature, or of a lambda the program dropped, kept for closures that still call it; its stale IR lowered against this build is not what it holds.
 					if (checkingTrust && (frozen == null || !frozen(fn.name)))
@@ -1534,8 +1534,8 @@ class HlLower {
 		}
 		var fnNames:Array<String> = reusedSlotLayout && previousTables != null ? previousTables.functionNames
 			: [for (fn in program.functions) fn.name];
-		var fnIndices:Null<Array<Int>> = !relocatable ? null : (reusedSlotLayout && previousTables != null
-			&& previousTables.functionIndices != null ? previousTables.functionIndices
+		var fnIndices:Null<Array<Int>> = !relocatable ? null : ((reusedSlotLayout && previousTables != null
+			&& previousTables.functionIndices != null) ? previousTables.functionIndices
 			: (computedFnIndices != null
 			? computedFnIndices : [for (fn in program.functions) requireFunction(fn.name)]));
 		if (extended != null && fnIndices != null)
@@ -4484,7 +4484,7 @@ class HlLower {
 		after `position`. That is the binding's overall last in-range location when
 		it falls at or after `position`, so it is found once per scope, not once per
 		assignment.
-	**/
+	 **/
 	function scopeEndPosition(binding:Int, position:Int, instructionCount:Int, lastByScope:Array<Int>):Int {
 		var body = requireBody();
 		// Per binding, as a function's assignments of a variable share it: -2 until it is found.
@@ -4521,7 +4521,7 @@ class HlLower {
 		HashLink traps are lexical in the bytecode stream. CFG block identifiers are
 		allocation details, so lay each protected region out before its handler and
 		its continuation regardless of block creation order.
-	**/
+	 **/
 	function layOut():Array<Int> {
 		var body = requireBody();
 		var size = 0;

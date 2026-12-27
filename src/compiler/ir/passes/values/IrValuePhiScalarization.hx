@@ -305,7 +305,8 @@ private class IrBodyValuePhis {
 							continue;
 						if (late || opcode.isTerminator())
 							return false;
-						if (used == input && (index != 0 || opcode != IrOpcode.FieldGet && opcode != IrOpcode.FieldSet))
+						if (used == input
+							&& (index != 0 || (opcode != IrOpcode.FieldGet && opcode != IrOpcode.FieldSet)))
 							return false;
 					}
 				}
@@ -403,9 +404,9 @@ private class IrBodyValuePhis {
 	 */
 	function split(body:IrBody, plans:Array<{output:Int, block:Int}>):Void {
 		var count = body.blockCount();
-		var reads:Array<Array<Int>> = [for (_ in 0...count)[]],
-			phis:Array<Array<Int>> = [for (_ in 0...count)[]],
-			setups:Array<Array<Int>> = [for (_ in 0...count)[]],
+		var reads:Array<Array<Int>> = [for (_ in 0...count) []],
+			phis:Array<Array<Int>> = [for (_ in 0...count) []],
+			setups:Array<Array<Int>> = [for (_ in 0...count) []],
 			removed:Array<Int> = [];
 		for (plan in plans) {
 			var out = IrValueId.of(plan.output),
@@ -413,7 +414,7 @@ private class IrBodyValuePhis {
 				where = body.position(row),
 				shape = layouts.slots(body.valueType(out)),
 				target = body.blockIndex(plan.block);
-			var inputs:Array<Array<Int>> = [for (_ in shape)[]];
+			var inputs:Array<Array<Int>> = [for (_ in shape) []];
 			for (index in 0...body.operandCount(row)) {
 				var from = body.auxInt(row, index), predecessor = body.blockIndex(from);
 				for (slotIndex in 0...shape.length) {

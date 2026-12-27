@@ -3041,23 +3041,20 @@ class TestMain {
 	}
 
 	/** The classes a typed test source has beyond the standard library's. */
-	static function sourceClasses(typed:compiler.types.TypedAst
-		.TypedProgram):Array<compiler.types.TypedAst.TypedClass> {
+	static function sourceClasses(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.types.TypedAst.TypedClass> {
 		var standard = [for (declaration in standardProgram().classes) declaration.name => true];
 		return [for (declaration in typed.classes) if (!standard.exists(declaration.name)) declaration];
 	}
 
 	/** The closure environments a typed test source has beyond the standard library's. */
-	static function sourceEnvironments(typed:compiler.types.TypedAst
-		.TypedProgram):Array<compiler.types.TypedAst.TypedEnvironmentRequirement> {
+	static function sourceEnvironments(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.types.TypedAst.TypedEnvironmentRequirement> {
 		var standard = [for (environment in standardProgram().closurePlan.environments) environment.name => true];
 		return [for (environment in typed.closurePlan.environments) if (!standard.exists(environment.name))
 			environment];
 	}
 
 	/** The cells a typed test source stores captured or exception-edge locals in, beyond the standard library's. */
-	static function sourceStorage(typed:compiler.types.TypedAst
-		.TypedProgram):Array<compiler.types.TypedAst.TypedStorageRequirement> {
+	static function sourceStorage(typed:compiler.types.TypedAst.TypedProgram):Array<compiler.types.TypedAst.TypedStorageRequirement> {
 		var standard = [for (cell in standardProgram().closurePlan.storage) cell.name => true];
 		return [for (cell in typed.closurePlan.storage) if (!standard.exists(cell.name)) cell];
 	}

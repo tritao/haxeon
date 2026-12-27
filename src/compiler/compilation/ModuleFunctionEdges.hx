@@ -538,7 +538,7 @@ class ModuleFunctionEdges {
 	 * that origin, so no entry does; and every kept `UnitIrFacts` entry agrees with the function's IR. A helper whose role names no
 	 * subject (`ProviderOperations.namesSubject`) has some subject's origin, which its module is checked against.
 	 */
-	public static function check(session:SessionState, names:Array<String>, subjectModule:String->Null<String>,
+	public static function check(session:SessionState, names:Array<String>, subjectModule:(String) -> Null<String>,
 			irFacts:Null<IrFunctionValues<UnitIrFacts>>):Void {
 		for (name in names) {
 			var state = session.modules.get(name);
@@ -554,8 +554,8 @@ class ModuleFunctionEdges {
 							if (compiler.core.Provides.ProviderOperations.namesSubject(operation))
 								compiler.types.typing.HelperRequests.subjectOrigin(type);
 							else
-								compiler.types.typing.HelperRequests.declarationOrigin(compiler.types.typing
-									.HelperRequests.originSubject(fn.origin) ?? "");
+								compiler.types.typing.HelperRequests.declarationOrigin(compiler.types
+									.typing.HelperRequests.originSubject(fn.origin) ?? "");
 						default: null;
 					};
 					if (fn.origin != subject)

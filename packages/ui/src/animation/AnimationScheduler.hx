@@ -10,7 +10,7 @@ import haxeon.ui.animation.Animation;
 class AnimationScheduler {
 	final active:Array<AnimationHandle>;
 	final advanceScratch:Array<AnimationHandle> = [];
-	internal var onFrameRequested:Null<Void->Void>;
+	internal var onFrameRequested:Null<() -> Void>;
 	var hostReadsWaitAfterFrame = false;
 	var skippedFrameRequest = false;
 	var deferFreshAnimations = false;
@@ -30,11 +30,12 @@ class AnimationScheduler {
 		if (animation == null)
 			throw Exception("Cannot track a null animation");
 		var existing:Null<AnimationHandle> = null;
-		for (handle in active)
+		for (handle in active) {
 			if (handle.matches(animation)) {
 				existing = handle;
 				break;
 			}
+		}
 		var delayed = (animation is DelayedAnimation) && (cast animation:DelayedAnimation).delaySeconds() > 0.0;
 		var handle:AnimationHandle;
 		if (existing != null) {
@@ -106,9 +107,10 @@ class AnimationScheduler {
 	/** Whether some animation changes on every frame, as opposed to only waiting for a deadline. */
 	public var needsFrame:Bool {
 		get {
-			for (handle in active)
+			for (handle in active) {
 				if (handle.delaySeconds() <= 0.0)
 					return true;
+			}
 			return false;
 		}
 	}
@@ -147,9 +149,10 @@ class AnimationScheduler {
 
 	/** Whether any active delayed animation is still waiting for a settling host frame before its deadline starts. */
 	internal function hasFreshDelayed():Bool {
-		for (handle in active)
+		for (handle in active) {
 			if (handle.fresh && handle.delaySeconds() > 0.0)
 				return true;
+		}
 		return false;
 	}
 

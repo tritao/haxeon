@@ -7,7 +7,7 @@ import compiler.query.QueryMemoryClass.QueryKindMemory;
 /** One kind in an independent snapshot. A projection uses the same wire format as the full kind. */
 typedef QuerySnapshotSection = {
 	final kind:QueryKindBase;
-	final ?write:compiler.query.QueryStore.QueryStoreWriter->Void;
+	final ?write:(compiler.query.QueryStore.QueryStoreWriter) -> Void;
 }
 
 /**
@@ -304,8 +304,7 @@ class QueryDatabase {
 		if (frames.length > 0)
 			throw new compiler.core.InternalError("a query store is written between builds");
 		if (!readsComplete)
-			throw new compiler.core
-				.InternalError("a query store is not written from a database whose reads are partial");
+			throw new compiler.core.InternalError("a query store is not written from a database whose reads are partial");
 		if (!whole && savedAt == 0)
 			throw new compiler.core.InternalError("a query store delta requires a saved baseline");
 		flushLazyLoads();
@@ -706,7 +705,7 @@ class QueryDatabase {
 	}
 
 	/** Runs `fn` without recording its reads into any enclosing recording frame. */
-	public function untracked<T>(fn:Void->T):T {
+	public function untracked<T>(fn:() -> T):T {
 		enter(-1, -1, false);
 		try {
 			var result = fn();

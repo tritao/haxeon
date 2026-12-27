@@ -186,7 +186,7 @@ class HxonFrame {
 	public var header:Bool = false;
 	internal final headerIndex:Int;
 
-	public function new(kind:Null<String>, defaults:Bool, bracket:String, ?id:Null<String>, headerIndex:Int = -1) {
+	public function new(kind:Null<String>, defaults:Bool, bracket:String, ?id:String, headerIndex:Int = -1) {
 		this.kind = kind;
 		this.id = id;
 		this.defaults = defaults;
@@ -295,7 +295,9 @@ class HxonScan {
 				while (at < length && wordCharacter(bytes.get(at))) at++;
 			} else if ((peek(at) == "=".code
 				&& (code == "=".code || code == "!".code || code == "<".code || code == ">".code))
-				|| ((code == "&".code || code == "|".code) && peek(at) == code)) at++;
+				|| ((code == "&".code || code == "|".code) && peek(at) == code)) {
+				at++;
+			}
 			tokens.push({type: type, start: start, end: at, text: bytes.getString(start, at - start)});
 		}
 	}
@@ -337,10 +339,11 @@ class HxonScan {
 	function place(index:Int, stack:Array<HxonFrame>, token:Null<HxonToken>):HxonPlace {
 		final top = stack[stack.length - 1];
 		final value = operand(index);
-		final typed = token == null ? null : token.type;
+		final typed = token?.type;
 		if (!top.header && typed != Text && typed != Identity && mark(index - 1, ".") && index >= 2
-			&& tokens[index - 2].type == Identity)
+			&& tokens[index - 2].type == Identity) {
 			return ReferenceField(tokens[index - 2].text.substring(1));
+		}
 		if (top.bracket != "") {
 			if (!value && !mark(index - 1, "[") && !mark(index - 1, "(")) return Nowhere;
 			var depth = stack.length - 1;
@@ -353,9 +356,10 @@ class HxonScan {
 			final own = mark(index - 1, "=") || (index > 0 && tokens[index - 1].text == "else");
 			return own ? Value(top.kind, top.field) : Value(null, null);
 		}
-		if (top.header)
+		if (top.header) {
 			return index > 0 && tokens[index - 1].text == "defaults" && typed != Text && typed != Identity
 				? Defaults : Nowhere;
+		}
 		return typed == Text || typed == Identity ? Nowhere : Item(top);
 	}
 
@@ -417,7 +421,9 @@ class HxonScan {
 						case "}":
 							while (stack.length > 1
 								&& (stack[stack.length - 1].bracket == "["
-								|| stack[stack.length - 1].bracket == "(")) stack.pop();
+								|| stack[stack.length - 1].bracket == "(")) {
+								stack.pop();
+							}
 							if (stack.length > 1) {
 								final closed = stack.pop();
 								if (stop < 0 && closed != null && closed.headerIndex >= 0)
@@ -691,15 +697,21 @@ class HxonAssist {
 	public static function documentBlocks(document:Document):Array<Block> {
 		final all = document.roots.copy();
 		var next = 0;
-		while (next < all.length) for (child in all[next++].children) all.push(child);
+		while (next < all.length) {
+			for (child in all[next++].children) all.push(child);
+		}
 		return all;
 	}
 
 	/** Every `defaults KIND { }` block in `document`. */
 	public static function defaultBlocks(document:Document):Array<Block> {
 		final all:Array<Block> = [];
-		for (source in document.files) for (rule in source.defaultBlocks()) all.push(rule);
-		for (block in documentBlocks(document)) for (rule in block.defaults) all.push(rule);
+		for (source in document.files) {
+			for (rule in source.defaultBlocks()) all.push(rule);
+		}
+		for (block in documentBlocks(document)) {
+			for (rule in block.defaults) all.push(rule);
+		}
 		return all;
 	}
 
@@ -746,13 +758,14 @@ class HxonAssist {
 				if (next == segStart) break;
 				pathEnd = next;
 			}
-			if (touches(offset, fieldStart, pathEnd))
+			if (touches(offset, fieldStart, pathEnd)) {
 				return {
 					id: reference.id,
 					field: bytes.getString(fieldStart, fieldEnd - fieldStart),
 					fieldRange: new SourceRange(sourceFile, fieldStart, fieldEnd),
 					fullRange: new SourceRange(sourceFile, reference.start, pathEnd)
 				};
+			}
 		}
 		return null;
 	}
@@ -767,25 +780,27 @@ class HxonAssist {
 			}> {
 		if (parsed != null) {
 			for (directive in parsed.imports) {
-				if (touches(offset, directive.start, directive.end))
+				if (touches(offset, directive.start, directive.end)) {
 					return {
 						target: directive.target,
 						path: resolveImportPath(sourcePath, directive.target),
 						start: directive.start,
 						end: directive.end
 					};
+				}
 			}
 			return null;
 		}
 		final scanner = scan ?? new HxonScan(source);
 		for (directive in scanner.imports) {
-			if (touches(offset, directive.start, directive.end))
+			if (touches(offset, directive.start, directive.end)) {
 				return {
 					target: directive.target,
 					path: resolveImportPath(sourcePath, directive.target),
 					start: directive.start,
 					end: directive.end
 				};
+			}
 		}
 		return null;
 	}
@@ -922,18 +937,24 @@ class HxonAssist {
 				final kind = frame.kind;
 				final rule = schema == null || kind == null ? null : schema.rule(kind);
 				if (rule != null && kind != null) {
-					for (name => field in rule.fields)
-						if (!frame.fields.contains(name))
+					for (name => field in rule.fields) {
+						if (!frame.fields.contains(name)) {
 							offer(name, Field, cursor.assigned ? name : name + " = ", fieldDetail(field),
 								ruleText(schema, kind, name, schemaDoc));
-					if (!frame.defaults) for (child in rule.children) offer(child, Block, child);
+						}
+					}
+					if (!frame.defaults) {
+						for (child in rule.children) offer(child, Block, child);
+					}
 				}
 			case Defaults:
-				if (schema != null) for (kind in schema.kinds()) offer(kind, Block, kind);
+				if (schema != null) {
+					for (kind in schema.kinds()) offer(kind, Block, kind);
+				}
 			case Value(kind, name):
 				final rule = schema == null || kind == null || name == null ? null : schema.fieldRule(kind, name);
 				final target = rule == null ? null : Schema.referenceKind(rule.type);
-				final values = rule == null ? null : rule.values;
+				final values = rule?.values;
 				final quoted = token != null && token.type == Text;
 				if (values != null) {
 					for (value in values) offer(value, Value, Json.print(Text(value)));
@@ -947,9 +968,10 @@ class HxonAssist {
 						final doc:Null<String> = fileLabel == "" ? null : fileLabel;
 						for (block in member.scan.headers) {
 							final id = block.id;
-							if (id != null && (target == null || target == "" || block.kind == target))
+							if (id != null && (target == null || target == "" || block.kind == target)) {
 								offer("#" + id, Reference, "#" + id,
 									block.label == null ? block.kind : block.kind + " " + block.label, doc);
+							}
 						}
 					}
 				}
@@ -966,22 +988,25 @@ class HxonAssist {
 				}
 				if (kind != null && schema != null) {
 					final rule = schema.rule(kind);
-					if (rule != null)
+					if (rule != null) {
 						for (name => field in rule.fields)
 							offer(name, Field, name, fieldDetail(field), ruleText(schema, kind, name, schemaDoc));
+					}
 				}
 				final target = document?.byId(id);
 				if (target != null) {
-					for (field in target.fields)
+					for (field in target.fields) {
 						offer(field.name, Field, field.name, null,
 							ruleText(schema, target.kind, field.name, schemaDoc));
+					}
 				} else {
 					for (member in allParts) {
 						final authored = member.scan.blockFields.get(id);
 						if (authored == null) continue;
-						for (name in authored)
+						for (name in authored) {
 							offer(name, Field, name, null,
 								kind == null ? null : ruleText(schema, kind, name, schemaDoc));
+						}
 					}
 				}
 			case Nowhere:
@@ -996,8 +1021,9 @@ class HxonAssist {
 		function pushProblem(problem:Problem, severity:HxonDiagnosticSeverity):Void {
 			final diag = problemToDiagnostic(problem, document.source, severity, mainPath);
 			if (!out.exists(other -> other.file == diag.file && other.start == diag.start
-				&& other.message == diag.message))
+				&& other.message == diag.message)) {
 				out.push(diag);
+			}
 		}
 		if (isSchemaDocument) {
 			for (problem in Schema.diagnoseSchema(document)) pushProblem(problem, Error);
@@ -1005,10 +1031,12 @@ class HxonAssist {
 			for (problem in schema.diagnose(document, context ?? new Context(), HxonPath.blockPath))
 				pushProblem(problem, Error);
 		} else {
-			for (reference in document.references)
-				if (document.byId(reference.id) == null)
+			for (reference in document.references) {
+				if (document.byId(reference.id) == null) {
 					pushProblem(new Problem(reference.start, 'No block has the ID #${reference.id}',
 						length: reference.end - reference.start, file: reference.file), Warning);
+				}
+			}
 		}
 		out.sort((left, right) -> left.file != right.file ? (left.file < right.file ? -1 : 1)
 			: left.start - right.start);
@@ -1124,13 +1152,16 @@ class HxonAssist {
 	public static function defaultText(schema:Schema, kind:String, name:String,
 			?schemaDoc:Document):Null<String> {
 		if (schemaDoc != null && schemaDoc.roots.length > 0) {
-			for (rule in schemaDoc.roots[0].children)
-				if (rule.labels.contains(kind))
-					for (field in rule.children)
+			for (rule in schemaDoc.roots[0].children) {
+				if (rule.labels.contains(kind)) {
+					for (field in rule.children) {
 						if (field.labels.contains(name)) {
 							final value = field.field("default");
 							if (value != null) return value.text();
 						}
+					}
+				}
+			}
 		}
 		final fallback = schema.fieldRule(kind, name)?.fallback;
 		return fallback == null ? null : StructSchema.formatExpression(fallback);

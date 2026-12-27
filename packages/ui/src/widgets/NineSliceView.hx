@@ -17,7 +17,7 @@ import haxeon.ui.style.ComputedStyle;
 
 /** Accessible image view that preserves four edge insets while stretching its center. */
 struct NineSliceView implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("nine-slice-view");
+	static final SlotKey = Key("nine-slice-view");
 
 	/** The style type of NineSliceView's nodes, "nine-slice". */
 	public static final Kind = StyleType("nine-slice");
@@ -27,7 +27,6 @@ struct NineSliceView implements View implements Equatable {
 
 	/* A nine-slice's own decoration, where no rule gives one. */
 	static final NineSliceSource = StyleSource("framework", "nine-slice", -1, "default");
-
 
 	/** The image sliced. */
 	public final image:Shared<Image>;
@@ -61,8 +60,9 @@ struct NineSliceView implements View implements Equatable {
 		this.styleId = styleId;
 		if (image == null || image.isDisposed() || left < 0.0 || top < 0.0
 			|| right < 0.0
-			|| bottom < 0.0)
+			|| bottom < 0.0) {
 			throw Exception("Nine-slice views require live image, and non-negative insets");
+		}
 		this.image = Shared(image);
 		this.left = left;
 		this.top = top;

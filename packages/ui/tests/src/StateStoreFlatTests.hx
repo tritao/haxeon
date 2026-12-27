@@ -27,13 +27,19 @@ class StateStoreFlatMain {
 		var parent = store.usedIdsSince(outer);
 		if (parent.length != 2
 			|| parent[0] != ResourceId.widget(ids[10])
-			|| parent[1] != ResourceId.widget(ids[30])) return Expect.fail("check 2");
+			|| parent[1] != ResourceId.widget(ids[30])) {
+			return Expect.fail("check 2");
+		}
 		store.finishUsage(outer);
-		for (index in 0...400) if (index % 2 == 0) store.touch(ids[index]);
+		for (index in 0...400) {
+			if (index % 2 == 0) store.touch(ids[index]);
+		}
 		store.endFrame();
 		if (released != 200 || store.diagnosticCounts().resources != 200) return Expect.fail("check 3");
 		store.beginFrame();
-		for (index in 0...400) if (index % 2 == 0) store.touch(ids[index]);
+		for (index in 0...400) {
+			if (index % 2 == 0) store.touch(ids[index]);
+		}
 		for (index in 400...600) {
 			store.initialize(ids[index], index);
 			store.onUnmount(ids[index], release);

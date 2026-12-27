@@ -72,17 +72,19 @@ class StyleSheet {
 
 	/** Reads every theme token its rules refer to in `tokens`, so a tracked reader sees a change to any of them. */
 	public function readTokens(tokens:haxeon.ui.theme.ThemeTokens):Void {
-		for (rule in rules)
+		for (rule in rules) {
 			for (declaration in rule.declarations)
 				declaration.readTokens(tokens, null);
+		}
 	}
 
 	/** `readTokens`, giving the values the rules take from `tokens` in rule order, or null when they take none. */
 	internal function tokenValues(tokens:haxeon.ui.theme.ThemeTokens):Null<Array<Float>> {
 		var values:Array<Float> = [];
-		for (rule in rules)
+		for (rule in rules) {
 			for (declaration in rule.declarations)
 				declaration.readTokens(tokens, values);
+		}
 		return values.length == 0 ? null : values;
 	}
 
@@ -215,7 +217,7 @@ class StyleRule {
 					throw Exception('Style property ${declaration.property.name} applies to text spans only');
 			}
 		}
-		this.stylesheet = stylesheet == null ? "" : stylesheet;
+		this.stylesheet = stylesheet ?? "";
 		this.selector = selector;
 		this.declarations = declarations.copy();
 		this.order = order;
@@ -253,7 +255,9 @@ class StyleRule {
 		if (covered) {
 			made.requiredStates = selector.stateMask;
 			coveredSource = made;
-		} else source = made;
+		} else {
+			source = made;
+		}
 		return made;
 	}
 }
@@ -275,7 +279,7 @@ class StyleSelector {
 			stateMask:StyleState = StyleState.empty()) {
 		this.widgetType = widgetType;
 		this.idValue = idValue;
-		this.classNames = classNames == null ? [] : classNames;
+		this.classNames = classNames ?? [];
 		this.stateMask = stateMask;
 	}
 
@@ -322,7 +326,9 @@ class StyleSelector {
 			classes:Array<String>):Bool {
 		if (widgetType != null && widgetType != type) return false;
 		if (idValue != null && idValue != id) return false;
-		for (name in classNames) if (classes.indexOf(name) < 0) return false;
+		for (name in classNames) {
+			if (!classes.contains(name)) return false;
+		}
 		return true;
 	}
 
@@ -332,7 +338,7 @@ class StyleSelector {
 
 	/** The selector as text, for inspection. */
 	public function describe():String {
-		var result = widgetType == null ? "*" : widgetType;
+		var result = widgetType ?? "*";
 		if (idValue != null) result += "#" + idValue;
 		for (name in classNames) result += "." + name;
 		var states:Array<String> = [];
@@ -420,7 +426,9 @@ internal class StateRuleIndex {
 			if (mask == 0) continue;
 			var selector = rule.selector;
 			var type = selector.widgetType;
-			if (type == null) anyType |= mask;
+			if (type == null) {
+				anyType |= mask;
+			}
 			else {
 				var entry = types.get(type);
 				if (entry == null) {
@@ -436,11 +444,11 @@ internal class StateRuleIndex {
 						var cls = selector.classNames[0];
 						if (entry.classAllMask == null) entry.classAllMask = Map();
 						var prevAll = entry.classAllMask.get(cls);
-						entry.classAllMask.set(cls, (prevAll == null ? 0 : prevAll) | mask);
+						entry.classAllMask.set(cls, (prevAll ?? 0) | mask);
 						if (!bgOnly) {
 							if (entry.classNonBgMask == null) entry.classNonBgMask = Map();
 							var prevNonBg = entry.classNonBgMask.get(cls);
-							entry.classNonBgMask.set(cls, (prevNonBg == null ? 0 : prevNonBg) | mask);
+							entry.classNonBgMask.set(cls, (prevNonBg ?? 0) | mask);
 						}
 					} else {
 						entry.hasGeneralComplex = true;

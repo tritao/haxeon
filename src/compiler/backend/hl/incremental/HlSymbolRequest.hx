@@ -73,8 +73,8 @@ enum abstract HlRuntimeHeader(Int) {
  * `start` forgets the last function's.
  */
 class HlRemap {
-	final targets:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1)[]];
-	final stamps:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1)[]];
+	final targets:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1) []];
+	final stamps:Array<Array<Int>> = [for (_ in 0...HlRequestKeys.FUNCTIONS + 1) []];
 	var epoch = 0;
 
 	public function new() {}

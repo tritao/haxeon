@@ -351,8 +351,7 @@ class FrontendBuild {
 			return compiler.modules.SharedHelperModule.NAME;
 		var module = context.state.declarationOwners.get(subject);
 		if (module == null)
-			throw new compiler.core
-				.InternalError('No source module declares "$subject", the subject of a shared helper');
+			throw new compiler.core.InternalError('No source module declares "$subject", the subject of a shared helper');
 		return module;
 	}
 }
@@ -394,7 +393,7 @@ class AssemblyOrder {
 	 * When two modules hold a generated function, only its current owner's copy belongs in the assembly.
 	 */
 	public function arranged(modules:Map<String, ModuleState>, moduleNames:Array<String>,
-			owned:String->IrFunction):Null<Array<IrFunction>> {
+			owned:(String) -> IrFunction):Null<Array<IrFunction>> {
 		if (names.length == 0)
 			return null;
 		var previous = placement;
@@ -633,7 +632,7 @@ class FrontendCompilation {
 	 */
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			snapshotDoneAt:Float, ?lowerToIr = true, ?indexSemantics = true):FrontendResult {
+			snapshotDoneAt:Float, lowerToIr = true, indexSemantics = true):FrontendResult {
 		var tables = throughTables(context, entryModule, token, rollbackModules, lowerToIr ?? true,
 			indexSemantics ?? true);
 		if (tables.result != null)

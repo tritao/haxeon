@@ -1645,8 +1645,8 @@ class PackageManifest {
 		var value:Dynamic = raw.rawField("nullSafety");
 		if (value == null)
 			return NullSafetyMode.Strict;
-		var mode = (value is String)
-			&& NULL_SAFETY_VALUES.indexOf(value) >= 0 ? NullSafetyMode.parse(value) : null;
+		var mode = ((value is String)
+			&& NULL_SAFETY_VALUES.indexOf(value) >= 0) ? NullSafetyMode.parse(value) : null;
 		if (mode == null)
 			throw new InternalError('$path "nullSafety" must be one of '
 				+ [for (name in NULL_SAFETY_VALUES) '"$name"'].join(", "));

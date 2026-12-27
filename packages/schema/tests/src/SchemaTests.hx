@@ -22,8 +22,9 @@ struct Settings {
 			'Settings { count=2 }',
 			'Settings { title="Test" count=0.2 }',
 			'Settings { title="Test" count=2 extra=true }'
-		])
+		]) {
 			Expect.that(schema.validate(Document.parse(bad).unwrap(), context, b -> b.kind).isErr());
+		}
 	}
 }
 
@@ -35,7 +36,9 @@ struct Settings {
 		'schema "A" { block "A" { field "x" { type="Typo" } } }',
 		'schema "A" { block "A" { field "x" { type="String" require=true } } }',
 		'schema "A" { block "A" {} block "A" {} }'
-	]) Expect.that(Schema.parse(input).isErr(), input);
+	]) {
+		Expect.that(Schema.parse(input).isErr(), input);
+	}
 }
 
 @:test function house():Void {

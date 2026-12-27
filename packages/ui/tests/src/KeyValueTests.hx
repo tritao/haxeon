@@ -5,14 +5,16 @@ import std.test.Expect;
 
 class KeyValueMain {
 	final context = new BuildContext(new StateStore());
-	final body:Void->Int = answer;
+	final body:() -> Int = answer;
 	static function answer():Int return 42;
 	public function new() {
 		@:privateAccess context.withSlot(new Key("known"), body);
 	}
 	public function perform(count:Int):Int {
 		var done = 0;
-		for (_ in 0...count) if (@:privateAccess context.withSlot(new Key("known"), body) == 42) done++;
+		for (_ in 0...count) {
+			if (@:privateAccess context.withSlot(new Key("known"), body) == 42) done++;
+		}
 		return done;
 	}
 	public static function keyedScopes():Void {

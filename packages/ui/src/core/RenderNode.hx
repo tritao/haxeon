@@ -411,9 +411,8 @@ class RenderNode {
 		var box = layoutBox;
 		if (box == null) return replacedGeometry;
 		var solver = box.solver;
-		return solver == null ? null : solver.itemOfBox(box);
+		return solver?.itemOfBox(box);
 	}
-
 
 	/** Whether layout placed the node and draws it. */
 	public function isDrawn():Bool {
@@ -460,7 +459,6 @@ class RenderNode {
 		return solver == null ? Rect(0.0, 0.0, 0.0, 0.0) : solver.clippedBoundsOfBox(box);
 	}
 
-
 	/** Whether the node currently has resolved layout geometry, checked without materializing `ResolvedLayoutItem`. */
 	public function hasResolvedGeometry():Bool {
 		if (resolvedPinned)
@@ -498,7 +496,9 @@ class RenderNode {
 		if (original != null) {
 			marks |= previous.marks & (PlacementChanged | OrderChanged);
 			replaced = original;
-		} else replaced = previous;
+		} else {
+			replaced = previous;
+		}
 		var at = parent;
 		while (at != null && at.marks & ChangedBelow == 0) {
 			at.marks |= ChangedBelow;
@@ -581,7 +581,9 @@ class RenderNode {
 		// A node taken out and not put back keeps its marks: what changed in it since it was laid out, which it takes
 		// back with it if it returns. One moved elsewhere is cleared there.
 		removedChildren = null;
-		if (below) for (child in children) child.clearMarks();
+		if (below) {
+			for (child in children) child.clearMarks();
+		}
 	}
 
 	/** Whether the node can take keyboard focus. */
@@ -665,7 +667,7 @@ class RenderNode {
 	 * The predicate receives the winning command ID, after scope and binding resolution.
 	 * Other keys still reach the widget; modal focus traps suppress this routing.
 	 */
-	public var commandShortcutFilter:Null<String->Bool> = null;
+	public var commandShortcutFilter:Null<(String) -> Bool> = null;
 
 	/** The style resolved for the node in this build, or null for an unstyled node. */
 	public var computedStyle:Null<ComputedStyle>;
@@ -730,8 +732,8 @@ class RenderNode {
 	public private(set) var invalidationFlags:UiDirtyFlag;
 	/** Most nodes never take handlers, custom paint or decorations, so these are allocated on first use. */
 	var handlers:Null<Array<HandlerEntry>>;
-	var outsidePointerDownHandlers:Null<Array<UiEvent->Void>>;
-	var resolvedHandlers:Null<Array<ResolvedLayoutItem->Void>>;
+	var outsidePointerDownHandlers:Null<Array<(UiEvent) -> Void>>;
+	var resolvedHandlers:Null<Array<(ResolvedLayoutItem) -> Void>>;
 	var paintData:Null<RenderNodePaintData> = null;
 	inline function ensurePaintData():RenderNodePaintData {
 		var existing = paintData;
@@ -757,7 +759,7 @@ class RenderNode {
 		if (id == null) throw Exception("Render nodes require a stable widget ID");
 		this.id = id;
 		this.nodeId = id.value;
-		storedStyle = resolved != null ? resolved : (style == null ? NodeStyle() : NodeStyle.of(style));
+		storedStyle = resolved ?? (style == null ? NodeStyle() : NodeStyle.of(style));
 		children = NoChildren;
 		parent = null;
 		cachePolicy = CachePolicy.None;
@@ -789,10 +791,6 @@ class RenderNode {
 	inline function setInitialStyle(value:NodeStyle):Void
 		storedStyle = value;
 
-
-
-
-
 	/** Text style value: the node's own, or the shared immutable default. Allocates nothing. */
 	public function peekTextStyle():TextStyle {
 		var own = ownTextStyles;
@@ -812,8 +810,9 @@ class RenderNode {
 			target.ownTextStyles = null;
 		} else {
 			var targetOwn = target.ownTextStyles;
-			if (targetOwn == null)
+			if (targetOwn == null) {
 				target.ownTextStyles = LayoutTextStyles(own.text, own.paragraph);
+			}
 			else {
 				targetOwn.text = own.text;
 				targetOwn.paragraph = own.paragraph;
@@ -828,7 +827,7 @@ class RenderNode {
 	/** A text node showing `value`. */
 	public static function textNode(id:Int, value:String, ?style:LayoutStyle):RenderNode {
 		var node = RenderNode(NodeId(id), LayoutVisualKind.Text, style);
-		node.text = value == null ? "" : value;
+		node.text = value ?? "";
 		return node;
 	}
 
@@ -859,7 +858,7 @@ class RenderNode {
 
 	inline function childrenChanged():Void {
 		var context = builtBy;
-		if (context != null) context.touch(this);
+		context?.touch(this);
 	}
 
 	/**
@@ -870,8 +869,9 @@ class RenderNode {
 		var child = root.node();
 		if (child == null
 			|| child == this
-			|| child.parent != null)
+			|| child.parent != null) {
 			throw Exception("A render node must have one parent and cannot contain itself");
+		}
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
 			if (ancestor == child) throw Exception("Render tree contains a cycle");
@@ -892,8 +892,9 @@ class RenderNode {
 		if (index < 0 || index > children.length) throw Exception("A child insertion requires a valid slot");
 		if (child == null
 			|| child == this
-			|| child.parent != null)
+			|| child.parent != null) {
 			throw Exception("A render node must have one parent and cannot contain itself");
+		}
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
 			if (ancestor == child) throw Exception("Render tree contains a cycle");
@@ -989,10 +990,14 @@ class RenderNode {
 	/** Replaces one child without redirecting references to the removed node. */
 	public function replaceChild(previous:RenderNode, next:RenderNode):RenderNode {
 		if (previous == null
-			|| previous.parent != this) throw Exception("A replaced child must belong to this render node");
+			|| previous.parent != this) {
+			throw Exception("A replaced child must belong to this render node");
+		}
 		if (next == null
 			|| next == this
-			|| next.parent != null) throw Exception("A replacement render node must be a fresh, unparented node");
+			|| next.parent != null) {
+			throw Exception("A replacement render node must be a fresh, unparented node");
+		}
 		var ancestor:Null<RenderNode> = this;
 		while (ancestor != null) {
 			if (ancestor == next) throw Exception("Render tree contains a cycle");
@@ -1018,7 +1023,7 @@ class RenderNode {
 	 * across frames to find changes to the submitted tree that nobody announced (UiContext.verifyRetentionEvery).
 	 */
 	public function fingerprint():Int {
-		return fingerprintText(text, semantics == null ? null : semantics.label);
+		return fingerprintText(text, semantics?.label);
 	}
 
 	/** Inputs before a leaf's explicitly owned live updates; other inputs remain fully checked. */
@@ -1068,9 +1073,10 @@ class RenderNode {
 			if (prior.children == NoChildren) prior.children = [];
 			var kept = prior.children;
 			kept.truncate(children.length);
-			for (index in 0...children.length)
+			for (index in 0...children.length) {
 				if (index < kept.length) kept[index] = children[index];
-			else kept.push(children[index]);
+				else kept.push(children[index]);
+			}
 		}
 		prior.contentRevision = contentRevision;
 		prior.paintRevision = paintRevision;
@@ -1121,8 +1127,8 @@ class RenderNode {
 	}
 
 	/** Sets the typography and color the node's text is laid out and drawn with. */
-	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets.text
-		.TextField) function applyTextComponents(text:TextStyle,
+	@:allow(haxeon.ui.widgets.text.Text) @:allow(haxeon.ui.widgets
+		.text.TextField) function applyTextComponents(text:TextStyle,
 			paragraph:ParagraphStyle,
 			color:Color):RenderNode {
 		textColor = color;
@@ -1133,15 +1139,15 @@ class RenderNode {
 
 	/** Capture listeners run before target delivery. Non-bubbling focus events still capture root to target;
 	 * a target's default listener runs once, and an ancestor's default listener does not run for them. */
-	public function on(kind:UiEventKind, escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, escaping handler:(UiEvent) -> Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		return addHandler(kind, handler, deliveryPhase(phase));
 	}
 
 	/** A target-only bubble listener keeps its normal order after target-phase listeners. */
-	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets.controls
-		.Tabs) function onTargetBubble(kind:UiEventKind,
-			escaping handler:UiEvent->Void):RenderNode {
+	@:allow(haxeon.ui.widgets.scroll.ScrollView) @:allow(haxeon.ui.widgets
+		.controls.Tabs) function onTargetBubble(kind:UiEventKind,
+			escaping handler:(UiEvent) -> Void):RenderNode {
 		return addHandler(kind, handler, TargetBubbleHandler);
 	}
 
@@ -1156,7 +1162,7 @@ class RenderNode {
 		};
 	}
 
-	function addHandler(kind:UiEventKind, escaping handler:UiEvent->Void, phase:HandlerPhase,
+	function addHandler(kind:UiEventKind, escaping handler:(UiEvent) -> Void, phase:HandlerPhase,
 			primaryClickAlso:Bool = false):RenderNode {
 		if (kind == null || handler == null) throw Exception("Event handlers require a kind and callback");
 		if (handlers == null) handlers = [];
@@ -1167,13 +1173,14 @@ class RenderNode {
 	/** Primary pointer clicks and semantic activation (keyboard/accessibility).
 	 * Other mouse buttons remain available to raw Click/context-menu handlers.
 	 */
-	public function onActivate(escaping handler:UiEvent->Void, phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
+	public function onActivate(escaping handler:(UiEvent) -> Void,
+			phase:UiEventPhase = UiEventPhase.Bubble):RenderNode {
 		if (handler == null) throw Exception("Activation handlers require a callback");
 		return addHandler(UiEventKind.Activate, handler, deliveryPhase(phase), true);
 	}
 
 	/** Runs when a pointer press targets a node outside this node's subtree. */
-	public function onPointerDownOutside(escaping handler:UiEvent->Void):RenderNode {
+	public function onPointerDownOutside(escaping handler:(UiEvent) -> Void):RenderNode {
 		if (handler == null) throw Exception("Outside pointer handlers require a callback");
 		if (outsidePointerDownHandlers == null) outsidePointerDownHandlers = [];
 		outsidePointerDownHandlers.push(handler);
@@ -1201,7 +1208,7 @@ class RenderNode {
 	 * Calls `handler` each time layout places the node, with where it went; for a widget that positions something by
 	 * its geometry. Returns the node.
 	 */
-	public function onResolved(escaping handler:ResolvedLayoutItem->Void):RenderNode {
+	public function onResolved(escaping handler:(ResolvedLayoutItem) -> Void):RenderNode {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		if (resolvedHandlers == null) resolvedHandlers = [];
 		resolvedHandlers.push(handler);
@@ -1245,7 +1252,7 @@ class RenderNode {
 	 * built again, restyled, resized or `invalidatePaint`ed, or a reactive value it read as it painted changes: what else it
 	 * reads must not change while the node is shown.
 	 */
-	public function onPaint(escaping handler:Canvas->ResolvedLayoutItem->Void):RenderNode {
+	public function onPaint(escaping handler:(Canvas, ResolvedLayoutItem) -> Void):RenderNode {
 		if (visualKind != LayoutVisualKind.Custom)
 			throw Exception("Custom paint handlers require a Custom render node");
 		if (handler == null) throw Exception("Render paint handlers cannot be null");
@@ -1276,8 +1283,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.CustomPaintCache) inline function paintInputs():Int
 		return paintData == null ? 0 : paintData.serial;
 
-	@:allow(haxeon.ui.core.UiContext) @:allow(haxeon.ui.core
-		.CustomPaintCache) function hasPaintHandler():Bool {
+	@:allow(haxeon.ui.core.UiContext) @:allow(haxeon.ui.core.CustomPaintCache) function hasPaintHandler():Bool {
 		var data = paintData;
 		return (data != null && (data.handlers != null || data.decorations != null)) || hasStyleDecorations();
 	}
@@ -1286,8 +1292,9 @@ class RenderNode {
 	@:allow(haxeon.ui.core.TreeDiff) function syncPaintKind():Void {
 		if (!hasPaintHandler() || visualKind == LayoutVisualKind.Custom) return;
 		if (visualKind
-			!= LayoutVisualKind.Box)
+			!= LayoutVisualKind.Box) {
 			throw Exception("Custom decorations require a Box or Custom render node (" + styleType + ")");
+		}
 		visualKind = LayoutVisualKind.Custom;
 	}
 
@@ -1304,11 +1311,6 @@ class RenderNode {
 	/** Whether layout places it over a range of its parent's text (`setTextRange`). */
 	public inline function hasTextRange():Bool
 		return textRangeEnd > 0;
-
-
-
-
-
 
 	/** The hit policy as the layout node publishes it: whether the node's bounds, and its children, take pointers. */
 	function applyHitTestPolicy():Void {
@@ -1331,7 +1333,7 @@ class RenderNode {
 	/** The value of the decorations this node's style paints, or null when it paints none. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function styleDecorationsKey():Null<String> {
 		var style = computedStyle;
-		var chain = style == null ? null : style.getDecorationsReadOnly();
+		var chain = style?.getDecorationsReadOnly();
 		if (style == null || chain == null || chain.decorations.length == 0) return null;
 		var radii = style.getRadii(StyleProperty.Radius);
 		return chain.cacheKey() + '|r:${radii.topLeft},${radii.topRight},${radii.bottomRight},${radii.bottomLeft}';
@@ -1340,7 +1342,7 @@ class RenderNode {
 	/** Fingerprint for local compositor metadata; transforms are native placement. */
 	@:allow(haxeon.ui.core.CustomPaintCache) function retainedCompositeKey():Null<String> {
 		if (!hasCompositePaint()) return null;
-		var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
+		var style = computedStyle ?? ComputedStyle.empty();
 		var effects = style.getEffectsReadOnly(StyleProperty.Effects);
 		var backdropEffects = style.getEffectsReadOnly(StyleProperty.BackdropEffects);
 		var mask = style.getMaskReadOnly();
@@ -1355,21 +1357,29 @@ class RenderNode {
 	@:allow(haxeon.ui.core.UiContext) function didResolve():Void {
 		var item = resolved;
 		if (item != null
-			&& resolvedHandlers != null) for (handler in resolvedHandlers) ReactiveRuntime.withoutTracking1(handler,
-			item);
+			&& resolvedHandlers != null) {
+			for (handler in resolvedHandlers) {
+				ReactiveRuntime.withoutTracking1(handler,
+					item);
+			}
+		}
 	}
 
 	@:allow(haxeon.ui.core) function hasShadowDecoration():Bool {
 		var style = computedStyle;
-		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
-		if (style != null && styleDecorations != null && nativeShadowDecoration() == null)
-			for (decoration in styleDecorations.decorations)
+		var styleDecorations = style?.getDecorationsReadOnly();
+		if (style != null && styleDecorations != null && nativeShadowDecoration() == null) {
+			for (decoration in styleDecorations.decorations) {
 				if (decoration.kind == DecorationKind.Shadow) return true;
+			}
+		}
 		var data = paintData;
-		var decoList = data == null ? null : data.decorations;
-		if (decoList != null)
-			for (decoration in decoList)
+		var decoList = data?.decorations;
+		if (decoList != null) {
+			for (decoration in decoList) {
 				if (decoration.kind == DecorationKind.Shadow) return true;
+			}
+		}
 		return false;
 	}
 
@@ -1378,45 +1388,58 @@ class RenderNode {
 		if (item == null || !isDrawn() || !hasPaintHandler()) return false;
 		var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 		var style = computedStyle;
-		var styleDecorations = style == null ? null : style.getDecorationsReadOnly();
+		var styleDecorations = style?.getDecorationsReadOnly();
 		var noNativeShadow = nativeShadowDecoration() == null;
 		var data = paintData;
-		var decoList = data == null ? null : data.decorations;
-		var handlersList = data == null ? null : data.handlers;
+		var decoList = data?.decorations;
+		var handlersList = data?.handlers;
 		if (hasShadowDecoration()) {
 			// Outer shadows paint outside the node's own box (clipped only by ancestor clips), while
 			// non-shadow decorations and custom painters stay clipped to node-local bounds.
-			if (style != null && styleDecorations != null && noNativeShadow)
-				for (decoration in styleDecorations.decorations)
+			if (style != null && styleDecorations != null && noNativeShadow) {
+				for (decoration in styleDecorations.decorations) {
 					if (decoration.kind == DecorationKind.Shadow) decoration.paint(canvas, item, style);
+				}
+			}
 			if (decoList != null && decoList.length > 0) {
-				var decorationStyle = style == null ? ComputedStyle.empty() : style;
-				for (decoration in decoList)
+				var decorationStyle = style ?? ComputedStyle.empty();
+				for (decoration in decoList) {
 					if (decoration.kind == DecorationKind.Shadow) decoration.paint(canvas, item, decorationStyle);
+				}
 			}
 			canvas.withState(target -> {
 				target.clip(Rect(0.0, 0.0, item.width, item.height));
-				if (style != null && styleDecorations != null && noNativeShadow)
-					for (decoration in styleDecorations.decorations)
+				if (style != null && styleDecorations != null && noNativeShadow) {
+					for (decoration in styleDecorations.decorations) {
 						if (decoration.kind != DecorationKind.Shadow) decoration.paint(target, item, style);
-				if (decoList != null && decoList.length > 0) {
-					var decorationStyle = style == null ? ComputedStyle.empty() : style;
-					for (decoration in decoList)
-						if (decoration.kind != DecorationKind.Shadow) decoration.paint(target, item, decorationStyle);
+					}
 				}
-				if (handlersList != null) for (handler in handlersList) handler(target, item);
+				if (decoList != null && decoList.length > 0) {
+					var decorationStyle = style ?? ComputedStyle.empty();
+					for (decoration in decoList) {
+						if (decoration.kind != DecorationKind.Shadow) decoration.paint(target, item, decorationStyle);
+					}
+				}
+				if (handlersList != null) {
+					for (handler in handlersList) handler(target, item);
+				}
 			});
 		} else {
-			if (style != null && styleDecorations != null && noNativeShadow)
+			if (style != null && styleDecorations != null && noNativeShadow) {
 				for (decoration in styleDecorations.decorations) decoration.paint(canvas, item, style);
+			}
 			if (decoList != null && decoList.length > 0) {
-				var decorationStyle = style == null ? ComputedStyle.empty() : style;
+				var decorationStyle = style ?? ComputedStyle.empty();
 				for (decoration in decoList) decoration.paint(canvas, item, decorationStyle);
 			}
-			if (handlersList != null) for (handler in handlersList) handler(canvas, item);
+			if (handlersList != null) {
+				for (handler in handlersList) handler(canvas, item);
+			}
 		}
-		if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
-			- (RenderCost.encode - encodedBefore);
+		if (RenderCost.enabled) {
+			RenderCost.callbacks += PlatformClock.now() - started
+				- (RenderCost.encode - encodedBefore);
+		}
 		return true;
 	}
 
@@ -1436,7 +1459,7 @@ class RenderNode {
 	@:allow(haxeon.ui.core.CustomPaintCache) function paintComposite(canvas:Canvas):Bool {
 		var item = resolved;
 		if (item == null || !hasCompositePaint()) return false;
-		var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
+		var style = computedStyle ?? ComputedStyle.empty();
 		var opacity = style.getNumber(StyleProperty.Opacity);
 		var effects = style.getEffects(StyleProperty.Effects);
 		var hasEffects = effects != null && effects.effects.length > 0;
@@ -1457,10 +1480,10 @@ class RenderNode {
 		var item = resolved;
 		if (item == null || !hasPaintHandler() || !isDrawn()) return false;
 		if (hasCompositePaint()) {
-			var content:Canvas->Void = (target:Canvas) -> {
+			var content:(Canvas) -> Void = (target:Canvas) -> {
 				paintContent(target);
 			};
-			var style = computedStyle == null ? ComputedStyle.empty() : computedStyle;
+			var style = computedStyle ?? ComputedStyle.empty();
 			var effects = style.getEffects(StyleProperty.Effects);
 			var backdropEffects = style.getEffects(StyleProperty.BackdropEffects);
 			var mask = style.getMask();
@@ -1487,8 +1510,7 @@ class RenderNode {
 	 * When a node's only style decoration is a single `ShadowDecoration`, native layout paints it directly via
 	 * `RenderCommandKind::BoxShadow` (avoiding `CustomPaintCache` / `DisplayList`).
 	 */
-	@:allow(haxeon.ui
-		.LayoutTransaction) function nativeShadowDecoration():Null<haxeon.ui.style.Decoration.ShadowDecoration> {
+	@:allow(haxeon.ui.LayoutTransaction) function nativeShadowDecoration():Null<haxeon.ui.style.Decoration.ShadowDecoration> {
 		var style = computedStyle;
 		if (style == null) return null;
 		var chain = style.getDecorationsReadOnly();
@@ -1505,8 +1527,12 @@ class RenderNode {
 		var style = computedStyle;
 		if (style == null || style.getColor(StyleProperty.ShadowColor).alpha <= 0.0) return false;
 		var chain = style.getDecorationsReadOnly();
-		if (chain != null) for (decoration in chain.decorations) if (decoration.kind == DecorationKind.Shadow)
-			return false;
+		if (chain != null) {
+			for (decoration in chain.decorations) {
+				if (decoration.kind == DecorationKind.Shadow)
+					return false;
+			}
+		}
 		return true;
 	}
 
@@ -1517,10 +1543,16 @@ class RenderNode {
 	@:allow(haxeon.ui.LayoutTransaction) function hasStyleBorder():Bool {
 		var style = computedStyle;
 		if (style == null || style.getNumber(StyleProperty.BorderWidth) <= 0.0
-			|| style.getColor(StyleProperty.BorderColor).alpha <= 0.0) return false;
-		var chain = style.getDecorationsReadOnly();
-		if (chain != null) for (decoration in chain.decorations) if (decoration.kind == DecorationKind.Border)
+			|| style.getColor(StyleProperty.BorderColor).alpha <= 0.0) {
 			return false;
+		}
+		var chain = style.getDecorationsReadOnly();
+		if (chain != null) {
+			for (decoration in chain.decorations) {
+				if (decoration.kind == DecorationKind.Border)
+					return false;
+			}
+		}
 		return true;
 	}
 
@@ -1552,18 +1584,26 @@ class RenderNode {
 		if (diff.changed) {
 			invalidationFlags = UiDirtyFlag.NeedsStyle | styleDirtyFlags(diff.impact);
 			if (diff.impact.contains(StyleImpact.Paint)
-				|| diff.impact.contains(StyleImpact.TextLayout)) contentChanged = true;
+				|| diff.impact.contains(StyleImpact.TextLayout)) {
+				contentChanged = true;
+			}
 			if (diff.impact.contains(StyleImpact.Layout) || diff.impact.contains(StyleImpact.TextLayout)
-				|| diff.impact.contains(StyleImpact.HitGeometry)) geometryChanged = true;
+				|| diff.impact.contains(StyleImpact.HitGeometry)) {
+				geometryChanged = true;
+			}
 			if (diff.impact.contains(StyleImpact.Composite)) compositeChanged = true;
 		}
 
 		var rawFlags = layoutInputDiffFlags(previous);
 		invalidationFlags |= rawFlags;
 		if (rawFlags.contains(UiDirtyFlag.NeedsPaint)
-			|| rawFlags.contains(UiDirtyFlag.NeedsTextLayout)) contentChanged = true;
+			|| rawFlags.contains(UiDirtyFlag.NeedsTextLayout)) {
+			contentChanged = true;
+		}
 		if (rawFlags.contains(UiDirtyFlag.NeedsLayout) || rawFlags.contains(UiDirtyFlag.NeedsTextLayout)
-			|| rawFlags.contains(UiDirtyFlag.NeedsHitGeometry)) geometryChanged = true;
+			|| rawFlags.contains(UiDirtyFlag.NeedsHitGeometry)) {
+			geometryChanged = true;
+		}
 		if (rawFlags.contains(UiDirtyFlag.NeedsComposite)) compositeChanged = true;
 
 		// Text and external intrinsic content are not represented by computed
@@ -1597,7 +1637,9 @@ class RenderNode {
 		}
 		if (semantics != previous.semantics || liveSemantics != previous.liveSemantics || enabled != previous.enabled
 			|| focusable != previous.focusable || focusTrap
-			!= previous.focusTrap || tabIndex != previous.tabIndex) invalidationFlags |= UiDirtyFlag.NeedsSemantics;
+			!= previous.focusTrap || tabIndex != previous.tabIndex) {
+			invalidationFlags |= UiDirtyFlag.NeedsSemantics;
+		}
 		if (contentChanged) {
 			contentRevision++;
 			paintRevision++;
@@ -1639,13 +1681,17 @@ class RenderNode {
 		var changed = std.Diff.mask(beforeStyle, afterStyle);
 		if ((changed & StyleLayoutFields) != 0) flags |= UiDirtyFlag.NeedsLayout;
 		if ((changed & StylePaintFields) != 0 || !std.Equality.equals(previous.textColor,
-			textColor)) flags |= UiDirtyFlag.NeedsPaint;
+			textColor)) {
+			flags |= UiDirtyFlag.NeedsPaint;
+		}
 		if ((changed & StyleHitFields) != 0) flags |= UiDirtyFlag.NeedsHitGeometry;
 		if ((changed & StyleTransformFields) != 0) flags |= UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
 		if (!std.Equality.equals(previous.peekTextStyle(), peekTextStyle())
 			|| !std.Equality.equals(previous.peekParagraphStyle(),
-			peekParagraphStyle())) flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
-			| UiDirtyFlag.NeedsLayout;
+			peekParagraphStyle())) {
+			flags |= UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsPaint
+				| UiDirtyFlag.NeedsLayout;
+		}
 		return flags;
 	}
 
@@ -1653,16 +1699,24 @@ class RenderNode {
 		if (event.phase == UiEventPhase.Target) {
 			invokePhase(event, UiEventPhase.Target);
 			if (!event.immediatePropagationStopped) invokePhase(event, UiEventPhase.Bubble);
-		} else invokePhase(event, event.phase);
+		} else {
+			invokePhase(event, event.phase);
+		}
 	}
 
 	/** Whether this node can observe the routed event in its position on the path. */
 	@:allow(haxeon.ui.core.EventDispatcher) function hasEventHandler(kind:UiEventKind, target:Bool):Bool {
 		var entries = handlers;
-		if (entries != null) for (entry in entries) if ((entry.kind == kind
-			|| (entry.primaryClickAlso && kind == UiEventKind.Click)) && (target
-			? entry.phase != CaptureHandler : (entry.phase == CaptureHandler || entry.phase == BubbleHandler)))
-			return true;
+		if (entries != null) {
+			for (entry in entries) {
+				if ((entry.kind == kind
+					|| (entry.primaryClickAlso && kind == UiEventKind.Click)) && (target
+					? entry.phase != CaptureHandler : (entry.phase == CaptureHandler || entry.phase == BubbleHandler)))
+					{
+					return true;
+				}
+			}
+		}
 		return false;
 	}
 
@@ -1690,8 +1744,9 @@ class RenderNode {
 			if ((entry.kind != event.kind
 				&& !(entry.primaryClickAlso && event.kind == UiEventKind.Click && event.button == 0))
 				|| (entry.phase != delivery
-				&& !(entry.phase == TargetBubbleHandler && phase == UiEventPhase.Bubble && event.target.equals(id))))
+				&& !(entry.phase == TargetBubbleHandler && phase == UiEventPhase.Bubble && event.target.equals(id)))) {
 				continue;
+			}
 			entry.handler(event);
 			if (event.immediatePropagationStopped) return;
 		}
@@ -1723,7 +1778,7 @@ class RenderNode {
 	}
 
 	/** Calls `visit` on this node and every descendant, parents before children. */
-	public function walk(visit:RenderNode->Void):Void {
+	public function walk(visit:(RenderNode) -> Void):Void {
 		visit(this);
 		for (child in children) child.walk(visit);
 	}
@@ -1753,9 +1808,10 @@ private class LayoutTextStyles {
 
 /** One event handler and the kind and phase it listens to; a node has few, so a flat list beats a map per node. */
 private class HandlerEntry {
-	public final handler:UiEvent->Void;
+	public final handler:(UiEvent) -> Void;
 
-	public function new(public final kind:UiEventKind, public final phase:HandlerPhase, escaping handler:UiEvent->Void,
+	public function new(public final kind:UiEventKind, public final phase:HandlerPhase,
+			escaping handler:(UiEvent) -> Void,
 			public final primaryClickAlso:Bool = false) {
 		this.handler = handler;
 	}
@@ -1821,7 +1877,7 @@ enum abstract UiDirtyFlag(Int) implements Flags {
 private class RenderNodePaintData {
 	static var nextSerial:Int = 0;
 
-	public var handlers:Null<Array<Canvas->ResolvedLayoutItem->Void>> = null;
+	public var handlers:Null<Array<(Canvas, ResolvedLayoutItem) -> Void>> = null;
 	public var decorations:Null<Array<Decoration>> = null;
 	/** Another value on every change, unique across nodes: a painter's list is kept only while it holds. */
 	public private(set) var serial:Int = 0;

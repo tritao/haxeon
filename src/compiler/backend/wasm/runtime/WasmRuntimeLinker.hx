@@ -57,11 +57,11 @@ class WasmRuntimeLinker {
 	 * the module function index of each runtime export. Imports must all be in `module` already: appended
 	 * functions take the indices after the last one.
 	 */
-	public static function link(module:WasmModule, runtime:Bytes, guest:String->Int,
+	public static function link(module:WasmModule, runtime:Bytes, guest:(String) -> Int,
 			?entryFuelFunction:Int):Map<String, Int>
 		return new WasmRuntimeLinker(runtime).linkInto(module, guest, entryFuelFunction);
 
-	function linkInto(module:WasmModule, guest:String->Int, entryFuelFunction:Null<Int>):Map<String, Int> {
+	function linkInto(module:WasmModule, guest:(String) -> Int, entryFuelFunction:Null<Int>):Map<String, Int> {
 		if (bytes.length < 8 || bytes.getInt32(0) != 0x6d736100 || bytes.getInt32(4) != 1)
 			throw new InternalError("The Wasm runtime is not a version 1 WebAssembly module");
 		position = 8;

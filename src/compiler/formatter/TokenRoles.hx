@@ -326,8 +326,8 @@ class TokenRoles {
 		var ambiguous = nextKind == TokenKind.Minus || nextKind == TokenKind.LeftParen
 			|| nextKind == TokenKind.LeftBracket
 			|| (nextKind == TokenKind.Identifier
-			&& (tokens[code[step + 1]].text == "is" || tokens[code[step + 1]].text == "as"
-			&& step + 2 < code.length && kind(step + 2) == TokenKind.Question));
+			&& (tokens[code[step + 1]].text == "is" || (tokens[code[step + 1]].text == "as"
+			&& step + 2 < code.length && kind(step + 2) == TokenKind.Question)));
 		if (!ambiguous)
 			return false;
 		// Count unmatched open ternary `?` operators before `step` at the same bracket depth.
@@ -444,7 +444,6 @@ class TokenRoles {
 			before--;
 		return before >= 0 && kind(before) == TokenKind.At;
 	}
-
 
 	/**
 	 * A conditional's colon: an unmatched `?` of the same expression comes before it, at the same bracket depth, before a `,` or `;`

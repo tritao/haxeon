@@ -27,7 +27,7 @@ class ReceiverMutationInference extends BindingWalker {
 		bind("this", BindingWalker.RECEIVER);
 	}
 
-	public static function isReadOnly(declaration:AstClass, fn:AstFunction, isScalar:AstType->Bool):Bool
+	public static function isReadOnly(declaration:AstClass, fn:AstFunction, isScalar:(AstType) -> Bool):Bool
 		return proveReadOnly(new ReceiverShape(declaration, isScalar), fn, []);
 
 	static function proveReadOnly(shape:ReceiverShape, fn:AstFunction, visiting:Map<String, Bool>):Bool {
@@ -253,7 +253,7 @@ private class ReceiverShape {
 	/** Whether every instance field is final: the value can only be replaced whole (STRUCTS.md). */
 	public var immutable(default, null) = true;
 
-	public function new(declaration:AstClass, isScalar:AstType->Bool) {
+	public function new(declaration:AstClass, isScalar:(AstType) -> Bool) {
 		for (field in declaration.fields) if (!field.isStatic) {
 			fields.set(field.name, true);
 			if (field.isFinal != true) immutable = false;

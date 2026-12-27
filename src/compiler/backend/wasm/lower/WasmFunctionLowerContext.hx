@@ -62,8 +62,8 @@ class WasmFunctionLowerContext {
 			strings:Map<String, Int>,
 			tableSlots:Map<String, Int>,
 			staticDataAddresses:Map<String, Int>, exceptionTag:Null<Int>, rootPoints:Array<WasmSafepoint>,
-			?runtimeNeutral:Bool = false,
-			?hasHaxeExceptions:Bool = false, ?pendingExceptionFlag:Null<Int>, ?pendingExceptionValue:Null<Int>) {
+			runtimeNeutral:Bool = false,
+			hasHaxeExceptions:Bool = false, ?pendingExceptionFlag:Int, ?pendingExceptionValue:Int) {
 		this.module = module;
 		this.irFunction = fn;
 		body = fn.encodedBody();

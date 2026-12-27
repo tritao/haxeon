@@ -45,7 +45,7 @@ function main():Int {
 		return 8;
 
 	// Nested array-of-arrays comprehension
-	var grid = [for (r in 0...3)[for (c in 0...4) r * 10 + c]];
+	var grid = [for (r in 0...3) [for (c in 0...4) r * 10 + c]];
 	if (grid.length != 3 || grid[0].length != 4 || grid[2][3] != 23)
 		return 9;
 

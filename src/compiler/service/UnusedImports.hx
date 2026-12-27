@@ -31,7 +31,7 @@ typedef ImportTarget = {
  */
 class UnusedImports {
 	public static function find(tokens:TokenTable,
-			resolve:String->Null<ImportTarget>):Array<UnusedImport> {
+			resolve:(String) -> Null<ImportTarget>):Array<UnusedImport> {
 		var statements:Array<{path:String, alias:Null<String>, wildcard:Bool, first:Int, last:Int}> = [];
 		var index = 0;
 		while (index < tokens.length) {
@@ -94,7 +94,7 @@ class UnusedImports {
 	}
 
 	static function used(path:String, alias:Null<String>, mentioned:Map<String, Bool>,
-			resolve:String->Null<ImportTarget>):Bool {
+			resolve:(String) -> Null<ImportTarget>):Bool {
 		if (alias != null)
 			return mentioned.exists(alias);
 		var target = resolve(path);

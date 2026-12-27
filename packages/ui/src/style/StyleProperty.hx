@@ -56,7 +56,7 @@ internal enum abstract StyleRecord(Int) {
  */
 class StylePropertyBase {
 	/** How many properties there are. */
-	static inline var Count:Int = 62;
+	static inline final Count:Int = 62;
 
 	static var nextSlot:Int = 0;
 
@@ -687,9 +687,10 @@ class StyleProperty {
 		];
 		if (created.length != StylePropertyBase.slotCount())
 			throw Exception("Every style property needs its place in StyleProperty.all()");
-		for (index in 0...created.length)
+		for (index in 0...created.length) {
 			if (created[index].slot != index)
 				throw Exception('Style property ${created[index].name} is not in its slot');
+		}
 		StyleDiff.checkFields(created);
 		definitions = created;
 		return created;

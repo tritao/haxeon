@@ -71,7 +71,7 @@ class IrFunctionStateEquality {
 		if (opcode != right.opcode(y) || left.position(x) != right.position(y))
 			return false;
 		var a = left.output(x), b = right.output(y);
-		if (a.exists() != b.exists() || a.exists() && !bodyValue(left, a, right, b))
+		if (a.exists() != b.exists() || (a.exists() && !bodyValue(left, a, right, b)))
 			return false;
 		var count = left.operandCount(x);
 		if (count != right.operandCount(y))

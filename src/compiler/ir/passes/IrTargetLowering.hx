@@ -95,7 +95,7 @@ class IrTargetLowering extends IrFunctionPass {
 		The names only this stage makes, which generated IR must not name (`IrVerifier.verifyTargetFree`). The natives of
 		any storage (`__array_<operation>_any`) are not among them: every target has them, and the generator calls them
 		itself where the element is `Dynamic`.
-	**/
+	 **/
 	public static function isTargetName(name:String):Bool {
 		if (StringTools.startsWith(name, "$hl:") || StringTools.startsWith(name, "$wasm"))
 			return true;
@@ -221,11 +221,11 @@ class IrTargetLowering extends IrFunctionPass {
 				else if (name == StdlibNames.DYNAMIC_OBJECT_CREATE || name == StdlibNames.DYNAMIC_OBJECT_INITIALIZE)
 					profile.dynamicObjectLiterals ? InPlace : Unchanged;
 				else if (isDirectDynamicSetField(name))
-					profile.dynamicObjectLiterals && body.operandCount(row) == 3
-						&& isFreshDynamicObject(body, body.operand(row, 0)) ? InPlace : Unchanged;
+					(profile.dynamicObjectLiterals && body.operandCount(row) == 3
+						&& isFreshDynamicObject(body, body.operand(row, 0))) ? InPlace : Unchanged;
 				else if (isGuardedDynamicSetField(name))
-					profile.dynamicObjectLiterals && body.operandCount(row) == 3
-						&& isFreshDynamicObject(body, body.operand(row, 0))
+					(profile.dynamicObjectLiterals && body.operandCount(row) == 3
+						&& isFreshDynamicObject(body, body.operand(row, 0)))
 						? (constStringOperand(body, body.operand(row, 1)) != null ? InPlace : Appending) : Unchanged;
 				else if (name == FRAME_BYTES)
 					profile.kind == TargetKind.HashLink ? InPlace : Unchanged;
@@ -291,15 +291,16 @@ class IrTargetLowering extends IrFunctionPass {
 	 */
 	function viewElement(body:IrBody, array:IrValueId):Bool {
 		var type = body.valueType(array);
-		return IrTypeTools.mayViewOtherStorage(type) || !profile.uniformReferenceStorage
-			&& type.match(Array(SharedRef));
+		return IrTypeTools.mayViewOtherStorage(type) || (!profile.uniformReferenceStorage
+			&& type.match(Array(SharedRef)));
 	}
 
 	/** The native of any storage the array native call `row` becomes, for a receiver that dispatches; else null. */
 	function anyArrayNative(body:IrBody, row:Int):Null<String> {
 		var name = body.symbol(row).name;
-		return StringTools.startsWith(name, "__array_") && StringTools.endsWith(name, "_ref") && name != ARRAY_ALLOC_REF
-			&& body.operandCount(row) > 0 && viewElement(body, body.operand(row, 0))
+		return (StringTools.startsWith(name, "__array_") && StringTools.endsWith(name,
+			"_ref") && name != ARRAY_ALLOC_REF
+			&& body.operandCount(row) > 0 && viewElement(body, body.operand(row, 0)))
 			? name.substr(0, name.length - "ref".length) + "any" : null;
 	}
 

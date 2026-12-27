@@ -640,8 +640,8 @@ class BuiltinFunctionCalls {
 	}
 
 	static function runtimeDataHexDigit(code:Int):Int
-		return code >= 48 && code <= 57 ? code - 48 : code >= 65 && code <= 70 ? code - 55 : code >= 97
-			&& code <= 102 ? code - 87 : -1;
+		return code >= 48 && code <= 57 ? code - 48 : code >= 65 && code <= 70 ? code - 55 : (code >= 97
+			&& code <= 102) ? code - 87 : -1;
 
 	/**
 	 * Whether `value` is, at run time, a value of the type `targetName` (`value is Type`), or, when `exact`, of that class and
@@ -693,8 +693,8 @@ class BuiltinFunctionCalls {
 		};
 
 	/** `value`, a Dynamic evaluated once, as `cast` makes it a `result` when `test` holds of it, else null. */
-	function testedCastId(valueId:TypedExprId, result:CompilerType, span:SourceSpan, test:TypedExprId->TypedExprId,
-			cast_:TypedExprId->TypedExprId):TypedExprId {
+	function testedCastId(valueId:TypedExprId, result:CompilerType, span:SourceSpan, test:(TypedExprId) -> TypedExprId,
+			cast_:(TypedExprId) -> TypedExprId):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			held = new TypedLocal(session.temporaryName('$' + 'downcast:')),
 			stmtMark = b.markStmts();
@@ -778,8 +778,8 @@ class BuiltinFunctionCalls {
 		switch argument {
 			case Variable(name, span, reference):
 				var written = reference == null ? name : reference.written ?? name;
-				if ((written != name || compiler.ffi.NativeLayout.scalarTag(written) != null
-					&& bodyTyper.localAt(argument, scope) == null)
+				if ((written != name || (compiler.ffi.NativeLayout.scalarTag(written) != null
+					&& bodyTyper.localAt(argument, scope) == null))
 					&& RuntimeTypes.namesType(session, written))
 					return {type: RuntimeTypes.of(session, written, span), heldId: TypedExprId.NONE};
 			default:

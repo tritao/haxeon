@@ -44,7 +44,7 @@ class ToolSchema {
 			type: type,
 			description: description,
 			required: required,
-			choices: choices == null ? [] : choices
+			choices: choices ?? []
 		});
 		return this;
 	}

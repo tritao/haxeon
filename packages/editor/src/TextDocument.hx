@@ -430,9 +430,9 @@ class TextDocument implements Observable {
  * `TextSnapshot` instances untouched in O(1) space and time.
  */
 class TextDocumentBuffer {
-	static inline var maximumChunkBytes:Int = 2048;
-	static inline var minimumChunkBytes:Int = 1024;
-	static inline var retainedChanges:Int = 64;
+	static inline final maximumChunkBytes:Int = 2048;
+	static inline final minimumChunkBytes:Int = 1024;
+	static inline final retainedChanges:Int = 64;
 
 	/** Incremented after each non-no-op replacement. */
 	public private(set) var revision:Int;
@@ -457,7 +457,7 @@ class TextDocumentBuffer {
 
 	/** A buffer holding `value`. */
 	public function new(value:String) {
-		var initial = value == null ? "" : value;
+		var initial = value ?? "";
 		revision = 0;
 		lastEdit = null;
 		changeHistory = [];
@@ -475,7 +475,7 @@ class TextDocumentBuffer {
 	public function replace(start:Int, end:Int, replacement:String):Bool {
 		if (start < 0 || end < start || end > codepointCount)
 			throw Exception("Code-point range is outside the document");
-		var inserted = replacement == null ? "" : replacement;
+		var inserted = replacement ?? "";
 		if (start == end && inserted.isEmpty())
 			return false;
 		if (inserted == current.sliceCodepoints(start, end))

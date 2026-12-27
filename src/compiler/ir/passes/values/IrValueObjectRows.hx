@@ -27,12 +27,12 @@ class IrValueObjectRows extends IrFunctionPass {
 	final opcode:IrOpcode;
 	final objects:IrObjectTable;
 	final builder:IrBodyBuilder;
-	final rewrite:IrFunction->IrFunction;
+	final rewrite:(IrFunction) -> IrFunction;
 	final declarations:() -> Int;
 	final parallelTransform:Bool;
 
 	public function new(opcode:IrOpcode, objects:IrObjectTable, builder:IrBodyBuilder,
-			@:escaping rewrite:IrFunction->IrFunction, @:escaping declarations:() -> Int,
+			@:escaping rewrite:(IrFunction) -> IrFunction, @:escaping declarations:() -> Int,
 			parallelTransform:Bool = false) {
 		this.declarations = declarations;
 		this.opcode = opcode;

@@ -145,7 +145,6 @@ internal class CancellationState {
 internal class CancellationRegistration implements Disposable {
 	public static final inert:Disposable = CancellationRegistration(null, null);
 
-
 	public function new(final state:Null<CancellationState>, public var callback:Null<Void->Void>) {}
 
 	public function dispose():Void {

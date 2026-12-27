@@ -4,7 +4,6 @@ import compiler.ffi.HaxeProjectionModel;
 import compiler.ffi.hxi.HxiAbi.HxiAbi;
 import compiler.ffi.hxi.HxiModel.HxiDeclaration;
 import compiler.ffi.hxi.HxiModel.HxiInterface;
-import compiler.ffi.hxi.HxiProjectedModule;
 import compiler.ffi.hxi.HxiProjectionProfile;
 import compiler.ir.Ir.IrCNative;
 

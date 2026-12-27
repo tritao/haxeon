@@ -9,7 +9,6 @@ function parsesInt(text:String, expected:Int, radix:Int = 10):Bool
 		case Err(_): false;
 	}
 
-
 function main():Int {
 	var builder = new StringBuilder();
 	builder.append("ab");

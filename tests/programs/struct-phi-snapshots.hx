@@ -58,7 +58,7 @@ function main():Int {
 			throw "expected";
 		});
 	}
-		catch (error:Dynamic) {
+	catch (error:Dynamic) {
 		if (error != "expected") return 7;
 	}
 	if (value.child == null || value.child.text != label) return 8;

@@ -56,7 +56,7 @@ typedef PurityTables = {
 }
 
 class PurityInference {
-	public static inline var TO_STRING = "$to-string";
+	public static inline final TO_STRING = "$to-string";
 	public static inline final ARITHMETIC_OPERATORS = "$arithmetic";
 	public static inline final COMPARISON_OPERATORS = "$comparison";
 	public static inline final INDEX_OPERATORS = "$indexing";
@@ -83,7 +83,7 @@ class PurityInference {
 	public static function publishesSet(name:String):Bool
 		return name == ARITHMETIC_OPERATORS || name == COMPARISON_OPERATORS || name == INDEX_OPERATORS;
 
-	static inline var FRESH_CONSTRUCTOR = "$fresh-constructor:";
+	static inline final FRESH_CONSTRUCTOR = "$fresh-constructor:";
 
 	final signatures:Map<String, AstFunction>;
 	final names:PurityNames;
@@ -1317,8 +1317,8 @@ private class PurityWalker {
 			case MethodCall(object, name, arguments,
 				_) if (isMapReadOperation(name) && isMapReceiver(object)): expression(object) && all(arguments);
 			case MethodCall(object, name, arguments, _)
-				if (isStringOperation(name) && isStringReceiver(object) || name == "join"
-				&& isStringArrayReceiver(object)): expression(object) && all(arguments);
+				if ((isStringOperation(name) && isStringReceiver(object)) || (name == "join"
+				&& isStringArrayReceiver(object))): expression(object) && all(arguments);
 			case MethodCall(object, name, arguments, _) if (stores != null && isArrayStorageOperation(name)
 				&& isArrayReceiver(object)): storesIndexed();
 				expression(object) && all(arguments);
@@ -1467,8 +1467,8 @@ private class PurityWalker {
 						default: false;
 					});
 			case Conditional(_, left, right, _), Add(left, right, _): isStringReceiver(left) && isStringReceiver(right);
-			case MethodCall(receiver, name, _, _): stringResult(name) && isStringReceiver(receiver) || name == "join"
-				&& isStringArrayReceiver(receiver);
+			case MethodCall(receiver, name, _, _): (stringResult(name) && isStringReceiver(receiver)) || (name == "join"
+				&& isStringArrayReceiver(receiver));
 			case Call(name, _, _):
 				var dot = singleDot(name);
 				dot > 0 && stringResult(name.substring(dot + 1)) && isStringName(name.substring(0, dot));
@@ -2142,8 +2142,8 @@ private class PurityWalker {
 						case KMember:
 							var innerObj:AstExprId = b.exprArg0At(objId);
 							var field = b.strings[b.exprArg1At(objId)];
-							var fieldClass = b.exprKindAt(innerObj) == KVariable
-								&& b.strings[b.exprArg0At(innerObj)] == "this" ? fieldClassName(field) : null;
+							var fieldClass = (b.exprKindAt(innerObj) == KVariable
+								&& b.strings[b.exprArg0At(innerObj)] == "this") ? fieldClassName(field) : null;
 							if (fieldClass != null && readsProperty(field))
 								inference.resolveInstance(fieldClass, name);
 							else null;

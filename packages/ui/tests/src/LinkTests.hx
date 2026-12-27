@@ -67,14 +67,17 @@ private class LinkPage implements View {
 	var docs = paragraph.children[0], guide = paragraph.children[1];
 	var docsSemantics = docs.semantics, guideSemantics = guide.semantics;
 	if (docsSemantics == null || docsSemantics.role != AccessibilityRole.Link || docsSemantics.label != "docs"
-		|| guideSemantics == null || guideSemantics.label != "the guide to the whole framework")
+		|| guideSemantics == null || guideSemantics.label != "the guide to the whole framework") {
 		return Expect.fail("check 3");
+	}
 	if (!docs.hasTextRange() || docs.textRangeStart != 9 || docs.textRangeEnd != 13) return Expect.fail("check 4");
 
 	// Each lies over its own glyphs: the first within the paragraph's first line, the second over two lines.
 	var text = paragraph.globalBounds(), docsBounds = docs.globalBounds(), guideBounds = guide.globalBounds();
 	if (docsBounds.width <= 0.0 || docsBounds.width >= text.width / 2 || docsBounds.x <= text.x
-		|| docsBounds.y < text.y - 0.5) return Expect.fail("check 5: " + docsBounds + " in " + text);
+		|| docsBounds.y < text.y - 0.5) {
+		return Expect.fail("check 5: " + docsBounds + " in " + text);
+	}
 	if (guideBounds.height < docsBounds.height * 1.5) return Expect.fail("check 6: " + guideBounds);
 
 	// Assistive technology reads each as a link inside its paragraph, at its own bounds.
@@ -82,8 +85,9 @@ private class LinkPage implements View {
 	var paragraphRecord = records.filter(record -> record.id == paragraph.id.value);
 	var linkRecords = records.filter(record -> record.role == AccessibilityRole.Link);
 	if (paragraphRecord.length != 1 || linkRecords.length != 3 || linkRecords[0].id != docs.id.value
-		|| linkRecords[0].parentId != paragraph.id.value || linkRecords[1].id != guide.id.value)
+		|| linkRecords[0].parentId != paragraph.id.value || linkRecords[1].id != guide.id.value) {
 		return Expect.fail("check 4b: " + linkRecords.length);
+	}
 	if (linkRecords[0].bounds.width >= linkRecords[1].bounds.width) return Expect.fail("check 4c");
 
 	// A press on a link activates its text's onLink with its target; a press on plain text does not.

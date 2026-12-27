@@ -32,14 +32,18 @@ import std.test.Expect;
 		context.flushBindings(node);
 		context.consumeBindingFrameRequest();
 		if (node.text != "two" || node.semantics == null || node.semantics.label != "two"
-			|| reads != 2) return Expect.fail("check 2");
+			|| reads != 2) {
+			return Expect.fail("check 2");
+		}
 		var changes = TreeDiff.compare(node, node);
 		if (!changes.invalidationFlags.contains(UiDirtyFlag.NeedsTextLayout)
 			|| !changes.invalidationFlags.contains(UiDirtyFlag.NeedsLayout)
 			|| !changes.invalidationFlags.contains(UiDirtyFlag.NeedsPaint)
 			|| !changes.invalidationFlags.contains(UiDirtyFlag.NeedsSemantics)
 			|| node.contentRevision != contentRevision + 1
-			|| node.geometryRevision != geometryRevision + 1) return Expect.fail("check 3");
+			|| node.geometryRevision != geometryRevision + 1) {
+			return Expect.fail("check 3");
+		}
 		source.value = "two";
 		if (scheduled != 1) return Expect.fail("check 8");
 		context.flushBindings(node);

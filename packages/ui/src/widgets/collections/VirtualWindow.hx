@@ -70,7 +70,6 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 	static final BeforeKey = Key("before");
 	static final AfterKey = Key("after");
 
-
 	// The collection's own object for this build: a new one, or a new generation, is a new description.
 	final rows:Shared<VirtualRows>;
 
@@ -101,9 +100,9 @@ internal struct VirtualWindow implements Stateful<VirtualWindowState> implements
 		}
 		// The column is the scope's root: the state keeps no node, so a released tree is not kept alive by it.
 		var column = context.runningScope().root;
-		var root = column != null && !context.bypassRetention && !range.rowsChanged && state.generation == generation
+		var root = (column != null && !context.bypassRetention && !range.rowsChanged && state.generation == generation
 			&& state.styleRevision == context.styleRevision
-			&& column.children.length == state.keys.length + 2 ? patch(context, state, column) : buildAll(context,
+			&& column.children.length == state.keys.length + 2) ? patch(context, state, column) : buildAll(context,
 			state);
 		state.nextKeys = state.keys;
 		state.keys = keys;

@@ -48,7 +48,9 @@ class DockVariantRootMain {
 			var target:Null<RenderNode> = null;
 			root.walk(node -> {
 				if (node.semantics != null
-					&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == label) target = node;
+					&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == label) {
+					target = node;
+				}
 			});
 			if (target == null) throw new Exception("Dock variant stage 1");
 			var bounds = target.globalBounds();
@@ -68,13 +70,17 @@ class DockVariantRootMain {
 			}
 		});
 		if (firstTabs == null || !hasText(first, "A content")
-			|| !clickTab(first, "pane-b")) throw new Exception("Dock variant stage 2");
+			|| !clickTab(first, "pane-b")) {
+			throw new Exception("Dock variant stage 2");
+		}
 		var second = uiContext.submit(workspace, frame);
 		for (index in 0...originalNative.length) {
 			var node = originalNative[index];
 			var owner = node.scopeOwner();
 			if (owner == null
-				|| owner.disposed) throw new Exception("Cached pane native owner disposed by another variant");
+				|| owner.disposed) {
+				throw new Exception("Cached pane native owner disposed by another variant");
+			}
 			var current = uiContext.buildContext.currentRoot(node);
 			var parent = originalParents[index];
 			if (parent != null) parent = uiContext.buildContext.currentRoot(parent);
@@ -94,8 +100,10 @@ class DockVariantRootMain {
 		var moved = uiContext.submit(workspace, frame);
 		var movedText = hasText(moved, "A content");
 		var movedDiff = uiContext.verifyRetention(frame);
-		if (!movedText || movedDiff != null) throw new Exception("Dock variant stage 7: "
-			+ (movedText ? movedDiff : "the panel content is missing"));
+		if (!movedText || movedDiff != null) {
+			throw new Exception("Dock variant stage 7: "
+				+ (movedText ? movedDiff : "the panel content is missing"));
+		}
 		// Matching panel names and revisions do not make callbacks from another model interchangeable.
 		var replacement = new DockWorkspaceModel();
 		for (id in ["pane-a", "pane-b"]) replacement.register(new DockPanelDescriptor(id, id));
@@ -108,7 +116,9 @@ class DockVariantRootMain {
 		var replacementRoot = uiContext.submit(replacementWorkspace, frame), target:Null<RenderNode> = null;
 		replacementRoot.walk(node -> {
 			if (node.semantics != null
-				&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == "pane-b") target = node;
+				&& node.semantics.role == AccessibilityRole.Tab && node.semantics.label == "pane-b") {
+				target = node;
+			}
 		});
 		if (!hasText(replacementRoot, "replacement A") || target == null) throw new Exception("Dock variant stage 8");
 		var bounds = target.globalBounds();

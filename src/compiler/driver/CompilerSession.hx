@@ -264,7 +264,7 @@ class CompilerSession {
 		return modules;
 	}
 
-	public function prepare(request:CompilerRequest, report:String->Void):Compiler {
+	public function prepare(request:CompilerRequest, report:(String) -> Void):Compiler {
 		// A fresh request owes nothing to the requests before it.
 		if (request.session == CompileSessionMode.Fresh)
 			reset();
@@ -421,7 +421,7 @@ class CompilerSession {
 	 * it. The compiler takes the refused revisions back before it reads the sources, and this build patches the revision
 	 * the app runs, with the refused edits in it again.
 	 */
-	function takeBackRefusedRevisions(request:CompilerRequest, report:String->Void):Null<Int> {
+	function takeBackRefusedRevisions(request:CompilerRequest, report:(String) -> Void):Null<Int> {
 		var active = compiler;
 		if (active == null)
 			return null;
@@ -453,7 +453,7 @@ class CompilerSession {
 	/** A compiler resumed from the identity state at `path`, as the module built from it left it. */
 	function resumeBaseline(path:String, stdlib:String, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>,
-			report:String->Void):Compiler {
+			report:(String) -> Void):Compiler {
 		report("compiling against the baseline " + path);
 		return new Compiler(stdlib, File.getBytes(path), new FfiConfiguration(interfaces, projections));
 	}
@@ -529,7 +529,7 @@ class CompilerSession {
 	 */
 	function resumeLiveModule(request:CompilerRequest, identity:String, interfaces:Array<FfiInterfaceSource>,
 			projections:Array<FfiProjectionSource>,
-			report:String->Void):Null<Compiler> {
+			report:(String) -> Void):Null<Compiler> {
 		var published = request.publishedOutput == null ? request.output : request.publishedOutput;
 		if (published == null || !FileSystem.exists(published + ".live.full")
 			|| !FileSystem.exists(published + ".live.state"))
@@ -659,7 +659,7 @@ class CompilerSession {
 	 * unwritten is written, and no store is owed after: a store captures the modules as they are when it is written
 	 * (`StoredModules.capture`), and those the overlays typed hold none of what is on disk. Returns how many overlays went in.
 	 */
-	public function withOverlays(overlays:Array<SourceOverlay>, analysis:Compiler->Void):Int {
+	public function withOverlays(overlays:Array<SourceOverlay>, analysis:(Compiler) -> Void):Int {
 		final current = compiler;
 		if (current == null)
 			throw new InternalError("No compiler to analyse with overlays");
@@ -753,7 +753,7 @@ class CompilerSession {
 	 * Discards a query store whose body failed block checksum verification during lazy loading, resetting the session so the
 	 * driver can re-prepare and rebuild cold without failing the build (ADR 0025, D1).
 	 */
-	public function discardUnreadableStore(report:String->Void, message:String):Bool {
+	public function discardUnreadableStore(report:(String) -> Void, message:String):Bool {
 		var store = queryStore;
 		if (store == null)
 			return false;
@@ -768,7 +768,7 @@ class CompilerSession {
 	 * (`StoreUnreadable`: damaged, cut short, gone under the reader) is discarded, and the compiler starts empty. An error over
 	 * data that read whole is the compiler's, and is not hidden.
 	 */
-	function storedCompiler(request:CompilerRequest, store:String, identity:String, report:String->Void):Compiler {
+	function storedCompiler(request:CompilerRequest, store:String, identity:String, report:(String) -> Void):Compiler {
 		var segments:Null<Array<Bytes>> = null;
 		try {
 			var read = QueryStoreFiles.read(store);
@@ -791,7 +791,7 @@ class CompilerSession {
 	 * for `"stdlib"` and matching dependency package units when valid artifacts match the current compiler build, target
 	 * profile, options, and sources.
 	 */
-	function seedFromUnitCache(request:CompilerRequest, unitCacheDir:String, report:String->Void):Null<Compiler> {
+	function seedFromUnitCache(request:CompilerRequest, unitCacheDir:String, report:(String) -> Void):Null<Compiler> {
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
 		var seeded = CompilationUnitSession.seedCompiler(request, unitCacheDir, version, report);
 		if (seeded == null)
@@ -806,7 +806,7 @@ class CompilerSession {
 	 * after a successful build when the cache does not already hold entries for the current keys (ADR 0005 Migration Steps 2–3).
 	 * A build that left the library modules as the last save found them has nothing to save.
 	 */
-	public function saveUnitCache(request:CompilerRequest, ?report:String->Void):Void {
+	public function saveUnitCache(request:CompilerRequest, ?report:(String) -> Void):Void {
 		var unitCacheDir = request.unitCache;
 		var active = compiler;
 		if (unitCacheDir == null || active == null || request.noOutput)
@@ -817,7 +817,8 @@ class CompilerSession {
 		saveUnitsOf(active.state, request, unitCacheDir, report);
 	}
 
-	function saveUnitsOf(state:SessionState, request:CompilerRequest, unitCacheDir:String, ?report:String->Void):Void {
+	function saveUnitsOf(state:SessionState, request:CompilerRequest, unitCacheDir:String,
+			?report:(String) -> Void):Void {
 		var version = compilerBuild ?? CodeIdentityTable.compilerVersion();
 		var saved = savedUnits;
 		if (saved == null || !saved.hold(state, unitCacheDir))
@@ -830,7 +831,7 @@ class CompilerSession {
 	 * (`Compiler.savesUnitsAfterTables`), when no later build follows and only the unit cache asks for a session: the passes over
 	 * the whole program then have the memory the session would hold.
 	 */
-	public function saveUnitsAfterTables(request:CompilerRequest, @:escaping report:String->Void):Void {
+	public function saveUnitsAfterTables(request:CompilerRequest, @:escaping report:(String) -> Void):Void {
 		var unitCacheDir = request.unitCache, active = compiler;
 		if (unitCacheDir == null || active == null || !request.queryStore.match(Off) || request.live
 			|| request.options.checkReuse || request.irOutput != null || request.baselineOutput != null)
@@ -851,7 +852,7 @@ class CompilerSession {
 	 * into `request.unitCache`.
 	 */
 	public function saveSingleUnitCache(request:CompilerRequest, unitName:String,
-			?report:String->Void):Null<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> {
+			?report:(String) -> Void):Null<compiler.modules.CompilationUnitArtifact.CompilationUnitHeader> {
 		var unitCacheDir = request.unitCache;
 		var active = compiler;
 		if (unitCacheDir == null || active == null)

@@ -212,7 +212,7 @@ function main():Int {
 		});
 		return 48;
 	}
-		catch (error:Dynamic) {
+	catch (error:Dynamic) {
 		if (error != "expected") return 49;
 	}
 	if (chooser.choose(null).n != 1 || chooser.choose(choice).text != "managed") return 38;

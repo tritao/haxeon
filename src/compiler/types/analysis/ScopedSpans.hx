@@ -36,11 +36,11 @@ class ScopedSpans {
 
 	final borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>;
 	final lambdaKeeps:Map<String, Map<String, ClosureEscape>>;
-	final isSpan:CompilerType->Bool;
+	final isSpan:(CompilerType) -> Bool;
 	final found = new Tracked<ClosureEscape>();
 
 	function new(tracked:Tracked<TrackedValue>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
-			lambdaKeeps:Map<String, Map<String, ClosureEscape>>, @:escaping isSpan:CompilerType->Bool) {
+			lambdaKeeps:Map<String, Map<String, ClosureEscape>>, @:escaping isSpan:(CompilerType) -> Bool) {
 		this.tracked = tracked;
 		this.borrowed = borrowed;
 		this.lambdaKeeps = lambdaKeeps;
@@ -55,7 +55,7 @@ class ScopedSpans {
 	public static function check(statements:Array<TypedStatement>, parameters:Array<CheckedParameter>,
 			captured:Array<String>, borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>,
 			lambdaKeeps:Map<String, Map<String, ClosureEscape>>,
-			@:escaping isSpan:CompilerType->Bool):Map<String, ClosureEscape> {
+			@:escaping isSpan:(CompilerType) -> Bool):Map<String, ClosureEscape> {
 		var tracked = new Tracked<TrackedValue>();
 		for (parameter in parameters)
 			tracked.setLocal(parameter.local, TrackedLocal(parameter.local));

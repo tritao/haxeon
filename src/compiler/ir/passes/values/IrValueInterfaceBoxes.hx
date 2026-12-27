@@ -151,7 +151,7 @@ class IrValueInterfaceBoxes extends IrFunctionPass {
 	public static function rewriteDerived(stage:String, functions:Array<IrFunction>, declarations:IrProgramIndex,
 			existing:Array<IrFunction>, stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			builder:compiler.ir.IrBodyBuilder, createdClasses:Null<Map<String, Bool>>,
-			?onBoxObjects:Array<IrObject>->Void):Array<IrFunction> {
+			?onBoxObjects:(Array<IrObject>) -> Void):Array<IrFunction> {
 		var objects = declarations.objects();
 		var pass = new IrValueInterfaceBoxes(declarations, existing,
 			new IrDerivedHelpers(stage, stageMemos, builder), createdClasses);

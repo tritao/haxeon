@@ -295,8 +295,8 @@ class IrTagEscapeReader extends IrFunctionPass {
 				!id.isNone() && (adapterEnums.exists(id) || adapterNameEnums.exists(id)) ? 1 : 0;
 			case ADAPTER_NAMES:
 				var id = SymbolTable.known(key);
-				!id.isNone() && boxNames.get(id) == "$enum-tag-box:" + key
-					&& unboxNames.get(id) == "$enum-tag-unbox:" + key ? 0 : IrStageFacts.UNKNOWN;
+				(!id.isNone() && boxNames.get(id) == "$enum-tag-box:" + key
+					&& unboxNames.get(id) == "$enum-tag-unbox:" + key) ? 0 : IrStageFacts.UNKNOWN;
 			default: IrStageFacts.UNKNOWN;
 		};
 	}
@@ -540,8 +540,8 @@ class IrTagEscapesPass extends IrTagEscapeReader {
 				&& cache.functionsIn.length == functions.length
 				&& sameStringArray(cache.eligibleNames, eligibleNames)) {
 				var ok = true;
-				var fastChanged = cache.preparedRun != 0
-					&& cache.preparedRun == escapesRunSince ? escapesRunChanged : null;
+				var fastChanged = (cache.preparedRun != 0
+					&& cache.preparedRun == escapesRunSince) ? escapesRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -640,7 +640,7 @@ class IrTagEscapeSignatures {
 	final functions:IrFunctionIndex;
 
 	/** The argument types of a function by symbol id, when given: in place of the functions' own (`IrEnumTagLoweringPass`). */
-	final argumentsOf:Null<SymbolId->Null<Array<IrType>>>;
+	final argumentsOf:Null<(SymbolId) -> Null<Array<IrType>>>;
 
 	/** The argument types of the functions asked about. */
 	final signatures = new SymbolMap<Array<IrType>>();
@@ -652,7 +652,7 @@ class IrTagEscapeSignatures {
 	final methodNames = new SymbolMap<SymbolMap<IrSymbol>>();
 	var concurrent = false;
 
-	public function new(program:IrProgram, functions:IrFunctionIndex, ?argumentsOf:SymbolId->Null<Array<IrType>>) {
+	public function new(program:IrProgram, functions:IrFunctionIndex, ?argumentsOf:(SymbolId) -> Null<Array<IrType>>) {
 		this.functions = functions;
 		this.argumentsOf = argumentsOf;
 		declarations = IrProgramIndex.of(program);
@@ -756,8 +756,8 @@ class IrTagEscapeSignatures {
 		if (cache.exists(fieldId))
 			return cache.get(fieldId);
 		var object = objects.get(ownerId),
-			parentId = object == null
-				|| object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
+			parentId = (object == null
+				|| object.base == null) ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 		while (!parentId.isNone()) {
 			var inherited = fieldIndex(parentId);
 			if (inherited != null && inherited.exists(fieldId)) {
@@ -766,8 +766,8 @@ class IrTagEscapeSignatures {
 				return found;
 			}
 			var parent = objects.get(parentId);
-			parentId = parent == null
-				|| parent.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(parent.base);
+			parentId = (parent == null
+				|| parent.base == null) ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(parent.base);
 		}
 		cache.set(fieldId, null);
 		return null;
@@ -877,8 +877,8 @@ class IrTagEscapeSignatures {
 				break;
 			}
 			var object = objects.get(currentId);
-			currentId = object == null
-				|| object.base == null ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
+			currentId = (object == null
+				|| object.base == null) ? compiler.core.Symbol.SymbolId.NONE : SymbolTable.known(object.base);
 		}
 		cache.set(methodId, result);
 		return result;
@@ -1012,7 +1012,7 @@ class IrBodyTagEscapes {
 	function involvesTag(row:Int):Bool {
 		var body = requireBody();
 		var output = body.output(row);
-		return hasTag(row, 0) || output.exists() && isTag(output);
+		return hasTag(row, 0) || (output.exists() && isTag(output));
 	}
 
 	function visit(block:Int, row:Int):Void {
@@ -1622,7 +1622,6 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 		prepareEscapes(IrEnumTagStorage.adapterNames(view), functions, tables, index, stageMemos == null);
 	}
 
-
 	function argumentsOf(nameId:SymbolId):Null<Array<IrType>> {
 		var made = generatedByName.get(nameId);
 		if (made != null)
@@ -1768,8 +1767,8 @@ class IrEnumTagLoweringPass extends IrTagEscapeReader {
 				&& IrDeclarationEquality.sameStringArrays(reqNames, cache.finishRequiredNames)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
 				// Told what changed since the run that left `prevIn`, only those places differ.
-				var fastChanged = cache.finishedRun != 0
-					&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
+				var fastChanged = (cache.finishedRun != 0
+					&& cache.finishedRun == finishRunSince) ? finishRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : functions.length;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;

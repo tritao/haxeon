@@ -112,7 +112,7 @@ class SourceManifestLoader {
 	 */
 	public static function load(compiler:Compiler, roots:Array<String>, paths:Array<String>,
 			?packageRoots:Array<PackageSourceRoot>,
-			?readSource:String->Null<String>, ?dependencyRoots:Array<String>, ?places:SourcePlaces):Void {
+			?readSource:(String) -> Null<String>, ?dependencyRoots:Array<String>, ?places:SourcePlaces):Void {
 		var ordered = paths.copy(),
 			placer = new SourcePlacer(roots, packageRoots, dependencyRoots),
 			current = "";
@@ -157,8 +157,8 @@ class SourceManifestLoader {
 
 	/** The text of the file at `path`, or null when there is none to read. */
 	static function readable(path:String):Null<String>
-		return try FileSystem.exists(path)
-			&& !FileSystem.isDirectory(path) ? File.getContent(path) : null catch (_:haxe.Exception) null;
+		return try (FileSystem.exists(path)
+			&& !FileSystem.isDirectory(path)) ? File.getContent(path) : null catch (_:haxe.Exception) null;
 
 	/** The roots in `paths` resolved once, so that placing each of many files does not canonicalize every root again. */
 	static function resolve(paths:Array<String>, ?packageNames:Array<String>):Array<ResolvedRoot> {

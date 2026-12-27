@@ -25,8 +25,6 @@ import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringResult;
 import compiler.backend.wasm.WasmRepresentation.WasmValueRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmModelRepresentation;
-import compiler.backend.wasm.gc.WasmGcContext;
-import compiler.backend.wasm.gc.WasmGcFunctionContext;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
 import compiler.core.StdlibNames;
 import compiler.backend.wasm.lower.WasmScalarLocals.WasmScalarLocal;
@@ -490,7 +488,7 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = functionState().scalarLocals.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD)[];
+				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD) [];
 				else [
 					LocalGet(scalarFieldLocal(candidate, name)),
 					LocalSet(scalarValueLocal(locals, out.id))
@@ -1013,7 +1011,6 @@ class WasmGcRepresentation implements WasmValueRepresentation implements WasmAgg
 			.concat(bytes.trapInstructions(InvalidCast))
 			.concat([End, End, End]);
 	}
-
 
 	function dynamicTypeTest(valueLocal:Int, typeLocal:Int, outputLocal:Int,
 			exact:Bool = false):Array<WasmInstruction> {

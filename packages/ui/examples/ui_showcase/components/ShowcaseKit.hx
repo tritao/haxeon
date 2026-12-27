@@ -56,7 +56,7 @@ import haxeon.ui.widgets.text.TextField;
 	public static function button(explorer:UiExplorer,
 			label:String,
 			key:String,
-			@:escaping action:Void->Void,
+			@:escaping action:() -> Void,
 			selected:Bool = false,
 			enabled:Bool = true,
 			?leadingIcon:IconName,

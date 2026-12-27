@@ -321,8 +321,8 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 				prevLen = prevFns.length;
 			if (curLen == prevLen && IrDeclarationEquality.sameNameSet(cache.unreached, unreached)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				var fastChanged = currentRunSince != 0
-					&& cache.preparedRun == currentRunSince ? currentRunChanged : null;
+				var fastChanged = (currentRunSince != 0
+					&& cache.preparedRun == currentRunSince) ? currentRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : curLen;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -829,7 +829,7 @@ class IrValueDynamicDispatch extends IrFunctionPass {
 		return false;
 	}
 
-	static function dispatcher(requested:Array<IrValueDynamicRequest>, declaredEquatable:IrType->Bool):IrFunction {
+	static function dispatcher(requested:Array<IrValueDynamicRequest>, declaredEquatable:(IrType) -> Bool):IrFunction {
 		var builder = new IrBuilder(), left = builder.argument("left", Dyn), right = builder.argument("right", Dyn);
 		var byId:Map<Int, Array<IrValueDynamicRequest>> = [];
 		for (request in requested) {

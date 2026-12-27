@@ -128,10 +128,12 @@ class GestureArena {
 		var dy = event.y - sequence.startY;
 		var distanceSquared = dx * dx + dy * dy;
 		var movementTolerance = 8.0;
-		for (recognizer in sequence.recognizers)
+		for (recognizer in sequence.recognizers) {
 			if ((recognizer.kind == GestureKind.Tap || recognizer.kind == GestureKind.LongPress)
-				&& recognizer.threshold < movementTolerance)
+				&& recognizer.threshold < movementTolerance) {
 				movementTolerance = recognizer.threshold;
+			}
+		}
 		if (distanceSquared > movementTolerance * movementTolerance)
 			sequence.moved = true;
 		for (recognizer in sequence.recognizers) {
@@ -164,14 +166,16 @@ class GestureArena {
 		sequence.tracker.compute(event.timestamp);
 		var velocityX = sequence.tracker.velocityX;
 		var velocityY = sequence.tracker.velocityY;
-		for (recognizer in sequence.recognizers)
+		for (recognizer in sequence.recognizers) {
 			if (recognizer.kind == GestureKind.Swipe) {
 				var absVelocityX = velocityX.abs();
 				if (dx.abs() > recognizer.threshold && absVelocityX > recognizer.minVelocity
-					&& absVelocityX > velocityY.abs())
+					&& absVelocityX > velocityY.abs()) {
 					recognizer.onRecognized?.call(makeEvent(GestureKind.Swipe, sequence, dx, dy, velocityX, velocityY,
 						dx < 0.0 ? GestureRecognizer.SwipeLeft : GestureRecognizer.SwipeRight));
+				}
 			}
+		}
 		if (sequence.dragging) {
 			sequence.dragging = false;
 			endDrag(sequence, dx, dy, velocityX, velocityY);
@@ -180,7 +184,7 @@ class GestureArena {
 		if (sequence.longPressed || sequence.moved)
 			return;
 		var last = lastTaps.get(event.pointerId);
-		for (recognizer in sequence.recognizers)
+		for (recognizer in sequence.recognizers) {
 			if (recognizer.kind == GestureKind.DoubleTap && last != null && last.target.equals(sequence.target)
 				&& elapsedSeconds - last.time <= recognizer.interval) {
 				var tapDx = event.x - last.x;
@@ -188,9 +192,11 @@ class GestureArena {
 				if (tapDx * tapDx + tapDy * tapDy <= recognizer.threshold * recognizer.threshold)
 					recognizer.onRecognized?.call(makeEvent(GestureKind.DoubleTap, sequence, 0.0, 0.0));
 			}
-		for (recognizer in sequence.recognizers)
+		}
+		for (recognizer in sequence.recognizers) {
 			if (recognizer.kind == GestureKind.Tap)
 				recognizer.onRecognized?.call(makeEvent(GestureKind.Tap, sequence, 0.0, 0.0));
+		}
 		lastTaps.set(event.pointerId, LastTap(sequence.target, event.x, event.y, elapsedSeconds));
 	}
 
@@ -208,15 +214,18 @@ class GestureArena {
 			throw Exception("Gesture time must be finite and non-negative");
 		var hadActive = active.size() > 0;
 		elapsedSeconds += deltaSeconds;
-		if (hadActive) for (sequence in active) {
-			sequence.elapsed += deltaSeconds;
-			if (sequence.longPressed || sequence.moved)
-				continue;
-			for (recognizer in sequence.recognizers)
-				if (recognizer.kind == GestureKind.LongPress && sequence.elapsed >= recognizer.interval) {
-					sequence.longPressed = true;
-					recognizer.onRecognized?.call(makeEvent(GestureKind.LongPress, sequence, 0.0, 0.0));
+		if (hadActive) {
+			for (sequence in active) {
+				sequence.elapsed += deltaSeconds;
+				if (sequence.longPressed || sequence.moved)
+					continue;
+				for (recognizer in sequence.recognizers) {
+					if (recognizer.kind == GestureKind.LongPress && sequence.elapsed >= recognizer.interval) {
+						sequence.longPressed = true;
+						recognizer.onRecognized?.call(makeEvent(GestureKind.LongPress, sequence, 0.0, 0.0));
+					}
 				}
+			}
 		}
 		if (hadActive)
 			revision++;
@@ -239,9 +248,10 @@ class GestureArena {
 			0.0, direction);
 
 	function endDrag(sequence:GestureSequence, dx:Float, dy:Float, velocityX:Float, velocityY:Float):Void {
-		for (recognizer in sequence.recognizers)
+		for (recognizer in sequence.recognizers) {
 			if (recognizer.kind == GestureKind.Drag)
 				recognizer.onEnd?.call(makeEvent(GestureKind.DragEnd, sequence, dx, dy, velocityX, velocityY));
+		}
 	}
 
 	function pinchRecognizers(sequence:GestureSequence):Array<GestureRecognizer>

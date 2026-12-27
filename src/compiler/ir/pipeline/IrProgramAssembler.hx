@@ -326,7 +326,7 @@ class IrProgramAssembler {
 			classOrder:Null<Array<String>>,
 			program:Array<IrFunction>, descriptors:Array<compiler.types.TypeDescriptorContents>,
 			?warnings:Array<compiler.core.Diagnostic>,
-			?references:IrFunction->StaticInitializationOrder.IrStaticReferences,
+			?references:(IrFunction) -> StaticInitializationOrder.IrStaticReferences,
 			?generated:(String, Array<compiler.types.TypedAst.TypedField>,
 		() -> IrFunction) -> IrFunction,
 			?column:IrFunctionIndex.IrFunctionColumn, ?kept:StaticInitializationOrder.StaticInitializationKept,
@@ -336,7 +336,7 @@ class IrProgramAssembler {
 		return IrProgramInitializers.staticInitializersFrom(generator, typed, classOrder, program, descriptors,
 			warnings, references, generated, column, kept, checks, typeDescriptors, prebuiltProbes);
 
-	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:String->Bool,
+	public static function liveInitializersFrom(generator:IrGenerator, typed:TypedProgram, published:(String) -> Bool,
 			publishedField:(String, String) -> Bool):Array<IrFunction>
 		return IrProgramInitializers.liveInitializersFrom(generator, typed, published, publishedField);
 

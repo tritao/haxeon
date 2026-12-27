@@ -670,7 +670,7 @@ class ParallelSafetyChecker {
 		return body.exprKindAt(inner) == KLocal && body.locals[body.exprArg0At(inner)] == param;
 	}
 
-	static function capturedRootId(body:TypedBody, exprId:TypedExprId, ?indexParam:Null<TypedLocal>):Null<String> {
+	static function capturedRootId(body:TypedBody, exprId:TypedExprId, ?indexParam:TypedLocal):Null<String> {
 		var inner = unwrapId(body, exprId);
 		return switch body.exprKindAt(inner) {
 			case KCaptured: body.strings[body.exprArg0At(inner)];

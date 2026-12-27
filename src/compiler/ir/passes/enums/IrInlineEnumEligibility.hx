@@ -35,8 +35,8 @@ private typedef IrInlineEnumDecision = {
 class IrInlineEnumEligibility {
 	/** Each function's uses of enums (`IrInlineEnumUses`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final USES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<IrInlineEnumUses>("ir-inline-enum-uses", IrInlineEnumUses.same,
+	public static final USES = new compiler.ir
+		.reuse.IrStageMemos.IrContributionKey<IrInlineEnumUses>("ir-inline-enum-uses", IrInlineEnumUses.same,
 		IrInlineEnumUses.write, IrInlineEnumUses.readStored);
 
 	/** The escape reach of the reflected layouts, a session's walk (`IrEnumEscapeReach.collectWalked`). */
@@ -183,8 +183,7 @@ class IrInlineEnumEligibility {
 			if (stageMemos.checks
 				&& !sameDecision(new IrInlineEnumEligibility(program, planner, reflectableObjects, builder).decision(),
 				kept))
-				throw new compiler.core
-					.InternalError('--check-reuse: the inline enum eligibility reused a decision that differs from deciding now');
+				throw new compiler.core.InternalError('--check-reuse: the inline enum eligibility reused a decision that differs from deciding now');
 			return;
 		}
 		initDecisionTables();
@@ -748,7 +747,6 @@ class IrInlineEnumEligibility {
 		if (enumNodes.exists(name)) mark(enumNodes.get(name), reason);
 	}
 
-
 	function escape(type:IrType, reason:String):Void escapeType(type, reason);
 
 	function escapeType(type:IrType, reason:String):Void {
@@ -864,8 +862,8 @@ class IrInlineEnumUses {
 
 	public static function same(left:IrInlineEnumUses, right:IrInlineEnumUses):Bool
 		return left == right
-			|| IrTypeIds.sameList(left.events, right.events) && IrTypeIds.sameList(left.descriptors, right.descriptors)
-			&& IrTypeIds.sameList(left.closures, right.closures);
+			|| (IrTypeIds.sameList(left.events, right.events) && IrTypeIds.sameList(left.descriptors, right.descriptors)
+			&& IrTypeIds.sameList(left.closures, right.closures));
 
 	/** Writes `uses` for the query store, each type through the segment's identities. */
 	public static function write(uses:IrInlineEnumUses, table:compiler.ir.codec.IrFunctionTable,
@@ -1097,14 +1095,14 @@ class IrInlineEnumUses {
 							if (at < 0)
 								continue;
 							// Closure tests, type tests, array allocations, then other uses (a phi's among them).
-							var callTarget = opcode == IrOpcode.Call && body.operandCount(row) == 2
-								&& body.operand(row, 1) == input ? body.symbol(row).name : null;
+							var callTarget = (opcode == IrOpcode.Call && body.operandCount(row) == 2
+								&& body.operand(row, 1) == input) ? body.symbol(row).name : null;
 							// An exact class test (`ExactTypeTest`, an interface call's dispatch arm) is a type test too.
 							var isExactTest = opcode == IrOpcode.ExactTypeTest && body.operandCount(row) == 2
 								&& body.operand(row, 1) == input;
 							var slot = opcode == IrOpcode.Phi ? 5 : callTarget == "__closure_is_of_type"
-								? 2 : isExactTest || callTarget == "__std_is_exact_type"
-								|| callTarget == "__std_is_of_type" ? 3 : callTarget == "__array_alloc_typed_ref"
+								? 2 : (isExactTest || callTarget == "__std_is_exact_type"
+								|| callTarget == "__std_is_of_type") ? 3 : callTarget == "__array_alloc_typed_ref"
 								? 4 : 5;
 							descriptors[at + slot]++;
 						}

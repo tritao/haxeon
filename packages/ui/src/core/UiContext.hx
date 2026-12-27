@@ -94,7 +94,6 @@ class UiContext implements Disposable {
 		}
 	}
 
-
 	var _commands:Null<CommandRegistry> = null;
 
 	/** Application commands and shortcut scopes owned by this UI context. */
@@ -110,7 +109,6 @@ class UiContext implements Disposable {
 			return registry;
 		}
 	}
-
 
 	var _commandContext:Null<CommandContext> = null;
 
@@ -128,12 +126,10 @@ class UiContext implements Disposable {
 		}
 	}
 
-
 	/** The render tree of the last frame built, or null before the first. */
 	public var root:Null<RenderNode> {
 		inline get return submitted.root;
 	}
-
 
 	/**
 	 * What is kept for the tree submitted last, and only as long as it: `releaseRetained` replaces it whole. State that
@@ -149,7 +145,7 @@ class UiContext implements Disposable {
 				submitted.forRoot = false;
 				// The overlay reads the highlighted id as it paints, untracked.
 				var overlay = submitted.inspectionNode;
-				if (overlay != null) overlay.invalidatePaint();
+				overlay?.invalidatePaint();
 			}
 			if (value > 0) inspectionOverlayHook = appendInspectionOverlay;
 			return inspectionHighlight = value;
@@ -157,19 +153,19 @@ class UiContext implements Disposable {
 	}
 
 	/** Optional detailed paint probe. Disabled unless an inspector explicitly subscribes. */
-	public var onInspectionPaint:Null<Int->Float->Void>;
+	public var onInspectionPaint:Null<(Int, Float) -> Void>;
 
-	var inspectionOverlayHook:Null<RenderNode->LayoutFrame->Void> = null;
+	var inspectionOverlayHook:Null<(RenderNode, LayoutFrame) -> Void> = null;
 	var pendingFocus:Null<NodeId> = null;
 	var pendingFocusLabel:Null<String> = null;
 	var windowFocused:Bool = true;
 	var focusBeforeWindowBlur:Null<NodeId> = null;
 
 	/** Called when an active animation needs another host frame. */
-	public var onAnimationFrameRequested:Null<Void->Void>;
+	public var onAnimationFrameRequested:Null<() -> Void>;
 
 	/** Modifier observation independent of keyboard focus (for pointer affordances). */
-	public var onModifiersChanged:Null<UiModifier->Void>;
+	public var onModifiersChanged:Null<(UiModifier) -> Void>;
 
 	/** The modifier keys held now, as the last input reported them. */
 	public private(set) var modifiers:UiModifier = UiModifier.empty();
@@ -192,11 +188,10 @@ class UiContext implements Disposable {
 	final hitTestIds:Array<Int>;
 
 	/** Picks the hit path from the submitted tree; made once, so a frame allocates no picker closure. */
-	final hitTestProvider:Float->Float->Array<RenderNode>;
+	final hitTestProvider:(Float, Float) -> Array<RenderNode>;
 
 	var disposed:Bool;
 	var customPaint:Null<CustomPaintCache> = null;
-
 
 	var accessibilityBridge:Null<AccessibilityBridge>;
 	var accessibilitySurface:Null<Surface>;
@@ -214,7 +209,7 @@ class UiContext implements Disposable {
 	final decorationOrder:Array<RenderNode> = [];
 	var decorationCapabilityChecked:Bool;
 	var decorationAvailable:Bool;
-	var cursorHandler:Null<UiCursorShape->Void>;
+	var cursorHandler:Null<(UiCursorShape) -> Void>;
 	var currentCursor:UiCursorShape;
 	var lastFrameMetrics:Null<UiFrameMetrics>;
 	var pendingReusedMetrics:Bool = false;
@@ -261,7 +256,7 @@ class UiContext implements Disposable {
 	 * `theme` default to fresh ones.
 	 */
 	public function new(?session:LayoutSession, ?fonts:FontCollection, ?theme:Theme) {
-		this.session = session == null ? LayoutSession.create() : session;
+		this.session = session ?? LayoutSession.create();
 		rootView = RootView(() -> {
 			var view = submittingView;
 			if (view == null) throw Exception("No active view is being submitted");
@@ -300,9 +295,11 @@ class UiContext implements Disposable {
 			var cached = tree.hitPath;
 			if (cached != null && cached.length == hitTestIds.length) {
 				var same = true;
-				for (index in 0...hitTestIds.length) if (tree.nodesById.get(hitTestIds[index]) != cached[index]) {
-					same = false;
-					break;
+				for (index in 0...hitTestIds.length) {
+					if (tree.nodesById.get(hitTestIds[index]) != cached[index]) {
+						same = false;
+						break;
+					}
 				}
 				if (same) return cached;
 			}
@@ -349,7 +346,7 @@ class UiContext implements Disposable {
 
 	/** Sets the active document/selection context for contextual commands. */
 	public function setCommandContext(context:Null<CommandContext>):Void {
-		var current = context == null ? CommandContext() : context;
+		var current = context ?? CommandContext();
 		_commandContext = current;
 		buildContext.setCommandContext(current);
 		events.setCommandContext(current);
@@ -380,7 +377,9 @@ class UiContext implements Disposable {
 	public function attachPlatformSurface(surface:Surface):Void {
 		ensureLive();
 		if (surface == null
-			|| surface.isDisposed()) throw Exception("UI context requires a live NativeKit surface");
+			|| surface.isDisposed()) {
+			throw Exception("UI context requires a live NativeKit surface");
+		}
 		buildContext.setPlatformSurface(surface);
 	}
 
@@ -437,7 +436,6 @@ class UiContext implements Disposable {
 		return maybeVerifyRetention(frame, result);
 	}
 
-
 	/**
 	 * Debug check that retention is invisible. Every `verifyRetentionEvery` frames that did work, the view is built again from
 	 * scratch, bypassing every retained cache, patch and in-place edit, and must give the same tree; see verifyRetention. 0 turns
@@ -463,7 +461,7 @@ class UiContext implements Disposable {
 	}
 
 	/** Called with the difference when a check fails; by default the check throws it. */
-	public var onRetentionMismatch:Null<String->Void> = null;
+	public var onRetentionMismatch:Null<(String) -> Void> = null;
 
 	var framesSinceVerify:Int = 0;
 	var verifying:Bool = false;
@@ -557,9 +555,13 @@ class UiContext implements Disposable {
 		tree.walk(node -> {
 			var id = node.id.value;
 			if (submitted.nodesById.get(id) != node
-				|| !submitted.fingerprints.exists(id) || patched.exists(id) || buildContext.editAnnounced(node)) return;
+				|| !submitted.fingerprints.exists(id) || patched.exists(id) || buildContext.editAnnounced(node)) {
+				return;
+			}
 			if (submitted.fingerprints.get(id) != node.submittedFingerprint()
-				&& found.length < 5) found.push(stateStoreDescription(node));
+				&& found.length < 5) {
+				found.push(stateStoreDescription(node));
+			}
 		});
 		if (found.length == 0) return;
 		var difference = "Nodes of the submitted tree changed outside a build:\n  " + found.join("\n  ");
@@ -649,8 +651,9 @@ class UiContext implements Disposable {
 		for (frame in StackTrace.callStack()) {
 			var text = describeStackFrame(frame);
 			if (text == null || text.startsWith("std.reactive.") || text.startsWith("std.StackTrace.")
-				|| text.startsWith("haxe."))
+				|| text.startsWith("haxe.")) {
 				continue;
+			}
 			if (text.startsWith("haxeon.ui.core.UiContext.recordFeedbackWrite"))
 				continue;
 			frames.push(text);
@@ -658,7 +661,7 @@ class UiContext implements Disposable {
 				break;
 		}
 		var writer = frames.join(" < ");
-		if (!writer.isEmpty() && feedbackWriters.indexOf(writer) < 0)
+		if (!writer.isEmpty() && !feedbackWriters.contains(writer))
 			feedbackWriters.push(writer);
 	}
 
@@ -789,15 +792,18 @@ class UiContext implements Disposable {
 		// frame replaced paints anyway.
 		invalidateStalePaint();
 		if (submitted.accessibility == null
-			&& verifyRetentionEvery > 0) submitted.accessibility = AccessibilityProjection();
+			&& verifyRetentionEvery > 0) {
+			submitted.accessibility = AccessibilityProjection();
+		}
 		var projection = submitted.accessibility;
 		if (projection != null) {
 			// A node edited in place without a prior (a live text binding's) changes what it is projected from unseen by the
 			// comparison, so a visited node with a record has it made again, which compares it with the copy the record
 			// holds.
-			for (node in comparisonFrame.visited)
+			for (node in comparisonFrame.visited) {
 				if (node.invalidationFlags.contains(UiDirtyFlag.NeedsSemantics)) projection.noteChanged(node);
-			else projection.noteVisited(node);
+				else projection.noteVisited(node);
+			}
 			for (id in comparisonFrame.removed) projection.noteRemoved(id);
 		}
 		var nodesById = submitted.nodesById;
@@ -839,8 +845,10 @@ class UiContext implements Disposable {
 			submitted.callbackNodes.truncate(0);
 			next.walk(node -> submitted.callbackNodes.push(node));
 			submitted.callbackFingerprints.resize(submitted.callbackNodes.length);
-			for (index in 0...submitted.callbackNodes.length) submitted.callbackFingerprints[index] =
-				submitted.callbackNodes[index].fingerprint();
+			for (index in 0...submitted.callbackNodes.length) {
+				submitted.callbackFingerprints[index] =
+					submitted.callbackNodes[index].fingerprint();
+			}
 		}
 		buildContext.inGeometryCallbacks = true;
 		for (index in 0...submitted.geometryNodes.length)
@@ -864,18 +872,20 @@ class UiContext implements Disposable {
 			// Commit layout for the next comparison, but keep focus requests and widget resources until children settle.
 			submitted.root = next;
 			if (verifyRetentionEvery > 0) recordFingerprints(next);
-			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
-				buildCostStartedAt,
-				nativeLayoutStartedAt,
-				nativeLayoutEndedAt,
-				PlatformClock.now(),
-				nodeCount, frameLayoutSolves, buildFeedbackPass);
+			if (RenderCost.enabled) {
+				RenderCost.submit(submitStartedAt,
+					buildCostStartedAt,
+					nativeLayoutStartedAt,
+					nativeLayoutEndedAt,
+					PlatformClock.now(),
+					nodeCount, frameLayoutSolves, buildFeedbackPass);
+			}
 			return submitInternal(frame, rootUnchanged, reconcileNewFocus, buildFeedbackPass + 1);
 		}
 		if (unpublished) {
 			session.verifyTransactions = verifyRetentionEvery > 0;
 			// Accessibility follows what the marks hold, which the publish clears.
-			if (projection != null) projection.noteMarks(next);
+			projection?.noteMarks(next);
 			session.publish(next, frame, !verifying);
 			unpublished = false;
 		}
@@ -904,21 +914,29 @@ class UiContext implements Disposable {
 		var focusChanged = (previousFocus == null
 			&& nextFocus != null) || (previousFocus != null && (nextFocus == null || !previousFocus.equals(nextFocus)));
 		if (previousFocus != null
-			&& (nextFocus == null || !previousFocus.equals(nextFocus))) events.focusEvent(previousFocus,
-			UiEventKind.Blur);
+			&& (nextFocus == null || !previousFocus.equals(nextFocus))) {
+			events.focusEvent(previousFocus,
+				UiEventKind.Blur);
+		}
 		submitted.root = next;
 		// Do not keep an old tree alive if a cached path's nodes were replaced while the pointer was absent.
-		if (submitted.hitPath != null) for (node in submitted.hitPath) if (nodesById.get(node.id.value) != node) {
-			submitted.hitPath = null;
-			break;
+		if (submitted.hitPath != null) {
+			for (node in submitted.hitPath) {
+				if (nodesById.get(node.id.value) != node) {
+					submitted.hitPath = null;
+					break;
+				}
+			}
 		}
 		events.setHitTestProvider(hitTestProvider);
 		events.setRoot(next, nodesById);
 		gestures.setRoot(next);
 		updateCursor();
 		if (nextFocus != null
-			&& (previousFocus == null || !previousFocus.equals(nextFocus))) events.focusEvent(nextFocus,
-			UiEventKind.Focus);
+			&& (previousFocus == null || !previousFocus.equals(nextFocus))) {
+			events.focusEvent(nextFocus,
+				UiEventKind.Focus);
+		}
 		// Reconcile focus before releasing resources owned by unmounted widgets.
 		// Blur is the old tree's final lifecycle event, so its handlers must still
 		// be able to access widget state while that event is being dispatched.
@@ -986,12 +1004,14 @@ class UiContext implements Disposable {
 			{
 			if (buildFeedbackPass >= 7) throw Exception(unsettled("interaction"));
 			if (buildFeedbackPass + 1 >= RECORD_WRITES_FROM_PASS) recordFeedbackWrites();
-			if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
-				buildCostStartedAt,
-				nativeLayoutStartedAt,
-				nativeLayoutEndedAt,
-				PlatformClock.now(),
-				nodeCount, frameLayoutSolves, buildFeedbackPass);
+			if (RenderCost.enabled) {
+				RenderCost.submit(submitStartedAt,
+					buildCostStartedAt,
+					nativeLayoutStartedAt,
+					nativeLayoutEndedAt,
+					PlatformClock.now(),
+					nodeCount, frameLayoutSolves, buildFeedbackPass);
+			}
 			return submitInternal(frame, rootUnchanged, false, buildFeedbackPass + 1);
 		}
 		// Routing can add changes after the build. Keep them until the feedback pass has patched their owners.
@@ -1022,18 +1042,22 @@ class UiContext implements Disposable {
 			buildFeedbackPass + 1, frameLayoutSolves);
 		lastFrameMetrics = metrics;
 		metrics.setLayoutWork(frameNodesLaidOut);
-		if (projection != null) metrics.setAccessibilityWork(deferAx ? 0 : projection.changedCount(),
-			deferAx ? 0 : projection.removed.length);
+		if (projection != null) {
+			metrics.setAccessibilityWork(deferAx ? 0 : projection.changedCount(),
+				deferAx ? 0 : projection.removed.length);
+		}
 		metrics.setSubmitPhases(viewBuiltAt - viewStartedAt,
 			nativeLayoutStartedAt - viewBuiltAt,
 			nativeLayoutEndedAt - nativeLayoutStartedAt,
 			submitEndedAt - nativeLayoutEndedAt);
-		if (RenderCost.enabled) RenderCost.submit(submitStartedAt,
-			buildCostStartedAt,
-			nativeLayoutStartedAt,
-			nativeLayoutEndedAt,
-			submitEndedAt,
-			nodeCount, frameLayoutSolves, buildFeedbackPass);
+		if (RenderCost.enabled) {
+			RenderCost.submit(submitStartedAt,
+				buildCostStartedAt,
+				nativeLayoutStartedAt,
+				nativeLayoutEndedAt,
+				submitEndedAt,
+				nodeCount, frameLayoutSolves, buildFeedbackPass);
+		}
 		diagnosticStage = 0;
 		return next;
 	}
@@ -1064,7 +1088,7 @@ class UiContext implements Disposable {
 		animations.cancelAll();
 		buildContext.releaseRetained();
 		// The painters may be new code: paint every node again.
-		if (customPaint != null) customPaint.forgetLists();
+		customPaint?.forgetLists();
 	}
 
 	/** How far the last frame submission got before it stopped, for a crash report: 0 when it completed. */
@@ -1097,11 +1121,13 @@ class UiContext implements Disposable {
 	public function updateAccessibility(surface:Surface):Void {
 		ensureLive();
 		if (surface == null
-			|| surface.isDisposed()) throw Exception("Accessibility projection requires a live NativeKit surface");
+			|| surface.isDisposed()) {
+			throw Exception("Accessibility projection requires a live NativeKit surface");
+		}
 		#if !wasm
 		var bridge = accessibilityBridge;
 		if (accessibilitySurface != surface || bridge == null) {
-			if (bridge != null) bridge.dispose();
+			bridge?.dispose();
 			accessibilitySurface = surface;
 			bridge = AccessibilityBridge(surface);
 			accessibilityBridge = bridge;
@@ -1142,8 +1168,10 @@ class UiContext implements Disposable {
 			};
 			customPaint = cache;
 		}
-		if (cache != null) cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
-			submitted.inspectionNode);
+		if (cache != null) {
+			cache.update(session, submitted.paintNodes, submitted.nodesById, onInspectionPaint,
+				submitted.inspectionNode);
+		}
 		return cache;
 	}
 
@@ -1170,8 +1198,9 @@ class UiContext implements Disposable {
 		if (acquired == null) {
 			if (surface == null) throw Exception("Render surface is required");
 			session.render(renderer, surface, frame);
-		} else
+		} else {
 			step = session.frameStep(renderer, acquired, frame);
+		}
 		var renderMetrics = lastFrameMetrics;
 		if (pendingReusedMetrics || renderMetrics != null) {
 			var renderEndedAt = recordTimings ? PlatformClock.now() : 0.0;
@@ -1184,8 +1213,10 @@ class UiContext implements Disposable {
 			renderPending = true;
 			if (!pendingReusedMetrics && renderMetrics != null) completeRenderMetrics(renderMetrics);
 		}
-		if (RenderCost.enabled) RenderCost.render(renderStartedAt, nativeRenderStartedAt, PlatformClock.now(),
-			submitted.nodeCount);
+		if (RenderCost.enabled) {
+			RenderCost.render(renderStartedAt, nativeRenderStartedAt, PlatformClock.now(),
+				submitted.nodeCount);
+		}
 		diagnosticStage = 0;
 		return step;
 	}
@@ -1206,7 +1237,7 @@ class UiContext implements Disposable {
 	 */
 	public function mountState<T>(id:NodeId, type:Class<T>):T {
 		var root = this.root;
-		var node = root == null ? null : root.find(id);
+		var node = root?.find(id);
 		if (node == null) throw Exception('No node $id in the last frame');
 		var state = buildContext.mountStateOf(node, type);
 		if (state == null) throw Exception('Node $id is not the root of a component with that state');
@@ -1255,7 +1286,7 @@ class UiContext implements Disposable {
 		if (active != null) return active;
 		var suspendedId = focusBeforeWindowBlur;
 		var suspended = suspendedId == null ? null : focus.eligibleNode(suspendedId);
-		return suspended == null ? null : suspended.id;
+		return suspended?.id;
 	}
 
 	/** Routes a NativeKit platform accessibility action to the addressed semantic node. */
@@ -1290,12 +1321,14 @@ class UiContext implements Disposable {
 		if (action == AccessibilityRequestAction.ScrollForward) deltaY = geometry.height;
 		else if (action == AccessibilityRequestAction.ScrollBackward) deltaY = -geometry.height;
 		if (action == AccessibilityRequestAction.ScrollForward
-			|| action == AccessibilityRequestAction.ScrollBackward) return events.targetEvent(UiEventKind.Scroll,
-			nodeId,
-			null,
-			deltaX,
-			deltaY,
-			UiEventData.Accessibility(AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+			|| action == AccessibilityRequestAction.ScrollBackward) {
+			return events.targetEvent(UiEventKind.Scroll,
+				nodeId,
+				null,
+				deltaX,
+				deltaY,
+				UiEventData.Accessibility(AccessibilityActionData(action, selectionStart, selectionEnd, granularity)));
+		}
 		var kind = request.kind;
 		if (kind == null) return false;
 		return events.targetEvent(kind,
@@ -1405,14 +1438,14 @@ class UiContext implements Disposable {
 	}
 
 	/** Installs the platform bridge that applies the context's effective cursor. */
-	public function setCursorHandler(handler:Null<UiCursorShape->Void>):Void {
+	public function setCursorHandler(handler:Null<(UiCursorShape) -> Void>):Void {
 		ensureLive();
 		cursorHandler = handler;
 		if (handler != null) handler(currentCursor);
 	}
 
 	/** Installs the host bridge used for physical window/surface pointer capture. */
-	public function setPointerCaptureHandler(handler:Null<Bool->Void>):Void {
+	public function setPointerCaptureHandler(handler:Null<(Bool) -> Void>):Void {
 		ensureLive();
 		events.setPointerCaptureHandler(handler);
 	}
@@ -1469,7 +1502,9 @@ class UiContext implements Disposable {
 		if (!steadyForInteractionReuse(frame) || buildContext.hasRetainedEdits
 			|| buildContext.hasPendingComponentScopes()
 			|| buildContext.layoutRequestRevision != submitted.layoutRequestRevision
-			|| buildContext.bindingRequestRevision != submitted.bindingRequestRevision) return -1;
+			|| buildContext.bindingRequestRevision != submitted.bindingRequestRevision) {
+			return -1;
+		}
 		var changes = interactionStates.changes();
 		for (change in changes) {
 			if (!change.hoverOnly()) return -1;
@@ -1532,7 +1567,6 @@ class UiContext implements Disposable {
 		inline get return animations.needsFrame;
 	}
 
-
 	/** Seconds until animations that are only waiting next need a frame, or -1 for none. */
 	public function animationWaitSeconds():Float return animations.waitSeconds();
 
@@ -1540,33 +1574,43 @@ class UiContext implements Disposable {
 	public var dirtyFlags:UiDirtyFlag {
 		get {
 			var result = UiDirtyFlag.empty();
-			if (buildContext.hasPendingComponentScopes()) result |= UiDirtyFlag.NeedsBuild
-				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
-				| UiDirtyFlag.NeedsHitGeometry;
-			if (interactionStates.revision != submitted.interactionRevision) result |= UiDirtyFlag.NeedsStyle
-				| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-				| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-				| UiDirtyFlag.NeedsHitGeometry;
-			if (buildContext.styleRevision != submitted.styleRevision) result |= UiDirtyFlag.NeedsStyle
-				| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
-				| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
-				| UiDirtyFlag.NeedsHitGeometry;
+			if (buildContext.hasPendingComponentScopes()) {
+				result |= UiDirtyFlag.NeedsBuild
+					| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics
+					| UiDirtyFlag.NeedsHitGeometry;
+			}
+			if (interactionStates.revision != submitted.interactionRevision) {
+				result |= UiDirtyFlag.NeedsStyle
+					| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
+					| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
+					| UiDirtyFlag.NeedsHitGeometry;
+			}
+			if (buildContext.styleRevision != submitted.styleRevision) {
+				result |= UiDirtyFlag.NeedsStyle
+					| UiDirtyFlag.NeedsTextLayout | UiDirtyFlag.NeedsLayout
+					| UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsSemantics
+					| UiDirtyFlag.NeedsHitGeometry;
+			}
 			if (animations.needsFrame) result |= UiDirtyFlag.NeedsComposite;
 			var cache = customPaint;
 			if (cache != null && cache.hasStale()) result |= UiDirtyFlag.NeedsPaint;
-			if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) result |= UiDirtyFlag.NeedsLayout
-				| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
-			if (buildContext.retainedEditRevision != submitted.retainedEditRevision) result |= UiDirtyFlag.NeedsStyle
-				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite
-				| UiDirtyFlag.NeedsHitGeometry;
-			if (buildContext.bindingRequestRevision != submitted.bindingRequestRevision) result |=
-				UiDirtyFlag.NeedsTextLayout
-				| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics;
+			if (buildContext.layoutRequestRevision != submitted.layoutRequestRevision) {
+				result |= UiDirtyFlag.NeedsLayout
+					| UiDirtyFlag.NeedsComposite | UiDirtyFlag.NeedsHitGeometry;
+			}
+			if (buildContext.retainedEditRevision != submitted.retainedEditRevision) {
+				result |= UiDirtyFlag.NeedsStyle
+					| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsComposite
+					| UiDirtyFlag.NeedsHitGeometry;
+			}
+			if (buildContext.bindingRequestRevision != submitted.bindingRequestRevision) {
+				result |=
+					UiDirtyFlag.NeedsTextLayout
+					| UiDirtyFlag.NeedsLayout | UiDirtyFlag.NeedsPaint | UiDirtyFlag.NeedsSemantics;
+			}
 			return result;
 		}
 	}
-
-
 
 	/** A final retained paint plane shares the application's frame acquisition and presentation. */
 	function appendInspectionOverlay(tree:RenderNode, frame:LayoutFrame):Void {
@@ -1657,7 +1701,6 @@ class UiContext implements Disposable {
 		}
 	}
 
-
 	/** Puts what rendering the frame measured (kept by `prepareRender`) into its metrics. */
 	function completeRenderMetrics(metrics:UiFrameMetrics):Void {
 		renderPending = false;
@@ -1681,7 +1724,7 @@ class UiContext implements Disposable {
 		if (disposed) return;
 		pendingFocus = null;
 		focusBeforeWindowBlur = null;
-		if (customPaint != null) customPaint.dispose(session);
+		customPaint?.dispose(session);
 		events.setHitTestProvider(null);
 		events.releaseTree();
 		focus.releaseTree();
@@ -1695,7 +1738,7 @@ class UiContext implements Disposable {
 		events.setPointerCaptureHandler(null);
 		currentCursor = UiCursorShape.Arrow;
 		animations.cancelAll();
-		if (accessibilityBridge != null) accessibilityBridge.dispose();
+		accessibilityBridge?.dispose();
 		if (decorationWindow != null) clearWindowDecorations();
 		decorationWindow = null;
 		stateStore.dispose();
@@ -1732,7 +1775,7 @@ class UiContext implements Disposable {
 			var bottom = buildContext.viewportHeight.min(bounds.y + bounds.height);
 			if (right <= left || bottom <= top) continue;
 			var kind:WindowDecorationRegionKind = cast node.windowDecoration;
-			var cursor = node.windowDecorationCursor == null ? NativeCursorShape.Arrow : node.windowDecorationCursor;
+			var cursor = node.windowDecorationCursor ?? NativeCursorShape.Arrow;
 			frameDecorations.push(left * platformCoordinateScale);
 			frameDecorations.push(top * platformCoordinateScale);
 			frameDecorations.push((right - left) * platformCoordinateScale);
@@ -1763,7 +1806,9 @@ class UiContext implements Disposable {
 
 	function sameDecorations():Bool {
 		if (frameDecorations.length != sentDecorations.length) return false;
-		for (index in 0...frameDecorations.length) if (frameDecorations[index] != sentDecorations[index]) return false;
+		for (index in 0...frameDecorations.length) {
+			if (frameDecorations[index] != sentDecorations[index]) return false;
+		}
 		return true;
 	}
 
@@ -1837,9 +1882,9 @@ class UiContext implements Disposable {
  * component's subscriptions and body, run again like any other.
  */
 private struct RootView implements Component implements Equatable {
-	final submitting:Void->View;
+	final submitting:() -> View;
 
-	public function new(escaping submitting:Void->View) this.submitting = submitting;
+	public function new(escaping submitting:() -> View) this.submitting = submitting;
 
 	public function kind():StyleType return ThemeRules.RootType;
 

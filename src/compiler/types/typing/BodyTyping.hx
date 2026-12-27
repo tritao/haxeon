@@ -126,13 +126,13 @@ interface BodyTyping {
 	function elaborateOperationId(operation:compiler.types.TypedAst.ParameterOperation,
 			argIds:Array<compiler.types.TypedBody.TypedExprId>,
 			span:compiler.core.Source.SourceSpan):compiler.types.TypedBody.TypedExprId;
-	function elaborateName(provisional:String, map:CompilerType->CompilerType):String;
+	function elaborateName(provisional:String, map:(CompilerType) -> CompilerType):String;
 	function elaborateDecisionId(decision:compiler.types.TypedAst.ParameterDecision,
 			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
-			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId;
+			@:escaping map:(CompilerType) -> CompilerType):compiler.types.TypedBody.TypedExprId;
 	function elaborateGenericCallId(call:compiler.types.TypedAst.ParameterGenericCall,
 			argIds:Array<compiler.types.TypedBody.TypedExprId>, span:compiler.core.Source.SourceSpan,
-			@:escaping represent:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId;
+			@:escaping represent:(CompilerType) -> CompilerType):compiler.types.TypedBody.TypedExprId;
 	function typeDefaultExpressionId(argument:AstArgument, expected:CompilerType,
 			declarationName:String):compiler.types.TypedBody.TypedExprId;
 	function posInfosExpression(span:SourceSpan):AstExpression;

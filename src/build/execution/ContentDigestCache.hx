@@ -64,7 +64,7 @@ class ContentDigestCache {
 	public var racyMarginSeconds = 3.0;
 
 	/** Seconds since the epoch; replaceable so a test can age files without waiting. */
-	public var clock:Void->Float = Sys.time;
+	public var clock:() -> Float = Sys.time;
 
 	/** Files read and hashed so far. */
 	public var hashes(default, null) = 0;

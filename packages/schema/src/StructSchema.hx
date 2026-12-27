@@ -69,10 +69,10 @@ class StructSchema {
 					final listed = [for (v in field.values) Json.print(Text(v))].join(", ");
 					out.append('      values = [$listed]\n');
 				}
-				final outMin:Null<Float> = field.min != null ? field.min : field.range?.min;
-				final outMax:Null<Float> = field.max != null ? field.max : field.range?.max;
-				final outMinUnit:Null<String> = field.minUnit != null ? field.minUnit : field.range?.canonicalUnit;
-				final outMaxUnit:Null<String> = field.maxUnit != null ? field.maxUnit : field.range?.canonicalUnit;
+				final outMin:Null<Float> = field.min ?? field.range?.min;
+				final outMax:Null<Float> = field.max ?? field.range?.max;
+				final outMinUnit:Null<String> = field.minUnit ?? field.range?.canonicalUnit;
+				final outMaxUnit:Null<String> = field.maxUnit ?? field.range?.canonicalUnit;
 				if (outMin != null) out.append('      min = ${formatBound(outMin, outMinUnit)}\n');
 				if (outMax != null) out.append('      max = ${formatBound(outMax, outMaxUnit)}\n');
 				if (field.description != null)
@@ -129,9 +129,10 @@ class StructSchema {
 			fieldRules.set(externalName, rule);
 		}
 		rules.set(kind, {fields: fieldRules, children: children, labels: labels});
-		for (child in pending)
+		for (child in pending) {
 			_ = try deriveBlock(child.kind, child.node.type, child.node.fields, child.node.annotationValues,
 				child.jsonObj, rules, kindSources);
+		}
 		return Ok();
 	}
 
@@ -179,7 +180,9 @@ class StructSchema {
 				final rep = findArgument(cur, "representation");
 				if (rep == null) break;
 				cur = rep;
-			} else break;
+			} else {
+				break;
+			}
 		}
 
 		// Prefer explicit @:Doc, then the field's own doc comment from TypeInfo, then jsonSchema description
@@ -370,7 +373,9 @@ class StructSchema {
 		if (!field.type.startsWith("Array<") || !field.type.endsWith(">")) return null;
 		final elem = findArgument(field, "element");
 		if (elem == null || elem.fields.length == 0) return null;
-		for (f in elem.fields) if (f.name == "header" && isBlockHeader(f)) return elem;
+		for (f in elem.fields) {
+			if (f.name == "header" && isBlockHeader(f)) return elem;
+		}
 		return null;
 	}
 
@@ -383,7 +388,9 @@ class StructSchema {
 	}
 
 	static function findArgument(node:TypeInfoNode, name:String):Null<TypeInfoNode> {
-		for (arg in node.arguments) if (arg.name == name) return arg;
+		for (arg in node.arguments) {
+			if (arg.name == name) return arg;
+		}
 		return null;
 	}
 
@@ -393,22 +400,36 @@ class StructSchema {
 	}
 
 	static function findAnnotation(anns:ReadonlyArray<TypeInfoAnnotation>, name:String):Null<TypeInfoAnnotation> {
-		for (ann in anns) if (shortName(ann.name) == name) return ann;
+		for (ann in anns) {
+			if (shortName(ann.name) == name) return ann;
+		}
 		return null;
 	}
 
 	static function argString(ann:TypeInfoAnnotation, names:Array<String>, index:Int = 0):Null<String> {
-		for (preferred in names) for (arg in ann.arguments) if (arg.name == preferred) return asString(arg);
+		for (preferred in names) {
+			for (arg in ann.arguments) {
+				if (arg.name == preferred) return asString(arg);
+			}
+		}
 		return index < ann.arguments.length ? asString(ann.arguments[index]) : null;
 	}
 
 	static function argFloat(ann:TypeInfoAnnotation, names:Array<String>, index:Int):Null<Float> {
-		for (preferred in names) for (arg in ann.arguments) if (arg.name == preferred) return asFloat(arg);
+		for (preferred in names) {
+			for (arg in ann.arguments) {
+				if (arg.name == preferred) return asFloat(arg);
+			}
+		}
 		return index < ann.arguments.length ? asFloat(ann.arguments[index]) : null;
 	}
 
 	static function argInt(ann:TypeInfoAnnotation, names:Array<String>, index:Int = 0):Null<Int> {
-		for (preferred in names) for (arg in ann.arguments) if (arg.name == preferred) return asInt(arg);
+		for (preferred in names) {
+			for (arg in ann.arguments) {
+				if (arg.name == preferred) return asInt(arg);
+			}
+		}
 		return index < ann.arguments.length ? asInt(ann.arguments[index]) : null;
 	}
 

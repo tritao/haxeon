@@ -20,8 +20,8 @@ struct Spacer implements View implements Equatable {
 	/** An empty box sized by `width` and `height`; grow an axis to push the siblings apart. */
 	public function new(?width:LayoutAxis, ?height:LayoutAxis) {
 		style = LayoutStyle();
-		style.width = width == null ? GrowAxis : width;
-		style.height = height == null ? GrowAxis : height;
+		style.width = width ?? GrowAxis;
+		style.height = height ?? GrowAxis;
 	}
 
 	public function build(context:BuildContext):ViewRoot {

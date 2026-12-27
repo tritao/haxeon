@@ -123,10 +123,11 @@ class ChangeCheck {
 				var viaA = a.mapPosition(position, 1, MapMode.TrackAfter);
 				var viaB = viaA == null ? null : b.mapPosition(viaA, 1, MapMode.TrackAfter);
 				var direct = composed.mapPosition(position, 1, MapMode.TrackAfter);
-				if (position < length)
+				if (position < length) {
 					check(viaB == direct,
 						"composed character tracking " + round + " pos " + position + " a=" + a + " b=" + b + " c="
 						+ composed + " via=" + viaB + " direct=" + direct);
+				}
 			}
 			var identity = composed.compose(ChangeDesc.none(composed.newLength));
 			check(identity.toString() == composed.toString(), "identity composition " + round);

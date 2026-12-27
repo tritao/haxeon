@@ -65,7 +65,7 @@ class ProfilerViewModel {
 	/**
 		Merges the cumulative totals of `stacks`. A stack left out is unchanged, so a caller may pass only the stacks
 		sampled since it last merged. The nodes this changes stay pending until a `delta` takes them.
-	**/
+	 **/
 	public function mergeStacks(samples:Int, stacks:Iterable<ProfileStack>):Void {
 		if (samples < lastSamples)
 			reset();

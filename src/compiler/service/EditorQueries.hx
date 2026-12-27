@@ -100,8 +100,8 @@ class EditorQueries {
 				var location = service.definition(path, position);
 				if (location == null || location.stale == true)
 					location = service.importDefinition(path, position);
-				var found = location == null || location.stale == true
-					|| placeholder(location.path) ? null : range(location.span);
+				var found = (location == null || location.stale == true
+					|| placeholder(location.path)) ? null : range(location.span);
 				return {loaded: true, definition: found};
 			case Completion:
 				// The workspace's symbols as far as they are indexed (`indexWorkspace` goes on after each answer): a completion never

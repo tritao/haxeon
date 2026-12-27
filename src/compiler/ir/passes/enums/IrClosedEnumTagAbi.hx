@@ -36,8 +36,8 @@ import compiler.ir.reuse.IrStageMemos.IrWalkKey;
 class IrClosedEnumTagAbi extends IrFunctionPass {
 	/** What each function lets escape (`IrTagEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final ESCAPES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<IrTagEscapeRecord>("ir-tag-escapes", IrTagEscapeRecord.same,
+	public static final ESCAPES = new compiler.ir
+		.reuse.IrStageMemos.IrContributionKey<IrTagEscapeRecord>("ir-tag-escapes", IrTagEscapeRecord.same,
 		IrTagEscapeRecord.write, IrTagEscapeRecord.readStored);
 
 	/** The escape reach of the closed tags' choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
@@ -154,8 +154,8 @@ class IrClosedEnumTagAbi extends IrFunctionPass {
 				for (name in local)
 					current.read(CLOSED, name);
 			}
-			var cArr = closedSource != null
-				&& memos.closedChangingFor == closedSource ? memos.closedChanging : changing;
+			var cArr = (closedSource != null
+				&& memos.closedChangingFor == closedSource) ? memos.closedChanging : changing;
 			if (id < cArr.length) {
 				var known = cArr[id];
 				if (known >= 0)
@@ -780,7 +780,6 @@ class IrTagEscapeRecord {
 	/** Pairs of a closure's type and its receiver's. */
 	public final closures:Array<Int> = [];
 
-
 	/** The types the function's kind lets escape, as `IrClosedEnumTagAbi.choose` roots them. */
 	public final kindTypes:Array<Int> = [];
 
@@ -846,9 +845,9 @@ class IrTagEscapeRecord {
 
 	public static function same(left:IrTagEscapeRecord, right:IrTagEscapeRecord):Bool
 		return left == right
-			|| IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
+			|| (IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
 			&& IrTypeIds.sameList(left.arguments, right.arguments) && IrTypeIds.sameList(left.closures, right.closures)
-			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes);
+			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes));
 
 	/** Whether the record has the argument at `index`, of type id `type`, of a call of `name`. */
 	function hasArgument(name:String, index:Int, type:Int):Bool {

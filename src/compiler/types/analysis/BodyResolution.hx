@@ -312,8 +312,8 @@ class BodyResolution {
 	public function declarationType(declaration:Int, arguments:Null<Array<AstArgument>>):Null<AstType> {
 		var parameter = declaration - outerCount;
 		if (parameter < 0 || parameter >= parameterCount)
-			return declarationTypes == null
-				|| declaration >= declarationTypes.length ? null : declarationTypes[declaration];
+			return (declarationTypes == null
+				|| declaration >= declarationTypes.length) ? null : declarationTypes[declaration];
 		if (arguments == null)
 			throw new compiler.core.InternalError("A parameter's type was read without the function's parameters");
 		return arguments[parameter].type;
@@ -596,8 +596,8 @@ class BodyResolution {
 		var index = low - 1;
 		while (index >= 0 && positions[order[index]] == position) {
 			var entry = order[index], referenced = names[entry];
-			if (referenced == name || referenced.length > name.length && referenced.charCodeAt(name.length) == ".".code
-				&& StringTools.startsWith(referenced, name) && referenced.indexOf(".") == name.length)
+			if (referenced == name || (referenced.length > name.length && referenced.charCodeAt(name.length) == ".".code
+				&& StringTools.startsWith(referenced, name) && referenced.indexOf(".") == name.length))
 				return identityAt(entry);
 			index--;
 		}

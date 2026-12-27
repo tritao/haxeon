@@ -2,11 +2,6 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.AttachmentAction;
-import haxeon.gpu.Image;
-
-import haxeon.gpu.Renderer;
-
 import nativekit.ffi.NativeKitGpu;
 
 /** One color attachment and its optional MSAA resolve image. */
@@ -50,9 +45,10 @@ class RenderPassDesc {
 	/** Adds a colour attachment. Returns this description. */
 	public function color(image:Image, action:AttachmentAction,
 			resolveImage:Null<Image> = null):RenderPassDesc {
-		if (colors.length >= 4)
+		if (colors.length >= 4) {
 			throw BindingError.invalidArgument("RenderPassDesc.color",
 				"GPU render passes support at most four color attachments");
+		}
 		colors.push(ColorAttachment(image, action, resolveImage));
 		return this;
 	}
@@ -60,7 +56,7 @@ class RenderPassDesc {
 	/** Sets the depth-stencil attachment, loading and storing by default. Returns this description. */
 	public function depth(image:Image, action:AttachmentAction = null):RenderPassDesc {
 		depthStencil = image;
-		depthStencilAction = action == null ? AttachmentAction() : action;
+		depthStencilAction = action ?? AttachmentAction();
 		return this;
 	}
 

@@ -83,7 +83,7 @@ class HlRequestKeys {
 	}
 
 	/** Calls `visit` with the number of every request about a field or a method of the object `name`. */
-	public function eachOfObject(name:String, visit:Int->Void):Void
+	public function eachOfObject(name:String, visit:(Int) -> Void):Void
 		for (slots in [fieldSlots, methodSlots, knownMethodSlots]) {
 			var own = slots.get(name);
 			if (own != null)

@@ -50,7 +50,7 @@ class StoredKeys {
 	 * Writes a table of `given` slots as what changed, `write` writing one slot: 0, or 1 and its key. Gives false, writing nothing,
 	 * when no segment holds a table to change.
 	 */
-	public function writeChanges(output:QueryStoreWriter, given:Int, write:Int->Void):Bool {
+	public function writeChanges(output:QueryStoreWriter, given:Int, write:(Int) -> Void):Bool {
 		if (slots < 0)
 			return false;
 		var kept = slots < given ? slots : given, named = [for (slot in changed) if (slot < kept) slot];

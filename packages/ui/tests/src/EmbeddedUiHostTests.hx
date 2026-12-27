@@ -80,7 +80,7 @@ private class EmbeddedApp implements UiApplication {
 	try EmbeddedUiHost.attach(_ -> {
 		throw new Exception("no application");
 	}, surface.nativeHandle(), runtime.events, fonts, 320, 192)
-		catch (error:UiHostError) failedStage = error.stage;
+	catch (error:UiHostError) failedStage = error.stage;
 	Expect.that(failedStage == UiHostStage.ApplicationStart, "a failing factory is a UiHostError of the start");
 
 	var app:Null<EmbeddedApp> = null;
@@ -120,8 +120,9 @@ private class EmbeddedApp implements UiApplication {
 	Expect.that(!host.surfaceAvailable(), "a lost surface is not drawn to");
 	Expect.that(!host.frame(PlatformClock.now()) && embedded.polls == 1, "a frame without a surface only polls");
 	var deadline = Instant.now().after(5.0);
-	while (!host.surfaceAvailable() && Instant.now().isBefore(deadline))
+	while (!host.surfaceAvailable() && Instant.now().isBefore(deadline)) {
 		if (!runtime.events.poll()) runtime.events.wait(0.01);
+	}
 	Expect.that(host.surfaceAvailable(), "the surface's ready event makes it drawable");
 	host.setSurfaceAvailable(false);
 	Expect.that(!host.surfaceAvailable(), "the embedder can say the surface went away before its event");
@@ -129,9 +130,10 @@ private class EmbeddedApp implements UiApplication {
 
 	// Touch arrives through the pump the embedder polls, with the surface as its source, in logical pixels.
 	embedded.submit(new LayoutFrame(320, 192));
-	for (action in [TouchAction.Begin, TouchAction.End])
+	for (action in [TouchAction.Begin, TouchAction.End]) {
 		runtime.events.dispatch(Touch(source, 0, action, TouchTool.Finger, Modifiers.empty(), 50.0, 50.0,
 			action == TouchAction.Begin ? 1.0 : 0.0, 0.0, 0.0));
+	}
 	Expect.equal(embedded.clicks, 1);
 
 	host.setSafeArea(0.0, 24.0, 0.0, 300.0, 260.0);
@@ -190,7 +192,7 @@ private class EmbeddedApp implements UiApplication {
 		failedPump = created.events;
 		throw new Exception("no application");
 	}, surface.nativeHandle(), null, fonts, 320, 192)
-		catch (_:UiHostError) {}
+	catch (_:UiHostError) {}
 	Expect.that(failedPump != null && failedPump.isDisposed(), "a failed start shuts down the pump it made");
 
 	var app:Null<EmbeddedApp> = null;
@@ -209,13 +211,15 @@ private class EmbeddedApp implements UiApplication {
 	events.dispatch(SurfaceLost(source));
 	Expect.that(!host.surfaceAvailable(), "the host's pump routes the surface's events to it");
 	var deadline = Instant.now().after(5.0);
-	while (!host.surfaceAvailable() && Instant.now().isBefore(deadline))
+	while (!host.surfaceAvailable() && Instant.now().isBefore(deadline)) {
 		if (!events.poll()) events.wait(0.01);
+	}
 	Expect.that(host.surfaceAvailable(), "polling the host's pump delivers the surface's ready event");
 	embedded.submit(new LayoutFrame(320, 192));
-	for (action in [TouchAction.Begin, TouchAction.End])
+	for (action in [TouchAction.Begin, TouchAction.End]) {
 		events.dispatch(Touch(source, 0, action, TouchTool.Finger, Modifiers.empty(), 50.0, 50.0,
 			action == TouchAction.Begin ? 1.0 : 0.0, 0.0, 0.0));
+	}
 	Expect.equal(embedded.clicks, 1);
 
 	host.dispose();

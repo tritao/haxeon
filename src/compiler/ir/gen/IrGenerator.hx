@@ -131,7 +131,7 @@ private class FunctionScratch {
 class IrGenerator {
 	public final facts:ProgramFacts;
 	/** The same nominal class test as TypeRelations.isValueClass for map storage and owner lookup. */
-	final mapValueClass:CompilerType->Bool;
+	final mapValueClass:(CompilerType) -> Bool;
 
 	/** The working storage of building a function with locals (`IrBuilder`), reused from one function to the next. */
 	var builderScratch = new IrBuilderScratch();
@@ -636,10 +636,10 @@ class IrGenerator {
 	}
 
 	/** Origin reason on the instructions of a value copy, so a later pass can recognize and drop unneeded ones. */
-	public static inline var ValueCopyReason = "value-copy";
+	public static inline final ValueCopyReason = "value-copy";
 
 	/** Distinguishes a mutable element receiver from a value copied out of an array. */
-	public static inline var ArrayValuePlaceReason = "array-value-place";
+	public static inline final ArrayValuePlaceReason = "array-value-place";
 
 	/** The type of the receiver `fn` takes as its first argument, if it takes one. */
 	function implicitReceiverType(fn:TypedFunction):Null<IrType> {

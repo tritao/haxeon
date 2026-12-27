@@ -74,8 +74,8 @@ class IrPackedBody implements IrBodySource {
 	 * it, or with room past its columns or aliases left, which only a body being edited has.
 	 */
 	public static function of(body:IrBody, scratch:portable.Lz4Scratch):Null<IrPackedBody>
-		return !body.frozen || body.released || body.lender != null || body.draftOf != null || body.aliases != null
-			|| body.hasRoom() ? null : new IrPackedBody(body, scratch);
+		return (!body.frozen || body.released || body.lender != null || body.draftOf != null || body.aliases != null
+			|| body.hasRoom()) ? null : new IrPackedBody(body, scratch);
 
 	/** Releases this thread's decoded string-pool cache and LZ4 decompression scratch buffers. */
 	public static function releaseDecodeScratch():Void

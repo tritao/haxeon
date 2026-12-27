@@ -16,7 +16,9 @@ import std.test.Expect;
 	store.touch(b);
 	store.endFrame();
 	if (countA != 1 || countB != 0 || countC != 1 || store.contains(a)
-		|| !store.contains(b)) return Expect.fail("check 1");
+		|| !store.contains(b)) {
+		return Expect.fail("check 1");
+	}
 	store.initialize(a, 0);
 	store.onUnmount(a, () -> {
 		countA++;

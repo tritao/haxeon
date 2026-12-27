@@ -31,7 +31,6 @@ class Signal<T> extends ReactiveSource {
 		}
 	}
 
-
 	/** Writes `value`, as assigning `value` does, and returns it. */
 	public function update(value:T):T
 		return this.value = value;

@@ -39,16 +39,15 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	public static final EntryType = StyleType("navigation-entry");
 
 	/** Maximum distance from the left edge where an interactive swipe-back drag can begin. */
-	static inline var EdgeSwipeWidth:Float = 24.0;
+	static inline final EdgeSwipeWidth:Float = 24.0;
 	/** Distance a pointer must move horizontally before claiming an edge swipe. */
-	static inline var EdgeSwipeSlop:Float = 8.0;
+	static inline final EdgeSwipeSlop:Float = 8.0;
 	/** Fraction of stack width past which releasing a swipe-back pops the top screen. */
-	static inline var EdgeSwipePopFraction:Float = 0.35;
+	static inline final EdgeSwipePopFraction:Float = 0.35;
 	/** Rightward release velocity (px/s) past which a swipe-back pops even before the distance threshold. */
-	static inline var EdgeSwipePopVelocity:Float = 500.0;
+	static inline final EdgeSwipePopVelocity:Float = 500.0;
 	/** Duration in seconds for springing the top screen back after a cancelled swipe. */
-	static inline var SpringBackSeconds:Float = 0.18;
-
+	static inline final SpringBackSeconds:Float = 0.18;
 
 	/** The screens and their changes. */
 	public final controller:NavigationController;
@@ -57,13 +56,13 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 	public final style:LayoutStyle;
 
 	/** Optional back callback invoked when an interactive edge swipe commits; defaults to `controller.pop()`. */
-	public final onBack:Null<Handler<Void->Void>>;
+	public final onBack:Null<Handler<() -> Void>>;
 
 	/** Whether dragging rightward from the left edge interactively pops the top screen. */
 	public final swipeBackEnabled:Bool;
 
 	/** A stack showing `controller`'s top screen. */
-	public function new(controller:NavigationController, ?style:LayoutStyle, ?onBack:Void->Void,
+	public function new(controller:NavigationController, ?style:LayoutStyle, ?onBack:() -> Void,
 			swipeBackEnabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (controller == null)
@@ -96,8 +95,10 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		var shown:Array<String> = [];
 		var root = buildStack(context, context.rootId(Kind.name), slide, shown);
 		// The screens not shown stay mounted while they are on the stack: one popped back to has its state.
-		for (entry in controller.entries) if (shown.indexOf(entry.id) < 0)
-			context.withSlot(Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
+		for (entry in controller.entries) {
+			if (!shown.contains(entry.id))
+				context.withSlot(Key("entry:" + entry.id), () -> context.keepAlive(NavigationScreen.Kind));
+		}
 		return root;
 	}
 
@@ -251,7 +252,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 		});
 	}
 
-	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, escaping handler:UiEvent->Void):Void {
+	static function listenCaptureAndTarget(node:RenderNode, kind:UiEventKind, escaping handler:(UiEvent) -> Void):Void {
 		node.on(kind, handler, UiEventPhase.Capture);
 		node.on(kind, handler, UiEventPhase.Target);
 	}
@@ -287,7 +288,7 @@ struct NavigationStack implements Stateful<NavigationStackState> implements Equa
 
 	/** Builds `entry`'s layer, and adds its ID to `shown`. */
 	function layer(context:BuildContext, shown:Array<String>, entry:NavigationEntry, sliding:Bool,
-			bind:Null<RenderNode->Void>):RenderNode {
+			bind:Null<(RenderNode) -> Void>):RenderNode {
 		shown.push(entry.id);
 		return context.withSlot(Key("entry:" + entry.id), () -> {
 			var layerStyle = LayoutStyle {
@@ -349,12 +350,12 @@ class NavigationStackState implements Disposable implements BuildCallbacks {
 		return measuredWidth > 0.0 ? measuredWidth : fallback;
 
 	internal function stopMotion():Void {
-		if (motion != null) motion.stop();
+		motion?.stop();
 		motion = null;
 	}
 
 	internal function stopSpring():Void {
-		if (spring != null) spring.stop();
+		spring?.stop();
 		spring = null;
 	}
 

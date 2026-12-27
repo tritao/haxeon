@@ -31,10 +31,12 @@ enum DockNode {
 			case Panel(id): id == null || id.isEmpty() || containsId(excluded, id) ? Empty : Panel(id);
 			case Tabs(ids, active):
 				var filtered:Array<String> = [];
-				if (ids != null)
-					for (id in ids)
+				if (ids != null) {
+					for (id in ids) {
 						if (id != null && !id.isEmpty() && !containsId(excluded, id) && !containsId(filtered, id))
 							filtered.push(id);
+					}
+				}
 				if (filtered.length == 0)
 					Empty;
 				else if (filtered.length == 1)
@@ -59,14 +61,17 @@ enum DockNode {
 			case Panel(id): id == null || id.isEmpty() ? Empty : Panel(id);
 			case Tabs(ids, active):
 				var filtered:Array<String> = [];
-				if (ids != null)
-					for (id in ids)
+				if (ids != null) {
+					for (id in ids) {
 						if (id != null && !id.isEmpty() && !containsId(filtered, id))
 							filtered.push(id);
+					}
+				}
 				if (filtered.length == 0)
 					Empty;
-				else if (filtered.length == 1)
+				else if (filtered.length == 1) {
 					Panel(filtered[0]);
+				}
 				else {
 					var selected = containsId(filtered, active) ? active : filtered[0];
 					Tabs(filtered, selected);
@@ -98,10 +103,12 @@ enum DockNode {
 			case Panel(id): known != null && known.exists(id) ? Panel(id) : Empty;
 			case Tabs(ids, active):
 				var kept:Array<String> = [];
-				if (ids != null)
-					for (id in ids)
+				if (ids != null) {
+					for (id in ids) {
 						if (known != null && known.exists(id) && !containsId(kept, id))
 							kept.push(id);
+					}
+				}
 				Tabs(kept, containsId(kept, active) ? active : (kept.length == 0 ? null : kept[0]));
 			case Split(axis, ratio, first, second):
 				Split(axis, ratio, keepKnownRaw(first, known), keepKnownRaw(second, known));
@@ -128,7 +135,7 @@ enum DockNode {
 			case Tabs(ids, _): ids == null || ids.length == 0 ? null : ids[0];
 			case Split(_, _, first, second):
 				var leading = first.firstPanel();
-				leading == null ? second.firstPanel() : leading;
+				leading ?? second.firstPanel();
 		};
 	}
 
@@ -198,10 +205,12 @@ enum DockNode {
 			case Panel(id): id == panelId ? Empty : Panel(id);
 			case Tabs(ids, active):
 				var remaining:Array<String> = [];
-				if (ids != null)
-					for (id in ids)
+				if (ids != null) {
+					for (id in ids) {
 						if (id != panelId)
 							remaining.push(id);
+					}
+				}
 				Tabs(remaining, active == panelId && remaining.length > 0 ? remaining[0] : active);
 			case Split(axis, ratio, first, second):
 				Split(axis, ratio, removeRaw(first, panelId), removeRaw(second, panelId));
@@ -246,9 +255,10 @@ enum DockNode {
 				Panel(id == firstId ? secondId : id == secondId ? firstId : id);
 			case Tabs(ids, active):
 				var next:Array<String> = [];
-				if (ids != null)
+				if (ids != null) {
 					for (id in ids)
 						next.push(id == firstId ? secondId : id == secondId ? firstId : id);
+				}
 				var nextActive = active == firstId ? secondId : active == secondId ? firstId : active;
 				Tabs(next, nextActive);
 			case Split(axis, ratio, first, second):
@@ -257,15 +267,16 @@ enum DockNode {
 	}
 
 	/** Balances split ratios so chains of splits along the same axis share space evenly. */
-	public function equalize(?includePanel:String->Bool):DockNode {
+	public function equalize(?includePanel:(String) -> Bool):DockNode {
 		return switch (this) {
 			case Empty | Panel(_) | Tabs(_, _): clone();
 			case Split(axis, ratio, first, second):
 				var nextFirst = first.equalize(includePanel);
 				var nextSecond = second.equalize(includePanel);
 				if (includePanel != null
-					&& (!allPanelsMatch(first, includePanel) || !allPanelsMatch(second, includePanel)))
+					&& (!allPanelsMatch(first, includePanel) || !allPanelsMatch(second, includePanel))) {
 					return Split(axis, ratio, nextFirst, nextSecond);
+				}
 				var leftWeight = axisWeight(first, axis);
 				var rightWeight = axisWeight(second, axis);
 				var total = leftWeight + rightWeight;
@@ -275,17 +286,21 @@ enum DockNode {
 		};
 	}
 
-	static function allPanelsMatch(node:DockNode, predicate:String->Bool):Bool {
+	static function allPanelsMatch(node:DockNode, predicate:(String) -> Bool):Bool {
 		return switch (node) {
 			case Empty: false;
 			case Panel(id): predicate(id);
 			case Tabs(ids, _):
-				if (ids == null || ids.length == 0) false;
+				if (ids == null || ids.length == 0) {
+					false;
+				}
 				else {
 					var ok = true;
-					for (id in ids) if (!predicate(id)) {
-						ok = false;
-						break;
+					for (id in ids) {
+						if (!predicate(id)) {
+							ok = false;
+							break;
+						}
 					}
 					ok;
 				}
@@ -312,7 +327,7 @@ enum DockNode {
 			case Tabs(ids, _): containsId(ids, panelId) ? this : null;
 			case Split(_, _, first, second):
 				var found = first.subtreeFor(panelId);
-				found != null ? found : second.subtreeFor(panelId);
+				found ?? second.subtreeFor(panelId);
 		};
 	}
 
@@ -320,11 +335,12 @@ enum DockNode {
 	public function setSplitRatio(path:Array<Int>, ratio:Float, depth:Int = 0):DockNode {
 		if (path == null || depth < 0)
 			return normalize();
-		if (depth == path.length)
+		if (depth == path.length) {
 			return switch (this) {
 				case Split(axis, _, first, second): Split(axis, clampRatio(ratio), first, second);
 				default: this;
 			};
+		}
 		return switch (this) {
 			case Split(axis, current, first, second):
 				var branch = path[depth];
@@ -350,21 +366,24 @@ enum DockNode {
 			case Tabs(ids, active):
 				if (ids == null || ids.length == 0)
 					"Dock tab groups cannot be empty";
-				else if (!containsId(ids, active))
+				else if (!containsId(ids, active)) {
 					"Dock tab groups require an active panel";
+				}
 				else {
 					var error:Null<String> = null;
-					for (id in ids)
+					for (id in ids) {
 						if (error == null)
 							error = validatePanel(id, known, seen);
+					}
 					error;
 				}
 			case Split(_, ratio, first, second):
-				if (!finite(ratio) || ratio <= 0.0 || ratio >= 1.0)
+				if (!finite(ratio) || ratio <= 0.0 || ratio >= 1.0) {
 					"Dock split ratios must be between zero and one";
+				}
 				else {
 					var firstError = validateNode(first, known, seen);
-					firstError == null ? validateNode(second, known, seen) : firstError;
+					firstError ?? validateNode(second, known, seen);
 				}
 		};
 	}
@@ -438,7 +457,7 @@ enum DockNode {
 			zone:DockDropZone):DockNode {
 		var next:Array<String> = [];
 		var inserted = false;
-		if (ids != null)
+		if (ids != null) {
 			for (id in ids) {
 				if (id == panelId)
 					continue;
@@ -452,6 +471,7 @@ enum DockNode {
 					inserted = true;
 				}
 			}
+		}
 		if (!inserted)
 			next.push(panelId);
 		return Tabs(next, panelId);
@@ -464,10 +484,12 @@ enum DockNode {
 				if (id != null && !containsId(result, id))
 					result.push(id);
 			case Tabs(ids, _):
-				if (ids != null)
-					for (id in ids)
+				if (ids != null) {
+					for (id in ids) {
 						if (!containsId(result, id))
 							result.push(id);
+					}
+				}
 			case Split(_, _, first, second):
 				appendPanelIds(first, result);
 				appendPanelIds(second, result);
@@ -477,9 +499,10 @@ enum DockNode {
 	static function containsId(ids:Array<String>, id:String):Bool {
 		if (ids == null || id == null)
 			return false;
-		for (item in ids)
+		for (item in ids) {
 			if (item == id)
 				return true;
+		}
 		return false;
 	}
 
@@ -488,9 +511,10 @@ enum DockNode {
 			return first == second;
 		if (first.length != second.length)
 			return false;
-		for (index in 0...first.length)
+		for (index in 0...first.length) {
 			if (first[index] != second[index])
 				return false;
+		}
 		return true;
 	}
 

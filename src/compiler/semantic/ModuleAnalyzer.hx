@@ -73,8 +73,8 @@ class ModuleAnalyzer {
 
 	public function new(modules:Map<String, ModuleState>, types:TypeRegistry, natives:NativeRegistry,
 			defines:Map<String, String>, target:compiler.backend.BackendTarget,
-			sourceLoader:ModuleSourceLoader, ?buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
-			?keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions,
+			sourceLoader:ModuleSourceLoader, buildSemanticModels = true, ?declarationOwners:DeclarationOwners,
+			keepsTokens = true, ?scriptModule:String, ?options:compiler.CompileOptions,
 			?ffi:compiler.ffi.FfiRegistry, ?session:compiler.compilation.SessionScope) {
 		this.scriptModule = scriptModule;
 		this.options = options;
@@ -216,7 +216,8 @@ class ModuleAnalyzer {
 			state.embeddedInputs = parsed.embeddedInputs;
 			state.parseWarnings = parsed.warnings;
 			state.leftOut = parsed.leftOut;
-			state.tokens = buildSemanticModels || keepsTokens && !state.packageCode ? parsed.tokens : TokenTable.empty;
+			state.tokens = buildSemanticModels || (keepsTokens && !state.packageCode)
+				? parsed.tokens : TokenTable.empty;
 			state.ast = parsed.ast;
 			state.warningSuppressions = parsed.warningSuppressions != null
 				? parsed.warningSuppressions : compiler.WarningRule.WarningSuppressions.of(parsed.ast);
@@ -397,8 +398,8 @@ class ModuleAnalyzer {
 			}
 			var sourceModule = sourceModuleForDependency(dependency);
 			if (sourceModule == null
-				&& (PlatformAbi.isType(dependency) || isPlatformDependency(dependency)
-				&& [for (entry in ast.imports) entry.path].indexOf(dependency) < 0)) {
+				&& (PlatformAbi.isType(dependency) || (isPlatformDependency(dependency)
+				&& [for (entry in ast.imports) entry.path].indexOf(dependency) < 0))) {
 				dependencies.remove(dependency);
 				continue;
 			}
@@ -421,8 +422,8 @@ class ModuleAnalyzer {
 			}
 			// A name nothing nearer declares may be the prelude's (`StdlibNames.PRELUDE`), which every module sees last; an import
 			// names its module by its full path, so a missing one stays missing.
-			var prelude = sourceModule == null
-				&& !unresolvedImports.exists(dependency) ? preludeModule(dependency) : null;
+			var prelude = (sourceModule == null
+				&& !unresolvedImports.exists(dependency)) ? preludeModule(dependency) : null;
 			if (prelude != null) {
 				dependencies.remove(dependency);
 				dependencies.set(prelude, true);
@@ -754,7 +755,7 @@ class ModuleAnalyzer {
 		var scratch = worker ?? parseScratch ?? new ParserScratch();
 		if (worker == null)
 			parseScratch = null;
-		var keepTokens = buildSemanticModels || keepsTokens && !state.packageCode,
+		var keepTokens = buildSemanticModels || (keepsTokens && !state.packageCode),
 			conditional = ConditionalCompilation.process(state.source, defines),
 			tokens = new Lexer(state.source, conditional.text).tokenizeTable(!keepTokens),
 			embedded = new compiler.core.EmbeddedText(),

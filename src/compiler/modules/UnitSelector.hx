@@ -118,7 +118,7 @@ class UnitSelector {
 
 	/** Whether function `name` is made on demand for the code that uses it, wherever its module is (`StoredModules.restore`). */
 	public static function generated(name:String):Bool
-		return GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name)
+		return (GeneratedNames.isSpecialization(name) && !GeneratedNames.inOwnerSpecialization(name))
 			|| UnitKind.sharedHelper(name);
 
 	/**
@@ -126,8 +126,8 @@ class UnitSelector {
 	 * module; without it every module counts as one it does. `compares` tells the other modules it keeps the prints of; all without
 	 * it.
 	 */
-	public function select(include:ModuleState->Bool, ?dependsOn:ModuleState->Bool,
-			?compares:ModuleState->Bool):UnitSelection {
+	public function select(include:(ModuleState) -> Bool, ?dependsOn:(ModuleState) -> Bool,
+			?compares:(ModuleState) -> Bool):UnitSelection {
 		var modules:Map<String, ModuleState> = [], functions:Map<Int, Bool> = [], leftOut:Map<String, Bool> = [];
 		var compared:Map<String, Bool> = [], generatedTypes:Map<String, Bool> = [];
 		for (module in state.modules)

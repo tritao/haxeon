@@ -10,7 +10,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Haxeon-owned layout placeholder synchronized to a native child WebView. */
 class WebViewSlot implements View {
-	public static inline var SemanticLabel = "Haxeon WebView viewport";
+	public static inline final SemanticLabel = "Haxeon WebView viewport";
 
 	public final style:LayoutStyle;
 

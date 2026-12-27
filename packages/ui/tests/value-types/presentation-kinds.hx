@@ -24,16 +24,22 @@ class OptionalIcon {
 
 function main():Int {
 	if (sizeof<PresentationChoices>() != 16 || alignof<PresentationChoices>() != 4
-		|| offsetof<PresentationChoices>("marker") != 12) return 1;
+		|| offsetof<PresentationChoices>("marker") != 12) {
+		return 1;
+	}
 	var initial = new PresentationChoices(), values = [initial], copy = values[0];
 	if (initial != copy || std.Hashing.hash(initial) != std.Hashing.hash(copy)) return 2;
 	values[0].role = TextRole.Button;
 	values[0].icon = IconName.CollapseAll;
 	values[0].header = DockPanelHeaderMode.Content;
 	if (copy.role != TextRole.Body || copy.icon != IconName.Search
-		|| copy.header != DockPanelHeaderMode.Dock || values[0] == copy) return 3;
+		|| copy.header != DockPanelHeaderMode.Dock || values[0] == copy) {
+		return 3;
+	}
 	if (values[0].icon != IconName.CollapseAll
-		|| values[0].header != DockPanelHeaderMode.Content) return 4;
+		|| values[0].header != DockPanelHeaderMode.Content) {
+		return 4;
+	}
 	var optional = new OptionalIcon();
 	if (optional.current() != null) return 5;
 	optional.icon = IconName.NewFile;

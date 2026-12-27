@@ -35,8 +35,8 @@ private class NestedItems implements TreeViewModel {
 	public function rootCount():Int return 20;
 	public function rootRange(start:Int, count:Int):Array<TreeRootMetadata>
 		return [for (i in start...(start + count)) new TreeRootMetadata("group-" + i, false)];
-	public function childCount(key:String):Int return key.startsWith("group-")
-		&& key.indexOf("/") < 0 ? 5 : 0;
+	public function childCount(key:String):Int return (key.startsWith("group-")
+		&& !key.contains("/")) ? 5 : 0;
 	public function childKeyAt(key:String, index:Int):String return key + "/leaf-" + index;
 	public function initiallyExpanded(key:String):Bool return false;
 	public function estimatedExtent():Float return 24.0;
@@ -53,8 +53,9 @@ class TreeSelectionTests {
 		var y = -1.0;
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem
-				&& node.semantics.label == key)
+				&& node.semantics.label == key) {
 				y = node.globalBounds().y + 12;
+			}
 		});
 		if (y < 0) throw new Exception('Row $key is not visible');
 		return y;
@@ -64,7 +65,9 @@ class TreeSelectionTests {
 		var keys:Array<String> = [];
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem
-				&& node.semantics.states.contains(AccessibilityState.Selected)) keys.push(node.semantics.label ?? "");
+				&& node.semantics.states.contains(AccessibilityState.Selected)) {
+				keys.push(node.semantics.label ?? "");
+			}
 		});
 		return keys.join(",");
 	}

@@ -25,8 +25,8 @@ internal class NodeBinding extends ReactiveDependencySet implements Disposable i
 	function apply(edit:Bool):Void throw Exception("A node binding applies its value");
 
 	/** The node it keeps up to date, if it has one. */
-	@:allow(haxeon.ui.core
-		.BuildContext) function boundNode():Null<RenderNode> throw Exception("A node binding has a node");
+	@:allow(haxeon.ui
+		.core.BuildContext) function boundNode():Null<RenderNode> throw Exception("A node binding has a node");
 
 	/** Lets go of its node and the build's functions on a release; the next build binds it again. */
 	public function releaseBuild():Void throw Exception("A node binding lets go of its build");
@@ -113,7 +113,7 @@ class BoundStyle {
 /** The style of one node, from what `write` reads (BuildContext.bindStyle). */
 internal class StyleBinding extends NodeBinding {
 	var node:Null<RenderNode> = null;
-	var write:Null<BoundStyle->Void> = null;
+	var write:Null<(BoundStyle) -> Void> = null;
 	/* The style its body gave the node, where each run starts. */
 	var base:haxeon.ui.NodeStyle = haxeon.ui.NodeStyle();
 	final target:BoundStyle = BoundStyle(haxeon.ui.NodeStyle());
@@ -124,7 +124,7 @@ internal class StyleBinding extends NodeBinding {
 	}
 
 	/** Binds `next`, as its body just made it, to `nextWrite`, and gives it its style now. */
-	public function bind(next:RenderNode, escaping nextWrite:BoundStyle->Void):Void {
+	public function bind(next:RenderNode, escaping nextWrite:(BoundStyle) -> Void):Void {
 		node = next;
 		write = nextWrite;
 		base = next.storedStyle;
@@ -165,7 +165,7 @@ internal class StyleBinding extends NodeBinding {
 /** The accessibility label of one node, from what `read` reads (`BuildContext.bindSemanticsLabel`). */
 internal class SemanticsLabelBinding extends NodeBinding {
 	var node:Null<RenderNode> = null;
-	var read:Null<Void->String> = null;
+	var read:Null<() -> String> = null;
 	var computed:String = "";
 
 	public function new(context:BuildContext) {
@@ -173,7 +173,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 		context.registerBinding(this);
 	}
 
-	public function bind(next:RenderNode, escaping nextRead:Void->String):Void {
+	public function bind(next:RenderNode, escaping nextRead:() -> String):Void {
 		node = next;
 		read = nextRead;
 		evaluate(false);
@@ -182,7 +182,7 @@ internal class SemanticsLabelBinding extends NodeBinding {
 	function compute():Void {
 		var run = read;
 		var next = run == null ? "" : run();
-		computed = next == null ? "" : next;
+		computed = next ?? "";
 	}
 
 	function liveNode():Null<RenderNode> {

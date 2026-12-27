@@ -1,6 +1,5 @@
 package haxeon.canvas;
 
-
 /**
  * Rendering-independent description of one post-layout visual effect.
  *
@@ -254,7 +253,7 @@ class HueRotateEffect extends VisualEffect {
 /** Four-channel color matrix in row-major 4x5 form. */
 class ColorMatrixEffect extends VisualEffect {
 	/** How many numbers a matrix has: four rows of five, the fifth an offset. */
-	public static inline var ComponentCount:Int = 20;
+	public static inline final ComponentCount:Int = 20;
 	/** The 4×5 matrix, row by row, mapping RGBA to RGBA. */
 	public final matrix:Array<Float>;
 
@@ -264,17 +263,19 @@ class ColorMatrixEffect extends VisualEffect {
 		if (matrix == null || matrix.length != ComponentCount)
 			throw Exception("Color matrices require 20 components");
 		this.matrix = [];
-		for (value in matrix)
+		for (value in matrix) {
 			this.matrix.push(VisualEffect.requireFinite(value,
 				"Color matrix components must be finite"));
+		}
 	}
 
 	/** The matrix that leaves colors as they are. */
 	public static function identity():ColorMatrixEffect {
 		var matrix:Array<Float> = [];
-		for (row in 0...4)
+		for (row in 0...4) {
 			for (column in 0...5)
 				matrix.push(row == column ? 1.0 : 0.0);
+		}
 		return ColorMatrixEffect(matrix);
 	}
 
@@ -284,9 +285,10 @@ class ColorMatrixEffect extends VisualEffect {
 		var value:ColorMatrixEffect = cast other;
 		if (value == null || matrix.length != value.matrix.length)
 			return false;
-		for (index in 0...matrix.length)
+		for (index in 0...matrix.length) {
 			if (matrix[index] != value.matrix[index])
 				return false;
+		}
 		return true;
 	}
 

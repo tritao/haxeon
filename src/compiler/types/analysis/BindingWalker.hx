@@ -331,8 +331,8 @@ class BindingWalker implements AstChildVisitor {
 				var handled = false;
 				if (body.exprKindAt(initId) == KLambda) {
 					var coldData = body.cold;
-					var lam = coldData != null
-						&& coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initId)] : null;
+					var lam = (coldData != null
+						&& coldData.lambdas != null) ? coldData.lambdas[body.exprArg0At(initId)] : null;
 					if (lam != null && lam.isInline == 2
 						&& (closureInlines == null || !closureInlines.exists(nameSpan.start))
 						&& LocalInlineFunctions.expandsBody(body, initId)) {

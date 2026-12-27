@@ -23,14 +23,14 @@ class HxonDocument<T> {
 
 	/** Parse and bind an HXON source string using the default 2-segment `HxonPath.blockPath` mapping. */
 	@:generic public static function open<R>(source:String, schema:Schema, context:Context,
-			?path:Block->String):Result<HxonDocument<R>, String> {
+			?path:(Block) -> String):Result<HxonDocument<R>, String> {
 		final bound = try Hxon.bind<R>(source, schema, context, path ?? HxonPath.blockPath);
 		return Ok(new HxonDocument(bound));
 	}
 
 	/** As `open`, with the files the document imports, whose text `resolve` supplies (`Hxon.bindWithImports`). */
 	@:generic public static function openWithImports<R>(source:String, schema:Schema, context:Context,
-			@:escaping resolve:ImportResolver, ?path:Block->String,
+			@:escaping resolve:ImportResolver, ?path:(Block) -> String,
 			sourcePath:String = ""):Result<HxonDocument<R>, String> {
 		final bound = try Hxon.bindWithImports<R>(source, schema, context, path ?? HxonPath.blockPath, resolve,
 			sourcePath);
@@ -98,7 +98,7 @@ class HxonDocument<T> {
 
 	/** Replace scalar literals with an optional trusted incremental projector. */
 	public function editProjected(changes:Array<{field:Field, value:Value}>,
-			project:Null<Evaluator->Null<T>>):Result<HxonDocument<T>, String> {
+			project:Null<(Evaluator) -> Null<T>>):Result<HxonDocument<T>, String> {
 		final next = try binding.editProjected(changes, project);
 		return Ok(new HxonDocument(next));
 	}

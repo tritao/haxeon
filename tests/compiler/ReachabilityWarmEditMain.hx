@@ -69,8 +69,8 @@ class ReachabilityWarmEditMain {
 	];
 
 	/** The choices of the scalar passes, which settle by a stage run's changed positions (`IrWalkMemo.settle`). */
-	static function choiceWalks(memos:compiler.ir.reuse
-		.IrStageMemos):Map<String, compiler.ir.reuse.IrWalkMemo<Dynamic, Dynamic>>
+	static function choiceWalks(memos:compiler.ir
+		.reuse.IrStageMemos):Map<String, compiler.ir.reuse.IrWalkMemo<Dynamic, Dynamic>>
 		return [
 			"scalar-argument-choice" => cast compiler.ir.passes.scalars.IrScalarArguments.CHOICE.of(memos),
 			"scalar-closure-choice" => cast compiler.ir.passes.scalars.IrScalarClosures.CHOICE.of(memos),

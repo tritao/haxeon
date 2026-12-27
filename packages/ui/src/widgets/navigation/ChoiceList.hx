@@ -7,7 +7,6 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
-
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -53,9 +52,8 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	public static final ChoiceCheckboxInnerType = StyleType("choice-checkbox-inner");
 
 	// In rems, so a row grows with its text.
-	static inline var RowHeight:Float = 3.25;
-	static inline var IndentPerDepth:Float = 16.0;
-
+	static inline final RowHeight:Float = 3.25;
+	static inline final IndentPerDepth:Float = 16.0;
 
 	/** The choices, in order. */
 	public final items:Array<ChoiceItem>;
@@ -67,7 +65,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 	public final multi:Bool;
 
 	/** Called with the chosen keys after each change. */
-	public final onChange:Handler<Array<String>->Void>;
+	public final onChange:Handler<(Array<String>) -> Void>;
 
 	/** The hint in the search field while it is empty. */
 	public final searchPlaceholder:String;
@@ -77,15 +75,15 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 
 	/** A searchable list of `items` with `selected` chosen. */
 	public function new(items:Array<ChoiceItem>, selected:Array<String>, multi:Bool,
-			escaping onChange:Array<String>->Void, ?searchPlaceholder:String, ?styleId:String,
+			escaping onChange:(Array<String>) -> Void, ?searchPlaceholder:String, ?styleId:String,
 			?maxListHeight:Float) {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
 		this.selected = selected == null ? [] : selected.copy();
 		this.multi = multi;
 		this.onChange = Handler(onChange);
-		this.searchPlaceholder = searchPlaceholder == null
-			|| searchPlaceholder.isEmpty() ? "Search" : searchPlaceholder;
+		this.searchPlaceholder = (searchPlaceholder == null
+			|| searchPlaceholder.isEmpty()) ? "Search" : searchPlaceholder;
 		this.maxListHeight = maxListHeight;
 	}
 
@@ -100,8 +98,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 		return buildList(context, id, state);
 	}
 
-
-	function isSelected(itemId:String):Bool return selected.indexOf(itemId) >= 0;
+	function isSelected(itemId:String):Bool return selected.contains(itemId);
 
 	function choose(itemId:String):Void {
 		if (!multi) {
@@ -216,7 +213,9 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 			radius = CornerRadii.all(5.0)
 		};
 		var node = NavUi.child(context, "checkbox", ChoiceCheckboxType, boxStyle);
-		if (checked) node.add(Icon(IconName.Check, Length.rem(0.875), NavUi.white).build(context));
+		if (checked) {
+			node.add(Icon(IconName.Check, Length.rem(0.875), NavUi.white).build(context));
+		}
 		else {
 			var innerStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
@@ -231,7 +230,7 @@ struct ChoiceList implements Stateful<ChoiceListState> implements Equatable {
 }
 
 /** Lets an already built node serve as the content view of a ScrollView. */
-private struct RenderNodeView implements haxeon.ui.core.View implements Equatable {
+private struct RenderNodeView implements View implements Equatable {
 	final node:Shared<RenderNode>;
 
 	public function new(node:RenderNode) this.node = Shared(node);

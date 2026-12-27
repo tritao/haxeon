@@ -44,22 +44,22 @@ class ViewportLight {
  */
 class ViewportLook {
 	/** The default preset: a bright key light and a light room. */
-	public static inline var Studio:Int = 0;
+	public static inline final Studio:Int = 0;
 
 	/** Even, low-contrast light. */
-	public static inline var Soft:Int = 1;
+	public static inline final Soft:Int = 1;
 
 	/** A strong key and rim over a dark ground. */
-	public static inline var Contrast:Int = 2;
+	public static inline final Contrast:Int = 2;
 
 	/** Preset names, indexed by preset, for settings and menus. */
 	public static final PresetNames:Array<String> = ["studio", "soft", "contrast"];
 
 	/** Default multisample count for the scene image. */
-	public static inline var SampleCount:Int = 4;
+	public static inline final SampleCount:Int = 4;
 
 	/** Default workplane grid spacing, in metres. */
-	public static inline var GridStep:Float = 0.2;
+	public static inline final GridStep:Float = 0.2;
 
 	/** The background gradient's top colour, linear RGB. */
 	public static function backgroundTop():Array<Float>
@@ -78,7 +78,7 @@ class ViewportLook {
 		return [0.60, 0.63, 0.68];
 
 	/** Surfaces whose base colour has a linear luminance below this get `edgeOnDark` edges. */
-	public static inline var EdgeContrastLuminance:Float = 0.04;
+	public static inline final EdgeContrastLuminance:Float = 0.04;
 
 	/** The edge colour for a surface of sRGB base colour `surface`. */
 	public static function edgeColor(surface:Array<Float>):Array<Float> {

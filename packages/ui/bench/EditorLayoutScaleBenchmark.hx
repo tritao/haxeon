@@ -27,7 +27,7 @@ class EditorLayoutScaleBenchmark {
 
 	static function percentile(samples:Array<Float>, p:Float):Float {
 		var sorted = samples.copy();
-		sorted.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		sorted.sort((a, b) -> std.Comparison.compare(a, b));
 		if (sorted.length == 0)
 			return 0.0;
 		var idx = ((sorted.length - 1) * p).toInt().clamp(0, sorted.length - 1);

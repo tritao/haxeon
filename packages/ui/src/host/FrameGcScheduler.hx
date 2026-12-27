@@ -45,8 +45,8 @@ class FrameGcScheduler {
 	 * `mode` is null and `enabled` is true, sets the collector's minimum trigger to `MinTriggerBytes` unless
 	 * `HL_GC_MIN_TRIGGER` was set.
 	 */
-	public static function fromSettings(enabled:Bool, variable:String->Null<String>,
-			?mode:Null<CollectorMode>):FrameGcScheduler {
+	public static function fromSettings(enabled:Bool, variable:(String) -> Null<String>,
+			?mode:CollectorMode):FrameGcScheduler {
 		if (mode != null)
 			applyMode(mode, variable);
 		else if (enabled && variable("HL_GC_MIN_TRIGGER") == null)
@@ -54,7 +54,7 @@ class FrameGcScheduler {
 		return FrameGcScheduler(enabled);
 	}
 
-	static function applyMode(mode:CollectorMode, variable:String->Null<String>):Void {
+	static function applyMode(mode:CollectorMode, variable:(String) -> Null<String>):Void {
 		var keepMinTrigger = variable("HL_GC_MIN_TRIGGER") != null;
 		var keepLiveRatio = variable("HL_GC_LIVE_RATIO") != null;
 		var keepEvac = variable("HL_GC_EVAC") != null;

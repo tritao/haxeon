@@ -104,8 +104,8 @@ class ProcessMemory {
 
 	static function applyProfile(defaultProfile:String):Void {
 		var requested = Sys.getEnv("HAXEON_GC_PROFILE");
-		var profile = requested != null
-			&& StringTools.trim(requested) != "" ? StringTools.trim(requested).toLowerCase() : defaultProfile;
+		var profile = (requested != null
+			&& StringTools.trim(requested) != "") ? StringTools.trim(requested).toLowerCase() : defaultProfile;
 		switch profile {
 			case "throughput", "one-shot", "batch":
 				// One-shot compiles collect at phase boundaries (`PhaseCollections`); this is for within a phase.

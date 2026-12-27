@@ -28,7 +28,7 @@ class QuerySummary extends QueryKindBase {
 	/** Shared immutable empty contribution for contributors with 0 keys loaded from a store. */
 	static final EMPTY_CONTRIBUTION:ReadOnlyArray<Int> = [];
 
-	final keyName:Null<Int->String>;
+	final keyName:Null<(Int) -> String>;
 
 	/** How many contributions name each key. */
 	final counts:Array<Int> = [];
@@ -67,11 +67,11 @@ class QuerySummary extends QueryKindBase {
 	 */
 	var writeKey:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
 
-	var readKey:Null<compiler.query.QueryStore.QueryStoreReader->Int> = null;
+	var readKey:Null<(compiler.query.QueryStore.QueryStoreReader) -> Int> = null;
 	var writeItem:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
 	var readItem:Null<(Int, compiler.query.QueryStore.QueryStoreReader) -> Void> = null;
 	var writeFrom:Null<(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void> = null;
-	var readFrom:Null<compiler.query.QueryStore.QueryStoreReader->Int> = null;
+	var readFrom:Null<(compiler.query.QueryStore.QueryStoreReader) -> Int> = null;
 	var requiredStoreTable:Null<compiler.query.QueryStore.QueryObjectTable> = null;
 
 	override function supportsLazyLoad():Bool
@@ -95,7 +95,7 @@ class QuerySummary extends QueryKindBase {
 	/** How many contributions were applied key by key since the summary was made: those that were not the ones kept. */
 	public var replaced(default, null) = 0;
 
-	public function new(name:String, ?keyName:Int->String) {
+	public function new(name:String, ?keyName:(Int) -> String) {
 		super(name);
 		this.keyName = keyName;
 		changes.push(0);
@@ -110,11 +110,11 @@ class QuerySummary extends QueryKindBase {
 	 */
 	public function persistAs(contributors:compiler.query.QueryStore.QueryKeyIdentity,
 			@:escaping writeKey:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
-			@:escaping readKey:compiler.query.QueryStore.QueryStoreReader->Int,
+			@:escaping readKey:(compiler.query.QueryStore.QueryStoreReader) -> Int,
 			@:escaping writeItem:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
 			@:escaping readItem:(Int, compiler.query.QueryStore.QueryStoreReader) -> Void,
 			@:escaping writeFrom:(Int, compiler.query.QueryStore.QueryStoreWriter) -> Void,
-			@:escaping readFrom:compiler.query.QueryStore.QueryStoreReader->Int,
+			@:escaping readFrom:(compiler.query.QueryStore.QueryStoreReader) -> Int,
 			?table:compiler.query.QueryStore.QueryObjectTable):QuerySummary {
 		keyIdentity = contributors;
 		this.writeKey = writeKey;
@@ -421,8 +421,8 @@ class QuerySummary extends QueryKindBase {
 			writeItem(key, output);
 		var written = [
 			for (contributor in 0...givenAt.length)
-				if (givenAt[contributor] > since || since == 0 && contributions[contributor] != null
-				|| retractedAt[contributor] > since && contributions[contributor] == null) contributor
+				if (givenAt[contributor] > since || (since == 0 && contributions[contributor] != null)
+				|| (retractedAt[contributor] > since && contributions[contributor] == null)) contributor
 		];
 		output.int(written.length);
 		for (contributor in written) {

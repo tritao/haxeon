@@ -87,8 +87,8 @@ class FunctionLambdas {
 		return {
 			start: offset(tokens, index),
 			bodyStart: offset(tokens, body),
-			arrowHead: (close == index + 3
-				&& kindAt(tokens, index + 2) == TokenKind.Identifier ? arguments : '($arguments)') + " -> ",
+			arrowHead: ((close == index + 3
+				&& kindAt(tokens, index + 2) == TokenKind.Identifier) ? arguments : '($arguments)') + " -> ",
 			proven: proven
 		};
 	}

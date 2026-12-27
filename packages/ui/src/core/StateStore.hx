@@ -26,11 +26,15 @@ class StateStore implements Disposable {
 				if (ids == null || ids.length == 0) {
 					for (id in previous) dropped.push(id);
 				} else if (previous.length * ids.length <= 64) {
-					for (id in previous) if (!includes(ids, id)) dropped.push(id);
+					for (id in previous) {
+						if (!includes(ids, id)) dropped.push(id);
+					}
 				} else {
 					seenScratch.clear();
 					for (id in ids) seenScratch.add(id.rawValue);
-					for (id in previous) if (!seenScratch.has(id.rawValue)) dropped.push(id);
+					for (id in previous) {
+						if (!seenScratch.has(id.rawValue)) dropped.push(id);
+					}
 				}
 			}
 		}
@@ -47,7 +51,11 @@ class StateStore implements Disposable {
 	var sweepingDropped:Bool = false;
 
 	static function includes(ids:Null<Array<ResourceId>>, id:ResourceId):Bool {
-		if (ids != null) for (index in 0...ids.length) if (ids[index] == id) return true;
+		if (ids != null) {
+			for (index in 0...ids.length) {
+				if (ids[index] == id) return true;
+			}
+		}
 		return false;
 	}
 
@@ -65,7 +73,7 @@ class StateStore implements Disposable {
 			child:ResourceId):Bool return includes(ownedStates.get(owner.rawValue),
 		child);
 
-	final disposers:IntNodeMap<Void->Void>;
+	final disposers:IntNodeMap<() -> Void>;
 	final paths:IntNodeMap<NodePath>;
 	/** The IDs in `paths`, oldest first, so a prune can walk them in place instead of snapshotting the map's keys. */
 	final pathIds:Array<Int> = [];
@@ -174,8 +182,10 @@ class StateStore implements Disposable {
 			if (owner == null || owner.disposed) continue;
 			retainedWidgetScratch.add(owner.identityId);
 			var ownerRoot = owner.root;
-			if (ownerRoot != null && mounted.get(ownerRoot.id.value) != ownerRoot) retainBodyNodeIds(ownerRoot,
-				mounted);
+			if (ownerRoot != null && mounted.get(ownerRoot.id.value) != ownerRoot) {
+				retainBodyNodeIds(ownerRoot,
+					mounted);
+			}
 		}
 		return retainedWidgetScratch;
 	}
@@ -204,7 +214,9 @@ class StateStore implements Disposable {
 		scopes.remove(id.rawValue);
 		var resource = ResourceId.scope(id);
 		var owned = ownedStates.get(resource.rawValue);
-		if (owned != null && (!frameActive || sweepingDropped)) for (child in owned) dropped.push(child);
+		if (owned != null && (!frameActive || sweepingDropped)) {
+			for (child in owned) dropped.push(child);
+		}
 		ownedStates.remove(resource.rawValue);
 		managed.remove(resource.rawValue);
 	}
@@ -250,15 +262,21 @@ class StateStore implements Disposable {
 
 	function collectHeld(owner:ResourceId, held:Array<ResourceId>):Void {
 		var children = ownedStates.get(owner.rawValue);
-		if (children != null) for (child in children) if (seenScratch.add(child.rawValue)) {
-			if (!child.isScope() && handles.exists(child.payload())) held.push(child);
-			collectHeld(child, held);
+		if (children != null) {
+			for (child in children) {
+				if (seenScratch.add(child.rawValue)) {
+					if (!child.isScope() && handles.exists(child.payload())) held.push(child);
+					collectHeld(child, held);
+				}
+			}
 		}
 	}
 
 	/** Whether any of the states `ids` names still exists. */
 	internal function holdsAny(ids:Array<ResourceId>):Bool {
-		for (id in ids) if (!id.isScope() && handles.exists(id.payload())) return true;
+		for (id in ids) {
+			if (!id.isScope() && handles.exists(id.payload())) return true;
+		}
 		return false;
 	}
 
@@ -354,7 +372,7 @@ class StateStore implements Disposable {
 			try {
 				if (id.isScope()) {
 					var owner = scopes.get(id.scopeId().rawValue);
-					if (owner != null) owner.dispose();
+					owner?.dispose();
 				} else {
 					var disposer = disposers.get(id.payload());
 					if (disposer != null) disposer();
@@ -363,7 +381,9 @@ class StateStore implements Disposable {
 				if (failure == null) failure = error;
 			}
 			managed.remove(id.rawValue);
-			if (id.isScope()) scopes.remove(id.scopeId().rawValue);
+			if (id.isScope()) {
+				scopes.remove(id.scopeId().rawValue);
+			}
 			else {
 				disposers.remove(id.payload());
 				handles.remove(id.payload());
@@ -407,10 +427,11 @@ class StateStore implements Disposable {
 	}
 
 	/** Registers a resource cleanup callback and enables per-frame liveness cleanup. */
-	public function onUnmount(id:NodeId, escaping disposer:Void->Void):Void {
+	public function onUnmount(id:NodeId, escaping disposer:() -> Void):Void {
 		if (id == null || disposer == null || !handles.exists(id.value)
-			|| disposers.exists(id.value))
+			|| disposers.exists(id.value)) {
 			throw Exception("State disposal requires initialized state and one callback per widget ID");
+		}
 		disposers.set(id.value, disposer);
 		managed.add(ResourceId.widget(id).rawValue);
 	}
@@ -427,7 +448,7 @@ class StateStore implements Disposable {
 			var id = ResourceId(raw);
 			var owner = id.isScope() ? scopes.get(id.scopeId().rawValue) : null;
 			try {
-				if (owner != null) owner.dispose();
+				owner?.dispose();
 			} catch (error:Exception) {
 				if (failure == null) failure = error;
 			}

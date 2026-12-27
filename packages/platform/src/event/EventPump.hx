@@ -19,13 +19,13 @@ class EventPump {
 	 * The listeners, and below the routes by source. Subscribing and unsubscribing replace an array rather than change it,
 	 * so a dispatch goes through the arrays it started with without copying them.
 	 */
-	var listeners:Array<PlatformEvent->Void> = [];
+	var listeners:Array<(PlatformEvent) -> Void> = [];
 	/** What other threads asked to run on the polling one (`post`), under `postedGuard`. */
-	final posted:Array<Void->Void> = [];
+	final posted:Array<() -> Void> = [];
 	final postedGuard = std.thread.Mutex();
 
-	static inline var pointerMovePayloadBytes = 16;
-	static inline var maxCoalescedPointerMoves = 256;
+	static inline final pointerMovePayloadBytes = 16;
+	static inline final maxCoalescedPointerMoves = 256;
 
 	/**
 	 * The buffers each poll fills, and the events they hold. Two buffers allow consecutive `PointerMove` events to be
@@ -42,9 +42,9 @@ class EventPump {
 	var deferredFlags:Int = 0;
 
 	/** Optional native HTTP event decoder installed by `haxeon-http`. */
-	var httpHandler:Null<Event->Null<Void->Void>> = null;
+	var httpHandler:Null<(Event) -> Null<() -> Void>> = null;
 	/** Optional native audio event decoder installed by `haxeon-audio`. */
-	var audioHandler:Null<Event->Null<Void->Void>> = null;
+	var audioHandler:Null<(Event) -> Null<() -> Void>> = null;
 	/** Cleanups registered by extensions (such as `HttpClient`) that abandon in-flight work on runtime shutdown. */
 	final shutdowns = DisposalRegistry();
 	/** The notifications showing, by request id. */
@@ -173,8 +173,7 @@ class EventPump {
 				var notification = notifications.get(switch signal {
 					case Delivered(id) | Activated(id, _) | Dismissed(id) | Failed(id, _): '$id';
 				});
-				if (notification != null)
-					notification.receive(signal);
+				notification?.receive(signal);
 				true;
 			case Handled(action):
 				action();
@@ -195,7 +194,7 @@ class EventPump {
 	 * From any thread: runs `action` on the thread that polls, at its next poll, waking a `wait` in progress. A file
 	 * watch delivers its changes this way.
 	 */
-	public function post(escaping action:Void->Void):Void {
+	public function post(escaping action:() -> Void):Void {
 		postedGuard.acquire();
 		posted.push(action);
 		postedGuard.release();
@@ -217,19 +216,19 @@ class EventPump {
 	}
 
 	/** Installs the decoder for native HTTP events before release (used by `haxeon-http`). */
-	internal function setHttpHandler(escaping handler:Null<Event->Null<Void->Void>>):Void {
+	internal function setHttpHandler(escaping handler:Null<(Event) -> Null<() -> Void>>):Void {
 		ensureLive();
 		httpHandler = handler;
 	}
 
 	/** Installs the decoder for native audio events before release (used by `haxeon-audio`). */
-	internal function setAudioHandler(escaping handler:Null<Event->Null<Void->Void>>):Void {
+	internal function setAudioHandler(escaping handler:Null<(Event) -> Null<() -> Void>>):Void {
 		ensureLive();
 		audioHandler = handler;
 	}
 
 	/** Registers `release` to run when this pump shuts down with its runtime. */
-	internal function registerShutdown(escaping release:Void->Void):DisposalRegistration {
+	internal function registerShutdown(escaping release:() -> Void):DisposalRegistration {
 		ensureLive();
 		return shutdowns.register(release);
 	}
@@ -248,7 +247,7 @@ class EventPump {
 	}
 
 	/** Adds an observer which receives decoded, fully managed events. */
-	public function listen(escaping listener:PlatformEvent->Void):EventSubscription {
+	public function listen(escaping listener:(PlatformEvent) -> Void):EventSubscription {
 		ensureLive();
 		if (listener == null)
 			throw BindingError.invalidArgument("EventPump.listen", "NativeKit event listeners cannot be null");
@@ -263,7 +262,7 @@ class EventPump {
 	 * Routes key, window close and resize, surface ready, lost, and resize, and frame completion events by source.
 	 * Returning true from a key handler stops subsequent handlers for that source.
 	 */
-	public function listenSource(source:Handle, escaping listener:PlatformEvent->Bool):EventSubscription {
+	public function listenSource(source:Handle, escaping listener:(PlatformEvent) -> Bool):EventSubscription {
 		ensureLive();
 		if (!source.isValid() || listener == null)
 			throw BindingError.invalidArgument("EventPump.listenSource", "A live source and listener are required");
@@ -290,9 +289,10 @@ class EventPump {
 
 	/** Shuts down an event pump created with `forExternalRuntime()`. Repeated calls are safe. */
 	public function shutdownExternal():Void {
-		if (!externalOwned)
+		if (!externalOwned) {
 			throw BindingError.invalidState("EventPump.shutdownExternal",
 				"Only an event pump created with EventPump.forExternalRuntime can be shut down externally");
+		}
 		if (disposed)
 			return;
 		runtimeShutdown();
@@ -366,16 +366,16 @@ class EventPump {
 	}
 
 	function ensureLive():Void {
-		if (disposed)
+		if (disposed) {
 			throw BindingError.disposed("EventPump.ensureLive",
 				"NativeKit event pump has been disposed with its runtime");
+		}
 	}
 }
 
-
 private class SourceRoute {
-	public final listener:PlatformEvent->Bool;
+	public final listener:(PlatformEvent) -> Bool;
 	public var active = true;
 
-	public function new(escaping listener:PlatformEvent->Bool) this.listener = listener;
+	public function new(escaping listener:(PlatformEvent) -> Bool) this.listener = listener;
 }

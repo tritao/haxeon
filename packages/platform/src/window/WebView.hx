@@ -3,7 +3,6 @@ package haxeon.platform.window;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
 import haxeon.platform.interop.DisposalRegistration;
-import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.OwnedWebViewHandle;
@@ -68,7 +67,7 @@ class WebView implements Disposable {
 			return;
 		NativeKit.nk_webview_destroy_checked(value);
 		disposed = true;
-		if (owner != null) owner.detach();
+		owner?.detach();
 	}
 
 	/** Whether it has been disposed. */

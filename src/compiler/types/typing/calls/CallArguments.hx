@@ -165,7 +165,7 @@ class CallArguments {
 		Types a call's arguments against the callee's declared parameters, filling omitted ones. A virtual call
 		(`virtualCall`) reaches the method's dispatch entry: it passes `Null<T>` for an argument with a value default, and
 		null for an omitted argument the method that runs fills itself (`DefaultArguments`).
-	**/
+	 **/
 	public function typeDeclaredCallArgumentsId(arguments:AstExprList, callee:AstFunction,
 			scope:Scope, name:String, span:SourceSpan,
 			?substitutions:Map<String, CompilerType>, virtualCall:Bool = false,
@@ -223,8 +223,8 @@ class CallArguments {
 		if (isSourceLocationParameter(parameter))
 			return bodyTyper.coerceId(bodyTyper.typeExpressionId(bodyTyper.posInfosExpression(span), scope, expected),
 				expected, 'position argument ${i + 1} to "$name"');
-		if (defaultValue == null || virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
-			session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations)))
+		if (defaultValue == null || (virtualCall && (DefaultArguments.filledByCallee(parameter, expected,
+			session.relations) || DefaultArguments.valueDefault(parameter, declared[i], session.relations))))
 			return bodyTyper.coerceId(b.emitNullLiteral(TNull, span), expected,
 				'default argument ${i + 1} to "$name"');
 		return bodyTyper.coerceId(bodyTyper.typeDefaultExpressionId(parameter, expected, name), expected,
@@ -239,7 +239,7 @@ class CallArguments {
 		`x : Int` from `values`; a type parameter that only the lambda's result
 		can decide (`S` in `map<T, S>(values:Array<T>, f:T->S)`) is inferred from
 		the lambda body.
-	**/
+	 **/
 	public function typeGenericCallArgumentsId(fn:AstFunction, arguments:AstExprList, scope:Scope,
 			span:SourceSpan, ?leading:Array<TypedExprId>,
 			?presetSubstitutions:Map<String, CompilerType>, written = false, ?callName:String):{
@@ -253,7 +253,7 @@ class CallArguments {
 	/**
 		`typeGenericCallArgumentsId` for any callee whose `declaredArguments` mention the type parameters `parameters`: a
 		generic function, or a generic enum's constructor (`EnumCalls.typeEnumConstructorId`).
-	**/
+	 **/
 	public function typeGenericArgumentsId(parameters:Array<String>, declaredArguments:Array<AstArgument>,
 			arguments:AstExprList, scope:Scope, span:SourceSpan, ?leading:Array<TypedExprId>,
 			?presetSubstitutions:Map<String, CompilerType>, ?fn:AstFunction, written = false, ?callName:String):{
@@ -403,7 +403,7 @@ class CallArguments {
 		must be known; a result that still mentions an unbound type parameter opens a type variable for it
 		(`openResult`), recorded in `opened`, which the lambda's body fills; `fallbacks` are the parameters a Dynamic
 		expectation of the call's result gives.
-	**/
+	 **/
 	function lambdaExpectation(declared:AstType, span:SourceSpan, argumentSpan:SourceSpan, parameters:Array<String>,
 			substitutions:Map<String, CompilerType>, opened:Map<String, CompilerType>,
 			fallbacks:Array<String>):Null<CompilerType> {
@@ -540,8 +540,8 @@ class CallArguments {
 			coercionName:String):Array<TypedExprId> {
 		var b = bodyTyper.activeBuilder;
 		var restIndex = parameters.length - 1;
-		arguments = restIndex >= 0
-			&& RestArguments.isRestValue(parameters[restIndex]) ? RestArguments.packAt(restIndex, arguments,
+		arguments = (restIndex >= 0
+			&& RestArguments.isRestValue(parameters[restIndex])) ? RestArguments.packAt(restIndex, arguments,
 			span) : RestArguments.packAt(-1, arguments, span);
 		if (localParameters != null && localParameters.length != parameters.length)
 			localParameters = null;
@@ -558,8 +558,8 @@ class CallArguments {
 		];
 		for (index in arguments.length...parameters.length) {
 			var parameter = localParameters == null ? null : localParameters[index];
-			typed.push(parameter != null
-				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations)
+			typed.push((parameter != null
+				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations))
 				? bodyTyper.typeDefaultExpressionId(parameter, parameters[index],
 				coercionName) : b.emitNullLiteral(TNull, span));
 		}

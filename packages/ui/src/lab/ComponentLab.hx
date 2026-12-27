@@ -154,22 +154,26 @@ class ComponentLab implements Observable {
 
 	function inspector(ui:UiContext):View {
 		var active:Null<UiNodeSnapshot> = null;
-		for (node in ui.inspect()) if (node.focused || node.hovered || node.pressed) active = node;
+		for (node in ui.inspect()) {
+			if (node.focused || node.hovered || node.pressed) active = node;
+		}
 		var lines:Array<Keyed> = [Keyed("heading",
 			Text("INSPECTOR", null, Color.rgba(0.43, 0.55, 0.7, 1.0)))];
-		if (active == null) lines.push(Keyed("empty",
-			Text("Focus or hover a component to inspect it.", null, SecondaryText)));
+		if (active == null) {
+			lines.push(Keyed("empty",
+				Text("Focus or hover a component to inspect it.", null, SecondaryText)));
+		}
 		else {
 			var node:UiNodeSnapshot = cast active;
 			lines.push(Keyed("type",
-				Text("Type: " + (node.styleType == null ? "untyped" : node.styleType), null, PrimaryText)));
+				Text("Type: " + (node.styleType ?? "untyped"), null, PrimaryText)));
 			lines.push(Keyed("bounds",
 				Text("Bounds: " + round(node.bounds.x)
 				+ ", " + round(node.bounds.y) + "  " + round(node.bounds.width) + " × " + round(node.bounds.height),
 				null, PrimaryText)));
 			lines.push(Keyed("role", Text("Role: " + node.role, null, PrimaryText)));
 			lines.push(Keyed("states", Text("States: " + node.interactionStates, null, PrimaryText)));
-			lines.push(Keyed("label", Text("Label: " + (node.label == null ? "—" : node.label), null, PrimaryText)));
+			lines.push(Keyed("label", Text("Label: " + (node.label ?? "—"), null, PrimaryText)));
 			lines.push(Keyed("actions", Text("Actions: " + node.actions, null, PrimaryText)));
 		}
 		var metrics = ui.frameMetrics;
@@ -349,7 +353,9 @@ class ComponentLab implements Observable {
 	}
 
 	function find(id:String):Null<ComponentStory> {
-		for (story in stories) if (story.id == id) return story;
+		for (story in stories) {
+			if (story.id == id) return story;
+		}
 		return null;
 	}
 

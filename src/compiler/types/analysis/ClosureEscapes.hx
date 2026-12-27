@@ -418,8 +418,8 @@ class ClosureEscapes {
 private class LocalFunctionFinder {
 	public final locals = new Tracked<Array<TypedExpression>>();
 
-	var visitExpression:TypedExpression->Void = _ -> {};
-	var visitStatements:Array<TypedStatement>->Void = _ -> {};
+	var visitExpression:(TypedExpression) -> Void = _ -> {};
+	var visitStatements:(Array<TypedStatement>) -> Void = _ -> {};
 
 	public function new() {
 		visitExpression = expression;

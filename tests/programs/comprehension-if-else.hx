@@ -23,7 +23,7 @@ function main():Int {
 		var shifted = value + 1;
 		if (shifted > 3) shifted else 0;
 	}];
-	var nested = [for (outer in 0...3)[for (inner in 0...3) if (inner == outer) 1 else 0]];
+	var nested = [for (outer in 0...3) [for (inner in 0...3) if (inner == outer) 1 else 0]];
 	var typed:Array<Int> = [for (value in values) if (value == 0) 0 else if (value == 3) 33 else value];
 	var checks = [
 		labels.join("") == "nzpp",

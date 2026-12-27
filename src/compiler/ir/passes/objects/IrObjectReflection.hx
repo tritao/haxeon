@@ -458,7 +458,7 @@ class IrObjectReflection {
 	public static function dependencies(objects:IrObjectTable,
 			observableBits:compiler.core.Symbol.SymbolMap<compiler.core.Symbol.SymbolMap<Int>>,
 			object:IrObject, symbols:Array<String>,
-			hasFunction:String->Bool):Array<String> {
+			hasFunction:(String) -> Bool):Array<String> {
 		var access = 0;
 		for (symbol in symbols)
 			access |= splitAccess(symbol);
@@ -600,13 +600,16 @@ class IrObjectReflection {
 				if (only) {
 					guardOnly.set(layout.name, true);
 					if (Lambda.exists(layout.fields, field -> guards.checksErased(layout, field)))
-						checksArrays = takesObject = true;
+						{
+						checksArrays = true;
+						takesObject = true;
+					}
 					else if (Lambda.exists(layout.fields, guards.checksElements))
 						checksArrays = true;
 				} else
 					allGuardOnly = false;
 			}
-				else
+			else
 				allGuardOnly = false;
 		// For guard-only layouts, each class checks only the guarded fields it declares and chains to its nearest
 		// guard-only base class's helper, turning O(depth) duplicated checks per subclass into O(own fields).
@@ -1014,7 +1017,7 @@ class IrObjectReflection {
 	 * or with null for an instance that does not say what its elements are (`ProgramFacts.elementsField`) and takes any array.
 	 */
 	static function checkErased(builder:IrBuilder, layout:ReflectedLayout, object:IrValue, field:IrObjectField,
-			value:IrValue, ?accepted:Null<IrValue>->Void):Void {
+			value:IrValue, ?accepted:(Null<IrValue>) -> Void):Void {
 		var hidden = layout.elements.get(field.name);
 		if (hidden == null)
 			throw new InternalError('"${layout.name}.${field.name}" has no element type to check');
@@ -1125,8 +1128,9 @@ class IrObjectReflection {
 	 */
 	static function boxField(builder:IrBuilder, field:IrObjectField, value:IrValue):IrValue {
 		var storage = IrFieldStorage.scalar(field.type, field.nativeLayout),
-			width = storage == null
-				|| !IrTypeTools.valueType(field.type).match(I32 | I64) ? null : IrTypeTools.integerStorage(storage.size,
+			width = (storage == null
+				|| !IrTypeTools.valueType(field.type).match(I32 | I64))
+				? null : IrTypeTools.integerStorage(storage.size,
 				storage.signed);
 		return width == null ? builder.toDyn(value) : IrInstructions.toDynSized(builder, value, width);
 	}
@@ -1281,7 +1285,7 @@ class IrObjectReflection {
 				name:String,
 				type:IrType
 			}>, body:(IrBuilder, ReflectedLayout, IrValue, Array<IrValue>) -> Void,
-			fallback:IrBuilder->IrValue):IrFunction {
+			fallback:(IrBuilder) -> IrValue):IrFunction {
 		for (layout in layouts)
 			layoutFunction(native, layout, functions, result, parameters, body, derived);
 		return derived.make(native.name, reader -> {
@@ -1302,7 +1306,7 @@ class IrObjectReflection {
 	/** Runs `body` on the value cast to the first matching layout; `body` must terminate its block. */
 	static function forEachLayout(builder:IrBuilder, object:IrValue, layouts:Array<ReflectedLayout>,
 			dispatch:Null<LayoutDispatch>, body:(ReflectedLayout, IrValue) -> Void,
-			?needsCast:ReflectedLayout->Bool):Void {
+			?needsCast:(ReflectedLayout) -> Bool):Void {
 		function take(layout:ReflectedLayout):Void {
 			var checkCast = needsCast;
 			body(layout, checkCast == null || checkCast(layout)
@@ -1422,7 +1426,7 @@ class IrObjectReflection {
 
 	/** Runs `body` for the field named `fieldName`; `body` must terminate its block. */
 	static function forEachField(builder:IrBuilder, fieldName:IrValue, layout:ReflectedLayout,
-			body:IrObjectField->Void):Void
+			body:(IrObjectField) -> Void):Void
 		for (field in layout.fields) {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(builder.call("__string_equal", [fieldName, builder.constString(field.name)], Bool), matched,

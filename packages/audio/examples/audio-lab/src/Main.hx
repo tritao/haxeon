@@ -15,8 +15,8 @@ function main():Void
 
 /** Audio Lab uses one frame for its controls and diagnostics. */
 class AudioLabApp implements App {
-	static inline var width = 1220;
-	static inline var height = 820;
+	static inline final width = 1220;
+	static inline final height = 820;
 
 	final lab = new AudioLabEngine(true);
 	final view:AudioLabView;
@@ -47,7 +47,7 @@ class AudioLabApp implements App {
 		if (frames == 1)
 			println('nativekit-audio-lab: first frame ${tick.width}x${tick.height}');
 		try {
-			var step = overlay.frameStep(errorView == null ? view : errorView, acquired, tick);
+			var step = overlay.frameStep(errorView ?? view, acquired, tick);
 			defer step.dispose();
 			acquired.submit([step]);
 		} catch (error:Exception) {
@@ -70,6 +70,6 @@ class AudioLabApp implements App {
 
 	public function dispose():Void {
 		defer lab.dispose();
-		if (overlay != null) overlay.dispose();
+		overlay?.dispose();
 	}
 }

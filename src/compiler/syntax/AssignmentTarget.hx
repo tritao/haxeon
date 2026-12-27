@@ -20,7 +20,7 @@ typedef StabilizedAssignmentTarget = {
  */
 class AssignmentTarget {
 	/** With the typer's numbers, which are the function's, so they name the temporaries too. */
-	public static function stabilize(target:AstExpression, spanOf:AstExpression->compiler.core.Source.SourceSpan,
+	public static function stabilize(target:AstExpression, spanOf:(AstExpression) -> compiler.core.Source.SourceSpan,
 			temporaries:TemporaryNumbers):StabilizedAssignmentTarget {
 		var bindings:Array<AstStatement> = [];
 		var stable = switch target {

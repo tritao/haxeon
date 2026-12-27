@@ -207,7 +207,7 @@ class TextChunk {
 
 /** Sparse offset checkpoints and line-break table built lazily on first query. */
 private class ChunkLookup {
-	public static inline var stride:Int = 32;
+	public static inline final stride:Int = 32;
 
 	public final bytes:Array<Int> = [];
 	public final utf16:Array<Int> = [];

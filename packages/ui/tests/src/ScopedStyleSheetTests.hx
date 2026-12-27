@@ -129,7 +129,9 @@ function textColor(node:RenderNode):Color return node.textColor;
 	ui.submit(new KeyedRoot("scoped", build), frame);
 	root = ui.root;
 	if (root == null || Label.runs != runs + 1
-		|| textColor(root.children[1].children[1]) != Color.rgba(0.5, 0.25, 0.75, 1.0)) return Expect.fail("check 9");
+		|| textColor(root.children[1].children[1]) != Color.rgba(0.5, 0.25, 0.75, 1.0)) {
+		return Expect.fail("check 9");
+	}
 	if (ui.verifyRetention(frame) != null) return Expect.fail("check 10");
 	ui.dispose();
 }

@@ -35,8 +35,6 @@ class SegmentedBytes {
 		this.chunkSize = resolved;
 	}
 
-
-
 	/** Appends the low 8 bits of `byte`. */
 	public function addByte(byte:Int):Void {
 		var chunk = ensureChunk(1);

@@ -4,7 +4,7 @@ package runtime.memory;
 	A NativeSpan's storage: a `Span` over native memory, which the collector does not own (its `owner` is null), and the
 	owner whose closing ends the memory. `lifetimeOwner` comes after the span's fields, so the runtime reads the elements
 	as it reads any span's.
-**/
+ **/
 @:noWarning("throw-non-exception")
 class NativeSpanView<T> extends Span<T> {
 	/** What owns the memory, or null when nothing can close it. */
@@ -63,7 +63,7 @@ class NativeSpanView<T> extends Span<T> {
 	elements to a callback as a `@:scoped` `Span`, whose reads check only their
 	bounds: the compiler proves the span is not kept past the callback (ADR 0029
 	decision 8), and the owner refuses to close until the callback returns.
-**/
+ **/
 @:using(runtime.memory.NativeSpan.NativeSpanMethods)
 abstract NativeSpan<T>(NativeSpanView<T>) {
 	/** Borrows `length` values at `data`, readable while `owner` (when given) is open. */
@@ -119,7 +119,7 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 	/**
 		The elements as a plain `Span`, without a copy. Its reads check their bounds but not the owner, so, as `data()`,
 		it is valid only while this span is open.
-	**/
+	 **/
 	public inline function asSpan():Span<T>
 		return this;
 }
@@ -127,7 +127,7 @@ abstract NativeSpan<T>(NativeSpanView<T>) {
 /**
 	The native span methods that take a callback: a static extension of every native span (`@:using`), whose callback is
 	typed from the call as a generic function's is.
-**/
+ **/
 class NativeSpanMethods {
 	/**
 		Calls `body` with the elements of `span` as a `Span`, after checking once that its owner is open, and returns what
@@ -135,7 +135,7 @@ class NativeSpanMethods {
 		parameters (an FFI function's `_span` companion among them), but the compiler rejects keeping it past the call, so
 		its reads check only their bounds. The owner stays open while `body` runs: its `dispose()` throws until the
 		borrow returns or throws.
-	**/
+	 **/
 	public static inline function borrow<T, R>(span:NativeSpan<T>, body:(@:scoped span:Span<T>) -> R):R {
 		var owner = span.lifetimeOwner();
 		if (owner == null)

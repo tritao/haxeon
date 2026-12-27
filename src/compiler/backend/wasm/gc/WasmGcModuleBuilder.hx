@@ -24,13 +24,9 @@ import compiler.backend.wasm.WasmModuleSupport.WasmClosureTypes;
 import compiler.backend.wasm.lower.WasmFunctionLower;
 import compiler.backend.wasm.runtime.EnumStringDescriptors;
 import compiler.backend.wasm.gc.WasmGcTypePlan;
-import compiler.backend.wasm.gc.WasmGcContext;
-import compiler.backend.wasm.gc.WasmGcFunctionContext;
-import compiler.backend.wasm.gc.WasmGcInterop;
 import compiler.backend.wasm.WasmModule.WasmFunction;
 import compiler.backend.wasm.WasmModule.WasmLocal;
 import compiler.backend.wasm.WasmModule.WasmModule;
-import compiler.backend.wasm.gc.WasmGcRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmLoweringKind;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.runtime.WasmCAbi;
@@ -602,7 +598,7 @@ class WasmGcModuleBuilder {
 	/** One shared function per Dynamic type test native, each testing a value against every type in the program. */
 	static function addGcTypeTest(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
 			representation:WasmGcRepresentation, name:String):Int {
-		var locals:Array<WasmLocal> = [], nextLocal = 2, allocateLocal:WasmValueType->Int = type -> {
+		var locals:Array<WasmLocal> = [], nextLocal = 2, allocateLocal:(WasmValueType) -> Int = type -> {
 			locals.push({type: type});
 			return nextLocal++;
 		};
@@ -641,7 +637,7 @@ class WasmGcModuleBuilder {
 					slots.push(-1);
 					continue;
 				}
-				var locals:Array<WasmLocal> = [], next = 2, allocate:WasmValueType->Int = type -> {
+				var locals:Array<WasmLocal> = [], next = 2, allocate:(WasmValueType) -> Int = type -> {
 					locals.push({type: type});
 					return next++;
 				};
@@ -707,7 +703,7 @@ class WasmGcModuleBuilder {
 			representation:WasmGcRepresentation,
 			context:WasmGcContext):Void {
 		if (context.enumStringTable != null) {
-			var nameLocals:Array<WasmLocal> = [], nextName = 1, allocateName:WasmValueType->Int = type -> {
+			var nameLocals:Array<WasmLocal> = [], nextName = 1, allocateName:(WasmValueType) -> Int = type -> {
 				nameLocals.push({type: type});
 				return nextName++;
 			};
@@ -726,7 +722,7 @@ class WasmGcModuleBuilder {
 		if (context.enumStringDescriptors != null && context.enumStringDescriptors.hasPayload) {
 			var concatLocals:Array<WasmLocal> = [],
 				concatNext = 2,
-				allocateConcat:WasmValueType->Int = type -> {
+				allocateConcat:(WasmValueType) -> Int = type -> {
 					concatLocals.push({type: type});
 					return concatNext++;
 				};
@@ -744,7 +740,7 @@ class WasmGcModuleBuilder {
 					Bytes
 				], Bytes), concatLocals, concatBody)));
 		}
-		var locals:Array<WasmLocal> = [], nextLocal = 1, allocateLocal:WasmValueType->Int = type -> {
+		var locals:Array<WasmLocal> = [], nextLocal = 1, allocateLocal:(WasmValueType) -> Int = type -> {
 			locals.push({type: type});
 			return nextLocal++;
 		};
@@ -822,7 +818,7 @@ class WasmGcModuleBuilder {
 				var functionType = plan.wasmFunctionType(native.arguments, native.result),
 					locals:Array<WasmLocal> = [],
 					nextLocal = native.arguments.length,
-					allocateLocal:WasmValueType->Int = type -> {
+					allocateLocal:(WasmValueType) -> Int = type -> {
 						var index = nextLocal++;
 						locals.push({type: type});
 						return index;

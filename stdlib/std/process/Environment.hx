@@ -89,7 +89,6 @@ class Environment {
 	public static function programPath():Path
 		return Path.of(nativeProgramPath());
 
-
 	/** The operating system the program runs on. */
 	public static function operatingSystem():OperatingSystem
 		return switch nativeOperatingSystem() {

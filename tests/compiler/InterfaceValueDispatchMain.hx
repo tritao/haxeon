@@ -124,8 +124,8 @@ class InterfaceValueDispatchMain {
 		// The plain interface call goes through its class id dispatch entry, as the pipeline makes it (`IrInterfaceDispatch`).
 		p.classIds = compiler.ir.passes.objects.IrClassIds.assignClasses(null, p.objects);
 		p.functions = compiler.ir.pipeline.IrFunctionStages.apply("interface-calls",
-			new compiler.ir.passes.objects.IrInterfaceDispatch
-			.IrInterfaceCalls(compiler.ir.IrProgramIndex.ofTables(p.objects,
+			new compiler.ir.passes
+			.objects.IrInterfaceDispatch.IrInterfaceCalls(compiler.ir.IrProgramIndex.ofTables(p.objects,
 			interfaces), true), rewritten);
 		compiler.ir.passes.objects.IrInterfaceDispatch.generate(p.functions,
 			compiler.ir.IrProgramIndex.ofTables(p.objects, interfaces), p.classIds, true, false);

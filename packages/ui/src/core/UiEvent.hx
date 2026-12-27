@@ -138,8 +138,6 @@ class UiEvent {
 		pointerCancelRequested = false;
 	}
 
-
-
 	@:allow(haxeon.ui.core.EventDispatcher) function setCurrentTarget(node:RenderNode):Void {
 		if (node == null) throw Exception("Routed events require a current target");
 		currentTarget = node.id;
@@ -177,7 +175,7 @@ class UiEvent {
 
 	/** Routes this pointer sequence to the current handler; native capture is optional. */
 	public function capturePointer(requestNativeCapture:Bool = true):Void {
-		pointerCaptureTarget = currentTarget == null ? target : currentTarget;
+		pointerCaptureTarget = currentTarget ?? target;
 		pointerNativeCaptureRequested = requestNativeCapture;
 		pointerReleaseRequested = false;
 	}

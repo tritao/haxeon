@@ -785,7 +785,7 @@ final class AstBody {
 	 * Visits the direct child expressions and statement ranges of statement `id` with zero tree allocation,
 	 * descending through `SAnnotatedStatement` (matching `AstChildren.visitStatement`).
 	 */
-	public function forEachStmtChild(id:AstStmtId, onExpr:AstExprId->Void, onStmts:Int->Int->Void):Void {
+	public function forEachStmtChild(id:AstStmtId, onExpr:(AstExprId) -> Void, onStmts:(Int, Int) -> Void):Void {
 		while (stmtKindAt(id) == SAnnotatedStatement)
 			id = stmtArg1At(id);
 		switch stmtKindAt(id) {
@@ -858,8 +858,8 @@ final class AstBody {
 		}
 	}
 
-	function forEachStmtChildInternal(id:AstStmtId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
-			onStmt:AstStmtId->Void):Void {
+	function forEachStmtChildInternal(id:AstStmtId, onExpr:(AstExprId) -> Void, onStmts:(Int, Int) -> Void,
+			onStmt:(AstStmtId) -> Void):Void {
 		if (stmtKindAt(id) == SAnnotatedStatement) {
 			onStmt(stmtArg1At(id));
 			return;
@@ -871,7 +871,7 @@ final class AstBody {
 	 * Visits the direct child expressions and statement ranges of expression `id` with zero tree allocation.
 	 * Matches `AstChildren.visit` child-for-child when `walkLambdas == false`.
 	 */
-	public function forEachExprChild(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
+	public function forEachExprChild(id:AstExprId, onExpr:(AstExprId) -> Void, onStmts:(Int, Int) -> Void,
 			walkLambdas:Bool = false):Void {
 		if (exprKindAt(id) == KAssignmentValue) {
 			forEachStmtChild(exprArg0At(id), onExpr, onStmts);
@@ -880,8 +880,8 @@ final class AstBody {
 		forEachExprChildNonAssign(id, onExpr, onStmts, walkLambdas);
 	}
 
-	function forEachExprChildInternal(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
-			walkLambdas:Bool, onStmt:AstStmtId->Void):Void {
+	function forEachExprChildInternal(id:AstExprId, onExpr:(AstExprId) -> Void, onStmts:(Int, Int) -> Void,
+			walkLambdas:Bool, onStmt:(AstStmtId) -> Void):Void {
 		if (exprKindAt(id) == KAssignmentValue) {
 			onStmt(exprArg0At(id));
 			return;
@@ -889,7 +889,7 @@ final class AstBody {
 		forEachExprChildNonAssign(id, onExpr, onStmts, walkLambdas);
 	}
 
-	function forEachExprChildNonAssign(id:AstExprId, onExpr:AstExprId->Void, onStmts:Int->Int->Void,
+	function forEachExprChildNonAssign(id:AstExprId, onExpr:(AstExprId) -> Void, onStmts:(Int, Int) -> Void,
 			walkLambdas:Bool):Void {
 		switch exprKindAt(id) {
 			case KAnnotatedExpression:
@@ -1018,23 +1018,24 @@ final class AstBody {
 	 * Pre-order walk of every reachable statement and expression in this body starting from its root block,
 	 * with zero tree materialization.
 	 */
-	public function walk(onStmt:AstStmtId->Void, onExpr:AstExprId->Void, walkLambdas:Bool = false):Void {
+	public function walk(onStmt:(AstStmtId) -> Void, onExpr:(AstExprId) -> Void, walkLambdas:Bool = false):Void {
 		walkBlock(rootStart, rootCount, onStmt, onExpr, walkLambdas);
 	}
 
-	function walkBlock(start:Int, count:Int, onStmt:AstStmtId->Void, onExpr:AstExprId->Void, walkLambdas:Bool):Void {
+	function walkBlock(start:Int, count:Int, onStmt:(AstStmtId) -> Void, onExpr:(AstExprId) -> Void,
+			walkLambdas:Bool):Void {
 		for (i in 0...count)
 			walkStmt(poolAt(start + i), onStmt, onExpr, walkLambdas);
 	}
 
-	function walkStmt(id:AstStmtId, onStmt:AstStmtId->Void, onExpr:AstExprId->Void, walkLambdas:Bool):Void {
+	function walkStmt(id:AstStmtId, onStmt:(AstStmtId) -> Void, onExpr:(AstExprId) -> Void, walkLambdas:Bool):Void {
 		onStmt(id);
 		forEachStmtChildInternal(id, e -> walkExpr(e, onStmt, onExpr, walkLambdas),
 			(s, c) -> walkBlock(s, c, onStmt, onExpr, walkLambdas),
 			inner -> walkStmt(inner, onStmt, onExpr, walkLambdas));
 	}
 
-	function walkExpr(id:AstExprId, onStmt:AstStmtId->Void, onExpr:AstExprId->Void, walkLambdas:Bool):Void {
+	function walkExpr(id:AstExprId, onStmt:(AstStmtId) -> Void, onExpr:(AstExprId) -> Void, walkLambdas:Bool):Void {
 		onExpr(id);
 		forEachExprChildInternal(id, e -> walkExpr(e, onStmt, onExpr, walkLambdas),
 			(s, c) -> walkBlock(s, c, onStmt, onExpr, walkLambdas), walkLambdas,

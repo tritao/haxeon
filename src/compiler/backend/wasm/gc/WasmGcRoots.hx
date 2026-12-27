@@ -17,7 +17,7 @@ typedef WasmSafepoint = {
 	final liveReferences:Array<Int>;
 }
 
-typedef WasmAnalysisVisitor = IrFunction->Array<WasmSafepoint>->Void;
+typedef WasmAnalysisVisitor = (IrFunction, Array<WasmSafepoint>) -> Void;
 
 /** Computes precise managed-reference roots from SSA liveness at safepoints. */
 class WasmGcRoots {

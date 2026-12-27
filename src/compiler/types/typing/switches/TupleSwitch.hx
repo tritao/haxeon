@@ -49,7 +49,8 @@ class TupleSwitch {
 		return switch value {
 			case Variable(name, _):
 				var first = name.charCodeAt(0);
-				name.indexOf(".") < 0 && first != null && (first == "_".code || first >= "a".code && first <= "z".code);
+				name.indexOf(".") < 0 && first != null
+					&& (first == "_".code || (first >= "a".code && first <= "z".code));
 			case Capture(_, inner, _): isWholeValuePattern(inner);
 			case NullLiteral(_): true;
 			default: false;
@@ -164,8 +165,8 @@ class TupleSwitch {
 		for (value in values) {
 			var full = [
 				for (row in rows)
-					if (row[column].isCatchAll || row[column].predicates.length == 0
-					&& matches(bodyTyper, row[column], value))
+					if (row[column].isCatchAll || (row[column].predicates.length == 0
+					&& matches(bodyTyper, row[column], value)))
 					row
 			],
 				rest = missing(session, bodyTyper, types, full, column + 1, false);
@@ -199,8 +200,8 @@ class TupleSwitch {
 			var element = row[column];
 			if (element.isCatchAll)
 				continue;
-			var key = element.valueId == TypedExprId.NONE
-				|| element.predicates.length > 0 ? null : valueKeyId(bodyTyper, element.valueId);
+			var key = (element.valueId == TypedExprId.NONE
+				|| element.predicates.length > 0) ? null : valueKeyId(bodyTyper, element.valueId);
 			if (key == null)
 				return null;
 			if (keys.indexOf(key) < 0)

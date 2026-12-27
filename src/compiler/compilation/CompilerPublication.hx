@@ -68,7 +68,7 @@ class CompilerPublication {
 
 	public function new() {}
 
-	public function enable(?revision:Int = 0, ?abi:RuntimeAbiDescriptor, ?backendAvailable:Bool = false):Void
+	public function enable(revision:Int = 0, ?abi:RuntimeAbiDescriptor, backendAvailable:Bool = false):Void
 		state = switch state {
 			case Untracked: Ready({revision: revision ?? 0, abi: abi, backendAvailable: backendAvailable ?? false});
 			case Ready(_): state;

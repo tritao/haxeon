@@ -36,14 +36,16 @@ class AccessibilityAudit {
 
 	static function inspectNode(node:RenderNode, ancestorsEnabled:Bool,
 			ids:Map<Int, Bool>, issues:Array<AccessibilityIssue>):Void {
-		if (ids.exists(node.id.value))
+		if (ids.exists(node.id.value)) {
 			issues.push(AccessibilityIssue(node.id.value, "duplicate-id",
 				"Render node IDs must be unique within a frame"));
+		}
 		ids.set(node.id.value, true);
 		var semantics = node.semantics;
-		if ((node.focusable || semantics != null && !semantics.actions.isEmpty()) && semantics == null)
+		if ((node.focusable || (semantics != null && !semantics.actions.isEmpty())) && semantics == null) {
 			issues.push(AccessibilityIssue(node.id.value, "missing-semantics",
 				"Interactive nodes need an accessibility role and state"));
+		}
 		if (semantics != null) {
 			var live = node.liveSemantics;
 			var value = LiveSemantics.readValue(live, semantics.value);
@@ -52,15 +54,17 @@ class AccessibilityAudit {
 			var selectionStart = LiveSemantics.readSelectionStart(live, semantics.selectionStart);
 			var selectionEnd = LiveSemantics.readSelectionEnd(live, semantics.selectionEnd);
 			var valueEnd = textStart + (value == null ? 0 : value.codePointCount());
-			if (textStart < 0 || valueEnd > documentLength)
+			if (textStart < 0 || valueEnd > documentLength) {
 				issues.push(AccessibilityIssue(node.id.value, "text-range-out-of-bounds",
 					'Text range ${textStart}...${valueEnd} must fit within document length ${documentLength}'));
+			}
 			var noSelection = selectionStart == -1 && selectionEnd == -1;
 			var validSelection = selectionStart >= textStart
 				&& selectionStart <= selectionEnd && selectionEnd <= valueEnd;
-			if (!noSelection && !validSelection)
+			if (!noSelection && !validSelection) {
 				issues.push(AccessibilityIssue(node.id.value, "selection-out-of-bounds",
 					'Selection ${selectionStart}...${selectionEnd} must be unset or fit within text range ${textStart}...${valueEnd}'));
+			}
 			if ((semantics.role == AccessibilityRole.Dialog || semantics.role == AccessibilityRole.MenuItem)
 				&& (semantics.label == null || isBlank(semantics.label))) {
 				var code = semantics.role == AccessibilityRole.Dialog
@@ -68,55 +72,66 @@ class AccessibilityAudit {
 				issues.push(AccessibilityIssue(node.id.value, code,
 					"This accessibility role needs a non-empty accessible name"));
 			}
-			if (needsName(semantics.role) && (semantics.label == null || isBlank(semantics.label)))
+			if (needsName(semantics.role) && (semantics.label == null || isBlank(semantics.label))) {
 				issues.push(AccessibilityIssue(node.id.value, "missing-label",
 					"Interactive accessibility nodes need a non-empty label"));
-			if (semantics.role == AccessibilityRole.TabList && !hasSelectedTab(node))
+			}
+			if (semantics.role == AccessibilityRole.TabList && !hasSelectedTab(node)) {
 				issues.push(AccessibilityIssue(node.id.value, "tab-list-no-selected-tab",
 					"A tab list needs one selected tab"));
-			if (semantics.role == AccessibilityRole.Tab && !semantics.actions.contains(AccessibilityAction.Select))
+			}
+			if (semantics.role == AccessibilityRole.Tab && !semantics.actions.contains(AccessibilityAction.Select)) {
 				issues.push(AccessibilityIssue(node.id.value, "tab-no-select",
 					"Tabs need to expose the Select action"));
-			if (semantics.role == AccessibilityRole.Switch && !semantics.actions.contains(AccessibilityAction.Toggle))
+			}
+			if (semantics.role == AccessibilityRole.Switch && !semantics.actions.contains(AccessibilityAction.Toggle)) {
 				issues.push(AccessibilityIssue(node.id.value, "switch-no-toggle",
 					"Switches need to expose the Toggle action"));
+			}
 			var isExpandable = (semantics.actions.contains(AccessibilityAction.Expand)
 				|| semantics.actions.contains(AccessibilityAction.Collapse))
 				|| semantics.states.contains(AccessibilityState.Expanded)
 				|| (semantics.role == AccessibilityRole.TreeItem && node.children.length > 0);
 			var requiredExpansionAction = semantics.states.contains(AccessibilityState.Expanded)
 				? AccessibilityAction.Collapse : AccessibilityAction.Expand;
-			if (isExpandable && !semantics.actions.contains(requiredExpansionAction))
+			if (isExpandable && !semantics.actions.contains(requiredExpansionAction)) {
 				issues.push(AccessibilityIssue(node.id.value, "expandable-missing-actions",
 					"Expandable items need an action matching their current expanded state"));
+			}
 			var numericValue = LiveSemantics.readRangeValue(live, semantics.numericValue),
 				numericMaximum = LiveSemantics.readRangeMaximum(live, semantics.numericMaximum);
 			if ((semantics.role == AccessibilityRole.Slider || semantics.role == AccessibilityRole.ProgressBar)
 				&& (semantics.numericMinimum > numericMaximum || numericValue < semantics.numericMinimum
-				|| numericValue > numericMaximum))
+				|| numericValue > numericMaximum)) {
 				issues.push(AccessibilityIssue(node.id.value, "range-out-of-bounds",
 					"The numeric value must fall within its declared range"));
+			}
 			if (semantics.role == AccessibilityRole.CollectionItem && semantics.setSize > 0
-				&& semantics.positionInSet > semantics.setSize)
+				&& semantics.positionInSet > semantics.setSize) {
 				issues.push(AccessibilityIssue(node.id.value, "collection-position-out-of-range",
 					"An item's position cannot exceed the collection size"));
+			}
 			if (semantics.role == AccessibilityRole.Cell)
 				auditGridCell(node, semantics, issues);
-			if (semantics.states.contains(AccessibilityState.Modal) && !node.focusTrap)
+			if (semantics.states.contains(AccessibilityState.Modal) && !node.focusTrap) {
 				issues.push(AccessibilityIssue(node.id.value, "modal-without-focus-trap",
 					"Modal elements need a focus trap"));
+			}
 		}
 		var effectiveEnabled = ancestorsEnabled && node.enabled
 			&& (semantics == null || !semantics.states.contains(AccessibilityState.Disabled));
-		var focusable = node.focusable || semantics != null && semantics.states.contains(AccessibilityState.Focusable);
-		if (focusable && !effectiveEnabled)
+		var focusable = node.focusable
+			|| (semantics != null && semantics.states.contains(AccessibilityState.Focusable));
+		if (focusable && !effectiveEnabled) {
 			issues.push(AccessibilityIssue(node.id.value, "focusable-disabled",
 				"Disabled nodes cannot remain focusable"));
+		}
 		var resolved = node.resolved;
 		if (node.focusable && resolved != null && resolved.visible
-			&& (resolved.width <= 0.0 || resolved.height <= 0.0))
+			&& (resolved.width <= 0.0 || resolved.height <= 0.0)) {
 			issues.push(AccessibilityIssue(node.id.value, "empty-focus-bounds",
 				"Visible focusable nodes need positive resolved bounds"));
+		}
 		for (child in node.children)
 			inspectNode(child, effectiveEnabled, ids, issues);
 	}
@@ -127,8 +142,9 @@ class AccessibilityAudit {
 			if (semantics != null && semantics.role == AccessibilityRole.TabList)
 				continue;
 			if (semantics != null && semantics.role == AccessibilityRole.Tab
-				&& semantics.states.contains(AccessibilityState.Selected))
+				&& semantics.states.contains(AccessibilityState.Selected)) {
 				return true;
+			}
 			if (hasSelectedTab(child))
 				return true;
 		}
@@ -152,11 +168,12 @@ class AccessibilityAudit {
 		var columnSpan = cell.columnSpan == 0 ? 1 : cell.columnSpan;
 		var outside = cell.rowIndex >= 0 && grid.rowCount > 0
 			&& (cell.rowIndex >= grid.rowCount || rowSpan > grid.rowCount - cell.rowIndex);
-		outside = outside || cell.columnIndex >= 0 && grid.columnCount > 0
-			&& (cell.columnIndex >= grid.columnCount || columnSpan > grid.columnCount - cell.columnIndex);
-		if (outside)
+		outside = outside || (cell.columnIndex >= 0 && grid.columnCount > 0
+			&& (cell.columnIndex >= grid.columnCount || columnSpan > grid.columnCount - cell.columnIndex));
+		if (outside) {
 			issues.push(AccessibilityIssue(node.id.value, "grid-cell-out-of-bounds",
 				"A grid cell must fit within its declared row and column counts"));
+		}
 	}
 
 	static function needsName(role:AccessibilityRole):Bool {
@@ -169,8 +186,9 @@ class AccessibilityAudit {
 	static function isBlank(value:String):Bool {
 		for (code in value.codePoints()) {
 			if (code != 9 && code != 10 && code != 11 && code != 12 && code != 13 && code != 32 && code != 160
-				&& code != 0x3000)
+				&& code != 0x3000) {
 				return false;
+			}
 		}
 		return true;
 	}

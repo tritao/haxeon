@@ -280,15 +280,15 @@ internal function describeAsync(name:String, doc:String, readOnly:Bool, inputSch
 internal function prepared<T>(schema:JsonValue, patterns:Map<String, Regex>,
 		prepare:JsonValue-> (ProgressReporter -> T),
 		input:JsonValue):Result<ProgressReporter->T, DispatchError> {
-			try {
-				if (input.asObject() == null)
-					throw WireFailure(Malformed("Expected a JSON object of arguments"));
-				checkArguments(schema, patterns, input, "");
-				return Ok(prepare(input));
-			} catch (failure:WireFailure) {
-				return Err(InvalidArgs(failure.message));
-			}
-		}
+	try {
+		if (input.asObject() == null)
+			throw WireFailure(Malformed("Expected a JSON object of arguments"));
+		checkArguments(schema, patterns, input, "");
+		return Ok(prepare(input));
+	} catch (failure:WireFailure) {
+		return Err(InvalidArgs(failure.message));
+	}
+}
 
 /** An answer whose value is JSON text, which the compiler's codec wrote. */
 internal function parsed(answer:Result<String, DispatchError>):Result<JsonValue, DispatchError>

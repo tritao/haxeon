@@ -31,12 +31,12 @@ class EnumRuntimeType {
 	/**
 		The hash of the enum specialization a generated `$enum…:<hash>` helper function serves, or null for any other function.
 		The hash is the last `HASH_LENGTH` characters, so colons earlier in the name do not matter.
-	**/
+	 **/
 	public static function helperHash(functionName:String):Null<String> {
 		var start = functionName.length - HASH_LENGTH;
-		return StringTools.startsWith(functionName, "$enum")
+		return (StringTools.startsWith(functionName, "$enum")
 			&& start > 0
-			&& functionName.charAt(start - 1) == ":" ? functionName.substr(start) : null;
+			&& functionName.charAt(start - 1) == ":") ? functionName.substr(start) : null;
 	}
 
 	public static function declaration(name:String):String {

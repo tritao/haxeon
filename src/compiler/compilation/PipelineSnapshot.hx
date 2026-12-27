@@ -137,7 +137,7 @@ class PipelineSnapshot {
 
 	/** The first entry of `next` that differs from `previous`'s at its place, as `label` and its name, or null when none does. */
 	static function entriesDifference<T>(label:String, previous:Array<T>, next:Array<T>, same:(T, T) -> Bool,
-			name:T->String):Null<String> {
+			name:(T) -> String):Null<String> {
 		if (previous.length != next.length) {
 			// The first few on each side: one name seldom tells which owner lost or gained them.
 			var nextNames:Map<String, Bool> = [for (item in next) name(item) => true],
@@ -233,7 +233,7 @@ class PipelineSnapshot {
 	}
 
 	/** The names of the first few of `functions` whose name's number `matches`. */
-	static function firstNames(functions:Array<IrFunction>, matches:Int->Bool):String {
+	static function firstNames(functions:Array<IrFunction>, matches:(Int) -> Bool):String {
 		var names:Array<String> = [];
 		for (fn in functions) {
 			if (names.length == 3)

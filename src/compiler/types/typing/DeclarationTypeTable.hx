@@ -50,12 +50,12 @@ typedef InferredFunction = {
  * signature once that frame is settled.
  */
 class FunctionInference {
-	final onProvisional:InferredSignature->Void;
+	final onProvisional:(InferredSignature) -> Void;
 
 	/** The settled signature, set when the body has been typed. */
 	public var signature(default, null):Null<InferredSignature> = null;
 
-	public function new(@:escaping onProvisional:InferredSignature->Void)
+	public function new(@:escaping onProvisional:(InferredSignature) -> Void)
 		this.onProvisional = onProvisional;
 
 	public function provisional(signature:InferredSignature):Void
@@ -84,7 +84,7 @@ interface DeclarationTyping {
 	 * gets meanwhile.
 	 */
 	function typeFieldInitializer(owner:AstClass, field:AstField, type:Null<CompilerType>,
-			provisional:CompilerType->Void):{
+			provisional:(CompilerType) -> Void):{
 				initializer:TypedBody,
 				warnings:Array<Diagnostic>,
 				type:CompilerType
@@ -202,7 +202,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	final shaping:Map<String, Bool> = [];
 
 	/** The signature an earlier build gave an unannotated function this build does not type again (`seedFunctions`). */
-	var previousSignature:Null<String->Null<InferredSignature>> = null;
+	var previousSignature:Null<(String) -> Null<InferredSignature>> = null;
 
 	/** The functions this build types again, which are never seeded. */
 	var selected:Null<Map<String, Bool>> = null;
@@ -368,7 +368,7 @@ class DeclarationTypeTable implements DeclarationTypes {
 	 * declarations"). With `check` (`--check-reuse`), the first read of a seeded signature types the body again and fails, naming the
 	 * function, when the signature differs.
 	 */
-	public function seedFunctions(@:escaping previous:String->Null<InferredSignature>, selected:Map<String, Bool>,
+	public function seedFunctions(@:escaping previous:(String) -> Null<InferredSignature>, selected:Map<String, Bool>,
 			check:Bool):Void {
 		previousSignature = previous;
 		this.selected = selected;
@@ -551,8 +551,8 @@ class DeclarationTypeTable implements DeclarationTypes {
 			return [for (argument in fn.arguments) {
 				var defaultValue = argument.defaultValue;
 				declared.argumentType(argument, substitutions,
-					DeclaredTypes.typedByDefault(argument) && defaultValue != null
-					&& defaultValueType != null ? defaultValueType(defaultValue, defaultOwner(fn)) : null);
+					(DeclaredTypes.typedByDefault(argument) && defaultValue != null
+					&& defaultValueType != null) ? defaultValueType(defaultValue, defaultOwner(fn)) : null);
 			}];
 		if (session != null)
 			session.readUnit(key);

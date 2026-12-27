@@ -40,7 +40,7 @@ class TypedProgramAssembler {
 	static inline final ALIASES = "$aliases";
 
 	/** The uses an earlier build made of a declaration, by its name, or null; see `KeptDeclarations.typeUses`. */
-	var keptUses:Null<String->Null<ProgramTypeUses>> = null;
+	var keptUses:Null<(String) -> Null<ProgramTypeUses>> = null;
 
 	/** Keeps the uses this build registered for a declaration, by its name. */
 	var keepUses:Null<(String, ProgramTypeUses) -> Void> = null;
@@ -69,7 +69,8 @@ class TypedProgramAssembler {
 	public function endRegistrationTracking():Void
 		trackingActive = false;
 
-	public function bindKeptUses(kept:Null<String->Null<ProgramTypeUses>>, keep:Null<(String, ProgramTypeUses) -> Void>,
+	public function bindKeptUses(kept:Null<(String) -> Null<ProgramTypeUses>>,
+			keep:Null<(String, ProgramTypeUses) -> Void>,
 			check:Bool):Void {
 		keptUses = kept;
 		keepUses = keep;
@@ -147,7 +148,7 @@ class TypedProgramAssembler {
 			uses = kept,
 			body = fn.body;
 		// A body a build let go of (`releasedReaches`) is not read again: what it gave is what was kept of it.
-		if (uses == null || checkUses && (body != null || fn.releasedReaches == null)) {
+		if (uses == null || (checkUses && (body != null || fn.releasedReaches == null))) {
 			var made:Null<ProgramTypeUses> = null;
 			for (argument in fn.arguments)
 				made = ProgramTypeUses.add(session, made, argument.type);
@@ -199,8 +200,7 @@ class TypedProgramAssembler {
 		var made = settled && classUses != null && classUses.settled
 			? new SpecializationRegistration(specialized, methodUses, classUses) : null;
 		if (kept != null && kept.typed == specialized && (made == null || !kept.same(made)))
-			throw new compiler.core
-				.InternalError('--check-reuse: the registration kept for specialization "${specialized.name}" '
+			throw new compiler.core.InternalError('--check-reuse: the registration kept for specialization "${specialized.name}" '
 				+ 'is not the one its methods and class give');
 		return made;
 	}
@@ -358,8 +358,7 @@ class TypedProgramAssembler {
 			keeps:Bool):Null<ProgramTypeUses> {
 		if (kept != null) {
 			if (!ProgramTypeUses.same(kept, made))
-				throw new compiler.core
-					.InternalError('--check-reuse: the program type uses kept for "$name" are not those its types give');
+				throw new compiler.core.InternalError('--check-reuse: the program type uses kept for "$name" are not those its types give');
 			return kept;
 		}
 		var result = made;

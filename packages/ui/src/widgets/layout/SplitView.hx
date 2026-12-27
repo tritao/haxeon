@@ -25,7 +25,7 @@ import haxeon.ui.theme.ThemeTokens;
 /**
 	Two-pane composition with a controlled, draggable leading or trailing
 	pane. The caller owns persistence, routing, and responsive collapse policy.
-*/
+ */
 struct SplitView implements Stateful<SplitState> implements Equatable {
 	/** The kind of component it is, "split-view". */
 	public static final Kind = StyleType("split-view");
@@ -63,10 +63,10 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	public final dividerVisualExtent:Float;
 
 	/** Called with the new extent as the user drags the divider. */
-	public final onResize:Null<Handler<Float->Void>>;
+	public final onResize:Null<Handler<(Float) -> Void>>;
 
 	/** Called when the user collapses or restores the resizable pane. */
-	public final onCollapsedChanged:Null<Handler<Bool->Void>>;
+	public final onCollapsedChanged:Null<Handler<(Bool) -> Void>>;
 
 	/** The split's box. */
 	public final style:LayoutStyle;
@@ -95,16 +95,18 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 			orientation:SplitOrientation = SplitOrientation.Horizontal,
 			resizableSide:SplitSide = SplitSide.Trailing, extent:Float = 280.0, minimumExtent:Float = 160.0,
 			maximumExtent:Float = 480.0, collapsed:Bool = false, dividerExtent:Float = 8.0, ?dividerVisualExtent:Float,
-			final dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle, ?onResize:Float->Void,
-			?onCollapsedChanged:Bool->Void) {
+			final dividerHairline:Bool = false, ?style:LayoutStyle, ?dividerStyle:LayoutStyle,
+			?onResize:(Float) -> Void,
+			?onCollapsedChanged:(Bool) -> Void) {
 		if (leading == null || trailing == null) throw Exception("SplitView requires leading and trailing views");
 		if (!finite(extent)
 			|| !finite(minimumExtent) || !finite(maximumExtent) || !finite(dividerExtent)
 			|| minimumExtent < 0.0 || maximumExtent < minimumExtent
 			|| dividerExtent < 0.0
 			|| (dividerVisualExtent != null
-			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent)))
+			&& (!finite(dividerVisualExtent) || dividerVisualExtent < 0.0 || dividerVisualExtent > dividerExtent))) {
 			throw Exception("SplitView extent policy is invalid");
+		}
 		this.leading = Child(leading);
 		this.trailing = Child(trailing);
 		this.orientation = orientation;
@@ -112,7 +114,7 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		this.minimumExtent = minimumExtent;
 		this.maximumExtent = maximumExtent;
 		this.dividerExtent = dividerExtent;
-		this.dividerVisualExtent = dividerVisualExtent == null ? dividerExtent : dividerVisualExtent;
+		this.dividerVisualExtent = dividerVisualExtent ?? dividerExtent;
 		this.extent = extent.clamp(minimumExtent, maximumExtent);
 		this.collapsed = collapsed;
 		this.onResize = onResize == null ? null : Handler(onResize);
@@ -242,7 +244,9 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 				divider.style = dividerStyle;
 				anchor.add(divider);
 				root.add(anchor);
-			} else root.add(divider);
+			} else {
+				root.add(divider);
+			}
 		}
 
 		var trailingPane = context.createNode(context.rootId("trailing-pane"),
@@ -314,14 +318,13 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 		if (pane.collapsed && target > 0.0) {
 			pane.collapsed = false;
 			var handler = onCollapsedChanged;
-			if (handler != null) handler.call(false);
+			handler?.call(false);
 		}
 		var handler = onResize;
 		if (changed && handler != null) handler.call(target);
 	}
 
 	static inline function keyboardStep():Float return 8.0;
-
 
 	/** Keep nested floating content in its pane's layer, below the resize chrome. */
 	function paneContent(context:BuildContext, key:String, content:ViewRoot):RenderNode {
@@ -378,7 +381,6 @@ struct SplitView implements Stateful<SplitState> implements Equatable {
 	static function defaultDividerStyle():LayoutStyle {
 		return LayoutStyle();
 	}
-
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }

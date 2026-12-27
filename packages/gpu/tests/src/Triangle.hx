@@ -70,8 +70,9 @@ class Triangle {
 		if (loop.pending.length > 0 || loop.stopped || loop.failure != null || loop.firstFramePresented)
 			throw new Exception("A canceled submission stopped the loop or marked a frame as presented");
 		var deadline = Instant.now().after(5.0);
-		while (redraws == 0 && Instant.now().isBefore(deadline))
+		while (redraws == 0 && Instant.now().isBefore(deadline)) {
 			if (!runtime.events.poll()) runtime.events.wait(0.01);
+		}
 		if (redraws == 0)
 			throw new Exception("A canceled submission did not request another on-demand frame");
 		runtime.events.dispatch(PlatformEvent.SurfaceLost(source));
@@ -228,7 +229,7 @@ class Triangle {
 	}
 
 	/** Queries until the GPU finishes the work or a generous deadline passes, sleeping between queries. */
-	static function settle<T>(query:Void->T, pending:T->Bool):T {
+	static function settle<T>(query:() -> T, pending:(T) -> Bool):T {
 		var deadline = Instant.now().after(5.0);
 		var info = query();
 		while (pending(info) && Instant.now().isBefore(deadline)) {
@@ -322,8 +323,9 @@ class Triangle {
 				var computeBytes = Bytes.alloc(computeInfo.size > 0 ? computeInfo.size : 4);
 				if (computeInfo.state != ReadbackState.Ready || computeInfo.size != 4
 					|| computeReadback.read(computeBytes) != 4 || computeBytes.get(0) != 1 || computeBytes.get(1) != 0
-					|| computeBytes.get(2) != 0 || computeBytes.get(3) != 0)
+					|| computeBytes.get(2) != 0 || computeBytes.get(3) != 0) {
 					throw new Exception("GPU compute buffer readback returned the wrong value");
+				}
 				computeReadback.dispose();
 			}
 			computeBuffer.dispose();
@@ -492,8 +494,9 @@ class Triangle {
 					|| (retainedImage.api != GraphicsApi.Opengl
 					&& retainedImage.api != GraphicsApi.OpenglEs
 					&& retainedImage.api != GraphicsApi.D3d11
-					&& retainedImage.api != GraphicsApi.Metal))
+					&& retainedImage.api != GraphicsApi.Metal)) {
 					throw new Exception("offscreen target image metadata mismatch");
+				}
 				var copyDesc = new ImageDesc(32, 32, ImageFormat.Rgba8,
 					ImageUsage.Sampled | ImageUsage.RenderTarget);
 				var copyDestination = Image.create(renderer, copyDesc);
@@ -547,9 +550,10 @@ class Triangle {
 					if (!runtime.events.poll())
 						runtime.events.wait(0.01);
 				}
-				if (!queuedDone || queuedError != null)
+				if (!queuedDone || queuedError != null) {
 					throw new Exception("Queued GPU window frame failed: "
 						+ (queuedError == null ? "no completion" : queuedError.describe()));
+				}
 				targetColor.dispose();
 				targetDepth.dispose();
 				ready = true;
@@ -557,12 +561,14 @@ class Triangle {
 
 			if (ready && running) {
 				if (renderer == null || pipeline == null || buffer == null || indexBuffer == null || image == null
-					|| sampler == null || commandBuffer == null)
+					|| sampler == null || commandBuffer == null) {
 					throw new Exception("The scene drew without its resources");
+				}
 				renderer.beginFrame();
 				if (frames == 0 && NativeKitGpu.nkgpu_submit_commands(renderer.nativeHandle(), Bytes.alloc(4), 4)
-					!= GpuStatus.ErrorInvalidArgument)
+					!= GpuStatus.ErrorInvalidArgument) {
 					throw new Exception("truncated command stream was accepted");
+				}
 				var started = Instant.now();
 				if (frames < 12) {
 					applyFrameBindings(pipeline, buffer, indexBuffer, image, sampler);
@@ -581,8 +587,9 @@ class Triangle {
 		}
 
 		if (renderer == null || pipeline == null || buffer == null || indexBuffer == null || image == null
-			|| sampler == null || shader == null || retainedImage == null)
+			|| sampler == null || shader == null || retainedImage == null) {
 			throw new Exception("The window closed before the scene was set up");
+		}
 		renderer.beginFrame();
 		renderer.abortFrame();
 		renderer.abortFrame();
@@ -591,7 +598,7 @@ class Triangle {
 		try renderer.withFrame(() -> {
 			throw originalError;
 		})
-			catch (error:Exception) frameError = error;
+		catch (error:Exception) frameError = error;
 		if (frameError != originalError)
 			throw new Exception("Frame scope did not preserve the draw error");
 		renderer.withFrame(() -> {});
@@ -623,8 +630,9 @@ class Triangle {
 		surface.dispose();
 		runtime.events.dispatch(resize);
 		if (!frameSubscription.isDisposed() || !readySubscription.isDisposed() || !completeSubscription.isDisposed()
-			|| !resizeSubscription.isDisposed() || resizeCalls != 1)
+			|| !resizeSubscription.isDisposed() || resizeCalls != 1) {
 			throw new Exception("Surface disposal did not detach its subscriptions");
+		}
 		var keyCalls = 0;
 		var keySubscription = window.onKey((_, _, _, _) -> {
 			keyCalls++;
@@ -690,8 +698,9 @@ class Triangle {
 		"layout: new VertexLayout(16, [",
 		"{slot: 0, bufferIndex: 0, offset: 0, format: VertexFormat.Float2},",
 		"{slot: 1, bufferIndex: 0, offset: 8, format: VertexFormat.Float2}"
-	])
-		Expect.that(generated.indexOf(expected) >= 0, 'the generated fixture lacks: $expected');
+	]) {
+		Expect.that(generated.contains(expected), 'the generated fixture lacks: $expected');
+	}
 }
 
 private class TriangleLoopApp implements App {
@@ -745,8 +754,8 @@ private class TriangleLoopApp implements App {
 
 	public function dispose():Void {
 		disposed = true;
-		defer if (renderer != null) renderer.dispose();
-		if (batch != null) batch.dispose();
+		defer renderer?.dispose();
+		batch?.dispose();
 	}
 
 	public function verify():Void {

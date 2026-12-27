@@ -214,7 +214,7 @@ class IrSwitchLowering {
 		Follows a nested pattern's `path` from the payload `value` read before it. Each value along it is in its storage type,
 		which a recursive generic enum erases to Dynamic, so it is cast back to the type the step reads from first.
 
-	**/
+	 **/
 	static function switchStepsValue(gen:IrGenerator, builder:IrBuilder, value:IrValue,
 			path:Array<TypedSwitchStep>):IrValue {
 		for (step in path)
@@ -303,7 +303,7 @@ class IrSwitchLowering {
 		if (hasDefault)
 			return false;
 		for (arm in arms)
-			if (IrBodyLowering.isNullExpr(body, arm.valueExpr) || arm.isCatchAll && arm.guardExpr == TypedExprId.NONE)
+			if (IrBodyLowering.isNullExpr(body, arm.valueExpr) || (arm.isCatchAll && arm.guardExpr == TypedExprId.NONE))
 				return false;
 		return true;
 	}
@@ -313,10 +313,10 @@ class IrSwitchLowering {
 	 * `Null<Bool>` unless null reads as false. It fails with a null access there, as in Haxe.
 	 */
 	static function nullReachesFallback(gen:IrGenerator, subject:CompilerType, nullAsFalse:Bool):Bool
-		return isNullableEnumType(gen, subject) || !nullAsFalse && (switch subject {
+		return isNullableEnumType(gen, subject) || (!nullAsFalse && (switch subject {
 			case TNullable(TBool): true;
 			default: false;
-		});
+		}));
 
 	static function isBoolType(type:CompilerType):Bool
 		return switch type {

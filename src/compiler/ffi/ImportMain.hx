@@ -37,8 +37,8 @@ class ImportMain {
 		var manifest:Null<ResolvedFfiImport> = manifestPath == null ? null : FfiImportManifest.resolve(manifestPath,
 			Path.directory(manifestPath)),
 			config = manifest == null ? null : manifest.config,
-			target = config == null
-				|| config.target == null ? "" : config.target,
+			target = (config == null
+				|| config.target == null) ? "" : config.target,
 			output = "",
 			language = config == null ? "c" : config.language,
 			profile = config == null ? "default" : config.profile,

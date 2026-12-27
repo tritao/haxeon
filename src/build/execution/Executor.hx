@@ -18,7 +18,7 @@ import sys.thread.Thread;
 class Executor implements ExecutionBackend {
 	final environment:BuildEnvironment;
 	final workerCount:Int;
-	final print:String->Void;
+	final print:(String) -> Void;
 	final artifactCache:ArtifactCache;
 	var digests = new ContentDigestCache();
 	final sharedDigests:Null<ContentDigestCache>;
@@ -41,7 +41,7 @@ class Executor implements ExecutionBackend {
 	/** Which lines it prints: each action from `normal` up; below, only a failure the compiler's diagnostics do not explain. */
 	final verbosity:Verbosity;
 
-	public function new(environment:BuildEnvironment, ?workerCount:Int = 1, ?print:String->Void,
+	public function new(environment:BuildEnvironment, workerCount:Int = 1, ?print:(String) -> Void,
 			?sharedDigests:ContentDigestCache, ?verbosity:Verbosity, saveDigests:Bool = true) {
 		this.saveDigests = saveDigests;
 		this.verbosity = verbosity == null ? Verbosity.Normal : verbosity;
@@ -367,7 +367,7 @@ class Executor implements ExecutionBackend {
 						holdsToken = server != null && server.acquire();
 					// Runs `wait` without this action's slot and job token, then takes a slot again, before the scheduler starts
 					// anything new.
-					function outsideSlot(wait:Void->Int):Int {
+					function outsideSlot(wait:() -> Int):Int {
 						var activeServer = server;
 						if (holdsToken && activeServer != null)
 							activeServer.release();

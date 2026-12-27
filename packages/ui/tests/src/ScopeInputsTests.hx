@@ -39,9 +39,13 @@ class ScopeInputsMain {
 		var described = new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
 			labelView: new Text("Save"));
 		if (described != new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
-			labelView: new Text("Save"))) return Expect.fail("check 15");
+			labelView: new Text("Save"))) {
+			return Expect.fail("check 15");
+		}
 		if (described == new Button("Save", onClick: activate, leadingView: new Icon(IconName.Check),
-			labelView: new Text("Saved"))) return Expect.fail("check 16");
+			labelView: new Text("Saved"))) {
+			return Expect.fail("check 16");
+		}
 		var icon = new IconButton(IconName.Check, "Save", activate);
 		var equalIcon = new IconButton(IconName.Check, "Save", activate);
 		// Descriptions of two kinds are never equal, as the framework compares them through `Equatable`.
@@ -51,9 +55,10 @@ class ScopeInputsMain {
 			return Expect.fail("check 8");
 		var unequal = false;
 		Expect.noAllocations("scope-inputs", () -> {
-			for (_ in 0...1024)
+			for (_ in 0...1024) {
 				if (left != equal || icon != equalIcon)
 					unequal = true;
+			}
 		});
 		if (unequal) return Expect.fail("check 9");
 		return invoked == 0 ? 42 : 11;

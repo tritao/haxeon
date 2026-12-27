@@ -28,7 +28,7 @@ typedef ProfileControls = {
 /**
 	One profiled run of a program: the program waits on a diagnostics port, `hlprof-live` records its samples, spans and
 	counters as an HLPC capture, and the finished capture is also exported as a Perfetto trace next to it.
-**/
+ **/
 class ProfileCapture {
 	public final capture:String;
 	public final port:Int;
@@ -238,7 +238,7 @@ class ProfileCapture {
 	/**
 		Waits for the recorder started by startRecorder to finalize the capture after the program exits, then exports it.
 		Returns the Perfetto trace, or null when the capture could not be finalized or exported.
-	**/
+	 **/
 	public function finishRecorder():Null<String> {
 		var recorder = this.recorder;
 		if (recorder == null)

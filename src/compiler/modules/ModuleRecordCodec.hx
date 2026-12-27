@@ -29,9 +29,9 @@ class ModuleRecordWriter {
 
 	final files:Map<String, Int> = [];
 	var fileCount = 0;
-	final current:String->Null<SourceFile>;
+	final current:(String) -> Null<SourceFile>;
 
-	public function new(output:QueryStoreWriter, @:escaping current:String->Null<SourceFile>) {
+	public function new(output:QueryStoreWriter, @:escaping current:(String) -> Null<SourceFile>) {
 		this.output = output;
 		this.current = current;
 		types = new CompilerTypeWriter(output);
@@ -231,7 +231,7 @@ class ModuleRecordWriter {
 			return false;
 		for (field in entry.fields)
 			if (field.inlineValue != null || field.metadata.length > 0 || field.warnings != null
-				|| field.initializer != null && !nilInitializer(field))
+				|| (field.initializer != null && !nilInitializer(field)))
 				return false;
 		return true;
 	}
@@ -303,7 +303,7 @@ class ModuleRecordReader {
 	public final types:CompilerTypeReader;
 
 	final files:Array<SourceFile> = [];
-	final fileOf:String->Null<SourceFile>;
+	final fileOf:(String) -> Null<SourceFile>;
 
 	var previousDeclarations = false;
 	public var sourcesMatch(default, null) = true;
@@ -314,13 +314,13 @@ class ModuleRecordReader {
 	 */
 	@:allow(compiler.modules.StoredModules)
 	static function forPreviousDeclarations(input:QueryStoreReader,
-			@:escaping fileOf:String->Null<SourceFile>):ModuleRecordReader {
+			@:escaping fileOf:(String) -> Null<SourceFile>):ModuleRecordReader {
 		var reader = new ModuleRecordReader(input, fileOf);
 		reader.previousDeclarations = true;
 		return reader;
 	}
 
-	public function new(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>) {
+	public function new(input:QueryStoreReader, @:escaping fileOf:(String) -> Null<SourceFile>) {
 		this.input = input;
 		this.fileOf = fileOf;
 		types = new CompilerTypeReader(input);

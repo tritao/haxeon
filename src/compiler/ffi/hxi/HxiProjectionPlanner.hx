@@ -184,12 +184,12 @@ class HxiProjectionPlanner {
 			case _: null;
 		},
 			spanResult = signature.semantics.result.match(NativeSpan(_, _)),
-			rawName = hasOutputParameters
+			rawName = (hasOutputParameters
 			|| spanResult
 			|| ownedResult != null
 			|| aggregateResult != null
 			|| callbackResult
-			|| abi.isEnumValue(signature.result) ? '__hxi_raw_$nativeName' : publicName,
+			|| abi.isEnumValue(signature.result)) ? '__hxi_raw_$nativeName' : publicName,
 			policy = HxiHaxeEmitter.resultErrorProjection(result, profile),
 			checked:Null<ProjectedCheckedFunction> = null,
 			byteSlice:Null<String> = null;

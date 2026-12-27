@@ -14,7 +14,7 @@ class IndexText {
 	public function new() {}
 
 	/** `make(indices)`, or the read-only bytes made last when `indices` has the same entries as the map it was made from. */
-	public function of(indices:Map<String, Int>, make:Map<String, Int>->Bytes):Bytes {
+	public function of(indices:Map<String, Int>, make:(Map<String, Int>) -> Bytes):Bytes {
 		var previous = last;
 		if (indices == previous)
 			return encoded;

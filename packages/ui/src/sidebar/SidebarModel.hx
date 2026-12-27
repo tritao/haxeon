@@ -15,7 +15,7 @@ class SidebarModel {
 	public private(set) var visible:Bool = true;
 
 	/** Called after every change, so the host rebuilds and saves. */
-	public var onChange:Void->Void = () -> {};
+	public var onChange:() -> Void = () -> {};
 
 	/** Counts the changes, so a description of the sidebar made before one differs from one made after. */
 	public private(set) var revision:Int = 0;
@@ -28,7 +28,7 @@ class SidebarModel {
 	var savedVisible:Map<String, Bool> = [];
 	/** The user's destination order, including saved ids that are not registered yet. Empty keeps the default order. */
 	var savedOrder:Array<String> = [];
-	var defaultOrder:SidebarMode->SidebarMode->Int = registrationOrder;
+	var defaultOrder:(SidebarMode, SidebarMode) -> Int = registrationOrder;
 	/** True once the user has moved a destination; the saved order then overrides the default one. */
 	public var customOrder:Bool {
 		get return savedOrder.length > 0;
@@ -38,9 +38,11 @@ class SidebarModel {
 	public function new() {}
 
 	/** Adds the destination `id`, built by `provider`. Throws when `id` is invalid or taken, or the label is empty. */
-	public function register(id:String, escaping provider:Void->View, options:SidebarModeOptions):Void {
+	public function register(id:String, escaping provider:() -> View, options:SidebarModeOptions):Void {
 		if (!validId(id) || provider == null || options == null || options.label.isEmpty()
-			|| find(id) != null) throw Exception("Invalid or duplicate sidebar mode");
+			|| find(id) != null) {
+			throw Exception("Invalid or duplicate sidebar mode");
+		}
 		var mode = SidebarMode(id, provider, options, sequence++);
 		if (savedVisible.exists(id)) mode.visible = savedVisible.get(id);
 		modes.push(mode);
@@ -64,7 +66,9 @@ class SidebarModel {
 
 	/** The destination `id`, or null. */
 	public function find(id:String):Null<SidebarMode> {
-		for (mode in modes) if (mode.id == id) return mode;
+		for (mode in modes) {
+			if (mode.id == id) return mode;
+		}
 		return null;
 	}
 
@@ -72,7 +76,9 @@ class SidebarModel {
 	public function selected():Null<SidebarMode> {
 		var active = find(activeId);
 		if (active != null && active.visible) return active;
-		for (mode in modes) if (mode.visible) return mode;
+		for (mode in modes) {
+			if (mode.visible) return mode;
+		}
 		return null;
 	}
 
@@ -124,14 +130,16 @@ class SidebarModel {
 		var order = [for (each in modes) each.id];
 		var present:Map<String, Bool> = Map();
 		for (each in modes) present.set(each.id, true);
-		for (saved in savedOrder) if (!present.exists(saved)) order.push(saved);
+		for (saved in savedOrder) {
+			if (!present.exists(saved)) order.push(saved);
+		}
 		savedOrder = order;
 		changed();
 		return true;
 	}
 	/** Replace the default order, such as a layout preset's; a user's saved order still wins. Does not notify. */
-	public function setDefaultOrder(escaping compare:Null<SidebarMode->SidebarMode->Int>):Void {
-		defaultOrder = compare == null ? registrationOrder : compare;
+	public function setDefaultOrder(escaping compare:Null<(SidebarMode, SidebarMode) -> Int>):Void {
+		defaultOrder = compare ?? registrationOrder;
 		arrange();
 	}
 	/** Forget the user's order and return to the default one. */
@@ -155,11 +163,15 @@ class SidebarModel {
 		modes.sort(defaultOrder);
 		if (savedOrder.length == 0) return;
 		var rank:Map<String, Int> = Map();
-		for (i in 0...savedOrder.length) if (!rank.exists(savedOrder[i])) rank.set(savedOrder[i], i);
+		for (i in 0...savedOrder.length) {
+			if (!rank.exists(savedOrder[i])) rank.set(savedOrder[i], i);
+		}
 		var slots:Array<Int> = [], placed:Array<SidebarMode> = [];
-		for (i in 0...modes.length) if (rank.exists(modes[i].id)) {
-			slots.push(i);
-			placed.push(modes[i]);
+		for (i in 0...modes.length) {
+			if (rank.exists(modes[i].id)) {
+				slots.push(i);
+				placed.push(modes[i]);
+			}
 		}
 		placed.sort((a, b) -> (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
 		for (i in 0...slots.length) modes[slots[i]] = placed[i];
@@ -181,7 +193,9 @@ class SidebarModel {
 				if (!mode.visible) return true;
 				present.set(mode.id, true);
 			}
-			for (id => shown in savedVisible) if (!present.exists(id) && !shown) return true;
+			for (id => shown in savedVisible) {
+				if (!present.exists(id) && !shown) return true;
+			}
 			return false;
 		}
 	}
@@ -197,7 +211,9 @@ class SidebarModel {
 		if (shown == null || order == null) return false;
 		savedVisible = shown;
 		savedOrder = order;
-		for (mode in modes) if (shown.exists(mode.id)) mode.visible = shown.get(mode.id);
+		for (mode in modes) {
+			if (shown.exists(mode.id)) mode.visible = shown.get(mode.id);
+		}
 		arrange();
 		var active = selected();
 		activeId = active == null ? "" : active.id;
@@ -215,22 +231,26 @@ class SidebarModel {
 	/** `id,flag` rows separated by `;`, or null when malformed. */
 	static function parseShown(rows:String, legacy:Bool):Null<Map<String, Bool>> {
 		var shown:Map<String, Bool> = [];
-		if (rows != "") for (row in rows.split(";")) {
-			var fields = row.split(",");
-			if (fields.length != (legacy ? 3 : 2) || !validId(fields[0]) || shown.exists(fields[0])) return null;
-			var flag = fields[legacy ? 2 : 1];
-			if (flag != "0" && flag != "1") return null;
-			shown.set(fields[0], flag == "1");
+		if (rows != "") {
+			for (row in rows.split(";")) {
+				var fields = row.split(",");
+				if (fields.length != (legacy ? 3 : 2) || !validId(fields[0]) || shown.exists(fields[0])) return null;
+				var flag = fields[legacy ? 2 : 1];
+				if (flag != "0" && flag != "1") return null;
+				shown.set(fields[0], flag == "1");
+			}
 		}
 		return shown;
 	}
 	/** Comma-separated distinct ids, or null when malformed. */
 	static function parseOrder(value:String):Null<Array<String>> {
 		var order:Array<String> = [], seen:Map<String, Bool> = [];
-		if (value != "") for (id in value.split(",")) {
-			if (!validId(id) || seen.exists(id)) return null;
-			seen.set(id, true);
-			order.push(id);
+		if (value != "") {
+			for (id in value.split(",")) {
+				if (!validId(id) || seen.exists(id)) return null;
+				seen.set(id, true);
+				order.push(id);
+			}
 		}
 		return order;
 	}
@@ -242,7 +262,9 @@ class SidebarModel {
 		var legacy = parts[0] == "1";
 		var expected = legacy ? 4 : parts[0] == "2" ? 5 : parts[0] == "3" ? 6 : -1;
 		if (parts.length != expected || (parts[1] != "" && !validId(parts[1]))
-			|| (parts[2] != "0" && parts[2] != "1")) return false;
+			|| (parts[2] != "0" && parts[2] != "1")) {
+			return false;
+		}
 		var nextWidth = width;
 		if (!legacy) {
 			if (!widthPattern.matchesWhole(parts[3])) return false;
@@ -255,15 +277,17 @@ class SidebarModel {
 		var rows = parts[legacy ? 3 : 4];
 		var shown = parseShown(rows, legacy);
 		if (shown == null) return false;
-		if (legacy && rows != "") for (row in rows.split(";")) {
-			var fields = row.split(",");
-			if (!widthPattern.matchesWhole(fields[1])) return false;
-			var oldWidth = switch Float.parse(fields[1]) {
-				case Ok(parsed): parsed;
-				case Err(_): return false;
+		if (legacy && rows != "") {
+			for (row in rows.split(";")) {
+				var fields = row.split(",");
+				if (!widthPattern.matchesWhole(fields[1])) return false;
+				var oldWidth = switch Float.parse(fields[1]) {
+					case Ok(parsed): parsed;
+					case Err(_): return false;
+				}
+				if (!validWidth(oldWidth)) return false;
+				if (fields[0] == parts[1]) nextWidth = oldWidth;
 			}
-			if (!validWidth(oldWidth)) return false;
-			if (fields[0] == parts[1]) nextWidth = oldWidth;
 		}
 		var order = parts.length == 6 ? parseOrder(parts[5]) : [];
 		if (order == null) return false;
@@ -272,7 +296,9 @@ class SidebarModel {
 		width = nextWidth;
 		savedOrder = order;
 		visible = parts[2] == "1";
-		for (mode in modes) if (shown.exists(mode.id)) mode.visible = shown.get(mode.id);
+		for (mode in modes) {
+			if (shown.exists(mode.id)) mode.visible = shown.get(mode.id);
+		}
 		arrange();
 		activeId = savedActive;
 		var active = selected();
@@ -285,7 +311,8 @@ class SidebarModel {
 	static function validId(id:String):Bool {
 		if (id.isEmpty() || id.byteLength() > 128) return false;
 		for (c in id.codePoints()) {
-			if (!(c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 || c == 45 || c == 95)) return false;
+			if (!((c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 45 || c == 95))
+				return false;
 		}
 		return true;
 	}
@@ -297,7 +324,7 @@ class SidebarMode {
 	public final id:String;
 
 	/** Builds its content, only while it is shown. */
-	public final provider:Void->View;
+	public final provider:() -> View;
 
 	/** Its name in the strip. */
 	public final label:String;
@@ -307,7 +334,7 @@ class SidebarMode {
 
 	/** Whether it is listed; change it with `SidebarModel.setModeVisible`. */
 	public var visible:Bool;
-	internal function new(id:String, escaping provider:Void->View, options:SidebarModeOptions,
+	internal function new(id:String, escaping provider:() -> View, options:SidebarModeOptions,
 			internal final sequence:Int) {
 		this.id = id;
 		this.provider = provider;

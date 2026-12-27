@@ -11,7 +11,7 @@ class EventLoop {
 	public function new(final events:EventPump) {}
 
 	/** Drains a bounded batch without blocking. */
-	public function drain(?keepPolling:Void->Bool):Bool {
+	public function drain(?keepPolling:() -> Bool):Bool {
 		batchExhausted = false;
 		for (index in 0...64) {
 			if ((keepPolling != null && !keepPolling()) || !events.poll())
@@ -25,7 +25,7 @@ class EventLoop {
 	 * Drains a batch, then waits for events as long as `afterPoll` says, given whether there were any: the seconds to wait,
 	 * or 0 or less not to. Whether it waited. `keepPolling` ends the batch early, as for `drain`.
 	 */
-	public function step(afterPoll:Bool->Float, ?keepPolling:Void->Bool):Bool {
+	public function step(afterPoll:(Bool) -> Float, ?keepPolling:() -> Bool):Bool {
 		var waitSeconds = afterPoll(drain(keepPolling));
 		if (waitSeconds <= 0.0)
 			return false;
@@ -34,7 +34,7 @@ class EventLoop {
 	}
 
 	/** Drives a desktop session until its current iteration reports that it is finished. */
-	public static function run(tick:Void->Bool):Void {
+	public static function run(tick:() -> Bool):Void {
 		while (tick()) {}
 	}
 }

@@ -32,7 +32,7 @@ import haxeon.ui.Insets;
 
 /** Parent-sized popup layer with optional modal focus and outside-click dismissal. */
 struct Popup implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("popup");
+	static final SlotKey = Key("popup");
 
 	/** The style type of the popup's root, "popup". */
 	public static final Kind = StyleType("popup");
@@ -61,7 +61,6 @@ struct Popup implements View implements Equatable {
 
 	/* A menu surface's own panel values. */
 	static final MenuSurfaceSource = StyleSource("local", "popup-content", -1, "local");
-
 
 	/** Its left edge, in its parent's coordinates. */
 	public final x:Float;
@@ -107,10 +106,10 @@ struct Popup implements View implements Equatable {
 	 */
 	public final flipHorizontally:Bool;
 	/** Handle an outside click (for example, a sibling menu trigger); true skips default dismissal. */
-	public final onOutsideClick:Null<Handler<UiEvent->Bool>>;
+	public final onOutsideClick:Null<Handler<(UiEvent) -> Bool>>;
 
 	/** Called when the user dismisses it; the caller removes it. Without one, the user cannot dismiss it. */
-	public final onDismiss:Null<Handler<Void->Void>>;
+	public final onDismiss:Null<Handler<() -> Void>>;
 
 	final child:Child;
 
@@ -118,7 +117,7 @@ struct Popup implements View implements Equatable {
 	 * A popup showing `child` at (`x`, `y`) in its parent; the rest is given by name (`label: "Menu", modal: false`).
 	 * Throws without content or with a position that is not finite.
 	 */
-	public function new(child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:Void->Void,
+	public function new(child:View, x:Float = 0.0, y:Float = 0.0, ?style:LayoutStyle, ?onDismiss:() -> Void,
 			?anchor:Rect,
 			?label:String,
 			modal:Bool = true,
@@ -130,10 +129,12 @@ struct Popup implements View implements Equatable {
 			menuSurface:Bool = false,
 			viewportMargin:Float = 0.0,
 			flipHorizontally:Bool = false,
-			?onOutsideClick:UiEvent->Bool, ?styleId:String) {
+			?onOutsideClick:(UiEvent) -> Bool, ?styleId:String) {
 		this.styleId = styleId;
 		if (child == null || !finite(x)
-			|| !finite(y)) throw Exception("Popup requires content and a finite parent-relative position");
+			|| !finite(y)) {
+			throw Exception("Popup requires content and a finite parent-relative position");
+		}
 		this.x = x;
 		this.y = y;
 		this.style = style ?? LayoutStyle();
@@ -190,12 +191,14 @@ struct Popup implements View implements Equatable {
 			}
 			var backdrop = context.createResolvedNode(backdropId, LayoutVisualKind.Box, backdropComputed.toNodeStyle());
 			context.applyStyled(backdrop, backdropIdentity, backdropComputed);
-			if (dismissOnOutside && (hasDismissHandler || onOutsideClick != null)) backdrop.on(UiEventKind.Click,
-				event -> {
-					final outside = onOutsideClick;
-					if (outside == null || !outside.call(event)) onDismiss?.call();
-					event.stopPropagation();
-				});
+			if (dismissOnOutside && (hasDismissHandler || onOutsideClick != null)) {
+				backdrop.on(UiEventKind.Click,
+					event -> {
+						final outside = onOutsideClick;
+						if (outside == null || !outside.call(event)) onDismiss?.call();
+						event.stopPropagation();
+					});
+			}
 			if (modal) backdrop.on(UiEventKind.Scroll, event -> event.stopPropagation());
 			root.add(backdrop);
 
@@ -226,10 +229,12 @@ struct Popup implements View implements Equatable {
 			var content = context.withStyleParent(panelComputed,
 				() -> context.buildKeyed(Key("content"), child.view));
 			// Below the anchor, above it when there is more room there, and kept inside the layer.
-			if (anchor != null) panel.anchor = LayoutAnchor(AnchorTarget.Area(anchor),
-				side: AnchorSide.Below,
-				flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
-				margin: viewportMargin.max(0.0));
+			if (anchor != null) {
+				panel.anchor = LayoutAnchor(AnchorTarget.Area(anchor),
+					side: AnchorSide.Below,
+					flip: true, flipCross: flipHorizontally, within: AnchorBounds.Node(root.id.value),
+					margin: viewportMargin.max(0.0));
+			}
 			panel.add(content);
 			// Trap wheel scroll at the popup surface so reaching the end of an inner list does not scroll the page beneath.
 			panel.on(UiEventKind.Scroll, event -> event.stopPropagation());

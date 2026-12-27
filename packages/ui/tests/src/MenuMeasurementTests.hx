@@ -18,8 +18,9 @@ import haxeon.ui.widgets.overlays.Menu;
 	var a = prior.toNodeStyle(), b = current.toNodeStyle();
 	if (a.padding.left != b.padding.left || a.padding.right != b.padding.right
 		|| prior.getNumber(StyleProperty.FontSize) != current.getNumber(StyleProperty.FontSize)
-		|| prior.getNumber(StyleProperty.LetterSpacing) != current.getNumber(StyleProperty.LetterSpacing))
+		|| prior.getNumber(StyleProperty.LetterSpacing) != current.getNumber(StyleProperty.LetterSpacing)) {
 		throw new Exception("Menu's measurement padding or typography differs from its Button");
+	}
 	context.dispose();
 	context.stateStore.dispose();
 }

@@ -550,7 +550,7 @@ class IrStageFacts extends QueryKindBase {
 	 */
 	function holdsByObjects(id:Int, source:IrFactSource, changed:SymbolMap<Bool>):Bool {
 		var names = id < objectsRead.length ? objectsRead[id] : null;
-		if (names == null || values[id] == UNKNOWN || verifiedAt[id] == 0 && changes[id] == 0
+		if (names == null || values[id] == UNKNOWN || (verifiedAt[id] == 0 && changes[id] == 0)
 			|| !source.readsObjectsAlone(kinds[id]))
 			return false;
 		for (name in names)
@@ -571,8 +571,8 @@ class IrStageFacts extends QueryKindBase {
 		readerKinds[space] = stage;
 		var revision = database.revision, run = runs[space], marked = false;
 		var source = sources[space], table = source == null ? null : source.factObjects(), last = spaceObjects[space];
-		var changed = source != null && table != null && last != null && runsBefore[space] != 0
-			&& spaceObjectsRun[space] == runsBefore[space] ? table.changedSince(last) : null;
+		var changed = (source != null && table != null && last != null && runsBefore[space] != 0
+			&& spaceObjectsRun[space] == runsBefore[space]) ? table.changedSince(last) : null;
 		for (id in spaceFacts[space]) {
 			var head = readerHead[id];
 			if (head == 0)
@@ -921,8 +921,8 @@ class IrStageFacts extends QueryKindBase {
 
 	override public function describe(key:Int):String {
 		ensureLoaded();
-		return key >= spaceOf.length
-			|| spaceOf[key] < 0 ? "a dropped fact" : spaceNames[spaceOf[key]] + " " + kinds[key] + " "
+		return (key >= spaceOf.length
+			|| spaceOf[key] < 0) ? "a dropped fact" : spaceNames[spaceOf[key]] + " " + kinds[key] + " "
 			+ keys[key];
 	}
 
@@ -1054,7 +1054,8 @@ class IrFactVisits<V> implements IrFactReaders {
 	 * from a query store, or one a mark reached, which `unchanged` holds again only once they are.
 	 */
 	public inline function verified(slot:Int, facts:IrStageFacts):Void
-		if (slot >= visit.length || visit[slot] != IrStageFacts.UNMARKED && visit[slot] != IrStageFacts.ALWAYS_VISITED)
+		if (slot >= visit.length
+			|| (visit[slot] != IrStageFacts.UNMARKED && visit[slot] != IrStageFacts.ALWAYS_VISITED))
 			readersOf(slot, facts);
 
 	/** Records, of the memo in `slot` just computed or verified, that it read each fact it read (`IrStageFacts.addReader`). */

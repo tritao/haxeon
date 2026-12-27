@@ -165,12 +165,13 @@ class EditorLayoutVirtualizationTests {
 				TextPosition(range.start + 6, 0));
 			check(actualRects.length == expectedRects.length && actualRects.length > 0,
 				'selection rect count on line $line');
-			for (index in 0...actualRects.length)
+			for (index in 0...actualRects.length) {
 				check(near(actualRects[index].x, expectedRects[index].x)
 					&& near(actualRects[index].y, expectedRects[index].y)
 					&& near(actualRects[index].width, expectedRects[index].width)
 					&& near(actualRects[index].height, expectedRects[index].height),
 					'selection rect on line $line');
+			}
 			var word = virtualLayout.wordRangeAt(range.start + 6);
 			var expectedWord = reference.wordRangeAt(range.start + 6);
 			check(word.start == expectedWord.start && word.end == expectedWord.end,
@@ -367,9 +368,10 @@ class EditorLayoutVirtualizationTests {
 			layout.setTextAfterEdit(doc, pos, pos, pos, pos + 2, oldLen);
 			var after = layout.segmentStarts();
 			check(before.length == after.length, "typing inside a piece preserves piece count");
-			for (index in 0...before.length)
+			for (index in 0...before.length) {
 				check(after[index] == before[index] + (before[index] > pos ? 2 : 0),
 					"typing moves only later cuts");
+			}
 			check(layout.validate() == null, "valid after typing in piece: " + layout.validate());
 		}
 

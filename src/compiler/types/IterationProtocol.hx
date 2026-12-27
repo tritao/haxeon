@@ -228,7 +228,7 @@ class IterationProtocol {
 			return iterator == null ? null : element(declarations, iterator, false);
 		}
 		var next = result(declarations, type, "next");
-		return (switch (result(declarations, type, "hasNext")) {
+		return ((switch (result(declarations, type, "hasNext")) {
 			case TBool: true;
 			default: false;
 		}) && (switch (next) {
@@ -237,7 +237,7 @@ class IterationProtocol {
 		}) && (switch (next) {
 			case TNever: false;
 			default: true;
-		}) ? next : null;
+		})) ? next : null;
 	}
 
 	public static function conforms(declarations:DeclarationIndex, relations:TypeRelations, actual:CompilerType,

@@ -66,7 +66,7 @@ class DemandedBodies {
 	final names:ProgramNames;
 	final owners:Map<String, String>;
 	final modules:Map<String, ModuleState>;
-	final canonicalOf:String->Null<CanonicalModule>;
+	final canonicalOf:(String) -> Null<CanonicalModule>;
 	final extensions:StaticExtensionTable;
 
 	/** The bodies and modules this build found changed, which are not settled whatever their state says. */
@@ -153,7 +153,8 @@ class DemandedBodies {
 
 	function new(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>,
-			modules:Map<String, ModuleState>, @:escaping canonicalOf:String->Null<CanonicalModule>, names:ProgramNames,
+			modules:Map<String, ModuleState>, @:escaping canonicalOf:(String) -> Null<CanonicalModule>,
+			names:ProgramNames,
 			invalid:Map<String, Bool>, invalidModules:Map<String, Bool>, whole:Bool, lowers:Bool,
 			scanned:Map<String, StoredReferences>, retainScanned:Bool, records:Bool, within:Null<EdgeGivers>,
 			facts:Null<DeclarationFacts>, checksKept:Bool) {
@@ -242,8 +243,7 @@ class DemandedBodies {
 		if (checksKept) {
 			var again = scanFunctionInto(fn, new ScannedDependencies(true), 0);
 			if (!again.same(references))
-				throw new compiler.core
-					.InternalError('--check-reuse: the kept scan of $name is not what its body names now');
+				throw new compiler.core.InternalError('--check-reuse: the kept scan of $name is not what its body names now');
 		}
 		// The scan of the body as it is: what the build does with a body it scanned, it does with this one.
 		scanned.set(name, references);
@@ -310,7 +310,7 @@ class DemandedBodies {
 	 */
 	public static function of(program:AstProgram, functionList:Array<AstFunction>, derived:Array<AstFunction>,
 			owners:Map<String, String>, modules:Map<String, ModuleState>,
-			@:escaping canonicalOf:String->Null<CanonicalModule>,
+			@:escaping canonicalOf:(String) -> Null<CanonicalModule>,
 			names:ProgramNames, entryPoint:Null<String>, exported:Array<String>,
 			rootModules:Array<String>, lowers:Bool, changed:Array<String>, invalid:Map<String, Bool>,
 			invalidModules:Map<String, Bool>, whole:Bool, ?scanned:Map<String, StoredReferences>,
@@ -396,7 +396,7 @@ class DemandedBodies {
 						var name = fn.name;
 						if (settled(name))
 							continue;
-						if (isRootModule || kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module)))
+						if (isRootModule || (kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module))))
 							reach(name);
 					}
 				var ownedDerived = derivedNamesByModule == null ? null : derivedNamesByModule.get(module);
@@ -419,7 +419,7 @@ class DemandedBodies {
 				if (!whole && settled(name))
 					continue;
 				if (state == null || !state.packageCode || (module != null && rootModules.exists(module))
-					|| kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module ?? "")))
+					|| (kept(fn.metadata) && takes(ROOTS, name, giverOf(ROOTS, module ?? ""))))
 					reach(name);
 			}
 		}
@@ -1093,7 +1093,7 @@ class DemandedBodies {
 		}
 
 	function followMethod(method:String, usings:Null<Array<StaticExtensionTable.StaticExtensionOwner>>,
-			?filePath:Null<String>):Void {
+			?filePath:String):Void {
 		if (StringTools.startsWith(method, "$unit:")) {
 			if (filePath != null)
 				for (typeName in names.unitScopes.candidatesFor(filePath, method.substr(6)))

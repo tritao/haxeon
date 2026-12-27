@@ -25,8 +25,8 @@ class EventDispatcher {
 	final nativeCapturedIds:Map<Int, Bool>;
 	final pressedButtons:Map<Int, Int>;
 	final suppressedClicks:Map<Int, Bool>;
-	var hitTestProvider:Null<Float->Float->Array<RenderNode>>;
-	var pointerCaptureHandler:Null<Bool->Void>;
+	var hitTestProvider:Null<(Float, Float) -> Array<RenderNode>>;
+	var pointerCaptureHandler:Null<(Bool) -> Void>;
 	var platformPointerCaptured:Bool;
 
 	/** Outcome of the most recent routed command invocation. */
@@ -36,16 +36,16 @@ class EventDispatcher {
 	public var tabMovesFocus:Bool = false;
 
 	/** Optional host hook for command palettes, status bars, and diagnostics. */
-	public var onCommandResult:Null<CommandResult->Void>;
+	public var onCommandResult:Null<(CommandResult) -> Void>;
 
 	/** Optional elapsed-time probe for pointer release stages. */
-	public var pointerUpProbe:Null<String->Float->Void>;
+	public var pointerUpProbe:Null<(String, Float) -> Void>;
 
 	internal function new(final focus:FocusManager,
 			?interactionStates:InteractionStateStore,
 			?commandRegistry:CommandRegistry,
 			?commandContext:CommandContext) {
-		this.interactionStates = interactionStates == null ? InteractionStateStore() : interactionStates;
+		this.interactionStates = interactionStates ?? InteractionStateStore();
 		this.commandRegistry = commandRegistry;
 		this.commandContext = commandContext;
 		root = null;
@@ -73,13 +73,14 @@ class EventDispatcher {
 	public function setCommandContext(context:Null<CommandContext>):Void commandContext = context;
 
 	/** Installs the current resolved-scene geometric picker. */
-	public function setHitTestProvider(provider:Null<Float->Float->Array<RenderNode>>):Void hitTestProvider = provider;
+	public function setHitTestProvider(provider:Null<(Float, Float) -> Array<RenderNode>>):Void hitTestProvider =
+		provider;
 
 	/** Returns the active geometric path; useful for diagnostics and parity tests. */
 	public function hitTestPath(x:Float, y:Float):Array<RenderNode> return hitPath(x, y);
 
 	/** Installs the host bridge for physical window/surface pointer capture. */
-	public function setPointerCaptureHandler(handler:Null<Bool->Void>):Void {
+	public function setPointerCaptureHandler(handler:Null<(Bool) -> Void>):Void {
 		if (pointerCaptureHandler != null && platformPointerCaptured) pointerCaptureHandler(false);
 		pointerCaptureHandler = handler;
 		platformPointerCaptured = false;
@@ -92,7 +93,9 @@ class EventDispatcher {
 	 * against the rebuilt tree.
 	 */
 	public function releaseTree():Void {
-		for (path in hoverPaths) for (node in path) setState(node, StyleState.Hovered, false);
+		for (path in hoverPaths) {
+			for (node in path) setState(node, StyleState.Hovered, false);
+		}
 		hoverPaths.clear();
 		root = null;
 		nodesById = null;
@@ -100,7 +103,7 @@ class EventDispatcher {
 	}
 
 	inline function findNode(id:NodeId):Null<RenderNode>
-		return nodesById != null ? nodesById.get(id.value) : (root == null ? null : root.find(id));
+		return nodesById != null ? nodesById.get(id.value) : (root?.find(id));
 
 	internal function setRoot(root:Null<RenderNode>, ?nodesById:IntNodeMap<RenderNode>):Void {
 		this.root = root;
@@ -266,7 +269,9 @@ class EventDispatcher {
 	}
 
 	static function contains(path:Array<RenderNode>, node:RenderNode):Bool {
-		for (entry in path) if (entry == node) return true;
+		for (entry in path) {
+			if (entry == node) return true;
+		}
 		return false;
 	}
 
@@ -368,9 +373,11 @@ class EventDispatcher {
 			modifiers:UiModifier = UiModifier.empty(),
 			source:NativeKitTypes.ScrollSource = NativeKitTypes.ScrollSource.Unknown):Void {
 		var path = hitPath(x, y);
-		if (path.length > 0 && pathHasHandler(path, path.length - 1, UiEventKind.Scroll)) dispatchPath(path,
-			UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
-			modifiers, null, UiEventData.Scroll(source)));
+		if (path.length > 0 && pathHasHandler(path, path.length - 1, UiEventKind.Scroll)) {
+			dispatchPath(path,
+				UiEvent(UiEventKind.Scroll, path[path.length - 1].id, x, y, deltaX, deltaY, 0, UiKey.Unknown,
+				modifiers, null, UiEventData.Scroll(source)));
+		}
 	}
 
 	internal function key(kind:UiEventKind, key:UiKey, modifiers:UiModifier = UiModifier.empty(),
@@ -398,7 +405,9 @@ class EventDispatcher {
 		}
 		var event = UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers, null, null, scancode);
 		var inModal = false;
-		for (entry in path) if (entry.focusTrap) inModal = true;
+		for (entry in path) {
+			if (entry.focusTrap) inModal = true;
+		}
 		var commandTried = false;
 		var commandShortcutFilter = node.commandShortcutFilter;
 		if (!inModal && (kind == UiEventKind.KeyDown || kind == UiEventKind.KeyRepeat)
@@ -424,8 +433,9 @@ class EventDispatcher {
 			return true;
 		}
 		if (key == UiKey.Tab && modifiers.remove(UiModifier.Shift).isEmpty() && (kind == UiEventKind.KeyDown
-			|| kind == UiEventKind.KeyRepeat))
+			|| kind == UiEventKind.KeyRepeat)) {
 			return moveFocus(modifiers.contains(UiModifier.Shift)) || event.handled || inModal;
+		}
 		if (kind == UiEventKind.KeyDown && (key == UiKey.Enter || key == UiKey.Space)) {
 			if (pathHasHandler(path, path.length - 1, UiEventKind.Activate)) {
 				var activation = UiEvent(UiEventKind.Activate, node.id, 0.0, 0.0, 0.0, 0.0, 0, key,
@@ -458,11 +468,13 @@ class EventDispatcher {
 			modifiers:UiModifier,
 			path:Array<RenderNode>,
 			repeated:Bool = false,
-			?shortcutFilter:String->Bool):Bool {
+			?shortcutFilter:(String) -> Bool):Bool {
 		var registry = commandRegistry;
 		if (registry == null) return false;
 		var scopes:Array<String> = [];
-		for (entry in path) if (entry.commandScope != null) scopes.push(entry.commandScope);
+		for (entry in path) {
+			if (entry.commandScope != null) scopes.push(entry.commandScope);
+		}
 		var invocation = commandContext;
 		if (invocation == null) {
 			invocation = CommandContext();
@@ -483,10 +495,12 @@ class EventDispatcher {
 		var node = focus.focusedNode();
 		if (node == null) return;
 		var path = HitTest.pathTo(node);
-		if (path.length > 0) dispatchPath(path,
-			UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
-			text,
-			data));
+		if (path.length > 0) {
+			dispatchPath(path,
+				UiEvent(kind, node.id, 0.0, 0.0, 0.0, 0.0, 0, UiKey.Unknown, haxeon.ui.core.UiEvent.UiModifier.empty(),
+				text,
+				data));
+		}
 	}
 
 	/** Dispatches a platform semantic action from its addressed node through capture and bubble. */
@@ -548,12 +562,16 @@ class EventDispatcher {
 	internal function cancelPointers():Void {
 		var active:Array<Int> = [];
 		for (pointerId in capturedIds.keys()) active.push(pointerId);
-		for (pointerId in pressedIds.keys()) if (active.indexOf(pointerId) < 0) active.push(pointerId);
+		for (pointerId in pressedIds.keys()) {
+			if (!active.contains(pointerId)) active.push(pointerId);
+		}
 		for (pointerId in active) pointerCancel(pointerId, 0.0, 0.0);
 		var hovering:Array<Int> = [];
 		for (pointerId in hoverPaths.keys()) hovering.push(pointerId);
-		for (location in pointerLocations) if (hovering.indexOf(location.pointerId) < 0)
-			hovering.push(location.pointerId);
+		for (location in pointerLocations) {
+			if (!hovering.contains(location.pointerId))
+				hovering.push(location.pointerId);
+		}
 		for (pointerId in hovering) clearPointer(pointerId);
 	}
 
@@ -619,50 +637,58 @@ class EventDispatcher {
 		else hoverPaths.set(pointerId, path);
 		var common = 0;
 		while (common < previous.length && common < path.length
-			&& previous[common].id.equals(path[common].id)) common++;
+			&& previous[common].id.equals(path[common].id)) {
+			common++;
+		}
 		var leaving = previous.length - 1;
 		while (leaving >= common) {
 			setState(previous[leaving], StyleState.Hovered, false);
-			if (pathHasHandler(previous, leaving, UiEventKind.HoverLeave)) dispatchPath(previous,
-				UiEvent(UiEventKind.HoverLeave,
-				previous[leaving].id,
-				x,
-				y,
-				0.0,
-				0.0,
-				0,
-				UiKey.Unknown,
-				UiModifier.empty(),
-				null,
-				null,
-				0,
-				pointerId),
-				leaving);
+			if (pathHasHandler(previous, leaving, UiEventKind.HoverLeave)) {
+				dispatchPath(previous,
+					UiEvent(UiEventKind.HoverLeave,
+					previous[leaving].id,
+					x,
+					y,
+					0.0,
+					0.0,
+					0,
+					UiKey.Unknown,
+					UiModifier.empty(),
+					null,
+					null,
+					0,
+					pointerId),
+					leaving);
+			}
 			leaving--;
 		}
 		for (index in common...path.length) {
 			setState(path[index], StyleState.Hovered, true);
-			if (pathHasHandler(path, index, UiEventKind.HoverEnter)) dispatchPath(path,
-				UiEvent(UiEventKind.HoverEnter,
-				path[index].id,
-				x,
-				y,
-				0.0,
-				0.0,
-				0,
-				UiKey.Unknown,
-				UiModifier.empty(),
-				null,
-				null,
-				0,
-				pointerId),
-				index);
+			if (pathHasHandler(path, index, UiEventKind.HoverEnter)) {
+				dispatchPath(path,
+					UiEvent(UiEventKind.HoverEnter,
+					path[index].id,
+					x,
+					y,
+					0.0,
+					0.0,
+					0,
+					UiKey.Unknown,
+					UiModifier.empty(),
+					null,
+					null,
+					0,
+					pointerId),
+					index);
+			}
 		}
 	}
 
 	/** Skip constructing a routed event and path snapshot only when no node can observe it. */
 	static function pathHasHandler(path:Array<RenderNode>, last:Int, kind:UiEventKind):Bool {
-		for (index in 0...(last + 1)) if (path[index].hasEventHandler(kind, index == last)) return true;
+		for (index in 0...(last + 1)) {
+			if (path[index].hasEventHandler(kind, index == last)) return true;
+		}
 		return false;
 	}
 
@@ -689,9 +715,11 @@ class EventDispatcher {
 
 	function applyPointerCaptureRequest(pointerId:Int, event:UiEvent):Void {
 		if (event.pointerReleaseRequested) clearPointerCapture(pointerId);
-		else if (event.pointerCaptureTarget != null) setPointerCapture(pointerId,
-			event.pointerCaptureTarget,
-			event.pointerNativeCaptureRequested);
+		else if (event.pointerCaptureTarget != null) {
+			setPointerCapture(pointerId,
+				event.pointerCaptureTarget,
+				event.pointerNativeCaptureRequested);
+		}
 	}
 
 	function setPointerCapture(pointerId:Int, id:NodeId, requestNativeCapture:Bool):Void {
@@ -752,7 +780,9 @@ class EventDispatcher {
 	}
 
 	function pointerLocationIndex(pointerId:Int):Int {
-		for (index in 0...pointerLocations.length) if (pointerLocations[index].pointerId == pointerId) return index;
+		for (index in 0...pointerLocations.length) {
+			if (pointerLocations[index].pointerId == pointerId) return index;
+		}
 		return -1;
 	}
 
@@ -835,7 +865,7 @@ class EventDispatcher {
 		var input = interactionStates.get(node.id) & InteractionStateStore.Routed;
 		var routed = state & InteractionStateStore.Routed;
 		input = enabled ? input.insert(routed) : input.remove(routed);
-		var current = nodesById != null ? nodesById.get(node.id.value) : root == null ? null : root.find(node.id);
+		var current = nodesById != null ? nodesById.get(node.id.value) : root?.find(node.id);
 		if (current != null && current != node) {
 			// Old paths can refer to a replaced body. Its authored flags stay local;
 			// input flags belong to the logical identity shared by both physical instances.

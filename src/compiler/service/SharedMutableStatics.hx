@@ -47,7 +47,7 @@ class SharedMutableStatics {
 			else if ((kind == TokenKind.Var || kind == TokenKind.Final) && index + 1 < code.length
 				&& is(code[index + 1], TokenKind.Identifier)) {
 				var declaration = declarationBefore(code, index);
-				if (declaration.isInline || !declaration.isStatic && depth != 0 || declaration.saysWhy)
+				if (declaration.isInline || (!declaration.isStatic && depth != 0) || declaration.saysWhy)
 					continue;
 				var changes = kind == TokenKind.Var ? hasStorage(code, index + 2,
 					declaration.isVar) : startsMutable(code,
@@ -87,7 +87,7 @@ class SharedMutableStatics {
 			else if (kind == TokenKind.Inline)
 				result.isInline = true;
 			else if (kind == TokenKind.Public || kind == TokenKind.Private
-				|| kind == TokenKind.Identifier && MODIFIERS.indexOf(token.text) >= 0) {} else {
+				|| (kind == TokenKind.Identifier && MODIFIERS.indexOf(token.text) >= 0)) {} else {
 				// Metadata, `@:name` or `@:name(arguments)`, read from its end.
 				var close = at, open = -1;
 				if (kind == TokenKind.RightParen) {

@@ -50,7 +50,6 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		])
 	];
 
-
 	/** The name assistive technology announces; not drawn. */
 	public final accessibleName:String;
 	/** The current value, between `minimum` and `maximum`. */
@@ -69,7 +68,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 	public final enabled:Bool;
 
 	/** Called with each new value as the user moves the thumb. */
-	public final onChange:Null<Handler<Float->Void>>;
+	public final onChange:Null<Handler<(Float) -> Void>>;
 
 	/** The caller's style: the fields it assigns, over the theme's slider size (`ThemeTokens.sliderWidth`, `choiceHeight`). */
 	public final style:Null<LayoutStyle>;
@@ -83,14 +82,15 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			minimum:Float = 0.0,
 			maximum:Float = 1.0,
 			step:Float = 0.01,
-			?onChange:Float->Void,
+			?onChange:(Float) -> Void,
 			?style:LayoutStyle,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (!finite(minimum) || !finite(maximum) || !finite(value) || !finite(step) || maximum <= minimum || step
-			<= 0.0)
+			<= 0.0) {
 			throw Exception('Slider values and range are invalid: value $value, range $minimum to $maximum, step $step');
-		this.accessibleName = accessibleName == null ? "" : accessibleName;
+		}
+		this.accessibleName = accessibleName ?? "";
 		this.minimum = minimum;
 		this.maximum = maximum;
 		this.step = step;
@@ -102,7 +102,6 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
 
 	public function createState(context:BuildContext):SliderState
 		return SliderState(value);
@@ -137,7 +136,7 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 			value = bounded;
 			state.value = bounded;
 			var handler = onChange;
-			if (handler != null) handler.call(value);
+			handler?.call(value);
 			return true;
 		};
 		var valueAtPointer = (event:UiEvent) -> {
@@ -210,7 +209,6 @@ struct Slider implements Stateful<SliderState> implements Equatable {
 		};
 		return result;
 	}
-
 
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 

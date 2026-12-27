@@ -26,14 +26,16 @@ class ActivationTests {
 	}
 
 	static function exercise(fonts:FontCollection,
-			view:View, label:String, calls:Void->Int, disabled:Bool = false):Void {
+			view:View, label:String, calls:() -> Int, disabled:Bool = false):Void {
 		var ui = new UiContext(null, fonts);
 		var root = ui.submit(view, new LayoutFrame(320, 160));
 		var target:Null<RenderNode> = null;
 		root.walk(node -> {
 			if (target == null && node.semantics != null
 				&& node.semantics.actions.contains(AccessibilityAction.Activate)
-				&& (label == "" || node.semantics.label == label)) target = node;
+				&& (label == "" || node.semantics.label == label)) {
+				target = node;
+			}
 		});
 		if (target == null) throw new Exception("Missing activation target: " + label);
 		var node:RenderNode = cast target;
@@ -95,9 +97,11 @@ class ActivationTests {
 		var eventButton = new Button("Event button",
 			style(),
 			onClickEvent: event -> {
-				if (event.kind == UiEventKind.Click) check(event.button == 0
-					&& event.modifiers.contains(UiModifier.Control),
-					"Click event metadata changed");
+				if (event.kind == UiEventKind.Click) {
+					check(event.button == 0
+						&& event.modifiers.contains(UiModifier.Control),
+						"Click event metadata changed");
+				}
 				calls++;
 			});
 		exercise(fonts, eventButton, "Event button", () -> calls);

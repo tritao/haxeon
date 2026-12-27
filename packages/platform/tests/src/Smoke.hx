@@ -35,8 +35,9 @@ class Smoke {
 
 		var capabilityMask = Capabilities.Window.insert(Capabilities.Accessibility);
 		if (!capabilityMask.contains(Capabilities.Window) || !capabilityMask.contains(Capabilities.Accessibility)
-			|| capabilityMask.remove(Capabilities.Window).contains(Capabilities.Window))
+			|| capabilityMask.remove(Capabilities.Window).contains(Capabilities.Window)) {
 			return 16;
+		}
 
 		var initOptions = new InitOptions();
 		initOptions.set_api_version(NativeKitConstants.NK_API_VERSION);
@@ -50,11 +51,13 @@ class Smoke {
 		// Exercise both structure arrays and byte buffers through the real ABI.
 		var textRanges = [new AccessibilityTextRange(), new AccessibilityTextRange()];
 		if (NativeKit.nk_surface_accessibility_set_text_ranges(SurfaceHandle.invalid(),
-			NativeKitConstants.NK_ACCESSIBILITY_ROOT, textRanges) != Result.ErrorInvalidHandle)
+			NativeKitConstants.NK_ACCESSIBILITY_ROOT, textRanges) != Result.ErrorInvalidHandle) {
 			return 23;
+		}
 		if (NativeKit.nk_transport_send(TransportHandle.invalid(),
-			std.bytes.Bytes.ofString("counted input")) != Result.ErrorInvalidHandle)
+			std.bytes.Bytes.ofString("counted input")) != Result.ErrorInvalidHandle) {
 			return 24;
+		}
 		// Mutable counted buffers derive capacity and copy native writes back on GC Wasm.
 		var receive = NativeKit.nk_transport_receive(TransportHandle.invalid(), std.bytes.Bytes.alloc(16));
 		if (receive.status != Result.ErrorInvalidHandle || receive.out_received.toInt() != 0)
@@ -166,8 +169,9 @@ class Smoke {
 		var nativeNotification = notification.nativeValue();
 		if (nativeNotification.get_flags() != NotificationFlags.Silent
 			|| nativeNotification.get_title() != "NativeKit smoke"
-			|| nativeNotification.get_body() != null || nativeNotification.get_timeout_ms() != 1500)
+			|| nativeNotification.get_body() != null || nativeNotification.get_timeout_ms() != 1500) {
 			return 18;
+		}
 		if (windowOptions.get_title() != "NativeKit smoke")
 			return 9;
 		windowOptions.set_title(null);
@@ -189,19 +193,21 @@ class Smoke {
 			|| nativeText.get_selection_start() != 23 || nativeText.get_selection_end() != 25
 			|| nativeText.get_composition_start() != 21 || nativeText.get_composition_end() != 24
 			|| nativeText.get_cursor_x() != 4 || nativeText.get_cursor_y() != 5
-			|| nativeText.get_cursor_width() != 6 || nativeText.get_cursor_height() != 7)
+			|| nativeText.get_cursor_width() != 6 || nativeText.get_cursor_height() != 7) {
 			return 11;
+		}
 		textState.compositionStart = null;
 		textState.compositionEnd = null;
 		if (textState.nativeValue().get_composition_start() != NativeKitConstants.NK_TEXT_POSITION_NONE
-			|| textState.nativeValue().get_composition_end() != NativeKitConstants.NK_TEXT_POSITION_NONE)
+			|| textState.nativeValue().get_composition_end() != NativeKitConstants.NK_TEXT_POSITION_NONE) {
 			return 11;
+		}
 
 		var windowOk = false;
 		var windowCreated = false;
 		var dialogCancellationOk = true;
 		try {
-			var configuredWindow = new haxeon.platform.window.WindowOptions(320, 200);
+			var configuredWindow = new WindowOptions(320, 200);
 			configuredWindow.flags = WindowFlags.Hidden;
 			var window = runtime.createWindow(configuredWindow);
 			windowCreated = true;
@@ -267,7 +273,7 @@ class Smoke {
 			windowOk = windowOk && window.isDisposed();
 		} catch (error:Exception) {
 			trace("NativeKit window/dialog smoke failed: " + error);
-			windowOk = !windowCreated && '$error'.indexOf("(-4)") >= 0;
+			windowOk = !windowCreated && ('$error').contains("(-4)");
 			if (windowCreated) dialogCancellationOk = false;
 		}
 		var primary = NativeKit.nk_monitor_get_primary();
@@ -360,7 +366,7 @@ class Smoke {
 	var ran = 0;
 	var loop = haxeon.platform.app.EventLoop(runtime.events);
 	// Each action posts the next, as a drag keeps bringing input: only the limit would end the batch.
-	var again:Null<Void->Void> = null;
+	var again:Null<() -> Void> = null;
 	again = () -> {
 		ran++;
 		if (ran < 5) runtime.events.post(again ?? () -> {});

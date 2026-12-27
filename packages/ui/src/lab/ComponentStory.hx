@@ -15,17 +15,17 @@ class ComponentStory {
 
 	/** What it shows. */
 	public final description:String;
-	final factory:Void->View;
+	final factory:() -> View;
 
 	/** A story whose view `factory` builds. */
 	public function new(id:String, title:String, group:String, description:String,
-			escaping factory:Void->View) {
+			escaping factory:() -> View) {
 		if (id == null || id.isEmpty() || factory == null)
 			throw Exception("Component stories require a stable ID and view factory");
 		this.id = id;
-		this.title = title == null ? id : title;
-		this.group = group == null ? "Other" : group;
-		this.description = description == null ? "" : description;
+		this.title = title ?? id;
+		this.group = group ?? "Other";
+		this.description = description ?? "";
 		this.factory = factory;
 	}
 

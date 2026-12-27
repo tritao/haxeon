@@ -239,8 +239,8 @@ class HlTypeDefStateCodec {
 					}
 					for (method in methods) {
 						validateStringReference(method.name, strings);
-						if (method.functionIndex < 0 || method.prototype < 0
-							&& method.prototype != compiler.backend.hl.HlCode.TYPED_METHOD_PROTOTYPE)
+						if (method.functionIndex < 0 || (method.prototype < 0
+							&& method.prototype != compiler.backend.hl.HlCode.TYPED_METHOD_PROTOTYPE))
 							throw new InternalError("Invalid HashLink object method");
 					}
 					for (binding in bindings)

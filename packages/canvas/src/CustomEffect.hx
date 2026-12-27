@@ -2,7 +2,6 @@ package haxeon.canvas;
 
 import haxeon.canvas.VisualEffect.EffectKind;
 
-
 /** Typed value for a native renderer-owned custom shader effect. */
 class CustomEffect extends VisualEffect {
 	/** The effect the renderer implements. */
@@ -39,9 +38,10 @@ class CustomEffect extends VisualEffect {
 		var value:CustomEffect = cast other;
 		if (value == null || definition != value.definition || parameters.length != value.parameters.length)
 			return false;
-		for (index in 0...parameters.length)
+		for (index in 0...parameters.length) {
 			if (parameters[index] != value.parameters[index])
 				return false;
+		}
 		return true;
 	}
 
@@ -114,10 +114,11 @@ struct CustomEffectDefinition implements Equatable {
 		this.id = id;
 		this.name = name;
 		this.parameterTypes = parameterTypes.copy();
-		this.overflow = overflow == null ? InkOverflow.zero() : overflow;
+		this.overflow = overflow ?? InkOverflow.zero();
 		if (!this.overflow.left.isFinite() || !this.overflow.top.isFinite()
-			|| !this.overflow.right.isFinite() || !this.overflow.bottom.isFinite())
+			|| !this.overflow.right.isFinite() || !this.overflow.bottom.isFinite()) {
 			throw Exception("Custom effect ink overflow must be finite and non-negative");
+		}
 		this.componentCount = components;
 	}
 
@@ -135,11 +136,13 @@ struct CustomEffectDefinition implements Equatable {
 	/** Whether `other` describes the same effect. */
 	public function equals(other:CustomEffectDefinition):Bool {
 		if (id != other.id || name != other.name || componentCount != other.componentCount
-			|| overflow != other.overflow || parameterTypes.length != other.parameterTypes.length)
+			|| overflow != other.overflow || parameterTypes.length != other.parameterTypes.length) {
 			return false;
-		for (index in 0...parameterTypes.length)
+		}
+		for (index in 0...parameterTypes.length) {
 			if (parameterTypes[index] != other.parameterTypes[index])
 				return false;
+		}
 		return true;
 	}
 

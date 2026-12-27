@@ -73,7 +73,7 @@ class OverlaysPage {
 				explorer.state.overlays.dialogOpen = true;
 			})),
 				explorer.keyed("popup", explorer.button("Show popup", "show-popup", () -> {
-			for (record in explorer.context.inspect())
+			for (record in explorer.context.inspect()) {
 				if (record.focusable && record.label == "Show popup") {
 					explorer.state.overlays.popupAnchorX = record.bounds.x;
 					explorer.state.overlays.popupAnchorTop = record.bounds.y;
@@ -81,10 +81,11 @@ class OverlaysPage {
 						record.bounds.y + record.bounds.height;
 					break;
 				}
+			}
 			explorer.state.overlays.popupOpen = true;
 		})),
 			explorer.keyed("menu", explorer.button("Show menu", "show-menu", () -> {
-			for (record in explorer.context.inspect())
+			for (record in explorer.context.inspect()) {
 				if (record.focusable && record.label == "Show menu") {
 					explorer.state.overlays.menuAnchorX = record.bounds.x;
 					explorer.state.overlays.menuAnchorTop = record.bounds.y;
@@ -92,6 +93,7 @@ class OverlaysPage {
 						record.bounds.y + record.bounds.height;
 					break;
 				}
+			}
 			explorer.state.overlays.menuOpen = true;
 		}))], explorer.rowStyle(10.0))),
 			explorer.keyed("menu-state", explorer.caption(explorer.state.controls.menuSelection)),
@@ -261,7 +263,7 @@ class OverlaysPage {
 		var chipViews:Array<Keyed> = [];
 		for (entry in chipCatalog) {
 			var chipId = entry.id;
-			var isActive = overlays.activeChips.indexOf(chipId) >= 0;
+			var isActive = overlays.activeChips.contains(chipId);
 			var trailing = isActive ? ChipTrailing.Clear(() -> {
 				var next = overlays.activeChips.copy();
 				next.remove(chipId);
@@ -301,12 +303,13 @@ class OverlaysPage {
 			explorer.keyed("chips-row", Row(chipViews, explorer.rowStyle(8.0))),
 			explorer.keyed("chips-summary", explorer.caption(activeSummary))
 		];
-		if (overlays.choiceListOpen)
+		if (overlays.choiceListOpen) {
 			cardChildren.push(explorer.keyed("choice-wrap",
 				Column([explorer.keyed("choice-list",
 				ChoiceList(targetChoices, overlays.selectedChoices, true, next -> {
 					overlays.selectedChoices = next;
 				}, "Filter build targets...", null, 220.0))], choiceBoxStyle)));
+		}
 		cardChildren.push(explorer.keyed("choice-summary", explorer.caption(choiceSummary)));
 		return explorer.panel("chips-choices-card", cardChildren);
 	}

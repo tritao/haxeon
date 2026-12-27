@@ -398,8 +398,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 			var cacheMatched = false;
 			if (curLen == prevLen && compiler.ir.IrDeclarationEquality.sameNameSet(cached.unreached, unreached)) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				var fastChanged = currentRunSince != 0
-					&& cached.preparedRun == currentRunSince ? currentRunChanged : null;
+				var fastChanged = (currentRunSince != 0
+					&& cached.preparedRun == currentRunSince) ? currentRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : curLen;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -740,8 +740,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				staticsIn: program == null ? [] : program.staticFields.copy(),
 				nativesIn: program == null ? [] : program.natives.copy(),
 				cNativesIn: program == null ? [] : program.cNatives.copy(),
-				reachedNatives: program == null
-					|| program.reachedNatives == null ? null : program.reachedNatives.copy(),
+				reachedNatives: (program == null
+					|| program.reachedNatives == null) ? null : program.reachedNatives.copy(),
 				functionsIn: IrFunctionStages.copyWithHeadroom(functions),
 				summariesIn: IrFunctionStages.copyWithHeadroom(summaries),
 				sensitiveNames: sensitiveNames.copy(),
@@ -953,8 +953,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				}
 				if (prevIn.length == functions.length) {
 					var ok = true, dirty:Null<Array<Int>> = null;
-					var fastChanged = cache.finishedRun != 0
-						&& cache.finishedRun == finishRunSince ? finishRunChanged : null;
+					var fastChanged = (cache.finishedRun != 0
+						&& cache.finishedRun == finishRunSince) ? finishRunChanged : null;
 					var scanCount = fastChanged != null ? fastChanged.length : functions.length;
 					for (pos in 0...scanCount) {
 						var i = fastChanged != null ? fastChanged[pos] : pos;
@@ -1044,7 +1044,8 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 						trackedOutput = true;
 						session.borrowedBaseline = template;
 						return template;
-					} else if (midCur == 0 && midPrev == 1 && outIndexOfIn[prefixLen] >= 0) {
+					}
+					if (midCur == 0 && midPrev == 1 && outIndexOfIn[prefixLen] >= 0) {
 						var removeOut = outIndexOfIn[prefixLen];
 						holdHelpers();
 						prevIn.splice(prefixLen, 1);
@@ -1259,7 +1260,7 @@ class IrEnumDynamicDispatch extends IrFunctionPass {
 				default: "";
 			};
 			if (IrVerifier.sameType(candidate, type)
-				|| family && enumDeclarationOf(candidateName, enums) == declaration) candidate;
+				|| (family && enumDeclarationOf(candidateName, enums) == declaration)) candidate;
 		}];
 	}
 

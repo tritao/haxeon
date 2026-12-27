@@ -80,8 +80,8 @@ class DocumentationTools {
 				high = middle;
 		}
 		var candidate:Null<DocumentationComment> = low == 0 ? null : comments[low - 1];
-		return candidate != null
-			&& isDocumentationGap(file.slice(candidate.end, span.start)) ? candidate.documentation : empty();
+		return (candidate != null
+			&& isDocumentationGap(file.slice(candidate.end, span.start))) ? candidate.documentation : empty();
 	}
 
 	public static function empty():Documentation

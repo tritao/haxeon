@@ -12,37 +12,31 @@ abstract NodeInfo(RenderNode) {
 		inline get return this.id;
 	}
 
-
 	/** Where layout placed the node, with the text it shows when that is cut short, or null before layout. */
 	public var resolved:Null<haxeon.ui.ResolvedLayoutItem> {
 		inline get return this.resolved;
 	}
-
 
 	/** Whether the node takes keyboard focus. */
 	public var focusable:Bool {
 		inline get return this.focusable;
 	}
 
-
 	/** Whether the node and its subtree take input. */
 	public var enabled:Bool {
 		inline get return this.enabled;
 	}
-
 
 	/** The widget type its style rules select on, such as "button". */
 	public var styleType:Null<String> {
 		inline get return this.styleType;
 	}
 
-
 	/** Its accessibility role, or null without semantics. */
 	public var role:Null<AccessibilityRole> {
-		inline get return this.semantics == null ? null : this.semantics.role;
+		inline get return this.semantics?.role;
 	}
 
-
 	/** Whether it has the style class `name`. */
-	public inline function hasStyleClass(name:StyleClass):Bool return this.styleClasses.indexOf(name.name) >= 0;
+	public inline function hasStyleClass(name:StyleClass):Bool return this.styleClasses.contains(name.name);
 }

@@ -22,10 +22,12 @@ class SampleInstrument implements InstrumentDefinition {
 	public function new(samples:Array<Float>, sampleRate:Int, channels:Int = 1,
 			rootNote:Int = 60, gain:Float = 1, loopStartFrame:Int = 0,
 			loopEndFrame:Int = 0, ?envelope:DspEnvelopeOptions) {
-		if (samples == null || samples.length == 0) throw BindingError.invalidArgument("SampleInstrument.new",
-			"PCM samples must not be empty");
+		if (samples == null || samples.length == 0) {
+			throw BindingError.invalidArgument("SampleInstrument.new",
+				"PCM samples must not be empty");
+		}
 		this.samples = samples.copy();
-		var env = envelope == null ? DspEnvelopeOptions() : envelope;
+		var env = envelope ?? DspEnvelopeOptions();
 		options = NativeDspSampleOptions();
 		options.struct_size = NativeDspSampleOptions.byteSize();
 		options.sample_rate = sampleRate;
@@ -39,8 +41,10 @@ class SampleInstrument implements InstrumentDefinition {
 
 	/** Creates the instrument on `engine`. */
 	public function createInstrument(engine:DspEngine):DspInstrument {
-		if (engine == null) throw BindingError.invalidArgument("SampleInstrument.createInstrument",
-			"Sample instrument engine must not be null");
+		if (engine == null) {
+			throw BindingError.invalidArgument("SampleInstrument.createInstrument",
+				"Sample instrument engine must not be null");
+		}
 		return engine.createSampleInstrument(options, samples);
 	}
 }

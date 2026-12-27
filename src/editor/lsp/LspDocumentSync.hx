@@ -57,7 +57,7 @@ class LspDocumentSync {
 		The file on disk of the module the running background pass is currently analysing, compared as `comparablePath` gives
 		it (under `diagnosticMutex`), for `joinsBackgroundAnalysis`. Only the actively running target is joined so a request
 		never waits behind unrelated queued modules.
-	**/
+	 **/
 	var activeBackgroundPath:Null<String> = null;
 
 	/** The background pass a foreground request joined (under `diagnosticMutex`), so it yields after the current target. */
@@ -73,7 +73,7 @@ class LspDocumentSync {
 		currently analysing the request's own document, by its path on disk. Cancelling would drop all of the pass's work, and
 		the request would then repeat it from the start. Once the current target finishes, the pass yields to the joined
 		foreground request.
-	**/
+	 **/
 	function joinsBackgroundAnalysis(request:Dynamic):Bool {
 		if (request == null)
 			return false;
@@ -104,7 +104,7 @@ class LspDocumentSync {
 		Whether parsed notification `request` opens a document with the text the editor already holds for that file
 		(`EditorSources.loadedText`), as an editor reopening its last session does: the sources the background pass types are the
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
-	**/
+	 **/
 	function opensUnchangedDocument(protocol:LspProtocol, request:Dynamic):Bool {
 		if (request == null || Reflect.field(request, "method") != "textDocument/didOpen")
 			return false;

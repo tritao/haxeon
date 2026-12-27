@@ -303,8 +303,8 @@ class SourceFile {
 		for (index in 0...length)
 			if (StringTools.fastCodeAt(text, index) >= 0x80) {
 				var encoded = haxe.io.Bytes.ofString(text);
-				return offset + encoded.length <= bytes.length
-					&& bytes.sub(offset, encoded.length).compare(encoded) == 0 ? encoded.length : -1;
+				return (offset + encoded.length <= bytes.length
+					&& bytes.sub(offset, encoded.length).compare(encoded) == 0) ? encoded.length : -1;
 			}
 		if (offset < 0 || offset + length > bytes.length)
 			return -1;
@@ -368,9 +368,9 @@ class SourceFile {
 	 * single-line spans).
 	 */
 	public inline function lineAtFrom(offset:Int, hintLine:Int):Int
-		return offset >= 0 && offset <= byteLength && hintLine > 0 && hintLine <= lineStarts.length
+		return (offset >= 0 && offset <= byteLength && hintLine > 0 && hintLine <= lineStarts.length
 			&& offset >= lineStarts[hintLine - 1]
-			&& (hintLine == lineStarts.length || offset < lineStarts[hintLine]) ? hintLine : lineAt(offset);
+			&& (hintLine == lineStarts.length || offset < lineStarts[hintLine])) ? hintLine : lineAt(offset);
 
 	/** One-based column containing an offset. */
 	public function columnAt(offset:Int):Int {

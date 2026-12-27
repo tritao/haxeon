@@ -92,7 +92,7 @@ class SharedOptions {
 		if (standard)
 			return true;
 		var owner = packages.packageOf(file);
-		return owner != null && StringTools.startsWith(owner, STAND_IN) || ownPackages.packageOf(ownFile) == owner;
+		return (owner != null && StringTools.startsWith(owner, STAND_IN)) || ownPackages.packageOf(ownFile) == owner;
 	}
 
 	/** The null-safety rules of `rules` that may reach a type of `module`, in order. */

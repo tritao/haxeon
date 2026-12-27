@@ -82,8 +82,9 @@ class Document {
 	/** Whether both snapshots hold the same files with the same text. */
 	public function sameText(other:Document):Bool {
 		if (files.length != other.files.length) return false;
-		for (i in 0...files.length)
+		for (i in 0...files.length) {
 			if (files[i].path != other.files[i].path || files[i].text != other.files[i].text) return false;
+		}
 		return true;
 	}
 
@@ -106,15 +107,19 @@ class Document {
 		if (order.length < 2) return Ok(this);
 		final first = order[0];
 		function siblings(nodes:Array<Block>):Bool {
-			if (nodes.indexOf(first) >= 0) {
+			if (nodes.contains(first)) {
 				final members = nodes.filter(node -> node.file == first.file);
 				return order.all(node -> members.remove(node));
 			}
-			for (node in nodes) if (siblings(node.children)) return true;
+			for (node in nodes) {
+				if (siblings(node.children)) return true;
+			}
 			return false;
 		}
-		if (!siblings(roots)) return Err(new Problem(first.start,
-			"Expected distinct current siblings of one file", file: first.file));
+		if (!siblings(roots)) {
+			return Err(new Problem(first.start,
+				"Expected distinct current siblings of one file", file: first.file));
+		}
 		final file = first.file;
 		final bytes = file.bytes;
 		function span(node:Block) {
@@ -147,7 +152,7 @@ class Document {
 		}
 		final inputs = [for (node in order) span(node)];
 		final slots = inputs.copy();
-		slots.sort((a, b) -> a.start - b.start);
+		slots.sort((a, b) -> std.Comparison.compare(a.start, b.start));
 		final changes:Array<Patch> = [];
 		for (i in 0...slots.length) {
 			final slot = slots[i];
@@ -180,8 +185,8 @@ class Document {
 	}
 
 	/** Apply coordinated block edits. The path callback is the same one used for evaluation. */
-	public function restructure(changes:Array<StructureEdit>, path:Block->String,
-			?implicit:Block->Array<String>):Result<Document, Problem> {
+	public function restructure(changes:Array<StructureEdit>, path:(Block) -> String,
+			?implicit:(Block) -> Array<String>):Result<Document, Problem> {
 		if (changes.length == 0) return Ok(this);
 		return new StructureTransaction(this).apply(changes, path, implicit);
 	}
@@ -189,13 +194,19 @@ class Document {
 	/** Set a field on a current block, optionally replacing a different key.
 	    Keep the original spacing and comments between the key and its value. */
 	public function setField(block:Block, name:String, text:String, ?replace:String):Result<Document, Problem> {
-		if (!owns(block)) return Err(new Problem(block.start, "Stale block: expected one of this snapshot",
-			file: block.file));
-		if (!Parser.identifier(name)) return Err(new Problem(block.start, 'Invalid field name "$name"',
-			file: block.file));
+		if (!owns(block)) {
+			return Err(new Problem(block.start, "Stale block: expected one of this snapshot",
+				file: block.file));
+		}
+		if (!Parser.identifier(name)) {
+			return Err(new Problem(block.start, 'Invalid field name "$name"',
+				file: block.file));
+		}
 		final field = block.field(replace ?? name);
 		if (replace != null
-			&& field == null) return Err(new Problem(block.start, "Missing field to replace", file: block.file));
+			&& field == null) {
+			return Err(new Problem(block.start, "Missing field to replace", file: block.file));
+		}
 		if (replace != null && replace != name && block.field(name) != null)
 			return Err(new Problem(block.start, 'Field "$name" already exists', file: block.file));
 		_ = try replacement(text);
@@ -207,13 +218,14 @@ class Document {
 				end: field.end,
 				text: text
 			}];
-			if (field.name != name)
+			if (field.name != name) {
 				changes.push({
 					file: file,
 					start: field.keyStart,
 					end: field.keyStart + field.name.byteLength(),
 					text: name
 				});
+			}
 			return splice(changes);
 		}
 		final bytes = file.bytes;
@@ -285,16 +297,18 @@ class Document {
 	/** Apply patches, each to its own file, and parse the result. */
 	internal function splice(patches:Array<Patch>):Result<Document, Problem> {
 		if (patches.length == 0) return Ok(this);
-		patches.sort((a, b) -> a.start - b.start);
+		patches.sort((a, b) -> std.Comparison.compare(a.start, b.start));
 		final texts:Map<SourceFile, String> = [];
 		for (file in files) {
 			final output = new StringBuilder();
 			var cursor = 0;
-			for (patch in patches) if (patch.file == file) {
-				if (patch.start < cursor) return Err(new Problem(patch.start, "Overlapping edits", file:));
-				output.append(file.slice(cursor, patch.start));
-				output.append(patch.text);
-				cursor = patch.end;
+			for (patch in patches) {
+				if (patch.file == file) {
+					if (patch.start < cursor) return Err(new Problem(patch.start, "Overlapping edits", file:));
+					output.append(file.slice(cursor, patch.start));
+					output.append(patch.text);
+					cursor = patch.end;
+				}
 			}
 			if (cursor == 0 && !patches.exists(patch -> patch.file == file)) continue;
 			output.append(file.slice(cursor, file.bytes.length));

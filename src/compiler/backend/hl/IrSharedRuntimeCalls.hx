@@ -196,7 +196,7 @@ class IrSharedRuntimeCalls {
 		}
 		// A helper may follow its callers. Resolve names during the walk, then build only the missing helpers.
 		var present:Map<String, Bool> = [];
-		var pending:Array<{key:String, make:Void->IrFunction}> = [];
+		var pending:Array<{key:String, make:() -> IrFunction}> = [];
 		// The helper of each runtime function by signature id, so a call site whose helper is known spells no name.
 		var named:Map<String, Map<Int, String>> = [];
 		function helper(name:String, signature:Int):String {
@@ -305,8 +305,7 @@ class IrSharedRuntimeCalls {
 				calls);
 			if (kept != null) {
 				if (!SharedCalls.same(kept, made))
-					throw new compiler.core
-						.InternalError('--check-reuse: the shared runtime calls kept for ${fn.name} differ from its body');
+					throw new compiler.core.InternalError('--check-reuse: the shared runtime calls kept for ${fn.name} differ from its body');
 				made = kept;
 			} else if (queries != null)
 				made = queries.keepSharedCalls(fn, made);
@@ -425,6 +424,6 @@ class SharedCalls {
 				|| left.calls[index].signature != right.calls[index].signature)
 				return false;
 		var a = left.result, b = right.result;
-		return a == b || a != null && b != null && compiler.ir.codec.IrFunctionStateEquality.same(a, b);
+		return a == b || (a != null && b != null && compiler.ir.codec.IrFunctionStateEquality.same(a, b));
 	}
 }

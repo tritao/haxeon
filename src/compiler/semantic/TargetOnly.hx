@@ -70,7 +70,7 @@ class TargetOnly {
 			if (marked(declaration.metadata))
 				return true;
 		return Lambda.exists(program.functions, fn -> marked(fn.metadata))
-			|| program.fields != null && Lambda.exists(program.fields, field -> marked(field.metadata));
+			|| (program.fields != null && Lambda.exists(program.fields, field -> marked(field.metadata)));
 	}
 
 	/**

@@ -37,8 +37,8 @@ class KeyHashTests {
 		// Many near keys, as the dock builds: titles, badge counts, widths. Count lane collisions.
 		var seen:Map<String, Bool> = new Map(), collisions = 0, total = 0;
 		var k = new KeyHash();
-		for (width in 0...400)
-			for (badge in 0...20)
+		for (width in 0...400) {
+			for (badge in 0...20) {
 				for (title in ["Hierarchy", "Sensors", "Console", "Telemetry", "Inspector"]) {
 					k.reset().addString("dock/pane:first").addFloat(width * 0.5).addInt(badge).addString(title);
 					var id = k.a + ":" + k.b;
@@ -47,6 +47,8 @@ class KeyHashTests {
 					seen.set(id, true);
 					total++;
 				}
+			}
+		}
 		expect(collisions == 0, "no collisions among " + total + " keys: " + collisions);
 	}
 }

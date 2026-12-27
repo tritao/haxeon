@@ -70,7 +70,9 @@ class ScopeResource implements Disposable {
 	if (context.patchedPriors().get(previousChild.id.value) != previousChild) return Expect.fail("check 13");
 	if (runs != 2
 		|| context.hasPendingComponentScopes() || root.children.length != 1
-		|| decoration.parent != root) return Expect.fail("check 4");
+		|| decoration.parent != root) {
+		return Expect.fail("check 4");
+	}
 	primary.value = false;
 	context.flushComponentScopes(root);
 	if (runs != 3 || read.hasFieldReaders(0) || !alternate.hasFieldReaders(0)) return Expect.fail("check 6");
@@ -85,7 +87,9 @@ class ScopeResource implements Disposable {
 	store.endFrame();
 	context.pruneComponentScopes(mounted);
 	if (read.hasFieldReaders(0) || primary.hasFieldReaders(0)
-		|| alternate.hasFieldReaders(0)) return Expect.fail("check 5");
+		|| alternate.hasFieldReaders(0)) {
+		return Expect.fail("check 5");
+	}
 	var visible = new Signal<Bool>(true), childSource = new Signal<Int>(0), childRuns = 0;
 	context.beginFrame();
 	var nested = new TrackedScope("parent", () -> {
@@ -103,7 +107,9 @@ class ScopeResource implements Disposable {
 	visible.value = false;
 	context.flushComponentScopes(nestedRoot);
 	if (childRuns != 1 || childSource.hasFieldReaders(0)
-		|| context.hasPendingComponentScopes()) return Expect.fail("check 10");
+		|| context.hasPendingComponentScopes()) {
+		return Expect.fail("check 10");
+	}
 	var resourceChoice = new Signal<Bool>(true);
 	context.beginFrame();
 	var resources = new TrackedScope("resources", () -> {
@@ -182,6 +188,8 @@ class ScopeResource implements Disposable {
 	store.endFrame();
 	context.pruneComponentScopes(new IntNodeMap(16));
 	if (cachedSource.hasFieldReaders(0)
-		|| ScopeResourceLeaf.released != releasedBeforeHide + 1) return Expect.fail("check 18");
+		|| ScopeResourceLeaf.released != releasedBeforeHide + 1) {
+		return Expect.fail("check 18");
+	}
 	context.dispose();
 }

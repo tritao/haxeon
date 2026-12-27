@@ -1,7 +1,6 @@
 package haxeon.platform.input;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.input.TextInputState;
 import haxeon.platform.window.Surface;
 import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKit;

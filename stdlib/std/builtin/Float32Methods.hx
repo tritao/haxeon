@@ -4,7 +4,7 @@ package std.builtin;
 	Float32 methods written in Haxe. A call `value.name(arguments)` on a `Float32` is typed as
 	`Float32Methods.name(value, arguments)` (ADR 0007, section 24). They answer a `Float32`, NaN in and NaN out, except
 	`toFloat`, `toInt`, `isNaN`, and `isFinite`. A static marked `@:onType` is named on the type: `Float32.PI` (section 26).
-**/
+ **/
 class Float32Methods {
 	/** `Float32.MIN`: the least finite `Float32`, approximately -3.4028235e38. */
 	@:onType public static inline final MIN:Float32 = -3.4028234663852886e38;
@@ -88,7 +88,7 @@ class Float32Methods {
 	/**
 		`value.toInt()`: `value` toward zero, as an `Int`. A value beyond the `Int` range gives the nearest bound, and NaN gives 0,
 		so every `Float32` has one answer.
-	**/
+	 **/
 	@:pure public static inline function toInt(value:Float32):Int
 		return (value:Float).toInt();
 }

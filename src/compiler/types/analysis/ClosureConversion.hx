@@ -37,7 +37,7 @@ class ClosureConversion {
 	public function isEmpty():Bool {
 		var made = collected;
 		return made == null
-			|| made.functions.length == 0 && made.storage.length == 0 && made.environments.length == 0;
+			|| (made.functions.length == 0 && made.storage.length == 0 && made.environments.length == 0);
 	}
 
 	public function addFunction(fn:TypedFunction):Void

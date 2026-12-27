@@ -6,7 +6,6 @@ import compiler.core.InternalError;
 import compiler.core.StdlibNames;
 import compiler.ir.IrSsaVariables.IrLocalTypes;
 import compiler.ir.IrBuilder;
-import compiler.ir.gen.IrLoopContext;
 import compiler.ir.Ir.IrType;
 import compiler.ir.Ir.IrValue;
 import compiler.ir.IrBlockId;
@@ -327,8 +326,8 @@ class IrBodyLowering {
 					case TArray(value): value;
 					default: null;
 				};
-				element != null && (IrValueAndArrayLowering.isValueType(gen, element)
-					|| IrValueAndArrayLowering.isNullableValueType(gen, element)) ? {
+				(element != null && (IrValueAndArrayLowering.isValueType(gen, element)
+					|| IrValueAndArrayLowering.isNullableValueType(gen, element))) ? {
 						array: arrId,
 						index: idxId,
 						root: id,
@@ -480,7 +479,7 @@ class IrBodyLowering {
 
 	static function containsLoopJumpInBody(body:TypedBody, id:TypedExprId):Bool {
 		var found = false;
-		var visitStmts:Int->Int->Void = (_, _) -> {};
+		var visitStmts:(Int, Int) -> Void = (_, _) -> {};
 		function visitExpr(eid:TypedExprId):Void {
 			if (found)
 				return;
@@ -1215,7 +1214,7 @@ class IrBodyLowering {
 	 */
 	static function canBreakCurrentLoop(body:TypedBody, start:Int, count:Int):Bool {
 		var found = false;
-		var visitStmts:Int->Int->Void = (_, _) -> {};
+		var visitStmts:(Int, Int) -> Void = (_, _) -> {};
 		function visitExpr(eid:TypedExprId):Void {
 			if (found)
 				return;
@@ -1251,7 +1250,7 @@ class IrBodyLowering {
 
 	static function isLocalReassignedInBody(body:TypedBody, start:Int, count:Int, target:TypedLocal):Bool {
 		var mutated = false;
-		var checkStmts:Int->Int->Void = (_, _) -> {};
+		var checkStmts:(Int, Int) -> Void = (_, _) -> {};
 		function checkExpr(eid:TypedExprId):Void {
 			if (mutated)
 				return;
@@ -1319,7 +1318,7 @@ class IrBodyLowering {
 		if (c.stmtsCount == 1)
 			return true;
 		var used = false;
-		var checkStmts:Int->Int->Void = (_, _) -> {};
+		var checkStmts:(Int, Int) -> Void = (_, _) -> {};
 		function checkExpr(eid:TypedExprId):Void {
 			if (used)
 				return;
@@ -1799,8 +1798,8 @@ class IrBodyLowering {
 						builder.branch(subjectValue, boolPattern ? predicateBlock : nextBlock,
 							boolPattern ? nextBlock : predicateBlock);
 					else {
-						var switchValue = arm.constructorIndex >= 0
-							&& IrSwitchLowering.isEnumType(gen, subjType)
+						var switchValue = (arm.constructorIndex >= 0
+							&& IrSwitchLowering.isEnumType(gen, subjType))
 							? builder.enumIndex(subjectValue) : subjectValue;
 						var caseValue = arm.constructorIndex >= 0
 							? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
@@ -1856,7 +1855,7 @@ class IrBodyLowering {
 			}
 			builder.select(checkBlock);
 			if (!hasDefault
-				&& (tuple || IrSwitchLowering.nullReachesFallback(gen, subjType, nullAsFalse) && !matchesEverything))
+				&& (tuple || (IrSwitchLowering.nullReachesFallback(gen, subjType, nullAsFalse) && !matchesEverything)))
 				IrSwitchLowering.throwUnmatchedNull(gen, builder);
 			else if (!hasDefault && (IrSwitchLowering.isEnumType(gen, subjType) || IrSwitchLowering.isBoolType(subjType)
 				|| matchesEverything))
@@ -2026,8 +2025,8 @@ class IrBodyLowering {
 					builder.branch(subjectValue, boolPattern ? matchBlock : nextBlock,
 						boolPattern ? nextBlock : matchBlock);
 				else {
-					var comparisonValue = arm.constructorIndex >= 0
-						&& IrSwitchLowering.isEnumType(gen, subjType) ? builder.enumIndex(subjectValue) : subjectValue;
+					var comparisonValue = (arm.constructorIndex >= 0
+						&& IrSwitchLowering.isEnumType(gen, subjType)) ? builder.enumIndex(subjectValue) : subjectValue;
 					var caseValue = arm.constructorIndex >= 0
 						? builder.constInt(arm.constructorIndex) : lowerExpr(gen, body, arm.valueExpr, builder,
 						localTypes);
@@ -2129,7 +2128,7 @@ class IrBodyLowering {
 				constants++;
 				keys.push(value);
 			}
-			if (constants < IrSwitchLowering.MIN_INT_TABLE_CASES || catchAll < 0 && !hasFallback)
+			if (constants < IrSwitchLowering.MIN_INT_TABLE_CASES || (catchAll < 0 && !hasFallback))
 				return null;
 			var size = high - low + 1;
 			if (size <= 0 || size > IrSwitchLowering.MAX_INT_TABLE_SIZE
@@ -2212,7 +2211,7 @@ class IrBodyLowering {
 			plan:compiler.ir.gen.IrSwitchLowering.SwitchTablePlan, arms:Array<TypedBodySwitchArm>,
 			subjectLocal:TypedLocal,
 			subjectType:IrType, defaultBlock:IrBlockId, debugBindings:Bool, builder:IrBuilder,
-			localTypes:IrLocalTypes, lowerArm:Int->Void):Void {
+			localTypes:IrLocalTypes, lowerArm:(Int) -> Void):Void {
 		var entryBlocks = [for (_ in arms) builder.createBlock()],
 			matchBlocks = [for (index in 0...arms.length) arms[index].predicates.length == 0
 				? entryBlocks[index] : builder.createBlock()];

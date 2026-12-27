@@ -264,7 +264,6 @@ class WasmLinearRuntime {
 	/** The one body every `__closure_receiver_if_match` native shares. */
 	static inline final CLOSURE_RECEIVER_QUERY = "$closure-receiver-if-match";
 
-
 	/** Bound methods compare by function and receiver, matching HashLink and Wasm GC. */
 	/** The receiver of a bound-method closure whose function is the static closure's, or 0. */
 	static function closureReceiverQuery(name:String):WasmFunction
@@ -410,7 +409,6 @@ class WasmLinearRuntime {
 		}
 	}
 
-
 	public static function append(body:Array<WasmInstruction>, instructions:Array<WasmInstruction>):Void
 		for (instruction in instructions)
 			body.push(instruction);
@@ -521,7 +519,7 @@ class WasmLinearRuntime {
 	}
 
 	/** Pushes whether the box type id that `pushId` pushes is one of `ids`. */
-	static function idIn(builder:WasmFunctionBuilder, pushId:WasmFunctionBuilder->Void, ids:Array<Int>):Void {
+	static function idIn(builder:WasmFunctionBuilder, pushId:(WasmFunctionBuilder) -> Void, ids:Array<Int>):Void {
 		for (index in 0...ids.length) {
 			pushId(builder);
 			builder.i32Const(ids[index]);
@@ -785,7 +783,6 @@ class WasmLinearRuntime {
 			builder.return_();
 		});
 	}
-
 
 	/** Replaces both arguments by their identities (`WasmClosureIdentity`), so a closure equals its casts. */
 	static function unwrapClosures(identity:Null<Int>):Array<WasmInstruction>

@@ -21,7 +21,9 @@ import std.test.Expect;
 	event.phase = UiEventPhase.Target;
 	node.invoke(event);
 	if (seen.join(",") != "target,bubble,target-bubble"
-		|| event.phase != UiEventPhase.Target) return Expect.fail("check 3");
+		|| event.phase != UiEventPhase.Target) {
+		return Expect.fail("check 3");
+	}
 	seen.truncate(0);
 	var descendant = new UiEvent(UiEventKind.Click, target.id);
 	descendant.phase = UiEventPhase.Bubble;
@@ -31,7 +33,9 @@ import std.test.Expect;
 	node.onPointerDownOutside(delivery -> {
 		var current = delivery.currentTarget;
 		if (delivery.phase != UiEventPhase.Target || current == null || !current.equals(node.id)
-			|| !delivery.target.equals(target.id)) throw new Exception("Invalid outside notification delivery");
+			|| !delivery.target.equals(target.id)) {
+			throw new Exception("Invalid outside notification delivery");
+		}
 		outside++;
 	});
 	node.invokePointerDownOutside(new UiEvent(UiEventKind.PointerDown, target.id));

@@ -23,7 +23,7 @@ class SourceLocation {
 	public function new(anchor:Int, start:Int, end:Int, line:Int, column:Int, endLine:Int, endColumn:Int,
 			generatedText:Bool) {
 		if (anchor < 0 || start < 0 || end < start || line < 0 || column < 1 || endLine < line || endColumn < 1
-			|| endLine == line && endColumn < column)
+			|| (endLine == line && endColumn < column))
 			throw new InternalError("Invalid source location");
 		this.anchor = anchor;
 		this.start = start;

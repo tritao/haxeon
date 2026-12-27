@@ -15,9 +15,10 @@ class DescriptionFields {
 	public static function firstUnequal(previous:View, next:View):Null<String> {
 		#if haxeon_ui_explain_rebuilds
 		var nextMirror = Mirror.of(next);
-		for (field in Mirror.of(previous).fields())
+		for (field in Mirror.of(previous).fields()) {
 			if (!same(field.value, nextMirror.field(field.name)))
 				return field.name;
+		}
 		#end
 		return null;
 	}
@@ -28,9 +29,10 @@ class DescriptionFields {
 			var before = Mirror.of(left).fields(), after = Mirror.of(right).fields();
 			if (before.length != after.length)
 				return false;
-			for (index in 0...before.length)
+			for (index in 0...before.length) {
 				if (!same(before[index].value, after[index].value))
 					return false;
+			}
 			return true;
 		}
 		// Reflected Mirror field values have erased runtime types; Equality.equals dispatches Equatable via Dynamic.

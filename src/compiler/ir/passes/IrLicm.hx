@@ -642,7 +642,7 @@ class IrBodyLicm {
 			if (seen.add(value)) {
 				reads[value] = 0;
 				var def = body.definingRow(value);
-				if (def < 0 || !loops.contains(loop, currentBlock[def]) && !isConstOpcode(body.opcode(def))) {
+				if (def < 0 || (!loops.contains(loop, currentBlock[def]) && !isConstOpcode(body.opcode(def)))) {
 					if (integerValue(body, value))
 						liveInts++;
 					else if (floatValue(body, value))

@@ -13,7 +13,7 @@ import haxeon.ui.widgets.text.TextEditorState;
 /**
 	A document can change between the build that described its editor and the projection of that description. NativeKit refuses
 	an update whose text or selection does not fit its document, so the record must take them all from the text it sends.
-**/
+ **/
 @:test function accessibilityTextFitsItsDocument():Void {
 	var fonts = FontCollection.create();
 	defer fonts.dispose();

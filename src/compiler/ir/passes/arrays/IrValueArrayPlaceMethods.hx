@@ -475,7 +475,7 @@ class IrValueArrayPlaceMethods {
 			rows.row(IrOpcode.Equal, output, 0, where);
 		}
 		// A phi of `parts` of the inputs of phi row `row`.
-		function phi(row:Int, output:IrValueId, part:ArrayOptionalScalar->IrValueId, where:IrPosition):Void {
+		function phi(row:Int, output:IrValueId, part:(ArrayOptionalScalar) -> IrValueId, where:IrPosition):Void {
 			var start = rows.poolStart();
 			for (operand in 0...source.operandCount(row)) {
 				var input = source.operand(row, operand), components = optionalScalars.get(input);

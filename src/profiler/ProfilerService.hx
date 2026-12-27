@@ -16,7 +16,7 @@ class ProfilerService {
 	final wake = new Lock();
 	final stopped = new Lock();
 	var session:Null<ProfilerSession>;
-	var emitter:Null<Dynamic->Void>;
+	var emitter:Null<(Dynamic) -> Void>;
 	var workerStarted = false;
 	var stopping = false;
 	var pollIntervalSeconds = 0.1;
@@ -34,7 +34,7 @@ class ProfilerService {
 
 	public function new() {}
 
-	public function setEmitter(@:escaping emitter:Dynamic->Void):Void
+	public function setEmitter(@:escaping emitter:(Dynamic) -> Void):Void
 		this.emitter = emitter;
 
 	public function execute(command:String, arguments:Array<Dynamic>):Dynamic {
@@ -237,7 +237,7 @@ class ProfilerService {
 		allocations since the last push, advance its cursors and take the view delta, and leave out the full
 		aggregates and view. The full snapshots that answer requests leave every cursor alone, so the next push still
 		carries everything since the last one; their timeline is empty and their view delta only shows what is pending.
-	**/
+	 **/
 	function snapshot(current:ProfilerSession, incremental:Bool = false):Dynamic {
 		var lastGc = current.gcStats.last(),
 			metadata = current.metadata;
@@ -351,8 +351,8 @@ class ProfilerService {
 			emittedGcTimestamp = newGcStats[newGcStats.length - 1].timestamp;
 		var allocations = current.allocationSamples,
 			oldestAllocation = allocations.first();
-		var newAllocations = oldestAllocation == null
-			|| restart ? allocations.toArray() : allocations.sliceFrom(emittedAllocationSequence + 1
+		var newAllocations = (oldestAllocation == null
+			|| restart) ? allocations.toArray() : allocations.sliceFrom(emittedAllocationSequence + 1
 			- oldestAllocation.sequence);
 		if (current.allocationSequence > emittedAllocationSequence)
 			emittedAllocationSequence = current.allocationSequence;
@@ -404,7 +404,7 @@ class ProfilerService {
 		var lastGc = current.gcStats.last();
 		return current.timelineSequence > emittedTimelineSequence
 			|| current.allocationSequence > emittedAllocationSequence
-			|| lastGc != null && lastGc.timestamp > emittedGcTimestamp;
+			|| (lastGc != null && lastGc.timestamp > emittedGcTimestamp);
 	}
 
 	function resetStreams():Void {

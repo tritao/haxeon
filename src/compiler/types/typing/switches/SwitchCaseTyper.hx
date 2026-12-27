@@ -112,8 +112,8 @@ class SwitchCaseTyper {
 			classified = tupleTypes == null ? bodyTyper.switchCasePattern(pattern, subjectType,
 				scope) : bodyTyper.switchTuplePattern(pattern, tupleTypes, caseSpan, scope),
 			enumPattern = classified.enumPattern,
-			valueId = classified.isCatchAll
-				|| classified.arrayPattern != null ? subjectId : enumPattern == null
+			valueId = (classified.isCatchAll
+				|| classified.arrayPattern != null) ? subjectId : enumPattern == null
 				? typeCaseConstantId(classified.value,
 				subjectType, constantType, outer) : enumPattern.valueId,
 			enumName:Null<String> = enumPattern == null ? null : enumPattern.enumName,
@@ -142,8 +142,8 @@ class SwitchCaseTyper {
 	function typeCaseConstantId(value:AstExpression, subjectType:CompilerType, constantType:Null<CompilerType>,
 			scope:Scope):TypedExprId {
 		var b = bodyTyper.activeBuilder,
-			type = constantType == null
-				|| compiler.syntax.AstPredicates.isNullExpression(value) ? subjectType : constantType;
+			type = (constantType == null
+				|| compiler.syntax.AstPredicates.isNullExpression(value)) ? subjectType : constantType;
 		return bodyTyper.requireCaseConstantId(b, bodyTyper.coerceId(bodyTyper.typePatternValueId(value, scope, type),
 			type, "switch case", DiagnosticCode.PATTERN_OR_DEFER));
 	}

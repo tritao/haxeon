@@ -43,8 +43,7 @@ class RegistrySourceAcquirer implements SourceAcquirer {
 	public function index(registry:String, name:String):RegistryIndex {
 		var registryDirectory = directory(registry, name), index = RegistryIndex.load(registryDirectory);
 		if (index == null)
-			throw new compiler.core
-				.UsageError('The "$registry" registry is not available: no index at ${Path.join([registryDirectory, "index.json"])}');
+			throw new compiler.core.UsageError('The "$registry" registry is not available: no index at ${Path.join([registryDirectory, "index.json"])}');
 		return index;
 	}
 

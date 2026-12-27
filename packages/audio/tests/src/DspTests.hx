@@ -36,8 +36,9 @@ import nativekit.ffi.NativeKitAudioTypes;
 	if (parameter.rawValue != 7 || waveform.rawValue != 2 || filter.rawValue != 1 || lfo.rawValue != 1
 		|| source.rawValue != 3
 		|| destination.rawValue != 6 || polarity.rawValue != 1 || sourceKind.rawValue != 1
-		|| sourceParameter.rawValue != 0)
+		|| sourceParameter.rawValue != 0) {
 		throw new Exception("DSP enum raw value changed");
+	}
 }
 
 /** A DSP engine renders patches, wavetables and modulation offline. */
@@ -92,9 +93,10 @@ import nativekit.ffi.NativeKitAudioTypes;
 		]);
 		var renderedSamples = target.samples;
 		var containsSignal = false;
-		for (index in 0...32)
+		for (index in 0...32) {
 			if (renderedSamples.getInt32(index * 4) != 0)
 				containsSignal = true;
+		}
 		if (!containsSignal)
 			throw new Exception("Haxe DSP render did not produce a signal");
 		if (renderedSamples.getInt32(48 * 4) != 0)
@@ -106,30 +108,23 @@ import nativekit.ffi.NativeKitAudioTypes;
 		var capabilities = engine.capabilities();
 		if (!capabilities.contains(DspCapabilities.Wavetable)
 			|| !capabilities.contains(DspCapabilities.Lfo)
-			|| !capabilities.contains(DspCapabilities.Modulation))
+			|| !capabilities.contains(DspCapabilities.Modulation)) {
 			throw new Exception("Haxe DSP capabilities omitted modulation support");
+		}
 	} catch (error:Exception) {
-		if (instrument != null)
-			instrument.dispose();
-		if (patch != null)
-			patch.dispose();
-		if (wavetable != null)
-			wavetable.dispose();
-		if (engine != null)
-			engine.dispose();
+		instrument?.dispose();
+		patch?.dispose();
+		wavetable?.dispose();
+		engine?.dispose();
 		throw error;
 	}
-	if (instrument != null)
-		instrument.dispose();
-	if (patch != null)
-		patch.dispose();
-	if (wavetable != null)
-		wavetable.dispose();
-	if (engine != null)
-		engine.dispose();
+	instrument?.dispose();
+	patch?.dispose();
+	wavetable?.dispose();
+	engine?.dispose();
 }
 
-function reject(action:Void->Void):Void {
+function reject(action:() -> Void):Void {
 	var rejected = false;
 	try action() catch (_:Exception) rejected = true;
 	if (!rejected) throw new Exception("Invalid DaisySP configuration was accepted");
@@ -141,7 +136,9 @@ function reject(action:Void->Void):Void {
 	var fm = new DspSourceOptions(DspSourceKind.Fm2).set(DspSourceParameter.Ratio, 3).set(DspSourceParameter.Index,
 		7);
 	if (fm.get(DspSourceParameter.Ratio) != 3
-		|| fm.get(DspSourceParameter.Index) != 7) throw new Exception("DaisySP source controls did not round-trip");
+		|| fm.get(DspSourceParameter.Index) != 7) {
+		throw new Exception("DaisySP source controls did not round-trip");
+	}
 	reject(() -> {
 		fm.set(DspSourceParameter.Damping, 0.5);
 	});
@@ -169,8 +166,10 @@ function reject(action:Void->Void):Void {
 			patch.dispose();
 			var target = new DspRenderTarget(256, 1);
 			engine.render(target, [DspEvent.noteOn(instrument, kind, 60)]);
-			for (i in 0...256) if (!target.samples.getFloat(i * 4).isFinite())
-				throw new Exception("Nonfinite DaisySP managed render");
+			for (i in 0...256) {
+				if (!target.samples.getFloat(i * 4).isFinite())
+					throw new Exception("Nonfinite DaisySP managed render");
+			}
 			engine.render(target, [DspEvent.noteOff(kind)]);
 			for (_ in 0...40) engine.render(target, []);
 			instrument.dispose();

@@ -243,8 +243,8 @@ class ApiModelBuilder {
 				}],
 				result: result,
 				typeParameters: [],
-				constants: decl.constants == null
-				|| decl.constants.length == 0 ? null : [for (constant in decl.constants) {
+				constants: (decl.constants == null
+				|| decl.constants.length == 0) ? null : [for (constant in decl.constants) {
 					var given = null;
 					for (value in entry.constants ?? [])
 						if (value.name == constant.name)
@@ -497,8 +497,8 @@ class ApiModelBuilder {
 				result: typeOf(method.result, () -> types.resultType(signature, scope), method.span, scope),
 				typeParameters: parameters(method.typeParameters ?? [], method.typeConstraints, scope),
 				overrides: overrides,
-				inherited: overrides == null
-				|| hasComment(method.span, method.metadata) ? null : inheritedFrom(overrides, name)};
+				inherited: (overrides == null
+				|| hasComment(method.span, method.metadata)) ? null : inheritedFrom(overrides, name)};
 	}
 
 	/**
@@ -679,8 +679,8 @@ class ApiModelBuilder {
 			case AppliedType(_, arguments):
 				// A generic class, abstract or container: the resolved head, with the arguments as written when it keeps them.
 				var head = ApiTypeEncoder.encode(resolved());
-				head.arguments != null && head.arguments.length == arguments.length
-					&& (head.kind == "named" || head.kind == "builtin") ? {
+				(head.arguments != null && head.arguments.length == arguments.length
+					&& (head.kind == "named" || head.kind == "builtin")) ? {
 						kind: head.kind,
 						path: head.path,
 						arguments: [for (argument in arguments) inner(argument)]

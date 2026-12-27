@@ -128,8 +128,9 @@ class CHeaderEmitter {
 		var output = new StringBuf();
 		for (index in 0...value.length) {
 			var code = value.charCodeAt(index) ?? 0,
-				valid = code >= "0".code && code <= "9".code || code >= "A".code && code <= "Z".code || code >= "a".code
-					&& code <= "z".code;
+				valid = (code >= "0".code && code <= "9".code) || (code >= "A".code && code <= "Z".code)
+					|| (code >= "a".code
+					&& code <= "z".code);
 			if (uppercase && code >= "a".code && code <= "z".code)
 				code = code - "a".code + "A".code;
 			output.addChar(valid ? code : "_".code);

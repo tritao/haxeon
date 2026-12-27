@@ -154,7 +154,7 @@ typedef SemanticAssemblyResult = {
 	final ?lazyRestart:Bool;
 
 	final ?materializeName:(SemanticProgram, String) -> Void;
-	final ?materializeAll:SemanticProgram->Void;
+	final ?materializeAll:(SemanticProgram) -> Void;
 	final ?materializeProgram:() -> AstProgram;
 	final selected:Map<String, Bool>;
 
@@ -319,7 +319,7 @@ class SemanticAssembly {
 	public static function run(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
 			names:Array<String>, lowers:Bool, refreshUnchangedModules:Bool = true,
-			?ensureParsed:Array<ModuleState>->Void):SemanticAssemblyResult {
+			?ensureParsed:(Array<ModuleState>) -> Void):SemanticAssemblyResult {
 		var startedAt = Sys.time() * 1000.0;
 		var facts = context.state.declarationFacts;
 		facts.beginBuild(context.options.checkReuse);
@@ -581,7 +581,7 @@ class SemanticAssembly {
 				previousScope = previousCanonical != null ? previousCanonical.scope : state.canonicalScope(),
 				sameScope = previousScope == built.scope
 					&& ((previousCanonical != null && previousCanonical.aliasRevision == aliasRevision)
-					|| sameRestoredUniverse && previousScope != "");
+					|| (sameRestoredUniverse && previousScope != ""));
 			if (before == null)
 				missingBeforePrints = true;
 			if (!alreadyStored)
@@ -597,7 +597,7 @@ class SemanticAssembly {
 					for (added in update.addedFunctions)
 						addedFunctions.set(added, true);
 					// The walk starts from every function of the project's own modules, and from a library's only where it is reached.
-					if (before != null && (update.beyondFunctions || update.changed && state.packageCode)) {
+					if (before != null && (update.beyondFunctions || (update.changed && state.packageCode))) {
 						if (update.addedFunctions.length > 0 && state.packageCode)
 							reachMayDrop = true;
 						else
@@ -1915,8 +1915,8 @@ class SemanticAssembly {
 		// The record still holds when the walk reached nothing it did not: the program then reaches what the record's walk reached.
 		// One that reached more knows what it added only from this walk, which does not reach all the program does, so a build whose
 		// bodies also name less walks whole.
-		var heldGivers = givers != null && !reachMayDrop
-			&& DemandedBodies.holdsAfter(givers, walk, invalid) ? (walk.extendedGivers ?? givers) : null;
+		var heldGivers = (givers != null && !reachMayDrop
+			&& DemandedBodies.holdsAfter(givers, walk, invalid)) ? (walk.extendedGivers ?? givers) : null;
 		// So does one that changed a declaration: the units may then be marked afresh (`ProgramUnits`), which needs all the program
 		// reaches to tell which library bodies stay.
 		if ((namedLess || declarationsAgain.length > 0) && heldGivers == null)
@@ -2081,7 +2081,7 @@ class SemanticAssembly {
 		}
 		var declared:Null<SymbolMap<Bool>> = null;
 		for (name in invalid.keys())
-			if (demanded.exists(name) || kept(name) && !leftByProgram(name))
+			if (demanded.exists(name) || (kept(name) && !leftByProgram(name)))
 				selected.set(name, true);
 			else {
 				if (declared == null) {
@@ -2106,14 +2106,14 @@ class SemanticAssembly {
 		for (unit => module in defaultUnits) {
 			var state = modules.get(module);
 			if (state == null || selected.exists(unit)
-				|| state.packageCode && !reachedDefaults.exists(SymbolTable.known(unit)))
+				|| (state.packageCode && !reachedDefaults.exists(SymbolTable.known(unit))))
 				continue;
 			if (initialBuild || !hasUnitRecord(facts, unit, module)
-				|| refreshUnchangedModules && invalidModules.exists(module))
+				|| (refreshUnchangedModules && invalidModules.exists(module)))
 				selected.set(unit, true);
 		}
 		var materializeNameFn:Null<(SemanticProgram, String) -> Void> = null;
-		var materializeAllFn:Null<SemanticProgram->Void> = null;
+		var materializeAllFn:Null<(SemanticProgram) -> Void> = null;
 		if (stayLazy) {
 			function resolveLazyModule(target:String):Null<String> {
 				var mod = owners.get(target);
@@ -2760,8 +2760,7 @@ class SemanticAssembly {
 				continue;
 			var changed = facts.firstChanged(record);
 			if (changed >= 0)
-				throw new compiler.core
-					.InternalError('--check-reuse: unit ${facts.name(id)} read ${facts.name(changed)} '
+				throw new compiler.core.InternalError('--check-reuse: unit ${facts.name(id)} read ${facts.name(changed)} '
 					+ '(${facts.aspect(changed)}, changed at ${facts.changedRevision(changed)}, typed at ${record.revision}), '
 					+ "which changed but which the changes since the last check do not lead to");
 		}
@@ -2924,7 +2923,7 @@ class SemanticAssembly {
 	 * functions that are new), and only one that does not decide how the class holds its parameters (`FactAspect.GenericMembers`).
 	 */
 	static function onlyFunctionsChanged(facts:DeclarationFacts, edited:Array<String>, added:Map<String, Bool>,
-			canonicalOf:String->Null<CanonicalModule>):Bool {
+			canonicalOf:(String) -> Null<CanonicalModule>):Bool {
 		function changed(aspect:FactAspect, name:String):Bool {
 			var id = facts.existing(aspect, name);
 			return id >= 0 && facts.changedRevision(id) >= facts.buildRevision;

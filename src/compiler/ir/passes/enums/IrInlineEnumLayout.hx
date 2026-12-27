@@ -361,7 +361,7 @@ class IrInlineEnumLanes {
 	}
 
 	/** Whether the enum's `cases` objects, laid out against `lookup`, would read what these were laid out from. */
-	public function holds(lookup:String->Null<IrObject>, cases:Int):Bool {
+	public function holds(lookup:(String) -> Null<IrObject>, cases:Int):Bool {
 		if (cases != payloads.length)
 			return false;
 		for (index in 0...names.length) {

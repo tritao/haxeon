@@ -59,7 +59,6 @@ class MessagePackSchema {
 	static inline final MAX_ITEMS:Int = 0x100000;
 	static inline final MAX_DEPTH:Int = 128;
 
-
 	function new(final descriptors:Map<String, JsonValue>) {}
 
 	/** Parse and validate a complete compiler-emitted descriptor JSON sidecar. */
@@ -628,7 +627,7 @@ class MessagePackSchema {
 	/**
 		The `Int` a JSON integer is, or null when `value` is not an integer within 32 bits: the writer's `Int` constants
 		are 32-bit, and a wider integer is only a `Float` constant.
-	**/
+	 **/
 	static function intOf(value:Null<JsonValue>):Null<Int> {
 		var integer = value == null ? null : value.asInteger();
 		return integer == null || integer < -2147483648 || integer > 2147483647 ? null : integer.toInt();

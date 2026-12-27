@@ -955,7 +955,7 @@ class IrRuntimeNeeds {
 	 * program's natives are another generation than they were last (`IrStageMemos.runtimeNatives`; -1, outside a session, every
 	 * time), so a build reads the calls of the functions it changed, not the program's.
 	 */
-	public function resolve(natives:Int, call:String->IrRuntimeNeeds):IrRuntimeNeeds {
+	public function resolve(natives:Int, call:(String) -> IrRuntimeNeeds):IrRuntimeNeeds {
 		var known = resolved;
 		if (known != null && natives >= 0 && resolvedFor == natives)
 			return known;
@@ -987,12 +987,12 @@ class IrRuntimeNeeds {
 
 	/** What `fn` needs of the runtime: in a session kept by the function (`RUNTIME_NEEDS`), else read from its body now. */
 	public static function of(fn:IrFunction, stageMemos:Null<compiler.ir.reuse.IrStageMemos>):IrRuntimeNeeds
-		return stageMemos == null
-			|| fn.version == 0 ? read(fn) : IrProgramAssembler.RUNTIME_NEEDS.of(stageMemos).made(fn, read);
+		return (stageMemos == null
+			|| fn.version == 0) ? read(fn) : IrProgramAssembler.RUNTIME_NEEDS.of(stageMemos).made(fn, read);
 
 	/**
 		What a call needs that reaches the runtime native `name`, of a function that is a C native when `cNative`.
-	**/
+	 **/
 	public static function ofCall(cNative:Bool, name:String):IrRuntimeNeeds {
 		var needs = new IrRuntimeNeeds(), flags = 0;
 		if (cNative)
@@ -1031,7 +1031,7 @@ class IrRuntimeNeeds {
 			|| name == "__string_to_lower_case" || name == "__string_to_upper_case")
 			flags |= STRING;
 		if (name == "__string_from_int" || name == "__int64_to_string" || name == "__string_from_f64"
-			|| StringTools.startsWith(name, "__string_concat") && name != "__string_concat")
+			|| (StringTools.startsWith(name, "__string_concat") && name != "__string_concat"))
 			once(needs.fastPaths, name);
 		needs.flags = flags;
 		return needs;

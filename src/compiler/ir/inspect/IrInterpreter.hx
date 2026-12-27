@@ -129,8 +129,8 @@ class IrInterpreter {
 					default:
 						predecessor = current;
 						var index:Int = value(values, body.operand(terminator, 0)), count = body.auxInt(terminator, 1);
-						current = index >= 0
-							&& index < count ? body.auxInt(terminator, 2 + index) : body.auxInt(terminator, 0);
+						current = (index >= 0
+							&& index < count) ? body.auxInt(terminator, 2 + index) : body.auxInt(terminator, 0);
 				}
 			} catch (failure:haxe.Exception) {
 				// A trap is no exception of the interpreted program: its own try blocks do not see it.
@@ -464,8 +464,8 @@ class IrInterpreter {
 				return null;
 			var closure:InterpClosure = cast value,
 				expected:InterpClosure = cast probe;
-			return closure.target == expected.target
-				&& closure.nativeName == expected.nativeName ? closure.receiver : null;
+			return (closure.target == expected.target
+				&& closure.nativeName == expected.nativeName) ? closure.receiver : null;
 		}
 		var typed = IrArrayNatives.parse(name);
 		if (typed != null)
@@ -856,7 +856,7 @@ class IrInterpreter {
 		var array:InterpArray = cast input;
 		// Open structures can view dynamic storage or records of a different shape.
 		if (element.match(Dyn | SharedRef)
-			|| element.match(Structure(_)) && IrTypeTools.isRecordStorage(array.elementType)
+			|| (element.match(Structure(_)) && IrTypeTools.isRecordStorage(array.elementType))
 			|| IrVerifier.sameType(IrTypeTools.runtimeType(element), IrTypeTools.runtimeType(array.elementType)))
 			return array;
 		// The runtimes' message: the storage's element type, then the view's.

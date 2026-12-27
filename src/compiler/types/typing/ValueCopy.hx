@@ -54,7 +54,7 @@ class ValueCopy {
 			|| (declaration.isStruct != true && !hasMetadata(declaration, "value"))
 			|| hasMetadata(declaration, "repr")
 			|| declaration.typeParameters.length != arguments.length
-			|| visiting != null && visiting.indexOf(name) >= 0)
+			|| (visiting != null && visiting.indexOf(name) >= 0))
 			return null;
 		// A generic struct's type parameter field is copied at the type it is stored as, the reference it holds: whatever the
 		// argument, the value in it is only ever replaced, never changed in place (a write through it is rejected), so the

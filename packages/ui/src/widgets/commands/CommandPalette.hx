@@ -32,7 +32,6 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 	/** The kind of component it is, "command-palette". */
 	public static final Kind = StyleType("command-palette");
 
-
 	/** The registry the commands come from; the build context's when null. */
 	public final registry:Null<Shared<CommandRegistry>>;
 
@@ -51,20 +50,20 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 	public final centered:Bool;
 
 	/** Called when the palette closes without a choice. */
-	public final onDismiss:Null<Handler<Void->Void>>;
+	public final onDismiss:Null<Handler<() -> Void>>;
 
 	/** Called with the outcome of each command run. */
-	public final onResult:Null<Handler<CommandResult->Void>>;
+	public final onResult:Null<Handler<(CommandResult) -> Void>>;
 
 	/** A palette searching every registered command, starting with `query`. */
 	public function new(?registry:CommandRegistry, ?invocationContext:CommandContext,
 			x:Float = 0.0, y:Float = 0.0, query:String = "",
-			?onDismiss:Void->Void, ?onResult:CommandResult->Void, centered:Bool = false) {
+			?onDismiss:() -> Void, ?onResult:(CommandResult) -> Void, centered:Bool = false) {
 		this.registry = registry == null ? null : Shared(registry);
 		this.invocationContext = invocationContext == null ? null : Shared(invocationContext);
 		this.x = x;
 		this.y = y;
-		this.query = query == null ? "" : query;
+		this.query = query ?? "";
 		this.centered = centered;
 		this.onDismiss = onDismiss == null ? null : Handler(onDismiss);
 		this.onResult = onResult == null ? null : Handler(onResult);
@@ -93,7 +92,7 @@ struct CommandPalette implements Stateful<CommandPaletteState> implements Equata
 			320).min((model.count() * rowHeight).max(rowHeight));
 		return SearchPicker(model,
 			(_, index, selected, hovered, _) -> model.buildItem(index, selected, hovered), () -> {
-				if (onDismiss != null) onDismiss.call();
+				onDismiss?.call();
 			}, () -> {}, width: 504, rowHeight:, maxListHeight: 320, x:,
 				y: centered ? ((context.viewportHeight - listHeight - 58) / 2).max(8) : y, centered:,
 				label: "Command palette", placeholder: "Search commands", dimBackdrop: true, menuSurface: false,
@@ -125,14 +124,14 @@ private class CommandPaletteModel implements SearchPickerModel {
 	public final commands:Array<Command>;
 	final context:CommandContext;
 	final queryValue:String;
-	final onQuery:String->Void;
-	final onSelection:Int->Void;
+	final onQuery:(String) -> Void;
+	final onSelection:(Int) -> Void;
 
 	public function new(final registry:CommandRegistry, context:CommandContext, query:String, var selected:Int,
-			escaping onQuery:String->Void, escaping onSelection:Int->Void,
-			final onResult:Null<Handler<CommandResult->Void>>, final onDismiss:Null<Handler<Void->Void>>) {
+			escaping onQuery:(String) -> Void, escaping onSelection:(Int) -> Void,
+			final onResult:Null<Handler<(CommandResult) -> Void>>, final onDismiss:Null<Handler<() -> Void>>) {
 		commands = [];
-		this.context = context == null ? CommandContext() : context;
+		this.context = context ?? CommandContext();
 		this.queryValue = query;
 		this.onQuery = onQuery;
 		this.onSelection = onSelection;
@@ -150,13 +149,15 @@ private class CommandPaletteModel implements SearchPickerModel {
 	public function enabledAt(index:Int):Bool return commands[index].isEnabled(context);
 	public function setQuery(value:String):Void onQuery(value);
 	public function firstEnabledIndex():Int {
-		for (index in 0...commands.length) if (enabledAt(index)) return index;
+		for (index in 0...commands.length) {
+			if (enabledAt(index)) return index;
+		}
 		return -1;
 	}
 	public function activate(index:Int):Void {
 		if (index < 0 || index >= commands.length || !enabledAt(index)) return;
 		var result = registry.executeContext(commands[index].id, context);
-		if (onResult != null) onResult.call(result);
+		onResult?.call(result);
 		if (result.succeeded && onDismiss != null) onDismiss.call();
 	}
 	public function navigate(key:UiKey, modifiers:UiModifier, pageSize:Int):Void {
@@ -169,9 +170,11 @@ private class CommandPaletteModel implements SearchPickerModel {
 		var count = key == UiKey.PageUp || key == UiKey.PageDown ? pageSize : 1;
 		var next = selectedIndex();
 		if (next < 0 && step < 0) next = 0;
-		for (_ in 0...count) for (_ in 0...commands.length) {
-			next = (next + step + commands.length) % commands.length;
-			if (enabledAt(next)) break;
+		for (_ in 0...count) {
+			for (_ in 0...commands.length) {
+				next = (next + step + commands.length) % commands.length;
+				if (enabledAt(next)) break;
+			}
 		}
 		selected = next;
 		onSelection(next);
@@ -207,8 +210,10 @@ private struct CommandPaletteItem implements View implements Equatable {
 			Keyed("label", MiddleEllipsisText(label, false, TextStyleOverride.foreground(color)))
 		];
 		if (checked) children.push(Keyed("check", Icon(IconName.Check, Length.rem(0.875), color)));
-		if (shortcut != null) children.push(Keyed("shortcut", Text(shortcut, null,
-			enabled && !selected ? context.theme.tokens.textSecondary : color)));
+		if (shortcut != null) {
+			children.push(Keyed("shortcut", Text(shortcut, null,
+				enabled && !selected ? context.theme.tokens.textSecondary : color)));
+		}
 		return Row(children, rowStyle).build(context);
 	}
 }

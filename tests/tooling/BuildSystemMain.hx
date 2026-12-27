@@ -1152,7 +1152,7 @@ class BuildSystemMain {
 		A watch's edit build leaves work for when the watch is idle (`BuildSession.whenIdle`): the latest under each key, in the order
 		first left, once. It drops the action's recorded fingerprint first (`ActionFingerprint.forget`), so a build in between reruns
 		the action rather than taking outputs it did not see for up to date.
-	**/
+	 **/
 	static function testIdleWork():Void {
 		var session = new BuildSession(), ran:Array<String> = [];
 		session.whenIdle("a", () -> ran.push("a1"));
@@ -1593,7 +1593,7 @@ class BuildSystemMain {
 	/**
 		An action that always runs (a delegated CMake build) is not fingerprinted by its inputs before it runs: the actions after
 		it see what it produced, so they rerun when its outputs change and stay up to date when it had nothing to do.
-	**/
+	 **/
 	static function testAlwaysRunFingerprintsWhatItProduced():Void {
 		var root = temporaryDirectory("always-run-produced"),
 			buildRoot = Path.join([root, "build"]),
@@ -1649,7 +1649,7 @@ class BuildSystemMain {
 	/**
 		A step under a shared tree's lock holds a worker slot while it runs, so `--jobs` bounds the native builds, but not while
 		it waits for another build's lock: then a ready action takes the slot.
-	**/
+	 **/
 	static function testSharedLockSlots():Void {
 		if (!cmakeAvailable())
 			return;
@@ -1818,7 +1818,7 @@ class BuildSystemMain {
 		haxeon-locked.cmake skips a step that another build ran successfully after this build began, and only then: a run from
 		before this build, a failed run, a different command, a later run of another command of the same step or of an earlier
 		step, or a missing output all mean the step runs.
-	**/
+	 **/
 	static function testLockedStepsCoalesce():Void {
 		if (!cmakeAvailable())
 			return;
@@ -1973,7 +1973,7 @@ class BuildSystemMain {
 	/**
 		A failed toolchain probe is not taken for done: the script records the failure without a stamp, and lowering deletes a
 		mark that records a failure or another CMake version, so the next build probes again.
-	**/
+	 **/
 	static function testToolchainProbeRetries():Void {
 		if (!cmakeAvailable())
 			return;
@@ -2049,7 +2049,7 @@ class BuildSystemMain {
 	/**
 		Windows: a tree configured for the first time with the probe's seed takes the probe's compiler and runs no compiler
 		detection of its own; a seed from another CMake version is not used.
-	**/
+	 **/
 	static function testSeededTreeSkipsDetection():Void {
 		if (Sys.systemName() != "Windows" || !cmakeAvailable()
 			|| !build.native.MsvcEnvironment.ensure(build.Target.TargetArch.X64))
@@ -2149,7 +2149,7 @@ class BuildSystemMain {
 		A package that leaves a project (or loses its native code) leaves its published directory behind, which programs put on
 		their library path: the next build removes it, and only directories that haxeon-publish.cmake made. A package the
 		project still builds natively but that lost its CMake project keeps its directory, without the libraries it published.
-	**/
+	 **/
 	static function testNativePackagePrune():Void {
 		if (!cmakeAvailable())
 			return;
@@ -2254,7 +2254,7 @@ class BuildSystemMain {
 	/**
 		A tree configures once the trees it builds on are configured, while they still build; its build waits for theirs. The
 		plan merges the actions several packages lower (the toolchain probe) into one, and refuses ones that differ.
-	**/
+	 **/
 	static function testNativeConfigureOrderingAndDedupe():Void {
 		var root = Path.normalize(temporaryDirectory("native-ordering")),
 			app = Path.join([root, "app"]),

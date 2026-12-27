@@ -16,8 +16,6 @@ abstract Class<T>(runtime.TypeDescriptor) {
 		inline get return cast this.base;
 	}
 
-
-
 	/** The class's instance fields: its own methods, then its own variables, then its base's, each in declaration order. */
 	public inline function instanceFields():Array<String>
 		return this.instanceFields();

@@ -110,8 +110,8 @@ class HxiWrapperEmitter {
 					}
 			var entryPair = HxiCallbackEmitter.entryCallbackPair(parameters, fn.arguments, abi, declarations, profile);
 			HxiCNativeEmitter.emitCNative(output, library, fn.symbol, signature, fn.blocking);
-			var frame = entryPair == null
-				&& projectedFunction.hasOutputParameters ? frameOutputs(parameters, abi, profile) : [];
+			var frame = (entryPair == null
+				&& projectedFunction.hasOutputParameters) ? frameOutputs(parameters, abi, profile) : [];
 			if (entryPair == null)
 				output.add('extern function $rawName(${[for (index in 0...argumentTypes.length) 'arg$index:${argumentTypes[index]}'].join(", ")}):$resultType;\n');
 			if (frame.length > 0) {
@@ -508,9 +508,9 @@ class HxiWrapperEmitter {
 		them as NativeSpans, by parameter index: one with plain or structure
 		inputs and at least one array of fixed-layout scalars, returning a plain
 		value. Null for any other function.
-	**/
-	public static function spanCompanionInputs(semantics:compiler.ffi.hxi.HxiSemantics
-		.HxiSemanticFunction):Null<Map<Int, String>> {
+	 **/
+	public static function spanCompanionInputs(semantics:compiler.ffi
+		.hxi.HxiSemantics.HxiSemanticFunction):Null<Map<Int, String>> {
 		switch semantics.result {
 			case PlainValue(VoidValue | IntegerValue(_, _) | EnumerationValue(_, _,
 				_) | FloatValue(_) | Boolean32Value | HandleValue(_)):
@@ -547,7 +547,7 @@ class HxiWrapperEmitter {
 		NativeSpan reaches it through `borrow`, which checks its owner once. Each
 		count is the length of its span; spans sharing a count must have equal
 		lengths.
-	**/
+	 **/
 	static function emitSpanCompanion(output:StringBuf, library:String, symbol:String, signature:String, blocking:Bool,
 			nativeName:String, publicName:String,
 			parameters:Array<HxiParameter>, rawArgumentTypes:Array<String>, resultType:String, resultAbi:HxiAbiValue,
@@ -642,7 +642,7 @@ class HxiWrapperEmitter {
 		and `Float`. Null for values a span cannot hold. A `readable` span is
 		read element by element from Haxe, which native scalar types cannot be
 		returned to yet, so it holds only `Int`, `Int64`, and `Float`.
-	**/
+	 **/
 	public static function spanElementType(value:HxiAbiValue, readable:Bool = false):Null<String>
 		return if (readable) switch value {
 			case IntegerValue(32, _) | EnumerationValue(_, 32, _): "Int";
@@ -677,7 +677,7 @@ class HxiWrapperEmitter {
 		learn the sizes, then again to fill them; with it the first call gets
 		storage of that capacity and the second happens only when some output
 		reported more than it was given.
-	**/
+	 **/
 	static function emitOutputWrapper(output:StringBuf, nativeName:String, publicName:String,
 			parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>,
 			rawArgumentTypes:Array<String>, resultType:String, abi:HxiAbi, profile:HxiProjectionProfile, library:String,
@@ -751,9 +751,9 @@ class HxiWrapperEmitter {
 						arguments.push('${parameter.name}:${info.haxeType}');
 					var inOut = parameter.direction.match(InOut),
 						inFrame = frame.indexOf(index) >= 0;
-					var nativeValue = info.handle
+					var nativeValue = (info.handle
 						|| info.flagsMask != null
-						|| info.enumDecoder != null ? '${parameter.name}.rawValue' : info.code == 15
+						|| info.enumDecoder != null) ? '${parameter.name}.rawValue' : info.code == 15
 						? '(${parameter.name} ? 1 : 0)' : parameter.name;
 					if (info.structure)
 						setup.push('var $local:${info.haxeType} = ${inOut ? parameter.name : "new " + info.haxeType + "()"};');
@@ -978,8 +978,8 @@ class HxiWrapperEmitter {
 			output.add('\treturn ${values[0].expression};\n');
 		else {
 			var resultValues:Array<String> = resultType == "Void" ? [] : [
-				ownedHandleResult == null && aggregateResultType == null && nativeResultMask == null
-					&& nativeResultDecoder == null ? "__status" : "__managed_result"
+				(ownedHandleResult == null && aggregateResultType == null && nativeResultMask == null
+					&& nativeResultDecoder == null) ? "__status" : "__managed_result"
 			];
 			for (value in values)
 				resultValues.push(value.expression);
@@ -991,7 +991,7 @@ class HxiWrapperEmitter {
 	/**
 		Declares or reassigns a queried output's storage for `__capacity_<name>`:
 		a byte buffer always has storage, an array has none at zero capacity.
-	**/
+	 **/
 	static function queriedStorage(query:QueriedOutput, declare:Bool):String {
 		var storage = '__out_${query.name}',
 			capacity = '__capacity_${query.name}',
@@ -1108,8 +1108,8 @@ class HxiWrapperEmitter {
 						valueType = outputInfo(parameter, abi, profile).haxeType;
 				case In | InArray(_) | OutArray(_) | OutBuffer(_):
 			}
-		return resultType == "Void"
-			&& count == 1 ? valueType : count == 0 ? resultType : HxiNameValidator.upperFirst(name) + "OutResult";
+		return (resultType == "Void"
+			&& count == 1) ? valueType : count == 0 ? resultType : HxiNameValidator.upperFirst(name) + "OutResult";
 	}
 
 	public static function byteArrayParameter(parameters:Array<compiler.ffi.hxi.HxiModel.HxiParameter>):Null<Int> {
@@ -1235,8 +1235,8 @@ class HxiWrapperEmitter {
 			return HxiCNativeEmitter.nativeFlagsRead(element.haxeType, read, element.flagsMask);
 		if (element.enumDecoder != null)
 			return '${element.enumDecoder}($read)';
-		return element.haxeType == "Int" || element.haxeType == "Float"
-			|| element.haxeType == "Int64" ? read : 'cast $read';
+		return (element.haxeType == "Int" || element.haxeType == "Float"
+			|| element.haxeType == "Int64") ? read : 'cast $read';
 	}
 
 	static function isByteElement(type:compiler.ffi.hxi.HxiModel.HxiType):Bool

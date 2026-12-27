@@ -14,7 +14,7 @@ import compiler.ir.Ir.IrNative;
 
 /** Byte-addressed scalar and reference access for Wasm32 inline arrays. */
 class WasmLinearValueArrays {
-	static inline var MAX_LINEAR_BYTES = 0x7ffffff0;
+	static inline final MAX_LINEAR_BYTES = 0x7ffffff0;
 
 	public static function register(context:WasmLinearContext, used:Map<String, Bool>):Void {
 		WasmLinearLaneStorage.register(context);

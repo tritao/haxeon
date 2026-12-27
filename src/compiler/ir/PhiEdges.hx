@@ -1,11 +1,9 @@
 package compiler.ir;
 
 import compiler.ir.IrBody;
-import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch.IrValueMarks;
 import compiler.ir.IrPosition;
-import compiler.ir.IrValueId;
 
 /**
  * Gives each branch-to-phi edge a block for its parallel copies without mutating cached SSA (`splitBody`), with tables kept

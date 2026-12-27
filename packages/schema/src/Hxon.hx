@@ -24,7 +24,7 @@ internal enum BindShape {
 
 /** Serialize a plain record as a single HXON block. Use one authoritative schema per call. */
 @:generic function encode<T>(value:T, ?schema:Schema, ?context:Context):Result<String, String> {
-	final contract = schema == null ? try Schema.derive<T>() : schema;
+	final contract = schema ?? try Schema.derive<T>();
 	final built = buildBindShape<T>();
 	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
 	final json = try {
@@ -37,7 +37,7 @@ internal enum BindShape {
 
 /** Resolve one HXON block into a typed record, including schema defaults and expressions. */
 @:generic function decode<T>(source:String, ?schema:Schema, ?context:Context):Result<T, String> {
-	final contract = schema == null ? try Schema.derive<T>() : schema;
+	final contract = schema ?? try Schema.derive<T>();
 	final built = buildBindShape<T>();
 	final ctx = context ?? (built.hasQuantities ? Units.si() : new Context());
 	final tree = try payload(contract, source, ctx, built.hasQuantities);
@@ -49,7 +49,7 @@ internal enum BindShape {
  * Derive a schema directly from struct `T` (via `Schema.fromStruct`) and bind an HXON source
  * document into a typed `Binding<T>` with full provenance, validation, and lossless editing.
  */
-@:generic function bindStruct<T>(source:String, ?context:Context, ?path:Block->String,
+@:generic function bindStruct<T>(source:String, ?context:Context, ?path:(Block) -> String,
 		?rootKind:String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
 	final schema = try Schema.fromStruct(info, rootKind);
@@ -67,7 +67,7 @@ internal enum BindShape {
  * directives into a typed `Binding<T>`.
  */
 @:generic function bindStructWithImports<T>(source:String, @:escaping resolve:ImportResolver, ?context:Context,
-		?path:Block->String, ?rootKind:String, sourcePath:String = ""):Result<Binding<T>, String> {
+		?path:(Block) -> String, ?rootKind:String, sourcePath:String = ""):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
 	final schema = try Schema.fromStruct(info, rootKind);
 	final built = buildBindShapeFromInfo(info);
@@ -80,7 +80,7 @@ internal enum BindShape {
 }
 
 /** Derive a schema directly from struct `T` and bind a parsed `Document` into a typed `Binding<T>`. */
-@:generic function bindStructDocument<T>(doc:Document, ?context:Context, ?path:Block->String,
+@:generic function bindStructDocument<T>(doc:Document, ?context:Context, ?path:(Block) -> String,
 		?rootKind:String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
 	final schema = try Schema.fromStruct(info, rootKind);
@@ -91,7 +91,7 @@ internal enum BindShape {
 
 /** Bind a complete HXON hierarchy to a typed snapshot, retaining its source and reference graph. */
 @:generic function bind<T>(source:String, schema:Schema, context:Context,
-		path:Block->String):Result<Binding<T>, String> {
+		path:(Block) -> String):Result<Binding<T>, String> {
 	final doc = switch Document.parse(source) {
 		case Ok(value): value;
 		case Err(problem): return Err(problem.describe(source));
@@ -103,7 +103,7 @@ internal enum BindShape {
  * Bind a document and the files it imports as one hierarchy. `resolve` supplies the text of each file from its path, relative to
  * the document or continuing `sourcePath` when given; the host decides what a path means and which it allows.
  */
-@:generic function bindWithImports<T>(source:String, schema:Schema, context:Context, path:Block->String,
+@:generic function bindWithImports<T>(source:String, schema:Schema, context:Context, path:(Block) -> String,
 		@:escaping resolve:ImportResolver, sourcePath:String = ""):Result<Binding<T>, String> {
 	final doc = switch Document.parseWithImports(source, resolve, sourcePath) {
 		case Ok(value): value;
@@ -114,12 +114,13 @@ internal enum BindShape {
 
 /** Bind a parsed document to a typed snapshot. */
 @:generic function bindDocument<T>(doc:Document, schema:Schema, context:Context,
-		path:Block->String):Result<Binding<T>, String> {
+		path:(Block) -> String):Result<Binding<T>, String> {
 	final info = typeInfo<T>();
 	return bindDocumentWithInfo<T>(doc, schema, context, path, info, buildBindShapeFromInfo(info));
 }
 
-@:generic internal function bindDocumentWithInfo<T>(doc:Document, schema:Schema, context:Context, path:Block->String,
+@:generic internal function bindDocumentWithInfo<T>(doc:Document, schema:Schema, context:Context,
+		path:(Block) -> String,
 		info:TypeInfo, built:{
 			shape:BindShape,
 			records:Map<String, Map<String, BindShape>>,
@@ -143,7 +144,9 @@ internal enum BindShape {
 }
 
 internal function hasBlockHeaderFields(fields:std.collections.ReadonlyArray<runtime.TypeInfo.TypeInfoNode>):Bool {
-	for (f in fields) if (f.name == "header" && StructSchema.isBlockHeader(f)) return true;
+	for (f in fields) {
+		if (f.name == "header" && StructSchema.isBlockHeader(f)) return true;
+	}
 	return false;
 }
 
@@ -157,9 +160,11 @@ internal function collectHeaderKinds(rootKind:String,
 		for (f in item.fields) {
 			if (!f.type.startsWith("Array<") || !f.type.endsWith(">")) continue;
 			var elem:Null<runtime.TypeInfo.TypeInfoNode> = null;
-			for (arg in f.arguments) if (arg.name == "element") {
-				elem = arg;
-				break;
+			for (arg in f.arguments) {
+				if (arg.name == "element") {
+					elem = arg;
+					break;
+				}
 			}
 			final childKind = StructSchema.effectiveFieldName(f);
 			if (elem == null || elem.fields.length == 0 || result.exists(childKind)) continue;
@@ -202,18 +207,22 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 			final t = cur.type;
 			if (t.startsWith("Null<") && t.endsWith(">")) {
 				var found = null;
-				for (arg in cur.arguments) if (arg.name == "element") {
-					found = arg;
-					break;
+				for (arg in cur.arguments) {
+					if (arg.name == "element") {
+						found = arg;
+						break;
+					}
 				}
 				if (found == null) break;
 				wrappers.push("Null");
 				cur = found;
 			} else if (t.startsWith("Array<") && t.endsWith(">")) {
 				var found = null;
-				for (arg in cur.arguments) if (arg.name == "element") {
-					found = arg;
-					break;
+				for (arg in cur.arguments) {
+					if (arg.name == "element") {
+						found = arg;
+						break;
+					}
 				}
 				if (found == null) break;
 				wrappers.push("List");
@@ -225,9 +234,11 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 					break;
 				}
 				var found = null;
-				for (arg in cur.arguments) if (arg.name == "representation") {
-					found = arg;
-					break;
+				for (arg in cur.arguments) {
+					if (arg.name == "representation") {
+						found = arg;
+						break;
+					}
 				}
 				if (found == null) break;
 				cur = found;
@@ -235,7 +246,9 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 					isFloatAbstract = true;
 					break;
 				}
-			} else break;
+			} else {
+				break;
+			}
 		}
 		if (quantity == null && !isFloatAbstract && annotatedQuantity
 			&& (cur.type == "Float" || cur.type == "native-scalar:f32")) {
@@ -251,11 +264,13 @@ internal function buildBindShapeFromInfo(info:TypeInfo):{
 		} else if (cur.fields.length > 0) {
 			final childMap:Map<String, BindShape> = [];
 			records.set(cur.type, childMap);
-			for (child in cur.fields) pending.push({
-				node: child,
-				target: childMap,
-				key: StructSchema.effectiveFieldName(child)
-			});
+			for (child in cur.fields) {
+				pending.push({
+					node: child,
+					target: childMap,
+					key: StructSchema.effectiveFieldName(child)
+				});
+			}
 			BindShape.Record(cur.type, childMap);
 		} else {
 			BindShape.Scalar;
@@ -302,13 +317,16 @@ internal function adaptForBind(tree:JsonValue, shape:BindShape, records:Map<Stri
 							return Err('Quantity dimension mismatch: expected "$expectedDim", found "$actualDim"');
 						final unit = context.units.get(canonicalUnit);
 						if (unit == null || unit.dimension != expectedDim || !(unit.factor > 0.0)
-							|| !unit.factor.isFinite())
+							|| !unit.factor.isFinite()) {
 							return Err('Unit context does not define canonical unit "$canonicalUnit" for dimension "$expectedDim"');
+						}
 						final si = rawAmount / unit.factor;
 						if (!si.isFinite())
 							return Err('Non-finite quantity conversion for dimension "$expectedDim"');
 						Ok(Number(si));
-					} else Err('Expected quantity of dimension "$expectedDim"');
+					} else {
+						Err('Expected quantity of dimension "$expectedDim"');
+					}
 				default: Err('Expected quantity of dimension "$expectedDim"');
 			}
 		case FloatAbstract:
@@ -323,7 +341,9 @@ internal function adaptForBind(tree:JsonValue, shape:BindShape, records:Map<Stri
 							case [Number(_) | Integer(_), Text(_)]: Ok(amount);
 							default: Ok(tree);
 						}
-					} else Ok(tree);
+					} else {
+						Ok(tree);
+					}
 				default: Ok(tree);
 			}
 		case Nullable(element):
@@ -383,7 +403,9 @@ internal function checkFields(input:JsonValue, output:JsonValue, path:String):Re
 		case Object(fields):
 			final retained = output.asObject();
 			if (retained == null) return Err('Expected record at $path');
-			for (field in retained) if (!fields.has(field.name)) return Err('Missing field $path.${field.name}');
+			for (field in retained) {
+				if (!fields.has(field.name)) return Err('Missing field $path.${field.name}');
+			}
 			for (field in fields) {
 				final key = path + "." + field.name;
 				final target = output.field(field.name);
@@ -480,7 +502,7 @@ internal function identifier(name:String):Bool {
 	if (name.length == 0) return false;
 	var first = true;
 	for (c in name.utf16Units()) {
-		if (!(c == 95 || c >= 65 && c <= 90 || c >= 97 && c <= 122 || !first && c >= 48 && c <= 57)) return false;
+		if (!(c == 95 || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (!first && c >= 48 && c <= 57))) return false;
 		first = false;
 	}
 	return true;

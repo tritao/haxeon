@@ -49,7 +49,7 @@ class Diagnostic {
 
 	public var renderedIn:Null<String> = null;
 
-	public function new(code:DiagnosticCode, message, span, ?severity:DiagnosticSeverity = Error,
+	public function new(code:DiagnosticCode, message, span, severity:DiagnosticSeverity = Error,
 			?fixes:Array<DiagnosticFix>,
 			?unresolvedName:UnresolvedName) {
 		// A name the module may not use as written resolves to a marker that matches nothing, so whichever check rejects it

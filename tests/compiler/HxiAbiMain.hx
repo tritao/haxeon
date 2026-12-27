@@ -19,8 +19,8 @@ class HxiAbiMain {
 		expectInteger(linux.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_long")), 64, Signed);
 		expectInteger(windows.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_long")), 32, Signed);
 		expectInteger(linux.classify(compiler.ffi.hxi.HxiModel.HxiType.Primitive("c_char")), 8, PlainChar);
-		switch linux.classify(compiler.ffi.hxi.HxiModel.HxiType
-			.Nullable(compiler.ffi.hxi.HxiModel.HxiType.Primitive("utf8"))) {
+		switch linux.classify(compiler.ffi
+			.hxi.HxiModel.HxiType.Nullable(compiler.ffi.hxi.HxiModel.HxiType.Primitive("utf8"))) {
 			case Utf8Value(true):
 			case _:
 				throw "nullable UTF-8 ABI did not retain its contract";

@@ -7,8 +7,8 @@ import compiler.types.TypedAst;
  * that walks typed code and cares about a few kinds of node, which it matches itself before handing the rest here.
  */
 class TypedChildren {
-	public static function ofStatement(item:TypedStatement, expression:TypedExpression->Void,
-			statements:Array<TypedStatement>->Void):Void
+	public static function ofStatement(item:TypedStatement, expression:(TypedExpression) -> Void,
+			statements:(Array<TypedStatement>) -> Void):Void
 		switch item {
 			case TDeclare(_, _, _), TReturnVoid(_), TBreak(_), TContinue(_), TIncrement(_, _, _, _),
 				TCapturedIncrement(_, _, _, _):
@@ -53,8 +53,8 @@ class TypedChildren {
 				statements(defaultBranch);
 		}
 
-	public static function ofExpression(item:TypedExpressionKind, expression:TypedExpression->Void,
-			statements:Array<TypedStatement>->Void):Void
+	public static function ofExpression(item:TypedExpressionKind, expression:(TypedExpression) -> Void,
+			statements:(Array<TypedStatement>) -> Void):Void
 		switch item {
 			case TIntLiteral(_), TInt64Literal(_, _), TFloatLiteral(_), TStringLiteral(_), TRuntimeDataAddress(_),
 				TBoolLiteral(_),

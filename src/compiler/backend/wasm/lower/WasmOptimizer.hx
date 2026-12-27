@@ -43,8 +43,8 @@ class WasmOptimizer {
 	 */
 	public static function compactLocals(body:Array<WasmInstruction>, locals:Array<WasmLocal>, parameters:Int,
 			arena:Arena,
-			functionType:Int->WasmFunctionType, ?structFieldCount:Int->Int,
-			?callIndirectType:Int->Null<WasmFunctionType>):{
+			functionType:(Int) -> WasmFunctionType, ?structFieldCount:(Int) -> Int,
+			?callIndirectType:(Int) -> Null<WasmFunctionType>):{
 				body:Array<WasmInstruction>,
 				locals:Array<WasmLocal>
 			} {
@@ -593,9 +593,9 @@ class WasmOptimizer {
 	}
 
 	/** One round of `compactLocals`' rewrites, or null when none applies. */
-	static function forward(body:Array<WasmInstruction>, functionType:Int->WasmFunctionType,
-			structFieldCount:Null<Int->Int>,
-			callIndirectType:Null<Int->Null<WasmFunctionType>>):Null<Array<WasmInstruction>> {
+	static function forward(body:Array<WasmInstruction>, functionType:(Int) -> WasmFunctionType,
+			structFieldCount:Null<(Int) -> Int>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Null<Array<WasmInstruction>> {
 		var readCounts:Map<Int, Int> = [], writes:Map<Int, Int> = [];
 		for (instruction in body)
 			switch instruction {
@@ -676,8 +676,8 @@ class WasmOptimizer {
 	 * as it found it without reaching below it, or -1.
 	 */
 	static function onlyRead(body:Array<WasmInstruction>, write:Int, local:Int,
-			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>,
-			callIndirectType:Null<Int->Null<WasmFunctionType>>):Int {
+			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
 		var height = 0, end = Std.int(Math.min(body.length, write + 1 + FORWARD_WINDOW));
 		for (index in write + 1...end) {
 			var instruction = body[index];
@@ -700,8 +700,8 @@ class WasmOptimizer {
 	 * and nothing on the way writes a local it reads. Null otherwise.
 	 */
 	static function sinkToRead(body:Array<WasmInstruction>, write:Int, local:Int, settled:Int,
-			functionType:Int->WasmFunctionType, structFieldCount:Null<Int->Int>,
-			callIndirectType:Null<Int->Null<WasmFunctionType>>):Null<{
+			functionType:(Int) -> WasmFunctionType, structFieldCount:Null<(Int) -> Int>,
+			callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Null<{
 				start:Int,
 				read:Int
 			}> {
@@ -756,8 +756,8 @@ class WasmOptimizer {
 		};
 
 	/** A straight-line instruction's operands popped (high byte) and results pushed (low byte), or -1 when unknown. */
-	static function stackEffect(instruction:WasmInstruction, functionType:Int->WasmFunctionType,
-			structFieldCount:Null<Int->Int>, callIndirectType:Null<Int->Null<WasmFunctionType>>):Int {
+	static function stackEffect(instruction:WasmInstruction, functionType:(Int) -> WasmFunctionType,
+			structFieldCount:Null<(Int) -> Int>, callIndirectType:Null<(Int) -> Null<WasmFunctionType>>):Int {
 		inline function effect(pops:Int, pushes:Int):Int
 			return (pops << 8) | pushes;
 		return switch instruction {

@@ -13,17 +13,17 @@ import std.text.StringBuilder;
  */
 class LineCutter {
 	/** Lines longer than this many code points are cut into bounded pieces. */
-	public static inline var threshold:Int = 8192;
+	public static inline final threshold:Int = 8192;
 
 	/** Target code-point length for each piece. */
-	public static inline var target:Int = 4096;
+	public static inline final target:Int = 4096;
 
 	/** Edited pieces shorter than this merge with an adjacent piece of the same line. */
-	public static inline var minimum:Int = 1024;
+	public static inline final minimum:Int = 1024;
 
-	static inline var search:Int = 1024;
-	static inline var context:Int = 8;
-	static inline var directionScan:Int = 65536;
+	static inline final search:Int = 1024;
+	static inline final context:Int = 8;
+	static inline final directionScan:Int = 65536;
 
 	/**
 	 * Computes piece lengths covering `characters` code points starting at `start`.
@@ -75,14 +75,16 @@ class LineCutter {
 			|| (code >= 0x66e && code <= 0x6d5) || (code >= 0x6fa && code <= 0x6ff)
 			|| (code >= 0x700 && code <= 0x7ff && code != 0x70f) || (code >= 0x8a0 && code <= 0x8c9)
 			|| (code >= 0xfb1d && code <= 0xfdff) || (code >= 0xfe70 && code <= 0xfefc)
-			|| (code >= 0x10800 && code <= 0x10fff) || (code >= 0x1e800 && code <= 0x1efff))
+			|| (code >= 0x10800 && code <= 0x10fff) || (code >= 0x1e800 && code <= 0x1efff)) {
 			return -1;
+		}
 		if ((code >= 0xc0 && code <= 0x2af && code != 0xd7 && code != 0xf7)
 			|| (code >= 0x370 && code <= 0x58f && code != 0x37e) || (code >= 0x900 && code <= 0x1fff)
 			|| (code >= 0x3040 && code <= 0xd7ff) || (code >= 0xf900 && code <= 0xfaff)
 			|| (code >= 0xff21 && code <= 0xff3a) || (code >= 0xff41 && code <= 0xff5a)
-			|| (code >= 0x20000 && code <= 0x3ffff))
+			|| (code >= 0x20000 && code <= 0x3ffff)) {
 			return 1;
+		}
 		return 0;
 	}
 
@@ -138,10 +140,11 @@ class LineCutter {
 	static function acceptable(tier:Int, before:Int, after:Int, sign:Int):Bool {
 		if (tier == 0)
 			return isSpace(before) && !isSpace(after);
-		if (tier == 1)
+		if (tier == 1) {
 			return (isIdeograph(before) && isIdeograph(after)) || before == 0x2d
 				|| (before >= 0x2010 && before <= 0x2014) || before == 0x2c || before == 0x3b
 				|| before == 0x7d || before == 0x5d || before == 0x29;
+		}
 		if (tier == 2)
 			return strong(before) == sign && strong(after) == sign;
 		return true;

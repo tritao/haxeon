@@ -18,8 +18,8 @@ import std.test.Expect;
 
 	final key:String;
 	final value:Int;
-	final make:Void->View;
-	public function new(key:String, value:Int, @:escaping make:Void->View) {
+	final make:() -> View;
+	public function new(key:String, value:Int, @:escaping make:() -> View) {
 		this.key = key;
 		this.value = value;
 		this.make = make;
@@ -153,8 +153,9 @@ import std.test.Expect;
 		build(new ExplainedChild(label: "b", count: 2, items: [1, 3]));
 		build(new ExplainedChild(label: "c", count: 3, items: [1, 3]));
 		if (unequal("explained-child.label") != 2 || unequal("explained-child.count") != 1
-			|| unequal("explained-child.items") != 1)
+			|| unequal("explained-child.items") != 1) {
 			return Expect.fail('each field changed alone, then two: ${context.unequalByComponent}');
+		}
 		if (context.inputDisagreements.size() != 0) return Expect.fail("synthesized equality agrees with its fields");
 		build(new NeverEqualChild(label: "a"));
 		build(new NeverEqualChild(label: "a"));
@@ -162,10 +163,12 @@ import std.test.Expect;
 			return Expect.fail("an equality stricter than the fields is a disagreement");
 		// Each description brings a closure of its own, which PropsChild's equality leaves out.
 		var made = 0;
-		for (_ in 0...2) build(new PropsChild("child", 1, () -> {
-			made++;
-			return new EmptyReparentBody();
-		}));
+		for (_ in 0...2) {
+			build(new PropsChild("child", 1, () -> {
+				made++;
+				return new EmptyReparentBody();
+			}));
+		}
 		if (context.inputDisagreements.get("props-child.make") != 1)
 			return Expect.fail("a body kept although a field it skips differs is a disagreement");
 		if (made != 1) return Expect.fail('the kept body was built again: $made builds');
@@ -222,8 +225,10 @@ import std.test.Expect;
 		source.value = 1;
 		context.flushComponentScopes(host);
 		var valid = Leaf.builds == count + 1 && !context.hasPendingComponentScopes();
-		if (!valid) println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
-			+ (count + 1) + " pending=" + context.hasPendingComponentScopes());
+		if (!valid) {
+			println("Native read boundary source refresh: builds=" + Leaf.builds + " expected="
+				+ (count + 1) + " pending=" + context.hasPendingComponentScopes());
+		}
 		context.dispose();
 		return valid;
 	}
@@ -271,16 +276,20 @@ import std.test.Expect;
 		var valid = Leaf.builds == count + 1 && source.hasFieldReaders(0);
 		valid = valid && context.currentRoot(innerRoot) != innerRoot
 			&& context.currentRoot(innerRoot) == context.currentRoot(second).children[0];
-		if (!valid) println("Reparent child refresh: builds="
-			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
+		if (!valid) {
+			println("Reparent child refresh: builds="
+				+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
+		}
 		// Pruning swaps entries, so native storage order must not determine parent/child execution order.
 		context.componentScopes.reverse();
 		outerRevision.value = 2;
 		source.value = 2;
 		context.flushComponentScopes(second);
 		valid = valid && Leaf.builds == count + 1 && !source.hasFieldReaders(0);
-		if (!valid) println("Reparent child removal: builds="
-			+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
+		if (!valid) {
+			println("Reparent child removal: builds="
+				+ Leaf.builds + " expected=" + (count + 1) + " readers=" + source.hasFieldReaders(0));
+		}
 		context.dispose();
 		return valid;
 	}

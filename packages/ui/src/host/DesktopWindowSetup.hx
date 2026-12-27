@@ -120,7 +120,7 @@ internal class DesktopWindowSetup {
 		switch event {
 			case WindowStateChanged(source, flags) if (source.rawValue == window.rawValue):
 				var controls = context.windowControls;
-				if (controls != null) controls.observe(flags);
+				controls?.observe(flags);
 			case _:
 		}
 	}
@@ -191,8 +191,9 @@ internal class DesktopWindowSetup {
 				? monitor.scale_x / scale.out_scale : 1.0;
 			if (bounds.x < (monitor.x + monitor.width) * toWindow && monitor.x * toWindow < bounds.x + bounds.width
 				&& bounds.y < (monitor.y + monitor.height) * toWindow
-				&& monitor.y * toWindow < bounds.y + bounds.height)
+				&& monitor.y * toWindow < bounds.y + bounds.height) {
 				return true;
+			}
 		}
 		return false;
 	}
@@ -214,8 +215,10 @@ internal class EventRecording {
 		var path = diagnostics.recordPath;
 		if (path == null) return null;
 		var directory = Path.of(path).parent();
-		if (directory != null) if (Files.createDirectory(directory) is Err(error)) {
-			throw Exception('Event recording directory failed: $error');
+		if (directory != null) {
+			if (Files.createDirectory(directory) is Err(error)) {
+				throw Exception('Event recording directory failed: $error');
+			}
 		}
 		println("recording events in " + path);
 		// The application may add lines of its own to this file, so it is emptied once and then only appended to: a handle
@@ -238,7 +241,7 @@ internal class EventRecording {
 		var recording:Null<EventRecording> = null;
 		var subscription = events.listen(value -> {
 			var current = recording;
-			if (current != null) current.line(record("event", [JsonField("event", Text('$value'))]));
+			current?.line(record("event", [JsonField("event", Text('$value'))]));
 		});
 		recording = EventRecording(handle, subscription);
 		return recording;

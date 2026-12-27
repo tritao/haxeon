@@ -502,7 +502,7 @@ class IrReachability {
 	 * signature is adapted after this walk (`WasmScalarClosureEscapes`), and the adapter boxes and unboxes that enum: `keep` is
 	 * called with the names of those helpers, for every such enum of `type`.
 	 */
-	public static function closureEnumHelpers(type:IrType, keep:String->Void):Void {
+	public static function closureEnumHelpers(type:IrType, keep:(String) -> Void):Void {
 		var signature = switch type {
 			case Function(_, _): type;
 			case Nullable(inner): inner.match(Function(_, _)) ? inner : null;
@@ -525,7 +525,7 @@ class IrReachability {
 	}
 
 	/** Calls `keep` with every class `type` names. */
-	public static function namedClasses(type:IrType, keep:String->Void):Void
+	public static function namedClasses(type:IrType, keep:(String) -> Void):Void
 		switch type {
 			case Obj(name):
 				keep(name.name());
@@ -654,13 +654,13 @@ class IrReachability {
 /** What a session's walk reads the functions through (`IrWalkMemo`), in place of their bodies. */
 typedef IrReachabilitySession = {
 	/** The edges of a reached function, `IrEdges.ofModule` for a walk that keeps live classes, else `IrEdges.ofDispatch`. */
-	final edges:IrFunction->IrEdges;
+	final edges:(IrFunction) -> IrEdges;
 
 	/** The program's function with a name, if it has one. */
-	final find:IrSymbol->Null<IrFunction>;
+	final find:(IrSymbol) -> Null<IrFunction>;
 
 	/** Told of each reached function whose argument and result types the walk reads. */
-	final signature:IrFunction->Void;
+	final signature:(IrFunction) -> Void;
 
 	/** Where the walk notes the edges it follows (`IrWalkMemo.followEdges`). */
 	final followed:IrEdgeGivers;
@@ -1028,7 +1028,7 @@ class IrReachabilityWalk {
 		return false;
 	}
 
-	static function typeMayCarryFloat(type:IrType, enumHasFloat:String->Bool):Bool
+	static function typeMayCarryFloat(type:IrType, enumHasFloat:(String) -> Bool):Bool
 		return switch type {
 			case F64 | F32: true;
 			case Nullable(inner) | Array(inner) | Iterator(inner): typeMayCarryFloat(inner, enumHasFloat);

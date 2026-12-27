@@ -24,12 +24,15 @@ import haxeon.ui.style.StyleState;
 	dispatcher.setState(old, StyleState.Focused, true);
 	var input = StyleState.Hovered | StyleState.Pressed | StyleState.Focused;
 	if (values.get(current.id) != input || current.states != (StyleState.Checked | input) || old.states
-		!= (authored | input))
+		!= (authored | input)) {
 		throw new Exception("Replacement routing did not preserve canonical input and per-body flags");
+	}
 	dispatcher.setState(old, StyleState.Hovered, false);
 	input = input.remove(StyleState.Hovered);
 	if (values.get(current.id) != input || current.states != (StyleState.Checked | input)
-		|| old.states != (authored | input)) throw new Exception("Replacement hover exit lost canonical input");
+		|| old.states != (authored | input)) {
+		throw new Exception("Replacement hover exit lost canonical input");
+	}
 	values.set(current.id, StyleState.empty());
 	current.states = StyleState.Checked | StyleState.Hovered;
 	dispatcher.setState(current, StyleState.Hovered, true);

@@ -479,7 +479,7 @@ class WasmGcClosureAdapters {
 	}
 
 	/** Converts a boxed value to `type`. A Bool goes through Int, as `convert` gives one from an Int. */
-	function unbox(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:WasmValueType->Int,
+	function unbox(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:(WasmValueType) -> Int,
 			body:Array<WasmInstruction>, type:IrType, local:Int):Int
 		return switch type {
 			case Bool: convert(lowering, functions, allocateLocal, body, I32, Bool,
@@ -608,7 +608,8 @@ class WasmGcClosureAdapters {
 			new WasmFunction(name, type, locals, body));
 	}
 
-	function adapterBody(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:WasmValueType->Int,
+	function adapterBody(lowering:WasmGcRepresentation, functions:Map<String, Int>,
+			allocateLocal:(WasmValueType) -> Int,
 			source:Int,
 			sourceArguments:Array<IrType>, sourceResult:IrType,
 			targetArguments:Array<IrType>, targetResult:IrType):Array<WasmInstruction> {
@@ -633,7 +634,7 @@ class WasmGcClosureAdapters {
 	}
 
 	/** Calls the closure in local 0 at its own signature `source`; the local that holds the result, or -1 for Void. */
-	function callOriginal(lowering:WasmGcRepresentation, allocateLocal:WasmValueType->Int,
+	function callOriginal(lowering:WasmGcRepresentation, allocateLocal:(WasmValueType) -> Int,
 			body:Array<WasmInstruction>, source:Int, arguments:Array<Int>):Int {
 		var type = requireType(source),
 			sourceResult = WasmClosureAdapterSupport.closureResult(type),
@@ -652,7 +653,7 @@ class WasmGcClosureAdapters {
 	}
 
 	/** Converts a value between closure parameter or result types, through Dynamic when their Wasm types differ. */
-	function convert(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:WasmValueType->Int,
+	function convert(lowering:WasmGcRepresentation, functions:Map<String, Int>, allocateLocal:(WasmValueType) -> Int,
 			body:Array<WasmInstruction>, from:IrType, to:IrType, local:Int):Int {
 		// A sized number is held in its compute type, and boxes at its width (IrInstructions.toDynSized).
 		var width = from;

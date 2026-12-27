@@ -97,10 +97,10 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	public final placeholder:String;
 
 	/** Called with the value of the option the user picks, which the caller accepts by giving it as `value`. */
-	public final onChange:Null<Handler<T->Void>>;
+	public final onChange:Null<Handler<(T) -> Void>>;
 
 	/** Called with the query each time the user edits it, for a caller that loads its options as the user types. */
-	public final onQueryChange:Null<Handler<String->Void>>;
+	public final onQueryChange:Null<Handler<(String) -> Void>>;
 
 	/**
 	 * A field that filters `options` by what the user types and selects one, showing `value` to start with. Throws when
@@ -108,10 +108,10 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	 */
 	public function new(options:Array<SelectOption<T>>,
 			value:T,
-			?onChange:T->Void,
+			?onChange:(T) -> Void,
 			?style:LayoutStyle,
 			?placeholder:String,
-			?onQueryChange:String->Void,
+			?onQueryChange:(String) -> Void,
 			enabled:Bool = true) {
 		this.options = options == null ? [] : options.copy();
 		var keys:Map<String, Bool> = Map();
@@ -245,7 +245,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			childAlignX = LayoutAlignmentX.Center
 		};
 		var toggle = Button("", toggleStyle, () -> {
-			if (state.open) close();
+			if (state.open) {
+				close();
+			}
 			else {
 				open();
 				var shown = inputNode;
@@ -255,10 +257,10 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 			leadingIcon: isOpen ? IconName.ChevronUp : IconName.ChevronDown,
 			accessibilityLabel: isOpen ? "Hide options" : "Show options", semantics: toggleSemantics);
 		var input = TextField(query, next -> {
-			query = next == null ? "" : next;
+			query = next ?? "";
 			state.query = query;
 			var queryChanged = onQueryChange;
-			if (queryChanged != null) queryChanged.call(query);
+			queryChanged?.call(query);
 			if (enabled) state.open = true;
 		}, inputStyle, placeholder, enabled:, classes: [TriggerClass],
 			semanticRole: AccessibilityRole.ComboBox,
@@ -285,12 +287,14 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 		// Before the field, which would take an option's key as typed text and go on showing it after a refused pick.
 		root.on(UiEventKind.AccessibilitySetValue, event -> {
 			if (!enabled || event.text == null) return;
-			for (index in 0...options.length) if (options[index].enabled
-				&& (options[index].key == event.text || options[index].label == event.text)) {
-				selectOption(index);
-				event.preventDefault();
-				event.stopPropagation();
-				return;
+			for (index in 0...options.length) {
+				if (options[index].enabled
+					&& (options[index].key == event.text || options[index].label == event.text)) {
+					selectOption(index);
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
 			}
 		}, UiEventPhase.Capture);
 		inputModifier.on(UiEventKind.KeyDown, event -> {
@@ -301,7 +305,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 				return;
 			}
 			if (event.key != UiKey.Down
-				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) return;
+				&& event.key != UiKey.Up && event.key != UiKey.Home && event.key != UiKey.End) {
+				return;
+			}
 			if (filteredIndices.length == 0) return;
 			var wasOpen = state.open;
 			if (!wasOpen) open();
@@ -349,17 +355,23 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	}
 
 	function enabledValueIndex(value:T):Int {
-		for (index in 0...options.length) if (options[index].enabled && options[index].value == value) return index;
+		for (index in 0...options.length) {
+			if (options[index].enabled && options[index].value == value) return index;
+		}
 		return -1;
 	}
 
 	function firstEnabledIndex():Int {
-		for (index in 0...options.length) if (options[index].enabled) return index;
+		for (index in 0...options.length) {
+			if (options[index].enabled) return index;
+		}
 		return -1;
 	}
 
 	function firstEnabledIn(indices:Array<Int>):Int {
-		for (index in indices) if (isEnabledIndex(index)) return index;
+		for (index in indices) {
+			if (isEnabledIndex(index)) return index;
+		}
 		return -1;
 	}
 
@@ -375,7 +387,9 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	function isEnabledIndex(index:Int):Bool return index >= 0 && index < options.length && options[index].enabled;
 
 	function filteredPosition(indices:Array<Int>, index:Int):Int {
-		for (position in 0...indices.length) if (indices[position] == index) return position;
+		for (position in 0...indices.length) {
+			if (indices[position] == index) return position;
+		}
 		return -1;
 	}
 
@@ -390,10 +404,11 @@ struct ComboBox<T:Equatable> implements Stateful<ComboBoxState<T>> implements Eq
 	}
 
 	static function contains(values:Array<Int>, value:Int):Bool {
-		for (entry in values) if (entry == value) return true;
+		for (entry in values) {
+			if (entry == value) return true;
+		}
 		return false;
 	}
-
 
 	static function defaultStyle(context:BuildContext):LayoutStyle {
 		var tokens = context.theme.tokens;

@@ -20,8 +20,9 @@ function configure(width:Int, height:Int, mode:Int, visualCase:Int, benchmark:In
 	var chosen = ShowcaseBenchmark.fromRaw(benchmark);
 	if (width <= 0 || height <= 0 || mode < 0 || mode > 1
 		|| (visualCase != -1 && ExplorerVisualCase.fromRaw(visualCase) == null)
-		|| chosen == null || active != null)
+		|| chosen == null || active != null) {
 		throw BindingError.invalidArgument("ShowcaseWeb.configure", "Invalid showcase configuration");
+	}
 	canvasWidth = width;
 	canvasHeight = height;
 	configuration = ShowcaseConfig(mode == 1 || chosen != ShowcaseBenchmark.None, Interactive, visualCase,

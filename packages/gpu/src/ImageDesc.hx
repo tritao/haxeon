@@ -1,7 +1,6 @@
 package haxeon.gpu;
 
 import haxeon.gpu.Enums;
-import haxeon.gpu.Image;
 
 import haxeon.gpu.Enums.ImageFormat;
 import haxeon.gpu.Enums.ImageType;

@@ -41,8 +41,8 @@ class UninstantiatedTypeNullsMain {
 	static function warmEdits(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
 			dead:IrFunction):Void {
 		var db = new compiler.query.QueryDatabase();
-		var kept = new compiler.ir.reuse.IrStageMemos
-			.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test type creations")));
+		var kept = new compiler.ir
+			.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test type creations")));
 		var reached = new SymbolMap<Bool>();
 		reached.set(creator.symbol.symbolId(), true);
 		var functions = [creator, dead];
@@ -116,11 +116,10 @@ class UninstantiatedTypeNullsMain {
 	static function heldTypes(objects:Array<IrObject>, interfaces:Array<IrInterface>, creator:IrFunction,
 			dead:IrFunction):Void {
 		var db = new compiler.query.QueryDatabase(),
-			kept = new compiler.ir.reuse.IrStageMemos
-				.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query
-				.QuerySummary("test held creations"))),
-			held = new compiler.ir.reuse.IrStageMemos
-				.IrWarmCache<compiler.ir.reuse.IrStageMemos.IrCreatedTypes>([], "test held types");
+			kept = new compiler.ir
+				.reuse.IrStageMemos.IrContributionSummary<IrTypeCreation>(db.register(new compiler.query.QuerySummary("test held creations"))),
+			held = new compiler.ir.reuse.IrStageMemos.IrWarmCache<compiler.ir.reuse.IrStageMemos.IrCreatedTypes>([],
+				"test held types");
 		held.register(db);
 		var declarations = compiler.ir.IrProgramIndex.ofTables(objects, interfaces),
 			reached = new SymbolMap<Bool>(),

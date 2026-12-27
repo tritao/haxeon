@@ -110,7 +110,7 @@ class LoweringFacts {
 	 * made when the first is written, as what `include` takes may be known only then.
 	 */
 	public function snapshotReadBy(generation:ComputedQueryKind<IrFunction>,
-			@:escaping include:Int->Bool):Array<compiler.query.QueryDatabase.QuerySnapshotSection> {
+			@:escaping include:(Int) -> Bool):Array<compiler.query.QueryDatabase.QuerySnapshotSection> {
 		var read:Null<Map<Int, Bool>> = null;
 		function taken():Map<Int, Bool> {
 			var known = read;
@@ -209,9 +209,9 @@ class LoweringFacts {
 			classes = layouts.index;
 		for (position in 0...generation.readsMade(slot)) {
 			var read = generation.readMade(slot, position), kind = QueryRead.kind(read);
-			if (kind == shapes && openness.changedAt(queries, QueryRead.key(read)) > made
-				|| kind == types && owners.changedAt(queries, QueryRead.key(read)) > made
-				|| kind == classes && layouts.changedAt(queries, QueryRead.key(read)) > made)
+			if ((kind == shapes && openness.changedAt(queries, QueryRead.key(read)) > made)
+				|| (kind == types && owners.changedAt(queries, QueryRead.key(read)) > made)
+				|| (kind == classes && layouts.changedAt(queries, QueryRead.key(read)) > made))
 				return true;
 		}
 		return false;

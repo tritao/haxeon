@@ -136,8 +136,7 @@ class GesturesPage {
 		var gestures = explorer.state.gestures;
 		explorer.springController.stop();
 		var previous = gestures.activeSpring;
-		if (previous != null)
-			previous.stop();
+		previous?.stop();
 		var stiffness = switch preset {
 			case "bouncy": 220.0;
 			case "gentle": 90.0;

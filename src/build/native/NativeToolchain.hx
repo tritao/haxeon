@@ -166,8 +166,11 @@ class NativeToolchain {
 		return environment.toolchain.archiver;
 
 	public function archiveArguments(output:String, objects:Array<String>):Array<String>
-		return environment.target.os == TargetOs.Windows
-			&& environment.target.abi == TargetAbi.Msvc ? ["/nologo", "/OUT:" + output].concat(objects) : [
+		return (environment.target.os == TargetOs.Windows
+			&& environment.target.abi == TargetAbi.Msvc) ? [
+				"/nologo",
+				"/OUT:" + output
+			].concat(objects) : [
 				"rcs",
 				output
 			].concat(objects);

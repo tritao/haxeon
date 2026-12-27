@@ -30,8 +30,8 @@ import haxeon.ui.widgets.scroll.ScrollView;
 
 /** Two focusable boxes; the first runs `handler` when clicked, as the app's current code would install it. */
 @:access(haxeon.ui.core.ViewRoot) private class ButtonsView implements View {
-	public var handler:UiEvent->Void;
-	public function new(@:escaping handler:UiEvent->Void) this.handler = handler;
+	public var handler:(UiEvent) -> Void;
+	public function new(@:escaping handler:(UiEvent) -> Void) this.handler = handler;
 	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle {width = LayoutAxis.fixed(120), height = LayoutAxis.fixed(40)};
 		var root = new Column([
@@ -272,9 +272,9 @@ private class TransitionBoxView implements View {
 }
 
 private class StubAnimation implements Animation {
-	final step:Void->Void;
+	final step:() -> Void;
 
-	public function new(@:escaping step:Void->Void)
+	public function new(@:escaping step:() -> Void)
 		this.step = step;
 
 	public function advance(deltaSeconds:Float):Bool {

@@ -736,7 +736,7 @@ class WasmLinearGc {
 	}
 
 	static function appendGcTraceCase(builder:WasmFunctionBuilder, value:WasmLocalRef, id:Int,
-			traceBody:WasmFunctionBuilder->Void):Void {
+			traceBody:(WasmFunctionBuilder) -> Void):Void {
 		builder.localGet(value);
 		builder.emit(I32Load(0));
 		builder.i32Const(id);
@@ -748,7 +748,7 @@ class WasmLinearGc {
 	}
 
 	static function appendGcBackingTraceCase(builder:WasmFunctionBuilder, backingType:WasmLocalRef, id:Int,
-			traceBody:WasmFunctionBuilder->Void):Void {
+			traceBody:(WasmFunctionBuilder) -> Void):Void {
 		builder.localGet(backingType);
 		builder.emit(I32Load(0));
 		builder.i32Const(id);

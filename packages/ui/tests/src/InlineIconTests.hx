@@ -76,8 +76,9 @@ private class IconPage implements View {
 	if (Math.abs(searchBounds.width - fontSize) > 1.0 || Math.abs(searchBounds.height - fontSize) > 1.0)
 		return Expect.fail("check 6: " + searchBounds + " for " + fontSize);
 	if (searchBounds.x <= text.x || plusBounds.x <= searchBounds.x + searchBounds.width
-		|| searchBounds.y < text.y - 0.5 || searchBounds.y + searchBounds.height > text.y + text.height + 0.5)
+		|| searchBounds.y < text.y - 0.5 || searchBounds.y + searchBounds.height > text.y + text.height + 0.5) {
 		return Expect.fail("check 7: " + searchBounds + " in " + text);
+	}
 	if (Math.abs(searchBounds.y - plusBounds.y) > 0.5) return Expect.fail("check 8");
 
 	// A larger span's icon is larger, and raises its line.

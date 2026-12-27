@@ -235,10 +235,10 @@ class SessionScope {
 	};
 
 	/** Rollback hook for an in-place `DeclarationIndex.patchClasses` on an untaken candidate build. */
-	public var pendingDeclarationRollback:Null<Void->Void> = null;
+	public var pendingDeclarationRollback:Null<() -> Void> = null;
 
 	/** Commit hook for an in-place `DeclarationIndex.patchClasses` once a candidate build is adopted. */
-	public var pendingDeclarationCommit:Null<Void->Void> = null;
+	public var pendingDeclarationCommit:Null<() -> Void> = null;
 
 	// The written values above, each at key 0.
 	public final pipelineSnapshots:WrittenQueryKind<PipelineSnapshot>;

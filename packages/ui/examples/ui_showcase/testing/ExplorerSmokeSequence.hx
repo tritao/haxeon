@@ -6,13 +6,12 @@ import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.overlays.Popup;
 import haxeon.ui.widgets.text.Text;
 
-
 import ExplorerState;
 import testing.ExplorerSmokeFrame;
 
 /** Deterministic page/overlay setup for native smoke-test frames. */
 class ExplorerSmokeSequence {
-	public static inline var FRAME_COUNT:Int = 13;
+	public static inline final FRAME_COUNT:Int = 13;
 
 	public static function apply(state:ExplorerState, frame:Int):Void {
 		state.overlays.dialogOpen = false;

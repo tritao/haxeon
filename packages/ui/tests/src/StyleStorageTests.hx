@@ -37,7 +37,7 @@ function describeStyle(style:ComputedStyle):String {
 @:test function editsLeaveTheirStyle():Void {
 	var resolved = new StyleResolver().resolve(new StyleTarget(TestStyles.BoxType));
 	var before = describeStyle(resolved);
-	var edits:Array<StyleBuilder->Void> = [
+	var edits:Array<(StyleBuilder) -> Void> = [
 		edit -> edit.setNumber(StyleProperty.Opacity, 0.25, null),
 		edit -> edit.setInteger(StyleProperty.ZIndex, 4, null),
 		edit -> edit.setBoolean(StyleProperty.Visible, false, null),
@@ -155,13 +155,15 @@ function describeStyle(style:ComputedStyle):String {
 		new StyleTarget(TestStyles.LabelType)
 	];
 	var cached = new StyleResolver();
-	for (_ in 0...3)
-		for (target in targets)
+	for (_ in 0...3) {
+		for (target in targets) {
 			for (withLocal in [false, true]) {
 				var parent = cached.resolve(targets[2], null, null, sheet);
 				var hit = cached.resolve(target, parent, null, sheet, withLocal ? local : null);
 				var fresh = new StyleResolver().resolve(target, parent, null, sheet, withLocal ? local : null);
 				Expect.equal(describeStyle(hit), describeStyle(fresh));
 			}
+		}
+	}
 	Expect.that(cached.cacheHits > 0, "the cached resolver served hits");
 }

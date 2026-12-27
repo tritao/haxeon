@@ -316,7 +316,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** Writes each name of `rows`, in order, followed by what `row` writes of its value, or that there is no table. */
-	static function writeRows<V>(output:BytesOutput, rows:Null<Map<String, V>>, row:V->Void):Void {
+	static function writeRows<V>(output:BytesOutput, rows:Null<Map<String, V>>, row:(V) -> Void):Void {
 		if (rows == null) {
 			output.writeInt32(-1);
 			return;
@@ -330,7 +330,7 @@ class StoredPipelineSnapshot extends compiler.query.QueryKind.QueryKindBase {
 		}
 	}
 
-	static function readRows(input:BytesInput, row:String->Void):Bool {
+	static function readRows(input:BytesInput, row:(String) -> Void):Bool {
 		var count = input.readInt32();
 		for (_ in 0...count)
 			row(readName(input));

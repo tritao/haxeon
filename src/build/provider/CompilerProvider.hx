@@ -32,7 +32,7 @@ class CompilerProvider {
 		// A description of a library's API has no program to start: it types the package's modules themselves. A check of a
 		// package that requires its documentation checks that description.
 		var requireDocs = context.checkOnly && project.manifest.documentationRequired,
-			describe = context.checkOnly && context.api != null || requireDocs,
+			describe = (context.checkOnly && context.api != null) || requireDocs,
 			entry = project.manifest.entry,
 			// A check of a library, which has no program either, types its own modules the same way.
 			library = context.checkOnly && entry == null && !describe;
@@ -46,8 +46,8 @@ class CompilerProvider {
 			source = Sdk.source(home),
 			stdlib = Sdk.stdlib(home),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
-			compilerSourcePath = compilerSource == null
-				|| compilerSource == "" ? AotCompiler.sources(home) : compilerSource,
+			compilerSourcePath = (compilerSource == null
+				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
 			// Which compiler runs, taken once for this build: the compile action's identity and the client's choice of program.
 			compilerDigest = new SourcesDigest(home, compilerSourcePath,
 				context.session == null ? null : context.session.digests),
@@ -355,8 +355,8 @@ class CompilerProvider {
 			source = Sdk.source(home),
 			stdlib = Sdk.stdlib(home),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
-			compilerSourcePath = compilerSource == null
-				|| compilerSource == "" ? AotCompiler.sources(home) : compilerSource,
+			compilerSourcePath = (compilerSource == null
+				|| compilerSource == "") ? AotCompiler.sources(home) : compilerSource,
 			compilerDigest = new SourcesDigest(home, compilerSourcePath,
 				context.session == null ? null : context.session.digests),
 			unitPackages = transitiveUnitPackages(resolvedPackage, project),

@@ -35,7 +35,6 @@ final class SmallArray<T> {
 		inline get return count;
 	}
 
-
 	/** Whether no value is held. */
 	public inline function isEmpty():Bool
 		return count == 0;

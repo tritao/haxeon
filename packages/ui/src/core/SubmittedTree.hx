@@ -50,7 +50,6 @@ internal class SubmittedTree {
 
 	public final paintNodes:Array<RenderNode> = [];
 
-
 	/** The last hit-test path, reused while all of its nodes are still the tree's: the dispatcher treats paths as immutable. */
 	public var hitPath:Null<Array<RenderNode>> = null;
 

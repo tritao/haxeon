@@ -25,7 +25,7 @@ class IrDerivedHelpers extends IrFunctionPass {
 	 * What each helper made goes through, for a stage that runs after the target lowering: its helpers are generated IR too, whose
 	 * target rules (`IrTargetLowering.lowerFunction`) no later stage applies. It reads nothing but the build's profile.
 	 */
-	public var lower:Null<IrFunction->IrFunction> = null;
+	public var lower:Null<(IrFunction) -> IrFunction> = null;
 
 	/** Helpers for `stage`; in a session with `stageMemos`, frozen past the encode point. */
 	public function new(stage:String, ?stageMemos:IrStageMemos, ?builder:IrBodyBuilder) {
@@ -44,7 +44,7 @@ class IrDerivedHelpers extends IrFunctionPass {
 	 * The helper `name`, which `make` makes, reading the declarations it is made of through the reader; with `input`, a rewrite of
 	 * the function of that version (`IrFunctionStages.derived`), else made from its name alone.
 	 */
-	public function make(name:String, make:IrFactReader->IrFunction, ?input:Int):IrFunction
+	public function make(name:String, make:(IrFactReader) -> IrFunction, ?input:Int):IrFunction
 		return IrFunctionStages.derived(stage, name, this, input ?? IrFunctionStages.FROM_NAME, stageMemos, builder,
 			reader -> {
 				var made = make(reader), lowering = lower;

@@ -82,9 +82,8 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	/** The style type of its handle, "bottom-sheet-handle". */
 	public static final HandleType = StyleType("bottom-sheet-handle");
 
-	static inline var MaxHeightFraction:Float = 0.85;
-	static inline var DismissDrag:Float = 80.0;
-
+	static inline final MaxHeightFraction:Float = 0.85;
+	static inline final DismissDrag:Float = 80.0;
 
 	/** The title over its content. */
 	public final title:String;
@@ -93,17 +92,17 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	public final content:Child;
 
 	/** Called when the user dismisses the sheet; the caller removes it. */
-	public final onDismiss:Handler<Void->Void>;
+	public final onDismiss:Handler<() -> Void>;
 
 	/** The sheet's box. */
 	public final style:LayoutStyle;
 
 	/** A sheet titled `title` showing `content`. Throws when there is no content. */
-	public function new(title:String, content:View, escaping onDismiss:Void->Void, ?style:LayoutStyle,
+	public function new(title:String, content:View, escaping onDismiss:() -> Void, ?style:LayoutStyle,
 			?styleId:String) {
 		this.styleId = styleId;
 		if (content == null) throw Exception("Bottom sheets require content");
-		this.title = title == null ? "" : title;
+		this.title = title ?? "";
 		this.content = Child(content);
 		this.onDismiss = Handler(onDismiss);
 		this.style = style ?? LayoutStyle();
@@ -120,7 +119,6 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 
 	public function body(context:BuildContext, motion:SheetMotion):ViewRoot
 		return buildSheet(context, context.rootId(Kind.name), motion);
-
 
 	function buildSheet(context:BuildContext, id:NodeId, motion:SheetMotion):RenderNode {
 		var dismiss = () -> onDismiss.call();
@@ -199,7 +197,7 @@ struct BottomSheet implements Stateful<SheetMotion> implements Equatable {
 	}
 
 	/** The grab handle; dragging it down past a threshold dismisses the sheet. */
-	function buildHeader(context:BuildContext, motion:SheetMotion, escaping dismiss:Void->Void):RenderNode {
+	function buildHeader(context:BuildContext, motion:SheetMotion, escaping dismiss:() -> Void):RenderNode {
 		var headerStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fixed(context.rem(1.5)),

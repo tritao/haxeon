@@ -1,7 +1,5 @@
 package haxeon.platform;
 
-import haxeon.platform.PlatformError;
-
 /** Managed API validation or lifecycle failure. Native backend errors keep their own domain. */
 class BindingError extends PlatformError {
 	/** What kind of misuse it reports. */

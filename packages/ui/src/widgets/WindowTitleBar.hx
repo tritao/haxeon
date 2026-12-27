@@ -73,7 +73,7 @@ struct WindowTitleBar implements View implements Equatable {
 	/** `view` as a client region, which takes the pointer instead of dragging the window. */
 	static function client(key:String, view:View):View
 		return WindowChrome(WindowDecorationRegionKind.Client, view);
-	function control(label:String, icon:IconName, escaping action:Void->Void):Button {
+	function control(label:String, icon:IconName, escaping action:() -> Void):Button {
 		var style = LayoutStyle {
 			width = LayoutAxis.fixed(CONTROL_WIDTH),
 			height = LayoutAxis.fixed(height),
@@ -86,7 +86,6 @@ struct WindowTitleBar implements View implements Equatable {
 			variant: ButtonVariant.Navigation,
 			leadingIcon: icon,
 			accessibilityLabel: label + " window");
-
 
 		return button;
 	}

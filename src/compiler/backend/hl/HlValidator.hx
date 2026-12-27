@@ -217,9 +217,9 @@ class HlValidator {
 		for (snapshot in code.sourceSnapshots) {
 			if (snapshot.sourceHash == 0
 				|| validated.exists(snapshot.sourceHash)
-				|| (knownSnapshots == null || !knownSnapshots.exists(snapshot.sourceHash))
+				|| ((knownSnapshots == null || !knownSnapshots.exists(snapshot.sourceHash))
 				&& (cache == null || checkReuse || !cache.isSnapshotValidated(snapshot.content, snapshot.sourceHash))
-				&& hashBytes(snapshot.content) != snapshot.sourceHash)
+				&& hashBytes(snapshot.content) != snapshot.sourceHash))
 				throw new InternalError("Invalid source snapshot");
 			validated.set(snapshot.sourceHash, snapshot.content);
 		}
@@ -410,7 +410,7 @@ class HlValidator {
 						var target = body.pool[f2 + offset];
 						if (!labels.exists(target))
 							throw new InternalError('Unknown label $target in function ${fn.functionIndex}');
-						else if (labels.get(target) <= position)
+						if (labels.get(target) <= position)
 							throw new InternalError('Switch target $target is not after the switch in function ${fn.functionIndex}');
 					}
 				case HlOp.Label:

@@ -1,7 +1,6 @@
 package compiler.ir;
 
 import compiler.ir.Ir;
-import compiler.ir.IrBodyGraph;
 import compiler.ir.passes.IrBodyCallExpansion;
 import compiler.ir.passes.cleanup.IrCopyElision.IrBodyCopyElision;
 import compiler.ir.passes.cleanup.IrLoadStoreForwarding.IrBodyLoadStoreScratch;

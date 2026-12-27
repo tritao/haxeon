@@ -49,12 +49,12 @@ struct ValueRow implements Component implements Equatable {
  */
 class FrameAllocations {
 	/** What a frame that changes one row may allocate, in bytes. */
-	public static inline var ActiveFrameBytes = 9216.0;
+	public static inline final ActiveFrameBytes = 9216.0;
 	/** How much more a frame may allocate on the larger page, in bytes: what grows with a tree's depth or a map's size. */
-	public static inline var PageSizeSlackBytes = 1024.0;
+	public static inline final PageSizeSlackBytes = 1024.0;
 
 	/** The census of the larger page's active frames, by type and call stack, for `haxeon heap allocations`. */
-	public static inline var CensusPath = "build/frame-allocations-census.json";
+	public static inline final CensusPath = "build/frame-allocations-census.json";
 
 	public static function idleFrames(fonts:FontCollection):Void {
 		var ui = new UiContext(null, fonts), frame = new LayoutFrame(300, 80);
@@ -97,11 +97,12 @@ class FrameAllocations {
 		ui.submit(root, frame);
 		// Each row's value goes from "one" to "two" and back: the first pass settles every cache that sees both.
 		function pass():Void {
-			for (round in 0...2)
+			for (round in 0...2) {
 				for (row in 0...rows) {
 					values[row].value = round == 0 ? "two" : "one";
 					ui.submit(root, frame);
 				}
+			}
 		}
 		pass();
 		if (census)

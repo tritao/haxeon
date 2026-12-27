@@ -12,7 +12,7 @@ import std.text.TextIndex;
 	Int methods written in Haxe. A call `value.name(arguments)` on an `Int` is typed as `IntMethods.name(value, arguments)`
 	(ADR 0007, section 24), and a static marked `@:onType` is named on the type: `Int.MAX` (section 26). The methods answer
 	what the arithmetic answers, wrapping as 32-bit integers do: `Int.MIN.abs()` is `Int.MIN`.
-**/
+ **/
 class IntMethods {
 	/** `Int.MIN`: the least `Int`, -2147483648. */
 	@:onType public static inline final MIN:Int = 0x80000000;
@@ -24,7 +24,7 @@ class IntMethods {
 		`Int.parse(text, radix)`: the `Int` that `text` is, in base `radix` (2 to 36, digits then letters of either case): an
 		optional `+` or `-`, then one digit or more, and nothing else. `OutOfRange` beyond the 32-bit range. Haxe's
 		`Std.parseInt`, which reads the number a text starts with, is the lenient form.
-	**/
+	 **/
 	@:onType public static function parse(text:String, radix:Int = 10):Result<Int, ParseError> {
 		checkRadix(radix);
 		if (text.isEmpty())

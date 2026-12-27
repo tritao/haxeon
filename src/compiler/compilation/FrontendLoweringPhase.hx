@@ -256,7 +256,7 @@ class FrontendLoweringPhase {
 		// A one-shot build keeps nothing: a shared helper, made for no function (`HelperRequests.subjectOrigin`), was typed now.
 		for (fn in functions) {
 			var origin = fn.origin;
-			if (invalidated.exists(fn.name) || origin != null && invalidated.exists(origin)
+			if (invalidated.exists(fn.name) || (origin != null && invalidated.exists(origin))
 				|| compiler.types.typing.HelperRequests.originSubject(origin) != null)
 				retyped.push(fn.name);
 		}
@@ -441,10 +441,10 @@ class FrontendLoweringPhase {
 					&& lowering.staleIr(queries, generation, heldIr.symbol.id, heldIr),
 				// A shared helper is made for no function (`HelperRequests.subjectOrigin`): it was typed again when this build made
 				// it anew rather than keeping the last build's.
-				semanticallyInvalidated = hasInvalidated && (invalidated.exists(fn.name)
-					|| semanticOrigin != null && invalidated.exists(semanticOrigin))
-					|| compiler.types.typing.HelperRequests.originSubject(semanticOrigin) != null
-					&& (unit == null || unit.typed != fn);
+				semanticallyInvalidated = (hasInvalidated && (invalidated.exists(fn.name)
+					|| (semanticOrigin != null && invalidated.exists(semanticOrigin))))
+					|| (compiler.types.typing.HelperRequests.originSubject(semanticOrigin) != null
+					&& (unit == null || unit.typed != fn));
 			if (semanticallyInvalidated)
 				retyped.push(fn.name);
 			// A function kept as the last build made it, already published at this module's current revision with its IR
@@ -609,8 +609,8 @@ class FrontendLoweringPhase {
 		for (name in build.names) {
 			var state = context.state.modules.get(name);
 			// A module not parsed again since its last good build declares what it did.
-			if (state == null || !state.units.anyLintFacts() || state.ast == null
-				&& state.lastGoodRevision == state.revision)
+			if (state == null || !state.units.anyLintFacts() || (state.ast == null
+				&& state.lastGoodRevision == state.revision))
 				continue;
 			final moduleState = state;
 			var gone:Array<String> = [];
@@ -1473,7 +1473,7 @@ class FrontendLoweringPhase {
 	/** Whether `fn` is a class's copy of an interface default, or made from one (a lambda in it). */
 	public static function defaultCopy(build:FrontendBuild, fn:compiler.types.TypedAst.TypedFunction):Bool {
 		var copies = build.semanticAssembly.defaultCopies, origin = fn.origin;
-		return copies.exists(fn.name) || origin != null && copies.exists(origin);
+		return copies.exists(fn.name) || (origin != null && copies.exists(origin));
 	}
 
 	/**

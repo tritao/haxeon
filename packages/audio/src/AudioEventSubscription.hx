@@ -4,11 +4,11 @@ import haxeon.platform.event.EventPump;
 
 /** One audio event listener registration on a runtime event pump. */
 class AudioEventSubscription implements Disposable {
-	final remove:Void->Void;
+	final remove:() -> Void;
 	var disposed = false;
 
 	@:allow(haxeon.audio.AudioEvents)
-	private function new(final events:EventPump, escaping remove:Void->Void) {
+	private function new(final events:EventPump, escaping remove:() -> Void) {
 		this.remove = remove;
 	}
 

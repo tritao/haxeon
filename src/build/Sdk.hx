@@ -28,8 +28,8 @@ class Sdk {
 	/** The SDK this process runs from (`HAXEON_SDK`, which the launcher sets from its own path), or null when none is set. */
 	public static function current():Null<String> {
 		var sdk = Sys.getEnv("HAXEON_SDK");
-		return sdk == null
-			|| sdk == "" ? null : Path.normalize(FileSystem.exists(sdk) ? FileSystem.fullPath(sdk) : sdk);
+		return (sdk == null
+			|| sdk == "") ? null : Path.normalize(FileSystem.exists(sdk) ? FileSystem.fullPath(sdk) : sdk);
 	}
 
 	/**

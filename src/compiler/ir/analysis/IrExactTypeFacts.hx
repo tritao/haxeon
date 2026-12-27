@@ -212,7 +212,7 @@ class IrExactTypeFacts {
 	 * Whether `value` is known in `block` to be an object of exactly the class `name`: by a test, or by a compare of its class id with
 	 * the id `idOf` gives the class (null where ids do not prove a class, `IrClassIdState.ofProgram`).
 	 */
-	public function isExactly(block:Int, value:Int, name:String, idOf:Null<String->Null<Int>>):Bool {
+	public function isExactly(block:Int, value:Int, name:String, idOf:Null<(String) -> Null<Int>>):Bool {
 		if (exactType(block, value) == name)
 			return true;
 		if (idOf == null)

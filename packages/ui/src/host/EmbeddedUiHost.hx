@@ -35,14 +35,15 @@ class EmbeddedUiHost implements Disposable {
 	 * `requestFrame` is how the application asks for a frame and does nothing by default; `close` is how it asks to end
 	 * and stops it by default. A failure while starting is a `UiHostError`, thrown after what was made is disposed.
 	 */
-	public static function attach(create:UiHostContext->UiApplication, surface:SurfaceHandle, ?events:EventPump,
+	public static function attach(create:(UiHostContext) -> UiApplication, surface:SurfaceHandle, ?events:EventPump,
 			fonts:FontCollection, width:Int, height:Int, scale:Float = 1.0, touchPrimary:Bool = false,
-			escaping ?requestFrame:Void->Void, escaping ?close:Void->Void):EmbeddedUiHost {
+			escaping ?requestFrame:() -> Void, escaping ?close:() -> Void):EmbeddedUiHost {
 		if (create == null || !surface.isValid() || fonts == null || fonts.isDisposed()
 			|| (events != null && events.isDisposed()) || width <= 0 || height <= 0 || !scale.isFinite()
-			|| scale <= 0.0)
+			|| scale <= 0.0) {
 			throw BindingError.invalidArgument("EmbeddedUiHost.attach",
 				"A factory, a valid surface, live fonts and event pump, a positive size and a positive scale are required");
+		}
 		var ownsEvents = events == null;
 		var pump = events ?? EventPump.forExternalRuntime();
 		var started = false;
@@ -54,7 +55,7 @@ class EmbeddedUiHost implements Disposable {
 			if (current != null) current.stop();
 		}, () -> {
 			var current = host;
-			if (current != null) current.markFrameRequested();
+			current?.markFrameRequested();
 			var request = requestFrame;
 			if (request != null) request();
 		});
@@ -108,8 +109,9 @@ class EmbeddedUiHost implements Disposable {
 	public function resize(width:Float, height:Float, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void {
 		if (disposed) return;
 		if (!width.isFinite() || !height.isFinite() || width <= 0.0 || height <= 0.0 || framebufferWidth <= 0
-			|| framebufferHeight <= 0 || !scale.isFinite() || scale <= 0.0)
+			|| framebufferHeight <= 0 || !scale.isFinite() || scale <= 0.0) {
 			throw BindingError.invalidArgument("EmbeddedUiHost.resize", "A positive size and scale are required");
+		}
 		runtime.setScale(scale);
 		runtime.resize(width, height, framebufferWidth, framebufferHeight);
 		context.requestFrame();
@@ -228,8 +230,8 @@ class EmbeddedUiHost implements Disposable {
 		var rendered = false;
 		{
 			var app = runtime.app();
-			var animations = app == null ? null : app.context().animations;
-			if (animations != null) animations.beginHostWaitScope();
+			var animations = app?.context()?.animations;
+			animations?.beginHostWaitScope();
 			defer if (animations != null) skippedFrameRequest = animations.endHostWaitScope();
 			rendered = runtime.render(timeSeconds, false, acquired);
 		}

@@ -19,7 +19,7 @@ internal class LinearLayout {
 		var previousSlot = context.slot;
 		context.slot = previousSlot.child(slot);
 		defer context.slot = previousSlot;
-		var id = reserved == null ? context.rootId(type.name) : reserved;
+		var id = reserved ?? context.rootId(type.name);
 		var node = context.styledLocal(id, LayoutVisualKind.Box,
 			StyleIdentity(type, styleId), style);
 		var previousStyle = context.styleParent;

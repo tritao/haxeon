@@ -93,7 +93,7 @@ class RpcClient {
 	/**
 		Suspends reconnecting while offline: drops any live connection, handshake, or pending dial and keeps `poll` from
 		redialing until `retryNow` resumes it. A closed client stays closed.
-	**/
+	 **/
 	public function pause():Void {
 		if (state == Closed)
 			return;
@@ -126,7 +126,7 @@ class RpcClient {
 		connecting, handshaking or connected is dropped first, because its socket belongs to the old network and is dead; without
 		it only a client that is waiting is touched, so a healthy connection survives. A closed client stays closed (its error was
 		terminal).
-	**/
+	 **/
 	public function retryNow(redial:Bool = false):Void {
 		if (state == Closed)
 			return;
@@ -250,7 +250,7 @@ class RpcClient {
 						failed(error);
 				}
 			})
-				catch (error:Exception) {
+			catch (error:Exception) {
 			if (generation != token || state != Connecting)
 				throw error;
 			failed(ConnectFailed("the connector threw", true));

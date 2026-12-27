@@ -155,20 +155,24 @@ private struct DecorationsPlayground implements Stateful<DecorationsPlaygroundSt
 	public function body(context:BuildContext, state:DecorationsPlaygroundState):ViewRoot {
 		var app = explorer.value;
 		var decorations:Array<Decoration> = [];
-		if (state.shadowEnabled && (state.shadowBlur > 0.0 || state.shadowOffsetY > 0.0))
+		if (state.shadowEnabled && (state.shadowBlur > 0.0 || state.shadowOffsetY > 0.0)) {
 			decorations.push(ShadowDecoration(app.state.lightTheme ? Color.rgba(0.02, 0.06, 0.14,
 				0.42) : Color.rgba(0.0, 0.0, 0.0, 0.78),
 				0.0, state.shadowOffsetY, state.shadowBlur, 0.0));
-		if (state.useGradient)
+		}
+		if (state.useGradient) {
 			decorations.push(GradientDecoration(Color.rgba(0.10, 0.42, 0.84, 1.0),
 				Color.rgba(0.12, 0.72, 0.56, 1.0)));
-		else
+		}
+		else {
 			decorations.push(BackgroundDecoration(app.state.lightTheme
 				? Color.rgba(0.95, 0.97, 1.0, 1.0) : Color.rgba(0.13, 0.19, 0.29, 1.0)));
-		if (state.borderWidth > 0.0)
+		}
+		if (state.borderWidth > 0.0) {
 			decorations.push(BorderDecoration(state.useGradient
 				? Color.rgba(0.74, 0.90, 1.0, 0.88) : Color.rgba(0.45, 0.58, 0.78, 0.95),
 				state.borderWidth));
+		}
 
 		var sheet = StyleSheet("decorations-live");
 		sheet.rule(StyleSelector.id("decorations-live-preview"), [

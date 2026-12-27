@@ -2,9 +2,7 @@ package compiler.ir;
 
 import compiler.core.InternalError;
 import compiler.ir.Ir;
-import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
-import compiler.ir.IrTypeIdentity;
 import compiler.ir.IrVerifier.IrVerifyProgram;
 import compiler.ir.codec.CanonicalIrCodec;
 import compiler.ir.codec.DigestOutput;
@@ -76,8 +74,8 @@ class IrVerifyStage extends IrFunctionPass {
 	override public function prepareRun(functions:Array<IrFunction>, summaries:Array<Int>,
 			names:compiler.ir.pipeline.IrFunctionIndex, run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
 		var keptAnswers = answers;
-		changedSince = keptAnswers != null && run.since != 0
-			&& keptAnswers.preparedRun == run.since ? run.changed : null;
+		changedSince = (keptAnswers != null && run.since != 0
+			&& keptAnswers.preparedRun == run.since) ? run.changed : null;
 		prepare(functions, summaries, names);
 		changedSince = null;
 		if (keptAnswers != null)
@@ -394,13 +392,13 @@ class IrVerifyAnswers implements compiler.ir.reuse.IrStageFacts.IrFactPrints {
 			answered[id] = false;
 		if (known && !had)
 			return facts.settlePrinted(this, id, IrVerifyProgram.SIGNATURES, last);
-		return known && before != null
-			&& IrVerifier.sameSignature(before, IrVerifier.signatureOf(fn)) ? last : last + 1;
+		return (known && before != null
+			&& IrVerifier.sameSignature(before, IrVerifier.signatureOf(fn))) ? last : last + 1;
 	}
 
 	/** Whether this process has the answer of fact `id`, as a function or in its column. */
 	function holds(id:Int):Bool
-		return id < functions.length && functions[id] != null || id < answered.length && answered[id];
+		return (id < functions.length && functions[id] != null) || (id < answered.length && answered[id]);
 
 	public function printOf(id:Int, kind:Int, output:DigestOutput):Bool {
 		var fn = id < functions.length ? functions[id] : null;

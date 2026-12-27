@@ -378,7 +378,8 @@ class StatementTyper {
 				span));
 			builder.pushStmt(builder.emitAssignId(predeclared.local, valueId, span));
 			return;
-		} else if (TypeRelations.equals(valueType, TNull))
+		}
+		if (TypeRelations.equals(valueType, TNull))
 			fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Null requires an explicit nullable type for local "$name"',
 				span);
 		if (localFunction == null && declared == null && builder.exprKindAt(valueId) == KFunctionRef)
@@ -555,11 +556,11 @@ class StatementTyper {
 				true;
 			case SExpression:
 				var builder = b();
-				var valueId = bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope, (switch (result) {
+				var valueId = bodyTyper.typeColumnarExpressionId(body, body.stmtArg0At(id), scope, ((switch (result) {
 					case TVoid: true;
 					default: false;
 				})
-					|| context.contextualVoidLambda ? TVoid : null);
+					|| context.contextualVoidLambda) ? TVoid : null);
 				var valueType = builder.exprTypeAt(valueId);
 				recordDiscardedResult(session, valueType, span);
 				rejectDroppedMustUseType(valueType, span);
@@ -1126,8 +1127,8 @@ class StatementTyper {
 		if (setter != null) session.invalidateUnknownCall(scope);
 		else if (propertySetter != null) session.invalidateSetterEffects(propertySetter, fieldName, scope);
 		scope.invalidateField(fieldName);
-		var objectPlace = setter == null
-			&& propertySetter == null ? FlowAnalysis.accessPlaceId(builder, objectId, scope, true) : null;
+		var objectPlace = (setter == null
+			&& propertySetter == null) ? FlowAnalysis.accessPlaceId(builder, objectId, scope, true) : null;
 		if (objectPlace != null) {
 			var fieldPlace = objectPlace.field(fieldName, true);
 			if (fieldPlace != null) {
@@ -1290,7 +1291,7 @@ class StatementTyper {
 		What a catch of `type` tests: the thrown value for Dynamic or Any, else what haxe.Exception's catch helpers make of it. A module
 		with a typed catch depends on haxe.Exception whenever the standard library has it (DependencyScanner); without one no
 		thrown value is an exception, so a catch of another type tests the thrown value itself.
-	**/
+	 **/
 	function catchSubject(type:CompilerType):TypedCatchSubject {
 		if (TypeRelations.catchesEveryValue(type))
 			return Thrown;
@@ -1913,7 +1914,6 @@ class StatementTyper {
 		scope.join(continuing);
 		return builder.emitSwitchId(typedSubjectId, builtCases, defStart, defCount, hasDefault, span);
 	}
-
 
 	static function isArraySwitchable(type:CompilerType):Bool
 		return switch type {

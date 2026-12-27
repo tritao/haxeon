@@ -93,7 +93,6 @@ struct Button implements Component implements Equatable {
 	static final LabelKey = Key("label");
 	static final TrailingKey = Key("trailing");
 
-
 	/** The visible text, and the accessible name unless `accessibilityLabel` gives one. */
 	public final label:String;
 
@@ -130,9 +129,9 @@ struct Button implements Component implements Equatable {
 	public final iconSize:Null<Length>;
 	final semanticDescription:Semantics;
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
-	public final onClick:Null<Handler<Void->Void>>;
+	public final onClick:Null<Handler<() -> Void>>;
 	/** Event-aware activation, useful for positioning a menu by its trigger; when set, it runs instead of `onClick`. */
-	public final onClickEvent:Null<Handler<UiEvent->Void>>;
+	public final onClickEvent:Null<Handler<(UiEvent) -> Void>>;
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
@@ -145,7 +144,7 @@ struct Button implements Component implements Equatable {
 	 */
 	public function new(label:String,
 			?style:LayoutStyle,
-			?onClick:Void->Void,
+			?onClick:() -> Void,
 			?enabled:Bool,
 			?variant:ButtonVariant,
 			?selected:Bool,
@@ -158,20 +157,20 @@ struct Button implements Component implements Equatable {
 			?ellipsizeLabel:Bool,
 			?iconSize:Length,
 			?accessibilityLabel:String,
-			?onClickEvent:UiEvent->Void,
+			?onClickEvent:(UiEvent) -> Void,
 			?semantics:Semantics,
 			?styleId:String) {
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.accessibilityLabel = accessibilityLabel;
 		this.styleId = styleId;
-		this.style = style == null ? LayoutStyle() : style;
+		this.style = style ?? LayoutStyle();
 		this.style.direction = LayoutDirection.LeftToRight;
 		this.style.childAlignY = LayoutAlignmentY.Center;
 		this.classes = classes == null || classes.length == 0 ? NoClasses : classes.copy();
-		this.variant = variant == null ? ButtonVariant.Secondary : variant;
+		this.variant = variant ?? ButtonVariant.Secondary;
 		this.onClick = onClick == null ? null : Handler(onClick);
 		this.onClickEvent = onClickEvent == null ? null : Handler(onClickEvent);
-		this.enabled = enabled == null ? true : enabled;
+		this.enabled = enabled ?? true;
 		this.selected = selected == true;
 		this.labelView = labelView == null ? null : Child(labelView);
 		this.ellipsizeLabel = ellipsizeLabel == true;
@@ -194,17 +193,18 @@ struct Button implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot return buildButton(context, context.rootId("button"));
 
-
 	inline function hasActivation():Bool
 		return enabled && (onClickEvent != null || onClick != null);
 
 	function activate(event:UiEvent):Void {
 		if (!enabled) return;
 		var eventHandler = onClickEvent;
-		if (eventHandler != null) eventHandler.call(event);
+		if (eventHandler != null) {
+			eventHandler.call(event);
+		}
 		else {
 			var clickHandler = onClick;
-			if (clickHandler != null) clickHandler.call();
+			clickHandler?.call();
 		}
 	}
 
@@ -236,8 +236,10 @@ struct Button implements Component implements Equatable {
 			resolvedStyle.background, preferredForeground)
 			: context.theme.tokens.textPrimary;
 		if (leading != null) node.add(context.buildStyledChild(LeadingKey, computed, leading));
-		else if (leadingIcon != null) node.add(context.buildKeyed(LeadingKey,
-			Icon(leadingIcon, iconSize, foreground)));
+		else if (leadingIcon != null) {
+			node.add(context.buildKeyed(LeadingKey,
+				Icon(leadingIcon, iconSize, foreground)));
+		}
 		if (customLabel != null) {
 			node.add(context.buildStyledChild(LabelKey, computed, customLabel));
 		} else if (!label.isEmpty()) {
@@ -245,8 +247,10 @@ struct Button implements Component implements Equatable {
 		}
 		var trailing = trailingView?.view;
 		if (trailing != null) node.add(context.buildStyledChild(TrailingKey, computed, trailing));
-		else if (trailingIcon != null) node.add(context.buildKeyed(TrailingKey,
-			Icon(trailingIcon, iconSize, foreground)));
+		else if (trailingIcon != null) {
+			node.add(context.buildKeyed(TrailingKey,
+				Icon(trailingIcon, iconSize, foreground)));
+		}
 		return node;
 	}
 
@@ -255,9 +259,10 @@ struct Button implements Component implements Equatable {
 		var previousSlot = context.slot;
 		context.slot = previousSlot.child(LabelKey);
 		defer context.slot = previousSlot;
-		if (ellipsizeLabel)
+		if (ellipsizeLabel) {
 			return context.withStyleParent(computed, () -> MiddleEllipsisText(label, false,
 				TextStyleOverride.foreground(foreground)).build(context));
+		}
 		var text = context.createNode(context.rootId("label"), LayoutVisualKind.Text);
 		text.text = label;
 		Text.styleText(context, text, TextRole.Button, null, foreground, computed);

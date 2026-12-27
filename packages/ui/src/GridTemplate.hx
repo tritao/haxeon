@@ -82,9 +82,15 @@ struct GridTemplate implements Hashable {
 	/** Whether `other` has the same tracks. */
 	public function equals(other:GridTemplate):Bool {
 		if (key != other.key || fillWidth != other.fillWidth || unit != other.unit || autoRows != other.autoRows
-			|| columns.length != other.columns.length || rows.length != other.rows.length) return false;
-		for (i in 0...columns.length) if (columns[i] != other.columns[i]) return false;
-		for (i in 0...rows.length) if (rows[i] != other.rows[i]) return false;
+			|| columns.length != other.columns.length || rows.length != other.rows.length) {
+			return false;
+		}
+		for (i in 0...columns.length) {
+			if (columns[i] != other.columns[i]) return false;
+		}
+		for (i in 0...rows.length) {
+			if (rows[i] != other.rows[i]) return false;
+		}
 		return true;
 	}
 
@@ -108,7 +114,9 @@ struct GridTrack implements Hashable {
 
 	function new(sizing:GridTrackSizing, value:Float, min:Float, max:Float) {
 		if (!(value >= 0.0) || !(min >= 0.0) || !(max >= 0.0) || !value.isFinite() || !min.isFinite()
-			|| !max.isFinite()) throw Exception("A grid track's sizes must be finite and not negative");
+			|| !max.isFinite()) {
+			throw Exception("A grid track's sizes must be finite and not negative");
+		}
 		this.sizing = sizing;
 		this.value = value;
 		this.min = min;

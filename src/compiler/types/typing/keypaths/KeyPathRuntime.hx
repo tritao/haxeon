@@ -199,7 +199,7 @@ class KeyPathRuntime {
 	 * the path: a record keeps it a unit of the program while a use reads it, and an edit to a field on the path makes it again.
 	 */
 	function fn(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
-			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {
+			result:CompilerType, emitBody:(TypedBodyBuilder) -> Void):TypedFunction {
 		var kept = session.keptHelper(name, definition.span);
 		if (kept != null)
 			return kept;
@@ -212,7 +212,7 @@ class KeyPathRuntime {
 	}
 
 	function make(b:TypedBodyBuilder, name:String, definition:KeyPathDefinition, arguments:Array<TypedArgument>,
-			result:CompilerType, emitBody:TypedBodyBuilder->Void):TypedFunction {
+			result:CompilerType, emitBody:(TypedBodyBuilder) -> Void):TypedFunction {
 		b.begin();
 		var rootMark = b.markStmts();
 		emitBody(b);

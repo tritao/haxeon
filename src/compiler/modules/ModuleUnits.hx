@@ -282,8 +282,8 @@ class ModuleUnits {
 			// program. After typing, only helpers requested by the current program contribute.
 			if (current == null
 				&& (skip.exists(name)
-				|| typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
-				&& (skip.exists(typed.origin) || !settled && HelperRequests.originSubject(typed.origin) != null)))
+				|| (typed != null && typed.origin != null && typed.originKind != FunctionOriginKind.Specialization
+				&& (skip.exists(typed.origin) || (!settled && HelperRequests.originSubject(typed.origin) != null)))))
 				continue;
 			if (current == null && reach != null
 				&& !GeneratedNames.isSpecialization(name) && UnitKind.initializedClass(name) == null
@@ -330,8 +330,8 @@ class ModuleUnits {
 	 * The typed function of `name`, typed at module revision `revision`, with the structure shapes it opens and, while it waits
 	 * for its IR, the enum specializations its typing made.
 	 */
-	public function setTyped(name:String, fn:TypedFunction, revision:Int, ?openedStructures:Null<Map<String, Bool>>,
-			?enumSpecializations:Null<Map<String, Bool>>):Void {
+	public function setTyped(name:String, fn:TypedFunction, revision:Int, ?openedStructures:Map<String, Bool>,
+			?enumSpecializations:Map<String, Bool>):Void {
 		var unit = writable(name);
 		var previous = unit.typed;
 		if (previous != fn) {
@@ -501,7 +501,7 @@ class ModuleUnits {
 		});
 
 	/** Applies `change` to every unit, then drops the units it left empty and counts the parts again. */
-	function each(change:ModuleUnit->Void):Void {
+	function each(change:(ModuleUnit) -> Void):Void {
 		var emptied:Array<String> = [];
 		pendingCount = 0;
 		deferredCount = 0;

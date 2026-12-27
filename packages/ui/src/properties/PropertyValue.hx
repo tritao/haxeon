@@ -1,6 +1,5 @@
 package haxeon.ui.properties;
 
-
 /** Value snapshot exchanged between property descriptors and editors. */
 enum PropertyValue {
 	/** No value can be shown, such as when nothing is selected. */
@@ -114,7 +113,6 @@ enum PropertyValue {
 	}
 }
 
-
 /** Editor control family used to render and validate a property. */
 enum PropertyType implements Equatable {
 	/** A checkbox. */
@@ -170,7 +168,7 @@ class PropertyRecordField {
 		this.name = name;
 		this.structure = structure;
 		this.optional = optional;
-		this.initial = initial == null ? std.json.JsonValue.Null : initial;
+		this.initial = initial ?? std.json.JsonValue.Null;
 	}
 
 	/** The value new records start with. */
@@ -193,7 +191,7 @@ class PropertyOption {
 		if (key == null || key.isEmpty())
 			throw Exception("Property options require a stable key");
 		this.key = key;
-		this.label = label == null ? key : label;
+		this.label = label ?? key;
 		this.enabled = enabled;
 	}
 }

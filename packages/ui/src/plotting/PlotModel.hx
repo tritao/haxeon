@@ -53,9 +53,10 @@ class PlotModel implements Observable {
 
 	/** Series `id`, or null. */
 	public function seriesById(id:String):Null<PlotSeries> {
-		for (series in values)
+		for (series in values) {
 			if (series.id == id)
 				return series;
+		}
 		return null;
 	}
 
@@ -71,8 +72,9 @@ class PlotModel implements Observable {
 		if (minimumY != null && maximumY != null && minimumY >= maximumY)
 			throw Exception("Plot Y range must be increasing");
 		if (this.minimumX == minimumX && this.maximumX == maximumX && this.minimumY == minimumY
-			&& this.maximumY == maximumY)
+			&& this.maximumY == maximumY) {
 			return;
+		}
 		this.minimumX = minimumX;
 		this.maximumX = maximumX;
 		this.minimumY = minimumY;
@@ -105,8 +107,8 @@ class PlotModel implements Observable {
 		var deriveHighX = highX == null;
 		var deriveLowY = lowY == null;
 		var deriveHighY = highY == null;
-		for (series in values)
-			if (series.visible)
+		for (series in values) {
+			if (series.visible) {
 				for (index in 0...series.pointCount) {
 					var point = series.pointAt(index);
 					if (deriveLowX)
@@ -118,6 +120,8 @@ class PlotModel implements Observable {
 					if (deriveHighY)
 						highY = highY == null ? point.y : highY.max(point.y);
 				}
+			}
+		}
 		if (lowX == null || highX == null || lowY == null || highY == null)
 			return null;
 		if (deriveLowX && deriveHighX && lowX == highX) {
@@ -159,10 +163,11 @@ class PlotSeries implements Observable {
 	var values:Array<PlotPoint>;
 
 	/** An empty, visible series. Throws for an empty id or label, or a width that is not positive. */
-	public function new(id:String, label:String, color:Color, ?lineWidth:Float = 1.5) {
+	public function new(id:String, label:String, color:Color, lineWidth:Float = 1.5) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || !finite(lineWidth)
-			|| lineWidth <= 0.0)
+			|| lineWidth <= 0.0) {
 			throw Exception("Plot series require stable labels, a color, and positive line width");
+		}
 		this.id = id;
 		this.label = label;
 		this.color = color;
@@ -198,12 +203,13 @@ class PlotSeries implements Observable {
 	/** Replaces its points with a copy of `points`. */
 	public function setPoints(points:Array<PlotPoint>):Void {
 		var next:Array<PlotPoint> = [];
-		if (points != null)
+		if (points != null) {
 			for (point in points) {
 				if (point == null)
 					throw Exception("Plot series cannot contain null points");
 				next.push(point);
 			}
+		}
 		values = next;
 	}
 

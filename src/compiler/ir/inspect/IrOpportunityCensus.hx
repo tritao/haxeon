@@ -363,7 +363,7 @@ class IrOpportunityCensus {
 	}
 
 	/** Calls `visit` on each row of `block` but its terminator. */
-	static inline function forEachInstruction(body:IrBody, block:Int, visit:Int->Void):Void {
+	static inline function forEachInstruction(body:IrBody, block:Int, visit:(Int) -> Void):Void {
 		var terminator = body.terminatorRow(block), row = body.firstRow(block);
 		while (row >= 0 && row != terminator) {
 			visit(row);

@@ -50,7 +50,7 @@ class Special extends Base {
 /** A generic item.
 	@since 1.0
 	@see Reader
-**/
+ **/
 @:dox(hide)
 class Item<T:sample.Base> implements Reader<T> {
 	/** The stored value. */
@@ -72,7 +72,7 @@ class Item<T:sample.Base> implements Reader<T> {
 		@param value Stored value.
 		@param capacity Initial capacity.
 		@throws haxe.Exception If capacity is invalid.
-	**/
+	 **/
 	public function new(value:T, capacity:Int = (0x10)) {
 		secret = value;
 	}
@@ -84,7 +84,7 @@ class Item<T:sample.Base> implements Reader<T> {
 	/** Reads the stored value.
 		@return The stored value.
 		@deprecated Use value.
-	**/
+	 **/
 	@:deprecated("Use value")
 	public function read(?count:Int):T {
 		return secret;
@@ -228,7 +228,7 @@ class Service {
 
 /** Greets by name.
 	@param times How many times.
-**/
+ **/
 function greet(name:String, ?times:Int):String {
 	return name;
 }

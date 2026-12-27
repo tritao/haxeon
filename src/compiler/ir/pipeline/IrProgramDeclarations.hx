@@ -147,9 +147,9 @@ class IrProgramDeclarations {
 		for (classDecl in typed.classes)
 			if (!classDecl.isNativeValue
 				&& (!canonicalValuesOnly
-				|| classDecl.isValue
+				|| (classDecl.isValue
 				&& selectedNativeLayout(classDecl.nativeLayouts, typed.nativeAbiTarget) != null
-				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget)))
+				&& !matchesCanonicalLayout(classDecl, typed.nativeAbiTarget))))
 				objects.push(classObject(generator, classDecl, byName, abiTarget));
 		if (canonicalValuesOnly)
 			return objects;

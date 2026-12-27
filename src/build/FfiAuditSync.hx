@@ -30,7 +30,7 @@ typedef FfiSyncOptions = {
 	final check:Bool;
 	final force:Bool;
 	final ?quiet:Bool;
-	final ?displayPath:String->String;
+	final ?displayPath:(String) -> String;
 }
 
 typedef FfiSyncEntryStatus = {
@@ -298,7 +298,7 @@ class FfiAuditSync {
 			outputToIndex.set(normalizeSlashes(rawPlanned[i].audit.output), i);
 			ifaceToIndex.set(rawPlanned[i].audit.interfaceName(), i);
 		}
-		var dependents:Array<Array<Int>> = [for (_ in 0...count)[]],
+		var dependents:Array<Array<Int>> = [for (_ in 0...count) []],
 			inDegree:Array<Int> = [for (_ in 0...count) 0];
 		for (i in 0...count) {
 			var addedEdge = new Map<Int, Bool>();
@@ -373,7 +373,7 @@ class FfiAuditSync {
 	 * (or all entries when `options.force` is true).
 	 */
 	public static function sync(planned:Array<PlannedFfiAudit>, options:FfiSyncOptions,
-			runAudit:Array<String>->Int):FfiSyncResult {
+			runAudit:(Array<String>) -> Int):FfiSyncResult {
 		var updated = 0,
 			upToDate = 0,
 			stale = 0,

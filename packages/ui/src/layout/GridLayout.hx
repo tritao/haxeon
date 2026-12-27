@@ -69,9 +69,13 @@ internal class GridLayout {
 			var span = item.column.span.min(columnCount);
 			columnSpan[k] = span;
 			rowSpan[k] = item.row.span;
-			if (!item.column.isAuto() && !item.row.isAuto()) take(k, item.column.start.min(columnCount - span),
-				item.row.start);
-			else column[k] = -2;
+			if (!item.column.isAuto() && !item.row.isAuto()) {
+				take(k, item.column.start.min(columnCount - span),
+					item.row.start);
+			}
+			else {
+				column[k] = -2;
+			}
 		}
 		for (k in 0...count) {
 			if (column[k] != -2) continue;
@@ -111,7 +115,9 @@ internal class GridLayout {
 		for (r in atRow...atRow + spanRows) {
 			var base = r * placedColumns;
 			if (base >= taken.length) return true;
-			for (c in atColumn...atColumn + span) if (base + c < taken.length && taken[base + c]) return false;
+			for (c in atColumn...atColumn + span) {
+				if (base + c < taken.length && taken[base + c]) return false;
+			}
 		}
 		return true;
 	}
@@ -123,7 +129,9 @@ internal class GridLayout {
 		if (end > rowCount) rowCount = end;
 		var needed = end * placedColumns;
 		while (taken.length < needed) taken.push(false);
-		for (r in atRow...end) for (c in atColumn...atColumn + columnSpan[k]) taken[r * placedColumns + c] = true;
+		for (r in atRow...end) {
+			for (c in atColumn...atColumn + columnSpan[k]) taken[r * placedColumns + c] = true;
+		}
 	}
 
 	// Fitting
@@ -210,7 +218,9 @@ internal class GridLayout {
 				// Fraction tracks together want enough that each one's share holds its content.
 				fractionEach = fractionEach.max(fit[t] / track.value);
 				weights += track.value;
-			} else fixedAndFit += fit[t];
+			} else {
+				fixedAndFit += fit[t];
+			}
 			minimum += least[t];
 		}
 		var gaps = count > 1 ? gap * (count - 1) : 0.0;
@@ -245,11 +255,13 @@ internal class GridLayout {
 		}
 		if (excess <= 0.01) return;
 		var fractions = 0;
-		for (t in start...start + span)
+		for (t in start...start + span) {
 			if (trackOf(template, horizontal, t).sizing == GridTrackSizing.Fraction) fractions++;
+		}
 		if (fractions == 0) return;
-		for (t in start...start + span)
+		for (t in start...start + span) {
 			if (trackOf(template, horizontal, t).sizing == GridTrackSizing.Fraction) sizes[t] += excess / fractions;
+		}
 	}
 
 	// Sizes
@@ -359,7 +371,9 @@ internal class GridLayout {
 			var largest = 0.0, second = 0.0, sharing = 0;
 			for (t in 0...count) {
 				if (trackOf(template, horizontal, t).sizing != GridTrackSizing.Fit
-					|| size[t] <= least[t] + 0.01) continue;
+					|| size[t] <= least[t] + 0.01) {
+					continue;
+				}
 				if (size[t] > largest + 0.01) {
 					second = largest;
 					largest = size[t];
@@ -373,7 +387,9 @@ internal class GridLayout {
 			var taken = 0.0;
 			for (t in 0...count) {
 				if (trackOf(template, horizontal, t).sizing != GridTrackSizing.Fit || size[t] <= least[t] + 0.01
-					|| (size[t] - largest).abs() > 0.01) continue;
+					|| (size[t] - largest).abs() > 0.01) {
+					continue;
+				}
 				var next = least[t].max(size[t] - cut);
 				taken += size[t] - next;
 				size[t] = next;

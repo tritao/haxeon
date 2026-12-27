@@ -12,9 +12,10 @@ class PropertyEditorRegistry {
 	/** A registry holding `initial`. */
 	public function new(?initial:Array<PropertyEditorExtension>) {
 		extensions = Map();
-		if (initial != null)
+		if (initial != null) {
 			for (extension in initial)
 				register(extension);
+		}
 	}
 
 	/** Adds `extension`. Throws when its type id is empty or taken. */
@@ -46,7 +47,7 @@ class PropertyEditorRegistry {
 				if (extension == null)
 					"No property editor extension is registered for " + typeId;
 				else
-					extension.validate(context == null ? CommandContext() : context,
+					extension.validate(context ?? CommandContext(),
 						descriptor, data);
 			default: null;
 		};
@@ -58,8 +59,9 @@ class PropertyEditorRegistry {
 			return first == null && second == null;
 		return switch ([first, second]) {
 			case [Custom(typeA, firstData), Custom(typeB, secondData)]:
-				if (typeA != typeB)
+				if (typeA != typeB) {
 					false;
+				}
 				else {
 					var extension = get(typeA);
 					extension == null ? PropertyValue.same(first, second) : extension.same(firstData, secondData);
@@ -98,8 +100,9 @@ class PropertyEditorRegistry {
 		return switch (type) {
 			case Custom(typeId):
 				var extension = get(typeId);
-				if (extension == null)
+				if (extension == null) {
 					null;
+				}
 				else {
 					var data = extension.parse(text);
 					data == null ? null : PropertyValue.Custom(typeId, data);
@@ -143,5 +146,5 @@ interface PropertyEditorExtension {
 	 * extension's type to commit an edit.
 	 */
 	function build(descriptor:PropertyDescriptor, value:PropertyValue,
-			context:BuildContext, enabled:Bool, escaping apply:PropertyValue->Void):View;
+			context:BuildContext, enabled:Bool, escaping apply:(PropertyValue) -> Void):View;
 }

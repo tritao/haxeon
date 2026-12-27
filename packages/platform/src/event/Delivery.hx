@@ -11,5 +11,5 @@ internal enum Delivery {
 	Happened(event:PlatformEvent);
 	Answered(completion:Completion);
 	Notified(signal:NotificationSignal);
-	Handled(deliver:Void->Void);
+	Handled(deliver:() -> Void);
 }

@@ -55,7 +55,7 @@ private class PlainPanel implements View implements Observable {
 class ControlScopesMain {
 	static function find(root:Null<RenderNode>, type:String):Null<RenderNode> {
 		var found:Null<RenderNode> = null;
-		if (root != null) root.walk(node -> if (found == null && node.styleType == type) found = node);
+		root?.walk(node -> if (found == null && node.styleType == type) found = node);
 		return found;
 	}
 
@@ -64,7 +64,6 @@ class ControlScopesMain {
 		var semantics:Null<Semantics> = slider == null ? null : cast slider.semantics;
 		return semantics == null ? -1.0 : semantics.numericValue;
 	}
-
 
 	public static function callerOwnedControlScopes():Void {
 		var ui = new UiContext(LayoutSession.create());
@@ -76,8 +75,9 @@ class ControlScopesMain {
 		if (sliderValue(ui) != 0.5) return Expect.fail("check 1");
 		var slider = find(ui.root, "slider");
 		if (slider == null
-			|| !ui.accessibilityAction(slider.id.value, AccessibilityRequestAction.Increment, null, -1, -1, 1))
+			|| !ui.accessibilityAction(slider.id.value, AccessibilityRequestAction.Increment, null, -1, -1, 1)) {
 			return Expect.fail("check 2");
+		}
 		if ((panel.level - 0.6).abs() > 1e-9) return Expect.fail("check 3");
 		var before = panel.builds;
 		ui.submit(new KeyedRoot("panel", build), frame);
@@ -87,8 +87,9 @@ class ControlScopesMain {
 
 		var checkbox = find(ui.root, "checkbox");
 		if (checkbox == null
-			|| !ui.accessibilityAction(checkbox.id.value, AccessibilityRequestAction.Activate, null, -1, -1, 1))
+			|| !ui.accessibilityAction(checkbox.id.value, AccessibilityRequestAction.Activate, null, -1, -1, 1)) {
 			return Expect.fail("check 6");
+		}
 		if (!panel.advanced) return Expect.fail("check 7");
 		ui.submit(new KeyedRoot("panel", build), frame);
 		// The caller's tracked flag reruns its build, which shows the checkbox on and the section.

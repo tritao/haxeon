@@ -10,8 +10,8 @@ import std.reactive.Signal;
 import std.test.Expect;
 
 /** A failed binding must not suppress the next host frame request. */
-@:access(haxeon.ui.LayoutSession) @:access(haxeon.ui.core.UiContext) @:access(haxeon.ui.core
-	.ViewRoot) class LiveTextFailureMain {
+@:access(haxeon.ui.LayoutSession) @:access(haxeon.ui.core.UiContext) @:access(haxeon.ui
+	.core.ViewRoot) class LiveTextFailureMain {
 	public static function liveTextFailure():Void {
 		var ui = new UiContext(new LayoutSession(cast 0));
 		var frame = new LayoutFrame(300, 80), source = new Signal<Int>(1), scheduled = 0;
@@ -49,7 +49,9 @@ import std.test.Expect;
 		if (scheduled != 2) return Expect.fail("check 3");
 		ui.buildContext.flushBindings(node);
 		if (node.text != "3" || node.semantics == null
-			|| node.semantics.label != "3") return Expect.fail("check 4");
+			|| node.semantics.label != "3") {
+			return Expect.fail("check 4");
+		}
 		return rebindFailure() ? 42 : 5;
 	}
 

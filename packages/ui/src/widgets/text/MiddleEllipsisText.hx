@@ -17,8 +17,7 @@ import haxeon.ui.core.ViewRoot;
  * accessible label stays the whole text. A tooltip with `onlyWhenTruncated` gives the whole text when it is cut.
  */
 struct MiddleEllipsisText implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("middle-ellipsis-text");
-
+	static final SlotKey = Key("middle-ellipsis-text");
 
 	/** The full text, with its spans. */
 	public final value:StyledText;
@@ -35,7 +34,6 @@ struct MiddleEllipsisText implements View implements Equatable {
 		this.middle = middle;
 		this.textStyle = textStyle;
 	}
-
 
 	public function build(context:BuildContext):ViewRoot return makeNode(context);
 

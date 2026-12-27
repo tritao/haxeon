@@ -180,10 +180,10 @@ class ConditionalCompilation {
 				if (errorDirectives && isActive(frames)) {
 					var message = StringTools.trim(file.slice(nameEnd, lineEnd));
 					if (message.length >= 2
-						&& (message.charAt(0) == "\""
-						&& message.charAt(message.length - 1) == "\""
-						|| message.charAt(0) == "'"
-						&& message.charAt(message.length - 1) == "'"))
+						&& ((message.charAt(0) == "\""
+						&& message.charAt(message.length - 1) == "\"")
+						|| (message.charAt(0) == "'"
+						&& message.charAt(message.length - 1) == "'")))
 						message = message.substring(1, message.length - 1);
 					throw new ErrorDirective(new Diagnostic(DiagnosticCode.SYNTAX_ERROR,
 						message == "" ? "#error" : message,
@@ -232,7 +232,7 @@ class ConditionalCompilation {
 	}
 
 	static function isDirectiveLetter(code:Int):Bool
-		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code;
+		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code);
 
 	static function findLineEnd(source:haxe.io.Bytes, offset:Int):Int {
 		while (offset < source.length && source.get(offset) != "\n".code)
@@ -522,8 +522,8 @@ private class DefineExpression {
 		var start = position;
 		while (position < expression.length) {
 			var code = StringTools.fastCodeAt(expression, position);
-			if (!(code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code || code >= "0".code
-				&& code <= "9".code || code == "_".code
+			if (!((code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code) || (code >= "0".code
+				&& code <= "9".code) || code == "_".code
 				|| code == ".".code))
 				break;
 			position++;

@@ -79,8 +79,8 @@ class InlineEnumEqualityAbiMain {
 			};
 			b.returnValue(result);
 			program.functions.push(b.finish(field == "tag" ? tagName : field == "number" ? numberName : ownerName,
-				result.type, compiler.ir.IrFunction.IrFunctionKind
-				.Provider(Obj(SymbolTable.intern(Needed.present(shape, "shape").valueObject.name)),
+				result.type, compiler.ir.IrFunction.IrFunctionKind.Provider(Obj(SymbolTable.intern(Needed.present(shape,
+				"shape").valueObject.name)),
 				compiler.core.Provides.ProviderOperations
 				.detailed(compiler.core.Provides.ProviderOperation.InlineEnumHelper,
 				field))));

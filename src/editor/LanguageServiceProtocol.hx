@@ -80,8 +80,8 @@ class LanguageServiceProtocol {
 						hashLink = BackendArtifacts.hashLink(build.artifact),
 						patch = hashLink.patchBytes;
 					var initialLoad = build.revision == 1 && !build.requiresReload && patch == null,
-						artifactKind = patch != null ? "patch" : build.requiresReload
-							|| initialLoad ? "module" : "none";
+						artifactKind = patch != null ? "patch" : (build.requiresReload
+							|| initialLoad) ? "module" : "none";
 					result = cast {
 						compatibility: {
 							schemaVersion: AbiChangeSchema.VERSION,

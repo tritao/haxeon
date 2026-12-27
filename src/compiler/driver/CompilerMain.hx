@@ -65,7 +65,7 @@ class CompilerMain {
 			],
 			detailed = false;
 		for (request in parsed)
-			detailed = detailed || request != null && request.verbosity.atLeast(Verbosity.Detailed);
+			detailed = detailed || (request != null && request.verbosity.atLeast(Verbosity.Detailed));
 		var shared = new SharedChecks(parsed, text -> if (detailed) Sys.println(text)),
 			statuses = [for (_ in requests) 0],
 			failed = false;
@@ -85,8 +85,8 @@ class CompilerMain {
 	}
 
 	/** One compile, which prints a line on standard output with `printLine` and text on standard error with `printError`. */
-	static function compile(arguments:Array<String>, @:escaping printLine:String->Void,
-			@:escaping printError:String->Void):Int {
+	static function compile(arguments:Array<String>, @:escaping printLine:(String) -> Void,
+			@:escaping printError:(String) -> Void):Int {
 		// Nothing is kept for a next build, even when one follows in this process (`BATCH`), but a query store (`queryStore`).
 		var request:CompilerRequest;
 		try

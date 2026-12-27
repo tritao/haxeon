@@ -76,7 +76,6 @@ struct BinaryControl implements Component implements Equatable {
 		])
 	];
 
-
 	/** The text beside the box or switch, and its accessible name unless `accessibilityLabel` gives one. */
 	public final label:String;
 
@@ -92,7 +91,7 @@ struct BinaryControl implements Component implements Equatable {
 	public final enabled:Bool;
 
 	/** Called with the new value after the user turns the control on or off. */
-	public final onChange:Null<Handler<Bool->Void>>;
+	public final onChange:Null<Handler<(Bool) -> Void>>;
 
 	/** The caller's style: the fields it assigns, over the theme's choice row (`ThemeTokens.choiceHeight`, `choicePadding`). */
 	final style:Null<LayoutStyle>;
@@ -101,10 +100,10 @@ struct BinaryControl implements Component implements Equatable {
 	 * A control labelled `label`, shown as a switch when `toggle` and as a checkbox otherwise; `Checkbox` and `Toggle` pick
 	 * one. Its row is the theme's choice height unless `style` sets a height.
 	 */
-	public function new(label:String, checked:Bool, final toggle:Bool, ?onChange:Bool->Void, ?style:LayoutStyle,
+	public function new(label:String, checked:Bool, final toggle:Bool, ?onChange:(Bool) -> Void, ?style:LayoutStyle,
 			?accessibilityLabel:String, indeterminate:Bool = false, enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.checked = checked;
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.style = style;
@@ -139,7 +138,7 @@ struct BinaryControl implements Component implements Equatable {
 		var states = checked ? AccessibilityState.Checked : AccessibilityState.empty();
 		if (!enabled) states |= AccessibilityState.Disabled;
 		var semantics = Semantics(toggle ? AccessibilityRole.Switch : AccessibilityRole.Checkbox,
-			accessibilityLabel == null ? label : accessibilityLabel,
+			accessibilityLabel ?? label,
 			indeterminate ? "mixed" : checked ? "true" : "false", states:,
 			actions: toggle ? AccessibilityAction.Toggle : AccessibilityAction.Activate);
 		node.semantics = semantics;
@@ -204,7 +203,7 @@ struct BinaryControl implements Component implements Equatable {
 		var activate = (event:UiEvent) -> {
 			if (!enabled) return;
 			var handler = onChange;
-			if (handler != null) handler.call(!checked);
+			handler?.call(!checked);
 		};
 		node.onActivate(activate);
 		return node;

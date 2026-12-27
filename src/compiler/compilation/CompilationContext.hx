@@ -82,7 +82,7 @@ class CompilationContext {
 	public var retention(default, null):BuildRetentionPolicy;
 
 	/** See `Compiler.savesUnitsAfterTables`. */
-	public final savesUnitsAfterTables:Null<SessionState->Void>;
+	public final savesUnitsAfterTables:Null<(SessionState) -> Void>;
 
 	public final backendOptions:Null<compiler.backend.Backend.BackendOptions>;
 
@@ -126,9 +126,9 @@ class CompilationContext {
 	final defines:Map<String, String>;
 	final buildSemanticModels:Bool;
 
-	public function new(compiler:Compiler, state:SessionState, ?buildSemanticModels = true, ?requireEntry = false,
-			?lowers = true, ?tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
-			?repairsSyntax = false, ?readsBodies = false) {
+	public function new(compiler:Compiler, state:SessionState, buildSemanticModels = true, requireEntry = false,
+			lowers = true, tolerateUnresolved = false, ?indexedBodyModules:Map<String, Bool>,
+			repairsSyntax = false, readsBodies = false) {
 		this.readsBodies = readsBodies ?? false;
 		var buildSemanticModels = buildSemanticModels ?? true;
 		var requireEntry = requireEntry ?? false;
@@ -177,8 +177,8 @@ class CompilationContext {
 	 * Reuses `retention` when they match this context's defaults.
 	 */
 	public function retentionPolicy(lowerToIr:Bool, indexSemantics:Bool):BuildRetentionPolicy
-		return lowerToIr == lowers
-			&& indexSemantics == buildSemanticModels ? retention : BuildRetentionPolicy.compute(session != null,
+		return (lowerToIr == lowers
+			&& indexSemantics == buildSemanticModels) ? retention : BuildRetentionPolicy.compute(session != null,
 			releaseSyntaxAfterTyping, livePatching, options.checkReuse, indexSemantics, lowerToIr,
 			describesRuntimeAbi());
 
@@ -235,8 +235,8 @@ class CompilationContext {
 	 */
 	public function sourceAnchors(?history:compiler.core.SourceAnchor.SourceAnchorHistory,
 			?previous:compiler.core.SourceAnchor.SourceAnchors):compiler.core.SourceAnchor.SourceAnchors
-		return new compiler.core.SourceAnchor
-			.SourceAnchors([for (module in state.modules) module.source.path => module.source],
+		return new compiler.core.SourceAnchor.SourceAnchors([for (module in state.modules)
+			module.source.path => module.source],
 			history, previous, options.checkReuse);
 
 	/**
@@ -292,7 +292,6 @@ class CompilationContext {
 	inline function rawExportedFunctions():Array<String>
 		return owner.exportedFunctions;
 
-
 	/**
 	 * The functions an instrumented build probes, or null for an ordinary build. `haxeon-instrument=1` turns
 	 * instrumentation on; `haxeon-instrument-include` and `haxeon-instrument-exclude` hold comma-separated patterns.
@@ -303,8 +302,8 @@ class CompilationContext {
 			return null;
 		if (option != "1")
 			throw new InternalError("haxeon-instrument must be 0 or 1");
-		return new compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope(compiler.ir.inspect.IrInstrumentation
-			.IrInstrumentationScope.patterns(defines.get("haxeon-instrument-include")),
+		return new compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope(compiler.ir
+			.inspect.IrInstrumentation.IrInstrumentationScope.patterns(defines.get("haxeon-instrument-include")),
 			compiler.ir.inspect.IrInstrumentation.IrInstrumentationScope
 			.patterns(defines.get("haxeon-instrument-exclude")));
 	}

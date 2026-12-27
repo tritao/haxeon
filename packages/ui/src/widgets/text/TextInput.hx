@@ -1,6 +1,7 @@
 package haxeon.ui.widgets.text;
 
 import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.text.Text as Text;
 
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
@@ -26,7 +27,6 @@ import haxeon.ui.style.StyleIdentity;
 import haxeon.ui.style.StyleProperty;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.theme.TextRole;
-import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 import std.reactive.Signal;
 
@@ -157,8 +157,9 @@ class TextInputState implements Disposable {
 	internal static function stripLineBreaks(value:String):String {
 		if (value == null || value.isEmpty()) return "";
 		var out = std.text.StringBuilder();
-		for (cp in value.codePoints())
+		for (cp in value.codePoints()) {
 			if (cp != 10 && cp != 13) out.appendChar(cp);
+		}
 		return out.toString();
 	}
 }
@@ -176,16 +177,14 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
 
-
-
 	/** The caller's text: the input takes it when it mounts and whenever it differs from the last description's. */
 	public final value:String;
 
 	/** Called with the updated text after every user edit. */
-	public final onChange:Null<Handler<String->Void>>;
+	public final onChange:Null<Handler<(String) -> Void>>;
 
 	/** Called with the current text when the user presses Enter. */
-	public final onSubmit:Null<Handler<String->Void>>;
+	public final onSubmit:Null<Handler<(String) -> Void>>;
 
 	/** Box layout style; defaults to a stretching single-line field when omitted. */
 	public final style:LayoutStyle;
@@ -210,20 +209,20 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 
 	/** Creates a lightweight single-line text input with stable `key` and initial `value`. */
 	public function new(value:String = "",
-			?onChange:String->Void,
+			?onChange:(String) -> Void,
 			?style:LayoutStyle,
 			?label:String,
 			?textStyle:TextStyle,
 			?textColor:Color,
 			?placeholder:String,
-			?onSubmit:String->Void,
+			?onSubmit:(String) -> Void,
 			readOnly:Bool = false,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
-		this.value = value == null ? "" : value;
+		this.value = value ?? "";
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.onSubmit = onSubmit == null ? null : Handler(onSubmit);
-		this.style = style == null ? defaultStyle() : style;
+		this.style = style ?? defaultStyle();
 		this.label = label;
 		this.textStyle = textStyle;
 		this.textColor = textColor;
@@ -264,15 +263,15 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 		var focused = (context.interactionStates.read(id, StyleState.Focused).rawValue
 			& StyleState.Focused.rawValue) != 0;
 		var inherited = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
-		var resolvedTextStyle = textStyle != null ? textStyle : inherited.textStyle();
+		var resolvedTextStyle = textStyle ?? inherited.textStyle();
 		var paragraph = inherited.paragraphStyle().withWrap(TextWrap.None);
-		var fgColor = textColor != null ? textColor : inherited.getColor(StyleProperty.TextColor);
+		var fgColor = textColor ?? inherited.getColor(StyleProperty.TextColor);
 		var placeholderColor = context.theme.tokens.textSecondary;
 		var accent = context.theme.tokens.accent;
 		var selectionColor = Color.rgba(accent.red, accent.green, accent.blue, 0.25);
 
 		var showPlaceholder = state.text.isEmpty() && placeholder != null && !placeholder.isEmpty();
-		var shownText = showPlaceholder ? (placeholder == null ? "" : placeholder) : state.text;
+		var shownText = showPlaceholder ? (placeholder ?? "") : state.text;
 		var paintColor = showPlaceholder ? placeholderColor : fgColor;
 
 		var fonts = context.fonts;
@@ -289,7 +288,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 		var viewportNode = context.createNode(context.rootId("viewport"), LayoutVisualKind.Box, viewportStyle);
 		viewportNode.hitTestSelf = false;
 
-		var metrics = textLayout != null ? textLayout.measure() : null;
+		var metrics = textLayout?.measure();
 		var textHeight = metrics != null && metrics.height > 0.0 ? metrics.height : resolvedTextStyle.fontSize;
 		var textY = state.contentHeight > textHeight ? (state.contentHeight - textHeight) * 0.5 : 0.0;
 
@@ -369,9 +368,10 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 			state.contentWidth = geometry.width;
 			state.contentHeight = geometry.height;
 			var caret = capturedCaret;
-			if (caret != null)
+			if (caret != null) {
 				context.textInput.publishCaret(id,
 					Rect(geometry.x + caret.x, geometry.y + caret.y, caret.width, caret.height));
+			}
 			if (sizeChanged && geometry.width > 0.0 && geometry.height > 0.0)
 				state.bump();
 		});
@@ -383,7 +383,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 		var isEnabled = enabled;
 		inline function emitChange(next:String):Void {
 			var cb = onChangeCb;
-			if (cb != null) cb.call(next);
+			cb?.call(next);
 		}
 		inline function hitOffset(x:Float):Int {
 			var layout = state.layout;
@@ -412,7 +412,9 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 			context.requestFocus(id);
 			if (!isReadOnly) context.textInput.activate(id);
 			var offset = hitOffset(event.x);
-			if (event.modifiers.contains(UiModifier.Shift)) state.caret = offset;
+			if (event.modifiers.contains(UiModifier.Shift)) {
+				state.caret = offset;
+			}
 			else {
 				state.anchor = offset;
 				state.caret = offset;
@@ -513,18 +515,26 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 						}
 					case UiKey.Left:
 						var target = if (!shift && state.hasSelection()) state.selectionStart();
-						else if (state.caret > 0)(state.layout != null && !state.layoutIsPlaceholder
-							? state.layout.previousGrapheme(state.caret) : state.caret - 1);
-						else 0;
+						else if (state.caret > 0) {
+							(state.layout != null && !state.layoutIsPlaceholder
+								? state.layout.previousGrapheme(state.caret) : state.caret - 1);
+						}
+						else {
+							0;
+						}
 						state.caret = target;
 						if (!shift) state.anchor = target;
 						state.bump();
 						event.stopPropagation();
 					case UiKey.Right:
 						var target = if (!shift && state.hasSelection()) state.selectionEnd();
-						else if (state.caret < total)(state.layout != null && !state.layoutIsPlaceholder
-							? state.layout.nextGrapheme(state.caret) : state.caret + 1);
-						else total;
+						else if (state.caret < total) {
+							(state.layout != null && !state.layoutIsPlaceholder
+								? state.layout.nextGrapheme(state.caret) : state.caret + 1);
+						}
+						else {
+							total;
+						}
 						state.caret = target;
 						if (!shift) state.anchor = target;
 						state.bump();
@@ -541,7 +551,7 @@ struct TextInput implements Stateful<TextInputState> implements Equatable {
 						event.stopPropagation();
 					case UiKey.Enter:
 						var cb = onSubmitCb;
-						if (cb != null) cb.call(state.text);
+						cb?.call(state.text);
 						event.stopPropagation();
 					case UiKey.Escape:
 						if (state.hasSelection()) {

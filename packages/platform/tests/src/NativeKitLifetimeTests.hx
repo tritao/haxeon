@@ -70,7 +70,9 @@ class NativeKitLifetimeTests {
 		var retry = requests.trackTask(task, bytes -> bytes.length);
 		try retry.cancel() catch (_:Exception) cancellationFailed = true;
 		if (!cancellationFailed || retry.isComplete() || retry.isCancellationRequested()
-			|| !retry.canCancel()) return false;
+			|| !retry.canCancel()) {
+			return false;
+		}
 		requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)));
 		if (!retry.isComplete()) return false;
 
@@ -82,7 +84,9 @@ class NativeKitLifetimeTests {
 			case _:
 		});
 		if (!stoppedTask.stopObserving() || !taskStopped || stoppedTask.isCancellationRequested()
-			|| requests.pending() != 0) return false;
+			|| requests.pending() != 0) {
+			return false;
+		}
 		if (requests.complete(TaskComplete(source, std.bytes.Bytes.alloc(1)))) return false;
 
 		// Request IDs and task handles occupy different namespaces in the same registry.
@@ -114,7 +118,9 @@ class NativeKitLifetimeTests {
 			calls++;
 		});
 		if (!racing.cancel() || racing.cancel() || calls != 1 || racing.isComplete()
-			|| !racing.isCancellationRequested()) return false;
+			|| !racing.isCancellationRequested()) {
+			return false;
+		}
 		requests.handle(rawAnswer(id, "done"));
 		if (!racing.isComplete() || racing.cancel() || requests.pending() != 0) return false;
 

@@ -15,7 +15,7 @@ import std.thread.Mutex;
 	it forward for where a match ends, backward over the reversed pattern for where it starts, and the Pike VM only over
 	the match, for its groups. Its states are bounded: past the bound they are dropped and built again, and a search
 	that drops them too often answers `GAVE_UP`, for the Pike VM to search instead.
-**/
+ **/
 internal class Dfa {
 	/** A search's answer when it finds no match. */
 	public static inline final NONE = -1;
@@ -41,9 +41,8 @@ internal class Dfa {
 	/**
 		A search whose states fill up while it reads less text than this (in storage units) for each, as RE2 judges,
 		builds states faster than it uses them: it gives up for the Pike VM.
-	**/
+	 **/
 	static inline final MIN_READ_PER_STATE = 10;
-
 
 	/** Whether a match keeps the threads after it, for the longest match; otherwise it cuts them. */
 	final longest:Bool;
@@ -133,7 +132,7 @@ internal class Dfa {
 	/**
 		Where the first match in `text` from `start` on ends, `text` ending at `end`; NONE or GAVE_UP. `anchored` keeps
 		the match to `start`; `any` answers the first end found, which is enough to say whether there is a match.
-	**/
+	 **/
 	public function forward(text:String, start:Int, end:Int, anchored:Bool, any:Bool):Int {
 		if (!lock.tryAcquire())
 			return GAVE_UP;
@@ -289,7 +288,7 @@ internal class Dfa {
 		Follows the thread at `instruction` through jumps, splits, saves and assertions, in priority order, adding each
 		instruction that reads a code point to `expanded`; answers whether it reaches a match, where a match that cuts
 		stops it.
-	**/
+	 **/
 	function follow(instruction:Int, left:Int, right:Int):Bool {
 		var operations = program.operations, first = program.first, second = program.second, matched = false;
 		stack.truncate(0);

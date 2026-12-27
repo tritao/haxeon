@@ -352,8 +352,8 @@ class EnumCalls {
 		var checked = session.nullSafety.active();
 		typedArgumentIds = [for (index in 0...typedArgumentIds.length) {
 			var parameter = enumCase.params[index];
-			var use = checked && parameter != null
-				&& !parameter.optional ? NullSafetyUse.ParameterOf(name, parameter.name ?? "") : Unchecked;
+			var use = (checked && parameter != null
+				&& !parameter.optional) ? NullSafetyUse.ParameterOf(name, parameter.name ?? "") : Unchecked;
 			bodyTyper.coerceArgumentId(typedArgumentIds[index], expected[index], name, index + 1, use);
 		}];
 		var resultType:CompilerType = enumCase.aliasType ?? session.monomorphs.closeReached(instance);

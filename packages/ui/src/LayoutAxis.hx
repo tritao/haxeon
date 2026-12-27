@@ -56,7 +56,7 @@ struct LayoutAxis implements Hashable implements Diffable {
 	 * maximum. A percentage, a basis from content and a grow weight are not lengths and stay.
 	 */
 	public function scaledLengths(size:Float):LayoutAxis
-		return LayoutAxis(sizing, sizing == LayoutSizing.Fixed || sizing == LayoutSizing.Grow && value >= 0.0 ? value
+		return LayoutAxis(sizing, sizing == LayoutSizing.Fixed || (sizing == LayoutSizing.Grow && value >= 0.0) ? value
 			* size : value, min * size, max * size, growWeight);
 }
 

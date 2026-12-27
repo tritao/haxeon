@@ -14,14 +14,14 @@ import std.bytes.Bytes;
 /**
 	Streaming POST over the platform's HTTP client. Progress is driven by the host's
 	shared NativeKit event pump: nothing here blocks, polls or owns a thread.
-**/
+ **/
 class NativeKitHttpTransport implements HttpTransport {
 	final client:HttpClient;
 
 	/**
 		`allowHttp` admits plain HTTP so tests and local gateways can run without TLS. Throws a
 		`NativeKitException` where the platform has no HTTP client.
-	**/
+	 **/
 	public function new(final events:EventPump, allowHttp:Bool = false) {
 		client = switch HttpClient.create(events, allowHttp) {
 			case Ok(created): created;

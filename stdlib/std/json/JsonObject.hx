@@ -32,7 +32,6 @@ class JsonObject {
 		inline get return fields.length;
 	}
 
-
 	/** The value of the field `name`, or null when there is none. */
 	public function field(name:String):Null<JsonValue> {
 		var position = find(name);

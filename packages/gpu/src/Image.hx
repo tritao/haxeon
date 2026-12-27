@@ -2,13 +2,8 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.CommandBuffer;
-import haxeon.gpu.ImageDesc;
 import haxeon.gpu.Readback;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitTypes;
 
@@ -35,9 +30,10 @@ class Image implements Disposable {
 	/** Creates an image from the current generic image descriptor. */
 	public static function create(renderer:Renderer, desc:ImageDesc):Image {
 		if (desc == null || desc.width <= 0 || desc.height <= 0 || desc.mipCount <= 0 || desc.sampleCount <= 0
-			|| desc.layerCount <= 0)
+			|| desc.layerCount <= 0) {
 			throw BindingError.invalidArgument("Image.create",
 				"GPU image descriptor dimensions and counts must be positive");
+		}
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_image_create_desc(renderer.nativeHandle(), desc.nativeValue());
 		GpuResult.check(made.status, "image.create");
@@ -47,9 +43,10 @@ class Image implements Disposable {
 	/** Copies tightly packed row-major RGBA8 pixels into a new GPU image. */
 	public static function fromRgba8(renderer:Renderer, width:Int, height:Int, pixels:Bytes):Image {
 		if (width <= 0 || height <= 0 || pixels == null || width > (536870911 / height).toInt()
-			|| pixels.length != width * height * 4)
+			|| pixels.length != width * height * 4) {
 			throw BindingError.invalidArgument("Image.fromRgba8",
 				"GPU RGBA8 image dimensions or pixel storage are invalid");
+		}
 		renderer.ensureResourceOperation();
 		var made = NativeKitGpu.nkgpu_image_create(renderer.nativeHandle(), width, height,
 			haxeon.gpu.Enums.ImageFormat.Rgba8, pixels, pixels.length, 0);

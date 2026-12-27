@@ -66,7 +66,7 @@ function main():Int {
 		var invalid:runtime.NativeHandle<"native_callback"> = cast bad;
 		if (invalid != null) return 8;
 	}
-		catch (_:Dynamic) castRejected = true;
+	catch (_:Dynamic) castRejected = true;
 	if (!castRejected) return 9;
 	#else
 	var callback = createCallback(std.bytes.Bytes.ofString(">0"), null, null, () -> {});

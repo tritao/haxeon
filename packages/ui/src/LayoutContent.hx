@@ -209,7 +209,7 @@ class LayoutMeasureResult {
 	public final hasBaseline:Bool;
 
 	/** A measured size, with a baseline when `hasBaseline`. */
-	public function new(width:Float, height:Float, ?baseline:Float = 0.0,
+	public function new(width:Float, height:Float, baseline:Float = 0.0,
 			hasBaseline:Bool = false) {
 		if (width < 0.0 || height < 0.0 || width != width || height != height)
 			throw Exception("Measured dimensions must be finite and non-negative");

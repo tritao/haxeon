@@ -17,7 +17,6 @@ class Connections implements Disposable {
 	/** Creates an empty connection bag. */
 	public function new() {}
 
-
 	/** Adds `connection` to this bag and returns it for chaining. */
 	public function add(connection:Connection):Connection {
 		if (connection == null)

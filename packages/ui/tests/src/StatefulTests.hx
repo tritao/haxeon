@@ -230,7 +230,9 @@ class StatefulMain {
 		ui.submit(new KeyedRoot("c", build), frame);
 		if (CounterLog.created != 1 || CounterLog.updated < 1) return Expect.fail("new inputs update the same state");
 		if (CounterLog.last != state
-			|| state.count != 5) return Expect.fail('the update reset the count: ${state.count}');
+			|| state.count != 5) {
+			return Expect.fail('the update reset the count: ${state.count}');
+		}
 
 		// Unmounted, the state is disposed; mounted again, it is new.
 		view = new Empty();
@@ -363,7 +365,9 @@ class StatefulMain {
 		root.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& (first < 0 || semantics.positionInSet - 1 < first)) first = semantics.positionInSet - 1;
+				&& (first < 0 || semantics.positionInSet - 1 < first)) {
+				first = semantics.positionInSet - 1;
+			}
 		});
 		return first;
 	}
@@ -399,8 +403,9 @@ class StatefulMain {
 		root.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.Cell
-				&& semantics.states.contains(AccessibilityState.Selected))
+				&& semantics.states.contains(AccessibilityState.Selected)) {
 				selected = semantics.rowIndex * 10 + semantics.columnIndex;
+			}
 		});
 		return selected;
 	}
@@ -415,8 +420,9 @@ class StatefulMain {
 			if (text.endsWith(" ↑") || text.endsWith(" ↓")) shown = text;
 			else if ((text == "↑" || text == "↓") && node.parent != null) {
 				var parts:Array<String> = [];
-				for (sibling in node.parent.children)
+				for (sibling in node.parent.children) {
 					if (sibling.text != null && sibling.text.length > 0) parts.push(sibling.text);
+				}
 				if (parts.length > 0) shown = parts.join(" ");
 			}
 		});
@@ -430,13 +436,15 @@ class StatefulMain {
 		root.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.ComboBox
-				&& semantics.states.contains(AccessibilityState.Expanded)) open = true;
+				&& semantics.states.contains(AccessibilityState.Expanded)) {
+				open = true;
+			}
 		});
 		return open;
 	}
 
 	/** Opens the list of the control `make` describes, unmounts it and mounts it again: it must mount closed. */
-	static function mountsClosed(make:Void->View):Void {
+	static function mountsClosed(make:() -> View):Void {
 		var fonts = FontCollection.create();
 		defer fonts.dispose();
 		fonts.addDefaultFonts();
@@ -641,7 +649,9 @@ class StatefulMain {
 		root.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.CollectionItem
-				&& semantics.states.contains(AccessibilityState.Selected)) selected = semantics.positionInSet - 1;
+				&& semantics.states.contains(AccessibilityState.Selected)) {
+				selected = semantics.positionInSet - 1;
+			}
 		});
 		return selected;
 	}
@@ -687,8 +697,10 @@ class StatefulMain {
 		root.walk(node -> {
 			var semantics:Null<Semantics> = node.semantics;
 			if (semantics != null && semantics.role == AccessibilityRole.TreeItem
-				&& semantics.states.contains(AccessibilityState.Selected)) selected =
-				'item-${semantics.positionInSet - 1}';
+				&& semantics.states.contains(AccessibilityState.Selected)) {
+				selected =
+					'item-${semantics.positionInSet - 1}';
+			}
 		});
 		return selected;
 	}
@@ -733,7 +745,7 @@ class StatefulMain {
 	 * new mount takes the controller over before the old mount goes after the build, and shows the selection. Two shown
 	 * at once with one controller are still refused.
 	 */
-	static function controllerFollowsTheMove(ui:UiContext, make:Void->View, selected:Void->String, expected:String,
+	static function controllerFollowsTheMove(ui:UiContext, make:() -> View, selected:() -> String, expected:String,
 			what:String):Void {
 		var frame = new LayoutFrame(100, 200), wrapped = false, twice = false;
 		function build():View {
@@ -756,7 +768,7 @@ class StatefulMain {
 		} catch (error:Exception) {
 			message = error.message;
 		}
-		if (message.indexOf('serves one mounted $what at a time') < 0)
+		if (!message.contains('serves one mounted $what at a time'))
 			Expect.fail('two ${what}s shown with one controller were not refused: "$message"');
 	}
 
@@ -799,7 +811,7 @@ class StatefulMain {
 		} catch (error:Exception) {
 			message = error.message;
 		}
-		if (message.indexOf("Cannot write Observable field") < 0)
+		if (!message.contains("Cannot write Observable field"))
 			Expect.fail('updateState wrote an object other than its state: "${message}"');
 	}
 }

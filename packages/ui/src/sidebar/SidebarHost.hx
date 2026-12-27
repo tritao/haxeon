@@ -20,18 +20,18 @@ struct SidebarHost implements View implements Equatable {
 
 	/** The model's revision when described: a sidebar changed since is a change. */
 	final revision:Int;
-	final onSelect:Handler<String->Void>;
-	final iconProvider:Null<Builder<String->Null<haxeon.ui.icons.IconName>>>;
+	final onSelect:Handler<(String) -> Void>;
+	final iconProvider:Null<Builder<(String) -> Null<haxeon.ui.icons.IconName>>>;
 	/** Optional fixed header actions for the active destination. */
-	public final headerActions:Null<Builder<String->Null<View>>>;
+	public final headerActions:Null<Builder<(String) -> Null<View>>>;
 
 	/**
 	 * A sidebar showing `model`'s selected destination under a strip of its destinations, calling `onSelect` with the
 	 * one the user picks; `iconProvider` gives each an icon.
 	 */
-	public function new(model:SidebarModel, escaping onSelect:String->Void,
-			?iconProvider:String->Null<haxeon.ui.icons.IconName>, final activeOnly:Bool = false,
-			?headerActions:String->Null<View>) {
+	public function new(model:SidebarModel, escaping onSelect:(String) -> Void,
+			?iconProvider:(String) -> Null<haxeon.ui.icons.IconName>, final activeOnly:Bool = false,
+			?headerActions:(String) -> Null<View>) {
 		this.model = Shared(model);
 		this.revision = model.revision;
 		this.iconProvider = iconProvider == null ? null : Builder(iconProvider);
@@ -40,21 +40,26 @@ struct SidebarHost implements View implements Equatable {
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var model = this.model.value;
-		if (!model.visible) return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
-			LayoutAxis.fixed(0)).build(context);
+		if (!model.visible) {
+			return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
+				LayoutAxis.fixed(0)).build(context);
+		}
 		var selected = model.selected();
 		if (selected == null) return Text("No sidebar modes").build(context);
 		var items:Array<TabItem> = [];
-		for (mode in model.modes) if (mode.visible && (!activeOnly || mode.id == selected.id))
-			items.push(TabItem(mode.id, mode.label, SidebarPage(mode), true,
-			iconProvider == null ? null : iconProvider.call(mode.id)));
+		for (mode in model.modes) {
+			if (mode.visible && (!activeOnly || mode.id == selected.id)) {
+				items.push(TabItem(mode.id, mode.label, SidebarPage(mode), true,
+					iconProvider?.call(mode.id)));
+			}
+		}
 		var style = LayoutStyle {width = LayoutAxis.stretch(), height = LayoutAxis.grow(), clipHorizontal = true};
 		// The tab stack must shrink its page to the available height. Vertical
 		// clipping here would make the whole stack scroll content and leave
 		// the page at its intrinsic height instead of sizing its viewport.
 		// Each destination owns its vertical clipping and scrolling.
 		var tabs = Tabs(items, selected.id, id -> onSelect.call(id), style, selectionMode: TabsSelectionMode.Controlled,
-			headerTrailing: headerActions == null ? null : headerActions.call(selected.id));
+			headerTrailing: headerActions?.call(selected.id));
 		var modifier = RootModifier();
 		modifier.onResolved(bounds -> model.rememberWidth(bounds.width));
 		return context.build(tabs, modifier);

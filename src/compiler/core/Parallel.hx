@@ -282,7 +282,7 @@ class Parallel {
 	}
 
 	/** `work` is marked escaping because the threads that run it hold it; they all end before this returns. */
-	public static function forEach(count:Int, threads:Int, @:parallel @:escaping work:Int->Void):Void {
+	public static function forEach(count:Int, threads:Int, @:parallel @:escaping work:(Int) -> Void):Void {
 		if (count <= 0)
 			return;
 		if (threads > count)

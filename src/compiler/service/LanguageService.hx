@@ -248,11 +248,11 @@ class LanguageService {
 		How many project configurations keep their compiler, the active one included. Keeping two avoids cold-compile
 		ping-pong in two-project workspaces while keeping memory bounded; going back to an evicted configuration types
 		that configuration's closure again.
-	**/
+	 **/
 	public var configurationCompilerLimit = 2;
 
 	/** Evicts inactive cached configuration compilers whose keys fail `keep`, keeping the active compiler. */
-	public function pruneInactiveConfigurations(keep:String->Bool):Void {
+	public function pruneInactiveConfigurations(keep:(String) -> Bool):Void {
 		var index = configurationOrder.length;
 		while (index-- > 0) {
 			var key = configurationOrder[index];
@@ -289,13 +289,13 @@ class LanguageService {
 	/**
 		Recorded analysis outcomes per configuration key at the compiler's `inputRevision`: any source edit, removal,
 		embedded-input refresh, define or configuration change advances `inputRevision`, so stale entries miss automatically.
-	**/
+	 **/
 	final analysisOutcomes:Map<String, {revision:Int, outcomes:Map<String, AnalysisOutcome>}> = [];
 
 	/**
 		The cached outcome of analysing `entryModule` in the active configuration at the compiler's current `inputRevision`,
 		or null when it has not been analysed since inputs last changed.
-	**/
+	 **/
 	public function cachedAnalysisOutcome(entryModule:String):Null<AnalysisOutcome> {
 		var key = activeConfiguration ?? "default",
 			entry = analysisOutcomes.get(key);
@@ -418,7 +418,7 @@ class LanguageService {
 	/**
 		Whether the service only analyses, as the language server does: its compilers make no IR objects
 		(`Compiler.analysisOnly`), and `compile` throws.
-	**/
+	 **/
 	public final analysisOnly:Bool;
 
 	/** Optional explicit build cache override (`--build-cache=<dir>|off|on`), or null for env / project discovery. */
@@ -469,8 +469,7 @@ class LanguageService {
 	/** A session's compiler is read as it is (`readsSession`): its owner analyses and edits it, never this service. */
 	inline function requireOwnCompiler():Void
 		if (readsSession)
-			throw new compiler.core
-				.InternalError("A language service over a build session does not change its compiler");
+			throw new compiler.core.InternalError("A language service over a build session does not change its compiler");
 
 	function createCompiler(identityState:Null<haxe.io.Bytes>, ffi:Null<compiler.ffi.FfiRegistry.FfiConfiguration>,
 			defines:Array<String>, projectCacheDirectories:Null<Array<String>>):Compiler {
@@ -1126,7 +1125,7 @@ class LanguageService {
 		return LanguageServiceCompletion.complete(this, path, position, token);
 
 	public function completeResult(path:String, position:Int, ?token:CancellationToken,
-			?allowPartialWorkspaceIndex:Bool = false):CompletionResult
+			allowPartialWorkspaceIndex:Bool = false):CompletionResult
 		return LanguageServiceCompletion.completeResult(this, path, position, token, allowPartialWorkspaceIndex);
 
 	public function resolveCompletion(path:String, identity:String, revision:Int,
@@ -1226,14 +1225,14 @@ class LanguageService {
 	/**
 		Syntax-backed definition fallback for a name on an `import` or `using` line at byte offset `position`,
 		resolved against the compiler's loaded/stdlib modules and their parsed ASTs.
-	**/
+	 **/
 	public function importDefinition(path:String, position:Int):Null<SymbolLocation>
 		return LanguageServiceNavigation.importDefinition(this, path, position);
 
 	/**
 		Syntax-backed hover fallback for a name on an `import` or `using` line at byte offset `position`,
 		resolved against the compiler's loaded/stdlib modules and their parsed ASTs.
-	**/
+	 **/
 	public function importHover(path:String, position:Int):Null<String>
 		return LanguageServiceNavigation.importHover(this, path, position);
 
@@ -1305,7 +1304,7 @@ class LanguageService {
 	/**
 		Indexes only the unindexed typed body (plus its lambdas) whose span contains `position`.
 		Avoids indexing 150+ untouched methods in a large file on a single-cursor hover/completion/definition.
-	**/
+	 **/
 	function indexModuleBodiesAt(state:ModuleState, position:Int, ?token:CancellationToken):Bool {
 		var model = bodyModel(state), unindexed = unindexedBodies(state);
 		if (model == null || unindexed == null)
@@ -1352,7 +1351,7 @@ class LanguageService {
 		analysis saved. Over a session (`readsSession`) the session's own analysis typed the bodies the query reads
 		(`compiler.service.EditorQueries`), and only the program's own modules are indexed: no use of the program's
 		declarations is in the standard library or a package, and their models would be made on demand for nothing.
-	**/
+	 **/
 	function indexLeftOutBodies(?token:CancellationToken):Void {
 		if (!hydratingReleasedBodies && !readsSession) {
 			var releasedModules:Array<String> = [];
@@ -1408,7 +1407,7 @@ class LanguageService {
 	/**
 		Indexes the bodies `state`'s analysis left out, checking `token` between functions so no function is ever
 		half-indexed, and returns whether any body was indexed.
-	**/
+	 **/
 	function indexModuleBodies(state:ModuleState, ?token:CancellationToken):Bool {
 		var model = bodyModel(state), unindexed = unindexedBodies(state);
 		if (model == null || unindexed == null)
@@ -1432,13 +1431,13 @@ class LanguageService {
 
 	/** The model whose bodies `state`'s analyses left out are indexed into: the module's, or the one made on demand for it. */
 	function bodyModel(state:ModuleState):Null<compiler.semantic.SemanticModel>
-		return readsSession
-			&& state.semanticModel == null ? compiler.semanticWorkspace.queriedModel(state) : state.semanticModel;
+		return (readsSession
+			&& state.semanticModel == null) ? compiler.semanticWorkspace.queriedModel(state) : state.semanticModel;
 
 	/** The typed function `name` of `state` that `bodyModel` indexes: the module's, or the one its model made on demand reads. */
 	function typedBody(state:ModuleState, name:String):Null<compiler.types.TypedAst.TypedFunction>
-		return readsSession
-			&& state.semanticModel == null ? compiler.semanticWorkspace.editorBody(state, name) : state.units
+		return (readsSession
+			&& state.semanticModel == null) ? compiler.semanticWorkspace.editorBody(state, name) : state.units
 			.typed(name);
 
 	/** The bodies `bodyModel` has not indexed yet (`ModuleState.unindexedBodies`, `EditorModels.unindexedBodies`). */
@@ -1651,8 +1650,8 @@ class LanguageService {
 			fn:compiler.syntax.Ast.AstFunction):String {
 		var signature = inferredSignature(state, ast, owner, fn),
 			arguments = [for (index in 0...fn.arguments.length) {
-				var inferred = signature == null
-					|| index >= signature.arguments.length ? null : signature.arguments[index];
+				var inferred = (signature == null
+					|| index >= signature.arguments.length) ? null : signature.arguments[index];
 				inferred == null ? typeName(fn.arguments[index].type) : compilerTypeName(inferred);
 			}];
 		return '${fn.name}(${arguments.join(",")}):${resultText(state, ast, owner, fn)}';

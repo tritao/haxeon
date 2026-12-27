@@ -145,7 +145,7 @@ class CliDocAndFormatCommands {
 		var manifest:Null<String> = null;
 		for (file in files) {
 			var nearest = LintCommand.nearestManifest(file);
-			if (nearest == null || manifest != null && nearest != manifest)
+			if (nearest == null || (manifest != null && nearest != manifest))
 				return null;
 			manifest = nearest;
 		}

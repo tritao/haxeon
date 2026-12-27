@@ -57,7 +57,6 @@ typedef MeasuredTypedProgram = {
 	 */
 	final lintUnits:Map<String, Array<compiler.types.TypedAst.LintFact>>;
 
-
 	/** The generic owner specializations of the program, typed or kept, that a next build may keep (`SessionState.ownerSpecializations`). */
 	final ownerSpecializations:Array<RetainedFromPrevious.OwnerSpecialization>;
 

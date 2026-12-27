@@ -165,8 +165,8 @@ private class CxxAstBuilder {
 				if (name != null
 					&& name.length != 0
 					&& !ClangAstTools.boolField(node, "isImplicit")
-					&& (user
-					&& ClangAstTools.isSpelledInRoots(node, roots, currentFile)
+					&& ((user
+					&& ClangAstTools.isSpelledInRoots(node, roots, currentFile))
 					|| explicitlySelected(qualify(name, namespaces)))) {
 					var alias = makeAlias(node, name, qualify(name, namespaces), namespaces, owner);
 					if (!aliasNames.exists(alias.qualifiedName)) {
@@ -629,8 +629,8 @@ private class CxxAstBuilder {
 			desugared:Null<String> = ClangAstTools.stringField(type, "desugaredQualType");
 		// Preserve a named function-pointer alias such as `Callback` while still
 		// using Clang's desugared spelling for ordinary aliases and platform types.
-		if (qualified != null && (parseFunctionPointer(qualified) != null || desugared != null
-			&& parseFunctionPointer(desugared) != null))
+		if (qualified != null && (parseFunctionPointer(qualified) != null || (desugared != null
+			&& parseFunctionPointer(desugared) != null)))
 			return qualified;
 		return stringOr(desugared, stringOr(qualified, ""));
 	}
@@ -687,8 +687,8 @@ private class CxxAstBuilder {
 	}
 
 	static function qualify(name:String, namespaces:Array<String>):String
-		return name.indexOf("::") >= 0
-			|| namespaces.length == 0 ? StringTools.startsWith(name, "::")
+		return (name.indexOf("::") >= 0
+			|| namespaces.length == 0) ? StringTools.startsWith(name, "::")
 			? name.substring(2) : name : namespaces.join("::") + "::" + name;
 
 	static function qualifyType(name:String, namespaces:Array<String>, owner:Null<String>):String {

@@ -102,7 +102,7 @@ function assistMapResolver(files:Map<String, String>):ImportResolver {
 	};
 }
 
-function assistContains(haystack:String, needle:String):Bool return haystack.indexOf(needle) >= 0;
+function assistContains(haystack:String, needle:String):Bool return haystack.contains(needle);
 
 @:test function coordinatesRoundTripUtf8AndCrlf():Void {
 	final src = 'Building "Casa é" {\r\n  space "Hall" {\r\n    height = 2m\r\n  }\r\n}\r\n';

@@ -453,7 +453,7 @@ class Parser {
 					&& !isInternal && (check(TokenKind.Var) || check(TokenKind.Final))) {
 					parseScriptVariables(metadata, variables, fields, statements);
 				} else if (check(TokenKind.Var) || check(TokenKind.Final)
-					|| check(TokenKind.Inline) && (peekKind(1) == TokenKind.Var || peekKind(1) == TokenKind.Final)) {
+					|| (check(TokenKind.Inline) && (peekKind(1) == TokenKind.Var || peekKind(1) == TokenKind.Final))) {
 					// A module-level variable: public unless `private`, as module-level declarations are (a class's field is private).
 					if (externDeclaration)
 						fail(current(), "A module-level variable cannot be declared extern");
@@ -1739,8 +1739,8 @@ class Parser {
 			rejectEarlyRest(arguments);
 		}
 		consume(TokenKind.RightParen);
-		var result = match(TokenKind.Colon) ? parseType() : allowMissingReturn
-			&& name == "new" ? VoidType : InferredType;
+		var result = match(TokenKind.Colon) ? parseType() : (allowMissingReturn
+			&& name == "new") ? VoidType : InferredType;
 		var body:AstBody, end:SourceSpan;
 		if (isAbstract) {
 			// Nothing gives an abstract method's types but its declaration.
@@ -2344,7 +2344,7 @@ class Parser {
 	}
 
 	static function externBody(externType:Bool, externMember:Bool, isInline:Bool):Bool
-		return externType || externMember && !isInline;
+		return externType || (externMember && !isInline);
 
 	inline function isMacroModifier():Bool
 		return check(TokenKind.Identifier) && textOf(current()) == "macro";
@@ -3040,7 +3040,7 @@ class Parser {
 	}
 
 	/** A `while` or `for` loop at the current token, its body parsed by `body`. */
-	function parseLoop(body:Void->Int):AstStmtId {
+	function parseLoop(body:() -> Int):AstStmtId {
 		var b = activeBuilder;
 		var isWhile = check(TokenKind.While), start = spanOf(advance());
 		if (isWhile) {
@@ -4721,8 +4721,8 @@ class Parser {
 	}
 
 	function parseConditionalOperand():AstExprId
-		return check(TokenKind.LeftBrace)
-			&& peekKind(1) == TokenKind.RightBrace ? parseExpr() : parseExpressionBranch();
+		return (check(TokenKind.LeftBrace)
+			&& peekKind(1) == TokenKind.RightBrace) ? parseExpr() : parseExpressionBranch();
 
 	function parseExpressionBranch(comprehensionValue:Bool = false):AstExprId {
 		if (!check(TokenKind.LeftBrace)
@@ -5633,8 +5633,8 @@ class Parser {
 					var argument = restType(rest, parseType());
 					arguments.push(optional ? NullableType(argument) : argument);
 					flags.push((optional ? ArgumentFlags.OPTIONAL : ArgumentFlags.NONE)
-						| (escaping
-						|| escapingByDefault
+						| ((escaping
+						|| escapingByDefault)
 						? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
 						| (scoped ? ArgumentFlags.SCOPED : ArgumentFlags.NONE));
 				} while (match(TokenKind.Comma));
@@ -5695,8 +5695,8 @@ class Parser {
 				var argument = parseType();
 				arguments.push(optional ? NullableType(argument) : argument);
 				flags.push((optional ? ArgumentFlags.OPTIONAL : ArgumentFlags.NONE)
-					| (escaping
-					|| escapingByDefault ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
+					| ((escaping
+					|| escapingByDefault) ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
 					| (scoped ? ArgumentFlags.SCOPED : ArgumentFlags.NONE));
 			} while (match(TokenKind.Comma));
 		consume(TokenKind.RightParen);
@@ -5742,7 +5742,10 @@ class Parser {
 				// A `function` field is a method: read-only, as a `(default, null)` field of its function type is.
 				var method = match(TokenKind.Function);
 				if (method)
-					isFinal = readOnly = true;
+					{
+					isFinal = true;
+					readOnly = true;
+				}
 				var name = consume(TokenKind.Identifier);
 				var type:AstType;
 				if (method)
@@ -5759,7 +5762,8 @@ class Parser {
 						switch [read, write] {
 							case [DefaultAccess, DefaultAccess]:
 							case [DefaultAccess, NullAccess | NeverAccess]:
-								isFinal = readOnly = true;
+								isFinal = true;
+								readOnly = true;
 							default:
 								fail(name,
 									'Structure field "${textOf(name)}" only supports (default, default), (default, null) and (default, never) access');
@@ -6159,9 +6163,9 @@ class Parser {
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 				value = Int64.or(Int64.shl(value, 1), Int64.ofInt(code - "0".code));
 			} else if (hexadecimal) {
-				var digit = code >= "0".code
-					&& code <= "9".code ? code - "0".code : code >= "A".code
-					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
+				var digit = (code >= "0".code
+					&& code <= "9".code) ? code - "0".code : (code >= "A".code
+					&& code <= "F".code) ? code - "A".code + 10 : code - "a".code + 10;
 				if (Int64.compare(Int64.ushr(value, 60), ZERO) != 0)
 					fail(token, 'Integer literal "${textOf(token)}" is outside the supported range');
 				value = Int64.or(Int64.shl(value, 4), Int64.ofInt(digit));
@@ -6436,8 +6440,8 @@ class Parser {
 				index += 2;
 				continue;
 			}
-			if (index + 1 >= end || text.charAt(index + 1) != "{"
-				&& !isInterpolationIdentifierStart(StringTools.fastCodeAt(text, index + 1))) {
+			if (index + 1 >= end || (text.charAt(index + 1) != "{"
+				&& !isInterpolationIdentifierStart(StringTools.fastCodeAt(text, index + 1)))) {
 				literal.add("$");
 				index++;
 				continue;
@@ -6551,10 +6555,10 @@ class Parser {
 	}
 
 	public static function isInterpolationIdentifierPart(code:Int):Bool
-		return isInterpolationIdentifierStart(code) || code >= 48 && code <= 57;
+		return isInterpolationIdentifierStart(code) || (code >= 48 && code <= 57);
 
 	public static function isInterpolationIdentifierStart(code:Int):Bool
-		return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code == 95;
+		return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code == 95;
 
 	static function statementSpan(statement:AstStatement):SourceSpan
 		return switch statement {

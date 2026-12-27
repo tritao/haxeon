@@ -51,7 +51,7 @@ class DisposableInterfaceLint {
 				continue;
 			for (method in cls.methods)
 				if (isDisposeMethod(method)) {
-					var scanned = tokens ?? (try new FormatScanner(file).scan() catch (_:haxe.Exception)[]);
+					var scanned = tokens ?? (try new FormatScanner(file).scan() catch (_:haxe.Exception) []);
 					tokens = scanned;
 					findings.push({
 						start: (method.nameSpan ?? method.span).start,

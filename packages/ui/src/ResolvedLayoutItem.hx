@@ -155,7 +155,7 @@ class ResolvedLayoutItem {
 
 	inline function readPlacement():Void {
 		var reads = placementReads;
-		if (reads != null && reads.indexOf(this) < 0) reads.push(this);
+		if (reads != null && !reads.contains(this)) reads.push(this);
 	}
 
 	function computeVisibleLocalBounds():Rect {

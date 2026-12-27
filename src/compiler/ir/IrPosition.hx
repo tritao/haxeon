@@ -50,7 +50,7 @@ abstract IrPosition(Int) {
 			end = spanEnd - offset;
 		if (anchor < 0 || start < 0 || end < start || startLine < line || column < 1 || endLine < startLine
 			|| endColumn < 1
-			|| endLine == startLine && endColumn < column)
+			|| (endLine == startLine && endColumn < column))
 			throw new InternalError("Invalid source location");
 		var flags = IrPositionTable.LOCATED | (spanReason != null ? IrPositionTable.GENERATED_TEXT : 0)
 			| (why == null ? 0 : IrPositionTable.GENERATED | IrSymbol.of(why).id << IrPositionTable.REASON_SHIFT);

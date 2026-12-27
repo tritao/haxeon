@@ -115,7 +115,7 @@ class SuiteManifest {
 	}
 
 	/** A lane or pool listed in two places would run from the first and silently move the rest. */
-	static function requireContiguous(suites:Array<Suite>, path:String, key:Suite->Null<String>, what:String):Void {
+	static function requireContiguous(suites:Array<Suite>, path:String, key:(Suite) -> Null<String>, what:String):Void {
 		var closed = new Map<String, Bool>(), current:Null<String> = null;
 		for (suite in suites) {
 			var value = key(suite);

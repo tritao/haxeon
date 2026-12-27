@@ -21,14 +21,13 @@ import haxeon.ui.semantics.Semantics;
  * Painters draw in local coordinates; native layout places the retained list.
  */
 struct CanvasView implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("canvas-view");
+	static final SlotKey = Key("canvas-view");
 
 	/** The style type of CanvasView's nodes, "canvas". */
 	public static final Kind = StyleType("canvas");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
-
 
 	/** Its accessible name; without one, assistive technology skips it. */
 	public final label:Null<String>;
@@ -40,14 +39,14 @@ struct CanvasView implements View implements Equatable {
 	public final hitTestSelf:Bool;
 	/** Native raster reuse policy for this retained paint plane. */
 	public final cachePolicy:CachePolicy;
-	final painter:Builder<Canvas->ResolvedLayoutItem->Void>;
+	final painter:Builder<(Canvas, ResolvedLayoutItem) -> Void>;
 	final handlers:Array<CanvasHandler> = [];
 
 	/**
 	 * A region painted by `painter`, called with a canvas and the region's laid-out box. Throws when `key` is empty or
 	 * there is no painter.
 	 */
-	public function new(escaping painter:Canvas->ResolvedLayoutItem->Void,
+	public function new(escaping painter:(Canvas, ResolvedLayoutItem) -> Void,
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
@@ -63,7 +62,7 @@ struct CanvasView implements View implements Equatable {
 
 	/** Creates a canvas view whose painter does not need resolved geometry. */
 	public static function simple(key:String,
-			escaping painter:Canvas->Void,
+			escaping painter:(Canvas) -> Void,
 			?style:LayoutStyle,
 			?label:String,
 			hitTestSelf:Bool = true,
@@ -76,9 +75,11 @@ struct CanvasView implements View implements Equatable {
 	 * Adds `handler` for events of `kind` on the region, and returns the view, for chaining. Throws without a kind or
 	 * handler.
 	 */
-	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):CanvasView {
+	public function on(kind:UiEventKind, escaping handler:(UiEvent) -> Void):CanvasView {
 		if (kind == null
-			|| handler == null) throw Exception("Canvas view handlers require an event kind and callback");
+			|| handler == null) {
+			throw Exception("Canvas view handlers require an event kind and callback");
+		}
 		handlers.push(CanvasHandler(kind, Handler(handler)));
 		return this;
 	}
@@ -112,10 +113,10 @@ private struct CanvasHandler implements Equatable {
 	public final kind:UiEventKind;
 
 	/** What handles them. */
-	public final handler:Handler<UiEvent->Void>;
+	public final handler:Handler<(UiEvent) -> Void>;
 
 	/** `handler` for events of `kind`. */
-	public function new(kind:UiEventKind, handler:Handler<UiEvent->Void>) {
+	public function new(kind:UiEventKind, handler:Handler<(UiEvent) -> Void>) {
 		this.kind = kind;
 		this.handler = handler;
 	}

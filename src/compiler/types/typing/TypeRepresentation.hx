@@ -212,8 +212,8 @@ private class KeptAnswer {
  */
 class TypeRepresentation {
 	/** Bound polymorphic owner recursion before it can exhaust the compiler. */
-	static inline var MAX_OWNER_TYPE_DEPTH:Int = 64;
-	static inline var MAX_OWNER_TYPE_NODES:Int = 4096;
+	static inline final MAX_OWNER_TYPE_DEPTH:Int = 64;
+	static inline final MAX_OWNER_TYPE_NODES:Int = 4096;
 	final session:TypingSession;
 	/** `functionUsesGenericEnum` by function and parameter. */
 	final enumBodyUses = new SymbolMap<KeptAnswer>();
@@ -338,8 +338,8 @@ class TypeRepresentation {
 		if (isOwnNonGeneric(receiver, owner)) {
 			var physical = session.declarations.types.argumentTypes(method,
 				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
-			var target = dispatch
-				&& DefaultArguments.valueDefault(method.arguments[0], physical[0], session.relations)
+			var target = (dispatch
+				&& DefaultArguments.valueDefault(method.arguments[0], physical[0], session.relations))
 				? CompilerTypes.nullable(physical[0]) : physical[0];
 			return boundaryCastId(b, argumentId, target, receiver);
 		}
@@ -356,8 +356,8 @@ class TypeRepresentation {
 			var physical = session.declarations.types.argumentTypes(method,
 				compiler.types.DeclarationIndex.NO_SUBSTITUTIONS);
 			return [for (index in 0...argumentIds.length) {
-				var target = dispatch
-					&& DefaultArguments.valueDefault(method.arguments[index], physical[index], session.relations)
+				var target = (dispatch
+					&& DefaultArguments.valueDefault(method.arguments[index], physical[index], session.relations))
 					? CompilerTypes.nullable(physical[index]) : physical[index];
 				boundaryCastId(b, argumentIds[index], target, receiver);
 			}];
@@ -560,7 +560,7 @@ class TypeRepresentation {
 				case TDynamic: false;
 				default: ownerUsesGenericEnum(declaration, declaration.typeParameters[index])
 					|| ownerNestsInStructure(declaration, declaration.typeParameters[index])
-					|| heldAsHandle(argument) && ownerHoldsInMap(declaration, declaration.typeParameters[index]);
+					|| (heldAsHandle(argument) && ownerHoldsInMap(declaration, declaration.typeParameters[index]));
 			}))
 				needsSpecialization = true;
 		}
@@ -704,7 +704,7 @@ class TypeRepresentation {
 	function ownerNeedsLayout(owner:AstClass, parameter:String, type:CompilerType):Bool
 		return requiresLayoutSpecialization(type) || ownerUsesGenericEnum(owner, parameter)
 			|| ownerNestsInStructure(owner, parameter) || DeclaredConformance.isEquatableInterface(session, type)
-			|| GenericSpecializationPolicy.isGeneric(owner) && keepsParameterExact(owner, parameter);
+			|| (GenericSpecializationPolicy.isGeneric(owner) && keepsParameterExact(owner, parameter));
 
 	/**
 	 * Whether the `@:generic` `owner` keeps `parameter` exact, whatever reference its argument is, because its signatures hold it
@@ -771,10 +771,10 @@ class TypeRepresentation {
 				var declaration = session.classDecls.getById(id.symbol), found = false;
 				for (index in 0...arguments.length)
 					if (exactOwnerHolds(arguments[index], owner, parameter)
-						|| declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
+						|| (declaration != null && GenericSpecializationPolicy.isGeneric(declaration)
 						&& index < declaration.typeParameters.length
 						&& mentionsParameter(arguments[index], owner, parameter, [])
-						&& alwaysExact(declaration, declaration.typeParameters[index]))
+						&& alwaysExact(declaration, declaration.typeParameters[index])))
 						found = true;
 				found;
 			case TInstance(_, _, arguments), TAbstract(_, arguments, _):
@@ -1251,12 +1251,12 @@ class TypeRepresentation {
 	 * Whether `holds` is true of an annotated instance member's type of `owner` (a field's, or a method's argument or result), with
 	 * the owner's type parameters as themselves; answered once per question (`kind`), owner and parameter.
 	 */
-	function ownerSignaturesHold(owner:AstClass, parameter:String, kind:String, holds:CompilerType->Bool):Bool
+	function ownerSignaturesHold(owner:AstClass, parameter:String, kind:String, holds:(CompilerType) -> Bool):Bool
 		return kept(signatureUses, kind + ":" + owner.name + ":" + parameter,
 			() -> signatureHolds(owner, parameter, holds));
 
 	/** Whether `holds` is true of an annotated instance member's type of `owner`, as `ownerSignaturesHold` asks, each time. */
-	function signatureHolds(owner:AstClass, parameter:String, holds:CompilerType->Bool):Bool {
+	function signatureHolds(owner:AstClass, parameter:String, holds:(CompilerType) -> Bool):Bool {
 		var own = ownParameters(owner.name, owner.typeParameters), found = false;
 		// An unannotated member's type is its body's, which this does not type: such a member is not looked at.
 		function check(type:Null<AstType>, span:SourceSpan, parameters:Map<String, CompilerType>):Void
@@ -1424,8 +1424,8 @@ class TypeRepresentation {
 		for (field in owner.fields) if (!field.isStatic && field.type != null
 			&& enumContainsParameter(field.type, parameter, walk)) found = true;
 		for (method in owner.methods) {
-			if (method.isStatic || method.typeParameters != null
-				&& method.typeParameters.indexOf(parameter) >= 0) continue;
+			if (method.isStatic || (method.typeParameters != null
+				&& method.typeParameters.indexOf(parameter) >= 0)) continue;
 			// The method's signature and body decide it, unless they hold no parameter in a way that could.
 			if (!compiler.types.analysis.GenericOwnerMembers.method(owner, method)) continue;
 			walk.methods.push(owner.name + "." + method.name);
@@ -1526,7 +1526,7 @@ class TypeRepresentation {
 	/** Columnar version of `resolveGenericCall`. */
 	public function resolveGenericCallId(b:TypedBodyBuilder, fn:AstFunction,
 			semanticSubstitutions:Map<String, CompilerType>, argumentIds:Array<TypedExprId>,
-			argumentTypesOf:GenericArgumentTypesResolver, localRepresentation:Null<CompilerType->CompilerType>,
+			argumentTypesOf:GenericArgumentTypesResolver, localRepresentation:Null<(CompilerType) -> CompilerType>,
 			?receiver:AstType, ?owner:CompilerType):{
 				representation:GenericRepresentationResult,
 				argumentTypes:Array<CompilerType>,

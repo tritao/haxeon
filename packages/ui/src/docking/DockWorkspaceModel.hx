@@ -21,7 +21,7 @@ class DockWorkspaceModel implements Observable {
 
 	/** The focused panel, or null. */
 	public private(set) var activePanelId:Null<String>;
-	final listeners:Array<Void->Void>;
+	final listeners:Array<() -> Void>;
 
 	/** How many change listeners are registered. */
 	public var listenerCount:Int {
@@ -31,14 +31,14 @@ class DockWorkspaceModel implements Observable {
 	/** A workspace whose default and current layout is `defaultRoot`, or empty. */
 	public function new(?defaultRoot:DockNode) {
 		panels = Map();
-		root = (defaultRoot == null ? DockNode.Empty : defaultRoot).normalize();
+		root = (defaultRoot ?? DockNode.Empty).normalize();
 		this.defaultRoot = root.clone();
 		activePanelId = root.firstPanel();
 		listeners = [];
 	}
 
 	/** Registers a change listener and returns a cleanup callback. */
-	public function listen(escaping callback:Void->Void):Void->Void {
+	public function listen(escaping callback:() -> Void):() -> Void {
 		if (callback == null || listeners.contains(callback))
 			return () -> {};
 		listeners.push(callback);
@@ -138,8 +138,9 @@ class DockWorkspaceModel implements Observable {
 			return true;
 		}
 		if (!canShareTabs(panelId, target)) {
-			for (candidate in panelIds())
+			for (candidate in panelIds()) {
 				if (canShareTabs(panelId, candidate)) return dock(panelId, candidate, DockDropZone.Center);
+			}
 			return dock(panelId, target, DockDropZone.Bottom);
 		}
 		return dock(panelId, target, DockDropZone.Center);
@@ -157,7 +158,9 @@ class DockWorkspaceModel implements Observable {
 	/** Whether panel `panelId` may go at `zone` of open panel `targetPanelId`. */
 	public function canDock(panelId:String, targetPanelId:String, zone:DockDropZone):Bool {
 		if (get(panelId) == null || get(targetPanelId) == null || zone == null || panelId == targetPanelId
-			|| !isOpen(targetPanelId)) return false;
+			|| !isOpen(targetPanelId)) {
+			return false;
+		}
 		return switch zone {
 			case Center | TabBefore | TabAfter: canShareTabs(panelId, targetPanelId);
 			case Left | Right | Top | Bottom: true;
@@ -179,10 +182,12 @@ class DockWorkspaceModel implements Observable {
 				var groups:Array<Array<String>> = [];
 				for (id in ids) {
 					var found = false;
-					for (group in groups) if (canShareTabs(id, group[0])) {
-						group.push(id);
-						found = true;
-						break;
+					for (group in groups) {
+						if (canShareTabs(id, group[0])) {
+							group.push(id);
+							found = true;
+							break;
+						}
 					}
 					if (!found) groups.push([id]);
 				}
@@ -190,7 +195,7 @@ class DockWorkspaceModel implements Observable {
 				for (index in 0...groups.length) {
 					var group = groups[groups.length - index - 1];
 					var leaf = group.length == 1 ? DockNode.Panel(group[0]) : DockNode.Tabs(group,
-						group.indexOf(active) >= 0 ? active : group[0]);
+						group.contains(active) ? active : group[0]);
 					result = index == 0 ? leaf : DockNode.Split(DockSplitAxis.Vertical, 0.72, leaf, result);
 				}
 				result;
@@ -233,8 +238,9 @@ class DockWorkspaceModel implements Observable {
 	/** Swaps the positions of two open panels while keeping split ratios and tab-group rules intact. */
 	public function swap(firstPanelId:String, secondPanelId:String):Bool {
 		if (firstPanelId == null || secondPanelId == null || firstPanelId == secondPanelId
-			|| !isOpen(firstPanelId) || !isOpen(secondPanelId))
+			|| !isOpen(firstPanelId) || !isOpen(secondPanelId)) {
 			return false;
+		}
 		var next = groupedLayout(root.swapPanels(firstPanelId, secondPanelId)).normalize();
 		if (next.validate(panelMap()) != null || root.same(next)) return false;
 		root = next;
@@ -243,7 +249,7 @@ class DockWorkspaceModel implements Observable {
 	}
 
 	/** Balances split ratios across the workspace (or only within splits matching `includePanel`). */
-	public function equalize(?includePanel:String->Bool):Bool {
+	public function equalize(?includePanel:(String) -> Bool):Bool {
 		var next = root.equalize(includePanel);
 		if (next.validate(panelMap()) != null || root.same(next)) return false;
 		root = next;
@@ -266,8 +272,9 @@ class DockWorkspaceModel implements Observable {
 			minimumExtent:Float = 0.0):Bool {
 		if (width <= 0 || workspaceWidth <= 0 || width - width != 0 || workspaceWidth - workspaceWidth != 0
 			|| dividerExtent < 0 || minimumExtent < 0 || dividerExtent - dividerExtent != 0
-			|| minimumExtent - minimumExtent != 0)
+			|| minimumExtent - minimumExtent != 0) {
 			return false;
+		}
 		return resizePanelWidth(root, panelId, width, workspaceWidth, dividerExtent, minimumExtent, []);
 	}
 	function resizePanelWidth(node:DockNode, id:String, width:Float, extent:Float, divider:Float, minimum:Float,
@@ -275,7 +282,9 @@ class DockWorkspaceModel implements Observable {
 		return switch node {
 			case Split(axis, ratio, first, second):
 				var inFirst = first.contains(id), inSecond = second.contains(id);
-				if (!inFirst && !inSecond) false;
+				if (!inFirst && !inSecond) {
+					false;
+				}
 				else {
 					var branch = inFirst ? 0 : 1;
 					path.push(branch);
@@ -289,7 +298,9 @@ class DockWorkspaceModel implements Observable {
 					else if (axis == DockSplitAxis.Horizontal) {
 						setSplitRatio(path, inFirst ? width / extent : (extent - width - divider) / extent);
 						true;
-					} else false;
+					} else {
+						false;
+					}
 				}
 			case _: false;
 		};
@@ -316,8 +327,8 @@ class DockWorkspaceModel implements Observable {
 		if (snapshot.root.validate(panelMap()) != null)
 			return false;
 		root = normalizeGroups(snapshot.root);
-		activePanelId = snapshot.activePanelId != null
-			&& isOpen(snapshot.activePanelId) ? snapshot.activePanelId : root.firstPanel();
+		activePanelId = (snapshot.activePanelId != null
+			&& isOpen(snapshot.activePanelId)) ? snapshot.activePanelId : root.firstPanel();
 		touch();
 		return true;
 	}
@@ -338,8 +349,8 @@ class DockWorkspaceModel implements Observable {
 		if (compatible.validate(panelMap()) != null)
 			return false;
 		root = normalizeGroups(compatible);
-		activePanelId = snapshot.activePanelId != null
-			&& isOpen(snapshot.activePanelId) ? snapshot.activePanelId : root.firstPanel();
+		activePanelId = (snapshot.activePanelId != null
+			&& isOpen(snapshot.activePanelId)) ? snapshot.activePanelId : root.firstPanel();
 		touch();
 		return true;
 	}

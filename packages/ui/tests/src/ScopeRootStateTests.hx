@@ -37,8 +37,9 @@ import std.reactive.Signal;
 			failed = true;
 		}
 		if (!failed || source.hasFieldReaders(0)
-			|| context.componentScopes.length != 0)
+			|| context.componentScopes.length != 0) {
 			throw new Exception("Failed installation retained a subscribed native owner");
+		}
 		context.dispose();
 		store.dispose();
 	}

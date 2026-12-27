@@ -252,7 +252,7 @@ class FlagsMain {
 						throw "Checked scalar-map read allocated more than its cast baseline";
 					Sys.println('scalar map hl $n: ${baseline.allocations}/${allocated(baseline)} -> ${checked.allocations}/${allocated(checked)} objects/bytes');
 				}
-					else
+				else
 					Sys.print(output);
 		} catch (error:Dynamic) {
 			cleanup(stem);

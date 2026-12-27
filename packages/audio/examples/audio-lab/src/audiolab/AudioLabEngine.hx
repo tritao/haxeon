@@ -40,10 +40,10 @@ private class ActiveVoice {
 
 /** Small stateful host used by the Audio Lab screens and diagnostics. */
 class AudioLabEngine implements Disposable {
-	public static inline var SAMPLE_RATE:Int = 48000;
-	public static inline var BLOCK_SIZE:Int = 256;
-	public static inline var CHANNELS:Int = 2;
-	public static inline var MAX_VOICES:Int = 32;
+	public static inline final SAMPLE_RATE:Int = 48000;
+	public static inline final BLOCK_SIZE:Int = 256;
+	public static inline final CHANNELS:Int = 2;
+	public static inline final MAX_VOICES:Int = 32;
 
 	public final dsp:DspEngine;
 	public var instrument(default, null):Null<DspInstrument> = null;
@@ -74,7 +74,7 @@ class AudioLabEngine implements Disposable {
 	var reverb:Null<BusEffect> = null;
 	var dynamics:Null<BusEffect> = null;
 	var nextLiveFrame:Int64 = 0;
-	static inline var LOOKAHEAD:Int = 4800;
+	static inline final LOOKAHEAD:Int = 4800;
 
 	final target:DspRenderTarget;
 	final pendingNotes:Array<PendingNote> = [];
@@ -137,11 +137,11 @@ class AudioLabEngine implements Disposable {
 
 	/** Drops what live playback had made, once the device cannot take it. */
 	function releasePlayback():Void {
-		if (liveDsp != null) liveDsp.dispose();
+		liveDsp?.dispose();
 		liveDsp = null;
-		if (musicBus != null) musicBus.dispose();
-		if (roomBus != null) roomBus.dispose();
-		if (delayBus != null) delayBus.dispose();
+		musicBus?.dispose();
+		roomBus?.dispose();
+		delayBus?.dispose();
 		musicBus = null;
 		roomBus = null;
 		delayBus = null;
@@ -153,10 +153,9 @@ class AudioLabEngine implements Disposable {
 
 	public function selectPreset(next:AudioLabPresetId):Void {
 		// Detach before replacing live instruments so the callback has stopped using them.
-		if (liveDsp != null) liveDsp.detachFromDevice();
-		if (liveInstrument != null) liveInstrument.dispose();
-		if (instrument != null)
-			instrument.dispose();
+		liveDsp?.detachFromDevice();
+		liveInstrument?.dispose();
+		instrument?.dispose();
 		dsp.reset();
 		var builder:DspPatchBuilder = AudioLabPreset.build(next);
 		scoped var patch = builder.build();
@@ -169,8 +168,8 @@ class AudioLabEngine implements Disposable {
 				case Ok():
 					live.setBus(musicBus);
 					nextLiveFrame = Mixer.timeFrames() + LOOKAHEAD;
-					if (reverb != null) reverb.reset();
-					if (stereoDelay != null) stereoDelay.reset();
+					reverb?.reset();
+					stereoDelay?.reset();
 				case Err(error):
 					liveInst.dispose();
 					liveInstrument = null;
@@ -221,12 +220,12 @@ class AudioLabEngine implements Disposable {
 
 	public function setReverbWet(value:Float):Void {
 		reverbWet = value.clamp(0.0, 1.0);
-		if (roomSend != null) roomSend.setVolume(reverbWet);
+		roomSend?.setVolume(reverbWet);
 	}
 
 	public function setReverbDecay(value:Float):Void {
 		reverbDecay = value.clamp(0.1, 10.0);
-		if (reverb != null) reverb.setParameter(EffectParameter.DecaySeconds, reverbDecay);
+		reverb?.setParameter(EffectParameter.DecaySeconds, reverbDecay);
 	}
 
 	public function setCompressionRatio(value:Float):Void {
@@ -303,19 +302,20 @@ class AudioLabEngine implements Disposable {
 			var targetFilter:Float = pendingFilter;
 			events.push(DspEvent.parameterRamp(activeInstrument, DspParameter.FilterCutoffHz,
 				appliedFilterCutoff, targetFilter, BLOCK_SIZE, 0));
-			if (liveInstrument != null)
+			if (liveInstrument != null) {
 				liveEvents.push(DspEvent.parameterRamp(liveInstrument, DspParameter.FilterCutoffHz,
 					appliedFilterCutoff, targetFilter, BLOCK_SIZE, 0));
+			}
 			appliedFilterCutoff = targetFilter;
 			pendingFilter = null;
 		}
 		lastBlockEventCount = events.length;
 		eventCount += events.length;
-		events.sort((a, b) -> a.frameOffset - b.frameOffset);
+		events.sort((a, b) -> std.Comparison.compare(a.frameOffset, b.frameOffset));
 		dsp.render(target, events);
 		var live = liveDsp;
 		if (live != null) {
-			liveEvents.sort((a, b) -> a.frameOffset - b.frameOffset);
+			liveEvents.sort((a, b) -> std.Comparison.compare(a.frameOffset, b.frameOffset));
 			if (liveEvents.length > 0) live.schedule(nextLiveFrame, liveEvents);
 			nextLiveFrame = nextLiveFrame + BLOCK_SIZE;
 		}
@@ -340,12 +340,11 @@ class AudioLabEngine implements Disposable {
 	}
 
 	public function dispose():Void {
-		if (liveDsp != null) liveDsp.dispose();
-		if (musicBus != null) musicBus.dispose();
-		if (roomBus != null) roomBus.dispose();
-		if (delayBus != null) delayBus.dispose();
-		if (instrument != null)
-			instrument.dispose();
+		liveDsp?.dispose();
+		musicBus?.dispose();
+		roomBus?.dispose();
+		delayBus?.dispose();
+		instrument?.dispose();
 		dsp.dispose();
 	}
 

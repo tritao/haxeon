@@ -28,7 +28,7 @@ class Runtime implements Disposable {
 	var drivingSurface:Null<Surface>;
 	var frameRecorder:Null<FrameRecorder>;
 	var presentationLimit:Null<FrameLimit>;
-	var pollWork:Null<Void->Float>;
+	var pollWork:Null<() -> Float>;
 
 	/** Requested diagnostic frame count, or zero when no limit was supplied. */
 	public private(set) var frameLimit:Int = 0;
@@ -119,7 +119,7 @@ class Runtime implements Disposable {
 	}
 
 	/** Owns the app until it quits. On web, the browser drives the registered app. */
-	public static function launch(create:Runtime->App, ?options:RuntimeOptions):Void {
+	public static function launch(create:(Runtime) -> App, ?options:RuntimeOptions):Void {
 		#if wasm
 		BrowserHost.requireIdle();
 		BrowserHost.attach(openApp(create, options));
@@ -129,7 +129,7 @@ class Runtime implements Disposable {
 	}
 
 	/** Opens a managed app for a host that supplies the individual ticks. */
-	public static function openApp(create:Runtime->App, ?options:RuntimeOptions):AppLaunch {
+	public static function openApp(create:(Runtime) -> App, ?options:RuntimeOptions):AppLaunch {
 		if (create == null)
 			throw BindingError.invalidArgument("Runtime.openApp", "An application factory is required");
 		var runtime = start(options);
@@ -137,15 +137,16 @@ class Runtime implements Disposable {
 		var opened = false;
 		defer if (!opened) {
 			defer runtime.dispose();
-			if (app != null) app.dispose();
+			app?.dispose();
 		}
 		var frameLimit = FrameLimit.fromArguments(runtime.launched);
 		runtime.frameLimit = frameLimit;
 		app = create(runtime);
 		var surface = runtime.drivingSurface;
-		if (app == null || surface == null)
+		if (app == null || surface == null) {
 			throw BindingError.invalidArgument("Runtime.launch",
 				"The application must register a frame-driving surface");
+		}
 		var launch = AppLaunch(runtime, app,
 			AppLoop(runtime.events, surface, app, runtime.frameRecorder, runtime.pollWork,
 			runtime.presentationLimit ?? FrameLimit(frameLimit)));
@@ -159,7 +160,7 @@ class Runtime implements Disposable {
 	 * (`Math.POSITIVE_INFINITY` for no limit of its own).
 	 * A custom limit lets hosts restrict which presentations count toward a capture.
 	 */
-	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:Void->Float, ?limit:FrameLimit):Void {
+	public function drive(surface:Surface, ?recorder:FrameRecorder, ?poll:() -> Float, ?limit:FrameLimit):Void {
 		ensureLive();
 		if (surface == null || !surface.usesEventPump(events) || drivingSurface != null)
 			throw BindingError.invalidArgument("Runtime.drive", "An unused frame driver from this runtime is required");

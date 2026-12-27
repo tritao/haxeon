@@ -148,7 +148,7 @@ class ProjectWorkspace {
 		or implied), and a haxeon.toml root other than its source folders. A class path below its configuration's directory
 		(`-cp src`) is a package root, so `src/build` is the `build` package; outputs there are only those a configuration names
 		(`outputDirectories`).
-	**/
+	 **/
 	final presumedOutputRoots:Map<String, Bool> = [];
 	// Source roots whose files belong to a package (`scopeSourceRoots`), by root: its files are modules of that package.
 	final packageRootNames:Map<String, String> = [];
@@ -163,7 +163,7 @@ class ProjectWorkspace {
 		Roots of documents outside every source root (a package's tests beside its `src`), each the directory its package
 		declaration implies, so its neighbours resolve as they do when the file is compiled on its own. By root, the configuration
 		file nearest the documents, which configures them. Only a project's own files get one: the root is inside its directory.
-	**/
+	 **/
 	final documentRoots:Map<String, String> = [];
 	final detachedConfigurations:Map<String, HaxeProjectConfiguration> = [];
 	var preferredConfigurationId:Null<String>;
@@ -171,14 +171,14 @@ class ProjectWorkspace {
 	/**
 		The directory of the packages the SDK bundles (`haxeon-ui`, `haxeon-platform`, ...), or null when there is none: a checkout's
 		`packages`, beside its standard library. Set before `initialize`.
-	**/
+	 **/
 	public var bundledPackages:Null<String>;
 
 	/**
 		The configuration of the files no project configures (`unconfiguredSourceRoots`): their roots, and every package the SDK
 		bundles with its own package scope, as a project depending on all of them sees it. A file copied out of its project still
 		sees `haxeon.ui.Color`. Null when there is no unconfigured root or no bundled package.
-	**/
+	 **/
 	public var implicitConfiguration(default, null):Null<HaxeProjectConfiguration>;
 
 	/**
@@ -200,7 +200,7 @@ class ProjectWorkspace {
 	}
 
 	public function changeWorkspaceFolders(added:Array<String>, removed:Array<String>, sources:EditorSources,
-			isOpen:String->Bool, ?currentConfigurationId:String):Void {
+			isOpen:(String) -> Bool, ?currentConfigurationId:String):Void {
 		for (uri in removed) {
 			var root = uriPath(uri);
 			while (workspaceRootPaths.remove(root)) {}
@@ -214,7 +214,7 @@ class ProjectWorkspace {
 		reload(sources, isOpen, currentConfigurationId);
 	}
 
-	public function reload(sources:EditorSources, isOpen:String->Bool, ?currentConfigurationId:String):Void {
+	public function reload(sources:EditorSources, isOpen:(String) -> Bool, ?currentConfigurationId:String):Void {
 		var previous:Map<String, {disk:String, compiler:String}> = [];
 		for (pathKey => compilerPath in compilerPathByDisk) {
 			var disk = diskPathByCompiler.get(compilerPath) ?? pathKey;
@@ -402,7 +402,7 @@ class ProjectWorkspace {
 	public static function pathFromUri(uri:String):String
 		return uriPath(uri);
 
-	function discover(sources:EditorSources, isOpen:String->Bool):Void {
+	function discover(sources:EditorSources, isOpen:(String) -> Bool):Void {
 		var configFiles:Array<String> = [],
 			configuredRoots:Map<String, Bool> = [];
 		for (root in workspaceRootPaths) {
@@ -434,8 +434,8 @@ class ProjectWorkspace {
 			}
 		// Only when no workspace folder is a project: the SDK's packages would otherwise be in its compiler, which would resolve
 		// haxeon.ui where its build does not. A project an open file is in (`documentConfigurations`) does not turn it off.
-		implicitConfiguration = unconfiguredSourceRoots.length == 0
-			|| configuredRoots.keys().hasNext() ? null : bundledConfiguration(unconfiguredSourceRoots);
+		implicitConfiguration = (unconfiguredSourceRoots.length == 0
+			|| configuredRoots.keys().hasNext()) ? null : bundledConfiguration(unconfiguredSourceRoots);
 		var implicitRoots = implicitConfiguration == null ? [] : implicitConfiguration.classPaths;
 		for (configuration in configurations)
 			for (classPath in configuration.classPaths)
@@ -456,7 +456,7 @@ class ProjectWorkspace {
 		The configuration of `roots` with every bundled package (`implicitConfiguration`), constructed purely in memory
 		without writing temporary manifests to disk or mutating global project outputs/errors. Null when the SDK bundles
 		no package or resolution fails.
-	**/
+	 **/
 	function bundledConfiguration(roots:ReadOnlyArray<String>):Null<HaxeProjectConfiguration> {
 		var directory = bundledPackages;
 		if (directory == null || !FileSystem.isDirectory(directory))
@@ -495,7 +495,7 @@ class ProjectWorkspace {
 	 * Loads the configuration nearest the document at `path`, whose text is `source`, and, when the document is in that project's
 	 * directory but no source root holds it, the root its package declaration implies (`documentRoots`).
 	 */
-	public function includeDocument(path:String, source:String, sources:EditorSources, isOpen:String->Bool):Void {
+	public function includeDocument(path:String, source:String, sources:EditorSources, isOpen:(String) -> Bool):Void {
 		var nearest = nearestConfigurations(Path.directory(normalize(path)));
 		for (file in nearest) {
 			var known = false;
@@ -525,7 +525,7 @@ class ProjectWorkspace {
 	}
 
 	/** Adds `roots` as source roots and loads their sources, once all are known: a file goes to the deepest root holding it. */
-	function addSourceRoots(roots:ReadOnlyArray<String>, sources:EditorSources, isOpen:String->Bool):Void {
+	function addSourceRoots(roots:ReadOnlyArray<String>, sources:EditorSources, isOpen:(String) -> Bool):Void {
 		for (root in roots)
 			if (sourceRoots.indexOf(root) < 0)
 				sourceRoots.push(root);
@@ -572,7 +572,8 @@ class ProjectWorkspace {
 		if (source != null) {
 			sources.update(compilerPath(path), source, normalized);
 			return true;
-		} else if (compilerPathByDisk.exists(key)) {
+		}
+		if (compilerPathByDisk.exists(key)) {
 			sources.remove(compilerPath(path));
 			detachedConfigurations.remove(key);
 			return true;
@@ -814,8 +815,8 @@ class ProjectWorkspace {
 			projectionPaths = [for (path in projections.keys()) path];
 		interfacePaths.sort(Reflect.compare);
 		projectionPaths.sort(Reflect.compare);
-		var ffi = new compiler.ffi.FfiRegistry
-			.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder.dependenciesFirst([for (path in interfacePaths)
+		var ffi = new compiler.ffi.FfiRegistry.FfiConfiguration(compiler.ffi.hxi.HxiInterfaceOrder
+			.dependenciesFirst([for (path in interfacePaths)
 			{
 				path: path,
 				text: interfaces.get(path) ?? ""
@@ -825,8 +826,8 @@ class ProjectWorkspace {
 		var defines = inputs.defines.concat(compiler.backend.BackendTargets.defines(inputs.target)),
 			sourcePackages = recordGlobalState ? inputs.sourcePackages
 				: [for (entry in inputs.sourcePackages) if (entry.name != resolved.rootPackage.name) entry],
-			documentedPackage = recordGlobalState
-				&& resolved.manifest.documentationRequired ? resolved.rootPackage.name : null;
+			documentedPackage = (recordGlobalState
+				&& resolved.manifest.documentationRequired) ? resolved.rootPackage.name : null;
 		var buildCacheDirectories = [
 			Path.join([ProjectBuild.outputDirectory(resolved, false), ".haxeon", "queries"])
 		];
@@ -855,7 +856,7 @@ class ProjectWorkspace {
 		}
 	}
 
-	function loadSources(root:String, sources:EditorSources, isOpen:String->Bool):Void {
+	function loadSources(root:String, sources:EditorSources, isOpen:(String) -> Bool):Void {
 		if (!FileSystem.exists(root) || !FileSystem.isDirectory(root)) {
 			errors.push('Source root does not exist: $root');
 			return;
@@ -940,7 +941,7 @@ class ProjectWorkspace {
 		return false;
 	}
 
-	static function appendStrings(value:Dynamic, field:String, append:String->Void):Void {
+	static function appendStrings(value:Dynamic, field:String, append:(String) -> Void):Void {
 		var found:Dynamic = Reflect.field(value, field);
 		if (found is String)
 			append(cast found);
@@ -1003,7 +1004,7 @@ class ProjectWorkspace {
 	Maps a path with its symbolic links resolved back into the spelling of an anchor directory: the deepest
 	ancestor of the anchor whose resolved form contains the path names it. A path outside every ancestor keeps
 	its resolved form.
-**/
+ **/
 private class LinkSpelling {
 	final ancestors:Array<{spelled:String, resolved:String, resolvedKey:String}> = [];
 

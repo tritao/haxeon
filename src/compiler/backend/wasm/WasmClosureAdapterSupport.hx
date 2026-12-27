@@ -17,10 +17,10 @@ import compiler.ir.passes.enums.IrInlineEnumEscapes;
 import compiler.ir.passes.scalars.IrScalarArguments;
 
 typedef WasmClosureScanCallbacks = {
-	?onVarargs:IrType->Void,
-	?onCreated:IrType->Void,
-	?onCastTarget:IrType->Void,
-	?onSignatureType:IrType->Void
+	?onVarargs:(IrType) -> Void,
+	?onCreated:(IrType) -> Void,
+	?onCastTarget:(IrType) -> Void,
+	?onSignatureType:(IrType) -> Void
 }
 
 /**
@@ -224,7 +224,7 @@ class WasmClosureAdapterSupport {
 
 	/** Scans `fn` for `SafeCast`s to function types not yet in `planned`, returning whether any were added. */
 	public static function noteGeneratedCasts(fn:IrFunction, planned:Map<String, IrType>,
-			accept:IrType->Bool):Bool {
+			accept:(IrType) -> Bool):Bool {
 		var added = false, body = fn.encodedBody();
 		for (row in body.rows())
 			if (body.opcode(row) == IrOpcode.SafeCast) {
@@ -245,7 +245,7 @@ class WasmClosureAdapterSupport {
 	 * deterministic key order) and adds any new function `SafeCast` targets emitted by the generated bodies until no
 	 * new signature is discovered. Returns the final sorted keys of `planned`.
 	 */
-	public static function expandPlannedSignatures(planned:Map<String, IrType>, accept:IrType->Bool,
+	public static function expandPlannedSignatures(planned:Map<String, IrType>, accept:(IrType) -> Bool,
 			ensureForSignature:(key:String, type:IrType) -> Array<IrFunction>):Array<String> {
 		var changed = true;
 		while (changed) {

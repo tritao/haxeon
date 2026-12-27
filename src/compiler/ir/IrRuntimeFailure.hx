@@ -1,7 +1,6 @@
 package compiler.ir;
 
 import compiler.ir.Ir.IrNative;
-import compiler.ir.IrBuilder;
 
 /**
  * A failed runtime check that IR code makes itself (a checked cast, a structure reader's null check): it throws the

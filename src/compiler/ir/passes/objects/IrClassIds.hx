@@ -63,7 +63,7 @@ class IrClassIds {
 	 * body edit leaves alone: it then allocates nothing.
 	 */
 	public static function numberClasses(previous:Null<IrClassIdState>, objects:Array<IrObject>,
-			numbered:String->Bool):IrClassIdState {
+			numbered:(String) -> Bool):IrClassIdState {
 		if (previous != null && sameProgram(previous, objects, numbered))
 			return previous;
 		var classes:Map<String, Bool> = [for (object in objects) if (isClass(object)) object.name => true],
@@ -117,7 +117,7 @@ class IrClassIds {
 	 * Whether `state` numbers the classes of `objects` that `numbered` keeps, and the built-in ones, from the same tree: every class has
 	 * the base it had, and the same classes have ids. Allocates nothing.
 	 */
-	static function sameProgram(state:IrClassIdState, objects:Array<IrObject>, numbered:String->Bool):Bool {
+	static function sameProgram(state:IrClassIdState, objects:Array<IrObject>, numbered:(String) -> Bool):Bool {
 		var parents = state.parents;
 		if (!state.ofProgram || parents == null)
 			return false;

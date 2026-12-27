@@ -78,8 +78,8 @@ class WasmModulePipeline {
 	 */
 	public static function lowerFunctionWithCache(module:WasmModule, unitCache:Null<WasmUnitCache>,
 			deferredCompaction:Map<Int, Bool>, fn:IrFunction, functionIndex:Int,
-			rootPoints:Array<WasmSafepoint>, lower:WasmFunctionType->WasmFunction,
-			?canCache:Void->Bool):Void {
+			rootPoints:Array<WasmSafepoint>, lower:(WasmFunctionType) -> WasmFunction,
+			?canCache:() -> Bool):Void {
 		if (unitCache != null) {
 			var fnType = module.functionType(functionIndex),
 				fp = unitCache.fingerprint(fn, functionIndex, rootPoints),
@@ -145,7 +145,7 @@ class WasmModulePipeline {
 	/** Runs the shared post-lowering optimization, exception-lowering, instrumentation, ICF, census, coalesce, and encode steps. */
 	public static function finalizeAndEncode(module:WasmModule, options:BackendOptions,
 			deferredCompaction:Map<Int, Bool>, unitCache:Null<WasmUnitCache>, runtimeTypeIds:WasmTypeIdPlan,
-			censusTarget:String, ?instrument:WasmModule->Void):WasmCompilation {
+			censusTarget:String, ?instrument:(WasmModule) -> Void):WasmCompilation {
 		WasmOptimizer.compactAndOptimizeModule(module, deferredCompaction);
 		// The legacy form stays available for engines without try_table, such as WAMR's interpreter.
 		if (options.wasmLegacyExceptions != true)

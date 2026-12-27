@@ -33,7 +33,7 @@ typedef ComputedValueReader<V> = (compiler.query.QueryStore.QueryStoreReader, In
 class ComputedQueryKind<V> extends QueryKindBase {
 	final same:(V, V) -> Bool;
 	final compute:Null<(QueryDatabase, Int) -> V>;
-	final keyName:Null<Int->String>;
+	final keyName:Null<(Int) -> String>;
 
 	/**
 	 * Whether the values describe the state a build is made from (a module's declaration keys, the names every module sees), put by
@@ -114,7 +114,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * in its own run. A cycle is an error.
 	 */
 	public function new(name:String, @:escaping same:(V, V) -> Bool, ?compute:(QueryDatabase, Int) -> V,
-			?keyName:Int->String,
+			?keyName:(Int) -> String,
 			ofState:Bool = false) {
 		super(name);
 		this.same = same;
@@ -188,7 +188,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/** How a value is fingerprinted in a store, for a kind persisted by fingerprint (`persistByFingerprint`); else null. */
-	var fingerprint:Null<V->haxe.io.Bytes> = null;
+	var fingerprint:Null<(V) -> haxe.io.Bytes> = null;
 
 	/**
 	 * By slot, the fingerprint a load gave a memo in place of its value, until a build puts a value (`put`): empty but after a load.
@@ -202,7 +202,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * that read it hold.
 	 */
 	public function persistByFingerprint(identity:compiler.query.QueryStore.QueryKeyIdentity,
-			@:escaping fingerprint:V->haxe.io.Bytes):ComputedQueryKind<V> {
+			@:escaping fingerprint:(V) -> haxe.io.Bytes):ComputedQueryKind<V> {
 		keyIdentity = identity;
 		this.fingerprint = fingerprint;
 		return this;
@@ -229,13 +229,14 @@ class ComputedQueryKind<V> extends QueryKindBase {
 		writeSlots(output, since, null);
 
 	/** Use the sparse key encoding to preserve the slot numbers referenced by other memos. */
-	public function snapshotKeys(@:escaping include:Int->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
+	public function snapshotKeys(@:escaping include:(Int) -> Bool):compiler.query.QueryDatabase.QuerySnapshotSection
 		return {kind: this, write: output -> writeSlots(output, 0, include)};
 
-	function writeSlots(output:compiler.query.QueryStore.QueryStoreWriter, since:Int, include:Null<Int->Bool>):Void {
+	function writeSlots(output:compiler.query.QueryStore.QueryStoreWriter, since:Int,
+			include:Null<(Int) -> Bool>):Void {
 		ensureLoaded();
 		var identity = keyIdentity, codec = this.codec, fingerprint = this.fingerprint;
-		if (identity == null || codec == null && fingerprint == null)
+		if (identity == null || (codec == null && fingerprint == null))
 			return;
 		writeKeys(output, identity, since != 0, include);
 		var written = [];
@@ -329,7 +330,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	 * has when it reads this one. With `include`, the slots of the keys it takes are listed, as a selection holds few of them.
 	 */
 	function writeKeys(output:compiler.query.QueryStore.QueryStoreWriter,
-			identity:compiler.query.QueryStore.QueryKeyIdentity, delta:Bool, include:Null<Int->Bool>):Void {
+			identity:compiler.query.QueryStore.QueryKeyIdentity, delta:Bool, include:Null<(Int) -> Bool>):Void {
 		if (delta && storedKeys.writeChanges(output, given, slot -> writeKey(output, identity, slot)))
 			return;
 		if (include != null) {
@@ -581,7 +582,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 			}
 			if (printed != null)
 				loadedFingerprints.set(slot, printed);
-			if (unknownReads || hasReads && !readsComplete)
+			if (unknownReads || (hasReads && !readsComplete))
 				setReadSlotAt(slot, QueryKindBase.UNKNOWN_READS);
 			else if (readsPoolAt > 0)
 				setReadSlotAt(slot, readsPoolAt);
@@ -825,7 +826,7 @@ class ComputedQueryKind<V> extends QueryKindBase {
 	}
 
 	/** What the memos of the keys `include` takes read. */
-	public function readsOfKeys(include:Int->Bool):Map<Int, Bool> {
+	public function readsOfKeys(include:(Int) -> Bool):Map<Int, Bool> {
 		ensureLoaded();
 		var found:Map<Int, Bool> = [];
 		for (slot in 0...given)

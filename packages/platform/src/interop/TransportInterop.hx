@@ -2,7 +2,6 @@ package haxeon.platform.interop;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.interop.TransportSendQueue;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.OwnedListenerHandle;
 import nativekit.ffi.NativeKitTypes.OwnedTransportHandle;
@@ -16,13 +15,15 @@ import std.bytes.Bytes;
 /** Small Haxe façade over NativeKit's asynchronous transports. */
 class TransportInterop {
 	/** TCP transport options for `host` and `port`, with the defaults the other calls use. */
-	public static function options(port:Int, ?host:String = "127.0.0.1"):TransportOptions {
-		if (port <= 0 || port > 65535)
+	public static function options(port:Int, host:String = "127.0.0.1"):TransportOptions {
+		if (port <= 0 || port > 65535) {
 			throw BindingError.invalidArgument("TransportInterop.options",
 				"NativeKit transport port is outside the valid range");
-		if (host == null || host.isEmpty())
+		}
+		if (host == null || host.isEmpty()) {
 			throw BindingError.invalidArgument("TransportInterop.options",
 				"NativeKit transport host must not be empty");
+		}
 		var value = TransportOptions {
 			struct_size = TransportOptions.byteSize(),
 			kind = TransportKind.Tcp,
@@ -38,7 +39,7 @@ class TransportInterop {
 	}
 
 	/** Listens for TCP connections on `host` and `port`. */
-	public static function listen(port:Int, ?host:String = "127.0.0.1"):OwnedListenerHandle {
+	public static function listen(port:Int, host:String = "127.0.0.1"):OwnedListenerHandle {
 		var value = options(port, host);
 		value.flags = TransportFlags.ReuseAddress;
 		var result = NativeKit.nk_transport_listen(value);
@@ -88,14 +89,16 @@ class TransportInterop {
 			return null;
 		if (result.status == Result.ErrorPayloadTooLarge) {
 			var needed = result.out_received.toInt();
-			if (needed < 0 || needed > 4 * 1024 * 1024)
+			if (needed < 0 || needed > 4 * 1024 * 1024) {
 				throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage",
 					"NativeKit message exceeds receive limit");
+			}
 			var large = Bytes.alloc(needed);
 			result = NativeKit.nk_transport_receive(transport, large);
-			if (result.status != Result.Ok)
+			if (result.status != Result.Ok) {
 				throw NativeKitStatus.failure(result.status, "TransportInterop.receiveMessage",
 					NativeKit.nk_last_error());
+			}
 			var count = result.out_received.toInt();
 			return count == 0 ? EMPTY_BYTES : Bytes.view(large, 0, count);
 		}
@@ -114,9 +117,10 @@ class TransportInterop {
 
 	/** Queues `bytes` and returns the result instead of throwing. */
 	public static function sendStatus(transport:TransportHandle, bytes:Bytes):Result {
-		if (bytes == null)
+		if (bytes == null) {
 			throw BindingError.invalidArgument("TransportInterop.sendStatus",
 				"NativeKit transport cannot send null bytes");
+		}
 		return NativeKit.nk_transport_send(transport, bytes);
 	}
 
@@ -131,17 +135,18 @@ class TransportInterop {
 	/**
 		The process at the other end of a local transport, as the OS reports it (0 when unknown or not
 		local). On Windows a connected client has already checked that the server runs as this user.
-	**/
+	 **/
 	public static function peerProcess(transport:TransportHandle):Int {
 		var result = NativeKit.nk_transport_get_peer_process(transport);
 		return result.status == Result.Ok ? result.out_process_id.toInt() : 0;
 	}
 
 	/** Reads up to `capacity` bytes received so far; empty when nothing is waiting. */
-	public static function receive(transport:TransportHandle, ?capacity:Int = 64 * 1024):Bytes {
-		if (capacity <= 0)
+	public static function receive(transport:TransportHandle, capacity:Int = 64 * 1024):Bytes {
+		if (capacity <= 0) {
 			throw BindingError.invalidArgument("TransportInterop.receive",
 				"NativeKit transport receive capacity must be positive");
+		}
 		var useScratch = capacity <= 65536;
 		var buffer:Bytes;
 		if (useScratch) {

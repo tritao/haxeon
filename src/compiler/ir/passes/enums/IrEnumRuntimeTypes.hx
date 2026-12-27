@@ -89,7 +89,7 @@ class IrEnumRuntimeTypes {
 	}
 
 	/** Notes the enums `visit` finds in the types of `fn`; a type value describes its tags, whatever `visit` makes of one. */
-	static function visitFunction(fn:IrFunction, visit:(IrType, String -> Void) -> Void, note:String->Void):Void {
+	static function visitFunction(fn:IrFunction, visit:(IrType, String -> Void) -> Void, note:(String) -> Void):Void {
 		switch fn.kind {
 			case ClosureAdapter(source, target):
 				descriptor(source, note);
@@ -118,7 +118,7 @@ class IrEnumRuntimeTypes {
 	}
 
 	/** Notes each enum a value of `type` carries boxed. */
-	static function boxed(type:IrType, note:String->Void):Void
+	static function boxed(type:IrType, note:(String) -> Void):Void
 		switch type {
 			case Enum(nameSym): var name = nameSym.name();
 				note(name);
@@ -132,7 +132,7 @@ class IrEnumRuntimeTypes {
 		}
 
 	/** Notes each enum `type` names, its tags included. */
-	static function descriptor(type:IrType, note:String->Void):Void
+	static function descriptor(type:IrType, note:(String) -> Void):Void
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
 				note(name);

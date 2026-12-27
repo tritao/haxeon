@@ -31,9 +31,10 @@ internal class InputEventDecoder {
 			var text = EventBytes.readUtf8Slice(c.data, v.get_text_offset(), v.get_text_length(), 48);
 			var affinity = v.get_selection_affinity();
 			var history = v.get_history_kind();
-			if (affinity > 4)
+			if (affinity > 4) {
 				throw BindingError.invalidData("InputEventDecoder.decode",
 					"NativeKit text edit payload has invalid metadata");
+			}
 			TextEdit(c.source, PlatformTextEdit(v.get_action(), text, v.get_replace_start(), v.get_replace_end(),
 				v.get_selection_start(), v.get_selection_end(), v.get_composition_start(), v.get_composition_end(),
 				affinity, history));
@@ -46,14 +47,16 @@ internal class InputEventDecoder {
 			var selectionStart = EventBytes.readU32(c.data, 16);
 			var selectionEnd = EventBytes.readU32(c.data, 20);
 			var granularity = EventBytes.readU32(c.data, 24);
-			if (nodeId <= 0 || EventBytes.readU32(c.data, 28) != 0)
+			if (nodeId <= 0 || EventBytes.readU32(c.data, 28) != 0) {
 				throw BindingError.invalidData("InputEventDecoder.decode",
 					"NativeKit accessibility action payload has invalid fields");
+			}
 			var value = EventBytes.readUtf8Slice(c.data, valueOffset, valueLength, 32);
 			if (valueLength > 0
-				&& (valueOffset + valueLength >= c.data.length || c.data.get(valueOffset + valueLength) != 0))
+				&& (valueOffset + valueLength >= c.data.length || c.data.get(valueOffset + valueLength) != 0)) {
 				throw BindingError.invalidData("InputEventDecoder.decode",
 					"NativeKit accessibility action value is not NUL-terminated");
+			}
 			// An action newer than this binding has no case: the event stays a Raw one, which nothing handles.
 			var action = NativeAccessibilityAction.fromRaw(code);
 			action == null ? null : AccessibilityAction(c.source, nodeId, action, value, selectionStart, selectionEnd,

@@ -48,7 +48,7 @@ class CompilationPipeline {
 
 	public static function compile(context:CompilationContext, entryModule:String, token:Null<CancellationToken>,
 			rollbackModules:Map<String, ModuleState>,
-			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, ?indexSemantics = true,
+			transactionStartedAt:Float, snapshotDoneAt:Float, frontendStartedAt:Float, indexSemantics = true,
 			?publicationBaseline:compiler.compilation.CompilerPublication.PublishedBaseline):CompileResult {
 		var indexSemantics = indexSemantics ?? true;
 		// What the last build's stages kept, and the bodies it left unpacked, when its host had no moment between the builds to
@@ -86,9 +86,9 @@ class CompilationPipeline {
 		var session = context.state.backend,
 			backendKey = session.environmentKey(context),
 			reusedFrom = frontend.reused,
-			previousBackend = reusedFrom != null
+			previousBackend = (reusedFrom != null
 				&& reusedFrom.backend != null
-				&& reusedFrom.backendEnvironment == backendKey ? reusedFrom.backend : null,
+				&& reusedFrom.backendEnvironment == backendKey) ? reusedFrom.backend : null,
 			checkingReuse = context.options.checkReuse,
 			backendReused = previousBackend != null && !checkingReuse;
 		var retention = context.retentionPolicy(true, indexSemantics);
@@ -129,12 +129,12 @@ class CompilationPipeline {
 		context.state.lastProgramFacts = frontend.programFacts;
 		var previousDeclarations = context.state.typedDeclarations;
 		context.state.typedDeclarations = typedNew == null ? null
-			: previousDeclarations != null
+			: (previousDeclarations != null
 			&& previousDeclarations.classes == typedNew.classes
 			&& previousDeclarations.enums == typedNew.enums
 			&& previousDeclarations.interfaces == typedNew.interfaces
 			&& previousDeclarations.natives == typedNew.natives
-			&& previousDeclarations.genericOwnerAliases == typedNew.genericOwnerAliases
+			&& previousDeclarations.genericOwnerAliases == typedNew.genericOwnerAliases)
 			? previousDeclarations : compiler.types.TypedDeclarations.of(typedNew);
 		context.state.publishedAbi = nextAbi;
 		context.state.rehydrationBaseline = null;
@@ -244,10 +244,10 @@ class CompilationPipeline {
 				linkedFunctions: backend.linkedFunctions,
 				movedFunctions: backend.movedFunctions,
 				// A build that reused the last one's IR ran no stage, unless `--check-reuse` ran them to verify.
-				stageRewrites: (reusedFrom == null || checkingReuse)
-					&& sessionScope != null ? sessionScope.stageMemos.rewrites : 0,
-				stageVisits: (reusedFrom == null || checkingReuse)
-					&& sessionScope != null ? sessionScope.stageMemos.visits : null,
+				stageRewrites: ((reusedFrom == null || checkingReuse)
+					&& sessionScope != null) ? sessionScope.stageMemos.rewrites : 0,
+				stageVisits: ((reusedFrom == null || checkingReuse)
+					&& sessionScope != null) ? sessionScope.stageMemos.visits : null,
 				sectionsEncoded: backend.sectionsEncoded,
 				storedBodiesDecoded: storedBodiesDecoded(context),
 				storedModulesRestored: context.state.storedModules.restoredReport()

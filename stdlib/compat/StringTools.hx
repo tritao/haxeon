@@ -197,7 +197,7 @@ class StringTools {
 	/**
 		Escapes `&`, `<` and `>` as HTML entities, plus `"` and `'` when `quotes` is true.
 		Characters are copied as UTF-16 code units, so non-ASCII text passes through unchanged.
-	**/
+	 **/
 	public static function htmlEscape(s:String, ?quotes:Bool):String {
 		var escapeQuotes = quotes == true, buf = new StringBuf(), start = 0;
 		for (index in 0...s.length) {

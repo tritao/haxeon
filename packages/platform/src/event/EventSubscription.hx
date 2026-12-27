@@ -5,12 +5,12 @@ import haxeon.platform.interop.DisposalRegistry;
 
 /** One registration in the runtime event pump. */
 class EventSubscription implements Disposable {
-	final remove:Void->Void;
+	final remove:() -> Void;
 	var owner:Null<DisposalRegistration>;
 	var disposed = false;
 
 	@:allow(haxeon.platform.event.EventPump)
-	private function new(final events:EventPump, escaping remove:Void->Void) {
+	private function new(final events:EventPump, escaping remove:() -> Void) {
 		this.remove = remove;
 	}
 
@@ -25,7 +25,7 @@ class EventSubscription implements Disposable {
 			return;
 		disposed = true;
 		remove();
-		if (owner != null) owner.detach();
+		owner?.detach();
 		owner = null;
 	}
 

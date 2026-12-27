@@ -987,14 +987,14 @@ class IrIndexTablesKept {
 
 /** One table of a program by name and/or interned `SymbolId`, the first entry of each name, made again when the program holds another array or it grew. */
 private class IrNameTable<T> {
-	final nameOf:T->String;
+	final nameOf:(T) -> String;
 	var source:Null<Array<T>> = null;
 	var count = -1;
 	var byName:Null<Map<String, T>> = null;
 	var byId:Null<SymbolMap<T>> = null;
 	public var unique = true;
 
-	public function new(@:escaping nameOf:T->String)
+	public function new(@:escaping nameOf:(T) -> String)
 		this.nameOf = nameOf;
 
 	inline function sync(list:Array<T>):Void {

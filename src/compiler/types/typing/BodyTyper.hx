@@ -134,8 +134,7 @@ class BodyTyper implements BodyTyping {
 	inline function get_activeBuilder():compiler.types.TypedBody.TypedBodyBuilder
 		return builderPool[builderDepth - 1];
 
-	public function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody
-		.TypedBodyBuilder {
+	public function pushBuilder(?borrowed:haxe.ds.ObjectMap<TypedExpression, Bool>):compiler.types.TypedBody.TypedBodyBuilder {
 		var index = builderDepth;
 		builderDepth++;
 		if (index >= builderPool.length)
@@ -158,7 +157,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	public function withBuilder(b:compiler.types.TypedBody.TypedBodyBuilder,
-			run:Void->compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
+			run:() -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
 		var index = builderDepth;
 		builderDepth++;
 		var previous:Null<compiler.types.TypedBody.TypedBodyBuilder> = null;
@@ -527,7 +526,7 @@ class BodyTyper implements BodyTyping {
 			monomorphs = session.monomorphs.begin(session.closureConversion.mark());
 		// A specialization's body is the generic function's own, which its other specializations share.
 		var opened = openBody(bodyFn, owner, isStatic, substitutions, functionName, abstractReceiver,
-			!isAsync && (specializedName != null || fn.typeParameters != null && fn.typeParameters.length > 0),
+			!isAsync && (specializedName != null || (fn.typeParameters != null && fn.typeParameters.length > 0)),
 			signature);
 		var argumentTypes = opened.argumentTypes,
 			result = opened.result,
@@ -849,9 +848,9 @@ class BodyTyper implements BodyTyping {
 		var isInline = fn.isInline == true,
 			isKept = hasFunctionMetadata(fn, "keep"),
 			isExposed = hasFunctionMetadata(fn, "expose"),
-			dispatchEntry = !isConstructor && !takesReceiver && arguments.length == fn.arguments.length
+			dispatchEntry = (!isConstructor && !takesReceiver && arguments.length == fn.arguments.length
 				&& DefaultArguments.hasDispatchEntryForTyped(fn.arguments, arguments,
-				session.relations) ? DefaultArguments.dispatchName(name) : null,
+				session.relations)) ? DefaultArguments.dispatchName(name) : null,
 			// A constructor's own array: the class's initialization check adds its findings to it after it is typed
 			// (`NullSafetyInitialization.check`), and the array every other function without warnings shares must stay empty.
 			keptWarnings = warnings.length == 0 && !isConstructor ? EMPTY_WARNINGS : warnings.copy();
@@ -1180,11 +1179,11 @@ class BodyTyper implements BodyTyping {
 	/** What `decision` makes of `valueIds` where `map` substitutes the body's type parameters (`GenericElaboration`). */
 	public function elaborateDecisionId(decision:compiler.types.TypedAst.ParameterDecision,
 			valueIds:Array<compiler.types.TypedBody.TypedExprId>,
-			@:escaping map:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId
+			@:escaping map:(CompilerType) -> CompilerType):compiler.types.TypedBody.TypedExprId
 		return session.elaborateDecisionId(activeBuilder, decision, valueIds, map);
 
 	/** The name the provisional `provisional` stands for where `map` substitutes the body's type parameters (`GenericElaboration`). */
-	public function elaborateName(provisional:String, map:CompilerType->CompilerType):String
+	public function elaborateName(provisional:String, map:(CompilerType) -> CompilerType):String
 		return session.elaborateParameterName(provisional, map);
 
 	/**
@@ -1193,7 +1192,7 @@ class BodyTyper implements BodyTyping {
 	 */
 	public function elaborateGenericCallId(call:compiler.types.TypedAst.ParameterGenericCall,
 			argIds:Array<compiler.types.TypedBody.TypedExprId>, span:SourceSpan,
-			@:escaping represent:CompilerType->CompilerType):compiler.types.TypedBody.TypedExprId {
+			@:escaping represent:(CompilerType) -> CompilerType):compiler.types.TypedBody.TypedExprId {
 		// The callee's owner layout is the representation's too (`TypeRepresentation.ownerLayout`).
 		var context = session.currentContext, previous = context.localTypeRepresentation;
 		context.localTypeRepresentation = represent;
@@ -1306,8 +1305,8 @@ class BodyTyper implements BodyTyping {
 				// A generic owner's shared body takes its receiver as the erased class, as its method slot does.
 				var declaration = session.classDecls.header(requiredString(body.owner));
 				db.pushExpr(db.emitLocal(TypedLocal.RECEIVER,
-					declaration != null
-					&& declaration.typeParameters.length > 0 ? CompilerTypes.bareInstance(NominalKind.Class,
+					(declaration != null
+					&& declaration.typeParameters.length > 0) ? CompilerTypes.bareInstance(NominalKind.Class,
 					DeclarationId.of(receiverOwner)) : session.representation.receiverType(requiredString(body.owner),
 					context.typeSubstitutions), span));
 			}
@@ -1453,7 +1452,7 @@ class BodyTyper implements BodyTyping {
 	 * variable of this frame that the initializer's type then fills, as a self-reference reads its own field in Haxe.
 	 */
 	public function typeInferredFieldInitializer(declared:compiler.syntax.Ast.AstField, scope:Scope, owner:String,
-			provisional:CompilerType->Void):TypedBody {
+			provisional:(CompilerType) -> Void):TypedBody {
 		var declarations = session.declarations, enclosingFunction = declarations.typingFunction;
 		declarations.typingFunction = session.currentContext.functionName;
 		try {
@@ -1467,7 +1466,7 @@ class BodyTyper implements BodyTyping {
 	}
 
 	function typeInferredFieldInitializerExpression(declared:compiler.syntax.Ast.AstField, scope:Scope, owner:String,
-			provisional:CompilerType->Void):TypedBody {
+			provisional:(CompilerType) -> Void):TypedBody {
 		var expression = requiredInitializer(declared),
 			name = declared.name,
 			isStatic = declared.isStatic,
@@ -1518,8 +1517,8 @@ class BodyTyper implements BodyTyping {
 	function settleFrame(frame:MonomorphFrame):Null<compiler.types.TypedTypeMap> {
 		session.monomorphs.end(frame);
 		var added = frame.added();
-		if (added == null || added.cells.length == 0 && added.literals.length == 0 && added.uses.length == 0
-			&& added.settledValues.length == 0)
+		if (added == null || (added.cells.length == 0 && added.literals.length == 0 && added.uses.length == 0
+			&& added.settledValues.length == 0))
 			return null;
 		var unfixed:Null<compiler.types.Type.MonomorphCell> = null;
 		for (cell in added.cells) {
@@ -1554,7 +1553,6 @@ class BodyTyper implements BodyTyping {
 			session.mapCachedLambda(key, map);
 		return map;
 	}
-
 
 	public function bindCell(binding:compiler.types.analysis.Scope.LocalBinding, type:CompilerType):Void {
 		var declaration = binding.declaration;
@@ -2094,9 +2092,9 @@ class BodyTyper implements BodyTyping {
 		if (sourceName == null || sourceName.indexOf(".") >= 0 || owner == null)
 			return null;
 		var thisType = scope.receiverType();
-		return findStaticFieldNullable(owner, sourceName) != null
-			|| thisType != null && findFieldType(thisType, sourceName) != null
-			|| lexicalMethod(sourceName) != null ? sourceName : null;
+		return (findStaticFieldNullable(owner, sourceName) != null
+			|| (thisType != null && findFieldType(thisType, sourceName) != null)
+			|| lexicalMethod(sourceName) != null) ? sourceName : null;
 	}
 
 	public function lexicalMethod(name:String):Null<SemanticMethodInfo> {

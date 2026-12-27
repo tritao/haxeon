@@ -37,7 +37,7 @@ class SyntaxFeatures {
 
 	/** The imports of `source` that name a module `moduleFile` finds the file of. */
 	public static function documentLinks(source:SourceFile, defines:Map<String, String>,
-			moduleFile:String->Null<String>, ?token:CancellationToken):Array<DocumentLink>
+			moduleFile:(String) -> Null<String>, ?token:CancellationToken):Array<DocumentLink>
 		return importLinks(source, lex(source, defines), moduleFile, token);
 
 	/**
@@ -212,7 +212,7 @@ class SyntaxFeatures {
 	 * The imports among `tokens` of `source` whose module `moduleFile` finds a file for, the longest prefix of the import path that
 	 * names one (`import pack.Module.Type` links to `pack.Module`).
 	 */
-	static function importLinks(source:SourceFile, tokens:Null<TokenTable>, moduleFile:String->Null<String>,
+	static function importLinks(source:SourceFile, tokens:Null<TokenTable>, moduleFile:(String) -> Null<String>,
 			?token:CancellationToken):Array<DocumentLink> {
 		var result:Array<DocumentLink> = [];
 		if (tokens == null)
@@ -248,7 +248,7 @@ class SyntaxFeatures {
 	}
 
 	/** The file `moduleFile` finds for the longest prefix of `importPath` that names a module, or null. */
-	static function importTarget(importPath:String, moduleFile:String->Null<String>):Null<String> {
+	static function importTarget(importPath:String, moduleFile:(String) -> Null<String>):Null<String> {
 		var candidate = importPath;
 		while (candidate.length > 0) {
 			var found = moduleFile(candidate);

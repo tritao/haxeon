@@ -49,7 +49,7 @@ function main():Int {
 		a.value.child.change(callback);
 		return 4;
 	}
-		catch (error:Dynamic) if (error != "expected") return 5;
+	catch (error:Dynamic) if (error != "expected") return 5;
 	if (a.value.child.x != 5 || b.value.child.x != 5) return 6;
 	result = a.value.child.change(() -> {
 		a.value.child.change(() -> {});

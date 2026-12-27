@@ -2,13 +2,9 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.Enums;
 import haxeon.gpu.Shader;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
 import haxeon.gpu.Enums.IndexType;
@@ -42,9 +38,10 @@ class Pipeline implements Disposable {
 	/** Begins a compute-only pipeline builder. */
 	public static function beginCompute(renderer:Renderer, shader:Shader):PipelineBuilder {
 		renderer.ensureResourceOperation();
-		if (shader.rendererOwner() != renderer)
+		if (shader.rendererOwner() != renderer) {
 			throw BindingError.invalidArgument("Pipeline.beginCompute",
 				"GPU compute pipeline shader belongs to a different renderer");
+		}
 		var made = NativeKitGpu.nkgpu_pipeline_begin_compute(renderer.nativeHandle(), shader.nativeHandle());
 		GpuResult.check(made.status, "pipeline.beginCompute");
 		return PipelineBuilder(renderer, made.out_builder);
@@ -107,9 +104,10 @@ class PipelineBuilder {
 	 */
 	public function attribute(location:Int, bufferIndex:Int, offset:Int, format:VertexFormat):PipelineBuilder {
 		ensureLive();
-		if (location < 0 || bufferIndex < 0 || offset < 0)
+		if (location < 0 || bufferIndex < 0 || offset < 0) {
 			throw BindingError.invalidArgument("PipelineBuilder.attribute",
 				"GPU vertex attribute indices and offset must be non-negative");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_pipeline_attribute(value, location, bufferIndex, offset, format),
 			"pipeline.attribute");
 		return this;

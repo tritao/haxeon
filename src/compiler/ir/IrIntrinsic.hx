@@ -1,7 +1,5 @@
 package compiler.ir;
 
-import compiler.ir.IrReceiverCheck;
-import compiler.ir.IrReferenceIdentity;
 import compiler.ir.passes.scalars.IrHlFrameStorage;
 import compiler.ir.passes.scalars.IrScalarWordBits;
 import compiler.ir.passes.values.IrValueLaneReference;

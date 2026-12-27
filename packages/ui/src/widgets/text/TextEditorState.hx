@@ -40,20 +40,20 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	 * keeps what the user typed since. Returns whether the text changed.
 	 */
 	public function adoptExternal(value:String, ?deferHistoryClear:Bool = false):Bool {
-		var next = value == null ? "" : value;
+		var next = value ?? "";
 		if (next == adoptedValue) return false;
 		adoptedValue = next;
 		return syncExternal(next, deferHistoryClear);
 	}
 
-	static inline var caretBlinkHalfPeriod:Float = 0.5;
+	static inline final caretBlinkHalfPeriod:Float = 0.5;
 	// Real width arrives during measurement. Avoid a one-pixel provisional
 	// layout that creates a visual line per character across large documents.
-	static inline var initialLayoutWidth:Float = 1.0e30;
+	static inline final initialLayoutWidth:Float = 1.0e30;
 	// Full text is exposed directly for small/medium documents; larger documents expose a bounded
 	// surrounding window around the caret so typing never marshals the whole document string.
-	static inline var maxFullSemanticsCodepoints:Int = 8192;
-	static inline var semanticsWindowRadius:Int = 2048;
+	static inline final maxFullSemanticsCodepoints:Int = 8192;
+	static inline final semanticsWindowRadius:Int = 2048;
 
 	/** The text being edited. */
 	public var text:String {
@@ -147,7 +147,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 	}
 
 	internal function breakHistoryGroup(?deferUntilResolved:Bool = false):Void {
-		if (deferUntilResolved) historyFlags |= 4;
+		if (deferUntilResolved) {
+			historyFlags |= 4;
+		}
 		else {
 			history.breakCoalescing();
 			historyFlags &= ~4;
@@ -226,11 +228,11 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			?paragraphStyle:ParagraphStyle, ?document:TextDocument) {
 		if (fonts == null || fonts.isDisposed())
 			throw Exception("Text editor requires a live font collection");
-		var initialText = text == null ? "" : text;
+		var initialText = text ?? "";
 		sharedDocument = document;
 		offsets = document == null ? TextDocumentBuffer(initialText) : document.storage();
-		this.textStyle = textStyle == null ? TextStyle() : textStyle;
-		this.paragraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
+		this.textStyle = textStyle ?? TextStyle();
+		this.paragraphStyle = paragraphStyle ?? ParagraphStyle();
 		var end = offsets.codepointCount;
 		selectionStart = end;
 		selectionEnd = end;
@@ -288,10 +290,12 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			offsets = TextDocumentBuffer(offsets.text);
 			sharedDocument = null;
 		}
-		var next = value == null ? "" : value;
+		var next = value ?? "";
 		if (next == offsets.text)
 			return false;
-		if (deferHistoryClear) historyFlags |= 2;
+		if (deferHistoryClear) {
+			historyFlags |= 2;
+		}
 		else {
 			history.clear();
 			historyFlags &= ~2;
@@ -323,8 +327,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			decorations:Null<(Int, Int) -> Array<TextDecoration>>, revision:Int):Void {
 		ensureLive();
 		if (revision != presentationRevision || foreground != layout.paintRunProvider
-			|| decorations != layout.decorationProvider)
+			|| decorations != layout.decorationProvider) {
 			renderContent.invalidatePaint();
+		}
 		layout.paintRunProvider = foreground;
 		layout.decorationProvider = decorations;
 		presentationRevision = revision;
@@ -341,7 +346,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (offsets == nextOffsets && sharedRevision == lastLayoutRevision)
 			return false;
-		if (deferHistoryClear) historyFlags |= 2;
+		if (deferHistoryClear) {
+			historyFlags |= 2;
+		}
 		else {
 			history.clear();
 			historyFlags &= ~2;
@@ -408,11 +415,13 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		edits the document itself (an edit-intent handler) then costs what the edit touched, not the document's size. */
 	function relayoutDocument(width:Float):Void {
 		var edit = width == lastLayoutWidth ? offsets.editSince(lastLayoutRevision) : null;
-		if (edit != null)
+		if (edit != null) {
 			layout.setTextAfterEdit(offsets, edit.start, edit.oldEnd, edit.start, edit.newEnd,
 				edit.previousCodepointCount);
-		else
+		}
+		else {
 			layout.updateDocument(offsets, width, textStyle, paragraphStyle);
+		}
 	}
 
 	/** Updates inherited typography without replacing the retained editor state. */
@@ -476,7 +485,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			first = last;
 			last = swap;
 		}
-		var replacement = transaction.replacementText == null ? "" : transaction.replacementText;
+		var replacement = transaction.replacementText ?? "";
 		var replacedText = offsets.sliceCodepoints(first, last);
 		var textChanged = replacedText != replacement;
 		var previousStart = selectionStart;
@@ -498,19 +507,24 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		setSelection(transaction.selectionStart, transaction.selectionEnd,
 			transaction.selectionAffinity);
 		if (transaction.hasComposition && transaction.compositionStart >= 0
-			&& transaction.compositionEnd >= transaction.compositionStart)
+			&& transaction.compositionEnd >= transaction.compositionStart) {
 			setComposition(transaction.compositionStart, transaction.compositionEnd);
-		else
+		}
+		else {
 			clearComposition();
-		if (textChanged)
+		}
+		if (textChanged) {
 			lastEditTransaction = TextEditTransaction(first, last, replacement,
 				selectionStart, selectionEnd, compositionStart >= 0, compositionStart,
 				compositionEnd, selectionFocusAffinity, transaction.compositionAttributes,
 				transaction.historyKind, replacedText);
+		}
 		var appliedEdit = lastEditTransaction;
 		if (textChanged && appliedEdit != null) recordHistory(appliedEdit, historyBefore);
 		if (!transaction.hasComposition
-			&& transaction.historyKind == TextEditorHistoryKind.Composition) breakHistoryGroup();
+			&& transaction.historyKind == TextEditorHistoryKind.Composition) {
+			breakHistoryGroup();
+		}
 		return textChanged || previousStart != selectionStart || previousEnd != selectionEnd
 			|| previousAnchorAffinity != selectionAnchorAffinity || previousFocusAffinity != selectionFocusAffinity
 			|| previousCompositionStart != compositionStart || previousCompositionEnd != compositionEnd;
@@ -547,7 +561,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		The text around the caret for platform text input: up to `maxBefore` and `maxAfter` code points either side of the
 		selection's focus, widened to hold a composition. The window does not grow with the selection, so a large one is
 		reported clamped into it; a selection within the bounds is reported whole.
-	**/
+	 **/
 	internal function surroundingText(maxBefore:Int, maxAfter:Int):TextInputWindow {
 		ensureLive();
 		var first = selectionFocus;
@@ -582,8 +596,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			return false;
 		var historyKind = textEditHistoryKind(edit.historyKind);
 		if (historyKind == TextEditorHistoryKind.Generic && (edit.action == TextEditAction.Compose
-			|| (edit.action == TextEditAction.Commit && compositionStart >= 0)))
+			|| (edit.action == TextEditAction.Commit && compositionStart >= 0))) {
 			historyKind = TextEditorHistoryKind.Composition;
+		}
 		#if wasm
 		// Browser typing and custom-editor navigation reach the same event
 		// queue. Resolve ordinary insertions against the selection after
@@ -591,9 +606,10 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		if (edit.action == TextEditAction.Commit && historyKind == TextEditorHistoryKind.Paste)
 			return insert(edit.text ?? "", historyKind);
 		if (edit.action == TextEditAction.Commit
-			&& (historyKind == TextEditorHistoryKind.Typing || historyKind == TextEditorHistoryKind.Generic))
+			&& (historyKind == TextEditorHistoryKind.Typing || historyKind == TextEditorHistoryKind.Generic)) {
 			return insert(edit.text ?? "", selectionStart == selectionEnd
 				? TextEditorHistoryKind.Typing : TextEditorHistoryKind.Generic);
+		}
 		if (edit.action == TextEditAction.Compose
 			|| (edit.action == TextEditAction.Commit && historyKind == TextEditorHistoryKind.Composition)) {
 			var first = compositionStart >= 0 ? compositionStart : selectionStart;
@@ -642,8 +658,9 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 		ensureLive();
 		if (value == null) throw Exception("Anchored selection is required");
 		if (value.anchor == selectionAnchor && value.focus == selectionFocus
-			&& value.anchorAffinity == selectionAnchorAffinity && value.focusAffinity == selectionFocusAffinity)
+			&& value.anchorAffinity == selectionAnchorAffinity && value.focusAffinity == selectionFocusAffinity) {
 			return false;
+		}
 		placeCaret(value.anchor, false, value.anchorAffinity, deferHistoryBreak);
 		placeCaret(value.focus, true, value.focusAffinity, deferHistoryBreak);
 		resetCaretBlink(PlatformClock.now());
@@ -800,8 +817,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 			desiredVerticalX = currentCaret.x;
 			hasDesiredVerticalX = true;
 		}
-		var lineStep = paragraphStyle.lineHeight == null
-			? absolute(currentCaret.descender - currentCaret.ascender) : paragraphStyle.lineHeight;
+		var lineStep = paragraphStyle.lineHeight ?? absolute(currentCaret.descender - currentCaret.ascender);
 		lineStep = lineStep.max(1.0);
 
 		var candidate:Null<TextPosition> = null;
@@ -1293,8 +1309,7 @@ class TextEditorState implements SemanticsValueSource implements Disposable {
 
 	/** Native text services interpret Haxeon's null representation of empty strings as empty UTF-8. */
 	public function layoutText():String
-		return text == null ? "" : text;
-
+		return text ?? "";
 
 	function semanticsWindowStart():Int {
 		if (offsets.codepointCount <= maxFullSemanticsCodepoints) return 0;
@@ -1378,8 +1393,8 @@ private class FieldHistoryEdit {
 	public function new(edit:TextEditTransaction, public final before:TextSelection,
 			public var after:TextSelection) {
 		start = edit.replacementStart;
-		removed = edit.replacedText == null ? "" : edit.replacedText;
-		inserted = edit.replacementText == null ? "" : edit.replacementText;
+		removed = edit.replacedText ?? "";
+		inserted = edit.replacementText ?? "";
 		time = PlatformClock.now();
 		typing = edit.historyKind == TextEditorHistoryKind.Typing;
 		composition = edit.historyKind == TextEditorHistoryKind.Composition;
@@ -1482,7 +1497,7 @@ class TextEditorDiagnostics {
 		this.caretOffset = caretOffset;
 		this.compositionStart = compositionStart;
 		this.compositionEnd = compositionEnd;
-		this.compositionText = compositionText == null ? "" : compositionText;
+		this.compositionText = compositionText ?? "";
 		this.caretRect = caretRect;
 		this.platformSupported = platformSupported;
 		this.platformActive = platformActive;
@@ -1524,12 +1539,12 @@ class TextEditTransaction {
 
 	internal function new(replacementStart:CodepointOffset, replacementEnd:CodepointOffset,
 			replacementText:Null<String>, selectionStart:CodepointOffset,
-			selectionEnd:CodepointOffset, ?hasComposition:Bool = false,
-			?compositionStart:CodepointOffset = -1, ?compositionEnd:CodepointOffset = -1,
-			?selectionAffinity:Int = 0,
+			selectionEnd:CodepointOffset, hasComposition:Bool = false,
+			compositionStart:CodepointOffset = -1, compositionEnd:CodepointOffset = -1,
+			selectionAffinity:Int = 0,
 			?compositionAttributes:Array<TextCompositionSpan> = null,
-			?historyKind:TextEditorHistoryKind = TextEditorHistoryKind.Generic,
-			?replacedText:Null<String> = null) {
+			historyKind:TextEditorHistoryKind = TextEditorHistoryKind.Generic,
+			?replacedText:String = null) {
 		this.replacementStart = replacementStart;
 		this.replacementEnd = replacementEnd;
 		this.replacementText = replacementText;
@@ -1540,7 +1555,7 @@ class TextEditTransaction {
 		this.compositionEnd = compositionEnd;
 		this.selectionAffinity = selectionAffinity;
 		this.compositionAttributes = compositionAttributes;
-		this.historyKind = historyKind == null ? TextEditorHistoryKind.Generic : historyKind;
+		this.historyKind = historyKind ?? TextEditorHistoryKind.Generic;
 		this.replacedText = replacedText;
 	}
 }

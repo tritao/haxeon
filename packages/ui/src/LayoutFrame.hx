@@ -27,7 +27,6 @@ class LayoutFrame {
 		}
 	}
 
-
 	/** A frame of a `width` by `height` viewport. */
 	public function new(width:Float, height:Float) {
 		if (width <= 0.0 || height <= 0.0)

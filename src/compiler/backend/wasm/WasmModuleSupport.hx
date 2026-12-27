@@ -528,7 +528,7 @@ class WasmModuleSupport {
 
 	/** Puts every named function in the table, sorted by name, or by `group` and then name. */
 	public static function buildTableSlots(module:WasmModule, functions:Map<String, Int>,
-			?group:String->String):Map<String, Int> {
+			?group:(String) -> String):Map<String, Int> {
 		var names = [for (fn in module.functions) if (functions.exists(fn.name)) fn.name];
 		if (group == null)
 			names.sort(Reflect.compare);

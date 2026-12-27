@@ -37,9 +37,10 @@ class CompilerDriver {
 	 * likes (the compile server, after it answers the requester), else it writes them before returning. Such a caller also
 	 * saves the unit cache (`CompilerSession.saveUnitCache`), which serves later builds and not this one.
 	 */
-	public static function compile(request:CompilerRequest, @:escaping ?progress:String->Void, ?session:CompilerSession,
+	public static function compile(request:CompilerRequest, @:escaping ?progress:(String) -> Void,
+			?session:CompilerSession,
 			?cancellation:CancellationToken,
-			?published:() -> Void, ?diagnostics:String->Void, ?finishLater:FullModuleWrite):CompileResult {
+			?published:() -> Void, ?diagnostics:(String) -> Void, ?finishLater:FullModuleWrite):CompileResult {
 		if (cancellation != null)
 			cancellation.check();
 		return compileWithStoreFallback(request, progress, session, false, cancellation, published, diagnostics,
@@ -51,9 +52,9 @@ class CompilerDriver {
 	 * nothing, when everything the build it stands for read and wrote holds (`BuildResults`), and otherwise `compile`'s, whose
 	 * result the store keeps for the next.
 	 */
-	public static function compileOnce(request:CompilerRequest, @:escaping progress:String->Void,
+	public static function compileOnce(request:CompilerRequest, @:escaping progress:(String) -> Void,
 			session:CompilerSession,
-			@:escaping diagnostics:String->Void):Void {
+			@:escaping diagnostics:(String) -> Void):Void {
 		if (request.compileUnit != null) {
 			compileUnit(request, progress, session, null, diagnostics);
 			return;
@@ -75,9 +76,9 @@ class CompilerDriver {
 				+ " (stored result)");
 	}
 
-	static function compileWithStoreFallback(request:CompilerRequest, @:escaping progress:Null<String->Void>,
+	static function compileWithStoreFallback(request:CompilerRequest, @:escaping progress:Null<(String) -> Void>,
 			session:Null<CompilerSession>, releaseSyntax:Bool, cancellation:Null<CancellationToken>,
-			published:Null<() -> Void>, diagnostics:Null<String->Void>,
+			published:Null<() -> Void>, diagnostics:Null<(String) -> Void>,
 			finishLater:Null<FullModuleWrite>):CompileResult {
 		var run = prepare(request, progress, session);
 		run.compiler.releaseSyntaxAfterTyping = releaseSyntax;
@@ -96,11 +97,12 @@ class CompilerDriver {
 		}
 	}
 
-	static function prepare(request:CompilerRequest, @:escaping progress:Null<String->Void>,
+	static function prepare(request:CompilerRequest, @:escaping progress:Null<(String) -> Void>,
 			session:Null<CompilerSession>):DriverRun {
-		var report:String->Void = progress == null ? (message:String) -> {} : progress;
+		var report:(String) -> Void = progress == null ? (message:String) -> {} : progress;
 		// Progress at `normal`; the phase and allocation reports, which tools parse, at `detailed`; the pass reports at `diagnostic`.
-		var progressReport:String->Void = request.verbosity.atLeast(Verbosity.Normal) ? report : (message:String) -> {};
+		var progressReport:(String) -> Void = request.verbosity.atLeast(Verbosity.Normal)
+			? report : (message:String) -> {};
 		var requestStartedAt = Sys.time() * 1000.0;
 		var allocationAtStart = AllocationMeter.sample();
 		progressReport("loading " + Std.string(request.paths.length) + " sources");
@@ -119,7 +121,7 @@ class CompilerDriver {
 	}
 
 	static function compilePrepared(run:DriverRun, cancellation:Null<CancellationToken>, published:Null<() -> Void>,
-			diagnostics:Null<String->Void>, finishLater:Null<FullModuleWrite>):CompileResult {
+			diagnostics:Null<(String) -> Void>, finishLater:Null<FullModuleWrite>):CompileResult {
 		var request = run.request,
 			report = run.report,
 			verbosity = request.verbosity,
@@ -366,8 +368,8 @@ class CompilerDriver {
 	 * Executes a `--no-output` request: types the program from its entry and reports its warnings, as a compile does, but
 	 * generates nothing and writes no file. A type error is thrown as from `compile`.
 	 */
-	public static function check(request:CompilerRequest, ?progress:String->Void, ?session:CompilerSession,
-			?cancellation:CancellationToken, ?diagnostics:String->Void):compiler.Compiler.AnalysisResult {
+	public static function check(request:CompilerRequest, ?progress:(String) -> Void, ?session:CompilerSession,
+			?cancellation:CancellationToken, ?diagnostics:(String) -> Void):compiler.Compiler.AnalysisResult {
 		if (request.compileUnit != null)
 			return compileUnit(request, progress, session, cancellation, diagnostics);
 		if (!request.noOutput)
@@ -391,8 +393,8 @@ class CompilerDriver {
 	 * `request.unitCache`), captures and stores `<unitName>/<cacheKey>.hxcu`, and exits without linking
 	 * or emitting a backend binary.
 	 */
-	public static function compileUnit(request:CompilerRequest, ?progress:String->Void, ?session:CompilerSession,
-			?cancellation:CancellationToken, ?diagnostics:String->Void):compiler.Compiler.AnalysisResult {
+	public static function compileUnit(request:CompilerRequest, ?progress:(String) -> Void, ?session:CompilerSession,
+			?cancellation:CancellationToken, ?diagnostics:(String) -> Void):compiler.Compiler.AnalysisResult {
 		var unitName = request.compileUnit;
 		if (unitName == null)
 			throw new InternalError("CompilerDriver.compileUnit takes a --compile-unit request");
@@ -434,9 +436,9 @@ class CompilerDriver {
 			checkedBodies: []
 		};
 
-	static function compileUnitWithSession(request:CompilerRequest, unitName:String, @:escaping report:String->Void,
-			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
-			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
+	static function compileUnitWithSession(request:CompilerRequest, unitName:String, @:escaping report:(String) -> Void,
+			progressReport:(String) -> Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
+			diagnostics:Null<(String) -> Void>):compiler.Compiler.AnalysisResult {
 		var compiler = compilerSession.prepare(request, report);
 		var roots = unitRootModules(compiler, request, unitName);
 		var result = compiler.analyze(request.entry, cancellation, {
@@ -514,9 +516,9 @@ class CompilerDriver {
 			request.apiSources);
 	}
 
-	static function checkWithSession(request:CompilerRequest, @:escaping report:String->Void,
-			progressReport:String->Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
-			diagnostics:Null<String->Void>):compiler.Compiler.AnalysisResult {
+	static function checkWithSession(request:CompilerRequest, @:escaping report:(String) -> Void,
+			progressReport:(String) -> Void, compilerSession:CompilerSession, cancellation:Null<CancellationToken>,
+			diagnostics:Null<(String) -> Void>):compiler.Compiler.AnalysisResult {
 		var compiler = compilerSession.prepare(request, report),
 			apiJsonOutput = request.apiJsonOutput;
 		// A description covers every source it was given, not only what an entry reaches: each loaded module but the standard
@@ -626,7 +628,7 @@ class CompilerDriver {
 	 * The `detailed` reports: where the request's time and allocations went, phase by phase; and pass by pass when the compile
 	 * metered its passes (`Compiler.meterPasses`, at `diagnostic`).
 	 */
-	static function reportCosts(report:String->Void, result:CompileResult, requestStartedAt:Float, preparedAt:Float,
+	static function reportCosts(report:(String) -> Void, result:CompileResult, requestStartedAt:Float, preparedAt:Float,
 			compiledAt:Float, backendStartedAt:Float, backendDoneAt:Float, artifactsWrittenAt:Float, stampedAt:Float,
 			deferFullModule:Bool, driverAllocations:Array<PhaseAllocation>, passes:Bool):Void {
 		report("driver phases (ms): prepare="
@@ -665,7 +667,7 @@ class CompilerDriver {
 	 */
 	static function writeC(owner:compiler.Compiler, session:CompilerSession, result:CompileResult,
 			request:CompilerRequest,
-			@:escaping report:String->Void, preparedAt:Float, savesUnits:Bool):CompileResult {
+			@:escaping report:(String) -> Void, preparedAt:Float, savesUnits:Bool):CompileResult {
 		var compiledAt = Sys.time() * 1000.0;
 		// The sources are written in place, under the published output's name rather than a request's staging one: only files
 		// whose text changed are written, so a C build (this one's or an app runner's) compiles only those again.
@@ -861,7 +863,7 @@ class CompilerDriver {
 		}
 	}
 
-	static function dumpFunction(result:CompileResult, index:Int, report:String->Void):Void {
+	static function dumpFunction(result:CompileResult, index:Int, report:(String) -> Void):Void {
 		var module = BackendArtifacts.hashLink(result.artifact).module, relocations = module.relocations;
 		for (position in 0...module.functions.length)
 			if ((relocations == null ? module.functions[position].functionIndex : relocations.functionIndices[position])
@@ -918,8 +920,8 @@ class CompilerDriver {
 /** A request the driver prepared the session for (`CompilerDriver.prepare`), with what its reports count from. */
 private typedef DriverRun = {
 	final request:CompilerRequest;
-	final report:String->Void;
-	final progressReport:String->Void;
+	final report:(String) -> Void;
+	final progressReport:(String) -> Void;
 	final requestStartedAt:Float;
 	final allocationAtStart:compiler.core.AllocationMeter.AllocationSnapshot;
 	final session:Null<CompilerSession>;

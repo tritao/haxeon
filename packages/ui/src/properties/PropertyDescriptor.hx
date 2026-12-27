@@ -30,10 +30,10 @@ class PropertyDescriptor {
 	public final restartRequired:Bool;
 
 	/** Whether the value differs from its default, when the model can tell. */
-	public final modified:Null<Void->Bool>;
+	public final modified:Null<() -> Bool>;
 
 	/** Restores the default, when the model can. */
-	public final reset:Null<Void->Void>;
+	public final reset:Null<() -> Void>;
 
 	/** Whether it can be shown but not edited. */
 	public final readOnly:Bool;
@@ -70,7 +70,7 @@ class PropertyDescriptor {
 			escaping read:PropertyReader, escaping write:PropertyWriter, ?settings:PropertyDescriptorOptions) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || read == null || write == null)
 			throw Exception("Property descriptors require an ID, label, reader, and writer");
-		var config = settings == null ? PropertyDescriptorOptions() : settings;
+		var config = settings ?? PropertyDescriptorOptions();
 		if (config.minimum != null && config.maximum != null && config.minimum > config.maximum)
 			throw Exception("Property descriptor range is invalid");
 		if (config.step != null && config.step <= 0.0)
@@ -90,7 +90,7 @@ class PropertyDescriptor {
 		this.id = id;
 		this.label = label;
 		this.type = type;
-		this.category = config.category == null ? "" : config.category;
+		this.category = config.category ?? "";
 		this.readOnly = config.readOnly;
 		this.recordHistory = config.recordHistory;
 		this.minimum = config.minimum;
@@ -131,14 +131,15 @@ class PropertyDescriptor {
 			if (maximum != null && number > maximum)
 				return "Value is above the maximum";
 		}
-		return validator == null ? null : validator(context == null ? CommandContext() : context, value);
+		return validator == null ? null : validator(context ?? CommandContext(), value);
 	}
 
 	/** The Enum option `key`, or null. */
 	public function option(key:String):Null<PropertyOption> {
-		for (item in options)
+		for (item in options) {
 			if (item.key == key)
 				return item;
+		}
 		return null;
 	}
 
@@ -187,16 +188,16 @@ class PropertyDescriptor {
 }
 
 /** Model reads track their own Observable sources; invocation context belongs to edits. */
-typedef PropertyReader = Void->PropertyValue;
+typedef PropertyReader = () -> PropertyValue;
 
 /** Writes a value to the model. */
-typedef PropertyWriter = CommandContext->PropertyValue->Void;
+typedef PropertyWriter = (CommandContext, PropertyValue) -> Void;
 
 /** Hands an edit to an external transaction owner; the third argument is the coalescing key. */
-typedef PropertyCommitter = CommandContext->PropertyValue->Null<String>->PropertyEditResult;
+typedef PropertyCommitter = (CommandContext, PropertyValue, Null<String>) -> PropertyEditResult;
 
 /** Says why a value is invalid, or returns null. */
-typedef PropertyValidator = CommandContext->PropertyValue->Null<String>;
+typedef PropertyValidator = (CommandContext, PropertyValue) -> Null<String>;
 
 /** Optional presentation and validation policy for one editable property. */
 class PropertyDescriptorOptions {
@@ -216,10 +217,10 @@ class PropertyDescriptorOptions {
 	public var restartRequired:Bool = false;
 
 	/** Tells whether the value differs from its default. */
-	public var modified:Null<Void->Bool>;
+	public var modified:Null<() -> Bool>;
 
 	/** Restores the default. */
-	public var reset:Null<Void->Void>;
+	public var reset:Null<() -> Void>;
 
 	/** Shown but not editable. */
 	public var readOnly:Bool;
@@ -290,13 +291,13 @@ enum PropertyEditResult {
 class PropertyPendingEdit {
 	/** The final result, or null while pending. */
 	public private(set) var result:Null<PropertyEditResult> = null;
-	final listeners:Array<PropertyEditResult->Void> = [];
+	final listeners:Array<(PropertyEditResult) -> Void> = [];
 
 	/** A pending edit. */
 	public function new() {}
 
 	/** Calls `listener` with the result when it arrives, or now if it has. */
-	public function onComplete(escaping listener:PropertyEditResult->Void):Void {
+	public function onComplete(escaping listener:(PropertyEditResult) -> Void):Void {
 		if (result == null) listeners.push(listener);
 		else listener(result);
 	}
@@ -333,8 +334,9 @@ class PropertyInspectorSection {
 	public function new(id:String, label:String, descriptors:Array<PropertyDescriptor>,
 			expanded:Bool = true) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || descriptors == null
-			|| descriptors.length == 0)
+			|| descriptors.length == 0) {
 			throw Exception("Inspector sections require an ID, label, and descriptors");
+		}
 		this.id = id;
 		this.label = label;
 		this.descriptors = descriptors.copy();
@@ -351,8 +353,12 @@ class PropertyInspectorSection {
 	public function same(other:PropertyInspectorSection):Bool {
 		if (other == this) return true;
 		if (id != other.id || label != other.label || expanded != other.expanded
-			|| descriptors.length != other.descriptors.length) return false;
-		for (index in 0...descriptors.length) if (descriptors[index] != other.descriptors[index]) return false;
+			|| descriptors.length != other.descriptors.length) {
+			return false;
+		}
+		for (index in 0...descriptors.length) {
+			if (descriptors[index] != other.descriptors[index]) return false;
+		}
 		return true;
 	}
 }

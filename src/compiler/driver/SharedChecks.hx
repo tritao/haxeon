@@ -63,7 +63,7 @@ private class SharedGroup {
 	final reported:SharedWarnings;
 
 	/** Told how the group went about its answers, for the requests that ask for details. */
-	final note:String->Void;
+	final note:(String) -> Void;
 
 	/** The members the compiler types together: all of them, but for those that see a module that does not type. */
 	var typed:Array<SharedMember> = [];
@@ -78,7 +78,7 @@ private class SharedGroup {
 	/** How many times the group leaves out the members that see an error and types the others, before it leaves them all out. */
 	static inline final ATTEMPTS = 6;
 
-	public function new(texts:SharedTexts, reported:SharedWarnings, @:escaping note:String->Void) {
+	public function new(texts:SharedTexts, reported:SharedWarnings, @:escaping note:(String) -> Void) {
 		this.texts = texts;
 		this.note = note;
 		this.reported = reported;
@@ -125,8 +125,8 @@ private class SharedGroup {
 			settle();
 		}
 		var active = compiler,
-			result = active == null
-				|| typed.indexOf(member) < 0 ? null : try describe(member, active) catch (error:haxe.Exception) {
+			result = (active == null
+				|| typed.indexOf(member) < 0) ? null : try describe(member, active) catch (error:haxe.Exception) {
 					note('${member.request.apiJsonOutput}: ${error.message}');
 					null;
 				};
@@ -237,8 +237,8 @@ private class SharedGroup {
 			return null;
 		CompilerDriver.writeApiModel(request, model);
 		var fresh = [for (warning in warnings) if (reported.add(warning)) warning], held = session;
-		return fresh.length == 0
-			|| held == null ? "" : new DiagnosticPrinter(request, held.sourcePlaces).warnings(fresh);
+		return (fresh.length == 0
+			|| held == null) ? "" : new DiagnosticPrinter(request, held.sourcePlaces).warnings(fresh);
 	}
 
 	/** One request with the sources, FFI interfaces and settings of all the members typed together (`typed`). */
@@ -367,8 +367,8 @@ private class SharedGroup {
 				standard = source.isStandardLibrarySource,
 				place = member.places.get(name),
 				file = ownFile(member, state);
-			if (!standard && !visible.exists(name)
-				|| place != null && (standard || place.path != source.path || place.physical != file))
+			if ((!standard && !visible.exists(name))
+				|| (place != null && (standard || place.path != source.path || place.physical != file)))
 				return differs(name, "is another's");
 			if (!shared.agree(own, ownPackages, name, file, source.physicalPath, standard))
 				return differs(name, "has other settings");
@@ -421,7 +421,7 @@ class SharedChecks {
 	final groups:Array<Null<SharedGroup>> = [];
 
 	/** Groups `requests`; null stands for one that is no request, and gets no answer. `note` is told how it goes. */
-	public function new(requests:Array<Null<CompilerRequest>>, @:escaping note:String->Void) {
+	public function new(requests:Array<Null<CompilerRequest>>, @:escaping note:(String) -> Void) {
 		var texts = new SharedTexts(), reported = new SharedWarnings(), byProfile:Map<String, Array<SharedGroup>> = [];
 		for (request in requests) {
 			var member = request == null || !shareable(request) ? null : try read(request,
@@ -456,7 +456,7 @@ class SharedChecks {
 		for (index in 0...members.length) {
 			var group = groups[index];
 			for (other in index...members.length)
-				if (!done.exists(other) && (other == index || group != null && groups[other] == group)) {
+				if (!done.exists(other) && (other == index || (group != null && groups[other] == group))) {
 					done.set(other, true);
 					ordered.push(other);
 				}
@@ -468,7 +468,7 @@ class SharedChecks {
 	 * Answers the request at `index`, writing its description and giving `report` its warnings, and returns whether it did. When
 	 * not, nothing was written or reported, and a compiler of its own answers it.
 	 */
-	public function answer(index:Int, report:String->Void):Bool {
+	public function answer(index:Int, report:(String) -> Void):Bool {
 		var member = members[index], group = groups[index];
 		if (member == null || group == null || group.members.length < 2)
 			return false;

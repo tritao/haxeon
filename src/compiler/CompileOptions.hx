@@ -208,7 +208,7 @@ class CompileOptions {
 		final rawParseThreads = init == null ? null : init.parseThreads;
 		parseThreads = rawParseThreads == null || rawParseThreads < 1 ? 1 : rawParseThreads;
 		keepSession = init == null || init.keepSession != false;
-		keepIr = keepSession || init != null && init.keepIr == true;
+		keepIr = keepSession || (init != null && init.keepIr == true);
 		checkIrBody = init != null && init.checkIrBody == true;
 		verifyIr = checkIrBody || (init == null || init.verifyIr != false);
 		final rawPhaseCollections = init == null ? null : init.phaseCollections;
@@ -540,14 +540,12 @@ class CompileOptions {
 			if (StringTools.startsWith(argument, SOURCE_PACKAGE)) {
 				var value = argument.substr(SOURCE_PACKAGE.length), entry = SourcePackage.parse(value);
 				if (entry == null)
-					throw new compiler.core
-						.UsageError('Compiler option "$SOURCE_PACKAGE" takes NAME=DIRECTORY, not "$value"');
+					throw new compiler.core.UsageError('Compiler option "$SOURCE_PACKAGE" takes NAME=DIRECTORY, not "$value"');
 				packages.push(entry);
 			} else if (StringTools.startsWith(argument, PACKAGE_FRIEND)) {
 				var value = argument.substr(PACKAGE_FRIEND.length), separator = value.indexOf("=");
 				if (separator <= 0 || separator == value.length - 1)
-					throw new compiler.core
-						.UsageError('Compiler option "$PACKAGE_FRIEND" takes OWNER=FRIEND, not "$value"');
+					throw new compiler.core.UsageError('Compiler option "$PACKAGE_FRIEND" takes OWNER=FRIEND, not "$value"');
 				var owner = value.substr(0, separator);
 				var list = friends.get(owner);
 				if (list == null) {
@@ -595,8 +593,7 @@ class CompileOptions {
 			if (StringTools.startsWith(argument, NULL_SAFETY)) {
 				var value = argument.substr(NULL_SAFETY.length), rule = NullSafetyRule.parse(value);
 				if (rule == null)
-					throw new compiler.core
-						.UsageError('Compiler option "$NULL_SAFETY" takes MODE, MODE:PATH or MODE:PATH:shallow, '
+					throw new compiler.core.UsageError('Compiler option "$NULL_SAFETY" takes MODE, MODE:PATH or MODE:PATH:shallow, '
 						+ 'MODE one of ${NullSafetyMode.NAMES.join(", ")}, not "$value"');
 				rules.push(rule);
 			}
@@ -610,8 +607,7 @@ class CompileOptions {
 			if (StringTools.startsWith(argument, WARNING)) {
 				var value = argument.substr(WARNING.length), rule = WarningRule.parse(value);
 				if (rule == null)
-					throw new compiler.core
-						.UsageError('Compiler option "$WARNING" takes NAME=LEVEL or NAME=LEVEL:PATH, NAME one of '
+					throw new compiler.core.UsageError('Compiler option "$WARNING" takes NAME=LEVEL or NAME=LEVEL:PATH, NAME one of '
 						+ '${WarningRule.NAMES.join(", ")} and LEVEL one of ${WarningLevel.NAMES.join(", ")}, not "$value"');
 				rules.push(rule);
 			}

@@ -95,7 +95,7 @@ class Schema {
 
 	public function fieldRule(kind:String, name:String):Null<FieldRule> {
 		final rule = rules.get(kind);
-		return rule == null ? null : rule.fields.get(name);
+		return rule?.fields?.get(name);
 	}
 
 	/** Where the value of a block's field comes from under this contract, or null when it has none. */
@@ -135,9 +135,11 @@ class Schema {
 	/** Everything wrong with a schema document, for an editor. */
 	public static function diagnoseSchema(doc:Document):Array<Problem> {
 		final found = schemaProblems(doc);
-		if (found.length == 0) switch read(doc) {
-			case Err(problem): found.push(problem);
-			case Ok(_):
+		if (found.length == 0) {
+			switch read(doc) {
+				case Err(problem): found.push(problem);
+				case Ok(_):
+			}
 		}
 		return found;
 	}
@@ -176,9 +178,11 @@ class Schema {
 			switch node.field("children")?.expression {
 				case null:
 				case Items(items):
-					for (item in items) switch item {
-						case Text(child): children.push(child);
-						default: return Err(about(node, "Child kind must be a string literal", "children"));
+					for (item in items) {
+						switch item {
+							case Text(child): children.push(child);
+							default: return Err(about(node, "Child kind must be a string literal", "children"));
+						}
 					}
 				default: return Err(about(node, "Expected literal child list", "children"));
 			}
@@ -193,13 +197,18 @@ class Schema {
 			schema.rules.set(kind, {fields: fields, children: children, labels: labels});
 		}
 		if (!schema.rules.exists(schema.root)) return Err(about(top, 'Missing root rule ${schema.root}'));
-		for (node in top.children) for (child in schema.rules.get(node.labels[0])?.children ?? [])
-			if (!schema.rules.exists(child)) return Err(about(node, 'Unknown child rule $child', "children"));
-		for (node in top.children) for (attr in node.children) {
-			final kind = node.labels[0], name = attr.labels[0];
-			final target = referenceKind(schema.fieldRule(kind, name)?.type ?? "");
-			if (target != null && target != "" && !schema.rules.exists(target))
-				return Err(about(attr, 'Unknown block kind $target in the type of $kind.$name', "type"));
+		for (node in top.children) {
+			for (child in schema.rules.get(node.labels[0])?.children ?? []) {
+				if (!schema.rules.exists(child)) return Err(about(node, 'Unknown child rule $child', "children"));
+			}
+		}
+		for (node in top.children) {
+			for (attr in node.children) {
+				final kind = node.labels[0], name = attr.labels[0];
+				final target = referenceKind(schema.fieldRule(kind, name)?.type ?? "");
+				if (target != null && target != "" && !schema.rules.exists(target))
+					return Err(about(attr, 'Unknown block kind $target in the type of $kind.$name', "type"));
+			}
 		}
 		return Ok(schema);
 	}
@@ -223,10 +232,10 @@ class Schema {
 			return Err(about(attr, 'Default of $kind.$name: ' + unlisted(stray, values), "default"));
 		final minBound = try bound(attr, '$kind.$name', type, "min");
 		final maxBound = try bound(attr, '$kind.$name', type, "max");
-		final min = minBound == null ? null : minBound.value;
-		final max = maxBound == null ? null : maxBound.value;
-		final minUnit = minBound == null ? null : minBound.unit;
-		final maxUnit = maxBound == null ? null : maxBound.unit;
+		final min = minBound?.value;
+		final max = maxBound?.value;
+		final minUnit = minBound?.unit;
+		final maxUnit = maxBound?.unit;
 		if (min != null && max != null && minUnit == maxUnit && min > max)
 			return Err(about(attr, 'Invalid range for $kind.$name: min ($min) exceeds max ($max)', "min"));
 		final elem = elementType(type);
@@ -264,12 +273,16 @@ class Schema {
 		final values:Array<String> = [];
 		switch field.expression {
 			case Items(items) if (items.length > 0):
-				for (item in items) switch item {
-					case Text(text):
-						if (values.contains(text)) return Err(about(attr, 'Duplicate value ${quote(text)} of $name',
-							"values"));
-						values.push(text);
-					default: return Err(about(attr, 'Expected literal strings in the values of $name', "values"));
+				for (item in items) {
+					switch item {
+						case Text(text):
+							if (values.contains(text)) {
+								return Err(about(attr, 'Duplicate value ${quote(text)} of $name',
+									"values"));
+							}
+							values.push(text);
+						default: return Err(about(attr, 'Expected literal strings in the values of $name', "values"));
+					}
 				}
 			default: return Err(about(attr, 'Expected a list of at least one value for $name', "values"));
 		}
@@ -382,9 +395,13 @@ class Schema {
 
 	static function outOfRangeNumber(n:Float, min:Null<Float>, max:Null<Float>):Null<String> {
 		if (min != null
-			&& n < min) return '${StructSchema.formatNumber(n)} is below minimum ${StructSchema.formatNumber(min)}';
+			&& n < min) {
+			return '${StructSchema.formatNumber(n)} is below minimum ${StructSchema.formatNumber(min)}';
+		}
 		if (max != null
-			&& n > max) return '${StructSchema.formatNumber(n)} exceeds maximum ${StructSchema.formatNumber(max)}';
+			&& n > max) {
+			return '${StructSchema.formatNumber(n)} exceeds maximum ${StructSchema.formatNumber(max)}';
+		}
 		return null;
 	}
 
@@ -468,8 +485,8 @@ class Schema {
 
 	/** A type without the `List<>` and `Null<>` around it: what a literal in the field can be. */
 	public static function elementType(type:String):String {
-		return type.startsWith("List<")
-			|| type.startsWith("Null<") ? elementType(type.substring(5, type.length - 1)) : type;
+		return (type.startsWith("List<")
+			|| type.startsWith("Null<")) ? elementType(type.substring(5, type.length - 1)) : type;
 	}
 
 	/** The block kind a reference type names, empty for a block of any kind, or null for a type of something else. */
@@ -516,7 +533,7 @@ class Schema {
 	 * Check a document and evaluate it, or return the first error. `path` gives each block the prefix formulas name its fields by.
 	 * Blocks may share one as long as no formula uses it.
 	 */
-	public function validate(doc:Document, context:Context, path:Block->String, ?previous:Evaluator,
+	public function validate(doc:Document, context:Context, path:(Block) -> String, ?previous:Evaluator,
 			?invalidate:Array<String>):Result<Evaluator, String> {
 		final checked = try check(doc, context, path, previous, invalidate);
 		return Ok(checked.model);
@@ -526,16 +543,17 @@ class Schema {
 	 * Everything wrong with a document, for an editor, which knows neither the units and functions of the host nor how it names
 	 * blocks in formulas. A value that depends on one `context` lacks, or on a path that names no field, is not judged.
 	 */
-	public function diagnose(doc:Document, context:Context, path:Block->String):Array<Problem> {
+	public function diagnose(doc:Document, context:Context, path:(Block) -> String):Array<Problem> {
 		// A `defaults` field is one mistake, however many blocks take it.
 		final distinct:Array<Problem> = [];
-		for (problem in inspect(doc, context, path, Editor).problems)
+		for (problem in inspect(doc, context, path, Editor).problems) {
 			if (!distinct.exists(other -> other.offset == problem.offset && other.file == problem.file))
 				distinct.push(problem);
+		}
 		return distinct;
 	}
 
-	internal function check(doc:Document, context:Context, path:Block->String, ?previous:Evaluator,
+	internal function check(doc:Document, context:Context, path:(Block) -> String, ?previous:Evaluator,
 			?invalidate:Array<String>):Result<Checked, String> {
 		final found = inspect(doc, context, path, Strict, previous, invalidate);
 		if (found.problems.length > 0) return Err(found.problems[0].describe(doc.source));
@@ -543,7 +561,7 @@ class Schema {
 	}
 
 	/** All problems of a document in the order validation meets them. Values are only evaluated in one that is otherwise sound. */
-	function inspect(doc:Document, context:Context, path:Block->String, mode:Inspection, ?previous:Evaluator,
+	function inspect(doc:Document, context:Context, path:(Block) -> String, mode:Inspection, ?previous:Evaluator,
 			?invalidate:Array<String>):{
 				checked:Checked,
 				problems:Array<Problem>
@@ -576,8 +594,10 @@ class Schema {
 			final rule = rules.get(node.kind);
 			if (rule == null) continue;
 			final labelled = rule.labels == null || node.labels.length == rule.labels;
-			if (!labelled) problems.push(about(node,
-				'Wrong label count for ${node.kind}: expected ${rule.labels}, found ${node.labels.length}'));
+			if (!labelled) {
+				problems.push(about(node,
+					'Wrong label count for ${node.kind}: expected ${rule.labels}, found ${node.labels.length}'));
+			}
 			// A host's path may read the labels it was promised.
 			final prefix = labelled ? path(node) : node.kind;
 			prefixes.push(prefix);
@@ -637,14 +657,16 @@ class Schema {
 		final evaluator = previous == null ? new Evaluator(context, bindings, aliases) : previous.update(bindings,
 			context, invalidate, aliases);
 		final foreign:Map<String, Bool> = mode == Editor ? beyond(context, bindings, aliases) : [];
-		for (key => target in expected) if (!foreign.exists(key)) {
-			final fault = switch evaluator.resolve(key) {
-				case Err(message): message;
-				case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
+		for (key => target in expected) {
+			if (!foreign.exists(key)) {
+				final fault = switch evaluator.resolve(key) {
+					case Err(message): message;
+					case Ok(value): misfit(target.rule, value, key, doc, mode == Editor ? context : null, context);
+				}
+				if (fault == null) continue;
+				problems.push(valueProblem(target.node, target.field, fault));
+				if (mode == Strict) break;
 			}
-			if (fault == null) continue;
-			problems.push(valueProblem(target.node, target.field, fault));
-			if (mode == Strict) break;
 		}
 		return finish(evaluator);
 	}
@@ -739,7 +761,9 @@ class Schema {
 	}
 
 	static function measures(context:Context, dimension:String):Bool {
-		for (unit in context.units) if (unit.dimension == dimension) return true;
+		for (unit in context.units) {
+			if (unit.dimension == dimension) return true;
+		}
 		return false;
 	}
 
@@ -749,22 +773,26 @@ class Schema {
 		final users:Map<String, Array<String>> = [];
 		final queue:Array<String> = [];
 		function track(key:String, target:String):Void {
-			if (!bindings.exists(target)) queue.push(key);
+			if (!bindings.exists(target)) {
+				queue.push(key);
+			}
 			else {
 				final others = users.get(target);
 				if (others == null) users.set(target, [key]);
 				else others.push(key);
 			}
 		}
-		for (key => expr in bindings) expr.visit(part -> switch part {
-			case Decimal(_, suffix) if (suffix != "" && !context.units.exists(suffix)): queue.push(key);
-			case Call(name, _) if (!context.functions.exists(name)): queue.push(key);
-			case Path(parts): track(key, parts.join("."));
-			case ReferencePath(id, parts):
-				final prefix = aliases.get(id);
-				track(key, (prefix ?? ('#$id')) + "." + parts.join("."));
-			default:
-		});
+		for (key => expr in bindings) {
+			expr.visit(part -> switch part {
+				case Decimal(_, suffix) if (suffix != "" && !context.units.exists(suffix)): queue.push(key);
+				case Call(name, _) if (!context.functions.exists(name)): queue.push(key);
+				case Path(parts): track(key, parts.join("."));
+				case ReferencePath(id, parts):
+					final prefix = aliases.get(id);
+					track(key, (prefix ?? ('#$id')) + "." + parts.join("."));
+				default:
+			});
+		}
 		final found:Map<String, Bool> = [];
 		var cursor = 0;
 		while (cursor < queue.length) {
@@ -777,9 +805,13 @@ class Schema {
 	}
 
 	static function checkFields(node:Block, rule:BlockRule, prefix:String, problems:Array<Problem>):Void {
-		for (field in node.fields) if (!rule.fields.exists(field.name))
-			problems.push(new Problem(field.keyStart, 'Unknown $prefix.${field.name}', length: field.name.byteLength(),
-			file: field.file));
+		for (field in node.fields) {
+			if (!rule.fields.exists(field.name)) {
+				problems.push(new Problem(field.keyStart, 'Unknown $prefix.${field.name}',
+					length: field.name.byteLength(),
+					file: field.file));
+			}
+		}
 	}
 
 	/** A `defaults` block is checked against its kind even where no block takes anything from it. */
@@ -790,9 +822,11 @@ class Schema {
 			else checkFields(node, rule, "defaults " + node.kind, problems);
 		}
 		// Those no block takes are never evaluated, but may still name a block that is gone.
-		for (node in defaults) for (field in node.fields) {
-			final fault = misreference(field.expression, doc, []);
-			if (fault != null) problems.push(valueProblem(node, field, '$fault in defaults ${node.kind}'));
+		for (node in defaults) {
+			for (field in node.fields) {
+				final fault = misreference(field.expression, doc, []);
+				if (fault != null) problems.push(valueProblem(node, field, '$fault in defaults ${node.kind}'));
+			}
 		}
 	}
 
@@ -800,14 +834,16 @@ class Schema {
 	static function misreference(expr:Expression, doc:Document, sharing:Map<String, Int>):Null<String> {
 		var fault:Null<String> = null;
 		expr.visit(part -> {
-			if (fault == null) switch part {
-				case Reference(id) | ReferencePath(id, _) if (doc.byId(id) == null):
-					fault = 'No block has the ID #$id, used';
-				case Path(parts):
-					final owner = parts.slice(0, parts.length - 1).join(".");
-					final count = sharing.get(owner) ?? 0;
-					if (count > 1) fault = 'Ambiguous reference ${parts.join(".")} ($count blocks are $owner)';
-				default:
+			if (fault == null) {
+				switch part {
+					case Reference(id) | ReferencePath(id, _) if (doc.byId(id) == null):
+						fault = 'No block has the ID #$id, used';
+					case Path(parts):
+						final owner = parts.slice(0, parts.length - 1).join(".");
+						final count = sharing.get(owner) ?? 0;
+						if (count > 1) fault = 'Ambiguous reference ${parts.join(".")} ($count blocks are $owner)';
+					default:
+				}
 			}
 		});
 		return fault;

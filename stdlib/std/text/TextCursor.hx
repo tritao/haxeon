@@ -14,7 +14,7 @@ import std.text.Storage;
 	var key = cursor.sliceFrom(start); // "key"
 	cursor.skip("=".code);
 	```
-**/
+ **/
 class TextCursor {
 	/** The text read. */
 	public final text:String;

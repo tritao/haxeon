@@ -54,7 +54,7 @@ class DspPatchBuilder {
 	public function addOscillator(?oscillator:DspOscillatorOptions):DspPatchBuilder {
 		if (oscillators.length >= NativeKitAudioConstants.NK_AUDIO_DSP_MAX_OSCILLATORS)
 			throw BindingError.invalidArgument("DspPatchBuilder.addOscillator", "DSP patch oscillator limit exceeded");
-		oscillators.push(oscillator == null ? DspOscillatorOptions() : oscillator);
+		oscillators.push(oscillator ?? DspOscillatorOptions());
 		return this;
 	}
 
@@ -62,7 +62,7 @@ class DspPatchBuilder {
 	public function addLfo(?options:DspLfoOptions):DspPatchBuilder {
 		if (additionalLfos.length >= NativeKitAudioConstants.NK_AUDIO_DSP_MAX_LFOS - 1)
 			throw BindingError.invalidArgument("DspPatchBuilder.addLfo", "DSP patch LFO limit exceeded");
-		additionalLfos.push(options == null ? DspLfoOptions() : options);
+		additionalLfos.push(options ?? DspLfoOptions());
 		return this;
 	}
 
@@ -96,8 +96,9 @@ class DspPatchBuilder {
 	/** Materializes the current builder state into an immutable native patch. */
 	public function build():DspPatch {
 		if (oscillators == null || noise == null || envelope == null || filter == null || lfo == null
-			|| filterEnvelope == null || unison == null || articulation == null)
+			|| filterEnvelope == null || unison == null || articulation == null) {
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch components must not be null");
+		}
 		if (oscillators.length > NativeKitAudioConstants.NK_AUDIO_DSP_MAX_OSCILLATORS)
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch oscillator limit exceeded");
 		var options = NativeDspPatchOptions {
@@ -135,8 +136,10 @@ class DspPatchBuilder {
 		if (additionalLfos.length >= NativeKitAudioConstants.NK_AUDIO_DSP_MAX_LFOS)
 			throw BindingError.invalidArgument("DspPatchBuilder.build", "DSP patch LFO limit exceeded");
 		for (index in 0...additionalLfos.length) {
-			if (additionalLfos[index] == null) throw BindingError.invalidArgument("DspPatchBuilder.build",
-				"DSP LFO must not be null");
+			if (additionalLfos[index] == null) {
+				throw BindingError.invalidArgument("DspPatchBuilder.build",
+					"DSP LFO must not be null");
+			}
 			voice.set_additional_lfos(index, additionalLfos[index].nativeValue());
 		}
 		voice.additional_lfo_count = additionalLfos.length;

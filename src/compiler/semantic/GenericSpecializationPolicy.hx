@@ -31,7 +31,7 @@ class GenericSpecializationPolicy {
 	 * one.
 	 */
 	public static function decideOwner(owner:AstClass, parameter:String, semantic:CompilerType,
-			requiresLayoutSpecialization:CompilerType->Bool):SpecializationDecision {
+			requiresLayoutSpecialization:(CompilerType) -> Bool):SpecializationDecision {
 		if (isGeneric(owner))
 			return sharesReference(owner, parameter, semantic, requiresLayoutSpecialization)
 				? {representation: SHARED_REFERENCE, policy: "shape"} : {representation: semantic, policy: "layout"};
@@ -45,7 +45,7 @@ class GenericSpecializationPolicy {
 			if (!field.isStatic && field.type != null && containsNested(field.type, parameter, false))
 				return {representation: semantic, policy: "layout"};
 		for (method in owner.methods) {
-			if (method.isStatic || method.typeParameters != null && method.typeParameters.indexOf(parameter) >= 0)
+			if (method.isStatic || (method.typeParameters != null && method.typeParameters.indexOf(parameter) >= 0))
 				continue;
 			for (argument in method.arguments)
 				if (containsNested(argument.type, parameter, false))
@@ -87,7 +87,7 @@ class GenericSpecializationPolicy {
 	 *   specialization is the argument's own.
 	 */
 	static function sharesReference(owner:AstClass, parameter:String, semantic:CompilerType,
-			requiresLayoutSpecialization:CompilerType->Bool):Bool
+			requiresLayoutSpecialization:(CompilerType) -> Bool):Bool
 		return isSharedReference(semantic) && !isConstrained(owner, parameter)
 			&& !inheritsParameter(owner, parameter) && !requiresLayoutSpecialization(semantic);
 
@@ -152,7 +152,8 @@ class GenericSpecializationPolicy {
 	 * second:B}`, `Array<T>`) is part of the value's layout, so the body is specialized for it exactly.
 	 */
 	public static function decide(fn:AstFunction, parameter:String, semantic:CompilerType,
-			requiresLayoutSpecialization:Null<CompilerType->Bool> = null, ?receiver:AstType):SpecializationDecision {
+			requiresLayoutSpecialization:Null<(CompilerType) -> Bool> = null,
+			?receiver:AstType):SpecializationDecision {
 		// A body typed for its signature in its own type parameters (an unannotated generic declaration's, which
 		// `DeclarationTypeTable` types) calls with one of them: it has no runtime shape, and is kept as it is.
 		switch semantic {

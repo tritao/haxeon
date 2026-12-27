@@ -73,7 +73,7 @@ class FrontendPrunePhase {
 		for (name in names) {
 			checkCancelled(build.token);
 			var state = modules.get(name), settled = !changed.exists(name);
-			if (state == null || settled && keepsPrune(build, state, count, reached))
+			if (state == null || (settled && keepsPrune(build, state, count, reached)))
 				continue;
 			if (derived == null)
 				derived = derivedByModule(build);
@@ -119,13 +119,13 @@ class FrontendPrunePhase {
 		if (!build.context.livePatching && semantic != null) {
 			cachedDecls = semantic.demandDeclarations;
 			if (cachedDecls == null) {
-				cachedDecls = new compiler.types.typing.SpecializationMembers
-					.DemandDeclarations(build.semanticAssembly.canonicalProgram.classes);
+				cachedDecls = new compiler.types
+					.typing.SpecializationMembers.DemandDeclarations(build.semanticAssembly.canonicalProgram.classes);
 				semantic.demandDeclarations = cachedDecls;
 			}
 		}
-		var demands = new compiler.types.typing.SpecializationMembers
-			.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
+		var demands = new compiler.types
+			.typing.SpecializationMembers.MemberDemands(build.semanticAssembly.canonicalProgram.classes,
 			build.typed().classes, build.currentSpecializedOwners, build.context.livePatching,
 			build.context.options.checkReuse, cachedDecls);
 		build.memberDemands = demands;
@@ -707,7 +707,7 @@ class FrontendPrunePhase {
 		// program's own code, else while the program reaches it (a module that joined only for the helpers it holds).
 		if (build.lowerToIr)
 			for (pending in state.units.pendingNames())
-				if (!state.packageCode && readSpecializations.builtSet.exists(name)
+				if ((!state.packageCode && readSpecializations.builtSet.exists(name))
 					|| originReached(state, pending, readSpecializations))
 					valid.set(pending, true);
 		// Kept by the assembly's owners, as the module's other functions are: a module that joins the program only for the helpers

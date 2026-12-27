@@ -10,7 +10,7 @@ import haxeon.ui.core.Shared;
 
 	What is read while the node is shown rather than declared, an editor's document or a scrollbar's offset, is the node's
 	`LiveSemantics`, beside these.
-**/
+ **/
 struct Semantics implements Equatable {
 	/** What kind of control or content it is. */
 	public final role:AccessibilityRole;
@@ -83,7 +83,7 @@ struct Semantics implements Equatable {
 
 	Two are the same when they read the same sources, the value's at the same revision, so an editor whose document did not
 	change compares equal without its text being assembled.
-**/
+ **/
 struct LiveSemantics implements Equatable {
 	/** Where the value is read from, in place of `Semantics.value`. */
 	public final value:Null<Shared<SemanticsValueSource>> = null;
@@ -104,13 +104,13 @@ struct LiveSemantics implements Equatable {
 
 	/** The value: read from `live`'s source, or `declared` when it reads none. */
 	public static function readValue(live:Null<LiveSemantics>, declared:Null<String>):Null<String> {
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		return source == null ? declared : source.value.semanticsValue();
 	}
 
 	/** The length of the document `value`, as `readValue` gave it, is part of: the live document's, or `value`'s own. */
 	public static function readDocumentLength(live:Null<LiveSemantics>, value:Null<String>):Int {
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		if (source != null)
 			return source.value.semanticsDocumentLength();
 		return value == null ? 0 : value.codePointCount();
@@ -118,31 +118,31 @@ struct LiveSemantics implements Equatable {
 
 	/** Where the value starts in its document: read from `live`'s source, or `declared` when it reads none. */
 	public static function readTextStart(live:Null<LiveSemantics>, declared:Int):Int {
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		return source == null ? declared : source.value.semanticsTextStart();
 	}
 
 	/** Where the selection starts: read from `live`'s source, or `declared` when it reads none. */
 	public static function readSelectionStart(live:Null<LiveSemantics>, declared:Int):Int {
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		return source == null ? declared : source.value.semanticsSelectionStart();
 	}
 
 	/** Where the selection ends: read from `live`'s source, or `declared` when it reads none. */
 	public static function readSelectionEnd(live:Null<LiveSemantics>, declared:Int):Int {
-		var source = live == null ? null : live.value;
+		var source = live?.value;
 		return source == null ? declared : source.value.semanticsSelectionEnd();
 	}
 
 	/** The range's value: read from `live`'s source, or `declared` when it reads none. */
 	public static function readRangeValue(live:Null<LiveSemantics>, declared:Float):Float {
-		var range = live == null ? null : live.range;
+		var range = live?.range;
 		return range == null ? declared : range.value.semanticsRangeValue();
 	}
 
 	/** The range's maximum: read from `live`'s source, or `declared` when it reads none. */
 	public static function readRangeMaximum(live:Null<LiveSemantics>, declared:Float):Float {
-		var range = live == null ? null : live.range;
+		var range = live?.range;
 		return range == null ? declared : range.value.semanticsRangeMaximum();
 	}
 }
@@ -152,7 +152,7 @@ struct LiveSemantics implements Equatable {
 	document is neither assembled nor compared on frames where it did not change. Its document can change after the node that
 	shows it was built, so where the value lies in the document is read with it: a length or a selection of the text before the
 	change does not fit the text after it, and NativeKit refuses the whole update.
-**/
+ **/
 interface SemanticsValueSource extends Reference {
 	/** The current value. */
 	function semanticsValue():String;

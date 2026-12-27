@@ -10,10 +10,10 @@ import haxeon.ui.core.NodeId;
  */
 struct GestureRecognizer implements Equatable {
 	/** A swipe toward the left: a swipe event's `direction`. */
-	public static inline var SwipeLeft:Int = -1;
+	public static inline final SwipeLeft:Int = -1;
 
 	/** A swipe toward the right: a swipe event's `direction`. */
-	public static inline var SwipeRight:Int = 1;
+	public static inline final SwipeRight:Int = 1;
 
 	/** Which gesture it recognizes. */
 	public final kind:GestureKind;
@@ -31,24 +31,25 @@ struct GestureRecognizer implements Equatable {
 	public final minVelocity:Float;
 
 	/** Called when a tap, double tap, long press or swipe is recognized. */
-	public final onRecognized:Null<Handler<GestureEvent->Void>>;
+	public final onRecognized:Null<Handler<(GestureEvent) -> Void>>;
 
 	/** Called when a drag or pinch begins. */
-	public final onBegin:Null<Handler<GestureEvent->Void>>;
+	public final onBegin:Null<Handler<(GestureEvent) -> Void>>;
 
 	/** Called for each move of a drag and each change of a pinch. */
-	public final onUpdate:Null<Handler<GestureEvent->Void>>;
+	public final onUpdate:Null<Handler<(GestureEvent) -> Void>>;
 
 	/** Called when a drag or pinch ends; a drag's end event carries the release velocity. */
-	public final onEnd:Null<Handler<GestureEvent->Void>>;
+	public final onEnd:Null<Handler<(GestureEvent) -> Void>>;
 
 	/** Throws when `threshold`, `interval` or `minVelocity` is negative or not finite. */
 	function new(kind:GestureKind, threshold:Float, interval:Float, minVelocity:Float,
-			?onRecognized:GestureEvent->Void, ?onBegin:GestureEvent->Void, ?onUpdate:GestureEvent->Void,
-			?onEnd:GestureEvent->Void) {
+			?onRecognized:(GestureEvent) -> Void, ?onBegin:(GestureEvent) -> Void, ?onUpdate:(GestureEvent) -> Void,
+			?onEnd:(GestureEvent) -> Void) {
 		if (!finite(threshold) || !finite(interval) || !finite(minVelocity) || threshold < 0.0 || interval < 0.0
-			|| minVelocity < 0.0)
+			|| minVelocity < 0.0) {
 			throw Exception("Gesture thresholds, intervals and velocities must be finite and non-negative");
+		}
 		this.kind = kind;
 		this.threshold = threshold;
 		this.interval = interval;
@@ -60,14 +61,14 @@ struct GestureRecognizer implements Equatable {
 	}
 
 	/** Calls `onTap` for a release within `movementTolerance` pixels of the press, without a long press or drag. */
-	public static function tap(?onTap:GestureEvent->Void, movementTolerance:Float = 8.0):GestureRecognizer
+	public static function tap(?onTap:(GestureEvent) -> Void, movementTolerance:Float = 8.0):GestureRecognizer
 		return GestureRecognizer(GestureKind.Tap, movementTolerance, 0.0, 0.0, onTap);
 
 	/**
 	 * Calls `onDoubleTap` for a second tap on the same target within `intervalSeconds` and `distanceTolerance` pixels of
 	 * the first. Throws when `intervalSeconds` is zero.
 	 */
-	public static function doubleTap(?onDoubleTap:GestureEvent->Void, intervalSeconds:Float = 0.30,
+	public static function doubleTap(?onDoubleTap:(GestureEvent) -> Void, intervalSeconds:Float = 0.30,
 			distanceTolerance:Float = 24.0):GestureRecognizer {
 		if (intervalSeconds == 0.0) throw Exception("A double tap needs a time window");
 		return GestureRecognizer(GestureKind.DoubleTap, distanceTolerance, intervalSeconds, 0.0, onDoubleTap);
@@ -77,22 +78,22 @@ struct GestureRecognizer implements Equatable {
 	 * Calls `onLongPress` once the pointer has been held `durationSeconds` without moving `movementTolerance` pixels.
 	 * Throws when `durationSeconds` is zero.
 	 */
-	public static function longPress(?onLongPress:GestureEvent->Void, durationSeconds:Float = 0.50,
+	public static function longPress(?onLongPress:(GestureEvent) -> Void, durationSeconds:Float = 0.50,
 			movementTolerance:Float = 8.0):GestureRecognizer {
 		if (durationSeconds == 0.0) throw Exception("A long press needs a hold time");
 		return GestureRecognizer(GestureKind.LongPress, movementTolerance, durationSeconds, 0.0, onLongPress);
 	}
 
 	/** A drag that begins once the pointer has moved `threshold` pixels: `onStart`, then `onMove`, then `onEnd`. */
-	public static function drag(threshold:Float = 6.0, ?onStart:GestureEvent->Void, ?onMove:GestureEvent->Void,
-			?onEnd:GestureEvent->Void):GestureRecognizer
+	public static function drag(threshold:Float = 6.0, ?onStart:(GestureEvent) -> Void, ?onMove:(GestureEvent) -> Void,
+			?onEnd:(GestureEvent) -> Void):GestureRecognizer
 		return GestureRecognizer(GestureKind.Drag, threshold, 0.0, 0.0, null, onStart, onMove, onEnd);
 
 	/**
 	 * Calls `onSwipe` for a horizontal flick: a release faster than `minVelocity` px/s after moving `minDistance` pixels,
 	 * more horizontal than vertical. The event's `direction` is `SwipeLeft` or `SwipeRight`.
 	 */
-	public static function swipe(?onSwipe:GestureEvent->Void, minVelocity:Float = 600.0,
+	public static function swipe(?onSwipe:(GestureEvent) -> Void, minVelocity:Float = 600.0,
 			minDistance:Float = 48.0):GestureRecognizer
 		return GestureRecognizer(GestureKind.Swipe, minDistance, 0.0, minVelocity, onSwipe);
 
@@ -101,8 +102,8 @@ struct GestureRecognizer implements Equatable {
 	 * starting distance and its `focusX`/`focusY` their midpoint. While a pinch is active the two pointers make no tap, drag
 	 * or swipe.
 	 */
-	public static function pinch(?onBegin:GestureEvent->Void, ?onUpdate:GestureEvent->Void,
-			?onEnd:GestureEvent->Void):GestureRecognizer
+	public static function pinch(?onBegin:(GestureEvent) -> Void, ?onUpdate:(GestureEvent) -> Void,
+			?onEnd:(GestureEvent) -> Void):GestureRecognizer
 		return GestureRecognizer(GestureKind.Pinch, 0.0, 0.0, 0.0, null, onBegin, onUpdate, onEnd);
 
 	static inline function finite(value:Float):Bool
@@ -207,9 +208,9 @@ class GestureEvent {
 /** Pointer velocity in px/s from the samples of the last 100 ms. */
 class VelocityTracker {
 	/** How far back, in seconds, samples count. */
-	public static inline var WindowSeconds:Float = 0.1;
-	static inline var Capacity:Int = 32;
-	static inline var Mask:Int = 31;
+	public static inline final WindowSeconds:Float = 0.1;
+	static inline final Capacity:Int = 32;
+	static inline final Mask:Int = 31;
 	final times:Array<Float> = [for (_ in 0...Capacity) 0.0];
 	final xs:Array<Float> = [for (_ in 0...Capacity) 0.0];
 	final ys:Array<Float> = [for (_ in 0...Capacity) 0.0];

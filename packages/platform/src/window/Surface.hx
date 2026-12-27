@@ -3,9 +3,6 @@ package haxeon.platform.window;
 import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.NativeKitError;
-import haxeon.platform.window.SurfaceFrameSubscription;
-import haxeon.platform.window.SurfaceFrameTiming;
-import haxeon.platform.window.Window;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
@@ -50,9 +47,10 @@ class Surface implements Disposable {
 
 	/** Creates a non-owning view of a surface managed by a raw NativeKit host. */
 	public static function borrowNativeHandle(value:SurfaceHandle, ?events:EventPump):Surface {
-		if (!value.isValid())
+		if (!value.isValid()) {
 			throw BindingError.invalidArgument("Surface.borrowNativeHandle",
 				"Cannot borrow a null NativeKit surface handle");
+		}
 		return Surface(value, false, events);
 	}
 
@@ -75,7 +73,7 @@ class Surface implements Disposable {
 		return events == pump;
 
 	/** Observes readiness for this surface. */
-	public function onReady(escaping handler:Void->Void):EventSubscription {
+	public function onReady(escaping handler:() -> Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onReady", "Ready handler is required");
 		return listen(event -> switch event {
@@ -85,7 +83,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes loss of the surface drawable or context. */
-	public function onLost(escaping handler:Void->Void):EventSubscription {
+	public function onLost(escaping handler:() -> Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onLost", "Lost handler is required");
 		return listen(event -> switch event {
@@ -95,7 +93,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes logical and framebuffer resize dimensions for this surface. */
-	public function onResize(escaping handler:Int->Int->Int->Int->Void):EventSubscription {
+	public function onResize(escaping handler:(Int, Int, Int, Int) -> Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onResize", "Resize handler is required");
 		return listen(event -> switch event {
@@ -106,7 +104,7 @@ class Surface implements Disposable {
 	}
 
 	/** Observes completion of submitted frames for this surface: each frame's token, and whether it was shown. */
-	public function onFrameComplete(escaping handler:Int64->Result<Void, NativeKitError>->Void):EventSubscription {
+	public function onFrameComplete(escaping handler:(Int64, Result<Void, NativeKitError>) -> Void):EventSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameComplete", "Completion handler is required");
 		return listen(event -> switch event {
@@ -115,7 +113,7 @@ class Surface implements Disposable {
 		});
 	}
 
-	function listen(escaping handler:PlatformEvent->Void):EventSubscription {
+	function listen(escaping handler:(PlatformEvent) -> Void):EventSubscription {
 		ensureLive();
 		if (events == null)
 			throw BindingError.invalidState("Surface.listen", "Borrow the surface with its event pump to subscribe");
@@ -126,7 +124,7 @@ class Surface implements Disposable {
 	}
 
 	/** Replaces the current frame handler and roots it until dispose/detach succeeds. */
-	public function onFrame(escaping handler:Int->Int->Void):SurfaceFrameSubscription {
+	public function onFrame(escaping handler:(Int, Int) -> Void):SurfaceFrameSubscription {
 		ensureLive();
 		clearFrameCallback();
 		var handlerBridge = SurfaceFrameHandler(handler);
@@ -143,7 +141,7 @@ class Surface implements Disposable {
 	}
 
 	/** Registers a frame callback with a monotonic timestamp and framebuffer dimensions. */
-	public function onFrameTick(escaping handler:FrameTick->Void):SurfaceFrameSubscription {
+	public function onFrameTick(escaping handler:(FrameTick) -> Void):SurfaceFrameSubscription {
 		if (handler == null)
 			throw BindingError.invalidArgument("Surface.onFrameTick", "Frame handler must not be null");
 		return onFrame((width, height) -> handler(FrameTick(PlatformClock.now(), width, height)));
@@ -169,7 +167,7 @@ class Surface implements Disposable {
 	/** Captures timing for the current frame callback. Backends may omit a presentation ID. */
 	public function captureFrameTiming(?callbackSeconds:Float):SurfaceFrameTiming {
 		ensureLive();
-		var started = callbackSeconds == null ? PlatformClock.now() : callbackSeconds;
+		var started = callbackSeconds ?? PlatformClock.now();
 		var feedback = NativeKit.nk_surface_get_presentation_feedback(value, -1);
 		if (feedback.status == NativeResult.ErrorUnsupported)
 			return SurfaceFrameTiming(this, null, started);
@@ -193,8 +191,7 @@ class Surface implements Disposable {
 	/** Detaches the installed frame handler, if any. */
 	public function clearFrameCallback():Void {
 		ensureLive();
-		if (frameSubscription != null)
-			frameSubscription.dispose();
+		frameSubscription?.dispose();
 	}
 
 	/** Selects continuous or on-demand callbacks for this surface. */
@@ -225,7 +222,7 @@ class Surface implements Disposable {
 	}
 
 	/** Registers a resource that must be released before this surface. */
-	public function registerDependent(escaping release:Void->Void):DisposalRegistration {
+	public function registerDependent(escaping release:() -> Void):DisposalRegistration {
 		ensureLive();
 		return dependents.register(release);
 	}
@@ -238,14 +235,15 @@ class Surface implements Disposable {
 		if (ownsHandle)
 			NativeKit.nk_surface_destroy_checked(value);
 		disposed = true;
-		if (owner != null) owner.detach();
+		owner?.detach();
 	}
 
 	/** Releases a borrowed wrapper without destroying its host-owned surface. */
 	public function releaseBorrowed():Void {
-		if (ownsHandle)
+		if (ownsHandle) {
 			throw BindingError.invalidState("Surface.releaseBorrowed",
 				"Cannot release a borrowed view of an owned NativeKit surface");
+		}
 		dispose();
 	}
 
@@ -275,9 +273,9 @@ class Surface implements Disposable {
 
 /** Adapts NativeKit's full ABI callback to the ergonomic size-only surface callback. */
 private class SurfaceFrameHandler {
-	final handler:Int->Int->Void;
+	final handler:(Int, Int) -> Void;
 
-	public function new(escaping handler:Int->Int->Void)
+	public function new(escaping handler:(Int, Int) -> Void)
 		this.handler = handler;
 
 	public function invoke(_surface:SurfaceHandle, width:Int, height:Int):Void

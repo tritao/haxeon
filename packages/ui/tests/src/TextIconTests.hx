@@ -23,7 +23,9 @@ import std.test.Expect;
 	var plain = context.buildKeyed(new Key("plain"), new Text("plain")).node();
 	if (plain.text != "plain" || plain.semantics == null || plain.semantics.label != "plain"
 		|| plain.textStyle.fontSize != inherited.fontSize
-		|| plain.textStyle.letterSpacing != inherited.letterSpacing) return Expect.fail("check 1");
+		|| plain.textStyle.letterSpacing != inherited.letterSpacing) {
+		return Expect.fail("check 1");
+	}
 
 	var sheet = new StyleSheet("leaf-typography");
 	sheet.rule(StyleSelector.widget(Text.Kind), [
@@ -34,19 +36,25 @@ import std.test.Expect;
 	context.setStyleSheet(sheet);
 	var authored = context.buildKeyed(new Key("authored"), new Text("authored")).node();
 	if (authored.textStyle.fontSize != 31.0 || authored.textStyle.letterSpacing != 0.0
-		|| authored.textColor.alpha != 0.0) return Expect.fail("check 2");
+		|| authored.textColor.alpha != 0.0) {
+		return Expect.fail("check 2");
+	}
 
 	var blue = Color.fromBytes(0, 0, 255);
 	var local = context.buildKeyed(new Key("local"), new Text("local", null, blue,
 		TextStyleOverride.text(Length.px(18.0), Length.px(2.0), Color.fromBytes(255, 0, 0)))).node();
 	if (local.textStyle.fontSize != 18.0 || local.textStyle.letterSpacing != 2.0
-		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) return Expect.fail("check 3");
+		|| local.textColor.blue != 1.0 || local.textColor.red != 0.0) {
+		return Expect.fail("check 3");
+	}
 
 	var icon = context.buildKeyed(new Key("search"), new Icon(IconName.Search, Length.px(20.0), blue, "Search")).node();
 	if (icon.visualKind != LayoutVisualKind.Custom || icon.hitTestSelf
 		|| icon.style.width.value != 20.0 || icon.style.height.value != 20.0
 		|| icon.semantics == null || icon.semantics.role != AccessibilityRole.Image
-		|| icon.semantics.label != "Search") return Expect.fail("check 4");
+		|| icon.semantics.label != "Search") {
+		return Expect.fail("check 4");
+	}
 	var decorative = context.buildKeyed(new Key("decoration"), new Icon(IconName.Search)).node();
 	if (decorative.semantics != null || decorative.hitTestSelf) return Expect.fail("check 5");
 	store.endFrame();

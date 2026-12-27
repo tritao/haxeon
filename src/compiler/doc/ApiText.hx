@@ -42,8 +42,8 @@ class ApiText {
 
 	/** A member as Haxe declares it. */
 	public static function member(value:ApiMember):String {
-		var statically = value.isStatic && value.kind != "enumConstructor" && value.kind != "enumValue"
-			&& value.kind != "function" ? "static " : "";
+		var statically = (value.isStatic && value.kind != "enumConstructor" && value.kind != "enumValue"
+			&& value.kind != "function") ? "static " : "";
 		inline function arguments():String
 			return [for (entry in value.arguments ?? []) argument(entry)].join(", ");
 		inline function result():String

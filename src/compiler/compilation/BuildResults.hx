@@ -127,8 +127,8 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 		}
 		for (_ in 0...input.count()) {
 			var path = input.text(), digest = [for (_ in 0...4) input.scalar()];
-			var now = try (FileSystem.exists(path)
-				&& !FileSystem.isDirectory(path) ? fileDigest(path) : null) catch (_:haxe.Exception) null;
+			var now = try ((FileSystem.exists(path)
+				&& !FileSystem.isDirectory(path)) ? fileDigest(path) : null) catch (_:haxe.Exception) null;
 			if (now == null || [for (index in 0...4) if (now[index] != digest[index]) index].length > 0)
 				return null;
 		}
@@ -203,7 +203,7 @@ class BuildResults extends compiler.query.QueryKind.QueryKindBase {
 	/** The files a build leaves at `output`: the output itself and those named after it (`<output>.<suffix>`). */
 	static function filesAt(output:String):Array<String> {
 		var directory = Path.directory(output), name = Path.withoutDirectory(output);
-		var listed = try FileSystem.readDirectory(directory == "" ? "." : directory) catch (_:haxe.Exception)[];
+		var listed = try FileSystem.readDirectory(directory == "" ? "." : directory) catch (_:haxe.Exception) [];
 		var result = [
 			for (entry in listed)
 				if (entry == name || StringTools.startsWith(entry, name + ".")) directory == "" ? entry : Path.join([

@@ -373,7 +373,7 @@ class IrStaticNullChecks extends IrFunctionPass {
 								var name:Null<String> = null;
 								for (index in 0...body.operandCount(row)) {
 									var origin = origins.get(body.operand(row, index));
-									if (origin == null || name != null && name != origin) {
+									if (origin == null || (name != null && name != origin)) {
 										name = null;
 										break;
 									}

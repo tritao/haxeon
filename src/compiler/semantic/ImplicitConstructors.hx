@@ -185,7 +185,7 @@ class ImplicitConstructors {
 	}
 
 	/** Whether `type` is or holds a native scalar or a struct `nativeStruct` says is native-layout. */
-	static function mentionsNativeLayout(type:AstType, nativeStruct:String->Bool):Bool {
+	static function mentionsNativeLayout(type:AstType, nativeStruct:(String) -> Bool):Bool {
 		for (name in namedTypes(type))
 			if (compiler.ffi.NativeLayout.scalarTag(name) != null || nativeStruct(name))
 				return true;

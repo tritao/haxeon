@@ -22,7 +22,7 @@ class RpcServiceDeclaration {
 	 * What `ServiceDispatch` takes, whose arguments are fields of a JSON object: a method may have any number of parameters,
 	 * optional ones among them, and return nothing. `ofAsync` (`allowFuture`) also takes one whose result `isFuture`.
 	 */
-	public static function validateDispatch(declaration:AstInterface, allowFuture:Bool, isFuture:AstType->Bool,
+	public static function validateDispatch(declaration:AstInterface, allowFuture:Bool, isFuture:(AstType) -> Bool,
 			fail:(String, SourceSpan) -> Void):Void {
 		validateOwner(declaration, fail);
 		for (method in declaration.methods) {

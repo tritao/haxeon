@@ -65,7 +65,7 @@ internal class GpuResult {
 
 	static function diagnostic():String {
 		var text = NativeKitGpu.nkgpu_last_error();
-		return text == null ? "" : text;
+		return text ?? "";
 	}
 
 	static function explanation(status:GpuStatus):String {

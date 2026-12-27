@@ -3,7 +3,6 @@ package haxeon.ui.core;
 import haxeon.ui.editing.EditHistory;
 import haxeon.ui.editing.EditorDocument;
 
-
 import haxeon.ui.core.Command;
 import haxeon.ui.core.UiEvent;
 /**
@@ -15,7 +14,7 @@ class CommandRegistry implements Observable {
 	 * The scope that is always active: a command registered in it runs wherever no more specific scope binds its
 	 * shortcut.
 	 */
-	public static inline var GlobalScope:String = "global";
+	public static inline final GlobalScope:String = "global";
 	@:unobservable final commands:Map<String, Command>;
 	@:unobservable final commandScopes:Map<String, String>;
 	@:unobservable final commandOrder:Array<String>;
@@ -26,7 +25,7 @@ class CommandRegistry implements Observable {
 	var shortcutsRevision:Int;
 	var scopesRevision:Int;
 	/** Optional observer for semantic command recording. */
-	public var onInvoked:Null<String->CommandResult->Void> = null;
+	public var onInvoked:Null<(String, CommandResult) -> Void> = null;
 
 	/** An empty registry, with only the global scope active. */
 	public function new() {
@@ -150,9 +149,10 @@ class CommandRegistry implements Observable {
 		if (id == null || id.isEmpty() || shortcuts == null)
 			throw Exception("Custom shortcuts require a command ID and a list");
 		var unique:Array<Shortcut> = [];
-		for (shortcut in shortcuts)
+		for (shortcut in shortcuts) {
 			if (shortcut != null && !unique.any(existing -> existing.equals(shortcut)))
 				unique.push(shortcut);
+		}
 		var command = commands.get(id);
 		var existing = customShortcuts.get(id);
 		if (command != null && sameShortcuts(unique, command.defaultShortcuts())) {
@@ -192,10 +192,12 @@ class CommandRegistry implements Observable {
 		var _ = commandsRevision;
 		var _ = shortcutsRevision;
 		var result:Array<String> = [];
-		for (id in commandOrder)
+		for (id in commandOrder) {
 			if (commandScopes.get(id) == scope
-				&& shortcutsFor(id).any(existing -> existing.equals(shortcut)))
+				&& shortcutsFor(id).any(existing -> existing.equals(shortcut))) {
 				result.push(id);
+			}
+		}
 		return result;
 	}
 
@@ -203,18 +205,20 @@ class CommandRegistry implements Observable {
 		var custom = customShortcuts.get(id);
 		if (custom == null)
 			return command.matchesShortcut(key, modifiers);
-		for (shortcut in custom)
+		for (shortcut in custom) {
 			if (shortcut.matches(key, modifiers))
 				return true;
+		}
 		return false;
 	}
 
 	static function sameShortcuts(first:Array<Shortcut>, second:Array<Shortcut>):Bool {
 		if (first.length != second.length)
 			return false;
-		for (index in 0...first.length)
+		for (index in 0...first.length) {
 			if (!first[index].equals(second[index]))
 				return false;
+		}
 		return true;
 	}
 
@@ -259,12 +263,13 @@ class CommandRegistry implements Observable {
 	/** Makes `scopes` the active ones, in priority order after the global scope, which stays active. */
 	public function setActiveScopes(scopes:Array<String>):Void {
 		var next = [GlobalScope];
-		if (scopes != null)
+		if (scopes != null) {
 			for (scope in scopes) {
 				validateScope(scope);
 				if (scope != GlobalScope)
 					next.push(scope);
 			}
+		}
 		if (sameStrings(activeScopeStack, next))
 			return;
 		scopesRevision++;
@@ -274,7 +279,7 @@ class CommandRegistry implements Observable {
 	}
 
 	/** Runs a callback with a temporary highest-priority scope. */
-	public function withScope<T>(scope:String, callback:Void->T):T {
+	public function withScope<T>(scope:String, callback:() -> T):T {
 		if (callback == null)
 			throw Exception("Command scope callbacks cannot be null");
 		pushScope(scope);
@@ -327,9 +332,9 @@ class CommandRegistry implements Observable {
 	 */
 	public function dispatchContextInScopes(key:UiKey, modifiers:UiModifier,
 			context:Null<CommandContext>, pathScopes:Null<Array<String>>, repeated:Bool = false,
-			?shortcutFilter:String->Bool):CommandResult {
+			?shortcutFilter:(String) -> Bool):CommandResult {
 		var normalized = Shortcut.normalizeModifiers(modifiers);
-		var actual = context == null ? CommandContext() : context;
+		var actual = context ?? CommandContext();
 		var scopes:Array<String> = [];
 		var seen:Map<String, Bool> = Map();
 		if (pathScopes != null) {
@@ -379,7 +384,7 @@ class CommandRegistry implements Observable {
 				commandIndex--;
 			}
 		}
-		return disabled == null ? CommandResult.notHandled() : disabled;
+		return disabled ?? CommandResult.notHandled();
 	}
 
 	function notifyInvocation(id:String, result:CommandResult):Void {
@@ -428,9 +433,10 @@ class CommandRegistry implements Observable {
 	static function sameStrings(first:Array<String>, second:Array<String>):Bool {
 		if (first.length != second.length)
 			return false;
-		for (index in 0...first.length)
+		for (index in 0...first.length) {
 			if (first[index] != second[index])
 				return false;
+		}
 		return true;
 	}
 }

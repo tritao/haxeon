@@ -79,7 +79,7 @@ class TestEntry {
 				if (!FileSystem.isDirectory(full) && entry != MODULE + ".hx")
 					FileSystem.deleteFile(full);
 			}
-				else
+			else
 				FileSystem.createDirectory(directory);
 		if (!FileSystem.exists(entryPath) || File.getContent(entryPath) != content)
 			File.saveContent(entryPath, content);
@@ -103,8 +103,8 @@ class TestEntry {
 				ast = new Parser(new Lexer(file, conditional.text).tokenizeTable(), null,
 					conditional.inactive).parseProgram(),
 				module = Path.withoutExtension(Path.withoutDirectory(path)),
-				qualified = ast.packageName == null
-					|| ast.packageName.length == 0 ? module : ast.packageName + "." + module;
+				qualified = (ast.packageName == null
+					|| ast.packageName.length == 0) ? module : ast.packageName + "." + module;
 			for (fn in ast.functions) {
 				var meta = Lambda.find(fn.metadata ?? [], entry -> entry.name == "test");
 				if (meta == null)

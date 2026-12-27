@@ -85,8 +85,8 @@ class ConstructionCalls {
 		var heldBinding = inner.define(held.name, receiverType, span, true, null, false, null, held);
 		var passed:Array<AstExpression> = [
 			for (index in 0...fields.length)
-				index < bound.length
-				&& !NamedArguments.isDefault(bound, index) ? bound.syntax(index) : Member(TemporaryVariable(held,
+				(index < bound.length
+				&& !NamedArguments.isDefault(bound, index)) ? bound.syntax(index) : Member(TemporaryVariable(held,
 				span), fields[index].name, span)
 		];
 		var mark = b.markStmts();
@@ -353,8 +353,8 @@ class ConstructionCalls {
 		if (constructor == null)
 			throw new CompileError(new Diagnostic(DiagnosticCode.DECLARATION_OR_MODIFIER,
 				'Abstract "$name" has no constructor', span));
-		var inferred = typeArguments.length == 0
-			&& decl.typeParameters.length > 0 ? inferAbstractConstructionId(decl, constructor, arguments, span, scope,
+		var inferred = (typeArguments.length == 0
+			&& decl.typeParameters.length > 0) ? inferAbstractConstructionId(decl, constructor, arguments, span, scope,
 			expectedType) : null,
 			valueType = inferred != null ? inferred.type : typeArguments.length == 0
 				? session.representation.semanticType(NamedType(name),
@@ -419,8 +419,8 @@ class ConstructionCalls {
 		var typed:Array<TypedExprId> = [];
 		for (index in 0...arguments.length) {
 			var declared = index < constructor.arguments.length ? constructor.arguments[index] : null,
-				expectedArgument = declared != null
-					&& CallArguments.allTypeParametersBound(parameters, substitutions)
+				expectedArgument = (declared != null
+					&& CallArguments.allTypeParametersBound(parameters, substitutions))
 					? genericInstantiation.expectedArgumentType(constructor,
 					index, declared, substitutions) : null,
 				argumentId = bodyTyper.typeArgumentId(arguments, index, scope, expectedArgument);

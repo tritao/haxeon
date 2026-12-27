@@ -319,7 +319,7 @@ class ModuleCanonicalizer {
 		loop or catch variables) bind for the whole block: a bound name shadows
 		any module declaration or import of the same name, so it is left for the
 		typer to resolve by scope.
-	**/
+	 **/
 	public static function canonicalBlock(statements:Array<AstStatement>, module:String,
 			locals:LocalScope, ?aliases:AliasTable,
 			?bound:Array<Null<String>>):Array<AstStatement> {
@@ -708,8 +708,8 @@ class ModuleCanonicalizer {
 				mark = changes.count,
 				nextName = resolveTypeName(annotation.name, aliases),
 				// Access grants name a source path and `@:forward` names fields, not imported expression aliases.
-				nextArgs = annotation.name == "access" || annotation.name == "allow"
-					|| annotation.name == "forward" ? annotation.arguments : rewriteExpressions(annotation.arguments,
+				nextArgs = (annotation.name == "access" || annotation.name == "allow"
+					|| annotation.name == "forward") ? annotation.arguments : rewriteExpressions(annotation.arguments,
 					module, locals, aliases, changes);
 			if (nextName == annotation.name && changes.count == mark) {
 				if (result != null)
@@ -1039,8 +1039,8 @@ class ModuleCanonicalizer {
 	 */
 	static function targetReference(name:String, locals:LocalScope,
 			reference:Null<compiler.syntax.Ast.AstReference>):Null<compiler.syntax.Ast.AstReference>
-		return name.indexOf(".") >= 0
-			|| locals.get(name) != true ? reference : new compiler.syntax.Ast.AstReference(true, name);
+		return (name.indexOf(".") >= 0
+			|| locals.get(name) != true) ? reference : new compiler.syntax.Ast.AstReference(true, name);
 
 	public static function canonicalStatement(s:AstStatement, module:String, locals:LocalScope,
 			?aliases:AliasTable):AstStatement
@@ -1289,8 +1289,8 @@ class ModuleCanonicalizer {
 					imported = qualifiedName == null ? null : importedReference(qualifiedName, locals, aliases),
 					// A module-level variable named by its full path (`pack.Mod.x`) is read where it is stored.
 					storedPath = qualifiedName == null || imported != null ? null : stored(qualifiedName, aliases);
-				var builtin = qualifiedName == null
-					|| imported != null ? null : builtinStatic(compiler.runtime.BuiltinMethods
+				var builtin = (qualifiedName == null
+					|| imported != null) ? null : builtinStatic(compiler.runtime.BuiltinMethods
 					.staticOfPath(qualifiedName), qualifiedName, locals, aliases);
 				if (imported != null && qualifiedName != null) {
 					changes.count++;
@@ -1757,7 +1757,7 @@ class ModuleCanonicalizer {
 		constructor shares its short name's alias entry with types, so without
 		the mark a type position such as `catch (_:Dynamic)` would resolve to a
 		constructor named `Dynamic`.
-	**/
+	 **/
 	static final EXPRESSION_ONLY_PREFIX = "#expression:";
 
 	/** The type a name an expression alias took resolved to (`addExpressionAlias`). */
@@ -1819,8 +1819,8 @@ class ModuleCanonicalizer {
 	 */
 	static function builtinStatic(member:Null<String>, path:String, locals:LocalScope,
 			aliases:Null<AliasTable>):Null<String>
-		return member == null || locals.exists(compiler.core.QualifiedName.first(path))
-			|| resolveOptionalExpressionAlias(path, aliases) != null ? null : member;
+		return (member == null || locals.exists(compiler.core.QualifiedName.first(path))
+			|| resolveOptionalExpressionAlias(path, aliases) != null) ? null : member;
 
 	public static function resolveOptionalExpressionAlias(name:String, aliases:Null<AliasTable>):Null<String> {
 		if (aliases == null)
@@ -2391,8 +2391,8 @@ class ModuleCanonicalizer {
 						p.needsRebuild = true;
 						return;
 					}
-					var builtin = imported != null
-						|| hasLocal ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
+					var builtin = (imported != null
+						|| hasLocal) ? null : compiler.runtime.BuiltinMethods.staticOfPath(name);
 					resolved = imported != null ? storedImport(name, imported, aliases,
 						body.exprSpanAt(id)) : builtin != null ? builtin : stored(localState == true
 						? module + "." + name : name,

@@ -13,22 +13,22 @@ import Circuit.Position;
 import shaders.Maze;
 
 class CircuitRenderer {
-	static inline var tileSize = 36;
-	public static inline var width = Circuit.width * tileSize;
-	public static inline var height = Circuit.height * tileSize;
-	public static inline var surfaceHeight = height + CircuitHud.height;
-	static inline var floatBytes = 4;
-	static inline var wallInset = 1;
-	static inline var wallHighlightInset = 4;
-	static inline var wallHighlightHeight = 3;
-	static inline var nodeSize = 6;
-	static inline var actorInset = 7;
-	static inline var actorCoreInset = 11;
-	static inline var verticesPerRectangle = 6;
-	static inline var backgroundRectangles = 1;
-	static inline var maxRectanglesPerTile = 2;
-	static inline var actorCount = 2;
-	static inline var rectanglesPerActor = 3;
+	static inline final tileSize = 36;
+	public static inline final width = Circuit.width * tileSize;
+	public static inline final height = Circuit.height * tileSize;
+	public static inline final surfaceHeight = height + CircuitHud.height;
+	static inline final floatBytes = 4;
+	static inline final wallInset = 1;
+	static inline final wallHighlightInset = 4;
+	static inline final wallHighlightHeight = 3;
+	static inline final nodeSize = 6;
+	static inline final actorInset = 7;
+	static inline final actorCoreInset = 11;
+	static inline final verticesPerRectangle = 6;
+	static inline final backgroundRectangles = 1;
+	static inline final maxRectanglesPerTile = 2;
+	static inline final actorCount = 2;
+	static inline final rectanglesPerActor = 3;
 
 	final vertices = Bytes.alloc((backgroundRectangles + Circuit.width * Circuit.height * maxRectanglesPerTile
 		+ actorCount * rectanglesPerActor) * verticesPerRectangle * Maze.Vertex.stride);

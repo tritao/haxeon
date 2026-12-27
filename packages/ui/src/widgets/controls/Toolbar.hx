@@ -42,13 +42,14 @@ struct Toolbar implements View implements Equatable {
 	public function build(context:BuildContext):ViewRoot {
 		var commands = registry?.value ?? context.commands;
 		var children:Array<Keyed> = [];
-		for (commandId in commandIds)
+		for (commandId in commandIds) {
 			if (commandId != null && !commandId.isEmpty() && commands.get(commandId) != null)
 				{
 				var button = CommandButton(commandId, registry?.value, invocationContext?.value,
 					variant: ButtonVariant.Navigation);
 				children.push(Keyed(commandId, button));
 			}
+		}
 		return Row(children, style).build(context);
 	}
 

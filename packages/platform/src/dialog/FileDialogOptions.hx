@@ -1,6 +1,5 @@
 package haxeon.platform.dialog;
 
-import haxeon.platform.dialog.FileDialogFilter;
 import nativekit.ffi.NativeKitTypes.DialogFlags;
 import nativekit.ffi.NativeKitTypes.FileDialogOptions as NativeFileDialogOptions;
 

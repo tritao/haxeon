@@ -46,7 +46,9 @@ function shapingRange(runs:TextRuns, index:Int):String {
 		[TextPaintRun(8, 10, TextPaint.colored(Color.rgba(1, 0, 0)))]);
 	var middle = early.cut(2, 7, 10);
 	if (middle.shaping.length != 3 || middle.paint.length != 1 || middle.paint[0].start != 4
-		|| middle.paint[0].end != 6) return Expect.fail("check 4");
+		|| middle.paint[0].end != 6) {
+		return Expect.fail("check 4");
+	}
 	var emptied = runs.emptied();
 	if (emptied.shaping.length != 1 || emptied.shaping[0].end != 0 || emptied.paint.length != 0)
 		return Expect.fail("check 5");
@@ -133,7 +135,7 @@ function rejects(node:RenderNode):Bool {
 	session.submit(root, frame, true);
 	if (!(session.item(label).height > plainHeight)) return Expect.fail("check 1");
 	var resolved = cut.resolved;
-	var shown = resolved == null ? null : resolved.shownText;
+	var shown = resolved?.shownText;
 	if (shown == null || !shown.endsWith("…")) return Expect.fail("check 2");
 
 	// Paint alone lays nothing out again and measures nothing.

@@ -26,9 +26,9 @@ import compiler.ir.IrVerifier;
  * representations.
  */
 class WasmRuntimeSupport {
-	public static inline var FNV1A_OFFSET_BASIS = -2128831035;
-	public static inline var FNV1A_PRIME = 16777619;
-	public static inline var MAX_FINITE_F64 = 1.7976931348623157e308;
+	public static inline final FNV1A_OFFSET_BASIS = -2128831035;
+	public static inline final FNV1A_PRIME = 16777619;
+	public static inline final MAX_FINITE_F64 = 1.7976931348623157e308;
 
 	public static function isMathImport(symbol:Null<String>):Bool
 		return switch symbol {
@@ -202,7 +202,7 @@ class WasmRuntimeSupport {
 	 * `FNV1A_OFFSET_BASIS` or is initialized here).
 	 */
 	public static function emitFnv1aLoop(hashLocal:Int, indexLocal:Int, lengthLocal:Int,
-			readByte:Int->Array<WasmInstruction>):Array<WasmInstruction>
+			readByte:(Int) -> Array<WasmInstruction>):Array<WasmInstruction>
 		return [
 			I32Const(FNV1A_OFFSET_BASIS),
 			LocalSet(hashLocal),
@@ -232,7 +232,7 @@ class WasmRuntimeSupport {
 
 	/** Scans `program.functions` (optionally filtered) for constructed object/enum types and reflection instantiation. */
 	public static function collectLiveRuntimeTypes(program:IrProgram,
-			?includeFunction:IrFunction->Bool):{
+			?includeFunction:(IrFunction) -> Bool):{
 				objects:Map<String, Bool>,
 				enums:Map<String, Bool>,
 				reflects:Bool
@@ -307,7 +307,7 @@ class WasmRuntimeSupport {
 			]);
 
 	/** Inheritance depth of each object class in `program`, for base-first or derived-first dispatch ordering. */
-	public static function objectInheritanceDepth(program:IrProgram):String->Int {
+	public static function objectInheritanceDepth(program:IrProgram):(String) -> Int {
 		var bases:Map<String, Null<String>> = [for (object in program.objects) object.name => object.base];
 		function depthOf(name:String):Int {
 			var base = bases.get(name);

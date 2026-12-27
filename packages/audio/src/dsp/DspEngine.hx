@@ -28,7 +28,7 @@ class DspEngine implements Disposable {
 
 	/** A renderer configured by `options`, or the defaults. */
 	public static function create(?options:DspEngineOptions):DspEngine {
-		var actual = options == null ? DspEngineOptions() : options;
+		var actual = options ?? DspEngineOptions();
 		var made = NativeKitAudio.nk_audio_dsp_engine_create(actual.nativeValue());
 		AudioResult.check(made.status, "audio.dsp.engine.create");
 		return DspEngine(made.out_engine);
@@ -64,8 +64,10 @@ class DspEngine implements Disposable {
 
 	internal function createSoundFontInstrument(font:SoundFont, preset:Int, gain:Float = 1.0):DspInstrument {
 		ensureLive();
-		if (font == null) throw BindingError.invalidArgument("DspEngine.createSoundFontInstrument",
-			"SoundFont must not be null");
+		if (font == null) {
+			throw BindingError.invalidArgument("DspEngine.createSoundFontInstrument",
+				"SoundFont must not be null");
+		}
 		var made = NativeKitAudio.nk_audio_dsp_instrument_create_from_soundfont(value,
 			font.nativeHandle(), preset, gain);
 		AudioResult.check(made.status, "audio.dsp.instrument.soundfont");
@@ -91,16 +93,20 @@ class DspEngine implements Disposable {
 	public function noteOn(instrument:DspInstrument, note:Int, velocity:Float,
 			startFrame:Int64, holdFrames:Int64, priority:Int = 0):Int64 {
 		var token = tryNoteOn(instrument, note, velocity, startFrame, holdFrames, priority);
-		if (token == null) throw NativeKitException(Busy, "audio.dsp.engine.noteOn",
-			NativeResult.ErrorQueueFull.rawValue);
+		if (token == null) {
+			throw NativeKitException(Busy, "audio.dsp.engine.noteOn",
+				NativeResult.ErrorQueueFull.rawValue);
+		}
 		return cast token;
 	}
 	/** Ordinary overload admission: null means the bounded ingress queue is full. */
 	public function tryNoteOn(instrument:DspInstrument, note:Int, velocity:Float,
 			startFrame:Int64, holdFrames:Int64, priority:Int = 0):Null<Int64> {
 		ensureLive();
-		if (instrument == null) throw BindingError.invalidArgument("DspEngine.tryNoteOn",
-			"DSP note instrument must not be null");
+		if (instrument == null) {
+			throw BindingError.invalidArgument("DspEngine.tryNoteOn",
+				"DSP note instrument must not be null");
+		}
 		var options = NativeDspNoteOptions {
 			struct_size = NativeDspNoteOptions.byteSize(),
 			note,
@@ -261,9 +267,10 @@ class DspEngine implements Disposable {
 			for (event in events) {
 				if (event == null)
 					throw BindingError.invalidArgument("DspEngine.schedule", "DSP scheduled event must not be null");
-				if (event.frameOffset < previousFrame)
+				if (event.frameOffset < previousFrame) {
 					throw BindingError.invalidArgument("DspEngine.schedule",
 						"DSP scheduled events must be sorted by frame offset");
+				}
 				previousFrame = event.frameOffset;
 				nativeEvents.push(event.nativeValue());
 			}
@@ -298,9 +305,10 @@ class DspEngine implements Disposable {
 			for (event in events) {
 				if (event == null)
 					throw BindingError.invalidArgument("DspEngine.render", "DSP render event must not be null");
-				if (event.frameOffset < previousFrame)
+				if (event.frameOffset < previousFrame) {
 					throw BindingError.invalidArgument("DspEngine.render",
 						"DSP render events must be sorted by frame offset");
+				}
 				previousFrame = event.frameOffset;
 				nativeEvents.push(event.nativeValue());
 			}

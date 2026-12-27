@@ -99,8 +99,8 @@ class SingleArmSwitchLint {
 				continue;
 			var activeArm:Null<SwitchArm> = null;
 			var emptyArm:Null<SwitchArm> = null;
-			var elseArm = withElse && arms[0].bodyEnd > arms[0].bodyStart && arms[1].bodyEnd > arms[1].bodyStart
-				&& isCatchAll(code, arms[1]) ? arms[1] : null;
+			var elseArm = (withElse && arms[0].bodyEnd > arms[0].bodyStart && arms[1].bodyEnd > arms[1].bodyStart
+				&& isCatchAll(code, arms[1])) ? arms[1] : null;
 			if (elseArm != null) {
 				activeArm = arms[0];
 				emptyArm = elseArm;
@@ -181,7 +181,7 @@ class SingleArmSwitchLint {
 
 	/** Whether `arm` takes every value the arm before it leaves: `default:` or `case _:`. */
 	static function isCatchAll(code:Array<FormatToken>, arm:SwitchArm):Bool
-		return arm.isDefault || arm.patternEnd == arm.patternStart + 1 && code[arm.patternStart].text == "_";
+		return arm.isDefault || (arm.patternEnd == arm.patternStart + 1 && code[arm.patternStart].text == "_");
 
 	/** The offsets of what `arm`, which has a body, does: without a `{ ... }` around it, which the `if` writes itself. */
 	static function contentOf(code:Array<FormatToken>, arm:SwitchArm):{start:Int, end:Int} {
@@ -443,8 +443,8 @@ class SingleArmSwitchLint {
 				leading.push(comment);
 			} else {
 				if (emptyCase > activeCase && (comment.start > emptyCase
-					|| hasNewline(bytes, contentEnd, comment.start)
-					&& lineIndentAt(bytes, comment.start).length <= lineIndentAt(bytes, activeCase).length))
+					|| (hasNewline(bytes, contentEnd, comment.start)
+					&& lineIndentAt(bytes, comment.start).length <= lineIndentAt(bytes, activeCase).length)))
 					return null;
 				trailing.push(comment);
 			}

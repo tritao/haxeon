@@ -20,15 +20,15 @@ class Binding<T> {
 	public final model:Evaluator;
 	public final schema:Schema;
 	public final context:Context;
-	public final path:Block->String;
-	final decode:JsonValue->Result<T, String>;
+	public final path:(Block) -> String;
+	final decode:(JsonValue) -> Result<T, String>;
 	final headerKinds:Null<Map<String, Bool>>;
 	final defaultHeader:Bool;
 	final blocks:Map<String, Block>;
 	final keys:Map<Block, String>;
 
 	internal function new(value:T, document:Document, model:Evaluator, schema:Schema, context:Context,
-			path:Block->String, decode:JsonValue->Result<T, String>, keys:Map<Block, String>,
+			path:(Block) -> String, decode:(JsonValue) -> Result<T, String>, keys:Map<Block, String>,
 			?headerKinds:Map<String, Bool>, defaultHeader:Bool = true) {
 		this.value = value;
 		this.document = document;
@@ -43,17 +43,19 @@ class Binding<T> {
 		blocks = [for (block => key in keys) key => block];
 	}
 
-	internal static function build<R>(document:Document, schema:Schema, context:Context, path:Block->String,
-			decode:JsonValue->Result<R, String>, ?previous:Evaluator,
-			?invalidate:Array<String>, ?projectEdit:Evaluator->Null<R>,
+	internal static function build<R>(document:Document, schema:Schema, context:Context, path:(Block) -> String,
+			decode:(JsonValue) -> Result<R, String>, ?previous:Evaluator,
+			?invalidate:Array<String>, ?projectEdit:(Evaluator) -> Null<R>,
 			?headerKinds:Map<String, Bool>, defaultHeader:Bool = true):Result<Binding<R>, String> {
 		final checked = try schema.check(document, context, path, previous, invalidate);
 		final model = checked.model;
 		final keys = checked.keys;
 		if (projectEdit != null) {
 			final updated = projectEdit(model);
-			if (updated != null) return Ok(new Binding(updated, document, model, schema, context, path, decode,
-				keys, headerKinds, defaultHeader));
+			if (updated != null) {
+				return Ok(new Binding(updated, document, model, schema, context, path, decode,
+					keys, headerKinds, defaultHeader));
+			}
 		}
 		final tree = try project(document.roots[0], schema, model, keys, headerKinds, defaultHeader);
 		final value = try decode(tree);
@@ -123,15 +125,19 @@ class Binding<T> {
 		final rule = schema.rule(block.kind);
 		// Those of fields and `defaults` blocks are in the document and rewritten there. A conditional counts whole: the
 		// branch this snapshot did not take must still resolve in a later one.
-		if (rule != null) for (name in rule.fields.keys()) switch schema.fieldProvenance(block, name) {
-			case Contextual(value) | SchemaDefault(value):
-				value.visit(part -> switch part {
-					case Path(parts): refs.push(parts.join("."));
-					case Reference(id): refs.push("#" + id);
-					case ReferencePath(id, parts): refs.push("#" + id + "." + parts.join("."));
+		if (rule != null) {
+			for (name in rule.fields.keys()) {
+				switch schema.fieldProvenance(block, name) {
+					case Contextual(value) | SchemaDefault(value):
+						value.visit(part -> switch part {
+							case Path(parts): refs.push(parts.join("."));
+							case Reference(id): refs.push("#" + id);
+							case ReferencePath(id, parts): refs.push("#" + id + "." + parts.join("."));
+							default:
+						});
 					default:
-				});
-			default:
+				}
+			}
 		}
 		return refs;
 	}
@@ -146,7 +152,7 @@ class Binding<T> {
 	 * to use the standard decoder. Never mutate the preceding snapshot.
 	 */
 	public function editProjected(changes:Array<{field:Field, value:Value}>,
-			projectEdit:Null<Evaluator->Null<T>>):Result<Binding<T>, String> {
+			projectEdit:Null<(Evaluator) -> Null<T>>):Result<Binding<T>, String> {
 		if (changes.length == 0) return Ok(this);
 		final edits:Array<{field:Field, text:String}> = [];
 		for (change in changes) {

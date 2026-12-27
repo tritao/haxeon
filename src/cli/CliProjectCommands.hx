@@ -553,7 +553,7 @@ class CliProjectCommands {
 				throw new UsageError('Option "--rev" needs "--git"');
 			if (name == null || name.length == 0)
 				throw new UsageError('A registry dependency needs a package name: haxeon add NAME');
-			if (registry != null && registry.length == 0 || version != null && version.length == 0)
+			if ((registry != null && registry.length == 0) || (version != null && version.length == 0))
 				throw new UsageError('Options "--registry" and "--version" need a non-empty value');
 		} else {
 			if (registry != null || version != null)

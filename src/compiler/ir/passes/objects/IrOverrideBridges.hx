@@ -121,8 +121,8 @@ class IrOverrideBridges extends IrFunctionPass {
 			var prevFns = cache.functionsIn, curLen = functions.length, prevLen = prevFns.length;
 			if (curLen == prevLen) {
 				var ok = true, dirty:Null<Array<Int>> = null;
-				var fastChanged = currentRunSince != 0
-					&& cache.preparedRun == currentRunSince ? currentRunChanged : null;
+				var fastChanged = (currentRunSince != 0
+					&& cache.preparedRun == currentRunSince) ? currentRunChanged : null;
 				var scanCount = fastChanged != null ? fastChanged.length : curLen;
 				for (pos in 0...scanCount) {
 					var i = fastChanged != null ? fastChanged[pos] : pos;

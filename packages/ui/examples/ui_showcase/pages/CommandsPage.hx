@@ -340,8 +340,9 @@ private class CommandDemoPickerModel implements SearchPickerModel {
 			var cmd = state.registry.get(id);
 			if (cmd != null && (needle.isEmpty()
 				|| cmd.label.toLowerCase().contains(needle)
-				|| cmd.id.toLowerCase().contains(needle)))
+				|| cmd.id.toLowerCase().contains(needle))) {
 				matched.push(cmd);
+			}
 		}
 	}
 

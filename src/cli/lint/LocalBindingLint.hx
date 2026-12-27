@@ -265,7 +265,7 @@ class LocalBindingLint extends BindingWalker {
 		kinds.set(declaration, kind);
 		// The parser's own names, an inline function's parameters declared again at a call, and `_` are not the author's.
 		if (nameSpan == null || name.length == 0 || name.charAt(0) == "_" || reported.exists(declaration)
-			|| inlining != null && inlining.expanding.length > 0)
+			|| (inlining != null && inlining.expanding.length > 0))
 			return;
 		// The binding just declared is the last; the alternatives of a case pattern bind one name, so start below them.
 		var index = bindingNames.length - 1;

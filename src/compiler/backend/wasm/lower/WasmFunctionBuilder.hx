@@ -129,15 +129,15 @@ class WasmFunctionBuilder {
 		emit(Return);
 
 	/** Emit one structured if scope and close it after the callback. */
-	public function if_(body:WasmFunctionBuilder->Void, ?result:Null<WasmValueType>):Void {
+	public function if_(body:(WasmFunctionBuilder) -> Void, ?result:WasmValueType):Void {
 		emit(If(result));
 		body(this);
 		emit(End);
 	}
 
 	/** Emit a structured if/else scope and close it after both callbacks. */
-	public function ifElse(thenBody:WasmFunctionBuilder->Void, elseBody:WasmFunctionBuilder->Void,
-			?result:Null<WasmValueType>):Void {
+	public function ifElse(thenBody:(WasmFunctionBuilder) -> Void, elseBody:(WasmFunctionBuilder) -> Void,
+			?result:WasmValueType):Void {
 		emit(If(result));
 		thenBody(this);
 		emit(Else);
@@ -146,21 +146,21 @@ class WasmFunctionBuilder {
 	}
 
 	/** Emit one structured block scope and close it after the callback. */
-	public function block(body:WasmFunctionBuilder->Void, ?result:Null<WasmValueType>):Void {
+	public function block(body:(WasmFunctionBuilder) -> Void, ?result:WasmValueType):Void {
 		emit(Block(result));
 		body(this);
 		emit(End);
 	}
 
 	/** Emit one structured loop scope and close it after the callback. */
-	public function loop(body:WasmFunctionBuilder->Void, ?result:Null<WasmValueType>):Void {
+	public function loop(body:(WasmFunctionBuilder) -> Void, ?result:WasmValueType):Void {
 		emit(Loop(result));
 		body(this);
 		emit(End);
 	}
 
 	/** Emit one structured try scope; the callback emits its catch clauses. */
-	public function try_(body:WasmFunctionBuilder->Void, ?result:Null<WasmValueType>):Void {
+	public function try_(body:(WasmFunctionBuilder) -> Void, ?result:WasmValueType):Void {
 		emit(Try(result));
 		body(this);
 		emit(End);

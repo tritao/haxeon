@@ -503,8 +503,8 @@ class ExpressionTyper {
 		var trueId = typeColumnarExpressionId(body, trueExprId, trueScope, contextualType),
 			trueType = b.exprTypeAt(trueId),
 			falseHasNull = containsNullLiteralColumnar(body, falseExprId),
-			branchExpected = hardExpected == null && !trueType.match(TNull) && !trueType.match(TNever)
-				&& objectLiteralFits(body, falseExprId, trueType)
+			branchExpected = (hardExpected == null && !trueType.match(TNull) && !trueType.match(TNever)
+				&& objectLiteralFits(body, falseExprId, trueType))
 				? (falseHasNull ? CompilerTypes.nullable(trueType) : trueType) : (hardExpected != null ? hardExpected
 				: (objectLiteralFits(body, falseExprId, expectedType) ? expectedType : null));
 		if (hardExpected == null && branchExpected != null)
@@ -614,8 +614,8 @@ class ExpressionTyper {
 				b.commitExprs(mark);
 				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Unexpected object field "$fieldName"', fieldSpan);
 			}
-			var fieldExpected = expectedField != null ? expectedField.type : objectExpected == null
-				&& isDynamicExpectation(expectedType) ? TDynamic : null;
+			var fieldExpected = expectedField != null ? expectedField.type : (objectExpected == null
+				&& isDynamicExpectation(expectedType)) ? TDynamic : null;
 			var valId = typeColumnarExpressionId(body, body.poolAt(base + 1), scope, fieldExpected);
 			if (expectedField != null)
 				valId = bodyTyper.coerceId(valId, expectedField.type, 'object field "$fieldName"',
@@ -2165,8 +2165,8 @@ class ExpressionTyper {
 							else FloatValue(cast rounded);
 				};
 			case TNativeScalar(name): var integer = integerDefaultLiteral(initializer);
-				integer == null || !NativeTypeDescriptor.integerDefaultFits('native-scalar:$name',
-					integer) ? null : IntValue(integer);
+				(integer == null || !NativeTypeDescriptor.integerDefaultFits('native-scalar:$name',
+					integer)) ? null : IntValue(integer);
 			case TInt:
 				switch initializer {
 					case IntegerLiteral(value, _) | HexBitsLiteral(value, _): IntValue(value);
@@ -2535,10 +2535,10 @@ class ExpressionTyper {
 		var valueScope = typedConditionId == TypedExprId.NONE ? loopScope : FlowAnalysis.narrowedScopeId(loopScope, b,
 			typedConditionId, true, session);
 		var expectedElement = arrayElementExpectation(expectedType),
-			valueExpectation = expectedElement != null && (switch value {
+			valueExpectation = (expectedElement != null && (switch value {
 				case ArrayComprehension(_, _, _, _, _, true, _, _, _): true;
 				case _: false;
-			}) ? CompilerTypes.array(expectedElement) : expectedElement,
+			})) ? CompilerTypes.array(expectedElement) : expectedElement,
 				typedValueId = bodyTyper.typeExpressionId(value, valueScope, valueExpectation),
 				typedValueType = b.exprTypeAt(typedValueId),
 				isFlattenedComp = b.exprKindAt(typedValueId) == KArrayComprehension
@@ -2882,7 +2882,7 @@ class ExpressionTyper {
 			wholeValue = true;
 			tupleTypes = TupleSwitch.elementTypesId(b, typedSubjectId);
 			patterns = [
-				for (casePatterns in patterns)[for (pattern in casePatterns) TupleSwitch.wholeValuePattern(pattern)]
+				for (casePatterns in patterns) [for (pattern in casePatterns) TupleSwitch.wholeValuePattern(pattern)]
 			];
 		}
 		var typedCases:Array<{arms:Array<SwitchArmId>, resultId:TypedExprId}> = [],
@@ -3735,7 +3735,7 @@ class ExpressionTyper {
 	}
 
 	function numericTypedId(leftId:TypedExprId, rightId:TypedExprId, scope:Scope, operation:Int,
-			span:SourceSpan, ?expected:Null<CompilerType>):TypedExprId {
+			span:SourceSpan, ?expected:CompilerType):TypedExprId {
 		var b = bodyTyper.activeBuilder;
 		settleOperandsId(leftId, rightId);
 		var overloaded = callResolver.abstracts.typeAbstractOperator2Id(operation == 2 ? "*" : "/", leftId, rightId,
@@ -4356,8 +4356,8 @@ class ExpressionTyper {
 		var single = TNativeScalar("f32");
 		var leftInteger = TypeRelations.integerKind(leftType),
 			rightInteger = TypeRelations.integerKind(rightType);
-		var wide = leftInteger != null && leftInteger.bits == 64 ? leftType : rightInteger != null
-			&& rightInteger.bits == 64 ? rightType : null;
+		var wide = leftInteger != null && leftInteger.bits == 64 ? leftType : (rightInteger != null
+			&& rightInteger.bits == 64) ? rightType : null;
 		var hasFloat32 = sameType(leftType, single) || sameType(rightType, single);
 		var hasFloat = sameType(leftType, TFloat) || sameType(rightType, TFloat);
 		if (wide != null && (hasFloat || hasFloat32))

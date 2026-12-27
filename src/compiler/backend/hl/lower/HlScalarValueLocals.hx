@@ -30,14 +30,14 @@ class HlScalarValueLocals {
 	final rootIndices:Array<Int> = [];
 
 	/** `object` of the view last given, made once per view. */
-	var lookup:Null<String->Null<IrObject>> = null;
+	var lookup:Null<(String) -> Null<IrObject>> = null;
 
 	var lookupView:Null<HlLoweringView> = null;
 
 	public function new() {}
 
 	/** Makes these the places of `body`, each field of each place given a register by `allocate`, in row and field order. */
-	public function reset(body:IrBody, objects:HlLoweringView, allocate:IrType->Int):Void {
+	public function reset(body:IrBody, objects:HlLoweringView, allocate:(IrType) -> Int):Void {
 		release();
 		if (!body.mayContain(IrOpcode.ValueInit))
 			return;

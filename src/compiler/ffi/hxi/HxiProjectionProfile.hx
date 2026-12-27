@@ -41,16 +41,16 @@ class HxiProjectionProfile {
 	public final constantNames:Map<String, String>;
 	public final resultPolicies:Map<String, HxiResultErrorProjection>;
 
-	public function new(?interfaceName:Null<String>, ?typePrefix:Null<String>, ?enumValuePrefixes:Array<String>,
+	public function new(?interfaceName:String, ?typePrefix:String, ?enumValuePrefixes:Array<String>,
 			?typeNames:Map<String, String>,
 			?enumNames:Map<String, String>, ?enumValueNames:Map<String, Map<String, String>>,
 			?functionNames:Map<String, String>,
-			?fieldNames:Map<String, String>, ?constantNames:Map<String, String>, ?functionPrefix:Null<String>,
+			?fieldNames:Map<String, String>, ?constantNames:Map<String, String>, ?functionPrefix:String,
 			functionCase:String = "preserve",
-			fieldCase:String = "preserve", ?constantPrefix:Null<String>, constantCase:String = "preserve",
-			?resultPolicies:Map<String, HxiResultErrorProjection>, ?callbackErrorType:Null<String>,
-			?packageName:Null<String>, ?functionModule:Null<String>,
-			?typeModule:Null<String>, ?constantModule:Null<String>, ?dependencyModules:Map<String, String>,
+			fieldCase:String = "preserve", ?constantPrefix:String, constantCase:String = "preserve",
+			?resultPolicies:Map<String, HxiResultErrorProjection>, ?callbackErrorType:String,
+			?packageName:String, ?functionModule:String,
+			?typeModule:String, ?constantModule:String, ?dependencyModules:Map<String, String>,
 			?dependencyTypeModules:Map<String, String>) {
 		this.interfaceName = interfaceName;
 		this.packageName = packageName;

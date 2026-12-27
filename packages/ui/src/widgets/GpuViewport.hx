@@ -56,7 +56,7 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 	public final fitMargin:Null<Float>;
 
 	/** Paints over the content, in viewport coordinates, or null. */
-	public final overlay:Null<Builder<Canvas->ResolvedLayoutItem->Void>>;
+	public final overlay:Null<Builder<(Canvas, ResolvedLayoutItem) -> Void>>;
 
 	/** Native pointer button used to pan; defaults to the primary button. */
 	public final panButton:Int;
@@ -74,7 +74,7 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 			?label:String,
 			panButton:Int = 0,
 			enabled:Bool = true, ?styleId:String, ?appearance:ViewportAppearance, ?fitMargin:Float,
-			escaping ?overlay:Canvas->ResolvedLayoutItem->Void) {
+			escaping ?overlay:(Canvas, ResolvedLayoutItem) -> Void) {
 		this.styleId = styleId;
 		if (content == null) throw Exception("GPU viewports require content");
 		if (fitMargin != null && (!finite(fitMargin) || fitMargin < 0.0))
@@ -82,18 +82,20 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 		this.content = Shared(content);
 		this.camera = camera == null ? null : Shared(camera);
 		this.style = defaultStyle().overriddenBy(style);
-		this.appearance = appearance == null ? ViewportAppearance.standard() : appearance;
+		this.appearance = appearance ?? ViewportAppearance.standard();
 		this.fitMargin = fitMargin;
 		this.overlay = overlay == null ? null : Builder(overlay);
-		this.label = label == null ? "GPU viewport" : label;
+		this.label = label ?? "GPU viewport";
 		this.panButton = panButton;
 		this.enabled = enabled;
 	}
 
 	/** Adds `handler` for events of `kind` on the viewport, and returns the view, for chaining. */
-	public function on(kind:UiEventKind, escaping handler:UiEvent->Void):GpuViewport {
+	public function on(kind:UiEventKind, escaping handler:(UiEvent) -> Void):GpuViewport {
 		if (kind == null
-			|| handler == null) throw Exception("GPU viewport handlers require an event kind and callback");
+			|| handler == null) {
+			throw Exception("GPU viewport handlers require an event kind and callback");
+		}
 		handlers.push(ViewportHandler(kind, Handler(handler)));
 		return this;
 	}
@@ -120,7 +122,7 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 		node.enabled = enabled;
 		node.hitTestSelf = enabled;
 		node.cachePolicy = CachePolicy.Raster;
-		node.semantics = Semantics(AccessibilityRole.Group, label == null ? "GPU viewport" : label);
+		node.semantics = Semantics(AccessibilityRole.Group, label ?? "GPU viewport");
 		node.onPaint((canvas, geometry) -> paint(state, canvas, geometry));
 		node.on(UiEventKind.PointerDown, event -> {
 			if (!enabled || event.button != panButton) return;
@@ -207,7 +209,7 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 			shownContent.paint(viewCanvas, Rect(0.0, 0.0, shownContent.width(), shownContent.height()));
 		});
 		var painter = overlay;
-		if (painter != null) painter.call(canvas, geometry);
+		painter?.call(canvas, geometry);
 	}
 
 	function paintGrid(shown:ViewportCamera, canvas:Canvas, geometry:ResolvedLayoutItem):Void {
@@ -233,11 +235,13 @@ struct GpuViewport implements Stateful<GpuViewportState> implements Equatable {
 			y += gridSize;
 			count++;
 		}
-		if (x != startX || y != startY) canvas.strokeTransient(path.build(),
-			appearance.gridColor,
-			1.0 / shown.zoom,
-			LineCap.Butt,
-			LineJoin.Miter);
+		if (x != startX || y != startY) {
+			canvas.strokeTransient(path.build(),
+				appearance.gridColor,
+				1.0 / shown.zoom,
+				LineCap.Butt,
+				LineJoin.Miter);
+		}
 	}
 
 	/** Fills the space its parent leaves, beside other views in a row or column or alone. */
@@ -303,7 +307,9 @@ struct ViewportAppearance implements Equatable {
 	public function new(backgroundTop:Color, backgroundBottom:Color, gridColor:Color, gridSize:Float = 1.0,
 			gridEnabled:Bool = true) {
 		if (!(gridSize > 0.0)
-			|| gridSize - gridSize != 0.0) throw Exception("Viewport grid size must be positive and finite");
+			|| gridSize - gridSize != 0.0) {
+			throw Exception("Viewport grid size must be positive and finite");
+		}
 		this.backgroundTop = backgroundTop;
 		this.backgroundBottom = backgroundBottom;
 		this.gridColor = gridColor;
@@ -328,10 +334,10 @@ private struct ViewportHandler implements Equatable {
 	public final kind:UiEventKind;
 
 	/** What handles them. */
-	public final handler:Handler<UiEvent->Void>;
+	public final handler:Handler<(UiEvent) -> Void>;
 
 	/** `handler` for events of `kind`. */
-	public function new(kind:UiEventKind, handler:Handler<UiEvent->Void>) {
+	public function new(kind:UiEventKind, handler:Handler<(UiEvent) -> Void>) {
 		this.kind = kind;
 		this.handler = handler;
 	}
@@ -382,8 +388,9 @@ class ViewportCamera implements Observable {
 	public function new(zoom:Float = 1.0, panX:Float = 0.0, panY:Float = 0.0,
 			minZoom:Float = 0.01, maxZoom:Float = 100.0) {
 		if (!finite(zoom) || !finite(panX) || !finite(panY) || !finite(minZoom) || !finite(maxZoom) || minZoom <= 0.0
-			|| maxZoom < minZoom)
+			|| maxZoom < minZoom) {
 			throw Exception("Viewport camera values must be finite and ordered");
+		}
 		this.minZoom = minZoom;
 		this.maxZoom = maxZoom;
 		this.zoom = zoom.clamp(minZoom, maxZoom);
@@ -441,8 +448,9 @@ class ViewportCamera implements Observable {
 			viewportHeight:Float, margin:Float = 16.0):Bool {
 		if (!finite(contentWidth) || !finite(contentHeight) || !finite(viewportWidth) || !finite(viewportHeight)
 			|| contentWidth <= 0.0 || contentHeight <= 0.0 || viewportWidth <= 0.0 || viewportHeight <= 0.0
-			|| margin < 0.0)
+			|| margin < 0.0) {
 			throw Exception("Viewport fit dimensions must be finite and positive");
+		}
 		var availableWidth = (viewportWidth - margin * 2.0).max(1.0);
 		var availableHeight = (viewportHeight - margin * 2.0).max(1.0);
 		var nextZoom = ((availableWidth / contentWidth).min(availableHeight / contentHeight)).clamp(minZoom, maxZoom);
@@ -488,8 +496,9 @@ class GraphicsSurfaceViewportContent implements ViewportContent implements Obser
 	/** Viewport content showing `surface` at `width` by `height` logical pixels. */
 	public function new(surface:GraphicsSurface, width:Float, height:Float) {
 		if (surface == null || surface.isDisposed() || width <= 0.0 || height <= 0.0 || !finite(width)
-			|| !finite(height))
+			|| !finite(height)) {
 			throw Exception("Graphics viewport content requires a live surface and positive dimensions");
+		}
 		this.surface = surface;
 		contentWidth = width;
 		contentHeight = height;

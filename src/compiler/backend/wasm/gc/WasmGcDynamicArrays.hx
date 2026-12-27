@@ -50,9 +50,9 @@ class WasmGcDynamicArrays {
 	public static function isOperation(name:String):Bool
 		return WasmArraySemantics.isDynamicOperation(name);
 
-	static inline var ACCEPTS_REF = "__haxeon_array_accepts_ref";
-	static inline var ENCODE_REF = "__haxeon_array_encode_ref";
-	static inline var RETYPE_REF = "__haxeon_array_retype_ref";
+	static inline final ACCEPTS_REF = "__haxeon_array_accepts_ref";
+	static inline final ENCODE_REF = "__haxeon_array_encode_ref";
+	static inline final RETYPE_REF = "__haxeon_array_retype_ref";
 
 	/** Emit a module function for each dynamic-view native the program uses. */
 	public static function register(module:WasmModule, functions:Map<String, Int>, plan:WasmGcTypePlan,
@@ -64,7 +64,7 @@ class WasmGcDynamicArrays {
 		];
 		if (operations.length == 0)
 			return;
-		function shared(name:String, arguments:Array<IrType>, build:WasmGcDynamicArrays->Int,
+		function shared(name:String, arguments:Array<IrType>, build:(WasmGcDynamicArrays) -> Int,
 				result:IrType = Bytes):Void
 			addShared(module, plan, program, representation, functions, name, arguments, build, result);
 		if (compiler.backend.wasm.runtime.WasmValueLaneRuntime.isLinked(functions)
@@ -101,7 +101,7 @@ class WasmGcDynamicArrays {
 		// element types share `anyref` storage and validate/retype in place via `__haxeon_array_retype_ref`.
 		for (element in elements) {
 			var id = plan.runtimeTypeIds.id(element);
-			if (id == plan.runtimeTypeIds.id(Dyn) || !checksCasts && !adopted.exists(id))
+			if (id == plan.runtimeTypeIds.id(Dyn) || (!checksCasts && !adopted.exists(id)))
 				continue;
 			if (!plan.usesSharedAnyStorage(element))
 				shared(retypeName(element, plan), [Array(Dyn), TypeRef], helper -> {
@@ -142,7 +142,7 @@ class WasmGcDynamicArrays {
 
 	static function defineShared(module:WasmModule, plan:WasmGcTypePlan, program:IrProgram,
 			representation:WasmGcRepresentation, functions:Map<String, Int>, index:Int, name:String,
-			arguments:Array<IrType>, build:WasmGcDynamicArrays->Int, result:IrType):Void {
+			arguments:Array<IrType>, build:(WasmGcDynamicArrays) -> Int, result:IrType):Void {
 		var helper = new WasmGcDynamicArrays(module, plan, program, representation, arguments.length, functions),
 			local = build(helper);
 		if ((switch (result) {
@@ -158,7 +158,7 @@ class WasmGcDynamicArrays {
 	/** Adds the module function `name`, whose body `build` emits into a helper of its own, unless it exists. */
 	static function addShared(module:WasmModule, plan:WasmGcTypePlan, program:IrProgram,
 			representation:WasmGcRepresentation, functions:Map<String, Int>, name:String, arguments:Array<IrType>,
-			build:WasmGcDynamicArrays->Int, result:IrType):Int {
+			build:(WasmGcDynamicArrays) -> Int, result:IrType):Int {
 		var existing = functions.get(name);
 		if (existing != null)
 			return existing;
@@ -187,7 +187,7 @@ class WasmGcDynamicArrays {
 	 * square of the types. A program whose array operations never fail a cast has no caller and gets none.
 	 */
 	function diagnostic(name:String):Int {
-		var arguments:Array<IrType>, build:WasmGcDynamicArrays->Int;
+		var arguments:Array<IrType>, build:(WasmGcDynamicArrays) -> Int;
 		switch name {
 			case VALUE_TYPE_NAME:
 				arguments = [Dyn];
@@ -389,8 +389,8 @@ class WasmGcDynamicArrays {
 	 * `usesDefault` onto one fallthrough arm (`defaultRepresentative`) with zero per-type equality tests so dispatch
 	 * stays O(non-default types) in code size.
 	 */
-	function dispatchGroupedWithDefault(typeLocal:Int, keyOf:IrType->String, usesDefault:IrType->Bool,
-			defaultRepresentative:IrType, arm:IrType->Void, ?except:IrType):Void {
+	function dispatchGroupedWithDefault(typeLocal:Int, keyOf:(IrType) -> String, usesDefault:(IrType) -> Bool,
+			defaultRepresentative:IrType, arm:(IrType) -> Void, ?except:IrType):Void {
 		var groups:Array<Array<IrType>> = [], byKey:Map<String, Array<IrType>> = [], hasDefault = false;
 		for (element in elements) {
 			if (except != null && typeId(element) == typeId(except))
@@ -435,8 +435,8 @@ class WasmGcDynamicArrays {
 	/**
 	 * Like `dispatchCalls`, collapsing all `usesDefault` element types onto one shared fallthrough helper (`defaultSuffix`).
 	 */
-	function dispatchCallsWithDefault(operation:String, typeLocal:Int, keyOf:IrType->String,
-			usesDefault:IrType->Bool, defaultRepresentative:IrType, defaultSuffix:String,
+	function dispatchCallsWithDefault(operation:String, typeLocal:Int, keyOf:(IrType) -> String,
+			usesDefault:(IrType) -> Bool, defaultRepresentative:IrType, defaultSuffix:String,
 			arguments:Array<{local:Int, type:IrType}>, resultType:IrType, result:Int,
 			emit:(WasmGcDynamicArrays, IrType) -> Int):Void
 		dispatchGroupedWithDefault(typeLocal, keyOf, usesDefault, defaultRepresentative, element -> {
@@ -468,7 +468,7 @@ class WasmGcDynamicArrays {
 	}
 
 	/** Counted loop over `0 ... length`; `index` holds the position inside `each`. */
-	function forEach(index:Int, length:Int, each:Void->Void):Void {
+	function forEach(index:Int, length:Int, each:() -> Void):Void {
 		push([
 			I32Const(0),
 			LocalSet(index),
@@ -591,8 +591,8 @@ class WasmGcDynamicArrays {
 		]);
 	}
 
-	static inline var TYPE_NAME = WasmArraySemantics.TYPE_NAME_HELPER;
-	static inline var CAST_MESSAGE = WasmArraySemantics.CAST_MESSAGE_HELPER;
+	static inline final TYPE_NAME = WasmArraySemantics.TYPE_NAME_HELPER;
+	static inline final CAST_MESSAGE = WasmArraySemantics.CAST_MESSAGE_HELPER;
 
 	/** Name of the element type a runtime type id denotes, from the module's shared function. */
 	function typeName(typeLocal:Int):Int
@@ -648,7 +648,7 @@ class WasmGcDynamicArrays {
 		return result;
 	}
 
-	static inline var VALUE_TYPE_NAME = WasmArraySemantics.VALUE_TYPE_NAME_HELPER;
+	static inline final VALUE_TYPE_NAME = WasmArraySemantics.VALUE_TYPE_NAME_HELPER;
 
 	/** Name of a dynamic value's runtime type, from the module's shared function. */
 	function valueTypeName(valueLocal:Int):Int
@@ -1326,7 +1326,7 @@ class WasmGcDynamicArrays {
 			converted = allocateLocal(storageReference(element));
 		push(loadField(array, WasmGcTypePlan.arrayLengthFieldIndex()).concat([LocalSet(length)]));
 		push(loadStorage(array, Dyn).concat([LocalSet(source)]));
-		function eachValue(each:Void->Void):Void
+		function eachValue(each:() -> Void):Void
 			forEach(index, length, () -> {
 				push([
 					LocalGet(source),

@@ -44,7 +44,9 @@ class MenuInteractionChecks {
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		context.key(UiEventKind.KeyDown, UiKey.Space);
 		if (pointerChoice != ""
-			|| pointerDismissals != 0) throw new Exception("An unselected menu must ignore Enter and Space");
+			|| pointerDismissals != 0) {
+			throw new Exception("An unselected menu must ignore Enter and Space");
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		if (menuFocusLabel() != "First") throw new Exception("Down must select the first enabled action");
 		pointerRoot = context.submit(pointerMenu, dialogFrame);
@@ -57,7 +59,9 @@ class MenuInteractionChecks {
 		if (menuFocusLabel() != "Last") throw new Exception("Up must wrap past disabled actions");
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (pointerChoice != "last"
-			|| pointerDismissals != 1) throw new Exception("Enter must activate the selected action exactly once");
+			|| pointerDismissals != 1) {
+			throw new Exception("Enter must activate the selected action exactly once");
+		}
 		origin = context.submit(returnFocusView, dialogFrame);
 		if (!focusedOn(context, origin.id))
 			throw new Exception("Menu dismissal must restore the originating focus");
@@ -70,7 +74,9 @@ class MenuInteractionChecks {
 		var firstPointerItem:Null<RenderNode> = null;
 		pointerRoot.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.MenuItem
-				&& node.semantics.label == "First") firstPointerItem = node;
+				&& node.semantics.label == "First") {
+				firstPointerItem = node;
+			}
 		});
 		if (firstPointerItem == null) throw new Exception("Missing first menu item");
 		var firstItemId = firstPointerItem.id;

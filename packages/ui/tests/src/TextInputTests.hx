@@ -77,16 +77,18 @@ import std.test.Expect;
 
 function shownText(ui:UiContext):String {
 	var text = "", root = ui.root;
-	if (root != null) root.walk(node -> {
-		var semantics:Null<Semantics> = cast node.semantics;
-		if (semantics != null && semantics.role == AccessibilityRole.TextField) text = node.accessibleValue() ?? "";
-	});
+	if (root != null) {
+		root.walk(node -> {
+			var semantics:Null<Semantics> = cast node.semantics;
+			if (semantics != null && semantics.role == AccessibilityRole.TextField) text = node.accessibleValue() ?? "";
+		});
+	}
 	return text;
 }
 
 function focusInput(ui:UiContext):Bool {
 	var found:Null<NodeId> = null, root = ui.root;
-	if (root != null) root.walk(node -> if (node.focusable && found == null) found = node.id);
+	root?.walk(node -> if (node.focusable && found == null) found = node.id);
 	return found != null && ui.focusWidget(found);
 }
 

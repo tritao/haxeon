@@ -7,7 +7,6 @@ import compiler.ir.IrOpcode;
 import compiler.ir.IrPassScratch;
 import compiler.ir.IrSymbol;
 import compiler.ir.IrValueId;
-import compiler.ir.analysis.IrEffectQueries;
 
 /**
  * Read-only proofs for unit-step counted loops, including ascending post/pre-increment loops, descending
@@ -354,15 +353,13 @@ class IrLoopBounds {
 				&& dominatingUpperBoundAddOne(array, index, base, accessBlock))
 				return true;
 			return false;
-		} else {
-			// `iv - k` (k = -delta >= 1): need `iv < array.length` and `iv >= k` (either from start >= k or dominating guard).
-			var k = -delta;
-			if (!guarded(array, base, accessBlock, loop, 0))
-				return false;
-			if (startsAtLeast(value, offset, k, header) || dominatingLowerBound(base, k, accessBlock))
-				return true;
-			return false;
 		}
+		var k = -delta;
+		if (!guarded(array, base, accessBlock, loop, 0))
+			return false;
+		if (startsAtLeast(value, offset, k, header) || dominatingLowerBound(base, k, accessBlock))
+			return true;
+		return false;
 	}
 
 	function startsAtLeast(value:IrValueId, offset:Int, minVal:Int, header:Int):Bool {

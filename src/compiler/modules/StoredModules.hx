@@ -193,14 +193,14 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** The digest of what `write` writes (`QueryStoreWriter.digesting`). */
-	static function digestOf(write:QueryStoreWriter->Void):RecordDigest {
+	static function digestOf(write:(QueryStoreWriter) -> Void):RecordDigest {
 		var output = QueryStoreWriter.digesting();
 		write(output);
 		return RecordDigest.of(output.takeDigest());
 	}
 
 	/** Writes a record in a section of its own, then its digest, which a later session compares without reading the record. */
-	static function writeRecord(output:QueryStoreWriter, write:Void->Void):RecordDigest {
+	static function writeRecord(output:QueryStoreWriter, write:() -> Void):RecordDigest {
 		var start = output.beginSection();
 		output.startDigest();
 		write();
@@ -539,7 +539,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 						stored = name == SharedHelperModule.NAME && pendingHelpers.length > 1
 							? sharedHelpers(state, fileOf) : read;
 				} catch (_:StaleRecord) {}
-					else {
+				else {
 					// The shared helpers a module holds for a declaration in it do not depend on its text, only on what their
 					// records read. Specializations additionally validate their declaration span. Facts still govern reuse.
 					var helpers:Array<RestoredUnit> = [];
@@ -584,7 +584,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** The shared helpers of the loaded units as one module: each helper once, of those whose record and code were loaded. */
-	function sharedHelpers(state:SessionState, @:escaping fileOf:String->Null<SourceFile>):RestoredModule {
+	function sharedHelpers(state:SessionState, @:escaping fileOf:(String) -> Null<SourceFile>):RestoredModule {
 		var facts = state.declarationFacts, taken:Map<String, Bool> = [], merged:Null<RestoredModule> = null;
 		for (record in pendingHelpers) {
 			var input = record.open();
@@ -608,7 +608,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * Takes the declarations of the loaded units together. They stand for no build: a unit was saved by whichever program compiled
 	 * it first, so what one build alone says (its modules, entry and order) is in none of them (`StoredDeclarations.ofUnit`).
 	 */
-	function restoreParts(state:SessionState, @:escaping fileOf:String->Null<SourceFile>):Void {
+	function restoreParts(state:SessionState, @:escaping fileOf:(String) -> Null<SourceFile>):Void {
 		var merged = new MergedDeclarations();
 		try {
 			for (part in pendingParts) {
@@ -702,7 +702,8 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	 * typed and dropped since (`ModuleUnit.typedBody` alone), and the units with structure openings or lint facts, such as a field
 	 * initializer.
 	 */
-	static function writeModule(output:QueryStoreWriter, @:escaping held:String->Null<SourceFile>, state:ModuleState,
+	static function writeModule(output:QueryStoreWriter, @:escaping held:(String) -> Null<SourceFile>,
+			state:ModuleState,
 			facts:Null<compiler.semantic.DeclarationFacts>,
 			declarations:Null<TypedDeclarations>, ?boot:UnitInitializers, ?leftOut:Map<String, Bool>):Void {
 		var writer = new ModuleRecordWriter(output, held);
@@ -726,7 +727,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 				helpers.push(name);
 			else if (unit.ir != null && typed != null && !unit.irPending && specialization(name))
 				specializations.push(name);
-			else if (unit.ir != null && typed != null || (boot == null && unit.irDeferred) || unit.typedBody
+			else if ((unit.ir != null && typed != null) || (boot == null && unit.irDeferred) || unit.typedBody
 				|| unit.openedStructures != null || unit.lintFacts != null)
 				names.push(name);
 		}
@@ -989,7 +990,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 	}
 
 	/** The module's record; `outline` when the build already has it, else read from the record. */
-	static function readModule(input:QueryStoreReader, @:escaping fileOf:String->Null<SourceFile>,
+	static function readModule(input:QueryStoreReader, @:escaping fileOf:(String) -> Null<SourceFile>,
 			staticExtensionKey:String, outline:Null<ModuleOutline>):RestoredModule {
 		if (outline != null)
 			input.skipSection();
@@ -1030,7 +1031,7 @@ class StoredModules extends compiler.query.QueryKind.QueryKindBase {
 		var structures:Null<ModuleStructures> = null;
 		if (input.flag()) {
 			var structureUnits = reader.texts();
-			var types:Array<Array<TypedAnonymous>> = [for (_ in structureUnits)[for (_ in 0...input.count()) {
+			var types:Array<Array<TypedAnonymous>> = [for (_ in structureUnits) [for (_ in 0...input.count()) {
 				var structureName = input.text();
 				var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count()) {
 					var fieldName = input.text(),

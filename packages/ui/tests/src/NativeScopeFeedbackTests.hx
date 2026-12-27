@@ -151,7 +151,7 @@ class NativeScopeFeedbackMain {
 		var rejected = false;
 		try ui.submit(root, frame) catch (error:Exception) {
 			var message = '$error';
-			rejected = message.indexOf("changed outside a build") >= 0 || message.indexOf("A caller changed") >= 0;
+			rejected = message.contains("changed outside a build") || message.contains("A caller changed");
 		}
 		var mountedStyle = mounted.style;
 		mountedStyle.width = width;
@@ -164,7 +164,7 @@ class NativeScopeFeedbackMain {
 		ui.buildContext.requestBindingFrame();
 		var textRejected = false;
 		try ui.submit(root, frame) catch (error:Exception) {
-			textRejected = '$error'.indexOf("changed outside a build") >= 0;
+			textRejected = ('$error').contains("changed outside a build");
 		}
 		ui.dispose();
 		session.dispose();
@@ -290,8 +290,8 @@ class NativeScopeFeedbackMain {
 
 private class TransientRemountView implements View {
 	final showCard:Signal<Bool>;
-	final onAfterBuild:Void->Void;
-	public function new(showCard:Signal<Bool>, onAfterBuild:Void->Void) {
+	final onAfterBuild:() -> Void;
+	public function new(showCard:Signal<Bool>, onAfterBuild:() -> Void) {
 		this.showCard = showCard;
 		this.onAfterBuild = onAfterBuild;
 	}

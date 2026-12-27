@@ -193,7 +193,7 @@ class SyntaxAnnotator {
 	/**
 		A `{` after `=` or `<` is normally an object literal, but one whose own body holds `;` is a list of field
 		declarations, as in `typedef T = {var x:Int; var y:Int;}` or `Array<{var x:Int;}>`, and lays out like a block.
-	**/
+	 **/
 	static function isDeclarationList(tokens:Array<FormatToken>, syntaxIndexes:Array<Int>, position:Int):Bool {
 		var previous = previousKind(tokens, syntaxIndexes, position);
 		if (previous != TokenKind.Assign && previous != TokenKind.Less)
@@ -254,7 +254,7 @@ class SyntaxAnnotator {
 			return true;
 		// `case A: {` opens the arm's block, `x -> {` a lambda's body, `if (c) {` or `else {` a branch, and a brace after a conditional's
 		// `?` a block expression.
-		if (previous == TokenKind.Colon && endsCaseHeader(tokens, syntaxIndexes, position - 1)
+		if ((previous == TokenKind.Colon && endsCaseHeader(tokens, syntaxIndexes, position - 1))
 			|| previous == TokenKind.Arrow
 			|| previous == TokenKind.Question
 			|| previous == TokenKind.RightParen

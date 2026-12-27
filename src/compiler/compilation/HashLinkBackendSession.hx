@@ -212,8 +212,8 @@ class HashLinkBackendSession implements BackendSession {
 				queries == null ? null : queries.abi, previousAbi) : null,
 			baseAssembler = assembler;
 		var assemblyIr = ir,
-			programChange:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange> = session != null
-				&& session.stageMemos.finalChangesProgram == ir ? session.stageMemos.finalChanges : null;
+			programChange:Null<compiler.ir.pipeline.IrFunctionStages.ProgramChange> = (session != null
+				&& session.stageMemos.finalChangesProgram == ir) ? session.stageMemos.finalChanges : null;
 		if (!context.livePatching) {
 			// A plain HashLink build writes only what is reachable from the entry: a function nothing reaches is not lowered or
 			// encoded, and a class no reachable function mentions loses its methods. The program in the result keeps everything
@@ -260,8 +260,8 @@ class HashLinkBackendSession implements BackendSession {
 			declarations = context.state.declarationOwners,
 			lifetimeGroupOf = (name:String) -> compiler.semantic.LifetimeGroups.groupOf(context.state.lifetimeGroups,
 				name);
-		var candidateAssembler = plainBuild ? new HlModuleAssembler() : context.state.compiledOnce
-			&& PatchPlanner.requiresFreshLayout(decision) ? freshLayout(baseAssembler) : baseAssembler.copy();
+		var candidateAssembler = plainBuild ? new HlModuleAssembler() : (context.state.compiledOnce
+			&& PatchPlanner.requiresFreshLayout(decision)) ? freshLayout(baseAssembler) : baseAssembler.copy();
 		var previousSections = context.livePatching ? candidateAssembler.liveSections() : queries == null
 			? null : (sections != null ? sections : queries.storedSections.cache());
 		candidateAssembler.fieldReserve = context.livePatching ? context.liveFieldReserve : 0;
@@ -429,8 +429,8 @@ class HashLinkBackendSession implements BackendSession {
 		var allocationBeforePatch = AllocationMeter.sample();
 		// The assembler can also fall back to a fresh module on its own (a new runtime native moves every slot), and a patch is
 		// only meaningful against the layout the running module has.
-		var patchBytes = reloadReasons.length > 0 || assembly.requiresReload
-			|| assembly.changedFunctions.length == 0 ? null : sectionPatch(context, assembly,
+		var patchBytes = (reloadReasons.length > 0 || assembly.requiresReload
+			|| assembly.changedFunctions.length == 0) ? null : sectionPatch(context, assembly,
 			baseAssembler.sectionDigests,
 			written.written, declarations, modules);
 		if (patchBytes != null && context.options.checkReuse)
@@ -785,7 +785,7 @@ class HashLinkBackendSession implements BackendSession {
 		}
 		var manifest = plan.manifest;
 		var sectionIds:Map<String, Int> = [for (id in 0...manifest.sections.length) manifest.sections[id].path => id];
-		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length)[]];
+		var actual:Array<Array<Int>> = [for (_ in 0...manifest.sections.length) []];
 		for (snapshot in code.sourceTexts) {
 			var mod = byHash.get(snapshot.sourceHash),
 				path = mod == null ? compiler.backend.hl.HlSectionWriter.SHARED_SECTION

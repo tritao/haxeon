@@ -820,11 +820,9 @@ function joinPath(parts:Array<String>):String {
 	return path.toString();
 }
 
-
 /** The directory holding `path`, or `.` for a bare name. */
 function directoryOf(path:String):String
 	return (Path.of(path).parent() ?? Path.of(".")).toString();
-
 
 /** `path` without its name's extension. */
 function withoutExtension(path:String):String {

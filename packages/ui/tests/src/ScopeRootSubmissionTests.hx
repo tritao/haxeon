@@ -32,7 +32,9 @@ import std.test.Expect;
 	if (next == first || !next.id.equals(first.id) || next.style.width.value != 120
 		|| next.style.zIndex != 7 || next.children.length != 1 || view.builds != builds + 1
 		|| view.focuses != 1 || ui.focus.focusedId == null
-		|| !ui.focus.focusedId.equals(next.id)) return Expect.fail("check 2");
+		|| !ui.focus.focusedId.equals(next.id)) {
+		return Expect.fail("check 2");
+	}
 	ui.dispose();
 	session.dispose();
 }

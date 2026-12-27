@@ -345,7 +345,7 @@ private class EmptyAsyncView implements View {
 
 	owner.dispose();
 	Expect.equal(log.join(","), "defer:sync,defer:async");
-	if (pendingGate != null) pendingGate.complete("late");
+	pendingGate?.complete("late");
 	Expect.equal(output.value, "sync:fast");
 }
 

@@ -43,8 +43,9 @@ class LayoutPage {
 		if (explorer.width < 900.0) {
 			var stackedStyle = LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fit(), childGap = 14.0};
 			layoutPrimitives = Column(layoutCards, stackedStyle);
-		} else
+		} else {
 			layoutPrimitives = Row(layoutCards, explorer.rowStyle(14.0));
+		}
 		items.push(explorer.keyed("layout-primitives", layoutPrimitives));
 		items.push(explorer.keyed("application-patterns", LayoutPatternsCard(explorer)));
 		items.push(explorer.keyed("layout-stack", explorer.panel("stack-demo", [

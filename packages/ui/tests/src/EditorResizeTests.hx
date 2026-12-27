@@ -25,7 +25,9 @@ class EditorResizeTests {
 			var actual = layout.caret(new TextPosition(offset, 0));
 			var expected = fresh.caret(new TextPosition(offset, 0));
 			if (!near(actual.x, expected.x)
-				|| !near(actual.y, expected.y)) throw new Exception("Resize caret geometry differs from fresh layout");
+				|| !near(actual.y, expected.y)) {
+				throw new Exception("Resize caret geometry differs from fresh layout");
+			}
 		}
 		var start = new TextPosition(0, 0), end = new TextPosition(document.codepointCount, 0);
 		var actual = layout.selectionRects(start, end, 0, 200), expected = fresh.selectionRects(start, end, 0, 200);
@@ -41,37 +43,40 @@ class EditorResizeTests {
 	public static function checkEditorResize():Void {
 		var fonts = FontCollection.create();
 		fonts.add(TestFiles.TEXT_FONT);
-		for (wrap in [TextWrap.None, TextWrap.WordCharacter]) for (alignment in [
-			TextAlignment.Start,
-			TextAlignment.Center
-		]) {
-			var document =
-				new TextDocumentBuffer([for (i in 0...150) i + " Latin café אבג é long source line"].join("\n"));
-			var style = new TextStyle(16), paragraph = new ParagraphStyle(wrap, alignment);
-			var layout = new TextEditorLayout(fonts, document.text, 160, style, paragraph, document);
-			for (width in [300.0, 75.0, 240.0]) {
-				var rowsRevision = layout.visualRowsRevision;
-				layout.updateDocument(document, width, style, paragraph);
-				if (wrap == TextWrap.None && layout.visualRowsRevision != rowsRevision)
-					throw new Exception("Unwrapped viewport resize invalidated visual rows");
-				if (wrap != TextWrap.None && layout.visualRowsRevision <= rowsRevision)
-					throw new Exception("Wrapped viewport resize did not invalidate visual rows");
+		for (wrap in [TextWrap.None, TextWrap.WordCharacter]) {
+			for (alignment in [
+				TextAlignment.Start,
+				TextAlignment.Center
+			]) {
+				var document =
+					new TextDocumentBuffer([for (i in 0...150) i + " Latin café אבג é long source line"].join("\n"));
+				var style = new TextStyle(16), paragraph = new ParagraphStyle(wrap, alignment);
+				var layout = new TextEditorLayout(fonts, document.text, 160, style, paragraph, document);
+				for (width in [300.0, 75.0, 240.0]) {
+					var rowsRevision = layout.visualRowsRevision;
+					layout.updateDocument(document, width, style, paragraph);
+					if (wrap == TextWrap.None && layout.visualRowsRevision != rowsRevision)
+						throw new Exception("Unwrapped viewport resize invalidated visual rows");
+					if (wrap != TextWrap.None && layout.visualRowsRevision <= rowsRevision)
+						throw new Exception("Wrapped viewport resize did not invalidate visual rows");
+					verify(fonts, document, layout);
+				}
+				var oldLength = document.codepointCount;
+				var rowsBeforeEdit = layout.visualRowsRevision;
+				document.replace(0, 3, "prefix\n");
+				layout.setTextAfterEdit(document, 0, 3, 0, 7, oldLength);
+				if (layout.visualRowsRevision <= rowsBeforeEdit)
+					throw new Exception("Edit did not invalidate visual rows");
+				layout.updateDocument(document, 120, style, paragraph);
 				verify(fonts, document, layout);
+				document.replace(0, 2, "changed");
+				layout.updateDocument(document, 200, style, paragraph);
+				verify(fonts, document, layout);
+				var revision = layout.geometryRevision;
+				layout.updateDocument(document, 200, style, paragraph);
+				if (layout.geometryRevision != revision) throw new Exception("Unchanged layout was recomputed");
+				layout.dispose();
 			}
-			var oldLength = document.codepointCount;
-			var rowsBeforeEdit = layout.visualRowsRevision;
-			document.replace(0, 3, "prefix\n");
-			layout.setTextAfterEdit(document, 0, 3, 0, 7, oldLength);
-			if (layout.visualRowsRevision <= rowsBeforeEdit) throw new Exception("Edit did not invalidate visual rows");
-			layout.updateDocument(document, 120, style, paragraph);
-			verify(fonts, document, layout);
-			document.replace(0, 2, "changed");
-			layout.updateDocument(document, 200, style, paragraph);
-			verify(fonts, document, layout);
-			var revision = layout.geometryRevision;
-			layout.updateDocument(document, 200, style, paragraph);
-			if (layout.geometryRevision != revision) throw new Exception("Unchanged layout was recomputed");
-			layout.dispose();
 		}
 		fonts.dispose();
 	}
@@ -92,12 +97,14 @@ class EditorResizeTests {
 				continue;
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
 			if (previous != null && (previous.y - rect.y).abs() < 0.01
-				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01)
+				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01) {
 				merged[merged.length - 1] = new Rect(previous.x, previous.y,
 					(previous.x + previous.width).max(rect.x + rect.width) - previous.x,
 					previous.height);
-			else
+			}
+			else {
 				merged.push(rect);
+			}
 		}
 		return merged;
 	}

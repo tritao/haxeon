@@ -71,8 +71,8 @@ class TypedExpression {
 		this.expression = expression;
 		this.type = type;
 		this.span = span;
-		this.extra = mapKeySource != null || storageType != null || semanticReference != null
-			|| parameterSource != null ? new TypedExpressionExtra(stableFlowValue, mapKeySource, storageType,
+		this.extra = (mapKeySource != null || storageType != null || semanticReference != null
+			|| parameterSource != null) ? new TypedExpressionExtra(stableFlowValue, mapKeySource, storageType,
 			semanticReference, parameterSource, nonNullCast) : (stableFlowValue && nonNullCast ? STABLE_NON_NULL_EXTRA
 			: (stableFlowValue ? STABLE_ONLY_EXTRA : (nonNullCast ? NON_NULL_ONLY_EXTRA : null)));
 	}
@@ -265,7 +265,7 @@ final class ParameterDecision {
 	}
 
 	/** The decision with each of its types passed through `map`. */
-	public function mapTypes(map:CompilerType->CompilerType):ParameterDecision
+	public function mapTypes(map:(CompilerType) -> CompilerType):ParameterDecision
 		return new ParameterDecision([for (type in types) map(type)], context, shape, makeId);
 
 	/** The decision in `newContext`, keeping its types, shape, and builder. */
@@ -357,7 +357,7 @@ final class ParameterGenericCall {
 	}
 
 	/** The call with each type passed through `map`. */
-	public function mapTypes(map:CompilerType->CompilerType):ParameterGenericCall
+	public function mapTypes(map:(CompilerType) -> CompilerType):ParameterGenericCall
 		return new ParameterGenericCall(baseName, fn, owner, isStatic, hasReceiver,
 			[for (name => type in substitutions) name => map(type)], [for (type in concrete) map(type)], constants,
 			constantIndices, constantPolicies);
@@ -710,7 +710,7 @@ typedef TypedCatch = {
 /**
 	The value a catch clause tests and binds, derived from the thrown value as Haxe's exception filter does on HashLink, where
 	`throw` throws a value as it is and only the catch wraps or unwraps it.
-**/
+ **/
 @:lifetime(typed)
 enum TypedCatchSubject {
 	/** `catch (e:Dynamic)` binds the thrown value itself. */
@@ -719,13 +719,13 @@ enum TypedCatchSubject {
 	/**
 		A catch of `Exception` or a subclass tests and binds `Exception.caught(thrown)`: the thrown exception, or a
 		`ValueException` wrapping any other value, so `catch (e:Exception)` catches `throw "x"`.
-	**/
+	 **/
 	Caught;
 
 	/**
 		A catch of any other type tests and binds `Exception.caught(thrown).unwrap()`: the thrown value, or the value a
 		thrown `haxe.ValueException` wraps, so `catch (e:String)` catches `throw new haxe.ValueException("x")`.
-	**/
+	 **/
 	Unwrapped;
 }
 
@@ -882,7 +882,7 @@ class TypedReaches {
 		return new TypedReaches(values, createdStart);
 	}
 
-	public function follow(note:String->Void, create:String->Void):Void {
+	public function follow(note:(String) -> Void, create:(String) -> Void):Void {
 		for (index in 0...createdStart)
 			note(values[index]);
 		for (index in createdStart...values.length)
@@ -901,7 +901,7 @@ class TypedAstTools {
 		return field.initializer == null && field.hasStoredInitializer == true;
 
 	/** Runs `run` on `fn.body` when present. */
-	public static function withBody(fn:TypedFunction, run:TypedBody->Void):Void {
+	public static function withBody(fn:TypedFunction, run:(TypedBody) -> Void):Void {
 		var body = fn.body;
 		if (body != null)
 			run(body);

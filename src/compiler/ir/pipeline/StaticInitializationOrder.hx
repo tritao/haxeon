@@ -93,7 +93,7 @@ class StaticInitializationOrder {
 	 * initializer, and `program` the program's functions by name.
 	 */
 	public static function of(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>,
-			program:IrFunctionIndex, ?references:IrFunction->IrStaticReferences):{
+			program:IrFunctionIndex, ?references:(IrFunction) -> IrStaticReferences):{
 				order:Array<TypedClass>,
 				loops:Array<TypedClass>
 			} {
@@ -103,7 +103,7 @@ class StaticInitializationOrder {
 
 	/** Same as `of`, also returning the map of all member/init names consulted by the walk. */
 	public static function ofWalk(classes:Array<TypedClass>, initializers:SymbolMap<IrFunction>,
-			program:IrFunctionIndex, ?references:IrFunction->IrStaticReferences):{
+			program:IrFunctionIndex, ?references:(IrFunction) -> IrStaticReferences):{
 				order:Array<TypedClass>,
 				loops:Array<TypedClass>,
 				walked:Map<String, Bool>
@@ -115,10 +115,10 @@ class StaticInitializationOrder {
 	}
 
 	/** What each function references (`IrStaticReferences`): a session keeps it while the function is the same. */
-	final referencesOf:IrFunction->IrStaticReferences;
+	final referencesOf:(IrFunction) -> IrStaticReferences;
 
 	function new(classList:Array<TypedClass>, initializers:SymbolMap<IrFunction>, program:IrFunctionIndex,
-			@:escaping referencesOf:IrFunction->IrStaticReferences) {
+			@:escaping referencesOf:(IrFunction) -> IrStaticReferences) {
 		this.initializers = initializers;
 		this.referencesOf = referencesOf;
 		functions = program;
@@ -480,7 +480,7 @@ class StaticInitializationKept {
 	 */
 	public function heldBoot(ordered:Array<TypedClass>, functions:Array<IrFunction>,
 			descriptors:Array<compiler.types.TypeDescriptorContents>,
-			references:IrFunction->IrStaticReferences):Null<StaticInitializers> {
+			references:(IrFunction) -> IrStaticReferences):Null<StaticInitializers> {
 		var held = boot.kept(0);
 		if (held == null || held.loops.contains(-1))
 			return null;
@@ -536,12 +536,10 @@ class StaticInitializationKept {
 	/** `--check-reuse`: the boot functions kept as a whole (`held`) are the ones made again (`fresh`). */
 	public static function checkBoot(held:StaticInitializers, fresh:Array<IrFunction>):Void {
 		if (held.result.length != fresh.length)
-			throw new compiler.core
-				.InternalError("--check-reuse: the kept static initializers count differs from fresh");
+			throw new compiler.core.InternalError("--check-reuse: the kept static initializers count differs from fresh");
 		for (i in 0...fresh.length)
 			if (!compiler.ir.codec.IrFunctionStateEquality.same(held.result[i], fresh[i]))
-				throw new compiler.core
-					.InternalError('--check-reuse: the kept static initializer "${held.result[i].name}" differs from fresh');
+				throw new compiler.core.InternalError('--check-reuse: the kept static initializer "${held.result[i].name}" differs from fresh');
 	}
 
 	/** Whether the order kept was worked out from these inputs. */
@@ -623,7 +621,6 @@ class StaticInitializationKept {
 			return true;
 		}
 		if (!same(orderOf(classes), order) || !same(loopsOf(classes), loops) || !same(this.inits, inits))
-			throw new compiler.core
-				.InternalError("--check-reuse: the static initialization order kept differs from the one worked out afresh");
+			throw new compiler.core.InternalError("--check-reuse: the static initialization order kept differs from the one worked out afresh");
 	}
 }

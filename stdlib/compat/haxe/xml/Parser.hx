@@ -48,22 +48,22 @@ private enum abstract S(Int) {
 class XmlParserException extends Exception {
 	/**
 		the line number at which the XML parsing error occurred
-	**/
+	 **/
 	public var lineNumber:Int;
 
 	/**
 		the character position in the reported line at which the parsing error occurred
-	**/
+	 **/
 	public var positionAtLine:Int;
 
 	/**
 		the character position in the XML string at which the parsing error occurred
-	**/
+	 **/
 	public var position:Int;
 
 	/**
 		the invalid XML string
-	**/
+	 **/
 	public var xml:String;
 
 	/** The error `message` at `position` in `xml`, from which the line and its character are counted. */
@@ -109,7 +109,7 @@ class Parser {
 		Parses the String into an XML Document. Set strict parsing to true in order to enable a strict check of XML attributes and entities.
 
 		@throws haxe.xml.XmlParserException
-	**/
+	 **/
 	static public function parse(str:String, strict = false):Xml {
 		var doc = Xml.createDocument();
 		doParse(str, strict, 0, doc);

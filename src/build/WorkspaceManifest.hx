@@ -142,7 +142,7 @@ class WorkspaceLintPolicy {
 			var table = names(deny, policy) ? "deny" : names(allow, policy) ? "allow" : null;
 			if (table != null)
 				for (key in [legacy.deny, legacy.allow])
-					if (key != null && (names(section, key) || key == "allowSplitPackages" && names(layering, key)))
+					if (key != null && (names(section, key) || (key == "allowSplitPackages" && names(layering, key))))
 						throw new InternalError('$path sets the policy "$policy" both in [lint.$table] and by the older key "$key"; remove "$key"');
 		}
 		var byRule = section == null ? null : section.optionalObject("excludeFilesByRule", "lint.excludeFilesByRule");

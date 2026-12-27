@@ -83,7 +83,7 @@ class PackageCompatibility {
 				var lower = parseVersion(constraint.substr(1)),
 					current = parseVersion(actual);
 				if (compare(current, lower) < 0 || current[0] != lower[0]
-					|| lower[0] == 0 && (current[1] != lower[1] || lower[1] == 0 && current[2] != lower[2]))
+					|| (lower[0] == 0 && (current[1] != lower[1] || (lower[1] == 0 && current[2] != lower[2]))))
 					return false;
 				continue;
 			}

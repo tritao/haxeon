@@ -9,12 +9,12 @@ import std.bytes.Bytes;
  */
 class AnimationInstance {
 	/** How many clip layers an instance blends at once. */
-	public static inline var MAX_LAYERS:Int = 4;
+	public static inline final MAX_LAYERS:Int = 4;
 	/** Bytes per joint turn in a batch: an int32 joint, then x, y, z, w and weight as float32. */
-	static inline var JOINT_TURN_RECORD:Int = 24;
+	static inline final JOINT_TURN_RECORD:Int = 24;
 
 	/** How many two-bone IK chains an instance solves. */
-	public static inline var MAX_IK_CHAINS:Int = 4;
+	public static inline final MAX_IK_CHAINS:Int = 4;
 
 	/** The asset it animates. */
 	public final asset:AnimationAsset;

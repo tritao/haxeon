@@ -58,19 +58,19 @@ typedef CompilationUnitSpec = {
 	 * Optional predicate selecting which modules in `SessionState.modules` belong to this unit.
 	 * Defaults to `CompilationUnitBuilder.packageCodeFilter()`.
 	 */
-	final ?moduleFilter:ModuleState->Bool;
+	final ?moduleFilter:(ModuleState) -> Bool;
 
 	/**
 	 * Optional predicate telling whether the unit depends on the package of a module outside it (`UnitSelector.select`).
 	 * Defaults to every module.
 	 */
-	final ?dependsOn:ModuleState->Bool;
+	final ?dependsOn:(ModuleState) -> Bool;
 
 	/**
 	 * Optional predicate telling of which modules outside it the unit keeps the prints (`UnitSelection.compared`). Defaults to
 	 * every module.
 	 */
-	final ?compares:ModuleState->Bool;
+	final ?compares:(ModuleState) -> Bool;
 }
 
 /**
@@ -95,27 +95,27 @@ class CompilationUnitBuilder {
 		return STORE_IDENTITY_PREFIX + unitName + "\n" + compilerVersion + "\n" + targetProfileKey + "\n" + optionsKey;
 
 	/** Filter selecting standard library modules (`SourceFile.isStandardLibrarySource`). */
-	public static function stdlibFilter():ModuleState->Bool
+	public static function stdlibFilter():(ModuleState) -> Bool
 		return module -> module.source.isStandardLibrarySource;
 
 	/** Filter selecting all package-code modules (standard library and `--dependency-root` packages). */
-	public static function packageCodeFilter():ModuleState->Bool
+	public static function packageCodeFilter():(ModuleState) -> Bool
 		return module -> module.packageCode;
 
 	/** Filter selecting modules belonging to package `prefix` (exact match or `prefix.*`). */
-	public static function packagePrefixFilter(prefix:String):ModuleState->Bool {
+	public static function packagePrefixFilter(prefix:String):(ModuleState) -> Bool {
 		var dotPrefix = prefix + ".";
 		return module -> module.name == prefix || StringTools.startsWith(module.name, dotPrefix);
 	}
 
 	/** Filter selecting modules whose name is in `names`. */
-	public static function moduleNamesFilter(names:Array<String>):ModuleState->Bool {
+	public static function moduleNamesFilter(names:Array<String>):(ModuleState) -> Bool {
 		var allowed:Map<String, Bool> = [for (name in names) name => true];
 		return module -> allowed.exists(module.name);
 	}
 
 	/** Filter selecting modules matching any predicate in `filters`. */
-	public static function combineFilters(filters:Array<ModuleState->Bool>):ModuleState->Bool {
+	public static function combineFilters(filters:Array<(ModuleState) -> Bool>):(ModuleState) -> Bool {
 		var copy = filters.copy();
 		return module -> {
 			for (filter in copy)
@@ -723,8 +723,8 @@ class CompilationUnitBuilder {
 					continue;
 				var relative = prefix + stem;
 				// Under a package-scoped root a file is the module its package declaration names (`ModulePath.inPackageRoot`).
-				var scope = packagePrefix != null && packagePrefix != "" && relative != packagePrefix
-					&& !StringTools.startsWith(relative, packagePrefix + ".") ? packagePrefix : null;
+				var scope = (packagePrefix != null && packagePrefix != "" && relative != packagePrefix
+					&& !StringTools.startsWith(relative, packagePrefix + ".")) ? packagePrefix : null;
 				if (scope == null && candidatePackages == null && loadedModules != null) {
 					var loaded = loadedModules.get(relative);
 					// A build looks units up before it has made any text, by what the files hold.
@@ -741,8 +741,8 @@ class CompilationUnitBuilder {
 						continue;
 					}
 				}
-				var bytes = scope != null
-					|| (candidatePackages != null && referenced != null) ? File.getBytes(full) : null;
+				var bytes = (scope != null
+					|| (candidatePackages != null && referenced != null)) ? File.getBytes(full) : null;
 				var moduleName = scope != null && bytes != null ? ModulePath.inPackageRoot(relative, scope,
 					ModulePath.declaredPackage(bytes.toString())) : relative;
 				if (seen.exists(moduleName))
@@ -785,7 +785,7 @@ class CompilationUnitBuilder {
 				lineStart = !block;
 				continue;
 			}
-			lineStart = c == 10 || lineStart && (c == 32 || c == 9 || c == 13);
+			lineStart = c == 10 || (lineStart && (c == 32 || c == 9 || c == 13));
 			if ((c >= 97 && c <= 122) || c == 95) {
 				var precededByIdentOrDot = i > 0 && isIdentOrDotByte(bytes.get(i - 1));
 				var start = i;

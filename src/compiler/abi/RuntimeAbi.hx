@@ -278,7 +278,7 @@ class RuntimeAbiTextKind<T> {
 	 * kept. The stages make their declarations again every build, so the parts decide; the kept text then names this build's
 	 * object, which the next build most often gives again, and lets the old one go.
 	 */
-	public function text(name:String, declaration:T, make:T->String, same:(T, T) -> Bool):String {
+	public function text(name:String, declaration:T, make:(T) -> String, same:(T, T) -> Bool):String {
 		var key = compiler.ir.IrSymbol.of(name).id, known = texts.kept(key);
 		if (known != null && (known.declaration == declaration || same(known.declaration, declaration))) {
 			var slot = texts.slotOf(key);

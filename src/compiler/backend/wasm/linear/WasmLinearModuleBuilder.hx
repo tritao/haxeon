@@ -17,17 +17,13 @@ import compiler.backend.wasm.WasmStringPool;
 import compiler.backend.wasm.lower.WasmFuelMetering;
 import compiler.backend.wasm.runtime.WasmRuntimeLinker;
 import compiler.backend.wasm.runtime.WasmRuntimeNeutralProfile;
-import compiler.backend.wasm.linear.WasmLinearRepresentation;
 import compiler.backend.wasm.WasmRepresentation.WasmRepresentationSet;
 import compiler.backend.wasm.WasmTarget.WasmTargetConfig;
 import compiler.backend.wasm.WasmTypes.WasmFunctionType;
 import compiler.backend.wasm.WasmTypes.WasmInstruction;
 import compiler.backend.wasm.WasmTypes.WasmValueType;
-import compiler.backend.wasm.linear.WasmLinearAllocator;
 import compiler.backend.wasm.linear.WasmLinearContext;
 import compiler.backend.wasm.linear.WasmLinearContext.WasmLinearContextState;
-import compiler.backend.wasm.linear.WasmLinearGc;
-import compiler.backend.wasm.linear.WasmLinearRuntime;
 import compiler.ir.IrOpcode;
 import compiler.ir.Ir.IrProgram;
 import compiler.ir.Ir.IrEnum;
@@ -523,8 +519,8 @@ class WasmLinearModuleBuilder {
 		closureAdapters.defineSignatureQuery(module, functions);
 		closureAdapters.defineIdentity(module, functions, tableSlots);
 		WasmLinearReflection.finalize(context, tableSlots, usedNatives, reachable);
-		var exceptionTagType:Null<Int> = !runtimeNeutral
-			&& WasmModuleSupport.hasExceptions(program) ? module.typeIndex({
+		var exceptionTagType:Null<Int> = (!runtimeNeutral
+			&& WasmModuleSupport.hasExceptions(program)) ? module.typeIndex({
 				parameters: [I32],
 				results: []
 			}) : null; // The module declares one tag; instruction immediates use its tag index, not this type index.
@@ -581,7 +577,7 @@ class WasmLinearModuleBuilder {
 	function finalizeExports():Void {
 		var initializer = WasmModuleSupport.hasFunction(program, "__init") ? functions.get("__init") : null,
 			clears = importedMemoryClears();
-		if (clears.length > 0 || runtimeNeutral && initializer != null)
+		if (clears.length > 0 || (runtimeNeutral && initializer != null))
 			module.start = addStart(initializer, clears);
 		else if (initializer != null)
 			module.start = initializer;

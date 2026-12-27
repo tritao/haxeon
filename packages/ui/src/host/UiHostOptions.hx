@@ -32,20 +32,20 @@ class UiHostOptions {
 	public var fonts:Null<Array<UiFontAsset>> = null;
 
 	/** Called after a successful frame render. */
-	public var onFrameRendered:Null<Void->Void> = null;
+	public var onFrameRendered:Null<() -> Void> = null;
 
 	/** Observes a host failure before `UiHost` throws it to the runner. */
-	public var onError:Null<UiHostError->Void> = null;
+	public var onError:Null<(UiHostError) -> Void> = null;
 
 	/**
 	 * Whether the application's content has loaded, such as a document it opens in the background. A capture and an
 	 * input script wait for it: frames rendered while it returns false do not count toward the capture, start its timer
 	 * or play input, so a capture shows the content, not its loading state. Null means from the first frame.
 	 */
-	public var contentReady:Null<Void->Bool> = null;
+	public var contentReady:Null<() -> Bool> = null;
 
 	/** True while application state changes without input events, such as a running simulation: each frame asks for the next. */
-	public var continuousFrames:Null<Void->Bool> = null;
+	public var continuousFrames:Null<() -> Bool> = null;
 
 	/** How often the host polls while the application has a poll callback, in times a second. */
 	public var targetFps:Float = 60.0;
@@ -68,13 +68,17 @@ class UiHostOptions {
 	/** Throws a `BindingError` for options no host can open: an empty title, a size, capacity or rate under one, a nameless font. */
 	public function validate():Void {
 		if (title == null || title.isEmpty() || width <= 0 || height <= 0 || eventQueueCapacity <= 0
-			|| !(targetFps > 0.0) || window == null || diagnostics == null)
+			|| !(targetFps > 0.0) || window == null || diagnostics == null) {
 			throw BindingError.invalidArgument("UiHostOptions", "UI host options are invalid");
-		if (fonts != null)
-			for (font in fonts)
+		}
+		if (fonts != null) {
+			for (font in fonts) {
 				if (font == null || font.name == null || font.name.isEmpty() || font.uri == null
-					|| font.uri.isEmpty())
+					|| font.uri.isEmpty()) {
 					throw BindingError.invalidArgument("UiHostOptions", "UI font asset is invalid");
+				}
+			}
+		}
 		window.validate();
 		diagnostics.validate();
 	}
@@ -188,7 +192,7 @@ class HostDiagnostics {
 		if (into == null)
 			return Err(Requires(seconds != null ? "--capture-seconds" : "--capture-allocations", "--capture"));
 		result.capture = Capture(into,
-			seconds != null ? CaptureTrigger.After(seconds) : base == null ? null : base.trigger,
+			seconds != null ? CaptureTrigger.After(seconds) : base?.trigger,
 			allocations || (base != null && base.allocations));
 		return Ok(result);
 	}
@@ -202,8 +206,9 @@ class HostDiagnostics {
 	/** Throws a `BindingError` for an empty recording path or input script path, or a negative event history. */
 	public function validate():Void {
 		if ((recordPath != null && recordPath.isEmpty()) || (inputScriptPath != null && inputScriptPath.isEmpty())
-			|| eventHistoryLimit < 0)
+			|| eventHistoryLimit < 0) {
 			throw BindingError.invalidArgument("HostDiagnostics", "Host diagnostics are invalid");
+		}
 	}
 
 	function copy():HostDiagnostics {
@@ -304,8 +309,9 @@ class WindowIcon {
 	/** An icon of `pixels`; throws when the sizes, the stride and the byte count disagree. */
 	public function new(width:Int, height:Int, stride:Int, pixels:Bytes) {
 		if (width <= 0 || height <= 0 || pixels == null || width > 0x1fffffff || stride < width * 4
-			|| height > (0x7fffffff / stride).toInt() || pixels.length != stride * height)
+			|| height > (0x7fffffff / stride).toInt() || pixels.length != stride * height) {
 			throw Exception("Window icon dimensions, stride, and byte count must agree");
+		}
 		this.width = width;
 		this.height = height;
 		this.stride = stride;
@@ -343,7 +349,7 @@ class ApplicationIconSet {
 /**
 	Where a desktop window sits, so an application can put it back there on its next run: the outer bounds in logical
 	screen pixels, and whether it is maximized. For a maximized window the bounds are the ones it restores to.
-**/
+ **/
 class WindowPlacement {
 	/** The left edge. */
 	public final x:Int;

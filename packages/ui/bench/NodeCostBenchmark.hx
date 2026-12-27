@@ -21,9 +21,9 @@ import std.text.Numbers;
  * the runtime has an allocation counter (HashLink) and 0 elsewhere.
  */
 class NodeCostBenchmark {
-	static inline var widgets:Int = 400;
-	static inline var warmFrames:Int = 20;
-	static inline var frames:Int = 60;
+	static inline final widgets:Int = 400;
+	static inline final warmFrames:Int = 20;
+	static inline final frames:Int = 60;
 
 	static function main():Int {
 		var fonts = FontCollection.create();
@@ -44,7 +44,7 @@ class NodeCostBenchmark {
 		#end
 	}
 
-	static function measure(fonts:FontCollection, kind:String, make:Int->View):Void {
+	static function measure(fonts:FontCollection, kind:String, make:(Int) -> View):Void {
 		var context = new UiContext(null, fonts), frame = new LayoutFrame(800, 600), bytes = 0.0, seconds = 0.0;
 		context.measureFrameTimings = true;
 		for (round in 0...(warmFrames + frames)) {

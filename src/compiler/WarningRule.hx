@@ -162,8 +162,7 @@ class WarningSuppressions {
 								else
 									listed.push(value);
 							default:
-								throw new compiler.core.Diagnostic
-									.CompileError(new compiler.core.Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+								throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.ANNOTATION_OR_SCHEMA,
 									'@:noWarning takes warning names as strings, each one of ${WarningRule.NAMES.join(", ")}',
 									compiler.syntax.Parser.expressionSpan(argument)));
 						}

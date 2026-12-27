@@ -77,9 +77,9 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 	/** The trigger the popup opens against. */
 	final trigger:NodeId;
 	final link:Shared<SelectionPopupLink>;
-	final onSelect:Handler<Int->Void>;
-	final onClose:Handler<Void->Void>;
-	final onActive:Handler<Int->Void>;
+	final onSelect:Handler<(Int) -> Void>;
+	final onClose:Handler<() -> Void>;
+	final onActive:Handler<(Int) -> Void>;
 
 	public function new(final options:Array<SelectOption<T>>,
 			final visibleIndices:Array<Int>,
@@ -87,9 +87,9 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 			final activeIndex:Int,
 			trigger:NodeId,
 			link:SelectionPopupLink,
-			escaping onSelect:Int->Void,
-			escaping onClose:Void->Void,
-			escaping onActive:Int->Void) {
+			escaping onSelect:(Int) -> Void,
+			escaping onClose:() -> Void,
+			escaping onActive:(Int) -> Void) {
 		this.trigger = trigger;
 		this.link = Shared(link);
 		this.onSelect = Handler(onSelect);
@@ -208,10 +208,14 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 				if (event.key == UiKey.Home) next = firstEnabledVisible();
 				else if (event.key == UiKey.End) next = lastEnabledVisible();
 				else if (event.key == UiKey.Down
-					|| event.key == UiKey.Right) next = nextEnabled(visibleIndices[optionPosition], 1);
+					|| event.key == UiKey.Right) {
+					next = nextEnabled(visibleIndices[optionPosition], 1);
+				}
 				else if (event.key == UiKey.Up
-					|| event.key == UiKey.Left) next = nextEnabled(visibleIndices[optionPosition],
-					-1);
+					|| event.key == UiKey.Left) {
+					next = nextEnabled(visibleIndices[optionPosition],
+						-1);
+				}
 				if (next < 0) return;
 				onActive.call(next);
 				var nextPosition = visiblePosition(next);
@@ -242,7 +246,9 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 	}
 
 	function firstEnabledVisible():Int {
-		for (index in visibleIndices) if (isEnabled(index)) return index;
+		for (index in visibleIndices) {
+			if (isEnabled(index)) return index;
+		}
 		return -1;
 	}
 
@@ -257,12 +263,13 @@ internal struct SelectionPopup<T:Equatable> implements Stateful<SelectionPopupSc
 	}
 
 	function visiblePosition(index:Int):Int {
-		for (position in 0...visibleIndices.length) if (visibleIndices[position] == index) return position;
+		for (position in 0...visibleIndices.length) {
+			if (visibleIndices[position] == index) return position;
+		}
 		return -1;
 	}
 
 }
-
 
 private struct SelectionPopupContent implements View implements Equatable {
 	final node:Shared<RenderNode>;

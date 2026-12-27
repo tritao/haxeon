@@ -15,13 +15,13 @@ import haxeon.audio.dsp.DspPatchBuilder;
 typedef AudioLabPresetId = String;
 
 class AudioLabPreset {
-	public static inline var Subtractive:AudioLabPresetId = "subtractive";
-	public static inline var FmBell:AudioLabPresetId = "fm-bell";
-	public static inline var DrumKit:AudioLabPresetId = "drum-kit";
-	public static inline var Bass:AudioLabPresetId = "bass";
-	public static inline var Pad:AudioLabPresetId = "pad";
-	public static inline var NoiseTexture:AudioLabPresetId = "noise";
-	public static inline var Layered:AudioLabPresetId = "layered";
+	public static inline final Subtractive:AudioLabPresetId = "subtractive";
+	public static inline final FmBell:AudioLabPresetId = "fm-bell";
+	public static inline final DrumKit:AudioLabPresetId = "drum-kit";
+	public static inline final Bass:AudioLabPresetId = "bass";
+	public static inline final Pad:AudioLabPresetId = "pad";
+	public static inline final NoiseTexture:AudioLabPresetId = "noise";
+	public static inline final Layered:AudioLabPresetId = "layered";
 
 	public static function label(id:AudioLabPresetId):String {
 		return switch (id) {

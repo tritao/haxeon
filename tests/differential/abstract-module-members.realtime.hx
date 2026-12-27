@@ -30,7 +30,6 @@ class Util {
 	public static extern inline function twice(x:Int):Int
 		return helper(x);
 
-
 }
 
 class Main {

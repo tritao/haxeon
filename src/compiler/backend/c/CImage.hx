@@ -73,8 +73,8 @@ class CImage {
 			var parameters = [for (argument in arguments) shapeType(argument)];
 			var values = [
 				for (index in 0...arguments.length)
-					arguments[index] == "p" ? 'a[$index]' : arguments[index] == "b" || arguments[index] == "c"
-					|| arguments[index] == "s"
+					arguments[index] == "p" ? 'a[$index]' : (arguments[index] == "b" || arguments[index] == "c"
+					|| arguments[index] == "s")
 					? '(${shapeType(arguments[index])})*(int*)a[$index]' : '*(${shapeType(arguments[index])}*)a[$index]'
 			];
 			var call =
@@ -113,7 +113,7 @@ class CImage {
 	 * The definitions of the pointers `names` gives for `indices` of a table, and the table the entry point fills them from:
 	 * `hlc_KIND_refs` (each pointer's address) and `hlc_KIND_ref_indices`, in index order.
 	 */
-	function references(buffer:StringBuf, type:String, kind:String, indices:Array<Int>, names:Int->String):Void {
+	function references(buffer:StringBuf, type:String, kind:String, indices:Array<Int>, names:(Int) -> String):Void {
 		indices.sort((a, b) -> a - b);
 		for (index in indices)
 			buffer.add('$type *${names(index)};\n');
@@ -194,8 +194,8 @@ class CImage {
 		buffer.add("void *hlc_functions[] = {");
 		for (slot in 0...module.slotTypes.length)
 			buffer.add((slot % 4 == 0 ? "\n\t" : " ")
-				+ (module.slotTypes[slot] >= 0
-				&& !module.native[slot] ? '(void*)${module.functionPointer(slot, usage)},' : "NULL,"));
+				+ ((module.slotTypes[slot] >= 0
+				&& !module.native[slot]) ? '(void*)${module.functionPointer(slot, usage)},' : "NULL,"));
 		buffer.add("\n\tNULL};\n\n");
 		// By C name, for the stack capture: a function the C compiler inlined is a frame when it is a generated one.
 		var named =

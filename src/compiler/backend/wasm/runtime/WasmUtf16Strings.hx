@@ -11,7 +11,7 @@ typedef Utf8String = {
 	final byteLength:Array<WasmInstruction>;
 
 	/** Pushes the byte at the offset in a local. */
-	final byteAt:Int->Array<WasmInstruction>;
+	final byteAt:(Int) -> Array<WasmInstruction>;
 
 	/** Pushes the count of UTF-16 units. */
 	final units:Array<WasmInstruction>;
@@ -20,19 +20,19 @@ typedef Utf8String = {
 /** UTF-16 coordinates over the UTF-8 storage shared by the Wasm string ABIs. */
 class WasmUtf16Strings {
 	/** The string's length in UTF-16 units, which it holds. */
-	public static function length(text:Utf8String, allocate:Void->Int, destination:Int):Array<WasmInstruction>
+	public static function length(text:Utf8String, allocate:() -> Int, destination:Int):Array<WasmInstruction>
 		return text.units.concat([LocalSet(destination)]);
 
 	/** Whether the string is ASCII, its UTF-16 units then being its bytes, as 1 or 0. */
-	public static function ascii(text:Utf8String, allocate:Void->Int, destination:Int):Array<WasmInstruction>
+	public static function ascii(text:Utf8String, allocate:() -> Int, destination:Int):Array<WasmInstruction>
 		return length(text, allocate, destination).concat([LocalGet(destination)]).concat(text.byteLength).concat([
 			I32Eq,
 			LocalSet(destination)
 		]);
 
 	/** Counts the UTF-16 units of UTF-8 bytes, for a string made from bytes whose count nothing gives. */
-	public static function count(byteLength:Array<WasmInstruction>, byteAt:Int->Array<WasmInstruction>,
-			allocate:Void->Int, destination:Int):Array<WasmInstruction> {
+	public static function count(byteLength:Array<WasmInstruction>, byteAt:(Int) -> Array<WasmInstruction>,
+			allocate:() -> Int, destination:Int):Array<WasmInstruction> {
 		var size = allocate(),
 			offset = allocate(),
 			count = allocate(),
@@ -89,7 +89,7 @@ class WasmUtf16Strings {
 	}
 
 	/** The UTF-16 unit at `index`, or `-1` outside the string: an ASCII string's byte there, read directly. */
-	public static function charCodeAt(text:Utf8String, allocate:Void->Int, index:Int,
+	public static function charCodeAt(text:Utf8String, allocate:() -> Int, index:Int,
 			destination:Int):Array<WasmInstruction> {
 		var byteLength = text.byteLength,
 			byteAt = text.byteAt,

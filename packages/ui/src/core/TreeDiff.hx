@@ -60,7 +60,7 @@ class TreeDiff {
 	/** Classifies `current` against `previous`, visiting both whole: for a comparison outside a frame. */
 	internal static function compare(previous:Null<RenderNode>, current:Null<RenderNode>):TreeDiff {
 		var previousIndex = IntNodeMap<RenderNode>(64);
-		if (previous != null) previous.walk(node -> previousIndex.set(node.id.value, node));
+		previous?.walk(node -> previousIndex.set(node.id.value, node));
 		var result = TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0,
 			previous == null && current != null, false);
 		var matched = current == null ? 0 : compareNode(current, previousIndex, result);
@@ -90,7 +90,9 @@ class TreeDiff {
 		var result = TreeDiff(0, 0, UiDirtyFlag.empty(), 0, 0, 0, 0, 0, 0, false, false);
 		frame.beginVisit();
 		var hasPriors = priors.size() > 0;
-		if (whole) visitTouched(current, true, priors, hasPriors, currentIndex, frame, result);
+		if (whole) {
+			visitTouched(current, true, priors, hasPriors, currentIndex, frame, result);
+		}
 		else {
 			for (node in frame.context.touchedNodes()) frame.mark(node, current);
 			if (hasPriors) {
@@ -102,8 +104,10 @@ class TreeDiff {
 			frame.markChangedContent(currentIndex, current);
 			if (frame.marked(current)) visitTouched(current, false, priors, hasPriors, currentIndex, frame, result);
 		}
-		if (whole ? frame.unmountUnvisited(currentIndex) : frame.unmountRemoved(currentIndex)) result.treeChanged =
-			true;
+		if (whole ? frame.unmountUnvisited(currentIndex) : frame.unmountRemoved(currentIndex)) {
+			result.treeChanged =
+				true;
+		}
 		frame.keepVisited(whole);
 		return finish(result);
 	}
@@ -235,9 +239,10 @@ class TreeDiff {
 	static function sameChildOrder(previous:RenderNode, current:RenderNode):Bool {
 		if (previous.children.length != current.children.length)
 			return false;
-		for (index in 0...current.children.length)
+		for (index in 0...current.children.length) {
 			if (previous.children[index].id.value != current.children[index].id.value)
 				return false;
+		}
 		return true;
 	}
 }
@@ -318,7 +323,7 @@ internal class TreeDiffFrame {
 	/** The node submitted with `id`: the one the last comparison replaced, or the one still indexed. */
 	internal function submittedNode(id:Int, currentIndex:IntNodeMap<RenderNode>):Null<RenderNode> {
 		var node = replaced.get(id);
-		return node != null ? node : currentIndex.get(id);
+		return node ?? currentIndex.get(id);
 	}
 
 	/** Takes out of `currentIndex` every node this whole comparison did not meet. Returns whether any left. */
@@ -374,8 +379,9 @@ internal class TreeDiffFrame {
 		var currentChildren = current.children;
 		var len = currentChildren.length;
 		if (recordedChildren.length != len) return false;
-		for (index in 0...len)
+		for (index in 0...len) {
 			if (recordedChildren[index] != currentChildren[index].id.value) return false;
+		}
 		return true;
 	}
 
@@ -410,7 +416,7 @@ internal class TreeDiffFrame {
 		if (contentIds.size() == 0) return;
 		contentIds.forEach((id, _) -> {
 			var node = currentIndex.get(id);
-			var content = node == null ? null : node.intrinsicContent;
+			var content = node?.intrinsicContent;
 			if (node != null && content != null && content.getVersion() != node.measureVersion) mark(node, root);
 		});
 	}
@@ -426,7 +432,9 @@ internal class TreeDiffFrame {
 			if (before == null || sameChildIds(before, node.children)) continue;
 			childIds.clear();
 			for (child in node.children) childIds.set(child.id.value, 0);
-			for (child in before) if (childIds.get(child) < 0) unmount(child, currentIndex);
+			for (child in before) {
+				if (childIds.get(child) < 0) unmount(child, currentIndex);
+			}
 		}
 		return removed.length > 0;
 	}
@@ -434,8 +442,9 @@ internal class TreeDiffFrame {
 	static function sameChildIds(before:Array<Int>, current:Array<RenderNode>):Bool {
 		var len = current.length;
 		if (before.length != len) return false;
-		for (index in 0...len)
+		for (index in 0...len) {
 			if (before[index] != current[index].id.value) return false;
+		}
 		return true;
 	}
 
@@ -448,7 +457,9 @@ internal class TreeDiffFrame {
 		if (submitted != null) submitted.topologyStamp = 0;
 		currentIndex.remove(id);
 		removed.push(id);
-		if (children != null) for (child in children) unmount(child, currentIndex);
+		if (children != null) {
+			for (child in children) unmount(child, currentIndex);
+		}
 	}
 
 	/** Records the shape and content of what was visited; `everything` when the visit covered the whole tree. */
@@ -497,7 +508,9 @@ internal class TreeDiffFrame {
 			if (node.resolvedHandlerCount() > 0) geometryNodes.set(id, node);
 			else if (!isNew && hasGeo) geometryNodes.remove(id);
 			if (node.visualKind == haxeon.ui.core.RenderNode.LayoutVisualKind.Custom
-				|| node.cachePolicy != CachePolicy.None) paintNodes.set(id, node);
+				|| node.cachePolicy != CachePolicy.None) {
+				paintNodes.set(id, node);
+			}
 			else if (!isNew && hasPaint) paintNodes.remove(id);
 			if (node.focusTrap) trapNodes.set(id, node);
 			else if (!isNew && hasTrap) trapNodes.remove(id);

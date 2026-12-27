@@ -7,14 +7,14 @@ import haxeon.ui.widgets.text.TextSpanRuns;
 
 /** Internal dependency owner for LiveText: the text of one live text node. */
 internal class LiveTextBinding extends NodeBinding {
-	var read:Void->StyledText;
+	var read:() -> StyledText;
 	var node:Null<LiveTextNode>;
 	var attached = false;
 	var computed:StyledText = "";
 
 	public private(set) var value:StyledText = "";
 
-	public function new(escaping read:Void->StyledText, context:BuildContext) {
+	public function new(escaping read:() -> StyledText, context:BuildContext) {
 		super(context);
 		this.read = read;
 		try evaluate(false) catch (error:Exception) {
@@ -49,7 +49,7 @@ internal class LiveTextBinding extends NodeBinding {
 
 	function boundNode():Null<RenderNode> return node;
 
-	public function rebind(escaping next:Void->StyledText):Void {
+	public function rebind(escaping next:() -> StyledText):Void {
 		if (!attached) {
 			read = next;
 			return;
@@ -122,7 +122,7 @@ internal class LiveTextNode extends RenderNode {
 	}
 
 	override public function submittedFingerprint():Int {
-		if (text != announcedText || semantics != null && semantics.label != announcedText) return fingerprint();
+		if (text != announcedText || (semantics != null && semantics.label != announcedText)) return fingerprint();
 		return fingerprintText(submittedText, semantics == null ? null : submittedText);
 	}
 

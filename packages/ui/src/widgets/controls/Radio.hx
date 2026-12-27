@@ -69,7 +69,7 @@ struct Radio implements Component implements Equatable {
 	public final style:Null<LayoutStyle>;
 
 	/** Called with `value` when the user chooses this button. */
-	public final onSelect:Null<Handler<String->Void>>;
+	public final onSelect:Null<Handler<(String) -> Void>>;
 
 	/**
 	 * A single radio button; `RadioGroup` lays out a set of them and keeps one chosen. Throws when `value` is empty.
@@ -77,12 +77,12 @@ struct Radio implements Component implements Equatable {
 	public function new(label:String,
 			value:String,
 			selected:Bool = false,
-			?onSelect:String->Void,
+			?onSelect:(String) -> Void,
 			?style:LayoutStyle,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (value == null || value.isEmpty()) throw Exception("Radio value must be non-empty");
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.value = value;
 		this.selected = selected;
 		this.enabled = enabled;
@@ -159,7 +159,7 @@ struct Radio implements Component implements Equatable {
 		if (enabled && onSelect != null) {
 			var select = (_:UiEvent) -> {
 				var handler = onSelect;
-				if (handler != null) handler.call(value);
+				handler?.call(value);
 			};
 			node.onActivate(select);
 		}

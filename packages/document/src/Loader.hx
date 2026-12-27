@@ -35,14 +35,18 @@ internal class Loader {
 		final own = [for (item in main.items) if (item.match(Nested(_))) item];
 		final scope = new DefaultScope(main.defaults, null);
 		final roots:Array<Block> = [];
-		if (main.items.length == 0) throw new ParseFailure(new Problem(main.bytes.length,
-			"Expected a block: the document is empty", file: main));
+		if (main.items.length == 0) {
+			throw new ParseFailure(new Problem(main.bytes.length,
+				"Expected a block: the document is empty", file: main));
+		}
 		switch own {
 			case [Nested(root)]:
 				final inner = new DefaultScope(root.defaults, scope);
-				for (item in main.items) switch item {
-					case Include(directive): include(directive, root, inner, root.children);
-					default:
+				for (item in main.items) {
+					switch item {
+						case Include(directive): include(directive, root, inner, root.children);
+						default:
+					}
 				}
 				settle(root, scope);
 				roots.push(root);
@@ -55,17 +59,21 @@ internal class Loader {
 		final file = new SourceFile(path, text);
 		new Parser(file).document();
 		files.push(file);
-		for (rule in file.defaults) for (reference in rule.blockReferences) references.push(reference);
+		for (rule in file.defaults) {
+			for (reference in rule.blockReferences) references.push(reference);
+		}
 		return file;
 	}
 
 	function expand(items:Array<Item>, parent:Null<Block>, scope:DefaultScope, into:Array<Block>):Void {
-		for (item in items) switch item {
-			case Nested(block):
-				settle(block, scope);
-				into.push(block);
-			case Include(directive): include(directive, parent, scope, into);
-			case Assign(_) | Defaults(_):
+		for (item in items) {
+			switch item {
+				case Nested(block):
+					settle(block, scope);
+					into.push(block);
+				case Include(directive): include(directive, parent, scope, into);
+				case Assign(_) | Defaults(_):
+			}
 		}
 	}
 
@@ -83,7 +91,9 @@ internal class Loader {
 			ids.set(id, block);
 		}
 		for (reference in block.blockReferences) references.push(reference);
-		for (rule in block.defaults) for (reference in rule.blockReferences) references.push(reference);
+		for (rule in block.defaults) {
+			for (reference in rule.blockReferences) references.push(reference);
+		}
 		block.scope = scope;
 		expand(block.body, block, block.defaults.length == 0 ? scope : new DefaultScope(block.defaults, scope),
 			block.children);
@@ -94,11 +104,15 @@ internal class Loader {
 		final resolver = resolve;
 		if (resolver == null) return;
 		final target = directive.target;
-		if (!relative(target)) reject(directive,
-			'Invalid import "$target": write a relative path with "/" between its parts');
+		if (!relative(target)) {
+			reject(directive,
+				'Invalid import "$target": write a relative path with "/" between its parts');
+		}
 		final path = normalize(directory(directive.file.path), target);
-		if (stack.contains(path)) reject(directive,
-			"Import cycle: " + stack.concat([path]).map(named).join(" -> "));
+		if (stack.contains(path)) {
+			reject(directive,
+				"Import cycle: " + stack.concat([path]).map(named).join(" -> "));
+		}
 		final home = homes.get(path);
 		if (home != null) {
 			// Two files may both ask for a catalog they share.

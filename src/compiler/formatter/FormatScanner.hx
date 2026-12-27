@@ -471,7 +471,7 @@ class FormatScanner {
 		return code >= "0".code && code <= "9".code;
 
 	static inline function isAsciiLetter(code:Int):Bool
-		return code >= "A".code && code <= "Z".code || code >= "a".code && code <= "z".code;
+		return (code >= "A".code && code <= "Z".code) || (code >= "a".code && code <= "z".code);
 
 	static inline function isIdentifierStart(code:Int):Bool
 		return isAsciiLetter(code) || code == "_".code;
@@ -480,7 +480,7 @@ class FormatScanner {
 		return isIdentifierStart(code) || isDigit(code);
 
 	static inline function isHexDigit(code:Int):Bool
-		return isDigit(code) || code >= "A".code && code <= "F".code || code >= "a".code && code <= "f".code;
+		return isDigit(code) || (code >= "A".code && code <= "F".code) || (code >= "a".code && code <= "f".code);
 
 	static inline function isBinaryDigit(code:Int):Bool
 		return code == "0".code || code == "1".code;

@@ -724,7 +724,7 @@ class HxiValidator {
 		an @inout u32 count that goes in as its capacity and comes back as the
 		number of elements written. Otherwise its capacity is a count passed by
 		value.
-	**/
+	 **/
 	static function validateOutputArray(array:{name:String, countParameter:String, span:SourceSpan},
 			parameters:Array<HxiParameter>, abi:HxiAbi):Bool {
 		var count = Lambda.find(parameters, parameter -> parameter.name == array.countParameter);

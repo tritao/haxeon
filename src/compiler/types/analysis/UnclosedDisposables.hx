@@ -55,7 +55,7 @@ class UnclosedDisposables {
 		var disposableType = TInstance(NominalKind.Interface, DISPOSABLE_ID, []);
 		// Each local that is a view of another, with that one.
 		var views:Array<{view:String, owner:String}> = [];
-		var markEscaped:TypedExprId->Void = _ -> {};
+		var markEscaped:(TypedExprId) -> Void = _ -> {};
 		var markEscapedExcept:(TypedExprId, Null<String>, Null<String>) -> Void = (_, _, _) -> {};
 
 		function isDisposeOrClose(method:String):Bool
@@ -72,8 +72,8 @@ class UnclosedDisposables {
 					switch body.exprKindAt(id) {
 						case KLocal:
 							var text = body.locals[body.exprArg0At(id)].text;
-							return viewed && text != "this"
-								&& !Lambda.exists(members, member -> isBorrowed(session, body, member)) ? text : null;
+							return (viewed && text != "this"
+								&& !Lambda.exists(members, member -> isBorrowed(session, body, member))) ? text : null;
 						case KField | KMethodCall if (body.exprKindAt(id) == KField || isGetterCall(body, id)):
 							if (members.length == 0
 								&& disposableElement(session, body.types[body.exprTypeAt(id)], disposableType) == null)

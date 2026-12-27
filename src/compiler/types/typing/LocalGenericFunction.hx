@@ -93,7 +93,7 @@ class LocalGenericFunction {
 		}
 		var familySpan = b.exprSpanAt(familyId),
 			familyType = b.exprTypeAt(familyId),
-			emitFamily:TypedBodyBuilder->TypedExprId = switch b.exprKindAt(familyId) {
+			emitFamily:(TypedBodyBuilder) -> TypedExprId = switch b.exprKindAt(familyId) {
 				case KLocal:
 					var loc = b.localAt(b.exprArg0At(familyId)),
 						stable = b.exprStableFlowAt(familyId);
@@ -121,34 +121,34 @@ class LocalGenericFunction {
 	 * Resolves the closure of the family for `substitutions`, as `type`, returning an emitter for `TypedBodyBuilder`.
 	 * Where the type arguments name the enclosing body's type parameters, the variant is the elaboration pass's to select.
 	 */
-	function selectedEmitter(session:TypingSession, @:escaping emitFamily:TypedBodyBuilder->TypedExprId,
+	function selectedEmitter(session:TypingSession, @:escaping emitFamily:(TypedBodyBuilder) -> TypedExprId,
 			span:SourceSpan, substitutions:Map<String, CompilerType>,
-			type:CompilerType):TypedBodyBuilder->TypedExprId {
-				var actuals = [
-					for (parameter in parameters)
-						session.monomorphs.closeReached(requiredType(substitutions, parameter))
-				];
-				if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter)) {
-					var resolved = resolveCallee(session, substitutions);
-					return tb -> session.representation.boundaryCastId(tb,
-						tb.emitAbiCastId(tb.emitIndexIds(emitFamily(tb), tb.emitIntLiteral(resolved.index, TInt, span),
-						TDynamic, span), resolved.type, span),
-						type);
-				}
-				return tb -> session.representId(tb, [type].concat(actuals), [emitFamily(tb)], Converts, type, span,
-					(eb, types, valueIds) -> {
-						var represented = substitutions.copy();
-						for (index in 0...parameters.length)
-							represented.set(parameters[index], types[index + 1]);
-						var resolved = resolveCallee(session, represented),
-							vSpan = eb.exprSpanAt(valueIds[0]);
-						return session.representation.boundaryCastId(eb,
-							eb.emitAbiCastId(eb.emitIndexIds(valueIds[0],
-							eb.emitIntLiteral(resolved.index, TInt, vSpan),
-							TDynamic, vSpan), resolved.type, vSpan),
-							types[0]);
-					});
-			}
+			type:CompilerType):(TypedBodyBuilder) -> TypedExprId {
+		var actuals = [
+			for (parameter in parameters)
+				session.monomorphs.closeReached(requiredType(substitutions, parameter))
+		];
+		if (!Lambda.exists(actuals, TypeRepresentation.mentionsTypeParameter)) {
+			var resolved = resolveCallee(session, substitutions);
+			return tb -> session.representation.boundaryCastId(tb,
+				tb.emitAbiCastId(tb.emitIndexIds(emitFamily(tb), tb.emitIntLiteral(resolved.index, TInt, span),
+				TDynamic, span), resolved.type, span),
+				type);
+		}
+		return tb -> session.representId(tb, [type].concat(actuals), [emitFamily(tb)], Converts, type, span,
+			(eb, types, valueIds) -> {
+				var represented = substitutions.copy();
+				for (index in 0...parameters.length)
+					represented.set(parameters[index], types[index + 1]);
+				var resolved = resolveCallee(session, represented),
+					vSpan = eb.exprSpanAt(valueIds[0]);
+				return session.representation.boundaryCastId(eb,
+					eb.emitAbiCastId(eb.emitIndexIds(valueIds[0],
+					eb.emitIntLiteral(resolved.index, TInt, vSpan),
+					TDynamic, vSpan), resolved.type, vSpan),
+					types[0]);
+			});
+	}
 
 	function resolveCallee(session:TypingSession,
 			substitutions:Map<String, CompilerType>):{

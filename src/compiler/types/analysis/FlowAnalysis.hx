@@ -106,7 +106,7 @@ class FlowAnalysis {
 			scope.invalidateAllExpressions();
 	}
 
-	public static function mayHaveEffectId(b:TypedBodyBuilder, id:TypedExprId, isPureCall:String->Bool):Bool {
+	public static function mayHaveEffectId(b:TypedBodyBuilder, id:TypedExprId, isPureCall:(String) -> Bool):Bool {
 		return switch b.exprKindAt(id) {
 			case KIntLiteral | KInt64Literal | KFloatLiteral | KStringLiteral | KRuntimeDataAddress | KBoolLiteral
 				| KEnumLiteral | KNullLiteral | KVoidLiteral | KLocal | KCaptured | KClassRef | KStaticField
@@ -158,7 +158,7 @@ class FlowAnalysis {
 		};
 	}
 
-	static function anyEffectPool(b:TypedBodyBuilder, start:Int, count:Int, isPureCall:String->Bool):Bool {
+	static function anyEffectPool(b:TypedBodyBuilder, start:Int, count:Int, isPureCall:(String) -> Bool):Bool {
 		for (i in 0...count)
 			if (mayHaveEffectId(b, b.poolAt(start + i), isPureCall))
 				return true;
@@ -323,8 +323,8 @@ class FlowAnalysis {
 			case TAbstract(_, _, representation) if (isScalar(representation) || representation.match(TString)): known;
 			case TAbstract(_, _, _): isScalar(target) ? known : target;
 			default:
-				Monomorphs.isUnbound(known) ? target : isScalar(known) || isScalar(target)
-					|| session.relations.isAssignable(known, target) ? known : target;
+				Monomorphs.isUnbound(known) ? target : (isScalar(known) || isScalar(target)
+					|| session.relations.isAssignable(known, target)) ? known : target;
 		};
 	}
 
@@ -375,8 +375,8 @@ class FlowAnalysis {
 		var entry = mapEntryPlaceId(b, mapId, keyId, scope, false),
 			refined = entry == null ? null : scope.resolveExpression(entry);
 		// An entry proved null has no value of its own to read.
-		return withViewsId(b, scope, entry, b.emitMapGetIds(mapId, keyId, refined == null
-			|| refined.match(TNull) ? CompilerTypes.nullable(value) : refined, span));
+		return withViewsId(b, scope, entry, b.emitMapGetIds(mapId, keyId, (refined == null
+			|| refined.match(TNull)) ? CompilerTypes.nullable(value) : refined, span));
 	}
 
 	/** `id`, a read of `place`, with the views flow has proved of the place in `scope`. */

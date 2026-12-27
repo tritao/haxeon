@@ -116,8 +116,8 @@ class WasmLinearTargetIr {
 		var scalarScratch = new compiler.ir.IrPassScratch();
 		flattened.functions = [for (fn in flattened.functions) {
 			var signature = abi.signatures.get(fn.symbol.symbolId());
-			signature != null
-				&& signature.throwsReceiver ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
+			(signature != null
+				&& signature.throwsReceiver) ? fn : compiler.ir.passes.scalars.IrScalarReplacement.rewriteBody(fn,
 				physicalObjects, scalarScratch, true);
 		}];
 		abi.validate(flattened);

@@ -39,12 +39,10 @@ class NavigationController implements Observable {
 		get return entries.length;
 	}
 
-
 	/** The shown screen. */
 	public var top:NavigationEntry {
 		get return entries[entries.length - 1];
 	}
-
 
 	/** Shows `entry` on top, sliding in from the right. */
 	public function push(entry:NavigationEntry):Void {
@@ -99,5 +97,5 @@ class NavigationController implements Observable {
  */
 typedef NavigationEntry = {
 	id:String,
-	build:NavigationController->View
+	build:(NavigationController) -> View
 };

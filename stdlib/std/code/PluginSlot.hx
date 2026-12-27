@@ -73,8 +73,6 @@ class PluginSlot {
 		get return retirementBacklog.length;
 	}
 
-
-
 	/** Starts `plugin`, which owns `module` when one is given, as the first generation. */
 	public function activate(plugin:Plugin, ?module:Dynamic):Void {
 		validateCandidate(plugin, module);

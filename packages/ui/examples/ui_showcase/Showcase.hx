@@ -35,16 +35,16 @@ import std.bytes.Bytes;
  * display lists, and renderer state stay behind their Haxe types.
  */
 class Showcase implements Disposable {
-	public static inline var LOGICAL_WIDTH:Float = 900.0;
-	public static inline var LOGICAL_HEIGHT:Float = 650.0;
-	static inline var HEADER_X:Float = 244.0;
-	static inline var HEADER_Y:Float = 20.0;
-	static inline var HEADER_WIDTH:Float = 632.0;
-	static inline var HEADER_HEIGHT:Float = 76.0;
-	static inline var IMAGE_TEXTURE_SIZE:Int = 256;
-	static inline var IMAGE_TEXTURE_CELLS:Int = 6;
-	public static inline var TARGET_FPS:Float = 60.0;
-	public static inline var STATUS_REFRESH_SECONDS:Float = 0.25;
+	public static inline final LOGICAL_WIDTH:Float = 900.0;
+	public static inline final LOGICAL_HEIGHT:Float = 650.0;
+	static inline final HEADER_X:Float = 244.0;
+	static inline final HEADER_Y:Float = 20.0;
+	static inline final HEADER_WIDTH:Float = 632.0;
+	static inline final HEADER_HEIGHT:Float = 76.0;
+	static inline final IMAGE_TEXTURE_SIZE:Int = 256;
+	static inline final IMAGE_TEXTURE_CELLS:Int = 6;
+	public static inline final TARGET_FPS:Float = 60.0;
+	public static inline final STATUS_REFRESH_SECONDS:Float = 0.25;
 
 	final list:DisplayList;
 	final renderer:Renderer;
@@ -160,7 +160,7 @@ class Showcase implements Disposable {
 	@:allow(ShowcaseApp)
 	function new(fonts:FontCollection, ?multilingualText:String, ownsFonts:Bool = true) {
 		this.ownsFonts = ownsFonts;
-		benchmarkBaseText = multilingualText == null ? "NativeKit — مرحبا — שלום — こんにちは 👋" : multilingualText;
+		benchmarkBaseText = multilingualText ?? "NativeKit — مرحبا — שלום — こんにちは 👋";
 		resources = [];
 		list = DisplayList.create();
 		renderer = Renderer.create();
@@ -553,9 +553,10 @@ class Showcase implements Disposable {
 		canvas.drawText(title, headerBounds.x + 26.0, headerBounds.y + 26.0);
 		canvas.drawText(subtitle, headerBounds.x + 28.0, headerBounds.y + 54.0);
 		var status = statusLayout;
-		if (headerBounds.width >= 540.0 && status != null)
+		if (headerBounds.width >= 540.0 && status != null) {
 			canvas.drawText(status, headerBounds.x + headerBounds.width - 254.0,
 				headerBounds.y + 14.0);
+		}
 
 		fillMapped(canvas, vectorCardPath, 244.0, 108.0, 306.0, 236.0, vectorBounds, card);
 		canvas.drawText(vectorLabel, vectorBounds.x + 18.0, vectorBounds.y + 24.0);
@@ -647,8 +648,7 @@ class Showcase implements Disposable {
 		canvas.drawText(footerLabel, footerBounds.x + 18.0, footerBounds.y + 19.0);
 		canvas.restore();
 		canvas.update(list);
-		if (replacedCaret != null)
-			replacedCaret.dispose();
+		replacedCaret?.dispose();
 	}
 
 	@:allow(ShowcaseApp)
@@ -793,7 +793,7 @@ class Showcase implements Disposable {
 
 	static function checkerImage(width:Int, height:Int):Image {
 		var pixels = Bytes.alloc(width * height * 4);
-		for (y in 0...height)
+		for (y in 0...height) {
 			for (x in 0...width) {
 				var cellX = (x * IMAGE_TEXTURE_CELLS / width).toInt();
 				var cellY = (y * IMAGE_TEXTURE_CELLS / height).toInt();
@@ -804,6 +804,7 @@ class Showcase implements Disposable {
 				pixels.set(offset + 2, bright ? 239 : 161);
 				pixels.set(offset + 3, 255);
 			}
+		}
 		return Image.create(width, height, ImageFormat.Rgba8, pixels);
 	}
 

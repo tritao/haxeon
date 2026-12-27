@@ -4,7 +4,7 @@ import compiler.Compiler;
 	A package-scoped root that is also a plain root (as `haxeon build` passes a dependency's sources) serves its files
 	only as the modules their package declarations name: `lib/Runner.hx` declaring `package app` is app.Runner, so
 	`Runner.Scene` must not load it a second time as a root-package `Runner`.
-**/
+ **/
 class PackageRootModuleMain {
 	static function main():Void {
 		var compiler = new Compiler("stdlib");

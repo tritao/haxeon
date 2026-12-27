@@ -41,8 +41,6 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 	@:allow(haxeon.ui.core.BuildContext) var builtWidth:Float = 0.0;
 	@:allow(haxeon.ui.core.BuildContext) var builtHeight:Float = 0.0;
 
-
-
 	@:allow(haxeon.ui.core.BuildContext) var mounted:Bool = true;
 
 	public private(set) var disposed:Bool = false;
@@ -69,8 +67,9 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			sheets:Null<StyleScope>) {
 		super();
 		if (resourceId.rawValue <= 0 || identityId <= 0 || context == null
-			|| component == null)
+			|| component == null) {
 			throw Exception("A render scope requires an identity, lifetime, context and component");
+		}
 		this.component = component;
 		capturedSlot = slot;
 		capturedParent = parent;
@@ -127,7 +126,7 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		pending = false;
 		forced = false;
 		var previous = root;
-		var parent = previous == null ? null : previous.parent;
+		var parent = previous?.parent;
 		var slot = previous == null || parent == null ? -1 : parent.children.indexOf(previous);
 		// The body builds a fresh root: take the caller's modifiers off the old one, outermost first, so what moves to
 		// the new root is only what earlier callers added by hand.
@@ -138,18 +137,21 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 			if (previous != null) context.beforeComponentScopeChange(this, previous);
 			next = context.buildComponentScope(this, rootId);
 			// The frame's root may be any view, whose root takes whatever ID it builds.
-			if (next == null || !next.id.equals(rootId) && !context.isFrameRoot(this) || next.parent != null
-				&& !(next == previous && next.parent == parent))
+			if (next == null || (!next.id.equals(rootId) && !context.isFrameRoot(this)) || (next.parent != null
+				&& !(next == previous && next.parent == parent))) {
 				throw Exception("A render scope body must produce its reserved, unparented root");
+			}
 			var existing = next.scopeOwner();
 			// The frame's root may be built by a plain view, as an ordinary node; nothing resolves the top through an owner.
 			if ((existing == null || existing.disposed || existing.sameSlot(this))
-				&& (next.canOwnScope() || !context.isFrameRoot(this))) next.setScopeOwner(this);
+				&& (next.canOwnScope() || !context.isFrameRoot(this))) {
+				next.setScopeOwner(this);
+			}
 			boundary.reset(next);
 			if (previous != null) {
 				if (next != previous) {
 					if (previous.parent != null) previous.parent.replaceChild(previous, next);
-					else if (parent != null) parent.insertChild(slot, next);
+					else parent?.insertChild(slot, next);
 				} else if (parent != null && next.parent == null) {
 					parent.insertChild(slot, next);
 				}
@@ -336,7 +338,9 @@ internal class ComponentScope extends ReactiveDependencySet implements Disposabl
 		var ancestor = parentScope;
 		while (ancestor != null) {
 			if (!ancestor.disposed && context.stateStore.ownsResource(ResourceId.scope(ancestor.resourceId),
-				ResourceId.scope(resourceId))) return true;
+				ResourceId.scope(resourceId))) {
+				return true;
+			}
 			ancestor = ancestor.parentScope;
 		}
 		return false;

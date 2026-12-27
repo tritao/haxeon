@@ -50,14 +50,14 @@ class Circuit {
 		"###############"
 	];
 
-	public static inline var width = 15;
-	public static inline var height = 11;
-	public static inline var ticksPerSecond = 120;
+	public static inline final width = 15;
+	public static inline final height = 11;
+	public static inline final ticksPerSecond = 120;
 
-	static inline var playerStepsPerTile = 17;
-	static inline var droneStepsPerTile = 51;
-	static inline var captureDistance = 0.6;
-	static inline var captureDistanceSquared = captureDistance * captureDistance;
+	static inline final playerStepsPerTile = 17;
+	static inline final droneStepsPerTile = 51;
+	static inline final captureDistance = 0.6;
+	static inline final captureDistanceSquared = captureDistance * captureDistance;
 
 	/** The layout's tiles, row by row, as a round starts. */
 	static final startTiles = [for (row in layout)
@@ -104,9 +104,10 @@ class Circuit {
 
 	static function countNodes():Int {
 		var count = 0;
-		for (tile in startTiles)
+		for (tile in startTiles) {
 			if (tile == Node)
 				count++;
+		}
 		return count;
 	}
 
@@ -128,7 +129,7 @@ class Circuit {
 	public function dronePosition():Position return {x: drone.x(), y: drone.y()};
 
 	/** Advances one simulation tick and emits transitions in gameplay order. */
-	public function step(emit:CircuitEvent->Void):Void {
+	public function step(emit:(CircuitEvent) -> Void):Void {
 		if (state != Playing || (queued == Stopped && heading == Stopped))
 			return;
 
@@ -162,7 +163,7 @@ class Circuit {
 			emit(NodeCollected);
 	}
 
-	function finish(outcome:RoundOutcome, emit:CircuitEvent->Void):Void {
+	function finish(outcome:RoundOutcome, emit:(CircuitEvent) -> Void):Void {
 		state = Finished(outcome);
 		emit(RoundFinished(outcome));
 	}

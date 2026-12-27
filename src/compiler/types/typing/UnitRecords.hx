@@ -308,7 +308,7 @@ class UnitRecords {
 	 * `rename` for the function made from it, and its lint facts. Its anonymous types are recorded where they are used again
 	 * (`TypingOutput.replayInto`).
 	 */
-	public function replayInto(target:UnitRecords, rename:String->String):Void {
+	public function replayInto(target:UnitRecords, rename:(String) -> String):Void {
 		mergeRenamedLintFactsInto(target, rename);
 		var opened = openedStructures;
 		if (opened != null)
@@ -342,7 +342,7 @@ class UnitRecords {
 	 * Adds these records' lint facts to `target`, each as the unit `rename` gives for the one that recorded it: a function made
 	 * from a generic body, or the body checked alone its lambdas are written in.
 	 */
-	public function mergeRenamedLintFactsInto(target:UnitRecords, rename:String->String):Void {
+	public function mergeRenamedLintFactsInto(target:UnitRecords, rename:(String) -> String):Void {
 		var facts = lint;
 		if (facts == null || facts.isEmpty())
 			return;

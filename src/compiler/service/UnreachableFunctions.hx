@@ -300,8 +300,8 @@ class TypedReachabilityIndex {
 		for (fn in exactFunctions)
 			if (!fn.isStatic && fn.owner != null) {
 				var owner:String = fn.owner;
-				var short = UnreachableFunctions.shortNameOf(fn.origin != null
-					&& fn.originKind != FunctionOriginKind.Lambda ? fn.origin : fn.name);
+				var short = UnreachableFunctions.shortNameOf((fn.origin != null
+					&& fn.originKind != FunctionOriginKind.Lambda) ? fn.origin : fn.name);
 				recordMethod(owner, short, fn.name);
 			}
 
@@ -1788,8 +1788,8 @@ private class TypedReachability {
 							var className = id.name;
 							dispatch(className, false, short);
 							// Specialized generic method calls or methods whose canonical name differs from `className.short`.
-							if (fnName.indexOf("$generic:") >= 0 || index.exactFunctions.exists(fnName)
-								&& !index.classMethods.exists(className))
+							if (fnName.indexOf("$generic:") >= 0 || (index.exactFunctions.exists(fnName)
+								&& !index.classMethods.exists(className)))
 								enqueue(fnName);
 						case TInstance(NominalKind.Interface, id, _):
 							dispatch(id.name, true, short);

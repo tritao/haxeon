@@ -118,7 +118,7 @@ class StructureRelations {
 					return false;
 				for (field in expectedFields) {
 					var own = fieldNamed(actualFields, field.name);
-					if (own == null || own.optional != field.optional || own.isFinal && !field.isFinal
+					if (own == null || own.optional != field.optional || (own.isFinal && !field.isFinal)
 						|| !TypeRelations.equals(own.type, field.type))
 						return false;
 				}
@@ -188,8 +188,8 @@ class StructureRelations {
 				return own.readOnly == true && isMethod(own) ? MethodForVar : InconsistentAccess;
 			// `Dynamic` is the same as any type there, as Haxe's `EqBothDynamic` makes it.
 			var ownType = nonNullable(own.type), fieldType = nonNullable(field.type);
-			return ownType.match(TDynamic) || fieldType.match(TDynamic)
-				|| relations.withVariance(ownType, fieldType) ? Converts : FieldType;
+			return (ownType.match(TDynamic) || fieldType.match(TDynamic)
+				|| relations.withVariance(ownType, fieldType)) ? Converts : FieldType;
 		}
 		if (isFinalField(own) != isFinalField(field))
 			return FinalInvariance;

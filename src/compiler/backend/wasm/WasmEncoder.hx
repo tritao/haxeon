@@ -914,8 +914,8 @@ class WasmEncoder {
 		while (true) {
 			var byte = haxe.Int64.toInt(value) & 0x7f;
 			value = haxe.Int64.shr(value, 7);
-			var last = haxe.Int64.compare(value, zero) == 0 && byte & 0x40 == 0
-				|| haxe.Int64.compare(value, minusOne) == 0 && byte & 0x40 != 0;
+			var last = (haxe.Int64.compare(value, zero) == 0 && byte & 0x40 == 0)
+				|| (haxe.Int64.compare(value, minusOne) == 0 && byte & 0x40 != 0);
 			output.writeByte(last ? byte : byte | 0x80);
 			if (last)
 				return;

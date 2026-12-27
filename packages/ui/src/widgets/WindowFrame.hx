@@ -14,7 +14,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 
 /** Invisible native resize regions, disabled while maximized or fullscreen. */
 struct WindowFrame implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("window-frame");
+	static final SlotKey = Key("window-frame");
 
 	final child:Child;
 	final controls:Shared<WindowControls>;

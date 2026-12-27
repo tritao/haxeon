@@ -112,7 +112,6 @@ class IrTypedDispatch {
 	public static function adapterName(dispatch:String, object:String):String
 		return ADAPTER_PREFIX + dispatch.length + ":" + dispatch + ":" + object.length + ":" + object;
 
-
 	/** Select the value ABI after physical value layouts are known, including nongeneric contracts. */
 	public static function rewriteValueCalls(functions:Array<IrFunction>, objects:Array<IrObject>,
 			interfaces:Array<IrInterface>):Array<IrFunction>
@@ -125,7 +124,7 @@ class IrTypedDispatch {
 	 * dispatcher. A method value is rewritten only for an interface that is a contract (`isContract`, by name). Whether any row
 	 * changes; the rows change in place only when `edit`.
 	 */
-	public static function rewriteBodyValueCalls(body:IrBody, isValue:IrType->Bool, isContract:String->Bool,
+	public static function rewriteBodyValueCalls(body:IrBody, isValue:(IrType) -> Bool, isContract:(String) -> Bool,
 			edit:Bool):Bool {
 		var changed = false;
 		for (block in 0...body.blockCount()) {

@@ -79,7 +79,7 @@ class TooltipContentTests {
 
 	/** Submits frames of `seconds` each until `done` holds or `limit` frames pass; returns the last tree. */
 	static function settle(ui:UiContext, view:View, frame:LayoutFrame, seconds:Float, limit:Int,
-			done:RenderNode->Bool):RenderNode {
+			done:(RenderNode) -> Bool):RenderNode {
 		var root:Null<RenderNode> = null;
 		for (_ in 0...limit) {
 			frame.deltaSeconds = seconds;
@@ -131,7 +131,9 @@ class TooltipContentTests {
 		var key = "scoped-tooltip-" + mode;
 		// The box's first width is written once the first frame resolves, which runs the scope again alone.
 		var root = ui.submit(new KeyedRoot(key, view), frame);
-		if (mode != "feedback") for (_ in 0...2) root = ui.submit(new KeyedRoot(key, view), frame);
+		if (mode != "feedback") {
+			for (_ in 0...2) root = ui.submit(new KeyedRoot(key, view), frame);
+		}
 		var builds = viewBuilds, runs = mode == "feedback" ? 1 : bodyRuns;
 		if (mode != "feedback") bump.value = 1;
 		for (_ in 0...3) root = ui.submit(new KeyedRoot(key, view), frame);
@@ -176,9 +178,9 @@ class TooltipContentTests {
 		var clicks = 0;
 		var target = new Tooltip(new Button("Previous", null, () -> clicks++), new Text("Previous hint"));
 		var source = new Tooltip(new Button("Next"), new Text("Hint"));
-		var pair = new haxeon.ui.widgets.layout.Column([
-			new haxeon.ui.widgets.Keyed("target", target),
-			new haxeon.ui.widgets.Keyed("source", source)
+		var pair = new Column([
+			new Keyed("target", target),
+			new Keyed("source", source)
 		]);
 		root = ui.submit(pair, frame);
 		var sourceBounds = root.children[1].children[0].globalBounds();
@@ -194,7 +196,7 @@ class TooltipContentTests {
 			&& py < (targetBounds.y + targetBounds.height).min(overlayBounds.y + overlayBounds.height),
 			"the regression fixture must overlap the neighbouring button");
 		var path = ui.events.hitTestPath(px, py);
-		check(path.indexOf(root.children[0]) >= 0 && path.indexOf(overlay) < 0,
+		check(path.contains(root.children[0]) && !path.contains(overlay),
 			"the tooltip intercepted its neighbour's hit target");
 		ui.pointerMove(px, py);
 		ui.pointerDown(px, py, 0);

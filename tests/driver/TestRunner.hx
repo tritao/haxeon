@@ -77,7 +77,6 @@ class TestRunner {
 	/** `--check-reuse`: programs are also rebuilt warm, and every compile checks what it reuses (`CompileOptions.checkReuse`). */
 	public var checkReuse = false;
 
-
 	/**
 	 * `--check-isolation`: each program is also compiled in a compile server started for it alone, and must come out byte for byte as
 	 * it does in the shared server, after whatever that server compiled before. A difference is state one compile left in the process
@@ -644,7 +643,7 @@ class TestRunner {
 	/**
 		Compiles each program only the Wasm suites run for wasm32 and Wasm GC, `jobs` at a time, and runs none: a language rule
 		that rejects one fails here, not first in those suites.
-	**/
+	 **/
 	public function compileWasmOnlyPrograms(programs:Array<WasmOnlyProgram>, jobs:Int):Int {
 		var builds = [for (program in programs) for (target in ["wasm32", "wasm-gc"]) {program: program,
 			target: target}];

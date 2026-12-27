@@ -38,7 +38,6 @@ function main() {
 	expectStatus(haxeon(["run"], fresh, log), 0, log, "running the fresh project");
 	expectText(log, "fresh ran", "the fresh project's output");
 
-
 	// A JSON project with a path dependency on a JSON package, migrated.
 	var app = '$work/app', lib = '$work/lib';
 	write(lib, "haxeon.json", '{"version": 1, "package": {"name": "greet"}, "sourceRoots": ["src"]}\n');

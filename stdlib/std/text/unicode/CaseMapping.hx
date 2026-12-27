@@ -8,7 +8,7 @@ import std.text.unicode.Unicode;
 	Unicode's default case conversion (the Unicode Standard, 3.13): each code point's full mapping where SpecialCasing has
 	an unconditional one (`ß` uppercases to `SS`, `İ` lowercases to `i̇`), else its simple one, and Final_Sigma: a capital
 	sigma lowercases to `ς` at the end of a word, else to `σ`. No language's own rules (Turkish, Lithuanian) apply.
-**/
+ **/
 internal class CaseMapping {
 	static inline final CAPITAL_SIGMA = 0x3A3;
 	static inline final SMALL_SIGMA = 0x3C3;
@@ -49,7 +49,7 @@ internal class CaseMapping {
 	/**
 		Whether the sigma from `start` to `after` ends a word, as Final_Sigma says: a cased letter comes before it and none
 		after it, case-ignorable code points between them skipped.
-	**/
+	 **/
 	static function finalSigma(text:String, start:Int, after:Int):Bool {
 		var before = false, at = start;
 		while (at > 0) {

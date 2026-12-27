@@ -2,7 +2,7 @@ package haxeon.canvas;
 
 /** Six-value affine transform using x'=a*x+c*y+tx and y'=b*x+d*y+ty. */
 struct Transform2D implements Hashable implements Diffable {
-	static inline var InvertibilityEpsilon:Float = 0.000001;
+	static inline final InvertibilityEpsilon:Float = 0.000001;
 
 	/** The horizontal scale component. */
 	public final a:Float;

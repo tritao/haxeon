@@ -384,8 +384,8 @@ class IrJumpThreading {
 				// A target with phis gets an input for the new edge, so a predecessor that already reaches it (it would then have
 				// two edges in) is not threaded there.
 				if (targetBlock < 0 || from == id || from == target
-					|| blockHasPhis(body, targetBlock) && (bodyReaches(body, indexOf(from), target)
-					|| threaded(from, target)))
+					|| (blockHasPhis(body, targetBlock) && (bodyReaches(body, indexOf(from), target)
+					|| threaded(from, target))))
 					continue;
 				threads.push(from);
 				threads.push(id);

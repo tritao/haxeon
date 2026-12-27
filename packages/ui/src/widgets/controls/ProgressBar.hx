@@ -81,7 +81,9 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 		this.styleId = styleId;
 		if (!finite(value)
 			|| !finite(minimum) || !finite(maximum)
-			|| maximum <= minimum) throw Exception("Progress values and range are invalid");
+			|| maximum <= minimum) {
+			throw Exception("Progress values and range are invalid");
+		}
 		this.label = label;
 		this.value = value.clamp(minimum, maximum);
 		this.minimum = minimum;
@@ -93,7 +95,6 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 
 	public function kind():StyleType
 		return Kind;
-
 
 	public function createState(context:BuildContext):ProgressPainter
 		return ProgressPainter(context.animations, (value - minimum) / (maximum - minimum));
@@ -123,7 +124,7 @@ struct ProgressBar implements Stateful<ProgressPainter> implements Equatable {
 		return node;
 	}
 
-	static function defaultStyle(tokens:haxeon.ui.theme.ThemeTokens):LayoutStyle {
+	static function defaultStyle(tokens:ThemeTokens):LayoutStyle {
 		var result = LayoutStyle {
 			width = LayoutAxis.fixed(tokens.progressWidth),
 			height = LayoutAxis.fixed(tokens.progressThickness)
@@ -227,8 +228,7 @@ class ProgressPainter implements Disposable {
 	}
 
 	function stopLoop():Void {
-		if (loopRegistration != null)
-			loopRegistration.cancel();
+		loopRegistration?.cancel();
 		loopRegistration = null;
 	}
 }

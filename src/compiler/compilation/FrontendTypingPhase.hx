@@ -182,7 +182,7 @@ class FrontendTypingPhase {
 						}
 					}
 				var lazySemantic:Null<SemanticProgram> = null;
-				var missCallback:Null<String->Void> = null;
+				var missCallback:Null<(String) -> Void> = null;
 				if (onMiss != null) {
 					var miss:(SemanticProgram, String) -> Void = onMiss;
 					missCallback = name -> {
@@ -193,7 +193,7 @@ class FrontendTypingPhase {
 				}
 				var allCallback:Null<() -> Void> = null;
 				if (onAll != null) {
-					var all:SemanticProgram->Void = onAll;
+					var all:(SemanticProgram) -> Void = onAll;
 					allCallback = () -> {
 						var s = lazySemantic;
 						if (s != null)
@@ -689,7 +689,8 @@ class FrontendTypingPhase {
 			invalid = build.semanticAssembly.invalidDeclarations;
 		for (name in build.names) {
 			var state = build.context.state.modules.get(name);
-			if (state != null && (state.lastGoodRevision != state.revision || invalid != null && invalid.exists(name)))
+			if (state != null
+				&& (state.lastGoodRevision != state.revision || (invalid != null && invalid.exists(name))))
 				again.set(state.source.path, true);
 		}
 		return again;
@@ -847,8 +848,8 @@ class FrontendTypingPhase {
 			var state = context.state.modules.get(name);
 			if (state == null)
 				continue;
-			var decls = state.lastGoodRevision == state.revision
-				&& (typedAgain == null || !typedAgain.exists(state.source.path)) ? state.typedDeclarations : null;
+			var decls = (state.lastGoodRevision == state.revision
+				&& (typedAgain == null || !typedAgain.exists(state.source.path))) ? state.typedDeclarations : null;
 			if (decls != null && build.lowerToIr && allowStaticEviction) {
 				if (skipStoredStaticInits && hasStrippedStaticInitializers(decls.classes))
 					decls = null;
@@ -1327,7 +1328,7 @@ class FrontendTypingPhase {
 		Before an analysis types the `selected` bodies again over the kept declarations: what an earlier typing tolerated in one
 		of them goes (typing it again records what is still unknown there), and the rest are moved to their module's current text,
 		found as the body is (by its line's text, nearest where it was), so no older text is kept.
-	**/
+	 **/
 	static function carryTolerated(context:CompilationContext, semantic:SemanticProgram,
 			selected:Map<String, Bool>):Void {
 		var tolerated = semantic.tolerated, functions = semantic.toleratedIn;
@@ -1816,9 +1817,9 @@ class FrontendTypingPhase {
 	static function keptDeclarations(context:CompilationContext, names:Array<String>,
 			assembly:compiler.semantic.SemanticAssembly.SemanticAssemblyResult,
 			typeUses:Map<String, compiler.types.typing.ProgramTypeUses>,
-			?keepRegistrationSummary:compiler.types.typing.TypedProgramAssembler
-		.KeptRegistrationSummary->Void):compiler.types.typing.ProgramTyper
-		.KeptDeclarations {
+			?keepRegistrationSummary:(compiler.types
+		.typing.TypedProgramAssembler.KeptRegistrationSummary) -> Void):compiler.types
+		.typing.ProgramTyper.KeptDeclarations {
 		var state = context.state, kind = state.declarationKeys, moduleKeys = [];
 		for (name in names) {
 			var module = state.modules.get(name);
@@ -1843,7 +1844,7 @@ class FrontendTypingPhase {
 			keepsSession = session != null,
 			parallelCache = session == null ? null : session.parallelSafety,
 			keptSummary = session == null || context.options.checkReuse ? null : session.registrationSummary;
-		var typeUsesLookup:Null<String->Null<compiler.types.typing.ProgramTypeUses>> = null;
+		var typeUsesLookup:Null<(String) -> Null<compiler.types.typing.ProgramTypeUses>> = null;
 		if (session != null) {
 			var typeUsesKind = session.typeUses;
 			typeUsesLookup = name -> typeUsesKind.kept(SymbolTable.intern(name).toInt());
@@ -1886,7 +1887,7 @@ class FrontendTypingPhase {
 			keptFunction: name -> {
 				var owner = owners.get(name), module = owner == null ? null : modules.get(owner);
 				// One that is stale and not selected is none to keep: the typer types it when code it types reaches it.
-				module == null || assembly.invalidated.exists(name) && !assembly.selected.exists(name) ? null
+				module == null || (assembly.invalidated.exists(name) && !assembly.selected.exists(name)) ? null
 					: module.units.typed(name);
 			},
 				followRestored: unitsReach == null ? null : unitsReach.follow,
@@ -2213,7 +2214,7 @@ class FrontendTypingPhase {
 	}
 
 	/** The specializations the session kept, for the typer to take while nothing they read changed; null without a session. */
-	static function previousSpecialization(session:Null<SessionScope>):Null<String->Null<compiler.types.typing.RetainedFromPrevious.OwnerSpecialization>> {
+	static function previousSpecialization(session:Null<SessionScope>):Null<(String) -> Null<compiler.types.typing.RetainedFromPrevious.OwnerSpecialization>> {
 		if (session == null)
 			return null;
 		var kept = session.ownerSpecializations;
@@ -2914,7 +2915,7 @@ class FrontendTypingPhase {
 		return true;
 	}
 
-	static function sameNamedDecls<T>(previous:Array<T>, current:Array<T>, nameOf:T->String):Bool {
+	static function sameNamedDecls<T>(previous:Array<T>, current:Array<T>, nameOf:(T) -> String):Bool {
 		if (previous == current)
 			return true;
 		if (previous.length != current.length)

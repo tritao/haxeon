@@ -41,7 +41,7 @@ import haxeon.ui.widgets.scroll.ScrollView;
  * the caller's, which outlives the tree's mount, or else the tree's own, which lives as long as its mount.
  */
 struct TreeView implements Stateful<TreeViewState> implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("tree-view");
+	static final SlotKey = Key("tree-view");
 
 	/** The kind of component it is, "tree-view". */
 	public static final Kind = StyleType("tree-view");
@@ -89,18 +89,18 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	public final expandedKeys:Null<Array<String>>;
 
 	/** Called with the newly selected key when the user selects an item. */
-	public final onSelectionChanged:Null<Handler<String->Void>>;
+	public final onSelectionChanged:Null<Handler<(String) -> Void>>;
 	/**
 	 * Synchronizes external state once the selection and expansion have loaded: called with the tree's controller once
 	 * per mount, after the first build that gives it, as `BuildContext.afterBuild` runs.
 	 */
-	public final onStateReady:Null<Handler<TreeController->Void>>;
+	public final onStateReady:Null<Handler<(TreeController) -> Void>>;
 
 	/**
 	 * Called with a leaf's key when the user activates it, by Enter or a double click, and `onActivate` did not take
 	 * the activation. Activating a branch expands or collapses it instead.
 	 */
-	public final onItemActivated:Null<Handler<String->Void>>;
+	public final onItemActivated:Null<Handler<(String) -> Void>>;
 	/**
 	 * Offered every activation first, on any row, with its event (for modifiers or the pointer position). Return true
 	 * to take it over; otherwise a branch expands or collapses and a leaf goes to `onItemActivated`.
@@ -110,19 +110,19 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	 * Called on each plain primary click with the row's key and the click count (2 for a double click), after the row
 	 * is selected and before any activation. Shift, Control and Super clicks in a `multiSelect` tree are not reported.
 	 */
-	public final onItemClicked:Null<Handler<String->Int->Void>>;
+	public final onItemClicked:Null<Handler<(String, Int) -> Void>>;
 	/** Optional non-blocking hint used to draw expand controls without loading children. */
-	public final hasChildrenHint:Null<Builder<String->Bool>>;
+	public final hasChildrenHint:Null<Builder<(String) -> Bool>>;
 	/** Toggle branches on every primary row click; otherwise toggle only on double-click. */
 	public final expandOnSingleClick:Bool;
 
 	/** Called with an item's key and the event when the user asks for its context menu. */
-	public final onItemContextMenu:Null<Handler<String->UiEvent->Void>>;
+	public final onItemContextMenu:Null<Handler<(String, UiEvent) -> Void>>;
 
 	/** Called with the selected item's key when the user presses F2. */
-	public final onItemRename:Null<Handler<String->Void>>;
+	public final onItemRename:Null<Handler<(String) -> Void>>;
 	/** Optional intra-tree drag/drop policy. Drops use stable model keys. */
-	public final canDragItem:Null<Handler<String->Bool>>;
+	public final canDragItem:Null<Handler<(String) -> Bool>>;
 
 	/**
 	 * Whether the dragged item (the first key) may be dropped on the target (the second); without it, no drop is
@@ -144,10 +144,10 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 	 * Called first by every `collapseAll`, even one with nothing to collapse, so an owner can cancel expansions it
 	 * deferred through `onExpansionRequested`.
 	 */
-	public final onCollapseAll:Null<Handler<Void->Void>>;
+	public final onCollapseAll:Null<Handler<() -> Void>>;
 
 	/** Called with an item's key and whether it is now expanded, when the user expands or collapses it. */
-	public final onExpandedChanged:Null<Handler<String->Bool->Void>>;
+	public final onExpandedChanged:Null<Handler<(String, Bool) -> Void>>;
 	/** Horizontal indentation between tree hierarchy levels. */
 	public final indentWidth:Float;
 	/** Draw vertical indentation guides through all rows inside expanded branches. */
@@ -171,23 +171,23 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			viewportHeight:Float = 300.0,
 			?selectedKey:String,
 			?expandedKeys:Array<String>,
-			?onSelectionChanged:String->Void,
-			?onItemActivated:String->Void,
-			?onExpandedChanged:String->Bool->Void,
+			?onSelectionChanged:(String) -> Void,
+			?onItemActivated:(String) -> Void,
+			?onExpandedChanged:(String, Bool) -> Void,
 			?virtualization:VirtualizationPolicy,
-			?onStateReady:TreeController->Void,
+			?onStateReady:(TreeController) -> Void,
 			?onActivate:(String, UiEvent) -> Bool,
-			?onItemClicked:String->Int->Void,
-			?hasChildrenHint:String->Bool,
+			?onItemClicked:(String, Int) -> Void,
+			?hasChildrenHint:(String) -> Bool,
 			expandOnSingleClick:Bool = false,
-			?onItemContextMenu:String->UiEvent->Void,
-			?onItemRename:String->Void,
-			?canDragItem:String->Bool,
+			?onItemContextMenu:(String, UiEvent) -> Void,
+			?onItemRename:(String) -> Void,
+			?canDragItem:(String) -> Bool,
 			?canDropItem:(String, String) -> Bool,
 			?onItemDrop:(String, String) -> Void,
 			?itemBuilder:(String, Bool) -> View,
 			?onExpansionRequested:(String, Bool, Bool) -> Bool,
-			?onCollapseAll:Void->Void,
+			?onCollapseAll:() -> Void,
 			indentWidth:Float = 16.0,
 			verticalGuidesOnly:Bool = false,
 			guidesOnInteraction:Bool = false,
@@ -197,13 +197,18 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 			?selectedPath:Array<String>) {
 		if (model == null || viewportHeight <= 0.0 || !finite(viewportHeight)
 			|| (selectedKey != null
-			&& selectedKey.isEmpty()))
+			&& selectedKey.isEmpty())) {
 			throw Exception("TreeView requires a model and a valid viewport height");
+		}
 		if (selectedPath != null && (selectedKey != null || selectedPath.length == 0))
 			throw Exception("TreeView takes a non-empty selectedPath in place of selectedKey");
-		if (selectedPath != null) for (pathKey in selectedPath) if (pathKey == null || pathKey.isEmpty())
-			throw Exception("TreeView selected path keys must be non-empty");
-		this.selectedPath = selectedPath == null ? null : selectedPath.copy();
+		if (selectedPath != null) {
+			for (pathKey in selectedPath) {
+				if (pathKey == null || pathKey.isEmpty())
+					throw Exception("TreeView selected path keys must be non-empty");
+			}
+		}
+		this.selectedPath = selectedPath?.copy();
 		this.model = Shared(model);
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.controller = controller == null ? null : Shared(controller);
@@ -231,12 +236,15 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		this.guidesOnInteraction = guidesOnInteraction;
 		this.compactLeafIndent = compactLeafIndent;
 		this.multiSelect = multiSelect;
-		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
-		if (expandedKeys != null) for (expandedKey in expandedKeys) if (expandedKey == null || expandedKey.isEmpty())
-			throw Exception("TreeView expanded keys must be non-empty");
-		this.expandedKeys = expandedKeys == null ? null : expandedKeys.copy();
+		this.virtualization = virtualization ?? VirtualizationPolicy();
+		if (expandedKeys != null) {
+			for (expandedKey in expandedKeys) {
+				if (expandedKey == null || expandedKey.isEmpty())
+					throw Exception("TreeView expanded keys must be non-empty");
+			}
+		}
+		this.expandedKeys = expandedKeys?.copy();
 	}
-
 
 	public function kind():StyleType
 		return Kind;
@@ -281,7 +289,7 @@ struct TreeView implements Stateful<TreeViewState> implements Equatable {
 		// The selection and expansion have loaded; a synchronization callback may change them, so it runs after the build.
 		final ready = onStateReady;
 		if (ready != null && !state.readyCalled) {
-			final callback:Handler<TreeController->Void> = ready;
+			final callback:Handler<(TreeController) -> Void> = ready;
 			context.afterBuild(() -> {
 				if (state.readyCalled) return;
 				state.readyCalled = true;
@@ -337,7 +345,7 @@ class TreeViewState implements Disposable {
 
 	public function dispose():Void {
 		var tree = attached;
-		if (tree != null) tree.detach(this);
+		tree?.detach(this);
 		attached = null;
 		context = null;
 		guides.dispose();
@@ -407,7 +415,6 @@ class TreeController {
 	/** A controller with nothing selected or expanded, for one tree to attach. */
 	public function new() {}
 
-
 	var view:TreeView {
 		get {
 			var result = described;
@@ -416,7 +423,6 @@ class TreeController {
 		}
 	}
 
-
 	var scroll:ScrollController {
 		get {
 			var result = scrolled;
@@ -424,7 +430,6 @@ class TreeController {
 			return result;
 		}
 	}
-
 
 	function requiredMount():TreeViewState {
 		var result = mount;
@@ -435,7 +440,9 @@ class TreeController {
 	static function sameKeys(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
 		if (a == null || b == null) return a == b;
 		if (a.length != b.length) return false;
-		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		for (index in 0...a.length) {
+			if (a[index] != b[index]) return false;
+		}
 		return true;
 	}
 
@@ -496,8 +503,9 @@ class TreeController {
 				pendingReveal = givenKey;
 				givenSeen = false;
 			}
-		} else
+		} else {
 			givenPath = null;
+		}
 		if (!givenSeen || givenKey != given) {
 			givenSeen = true;
 			given = givenKey;
@@ -530,7 +538,7 @@ class TreeController {
 	}
 
 	/** Runs `ready` on this controller; returns whether it moved the selection, expansion or offset. */
-	internal function syncedBy(ready:TreeController->Void):Bool {
+	internal function syncedBy(ready:(TreeController) -> Void):Bool {
 		var scroll = this.scroll;
 		var selectedBefore = selected, expansionBefore = expansionRevision, offsetBefore = scroll.offsetY;
 		ready(this);
@@ -547,7 +555,7 @@ class TreeController {
 	/** Cancel an in-flight drag when the owning workspace changes. */
 	public function cancelDrag():Void {
 		var current = mount;
-		if (current != null) current.drag.clear();
+		current?.drag?.clear();
 	}
 
 	/** Selects a visible node. Null clears selection; notify=false synchronizes without a callback. */
@@ -555,8 +563,9 @@ class TreeController {
 		final view = this.view;
 		ensureTreeMetrics();
 		if (nextKey != null
-			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey)))
+			&& (nextKey.isEmpty() || !branchByKey.exists(nextKey))) {
 			throw Exception("TreeView selection key is not visible");
+		}
 		if (nextKey == selected && !hasExtraSelection()) return false;
 		extraSelected.clear();
 		selectionAnchor = nextKey;
@@ -570,7 +579,7 @@ class TreeController {
 		Gives the row keyboard focus when the tree next builds it. The owner may re-key the tree's whole subtree in the
 		same frame (a context switch), which drops focus from the old row nodes; the new ones take it. Null cancels the
 		focus a row asked for, as when the user chose another row before it was built.
-	**/
+	 **/
 	public function focusItem(nodeKey:Null<String>):Void {
 		pendingFocusKey = nodeKey;
 		pendingFocusUntil = PlatformClock.now() + 2.0;
@@ -588,7 +597,7 @@ class TreeController {
 		var rows:Array<{key:String, index:Int}> = [for (key in keys) {
 			key: key, index: cast indexOfKey(key)
 		}];
-		rows.sort((a, b) -> a.index - b.index);
+		rows.sort((a, b) -> std.Comparison.compare(a.index, b.index));
 		return [for (row in rows) row.key];
 	}
 
@@ -671,7 +680,9 @@ class TreeController {
 		ensureEntryDetails(entry);
 		if (!entry.hasChildren) return false;
 		if (view.onExpansionRequested != null
-			&& !view.onExpansionRequested.call(nodeKey, expanded, toggle)) return true;
+			&& !view.onExpansionRequested.call(nodeKey, expanded, toggle)) {
+			return true;
+		}
 		if (entry.expanded == expanded) return false;
 		expandedKeys.set(nodeKey, expanded);
 		changed();
@@ -683,27 +694,33 @@ class TreeController {
 		if (selected != null && !branchByKey.exists(selected)) {
 			selected = null;
 		}
-		if (view.onExpandedChanged != null) view.onExpandedChanged.call(nodeKey, expanded);
+		view.onExpandedChanged?.call(nodeKey, expanded);
 		return true;
 	}
 
 	/** Collapse known branches in one rebuild; optionally retain one open root level. */
 	public function collapseAll(keepRootsExpanded:Bool = false):Bool {
 		final view = this.view;
-		if (view.onCollapseAll != null) view.onCollapseAll.call();
+		view.onCollapseAll?.call();
 		ensureTreeMetrics();
 		var collapsed:Map<String, Bool> = [];
-		for (key => value in expandedKeys) if (value) collapsed.set(key, true);
-		for (branch in branchByKey) if (branch.expanded) collapsed.set(branch.key, true);
+		for (key => value in expandedKeys) {
+			if (value) collapsed.set(key, true);
+		}
+		for (branch in branchByKey) {
+			if (branch.expanded) collapsed.set(branch.key, true);
+		}
 		var changed = false;
 		var opened:Array<String> = [];
-		if (keepRootsExpanded) for (key in rootKeys) {
-			collapsed.remove(key);
-			if (!expansionFor(key)) {
-				opened.push(key);
-				changed = true;
+		if (keepRootsExpanded) {
+			for (key in rootKeys) {
+				collapsed.remove(key);
+				if (!expansionFor(key)) {
+					opened.push(key);
+					changed = true;
+				}
+				expandedKeys.set(key, true);
 			}
-			expandedKeys.set(key, true);
 		}
 		for (key in collapsed.keys()) {
 			expandedKeys.set(key, false);
@@ -830,7 +847,7 @@ class TreeController {
 
 	function activateItem(nodeKey:String):Void {
 		final view = this.view;
-		if (view.onItemActivated != null) view.onItemActivated.call(nodeKey);
+		view.onItemActivated?.call(nodeKey);
 	}
 
 	function adjacentKey(nodeKey:String, delta:Int):Null<String> {
@@ -873,21 +890,24 @@ class TreeController {
 	function ensureTreeMetrics(?context:BuildContext):Void {
 		final view = this.view;
 		if (modelDependencies.current() && cachedExpansionRevision == expansionRevision && extentIndex != null) {
-			if (context != null) context.retainDependencies(modelDependencies);
+			context?.retainDependencies(modelDependencies);
 			return;
 		}
 		var dependencyMark = context == null ? -1 : context.dependencyMarker();
 		var estimatedExtent = view.model.value.estimatedExtent();
 		if (estimatedExtent <= 0.0
-			|| !finite(estimatedExtent)) throw Exception("TreeView estimated extent must be finite and positive");
+			|| !finite(estimatedExtent)) {
+			throw Exception("TreeView estimated extent must be finite and positive");
+		}
 		cachedUniform = view.model.value.extentIsUniform();
 		var rootCount = view.model.value.rootCount();
 		if (rootCount < 0) throw Exception("TreeView root count must be non-negative");
 		var roots:Array<String> = [];
 		var rootMetadata = view.model.value.rootRange(0, rootCount);
 		if (rootMetadata == null
-			|| rootMetadata.length != rootCount)
+			|| rootMetadata.length != rootCount) {
 			throw Exception("TreeView root range returned an invalid number of entries");
+		}
 		rootInitialExpansion = Map();
 		for (index in 0...rootCount) {
 			var metadata = rootMetadata[index];
@@ -970,7 +990,9 @@ class TreeController {
 		for (childIndex in 0...childCount) {
 			var childKey = view.model.value.childKeyAt(branch.key, childIndex);
 			if (childKey == null
-				|| childKey.isEmpty()) throw Exception('TreeView child ${branch.key}:$childIndex has an empty key');
+				|| childKey.isEmpty()) {
+				throw Exception('TreeView child ${branch.key}:$childIndex has an empty key');
+			}
 			var child = buildBranch(childKey,
 				branch.key,
 				branch.depth + 1,
@@ -1097,7 +1119,9 @@ class TreeController {
 			ensureEntryDetails(entry);
 			var extent = view.model.value.extentAt(entry.key);
 			if (extent <= 0.0
-				|| !finite(extent)) throw Exception('TreeView extent for ${entry.key} must be finite and positive');
+				|| !finite(extent)) {
+				throw Exception('TreeView extent for ${entry.key} must be finite and positive');
+			}
 			entry.extent = extent;
 			if (indexMetrics.setExtent(index, extent)) {
 				changed = true;
@@ -1127,9 +1151,11 @@ class TreeController {
 		// Rows that left the window are no longer focus or drop targets; kept rows keep their entries.
 		var shown = Map<String, Bool>();
 		for (index in window.first...window.last) shown.set(entryAt(index).key, true);
-		for (rowKey in [for (rowKey in itemIds.keys()) rowKey]) if (!shown.exists(rowKey)) {
-			itemIds.remove(rowKey);
-			requiredMount().drag.rows.remove(rowKey);
+		for (rowKey in [for (rowKey in itemIds.keys()) rowKey]) {
+			if (!shown.exists(rowKey)) {
+				itemIds.remove(rowKey);
+				requiredMount().drag.rows.remove(rowKey);
+			}
 		}
 		range.first = window.first;
 		range.last = window.last;
@@ -1152,11 +1178,11 @@ class TreeController {
 		var nodeKey = entry.key;
 		final model = view.model;
 		final builder = view.itemBuilder;
-		var buildItem:Void->View = if (builder == null)() -> model.value.buildItem(nodeKey) else {
+		var buildItem:() -> View = if (builder == null)() -> model.value.buildItem(nodeKey) else {
 			final custom:Builder<(String, Bool) -> View> = builder;
 			() -> custom.call(nodeKey, entry.expanded);
 		};
-		var buildLabel:Void->String = () -> model.value.accessibleLabel(nodeKey) ?? nodeKey;
+		var buildLabel:() -> String = () -> model.value.accessibleLabel(nodeKey) ?? nodeKey;
 		return TreeViewRow(nodeKey,
 			entry, view.indentWidth, view.verticalGuidesOnly, view.compactLeafIndent, isSelected(nodeKey),
 			current.guides,
@@ -1175,7 +1201,7 @@ class TreeController {
 			if (selectWithModifiers(nodeKey, event.modifiers)) return;
 			select(nodeKey);
 			var count = clicks.register(nodeKey, event);
-			if (view.onItemClicked != null) view.onItemClicked.call(nodeKey, count);
+			view.onItemClicked?.call(nodeKey, count);
 			if (count == 2 && requestActivate(nodeKey, event)) return;
 			if (entry.hasChildren) {
 				// Single-click expansion applies to every click, including the
@@ -1190,15 +1216,18 @@ class TreeController {
 			// Asked again on every build for a moment: the tree can be rebuilt more than once before it settles.
 			if (pendingFocusKey == nodeKey) {
 				if (PlatformClock.now() > pendingFocusUntil
-					|| context.interactionStates.get(node.id).contains(StyleState.Focused))
+					|| context.interactionStates.get(node.id).contains(StyleState.Focused)) {
 					pendingFocusKey = null;
-				else context.requestFocusAfterLayout(node.id, buildLabel());
+				}
+				else {
+					context.requestFocusAfterLayout(node.id, buildLabel());
+				}
 			}
 		}, event -> {
 			// A menu on a selected row applies to the whole selection.
 			if (!isSelected(nodeKey)) select(nodeKey);
 			var handler = view.onItemContextMenu;
-			if (handler != null) handler.call(nodeKey, event);
+			handler?.call(nodeKey, event);
 		});
 	}
 
@@ -1223,7 +1252,6 @@ class TreeController {
 		return result;
 	}
 
-
 	static inline function finite(value:Float):Bool return value == value && value - value == 0.0;
 }
 
@@ -1239,7 +1267,7 @@ internal class TreeEntry {
 			public var detailsKnown:Bool = true,
 			?guideContinuation:Array<Bool>,
 			public final hasNextSibling:Bool = false) {
-		this.guideContinuation = guideContinuation == null ? [] : guideContinuation;
+		this.guideContinuation = guideContinuation ?? [];
 	}
 }
 
@@ -1283,7 +1311,9 @@ internal class TreeGuideVisibility implements Disposable {
 
 	function focusedWithin(node:RenderNode, context:BuildContext):Bool {
 		if (context.interactionStates.get(node.id).contains(StyleState.Focused)) return true;
-		for (child in node.children) if (focusedWithin(child, context)) return true;
+		for (child in node.children) {
+			if (focusedWithin(child, context)) return true;
+		}
 		return false;
 	}
 
@@ -1316,15 +1346,15 @@ private struct TreeViewRow implements Component implements Equatable {
 	/** The kind of component it is, "tree-view-row". */
 	public static final Kind = StyleType("tree-view-row");
 
-	final buildItem:Void->View;
-	final buildLabel:Void->String;
-	final onSelect:Void->Void;
-	final onActivate:UiEvent->Void;
-	final onToggle:Void->Void;
-	final onClick:UiEvent->Void;
-	final onKey:UiEvent->Void;
-	final onBuilt:RenderNode->Void;
-	final onContextMenu:UiEvent->Void;
+	final buildItem:() -> View;
+	final buildLabel:() -> String;
+	final onSelect:() -> Void;
+	final onActivate:(UiEvent) -> Void;
+	final onToggle:() -> Void;
+	final onClick:(UiEvent) -> Void;
+	final onKey:(UiEvent) -> Void;
+	final onBuilt:(RenderNode) -> Void;
+	final onContextMenu:(UiEvent) -> Void;
 
 	public function new(final itemKey:String,
 			final entry:TreeEntry,
@@ -1333,15 +1363,15 @@ private struct TreeViewRow implements Component implements Equatable {
 			final compactLeafIndent:Bool,
 			final selected:Bool,
 			final guideFade:TreeGuideVisibility,
-			escaping buildItem:Void->View,
-			escaping buildLabel:Void->String,
-			escaping onSelect:Void->Void,
-			escaping onActivate:UiEvent->Void,
-			escaping onToggle:Void->Void,
-			escaping onClick:UiEvent->Void,
-			escaping onKey:UiEvent->Void,
-			escaping onBuilt:RenderNode->Void,
-			escaping onContextMenu:UiEvent->Void) {
+			escaping buildItem:() -> View,
+			escaping buildLabel:() -> String,
+			escaping onSelect:() -> Void,
+			escaping onActivate:(UiEvent) -> Void,
+			escaping onToggle:() -> Void,
+			escaping onClick:(UiEvent) -> Void,
+			escaping onKey:(UiEvent) -> Void,
+			escaping onBuilt:(RenderNode) -> Void,
+			escaping onContextMenu:(UiEvent) -> Void) {
 		this.buildItem = buildItem;
 		this.buildLabel = buildLabel;
 		this.onSelect = onSelect;
@@ -1389,15 +1419,19 @@ private struct TreeViewRow implements Component implements Equatable {
 				var states = context.interactionStates.read(id, StyleState.Hovered | StyleState.FocusVisible);
 				var hovered = states.contains(StyleState.Hovered);
 				if (selected
-					|| hovered) canvas.fillRectIfPositive(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
-					selected ? selectedColor : normalHover);
+					|| hovered) {
+					canvas.fillRectIfPositive(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height),
+						selected ? selectedColor : normalHover);
+				}
 				if (states.contains(StyleState.FocusVisible))
 					canvas.drawRectBorder(haxeon.ui.Rect(0.0, 0.0, geometry.width, geometry.height), 1.0, focusRing);
 			});
 			node.focusable = true;
 			var actions = AccessibilityAction.Activate | AccessibilityAction.Select;
-			if (entry.hasChildren) actions |= entry.expanded
-				? AccessibilityAction.Collapse : AccessibilityAction.Expand;
+			if (entry.hasChildren) {
+				actions |= entry.expanded
+					? AccessibilityAction.Collapse : AccessibilityAction.Expand;
+			}
 			var states = AccessibilityState.Focusable;
 			if (selected) states |= AccessibilityState.Selected;
 			if (entry.expanded) states |= AccessibilityState.Expanded;
@@ -1443,10 +1477,12 @@ private struct TreeViewRow implements Component implements Equatable {
 					var path = PathBuilder();
 					var hasSegments = false;
 					var centerY = geometry.height * 0.5;
-					for (level in 2...depth) if (continuation[level]) {
-						var x = (level - 1) * indentWidth + indentWidth * 0.5;
-						path.moveTo(x, 0.0).lineTo(x, geometry.height);
-						hasSegments = true;
+					for (level in 2...depth) {
+						if (continuation[level]) {
+							var x = (level - 1) * indentWidth + indentWidth * 0.5;
+							path.moveTo(x, 0.0).lineTo(x, geometry.height);
+							hasSegments = true;
+						}
 					}
 					if (verticalGuidesOnly) {
 						var x = (depth - 1) * indentWidth + indentWidth * 0.5;
@@ -1458,11 +1494,13 @@ private struct TreeViewRow implements Component implements Equatable {
 						path.moveTo(x, centerY).lineTo(x + 10.0, centerY);
 						hasSegments = true;
 					}
-					if (hasSegments && guideColor.alpha > 0.0) canvas.strokeTransient(path.build(),
-						guideColor,
-						1.0,
-						LineCap.Butt,
-						LineJoin.Miter);
+					if (hasSegments && guideColor.alpha > 0.0) {
+						canvas.strokeTransient(path.build(),
+							guideColor,
+							1.0,
+							LineCap.Butt,
+							LineJoin.Miter);
+					}
 				});
 				node.add(guideNode);
 			}
@@ -1483,9 +1521,9 @@ private struct TreeViewRow implements Component implements Equatable {
 private struct TreeDisclosure implements View implements Equatable {
 	static final SlotKey = Key("disclosure-control");
 
-	final onToggle:Handler<Void->Void>;
+	final onToggle:Handler<() -> Void>;
 
-	public function new(final label:String, final expanded:Bool, final rowHeight:Float, escaping onToggle:Void->Void) {
+	public function new(final label:String, final expanded:Bool, final rowHeight:Float, escaping onToggle:() -> Void) {
 		this.onToggle = Handler(onToggle);
 	}
 

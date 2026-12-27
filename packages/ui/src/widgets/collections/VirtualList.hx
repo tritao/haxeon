@@ -31,7 +31,6 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	/** The kind of component it is, "virtual-list". */
 	public static final Kind = StyleType("virtual-list");
 
-
 	/** How many items the list has. */
 	public final itemCount:Int;
 
@@ -50,10 +49,10 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	 */
 	public final controller:Null<Shared<ScrollController>>;
 
-	internal final itemBuilder:Null<Builder<Int->View>>;
-	final slotBuilder:Null<Builder<Signal<Int>->View>>;
+	internal final itemBuilder:Null<Builder<(Int) -> View>>;
+	final slotBuilder:Null<Builder<(Signal<Int>) -> View>>;
 	internal final itemMetadata:Null<Shared<ListViewItemMetadata>>;
-	final keyForIndex:Null<Builder<Int->String>>;
+	final keyForIndex:Null<Builder<(Int) -> String>>;
 	final fallbackViewportHeight:Float;
 	internal final rowNodeStyle:NodeStyle;
 	final contentStyle:LayoutStyle;
@@ -66,7 +65,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	public static function fromSlots(key:String,
 			itemCount:Int,
 			itemHeight:Float,
-			escaping slotBuilder:Signal<Int>->View,
+			escaping slotBuilder:(Signal<Int>) -> View,
 			?viewportStyle:LayoutStyle,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
@@ -82,18 +81,19 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 	 */
 	public function new(itemCount:Int,
 			itemHeight:Float,
-			escaping itemBuilder:Null<Int->View>,
+			escaping itemBuilder:Null<(Int) -> View>,
 			?viewportStyle:LayoutStyle,
-			?keyForIndex:Int->String,
+			?keyForIndex:(Int) -> String,
 			?controller:ScrollController,
 			viewportHeight:Float = 300.0,
 			?virtualization:VirtualizationPolicy,
 			?itemMetadata:ListViewItemMetadata,
-			?slotBuilder:Signal<Int>->View) {
+			?slotBuilder:(Signal<Int>) -> View) {
 		if (itemCount < 0 || itemHeight <= 0.0 || !finite(itemHeight)
 			|| (itemBuilder == null && slotBuilder == null) || viewportHeight <= 0.0
-			|| !finite(viewportHeight))
+			|| !finite(viewportHeight)) {
 			throw Exception("VirtualList requires valid dimensions, and an item builder");
+		}
 		this.itemCount = itemCount;
 		this.itemHeight = itemHeight;
 		this.itemBuilder = itemBuilder == null ? null : Builder(itemBuilder);
@@ -103,7 +103,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		this.controller = controller == null ? null : Shared(controller);
 		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportHeight);
 		this.fallbackViewportHeight = viewportHeight;
-		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization ?? VirtualizationPolicy();
 		this.rowNodeStyle = NodeStyle.of(LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemHeight)});
 		this.contentStyle = LayoutStyle {width = GrowAxis, height = LayoutAxis.fixed(itemCount * itemHeight)};
 	}
@@ -202,7 +202,7 @@ struct VirtualList implements Stateful<VirtualListState> implements Equatable {
 		}
 	}
 
-	static inline function resolveCustomRowKey(resolver:Int->String, index:Int):String {
+	static inline function resolveCustomRowKey(resolver:(Int) -> String, index:Int):String {
 		var rowKey = resolver(index);
 		if (rowKey == null || rowKey.isEmpty()) throw Exception('VirtualList item $index has an empty key');
 		return rowKey;
@@ -285,7 +285,7 @@ class VirtualListState {
 
 	inline function allocSlot():Int {
 		var popped = freeSlots.pop();
-		var id = popped != null ? popped : nextSlot++;
+		var id = popped ?? nextSlot++;
 		while (slotKeys.length <= id) slotKeys.push(Key('slot:${slotKeys.length}'));
 		return id;
 	}
@@ -305,7 +305,6 @@ class VirtualListState {
 private struct VirtualCollectionRow implements Component implements Equatable {
 	/** The kind of component it is, "virtual-list-row". */
 	public static final Kind = StyleType("virtual-list-row");
-
 
 	public function new(final list:VirtualList, public final scopedKey:String, final index:Int) {}
 
@@ -341,7 +340,7 @@ private struct VirtualBoundSlot implements Component implements Equatable {
 	 * that shows another item has its position set in place (`keepRow`).
 	 */
 	public function new(final list:VirtualList, final slotId:Int, final slotIndex:Shared<Signal<Int>>,
-			final builder:Builder<Signal<Int>->View>) {}
+			final builder:Builder<(Signal<Int>) -> View>) {}
 
 	public function kind():StyleType
 		return Kind;

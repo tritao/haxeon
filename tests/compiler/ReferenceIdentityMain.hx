@@ -23,7 +23,7 @@ class ReferenceIdentityMain {
 			make(source).compile("Main");
 			throw "expected value capability rejection";
 		}
-			catch (e:CompileError) if (e.diagnostic.message.indexOf(message) < 0) throw e;
+		catch (e:CompileError) if (e.diagnostic.message.indexOf(message) < 0) throw e;
 	}
 	static function invalidIdentity(type:IrType):Void {
 		var b = new IrBuilder(), a = b.argument("a", type), z = b.argument("z", type);
@@ -35,7 +35,7 @@ class ReferenceIdentityMain {
 			IrVerifier.verify(p);
 			throw "reference identity accepted a value carrier";
 		}
-			catch (error:Dynamic)
+		catch (error:Dynamic)
 			if (Std.string(error).indexOf("Reference identity requires class or interface references") < 0) throw error;
 	}
 	static function main():Void {

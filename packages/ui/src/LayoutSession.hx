@@ -105,7 +105,7 @@ class LayoutSession implements Disposable {
 		TextLayout.writeTextStyle(measureStyle, textStyle);
 		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
 		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
-		var result = NativeKitUI.nkui_layout_session_measure_text(value, text == null ? "" : text, width,
+		var result = NativeKitUI.nkui_layout_session_measure_text(value, text ?? "", width,
 			measureStyle, runs, measureParagraph);
 		UiResult.check(result.status, "layoutSession.measureText");
 		var measured = result.out_measure;
@@ -127,7 +127,7 @@ class LayoutSession implements Disposable {
 		TextLayout.writeTextStyle(measureStyle, textStyle);
 		TextLayout.writeParagraphStyle(measureParagraph, paragraphStyle);
 		var runs = shaping == null || shaping.length == 0 ? noShapingRuns : TextLayout.nativeShapingRuns(shaping);
-		var result = NativeKitUI.nkui_layout_session_text_range_rects(value, text == null ? "" : text, width,
+		var result = NativeKitUI.nkui_layout_session_text_range_rects(value, text ?? "", width,
 			measureStyle, runs, measureParagraph, start, end);
 		UiResult.check(result.status, "layoutSession.textRangeRects");
 		var bytes:Bytes = result.out_buffer;
@@ -174,11 +174,12 @@ class LayoutSession implements Disposable {
 			if (difference != null)
 				throw Exception("The kept hit-test bounds differ from rebuilt ones: " + difference);
 		}
-		if (measureCost)
+		if (measureCost) {
 			_ = Stdio.stderr().writeText("layout-cost solve nodes=" + solver.nodes + " laidOut=" + solver.nodesLaidOut
 				+ " solve=" + solver.solveSeconds
 				+ " text="
 				+ solver.textSeconds + " total=" + (PlatformClock.now() - started) + "\n");
+		}
 		#end
 	}
 
@@ -429,12 +430,15 @@ class LayoutSession implements Disposable {
 			var nodeId = renderableIds[index], content = renderables[index];
 			var geometry = solver.itemOfId(nodeId);
 			if (geometry == null || !geometry.visible || geometry.width <= 0.0 || geometry.height <= 0.0
-				|| geometry.clipBounds.width <= 0.0 || geometry.clipBounds.height <= 0.0)
+				|| geometry.clipBounds.width <= 0.0 || geometry.clipBounds.height <= 0.0) {
 				continue;
+			}
 			var started = RenderCost.time(), encodedBefore = RenderCost.encode;
 			var displayList = content.paint(geometry);
-			if (RenderCost.enabled) RenderCost.callbacks += PlatformClock.now() - started
-				- (RenderCost.encode - encodedBefore);
+			if (RenderCost.enabled) {
+				RenderCost.callbacks += PlatformClock.now() - started
+					- (RenderCost.encode - encodedBefore);
+			}
 			setCustomPaint(nodeId, displayList);
 		}
 	}

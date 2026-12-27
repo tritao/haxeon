@@ -22,7 +22,9 @@ enum Value implements Equatable {
 			case [Nil, Nil]: true;
 			case [List(a), List(b)]:
 				if (a.length != b.length) return false;
-				for (i in 0...a.length) if (!a[i].equals(b[i])) return false;
+				for (i in 0...a.length) {
+					if (!a[i].equals(b[i])) return false;
+				}
 				true;
 			case [Record(a), Record(b)]:
 				if (a.size() != b.size()) return false;

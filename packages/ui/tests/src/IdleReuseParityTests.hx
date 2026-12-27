@@ -39,7 +39,9 @@ class IdleReuseParity {
 		ui.submit(root, frame);
 	}
 	public function perform(count:Int):Int {
-		for (_ in 0...count) if (ui.submit(root, frame) != ui.root) return -1;
+		for (_ in 0...count) {
+			if (ui.submit(root, frame) != ui.root) return -1;
+		}
 		return count;
 	}
 }

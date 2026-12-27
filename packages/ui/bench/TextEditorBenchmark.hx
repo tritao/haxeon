@@ -29,14 +29,14 @@ import std.process.Environment;
  * `AccessibilityProjection` enabled.
  */
 class TextEditorBenchmark {
-	static inline var viewportWidth:Float = 720.0;
-	static inline var viewportHeight:Float = 540.0;
-	static inline var totalLines:Int = 1000;
-	static inline var editLineIndex:Int = 500;
-	static inline var warmupChars:Int = 12;
-	static inline var asciiTypingCount:Int = 120;
-	static inline var backspaceCount:Int = 30;
-	static inline var enterCount:Int = 20;
+	static inline final viewportWidth:Float = 720.0;
+	static inline final viewportHeight:Float = 540.0;
+	static inline final totalLines:Int = 1000;
+	static inline final editLineIndex:Int = 500;
+	static inline final warmupChars:Int = 12;
+	static inline final asciiTypingCount:Int = 120;
+	static inline final backspaceCount:Int = 30;
+	static inline final enterCount:Int = 20;
 
 	static final asciiSequence:Array<String> = [
 		"f", "u", "n", "c", "t", "i", "o", "n", " ", "c", "o", "m", "p", "u", "t", "e",
@@ -733,9 +733,10 @@ class TextEditorBenchmark {
 				if (decStart > lineRange.end) decStart = lineRange.end;
 				var decEnd = decStart + 10;
 				if (decEnd > lineRange.end) decEnd = lineRange.end;
-				if (decEnd > decStart)
+				if (decEnd > decStart) {
 					result.push(new TextDecoration(decStart, decEnd, diagSquiggleColor,
 						TextDecorationKind.WavyUnderline));
+				}
 			} else if (rem == 7) {
 				var decStart = lineRange.start + 4;
 				if (decStart > lineRange.end) decStart = lineRange.end;
@@ -757,13 +758,13 @@ class TextEditorBenchmark {
 		var semCp = sem.codePointCount();
 		if (semCp <= 0 || semCp > 8192)
 			throw new Exception('[$modeName][$stage] semanticsValue codepoint count out of bounded window: $semCp');
-		if (sem.indexOf(expectedNeedle) < 0)
+		if (!sem.contains(expectedNeedle))
 			throw new Exception('[$modeName][$stage] semanticsValue missing expected typed snippet "$expectedNeedle"');
 	}
 
 	static function printStats(modeName:String, label:String, samples:Array<Float>):Void {
 		var sorted = samples.copy();
-		sorted.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		sorted.sort((a, b) -> std.Comparison.compare(a, b));
 		var sum = 0.0;
 		for (v in sorted) sum += v;
 		var mean = sorted.length == 0 ? 0.0 : sum / sorted.length;

@@ -423,8 +423,8 @@ class BodyCallTyper {
 			refCode = AstBody.BARE_REFERENCE;
 		}
 		var plainArgs = !hasColumnarNamedOrSpread(body, argStartSrc, argCount);
-		var directBinding = plainArgs && name != "super" && !StringTools.startsWith(name, "super.")
-			&& !StringTools.startsWith(name, "$") && name != "trace" && name != "cast"
+		var directBinding = (plainArgs && name != "super" && !StringTools.startsWith(name, "super.")
+			&& !StringTools.startsWith(name, "$") && name != "trace" && name != "cast")
 			? BodyMemberTyper.referenceBinding(typer, name, span, name, scope) : null;
 		if (directBinding != null && directBinding.localFunction == null) {
 			var calleeType = scope.typeOf(directBinding);
@@ -475,8 +475,8 @@ class BodyCallTyper {
 				// constructor of that name wins (`typeNamedCall`); only a constructor of the expected enum, or one where no enum
 				// is expected, is built directly.
 				var expectedEnum = BodyTyper.enumName(expectedType);
-				var enumId = expectedEnum == null
-					|| expectedEnum == prefix ? tryFastEnumConstructId(typer, prefix, memberName,
+				var enumId = (expectedEnum == null
+					|| expectedEnum == prefix) ? tryFastEnumConstructId(typer, prefix, memberName,
 					name, body, argStartSrc, argCount, span, scope) : compiler.types.TypedBody.TypedExprId.NONE;
 				if (enumId != compiler.types.TypedBody.TypedExprId.NONE)
 					return enumId;
@@ -792,8 +792,8 @@ class BodyCallTyper {
 		var enumName = BodyTyper.enumName(typer.session.declarations.enumQualifierType(qualifier));
 		if (enumName != null && BodyMemberTyper.enumDeclaresCase(typer, enumName, member))
 			return enumCaseType(typer, enumName, member, span);
-		return typer.session.hasClass(qualifier) || typer.session.hasEnum(qualifier)
-			|| typer.session.declarations.abstracts.exists(qualifier)
+		return (typer.session.hasClass(qualifier) || typer.session.hasEnum(qualifier)
+			|| typer.session.declarations.abstracts.exists(qualifier))
 			? staticConstantType(typer, qualifier, member) : null;
 	}
 

@@ -47,7 +47,6 @@ struct BottomBar implements Component implements Equatable {
 	 */
 	public static var defaultBottomInset:Float = 0.0;
 
-
 	/** The destinations, in order. */
 	public final items:Array<BottomBarItem>;
 
@@ -55,7 +54,7 @@ struct BottomBar implements Component implements Equatable {
 	public final selected:String;
 
 	/** Called with an item's key when the user chooses it. */
-	public final onSelect:Handler<String->Void>;
+	public final onSelect:Handler<(String) -> Void>;
 
 	/** The bar's box. */
 	public final style:LayoutStyle;
@@ -64,12 +63,12 @@ struct BottomBar implements Component implements Equatable {
 	public final bottomInset:Float;
 
 	/** A bottom bar over `items` with `selected` current. */
-	public function new(items:Array<BottomBarItem>, selected:String, escaping onSelect:String->Void,
+	public function new(items:Array<BottomBarItem>, selected:String, escaping onSelect:(String) -> Void,
 			?style:LayoutStyle,
 			bottomInset:Float = defaultBottomInset, ?styleId:String) {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
-		this.selected = selected == null ? "" : selected;
+		this.selected = selected ?? "";
 		this.onSelect = Handler(onSelect);
 		this.style = style ?? LayoutStyle();
 		this.bottomInset = bottomInset;
@@ -79,7 +78,6 @@ struct BottomBar implements Component implements Equatable {
 		return Kind;
 
 	public function body(context:BuildContext):ViewRoot return buildBar(context, context.rootId(Kind.name));
-
 
 	function buildBar(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;

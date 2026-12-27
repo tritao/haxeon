@@ -27,16 +27,21 @@ class DspSourceOptions {
 		var domain = NativeKitAudio.nk_audio_dsp_source_parameter_info(kind, parameter);
 		AudioResult.check(domain.status, "audio.dsp.source.parameter");
 		if (!value.isFinite()
-			|| value < domain.out_minimum || value > domain.out_maximum)
+			|| value < domain.out_minimum || value > domain.out_maximum) {
 			throw BindingError.invalidArgument("DspSourceOptions.set", "DSP source parameter is out of range");
+		}
 		if ((parameter == DspSourceParameter.Resolution
 			|| parameter == DspSourceParameter.FirstHarmonic || parameter == DspSourceParameter.RootNote
 			|| parameter == DspSourceParameter.Sustain || parameter == DspSourceParameter.SyncEnabled)
-			&& value != value.floor().toInt()) throw BindingError.invalidArgument("DspSourceOptions.set",
-			"DSP source parameter requires an integer");
+			&& value != value.floor().toInt()) {
+			throw BindingError.invalidArgument("DspSourceOptions.set",
+				"DSP source parameter requires an integer");
+		}
 		if (parameter == DspSourceParameter.Resolution
-			&& value % 4 != 0) throw BindingError.invalidArgument("DspSourceOptions.set",
-			"Resonator resolution requires groups of four modes");
+			&& value % 4 != 0) {
+			throw BindingError.invalidArgument("DspSourceOptions.set",
+				"Resonator resolution requires groups of four modes");
+		}
 		options.set_values(parameter.rawValue, value);
 		return this;
 	}
@@ -54,12 +59,16 @@ class DspSourceOptions {
 			throw BindingError.invalidArgument("DspSourceOptions.spectrum", "Invalid source spectrum length");
 		var total:Float = 0;
 		for (weight in weights) {
-			if (!weight.isFinite() || weight < 0) throw BindingError.invalidArgument("DspSourceOptions.spectrum",
-				"Invalid source spectrum weight");
+			if (!weight.isFinite() || weight < 0) {
+				throw BindingError.invalidArgument("DspSourceOptions.spectrum",
+					"Invalid source spectrum weight");
+			}
 			total += weight;
 		}
-		if (!total.isFinite() || total <= 0) throw BindingError.invalidArgument("DspSourceOptions.spectrum",
-			"Source spectrum must contain positive weight");
+		if (!total.isFinite() || total <= 0) {
+			throw BindingError.invalidArgument("DspSourceOptions.spectrum",
+				"Source spectrum must contain positive weight");
+		}
 		for (i in 0...count) options.set_amplitudes(i, weights[i] / total);
 		return this;
 	}

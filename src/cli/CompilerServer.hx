@@ -68,7 +68,7 @@ class CompilerServer {
 		Serves with `arguments`: the rendezvous path, optionally `--once` (serve one compile request, answer the client, flush
 		the query store and exit), and optionally `--owner=PID`, the process this worker belongs to (a test driver's), whose
 		end ends it too.
-	**/
+	 **/
 	public static function run(arguments:Array<String>):Void {
 		var statePath:Null<String> = null, owner:Null<Int> = null, once = false;
 		for (argument in arguments) {
@@ -100,7 +100,7 @@ class CompilerServer {
 		Serves requests until idle (or one compile request when `once` is true), publishing how to reach it at `statePath`
 		(the rendezvous `CompilerClient` reads). With an `owner`, the worker belongs to that process: it stays in its session
 		and exits once it is gone.
-	**/
+	 **/
 	public static function serve(statePath:String, ?owner:Int, once:Bool = false):Void {
 		// A build's worker outlives the build that started it, so whatever stops that build's process group must not stop
 		// it. An owned worker is the opposite: it must not outlive its owner, even in a compile that never ends.
@@ -525,7 +525,7 @@ class CompilerServer {
 			session.confirmPublishedOutput(request.output);
 			return {retyped: retyped, afterReply: null};
 		}
-		var runFinish:Void->Void = finish;
+		var runFinish:() -> Void = finish;
 		// The requester's patch is published and applied without these files: they are written after it has its answer. A
 		// failure leaves the marker absent, so no host reloads a module the published description does not describe, and the
 		// next build, finding no intact output, writes them all again.
@@ -621,8 +621,8 @@ class CompilerServer {
 				if (state == null)
 					continue;
 				// A failed typing left the semantic program of other text: the errors are what the file shows.
-				var undocumented = failure == null && CompilerDriver.requiresDocumentation(request,
-					state) ? DocumentationCoverage.ofModule(active, state) : [];
+				var undocumented = (failure == null && CompilerDriver.requiresDocumentation(request,
+					state)) ? DocumentationCoverage.ofModule(active, state) : [];
 				answers.push({file: file, diagnostics: servedDiagnostics(active, state, failure, undocumented)});
 			}
 		});
@@ -747,7 +747,7 @@ class CompilerServer {
 		history and the query store. Encoding them takes up to seconds and holds the server, so it waits out a pause in editing,
 		not the gap between two saves; a server that exits (idle, shut down) writes them first, so only a crash loses what was
 		not written, and the next session starts from what was.
-	**/
+	 **/
 	static inline final PAUSE_SECONDS = 10.0;
 
 	/** Writes the query store the last build left to write (`CompilerSession.deferQueryStore`). */
@@ -763,7 +763,7 @@ class CompilerServer {
 	/**
 		Writes the query store of a one-shot server (`--once`) after answering its client, dropping the compiler and session
 		caches before streaming (`CompilerSession.saveOneShotQueryStore`).
-	**/
+	 **/
 	static function saveOneShotQueryStore(session:CompilerSession, request:Null<CompilerRequest>):Void {
 		if (request == null || !request.queryStore.match(ReadWrite(_)))
 			return;
@@ -804,8 +804,8 @@ class CompilerServer {
 		a requester that closes the connection or sends anything, which the protocol never does, cancels it, and the wait goes on
 		until the compile stops. A background compile has no requester. It allocates nothing until then
 		(`Socket.readable`); it throws what polling the connection throws.
-	**/
-	static function watchRequester(client:Null<Socket>, finished:Void->Bool, cancellation:CancellationToken):Void {
+	 **/
+	static function watchRequester(client:Null<Socket>, finished:() -> Bool, cancellation:CancellationToken):Void {
 		var watched = client;
 		if (watched != null)
 			while (!finished())
@@ -828,7 +828,7 @@ class CompilerServer {
 		closes (`scripts/perf-guard.py`), so that collection is never part of a build's count, whatever the client's speed; a
 		user's client closes on the status, which is when it would start anyway. A requester that keeps the connection open,
 		or keeps writing, is waited for `REQUESTER_CLOSE_SECONDS` at most.
-	**/
+	 **/
 	static function awaitRequesterClose(client:Socket):Void {
 		var deadline = Sys.time() + REQUESTER_CLOSE_SECONDS;
 		try {

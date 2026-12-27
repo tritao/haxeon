@@ -6,7 +6,6 @@ import haxeon.platform.NativeKitStatus;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 
-
 /**
  * Immutable surface target acquired for a deferred render submission.
  *

@@ -59,14 +59,14 @@ class AsyncOwner implements Disposable {
 	 * When `onComplete` is supplied, it runs outside reactive tracking only if this owner is still live when the
 	 * future settles (including inline on the synchronous fast path for already-resolved futures).
 	 */
-	public function spawn<T>(work:CancellationToken->Future<T>, ?onComplete:Outcome<T>->Void):Future<T> {
+	public function spawn<T>(work:(CancellationToken) -> Future<T>, ?onComplete:(Outcome<T>) -> Void):Future<T> {
 		if (work == null) throw Exception("AsyncOwner.spawn requires work");
 		if (disposed || scope.isCancelled()) return Future.cancelled();
 		final future = work(scope.token());
 		final settled = future.outcome;
 		if (settled != null) {
 			if (!disposed && onComplete != null) {
-				final handler:Outcome<T>->Void = onComplete;
+				final handler:(Outcome<T>) -> Void = onComplete;
 				ReactiveRuntime.withoutTracking1(handler, settled);
 			}
 			return future;
@@ -77,7 +77,7 @@ class AsyncOwner implements Disposable {
 		}
 		scope.track(future);
 		if (onComplete != null) {
-			final handler:Outcome<T>->Void = onComplete;
+			final handler:(Outcome<T>) -> Void = onComplete;
 			future.onComplete(outcome -> {
 				if (disposed) return;
 				ReactiveRuntime.withoutTracking1(handler, outcome);
@@ -94,14 +94,14 @@ class AsyncOwner implements Disposable {
 	 * Creates a reactive `AsyncResource<T>` owned by this owner. Whenever tracked `Signal` or `Observable` reads
 	 * inside `work` change, the previous in-flight future is cancelled before the next run starts.
 	 */
-	public function resource<T>(escaping work:CancellationToken->Future<T>):AsyncResource<T>
+	public function resource<T>(escaping work:(CancellationToken) -> Future<T>):AsyncResource<T>
 		return own(AsyncResource<T>(work, token()));
 
 	/**
 	 * Creates a reactive `AsyncResource<T>` owned by this owner that tracks dependencies in `read` and runs `work`
 	 * outside reactive tracking.
 	 */
-	public function watch<I, T>(escaping read:Void->I,
+	public function watch<I, T>(escaping read:() -> I,
 			escaping work:(I, CancellationToken) -> Future<T>):AsyncResource<T>
 		return own(AsyncResource.watch(read, work, token()));
 
@@ -109,7 +109,7 @@ class AsyncOwner implements Disposable {
 	 * Runs an `Effect`-scoped `Future<Void>` workflow owned by this owner, tracking dependencies in `read` and running
 	 * `work` outside reactive tracking so it may freely update `Signal` or `Observable` state.
 	 */
-	public function effect<I>(escaping read:Void->I,
+	public function effect<I>(escaping read:() -> I,
 			escaping work:(I, CancellationToken) -> Future<Void>):AsyncResource<Void>
 		return own(AsyncResource.watch(read, work, token()));
 

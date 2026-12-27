@@ -55,7 +55,7 @@ class OpenStructure {
 }
 
 /** What typing asks of a type once its type variables are filled (`MonomorphFrames.afterKnown`). */
-typedef KnownTypeUse = {type:CompilerType, use:CompilerType->Void};
+typedef KnownTypeUse = {type:CompilerType, use:(CompilerType) -> Void};
 
 /** The type variables one function body made, and what it added that may mention them. */
 class MonomorphFrame {
@@ -100,13 +100,13 @@ class MonomorphFrameContents {
 	public final lambdaKeys:Array<String> = [];
 
 	/** Checks that need a type variable's type, run when the body is typed and they are filled. */
-	public final deferred:Array<Void->Void> = [];
+	public final deferred:Array<() -> Void> = [];
 
 	/** What typing asked of a type with an empty type variable (`MonomorphFrames.afterKnown`), done once the frame fills it. */
 	public final uses:Array<KnownTypeUse> = [];
 
 	/** The values written before what they are made of was known (`MonomorphFrames.settledValue`), made last when it settles. */
-	public final settledValues:Array<Void->Void> = [];
+	public final settledValues:Array<() -> Void> = [];
 
 	public function new() {}
 }
@@ -149,7 +149,7 @@ class MonomorphFrames {
 	final literalOrigins = new haxe.ds.ObjectMap<Dynamic, {declaration:String, isField:Bool}>();
 
 	/** Registers a structure once it is closed (`AnonymousTypeRegistry.register`), in the unit being typed. */
-	final register:CompilerType->Void;
+	final register:(CompilerType) -> Void;
 
 	/** The prefix of a provisional helper name (`knownName`), which never leaves the typer. */
 	static final OPEN_NAME_PREFIX = "$open-name:";
@@ -167,7 +167,7 @@ class MonomorphFrames {
 	 */
 	var settling = new FrameSettlement();
 
-	public function new(@:escaping register:CompilerType->Void)
+	public function new(@:escaping register:(CompilerType) -> Void)
 		this.register = register;
 
 	public function begin(conversionMark:ClosureConversionMark):MonomorphFrame {
@@ -270,8 +270,8 @@ class MonomorphFrames {
 	 * Runs `check` once the types it needs are known: now when `type` mentions no empty type variable, otherwise when the
 	 * innermost body has been typed (and the variable filled, or reported).
 	 */
-	public function whenKnown(type:CompilerType, @:escaping check:Void->Void):Void {
-		if (frames.length == 0 || !compiler.types.Monomorphs.containsUnbound(type) && !mentionsOpen(type))
+	public function whenKnown(type:CompilerType, @:escaping check:() -> Void):Void {
+		if (frames.length == 0 || (!compiler.types.Monomorphs.containsUnbound(type) && !mentionsOpen(type)))
 			check();
 		else
 			frames[frames.length - 1].adding().deferred.push(check);
@@ -282,7 +282,7 @@ class MonomorphFrames {
 	 * fills them is settled. What is named or generated after a type (an equality helper) must see the type the variable ends
 	 * as, which a later statement can still fix (`var o = None; o = Some(1);`) or settling makes Dynamic.
 	 */
-	public function afterKnown(type:CompilerType, @:escaping use:CompilerType->Void):Void {
+	public function afterKnown(type:CompilerType, @:escaping use:(CompilerType) -> Void):Void {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			use(type);
 		else
@@ -293,7 +293,7 @@ class MonomorphFrames {
 	 * The name `name` gives `type`, for a call of a helper named after it: a provisional name while `type` mentions an empty type
 	 * variable, which settling its frame replaces with `name` of the filled type (`settleUses`, `TypedTypeMap`).
 	 */
-	public function knownName(type:CompilerType, @:escaping name:CompilerType->String):String {
+	public function knownName(type:CompilerType, @:escaping name:(CompilerType) -> String):String {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return name(type);
 		var provisional = OPEN_NAME_PREFIX + provisionalNames++;
@@ -307,7 +307,7 @@ class MonomorphFrames {
 	 * filled type in every body typed in that frame (`settleUses`, `TypedTypeMap`).
 	 */
 	public function knownValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
-			@:escaping value:CompilerType-> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
+			@:escaping value:(CompilerType) -> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
 		if (frames.length == 0 || !Monomorphs.containsUnbound(type))
 			return value(type)(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);
@@ -321,7 +321,7 @@ class MonomorphFrames {
 	 * local until then, replaced as `knownValueId`'s is; where no body is being typed it is made now.
 	 */
 	public function settledValueId(b:TypedBodyBuilder, type:CompilerType, span:SourceSpan,
-			@:escaping value:Void-> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
+			@:escaping value:() -> (TypedBodyBuilder -> TypedExprId)):TypedExprId {
 		if (frames.length == 0)
 			return value()(b);
 		var local = new TypedLocal(OPEN_VALUE_PREFIX + provisionalValues++);

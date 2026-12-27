@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-
 import haxeon.ui.LengthInsets;
 import haxeon.ui.Color;
 import haxeon.ui.GridTemplate.GridTrackSizing;
@@ -96,15 +95,15 @@ class StyleValue {
 	public function inspectForRead():Dynamic {
 		if (property == StyleProperty.Decorations) {
 			var value = decorationsOf(this);
-			return value == null ? null : value.copy();
+			return value?.copy();
 		}
 		if (property == StyleProperty.Effects || property == StyleProperty.BackdropEffects) {
 			var value = effectsOf(this);
-			return value == null ? null : value.copy();
+			return value?.copy();
 		}
 		if (property == StyleProperty.Mask) {
 			var value = maskOf(this);
-			return value == null ? null : value.copy();
+			return value?.copy();
 		}
 		return inspect();
 	}
@@ -433,7 +432,9 @@ private class StyleColorValue extends StyleValue {
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		var typed:StyleColorProperty = cast property;
 		if (!typed.hasInterpolation
-			|| other.property != property) throw Exception("Style property does not support interpolation");
+			|| other.property != property) {
+			throw Exception("Style property does not support interpolation");
+		}
 		return StyleColorValue(typed, typed.interpolateColor(value, (cast other:StyleColorValue).value, amount));
 	}
 }
@@ -707,7 +708,9 @@ private class StyleReferenceValue<T> extends StyleValue {
 	}
 	override public function interpolateTo(other:StyleValue, amount:Float):StyleValue {
 		if (!property.hasInterpolation
-			|| other.property != property) throw Exception("Style property does not support interpolation");
+			|| other.property != property) {
+			throw Exception("Style property does not support interpolation");
+		}
 		if (property == StyleProperty.Decorations) {
 			var blended = StyleProperty.interpolateDecorationsValue(StyleValue.decorationsOf(this),
 				StyleValue.decorationsOf(other), amount);
@@ -754,7 +757,7 @@ private class StyleNumberTokenValue extends StyleValue {
 		style.setNumber(cast property, token.get(style.themeTokens()), source);
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
 		var number = token.get(tokens);
-		if (values != null) values.push(number);
+		values?.push(number);
 	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
@@ -770,7 +773,7 @@ private class StyleFontWeightTokenValue extends StyleValue {
 		style.setInteger(StyleProperty.FontWeight, token.get(style.themeTokens()).value, source);
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
 		var weight = token.get(tokens);
-		if (values != null) values.push(weight.value);
+		values?.push(weight.value);
 	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool
@@ -790,7 +793,7 @@ private class StyleRadiusTokenValue extends StyleValue {
 	}
 	override function readTokens(tokens:ThemeTokens, values:Null<Array<Float>>):Void {
 		var radius = token.get(tokens);
-		if (values != null) values.push(radius);
+		values?.push(radius);
 	}
 	override public function inspect():Dynamic return token;
 	override public function sameAs(other:StyleValue):Bool

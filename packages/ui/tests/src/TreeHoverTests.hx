@@ -51,7 +51,7 @@ class TreeHoverTests {
 	static function check(value:Bool, message:String):Void if (!value) throw message;
 
 	/** Submits and paints, as a host's frame does: painters record the hover they read. */
-	static function present(ui:UiContext, build:Void->View, frame:LayoutFrame):RenderNode {
+	static function present(ui:UiContext, build:() -> View, frame:LayoutFrame):RenderNode {
 		var root = ui.submit(new KeyedRoot("files", build), frame);
 		@:privateAccess ui.paintCustomNodes();
 		return root;
@@ -75,7 +75,9 @@ class TreeHoverTests {
 		var rows:Array<RenderNode> = [];
 		root.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem && node.resolved != null
-				&& node.globalBounds().y >= 0 && node.globalBounds().y < 240) rows.push(node);
+				&& node.globalBounds().y >= 0 && node.globalBounds().y < 240) {
+				rows.push(node);
+			}
 		});
 		check(rows.length >= 8, "Not enough visible rows");
 		for (row in rows) check(row.globalBounds().width > 0, "Tree row lost intrinsic width");
@@ -94,7 +96,7 @@ class TreeHoverTests {
 			root = present(ui, build, frame);
 			samples.push((start.elapsed()) * 1000);
 		}
-		samples.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		samples.sort((a, b) -> std.Comparison.compare(a, b));
 		println("HOVER submit: builds=" + (builds - beforeBuilds) + " p50_ms=" + samples[60] + " p95_ms="
 			+ samples[114]);
 		check(builds == beforeBuilds, "Crossing file rows rebuilt the view tree");

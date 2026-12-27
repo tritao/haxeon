@@ -14,9 +14,9 @@ import compiler.types.TypedAst.NativeConvention;
 import compiler.types.TypedAst.TypedNative;
 
 /** A function's argument types, or its result type, as its native takes and gives them: its own type parameters erased. */
-typedef ArgumentTypesResolver = AstFunction->Array<CompilerType>;
+typedef ArgumentTypesResolver = (AstFunction) -> Array<CompilerType>;
 
-typedef ResultTypeResolver = AstFunction->CompilerType;
+typedef ResultTypeResolver = (AstFunction) -> CompilerType;
 
 /** Projects extern and native declarations into the typed native boundary. */
 class ExternTyper {

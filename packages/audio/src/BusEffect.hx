@@ -43,8 +43,10 @@ class BusEffect implements Disposable {
 	/** Native clock binding; tempo continues to follow music during UI stalls. */
 	public function followTransportTempo(engine:DspEngine, beats:Float = 0.5):Void {
 		ensureLive();
-		if (engine == null) throw BindingError.invalidArgument("BusEffect.followTransportTempo",
-			"Transport tempo requires a DSP engine");
+		if (engine == null) {
+			throw BindingError.invalidArgument("BusEffect.followTransportTempo",
+				"Transport tempo requires a DSP engine");
+		}
 		AudioResult.check(NativeKitAudio.nk_audio_bus_effect_bind_dsp_tempo(value,
 			engine.nativeHandle(), beats), "audio.busEffect.followTransportTempo");
 	}

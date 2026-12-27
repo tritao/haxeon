@@ -149,7 +149,7 @@ class WorkspaceFiles {
 	/** Whether one of `files` matches `path`, a source file below the workspace's directory. */
 	function matchesSource(files:Array<PathGlob>, path:String):Bool {
 		if (files.length == 0
-			|| !StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON)
+			|| (!StringTools.endsWith(path, SourceFiles.HAXEON) && !StringTools.endsWith(path, SourceFiles.HXON))
 			|| !StringTools.startsWith(path, root + "/"))
 			return false;
 		var relative = path.substr(root.length + 1), name = Path.withoutDirectory(path);

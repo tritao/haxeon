@@ -67,10 +67,11 @@ class RootModifierMain {
 
 	static function badges(node:RenderNode):Int {
 		var count = 0;
-		for (child in node.children) if (child.styleType == "badge") count++;
+		for (child in node.children) {
+			if (child.styleType == "badge") count++;
+		}
 		return count;
 	}
-
 
 	public static function rootModifiersFollowTheBody():Void {
 		var ui = UiContext(LayoutSession.create());
@@ -82,13 +83,17 @@ class RootModifierMain {
 		ui.submit(KeyedRoot("modifier", build), frame);
 		var first = body(ui);
 		if (first == null || first.style.width.sizing != LayoutSizing.Grow
-			|| badges(first) != 1) return Expect.fail("check 1");
+			|| badges(first) != 1) {
+			return Expect.fail("check 1");
+		}
 		// The body reruns alone: the modifier moves to its new root once, with its listener and child.
 		caller.size.value = 40;
 		ui.submit(KeyedRoot("modifier", build), frame);
 		var rerun = body(ui);
 		if (rerun == null || rerun.style.width.sizing != LayoutSizing.Grow
-			|| badges(rerun) != 1) return Expect.fail("check 2");
+			|| badges(rerun) != 1) {
+			return Expect.fail("check 2");
+		}
 		var bounds = rerun.globalBounds();
 		ui.pointerDown(bounds.x + 2, bounds.y + 2, 0);
 		ui.pointerUp(bounds.x + 2, bounds.y + 2, 0);
@@ -100,7 +105,9 @@ class RootModifierMain {
 		var plain = body(ui);
 		if (plain == null || plain.style.width.sizing != LayoutSizing.Fixed
 			|| plain.style.width.value != 40
-			|| badges(plain) != 1) return Expect.fail("check 4");
+			|| badges(plain) != 1) {
+			return Expect.fail("check 4");
+		}
 		ui.dispose();
 	}
 }

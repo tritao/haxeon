@@ -125,8 +125,7 @@ class LocalBindingChecker extends BindingWalker {
 		if (known != null) {
 			// Only the same binding is declared twice at one identity: an inline function's parameters at each call.
 			if (known.name != name)
-				throw new compiler.core
-					.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
+				throw new compiler.core.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
 					nameSpan);
 			return;
 		}
@@ -225,8 +224,8 @@ class LocalBindingChecker extends BindingWalker {
 		var isFunction = false;
 		if (initializerId != AstExprId.NONE && body.exprKindAt(initializerId) == KLambda) {
 			var coldData = body.cold;
-			var lam = coldData != null
-				&& coldData.lambdas != null ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
+			var lam = (coldData != null
+				&& coldData.lambdas != null) ? coldData.lambdas[body.exprArg0At(initializerId)] : null;
 			if (lam != null) {
 				if (lam.isNamed == 2) {
 					functions.set(declaration, true);
@@ -239,8 +238,7 @@ class LocalBindingChecker extends BindingWalker {
 		var known = locals.get(declaration);
 		if (known != null) {
 			if (known.name != name)
-				throw new compiler.core
-					.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
+				throw new compiler.core.InternalError('"${known.name}" and "$name" are declared with one identity, $declaration',
 					nameSpan);
 			return;
 		}
@@ -406,8 +404,8 @@ class LocalBindingChecker extends BindingWalker {
 	}
 
 	public static inline function isIdentifierPart(code:Int):Bool
-		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
-			|| code >= "0".code && code <= "9".code || code == "_".code;
+		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+			|| (code >= "0".code && code <= "9".code) || code == "_".code;
 
 	/** The start of a declaration, as an empty span: for one without the span of its name. A temporary's is none. */
 	static function declarationStart(source:SourceFile, declaration:Int):SourceSpan {

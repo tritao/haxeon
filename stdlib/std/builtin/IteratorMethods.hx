@@ -5,7 +5,7 @@ package std.builtin;
 	compiler does not implement natively (`hasNext` and `next` it does) is typed as `IteratorMethods.name(values, arguments)`.
 	`map` and `filter` are lazy: they answer an iterator that runs `values` as it is run. The others run `values`, to its end or
 	until they know, so the iterator is spent after them.
-**/
+ **/
 class IteratorMethods {
 	/** `values.map(transform)`: an iterator of what `transform` gives for each value, made as it is read. */
 	public static inline function map<T, S>(values:Iterator<T>, escaping transform:T->S):MapIterator<T, S>

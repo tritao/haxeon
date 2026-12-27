@@ -116,7 +116,7 @@ class ModulePrints {
 	public static function read(input:QueryStoreReader, load:QueryStoreLoad,
 			?facts:DeclarationFacts):Null<ModulePrints> {
 		var header = input.int(), named = header < 0, count = named ? ~header : header;
-		if (named && facts == null || count > (compiler.query.QueryKind.QueryRead.KEY_MASK + 1) * 4)
+		if ((named && facts == null) || count > (compiler.query.QueryKind.QueryRead.KEY_MASK + 1) * 4)
 			throw new compiler.core.InternalError("invalid declaration print count");
 		var keys:Array<Int> = [], tags:Array<Int> = [], known = true, sorted = true, previous = -1;
 		tags.resize(count);
@@ -218,10 +218,10 @@ class ModulePrintTables {
 	}
 
 	/** Both sections project the live table. Never propagate an unverified hint into a new unit. */
-	public function snapshotModules(@:escaping include:String->Bool):QuerySnapshotSection
+	public function snapshotModules(@:escaping include:(String) -> Bool):QuerySnapshotSection
 		return {kind: kind, write: output -> kind.writeSnapshot(output, id -> include(moduleNames[id]))};
 
-	public function snapshotValidation(@:escaping include:String->Bool):QuerySnapshotSection
+	public function snapshotValidation(@:escaping include:(String) -> Bool):QuerySnapshotSection
 		return {
 			kind: validation,
 			write: output -> kind.writeSnapshot(output, id -> include(moduleNames[id]), writeValidation)
@@ -243,7 +243,7 @@ class ModulePrintTables {
 	}
 
 	/** Owned prints use the segment's numbered keys. External comparisons have their own names. */
-	public function visitKeys(include:String->Bool, visit:Int->Void):Void {
+	public function visitKeys(include:(String) -> Bool, visit:(Int) -> Void):Void {
 		for (id in 0...moduleNames.length)
 			if (include(moduleNames[id])) {
 				var held = kind.value(id);
@@ -515,7 +515,7 @@ class DeclarationPrints {
 			kinds |= prints.tags[index] & KIND_MASK;
 			var key = prints.keys[index];
 			if ((key & 3) == FACT && (facts.aspect(key >> 2) == FactAspect.Kind
-				|| since >= 0 && facts.changedRevision(key >> 2) >= since))
+				|| (since >= 0 && facts.changedRevision(key >> 2) >= since)))
 				facts.changed(key >> 2);
 		}
 		for (bit in 0...KINDS.length)
@@ -961,15 +961,15 @@ class DeclarationPrints {
 
 	/** Records the print of `fn`'s body, fact `id`, with the tag bits `tag` beside what the body itself gives. */
 	function body(id:Int, fn:AstFunction, tag:Int):Void {
-		var positions = fn.typeParameters != null
-			&& fn.typeParameters.length > 0 ? PositionsCount.Offsets : PositionsCount.Lines;
+		var positions = (fn.typeParameters != null
+			&& fn.typeParameters.length > 0) ? PositionsCount.Offsets : PositionsCount.Lines;
 		printOrWalk(id, fn.span, positions,
 			bodyDeterminesSignature(fn) ? SIGNATURE_SOURCE : 0,
 			() -> canonical.body(fn.body, positions));
 		// Generic methods on ordinary owners and an abstract's members also need a contract. Only OWNER_BODY triggers owner analysis.
 		var members = abstractMembers;
 		if ((tag & OWNER_BODY) != 0 || positions == PositionsCount.Offsets
-			|| members != null && members.exists(facts.name(id)))
+			|| (members != null && members.exists(facts.name(id))))
 			printOrWalk(facts.id(FactAspect.OwnerBody, facts.name(id)), fn.span, PositionsCount.Ignored, tag,
 				() -> representationInputs(fn));
 	}

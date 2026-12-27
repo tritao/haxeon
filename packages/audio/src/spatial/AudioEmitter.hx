@@ -179,7 +179,7 @@ class AudioEmitter implements Disposable {
 		}
 	}
 
-	function forEachVoice(action:Voice->Void):Void {
+	function forEachVoice(action:(Voice) -> Void):Void {
 		reapDisposedVoices();
 		for (voice in voices)
 			action(voice);

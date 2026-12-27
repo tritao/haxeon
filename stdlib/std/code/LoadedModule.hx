@@ -104,7 +104,6 @@ class LoadedModule {
 		get return access(CodeNatives.revision);
 	}
 
-
 	/** Where the code function `id` runs now was compiled from, as function and opcode. */
 	public function jitLocation(id:Int):Null<String>
 		return access(handle -> CodeNatives.jitLocation(handle, id));
@@ -283,7 +282,6 @@ class LoadedModule {
 			throw error;
 		}
 	}
-
 
 	function invoke<T>(id:Int, shape:Int, operation:ModuleHandle->T):T
 		return access(handle -> {

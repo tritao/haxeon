@@ -72,15 +72,15 @@ class RootModifier {
 	public var windowDecorationCursor:Null<CursorShape> = null;
 
 	final listeners:Array<ModifierListener> = [];
-	final resolvedHandlers:Array<ResolvedLayoutItem->Void> = [];
-	final rootHandlers:Array<ViewRoot->Void> = [];
+	final resolvedHandlers:Array<(ResolvedLayoutItem) -> Void> = [];
+	final rootHandlers:Array<(ViewRoot) -> Void> = [];
 	final overlays:Array<RenderNode> = [];
 
 	/** A modifier that changes nothing until its fields are set or its methods called. */
 	public function new() {}
 
 	/** Adds a listener after the root's own, as `RenderNode.on` would. */
-	public function on(kind:UiEventKind, escaping handler:UiEvent->Void,
+	public function on(kind:UiEventKind, escaping handler:(UiEvent) -> Void,
 			phase:UiEventPhase = UiEventPhase.Bubble):RootModifier {
 		if (kind == null || handler == null) throw Exception("Modifier listeners require a kind and callback");
 		listeners.push(ModifierListener(kind, handler, phase));
@@ -88,7 +88,7 @@ class RootModifier {
 	}
 
 	/** Calls `handler` each time layout places the root. */
-	public function onResolved(escaping handler:ResolvedLayoutItem->Void):RootModifier {
+	public function onResolved(escaping handler:(ResolvedLayoutItem) -> Void):RootModifier {
 		if (handler == null) throw Exception("Resolved geometry handlers cannot be null");
 		resolvedHandlers.push(handler);
 		return this;
@@ -98,7 +98,7 @@ class RootModifier {
 	 * Calls `handler` with the root each time this modifier is applied to it, after the body built it: how a caller learns
 	 * the root's ID, to focus it or to recognize it as an event's target.
 	 */
-	public function onRoot(escaping handler:ViewRoot->Void):RootModifier {
+	public function onRoot(escaping handler:(ViewRoot) -> Void):RootModifier {
 		if (handler == null) throw Exception("Root handlers cannot be null");
 		rootHandlers.push(handler);
 		return this;
@@ -124,8 +124,8 @@ class RootModifier {
 	@:allow(haxeon.ui.core.AppliedModifier) function overlayNodes():Array<RenderNode> return overlays;
 
 	/** Applies this modifier to `root` and returns how to take it off again. */
-	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui.core
-		.ComponentScope) function apply(root:RenderNode):AppliedModifier {
+	@:allow(haxeon.ui.core.BuildContext) @:allow(haxeon.ui
+		.core.ComponentScope) function apply(root:RenderNode):AppliedModifier {
 		var applied = AppliedModifier(this, root);
 		var style = root.style;
 		if (width != null) style.width = width;
@@ -228,7 +228,9 @@ class AppliedModifier {
 		}
 		root.removeHandlers(handlerStart, modifier.listenerCount());
 		root.removeResolvedHandlers(resolvedStart, modifier.resolvedCount());
-		for (child in modifier.overlayNodes()) if (child.parent == root) child.detach();
+		for (child in modifier.overlayNodes()) {
+			if (child.parent == root) child.detach();
+		}
 	}
 }
 
@@ -237,7 +239,6 @@ private struct ModifiedView implements View implements Equatable {
 
 	/** A modifier is made for one build, so a view modified again is a change. */
 	final modifier:Shared<RootModifier>;
-
 
 	public function new(view:View, modifier:RootModifier) {
 		this.view = Child(view);
@@ -248,9 +249,9 @@ private struct ModifiedView implements View implements Equatable {
 }
 
 private class ModifierListener {
-	public final handler:UiEvent->Void;
+	public final handler:(UiEvent) -> Void;
 
-	public function new(public final kind:UiEventKind, escaping handler:UiEvent->Void,
+	public function new(public final kind:UiEventKind, escaping handler:(UiEvent) -> Void,
 			public final phase:UiEventPhase) {
 		this.handler = handler;
 	}

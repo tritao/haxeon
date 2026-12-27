@@ -41,10 +41,11 @@ class UiOverlay implements Disposable {
 	 */
 	public static function attach(window:Window, surface:Surface, events:EventPump, ?logicalWidth:Float,
 			?fonts:FontCollection):UiOverlay {
-		if (logicalWidth != null && (!logicalWidth.isFinite() || logicalWidth <= 0.0))
+		if (logicalWidth != null && (!logicalWidth.isFinite() || logicalWidth <= 0.0)) {
 			throw BindingError.invalidArgument("UiOverlay.attach",
 				"The overlay's logical width must be positive and finite");
-		var overlay = UiOverlay(surface, logicalWidth, fonts == null ? FontCollection.create() : fonts);
+		}
+		var overlay = UiOverlay(surface, logicalWidth, fonts ?? FontCollection.create());
 		var attached = false;
 		defer if (!attached) overlay.dispose();
 		if (fonts == null) overlay.fonts.addDefaultFonts();
@@ -71,7 +72,7 @@ class UiOverlay implements Disposable {
 		if (width <= 0) return;
 		if (fixedLogicalWidth != null) {
 			var currentBinding = binding;
-			if (currentBinding != null) currentBinding.setCoordinateScale(width / fixedLogicalWidth);
+			currentBinding?.setCoordinateScale(width / fixedLogicalWidth);
 		} else if (surfaceLogicalWidth != width) {
 			surfaceLogicalWidth = width;
 			dirty = true;
@@ -119,11 +120,11 @@ class UiOverlay implements Disposable {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
-		defer if (owner != null) owner.detach();
+		defer owner?.detach();
 		defer fonts.dispose();
-		defer if (renderer != null) renderer.dispose();
-		defer if (context != null) context.dispose();
-		defer if (binding != null) binding.dispose();
-		if (resizeSubscription != null) resizeSubscription.dispose();
+		defer renderer?.dispose();
+		defer context?.dispose();
+		defer binding?.dispose();
+		resizeSubscription?.dispose();
 	}
 }

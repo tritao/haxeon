@@ -6,7 +6,7 @@ import runtime.ValueText;
 	The methods of `Map`, each taking the map first: `map.name(arguments)` is typed as a call of `MapMethods.name(map,
 	arguments)`, and `map.name` read as a value is that function bound to `map` (ADR 0020). An `extern` one is implemented
 	by the compiler; the others are written here.
-**/
+ **/
 class MapMethods {
 	/** `map.set(key, value)`: maps `key` to `value`, in place of any value it had. */
 	public static extern function set<K, V>(map:Map<K, V>, key:K, value:V):Void;
@@ -25,7 +25,7 @@ class MapMethods {
 		as a loop over the map does: its body may change the map, a key it removes before the loop reaches it is skipped, a
 		key it adds is not visited, and a clear ends the loop. Kept as a value, it gives the keys as they are when it is
 		called.
-	**/
+	 **/
 	public static extern function keys<K, V>(map:Map<K, V>):Iterator<K>;
 
 	/** `map.values()`: the values, in the order `keys()` gives their keys; a `for` loop over it walks the map. */
@@ -56,7 +56,7 @@ class MapMethods {
 	/**
 		The map's entries as `{key, value}`, as Haxe's `haxe.iterators.MapKeyValueIterator` gives them: the keys as `keys()` lists
 		them, each with its value read when the entry is reached.
-	**/
+	 **/
 	public static function keyValueIterator<K, V>(map:Map<K, V>):MapKeyValueIterator<K, V>
 		return MapKeyValueIterator(map.keys(), key -> (cast map.get(key):V));
 }
@@ -65,7 +65,7 @@ class MapMethods {
 	What `map.keyValueIterator()` gives: the keys as `keys()` lists them, each with its value read when it is reached. A
 	generic class cannot hold a built-in `Map` (its storage is chosen by its key and value types where the map is made), so
 	the value is read through `value`.
-**/
+ **/
 class MapKeyValueIterator<K, V> {
 	final value:K->V;
 

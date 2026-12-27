@@ -19,9 +19,9 @@ import std.thread.Thread;
 	When changes were lost the watching thread registers its directories again (picking up any created meanwhile), and
 	the watch then reports `Rescan`; a registered directory that is gone, whether it was removed or could not be
 	registered again, is reported `Lost` and forgotten. The app thread never waits for that walk.
-**/
+ **/
 class FileWatch implements Disposable {
-	final listener:FileWatchEvent->Void;
+	final listener:(FileWatchEvent) -> Void;
 	/** What the app thread asks the watching thread, under `guard`. */
 	final commands:Array<FileWatchCommand> = [];
 	final guard = Mutex();
@@ -35,7 +35,7 @@ class FileWatch implements Disposable {
 
 	/** A watch delivering its events to `listener` through `events`; `Unsupported` where the system cannot watch. */
 	public static function create(events:EventPump,
-			escaping listener:FileWatchEvent->Void):Result<FileWatch, FileError> {
+			escaping listener:(FileWatchEvent) -> Void):Result<FileWatch, FileError> {
 		if (events == null || listener == null)
 			throw BindingError.invalidArgument("FileWatch.create", "A file watch needs an event pump and a listener");
 		var watch = FileWatch(events, listener, try Watcher.open());
@@ -43,14 +43,14 @@ class FileWatch implements Disposable {
 		return Ok(watch);
 	}
 
-	function new(final events:EventPump, escaping listener:FileWatchEvent->Void, final watcher:Watcher) {
+	function new(final events:EventPump, escaping listener:(FileWatchEvent) -> Void, final watcher:Watcher) {
 		this.listener = listener;
 	}
 
 	/**
 		Watches the directory `path`, and everything under it when `recursive`, from when it returns. Adding a
 		directory again is no failure; `NotFound`, `NotADirectory` or `PermissionDenied` when it cannot be watched.
-	**/
+	 **/
 	public function add(path:String, recursive:Bool):Result<Void, FileError> {
 		ensureLive();
 		var key = pathKey(path), registration = registrations.get(key);
@@ -69,17 +69,19 @@ class FileWatch implements Disposable {
 		if (!registrations.exists(key))
 			return;
 		_ = ask(Remove(path, FileWatchReply()));
-		for (other in [for (other in registrations.keys()) other])
+		for (other in [for (other in registrations.keys()) other]) {
 			if (contains(key, other))
 				registrations.remove(other);
+		}
 	}
 
 	/** Leaves `path` and everything under it out of recursive registrations, including directories created there later. */
 	public function exclude(path:String):Result<Void, FileError> {
 		ensureLive();
-		for (existing in excluded)
+		for (existing in excluded) {
 			if (contains(pathKey(existing), pathKey(path)))
 				return Ok();
+		}
 		var excluding = ask(Exclude(path, FileWatchReply()));
 		if (excluding.isOk())
 			excluded.push(path);
@@ -154,7 +156,7 @@ class FileWatch implements Disposable {
 			guard.acquire();
 			var asked = commands.splice(0, commands.length);
 			guard.release();
-			for (command in asked)
+			for (command in asked) {
 				switch command {
 					case Add(path, recursive, reply):
 						reply.result = watcher.add(path, recursive);
@@ -164,9 +166,10 @@ class FileWatch implements Disposable {
 					case Remove(path, reply):
 						reply.result = watcher.remove(path);
 						var key = pathKey(path);
-						for (other in [for (other in watched.keys()) other])
+						for (other in [for (other in watched.keys()) other]) {
 							if (contains(key, other))
 								watched.remove(other);
+						}
 						reply.done.release();
 					case Exclude(path, reply):
 						reply.result = watcher.exclude(path);
@@ -174,6 +177,7 @@ class FileWatch implements Disposable {
 					case Stop:
 						stopping = true;
 				}
+			}
 			if (stopping || changes.length == 0)
 				continue;
 			var lostChanges = changes.any(change -> change.match(Rescan)),
@@ -192,7 +196,7 @@ class FileWatch implements Disposable {
 	 * Adds to `gone` the paths no longer there; answers the failure that stops the watch, or null.
 	 */
 	function renew(gone:Array<String>):Null<FileError> {
-		for (key => registration in [for (key => registration in watched) key => registration])
+		for (key => registration in [for (key => registration in watched) key => registration]) {
 			switch watcher.add(registration.path, registration.recursive) {
 				case Ok(_):
 				case Err(NotFound | NotADirectory):
@@ -201,6 +205,7 @@ class FileWatch implements Disposable {
 				case Err(error):
 					return error;
 			}
+		}
 		return null;
 	}
 
@@ -209,7 +214,7 @@ class FileWatch implements Disposable {
 		if (disposed)
 			return;
 		var lostChanges = false;
-		for (change in changes)
+		for (change in changes) {
 			switch change {
 				case Changed(path, kind):
 					var at = path.toString();
@@ -219,6 +224,7 @@ class FileWatch implements Disposable {
 				case Rescan:
 					lostChanges = true;
 			}
+		}
 		for (path in gone)
 			lose(pathKey(path));
 		if (failure != null) {

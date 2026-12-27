@@ -7,7 +7,7 @@ import runtime.ValueText;
 	program runs, so the typer calls these where an operand is Dynamic. The result types are Haxe's: `+` is Dynamic
 	(two Ints give an Int, a String joins, anything else a Float), `-`, `*`, `/`, `%` and negation are Float, the bitwise
 	and shift operators are Int, and the comparisons are Bool.
-**/
+ **/
 class DynamicOps {
 	/** `left + right`: the strings joined when either is a string, an `Int` when both are, a `Float` otherwise. */
 	public static function add(left:Dynamic, right:Dynamic):Dynamic {
@@ -142,7 +142,7 @@ class DynamicOps {
 		`value[index]` on a Dynamic value, as Haxe reads it on HashLink: the element of the array `value` holds, or null past its
 		end (a negative index fails, as a typed read does). A null value is a null access; any other value than an array fails
 		as the cast to an array does.
-	**/
+	 **/
 	public static function index(value:Dynamic, index:Int):Dynamic {
 		if (value == null)
 			throw new std.RuntimeError(NullAccess, "Null access");
@@ -153,7 +153,7 @@ class DynamicOps {
 	/**
 		`value[index] = element` on a Dynamic value: stored in the array `value` holds, at an index inside it, as a typed write
 		needs; any other index fails and leaves the array as it was.
-	**/
+	 **/
 	public static function setIndex(value:Dynamic, index:Int, element:Dynamic):Void {
 		if (value == null)
 			throw new std.RuntimeError(NullAccess, "Null access");

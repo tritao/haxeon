@@ -129,8 +129,8 @@ class IrCallRequests {
 	static function decodeOptionalFieldMethod(name:String):IrCallRequest {
 		return try {
 			var parts = parseStringArray(name.substr(IrOptionalFieldStorage.METHOD_PREFIX.length));
-			parts != null
-				&& parts.length >= 3 ? OptionalFieldMethod(parts[0], parts[1], parts[2], parts.slice(3)) : None;
+			(parts != null
+				&& parts.length >= 3) ? OptionalFieldMethod(parts[0], parts[1], parts[2], parts.slice(3)) : None;
 		} catch (_:haxe.Exception) {
 			None;
 		};

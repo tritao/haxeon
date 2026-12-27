@@ -28,9 +28,9 @@ class IrNonNullFacts {
 	 * encoded for it. `objectNamed` looks up the class its first argument names (`isMethodReceiver`); `fields` and `arguments` are
 	 * as `analyzeBody` takes them.
 	 */
-	public function new(fn:IrFunction, ?objectNamed:String->Null<IrObject>,
-			?fields:SymbolId->SymbolMap<Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
-			?returns:SymbolId->Bool, ?globals:SymbolId->Bool) {
+	public function new(fn:IrFunction, ?objectNamed:(String) -> Null<IrObject>,
+			?fields:(SymbolId) -> SymbolMap<Bool>, ?arguments:haxe.ds.ReadOnlyArray<Int>,
+			?returns:(SymbolId) -> Bool, ?globals:(SymbolId) -> Bool) {
 		var body = fn.encodedBody(),
 			tables = new IrNonNullScratch(),
 			receiverClass = receiverClass(body),
@@ -89,8 +89,8 @@ class IrNonNullFacts {
 	 */
 	public static function analyzeBody(body:IrBody, graph:IrBodyGraph,
 			scratch:IrNonNullScratch,
-			receiver = false, ?fields:SymbolId->SymbolMap<Bool>,
-			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:SymbolId->Bool, ?globals:SymbolId->Bool,
+			receiver = false, ?fields:(SymbolId) -> SymbolMap<Bool>,
+			?arguments:haxe.ds.ReadOnlyArray<Int>, ?returns:(SymbolId) -> Bool, ?globals:(SymbolId) -> Bool,
 			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool):IrValueMarks {
 		scratch.provenRows.clear();
 		var any = false;
@@ -181,7 +181,7 @@ class IrNonNullFacts {
 					return IrValueId.of(-1);
 				var flags = body.symbol(row).flags;
 				if ((flags & IrSymbol.FLAG_READS_ARRAY) != 0
-					|| count == 1 && (flags & (IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_STRING_LENGTH)) != 0)
+					|| (count == 1 && (flags & (IrSymbol.FLAG_RECEIVER_CHECK | IrSymbol.FLAG_STRING_LENGTH)) != 0))
 					body.operand(row, 0);
 				else
 					IrValueId.of(-1);
@@ -209,16 +209,16 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 	final testOnTrue:Array<Bool>;
 	final outgoing:Array<Int>;
 	final receiver:Bool;
-	final fields:Null<SymbolId->SymbolMap<Bool>>;
+	final fields:Null<(SymbolId) -> SymbolMap<Bool>>;
 
 	/** The indices of the arguments non-null on entry besides the receiver, or null for none. */
 	final arguments:Null<haxe.ds.ReadOnlyArray<Int>>;
 
 	/** Whether a direct call to a function returns a non-null value, or null when unavailable. */
-	final returns:Null<SymbolId->Bool>;
+	final returns:Null<(SymbolId) -> Bool>;
 
 	/** Whether a static field (`GlobalGet`) is proven non-null, or null when unavailable. */
-	final globals:Null<SymbolId->Bool>;
+	final globals:Null<(SymbolId) -> Bool>;
 
 	/** Whether a `FieldGet(owner, field)` producing `outType` reads an inline packed value field (never null). */
 	final packedField:Null<(SymbolId, SymbolId, SymbolId) -> Bool>;
@@ -235,8 +235,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 
 	public function new(body:IrBody, graph:IrBodyGraph, scratch:IrNonNullScratch,
 			receiver:Bool,
-			fields:Null<SymbolId->SymbolMap<Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
-			returns:Null<SymbolId->Bool>, globals:Null<SymbolId->Bool>,
+			fields:Null<(SymbolId) -> SymbolMap<Bool>>, arguments:Null<haxe.ds.ReadOnlyArray<Int>>,
+			returns:Null<(SymbolId) -> Bool>, globals:Null<(SymbolId) -> Bool>,
 			?packedField:(SymbolId, SymbolId, SymbolId) -> Bool) {
 		this.receiver = receiver;
 		this.fields = fields;
@@ -504,8 +504,8 @@ private class NonNullBodyFlow implements IrNonNullFlowQuery {
 			rank[id] = index;
 			pending[id] = true;
 			for (word in 0...words)
-				outgoing[id * words + word] = word == words - 1
-					&& (count & 31) != 0 ? -1 >>> (32 - (count & 31)) : -1;
+				outgoing[id * words + word] = (word == words - 1
+					&& (count & 31) != 0) ? -1 >>> (32 - (count & 31)) : -1;
 		}
 		var entry = body.blockId(0), again = true;
 		while (again) {

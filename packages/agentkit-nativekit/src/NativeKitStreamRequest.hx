@@ -60,8 +60,7 @@ internal class NativeKitStreamRequest implements Cancelable {
 			request.finished = true;
 			var current = request.sink;
 			request.sink = null;
-			if (current != null)
-				current.fail(message);
+			current?.fail(message);
 		});
 		return request;
 	}
@@ -73,7 +72,6 @@ internal class NativeKitStreamRequest implements Cancelable {
 		var current = exchange;
 		exchange = null;
 		sink = null;
-		if (current != null)
-			current.cancel();
+		current?.cancel();
 	}
 }

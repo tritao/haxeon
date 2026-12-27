@@ -18,10 +18,10 @@ import std.time.Instant;
 
 /** Measures the Haxe virtual-list boundary without materializing the dataset. */
 class VirtualListBenchmark {
-	static inline var viewportWidth:Float = 256.0;
-	static inline var viewportHeight:Float = 350.0;
-	static inline var itemHeight:Float = 32.0;
-	static inline var samples:Int = 32;
+	static inline final viewportWidth:Float = 256.0;
+	static inline final viewportHeight:Float = 350.0;
+	static inline final itemHeight:Float = 32.0;
+	static inline final samples:Int = 32;
 
 	static function main():Int {
 		var fontPath = Environment.variable("NKUI_TEST_FONT_PATH");
@@ -97,8 +97,9 @@ class VirtualListBenchmark {
 			retainedSeconds += started.elapsed();
 			var metrics:Null<UiFrameMetrics> = retainedContext.frameMetrics;
 			if (metrics == null || !metrics.reusedSubmission || !metrics.nativeLayoutReused || metrics.nodeCount <= 0
-				|| retainedRows.length != 0)
+				|| retainedRows.length != 0) {
 				return false;
+			}
 			retainedNodes += metrics.nodeCount;
 			retainedFrames++;
 		}
@@ -287,8 +288,9 @@ class VirtualListBenchmark {
 			if (fraction == 0.0 && (builtKeys.length == 0 || builtKeys[0] != "root:0"))
 				valid = false;
 			if (fraction == 1.0
-				&& (builtKeys.length == 0 || builtKeys[builtKeys.length - 1] != 'root:${itemCount - 1}'))
+				&& (builtKeys.length == 0 || builtKeys[builtKeys.length - 1] != 'root:${itemCount - 1}')) {
 				valid = false;
+			}
 			totalSeconds += elapsed;
 			totalRows += rowCount;
 			totalNodes += nodeCount;

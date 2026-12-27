@@ -575,8 +575,9 @@ class IrEntryPrune {
 	static inline final EMPTIED_CALLEE = 1;
 
 	@:processWide("a contribution's declaration, only ever read")
-	public static final INITIALIZER_SUMMARY = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<IrInitializerSummary>("entry-prune-initializer", IrInitializerSummary.same,
+	public static final INITIALIZER_SUMMARY =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrInitializerSummary>("entry-prune-initializer",
+		IrInitializerSummary.same,
 		IrInitializerSummary.write, IrInitializerSummary.readStored);
 
 	/** The stage the trimmed initializers are derived in (`IrDerivedHelpers`). */
@@ -679,7 +680,6 @@ class IrEntryPrune {
 		}, fn.version);
 	}
 
-
 	/** Whether only rows that observe nothing, call or throw compute `value`, arguments aside. */
 	static function pure(body:IrBody, value:IrValueId, scratch:IrPassScratch):Bool {
 		var seen = scratch.marked, pending = scratch.pendingIds;
@@ -724,8 +724,7 @@ class IrEntryPrune {
 			kept = stubs.kept(key);
 		if (kept != null && sameDeclaration(kept, fn)) {
 			if (stageMemos.checks && !compiler.ir.codec.IrFunctionStateEquality.same(kept, make()))
-				throw new compiler.core
-					.InternalError('--check-reuse: the stub of ${fn.name} kept from the last build differs from making it now');
+				throw new compiler.core.InternalError('--check-reuse: the stub of ${fn.name} kept from the last build differs from making it now');
 		} else {
 			kept = make();
 			kept.freeze();

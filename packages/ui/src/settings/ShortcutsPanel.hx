@@ -13,7 +13,6 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.settings.SettingDefinition;
-import haxeon.ui.settings.ShortcutBindings;
 import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.IconButton;
@@ -99,12 +98,14 @@ struct ShortcutsPanel implements View implements Equatable {
 			accessibilityLabel: name + " shortcut: " + shortcut);
 		children.push(Keyed("capture", ShortcutCapture(capture, recording, panel)));
 		var commands = panel.bindings.commands;
-		if (commands.hasCustomShortcuts(id))
+		if (commands.hasCustomShortcuts(id)) {
 			children.push(Keyed("reset", IconButton(IconName.Reset,
 				"Reset " + name + " to its default shortcut", () -> panel.reset(id))));
-		if (commands.shortcutsFor(id).length > 0)
+		}
+		if (commands.shortcutsFor(id).length > 0) {
 			children.push(Keyed("clear", IconButton(IconName.Close,
 				"Remove the shortcuts of " + name, () -> panel.clear(id))));
+		}
 		var rowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.fit(),
@@ -142,10 +143,10 @@ class ShortcutsPanelController implements Observable {
 	public private(set) var notice:Null<String>;
 
 	/** Called after every change of the panel's state, so the host rebuilds. */
-	public final onChanged:Null<Void->Void>;
+	public final onChanged:Null<() -> Void>;
 
 	/** A controller editing `bindings`. */
-	public function new(bindings:ShortcutBindings, ?onChanged:Void->Void) {
+	public function new(bindings:ShortcutBindings, ?onChanged:() -> Void) {
 		this.bindings = bindings;
 		filter = "";
 		recordingId = null;
@@ -155,7 +156,7 @@ class ShortcutsPanelController implements Observable {
 
 	/** Filters the commands by name or shortcut. */
 	public function setFilter(value:String):Void {
-		var next = value == null ? "" : value;
+		var next = value ?? "";
 		if (next == filter)
 			return;
 		filter = next;
@@ -208,13 +209,14 @@ class ShortcutsPanelController implements Observable {
 		notice = null;
 		// Resetting can bring back a chord another command has taken since.
 		var scope = bindings.commands.scopeOf(id);
-		if (scope != null)
+		if (scope != null) {
 			for (shortcut in bindings.commands.shortcutsFor(id)) {
 				var others =
 					[for (other in bindings.commands.commandsBoundTo(shortcut, scope)) if (other != id) labelOf(other)];
 				if (others.length > 0)
 					notice = shortcut.label() + " is also used by " + others.join(", ") + ".";
 			}
+		}
 		changed();
 	}
 
@@ -231,8 +233,9 @@ class ShortcutsPanelController implements Observable {
 		var text = filter.trim().toLowerCase();
 		for (id in bindings.commands.ids()) {
 			if (!text.isEmpty() && !labelOf(id).toLowerCase().contains(text) && !id.toLowerCase().contains(text)
-				&& !shortcutText(id).toLowerCase().contains(text))
+				&& !shortcutText(id).toLowerCase().contains(text)) {
 				continue;
+			}
 			var name = groupOf(id);
 			var group = byName.get(name);
 			if (group == null) {

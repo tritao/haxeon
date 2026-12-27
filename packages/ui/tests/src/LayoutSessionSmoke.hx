@@ -54,7 +54,9 @@ class LayoutSessionSmoke {
 		if (precise.x != 0.1 || precise.width != 0.3 || precise.clipBounds.x != 0.1
 			|| precise.contentBounds.height != 0.8
 			|| precise.transform.a != 0.1
-			|| precise.baseline != 0.7) throw new Exception("Directly constructed geometry lost precision");
+			|| precise.baseline != 0.7) {
+			throw new Exception("Directly constructed geometry lost precision");
+		}
 	}
 
 	/**
@@ -119,14 +121,17 @@ class LayoutSessionSmoke {
 		if (top(190, 90) != 30000) throw new Exception("The root did not take a point nothing else covers");
 		// A clip keeps descendants from taking points outside it.
 		var flowStackStyle = flowStack.style;
-		flowStackStyle.clipHorizontal = flowStackStyle.clipVertical = true;
+		flowStackStyle.clipHorizontal = true;
+		flowStackStyle.clipVertical = true;
 		flowStack.style = flowStackStyle;
 		var flowSecondStyle = flowSecond.style;
 		flowSecondStyle.transform = Transform2D.identity().translated(40, -50);
 		flowSecond.style = flowSecondStyle;
 		session.submit(root, frame);
 		if (top(145, 10) != 30006
-			|| top(155, 10) != 30000) throw new Exception("A clipped child took a point outside its clip");
+			|| top(155, 10) != 30000) {
+			throw new Exception("A clipped child took a point outside its clip");
+		}
 		// Hit flags: a node that takes no hits itself passes them to its children; one whose children take none keeps them.
 		root.hitSelf = false;
 		session.submit(root, frame);
@@ -136,11 +141,14 @@ class LayoutSessionSmoke {
 		session.submit(root, frame);
 		var path = session.hitTest(10, 10);
 		if (path.length != 1
-			|| path[0] != 30000) throw new Exception("Children took a hit with their parent's child hits off");
+			|| path[0] != 30000) {
+			throw new Exception("Children took a hit with their parent's child hits off");
+		}
 		root.hitChildren = true;
 		// A transform moves where a node takes hits.
 		var flowStackStyle = flowStack.style;
-		flowStackStyle.clipHorizontal = flowStackStyle.clipVertical = false;
+		flowStackStyle.clipHorizontal = false;
+		flowStackStyle.clipVertical = false;
 		flowStack.style = flowStackStyle;
 		var moved = absolute(30008, 9);
 		var movedStyle = moved.style;
@@ -149,7 +157,9 @@ class LayoutSessionSmoke {
 		root.add(moved);
 		session.submit(root, frame);
 		if (top(10, 60) != 30008
-			|| top(10, 10) != 30004) throw new Exception("A transformed node took hits where it was not");
+			|| top(10, 10) != 30004) {
+			throw new Exception("A transformed node took hits where it was not");
+		}
 		session.dispose();
 	}
 
@@ -174,20 +184,26 @@ class LayoutSessionSmoke {
 		var frame = new LayoutFrame(200, 100);
 		inline function item(items:Array<ResolvedLayoutItem>, id:Int):ResolvedLayoutItem {
 			var found:Null<ResolvedLayoutItem> = null;
-			for (each in items) if (each.id == id) found = each;
+			for (each in items) {
+				if (each.id == id) found = each;
+			}
 			if (found == null) throw new Exception("A solve lost a node");
 			return found;
 		}
 		var before = session.submit(root, frame).copy();
 		var again = session.submit(root, frame);
-		for (index in 0...before.length) if (again[index] != before[index])
-			throw new Exception("Unchanged geometry was not reused");
+		for (index in 0...before.length) {
+			if (again[index] != before[index])
+				throw new Exception("Unchanged geometry was not reused");
+		}
 		var firstStyle = first.style;
 		firstStyle.width = LayoutAxis.fixed(60);
 		first.style = firstStyle;
 		var after = session.submit(root, frame);
 		if (item(after, 20001) == item(before, 20001) || item(after, 20001).width != 60
-			|| item(before, 20001).width != 40) throw new Exception("Changed geometry mutated a prior item");
+			|| item(before, 20001).width != 40) {
+			throw new Exception("Changed geometry mutated a prior item");
+		}
 		if (item(after, 20002) == item(before, 20002)) throw new Exception("A moved sibling kept its old item");
 		session.dispose();
 	}
@@ -218,7 +234,9 @@ class LayoutSessionSmoke {
 		root.children[900].style = childrenStyle;
 		next = session.submit(root, frame, true);
 		if (next[10] != first
-			|| next[901].width != 30) throw new Exception("An input patch did not preserve unchanged items");
+			|| next[901].width != 30) {
+			throw new Exception("An input patch did not preserve unchanged items");
+		}
 		var moved = root.children[0];
 		root.remove(moved);
 		root.add(moved);
@@ -229,7 +247,9 @@ class LayoutSessionSmoke {
 		root.add(added);
 		next = session.submit(root, frame, true);
 		if (next.length != 1101
-			|| next[next.length - 1].id != added.nodeId) throw new Exception("Added or removed identity was lost");
+			|| next[next.length - 1].id != added.nodeId) {
+			throw new Exception("Added or removed identity was lost");
+		}
 		var beforeFull = next[10];
 		var full = session.submit(root, frame);
 		if (full[10] != beforeFull) throw new Exception("An unchanged full update replaced geometry");
@@ -250,10 +270,14 @@ class LayoutSessionSmoke {
 		wrapper.add(root);
 		next = session.submit(wrapper, frame, true);
 		if (next[0].id != wrapper.nodeId
-			|| next.length != 1102) throw new Exception("Changing the layout root was lost");
+			|| next.length != 1102) {
+			throw new Exception("Changing the layout root was lost");
+		}
 		next = session.submit(root, frame, true);
 		if (next[0].id != root.nodeId
-			|| next.length != 1101) throw new Exception("Removing the old layout root was lost");
+			|| next.length != 1101) {
+			throw new Exception("Removing the old layout root was lost");
+		}
 		// A change whose mark is lost must fail verification.
 		var childrenStyle = root.children[20].style;
 		childrenStyle.background = Color.rgba(0.9, 0.1, 0.1, 1);
@@ -261,7 +285,7 @@ class LayoutSessionSmoke {
 		root.children[20].clearMarks();
 		var caught = false;
 		try session.submit(root, frame,
-			true) catch (error:Exception) caught = '$error'.indexOf("layoutSession.verifyIncrementalTree") >= 0;
+			true) catch (error:Exception) caught = ('$error').contains("layoutSession.verifyIncrementalTree");
 		if (!caught) throw new Exception("Verification accepted a native input change whose mark was lost");
 		session.dispose();
 	}
@@ -388,11 +412,15 @@ class LayoutSessionSmoke {
 								? RenderNode.textNode(node.nodeId,
 								next(2) == 0 ? node.text : "r" + next(1000)) : RenderNode.box(node.nodeId);
 							replacement.style = next(2) == 0 ? node.style : fresh(nextId++).style;
-							if (next(2) == 0) for (child in node.children.copy()) {
-								node.remove(child);
-								replacement.add(child);
+							if (next(2) == 0) {
+								for (child in node.children.copy()) {
+									node.remove(child);
+									replacement.add(child);
+								}
 							}
-								else replacement.add(fresh(nextId++));
+							else {
+								replacement.add(fresh(nextId++));
+							}
 							parent.replaceChild(node, replacement);
 						}
 					case 5:
@@ -479,7 +507,7 @@ class LayoutSessionSmoke {
 		measurement = new LayoutMeasuredContent(_ -> {
 			calls++;
 			var current = measurement;
-			if (current != null) current.invalidate();
+			current?.invalidate();
 			return new LayoutMeasureResult(20, 10);
 		});
 		var node = RenderNode.custom(18000, measurement);
@@ -596,11 +624,15 @@ class LayoutSessionSmoke {
 			var items = session.submit(parent, new LayoutFrame(300, 100));
 			var expectedWidth = mode == 0 ? 48.0 : mode == 1 ? 300.0 : 90.0;
 			var found = 0;
-			for (item in items) if (item.id == root.id.value) {
-				found++;
-				if (item.width != expectedWidth
-					|| item.height != 24) throw new Exception("Component element lost its fit/grow/fixed layout: mode="
-					+ mode + " width=" + item.width + " height=" + item.height);
+			for (item in items) {
+				if (item.id == root.id.value) {
+					found++;
+					if (item.width != expectedWidth
+						|| item.height != 24) {
+						throw new Exception("Component element lost its fit/grow/fixed layout: mode="
+							+ mode + " width=" + item.width + " height=" + item.height);
+					}
+				}
 			}
 			if (found != 1 || items.length != 3)
 				throw new Exception("A component must contribute exactly its body root and child");
@@ -661,7 +693,9 @@ class LayoutSessionSmoke {
 			2, 3, 4) || rect == new Rect(1, 2, 3, 5) || padding != new Insets(1, 2, 3, 4) || padding == new Insets(1,
 			2,
 			3,
-			5)) throw new Exception("Geometry values must compare by field");
+			5)) {
+			throw new Exception("Geometry values must compare by field");
+		}
 		var optional:Null<Rect> = rect;
 		if (optional == null || optional != rect) throw new Exception("Present rectangle was lost");
 		optional = null;
@@ -677,18 +711,24 @@ class LayoutSessionSmoke {
 			0.5, 1) || axis != LayoutAxis.fixed(12) || axis == LayoutAxis.fixed(13)
 			|| transform != Transform2D.translation(3,
 			4) || transform == Transform2D.translation(4,
-			3)) throw new Exception("Style values must compare by field");
+			3)) {
+			throw new Exception("Style values must compare by field");
+		}
 		var optionalColor:Null<Color> = color;
 		var optionalAxis:Null<LayoutAxis> = axis;
 		var optionalTransform:Null<Transform2D> = transform;
 		if (optionalColor != color
 			|| optionalAxis != axis
-			|| optionalTransform != transform) throw new Exception("Present style values were lost");
+			|| optionalTransform != transform) {
+			throw new Exception("Present style values were lost");
+		}
 		optionalColor = null;
 		optionalAxis = null;
 		optionalTransform = null;
 		if (optionalColor != null
-			|| optionalAxis != null || optionalTransform != null) throw new Exception("Absent style values were lost");
+			|| optionalAxis != null || optionalTransform != null) {
+			throw new Exception("Absent style values were lost");
+		}
 
 		var fonts = FontCollection.create();
 		fonts.add(TestFiles.TEXT_FONT);
@@ -723,7 +763,9 @@ class LayoutSessionSmoke {
 			infinity);
 		if (!rejectsTransaction(infiniteFontSize)
 			|| !rejectsTransaction(infiniteLetterSpacing)
-			|| !rejectsTransaction(infiniteLineHeight)) return Expect.fail("check 5");
+			|| !rejectsTransaction(infiniteLineHeight)) {
+			return Expect.fail("check 5");
+		}
 		var session = LayoutSession.create();
 		session.setFonts(fonts);
 		var textLayout = TextLayout.create(fonts,
@@ -735,7 +777,9 @@ class LayoutSessionSmoke {
 		var collapsedSelection = textLayout.selectionRects(new TextPosition(4, 0), new TextPosition(4, 0));
 		if (selection.length == 0
 			|| selection[0].width <= 0.0 || collapsedSelection.length != 0 || textLayout.nextGrapheme(1) != 2
-			|| textLayout.previousGrapheme(2) != 1 || textLayout.alignGrapheme(2) != 2) return Expect.fail("check 6");
+			|| textLayout.previousGrapheme(2) != 1 || textLayout.alignGrapheme(2) != 2) {
+			return Expect.fail("check 6");
+		}
 		textLayout.dispose();
 
 		var root = RenderNode.box(100);
@@ -767,7 +811,9 @@ class LayoutSessionSmoke {
 			|| resolved[1].transform.tx != 100.0 || resolved[1].transform.ty != 20.0 || !resolved[1].hitTest(120.0,
 			30.0) || resolved[1].hitTest(258.0,
 			30.0) || resolved[0].contentBounds.width != 160.0
-			|| resolved[0].contentBounds.height != 64.0) return Expect.fail("check 3");
+			|| resolved[0].contentBounds.height != 64.0) {
+			return Expect.fail("check 3");
+		}
 		frame.deltaSeconds = 1.0 / 60.0;
 		resolved = session.submit(root, frame);
 		if (resolved.length != 3 || resolved[2].id != 102
@@ -776,8 +822,9 @@ class LayoutSessionSmoke {
 			|| resolved[2].x < resolved[1].x + (resolved[1].width - resolved[2].width) * 0.5 - 0.1
 			|| resolved[2].x > resolved[1].x + (resolved[1].width - resolved[2].width) * 0.5 + 0.1
 			|| resolved[2].y < resolved[1].y + (resolved[1].height - resolved[2].height) * 0.5 - 0.1
-			|| resolved[2].y > resolved[1].y + (resolved[1].height - resolved[2].height) * 0.5 + 0.1)
+			|| resolved[2].y > resolved[1].y + (resolved[1].height - resolved[2].height) * 0.5 + 0.1) {
 			return Expect.fail("check 4");
+		}
 		var floatingText = panel.children[0];
 		var floatingTextStyle = floatingText.style;
 		floatingTextStyle.positioning = LayoutPositioning.Absolute;
@@ -787,25 +834,32 @@ class LayoutSessionSmoke {
 		floatingText.style = floatingTextStyle;
 		resolved = session.submit(root, frame);
 		if (resolved[2].x != resolved[1].x + 20.0
-			|| resolved[2].y != resolved[1].y + 10.0) return Expect.fail("check 7");
+			|| resolved[2].y != resolved[1].y + 10.0) {
+			return Expect.fail("check 7");
+		}
 
 		var measureCalls = 0;
 		var measureContent = new LayoutMeasuredContent((constraints:LayoutMeasureConstraints) -> {
 			measureCalls++;
 			if (constraints.maxWidth < constraints.minWidth
-				|| constraints.maxHeight < constraints.minHeight)
+				|| constraints.maxHeight < constraints.minHeight) {
 				throw new Exception("Invalid intrinsic measurement constraints");
+			}
 			return new LayoutMeasureResult(48.0, 20.0, 15.0, true);
 		});
 		var measuredNode = RenderNode.custom(103, measureContent);
 		panel.add(measuredNode);
 		resolved = session.submit(root, frame);
 		var measuredItem:Null<ResolvedLayoutItem> = null;
-		for (item in resolved) if (item.id == 103) measuredItem = item;
+		for (item in resolved) {
+			if (item.id == 103) measuredItem = item;
+		}
 		var callsAfterFirst = measureCalls;
 		if (callsAfterFirst == 0 || measuredItem == null
 			|| measuredItem.width != 48.0 || measuredItem.height != 20.0
-			|| !measuredItem.hasBaseline) return Expect.fail("check 41");
+			|| !measuredItem.hasBaseline) {
+			return Expect.fail("check 41");
+		}
 		resolved = session.submit(root, frame);
 		if (measureCalls != callsAfterFirst) return Expect.fail("check 42");
 		measureContent.invalidate();
@@ -813,7 +867,9 @@ class LayoutSessionSmoke {
 		if (measureCalls <= callsAfterFirst) return Expect.fail("check 43");
 		var stats = session.measureStats();
 		if (stats.requests < 2 || stats.cacheHits == 0
-			|| stats.callbackCalls != measureCalls) return Expect.fail("check 46");
+			|| stats.callbackCalls != measureCalls) {
+			return Expect.fail("check 46");
+		}
 
 		var paintCalls = 0;
 		var renderable = new LayoutRenderableContent(measureContent, (canvas, geometry) -> {
@@ -821,11 +877,15 @@ class LayoutSessionSmoke {
 			canvas.fillRect(new Rect(0.0, 0.0, geometry.width, geometry.height), Color.rgba(0.2, 0.4, 0.8, 1.0));
 		});
 		if (measureContent.asRenderable() != null
-			|| renderable.asRenderable() != renderable) return Expect.fail("check 53");
+			|| renderable.asRenderable() != renderable) {
+			return Expect.fail("check 53");
+		}
 		measuredNode.intrinsicContent = renderable;
 		resolved = session.submit(root, frame);
 		measuredItem = null;
-		for (item in resolved) if (item.id == 103) measuredItem = item;
+		for (item in resolved) {
+			if (item.id == 103) measuredItem = item;
+		}
 		if (measuredItem == null) return Expect.fail("check 47");
 		var paintedList = renderable.paint(measuredItem);
 		if (paintCalls != 1 || paintedList.info().commandCount == 0) return Expect.fail("check 48");
@@ -850,7 +910,9 @@ class LayoutSessionSmoke {
 		panel.add(RenderNode.custom(104, new LayoutImageContent(image)));
 		resolved = session.submit(root, frame);
 		var imageItem:Null<ResolvedLayoutItem> = null;
-		for (item in resolved) if (item.id == 104) imageItem = item;
+		for (item in resolved) {
+			if (item.id == 104) imageItem = item;
+		}
 		if (imageItem == null || imageItem.width != 8.0 || imageItem.height != 6.0) return Expect.fail("check 44");
 		image.dispose();
 
@@ -864,10 +926,14 @@ class LayoutSessionSmoke {
 		});
 		resolved = session.submit(root, frame);
 		measuredItem = null;
-		for (item in resolved) if (item.id == 103) measuredItem = item;
+		for (item in resolved) {
+			if (item.id == 103) measuredItem = item;
+		}
 		if (fallbackCalls == 0
 			|| measuredItem == null || measuredItem.width != 32.0
-			|| measuredItem.height != 12.0) return Expect.fail("check 45");
+			|| measuredItem.height != 12.0) {
+			return Expect.fail("check 45");
+		}
 		session.setMeasureCallback(null);
 
 		session.dispose();

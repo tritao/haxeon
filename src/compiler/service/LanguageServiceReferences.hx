@@ -217,7 +217,7 @@ class LanguageServiceReferences {
 			if (token != null)
 				token.check();
 			// The `=` of a `>=`, which is one operator with its `>`.
-			if (tokens.kind(lexical) == Eof || index > 0 && tokens.startsGreaterEqual(TokenId.ofRow(index - 1)))
+			if (tokens.kind(lexical) == Eof || (index > 0 && tokens.startsGreaterEqual(TokenId.ofRow(index - 1))))
 				continue;
 			var tokenStart = tokens.start(lexical),
 				extraModifiers:Null<Array<String>> = null;

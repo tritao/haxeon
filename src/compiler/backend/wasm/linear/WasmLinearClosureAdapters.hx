@@ -338,7 +338,7 @@ class WasmLinearClosureAdapters {
 		builder.select(missing);
 		builder.returnValue(closure);
 		builder.select(present);
-		function when(condition:IrValue, body:Void->Void):Void {
+		function when(condition:IrValue, body:() -> Void):Void {
 			var matched = builder.createBlock(), next = builder.createBlock();
 			builder.branch(condition, matched, next);
 			builder.select(matched);

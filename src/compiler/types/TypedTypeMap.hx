@@ -16,7 +16,7 @@ class TypedTypeMap {
 	/** Identity map used to raw-copy a columnar expression subtree from one `TypedBody` into a `TypedBodyBuilder`. */
 	static final IDENTITY = new TypedTypeMap(type -> type);
 
-	final map:CompilerType->CompilerType;
+	final map:(CompilerType) -> CompilerType;
 
 	/** The helper calls named provisionally while their type had an empty type variable, by their settled names. */
 	final names:Null<Map<String, String>>;
@@ -25,7 +25,7 @@ class TypedTypeMap {
 	final values:Null<Map<TypedLocal, TypedBodyBuilder -> TypedExprId>>;
 
 	/** `settlement` is what settling a frame decided for code typed before it settled (`MonomorphFrames.settleUses`). */
-	public function new(@:escaping map:CompilerType->CompilerType,
+	public function new(@:escaping map:(CompilerType) -> CompilerType,
 			?settlement:compiler.types.typing.MonomorphFrames.FrameSettlement) {
 		this.map = map;
 		names = settlement == null || compiler.core.Maps.isEmpty(settlement.names) ? null : settlement.names;

@@ -8,7 +8,7 @@ import std.memory.Collector;
 	as a patchable module (every allocation is owned by the module). Prints GC pauses and allocation throughput.
 
 	usage: hl GcOwnerBenchMain.hl [iterations] [liveNodes]
-**/
+ **/
 class GcOwnerBenchMain {
 	// Keep in step with `moduleSource`: the same loop, compiled by the Haxe compiler instead of Haxeon.
 	static function bench(iterations:Int, liveNodes:Int):Int {

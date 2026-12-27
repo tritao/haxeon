@@ -7,7 +7,7 @@ import std.json.JsonValue;
 /**
 	A JSON object with typed lookups. Model output and tool arguments arrive as JSON text, so this parses once and each
 	lookup says what it falls back to when a field is missing or of another kind.
-**/
+ **/
 class JsonObject {
 	final fields:Fields;
 
@@ -83,10 +83,11 @@ class JsonObject {
 	/** The string elements of array field `name`; other elements are skipped. */
 	public function strings(name:String):Array<String> {
 		var out:Array<String> = [];
-		for (item in fields.array(name) ?? [])
+		for (item in fields.array(name) ?? []) {
 			if (item is Text(text)) {
 				out.push(text);
 			}
+		}
 		return out;
 	}
 

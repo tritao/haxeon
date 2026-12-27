@@ -62,10 +62,12 @@ class SlotTests {
 			return value == 0 ? 1 : value;
 		};
 		var unicode = root.child(new Key("ünï")).child(new Key("日本")).child(new Key("😀x"));
-		for (scope in [root, a, unicode])
-			for (localKey in ["k", "item:417", "ä", "名前", "🙂", "a|b:c"])
+		for (scope in [root, a, unicode]) {
+			for (localKey in ["k", "item:417", "ä", "名前", "🙂", "a|b:c"]) {
 				check(scope.nodeId(localKey).value == reference(scope.nodePath(localKey).toString()),
 					'incremental ID of $localKey equals the whole path\'s hash');
+			}
+		}
 		root.pruneIds(new KeepIds([]));
 		// Two paths hashing alike get different IDs, and a path made again by a tree that dropped its scopes is the same
 		// owner: the store compares paths key by key, not scope objects.

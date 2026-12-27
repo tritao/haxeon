@@ -47,8 +47,6 @@ enum PlatformEvent {
 	/** A web view's page wants to load `url`; the host allows or blocks it. */
 	WebViewNavigationRequest(source:Handle, request:Int64, url:String);
 
-
-
 	/** A native event with no typed case. */
 	Raw(kind:EventKind, source:Handle, request:Int64, result:NativeResult,
 		flags:Int, dataCount:Int, data:std.bytes.Bytes);

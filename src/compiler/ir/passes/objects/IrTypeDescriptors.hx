@@ -117,7 +117,7 @@ class IrTypeDescriptors {
 	 * type's runtime type (`typeOf`), so the answer is the one `value is T` gives. Only a class is a value's exact type.
 	 */
 	public static function isInstance(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
-			typeOf:String->Null<CompilerType>,
+			typeOf:(String) -> Null<CompilerType>,
 			test:(compiler.ir.IrBuilder, IrValue, CompilerType, TypeTestKind) -> IrValue):Null<{
 				natives:Array<IrNative>,
 				fn:IrFunction
@@ -179,7 +179,7 @@ class IrTypeDescriptors {
 	 * every enum of a program whose code calls the native (`EnumEqualityGenerator.requestCreators`). Any other descriptor throws.
 	 */
 	public static function enumCreate(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
-			typeOf:String->Null<CompilerType>, functions:Array<IrFunction>):Null<{
+			typeOf:(String) -> Null<CompilerType>, functions:Array<IrFunction>):Null<{
 				natives:Array<IrNative>,
 				fn:IrFunction
 			}> {
@@ -227,7 +227,7 @@ class IrTypeDescriptors {
 	 * (`TypeReflection.requestCreators`). Any other descriptor throws.
 	 */
 	public static function classCreate(natives:Array<IrNative>, descriptors:Array<TypeDescriptorContents>,
-			typeOf:String->Null<CompilerType>, functions:Array<IrFunction>):Null<{
+			typeOf:(String) -> Null<CompilerType>, functions:Array<IrFunction>):Null<{
 				natives:Array<IrNative>,
 				functions:Array<IrFunction>
 			}> {
@@ -279,7 +279,7 @@ class IrTypeDescriptors {
 	}
 
 	/** Implement the path lookups used by the program, before collecting the descriptors their bodies reference. */
-	public static function resolvers(natives:Array<IrNative>, namesFor:Bool->Array<String>,
+	public static function resolvers(natives:Array<IrNative>, namesFor:(Bool) -> Array<String>,
 			?kept:IrTypeDescriptorsKept, checkReuse = false):Null<{
 				natives:Array<IrNative>,
 				functions:Array<IrFunction>
@@ -353,9 +353,9 @@ class IrTypeDescriptors {
 	 * asked for only then; `programFunctions` are the program's, whose enum parameters helpers the last calls, and `layouts` its
 	 * enums' layouts, which say the enums with no argument to read. Null when no code reads a value's class or enum.
 	 */
-	public static function ofValues(natives:Array<IrNative>, objects:Array<IrObject>, classes:Void->Map<String, String>,
-			enums:Void->Map<String, String>, programFunctions:Array<IrFunction>,
-			layouts:Void->Array<IrEnum>):Null<ClassOf> {
+	public static function ofValues(natives:Array<IrNative>, objects:Array<IrObject>, classes:() -> Map<String, String>,
+			enums:() -> Map<String, String>, programFunctions:Array<IrFunction>,
+			layouts:() -> Array<IrEnum>):Null<ClassOf> {
 		var classNative = nativeOf(natives, CLASS_OF),
 			enumNative = nativeOf(natives, ENUM_OF),
 			indexNative = nativeOf(natives, ENUM_INDEX),
@@ -443,12 +443,12 @@ class IrTypeDescriptors {
 	 * module's functions are read. `references` gives a function's references, kept by the session where it has them.
 	 */
 	public static function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
-			?references:IrFunction->IrStaticReferences):Array<IrNative>
+			?references:(IrFunction) -> IrStaticReferences):Array<IrNative>
 		return references == null ? withoutUncalledWith(natives, functions, IrStaticReferences.of)
 			: withoutUncalledWith(natives, functions, references);
 
 	public static function withoutUncalledWith(natives:Array<IrNative>, functions:Array<IrFunction>,
-			references:IrFunction->IrStaticReferences):Array<IrNative> {
+			references:(IrFunction) -> IrStaticReferences):Array<IrNative> {
 		var owners:Array<String> = [], called = new SymbolMap<Bool>();
 		for (native in natives)
 			if (isGeneratedSymbol(native.symbol)) {
@@ -719,8 +719,8 @@ class IrTypeDescriptors {
 		return StdlibNames.TYPE_DESCRIPTOR + "." + FIELD_PREFIX + declaration.split(".").join(":");
 
 	/** The descriptors `functions` read, and `also`, with the bases they name, sorted by declaration. */
-	public static function described(functions:Array<IrFunction>, contentsOf:String->TypeDescriptorContents,
-			?references:IrFunction->IrStaticReferences, ?also:Array<String>):Array<TypeDescriptorContents> {
+	public static function described(functions:Array<IrFunction>, contentsOf:(String) -> TypeDescriptorContents,
+			?references:(IrFunction) -> IrStaticReferences, ?also:Array<String>):Array<TypeDescriptorContents> {
 		var referencesOf = references ?? IrStaticReferences.of,
 			seen = new SymbolMap<Bool>(),
 			result:Array<TypeDescriptorContents> = [];
@@ -979,7 +979,7 @@ class IrTypeDescriptorsKept {
 	}
 
 	public function withoutUncalled(natives:Array<IrNative>, functions:Array<IrFunction>,
-			references:IrFunction->IrStaticReferences, checks:Bool):Array<IrNative> {
+			references:(IrFunction) -> IrStaticReferences, checks:Bool):Array<IrNative> {
 		if (!IrTypeDescriptors.hasGeneratedNatives(natives))
 			return natives;
 		if (uncalledKept && uncalledFunctionsIn.length == functions.length
@@ -1338,7 +1338,7 @@ class IrTypeDescriptorsKept {
 	}
 
 	public function describedHolds(declarations:DeclarationIndex, functions:Array<IrFunction>,
-			references:IrFunction->IrStaticReferences, also:Null<Array<String>>):Bool {
+			references:(IrFunction) -> IrStaticReferences, also:Null<Array<String>>):Bool {
 		if (!describedKept || describedDeclarations != declarations
 			|| describedDeclarationsRevision != declarations.revision)
 			return false;
@@ -1398,7 +1398,7 @@ class IrTypeDescriptorsKept {
 	}
 
 	public function keepDescribed(declarations:DeclarationIndex, functions:Array<IrFunction>,
-			references:IrFunction->IrStaticReferences, also:Null<Array<String>>,
+			references:(IrFunction) -> IrStaticReferences, also:Null<Array<String>>,
 			result:Array<TypeDescriptorContents>):Void {
 		describedDeclarations = declarations;
 		describedDeclarationsRevision = declarations.revision;

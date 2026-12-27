@@ -20,7 +20,9 @@ class InteractionStateStoreMain {
 		store.set(second, StyleState.empty());
 		var changes = store.changes();
 		if (changes != store.changes() || changes.length != 1 || changes[0].id != first.value
-			|| !changes[0].before.isEmpty() || changes[0].after != (StyleState.Hovered | StyleState.Pressed)) return -2;
+			|| !changes[0].before.isEmpty() || changes[0].after != (StyleState.Hovered | StyleState.Pressed)) {
+			return -2;
+		}
 		store.acknowledge();
 		if (store.changes() != changes || changes.length != 0) return -3;
 		store.set(first, StyleState.empty());
@@ -29,8 +31,10 @@ class InteractionStateStoreMain {
 		var sawFirst = false, sawSecond = false;
 		if (changes.length != 2) return -4;
 		for (change in changes) {
-			if (change.id == first.value) sawFirst = change.before == (StyleState.Hovered | StyleState.Pressed)
-				&& change.after.isEmpty();
+			if (change.id == first.value) {
+				sawFirst = change.before == (StyleState.Hovered | StyleState.Pressed)
+					&& change.after.isEmpty();
+			}
 			if (change.id == second.value) sawSecond = change.before.isEmpty() && change.after == StyleState.Focused;
 		}
 		if (!sawFirst || !sawSecond) return -5;
@@ -38,7 +42,9 @@ class InteractionStateStoreMain {
 		store.set(second, StyleState.empty());
 		changes = store.changes();
 		if (changes.length != 1 || changes[0].id != second.value
-			|| changes[0].before != StyleState.Focused || !changes[0].after.isEmpty()) return -6;
+			|| changes[0].before != StyleState.Focused || !changes[0].after.isEmpty()) {
+			return -6;
+		}
 		store.acknowledge();
 		return 1;
 	}

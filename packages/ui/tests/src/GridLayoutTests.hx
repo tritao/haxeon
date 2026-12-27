@@ -84,7 +84,9 @@ class GridLayoutTests {
 		return session.submit(root, new LayoutFrame(Width, Height), true);
 
 	public static function item(items:Array<ResolvedLayoutItem>, id:Int):ResolvedLayoutItem {
-		for (each in items) if (each.id == id) return each;
+		for (each in items) {
+			if (each.id == id) return each;
+		}
 		throw new Exception('No item $id');
 	}
 

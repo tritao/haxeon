@@ -14,7 +14,7 @@ import haxe.ds.ReadOnlyArray;
 	warnings by the source function or field initializer that raised them: what was typed again replaces its entry, what was
 	reused keeps it, and what was deleted drops it. Every module's diagnostics then hold its errors and all its warnings, the
 	parser's (`ModuleState.parseWarnings`) first.
-**/
+ **/
 class TypingWarnings {
 	/**
 	 * `defaultCopies` and `defaultUnits` are the program's interface default copies and defaults (`SemanticAssemblyResult`): a copy
@@ -133,7 +133,7 @@ class TypingWarnings {
 				if (declared == null)
 					declared = declarations(state);
 				var copied = defaultCopies.get(key);
-				if (declared.exists(declarationOf(key)) || copied != null && defaultUnits.get(copied) == name
+				if (declared.exists(declarationOf(key)) || (copied != null && defaultUnits.get(copied) == name)
 					|| heldHelper(state, key))
 					next.set(key, warnings);
 				else
@@ -200,8 +200,8 @@ class TypingWarnings {
 	 */
 	static function ownerKey(fn:TypedFunction):String {
 		var origin = fn.origin;
-		return origin == null
-			|| compiler.types.typing.HelperRequests.originSubject(origin) != null ? fn.name : origin;
+		return (origin == null
+			|| compiler.types.typing.HelperRequests.originSubject(origin) != null) ? fn.name : origin;
 	}
 
 	/** Whether `key` names a shared helper `state` still holds, whose warnings stand while it is kept (`ownerKey`). */

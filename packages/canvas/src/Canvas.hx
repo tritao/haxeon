@@ -66,7 +66,7 @@ class Canvas {
 	}
 
 	/** Runs `action`, then restores the transform, clip, alpha and composite mode it began with. */
-	public function withState(action:Canvas->Void):Void {
+	public function withState(action:(Canvas) -> Void):Void {
 		save();
 		defer restore();
 		action(this);
@@ -145,7 +145,7 @@ class Canvas {
 	}
 
 	/** Runs `action` clipped to `rect`, then restores the state. */
-	public function withClip(rect:Rect, action:Canvas->Void):Void
+	public function withClip(rect:Rect, action:(Canvas) -> Void):Void
 		withState(canvas -> {
 			canvas.clip(rect);
 			action(canvas);
@@ -274,7 +274,7 @@ class Canvas {
 	 * `transientResources` until the current update submits or resets.
 	 */
 	internal function strokeWavyUnderline(width:Float, color:Color, retain:Bool,
-			build:PathBuilder->Float->PathBuilder):Void {
+			build:(PathBuilder, Float) -> PathBuilder):Void {
 		if (!width.isFinite() || width <= 0.0)
 			return;
 		if (retainRectangles && retain && width <= WavyUnderlineCache.MAX_WIDTH) {
@@ -301,8 +301,7 @@ class Canvas {
 		disposeRects(paintedRects);
 		disposeRects(retainedRects);
 		var cache = wavyCache;
-		if (cache != null)
-			cache.dispose();
+		cache?.dispose();
 	}
 
 	// Keeps what the last update drew for the next one, and disposes what it did not draw.
@@ -339,8 +338,9 @@ class Canvas {
 	public function drawRectBorder(rect:Rect, width:Float, color:Color):Void {
 		if (!rect.x.isFinite() || !rect.y.isFinite() || !rect.width.isFinite()
 			|| !rect.height.isFinite() || rect.width <= 0.0 || rect.height <= 0.0 || !width.isFinite()
-			|| width < 0.0)
+			|| width < 0.0) {
 			throw Exception("Rectangular border requires finite positive bounds, nonnegative width, and a color");
+		}
 		commands.drawRectBorder(rect, width, color);
 	}
 
@@ -406,11 +406,13 @@ class Canvas {
 			spread:Float, radii:Array<Float>, color:Color):Void {
 		if (rect.width <= 0.0 || rect.height <= 0.0 || !offsetX.isFinite() || !offsetY.isFinite()
 			|| !blurRadius.isFinite() || blurRadius < 0.0 || !spread.isFinite() || radii == null
-			|| radii.length != 4)
+			|| radii.length != 4) {
 			throw Exception("Box shadow requires positive bounds, finite parameters, four radii, and a color");
-		for (radius in radii)
+		}
+		for (radius in radii) {
 			if (!radius.isFinite() || radius < 0.0)
 				throw Exception("Box shadow radii must be finite and non-negative");
+		}
 		commands.drawBoxShadow(rect.x, rect.y, rect.width, rect.height, offsetX, offsetY,
 			blurRadius / 2.0, spread, radii, color);
 	}
@@ -423,7 +425,7 @@ class Canvas {
 	 * Runs `action` into a layer that is composited at `opacity`, with `mode`, `effects`, `mask` and
 	 * `backdropEffects`, when it ends.
 	 */
-	public function withLayer(opacity:Float, action:Canvas->Void, mode:CompositeMode = CompositeMode.SourceOver,
+	public function withLayer(opacity:Float, action:(Canvas) -> Void, mode:CompositeMode = CompositeMode.SourceOver,
 			?bounds:Rect, ?effects:EffectChain, ?mask:Mask, ?backdropEffects:EffectChain):Void {
 		beginLayer(opacity, mode, bounds, effects, mask, backdropEffects);
 		defer endLayer();
@@ -439,8 +441,9 @@ class Canvas {
 		if (opacity < 0.0 || opacity > 1.0)
 			throw Exception("Canvas layer opacity must be in the range 0..1");
 		if (bounds != null && (!bounds.x.isFinite() || !bounds.y.isFinite() || !bounds.width.isFinite()
-			|| !bounds.height.isFinite() || bounds.width <= 0.0 || bounds.height <= 0.0))
+			|| !bounds.height.isFinite() || bounds.width <= 0.0 || bounds.height <= 0.0)) {
 			throw Exception("Canvas layer bounds must be finite and positive");
+		}
 		commands.beginLayer(opacity, mode, bounds, effects, mask, backdropEffects);
 		openLayers++;
 	}
@@ -549,7 +552,7 @@ private class WavyUnderlineCache {
 
 	public function new() {}
 
-	public function wave(key:Int, build:PathBuilder->Float->PathBuilder, builder:PathBuilder,
+	public function wave(key:Int, build:(PathBuilder, Float) -> PathBuilder, builder:PathBuilder,
 			transient:Array<CanvasResource>):Path {
 		var cached = waves.get(key);
 		if (cached != null) {

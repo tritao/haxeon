@@ -26,7 +26,7 @@ enum StackItem {
 	`FilePos(Method(className, method), file, line)`, or a `Module(symbol)` for a frame whose symbol does not name a method.
 	As in Haxe, it is an abstract over its items: `stack[i]`, `stack.length`, and an `Array<StackItem>` where a stack is
 	expected.
-**/
+ **/
 @:arrayAccess
 abstract CallStack(Array<StackItem>) from Array<StackItem> {
 	/** The number of frames. */
@@ -39,7 +39,7 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 		The frames calling the function that calls this one (Haxe's `CallStack.callStack()`), without the program's entry.
 		This function's own frame, the stack's first, is left out; it must stay a frame of its own, which its loop sees to:
 		the inliner splices only straight-line bodies, and inlined, the caller's frame would read this file's position.
-	**/
+	 **/
 	public static function callStack():Array<StackItem> {
 		var trace = StackTrace.callStack();
 		return [for (index in 1...trace.length) itemOf(trace[index])];
@@ -117,7 +117,7 @@ abstract CallStack(Array<StackItem>) from Array<StackItem> {
 	/**
 		This stack without its frames from the first run it shares with `stack` on: what a chained exception's stack adds to
 		the stack of the exception before it (Haxe's `CallStack.subtract`).
-	**/
+	 **/
 	@:noCompletion public function subtract(stack:CallStack):CallStack {
 		var startIndex = -1,
 			i = -1,

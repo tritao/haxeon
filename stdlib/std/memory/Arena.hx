@@ -487,7 +487,6 @@ abstract ArenaSlice<T>(ArenaSliceView) {
 	internal inline function new(chunk:Bytes, offset:Int, length:Int)
 		this = ArenaSliceView(chunk, offset, length);
 
-
 	/** The value at `index`. */
 	public inline function get(index:Int):T {
 		if (index < 0 || index >= this.length)

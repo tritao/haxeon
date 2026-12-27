@@ -159,8 +159,8 @@ class ShadowedLocalRename extends BindingWalker {
 					edits.push({start: end, end: end, text: ' = $replacement'});
 				else
 					edits.push({start: at, end: end, text: replacement});
-			} else if (at > start && (mention.isOpaque || !declarationAt.exists(at) && !fieldKeys.exists(at) && !mention.isField
-				&& !mention.isKey))
+			} else if (at > start && (mention.isOpaque || (!declarationAt.exists(at) && !fieldKeys.exists(at) && !mention.isField
+				&& !mention.isKey)))
 				return refused('line ${file.lineAt(at)} mentions "$name" where its meaning is not known');
 		}
 		var expected = 1;
@@ -409,7 +409,7 @@ class ShadowedLocalRename extends BindingWalker {
 				case TokenKind.Identifier if (names.exists(token.text)):
 					var before = kindAt(code, index - 1), after = kindAt(code, index + 1), last = kindAt(code, index + 2);
 					// The third dot of `0...x` is not a field's.
-					var isField = before == TokenKind.QuestionDot || before == TokenKind.Dot && kindAt(code, index - 2) != TokenKind.Dot,
+					var isField = before == TokenKind.QuestionDot || (before == TokenKind.Dot && kindAt(code, index - 2) != TokenKind.Dot),
 						opens = before == TokenKind.LeftBrace || before == TokenKind.LeftParen || before == TokenKind.Comma,
 						omitted = last == TokenKind.Comma || last == TokenKind.RightParen;
 					mentions.push({

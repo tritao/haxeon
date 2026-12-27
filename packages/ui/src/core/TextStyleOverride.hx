@@ -95,17 +95,17 @@ struct TextStyleOverride implements Equatable {
 			return child;
 		if (child == null)
 			return parent;
-		return TextStyleOverride(child.font == null ? parent.font : child.font,
-			child.fontSize == null ? parent.fontSize : child.fontSize,
-			child.letterSpacing == null ? parent.letterSpacing : child.letterSpacing,
-			child.fontWeight == null ? parent.fontWeight : child.fontWeight,
-			child.fontStyle == null ? parent.fontStyle : child.fontStyle,
-			child.wrap == null ? parent.wrap : child.wrap,
-			child.alignment == null ? parent.alignment : child.alignment,
-			child.lineHeight == null ? parent.lineHeight : child.lineHeight,
-			child.direction == null ? parent.direction : child.direction,
-			child.color == null ? parent.color : child.color,
-			child.tabWidth == null ? parent.tabWidth : child.tabWidth);
+		return TextStyleOverride(child.font ?? parent.font,
+			child.fontSize ?? parent.fontSize,
+			child.letterSpacing ?? parent.letterSpacing,
+			child.fontWeight ?? parent.fontWeight,
+			child.fontStyle ?? parent.fontStyle,
+			child.wrap ?? parent.wrap,
+			child.alignment ?? parent.alignment,
+			child.lineHeight ?? parent.lineHeight,
+			child.direction ?? parent.direction,
+			child.color ?? parent.color,
+			child.tabWidth ?? parent.tabWidth);
 	}
 
 	/** Turns a complete text style into a local override. */
@@ -121,7 +121,7 @@ struct TextStyleOverride implements Equatable {
 		if (style == null)
 			return null;
 		return TextStyleOverride(null, null, null, null, null, style.wrap, style.alignment,
-			Length.px(style.lineHeight == null ? 0.0 : style.lineHeight), style.direction, null, style.tabWidth);
+			Length.px(style.lineHeight ?? 0.0), style.direction, null, style.tabWidth);
 	}
 
 	/**
@@ -132,9 +132,9 @@ struct TextStyleOverride implements Equatable {
 		if (font == null && fontSize == null && letterSpacing == null && fontWeight == null && fontStyle == null)
 			return base;
 		var size = fontSize == null ? base.fontSize : fontSize.pixels(base.fontSize, rootSize);
-		return TextStyle(size, font == null ? base.font : font,
+		return TextStyle(size, font ?? base.font,
 			letterSpacing == null ? base.letterSpacing : letterSpacing.pixels(size, rootSize),
-			fontWeight == null ? base.fontWeight : fontWeight, fontStyle == null ? base.fontStyle : fontStyle);
+			fontWeight ?? base.fontWeight, fontStyle ?? base.fontStyle);
 	}
 
 	/**
@@ -145,9 +145,9 @@ struct TextStyleOverride implements Equatable {
 		if (wrap == null && alignment == null && lineHeight == null && direction == null && tabWidth == null)
 			return base;
 		var height = lineHeight == null ? 0.0 : lineHeight.pixels(fontSize, rootSize);
-		return ParagraphStyle(wrap == null ? base.wrap : wrap, alignment == null ? base.alignment : alignment,
+		return ParagraphStyle(wrap ?? base.wrap, alignment ?? base.alignment,
 			lineHeight == null ? base.lineHeight : (height > 0.0 ? height : null),
-			direction == null ? base.direction : direction, tabWidth == null ? base.tabWidth : tabWidth);
+			direction ?? base.direction, tabWidth ?? base.tabWidth);
 	}
 
 	/** The style declarations this sets, for a style that passes them on to what it contains. */

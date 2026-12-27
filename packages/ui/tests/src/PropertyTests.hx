@@ -144,9 +144,11 @@ class PropertyTests {
 			var root = editor.build(descriptor, Custom(RecordPropertyEditor.TYPE, current), context,
 				enabled, next -> {
 					submissions++;
-					if (!reject) switch next {
-						case Custom(_, data): current = cast data;
-						default:
+					if (!reject) {
+						switch next {
+							case Custom(_, data): current = cast data;
+							default:
+						}
 					}
 				}).build(context).node();
 			var labelled:Null<RenderNode> = null;
@@ -210,8 +212,10 @@ class PropertyTests {
 			if (control == null) throw new Exception("Structured action has an accessible label: " + label);
 			var dispatcher = new EventDispatcher(new FocusManager());
 			dispatcher.setRoot(root);
-			if (expectedEnabled != null) check(control.enabled == expectedEnabled,
-				"Draft action enabled state: " + label);
+			if (expectedEnabled != null) {
+				check(control.enabled == expectedEnabled,
+					"Draft action enabled state: " + label);
+			}
 			dispatcher.targetEvent(UiEventKind.Activate, control.id);
 		}
 		action("Apply Items", true, false);

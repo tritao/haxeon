@@ -38,7 +38,7 @@ import haxeon.ui.widgets.text.Text;
 
 /** Virtualized variable-width table with sticky headers, selection, and sorting. */
 struct TableView implements Stateful<TableState> implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("table-view");
+	static final SlotKey = Key("table-view");
 
 	/** The kind of component it is, "table-view". */
 	public static final Kind = StyleType("table-view");
@@ -51,7 +51,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		ThemeRules.border(HeaderCellType, \ThemeTokens.focusRing, 1.0, null, StyleState.FocusVisible)
 	];
 
-	static inline var minimumColumnWidth:Float = 24.0;
+	static inline final minimumColumnWidth:Float = 24.0;
 
 	/**
 	 * Identifies the table among its siblings, so its scroll position and selection survive rebuilds: required, and
@@ -98,18 +98,18 @@ struct TableView implements Stateful<TableState> implements Equatable {
 	public final sortAscending:Bool;
 
 	/** Called with the newly selected row. */
-	public final onRowSelected:Null<Handler<Int->Void>>;
+	public final onRowSelected:Null<Handler<(Int) -> Void>>;
 
 	/** Called with the row and column of the newly selected cell. */
-	public final onCellSelected:Null<Handler<Int->Int->Void>>;
+	public final onCellSelected:Null<Handler<(Int, Int) -> Void>>;
 
 	/** Called with the column and direction when the user clicks a header to sort; the caller reorders its rows. */
-	public final onSort:Null<Handler<Int->Bool->Void>>;
+	public final onSort:Null<Handler<(Int, Bool) -> Void>>;
 
 	/** Called with a column's index and new width when the user resizes it. */
-	public final onColumnResized:Null<Handler<Int->Float->Void>>;
-	final cellBuilder:Builder<Int->TableColumn->View>;
-	final rowKeyForIndex:Null<Builder<Int->String>>;
+	public final onColumnResized:Null<Handler<(Int, Float) -> Void>>;
+	final cellBuilder:Builder<(Int, TableColumn) -> View>;
+	final rowKeyForIndex:Null<Builder<(Int) -> String>>;
 	final fallbackViewportWidth:Float;
 	final fallbackViewportHeight:Float;
 
@@ -120,21 +120,21 @@ struct TableView implements Stateful<TableState> implements Equatable {
 	public function new(rowCount:Int,
 			columns:Array<TableColumn>,
 			rowHeight:Float,
-			escaping cellBuilder:Int->TableColumn->View,
+			escaping cellBuilder:(Int, TableColumn) -> View,
 			?viewportStyle:LayoutStyle,
-			?rowKeyForIndex:Int->String,
+			?rowKeyForIndex:(Int) -> String,
 			?controller:ScrollController,
 			viewportWidth:Float = 640.0,
 			viewportHeight:Float = 320.0,
 			headerHeight:Float = 32.0,
 			selectedRow:Int = -1,
-			?onRowSelected:Int->Void,
+			?onRowSelected:(Int) -> Void,
 			selectedColumn:Int = 0,
-			?onCellSelected:Int->Int->Void,
+			?onCellSelected:(Int, Int) -> Void,
 			sortColumn:Int = -1,
 			sortAscending:Bool = true,
-			?onSort:Int->Bool->Void,
-			?onColumnResized:Int->Float->Void,
+			?onSort:(Int, Bool) -> Void,
+			?onColumnResized:(Int, Float) -> Void,
 			?virtualization:VirtualizationPolicy) {
 		if (rowCount < 0 || columns == null || rowHeight <= 0.0 || headerHeight <= 0.0
 			|| !finite(rowHeight) || !finite(headerHeight) || cellBuilder == null || viewportWidth <= 0.0
@@ -142,20 +142,23 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			<= 0.0 || !finite(viewportWidth) || !finite(viewportHeight) || selectedRow < -1 || selectedRow >= rowCount
 			|| selectedColumn < -1 || (columns.length == 0 && selectedColumn >= 0)
 			|| (columns.length > 0 && selectedColumn
-			>= columns.length) || sortColumn < -1 || sortColumn >= columns.length)
+			>= columns.length) || sortColumn < -1 || sortColumn >= columns.length) {
 			throw Exception("TableView requires stable keys, valid dimensions, and a cell builder");
+		}
 		var columnKeys:Map<String, Bool> = Map();
 		for (column in columns) {
 			if (column == null
-				|| columnKeys.exists(column.key)) throw Exception("Table columns require unique metadata keys");
+				|| columnKeys.exists(column.key)) {
+				throw Exception("Table columns require unique metadata keys");
+			}
 			columnKeys.set(column.key, true);
 		}
 		this.rowCount = rowCount;
 		this.columns = columns.copy();
 		this.rowHeight = rowHeight;
 		this.headerHeight = headerHeight;
-		this.viewportStyle = viewportStyle == null ? defaultViewportStyle(viewportWidth,
-			viewportHeight) : viewportStyle;
+		this.viewportStyle = viewportStyle ?? defaultViewportStyle(viewportWidth,
+			viewportHeight);
 		this.cellBuilder = Builder(cellBuilder);
 		this.rowKeyForIndex = rowKeyForIndex == null ? null : Builder(rowKeyForIndex);
 		this.controller = controller == null ? null : Shared(controller);
@@ -169,7 +172,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		this.onCellSelected = onCellSelected == null ? null : Handler(onCellSelected);
 		this.onSort = onSort == null ? null : Handler(onSort);
 		this.onColumnResized = onColumnResized == null ? null : Handler(onColumnResized);
-		this.virtualization = virtualization == null ? VirtualizationPolicy() : virtualization;
+		this.virtualization = virtualization ?? VirtualizationPolicy();
 	}
 
 	public function kind():StyleType
@@ -198,7 +201,7 @@ struct TableView implements Stateful<TableState> implements Equatable {
 			state.selectedRow = row;
 			state.selectedColumn = column;
 			if (rowChanged && onRowSelected != null) onRowSelected.call(row);
-			if (onCellSelected != null) onCellSelected.call(row, column);
+			onCellSelected?.call(row, column);
 		};
 		var cellIds:Map<String, NodeId> = Map();
 		var handleCellKeyDown = (row:Int, column:Int, id:NodeId, event:UiEvent) -> {
@@ -294,16 +297,18 @@ struct TableView implements Stateful<TableState> implements Equatable {
 		if (!finite(width)) throw Exception("Table column width must be finite");
 		var next = minimumColumnWidth.max(width);
 		if (!state.resize(columns[index], next)) return;
-		if (onColumnResized != null) onColumnResized.call(index, next);
+		onColumnResized?.call(index, next);
 	}
 
 	function toggleSort(state:TableState, index:Int):Void {
-		if (state.sortColumn == index) state.sortAscending = !state.sortAscending;
+		if (state.sortColumn == index) {
+			state.sortAscending = !state.sortAscending;
+		}
 		else {
 			state.sortColumn = index;
 			state.sortAscending = true;
 		}
-		if (onSort != null) onSort.call(state.sortColumn, state.sortAscending);
+		onSort?.call(state.sortColumn, state.sortAscending);
 	}
 
 	function visibleRowCount(controller:ScrollController):Int {
@@ -377,9 +382,11 @@ class TableState implements Observable {
 
 	/** Takes each column's width where the caller gives a different one from the last it gave. */
 	internal function adoptWidths(columns:Array<TableColumn>):Void {
-		for (column in columns) if (givenWidths.get(column.key) != column.width) {
-			givenWidths.set(column.key, column.width);
-			widths.set(column.key, column.width);
+		for (column in columns) {
+			if (givenWidths.get(column.key) != column.width) {
+				givenWidths.set(column.key, column.width);
+				widths.set(column.key, column.width);
+			}
 		}
 	}
 
@@ -412,16 +419,16 @@ private struct TableHeader implements View implements Equatable {
 	static final SlotKey = Key("header");
 
 	final controller:Shared<ScrollController>;
-	final onResize:Handler<Int->Float->Void>;
-	final onSort:Handler<Int->Void>;
+	final onResize:Handler<(Int, Float) -> Void>;
+	final onSort:Handler<(Int) -> Void>;
 
 	public function new(final columns:Array<TableColumn>,
 			final widths:Array<Float>,
 			final headerHeight:Float,
 			final totalWidth:Float,
 			controller:ScrollController,
-			escaping onResize:Int->Float->Void,
-			escaping onSort:Int->Void,
+			escaping onResize:(Int, Float) -> Void,
+			escaping onSort:(Int) -> Void,
 			final sortColumn:Int,
 			final sortAscending:Bool) {
 		this.controller = Shared(controller);
@@ -480,8 +487,8 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 	/** The kind of component it is, "table-header-cell". */
 	public static final Kind = StyleType("table-header-cell");
 
-	final onResize:Handler<Float->Void>;
-	final onSort:Handler<Void->Void>;
+	final onResize:Handler<(Float) -> Void>;
+	final onSort:Handler<() -> Void>;
 
 	public function new(final column:TableColumn,
 			final width:Float,
@@ -489,8 +496,8 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 			final headerHeight:Float,
 			final sortSuffix:String,
 			final showDivider:Bool,
-			onResize:Float->Void,
-			onSort:Void->Void) {
+			onResize:(Float) -> Void,
+			onSort:() -> Void) {
 		this.onResize = Handler(onResize);
 		this.onSort = Handler(onSort);
 	}
@@ -575,9 +582,10 @@ private struct TableHeaderCell implements Stateful<TableColumnResizeState> imple
 				isSorted ? tokens.textPrimary : tokens.textSecondary,
 				TextStyleOverride.text(Length.rem(0.75), fontWeight: FontWeight.SemiBold)))
 		];
-		if (isSorted)
+		if (isSorted) {
 			labelChildren.push(Keyed("sort", Text(sortSuffix, null, tokens.accent,
 				TextStyleOverride.text(Length.rem(0.75), fontWeight: FontWeight.SemiBold))));
+		}
 		node.add(context.buildKeyed(Key("content"), Row(labelChildren, labelRowStyle)));
 		if (showDivider) {
 			var grip = context.createNode(context.rootId("table-header-divider"), LayoutVisualKind.Box, LayoutStyle {
@@ -602,7 +610,6 @@ internal class TableColumnResizeState implements Observable {
 
 private struct TableSelectionCell implements View implements Equatable {
 	static final SlotKey = Key("selection");
-
 
 	final child:Child;
 
@@ -656,7 +663,7 @@ struct TableColumn implements Equatable {
 		if (width <= 0.0 || !finite(width))
 			throw Exception("Table columns require finite positive width");
 		this.key = key;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.width = width;
 	}
 

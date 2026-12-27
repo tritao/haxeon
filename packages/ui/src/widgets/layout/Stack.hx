@@ -33,7 +33,7 @@ struct Stack implements View implements Equatable {
 	 */
 	public function new(layers:Array<StackChild>, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
-		this.layers = layers == null ? EmptyLayers : layers;
+		this.layers = layers ?? EmptyLayers;
 		this.style = defaultStyle().overriddenBy(style);
 	}
 
@@ -93,8 +93,9 @@ struct StackChild implements Equatable {
 			zIndex:Int = 0, ?width:LayoutAxis, ?height:LayoutAxis,
 			clipToParent:Bool = true) {
 		if (key == null || key.isEmpty() || view == null || !finite(x) || !finite(y) || zIndex < -32768
-			|| zIndex > 32767)
+			|| zIndex > 32767) {
 			throw Exception("Stack children require a key, finite position, view, and valid z-index");
+		}
 		this.key = key;
 		this.view = Child(view);
 		this.x = x;

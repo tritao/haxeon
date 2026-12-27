@@ -1,8 +1,5 @@
 package pages;
 
-
-
-
 import UiExplorer;
 import components.CubeView;
 import components.LiveCaption;
@@ -115,7 +112,6 @@ class GraphicsPage {
 		style.clipToParent = true;
 		return style;
 	}
-
 
 	public static function buildImages(explorer:UiExplorer, items:Array<Keyed>):Void {
 		explorer.pageHeading(items, "Images & Layers",
@@ -374,13 +370,15 @@ class GraphicsPage {
 				var size = 12.0;
 				var columns = (bounds.width / size).ceil().toInt();
 				var rows = (bounds.height / size).ceil().toInt();
-				for (row in 0...rows)
-					for (column in 0...columns)
+				for (row in 0...rows) {
+					for (column in 0...columns) {
 						canvas.fillRectIfPositive(Rect(bounds.x + column * size,
 							bounds.y + row * size, size.min(bounds.width - column * size),
 							size.min(bounds.height - row * size)),
 							(row + column) % 2 == 0 ? UiExplorer.color(0.82, 0.85, 0.90) : UiExplorer.color(0.96, 0.97,
 							0.99));
+					}
+				}
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,
 					bounds.x + bounds.width, bounds.y, [
 						GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
@@ -393,12 +391,13 @@ class GraphicsPage {
 						GradientStop(0.5, Color.rgba(0.50, 0.30, 0.76, 1.0)),
 						GradientStop(1.0, Color.rgba(0.94, 0.40, 0.55, 1.0))
 					]);
-			} else
+			} else {
 				canvas.fillLinearGradientRect(bounds, bounds.x, bounds.y,
 					bounds.x + bounds.width, bounds.y, [
 						GradientStop(0.0, Color.rgba(0.18, 0.48, 0.82, 1.0)),
 						GradientStop(1.0, Color.rgba(0.16, 0.70, 0.46, 1.0))
 					]);
+			}
 		}, previewStyle(explorer), key + " linear gradient preview");
 	}
 }

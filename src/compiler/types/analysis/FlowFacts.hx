@@ -271,8 +271,8 @@ class FlowFacts {
 			var facts = current.tables;
 			if (facts != null) {
 				var stableTypes = facts.stableRefinedTypes;
-				if (!stableOnly && facts.refinedTypes.exists(place)
-					|| stableTypes != null && stableTypes.exists(place)) {
+				if ((!stableOnly && facts.refinedTypes.exists(place))
+					|| (stableTypes != null && stableTypes.exists(place))) {
 					var table = facts.views;
 					return table == null ? null : table.get(place);
 				}
@@ -577,7 +577,7 @@ class FlowFacts {
 				if (cleared != null && cleared.exists(place))
 					return true;
 				var stableTypes = facts.stableRefinedTypes;
-				if (facts.refinedTypes.exists(place) || stableTypes != null && stableTypes.exists(place))
+				if (facts.refinedTypes.exists(place) || (stableTypes != null && stableTypes.exists(place)))
 					return true;
 			}
 			current = current.parent;

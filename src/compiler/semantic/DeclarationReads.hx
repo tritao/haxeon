@@ -171,7 +171,7 @@ class DeclarationReads {
 			return known;
 		var tables = workerLocalIds;
 		if (tables == null)
-			workerLocalIds = tables = [for (_ in 0...DeclarationFacts.ASPECT_COUNT)[]];
+			workerLocalIds = tables = [for (_ in 0...DeclarationFacts.ASPECT_COUNT) []];
 		var table = tables[aspect], local = table.get(name);
 		if (local != null)
 			return local;

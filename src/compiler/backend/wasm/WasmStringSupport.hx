@@ -13,9 +13,9 @@ class WasmStringSupport {
 	 * Computes and stores the UTF-16 code-unit count of the string in `target`. When `asciiSource` is provided and is
 	 * ASCII (`units == byteLength`), copies `target`'s byte length directly instead of scanning UTF-8 bytes.
 	 */
-	public static function countUnits(target:Int, loadLength:Int->Array<WasmInstruction>,
-			loadUnits:Int->Array<WasmInstruction>, byteAt:(Int, Int) -> Array<WasmInstruction>,
-			storeUnits:(Int, Int) -> Array<WasmInstruction>, allocate:Void->Int,
+	public static function countUnits(target:Int, loadLength:(Int) -> Array<WasmInstruction>,
+			loadUnits:(Int) -> Array<WasmInstruction>, byteAt:(Int, Int) -> Array<WasmInstruction>,
+			storeUnits:(Int, Int) -> Array<WasmInstruction>, allocate:() -> Int,
 			?asciiSource:Int):Array<WasmInstruction> {
 		var units = allocate(),
 			body = WasmUtf16Strings.count(loadLength(target), index -> byteAt(target, index), allocate, units);
@@ -52,7 +52,7 @@ class WasmStringSupport {
 	 * Null is equal only to null (distinct from the empty string).
 	 */
 	public static function emitStringEqual(left:Int, right:Int, leftLength:Int, rightLength:Int, index:Int,
-			output:Int, isNull:Int->Array<WasmInstruction>, loadLength:Int->Array<WasmInstruction>,
+			output:Int, isNull:(Int) -> Array<WasmInstruction>, loadLength:(Int) -> Array<WasmInstruction>,
 			byteAt:(Int, Int) -> Array<WasmInstruction>):Array<WasmInstruction>
 		return isNull(left)
 			.concat(isNull(right))

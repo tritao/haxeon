@@ -96,22 +96,22 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	public final style:LayoutStyle;
 
 	/** Called with the key of the tab the user selects. */
-	public final onChange:Null<Handler<String->Void>>;
+	public final onChange:Null<Handler<(String) -> Void>>;
 	/** Called with a tab's key when the user starts dragging it, for dock hosts. */
-	public final onTabDragStart:Null<Handler<String->UiEvent->Void>>;
+	public final onTabDragStart:Null<Handler<(String, UiEvent) -> Void>>;
 	/** Called with the dragged tab's key as the pointer moves during a tab drag. */
-	public final onTabDragMove:Null<Handler<String->UiEvent->Void>>;
+	public final onTabDragMove:Null<Handler<(String, UiEvent) -> Void>>;
 	/** Called with the dragged tab's key when the pointer is released. */
-	public final onTabDragEnd:Null<Handler<String->UiEvent->Void>>;
+	public final onTabDragEnd:Null<Handler<(String, UiEvent) -> Void>>;
 	/** Called with the dragged tab's key when a tab drag is abandoned, as by Escape or a lost pointer capture. */
-	public final onTabDragCancel:Null<Handler<String->UiEvent->Void>>;
+	public final onTabDragCancel:Null<Handler<(String, UiEvent) -> Void>>;
 	/** Requests a menu for an enabled tab without changing the selected page. */
-	public final onTabContextMenu:Null<Handler<String->UiEvent->Void>>;
+	public final onTabContextMenu:Null<Handler<(String, UiEvent) -> Void>>;
 	/**
 	 * Called while the strip builds with each tab's header, the strip's own node around its button, so dock hosts can
 	 * register geometry or add to it. It shapes what the strip builds, so a new function always builds the strip again.
 	 */
-	public final onTabHeaderBuilt:Null<Builder<String->RenderNode->Void>>;
+	public final onTabHeaderBuilt:Null<Builder<(String, RenderNode) -> Void>>;
 	/** Fixed actions beside the scrolling tab strip. */
 	public final headerTrailing:Null<View>;
 
@@ -128,21 +128,21 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	 */
 	public function new(items:Array<TabItem>,
 			selectedKey:String = "",
-			?onChange:String->Void,
+			?onChange:(String) -> Void,
 			?style:LayoutStyle,
-			?onTabDragStart:String->UiEvent->Void,
-			?onTabDragMove:String->UiEvent->Void,
-			?onTabDragEnd:String->UiEvent->Void,
-			?onTabDragCancel:String->UiEvent->Void,
+			?onTabDragStart:(String, UiEvent) -> Void,
+			?onTabDragMove:(String, UiEvent) -> Void,
+			?onTabDragEnd:(String, UiEvent) -> Void,
+			?onTabDragCancel:(String, UiEvent) -> Void,
 			?selectionMode:TabsSelectionMode,
-			?onTabHeaderBuilt:String->RenderNode->Void,
-			?onTabContextMenu:String->UiEvent->Void,
+			?onTabHeaderBuilt:(String, RenderNode) -> Void,
+			?onTabContextMenu:(String, UiEvent) -> Void,
 			?headerTrailing:View,
 			keepPages:Bool = false, ?styleId:String) {
 		this.styleId = styleId;
 		this.items = items == null ? [] : items.copy();
-		this.selectedKey = selectedKey == null ? "" : selectedKey;
-		this.selectionMode = selectionMode == null ? TabsSelectionMode.Local : selectionMode;
+		this.selectedKey = selectedKey ?? "";
+		this.selectionMode = selectionMode ?? TabsSelectionMode.Local;
 		this.style = defaultStyle().overriddenBy(style);
 		this.onChange = onChange == null ? null : Handler(onChange);
 		this.onTabDragStart = onTabDragStart == null ? null : Handler(onTabDragStart);
@@ -173,14 +173,16 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			|| onTabHeaderBuilt != other.onTabHeaderBuilt || onChange != other.onChange
 			|| onTabContextMenu != other.onTabContextMenu || onTabDragStart != other.onTabDragStart
 			|| onTabDragMove != other.onTabDragMove || onTabDragEnd != other.onTabDragEnd
-			|| onTabDragCancel != other.onTabDragCancel || keepPages != other.keepPages)
+			|| onTabDragCancel != other.onTabDragCancel || keepPages != other.keepPages) {
 			return false;
+		}
 		// A local strip's own selection outlives the key it started from.
 		if (selectionMode == TabsSelectionMode.Controlled && selectedKey != other.selectedKey) return false;
-		for (index in 0...items.length) if (items[index] != other.items[index]) return false;
+		for (index in 0...items.length) {
+			if (items[index] != other.items[index]) return false;
+		}
 		return true;
 	}
-
 
 	public function createState(context:BuildContext):TabsState
 		return TabsState(selectedKey);
@@ -218,12 +220,16 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			header.add(strip);
 			header.add(context.withSlot(Key("header-actions"), () -> context.build(trailing)));
 			root.add(header);
-		} else root.add(strip);
+		} else {
+			root.add(strip);
+		}
 
 		var selectedItem:Null<TabItem> = null;
-		for (item in items) if (item.key == active) {
-			selectedItem = item;
-			break;
+		for (item in items) {
+			if (item.key == active) {
+				selectedItem = item;
+				break;
+			}
 		}
 		if (selectedItem != null) {
 			var item:TabItem = cast selectedItem;
@@ -232,8 +238,12 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				() -> context.withStyleParent(rootComputed, () -> page.build(context))));
 		}
 		// Kept pages stay mounted while their tab is in the strip: one selected again has its state.
-		if (keepPages) for (item in items) if (item.key != active)
-			context.withSlot(Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
+		if (keepPages) {
+			for (item in items) {
+				if (item.key != active)
+					context.withSlot(Key("panel:" + item.key), () -> context.keepAlive(TabPage.Kind));
+			}
+		}
 		return root;
 	}
 
@@ -241,7 +251,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			state:TabsState,
 			rootComputed:ComputedStyle,
 			active:String,
-			escaping select:String->Void):RenderNode {
+			escaping select:(String) -> Void):RenderNode {
 		var stripStyle = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight)),
@@ -259,7 +269,7 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			buttonStyle.height = LayoutAxis.fixed(context.pixels(context.theme.tokens.tabHeaderHeight));
 			var tabName = item.label + (item.badgeCount > 0 ? ", " + item.badgeCount : "");
 			var tabSemantics = Semantics(AccessibilityRole.Tab, tabName, actions: AccessibilityAction.Select);
-			var button = Button(item.displayLabel == null ? item.label : item.displayLabel, buttonStyle,
+			var button = Button(item.displayLabel ?? item.label, buttonStyle,
 				enabled: item.enabled, variant: ButtonVariant.Navigation, selected: tabKey == active,
 				classes: [Tabs.HeaderClass], leadingIcon: item.icon, leadingView: item.iconView?.view,
 				trailingView: item.badgeCount > 0 ? CountBadge(item.badgeCount) : null, iconSize: Length.rem(0.875),
@@ -293,8 +303,8 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 				});
 			}
 			buttonModifier.on(UiEventKind.KeyDown, event -> {
-				var direction = event.key == UiKey.Right
-					|| event.key == UiKey.Down ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
+				var direction = (event.key == UiKey.Right
+					|| event.key == UiKey.Down) ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
 				if (direction == 0 || buttonNodes.length == 0) return;
 				var nextIndex = tabIndex;
 				for (_ in 0...buttonNodes.length) {
@@ -319,15 +329,19 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			var headerContent:ViewRoot = buttonNode;
 			var close = item.onClose;
 			if (close != null) {
-				final onClose:Handler<Void->Void> = close;
-				if (item.enabled) header.on(UiEventKind.Click, event -> {
-					if (event.button != 2) return;
-					event.preventDefault();
-					event.stopPropagation();
-					onClose.call();
-				}, UiEventPhase.Capture);
-				if (closeTarget != null) headerContent = buildClosableHeader(context, item, buttonNode, closeTarget,
-					onClose);
+				final onClose:Handler<() -> Void> = close;
+				if (item.enabled) {
+					header.on(UiEventKind.Click, event -> {
+						if (event.button != 2) return;
+						event.preventDefault();
+						event.stopPropagation();
+						onClose.call();
+					}, UiEventPhase.Capture);
+				}
+				if (closeTarget != null) {
+					headerContent = buildClosableHeader(context, item, buttonNode, closeTarget,
+						onClose);
+				}
 			}
 			header.add(headerContent);
 			// Inactive accents are fully transparent and have no layout or hit-test effect.
@@ -382,20 +396,22 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 			},
 				showScrollbar: false);
 		var viewport = scroll.build(context);
-		for (index in 0...items.length) if (items[index].key == active) {
-			var header = strip.children[index];
-			// Layout keeps the active tab in view as it settles the strip's offset: when it becomes active, and whenever
-			// the strip is resized.
-			if (state.scrolledTo != active) {
-				state.scrolledTo = active;
-				state.scroll.keepInView(false, header.nodeId);
+		for (index in 0...items.length) {
+			if (items[index].key == active) {
+				var header = strip.children[index];
+				// Layout keeps the active tab in view as it settles the strip's offset: when it becomes active, and whenever
+				// the strip is resized.
+				if (state.scrolledTo != active) {
+					state.scrolledTo = active;
+					state.scroll.keepInView(false, header.nodeId);
+				}
 			}
 		}
 		return viewport;
 	}
 
 	function buildClosableHeader(context:BuildContext, item:TabItem, buttonNode:ViewRoot, target:TabCloseTarget,
-			close:Handler<Void->Void>):RenderNode {
+			close:Handler<() -> Void>):RenderNode {
 		var tabKey = item.key;
 		var rowStyle = LayoutStyle {
 			direction = LayoutDirection.LeftToRight,
@@ -427,12 +443,16 @@ struct Tabs implements Stateful<TabsState> implements Equatable {
 	}
 
 	function isEnabled(key:String):Bool {
-		for (item in items) if (item.enabled && item.key == key) return true;
+		for (item in items) {
+			if (item.enabled && item.key == key) return true;
+		}
 		return false;
 	}
 
 	function firstEnabled():String {
-		for (item in items) if (item.enabled) return item.key;
+		for (item in items) {
+			if (item.enabled) return item.key;
+		}
 		return "";
 	}
 
@@ -611,15 +631,15 @@ struct TabItem implements Equatable {
 	/** Optional decorative view used in place of the standard icon. */
 	public final iconView:Null<Child>;
 	/** Optional close action; the header reserves a hover-revealed close target. */
-	public final onClose:Null<Handler<Void->Void>>;
+	public final onClose:Null<Handler<() -> Void>>;
 
 	/** A tab named `label` showing `content`. Throws when there is no content. */
 	public function new(key:String, label:String, content:View, enabled:Bool = true,
-			?icon:IconName, ?displayLabel:String, badgeCount:Int = 0, ?iconView:View, ?onClose:Void->Void) {
+			?icon:IconName, ?displayLabel:String, badgeCount:Int = 0, ?iconView:View, ?onClose:() -> Void) {
 		if (content == null)
 			throw Exception("Tabs require stable keys and content views");
 		this.key = key;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.displayLabel = displayLabel;
 		this.content = Child(content);
 		this.enabled = enabled;
@@ -645,12 +665,11 @@ private struct TabCloseSlot implements Component implements Equatable {
 	final target:Shared<TabCloseTarget>;
 
 	public function new(final tabKey:String, final label:String, final enabled:Bool, target:TabCloseTarget,
-			final onClose:Handler<Void->Void>)
+			final onClose:Handler<() -> Void>)
 		this.target = Shared(target);
 
 	public function kind():StyleType
 		return Kind;
-
 
 	public function body(context:BuildContext):ViewRoot {
 		var slotStyle = LayoutStyle {

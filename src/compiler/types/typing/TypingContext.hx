@@ -36,7 +36,7 @@ class TypingContext {
 	 * (`TypingSession.elaborateDecision`, `BodyTyper.elaborateGenericCall`): the decision is made on the body's own typing as
 	 * typing it at those types would make it. Typing itself never sets it.
 	 */
-	public var localTypeRepresentation:Null<CompilerType->CompilerType> = null;
+	public var localTypeRepresentation:Null<(CompilerType) -> CompilerType> = null;
 
 	/**
 	 * Warnings raised while typing this body and the lambdas written in it. They are kept with what the body becomes (a
@@ -231,7 +231,7 @@ class TypingContext {
 	/** Whether Strict trusts what flow had proved of the capture `field` where this lambda is made. */
 	public function keepsCaptureNarrowing(field:String):Bool {
 		var kept = narrowedCaptures;
-		return !nullSafetyClosure || kept != null && kept.exists(field);
+		return !nullSafetyClosure || (kept != null && kept.exists(field));
 	}
 
 	/** Enters (`delta` 1) or leaves (-1) a statement or expression with `metadata` (`@:privateAccess`, `@:nullSafety(Off)`). */

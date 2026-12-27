@@ -32,7 +32,6 @@ struct Padding implements View implements Equatable {
 		this.style.padding = insets ?? Insets(0.0, 0.0, 0.0, 0.0);
 	}
 
-
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view);
 }

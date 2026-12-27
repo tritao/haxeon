@@ -71,9 +71,10 @@ class SettingsCatalog {
 	static function matchesWords(definition:SettingDefinition, words:Array<String>):Bool {
 		var haystack =
 			(definition.label + " " + definition.path + " " + definition.path.split("/").join(" ").split("_").join(" ")
-			+ " " + (definition.tooltip == null ? "" : definition.tooltip)).toLowerCase();
-		for (word in words)
+			+ " " + (definition.tooltip ?? "")).toLowerCase();
+		for (word in words) {
 			if (!haystack.contains(word)) return false;
+		}
 		return true;
 	}
 
@@ -135,9 +136,10 @@ class SettingsCatalog {
 		var groups:Array<Array<PropertyDescriptor>> = [];
 		var grouped:Map<String, Array<PropertyDescriptor>> = Map();
 		for (definition in store.registry.all()) {
-			if ((onlyPaths != null && onlyPaths.indexOf(definition.path) < 0) || categoryOf(definition) != category
-				|| !visible(definition, filter, showAdvanced) || (modifiedOnly && store.isDefault(definition.path)))
+			if ((onlyPaths != null && !onlyPaths.contains(definition.path)) || categoryOf(definition) != category
+				|| !visible(definition, filter, showAdvanced) || (modifiedOnly && store.isDefault(definition.path))) {
 				continue;
+			}
 			var section = sectionOf(definition);
 			var rows = grouped.get(section);
 			if (rows == null) {

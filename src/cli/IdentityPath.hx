@@ -12,7 +12,7 @@ import sys.io.File;
 class IdentityPath {
 	static final valueOptions = ["--project", "--target", "--build-mode", "--define", "--device", "--jobs"];
 
-	public static function run(arguments:Array<String>, build:Array<String>->Int):Int {
+	public static function run(arguments:Array<String>, build:(Array<String>) -> Int):Int {
 		var options = [], names = [], index = 0;
 		while (index < arguments.length) {
 			var argument = arguments[index++];

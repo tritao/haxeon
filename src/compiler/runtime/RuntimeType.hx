@@ -27,7 +27,7 @@ class RuntimeType {
 	 * one where what it calls exists: `runtime.ValueText`, `runtime.DynamicOps` and `runtime.DynamicAccess` need the compiler's intrinsics,
 	 * which `hasNative` tells.
 	 */
-	public static function programModules(wasm:Bool, hasNative:String->Bool):Array<String> {
+	public static function programModules(wasm:Bool, hasNative:(String) -> Bool):Array<String> {
 		var intrinsics = hasNative(STD_INTRINSIC);
 		var modules = [
 			for (module in [
@@ -71,7 +71,7 @@ class RuntimeType {
 		};
 
 	/** The implicit ObjectMap implementation uses Std, which requires the compiler intrinsics. */
-	public static function hasCompanion(module:String, hasNative:String->Bool):Bool
+	public static function hasCompanion(module:String, hasNative:(String) -> Bool):Bool
 		return module != StdlibNames.OBJECT_MAP || hasNative(STD_INTRINSIC);
 
 	/**
@@ -122,7 +122,7 @@ class RuntimeType {
 	 * nullable scalar is stored there boxed: the map's arrays are its own, never a view of another array's storage, so a box
 	 * is a reference like any other there.
 	 */
-	public static function mapStoredValue(value:CompilerType, isValueClass:CompilerType->Bool):CompilerType
+	public static function mapStoredValue(value:CompilerType, isValueClass:(CompilerType) -> Bool):CompilerType
 		return switch value {
 			case TAbstract(_, _, representation): mapStoredValue(representation, isValueClass);
 			case TMonomorph(cell) if (cell.bound != null): mapStoredValue(cell.bound, isValueClass);
@@ -137,7 +137,7 @@ class RuntimeType {
 	 * which needs the original value type until the typer's choice of owner is known.
 	 */
 	public static function mapOwnerKey(key:CompilerType, value:CompilerType,
-			isValueClass:CompilerType->Bool):CompilerType
+			isValueClass:(CompilerType) -> Bool):CompilerType
 		return TMap(key, isBuiltinMapKey(key) ? mapStoredValue(value, isValueClass) : value);
 
 	public static function arrayName(element:CompilerType):Null<String>

@@ -75,16 +75,16 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 	/** Its top edge, in its parent's coordinates. */
 	public final y:Float;
 	/** Optional outside-click routing for associated menu triggers. */
-	public final onOutsideClick:Null<Handler<haxeon.ui.core.UiEvent->Bool>>;
+	public final onOutsideClick:Null<Handler<(UiEvent) -> Bool>>;
 
 	/** Called when the menu closes without a choice, by Escape or a click outside. */
-	public final onDismiss:Null<Handler<Void->Void>>;
+	public final onDismiss:Null<Handler<() -> Void>>;
 	/** Keyboard invocation selects an item; pointer invocation focuses only the menu. */
 	public final selectFirstOnOpen:Bool;
 
 	/** A menu of `items` at (`x`, `y`). */
-	public function new(items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:Void->Void,
-			?onOutsideClick:haxeon.ui.core.UiEvent->Bool, selectFirstOnOpen:Bool = false) {
+	public function new(items:Array<MenuItem>, x:Float = 0.0, y:Float = 0.0, ?onDismiss:() -> Void,
+			?onOutsideClick:(UiEvent) -> Bool, selectFirstOnOpen:Bool = false) {
 		this.items = items == null ? [] : items.copy();
 		this.x = x;
 		this.y = y;
@@ -125,7 +125,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		var itemGeometry:Array<Null<ResolvedLayoutItem>> = [];
 		var rootId:Null<NodeId> = null;
 		// The pointer move an item handled; the menu's own handler then leaves it alone.
-		var itemMove:Null<haxeon.ui.core.UiEvent> = null;
+		var itemMove:Null<UiEvent> = null;
 		for (position in 0...items.length) {
 			var item = items[position];
 			if (item.separatorBefore && children.length > 0) {
@@ -181,8 +181,10 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			}
 			var label = MiddleEllipsisText(item.label, false, labelStyle);
 			var mark:Null<View> = null;
-			if (item.checked) mark = Icon(IconName.Check, checkSize,
-				item.enabled ? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled);
+			if (item.checked) {
+				mark = Icon(IconName.Check, checkSize,
+					item.enabled ? context.theme.tokens.textPrimary : context.theme.tokens.textDisabled);
+			}
 			else if (hasChecked) mark = Spacer(LayoutAxis.fixed(context.pixels(checkSize)), LayoutAxis.fixed(0.0));
 			var itemSemantics = Semantics(AccessibilityRole.MenuItem, item.label,
 				states: item.checked ? AccessibilityState.Checked : AccessibilityState.empty(),
@@ -268,7 +270,7 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 			state.pointerSelection = false;
 			context.requestFocus(currentRootId);
 		});
-		var navigate = (event:haxeon.ui.core.UiEvent) -> {
+		var navigate = (event:UiEvent) -> {
 			var currentRootId = rootId;
 			if (currentRootId != null && event.target.equals(currentRootId)
 				&& (event.key == UiKey.Enter || event.key == UiKey.Space)) {
@@ -298,8 +300,10 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 					var bottom = viewport.viewportToLocalY(bounds.x + bounds.width, bounds.y + bounds.height);
 					var offset = state.scroll.offsetY;
 					if (top < 0.0) offset += top;
-					else if (bottom > state.scroll.viewportHeight) offset += bottom
-						- state.scroll.viewportHeight;
+					else if (bottom > state.scroll.viewportHeight) {
+						offset += bottom
+							- state.scroll.viewportHeight;
+					}
 					state.scroll.jumpTo(state.scroll.offsetX, offset.max(0.0));
 				}
 				if (target != null && !context.requestFocus(target)) context.requestFocusAfterLayout(target);
@@ -313,14 +317,15 @@ struct Menu implements Stateful<MenuState> implements Equatable {
 		menu.on(UiEventKind.KeyRepeat, navigate);
 		menu.semantics = Semantics(AccessibilityRole.Menu, "Menu", states: AccessibilityState.Modal,
 			actions: onDismiss != null ? AccessibilityAction.Dismiss : AccessibilityAction.empty());
-		if (onDismiss != null) menu.on(UiEventKind.Activate, event -> {
-			var currentRootId = rootId;
-			if (currentRootId != null && event.target.equals(currentRootId)) onDismiss?.call();
-		});
+		if (onDismiss != null) {
+			menu.on(UiEventKind.Activate, event -> {
+				var currentRootId = rootId;
+				if (currentRootId != null && event.target.equals(currentRootId)) onDismiss?.call();
+			});
+		}
 		return context.build(popup, menu);
 	}
 }
-
 
 /**
  * A menu's state while it is mounted: its scroll position, whether it still has to focus its first item, whether the
@@ -345,7 +350,7 @@ struct MenuItem implements Equatable {
 	/** The text it shows. */
 	public final label:String;
 	/** Called when the user chooses it. */
-	public final onSelect:Null<Handler<Void->Void>>;
+	public final onSelect:Null<Handler<() -> Void>>;
 	/** Whether it can be chosen. */
 	public final enabled:Bool;
 	/** The shortcut shown beside it, as text; it does not bind the keys. */
@@ -358,7 +363,7 @@ struct MenuItem implements Equatable {
 	public final checked:Bool;
 
 	/** A menu item labelled `label`. */
-	public function new(key:String, label:String, ?onSelect:Void->Void, enabled:Bool = true,
+	public function new(key:String, label:String, ?onSelect:() -> Void, enabled:Bool = true,
 			?shortcut:String, separatorBefore:Bool = false, isHeading:Bool = false,
 			checked:Bool = false) {
 		this.shortcut = shortcut;
@@ -366,7 +371,7 @@ struct MenuItem implements Equatable {
 		this.isHeading = isHeading;
 		this.checked = checked;
 		this.key = key;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.onSelect = onSelect == null ? null : Handler(onSelect);
 		this.enabled = enabled;
 	}

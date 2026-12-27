@@ -74,7 +74,7 @@ function main():Int {
 			if (ReactiveRuntime.isTracking()) throw "tracked";
 			return fail("untracked");
 		})
-			catch (_:Dynamic) {}
+		catch (_:Dynamic) {}
 		restored[1] = ReactiveRuntime.isTracking();
 		return 0;
 	});

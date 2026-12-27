@@ -50,12 +50,12 @@ internal function asciiUpperCase(text:String):String {
 	The Haxe-style methods count code units, as `String.length` does: UTF-16 units on every target (Wasm counts them over its
 	UTF-8 storage). Positions are `TextIndex` values in the methods that take or answer one (ADR 0012). Whitespace is a space, a tab, a line feed, a vertical tab, a form feed or a carriage
 	return.
-**/
+ **/
 class StringMethods {
 	/**
 		`String.fromCharCode(code)`: the one-character String of code point `code` (ADR 0007 section 26). The compiler types
 		each call in place, this body's too; the body is what the function is as a value.
-	**/
+	 **/
 	@:onType public static function fromCharCode(code:Int):String
 		return String.fromCharCode(code);
 
@@ -68,19 +68,19 @@ class StringMethods {
 	/**
 		`text.indexOf(str, startIndex)`: the position of the first occurrence of `str` at or after `startIndex` (the start when
 		omitted), or -1.
-	**/
+	 **/
 	public static extern function indexOf(text:String, str:String, ?startIndex:Int):Int;
 
 	/**
 		`text.lastIndexOf(str, startIndex)`: the position of the last occurrence of `str` at or before `startIndex` (the end
 		when omitted), or -1.
-	**/
+	 **/
 	public static extern function lastIndexOf(text:String, str:String, ?startIndex:Int):Int;
 
 	/**
 		`text.substr(pos, len)`: the `len` code units from `pos` (to the end when omitted). A negative `pos` counts from the end
 		and a negative `len` selects nothing.
-	**/
+	 **/
 	public static extern function substr(text:String, pos:Int, ?len:Int):String;
 
 	/** `text.substring(startIndex, endIndex)`: the code units from `startIndex` up to `endIndex` (the end when omitted). */
@@ -142,7 +142,7 @@ class StringMethods {
 	/**
 		`text.replace(from, to)`: `text` with every occurrence of `from` replaced by `to`, searching on after each replacement, so
 		replacements never overlap. Replacing an empty string is a misuse: it throws.
-	**/
+	 **/
 	public static function replace(text:String, from:String, to:String):String {
 		if (from.length == 0)
 			throw Exception("the text to replace is empty");
@@ -164,7 +164,7 @@ class StringMethods {
 		`text.padStart(width, fill)`: `text` with copies of `fill` (a space by default) before it to `width` code points, the last
 		copy cut where it would pass `width`: `"7".padStart(3, "0")` is `"007"`. A text already as wide is returned as it is,
 		never cut. An empty `fill` is a misuse: it throws.
-	**/
+	 **/
 	public static function padStart(text:String, width:Int, fill:String = " "):String {
 		var size = codePointCount(text);
 		return size >= width ? text : padding(width - size, fill) + text;
@@ -189,7 +189,7 @@ class StringMethods {
 	/**
 		`text.lines()`: the lines of `text`, split at each line feed, each without its line feed or a carriage return before it.
 		A line feed at the very end ends the last line, and starts no empty one: `"a\nb\n"` has two lines, `""` none.
-	**/
+	 **/
 	public static function lines(text:String):Array<String> {
 		var result:Array<String> = [], start = 0;
 		while (start < text.length) {
@@ -239,7 +239,7 @@ class StringMethods {
 	/**
 		`text.find(needle, from)`: the index where the first occurrence of `needle` starts, at `from` (the start by default) or
 		after it; null when there is none. The empty needle is found at `from`.
-	**/
+	 **/
 	public static function find(text:String, needle:String, ?from:TextIndex):Null<TextIndex> {
 		var found = Storage.find(text, needle, from == null ? 0 : boundary(text, from, "find"));
 		return found < 0 ? null : TextIndex(found);
@@ -252,7 +252,7 @@ class StringMethods {
 	/**
 		`text.findLast(needle, before)`: the index where the last occurrence of `needle` that ends at `before` (the end by
 		default) or before it starts; null when there is none.
-	**/
+	 **/
 	public static function findLast(text:String, needle:String, ?before:TextIndex):Null<TextIndex> {
 		var found = Storage.findLast(text, needle,
 			before == null ? Storage.end(text) : boundary(text, before, "findLast"));
@@ -262,7 +262,7 @@ class StringMethods {
 	/**
 		`text.splitOnce(delimiter)`: `{before, after}` around the first occurrence of `delimiter` in `text`, or null when
 		there is none. An empty `delimiter` splits at the start (`before` is `""`, `after` is `text`).
-	**/
+	 **/
 	public static function splitOnce(text:String, delimiter:String):Null<{before:String, after:String}> {
 		var found = Storage.find(text, delimiter, 0);
 		if (found < 0)
@@ -277,7 +277,7 @@ class StringMethods {
 	/**
 		`text.splitOnceLast(delimiter)`: `{before, after}` around the last occurrence of `delimiter` in `text`, or null
 		when there is none. An empty `delimiter` splits at the end (`before` is `text`, `after` is `""`).
-	**/
+	 **/
 	public static function splitOnceLast(text:String, delimiter:String):Null<{before:String, after:String}> {
 		var end = Storage.end(text), found = Storage.findLast(text, delimiter, end);
 		if (found < 0)
@@ -320,14 +320,14 @@ class StringMethods {
 	/**
 		`text.utf8Bytes()`: the UTF-8 bytes of `text`, read in place, for the formats that are bytes (hexadecimal, Base64,
 		percent-encoding). It copies nothing where text is stored as UTF-8.
-	**/
+	 **/
 	public static inline function utf8Bytes(text:String):std.text.Utf8Bytes
 		return std.text.Utf8Bytes(text);
 
 	/**
 		`text.utf16Units()`: an iterator of the UTF-16 code units of `text`, in order, a code point above 0xFFFF as its two
 		surrogates. For the edges that speak UTF-16 (a platform's text APIs, LSP positions), not for reading text.
-	**/
+	 **/
 	public static inline function utf16Units(text:String):Utf16UnitIterator
 		return Utf16UnitIterator(text);
 
@@ -338,14 +338,14 @@ class StringMethods {
 	/**
 		`text.graphemes()`: an iterator of the user-perceived characters of `text` (UAX #29 extended grapheme clusters), in
 		order, each as the text it spans: `"e\u0301🇵🇹"` is `"é"` (e and a combining accent) and the flag.
-	**/
+	 **/
 	public static inline function graphemes(text:String):GraphemeIterator
 		return GraphemeIterator(text);
 
 	/**
 		`text.toLowerCase()`: `text` lowercased by Unicode's default case conversion, the same on every target: `"ÀÉ"` is
 		`"àé"`, and a capital sigma ending a word becomes `ς`. ASCII text maps its letters in the runtime.
-	**/
+	 **/
 	public static function toLowerCase(text:String):String
 		return Storage.isAscii(text) ? asciiLowerCase(text) : CaseMapping.lower(text);
 

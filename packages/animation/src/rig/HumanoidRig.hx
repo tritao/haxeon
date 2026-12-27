@@ -20,12 +20,13 @@ class HumanoidRig {
 		var missing:Array<String> = [];
 		for (bone in HumanBone.all()) {
 			var joint:Null<Int> = null;
-			for (name in mapping.jointNames(bone))
+			for (name in mapping.jointNames(bone)) {
 				if (joint == null)
 					joint = byLocalName.get(name);
+			}
 			if (joint != null)
 				joints.set(bone.rawValue, joint);
-			else if (HumanBone.REQUIRED.indexOf(bone) >= 0)
+			else if (HumanBone.REQUIRED.contains(bone))
 				missing.push(bone.rawValue);
 		}
 		if (missing.length > 0)
@@ -48,7 +49,7 @@ class HumanoidRig {
 	/** The asset joint for a standard bone, or -1 when the rig lacks it. */
 	public function joint(bone:HumanBone):Int {
 		var found = joints.get(bone.rawValue);
-		return found == null ? -1 : found;
+		return found ?? -1;
 	}
 
 	/** Whether the asset provides `bone`. */

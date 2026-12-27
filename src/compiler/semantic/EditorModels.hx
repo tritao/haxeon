@@ -234,7 +234,7 @@ class EditorModels {
 		var entry = entry(state);
 		if (entry == null)
 			return null;
-		if (!entry.full || entry.typedAt != queries.inputRevision && !kept(entry, state, workspace)) {
+		if (!entry.full || (entry.typedAt != queries.inputRevision && !kept(entry, state, workspace))) {
 			entry = rebuilt(state, true, workspace, token);
 			if (entry != null)
 				indexTyped(entry, state, workspace);

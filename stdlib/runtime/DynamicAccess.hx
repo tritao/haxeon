@@ -8,7 +8,6 @@ package runtime;
  * compiler generates the `__reflect_object_*` natives from the layouts of compiled classes and anonymous records.
  */
 
-
 #if !wasm
 @:hlNative("haxeon_runtime", "__reflect_field")
 internal extern function nativeField(object:Dynamic, name:String):Dynamic;

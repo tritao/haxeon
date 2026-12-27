@@ -4,7 +4,7 @@ package haxeon.agent;
 	A capability the host exposes to the model. `execute` completes through
 	`done` exactly once, possibly later, so tools can wait on host work such as
 	file reads, searches or a frame boundary without blocking the UI thread.
-**/
+ **/
 class AgentTool {
 	/** The name the model calls it by. */
 	public final name:String;
@@ -34,6 +34,6 @@ class AgentTool {
 	 * Runs the call with `input` and passes its result to `done`, now or later. The default reports the tool as not
 	 * implemented.
 	 */
-	public function execute(input:JsonObject, context:ToolContext, escaping done:ToolResult->Void):Void
+	public function execute(input:JsonObject, context:ToolContext, escaping done:(ToolResult) -> Void):Void
 		done(ToolResult.error("Tool is not implemented: " + name));
 }

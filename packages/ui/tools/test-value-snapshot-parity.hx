@@ -87,15 +87,17 @@ function main() {
 	Files.writeText(runner, Fixtures.WASM_RUNNER).unwrap();
 
 	var groups = Environment.arguments().length > 0 ? Environment.arguments() : Fixtures.GROUPS;
-	for (group in groups)
-		if (Fixtures.GROUPS.indexOf(group) < 0)
+	for (group in groups) {
+		if (!Fixtures.GROUPS.contains(group))
 			Script.fail('Unknown UI value fixture group: $group', 2);
+	}
 	// Every fixture that is not a group's entry is a conversion one of the groups must reject.
 	var rejected = [for (file in Script.files(fixtures, ".hx")) {
 		var name = file.slice(file.startIndex(), file.findLast(".hx"));
-		if (Fixtures.GROUPS.indexOf(name) < 0
-			&& groups.any(group -> name.startsWith(group + "-")))
+		if (!Fixtures.GROUPS.contains(name)
+			&& groups.any(group -> name.startsWith(group + "-"))) {
 			name;
+		}
 	}];
 	var nativeLibraries = [
 		'$root/out',
@@ -139,8 +141,8 @@ function main() {
 
 	// Each group's entry builds and returns 42 on every target, with and without inlining.
 	var builds:Array<{entry:String, label:String, target:String, inlining:Bool, artifact:String, log:String}> = [];
-	for (inlining in [false, true])
-		for (target in ["hl", "wasm32", "wasm-gc"])
+	for (inlining in [false, true]) {
+		for (target in ["hl", "wasm32", "wasm-gc"]) {
 			for (entry in groups) {
 				var name = '$entry-${inlining ? 1 : 0}-$target';
 				builds.push({
@@ -152,13 +154,16 @@ function main() {
 					log: '$work/$name.log'
 				});
 			}
+		}
+	}
 	var built = Script.runAll([
 		for (build in builds)
 			compile(build.target, build.inlining, build.entry, build.artifact, build.log)
 	], parallel);
-	for (index in 0...builds.length)
+	for (index in 0...builds.length) {
 		if (built[index] != 0)
 			Script.fail('FAIL: ${builds[index].entry} does not build on ${builds[index].label}:\n${Files.readText(builds[index].log).unwrap()}');
+	}
 	var ran = Script.runAll([
 		for (build in builds)
 			build.target == "hl" ? {

@@ -2,15 +2,10 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.Enums;
 import haxeon.gpu.RenderPassDesc;
 import haxeon.platform.window.SurfaceFrame;
 import haxeon.platform.window.SurfaceFrameStep;
-
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 
 import haxeon.gpu.Enums.BatchPassKind;
 import nativekit.ffi.NativeKitGpu;
@@ -85,8 +80,9 @@ class Batch implements Disposable {
 		if (!sealed)
 			throw BindingError.invalidState("Batch.submit", "GPU batch must be sealed before submission");
 		renderer.ensureResourceOperation();
-		if (frame == null)
+		if (frame == null) {
 			GpuResult.check(NativeKitGpu.nkgpu_batch_submit(renderer.nativeHandle(), value, null), "batch.submit");
+		}
 		else {
 			if (!renderer.ownsFrame(frame))
 				throw BindingError.invalidArgument("Batch.submit", "Frame belongs to another surface");

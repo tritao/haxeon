@@ -89,7 +89,7 @@ class StorageRequirements {
 					if (resolution.hasFlag(index, BodyResolution.DEEPER_TRY))
 						exceptionCells.set(identity, name);
 				case Use, Callee, Receiver, MemberCall:
-					if (refersToItself(index, declaration) || captured && written.exists(declaration))
+					if (refersToItself(index, declaration) || (captured && written.exists(declaration)))
 						mutableCaptures.set(identity, name);
 					// `local.method()` may write a value local through its receiver.
 					if (resolution.referenceAt(index) == MemberCall && captured && isValue(declaration)) {

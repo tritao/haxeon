@@ -71,8 +71,9 @@ internal final class TextSpanRuns {
 	}
 
 	function resolve(identity:StyleIdentity, states:StyleState):ResolvedSpan {
-		for (known in resolved)
+		for (known in resolved) {
 			if (known.classes == identity.classes && known.states == states) return known;
+		}
 		var computed = context.resolveSpan(paragraph, identity, states);
 		var made = ResolvedSpan(identity.classes, states, inherit(computed), colorOf(computed),
 			TextCodes.decorationLineOf(computed.getInteger(StyleProperty.TextDecorationLine)),
@@ -104,16 +105,24 @@ internal final class TextSpanRuns {
 	static function appendShaping(runs:Array<TextShapingRun>, start:Int, end:Int, style:TextStyle):Void {
 		if (end <= start) return;
 		var last = runs.length == 0 ? null : runs[runs.length - 1];
-		if (last != null && !last.isObject() && last.end == start && last.style == style) runs[runs.length - 1] =
-			last.withRange(last.start, end);
-		else runs.push(TextShapingRun(start, end, style));
+		if (last != null && !last.isObject() && last.end == start && last.style == style) {
+			runs[runs.length - 1] =
+				last.withRange(last.start, end);
+		}
+		else {
+			runs.push(TextShapingRun(start, end, style));
+		}
 	}
 
 	static function appendPaint(runs:Array<TextPaintRun>, start:Int, end:Int, paint:TextPaint):Void {
 		var last = runs.length == 0 ? null : runs[runs.length - 1];
 		if (last != null && last.end == start
-			&& last.paint.same(paint)) runs[runs.length - 1] = last.withRange(last.start, end);
-		else runs.push(TextPaintRun(start, end, paint));
+			&& last.paint.same(paint)) {
+			runs[runs.length - 1] = last.withRange(last.start, end);
+		}
+		else {
+			runs.push(TextPaintRun(start, end, paint));
+		}
 	}
 }
 

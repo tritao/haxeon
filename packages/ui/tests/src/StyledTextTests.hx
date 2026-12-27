@@ -49,7 +49,9 @@ function shapingOf(runs:TextRuns):String
 	// A string is styled text without spans, and appending nothing adds no span.
 	var plain:StyledText = "plain";
 	if (!plain.isPlain()
-		|| !plain.equals(StyledText.of("plain").span(Text.StrongClass, ""))) return Expect.fail("check 5");
+		|| !plain.equals(StyledText.of("plain").span(Text.StrongClass, ""))) {
+		return Expect.fail("check 5");
+	}
 	// Spans of one class list share one identity.
 	var again = StyledText.of("x").span(Text.StrongClass, "y").spans;
 	if (again == null || again[0].identity.classes != spans[0].identity.classes) return Expect.fail("check 6");
@@ -58,9 +60,13 @@ function shapingOf(runs:TextRuns):String
 	var first = base.span(Text.EmphasisClass, "c"), second = base.span(Text.CodeClass, "d").plain("e");
 	var baseSpans = base.spans, firstSpans = first.spans, secondSpans = second.spans;
 	if (baseSpans == null || firstSpans == null || secondSpans == null || baseSpans.length != 1
-		|| firstSpans.length != 2 || secondSpans.length != 2) return Expect.fail("check 11");
+		|| firstSpans.length != 2 || secondSpans.length != 2) {
+		return Expect.fail("check 11");
+	}
 	if (firstSpans[1].identity.classes == secondSpans[1].identity.classes || secondSpans[1].start != 2
-		|| !base.equals(StyledText.of("a").span(Text.StrongClass, "b"))) return Expect.fail("check 12");
+		|| !base.equals(StyledText.of("a").span(Text.StrongClass, "b"))) {
+		return Expect.fail("check 12");
+	}
 	if (!first.equals(StyledText.of("a").span(Text.StrongClass, "b").span(Text.EmphasisClass, "c")))
 		return Expect.fail("check 13");
 	var refused = 0;
@@ -150,7 +156,9 @@ private class StyledPage implements View {
 	if (code.start != 21 || code.end != 27 || code.paint.mark != tokens.codeBackground || code.paint.color != null)
 		return Expect.fail("check 6");
 	if (link.start != 38 || link.end != 44 || link.paint.color != tokens.accent
-		|| !link.paint.decoration.has(TextDecorationLine.Underline)) return Expect.fail("check 7");
+		|| !link.paint.decoration.has(TextDecorationLine.Underline)) {
+		return Expect.fail("check 7");
+	}
 	// Spans no rule styles give no runs.
 	if (plain.textRuns != null) return Expect.fail("check 8");
 	// A search marks its matches with paint alone, as text.
@@ -158,7 +166,9 @@ private class StyledPage implements View {
 	if (found.visualKind != LayoutVisualKind.Text || marks == null || marks.shaping.length != 0
 		|| marks.paint.length != 1
 		|| marks.paint[0].start != 16
-		|| marks.paint[0].paint.mark != tokens.textHighlight) return Expect.fail("check 9");
+		|| marks.paint[0].paint.mark != tokens.textHighlight) {
+		return Expect.fail("check 9");
+	}
 	if (live.textRuns != null) return Expect.fail("check 10");
 	if (ui.verifyRetention(frame) != null) return Expect.fail("check 11");
 

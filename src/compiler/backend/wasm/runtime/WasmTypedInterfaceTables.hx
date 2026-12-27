@@ -33,7 +33,7 @@ class WasmTypedInterfaceTables {
 		var attempt = 0;
 		while (true) {
 			firstSeed = seed(++attempt);
-			buckets = [for (_ in 0...firstSize)[]];
+			buckets = [for (_ in 0...firstSize) []];
 			for (entry in entries) buckets[hash(entry.id, firstSeed, firstBits)].push(entry);
 			var total = 0;
 			for (bucket in buckets) total += bucket.length * bucket.length;

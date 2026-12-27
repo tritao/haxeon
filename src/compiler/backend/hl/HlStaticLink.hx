@@ -846,8 +846,8 @@ class HlStaticLink {
 	 * it.
 	 */
 	function checkFlavored(kind:Int, value:Int):Void
-		if (!((kind == HUI8 || kind == HUI16) && value == HlValueKind.Signed || (kind == HI32 || kind == HI64)
-			&& value == HlValueKind.Unsigned))
+		if (!(((kind == HUI8 || kind == HUI16) && value == HlValueKind.Signed) || ((kind == HI32 || kind == HI64)
+			&& value == HlValueKind.Unsigned)))
 			malformed("invalid flavored scalar type");
 
 	// ---- pass 3: code
@@ -1019,7 +1019,8 @@ class HlStaticLink {
 					malformed("invalid type index");
 				p[3] = s.tmap[p[3]];
 				p[5] = mapLocal(s.gmap, p[5], "invalid global index");
-			case op if (op >= OCALL0 && op <= OCALL4 || op == OCALLN || op == OSTATICCLOSURE || op == OINSTANCECLOSURE):
+			case op if ((op >= OCALL0 && op <= OCALL4) || op == OCALLN || op == OSTATICCLOSURE
+				|| op == OINSTANCECLOSURE):
 				p[1] = mapFunction(s, p[1]);
 			default:
 		}
@@ -1234,7 +1235,7 @@ class HlStaticLink {
 
 	function dense(entry:Int):Bytes {
 		// The natives' names follow the strings, as a dense file needs them there.
-		var nativeNames = [for (native in natives)[internString(native.lib), internString(native.name)]];
+		var nativeNames = [for (native in natives) [internString(native.lib), internString(native.name)]];
 		var out = new Output();
 		out.raw(Bytes.ofString("HLB"), 0, 3);
 		// HlCode.VERSION, which this file does not import (above).

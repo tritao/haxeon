@@ -693,14 +693,13 @@ class IrBodyBoundsCheckElimination {
 				&& dominatingUpperBoundAddOne(body, array, index, base, accessBlock))
 				return true;
 			return false;
-		} else {
-			var k = -delta;
-			if (!loopGuarded(body, loops, array, base, accessBlock, loop, 0))
-				return false;
-			if (startsAtLeast(body, value, offset, k, header) || dominatingLowerBound(body, base, k, accessBlock))
-				return true;
-			return false;
 		}
+		var k = -delta;
+		if (!loopGuarded(body, loops, array, base, accessBlock, loop, 0))
+			return false;
+		if (startsAtLeast(body, value, offset, k, header) || dominatingLowerBound(body, base, k, accessBlock))
+			return true;
+		return false;
 	}
 
 	function startsAtLeast(body:IrBody, value:IrValueId, offset:Int, minVal:Int, header:Int):Bool {

@@ -18,14 +18,13 @@ import haxeon.ui.semantics.Semantics;
 
 /** Accessible image view that records its draw in the node's custom display list. */
 struct ImageView implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("image-view");
+	static final SlotKey = Key("image-view");
 
 	/** The style type of ImageView's nodes, "image". */
 	public static final Kind = StyleType("image");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
-
 
 	/** The image shown. */
 	public final image:Shared<Image>;
@@ -44,14 +43,18 @@ struct ImageView implements View implements Equatable {
 			?styleId:String) {
 		this.styleId = styleId;
 		if (image == null
-			|| image.isDisposed()) throw Exception("Image views require live image");
+			|| image.isDisposed()) {
+			throw Exception("Image views require live image");
+		}
 		this.image = Shared(image);
 		this.label = label;
 		if (style == null) {
 			this.style = LayoutStyle();
 			this.style.width = LayoutAxis.fixed(image.width);
 			this.style.height = LayoutAxis.fixed(image.height);
-		} else this.style = style;
+		} else {
+			this.style = style;
+		}
 		this.fit = fit;
 	}
 

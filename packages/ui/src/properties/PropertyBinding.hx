@@ -28,8 +28,8 @@ class PropertyBinding {
 		if (descriptor == null)
 			throw Exception("Property bindings require a descriptor");
 		this.descriptor = descriptor;
-		this.context = context == null ? CommandContext() : context;
-		this.registry = registry == null ? PropertyEditorRegistry() : registry;
+		this.context = context ?? CommandContext();
+		this.registry = registry ?? PropertyEditorRegistry();
 	}
 
 	/** The model's current value. */
@@ -39,7 +39,7 @@ class PropertyBinding {
 	/** Returns descriptor and extension validation without mutating the model. */
 	public function validate(value:PropertyValue):Null<String> {
 		var descriptorError = descriptor.validateValue(context, value);
-		return descriptorError != null ? descriptorError : registry.validate(context, descriptor, value);
+		return descriptorError ?? registry.validate(context, descriptor, value);
 	}
 
 	/**
@@ -60,7 +60,7 @@ class PropertyBinding {
 				var commit:PropertyCommitter = descriptor.commit;
 				result = commit(context, value, coalesceKey);
 			}
-				catch (error:Exception) {
+			catch (error:Exception) {
 				result = Rejected('$error');
 			}
 			if (result == null) result = Rejected("Property committer returned no result");
@@ -89,7 +89,7 @@ class PropertyBinding {
 			return report(value, PropertyEditResult.Rejected("Property editing requires an active document"));
 
 		var latest = value;
-		var key = coalesceKey == null ? "property:" + descriptor.id : coalesceKey;
+		var key = coalesceKey ?? "property:" + descriptor.id;
 		var operation = EditOperation("Set " + descriptor.label,
 			() -> descriptor.write(context, latest),
 			() -> descriptor.write(context, before), key,
@@ -110,9 +110,10 @@ class PropertyBinding {
 
 	function report(value:PropertyValue, result:PropertyEditResult):PropertyEditResult {
 		var observer = context.onPropertyEdit;
-		if (observer != null)
+		if (observer != null) {
 			observer({id: descriptor.id, label: descriptor.label,
 				value: '$value', result: '$result'});
+		}
 		return result;
 	}
 }

@@ -115,8 +115,8 @@ class QueryKindBase {
 	 * is settled; else -1.
 	 */
 	public inline function changeIfVerified(key:Int, revision:Int):Int
-		return settled ? (key < changes.length ? changes[key] : 0) : (key < verifiedAt.length
-			&& verifiedAt[key] == revision ? changes[key] : -1);
+		return settled ? (key < changes.length ? changes[key] : 0) : ((key < verifiedAt.length
+			&& verifiedAt[key] == revision) ? changes[key] : -1);
 
 	/** The key a read of `key` records, which `changeIfVerified` and `changedAt` take; -1 when `key` has no memo. */
 	public function readOf(key:Int):Int
@@ -430,14 +430,14 @@ class QueryKind<V> extends QueryKindBase {
 	final compute:Null<(QueryDatabase, Int) -> V>;
 	final digestValue:(V, Digest) -> Void;
 	final sameValue:(V, V) -> Bool;
-	final onCycle:Null<Int->V>;
-	final keyName:Null<Int->String>;
+	final onCycle:Null<(Int) -> V>;
+	final keyName:Null<(Int) -> String>;
 	final memos:Array<Null<Memo<V>>> = [];
 	var active:Array<Bool> = [];
 	final scratch = new Digest();
 
 	function new(name:String, compute:Null<(QueryDatabase, Int) -> V>, @:escaping digestValue:(V, Digest) -> Void,
-			@:escaping sameValue:(V, V) -> Bool, onCycle:Null<Int->V>, keyName:Null<Int->String>) {
+			@:escaping sameValue:(V, V) -> Bool, onCycle:Null<(Int) -> V>, keyName:Null<(Int) -> String>) {
 		super(name);
 		this.compute = compute;
 		this.digestValue = digestValue;
@@ -587,7 +587,7 @@ class QueryKind<V> extends QueryKindBase {
 
 	/** A kind whose values are set from outside: source texts, options, the target profile. */
 	public static function input<V>(name:String, @:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool,
-			?keyName:Int->String):QueryKind<V>
+			?keyName:(Int) -> String):QueryKind<V>
 		return new QueryKind<V>(name, null, digest, same, null, keyName);
 
 	/**
@@ -595,8 +595,8 @@ class QueryKind<V> extends QueryKindBase {
 	 * of this kind takes when it would close a cycle; without it, a cycle is an error.
 	 */
 	public static function derived<V>(name:String, @:escaping compute:(QueryDatabase, Int) -> V,
-			@:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool, ?onCycle:Int->V,
-			?keyName:Int->String):QueryKind<V>
+			@:escaping digest:(V, Digest) -> Void, @:escaping same:(V, V) -> Bool, ?onCycle:(Int) -> V,
+			?keyName:(Int) -> String):QueryKind<V>
 		return new QueryKind<V>(name, compute, digest, same, onCycle, keyName);
 
 	override public function describe(key:Int):String
@@ -706,7 +706,7 @@ class QueryKind<V> extends QueryKindBase {
 			return memo;
 		var computeValue = compute;
 		if (computeValue == null) {
-			if (memo == null || needValue && lacksValue(key))
+			if (memo == null || (needValue && lacksValue(key)))
 				throw new compiler.core.InternalError("input " + describe(key) + " is read before it is set");
 			memo.verifiedAt = revision;
 			return memo;

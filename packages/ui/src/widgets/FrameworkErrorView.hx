@@ -6,7 +6,6 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.theme.TextRole;
-import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 
@@ -19,7 +18,7 @@ struct FrameworkErrorView implements View implements Equatable {
 
 	/** A view showing `message` for a failure at the frame stage `stage`, in place of the UI. */
 	public function new(message:String, final stage:Int) {
-		this.message = message == null ? "Unknown UI failure" : message;
+		this.message = message ?? "Unknown UI failure";
 	}
 
 	public function build(context:BuildContext):ViewRoot {

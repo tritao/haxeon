@@ -842,15 +842,15 @@ private class IrInlinerScratch {
  */
 private class IrInlineBudget {
 	/** The most calls of a caller that may be inlined, not counting those that do not grow it. */
-	static inline var MaxInlines = 48;
+	static inline final MaxInlines = 48;
 
 	/** A caller this large takes no callee that grows it. */
-	static inline var MaxInstructions = 3000;
+	static inline final MaxInstructions = 3000;
 
 	/** The growth every caller may have; a larger caller may have one instruction for every `GrowthDivisor` of its own. */
-	static inline var MinGrowth = 96;
+	static inline final MinGrowth = 96;
 
-	static inline var GrowthDivisor = 2;
+	static inline final GrowthDivisor = 2;
 
 	final room:Int;
 	var instructions:Int;
@@ -982,23 +982,23 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		IrCallEdges.readStored);
 
 	/** Instruction budget for a callee without an `inline` hint. */
-	public static inline var SmallBudget = 24;
+	public static inline final SmallBudget = 24;
 
 	/** Instruction budget for a callee declared `inline`. */
-	public static inline var HintBudget = 96;
+	public static inline final HintBudget = 96;
 
 	/**
 	 * Instruction budget for a callee without an `inline` hint when splicing exposes a fresh argument or result
 	 * to escape SRoA (`allocationMaskOf`).
 	 */
-	public static inline var AllocationBudget = 48;
+	public static inline final AllocationBudget = 48;
 
 	/** Bit 30 follows the argument bits. The sign bit stays free for negative splice rules. */
 	static inline final FreshResult = 1 << IrArgEscapeSummary.MAX_ARGUMENTS;
 
-	static inline var MaxBlocks = 12;
-	static inline var HintMaxBlocks = 48;
-	static inline var MaxChainDepth = 24;
+	static inline final MaxBlocks = 12;
+	static inline final HintMaxBlocks = 48;
+	static inline final MaxChainDepth = 24;
 
 	/** The stage's name in the session's facts (its space), and its step of the call graph's components. */
 	static inline final STAGE = "inliner";
@@ -1701,8 +1701,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		var queries = inliner.queries,
 			last = queries == null ? null : queries.lastRun(),
 			published:Null<Array<IrFunction>> = queries == null ? null : inliner.functions.copy(),
-			instrumentedFrom:Null<Array<IrFunction>> = queries == null
-				|| instrument == null ? null : inliner.functions.copy(),
+			instrumentedFrom:Null<Array<IrFunction>> = (queries == null
+				|| instrument == null) ? null : inliner.functions.copy(),
 			scope = instrument == null ? null : instrument.key();
 		// Every function is inlined before any is cleaned up: a caller inlines a callee's form before its cleanup, which edits it.
 		var threads = compiler.ir.pipeline.IrFunctionStages.irThreads();
@@ -1906,8 +1906,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 		// not taken, its memos are not, so after one they may be that build's.
 		var dirty:Array<Int> = [], prevInput = last.sources, slots = layout.slots;
 		var received = changes == null ? 0 : changes.producer;
-		var fastCandidates = changes != null && changes.previous != 0 && changes.previousPositions == null
-			&& changes.previous == last.receivedRun
+		var fastCandidates = (changes != null && changes.previous != 0 && changes.previousPositions == null
+			&& changes.previous == last.receivedRun)
 			? changes.current : null;
 		var scanFrom = changes != null && fastCandidates != null ? changes.prefix : 0;
 		if (fastCandidates != null)
@@ -1988,8 +1988,8 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 								case Obj(nameSym): nameSym.name();
 								default: null;
 							},
-								callee = typeName == null
-								|| resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk ? null
+								callee = (typeName == null
+								|| resolved.subtreeSizeReadOnly(typeName) > MaxSubclassWalk) ? null
 								: resolved.uniqueImplementationReadOnly(typeName, record.methods[method]);
 						if (callee != null) {
 							var sym = IrSymbol.known(callee);
@@ -3355,7 +3355,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			levels[id] = result;
 			return result;
 		}
-		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves)[]];
+		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves) []];
 		for (id in 0...count) {
 			var lv = levelOf(id);
 			if (lv < maxWaves)
@@ -3694,7 +3694,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 			levels[id] = result;
 			return result;
 		}
-		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves)[]];
+		var waves:Array<Array<Int>> = [for (_ in 0...maxWaves) []];
 		for (id in 0...count) {
 			var lv = levelOf(id);
 			if (lv < maxWaves)
@@ -3878,7 +3878,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				if (found)
 					break;
 			}
-		if (worker.deferred || !found && !IrCopyElision.hasCopiesBody(body))
+		if (worker.deferred || (!found && !IrCopyElision.hasCopiesBody(body)))
 			return body;
 		var nextBlock = 0, expanded = false, scratch = IrPassScratch.worker();
 		for (block in 0...body.blockCount())
@@ -3975,7 +3975,7 @@ class IrInliner extends IrFactSource implements compiler.ir.passes.cleanup.IrCop
 				return null;
 		// A callee met only in a form spliced here (a closure an inlined `keys()` makes) may be one this build holds, whose form is
 		// decoded on the main thread when first read (`finishedForm`): the serial path splices it, so this function is left to it.
-		if (!finished[id] || done[id] == null && mayKeepForm(splices[id])) {
+		if (!finished[id] || (done[id] == null && mayKeepForm(splices[id]))) {
 			worker.deferred = true;
 			return null;
 		}

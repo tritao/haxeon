@@ -29,11 +29,10 @@ import std.text.TextIndex;
 	  feed; `(?-i)` turns one off, and `(?i:...)` sets them for a group only.
 
 	Backreferences, lookahead and lookbehind need backtracking, so the engine refuses them (`RegexError.Unsupported`).
-**/
+ **/
 class Regex {
 	/** The pattern the expression was compiled from. */
 	public final pattern:String;
-
 
 	/** The automata a search runs before the Pike VM, each built when first needed (`Dfa`). */
 	var leftmost:Null<Dfa> = null;
@@ -84,7 +83,7 @@ class Regex {
 	/**
 		Every match in `text`, from its start, none overlapping. After an empty match the search goes on one code point
 		later, so `a*` in `"baa"` matches `""`, `"aa"` and `""`.
-	**/
+	 **/
 	public function findAll(text:String):Array<Match> {
 		var matches:Array<Match> = [],
 			offset = 0,
@@ -104,7 +103,7 @@ class Regex {
 		`text` with every match replaced by `replacement`, in which `$0` is the whole match, `$1` to `$99` a group's text
 		(empty when it took no part), `${name}` a named group's, and `$$` a `$`. A `$` followed by anything else, or a group
 		the pattern does not have, is a misuse: it throws.
-	**/
+	 **/
 	public function replace(text:String, replacement:String):String
 		return replaceWith(text, match -> expand(match, replacement));
 
@@ -126,7 +125,7 @@ class Regex {
 	/**
 		`text` cut at every match, the matches left out: `,` splits `"a,b,,c"` into `"a"`, `"b"`, `""` and `"c"`. A text with
 		no match is one piece; an empty match at the very start or end cuts off an empty piece there.
-	**/
+	 **/
 	public function split(text:String):Array<String> {
 		var pieces:Array<String> = [], last = 0;
 		for (match in findAll(text)) {
@@ -184,7 +183,7 @@ class Regex {
 		The forward automaton finds where the match ends, the backward one where it starts, and the Pike VM, run only from
 		that start, its groups; it searches alone when an automaton gives up. `threads` are the Pike VM's, made when
 		needed when null.
-	**/
+	 **/
 	internal function searchSlots(threads:Null<SearchThreads>, text:String, start:Int, end:Int):Null<Array<Int>> {
 		var ends = leftmostDfa().forward(text, start, end, false, false);
 		if (ends == Dfa.NONE)

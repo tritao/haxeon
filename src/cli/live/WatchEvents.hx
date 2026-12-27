@@ -24,7 +24,7 @@ import sys.io.File;
 	The file is emptied when the watch starts, and moved to `<file>.1` once it passes `MAX_BYTES`. Each write is one
 	append of whole lines, so the watcher and the live host can both write it. A build's `output-line` events are
 	appended in batches (`WatchEventLines`); every other event is its own append.
-**/
+ **/
 class WatchEvents {
 	public static inline final ENVIRONMENT = "HAXEON_WATCH_EVENTS";
 	public static inline final MAX_BYTES = 4 * 1024 * 1024;

@@ -232,9 +232,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 		prepare(functions, summaries, names);
 		var changedAt = kept.changedAt(database);
 		if (database.checkReuse && last != null && last.changedAt == changedAt
-			&& (last.all != allTypesCreated || !last.all && !sameNames(last.types, createdTypes)))
-			throw new compiler.core
-				.InternalError("--check-reuse: the types held as created differ from those the program creates");
+			&& (last.all != allTypesCreated || (!last.all && !sameNames(last.types, createdTypes))))
+			throw new compiler.core.InternalError("--check-reuse: the types held as created differ from those the program creates");
 		held.set({
 			run: run.number,
 			reached: reached,
@@ -323,7 +322,8 @@ class IrUninstantiatedTypeNulls extends IrFunctionPass {
 
 	override public function fact(kind:Int, key:String):Int {
 		// A declaration can become ineligible for folding without its callers changing.
-		if (kind == CLASS_CREATED && !foldableClass(key) || kind == INTERFACE_CREATED && !interfacesByName.exists(key))
+		if ((kind == CLASS_CREATED && !foldableClass(key))
+			|| (kind == INTERFACE_CREATED && !interfacesByName.exists(key)))
 			return 1;
 		return allTypesCreated || createdTypes.exists(key) ? 1 : 0;
 	}

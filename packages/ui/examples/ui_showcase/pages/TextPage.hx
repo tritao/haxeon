@@ -57,9 +57,10 @@ class TextPage {
 	/** The platform's text input, as the live readings show it (UiExplorer.sampleLiveReadings). */
 	public static function textInputStatus(diagnostics:Null<TextEditorDiagnostics>, checked:Bool,
 			supported:Bool):String {
-		if (diagnostics != null)
+		if (diagnostics != null) {
 			return 'Platform IME: ${diagnostics.platformSupported ? "supported" : "unsupported"} / '
 				+ '${diagnostics.platformActive ? "active" : "inactive"}';
+		}
 		if (checked && !supported)
 			return "Platform IME: unsupported / inactive. Unicode TextInput still edits the focused field.";
 		if (supported)
@@ -69,7 +70,7 @@ class TextPage {
 
 	@:allow(pages.TextPlayground)
 	static function editor(explorer:UiExplorer, key:String, value:String, label:String,
-			multiline:Bool, @:escaping onChange:String->Void):TextField {
+			multiline:Bool, @:escaping onChange:(String) -> Void):TextField {
 		return TextField(value, onChange, editorStyle(explorer, multiline ? 142.0 : 42.0), label,
 			multiline:, onSubmit: multiline ? null : _ -> explorer.recordTextSubmit(label),
 			onDiagnostics: explorer.recordTextDiagnostics);

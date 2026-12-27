@@ -26,7 +26,7 @@ import haxeon.ui.settings.SettingDefinition;
  */
 class SettingsStore implements Observable {
 	/** The version of the saved file's format. */
-	public static inline var FORMAT_VERSION:Int = 1;
+	public static inline final FORMAT_VERSION:Int = 1;
 
 	/** The settings it holds values for. */
 	public final registry:SettingsRegistry;
@@ -63,7 +63,9 @@ class SettingsStore implements Observable {
 		dirty = false;
 		if (file != null)
 			load();
-		for (definition in registry.all()) if (definition.restartRequired) get(definition.path);
+		for (definition in registry.all()) {
+			if (definition.restartRequired) get(definition.path);
+		}
 	}
 
 	/** The setting's value, or its default. Throws for an undefined path. */
@@ -72,7 +74,7 @@ class SettingsStore implements Observable {
 		observe(path);
 		adopt(definition);
 		var value = overrides.get(path);
-		var result = value == null ? definition.defaultValue : value;
+		var result = value ?? definition.defaultValue;
 		if (definition.restartRequired && !restartBaseline.exists(path)) restartBaseline.set(path, result);
 		return result;
 	}
@@ -133,8 +135,9 @@ class SettingsStore implements Observable {
 			return "Value type does not match the setting";
 		var previous = get(path);
 		if (PropertyValue.same(previous, normalized)
-			&& (!definition.preserveExplicitDefault || overrides.exists(path)))
+			&& (!definition.preserveExplicitDefault || overrides.exists(path))) {
 			return null;
+		}
 		if (!definition.preserveExplicitDefault && PropertyValue.same(definition.defaultValue, normalized))
 			overrides.remove(path);
 		else
@@ -171,10 +174,10 @@ class SettingsStore implements Observable {
 	 * below the prefix; an empty prefix hears every change. Returns a function
 	 * that removes the listener.
 	 */
-	public function onChanged(prefix:String, escaping listener:String->Void):Void->Void {
+	public function onChanged(prefix:String, escaping listener:(String) -> Void):() -> Void {
 		if (listener == null)
 			throw Exception("Settings listeners cannot be null");
-		var entry = SettingsListener(prefix == null ? "" : prefix, listener);
+		var entry = SettingsListener(prefix ?? "", listener);
 		listeners.push(entry);
 		return () -> listeners.remove(entry);
 	}
@@ -197,7 +200,7 @@ class SettingsStore implements Observable {
 	}
 
 	/** Runs the work and saves once at the end instead of after every change. */
-	public function batch(work:Void->Void):Void {
+	public function batch(work:() -> Void):Void {
 		batchDepth++;
 		try {
 			work();
@@ -278,7 +281,7 @@ class SettingsStore implements Observable {
 				return;
 		}
 		var valuesField = raw.field("values");
-		var values = valuesField == null ? null : valuesField.asObject();
+		var values = valuesField?.asObject();
 		if (values == null) {
 			lastError = 'Could not read settings from "$file": missing "values" object';
 			return;
@@ -286,10 +289,11 @@ class SettingsStore implements Observable {
 		for (field in values)
 			unknown.set(field.name, field.value);
 		var savedField = raw.field("state");
-		var saved = savedField == null ? null : savedField.asObject();
-		if (saved != null)
+		var saved = savedField?.asObject();
+		if (saved != null) {
 			for (field in saved)
 				state.set(field.name, field.value);
+		}
 	}
 
 	/** Decodes a saved value once its setting is defined; a value that no longer fits is dropped. */
@@ -301,8 +305,9 @@ class SettingsStore implements Observable {
 		unknown.remove(definition.path);
 		var normalized = decoded == null ? null : definition.normalize(decoded);
 		if (decoded != null && normalized != null && definition.validate(decoded) == null
-			&& (definition.preserveExplicitDefault || !PropertyValue.same(definition.defaultValue, normalized)))
+			&& (definition.preserveExplicitDefault || !PropertyValue.same(definition.defaultValue, normalized))) {
 			overrides.set(definition.path, normalized);
+		}
 	}
 
 	/** Records that the running computation read the setting at `path`. */
@@ -318,12 +323,12 @@ class SettingsStore implements Observable {
 	function changed(path:String):Void {
 		revision++;
 		var version = versions.get(path);
-		if (version != null)
-			version.update(revision);
+		version?.update(revision);
 		dirty = true;
-		for (entry in listeners.copy())
+		for (entry in listeners.copy()) {
 			if (SettingsRegistry.covers(entry.prefix, path))
 				entry.listener(path);
+		}
 		if (batchDepth == 0)
 			save();
 	}
@@ -369,9 +374,9 @@ class SettingsStore implements Observable {
 }
 
 private class SettingsListener {
-	public final listener:String->Void;
+	public final listener:(String) -> Void;
 
-	public function new(public final prefix:String, escaping listener:String->Void) {
+	public function new(public final prefix:String, escaping listener:(String) -> Void) {
 		this.listener = listener;
 	}
 }

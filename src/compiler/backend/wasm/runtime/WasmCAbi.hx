@@ -53,7 +53,7 @@ class WasmCAbi {
 	public final indirectResult:Bool;
 
 	/** Signature descriptor code of a C float. */
-	static inline var FLOAT = "9";
+	static inline final FLOAT = "9";
 
 	/** Arguments and a result that are C floats, which the Wasm backends keep as f64 values. */
 	final floatArguments:Array<Bool>;

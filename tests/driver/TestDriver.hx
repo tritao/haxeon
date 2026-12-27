@@ -16,7 +16,6 @@ private typedef DriverOptions = {
 	/** `--check-isolation`: every program must compile in the shared compile server exactly as in one of its own. */
 	var checkIsolation:Bool;
 
-
 	/** `--release`: plain builds are release builds. */
 	var release:Bool;
 }

@@ -25,7 +25,7 @@ class Resource {
 			?flags:ResourceFlags) {
 		if (uri == null || uri.length == 0)
 			throw BindingError.invalidArgument("Resource.new", "NativeKit resource URI must not be empty");
-		this.flags = flags == null ? ResourceFlags.Readable : flags;
+		this.flags = flags ?? ResourceFlags.Readable;
 		this.uri = uri;
 		this.mimeType = mimeType;
 		this.displayName = displayName;

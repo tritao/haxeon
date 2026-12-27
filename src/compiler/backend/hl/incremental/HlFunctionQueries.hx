@@ -35,8 +35,8 @@ class HlFunctionQueries {
 	public final sharedCalls:IrFunctionValues<SharedCalls>;
 
 	/** Warm cache for O(changed) `IrSharedRuntimeCalls.apply` driven by `ProgramChange` (`WrittenQueryKind`, `namesMemos`). */
-	public final sharedCallsCache = new compiler.query
-		.WrittenQueryKind<compiler.backend.hl.IrSharedRuntimeCalls.SharedCallsCache>("hl-warm shared-calls",
+	public final sharedCallsCache =
+		new compiler.query.WrittenQueryKind<compiler.backend.hl.IrSharedRuntimeCalls.SharedCallsCache>("hl-warm shared-calls",
 		true);
 
 	/** Monotonic run counter for `IrSharedRuntimeCalls.apply` output producers. */
@@ -153,8 +153,8 @@ class HlFunctionQueries {
 			Decides));
 		enumUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
 		plainTableUses =
-			new IrContributionSummary<String>(database.register(new compiler.query
-			.QuerySummary("hl-plain-table-uses"), Decides));
+			new IrContributionSummary<String>(database.register(new compiler.query.QuerySummary("hl-plain-table-uses"),
+			Decides));
 		plainTableUses.persist(table, compiler.ir.reuse.IrStageMemos.IrSummaryItems.texts());
 		storedSections = database.register(new compiler.backend.hl.persistence.StoredHlSections(), Output);
 		storedManifest = database.register(new compiler.backend.hl.persistence.StoredHlManifest(table), Output);
@@ -219,12 +219,11 @@ class HlFunctionQueries {
 		if (verified == 0)
 			return null;
 		var entry = lowered.value(slot), source = entry.source;
-		if (source == null || source != fn && !compiler.ir.codec.IrFunctionStateEquality.same(source, fn))
+		if (source == null || (source != fn && !compiler.ir.codec.IrFunctionStateEquality.same(source, fn)))
 			return null;
 		if (previousLowering != 0 && verified == previousLowering && loweredVisits.unchanged(slot, loweringRun)) {
 			if (database.checkReuse && !lowered.current(database, slot))
-				throw new compiler.core
-					.InternalError('--check-reuse: the lowering of ${fn.name} was taken as held, but a fact it read changed');
+				throw new compiler.core.InternalError('--check-reuse: the lowering of ${fn.name} was taken as held, but a fact it read changed');
 			lowered.hold(database, slot);
 		} else if (!lowered.current(database, slot))
 			return null;
@@ -247,8 +246,7 @@ class HlFunctionQueries {
 			return false;
 		if (previousLowering != 0 && verified == previousLowering && loweredVisits.unchanged(slot, loweringRun)) {
 			if (database.checkReuse && !lowered.current(database, slot))
-				throw new compiler.core
-					.InternalError('--check-reuse: the lowering memo in slot $slot was taken as held, but a fact it read changed');
+				throw new compiler.core.InternalError('--check-reuse: the lowering memo in slot $slot was taken as held, but a fact it read changed');
 			lowered.hold(database, slot);
 			return true;
 		}

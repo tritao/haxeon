@@ -461,7 +461,7 @@ class CHeaderImporter {
 	/**
 		An output array sized by an @inout count is queried with null storage
 		first, so its pointer is nullable, as an output buffer's is.
-	**/
+	 **/
 	static function queriedArraysNullable(parameters:Array<HxiParameter>):Array<HxiParameter> {
 		return [for (parameter in parameters)
 			switch parameter.direction {
@@ -965,8 +965,8 @@ class CHeaderImporter {
 		var arguments = StringTools.trim(pattern.matched(2));
 		return {
 			result: StringTools.trim(pattern.matched(1)),
-			arguments: arguments == ""
-				|| arguments == "void" ? [] : [for (argument in arguments.split(",")) StringTools.trim(argument)],
+			arguments: (arguments == ""
+				|| arguments == "void") ? [] : [for (argument in arguments.split(",")) StringTools.trim(argument)],
 			callConvention: callConvention
 		};
 	}
@@ -980,7 +980,7 @@ class CHeaderImporter {
 		`MK_RETURNS_SPAN(count) const double *(handle) __attribute__((cdecl))`.
 		Apple's clang spells the macro without its arguments, `MK_RETURNS_SPAN const double *(handle) ...`:
 		a bare leading name is the macro only when what follows it is the desugared type.
-	**/
+	 **/
 	static function withoutMacroQualifier(type:String, desugared:Null<String>):String {
 		if (desugared == null || desugared == type)
 			return type;

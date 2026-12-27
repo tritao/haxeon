@@ -20,7 +20,6 @@ import haxeon.ui.widgets.text.Text;
 import inspector.InspectionOverlay;
 import inspector.InspectorView.InspectorAudit;
 import inspector.InspectorView.InspectorContent;
-import inspector.WidgetDocsRegistry;
 
 /** Inspector drawer: selected render node, state, semantics, and ancestry. */
 class InspectorPanel {
@@ -136,15 +135,17 @@ class InspectorPanel {
 				children.push(PropertyRow.build("sem-role", 'role: ${WidgetDocsRegistry.roleName(record.role)}'));
 				children.push(PropertyRow.build("sem-label", 'label: ${label}'));
 				children.push(PropertyRow.build("sem-value",
-					'value: ${record.value == null ? "(none)" : record.value}'));
+					'value: ${record.value ?? "(none)"}'));
 				children.push(PropertyRow.build("sem-states",
 					'states: ${WidgetDocsRegistry.semanticStateNames(record.semanticStates)}'));
 				children.push(PropertyRow.build("sem-actions",
 					'actions: ${WidgetDocsRegistry.actionNames(record.actions)}'));
 				// Only this tab reads the audit, so a new audit builds the content again only while it shows.
 				var nodeIssues:Array<String> = [];
-				for (issue in explorer.state.live.issues) if (issue.nodeId == record.id)
-					nodeIssues.push(issue.code + ": " + issue.message);
+				for (issue in explorer.state.live.issues) {
+					if (issue.nodeId == record.id)
+						nodeIssues.push(issue.code + ": " + issue.message);
+				}
 				children.push(explorer.keyed("sem-audit-heading", explorer.label("AUDIT FINDINGS")));
 				children.push(explorer.keyed("sem-audit",
 					explorer.text(nodeIssues.length == 0
@@ -161,10 +162,12 @@ class InspectorPanel {
 				}
 				children.push(explorer.keyed("children-heading", explorer.label("CHILD NODES")));
 				var shown = 0;
-				for (child in records) if (child.parentId == record.id && shown < 8) {
-					children.push(explorer.keyed('child-${child.id}-$shown',
-						treeRowButton(explorer, child, 0, false)));
-					shown++;
+				for (child in records) {
+					if (child.parentId == record.id && shown < 8) {
+						children.push(explorer.keyed('child-${child.id}-$shown',
+							treeRowButton(explorer, child, 0, false)));
+						shown++;
+					}
 				}
 				if (shown == 0) children.push(explorer.keyed("tree-leaf", explorer.caption("No child render nodes.")));
 			case "layout-style":
@@ -176,7 +179,7 @@ class InspectorPanel {
 					'clip: ${WidgetDocsRegistry.rectText(record.clipBounds)}\nvisible=${record.visible}  z-order=${record.zIndex}',
 					explorer.paletteMuted()));
 				children.push(PropertyRow.build("layout-identity",
-					'type=${record.styleType == null ? "(none)" : record.styleType}\nparent=${record.parentId}',
+					'type=${record.styleType ?? "(none)"}\nparent=${record.parentId}',
 					explorer.paletteMuted()));
 				// Only the inspected node's record has its style details.
 				children.push(explorer.keyed("style-heading", explorer.label("COMPUTED STYLE")));
@@ -200,8 +203,10 @@ class InspectorPanel {
 						explorer.caption(rule.toString())));
 					shownRules++;
 				}
-				if (shownRules == 0) children.push(explorer.keyed("style-no-rules",
-					explorer.caption("No matching stylesheet rules.")));
+				if (shownRules == 0) {
+					children.push(explorer.keyed("style-no-rules",
+						explorer.caption("No matching stylesheet rules.")));
+				}
 				children.push(explorer.keyed("style-metrics-heading", explorer.label("FRAME METRICS")));
 				children.push(PropertyRow.build("style-metrics", explorer.state.live.frameMetrics,
 					explorer.paletteMuted()));
@@ -232,7 +237,7 @@ class InspectorPanel {
 				children.push(PropertyRow.build("state-enabled",
 					'enabled=${record.enabled}  visible=${record.visible}'));
 				children.push(PropertyRow.build("state-value",
-					'value=${record.value == null ? "(none)" : record.value}'));
+					'value=${record.value ?? "(none)"}'));
 				children.push(PropertyRow.build("state-semantic",
 					'semantic states: ${WidgetDocsRegistry.semanticStateNames(record.semanticStates)}'));
 		}

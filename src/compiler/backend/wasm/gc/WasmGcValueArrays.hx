@@ -13,11 +13,11 @@ import compiler.ir.Ir.IrNative;
 import compiler.ir.Ir.IrProgram;
 
 /** Fails a runtime check with a failure: the instructions that throw its message, or a trap. */
-typedef WasmGcFailure = WasmRuntimeFailure->Array<WasmInstruction>;
+typedef WasmGcFailure = (WasmRuntimeFailure) -> Array<WasmInstruction>;
 
 /** Runtime operations over the GC value-array wrapper and its scalar/reference lanes. */
 class WasmGcValueArrays {
-	static inline var MAX_GC_ELEMENTS = 0x7fffffff;
+	static inline final MAX_GC_ELEMENTS = 0x7fffffff;
 
 	public static function supports(symbol:String):Bool
 		return WasmArraySemantics.isValueArrayOperation(symbol);

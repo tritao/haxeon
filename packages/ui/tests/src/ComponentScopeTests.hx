@@ -43,7 +43,9 @@ import std.test.Expect;
 		scope.refresh();
 		if (runs != 1
 			|| context.patchedPriors().get(root.id.value) != null
-			|| context.bindingRequestRevision != 0) return Expect.fail("check 1");
+			|| context.bindingRequestRevision != 0) {
+			return Expect.fail("check 1");
+		}
 		publish(context, root);
 		first.value = 3;
 		if (context.bindingRequestRevision != 1) return Expect.fail("check 2");
@@ -52,7 +54,9 @@ import std.test.Expect;
 		if (runs != 2 || context.patchedPriors().get(root.id.value) != old
 			|| context.bindingRequestRevision != 1 || root.children.length != 1 || root.children[0] != decoration
 			|| old.parent != null || old.replacedBy != null || root.text != "13"
-			|| !root.id.equals(old.id)) return Expect.fail("check 3");
+			|| !root.id.equals(old.id)) {
+			return Expect.fail("check 3");
+		}
 		context.consumeBindingFrameRequest();
 		primary.value = false;
 		scope.refresh();
@@ -94,7 +98,9 @@ import std.test.Expect;
 		try recovering.refresh() catch (_:Exception) failed = true;
 		if (!failed
 			|| holder.children.length != 1 || holder.children[0] != installed
-			|| installed.parent != holder) return Expect.fail("check 8");
+			|| installed.parent != holder) {
+			return Expect.fail("check 8");
+		}
 		var failedRequests = context.bindingRequestRevision;
 		context.consumeBindingFrameRequest();
 		recoverySource.value = 2;
@@ -103,7 +109,9 @@ import std.test.Expect;
 		var recovered = context.currentRoot(installed);
 		recoveryRoot = recovered;
 		if (recovered.text != "43" || installed.parent != null
-			|| holder.children[0] != recovered) return Expect.fail("check 10");
+			|| holder.children[0] != recovered) {
+			return Expect.fail("check 10");
+		}
 		recovering.dispose();
 		if (recoverySource.hasFieldReaders(0)) return Expect.fail("check 11");
 		context.endPatchFrame();
@@ -129,7 +137,9 @@ import std.test.Expect;
 			|| elementRoot.style.positioning != LayoutPositioning.Absolute
 			|| elementRoot.style.positionX != 7 || !elementRoot.hitTestSelf
 			|| elementRoot.children.length != 0 || element.style.padding.left != 4
-			|| elementRoot.style.zIndex != 9) return Expect.fail("check 12");
+			|| elementRoot.style.zIndex != 9) {
+			return Expect.fail("check 12");
+		}
 		publish(context, elementRoot);
 		width.value = 100;
 		elementScope.refresh();
@@ -138,7 +148,9 @@ import std.test.Expect;
 		var prior = context.patchedPriors().get(elementRoot.id.value);
 		if (prior == null || prior != previousElement || prior == elementRoot || prior.style.width.value != 80
 			|| elementRoot.style.width.value != 100
-			|| elementRoot.style.zIndex != 9) return Expect.fail("check 13");
+			|| elementRoot.style.zIndex != 9) {
+			return Expect.fail("check 13");
+		}
 		context.endPatchFrame();
 		elementScope.refresh();
 		if (context.patchedPriors().get(elementRoot.id.value) != null) return Expect.fail("check 14");
@@ -152,11 +164,12 @@ import std.test.Expect;
 		var installedRoot = duplicate.place(context).node(), installedOwner = context.componentScopeAt(installedRoot);
 		var rejected = false;
 		try duplicate.place(context).node() catch (error:Exception) rejected =
-			'$error'.indexOf("Two components of kind native-scope-fixture placed at")
-			>= 0;
+			('$error').contains("Two components of kind native-scope-fixture placed at");
 		if (!rejected || installedOwner == null || installedOwner.disposed
 			|| context.componentScopeAt(installedRoot) != installedOwner
-			|| !first.hasFieldReaders(0)) return Expect.fail("check 18");
+			|| !first.hasFieldReaders(0)) {
+			return Expect.fail("check 18");
+		}
 		context.dispose();
 	}
 }
@@ -168,8 +181,8 @@ import std.test.Expect;
 	public static final Kind = new StyleType("native-scope-fixture");
 
 	final key:String;
-	final make:BuildContext->RenderNode;
-	public function new(key:String, @:escaping make:BuildContext->RenderNode) {
+	final make:(BuildContext) -> RenderNode;
+	public function new(key:String, @:escaping make:(BuildContext) -> RenderNode) {
 		this.key = key;
 		this.make = make;
 	}

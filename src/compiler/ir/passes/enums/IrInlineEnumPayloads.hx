@@ -58,8 +58,9 @@ private typedef EnumPayloadPlan = {
 class IrInlineEnumPayloads extends IrFunctionPass {
 	/** Each function's payload-escape record (`IrEnumPayloadEscapeRecord`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final ESCAPES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<IrEnumPayloadEscapeRecord>("ir-enum-payload-escapes", IrEnumPayloadEscapeRecord.same,
+	public static final ESCAPES =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<IrEnumPayloadEscapeRecord>("ir-enum-payload-escapes",
+		IrEnumPayloadEscapeRecord.same,
 		IrEnumPayloadEscapeRecord.write, IrEnumPayloadEscapeRecord.readStored);
 
 	/** The escape reach of the inline-payload choice, a session's walk (`IrEnumEscapeReach.collectWalked`). */
@@ -1006,9 +1007,9 @@ class IrEnumPayloadEscapeRecord {
 
 	public static function same(left:IrEnumPayloadEscapeRecord, right:IrEnumPayloadEscapeRecord):Bool
 		return left == right
-			|| IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
+			|| (IrTypeIds.sameList(left.escaped, right.escaped) && IrObjectTools.sameNames(left.callees, right.callees)
 			&& IrTypeIds.sameList(left.arguments, right.arguments) && IrTypeIds.sameList(left.closures, right.closures)
-			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes);
+			&& IrTypeIds.sameList(left.kindTypes, right.kindTypes));
 
 	function hasArgument(name:String, index:Int, type:Int):Bool {
 		for (entry in 0...callees.length)

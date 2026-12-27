@@ -1439,7 +1439,7 @@ class LspCheckSessionMain {
 	/**
 		How many times each protocol `openProject` opened made the editor's own compiler: at most once, and only for a request no
 		check session serves.
-	**/
+	 **/
 	static final servicesMade:Map<LspProtocol, Array<Int>> = new Map();
 
 	static function openProject(app:String, checkSessions:Bool):LspProtocol {

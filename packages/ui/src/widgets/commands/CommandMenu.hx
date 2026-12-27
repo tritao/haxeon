@@ -29,10 +29,10 @@ struct CommandMenu implements View implements Equatable {
 	public final y:Float;
 
 	/** Called when the menu closes without a choice. */
-	public final onDismiss:Null<Handler<Void->Void>>;
+	public final onDismiss:Null<Handler<() -> Void>>;
 
 	/** Called with the outcome of each command run. */
-	public final onResult:Null<Handler<CommandResult->Void>>;
+	public final onResult:Null<Handler<(CommandResult) -> Void>>;
 
 	/** Whether the first enabled command is selected when the menu opens, as when it is opened from the keyboard. */
 	public final selectFirstOnOpen:Bool;
@@ -40,7 +40,7 @@ struct CommandMenu implements View implements Equatable {
 	/** A menu of the commands `commandIds` at (`x`, `y`). */
 	public function new(commandIds:Array<String>, x:Float = 0.0, y:Float = 0.0,
 			?registry:CommandRegistry, ?invocationContext:CommandContext,
-			?onDismiss:Void->Void, ?onResult:CommandResult->Void,
+			?onDismiss:() -> Void, ?onResult:(CommandResult) -> Void,
 			selectFirstOnOpen:Bool = false) {
 		this.commandIds = commandIds == null ? [] : commandIds.copy();
 		this.x = x;
@@ -64,8 +64,7 @@ struct CommandMenu implements View implements Equatable {
 			var shortcuts = commands.shortcutsFor(capturedId);
 			items.push(MenuItem(capturedId, command.label, () -> {
 				var result = commands.executeContext(capturedId, actualContext);
-				if (onResult != null)
-					onResult.call(result);
+				onResult?.call(result);
 			}, command.isEnabled(actualContext), shortcuts.length == 0 ? null : shortcuts[0].label(),
 				checked: command.isChecked(actualContext)));
 		}

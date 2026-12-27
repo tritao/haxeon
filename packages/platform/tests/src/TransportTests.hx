@@ -27,7 +27,7 @@ import std.time.Instant;
 				connected = true;
 		case _:
 	});
-	function waitFor(done:Void->Bool):Bool {
+	function waitFor(done:() -> Bool):Bool {
 		var started = Instant.now();
 		while (!done() && started.elapsed() < 2.0) {
 			runtime.events.poll();

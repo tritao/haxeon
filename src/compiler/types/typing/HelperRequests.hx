@@ -104,7 +104,7 @@ class HelperRequests {
 		};
 
 	/** Calls `ask` with every root helper unit `request` requires (both encode and decode for wire/JSON codecs). */
-	public static function askUnits(request:HelperRequest, ask:String->Void):Void
+	public static function askUnits(request:HelperRequest, ask:(String) -> Void):Void
 		switch request {
 			case WireCodecHelper(key, _):
 				ask(compiler.types.typing.generators.WireCodecGenerator.ENCODE_PREFIX + key);

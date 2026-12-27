@@ -1,6 +1,5 @@
 package haxeon.platform.interop;
 
-
 /** How full a transport's send queue is. */
 class TransportSendQueue {
 	/** The bytes waiting to be sent. */

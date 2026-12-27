@@ -7,10 +7,10 @@ import std.thread.Semaphore;
 import std.thread.Thread;
 
 private typedef PreparationJob<T> = {
-	var prepare:Void->T;
-	var ready:T->Void;
-	var failed:Exception->Void;
-	var discard:T->Void;
+	var prepare:() -> T;
+	var ready:(T) -> Void;
+	var failed:(Exception) -> Void;
+	var discard:(T) -> Void;
 }
 
 private enum PreparationOutcome<T> {
@@ -40,16 +40,18 @@ class AudioPreparation<T> implements Disposable {
 
 	/** A worker holding at most `capacity` jobs at once, from 1 to 64. */
 	public function new(capacity:Int = 8) {
-		if (capacity < 1 || capacity > 64) throw BindingError.invalidArgument("AudioPreparation.new",
-			"Audio preparation capacity must be 1..64");
+		if (capacity < 1 || capacity > 64) {
+			throw BindingError.invalidArgument("AudioPreparation.new",
+				"Audio preparation capacity must be 1..64");
+		}
 		this.capacity = capacity;
 		#if !wasm
 		Thread.spawn("haxeon.audio.preparation", run);
 		#end
 	}
 	/** Returns false without taking ownership when the bounded queue is full. */
-	public function submit(escaping prepare:Void->T, escaping ready:T->Void, escaping failed:Exception->Void,
-			escaping discard:T->Void):Bool {
+	public function submit(escaping prepare:() -> T, escaping ready:(T) -> Void, escaping failed:(Exception) -> Void,
+			escaping discard:(T) -> Void):Bool {
 		condition.acquire();
 		if (closed || outstanding == capacity) {
 			condition.release();
@@ -142,13 +144,15 @@ class AudioPreparation<T> implements Disposable {
 		condition.release();
 		disposed = true;
 		var failure:Null<Exception> = null;
-		for (result in abandoned) switch result.outcome {
-			case Succeeded(value):
-				try result.job.discard(value) catch (error:Exception) {
-					if (failure == null)
-						failure = error;
-				}
-			case Failed(_):
+		for (result in abandoned) {
+			switch result.outcome {
+				case Succeeded(value):
+					try result.job.discard(value) catch (error:Exception) {
+						if (failure == null)
+							failure = error;
+					}
+				case Failed(_):
+			}
 		}
 		if (failure != null) throw failure;
 	}

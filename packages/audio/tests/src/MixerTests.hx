@@ -116,7 +116,7 @@ class MixerTests {
 		var stats = cache.stats();
 		cache.dispose();
 		Files.removeTree(directory).unwrap();
-		if (answers.indexOf(false) >= 0 || stats.failedLoads != 2 || stats.banks != 0)
+		if (answers.contains(false) || stats.failedLoads != 2 || stats.banks != 0)
 			throw new Exception("SoundFontCache.acquire answered " + answers + " with " + stats);
 	}
 
@@ -144,7 +144,7 @@ class MixerTests {
 		var finished = new std.thread.Semaphore();
 		var guard = new std.thread.Mutex();
 		var leased = 0;
-		for (_ in 0...4)
+		for (_ in 0...4) {
 			std.thread.Thread.spawn("audio.smoke.lease", () -> {
 				var outcome = cache.acquire(fixture);
 				guard.acquire();
@@ -157,6 +157,7 @@ class MixerTests {
 				guard.release();
 				finished.release();
 			});
+		}
 		for (_ in 0...4)
 			finished.acquire();
 		stats = cache.stats();
@@ -199,14 +200,16 @@ class MixerTests {
 		try {
 			var resource = new Resource("file:///nativekit-audio-smoke.wav", "audio/wav", "smoke.wav");
 			if (resource.uri != "file:///nativekit-audio-smoke.wav" || resource.mimeType != "audio/wav"
-				|| resource.displayName != "smoke.wav")
+				|| resource.displayName != "smoke.wav") {
 				throw new Exception("Haxe resource descriptor did not retain metadata");
+			}
 			var nativeResource = resource.nativeValue();
 			if (nativeResource.get_struct_size() != ResourceValue.byteSize()
 				|| nativeResource.get_flags() != resource.flags
 				|| nativeResource.get_uri() != resource.uri || nativeResource.get_mime_type() != resource.mimeType
-				|| nativeResource.get_display_name() != resource.displayName)
+				|| nativeResource.get_display_name() != resource.displayName) {
 				throw new Exception("Haxe resource descriptor did not build its ABI value");
+			}
 			resourceCache = ResourceCache.create();
 			audioBank = new AudioBank(resourceCache, runtime.events);
 			var bankFailed = false;
@@ -230,8 +233,9 @@ class MixerTests {
 			if (!bankFailed || !bankEntry.isFailed() || bankFailure == null || bankEntry.loadError() == null)
 				throw new Exception("Haxe audio bank did not deliver its async failure lifecycle");
 			if (audioBank.find("missing-audio") != bankEntry || !audioBank.unload("missing-audio")
-				|| audioBank.find("missing-audio") != null || audioBank.count() != 0)
+				|| audioBank.find("missing-audio") != null || audioBank.count() != 0) {
 				throw new Exception("Haxe audio bank did not unload its failed entry");
+			}
 			bankEntry = null;
 			audioBank.dispose();
 			audioBank = null;
@@ -280,8 +284,9 @@ class MixerTests {
 			Mixer.setListenerCone(new Cone(0.5, 1.5, 0.25));
 			var listenerCone = Mixer.listenerCone();
 			if (listenerCone.innerAngleRadians != 0.5 || listenerCone.outerAngleRadians != 1.5
-				|| listenerCone.outerGain != 0.25)
+				|| listenerCone.outerGain != 0.25) {
 				throw new Exception("Haxe audio listener cone did not round-trip");
+			}
 			Mixer.setSpeedOfSound(340.0);
 			if (Mixer.speedOfSound() != 340.0)
 				throw new Exception("Haxe audio speed of sound did not round-trip");
@@ -325,8 +330,9 @@ class MixerTests {
 			highPass = bus.addHighPass(100.0, 1);
 			delay = bus.addDelay(64, 0.5);
 			if (lowPass.type() != EffectType.LowPass || highPass.type() != EffectType.HighPass
-				|| delay.type() != EffectType.Delay)
+				|| delay.type() != EffectType.Delay) {
 				throw new Exception("Haxe audio bus effect types did not round-trip");
+			}
 			if (lowPass.position() != 0 || highPass.position() != 1 || delay.position() != 2)
 				throw new Exception("Haxe audio bus effect positions did not round-trip");
 			highPass.setPosition(0);
@@ -374,16 +380,18 @@ class MixerTests {
 				stereoDelay.setParameter(EffectParameter.PingPong, 1.0);
 				if (stereoDelay.type() != EffectType.StereoDelay || stereoDelay.parameter(EffectParameter.DelaySeconds)
 					!= 0.25 || stereoDelay.parameter(EffectParameter.DelayBeats) != 0.5
-					|| stereoDelay.parameter(EffectParameter.PingPong) != 1.0)
+					|| stereoDelay.parameter(EffectParameter.PingPong) != 1.0) {
 					throw new Exception("Haxe stereo delay tempo controls did not round-trip");
+				}
 				stereoDelay.reset();
 				stereoDelay.dispose();
 				var reverb = bus.addReverb();
 				reverb.setParameter(EffectParameter.Wet, 0.25);
 				reverb.setParameter(EffectParameter.DecaySeconds, 0.6);
 				if (reverb.type() != EffectType.Reverb || reverb.parameter(EffectParameter.Wet) != 0.25
-					|| reverb.latencyFrames() != 0 || (reverb.tailFrames() - sampleRate * 0.6).abs() > 1)
+					|| reverb.latencyFrames() != 0 || (reverb.tailFrames() - sampleRate * 0.6).abs() > 1) {
 					throw new Exception("Haxe reverb controls did not round-trip");
+				}
 				reverb.reset();
 				reverb.setEnabled(false);
 				reverb.dispose();
@@ -431,8 +439,9 @@ class MixerTests {
 			bus.setConcurrency(concurrency);
 			var queriedConcurrency = bus.concurrency();
 			if (queriedConcurrency.maxVoices != 1 || queriedConcurrency.stealPolicy != VoiceStealPolicy.None
-				|| queriedConcurrency.virtualize)
+				|| queriedConcurrency.virtualize) {
 				throw new Exception("Haxe audio bus concurrency policy did not round-trip");
+			}
 			first.setPriority(1);
 			second.setPriority(2);
 			first.start();
@@ -511,8 +520,9 @@ class MixerTests {
 			};
 			cueVoice = cue.play(playOverrides);
 			if (cueVoice == null || cue.activeVoiceCount() != 1 || cue.voiceCount() != 1 || cue.variantIndex(cueVoice)
-				!= 0 || cueVoice.volume() != 0.25 || cueVoice.pitch() != 1.5 || cueVoice.priority() != 3)
+				!= 0 || cueVoice.volume() != 0.25 || cueVoice.pitch() != 1.5 || cueVoice.priority() != 3) {
 				throw new Exception("Haxe audio cue did not apply per-play overrides");
+			}
 			var cuePosition = cueVoice.position();
 			if (cuePosition.x != 1.0 || cuePosition.y != 2.0 || cuePosition.z != -3.0)
 				throw new Exception("Haxe audio cue did not apply its per-play position");
@@ -526,12 +536,14 @@ class MixerTests {
 				throw new Exception("Haxe audio cue did not retire its completed voice");
 			var reusedCueVoice = cue.play();
 			if (reusedCueVoice == null || cue.variantIndex(reusedCueVoice) != 1 || cue.voiceCount() != 2
-				|| reusedCueVoice.volume() != 0.5 || reusedCueVoice.pitch() != 1.25 || reusedCueVoice.priority() != 1)
+				|| reusedCueVoice.volume() != 0.5 || reusedCueVoice.pitch() != 1.25 || reusedCueVoice.priority() != 1) {
 				throw new Exception("Haxe audio cue did not select its next variant or range values");
+			}
 			var nextCueVoice = cue.play();
 			if (nextCueVoice == null || nextCueVoice != cueVoice || cue.variantIndex(nextCueVoice) != 0
-				|| cue.voiceCount() != 2)
+				|| cue.voiceCount() != 2) {
 				throw new Exception("Haxe audio cue did not round-robin and reuse the matching variant pool");
+			}
 			cue.stopAll();
 			var polyOptions = new AudioCueOptions();
 			polyOptions.maxVoices = 1;
@@ -607,8 +619,9 @@ class MixerTests {
 			var transitionOptions = new AudioTransitionOptions {fadeInSeconds = 0.01, fadeOutSeconds = 0.01};
 			var secondTrackVoice = trackPlayer.transitionTo(secondTrack, transitionOptions);
 			if (secondTrackVoice == null || trackPlayer.currentTrack() != secondTrack || !trackPlayer.isTransitioning()
-				|| !transitionStarted)
+				|| !transitionStarted) {
 				throw new Exception("Haxe audio track player did not schedule its crossfade");
+			}
 			for (_ in 0...20) {
 				if (!trackPlayer.isTransitioning())
 					break;
@@ -617,8 +630,9 @@ class MixerTests {
 				trackPlayer.update();
 			}
 			if (trackPlayer.isTransitioning() || trackPlayer.currentVoice() != secondTrackVoice || !transitionCompleted
-				|| trackEnded != 1)
+				|| trackEnded != 1) {
 				throw new Exception("Haxe audio track player did not complete its shared-clock crossfade");
+			}
 			queuedTrackStarted = false;
 			trackPlayer.play(finiteTrack);
 			trackPlayer.queue(firstTrack);
@@ -635,10 +649,11 @@ class MixerTests {
 				throw new Exception("Haxe audio track player current track did not advance after natural completion");
 			if (trackPlayer.queuedTrack() != null)
 				throw new Exception("Haxe audio track player did not clear its queued track after natural completion");
-			if (trackStarted != 4)
+			if (trackStarted != 4) {
 				throw new Exception("Haxe audio track player started an unexpected number of tracks: " + trackStarted
 					+ " first="
 					+ firstTrackStarts + " second=" + secondTrackStarts + " finite=" + finiteTrackStarts);
+			}
 			if (!queuedTrackStarted)
 				throw new Exception("Haxe audio track player did not start its queued track after natural completion");
 			trackPlayer.stop(0.01);
@@ -703,8 +718,9 @@ class MixerTests {
 			first.setCone(new Cone(0.25, 1.25, 0.25));
 			var sourceCone = first.cone();
 			if (sourceCone.innerAngleRadians != 0.25 || sourceCone.outerAngleRadians != 1.25
-				|| sourceCone.outerGain != 0.25)
+				|| sourceCone.outerGain != 0.25) {
 				throw new Exception("Haxe audio voice cone did not round-trip");
+			}
 			first.setDirectionalAttenuationFactor(0.25);
 			if (first.directionalAttenuationFactor() != 0.25)
 				throw new Exception("Haxe audio directional attenuation did not round-trip");
@@ -762,44 +778,25 @@ class MixerTests {
 				throw new Exception("Haxe audio bus did not release its child effect");
 			lowPass = null;
 		} catch (error:Exception) {
-			if (transitionSubscription != null)
-				transitionSubscription.dispose();
-			if (completionSubscription != null)
-				completionSubscription.dispose();
-			if (first != null)
-				first.dispose();
-			if (second != null)
-				second.dispose();
-			if (completion != null)
-				completion.dispose();
-			if (polyCue != null)
-				polyCue.dispose();
-			if (emitter != null)
-				emitter.dispose();
-			if (trackPlayer != null)
-				trackPlayer.dispose();
-			if (audioBank != null)
-				audioBank.dispose();
-			if (resourceCache != null)
-				resourceCache.dispose();
-			if (cue != null)
-				cue.dispose();
-			if (lowPass != null)
-				lowPass.dispose();
-			if (highPass != null)
-				highPass.dispose();
-			if (delay != null)
-				delay.dispose();
-			if (duckSnapshot != null)
-				duckSnapshot.dispose();
-			if (baseSnapshot != null)
-				baseSnapshot.dispose();
-			if (clip != null)
-				clip.dispose();
-			if (bus != null)
-				bus.dispose();
-			if (parentBus != null)
-				parentBus.dispose();
+			transitionSubscription?.dispose();
+			completionSubscription?.dispose();
+			first?.dispose();
+			second?.dispose();
+			completion?.dispose();
+			polyCue?.dispose();
+			emitter?.dispose();
+			trackPlayer?.dispose();
+			audioBank?.dispose();
+			resourceCache?.dispose();
+			cue?.dispose();
+			lowPass?.dispose();
+			highPass?.dispose();
+			delay?.dispose();
+			duckSnapshot?.dispose();
+			baseSnapshot?.dispose();
+			clip?.dispose();
+			bus?.dispose();
+			parentBus?.dispose();
 			runtime.dispose();
 			throw error;
 		}

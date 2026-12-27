@@ -18,9 +18,9 @@ enum SeekBias {
  */
 class SumTree<T, S> {
 	/** Maximum number of entries per node before splitting. */
-	public static inline var maximumChildren:Int = 16;
+	public static inline final maximumChildren:Int = 16;
 
-	static inline var minimumChildren:Int = 8;
+	static inline final minimumChildren:Int = 8;
 
 	/** Number of leaf items stored in the tree. */
 	public var length:Int {
@@ -362,9 +362,10 @@ class SumTree<T, S> {
 			return "empty node";
 		if (isRoot && node.height > 0 && size < 2)
 			return "single-child internal root";
-		if (node.height == 0)
+		if (node.height == 0) {
 			return node.items.length == node.count && node.itemSummaries.length == node.count
 				? null : "leaf count mismatch";
+		}
 		var count = 0;
 		for (child in node.children) {
 			if (child.height != node.height - 1)
@@ -477,7 +478,6 @@ class SumTreeCursor<T, S> {
 
 	/** Combined summary of all items strictly before `index`. */
 	public private(set) var start:S;
-
 
 	/** Creates a cursor over `tree`, positioned past the end until sought. */
 	public function new(final tree:SumTree<T, S>) {

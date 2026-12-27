@@ -18,7 +18,7 @@ import compiler.ir.IrValueId;
 class IrScalarValuePlaces {
 	final valid:Map<Int, Bool> = [];
 
-	public function new(body:IrBody, object:String->Null<IrObject>) {
+	public function new(body:IrBody, object:(String) -> Null<IrObject>) {
 		var roots:Map<Int, IrObject> = [];
 		for (block in 0...body.blockCount()) {
 			var row = body.firstRow(block);
@@ -67,7 +67,7 @@ class IrScalarValuePlaces {
 	}
 
 	/** Whether every field of `object`, a value class, keeps its representation in a register. */
-	public static function scalarFields(object:IrObject, lookup:String->Null<IrObject>):Bool {
+	public static function scalarFields(object:IrObject, lookup:(String) -> Null<IrObject>):Bool {
 		if (!object.isValue)
 			return false;
 		for (field in object.fields) {

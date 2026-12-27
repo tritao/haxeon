@@ -30,7 +30,7 @@ class GitSourceAcquirer implements SourceAcquirer {
 						throw new InternalError('Git dependency "$packageId" at $resolvedRevision is not in the source cache; run "haxeon install"');
 					checkout(url, resolvedRevision, destination, packageId);
 				}
-					else
+				else
 					validateCheckout(destination, resolvedRevision, packageId);
 				new AcquiredSource(destination, PackageSource.Git(url, resolvedRevision), resolvedRevision);
 			case _:

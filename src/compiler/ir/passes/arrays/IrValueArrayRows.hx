@@ -84,7 +84,7 @@ class IrValueArrayRows {
 		return body.valueTypeId(value) == typeId;
 
 	/** Removes the debug bindings whose value `drop` names. */
-	public static function removeBindings(body:IrBody, drop:Int->Bool):Void {
+	public static function removeBindings(body:IrBody, drop:(Int) -> Bool):Void {
 		var index = 0;
 		while (index < body.bindingCount())
 			if (drop(body.bindingValue(index)))

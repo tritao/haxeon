@@ -173,7 +173,7 @@ final class FlowPlace {
 		};
 
 	/** Whether `test` holds for this place or one read on the way to it, the keys of the entries on the way included. */
-	public function passes(test:FlowPlace->Bool):Bool {
+	public function passes(test:(FlowPlace) -> Bool):Bool {
 		var current:Null<FlowPlace> = this;
 		while (current != null) {
 			if (test(current))

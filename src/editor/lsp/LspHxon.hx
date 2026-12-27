@@ -833,7 +833,7 @@ class LspHxon {
 				kinds = entry == null ? [] : scanOf(entry).roots,
 				contract = contract(main, kinds.length == 0 ? null : kinds[0]),
 				schema = contract == null ? null : contract.schema,
-				rootKinds:Array<String> = if (isSchema(main))["schema"]
+				rootKinds:Array<String> = if (isSchema(main)) ["schema"]
 					else if (!Paths.equals(main, path)) schema == null ? [] : schema.kinds()
 					else [for (candidate in schemas(main)) if (candidate.schema != null) candidate.schema.root],
 				scanParts:Array<HxonScanPart> = [for (member in parts(main)) {path: member.path, scan: scanOf(member)}],

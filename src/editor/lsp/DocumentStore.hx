@@ -49,7 +49,7 @@ class LspDocument {
 	/**
 		Applies `changes` in order. A batch edits one `DocumentEdit` (UTF-8 bytes and line starts) and makes the `SourceFile`
 		(encoding, line table and content hashes) once at the end, not once per change.
-	**/
+	 **/
 	public function applyChanges(version:Int, changes:Array<Dynamic>):Bool {
 		if (version <= this.version)
 			return false;
@@ -121,7 +121,7 @@ class LspDocument {
 /**
 	The text of an open document while `LspDocument.applyChanges` applies a batch: its UTF-8 bytes and line starts, which each
 	change splices, positions resolving as `SourceFile.byteOffsetAt` does.
-**/
+ **/
 private class DocumentEdit {
 	var bytes:haxe.io.Bytes;
 	var lineStarts:Array<Int>;

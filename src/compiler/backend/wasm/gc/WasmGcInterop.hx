@@ -706,9 +706,9 @@ class WasmGcInterop implements WasmInteropRepresentation {
 			resultLocal = (switch (native.result) {
 				case Void: true;
 				default: false;
-			}) ? -1 : fixedAggregateResult ? resultRecord : allocateLocal(bytePointerResult
+			}) ? -1 : fixedAggregateResult ? resultRecord : allocateLocal((bytePointerResult
 				|| byteStringResult
-				|| nativePointerResult ? I32 : plan.valueType(native.result));
+				|| nativePointerResult) ? I32 : plan.valueType(native.result));
 		body.push(Call(importIndex));
 		if (fixedAggregateResult) {
 			if (abi.directResult != null)

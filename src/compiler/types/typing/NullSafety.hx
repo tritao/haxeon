@@ -785,7 +785,7 @@ class NullSafety {
 private typedef CheckedDeclaration = {
 	final metadata:Array<AstMetadata>;
 	final span:SourceSpan;
-	final member:String->Null<Array<AstMetadata>>;
+	final member:(String) -> Null<Array<AstMetadata>>;
 }
 
 /** A `ModeFold`'s state after the rules that reach one type, declared in the file at `path` (`NullSafety.rulesFold`). */

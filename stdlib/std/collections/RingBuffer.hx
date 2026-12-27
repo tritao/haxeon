@@ -26,7 +26,6 @@ class RingBuffer<T> {
 		inline get return count;
 	}
 
-
 	/** Whether no value is held. */
 	public function isEmpty():Bool
 		return count == 0;

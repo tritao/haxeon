@@ -58,7 +58,7 @@ class NameTableWriter {
 
 	/** Returns the dense name-table index for `key` in `names`, resolving `nameOf` and interning once per key per segment. */
 	@:allow(compiler.query)
-	function idOfNamed(names:QueryNames, key:Int, nameOf:Int->String):Int {
+	function idOfNamed(names:QueryNames, key:Int, nameOf:(Int) -> String):Int {
 		if (key < 0)
 			return idOf(nameOf(key));
 		var ids = written.get(names);

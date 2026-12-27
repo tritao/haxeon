@@ -5,7 +5,7 @@ import compiler.core.Maps;
 /**
 	Which source module declares each type name. The first module to declare a name owns it. A reverse index lists the
 	names each module owns, so releasing one module costs its own declarations and not every declaration in the program.
-**/
+ **/
 class DeclarationOwners {
 	var owners:Map<String, String> = [];
 	final namesByModule:Map<String, Array<String>> = [];
@@ -76,7 +76,7 @@ class DeclarationOwners {
 	/**
 		The names whose owner may be another than at `revision`, a revision this table or the one it is a copy of had; null when it
 		had none such, or too many changes ago.
-	**/
+	 **/
 	public function changedSince(revision:Int):Null<Array<String>> {
 		var now = this.revision(), from = revision == recentFrom ? 0 : -1;
 		for (index in 0...recent.length)
@@ -101,7 +101,7 @@ class DeclarationOwners {
 	/**
 		A number that stays while every name has the owner it had, and that this table and its copies had with no other owners:
 		equal revisions of two tables of one lineage mean the same owners. A name released and not claimed again is a change.
-	**/
+	 **/
 	public function revision():Int {
 		if (!Maps.isEmpty(released)) {
 			changed = lineage.next();

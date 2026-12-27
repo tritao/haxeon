@@ -287,9 +287,9 @@ class HxiParser {
 			if (Int64.compare(Int64.ushr(value, 60), Int64.ofInt(0)) != 0)
 				fail('Flag integer literal "$text" exceeds 64 bits', span);
 			var code = text.charCodeAt(index) ?? 0,
-				digit = code >= "0".code
-					&& code <= "9".code ? code - "0".code : code >= "A".code
-					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
+				digit = (code >= "0".code
+					&& code <= "9".code) ? code - "0".code : (code >= "A".code
+					&& code <= "F".code) ? code - "A".code + 10 : code - "a".code + 10;
 			value = Int64.or(Int64.shl(value, 4), Int64.ofInt(digit));
 		}
 		return value;
@@ -336,9 +336,9 @@ class HxiParser {
 		var value = 0;
 		for (index in 2...text.length) {
 			var code = text.charCodeAt(index) ?? 0,
-				digit = code >= "0".code
-					&& code <= "9".code ? code - "0".code : code >= "A".code
-					&& code <= "F".code ? code - "A".code + 10 : code - "a".code + 10;
+				digit = (code >= "0".code
+					&& code <= "9".code) ? code - "0".code : (code >= "A".code
+					&& code <= "F".code) ? code - "A".code + 10 : code - "a".code + 10;
 			value = (value << 4) | digit;
 		}
 		return value;

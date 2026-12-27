@@ -47,7 +47,7 @@ function main():Int {
 	var app:Null<ShowcaseApp> = null;
 	options.onFrameRendered = () -> {
 		var current = app;
-		if (current != null) current.frameRendered();
+		current?.frameRendered();
 	};
 	options.continuousFrames = () -> {
 		var current = app;
@@ -61,7 +61,7 @@ function main():Int {
 		}, options);
 	} catch (error:Exception) {
 		println('nativekit_ui_showcase: ${error.message}');
-		if (app != null) app.afterHost();
+		app?.afterHost();
 		return 20;
 	}
 	var ran = app;

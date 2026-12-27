@@ -32,7 +32,7 @@ class LanguageServiceCompletion {
 		return completeResult(service, path, position, token).items;
 
 	public static function completeResult(service:LanguageService, path:String, position:Int,
-			?token:CancellationToken, ?allowPartialWorkspaceIndex:Bool = false):CompletionResult {
+			?token:CancellationToken, allowPartialWorkspaceIndex:Bool = false):CompletionResult {
 		if (token != null)
 			token.check();
 		var state = service.stateFor(path),
@@ -112,8 +112,8 @@ class LanguageServiceCompletion {
 			for (local in semanticContext.locals)
 				if (prefix.length == 0 || StringTools.startsWith(local.name, prefix))
 					addMember(local.name, "variable", local.name + ":" + LanguageService.compilerTypeName(local.type),
-						prefix, result, seen, semanticContext.expected != null
-						&& completionTypeCompatible(local.type, semanticContext.expected) ? 0 : 2);
+						prefix, result, seen, (semanticContext.expected != null
+						&& completionTypeCompatible(local.type, semanticContext.expected)) ? 0 : 2);
 		var expected = semanticContext != null ? semanticContext.expected : null;
 		if (expected != null)
 			for (symbol in service.compiler.semanticWorkspace.enumCases(expected, token)) {
@@ -187,8 +187,8 @@ class LanguageServiceCompletion {
 				edits.push(edit);
 			return {
 				detail: candidate.detail,
-				documentation: candidate.documentation == null
-					|| candidate.documentation.length == 0 ? "Declared in " + candidate.path : candidate.documentation,
+				documentation: (candidate.documentation == null
+					|| candidate.documentation.length == 0) ? "Declared in " + candidate.path : candidate.documentation,
 				edits: edits
 			};
 		}
@@ -438,7 +438,7 @@ class LanguageServiceCompletion {
 	}
 
 	static function addMember(label:String, kind:String, detail:String, prefix:String, result:Array<CompletionItem>,
-			seen:Map<String, Bool>, ?rank:Int = 3, ?insertText:String,
+			seen:Map<String, Bool>, rank:Int = 3, ?insertText:String,
 			?identity:String, ?importPath:String):Void {
 		if ((prefix.length == 0 || StringTools.startsWith(label, prefix)) && !seen.exists(label)) {
 			seen.set(label, true);
@@ -490,7 +490,7 @@ class LanguageServiceCompletion {
 	static function sortCompletion(result:Array<CompletionItem>):Void
 		result.sort((left, right) -> Reflect.compare(left.sortText, right.sortText));
 
-	static function completionResult(result:Array<CompletionItem>, ?workspaceIncomplete:Bool = false):CompletionResult {
+	static function completionResult(result:Array<CompletionItem>, workspaceIncomplete:Bool = false):CompletionResult {
 		var incomplete = workspaceIncomplete || result.length > MAX_COMPLETION_ITEMS;
 		return {items: incomplete ? result.slice(0, MAX_COMPLETION_ITEMS) : result, isIncomplete: incomplete};
 	}

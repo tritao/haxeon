@@ -3,7 +3,7 @@ package profiler;
 /**
 	A bounded FIFO: pushing past `capacity` drops the oldest value in O(1). Index 0 is the oldest value kept. A capacity
 	of zero keeps nothing.
-**/
+ **/
 class RingBuffer<T> {
 	public var capacity(default, null):Int;
 	public var length(get, never):Int;
@@ -62,7 +62,7 @@ class RingBuffer<T> {
 	}
 
 	/** The newest values for which `keep` holds, oldest first: the scan walks back from the newest until `keep` fails. */
-	public function since(keep:T->Bool):Array<T> {
+	public function since(keep:(T) -> Bool):Array<T> {
 		var start = items.length;
 		while (start > 0 && keep(get(start - 1)))
 			start--;

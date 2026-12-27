@@ -5,8 +5,6 @@ import components.LiveCaption;
 import components.LiveCaption.LiveReading;
 import haxeon.ui.Insets;
 
-
-
 import UiExplorer;
 import components.DemoCard;
 import components.DemoGrid;

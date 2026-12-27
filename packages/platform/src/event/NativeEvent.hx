@@ -65,7 +65,7 @@ internal class NativeEvent {
 			return answer;
 		var value = WindowEventDecoder.decode(context);
 		if (value == null) value = InputEventDecoder.decode(context);
-		return Happened(value != null ? value : Raw(context.kind, context.source, context.request,
+		return Happened(value ?? Raw(context.kind, context.source, context.request,
 			context.result, context.flags, context.dataCount, context.data));
 	}
 
@@ -83,8 +83,8 @@ internal class NativeEvent {
 		}
 
 	/** Decodes the held event, without releasing it. */
-	public function decode(?httpHandler:Event->Null<Void->Void>,
-			?audioHandler:Event->Null<Void->Void>):Delivery {
+	public function decode(?httpHandler:(Event) -> Null<() -> Void>,
+			?audioHandler:(Event) -> Null<() -> Void>):Delivery {
 		if (kind == EventKind.HttpHeaders || kind == EventKind.HttpComplete || kind == EventKind.HttpDataAvailable
 			|| kind == EventKind.HttpProgress) {
 			if (httpHandler != null) {
@@ -102,8 +102,8 @@ internal class NativeEvent {
 	}
 
 	/** Decodes and releases the held event, including when decoding throws. */
-	public function take(?httpHandler:Event->Null<Void->Void>,
-			?audioHandler:Event->Null<Void->Void>):Delivery {
+	public function take(?httpHandler:(Event) -> Null<() -> Void>,
+			?audioHandler:(Event) -> Null<() -> Void>):Delivery {
 		defer release();
 		return decode(httpHandler, audioHandler);
 	}

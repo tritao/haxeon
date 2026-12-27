@@ -11,7 +11,6 @@ abstract TypeValue<T>(runtime.TypeDescriptor) {
 		inline get return this.name;
 	}
 
-
 	/** Whether `value` is a `T` at run time, as `value is T` is: a number that widens to `T` without loss is one. */
 	public inline function isInstance(value:Dynamic):Bool
 		return runtime.TypeTest.isInstance(value, this);

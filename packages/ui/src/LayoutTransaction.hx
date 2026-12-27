@@ -168,8 +168,9 @@ internal class LayoutSceneStore {
 			|| nkui_layout_text_paint_run.byteSize() != PaintRunWords * 4
 			|| sizeof<LayoutTextShapingStyle>() != ShapingStyleWords * 4
 			|| sizeof<LayoutTextRun>() != ShapingRunWords * 4
-			|| sizeof<LayoutTextPaintRun>() != PaintRunWords * 4)
+			|| sizeof<LayoutTextPaintRun>() != PaintRunWords * 4) {
 			throw Exception("The scene store's records do not match nativekit_ui_layout.h");
+		}
 		header = RawPtr.nullPtr();
 		nodes = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
 		words = Span(RawPtr.nullPtr(), 0, RawPtr.nullPtr());
@@ -189,7 +190,9 @@ internal class LayoutSceneStore {
 	 */
 	public function reserve(nodes:Int, words:Int, textBytes:Int, runWords:Int):Void {
 		if (nodes <= this.nodes.length && words <= this.words.length && textBytes <= text.length
-			&& runWords <= runs.length) return;
+			&& runWords <= runs.length) {
+			return;
+		}
 		UiResult.check(NativeKitUI.nkui_layout_session_reserve_scene(session, nodes, words, textBytes, runWords),
 			"layoutSession.reserveScene");
 		locate();
@@ -206,8 +209,9 @@ internal class LayoutSceneStore {
 		if (at.version != NativeKitUIConstants.NKUI_LAYOUT_SCENE_VERSION
 			|| !inside(at.nodesOffset, at.nodeCapacity, sizeof<LayoutSceneNode>(), bytes)
 			|| !inside(at.wordsOffset, at.wordCapacity, 4, bytes) || !inside(at.textOffset, at.textCapacity, 1, bytes)
-			|| !inside(at.runsOffset, at.runCapacity, 4, bytes))
+			|| !inside(at.runsOffset, at.runCapacity, 4, bytes)) {
 			throw Exception("The layout session's scene store is not one this framework writes");
+		}
 		// Native memory: nothing the collector owns keeps it alive, so the spans have no owner.
 		nodes = Span(base.byteOffset(at.nodesOffset).castTo(), at.nodeCapacity, RawPtr.nullPtr());
 		words = Span(base.byteOffset(at.wordsOffset).castTo(), at.wordCapacity, RawPtr.nullPtr());
@@ -286,7 +290,9 @@ internal class LayoutTransaction {
 
 	/** Acknowledge only a successful native submit; encoding or a failed submit does not advance the base. */
 	public function commit():Void {
-		if (encodedFull) generation = ++generations;
+		if (encodedFull) {
+			generation = ++generations;
+		}
 		else {
 			for (node in unsubmitted) node.submittedGeneration = 0;
 			for (node in replacements) {
@@ -412,30 +418,35 @@ internal class LayoutTransaction {
 	static function validate(node:RenderNode):Void {
 		var style = node.storedStyle;
 		var nodeTextStyle = node.peekTextStyle(), nodeParagraphStyle = node.peekParagraphStyle();
-		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
+		var lineHeight:Float = nodeParagraphStyle.lineHeight ?? 0.0;
 		if (node.nodeId <= 0 || node.nodeId == 0x80000000)
 			throw Exception("Layout node ID is out of range");
 		if (node.measureVersion < 0 || node.contentRevision < 0 || node.geometryRevision < 0
-			|| node.compositeRevision < 0)
+			|| node.compositeRevision < 0) {
 			throw Exception("Layout revisions must be non-negative");
+		}
 		if (!finitePositive(nodeTextStyle.fontSize) || !finite(nodeTextStyle.letterSpacing) || !finite(lineHeight)
-			|| lineHeight < 0.0)
+			|| lineHeight < 0.0) {
 			throw Exception("Layout text style values are invalid");
+		}
 		if (!finite(style.transformOriginX) || style.transformOriginX < 0.0 || style.transformOriginX > 1.0
-			|| !finite(style.transformOriginY) || style.transformOriginY < 0.0 || style.transformOriginY > 1.0)
+			|| !finite(style.transformOriginY) || style.transformOriginY < 0.0 || style.transformOriginY > 1.0) {
 			throw Exception("Layout transform origin must be normalized");
+		}
 		if (!validAxis(style.width) || !validAxis(style.height) || !finite(style.aspectRatio)
-			|| style.aspectRatio < 0.0)
+			|| style.aspectRatio < 0.0) {
 			throw Exception("Layout sizing values are invalid: node=" + node.nodeId + ", width="
 				+ axisDescription(style.width)
 				+ ", height=" + axisDescription(style.height) + ", aspect=" + style.aspectRatio);
+		}
 		var positioning = style.positioning;
 		if (!validSpacing(style.padding.left) || !validSpacing(style.padding.right)
 			|| !validSpacing(style.padding.top) || !validSpacing(style.padding.bottom)
 			|| !validSpacing(style.childGap) || !validSpacing(style.rowGap) || !validSpacing(style.columnGap)
 			|| !finite(style.positionX) || !finite(style.positionY) || style.zIndex < -32768
-			|| style.zIndex > 32767)
+			|| style.zIndex > 32767) {
 			throw Exception("Layout alignment or positioning is invalid");
+		}
 		if (node.anchor != null && positioning != LayoutPositioning.Absolute)
 			throw Exception("A layout anchor requires absolute positioning");
 		if (nodeParagraphStyle.tabWidth < 0) throw Exception("Tab width cannot be negative");
@@ -451,8 +462,9 @@ internal class LayoutTransaction {
 		var transform = style.transform;
 		var determinant = transform.a * transform.d - transform.b * transform.c;
 		if (!finite(transform.a) || !finite(transform.b) || !finite(transform.c) || !finite(transform.d)
-			|| !finite(transform.tx) || !finite(transform.ty) || (determinant > -0.000001 && determinant < 0.000001))
+			|| !finite(transform.tx) || !finite(transform.ty) || (determinant > -0.000001 && determinant < 0.000001)) {
 			throw Exception("Layout transform must be finite and invertible");
+		}
 		if (style.overlay && positioning != LayoutPositioning.Absolute)
 			throw Exception("Layout overlays require absolute positioning");
 	}
@@ -549,7 +561,7 @@ internal class LayoutTransaction {
 		record.ref.letterSpacing = cast nodeTextStyle.letterSpacing;
 		record.ref.fontWeight = nodeTextStyle.fontWeight.value;
 		record.ref.fontStyle = nodeTextStyle.fontStyle.rawValue;
-		var lineHeight:Float = nodeParagraphStyle.lineHeight == null ? 0.0 : nodeParagraphStyle.lineHeight;
+		var lineHeight:Float = nodeParagraphStyle.lineHeight ?? 0.0;
 		record.ref.lineHeight = cast lineHeight;
 		record.ref.textWrap = nodeParagraphStyle.wrap.rawValue;
 		record.ref.textAlignment = nodeParagraphStyle.alignment.rawValue;
@@ -602,7 +614,9 @@ internal class LayoutTransaction {
 		else descend(root);
 		for (parent in keptParents) {
 			var removed = parent.removedChildren;
-			if (removed != null) for (child in removed) leave(child);
+			if (removed != null) {
+				for (child in removed) leave(child);
+			}
 			leaveReplaced(parent.replaced);
 		}
 		// Another root leaves; so does a root of the same ID that a root admitted in its place took the place of.
@@ -634,9 +648,11 @@ internal class LayoutTransaction {
 				if (!known(child)) admit(child);
 			}
 		}
-		if (marks & (RenderNode.ChangedBelow | RenderNode.PlacedBelow | RenderNode.ChildrenChanged) != 0)
-			for (child in node.children)
+		if (marks & (RenderNode.ChangedBelow | RenderNode.PlacedBelow | RenderNode.ChildrenChanged) != 0) {
+			for (child in node.children) {
 				if ((child.marks != 0 || child.replaced != null) && addedIds.get(child.nodeId) < 0) descend(child);
+			}
+		}
 	}
 
 	/** Notes `node` as in the tree, met under a parent whose children changed or in a new subtree. */
@@ -697,7 +713,9 @@ internal class LayoutTransaction {
 		}
 		for (child in node.children) leave(child);
 		var removed = node.removedChildren;
-		if (removed != null) for (child in removed) leave(child);
+		if (removed != null) {
+			for (child in removed) leave(child);
+		}
 		leaveReplaced(node.replaced);
 	}
 
@@ -707,7 +725,9 @@ internal class LayoutTransaction {
 		while (at != null) {
 			for (child in at.children) leave(child);
 			var removed = at.removedChildren;
-			if (removed != null) for (child in removed) leave(child);
+			if (removed != null) {
+				for (child in removed) leave(child);
+			}
 			at = at.replaced;
 		}
 	}
@@ -740,7 +760,7 @@ internal class LayoutTransaction {
 		var into = store, layout = solver;
 		if (into == null || layout == null) return;
 		var shown = layout.shownText(node.nodeId);
-		var value = shown != null ? shown : node.text == null ? "" : node.text;
+		var value = shown ?? (node.text == null ? "" : node.text);
 		var length = value.byteLength();
 		var runs = shown != null ? layout.shownRuns(node.nodeId) : node.textRuns;
 		styles.truncate(0);
@@ -748,8 +768,9 @@ internal class LayoutTransaction {
 		if (runs != null) {
 			// Runs that all shape with the node's own style write no shaping tables: the record's style shapes it.
 			if (runs.shapesApartFrom(node.peekTextStyle())) {
-				for (run in runs.shaping)
+				for (run in runs.shaping) {
 					if (styleIndex(run) < 0) styles.push(run);
+				}
 				shapingRuns = runs.shaping.length;
 			}
 			paintRuns = runs.paint.length;
@@ -778,7 +799,9 @@ internal class LayoutTransaction {
 		for (index in 0...styles.length) {
 			var known = styles[index];
 			if (known.style == run.style && known.objectWidth == run.objectWidth
-				&& known.objectHeight == run.objectHeight) return index;
+				&& known.objectHeight == run.objectHeight) {
+				return index;
+			}
 		}
 		return -1;
 	}
@@ -798,7 +821,7 @@ internal class LayoutTransaction {
 			entry.ref.objectHeight = cast styled.objectHeight;
 			cursor += LayoutSceneStore.ShapingStyleWords;
 		}
-		if (shaping)
+		if (shaping) {
 			for (run in runs.shaping) {
 				var entry:RawPtr<LayoutTextRun> = into.runs.at(cursor).castTo();
 				entry.ref.start = run.start;
@@ -808,6 +831,7 @@ internal class LayoutTransaction {
 				entry.ref.style = styleIndex(run);
 				cursor += LayoutSceneStore.ShapingRunWords;
 			}
+		}
 		for (run in runs.paint) {
 			var entry:RawPtr<LayoutTextPaintRun> = into.runs.at(cursor).castTo();
 			var paint = run.paint;
@@ -846,10 +870,11 @@ internal class LayoutTransaction {
 
 	static function validAxis(axis:LayoutAxis):Bool {
 		// A grow axis's value is its basis, negative for its content's size.
-		if (!finite(axis.value) || axis.value < 0.0 && axis.sizing != LayoutSizing.Grow || !finite(axis.min)
+		if (!finite(axis.value) || (axis.value < 0.0 && axis.sizing != LayoutSizing.Grow) || !finite(axis.min)
 			|| axis.min < 0.0 || !finite(axis.max)
-			|| axis.max < 0.0 || !finite(axis.growWeight) || axis.growWeight <= 0.0)
+			|| axis.max < 0.0 || !finite(axis.growWeight) || axis.growWeight <= 0.0) {
 			return false;
+		}
 		if (axis.sizing == LayoutSizing.Percent)
 			return axis.value <= 1.0 && axis.min == 0.0 && axis.max == 0.0 && axis.growWeight == 1.0;
 		if (axis.sizing == LayoutSizing.Fixed)

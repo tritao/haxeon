@@ -207,7 +207,7 @@ private class ComboBoxFixture {
 			new SelectOption("b", "Banana", "b"),
 			new SelectOption("c", "Cherry", "c")
 		];
-		var onChange:Null<String->Void> = listens ? next -> {
+		var onChange:Null<(String) -> Void> = listens ? next -> {
 			reported.push(next);
 			if (accepts) model.value = next;
 		} : null;
@@ -227,7 +227,7 @@ private class ComboBoxFixture {
 		fonts.dispose();
 	}
 
-	function findAll(matches:Semantics->Bool):Array<RenderNode> {
+	function findAll(matches:(Semantics) -> Bool):Array<RenderNode> {
 		var root = ui.root, found:Array<RenderNode> = [];
 		if (root == null) throw new Exception("Nothing is mounted");
 		root.walk(node -> {
@@ -237,7 +237,7 @@ private class ComboBoxFixture {
 		return found;
 	}
 
-	function find(matches:Semantics->Bool):RenderNode {
+	function find(matches:(Semantics) -> Bool):RenderNode {
 		var found = findAll(matches);
 		if (found.length == 0) throw new Exception("No such control");
 		return found[0];

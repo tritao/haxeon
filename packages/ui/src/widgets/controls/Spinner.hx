@@ -22,7 +22,6 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	/** The kind of component it is, "spinner". */
 	public static final Kind = StyleType("spinner");
 
-
 	/** What is loading, which assistive technology announces; "Loading" by default. */
 	public final label:String;
 
@@ -59,7 +58,6 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-
 	public function createState(context:BuildContext):SpinnerPainter
 		return SpinnerPainter(context.animations, color ?? context.theme.tokens.accent, speed, variant);
 
@@ -69,7 +67,7 @@ struct Spinner implements Stateful<SpinnerPainter> implements Equatable {
 		node.semantics = Semantics(AccessibilityRole.ProgressBar, label, running ? "Indeterminate" : "Paused",
 			states: running ? AccessibilityState.Busy : AccessibilityState.empty());
 
-		var resolvedColor = color == null ? context.theme.tokens.accent : color;
+		var resolvedColor = color ?? context.theme.tokens.accent;
 		painter.configure(variant, resolvedColor, speed);
 		painter.setRunning(running);
 		node.onPaint((canvas, geometry) -> painter.paintFrame(canvas, geometry));
@@ -102,7 +100,7 @@ enum SpinnerKind implements Hashable {
 
 /** A spinner's state while it is mounted: its clock, and the resources it draws with. */
 class SpinnerPainter implements Disposable {
-	static inline var TwoPi:Float = 6.283185307179586;
+	static inline final TwoPi:Float = 6.283185307179586;
 
 	final animation:SpinnerClock;
 	final circle:Path;
@@ -133,14 +131,10 @@ class SpinnerPainter implements Disposable {
 			madeBar = createBar();
 			madePaint = SolidPaint.create(color);
 		} catch (error:Exception) {
-			if (madePaint != null)
-				madePaint.dispose();
-			if (madeBar != null)
-				madeBar.dispose();
-			if (madeArc != null)
-				madeArc.dispose();
-			if (madeCircle != null)
-				madeCircle.dispose();
+			madePaint?.dispose();
+			madeBar?.dispose();
+			madeArc?.dispose();
+			madeCircle?.dispose();
 			throw error;
 		}
 		circle = cast madeCircle;
@@ -205,8 +199,7 @@ class SpinnerPainter implements Disposable {
 
 	/** Releases the scheduler registration and all native drawing resources. */
 	public function dispose():Void {
-		if (registration != null)
-			registration.cancel();
+		registration?.cancel();
 		registration = null;
 		paintResource.dispose();
 		bar.dispose();
@@ -296,9 +289,9 @@ class SpinnerPainter implements Disposable {
 /** The ring follows display frames. The other indicators let the host sleep between fixed steps. */
 internal class SpinnerClock implements DelayedAnimation implements Observable {
 	/** Visible steps per second; smooth enough for an indeterminate indicator. */
-	public static inline var StepsPerSecond:Float = 15.0;
+	public static inline final StepsPerSecond:Float = 15.0;
 	/** A wake this close to a step boundary takes the step, so timer jitter does not cost an extra wake. */
-	static inline var Tolerance:Float = 0.002;
+	static inline final Tolerance:Float = 0.002;
 
 	public private(set) var phase:Float = 0.0;
 	@:unobservable public var speed:Float;

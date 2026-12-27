@@ -35,7 +35,6 @@ class MapEscapeAnalysis {
 		"copy"
 	];
 
-
 	public static function analyze(arguments:Array<AstArgument>, body:Array<AstStatement>):MapPrivacy
 		return fromResolution(BodyResolution.of(arguments, body), arguments);
 

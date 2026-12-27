@@ -13,7 +13,7 @@ import sys.FileSystem;
  * and dependency `.hxi` files. Up-to-date entries skip `clang` completely via their `// @hxi-inputs-sha256:` stamp.
  */
 class FfiSyncCommand {
-	public static function run(arguments:Array<String>, ?auditRunner:Array<String>->Int):Int {
+	public static function run(arguments:Array<String>, ?auditRunner:(Array<String>) -> Int):Int {
 		var check = false,
 			force = false,
 			projectPath:Null<String> = null,

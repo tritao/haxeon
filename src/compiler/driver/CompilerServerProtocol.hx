@@ -572,7 +572,7 @@ class CompilerServerProtocol {
 		if (!(end is Int))
 			throw new InternalError("Invalid query request: no end");
 		var text:Dynamic = value.text, identity:Dynamic = value.identity;
-		if (text != null && !(text is String) || identity != null && !(identity is String))
+		if ((text != null && !(text is String)) || (identity != null && !(identity is String)))
 			throw new InternalError("Invalid query request: a text or identity is not a string");
 		return {kind: switch kind {
 			case "hover": Hover;

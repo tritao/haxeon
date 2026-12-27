@@ -239,13 +239,17 @@ class SourceAnchors {
 						entry = SourceAnchor.at(anchor),
 						file = files.get(entry.path);
 					var index = file == null ? SourceFile.NO_ANCHOR : file.anchorIndex(anchor);
-					var fresh = file != null
-						&& index != SourceFile.NO_ANCHOR ? [
+					var fresh = (file != null
+						&& index != SourceFile.NO_ANCHOR) ? [
 							file.anchorOffset(index),
 							file.anchorLine(index),
 							file.contentHash()
-						] : file
-						== null && entry.key == "" ? [0, 1, 0] : null;
+						] : (file
+						== null && entry.key == "") ? [
+							0,
+							1,
+							0
+						] : null;
 					checkedTaken++;
 					if (fresh == null || fresh[0] != o[slot] || fresh[1] != l[slot] || fresh[2] != h[slot])
 						throw new InternalError('Source anchor "${entry.key}" of ${entry.path} was taken from the last build at '
@@ -258,7 +262,7 @@ class SourceAnchors {
 	public function places(anchor:Int):Bool {
 		var entry = SourceAnchor.at(anchor), file = files.get(entry.path), known = history;
 		return (file == null ? entry.key == "" : file.anchorIndex(anchor) != SourceFile.NO_ANCHOR)
-			|| known != null && known.knows(anchor);
+			|| (known != null && known.knows(anchor));
 	}
 
 	/** An anchor's file. */

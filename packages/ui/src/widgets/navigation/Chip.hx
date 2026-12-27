@@ -28,12 +28,11 @@ struct Chip implements Component implements Equatable {
 	/** The style type of its clear, "chip-clear". */
 	public static final ClearType = StyleType("chip-clear");
 
-
 	/** The text it shows. */
 	public final label:String;
 
 	/** Called when the chip is activated. */
-	public final onClick:Handler<Void->Void>;
+	public final onClick:Handler<() -> Void>;
 
 	/** Whether it shows as on, in the dark fill. */
 	public final active:Bool;
@@ -42,13 +41,13 @@ struct Chip implements Component implements Equatable {
 	public final chevron:Bool;
 
 	/** The clear button's action, when a clear button follows the label. */
-	public final onClear:Null<Handler<Void->Void>>;
+	public final onClear:Null<Handler<() -> Void>>;
 
 	/** The chip's box. */
 	public final style:LayoutStyle;
 
 	/** A chip labelled `label`. */
-	public function new(label:String, escaping onClick:Void->Void, active:Bool = false,
+	public function new(label:String, escaping onClick:() -> Void, active:Bool = false,
 			trailing:ChipTrailing = None, ?style:LayoutStyle, ?styleId:String) {
 		this.styleId = styleId;
 		if (label == null) throw Exception("Chips require a label");
@@ -71,7 +70,6 @@ struct Chip implements Component implements Equatable {
 
 	public function body(context:BuildContext):ViewRoot return buildChip(context, context.rootId(Kind.name));
 
-
 	function buildChip(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var rootStyle = style;
 		rootStyle.direction = LayoutDirection.LeftToRight;
@@ -92,11 +90,13 @@ struct Chip implements Component implements Equatable {
 
 		var foreground = active ? NavUi.white : NavUi.text;
 		node.add(NavUi.label(context, "label", label, Length.rem(0.875), foreground));
-		if (chevron) node.add(context.buildKeyed(Key("trailing"),
-			Icon(IconName.ChevronDown, Length.rem(0.875), foreground)));
+		if (chevron) {
+			node.add(context.buildKeyed(Key("trailing"),
+				Icon(IconName.ChevronDown, Length.rem(0.875), foreground)));
+		}
 		var clearAction = onClear;
 		if (clearAction != null) {
-			final clearHandler:Handler<Void->Void> = clearAction;
+			final clearHandler:Handler<() -> Void> = clearAction;
 			var clearStyle = LayoutStyle {
 				width = LayoutAxis.fixed(context.rem(1.5)),
 				height = LayoutAxis.fixed(context.rem(1.5)),
@@ -130,5 +130,5 @@ enum ChipTrailing {
 	/** A chevron, for a chip that opens a choice. */
 	Chevron;
 	/** A clear button, which calls `onClear`. */
-	Clear(onClear:Void->Void);
+	Clear(onClear:() -> Void);
 }

@@ -175,7 +175,7 @@ class SemanticProgram {
 	 * materialization callbacks (ADR 0025, F5.3b). Skips whole-program cycle and signature validation so unreferenced
 	 * modules are not materialized up front; `onMiss(name)` should materialize the declaring module via `registerModule`.
 	 */
-	public static function forLazy(initialProgram:AstProgram, onMiss:Null<String->Void>, onAll:Null<Void->Void>,
+	public static function forLazy(initialProgram:AstProgram, onMiss:Null<(String) -> Void>, onAll:Null<() -> Void>,
 			?leftOut:Map<String, compiler.semantic.TargetOnly.LeftOutDeclaration>,
 			tolerateUnknownTypes = false, ?emptySpan:compiler.core.Source.SourceSpan):SemanticProgram {
 		var started = Sys.time() * 1000.0;
@@ -247,8 +247,8 @@ class SemanticProgram {
 			checks:Null<compiler.types.DeclarationIndex.RecordedChecks>):Null<{
 				semantic:SemanticProgram,
 				hasExternChange:Bool,
-				rollback:Void->Void,
-				commit:Void->Void
+				rollback:() -> Void,
+				commit:() -> Void
 			}> {
 		if (isLazy || tolerated != null || declarations.revision != declarationsRevision
 			|| !declarations.sameLeftOut(leftOut))

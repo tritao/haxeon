@@ -1584,8 +1584,8 @@ class IrNonNullFields {
 		if (constructor == null)
 			return false;
 		return sets(constructor, name, constructors, depth + 1)
-			|| contains(constructor.init, constructors, depth + 1)
-			&& setIn(site, init.beforeEnd(), init.names.length, name);
+			|| (contains(constructor.init, constructors, depth + 1)
+			&& setIn(site, init.beforeEnd(), init.names.length, name));
 	}
 
 	/** Whether nothing but `init` and the constructors it calls see the object. */
@@ -1928,8 +1928,8 @@ class IrNonNullFields {
 			// Any value that can be null is recorded, whatever the callee's argument type: the callee's own type decides later.
 			if (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value)))
 				continue;
-			var source = flow != null
-				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
+			var source = (flow != null
+				&& flow.isNonNull(value)) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 			if (source == IrObjectInit.FRESH)
 				continue;
 			var arguments = made.passed;
@@ -1959,8 +1959,8 @@ class IrNonNullFields {
 			var value = body.operand(row, index);
 			if (compiler.ir.IrTypeIds.isScalarId(body.valueTypeId(value)))
 				continue;
-			var source = flow != null
-				&& flow.isNonNull(value) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
+			var source = (flow != null
+				&& flow.isNonNull(value)) ? IrObjectInit.FRESH : fresh(body, value, receiver, keys);
 			if (source == IrObjectInit.FRESH)
 				continue;
 			var arguments = made.methodPassed;
@@ -2139,8 +2139,8 @@ class IrNonNullFields {
 							switch opcode {
 								case IrOpcode.FieldSet if (aliases.exists(body.operand(row, 0))
 									&& !aliases.exists(body.operand(row, 1))):
-									var source = flowFresh != null
-										&& flowFresh.exists(row) ? IrObjectInit.FRESH : fresh(body,
+									var source = (flowFresh != null
+										&& flowFresh.exists(row)) ? IrObjectInit.FRESH : fresh(body,
 										body.operand(row, 1), receiver, keys);
 									if (source != NOT_FRESH)
 										set.set(body.symbol(row).symbolId(), source);

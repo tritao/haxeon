@@ -114,8 +114,8 @@ class KeyPathTyping {
 				|| entry.field.readAccess == DynamicAccess || entry.field.writeAccess == DynamicAccess)
 				&& !(allowStoredProperty && DiffIntrinsics.hasStoredField(entry.field)))
 				fail('Cannot form a key path to computed property "$name"', span);
-			if (entry.field.readAccess == NeverAccess || entry.field.readAccess == NullAccess
-				&& !PropertyWriteRules.canAccess(session, entry.declaration, entry.field))
+			if (entry.field.readAccess == NeverAccess || (entry.field.readAccess == NullAccess
+				&& !PropertyWriteRules.canAccess(session, entry.declaration, entry.field)))
 				fail('Cannot read field "$name" through a key path', span);
 			fields.push(entry);
 			value = entry.type;
@@ -130,7 +130,7 @@ class KeyPathTyping {
 		while (index > 0) {
 			var entry = fields[--index];
 			if (!DiffIntrinsics.isWritable(entry.field)
-				|| checkWriteAccess && !PropertyWriteRules.canWrite(session, entry.declaration, entry.field)) {
+				|| (checkWriteAccess && !PropertyWriteRules.canWrite(session, entry.declaration, entry.field))) {
 				writable = false;
 				writeError = 'Cannot write through key path: field "${entry.field.name}" is not writable';
 			}

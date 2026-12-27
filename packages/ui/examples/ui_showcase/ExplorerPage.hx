@@ -8,14 +8,14 @@ class ExplorerPage {
 	public final group:String;
 	public final description:String;
 	public final keywords:Array<String>;
-	public final builder:UiExplorer->Array<Keyed>->Void;
+	public final builder:(UiExplorer, Array<Keyed>) -> Void;
 
 	public function new(id:String, title:String, group:String, description:String,
-			keywords:Array<String>, @:escaping builder:UiExplorer->Array<Keyed>->Void,
+			keywords:Array<String>, @:escaping builder:(UiExplorer, Array<Keyed>) -> Void,
 			?compactTitle:String) {
 		this.id = id;
 		this.title = title;
-		this.compactTitle = compactTitle == null ? title : compactTitle;
+		this.compactTitle = compactTitle ?? title;
 		this.group = group;
 		this.description = description;
 		this.keywords = keywords;

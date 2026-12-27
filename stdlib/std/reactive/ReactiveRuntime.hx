@@ -116,7 +116,6 @@ class ReactiveRuntime {
 		#end
 	}
 
-
 	/** Creates a source once, using the concrete object's Observable layout. */
 	public static function createObservableSource(fieldCount:Int):ObservableSource return ObservableSource(fieldCount);
 

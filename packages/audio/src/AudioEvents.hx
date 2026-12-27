@@ -10,7 +10,7 @@ class AudioEvents {
 	static final channels:Array<AudioPumpChannel> = [];
 
 	/** Adds an observer which receives decoded audio events polled by `events`. */
-	public static function listen(events:EventPump, escaping listener:AudioEvent->Void):AudioEventSubscription {
+	public static function listen(events:EventPump, escaping listener:(AudioEvent) -> Void):AudioEventSubscription {
 		if (events == null)
 			throw BindingError.invalidArgument("AudioEvents.listen", "An event pump is required");
 		if (listener == null)
@@ -25,9 +25,10 @@ class AudioEvents {
 	}
 
 	static function channelFor(events:EventPump):AudioPumpChannel {
-		for (existing in channels)
+		for (existing in channels) {
 			if (existing.events == events)
 				return existing;
+		}
 		var channel = AudioPumpChannel(events, detachChannel);
 		channels.push(channel);
 		return channel;
@@ -40,21 +41,21 @@ class AudioEvents {
 }
 
 private class AudioPumpChannel {
-	final onShutdown:AudioPumpChannel->Void;
+	final onShutdown:(AudioPumpChannel) -> Void;
 	var shutdown:Null<DisposalRegistration> = null;
-	var listeners:Array<AudioEvent->Void> = [];
+	var listeners:Array<(AudioEvent) -> Void> = [];
 	var detached = false;
 
-	public function new(public final events:EventPump, escaping onShutdown:AudioPumpChannel->Void) {
+	public function new(public final events:EventPump, escaping onShutdown:(AudioPumpChannel) -> Void) {
 		this.onShutdown = onShutdown;
 		events.setAudioHandler(decodeEvent);
 		shutdown = events.registerShutdown(handleShutdown);
 	}
 
-	public function add(escaping listener:AudioEvent->Void):Void
+	public function add(escaping listener:(AudioEvent) -> Void):Void
 		listeners = listeners.concat([listener]);
 
-	public function remove(listener:AudioEvent->Void):Void {
+	public function remove(listener:(AudioEvent) -> Void):Void {
 		var remaining = listeners.copy();
 		if (remaining.remove(listener))
 			listeners = remaining;
@@ -82,7 +83,7 @@ private class AudioPumpChannel {
 		onShutdown(this);
 	}
 
-	function decodeEvent(event:Event):Null<Void->Void> {
+	function decodeEvent(event:Event):Null<() -> Void> {
 		var decoded = AudioEventDecoder.decode(event);
 		if (decoded == null)
 			return null;

@@ -58,7 +58,7 @@ struct Shortcut implements Hashable {
 			return null;
 		var parts = text.toLowerCase().split("+");
 		var modifiers = UiModifier.empty();
-		for (index in 0...parts.length - 1)
+		for (index in 0...parts.length - 1) {
 			switch (parts[index]) {
 				case "ctrl": modifiers |= UiModifier.Control;
 				case "shift": modifiers |= UiModifier.Shift;
@@ -66,6 +66,7 @@ struct Shortcut implements Hashable {
 				case "super": modifiers |= UiModifier.Super;
 				default: return null;
 			}
+		}
 		var key = UiKey.fromRaw(keyFor(parts[parts.length - 1]));
 		return key == null || key == UiKey.Unknown || isModifierKey(key) ? null : Shortcut(key, modifiers);
 	}
@@ -100,9 +101,10 @@ struct Shortcut implements Hashable {
 		}
 		if (key >= 290 && key <= 314)
 			return (stable ? "f" : "F") + '${key - 289}';
-		for (named in NAMED_KEYS)
+		for (named in NAMED_KEYS) {
 			if (named.key.rawValue == key)
 				return stable ? named.name : named.label;
+		}
 		return "key" + key;
 	}
 
@@ -120,9 +122,10 @@ struct Shortcut implements Hashable {
 				case _:
 			}
 		}
-		for (named in NAMED_KEYS)
+		for (named in NAMED_KEYS) {
 			if (named.name == name)
 				return named.key.rawValue;
+		}
 		if (name.startsWith("key")) {
 			var digits = name.removePrefix("key");
 			switch Int.parse(digits) {

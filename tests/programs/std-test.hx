@@ -4,7 +4,6 @@ import std.test.Expect;
 import std.test.TestCase;
 import std.test.TestRun;
 
-
 function main():Int {
 	var reached = 0;
 	var tests = [new TestCase("passes", () -> {

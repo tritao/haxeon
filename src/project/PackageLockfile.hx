@@ -41,7 +41,7 @@ class PackageLockEntry {
 
 /** Deterministic exact package graph stored in haxeon.lock. */
 class PackageLockfile {
-	public static inline var VERSION = 1;
+	public static inline final VERSION = 1;
 
 	public final entries:Array<PackageLockEntry>;
 
@@ -74,8 +74,8 @@ class PackageLockfile {
 				changed = repicked != null && repicked.exists(expected.id.name);
 			if (resolved == null
 				|| !PackageSourceCodec.equal(expected.source, resolved.source)
-				|| !changed && expected.resolvedRevision != resolved.resolvedRevision
-				|| !changed && expected.checksum != null && expected.checksum != resolved.checksum
+				|| (!changed && expected.resolvedRevision != resolved.resolvedRevision)
+				|| (!changed && expected.checksum != null && expected.checksum != resolved.checksum)
 				|| !sameDependencies(expected.dependencies, resolved.dependencies))
 				throw new InternalError('haxeon.lock entry for "${expected.id.name}" does not match the resolved package graph');
 		}

@@ -102,7 +102,7 @@ private typedef ActiveDrag<T> = {
  * - Bounded immutable undo/redo snapshot history and dirty tracking
  */
 class HxonSession<T> {
-	public static inline var DEFAULT_MAX_HISTORY:Int = 256;
+	public static inline final DEFAULT_MAX_HISTORY:Int = 256;
 
 	public var path(default, null):Null<String>;
 	public var revision(default, null):Int = 0;
@@ -128,7 +128,7 @@ class HxonSession<T> {
 
 	/** Parse, bind, and open a new interactive session in one step. */
 	@:generic public static function open<R>(source:String, schema:Schema, context:Context,
-			?blockPath:Block->String, ?filePath:String, ?hooks:HxonSessionHooks<R>,
+			?blockPath:(Block) -> String, ?filePath:String, ?hooks:HxonSessionHooks<R>,
 			maxHistory:Int = 256):Result<HxonSession<R>, String> {
 		final doc = try HxonDocument.open<R>(source, schema, context, blockPath);
 		return Ok(new HxonSession(doc, filePath, hooks, maxHistory));
@@ -235,7 +235,7 @@ class HxonSession<T> {
 
 		for (field in block.fields) {
 			seen.set(field.name, true);
-			final fieldRule = rule == null ? null : rule.fields.get(field.name);
+			final fieldRule = rule?.fields?.get(field.name);
 			final key = blockPath + "." + field.name;
 			final evalVal = resolveOptionalValue(model, key);
 			final suffix = literalUnitSuffix(field.expression);
@@ -436,7 +436,9 @@ class HxonSession<T> {
 		final beforeBlock = previous.findBlock(blockId);
 		final beforeValue:Null<Value> = if (beforeBlock != null) {
 			resolveOptionalValue(previous.model, previous.blockPath(beforeBlock) + "." + fieldName);
-		} else null;
+		} else {
+			null;
+		}
 
 		final next = try applyFieldEdit(previous, blockId, fieldName, value);
 		if (next.document.sameText(previous.document)) {
@@ -724,10 +726,14 @@ class HxonSession<T> {
 			case Path(_), ReferencePath(_, _), Binary(_, _, _), Call(_, _), Negative(_), Not(_),
 				Conditional(_, _, _): true;
 			case Items(values):
-				for (item in values) if (isFormulaExpression(item)) return true;
+				for (item in values) {
+					if (isFormulaExpression(item)) return true;
+				}
 				false;
 			case Record(fields):
-				for (item in fields) if (isFormulaExpression(item)) return true;
+				for (item in fields) {
+					if (isFormulaExpression(item)) return true;
+				}
 				false;
 		}
 	}

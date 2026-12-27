@@ -20,14 +20,13 @@ import haxeon.ui.semantics.Semantics;
  * resolved layout bounds; path-accurate hit testing can be added separately.
  */
 struct Shape implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("shape");
+	static final SlotKey = Key("shape");
 
 	/** The style type of Shape's nodes, "shape". */
 	public static final Kind = StyleType("shape");
 
 	/** The ID style rules select it by, or null. */
 	public final styleId:Null<String>;
-
 
 	/** The outline drawn. */
 	public final path:Shared<Path>;
@@ -62,7 +61,6 @@ struct Shape implements View implements Equatable {
 	/** Whether its drawing is kept as a raster between frames. */
 	public final cachePolicy:CachePolicy;
 
-
 	/** A shape drawing `path` with `paint`; prefer `fill` and `stroke`. */
 	public function new(path:Path,
 			paint:Paint,
@@ -78,12 +76,17 @@ struct Shape implements View implements Equatable {
 		this.styleId = styleId;
 		if (path == null || paint == null
 			|| path.isDisposed()
-			|| paint.isDisposed()) throw Exception("Shapes require live path and paint resources");
+			|| paint.isDisposed()) {
+			throw Exception("Shapes require live path and paint resources");
+		}
 		if (!filled
-			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0))
+			&& (!strokeWidth.isFinite() || strokeWidth <= 0.0)) {
 			throw Exception("Shape stroke width must be positive and finite");
+		}
 		if (!miterLimit.isFinite()
-			|| miterLimit <= 0.0) throw Exception("Shape miter limit must be positive and finite");
+			|| miterLimit <= 0.0) {
+			throw Exception("Shape miter limit must be positive and finite");
+		}
 		this.path = Shared(path);
 		this.paint = Shared(paint);
 		this.style = defaultStyle().overriddenBy(style);

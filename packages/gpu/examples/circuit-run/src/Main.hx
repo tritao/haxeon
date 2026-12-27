@@ -15,7 +15,7 @@ function main():Void
 	Runtime.launch(runtime -> new CircuitRunApp(runtime));
 
 class CircuitRunApp implements App {
-	static inline var stepSeconds = 1.0 / Circuit.ticksPerSecond;
+	static inline final stepSeconds = 1.0 / Circuit.ticksPerSecond;
 
 	final game = new Circuit();
 	final sounds = new Sounds();

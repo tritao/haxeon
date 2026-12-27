@@ -31,9 +31,9 @@ class IrInitializationCalls {
 	/** The program's functions, in program order, and the one of a name. */
 	final functions:Array<IrFunction>;
 
-	final find:String->Null<IrFunction>;
+	final find:(String) -> Null<IrFunction>;
 	final summaries:Map<String, IrInitCalls> = [];
-	final detail:IrFunction->IrInitCalls;
+	final detail:(IrFunction) -> IrInitCalls;
 	final objects:compiler.ir.IrObjectTable;
 
 	/** The same objects as a list, for the walk over all of them. */
@@ -53,8 +53,8 @@ class IrInitializationCalls {
 	 * asked only for the functions the walk reaches or asks about.
 	 */
 	public function new(functions:Array<IrFunction>, stores:Array<Null<IrInitCalls>>,
-			@:escaping detail:IrFunction->IrInitCalls,
-			@:escaping find:String->Null<IrFunction>, ?declarations:compiler.ir.IrProgramIndex) {
+			@:escaping detail:(IrFunction) -> IrInitCalls,
+			@:escaping find:(String) -> Null<IrFunction>, ?declarations:compiler.ir.IrProgramIndex) {
 		this.functions = functions;
 		this.find = find;
 		this.detail = detail;
@@ -92,7 +92,7 @@ class IrInitializationCalls {
 	}
 
 	/** The functions that evaluating `root` can call, `root` included, among those `exists` says the program has. */
-	public function reachable(root:String, exists:String->Bool):SymbolMap<Bool> {
+	public function reachable(root:String, exists:(String) -> Bool):SymbolMap<Bool> {
 		var reached = new SymbolMap<Bool>(), pending = [root];
 		while (pending.length > 0) {
 			var name = pending.pop();

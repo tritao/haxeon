@@ -30,7 +30,6 @@ struct IconButton implements Component implements Equatable {
 
 	static final IconClasses = [IconButtonClass];
 
-
 	/** The icon shown. */
 	public final icon:IconName;
 
@@ -44,17 +43,19 @@ struct IconButton implements Component implements Equatable {
 	public final enabled:Bool;
 
 	/** Called when the button is activated by a click, a tap, or the keyboard. */
-	public final onClick:Null<Handler<Void->Void>>;
+	public final onClick:Null<Handler<() -> Void>>;
 
 	/** A button showing `icon` and named `label`. Throws when `key` or `label` is empty. */
 	public function new(icon:IconName,
 			label:String,
-			?onClick:Void->Void,
+			?onClick:() -> Void,
 			?style:LayoutStyle,
 			enabled:Bool = true, ?styleId:String) {
 		this.styleId = styleId;
 		if (label == null
-			|| label.isEmpty()) throw Exception("Icon buttons require accessible label");
+			|| label.isEmpty()) {
+			throw Exception("Icon buttons require accessible label");
+		}
 		this.icon = icon;
 		this.label = label;
 		this.onClick = onClick == null ? null : Handler(onClick);
@@ -65,10 +66,8 @@ struct IconButton implements Component implements Equatable {
 	public function kind():StyleType
 		return Kind;
 
-
 	public function body(context:BuildContext):ViewRoot return buildButton(context,
 		context.rootId("icon-button"));
-
 
 	function buildButton(context:BuildContext, id:haxeon.ui.core.NodeId):RenderNode {
 		var authored = enabled ? StyleState.empty() : StyleState.Disabled;

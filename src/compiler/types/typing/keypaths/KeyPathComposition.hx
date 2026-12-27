@@ -54,7 +54,7 @@ class KeyPathComposition {
 		session.closureConversion.addEnvironment(environment, captures);
 		var fb = new TypedBodyBuilder();
 		function add(suffix:String, arguments:Array<TypedArgument>, result:CompilerType,
-				emitBody:TypedBodyBuilder->Void):Void {
+				emitBody:(TypedBodyBuilder) -> Void):Void {
 			fb.begin();
 			var rootMark = fb.markStmts();
 			emitBody(fb);

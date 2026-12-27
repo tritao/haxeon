@@ -58,7 +58,9 @@ struct Config {
 		'Options { count=1 }',
 		'Options { count=1 title="x" ',
 		'Options { count=Options.count title="x" }'
-	]) Expect.that(Hxon.decode<Options>(source).isErr(), source);
+	]) {
+		Expect.that(Hxon.decode<Options>(source).isErr(), source);
+	}
 	final doc =
 		'Config { options = {count = 1, title = "ok", extra = true} tags = [] enabled = true ratio = 1.5 note = null }';
 	Expect.that(Hxon.decode<Config>(doc).isErr(), "extra nested field");

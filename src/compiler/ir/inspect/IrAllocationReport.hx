@@ -45,14 +45,14 @@ typedef AllocationRootReport = {
  * `~/.cache/haxeon/compiler`). Nothing is mutated and no fingerprint changes.
  */
 class IrAllocationReport {
-	public static inline var Alloc = "alloc";
-	public static inline var Grow = "grow";
-	public static inline var Store = "store";
-	public static inline var Unknown = "unknown";
-	public static inline var Dynamic = "dynamic";
+	public static inline final Alloc = "alloc";
+	public static inline final Grow = "grow";
+	public static inline final Store = "store";
+	public static inline final Unknown = "unknown";
+	public static inline final Dynamic = "dynamic";
 
 	/** A method call with more implementations than this is a boundary: reported, not followed. A frame root would otherwise reach every widget. */
-	public static inline var FanOutLimit = 8;
+	public static inline final FanOutLimit = 8;
 
 	public static function report(program:IrProgram, sources:compiler.core.SourceAnchor.SourceAnchors):Void {
 		var spec = Sys.getEnv("HAXEON_IR_ALLOC_ROOTS");
@@ -136,16 +136,16 @@ class IrAllocationReport {
 				case "bytes_get", "bytes_get_i32", "bytes_get_data", "bytes_set", "bytes_set_i32", "bytes_length",
 					"bytes_compare", "bytes_blit": null;
 				default: {
-					kind: StringTools.startsWith(body, "bytes_input_")
-						|| StringTools.startsWith(body, "bytes_output_") ? Unknown : Alloc,
+					kind: (StringTools.startsWith(body, "bytes_input_")
+						|| StringTools.startsWith(body, "bytes_output_")) ? Unknown : Alloc,
 					what: name
 				};
 			};
 		if (StringTools.startsWith(body, "math_"))
 			return null;
 		if (StringTools.startsWith(body, "int64_"))
-			return body == "int64_compare"
-				|| body == "int64_unsigned_compare" ? null : {
+			return (body == "int64_compare"
+				|| body == "int64_unsigned_compare") ? null : {
 					kind: Unknown,
 					what: name + " (Int64 representation not checked)"
 				};
@@ -254,8 +254,8 @@ private class Walker {
 					switch body.opcode(row) {
 						case IrOpcode.NewObject:
 							var sym = body.symbol(row), typeName = sym.name, object = objects.get(sym.symbolId());
-							found(row, IrAllocationReport.Alloc, object != null
-								&& object.isValue ? "value-class temporary " + typeName : "new " + typeName);
+							found(row, IrAllocationReport.Alloc, (object != null
+								&& object.isValue) ? "value-class temporary " + typeName : "new " + typeName);
 						case IrOpcode.MakeEnum:
 							if (body.operandCount(row) > 0)
 								found(row, IrAllocationReport.Alloc, "enum " + body.symbol(row).name + " with payload");

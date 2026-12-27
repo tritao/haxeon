@@ -11,7 +11,9 @@ import haxeon.ui.style.StyleValue;
 function main():Int {
 	// Discrete properties carry no interpolation function; continuous properties retain it.
 	if (StyleProperty.Direction.hasInterpolation || StyleProperty.RowGap.hasInterpolation
-		|| !StyleProperty.Opacity.hasInterpolation || !StyleProperty.Effects.hasInterpolation) return 7;
+		|| !StyleProperty.Opacity.hasInterpolation || !StyleProperty.Effects.hasInterpolation) {
+		return 7;
+	}
 	var halfway = StyleValue.opacity(0.0).interpolateTo(StyleValue.opacity(1.0), 0.25);
 	if (StyleValue.numberOf(halfway) != 0.25) return 8;
 	var effects = StyleValue.effects(EffectChain.empty());
@@ -60,7 +62,9 @@ function main():Int {
 		|| style.direction != LayoutDirection.LeftToRight || style.childAlignX != LayoutAlignmentX.End
 		|| style.childAlignY != LayoutAlignmentY.Baseline || style.childDistribution != LayoutDistribution.SpaceAround
 		|| style.positioning != LayoutPositioning.Absolute || style.wrapMode != LayoutWrapMode.Wrap
-		|| style.alignSelfY != LayoutSelfAlignment.Center) return 2;
+		|| style.alignSelfY != LayoutSelfAlignment.Center) {
+		return 2;
+	}
 	var escaped:Dynamic = declarations[0].inspect();
 	var checked:LayoutDirection = cast escaped;
 	if (checked != LayoutDirection.LeftToRight) return 3;

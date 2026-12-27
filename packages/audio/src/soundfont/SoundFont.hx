@@ -34,8 +34,10 @@ class SoundFont implements Disposable {
 
 	/** Decodes an SF2 bank from `bytes`, or answers why it cannot (`InvalidData` for what is not one). */
 	public static function fromMemory(bytes:Bytes):Result<SoundFont, NativeKitError> {
-		if (bytes == null || bytes.length == 0) throw BindingError.invalidArgument("SoundFont.fromMemory",
-			"SoundFont data must not be empty");
+		if (bytes == null || bytes.length == 0) {
+			throw BindingError.invalidArgument("SoundFont.fromMemory",
+				"SoundFont data must not be empty");
+		}
 		var result = NativeKitAudio.nk_audio_soundfont_load_memory(bytes);
 		return NativeKitStatus.made(result.status, "audio.soundfont.load", NativeKit.nk_last_error(),
 			() -> SoundFont(result.out_soundfont));

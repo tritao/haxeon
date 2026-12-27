@@ -62,8 +62,9 @@ class TypeReflection {
 	 * `typeExpression` types an expression it is written out as, and `typeHeld` the call as one of the function it names.
 	 */
 	public static function typeId(session:TypingSession, b:compiler.types.TypedBody.TypedBodyBuilder, name:String,
-			arguments:AstExprList, span:SourceSpan, typeExpression:AstExpression->compiler.types.TypedBody.TypedExprId,
-			typeHeld:String->compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
+			arguments:AstExprList, span:SourceSpan,
+			typeExpression:(AstExpression) -> compiler.types.TypedBody.TypedExprId,
+			typeHeld:(String) -> compiler.types.TypedBody.TypedExprId):compiler.types.TypedBody.TypedExprId {
 		var instance = name == StdlibNames.TYPE_CREATE_INSTANCE, expected = instance ? 2 : 1;
 		if (arguments.length != expected)
 			fail(DiagnosticCode.CALL_FORM,

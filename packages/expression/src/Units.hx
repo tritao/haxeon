@@ -8,27 +8,27 @@ package std.expression;
  * - `Units.metricMm()` uses canonical millimetres (`mm`), `mm2`, and `mm3` (CAD, BIM, assemblies).
  */
 class Units {
-	public static inline var LENGTH:String = "length";
-	public static inline var AREA:String = "area";
-	public static inline var VOLUME:String = "volume";
-	public static inline var ANGLE:String = "angle";
-	public static inline var TIME:String = "time";
-	public static inline var FREQUENCY:String = "frequency";
-	public static inline var MASS:String = "mass";
-	public static inline var FORCE:String = "force";
-	public static inline var ENERGY:String = "energy";
-	public static inline var TORQUE:String = "torque";
-	public static inline var POWER:String = "power";
-	public static inline var PRESSURE:String = "pressure";
-	public static inline var VOLTAGE:String = "voltage";
-	public static inline var CURRENT:String = "current";
-	public static inline var STIFFNESS:String = "stiffness";
-	public static inline var ROTATIONAL_STIFFNESS:String = "rotational_stiffness";
-	public static inline var DAMPING:String = "damping";
-	public static inline var LINEAR_VELOCITY:String = "linear_velocity";
-	public static inline var ANGULAR_VELOCITY:String = "angular_velocity";
-	public static inline var LINEAR_ACCELERATION:String = "linear_acceleration";
-	public static inline var ANGULAR_ACCELERATION:String = "angular_acceleration";
+	public static inline final LENGTH:String = "length";
+	public static inline final AREA:String = "area";
+	public static inline final VOLUME:String = "volume";
+	public static inline final ANGLE:String = "angle";
+	public static inline final TIME:String = "time";
+	public static inline final FREQUENCY:String = "frequency";
+	public static inline final MASS:String = "mass";
+	public static inline final FORCE:String = "force";
+	public static inline final ENERGY:String = "energy";
+	public static inline final TORQUE:String = "torque";
+	public static inline final POWER:String = "power";
+	public static inline final PRESSURE:String = "pressure";
+	public static inline final VOLTAGE:String = "voltage";
+	public static inline final CURRENT:String = "current";
+	public static inline final STIFFNESS:String = "stiffness";
+	public static inline final ROTATIONAL_STIFFNESS:String = "rotational_stiffness";
+	public static inline final DAMPING:String = "damping";
+	public static inline final LINEAR_VELOCITY:String = "linear_velocity";
+	public static inline final ANGULAR_VELOCITY:String = "angular_velocity";
+	public static inline final LINEAR_ACCELERATION:String = "linear_acceleration";
+	public static inline final ANGULAR_ACCELERATION:String = "angular_acceleration";
 
 	/** Build a fresh SI expression context (canonical length `m`, angle `rad`, time `s`). */
 	public static function si():Context return registerSi(new Context());

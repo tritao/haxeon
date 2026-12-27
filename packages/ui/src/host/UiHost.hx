@@ -49,19 +49,19 @@ class UiHost {
 	 * also reads its flags from the command line (`HostDiagnostics.withArguments`) and throws for one it cannot apply. A
 	 * failure of the application is a `UiHostError`, given to `options.onError` and then thrown.
 	 */
-	public static function run(escaping create:DesktopUiHostContext->UiApplication, options:UiHostOptions):Void {
+	public static function run(escaping create:(DesktopUiHostContext) -> UiApplication, options:UiHostOptions):Void {
 		var runtimeOptions = configure(create, options);
 		Runtime.launch(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
 	/** Opens a UI application for a desktop runner that supplies ticks, such as live mode. */
-	public static function open(escaping create:DesktopUiHostContext->UiApplication,
+	public static function open(escaping create:(DesktopUiHostContext) -> UiApplication,
 			options:UiHostOptions):AppLaunch {
 		var runtimeOptions = configure(create, options);
 		return Runtime.openApp(runtime -> HostedUiApp(runtime, options, create), runtimeOptions);
 	}
 
-	static function configure(create:DesktopUiHostContext->UiApplication, options:UiHostOptions):RuntimeOptions {
+	static function configure(create:(DesktopUiHostContext) -> UiApplication, options:UiHostOptions):RuntimeOptions {
 		if (options == null || create == null)
 			throw BindingError.invalidArgument("UiHost.run", "UI options and an application factory are required");
 		options.validate();
@@ -77,7 +77,7 @@ class UiHost {
 /** Adapts a UI application to the platform's acquired-frame loop. */
 internal class HostedUiApp implements App {
 	final options:UiHostOptions;
-	final create:DesktopUiHostContext->UiApplication;
+	final create:(DesktopUiHostContext) -> UiApplication;
 	final surface:Surface;
 	/** What `surface` was last told of `UiHostContext.overlapFrames`. */
 	var overlappingFrames = false;
@@ -111,7 +111,8 @@ internal class HostedUiApp implements App {
 	var recording:Null<EventRecording>;
 	#end
 
-	public function new(runtime:Runtime, options:UiHostOptions, escaping create:DesktopUiHostContext->UiApplication) {
+	public function new(runtime:Runtime, options:UiHostOptions,
+			escaping create:(DesktopUiHostContext) -> UiApplication) {
 		this.options = options;
 		this.create = create;
 		logicalWidth = options.width;
@@ -258,8 +259,8 @@ internal class HostedUiApp implements App {
 			defer frameGc.endFrame();
 			// The frame reads the animations' wait below, so one that starts by waiting needs no frame request.
 			var app = ui.app();
-			var animations = app == null ? null : app.context().animations;
-			if (animations != null) animations.beginHostWaitScope();
+			var animations = app?.context()?.animations;
+			animations?.beginHostWaitScope();
 			defer if (animations != null) skippedFrameRequest = animations.endHostWaitScope();
 			rendered = ui.render(tick.timeSeconds, false, acquired);
 			recorder.submitted(rendered);
@@ -282,7 +283,7 @@ internal class HostedUiApp implements App {
 		var onFrameRendered = options.onFrameRendered;
 		if (onFrameRendered != null) onFrameRendered();
 		var renderedApp = ui.app();
-		var appContext = renderedApp == null ? null : renderedApp.context();
+		var appContext = renderedApp?.context();
 		if (appContext != null) {
 			var animationWait = appContext.animationWaitSeconds();
 			animationAt = animationWait < 0 ? -1.0 : now + animationWait;
@@ -294,13 +295,15 @@ internal class HostedUiApp implements App {
 		if (contentReady) {
 			recorder.contentReady();
 			var activeScript = script;
-			if (activeScript != null) activeScript.start(now);
+			activeScript?.start(now);
 		}
 		recorder.finishFrame(ui, false, recorder.finishedAt());
 		if (recorder.elapsed() && (script == null || script.complete))
 			captureToken = acquired.token();
 		#end
-		if (appContext != null && appContext.needsAnimationFrame) surface.requestFrame();
+		if (appContext != null && appContext.needsAnimationFrame) {
+			surface.requestFrame();
+		}
 		// The application's own clock, such as a running simulation, changes what it shows without input.
 		else {
 			var continuous = options.continuousFrames;
@@ -350,7 +353,7 @@ internal class HostedUiApp implements App {
 		if (nextInput != null) wake = wake.min(nextInput);
 		if (nextFrame >= 0.0) wake = wake.min((nextFrame - now).max(0.0));
 		var currentApp = ui.app();
-		var appContext = currentApp == null ? null : currentApp.context();
+		var appContext = currentApp?.context();
 		if (appContext != null) {
 			appContext.flushDeferredAccessibility(now);
 			var axAt = appContext.nextAccessibilityFlushAt();
@@ -383,11 +386,13 @@ internal class HostedUiApp implements App {
 		if (error != null) {
 			#if !wasm
 			var trace = recording;
-			if (trace != null) trace.failure(error, ui.app());
+			trace?.failure(error, ui.app());
 			#end
 			var notify = options.onError;
 			defer {
-				if (notify != null) notify(error);
+				if (notify != null) {
+					notify(error);
+				}
 				#if !wasm
 				else {
 					var stderr = Stdio.stderr();
@@ -454,12 +459,12 @@ internal class HostedUiApp implements App {
 		}
 		defer for (load in loads)
 			load.cancel();
-		defer if (resize != null) resize.dispose();
+		defer resize?.dispose();
 		#if !wasm
-		defer if (captureSubscription != null) captureSubscription.dispose();
-		defer if (traceSubscription != null) traceSubscription.dispose();
-		defer if (windowEvents != null) windowEvents.dispose();
-		defer if (recording != null) recording.stop(ui != null && ui.error != null ? 1 : 0);
+		defer captureSubscription?.dispose();
+		defer traceSubscription?.dispose();
+		defer windowEvents?.dispose();
+		defer recording?.stop(ui != null && ui.error != null ? 1 : 0);
 		if (recorder != null) {
 			defer recorder.stopCensus();
 			if (recorder.enabled && frameLimit != null && frameLimit.reached) recorder.write(context.window, ui);

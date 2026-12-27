@@ -78,7 +78,7 @@ class IrNullFoldFacts {
 
 	/** Whether both write values to the same globals and fields. */
 	public static function sameWrites(a:IrNullFoldFacts, b:IrNullFoldFacts):Bool
-		return a == b || a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields);
+		return a == b || (a.opaque == b.opaque && sameSymbols(a.globals, b.globals) && sameSymbols(a.fields, b.fields));
 
 	/** The class a receiver of `type` is an object of, or null when it is no object of a class. */
 	public static function classOf(type:IrType):Null<String>
@@ -364,8 +364,8 @@ class IrWholeProgramNullFold {
 			session.current.receivedRun = received;
 			session.current.sentRun = runNumber;
 			if (changes != null) {
-				var prevSent = !session.checks && dirty != null && prev != null && prev.sentRun != 0
-					&& prev.pruneOut.length == session.current.pruneOut.length ? prev.sentRun : 0;
+				var prevSent = (!session.checks && dirty != null && prev != null && prev.sentRun != 0
+					&& prev.pruneOut.length == session.current.pruneOut.length) ? prev.sentRun : 0;
 				changes.produced(runNumber, prevSent, prevSent != 0 ? dirty : null, program.functions.length);
 			}
 		}
@@ -605,9 +605,9 @@ class IrWholeProgramNullFold {
 				keptOut = prev.pruneKeptOut[round],
 				ok = true,
 				dirty:Array<Int> = [];
-			var fastChanged = stageRun != null && stageRun.since != 0
+			var fastChanged = (stageRun != null && stageRun.since != 0
 				&& (round == 0 ? stageRun.since == prev.receivedRun
-				: round < prev.pruneRuns.length && stageRun.since == prev.pruneRuns[round])
+				: round < prev.pruneRuns.length && stageRun.since == prev.pruneRuns[round]))
 				? stageRun.changed : null;
 			var scanCount = fastChanged != null ? fastChanged.length : before;
 			for (pos in 0...scanCount) {

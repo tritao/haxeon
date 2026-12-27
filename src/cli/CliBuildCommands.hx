@@ -283,7 +283,7 @@ class CliBuildCommands {
 			if (consoleRelease && options.gcConcurrentMark)
 				throw new UsageError('Option "--gc-concurrent-mark" is only available for host development builds');
 			// A watch patches the app in the live host when its entry class has the host's entry points, unless told to restart.
-			var live = options.patchable || options.watch && !options.restart && watchesLive(project, options);
+			var live = options.patchable || (options.watch && !options.restart && watchesLive(project, options));
 			var buildDirectory = ProjectBuild.outputDirectory(project, instrument);
 			// A program compiled ahead of time is C, written at `main.c/`.
 			var output = options.output == null
@@ -625,8 +625,8 @@ class CliBuildCommands {
 			throw new UsageError("The Android live-patch host requires development build mode");
 		if (app == null && !options.compilerOnly)
 			throw new UsageError("Packaging for Android requires an app with an Android runner");
-		var runner = app != null
-			&& !options.compilerOnly ? AppRunner.runnerDirectory(project, app, home, "android") : null,
+		var runner = (app != null
+			&& !options.compilerOnly) ? AppRunner.runnerDirectory(project, app, home, "android") : null,
 			applicationId = app == null ? null : app.id;
 		CliToolchainCommands.configureAndroidEnvironment(home);
 		// A watch keeps the session so edits reach the compiler worker that built the module.
@@ -946,7 +946,7 @@ class CliBuildCommands {
 	/**
 		A variable's value that stays valid after the variable is set again. On HashLink for Windows, Sys.getEnv returns a
 		String over the C runtime's own copy of the value, which Sys.putEnv frees.
-	**/
+	 **/
 	static function environmentCopy(name:String):Null<String> {
 		var value = Sys.getEnv(name);
 		return value == null ? null : haxe.io.Bytes.ofString(value).toString();

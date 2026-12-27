@@ -31,7 +31,7 @@ class TextOffsetMap {
 
 	/** A map over `value`, with `boundaries` as its grapheme boundaries when given, or the built-in rules otherwise. */
 	public function new(value:String, ?boundaries:Array<Int>) {
-		text = value == null ? "" : value;
+		text = value ?? "";
 		utf8Bytes = Bytes.ofString(text);
 		// Sized once for the most code points the bytes can hold and trimmed after: storing by index costs a fraction
 		// of a push per value, and a large document has millions.
@@ -56,11 +56,12 @@ class TextOffsetMap {
 		utf8ByteLength = utf8Bytes.length;
 		paragraphStarts = [0];
 		paragraphEnds = [];
-		for (codepointOffset in 0...codepoints.length)
+		for (codepointOffset in 0...codepoints.length) {
 			if (codepoints[codepointOffset] == 0x0a) {
 				paragraphEnds.push(codepointOffset);
 				paragraphStarts.push(codepointOffset + 1);
 			}
+		}
 		paragraphEnds.push(codepointCount);
 		graphemeBoundaries = null;
 		if (boundaries != null)
@@ -161,7 +162,7 @@ class TextOffsetMap {
 		var last:Int = end;
 		checkRange(first, last);
 		var source = utf8Bytes;
-		var insert = Bytes.ofString(replacement == null ? "" : replacement);
+		var insert = Bytes.ofString(replacement ?? "");
 		var byteStart = codepointToUtf8[first];
 		var byteEnd = codepointToUtf8[last];
 		var tailLength = source.length - byteEnd;
@@ -185,8 +186,8 @@ class TextOffsetMap {
 		var first:Int = start;
 		var last:Int = end;
 		checkRange(first, last);
-		var inserted = TextOffsetMap(replacement == null ? "" : replacement);
-		var next = nextValue == null ? replaceCodepoints(first, last, replacement) : nextValue;
+		var inserted = TextOffsetMap(replacement ?? "");
+		var next = nextValue ?? replaceCodepoints(first, last, replacement);
 		var oldCount = codepointCount;
 		var removedCount = last - first;
 		var codepointDelta = inserted.codepointCount - removedCount;
@@ -345,8 +346,9 @@ class TextOffsetMap {
 	 */
 	public function setGraphemeBoundaries(boundaries:Array<Int>):Void {
 		if (boundaries == null || boundaries.length == 0 || boundaries[0] != 0
-			|| boundaries[boundaries.length - 1] != codepointCount)
+			|| boundaries[boundaries.length - 1] != codepointCount) {
 			throw Exception("Grapheme boundaries must include the string bounds");
+		}
 		var copy:Array<Int> = [];
 		var previous = -1;
 		for (boundary in boundaries) {
@@ -365,8 +367,9 @@ class TextOffsetMap {
 		var last:Int = end;
 		checkRange(first, last);
 		if (boundaries == null || boundaries.length == 0 || boundaries[0] != first
-			|| boundaries[boundaries.length - 1] != last)
+			|| boundaries[boundaries.length - 1] != last) {
 			throw Exception("Grapheme range boundaries must include the range bounds");
+		}
 		var previous = first - 1;
 		for (boundary in boundaries) {
 			if (boundary < first || boundary > last || boundary <= previous)
@@ -697,17 +700,18 @@ class TextOffsetMap {
 		// UAX #29 GB6-GB8: L × (L|V|LV|LVT),
 		// V|LV × (V|T), and T|LVT × T. `hangulType()` uses
 		// 3 for both T and LVT, and 4 for LV.
-		return previousType == 1 && (currentType == 1 || currentType == 2 || currentType == 3 || currentType == 4)
-			|| (previousType == 2 || previousType == 4) && (currentType == 2 || currentType == 3) || previousType == 3
-			&& currentType == 3;
+		return (previousType == 1 && (currentType == 1 || currentType == 2 || currentType == 3 || currentType == 4))
+			|| ((previousType == 2 || previousType == 4) && (currentType == 2 || currentType == 3))
+			|| (previousType == 3
+			&& currentType == 3);
 	}
 
 	static function hangulType(value:Int):Int {
-		if (value >= 0x1100 && value <= 0x115f || value >= 0xa960 && value <= 0xa97c)
+		if ((value >= 0x1100 && value <= 0x115f) || (value >= 0xa960 && value <= 0xa97c))
 			return 1;
-		if (value >= 0x1160 && value <= 0x11a7 || value >= 0xd7b0 && value <= 0xd7c6)
+		if ((value >= 0x1160 && value <= 0x11a7) || (value >= 0xd7b0 && value <= 0xd7c6))
 			return 2;
-		if (value >= 0x11a8 && value <= 0x11ff || value >= 0xd7cb && value <= 0xd7fb)
+		if ((value >= 0x11a8 && value <= 0x11ff) || (value >= 0xd7cb && value <= 0xd7fb))
 			return 3;
 		if (value >= 0xac00 && value <= 0xd7a3)
 			return (value - 0xac00) % 28 == 0 ? 4 : 3;
@@ -729,8 +733,9 @@ class TextOffsetMap {
 			value = (value << 6) | (next & 0x3f);
 		}
 		if ((count == 2 && value < 0x80) || (count == 3 && value < 0x800) || (count == 4 && value < 0x10000)
-			|| value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff))
+			|| value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) {
 			throw Exception("Invalid UTF-8 text");
+		}
 		return value;
 	}
 
@@ -747,13 +752,14 @@ class TextOffsetMap {
 		if (count >= 3) {
 			var second = bytes.get(offset + 1);
 			if ((first == 0xe0 && second < 0xa0) || (first == 0xed && second >= 0xa0)
-				|| (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90))
+				|| (first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90)) {
 				throw Exception("Invalid UTF-8 text");
+			}
 		}
 		return offset + count;
 	}
 
 	static function utf8Width(first:Int):Int
-		return first < 0x80 ? 1 : first >= 0xc2 && first <= 0xdf ? 2 : first >= 0xe0
-			&& first <= 0xef ? 3 : first >= 0xf0 && first <= 0xf4 ? 4 : 0;
+		return first < 0x80 ? 1 : first >= 0xc2 && first <= 0xdf ? 2 : (first >= 0xe0
+			&& first <= 0xef) ? 3 : first >= 0xf0 && first <= 0xf4 ? 4 : 0;
 }

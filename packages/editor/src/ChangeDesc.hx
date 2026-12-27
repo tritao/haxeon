@@ -65,7 +65,6 @@ class ChangeDesc {
 		get return sections.length == 0 || (sections.length == 2 && sections[1] < 0);
 	}
 
-
 	function new(final sections:Array<Int>) {
 		var before = 0;
 		var after = 0;
@@ -102,8 +101,9 @@ class ChangeDesc {
 		var position = 0;
 		for (span in spans) {
 			if (span.start < position || span.end < span.start || span.end > documentLength
-				|| span.insertedLength < 0)
+				|| span.insertedLength < 0) {
 				throw Exception("Change replacements must be ascending, non-overlapping and inside the document");
+			}
 			appendKeep(builder, span.start - position);
 			appendReplace(builder, span.end - span.start, span.insertedLength);
 			position = span.end;
@@ -136,8 +136,9 @@ class ChangeDesc {
 				if (mode != MapMode.Simple && endA >= position
 					&& ((mode == MapMode.TrackDel && posA < position && endA > position)
 					|| (mode == MapMode.TrackBefore && posA < position)
-					|| (mode == MapMode.TrackAfter && endA > position)))
+					|| (mode == MapMode.TrackAfter && endA > position))) {
 					return null;
+				}
 				if (endA > position || (endA == position && assoc < 0 && oldLength == 0))
 					return position == posA || assoc < 0 ? posB : posB + inserted;
 				posB += inserted;
@@ -170,7 +171,7 @@ class ChangeDesc {
 
 	/** Reports whether any changed section touches `from...to` or strictly covers it. */
 	public function touchesRange(from:Int, ?to:Int):RangeTouch {
-		var last = to == null ? from : to;
+		var last = to ?? from;
 		var position = 0;
 		var index = 0;
 		while (index < sections.length && position <= last) {
@@ -288,8 +289,9 @@ class ChangeDesc {
 		if (length <= 0)
 			return;
 		var last = sections.length - 2;
-		if (last >= 0 && sections[last + 1] < 0)
+		if (last >= 0 && sections[last + 1] < 0) {
 			sections[last] += length;
+		}
 		else {
 			sections.push(length);
 			sections.push(-1);

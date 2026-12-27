@@ -14,6 +14,6 @@ class IrSwitch {
 	}
 
 	/** `targets` with every block renamed by `rename`. */
-	public static function mapTargets(targets:Array<Int>, rename:Int->Int):Array<Int>
+	public static function mapTargets(targets:Array<Int>, rename:(Int) -> Int):Array<Int>
 		return [for (target in targets) rename(target)];
 }

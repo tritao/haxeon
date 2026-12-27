@@ -48,8 +48,12 @@ class InteractionStateStore implements Disposable {
 		if (dependsOn.isEmpty() || !ReactiveRuntime.isTracking())
 			return entry == null ? StyleState.empty() : entry.after;
 		if (entry == null) entry = add(id.value);
-		for (field in 0...InteractionEntry.FieldCount) if ((dependsOn.rawValue
-			& InteractionEntry.fieldStates(field).rawValue) != 0) entry.recordFieldRead(field);
+		for (field in 0...InteractionEntry.FieldCount) {
+			if ((dependsOn.rawValue
+				& InteractionEntry.fieldStates(field).rawValue) != 0) {
+				entry.recordFieldRead(field);
+			}
+		}
 		return entry.after;
 	}
 
@@ -78,8 +82,9 @@ class InteractionStateStore implements Disposable {
 		var changed = entry.after.rawValue ^ value.rawValue;
 		entry.after = value;
 		revision++;
-		for (field in 0...InteractionEntry.FieldCount)
+		for (field in 0...InteractionEntry.FieldCount) {
 			if ((changed & InteractionEntry.fieldStates(field).rawValue) != 0) entry.wakeFieldReaders(field);
+		}
 	}
 
 	function add(id:Int):InteractionEntry {
@@ -136,7 +141,7 @@ class InteractionStateStore implements Disposable {
 
 /** One widget's states: the reactive source its readers subscribe to, and its pending change in this frame. */
 @:allow(haxeon.ui.core.InteractionStateStore) internal class InteractionEntry extends ObservableSource {
-	public static inline var FieldCount = 4;
+	public static inline final FieldCount = 4;
 
 	static final Authored:StyleState = StyleState.Disabled | StyleState.Selected | StyleState.Checked;
 
@@ -168,7 +173,9 @@ class InteractionStateStore implements Disposable {
 		& ~StyleState.Hovered.rawValue) == 0;
 
 	function hasReaders():Bool {
-		for (field in 0...FieldCount) if (hasFieldReaders(field)) return true;
+		for (field in 0...FieldCount) {
+			if (hasFieldReaders(field)) return true;
+		}
 		return false;
 	}
 }

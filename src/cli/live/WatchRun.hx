@@ -49,7 +49,7 @@ class WatchRun {
 
 	public static function run(initial:ResolvedProject, runtime:String, output:String, arguments:Array<String>,
 			liveHost:Null<String>, entry:String,
-			profiling:Null<WatchProfiling>, rebuild:WatchChange->Null<ResolvedProject>, verbosity:Verbosity,
+			profiling:Null<WatchProfiling>, rebuild:(WatchChange) -> Null<ResolvedProject>, verbosity:Verbosity,
 			?session:build.BuildSession, runner:Bool = false, instrument:Bool = false,
 			gcConcurrentMark:Bool = false, color:Bool = false):Int {
 		var backend = Watcher.backend();
@@ -262,7 +262,7 @@ class WatchRun {
 	/**
 		`events` and those that follow them until no notification has arrived for a moment. Bounded, so a tree that never goes
 		quiet (an app logging under the root) still compiles.
-	**/
+	 **/
 	public static function coalesce(watcher:Watcher, events:Array<WatchEvent>):Array<WatchEvent> {
 		var quiet = Sys.time() + MAX_COALESCE_SECONDS;
 		while (Sys.time() < quiet) {
@@ -283,7 +283,7 @@ class WatchRun {
 	/**
 		A watcher of `directories` (a recursive one with everything under it) but the project's build output, which changes on
 		every build and is never an edit; null when they cannot all be watched, and the loop polls instead.
-	**/
+	 **/
 	public static function openWatcher(directories:Array<{path:String, recursive:Bool}>,
 			project:ResolvedProject):Null<Watcher> {
 		var watcher = switch Watcher.open() {
@@ -383,7 +383,7 @@ class WatchRun {
 		process runs: a read of the log before then would take the previous app's output for the new one's and skip as
 		much of the new output. On Windows it also waits out the old app: taskkill /F returns before it has closed its
 		handles, and while it still holds the log the new cmd.exe redirection fails and the relaunch exits at once.
-	**/
+	 **/
 	static function releaseLog(path:String):Void {
 		var deadline = Sys.time() + 10.0;
 		while (true) {
@@ -480,7 +480,7 @@ class WatchRun {
 	/**
 		Each watched file's modification time and size. One stat per file: the same scan with `exists` and `isDirectory`
 		before each stat made four calls per file and took ~105 ms for the editor's 1,224 files, twice per save.
-	**/
+	 **/
 	public static function snapshot(project:ResolvedProject, ?target:Target,
 			instrument:Bool = false):Map<String, String> {
 		var result:Map<String, String> = [];
@@ -527,7 +527,7 @@ class WatchRun {
 		is gone); a new file is added when a snapshot would list it (a Haxe source under a source root, a shader under a shader
 		root, or a declared FFI, native or CMake input); other paths (the app's logs, editor backups) are not the project's.
 		A poll still compares everything whenever no notification arrives, which bounds what a missed notification costs.
-	**/
+	 **/
 	static function refresh(project:ResolvedProject, before:Map<String, String>,
 			events:Array<WatchEvent>, instrument:Bool):Null<Map<String, String>> {
 		if (events.length > MAX_CHANGES)
@@ -661,7 +661,7 @@ class WatchRun {
 		A file's modification time and size, and for a file modified in the last `RACY_SECONDS` its content's digest too (`sameFile`).
 		The time has a resolution of one second, so a save of the same size within the second of the one before it (one digit for
 		another) would otherwise look unchanged and never be built.
-	**/
+	 **/
 	static function signature(path:String, stat:sys.FileStat):String {
 		var modified = stat.mtime.getTime(), text = '$modified:${stat.size}';
 		if (Date.now().getTime() - modified >= RACY_SECONDS * 1000.0)
@@ -684,7 +684,7 @@ class WatchRun {
 		Whether the file at `path` is unchanged from its signature in an earlier snapshot (`before`) to a later one (`after`). With
 		the same time and size, an earlier signature without a digest was taken once no write could share that time any more, so the
 		file is unchanged; one with a digest is compared with the later digest, or with the file's when the later has none.
-	**/
+	 **/
 	static function sameFile(path:String, before:Null<String>, after:Null<String>):Bool {
 		if (before == after)
 			return true;

@@ -19,8 +19,7 @@ import haxeon.ui.semantics.Semantics;
 
 /** Font-independent vector icon rendered from an embedded typed path. */
 struct Icon implements View implements Equatable {
-	static final SlotKey = haxeon.ui.core.Key("icon");
-
+	static final SlotKey = Key("icon");
 
 	/** Which icon it shows. */
 	public final name:IconName;
@@ -38,7 +37,7 @@ struct Icon implements View implements Equatable {
 	public function new(name:IconName, ?size:Length, ?color:Color, ?label:String) {
 		if (size != null && size.amount <= 0.0) throw Exception("Icons require a positive size");
 		this.name = name;
-		this.size = size == null ? Length.rem(1.0) : size;
+		this.size = size ?? Length.rem(1.0);
 		this.color = color;
 		this.label = label;
 	}
@@ -49,7 +48,7 @@ struct Icon implements View implements Equatable {
 			var node = context.createNode(context.rootId("icon"), LayoutVisualKind.Custom,
 				LayoutStyle {width = LayoutAxis.fixed(side), height = LayoutAxis.fixed(side)});
 			node.hitTestSelf = false;
-			var paintColor = color == null ? context.theme.tokens.textPrimary : color;
+			var paintColor = color ?? context.theme.tokens.textPrimary;
 			node.onPaint((canvas, geometry:ResolvedLayoutItem) -> {
 				if (geometry.width <= 0.0 || geometry.height <= 0.0) return;
 				canvas.save();

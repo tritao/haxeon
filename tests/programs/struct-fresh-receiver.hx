@@ -149,7 +149,7 @@ function main():Int {
 		});
 		return 5;
 	}
-		catch (error:Dynamic) if (error != "expected") return 6;
+	catch (error:Dynamic) if (error != "expected") return 6;
 	#if !wasm
 	SnapshotEvents.calls = 0;
 	var caught = false;

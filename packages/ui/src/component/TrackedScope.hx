@@ -22,9 +22,11 @@ struct TrackedScope implements View implements Equatable {
 	final scope:TrackedBody;
 
 	/** A scope keyed `key` that runs `body` again on its own when what it read changes. */
-	public function new(key:String, escaping body:Void->View, ?style:LayoutStyle) {
+	public function new(key:String, escaping body:() -> View, ?style:LayoutStyle) {
 		if (key == null || key.isEmpty()
-			|| body == null) throw Exception("A re-running scope needs a key and body");
+			|| body == null) {
+			throw Exception("A re-running scope needs a key and body");
+		}
 		this.key = Key(key);
 		scope = TrackedBody(body, style);
 	}
@@ -37,9 +39,9 @@ struct TrackedScope implements View implements Equatable {
 /** The component a `TrackedScope` mounts: it runs the body and returns what the body describes. */
 private struct TrackedBody implements Component implements Equatable {
 	// What the body shows is what this function returns, so a new function is a new description.
-	final describeView:Builder<Void->View>;
+	final describeView:Builder<() -> View>;
 
-	public function new(escaping body:Void->View, final style:Null<LayoutStyle>) {
+	public function new(escaping body:() -> View, final style:Null<LayoutStyle>) {
 		describeView = Builder(body);
 	}
 

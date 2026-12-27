@@ -61,8 +61,7 @@ class KeyPathOperations {
 				b.emitField(receiverId, "$display", TString, span);
 			case TKeyPath(root, value, _) if (name == "get"):
 				if (arguments.length != 1)
-					throw new compiler.core.Diagnostic
-						.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
+					throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.CALL_FORM,
 						'KeyPath.get expects 1 argument, got ${arguments.length}', span));
 				var targetId = bodyTyper.coerceId(bodyTyper.typeArgumentId(arguments, 0, scope, root), root,
 					"key path root"),
@@ -85,7 +84,7 @@ class KeyPathOperations {
 					'KeyPath.set expects 2 arguments, got ${arguments.length}',
 					span);
 				var definition = KeyPathTyping.knownId(session, b, receiverId);
-				if (!writable || definition != null && !definition.writable) {
+				if (!writable || (definition != null && !definition.writable)) {
 					var message = definition != null && definition.writeError != null
 						? definition.writeError : "Cannot write through a read-only KeyPath";
 					fail(StringTools.startsWith(message, "Cannot mutate a struct inside Observable")
@@ -182,8 +181,8 @@ class KeyPathOperations {
 				var parentId = b.exprArg0At(placeId),
 					name = b.stringAt(b.exprArg1At(placeId)),
 					parentType = b.exprTypeAt(parentId),
-					receiverId = session.relations.isValueClass(parentType)
-						|| session.relations.isNullableValueClass(parentType)
+					receiverId = (session.relations.isValueClass(parentType)
+						|| session.relations.isNullableValueClass(parentType))
 						? capturePlaceId(session, b, parentId, span) : holdId(session, b, parentId, "owner", span);
 				b.emitField(receiverId, name, b.exprTypeAt(placeId), b.exprSpanAt(placeId));
 			case KIndex:

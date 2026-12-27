@@ -4,7 +4,7 @@ package std;
 	The arguments a rest parameter (`function f(...values:Int)`) receives: `values[0]`, `values.length`, `for (value in
 	values)`. A call passes them packed in an array (`f(1, 2, 3)`), or passes an array as they are (`f(...array)`,
 	`Rest.of(array)`), which the rest then shares.
-**/
+ **/
 @:forward(length, iterator)
 @:arrayAccess
 abstract Rest<T>(Array<T>) from Array<T> {

@@ -12,14 +12,16 @@ class VulkanExtensions {
 	/** Queries and copies the instance extensions required by a window's presentation backend. */
 	public static function requiredInstanceExtensions(window:Window):Array<String> {
 		var result = NativeKitVulkan.getRequiredInstanceExtensions(window.nativeHandle());
-		if (result.status != Result.Ok)
+		if (result.status != Result.Ok) {
 			throw NativeKitStatus.failure(result.status, "vulkan.getRequiredInstanceExtensions",
 				NativeKit.nk_last_error());
+		}
 		var extensions:Array<String> = [];
 		for (extension in result.extensions) {
-			if (extension == null)
+			if (extension == null) {
 				throw BindingError.invalidData("VulkanExtensions.requiredInstanceExtensions",
 					"NativeKit returned a null Vulkan extension name");
+			}
 			extensions.push(extension);
 		}
 		return extensions;

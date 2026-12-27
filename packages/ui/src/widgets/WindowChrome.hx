@@ -11,7 +11,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind;
 	Annotates a view with native window-chrome behavior after it has been built.
 	Child regions are emitted after their parent, allowing client controls to
 	carve interactive holes out of a larger drag region.
-*/
+ */
 struct WindowChrome implements View implements Equatable {
 	static final SlotKey = haxeon.ui.core.Key("window-chrome");
 

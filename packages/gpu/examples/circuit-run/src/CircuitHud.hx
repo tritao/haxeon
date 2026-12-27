@@ -12,15 +12,15 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 
 class CircuitHud implements View {
-	public static inline var height = 56;
+	public static inline final height = 56;
 
 	final game:Circuit;
-	final soundEnabled:Void->Bool;
-	final restart:Void->Void;
-	final toggleSound:Void->Void;
+	final soundEnabled:() -> Bool;
+	final restart:() -> Void;
+	final toggleSound:() -> Void;
 
-	public function new(game:Circuit, @:escaping soundEnabled:Void->Bool, @:escaping restart:Void->Void,
-			@:escaping toggleSound:Void->Void) {
+	public function new(game:Circuit, @:escaping soundEnabled:() -> Bool, @:escaping restart:() -> Void,
+			@:escaping toggleSound:() -> Void) {
 		this.game = game;
 		this.soundEnabled = soundEnabled;
 		this.restart = restart;

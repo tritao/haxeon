@@ -103,8 +103,9 @@ class AudioBankEntry {
 	}
 
 	function ensureLive():Void {
-		if (disposed)
+		if (disposed) {
 			throw BindingError.invalidArgument("AudioBankEntry.ensureLive",
 				"Audio bank entry has been unloaded: " + name);
+		}
 	}
 }

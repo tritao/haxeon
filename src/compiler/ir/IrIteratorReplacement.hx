@@ -55,7 +55,7 @@ class IrIteratorReplacement {
 
 	/** The variables replaced, whose stores and phis are gone. */
 	public static function run(body:IrBody, rows:IrBodyBuilder, variables:IrSsaVariables, stores:Array<IrIteratorStore>,
-			isArgument:Int->Bool):Array<Int> {
+			isArgument:(Int) -> Bool):Array<Int> {
 		if (stores.length == 0)
 			return [];
 		return new IrIteratorReplacement(body, rows, variables, stores).replace(isArgument);
@@ -69,7 +69,7 @@ class IrIteratorReplacement {
 		return value;
 	}
 
-	function replace(isArgument:Int->Bool):Array<Int> {
+	function replace(isArgument:(Int) -> Bool):Array<Int> {
 		// What each iterator creation reads, and whether a function has a try.
 		var created:Map<Int, {array:IrValue, position:IrPosition}> = [];
 		for (block in 0...body.blockCount()) {

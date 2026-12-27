@@ -78,7 +78,7 @@ class LintMember {
 
 	/** The inputs of `project`, whose generated sources are made first; `read` gives a file of `files` as the project names it. */
 	public function new(name:String, project:ResolvedProject, layout:TargetLayout,
-			sourcesOf:CompilerInputs->Array<LintSource>, ?fileCache:Map<String, String>) {
+			sourcesOf:(CompilerInputs) -> Array<LintSource>, ?fileCache:Map<String, String>) {
 		this.name = name;
 		inline function readFile(path:String):String {
 			if (fileCache != null) {
@@ -184,8 +184,8 @@ class LintMember {
 		var scoped = ModulePath.inPackageRoot(relative, packageName, declared),
 			sDot = scoped.lastIndexOf("."),
 			scopedPkg = sDot < 0 ? "" : scoped.substr(0, sDot);
-		return scopedPkg == declared
-			&& (scopedPkg == packageName || StringTools.startsWith(scopedPkg, packageName + "."))
+		return (scopedPkg == declared
+			&& (scopedPkg == packageName || StringTools.startsWith(scopedPkg, packageName + ".")))
 			? scoped : null;
 	}
 
@@ -363,8 +363,8 @@ private class NameUses {
 	}
 
 	static function isNamePart(code:Int):Bool
-		return code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code || code == "_".code
-			|| code >= "0".code && code <= "9".code;
+		return (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code) || code == "_".code
+			|| (code >= "0".code && code <= "9".code);
 }
 
 /** Per-run caches shared across `LintGroup` construction within a single `SharedLint` call. */
@@ -608,7 +608,7 @@ private class LintGroup {
 	 * The members whose own analysis would find nothing and fail on nothing. Every member's modules are typed at once: a member
 	 * is clean when its part of that program is the program it has alone (`isOwn`), and no finding `findings` gives is in it.
 	 */
-	public function clean(stdlib:String, findings:AnalysisResult->Array<String>):Array<LintMember> {
+	public function clean(stdlib:String, findings:(AnalysisResult) -> Array<String>):Array<LintMember> {
 		var built = makeSharedCompiler(stdlib),
 			compiler = built.compiler,
 			options = built.options;
@@ -959,7 +959,7 @@ class SharedLint {
 
 	/** The members of `members` proven clean; `findings` gives the linted files the rule finds something in. */
 	public static function clean(members:Array<LintMember>, stdlib:String,
-			findings:AnalysisResult->Array<String>):Array<LintMember> {
+			findings:(AnalysisResult) -> Array<String>):Array<LintMember> {
 		var proven:Array<LintMember> = [],
 			pending = [for (member in members) if (member.modules.length > 0) member],
 			tried = 0,

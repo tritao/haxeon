@@ -84,12 +84,14 @@ internal class StructureTransaction {
 		final file = parent.file;
 		final close = parent.end - 1;
 		final start = file.lineStart(close);
-		if (start < 0) return {
-			file: file,
-			start: close,
-			end: close,
-			text: (file.bytes.get(close - 1) == 32 ? "" : " ") + [for (item in items) item.source].join(" ") + " "
-		};
+		if (start < 0) {
+			return {
+				file: file,
+				start: close,
+				end: close,
+				text: (file.bytes.get(close - 1) == 32 ? "" : " ") + [for (item in items) item.source].join(" ") + " "
+			};
+		}
 		final indent = file.slice(start, close);
 		final newline = start >= 2 && file.bytes.get(start - 2) == 13 ? "\r\n" : "\n";
 		var childIndent = indent + "  ";
@@ -147,21 +149,24 @@ internal class StructureTransaction {
 		});
 	}
 
-	public function apply(changes:Array<StructureEdit>, path:Block->String,
-			implicit:Null<Block->Array<String>>):Result<Document, Problem> {
+	public function apply(changes:Array<StructureEdit>, path:(Block) -> String,
+			implicit:Null<(Block) -> Array<String>>):Result<Document, Problem> {
 		// Record moves before deleting parents, regardless of command order.
-		for (change in changes) switch change {
-			case Move(block, parent):
-				if (!doc.owns(block) || !doc.owns(parent)) return Err(problem(block, "Stale block"));
-				if (block.id == null || doc.roots.contains(block))
-					return Err(problem(block, "Move requires a non-root block with an ID"));
-				if (importing(block)
-					&& Loader.directory(block.file.path) != Loader.directory(parent.file.path))
-					return Err(problem(block,
-						"Cannot move a block with imports to another directory: their paths are relative"));
-				_ = try carry(block);
-				transfers.push(block);
-			default:
+		for (change in changes) {
+			switch change {
+				case Move(block, parent):
+					if (!doc.owns(block) || !doc.owns(parent)) return Err(problem(block, "Stale block"));
+					if (block.id == null || doc.roots.contains(block))
+						return Err(problem(block, "Move requires a non-root block with an ID"));
+					if (importing(block)
+						&& Loader.directory(block.file.path) != Loader.directory(parent.file.path)) {
+						return Err(problem(block,
+							"Cannot move a block with imports to another directory: their paths are relative"));
+					}
+					_ = try carry(block);
+					transfers.push(block);
+				default:
+			}
 		}
 		for (change in changes) {
 			final block = switch change {
@@ -184,7 +189,9 @@ internal class StructureTransaction {
 					patches.push(deletion(target));
 				case Rename(target, index, label):
 					if (index < 0
-						|| index >= target.labelSpans.length) return Err(problem(target, "Missing block label"));
+						|| index >= target.labelSpans.length) {
+						return Err(problem(target, "Missing block label"));
+					}
 					final span = target.labelSpans[index];
 					patches.push({
 						file: target.file,
@@ -210,8 +217,8 @@ internal class StructureTransaction {
 	}
 
 	/** Point the references of surviving blocks at the new paths and IDs. */
-	function rewrite(candidate:Document, path:Block->String,
-			implicit:Null<Block->Array<String>>):Result<Document, Problem> {
+	function rewrite(candidate:Document, path:(Block) -> String,
+			implicit:Null<(Block) -> Array<String>>):Result<Document, Problem> {
 		// Existing siblings keep their order and new children are appended. Pair by survival,
 		// including anonymous blocks. Build the whole translation before handling swaps.
 		final pairs:Array<{before:Block, after:Block}> = [];
@@ -240,8 +247,10 @@ internal class StructureTransaction {
 			count(claimed, next);
 			if (old != next && owners.get(old) == 1) moved.set(old, next);
 			var i = 0;
-			for (child in pair.before.children) if (!removed.exists(child) && !transfers.contains(child)) {
-				pairs.push({before: child, after: pair.after.children[i++]});
+			for (child in pair.before.children) {
+				if (!removed.exists(child) && !transfers.contains(child)) {
+					pairs.push({before: child, after: pair.after.children[i++]});
+				}
 			}
 		}
 		final rewrites:Array<Patch> = [];
@@ -249,35 +258,43 @@ internal class StructureTransaction {
 			for (use in block.references) _ = try followPath(use, block.file, erased, moved, claimed, rewrites);
 			for (use in block.blockReferences) {
 				final id = renamedIds.get(use.id);
-				if (erasedIds.exists(use.id)) return Err(new Problem(use.start,
-					'Referenced block #${use.id} was deleted',
-					length: use.end - use.start, file: use.file));
-				if (id != null) rewrites.push({
-					file: use.file,
-					start: use.start,
-					end: use.end,
-					text: "#" + id
-				});
+				if (erasedIds.exists(use.id)) {
+					return Err(new Problem(use.start,
+						'Referenced block #${use.id} was deleted',
+						length: use.end - use.start, file: use.file));
+				}
+				if (id != null) {
+					rewrites.push({
+						file: use.file,
+						start: use.start,
+						end: use.end,
+						text: "#" + id
+					});
+				}
 			}
 			return Ok();
 		}
 		for (pair in pairs) {
-			if (implicit != null) for (ref in implicit(pair.before)) {
-				if (ref.startsWith("#")) {
-					final dot = ref.indexOf(".");
-					final id = dot < 0 ? ref.substring(1) : ref.substring(1, dot);
-					if (erasedIds.exists(id) || renamedIds.exists(id))
+			if (implicit != null) {
+				for (ref in implicit(pair.before)) {
+					if (ref.startsWith("#")) {
+						final dot = ref.indexOf(".");
+						final id = dot < 0 ? ref.substring(1) : ref.substring(1, dot);
+						if (erasedIds.exists(id) || renamedIds.exists(id))
+							return Err(problem(pair.before, 'Schema default still references $ref'));
+						continue;
+					}
+					final owner = ref.substring(0, ref.lastIndexOf("."));
+					if (erased.exists(owner) || moved.exists(owner))
 						return Err(problem(pair.before, 'Schema default still references $ref'));
-					continue;
 				}
-				final owner = ref.substring(0, ref.lastIndexOf("."));
-				if (erased.exists(owner) || moved.exists(owner))
-					return Err(problem(pair.before, 'Schema default still references $ref'));
 			}
 			_ = try follow(pair.after);
 			for (rule in pair.after.defaults) _ = try follow(rule);
 		}
-		for (file in candidate.files) for (rule in file.defaults) _ = try follow(rule);
+		for (file in candidate.files) {
+			for (rule in file.defaults) _ = try follow(rule);
+		}
 		return candidate.splice(rewrites);
 	}
 
@@ -294,16 +311,22 @@ internal class StructureTransaction {
 			return fail('Reference to ${next ?? owner} would match several blocks');
 		if (next == null) return Ok();
 		final parts = next.split(".");
-		if (parts.length != use.parts.length - 1 || ["true", "false", "null"].contains(parts[0]))
+		if (parts.length != use.parts.length - 1 || (switch parts[0] {
+			case "true" | "false" | "null": true;
+			default: false;
+		})) {
 			return fail('Cannot rewrite path to $next');
+		}
 		for (i in 0...parts.length) {
 			if (!Parser.identifier(parts[i])) return fail('Invalid reference path $next', i);
-			if (use.parts[i] != parts[i]) rewrites.push({
-				file: file,
-				start: use.spans[i].start,
-				end: use.spans[i].end,
-				text: parts[i]
-			});
+			if (use.parts[i] != parts[i]) {
+				rewrites.push({
+					file: file,
+					start: use.spans[i].start,
+					end: use.spans[i].end,
+					text: parts[i]
+				});
+			}
 		}
 		return Ok();
 	}

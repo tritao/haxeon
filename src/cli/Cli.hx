@@ -143,8 +143,8 @@ class Cli {
 
 	/** 2 for a usage error, 1 for a failure, 70 (EX_SOFTWARE) for an error the CLI did not expect. */
 	static function exitStatus(error:haxe.Exception):Int
-		return (error is UsageError)
-			|| (error is compiler.formatter.TokenPreservation.TokenMismatch)
+		return ((error is UsageError)
+			|| (error is compiler.formatter.TokenPreservation.TokenMismatch))
 			? 2 : (expectedFailure(error) ? 1 : 70);
 
 	/** `haxeon ffi import|audit|sync|check|project ...`: C/C++ header importer, ABI auditor, sync and HXI tools. */

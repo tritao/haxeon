@@ -27,7 +27,7 @@ class ExplorerSoak {
 	static final typed = ["a", "Z", "7", " ", "é", "👋", "مرحبا", "こんにちは"];
 
 	/** Frames the tour shows each page for, in each theme. */
-	static inline var TOUR_FRAMES_PER_PAGE = 3;
+	static inline final TOUR_FRAMES_PER_PAGE = 3;
 
 	/** The pages the walk shows, listed once rather than each frame, so the walk adds no allocations to the measured ones. */
 	final pages:Array<String>;
@@ -208,7 +208,7 @@ class ExplorerSoak {
 	}
 
 	/** Allocated bytes between two sampled call stacks: a frame allocates about a hundred kilobytes. */
-	static inline var ALLOCATION_SAMPLE_BYTES = 16384;
+	static inline final ALLOCATION_SAMPLE_BYTES = 16384;
 
 	function openRandomPage(explorer:UiExplorer):Void {
 		explorer.openPage(pages[below(pages.length)]);

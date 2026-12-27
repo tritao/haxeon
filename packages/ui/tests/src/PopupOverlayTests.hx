@@ -35,15 +35,16 @@ class PopupOverlayTests {
 		for (index in 3...40)
 			options.push(new SelectOption("item-" + index, "Item " + index, "item-" + index));
 		var selected = "one";
-		var onChange:String->Void = value -> {
+		var onChange:(String) -> Void = value -> {
 			selected = value;
 			changes++;
 		};
 		// The control is 160 wide, at its default height.
 		var style = new LayoutStyle {width = LayoutAxis.fixed(160), height = LayoutAxis.fixed(40)};
 		var control:View;
-		if (useSelect)
+		if (useSelect) {
 			control = new Select<String>(options, "one", onChange, style);
+		}
 		else {
 			style.clipHorizontal = true;
 			control = new ComboBox<String>(options, "one", onChange, style);
@@ -69,8 +70,9 @@ class PopupOverlayTests {
 		var listed:Null<RenderNode> = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.ListItem
-				&& node.semantics.label == "Two")
+				&& node.semantics.label == "Two") {
 				listed = node;
+			}
 		});
 		var option = listed;
 		if (option == null)
@@ -79,24 +81,25 @@ class PopupOverlayTests {
 		var x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
 		if (y <= 60)
 			throw new Exception("Dropdown fixture does not cross the clipped dock");
-		if (session.hitTest(x, y).indexOf(option.id.value) < 0)
+		if (!session.hitTest(x, y).contains(option.id.value))
 			throw new Exception("Hit testing lost the overlay behind the console or ancestor clip");
 		var offscreen:Null<RenderNode> = null;
 		tree.walk(node -> {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.ListItem
-				&& node.semantics.label == "Item 39")
+				&& node.semantics.label == "Item 39") {
 				offscreen = node;
+			}
 		});
 		var hidden = offscreen;
 		if (hidden == null)
 			throw new Exception("Missing offscreen option");
 		var hiddenBounds = hidden.globalBounds();
-		if (session.hitTest(x, hiddenBounds.y + 16).indexOf(hidden.id.value) >= 0)
+		if (session.hitTest(x, hiddenBounds.y + 16).contains(hidden.id.value))
 			throw new Exception("Offscreen option escaped its own scroll viewport");
 		var optionId = option.id.value;
 		view.modal = true;
 		tree = ui.submit(view, frame);
-		if (session.hitTest(x, y).indexOf(optionId) >= 0)
+		if (session.hitTest(x, y).contains(optionId))
 			throw new Exception("Background dropdown escaped a later modal dialog");
 		view.modal = false;
 		tree = ui.submit(view, frame);

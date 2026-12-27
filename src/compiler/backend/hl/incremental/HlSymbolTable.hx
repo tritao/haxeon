@@ -1429,7 +1429,7 @@ class HlSymbolTable {
 		return globalIndex(name) != null;
 
 	/** Visit the named globals added by this build's functions. */
-	public function eachNewGlobal(fromIndex:Int, visit:String->Void):Void {
+	public function eachNewGlobal(fromIndex:Int, visit:(String) -> Void):Void {
 		if (globalCount > fromIndex)
 			for (sym => index in globalEntries.indices)
 				if (index >= fromIndex && index < globalCount)

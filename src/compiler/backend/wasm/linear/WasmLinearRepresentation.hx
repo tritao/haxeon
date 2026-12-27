@@ -41,13 +41,13 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 	final scalarLocals:Null<WasmScalarLocals>;
 	final scalarResults:Map<Int, Array<Int>> = [];
 	final scalarResultTypes:Map<Int, Array<IrType>> = [];
-	final allocateLocal:Null<WasmValueType->Int>;
+	final allocateLocal:Null<(WasmValueType) -> Int>;
 
 	public final staticClosureDescriptors:Map<String, Int>;
 	public final closureAdapters:Null<WasmLinearClosureAdapters>;
 
 	public function new(layout:WasmLayout, allocator:Int, runtime:WasmLinearContext, ?scalarAbi:WasmScalarAbi,
-			?ir:IrBody, ?allocateLocal:WasmValueType->Int, ?staticClosureDescriptors:Map<String, Int>,
+			?ir:IrBody, ?allocateLocal:(WasmValueType) -> Int, ?staticClosureDescriptors:Map<String, Int>,
 			?closureAdapters:WasmLinearClosureAdapters) {
 		this.layout = layout;
 		this.allocator = allocator;
@@ -59,8 +59,8 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 		for (object in layout.program.objects)
 			if (object.isValue && object.nativeLayout == null)
 				valueObjects.set(object.name, true);
-		scalarLocals = scalarAbi == null
-			|| allocateLocal == null ? null : new WasmScalarLocals(ir, scalarAbi.isValue, physicalFields, valueType,
+		scalarLocals = (scalarAbi == null
+			|| allocateLocal == null) ? null : new WasmScalarLocals(ir, scalarAbi.isValue, physicalFields, valueType,
 			allocateLocal);
 		if (scalarAbi != null && allocateLocal != null && ir != null)
 			for (block in 0...ir.blockCount()) {
@@ -136,7 +136,7 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 				var out = ir.value(ir.output(row)), owner = ir.value(ir.operand(row, 0)), name = ir.symbol(row).name;
 				var candidate = localsMap.get(owner);
 				if (candidate == null) null;
-				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD)[];
+				else if (name == compiler.ir.IrReceiverCheck.CHECK_FIELD) [];
 				else [
 					LocalGet(requiredScalarField(candidate.fields, name)),
 					LocalSet(requiredScalarValue(locals, out.id))
@@ -702,20 +702,23 @@ class WasmLinearRepresentation implements WasmValueRepresentation implements Was
 			})) && scalar.size == 1) {
 				body.push(I32Store8(field.offset));
 				return body;
-			} else if ((switch (IrTypeTools.valueType(field.type)) {
+			}
+			if ((switch (IrTypeTools.valueType(field.type)) {
 				case I32: true;
 				default: false;
 			}) && scalar.size == 2) {
 				body.push(I32Store16(field.offset));
 				return body;
-			} else if ((switch (IrTypeTools.valueType(field.type)) {
+			}
+			if ((switch (IrTypeTools.valueType(field.type)) {
 				case I64: true;
 				default: false;
 			}) && scalar.size == 4) {
 				body.push(I32WrapI64);
 				body.push(I32Store(field.offset));
 				return body;
-			} else if ((switch (IrTypeTools.valueType(field.type)) {
+			}
+			if ((switch (IrTypeTools.valueType(field.type)) {
 				case F32: true;
 				default: false;
 			}) && scalar.size == 4) {

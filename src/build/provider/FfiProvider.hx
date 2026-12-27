@@ -36,7 +36,7 @@ class FfiProvider {
 	 *   fails when the `.hxi` is missing or warns clearly when an existing `.hxi` is stale.
 	 */
 	public static function syncProjectsAudits(projects:Array<ResolvedProject>, frozen:Bool,
-			runAudit:Array<String>->Int, ?displayPath:String->String, quiet:Bool = false,
+			runAudit:(Array<String>) -> Int, ?displayPath:(String) -> String, quiet:Bool = false,
 			?clangAvailable:() -> Bool):Void {
 		var hasAny = false;
 		for (project in projects)
@@ -90,8 +90,8 @@ class FfiProvider {
 	}
 
 	/** Convenience single-project overload of `syncProjectsAudits`. */
-	public static function syncProjectAudits(project:ResolvedProject, frozen:Bool, runAudit:Array<String>->Int,
-			?displayPath:String->String, quiet:Bool = false, ?clangAvailable:() -> Bool):Void
+	public static function syncProjectAudits(project:ResolvedProject, frozen:Bool, runAudit:(Array<String>) -> Int,
+			?displayPath:(String) -> String, quiet:Bool = false, ?clangAvailable:() -> Bool):Void
 		syncProjectsAudits([project], frozen, runAudit, displayPath, quiet, clangAvailable);
 	public static function action(resolvedPackage:ResolvedPackage, ffi:ResolvedFfiImport, context:LoweringContext,
 			actionId:ActionId,

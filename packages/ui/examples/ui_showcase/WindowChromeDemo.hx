@@ -53,10 +53,10 @@ class WindowChromeDemo implements Disposable {
 	var failure:Null<Exception>;
 	var renderedFrames:Int = 0;
 	var closeAfterFrames:Int = 0;
-	var diagnosticComplete:Null<Void->Void>;
-	static inline var WINDOW_POSITION_OFFSET:Int = 40;
-	static inline var MIN_WIDTH:Int = 480;
-	static inline var MIN_HEIGHT:Int = 300;
+	var diagnosticComplete:Null<() -> Void>;
+	static inline final WINDOW_POSITION_OFFSET:Int = 40;
+	static inline final MIN_WIDTH:Int = 480;
+	static inline final MIN_HEIGHT:Int = 300;
 
 	public static function open(runtime:Runtime,
 			graphicsApi:GraphicsApi, owner:Window, theme:Theme):WindowChromeDemo {
@@ -74,7 +74,9 @@ class WindowChromeDemo implements Disposable {
 
 	function initialize(runtime:Runtime, graphicsApi:GraphicsApi, owner:Window, theme:Theme):Void {
 		if (runtime == null || runtime.isDisposed() || owner == null
-			|| owner.isDisposed()) throw Exception("Window chrome demo requires a live runtime and owner window");
+			|| owner.isDisposed()) {
+			throw Exception("Window chrome demo requires a live runtime and owner window");
+		}
 
 		var windowOptions = NativeWindowOptions();
 		windowOptions.set_width(width);
@@ -104,7 +106,7 @@ class WindowChromeDemo implements Disposable {
 
 		fonts = FontCollection.create();
 		fonts.addDefaultFonts();
-		var demoContext = UiContext(null, fonts, theme == null ? Theme() : theme);
+		var demoContext = UiContext(null, fonts, theme ?? Theme());
 		context = demoContext;
 		renderer = Renderer.create();
 		frame = LayoutFrame(width, height);
@@ -151,7 +153,7 @@ class WindowChromeDemo implements Disposable {
 
 	public function renderedFrameCount():Int return renderedFrames;
 
-	public function enableDiagnosticRun(frameCount:Int, ?onComplete:Void->Void):Void {
+	public function enableDiagnosticRun(frameCount:Int, ?onComplete:() -> Void):Void {
 		closeAfterFrames = frameCount > 0 ? frameCount : 1;
 		diagnosticComplete = onComplete;
 	}
@@ -200,7 +202,9 @@ class WindowChromeDemo implements Disposable {
 	function renderFrame(framebufferWidth:Int, framebufferHeight:Int):Void {
 		var target = surface, frame = this.frame, ctx = context, activeRenderer = renderer, info = frameInfo;
 		if (!ready || disposed || ctx == null || activeRenderer == null || frame == null
-			|| info == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) return;
+			|| info == null || target == null || framebufferWidth <= 0 || framebufferHeight <= 0) {
+			return;
+		}
 		frame.setViewport(width, height);
 		frame.deltaSeconds = 1.0 / 60.0;
 		frame.pixelScale = scale;
@@ -224,8 +228,10 @@ class WindowChromeDemo implements Disposable {
 			position.out_y + WINDOW_POSITION_OFFSET,
 			width,
 			height);
-		if (status != Result.Ok) println("nativekit_ui_showcase window_chrome: could not place demo near owner: "
-			+ NativeKit.nk_last_error());
+		if (status != Result.Ok) {
+			println("nativekit_ui_showcase window_chrome: could not place demo near owner: "
+				+ NativeKit.nk_last_error());
+		}
 	}
 
 	function applySizeLimits(demoWindow:Window):Void {
@@ -235,8 +241,10 @@ class WindowChromeDemo implements Disposable {
 		limits.set_max_width(0);
 		limits.set_max_height(0);
 		var status = NativeKit.nk_window_set_size_limits(demoWindow.nativeHandle(), limits);
-		if (status != Result.Ok) throw NativeKitStatus.failure(status, "window.set_size_limits",
-			NativeKit.nk_last_error());
+		if (status != Result.Ok) {
+			throw NativeKitStatus.failure(status, "window.set_size_limits",
+				NativeKit.nk_last_error());
+		}
 	}
 
 	function buildRoot():View {
@@ -369,7 +377,7 @@ class WindowChromeDemo implements Disposable {
 			kind:WindowDecorationRegionKind, width:LayoutAxis, height:LayoutAxis):View return WindowChrome(kind,
 		SizedBox(Text(""), width, height));
 
-	static function chromeButton(label:String, key:String, @:escaping action:Void->Void, theme:Theme):Button {
+	static function chromeButton(label:String, key:String, @:escaping action:() -> Void, theme:Theme):Button {
 		var style = LayoutStyle {
 			width = LayoutAxis.fit(),
 			height = LayoutAxis.fixed(32.0),
@@ -394,14 +402,14 @@ class WindowChromeDemo implements Disposable {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
-		if (binding != null) binding.dispose();
-		if (frameSubscription != null) frameSubscription.dispose();
-		if (context != null) context.dispose();
-		if (renderer != null) renderer.dispose();
+		binding?.dispose();
+		frameSubscription?.dispose();
+		context?.dispose();
+		renderer?.dispose();
 		// The window releases its surface with it.
-		if (window != null) window.dispose();
+		window?.dispose();
 		window = null;
 		surface = null;
-		if (fonts != null) fonts.dispose();
+		fonts?.dispose();
 	}
 }

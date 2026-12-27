@@ -9,10 +9,10 @@ import std.text.StringBuilder;
 	the UI, the tools and the policy. All callbacks and events arrive on the
 	host's thread; the agent never blocks and holds no timers, so a host that
 	drives its own event pump needs nothing more than the transport's callbacks.
-**/
+ **/
 class Agent {
 	/** Receives every event. Set before `send`. */
-	public var onEvent:AgentEvent->Void = _ -> {};
+	public var onEvent:(AgentEvent) -> Void = _ -> {};
 
 	/** What the agent is doing now. */
 	public private(set) var state:AgentState = Idle;
@@ -109,8 +109,7 @@ class Agent {
 		var handle = options.provider.start(request, TurnSink(currentRun, turnText, turnCompleted, turnFailed));
 		if (currentRun == run && currentTurn == turn && state == Streaming)
 			inflight = handle;
-		else if (handle != null)
-			handle.cancel();
+		else handle?.cancel();
 	}
 
 	function turnText(token:Int, delta:String):Void {
@@ -212,9 +211,10 @@ class Agent {
 	}
 
 	function findTool(name:String):Null<AgentTool> {
-		for (tool in options.tools)
+		for (tool in options.tools) {
 			if (tool.name == name)
 				return tool;
+		}
 		return null;
 	}
 

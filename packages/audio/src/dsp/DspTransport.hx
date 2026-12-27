@@ -62,8 +62,10 @@ class DspTransport implements Disposable {
 	static function groupTracks(programs:Array<DspTransport>):Array<NativeDspTransportTrack> {
 		var tracks:Array<NativeDspTransportTrack> = [];
 		for (program in programs) {
-			if (program.disposed) throw BindingError.disposed("DspTransport.groupTracks",
-				"DSP transport has been disposed");
+			if (program.disposed) {
+				throw BindingError.disposed("DspTransport.groupTracks",
+					"DSP transport has been disposed");
+			}
 			var track = NativeDspTransportTrack();
 			track.set_engine(program.engine.nativeHandle());
 			track.set_program_id(program.id);
@@ -95,9 +97,10 @@ class DspTransport implements Disposable {
 	}
 	public function dispose():Void {
 		if (disposed) return;
-		if (!engine.isDisposed())
+		if (!engine.isDisposed()) {
 			AudioResult.check(NativeKitAudio.nk_audio_dsp_engine_retire_transport(engine.nativeHandle(), id),
 				"audio.dsp.transport.retire");
+		}
 		disposed = true;
 	}
 }

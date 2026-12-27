@@ -51,7 +51,6 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 	/** The shortest a pane in a stacked split can be dragged to, in logical pixels. */
 	public static inline final MinimumVerticalExtent = 80.0;
 
-
 	/** The layout: the panels and how they are split and grouped. */
 	public final model:DockWorkspaceModel;
 	/** The workspace's box. */
@@ -61,7 +60,7 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 	/** Available content width when the workspace sits beside application chrome. */
 	public final availableWidth:Null<Float>;
 	/** Optional fixed actions for a dock tab group, including single dock headers. */
-	public final headerActions:Null<Array<String>->String->Null<View>>;
+	public final headerActions:Null<(Array<String>, String) -> Null<View>>;
 	/** Application-owned action state included in retained pane keys. */
 	public final headerActionsRevision:String;
 	/** Expand a matching group vertically without changing the persisted dock tree. */
@@ -81,7 +80,7 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 			?style:LayoutStyle,
 			?availableHeight:Float,
 			?availableWidth:Float,
-			?headerActions:Array<String>->String->Null<View>,
+			?headerActions:(Array<String>, String) -> Null<View>,
 			headerActionsRevision:String = "",
 			?expandedGroup:Array<String>,
 			?hiddenPanels:Array<String>,
@@ -90,11 +89,14 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 		this.model = model;
 		this.style = defaultStyle().overriddenBy(style);
 		this.panelContents = Map();
-		if (panelContents != null) for (content in panelContents) {
-			if (content == null
-				|| this.panelContents.exists(content.panelId))
-				throw Exception("Dock workspace panel content IDs must be unique");
-			this.panelContents.set(content.panelId, content);
+		if (panelContents != null) {
+			for (content in panelContents) {
+				if (content == null
+					|| this.panelContents.exists(content.panelId)) {
+					throw Exception("Dock workspace panel content IDs must be unique");
+				}
+				this.panelContents.set(content.panelId, content);
+			}
 		}
 		this.availableHeight = availableHeight;
 		this.availableWidth = availableWidth;
@@ -113,16 +115,24 @@ struct DockWorkspace implements Stateful<DockWorkspaceState> implements Equatabl
 		if (model != other.model || availableHeight != other.availableHeight || availableWidth != other.availableWidth
 			|| headerActions != other.headerActions || headerActionsRevision != other.headerActionsRevision
 			|| zoomedPanel != other.zoomedPanel || !sameIds(expandedGroup, other.expandedGroup)
-			|| !sameIds(hiddenPanels, other.hiddenPanels) || std.Diff.mask(style, other.style) != 0) return false;
-		for (id => content in panelContents) if (other.panelContents.get(id) != content) return false;
-		for (id in other.panelContents.keys()) if (!panelContents.exists(id)) return false;
+			|| !sameIds(hiddenPanels, other.hiddenPanels) || std.Diff.mask(style, other.style) != 0) {
+			return false;
+		}
+		for (id => content in panelContents) {
+			if (other.panelContents.get(id) != content) return false;
+		}
+		for (id in other.panelContents.keys()) {
+			if (!panelContents.exists(id)) return false;
+		}
 		return true;
 	}
 
 	static function sameIds(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
 		if (a == null || b == null) return a == b;
 		if (a.length != b.length) return false;
-		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		for (index in 0...a.length) {
+			if (a[index] != b[index]) return false;
+		}
 		return true;
 	}
 
@@ -153,7 +163,7 @@ private class DockWorkspaceBuild {
 	final style:LayoutStyle;
 	final availableHeight:Null<Float>;
 	final availableWidth:Null<Float>;
-	final headerActions:Null<Array<String>->String->Null<View>>;
+	final headerActions:Null<(Array<String>, String) -> Null<View>>;
 	final headerActionsRevision:String;
 	final expandedGroup:Null<Array<String>>;
 	final hiddenPanels:Array<String>;
@@ -188,7 +198,7 @@ private class DockWorkspaceBuild {
 		var effectiveRoot = model.root;
 		var isZoomed = false;
 		var zoomed = zoomedPanel;
-		if (zoomed != null && model.isOpen(zoomed) && hiddenPanels.indexOf(zoomed) < 0) {
+		if (zoomed != null && model.isOpen(zoomed) && !hiddenPanels.contains(zoomed)) {
 			var leaf = model.root.subtreeFor(zoomed);
 			if (leaf != null) {
 				effectiveRoot = leaf;
@@ -197,16 +207,17 @@ private class DockWorkspaceBuild {
 		}
 		if (isZoomed) {
 			context.withSlotAt(baseSlot.child(PanelsKey), () -> {
-				for (id in model.root.panelIds())
+				for (id in model.root.panelIds()) {
 					if (!effectiveRoot.contains(id)) context.keepAliveAt(Key("panel:" + id), DockPanelView.Kind);
+				}
 			});
 		}
 		var content = buildNode(effectiveRoot,
 			context,
 			[],
 			"layout",
-			availableWidth == null ? context.viewportWidth : availableWidth,
-			availableHeight == null ? context.viewportHeight : availableHeight,
+			availableWidth ?? context.viewportWidth,
+			availableHeight ?? context.viewportHeight,
 			labelWidths);
 		var layout = SizedBox(content, LayoutAxis.grow(), LayoutAxis.grow());
 		var columnChildren:Array<Keyed> = [Keyed("content", layout)];
@@ -232,15 +243,19 @@ private class DockWorkspaceBuild {
 			case DockNode.Empty:
 				return Text("No panels");
 			case DockNode.Panel(panelId):
-				if (hiddenPanels.indexOf(panelId) >= 0) return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
-					LayoutAxis.fixed(0));
+				if (hiddenPanels.contains(panelId)) {
+					return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
+						LayoutAxis.fixed(0));
+				}
 				return paneView([panelId], panelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Tabs(panelIds, activePanelId):
 				if (hiddenPanels.length > 0) {
-					panelIds = panelIds == null ? [] : [for (id in panelIds) if (hiddenPanels.indexOf(id) < 0) id];
-					if (panelIds.length == 0) return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
-						LayoutAxis.fixed(0));
-					if (panelIds.indexOf(activePanelId) < 0) activePanelId = panelIds[0];
+					panelIds = panelIds == null ? [] : [for (id in panelIds) if (!hiddenPanels.contains(id)) id];
+					if (panelIds.length == 0) {
+						return haxeon.ui.widgets.layout.Spacer(LayoutAxis.fixed(0),
+							LayoutAxis.fixed(0));
+					}
+					if (!panelIds.contains(activePanelId)) activePanelId = panelIds[0];
 				}
 				return paneView(panelIds, activePanelId, nodeKey, availableWidth, labelWidths);
 			case DockNode.Split(axis, ratio, first, second):
@@ -279,14 +294,17 @@ private class DockWorkspaceBuild {
 			targets:DockPaneTargets):View {
 		var items:Array<TabItem> = [];
 		var visiblePanels:Array<DockPanelDescriptor> = [];
-		if (panelIds != null) for (panelId in panelIds) {
-			var descriptor = model.get(panelId);
-			if (descriptor != null) visiblePanels.push(descriptor);
+		if (panelIds != null) {
+			for (panelId in panelIds) {
+				var descriptor = model.get(panelId);
+				if (descriptor != null) visiblePanels.push(descriptor);
+			}
 		}
 		var selectedId = activePanelId == null && visiblePanels.length > 0 ? visiblePanels[0].id : activePanelId;
 		if (visiblePanels.length == 1
-			&& visiblePanels[0].headerMode == DockPanelHeaderMode.Content)
+			&& visiblePanels[0].headerMode == DockPanelHeaderMode.Content) {
 			return panelView(visiblePanels[0].id, availableWidth);
+		}
 		var allWidth = (visiblePanels.length - 1).max(0) * 4.0;
 		var selectedWidth = allWidth;
 		for (descriptor in visiblePanels) {
@@ -298,8 +316,8 @@ private class DockWorkspaceBuild {
 				? 28.0 + '${descriptor.badgeCount}'.codePointCount() * 6 : 0.0;
 			var labelledWidth = badgeWidth + iconWidth + (descriptor.icon == null ? 0.0 : 8.0) + labelWidth;
 			allWidth += labelledWidth;
-			selectedWidth += descriptor.id == selectedId
-				|| descriptor.icon == null ? labelledWidth : iconWidth + badgeWidth;
+			selectedWidth += (descriptor.id == selectedId
+				|| descriptor.icon == null) ? labelledWidth : iconWidth + badgeWidth;
 		}
 		var showAllLabels = visiblePanels.length <= 1 || allWidth <= availableWidth;
 		var showSelectedLabel = showAllLabels || selectedWidth <= availableWidth;
@@ -309,27 +327,31 @@ private class DockWorkspaceBuild {
 				panelView(descriptor.id, availableWidth),
 				descriptor.enabled,
 				descriptor.icon,
-				!showAllLabels && descriptor.icon != null
-				&& (descriptor.id != selectedId || !showSelectedLabel) ? "" : null,
+				(!showAllLabels && descriptor.icon != null
+				&& (descriptor.id != selectedId || !showSelectedLabel)) ? "" : null,
 				descriptor.badgeCount,
 				onClose: descriptor.closable ? () -> {
 					model.close(descriptor.id);
 				} : null));
 		}
-		var onTabHeaderBuilt:String->RenderNode->Void = (panelId, node) -> {
+		var onTabHeaderBuilt:(String, RenderNode) -> Void = (panelId, node) -> {
 			targets.addTabTarget(DockTabDropTarget(panelId, node));
 			// Clicking an already-selected tab in another pane must still make that panel the workspace's active panel.
 			// It bubbles, so a press on the close button, which stops there, closes the tab without activating it first.
 			// An unselected tab waits for the click: selecting it swaps the pane, which would end a drag the press starts.
 			node.on(UiEventKind.PointerDown, event -> {
 				if (event.button == 0 && panelId == selectedId
-					&& model.activePanelId != panelId) model.activate(panelId);
+					&& model.activePanelId != panelId) {
+					model.activate(panelId);
+				}
 			});
 			// Preview changes invalidate the pane through the tracked interaction fields. A node that has nothing to paint
 			// until then does not need its own layout, style and paint callback in every idle tab header.
 			var tabPreview = interaction.preview;
 			if (tabPreview == null || tabPreview.targetPanelId != panelId
-				|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter)) return;
+				|| (tabPreview.zone != DockDropZone.TabBefore && tabPreview.zone != DockDropZone.TabAfter)) {
+				return;
+			}
 			var indicatorStyle = LayoutStyle {
 				width = LayoutAxis.grow(),
 				height = LayoutAxis.grow(),
@@ -343,7 +365,9 @@ private class DockWorkspaceBuild {
 			indicator.onPaint((canvas, geometry) -> {
 				var preview = interaction.preview;
 				if (preview == null || preview.targetPanelId != panelId
-					|| (preview.zone != DockDropZone.TabBefore && preview.zone != DockDropZone.TabAfter)) return;
+					|| (preview.zone != DockDropZone.TabBefore && preview.zone != DockDropZone.TabAfter)) {
+					return;
+				}
 				var indicatorWidth = (geometry.width * 0.08).clamp(2.0, 4.0);
 				var x = preview.zone == DockDropZone.TabBefore ? 0.0 : (geometry.width - indicatorWidth).max(0.0);
 				canvas.fillRectIfPositive(Rect(x, 0.0, indicatorWidth, geometry.height),
@@ -358,7 +382,7 @@ private class DockWorkspaceBuild {
 			direction = LayoutDirection.TopToBottom,
 			childGap = 0.0
 		};
-		return haxeon.ui.widgets.controls.Tabs(items, activePanelId ?? "", next -> model.activate(next),
+		return Tabs(items, activePanelId ?? "", next -> model.activate(next),
 			tabsStyle,
 			onTabDragStart: (panelId, event) -> interaction.beginTabDrag(panelId, event.pointerId, event.x, event.y),
 			onTabDragMove: (panelId, event) -> interaction.moveTabDrag(panelId, event.pointerId, event.x, event.y),
@@ -387,9 +411,13 @@ private class DockWorkspaceBuild {
 	static function allPanelsInGroup(node:DockNode, group:Array<String>):Bool {
 		return switch (node) {
 			case Empty: true;
-			case Panel(id): group.indexOf(id) >= 0;
+			case Panel(id): group.contains(id);
 			case Tabs(ids, _):
-				if (ids != null) for (id in ids) if (group.indexOf(id) < 0) return false;
+				if (ids != null) {
+					for (id in ids) {
+						if (!group.contains(id)) return false;
+					}
+				}
 				true;
 			case Split(_, _, first, second): allPanelsInGroup(first, group) && allPanelsInGroup(second, group);
 		};
@@ -409,9 +437,13 @@ private class DockWorkspaceBuild {
 	function hasPresentedPanel(node:DockNode):Bool {
 		return switch (node) {
 			case Empty: false;
-			case Panel(id): hiddenPanels.indexOf(id) < 0;
+			case Panel(id): !hiddenPanels.contains(id);
 			case Tabs(ids, _):
-				if (ids != null) for (id in ids) if (hiddenPanels.indexOf(id) < 0) return true;
+				if (ids != null) {
+					for (id in ids) {
+						if (!hiddenPanels.contains(id)) return true;
+					}
+				}
 				false;
 			case Split(_, _, first, second): hasPresentedPanel(first) || hasPresentedPanel(second);
 		};
@@ -432,38 +464,46 @@ private class DockWorkspaceBuild {
 		var secondPath = path.copy();
 		secondPath.push(1);
 		if (hiddenPanels.length > 0) {
-			if (!hasPresentedPanel(first)) return buildNode(second,
-				context,
-				secondPath,
-				nodeKey + ":second",
-				availableWidth,
-				availableHeight,
-				labelWidths);
-			if (!hasPresentedPanel(second)) return buildNode(first,
-				context,
-				firstPath,
-				nodeKey + ":first",
-				availableWidth,
-				availableHeight,
-				labelWidths);
+			if (!hasPresentedPanel(first)) {
+				return buildNode(second,
+					context,
+					secondPath,
+					nodeKey + ":second",
+					availableWidth,
+					availableHeight,
+					labelWidths);
+			}
+			if (!hasPresentedPanel(second)) {
+				return buildNode(first,
+					context,
+					firstPath,
+					nodeKey + ":first",
+					availableWidth,
+					availableHeight,
+					labelWidths);
+			}
 		}
 		if (axis == DockSplitAxis.Vertical && expandedGroup != null) {
 			var firstMatches = matchesExpandedGroup(first);
 			var secondMatches = matchesExpandedGroup(second);
-			if (secondMatches && !firstMatches) return buildNode(second,
-				context,
-				secondPath,
-				nodeKey + ":second",
-				availableWidth,
-				availableHeight,
-				labelWidths);
-			if (firstMatches && !secondMatches) return buildNode(first,
-				context,
-				firstPath,
-				nodeKey + ":first",
-				availableWidth,
-				availableHeight,
-				labelWidths);
+			if (secondMatches && !firstMatches) {
+				return buildNode(second,
+					context,
+					secondPath,
+					nodeKey + ":second",
+					availableWidth,
+					availableHeight,
+					labelWidths);
+			}
+			if (firstMatches && !secondMatches) {
+				return buildNode(first,
+					context,
+					firstPath,
+					nodeKey + ":first",
+					availableWidth,
+					availableHeight,
+					labelWidths);
+			}
 		}
 		var horizontal = axis == DockSplitAxis.Horizontal;
 		var available = horizontal ? availableWidth : availableHeight;
@@ -517,10 +557,12 @@ private class DockWorkspaceBuild {
 			hash.addString(headerActionsRevision).addFloat(availableWidth);
 			for (panelId in panelIds) {
 				var descriptor = model.get(panelId);
-				if (descriptor != null) hash.addString(panelId)
-					.addString(descriptor.title).addInt(descriptor.badgeCount).addInt(descriptor.icon == null ? -1
-					: std.Hashing.hash(descriptor.icon)).addBool(descriptor.enabled)
-					.addInt(std.Hashing.hash(descriptor.headerMode));
+				if (descriptor != null) {
+					hash.addString(panelId)
+						.addString(descriptor.title).addInt(descriptor.badgeCount).addInt(descriptor.icon == null ? -1
+						: std.Hashing.hash(descriptor.icon)).addBool(descriptor.enabled)
+						.addInt(std.Hashing.hash(descriptor.headerMode));
+				}
 			}
 		}
 		return DockPanePlacement(DockPaneView(this, panelIds, activePanelId, selected, nodeKey, availableWidth,
@@ -598,10 +640,12 @@ private struct DockPanelView implements Component implements Equatable {
 		if (view == null) view = Text("Panel returned no content: " + descriptor.id);
 		var buildStarted = observed ? PlatformClock.now() : 0.0;
 		var root = view.build(context);
-		if (observed) context.reportBuild("panel:" + descriptor.id,
-			buildStarted - preparationStarted,
-			PlatformClock.now() - buildStarted,
-			root);
+		if (observed) {
+			context.reportBuild("panel:" + descriptor.id,
+				buildStarted - preparationStarted,
+				PlatformClock.now() - buildStarted,
+				root);
+		}
 		return root;
 	}
 }
@@ -644,8 +688,12 @@ private struct DockPaneView implements Stateful<DockPaneTargets> implements Equa
 
 	/** Mounts the pane at the key of its node and selected panel, keeping its other panels' panes alive. */
 	internal function place(context:BuildContext):ViewRoot {
-		if (panelIds != null) for (panelId in panelIds) if (panelId != selected)
-			context.keepAliveAt(Key(keyFor(nodeKey, panelId)), Kind);
+		if (panelIds != null) {
+			for (panelId in panelIds) {
+				if (panelId != selected)
+					context.keepAliveAt(Key(keyFor(nodeKey, panelId)), Kind);
+			}
+		}
 		return context.buildKeyed(Key(keyFor(nodeKey, selected)), this);
 	}
 
@@ -665,12 +713,12 @@ private struct DockDropTargetView implements View implements Equatable {
 	final interaction:Shared<DockWorkspaceInteraction>;
 	final targets:Shared<DockPaneTargets>;
 
-
 	public function new(child:View, interaction:DockWorkspaceInteraction, final targetPanelId:String,
 			targets:DockPaneTargets) {
 		if (child == null || interaction == null
-			|| targetPanelId == null)
+			|| targetPanelId == null) {
 			throw Exception("Dock drop target views require a child, interaction, and target");
+		}
 		this.child = Child(child);
 		this.interaction = Shared(interaction);
 		this.targets = Shared(targets);
@@ -794,7 +842,7 @@ private class DockTextWidthEntry {
 }
 
 internal class DockTextWidthCache {
-	static inline var MAX_ENTRIES:Int = 128;
+	static inline final MAX_ENTRIES:Int = 128;
 	var fonts:Null<FontCollection>;
 	final buckets:Map<Int, Array<DockTextWidthEntry>>;
 	var entryCount:Int;
@@ -815,7 +863,11 @@ internal class DockTextWidthCache {
 		var key = DockTextWidthKey(label, textStyle, paragraphStyle);
 		var hash = std.Hashing.hash(key);
 		var bucket = buckets.get(hash);
-		if (bucket != null) for (index in 0...bucket.length) if (bucket[index].key == key) return bucket[index].width;
+		if (bucket != null) {
+			for (index in 0...bucket.length) {
+				if (bucket[index].key == key) return bucket[index].width;
+			}
+		}
 		var layout = TextLayout.create(fonts, label, 100000.0, textStyle, paragraphStyle);
 		var width = layout.measure().width;
 		layout.dispose();
@@ -835,10 +887,10 @@ internal class DockTextWidthCache {
 }
 
 /** Builds a panel's view. */
-typedef DockPanelBuilder = BuildContext->View;
+typedef DockPanelBuilder = (BuildContext) -> View;
 
 /** Builds a panel's view for the width of its pane. */
-typedef WidthAwareDockPanelBuilder = BuildContext->Float->View;
+typedef WidthAwareDockPanelBuilder = (BuildContext, Float) -> View;
 /** Lazy view factory kept separate from the view-independent dock model. */
 class DockPanelContent {
 	/** The panel in the dock model whose view this builds. */

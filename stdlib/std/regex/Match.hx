@@ -14,7 +14,6 @@ class Match {
 	/** Where the match ends in `text`; `start` for an empty match. */
 	public final end:TextIndex;
 
-
 	internal function new(text:String, final slots:Array<Int>, final names:Map<String, Int>) {
 		this.text = text;
 		start = TextIndex(slots[0]);
@@ -32,7 +31,7 @@ class Match {
 	/**
 		The text group `number` captured (0 is the whole match); null when the group took no part in the match. A number
 		outside the pattern's groups is a misuse: it throws.
-	**/
+	 **/
 	public function group(number:Int):Null<String> {
 		checkGroup(number);
 		return slots[number * 2] < 0 ? null : Storage.slice(text, slots[number * 2], slots[number * 2 + 1]);

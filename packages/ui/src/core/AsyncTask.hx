@@ -35,7 +35,6 @@ class AsyncTask<T> implements Disposable {
 		get return state.value.match(Loading);
 	}
 
-
 	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
 	public var value:Null<T> {
 		get {
@@ -46,14 +45,13 @@ class AsyncTask<T> implements Disposable {
 		}
 	}
 
-
 	/**
 	 * Cancels any previous in-flight run and starts `work` under a fresh `AsyncScope`.
 	 *
 	 * If this task is disposed or its `parent` token is already cancelled, returns `Future.cancelled()` without
 	 * invoking `work`.
 	 */
-	public function start(work:CancellationToken->Future<T>):Future<T> {
+	public function start(work:(CancellationToken) -> Future<T>):Future<T> {
 		if (work == null) throw Exception("AsyncTask.start requires work");
 		if (disposed || (parent != null && parent.isCancelled())) {
 			generation++;

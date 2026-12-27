@@ -315,7 +315,7 @@ class InterfaceFieldAccessors {
 	static function accessor(name:String, type:AstType, read:Bool, isContract:Bool, span:SourceSpan,
 			?variable:String):AstFunction {
 		var receiver = Variable("this", span),
-			statements = if (isContract)[];
+			statements = if (isContract) [];
 		else {
 			if (variable == null)
 				throw new compiler.core.InternalError('Missing variable for interface accessor "$name"');

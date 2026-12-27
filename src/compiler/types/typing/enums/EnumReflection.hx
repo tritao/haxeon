@@ -111,7 +111,7 @@ class EnumReflection {
 	}
 
 	/** `of(index)` for the constructor index held by `indexId`, one of `0...count`: the last needs no test. */
-	static function chooseId(b:TypedBodyBuilder, indexId:TypedExprId, count:Int, of:Int->TypedExprId,
+	static function chooseId(b:TypedBodyBuilder, indexId:TypedExprId, count:Int, of:(Int) -> TypedExprId,
 			type:CompilerType, span:SourceSpan):TypedExprId {
 		var chosen = of(count - 1);
 		var constructor = count - 2;

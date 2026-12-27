@@ -45,13 +45,14 @@ class TextDecoration {
 			for (rect in layout.wholeLineRects(start, end, minY, maxY))
 				rects.push(rect);
 		} else {
-			var underline = kind == Underline
-				|| kind == WavyUnderline ? layout.underlineRects(start, end, minY, maxY) : null;
+			var underline = (kind == Underline
+				|| kind == WavyUnderline) ? layout.underlineRects(start, end, minY, maxY) : null;
 			if (underline != null)
 				return underline;
 			for (rect in layout.selectionRangeRects(TextPosition(start, 0),
-				TextPosition(end, 0), minY, maxY))
+				TextPosition(end, 0), minY, maxY)) {
 				rects.push(Rect(rect.x, rect.y, rect.width, rect.height));
+			}
 		}
 		rects.sort((a, b) -> {
 			if (a.y < b.y) return -1;
@@ -64,12 +65,14 @@ class TextDecoration {
 				continue;
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
 			if (previous != null && (previous.y - rect.y).abs() < 0.01
-				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01)
+				&& (previous.height - rect.height).abs() < 0.01 && rect.x <= previous.x + previous.width + 0.01) {
 				merged[merged.length - 1] = Rect(previous.x, previous.y,
 					(previous.x + previous.width).max(rect.x + rect.width) - previous.x,
 					previous.height);
-			else
+			}
+			else {
 				merged.push(rect);
+			}
 		}
 		return merged;
 	}

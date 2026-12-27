@@ -4,13 +4,10 @@ import compiler.core.InternalError;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.Ir;
 import compiler.ir.IrBody;
-import compiler.ir.IrBodyBuilder;
 import compiler.ir.IrFunction.IrRetention;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrPosition;
 import compiler.ir.IrSymbol;
-import compiler.ir.IrTypeIds;
-import compiler.ir.IrValueId;
 
 /** What a text holds (`IrText.parse`): its objects and its functions, in order. */
 typedef IrTextModule = {

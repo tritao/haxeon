@@ -13,14 +13,14 @@ import haxeon.platform.NativeKitStatus;
 	A desktop notification the app showed. `shown` settles once the platform shows it, or with why it could not. The
 	user may then activate it, with the action they chose (`onActivated`), or dismiss it (`onDismissed`); either ends
 	it, as does `close`, which removes it from the screen.
-**/
+ **/
 class Notification {
 	/** Whether the platform showed it. */
 	public final shown:Future<Result<Void, NativeKitError>>;
 
 	final shownPromise = Promise<Result<Void, NativeKitError>>();
-	var activated:Null<String->Void> = null;
-	var dismissed:Null<Void->Void> = null;
+	var activated:Null<(String) -> Void> = null;
+	var dismissed:Null<() -> Void> = null;
 	var ended = false;
 
 	function new(final events:EventPump, final request:Int64) {
@@ -40,11 +40,11 @@ class Notification {
 	}
 
 	/** Calls `handler` with the action the user chose when they activate the notification ("default" for its body). */
-	public function onActivated(escaping handler:String->Void):Void
+	public function onActivated(escaping handler:(String) -> Void):Void
 		activated = handler;
 
 	/** Calls `handler` when the notification is dismissed, by the user, the platform or `close`. */
-	public function onDismissed(escaping handler:Void->Void):Void
+	public function onDismissed(escaping handler:() -> Void):Void
 		dismissed = handler;
 
 	/** Removes the notification; `onDismissed` follows. Does nothing once it has ended. */

@@ -196,7 +196,7 @@ class IrEnumTagStorage {
 	}
 
 	/** `verify` for one function: its signature and every type and Dynamic conversion of its code. `isTag` names the enums with tag storage. */
-	public static function verifyFunction(fn:IrFunction, isTag:String->Bool):Void {
+	public static function verifyFunction(fn:IrFunction, isTag:(String) -> Bool):Void {
 		for (argument in fn.arguments)
 			checkType(argument.type, isTag);
 		checkType(fn.result, isTag);
@@ -227,7 +227,7 @@ class IrEnumTagStorage {
 		}
 	}
 
-	static function checkType(type:IrType, isTag:String->Bool):Void {
+	static function checkType(type:IrType, isTag:(String) -> Bool):Void {
 		switch type {
 			case EnumTag(nameSym): var name = nameSym.name();
 				if (!isTag(name))

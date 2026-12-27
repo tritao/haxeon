@@ -1,6 +1,5 @@
 package haxeon.ui.style;
 
-
 /** Runtime capabilities/preferences available to conditional style rules. */
 class StyleEnvironment {
 	static var nextIdentity:Int = 0;
@@ -172,15 +171,6 @@ class StyleEnvironment {
 		refreshOrientation();
 		revision++;
 	}
-
-
-
-
-
-
-
-
-
 
 	function refreshOrientation():Void
 		orientation = width <= 0.0 || height <= 0.0 ? EnvironmentOrientation.Unknown

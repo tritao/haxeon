@@ -31,12 +31,12 @@ class LoadedDeclarations implements compiler.types.analysis.PurityInference.Puri
 	/** The program's functions annotated pure, which need no declaration loaded. */
 	final annotatedPure:Map<String, Bool>;
 
-	final moduleOf:String->Null<String>;
-	final canonicalOf:String->Null<CanonicalModule>;
+	final moduleOf:(String) -> Null<String>;
+	final canonicalOf:(String) -> Null<CanonicalModule>;
 
 	/** `moduleOf` gives the module that declares a name, and `canonicalOf` a module's declarations, loading them. */
-	public function new(annotatedPure:Map<String, Bool>, @:escaping moduleOf:String->Null<String>,
-			@:escaping canonicalOf:String->Null<CanonicalModule>) {
+	public function new(annotatedPure:Map<String, Bool>, @:escaping moduleOf:(String) -> Null<String>,
+			@:escaping canonicalOf:(String) -> Null<CanonicalModule>) {
 		this.annotatedPure = annotatedPure;
 		this.moduleOf = moduleOf;
 		this.canonicalOf = canonicalOf;

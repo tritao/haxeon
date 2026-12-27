@@ -49,17 +49,17 @@ class WasmArraySemantics {
 		"__array_resize_any"
 	];
 
-	public static inline var MSG_ELEMENT_TYPE_MISMATCH = "Array element type mismatch: ";
-	public static inline var MSG_ARROW = " -> ";
-	public static inline var MSG_ELEMENT_PREFIX = " (element ";
-	public static inline var MSG_IS = " is ";
-	public static inline var MSG_CLOSE_PAREN = ")";
-	public static inline var MSG_CANT_CAST = "Can't cast ";
-	public static inline var MSG_TO = " to ";
-	public static inline var MSG_INDEX_OUT_OF_BOUNDS = "Array index out of bounds";
-	public static inline var MSG_EMPTY_POP = "Array.pop on an empty array";
-	public static inline var MSG_EMPTY_SHIFT = "Array.shift on an empty array";
-	public static inline var MSG_NEGATIVE_RESIZE = "Array.resize length must be non-negative";
+	public static inline final MSG_ELEMENT_TYPE_MISMATCH = "Array element type mismatch: ";
+	public static inline final MSG_ARROW = " -> ";
+	public static inline final MSG_ELEMENT_PREFIX = " (element ";
+	public static inline final MSG_IS = " is ";
+	public static inline final MSG_CLOSE_PAREN = ")";
+	public static inline final MSG_CANT_CAST = "Can't cast ";
+	public static inline final MSG_TO = " to ";
+	public static inline final MSG_INDEX_OUT_OF_BOUNDS = "Array index out of bounds";
+	public static inline final MSG_EMPTY_POP = "Array.pop on an empty array";
+	public static inline final MSG_EMPTY_SHIFT = "Array.shift on an empty array";
+	public static inline final MSG_NEGATIVE_RESIZE = "Array.resize length must be non-negative";
 
 	/** Static diagnostic strings required by dynamic-array runtime checks. */
 	public static final DYNAMIC_DIAGNOSTIC_MESSAGES:Array<String> = [
@@ -86,12 +86,12 @@ class WasmArraySemantics {
 		"Object"
 	];
 
-	public static inline var VALUE_ARRAY_MIN_INITIAL_CAPACITY = 4;
-	public static inline var VALUE_ARRAY_ALLOC_ARITY = 6;
-	public static inline var VALUE_ARRAY_RETYPE_ARITY = 9;
-	public static inline var VALUE_ARRAY_BRIDGE_ARITY = 4;
-	public static inline var VALUE_ARRAY_VALIDITY_ARITY = 2;
-	public static inline var VALUE_ARRAY_REPLACE_CAPACITY_ARITY = 3;
+	public static inline final VALUE_ARRAY_MIN_INITIAL_CAPACITY = 4;
+	public static inline final VALUE_ARRAY_ALLOC_ARITY = 6;
+	public static inline final VALUE_ARRAY_RETYPE_ARITY = 9;
+	public static inline final VALUE_ARRAY_BRIDGE_ARITY = 4;
+	public static inline final VALUE_ARRAY_VALIDITY_ARITY = 2;
+	public static inline final VALUE_ARRAY_REPLACE_CAPACITY_ARITY = 3;
 
 	public static final VALUE_ARRAY_SCALAR_WIDTHS:Array<Int> = [8, 16, 32, 64];
 	public static final VALUE_ARRAY_WORD_BITS:Array<Int> = [32, 64];
@@ -102,9 +102,9 @@ class WasmArraySemantics {
 	/** Canonical boxed primitive families checked by dynamic-array encode/diagnostic paths. */
 	public static final PRIMITIVE_BOX_TYPES:Array<IrType> = [I32, Bool, I64, F64];
 
-	public static inline var TYPE_NAME_HELPER = "__haxeon_array_type_name";
-	public static inline var CAST_MESSAGE_HELPER = "__haxeon_array_cast_message";
-	public static inline var VALUE_TYPE_NAME_HELPER = "__haxeon_value_type_name";
+	public static inline final TYPE_NAME_HELPER = "__haxeon_array_type_name";
+	public static inline final CAST_MESSAGE_HELPER = "__haxeon_array_cast_message";
+	public static inline final VALUE_TYPE_NAME_HELPER = "__haxeon_value_type_name";
 
 	public static function isDynamicOperation(name:String):Bool
 		return DYNAMIC_OPERATIONS.indexOf(name) >= 0;
@@ -450,8 +450,8 @@ class WasmArraySemantics {
 
 	/** Extra OR-chained width constraint for `i32`, `ptr`, and `type` scalar accesses. */
 	public static function extraScalarWidthViolation(widthLocal:Int, suffix:String):Array<WasmInstruction>
-		return if (suffix == "i32")[LocalGet(widthLocal), I32Const(32), I32LeS, I32Eqz, I32Or];
-	else if (suffix == "ptr" || suffix == "type")[LocalGet(widthLocal), I32Const(32), I32Eq, I32Eqz, I32Or];
+		return if (suffix == "i32") [LocalGet(widthLocal), I32Const(32), I32LeS, I32Eqz, I32Or];
+	else if (suffix == "ptr" || suffix == "type") [LocalGet(widthLocal), I32Const(32), I32Eq, I32Eqz, I32Or];
 	else [];
 
 	/** Validates `__value_array_alloc` arguments (0=len, 2=scalarStride, 3=refStride, 4=wordBits), trapping on invalid metadata. */

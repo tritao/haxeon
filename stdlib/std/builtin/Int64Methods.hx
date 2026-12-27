@@ -12,7 +12,7 @@ import std.text.TextIndex;
 	Int64 methods written in Haxe. A call `value.name(arguments)` on an `Int64` is typed as `Int64Methods.name(value,
 	arguments)` (ADR 0019), and a static marked `@:onType` is named on the type: `Int64.MAX` (ADR 0007 section 26). The
 	methods answer what the arithmetic answers, wrapping as 64-bit integers do.
-**/
+ **/
 class Int64Methods {
 	/** `Int64.MIN`: the least `Int64`, -9223372036854775808. */
 	@:onType public static inline final MIN:Int64 = 0x8000000000000000;
@@ -23,14 +23,14 @@ class Int64Methods {
 	/**
 		`Int64.fromHalves(high, low)`: the `Int64` whose high 32 bits are `high` and low 32 bits are `low`, as a wire or a
 		memory layout splits one.
-	**/
+	 **/
 	@:pure @:onType public static inline function fromHalves(high:Int, low:Int):Int64
 		return ((high:Int64) << 32) | ((low:Int64) & 0xFFFFFFFF);
 
 	/**
 		`Int64.parse(text, radix)`: the `Int64` that `text` is, in base `radix` (2 to 36), read as `Int.parse` reads an `Int`.
 		`OutOfRange` beyond the 64-bit range.
-	**/
+	 **/
 	@:onType public static function parse(text:String, radix:Int = 10):Result<Int64, ParseError> {
 		checkRadix(radix);
 		if (text.isEmpty())
@@ -80,7 +80,7 @@ class Int64Methods {
 	/**
 		`value.toInt()`: the low 32 bits, so a value outside the `Int` range wraps, as `Int` arithmetic does. The compiler
 		expands it to the target's own conversion.
-	**/
+	 **/
 	@:pure public static extern function toInt(value:Int64):Int;
 
 	/** `value.toFloat()`: the nearest `Float`, exact below 2^53. The compiler expands it to the target's own conversion. */

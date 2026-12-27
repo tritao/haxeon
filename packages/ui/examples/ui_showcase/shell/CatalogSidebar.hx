@@ -69,7 +69,9 @@ struct CatalogSidebar implements Component implements Equatable {
 		var lastGroup:Null<String> = null;
 		for (page in ExplorerCatalog.all()) {
 			if (explorer.state.searchText.length > 0
-				&& !ExplorerCatalog.matches(page, explorer.state.searchText)) continue;
+				&& !ExplorerCatalog.matches(page, explorer.state.searchText)) {
+				continue;
+			}
 			if (lastGroup != page.group) {
 				lastGroup = page.group;
 				navItems.push(SectionHeader.build("group-" + page.group, ExplorerCatalog.groupTitle(page.group)));

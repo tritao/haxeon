@@ -145,10 +145,10 @@ class BodyMemberTyper {
 				mapKeyId = scope.mapKeySourceOf(binding),
 				declaredType = scope.declaredTypeOf(binding),
 				// A narrowed type parameter's value is read as the parameter's and converted from there.
-				proved = FlowAnalysis.isTypeParameter(declaredType)
-					&& !FlowAnalysis.isTypeParameter(type) ? type : null,
-				storageType = captured || typer.context.storage.cell(binding.local) != null
-					|| FlowAnalysis.unboxesDynamic(declaredType, type) ? declaredType : null,
+				proved = (FlowAnalysis.isTypeParameter(declaredType)
+					&& !FlowAnalysis.isTypeParameter(type)) ? type : null,
+				storageType = (captured || typer.context.storage.cell(binding.local) != null
+					|| FlowAnalysis.unboxesDynamic(declaredType, type)) ? declaredType : null,
 				valueId = captured
 					? b.emitCaptured(resolvedName, proved == null ? type : declaredType, prefixSpan)
 					: b.emitLocal(resolvedName == "this" ? TypedLocal.RECEIVER : binding.local,
@@ -268,7 +268,7 @@ class BodyMemberTyper {
 			return b.emitFunctionRef(compareTarget,
 				CompilerTypes.fn([TString, TString], TInt, CompilerTypes.EMPTY_FLAGS), prefixSpan);
 		}
-			else if ((fn = typer.session.signatureOf(functionName)) != null) {
+		if ((fn = typer.session.signatureOf(functionName)) != null) {
 			var sig:AstFunction = cast fn;
 			var methodInfo = typer.session.methodInfoOf(functionName);
 			if (sig.isExtern == true && BuiltinMethodCalls.expandsEachCall(functionName))
@@ -297,13 +297,15 @@ class BodyMemberTyper {
 				typer.session.relations) ? DefaultArguments.dispatchName(functionName) : functionName,
 				BodyCallTyper.dispatchFunctionType(typer, sig, types, typer.functionResultType(sig, sig.span)),
 				prefixSpan);
-		} else if (typer.session.env.externals.exists(resolvedStatic)) {
+		}
+		if (typer.session.env.externals.exists(resolvedStatic)) {
 			var external = typer.session.env.externals.get(resolvedStatic);
 			if (external == null)
 				throw new InternalError('Missing external "$resolvedStatic"');
 			return b.emitFunctionRef(resolvedStatic,
 				CompilerTypes.fn(external.arguments, external.result, CompilerTypes.EMPTY_FLAGS), prefixSpan);
-		} else if ((abstractName = typer.session.enumAbstractName(resolvedStatic)) != null) {
+		}
+		if ((abstractName = typer.session.enumAbstractName(resolvedStatic)) != null) {
 			var resolvedAbstract = typer.session.enumAbstractName(resolvedStatic);
 			if (resolvedAbstract == null)
 				throw new InternalError('Missing enum abstract "$resolvedStatic"');
@@ -311,18 +313,19 @@ class BodyMemberTyper {
 				RuntimeTypes.rejectAbstract(resolvedAbstract, prefixSpan);
 			return b.emitClassRef(resolvedAbstract, CompilerTypes.classValue(DeclarationId.of(resolvedAbstract)),
 				prefixSpan);
-		} else if (!receiver && RuntimeTypes.coreType(resolvedStatic) != null)
+		}
+		if (!receiver && RuntimeTypes.coreType(resolvedStatic) != null)
 			return RuntimeTypes.coreValueId(b, resolvedStatic, prefixSpan);
-		else if (typer.session.hasClass(resolvedStatic) || PlatformAbi.isType(resolvedStatic))
+		if (typer.session.hasClass(resolvedStatic) || PlatformAbi.isType(resolvedStatic))
 			return b.emitClassRef(resolvedStatic, CompilerTypes.classValue(DeclarationId.of(resolvedStatic)),
 				prefixSpan);
-		else if (typer.session.hasEnum(resolvedStatic))
+		if (typer.session.hasEnum(resolvedStatic))
 			return TypeValues.enumReferenceId(b, resolvedStatic, prefixSpan);
-		else if (typer.session.hasInterface(resolvedStatic))
+		if (typer.session.hasInterface(resolvedStatic))
 			return TypeValues.interfaceReferenceId(b, resolvedStatic, prefixSpan);
-		else if (resolvedStatic == "String")
+		if (resolvedStatic == "String")
 			return b.emitClassRef("String", TypeValues.classType(TString), prefixSpan);
-		else if (typer.session.hasClass(TypeStatics.storageName(resolvedStatic))) {
+		if (typer.session.hasClass(TypeStatics.storageName(resolvedStatic))) {
 			// An abstract's statics, read through it (`Counter.count`), are its storage class's.
 			if (!receiver)
 				RuntimeTypes.rejectAbstract(resolvedStatic, prefixSpan);
@@ -1396,7 +1399,7 @@ class BodyMemberTyper {
 		var b = typer.activeBuilder;
 		var thisType = scope.receiverType();
 		if (referenceBinding(typer, name, span, name, scope) != null
-			|| thisType != null && findFieldType(typer, thisType, name) != null)
+			|| (thisType != null && findFieldType(typer, thisType, name) != null))
 			return typeVariableExpressionId(typer, name, span, reference, scope, null);
 		var owner = typer.context.lexicalOwner,
 			staticField:Null<{owner:String, type:CompilerType}> = null;

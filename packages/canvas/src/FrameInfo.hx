@@ -25,8 +25,9 @@ class FrameInfo {
 	public function new(logicalWidth:Float, logicalHeight:Float, framebufferWidth:Int, framebufferHeight:Int,
 			pixelScale:Float) {
 		if (logicalWidth <= 0.0 || logicalHeight <= 0.0 || framebufferWidth <= 0 || framebufferHeight <= 0
-			|| pixelScale <= 0.0)
+			|| pixelScale <= 0.0) {
 			throw Exception("Frame dimensions and pixel scale must be positive");
+		}
 		this.logicalWidth = logicalWidth;
 		this.logicalHeight = logicalHeight;
 		this.framebufferWidth = framebufferWidth;
@@ -39,8 +40,9 @@ class FrameInfo {
 	public function set(logicalWidth:Float, logicalHeight:Float, framebufferWidth:Int,
 			framebufferHeight:Int, pixelScale:Float):FrameInfo {
 		if (logicalWidth <= 0.0 || logicalHeight <= 0.0 || framebufferWidth <= 0 || framebufferHeight <= 0
-			|| pixelScale <= 0.0)
+			|| pixelScale <= 0.0) {
 			throw Exception("Frame dimensions and pixel scale must be positive");
+		}
 		this.logicalWidth = logicalWidth;
 		this.logicalHeight = logicalHeight;
 		this.framebufferWidth = framebufferWidth;

@@ -52,14 +52,18 @@ internal class Parser {
 	internal static function identifier(text:String):Bool {
 		final data = Bytes.ofString(text);
 		if (data.length == 0 || !letter(data.get(0))) return false;
-		for (i in 1...data.length) if (!digit(data.get(i)) && !letter(data.get(i))) return false;
+		for (i in 1...data.length) {
+			if (!digit(data.get(i)) && !letter(data.get(i))) return false;
+		}
 		return true;
 	}
 
 	internal static function blockId(text:String):Bool {
 		final data = Bytes.ofString(text);
 		if (data.length == 0 || data.get(0) == "-".code || data.get(0) == "_".code) return false;
-		for (i in 0...data.length) if (!idCharacter(data.get(i))) return false;
+		for (i in 0...data.length) {
+			if (!idCharacter(data.get(i))) return false;
+		}
 		return true;
 	}
 
@@ -97,7 +101,9 @@ internal class Parser {
 				}
 				pos += 2;
 				comments++;
-			} else break;
+			} else {
+				break;
+			}
 		}
 	}
 
@@ -147,10 +153,14 @@ internal class Parser {
 	function identity(allowMember:Bool = false):String {
 		final hash = pos++;
 		final start = pos;
-		if (digit(peek()) || (letter(peek()) && peek() != "_".code)) while (idCharacter(peek())) pos++;
+		if (digit(peek()) || (letter(peek()) && peek() != "_".code)) {
+			while (idCharacter(peek())) pos++;
+		}
 		if (pos == start || !idBoundary(allowMember)) {
-			if (idBoundary(allowMember)) fail('Empty block ID: write its name after "#", as in #north-wall', hash,
-				start);
+			if (idBoundary(allowMember)) {
+				fail('Empty block ID: write its name after "#", as in #north-wall', hash,
+					start);
+			}
 			final wrong = file.slice(pos, idCharacter(peek()) ? pos + 1 : tokenEnd(pos));
 			while (!idBoundary(allowMember)) pos++;
 			fail('Invalid block ID "${slice(hash)}": "$wrong" is not allowed there; $ID_RULE', hash, pos);
@@ -229,8 +239,10 @@ internal class Parser {
 		final kindStart = pos;
 		final kind = name();
 		final all = owner == null ? file.defaults : owner.defaults;
-		if (all.exists(rule -> rule.kind == kind)) fail('Duplicate defaults for "$kind" here: merge the two',
-			kindStart);
+		if (all.exists(rule -> rule.kind == kind)) {
+			fail('Duplicate defaults for "$kind" here: merge the two',
+				kindStart);
+		}
 		final rule = new Block(file, start, kind, [], null, [], null);
 		enter(rule, before, 'defaults $kind');
 		while (!close(rule, 'defaults $kind')) {

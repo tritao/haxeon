@@ -53,7 +53,7 @@ class EdgeGivers {
 		this.reached = reached;
 		this.over = over;
 		base = over == null ? null : over.base ?? over;
-		if (over != null && over.pruned != null || removed != null) {
+		if ((over != null && over.pruned != null) || removed != null) {
 			var merged:Map<String, Bool> = [];
 			if (over != null && over.pruned != null)
 				for (name in over.pruned.keys())
@@ -151,16 +151,16 @@ class EdgeGivers {
 	public function followed(giver:String):Bool {
 		if (pruned != null && pruned.exists(giver))
 			return false;
-		return reached.exists(giver) || base != null && base.followed(giver);
+		return reached.exists(giver) || (base != null && base.followed(giver));
 	}
 
 	/** Whether the walk followed the declaration of the type `name`. */
 	public function followedType(name:String):Bool
-		return types.exists(name) || base != null && base.types.exists(name);
+		return types.exists(name) || (base != null && base.types.exists(name));
 
 	/** Whether the walk read the static field `name`. */
 	public function followedStatic(name:String):Bool
-		return statics.exists(name) || base != null && base.statics.exists(name);
+		return statics.exists(name) || (base != null && base.statics.exists(name));
 
 	/** The types whose declarations the walk followed. */
 	public function typeNames():Array<String> {
@@ -176,7 +176,7 @@ class EdgeGivers {
 	public function gaveFirst(giver:String):Bool {
 		if (pruned != null && pruned.exists(giver))
 			return false;
-		return firsts.exists(giver) || base != null && base.gaveFirst(giver);
+		return firsts.exists(giver) || (base != null && base.gaveFirst(giver));
 	}
 
 	/** Whether `giver` still gives each edge it gave first, `gives` telling whether it gives an edge, by its context and subject. */

@@ -2,11 +2,10 @@ package haxeon.platform.window;
 
 import std.text.TextCursor;
 
-
 /** Counts successful presentations toward a diagnostic stop. */
 class FrameLimit {
 	var remaining:Int;
-	final accepts:Null<Void->Bool>;
+	final accepts:Null<() -> Bool>;
 
 	/** Whether the last counted presentation used up the limit, so the loop should stop. */
 	public private(set) var reached:Bool = false;
@@ -15,7 +14,7 @@ class FrameLimit {
 	 * A limit of `count` presentations; 0 sets none. `accepts`, when given, decides whether a presentation counts, as the
 	 * UI host's capture does until its frame is ready.
 	 */
-	public function new(count:Int, ?accepts:Void->Bool) {
+	public function new(count:Int, ?accepts:() -> Bool) {
 		remaining = count;
 		this.accepts = accepts;
 	}
@@ -37,13 +36,14 @@ class FrameLimit {
 			if (argument != "--frames" && !argument.startsWith("--frames="))
 				continue;
 			var value = argument.substr("--frames=".length);
-			if (allAsciiDigits(value))
+			if (allAsciiDigits(value)) {
 				switch Int.parse(value) {
 					case Ok(number) if (number > 0):
 						count = number;
 						continue;
 					case _:
 				}
+			}
 			throw Exception('Invalid --frames argument "$argument". Expected --frames=N with a positive 32-bit integer.');
 		}
 		return count;

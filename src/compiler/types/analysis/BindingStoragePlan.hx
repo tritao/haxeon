@@ -57,7 +57,7 @@ class BindingStoragePlan {
 		if (requested == null)
 			candidates = requested = [];
 		var current = requested.get(declaration);
-		if (current == null || current.kind == ExceptionEdge && kind == MutableCapture)
+		if (current == null || (current.kind == ExceptionEdge && kind == MutableCapture))
 			requested.set(declaration, {cellPrefix: cellPrefix, kind: kind});
 	}
 

@@ -1,7 +1,5 @@
 package haxeon.gpu;
 
-import haxeon.gpu.Renderer;
-
 import nativekit.ffi.NativeKitGpu;
 
 /** Portable operations supported by one image format on a renderer. */

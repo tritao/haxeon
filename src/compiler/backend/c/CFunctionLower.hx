@@ -525,7 +525,7 @@ class CFunctionLower {
 		var sources = module.code.sources,
 			line = located ? sources.line(position.anchor()) + position.line() : 1,
 			path = located ? sources.path(position.anchor()) : "<generated>";
-		if (line <= 0 || line == lastLine && path == lastPath)
+		if (line <= 0 || (line == lastLine && path == lastPath))
 			return;
 		lastLine = line;
 		lastPath = path;
@@ -1941,8 +1941,8 @@ class CFunctionLower {
 						var value = body.operand(row, index);
 						if ((value:Int) != (output:Int)) {
 							targets.push(v(output));
-							values.push(nullValues[value]
-								&& types.isPointer(typeOf(output)) ? "NULL" : convert(v(value),
+							values.push((nullValues[value]
+								&& types.isPointer(typeOf(output))) ? "NULL" : convert(v(value),
 								typeOf(value), typeOf(output)));
 							cTypes.push(cTypeOf(typeOf(output)));
 						}

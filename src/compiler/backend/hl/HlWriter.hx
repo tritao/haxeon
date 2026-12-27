@@ -500,14 +500,14 @@ class HlWriter {
 			if (position > 0 && group.index <= groups[position - 1].index)
 				rising = false;
 			for (location in group.locations) {
-				var validRange = location.start == -1 && location.end == -1 || location.start >= 0
-					&& location.end >= location.start;
+				var validRange = (location.start == -1 && location.end == -1) || (location.start >= 0
+					&& location.end >= location.start);
 				if (location.line < 0
 					|| location.column < 1
 					|| location.endLine < location.line
 					|| location.endColumn < 1
-					|| location.endLine == location.line
-					&& location.endColumn < location.column
+					|| (location.endLine == location.line
+					&& location.endColumn < location.column)
 					|| location.flags < 0
 					|| !validRange)
 					throw new InternalError("Invalid HLB opcode source span");
@@ -547,14 +547,14 @@ class HlWriter {
 	 * indices as `index` maps them.
 	 */
 	public static function encodeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>,
-			index:Int->Int):SegmentedBytes {
+			index:(Int) -> Int):SegmentedBytes {
 		var writer = new HlWriter();
 		writer.writeLifetimes(groups, index);
 		return writer.output.finish();
 	}
 
 	/** Writes what `encodeLifetimes` encodes. */
-	public function writeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>, index:Int->Int):Void {
+	public function writeLifetimes(groups:Array<compiler.backend.hl.HlCode.HlTypeLifetimes>, index:(Int) -> Int):Void {
 		writeUnsignedIndex(groups.length);
 		for (entry in groups) {
 			writeSizedString(entry.group);
@@ -585,7 +585,7 @@ class HlWriter {
 		writeUnsignedIndex(ordered.length);
 		for (position in 0...ordered.length) {
 			var snapshot = ordered[position];
-			if (snapshot.sourceHash == 0 || position > 0 && ordered[position - 1].sourceHash == snapshot.sourceHash)
+			if (snapshot.sourceHash == 0 || (position > 0 && ordered[position - 1].sourceHash == snapshot.sourceHash))
 				throw new InternalError("Invalid HLB source snapshot");
 			output.writeInt32(snapshot.sourceHash);
 			writeUnsignedIndex(snapshot.content.length);
@@ -1372,7 +1372,6 @@ class HlWriter {
 				throw new InternalError('Unknown HlOp $op');
 		};
 	}
-
 
 	function writeOpcode(opcode:HlOpcode, operands:Array<Int>):Void {
 		output.writeByte(opcode);

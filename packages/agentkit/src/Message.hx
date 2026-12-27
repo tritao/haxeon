@@ -37,20 +37,22 @@ class Message {
 	/** Its text blocks, joined. */
 	public function text():String {
 		var parts:Array<String> = [];
-		for (block in content)
+		for (block in content) {
 			if (block is Text(text)) {
 				parts.push(text);
 			}
+		}
 		return parts.join("");
 	}
 
 	/** The tool calls it makes. */
 	public function toolUses():Array<ToolCall> {
 		var calls:Array<ToolCall> = [];
-		for (block in content)
+		for (block in content) {
 			if (block is ToolUse(id, name, inputJson)) {
 				calls.push(ToolCall(id, name, inputJson));
 			}
+		}
 		return calls;
 	}
 

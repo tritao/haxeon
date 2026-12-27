@@ -18,7 +18,6 @@ struct CommandButton implements View implements Equatable {
 	/** The class a command button adds to its `Button`. */
 	public static final CommandButtonClass = StyleClass("command-button");
 
-
 	/** The command the button runs, whose label and enabled state it shows. */
 	public final commandId:String;
 
@@ -42,19 +41,21 @@ struct CommandButton implements View implements Equatable {
 	public final classes:Array<StyleClass>;
 
 	/** Called with the outcome of each command run. */
-	public final onResult:Null<Handler<CommandResult->Void>>;
+	public final onResult:Null<Handler<(CommandResult) -> Void>>;
 
 	/** A button running the command `commandId`. */
 	public function new(commandId:String,
 			?registry:CommandRegistry,
 			?invocationContext:CommandContext,
 			?style:LayoutStyle,
-			?onResult:CommandResult->Void,
+			?onResult:(CommandResult) -> Void,
 			variant:ButtonVariant = ButtonVariant.Secondary,
 			?displayLabel:String,
 			?leadingIcon:IconName, ?classes:Array<StyleClass>) {
 		if (commandId == null
-			|| commandId.isEmpty()) throw Exception("Command buttons require stable keys and command IDs");
+			|| commandId.isEmpty()) {
+			throw Exception("Command buttons require stable keys and command IDs");
+		}
 		this.commandId = commandId;
 		this.registry = registry == null ? null : Shared(registry);
 		this.invocationContext = invocationContext == null ? null : Shared(invocationContext);
@@ -78,10 +79,10 @@ struct CommandButton implements View implements Equatable {
 			commandId) : (command.isEnabled(invocation) ? 1 : 0) | (command.isChecked(invocation) ? 2 : 0);
 		// Visible text names the control; an icon-only presentation retains the command's full name.
 		var accessibleName = displayLabel != null && displayLabel.isEmpty() ? command.label : null;
-		var button = Button(displayLabel == null ? command.label : displayLabel, style, () -> {
-			var actualContext = invocation == null ? context.commandContext : invocation;
+		var button = Button(displayLabel ?? command.label, style, () -> {
+			var actualContext = invocation ?? context.commandContext;
 			var result = commands.executeContext(commandId, actualContext);
-			if (onResult != null) onResult.call(result);
+			onResult?.call(result);
 		}, enabled: (flags & 1) != 0, variant:, selected: (flags & 2) != 0,
 			classes: [CommandButtonClass].concat(classes), leadingIcon:, accessibilityLabel: accessibleName);
 		return button.build(context);

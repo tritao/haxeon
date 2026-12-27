@@ -1035,7 +1035,6 @@ class IrInterfaceDispatchPlan {
 	}
 }
 
-
 /** A class an interface dispatch entry takes: its id, the box's value when it is a box, and the method its arm calls. */
 typedef DispatchTarget = {
 	final object:String;
@@ -1097,8 +1096,8 @@ class IrInterfaceCalls extends IrFunctionPass {
 			owner = key.substr(0, separator),
 			method = key.substr(separator + 1),
 			object = objects.get(owner);
-		return object != null && !object.isValue && resolution.find(owner, method) != null
-			&& resolution.uniqueImplementationReadOnly(owner, method) == null ? 1 : 0;
+		return (object != null && !object.isValue && resolution.find(owner, method) != null
+			&& resolution.uniqueImplementationReadOnly(owner, method) == null) ? 1 : 0;
 	}
 
 	override public function parallel():Bool
@@ -1138,7 +1137,7 @@ class IrInterfaceCalls extends IrFunctionPass {
 				case Obj(nameSym): var name = nameSym.name();
 					reader.read(VALUE, name) == 1;
 				case Enum(_): true;
-				case Nullable(inner): nullableScalars && IrNullableScalarFlow.inner(type) != null || carries(inner);
+				case Nullable(inner): (nullableScalars && IrNullableScalarFlow.inner(type) != null) || carries(inner);
 				default: false;
 			};
 		function dispatched(body:IrBody, row:Int, owner:String):Bool {

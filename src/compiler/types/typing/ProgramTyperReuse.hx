@@ -76,7 +76,7 @@ class ProgramTyperReuse {
 	/** Merges kept and newly typed enums across fresh, full-kept, eager-partial, and lazy-partial builds. */
 	public static function mergeEnums(programEnums:Array<AstEnum>, keptTyped:Null<TypedDeclarations>,
 			partialKept:Bool, lazyPartial:Bool, partialIndex:Null<PartialKeptIndex>,
-			lazySlots:Null<LazyDeclarationSlots>, typeEnumDecl:AstEnum->TypedEnum):Array<TypedEnum> {
+			lazySlots:Null<LazyDeclarationSlots>, typeEnumDecl:(AstEnum) -> TypedEnum):Array<TypedEnum> {
 		if (keptTyped == null)
 			return [for (enumDecl in programEnums) typeEnumDecl(enumDecl)];
 		if (!partialKept || partialIndex == null)
@@ -108,7 +108,7 @@ class ProgramTyperReuse {
 	public static function mergeInterfaces(programInterfaces:Array<AstInterface>, keptTyped:Null<TypedDeclarations>,
 			partialKept:Bool, lazyPartial:Bool, partialIndex:Null<PartialKeptIndex>,
 			lazySlots:Null<LazyDeclarationSlots>, unkeptInterfaces:Array<TypedInterface>,
-			typeInterfaceDecl:AstInterface->TypedInterface):Array<TypedInterface> {
+			typeInterfaceDecl:(AstInterface) -> TypedInterface):Array<TypedInterface> {
 		if (keptTyped == null)
 			return [for (interfaceDecl in programInterfaces) typeInterfaceDecl(interfaceDecl)];
 		if (!partialKept || partialIndex == null)
@@ -288,9 +288,9 @@ class ProgramTyperReuse {
 				continue;
 			var inferred = hasInferredField(declaration);
 			// The typed class holds a generic class's field types erased, not in its type parameters, so it is typed again.
-			if (declaration.typeParameters.length > 0 && inferred
-				|| selected != null
-				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin)) {
+			if ((declaration.typeParameters.length > 0 && inferred)
+				|| (selected != null
+				&& (owners.exists(cachedClass.name) || declaration.span.file.origin != cachedClass.span.file.origin))) {
 				refreshing.set(cachedClass.name, true);
 				if (hasSelectedInferredMethod(declaration, selected)) {
 					if (inferredBases == null)
@@ -399,7 +399,7 @@ class ProgramTyperReuse {
 
 	public static function refreshCachedClasses(declarations:Array<Null<AstClass>>, cached:Array<TypedClass>,
 			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
-			requestBaseOwner:AstClass->Void,
+			requestBaseOwner:(AstClass) -> Void,
 			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
 		return [for (index in 0...cached.length) {
 			var cachedClass = cached[index], declaration = declarations[index];
@@ -426,7 +426,7 @@ class ProgramTyperReuse {
 	public static function refreshLazyPartialCachedClasses(session:TypingSession, parsed:Array<AstClass>,
 			cached:Array<TypedClass>, selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
 			owners:Map<String, Bool>, partialIndex:PartialKeptIndex, lazySlots:Null<LazyDeclarationSlots>,
-			isExternClass:AstClass->Bool,
+			isExternClass:(AstClass) -> Bool,
 			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
 		var keptClasses:Array<TypedClass> = [];
 		for (entry in cached) {
@@ -461,7 +461,7 @@ class ProgramTyperReuse {
 	public static function refreshPartialCachedClasses(parsed:Array<AstClass>, cached:Array<TypedClass>,
 			selected:Null<Map<String, Bool>>, refreshing:Map<String, Bool>,
 			partialIndex:PartialKeptIndex, deferredBaseOwners:Array<AstClass>,
-			isExternClass:AstClass->Bool,
+			isExternClass:(AstClass) -> Bool,
 			typeClass:(AstClass, Null<Map<String, Bool>>) -> TypedClass):Array<TypedClass> {
 		var result:Array<TypedClass> = [];
 		for (declaration in parsed) {
@@ -560,7 +560,7 @@ class ProgramTyperReuse {
 	 */
 	public static function typeClassBodiesParallel<TWorker>(session:TypingSession, classes:Array<TypedClass>,
 			classDeclarations:Array<Null<AstClass>>, workIndices:Null<Array<Int>>, threads:Int,
-			@:escaping createWorker:() -> TWorker, @:escaping workerSession:TWorker->TypingSession,
+			@:escaping createWorker:() -> TWorker, @:escaping workerSession:(TWorker) -> TypingSession,
 			@:escaping typeSingle:(TWorker, AstClass, TypedClass, Array<TypingOutput>) -> Null<Array<TypedFunction>>,
 			methods:Array<Null<Array<TypedFunction>>>, outputs:Array<Array<TypingOutput>>):Void {
 		session.prewarmForParallel();

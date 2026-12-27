@@ -7,7 +7,7 @@ import std.Disposable;
 	owner, once, and then calls `release()`, where a subclass frees the memory. Closing is refused while a
 	`NativeSpan.borrow` of one of its spans runs, since the callback's `@:scoped` span reads without checking the owner:
 	`dispose()` throws instead, and the memory stays open until the borrow returns.
-**/
+ **/
 @:noWarning("throw-non-exception")
 abstract class NativeSpanOwner implements Disposable {
 	var closed = false;
@@ -26,7 +26,7 @@ abstract class NativeSpanOwner implements Disposable {
 	/**
 		Closes the owner and calls `release()`; closing a closed owner does nothing. Throws, leaving the owner open, while a
 		borrow of one of its spans runs.
-	**/
+	 **/
 	public final function dispose():Void {
 		if (closed)
 			return;

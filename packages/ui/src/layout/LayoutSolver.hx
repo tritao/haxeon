@@ -152,7 +152,9 @@ internal class LayoutSolver {
 		placementChanges = 0;
 		var all = everything || !ownsNodes || pixelScale != this.pixelScale;
 		this.pixelScale = pixelScale;
-		if (!all) for (box in special) stampPath(box);
+		if (!all) {
+			for (box in special) stampPath(box);
+		}
 		// Placed subtrees go after everything else, so their placers read scroll offsets settled anywhere in the tree.
 		placedLater.truncate(0);
 		placeTree(top, all);
@@ -189,19 +191,20 @@ internal class LayoutSolver {
 			return "it holds " + mine.length + " boxes, a full solve " + theirs.length;
 		for (index in 0...mine.length) {
 			var a = mine[index], b = theirs[index];
-			var aShown = a.text == null ? null : a.text.shown, bShown = b.text == null ? null : b.text.shown;
+			var aShown = a.text?.shown, bShown = b.text?.shown;
 			var field = a.node.nodeId != b.node.nodeId ? "node" : a.x != b.x ? "x" : a.y != b.y ? "y" : a.width
 				!= b.width
 				? "width" : a.height
 				!= b.height ? "height" : a.textX != b.textX ? "text x" : a.textY != b.textY ? "text y" : a.textWidth
-				!= b.textWidth ? "text width" : a.hasBaseline != b.hasBaseline
-				|| (a.hasBaseline && a.baseline != b.baseline) ? "baseline" : a.scrollX != b.scrollX
-				|| a.scrollY != b.scrollY ? "scroll" : a.hidden != b.hidden ? "hidden" : aShown
+				!= b.textWidth ? "text width" : (a.hasBaseline != b.hasBaseline
+				|| (a.hasBaseline && a.baseline != b.baseline)) ? "baseline" : (a.scrollX != b.scrollX
+				|| a.scrollY != b.scrollY) ? "scroll" : a.hidden != b.hidden ? "hidden" : aShown
 				!= bShown ? "shown text" : null;
-			if (field != null)
+			if (field != null) {
 				return "node " + a.node.nodeId + " (" + index + ") differs in " + field + ": " + a.x + "," + a.y + " "
 					+ a.width
 					+ "x" + a.height + ", a full solve " + b.x + "," + b.y + " " + b.width + "x" + b.height;
+			}
 		}
 		return null;
 	}
@@ -231,9 +234,11 @@ internal class LayoutSolver {
 	function prune():Void {
 		var kept = 0;
 		retainedById.clear();
-		for (box in retainedBoxes) if (box.seen == solveStamp) {
-			retainedById.set(box.node.nodeId, kept);
-			retainedBoxes[kept++] = box;
+		for (box in retainedBoxes) {
+			if (box.seen == solveStamp) {
+				retainedById.set(box.node.nodeId, kept);
+				retainedBoxes[kept++] = box;
+			}
 		}
 		retainedBoxes.truncate(kept);
 	}
@@ -272,8 +277,12 @@ internal class LayoutSolver {
 				worldBounds(parent, current);
 				box.setClip(parent.clipX, parent.clipY, parent.clipWidth, parent.clipHeight);
 				box.intersectClip(current);
-			} else box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
-		} else box.setClip(parent.childClipX, parent.childClipY, parent.childClipWidth, parent.childClipHeight);
+			} else {
+				box.setClip(0.0, 0.0, viewportWidth, viewportHeight);
+			}
+		} else {
+			box.setClip(parent.childClipX, parent.childClipY, parent.childClipWidth, parent.childClipHeight);
+		}
 		box.childClipX = box.clipX;
 		box.childClipY = box.clipY;
 		box.childClipWidth = box.clipWidth;
@@ -365,8 +374,8 @@ internal class LayoutSolver {
 		var flags = (box.visible ? 1 : 0) | (box.ownBaseline ? 2 : 0);
 		var baseline = box.ownBaseline ? single(box.y + box.outBaseline) : 0.0;
 		var text = box.text;
-		var shown = text == null ? null : text.shown;
-		var item = previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
+		var shown = text?.shown;
+		var item = (previous != null && previous.shownText == shown && previous.flags == flags && previous.x == box.x
 			&& previous.y == box.y
 			&& previous.width == box.outWidth && previous.height == box.outHeight && previous.baseline == baseline
 			&& previous.clipBounds.x == box.clipX && previous.clipBounds.y == box.clipY
@@ -375,7 +384,7 @@ internal class LayoutSolver {
 			&& previous.contentBounds.width == right - left && previous.contentBounds.height == bottom - top
 			&& previous.transform.a == box.wa && previous.transform.b == box.wb && previous.transform.c == box.wc
 			&& previous.transform.d == box.wd && previous.transform.tx == box.wtx
-			&& previous.transform.ty == box.wty ? previous : ResolvedLayoutItem(box.node.nodeId, flags, box.x,
+			&& previous.transform.ty == box.wty) ? previous : ResolvedLayoutItem(box.node.nodeId, flags, box.x,
 			box.y,
 			box.outWidth, box.outHeight, Rect(box.clipX, box.clipY, box.clipWidth, box.clipHeight),
 			Rect(left, top, right - left, bottom - top), Transform2D(box.wa, box.wb, box.wc, box.wd, box.wtx,
@@ -400,7 +409,7 @@ internal class LayoutSolver {
 	}
 
 	/** Calls `visit` for `box` and every box below it, in tree order. */
-	function eachInTreeOrder(box:LayoutBox, visit:LayoutBox->Void):Void {
+	function eachInTreeOrder(box:LayoutBox, visit:(LayoutBox) -> Void):Void {
 		visit(box);
 		for (child in box.children) eachInTreeOrder(child, visit);
 	}
@@ -434,7 +443,9 @@ internal class LayoutSolver {
 		var dx = x - box.wtx, dy = y - box.wty;
 		var localX = (box.wd * dx - box.wc * dy) / determinant, localY = (box.wa * dy - box.wb * dx) / determinant;
 		if (!inside(box.hitX, box.hitY, box.hitWidth, box.hitHeight, localX, localY)) return;
-		if (box.hitChildren) for (child in box.children) visitHit(child, x, y);
+		if (box.hitChildren) {
+			for (child in box.children) visitHit(child, x, y);
+		}
 		var best = hitBest;
 		if (box.hitSelf && hitsSelf(box, x, y, localX, localY) && (best == null || paintsAbove(box, best)))
 			hitBest = box;
@@ -513,20 +524,27 @@ internal class LayoutSolver {
 			// A rebuild keeps every key whose order is right, so a kept key it changes was out of order.
 			if (kept[at] != box.hitX || kept[at + 1] != box.hitY || kept[at + 2] != box.hitWidth
 				|| kept[at + 3] != box.hitHeight || kept[at + 4] != box.layerRank || kept[at + 5] != box.paintKey
-				|| owners[index] != box.owner)
+				|| owners[index] != box.owner) {
 				return "node " + box.node.nodeId + " (" + index + ") kept hit bounds " + kept[at] + "," + kept[at + 1]
 					+ " "
 					+ kept[at + 2] + "x" + kept[at + 3] + " rank " + kept[at + 4] + " key " + kept[at + 5]
 					+ ", rebuilt "
 					+ box.hitX + "," + box.hitY + " " + box.hitWidth + "x" + box.hitHeight + " rank " + box.layerRank
 					+ " key " + box.paintKey + (owners[index] != box.owner ? " (another context)" : "");
+			}
 			if (box.owner != box) continue;
 			var before = members[context++], after = box.ownStacking().members;
-			for (member in 0...before.length.min(after.length)) if (before[member] != after[member])
-				return "context " + box.node.nodeId + " member " + member + " kept node " + before[member].node.nodeId
-				+ ", rebuilt " + after[member].node.nodeId;
-			if (before.length != after.length) return "context " + box.node.nodeId + " kept " + before.length
-				+ " members, rebuilt " + after.length;
+			for (member in 0...before.length.min(after.length)) {
+				if (before[member] != after[member]) {
+					return "context " + box.node.nodeId + " member " + member + " kept node "
+						+ before[member].node.nodeId
+						+ ", rebuilt " + after[member].node.nodeId;
+				}
+			}
+			if (before.length != after.length) {
+				return "context " + box.node.nodeId + " kept " + before.length
+					+ " members, rebuilt " + after.length;
+			}
 		}
 		return null;
 	}
@@ -547,7 +565,7 @@ internal class LayoutSolver {
 			if (rank != box.layerRank && ownsNodes) box.node.markOrder();
 			box.layerRank = rank;
 			box.stacked = owner != null;
-			if (owner != null) owner.ownStacking().members.push(box);
+			owner?.ownStacking()?.members?.push(box);
 		});
 		// Paint order within each context (ADR 0010, section 7): its members keep the keys they had where the order allows,
 		// so a member coming or going is published alone.
@@ -684,7 +702,7 @@ internal class LayoutSolver {
 			}
 			var context = parent.owner;
 			// A context gone since its members were stacked is left to a rebuild.
-			var stacking = context == null ? null : context.stacking;
+			var stacking = context?.stacking;
 			if (context == null || stacking == null) return false;
 			gathered.truncate(0);
 			if (!gather(box, parent, context)) return false;
@@ -721,7 +739,9 @@ internal class LayoutSolver {
 		box.paintKey = OrderKeys.Unordered;
 		box.stacked = true;
 		gathered.push(box);
-		for (child in box.children) if (child.parentBox == box && !gather(child, box, context)) return false;
+		for (child in box.children) {
+			if (child.parentBox == box && !gather(child, box, context)) return false;
+		}
 		return true;
 	}
 
@@ -801,9 +821,11 @@ internal class LayoutSolver {
 		for (context in changedContexts) {
 			var members = context.members;
 			var kept = 0;
-			for (member in members) if (member.stacked) {
-				if (members[kept] != member) members[kept] = member;
-				kept++;
+			for (member in members) {
+				if (member.stacked) {
+					if (members[kept] != member) members[kept] = member;
+					kept++;
+				}
 			}
 			if (members.length - kept != context.removals) stackingChanged = true;
 			members.truncate(kept);
@@ -818,7 +840,9 @@ internal class LayoutSolver {
 	 */
 	function unstackSubtree(box:LayoutBox):Void {
 		unstack(box);
-		for (child in box.children) if (child.parentBox == box) unstackSubtree(child);
+		for (child in box.children) {
+			if (child.parentBox == box) unstackSubtree(child);
+		}
 	}
 
 	var nextRank:Int = 0;
@@ -832,9 +856,13 @@ internal class LayoutSolver {
 	function rankContext(box:LayoutBox):Void {
 		var stacking = box.ownStacking();
 		sortByZ(stacking.floatingChildren);
-		for (child in stacking.floatingChildren) if (child.zIndex < 0) rankContext(child);
+		for (child in stacking.floatingChildren) {
+			if (child.zIndex < 0) rankContext(child);
+		}
 		box.ownRank = nextRank++;
-		for (child in stacking.floatingChildren) if (child.zIndex >= 0) rankContext(child);
+		for (child in stacking.floatingChildren) {
+			if (child.zIndex >= 0) rankContext(child);
+		}
 		sortByZ(stacking.overlayChildren);
 		for (child in stacking.overlayChildren) rankContext(child);
 	}
@@ -860,20 +888,20 @@ internal class LayoutSolver {
 	/** The node laid out with `id` in the last solve, or null when it is not in that tree. */
 	public function laidOutNode(id:Int):Null<RenderNode> {
 		var box = laidOutBox(id);
-		return box == null ? null : box.node;
+		return box?.node;
 	}
 
 	/** The text the node with ID `id` shows instead of its own, as last laid out; null when it shows all of it. */
 	public function shownText(id:Int):Null<String> {
 		var box = laidOutBox(id);
-		var text = box == null ? null : box.text;
-		return text == null ? null : text.shown;
+		var text = box?.text;
+		return text?.shown;
 	}
 
 	/** The runs of the cut text the node with ID `id` shows (`shownText`), or null when it shows all of its text. */
 	public function shownRuns(id:Int):Null<TextRuns> {
 		var box = laidOutBox(id);
-		var text = box == null ? null : box.text;
+		var text = box?.text;
 		return text == null || text.shown == null ? null : text.shownRuns;
 	}
 
@@ -1110,7 +1138,9 @@ internal class LayoutSolver {
 
 	/** Appends the nodes with content that the last solve laid out to `out`. */
 	internal function contentNodesInto(out:Array<RenderNode>):Void {
-		for (box in rechecked) if (box.attached && box.node.intrinsicContent != null) out.push(box.node);
+		for (box in rechecked) {
+			if (box.attached && box.node.intrinsicContent != null) out.push(box.node);
+		}
 	}
 
 	function markNode(node:RenderNode):Void {
@@ -1131,9 +1161,12 @@ internal class LayoutSolver {
 		for (box in rechecked) {
 			var node = box.node, anchor = node.anchor;
 			if (box.attached
-				&& (node.intrinsicContent != null || (anchor != null && (anchor.matchAnchor || anchor.limitToRoom))))
+				&& (node.intrinsicContent != null || (anchor != null && (anchor.matchAnchor || anchor.limitToRoom)))) {
 				rechecked[kept++] = box;
-			else box.rechecked = false;
+			}
+			else {
+				box.rechecked = false;
+			}
 		}
 		rechecked.truncate(kept);
 	}
@@ -1166,8 +1199,9 @@ internal class LayoutSolver {
 		}
 		box.parentBox = parent;
 		if (!everything && ownsNodes && box.attached && box.laidOut && box.node == node && box.changeStamp != solveStamp
-			&& marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) == 0)
+			&& marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) == 0) {
 			return box;
+		}
 		if (box.seen == solveStamp) throw Exception("Layout node IDs must be unique");
 		box.seen = solveStamp;
 		var wasAttached = box.attached && box.node == node;
@@ -1184,7 +1218,9 @@ internal class LayoutSolver {
 			|| marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged) != 0;
 		if (node.visualKind == LayoutVisualKind.Text) {
 			if (measureUnwrapped(box)) dirty = true;
-		} else box.text = null;
+		} else {
+			box.text = null;
+		}
 		var content = node.intrinsicContent;
 		var version = content != null ? content.getVersion() : node.measureVersion;
 		if (version != box.contentVersion) {
@@ -1212,7 +1248,9 @@ internal class LayoutSolver {
 		}
 		if (signature == 0) {
 			if (previous.length > 0) {
-				for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+				for (old in previous) {
+					if (old.attachStamp != solveStamp) leaving.push(old);
+				}
 				previous.truncate(0);
 			}
 		} else if (sameChildren) {
@@ -1224,8 +1262,9 @@ internal class LayoutSolver {
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
 				var childBox = previous[i];
 				if (child.marks & (RenderNode.InputsChanged | RenderNode.ChildrenChanged | RenderNode.ChangedBelow) != 0
-					|| childBox.changeStamp == solveStamp)
+					|| childBox.changeStamp == solveStamp) {
 					childBox = visit(child, box);
+				}
 				childBox.attachStamp = solveStamp;
 				if (childBox.absolute) floats = (floats * 31 + child.nodeId) * 31 + lastFlow;
 				else lastFlow = child.nodeId;
@@ -1235,8 +1274,8 @@ internal class LayoutSolver {
 			}
 		} else {
 			// Only a nonempty previous list needs a second buffer to identify children that left.
-			var children = previous.length == 0
-				&& previous != LayoutBox.NoChildren ? previous : spare != null ? spare : [];
+			var children = (previous.length == 0
+				&& previous != LayoutBox.NoChildren) ? previous : spare ?? [];
 			children.truncate(0);
 			for (child in node.children) {
 				if (child.storedStyle.positioning != LayoutPositioning.Absolute) box.flowChildren++;
@@ -1247,8 +1286,9 @@ internal class LayoutSolver {
 					== 0) {
 					var existing = child.layoutBox;
 					if (existing != null && existing.solver == this && existing.attached && existing.laidOut
-						&& existing.node == child && existing.parentBox == box && existing.changeStamp != solveStamp)
+						&& existing.node == child && existing.parentBox == box && existing.changeStamp != solveStamp) {
 						childBox = existing;
+					}
 				}
 				if (childBox == null) childBox = visit(child, box);
 				childBox.attachStamp = solveStamp;
@@ -1264,7 +1304,9 @@ internal class LayoutSolver {
 				box.spareChildren = null;
 			} else if (children != previous) {
 				box.spareChildren = previous;
-				for (old in previous) if (old.attachStamp != solveStamp) leaving.push(old);
+				for (old in previous) {
+					if (old.attachStamp != solveStamp) leaving.push(old);
+				}
 				previous.truncate(0);
 			}
 		}
@@ -1295,7 +1337,9 @@ internal class LayoutSolver {
 		var style = node.storedStyle, absolute = style.positioning == LayoutPositioning.Absolute;
 		if (box.stacked ? box.zIndex != style.zIndex || box.absolute != absolute
 			|| box.overlay != style.overlay : absolute
-			|| parent == null) stackingChanged = true;
+			|| parent == null) {
+			stackingChanged = true;
+		}
 		box.id = node.nodeId;
 		box.hitSelf = node.hitSelf;
 		box.hitChildren = node.hitChildren;
@@ -1305,8 +1349,9 @@ internal class LayoutSolver {
 		if (dirty || below) {
 			box.dirtyStamp = solveStamp;
 			if (node.intrinsicContent != null
-				|| (fallbackMeasure != null && node.visualKind == LayoutVisualKind.Custom))
+				|| (fallbackMeasure != null && node.visualKind == LayoutVisualKind.Custom)) {
 				remeasured.push(box);
+			}
 		}
 		box.size = size;
 		return box;
@@ -1347,7 +1392,9 @@ internal class LayoutSolver {
 		// A replacement can already own this box. Special and rechecked boxes are still
 		// referenced by the solve's work lists, and stacking contexts own their members.
 		if (box.node.layoutBox != box || box.special || box.rechecked || box.stacking != null
-			|| spareBoxes.length >= 128 || count > 64) return;
+			|| spareBoxes.length >= 128 || count > 64) {
+			return;
+		}
 		box.node.releaseBox();
 		box.recycle();
 		spareBoxes.push(box);
@@ -1397,9 +1444,10 @@ internal class LayoutSolver {
 			// Only paint changed: the cut text keeps its cut, and its runs take the new paint.
 			var runs = node.textRuns;
 			size.runs = runs;
-			if (size.shown != null)
+			if (size.shown != null) {
 				size.shownRuns = runs == null ? null : size.shown.isEmpty() ? runs.emptied()
 					: runs.cut(size.shownPrefix, size.shownSuffix, size.shownTotal);
+			}
 		}
 		return size;
 	}
@@ -1419,11 +1467,11 @@ internal class LayoutSolver {
 		var started = timing ? PlatformClock.now() : 0.0;
 		if (session == null) {
 			size.unwrappedWidth = 0.0;
-			size.unwrappedHeight = size.lineHeight == null ? 0.0 : size.lineHeight;
+			size.unwrappedHeight = size.lineHeight ?? 0.0;
 			size.unwrappedBaseline = 0.0;
 			size.unwrappedHasBaseline = false;
 		} else {
-			var key = node.text == null ? "" : node.text;
+			var key = node.text ?? "";
 			var head = unwrappedCache.get(key);
 			var hit:Null<UnwrappedMeasure> = null;
 			var entry = head;
@@ -1483,13 +1531,15 @@ internal class LayoutSolver {
 			var started = timing ? PlatformClock.now() : 0.0;
 			var before = size.shown;
 			if (node.truncation != TextTruncation.None && session != null && node.text != null
-				&& size.unwrappedWidth > box.textWidth + 0.5) truncate(node, size, box.textWidth, session);
+				&& size.unwrappedWidth > box.textWidth + 0.5) {
+				truncate(node, size, box.textWidth, session);
+			}
 			else {
 				size.shown = null;
 				size.shownRuns = null;
 			}
 			if (session == null || box.textWidth <= 0.0) {
-				size.height = size.lineHeight == null ? 0.0 : size.lineHeight;
+				size.height = size.lineHeight ?? 0.0;
 				size.hasBaseline = false;
 				size.baseline = 0.0;
 			} else if (canReuseUnwrapped(size, box.textWidth)) {
@@ -1554,7 +1604,7 @@ internal class LayoutSolver {
 		size.shownTotal = total;
 		if (!fits(0)) {
 			size.shown = "";
-			size.shownRuns = runs == null ? null : runs.emptied();
+			size.shownRuns = runs?.emptied();
 			size.shownPrefix = 0;
 			size.shownSuffix = total;
 			return;
@@ -1567,7 +1617,7 @@ internal class LayoutSolver {
 		}
 		var prefix = prefixOf(low), suffixStart = total - (low - prefix);
 		size.shown = text.slice(positions[0], positions[prefix]) + Ellipsis + text.slice(positions[suffixStart], end);
-		size.shownRuns = runs == null ? null : runs.cut(prefix, suffixStart, total);
+		size.shownRuns = runs?.cut(prefix, suffixStart, total);
 		size.shownPrefix = prefix;
 		size.shownSuffix = suffixStart;
 	}
@@ -1600,7 +1650,9 @@ internal class LayoutSolver {
 		measureRequests++;
 		var activeFallback = content == null ? fallback : null;
 		var result = cached.find(content, activeFallback, version, minWidth, maxWidth, minHeight, maxHeight);
-		if (result != null) measureHits++;
+		if (result != null) {
+			measureHits++;
+		}
 		else {
 			measureCalls++;
 			var constraints = LayoutMeasureConstraints(minWidth, maxWidth, minHeight, maxHeight);
@@ -1609,7 +1661,9 @@ internal class LayoutSolver {
 			if (result != null) cached.keep(content, activeFallback, version, constraints, result);
 		}
 		if (result == null || !(result.width >= 0.0) || !(result.height >= 0.0) || !result.width.isFinite()
-			|| !result.height.isFinite()) return;
+			|| !result.height.isFinite()) {
+			return;
+		}
 		box.measured = true;
 		box.measuredWidth = clampRange(result.width, minWidth, maxWidth);
 		box.measuredHeight = clampRange(result.height, minHeight, maxHeight);
@@ -1784,7 +1838,7 @@ internal class LayoutSolver {
 			return;
 		}
 		var remaining = inner - used - gapAlong(box.node, horizontal) * (box.flowChildren - 1);
-		if (belowMinimum || remaining > 0.01 && weights > 0.0)
+		if (belowMinimum || (remaining > 0.01 && weights > 0.0))
 			remaining = grow(box, horizontal, remaining, weights, 0, box.children.length);
 		if (remaining < -0.01 && !clips) shrink(box, horizontal, -remaining);
 	}
@@ -1805,11 +1859,14 @@ internal class LayoutSolver {
 				var childStyle = childBox.node.storedStyle;
 				var axis = horizontal ? childStyle.width : childStyle.height;
 				if (childStyle.positioning == LayoutPositioning.Absolute || axis.sizing != LayoutSizing.Grow
-					|| axis.value < 0.0 || childBox.growHeld) continue;
+					|| axis.value < 0.0 || childBox.growHeld) {
+					continue;
+				}
 				var size = horizontal ? childBox.width : childBox.height;
 				var least = horizontal ? childBox.minWidth : childBox.minHeight;
 				if (size + share * axis.growWeight >= least - 0.01) continue;
-				childBox.growHeld = held = true;
+				childBox.growHeld = true;
+				held = true;
 				if (axis.growWeight > 0.0 && (axis.max <= 0.0 || size < axis.max)) weights -= axis.growWeight;
 				remaining -= least - size;
 				if (horizontal) childBox.width = least;
@@ -1927,7 +1984,7 @@ internal class LayoutSolver {
 				if (line < 0 || (lineCount > 0 && lineSize + gap + extent > available)) {
 					if (line >= 0) {
 						var remaining = available - lineUsed - gap * (lineCount - 1);
-						if (lineBelow || remaining > 0.01 && lineWeights > 0.0)
+						if (lineBelow || (remaining > 0.01 && lineWeights > 0.0))
 							grow(box, horizontal, remaining, lineWeights, lineStart, i);
 					}
 					line++;
@@ -1942,14 +1999,16 @@ internal class LayoutSolver {
 				lineUsed += size;
 				if (extent > size) lineBelow = true;
 				if (axis.sizing == LayoutSizing.Grow && axis.growWeight > 0.0
-					&& (axis.max <= 0.0 || size < axis.max)) lineWeights += axis.growWeight;
+					&& (axis.max <= 0.0 || size < axis.max)) {
+					lineWeights += axis.growWeight;
+				}
 				lineCount++;
 				childBox.line = line;
 			}
 		}
 		if (line >= 0) {
 			var remaining = available - lineUsed - gap * (lineCount - 1);
-			if (lineBelow || remaining > 0.01 && lineWeights > 0.0)
+			if (lineBelow || (remaining > 0.01 && lineWeights > 0.0))
 				grow(box, horizontal, remaining, lineWeights, lineStart, children.length);
 		}
 		box.lines = line + 1;
@@ -2004,7 +2063,10 @@ internal class LayoutSolver {
 				box.baseline = box.textY + text.baseline;
 			}
 		} else {
-			box.textX = box.textY = box.textWidth = box.textHeight = 0.0;
+			box.textX = 0.0;
+			box.textY = 0.0;
+			box.textWidth = 0.0;
+			box.textHeight = 0.0;
 			if (box.measured && box.contentHasBaseline && box.contentBaseline >= 0.0
 				&& box.contentBaseline <= box.height) {
 				box.hasBaseline = true;
@@ -2039,7 +2101,9 @@ internal class LayoutSolver {
 				used += horizontal ? childBox.width : childBox.height;
 				if (horizontal
 					&& alignmentY(childBox.node.storedStyle.alignSelfY, style.childAlignY) == LayoutAlignmentY.Baseline)
+					{
 					baseline = baseline.max(childBox.hasBaseline ? childBox.baseline : childBox.height);
+				}
 			}
 		}
 		var flow = box.flowChildren;
@@ -2220,7 +2284,10 @@ internal class LayoutSolver {
 		box.layoutX = box.relX;
 		box.layoutY = box.relY;
 		if (placer != null && parent != null && box.node.storedStyle.positioning == LayoutPositioning.Absolute) {
-			placement.x = placement.y = placement.width = placement.height = 0.0;
+			placement.x = 0.0;
+			placement.y = 0.0;
+			placement.width = 0.0;
+			placement.height = 0.0;
 			placement.shown = true;
 			placer.place(single(parent.width), single(parent.height), placement);
 			if (!placement.shown) box.hidden = true;
@@ -2235,7 +2302,8 @@ internal class LayoutSolver {
 			box.layoutY += parent.layoutY;
 		}
 		settleOutputs(box);
-		box.scrollX = box.scrollY = 0.0;
+		box.scrollX = 0.0;
+		box.scrollY = 0.0;
 		var scroll = box.node.scroll;
 		if (scroll != null && parent != null) {
 			// The content's extent: its own size, or as far as its children reach past it; they are still relative to it.
@@ -2289,10 +2357,12 @@ internal class LayoutSolver {
 			var start = shown == null ? node.textRangeStart : shownOffset(size, node.textRangeStart, false);
 			var end = shown == null ? node.textRangeEnd : shownOffset(size, node.textRangeEnd, true);
 			var session = this.session;
-			if (session == null || end <= start || parent.textWidth <= 0.0) rects.truncate(0);
+			if (session == null || end <= start || parent.textWidth <= 0.0) {
+				rects.truncate(0);
+			}
 			else {
 				var owner = parent.node;
-				session.textRangeRects(shown == null ? owner.text : shown, parent.textWidth, owner.peekTextStyle(),
+				session.textRangeRects(shown ?? owner.text, parent.textWidth, owner.peekTextStyle(),
 					owner.peekParagraphStyle(), shapingOf(shown == null ? size.runs : size.shownRuns), start, end,
 					rects);
 			}
@@ -2327,8 +2397,10 @@ internal class LayoutSolver {
 	 */
 	static function shownOffset(size:TextSize, offset:Int, end:Bool):Int {
 		if (offset <= size.shownPrefix) return offset;
-		if (end ? offset <= size.shownSuffix : offset < size.shownSuffix) return end
-			? size.shownPrefix : size.shownPrefix + 1;
+		if (end ? offset <= size.shownSuffix : offset < size.shownSuffix) {
+			return end
+				? size.shownPrefix : size.shownPrefix + 1;
+		}
 		return offset - size.shownSuffix + size.shownPrefix + 1;
 	}
 
@@ -2403,8 +2475,9 @@ internal class LayoutSolver {
 			// The opposite side when the node overflows on its own and the opposite has more room.
 			var here = room(side, anchor.gap, left, top, right, bottom);
 			if (anchor.flip && here < (vertical ? h : w)
-				&& room(opposite(side), anchor.gap, left, top, right, bottom) > here)
+				&& room(opposite(side), anchor.gap, left, top, right, bottom) > here) {
 				side = opposite(side);
+			}
 		}
 		// Sized from the anchor: at least as wide across its side as the anchor, at most as long as the room along it.
 		var sizedWidth = w, sizedHeight = h;
@@ -2753,8 +2826,6 @@ internal class LayoutBox {
 		inline get return LayoutSolver.single(baseline);
 	}
 
-
-
 	public var measured:Bool = false;
 	public var measuredWidth:Float = 0.0;
 	public var measuredHeight:Float = 0.0;
@@ -2845,27 +2916,70 @@ internal class LayoutBox {
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	function recycle():Void {
 		boundNode = null;
-		parentBox = owner = overlayOwner = null;
+		parentBox = null;
+		owner = null;
+		overlayOwner = null;
 		item = null;
-		text = textSize = rangeOf = null;
+		text = null;
+		textSize = null;
+		rangeOf = null;
 		rangeRects = null;
-		rangeRevision = rangeStart = rangeEnd = -1;
-		rangeLeft = rangeTop = 0.0;
+		rangeRevision = -1;
+		rangeStart = -1;
+		rangeEnd = -1;
+		rangeLeft = 0.0;
+		rangeTop = 0.0;
 		contentMeasures = null;
-		id = childSignature = floatSignature = contentVersion = passedOn = 0;
+		id = 0;
+		childSignature = 0;
+		floatSignature = 0;
+		contentVersion = 0;
+		passedOn = 0;
 		paintKey = OrderKeys.Unordered;
-		ownRank = layerRank = 0;
-		worldEpoch = visibleEpoch = itemEpoch = -1;
-		lastWidth = lastHeight = width = height = 0.0;
-		fitWidth = fitHeight = minWidth = minHeight = 0.0;
-		widthKept = measured = hasBaseline = ownBaseline = contentHasBaseline = false;
-		measuredWidth = measuredHeight = contentBaseline = baseline = 0.0;
-		textX = textY = textWidth = textHeight = 0.0;
-		line = lines = 0;
+		ownRank = 0;
+		layerRank = 0;
+		worldEpoch = -1;
+		visibleEpoch = -1;
+		itemEpoch = -1;
+		lastWidth = 0.0;
+		lastHeight = 0.0;
+		width = 0.0;
+		height = 0.0;
+		fitWidth = 0.0;
+		fitHeight = 0.0;
+		minWidth = 0.0;
+		minHeight = 0.0;
+		widthKept = false;
+		measured = false;
+		hasBaseline = false;
+		ownBaseline = false;
+		contentHasBaseline = false;
+		measuredWidth = 0.0;
+		measuredHeight = 0.0;
+		contentBaseline = 0.0;
+		baseline = 0.0;
+		textX = 0.0;
+		textY = 0.0;
+		textWidth = 0.0;
+		textHeight = 0.0;
+		line = 0;
+		lines = 0;
 		grid = null;
-		scrollX = scrollY = x = y = layoutX = layoutY = relX = relY = outWidth = outHeight = 0.0;
+		scrollX = 0.0;
+		scrollY = 0.0;
+		x = 0.0;
+		y = 0.0;
+		layoutX = 0.0;
+		layoutY = 0.0;
+		relX = 0.0;
+		relY = 0.0;
+		outWidth = 0.0;
+		outHeight = 0.0;
 		hidden = false;
-		hitX = hitY = hitWidth = hitHeight = 0.0;
+		hitX = 0.0;
+		hitY = 0.0;
+		hitWidth = 0.0;
+		hitHeight = 0.0;
 	}
 
 	/** Starts its stacking afresh: an empty context of its own when it `owns` one, else none. */
@@ -2968,8 +3082,9 @@ private class ContentMeasures {
 		for (index in 0...this.constraints.length) {
 			var kept = this.constraints[index];
 			if (kept.minWidth == minWidth && kept.maxWidth == maxWidth
-				&& kept.minHeight == minHeight && kept.maxHeight == maxHeight)
+				&& kept.minHeight == minHeight && kept.maxHeight == maxHeight) {
 				return results[index];
+			}
 		}
 		return null;
 	}

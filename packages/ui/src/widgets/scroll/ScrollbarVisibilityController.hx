@@ -13,9 +13,9 @@ import std.reactive.Signal;
  * Whether it shows at all is `shown`, which the scrollbar's body reads for hit testing.
  */
 internal class ScrollbarVisibilityController implements DelayedAnimation implements Disposable implements BuildCallbacks {
-	static inline var FadeInSeconds:Float = 0.3;
-	static inline var IdleSeconds:Float = 0.5;
-	static inline var FadeOutSeconds:Float = 0.2;
+	static inline final FadeInSeconds:Float = 0.3;
+	static inline final IdleSeconds:Float = 0.5;
+	static inline final FadeOutSeconds:Float = 0.2;
 
 	public private(set) var opacity:Float = 0.0;
 	public private(set) var viewportHovered:Bool = false;
@@ -49,7 +49,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	 */
 	public function syncWithBuild(clock:AnimationScheduler, source:ScrollController, policy:ScrollbarVisibility,
 			reduceMotion:Bool, viewportHovered:Bool,
-			escaping afterBuild:(escaping callback:Void->Void) -> Void):Void {
+			escaping afterBuild:(escaping callback:() -> Void) -> Void):Void {
 		this.afterBuild = afterBuild;
 		attach(clock);
 		bindSource(source);
@@ -61,10 +61,10 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	}
 
 	/** Where a change made inside another scope's build is signalled from: once that build is laid out. */
-	var afterBuild:Null<(escaping callback:Void->Void) -> Void> = null;
+	var afterBuild:Null<(escaping callback:() -> Void) -> Void> = null;
 
 	var notifyQueued = false;
-	var flushNotifyCallback:Null<Void->Void>;
+	var flushNotifyCallback:Null<() -> Void>;
 
 	public function attach(clock:AnimationScheduler):Void {
 		var previous = scheduler;
@@ -83,7 +83,7 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 
 	function detachScheduler(target:Null<AnimationScheduler>):Void {
 		if (handle != null) cancelHandle();
-		else if (target != null) target.remove(this);
+		else target?.remove(this);
 	}
 
 	function notifyChanged():Void {
@@ -131,7 +131,9 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 		reducedMotion = reduceMotion;
 		if (!available || policy == ScrollbarVisibility.Hidden) hide();
 		else if (policy == ScrollbarVisibility.Always) showAlways();
-		else if (held()) reveal();
+		else if (held()) {
+			reveal();
+		}
 		else {
 			if (previousPolicy == ScrollbarVisibility.Always) {
 				targetOpacity = 1.0;
@@ -205,7 +207,9 @@ internal class ScrollbarVisibilityController implements DelayedAnimation impleme
 	function interactionChanged():Void {
 		var previousOpacity = opacity;
 		if (policy == ScrollbarVisibility.Always && available) showAlways();
-		else if (held()) reveal();
+		else if (held()) {
+			reveal();
+		}
 		else {
 			// Leaving the pane/track or releasing the final interaction starts
 			// fading immediately; scroll-only activity retains its idle grace.

@@ -16,19 +16,19 @@ class Command {
 	/** The key chord that runs it, if any; `addShortcut` adds more. */
 	public final shortcut:Null<Shortcut>;
 	final alternateShortcuts:Array<Shortcut>;
-	final action:Void->Void;
-	var contextualAction:Null<CommandContext->CommandResult>;
-	final enabledPredicate:Null<Void->Bool>;
-	final checkedPredicate:Null<Void->Bool>;
-	var contextualEnabledPredicate:Null<CommandContext->Bool>;
-	var contextualCheckedPredicate:Null<CommandContext->Bool>;
+	final action:() -> Void;
+	var contextualAction:Null<(CommandContext) -> CommandResult>;
+	final enabledPredicate:Null<() -> Bool>;
+	final checkedPredicate:Null<() -> Bool>;
+	var contextualEnabledPredicate:Null<(CommandContext) -> Bool>;
+	var contextualCheckedPredicate:Null<(CommandContext) -> Bool>;
 
 	/**
 	 * A command that runs `action`, enabled while `enabled` says so (always, without it) and shown checked while
 	 * `checked` does. Throws without an id, a label or an action.
 	 */
-	public function new(id:String, label:String, escaping action:Void->Void,
-			?shortcut:Shortcut, ?enabled:Void->Bool, ?checked:Void->Bool) {
+	public function new(id:String, label:String, escaping action:() -> Void,
+			?shortcut:Shortcut, ?enabled:() -> Bool, ?checked:() -> Bool) {
 		if (id == null || id.isEmpty() || label == null || label.isEmpty() || action == null)
 			throw Exception("Commands require a stable ID, label, and action");
 		this.id = id;
@@ -48,8 +48,9 @@ class Command {
 		if (value == null)
 			throw Exception("Alternate shortcuts cannot be null");
 		if ((shortcut == null || !shortcut.equals(value))
-			&& !alternateShortcuts.any(existing -> existing.equals(value)))
+			&& !alternateShortcuts.any(existing -> existing.equals(value))) {
 			alternateShortcuts.push(value);
+		}
 		return this;
 	}
 
@@ -66,16 +67,17 @@ class Command {
 	/** Whether the key `key` with `modifiers` is one of the command's shortcuts. */
 	public function matchesShortcut(key:UiKey, modifiers:UiModifier):Bool {
 		if (shortcut != null && shortcut.matches(key, modifiers)) return true;
-		for (alternate in alternateShortcuts)
+		for (alternate in alternateShortcuts) {
 			if (alternate.matches(key, modifiers)) return true;
+		}
 		return false;
 	}
 
 	/** Creates a command whose action and predicates receive invocation context. */
 	public static function contextual(id:String, label:String,
-			escaping action:CommandContext->CommandResult, ?shortcut:Shortcut,
-			enabled:CommandContext->Bool = null,
-			checked:CommandContext->Bool = null):Command {
+			escaping action:(CommandContext) -> CommandResult, ?shortcut:Shortcut,
+			enabled:(CommandContext) -> Bool = null,
+			checked:(CommandContext) -> Bool = null):Command {
 		if (action == null)
 			throw Exception("Contextual commands require an action");
 		var result = Command(id, label, () -> {}, shortcut) {
@@ -89,14 +91,14 @@ class Command {
 	/** Whether the command can run now, in `context` for a contextual command. */
 	public function isEnabled(?context:CommandContext):Bool {
 		if (contextualEnabledPredicate != null)
-			return contextualEnabledPredicate(context == null ? CommandContext() : context);
+			return contextualEnabledPredicate(context ?? CommandContext());
 		return enabledPredicate == null || enabledPredicate();
 	}
 
 	/** Whether the command shows as checked now, as a toggle in a menu does, in `context` for a contextual command. */
 	public function isChecked(?context:CommandContext):Bool {
 		if (contextualCheckedPredicate != null)
-			return contextualCheckedPredicate(context == null ? CommandContext() : context);
+			return contextualCheckedPredicate(context ?? CommandContext());
 		return checkedPredicate != null && checkedPredicate();
 	}
 
@@ -112,7 +114,7 @@ class Command {
 
 	/** Executes with typed document, selection, viewport, and parameter context. */
 	public function executeContext(context:CommandContext):CommandResult {
-		var actual = context == null ? CommandContext() : context;
+		var actual = context ?? CommandContext();
 		if (!isEnabled(actual))
 			return CommandResult.disabled();
 		if (contextualAction == null) {
@@ -121,7 +123,7 @@ class Command {
 		}
 		try {
 			var result = contextualAction(actual);
-			return result == null ? CommandResult.failed("Command returned no result") : result;
+			return result ?? CommandResult.failed("Command returned no result");
 		} catch (error:Exception) {
 			return CommandResult.failed(error);
 		}
@@ -279,7 +281,7 @@ class CommandResult {
 	/** The command failed with `error`, described as text. */
 	public static function failed(error:Null<CommandFailure>):CommandResult {
 		var message:Null<String> = error;
-		return CommandResult(Failed(message == null ? "Command failed" : message));
+		return CommandResult(Failed(message ?? "Command failed"));
 	}
 }
 
@@ -325,7 +327,7 @@ class CommandContext {
 	/** What invoked the command, as the application names it, for its logs and tracing; ui does not read it. */
 	public final source:Null<String>;
 	/** Optional application trace hook for inspector edits. */
-	public var onPropertyEdit:Null<PropertyEditEvent->Void> = null;
+	public var onPropertyEdit:Null<(PropertyEditEvent) -> Void> = null;
 
 	/** Invocation data for a command; everything is optional. */
 	public function new(?document:EditorDocument, ?selection:Array<String>,
@@ -333,7 +335,7 @@ class CommandContext {
 		this.document = document;
 		this.selection = selection == null ? [] : selection.copy();
 		this.viewportId = viewportId;
-		this.parameters = parameters == null ? CommandParameters() : parameters;
+		this.parameters = parameters ?? CommandParameters();
 		this.source = source;
 	}
 
@@ -344,7 +346,7 @@ class CommandContext {
 
 	/** Whether `id` is among the selected. */
 	public function hasSelected(id:String):Bool
-		return id != null && selection.indexOf(id) >= 0;
+		return id != null && selection.contains(id);
 }
 
 /** Observable holder for the immutable invocation context active in a build frame. */

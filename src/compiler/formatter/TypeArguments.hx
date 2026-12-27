@@ -22,7 +22,7 @@ typedef TypeArgumentPairs = {
 	(`{a:Int}`, `(Int) -> Void`, whose `)` is followed by `->`), and string constants (`hl.Abstract<"handle">`). Anything else in between, such as a number,
 	an operator or a `;`,
 	means a comparison. The outermost list must also be followed by a token that can follow a type.
-**/
+ **/
 class TypeArguments {
 	public static function find(tokens:Array<FormatToken>):TypeArgumentPairs {
 		var opens:Map<Int, Int> = [],

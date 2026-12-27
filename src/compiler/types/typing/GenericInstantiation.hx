@@ -52,8 +52,8 @@ class GenericInstantiation {
 			scope:Scope, owner:Null<String>, isStatic:Bool, ?presetSubstitutions:Map<String, CompilerType>,
 			receiverId:TypedExprId = -1, implementsBuiltin = false):TypedExprId {
 		var b = bodyTyper.activeBuilder;
-		var substitutions:Map<String, CompilerType> = presetSubstitutions == null
-			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions)
+		var substitutions:Map<String, CompilerType> = (presetSubstitutions == null
+			|| compiler.types.DeclarationIndex.isEmpty(presetSubstitutions))
 			? [] : [for (parameter => type in presetSubstitutions) parameter => type];
 		var semanticExpected = instantiateId(baseName, fn, argumentIds, span, scope, substitutions);
 		var concrete:Array<CompilerType> = [],
@@ -161,17 +161,17 @@ class GenericInstantiation {
 	}
 
 	public function makeCallId(call:compiler.types.TypedAst.ParameterGenericCall, argumentIds:Array<TypedExprId>,
-			span:SourceSpan, represent:Null<CompilerType->CompilerType>):TypedExprId {
+			span:SourceSpan, represent:Null<(CompilerType) -> CompilerType>):TypedExprId {
 		var b = bodyTyper.activeBuilder,
 			fn = call.fn,
 			owner = call.owner,
 			receiverId = call.hasReceiver ? argumentIds[0] : TypedExprId.NONE,
 			receiverType = receiverId == TypedExprId.NONE ? null : b.exprTypeAt(receiverId),
 			semanticArgumentIds = call.hasReceiver ? argumentIds.slice(1) : argumentIds,
-			abstractDeclaration = receiverType == null
-				|| owner == null ? null : session.declarations.abstracts.get(owner),
-			ownerLayout = receiverType == null
-				|| owner == null ? null : session.representation.ownerLayout(receiverType, owner),
+			abstractDeclaration = (receiverType == null
+				|| owner == null) ? null : session.declarations.abstracts.get(owner),
+			ownerLayout = (receiverType == null
+				|| owner == null) ? null : session.representation.ownerLayout(receiverType, owner),
 			genericCall = session.representation.resolveGenericCallId(b, fn, call.substitutions, semanticArgumentIds,
 				(callee, calleeSubstitutions) -> bodyTyper.argumentTypesOf(callee, calleeSubstitutions), represent,
 				abstractDeclaration == null ? null : abstractDeclaration.underlying, ownerLayout),

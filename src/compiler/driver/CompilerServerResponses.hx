@@ -29,7 +29,8 @@ class CompilerServerResponses {
 				start = stop + 1;
 				return CompilerServerProtocol.parseResponse(line.getBytes().toString());
 			}
-			start = end = 0;
+			start = 0;
+			end = 0;
 			end = input.readBytes(chunk, 0, chunk.length);
 		}
 	}

@@ -98,9 +98,10 @@ private class HttpLoopback {
 			});
 			await(events, streamed);
 			result = headersOk && completeOk && streamOk;
-			if (!result)
+			if (!result) {
 				trace('HttpClient smoke incomplete: headers $headersOk, complete $completeOk, stream $streamOk '
 					+ 'body "${body.toString()}"');
+			}
 		} catch (error:Exception) {
 			trace("HttpClient smoke failed: " + error);
 			result = false;

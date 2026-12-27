@@ -115,7 +115,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 	 * evaluated once, and calls `makeCall` of the held value and its own arguments.
 	 */
 	function boundFunctionId(valueId:TypedExprId, fn:AstFunction, key:String, name:String, span:SourceSpan,
-			scope:Scope, makeCall:Array<AstExpression>->AstExpression):TypedExprId {
+			scope:Scope, makeCall:(Array<AstExpression>) -> AstExpression):TypedExprId {
 		var b = bodyTyper.activeBuilder, valueType = b.exprTypeAt(valueId);
 		var parameters = BodyTyper.functionTypeParameters(fn), substitutions:Map<String, CompilerType> = [];
 		if (parameters.length > 0) {
@@ -321,8 +321,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			} {
 		var b = bodyTyper.activeBuilder;
 		var restIndex = parameters.length - 1;
-		arguments = restIndex >= 0
-			&& RestArguments.isRestValue(parameters[restIndex]) ? RestArguments.packAt(restIndex, arguments,
+		arguments = (restIndex >= 0
+			&& RestArguments.isRestValue(parameters[restIndex])) ? RestArguments.packAt(restIndex, arguments,
 			span) : RestArguments.packAt(-1, arguments, span);
 		if (localParameters != null && localParameters.length != parameters.length)
 			localParameters = null;
@@ -339,8 +339,8 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 		];
 		for (index in arguments.length...parameters.length) {
 			var parameter = localParameters == null ? null : localParameters[index];
-			rawIds.push(parameter != null
-				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations)
+			rawIds.push((parameter != null
+				&& DefaultArguments.valueDefault(parameter, parameters[index], session.relations))
 				? bodyTyper.typeDefaultExpressionId(parameter, parameters[index], coercionName)
 				: b.emitNullLiteral(TNull, span));
 		}
@@ -435,7 +435,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 			count = declared.length,
 			rest = count > 0 && RestArguments.isRest(declared[count - 1].type),
 			required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(declared), rest ? count - 1 : count);
-		if (arguments.length < required || arguments.length > count && !rest)
+		if (arguments.length < required || (arguments.length > count && !rest))
 			fail(DiagnosticCode.CALL_FORM, 'Incorrect number of arguments to "$name"', span);
 		var prepared = calls.callArguments.typeGenericCallArgumentsId(local.signature, arguments, scope, span, null,
 			preset, written),
@@ -522,7 +522,7 @@ class FunctionValueCalls implements compiler.types.analysis.ClosureEffects.Closu
 				rest = arity > 0 && RestArguments.isRest(method.arguments[arity - 1].type),
 				required = ArgumentFlags.requiredCount(ArgumentFlags.ofArguments(method.arguments),
 					rest ? arity - 1 : arity);
-			if (arguments.length < required || arguments.length > arity && !rest)
+			if (arguments.length < required || (arguments.length > arity && !rest))
 				fail(DiagnosticCode.CALL_FORM, 'Wrong number of arguments to "$name"', span);
 			for (parameter in parameters)
 				preset.remove(parameter);

@@ -2,9 +2,6 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
 /** One consumed uniform block staged for the current renderer frame. */

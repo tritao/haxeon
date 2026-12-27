@@ -195,5 +195,5 @@ class AstPredicates {
 	 * `x:Int = null`; `x:Int = 7` is `Int`.
 	 */
 	public static function isNullableArgument(argument:AstArgument):Bool
-		return argument.optional || argument.defaultValue != null && isNullExpression(argument.defaultValue);
+		return argument.optional || (argument.defaultValue != null && isNullExpression(argument.defaultValue));
 }

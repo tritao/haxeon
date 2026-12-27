@@ -105,7 +105,7 @@ class HostIdleFrames {
 		var deltas = [for (i in from + 1...until) counts[i] - counts[i - 1]];
 		if (deltas.length < 60)
 			return -1;
-		deltas.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);
+		deltas.sort((a, b) -> std.Comparison.compare(a, b));
 		return deltas[deltas.length >> 1];
 	}
 

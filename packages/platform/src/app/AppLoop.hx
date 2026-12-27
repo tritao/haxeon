@@ -18,14 +18,14 @@ import haxeon.platform.system.FileWatch;
 
 /** Drives an app from native surface callbacks and the runtime's event pump. */
 class AppLoop implements Disposable {
-	static inline var maxFrameDeltaSeconds = 0.1;
+	static inline final maxFrameDeltaSeconds = 0.1;
 
 	final loop:EventLoop;
 	final surface:Surface;
 	final app:App;
 	final recorder:Null<FrameRecorder>;
 	final limit:FrameLimit;
-	final poll:Null<Void->Float>;
+	final poll:Null<() -> Float>;
 	final readySubscription:EventSubscription;
 	final lostSubscription:EventSubscription;
 	final completionSubscription:EventSubscription;
@@ -35,14 +35,14 @@ class AppLoop implements Disposable {
 	#end
 
 	/** What the event loop calls after polling (`afterPoll`), waiting or not: made once, so a step allocates no closure. */
-	final afterPollWaiting:Bool->Float;
-	final afterPollNotWaiting:Bool->Float;
+	final afterPollWaiting:(Bool) -> Float;
+	final afterPollNotWaiting:(Bool) -> Float;
 
 	/**
 	 * Ends a batch of events once a frame has run in it. A tick draws one frame, so while input keeps the batch going the
 	 * surface could ask for the next frame in the same tick and be declined.
 	 */
-	final beforeFrame:Void->Bool;
+	final beforeFrame:() -> Bool;
 	var frameSubscription:Null<SurfaceFrameSubscription>;
 	/**
 	 * The submitted frames whose completion has not been polled, oldest first. A surface can close a frame and ask for the
@@ -71,7 +71,7 @@ class AppLoop implements Disposable {
 
 	@:allow(haxeon.platform.app.Runtime)
 	private function new(events:EventPump, surface:Surface, app:App, recorder:Null<FrameRecorder>,
-			?poll:Void->Float, ?limit:FrameLimit) {
+			?poll:() -> Float, ?limit:FrameLimit) {
 		loop = EventLoop(events);
 		this.surface = surface;
 		this.app = app;
@@ -111,10 +111,10 @@ class AppLoop implements Disposable {
 			});
 		} catch (error:Exception) {
 			#if !wasm
-			if (publications != null) publications.dispose();
+			publications?.dispose();
 			#end
 			defer readySubscription.dispose();
-			if (lost != null) lost.dispose();
+			lost?.dispose();
 			throw error;
 		}
 		lostSubscription = lost;
@@ -305,7 +305,7 @@ class AppLoop implements Disposable {
 			var previous = lastFrameAt;
 			var delta = previous == null ? 0.0 : (now - previous).min(maxFrameDeltaSeconds).max(0.0);
 			var tick = FrameTick(now, width, height, delta);
-			var timing = recorder == null ? null : recorder.begin(surface, tick.timeSeconds);
+			var timing = recorder?.begin(surface, tick.timeSeconds);
 			var frame = surface.acquireFrame();
 			defer {
 				#if wasm
@@ -329,7 +329,7 @@ class AppLoop implements Disposable {
 	}
 
 	function requestRedraw():Void {
-		if ((redrawDeferred || limit.needsFrames() && pending.length == 0) && !stopped && !surfaceLost
+		if ((redrawDeferred || (limit.needsFrames() && pending.length == 0)) && !stopped && !surfaceLost
 			&& !app.shouldQuit()) {
 			redrawDeferred = false;
 			surface.requestFrame();
@@ -367,13 +367,12 @@ class AppLoop implements Disposable {
 
 	function detach():Void {
 		#if !wasm
-		if (publications != null) publications.dispose();
+		publications?.dispose();
 		#end
 		defer readySubscription.dispose();
 		defer lostSubscription.dispose();
 		defer completionSubscription.dispose();
-		if (frameSubscription != null)
-			frameSubscription.dispose();
+		frameSubscription?.dispose();
 		disposed = true;
 	}
 }

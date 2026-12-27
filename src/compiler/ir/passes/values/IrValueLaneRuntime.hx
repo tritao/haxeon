@@ -185,7 +185,7 @@ class IrValueLaneRuntime {
 	}
 
 	/** Select without evaluating either branch twice or relying on mutable IR registers. */
-	static function choose(b:IrBuilder, condition:IrValue, yes:Void->IrValue, no:Void->IrValue):IrValue {
+	static function choose(b:IrBuilder, condition:IrValue, yes:() -> IrValue, no:() -> IrValue):IrValue {
 		var a = b.createBlock(), z = b.createBlock(), join = b.createBlock();
 		b.branch(condition, a, z);
 		b.select(a);
@@ -198,7 +198,7 @@ class IrValueLaneRuntime {
 		return b.phi(x.type, [{block: xp, value: x}, {block: yp, value: y}]);
 	}
 
-	static function when(b:IrBuilder, condition:IrValue, body:Void->Void):Void {
+	static function when(b:IrBuilder, condition:IrValue, body:() -> Void):Void {
 		var work = b.createBlock(), done = b.createBlock();
 		b.branch(condition, work, done);
 		b.select(work);
@@ -207,7 +207,7 @@ class IrValueLaneRuntime {
 		b.select(done);
 	}
 
-	static function loop(b:IrBuilder, first:IrValue, end:IrValue, body:IrValue->Void):Void {
+	static function loop(b:IrBuilder, first:IrValue, end:IrValue, body:(IrValue) -> Void):Void {
 		var incoming:Array<IrPhiInput> = [{block: b.currentBlock().id, value: first}],
 			header = b.createBlock(),
 			work = b.createBlock(),

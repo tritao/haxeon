@@ -11,7 +11,7 @@ class WasmGcFunctionContext {
 	// Generated runtime helpers can have a lowering context without a source body.
 	public final body:Null<IrBody>;
 	public final exceptionTag:Null<Int>;
-	public final allocateLocal:WasmValueType->Int;
+	public final allocateLocal:(WasmValueType) -> Int;
 
 	public final arrayStorageLocals:Map<String, Int> = [];
 	public var arrayCapacityLocal:Null<Int>;
@@ -21,7 +21,7 @@ class WasmGcFunctionContext {
 	public final scalarLocals:compiler.backend.wasm.lower.WasmScalarLocals;
 
 	public function new(gc:WasmGcContext, body:Null<IrBody>, exceptionTag:Null<Int>,
-			@:escaping allocateLocal:WasmValueType->Int) {
+			@:escaping allocateLocal:(WasmValueType) -> Int) {
 		this.gc = gc;
 		this.body = body;
 		this.exceptionTag = exceptionTag;

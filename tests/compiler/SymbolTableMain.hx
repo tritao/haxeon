@@ -160,7 +160,7 @@ class SymbolTableMain {
 		var taskCount = 64;
 		var sharedCount = 128;
 		var sharedNames = [for (i in 0...sharedCount) 'parallel_shared_$i'];
-		var sharedResults:Array<Array<SymbolId>> = [for (_ in 0...taskCount)[]];
+		var sharedResults:Array<Array<SymbolId>> = [for (_ in 0...taskCount) []];
 		var uniqueResults:Array<SymbolId> = [for (_ in 0...taskCount) SymbolId.NONE];
 
 		Parallel.forEach(taskCount, 8, function(taskIndex:Int):Void {

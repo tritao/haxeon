@@ -329,8 +329,8 @@ class PackageResolver {
 			visited.set(resolvedManifest, resolvedPackage);
 			ordered.push(resolvedPackage);
 			// A live registry package keeps the lockfile's entry as it is: its version (in range) and the checksum a release wrote.
-			var kept = acquired.live && prior != null
-				&& PackageSourceCodec.equal(prior.source, requestedSource) ? prior : null;
+			var kept = (acquired.live && prior != null
+				&& PackageSourceCodec.equal(prior.source, requestedSource)) ? prior : null;
 			lockEntries.push(new PackageLockEntry(manifest.packageId, requestedSource,
 				kept != null ? kept.resolvedRevision : acquired.resolvedRevision,
 				kept != null ? kept.checksum : acquired.checksum,

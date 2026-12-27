@@ -167,7 +167,7 @@ class ClangAstTools {
 
 	/** Clang uses pseudo-files such as <built-in> and <scratch space> in locations. */
 	static function resolvedPath(path:Null<String>):Null<String> {
-		if (path == null || path.length == 0 || StringTools.startsWith(path, "<") && StringTools.endsWith(path, ">"))
+		if (path == null || path.length == 0 || (StringTools.startsWith(path, "<") && StringTools.endsWith(path, ">")))
 			return null;
 		try {
 			return FileSystem.fullPath(path);

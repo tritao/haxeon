@@ -95,8 +95,9 @@ internal class IntIndex {
 		mask = size - 1;
 		generation = 1;
 		used = 0;
-		for (index in 0...oldKeys.length)
+		for (index in 0...oldKeys.length) {
 			if (oldStamps[index] == oldGeneration)
 				set(oldKeys[index], oldValues[index]);
+		}
 	}
 }

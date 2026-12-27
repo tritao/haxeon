@@ -10,7 +10,6 @@ abstract Enum<T>(runtime.TypeDescriptor) {
 		inline get return this.name;
 	}
 
-
 	/** The enum's cases, in declaration order. */
 	public inline function cases():Array<String>
 		return this.cases();

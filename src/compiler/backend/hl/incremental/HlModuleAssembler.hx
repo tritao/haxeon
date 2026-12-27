@@ -410,14 +410,14 @@ class HlModuleAssembler {
 			|| state.publishedFloats < 0
 			|| state.publishedStrings < 0
 			|| state.publishedTypes < 0
-			|| state.publishedGlobals != null
-			&& state.publishedGlobals < 0
+			|| (state.publishedGlobals != null
+			&& state.publishedGlobals < 0)
 			|| state.publishedInts > result.symbols.ints.length
 			|| state.publishedFloats > result.symbols.floats.length
 			|| state.publishedStrings > result.symbols.stringCount
 			|| state.publishedTypes > result.symbols.types.length
-			|| state.publishedGlobals != null
-			&& state.publishedGlobals > result.symbols.globalCount
+			|| (state.publishedGlobals != null
+			&& state.publishedGlobals > result.symbols.globalCount)
 			|| (!state.initialized && state.revision != 0)
 			|| (state.initialized && state.revision == 0))
 			throw new InternalError("Invalid HashLink assembler baseline");
@@ -571,8 +571,8 @@ class HlModuleAssembler {
 				continue;
 			var old = cache.functionOf(name),
 				target = byId.get(fromId);
-			var adapter = old == null
-				|| target == null ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
+			var adapter = (old == null
+				|| target == null) ? null : signatureAdapter(name, old, target, program.parameterDefaults(from));
 			if (adapter != null) {
 				// All an adapter names of the program is the function it calls. Without `irVerified`, lowering verifies it.
 				if (irVerified) {
@@ -953,8 +953,8 @@ class HlModuleAssembler {
 			if (published.indexOf(method.name) >= 0)
 				continue;
 			var methodId = SymbolTable.known(method.name);
-			var dispatched = runtimeMethods.indexOf(method.name) >= 0 || inherited != null
-				&& !methodId.isNone() && inherited.exists(methodId);
+			var dispatched = runtimeMethods.indexOf(method.name) >= 0 || (inherited != null
+				&& !methodId.isNone() && inherited.exists(methodId));
 			if (!dispatched)
 				for (other in objects)
 					if (other != object && extendsObject(byId, other, object.name))
@@ -1034,7 +1034,7 @@ class HlModuleAssembler {
 				result.push(fn.name);
 			else if (programNames == null || !programNames.exists(fn.symbol.symbolId())) {
 				var held = cache.functions.get(fn.symbol.symbolId());
-				if (held == null || held != fn && !compiler.ir.codec.IrFunctionStateEquality.same(held, fn))
+				if (held == null || (held != fn && !compiler.ir.codec.IrFunctionStateEquality.same(held, fn)))
 					result.push(fn.name);
 			}
 		}
@@ -1203,10 +1203,10 @@ class HlModuleAssembler {
 			}
 			cache.dropRetired(name -> {
 				var p = present;
-				RetiredName.is(name) || p != null && {
+				RetiredName.is(name) || (p != null && {
 					var id = SymbolTable.known(name);
 					id.isNone() || !p.exists(id);
-				};
+				});
 			});
 			ordered.functions = cache.ordered();
 		}
@@ -1225,11 +1225,11 @@ class HlModuleAssembler {
 			prevDecls = prevTables == null ? null : prevTables.declarations,
 			prevFns = prevTables == null ? null : prevTables.programFunctions,
 			namesMatchPrev = false;
-		var toldChange = plain && !reuseLowered && activeChange != null && prevTables != null
+		var toldChange = (plain && !reuseLowered && activeChange != null && prevTables != null
 			&& prevFns != null && prevFns.length == ordered.functions.length
 			&& activeChange.previous != 0 && activeChange.previous == prevTables.inputProducer
 			&& activeChange.previousPositions == null && activeChange.current != null
-			&& activeChange.prefix == ordered.functions.length ? activeChange : null;
+			&& activeChange.prefix == ordered.functions.length) ? activeChange : null;
 		if (reuseLowered && previousNatives.length > 0) {
 			var extended = HlLower.extendRuntimeNatives(previousNatives, ordered, regenerated, nativeUses);
 			runtimeNatives = extended.natives;

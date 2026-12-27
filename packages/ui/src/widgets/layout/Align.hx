@@ -40,7 +40,6 @@ struct Align implements View implements Equatable {
 		this.style.childDistribution = LayoutDistribution.Center;
 	}
 
-
 	public function build(context:BuildContext):ViewRoot
 		return LinearLayout.buildSingleChild(context, SlotKey, Kind, styleId, style, child.view);
 

@@ -55,9 +55,10 @@ internal class HttpEventDecoder {
 				header.get_name_size(), 0);
 			var value = EventBytes.readUtf8Slice(header.get_value_bytes(), 0,
 				header.get_value_size(), 0);
-			if (name == null || value == null)
+			if (name == null || value == null) {
 				throw BindingError.invalidData("HttpEventDecoder.response",
 					"NativeKit HTTP response contains an invalid UTF-8 header");
+			}
 			headers.push(HttpHeader(name, value));
 		}
 		return HttpResponse(view.get_status_code(), view.get_flags(),

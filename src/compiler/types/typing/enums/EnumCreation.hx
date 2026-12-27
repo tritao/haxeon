@@ -157,9 +157,10 @@ class EnumCreation {
 	 * that case takes arguments and none are given, and each value made `typed`.
 	 */
 	static function choice(enumName:String, cases:Array<compiler.syntax.Ast.AstEnumCase>, index:TemporaryLocal,
-			parameters:Null<TemporaryLocal>, withoutArguments:Int->AstExpression, typed:AstExpression->AstExpression,
+			parameters:Null<TemporaryLocal>, withoutArguments:(Int) -> AstExpression,
+			typed:(AstExpression) -> AstExpression,
 			span:SourceSpan):AstExpression {
-		function choose(of:Int->AstExpression):AstExpression {
+		function choose(of:(Int) -> AstExpression):AstExpression {
 			// No index of an enum without constructors is in range.
 			if (cases.length == 0)
 				return ThrownValue.generated(StringLiteral('Invalid enum index ${display(enumName)}', span), span);

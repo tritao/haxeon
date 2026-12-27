@@ -265,9 +265,9 @@ class IrParameterReads {
 	}
 
 	public static function same(left:IrParameterReads, right:IrParameterReads):Bool
-		return left == right || left.arity == right.arity && IrTypeIds.sameList(left.parameters, right.parameters)
+		return left == right || (left.arity == right.arity && IrTypeIds.sameList(left.parameters, right.parameters)
 			&& IrTypeIds.sameList(left.reads, right.reads) && IrTypeIds.sameList(left.operands, right.operands)
-			&& left.callees.join(",") == right.callees.join(",");
+			&& left.callees.join(",") == right.callees.join(","));
 
 	static function numericKeys(typeId:Int):Bool
 		return switch IrTypeIds.type(typeId) {
@@ -557,8 +557,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	}
 
 	override public function transform(fn:IrFunction, summary:Int, reader:IrFactReader):IrFunction {
-		if (!fn.mayContain(IrOpcode.Call) || !fn.mayContain(IrOpcode.NewObject)
-			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt))
+		if (!fn.mayContain(IrOpcode.Call) || (!fn.mayContain(IrOpcode.NewObject)
+			&& !fn.mayContain(IrOpcode.MakeEnum) && !fn.mayContain(IrOpcode.ConstInt)))
 			return fn;
 		var body = fn.encodedBody();
 		if (planCalls(body, reader) == 0)
@@ -760,7 +760,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				if (budget == 0 || operand >= IrArgEscapeSummary.MAX_ARGUMENTS)
 					return false;
 				var taken = passedTo(call, operand, budget - 1);
-				if (taken == null || !takeOn(slots, taken) || !checked && cloneWidth(call, budget - 1) > MaxArguments)
+				if (taken == null || !takeOn(slots, taken) || (!checked && cloneWidth(call, budget - 1) > MaxArguments))
 					return false;
 				checked = true;
 				slots.passesOn = true;
@@ -797,7 +797,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 	/** Adds what `taken` reads of the parameter passed on to `slots`; false when it reads the value as another kind or type. */
 	function takeOn(slots:ReadSlots, taken:ReadSlots):Bool {
 		if (taken.isEnum != slots.isEnum || taken.isArray != slots.isArray
-			|| (slots.isEnum || slots.isArray) && taken.typeId != slots.typeId)
+			|| ((slots.isEnum || slots.isArray) && taken.typeId != slots.typeId))
 			return false;
 		if (taken.tagType >= 0) {
 			if (slots.tagType >= 0 && slots.tagType != taken.tagType)
@@ -912,7 +912,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 		for (read in first...first + count) {
 			var at = read * 3, key = reads.reads[at], type = reads.reads[at + 2];
 			if (!IrBodyEscapeSroa.supportedFieldType(IrTypeIds.type(type), objects)
-				|| className != null && !hasField(className, IrSymbol.at(key).name))
+				|| (className != null && !hasField(className, IrSymbol.at(key).name)))
 				return null;
 			slots.keys.push(key);
 			slots.fields.push(reads.reads[at + 1]);
@@ -1119,14 +1119,14 @@ class IrFreshArgumentClones extends IrFunctionPass {
 
 	function rejectUse(body:IrBody, root:Int, block:Int):Int {
 		var home = allocationHomes[root];
-		return home != block && !body.mayContain(IrOpcode.BeginTry)
+		return (home != block && !body.mayContain(IrOpcode.BeginTry)
 			&& body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.NewObject
-			&& body.opcode(body.terminatorRow(home)) == IrOpcode.Branch ? HOME_ONLY : REJECTED;
+			&& body.opcode(body.terminatorRow(home)) == IrOpcode.Branch) ? HOME_ONLY : REJECTED;
 	}
 
 	inline function eligible(root:Int, block:Int):Bool
-		return allocationStates[root] == PASSED || allocationStates[root] == HOME_ONLY
-			&& allocationHomes[root] == block;
+		return allocationStates[root] == PASSED || (allocationStates[root] == HOME_ONLY
+			&& allocationHomes[root] == block);
 
 	/**
 	 * Plan direct calls whose arguments can be replaced by the fields the callee reads.
@@ -1145,9 +1145,9 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			while (row >= 0) {
 				var opcode = body.opcode(row), output:Int = body.output(row);
 				if (output >= 0 && (opcode == IrOpcode.NewObject || opcode == IrOpcode.MakeEnum
-					|| opcode == IrOpcode.Call && body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
+					|| (opcode == IrOpcode.Call && body.symbol(row).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)
 					&& IrArgEscapeSummary.freshAllocation(body, IrValueId.of(output),
-					IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists())) {
+					IrBodyEscapeSroa.MAX_SAFE_LENGTH).exists()))) {
 					if (opcode == IrOpcode.Call && arrayLength(body, row) > IrEscapeSroa.MAX_ARRAY_LEN)
 						sparseReads.set(output, []);
 					states[output] = FRESH;
@@ -1171,8 +1171,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 						continue;
 					var def = body.definingRow(IrValueId.of(root)), isEnum = body.opcode(def) == IrOpcode.MakeEnum;
 					if (body.opcode(def) == IrOpcode.Call && (opcode == IrOpcode.Upcast || opcode == IrOpcode.ExactCast
-						|| (opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
-						&& !localAccessFits(body, row, root, def)))
+						|| ((opcode == IrOpcode.ArrayGet || opcode == IrOpcode.ArraySet)
+						&& !localAccessFits(body, row, root, def))))
 						states[root] = REJECTED;
 					else if (handlers && !isEnum && homes[root] != block)
 						states[root] = REJECTED;
@@ -1182,7 +1182,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 						if (eligible(root, block))
 							passed++;
 					} else if (IrArgEscapeSummary.escapes(body, row, opcode, index, count, receiverCheck)
-						|| isEnum && opcode == IrOpcode.EnumField && body.auxInt(row, 0) != body.auxInt(def, 1))
+						|| (isEnum && opcode == IrOpcode.EnumField && body.auxInt(row, 0) != body.auxInt(def, 1)))
 						states[root] = rejectUse(body, root, block);
 				}
 				row = body.nextRow(row);
@@ -1262,8 +1262,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				shape = shapeOf(callee);
 				read = true;
 			}
-			var slots = shape == null || shape.arity != count
-				|| index >= IrArgEscapeSummary.MAX_ARGUMENTS ? null : shape.of(index);
+			var slots = (shape == null || shape.arity != count
+				|| index >= IrArgEscapeSummary.MAX_ARGUMENTS) ? null : shape.of(index);
 			if (slots == null
 				|| slots.isEnum != (body.opcode(body.definingRow(IrValueId.of(root))) == IrOpcode.MakeEnum)
 				|| !arrayReadsFit(body, IrValueId.of(root), slots)
@@ -1296,7 +1296,7 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			return false;
 		var length = arrayLength(body, def), reads = sparseReads.get(root);
 		for (index in slots.keys)
-			if (index >= length || index >= 0 && reads != null && !IrBodyEscapeSroa.trackRead(reads, index))
+			if (index >= length || (index >= 0 && reads != null && !IrBodyEscapeSroa.trackRead(reads, index)))
 				return false;
 		return true;
 	}
@@ -1424,8 +1424,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 			for (slot in 0...slots.keys.length) {
 				var value = IrValueId.of(next++);
 				builder.defineValue(value, base + "."
-					+ (slots.isEnum
-					|| slots.isArray ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
+					+ ((slots.isEnum
+					|| slots.isArray) ? slots.keys[slot] + "." + slots.fields[slot] : IrSymbol.at(slots.keys[slot])
 					.name), slots.types[slot]);
 				builder.addArgument(value);
 				values.push((value:Int));
@@ -1517,8 +1517,8 @@ class IrFreshArgumentClones extends IrFunctionPass {
 				root:Int = IrArgEscapeSummary.rootOf(source, IrValueId.of(value)),
 				slots = taken.get(root);
 			if (slots == null) {
-				builder.operandId(IrValueId.of(value < substitution.length
-					&& substitution[value] >= 0 ? substitution[value] : value));
+				builder.operandId(IrValueId.of((value < substitution.length
+					&& substitution[value] >= 0) ? substitution[value] : value));
 				continue;
 			}
 			var into = target == null ? null : target.of(index);

@@ -126,7 +126,7 @@ class IrArgEscapeSummary {
 				for (index in 0...count) {
 					var root = rootOf(body, body.operand(row, index));
 					if (body.definingRow(root) >= 0 || readsOnly(body, row, opcode, index, count, receiverCheck)
-						|| passing && passesOn(body, row, opcode, receiverCheck))
+						|| (passing && passesOn(body, row, opcode, receiverCheck)))
 						continue;
 					var parameter = parameterIndex(body, root);
 					if (parameter >= 0 && parameter < MAX_ARGUMENTS)
@@ -308,8 +308,8 @@ class IrArgEscapeSummary {
 				case IrOpcode.Call if (body.operandCount(def) >= 1
 					&& IrSymbol.at(body.aux(def)).hasFlag(IrSymbol.FLAG_ALLOCATES_ARRAY)):
 					var length = body.definingRow(body.resolve(body.operand(def, 0)));
-					return length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0
-						&& body.aux(length) <= maxArrayLength ? current : IrValueId.of(-1);
+					return (length >= 0 && body.opcode(length) == IrOpcode.ConstInt && body.aux(length) >= 0
+						&& body.aux(length) <= maxArrayLength) ? current : IrValueId.of(-1);
 				default:
 					return IrValueId.of(-1);
 			}

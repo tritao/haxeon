@@ -38,7 +38,7 @@ class TextEdit {
 	/** An edit of `action`. */
 	public function new(action:TextEditAction, text:Null<String>, replaceStart:Int, replaceEnd:Int,
 			selectionStart:Int, selectionEnd:Int, compositionStart:Int, compositionEnd:Int,
-			?selectionAffinity:Int = 0, ?historyKind:TextEditHistoryKind = TextEditHistoryKind.Generic) {
+			selectionAffinity:Int = 0, historyKind:TextEditHistoryKind = TextEditHistoryKind.Generic) {
 		this.action = action;
 		this.text = text;
 		this.replaceStart = replaceStart;

@@ -56,7 +56,8 @@ class VirtualScrollTests {
 	 * and `last` read the rows the latest one materialized, from it or from the tree it built. The resize builds it again with a growing viewport, as a
 	 * rebuild does, on the same `controller`.
 	 */
-	static function exercise<T:View>(fonts:FontCollection, name:String, make:LayoutAxis->T, controller:ScrollController,
+	static function exercise<T:View>(fonts:FontCollection, name:String, make:(LayoutAxis) -> T,
+			controller:ScrollController,
 			first:(T, RenderNode) -> Int, last:(T, RenderNode) -> Int):Void {
 		var ui = new UiContext(null, fonts);
 		ui.buildContext.environment.reducedMotion = true;

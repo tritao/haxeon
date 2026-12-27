@@ -17,7 +17,7 @@ function main():Int {
 	var filtered = [for (value in values) if (value > 4) break else if (value % 2 == 1) value];
 	var ranged = [for (index in 0...5) if (index == 1) continue else index];
 	var squares = [for (value in values) value => if (value == 3) continue else value * value];
-	var nested = [for (outer in 0...3)[for (inner in 0...3) if (inner == outer) continue else inner]];
+	var nested = [for (outer in 0...3) [for (inner in 0...3) if (inner == outer) continue else inner]];
 
 	var total = 0;
 	for (value in values) {

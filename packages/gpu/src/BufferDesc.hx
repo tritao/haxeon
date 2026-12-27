@@ -1,6 +1,5 @@
 package haxeon.gpu;
 
-import haxeon.gpu.Buffer;
 import haxeon.gpu.Enums;
 
 import haxeon.gpu.Enums.BufferUsage;

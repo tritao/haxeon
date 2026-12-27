@@ -33,7 +33,6 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 	/** The kind of component it is, "search-picker". */
 	public static final Kind = StyleType("search-picker");
 
-
 	/** The results, query and selection. */
 	public final model:SearchPickerModel;
 
@@ -44,10 +43,10 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 	public final buildRow:(BuildContext, Int, Bool, Bool, Int) -> View;
 
 	/** Called when the user dismisses the picker, by Escape or a click outside. */
-	public final onDismiss:Void->Void;
+	public final onDismiss:() -> Void;
 
 	/** Called after the query or selection changes, so the owner rebuilds. */
-	public final onChanged:Void->Void;
+	public final onChanged:() -> Void;
 
 	/** Its width, in logical pixels. */
 	public final width:Float;
@@ -99,8 +98,8 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 	 */
 	public function new(model:SearchPickerModel,
 			escaping buildRow:(BuildContext, Int, Bool, Bool, Int) -> View,
-			escaping onDismiss:Void->Void,
-			escaping onChanged:Void->Void,
+			escaping onDismiss:() -> Void,
+			escaping onChanged:() -> Void,
 			width:Float = 480,
 			rowHeight:Float = 32,
 			maxListHeight:Float = 360,
@@ -117,7 +116,9 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 			menuSurface:Bool = true,
 			layerZIndex:Int = 0) {
 		if (model == null
-			|| buildRow == null) throw Exception("SearchPicker requires a model and a row builder");
+			|| buildRow == null) {
+			throw Exception("SearchPicker requires a model and a row builder");
+		}
 		this.model = model;
 		this.buildRow = buildRow;
 		this.onDismiss = onDismiss;
@@ -197,8 +198,10 @@ struct SearchPicker implements Stateful<SearchPickerState> implements Equatable 
 			}
 		});
 		var inputChildren:Array<Keyed> = [];
-		if (!prefix.isEmpty()) inputChildren.push(Keyed("prefix",
-			Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(Length.rem(0.9375)))));
+		if (!prefix.isEmpty()) {
+			inputChildren.push(Keyed("prefix",
+				Text(prefix, null, tokens.textSecondary, TextStyleOverride.text(Length.rem(0.9375)))));
+		}
 		inputChildren.push(Keyed("field", focusedInput));
 		var inputRowStyle = LayoutStyle {
 			width = LayoutAxis.grow(),
@@ -277,11 +280,11 @@ private struct SearchPickerInput implements View implements Equatable {
 
 private struct SearchPickerRow implements View implements Equatable {
 	final child:Child;
-	final activate:Handler<Void->Void>;
-	final hover:Handler<Bool->Void>;
+	final activate:Handler<() -> Void>;
+	final hover:Handler<(Bool) -> Void>;
 	public function new(child:View,
-			final label:String, final selected:Bool, final enabled:Bool, escaping activate:Void->Void,
-			escaping hover:Bool->Void) {
+			final label:String, final selected:Bool, final enabled:Bool, escaping activate:() -> Void,
+			escaping hover:(Bool) -> Void) {
 		this.child = Child(child);
 		this.activate = Handler(activate);
 		this.hover = Handler(hover);

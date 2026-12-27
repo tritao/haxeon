@@ -37,8 +37,9 @@ class SettingsRegistry {
 		var existing = byPath.get(definition.path);
 		if (existing != null) {
 			if (existing.type != definition.type
-				|| !PropertyValue.same(existing.defaultValue, definition.defaultValue))
+				|| !PropertyValue.same(existing.defaultValue, definition.defaultValue)) {
 				throw Exception('Setting "${definition.path}" is already defined with a different type or default');
+			}
 			return existing;
 		}
 		var child = prefixes.get(definition.path);
@@ -74,9 +75,10 @@ class SettingsRegistry {
 	/** Definitions at or below the prefix, in definition order. An empty prefix matches everything. */
 	public function under(prefix:String):Array<SettingDefinition> {
 		var result:Array<SettingDefinition> = [];
-		for (definition in ordered)
+		for (definition in ordered) {
 			if (SettingsRegistry.covers(prefix, definition.path))
 				result.push(definition);
+		}
 		return result;
 	}
 

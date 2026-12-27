@@ -1161,7 +1161,7 @@ class IrBody #if haxeon extends runtime.memory.Span<Int> #end {
 	}
 
 	/** Each position of an instruction that has a location, in block order, read from the rows without decoding them. */
-	public function eachLocated(visit:IrPosition->Void):Void
+	public function eachLocated(visit:(IrPosition) -> Void):Void
 		for (block in 0...numBlocks) {
 			var terminator = terminatorRow(block), row = firstRow(block);
 			while (row >= 0 && row != terminator) {

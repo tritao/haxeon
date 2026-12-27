@@ -48,9 +48,10 @@ class HttpClient implements Disposable {
 		ensureLive();
 		if (request == null || request.url == null || request.url.length == 0)
 			throw BindingError.invalidArgument("HttpClient.send", "An HTTP request needs a URL");
-		if (!request.timeoutSeconds.isFinite() || request.timeoutSeconds < 0 || request.timeoutSeconds > 2147483)
+		if (!request.timeoutSeconds.isFinite() || request.timeoutSeconds < 0 || request.timeoutSeconds > 2147483) {
 			throw BindingError.invalidArgument("HttpClient.send",
 				"An HTTP timeout is 0 or a positive number of seconds");
+		}
 		var started = NativeKitNet.nk_http_request(owned.borrow(), request.nativeValue());
 		NativeKitStatus.check(started.status, "HttpClient.send", NativeKit.nk_last_error());
 		var exchange = HttpExchange(started.out_request, request.streaming ? started.out_stream : null, forget);
@@ -88,7 +89,7 @@ class HttpClient implements Disposable {
 			throw BindingError.disposed("HttpClient.send", "The HTTP client has been disposed");
 	}
 
-	static function decodeEvent(event:Event):Null<Void->Void> {
+	static function decodeEvent(event:Event):Null<() -> Void> {
 		var signal = HttpEventDecoder.decode(event);
 		var exchange = activeExchanges.get(HttpEventDecoder.requestKey(signal));
 		if (exchange == null)

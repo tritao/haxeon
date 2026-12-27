@@ -25,8 +25,8 @@ class ValueLaneRuntimeMain {
 			fields: [{name: "type", type: TypeRef}]
 		};
 		for (target in ([HashLink, Wasm32, WasmGc]:Array<IrValueLaneTarget>)) {
-			var factory = new compiler.ir.passes.arrays
-				.IrValueArrayFactory(compiler.ir.IrObjectTable.of([handle.name => handle]),
+			var factory =
+				new compiler.ir.passes.arrays.IrValueArrayFactory(compiler.ir.IrObjectTable.of([handle.name => handle]),
 				Nullable(Obj(SymbolTable.intern(handle.name))), target == HashLink ? 64 : 32, target, 0),
 				program = new IrProgram("main"),
 				body = new compiler.ir.IrBuilder();

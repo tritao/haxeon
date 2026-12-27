@@ -137,7 +137,7 @@ class SettingsTests {
 		if (!condition)
 			throw message;
 
-	static function throws(work:Void->Void, message:String):Void {
+	static function throws(work:() -> Void, message:String):Void {
 		var thrown = false;
 		try {
 			work();
@@ -342,7 +342,7 @@ class SettingsTests {
 		// Only changed values are saved, so a new default reaches users who never touched the setting.
 		reopened.reset("interface/editor/fonts/main_font_size");
 		var content = Files.readText(Path.of(file)).unwrap();
-		check(content.indexOf("main_font_size") < 0, "a value at its default is not saved");
+		check(!content.contains("main_font_size"), "a value at its default is not saved");
 		var newDefaults = new SettingsRegistry();
 		newDefaults.define("interface/editor/fonts/main_font_size", PropertyType.Int, PropertyValue.Int(15));
 		check(new SettingsStore(newDefaults, file).getInt("interface/editor/fonts/main_font_size") == 15,
@@ -357,7 +357,7 @@ class SettingsTests {
 		check(older.unknownPaths().join(",") == "interface/editor/fonts/main_font_size,plugins/other/flag",
 			"saved values wait until their setting is defined");
 		older.set("interface/editor/fonts/main_font_size", PropertyValue.Int(13));
-		check(Files.readText(Path.of(file)).unwrap().indexOf("plugins/other/flag") >= 0,
+		check(Files.readText(Path.of(file)).unwrap().contains("plugins/other/flag"),
 			"an undefined setting's saved value is written back");
 		check(older.unknownPaths().join(",") == "plugins/other/flag", "a defined setting's value is adopted");
 		partial.define("plugins/other/flag", PropertyType.Bool, PropertyValue.Bool(false));
@@ -382,7 +382,7 @@ class SettingsTests {
 		withState.setState("recent", JsonValue.List([JsonValue.Text("/a.scene"), JsonValue.Text("/b.scene")]));
 		check(heard == 0, "state changes are not setting changes");
 		var reloaded = new SettingsStore(sampleRegistry(), stateFile);
-		var recent = reloaded.getState("recent"), items = recent == null ? null : recent.asList();
+		var recent = reloaded.getState("recent"), items = recent?.asList();
 		check(items != null && items.length == 2 && items[1].asText() == "/b.scene", "state survives a restart");
 		check(reloaded.getState("missing") == null, "missing state is null");
 		reloaded.setState("recent", null);
@@ -427,7 +427,6 @@ class SettingsTests {
 		check(wrongShape.lastError != null && wrongShape.isDefault("interface/editor/fonts/main_font_size"),
 			"a file of the wrong shape is reported and ignored");
 	}
-
 
 	static function catalogRegistry():SettingsRegistry {
 		var registry = sampleRegistry();
@@ -613,7 +612,7 @@ class SettingsTests {
 			== "viewport.save",
 			"other scopes are separate");
 		commands.setShortcuts("plugin.later", [new Shortcut(UiKey.F5)]);
-		check(commands.customShortcutIds().indexOf("plugin.later") >= 0,
+		check(commands.customShortcutIds().contains("plugin.later"),
 			"bindings for commands not registered yet are kept");
 		commands.register(new Command("plugin.later", "Later", () -> log.push("later")));
 		check(commands.dispatch(UiKey.F5, haxeon.ui.core.UiEvent.UiModifier.empty()) && log[2] == "later",
@@ -695,8 +694,9 @@ class SettingsTests {
 			"Frame Selected shortcut: None",
 			"Undo (Editor) shortcut: None",
 			"Undo (Sketch) shortcut: None"
-		])
+		]) {
 			check(names.contains(name), 'a shortcut button is named by its command: $name in ${names.join("; ")}');
+		}
 		for (index in 0...names.length)
 			check(names.indexOf(names[index]) == index, "each button has a name of its own: " + names[index]);
 		shortcuts.setFilter("zzz");

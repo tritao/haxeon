@@ -112,7 +112,9 @@ internal class Formatter {
 			if (block.id != null) parts.push("#" + block.id);
 			header = parts.join(" ") + " ";
 			out.append(header);
-		} else verbatim(block.start, block.open);
+		} else {
+			verbatim(block.start, block.open);
+		}
 		final from = block.open + 1;
 		final to = block.end - 1;
 		final inner = inlined(block, from, to);
@@ -133,14 +135,18 @@ internal class Formatter {
 		if (block.body.length > INLINE_FIELDS) return null;
 		final parts:Array<String> = [];
 		var cursor = from;
-		for (item in block.body) switch item {
-			case Assign(field):
-				final value = value(field);
-				if (!field.plain || value.contains("\n") || value.contains("//")
-					|| gap(cursor, field.keyStart).comments.length > 0) return null;
-				parts.push(field.name + " = " + value);
-				cursor = field.end;
-			default: return null;
+		for (item in block.body) {
+			switch item {
+				case Assign(field):
+					final value = value(field);
+					if (!field.plain || value.contains("\n") || value.contains("//")
+						|| gap(cursor, field.keyStart).comments.length > 0) {
+						return null;
+					}
+					parts.push(field.name + " = " + value);
+					cursor = field.end;
+				default: return null;
+			}
 		}
 		return gap(cursor, to).comments.length > 0 ? null : parts.join(" ");
 	}
@@ -150,7 +156,7 @@ internal class Formatter {
 		if (field.trailing.length == 0) return file.slice(field.start, field.end);
 		final commas = field.trailing.copy();
 		// Nested brackets end first in the source, but were not opened first.
-		commas.sort((a, b) -> a.comma - b.comma);
+		commas.sort((a, b) -> std.Comparison.compare(a.comma, b.comma));
 		final text = new StringBuilder();
 		var cursor = field.start;
 		for (item in commas) {
@@ -203,7 +209,9 @@ internal class Formatter {
 			}
 			final start = i;
 			final line = bytes.get(i + 1) == 47;
-			if (line) while (i < to && bytes.get(i) != 10 && bytes.get(i) != 13) i++;
+			if (line) {
+				while (i < to && bytes.get(i) != 10 && bytes.get(i) != 13) i++;
+			}
 			else {
 				i += 2;
 				while (bytes.get(i) != 42 || bytes.get(i + 1) != 47) i++;

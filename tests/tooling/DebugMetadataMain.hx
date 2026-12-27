@@ -262,8 +262,7 @@ class DebugMetadataMain {
 		return result;
 	}
 
-	static function assertAssignmentsSorted(assignments:haxe.ds
-		.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment>):Void {
+	static function assertAssignmentsSorted(assignments:haxe.ds.ReadOnlyArray<compiler.backend.hl.HlFunction.HlDebugAssignment>):Void {
 		var previous = -1;
 		for (assignment in assignments)
 			if (assignment.position >= 0) {

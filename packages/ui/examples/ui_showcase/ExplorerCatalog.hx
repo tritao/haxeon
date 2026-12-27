@@ -322,19 +322,22 @@ class ExplorerCatalog {
 		return pageList;
 
 	public static function find(id:String):Null<ExplorerPage> {
-		for (page in pageList)
+		for (page in pageList) {
 			if (page.id == id)
 				return page;
+		}
 		return null;
 	}
 
 	public static function matches(page:ExplorerPage, needle:String):Bool {
 		if (UiExplorer.containsInsensitive(page.title, needle)
-			|| UiExplorer.containsInsensitive(page.description, needle))
+			|| UiExplorer.containsInsensitive(page.description, needle)) {
 			return true;
-		for (keyword in page.keywords)
+		}
+		for (keyword in page.keywords) {
 			if (UiExplorer.containsInsensitive(keyword, needle))
 				return true;
+		}
 		return false;
 	}
 

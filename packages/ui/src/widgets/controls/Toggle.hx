@@ -8,7 +8,7 @@ import haxeon.ui.core.View;
 abstract Toggle(BinaryControl) to BinaryControl {
 	/** A switch labelled `label`, off unless `checked`; `onChange` receives each new value. */
 	public function new(label:String, checked:Bool = false,
-			?onChange:Bool->Void, ?style:LayoutStyle, ?accessibilityLabel:String, indeterminate:Bool = false,
+			?onChange:(Bool) -> Void, ?style:LayoutStyle, ?accessibilityLabel:String, indeterminate:Bool = false,
 			enabled:Bool = true, ?styleId:String) {
 		this = BinaryControl(label, checked, true, onChange, style, accessibilityLabel, indeterminate, enabled,
 			styleId);

@@ -125,7 +125,7 @@ class LspProtocol {
 	/**
 		Answers over the editor's own compiler that `makeService` makes, reading `stdlib`, on the first request no check session
 		serves. `checkSessions` off leaves every analysis and query in the editor's own compilers (`haxeon lsp --no-server`).
-	**/
+	 **/
 	public function new(stdlib:String, @:escaping makeService:() -> LanguageService, checkSessions = true) {
 		this.stdlib = stdlib;
 		this.makeService = makeService;
@@ -152,7 +152,7 @@ class LspProtocol {
 	/**
 		The packages the SDK bundles: `packages` beside the standard library in a checkout (and in the SDK a checkout stages, whose
 		standard library is the checkout's), else null.
-	**/
+	 **/
 	static function bundledPackages(stdlib:String):Null<String> {
 		var directory = haxe.io.Path.join([haxe.io.Path.directory(sys.FileSystem.absolutePath(stdlib)), "packages"]);
 		return sys.FileSystem.exists(directory) && sys.FileSystem.isDirectory(directory) ? directory : null;
@@ -176,9 +176,9 @@ class LspProtocol {
 		var method:Null<String> = Reflect.field(request, "method"),
 			id:Dynamic = Reflect.field(request, "id");
 		if (method == null)
-			return id != null
+			return (id != null
 				&& (Reflect.hasField(request,
-				"result") || Reflect.hasField(request, "error")) ? serverResponse(id) : id == null
+				"result") || Reflect.hasField(request, "error"))) ? serverResponse(id) : id == null
 				? [] : [error(id, -32600, "Invalid Request")];
 		if (shutdownRequested && method != "exit")
 			return id == null ? [] : [error(id, -32600, "Server has shut down")];
@@ -276,7 +276,7 @@ class LspProtocol {
 	public function shouldExit():Bool
 		return exitRequested;
 
-	public function enableProfilerNotifications(@:escaping emit:String->Void):Void
+	public function enableProfilerNotifications(@:escaping emit:(String) -> Void):Void
 		profiler.setEmitter(message -> {
 			// The profiler names every message's method; one without is malformed, and dropped rather than sent.
 			var method:Null<String> = Reflect.field(message, "method");
@@ -295,7 +295,7 @@ class LspProtocol {
 		currently analysing the request's own document, by its path on disk. Cancelling would drop all of the pass's work, and
 		the request would then repeat it from the start. Once the current target finishes, the pass yields to the joined
 		foreground request.
-	**/
+	 **/
 	public function joinsBackgroundAnalysis(request:Dynamic):Bool
 		return documentSync.joinsBackgroundAnalysis(request);
 
@@ -303,7 +303,7 @@ class LspProtocol {
 		Whether parsed notification `request` opens a document with the text the editor already holds for that file
 		(`EditorSources.loadedText`), as an editor reopening its last session does: the sources the background pass types are the
 		same, so it is not an edit, and does not cancel the pass (without doing synchronous disk I/O on the stdin reader thread).
-	**/
+	 **/
 	public function opensUnchangedDocument(request:Dynamic):Bool
 		return documentSync.opensUnchangedDocument(this, request);
 
@@ -530,7 +530,8 @@ class LspProtocol {
 	 * is analysed (`ensureAnalyzed`) and its analysis meets `requirement`.
 	 */
 	function servedOrLocal<T>(document:LspDocument, kind:EditorQueryKind, offset:ByteOffset, end:ByteOffset,
-			token:CancellationToken, requirement:LocalRequirement, served:EditorAnswer->T, local:LanguageService->T,
+			token:CancellationToken, requirement:LocalRequirement, served:(EditorAnswer) -> T,
+			local:(LanguageService) -> T,
 			?text:String):T {
 		var answer = servedQuery(document, kind, offset, end, token, text);
 		if (answer != null)
@@ -649,8 +650,8 @@ class LspProtocol {
 	/**
 		Runs `query` under request `id`'s token: the one `admitRequest` registered when the request was queued, which a
 		`$/cancelRequest` may already have cancelled, else a new one.
-	**/
-	function cancellable(id:Dynamic, query:CancellationToken->Dynamic):Array<String> {
+	 **/
+	function cancellable(id:Dynamic, query:(CancellationToken) -> Dynamic):Array<String> {
 		var key = requestKey(id);
 		requestMutex.acquire();
 		var admitted = activeRequests.get(key),
@@ -682,7 +683,7 @@ class LspProtocol {
 	/**
 		Registers request `id` as it is queued, before it runs, so a `$/cancelRequest` that arrives while it waits cancels it
 		(`cancellable` then answers it cancelled without analysing anything). `retireRequest` drops it once it is answered.
-	**/
+	 **/
 	public function admitRequest(id:Dynamic):Void {
 		var key = requestKey(id);
 		requestMutex.acquire();
@@ -755,7 +756,7 @@ class LspProtocol {
 		Requires that the document and the other loaded modules of its configuration name only modules, types and variables
 		that exist: an editor's analysis types unresolved names as Dynamic and goes on, so a rename could silently miss uses
 		in any module whose types or bindings fell back to Dynamic.
-	**/
+	 **/
 	function requireResolved(document:LspDocument):Void {
 		var currentName = ModulePath.fromFile(compilerPath(document)),
 			modules = localService().compiler.modules,

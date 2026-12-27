@@ -166,7 +166,7 @@ class IrTypeTools {
 	 * box of another kind, so that a value typed as `Null<Int>` really is an Int box (or null).
 	 */
 	public static function compatible(expected:IrType, actual:IrType):Bool
-		return IrTypeIdentity.same(expected, actual) || expected.match(Dyn) && actual.match(Nullable(_) | SharedRef);
+		return IrTypeIdentity.same(expected, actual) || (expected.match(Dyn) && actual.match(Nullable(_) | SharedRef));
 
 	static function changed(original:IrType, replacement:IrType, element:IrType):IrType
 		return IrTypeIdentity.same(erase(element), element) ? original : replacement;

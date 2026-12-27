@@ -57,7 +57,7 @@ class FormatCommand {
 	 * to 32767 characters, Linux and macOS all of them together to ARG_MAX (1 MB or more). The whole tree's paths are longer
 	 * than the first, so a batch holds at most `BATCH_CHARACTERS` of paths.
 	 */
-	static function batched(files:Array<String>, command:Array<String>->Int):Int {
+	static function batched(files:Array<String>, command:(Array<String>) -> Int):Int {
 		var worst = 0, index = 0;
 		while (index < files.length) {
 			var end = index, characters = 0;

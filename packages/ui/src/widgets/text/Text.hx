@@ -159,7 +159,7 @@ struct Text implements View implements Equatable {
 	 */
 	public static function styleText(context:BuildContext, node:RenderNode, role:TextRole,
 			?textStyle:TextStyleOverride, ?color:Color, ?parent:ComputedStyle):RenderNode {
-		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
+		var local = color ?? (textStyle != null ? textStyle.color : null);
 		var identity = roleIdentity(role);
 		var computed = parent != null ? context.resolveStyledUnder(parent, node.id, identity, null, null, local)
 			: context.resolveStyled(node.id, identity, null, null, local);
@@ -204,26 +204,26 @@ struct Text implements View implements Equatable {
 	 * the body that describes it, so its links call the callback it was described with, and it compares by identity: a
 	 * kept body that holds text holds that text's callback.
 	 */
-	public final onLink:Null<Handler<String->Void>>;
+	public final onLink:Null<Handler<(String) -> Void>>;
 
 	/**
 	 * Text showing `value`, in the theme's body style unless `role` or `textStyle` say otherwise; its spans take their
 	 * style from their classes over it. Activating one of its links calls `onLink` with the link's target.
 	 */
 	public function new(value:StyledText, ?style:LayoutStyle, ?color:Color, ?textStyle:TextStyleOverride,
-			?role:TextRole, ?onLink:String->Void) {
+			?role:TextRole, ?onLink:(String) -> Void) {
 		this.value = value;
-		this.style = style == null ? LayoutStyle() : style;
+		this.style = style ?? LayoutStyle();
 		this.color = color;
 		this.textStyle = textStyle;
-		this.role = role == null ? TextRole.Body : role;
+		this.role = role ?? TextRole.Body;
 		this.onLink = onLink == null ? null : Handler(onLink);
 	}
 
 	public function build(context:BuildContext):ViewRoot {
 		final link = onLink;
 		if (link == null) return makeNodeOf(context, false, null);
-		final handler:Handler<String->Void> = link;
+		final handler:Handler<(String) -> Void> = link;
 		return makeNodeOf(context, false, target -> handler.call(target));
 	}
 
@@ -231,17 +231,17 @@ struct Text implements View implements Equatable {
 	 * The text node itself, for a widget that composes text into a node of its own, as highlighted or shortened text
 	 * does. Its links call `activate` with their targets.
 	 */
-	public function makeNode(context:BuildContext, ?activate:String->Void):RenderNode
+	public function makeNode(context:BuildContext, ?activate:(String) -> Void):RenderNode
 		return makeNodeOf(context, false, activate);
 
 	/** The text node of a `LiveText`, which its binding writes the text of without a build. */
 	internal function makeLiveNode(context:BuildContext):RenderNode
 		return makeNodeOf(context, true, null);
 
-	function makeNodeOf(context:BuildContext, live:Bool, activate:Null<String->Void>):RenderNode {
+	function makeNodeOf(context:BuildContext, live:Bool, activate:Null<(String) -> Void>):RenderNode {
 		var id = context.rootId("text");
 		var identity = roleIdentity(role);
-		var local = color != null ? color : (textStyle != null ? textStyle.color : null);
+		var local = color ?? (textStyle != null ? textStyle.color : null);
 		var computed = context.resolveStyledLocal(id, identity, style, StyleState.empty(), local);
 		var nodeStyle = computed.toNodeStyle();
 		var node = live ? context.createLiveTextNode(id, nodeStyle, value.text)
@@ -294,7 +294,7 @@ struct Text implements View implements Equatable {
 	 * glyphs, focus in text order, and activation, which calls `activate` with its target; assistive technology reads it
 	 * as a link. Its states style its span. Null when the text has no links.
 	 */
-	function linkNodes(context:BuildContext, node:RenderNode, activate:Null<String->Void>):Null<Array<RenderNode>> {
+	function linkNodes(context:BuildContext, node:RenderNode, activate:Null<(String) -> Void>):Null<Array<RenderNode>> {
 		var spans = value.spans;
 		if (spans == null || !value.hasLinks()) return null;
 		var links:Array<RenderNode> = [];
@@ -310,7 +310,7 @@ struct Text implements View implements Equatable {
 			linkNode.semantics = Semantics(AccessibilityRole.Link, value.spanText(span),
 				actions: AccessibilityAction.Activate);
 			if (activate != null) {
-				final call:String->Void = activate;
+				final call:(String) -> Void = activate;
 				linkNode.onActivate(_ -> call(target));
 			}
 			node.add(linkNode);

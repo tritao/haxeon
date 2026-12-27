@@ -17,7 +17,7 @@ import std.bytes.Bytes;
  * `onData`. A failure settles both with its `NativeKitError`; a cancelled request settles them `Cancelled`.
  */
 class HttpExchange {
-	static inline var ReadChunk = 16384;
+	static inline final ReadChunk = 16384;
 
 	/** The status and headers, once they arrive. */
 	public final response:Future<Result<HttpResponse, NativeKitError>>;
@@ -27,14 +27,15 @@ class HttpExchange {
 
 	final responsePromise = Promise<Result<HttpResponse, NativeKitError>>();
 	final completePromise = Promise<Result<HttpResponse, NativeKitError>>();
-	final forget:HttpExchange->Void;
+	final forget:(HttpExchange) -> Void;
 	var scratch:Null<Bytes> = null;
-	var dataHandler:Null<Bytes->Void> = null;
-	var progressHandler:Null<HttpProgress->Void> = null;
+	var dataHandler:Null<(Bytes) -> Void> = null;
+	var progressHandler:Null<(HttpProgress) -> Void> = null;
 	var cancelRequested = false;
 
 	@:allow(haxeon.http.HttpClient)
-	private function new(final request:Int64, var stream:Null<HttpStreamHandle>, escaping forget:HttpExchange->Void) {
+	private function new(final request:Int64, var stream:Null<HttpStreamHandle>,
+			escaping forget:(HttpExchange) -> Void) {
 		this.forget = forget;
 		response = responsePromise.future;
 		complete = completePromise.future;
@@ -43,11 +44,11 @@ class HttpExchange {
 	}
 
 	/** Gives each piece of a streaming request's body to `handler` as it arrives, in order. */
-	public function onData(escaping handler:Bytes->Void):Void
+	public function onData(escaping handler:(Bytes) -> Void):Void
 		dataHandler = handler;
 
 	/** Gives `handler` the request's progress as NativeKit reports it. */
-	public function onProgress(escaping handler:HttpProgress->Void):Void
+	public function onProgress(escaping handler:(HttpProgress) -> Void):Void
 		progressHandler = handler;
 
 	/** Asks NativeKit to stop the request; its futures settle `Cancelled` once it has. False when it already ended. */
@@ -100,7 +101,7 @@ class HttpExchange {
 		var open = stream;
 		if (open == null)
 			return Ok();
-		var buffer = scratch == null ? scratch = Bytes.alloc(ReadChunk) : scratch;
+		var buffer = scratch ?? (scratch = Bytes.alloc(ReadChunk));
 		while (true) {
 			var read = NativeKitNet.nk_http_stream_read(open, buffer, buffer.length);
 			if (read.status == NativeResult.HttpWouldBlock)

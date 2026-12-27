@@ -260,7 +260,7 @@ class AccessibilityUpdateTests {
 		};
 		var frame = new LayoutFrame(640.0, 480.0);
 		var scene = new Scene();
-		function step(name:String, change:Void->Void):Void {
+		function step(name:String, change:() -> Void):Void {
 			change();
 			try {
 				ui.submit(scene, frame);
@@ -333,7 +333,7 @@ class AccessibilityUpdateTests {
 			onRetentionMismatch = difference -> throw difference
 		};
 		var scene = new FloatingClipScene();
-		function step(name:String, width:Float, change:Void->Void):Void {
+		function step(name:String, width:Float, change:() -> Void):Void {
 			change();
 			try {
 				ui.submit(scene, new LayoutFrame(width, 480.0));
@@ -365,7 +365,7 @@ class AccessibilityUpdateTests {
 		};
 		defer ui.dispose();
 		var scene = new ClippedTrapScene();
-		function step(name:String, width:Float, change:Void->Void):Void {
+		function step(name:String, width:Float, change:() -> Void):Void {
 			change();
 			try {
 				ui.submit(scene, new LayoutFrame(width, 480.0));
@@ -499,7 +499,7 @@ class AccessibilityUpdateTests {
 		var scene = new SplitCollapseScene();
 		var mirror = new NativeAccessibilityMirror();
 		var first = true;
-		function step(name:String, change:Void->Void, checkMirror:Bool = true):Void {
+		function step(name:String, change:() -> Void, checkMirror:Bool = true):Void {
 			change();
 			ui.submit(scene, frame);
 			if (first) ui.updateAccessibility(surface);
@@ -588,7 +588,9 @@ private class NativeAccessibilityMirror {
 				if (next == null || removedSet.exists(next)) continue;
 				removedSet.set(next, true);
 				var kids = children.get(next);
-				if (kids != null) for (kid in kids) pending.push(kid);
+				if (kids != null) {
+					for (kid in kids) pending.push(kid);
+				}
 			}
 		}
 		var setParents = new Map<Int, Int>();
@@ -620,7 +622,7 @@ private class NativeAccessibilityMirror {
 			var old = nodes.get(id);
 			if (old != null && !removedSet.exists(old.parentId)) {
 				var siblings = children.get(old.parentId);
-				if (siblings != null) siblings.remove(id);
+				siblings?.remove(id);
 			}
 			nodes.remove(id);
 			children.remove(id);
@@ -629,7 +631,7 @@ private class NativeAccessibilityMirror {
 			var old = nodes.get(node.id);
 			if (old != null && old.parentId != node.parentId) {
 				var oldSiblings = children.get(old.parentId);
-				if (oldSiblings != null) oldSiblings.remove(node.id);
+				oldSiblings?.remove(node.id);
 			}
 			if (old == null || old.parentId != node.parentId) {
 				var list = children.get(node.parentId);
@@ -757,9 +759,10 @@ class SplitCollapseScene implements View {
 		var outer = new RenderNode(context.id("nested-outer"), LayoutVisualKind.Box, outerStyle);
 		outer.semantics = new Semantics(AccessibilityRole.Group, "Outer");
 		var inner = AccessibilityUpdateTests.node(context, "nested-inner", 180, 60, AccessibilityRole.List, "Inner");
-		if (showLeaf.value)
+		if (showLeaf.value) {
 			inner.add(AccessibilityUpdateTests.node(context, "nested-leaf", 160, 20, AccessibilityRole.ListItem,
 				"Leaf"));
+		}
 		outer.add(inner);
 		root.add(outer);
 

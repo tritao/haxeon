@@ -131,8 +131,8 @@ class ClangInvocation {
 				|| argument == "--target"
 				|| argument == "-x"
 				|| argument == "-Winvalid-pch") {
-				index += argument == "-std" || argument == "-target" || argument == "--target"
-					|| argument == "-x" ? 2 : 1;
+				index += (argument == "-std" || argument == "-target" || argument == "--target"
+					|| argument == "-x") ? 2 : 1;
 				continue;
 			}
 			if (!StringTools.startsWith(argument, "-") && isSourcePath(argument)) {
@@ -172,8 +172,8 @@ class ClangInvocation {
 			default: architecture;
 		};
 		if (value.indexOf("windows") >= 0 || value.indexOf("mingw") >= 0 || value.indexOf("msvc") >= 0) {
-			var abi = value.indexOf("msvc") >= 0 ? "msvc" : value.indexOf("mingw") >= 0
-				|| value.indexOf("gnu") >= 0 ? "gnu" : "windows";
+			var abi = value.indexOf("msvc") >= 0 ? "msvc" : (value.indexOf("mingw") >= 0
+				|| value.indexOf("gnu") >= 0) ? "gnu" : "windows";
 			return '$architecture-windows-$abi';
 		}
 		if (value.indexOf("darwin") >= 0 || value.indexOf("apple") >= 0)

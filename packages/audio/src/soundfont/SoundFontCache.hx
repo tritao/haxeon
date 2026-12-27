@@ -175,11 +175,12 @@ class SoundFontCache implements Disposable {
 		};
 		if (data.length == 0)
 			return Err(Decode(InvalidData("the file is empty")));
-		if (data.length != entry.sourceBytes)
+		if (data.length != entry.sourceBytes) {
 			switch admit(entry, data.length) {
 				case Ok(victims): closeFonts(victims);
 				case Err(error): return Err(error);
 			}
+		}
 		return switch SoundFont.fromMemory(data) {
 			case Ok(font): Ok(font);
 			case Err(error): Err(Decode(error));
@@ -200,8 +201,12 @@ class SoundFontCache implements Disposable {
 		var remainingBytes = sourceBytes - (entry.admitted ? entry.sourceBytes : 0);
 		while (remainingBanks >= maxBanks || remainingBytes + bytes > maxSourceBytes) {
 			var oldest:Null<CachedBank> = null;
-			for (other in entries) if (other.admitted && !other.loading && other.users == 0
-				&& selected.indexOf(other) < 0 && (oldest == null || other.stamp < oldest.stamp)) oldest = other;
+			for (other in entries) {
+				if (other.admitted && !other.loading && other.users == 0
+					&& !selected.contains(other) && (oldest == null || other.stamp < oldest.stamp)) {
+					oldest = other;
+				}
+			}
 			if (oldest == null) {
 				condition.release();
 				return Err(Pinned);
@@ -303,9 +308,11 @@ class SoundFontCache implements Disposable {
 	}
 	static function closeFonts(fonts:Array<SoundFont>):Void {
 		var failure:Null<Exception> = null;
-		for (font in fonts) try font.dispose() catch (error:Exception) {
-			if (failure == null)
-				failure = error;
+		for (font in fonts) {
+			try font.dispose() catch (error:Exception) {
+				if (failure == null)
+					failure = error;
+			}
 		}
 		if (failure != null) throw failure;
 	}

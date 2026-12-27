@@ -205,7 +205,7 @@ class WasmLinearDynamicArrays {
 	function concrete(name:String):Int
 		return context.runtimeFunction(name);
 
-	function helper(name:String, create:String->Int):Int {
+	function helper(name:String, create:(String) -> Int):Int {
 		var index = helpers.get(name);
 		if (index == null) {
 			index = create(name);
@@ -219,7 +219,7 @@ class WasmLinearDynamicArrays {
 		return WasmArraySemantics.nestedArrayTypes(elementTypes);
 
 	/** Like `helper`, for a helper that may call itself through others: its index is known before its body is built. */
-	function recursiveHelper(name:String, type:WasmFunctionType, build:WasmFunctionBuilder->Void):Int {
+	function recursiveHelper(name:String, type:WasmFunctionType, build:(WasmFunctionBuilder) -> Void):Int {
 		var index = helpers.get(name);
 		if (index == null) {
 			var builder = new WasmFunctionBuilder(name, type);
@@ -412,7 +412,7 @@ class WasmLinearDynamicArrays {
 	}
 
 	/** Concatenate strings produced by each part; the result is left on the stack. */
-	function concatenate(builder:WasmFunctionBuilder, parts:Array<WasmFunctionBuilder->Void>):Void {
+	function concatenate(builder:WasmFunctionBuilder, parts:Array<(WasmFunctionBuilder) -> Void>):Void {
 		var concat = stringConcat();
 		parts[0](builder);
 		for (index in 1...parts.length) {
@@ -421,12 +421,12 @@ class WasmLinearDynamicArrays {
 		}
 	}
 
-	function literal(value:String):WasmFunctionBuilder->Void {
+	function literal(value:String):(WasmFunctionBuilder) -> Void {
 		var offset = string(value);
 		return builder -> builder.i32Const(offset);
 	}
 
-	function typeNameOf(local:WasmLocalRef):WasmFunctionBuilder->Void {
+	function typeNameOf(local:WasmLocalRef):(WasmFunctionBuilder) -> Void {
 		var name = typeName();
 		return builder -> {
 			builder.localGet(local);
@@ -434,7 +434,7 @@ class WasmLinearDynamicArrays {
 		};
 	}
 
-	function valueTypeNameOf(local:WasmLocalRef):WasmFunctionBuilder->Void {
+	function valueTypeNameOf(local:WasmLocalRef):(WasmFunctionBuilder) -> Void {
 		var name = valueTypeName();
 		return builder -> {
 			builder.localGet(local);
@@ -474,7 +474,7 @@ class WasmLinearDynamicArrays {
 
 	/** Resolve forwarding on `array` and if it is a value array, run `body` and return. */
 	function emitValueArrayGuard(builder:WasmFunctionBuilder, array:WasmLocalRef,
-			body:WasmFunctionBuilder->Void):Void {
+			body:(WasmFunctionBuilder) -> Void):Void {
 		builder.emitAll(WasmLinearValueArrays.resolveForward(array));
 		builder.emitAll([
 			LocalGet(array),
@@ -702,11 +702,11 @@ class WasmLinearDynamicArrays {
 				value = builder.parameter("value", 1),
 				valueType = builder.local("valueType", I32),
 				test = typeTest();
-			function when(types:Array<IrType>, body:WasmFunctionBuilder->Void):Void {
+			function when(types:Array<IrType>, body:(WasmFunctionBuilder) -> Void):Void {
 				isOneOf(builder, target, types);
 				builder.if_(body);
 			}
-			function returnNullOr(builder:WasmFunctionBuilder, check:WasmFunctionBuilder->Void):Void {
+			function returnNullOr(builder:WasmFunctionBuilder, check:(WasmFunctionBuilder) -> Void):Void {
 				builder.localGet(value);
 				builder.i32Eqz();
 				builder.if_(builder -> {
@@ -860,7 +860,7 @@ class WasmLinearDynamicArrays {
 			builder.localGet(value);
 			builder.emit(I32Load(0));
 			builder.localSet(valueType);
-			function from(types:Array<IrType>, convert:WasmFunctionBuilder->Void):Void {
+			function from(types:Array<IrType>, convert:(WasmFunctionBuilder) -> Void):Void {
 				boxIsOneOf(builder, valueType, types);
 				builder.if_(builder -> {
 					builder.localGet(value);
@@ -952,7 +952,7 @@ class WasmLinearDynamicArrays {
 
 	/** Call the stride-compatible concrete operation; element bytes are copied without interpretation. */
 	function dispatchStride(builder:WasmFunctionBuilder, operation:String, array:WasmLocalRef,
-			pushArguments:WasmFunctionBuilder->Void,
+			pushArguments:(WasmFunctionBuilder) -> Void,
 			?result:WasmValueType):Void {
 		var strideOf = stride(),
 			width = builder.local("width", I32),
@@ -1060,7 +1060,7 @@ class WasmLinearDynamicArrays {
 				check = accepts(),
 				digits = intToString(),
 				allocator = context.allocatorFunction;
-			function forEachElement(builder:WasmFunctionBuilder, body:WasmFunctionBuilder->Void):Void {
+			function forEachElement(builder:WasmFunctionBuilder, body:(WasmFunctionBuilder) -> Void):Void {
 				builder.i32Const(0);
 				builder.localSet(index);
 				builder.block(builder -> {

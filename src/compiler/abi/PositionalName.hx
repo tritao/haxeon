@@ -85,7 +85,7 @@ class PositionalName {
 		fn.encodedBody().eachLocated(position -> count(position.anchor(), position.start(), position.line()));
 		var path:Null<String> = null, most = 0;
 		for (candidate => count in counts)
-			if (path == null || count > most || count == most && Reflect.compare(candidate, path) < 0) {
+			if (path == null || count > most || (count == most && Reflect.compare(candidate, path) < 0)) {
 				path = candidate;
 				most = count;
 			}

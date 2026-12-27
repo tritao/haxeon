@@ -139,7 +139,7 @@ class IrStructureAccess extends IrFunctionPass {
 	}
 
 	/** Visits every function the access at `row` of `body` may reach: the `Dynamic` helper, the bound reader/writer, and any split-field helper. */
-	public static inline function eachRequiredHelper(body:IrBody, row:Int, visit:String->Void):Void {
+	public static inline function eachRequiredHelper(body:IrBody, row:Int, visit:(String) -> Void):Void {
 		visit(byName(body.opcode(row)));
 		visit(helper(body, row));
 		var split = splitHelper(body, row);
@@ -179,9 +179,9 @@ class IrStructureAccess extends IrFunctionPass {
 				return null;
 			for (field in object.fields)
 				if (field.name == name)
-					return IrFieldStorage.scalar(field.type, field.nativeLayout) == null
+					return (IrFieldStorage.scalar(field.type, field.nativeLayout) == null
 						&& IrFieldStorage.nullable(field.type) == null
-						&& !holdsValue(objects, field.type) ? field.type : null;
+						&& !holdsValue(objects, field.type)) ? field.type : null;
 			current = object.base;
 		}
 		return null;
@@ -429,8 +429,8 @@ class IrStructureAccess extends IrFunctionPass {
 		}
 		var made:Array<{name:String, write:Bool, type:IrType}> = [];
 		// The backend's run gets a program the readers stage made the helpers of, unless it was given IR no pipeline ran on.
-		var present:Null<Map<String, Bool>> = demotesAll
-			&& helpers.keys().hasNext() ? [for (fn in functions) fn.name => true] : null;
+		var present:Null<Map<String, Bool>> = (demotesAll
+			&& helpers.keys().hasNext()) ? [for (fn in functions) fn.name => true] : null;
 		for (key in helpers.keys()) {
 			var write = key & 1 != 0, type = IrTypeIds.type(key >> 1), name = helperName(write, type);
 			if (present == null || !present.exists(name))

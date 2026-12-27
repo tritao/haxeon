@@ -437,8 +437,9 @@ class SessionState {
 			queries = new QueryDatabase();
 			declarationFacts = new compiler.semantic.DeclarationFacts(queries);
 			var storedPurity = queries.register(new compiler.semantic.StoredPurity(queries, declarationFacts), Decides);
-			var purityAnswers = queries.register(new compiler.query
-				.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>("program-purity-answers"), Decides);
+			var purityAnswers =
+				queries.register(new compiler.query.WrittenQueryKind<compiler.semantic.ProgramPurity.PurityAnswers>("program-purity-answers"),
+				Decides);
 			purity = new compiler.semantic.ProgramPurity(declarationFacts, storedPurity, purityAnswers);
 			inputs = new BuildInputs(queries);
 			var symbolName = (id:Int) -> IrSymbol.at(id).name;
@@ -596,7 +597,7 @@ class SessionState {
 	 * build that fails or is dropped ends with it, so the state reads as it was taken.
 	 */
 	/** Registers rollback and commit closures for an in-place `DeclarationIndex.patchClasses` on this candidate build. */
-	public function registerDeclarationPatch(@:escaping rollback:Void->Void, @:escaping commit:Void->Void):Void {
+	public function registerDeclarationPatch(@:escaping rollback:() -> Void, @:escaping commit:() -> Void):Void {
 		sessionScope.pendingDeclarationRollback = rollback;
 		sessionScope.pendingDeclarationCommit = commit;
 	}

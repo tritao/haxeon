@@ -35,7 +35,7 @@ private class SelectFixture {
 			new SelectOption("b", "Banana", "b"),
 			new SelectOption("c", "Cherry", "c")
 		];
-		var onChange:Null<String->Void> = listens ? next -> {
+		var onChange:Null<(String) -> Void> = listens ? next -> {
 			reported.push(next);
 			if (accepts) model.value = next;
 		} : null;
@@ -55,7 +55,7 @@ private class SelectFixture {
 		fonts.dispose();
 	}
 
-	function find(matches:Semantics->Bool):RenderNode {
+	function find(matches:(Semantics) -> Bool):RenderNode {
 		var root = ui.root, found:Null<RenderNode> = null;
 		if (root == null) throw new Exception("Nothing is mounted");
 		root.walk(node -> {

@@ -132,7 +132,7 @@ class WasmLinearStrings {
 	 * Stores the count of UTF-16 units of the string in local `target`, whose bytes are written: its byte length when it
 	 * is a slice of `asciiSource` and that string is ASCII, else counted from the bytes.
 	 */
-	public static function countUnits(target:Int, allocate:Void->Int, ?asciiSource:Int):Array<WasmInstruction>
+	public static function countUnits(target:Int, allocate:() -> Int, ?asciiSource:Int):Array<WasmInstruction>
 		return WasmStringSupport.countUnits(target, s -> [LocalGet(s), I32Load(WasmLayout.STRING_LENGTH_OFFSET)],
 			s -> [LocalGet(s), I32Load(WasmLayout.STRING_UNITS_OFFSET)], stringByteAt,
 			(t, units) -> [LocalGet(t), LocalGet(units), I32Store(WasmLayout.STRING_UNITS_OFFSET)], allocate,

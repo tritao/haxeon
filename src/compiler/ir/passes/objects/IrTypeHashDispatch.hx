@@ -6,7 +6,7 @@ import compiler.ir.IrBuilder;
 
 /** Balanced dispatch on stable type hashes. Arms must resolve hash collisions by exact type tests. */
 class IrTypeHashDispatch {
-	public static function emit(builder:IrBuilder, hash:IrValue, hashes:Array<Int>, arm:Int->Void,
+	public static function emit(builder:IrBuilder, hash:IrValue, hashes:Array<Int>, arm:(Int) -> Void,
 			missing:IrBlockId):Void {
 		var ordered = hashes.copy();
 		ordered.sort((a, b) -> a < b ? -1 : a > b ? 1 : 0);

@@ -237,7 +237,10 @@ internal class RenderCost {
 
 	public static function begin():Void {
 		if (!enabled) return;
-		callbacks = encode = renderable = nativeCall = 0.0;
+		callbacks = 0.0;
+		encode = 0.0;
+		renderable = 0.0;
+		nativeCall = 0.0;
 	}
 
 	public static function submit(started:Float, viewStarted:Float, nativeStarted:Float,

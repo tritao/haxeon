@@ -36,23 +36,24 @@ class AudioTrackPlayer implements Disposable {
 	var disposed:Bool = false;
 
 	/** Called when a voice has been admitted and its start command submitted. */
-	public var onTrackStarted:Null<AudioTrack->Void> = null;
+	public var onTrackStarted:Null<(AudioTrack) -> Void> = null;
 	/** Called when a track leaves the player, naturally or through replacement. */
-	public var onTrackEnded:Null<AudioTrack->Void> = null;
+	public var onTrackEnded:Null<(AudioTrack) -> Void> = null;
 	/** Called when a track's asynchronous source fails, with why. */
-	public var onTrackFailed:Null<AudioTrack->NativeKitError->Void> = null;
+	public var onTrackFailed:Null<(AudioTrack, NativeKitError) -> Void> = null;
 	/** Called after the outgoing and incoming tracks have been scheduled. */
-	public var onTransitionStarted:Null<AudioTrack->AudioTrack->Void> = null;
+	public var onTransitionStarted:Null<(AudioTrack, AudioTrack) -> Void> = null;
 	/** Called when a crossfade reaches its shared-clock end. */
-	public var onTransitionCompleted:Null<AudioTrack->Void> = null;
+	public var onTransitionCompleted:Null<(AudioTrack) -> Void> = null;
 	/** Called when a pending crossfade is superseded before completion. */
-	public var onTransitionCancelled:Null<AudioTrack->Void> = null;
+	public var onTransitionCancelled:Null<(AudioTrack) -> Void> = null;
 
 	/** A player timed by `events`, routing its voices through `bus` or the master output. */
 	public function new(final events:EventPump, ?bus:Bus) {
-		if (events == null)
+		if (events == null) {
 			throw BindingError.invalidArgument("AudioTrackPlayer.new",
 				"Audio track player event pump must not be null");
+		}
 		if (bus != null && bus.isDisposed())
 			throw BindingError.invalidArgument("AudioTrackPlayer.new", "Audio track player bus must be live");
 		this.bus = bus;
@@ -88,9 +89,10 @@ class AudioTrackPlayer implements Disposable {
 	/** Crossfades to a track with independent fade and delay settings. */
 	public function transitionTo(track:AudioTrack, ?options:AudioTransitionOptions):Voice {
 		ensureLive();
-		if (track == null)
+		if (track == null) {
 			throw BindingError.invalidArgument("AudioTrackPlayer.transitionTo",
 				"Audio track player track must not be null");
+		}
 		var timing = copyOptions(options);
 		validateOptions(timing);
 		update();
@@ -113,8 +115,9 @@ class AudioTrackPlayer implements Disposable {
 		var transitionFrames = fadeInFrames > fadeOutFrames ? fadeInFrames : fadeOutFrames;
 		var incoming = createScheduledVoice(track, start, fadeInFrames);
 		try {
-			if (fadeOutFrames == 0)
+			if (fadeOutFrames == 0) {
 				oldVoice.scheduleStop(start);
+			}
 			else {
 				oldVoice.fadeAt(Voice.CURRENT_VOLUME, 0.0, fadeOutFrames, start);
 				oldVoice.scheduleStop(start + fadeOutFrames);
@@ -140,9 +143,10 @@ class AudioTrackPlayer implements Disposable {
 	/** Queues one track to start after the current non-looping track ends. */
 	public function queue(track:AudioTrack, ?options:AudioTransitionOptions):Void {
 		ensureLive();
-		if (track == null)
+		if (track == null) {
 			throw BindingError.invalidArgument("AudioTrackPlayer.queue",
 				"Audio track player queued track must not be null");
+		}
 		var timing = copyOptions(options);
 		validateOptions(timing);
 		if (currentVoiceValue == null) {
@@ -156,9 +160,10 @@ class AudioTrackPlayer implements Disposable {
 	/** Stops playback immediately or after a fade-out. */
 	public function stop(fadeOutSeconds:Float = 0.0):Void {
 		ensureLive();
-		if (!finite(fadeOutSeconds) || fadeOutSeconds < 0.0)
+		if (!finite(fadeOutSeconds) || fadeOutSeconds < 0.0) {
 			throw BindingError.invalidArgument("AudioTrackPlayer.stop",
 				"Audio track player fade-out must be finite and non-negative");
+		}
 		update();
 		settleTransitionForReplacement();
 		clearQueued();
@@ -339,8 +344,9 @@ class AudioTrackPlayer implements Disposable {
 			voice.setPitch(track.pitch);
 			if (start > Mixer.timeFrames())
 				voice.scheduleStart(start);
-			if (fadeInFrames == 0)
+			if (fadeInFrames == 0) {
 				voice.setVolume(track.volume);
+			}
 			else {
 				voice.setVolume(0.0);
 				voice.fadeAt(0.0, track.volume, fadeInFrames, start);
@@ -446,7 +452,7 @@ class AudioTrackPlayer implements Disposable {
 		var options = queuedOptionsValue;
 		clearQueued();
 		if (track != null)
-			startCurrent(track, options == null ? AudioTransitionOptions() : options);
+			startCurrent(track, options ?? AudioTransitionOptions());
 	}
 
 	function clearQueued():Void {
@@ -480,9 +486,10 @@ class AudioTrackPlayer implements Disposable {
 
 	static function validateOptions(options:AudioTransitionOptions):Void {
 		if (!finite(options.fadeInSeconds) || options.fadeInSeconds < 0.0 || !finite(options.fadeOutSeconds)
-			|| options.fadeOutSeconds < 0.0 || !finite(options.delaySeconds) || options.delaySeconds < 0.0)
+			|| options.fadeOutSeconds < 0.0 || !finite(options.delaySeconds) || options.delaySeconds < 0.0) {
 			throw BindingError.invalidArgument("AudioTrackPlayer.validateOptions",
 				"Audio transition timing must be finite and non-negative");
+		}
 	}
 
 	static function secondsToFrames(seconds:Float):Int64 {

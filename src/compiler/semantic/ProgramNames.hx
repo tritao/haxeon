@@ -83,7 +83,7 @@ class ModuleNameParts {
 	final usings:String;
 
 	public function new(moduleName:String, ast:Null<AstProgram>, ?precomputedUsings:String,
-			?precomputedPackageName:Null<String>) {
+			?precomputedPackageName:String) {
 		usings = ast == null
 			? (precomputedUsings == null ? "" : precomputedUsings) : StaticExtensionTable.usingsKey(ast);
 		packageName = ast == null ? precomputedPackageName : ast.packageName;
@@ -512,7 +512,7 @@ class ModuleNames {
 
 	/** Whether two modules give the same names, whatever parses they come from. */
 	public static function same(left:ModuleNames, right:ModuleNames):Bool
-		return left == right || left.first == right.first && left.second == right.second;
+		return left == right || (left.first == right.first && left.second == right.second);
 
 	/** Whether a `using` reads the same of the two modules: their declarations and static functions as written. */
 	public static function sameOffered(left:ModuleNames, right:ModuleNames):Bool {
@@ -602,7 +602,6 @@ class ProgramNames {
 			nameIndex = made = new ProgramNameIndex(this);
 		return made;
 	}
-
 
 	/** What this was made from: the program's modules, in order, and their names. */
 	public final moduleOrder:Array<String>;
@@ -713,7 +712,7 @@ class ProgramNames {
 	 * The module that declares `name`, a type, a member of one or a module's function: that of the longest prefix a module in
 	 * `among` declares, by its own name or an other name's target, or is; null when none does.
 	 */
-	public function moduleDeclaring(name:String, among:String->Bool):Null<String> {
+	public function moduleDeclaring(name:String, among:(String) -> Bool):Null<String> {
 		var path = name;
 		while (true) {
 			var module = declarationModule(path);
@@ -793,7 +792,7 @@ class ProgramNames {
 			if (name != this.moduleOrder[index])
 				return false;
 			if (now != before
-				&& (!ModuleNames.same(now, before) || resolved.exists(name) && !ModuleNames.sameOffered(now, before)))
+				&& (!ModuleNames.same(now, before) || (resolved.exists(name) && !ModuleNames.sameOffered(now, before))))
 				return false;
 		}
 		return true;

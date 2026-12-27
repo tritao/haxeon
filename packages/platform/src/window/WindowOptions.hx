@@ -1,6 +1,5 @@
 package haxeon.platform.window;
 
-import haxeon.platform.window.Window;
 import nativekit.ffi.NativeKitTypes.WindowFlags;
 import nativekit.ffi.NativeKitTypes.WindowKind;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;

@@ -2,12 +2,8 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.CommandBuffer;
 import haxeon.gpu.Enums;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
 import haxeon.gpu.Enums.Filter;

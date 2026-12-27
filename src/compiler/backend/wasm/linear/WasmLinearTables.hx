@@ -12,7 +12,7 @@ class WasmLinearTables {
 	 * Invokes `onFound(valueLocal)` when `typeId` is in range and the entry is non-zero.
 	 */
 	public static function emitDenseClassLookup(builder:WasmFunctionBuilder, typeId:WasmLocalRef, table:Int, count:Int,
-			scratch:WasmLocalRef, onFound:WasmLocalRef->Void):Void {
+			scratch:WasmLocalRef, onFound:(WasmLocalRef) -> Void):Void {
 		if (count <= 0)
 			return;
 		builder.localGet(typeId);
@@ -39,7 +39,7 @@ class WasmLinearTables {
 	 */
 	public static function emitSortedPairLookup(builder:WasmFunctionBuilder, target:WasmLocalRef, table:Int, count:Int,
 			low:WasmLocalRef, high:WasmLocalRef, mid:WasmLocalRef, row:WasmLocalRef, key:WasmLocalRef,
-			onFound:WasmLocalRef->Void):Void {
+			onFound:(WasmLocalRef) -> Void):Void {
 		if (count <= 0)
 			return;
 		builder.i32Const(0);

@@ -175,8 +175,8 @@ class StdlibStoreBuild {
 
 		var stdlib = Sdk.stdlib(sdk),
 			compilerSource = Sys.getEnv("HAXEON_COMPILER_SOURCE"),
-			compilerSourcePath = compilerSource == null
-				|| compilerSource == "" ? AotCompiler.sources(sdk) : compilerSource,
+			compilerSourcePath = (compilerSource == null
+				|| compilerSource == "") ? AotCompiler.sources(sdk) : compilerSource,
 			sources = new SourcesDigest(sdk, compilerSourcePath, null),
 			nonce = StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase() + "-"
 				+ StringTools.hex(Std.random(0x3fffffff), 8).toLowerCase(),

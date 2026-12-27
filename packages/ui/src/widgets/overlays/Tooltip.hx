@@ -73,7 +73,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	public final groupMember:String;
 
 	/** The area the tooltip must stay within; the viewport when null. */
-	public final boundsProvider:Null<Builder<Void->Rect>>;
+	public final boundsProvider:Null<Builder<() -> Rect>>;
 
 	/** Whether a tooltip placed by `placement` starts at the anchor's horizontal middle rather than its left edge. */
 	public final startAtAnchorMiddle:Bool;
@@ -165,7 +165,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 	 */
 	public function new(anchor:View, content:View, x:Float = 0.0, y:Float = -28.0,
 			?placement:TooltipPlacement, delaySeconds:Float = 0.8, ?hoverGroup:TooltipHoverGroup,
-			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:Void->Rect,
+			?groupMember:String, groupVisible:Bool = false, ?boundsProvider:() -> Rect,
 			startAtAnchorMiddle:Bool = false,
 			fillAnchor:Bool = false, onlyWhenTruncated:Bool = false, requirePointerMovement:Bool = false,
 			dismissRevision:Int = 0, ?styleId:String) {
@@ -220,16 +220,18 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 			pointer.suppressed = false;
 			tip.visible = !requirePointerMovement && shows(anchorRoot);
 		});
-		if (requirePointerMovement) anchorModifier.on(UiEventKind.PointerMove, event -> {
-			var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
-			pointer.x = event.x;
-			pointer.y = event.y;
-			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && shows(anchorRoot)) {
-				pointer.suppressed = false;
-				tip.visible = true;
-			}
-		});
+		if (requirePointerMovement) {
+			anchorModifier.on(UiEventKind.PointerMove, event -> {
+				var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
+				pointer.x = event.x;
+				pointer.y = event.y;
+				pointer.known = true;
+				if (moved && (!tip.visible || pointer.suppressed) && shows(anchorRoot)) {
+					pointer.suppressed = false;
+					tip.visible = true;
+				}
+			});
+		}
 		anchorModifier.on(UiEventKind.Focus, event -> {
 			pointer.suppressed = false;
 			var states = context.interactionStates.peek(event.target);
@@ -274,7 +276,7 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 
 	/** Whether the tooltip may show over the anchor built as `root` now, asked when the pointer or focus arrives. */
 	function shows(root:Null<ViewRoot>):Bool
-		return !onlyWhenTruncated || root != null && truncates(root);
+		return !onlyWhenTruncated || (root != null && truncates(root));
 
 	/** Whether `root`, or a node below it, shows its text cut short. */
 	static function truncates(root:ViewRoot):Bool {
@@ -321,19 +323,21 @@ struct Tooltip implements Stateful<TooltipState> implements Equatable {
 				else tip.visible = true;
 			}
 		});
-		if (requirePointerMovement) headerModifier.on(UiEventKind.PointerMove, event -> {
-			var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
-			pointer.x = event.x;
-			pointer.y = event.y;
-			pointer.known = true;
-			if (moved && (!tip.visible || pointer.suppressed) && shows(header)) {
-				pointer.suppressed = false;
-				var d = delay, group = hoverGroup;
-				if (group != null) group.enter(groupMember);
-				else if (d != null) d.start();
-				else tip.visible = true;
-			}
-		});
+		if (requirePointerMovement) {
+			headerModifier.on(UiEventKind.PointerMove, event -> {
+				var moved = !pointer.known || pointer.x != event.x || pointer.y != event.y;
+				pointer.x = event.x;
+				pointer.y = event.y;
+				pointer.known = true;
+				if (moved && (!tip.visible || pointer.suppressed) && shows(header)) {
+					pointer.suppressed = false;
+					var d = delay, group = hoverGroup;
+					if (group != null) group.enter(groupMember);
+					else if (d != null) d.start();
+					else tip.visible = true;
+				}
+			});
+		}
 		headerModifier.on(UiEventKind.HoverLeave, _ -> {
 			var d = delay, group = hoverGroup;
 			if (group != null) group.leave(groupMember);
@@ -417,7 +421,7 @@ class TooltipState implements Observable implements Disposable {
 
 	public function dispose():Void {
 		var delay = hoverDelay;
-		if (delay != null) delay.dispose();
+		delay?.dispose();
 		hoverDelay = null;
 	}
 }
@@ -468,7 +472,7 @@ enum TooltipPlacement {
 
 /** The rest before a tooltip shows: started when the pointer comes over its anchor, cancelled when it leaves. */
 class TooltipHoverDelay implements DelayedAnimation implements Disposable {
-	final changed:Bool->Void;
+	final changed:(Bool) -> Void;
 	var remaining:Float = 0;
 	var pending:Bool = false;
 	var disposed:Bool = false;
@@ -477,7 +481,7 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
 	public var durationSeconds:Float;
 
 	/** A delay that calls `changed` with true once `delaySeconds` pass after `start`, and with false when cancelled. */
-	public function new(final scheduler:AnimationScheduler, escaping changed:Bool->Void, delaySeconds:Float = 0.8) {
+	public function new(final scheduler:AnimationScheduler, escaping changed:(Bool) -> Void, delaySeconds:Float = 0.8) {
 		this.durationSeconds = delaySeconds;
 		this.changed = changed;
 	}
@@ -528,7 +532,7 @@ class TooltipHoverDelay implements DelayedAnimation implements Disposable {
  * the pointer rests.
  */
 class TooltipHoverGroup implements Animation implements Disposable {
-	final changed:Null<String>->Void;
+	final changed:(Null<String>) -> Void;
 	final wait:TooltipGroupWait;
 	var hovered:Null<String>;
 	var visible:Null<String>;
@@ -537,7 +541,8 @@ class TooltipHoverGroup implements Animation implements Disposable {
 	public var delaySeconds:Float;
 
 	/** A group calling `changed` with the key of the tooltip to show, or null for none. */
-	public function new(final scheduler:AnimationScheduler, escaping changed:Null<String>->Void, delaySeconds:Float) {
+	public function new(final scheduler:AnimationScheduler, escaping changed:(Null<String>) -> Void,
+			delaySeconds:Float) {
 		this.changed = changed;
 		this.delaySeconds = delaySeconds;
 		wait = TooltipGroupWait(this);
@@ -629,7 +634,6 @@ struct TooltipOverlayHost implements Stateful<LiftedTooltips> implements Equatab
 
 	public function kind():StyleType
 		return Kind;
-
 
 	public function createState(context:BuildContext):LiftedTooltips
 		return LiftedTooltips();

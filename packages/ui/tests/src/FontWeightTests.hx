@@ -54,7 +54,9 @@ function weightOf(node:RenderNode):FontWeight return node.textStyle.fontWeight;
 	var heading = root.children[0], body = root.children[1], italic = root.children[2], bold = root.children[3];
 	// Headings take their weight from the theme's token; body text stays regular and upright.
 	if (weightOf(heading) != ui.buildContext.theme.tokens.headingFontWeight
-		|| weightOf(heading) != FontWeight.SemiBold) return Expect.fail("check 2");
+		|| weightOf(heading) != FontWeight.SemiBold) {
+		return Expect.fail("check 2");
+	}
 	if (weightOf(body) != FontWeight.Regular || body.textStyle.fontStyle != FontStyle.Normal)
 		return Expect.fail("check 3");
 	if (italic.textStyle.fontStyle != FontStyle.Italic || weightOf(bold) != FontWeight.Bold)

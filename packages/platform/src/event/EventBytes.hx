@@ -30,23 +30,27 @@ internal class EventBytes {
 		accepted:Bool,
 		items:Array<Resource>
 	} {
-		if (listOffset < 0 || listOffset > data.length - 16)
+		if (listOffset < 0 || listOffset > data.length - 16) {
 			throw BindingError.invalidData("EventBytes.decodeResourceList",
 				"NativeKit resource payload has an invalid list offset");
+		}
 		var accepted = readU32(data, listOffset) != 0;
 		var count = readU32(data, listOffset + 4),
 			items = readU32(data, listOffset + 8),
 			strings = readU32(data, listOffset + 12);
 		if (items < listOffset + 16 || strings < items || strings > data.length
-			|| count > ((strings - items) / 16).toInt())
+			|| count > ((strings - items) / 16).toInt()) {
 			throw BindingError.invalidData("EventBytes.decodeResourceList",
 				"NativeKit resource payload has an invalid table");
+		}
 		var values:Array<Resource> = [];
 		for (index in 0...count) {
 			var base = items + index * 16;
 			var uri = readOptionalString(data, readU32(data, base + 4), strings);
-			if (uri == null || uri.length == 0) throw BindingError.invalidData("EventBytes.decodeResourceList",
-				"NativeKit resource payload has an invalid URI");
+			if (uri == null || uri.length == 0) {
+				throw BindingError.invalidData("EventBytes.decodeResourceList",
+					"NativeKit resource payload has an invalid URI");
+			}
 			values.push(Resource(uri,
 				readOptionalString(data, readU32(data, base + 8), strings),
 				readOptionalString(data, readU32(data, base + 12), strings),
@@ -62,13 +66,16 @@ internal class EventBytes {
 
 	public static function readUtf8Slice(data:std.bytes.Bytes, offset:Int, length:Int, minimum:Int):Null<String> {
 		if (length == 0) {
-			if (offset != 0) throw BindingError.invalidData("EventBytes.readUtf8Slice",
-				"NativeKit event payload has an invalid empty string offset");
+			if (offset != 0) {
+				throw BindingError.invalidData("EventBytes.readUtf8Slice",
+					"NativeKit event payload has an invalid empty string offset");
+			}
 			return null;
 		}
-		if (offset < minimum || length < 0 || offset > data.length - length)
+		if (offset < minimum || length < 0 || offset > data.length - length) {
 			throw BindingError.invalidData("EventBytes.readUtf8Slice",
 				"NativeKit event payload has an invalid string range");
+		}
 		var cursor = offset, end = offset + length;
 		while (cursor < end) {
 			var first = data.get(cursor++);
@@ -89,7 +96,9 @@ internal class EventBytes {
 				var second = data.get(cursor);
 				if ((first == 0xf0 && second < 0x90) || (first == 0xf4 && second >= 0x90)) invalidUtf8();
 				cursor += 3;
-			} else invalidUtf8();
+			} else {
+				invalidUtf8();
+			}
 		}
 		return data.getString(offset, length);
 	}
@@ -105,15 +114,18 @@ internal class EventBytes {
 		requireMinimumSize(data, headerSize);
 		var count = readU32(data, headerSize == 8 ? 0 : 8);
 		var strings = readU32(data, headerSize == 8 ? 4 : 12);
-		if (count != expectedCount || strings < headerSize || strings > data.length)
+		if (count != expectedCount || strings < headerSize || strings > data.length) {
 			throw BindingError.invalidData("EventBytes.decodePackedStrings",
 				"NativeKit packed event payload has an invalid header");
+		}
 		var values:Array<String> = [], cursor = strings;
 		for (_ in 0...count) {
 			var end = cursor;
 			while (end < data.length && data.get(end) != 0) end++;
-			if (end >= data.length) throw BindingError.invalidData("EventBytes.decodePackedStrings",
-				"NativeKit event payload has an unterminated string");
+			if (end >= data.length) {
+				throw BindingError.invalidData("EventBytes.decodePackedStrings",
+					"NativeKit event payload has an unterminated string");
+			}
 			values.push(data.getString(cursor, end - cursor));
 			cursor = end + 1;
 		}
@@ -121,13 +133,16 @@ internal class EventBytes {
 	}
 
 	static function requireString(data:std.bytes.Bytes, offset:Int, minimum:Int):String {
-		if (offset < minimum || offset >= data.length)
+		if (offset < minimum || offset >= data.length) {
 			throw BindingError.invalidData("EventBytes.requireString",
 				"NativeKit event payload has an invalid string offset");
+		}
 		var end = offset;
 		while (end < data.length && data.get(end) != 0) end++;
-		if (end >= data.length) throw BindingError.invalidData("EventBytes.requireString",
-			"NativeKit event payload has an unterminated string");
+		if (end >= data.length) {
+			throw BindingError.invalidData("EventBytes.requireString",
+				"NativeKit event payload has an unterminated string");
+		}
 		return data.getString(offset, end - offset);
 	}
 }

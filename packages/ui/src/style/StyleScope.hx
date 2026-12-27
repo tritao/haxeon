@@ -46,7 +46,9 @@ final class StyleScope {
 		while (a != b) {
 			if (a == null || b == null) return false;
 			if (a.hash != b.hash || a.sheet != b.sheet || a.revision != b.revision
-				|| !sameValues(a.tokenValues, b.tokenValues)) return false;
+				|| !sameValues(a.tokenValues, b.tokenValues)) {
+				return false;
+			}
 			a = a.outer;
 			b = b.outer;
 		}
@@ -64,9 +66,10 @@ final class StyleScope {
 	static function sameValues(left:Null<Array<Float>>, right:Null<Array<Float>>):Bool {
 		if (left == right) return true;
 		if (left == null || right == null || left.length != right.length) return false;
-		for (index in 0...left.length)
+		for (index in 0...left.length) {
 			if (left[index] != right[index] && !(left[index] != left[index] && right[index] != right[index]))
 				return false;
+		}
 		return true;
 	}
 }

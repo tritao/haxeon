@@ -68,7 +68,7 @@ class LostStructChanges {
 
 	/** Zero-allocation columnar entry point: skips >95% of functions via flat scan without decoding. */
 	public static function checkBody(body:TypedBody, arguments:Array<TypedArgument>,
-			relations:TypeRelations, warn:Diagnostic->Void):Void {
+			relations:TypeRelations, warn:(Diagnostic) -> Void):Void {
 		if (!hasStructWriteInBody(body, arguments, relations))
 			return;
 		var analysis = new LostStructChanges(body, relations);

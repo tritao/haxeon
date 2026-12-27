@@ -2,12 +2,7 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.Buffer;
-import haxeon.gpu.Image;
 import haxeon.gpu.Pipeline;
-import haxeon.gpu.Sampler;
-
-import haxeon.gpu.Renderer;
 
 import std.bytes.Bytes;
 
@@ -40,9 +35,10 @@ class CommandBuffer {
 	@:allow(haxeon.gpu.Renderer)
 	@:allow(haxeon.gpu.Batch)
 	function ensureRenderer(owner:Renderer):Void {
-		if (renderer != owner)
+		if (renderer != owner) {
 			throw BindingError.invalidArgument("CommandBuffer.ensureRenderer",
 				"GPU command buffer belongs to a different renderer");
+		}
 	}
 
 	/** Records binding `pipeline`. */
@@ -55,9 +51,10 @@ class CommandBuffer {
 	/** Records binding `buffer` as vertex buffer `slot`, from byte `offset`. */
 	public function applyVertexBuffer(slot:Int, buffer:Buffer, offset:Int):Void {
 		ensureRenderer(buffer.rendererOwner());
-		if (slot < 0 || offset < 0)
+		if (slot < 0 || offset < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.applyVertexBuffer",
 				"GPU vertex-buffer slot and offset must be non-negative");
+		}
 		header(2, 20);
 		word(slot);
 		word(buffer.nativeHandle().rawValue);
@@ -67,9 +64,10 @@ class CommandBuffer {
 	/** Records binding `buffer` as the index buffer, from byte `offset`. */
 	public function applyIndexBuffer(buffer:Buffer, offset:Int):Void {
 		ensureRenderer(buffer.rendererOwner());
-		if (offset < 0)
+		if (offset < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.applyIndexBuffer",
 				"GPU index-buffer offset must be non-negative");
+		}
 		header(3, 16);
 		word(buffer.nativeHandle().rawValue);
 		word(offset);
@@ -98,9 +96,10 @@ class CommandBuffer {
 	/** Records binding `buffer` to storage buffer `slot`. */
 	public function applyStorageBuffer(slot:Int, buffer:Buffer):Void {
 		ensureRenderer(buffer.rendererOwner());
-		if (slot < 0)
+		if (slot < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.applyStorageBuffer",
 				"GPU storage-buffer slot must be non-negative");
+		}
 		header(11, 16);
 		word(slot);
 		word(buffer.nativeHandle().rawValue);
@@ -109,9 +108,10 @@ class CommandBuffer {
 	/** Records binding `image` to storage image `slot`. */
 	public function applyStorageImage(slot:Int, image:Image):Void {
 		ensureRenderer(image.rendererOwner());
-		if (slot < 0)
+		if (slot < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.applyStorageImage",
 				"GPU storage-image slot must be non-negative");
+		}
 		header(12, 16);
 		word(slot);
 		word(image.nativeHandle().rawValue);
@@ -145,9 +145,10 @@ class CommandBuffer {
 
 	/** Records drawing `elementCount` elements from `baseElement`, `instanceCount` times. */
 	public function draw(baseElement:Int, elementCount:Int, instanceCount:Int):Void {
-		if (baseElement < 0 || elementCount <= 0 || instanceCount <= 0)
+		if (baseElement < 0 || elementCount <= 0 || instanceCount <= 0) {
 			throw BindingError.invalidArgument("CommandBuffer.draw",
 				"GPU draw range and instance count must be positive");
+		}
 		header(7, 20);
 		word(baseElement);
 		word(elementCount);
@@ -157,9 +158,10 @@ class CommandBuffer {
 	/** Records setting or clearing the scissor rectangle, in framebuffer pixels. */
 	public function scissor(enabled:Bool, x:Int = 0, y:Int = 0, width:Int = 0,
 			height:Int = 0):Void {
-		if (enabled && (width <= 0 || height <= 0))
+		if (enabled && (width <= 0 || height <= 0)) {
 			throw BindingError.invalidArgument("CommandBuffer.scissor",
 				"GPU scissor dimensions must be positive when enabled");
+		}
 		header(8, 28);
 		word(enabled ? 1 : 0);
 		word(x);
@@ -212,8 +214,9 @@ class CommandBuffer {
 		ensureRenderer(source.rendererOwner());
 		ensureRenderer(destination.rendererOwner());
 		if (width <= 0 || height <= 0 || sourceX < 0 || sourceY < 0 || destinationX < 0 || destinationY < 0
-			|| sourceMip < 0 || sourceLayer < 0 || destinationMip < 0 || destinationLayer < 0)
+			|| sourceMip < 0 || sourceLayer < 0 || destinationMip < 0 || destinationLayer < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.copyImage", "GPU image-copy arguments are invalid");
+		}
 		header(15, 56);
 		word(source.nativeHandle().rawValue);
 		word(sourceMip);
@@ -236,9 +239,10 @@ class CommandBuffer {
 		ensureRenderer(source.rendererOwner());
 		ensureRenderer(destination.rendererOwner());
 		if (width <= 0 || height <= 0 || rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0
-			|| layer < 0)
+			|| layer < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.copyBufferToImage",
 				"GPU buffer-to-image arguments are invalid");
+		}
 		header(16, 48);
 		word(source.nativeHandle().rawValue);
 		word(bufferOffset);
@@ -259,9 +263,10 @@ class CommandBuffer {
 		ensureRenderer(source.rendererOwner());
 		ensureRenderer(destination.rendererOwner());
 		if (width <= 0 || height <= 0 || rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0
-			|| layer < 0)
+			|| layer < 0) {
 			throw BindingError.invalidArgument("CommandBuffer.copyImageToBuffer",
 				"GPU image-to-buffer arguments are invalid");
+		}
 		header(17, 48);
 		word(destination.nativeHandle().rawValue);
 		word(bufferOffset);

@@ -20,7 +20,7 @@ class TextLayout extends CanvasResource {
 	public var paragraphStyle:ParagraphStyle;
 	// Canonical grapheme geometry is stable until shaping changes. Bound the cache
 	// for standalone long-line layouts as well as editor paragraph chunks.
-	static inline var maximumCachedGraphemes = 8192;
+	static inline final maximumCachedGraphemes = 8192;
 	// Single-threaded FFI scratch buffers reused across calls so paint run updates allocate nothing in steady state.
 	static final paintRunPool:Array<nkcanvas_text_paint_run> = [];
 	static final paintRunScratch:Array<nkcanvas_text_paint_run> = [];
@@ -30,7 +30,7 @@ class TextLayout extends CanvasResource {
 
 	function clearGraphemeGeometry():Void {
 		var geometry = graphemeGeometry;
-		if (geometry != null) geometry.clear();
+		geometry?.clear();
 		cachedGraphemes = 0;
 	}
 
@@ -53,9 +53,9 @@ class TextLayout extends CanvasResource {
 			?textStyle:TextStyle, ?paragraphStyle:ParagraphStyle):TextLayout {
 		if (width <= 0.0)
 			throw Exception("Text layout arguments are invalid");
-		var actualText = text == null ? "" : text;
-		var actualTextStyle = textStyle == null ? TextStyle() : textStyle;
-		var actualParagraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
+		var actualText = text ?? "";
+		var actualTextStyle = textStyle ?? TextStyle();
+		var actualParagraphStyle = paragraphStyle ?? ParagraphStyle();
 		var made = NativeKitCanvas.nkcanvas_text_layout_create_styled(fonts.nativeHandle(), actualText, width,
 			nativeTextStyle(actualTextStyle), nativeParagraphStyle(actualParagraphStyle));
 		CanvasResult.check(made.status, "textLayout.create");
@@ -71,8 +71,8 @@ class TextLayout extends CanvasResource {
 			?paragraphStyle:ParagraphStyle):TextLayout {
 		if (width <= 0.0 || runs == null || runs.length == 0)
 			throw Exception("Text layout arguments are invalid");
-		var actualText = text == null ? "" : text;
-		var actualParagraphStyle = paragraphStyle == null ? ParagraphStyle() : paragraphStyle;
+		var actualText = text ?? "";
+		var actualParagraphStyle = paragraphStyle ?? ParagraphStyle();
 		var made = NativeKitCanvas.nkcanvas_text_layout_create_runs(fonts.nativeHandle(), actualText, width,
 			nativeShapingRuns(runs), nativeParagraphStyle(actualParagraphStyle));
 		CanvasResult.check(made.status, "textLayout.createRuns");
@@ -84,7 +84,7 @@ class TextLayout extends CanvasResource {
 			paragraph:ParagraphStyle):Void {
 		if (newWidth <= 0.0 || runs == null || runs.length == 0 || paragraph == null)
 			throw Exception("Text layout update arguments are invalid");
-		var actualText = value == null ? "" : value;
+		var actualText = value ?? "";
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update_runs(nativeHandle(), actualText, newWidth,
 			nativeShapingRuns(runs), nativeParagraphStyle(paragraph)), "textLayout.updateRuns");
 		clearGraphemeGeometry();
@@ -121,7 +121,7 @@ class TextLayout extends CanvasResource {
 
 	/** Re-shapes this layout without replacing its native resource handle. */
 	public function setText(value:String):Void {
-		var actualText = value == null ? "" : value;
+		var actualText = value ?? "";
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_set_text(nativeHandle(), actualText),
 			"textLayout.setText");
 		clearGraphemeGeometry();
@@ -259,7 +259,7 @@ class TextLayout extends CanvasResource {
 			paragraph:ParagraphStyle):Void {
 		if (newWidth <= 0.0 || style == null || paragraph == null)
 			throw Exception("Text layout update arguments are invalid");
-		var actualText = value == null ? "" : value;
+		var actualText = value ?? "";
 		var ownedTextStyle = style;
 		var ownedParagraphStyle = paragraph;
 		CanvasResult.check(NativeKitCanvas.nkcanvas_text_layout_update(nativeHandle(), actualText, newWidth,
@@ -306,7 +306,7 @@ class TextLayout extends CanvasResource {
 
 	@:allow(haxeon.ui.LayoutSession)
 	static function writeParagraphStyle(result:nkcanvas_paragraph_style, style:ParagraphStyle):Void {
-		result.set_line_height(style.lineHeight == null ? 0.0 : style.lineHeight);
+		result.set_line_height(style.lineHeight ?? 0.0);
 		if (style.tabWidth < 0) throw Exception("Tab width cannot be negative");
 		result.set_tab_width(style.tabWidth);
 		result.set_wrap(style.wrap);
@@ -432,9 +432,10 @@ class TextLayout extends CanvasResource {
 		var bytes:Bytes = result.out_buffer;
 		if (bytes.length % lineRectRecordBytes != 0)
 			throw Exception("Text line geometry contains a truncated rectangle");
-		for (index in 0...(bytes.length / lineRectRecordBytes).toInt())
+		for (index in 0...(bytes.length / lineRectRecordBytes).toInt()) {
 			if (bytes.getInt32(index * lineRectRecordBytes) != lineRectRecordBytes)
 				throw Exception("Text line geometry returned an unsupported record size");
+		}
 		return bytes;
 	}
 
@@ -462,7 +463,7 @@ class TextLayout extends CanvasResource {
 		var cursor = first;
 		while (cursor < last) {
 			var geometry = graphemeGeometry;
-			var cached = geometry == null ? null : geometry.get(cursor);
+			var cached = geometry?.get(cursor);
 			var canonicalStart = cursor != first || (firstPosition.offset == cursor && firstPosition.affinity == 0);
 			if (cached != null && cached.end <= last && canonicalStart
 				&& (cached.end != last || (lastPosition.offset == last && lastPosition.affinity == 0))) {

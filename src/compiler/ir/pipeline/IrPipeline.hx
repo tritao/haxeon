@@ -351,7 +351,7 @@ class IrPipeline {
 		var facts = assembly.generator.facts, observableBits = facts.observableFieldBitsById;
 		// A session's walk keeps this function across builds: it holds nothing of the build but what `inputs` says.
 		function dependencies(index:IrProgramIndex, object:IrObject, symbols:Array<String>,
-				hasFunction:String->Bool):Array<IrSymbol> {
+				hasFunction:(String) -> Bool):Array<IrSymbol> {
 			var result = [
 				for (name in IrObjectReflection.dependencies(IrObjectTable.ofIndex(index), observableBits, object,
 					symbols,

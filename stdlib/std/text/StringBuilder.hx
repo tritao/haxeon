@@ -16,7 +16,6 @@ class StringBuilder {
 	/** An empty builder. */
 	public inline function new() {}
 
-
 	/** Appends `text`. */
 	public inline function append(text:String):Void {
 		buffer.addString(text);
@@ -95,7 +94,6 @@ class StringBuilder {
 	/** An empty builder. */
 	public inline function new()
 		buffer = bufferNew();
-
 
 	/** Appends `text`. */
 	public inline function append(text:String):Void

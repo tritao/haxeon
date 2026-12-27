@@ -458,7 +458,7 @@ class IrProgram {
 	 * whose signature changes leaves an adapter in its old slot for the closures that hold it (`HlModuleAssembler`), and the
 	 * adapter passes these for the parameters the old calls lack; only those functions are asked.
 	 */
-	public var parameterDefaults:String->Null<Map<String, IrDefault>> = noParameterDefaults;
+	public var parameterDefaults:(String) -> Null<Map<String, IrDefault>> = noParameterDefaults;
 
 	/**
 	 * Where each positionally named function's code starts in its source (`PositionalName.place`), and the text of each file

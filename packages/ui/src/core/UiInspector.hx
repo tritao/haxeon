@@ -89,9 +89,10 @@ class UiInspector {
 				line += " backdropEffects=" + record.backdropEffectDescriptions.join(",");
 			if (record.maskPasses > 0)
 				line += " maskPasses=" + record.maskPasses;
-			if (record.estimatedIntermediateTargets > 0)
+			if (record.estimatedIntermediateTargets > 0) {
 				line += " rtTargets=" + record.estimatedIntermediateTargets + " rtBytes="
 					+ number(record.estimatedRenderTargetBytes);
+			}
 			var states = record.interactionStates.remove(ignoredInteractionStates);
 			if (!states.isEmpty())
 				line += " states=" + interactionStateNames(states);
@@ -100,9 +101,10 @@ class UiInspector {
 			if (record.zIndex != 0)
 				line += " z=" + record.zIndex;
 			var role = record.role;
-			if (role != null)
+			if (role != null) {
 				line += " role=" + role.rawValue + " states="
 					+ record.semanticStates.rawValue;
+			}
 			if (record.label != null && !record.label.isEmpty())
 				line += ' label="' + escape(record.label) + '"';
 			if (record.value != null)
@@ -120,7 +122,7 @@ class UiInspector {
 		var bounds = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.bounds();
 		var clip = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.clipBounds;
 		var content = geometry == null ? Rect(0.0, 0.0, 0.0, 0.0) : geometry.contentBounds;
-		var role:Null<AccessibilityRole> = semantics == null ? null : semantics.role;
+		var role:Null<AccessibilityRole> = semantics?.role;
 		var styleEntries:Array<StyleInspectionEntry> = includeStyleDetails ? [] : NoEntries;
 		var matchingStyleRules:Array<StyleSource> = includeStyleDetails ? [] : NoRules;
 		var style = node.computedStyle;
@@ -128,12 +130,14 @@ class UiInspector {
 			if (includeStyleDetails) {
 				styleEntries = style.entries();
 				matchingStyleRules = style.matchingStyleRules();
-			} else style.copyInspectionValues();
+			} else {
+				style.copyInspectionValues();
+			}
 		}
-		var effects:Null<EffectChain> = style == null ? null : style.getEffects(StyleProperty.Effects);
+		var effects:Null<EffectChain> = style?.getEffects(StyleProperty.Effects);
 		var backdropEffects:Null<EffectChain> =
-			style == null ? null : style.getEffects(StyleProperty.BackdropEffects);
-		var mask:Null<Mask> = style == null ? null : style.getMask();
+			style?.getEffects(StyleProperty.BackdropEffects);
+		var mask:Null<Mask> = style?.getMask();
 		var opacity:Float = style == null ? 1.0 : style.getNumber(StyleProperty.Opacity);
 		var overflow:InkOverflow = effects == null ? InkOverflow.zero() : effects.inkOverflow();
 		var paintBounds = Rect(bounds.x - overflow.left, bounds.y - overflow.top,
@@ -165,11 +169,11 @@ class UiInspector {
 			node.visualKind, bounds, clip, content,
 			geometry != null && geometry.visible, node.enabled, node.focusable,
 			focused != null && focused.equals(node.id),
-			(node.states).contains(StyleState.Hovered) || hovered != null && hovered.equals(node.id),
-			(node.states).contains(StyleState.Pressed) || pressed != null && pressed.equals(node.id),
+			(node.states).contains(StyleState.Hovered) || (hovered != null && hovered.equals(node.id)),
+			(node.states).contains(StyleState.Pressed) || (pressed != null && pressed.equals(node.id)),
 			node.style.zIndex,
 			role, semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityState.empty() : semantics.states,
-			semantics == null ? null : semantics.label,
+			semantics?.label,
 			node.accessibleValue(),
 			semantics == null ? haxeon.ui.semantics.Semantics.AccessibilityAction.empty() : semantics.actions,
 			node.states, node.styleType, node.computedStyle,
@@ -177,8 +181,10 @@ class UiInspector {
 			effectPasses, estimatedBytes,
 			UiNodeEffectInfo(effectDescriptions, backdropEffectDescriptions,
 			backdropEffectPasses, maskPasses, isolationReasons, estimatedIntermediateTargets)));
-		if (recursive) for (child in node.children)
-			append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
+		if (recursive) {
+			for (child in node.children)
+				append(child, node.id.value, depth + 1, focused, hovered, pressed, output, true, includeStyleDetails);
+		}
 	}
 
 	static function effectPassCount(chain:Null<EffectChain>):Int {
@@ -211,9 +217,10 @@ class UiInspector {
 
 	static function describeEffects(chain:Null<EffectChain>):Array<String> {
 		var result:Array<String> = [];
-		if (chain != null)
+		if (chain != null) {
 			for (effect in chain.effects)
 				result.push(effect.describe());
+		}
 		return result;
 	}
 
@@ -233,7 +240,7 @@ class UiInspector {
 				return present.id;
 			current = present.parent;
 		}
-		return semantic == null ? id : semantic;
+		return semantic ?? id;
 	}
 
 	static function visualName(kind:LayoutVisualKind):String {
@@ -263,7 +270,7 @@ class UiInspector {
 	/** Escapes backslashes, quotes and line breaks. */
 	static function escape(value:String):String {
 		var result = StringBuilder();
-		for (code in value.codePoints())
+		for (code in value.codePoints()) {
 			switch code {
 				case "\\".code: result.append("\\\\");
 				case "\"".code: result.append("\\\"");
@@ -271,6 +278,7 @@ class UiInspector {
 				case "\r".code: result.append("\\r");
 				case _: result.appendChar(code);
 			}
+		}
 		return result.toString();
 	}
 }
@@ -413,11 +421,11 @@ class UiNodeSnapshot {
 		this.interactionStates = interactionStates;
 		this.styleType = styleType;
 		this.computedStyle = computedStyle;
-		this.styleEntries = styleEntries == null ? [] : styleEntries;
-		this.matchingStyleRules = matchingStyleRules == null ? [] : matchingStyleRules;
+		this.styleEntries = styleEntries ?? [];
+		this.matchingStyleRules = matchingStyleRules ?? [];
 		this.causesIsolation = causesIsolation;
-		this.inkOverflow = inkOverflow == null ? InkOverflow.zero() : inkOverflow;
-		this.paintBounds = paintBounds == null ? bounds : paintBounds;
+		this.inkOverflow = inkOverflow ?? InkOverflow.zero();
+		this.paintBounds = paintBounds ?? bounds;
 		this.effectPasses = effectPasses;
 		this.effectDescriptions = effectInfo == null ? [] : effectInfo.effectDescriptions;
 		this.backdropEffectDescriptions = effectInfo == null ? [] : effectInfo.backdropEffectDescriptions;

@@ -37,9 +37,10 @@ class GraphicsImageRef implements Disposable {
 	 */
 	public static function fromBorrowedHandle(value:GraphicsImage, width:Int, height:Int,
 			api:GraphicsApi):GraphicsImageRef {
-		if (width <= 0 || height <= 0)
+		if (width <= 0 || height <= 0) {
 			throw BindingError.invalidArgument("GraphicsImageRef.fromBorrowedHandle",
 				"Graphics image dimensions must be positive");
+		}
 		NativeKit.nk_graphics_image_retain_checked(value);
 		return GraphicsImageRef(value, width, height, api);
 	}

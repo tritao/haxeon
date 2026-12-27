@@ -391,7 +391,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * keeps a session (`StoredPurity` records per-node reads and dependencies in `QueryDatabase`); false for a one-shot compile,
 	 * which infers the answers once in parallel without recording node reads.
 	 */
-	public function update(canonicalOf:String->Null<CanonicalModule>, names:Array<String>,
+	public function update(canonicalOf:(String) -> Null<CanonicalModule>, names:Array<String>,
 			derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool):Void {
 		var prev = answersKind.value(0);
@@ -445,15 +445,15 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 				continue;
 			var contribution = new Contribution(canonical);
 			eachKey(contribution, false, key -> {
-				if (arrivingKeys.exists(key) || signatures.exists(key) && !leavingKeys.exists(key))
+				if (arrivingKeys.exists(key) || (signatures.exists(key) && !leavingKeys.exists(key)))
 					clash = true;
 				arrivingKeys.set(key, true);
 				touched.set(key, true);
 				return true;
 			});
 			eachType(contribution, name -> {
-				if (arrivingTypes.exists(name) || (isTypeName(name) || aliases.exists(name))
-					&& !leavingTypes.exists(name))
+				if (arrivingTypes.exists(name) || ((isTypeName(name) || aliases.exists(name))
+					&& !leavingTypes.exists(name)))
 					clash = true;
 				arrivingTypes.set(name, true);
 			});
@@ -633,8 +633,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * them out over it, and moves them.
 	 */
 	public function updateRestored(edited:Array<String>, added:Map<String, Bool>,
-			@:escaping moduleOf:String->Null<String>,
-			@:escaping canonicalOf:String->Null<CanonicalModule>):Bool {
+			@:escaping moduleOf:(String) -> Null<String>,
+			@:escaping canonicalOf:(String) -> Null<CanonicalModule>):Bool {
 		var prev = answersKind.value(0), tables = prev == null ? null : prev.restoredTables;
 		if (prev == null || tables == null || !stored.hasNodes())
 			return false;
@@ -687,7 +687,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var record = walkRestored(local, loaded, name, module);
 			if (record == null)
 				return before == null;
-			if (before != null && before.role != record.role || !tellsDependencies(loaded, record))
+			if ((before != null && before.role != record.role) || !tellsDependencies(loaded, record))
 				return false;
 			walked.set(stored.idOf(name), record);
 			count++;
@@ -792,7 +792,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			var owner = name.substr(construction.length),
 				declaration = loaded.classes.entry(owner),
 				fn = loaded.signatures.entry(owner + ".new");
-			if (declaration == null || local.freshConstructorKey(owner) == null || fn != null && fn.isExtern == true)
+			if (declaration == null || local.freshConstructorKey(owner) == null || (fn != null && fn.isExtern == true))
 				return null;
 			role = FRESH;
 			found = local.record(facts, constructionReads(owner),
@@ -842,7 +842,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** Infers every answer anew (reusing `StoredPurity` nodes whose recorded reads still hold), and moves each answer a typed body read that it changes. */
-	function solveAnew(canonicalOf:String->Null<CanonicalModule>, names:Array<String>, derived:Map<String, AstClass>,
+	function solveAnew(canonicalOf:(String) -> Null<CanonicalModule>, names:Array<String>,
+			derived:Map<String, AstClass>,
 			derivedMethods:Array<String>, owners:Map<String, String>, keepNodes:Bool, prev:Null<PurityAnswers>,
 			nextSolvedAt:Int):Void {
 		var previousPure = prev == null ? EMPTY_MAP : prev.pure,
@@ -968,7 +969,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 			for (name => declaration in classes) {
 				var fn = signatures.get(name + ".new");
-				var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+				var role = currentInference.freshConstructorKey(name) == null || (fn != null && fn.isExtern == true)
 					? 0 : FRESH;
 				if (role != 0) {
 					var id = nodeOf(PurityInference.constructorFact(name));
@@ -1014,7 +1015,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			for (name in classes.keys()) {
 				if (useStore && !derived.exists(name)) {
 					var fn = signatures.get(name + ".new");
-					var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+					var role = currentInference.freshConstructorKey(name) == null || (fn != null && fn.isExtern == true)
 						? 0 : FRESH;
 					if (role == 0)
 						continue;
@@ -1099,7 +1100,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	 * Calls `key` with the signature table's key of each function `contribution` declares: a class's methods as the class is held
 	 * (with its made methods) when `held`, as contributed otherwise.
 	 */
-	function eachKey(contribution:Contribution, held:Bool, key:String->Bool):Void {
+	function eachKey(contribution:Contribution, held:Bool, key:(String) -> Bool):Void {
 		for (decl in contribution.interfaces)
 			for (method in decl.methods)
 				key(decl.name + "." + method.name);
@@ -1116,7 +1117,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	}
 
 	/** Calls `type` with the name of each type `contribution` declares. */
-	static function eachType(contribution:Contribution, type:String->Void):Void {
+	static function eachType(contribution:Contribution, type:(String) -> Void):Void {
 		for (decl in contribution.aliases)
 			type(decl.name);
 		for (decl in contribution.enums)
@@ -1367,7 +1368,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			return;
 		}
 		final classDecl = declaration;
-		var role = currentInference.freshConstructorKey(name) == null || fn != null && fn.isExtern == true
+		var role = currentInference.freshConstructorKey(name) == null || (fn != null && fn.isExtern == true)
 			? 0 : FRESH;
 		setNode(PurityInference.constructorFact(name), role, own,
 			() -> currentInference.constructionDependencies(name, classDecl, fn), owners.get(name + ".new"),
@@ -1528,8 +1529,8 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 			}
 		}
 		propagate(work, was);
-		for (id => before in was)
-			if (before == nodePure[id] && !changed.exists(names[id]))
+		for (id in [for (k in was.keys()) k])
+			if (was.get(id) == nodePure[id] && !changed.exists(names[id]))
 				was.remove(id);
 		return was;
 	}
@@ -1567,7 +1568,7 @@ class ProgramPurity implements compiler.types.analysis.PurityInference.PurityNam
 	/** Whether node `id`'s answer is published: a function's or a construction's, or an operator set's. */
 	inline function published(id:Int):Bool
 		return roles[id] & (PurityInference.CANDIDATE | FRESH) != 0
-			|| roles[id] & SET != 0 && PurityInference.publishesSet(names[id]);
+			|| (roles[id] & SET != 0 && PurityInference.publishesSet(names[id]));
 
 	/** What is published of node `id`: any expression of a function may run a conversion, so its answer needs theirs. */
 	inline function answers(id:Int, conversionsPure:Bool):Bool

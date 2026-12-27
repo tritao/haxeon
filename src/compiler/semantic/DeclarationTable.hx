@@ -26,10 +26,10 @@ class DeclarationTable<T> {
 	 * Optional lazy materializer invoked on a lookup miss (`get`, `exists`, `header`, `entry`, `has`) before re-checking
 	 * `entries` (ADR 0025, F5.3b). Null in eager/warm builds: hits incur zero overhead and misses a single null check.
 	 */
-	public var onMiss:Null<String->Void> = null;
+	public var onMiss:Null<(String) -> Void> = null;
 
 	/** Optional lazy materializer invoked before whole-table map access (`readAll`, `withoutReads`, `copy`). */
-	public var onReadAll:Null<Void->Void> = null;
+	public var onReadAll:Null<() -> Void> = null;
 
 	public function new(aspect:FactAspect, presence:FactAspect, kind:String, ?over:Map<String, T>,
 			indexBySymbol:Bool = false, ?overById:SymbolMap<T>) {

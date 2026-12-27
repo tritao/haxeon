@@ -10,7 +10,6 @@ import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.overlays.Dialog;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.overlays.Popup;
-import shell.CatalogSidebar;
 
 /** Builds global popup, menu, drawer, command palette and dialog layers above the Explorer shell. */
 class OverlayHost {

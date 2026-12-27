@@ -44,8 +44,9 @@ class PixelSnap {
 			if (found != null || item == null || !item.visible) return;
 			var b = item.viewportBounds();
 			if (!onGrid(b.x, scale) || !onGrid(b.y, scale) || !onGrid(b.x + b.width, scale)
-				|| !onGrid(b.y + b.height, scale))
+				|| !onGrid(b.y + b.height, scale)) {
 				found = 'node ${node.id.value} at ${b.x},${b.y} ${b.width}x${b.height} (scale $scale)';
+			}
 		});
 		return found;
 	}
@@ -61,7 +62,7 @@ class PixelSnap {
 		return item.viewportBounds();
 	}
 
-	public static function find(root:RenderNode, test:RenderNode->Bool):RenderNode {
+	public static function find(root:RenderNode, test:(RenderNode) -> Bool):RenderNode {
 		var found:Null<RenderNode> = null;
 		root.walk(node -> if (found == null && test(node)) found = node);
 		if (found == null) throw new Exception("No such node");
@@ -81,7 +82,7 @@ class PixelSnap {
 		}
 		at = b;
 		while (at != null) {
-			if (path.indexOf(at) >= 0) return at;
+			if (path.contains(at)) return at;
 			at = at.parent;
 		}
 		throw new Exception("The nodes share no ancestor");
@@ -137,9 +138,10 @@ private class FractionalBoxes implements View {
 			width = LayoutAxis.grow(),
 			height = LayoutAxis.grow()
 		});
-		for (index in 0...3)
+		for (index in 0...3) {
 			row.add(context.createNode(context.id("cell-" + index), LayoutVisualKind.Box,
 				new LayoutStyle {width = LayoutAxis.fixed(7.33 + index * 0.21), height = LayoutAxis.grow()}));
+		}
 		floating.add(row);
 		root.add(floating);
 		// A box narrower than a pixel keeps a pixel.
@@ -171,9 +173,10 @@ private class TallList implements View {
 			direction = LayoutDirection.TopToBottom,
 			width = LayoutAxis.grow()
 		});
-		for (index in 0...40)
+		for (index in 0...40) {
 			column.add(context.createNode(context.id("row-" + index), LayoutVisualKind.Box,
 				new LayoutStyle {width = LayoutAxis.grow(), height = LayoutAxis.fixed(17.5)}));
+		}
 		return column;
 	}
 }

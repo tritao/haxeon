@@ -44,9 +44,10 @@ class PathBuilder {
 		if (width <= 0.0 || height <= 0.0)
 			throw Exception("Rounded rectangle requires positive bounds");
 		var value = radius.min(width.min(height) * 0.5).max(0.0);
-		if (value <= 0.0)
+		if (value <= 0.0) {
 			return moveTo(x, y).lineTo(x + width, y).lineTo(x + width, y + height)
 				.lineTo(x, y + height).close();
+		}
 		var k = 0.5522848;
 		var control = value * k;
 		moveTo(x + value, y).lineTo(x + width - value, y)

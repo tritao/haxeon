@@ -33,7 +33,6 @@ typedef MapWalkLocals = {
 	final entry:TypedLocal;
 }
 
-
 /** Map allocation, lookup/mutation, key/value boxing, and map-walk iteration lowering (ADR 0029). */
 @:allow(compiler.ir.gen)
 class IrMapLowering {
@@ -67,8 +66,8 @@ class IrMapLowering {
 	 * (`IrBuilder.provenCast`), as a `@:generic` class's shared member reads are.
 	 */
 	static function readStoredValue(gen:IrGenerator, builder:IrBuilder, stored:IrValue, target:IrType):IrValue
-		return stored.type.match(Dyn | SharedRef)
-			&& IrBodyLowering.provenReference(gen, target) ? builder.provenCast(stored, target)
+		return (stored.type.match(Dyn | SharedRef)
+			&& IrBodyLowering.provenReference(gen, target)) ? builder.provenCast(stored, target)
 			: gen.abiBoundaryCast(builder, stored, target);
 
 	static function lowerMapGet(gen:IrGenerator, builder:IrBuilder, map:IrValue, key:IrValue, keyType:CompilerType,

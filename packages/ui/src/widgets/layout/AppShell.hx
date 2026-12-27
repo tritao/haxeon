@@ -9,15 +9,12 @@ import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.Keyed;
-import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.layout.SizedBox;
 
 /**
 	Application chrome composition with optional top bar, side rails, and a
 	growing main content slot. Routing, state, and slot-specific styling remain
 	owned by the caller.
-*/
+ */
 struct AppShell implements View implements Equatable {
 	static final SlotKey = Key("app-shell");
 

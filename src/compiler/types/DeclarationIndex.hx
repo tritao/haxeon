@@ -234,10 +234,10 @@ class DeclarationIndex {
 	 * Optional lazy materializer invoked on lookup misses for a type or declaration name (ADR 0025, F5.3b).
 	 * Null in eager/warm builds, keeping hit paths zero-overhead and miss paths a single null check.
 	 */
-	var onMissingType:Null<String->Void> = null;
+	var onMissingType:Null<(String) -> Void> = null;
 
 	/** Optional lazy materializer invoked before whole-table scans or parallel pre-warming. */
-	var onMaterializeAll:Null<Void->Void> = null;
+	var onMaterializeAll:Null<() -> Void> = null;
 
 	/** Whether `registerProgram` has added aliases after construction, so `isRecursiveAlias` checks lazily. */
 	var hasLazyAliases = false;
@@ -256,7 +256,7 @@ class DeclarationIndex {
 	 * `onMiss(name)` should materialize the module declaring `name` (if any) via `registerProgram(...)`;
 	 * `onAll()` should materialize every remaining unmaterialized module.
 	 */
-	public function bindMaterializer(onMiss:Null<String->Void>, onAll:Null<Void->Void>):Void {
+	public function bindMaterializer(onMiss:Null<(String) -> Void>, onAll:Null<() -> Void>):Void {
 		onMissingType = onMiss;
 		onMaterializeAll = onAll;
 		aliases.onMiss = onMiss;
@@ -492,8 +492,7 @@ class DeclarationIndex {
 			default: null;
 		};
 
-	function evaluateDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr):haxe.ds
-		.ReadOnlyArray<compiler.types.Type.DimensionFactor>
+	function evaluateDimensionExpr(expr:compiler.syntax.Ast.AstDimensionExpr):haxe.ds.ReadOnlyArray<compiler.types.Type.DimensionFactor>
 		return switch expr {
 			case DimOne(_): DimensionAlgebra.EMPTY;
 			case DimRef(refName, span):
@@ -732,13 +731,13 @@ class DeclarationIndex {
 		While an editor's analysis (`AnalysisRequest.tolerateUnresolved`) resolves types, the types it named that there are not:
 		each is `Dynamic` instead of failing the analysis, so the rest of the module is typed, and each is reported here once.
 		Null in a build, where an unknown type fails it.
-	**/
+	 **/
 	public var tolerated(default, null):Null<Array<Diagnostic>>;
 
 	/**
 		For each of `tolerated`, the unit whose body it was found in (`BodyTyper.typeFunction` or `UnitKind.Initializer`, which is
 		how a later analysis selects the bodies it types again), or null for one in a declaration.
-	**/
+	 **/
 	public var toleratedIn(default, null):Null<Array<Null<String>>>;
 
 	/** The function or initializer unit `BodyTyper` is typing the body of, while it types one. */
@@ -747,7 +746,7 @@ class DeclarationIndex {
 	/**
 		Whether read-only queries (`ApiModelBuilder`, hover, signature help) on a committed tolerant program may resolve unknown
 		types as `Dynamic` without recording diagnostics after the typing pass unbinds its pass-1 `tolerated` arrays.
-	**/
+	 **/
 	public var tolerateUnresolvedReadOnly:Bool = false;
 
 	/** Binds the arrays `tolerate` records unknown names into for the active candidate typing pass. */
@@ -986,8 +985,8 @@ class DeclarationIndex {
 	 */
 	public function patchClasses(patches:Array<{prev:AstClass, next:AstClass}>, allClasses:Array<AstClass>,
 			recorded:Null<RecordedChecks>):{
-				rollback:Void->Void,
-				commit:Void->Void
+				rollback:() -> Void,
+				commit:() -> Void
 			} {
 		var prevRevision = revision, prevTypes = types;
 		// Pre-check that no patched class introduces a duplicate member or collides with a module-level function.
@@ -1273,8 +1272,8 @@ class DeclarationIndex {
 		}
 	}
 
-	function checkUniqueMembers(owner:String, firstCount:Int, firstName:Int->String, firstSpan:Int->SourceSpan,
-			secondCount:Int, secondName:Int->String, secondSpan:Int->SourceSpan):Void {
+	function checkUniqueMembers(owner:String, firstCount:Int, firstName:(Int) -> String, firstSpan:(Int) -> SourceSpan,
+			secondCount:Int, secondName:(Int) -> String, secondSpan:(Int) -> SourceSpan):Void {
 		var total = firstCount + secondCount;
 		if (total <= 1)
 			return;
@@ -1944,8 +1943,8 @@ class DeclarationIndex {
 										for (argument in arguments)
 											resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 									];
-									var aliasSubstitutions:Map<String, CompilerType> = substitutions == noSubstitutions
-										|| isEmpty(substitutions) ? [] : [
+									var aliasSubstitutions:Map<String, CompilerType> = (substitutions == noSubstitutions
+										|| isEmpty(substitutions)) ? [] : [
 											for (parameter => value in substitutions) parameter => value
 										];
 									for (i in 0...alias.typeParameters.length)
@@ -1962,8 +1961,8 @@ class DeclarationIndex {
 									for (argument in arguments)
 										resolveInner(argument, span, resolving, substitutions, syntheticSpan)
 								];
-								var abstractSubstitutions:Map<String, CompilerType> = substitutions == noSubstitutions
-									|| isEmpty(substitutions) ? [] : [
+								var abstractSubstitutions:Map<String, CompilerType> = (substitutions == noSubstitutions
+									|| isEmpty(substitutions)) ? [] : [
 										for (parameter => value in substitutions) parameter => value
 									];
 								for (index in 0...arguments.length)
@@ -2157,7 +2156,7 @@ class DeclarationIndex {
 	/**
 		Whether an editor's analysis goes on past `unknown`, a name there is not (`tolerated`): then it is recorded, once, and
 		the caller types the name as `Dynamic`. False in a build, where the caller fails with it.
-	**/
+	 **/
 	public function tolerate(unknown:Diagnostic):Bool {
 		var tolerated = this.tolerated, toleratedIn = this.toleratedIn;
 		if (tolerated == null || toleratedIn == null)
@@ -2694,7 +2693,7 @@ class DeclarationIndex {
 				if (method.name == "new")
 					continue;
 				for (original in parent.methods) {
-					if (method.name != original.name || method.isStatic && original.isStatic)
+					if (method.name != original.name || (method.isStatic && original.isStatic))
 						continue;
 					// The inherited method's signature is a fact of its own, which this comparison reads.
 					var recorder = reads;
@@ -2744,8 +2743,8 @@ class DeclarationIndex {
 			if (dynamicBase && method.isOverride != true)
 				fail('Field ${method.name} should be declared with \'override\' since it is inherited from superclass $overridden',
 					method.span);
-			if (dynamicBase && method.isInline == true
-				|| overridden != null && !dynamicBase && method.isDynamic == true)
+			if ((dynamicBase && method.isInline == true)
+				|| (overridden != null && !dynamicBase && method.isDynamic == true))
 				fail('Field ${method.name} has different property access than in superclass', method.span);
 		}
 	}

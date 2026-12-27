@@ -70,7 +70,7 @@ private class Lengths {
 
 	public function text():ComputedStyle return styleOf(node -> node.text == "label");
 
-	function styleOf(matches:RenderNode->Bool):ComputedStyle {
+	function styleOf(matches:(RenderNode) -> Bool):ComputedStyle {
 		var root = ui.root;
 		if (root == null) throw Exception("no root");
 		var found:Null<ComputedStyle> = null;
@@ -262,7 +262,7 @@ function columnGrid(lengths:Lengths):Null<GridTemplate> {
 		near(size("subtree"), 0.75 * rem, 'a subtree in rems at $scale');
 		near(size("nested"), rem, 'ems inside a subtree in rems at $scale');
 		var span = found.get("a span");
-		var runs = span == null ? null : span.textRuns;
+		var runs = span?.textRuns;
 		if (runs == null || runs.shaping == null) throw Exception("no span runs");
 		near(runs.shaping[runs.shaping.length - 1].style.fontSize, 2.0 * rem, 'a span in rems at $scale');
 	}

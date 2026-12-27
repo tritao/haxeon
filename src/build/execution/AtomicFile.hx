@@ -72,7 +72,7 @@ class AtomicFile {
 				throw new haxe.Exception('cannot write "$path": ${error.describe()}');
 		}
 	#else
-	static function writeTemporary(path:String, tag:String, write:String->Void):Void {
+	static function writeTemporary(path:String, tag:String, write:(String) -> Void):Void {
 		var temporary = uniqueTemp(path, tag);
 		try {
 			write(temporary);

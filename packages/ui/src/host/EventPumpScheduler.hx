@@ -15,5 +15,5 @@ class EventPumpScheduler implements Scheduler {
 	public function new(events:EventPump) this.events = events;
 
 	/** Runs `task` at the pump's next poll, never inside this call. */
-	public function schedule(escaping task:Void->Void):Void events.post(task);
+	public function schedule(escaping task:() -> Void):Void events.post(task);
 }

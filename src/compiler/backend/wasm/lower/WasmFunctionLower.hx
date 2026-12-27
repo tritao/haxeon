@@ -105,7 +105,7 @@ private class StructuredEmission {
 	}
 
 	/** The branch depth, counted from the innermost open frame, of the nearest frame matching `matches`. */
-	public function depthOf(matches:StructureFrame->Bool):Int {
+	public function depthOf(matches:(StructureFrame) -> Bool):Int {
 		var depth = 0, index = frames.length - 1;
 		while (index >= 0) {
 			if (matches(frames[index])) return depth;
@@ -134,7 +134,7 @@ class WasmFunctionLower {
 	final nonNull:compiler.ir.IrPassScratch.IrValueMarks;
 
 	/** The class or record an object type names, for `dereferencedValue`. */
-	final objectNamed:String->Null<compiler.ir.Ir.IrObject>;
+	final objectNamed:(String) -> Null<compiler.ir.Ir.IrObject>;
 	final exactTypes:compiler.ir.analysis.IrExactTypeFacts;
 	final nullValues:Map<Int, Bool> = [];
 	final typeValues:Map<Int, IrType> = [];
@@ -331,10 +331,10 @@ class WasmFunctionLower {
 			program:IrProgram,
 			representation:WasmRepresentationSet,
 			staticDataAddresses:Map<String, Int>,
-			?runtimeNeutral:Bool = false,
-			?hasHaxeExceptions:Bool = false,
-			?pendingExceptionFlag:Null<Int>,
-			?pendingExceptionValue:Null<Int>):WasmFunction {
+			runtimeNeutral:Bool = false,
+			hasHaxeExceptions:Bool = false,
+			?pendingExceptionFlag:Int,
+			?pendingExceptionValue:Int):WasmFunction {
 		var context = new WasmFunctionLowerContext(module,
 			fn,
 			program,
@@ -428,8 +428,8 @@ class WasmFunctionLower {
 		var structurer = new WasmStructurer(ir.name, graph);
 		// In the neutral profile every function in an exception-enabled module handles exceptions: a callee can return a
 		// pending exception to a caller that owns the active Haxe handler.
-		context.exceptionState = (context.exceptionTag != null && graph.hasTry)
-			|| (context.runtimeNeutral && context.hasHaxeExceptions) ? {
+		context.exceptionState = ((context.exceptionTag != null && graph.hasTry)
+			|| (context.runtimeNeutral && context.hasHaxeExceptions)) ? {
 				exception: placement.allocate(context.representation.values.valueType(Dyn)),
 				tag: context.exceptionTag
 			} : null;
@@ -942,7 +942,7 @@ class WasmFunctionLower {
 			allocator:Int,
 			globals:SymbolMap<Int>,
 			closureTypes:Map<Int, WasmClosureTypes>,
-			?knownNonNull:Bool = false):Void {
+			knownNonNull:Bool = false):Void {
 		var scalar = context.representation.model.scalarLocal(ir, row, values);
 		if (scalar != null) {
 			emit(body, scalar);
@@ -1859,12 +1859,12 @@ class WasmFunctionLower {
 					]);
 					// Dynamic iterators may walk storage of any element type; read it like Array<Dynamic>. Without
 					// dynamic array views every array an iterator walks as Dynamic stores references.
-					var readAny = (switch (output.type) {
+					var readAny = ((switch (output.type) {
 						case Dyn, Structure(_):
 							true;
 						default:
 							false;
-					}) && WasmModuleSupport.declaresNative(context.program, "__array_get_any")
+					}) && WasmModuleSupport.declaresNative(context.program, "__array_get_any"))
 						? context.representation.model.runtimeFunction("__array_get_any") : null;
 					iteratorBody = iteratorBody.concat(readAny != null ? [
 						LocalGet(iteratorLocal),
@@ -1988,12 +1988,12 @@ class WasmFunctionLower {
 				var output = ir.value(ir.output(row)),
 					left = ir.value(ir.operand(row, 0)),
 					right = ir.value(ir.operand(row, 1));
-				var nullEquality = (switch left.type {
+				var nullEquality = ((switch left.type {
 					case Dyn:
 						true;
 					default:
 						false;
-				}) && (nullValues.exists(left.id) || nullValues.exists(right.id))
+				}) && (nullValues.exists(left.id) || nullValues.exists(right.id)))
 					? context.representation.model.nullEquality(requiredLocal(values,
 					(nullValues.exists(left.id) ? right : left).id), requiredLocal(values, output.id)) : null;
 				if (nullEquality != null) emit(body, nullEquality);
@@ -2816,7 +2816,7 @@ class WasmFunctionLower {
 			I32Store(rootSlotOffset(store.slot))
 		];
 
-	function snapshotRoots(body:Array<WasmInstruction>, ?block:Int = -1, ?instruction:Int = -1):Void {
+	function snapshotRoots(body:Array<WasmInstruction>, block:Int = -1, instruction:Int = -1):Void {
 		var rootState = context.gcRootState,
 			blockIndex = block ?? -1,
 			instructionIndex = instruction ?? -1;

@@ -1,7 +1,5 @@
 package haxeon.gpu;
 
-import haxeon.gpu.Renderer;
-
 import nativekit.ffi.NativeKitGpu;
 
 /** Optional GPU capabilities exposed by one renderer. */

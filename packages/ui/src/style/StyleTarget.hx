@@ -23,7 +23,7 @@ class StyleTarget {
 	static final NoStrings:Array<String> = [];
 	static final interned:Map<String, Array<String>> = Map();
 	static var internedCount = 0;
-	static inline var MaxInterned = 512;
+	static inline final MaxInterned = 512;
 
 	/**
 	 * An array of class names that nobody will mutate. The common one-name array is shared by every node that uses
@@ -101,7 +101,6 @@ class StyleTarget {
 			+ valuesKey(classes);
 	}
 
-
 	static function hashString(value:Null<String>, seed:Int):Int {
 		if (value == null)
 			return seed * 16777619 + 0x9e3779b;
@@ -120,9 +119,10 @@ class StyleTarget {
 			return true;
 		if (left.length != right.length)
 			return false;
-		for (index in 0...left.length)
+		for (index in 0...left.length) {
 			if (left[index] != right[index])
 				return false;
+		}
 		return true;
 	}
 
@@ -147,9 +147,10 @@ class StyleTarget {
 	static function contains(values:Array<String>, value:String):Bool {
 		if (value == null)
 			return false;
-		for (present in values)
+		for (present in values) {
 			if (present == value)
 				return true;
+		}
 		return false;
 	}
 }

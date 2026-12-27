@@ -8,7 +8,7 @@ import std.code.RetainedValue;
 	A module is retired only once nothing it allocated is reachable. Its objects live in pages of its own, and the
 	slot for those pages is handed on to the next module, so far more modules than slots can come and go. When more
 	are loaded at once than there are slots, the extra ones share pages and wait for each other.
-**/
+ **/
 class GcOwnerRetirementMain {
 	static function load(bytes:haxe.io.Bytes, identity:haxe.io.Bytes, make:String, loaded:Array<LoadedModule>,
 			retained:Array<RetainedValue>) {

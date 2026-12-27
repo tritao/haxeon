@@ -41,8 +41,8 @@ class IrInlineEnumStorage {
 					case I64: 64;
 					default: 0;
 				};
-				if (bits == 0 || width != 0
-					&& bits != width) throw new InternalError('Invalid scalar word in inline enum storage "$name"');
+				if (bits == 0 || (width != 0
+					&& bits != width)) throw new InternalError('Invalid scalar word in inline enum storage "$name"');
 				width = bits;
 				scalar++;
 			} else {

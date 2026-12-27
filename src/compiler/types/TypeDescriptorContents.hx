@@ -75,7 +75,7 @@ class TypeDescriptorContents {
 			&& inOrder(classFieldsOf(written), classFieldsOf(validated), name -> name);
 
 	/** Whether the names of `part` are among those of `all`, in that order. */
-	static function inOrder<T>(part:Array<T>, all:Array<T>, nameOf:T->String):Bool {
+	static function inOrder<T>(part:Array<T>, all:Array<T>, nameOf:(T) -> String):Bool {
 		var next = 0;
 		for (item in all)
 			if (next < part.length && nameOf(item) == nameOf(part[next]))

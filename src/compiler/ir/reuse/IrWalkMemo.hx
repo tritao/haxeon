@@ -97,7 +97,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	final same:(S, S) -> Bool;
 
 	/** What reads a function's summary in the build under way (`settle`), for `--check-reuse`. */
-	var reader:Null<IrFunction->S> = null;
+	var reader:Null<(IrFunction) -> S> = null;
 
 	/** The memo: the result, the keys its walk read (key 0 first), and the revision it was last verified at. */
 	var result:Null<R> = null;
@@ -112,7 +112,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 */
 	var followed:Null<IrEdgeGivers> = null;
 
-	var edgesOf:Null<S->IrEdges> = null;
+	var edgesOf:Null<(S) -> IrEdges> = null;
 
 	/** How the walk goes on from where it ended with what an edit added, giving its new result, or null when it cannot (`end`). */
 	var goOn:Null<(IrProgram, IrWalkGrowth) -> Null<R>> = null;
@@ -151,7 +151,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	var readResult:Null<(compiler.ir.codec.IrFunctionTable, compiler.query.QueryStore.QueryStoreReader) -> R> = null;
 
 	/** Looks up a changed function's previous summary from its persisted `IrFunctionValues` (`persistResultAs`). */
-	var lookupSummary:Null<IrFunction->Null<S>> = null;
+	var lookupSummary:Null<(IrFunction) -> Null<S>> = null;
 
 	/** The digest of the tables of a memo a store gave, until a build compares its program's tables with it (`settle`). */
 	var storedTables:Null<haxe.io.Bytes> = null;
@@ -160,7 +160,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	var changedIn = 0;
 
 	/** Which summaries give the walk nothing (`inertWhen`); null for a walk every function that joins or leaves changes. */
-	var inert:Null<S->Bool> = null;
+	var inert:Null<(S) -> Bool> = null;
 	var providers:IrProviderDependency = ReadsProviders;
 	var methodsPolicy:IrMethodDependency = ReadsMethods;
 	var inertMethod:Null<(IrProgram, IrObject, IrFunction) -> Bool> = null;
@@ -222,7 +222,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * function's previous summary is looked up lazily from its persisted `IrFunctionValues`; when null, the walk has no summaries.
 	 */
 	public function persistResultAs(table:compiler.ir.codec.IrFunctionTable,
-			lookupSummary:Null<IrFunction->Null<S>>,
+			lookupSummary:Null<(IrFunction) -> Null<S>>,
 			@:escaping writeResult:(R, compiler.ir.codec.IrFunctionTable,
 		compiler.query.QueryStore.QueryStoreWriter) -> Void,
 			@:escaping readResult:(compiler.ir.codec.IrFunctionTable,
@@ -241,7 +241,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * walk's functions without changing key 0 (`settle`). Only steps that never look up providers can ignore
 	 * the provider row of an otherwise inert function.
 	 */
-	public function inertWhen(@:escaping inert:S->Bool,
+	public function inertWhen(@:escaping inert:(S) -> Bool,
 			providers:IrProviderDependency = ReadsProviders,
 			methods:IrMethodDependency = ReadsMethods,
 			@:escaping ?inertMethod:(IrProgram, IrObject, IrFunction) -> Bool):IrWalkMemo<S, R> {
@@ -302,7 +302,8 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * settled tells which positions changed: those alone are compared.
 	 */
 	public function settle(database:QueryDatabase, program:IrProgram, functions:Array<IrFunction>, given:Array<String>,
-			givenTypes:Array<Int>, read:Null<IrFunction->S>, ?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
+			givenTypes:Array<Int>, read:Null<(IrFunction) -> S>,
+			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Void {
 		ensureLoaded();
 		// A memo verified in this revision is told apart from what changes now by a revision of its own.
 		var revision = verified == database.revision ? database.advance() : database.revision,
@@ -365,7 +366,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 		settledRun = run == null ? 0 : run.number;
 		if (whole && !joins && !database.checkReuse && prev != null && tables != null
 			&& (count == prev.length + 1 || prev.length == count + 1)
-			&& (known != null && known.holds(program) || growth != null)) {
+			&& ((known != null && known.holds(program)) || growth != null)) {
 			var prevList:Array<IrFunction> = prev,
 				prevLen = prevList.length,
 				prefixLen = 0,
@@ -594,7 +595,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * Takes `fn`, whose key is `key`, in place of `last`, the function settled there before (null for one that joins), and stamps what
 	 * it changes of what the walk read; whether that changes key 0 too.
 	 */
-	function settleFunction(key:Int, fn:IrFunction, last:Null<IrFunction>, joins:Bool, read:Null<IrFunction->S>,
+	function settleFunction(key:Int, fn:IrFunction, last:Null<IrFunction>, joins:Bool, read:Null<(IrFunction) -> S>,
 			revision:Int):Bool {
 		var whole = last == null ? !joins : !IrWalkTables.sameRole(fn, last);
 		if (last != null) {
@@ -652,7 +653,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * is named by a method, when the walk read the signature of one that left, or when the functions in both lists changed order.
 	 * The read of the summary of one that left is dropped: without it the walk finds what it found with it.
 	 */
-	function settleMembership(program:IrProgram, functions:Array<IrFunction>, read:Null<IrFunction->S>,
+	function settleMembership(program:IrProgram, functions:Array<IrFunction>, read:Null<(IrFunction) -> S>,
 			revision:Int,
 			methodAdded:Null<Array<{object:IrObject, method:IrObjectMethod}>>,
 			methodRemoved:Null<Array<{object:IrObject, method:IrObjectMethod}>>):Bool {
@@ -839,7 +840,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * else null, and the caller walks between `begin` and `end`.
 	 */
 	public function kept(database:QueryDatabase, program:IrProgram, functions:Array<IrFunction>, given:Array<String>,
-			givenTypes:Array<Int>, read:Null<IrFunction->S>,
+			givenTypes:Array<Int>, read:Null<(IrFunction) -> S>,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Null<R> {
 		settle(database, program, functions, given, givenTypes, read, run);
 		var known = result;
@@ -897,7 +898,7 @@ class IrWalkMemo<S, R> extends QueryKindBase {
 	 * or an edge it followed goes to it. The walk notes each edge it follows in what this returns, so an edit that only gives edges it
 	 * followed, and takes away none its function gave first (`IrEdgeGivers.hold`), leaves the memo as it is.
 	 */
-	public function followEdges(@:escaping edgesOf:S->IrEdges):IrEdgeGivers {
+	public function followEdges(@:escaping edgesOf:(S) -> IrEdges):IrEdgeGivers {
 		var made = new IrEdgeGivers();
 		followed = made;
 		this.edgesOf = edgesOf;

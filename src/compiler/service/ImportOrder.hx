@@ -42,7 +42,7 @@ class ImportOrder {
 
 	/** The runs of `source` that are out of order; `tokens` come from `tokens(path, source)`. */
 	public static function find(source:String, tokens:Array<Token>,
-			resolve:String->Null<ImportTarget>):Array<ImportBlock> {
+			resolve:(String) -> Null<ImportTarget>):Array<ImportBlock> {
 		var blocks:Array<ImportBlock> = [], file = new SourceFile("", source);
 		for (run in runs(file, tokens, 2)) {
 			var keys = run.map(line -> line.key);
@@ -70,7 +70,7 @@ class ImportOrder {
 	}
 
 	/** `source` with every run that can be sorted safely sorted. */
-	public static function sort(source:String, tokens:Array<Token>, resolve:String->Null<ImportTarget>):String {
+	public static function sort(source:String, tokens:Array<Token>, resolve:(String) -> Null<ImportTarget>):String {
 		var edits = new SourceEdits(new SourceFile("", source));
 		for (block in find(source, tokens, resolve))
 			if (block.sorted != null)
@@ -181,7 +181,7 @@ class ImportOrder {
 	}
 
 	/** Why sorting the run could change what a name means, or null when it cannot. */
-	static function conflict(run:Array<ImportLine>, resolve:String->Null<ImportTarget>):Null<String> {
+	static function conflict(run:Array<ImportLine>, resolve:(String) -> Null<ImportTarget>):Null<String> {
 		var owners = new Map<String, String>();
 		for (line in run) {
 			if (line.wildcard && resolve(line.path) == null)
@@ -197,7 +197,7 @@ class ImportOrder {
 	}
 
 	/** The short names an import line makes visible. */
-	static function bound(line:ImportLine, resolve:String->Null<ImportTarget>):Array<String> {
+	static function bound(line:ImportLine, resolve:(String) -> Null<ImportTarget>):Array<String> {
 		if (line.alias != null)
 			return [line.alias];
 		var parts = line.path.split("."), last = parts[parts.length - 1];

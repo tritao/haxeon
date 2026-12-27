@@ -56,8 +56,9 @@ private typedef ScalarArgumentChoice = {
 class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	/** The functions each function takes as closures (`closureNames`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final CLOSURE_NAMES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names", IrObjectTools.sameNames,
+	public static final CLOSURE_NAMES =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<haxe.ds.ReadOnlyArray<String>>("ir-closure-names",
+		IrObjectTools.sameNames,
 		(names, _, output) -> {
 			output.count(names.length);
 			for (name in names)
@@ -209,7 +210,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	var anyCandidate = false;
 	final stageMemos:Null<compiler.ir.reuse.IrStageMemos>;
 	/** The fact of each object's layout (`LAYOUT`), by name. */
-	final layouts:String->Int;
+	final layouts:(String) -> Int;
 	var closureTargetsChosen:Array<String> = [];
 	var choiceKept = false;
 
@@ -577,7 +578,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		}
 		if (argumentCount > MaxArguments)
 			eligible = false;
-		if (pinnedArgumentCount > MaxArguments || isValue(resultType) && !hasScalarLayout(resultType))
+		if (pinnedArgumentCount > MaxArguments || (isValue(resultType) && !hasScalarLayout(resultType)))
 			pinnedEligible = false;
 		return {
 			eligible: hasValue && eligible,
@@ -644,7 +645,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 	 * for the Wasm ABI, which reads them of no function).
 	 */
 	function choiceRead(fn:IrFunction):IrScalarChoiceRead {
-		var closures:haxe.ds.ReadOnlyArray<String> = if (argumentsOnly)[] else closureNames(fn);
+		var closures:haxe.ds.ReadOnlyArray<String> = if (argumentsOnly) [] else closureNames(fn);
 		return new IrScalarChoiceRead(mayBeCandidate(fn) ? fn : null, closures);
 	}
 
@@ -1544,7 +1545,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 								if (hasAlias(body, row, aliases))
 									return false;
 								var name = resolveMethod(body.valueType(body.operand(row, 0)), body.symbol(row).name);
-								if (name == null || candidates != null && !candidates.exists(name))
+								if (name == null || (candidates != null && !candidates.exists(name)))
 									return false;
 							// A field passed by value to a scalar candidate, as `a.field == b.field` passes it to the
 							// field's equality: the callee takes a copy of its slots, not the receiver.
@@ -1608,7 +1609,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				row = body.nextRow(row);
 			}
 		}
-		return fresh && (uses == 1 || repeatable && uses > 1);
+		return fresh && (uses == 1 || (repeatable && uses > 1));
 	}
 
 	/**
@@ -1706,7 +1707,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 		var entry:Array<Int> = [];
 		for (index in 0...source.argumentCount()) {
 			var arg = source.argument(index), type = source.valueType(arg);
-			if (preserveReceiver && index == 0 || !isValue(type)) {
+			if ((preserveReceiver && index == 0) || !isValue(type)) {
 				builder.addArgument(arg);
 				continue;
 			}
@@ -1854,7 +1855,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			case IrOpcode.MethodCall if (methodNames.exists(body.symbol(row).name)):
 				var receiver = body.operand(row, 0),
 					resolved = resolveMethod(body.valueType(receiver), body.symbol(row).name);
-				if (resolved == null || !hasCandidate(resolved) && !hasPinned(resolved))
+				if (resolved == null || (!hasCandidate(resolved) && !hasPinned(resolved)))
 					return null;
 				if (terminalOnly.exists(resolved) && (body.aux(row) & 1) != 0)
 					terminalFresh = freshForTerminal(body, receiver, resolved);
@@ -1887,25 +1888,25 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 			&& (hasPinned(name)
 			|| !freshOnly.exists(name)
 			|| terminalFresh
-			|| !terminalOnly.exists(name)
+			|| (!terminalOnly.exists(name)
 			&& arguments.length > 0
-			&& freshForCandidate(body, arguments[0], name)
-			|| argumentsOnly
+			&& freshForCandidate(body, arguments[0], name))
+			|| (argumentsOnly
 			&& !terminalOnly.exists(name)
-			&& safeArrayEquality(provenance, body))
+			&& safeArrayEquality(provenance, body)))
 			&& (!argumentsOnly
 			|| terminalFresh
-			|| !terminalOnly.exists(name)
+			|| (!terminalOnly.exists(name)
 			&& (safeArrayEquality(provenance, body)
-			|| freshValueArguments(body, row, arguments)));
+			|| freshValueArguments(body, row, arguments))));
 		if (!qualifies)
 			return null;
 		var pinned = hasPinned(name)
 			&& (!hasCandidate(name)
-			|| freshOnly.exists(name)
+			|| (freshOnly.exists(name)
 			&& !terminalFresh
 			&& arguments.length > 0
-			&& (terminalOnly.exists(name) || !freshForCandidate(body, arguments[0], name)));
+			&& (terminalOnly.exists(name) || !freshForCandidate(body, arguments[0], name))));
 		return {
 			block: block,
 			row: row,
@@ -1945,7 +1946,7 @@ class IrScalarArguments extends compiler.ir.pipeline.IrFunctionPass {
 				throw new InternalError('Missing scalar call target "${plan.name}"');
 			for (index in 0...arguments.length) {
 				var arg = arguments[index];
-				if (plan.pinned && index == 0 || !isValue(target.arguments[index].type)) {
+				if ((plan.pinned && index == 0) || !isValue(target.arguments[index].type)) {
 					expanded.push(arg);
 					continue;
 				}

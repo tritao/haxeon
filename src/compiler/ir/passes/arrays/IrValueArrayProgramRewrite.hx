@@ -82,7 +82,7 @@ private class ValueArrayFunctionIndex {
 
 	public function new(elements:Array<IrType>, builder:IrBodyBuilder) {
 		this.builder = builder;
-		this.positions = [for (_ in 0...elements.length)[]];
+		this.positions = [for (_ in 0...elements.length) []];
 		for (index in 0...elements.length)
 			switch elements[index] {
 				case Obj(nameSym): var name = nameSym.name();
@@ -373,7 +373,7 @@ class IrValueArrayProgramRewrite {
 	 * Whether an array of `element` keeps value objects inline, as a value array: `element` is a value object, or an
 	 * optional one. `isValue` says whether an object name is a value object's.
 	 */
-	public static function holdsValueObjects(element:IrType, isValue:String->Bool):Bool
+	public static function holdsValueObjects(element:IrType, isValue:(String) -> Bool):Bool
 		return switch element {
 			case Obj(nameSym), Nullable(Obj(nameSym)): var name = nameSym.name();
 				isValue(name);
@@ -1181,11 +1181,11 @@ class IrValueArrayProgramRewrite {
 	/** A fact's value naming `print()` in `stageMemos`'s session, computed when asked; 0 without a session. */
 	static function elementFact(stageMemos:Null<compiler.ir.reuse.IrStageMemos>,
 			@:escaping print:() -> String):() -> Int {
-				if (stageMemos == null)
-					return () -> 0;
-				var facts = stageMemos.stageFacts;
-				return () -> facts.intern(print());
-			}
+		if (stageMemos == null)
+			return () -> 0;
+		var facts = stageMemos.stageFacts;
+		return () -> facts.intern(print());
+	}
 
 	static function rewriteIndexed(program:IrProgram, element:IrType, pointerBits:Int, target:IrValueLaneTarget,
 			index:ValueArrayFunctionIndex, slotNamespace:Int, scratch:IrPassScratch,
@@ -1667,12 +1667,13 @@ private class ValueArrayElementPass extends compiler.ir.pipeline.IrFunctionPass 
 	public static inline final ELEMENT = 0;
 
 	final part:String;
-	final gate:IrFunction->Bool;
-	final rewrite:IrFunction->IrFunction;
+	final gate:(IrFunction) -> Bool;
+	final rewrite:(IrFunction) -> IrFunction;
 	final requests:IrValueArrayRequests;
 	final element:() -> Int;
 
-	public function new(part:String, @:escaping gate:IrFunction->Bool, @:escaping rewrite:IrFunction->IrFunction,
+	public function new(part:String, @:escaping gate:(IrFunction) -> Bool,
+			@:escaping rewrite:(IrFunction) -> IrFunction,
 			requests:IrValueArrayRequests,
 			@:escaping element:() -> Int) {
 		this.part = part;

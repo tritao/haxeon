@@ -250,7 +250,7 @@ class LayeringLint {
 			for (unit in matching(path.pattern, policyPath)) {
 				var placed = unit.layerPath;
 				if (unit.layer < 0
-					|| placed != null && PathGlob.compareSpecificity(path.glob, placed) == 0) {
+					|| (placed != null && PathGlob.compareSpecificity(path.glob, placed) == 0)) {
 					place(unit, path.layer);
 					unit.layerPath = path.glob;
 				}
@@ -324,7 +324,7 @@ class LayeringLint {
 		if (StringTools.endsWith(glob.pattern, ".toml"))
 			return glob.matches(manifest);
 		return glob.matches(directory)
-			|| !glob.isWild() && StringTools.startsWith(directory, glob.pattern + "/");
+			|| (!glob.isWild() && StringTools.startsWith(directory, glob.pattern + "/"));
 	}
 
 	/** Gives each source file its unit, libraries first, then the longest source root, then the first manifest. */
@@ -725,8 +725,8 @@ class LayeringLint {
 			return false;
 		for (index in 0...text.length) {
 			var code = text.charCodeAt(index);
-			if (!(code == "_".code || code >= "a".code && code <= "z".code || code >= "A".code && code <= "Z".code
-				|| index > 0 && code >= "0".code && code <= "9".code))
+			if (!(code == "_".code || (code >= "a".code && code <= "z".code) || (code >= "A".code && code <= "Z".code)
+				|| (index > 0 && code >= "0".code && code <= "9".code)))
 				return false;
 		}
 		return true;

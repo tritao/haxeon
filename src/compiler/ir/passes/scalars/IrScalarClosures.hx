@@ -964,7 +964,7 @@ class IrScalarClosures extends compiler.ir.pipeline.IrFunctionPass {
 	 * session keeps it while the ABIs and inline enums it read hold. What it adds to the program besides itself (objects, natives,
 	 * the adapters it calls) is added by its caller, every run.
 	 */
-	function helper(name:String, make:compiler.ir.reuse.IrFactReader->IrFunction):IrFunction {
+	function helper(name:String, make:(compiler.ir.reuse.IrFactReader) -> IrFunction):IrFunction {
 		var known = stageMemos;
 		return compiler.ir.pipeline.IrFunctionStages.derived(STAGE, name, this,
 			compiler.ir.pipeline.IrFunctionStages.FROM_NAME, known, scratch.bodyBuilder, make);
@@ -1478,8 +1478,8 @@ class IrClosureUses {
 		return events.length == 0;
 
 	public static function same(left:IrClosureUses, right:IrClosureUses):Bool
-		return left == right || IrTypeIds.sameList(left.events, right.events)
-			&& left.names.join(",") == right.names.join(",");
+		return left == right || (IrTypeIds.sameList(left.events, right.events)
+			&& left.names.join(",") == right.names.join(","));
 
 	/** Writes `uses` for the query store, each type through the segment's identities. */
 	public static function write(uses:IrClosureUses, table:compiler.ir.codec.IrFunctionTable,

@@ -4,12 +4,12 @@ package std.builtin;
 	The methods of `Array`, each taking the array first: `values.name(arguments)` is typed as a call of
 	`ArrayMethods.name(values, arguments)`, and `values.name` read as a value is that function bound to `values`
 	(ADR 0020). An `extern` one is implemented by the compiler; the others are written here.
-**/
+ **/
 class ArrayMethods {
 	/**
 		Hints at space for `capacity` elements in total. Length and elements stay unchanged, even for
 		types without a default. Smaller or negative hints do nothing. Wasm currently ignores the hint.
-	**/
+	 **/
 	public static inline function reserve<T>(values:Array<T>, capacity:Int):Void {
 		#if !wasm
 		reserveStorage(cast values, capacity);
@@ -51,7 +51,7 @@ class ArrayMethods {
 		default (0, false, or null for a nullable type); on any other element type the call is a compile error (ADR 0030).
 		`values.resize(length, fill)` lengthens it with copies of `fill` instead, as assigning `fill` to each new element
 		would make them, and works for any element type.
-	**/
+	 **/
 	@:overload(function(values:Array<T>, length:Int, fill:T) {})
 	public static extern function resize<T>(values:Array<T>, length:Int):Void;
 
@@ -95,7 +95,7 @@ class ArrayMethods {
 	/**
 		The last index at which `value` is found, searching back from `fromIndex` (the end by default; a negative one counts
 		from the end), or -1. Elements compare as `==` does for their type.
-	**/
+	 **/
 	public static function lastIndexOf<T>(values:Array<T>, value:T, ?fromIndex:Int):Int {
 		var index = fromIndex == null ? values.length - 1 : fromIndex;
 		if (index >= values.length)

@@ -54,6 +54,6 @@ class WasmLinearFailure {
 	}
 
 	/** `emit` as a function of the builder alone, for `if_`. */
-	public function by(failure:WasmRuntimeFailure):WasmFunctionBuilder->Void
+	public function by(failure:WasmRuntimeFailure):(WasmFunctionBuilder) -> Void
 		return builder -> emit(builder, failure);
 }

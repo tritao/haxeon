@@ -2,7 +2,6 @@ package haxeon.canvas;
 
 import haxeon.canvas.VisualEffect.*;
 
-
 /** Ordered, value-semantic collection of post-layout visual effects. */
 class EffectChain {
 	/** The effects, applied in order. */
@@ -10,12 +9,13 @@ class EffectChain {
 
 	function new(effects:Array<VisualEffect> = null) {
 		this.effects = [];
-		if (effects != null)
+		if (effects != null) {
 			for (effect in effects) {
 				if (effect == null)
 					throw Exception("VisualEffect chains cannot contain null effects");
 				this.effects.push(effect.copy());
 			}
+		}
 	}
 
 	/** A chain of no effects. */
@@ -41,9 +41,10 @@ class EffectChain {
 	public function isEqual(other:EffectChain):Bool {
 		if (other == null || effects.length != other.effects.length)
 			return false;
-		for (index in 0...effects.length)
+		for (index in 0...effects.length) {
 			if (!effects[index].isEqual(other.effects[index]))
 				return false;
+		}
 		return true;
 	}
 
@@ -128,9 +129,10 @@ class EffectChain {
 
 	static function identityMatrix():Array<Float> {
 		var result:Array<Float> = [];
-		for (row in 0...4)
+		for (row in 0...4) {
 			for (column in 0...5)
 				result.push(row == column ? 1.0 : 0.0);
+		}
 		return result;
 	}
 

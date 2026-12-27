@@ -38,9 +38,10 @@ class Mask {
 			alpha0:Float, alpha1:Float, image:Null<Image>) {
 		if (kind == null)
 			throw Exception("Mask kind is required");
-		for (value in [radius, x0, y0, x1, y1, alpha0, alpha1])
+		for (value in [radius, x0, y0, x1, y1, alpha0, alpha1]) {
 			if (!value.isFinite())
 				throw Exception("Mask parameters must be finite");
+		}
 		if ((kind == MaskKind.RoundedRect || kind == MaskKind.Circle) && radius < 0.0)
 			throw Exception("Mask radius must be non-negative");
 		if (kind == MaskKind.LinearGradient && (alpha0 < 0.0 || alpha0 > 1.0 || alpha1 < 0.0 || alpha1 > 1.0))

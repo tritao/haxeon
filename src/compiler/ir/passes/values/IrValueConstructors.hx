@@ -39,7 +39,6 @@ class IrValueConstructors extends IrFunctionPass {
 
 	static inline final SUFFIX = ".new";
 
-
 	final program:IrProgram;
 	final scratch:IrPassScratch;
 	final stageMemos:Null<IrStageMemos>;
@@ -107,7 +106,7 @@ class IrValueConstructors extends IrFunctionPass {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				if (body.opcode(row) == IrOpcode.MethodCall
-					|| body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, SUFFIX))
+					|| (body.opcode(row) == IrOpcode.Call && StringTools.endsWith(body.symbol(row).name, SUFFIX)))
 					return CALLS_CONSTRUCTOR;
 				row = body.nextRow(row);
 			}
@@ -409,8 +408,8 @@ class IrValueConstructors extends IrFunctionPass {
 		while (source >= 0 && source != terminator) {
 			var result = callee.output(source);
 			if (result.exists())
-				values[result] = out.exists()
-					&& (result:Int) == returned ? out : body.newValue(callee.valueName(result),
+				values[result] = (out.exists()
+					&& (result:Int) == returned) ? out : body.newValue(callee.valueName(result),
 					callee.valueTypeId(result));
 			for (index in 0...callee.operandCount(source)) {
 				var operand = callee.operand(source, index);

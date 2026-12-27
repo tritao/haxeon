@@ -507,7 +507,7 @@ class CliBuildOptions {
 	 * `haxeon build`, with these set.
 	 */
 	public static function programOptions(buildMode:String, verbosity:Verbosity, timings:Bool, quiet:Bool,
-			runtimeArguments:Array<String>, ?compatHaxe:Null<Bool>):BuildOptions
+			runtimeArguments:Array<String>, ?compatHaxe:Bool):BuildOptions
 		return {
 			projectPath: ".",
 			target: null,

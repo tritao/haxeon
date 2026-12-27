@@ -56,7 +56,7 @@ class NativeKitStatus {
 	 * adds fails to build here until it is classified.
 	 */
 	static function classify(status:NativeResult, diagnostic:Null<String>):StatusMeaning {
-		var reason = diagnostic == null ? "" : diagnostic;
+		var reason = diagnostic ?? "";
 		return switch status {
 			case NativeResult.Ok, NativeResult.Pending:
 				throw BindingError.invalidState("NativeKitStatus.classify",

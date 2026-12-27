@@ -67,8 +67,8 @@ class ShowcaseApp implements UiFrameApplication {
 			return app != null && app.openWindowDemo();
 		}, light -> {
 			var app = self;
-			var demo = app == null ? null : app.chromeDemo;
-			if (demo != null) demo.setTheme(UiExplorer.makeTheme(light));
+			var demo = app?.chromeDemo;
+			demo?.setTheme(UiExplorer.makeTheme(light));
 		}, false);
 		self = this;
 		#else
@@ -78,9 +78,10 @@ class ShowcaseApp implements UiFrameApplication {
 		explorer.rendererStatsSource = host.rendererStats;
 		var opened = false;
 		defer if (!opened) dispose();
-		for (option in config.startOptions)
+		for (option in config.startOptions) {
 			if (!explorer.applyStartOption(option))
 				throw Exception('The explorer does not take the start option $option');
+		}
 		if (config.visualCase >= 0 && !explorer.setVisualCase(config.visualCase))
 			throw Exception('The explorer has no visual case ${config.visualCase}');
 		if (config.graphics) openGraphics();
@@ -95,7 +96,7 @@ class ShowcaseApp implements UiFrameApplication {
 		input = host.events.listen(event -> {
 			#if !wasm
 			var demo = chromeDemo;
-			if (demo != null) demo.handleEvent(event);
+			demo?.handleEvent(event);
 			#end
 			var lab = graphics;
 			switch event {
@@ -337,11 +338,11 @@ class ShowcaseApp implements UiFrameApplication {
 		var lab = graphics;
 		graphics = null;
 		defer if (!keepsExplorer()) explorer.dispose();
-		defer if (lab != null) lab.dispose();
+		defer lab?.dispose();
 		#if !wasm
-		defer if (chromeDemo != null) chromeDemo.dispose();
+		defer chromeDemo?.dispose();
 		#end
-		if (input != null) input.dispose();
+		input?.dispose();
 	}
 
 	/**

@@ -34,7 +34,6 @@ class LayoutLocator {
 	/** The height of the node last found. */
 	public private(set) var height:Float = 0.0;
 
-
 	@:allow(haxeon.ui.layout.LayoutSolver)
 	function new(final solver:haxeon.ui.layout.LayoutSolver) {}
 

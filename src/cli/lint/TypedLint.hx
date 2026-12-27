@@ -381,7 +381,7 @@ class TypedLint {
 				sources: candidates
 			});
 		}
-		var ownedByMember:Array<Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>> = [for (_ in members)[]];
+		var ownedByMember:Array<Array<{path:String, pkg:ResolvedPackage, isRoot:Bool}>> = [for (_ in members) []];
 		var allLintedPaths:Array<String> = [];
 		for (abs => owner in ownerByFile) {
 			ownedByMember[owner.index].push({path: abs, pkg: owner.pkg, isRoot: owner.isRoot});
@@ -447,7 +447,7 @@ class TypedLint {
 
 	/** Derives the relative path, source text, and compiler module identity for `absPath` within `pkg`. */
 	static function projectFileInfo(absPath:String, pkg:ResolvedPackage, isRoot:Bool,
-			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:Null<String>,
+			?packageRoots:Array<project.CompilerInputs.PackageSourceRoot>, ?entry:String,
 			?fileCache:Map<String, String>):{
 				relPath:String,
 				source:String,
@@ -509,7 +509,7 @@ class TypedLint {
 	 * `error` as met, as a `cannot type` line. Null, without an analysis, when a file is not a source of the session's program.
 	 */
 	public static function findInSession(session:Compiler, entry:String, rule:String, files:Array<LintedFile>,
-			error:String->Void):Null<TypedLintReport> {
+			error:(String) -> Void):Null<TypedLintReport> {
 		var lint = new TypedLint(rule, "", session);
 		lint.quiet = true;
 		var byPath:Map<String, String> = [];
@@ -1653,8 +1653,8 @@ class TypedLint {
 			}
 			var span = diagnostic.span,
 				location = span.file.lineColumnAt(span.start),
-				place = session != null
-					|| workspaceDirect ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
+				place = (session != null
+					|| workspaceDirect) ? absolute(span.file.physicalPath) : workspace.diskPath(span.file.path),
 				line = '$place:${location.line}:${location.column}: ${diagnostic.code}: ${diagnostic.message}';
 			if (reportedErrors.exists(line))
 				continue;

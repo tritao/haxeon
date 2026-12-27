@@ -407,8 +407,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return known && before == after ? last : last + 1;
 			var same = compiler.ir.IrDeclarationEquality.sameObject(before, after);
 			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
-				throw new compiler.core
-					.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');
+				throw new compiler.core.InternalError('--check-reuse: object ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
 		if (kind == SHAPE) {
@@ -424,8 +423,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 			var same = before == after || IrObjectTools.sameBesideFields(before, after);
 			if (same && checkObjects && before != after
 				&& Std.string(IrObjectTools.withFields(before, [])) != Std.string(IrObjectTools.withFields(after, [])))
-				throw new compiler.core
-					.InternalError('--check-reuse: the shape of ${after.name} compares the same as the one lowering read, but is not');
+				throw new compiler.core.InternalError('--check-reuse: the shape of ${after.name} compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
 		if (kind == FIELD) {
@@ -441,8 +439,7 @@ class HlLoweringView extends compiler.ir.pipeline.IrFunctionPass.IrFactSource {
 				return known && before == after ? last : last + 1;
 			var same = before == after || compiler.ir.IrDeclarationEquality.sameField(before, after);
 			if (same && checkObjects && before != after && Std.string(before) != Std.string(after))
-				throw new compiler.core
-					.InternalError('--check-reuse: field $key compares the same as the one lowering read, but is not');
+				throw new compiler.core.InternalError('--check-reuse: field $key compares the same as the one lowering read, but is not');
 			return same ? last : last + 1;
 		}
 		if (kind == NON_NULL) {

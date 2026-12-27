@@ -65,7 +65,7 @@ class BuildContext {
 	public final interactionStates:InteractionStateStore;
 
 	var _commands:Null<CommandRegistry>;
-	internal var onCommandsCreated:Null<CommandRegistry->Void> = null;
+	internal var onCommandsCreated:Null<(CommandRegistry) -> Void> = null;
 
 	/** Application commands available to command-bound widgets. */
 	public var commands:CommandRegistry {
@@ -79,7 +79,6 @@ class BuildContext {
 			return registry;
 		}
 	}
-
 
 	internal function attachCommands(registry:CommandRegistry):Void
 		_commands = registry;
@@ -104,7 +103,6 @@ class BuildContext {
 		get return ensureCommandContextState().value;
 	}
 
-
 	/**
 	 * Resolves a widget's computed style from the theme, the style sheet and its own style; a widget calls it while it
 	 * builds.
@@ -118,7 +116,7 @@ class BuildContext {
 	public private(set) var density:Density = Density.Pointer;
 
 	/** Optional diagnostic sink for named view builds: name, preparation, build, nodes. */
-	public var buildProbe:Null<String->Float->Float->Int->Void> = null;
+	public var buildProbe:Null<(String, Float, Float, Int) -> Void> = null;
 
 	/** The theme widgets draw with: its colors, type scale and generated style rules. */
 	public private(set) var theme:Theme;
@@ -132,8 +130,8 @@ class BuildContext {
 	/** The height of the viewport the UI is built for, in logical pixels. */
 	public private(set) var viewportHeight:Float;
 
-	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.collections
-		.VirtualWindow) var styleParent:Null<ComputedStyle>;
+	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets
+		.collections.VirtualWindow) var styleParent:Null<ComputedStyle>;
 
 	/** The sheets scoped to what is being built, nearest first; null outside every scope. */
 	var scopedSheets:Null<StyleScope> = null;
@@ -146,15 +144,15 @@ class BuildContext {
 	var tokenWatchKey:Int = 0;
 	var tokenRuns:Int = 0;
 
-	var focusRequester:NodeId->Bool;
-	var deferredFocusRequester:NodeId->Void;
+	var focusRequester:(NodeId) -> Bool;
+	var deferredFocusRequester:(NodeId) -> Void;
 	final claimed:IdSet;
 	/* What a key-cache prune keeps, reused so a prune allocates nothing. */
 	final idKeep:KeptNodeIds = KeptNodeIds();
 
-	static inline var SCOPE_GROWTH_PRUNE = 256;
+	static inline final SCOPE_GROWTH_PRUNE = 256;
 	/** How many IDs the key caches gain before a prune walks them, at least: a quarter of what the last prune kept. */
-	internal static inline var ID_GROWTH_PRUNE = 256;
+	internal static inline final ID_GROWTH_PRUNE = 256;
 
 	// What pruneKeyCaches last kept, which growth is measured from.
 	var prunedIdCount:Int;
@@ -165,8 +163,8 @@ class BuildContext {
 
 	var rootSlot:Slot;
 	@:allow(haxeon.ui.widgets.layout.LinearLayout) @:allow(haxeon.ui.widgets.layout.Spacer) @:allow(haxeon.ui.widgets
-		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets.collections
-		.VirtualWindow) var slot:Slot;
+		.controls.Button) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets
+		.collections.VirtualWindow) var slot:Slot;
 
 	/**
 	 * When false, every submit rebuilds the whole view instead of running only what changed. Tests turn it off to build a
@@ -214,16 +212,16 @@ class BuildContext {
 		activeObserved = observed;
 		this.fonts = fonts;
 		platformSurface = null;
-		this.textInput = textInput == null ? TextInputBridge() : textInput;
-		this.clipboard = clipboard == null ? ClipboardService() : clipboard;
-		this.gestures = gestures == null ? GestureArena() : gestures;
-		this.animations = animations == null ? AnimationScheduler() : animations;
-		this.interactionStates = interactionStates == null ? InteractionStateStore() : interactionStates;
+		this.textInput = textInput ?? TextInputBridge();
+		this.clipboard = clipboard ?? ClipboardService();
+		this.gestures = gestures ?? GestureArena();
+		this.animations = animations ?? AnimationScheduler();
+		this.interactionStates = interactionStates ?? InteractionStateStore();
 		this._commands = commands;
 		this.styleResolver = StyleResolver(this.animations);
 		this.environment = StyleEnvironment();
-		this.theme = theme == null ? Theme() : theme;
-		this.styleSheet = styleSheet == null ? StyleSheet("Application") : styleSheet;
+		this.theme = theme ?? Theme();
+		this.styleSheet = styleSheet ?? StyleSheet("Application");
 		styleParent = null;
 		viewportWidth = 0.0;
 		viewportHeight = 0.0;
@@ -241,8 +239,7 @@ class BuildContext {
 
 	/** Updates the context passed to command-bound widgets. */
 	internal function setCommandContext(context:Null<CommandContext>):Void ensureCommandContextState().value = context
-		== null
-		? CommandContext() : context;
+		?? CommandContext();
 
 	/** Command presentation changes only when its enabled or checked result changes. */
 	public function commandFlags(registry:CommandRegistry, id:String):Int {
@@ -251,7 +248,9 @@ class BuildContext {
 			entries = [];
 			commandFlagEntries = entries;
 		}
-		for (entry in entries) if (entry.registry == registry && entry.id == id) return entry.value.value;
+		for (entry in entries) {
+			if (entry.registry == registry && entry.id == id) return entry.value.value;
+		}
 		var contextState = ensureCommandContextState();
 		var value = Derived(() -> {
 			var command = registry.get(id);
@@ -299,9 +298,8 @@ class BuildContext {
 		get return styleParent;
 	}
 
-
 	/** Builds descendants with the given computed style as their inheritance source. */
-	public function withStyleParent<T>(parent:Null<ComputedStyle>, build:Void->T):T {
+	public function withStyleParent<T>(parent:Null<ComputedStyle>, build:() -> T):T {
 		if (parent == null || build == null) throw Exception("A style parent and build callback are required");
 		var previous = styleParent;
 		styleParent = parent;
@@ -314,7 +312,7 @@ class BuildContext {
 	 * around this one. The sheet, and the tokens its rules name, are read now: what reads them builds again when a token
 	 * changes, and a change to the sheet itself shows when the subtree next builds.
 	 */
-	public function withStyleSheet<T>(sheet:StyleSheet, build:Void->T):T {
+	public function withStyleSheet<T>(sheet:StyleSheet, build:() -> T):T {
 		if (sheet == null || build == null) throw Exception("A style sheet and build callback are required");
 		var previous = scopedSheets;
 		scopedSheets = StyleScope(sheet, previous, theme.tokens);
@@ -326,7 +324,7 @@ class BuildContext {
 	public function resolveStyle(target:StyleTarget, local:Null<LayoutStyle>, ?localTextColor:haxeon.ui.Color,
 			?parent:ComputedStyle):ComputedStyle {
 		tokensRevision();
-		return styleResolver.resolve(target, parent != null ? parent : inheritedOrRoot(), theme.styles, styleSheet,
+		return styleResolver.resolve(target, parent ?? inheritedOrRoot(), theme.styles, styleSheet,
 			local, environment, localTextColor, scopedSheets);
 	}
 
@@ -338,7 +336,7 @@ class BuildContext {
 		var key = (styleEpoch * 1000003 + theme.styles.revision) * 1009 + styleSheet.revision;
 		var watch = tokenWatch;
 		if (watch == null || key != tokenWatchKey) {
-			if (watch != null) watch.dispose();
+			watch?.dispose();
 			watch = Derived(readStyleTokens);
 			tokenWatch = watch;
 			tokenWatchKey = key;
@@ -539,9 +537,8 @@ class BuildContext {
 		}
 	}
 
-
 	/** Installs the UiContext focus route used by composite keyboard widgets. */
-	internal function setFocusRequester(escaping requester:NodeId->Bool):Void {
+	internal function setFocusRequester(escaping requester:(NodeId) -> Bool):Void {
 		if (requester == null) throw Exception("Build context requires a focus request route");
 		focusRequester = requester;
 	}
@@ -550,7 +547,7 @@ class BuildContext {
 	public function requestFocus(id:NodeId):Bool return id != null && focusRequester(id);
 
 	/** Installs the focus route for targets revealed by the next layout. */
-	internal function setDeferredFocusRequester(escaping requester:NodeId->Void):Void {
+	internal function setDeferredFocusRequester(escaping requester:(NodeId) -> Void):Void {
 		if (requester == null) throw Exception("Build context requires a deferred focus route");
 		deferredFocusRequester = requester;
 	}
@@ -573,7 +570,9 @@ class BuildContext {
 	/** Provides the NativeKit surface used for IME and other platform services. */
 	internal function setPlatformSurface(surface:Surface):Void {
 		if (surface == null
-			|| surface.isDisposed()) throw Exception("Build context requires a live NativeKit surface");
+			|| surface.isDisposed()) {
+			throw Exception("Build context requires a live NativeKit surface");
+		}
 		platformSurface = surface;
 		textInput.attach(surface);
 	}
@@ -589,7 +588,9 @@ class BuildContext {
 	internal function setViewport(width:Float, height:Float):Void {
 		if (width <= 0.0 || height <= 0.0
 			|| !finite(width)
-			|| !finite(height)) throw Exception("Build viewport dimensions must be positive and finite");
+			|| !finite(height)) {
+			throw Exception("Build viewport dimensions must be positive and finite");
+		}
 		viewportWidth = width;
 		viewportHeight = height;
 	}
@@ -622,7 +623,7 @@ class BuildContext {
 	/** The frame's tree as its root component last built it. */
 	internal function frameTree():RenderNode {
 		var owner = frameRoot;
-		var node = owner == null ? null : owner.root;
+		var node = owner?.root;
 		if (node == null) throw Exception("The frame's root component has no root");
 		return node;
 	}
@@ -669,20 +670,20 @@ class BuildContext {
 
 	var buildFeedbackRequested = false;
 	var buildBeforeLayoutFeedbackRequested = false;
-	final afterBuildCallbacks:Array<Void->Void> = [];
+	final afterBuildCallbacks:Array<() -> Void> = [];
 
 	/**
 	 * Runs `callback` once this build is laid out, before the frame is published, outside any tracked read: for a view
 	 * that brings its own state in line with what it just built, as a disabled control closes its stored popup. A write
 	 * there rebuilds before publishing. Geometry callbacks (`RenderNode.onResolved`) only read.
 	 */
-	public function afterBuild(escaping callback:Void->Void):Void afterBuildCallbacks.push(callback);
+	public function afterBuild(escaping callback:() -> Void):Void afterBuildCallbacks.push(callback);
 
 	internal function runAfterBuild():Void {
 		if (afterBuildCallbacks.length == 0) return;
 		var callbacks = afterBuildCallbacks.copy();
 		afterBuildCallbacks.truncate(0);
-		for (callback in callbacks) std.reactive.ReactiveRuntime.withoutTracking(callback);
+		for (callback in callbacks) ReactiveRuntime.withoutTracking(callback);
 	}
 
 	/**
@@ -761,7 +762,7 @@ class BuildContext {
 	/** The style the widget being built inherits: its container's, or the root's. */
 	public function inheritedOrRoot():ComputedStyle {
 		var parent = styleParent;
-		return parent != null ? parent : rootStyle();
+		return parent ?? rootStyle();
 	}
 
 	/** Reserve the body's identity before any child builds or interaction/style reads. */
@@ -815,8 +816,8 @@ class BuildContext {
 		node.states = interactionStates.peek(node.id) & InteractionStateStore.Routed;
 	}
 
-	function rootOwner(id:NodeId):Null<ComponentScope> return activeComponentScope != null
-		&& activeBuildRootId != null && activeBuildRootId.equals(id) ? activeComponentScope : null;
+	function rootOwner(id:NodeId):Null<ComponentScope> return (activeComponentScope != null
+		&& activeBuildRootId != null && activeBuildRootId.equals(id)) ? activeComponentScope : null;
 
 	@:allow(haxeon.ui.core.ComponentScope) function isBuildingRoot(node:RenderNode):Bool return buildingRoot == node;
 
@@ -852,7 +853,7 @@ class BuildContext {
 	/** Pending run-once binding work asks the host for a frame without rebuilding its owner. */
 	internal private(set) var bindingRequestRevision:Int = 0;
 
-	internal var onBindingFrameRequested:Null<Void->Void>;
+	internal var onBindingFrameRequested:Null<() -> Void>;
 
 	var bindingFrameRequested:Bool = false;
 
@@ -886,7 +887,7 @@ class BuildContext {
 	 * view, so a view wrapper that moves nodes after building (TooltipOverlayHost lifts tooltips) uses this to do the same for
 	 * what it made.
 	 */
-	public var onPatched:Null<RenderNode->Void> = null;
+	public var onPatched:Null<(RenderNode) -> Void> = null;
 
 	@:allow(haxeon.ui.core.ComponentScope) function componentScopeRebuilt(root:RenderNode):Void {
 		mountedScopeRoots.set(root.id.value, root);
@@ -906,18 +907,18 @@ class BuildContext {
 		return current == resolvedRoot;
 	}
 
-	@:allow(haxeon.ui.core.ComponentScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core
-		.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) @:allow(haxeon.ui.core
-		.SemanticsLabelBinding) function attachedToRoot(node:RenderNode,
+	@:allow(haxeon.ui.core.ComponentScope) @:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui
+		.core.LiveTextBinding) @:allow(haxeon.ui.core.StyleBinding) @:allow(haxeon.ui
+		.core.SemanticsLabelBinding) function attachedToRoot(node:RenderNode,
 			submittedRoot:Null<RenderNode>):Bool {
 		if (node == null || submittedRoot == null) return false;
 		while (node.parent != null) node = node.parent;
 		return node == currentRoot(submittedRoot);
 	}
 
-	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core
-		.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
+		.core.StyleBinding) @:allow(haxeon.ui
+		.core.SemanticsLabelBinding) function registerBinding(binding:NodeBinding):Void {
 		var list = bindings;
 		if (list == null) bindings = list = [];
 		binding.bindingSlot = list.length;
@@ -929,9 +930,9 @@ class BuildContext {
 		}
 	}
 
-	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core
-		.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
+		.core.StyleBinding) @:allow(haxeon.ui
+		.core.SemanticsLabelBinding) function unregisterBinding(binding:NodeBinding):Void {
 		var list = bindings;
 		var index = binding.bindingSlot;
 		if (list != null && index >= 0 && index < list.length && list[index] == binding) {
@@ -997,7 +998,9 @@ class BuildContext {
 
 	@:allow(haxeon.ui.core.UiContext) function retryBindings():Void {
 		var queue = pendingBindings;
-		if (queue != null) for (binding in queue) binding.retryAfterFailedFrame();
+		if (queue != null) {
+			for (binding in queue) binding.retryAfterFailedFrame();
+		}
 	}
 
 	/** Keeps the nodes of `node`'s subtree as priors for the frame comparison, except `root` itself when `skipRoot`. */
@@ -1009,8 +1012,10 @@ class BuildContext {
 		// meets as new; changed by what it read, it records its own priors when it runs.
 		if (node != root && componentScopeAt(node) != null) return;
 		if ((node != root || !skipRoot) && wasSubmitted(node)
-			&& !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
-			node);
+			&& !patchPriors.exists(node.id.value)) {
+			patchPriors.set(node.id.value,
+				node);
+		}
 		for (child in node.children) recordPriors(child, root, skipRoot);
 	}
 
@@ -1054,13 +1059,13 @@ class BuildContext {
 	 * root takes its caller's new modifier, so the next frame compares the change. Views never change submitted nodes:
 	 * they build them again, a scope at a time. Repeated calls before that frame keep the first state.
 	 */
-	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
+		.core.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) function recordPrior(node:RenderNode):Void {
 		if (inGeometryCallbacks)
 			throw Exception("A geometry callback changed a render node; change it while building, or in afterBuild");
 		if (node.editRecordedEpoch == editAnnounceEpoch) return;
 		node.editRecordedEpoch = editAnnounceEpoch;
-		if (RenderCost.enabled) RenderCost.edits.push(node.styleType == null ? "node" : node.styleType);
+		if (RenderCost.enabled) RenderCost.edits.push(node.styleType ?? "node");
 		retainedEdits.push(node);
 		retainedEditPriors.push(captureEditPrior(node, retainedEditEpoch));
 		retainedEditRevision++;
@@ -1087,13 +1092,14 @@ class BuildContext {
 		inline get return retainedEdits.length > 0;
 	}
 
-
 	/** Hands the frame comparison the prior state of edited nodes still in the submitted tree, and forgets the rest. */
 	internal function takeRetainedEdits(mounted:IntNodeMap<RenderNode>):Void {
 		for (index in 0...retainedEdits.length) {
 			var node = retainedEdits[index];
-			if (mounted.get(node.id.value) == node && !patchPriors.exists(node.id.value)) patchPriors.set(node.id.value,
-				retainedEditPriors[index]);
+			if (mounted.get(node.id.value) == node && !patchPriors.exists(node.id.value)) {
+				patchPriors.set(node.id.value,
+					retainedEditPriors[index]);
+			}
 		}
 		retainedEdits.truncate(0);
 		retainedEditPriors.truncate(0);
@@ -1112,10 +1118,10 @@ class BuildContext {
 
 	var touchEpoch:Int = 0;
 
-	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui.core
-		.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui.core
-		.RenderNode) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets.collections
-		.VirtualWindow) function touch(node:RenderNode):Void {
+	@:allow(haxeon.ui.core.NodeBinding) @:allow(haxeon.ui.core.LiveTextBinding) @:allow(haxeon.ui
+		.core.StyleBinding) @:allow(haxeon.ui.core.SemanticsLabelBinding) @:allow(haxeon.ui
+		.core.RenderNode) @:allow(haxeon.ui.widgets.collections.VirtualList) @:allow(haxeon.ui.widgets
+		.collections.VirtualWindow) function touch(node:RenderNode):Void {
 		if (node.touchedEpoch == touchEpoch) return;
 		node.touchedEpoch = touchEpoch;
 		frameTouched.push(node);
@@ -1172,9 +1178,11 @@ class BuildContext {
 		rootSlot.pruneIds(idKeep);
 		idKeep.clear();
 		stateStore.prunePathsWithRetained(mounted, retained);
-		if (releasedKept.size() > 0) for (identity in releasedKept.keys()) {
-			var held = releasedKept.get(identity);
-			if (held == null || !stateStore.holdsAny(held)) releasedKept.remove(identity);
+		if (releasedKept.size() > 0) {
+			for (identity in releasedKept.keys()) {
+				var held = releasedKept.get(identity);
+				if (held == null || !stateStore.holdsAny(held)) releasedKept.remove(identity);
+			}
 		}
 		prunedIdCount = rootSlot.cachedIds();
 		prunedScopeEntries = rootSlot.cachedEntries() - prunedIdCount;
@@ -1214,7 +1222,7 @@ class BuildContext {
 	}
 
 	/** Runs `build` in the slot `key` of the slot building now: how a widget gives one of its parts ids of its own. */
-	internal function withSlot<T>(key:Key, build:Void->T):T return withSlotAt(slot.child(key), build);
+	internal function withSlot<T>(key:Key, build:() -> T):T return withSlotAt(slot.child(key), build);
 
 	/** Claim a widget root inside its key, restoring the parent slot even if ID validation fails. */
 	internal function keyedRootId(key:Key, localKey:String):NodeId {
@@ -1271,7 +1279,9 @@ class BuildContext {
 		if (owner != null) {
 			if (wasSubmitted(node)) recordPrior(node);
 			owner.addModifier(modifier);
-		} else modifier.apply(node);
+		} else {
+			modifier.apply(node);
+		}
 		return node;
 	}
 
@@ -1293,7 +1303,6 @@ class BuildContext {
 		}
 	}
 
-
 	/** Capture inherited values on the native owner, with no mount-path build closures or layout wrapper. */
 	public function mountComponent(component:ScopedView):RenderNode {
 		var key = component.kind().name;
@@ -1305,7 +1314,7 @@ class BuildContext {
 		// Widget IDs occupy the positive 31-bit namespace. Native owners use the
 		// negative half, so a stateful body can use its own root ID independently.
 		var identity = resolveId("slot");
-		var rootId = pendingScopeRootId == null ? identity : pendingScopeRootId;
+		var rootId = pendingScopeRootId ?? identity;
 		pendingScopeRootId = null;
 		var previous = mountedScopes.get(identity.value);
 		if (previous != null && previous.placedRun == bodyRun)
@@ -1359,8 +1368,12 @@ class BuildContext {
 			removeComponentScope(owner);
 			// A failed description did not replace the mounted instance. Its distinct
 			// lifetime ticket must still be touched before the frame's resource sweep.
-			for (scope in componentScopes) if (!scope.disposed
-				&& scope.mounted && scope.sameSlot(owner)) stateStore.touchScope(scope.resourceId);
+			for (scope in componentScopes) {
+				if (!scope.disposed
+					&& scope.mounted && scope.sameSlot(owner)) {
+					stateStore.touchScope(scope.resourceId);
+				}
+			}
 			throw error;
 		}
 		var mountedRoot = owner.root;
@@ -1467,7 +1480,9 @@ class BuildContext {
 			if (field == null) {
 				disagree('$kind:equal', '$kind built its body again although every field of its description is equal');
 				":equal";
-			} else '.$field';
+			} else {
+				'.$field';
+			}
 			#else
 			":inputs";
 			#end
@@ -1479,8 +1494,10 @@ class BuildContext {
 	function explainKept(kind:String, before:View, after:ScopedView):Void {
 		#if haxeon_ui_explain_rebuilds
 		var field = DescriptionFields.firstUnequal(before, after);
-		if (field != null) disagree('$kind.$field',
-			'$kind kept its body although field $field of its description differs');
+		if (field != null) {
+			disagree('$kind.$field',
+				'$kind kept its body although field $field of its description differs');
+		}
 		#end
 	}
 
@@ -1553,7 +1570,6 @@ class BuildContext {
 		if (componentScopeIndex.get(owner.resourceId.rawValue) >= 0) disposedScopeQueue.push(owner);
 	}
 
-
 	/** The scope of the component whose body is running; for a component's body. */
 	internal function runningScope():ComponentScope {
 		var current = activeComponentScope;
@@ -1622,8 +1638,10 @@ class BuildContext {
 		defer {
 			if (!completed) {
 				// Failed bodies must keep the reads that can make the next attempt succeed.
-				for (index in dependencyMark...capture.pendingCount()) owner.trackField(capture.pendingSourceAt(index),
-					capture.pendingFieldBitAt(index));
+				for (index in dependencyMark...capture.pendingCount()) {
+					owner.trackField(capture.pendingSourceAt(index),
+						capture.pendingFieldBitAt(index));
+				}
 				stateStore.finishUsage(marker);
 			}
 			capture.truncate(dependencyMark);
@@ -1645,8 +1663,10 @@ class BuildContext {
 		owner.builtStyleRevision = styleRevision;
 		owner.builtWidth = viewportWidth;
 		owner.builtHeight = viewportHeight;
-		for (index in dependencyMark...capture.pendingCount()) owner.trackField(capture.pendingSourceAt(index),
-			capture.pendingFieldBitAt(index));
+		for (index in dependencyMark...capture.pendingCount()) {
+			owner.trackField(capture.pendingSourceAt(index),
+				capture.pendingFieldBitAt(index));
+		}
 		var ownedIds = stateStore.usageMarker() == marker ? null : stateStore.usedIdsSince(marker,
 			stateStore.ownedStateIds(ResourceId.scope(owner.resourceId)));
 		stateStore.setOwnedStates(ResourceId.scope(owner.resourceId), ownedIds);
@@ -1689,8 +1709,9 @@ class BuildContext {
 			if (created is Disposable) {
 				var disposable:Disposable = cast created;
 				stateStore.onUnmount(id, disposable.dispose);
-			} else
+			} else {
 				stateStore.trackUnmount(id);
+			}
 			return created;
 		}
 		stateStore.touch(id);
@@ -1744,11 +1765,19 @@ class BuildContext {
 	 */
 	internal function hasPendingBindings(root:RenderNode):Bool {
 		var queue = pendingBindings;
-		if (queue != null) for (binding in queue) if (binding.isPendingUnder(root)) return true;
+		if (queue != null) {
+			for (binding in queue) {
+				if (binding.isPendingUnder(root)) return true;
+			}
+		}
 		var reapply = reapplyBindings;
-		if (reapply != null) for (binding in reapply) if (!binding.disposed && binding.needsReapply()) {
-			var node = binding.boundNode();
-			if (node != null && attachedToRoot(node, root)) return true;
+		if (reapply != null) {
+			for (binding in reapply) {
+				if (!binding.disposed && binding.needsReapply()) {
+					var node = binding.boundNode();
+					if (node != null && attachedToRoot(node, root)) return true;
+				}
+			}
 		}
 		return false;
 	}
@@ -1769,7 +1798,9 @@ class BuildContext {
 
 	/** A pending cached body waits for remount without requesting work while hidden. */
 	internal function hasPendingComponentScopes():Bool {
-		for (owner in pendingScopes) if (owner.mounted && owner.pending) return true;
+		for (owner in pendingScopes) {
+			if (owner.mounted && owner.pending) return true;
+		}
 		return false;
 	}
 
@@ -1815,8 +1846,9 @@ class BuildContext {
 		for (owner in componentScopes) {
 			var ownerRoot = owner.root;
 			if (!owner.disposed && owner.mounted
-				&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot)))
+				&& (ownerRoot == null || !attachedToResolvedRoot(ownerRoot, resolvedRoot))) {
 				candidates.push(owner);
+			}
 		}
 		settleDetachedCandidates(candidates);
 	}
@@ -1865,7 +1897,9 @@ class BuildContext {
 		if (candidates.length == 0) return;
 		// Pending ancestors can adopt cached children; sweep only after structure settles.
 		if (stateStore.frameActive || buildFeedbackRequested) {
-			for (owner in candidates) if (!owner.disposed && owner.mounted) owner.mounted = false;
+			for (owner in candidates) {
+				if (!owner.disposed && owner.mounted) owner.mounted = false;
+			}
 			candidates.truncate(0);
 			return;
 		}
@@ -1874,11 +1908,13 @@ class BuildContext {
 		while (disposed) {
 			disposed = false;
 			var detached = false;
-			for (owner in candidates) if (!owner.disposed && owner.mounted) {
-				detached = true;
-				if (owner.retainedByParent()) continue;
-				owner.dispose();
-				disposed = true;
+			for (owner in candidates) {
+				if (!owner.disposed && owner.mounted) {
+					detached = true;
+					if (owner.retainedByParent()) continue;
+					owner.dispose();
+					disposed = true;
+				}
 			}
 			// Only detached scopes kept by a parent still need the unmount pass.
 			if (!detached) {
@@ -1886,7 +1922,9 @@ class BuildContext {
 				return;
 			}
 		}
-		for (owner in candidates) if (!owner.disposed && owner.mounted) owner.mounted = false;
+		for (owner in candidates) {
+			if (!owner.disposed && owner.mounted) owner.mounted = false;
+		}
 		candidates.truncate(0);
 	}
 
@@ -1948,7 +1986,7 @@ class BuildContext {
 	@:allow(haxeon.ui.core.ComponentScope)
 	function acquireScopeChildren():Array<RenderNode> {
 		var buffer = spareScopeChildren.pop();
-		return buffer == null ? [] : buffer;
+		return buffer ?? [];
 	}
 
 	@:allow(haxeon.ui.core.ComponentScope)
@@ -2023,14 +2061,16 @@ class BuildContext {
 			if (owner.root == node) mountedScopeRoots.set(node.id.value, node);
 			parent = owner;
 		}
-		for (child in node.children) if (child.mayContainScope) adoptComponentScopes(child, parent);
+		for (child in node.children) {
+			if (child.mayContainScope) adoptComponentScopes(child, parent);
+		}
 	}
 
 	/**
 	 * Runs `build` in `target`, taken from `currentSlot` by a body that built earlier, rather than in the slot building
 	 * now: a subtree placed anywhere below that body keeps one identity, and its state, wherever it moves.
 	 */
-	internal function withSlotAt<T>(target:Slot, build:Void->T):T {
+	internal function withSlotAt<T>(target:Slot, build:() -> T):T {
 		var previous = slot;
 		slot = target;
 		defer slot = previous;
@@ -2043,14 +2083,14 @@ class BuildContext {
 	var activeObserved:Dependencies;
 
 	/** Runs a build or getter as a read-only reactive tracking scope. */
-	public function trackReads<T>(run:Void->T):T return ReactiveRuntime.withTracking(activeObserved, run);
+	public function trackReads<T>(run:() -> T):T return ReactiveRuntime.withTracking(activeObserved, run);
 
 	/** Marks the current dependency log for a retained subtree. */
 	public function dependencyMarker():Int return activeObserved.dependencyMarker();
 
 	/** Captures tracked reads since the marker into a reusable retained dependency record. */
 	public function dependenciesSince(marker:Int, ?target:Dependencies):Dependencies {
-		var result = target == null ? Dependencies() : target;
+		var result = target ?? Dependencies();
 		result.replaceSlice(activeObserved, marker);
 		return result;
 	}
@@ -2076,7 +2116,9 @@ class BuildContext {
 		var owner = mountedScopes.get(identity);
 		if (owner == null || owner.disposed) {
 			var held = releasedKept.get(identity);
-			if (held != null) for (id in held) stateStore.retainResource(id);
+			if (held != null) {
+				for (id in held) stateStore.retainResource(id);
+			}
 			return null;
 		}
 		stateStore.retainResource(ResourceId.scope(owner.resourceId));
@@ -2120,7 +2162,7 @@ class BuildContext {
 	 * change runs it alone, after the frame's structure settles, editing only `node`; the body is not run again. Each run
 	 * starts again from the body's style. Structure, handlers, semantics and hit testing stay with the body.
 	 */
-	public function bindStyle(node:RenderNode, escaping write:BoundStyle->Void):Void {
+	public function bindStyle(node:RenderNode, escaping write:(BoundStyle) -> Void):Void {
 		if (node == null || write == null) throw Exception("A style binding needs a node and a function");
 		var binding:StyleBinding = cast nodeBinding(id("style-binding:" + node.id.value),
 			() -> StyleBinding(this));
@@ -2128,7 +2170,7 @@ class BuildContext {
 	}
 
 	/** Binds the accessibility label of `node` to `read`, updating it in place without rebuilding the component body. */
-	public function bindSemanticsLabel(node:RenderNode, escaping read:Void->String):Void {
+	public function bindSemanticsLabel(node:RenderNode, escaping read:() -> String):Void {
 		if (node == null || read == null) throw Exception("A semantics label binding needs a node and a getter");
 		var binding:SemanticsLabelBinding = cast nodeBinding(id("label-binding:" + node.id.value),
 			() -> SemanticsLabelBinding(this));
@@ -2139,7 +2181,7 @@ class BuildContext {
 	 * The live text binding of the text keyed `key` in the current slot, made by its first build with `read` and released
 	 * with its node: a per-node binding, which is not component state (ADR 0044).
 	 */
-	internal function liveTextBinding(key:String, escaping read:Void->haxeon.ui.StyledText):LiveTextBinding {
+	internal function liveTextBinding(key:String, escaping read:() -> haxeon.ui.StyledText):LiveTextBinding {
 		return cast nodeBinding(id("bound-text:" + key), () -> LiveTextBinding(read, this));
 	}
 
@@ -2147,12 +2189,14 @@ class BuildContext {
 	 * The per-node binding stored under `id`, made by `create` on its first build and disposed when no build touches it:
 	 * the one primitive behind style, label and live-text bindings (ADR 0044).
 	 */
-	function nodeBinding(id:NodeId, create:Void->NodeBinding):NodeBinding {
+	function nodeBinding(id:NodeId, create:() -> NodeBinding):NodeBinding {
 		if (!stateStore.contains(id)) {
 			var value = create();
 			stateStore.initialize(id, value);
 			stateStore.onUnmount(id, value.dispose);
-		} else stateStore.touch(id);
+		} else {
+			stateStore.touch(id);
+		}
 		var stored = stateStore.value(id);
 		if (stored == null) throw Exception('Node binding has not been initialized for ${stateStore.describe(id)}');
 		return cast stored;

@@ -79,7 +79,7 @@ class DigestStore {
 	#end
 
 	/** Seconds since the epoch, for dropping old entries; replaceable so a test can age the store. */
-	public var clock:Void->Float = Sys.time;
+	public var clock:() -> Float = Sys.time;
 
 	public function new(path:String) {
 		this.path = path;
@@ -324,8 +324,8 @@ class DigestStore {
 		if (current != null)
 			return current;
 		var read:Null<Bytes> = try File.getBytes(path) catch (_:haxe.Exception) null;
-		var records = read != null && read.length >= HEADER_BYTES && (read.length - HEADER_BYTES) % RECORD_BYTES == 0
-			&& read.getString(0, HEADER_BYTES) == HEADER ? read : Bytes.alloc(HEADER_BYTES);
+		var records = (read != null && read.length >= HEADER_BYTES && (read.length - HEADER_BYTES) % RECORD_BYTES == 0
+			&& read.getString(0, HEADER_BYTES) == HEADER) ? read : Bytes.alloc(HEADER_BYTES);
 		stored = records;
 		storedCount = Std.int((records.length - HEADER_BYTES) / RECORD_BYTES);
 		used = Bytes.alloc(storedCount);

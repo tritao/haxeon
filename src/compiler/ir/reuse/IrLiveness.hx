@@ -135,7 +135,8 @@ class IrLiveness {
 				put = true;
 				changed = [added.name];
 				return;
-			} else if (midCur == 0 && midPrev == 1) {
+			}
+			if (midCur == 0 && midPrev == 1) {
 				var removedId = keys[prefixLen];
 				kind.put(database, removedId, Unreached);
 				var now = keys.copy();

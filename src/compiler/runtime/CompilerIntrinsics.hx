@@ -6,12 +6,12 @@ import compiler.types.Type.CompilerType;
 
 /** Native operations emitted directly by primitive and language lowering. */
 class CompilerIntrinsics {
-	public static inline var VERSION:Int = 1;
+	public static inline final VERSION:Int = 1;
 
 	/**
 		Whether intrinsic `name` only reads its operands or allocates fresh values, as its definition says (`pureNative`).
 		Calls that can reach user code (`__std_string` and `__dynamic_equal` may run `toString` or comparisons) are not.
-	**/
+	 **/
 	public static function isPure(name:String):Bool
 		return name == compiler.ir.IrReferenceIdentity.NAME || pureNames.exists(name);
 

@@ -365,8 +365,8 @@ class HxiTypeEmitter {
 								arrayRead = arrayIsHandle
 									? 'cast ${model.name}.__hxi_struct_get${arrayAccess}(this, $fieldOffset + index * $stride)'
 									: '${model.name}.__hxi_struct_get${arrayAccess}(this, $fieldOffset + index * $stride)',
-								arrayWrite = arrayIsHandle
-									|| abi.isEnumValue(abi.classify(array.element)) ? "value.rawValue" : "value";
+								arrayWrite = (arrayIsHandle
+									|| abi.isEnumValue(abi.classify(array.element))) ? "value.rawValue" : "value";
 							var nativeMask = HxiCNativeEmitter.nativeFlagsMask(abi.classify(array.element), abi);
 							if (nativeMask != null)
 								arrayRead = HxiCNativeEmitter.nativeFlagsRead(element.haxeType, arrayRead, nativeMask);
@@ -442,8 +442,8 @@ class HxiTypeEmitter {
 							readExpression = isHandle
 								? 'cast ${model.name}.__hxi_struct_get${access}(this, $fieldOffset)'
 								: '${model.name}.__hxi_struct_get${access}(this, $fieldOffset)',
-							writeExpression = isHandle
-								|| abi.isEnumValue(abi.classify(field.type)) ? "value.rawValue" : "value";
+							writeExpression = (isHandle
+								|| abi.isEnumValue(abi.classify(field.type))) ? "value.rawValue" : "value";
 						var nativeMask = HxiCNativeEmitter.nativeFlagsMask(abi.classify(field.type), abi);
 						if (nativeMask != null)
 							readExpression = HxiCNativeEmitter.nativeFlagsRead(value.haxeType, readExpression,

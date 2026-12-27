@@ -24,7 +24,7 @@ abstract StyledText(StyledTextValue) {
 	 * (`of`, `plain`, `span`), which needs no offsets.
 	 */
 	public function new(text:String, ?spans:Array<TextSpan>) {
-		var value = text == null ? "" : text;
+		var value = text ?? "";
 		var count = value.codePointCount();
 		if (spans != null && spans.length > 0) {
 			var previous = 0;
@@ -41,7 +41,7 @@ abstract StyledText(StyledTextValue) {
 
 	/** A string as styled text with no spans. */
 	@:from public static inline function fromString(text:String):StyledText
-		return cast StyledTextValue(text == null ? "" : text, null, 0, 0, -1);
+		return cast StyledTextValue(text ?? "", null, 0, 0, -1);
 
 	/** Styled text that starts with `text`, unstyled; append to it with `plain` and `span`. */
 	public static inline function of(text:String = ""):StyledText
@@ -63,12 +63,10 @@ abstract StyledText(StyledTextValue) {
 		inline get return this.text();
 	}
 
-
 	/** The spans, sorted and disjoint; null for text with none. */
 	public var spans:Null<Array<TextSpan>> {
 		inline get return this.spans();
 	}
-
 
 	/** Whether the text has no spans. */
 	public inline function isPlain():Bool
@@ -159,14 +157,22 @@ abstract StyledText(StyledTextValue) {
 	/** Whether any span is a link. */
 	public function hasLinks():Bool {
 		var spans = this.spans();
-		if (spans != null) for (span in spans) if (span.link != null) return true;
+		if (spans != null) {
+			for (span in spans) {
+				if (span.link != null) return true;
+			}
+		}
 		return false;
 	}
 
 	/** Whether any span is an inline icon. */
 	public function hasIcons():Bool {
 		var spans = this.spans();
-		if (spans != null) for (span in spans) if (span.icon != null) return true;
+		if (spans != null) {
+			for (span in spans) {
+				if (span.icon != null) return true;
+			}
+		}
 		return false;
 	}
 
@@ -216,8 +222,9 @@ struct StyledTextValue implements Equatable {
 		if (spanCount == 0) return true;
 		var mine = parts, theirs = other.parts;
 		if (mine == null || theirs == null) return false;
-		for (index in 0...spanCount)
+		for (index in 0...spanCount) {
 			if (mine.spans[index] != theirs.spans[index]) return false;
+		}
 		return true;
 	}
 }

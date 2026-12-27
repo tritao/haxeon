@@ -68,7 +68,9 @@ import std.test.Expect;
 		|| root.style.positioning != LayoutPositioning.Absolute || !root.hitTestSelf
 		|| root.children.length != 3 || root.style.zIndex != 9
 		|| !control.focusable || control.semantics != semantics
-		|| decoration.builds != 1) return Expect.fail("check 1");
+		|| decoration.builds != 1) {
+		return Expect.fail("check 1");
+	}
 	var events = new EventDispatcher(new FocusManager(), context.interactionStates);
 	events.setRoot(root);
 	events.focusEvent(control.id, UiEventKind.Focus);
@@ -77,7 +79,9 @@ import std.test.Expect;
 	var owner = context.componentScopeAt(control);
 	if (owner == null || owner.root != root) return Expect.fail("check 2");
 	if (context.componentScopeAt(extra) != null || owner.owns(extra)
-		|| !owner.owns(root.children[0])) return Expect.fail("check 13");
+		|| !owner.owns(root.children[0])) {
+		return Expect.fail("check 13");
+	}
 	context.interactionStates.set(control.id, StyleState.Hovered);
 	// The state write wakes the body that styled itself from it.
 	if (!owner.pending) return Expect.fail("check 31");
@@ -92,7 +96,9 @@ import std.test.Expect;
 		|| refreshedSemantics.actions != semantics.actions || !refreshed.states.contains(StyleState.Hovered)
 		|| decoration.builds != 2 || root.children.length != 3 || root.children[2] != extra
 		|| extra.parent != root || root.style.width.value != 150
-		|| root.style.zIndex != 9) return Expect.fail("check 3");
+		|| root.style.zIndex != 9) {
+		return Expect.fail("check 3");
+	}
 	events.setRoot(root);
 	events.focusEvent(refreshed.id, UiEventKind.Focus);
 	events.focusEvent(refreshed.id, UiEventKind.Blur);
@@ -101,7 +107,9 @@ import std.test.Expect;
 	var disabled = new Button("Disabled", enabled: false).build(context).node();
 	store.endFrame();
 	if (disabled.enabled || disabled.focusable
-		|| !disabled.states.contains(StyleState.Disabled)) return Expect.fail("check 4");
+		|| !disabled.states.contains(StyleState.Disabled)) {
+		return Expect.fail("check 4");
+	}
 	var parentBuilds = 0, parentEnabled = new Signal<Bool>(true);
 	var parent = new TrackedScope("cached-button-parent", () -> {
 		parentBuilds++;
@@ -122,7 +130,9 @@ import std.test.Expect;
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Hovered)
-		|| reusedRoot.style.width.value != 150) return Expect.fail("check 8");
+		|| reusedRoot.style.width.value != 150) {
+		return Expect.fail("check 8");
+	}
 	context.interactionStates.set(cachedControl.id, StyleState.Focused);
 	// The state write wakes the body that styled itself from it.
 	if (!cachedOwner.pending) return Expect.fail("check 31");
@@ -132,7 +142,9 @@ import std.test.Expect;
 	store.endFrame();
 	if (parentBuilds != 1 || reusedRoot != context.currentRoot(cachedRoot)
 		|| !reusedRoot.states.contains(StyleState.Focused)
-		|| reusedRoot.style.width.value != 120) return Expect.fail("check 10");
+		|| reusedRoot.style.width.value != 120) {
+		return Expect.fail("check 10");
+	}
 	parentEnabled.value = false;
 	context.beginFrame();
 	var changedRoot = context.trackReads(() -> parent.build(context).node());

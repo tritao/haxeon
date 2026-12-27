@@ -77,7 +77,7 @@ class Worker {
 			callback();
 			return value.red;
 		}
-			catch (error:Dynamic) {
+		catch (error:Dynamic) {
 			if (error != "expected") throw error;
 			return value.red;
 		}
@@ -87,7 +87,7 @@ class Worker {
 			callback();
 			return value.flag && value.large == Int64.make(1, 5) ? value.count : -1;
 		}
-			catch (error:Dynamic) {
+		catch (error:Dynamic) {
 			if (error != "expected") throw error;
 			return value.count;
 		}
@@ -97,7 +97,7 @@ class Worker {
 			callback();
 			return value.number + value.text.length;
 		}
-			catch (error:Dynamic) {
+		catch (error:Dynamic) {
 			if (error != "expected") throw error;
 			return value.number;
 		}
@@ -107,7 +107,7 @@ class Worker {
 			callback();
 			return cast value.value;
 		}
-			catch (error:Dynamic) {
+		catch (error:Dynamic) {
 			if (error != "expected") throw error;
 			return cast value.value;
 		}
@@ -118,7 +118,7 @@ class Worker {
 			callback();
 			return cast value.value;
 		}
-			catch (error:Dynamic) {
+		catch (error:Dynamic) {
 			if (error != "expected") throw error;
 			return cast value.value;
 		}
@@ -129,7 +129,7 @@ class Worker {
 			value.unsigned = cast 257;
 			return (cast value.signed:Int) * 10 + (cast value.unsigned:Int);
 		}
-			catch (_:Dynamic) {
+		catch (_:Dynamic) {
 			return 0;
 		}
 	}

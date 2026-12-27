@@ -7,7 +7,7 @@ import sys.io.File;
 	without @initial_capacity), fixed-capacity arrays and ordinary output
 	slots, mixed freely. The program returns 42, or the number of the first
 	failed check.
-**/
+ **/
 class HxiOutputsMain {
 	static function main():Void {
 		var output = Sys.args()[0],

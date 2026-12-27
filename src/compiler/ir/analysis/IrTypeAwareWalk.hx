@@ -131,8 +131,7 @@ class IrTypeAwareWalk {
 			if (kept != null) {
 				if (stageMemos.checks
 					&& !sameSymbolSets(referenced(key, null, functions, targets, roots, transitive, null), kept))
-					throw new compiler.core
-						.InternalError('--check-reuse: the walk ${key.name()} reused references that differ from walking now');
+					throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} reused references that differ from walking now');
 				return kept.copy();
 			}
 			session.begin(stageMemos.database);
@@ -275,8 +274,7 @@ class IrTypeAwareWalk {
 		if (kept != null) {
 			if (stageMemos.checks
 				&& !sameResult(run(program, roots, null, false, keepCreatedClassMethods, classDependencies), kept))
-				throw new compiler.core
-					.InternalError('--check-reuse: the walk ${key.name()} reused a result that differs from walking the program now');
+				throw new compiler.core.InternalError('--check-reuse: the walk ${key.name()} reused a result that differs from walking the program now');
 			return kept;
 		}
 		memo.begin(stageMemos.database);
@@ -771,8 +769,7 @@ private class IrTypeAwareWalkState {
 			case IrEdgeKind.Thrown:
 				stringUsed = true;
 			default:
-				throw new compiler.core
-					.InternalError('The type-aware walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
+				throw new compiler.core.InternalError('The type-aware walk follows no edge of kind ${(IrEdges.kindOf(edge) : Int)}');
 		}
 
 	/** A call of an enum's box or view helper before the helper exists is the typed operation that asks for it. */

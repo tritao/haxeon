@@ -87,7 +87,7 @@ internal class DockWorkspaceInteraction implements Observable {
 				if (outerZone != null && model.canDockOuter(dragged, outerZone))
 					next = DockDropPreview(dragged, dragged, outerZone, true);
 			}
-			if (next == null)
+			if (next == null) {
 				for (pane in dropTargets.panes) {
 					var target = pane.target;
 					if (pane.released || target == null)
@@ -99,8 +99,9 @@ internal class DockWorkspaceInteraction implements Observable {
 						break;
 					}
 				}
+			}
 		}
-		if (preview == null && next != null || preview != null && !preview.same(next)) {
+		if ((preview == null && next != null) || (preview != null && !preview.same(next))) {
 			preview = next;
 		}
 	}
@@ -127,12 +128,13 @@ internal class DockDropTargets {
 	/** Adds the targets of a pane whose body is building; a pane that was built before keeps its place. */
 	public function addPane(pane:DockPaneTargets):Void {
 		var index = 0;
-		while (index < panes.length)
+		while (index < panes.length) {
 			if (panes[index].released)
 				panes.splice(index, 1);
 			else
 				index++;
-		if (panes.indexOf(pane) < 0)
+		}
+		if (!panes.contains(pane))
 			panes.push(pane);
 	}
 
@@ -197,11 +199,12 @@ internal class DockPaneTargets implements Disposable {
 
 	/** Registers one tab header as a precise before/after reorder target; a header built again replaces its last one. */
 	public function addTabTarget(next:DockTabDropTarget):Void {
-		for (index in 0...tabTargets.length)
+		for (index in 0...tabTargets.length) {
 			if (tabTargets[index].targetPanelId == next.targetPanelId) {
 				tabTargets[index] = next;
 				return;
 			}
+		}
 		tabTargets.push(next);
 	}
 

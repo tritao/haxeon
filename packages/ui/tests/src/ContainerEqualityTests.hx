@@ -60,6 +60,7 @@ class PlainView implements View {
 		return Expect.fail("a new item builder is equal");
 	var cell = (row:Int, column:Int) -> (Text('$row,$column'):View);
 	if (VirtualGrid(4, 3, 20.0, 40.0, cell, onCellActivate: (_, _) -> {})
-		!= VirtualGrid(4, 3, 20.0, 40.0, cell, onCellActivate: (_, _) -> {}))
+		!= VirtualGrid(4, 3, 20.0, 40.0, cell, onCellActivate: (_, _) -> {})) {
 		Expect.fail("a grid with a new callback differs");
+	}
 }

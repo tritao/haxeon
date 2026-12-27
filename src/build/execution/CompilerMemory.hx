@@ -107,7 +107,7 @@ class CompilerMemory {
 	}
 
 	/** Notes that a compile of `output` expected to take `expected` runs, until the result is called. */
-	public static function reserve(directory:String, output:String, expected:Float):Void->Void {
+	public static function reserve(directory:String, output:String, expected:Float):() -> Void {
 		#if haxeon
 		// A client that looks for abandoned files can hold a new file's lock for a moment: another name is taken then.
 		for (_ in 0...8) {

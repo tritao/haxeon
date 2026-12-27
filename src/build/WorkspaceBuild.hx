@@ -2,7 +2,6 @@ package build;
 
 import build.BuildEnvironment.BuildProfile;
 import build.LoweringContext;
-import build.PlanLowerer;
 import build.WorkspaceManifest.WorkspaceProject;
 import build.execution.ActionId;
 import build.execution.ActionMerge;
@@ -73,7 +72,7 @@ class LoweredWorkspace {
  */
 class WorkspaceBuild {
 	public static function lower(workspace:WorkspaceManifest, projects:Array<WorkspaceProject>,
-			resolve:String->ResolvedProject, home:String,
+			resolve:(String) -> ResolvedProject, home:String,
 			defines:Array<String>, checkOnly:Bool = false,
 			warningsAsErrors:Bool = false):LoweredWorkspace {
 		var environment = new BuildEnvironment(workspace.root, workspace.buildRoot, BuildProfile.Debug),

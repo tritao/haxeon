@@ -7,10 +7,6 @@ import haxeon.platform.event.EventSubscription;
 import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.Surface;
-import haxeon.platform.window.SurfaceOptions;
-import haxeon.platform.window.WebView;
-import haxeon.platform.window.WebViewOptions;
-import haxeon.platform.window.WindowDecorationRegion;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Handle;
 import nativekit.ffi.NativeKitTypes.InputAction;
@@ -43,7 +39,7 @@ class Window implements Disposable {
 	}
 
 	/** Receives keys for this window in registration order. Return true to handle a key. */
-	public function onKey(escaping handler:Key->Int->InputAction->Modifiers->Bool):EventSubscription {
+	public function onKey(escaping handler:(Key, Int, InputAction, Modifiers) -> Bool):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onKey", "Key handler is required");
@@ -54,7 +50,7 @@ class Window implements Disposable {
 	}
 
 	/** Observes a close request from this window. */
-	public function onClose(escaping handler:Void->Void):EventSubscription {
+	public function onClose(escaping handler:() -> Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onClose", "Close handler is required");
@@ -67,7 +63,7 @@ class Window implements Disposable {
 	}
 
 	/** Observes changes to the window's logical client size. */
-	public function onResize(escaping handler:Int->Int->Void):EventSubscription {
+	public function onResize(escaping handler:(Int, Int) -> Void):EventSubscription {
 		ensureCanCreate();
 		if (handler == null)
 			throw BindingError.invalidArgument("Window.onResize", "Resize handler is required");
@@ -114,7 +110,7 @@ class Window implements Disposable {
 	}
 
 	/** Registers an adapter-owned child that must be released before this window. */
-	public function registerDependent(escaping dispose:Void->Void):DisposalRegistration {
+	public function registerDependent(escaping dispose:() -> Void):DisposalRegistration {
 		ensureCanCreate();
 		return children.register(dispose);
 	}
@@ -133,7 +129,7 @@ class Window implements Disposable {
 		}
 		disposing = false;
 		disposed = true;
-		if (owner != null) owner.detach();
+		owner?.detach();
 	}
 
 	/** Whether it has been disposed. */
@@ -145,8 +141,10 @@ class Window implements Disposable {
 
 	function ensureCanCreate():Void {
 		ensureLive();
-		if (disposing) throw BindingError.invalidState("Window.ensureCanCreate",
-			"Cannot create children while a NativeKit window is being disposed");
+		if (disposing) {
+			throw BindingError.invalidState("Window.ensureCanCreate",
+				"Cannot create children while a NativeKit window is being disposed");
+		}
 	}
 
 	function ensureLive():Void {

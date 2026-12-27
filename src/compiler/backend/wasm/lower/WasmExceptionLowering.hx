@@ -84,8 +84,8 @@ class WasmExceptionLowering {
 						default: throw new InternalError("Wasm exception lowering lost a catch tag");
 					};
 					// Inside the legacy catch, label 0 is the try itself; a clause's labels start outside the try_table.
-					var forwardsTo = endIndex == catchIndex + 2
-						&& tryResult == null ? switch instructions[catchIndex + 1] {
+					var forwardsTo = (endIndex == catchIndex + 2
+						&& tryResult == null) ? switch instructions[catchIndex + 1] {
 							case Br(depth) if (depth > 0): depth - 1;
 							default: -1;
 						} : -1;

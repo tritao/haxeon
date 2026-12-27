@@ -737,8 +737,8 @@ class LspFeatureHandlers {
 				parameters: [for (index in 0...value.parameters.length)
 					{
 						label: value.parameters[index],
-						documentation: value.parameterDocumentation == null
-							|| value.parameterDocumentation[index] == null ? null : {
+						documentation: (value.parameterDocumentation == null
+							|| value.parameterDocumentation[index] == null) ? null : {
 								kind: "markdown",
 								value: value.parameterDocumentation[index]
 							}
@@ -777,8 +777,8 @@ class LspFeatureHandlers {
 					"Definition could not be resolved because analysis failed: " + protocol.foregroundAnalysisFailure);
 			return null;
 		}
-		return location.stale == true
-			|| LspProtocol.placeholderPath(location.path) ? null : protocol.locationJson(location.path,
+		return (location.stale == true
+			|| LspProtocol.placeholderPath(location.path)) ? null : protocol.locationJson(location.path,
 			location.span.start, location.span.end, location.span.file);
 	}
 
@@ -795,8 +795,8 @@ class LspFeatureHandlers {
 			if (location == null && !local.isCurrent(path) && protocol.foregroundAnalysisFailure != null)
 				throw new LspRequestError(-32801,
 					"Type information is unavailable because analysis failed: " + protocol.foregroundAnalysisFailure);
-			return location == null || location.stale == true
-				|| LspProtocol.placeholderPath(location.path) ? null : protocol.locationJson(location.path,
+			return (location == null || location.stale == true
+				|| LspProtocol.placeholderPath(location.path)) ? null : protocol.locationJson(location.path,
 				location.span.start, location.span.end, location.span.file);
 		});
 	}
@@ -868,7 +868,8 @@ class LspFeatureHandlers {
 		var bytes = source.bytes, start = ByteOffset.min(position, ByteOffset.endOf(source)).toInt();
 		while (start > 0) {
 			var code = bytes.get(start - 1);
-			if (!(code >= 65 && code <= 90 || code >= 97 && code <= 122 || code >= 48 && code <= 57 || code == 95))
+			if (!((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57)
+				|| code == 95))
 				break;
 			start--;
 		}

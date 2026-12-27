@@ -20,7 +20,7 @@ class BuildSession {
 	 * compile, so its worker (perhaps a new one, after the old one exited) has not compiled the program; this lets it
 	 * resume the module's history and type the program while the app starts, instead of on the first edit.
 	 */
-	public var liveWarmup:Null<Void->Int> = null;
+	public var liveWarmup:Null<() -> Int> = null;
 
 	/** Whether this session's builds have sent the live compile to a compiler. */
 	public var liveCompiled = false;
@@ -58,7 +58,7 @@ class BuildSession {
 	}
 
 	/** Leaves `work` for the next time the watch is idle, replacing what was left under `key`. */
-	public function whenIdle(key:String, @:escaping work:Void->Void):Void {
+	public function whenIdle(key:String, @:escaping work:() -> Void):Void {
 		if (!idleWork.exists(key))
 			idleOrder.push(key);
 		idleWork.set(key, work);
@@ -67,7 +67,7 @@ class BuildSession {
 	/**
 		Runs the work builds left, in the order it was first left. The watch calls it when no save is pending and the sources are
 		as the last build found them, and when it ends.
-	**/
+	 **/
 	public function runIdleWork():Void {
 		var keys = idleOrder.splice(0, idleOrder.length);
 		for (key in keys) {
@@ -82,7 +82,7 @@ class BuildSession {
 	public function keepWorkersAlive():Void
 		build.execution.CompilerClient.keepWorkersAlive(this);
 
-	public function workerVersion(identity:String, compute:Void->String):String {
+	public function workerVersion(identity:String, compute:() -> String):String {
 		var version = workerVersions.get(identity);
 		if (version == null) {
 			version = compute();

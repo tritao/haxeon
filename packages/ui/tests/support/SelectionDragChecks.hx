@@ -46,9 +46,10 @@ class SelectionDragChecks {
 				for (glyph in expected) {
 					var x = glyph.x + glyph.width / 2, y = glyph.y + glyph.height / 2;
 					var covered = false;
-					for (rect in rectangles)
+					for (rect in rectangles) {
 						if (rect.x <= x && x < rect.x + rect.width && rect.y <= y && y < rect.y + rect.height)
 							covered = true;
+					}
 					if (!covered) throw new Exception("Backward drag omitted the first grapheme from its highlight");
 				}
 			}
@@ -57,8 +58,9 @@ class SelectionDragChecks {
 		editor.beginPointerSelection(editor.hitTest(firstX, firstY), 1, false);
 		editor.extendPointerSelection(editor.hitTestSelectionDrag(firstX, -1.0, 0.0));
 		if (editor.selectionStart != editor.selectionEnd
-			|| editor.layout.selectionRects(editor.anchorPosition(), editor.focusPosition()).length != 0)
+			|| editor.layout.selectionRects(editor.anchorPosition(), editor.focusPosition()).length != 0) {
 			throw new Exception("An empty drag acquired an artificial character selection");
+		}
 		editor.dispose();
 	}
 
@@ -76,28 +78,37 @@ class SelectionDragChecks {
 				code.beginPointerSelection(hit, 2, false);
 				var start = offset == 7 ? 0 : offset;
 				var end = offset == 7 ? 8 : (offset == 8 ? 9 : 24);
-				if (code.selectionStart != start || code.selectionEnd != end)
+				if (code.selectionStart != start || code.selectionEnd != end) {
 					throw new Exception("Code double-click crossed a dot boundary: glyph " + offset + " fraction "
 						+ fraction
 						+ " hit " + hit.offset + "/" + hit.affinity + " selected " + code.selectionStart + ":"
 						+ code.selectionEnd);
+				}
 			}
 		}
 		code.beginPointerSelection(new TextPosition(2, 2), 2, false);
 		code.extendPointerSelection(new TextPosition(12, 2));
 		if (code.selectionStart != 0
-			|| code.selectionEnd != 24) throw new Exception("Code word drag lost identifier boundaries");
+			|| code.selectionEnd != 24) {
+			throw new Exception("Code word drag lost identifier boundaries");
+		}
 		code.beginPointerSelection(new TextPosition(12, 2), 2, false);
 		code.extendPointerSelection(new TextPosition(2, 2));
 		if (code.selectionAnchor != 24
-			|| code.selectionFocus != 0) throw new Exception("Code backward word drag lost anchor");
+			|| code.selectionFocus != 0) {
+			throw new Exception("Code backward word drag lost anchor");
+		}
 		code.beginPointerSelection(new TextPosition(12, 2), 3, false);
 		if (code.selectionStart != 0
-			|| code.selectionEnd != 25) throw new Exception("Code triple-click lost whole line");
+			|| code.selectionEnd != 25) {
+			throw new Exception("Code triple-click lost whole line");
+		}
 		code.placeCaret(9, false);
 		code.moveCaretByWord(-1, true);
 		if (code.selectionStart != 8
-			|| code.selectionEnd != 9) throw new Exception("Word extension did not isolate dot");
+			|| code.selectionEnd != 9) {
+			throw new Exception("Word extension did not isolate dot");
+		}
 		code.placeCaret(9, false);
 		if (!code.deleteWord(-1) || code.text != "platformHostFileDialogs\nfoo_bar->value")
 			throw new Exception("Backward word deletion crossed identifier boundary");
@@ -131,20 +142,28 @@ class SelectionDragChecks {
 		semanticDrag.beginPointerSelection(new TextPosition(2, 0), 2, false);
 		semanticDrag.extendPointerSelection(new TextPosition(8, 0));
 		if (semanticDrag.selectionStart != 0
-			|| semanticDrag.selectionEnd != 12) throw new Exception("word drag lost whole-word selection");
+			|| semanticDrag.selectionEnd != 12) {
+			throw new Exception("word drag lost whole-word selection");
+		}
 		semanticDrag.beginPointerSelection(new TextPosition(8, 0), 2, false);
 		semanticDrag.extendPointerSelection(new TextPosition(2, 0));
 		if (semanticDrag.selectionAnchor != 12
-			|| semanticDrag.selectionFocus != 0) throw new Exception("backward word drag lost its anchor");
+			|| semanticDrag.selectionFocus != 0) {
+			throw new Exception("backward word drag lost its anchor");
+		}
 		semanticDrag.beginPointerSelection(new TextPosition(2, 0), 3, false);
 		semanticDrag.extendPointerSelection(new TextPosition(15, 0));
 		if (semanticDrag.selectionStart != 0
-			|| semanticDrag.selectionEnd != 26) throw new Exception("line drag lost whole-line selection");
+			|| semanticDrag.selectionEnd != 26) {
+			throw new Exception("line drag lost whole-line selection");
+		}
 		semanticDrag.placeCaret(3, false);
 		semanticDrag.beginPointerSelection(new TextPosition(8, 0), 1, true);
 		semanticDrag.extendPointerSelection(new TextPosition(10, 0));
 		if (semanticDrag.selectionAnchor != 3
-			|| semanticDrag.selectionFocus != 10) throw new Exception("shift drag changed its original anchor");
+			|| semanticDrag.selectionFocus != 10) {
+			throw new Exception("shift drag changed its original anchor");
+		}
 		semanticDrag.dispose();
 		var edgeStyle = new LayoutStyle {width = LayoutAxis.fixed(200.0), height = LayoutAxis.fixed(64.0)};
 		var edgeText = [for (line in 0...80) "row " + line].join("\n");
@@ -201,7 +220,9 @@ class SelectionDragChecks {
 		edgeEditor.placeCaret(2, false);
 		context.key(UiEventKind.KeyDown, UiKey.Right, UiModifier.Super | UiModifier.Shift);
 		if (edgeEditor.selectionAnchor != 2
-			|| edgeEditor.selectionFocus != 5) throw new Exception("Cmd+Shift+Right did not select to line end");
+			|| edgeEditor.selectionFocus != 5) {
+			throw new Exception("Cmd+Shift+Right did not select to line end");
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Left, UiModifier.Super);
 		if (edgeEditor.selectionFocus != 0) throw new Exception("Cmd+Left did not move to line start");
 		#end

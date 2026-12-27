@@ -56,7 +56,9 @@ import haxeon.ui.widgets.controls.Select;
 		events.key(UiEventKind.KeyDown, UiKey.Escape, UiModifier.empty());
 		var focused = focus.focusedId;
 		if (requested != 1 || focused == null
-			|| !trigger.id.equals(focused)) throw new Exception("Closing Select did not focus its trigger");
+			|| !trigger.id.equals(focused)) {
+			throw new Exception("Closing Select did not focus its trigger");
+		}
 		events.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.empty());
 		context.beginFrame();
 		root = view.build(context).node();
@@ -68,7 +70,9 @@ import haxeon.ui.widgets.controls.Select;
 		events.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.empty());
 		focused = focus.focusedId;
 		if (requested != 2 || focused == null
-			|| focused.equals(trigger.id)) throw new Exception("Arrow navigation did not focus an option");
+			|| focused.equals(trigger.id)) {
+			throw new Exception("Arrow navigation did not focus an option");
+		}
 		events.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.empty());
 		if (requested != 3) throw new Exception("Popup navigation did not request option focus");
 		context.dispose();

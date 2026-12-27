@@ -71,8 +71,9 @@ class InlineEnumArrayLayoutMain {
 						throw "Enum arrays must store complete tag/scalar/reference lanes without an optional wrapper";
 				}
 			}
-			var sourceOptional = compiler.types.Type.CompilerType.TNullable(compiler.types.Type.CompilerType
-				.TInstance(compiler.types.Type.NominalKind.Enum, DeclarationId.of(declaration.name), []));
+			var sourceOptional =
+				compiler.types.Type.CompilerType.TNullable(compiler.types.Type.CompilerType.TInstance(compiler.types.Type.NominalKind.Enum,
+				DeclarationId.of(declaration.name), []));
 			if (!IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty())
 				.lowerType(sourceOptional), Enum(SymbolTable.intern(declaration.name)))
 				|| !IrVerifier.sameType(new compiler.ir.gen.IrGenerator(compiler.ir.pipeline.ProgramFacts.empty())

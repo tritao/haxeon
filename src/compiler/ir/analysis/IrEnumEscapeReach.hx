@@ -20,8 +20,8 @@ import compiler.semantic.SemanticSignature;
 class IrEnumEscapeReach {
 	/** Each function's closures (`closuresOf`). */
 	@:processWide("a contribution's declaration, only ever read")
-	public static final CLOSURES = new compiler.ir.reuse.IrStageMemos
-		.IrContributionKey<Array<Int>>("ir-escape-closures", sameClosures,
+	public static final CLOSURES =
+		new compiler.ir.reuse.IrStageMemos.IrContributionKey<Array<Int>>("ir-escape-closures", sameClosures,
 		(closures, table, output) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.writeTypeIds(closures, table,
 		output),
 		(table, input) -> compiler.ir.reuse.IrStageMemos.IrSummaryItems.readTypeIds(table, input));
@@ -52,12 +52,12 @@ class IrEnumEscapeReach {
 	final closureLog:Array<Int> = [];
 
 	/** Records a signature the reach reads in the session's walk or step under way (`IrWalkMemo.signature`). */
-	var recordSignature:Null<IrFunction->Void> = null;
+	var recordSignature:Null<(IrFunction) -> Void> = null;
 
 	/**
 	 * `scans`, when given, tells the functions whose closures to read: the others have none.
 	 */
-	public function new(program:IrProgram, ?scans:IrFunction->Bool) {
+	public function new(program:IrProgram, ?scans:(IrFunction) -> Bool) {
 		this.program = program;
 		for (fn in program.functions)
 			if (scans == null || scans(fn))
@@ -95,8 +95,7 @@ class IrEnumEscapeReach {
 				fn -> closures.made(fn, closuresOf));
 		if (kept != null) {
 			if (stageMemos.checks && !sameResults([collectClosures(key, program, roots, null)], [kept]))
-				throw new compiler.core
-					.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
+				throw new compiler.core.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
 			return kept.copy();
 		}
 		memo.begin(stageMemos.database);
@@ -306,7 +305,7 @@ class IrEnumEscapeReach {
 		}
 
 	/** The enums `roots` reach that are not a callable `supportsCallableEscape` accepts. */
-	public function collect(roots:Array<Int>, supportsCallableEscape:IrType->Bool):Map<String, Bool> {
+	public function collect(roots:Array<Int>, supportsCallableEscape:(IrType) -> Bool):Map<String, Bool> {
 		var result:Map<String, Bool> = [];
 		for (id in walkEach([roots], supportsCallableEscape)[0].keys())
 			result.set(id.name(), true);
@@ -315,7 +314,7 @@ class IrEnumEscapeReach {
 
 	/** `collect` as the session's walk `key` (`collectEach`). */
 	public function collectWalked(key:IrWalkKey<IrEscapeResults>, roots:Array<Int>,
-			supportsCallableEscape:IrType->Bool,
+			supportsCallableEscape:(IrType) -> Bool,
 			stageMemos:Null<IrStageMemos>):SymbolMap<Bool>
 		return collectEach(key, [roots], supportsCallableEscape, stageMemos)[0];
 
@@ -329,7 +328,7 @@ class IrEnumEscapeReach {
 	 * stores it was given in order, and the lists. It follows no function's edges.
 	 */
 	public function collectEach(key:IrWalkKey<IrEscapeResults>,
-			lists:Array<Array<Int>>, supportsCallableEscape:IrType->Bool,
+			lists:Array<Array<Int>>, supportsCallableEscape:(IrType) -> Bool,
 			stageMemos:Null<IrStageMemos>):Array<SymbolMap<Bool>> {
 		if (stageMemos == null)
 			return walkEach(lists, supportsCallableEscape);
@@ -338,8 +337,7 @@ class IrEnumEscapeReach {
 				null);
 		if (kept != null && sameAnswers(kept, supportsCallableEscape)) {
 			if (stageMemos.checks && !sameResults(walkEach(lists, supportsCallableEscape), kept.results))
-				throw new compiler.core
-					.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
+				throw new compiler.core.InternalError('--check-reuse: the escape reach ${key.name()} reused results that differ from walking it now');
 			return [for (result in kept.results) result.copy()];
 		}
 		memo.begin(stageMemos.database);
@@ -384,7 +382,7 @@ class IrEnumEscapeReach {
 	}
 
 	/** Whether `supportsCallableEscape` answers what the walk that found `kept` was answered. */
-	static function sameAnswers(kept:IrEscapeResults, supportsCallableEscape:IrType->Bool):Bool {
+	static function sameAnswers(kept:IrEscapeResults, supportsCallableEscape:(IrType) -> Bool):Bool {
 		for (index in 0...kept.asked.length)
 			if (supportsCallableEscape(kept.asked[index]) != kept.answers[index])
 				return false;
@@ -411,7 +409,7 @@ class IrEnumEscapeReach {
 	 * what one list reaches through what an earlier one visited, that one reached already, so the walk visits each part of the
 	 * program once.
 	 */
-	function walkEach(lists:Array<Array<Int>>, supportsCallableEscape:IrType->Bool):Array<SymbolMap<Bool>> {
+	function walkEach(lists:Array<Array<Int>>, supportsCallableEscape:(IrType) -> Bool):Array<SymbolMap<Bool>> {
 		index();
 		var unsupported = new SymbolMap<Bool>(),
 			visited = new SymbolMap<Bool>(),
@@ -479,7 +477,7 @@ class IrEnumEscapeReach {
 			if (!(allowCallable && supportsCallableEscape(type)))
 				values(type, unsupported, valueEnums, valueObjects);
 		}
-		var walk:IrObject->Void = _ -> {},
+		var walk:(IrObject) -> Void = _ -> {},
 			referenceEnums = new SymbolMap<Bool>();
 		function firstReference(type:IrType):Bool {
 			if (referenceTypes.exists(type))

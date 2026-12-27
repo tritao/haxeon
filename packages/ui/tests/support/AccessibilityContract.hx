@@ -64,7 +64,9 @@ class AccessibilityContract {
 		var firstTabSelected = firstTabRecord.states.contains(AccessibilityState.Selected);
 		if (tabOrientation != expectedTabOrientation || !tabHasSelect || !firstTabSelected) return 1;
 		if (!context.accessibilityAction(secondTabNode.id.value,
-			AccessibilityRequestAction.Select, null, -1, -1, 1) || changes != 1) return 2;
+			AccessibilityRequestAction.Select, null, -1, -1, 1) || changes != 1) {
+			return 2;
+		}
 		tabsRoot = context.submit(tabs, frame);
 		var selectedTab:Null<Semantics> = cast findAccessibleNode(tabsRoot, AccessibilityRole.Tab, "Second").semantics;
 		if (selectedTab == null || !selectedTab.states.contains(AccessibilityState.Selected)) return 3;
@@ -75,19 +77,25 @@ class AccessibilityContract {
 		if (atomic.nativeUpdate.get_struct_size() != AccessibilityUpdate.byteSize()
 			|| atomic.nativeUpdate.get_node_count() != tabsSnapshot.length
 			|| atomic.removedNodeCount != 0 || atomic.nativeUpdate.get_focus() != secondTabNode.id.value
-			|| !atomic.nativeUpdate.get_flags().contains(AccessibilityUpdateFlags.Focus)) return 4;
+			|| !atomic.nativeUpdate.get_flags().contains(AccessibilityUpdateFlags.Focus)) {
+			return 4;
+		}
 		var allRemoved = AccessibilityBridge.buildUpdate([], sent, NativeKitConstants.NK_ACCESSIBILITY_ROOT);
 		var removedId = tabsSnapshot[0].id;
 		if (allRemoved.nativeUpdate.get_node_count() != 0 || allRemoved.removedNodeCount != 1
 			|| allRemoved.removedNodeIds.length != 4 || allRemoved.removedNodeIds.get(0) != (removedId & 0xff)
 			|| allRemoved.removedNodeIds.get(1) != ((removedId >>> 8) & 0xff) || allRemoved.removedNodeIds.get(2)
 			!= ((removedId >>> 16) & 0xff) || allRemoved.removedNodeIds.get(3) != ((removedId >>> 24) & 0xff)
-			|| allRemoved.nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) return 5;
+			|| allRemoved.nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+			return 5;
+		}
 		var nativeNodes = AccessibilityBridge.buildNodes(tabsSnapshot);
 		var firstNativeRole = nativeNodes[0].get_role();
 		if (nativeNodes.length != tabsSnapshot.length
 			|| nativeNodes[0].get_struct_size() != AccessibilityNode.byteSize()
-			|| firstNativeRole != nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.TabList) return 6;
+			|| firstNativeRole != nativekit.ffi.NativeKitTypes.NativeAccessibilityRole.TabList) {
+			return 6;
+		}
 		// The native tree keeps what it is not sent: an unchanged tree sends no node, a changed label just its node.
 		var shown:Map<Int, haxeon.ui.semantics.AccessibilityBridge.AccessibilitySnapshotNode> = new Map();
 		for (item in AccessibilityBridge.project(tabsRoot, secondTabNode.id)) shown.set(item.id, item);
@@ -95,7 +103,9 @@ class AccessibilityContract {
 		if (AccessibilityBridge.buildUpdate(again, shown, secondTabNode.id.value).nativeUpdate.get_node_count() != 0
 			|| AccessibilityBridge.buildUpdate(again, shown, secondTabNode.id.value, 2.0,
 			true).nativeUpdate.get_node_count()
-			!= again.length) return 48;
+			!= again.length) {
+			return 48;
+		}
 		var shownTab:Null<RenderNode> = null;
 		tabsRoot.walk(node -> if (node.id.equals(secondTabNode.id)) shownTab = node);
 		if (shownTab == null) return 49;
@@ -122,7 +132,9 @@ class AccessibilityContract {
 			null,
 			-1,
 			-1,
-			1) || dismissals != 1) return 7;
+			1) || dismissals != 1) {
+			return 7;
+		}
 
 		var selectedMenu = "";
 		var menuDismissals = 0;
@@ -148,7 +160,9 @@ class AccessibilityContract {
 			null,
 			-1,
 			-1,
-			1) || selectedMenu != "save" || menuDismissals != 1) return 8;
+			1) || selectedMenu != "save" || menuDismissals != 1) {
+			return 8;
+		}
 
 		var selectChanges = 0;
 		// The caller controls the value: it starts on a disabled option and keeps what the select reports.
@@ -177,7 +191,9 @@ class AccessibilityContract {
 			|| !selectSemantics.states.contains(AccessibilityState.HasPopup)
 			|| !selectSemantics.actions.contains(AccessibilityAction.SetValue)
 			|| !selectSemantics.actions.contains(AccessibilityAction.Expand)
-			|| !context.focusWidget(selectTrigger.id)) return 19;
+			|| !context.focusWidget(selectTrigger.id)) {
+			return 19;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		selectRoot = context.submit(selectView(), frame);
 		var openSelectSemantics:Semantics = cast selectRoot.children[0].semantics;
@@ -190,17 +206,25 @@ class AccessibilityContract {
 			|| selectedOptionSemantics.setSize != 3 || selectedOptionSemantics.positionInSet != 1
 			|| !selectedOptionSemantics.states.contains(AccessibilityState.Selected)
 			|| popupOptions(selectRoot.children[1])[1].enabled
-			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) return 20;
+			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) {
+			return 20;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		if (context.focus.focusedId == null
 			|| !context.focus.focusedId.equals(popupOptions(selectRoot.children[1])[2].id)
-			|| shown(selectRoot) != "Öne" || selectChanges != 0) return 21;
+			|| shown(selectRoot) != "Öne" || selectChanges != 0) {
+			return 21;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (selectedSelectValue != "two" || selectChanges != 1
-			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) return 22;
+			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) {
+			return 22;
+		}
 		selectRoot = context.submit(selectView(), frame);
 		if (selectRoot.children.length != 1 || shown(selectRoot) != "Two"
-			|| !AccessibilityAudit.isValid(selectRoot)) return 23;
+			|| !AccessibilityAudit.isValid(selectRoot)) {
+			return 23;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		selectRoot = context.submit(selectView(), frame);
 		if (selectRoot.children.length != 2) return 24;
@@ -212,16 +236,22 @@ class AccessibilityContract {
 		selectRoot = context.submit(selectView(), frame);
 		if (selectedSelectValue != "one" || selectChanges != 2
 			|| selectRoot.children.length != 1
-			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) return 25;
+			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) {
+			return 25;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		selectRoot = context.submit(selectView(), frame);
 		if (selectRoot.children.length != 2) return 27;
 		context.key(UiEventKind.KeyDown, UiKey.Escape);
 		selectRoot = context.submit(selectView(), frame);
 		if (selectRoot.children.length != 1
-			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) return 28;
+			|| context.focus.focusedId == null || !context.focus.focusedId.equals(selectRoot.children[0].id)) {
+			return 28;
+		}
 		if (!context.accessibilityAction(selectRoot.children[0].id.value, AccessibilityRequestAction.SetValue,
-			"two", -1, -1, 1) || selectedSelectValue != "two" || selectChanges != 3) return 29;
+			"two", -1, -1, 1) || selectedSelectValue != "two" || selectChanges != 3) {
+			return 29;
+		}
 		if (!checkSelectOverlay(context)) return 30;
 		if (!checkSelectOverlap(context)) return 46;
 		if (!checkMovingHover(context)) return 47;
@@ -241,13 +271,17 @@ class AccessibilityContract {
 			null,
 			-1,
 			-1,
-			1) || toggles != 1) return 9;
+			1) || toggles != 1) {
+			return 9;
+		}
 
 		var progressRoot = context.submit(new ProgressBar(7.0, 2.0, 10.0, "Transfer"), frame);
 		var progressSemantics:Semantics = cast progressRoot.semantics;
 		if (progressSemantics.role != AccessibilityRole.ProgressBar || progressSemantics.numericValue != 7.0
 			|| progressSemantics.numericMinimum != 2.0 || progressSemantics.numericMaximum != 10.0
-			|| !progressSemantics.states.contains(AccessibilityState.ReadOnly)) return 10;
+			|| !progressSemantics.states.contains(AccessibilityState.ReadOnly)) {
+			return 10;
+		}
 
 		var listStyle = new LayoutStyle {width = LayoutAxis.fixed(256.0), height = LayoutAxis.fixed(320.0)};
 		var controller = new haxeon.ui.widgets.scroll.ScrollController();
@@ -264,19 +298,27 @@ class AccessibilityContract {
 		var listSnapshot = AccessibilityBridge.project(listRoot, null);
 		var listSemantics:Semantics = cast listRoot.semantics;
 		var logicalRow:Null<AccessibilitySnapshotNode> = null;
-		for (item in listSnapshot) if (item.role == AccessibilityRole.CollectionItem
-			&& item.semantics.positionInSet == 4231) logicalRow = item;
+		for (item in listSnapshot) {
+			if (item.role == AccessibilityRole.CollectionItem
+				&& item.semantics.positionInSet == 4231) {
+				logicalRow = item;
+			}
+		}
 		if (listSemantics.role != AccessibilityRole.Collection
 			|| listSemantics.setSize != 10000 || listSemantics.orientation != AccessibilityOrientation.Vertical
 			|| logicalRow == null || logicalRow.semantics.setSize != 10000
-			|| logicalRow.semantics.positionInSet != 4231) return 11;
+			|| logicalRow.semantics.positionInSet != 4231) {
+			return 11;
+		}
 
 		var metadataRoot = context.submit(new AccessibilityMetadataView(), frame);
 		var metadataSnapshot = AccessibilityBridge.project(metadataRoot, metadataRoot.children[1].children[0].id);
 		var cell:Null<AccessibilitySnapshotNode> = findSnapshot(metadataSnapshot, AccessibilityRole.Cell);
 		var gridRecord:Null<AccessibilitySnapshotNode> = findSnapshot(metadataSnapshot, AccessibilityRole.Grid);
 		var treeItems:Array<AccessibilitySnapshotNode> = [];
-		for (item in metadataSnapshot) if (item.role == AccessibilityRole.TreeItem) treeItems.push(item);
+		for (item in metadataSnapshot) {
+			if (item.role == AccessibilityRole.TreeItem) treeItems.push(item);
+		}
 		if (cell == null || gridRecord == null || gridRecord.semantics.rowCount != 2
 			|| gridRecord.semantics.columnCount != 3
 			|| gridRecord.semantics.orientation != AccessibilityOrientation.Horizontal || cell.semantics.rowIndex != 1
@@ -285,12 +327,20 @@ class AccessibilityContract {
 			|| cell.semantics.orientation != AccessibilityOrientation.Horizontal
 			|| treeItems.length != 2 || treeItems[0].semantics.hierarchyLevel != 1
 			|| treeItems[1].semantics.hierarchyLevel != 2
-			|| !treeItems[0].states.contains(AccessibilityState.Expanded)) return 12;
+			|| !treeItems[0].states.contains(AccessibilityState.Expanded)) {
+			return 12;
+		}
 		var focusFound = false;
-		for (item in metadataSnapshot) if (item.id == metadataRoot.children[1].children[0].id.value
-			&& item.states.contains(AccessibilityState.Focused)) focusFound = true;
+		for (item in metadataSnapshot) {
+			if (item.id == metadataRoot.children[1].children[0].id.value
+				&& item.states.contains(AccessibilityState.Focused)) {
+				focusFound = true;
+			}
+		}
 		if (!focusFound || AccessibilityBridge.project(metadataRoot,
-			null)[0].states.contains(AccessibilityState.Focused)) return 13;
+			null)[0].states.contains(AccessibilityState.Focused)) {
+			return 13;
+		}
 		var metadataNative = AccessibilityBridge.buildNodes(metadataSnapshot);
 		var nativeCell:Null<AccessibilityNode> = null;
 		var nativeGrid:Null<AccessibilityNode> = null;
@@ -305,7 +355,9 @@ class AccessibilityContract {
 			|| nativeRow == null || nativeGrid.get_row_count() != 2 || nativeGrid.get_column_count() != 3
 			|| nativeGrid.get_orientation() != nativekit.ffi.NativeKitTypes.NativeAccessibilityOrientation.Horizontal
 			|| nativeCell.get_row_index() != 1 || nativeCell.get_column_index() != 2 || nativeCell.get_row_span() != 1
-			|| nativeCell.get_column_span() != 1 || nativeRow.get_hierarchy_level() != 1) return 14;
+			|| nativeCell.get_column_span() != 1 || nativeRow.get_hierarchy_level() != 1) {
+			return 14;
+		}
 
 		var disabled = new Button("Disabled", enabled: false);
 		var disabledRoot = context.submit(disabled, frame);
@@ -314,12 +366,16 @@ class AccessibilityContract {
 			|| disabledSnapshot[0].states.contains(AccessibilityState.Focusable)
 			|| !disabledSnapshot[0].actions.isEmpty() || AccessibilityBridge.buildUpdate(disabledSnapshot,
 			new Map(),
-			disabledSnapshot[0].id).nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) return 15;
+			disabledSnapshot[0].id).nativeUpdate.get_focus() != NativeKitConstants.NK_ACCESSIBILITY_ROOT) {
+			return 15;
+		}
 		var disabledTree = context.submit(new DisabledSemanticContainer(), frame);
 		var disabledTreeSnapshot = AccessibilityBridge.project(disabledTree, disabledTree.children[0].id);
 		if (disabledTreeSnapshot.length != 2 || !disabledTreeSnapshot[1].states.contains(AccessibilityState.Disabled)
 			|| disabledTreeSnapshot[1].states.contains(AccessibilityState.Focusable)
-			|| !disabledTreeSnapshot[1].actions.isEmpty()) return 18;
+			|| !disabledTreeSnapshot[1].actions.isEmpty()) {
+			return 18;
+		}
 
 		var audit = makeAuditTree();
 		var issues = AccessibilityAudit.inspect(audit);
@@ -337,8 +393,12 @@ class AccessibilityContract {
 			"modal-without-focus-trap",
 			"text-range-out-of-bounds",
 			"selection-out-of-bounds"
-		]) if (!containsIssue(issues,
-			code)) return 16;
+		]) {
+			if (!containsIssue(issues,
+				code)) {
+				return 16;
+			}
+		}
 
 		var requestActions = [
 			AccessibilityRequestAction.Toggle,
@@ -395,7 +455,9 @@ class AccessibilityContract {
 		var dropdownGeometry:ResolvedLayoutItem = cast selectRoot.children[1].resolved;
 		if (dropdownGeometry.x < 8.0 || dropdownGeometry.x + dropdownGeometry.width > 248.0
 			|| dropdownGeometry.y < 0.0 || dropdownGeometry.y + dropdownGeometry.height > 192.0
-			|| dropdownGeometry.y + dropdownGeometry.height > triggerGeometry.y - 3.5) return false;
+			|| dropdownGeometry.y + dropdownGeometry.height > triggerGeometry.y - 3.5) {
+			return false;
+		}
 		context.pointerDown(4.0, 4.0, 0);
 		context.pointerUp(4.0, 4.0, 0);
 		root = context.submit(stack, frame);
@@ -485,7 +547,9 @@ class AccessibilityContract {
 		var viewportGeometry:ResolvedLayoutItem = cast viewport.resolved;
 		var contentGeometry:ResolvedLayoutItem = cast content.resolved;
 		if (!listSemantics.actions.contains(AccessibilityAction.ScrollForward)
-			|| viewportGeometry.height >= 144.0 || contentGeometry.transform.ty != 0.0) return false;
+			|| viewportGeometry.height >= 144.0 || contentGeometry.transform.ty != 0.0) {
+			return false;
+		}
 		var beforeWheel = contentGeometry.transform.ty;
 		context.scroll(viewportGeometry.x + 3.0, viewportGeometry.y + 3.0, 0.0, 64.0);
 		root = context.submit(stack, frame);
@@ -494,13 +558,17 @@ class AccessibilityContract {
 		if (afterWheel.transform.ty >= beforeWheel - 0.1) return false;
 		var dropdownId = root.children[0].children[1].id;
 		if (!context.accessibilityAction(dropdownId.value,
-			AccessibilityRequestAction.ScrollForward, null, -1, -1, 1)) return false;
+			AccessibilityRequestAction.ScrollForward, null, -1, -1, 1)) {
+			return false;
+		}
 		root = context.submit(stack, frame);
 		content = root.children[0].children[1].children[0].children[0];
 		var afterAccessibility:ResolvedLayoutItem = cast content.resolved;
 		if (afterAccessibility.transform.ty >= afterWheel.transform.ty - 0.1) return false;
 		if (!context.accessibilityAction(dropdownId.value,
-			AccessibilityRequestAction.ScrollBackward, null, -1, -1, 1)) return false;
+			AccessibilityRequestAction.ScrollBackward, null, -1, -1, 1)) {
+			return false;
+		}
 		root = context.submit(stack, frame);
 		content = root.children[0].children[1].children[0].children[0];
 		var beforeEnd:ResolvedLayoutItem = cast content.resolved;
@@ -538,7 +606,9 @@ class AccessibilityContract {
 		if (root.children.length != 1 || semantics.role != AccessibilityRole.ComboBox
 			|| input.accessibleValue() != "One" || !semantics.states.contains(AccessibilityState.HasPopup)
 			|| !semantics.actions.contains(AccessibilityAction.SetValue)
-			|| !semantics.actions.contains(AccessibilityAction.Expand) || !context.focusWidget(input.id)) return false;
+			|| !semantics.actions.contains(AccessibilityAction.Expand) || !context.focusWidget(input.id)) {
+			return false;
+		}
 		var inputGeometry:ResolvedLayoutItem = cast input.resolved;
 		context.pointerDown(inputGeometry.x + 12.0, inputGeometry.y + inputGeometry.height * 0.5, 0);
 		context.pointerUp(inputGeometry.x + 12.0, inputGeometry.y + inputGeometry.height * 0.5, 0);
@@ -560,7 +630,9 @@ class AccessibilityContract {
 		context.text(UiEventKind.TextInput, "Tw");
 		root = context.submit(combo, frame);
 		if (root.children.length != 2 || popupOptions(root.children[1]).length != 1
-			|| labelOf(popupOptions(root.children[1])[0]) != "Two") return false;
+			|| labelOf(popupOptions(root.children[1])[0]) != "Two") {
+			return false;
+		}
 		input = root.children[0];
 		context.key(UiEventKind.KeyDown, UiKey.A, UiModifier.Control);
 		context.text(UiEventKind.TextInput, "Zed");
@@ -571,7 +643,9 @@ class AccessibilityContract {
 			"one",
 			-1,
 			-1,
-			1)) return false;
+			1)) {
+			return false;
+		}
 		root = context.submit(combo, frame);
 		if (root.children.length != 1) return false;
 		input = root.children[0];
@@ -582,24 +656,32 @@ class AccessibilityContract {
 		var listSemantics:Semantics = cast root.children[1].semantics;
 		if (root.children.length != 2 || !root.focusTrap || !semantics.states.contains(AccessibilityState.Expanded)
 			|| !semantics.actions.contains(AccessibilityAction.Collapse)
-			|| listSemantics.role != AccessibilityRole.List || popupOptions(root.children[1]).length != 3) return false;
+			|| listSemantics.role != AccessibilityRole.List || popupOptions(root.children[1]).length != 3) {
+			return false;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Down);
 		if (context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(popupOptions(root.children[1])[1].id)) return false;
+			|| !context.focus.focusedId.equals(popupOptions(root.children[1])[1].id)) {
+			return false;
+		}
 		context.key(UiEventKind.KeyDown, UiKey.Enter);
 		if (selected != "two" || changes != 1) return false;
 		root = context.submit(comboView(), frame);
 		input = root.children[0];
 		if (root.children.length != 1 || context.focus.focusedId == null
-			|| !context.focus.focusedId.equals(input.id) || !AccessibilityAudit.isValid(root)) return false;
+			|| !context.focus.focusedId.equals(input.id) || !AccessibilityAudit.isValid(root)) {
+			return false;
+		}
 		if (!context.accessibilityAction(input.id.value, AccessibilityRequestAction.SetValue,
-			"one", -1, -1, 1) || selected != "one" || changes != 2) return false;
+			"one", -1, -1, 1) || selected != "one" || changes != 2) {
+			return false;
+		}
 		return true;
 	}
 
 	static function labelOf(node:RenderNode):Null<String> {
 		var semantics = node.semantics;
-		return semantics == null ? null : semantics.label;
+		return semantics?.label;
 	}
 
 	static function findAccessibleNode(root:RenderNode, role:AccessibilityRole, label:String):RenderNode {
@@ -614,12 +696,16 @@ class AccessibilityContract {
 
 	static function findSnapshot(snapshot:Array<AccessibilitySnapshotNode>,
 			role:AccessibilityRole):Null<AccessibilitySnapshotNode> {
-		for (item in snapshot) if (item.role == role) return item;
+		for (item in snapshot) {
+			if (item.role == role) return item;
+		}
 		return null;
 	}
 
 	static function containsIssue(issues:Array<AccessibilityIssue>, code:String):Bool {
-		for (issue in issues) if (issue.code == code) return true;
+		for (issue in issues) {
+			if (issue.code == code) return true;
+		}
 		return false;
 	}
 

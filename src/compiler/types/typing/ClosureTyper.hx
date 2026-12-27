@@ -168,8 +168,8 @@ class ClosureTyper {
 			var argumentType = (switch (argument.type) {
 				case InferredType: true;
 				default: false;
-			}) ? (expectedFunction == null ? null : expectedFunction.arguments[i]) : generic == null
-				&& variantSubstitutions == null
+			}) ? (expectedFunction == null ? null : expectedFunction.arguments[i]) : (generic == null
+				&& variantSubstitutions == null)
 				? bodyTyper.lowerType(argument.type, argument.span)
 				: session.declarations.resolve(argument.type, argument.span, lambdaSubstitutions);
 			if (argumentType != null
@@ -210,8 +210,8 @@ class ClosureTyper {
 		var prologue = DefaultArguments.prologue(arguments, argumentTypes, session.relations);
 		// A lambda the typer built has no place in its function's resolution: its own statements are resolved.
 		var outerResolution = outerContext.resolution,
-			resolved = outerResolution == null
-				|| span.generatedReason != null ? null : outerResolution.lambdaFacts(span.start),
+			resolved = (outerResolution == null
+				|| span.generatedReason != null) ? null : outerResolution.lambdaFacts(span.start),
 			builtStatements:Null<Array<AstStatement>> = null;
 		function built():Array<AstStatement> {
 			var statements = builtStatements;
@@ -243,8 +243,8 @@ class ClosureTyper {
 			for (name in freeVariables.keys())
 				if (freeBinding(name) == null) {
 					var method = bodyTyper.lexicalMethod(name);
-					if (name == "abstract" || method != null && !method.isStatic || receiverType != null
-						&& bodyTyper.findFieldType(receiverType, name) != null) {
+					if (name == "abstract" || (method != null && !method.isStatic) || (receiverType != null
+						&& bodyTyper.findFieldType(receiverType, name) != null)) {
 						usesReceiver = true;
 						break;
 					}
@@ -321,8 +321,8 @@ class ClosureTyper {
 		var variantKey = lambdaKey + "|"
 			+ [for (capture in captures) capture.field + "=" + capture.local.text].join(",")
 			+ "|" + constantIdentity;
-		var cached = generic == null
-			&& variantSubstitutions == null ? session.counters.cachedLambda(variantKey) : null;
+		var cached = (generic == null
+			&& variantSubstitutions == null) ? session.counters.cachedLambda(variantKey) : null;
 		if (cached != null)
 			return reusedLambdaParts(cached, captures);
 		var variant = session.counters.nextLambdaVariant(lambdaKey);
@@ -419,8 +419,8 @@ class ClosureTyper {
 			context.recordAssignedDeclaration(declaration);
 		for (declaration in lambdaAssignments.keys())
 			context.recordAssignedDeclaration(declaration);
-		var lambdaStorage = outerResolution == null
-			|| span.generatedReason != null ? null : StorageRequirements.ofLambda(outerResolution,
+		var lambdaStorage = (outerResolution == null
+			|| span.generatedReason != null) ? null : StorageRequirements.ofLambda(outerResolution,
 			outerContext.parameters, span.start,
 			session.mayHoldValue, session.mayBeKeyPath);
 		// Syntax the typer built has no place in the body's resolution.
@@ -478,8 +478,8 @@ class ClosureTyper {
 			usedBuilder = b;
 			try {
 				var mark = b.markStmts();
-				bodyTyper.typeColumnarBlock(body, start, count, typedBodyScope, expectedFunction == null
-					|| inferContextualResult ? null : expectedFunction.result, prologue);
+				bodyTyper.typeColumnarBlock(body, start, count, typedBodyScope, (expectedFunction == null
+					|| inferContextualResult) ? null : expectedFunction.result, prologue);
 				var count = b.stmtStack.length - mark;
 				var start = b.commitStmts(mark);
 				compactBody = bodyTyper.finishBuilder(start, count);
@@ -645,10 +645,10 @@ class ClosureTyper {
 				own = ArgumentFlags.ofArgument(argument);
 			if (expected != null && AstPredicates.escapesOnlyByDefault(argument))
 				own &= ~ArgumentFlags.ESCAPING;
-			own | (expected != null
-				&& ArgumentFlags.isEscaping(expected, index) ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
-				| (expected != null
-				&& ArgumentFlags.isScoped(expected, index) ? ArgumentFlags.SCOPED : ArgumentFlags.NONE);
+			own | ((expected != null
+				&& ArgumentFlags.isEscaping(expected, index)) ? ArgumentFlags.ESCAPING : ArgumentFlags.NONE)
+				| ((expected != null
+				&& ArgumentFlags.isScoped(expected, index)) ? ArgumentFlags.SCOPED : ArgumentFlags.NONE);
 		}]);
 
 	static function expectedFunctionType(type:Null<CompilerType>):Null<{

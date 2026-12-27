@@ -20,8 +20,8 @@ import haxeon.ui.style.StyleSheet;
 /** Deterministic framework/inheritance/theme/application/scoped/state/local cascade. */
 internal class StyleResolver {
 	/** The most computed styles a resolver keeps: two generations of half this each. */
-	public static inline var MaxCacheEntries:Int = 8192;
-	static inline var GenerationEntries:Int = MaxCacheEntries >> 1;
+	public static inline final MaxCacheEntries:Int = 8192;
+	static inline final GenerationEntries:Int = MaxCacheEntries >> 1;
 	static final LocalTextSource = StyleSource("local", "text", -1, "local");
 	static final LocalWidgetSource = StyleSource("local", "widget", -1, "local");
 
@@ -142,10 +142,6 @@ internal class StyleResolver {
 		resolutionCount = 0;
 	}
 
-
-
-
-
 	/**
 	 * What the resolver retains, for a bounded-run check: the computed styles its cache holds, the transition targets and the
 	 * running animations.
@@ -171,8 +167,7 @@ internal class StyleResolver {
 	 */
 	public function finishTransitions():Void {
 		for (key => animation in activeAnimations) {
-			if (scheduler != null)
-				scheduler.remove(animation);
+			scheduler?.remove(animation);
 			var animated = animatedValues.get(key);
 			var target = targets.get(key);
 			if (animated != null && target != null)
@@ -427,12 +422,15 @@ internal class StyleResolver {
 		result.tokens = tokens;
 		result.rootSize = tokens.rootFontSize * (environment == null ? 1.0 : environment.textScale);
 
-		if (parent != null)
-			for (property in ComputedStyle.inheritedProperties())
+		if (parent != null) {
+			for (property in ComputedStyle.inheritedProperties()) {
 				if (parent.has(property))
 					result.inherit(parent, property);
-		if (parent != null && parent.has(StyleProperty.FontSize))
+			}
+		}
+		if (parent != null && parent.has(StyleProperty.FontSize)) {
 			result.parentFontSize = parent.getNumber(StyleProperty.FontSize);
+		}
 		else {
 			// With nothing to inherit, the font size is a rem, as is a font size in ems.
 			result.parentFontSize = result.rootSize;
@@ -526,7 +524,9 @@ internal class StyleResolver {
 		if (hasTransitions) return true;
 		if (!hasIdentityRules) return false;
 		if (id != null && ((theme != null && theme.referencesId(id))
-			|| (application != null && application.referencesId(id)))) return true;
+			|| (application != null && application.referencesId(id)))) {
+			return true;
+		}
 		return false;
 	}
 
@@ -604,63 +604,101 @@ internal class StyleResolver {
 		if ((fields & LocalGroup1) != 0) {
 			if ((fields & std.Diff.bit(\LayoutStyle.width)) != 0) hash = mix(hash, Hashing.hash(local.width));
 			if ((fields & std.Diff.bit(\LayoutStyle.height)) != 0) hash = mix(hash, Hashing.hash(local.height));
-			if ((fields & std.Diff.bit(\LayoutStyle.direction)) != 0) hash = mix(hash,
-				Hashing.hash(local.direction));
-			if ((fields & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) hash = mix(hash,
-				Hashing.hash(local.childAlignX));
-			if ((fields & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) hash = mix(hash,
-				Hashing.hash(local.childAlignY));
-			if ((fields & std.Diff.bit(\LayoutStyle.childDistribution)) != 0) hash = mix(hash,
-				Hashing.hash(local.childDistribution));
+			if ((fields & std.Diff.bit(\LayoutStyle.direction)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.direction));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.childAlignX));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.childAlignY));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.childDistribution)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.childDistribution));
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.padding)) != 0) hash = mix(hash, Hashing.hash(local.padding));
 			if ((fields & std.Diff.bit(\LayoutStyle.childGap)) != 0) hash = mix(hash, Hashing.hash(local.childGap));
-			if ((fields & std.Diff.bit(\LayoutStyle.background)) != 0) hash = mix(hash,
-				Hashing.hash(local.background));
+			if ((fields & std.Diff.bit(\LayoutStyle.background)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.background));
+			}
 		}
 		if ((fields & LocalGroup2) != 0) {
 			if ((fields & std.Diff.bit(\LayoutStyle.radius)) != 0) hash = mix(hash, Hashing.hash(local.radius));
-			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) hash = mix(hash,
-				local.clipHorizontal ? 1 : 0);
-			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) hash = mix(hash,
-				local.clipVertical ? 1 : 0);
+			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0) {
+				hash = mix(hash,
+					local.clipHorizontal ? 1 : 0);
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) {
+				hash = mix(hash,
+					local.clipVertical ? 1 : 0);
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.visible)) != 0) hash = mix(hash, local.visible ? 1 : 0);
-			if ((fields & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) hash = mix(hash,
-				local.clipToParent ? 1 : 0);
+			if ((fields & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) {
+				hash = mix(hash,
+					local.clipToParent ? 1 : 0);
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.overlay)) != 0) hash = mix(hash, local.overlay ? 1 : 0);
 		}
 		if ((fields & LocalGroup3) != 0) {
-			if ((fields & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) hash = mix(hash,
-				Hashing.hash(local.aspectRatio));
-			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0) hash = mix(hash,
-				Hashing.hash(local.positioning));
+			if ((fields & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.aspectRatio));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.positioning));
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) hash = mix(hash, Hashing.hash(local.wrapMode));
-			if ((fields & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0) hash = mix(hash,
-				Hashing.hash(local.lineDistribution));
+			if ((fields & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.lineDistribution));
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0) hash = mix(hash, Hashing.hash(local.rowGap));
-			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0) hash = mix(hash,
-				Hashing.hash(local.columnGap));
-			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0) hash = mix(hash,
-				Hashing.hash(local.alignSelfX));
-			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0) hash = mix(hash,
-				Hashing.hash(local.alignSelfY));
+			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.columnGap));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.alignSelfX));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.alignSelfY));
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.grid)) != 0) {
 				var grid = local.grid;
 				hash = mix(hash, grid == null ? 0 : grid.hash());
 			}
 			if ((fields & std.Diff.bit(\LayoutStyle.gridItem)) != 0) hash = mix(hash, Hashing.hash(local.gridItem));
-			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0) hash = mix(hash,
-				Hashing.hash(local.positionX));
-			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0) hash = mix(hash,
-				Hashing.hash(local.positionY));
+			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.positionX));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.positionY));
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.zIndex)) != 0) hash = mix(hash, local.zIndex);
 		}
 		if ((fields & LocalGroup4) != 0) {
-			if ((fields & std.Diff.bit(\LayoutStyle.transform)) != 0) hash = mix(hash,
-				Hashing.hash(local.transform));
-			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0) hash = mix(hash,
-				Hashing.hash(local.transformOriginX));
-			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0) hash = mix(hash,
-				Hashing.hash(local.transformOriginY));
+			if ((fields & std.Diff.bit(\LayoutStyle.transform)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.transform));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.transformOriginX));
+			}
+			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0) {
+				hash = mix(hash,
+					Hashing.hash(local.transformOriginY));
+			}
 		}
 		return hash;
 	}
@@ -704,58 +742,96 @@ internal class StyleResolver {
 			if ((fields & std.Diff.bit(\LayoutStyle.height)) != 0 && !sameAxis(a.height, b.height)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.direction)) != 0 && a.direction != b.direction) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.childAlignX)) != 0
-				&& a.childAlignX != b.childAlignX) return false;
+				&& a.childAlignX != b.childAlignX) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.childAlignY)) != 0
-				&& a.childAlignY != b.childAlignY) return false;
+				&& a.childAlignY != b.childAlignY) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.childDistribution)) != 0
-				&& a.childDistribution != b.childDistribution) return false;
+				&& a.childDistribution != b.childDistribution) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.padding)) != 0
-				&& !sameInsets(a.padding, b.padding)) return false;
+				&& !sameInsets(a.padding, b.padding)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.childGap)) != 0
-				&& !sameExactly(a.childGap, b.childGap)) return false;
+				&& !sameExactly(a.childGap, b.childGap)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.background)) != 0
-				&& !sameColor(a.background, b.background)) return false;
+				&& !sameColor(a.background, b.background)) {
+				return false;
+			}
 		}
 		if ((fields & LocalGroup2) != 0) {
 			if ((fields & std.Diff.bit(\LayoutStyle.radius)) != 0
-				&& !sameRadii(a.radius, b.radius)) return false;
+				&& !sameRadii(a.radius, b.radius)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0
-				&& a.clipHorizontal != b.clipHorizontal) return false;
+				&& a.clipHorizontal != b.clipHorizontal) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.clipVertical)) != 0
-				&& a.clipVertical != b.clipVertical) return false;
+				&& a.clipVertical != b.clipVertical) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.visible)) != 0 && a.visible != b.visible) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.clipToParent)) != 0
-				&& a.clipToParent != b.clipToParent) return false;
+				&& a.clipToParent != b.clipToParent) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.overlay)) != 0 && a.overlay != b.overlay) return false;
 		}
 		if ((fields & LocalGroup3) != 0) {
 			if ((fields & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0
-				&& !sameExactly(a.aspectRatio, b.aspectRatio)) return false;
+				&& !sameExactly(a.aspectRatio, b.aspectRatio)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.positioning)) != 0
-				&& a.positioning != b.positioning) return false;
+				&& a.positioning != b.positioning) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.wrapMode)) != 0 && a.wrapMode != b.wrapMode) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0
-				&& a.lineDistribution != b.lineDistribution) return false;
+				&& a.lineDistribution != b.lineDistribution) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.rowGap)) != 0 && !sameExactly(a.rowGap, b.rowGap)) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.columnGap)) != 0
-				&& !sameExactly(a.columnGap, b.columnGap)) return false;
+				&& !sameExactly(a.columnGap, b.columnGap)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0 && a.alignSelfX != b.alignSelfX) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0 && a.alignSelfY != b.alignSelfY) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.grid)) != 0 && a.grid != b.grid) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.gridItem)) != 0 && a.gridItem != b.gridItem) return false;
 			if ((fields & std.Diff.bit(\LayoutStyle.positionX)) != 0
-				&& !sameExactly(a.positionX, b.positionX)) return false;
+				&& !sameExactly(a.positionX, b.positionX)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.positionY)) != 0
-				&& !sameExactly(a.positionY, b.positionY)) return false;
+				&& !sameExactly(a.positionY, b.positionY)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.zIndex)) != 0 && a.zIndex != b.zIndex) return false;
 		}
 		if ((fields & LocalGroup4) != 0) {
 			if ((fields & std.Diff.bit(\LayoutStyle.transform)) != 0
-				&& !sameTransform(a.transform, b.transform)) return false;
+				&& !sameTransform(a.transform, b.transform)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0
-				&& !sameExactly(a.transformOriginX, b.transformOriginX)) return false;
+				&& !sameExactly(a.transformOriginX, b.transformOriginX)) {
+				return false;
+			}
 			if ((fields & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0
-				&& !sameExactly(a.transformOriginY, b.transformOriginY)) return false;
+				&& !sameExactly(a.transformOriginY, b.transformOriginY)) {
+				return false;
+			}
 		}
 		return true;
 	}
@@ -764,14 +840,11 @@ internal class StyleResolver {
 	static function sameInherited(left:Null<ComputedStyle>, right:Null<ComputedStyle>):Bool {
 		if (left == right) return true;
 		if (left == null || right == null || left.inheritedHash() != right.inheritedHash()) return false;
-		for (property in ComputedStyle.inheritedProperties())
+		for (property in ComputedStyle.inheritedProperties()) {
 			if (!left.inheritsAlike(right, property)) return false;
+		}
 		return true;
 	}
-
-
-
-
 
 	/** Applies the scoped sheets, outermost first, so a nearer scope's rules win. */
 	function applyScoped(result:StyleBuilder, target:StyleTarget, scoped:Null<StyleScope>, stateRules:Bool,
@@ -851,7 +924,9 @@ internal class StyleResolver {
 		// A covered rule can match later without another build. Keep its source in
 		// cascade order for inspection, but never apply an inactive declaration.
 		if (!target.states.contains(rule.selector.stateMask)
-			&& !(ownsBackground && rule.backgroundOnly())) return false;
+			&& !(ownsBackground && rule.backgroundOnly())) {
+			return false;
+		}
 		return rule.matchesWithoutStates(target, environment);
 	}
 
@@ -876,64 +951,103 @@ internal class StyleResolver {
 		var changed = local.assigned;
 		if (changed == 0) return;
 		var source = LocalWidgetSource;
-		if ((changed & std.Diff.bit(\LayoutStyle.width)) != 0) result.setAxis(StyleProperty.Width, local.width,
-			source);
-		if ((changed & std.Diff.bit(\LayoutStyle.height)) != 0) result.setAxis(StyleProperty.Height, local.height,
-			source);
+		if ((changed & std.Diff.bit(\LayoutStyle.width)) != 0) {
+			result.setAxis(StyleProperty.Width, local.width,
+				source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.height)) != 0) {
+			result.setAxis(StyleProperty.Height, local.height,
+				source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.direction)) != 0) result.setDirection(local.direction, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) result.setChildAlignX(local.childAlignX,
-			source);
-		if ((changed & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) result.setChildAlignY(local.childAlignY,
-			source);
+		if ((changed & std.Diff.bit(\LayoutStyle.childAlignX)) != 0) {
+			result.setChildAlignX(local.childAlignX,
+				source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.childAlignY)) != 0) {
+			result.setChildAlignY(local.childAlignY,
+				source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.childDistribution)) != 0)
 			result.setChildDistribution(local.childDistribution, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.positioning)) != 0) result.setPositioning(local.positioning,
-			source);
-		if ((changed & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) result.setNumber(StyleProperty.AspectRatio,
-			local.aspectRatio, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.positioning)) != 0) {
+			result.setPositioning(local.positioning,
+				source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.aspectRatio)) != 0) {
+			result.setNumber(StyleProperty.AspectRatio,
+				local.aspectRatio, source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.wrapMode)) != 0) result.setWrapMode(local.wrapMode, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.lineDistribution)) != 0)
 			result.setLineDistribution(local.lineDistribution, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.rowGap)) != 0) result.setNumber(StyleProperty.RowGap, local.rowGap,
-			source);
-		if ((changed & std.Diff.bit(\LayoutStyle.columnGap)) != 0) result.setNumber(StyleProperty.ColumnGap,
-			local.columnGap, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.rowGap)) != 0) {
+			result.setNumber(StyleProperty.RowGap, local.rowGap,
+				source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.columnGap)) != 0) {
+			result.setNumber(StyleProperty.ColumnGap,
+				local.columnGap, source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.alignSelfX)) != 0) result.setAlignSelfX(local.alignSelfX, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.alignSelfY)) != 0) result.setAlignSelfY(local.alignSelfY, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.grid)) != 0) result.setGrid(local.grid, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.gridItem)) != 0) result.setGridItem(local.gridItem, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.positionX)) != 0) result.setNumber(StyleProperty.PositionX,
-			local.positionX, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.positionY)) != 0) result.setNumber(StyleProperty.PositionY,
-			local.positionY, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.zIndex)) != 0) result.setInteger(StyleProperty.ZIndex, local.zIndex,
-			source);
-		if ((changed & std.Diff.bit(\LayoutStyle.overlay)) != 0) result.setBoolean(StyleProperty.Overlay,
-			local.overlay, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) result.setBoolean(StyleProperty.ClipToParent,
-			local.clipToParent, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.padding)) != 0) result.setInsets(StyleProperty.Padding,
-			local.padding, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.childGap)) != 0) result.setNumber(StyleProperty.ChildGap,
-			local.childGap, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.background)) != 0) result.setColor(StyleProperty.Background,
-			local.background, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.radius)) != 0) result.setRadii(StyleProperty.Radius, local.radius,
-			source);
+		if ((changed & std.Diff.bit(\LayoutStyle.positionX)) != 0) {
+			result.setNumber(StyleProperty.PositionX,
+				local.positionX, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.positionY)) != 0) {
+			result.setNumber(StyleProperty.PositionY,
+				local.positionY, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.zIndex)) != 0) {
+			result.setInteger(StyleProperty.ZIndex, local.zIndex,
+				source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.overlay)) != 0) {
+			result.setBoolean(StyleProperty.Overlay,
+				local.overlay, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.clipToParent)) != 0) {
+			result.setBoolean(StyleProperty.ClipToParent,
+				local.clipToParent, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.padding)) != 0) {
+			result.setInsets(StyleProperty.Padding,
+				local.padding, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.childGap)) != 0) {
+			result.setNumber(StyleProperty.ChildGap,
+				local.childGap, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.background)) != 0) {
+			result.setColor(StyleProperty.Background,
+				local.background, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.radius)) != 0) {
+			result.setRadii(StyleProperty.Radius, local.radius,
+				source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.clipHorizontal)) != 0)
 			result.setBoolean(StyleProperty.ClipHorizontal, local.clipHorizontal, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) result.setBoolean(StyleProperty.ClipVertical,
-			local.clipVertical, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.visible)) != 0) result.setBoolean(StyleProperty.Visible,
-			local.visible, source);
-		if ((changed & std.Diff.bit(\LayoutStyle.transform)) != 0) result.setMatrix(StyleProperty.Transform,
-			local.transform, source);
+		if ((changed & std.Diff.bit(\LayoutStyle.clipVertical)) != 0) {
+			result.setBoolean(StyleProperty.ClipVertical,
+				local.clipVertical, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.visible)) != 0) {
+			result.setBoolean(StyleProperty.Visible,
+				local.visible, source);
+		}
+		if ((changed & std.Diff.bit(\LayoutStyle.transform)) != 0) {
+			result.setMatrix(StyleProperty.Transform,
+				local.transform, source);
+		}
 		if ((changed & std.Diff.bit(\LayoutStyle.transformOriginX)) != 0)
 			result.setNumber(StyleProperty.TransformOriginX, local.transformOriginX, source);
 		if ((changed & std.Diff.bit(\LayoutStyle.transformOriginY)) != 0)
 			result.setNumber(StyleProperty.TransformOriginY, local.transformOriginY, source);
 	}
-
 
 	/**
 	 * Applies the running animations of `target`'s transitioned properties, starting one when a target value changed.
@@ -959,22 +1073,30 @@ internal class StyleResolver {
 		if (scheduler == null) return applied;
 		var scope = scoped;
 		while (scope != null) {
-			for (transition in scope.sheet.transitions)
+			for (transition in scope.sheet.transitions) {
 				if ((transition.property == StyleProperty.FontSize) == fontSize
-					&& !nearerTransition(transition.property, scoped, scope, null))
+					&& !nearerTransition(transition.property, scoped, scope, null)) {
 					applied = applyOneTransition(result, target, transition, applied);
+				}
+			}
 			scope = scope.outer;
 		}
-		if (application != null)
-			for (transition in application.transitions)
+		if (application != null) {
+			for (transition in application.transitions) {
 				if ((transition.property == StyleProperty.FontSize) == fontSize
-					&& !nearerTransition(transition.property, scoped, null, null))
+					&& !nearerTransition(transition.property, scoped, null, null)) {
 					applied = applyOneTransition(result, target, transition, applied);
-		if (theme != null)
-			for (transition in theme.transitions)
+				}
+			}
+		}
+		if (theme != null) {
+			for (transition in theme.transitions) {
 				if ((transition.property == StyleProperty.FontSize) == fontSize
-					&& !nearerTransition(transition.property, scoped, null, application))
+					&& !nearerTransition(transition.property, scoped, null, application)) {
 					applied = applyOneTransition(result, target, transition, applied);
+				}
+			}
+		}
 		return applied;
 	}
 
@@ -1016,7 +1138,7 @@ internal class StyleResolver {
 						activeAnimations.remove(key);
 					});
 				activeAnimations.set(key, animation);
-				if (scheduler != null) scheduler.track(animation);
+				scheduler?.track(animation);
 			}
 		}
 		result.setDeclaration(animated.value, result.source(property));
@@ -1035,7 +1157,7 @@ internal class StyleResolver {
 	}
 
 	static function animationKey(target:StyleTarget, property:StylePropertyBase):String {
-		var identity = target.id != null ? target.id : target.widgetType;
+		var identity = target.id ?? target.widgetType;
 		return identity + "|" + property.name;
 	}
 
@@ -1095,7 +1217,8 @@ internal class StyleResolverCacheEntry {
 class StyleTransition {
 	/** Lazy applier installed when any `StyleTransition` is created, so apps without transitions prune animation code. */
 	@:allow(haxeon.ui.style.StyleResolver)
-	static var applier:Null<StyleResolver->StyleBuilder->StyleTarget->Null<StyleSheet>->Null<StyleSheet>->Null<StyleScope>->Bool->Null<StyleResolverTransitions>->Null<StyleResolverTransitions>>
+	static var applier:Null<(StyleResolver, StyleBuilder, StyleTarget, Null<StyleSheet>, Null<StyleSheet>,
+		Null<StyleScope>, Bool, Null<StyleResolverTransitions>) -> Null<StyleResolverTransitions>>
 		= null;
 
 	/** The property animated. */
@@ -1115,21 +1238,22 @@ class StyleTransition {
 		this.property = property;
 		this.duration = duration;
 		this.easing = easing;
-		if (applier == null)
+		if (applier == null) {
 			applier = (resolver, result, target, theme, application, scoped, fontSize,
 				applied) -> resolver.applyTransitionsImpl(result, target, theme, application, scoped, fontSize,
 				applied);
+		}
 	}
 }
 
 /** Scheduler adapter for typed style interpolation. */
 internal class StyleTransitionAnimation implements Animation {
-	final onUpdate:StyleValue->Void;
-	final onComplete:Void->Void;
+	final onUpdate:(StyleValue) -> Void;
+	final onComplete:() -> Void;
 	var elapsed:Float;
 
 	public function new(final from:StyleValue, final to:StyleValue, final duration:Float, final easing:Easing,
-			escaping onUpdate:StyleValue->Void, escaping onComplete:Void->Void) {
+			escaping onUpdate:(StyleValue) -> Void, escaping onComplete:() -> Void) {
 		this.onUpdate = onUpdate;
 		this.onComplete = onComplete;
 		elapsed = 0.0;

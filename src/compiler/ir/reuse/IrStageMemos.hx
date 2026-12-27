@@ -377,8 +377,8 @@ class IrStageMemos {
 		typeEncodings = database.register(new compiler.query.ComputedQueryKind<String>("ir-type-encodings",
 			(left, right) -> left == right), Recomputable);
 		for (configuration in declarations.laneConfigurations)
-			laneKinds.set(SymbolTable.intern(configuration), database.register(new compiler.query
-				.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
+			laneKinds.set(SymbolTable.intern(configuration),
+				database.register(new compiler.query.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes>("ir-inline-enum-lanes "
 				+ configuration, (left, right) -> left == right), Recomputable));
 		verifyAnswers = new compiler.ir.IrVerifyStage.IrVerifyAnswers(stageFacts);
 		stageRuns = new IrWarmCache<IrStageRunState>(warmCaches, "ir-warm stage-runs");
@@ -680,8 +680,7 @@ class IrStageMemos {
 	public function summaryNamed(name:String):IrContributionSummary<Dynamic> {
 		var known = summaries.get(SymbolTable.intern(name));
 		if (known == null)
-			throw new compiler.core
-				.InternalError('contribution summary $name is not declared (IrPipeline.memoDeclarations)');
+			throw new compiler.core.InternalError('contribution summary $name is not declared (IrPipeline.memoDeclarations)');
 		return known;
 	}
 
@@ -689,8 +688,7 @@ class IrStageMemos {
 	public function contribution(name:String):compiler.query.QueryKind.QueryKindBase {
 		var kind = contributions.get(SymbolTable.intern(name));
 		if (kind == null)
-			throw new compiler.core
-				.InternalError('contribution $name is not declared (IrPipeline.memoDeclarations)');
+			throw new compiler.core.InternalError('contribution $name is not declared (IrPipeline.memoDeclarations)');
 		return kind;
 	}
 
@@ -701,7 +699,7 @@ class IrStageMemos {
 	 * What `encode` makes of `type` for the helpers named by it (`IrEnumDynamicDispatch`): kept across builds by the type's id
 	 * (`IrTypeIds`), as it is worked out from the type alone.
 	 */
-	public function typeEncoding(type:compiler.ir.Ir.IrType, encode:compiler.ir.Ir.IrType->String):String {
+	public function typeEncoding(type:compiler.ir.Ir.IrType, encode:(compiler.ir.Ir.IrType) -> String):String {
 		var kind = typeEncodings, id = compiler.ir.IrTypeIds.id(type), known = kind.kept(id);
 		return kind.put(database, id, known == null ? encode(type) : known);
 	}
@@ -715,12 +713,10 @@ class IrStageMemos {
 	 * id of the enum's type: they are a function of the enums and value objects alone, so a build takes last build's where the
 	 * objects they read are the same. Swept with the build.
 	 */
-	public function inlineEnumLanes(name:String):compiler.query
-		.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes> {
+	public function inlineEnumLanes(name:String):compiler.query.ComputedQueryKind<compiler.ir.passes.enums.IrInlineEnumLayout.IrInlineEnumLanes> {
 		var known = laneKinds.get(SymbolTable.intern(name));
 		if (known == null)
-			throw new compiler.core
-				.InternalError('the inline enum lanes of $name are not declared (IrPipeline.memoDeclarations)');
+			throw new compiler.core.InternalError('the inline enum lanes of $name are not declared (IrPipeline.memoDeclarations)');
 		return known;
 	}
 
@@ -1116,7 +1112,7 @@ class IrStageQueries {
 	 */
 	public function new(database:compiler.query.QueryDatabase, name:String, settles:Bool, shared:Bool,
 			table:compiler.ir.codec.IrFunctionTable, runs:IrWarmCache<IrStageRunState>,
-			@:escaping siteOf:String->Int) {
+			@:escaping siteOf:(String) -> Int) {
 		this.settles = settles;
 		this.shared = shared;
 		this.runs = runs;
@@ -1183,8 +1179,8 @@ class IrStageQueries {
 		var input = slot < inputs.length ? inputs[slot] : 0,
 			summary = slot < summaries.length ? summaries[slot] : 0,
 			asked = asked(slot);
-		var inputTag = input == fn.version
-			&& input > 0 ? INPUT_SAME : input == FROM_NAME ? INPUT_NAME : input == 0 ? INPUT_NONE : INPUT_FUNCTION;
+		var inputTag = (input == fn.version
+			&& input > 0) ? INPUT_SAME : input == FROM_NAME ? INPUT_NAME : input == 0 ? INPUT_NONE : INPUT_FUNCTION;
 		var flags = inputTag | (summary != 0 ? HAS_SUMMARY : 0) | (asked != null && asked.length > 0 ? HAS_ASKED : 0);
 		output.int(flags);
 		if (inputTag == INPUT_FUNCTION)
@@ -1306,8 +1302,7 @@ class IrStageQueries {
 
 	function checkSummary(kept:Int, fn:IrFunction, pass:compiler.ir.pipeline.IrFunctionPass, stage:String):Void
 		if (pass.summarize(fn) != kept)
-			throw new compiler.core
-				.InternalError('--check-reuse: stage $stage reused the summary of ${fn.name}, which differs from what it summarizes now');
+			throw new compiler.core.InternalError('--check-reuse: stage $stage reused the summary of ${fn.name}, which differs from what it summarizes now');
 
 	/** Records that the memo in `slot` was made from the input of version `input`, summarized as `summary`, asking for `asked`. */
 	public function made(slot:Int, input:Int, summary:Int, asked:Null<Array<IrStageRequest>>):Void {
@@ -1356,7 +1351,7 @@ class IrStageQueries {
 	 */
 	final runs:IrWarmCache<IrStageRunState>;
 
-	final siteOf:String->Int;
+	final siteOf:(String) -> Int;
 	final runName:String;
 	final unpartedSite:Int;
 	final partSites:SymbolMap<Int> = new SymbolMap();
@@ -1651,14 +1646,14 @@ class IrContributionSummary<T> {
 	 * order is not the program's, so a caller orders what it makes of them itself.
 	 */
 	public function collect(database:compiler.query.QueryDatabase, functions:Array<IrFunction>,
-			read:IrFunction->haxe.ds.ReadOnlyArray<T>,
-			text:T->String, checks:Bool, what:String,
+			read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>,
+			text:(T) -> String, checks:Bool, what:String,
 			?run:compiler.ir.pipeline.IrFunctionPass.IrStageRun):Array<T> {
 		var summary = keys;
 		var prevKeys = lastKeys, prevVersions = lastVersions;
 		var count = functions.length, noted = visits;
-		var fastChanged = !checks && prevKeys != null && prevKeys.length == count
-			&& run != null && run.since != 0 && run.since == lastRun ? run.changed : null;
+		var fastChanged = (!checks && prevKeys != null && prevKeys.length == count
+			&& run != null && run.since != 0 && run.since == lastRun) ? run.changed : null;
 		if (noted != null)
 			noted.add(what, count, fastChanged != null ? fastChanged.length : count);
 		if (!checks && prevKeys != null && prevKeys.length == count) {
@@ -1708,8 +1703,7 @@ class IrContributionSummary<T> {
 			var key = fn.symbol.functionKey();
 			if (summary.holdsFrom(database, key, fn.version)) {
 				if (checks && !sameKeys(summary.contribution(key), keysOf(read(fn), text)))
-					throw new compiler.core
-						.InternalError('--check-reuse: the $what reused for ${fn.name} differ from its code');
+					throw new compiler.core.InternalError('--check-reuse: the $what reused for ${fn.name} differ from its code');
 				continue;
 			}
 			summary.contribute(database, key, keysOf(read(fn), text), fn.version);
@@ -1726,7 +1720,7 @@ class IrContributionSummary<T> {
 	 * does for it, in the time of the one function.
 	 */
 	public function update(database:compiler.query.QueryDatabase, fn:IrFunction,
-			read:IrFunction->haxe.ds.ReadOnlyArray<T>, text:T->String):Void {
+			read:(IrFunction) -> haxe.ds.ReadOnlyArray<T>, text:(T) -> String):Void {
 		var key = fn.symbol.functionKey();
 		if (keys.hasFrom(key, fn.version))
 			return;
@@ -1750,7 +1744,7 @@ class IrContributionSummary<T> {
 	public inline function item(key:Int):T
 		return items[key];
 
-	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:T->String):Array<Int>
+	function keysOf(named:haxe.ds.ReadOnlyArray<T>, text:(T) -> String):Array<Int>
 		return named.length == 0 ? none : [for (item in named) {
 			var identity = text(item), known = ids.get(SymbolTable.intern(identity));
 			known != null ? known : intern(identity, item);
@@ -1935,8 +1929,7 @@ class IrResultCodec<R> {
 	}
 
 	/** Reads a set of symbol ids written by `writeSymbolSet`. */
-	public static function readSymbolSet(input:compiler.query.QueryStore.QueryStoreReader):compiler.core.Symbol
-		.SymbolMap<Bool> {
+	public static function readSymbolSet(input:compiler.query.QueryStore.QueryStoreReader):compiler.core.Symbol.SymbolMap<Bool> {
 		var ids = new compiler.core.Symbol.SymbolMap<Bool>();
 		for (_ in 0...input.count())
 			ids.set(compiler.core.Symbol.SymbolTable.intern(input.text()), true);
@@ -1998,18 +1991,18 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	final kindName:String;
 	final same:(S, S) -> Bool;
 	final codec:Null<IrStepCodec<S, R>>;
-	final lookupFactory:Null<SymbolMap<compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>>;
+	final lookupFactory:Null<(SymbolMap<compiler.query.QueryKind.QueryKindBase>) -> IrSummaryLookup<S>>;
 	final resultCodec:Null<IrResultCodec<R>>;
 
 	/** The summaries that give the step nothing (`IrWalkMemo.inertWhen`), or null. */
-	final inert:Null<S->Bool>;
+	final inert:Null<(S) -> Bool>;
 	final providers:IrProviderDependency;
 	final methods:IrMethodDependency;
 	final inertMethod:Null<(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject, IrFunction) -> Bool>;
 
 	public function new(kindName:String, @:escaping same:(S, S) -> Bool, ?codec:IrStepCodec<S, R>,
-			?lookupFactory:SymbolMap<compiler.query.QueryKind.QueryKindBase>->IrSummaryLookup<S>,
-			?resultCodec:IrResultCodec<R>, ?inert:S->Bool, providers:IrProviderDependency = ReadsProviders,
+			?lookupFactory:(SymbolMap<compiler.query.QueryKind.QueryKindBase>) -> IrSummaryLookup<S>,
+			?resultCodec:IrResultCodec<R>, ?inert:(S) -> Bool, providers:IrProviderDependency = ReadsProviders,
 			methods:IrMethodDependency = ReadsMethods,
 			@:escaping ?inertMethod:(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject, IrFunction) -> Bool) {
 		this.kindName = kindName;
@@ -2028,7 +2021,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 	 * given, tells the summaries that give it nothing (`IrWalkMemo.inertWhen`).
 	 */
 	public static function withValues<S, R>(kindName:String, @:escaping same:(S, S) -> Bool,
-			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:S->Bool,
+			values:IrContributionLookup, resultCodec:IrResultCodec<R>, ?inert:(S) -> Bool,
 			providers:IrProviderDependency = ReadsProviders, methods:IrMethodDependency = ReadsMethods,
 			@:escaping ?inertMethod:(compiler.ir.Ir.IrProgram, compiler.ir.Ir.IrObject,
 		IrFunction) -> Bool):IrStepKey<S, R>
@@ -2052,7 +2045,7 @@ class IrStepKey<S, R> implements IrStepDeclaration {
 			made.persistAs(table, stored.writeSummary, stored.readSummary, stored.writeResult, stored.readResult);
 		else if (res != null) {
 			var factory = lookupFactory,
-				lookup:Null<IrFunction->Null<S>> = factory == null ? null : factory(contributions);
+				lookup:Null<(IrFunction) -> Null<S>> = factory == null ? null : factory(contributions);
 			made.persistResultAs(table, lookup, res.writeResult, res.readResult);
 		}
 		return cast made;
@@ -2071,10 +2064,10 @@ class IrWalkKey<R> implements IrStepDeclaration {
 	final kindName:String;
 	final resultCodec:IrResultCodec<R>;
 	final usesEdges:Bool;
-	final inert:Null<IrEdges->Bool>;
+	final inert:Null<(IrEdges) -> Bool>;
 
 	public function new(kindName:String, resultCodec:IrResultCodec<R>, usesEdges:Bool = true,
-			?inert:IrEdges->Bool) {
+			?inert:(IrEdges) -> Bool) {
 		this.kindName = kindName;
 		this.resultCodec = resultCodec;
 		this.usesEdges = usesEdges;

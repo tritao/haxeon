@@ -6,14 +6,14 @@ import std.text.StringBuilder;
 /**
 	A stack taken, named already: the host names a Wasm stack when it takes it (`hostFrames`), and the guest cannot keep
 	the host's unnamed stack.
-**/
+ **/
 @:noCompletion typedef StackFrames = Array<String>;
 #else
 
 /**
 	A stack taken and not yet named: naming a frame resolves its symbol, most of what a stack costs, so `Exception` takes
 	one each time it is made and names it only when its stack is read.
-**/
+ **/
 @:noCompletion typedef StackFrames = runtime.RawBytes;
 #end
 
@@ -81,7 +81,7 @@ struct StackFrame implements Equatable {
 
 	Use `StackTrace.callStack()` to capture the current call stack, `StackTrace.exceptionStack()` to capture the frames
 	of the last thrown exception, and `StackTrace.format(trace)` to render a stack trace as text.
-**/
+ **/
 @:arrayAccess
 abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	/** The number of frames in this stack trace. */
@@ -89,12 +89,11 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 		inline get return this.length;
 	}
 
-
 	/**
 		The frames calling the function that calls this one, without the program's entry frame.
 		This function's own frame, the stack's first, is left out; it must stay a frame of its own, which its loop sees to:
 		the inliner splices only straight-line bodies, and inlined, the caller's frame would read this file's position.
-	**/
+	 **/
 	public static function callStack():StackTrace {
 		var symbols = nativeCallStack();
 		return [for (index in 1...symbols.length - ENTRY_FRAMES) parseFrame(symbols[index])];
@@ -133,7 +132,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	/**
 		Returns this stack trace without its frames from the first run it shares with `other` onwards: what a chained
 		exception's stack adds to the stack of the exception before it.
-	**/
+	 **/
 	public function subtract(other:StackTrace):StackTrace {
 		var startIndex = -1,
 			i = -1,
@@ -158,7 +157,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 
 	/**
 		The frames calling an exception's constructor, from the frames `Exception`'s constructor took (`takeFrames`).
-	**/
+	 **/
 	@:noCompletion public static function constructorStack(taken:StackFrames):StackTrace {
 		var symbols = stackFrameSymbols(taken),
 			start = symbols.length;
@@ -245,7 +244,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 		The frames now on the stack, innermost first, each named by the host from the module's name section
 		(`Class.method`), starting at the function that asked for them, as HashLink's natives start: empty unless the
 		module was compiled with `--wasm-host-stacks` (`CompileOptions.wasmHostStacks`).
-	**/
+	 **/
 	static function hostFrames():Array<String> {
 		var length = hostStackCapture();
 		if (length == 0)
@@ -262,7 +261,7 @@ abstract StackTrace(Array<StackFrame>) from Array<StackFrame> {
 	/**
 		Whether `symbol` names a function the compiler made, with no source of its own (`__haxeon_invoke_0`,
 		`$checked-dynamic-cast:...`): HashLink's stacks show none.
-	**/
+	 **/
 	static function isGeneratedFrame(symbol:String):Bool
 		return symbol.startsWith("__haxeon_") || symbol.startsWith("$");
 

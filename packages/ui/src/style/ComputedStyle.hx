@@ -95,7 +95,7 @@ class ComputedStyle {
 	/** The decorations. A copy, which the caller may change. */
 	public function getDecorations():Null<DecorationChain> {
 		var result = values.decorations;
-		return result == null ? null : result.copy();
+		return result?.copy();
 	}
 
 	/** The decorations. The stored value itself, without a copy: do not change it. */
@@ -104,7 +104,7 @@ class ComputedStyle {
 	/** The effects of `property`. A copy, which the caller may change. */
 	public function getEffects(property:StyleTypedProperty<EffectChain>):Null<EffectChain> {
 		var result = values.effectsOf(property);
-		return result == null ? null : result.copy();
+		return result?.copy();
 	}
 
 	/** The effects of `property`. The stored value itself, without a copy: do not change it. */
@@ -114,7 +114,7 @@ class ComputedStyle {
 	/** The mask. A copy, which the caller may change. */
 	public function getMask():Null<Mask> {
 		var result = values.mask;
-		return result == null ? null : result.copy();
+		return result?.copy();
 	}
 
 	/** The mask. The stored value itself, without a copy: do not change it. */
@@ -123,7 +123,9 @@ class ComputedStyle {
 	/** The rules that matched, in the order they applied. */
 	public function matchingStyleRules():Array<StyleSource> {
 		var matches:Array<StyleSource> = [];
-		for (source in matchingRules) if (ruleStates.contains(source.requiredStates)) matches.push(source);
+		for (source in matchingRules) {
+			if (ruleStates.contains(source.requiredStates)) matches.push(source);
+		}
 		return matches;
 	}
 
@@ -136,29 +138,32 @@ class ComputedStyle {
 	/** Every set value with its source, for inspection. */
 	public function entries():Array<StyleInspectionEntry> {
 		var result:Array<StyleInspectionEntry> = [];
-		for (property in StyleProperty.all())
-			if (has(property)) result.push(StyleInspectionEntry(property.name, inspectedValue(property),
-				source(property)));
+		for (property in StyleProperty.all()) {
+			if (has(property)) {
+				result.push(StyleInspectionEntry(property.name, inspectedValue(property),
+					source(property)));
+			}
+		}
 		return result;
 	}
 	@:allow(haxeon.ui.core.UiInspector)
 	function copyInspectionValues():Void {
-		for (property in StyleProperty.all())
+		for (property in StyleProperty.all()) {
 			if (property.copiedOnRead && has(property)) inspectedValue(property);
+		}
 	}
 
 	/* `property`'s value for inspection: chains and the mask as copies, which run their copy hooks. */
 	function inspectedValue(property:StylePropertyBase):Dynamic {
 		return switch property.kind {
-			case DecorationsValue: values.decorations == null ? null : values.decorations.copy();
+			case DecorationsValue: values.decorations?.copy();
 			case EffectsValue:
 				var effects = values.effectsOf(property);
-				effects == null ? null : effects.copy();
-			case MaskValue: values.mask == null ? null : values.mask.copy();
+				effects?.copy();
+			case MaskValue: values.mask?.copy();
 			case _: property.declarationIn(this).inspect();
 		};
 	}
-
 
 	/** The resolved layout and paint subset, as a node holds it. */
 	public inline function toNodeStyle():NodeStyle return values.node;
@@ -170,8 +175,9 @@ class ComputedStyle {
 		var result = cachedInheritedProperties;
 		if (result != null) return result;
 		result = [];
-		for (property in StyleProperty.all())
+		for (property in StyleProperty.all()) {
 			if (property.inherited) result.push(property);
+		}
 		cachedInheritedProperties = result;
 		return result;
 	}
@@ -300,12 +306,14 @@ class StyleDiff {
 	public static function compare(previous:Null<ComputedStyle>, current:Null<ComputedStyle>):StyleDiff {
 		if (previous == current) return Unchanged;
 		if (previous == null || current == null) {
-			var style = previous != null ? previous : current;
+			var style = previous ?? current;
 			if (style == null) return Unchanged;
 			var impact:StyleImpact = StyleImpact.None, set = false;
-			for (property in StyleProperty.all()) if (style.has(property)) {
-				set = true;
-				impact |= property.impact;
+			for (property in StyleProperty.all()) {
+				if (style.has(property)) {
+					set = true;
+					impact |= property.impact;
+				}
 			}
 			return set ? changedWith(impact) : Unchanged;
 		}
@@ -406,8 +414,9 @@ class StyleDiff {
 	/* The fields of `record`, with their properties, for `compare`. */
 	static function fieldsOf(record:StyleRecord):StyleFields {
 		var result = StyleFields();
-		for (property in StyleProperty.all())
+		for (property in StyleProperty.all()) {
 			if (property.record == record) result.add(property.bit, property);
+		}
 		return result;
 	}
 
@@ -509,10 +518,10 @@ class StyleSource {
 
 	/** A value's origin. */
 	public function new(stylesheet:String, selector:String, rule:Int, layer:String, declared:String = "") {
-		this.stylesheet = stylesheet == null ? "" : stylesheet;
-		this.selector = selector == null ? "" : selector;
+		this.stylesheet = stylesheet ?? "";
+		this.selector = selector ?? "";
 		this.rule = rule;
-		this.layer = layer == null ? "" : layer;
+		this.layer = layer ?? "";
 		this.declared = declared;
 	}
 

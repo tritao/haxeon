@@ -35,7 +35,6 @@ class BytesBuffer {
 		b = Bytes.alloc(initialCapacity);
 	}
 
-
 	/** Empties the buffer, keeping its storage for reuse unless `getBytes` shared it. */
 	public function reset():Void
 		pos = 0;

@@ -200,11 +200,9 @@ class ModuleStructures {
 			listed = [for (type in all) type.name => true];
 		for (name in expected.keys())
 			if (!listed.exists(name))
-				throw new compiler.core
-					.InternalError('module "${state.name}" keeps no structure "$name", which a unit it has met');
+				throw new compiler.core.InternalError('module "${state.name}" keeps no structure "$name", which a unit it has met');
 		for (name in listed.keys())
 			if (!expected.exists(name))
-				throw new compiler.core
-					.InternalError('module "${state.name}" keeps structure "$name", which no unit it has met');
+				throw new compiler.core.InternalError('module "${state.name}" keeps structure "$name", which no unit it has met');
 	}
 }

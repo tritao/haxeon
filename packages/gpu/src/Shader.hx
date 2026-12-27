@@ -5,9 +5,6 @@ import haxeon.platform.BindingError;
 import haxeon.gpu.Enums;
 import haxeon.gpu.Pipeline;
 
-import haxeon.gpu.Renderer;
-
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 
 import haxeon.gpu.Enums.ImageFormat;
@@ -106,9 +103,10 @@ class ShaderBuilder {
 	/** Declares uniform block `slot` of `size` bytes for `stage`. Returns this builder. */
 	public function uniformBlock(slot:Int, stage:ShaderStage, size:Int):ShaderBuilder {
 		ensureLive();
-		if (slot < 0 || size <= 0)
+		if (slot < 0 || size <= 0) {
 			throw BindingError.invalidArgument("ShaderBuilder.uniformBlock",
 				"GPU uniform block slot and size are invalid");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_shader_uniform_block(value, slot, stage, size), "shader.uniformBlock");
 		return this;
 	}
@@ -159,9 +157,10 @@ class ShaderBuilder {
 	public function storageBuffer(viewSlot:Int, stage:ShaderStage = ShaderStage.Compute,
 			readonly:Bool = false):ShaderBuilder {
 		ensureLive();
-		if (viewSlot < 0)
+		if (viewSlot < 0) {
 			throw BindingError.invalidArgument("ShaderBuilder.storageBuffer",
 				"GPU storage-buffer slot must be non-negative");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_shader_storage_buffer(value, viewSlot, stage,
 			readonly ? 1 : 0), "shader.storageBuffer");
 		return this;
@@ -171,9 +170,10 @@ class ShaderBuilder {
 	public function storageImage(viewSlot:Int, format:ImageFormat,
 			writeonly:Bool = false):ShaderBuilder {
 		ensureLive();
-		if (viewSlot < 0)
+		if (viewSlot < 0) {
 			throw BindingError.invalidArgument("ShaderBuilder.storageImage",
 				"GPU storage-image slot must be non-negative");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_shader_storage_image(value, viewSlot, format,
 			writeonly ? 1 : 0), "shader.storageImage");
 		return this;

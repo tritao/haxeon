@@ -180,9 +180,9 @@ class IrResultAreaPromotion {
 			var row = body.firstRow(block);
 			while (row >= 0) {
 				var next = body.nextRow(row);
-				if (calls(body, row, make, -1) && areas.get(body.output(row)) == false
-					|| (calls(body, row, store, -1) || calls(body, row, load, -1)) && body.operandCount(row) >= 1
-					&& areas.get(body.operand(row, 0)) == false)
+				if ((calls(body, row, make, -1) && areas.get(body.output(row)) == false)
+					|| ((calls(body, row, store, -1) || calls(body, row, load, -1)) && body.operandCount(row) >= 1
+					&& areas.get(body.operand(row, 0)) == false))
 					body.removeRow(block, row);
 				row = next;
 			}

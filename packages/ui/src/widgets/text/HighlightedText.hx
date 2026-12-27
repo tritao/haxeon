@@ -48,13 +48,17 @@ struct HighlightedText implements Component implements Equatable {
 				point += length;
 			}
 		}
-		result.sort((a, b) -> a.start - b.start);
+		result.sort((a, b) -> std.Comparison.compare(a.start, b.start));
 		var merged:Array<{start:Int, end:Int}> = [];
 		for (range in result) {
 			var previous = merged.length == 0 ? null : merged[merged.length - 1];
 			if (previous != null
-				&& range.start <= previous.end) previous.end = previous.end.max(range.end);
-			else merged.push(range);
+				&& range.start <= previous.end) {
+				previous.end = previous.end.max(range.end);
+			}
+			else {
+				merged.push(range);
+			}
 		}
 		return merged;
 	}

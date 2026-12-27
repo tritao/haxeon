@@ -50,8 +50,8 @@ class CBackendSession implements BackendSession {
 		var manifestDigest = manifestStore != null ? CBuildManifest.computeDigest(ir,
 			context.options.inlineAllocation, context.sourcesKey(), context.state.lifetimeGroups) : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
-		var manifestHit = previousManifest != null && manifestDigest != null
-			&& previousManifest.matches(manifestDigest, ir.functions) ? previousManifest : null;
+		var manifestHit = (previousManifest != null && manifestDigest != null
+			&& previousManifest.matches(manifestDigest, ir.functions)) ? previousManifest : null;
 		if (manifestHit != null && !context.options.checkReuse) {
 			var cachedFiles = manifestHit.files();
 			var builtAt = Sys.time() * 1000.0;
@@ -103,8 +103,7 @@ class CBackendSession implements BackendSession {
 		if (manifestHit != null && context.options.checkReuse) {
 			var diff = filesDifference(manifestHit.files(), files);
 			if (diff != null)
-				throw new compiler.core
-					.InternalError('--check-reuse: cached HLC manifest output differs from fresh lowering ($diff)');
+				throw new compiler.core.InternalError('--check-reuse: cached HLC manifest output differs from fresh lowering ($diff)');
 		}
 		if (manifestStore != null && manifestDigest != null) {
 			if (manifestHit != null)

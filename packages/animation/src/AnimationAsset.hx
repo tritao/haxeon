@@ -127,9 +127,10 @@ class AnimationAsset {
 
 	/** Returns the joint with this glTF node name, or -1. */
 	public function jointIndex(name:String):Int {
-		for (index in 0...jointNames.length)
+		for (index in 0...jointNames.length) {
 			if (jointNames[index] == name)
 				return index;
+		}
 		return -1;
 	}
 
@@ -139,9 +140,10 @@ class AnimationAsset {
 	 * so "walk" finds "CharacterArmature|Walk".
 	 */
 	public function clipIndex(name:String):Int {
-		for (index in 0...clipNames.length)
+		for (index in 0...clipNames.length) {
 			if (clipNames[index] == name)
 				return index;
+		}
 		var wanted = name.toLowerCase();
 		for (index in 0...clipNames.length) {
 			var clip = clipNames[index];

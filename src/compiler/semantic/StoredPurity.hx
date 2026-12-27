@@ -218,14 +218,14 @@ class StoredPurity extends RecordedQueryKind {
 		writeNodes(output, storedSince(since));
 
 	/** The nodes of the modules `include` takes, for a snapshot of them. */
-	public function snapshotModules(@:escaping include:String->Bool):compiler.query.QueryDatabase.QuerySnapshotSection
+	public function snapshotModules(@:escaping include:(String) -> Bool):compiler.query.QueryDatabase.QuerySnapshotSection
 		return {
 			kind: this,
 			write: output -> writeNodes(output, nodesOf(include))
 		};
 
 	/** Calls `visit` with each declaration fact the nodes of the modules `include` takes read. */
-	public function visitReads(include:String->Bool, visit:Int->Void):Void
+	public function visitReads(include:(String) -> Bool, visit:(Int) -> Void):Void
 		for (id in nodesOf(include)) {
 			var record = nodeAt(id);
 			if (record != null)
@@ -234,7 +234,7 @@ class StoredPurity extends RecordedQueryKind {
 						visit(QueryRead.key(read));
 		}
 
-	function nodesOf(include:String->Bool):Array<Int> {
+	function nodesOf(include:(String) -> Bool):Array<Int> {
 		ensureLoaded();
 		return [for (id in 0...names.length) {
 			var record = nodeAt(id);

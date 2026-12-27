@@ -114,8 +114,8 @@ class WasmBackendSession implements BackendSession {
 		var manifestDigest = manifestStore != null ? WasmBuildManifest.computeDigest(ir, opts,
 			opts.sources != null ? context.sourcesKey() : "") : null;
 		var previousManifest = manifestStore != null ? manifestStore.current() : null;
-		var manifestHit = previousManifest != null && manifestDigest != null
-			&& previousManifest.matches(manifestDigest, ir.functions) ? previousManifest : null;
+		var manifestHit = (previousManifest != null && manifestDigest != null
+			&& previousManifest.matches(manifestDigest, ir.functions)) ? previousManifest : null;
 		var last = lastBytes;
 		if (manifestHit != null && !context.options.checkReuse) {
 			var bytes = manifestHit.bytes();

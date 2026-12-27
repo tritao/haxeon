@@ -15,9 +15,10 @@ import std.test.Expect;
 		if (!entry.name.endsWith(".hx"))
 			continue;
 		var text = Expect.ok(Files.readText('src/${entry.name}'));
-		if (text != null)
-			Expect.that(text.indexOf("\n@:test function ") >= 0 || text.startsWith("@:test function "),
+		if (text != null) {
+			Expect.that(text.contains("\n@:test function ") || text.startsWith("@:test function "),
 				'src/${entry.name} has no @:test function; a module of helpers belongs in support/');
+		}
 	}
 }
 #end

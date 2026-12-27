@@ -195,8 +195,8 @@ class HxiAbi {
 			case Primitive("utf8"): {size: Std.int(pointerBits / 8), align: Std.int(pointerBits / 8)};
 			case Array(element, length): var item = typeLayout(element,
 				resolving);
-				item == null || length < 0 || (length != 0
-					&& item.size > Std.int(0x7FFFFFFF / length)) ? null : {
+				(item == null || length < 0 || (length != 0
+					&& item.size > Std.int(0x7FFFFFFF / length))) ? null : {
 						size: item.size * length,
 						align: item.align
 					};

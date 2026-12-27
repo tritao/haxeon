@@ -30,14 +30,14 @@ function fraction(value:Fraction):Float {
 		value.value = cast 16777217.0;
 		return cast value.value;
 	}
-		catch (_:Dynamic) return 0;
+	catch (_:Dynamic) return 0;
 }
 function managedFraction(value:ManagedFraction):Float {
 	try {
 		value.value = cast 16777217.0;
 		return cast value.value;
 	}
-		catch (_:Dynamic) return 0;
+	catch (_:Dynamic) return 0;
 }
 function main():Int {
 	if (update(new Narrow()) != -9) return 1;

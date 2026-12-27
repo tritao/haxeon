@@ -448,8 +448,8 @@ class ProgramUnits {
 					added(name, state);
 			}
 			// With what gave each edge first, a record that lost a read is followed again too, to check it gave none of them first.
-			else if (!sameReads(cast before, record)
-				&& (last.givers != null || gainedUnitRead(facts, cast before, record))
+			else if ((!sameReads(cast before, record)
+				&& (last.givers != null || gainedUnitRead(facts, cast before, record)))
 				|| UnitKind.initializedClass(name) != null)
 				marker.live(name, marker.modules.get(record.module), true);
 		});
@@ -506,7 +506,7 @@ class ProgramUnits {
 				set:Null<Map<String, Bool>>
 			}> {
 		var declarationsChanged = build.declarationsFollowedAgain.length > 0;
-		if (build.wholeReach != null || (declarationsChanged || build.namedLess) && last.givers == null)
+		if (build.wholeReach != null || ((declarationsChanged || build.namedLess) && last.givers == null))
 			return null;
 		if (built != last.builtSet)
 			for (module in last.built)
@@ -558,7 +558,7 @@ class ProgramUnits {
 			if (setUp == null || !setUp.exists(name)) {
 				var id = facts.existing(FactAspect.Unit, name),
 					record = facts.unitRecord(id);
-				if (record == null || !built.exists(record.module) && last.joined.indexOf(record.module) < 0
+				if (record == null || (!built.exists(record.module) && last.joined.indexOf(record.module) < 0)
 					|| !root(build, name, modules.get(record.module), null, null)) {
 					if (!tryRemove(id, name))
 						return null;
@@ -803,8 +803,8 @@ class ProgramUnits {
 			&& sameSetUp(prev.setUp, build.setUp))
 			return prev;
 		var record = recording;
-		var givers = prev != null && added.length == 0 && removedIds.length == 0 ? prev.givers : recorded
-			&& record != null ? record.done() : null;
+		var givers = prev != null && added.length == 0 && removedIds.length == 0 ? prev.givers : (recorded
+			&& record != null) ? record.done() : null;
 		joined.sort(Reflect.compare);
 		var setUp = build.setUp;
 		var nextBuilt = joined.length == 0
@@ -873,7 +873,7 @@ class ProgramUnits {
 	 */
 	static function root(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>,
 			reach:Null<Map<String, Bool>>,
-			lookupTypedClass:Null<String->Null<compiler.types.TypedAst.TypedClass>>):Bool {
+			lookupTypedClass:Null<(String) -> Null<compiler.types.TypedAst.TypedClass>>):Bool {
 		var fn = state == null ? null : state.units.typed(name);
 		if (fn == null)
 			return switch UnitKind.of(name) {
@@ -893,7 +893,7 @@ class ProgramUnits {
 
 	/** Whether the field whose initializer `name` is has one, and it runs whatever asks for it (`root`). */
 	static function initializerRoot(build:ProgramUnitsBuild, name:String, state:Null<ModuleState>,
-			lookupTypedClass:Null<String->Null<compiler.types.TypedAst.TypedClass>>):Bool {
+			lookupTypedClass:Null<(String) -> Null<compiler.types.TypedAst.TypedClass>>):Bool {
 		var initOwner = UnitKind.initializedClass(name);
 		if (initOwner == null)
 			return false;
@@ -924,7 +924,7 @@ class ProgramUnits {
 		if (!SpecializationMembers.isDemandNote(name))
 			live(name, null);
 		if (!notesMembers || !build.memberDemands.declarations.concerns(name)
-			|| readsForCallers && name == SpecializationMembers.REFLECTION)
+			|| (readsForCallers && name == SpecializationMembers.REFLECTION))
 			return;
 		var notes = noting;
 		if (notes == null)
@@ -1062,7 +1062,7 @@ class ProgramUnits {
 		if (units != null && classes != null
 			&& !held.keeps(giver,
 			(context, subject) -> context == CLASSES ? classes.exists(subject)
-			: (units.exists(subject) || removed != null && removed.exists(subject))))
+			: (units.exists(subject) || (removed != null && removed.exists(subject)))))
 			keptFirsts = false;
 	}
 
@@ -1093,7 +1093,7 @@ class ProgramUnits {
 			visits++;
 		if (id >= 0 && (record != null || build.typedByName.exists(name)
 			|| build.currentSpecializedOwners.exists(name)
-			|| build.setUp != null && build.setUp.exists(name)) && (last == null || !last.hasId(id)))
+			|| (build.setUp != null && build.setUp.exists(name))) && (last == null || !last.hasId(id)))
 			added.push(id);
 		if (holder != null)
 			holderHints.set(name, holder);
@@ -1280,8 +1280,8 @@ class RestoredReach {
 				if (!module.packageCode && fn.origin == null)
 					live(name);
 				for (giver in [
-					fn.originKind == FunctionOriginKind.Specialization
-						|| ModuleFunctionEdges.shared(fn) ? null : fn.origin,
+					(fn.originKind == FunctionOriginKind.Specialization
+						|| ModuleFunctionEdges.shared(fn)) ? null : fn.origin,
 					fn.physicalOwner
 				])
 					if (giver != null) {
@@ -1299,7 +1299,7 @@ class RestoredReach {
 	}
 
 	/** Follows what `name` reaches, unless it was followed before, and gives `found` each function reached now, `name` among them. */
-	public function follow(name:String, found:String->Void):Void {
+	public function follow(name:String, found:(String) -> Void):Void {
 		live(name);
 		walk(found);
 	}
@@ -1330,7 +1330,7 @@ class RestoredReach {
 		}
 	}
 
-	function walk(found:String->Void):Void {
+	function walk(found:(String) -> Void):Void {
 		var name = queue.pop();
 		while (name != null) {
 			if (owners.exists(name))

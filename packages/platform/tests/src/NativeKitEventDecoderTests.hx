@@ -324,7 +324,7 @@ class NativeKitEventDecoderTests {
 	static inline function handle(value:Int):Handle
 		return new Handle(value);
 
-	static function throws(action:Void->Void):Bool {
+	static function throws(action:() -> Void):Bool {
 		try action() catch (_:Exception) return true;
 		return false;
 	}

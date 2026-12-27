@@ -148,8 +148,8 @@ class ManifestPolicyLint {
 			if (raw is String) {
 				var mode:String = cast raw;
 				if (mode == "off"
-					|| mode == "strict"
-					&& PackageManifest.inheritedDefaults(manifest)?.nullSafety == NullSafetyMode.StrictThreaded)
+					|| (mode == "strict"
+					&& PackageManifest.inheritedDefaults(manifest)?.nullSafety == NullSafetyMode.StrictThreaded))
 					findings.push({
 						path: manifest,
 						line: keyLine(content, "nullSafety"),

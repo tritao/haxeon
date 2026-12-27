@@ -132,7 +132,9 @@ class BuildInputs {
 	 */
 	public function settle():Void {
 		var options = nextOptions, target = nextTarget, configuration = nextConfiguration, exports = nextExports;
-		nextOptions = nextConfiguration = nextExports = null;
+		nextOptions = null;
+		nextConfiguration = null;
+		nextExports = null;
 		nextTarget = null;
 		if (options != null)
 			database.set(this.options, 0, options);

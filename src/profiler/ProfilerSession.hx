@@ -381,7 +381,7 @@ class ProfilerSession {
 	/**
 		Starts a session and waits for the metadata it pushes first. `sources` defaults to sampling, plus allocation
 		sampling when `allocationInterval` is set.
-	**/
+	 **/
 	public function start(sampleRate:Int = 1000, allocationInterval:Int = 0, ?sources:Int):Void {
 		if (state == Closed)
 			throw new InternalError("Profiler session is closed");
@@ -451,7 +451,7 @@ class ProfilerSession {
 	/**
 		Consumes the frames the runtime has pushed, waiting up to `waitSeconds` for the first. Returns after about
 		`maxBytes` of frames. Throws if the connection fails or the runtime ends the session.
-	**/
+	 **/
 	public function poll(maxBytes:Int = 1024 * 1024, waitSeconds:Float = 0.0):Int {
 		if (state != Running)
 			return 0;
@@ -513,7 +513,7 @@ class ProfilerSession {
 	/**
 		Records the session's pushed frames to an HLPC v2 capture. Before `start` the capture begins with the next
 		session; while one runs it begins with the frames that describe it. A capture ends with its session.
-	**/
+	 **/
 	public function startCapture(path:String):Void {
 		if (capturePath != null)
 			throw new InternalError("Profiler capture is already active");

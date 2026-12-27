@@ -100,13 +100,14 @@ public class IntNodeMap<T> {
 	/** Returns a newly allocated array containing all keys currently stored. */
 	public function keys():Array<Int> {
 		var out:Array<Int> = [];
-		for (i in 0...values.length)
+		for (i in 0...values.length) {
 			if (values[i] != null) out.push(slotKeys[i]);
+		}
 		return out;
 	}
 
 	/** Calls `visit` for every stored value without allocating an iterator. */
-	public inline function forEachValue(visit:T->Void):Void {
+	public inline function forEachValue(visit:(T) -> Void):Void {
 		for (i in 0...values.length) {
 			var v = values[i];
 			if (v != null) visit(v);

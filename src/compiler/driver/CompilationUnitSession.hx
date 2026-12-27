@@ -30,7 +30,7 @@ typedef DependencyPackageUnit = {
 	final sourceDigest:UnitDigest;
 	final moduleNames:Array<String>;
 	final dependencies:Array<String>;
-	final moduleFilter:ModuleState->Bool;
+	final moduleFilter:(ModuleState) -> Bool;
 }
 
 /**
@@ -51,7 +51,7 @@ class CompilationUnitSession {
 	 * headers of the units it started from, for the save after its build (`UnitSaver.cached`).
 	 */
 	public static function seedCompiler(request:CompilerRequest, unitCacheDir:String, compilerVersion:String,
-			report:String->Void):Null<{
+			report:(String) -> Void):Null<{
 				compiler:Compiler,
 				units:Array<CompilationUnitHeader>
 			}> {
@@ -124,7 +124,7 @@ class CompilationUnitSession {
 	 * `maxTotalBytes`: once one does not fit, neither it nor those after it are saved, which later builds then type as ever.
 	 */
 	public static function saveUnits(request:CompilerRequest, active:SessionState, unitCacheDir:String,
-			compilerVersion:String, seeded:Array<CompilationUnitHeader>, ?report:String->Void,
+			compilerVersion:String, seeded:Array<CompilationUnitHeader>, ?report:(String) -> Void,
 			maxTotalBytes:Int = DEFAULT_MAX_TOTAL_BYTES):Null<SavedUnits> {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir),
@@ -200,7 +200,7 @@ class CompilationUnitSession {
 	}
 
 	/** A failed save costs later builds the reuse and this one nothing, so it is reported and does not fail the build. */
-	static function unsaved(report:Null<String->Void>, error:haxe.Exception):Void
+	static function unsaved(report:Null<(String) -> Void>, error:haxe.Exception):Void
 		if (report != null)
 			report("compilation units not saved: " + Std.string(error));
 
@@ -265,7 +265,7 @@ class CompilationUnitSession {
 	 */
 	public static function saveSingleUnit(request:CompilerRequest, active:SessionState, unitCacheDir:String,
 			compilerVersion:String, unitName:String,
-			seeded:Array<CompilationUnitHeader>, ?report:String->Void):Null<CompilationUnitHeader> {
+			seeded:Array<CompilationUnitHeader>, ?report:(String) -> Void):Null<CompilationUnitHeader> {
 		try {
 			var cache = new CompilationUnitCache(unitCacheDir),
 				saver = new UnitSaver(cache, active, seeded, DEFAULT_MAX_TOTAL_BYTES);
@@ -679,7 +679,8 @@ class CompilationUnitSession {
 	}
 
 	/** Whether a module is one of the standard library or of a package `pkg` depends on, itself or through another. */
-	static function dependencyModules(pkg:DependencyPackageUnit, all:Array<DependencyPackageUnit>):ModuleState->Bool {
+	static function dependencyModules(pkg:DependencyPackageUnit,
+			all:Array<DependencyPackageUnit>):(ModuleState) -> Bool {
 		var byName:Map<String, DependencyPackageUnit> = [for (other in all) other.unitName => other];
 		var reached:Map<String, Bool> = [pkg.unitName => true], queue = pkg.dependencies.copy();
 		var filters = [CompilationUnitBuilder.stdlibFilter()];
@@ -706,38 +707,38 @@ class CompilationUnitSession {
 	 * standard library's.
 	 */
 	static function comparedModules(pkg:Null<DependencyPackageUnit>,
-			packages:Array<DependencyPackageUnit>):ModuleState->Bool {
-				var byName:Map<String, DependencyPackageUnit> = [for (other in packages) other.unitName => other];
-				var filters:Array<ModuleState->Bool> = [], through:Map<String, Bool> = [];
-				function follow(name:String):Void {
-					var dependency = byName.get(name);
-					if (dependency != null)
-						for (next in dependency.dependencies)
-							if (!through.exists(next)) {
-								through.set(next, true);
-								follow(next);
-							}
-				}
-				if (pkg != null) {
-					for (name in pkg.dependencies)
-						follow(name);
-					for (name in pkg.dependencies) {
-						var dependency = byName.get(name);
-						if (dependency != null && !through.exists(name))
-							filters.push(dependency.moduleFilter);
+			packages:Array<DependencyPackageUnit>):(ModuleState) -> Bool {
+		var byName:Map<String, DependencyPackageUnit> = [for (other in packages) other.unitName => other];
+		var filters:Array<(ModuleState) -> Bool> = [], through:Map<String, Bool> = [];
+		function follow(name:String):Void {
+			var dependency = byName.get(name);
+			if (dependency != null)
+				for (next in dependency.dependencies)
+					if (!through.exists(next)) {
+						through.set(next, true);
+						follow(next);
 					}
-				}
-				var last = pkg == null ? packages.length == 0
-					: !Lambda.exists(packages, other -> other.dependencies.indexOf(pkg.unitName) >= 0);
-				if (last) {
-					var packaged = CompilationUnitBuilder.combineFilters([CompilationUnitBuilder.stdlibFilter()]
-						.concat([for (other in packages) other.moduleFilter]));
-					filters.push(module -> !packaged(module));
-				}
-				return CompilationUnitBuilder.combineFilters(filters);
+		}
+		if (pkg != null) {
+			for (name in pkg.dependencies)
+				follow(name);
+			for (name in pkg.dependencies) {
+				var dependency = byName.get(name);
+				if (dependency != null && !through.exists(name))
+					filters.push(dependency.moduleFilter);
 			}
+		}
+		var last = pkg == null ? packages.length == 0
+			: !Lambda.exists(packages, other -> other.dependencies.indexOf(pkg.unitName) >= 0);
+		if (last) {
+			var packaged = CompilationUnitBuilder.combineFilters([CompilationUnitBuilder.stdlibFilter()]
+				.concat([for (other in packages) other.moduleFilter]));
+			filters.push(module -> !packaged(module));
+		}
+		return CompilationUnitBuilder.combineFilters(filters);
+	}
 
-	static function hasCompiledModules(active:SessionState, filter:ModuleState->Bool):Bool {
+	static function hasCompiledModules(active:SessionState, filter:(ModuleState) -> Bool):Bool {
 		for (_ => mod in active.modules)
 			if (filter(mod))
 				return true;
@@ -872,7 +873,7 @@ class CompilationUnitSession {
 	 */
 	static function buildFfiScope(request:CompilerRequest, packages:Array<DependencyPackageUnit>):{
 		globalKey:String,
-		forUnit:DependencyPackageUnit->String
+		forUnit:(DependencyPackageUnit) -> String
 	} {
 		if (request.ffiInterfaces.length == 0 && request.ffiProjections.length == 0)
 			return {globalKey: "", forUnit: _ -> ""};

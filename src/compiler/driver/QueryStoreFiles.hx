@@ -143,7 +143,7 @@ class QueryStoreFiles {
 	 * Opens the segment at `path`, passes its bytes to `use`, and deterministically releases any OS memory mapping before
 	 * returning or rethrowing. Returns `null` when the segment cannot be opened.
 	 */
-	public static function withSegment<T>(path:String, use:Bytes->T):Null<T> {
+	public static function withSegment<T>(path:String, use:(Bytes) -> T):Null<T> {
 		var bytes:Null<Bytes> = try segment(path) catch (_:haxe.Exception) null;
 		if (bytes == null)
 			return null;
@@ -334,7 +334,7 @@ class QueryStoreFiles {
 	}
 
 	/** Takes the store's lock, waiting while another process holds it; returns its release, or null after the wait. */
-	static function lock(directory:String):Null<Void->Void> {
+	static function lock(directory:String):Null<() -> Void> {
 		var file = haxe.io.Path.join([directory, LOCK]), deadline = Sys.time() + LOCK_WAIT_SECONDS;
 		while (true) {
 			var releaseLock = portable.StoreNatives.tryLock(file);

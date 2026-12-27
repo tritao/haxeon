@@ -18,7 +18,7 @@ class Main {
 		var x:Int = try (throw "s":Int) catch (e:String) 5;
 		Sys.println(x);
 		Sys.println(try twice((throw 4:Float)) catch (e:Int) e * 10.0);
-		var list:Array<Int> = try [1, (throw "in array":Int)] catch (e:String)[];
+		var list:Array<Int> = try [1, (throw "in array":Int)] catch (e:String) [];
 		Sys.println(list.length);
 	}
 }

@@ -114,8 +114,9 @@ internal class CanvasCommandBuffer {
 		var foreground = effects == null ? EMPTY_EFFECTS : effects.normalized().effects;
 		var backdrop = backdropEffects == null ? EMPTY_EFFECTS : backdropEffects.normalized().effects;
 		if (foreground.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS
-			|| backdrop.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS)
+			|| backdrop.length > NativeKitCanvasConstants.NKCANVAS_EFFECT_PROGRAM_MAX_OPS) {
 			throw Exception("Effect chains exceed the native operation limit");
+		}
 		var hasMask = mask != null;
 		var isolated = opacity < 1.0 || bounds != null || foreground.length > 0 || backdrop.length > 0 || hasMask;
 		var flags = isolated ? 1 : 0;

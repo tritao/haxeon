@@ -103,8 +103,8 @@ final class AsyncFacts {
 		final rewritten = target.rewritten;
 		return !place.passes(read -> switch read.step {
 			case LocalRoot(root):
-				scope.localBinding(root) == null || interrupted && !isOwn(root, scope)
-					|| rewritten != null && writes(rewritten, root);
+				scope.localBinding(root) == null || (interrupted && !isOwn(root, scope))
+					|| (rewritten != null && writes(rewritten, root));
 			case CapturedRoot(_): true;
 			default: false;
 		});

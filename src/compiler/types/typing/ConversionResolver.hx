@@ -36,13 +36,13 @@ class ConversionResolver {
 
 	final collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId, method:String) -> TypedExprId;
 
-	final withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId;
+	final withBuilder:(b:TypedBodyBuilder, run:() -> TypedExprId) -> TypedExprId;
 
 	public function new(session:TypingSession,
 			@:escaping abstractMethodCallId:(receiverId:TypedExprId, method:String, span:SourceSpan) -> TypedExprId,
 			@:escaping collectionMethodCallId:(b:TypedBodyBuilder, receiverId:TypedExprId,
 		method:String) -> TypedExprId,
-			@:escaping withBuilder:(b:TypedBodyBuilder, run:Void->TypedExprId) -> TypedExprId) {
+			@:escaping withBuilder:(b:TypedBodyBuilder, run:() -> TypedExprId) -> TypedExprId) {
 		this.session = session;
 		this.abstractMethodCallId = abstractMethodCallId;
 		this.collectionMethodCallId = collectionMethodCallId;
@@ -114,7 +114,7 @@ class ConversionResolver {
 			case TBool: "false";
 			default: "0";
 		};
-		var fixes:Array<DiagnosticFix> = if (span.end > span.start)[
+		var fixes:Array<DiagnosticFix> = if (span.end > span.start) [
 			{
 				id: "explicit-null-default",
 				title: 'Write the default: ?? $defaultText',

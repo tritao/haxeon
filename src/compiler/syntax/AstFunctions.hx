@@ -132,7 +132,7 @@ class AstFunctions {
 
 	static function eachDeclaredBody(functions:Array<AstFunction>, classes:Array<AstClass>,
 			interfaces:Array<AstInterface>, enums:Array<AstEnum>, abstracts:Array<AstAbstract>,
-			visit:AstBody->Void):Void {
+			visit:(AstBody) -> Void):Void {
 		for (fn in functions)
 			visit(fn.body);
 		for (classDecl in classes)

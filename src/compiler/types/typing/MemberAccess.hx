@@ -157,7 +157,7 @@ class MemberAccess {
 	 */
 	public static function methodInfo(session:TypingSession, className:String, name:String):Null<SemanticMethodInfo> {
 		var found = findMethod(session, className, name);
-		return found == null || found.isStatic && found.owner != className ? null : found;
+		return found == null || (found.isStatic && found.owner != className) ? null : found;
 	}
 
 	/** `methodInfo` keyed by pre-interned `DeclarationId`, avoiding the outer `StringMap` lookup. */
@@ -169,7 +169,7 @@ class MemberAccess {
 	public static function methodInfoBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
 			name:String):Null<SemanticMethodInfo> {
 		var found = findMethodBySymbol(session, ownerName, ownerSymbol, name);
-		return found == null || found.isStatic && found.ownerSymbol != ownerSymbol ? null : found;
+		return found == null || (found.isStatic && found.ownerSymbol != ownerSymbol) ? null : found;
 	}
 
 	static function findMethodBySymbol(session:TypingSession, ownerName:String, ownerSymbol:SymbolId,
@@ -313,8 +313,8 @@ class MemberAccess {
 	 */
 	public static function mayReachMethod(session:TypingSession, owner:String, name:String, span:SourceSpan):Bool {
 		var member = declaredMethod(session, owner, name);
-		return member == null || reachable(session, member, span) && (internalName(session, member) == null
-			|| InternalAccess.allows(session.declarations.sourcePackages, member.declaredIn, span));
+		return member == null || (reachable(session, member, span) && (internalName(session, member) == null
+			|| InternalAccess.allows(session.declarations.sourcePackages, member.declaredIn, span)));
 	}
 
 	/**
@@ -346,9 +346,9 @@ class MemberAccess {
 		return {
 			owner: owner,
 			name: name,
-			visibility: session.hasInterface(owner) ? AstVisibility.Public : declared.visibility
+			visibility: session.hasInterface(owner) ? AstVisibility.Public : (declared.visibility
 				== AstVisibility.Unwritten
-				&& declared.isOverride == true ? overriddenVisibility(session, owner, name) : declared.visibility,
+				&& declared.isOverride == true) ? overriddenVisibility(session, owner, name) : declared.visibility,
 			declaredIn: declared.span,
 			ownerMetadata: ownerMetadata(session, owner),
 			metadata: declared.metadata
@@ -373,8 +373,8 @@ class MemberAccess {
 	static function reachable(session:TypingSession, member:DeclaredMember, span:SourceSpan):Bool
 		return isPublic(session, member)
 			|| canAccess(session, member.owner, member.ownerMetadata, member.name, member.metadata)
-			|| StringTools.endsWith(member.owner, ModuleFields.storageName(""))
-			&& span.file.path == member.declaredIn.file.path;
+			|| (StringTools.endsWith(member.owner, ModuleFields.storageName(""))
+			&& span.file.path == member.declaredIn.file.path);
 
 	/**
 	 * Whether `member` is public, by Haxe's rule: as written, or with no modifier, when its owner is an interface, an extern

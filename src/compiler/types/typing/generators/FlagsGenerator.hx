@@ -44,7 +44,7 @@ class FlagsGenerator {
 	/**
 		The integer a `Flags` abstract keeps its bits in, `Int` or `Int64`: its underlying type, which `validate` checks is one
 		of them.
-	**/
+	 **/
 	public static function storage(typer:BodyTyping, declaration:AstAbstract):CompilerType
 		return switch typer.lowerType(declaration.underlying, declaration.span) {
 			case TInt64: TInt64;
@@ -81,8 +81,7 @@ class FlagsGenerator {
 					return haxe.Int64.make(high, low);
 				default:
 			}
-		throw new compiler.core.Diagnostic
-			.CompileError(new compiler.core.Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
+		throw new compiler.core.Diagnostic.CompileError(new compiler.core.Diagnostic(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 			"Flags requires compile-time integer constants", value.span));
 	}
 

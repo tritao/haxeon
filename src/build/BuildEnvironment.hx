@@ -148,7 +148,7 @@ class BuildEnvironment {
 		this.instrument = instrument;
 	}
 
-	public static function fromCurrentDirectory(?buildDirectory:String = "out",
+	public static function fromCurrentDirectory(buildDirectory:String = "out",
 			profile:BuildProfile = BuildProfile.Debug):BuildEnvironment {
 		var root = FileSystem.fullPath(Sys.getCwd());
 		var directory = buildDirectory == null ? "out" : buildDirectory;

@@ -92,7 +92,7 @@ class NominalInheritance {
 	public function reaches(actual:CompilerType, expected:CompilerType):Bool {
 		var dynamicMatch = !isGenericClass(expected);
 		if (TypeRelations.equals(actual, expected)
-			|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(actual, expected))
+			|| (dynamicMatch && TypeRelations.equalsWithDynamicArguments(actual, expected)))
 			return true;
 		switch [actual, expected] {
 			case [TInstance(Class, _, _), TInstance(Class, _, _)]:
@@ -120,7 +120,7 @@ class NominalInheritance {
 					if (parent.match(TDynamic))
 						return false;
 					if (TypeRelations.equals(parent, expected)
-						|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected))
+						|| (dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected)))
 						return true;
 					switch parent {
 						case TInstance(Class, parentName, _):
@@ -150,7 +150,7 @@ class NominalInheritance {
 		}
 		for (parent in parents(actual)) {
 			if (TypeRelations.equals(parent, expected)
-				|| dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected))
+				|| (dynamicMatch && TypeRelations.equalsWithDynamicArguments(parent, expected)))
 				return true;
 			if (reachesWithSeen(parent, expected, dynamicMatch, seen))
 				return true;

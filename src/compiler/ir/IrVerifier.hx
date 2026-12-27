@@ -7,20 +7,11 @@ import compiler.core.Symbol.SymbolKeyIterator;
 import compiler.core.Symbol.SymbolMap;
 import compiler.core.Symbol.SymbolTable;
 import compiler.ir.IrBody;
-import compiler.ir.IrBodyGraph;
-import compiler.ir.IrDeclarationEquality;
 import compiler.ir.IrFunction;
 import compiler.ir.IrIntrinsic;
-import compiler.ir.IrObjectTable;
 import compiler.ir.IrOpcode;
 import compiler.ir.IrProgramIndex;
-import compiler.ir.IrProviders;
-import compiler.ir.IrReceiverCheck;
-import compiler.ir.IrTypeIdentity;
-import compiler.ir.IrTypeTools;
-import compiler.ir.IrValueId;
 import compiler.ir.IrVerifyStage.IrVerifyAnswers;
-import compiler.ir.TypeKey;
 import compiler.ir.analysis.IrExactTypeFacts;
 import compiler.ir.passes.arrays.IrArrayFactory;
 import compiler.ir.passes.arrays.IrBoundsCheckElimination;
@@ -1707,13 +1698,13 @@ class IrVerifier {
 				var value = body.operand(row, 0),
 					valueType = body.valueType(value),
 					outputType = body.valueType(output);
-				if (sameType(outputType, Dyn)
+				if ((sameType(outputType, Dyn)
 					&& !IrValueLaneReference.isCarrier(valueType)
-					&& requiresLogicalValueAdapter(valueType, physicalValues)
-					|| sameType(valueType, Dyn)
+					&& requiresLogicalValueAdapter(valueType, physicalValues))
+					|| (sameType(valueType, Dyn)
 					&& !IrValueLaneReference.isCarrier(outputType)
 					&& requiresLogicalValueAdapter(outputType, physicalValues)
-					&& !adaptedElsewhere(fn, body, output, value, signatures, closureCasts))
+					&& !adaptedElsewhere(fn, body, output, value, signatures, closureCasts)))
 					throw new InternalError("Inline value storage requires a logical cast adapter");
 				if (IrScalarArguments.isPrivateClosureType(outputType)
 					|| IrScalarArguments.isPrivateClosureType(valueType))
@@ -1749,9 +1740,9 @@ class IrVerifier {
 						case IrOpcode.Call:
 							(callee != null && scalarFunctions.exists(callee))
 								|| (callee != null && carrierSlots.exists(callee) && carrierSlots.get(callee) == true)
-								|| intrinsic == IrIntrinsic.AreaStore && count == 3 && index == 2
-								|| intrinsic == IrIntrinsic.LaneReferenceUnpack && count == 1
-								|| callee == IrValueLaneReference.WRITE && count == 4 && index == 3;
+								|| (intrinsic == IrIntrinsic.AreaStore && count == 3 && index == 2)
+								|| (intrinsic == IrIntrinsic.LaneReferenceUnpack && count == 1)
+								|| (callee == IrValueLaneReference.WRITE && count == 4 && index == 3);
 						case IrOpcode.CallClosure:
 							var closureType = body.valueType(body.operand(row, 0));
 							index > 0 && IrScalarArguments.isPrivateClosureType(closureType)
@@ -1771,8 +1762,8 @@ class IrVerifier {
 						case IrOpcode.Phi:
 							throw new InternalError("A result area cannot be merged");
 						case IrOpcode.Call:
-							(intrinsic == IrIntrinsic.AreaLoad && count == 2 || intrinsic == IrIntrinsic.AreaStore
-								&& count == 3) && index == 0
+							(((intrinsic == IrIntrinsic.AreaLoad && count == 2) || (intrinsic == IrIntrinsic.AreaStore
+								&& count == 3)) && index == 0)
 								|| (callee != null && scalarFunctions.exists(callee));
 						case IrOpcode.CallClosure:
 							index > 0 && scalarClosureArgument(body.valueType(body.operand(row, 0)), body, row, index);
@@ -1909,8 +1900,8 @@ class IrVerifier {
 					throw new InternalError("IR Float-to-Int conversion requires F64 input and I32 output");
 			case IrOpcode.FloatToFloat:
 				var valueType = body.valueType(body.operand(row, 0));
-				if (!(sameType(valueType, F64) && sameType(outType, F32) || sameType(valueType, F32)
-					&& sameType(outType, F64)))
+				if (!((sameType(valueType, F64) && sameType(outType, F32)) || (sameType(valueType, F32)
+					&& sameType(outType, F64))))
 					throw new InternalError("IR Float-to-Float conversion requires F64/F32 or F32/F64 types");
 			case IrOpcode.SafeCast:
 				if (!IrTypeTools.isDynamic(body.valueType(body.operand(row, 0))))
@@ -2425,7 +2416,7 @@ class IrVerifier {
 	}
 
 	static function slotSignature(objects:IrObjectTable, objectName:String, name:String,
-			signature:String->Null<IrSignature>):Null<IrSignature> {
+			signature:(String) -> Null<IrSignature>):Null<IrSignature> {
 		var found:Null<IrSignature> = null,
 			current = objects.get(objectName);
 		while (current != null) {
@@ -2896,9 +2887,9 @@ class IrValueArrayLanes {
 /** The check of each function `IrVerifier.inlineEnumChecks` gives, which reads what `context` spells besides the function. */
 class IrInlineEnumChecks {
 	public final context:String;
-	public final check:IrFunction->Void;
+	public final check:(IrFunction) -> Void;
 
-	public function new(context:String, @:escaping check:IrFunction->Void) {
+	public function new(context:String, @:escaping check:(IrFunction) -> Void) {
 		this.context = context;
 		this.check = check;
 	}
@@ -3084,9 +3075,9 @@ class IrVerifyFunctions {
 			marks[key] = stamp;
 			var next = names.at(key);
 			if (next == fn
-				|| next != null
+				|| (next != null
 				&& compiler.ir.reuse.IrWalkTables.sameSignature(fn, next)
-				&& compiler.ir.codec.IrFunctionStateEquality.sameKind(fn.kind, next.kind))
+				&& compiler.ir.codec.IrFunctionStateEquality.sameKind(fn.kind, next.kind)))
 				continue;
 			left.push(fn);
 			if (next != null)
@@ -3113,8 +3104,8 @@ class IrVerifyFunctions {
 			if (!names.holds(fn) || fn.symbol.functionKey() != before.symbol.functionKey())
 				return null;
 			if (fn == before
-				|| compiler.ir.reuse.IrWalkTables.sameSignature(before, fn)
-				&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, fn.kind))
+				|| (compiler.ir.reuse.IrWalkTables.sameSignature(before, fn)
+				&& compiler.ir.codec.IrFunctionStateEquality.sameKind(before.kind, fn.kind)))
 				continue;
 			left.push(before);
 			joined.push(fn);
@@ -3161,7 +3152,7 @@ class IrVerifyFunctions {
 				if (castTo != null) {
 					var castId = SymbolTable.intern(castTo);
 					var holder = closureCasts.get(castId);
-					if (holder != null && !leaves(left, holder) || casts != null && casts.exists(castId))
+					if ((holder != null && !leaves(left, holder)) || (casts != null && casts.exists(castId)))
 						return null;
 					if (casts == null)
 						casts = new SymbolMap<Bool>();
@@ -3325,7 +3316,7 @@ class IrVerifyProgram {
 	final classIds:IrVerifyTable<Int>;
 
 	/** Whether the enum named has tag storage, read through `enums` so that a function's check depends on that enum's entry. */
-	final isTag:String->Bool;
+	final isTag:(String) -> Bool;
 
 	public function new(checkBodies:Bool, inlineEnums:Null<IrInlineEnumChecks>, held:IrVerifyFunctions,
 			signatures:IrVerifyTable<IrSignature>,
@@ -3504,9 +3495,9 @@ class IrVerifyProgram {
  * read what it did not record.
  */
 class IrVerifyTable<V> {
-	final read:String->Null<V>;
-	final has:String->Bool;
-	final readById:Null<SymbolId->Null<V>>;
+	final read:(String) -> Null<V>;
+	final has:(String) -> Bool;
+	final readById:Null<(SymbolId) -> Null<V>>;
 	final kind:Int;
 
 	@:processWide("per-thread IrFactReader for parallel memoized IR verification")
@@ -3515,8 +3506,8 @@ class IrVerifyTable<V> {
 	public var reader:Null<compiler.ir.reuse.IrFactReader> = null;
 	public var useTlsReader:Bool = false;
 
-	public function new(kind:Int, @:escaping read:String->Null<V>, @:escaping has:String->Bool,
-			@:escaping ?readById:SymbolId->Null<V>) {
+	public function new(kind:Int, @:escaping read:(String) -> Null<V>, @:escaping has:(String) -> Bool,
+			@:escaping ?readById:(SymbolId) -> Null<V>) {
 		this.kind = kind;
 		this.read = read;
 		this.has = has;

@@ -3,7 +3,7 @@ package std.profile;
 /**
   Frame boundaries recorded in a profiler capture. A frame set's frames run from one `mark` to the next; `idle` ends the
   current frame without starting another, so time spent waiting for work is not counted as a frame.
-**/
+ **/
 class ProfileFrame {
 	/** Starts a frame in frameSet; 0 is the main frame set. */
 	public static function mark(frameSet:Int = 0):Void nativeProfileFrame(0, frameSet);

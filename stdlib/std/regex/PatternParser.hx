@@ -54,7 +54,7 @@ private class Flags {
 /**
 	Reads a pattern into a `PatternNode` tree: the syntax `Regex` documents, read one code point at a time. Anything that
 	needs backtracking to match is refused here, by name, rather than matched wrongly.
-**/
+ **/
 internal class PatternParser {
 	/** The most a counted repetition may repeat, `{n}` and `{n,m}`. */
 	static inline final MAX_COUNT = 1000;
@@ -244,7 +244,7 @@ internal class PatternParser {
 	/**
 		Whether the text at `at` is a flag group: `)` for `(?ims-ims)`, which sets flags for the rest of its sequence, `:` for
 		`(?ims-ims:`, which opens a group with them; -1 when it is neither.
-	**/
+	 **/
 	function flagGroupEnd(at:Int):Int {
 		if (at + 2 > Storage.end(pattern) || !Storage.matchesAt(pattern, "(?", at, 2))
 			return -1;
@@ -329,7 +329,7 @@ internal class PatternParser {
 	/**
 		What follows a `\`. In a set (`inSet`) `\b` is a backspace; outside, the word-boundary assertions and the text anchors
 		are allowed.
-	**/
+	 **/
 	function escape(flags:Flags, inSet:Bool):PatternNode {
 		var start = offset - 1;
 		if (atEnd())
@@ -370,7 +370,7 @@ internal class PatternParser {
 		A Unicode property after `\p` or `\P` (`negated`): one letter (`\pL`) or a name in braces (`\p{Greek}`), which a `^`
 		negates (`\p{^Greek}`). The name is `Any`, a general category or group of them (`Lu`, `Letter`), or a script
 		(`Greek`, `Grek`), matched as UAX #44 matches names: case, spaces, hyphens and underscores ignored.
-	**/
+	 **/
 	function property(flags:Flags, negated:Bool, start:Int):PatternNode {
 		if (atEnd())
 			syntax("a Unicode property needs a name", start);

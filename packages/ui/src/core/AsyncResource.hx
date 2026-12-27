@@ -14,7 +14,7 @@ import std.thread.CancellationToken;
  */
 class AsyncResource<T> implements Disposable {
 	final task:AsyncTask<T>;
-	final work:CancellationToken->Future<T>;
+	final work:(CancellationToken) -> Future<T>;
 	final effect:Effect;
 
 	/** Reactive lifecycle state of the latest run. */
@@ -22,30 +22,26 @@ class AsyncResource<T> implements Disposable {
 		inline get return task.state;
 	}
 
-
 	/** Whether a run is currently in flight. Reading tracks `state`. */
 	public var loading:Bool {
 		inline get return task.loading;
 	}
-
 
 	/** The latest `Ready` value, or `null` when idle, loading, cancelled, or stopped. Reading tracks `state`. */
 	public var value:Null<T> {
 		inline get return task.value;
 	}
 
-
 	/** Whether `dispose` has been called on this resource. */
 	public var disposed:Bool {
 		inline get return task.disposed;
 	}
 
-
 	/**
 	 * Creates a reactive async resource that runs `work` immediately and again whenever any `Signal` or `Observable`
 	 * field read synchronously by `work` changes.
 	 */
-	public function new(escaping work:CancellationToken->Future<T>, ?parent:CancellationToken) {
+	public function new(escaping work:(CancellationToken) -> Future<T>, ?parent:CancellationToken) {
 		if (work == null) throw Exception("AsyncResource requires work");
 		this.work = work;
 		task = AsyncTask<T>(parent);
@@ -60,7 +56,7 @@ class AsyncResource<T> implements Disposable {
 	 * Separating `read` and `work` lets `work` freely mutate `Signal` or `Observable` state even when its `await`s
 	 * complete on the synchronous fast path.
 	 */
-	public static function watch<I, T>(escaping read:Void->I,
+	public static function watch<I, T>(escaping read:() -> I,
 			escaping work:(I, CancellationToken) -> Future<T>, ?parent:CancellationToken):AsyncResource<T> {
 		if (read == null || work == null)
 			throw Exception("AsyncResource.watch requires read and work callbacks");

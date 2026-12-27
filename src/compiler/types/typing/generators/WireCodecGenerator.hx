@@ -2225,7 +2225,7 @@ class WireCodecGenerator {
 			&& session.relations.isValueClass(TypeRelations.abstractRepresentation(field.type));
 
 	function emitDecodeValueAssignment(session:TypingSession, classes:Map<String, TypedClass>,
-			enums:Map<String, TypedEnum>, assign:TypedExprId->TypedStmtId, type:CompilerType, readerId:TypedExprId,
+			enums:Map<String, TypedEnum>, assign:(TypedExprId) -> TypedStmtId, type:CompilerType, readerId:TypedExprId,
 			span:SourceSpan):Void {
 		switch type {
 			case TNullable(element):
@@ -2450,7 +2450,7 @@ class WireCodecGenerator {
 
 	/** Reads the name or ID of a constructor of the nullary enum `name` and gives `use` its value; fails with `unknown` for no such one. */
 	function emitReadEnumName(name:String, type:CompilerType, readerId:TypedExprId, declaration:TypedEnum,
-			use:TypedExprId->TypedStmtId, unknown:String, span:SourceSpan):Void {
+			use:(TypedExprId) -> TypedStmtId, unknown:String, span:SourceSpan):Void {
 		var cases = wireEnumCases(declaration, span), named = isPlainFormat() || cases[0].id == 0;
 		emitReadMemberKey(readerId, named, span, false);
 		var fallbackStmt = malformed(unknown, span);

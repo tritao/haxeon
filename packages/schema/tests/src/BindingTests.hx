@@ -367,7 +367,7 @@ struct RawFloatQuantityPanel {
 	// 1. Bind house.hxon (quantity:length fields) directly to Float-backed BoundMetres with SI scaling.
 	final houseSchema = Schema.parse(Embed.text("../../../document/examples/house.schema.hxon")).unwrap();
 	final houseSource = Embed.text("../../../document/examples/house.hxon").replace("8000mm", "8m // exterior");
-	final si = std.expression.Units.si();
+	final si = Units.si();
 	final boundSi = Hxon.bind<TypedHouse>(houseSource, houseSchema, si, housePath).unwrap();
 	Expect.that(Math.abs(boundSi.value.width.value - 8.0) < 1e-9);
 	Expect.that(Math.abs(boundSi.value.room[0].width.value - 5.0) < 1e-9);
@@ -399,7 +399,7 @@ struct RawFloatQuantityPanel {
   }
 }')
 		.unwrap();
-	final mmCtx = std.expression.Units.metricMm();
+	final mmCtx = Units.metricMm();
 	final panelA =
 		Hxon.bind<ScalarAbstractPanel>('Panel { span = 1.5m clearance = 25mm offsets = [10mm, 0.2m] slots = 4 optSlots = 2 tag = "top" enabled = true raw = 0.5m }',
 		panelSchema, mmCtx, _ -> "panel").unwrap();

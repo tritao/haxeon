@@ -15,7 +15,6 @@ import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.widgets.controls.Radio;
 
 /** Exclusive radio options with stable selected state and arrow-key traversal. */
 struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable {
@@ -32,22 +31,24 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 	public final style:LayoutStyle;
 
 	/** Called with the newly chosen value when the user picks another option. */
-	public final onChange:Null<Handler<String->Void>>;
+	public final onChange:Null<Handler<(String) -> Void>>;
 
 	/** A group of radio buttons for `options`, with `value` chosen. Throws when two options share a key or a value. */
 	public function new(options:Array<RadioOption>,
 			value:String,
-			?onChange:String->Void,
+			?onChange:(String) -> Void,
 			?style:LayoutStyle) {
 		this.options = options == null ? [] : options.copy();
-		this.value = value == null ? "" : value;
+		this.value = value ?? "";
 		this.style = defaultStyle().overriddenBy(style);
 		this.onChange = onChange == null ? null : Handler(onChange);
 		var keys:Map<String, Bool> = Map();
 		var values:Map<String, Bool> = Map();
 		for (option in this.options) {
 			if (keys.exists(option.key)
-				|| values.exists(option.value)) throw Exception("Radio option keys and values must be unique");
+				|| values.exists(option.value)) {
+				throw Exception("Radio option keys and values must be unique");
+			}
 			keys.set(option.key, true);
 			values.set(option.value, true);
 		}
@@ -76,7 +77,7 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 			value = next;
 			chosen.value = next;
 			var handler = onChange;
-			if (handler != null) handler.call(next);
+			handler?.call(next);
 		};
 		for (option in options) {
 			var radio = Radio(option.label, option.value, option.value == active, next -> {
@@ -85,8 +86,8 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 			var radioIndex = nodes.length;
 			var modifier = RootModifier();
 			modifier.on(UiEventKind.KeyDown, event -> {
-				var direction = event.key == UiKey.Right
-					|| event.key == UiKey.Down ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
+				var direction = (event.key == UiKey.Right
+					|| event.key == UiKey.Down) ? 1 : event.key == UiKey.Left || event.key == UiKey.Up ? -1 : 0;
 				if (direction == 0 || nodes.length == 0) return;
 				var nextIndex = radioIndex;
 				for (_ in 0...nodes.length) {
@@ -107,12 +108,16 @@ struct RadioGroup implements Stateful<ChosenValue<String>> implements Equatable 
 	}
 
 	function hasEnabledValue(value:String):Bool {
-		for (option in options) if (option.enabled && option.value == value) return true;
+		for (option in options) {
+			if (option.enabled && option.value == value) return true;
+		}
 		return false;
 	}
 
 	function firstEnabledValue():String {
-		for (option in options) if (option.enabled) return option.value;
+		for (option in options) {
+			if (option.enabled) return option.value;
+		}
 		return "";
 	}
 
@@ -141,7 +146,7 @@ struct RadioOption implements Equatable {
 		if (value == null || value.isEmpty())
 			throw Exception("Radio options require stable keys and non-empty values");
 		this.key = key;
-		this.label = label == null ? "" : label;
+		this.label = label ?? "";
 		this.value = value;
 		this.enabled = enabled;
 	}

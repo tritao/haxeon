@@ -2,7 +2,6 @@ package haxeon.platform.resource;
 
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitStatus;
-import haxeon.platform.resource.ResourceCacheLoad;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.OwnedResourceCacheHandle;
 import nativekit.ffi.NativeKitTypes.ResourceCacheHandle;

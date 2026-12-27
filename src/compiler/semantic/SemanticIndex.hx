@@ -93,13 +93,13 @@ class SemanticResolutions {
 
 	public function new() {}
 
-	public function symbol(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+	public function symbol(resolve:(String) -> Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
 		var id = resolve(name);
 		note(symbols, name, id);
 		return id;
 	}
 
-	public function type(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+	public function type(resolve:(String) -> Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
 		var id = resolve(name);
 		note(types, name, id);
 		return id;
@@ -116,7 +116,8 @@ class SemanticResolutions {
 	}
 
 	/** Whether each name read resolves as it did with these resolvers: the workspace's, the ones the index was given. */
-	public function hold(resolveSymbol:String->Null<SemanticSymbolId>, resolveType:String->Null<SemanticSymbolId>,
+	public function hold(resolveSymbol:(String) -> Null<SemanticSymbolId>,
+			resolveType:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Bool {
 		if (moved)
 			return false;
@@ -255,13 +256,13 @@ class SemanticIndex {
 		resolutions = new SemanticResolutions();
 
 	/** The symbol `resolve` resolves `name` to, recorded in `resolutions` when the index keeps them. */
-	function symbolOf(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+	function symbolOf(resolve:(String) -> Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
 		var kept = resolutions;
 		return kept == null ? resolve(name) : kept.symbol(resolve, name);
 	}
 
 	/** The type `resolve` resolves the type reference `name` to, recorded in `resolutions` when the index keeps them. */
-	function typeOf(resolve:String->Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
+	function typeOf(resolve:(String) -> Null<SemanticSymbolId>, name:String):Null<SemanticSymbolId> {
 		var kept = resolutions;
 		return kept == null ? resolve(name) : kept.type(resolve, name);
 	}
@@ -384,9 +385,9 @@ class SemanticIndex {
 		Indexes what the typed function `fn` declares, without its body: its signature and result type, which call hierarchy,
 		semantic tokens and completion read of a function whose body was left out (`AnalysisRequest.indexedBodyModules`). Returns its
 		symbol, if it has one.
-	**/
+	 **/
 	public function indexTypedSignature(fn:TypedFunction,
-			resolve:String->Null<SemanticSymbolId>):Null<SemanticSymbolId> {
+			resolve:(String) -> Null<SemanticSymbolId>):Null<SemanticSymbolId> {
 		var functionId = symbolOf(resolve, fn.name);
 		if (functionId == null && fn.isConstructor && fn.owner != null)
 			// A constructor the class inherits is not written anywhere in the module, so the class stands for it.
@@ -408,7 +409,7 @@ class SemanticIndex {
 	}
 
 	/** Indexes the typed body `fn`, whose `this` is an instance of its owner, of kind `ownerKind` (an interface's for a default). */
-	public function indexTypedFunction(fn:TypedFunction, resolve:String->Null<SemanticSymbolId>,
+	public function indexTypedFunction(fn:TypedFunction, resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>,
 			?token:CancellationToken, ownerKind:compiler.types.Type.NominalKind = Class):Void {
 		var started = Sys.time();
@@ -513,8 +514,8 @@ class SemanticIndex {
 					|| tokens.kind(token) != TokenKind.Identifier
 					|| index + 1 >= tokens.length
 					|| tokens.kind(TokenId.ofRow(index + 1)) != TokenKind.LeftParen
-					|| declarationBinding.length > 0
-					&& tokens.start(token) == declarationBinding[0].start)
+					|| (declarationBinding.length > 0
+					&& tokens.start(token) == declarationBinding[0].start))
 					continue;
 				var callee = symbolIdAt(tokens.start(token));
 				if (callee == null)
@@ -540,7 +541,7 @@ class SemanticIndex {
 	 * before typing: its type is its initializer's, known from here.
 	 */
 	public function indexTypedInitializer(owner:String, type:CompilerType, initializer:TypedBody,
-			resolve:String->Null<SemanticSymbolId>,
+			resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
 		currentCaller = symbolOf(resolve, owner);
 		var field = currentCaller;
@@ -564,7 +565,7 @@ class SemanticIndex {
 		currentCaller = null;
 	}
 
-	public function indexTypeReferences(resolve:String->Null<SemanticSymbolId>, ?token:CancellationToken):Void {
+	public function indexTypeReferences(resolve:(String) -> Null<SemanticSymbolId>, ?token:CancellationToken):Void {
 		var started = Sys.time();
 		if (token != null)
 			token.check();
@@ -800,7 +801,7 @@ class SemanticIndex {
 	}
 
 	function indexStatements(fn:TypedFunction, body:TypedBody, start:Int, count:Int,
-			resolve:String->Null<SemanticSymbolId>,
+			resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
 		for (i in 0...count) {
 			var id:TypedStmtId = body.poolAt(start + i);
@@ -887,7 +888,7 @@ class SemanticIndex {
 	}
 
 	function indexExpression(fn:TypedFunction, body:TypedBody, id:TypedExprId,
-			resolve:String->Null<SemanticSymbolId>,
+			resolve:(String) -> Null<SemanticSymbolId>,
 			resolveEnumCase:(String, Int) -> Null<SemanticSymbolId>):Void {
 		var span = body.decodeExprSpan(id);
 		var extraIdx = body.exprExtraAt(id);
@@ -1203,7 +1204,8 @@ class SemanticIndex {
 			bind(id, token.span);
 	}
 
-	function bindNamed(resolve:String->Null<SemanticSymbolId>, name:String, span:SourceSpan):Null<SemanticSymbolId> {
+	function bindNamed(resolve:(String) -> Null<SemanticSymbolId>, name:String,
+			span:SourceSpan):Null<SemanticSymbolId> {
 		var id = symbolOf(resolve, name),
 			token = referenceToken(tokens, span, sourceName(name));
 		if (id != null) {
@@ -1213,7 +1215,8 @@ class SemanticIndex {
 		return id;
 	}
 
-	function bindMember(resolve:String->Null<SemanticSymbolId>, type:CompilerType, name:String, span:SourceSpan):Void {
+	function bindMember(resolve:(String) -> Null<SemanticSymbolId>, type:CompilerType, name:String,
+			span:SourceSpan):Void {
 		var owner = switch type {
 			case TNullable(element): memberOwner(element);
 			default: memberOwner(type);

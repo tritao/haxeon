@@ -42,25 +42,25 @@ class TextEditorLayout implements Disposable {
 	public static var exactLines:Int = 512;
 
 	/** Overscan distance realized around the viewport, biased by scroll direction. */
-	static inline var viewportMargin:Float = 1000.0;
+	static inline final viewportMargin:Float = 1000.0;
 
 	/** Minimum margin inside the previously covered window before re-running viewport realization. */
-	static inline var hysteresis:Float = 100.0;
+	static inline final hysteresis:Float = 100.0;
 
 	/** Maximum consecutive segments grouped per provider call during painting. */
-	static inline var segmentsPerGroup:Int = 64;
+	static inline final segmentsPerGroup:Int = 64;
 
 	/** Maximum lines expanded out of a gap in one step of viewport realization. */
-	static inline var gapExpansion:Int = 256;
+	static inline final gapExpansion:Int = 256;
 
 	/** Anchor sample offset below the viewport top. */
-	static inline var anchorOffsetY:Float = 8.0;
+	static inline final anchorOffsetY:Float = 8.0;
 
 	/** Fallback viewport height when callers have not supplied one yet. */
-	static inline var defaultViewport:Float = 1000.0;
+	static inline final defaultViewport:Float = 1000.0;
 
 	/** Shared global cap on live native text layouts across all editor instances. */
-	static inline var globalLayoutBudget:Int = 2800;
+	static inline final globalLayoutBudget:Int = 2800;
 
 	static var liveLayouts:Int = 0;
 	static final instances:Array<TextEditorLayout> = [];
@@ -211,9 +211,10 @@ class TextEditorLayout implements Disposable {
 			return "span " + summary.span + " differs from " + (offsets.codepointCount + 1);
 		if (summary.realized != realized.length)
 			return "realized count " + summary.realized + " differs from " + realized.length;
-		for (segment in realized)
+		for (segment in realized) {
 			if (segment.layout == null)
 				return "realized segment without a layout";
+		}
 		var items = map.slice(0, map.length);
 		var start = 0;
 		for (index in 0...items.length) {
@@ -223,8 +224,9 @@ class TextEditorLayout implements Disposable {
 					return "piece " + index + " is longer than the cut threshold";
 				var itemLayout = item.layout;
 				if (itemLayout != null
-					&& itemLayout.text != offsets.sliceCodepoints(start, start + item.characters))
+					&& itemLayout.text != offsets.sliceCodepoints(start, start + item.characters)) {
 					return "piece " + index + " holds stale text";
+				}
 			}
 			start += item.characters + item.breaks;
 			var continued = index > 0 && !items[index - 1].gap && items[index - 1].breaks == 0;
@@ -242,8 +244,8 @@ class TextEditorLayout implements Disposable {
 		ensureLive();
 		if (nextWidth <= 0.0 || nextTextStyle == null || nextParagraphStyle == null)
 			throw Exception("Editor layout update arguments are invalid");
-		var actualText = value == null ? "" : value;
-		var nextOffsets = offsetMap == null ? TextDocumentBuffer(actualText) : offsetMap;
+		var actualText = value ?? "";
+		var nextOffsets = offsetMap ?? TextDocumentBuffer(actualText);
 		if (nextOffsets.text != actualText)
 			nextOffsets = TextDocumentBuffer(actualText);
 		updateDocument(nextOffsets, nextWidth, nextTextStyle, nextParagraphStyle);
@@ -290,7 +292,7 @@ class TextEditorLayout implements Disposable {
 				mappedAnchor = anchorOffset;
 			else if (change != null) {
 				var mapped = change.mapPosition(anchorOffset, -1);
-				mappedAnchor = mapped == null ? -1 : mapped;
+				mappedAnchor = mapped ?? -1;
 			}
 		}
 		if (styleChanged)
@@ -426,8 +428,9 @@ class TextEditorLayout implements Disposable {
 	public function measureForConstraints(constraints:LayoutMeasureConstraints):LayoutMeasureResult {
 		ensureLive();
 		if (constraints == null || constraints.maxWidth < constraints.minWidth
-			|| constraints.maxHeight < constraints.minHeight)
+			|| constraints.maxHeight < constraints.minHeight) {
 			throw Exception("Editor layout constraints are invalid");
+		}
 		var measured = measure();
 		var measuredWidth = measured.width.max(constraints.minWidth);
 		if (constraints.maxWidth.isFinite())
@@ -461,7 +464,7 @@ class TextEditorLayout implements Disposable {
 					end: selection.anchor.max(selection.focus)
 				}
 		];
-		ranges.sort((a, b) -> a.start - b.start);
+		ranges.sort((a, b) -> std.Comparison.compare(a.start, b.start));
 		var merged:Array<{start:Int, end:Int}> = [];
 		for (range in ranges) {
 			if (merged.length > 0 && merged[merged.length - 1].end >= range.start)
@@ -661,8 +664,9 @@ class TextEditorLayout implements Disposable {
 					continue;
 				if (value.start == value.end) {
 					if (value.start < groupStart || value.start > groupLimit
-						|| (value.start == groupLimit && groupLimit < offsets.codepointCount))
+						|| (value.start == groupLimit && groupLimit < offsets.codepointCount)) {
 						continue;
+					}
 				} else if (value.end <= groupStart || value.start >= groupLimit) {
 					continue;
 				}
@@ -681,8 +685,9 @@ class TextEditorLayout implements Disposable {
 	internal function underlineRects(start:Int, end:Int, minY:Float, maxY:Float):Null<Array<Rect>> {
 		ensureLive();
 		if (paragraphStyle.wrap != TextWrap.None || paragraphStyle.direction == TextDirection.Rtl
-			|| !minY.isFinite() || !maxY.isFinite() || maxY < minY)
+			|| !minY.isFinite() || !maxY.isFinite() || maxY < minY) {
 			return null;
+		}
 		var first = start.clamp(0, offsets.codepointCount);
 		var last = end.clamp(0, offsets.codepointCount);
 		var result:Array<Rect> = [];
@@ -702,8 +707,9 @@ class TextEditorLayout implements Disposable {
 				if (top + segment.height > minY && segLimit > first) {
 					var segLayout = segment.layout;
 					if (segment.gap || segLayout == null
-						|| segment.hasRightToLeftText(segLayout.text))
+						|| segment.hasRightToLeftText(segLayout.text)) {
 						return null;
+					}
 					var localFirst = first.max(span) - span;
 					var localLast = last.min(segLimit) - span;
 					if (localLast > localFirst) {
@@ -720,15 +726,17 @@ class TextEditorLayout implements Disposable {
 							var rectTop = eolCaret.y + eolCaret.ascender;
 							var rectBottom = eolCaret.y + eolCaret.descender;
 							if (left.isFinite() && rectTop.isFinite() && right.isFinite()
-								&& rectBottom.isFinite() && right > left && rectBottom > rectTop)
+								&& rectBottom.isFinite() && right > left && rectBottom > rectTop) {
 								result.push(Rect(left, rectTop + top, right - left, rectBottom - rectTop));
+							}
 						} else {
 							var endPos = localLast.min(textEnd);
 							var startCaret = segLayout.caretAt(localFirst, 0);
 							var endCaret = segLayout.caretAt(endPos, 0);
 							if (startCaret.direction == TextDirection.Rtl
-								|| endCaret.direction == TextDirection.Rtl)
+								|| endCaret.direction == TextDirection.Rtl) {
 								return null;
+							}
 							var startTopX = startCaret.x + startCaret.ascender * startCaret.slope;
 							var startBottomX = startCaret.x + startCaret.descender * startCaret.slope;
 							var endTopX = endCaret.x + endCaret.ascender * endCaret.slope;
@@ -738,8 +746,9 @@ class TextEditorLayout implements Disposable {
 							var rectTop = (startCaret.y + startCaret.ascender).min(endCaret.y + endCaret.ascender);
 							var rectBottom = (startCaret.y + startCaret.descender).max(endCaret.y + endCaret.descender);
 							if (left.isFinite() && rectTop.isFinite() && right.isFinite()
-								&& rectBottom.isFinite() && right > left && rectBottom > rectTop)
+								&& rectBottom.isFinite() && right > left && rectBottom > rectTop) {
 								result.push(Rect(left, rectTop + top, right - left, rectBottom - rectTop));
+							}
 						}
 					}
 				}
@@ -893,9 +902,10 @@ class TextEditorLayout implements Disposable {
 								useFirst ? firstPosition.affinity : 0),
 								TextPosition((useLast ? lastPosition.offset : localEnd) - segmentStart,
 								useLast ? lastPosition.affinity : 0));
-							for (rect in rects)
+							for (rect in rects) {
 								if (rect.y + top < maxY && rect.y + top + rect.height > minY)
 									result.push(Rect(rect.x, rect.y + top, rect.width, rect.height));
+							}
 						}
 					}
 				}
@@ -928,11 +938,13 @@ class TextEditorLayout implements Disposable {
 		var lastAffinity = lastPosition.affinity;
 		if (first == last)
 			return [];
-		for (entry in rangeGeometryCache)
+		for (entry in rangeGeometryCache) {
 			if (entry.start == firstPosition.offset && entry.end == lastPosition.offset
 				&& entry.startAffinity == firstAffinity && entry.endAffinity == lastAffinity
-				&& entry.minY == minY && entry.maxY == maxY)
+				&& entry.minY == minY && entry.maxY == maxY) {
 				return entry.rectangles.copy();
+			}
+		}
 		var result:Array<TextRangeRect> = [];
 		var firstVisible = segmentAtOffset(first, attachesBefore(firstAffinity));
 		var lastVisible = segmentAtOffset(last, true);
@@ -985,9 +997,10 @@ class TextEditorLayout implements Disposable {
 					- visible.start,
 					useFirst ? firstAffinity : 0),
 					TextPosition((useLast ? lastPosition.offset : localEnd) - visible.start,
-					useLast ? lastAffinity : 0)))
+					useLast ? lastAffinity : 0))) {
 					result.push(TextRangeRect(rect.start + visible.start, rect.end + visible.start,
 						rect.x, rect.y + visible.top, rect.width, rect.height, rect.visualLeftIsStart));
+				}
 			}
 		}
 		rangeGeometryCache.push(TextEditorRangeGeometryCache(firstPosition.offset, lastPosition.offset,
@@ -1004,8 +1017,9 @@ class TextEditorLayout implements Disposable {
 		var local = (offset - visible.start).clamp(0, visible.segment.characters);
 		var next = visible.layout.nextGrapheme(local);
 		if (next == local && local >= visible.segment.characters && visible.segment.breaks == 1
-			&& visible.end < offsets.codepointCount)
+			&& visible.end < offsets.codepointCount) {
 			return visible.end + 1;
+		}
 		return (visible.start + next).clamp(visible.start, visible.end);
 	}
 
@@ -1342,7 +1356,7 @@ class TextEditorLayout implements Disposable {
 		if (anchorOffset >= 0) {
 			var mapped = ChangeDesc.replacement(oldLength, oldStart, oldEnd, newEnd - oldStart)
 				.mapPosition(anchorOffset, -1);
-			mappedAnchor = mapped == null ? -1 : mapped;
+			mappedAnchor = mapped ?? -1;
 		}
 		var summary = map.summary();
 		var startCursor = map.seekOffset(oldStart);
@@ -1627,7 +1641,7 @@ class TextEditorLayout implements Disposable {
 		var probeLayout = TextLayout.create(fonts, sample, 1.0e30, textStyle, style);
 		var metrics = probeLayout.measure();
 		var caretInfo = probeLayout.caretAt(0, 0);
-		var lineHeight = paragraphStyle.lineHeight == null ? 0.0 : paragraphStyle.lineHeight;
+		var lineHeight = paragraphStyle.lineHeight ?? 0.0;
 		if (lineHeight <= 0.0)
 			lineHeight = (caretInfo.descender - caretInfo.ascender).abs();
 		minimumRowHeight = lineHeight.max(1.0);
@@ -2004,7 +2018,7 @@ class TextEditorLayout implements Disposable {
 			if (segment != null && segment.usedFrame < minFrame)
 				candidates.push(EvictionCandidate(cursor.index, segment));
 		}
-		candidates.sort((a, b) -> a.segment.usedFrame - b.segment.usedFrame);
+		candidates.sort((a, b) -> std.Comparison.compare(a.segment.usedFrame, b.segment.usedFrame));
 		var toEvict = limit.min(candidates.length);
 		for (position in 0...toEvict) {
 			var candidate = candidates[position];
@@ -2015,10 +2029,12 @@ class TextEditorLayout implements Disposable {
 	}
 
 	function releaseIdleLayouts():Void {
-		for (round in 0...2)
-			for (other in instances)
+		for (round in 0...2) {
+			for (other in instances) {
 				if (other != this && !other.exact && !other.disposed)
 					other.evictOlderThan(other.frame + round, 1000000);
+			}
+		}
 		if (liveLayouts >= globalLayoutBudget && !exact)
 			evictOlderThan(frame, 1000000);
 	}
@@ -2119,9 +2135,10 @@ class TextEditorLayout implements Disposable {
 		} else {
 			for (index in 0...rows.length) {
 				var nextStart = index + 1 < rows.length ? rows[index + 1].start : span;
-				if (rows[index].end < nextStart)
+				if (rows[index].end < nextStart) {
 					rows[index] = SegmentVisualRow(rows[index].start, nextStart, rows[index].top,
 						rows[index].bottom);
+				}
 			}
 		}
 		segment.rowsCache = rows;

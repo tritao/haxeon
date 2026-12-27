@@ -21,7 +21,7 @@ private typedef LspDispatchTask = {
 /** Ordered compiler lane with immediate cancellation and debounced diagnostics. */
 class LspDispatcher {
 	final protocol:LspProtocol;
-	final emit:String->Void;
+	final emit:(String) -> Void;
 	final capacity:Int;
 	final debounceSeconds:Float;
 	final interactive:Array<LspDispatchTask> = [];
@@ -35,7 +35,8 @@ class LspDispatcher {
 	var diagnosticsPending = false;
 	var finished = false;
 
-	public function new(protocol:LspProtocol, @:escaping emit:String->Void, capacity:Int = 64, debounceMs:Int = 150) {
+	public function new(protocol:LspProtocol, @:escaping emit:(String) -> Void, capacity:Int = 64,
+			debounceMs:Int = 150) {
 		if (capacity < 1)
 			throw new InternalError("LSP dispatcher capacity must be positive");
 		if (debounceMs < 0)
@@ -76,7 +77,7 @@ class LspDispatcher {
 				&& method != "textDocument/semanticTokens/full"
 				&& method != "textDocument/semanticTokens/full/delta",
 			resumeDiagnostics = changesDocument
-				|| foregroundRequest && hasDiagnosticsPending(),
+				|| (foregroundRequest && hasDiagnosticsPending()),
 			workspaceChanged = method == "initialize"
 				|| (changesDocument && !unchangedOpen)
 				|| method == "workspace/didChangeConfiguration"

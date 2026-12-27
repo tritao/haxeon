@@ -10,7 +10,7 @@ private class EchoTool extends AgentTool {
 	override function summarize(input:JsonObject):String
 		return "echo " + input.string("text");
 
-	override function execute(input:JsonObject, context:ToolContext, done:ToolResult->Void):Void {
+	override function execute(input:JsonObject, context:ToolContext, done:(ToolResult) -> Void):Void {
 		runs++;
 		done(ToolResult.ok("echo:" + input.string("text")));
 	}
@@ -18,12 +18,12 @@ private class EchoTool extends AgentTool {
 
 /** Completes only when the test calls `finish`, to model host work that outlives a frame. */
 private class SlowTool extends AgentTool {
-	public var finish:ToolResult->Void = _ -> {};
+	public var finish:(ToolResult) -> Void = _ -> {};
 
 	public function new()
 		super("slow", "Waits", new ToolSchema(), ReadOnly);
 
-	override function execute(input:JsonObject, context:ToolContext, @:escaping done:ToolResult->Void):Void
+	override function execute(input:JsonObject, context:ToolContext, @:escaping done:(ToolResult) -> Void):Void
 		finish = done;
 }
 
@@ -31,7 +31,7 @@ private class ThrowingTool extends AgentTool {
 	public function new()
 		super("boom", "Always throws", new ToolSchema(), ReadOnly);
 
-	override function execute(input:JsonObject, context:ToolContext, done:ToolResult->Void):Void
+	override function execute(input:JsonObject, context:ToolContext, done:(ToolResult) -> Void):Void
 		throw new Exception("exploded");
 }
 
@@ -77,9 +77,9 @@ private class IgnoreSink implements HttpStreamSink {
 }
 
 private class FakeCancel implements Cancelable {
-	final action:Void->Void;
+	final action:() -> Void;
 
-	public function new(@:escaping action:Void->Void)
+	public function new(@:escaping action:() -> Void)
 		this.action = action;
 
 	public function cancel():Void
@@ -124,7 +124,7 @@ class AgentKitTests {
 
 	static function names(events:Array<AgentEvent>):String {
 		var parts:Array<String> = [];
-		for (event in events)
+		for (event in events) {
 			parts.push(switch event {
 				case RunStarted: "start";
 				case TurnStarted(turn): "turn" + turn;
@@ -141,6 +141,7 @@ class AgentKitTests {
 						case Failed(message): "failed(" + message + ")";
 					};
 			});
+		}
 		return parts.join(" ");
 	}
 
@@ -251,8 +252,8 @@ class AgentKitTests {
 		var a = agent(provider, [new EchoTool(), new ThrowingTool()], new SupervisedPolicy());
 		var events = record(a);
 		a.send("go");
-		check(names(events).indexOf("done:u! ") >= 0 && names(events).indexOf("done:j! ") >= 0
-			&& names(events).indexOf("done:t! ") >= 0, names(events));
+		check(names(events).contains("done:u! ") && names(events).contains("done:j! ")
+			&& names(events).contains("done:t! "), names(events));
 		check(names(events).indexOf("end:end_turn") > 0, "run continues after bad calls: " + names(events));
 	}
 
@@ -395,7 +396,7 @@ class AgentKitTests {
 		provider.start(request, recorder);
 		check(transport.request.url == "https://example.test/v1/messages", "endpoint");
 		var headers = [for (header in transport.request.headers) header.name + "=" + header.value];
-		check(headers.indexOf("x-api-key=sk-test") >= 0 && headers.indexOf("anthropic-version=2023-06-01") >= 0,
+		check(headers.contains("x-api-key=sk-test") && headers.contains("anthropic-version=2023-06-01"),
 			"auth headers");
 
 		var stream = event("message_start", "{\"type\":\"message_start\"}")

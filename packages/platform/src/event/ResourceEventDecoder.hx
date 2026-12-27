@@ -18,8 +18,10 @@ internal class ResourceEventDecoder {
 			Happened(ShareReceived(EventBytes.readOptionalString(c.data, EventBytes.readU32(c.data, 4), 16),
 				EventBytes.readOptionalString(c.data, EventBytes.readU32(c.data, 8), 16), d.items));
 		case EventKind.ResourceDrop:
-			if (c.data.length < 32) throw BindingError.invalidData("ResourceEventDecoder.decode",
-				"NativeKit resource drop payload is truncated");
+			if (c.data.length < 32) {
+				throw BindingError.invalidData("ResourceEventDecoder.decode",
+					"NativeKit resource drop payload is truncated");
+			}
 			var h:ResourceDrop = c.data, d = EventBytes.decodeResourceList(c.data, h.get_resources_offset());
 			Happened(ResourceDrop(c.source, h.get_x(), h.get_y(),
 				EventBytes.readOptionalString(c.data, h.get_text_offset(), 32), d.items));

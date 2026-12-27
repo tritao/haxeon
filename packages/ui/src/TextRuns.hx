@@ -40,8 +40,9 @@ final class TextRuns {
 
 	/** Whether a shaping run shapes its range with another style than `base`, or is an inline object. */
 	public function shapesApartFrom(base:TextStyle):Bool {
-		for (run in shaping)
+		for (run in shaping) {
 			if (run.style != base || run.isObject()) return true;
+		}
 		return false;
 	}
 
@@ -50,8 +51,9 @@ final class TextRuns {
 		if (left == right) return true;
 		var a = left == null ? NoShaping : left.shaping, b = right == null ? NoShaping : right.shaping;
 		if (a.length != b.length) return false;
-		for (index in 0...a.length)
+		for (index in 0...a.length) {
 			if (!a[index].same(b[index])) return false;
+		}
 		return true;
 	}
 
@@ -74,10 +76,11 @@ final class TextRuns {
 	/** A hash of the runs, equal for equal runs. */
 	public function fingerprint():Int {
 		var hash = shaping.length * 31 + paint.length;
-		for (run in shaping)
+		for (run in shaping) {
 			hash = hash * 31 + run.start * 7 + run.end + std.Hashing.hash(run.style) + std.Hashing.hash(run.objectWidth)
 				* 3
 				+ std.Hashing.hash(run.objectHeight);
+		}
 		for (run in paint) {
 			var paint = run.paint;
 			var color = paint.color, decorationColor = paint.decorationColor, mark = paint.mark;
@@ -105,24 +108,32 @@ final class TextRuns {
 				if (run.start < prefix) shaped.push(run.withRange(run.start, run.end.min(prefix)));
 			}
 			shaped.push(TextShapingRun(prefix, prefix + 1, ellipsis));
-			for (run in shaping)
+			for (run in shaping) {
 				if (run.end > suffixStart && run.end > run.start)
 					shaped.push(run.withRange(run.start.max(suffixStart) + delta, run.end + delta));
+			}
 		}
 		var painted:Array<TextPaintRun> = [];
-		for (run in paint)
+		for (run in paint) {
 			if (run.start < prefix) painted.push(run.withRange(run.start, run.end.min(prefix)));
-		for (run in paint)
+		}
+		for (run in paint) {
 			if (run.start <= follows && follows < run.end) {
 				var last = painted.length > 0 ? painted[painted.length - 1] : null;
 				// The run the ellipsis follows goes on over it.
-				if (last != null && last.end == prefix && last.samePaint(run)) painted[painted.length - 1] =
-					run.withRange(last.start, prefix + 1);
-				else painted.push(run.withRange(prefix, prefix + 1));
+				if (last != null && last.end == prefix && last.samePaint(run)) {
+					painted[painted.length - 1] =
+						run.withRange(last.start, prefix + 1);
+				}
+				else {
+					painted.push(run.withRange(prefix, prefix + 1));
+				}
 				break;
 			}
-		for (run in paint)
+		}
+		for (run in paint) {
 			if (run.end > suffixStart) painted.push(run.withRange(run.start.max(suffixStart) + delta, run.end + delta));
+		}
 		return TextRuns(shaped, painted);
 	}
 

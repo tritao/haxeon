@@ -8,10 +8,10 @@ import haxeon.ui.core.BuildCallbacks;
 /** Keeps selection scrolling while a captured pointer remains near a viewport edge. */
 internal class SelectionDragController implements Animation implements Disposable implements BuildCallbacks {
 	var scheduler:Null<AnimationScheduler> = null;
-	var active:Void->Bool = inactive;
-	var geometry:Void->Null<ResolvedLayoutItem> = noGeometry;
+	var active:() -> Bool = inactive;
+	var geometry:() -> Null<ResolvedLayoutItem> = noGeometry;
 	var selectAt:(Float, Float) -> Void = noSelection;
-	var scroll:Float->Bool = noScroll;
+	var scroll:(Float) -> Bool = noScroll;
 	var handle:Null<AnimationHandle>;
 	var selectionPending:Bool = false;
 	var x:Float = 0.0;
@@ -20,15 +20,15 @@ internal class SelectionDragController implements Animation implements Disposabl
 	public function new() {}
 
 	public function configure(scheduler:AnimationScheduler, editor:TextEditorState,
-			escaping geometry:Void->Null<ResolvedLayoutItem>, escaping selectAt:(Float, Float) -> Void,
-			escaping scroll:Float->Bool):Void {
+			escaping geometry:() -> Null<ResolvedLayoutItem>, escaping selectAt:(Float, Float) -> Void,
+			escaping scroll:(Float) -> Bool):Void {
 		configureAdapter(scheduler, () -> !editor.isDisposed() && editor.draggingSelection, geometry,
 			selectAt, scroll);
 	}
 
-	public function configureAdapter(scheduler:AnimationScheduler, escaping active:Void->Bool,
-			escaping geometry:Void->Null<ResolvedLayoutItem>, escaping selectAt:(Float, Float) -> Void,
-			escaping scroll:Float->Bool):Void {
+	public function configureAdapter(scheduler:AnimationScheduler, escaping active:() -> Bool,
+			escaping geometry:() -> Null<ResolvedLayoutItem>, escaping selectAt:(Float, Float) -> Void,
+			escaping scroll:(Float) -> Bool):Void {
 		this.scheduler = scheduler;
 		this.active = active;
 		this.geometry = geometry;
@@ -98,7 +98,7 @@ internal class SelectionDragController implements Animation implements Disposabl
 
 	public function stop():Void {
 		selectionPending = false;
-		if (handle != null) handle.cancel();
+		handle?.cancel();
 		handle = null;
 	}
 

@@ -15,7 +15,7 @@ typedef ParameterTypeUse = {
 /** A name given to a type that names a type parameter, by the function that gives it (`TypingSession.representedName`). */
 typedef DeferredParameterName = {
 	final type:CompilerType;
-	final name:CompilerType->String;
+	final name:(CompilerType) -> String;
 }
 
 /** A shared unit a unit used, and how much of each of the user's lists came before the use. */
@@ -94,7 +94,7 @@ class TypingOutput {
 		var found = discovered, unitUses = uses, pending = pendingStructures, userUses = userAnonymousUses;
 		return requests.count() == 0
 			&& closureConversion.isEmpty()
-			&& (found == null || found.owners.length == 0 && found.enums.length == 0)
+			&& (found == null || (found.owners.length == 0 && found.enums.length == 0))
 			&& (unitUses == null || unitUses.length == 0)
 			&& (pending == null || pending.length == 0)
 			&& records.isEmpty()
@@ -119,7 +119,7 @@ class TypingOutput {
 
 	/** Records that `provisional` stands for the name `name` gives `type`, which names a type parameter. */
 	public function deferParameterName(provisional:String, type:CompilerType,
-			@:escaping name:CompilerType->String):Void {
+			@:escaping name:(CompilerType) -> String):Void {
 		var made = parameterNames;
 		if (made == null)
 			parameterNames = made = [];

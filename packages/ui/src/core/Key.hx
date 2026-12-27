@@ -95,7 +95,7 @@ class Slot {
 	/** The ID resolved for `localKey` in this slot while it is cached, or null. */
 	internal function cachedNodeId(localKey:String):Null<NodeId> {
 		var path = table.findPath(this, localKey);
-		return path == null ? null : path.id;
+		return path?.id;
 	}
 
 	/** Caches `id` as the one resolved for `path`, a path of this slot. */
@@ -125,7 +125,7 @@ class Slot {
 	internal static inline function slotHash(scope:Slot, name:String):Int
 		return Hashing.mix(scope.hash, Hashing.hash(name));
 
-	static inline var FnvOffset = -2128831035;
+	static inline final FnvOffset = -2128831035;
 
 	static inline function hashByte(hash:Int, byte:Int):Int return (hash ^ byte) * 16777619;
 
@@ -209,7 +209,7 @@ class NodePath {
  * its spare array, so it allocates nothing.
  */
 private class KeyTable {
-	static inline var InitialSlots = 64;
+	static inline final InitialSlots = 64;
 
 	var scopeSlots:Array<Null<Slot>>;
 	var spareScopes:Array<Null<Slot>>;
@@ -246,7 +246,9 @@ private class KeyTable {
 	public function addScope(scope:Slot):Void {
 		if ((scopes + 1) * 2 > scopeSlots.length) {
 			var grown:Array<Null<Slot>> = emptySlots(scopeSlots.length * 2);
-			for (held in scopeSlots) if (held != null) placeScope(grown, held);
+			for (held in scopeSlots) {
+				if (held != null) placeScope(grown, held);
+			}
 			scopeSlots = grown;
 			spareScopes = emptySlots(grown.length);
 		}
@@ -275,7 +277,9 @@ private class KeyTable {
 	public function addPath(path:NodePath):Void {
 		if ((paths + 1) * 2 > pathSlots.length) {
 			var grown:Array<Null<NodePath>> = emptySlots(pathSlots.length * 2);
-			for (held in pathSlots) if (held != null) placePath(grown, held);
+			for (held in pathSlots) {
+				if (held != null) placePath(grown, held);
+			}
 			pathSlots = grown;
 			sparePaths = emptySlots(grown.length);
 		}
@@ -317,7 +321,9 @@ private class KeyTable {
 			var target = InitialSlots;
 			while (target < paths * 4) target <<= 1;
 			var shrunk:Array<Null<NodePath>> = emptySlots(target);
-			for (held in pathSlots) if (held != null) placePath(shrunk, held);
+			for (held in pathSlots) {
+				if (held != null) placePath(shrunk, held);
+			}
 			pathSlots = shrunk;
 			sparePaths = emptySlots(target);
 		}
@@ -337,7 +343,9 @@ private class KeyTable {
 			var target = InitialSlots;
 			while (target < scopes * 4) target <<= 1;
 			var shrunk:Array<Null<Slot>> = emptySlots(target);
-			for (held in scopeSlots) if (held != null) placeScope(shrunk, held);
+			for (held in scopeSlots) {
+				if (held != null) placeScope(shrunk, held);
+			}
 			scopeSlots = shrunk;
 			spareScopes = emptySlots(target);
 		}
@@ -355,9 +363,9 @@ internal interface NodeIdKeep {
  * with `reset`: nothing here allocates. Floats count to a resolution of 2^-24.
  */
 internal class KeyHash {
-	static inline var SeedA = 0x811c9dc5;
-	static inline var SeedB = 0x2545f491;
-	static inline var PrimeA = 16777619;
+	static inline final SeedA = 0x811c9dc5;
+	static inline final SeedB = 0x2545f491;
+	static inline final PrimeA = 16777619;
 
 	public private(set) var a:Int = SeedA;
 	public private(set) var b:Int = SeedB;

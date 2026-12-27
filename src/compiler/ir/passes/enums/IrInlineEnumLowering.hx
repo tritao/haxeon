@@ -363,7 +363,7 @@ class IrInlineEnumLowering {
 					case Plain, TypeId, SymbolId, SymbolFlag:
 					default: found = null;
 				}
-				if ((opcode == IrOpcode.Return) != last || last && body.operandCount(row) != 1)
+				if ((opcode == IrOpcode.Return) != last || (last && body.operandCount(row) != 1))
 					found = null;
 				row = body.nextRow(row);
 			}

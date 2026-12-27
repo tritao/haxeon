@@ -2,23 +2,13 @@ package haxeon.gpu;
 
 import haxeon.platform.BindingError;
 
-import haxeon.gpu.Batch;
-import haxeon.gpu.Buffer;
-import haxeon.gpu.CommandBuffer;
-import haxeon.gpu.Features;
-import haxeon.gpu.Image;
-import haxeon.gpu.ImageFormatSupport;
-import haxeon.gpu.Limits;
 import haxeon.gpu.Pipeline;
 import haxeon.gpu.Readback;
 import haxeon.gpu.RenderPassDesc;
-import haxeon.gpu.Sampler;
 import haxeon.gpu.Shader;
 import haxeon.gpu.Timestamp;
-import haxeon.gpu.Uniforms;
 import haxeon.platform.window.Surface;
 
-import haxeon.gpu.GpuResult;
 import nativekit.ffi.NativeKitGpu;
 import nativekit.ffi.NativeKitGpu.GpuStatus;
 
@@ -100,7 +90,7 @@ class Renderer implements Disposable {
 	}
 
 	/** Draws one surface frame and preserves the original error if cleanup also fails. */
-	public function withFrame(draw:Void->Void):Void {
+	public function withFrame(draw:() -> Void):Void {
 		beginFrame();
 		try {
 			draw();
@@ -140,12 +130,14 @@ class Renderer implements Disposable {
 	/** Begins a generic render pass inside an explicit pass frame. */
 	public function beginRenderPass(desc:RenderPassDesc):Void {
 		ensureLive();
-		if (!frameActive || passActive)
+		if (!frameActive || passActive) {
 			throw BindingError.invalidState("Renderer.beginRenderPass",
 				"GPU render pass requires a frame without an active pass");
-		if (desc == null)
+		}
+		if (desc == null) {
 			throw BindingError.invalidArgument("Renderer.beginRenderPass",
 				"GPU render-pass descriptor must not be null");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_begin_render_pass(value, desc.nativeValue()),
 			"renderer.beginRenderPass");
 		passActive = true;
@@ -154,9 +146,10 @@ class Renderer implements Disposable {
 	/** Begins a compute pass inside an explicit pass frame. */
 	public function beginComputePass():Void {
 		ensureLive();
-		if (!frameActive || passActive)
+		if (!frameActive || passActive) {
 			throw BindingError.invalidState("Renderer.beginComputePass",
 				"GPU compute pass requires a frame without an active pass");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_begin_compute_pass(value), "renderer.beginComputePass");
 		passActive = true;
 	}
@@ -164,9 +157,10 @@ class Renderer implements Disposable {
 	/** Begins a transfer pass inside an explicit pass frame. */
 	public function beginCopyPass():Void {
 		ensureLive();
-		if (!frameActive || passActive)
+		if (!frameActive || passActive) {
 			throw BindingError.invalidState("Renderer.beginCopyPass",
 				"GPU copy pass requires a frame without an active pass");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_begin_copy_pass(value), "renderer.beginCopyPass");
 		passActive = true;
 	}
@@ -195,8 +189,9 @@ class Renderer implements Disposable {
 		source.ensureLive();
 		destination.ensureLive();
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || size <= 0 || sourceOffset < 0
-			|| destinationOffset < 0)
+			|| destinationOffset < 0) {
 			throw BindingError.invalidArgument("Renderer.copyBuffer", "GPU buffer-copy arguments are invalid");
+		}
 		var desc = new nkgpu_buffer_copy_desc {
 			struct_size = nkgpu_buffer_copy_desc.byteSize(),
 			source = source.nativeHandle(),
@@ -215,8 +210,9 @@ class Renderer implements Disposable {
 		source.ensureLive();
 		destination.ensureLive();
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
-			|| sourceX < 0 || sourceY < 0 || destinationX < 0 || destinationY < 0)
+			|| sourceX < 0 || sourceY < 0 || destinationX < 0 || destinationY < 0) {
 			throw BindingError.invalidArgument("Renderer.copyImage", "GPU image-copy arguments are invalid");
+		}
 		var desc = new nkgpu_image_copy_desc {
 			struct_size = nkgpu_image_copy_desc.byteSize(),
 			source = source.nativeHandle(),
@@ -243,8 +239,9 @@ class Renderer implements Disposable {
 		source.ensureLive();
 		destination.ensureLive();
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
-			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0)
+			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0) {
 			throw BindingError.invalidArgument("Renderer.bufferToImage", "GPU buffer-to-image arguments are invalid");
+		}
 		var desc = new nkgpu_buffer_image_copy_desc {
 			struct_size = nkgpu_buffer_image_copy_desc.byteSize(),
 			buffer = source.nativeHandle(),
@@ -269,8 +266,9 @@ class Renderer implements Disposable {
 		source.ensureLive();
 		destination.ensureLive();
 		if (source.rendererOwner() != this || destination.rendererOwner() != this || width <= 0 || height <= 0
-			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0)
+			|| rowPitch < 0 || bufferOffset < 0 || x < 0 || y < 0 || mipLevel < 0 || layer < 0) {
 			throw BindingError.invalidArgument("Renderer.imageToBuffer", "GPU image-to-buffer arguments are invalid");
+		}
 		var desc = new nkgpu_buffer_image_copy_desc {
 			struct_size = nkgpu_buffer_image_copy_desc.byteSize(),
 			buffer = destination.nativeHandle(),
@@ -299,9 +297,10 @@ class Renderer implements Disposable {
 	public function scissor(enabled:Bool, x:Int = 0, y:Int = 0, width:Int = 0,
 			height:Int = 0):Void {
 		ensureFrame();
-		if (enabled && (width <= 0 || height <= 0))
+		if (enabled && (width <= 0 || height <= 0)) {
 			throw BindingError.invalidArgument("Renderer.scissor",
 				"GPU scissor dimensions must be positive when enabled");
+		}
 		GpuResult.check(NativeKitGpu.nkgpu_apply_scissor(value, enabled ? 1 : 0, x, y, width, height),
 			"renderer.scissor");
 	}
@@ -379,7 +378,7 @@ class Renderer implements Disposable {
 	@:allow(haxeon.gpu.Buffer, haxeon.gpu.Image, haxeon.gpu.Sampler, haxeon.gpu.Shader, haxeon.gpu.ShaderBuilder,
 		haxeon.gpu.Pipeline, haxeon.gpu.PipelineBuilder, haxeon.gpu.Readback, haxeon.gpu.Timestamp, haxeon.gpu.Batch,
 		haxeon.gpu.Uniforms)
-	function registerResource(escaping release:Void->Void):haxeon.platform.interop.DisposalRegistration {
+	function registerResource(escaping release:() -> Void):haxeon.platform.interop.DisposalRegistration {
 		ensureLive();
 		return resources.register(release);
 	}
@@ -390,8 +389,9 @@ class Renderer implements Disposable {
 	@:allow(haxeon.gpu.Timestamp)
 	function ensureResourceOperation():Void {
 		ensureLive();
-		if (frameActive)
+		if (frameActive) {
 			throw BindingError.invalidState("Renderer.ensureResourceOperation",
 				"GPU resources can only change while the renderer is idle");
+		}
 	}
 }

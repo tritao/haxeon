@@ -27,7 +27,7 @@ class BindingErrorTests {
 		var backend = false;
 		try NativeKitStatus.check(Result.ErrorInvalidHandle, "NativeKit.test", null) catch (error:BindingError) {
 			backend = error.kind == BindingErrorKind.Disposed && error.operation == "NativeKit.test"
-				&& error.diagnostic != null && error.diagnostic.indexOf("NativeKit result -3") >= 0;
+				&& error.diagnostic != null && error.diagnostic.contains("NativeKit result -3");
 		}
 		// An environment's answer is an error case: a network failure under Network, content under InvalidData.
 		var answers = NativeKitStatus.error(Result.HttpDns, "test", null).match(Network(HostNotFound))

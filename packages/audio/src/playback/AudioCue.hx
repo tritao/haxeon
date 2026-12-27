@@ -157,8 +157,9 @@ class AudioCue implements Disposable {
 		}
 		var reused = reusable != null;
 		var voice:Voice;
-		if (reusable != null)
+		if (reusable != null) {
 			voice = reusable;
+		}
 		else {
 			voice = variants[selectedVariant].createVoice(voiceOptions);
 			voices.push(voice);
@@ -399,29 +400,34 @@ class AudioCue implements Disposable {
 	static function validateOptions(options:AudioCueOptions):Void {
 		if (options.voiceOptions == null)
 			throw BindingError.invalidArgument("AudioCue.validateOptions", "Audio cue voice options must not be null");
-		if (options.maxVoices < 0)
+		if (options.maxVoices < 0) {
 			throw BindingError.invalidArgument("AudioCue.validateOptions",
 				"Audio cue maximum voice count must be non-negative");
+		}
 		if (options.priority < 0)
 			throw BindingError.invalidArgument("AudioCue.validateOptions", "Audio cue priority must be non-negative");
 		if (!finite(options.volumeMin) || !finite(options.volumeMax) || options.volumeMin < 0.0
-			|| options.volumeMax < options.volumeMin)
+			|| options.volumeMax < options.volumeMin) {
 			throw BindingError.invalidArgument("AudioCue.validateOptions",
 				"Audio cue volume range must be finite, non-negative, and ordered");
+		}
 		if (!finite(options.pitchMin) || !finite(options.pitchMax) || options.pitchMin <= 0.0
-			|| options.pitchMax < options.pitchMin)
+			|| options.pitchMax < options.pitchMin) {
 			throw BindingError.invalidArgument("AudioCue.validateOptions",
 				"Audio cue pitch range must be finite, positive, and ordered");
+		}
 	}
 
 	function validatePlayback(effectiveVolume:Float, effectivePitch:Float,
 			effectivePriority:Int):Void {
-		if (!finite(volume) || volume < 0.0 || !finite(effectiveVolume) || effectiveVolume < 0.0)
+		if (!finite(volume) || volume < 0.0 || !finite(effectiveVolume) || effectiveVolume < 0.0) {
 			throw BindingError.invalidArgument("AudioCue.validatePlayback",
 				"Audio cue volume must be finite and non-negative");
-		if (!finite(pitch) || pitch <= 0.0 || !finite(effectivePitch) || effectivePitch <= 0.0)
+		}
+		if (!finite(pitch) || pitch <= 0.0 || !finite(effectivePitch) || effectivePitch <= 0.0) {
 			throw BindingError.invalidArgument("AudioCue.validatePlayback",
 				"Audio cue pitch must be finite and positive");
+		}
 		if (effectivePriority < 0)
 			throw BindingError.invalidArgument("AudioCue.validatePlayback", "Audio cue priority must be non-negative");
 	}

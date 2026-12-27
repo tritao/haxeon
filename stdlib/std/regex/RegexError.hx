@@ -10,7 +10,7 @@ enum RegexError {
 	/**
 		The pattern uses `feature` at `at`, which this engine does not match: backreferences and lookaround, which need
 		backtracking, and Unicode properties, until the Unicode tables arrive.
-	**/
+	 **/
 	Unsupported(feature:String, at:TextIndex);
 
 	/** The pattern compiles to more than the engine's limit of instructions, usually through a large counted repetition. */

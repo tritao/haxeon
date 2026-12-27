@@ -25,7 +25,7 @@ class CompilationTransaction {
 
 	public function new(compiler:Compiler, entryModule:String, token:Null<CancellationToken>,
 			startingBackend:Null<BackendSession>,
-			?indexSemantics = true) {
+			indexSemantics = true) {
 		this.compiler = compiler;
 		this.entryModule = entryModule;
 		this.token = token;
