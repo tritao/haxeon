@@ -919,13 +919,8 @@ class StoredModuleCodec {
 		for (structure in declarations.anonymousTypes) {
 			output.text(structure.name);
 			output.count(structure.fields.length);
-			for (field in structure.fields) {
-				output.text(field.name);
-				writer.types.type(field.type);
-				output.flag(field.optional);
-				output.flag(field.isFinal);
-				output.flag(field.readOnly == true);
-			}
+			for (field in structure.fields)
+				writer.types.anonymousField(field);
 		}
 	}
 
@@ -1017,19 +1012,8 @@ class StoredModuleCodec {
 		}
 		var anonymousTypes:Array<TypedAnonymous> = [for (_ in 0...input.count()) {
 			var structureName = input.text();
-			var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count()) {
-				var fieldName = input.text(),
-					type = reader.types.type(),
-					optional = input.flag(),
-					isFinal = input.flag();
-				{
-					name: fieldName,
-					type: type,
-					optional: optional,
-					isFinal: isFinal,
-					readOnly: input.flag() ? true : null
-				};
-			}];
+			var fields:Array<compiler.types.Type.AnonymousField> = [for (_ in 0...input.count())
+				reader.types.anonymousField()];
 			{
 				name: structureName, fields: fields
 			};

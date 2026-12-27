@@ -495,6 +495,7 @@ class MonomorphFrames {
 	 */
 	static function becomesOptional(structure:OpenStructure, own:AnonymousField, expected:AnonymousField):Bool
 		return expected.optional && !own.optional && !structure.pinned && !structure.usedFields.exists(own.name)
+			&& !StructureProperties.hasAccessor(expected)
 			&& (TypeRelations.equals(own.type, expected.type)
 			|| TypeRelations.equals(TNullable(own.type), expected.type));
 
@@ -504,7 +505,9 @@ class MonomorphFrames {
 			type: type,
 			optional: true,
 			isFinal: own.isFinal,
-			readOnly: own.readOnly
+			readOnly: own.readOnly,
+			readAccess: own.readAccess,
+			writeAccess: own.writeAccess
 		};
 
 	/** Notes that the field `field` of the structure named `name` is read or written, if it is an open structure. */
@@ -535,7 +538,9 @@ class MonomorphFrames {
 			type: field.type,
 			optional: true,
 			isFinal: field.isFinal,
-			readOnly: field.readOnly
+			readOnly: field.readOnly,
+			readAccess: field.readAccess,
+			writeAccess: field.writeAccess
 		});
 	}
 
@@ -647,7 +652,9 @@ class MonomorphFrames {
 				type: type,
 				optional: field.optional,
 				isFinal: field.isFinal,
-				readOnly: field.readOnly
+				readOnly: field.readOnly,
+				readAccess: field.readAccess,
+				writeAccess: field.writeAccess
 			};
 		}
 		closing.remove(structure);

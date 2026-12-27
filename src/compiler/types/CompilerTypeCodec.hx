@@ -3,6 +3,7 @@ package compiler.types;
 import compiler.core.InternalError;
 import compiler.query.QueryStore.QueryStoreReader;
 import compiler.query.QueryStore.QueryStoreWriter;
+import compiler.syntax.Ast.AstFieldAccess;
 import compiler.types.DeclarationIndex.DeclarationId;
 import compiler.types.Type.AnonymousField;
 import compiler.types.Type.CompilerType;
@@ -115,13 +116,8 @@ class CompilerTypeWriter {
 				output.scalar(CompilerTypeTag.ANONYMOUS);
 				output.text(name);
 				output.count(fields.length);
-				for (field in fields) {
-					output.text(field.name);
-					type(field.type);
-					output.flag(field.optional);
-					output.flag(field.isFinal);
-					output.flag(field.readOnly == true);
-				}
+				for (field in fields)
+					anonymousField(field);
 			case TMonomorph(cell):
 				var bound = cell.bound;
 				if (bound == null)
@@ -134,6 +130,26 @@ class CompilerTypeWriter {
 		for (value in values)
 			type(value);
 	}
+
+	public function anonymousField(field:AnonymousField):Void {
+		output.text(field.name);
+		type(field.type);
+		output.flag(field.optional);
+		output.flag(field.isFinal);
+		output.flag(field.readOnly == true);
+		output.scalar(encodeAccess(field.readAccess));
+		output.scalar(encodeAccess(field.writeAccess));
+	}
+
+	static function encodeAccess(access:Null<AstFieldAccess>):Int
+		return access == null ? 0 : switch access {
+			case DefaultAccess: 1;
+			case NullAccess: 2;
+			case NeverAccess: 3;
+			case GetAccess: 4;
+			case SetAccess: 5;
+			case DynamicAccess: 6;
+		};
 
 	inline function declaration(id:DeclarationId):Void
 		output.text(id.name);
@@ -200,16 +216,8 @@ class CompilerTypeReader {
 				var name = input.text(), fields:Array<AnonymousField> = [];
 				// Numbered before its fields are read: a field's type can be this one.
 				anonymous.push(fields);
-				for (_ in 0...input.count()) {
-					var fieldName = input.text(), fieldType = type(), optional = input.flag(), isFinal = input.flag();
-					fields.push({
-						name: fieldName,
-						type: fieldType,
-						optional: optional,
-						isFinal: isFinal,
-						readOnly: input.flag() ? true : null
-					});
-				}
+				for (_ in 0...input.count())
+					fields.push(anonymousField());
 				TAnonymous(name, fields);
 			case CompilerTypeTag.ANONYMOUS_AGAIN:
 				var number = input.count();
@@ -225,6 +233,37 @@ class CompilerTypeReader {
 		var count = input.count();
 		return count == 0 ? CompilerTypes.EMPTY_TYPES : [for (_ in 0...count) type()];
 	}
+
+	public function anonymousField():AnonymousField {
+		var fieldName = input.text(),
+			fieldType = type(),
+			optional = input.flag(),
+			isFinal = input.flag(),
+			readOnly = input.flag() ? true : null,
+			readAccess = decodeAccess(input.scalar()),
+			writeAccess = decodeAccess(input.scalar());
+		return {
+			name: fieldName,
+			type: fieldType,
+			optional: optional,
+			isFinal: isFinal,
+			readOnly: readOnly,
+			readAccess: readAccess,
+			writeAccess: writeAccess
+		};
+	}
+
+	static function decodeAccess(code:Int):Null<AstFieldAccess>
+		return switch code {
+			case 0: null;
+			case 1: DefaultAccess;
+			case 2: NullAccess;
+			case 3: NeverAccess;
+			case 4: GetAccess;
+			case 5: SetAccess;
+			case 6: DynamicAccess;
+			default: throw new InternalError("invalid field access tag " + code + " in query store");
+		};
 
 	inline function declaration():DeclarationId
 		return DeclarationId.of(input.text());

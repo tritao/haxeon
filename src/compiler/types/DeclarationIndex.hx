@@ -2073,7 +2073,9 @@ class DeclarationIndex {
 					substitutions)) : resolveInner(field.type, field.span, resolving, substitutions),
 				optional: field.optional,
 				isFinal: field.isFinal,
-				readOnly: field.readOnly
+				readOnly: field.readOnly,
+				readAccess: field.readAccess,
+				writeAccess: field.writeAccess
 			}];
 		fields.sort((left, right) -> Reflect.compare(left.name, right.name));
 		for (i in 1...fields.length)

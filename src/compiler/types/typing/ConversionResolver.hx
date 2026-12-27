@@ -1112,7 +1112,7 @@ class ConversionResolver {
 			both:Bool):Void {
 		directedOpenings(source, target);
 		for (field in targetFields)
-			if (!field.isFinal) {
+			if (StructureProperties.canWrite(field)) {
 				var own = session.relations.structureFieldOf(source, field.name);
 				if (own != null && !TypeRelations.equals(own.type, field.type))
 					recordStructureOpenings(field.type, own.type);

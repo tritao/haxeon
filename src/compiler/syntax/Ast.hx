@@ -139,6 +139,12 @@ typedef AstAnonymousField = {
 	/** Read-only without being `final`: `(default, null)`, `(default, never)` or a `function` field (`AnonymousField.readOnly`). */
 	final ?readOnly:Bool;
 
+	/** Property read access when written with `(read, write)` and not `DefaultAccess` (`AnonymousField.readAccess`). */
+	final ?readAccess:AstFieldAccess;
+
+	/** Property write access when written with `(read, write)` and not `DefaultAccess` (`AnonymousField.writeAccess`). */
+	final ?writeAccess:AstFieldAccess;
+
 	final metadata:Array<AstMetadata>;
 	final span:SourceSpan;
 }

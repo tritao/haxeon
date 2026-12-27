@@ -44,6 +44,7 @@ inline_cases=(
 	catch-enum
 	structure-key-identity
 	structure-views
+	structure-accessors
 	structure-optional-absent
 	struct-empty
 	inline-enum-canonical-flat

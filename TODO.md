@@ -502,10 +502,6 @@ Known costs and leftovers:
 
 See also [docs/reference/LANGUAGE_SUPPORT.md](docs/reference/LANGUAGE_SUPPORT.md#not-yet-supported).
 
-- **Accessor (`get`, `set`) fields in structures.** Slice 4 of
-  [docs/design/STRUCTURE_VALUES.md](docs/design/STRUCTURE_VALUES.md) (class,
-  interface, and `Dynamic` values as structure views) has landed; accessor
-  fields in structures remain open.
 - **Import order decides bare value names.** Without an expected type, the last
   import wins for enum constructors / enum abstract values (matching stock
   Haxe). Decide whether to extend the order-independent `E1029` tie rule from

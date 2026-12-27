@@ -615,7 +615,8 @@ class BodyMemberTyper {
 				}
 			case TAnonymous(_, fields) if (name != "rawValue" && name != "ref"):
 				for (field in fields)
-					if (field.name == name && typer.isFastIdentityType(field.type)) {
+					if (field.name == name && !StructureProperties.callsGetter(field)
+						&& StructureProperties.canRead(field) && typer.isFastIdentityType(field.type)) {
 						var isStable = (b.exprKindAt(objId) == KLocal || b.exprStableFlowAt(objId)) && field.isFinal;
 						var fieldId = b.emitField(objId, name, field.type, span, isStable);
 						return FlowAnalysis.refinedAccessId(b, scope, fieldId);
@@ -778,6 +779,15 @@ class BodyMemberTyper {
 		var interfaceProperty = InterfaceProperties.find(typer.session, objType, name);
 		var getter = interfaceProperty != null ? InterfaceProperties.accessor(typer.session, interfaceProperty, true,
 			span) : ClassProperties.instanceAccessorId(typer.session, objType, name, true, b, objId, span);
+		if (getter == null) {
+			var structureProperty = StructureProperties.find(objType, name);
+			if (structureProperty != null) {
+				var structureReadId = StructureProperties.readId(typer.session, typer, b, objId, structureProperty,
+					span, scope);
+				if (structureReadId != TypedExprId.NONE)
+					return structureReadId;
+			}
+		}
 		if (getter != null) {
 			final getterName:String = getter;
 			var method = typer.session.signatures.required(getterName);
@@ -1461,6 +1471,13 @@ class BodyMemberTyper {
 			scope.invalidateField(name);
 			var callId = propertySetterCallId(typer, objectId, setter, valId, span);
 			return assigned == null ? callId : assigned.setterId(b, callId);
+		}
+		var structureProperty = StructureProperties.find(objectType, name);
+		if (structureProperty != null) {
+			var structureWriteId = StructureProperties.writeId(typer.session, typer, b, objectId, structureProperty,
+				valueExpr, span, scope, assigned);
+			if (structureWriteId != TypedExprId.NONE)
+				return structureWriteId;
 		}
 		var property = AbstractProperties.find(typer.session, objectType, name);
 		if (property == null)

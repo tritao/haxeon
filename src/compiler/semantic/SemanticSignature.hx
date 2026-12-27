@@ -22,9 +22,32 @@ class SemanticSignature {
 	public static function anonymousTypeName(fields:Array<compiler.types.Type.AnonymousField>):String
 		return anonymousName(fields, false);
 
+	static function accessSpell(access:Null<compiler.syntax.Ast.AstFieldAccess>):String
+		return access == null ? "default" : switch access {
+			case DefaultAccess: "default";
+			case NullAccess: "null";
+			case NeverAccess: "never";
+			case GetAccess: "get";
+			case SetAccess: "set";
+			case DynamicAccess: "dynamic";
+		};
+
+	static function hasFieldAccessor(field:compiler.types.Type.AnonymousField):Bool {
+		var read = field.readAccess, write = field.writeAccess;
+		return read == GetAccess || read == DynamicAccess || write == SetAccess || write == DynamicAccess;
+	}
+
 	static function anonymousName(fields:Array<compiler.types.Type.AnonymousField>, provisional:Bool):String
 		return '$' + 'anon:' + compiler.core.TextDigest.compact(anonymousFields([for (field in fields) {
-			name: field.name, type: field.type, optional: field.optional, isFinal: false
+			var keepAccess = hasFieldAccessor(field);
+			{
+				name: field.name,
+				type: field.type,
+				optional: field.optional,
+				isFinal: false,
+				readAccess: keepAccess ? field.readAccess : null,
+				writeAccess: keepAccess ? field.writeAccess : null
+			};
 		}], provisional));
 
 	/**
@@ -58,7 +81,12 @@ class SemanticSignature {
 		anonymousSpellings++;
 		var ordered = fields.copy();
 		ordered.sort((left, right) -> Reflect.compare(left.name, right.name));
-		return '{${[for (field in ordered) (field.optional ? "?" : "") + (field.isFinal ? "final " : "") + field.name + ":" + spell(field.type, provisional)].join(",")}}';
+		return '{${[for (field in ordered) {
+			var access = (field.readAccess != null || field.writeAccess != null)
+				? '(${accessSpell(field.readAccess)},${accessSpell(field.writeAccess)})' : "";
+			(field.optional ? "?" : "") + (field.isFinal ? "final " : "") + field.name + access + ":"
+				+ spell(field.type, provisional);
+		}].join(",")}}';
 	}
 
 	public static function type(semanticType:CompilerType):String

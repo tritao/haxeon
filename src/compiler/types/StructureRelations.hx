@@ -119,6 +119,8 @@ class StructureRelations {
 				for (field in expectedFields) {
 					var own = fieldNamed(actualFields, field.name);
 					if (own == null || own.optional != field.optional || (own.isFinal && !field.isFinal)
+						|| !unifiesAccess(readAccessOf(own), readAccessOf(field), true)
+						|| (!isFinalField(field) && !unifiesAccess(writeAccessOf(own), writeAccessOf(field), false))
 						|| !TypeRelations.equals(own.type, field.type))
 						return false;
 				}
@@ -183,17 +185,34 @@ class StructureRelations {
 	function fieldVerdict(own:Null<AnonymousField>, field:AnonymousField):StructureFieldVerdict {
 		if (own == null)
 			return Missing;
-		if (!field.isFinal) {
-			if (own.isFinal)
-				return own.readOnly == true && isMethod(own) ? MethodForVar : InconsistentAccess;
+		if (isFinalField(own) != isFinalField(field))
+			return FinalInvariance;
+		var ownMethod = isMethodField(own), fieldMethod = isMethodField(field);
+		if (ownMethod) {
+			if (fieldMethod || (readAccessOf(field) == DefaultAccess && !canWrite(field)))
+				return relations.convertsInFunction(own.type, field.type) ? Converts : FieldType;
+			return MethodForVar;
+		}
+		if (fieldMethod) {
+			if (readAccessOf(own) != DefaultAccess)
+				return InconsistentAccess;
+			return relations.convertsInFunction(own.type, field.type) ? Converts : FieldType;
+		}
+		if (!isFinalField(field)) {
+			if (!unifiesAccess(readAccessOf(own), readAccessOf(field), true)
+				|| !unifiesAccess(writeAccessOf(own), writeAccessOf(field), false))
+				return InconsistentAccess;
+		}
+		var readable = canRead(field), writable = canWrite(field);
+		if (readable && writable) {
 			// `Dynamic` is the same as any type there, as Haxe's `EqBothDynamic` makes it.
 			var ownType = nonNullable(own.type), fieldType = nonNullable(field.type);
 			return (ownType.match(TDynamic) || fieldType.match(TDynamic)
 				|| relations.withVariance(ownType, fieldType)) ? Converts : FieldType;
 		}
-		if (isFinalField(own) != isFinalField(field))
-			return FinalInvariance;
-		return relations.convertsInFunction(own.type, field.type) ? Converts : FieldType;
+		if (readable)
+			return relations.convertsInFunction(own.type, field.type) ? Converts : FieldType;
+		return relations.convertsInFunction(field.type, own.type) ? Converts : FieldType;
 	}
 
 	/** A class's or interface's member named `name`, as a structure's field, or why it is none. */
@@ -251,25 +270,22 @@ class StructureRelations {
 			substitutions:Map<String, CompilerType>):StructureMember
 		return variableField(declaration.name, field, substitutions);
 
-	/** A variable as a structure field: `var`, `final`, or read-only for `(default, null)` and `(default, never)`. */
+	/** A variable or property as a structure field, preserving its read and write access modes. */
 	function variableField(owner:String, field:AstField,
 			substitutions:Map<String, CompilerType>):StructureMember {
-		var read = field.readAccess ?? DefaultAccess, write = field.writeAccess ?? DefaultAccess;
-		if (read != DefaultAccess)
-			return {field: null, problem: InconsistentAccess};
-		var readOnly = switch write {
-			case DefaultAccess: false;
-			case NullAccess | NeverAccess: true;
-			default: return {field: null, problem: InconsistentAccess};
-		};
+		var read = field.readAccess ?? DefaultAccess,
+			write = field.isFinal ? NeverAccess : (field.writeAccess ?? DefaultAccess),
+			notWritable = field.isFinal || write == NullAccess || write == NeverAccess;
 		var type = declarations.types.fieldType(owner, field, substitutions);
 		return {
 			field: {
 				name: field.name,
 				type: type,
 				optional: false,
-				isFinal: field.isFinal || readOnly,
-				readOnly: readOnly && !field.isFinal ? true : null
+				isFinal: notWritable,
+				readOnly: notWritable && !field.isFinal ? true : null,
+				readAccess: read == DefaultAccess ? null : read,
+				writeAccess: field.isFinal || write == DefaultAccess ? null : write
 			},
 			problem: Converts
 		};
@@ -359,9 +375,42 @@ class StructureRelations {
 	static inline function isFinalField(field:AnonymousField):Bool
 		return field.isFinal && field.readOnly != true;
 
-	/** A read-only field of a function type: a `function` field or a method (a read-only property of one counts too, as in Haxe). */
-	static function isMethod(field:AnonymousField):Bool
-		return field.type.match(TFunction(_, _, _));
+	/** A `function` field or a class/interface method (as opposed to a property with explicit accessors). */
+	static function isMethodField(field:AnonymousField):Bool
+		return field.isFinal && field.readOnly == true && field.readAccess == null && field.writeAccess == null
+			&& field.type.match(TFunction(_, _, _));
+
+	static inline function readAccessOf(field:AnonymousField):AstFieldAccess
+		return field.readAccess ?? DefaultAccess;
+
+	static inline function writeAccessOf(field:AnonymousField):AstFieldAccess {
+		if (field.writeAccess != null)
+			return field.writeAccess;
+		return field.isFinal ? NeverAccess : DefaultAccess;
+	}
+
+	static inline function canRead(field:AnonymousField):Bool
+		return switch readAccessOf(field) {
+			case NullAccess, NeverAccess: false;
+			default: true;
+		};
+
+	static inline function canWrite(field:AnonymousField):Bool
+		return !field.isFinal && switch writeAccessOf(field) {
+			case NullAccess, NeverAccess: false;
+			default: true;
+		};
+
+	/** Haxe's `unify_access`: `null` or `never` on the target accepts anything; otherwise the access modes must match (`dynamic` matches `get`/`set`). */
+	static function unifiesAccess(have:AstFieldAccess, want:AstFieldAccess, read:Bool):Bool {
+		if (want == NullAccess || want == NeverAccess)
+			return true;
+		if (have == want)
+			return true;
+		return read
+			? ((have == GetAccess || have == DynamicAccess) && (want == GetAccess || want == DynamicAccess))
+			: ((have == SetAccess || have == DynamicAccess) && (want == SetAccess || want == DynamicAccess));
+	}
 
 	static function nonNullable(type:CompilerType):CompilerType
 		return switch type {

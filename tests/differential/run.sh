@@ -448,6 +448,15 @@ in_background run_case structure-function-fields 0
 in_background run_compile_failure structure-function-field-rebind
 in_background run_case structure-property-fields 0
 in_background run_compile_failure structure-property-field-write
+# Accessor (`get`, `set`, `dynamic`, `never`, `null`) fields in structures, matching Haxe 4.3.7.
+in_background run_case structure-accessor-fields 0
+in_background run_compile_failure structure-accessor-read-never
+in_background run_compile_failure structure-accessor-read-null
+in_background run_compile_failure structure-accessor-write-never
+in_background run_compile_failure structure-accessor-write-null
+in_background run_compile_failure structure-accessor-plain-to-getter
+in_background run_compile_failure structure-accessor-getter-to-setter
+in_background run_compile_failure structure-accessor-variance-error
 # An optional field a literal never wrote is absent from reflection and printing (docs/design/STRUCTURE_VALUES.md, slice 7).
 in_background run_case structure-literal-optional-absent 0
 # A class or interface instance as a structure is a view of the same object (docs/design/STRUCTURE_VALUES.md, slice 4).

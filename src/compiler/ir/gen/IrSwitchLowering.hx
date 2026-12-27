@@ -225,8 +225,18 @@ class IrSwitchLowering {
 						fieldIndex,
 						gen.lowerType(storageType));
 				case ObjectField(objectType, name, storageType):
-					builder.fieldGet(gen.abiBoundaryCast(builder, value, gen.lowerType(objectType)), name,
-						gen.lowerType(storageType));
+					var field = compiler.types.typing.StructureProperties.find(objectType, name);
+					var loweredTarget = gen.lowerType(storageType);
+					if (field != null && compiler.types.typing.StructureProperties.callsGetter(field)) {
+						var receiver = gen.abiBoundaryCast(builder, value, gen.lowerType(objectType));
+						builder.callSymbol(compiler.ir.IrReceiverCheck.symbol(), [receiver], Void);
+						var callee = builder.call(compiler.core.StdlibNames.DYNAMIC_ACCESS_FIELD,
+							[builder.toDyn(receiver), builder.constString("get_" + name)], Dyn);
+						var result = builder.callClosure(callee, [], Dyn);
+						loweredTarget.match(Dyn) ? result : builder.safeCast(result, loweredTarget);
+					} else
+						builder.fieldGet(gen.abiBoundaryCast(builder, value, gen.lowerType(objectType)), name,
+							loweredTarget);
 				case ArrayElement(arrayType, index, storageType):
 					IrValueAndArrayLowering.elementGet(gen, builder,
 						gen.abiBoundaryCast(builder, value, gen.lowerType(arrayType)), builder.constInt(index),

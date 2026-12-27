@@ -614,6 +614,10 @@ class ExpressionTyper {
 				b.commitExprs(mark);
 				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Unexpected object field "$fieldName"', fieldSpan);
 			}
+			if (expectedField != null && StructureProperties.hasAccessor(expectedField)) {
+				b.commitExprs(mark);
+				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING, 'Inconsistent access for field "$fieldName"', fieldSpan);
+			}
 			var fieldExpected = expectedField != null ? expectedField.type : (objectExpected == null
 				&& isDynamicExpectation(expectedType)) ? TDynamic : null;
 			var valId = typeColumnarExpressionId(body, body.poolAt(base + 1), scope, fieldExpected);
@@ -1280,7 +1284,19 @@ class ExpressionTyper {
 			if (!known)
 				fail(DiagnosticCode.ASSIGNMENT_OR_BINDING,
 					'${SemanticSignature.display(type)} has no field "$name" to update using `with`', fieldSpan);
+			if (structure != null) {
+				var updatedField = anonymousField(structure, name);
+				if (updatedField != null && StructureProperties.hasAccessor(updatedField))
+					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, "This expression cannot be accessed for writing",
+						fieldSpan);
+			}
 		}
+		if (structure != null)
+			for (field in structure)
+				if (!seen.exists(field.name) && (!StructureProperties.canRead(field)
+					|| StructureProperties.hasAccessor(field)))
+					fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
+						"This expression cannot be accessed for reading", body.exprSpanAt(id));
 	}
 
 	/** Stores the values of the struct update `id` in its copy `held`, which is its result. */
@@ -3299,7 +3315,7 @@ class ExpressionTyper {
 		var targetType = b.exprTypeAt(typedTargetId);
 		if (sameType(targetType, TDynamic) || storesOtherThanNumber(storedTypeId(body, targetId, typedTargetId, scope)))
 			return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope,
-				isInstanceFieldTargetId(b, typedTargetId));
+				isInstanceFieldTargetId(b, typedTargetId) || isMemberAccessorId(body, targetId, scope));
 		if (!sameType(targetType, TInt) && !sameType(targetType, TFloat)
 			&& !targetType.match(TNativeScalar("f32"))
 			&& !isSizedInteger(targetType))
@@ -3324,13 +3340,11 @@ class ExpressionTyper {
 				var objectType = b.exprTypeAt(objectId);
 				var name = b.stringAt(b.exprArg1At(targetExprId));
 				PropertyWriteRules.rejectInstanceMutation(session, objectType, name, span);
-				switch objectType {
-					case TAnonymous(_, fields):
-						for (field in fields)
-							if (field.name == name && field.isFinal)
-								fail(DiagnosticCode.ANNOTATION_OR_SCHEMA,
-									'Final anonymous field "$name" cannot be assigned', span);
-					default:
+				var structureField = StructureProperties.find(objectType, name);
+				if (structureField != null) {
+					StructureProperties.requireWrite(structureField, span);
+					if (StructureProperties.callsSetter(structureField))
+						return rewrittenPostfixIncrementId(body.decodeExpression(targetId), delta, span, scope, true);
 				}
 				FinalFieldRules.rejectInstanceMutationId(session, b, objectId, name, span);
 				ValuePlaceRules.requireWritableId(session, b, objectId, span);
@@ -3428,8 +3442,11 @@ class ExpressionTyper {
 					b.exprSpanAt(typedTargetId));
 				storesOtherThanNumber(field.physical) ? field.physical : field.semantic;
 			// A field or element flow has narrowed reads as a cast of what it stores, and an erased generic field reads through an ABI cast.
+			// Do not unwrap a cast on a dynamic getter call (e.g. structure accessor): its result type is the property's semantic type, not Dynamic storage.
 			case KCast | KAbiCast | KParameterConversion:
-				storedTypeId(body, targetId, b.exprArg0At(typedTargetId), scope);
+				var inner:TypedExprId = b.exprArg0At(typedTargetId);
+				b.exprKindAt(inner) == KClosureCall ? b.exprTypeAt(typedTargetId)
+					: storedTypeId(body, targetId, inner, scope);
 			case KParameterOperation:
 				var unwrapped = unwrapRepresentedFieldId(b, typedTargetId);
 				unwrapped != typedTargetId ? storedTypeId(body, targetId, unwrapped, scope)
@@ -3446,6 +3463,14 @@ class ExpressionTyper {
 	public static function isNullableNumber(type:CompilerType):Bool
 		return switch type {
 			case TNullable(TInt | TFloat): true;
+			default: false;
+		};
+
+	function isMemberAccessorId(body:AstBody, targetId:AstExprId, scope:Scope):Bool
+		return switch body.exprKindAt(targetId) {
+			case KMember:
+				isAccessorProperty(body.decodeExpression(body.exprArg0At(targetId)),
+					body.strings[body.exprArg1At(targetId)], scope);
 			default: false;
 		};
 
@@ -3516,7 +3541,8 @@ class ExpressionTyper {
 				};
 			return AbstractProperties.find(session, type, field) != null
 				|| InterfaceProperties.find(session, type, field) != null
-				|| ClassProperties.hasInstanceAccessor(session, type, field);
+				|| ClassProperties.hasInstanceAccessor(session, type, field)
+				|| StructureProperties.hasAccessorFor(type, field);
 		} catch (_:CompileError) {
 			session.rewind(mark);
 			return false;

@@ -313,9 +313,14 @@ class BodySwitchPatterns {
 								BodyTyper.fail(DiagnosticCode.PATTERN_OR_DEFER,
 									'Unknown anonymous field "${field.name}" in enum pattern',
 									field.span);
-							else
+							else {
+								StructureProperties.requireRead(expectedField, field.span);
+								if (StructureProperties.callsGetter(expectedField))
+									typer.session.runtimeDependencyTracker.record(typer.session.currentContext.name,
+										StdlibNames.DYNAMIC_ACCESS);
 								part(field.value, expectedField.type, null,
 									ObjectField(type, field.name, expectedField.type));
+							}
 						}
 					default:
 						BodyTyper.fail(DiagnosticCode.PATTERN_OR_DEFER,

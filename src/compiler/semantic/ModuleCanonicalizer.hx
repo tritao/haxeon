@@ -1909,6 +1909,8 @@ class ModuleCanonicalizer {
 						optional: field.optional,
 						isFinal: field.isFinal,
 						readOnly: field.readOnly,
+						readAccess: field.readAccess,
+						writeAccess: field.writeAccess,
 						metadata: field.metadata,
 						span: field.span
 					});

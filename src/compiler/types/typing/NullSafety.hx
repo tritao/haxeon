@@ -378,7 +378,7 @@ class NullSafety {
 				var isFinal = false;
 				for (field in fields)
 					if (field.name == name)
-						isFinal = field.isFinal;
+						isFinal = field.isFinal && !StructureProperties.callsGetter(field);
 				isFinal;
 			default: false;
 		};

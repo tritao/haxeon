@@ -780,42 +780,44 @@ class GenericInstantiation {
 
 	public function inferTypeParameters(pattern:AstType, actual:CompilerType, parameters:Array<String>,
 			substitutions:Map<String, CompilerType>,
-			span:SourceSpan):Void
+			span:SourceSpan, ?seenAliases:Map<String, Bool>):Void
 		switch pattern {
 			case NamedType(name) if (parameters.indexOf(name) >= 0):
 				bindTypeParameter(name, actual, substitutions, span);
 			case ArrayType(element):
 				switch actual {
 					case TArray(actualElement): inferTypeParameters(element, actualElement, parameters, substitutions,
-						span);
+						span, seenAliases);
 					default:
 				}
 			case MapType(key, value):
 				switch actual {
 					case TMap(actualKey, actualValue):
-						inferTypeParameters(key, actualKey, parameters, substitutions, span);
-						inferTypeParameters(value, actualValue, parameters, substitutions, span);
+						inferTypeParameters(key, actualKey, parameters, substitutions, span, seenAliases);
+						inferTypeParameters(value, actualValue, parameters, substitutions, span, seenAliases);
 					default:
 				}
 			case NullableType(element):
 				// `Null<T>` takes a value that is not nullable too, binding `T` to its type, as `inferFromType` does and Haxe unifies.
 				switch actual {
 					case TNullable(actualElement): inferTypeParameters(element, actualElement, parameters,
-						substitutions, span);
-					default: inferTypeParameters(element, actual, parameters, substitutions, span);
+						substitutions, span, seenAliases);
+					default: inferTypeParameters(element, actual, parameters, substitutions, span, seenAliases);
 				}
 			case AppliedType(name, patternArguments):
 				// A rest parameter's arguments arrive packed in an array (`RestArguments`): its element fixes the type's.
 				if (name == StdlibNames.REST && patternArguments.length == 1)
 					switch actual {
 						case TArray(actualElement):
-							inferTypeParameters(patternArguments[0], actualElement, parameters, substitutions, span);
+							inferTypeParameters(patternArguments[0], actualElement, parameters, substitutions, span,
+								seenAliases);
 						default:
 					}
 				if ((name == "Iterable" || name == "Iterator") && patternArguments.length == 1) {
 					var element = IterationProtocol.element(session.declarations, actual, name == "Iterable");
 					if (element != null)
-						inferTypeParameters(patternArguments[0], element, parameters, substitutions, span);
+						inferTypeParameters(patternArguments[0], element, parameters, substitutions, span,
+							seenAliases);
 				}
 				// A key-value iterator's entries fix its key and value types: `{key:K, value:V}`.
 				if ((name == "KeyValueIterator" || name == "KeyValueIterable") && patternArguments.length == 2) {
@@ -826,7 +828,7 @@ class GenericInstantiation {
 							var found = IterationProtocol.method(session.declarations, entry, field);
 							if (found != null)
 								inferTypeParameters(patternArguments[index], found.type, parameters, substitutions,
-									span);
+									span, seenAliases);
 						}
 				}
 				var projected = session.declarations.inheritance.project(actual, name);
@@ -835,26 +837,42 @@ class GenericInstantiation {
 				switch actual {
 					case TKeyPath(root, value,
 						_) if ((name == "KeyPath" || name == "WritableKeyPath") && patternArguments.length == 2):
-						inferTypeParameters(patternArguments[0], root, parameters, substitutions, span);
-						inferTypeParameters(patternArguments[1], value, parameters, substitutions, span);
+						inferTypeParameters(patternArguments[0], root, parameters, substitutions, span, seenAliases);
+						inferTypeParameters(patternArguments[1], value, parameters, substitutions, span, seenAliases);
 					case TIterator(actualElement) if (name == "Iterator" && patternArguments.length == 1):
-						inferTypeParameters(patternArguments[0], actualElement, parameters, substitutions, span);
+						inferTypeParameters(patternArguments[0], actualElement, parameters, substitutions, span,
+							seenAliases);
 					case TInstance(_, actualName, actualArguments) if (actualName.name == name
 						&& patternArguments.length == actualArguments.length):
 						for (index in 0...patternArguments.length)
 							inferTypeParameters(patternArguments[index], actualArguments[index], parameters,
-								substitutions, span);
+								substitutions, span, seenAliases);
 					case TAbstract(actualName, actualArguments, _) if (actualName.name == name
 						&& patternArguments.length == actualArguments.length):
 						for (index in 0...patternArguments.length)
 							inferTypeParameters(patternArguments[index], actualArguments[index], parameters,
-								substitutions, span);
+								substitutions, span, seenAliases);
 					default:
-						var converted = convertedArguments(name, actual, span);
-						if (converted != null && converted.length == patternArguments.length)
-							for (index in 0...patternArguments.length)
-								inferTypeParameters(patternArguments[index], converted[index], parameters,
-									substitutions, span);
+						var alias = session.declarations.aliases.get(name);
+						if (alias != null && alias.typeParameters.length == patternArguments.length
+							&& (seenAliases == null || !seenAliases.exists(name))) {
+							var nextSeen = seenAliases == null ? [name => true] : seenAliases.copy();
+							nextSeen.set(name, true);
+							var inner:Map<String, CompilerType> = [];
+							inferTypeParameters(alias.type, actual, alias.typeParameters, inner, span, nextSeen);
+							for (index in 0...alias.typeParameters.length) {
+								var bound = inner.get(alias.typeParameters[index]);
+								if (bound != null)
+									inferTypeParameters(patternArguments[index], bound, parameters, substitutions,
+										span, nextSeen);
+							}
+						} else {
+							var converted = convertedArguments(name, actual, span);
+							if (converted != null && converted.length == patternArguments.length)
+								for (index in 0...patternArguments.length)
+									inferTypeParameters(patternArguments[index], converted[index], parameters,
+										substitutions, span, seenAliases);
+						}
 				}
 			case FunctionType(writtenArguments, patternResult, _):
 				// A written `T` that is `Void` here takes no argument (`VoidArguments`): `T->U` matches `() -> u`.
@@ -872,19 +890,15 @@ class GenericInstantiation {
 						actualResult, _) if (patternArguments.length == actualArguments.length):
 						for (i in 0...patternArguments.length)
 							inferTypeParameters(patternArguments[i], actualArguments[i], parameters, substitutions,
-								span);
-						inferTypeParameters(patternResult, actualResult, parameters, substitutions, span);
+								span, seenAliases);
+						inferTypeParameters(patternResult, actualResult, parameters, substitutions, span, seenAliases);
 					default:
 				}
 			case AnonymousType(patternFields):
-				switch actual {
-					case TAnonymous(_, actualFields):
-						for (field in patternFields) {
-							var actualField = anonymousField(actualFields, field.name);
-							if (actualField != null)
-								inferTypeParameters(field.type, actualField.type, parameters, substitutions, span);
-						}
-					default:
+				for (field in patternFields) {
+					var actualField = session.relations.structureFieldOf(actual, field.name);
+					if (actualField != null)
+						inferTypeParameters(field.type, actualField.type, parameters, substitutions, span, seenAliases);
 				}
 			default:
 		}

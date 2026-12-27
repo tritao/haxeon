@@ -805,6 +805,8 @@ class TypeRelations {
 					if (candidate.optional != field.optional
 						|| candidate.isFinal != field.isFinal
 						|| (candidate.readOnly == true) != (field.readOnly == true)
+						|| candidate.readAccess != field.readAccess
+						|| candidate.writeAccess != field.writeAccess
 						|| !equalsWithin(field.type, candidate.type, inProgress)) {
 						same = false;
 						break;

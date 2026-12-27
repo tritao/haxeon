@@ -5726,6 +5726,7 @@ class Parser {
 			while (!check(TokenKind.RightBrace)) {
 				var optional = false;
 				var isFinal = false, readOnly = false;
+				var readAccess:Null<AstFieldAccess> = null, writeAccess:Null<AstFieldAccess> = null;
 				var metadata = parseMetadata();
 				for (entry in metadata)
 					if (entry.name == "optional")
@@ -5751,22 +5752,24 @@ class Parser {
 				if (method)
 					type = parseMethodFieldType();
 				else {
-					// A property field `var x(default, null):T` is read like any field; one written only by its owner or never
-					// is read-only. Accessor fields (get, set, dynamic), which a read through a view would call by name, are not
-					// supported yet (docs/design/STRUCTURE_VALUES.md, "As built (slice 4)").
 					if (match(TokenKind.LeftParen)) {
+						if (isFinal)
+							fail(name, 'Final structure field "${textOf(name)}" cannot declare property accessors');
 						var read = parseFieldAccess();
 						consume(TokenKind.Comma);
 						var write = parseFieldAccess();
 						consume(TokenKind.RightParen);
-						switch [read, write] {
-							case [DefaultAccess, DefaultAccess]:
-							case [DefaultAccess, NullAccess | NeverAccess]:
-								isFinal = true;
-								readOnly = true;
-							default:
-								fail(name,
-									'Structure field "${textOf(name)}" only supports (default, default), (default, null) and (default, never) access');
+						if (read == SetAccess)
+							fail(name, 'Invalid read access mode "set" on structure field "${textOf(name)}"');
+						if (write == GetAccess)
+							fail(name, 'Invalid write access mode "get" on structure field "${textOf(name)}"');
+						if (read != DefaultAccess)
+							readAccess = read;
+						if (write != DefaultAccess)
+							writeAccess = write;
+						if (write == NullAccess || write == NeverAccess) {
+							isFinal = true;
+							readOnly = true;
 						}
 					}
 					consume(TokenKind.Colon);
@@ -5778,6 +5781,8 @@ class Parser {
 					optional: optional,
 					isFinal: isFinal,
 					readOnly: readOnly ? true : null,
+					readAccess: readAccess,
+					writeAccess: writeAccess,
 					metadata: metadata,
 					span: spanBetween(name, previous())
 				});

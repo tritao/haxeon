@@ -1971,15 +1971,11 @@ class StatementTyper {
 		}
 	}
 
-	static function rejectFinalAnonymousFieldMutation(type:CompilerType, name:String, span:SourceSpan):Void
-		switch type {
-			case TAnonymous(_, fields):
-				for (field in fields)
-					if (field.name == name && field.isFinal)
-						fail(DiagnosticCode.ANNOTATION_OR_SCHEMA, 'Final anonymous field "$name" cannot be assigned',
-							span);
-			default:
-		}
+	static function rejectFinalAnonymousFieldMutation(type:CompilerType, name:String, span:SourceSpan):Void {
+		var field = StructureProperties.find(type, name);
+		if (field != null)
+			StructureProperties.requireWrite(field, span);
+	}
 
 	@:noReturn
 	static function fail(code:DiagnosticCode, message:String, span:SourceSpan):Void

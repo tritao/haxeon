@@ -522,9 +522,14 @@ always the same object, never a copy:
 - `Array<{a:Int, b:Int}>` stands for `Array<{a:Int}>`; function types take their arguments contravariantly and their
   results covariantly.
 - An array literal or a conditional whose object literals differ takes the fields they share, in either order.
-- A class or interface stands for a structure through its public variables, inherited ones included, and its methods,
-  which stand only for `function` fields (`Field f is method but should be var` otherwise). A private field or a
-  `(get, set)` property is an error, as in Haxe.
+- A class or interface stands for a structure through its public variables, properties (including `(get, never)`,
+  `(get, set)`, `(default, set)`, `(get, default)`, `(never, set)`, `(null, set)` and `(dynamic, dynamic)` accessors),
+  inherited ones included, and its methods, which stand only for `function` fields (`Field f is method but should be
+  var` otherwise). Each side's access unifies as in Haxe (`null` or `never` on the target accepts anything; otherwise
+  `default` matches `default`, and `get`/`set`/`dynamic` match on their side, so a `(get, set)` property still does not
+  stand for a plain `var` field). Readable-only accessor fields (`(get, never)`, `(get, null)`) are covariant,
+  writable-only ones (`(never, set)`, `(null, set)`) are contravariant, and readable-and-writable ones (`(get, set)`,
+  `(get, default)`, `(default, set)`) are invariant. A private field is an error, as in Haxe.
 - An optional field that holds null is absent, as an optional field a literal never wrote is in Haxe: after
   `var p:{a:Int, ?b:Int} = {a: 1};`, `Reflect.fields(p)` is `["a"]`, `Reflect.hasField(p, "b")` is false, and `Std.string`,
   string interpolation, `trace` and `haxe.Json.stringify` leave `b` out (`{a : 1}`). Once written, zero and `false` included,
@@ -603,8 +608,6 @@ Where Haxeon differs from Haxe's checker:
 ## Not yet supported
 
 - An arrow lambda's rest parameter (`(...values:Int) -> values.length`), which Haxe also rejects.
-- Accessor fields in structure types (`typedef Sized = {var size(get, never):Int;}`): a parse error. Structure fields
-  take `(default, default)`, `(default, null)` and `(default, never)` access.
 - In the standard library: `haxe.ds.List`, `haxe.ds.Vector`, `Lambda.list` (it returns a `haxe.ds.List`), the file handles of `sys.io.File.read` and
   `write` (`getContent` and `saveContent` work), and the `Type` API on a class or enum held as a value (`typeof`, `getClass`,
   `getSuperClass`, `resolveClass`), with Haxe's `EnumValue` type: it needs class and enum values (`Class<T>`, `Enum<T>`), which Haxeon

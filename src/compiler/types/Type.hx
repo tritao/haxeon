@@ -130,4 +130,10 @@ typedef AnonymousField = {
 	 * gives back is compared with a typed one as text too.
 	 */
 	final ?readOnly:Bool;
+
+	/** Property read access when not `DefaultAccess` (`NullAccess`, `NeverAccess`, `GetAccess`, `DynamicAccess`). Absent means `DefaultAccess`. */
+	final ?readAccess:compiler.syntax.Ast.AstFieldAccess;
+
+	/** Property write access when not `DefaultAccess` (`NullAccess`, `NeverAccess`, `SetAccess`, `DynamicAccess`). Absent means `DefaultAccess`. */
+	final ?writeAccess:compiler.syntax.Ast.AstFieldAccess;
 }

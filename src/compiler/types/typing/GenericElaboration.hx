@@ -365,7 +365,9 @@ private class ParameterSubstitution {
 				type: within(field.type),
 				optional: field.optional,
 				isFinal: field.isFinal,
-				readOnly: field.readOnly
+				readOnly: field.readOnly,
+				readAccess: field.readAccess,
+				writeAccess: field.writeAccess
 			});
 		active.remove(entry);
 		// A structure named after its fields is named after the substituted ones, as the typer names it at those types; one its own

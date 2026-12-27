@@ -201,6 +201,7 @@ class TestCatalog {
 		"AbstractClassesMain",
 		"FinalClassesMain",
 		"InterfacePropertiesMain",
+		"StructurePropertiesMain",
 		"AbstractUncalledMembersMain",
 		"EnumUncalledMethodsMain",
 		"ModuleVariablesMain",
