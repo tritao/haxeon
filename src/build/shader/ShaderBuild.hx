@@ -17,6 +17,7 @@ private typedef GenerationRecord = {
 	final dependencies:Array<String>;
 	final signature:String;
 	final output:String;
+	final schema:Null<String>;
 }
 
 class ShaderBuild {
@@ -64,8 +65,13 @@ class ShaderBuild {
 			for (stale in File.getContent(manifest).split("\n"))
 				if (StringTools.startsWith(stale, prefix) && Path.normalize(stale) == stale
 					&& Path.extension(stale) == "hx"
-					&& paths.indexOf(stale) < 0 && FileSystem.exists(stale))
-					FileSystem.deleteFile(stale);
+					&& paths.indexOf(stale) < 0) {
+					if (FileSystem.exists(stale))
+						FileSystem.deleteFile(stale);
+					var staleSchema = schemaPathFor(stale);
+					if (FileSystem.exists(staleSchema))
+						FileSystem.deleteFile(staleSchema);
+				}
 		publish(manifest, lines(paths));
 		publish(Path.join([output, "shaders.dependencies"]), lines([for (path in dependencies.keys()) path]));
 		return 0;
@@ -110,10 +116,12 @@ class ShaderBuild {
 			spec:Dynamic, identity:Array<String>, project:String, style:String, cacheRoot:String):Null<Array<String>> {
 		var settings = spec == null ? '{"default":[]}' : Json.stringify(spec);
 		var key = Json.stringify([identity, source, target, settings]);
+		var schemaOutput = schemaPathFor(output);
 		var record = Path.join([cacheRoot, name + ".json"]);
 		var old = readRecord(record), previous = old == null ? [] : old.dependencies;
-		if (old != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
-			&& old.signature == fingerprint(key, previous) && old.output == digest(output))
+		if (old != null && old.schema != null && previous.indexOf(source) >= 0 && FileSystem.exists(output)
+			&& FileSystem.exists(schemaOutput) && old.signature == fingerprint(key, previous)
+			&& old.output == digest(output) && old.schema == digest(schemaOutput))
 			return previous;
 		var directory = unique(Path.join([cacheRoot, "work"]));
 		var started = Sys.time() * 1000.0, before:Map<String, String> = [source => digest(source)];
@@ -142,8 +150,9 @@ class ShaderBuild {
 			var files = [for (path in File.getContent(Path.join([directory, "dependencies"])).split("\n")) if (path
 				!= "") path];
 			files.sort(Reflect.compare);
-			var text = ShaderModule.generate(name, target,
-				ShaderSchema.read(Path.join([directory, "reflection.json"]), target));
+			var programs = ShaderSchema.read(Path.join([directory, "reflection.json"]), target);
+			var text = ShaderModule.generate(name, target, programs);
+			var schemaText = ShaderHxonSchema.generate(name, programs);
 			var signature = fingerprint(key, files);
 			for (path in files) {
 				var original = before.get(path);
@@ -152,7 +161,13 @@ class ShaderBuild {
 					throw new UsageError("Shader inputs changed during generation. Run the build again.");
 			}
 			publish(output, text);
-			publish(record, Json.stringify({dependencies: files, signature: signature, output: Sha256.encode(text)}));
+			publish(schemaOutput, schemaText);
+			publish(record, Json.stringify({
+				dependencies: files,
+				signature: signature,
+				output: Sha256.encode(text),
+				schema: Sha256.encode(schemaText)
+			}));
 			removeWork(directory);
 			return files;
 		} catch (error:haxe.Exception) {
@@ -160,6 +175,9 @@ class ShaderBuild {
 			throw new UsageError(source + ": " + error.message);
 		}
 	}
+
+	static function schemaPathFor(moduleOutput:String):String
+		return Path.withoutExtension(moduleOutput) + ".schema.hxon";
 
 	/** The record `generate` published at `path`, or null when there is none or it cannot be read. */
 	static function readRecord(path:String):Null<GenerationRecord> {
@@ -170,7 +188,8 @@ class ShaderBuild {
 			return {
 				dependencies: record.stringArray("dependencies", []),
 				signature: record.requiredString("signature"),
-				output: record.requiredString("output")
+				output: record.requiredString("output"),
+				schema: record.optionalNullableString("schema")
 			};
 		} catch (_:haxe.Exception) {
 			return null;

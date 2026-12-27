@@ -504,6 +504,7 @@ class TestCatalog {
 		"LspRecoveryNavigationMain",
 		"LspWorkspaceManifestMain",
 		"LspHxonMain",
+		"ShaderHxonSchemaMain",
 		"BuildSystemMain",
 		"PackageRegistryMain",
 		"WorkspaceGeneratorMain",

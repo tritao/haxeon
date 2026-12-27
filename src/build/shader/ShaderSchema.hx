@@ -35,9 +35,18 @@ typedef ShaderImage = {
 	final slot:Int;
 	final binding:Int;
 	final stage:String;
+	final name:String;
 	final type:String;
 	final sampleType:String;
 	final multisampled:Bool;
+}
+
+typedef ShaderSampler = {
+	final slot:Int;
+	final binding:Int;
+	final stage:String;
+	final name:String;
+	final type:String;
 }
 
 typedef ImageSampler = {
@@ -67,6 +76,7 @@ typedef Program = {
 	final attributes:Array<Attribute>;
 	final blocks:Array<Block>;
 	final images:Array<ShaderImage>;
+	final samplers:Array<ShaderSampler>;
 	final pairs:Array<ImageSampler>;
 	final storage:Array<StorageBuffer>;
 	final vertex:Null<String>;
@@ -77,8 +87,12 @@ typedef Program = {
 
 /** The boundary between the NativeKit reflection document and typed shader generation. */
 class ShaderSchema {
-	public static function read(path:String, target:String):Array<Program> {
-		var root = ManifestObject.tryOf(Json.parse(File.getContent(path)), path);
+	public static function read(path:String, target:String):Array<Program>
+		return parseJson(File.getContent(path), target, path);
+
+	public static function parseJson(text:String, target:String, ?context:String):Array<Program> {
+		var label = context ?? "nkgpu-shader-reflection/1";
+		var root = ManifestObject.tryOf(Json.parse(text), label);
 		if (root == null)
 			throw invalid("schema", "string");
 		if (string(root, "schema") != "nkgpu-shader-reflection/1")
@@ -112,11 +126,17 @@ class ShaderSchema {
 			throw new UsageError('$name needs @vs and @fs stages or one @cs stage');
 		var threads = object(data, "threads");
 		var samplerBindings:Map<Int, Int> = [];
+		var samplers:Array<ShaderSampler> = [];
 		for (sampler in array(data, "samplers")) {
-			samplerBindings.set(integer(sampler, "slot"), integer(sampler, "binding"));
-			string(sampler, "stage");
-			string(sampler, "name");
-			string(sampler, "type");
+			var samplerSlot = integer(sampler, "slot"), samplerBinding = integer(sampler, "binding");
+			samplerBindings.set(samplerSlot, samplerBinding);
+			samplers.push({
+				slot: samplerSlot,
+				binding: samplerBinding,
+				stage: string(sampler, "stage"),
+				name: string(sampler, "name"),
+				type: string(sampler, "type")
+			});
 		}
 		return {
 			name: name,
@@ -127,10 +147,12 @@ class ShaderSchema {
 				slot: integer(image, "slot"),
 				binding: integer(image, "binding"),
 				stage: string(image, "stage"),
+				name: image.has("name") ? string(image, "name") : "",
 				type: string(image, "type"),
 				sampleType: string(image, "sample_type"),
 				multisampled: boolean(image, "multisampled")
 			}],
+			samplers: samplers,
 			pairs: [for (pair in array(data, "image_sampler_pairs")) imageSampler(pair, samplerBindings, name)],
 			storage: [for (buffer in array(data, "storage_buffers")) {
 				slot: integer(buffer, "slot"),

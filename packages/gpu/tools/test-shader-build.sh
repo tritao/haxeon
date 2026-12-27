@@ -101,21 +101,34 @@ GLSL
 haxeon check --project haxeon.toml
 output=build/host/generated
 first="$output/shaders/First.hx"
+first_schema="$output/shaders/First.schema.hxon"
 second="$output/shaders/Second.hx"
+second_schema="$output/shaders/Second.schema.hxon"
 rg -q '^enum FirstQuadVariant \{' "$first"
 rg -q '^enum FirstAlternateQuadVariant \{' "$first"
 rg -q '^enum SecondVariant \{' "$second"
 rg -q 'target: ShaderTarget.Glsl410' "$first"
 ! rg -q 'target: ShaderTarget.(Glsl300Es|Hlsl5|MetalMacos|MetalIos)' "$first"
+rg -q '^schema "FirstMaterial" \{$' "$first_schema"
+rg -q 'values = \["alternate_quad", "quad"\]' "$first_schema"
+rg -q 'values = \["default", "preview"\]' "$first_schema"
+rg -q '^  block "vs_params" \{$' "$first_schema"
+rg -q '^  block "textures" \{$' "$first_schema"
+rg -q '^schema "SecondMaterial" \{$' "$second_schema"
+! rg -q '\.schema\.hxon$' "$output/shaders.sources"
 # A compute stage needs GLSL 4.3, so only its file compiles for that target.
 step="$output/shaders/Step.hx"
+step_schema="$output/shaders/Step.schema.hxon"
 rg -q 'target: ShaderTarget.Glsl430' "$step"
 rg -q 'vertex: null' "$step"
 rg -qF 'storageBuffers: [{view: 0, stage: ShaderStage.Compute, readonly: false, name: "values"}]' "$step"
 rg -q 'public static function create' "$step"
+rg -q '^schema "StepMaterial" \{$' "$step_schema"
+rg -q '^  block "storage_buffers" \{$' "$step_schema"
 rm src/shaders/Step.glsl
 rg -qF "$project/includes/Colors.glsl" "$output/shaders.dependencies"
 rg -q '^enum LibraryQuadVariant \{' "$output/shaders/LibraryQuad.hx"
+rg -q '^schema "LibraryQuadMaterial" \{$' "$output/shaders/LibraryQuad.schema.hxon"
 
 sdk_bin=$("$root/scripts/hashlink-path.sh")
 for target in glsl410 glsl300es hlsl5 metal_macos metal_ios; do
@@ -173,6 +186,7 @@ sed -i '/^"shaders.Second"/d' haxeon.toml
 sed -i '/import shaders.Second;/d; /static function secondPreview()/,+2d; s/Second.Vertex.stride/16/' src/Main.hx
 haxeon check --project haxeon.toml
 [[ ! -e "$second" ]]
+[[ ! -e "$second_schema" ]]
 rm src/shaders/First.glsl
 rmdir src/shaders
 cat > src/Main.hx <<'HX'
@@ -184,6 +198,7 @@ HX
 sed -i '/^\[shaderVariants\]/d; /^"shaders.First"/d' haxeon.toml
 haxeon check --project haxeon.toml
 [[ ! -e "$first" ]]
+[[ ! -e "$first_schema" ]]
 rg -qF "$output/shaders/LibraryQuad.hx" "$output/shaders.sources"
 mkdir "$work/stock-haxe"
 cat > "$work/stock-haxe/Main.hx" <<'HX'

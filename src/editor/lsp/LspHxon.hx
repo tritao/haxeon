@@ -363,7 +363,7 @@ class LspHxon {
 				if (StringTools.endsWith(name, EXTENSION))
 					into.paths.set(Paths.key(path), path);
 				else if (PackageManifest.isManifestName(name))
-					declaredSchemas(path, into);
+					declaredSchemas(path, into, visited);
 				else if (deep && !StringTools.startsWith(name, ".") && name != "node_modules" && name != "build"
 					&& name != "out"
 					&& (try FileSystem.isDirectory(path) catch (_:haxe.Exception) false))
@@ -372,19 +372,28 @@ class LspHxon {
 		}
 	}
 
-	/** The schemas the manifest at `path` generates code from, wherever they are. */
-	static function declaredSchemas(path:String, into:HxonCatalog):Void {
+	/** The schemas the manifest at `path` generates code from, plus generated shader `.schema.hxon` files. */
+	static function declaredSchemas(path:String, into:HxonCatalog, visited:Map<String, Bool>):Void {
 		try {
 			var text = File.getContent(path);
-			if (text.indexOf("hxon-schema") < 0)
-				return;
-			for (generator in PackageManifest.parse(path, text).generators)
-				if (generator.kind == "hxon-schema") {
-					var input = Path.isAbsolute(generator.input) ? Paths.normalize(generator.input)
-						: importedPath(path, generator.input);
-					into.paths.set(Paths.key(input), input);
-					into.declared.set(Paths.key(input), true);
-				}
+			var hasGenerator = text.indexOf("hxon-schema") >= 0;
+			var hasOutputDir = text.indexOf("outputDir") >= 0;
+			var outputDir = PackageManifest.defaultOutputDir(path);
+			if (hasGenerator || hasOutputDir) {
+				var manifest = PackageManifest.parse(path, text);
+				outputDir = manifest.outputDir;
+				for (generator in manifest.generators)
+					if (generator.kind == "hxon-schema") {
+						var input = Path.isAbsolute(generator.input) ? Paths.normalize(generator.input)
+							: importedPath(path, generator.input);
+						into.paths.set(Paths.key(input), input);
+						into.declared.set(Paths.key(input), true);
+					}
+			}
+			var buildRoot = Path.isAbsolute(outputDir) ? Paths.normalize(outputDir) : importedPath(path, outputDir);
+			var generatedShaders = Paths.normalize(Path.join([buildRoot, "host", "generated", "shaders"]));
+			if (FileSystem.exists(generatedShaders) && FileSystem.isDirectory(generatedShaders))
+				search(generatedShaders, true, into, visited);
 		} catch (_:haxe.Exception) {
 			// The project's own configuration reports a manifest that does not parse.
 		}
