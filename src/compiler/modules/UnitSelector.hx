@@ -81,15 +81,20 @@ class UnitSelector {
 	/** By symbol, the class each class extends. */
 	final bases:Map<Int, Int> = [];
 
+	/** By source path, each module in the session (for span-based ownership of deferred generated units). */
+	final moduleByPath:Map<String, ModuleState> = [];
+
 	public function new(state:SessionState) {
 		this.state = state;
 		for (module in state.modules) {
+			if (module.source.path != "")
+				moduleByPath.set(module.source.path, module);
 			var classes:Map<String, Int> = [], outline = module.outline;
 			if (outline != null)
 				for (name in outline.classes)
 					classes.set(name, IrSymbol.of(name).id);
 			for (name => unit in module.units.all) {
-				if (!saved(unit))
+				if (!saved(unit) && !deferred(unit))
 					continue;
 				var id = IrSymbol.of(name).id, dot = name.lastIndexOf(".");
 				owners.set(id, {module: module, name: name});
@@ -115,6 +120,10 @@ class UnitSelector {
 	/** Whether a store writes the unit's typed function and IR (`StoredModules.writeModule`). */
 	static function saved(unit:ModuleUnits.ModuleUnit):Bool
 		return unit.ir != null && !unit.irPending && unit.typed != null;
+
+	/** Whether a store writes the unit's deferred typed header without IR (`StoredModules.writeModule`). */
+	static function deferred(unit:ModuleUnits.ModuleUnit):Bool
+		return unit.ir == null && unit.irDeferred && !unit.irPending && unit.typed != null;
 
 	/** Whether function `name` is made on demand for the code that uses it, wherever its module is (`StoredModules.restore`). */
 	public static function generated(name:String):Bool
@@ -151,15 +160,63 @@ class UnitSelector {
 				for (read in record.reads)
 					if (QueryRead.kind(read) == facts.index && facts.aspect(QueryRead.key(read)) == FactAspect.Unit)
 						reach(facts.name(QueryRead.key(read)));
-		// Takes a function the session has with its IR, and reaches the shared helpers it uses.
-		function take(name:String, unit:ModuleUnits.ModuleUnit, ir:IrFunction):Void {
+		function isForeignDeclaration(factName:String):Bool {
+			if (dependsOn == null)
+				return false;
+			var ownerMod = state.declarationOwners.get(factName);
+			if (ownerMod == null) {
+				var dot = factName.lastIndexOf(".");
+				if (dot > 0)
+					ownerMod = state.declarationOwners.get(factName.substr(0, dot));
+			}
+			if (ownerMod == null || modules.exists(ownerMod))
+				return false;
+			var depMod = state.modules.get(ownerMod);
+			return depMod != null && !dependsOn(depMod);
+		}
+		// Takes a function the session has with its IR (or deferred typed header), and reaches the shared helpers it uses.
+		function take(name:String, unit:ModuleUnits.ModuleUnit, ir:Null<IrFunction>):Void {
 			uses.clear();
-			usesOf(ir, uses);
 			var outside:Array<{module:ModuleState, name:String}> = [],
 				helpers:Array<String> = [],
 				genCallees:Null<Array<String>> = null,
 				isForeign = false,
 				isGen = generated(name);
+			if (ir != null) {
+				usesOf(ir, uses);
+			} else {
+				var typed = unit.typed;
+				if (typed == null)
+					return;
+				usesOfDeferred(typed, uses);
+				if (isGen && dependsOn != null) {
+					var spanModule = moduleByPath.get(typed.span.file.path);
+					if (spanModule != null && !modules.exists(spanModule.name) && !dependsOn(spanModule))
+						isForeign = true;
+				}
+				var record = facts.unitRecord(facts.existing(FactAspect.Unit, name));
+				if (record != null)
+					for (read in record.reads)
+						if (QueryRead.kind(read) == facts.index) {
+							var key = QueryRead.key(read), aspect = facts.aspect(key);
+							if (aspect == FactAspect.Unit) {
+								var target = facts.name(key);
+								if (target != name) {
+									uses.set(IrSymbol.of(target).id, true);
+									if (isGen && dependsOn != null) {
+										var depRecord = facts.unitRecord(key);
+										if (depRecord != null && !modules.exists(depRecord.module)) {
+											var depMod = state.modules.get(depRecord.module);
+											if (depMod != null && !dependsOn(depMod))
+												isForeign = true;
+										}
+									}
+								}
+							} else if (isGen && !isForeign && isDeclarationAspect(aspect)
+								&& isForeignDeclaration(facts.name(key)))
+								isForeign = true;
+						}
+			}
 			for (id in uses.keys()) {
 				var used = owners.get(id);
 				if (used == null) {
@@ -170,7 +227,7 @@ class UnitSelector {
 				if (used.module == shared)
 					helpers.push(used.name);
 				if (modules.exists(used.module.name)) {
-					if (isGen && generated(used.name)) {
+					if (isGen && used.name != name && generated(used.name)) {
 						if (genCallees == null)
 							genCallees = [];
 						genCallees.push(used.name);
@@ -185,12 +242,19 @@ class UnitSelector {
 				leftOut.set(name, true);
 				return;
 			}
-			functions.set(IrSymbol.of(name).id, true);
+			if (ir != null)
+				functions.set(IrSymbol.of(name).id, true);
 			if (genCallees != null)
 				generatedDeps.set(name, genCallees);
 			for (helper in helpers)
 				reach(helper);
-			var owner = unit.typed?.physicalOwner, mentions = UnitIrFacts.within(irFacts, ir).mentions;
+			var typed = unit.typed,
+				owner = typed?.physicalOwner,
+				mentions = ir != null ? UnitIrFacts.within(irFacts, ir).mentions
+					: typed == null ? null : typed.releasedReaches == null
+					? ModuleFunctionEdges.deferredMentionsOf(typed, unit.enumSpecializations,
+					state.typedDeclarations == null ? null : state.typedDeclarations.genericOwnerAliases)
+					: unit.deferredMentions;
 			if (owner != null)
 				generatedTypes.set(owner, true);
 			if (mentions != null)
@@ -214,8 +278,8 @@ class UnitSelector {
 					var ir = unit.ir;
 					if (ir != null && saved(unit))
 						take(name, unit, ir);
-					else if (unit.irDeferred && unit.typed != null)
-						leftOut.set(name, true);
+					else if (deferred(unit))
+						take(name, unit, null);
 				}
 		if (shared != null) {
 			// Records tell of code without a function too, such as a field's initializer.
@@ -240,6 +304,8 @@ class UnitSelector {
 					var unit = shared.units.get(next), ir = unit?.ir;
 					if (unit != null && ir != null && saved(unit))
 						take(next, unit, ir);
+					else if (unit != null && deferred(unit))
+						take(next, unit, null);
 					else
 						leftOut.set(next, true);
 					if (!leftOut.exists(next)) {
@@ -281,6 +347,15 @@ class UnitSelector {
 		], compared, generatedTypes);
 	}
 
+	static function isDeclarationAspect(aspect:FactAspect):Bool
+		return switch aspect {
+			case Signature | Body | Shape | Members | Initializer | Purity | NoReturn | Case | WireShape | TypeKind
+				| ClassField | GenericMembers | OwnerBody | Location:
+				true;
+			default:
+				false;
+		};
+
 	static function addTo(table:Map<String, Array<String>>, key:Null<String>, name:String):Void {
 		if (key == null)
 			return;
@@ -304,6 +379,25 @@ class UnitSelector {
 					addClass(body.valueSymbolId(body.operand(row, 0)).toInt(), uses);
 				default:
 			}
+	}
+
+	/** Adds to `uses` the functions a deferred typed body (or its released reaches) can run. */
+	function usesOfDeferred(typed:compiler.types.TypedAst.TypedFunction, uses:Map<Int, Bool>):Void {
+		function note(target:String):Void {
+			var id = IrSymbol.of(target).id;
+			uses.set(id, true);
+			if (!owners.exists(id)) {
+				var dot = target.lastIndexOf(".");
+				if (dot > 0)
+					addClass(IrSymbol.of(target.substr(0, dot)).id, uses);
+			}
+		}
+		function create(className:String):Void
+			addClass(IrSymbol.of(className).id, uses);
+		if (typed.body != null)
+			typed.body.reaches(note, create);
+		else if (typed.releasedReaches != null)
+			typed.releasedReaches.follow(note, create);
 	}
 
 	function addClass(id:Int, uses:Map<Int, Bool>):Void {

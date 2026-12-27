@@ -41,7 +41,7 @@ class CompilationTransaction {
 			var snapshot = compiler.state;
 			var snapshotDoneAt = Sys.time() * 1000.0;
 			var inPlace = !compiler.options.keepSession && !compiler.livePatching && startingBackend == null
-				&& !compiler.publication.status().tracking;
+				&& !compiler.publication.status().tracking && !compiler.storeLoaded;
 			var candidate = inPlace ? snapshot : snapshot.copyForCandidate(startingBackend);
 			var rollback:Map<String, compiler.modules.ModuleState> = inPlace ? [] : snapshot.modules;
 			try {
