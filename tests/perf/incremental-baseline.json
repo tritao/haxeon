@@ -65,10 +65,9 @@
 			"why": "Per-function transforms run after editing a function body. A stage can skip a transform when its summary proves the input passes through unchanged."
 		},
 		"signature_edit_allocated_bytes": {
-			"value": 1783549176,
+			"value": 1693386360,
 			"tolerance": 0.03,
-			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth.",
-			"raise_reason": "c29240fd4c Wave-3 inlining changes post-inline-walk-0 function count by +1 on signature edit (31963->31964), tripping IrWholeProgramNullFold.fold length-equality cache miss (IrWholeProgramNullFold.hx:444) and re-folding unchanged functions (+102 MB); follow-up fix to key last by SymbolId will recover it"
+			"why": "An optional argument added to InternalError's constructor, which most modules call: deterministic; the slack absorbs code growth."
 		},
 		"signature_edit_retyped_functions": {
 			"value": 3152,
