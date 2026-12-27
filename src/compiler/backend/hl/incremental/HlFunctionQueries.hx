@@ -136,7 +136,7 @@ class HlFunctionQueries {
 			output) -> writeNatives(found, table, output),
 			(input, _) -> readNatives(table, input)));
 		var fieldKeyTable = fieldKeys;
-		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores",
+		fieldStores = new IrFunctionValues<IrFieldStores>(database, "hl-field-stores-v2",
 			(left, right) -> left.same(right), Decides)
 			.persistAs(table, new compiler.query.QueryStore.QueryValueCodec<IrFieldStores>((stores, _,
 			output) -> IrFieldStores.write(stores, fieldKeyTable, output),
