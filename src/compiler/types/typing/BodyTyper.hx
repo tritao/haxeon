@@ -65,6 +65,10 @@ import compiler.types.typing.enums.EnumReflection;
 
 /** Types function and expression bodies using the current compilation session. */
 @:allow(compiler.types.typing.ProgramTyper)
+@:allow(compiler.types.typing.ProgramDeclarationValidator)
+@:allow(compiler.types.typing.ProgramNativeLayouts)
+@:allow(compiler.types.typing.ProgramOwnerSpecializer)
+@:allow(compiler.types.typing.ProgramBodyTyping)
 @:allow(compiler.types.typing.generators.WireCodecGenerator)
 @:allow(compiler.types.typing.generators.ValueEqualityGenerator)
 @:allow(compiler.types.typing.generators.HashGenerator)
