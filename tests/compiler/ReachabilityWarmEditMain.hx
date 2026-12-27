@@ -456,9 +456,10 @@ class ReachabilityWarmEditMain {
 		var files = initialSources(), session = newCompiler(files, check);
 		session.compile("Main");
 		var step = compiler.ir.passes.enums.IrInlineEnumEligibility.STEP.of(session.sessionScope.stageMemos);
-		function edited(label:String, field:String, grown:Int, walked:Int):Void {
+		function edited(label:String, field:String, grown:Int, walked:Int, expectDemandReuse:Bool = true):Void {
 			var grew = step.growCount,
 				ran = step.walkCount,
+				snapBefore = session.sessionScope.demandIrSnapshot,
 				text = StringTools.replace(shapesSource, "class Shapes { var x:Null<Int>;",
 					'class Shapes { var x:Null<Int>; $field');
 			files.set("Shapes.hx", text);
@@ -469,11 +470,16 @@ class ReachabilityWarmEditMain {
 				throw '$label: the warm module differs from a fresh one';
 			if (step.growCount - grew != grown || step.walkCount - ran != walked)
 				throw '$label${check ? ", checked" : ""}: the eligibility went on ${step.growCount - grew} times and decided ${step.walkCount - ran}, not $grown and $walked';
+			if (!check && expectDemandReuse && session.sessionScope.demandIrSnapshot != snapBefore)
+				throw '$label: demandIrSnapshot was discarded though the gained field creates no new type';
+			if (!check && !expectDemandReuse && session.sessionScope.demandIrSnapshot == snapBefore)
+				throw '$label: demandIrSnapshot was reused though the gained field introduces an uncreated class';
 		}
-		edited("a field of a number", "var count:Int = 0;", 1, 0);
-		edited("a field of a string", "var note:Null<String>;", 1, 0);
-		edited("a field of an enum", "var held:Null<Shape>;", 0, 1);
-		edited("the field of a string again", "var note:Null<String>;", 0, 1);
+		edited("a field of a number", "var count:Int = 0;", 1, 0, true);
+		edited("a field of a string", "var note:Null<String>;", 1, 0, true);
+		edited("a field of an enum", "var held:Null<Shape>;", 0, 1, false);
+		edited("the field of a string again", "var note:Null<String>;", 0, 1, false);
+		edited("a field of an uncreated class", "var note:Null<String>; var spare:Null<Spare>;", 0, 1, false);
 	}
 
 	/**

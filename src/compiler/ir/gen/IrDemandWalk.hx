@@ -145,7 +145,7 @@ class DemandIrSnapshot {
 			cNatives:Array<IrCNative>, staticFields:Array<IrStaticField>, probeVersions:Map<String, Int>):Bool {
 		if (this.entryPoint != entryPoint || this.declaredMethods != declaredMethods || this.isWasm != isWasm
 			|| !IrObjectTools.sameNames(this.exportedFunctions, exportedFunctions)
-			|| !IrWalkTables.sameObjectList(this.objects, objects)
+			|| !objectsCompatible(objects)
 			|| !IrWalkTables.sameInterfaceList(this.interfaces, interfaces)
 			|| !IrDeclarationEquality.sameNatives(this.natives, natives)
 			|| !IrDeclarationEquality.sameCNatives(this.cNatives, cNatives)
@@ -161,6 +161,60 @@ class DemandIrSnapshot {
 			count--;
 		return count == 0;
 	}
+
+	/**
+	 * Whether `now` gives the demand walk the same class tables as `this.objects`: identical shapes, or reference classes that
+	 * only gained fields whose types are already created (or do not create any class/enum) without changing methods or
+	 * observable state.
+	 */
+	function objectsCompatible(now:Array<IrObject>):Bool {
+		if (IrWalkTables.sameObjectList(this.objects, now))
+			return true;
+		if (this.objects.length != now.length)
+			return false;
+		for (index in 0...now.length) {
+			var held = this.objects[index], current = now[index];
+			if (held == current || IrObjectTools.sameShape(current, held))
+				continue;
+			var wider = IrWalkTables.widenedBy(held, current);
+			if (wider == null || wider.methods.length != 0
+				|| hasObservableState(held) != hasObservableState(current))
+				return false;
+			var id = SymbolTable.known(current.name);
+			if (!id.isNone() && createdClassIds.exists(id))
+				for (type in wider.gained)
+					if (!typeCovered(type))
+						return false;
+		}
+		return true;
+	}
+
+	static function hasObservableState(object:IrObject):Bool {
+		for (field in object.fields)
+			if (field.name == "$haxeonObservableState")
+				return true;
+		return false;
+	}
+
+	function typeCovered(type:IrType):Bool
+		return switch IrTypeTools.valueType(type) {
+			case Obj(name): createdClassIds.exists(name);
+			case Enum(name), EnumTag(name):
+				created.exists(IrTypeIds.id(Enum(name))) && created.exists(IrTypeIds.id(EnumTag(name)));
+			case Array(element), Nullable(element), Iterator(element):
+				typeCovered(element);
+			case Function(arguments, result):
+				var ok = typeCovered(result);
+				if (ok)
+					for (argument in arguments)
+						if (!typeCovered(argument)) {
+							ok = false;
+							break;
+						}
+				ok;
+			default:
+				true;
+		};
 
 	/**
 	 * Whether replacing a reached function's edges `before` with `now` preserves the walk's reached set: `now` drops no edge

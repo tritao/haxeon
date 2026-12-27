@@ -152,11 +152,108 @@ class WholeProgramNullFoldMain {
 		build([silent, writer], true, true, "the writer is unreached again");
 	}
 
+	/**
+	 * When an incremental edit adds or removes a reachable function (changing `program.functions.length` and shifting indices)
+	 * while `IrNullFoldAnswers` stays the same, unchanged foldable functions reuse their previously folded `IrFunction` objects
+	 * by symbol identity instead of re-folding the whole program; changing `answers` or a foldable function's own body still
+	 * invalidates cleanly.
+	 */
+	static function checkSessionStructuralReuse(checks:Bool):Void {
+		function reader(name:String, ?calls:String, ?callVoid:String):IrFunction {
+			var b = new IrBuilder();
+			if (calls != null)
+				b.call(calls, [], Dyn);
+			if (callVoid != null)
+				b.call(callVoid, [], Void);
+			b.returnValue(b.globalGet("hook", Dyn));
+			return finish(b, name, Dyn);
+		}
+		function find(program:IrProgram, name:String):IrFunction {
+			for (fn in program.functions)
+				if (fn.name == name)
+					return fn;
+			throw 'missing $name';
+		}
+		var main = reader("main", "helper"),
+			helper = reader("helper"),
+			silent = installer("install", false),
+			extra = installer("extra", false),
+			writer = installer("writer", true),
+			kept = session();
+
+		function runBuild(functions:Array<IrFunction>, folds:Bool, label:String):IrProgram {
+			var program = programOf(functions, ["hook"]),
+				fresh = programOf(functions.copy(), ["hook"]);
+			kept.database.newRevision(checks);
+			kept.memos.startBuild(program.functions, checks);
+			IrWholeProgramNullFold.run(program, ["install"], new IrPassScratch(), kept.memos);
+			IrWholeProgramNullFold.run(fresh, ["install"], new IrPassScratch());
+			expect(program.functions.length == fresh.functions.length, '$label: function count differs');
+			for (index in 0...fresh.functions.length)
+				expect(IrFunctionStateEquality.same(program.functions[index], fresh.functions[index]),
+					'$label: ${fresh.functions[index].name} differs');
+			expect(reads(program, "main") != folds, '$label: wrong fold for main');
+			expect(reads(program, "helper") != folds, '$label: wrong fold for helper');
+			return program;
+		}
+
+		// Build 1: baseline with [main, helper, install] (3 surviving functions).
+		var base = runBuild([main, helper, silent], true, "structural baseline");
+		var foldedMain = find(base, "main"), foldedHelper = find(base, "helper");
+
+		// Build 2: +1 surviving function (`extra` inserted before `helper`, shifting `helper`'s index by +1) with unchanged answers.
+		var plusOne = runBuild([main, extra, helper, installer("install", false, "extra")], true,
+			"structural +1 function");
+		expect(plusOne.functions.length == 4, "structural +1 function: expected 4 functions");
+		expect(find(plusOne, "main") == foldedMain, "structural +1 function: main re-folded despite unchanged answers");
+		expect(find(plusOne, "helper") == foldedHelper,
+			"structural +1 function: shifted helper re-folded despite unchanged answers");
+
+		// Build 3: -1 surviving function (back to 3, shifting `helper` back) with unchanged answers.
+		var minusOne = runBuild([main, helper, silent], true, "structural -1 function");
+		expect(minusOne.functions.length == 3, "structural -1 function: expected 3 functions");
+		expect(find(minusOne, "main") == foldedMain, "structural -1 function: main re-folded on shrink");
+		expect(find(minusOne, "helper") == foldedHelper, "structural -1 function: helper re-folded on shrink");
+
+		// Build 4: +1 surviving function that modifies `helper`'s body while `main` stays unchanged.
+		var helperEdited = reader("helper", null, "extra");
+		var editedAndShifted = runBuild([main, extra, helperEdited, installer("install", false, "extra")], true,
+			"structural +1 with edited helper");
+		expect(find(editedAndShifted, "main") == foldedMain,
+			"structural +1 with edited helper: unchanged main re-folded");
+		expect(find(editedAndShifted, "helper") != foldedHelper,
+			"structural +1 with edited helper: edited helper reused stale folded body");
+
+		// Build 5: +1 surviving function that introduces a write to `hook` (answers change -> must invalidate).
+		var invalidated = runBuild([main, extra, writer, helper, installer("install", false, "writer")], false,
+			"structural +1 writer invalidates");
+		expect(find(invalidated, "main") != foldedMain, "writer did not invalidate main");
+		expect(find(invalidated, "helper") != foldedHelper, "writer did not invalidate helper");
+
+		// Build 6: `pruneOnly` preserves `IrStageChanges` (via `diffOutputs`) across a structural +1 change.
+		if (!checks) {
+			var devKept = session(),
+				changes = new compiler.ir.pipeline.IrFunctionStages.IrStageChanges();
+			var dev1 = programOf([main, helper, silent], ["hook"]);
+			devKept.database.newRevision(false);
+			devKept.memos.startBuild(dev1.functions, false);
+			IrWholeProgramNullFold.pruneOnly(dev1, ["install"], devKept.memos, changes);
+			var dev2 = programOf([main, extra, helper, installer("install", false, "extra")], ["hook"]);
+			devKept.database.newRevision(false);
+			devKept.memos.startBuild(dev2.functions, false);
+			IrWholeProgramNullFold.pruneOnly(dev2, ["install"], devKept.memos, changes);
+			expect(changes.previous != 0 && changes.current != null && changes.previousPositions != null,
+				"pruneOnly dropped structural IrStageChanges on +1 function change");
+		}
+	}
+
 	static function main():Void {
 		checkEdges();
 		checkCascade();
 		checkSession(false);
 		checkSession(true);
+		checkSessionStructuralReuse(false);
+		checkSessionStructuralReuse(true);
 		Sys.println("PASS: post-inline null folding tracks writer, declaration and reachability changes");
 	}
 }

@@ -321,7 +321,7 @@ class IrWalkTables {
 	 * walk that read which types the class's fields hold and which methods it has found all it found, and the types and methods
 	 * gained are what it may find more by. Null when the classes differ in anything else, for a value class, whose fields are its layout, or when the optional fields changed.
 	 */
-	static function widenedBy(held:IrObject, now:IrObject):Null<IrWidenedClass> {
+	public static function widenedBy(held:IrObject, now:IrObject):Null<IrWidenedClass> {
 		var methods = IrObjectTools.gainedMethods(held, now);
 		if (held.isValue || now.isValue || held.nativeLayout != null || now.nativeLayout != null
 			|| !IrObjectTools.sameOptionalFields(held.optionalFields, now.optionalFields)

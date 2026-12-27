@@ -358,17 +358,7 @@ class IrWholeProgramNullFold {
 			changes.clear();
 		var session = memos == null ? null : new IrNullFoldSession(memos);
 		var dirty = prune(program, exportedFunctions, 0, session, inRun, received);
-		if (session != null && memos != null) {
-			var runNumber = memos.nextRun(),
-				prev = session.previous;
-			session.current.receivedRun = received;
-			session.current.sentRun = runNumber;
-			if (changes != null) {
-				var prevSent = (!session.checks && dirty != null && prev != null && prev.sentRun != 0
-					&& prev.pruneOut.length == session.current.pruneOut.length) ? prev.sentRun : 0;
-				changes.produced(runNumber, prevSent, prevSent != 0 ? dirty : null, program.functions.length);
-			}
-		}
+		publishChanges(session, memos, changes, received, dirty, program.functions);
 	}
 
 	/** Prunes and folds `program` in place; whether anything folded. With `memos`, a session's, what is the same as last build is taken from it. */
@@ -397,23 +387,29 @@ class IrWholeProgramNullFold {
 			};
 			dirty = prune(program, exportedFunctions, round + 1, session, roundRun, 0);
 		}
-		if (session != null && memos != null) {
-			var runNumber = memos.nextRun(),
-				prev = session.previous;
-			session.current.receivedRun = received;
-			session.current.sentRun = runNumber;
-			if (changes != null) {
-				if (!session.checks && dirty != null && prev != null && prev.sentRun != 0
-					&& prev.pruneOut.length == session.current.pruneOut.length)
-					changes.produced(runNumber, prev.sentRun, dirty, program.functions.length);
-				else if (!session.checks && prev != null && prev.sentRun != 0 && prev.pruneOut.length > 0)
-					changes.diffOutputs(runNumber, prev.sentRun, prev.pruneOut[prev.pruneOut.length - 1],
-						program.functions, program.functions.length);
-				else
-					changes.produced(runNumber, 0, null, program.functions.length);
-			}
-		}
+		publishChanges(session, memos, changes, received, dirty, program.functions);
 		return folded;
+	}
+
+	static function publishChanges(session:Null<IrNullFoldSession>, memos:Null<IrStageMemos>,
+			changes:Null<compiler.ir.pipeline.IrFunctionStages.IrStageChanges>, received:Int,
+			dirty:Null<Array<Int>>, functions:Array<IrFunction>):Void {
+		if (session == null || memos == null)
+			return;
+		var runNumber = memos.nextRun(),
+			prev = session.previous;
+		session.current.receivedRun = received;
+		session.current.sentRun = runNumber;
+		if (changes == null)
+			return;
+		if (!session.checks && dirty != null && prev != null && prev.sentRun != 0
+			&& prev.pruneOut.length == session.current.pruneOut.length)
+			changes.produced(runNumber, prev.sentRun, dirty, functions.length);
+		else if (!session.checks && prev != null && prev.sentRun != 0 && prev.pruneOut.length > 0)
+			changes.diffOutputs(runNumber, prev.sentRun, prev.pruneOut[prev.pruneOut.length - 1],
+				functions, functions.length);
+		else
+			changes.produced(runNumber, 0, null, functions.length);
 	}
 
 	/** The classes whose fields, and whose values, are laid out so that a null or zero is not what an unwritten one holds. */
@@ -441,10 +437,9 @@ class IrWholeProgramNullFold {
 			scratch:IrPassScratch, session:Null<IrNullFoldSession>,
 			dirtyIn:Null<Array<Int>>):IrFoldStep {
 		var functions = program.functions, last = session == null ? null : session.last(round);
-		if (last != null && last.functions.length != functions.length)
-			last = null;
-		var facts:Array<IrNullFoldFacts>, changed:Array<Int> = [], sameWrites = last != null;
-		if (last != null && dirtyIn != null) {
+		var sameOrder = last != null && last.functions.length == functions.length;
+		var facts:Array<IrNullFoldFacts>, changed:Array<Int> = [], sameWrites = sameOrder;
+		if (last != null && sameOrder && dirtyIn != null) {
 			facts = dirtyIn.length == 0 ? last.facts : last.facts.copy();
 			for (index in dirtyIn) {
 				var fn = functions[index];
@@ -455,21 +450,45 @@ class IrWholeProgramNullFold {
 				changed.push(index);
 				sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
 			}
+		} else if (last != null) {
+			facts = [];
+			facts.reserve(functions.length);
+			var prevBySymbol:Null<SymbolMap<Int>> = null;
+			for (index in 0...functions.length) {
+				var fn = functions[index];
+				if (index < last.functions.length && last.functions[index] == fn) {
+					facts.push(last.facts[index]);
+					continue;
+				}
+				if (sameOrder && last.functions[index].symbol.symbolId() == fn.symbol.symbolId()) {
+					var read = session == null ? collect(fn, false) : session.facts(fn);
+					facts.push(read);
+					changed.push(index);
+					sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
+					continue;
+				}
+				sameOrder = false;
+				sameWrites = false;
+				if (prevBySymbol == null) {
+					prevBySymbol = new SymbolMap<Int>();
+					for (prevIndex in 0...last.functions.length)
+						prevBySymbol.set(last.functions[prevIndex].symbol.symbolId(), prevIndex);
+				}
+				var prevIndex = prevBySymbol.get(fn.symbol.symbolId());
+				if (prevIndex != null && last.functions[prevIndex] == fn) {
+					facts.push(last.facts[prevIndex]);
+					continue;
+				}
+				var read = session == null ? collect(fn, false) : session.facts(fn);
+				facts.push(read);
+				changed.push(index);
+			}
 		} else {
 			facts = [];
 			facts.reserve(functions.length);
 			for (index in 0...functions.length) {
 				var fn = functions[index];
-				if (last != null && last.functions[index] == fn) {
-					facts.push(last.facts[index]);
-					continue;
-				}
-				var read = session == null ? collect(fn, false) : session.facts(fn);
-				facts.push(read);
-				if (last != null) {
-					changed.push(index);
-					sameWrites = sameWrites && IrNullFoldFacts.sameWrites(read, last.facts[index]);
-				}
+				facts.push(session == null ? collect(fn, false) : session.facts(fn));
 			}
 		}
 		var answers:Null<IrNullFoldAnswers> = null;
@@ -485,15 +504,45 @@ class IrWholeProgramNullFold {
 		var made = new IrNullFoldRound(session == null ? functions : functions.copy(), facts, answers);
 		var outDirty:Null<Array<Int>> = null;
 		if (last != null) {
-			// The functions that did not change fold as they did; the others are read again.
-			outDirty = changed.copy();
-			var next = 0;
-			for (index in changed) {
-				next = takeFolded(made, last, next, index);
-				if (answers.folds(facts[index]))
-					foldPlace(made, index, scratch, session);
+			if (sameOrder) {
+				// The functions that did not change fold as they did; the others are read again.
+				outDirty = changed.copy();
+				var next = 0;
+				for (index in changed) {
+					next = takeFolded(made, last, next, index);
+					if (answers.folds(facts[index]))
+						foldPlace(made, index, scratch, session);
+				}
+				takeFolded(made, last, next, functions.length);
+			} else {
+				// Membership or order shifted while the answers stayed the same: reuse every unchanged function's
+				// folded output by symbol identity, and fold only newly added or changed functions.
+				var lastFolded:Null<SymbolMap<Int>> = null;
+				if (last.places.length > 0) {
+					lastFolded = new SymbolMap<Int>();
+					for (at in 0...last.places.length)
+						lastFolded.set(last.functions[last.places[at]].symbol.symbolId(), at);
+				}
+				var changedPos = 0;
+				for (index in 0...functions.length) {
+					if (changedPos < changed.length && changed[changedPos] == index) {
+						changedPos++;
+						if (answers.folds(facts[index]))
+							foldPlace(made, index, scratch, session);
+						continue;
+					}
+					if (lastFolded != null) {
+						var fn = functions[index], at = lastFolded.get(fn.symbol.symbolId());
+						if (at != null) {
+							if (last.functions[last.places[at]] == fn) {
+								made.places.push(index);
+								made.made.push(last.made[at]);
+							} else if (answers.folds(facts[index]))
+								foldPlace(made, index, scratch, session);
+						}
+					}
+				}
 			}
-			takeFolded(made, last, next, functions.length);
 			if (session != null && session.checks)
 				check(made, knownGlobals, excludedObjects, scratch);
 		} else
