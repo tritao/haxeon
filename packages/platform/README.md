@@ -4,6 +4,11 @@ This package owns NativeKit's Haxeon platform services bindings and managed wrap
 
 Managed APIs now live in `haxeon.platform.*`. Generated HXI and projection maps live in `bindings/`; managed code lives in `src/`.
 
+What needs no window is the `haxeon-platform-core` package's (`packages/platform-core`), which this one depends on: the errors,
+`event`, `async`, `resource`, `core.Runtime`, `FileWatch`, the transports and the bindings of `nativekit.h` and
+`nativekit_net.h`. Its modules have the same `haxeon.platform` names, so a program that depends on `haxeon-platform` has both
+and imports them alike. `app.Runtime` extends `core.Runtime` with windows.
+
 The host platform package includes NativeKit's generic asynchronous HTTP interface. `EventPump` snapshots HTTP headers, progress, and completion events into managed values before releasing the native event; response bodies and headers therefore remain safe to retain. Native and Web builds both use `nativekit-net.hxi`; on the Web, NativeKit's browser fetch backend serves it.
 
 ## Native dependency
@@ -182,6 +187,7 @@ Shared error, lifecycle, and cross-cutting types live directly in `haxeon.platfo
 `BindingError`, `BindingErrorKind`, and `NetworkError`. Public APIs are grouped
 by domain:
 
+- `core`: `Runtime`, without windows.
 - `app`: `App`, `AppLaunch`, `AppLoop`, `BrowserHost`, `EventLoop`, `PlatformClock`, `Runtime`, and `RuntimeOptions`.
 - `window`: `Window`, `WindowOptions`, `WindowDecorationRegion`, `Surface`, `SurfaceOptions`,
   `SurfaceFrame`, `SurfaceFrameStep`, `SurfaceFrameSubscription`, `SurfaceFrameTiming`,

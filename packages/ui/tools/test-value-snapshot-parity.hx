@@ -111,7 +111,7 @@ function main() {
 
 	var parallel = Script.jobs(4);
 	var roots = ['--root=$fixtures'];
-	for (name in ["ui", "editor", "platform", "canvas"])
+	for (name in ["ui", "editor", "platform-core", "platform", "canvas"])
 		roots = roots.concat(packageRoots('$root/packages/$name'));
 	function options(target:String, inlining:Bool):Array<String> {
 		var wasm = target != "hl";
@@ -120,10 +120,10 @@ function main() {
 			"--wasm-import-memory",
 			'--wasm-memory-contract=$memory'
 		] : []).concat(roots).concat([
-			'--ffi-interface=$root/packages/platform/bindings/nativekit.hxi',
-			'--ffi-projection=$root/packages/platform/bindings/nativekit.hxmap',
-			'--ffi-interface=$root/packages/platform/bindings/nativekit-net.hxi',
-			'--ffi-projection=$root/packages/platform/bindings/nativekit-net.hxmap',
+			'--ffi-interface=$root/packages/platform-core/bindings/nativekit.hxi',
+			'--ffi-projection=$root/packages/platform-core/bindings/nativekit.hxmap',
+			'--ffi-interface=$root/packages/platform-core/bindings/nativekit-net.hxi',
+			'--ffi-projection=$root/packages/platform-core/bindings/nativekit-net.hxmap',
 			'--ffi-interface=$root/packages/canvas/bindings/nativekit-canvas.hxi',
 			'--ffi-projection=$root/packages/canvas/bindings/nativekit-canvas.hxmap',
 			'--ffi-interface=$ui/bindings/nativekit-ui.hxi',

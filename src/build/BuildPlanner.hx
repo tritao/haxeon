@@ -14,6 +14,7 @@ import build.Artifact.ArtifactKind.NativeSharedLibrary;
 import build.Artifact.ArtifactKind.NativeStaticLibrary;
 import build.Artifact.ArtifactKind.WasmModule;
 import build.NativeArtifactDemand.NativeArtifactDemand;
+import build.native.ConsoleProgram;
 import compiler.core.InternalError;
 import project.ResolvedProject;
 import project.ShaderInputs;
@@ -80,7 +81,12 @@ class BuildPlanner {
 				pkgGen.push(genId);
 			}
 		}
+		// What a console program's executable has linked in, its own build makes.
+		var linked = aheadOfTime && consoleProgram && intent != Check
+			? [for (resolved in ConsoleProgram.linkedPackages(project, target)) resolved.name] : [];
 		for (resolvedPackage in project.packages.packages) {
+			if (linked.indexOf(resolvedPackage.name) >= 0)
+				continue;
 			var thunkImports = [for (ffi in resolvedPackage.ffiImports) if (ffi.config.cxxThunks) ffi];
 			if (resolvedPackage.nativeSources.length == 0 && resolvedPackage.manifest.native == null
 				&& thunkImports.length == 0)

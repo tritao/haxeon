@@ -7,14 +7,18 @@ closureParameters = "borrowed"
 [package]
 name = "haxeon-platform"
 documentation = "required"
-friends = ["platform-tests", "haxeon-http", "haxeon-net", "haxeon-audio"]
+friends = ["platform-tests", "haxeon-audio"]
 
 [dependencies]
 haxeon-nativekit = { path = "../nativekit" }
+haxeon-platform-core = { path = "../platform-core" }
+
+[nativeFeatures]
+haxeon-nativekit = ["io", "ui"]
 
 [ffi]
-interfaces = ["bindings/nativekit.hxi", "bindings/nativekit-net.hxi", { path = "bindings/nativekit-vulkan.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] }]
-projections = ["bindings/nativekit.hxmap", "bindings/nativekit-net.hxmap", "bindings/nativekit-vulkan.hxmap"]
+interfaces = [{ path = "bindings/nativekit-vulkan.hxi", platforms = ["linux", "windows", "macos", "android", "ios"] }]
+projections = ["bindings/nativekit-vulkan.hxmap"]
 
 [lint]
 preset = "all"

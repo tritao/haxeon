@@ -19,7 +19,7 @@ import nativekit.ffi.NativeKitTypes.WindowDecorationRegion as NativeWindowDecora
 import nativekit.ffi.NativeKitTypes.WindowHandle;
 
 /** Owns one NativeKit top-level window and resources created inside it. */
-class Window implements Disposable {
+class Window implements Disposable implements WindowOwner {
 	final value:WindowHandle;
 	final children = DisposalRegistry();
 	var owner:Null<DisposalRegistration>;

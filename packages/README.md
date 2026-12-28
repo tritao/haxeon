@@ -3,6 +3,7 @@
 | Folder | Package name | Managed API |
 | --- | --- | --- |
 | `platform` | `haxeon-platform` | `haxeon.platform.*` |
+| `platform-core` | `haxeon-platform-core` | `haxeon.platform.*` without windows |
 | `http` | `haxeon-http` | `haxeon.http.*` |
 | `net` | `haxeon-net` | `haxeon.net.*` |
 | `audio` | `haxeon-audio` | `haxeon.audio.*` |
@@ -27,9 +28,10 @@ Animation is renderer-independent; its optional `animation/native` provider buil
 Audio, GPU, and Canvas depend on platform. NativeKit is built once, by the `nativekit` package; audio, credentials,
 and canvas each build their NativeKit module on it (`nativekit_add_module`, in
 `nativekit/cmake/NativeKitPackage.cmake`), so a program or app using several of them has one NativeKit core.
-HTTP and net depend on platform, and need no windows: a server or command-line tool that sets
-`nativeVariants.haxeon-nativekit = "headless"` gets a NativeKit without GTK or any other desktop library
-([NET.md](../docs/reference/NET.md#programs-without-windows)).
+Platform adds windows, web views, notifications and the application loop to platform-core, which has the event pump, the
+runtime without windows, the errors and the base bindings, under the same `haxeon.platform` modules. HTTP and net depend on
+platform-core only, so a server or command-line tool gets a NativeKit without GTK or any other desktop library, and its
+release is one executable ([NET.md](../docs/reference/NET.md#programs-without-windows)).
 UI depends on platform, GPU, canvas, editor, and nativekit. The editor
 package is independent of UI and native services. SceneKit remains in Materia,
 including the orbit camera (`nativekit.scene.PerspectiveCamera`).

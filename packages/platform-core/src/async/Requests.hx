@@ -5,8 +5,8 @@ import std.async.Outcome;
 import std.async.Promise;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
-import haxeon.platform.window.WebView;
-import haxeon.platform.window.Window;
+import haxeon.platform.window.ScriptHost;
+import haxeon.platform.window.WindowOwner;
 import haxeon.platform.dialog.FileDialogOptions;
 import haxeon.platform.dialog.MessageAnswer;
 import haxeon.platform.dialog.MessageDialogOptions;
@@ -55,7 +55,7 @@ class Requests {
 	}
 
 	/** Asks the user to pick resources to open. */
-	public function openResource(parent:Window,
+	public function openResource(parent:WindowOwner,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
 		if (parent == null || options == null) {
@@ -67,7 +67,7 @@ class Requests {
 	}
 
 	/** Asks the user where to save. */
-	public function saveResource(parent:Window,
+	public function saveResource(parent:WindowOwner,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
 		if (parent == null || options == null) {
@@ -79,7 +79,7 @@ class Requests {
 	}
 
 	/** Asks the user to pick a directory. */
-	public function selectResourceDirectory(parent:Window,
+	public function selectResourceDirectory(parent:WindowOwner,
 			options:FileDialogOptions):Future<Result<Array<Resource>, NativeKitError>> {
 		ensureLive();
 		if (parent == null || options == null) {
@@ -111,7 +111,7 @@ class Requests {
 	}
 
 	/** Shows a message dialog and resolves with the button chosen, and its checkbox's state. */
-	public function messageDialog(parent:Window,
+	public function messageDialog(parent:WindowOwner,
 			options:MessageDialogOptions):Future<Result<MessageAnswer, NativeKitError>> {
 		ensureLive();
 		if (parent == null || options == null) {
@@ -127,7 +127,7 @@ class Requests {
 	}
 
 	/** Runs `script` in a web view and resolves with its result as JSON. */
-	public function evaluateWebView(webview:WebView, script:String):Future<Result<String, NativeKitError>> {
+	public function evaluateWebView(webview:ScriptHost, script:String):Future<Result<String, NativeKitError>> {
 		ensureLive();
 		if (webview == null || script == null) {
 			throw BindingError.invalidArgument("Requests.evaluateWebView",

@@ -12,6 +12,9 @@ friends = ["gpu-tests"]
 [dependencies]
 haxeon-platform = { path = "../platform" }
 
+[nativeFeatures]
+haxeon-nativekit = ["gpu"]
+
 [ffi]
 interfaces = ["bindings/nativekit-gpu.hxi"]
 projections = ["bindings/nativekit-gpu.hxmap"]

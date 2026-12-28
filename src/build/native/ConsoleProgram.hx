@@ -7,12 +7,15 @@ import build.execution.ActionId;
 import build.execution.ExecutionAction;
 import compiler.core.InternalError;
 import haxe.io.Path;
+import project.ResolvedPackage;
+import project.ResolvedProject;
 
 /**
  * A console program's release build: the executable compiled ahead of time with the libraries of its native packages beside
  * it, in `build/<platform>/bin/`, the directory to ship, as an app's runner puts its own in `build/<platform>/app/`. An app's
  * runner builds its native packages again in its own CMake graph, since the runner must also build without `haxeon`; a
- * console program has no runner, so its packages are the ones this build already built, and are only copied.
+ * console program has no runner, so its packages are the ones this build already built, and are only copied, but for those
+ * that can be linked into the executable (`linkedPackages`).
  */
 class ConsoleProgram {
 	/** The CMake tree the program is built in; `bin/` inside it holds what ships. */
@@ -26,6 +29,48 @@ class ConsoleProgram {
 			"bin",
 			name + (target.os == TargetOs.Windows ? ".exe" : "")
 		]);
+
+	/**
+	 * The packages of `project` whose native libraries are linked into the executable rather than shipped beside it: those whose
+	 * CMake project names static targets (`NativeCMakeManifest.staticTargets`), on the platforms whose linkers and `nm` the SDK's
+	 * `cmake/aot` reads them with. A package that other native code of the project builds on stays shared, so there is one copy.
+	 */
+	public static function linkedPackages(project:ResolvedProject, target:Target):Array<ResolvedPackage> {
+		if (target.os != TargetOs.Linux && target.os != TargetOs.MacOS)
+			return [];
+		var packages = project.packages.packages;
+		function buildsOn(user:ResolvedPackage, name:String):Bool
+			return Lambda.exists(user.dependencies, dependency -> {
+				var resolved = project.packages.get(dependency);
+				dependency == name || (resolved != null && buildsOn(resolved, name));
+			});
+		return [for (resolved in packages) {
+			var native = resolved.manifest.native,
+				cmake = native == null ? null : native.cmake;
+			if (cmake != null && cmake.staticTargets.keys().hasNext() && resolved.ffiImports.length == 0
+				&& !Lambda.exists(packages, user -> (user.manifest.native != null || user.nativeSources.length > 0)
+				&& buildsOn(user, resolved.name)))
+				resolved;
+		}];
+	}
+
+	/** `packages` as the `STATIC_PACKAGES` of `cmake/aot`. */
+	static function staticPackages(packages:Array<ResolvedPackage>):String {
+		var entries:Array<String> = [];
+		for (resolved in packages) {
+			var native = resolved.manifest.native,
+				cmake = native == null ? null : native.cmake;
+			if (cmake == null)
+				continue;
+			var libraries = [for (library => target in cmake.staticTargets) '$library=$target'];
+			libraries.sort(Reflect.compare);
+			entries.push([
+				resolved.name,
+				Path.normalize(Path.join([resolved.root, cmake.source]))
+			].concat(libraries).join("|"));
+		}
+		return entries.join(";");
+	}
 
 	/**
 	 * Configures the SDK's `cmake/aot` project for the C the compiler writes at `module`, builds the executable, and publishes
@@ -75,7 +120,8 @@ class ConsoleProgram {
 				from.push(Path.directory(file));
 		// A tree another SDK's copy of the project configured would be refused by CMake.
 		NativeCMakeProvider.discardCacheOfOtherSource(tree, source);
-		var generator = NativeCMakeProvider.generatorArguments(target, sdk),
+		var linked = linkedPackages(project, target),
+			generator = NativeCMakeProvider.generatorArguments(target, sdk),
 			configureArguments = [
 				"-S",
 				source,
@@ -83,15 +129,22 @@ class ConsoleProgram {
 				tree,
 				"-DHaxeon_DIR=" + cmake,
 				"-DC_SOURCES=" + module + ".c",
-				"-DOUTPUT=" + Path.join([shipped, project.rootPackage.name])
-			].concat(generator),
+				"-DOUTPUT=" + Path.join([shipped, project.rootPackage.name]),
+				// Said even when empty, for a tree configured when a package was linked in.
+				"-DSTATIC_PACKAGES="
+					+ staticPackages(linked)
+			].concat(linked.length == 0 ? [] : ["-DCMAKE_BUILD_TYPE=Release"]).concat(generator),
 			// The project globs the C at configure time, so it waits for the compile; a later compile changes what CMake builds,
 			// not how it is configured.
 			configure = new ExecutionAction(configureId, moduleActions, [
 				Path.join([source, "CMakeLists.txt"]),
 				Path.join([cmake, "HaxeonConfig.cmake"]),
 				Path.join([cmake, "HaxeonApp.cmake"])
-			], [Path.join([
+			].concat([
+				for (resolved in linked)
+					if (resolved.manifest.native != null && resolved.manifest.native.cmake != null)
+					Path.join([resolved.root, resolved.manifest.native.cmake.source, "CMakeLists.txt"])
+			]), [Path.join([
 				tree,
 				"CMakeCache.txt"
 			])], 'Configure console program ${project.rootPackage.name}',

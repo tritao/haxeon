@@ -9,4 +9,4 @@ name = "http-server-bench"
 
 [dependencies]
 haxeon-http = { path = "../../../../packages/http" }
-haxeon-platform = { path = "../../../../packages/platform" }
+haxeon-platform-core = { path = "../../../../packages/platform-core" }

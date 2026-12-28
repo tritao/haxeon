@@ -7,6 +7,7 @@ set -euo pipefail
 repo_dir=$(cd "$(dirname "$0")/../.." && pwd)
 source "$repo_dir/scripts/lib/env.sh"
 platform_dir="$repo_dir/packages/platform"
+core_dir="$repo_dir/packages/platform-core"
 
 if [[ $(uname -s) != Linux ]] || ! command -v xvfb-run >/dev/null || ! command -v xdotool >/dev/null; then
 	echo "SKIP NativeKit trace test (needs Linux, xvfb-run and xdotool)"
@@ -80,14 +81,15 @@ cmake --build "$scratch/nativekit" > "$scratch/nativekit-build.log" 2>&1 || {
 		--output="$scratch/probe.hl" \
 		--entry=TraceProbe \
 		--root="$scratch/src" \
+		--package-root="haxeon.platform=$core_dir/src" \
 		--package-root="haxeon.platform=$platform_dir/src" \
-		--ffi-interface="$platform_dir/bindings/nativekit.hxi" \
-		--ffi-projection="$platform_dir/bindings/nativekit.hxmap" \
-		--ffi-interface="$platform_dir/bindings/nativekit-net.hxi" \
-		--ffi-projection="$platform_dir/bindings/nativekit-net.hxmap" \
+		--ffi-interface="$core_dir/bindings/nativekit.hxi" \
+		--ffi-projection="$core_dir/bindings/nativekit.hxmap" \
+		--ffi-interface="$core_dir/bindings/nativekit-net.hxi" \
+		--ffi-projection="$core_dir/bindings/nativekit-net.hxmap" \
 		--ffi-interface="$platform_dir/bindings/nativekit-vulkan.hxi" \
 		--ffi-projection="$platform_dir/bindings/nativekit-vulkan.hxmap" \
-		"$scratch/src/TraceProbe.hx" "$platform_dir"/src/*.hx
+		"$scratch/src/TraceProbe.hx" "$core_dir"/src/*.hx
 ) > "$scratch/compile.log" 2>&1 || {
 	cat "$scratch/compile.log" >&2
 	exit 1

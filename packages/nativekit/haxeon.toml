@@ -8,12 +8,16 @@ closureParameters = "borrowed"
 name = "haxeon-nativekit"
 
 [native]
+features = ["io", "ui", "gpu", "audio", "credentials"]
 cmake = { target = "haxeon_nativekit", libraries = ["nativekit", "nativekit_gpu"], source = "." }
 
-# For programs without windows (nativeVariants = { haxeon-nativekit = "headless" }): the event queue, the HTTP client and
-# server and the sockets, linked to no desktop library. It has part of the functions of nativekit, under the same library name.
+# For programs without windows: the event queue, the HTTP client and server and the sockets, linked to no desktop library. It has
+# part of the functions of nativekit, under the same library name. A desktop program is built with it when no package it uses
+# needs more than "io" (their nativeFeatures), and one compiled ahead of time on Linux or macOS holds it in its executable.
 [native.variants.headless]
-cmake = { target = "haxeon_nativekit_headless", libraries = ["nativekit"], source = "headless" }
+features = ["io"]
+platforms = ["linux", "macos", "windows"]
+cmake = { target = "haxeon_nativekit_headless", libraries = ["nativekit"], source = "headless", staticTargets = { nativekit = "nativekit_io" } }
 
 [lint]
 preset = "all"

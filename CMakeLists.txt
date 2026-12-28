@@ -299,7 +299,7 @@ set(_sdk_lib "${HAXEON_SDK_DIR}/lib/${_sdk_target}")
 # The scripts native packages' CMake builds include or run (build.native.NativeCMakeProvider, NativeCache), and the Android
 # toolchain installer, from the SDK's cmake/ in a checkout as in a release. Copied file by file, so the launcher's haxeon-command brings an edit to them along.
 set(_sdk_native_scripts)
-foreach(_script IN ITEMS haxeon-native haxeon-frame-pointers haxeon-instrument haxeon-locked haxeon-publish haxeon-real-path
+foreach(_script IN ITEMS haxeon-native haxeon-frame-pointers haxeon-instrument haxeon-locked haxeon-publish haxeon-static-symbols haxeon-real-path
     haxeon-android-toolchain haxeon-zig-toolchain)
   add_custom_command(OUTPUT "${HAXEON_SDK_DIR}/cmake/${_script}.cmake"
     COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/cmake/${_script}.cmake" "${HAXEON_SDK_DIR}/cmake/${_script}.cmake"

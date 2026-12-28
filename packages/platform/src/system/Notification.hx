@@ -22,6 +22,7 @@ class Notification {
 	var activated:Null<(String) -> Void> = null;
 	var dismissed:Null<() -> Void> = null;
 	var ended = false;
+	var route:Null<NotificationRoute> = null;
 
 	function new(final events:EventPump, final request:Int64) {
 		shown = shownPromise.future;
@@ -34,7 +35,7 @@ class Notification {
 		var started = NativeKit.nk_notification_show(options.nativeValue());
 		return NativeKitStatus.made(started.status, "Notification.show", NativeKit.nk_last_error(), () -> {
 			var notification = Notification(events, started.out_request);
-			events.trackNotification(notification);
+			notification.listen();
 			notification;
 		});
 	}
@@ -59,10 +60,14 @@ class Notification {
 	public function isEnded():Bool
 		return ended;
 
-	internal function key():String
-		return '$request';
+	/** Has the pump hand this its signals, until it ends. */
+	function listen():Void {
+		var listening = NotificationRoute('$request', receive, abandon);
+		route = listening;
+		events.trackNotification(listening);
+	}
 
-	internal function receive(signal:NotificationSignal):Void
+	function receive(signal:NotificationSignal):Void
 		switch signal {
 			case Delivered(_):
 				settle(Ok());
@@ -82,7 +87,7 @@ class Notification {
 		}
 
 	/** Ends it unshown, when its runtime goes away first. */
-	internal function abandon():Void {
+	function abandon():Void {
 		if (!shown.isComplete())
 			shownPromise.resolve(Outcome.Cancelled);
 		ended = true;
@@ -94,6 +99,7 @@ class Notification {
 
 	function end():Void {
 		ended = true;
-		events.forgetNotification(this);
+		if (route != null)
+			events.forgetNotification(route);
 	}
 }

@@ -1,8 +1,6 @@
 package haxeon.platform.app;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.event.EventPump;
-import haxeon.platform.interop.DisposalRegistry;
 import haxeon.platform.window.FrameLimit;
 import haxeon.platform.window.FrameRecorder;
 import haxeon.platform.window.Surface;
@@ -12,19 +10,12 @@ import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.InitOptions;
 import nativekit.ffi.NativeKitTypes.RenderThread;
 import nativekit.ffi.NativeKitTypes.WindowOptions as NativeWindowOptions;
-#if !wasm
-import std.process.Environment;
-#end
 
-/** Owns one initialized NativeKit generation and all windows created through it. */
-class Runtime implements Disposable {
-	final windows = DisposalRegistry();
-
-	/** The event pump every window and request reports to. */
-	public final events:EventPump;
-	var disposed:Bool = false;
-	var disposing:Bool = false;
-
+/**
+ * Owns one initialized NativeKit generation and all windows created through it. A program without windows needs only what it
+ * extends, the `haxeon-platform-core` package's.
+ */
+class Runtime extends haxeon.platform.core.Runtime {
 	var drivingSurface:Null<Surface>;
 	var frameRecorder:Null<FrameRecorder>;
 	var presentationLimit:Null<FrameLimit>;
@@ -33,21 +24,12 @@ class Runtime implements Disposable {
 	/** Requested diagnostic frame count, or zero when no limit was supplied. */
 	public private(set) var frameLimit:Int = 0;
 
-	/**
-	 * What the app was launched with, on every target, less the runtime's own (`ownsArgument`): the process's arguments
-	 * on desktop; on the web, the ones the page gives the host, which `HaxeonWasmHost.mountApp` makes from the page's
-	 * query (`?name=value` is `--name=value`). An app takes its switches here, never from the process's environment,
-	 * which the web does not have.
-	 */
-	public final arguments:Array<String>;
-
 	/** Every launch argument, the runtime's own included. */
 	final launched:Array<String>;
 
 	private function new(launched:Array<String>) {
-		events = EventPump();
+		super([for (argument in launched) if (!ownsArgument(argument)) argument]);
 		this.launched = launched;
-		arguments = [for (argument in launched) if (!ownsArgument(argument)) argument];
 	}
 
 	/**
@@ -75,16 +57,9 @@ class Runtime implements Disposable {
 		return chosen;
 	}
 
-	static function launchArguments():Array<String> {
-		#if wasmgc
-		// The host's arguments are strings in linear memory, which a Wasm GC program does not have.
-		return [];
-		#elseif wasm
-		return [for (index in 0...runtime.wasm.HaxeonHost.argument_count()) runtime.wasm.HaxeonHost.argument(index)];
-		#else
-		return Environment.arguments();
-		#end
-	}
+	/** Starts NativeKit for a program without windows, as `haxeon.platform.core.Runtime.startHeadless` does. */
+	public static function startHeadless(?options:RuntimeOptions):haxeon.platform.core.Runtime
+		return haxeon.platform.core.Runtime.startHeadless(options);
 
 	/** Starts NativeKit, configured by `options` and by the runtime's own launch arguments (`ownsArgument`). */
 	public static function start(?options:RuntimeOptions):Runtime
@@ -96,7 +71,7 @@ class Runtime implements Disposable {
 
 	/** Starts NativeKit from a generated init record, which the runtime's own launch arguments override. */
 	public static function startNative(?options:InitOptions):Runtime {
-		var launched = launchArguments();
+		var launched = haxeon.platform.core.Runtime.launchArguments();
 		var configured = options;
 		if (configured == null) {
 			configured = InitOptions();
@@ -104,17 +79,15 @@ class Runtime implements Disposable {
 		}
 		var renderThread = renderThreadArgument(launched);
 		if (renderThread != null) configured.render_thread = renderThread;
-		NativeKit.nk_init_checked(configured);
-		std.profile.ProfileNativeTrace.install("nativekit");
+		haxeon.platform.core.Runtime.initialize(configured);
 		return Runtime(launched);
 	}
 
 	/** Opens a window from a generated options record. */
 	public function createWindowNative(options:NativeWindowOptions):Window {
 		ensureLive();
-		var owned = NativeKit.nk_window_create_checked(options);
-		var window = Window(owned, events);
-		window.attachOwner(windows.register(window.dispose));
+		var window = Window(NativeKit.nk_window_create_checked(options), events);
+		window.attachOwner(owned.register(window.dispose));
 		return window;
 	}
 
@@ -168,31 +141,5 @@ class Runtime implements Disposable {
 		frameRecorder = recorder;
 		pollWork = poll;
 		presentationLimit = limit;
-	}
-
-	/** Destroys owned children, then ends the NativeKit generation. */
-	public function dispose():Void {
-		if (disposed || disposing)
-			return;
-		disposing = true;
-		try {
-			windows.releaseAll();
-			NativeKit.nk_shutdown();
-		} catch (error:Exception) {
-			disposing = false;
-			throw error;
-		}
-		disposing = false;
-		disposed = true;
-		events.runtimeShutdown();
-	}
-
-	/** Whether it has been disposed. */
-	public function isDisposed():Bool
-		return disposed;
-
-	function ensureLive():Void {
-		if (disposed || disposing)
-			throw BindingError.disposed("Runtime.ensureLive", "NativeKit runtime has been disposed");
 	}
 }

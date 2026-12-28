@@ -1,11 +1,10 @@
 package haxeon.platform.event;
 
 import haxeon.platform.BindingError;
-import haxeon.platform.app.Runtime;
 import haxeon.platform.async.Requests;
 import haxeon.platform.interop.DisposalRegistration;
 import haxeon.platform.interop.DisposalRegistry;
-import haxeon.platform.system.Notification;
+import haxeon.platform.system.NotificationRoute;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Event;
 import nativekit.ffi.NativeKitTypes.EventKind;
@@ -52,11 +51,11 @@ class EventPump {
 	/** Cleanups registered by extensions (such as `HttpClient`) that abandon in-flight work on runtime shutdown. */
 	final shutdowns = DisposalRegistry();
 	/** The notifications showing, by request id. */
-	final notifications:Map<String, Notification> = [];
+	final notifications:Map<String, NotificationRoute> = [];
 	final sourceListeners:Map<Int, Array<SourceRoute>> = [];
 	var disposed:Bool = false;
 
-	@:allow(haxeon.platform.app.Runtime)
+	@:allow(haxeon.platform.core.Runtime)
 	private function new(final externalOwned:Bool = false) {
 		requests = Requests();
 		activeEvent = NativeEvent(activeBuffer);
@@ -185,14 +184,12 @@ class EventPump {
 		};
 	}
 
-	@:allow(haxeon.platform.system.Notification)
-	internal function trackNotification(notification:Notification):Void
-		notifications.set(notification.key(), notification);
+	internal function trackNotification(notification:NotificationRoute):Void
+		notifications.set(notification.key, notification);
 
-	@:allow(haxeon.platform.system.Notification)
-	internal function forgetNotification(notification:Notification):Void
-		if (notifications.get(notification.key()) == notification)
-			notifications.remove(notification.key());
+	internal function forgetNotification(notification:NotificationRoute):Void
+		if (notifications.get(notification.key) == notification)
+			notifications.remove(notification.key);
 
 	/**
 	 * From any thread: runs `action` on the thread that polls, at its next poll, waking a `wait` in progress. A file
@@ -315,7 +312,7 @@ class EventPump {
 	}
 
 	/** Stops the pump after its owning runtime shuts down. */
-	@:allow(haxeon.platform.app.Runtime)
+	@:allow(haxeon.platform.core.Runtime)
 	private function runtimeShutdown():Void {
 		disposed = true;
 		deferred = Nothing;

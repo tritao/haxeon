@@ -890,7 +890,8 @@ class PackageRegistryMain {
 			'{"package":{"name":"repo-foo"},"dependencies":{"repo-bar":{"path":"../bar"}},'
 			+ '"publish":{"exclude":["tests","vendor/*/tests"]}}',
 			["src/Foo.hx", "tests/FooTest.hx", "vendor/lib/src/Lib.hx", "vendor/lib/tests/LibTest.hx"]);
-		writePackage(bar, '{"package":{"name":"repo-bar","friends":["repo-foo","foo-tests"]}}', ["src/Bar.hx"]);
+		writePackage(bar, '{"package":{"name":"repo-bar","friends":["repo-foo","foo-tests"]},'
+			+ '"nativeFeatures":{"repo-foo":["io"],"other":["ui"]}}', ["src/Bar.hx"]);
 		writePackage(app, '{"package":{"name":"app"},"dependencies":{"foo":"^0.3"}}', []);
 		ensureDirectory(registry);
 		File.saveContent(Path.join([registry, "index.json"]),
@@ -929,6 +930,11 @@ class PackageRegistryMain {
 			loadedIndex.liveDirectories()));
 		expect((Reflect.field(publishedBar, "package").friends:Array<String>).join(",") == "foo,foo-tests",
 			"publishing should name a friend that is a registry package by its registry name, and keep any other friend's name");
+		var features:Dynamic = Reflect.field(publishedBar, "nativeFeatures");
+		expect((Reflect.field(features, "foo"):Array<String>).join(",") == "io"
+			&& (Reflect.field(features, "other"):Array<String>).join(",") == "ui" && !Reflect.hasField(features,
+			"repo-foo"),
+			"publishing should name the packages of nativeFeatures by their registry names");
 		var release = Path.join([root, "release-registry"]),
 			directories = Needed.present(RegistryIndex.load(registry), "RegistryIndex.load").liveDirectories();
 		RegistryPublisher.publish(Path.join([bar, "haxeon.toml"]), release, "bar", "0.3.0", directories);

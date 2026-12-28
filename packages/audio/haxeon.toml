@@ -13,6 +13,9 @@ friends = ["audio-tests"]
 haxeon-nativekit = { path = "../nativekit" }
 haxeon-platform = { path = "../platform" }
 
+[nativeFeatures]
+haxeon-nativekit = ["audio"]
+
 [native]
 cmake = { target = "nativekit_audio", library = "nativekit_audio", source = "native" }
 

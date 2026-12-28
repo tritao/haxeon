@@ -65,9 +65,14 @@ class PlanLowerer {
 				}
 			// The packages whose directories under `native/` this plan writes.
 			var nativePackages = new Map<String, Bool>(),
+				linked = Lambda.exists(plan.artifacts, artifact -> artifact.id.kind == ArtifactKind.Executable)
+					? [
+						for (resolved in ConsoleProgram.linkedPackages(project, context.environment.target))
+							resolved.name
+					] : [],
 				skipNative = context.nativesFromHost || context.checkOnly || context.skipNative;
 			for (resolvedPackage in project.packages.packages)
-				if (!skipNative
+				if (!skipNative && linked.indexOf(resolvedPackage.name) < 0
 					&& !(context.skipUnsupportedWasmNative
 					&& NativeTargetSupport.isSkippedForWasm(resolvedPackage.manifest.native,
 					context.environment.target))

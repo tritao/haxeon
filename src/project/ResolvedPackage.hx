@@ -63,4 +63,11 @@ class ResolvedPackage {
 		this.ffiAudits = ffiAudits == null ? [] : ffiAudits.copy();
 		this.generators = generators == null ? [] : generators.copy();
 	}
+
+	/** This package with `native` as its native libraries, a variant of them, whose CMake project reads `cmakeInputs`. */
+	public function withNative(native:PackageManifest.NativeManifest, cmakeInputs:Array<String>):ResolvedPackage
+		return new ResolvedPackage(name, root, manifest.withNative(native), manifestPath, sourceRoots,
+			unscopedSourceRoots,
+			sources, dependencies, [], [], cmakeInputs, ffiInterfaces, ffiProjections, ffiImports, source, null, [],
+			generators, ffiAudits);
 }

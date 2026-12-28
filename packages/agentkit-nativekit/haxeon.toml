@@ -11,7 +11,10 @@ documentation = "required"
 [dependencies]
 haxeon-agentkit = { path = "../agentkit" }
 haxeon-http = { path = "../http" }
-haxeon-platform = { path = "../platform" }
+haxeon-platform-core = { path = "../platform-core" }
+
+[nativeFeatures]
+haxeon-nativekit = ["io"]
 
 [lint]
 preset = "all"

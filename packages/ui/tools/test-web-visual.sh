@@ -57,7 +57,7 @@ haxe_source_dirs=(
     "$repo_dir/src"
     "$repo_dir/bindings"
     "$repo_dir/examples/ui_showcase"
-    "$haxeon_dir/packages/platform/bindings"
+    "$haxeon_dir/packages/platform-core/bindings"
     "$haxeon_dir/packages/canvas/src"
     "$haxeon_dir/packages/canvas/bindings"
 )

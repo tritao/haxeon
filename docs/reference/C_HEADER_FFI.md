@@ -777,7 +777,7 @@ validates interfaces and lists each function outside the rule; for now the
 rule is a report, and the command exits zero whatever it finds:
 
 ```sh
-haxeon ffi check packages/platform/bindings/nativekit.hxi packages/ui/bindings/nativekit-ui.hxi
+haxeon ffi check packages/platform-core/bindings/nativekit.hxi packages/ui/bindings/nativekit-ui.hxi
 ```
 
 An interface's dependencies are given with it. `--profile=portable-abi32`
@@ -791,8 +791,8 @@ compile uses. `--module=NAME` prints the module of that dotted name, and `--proj
 (repeatable) applies a package's projection map, as its build does:
 
 ```sh
-haxeon ffi project packages/platform/bindings/nativekit.hxi \
-  --projection=packages/platform/bindings/nativekit.hxmap --module=nativekit.ffi.NativeKit
+haxeon ffi project packages/platform-core/bindings/nativekit.hxi \
+  --projection=packages/platform-core/bindings/nativekit.hxmap --module=nativekit.ffi.NativeKit
 ```
 
 With `--calls` it prints one line per C function instead: whether HashLink

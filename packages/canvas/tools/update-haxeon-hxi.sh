@@ -26,7 +26,7 @@ fi
     --library=nativekit_canvas \
     --interface=NativeKitCanvas \
     --depends=NativeKit \
-    --dependency-hxi="$haxeon_dir/packages/platform/bindings/nativekit.hxi" \
+    --dependency-hxi="$haxeon_dir/packages/platform-core/bindings/nativekit.hxi" \
     --include="$repo_dir/modules/canvas/include" \
     --include="$module_dir/bindings" \
     --include="$repo_dir/include" \

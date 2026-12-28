@@ -10,7 +10,7 @@ import haxeon.net.UdpOptions;
 import haxeon.net.UdpSocket;
 import haxeon.platform.BindingError;
 import haxeon.platform.NativeKitError;
-import haxeon.platform.app.Runtime;
+import haxeon.platform.core.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitConstants;
@@ -447,13 +447,20 @@ import std.time.Instant;
 	Expect.that(isClosed(some(socket).writeText("late")));
 }
 
-/** The headless variant this project picks (haxeon.toml) brings no library of a desktop into the process. */
+/**
+ * NativeKit without windows, which this project is built with as it uses only "io" of it, brings no library of a desktop into
+ * the process. A program compiled ahead of time holds it, and loads no NativeKit either.
+ */
 @:test function loadsNoGuiLibrary():Void
 	withEvents(_ -> {
 		if (Environment.operatingSystem() != OperatingSystem.Linux)
 			return;
 		var maps = Files.readText("/proc/self/maps").unwrap();
+		#if hlc
+		Expect.that(!maps.contains("libnativekit"), "NativeKit is loaded beside the program");
+		#else
 		Expect.that(maps.contains("libnativekit"), "NativeKit is not loaded");
+		#end
 		for (name in ["libgtk", "libgdk", "libwebkit", "libX11", "libwayland", "libEGL", "libGL", "libuv"])
 			Expect.that(!maps.contains(name), '$name is loaded');
 	});

@@ -1,7 +1,7 @@
 import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
 import haxeon.http.HttpServerRequest;
-import haxeon.platform.app.Runtime;
+import haxeon.platform.core.Runtime;
 import std.io.Stdio;
 import std.json.Json;
 import std.process.Environment;
@@ -10,7 +10,7 @@ import std.process.Environment;
 function main():Void {
 	final arguments = Environment.arguments();
 	final file = arguments[0];
-	scoped var runtime = Runtime.start();
+	scoped var runtime = Runtime.startHeadless();
 	final options = new HttpServerOptions();
 	options.maxBodyBytes = 1073741824;
 	// One of several processes on a port, which the first was given 0 for.

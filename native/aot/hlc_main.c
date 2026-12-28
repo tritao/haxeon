@@ -109,6 +109,35 @@ static void *hlc_get_wrapper( hl_type *t ) {
 	return hlc_signature_of(t)->wrap;
 }
 
+// The native libraries linked into the executable (native/runtime/static_library.h).
+typedef struct haxeon_native_static_library haxeon_native_static_library;
+extern haxeon_native_static_library *haxeon_native_static_named( const char *name );
+extern void *haxeon_native_static_symbol_named( const haxeon_native_static_library *library, const char *name );
+
+static void hlc_unlinked_function() {
+	hl_error("A native library linked into this program does not have the function it called");
+}
+
+/*
+ * Points the C functions the program calls directly at the libraries linked into it. The VM's loader looked for each of those
+ * libraries as a file and left its functions to fail when called.
+ */
+static void hlc_link_static_libraries( hl_module *m ) {
+	const char *current = NULL;
+	haxeon_native_static_library *library = NULL;
+	for(int i=0;i<m->code->nnatives;i++) {
+		hl_native *n = m->code->natives + i;
+		if( *n->lib != HL_PLAIN_C_LIBRARY ) continue;
+		if( current == NULL || strcmp(current,n->lib) != 0 ) {
+			current = n->lib;
+			library = haxeon_native_static_named(current + 1);
+		}
+		if( library == NULL ) continue;
+		void *f = haxeon_native_static_symbol_named(library,n->name);
+		m->functions_ptrs[n->findex] = f != NULL ? f : (void*)hlc_unlinked_function;
+	}
+}
+
 /* The struct offsets and global offsets the generated code was compiled with must be the runtime's. */
 static void hlc_check_layouts( hl_module *m ) {
 	for(int g=0;g<hlc_global_count;g++)
@@ -170,6 +199,7 @@ int haxeon_app_run( int argc, char *argv[] ) {
 		*hlc_type_refs[i] = hlc_types + hlc_type_ref_indices[i];
 	for(int i=0;i<hlc_global_ref_count;i++)
 		*hlc_global_refs[i] = m->globals_data + m->globals_indexes[hlc_global_ref_indices[i]];
+	hlc_link_static_libraries(m);
 	for(int i=0;i<hlc_native_ref_count;i++)
 		*hlc_native_refs[i] = m->functions_ptrs[hlc_native_ref_indices[i]];
 	hlc_check_layouts(m);

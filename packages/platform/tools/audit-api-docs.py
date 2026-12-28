@@ -459,7 +459,8 @@ def discover_headers(root: Path) -> list[Path]:
 
 def discover_hxi(root: Path) -> list[Path]:
     packages = Path(__file__).resolve().parents[2]
-    paths = list((packages / "platform/bindings").glob("*.hxi"))
+    paths = list((packages / "platform-core/bindings").glob("*.hxi"))
+    paths.extend((packages / "platform/bindings").glob("*.hxi"))
     paths.extend((packages / "gpu/bindings").glob("*.hxi"))
     return sorted(set(path.resolve() for path in paths if path.is_file()))
 

@@ -59,7 +59,7 @@ class RegistryPublisher {
 	 * The text of the manifest at `manifestPath` as its package is published under `name` at `version`: `package.name` and
 	 * `package.version` set, `publish` gone (it is done), and each path dependency on one of `registryPackages` (by directory) a
 	 * dependency on that package of the haxeon registry, `^MAJOR.MINOR` of its version, under its registry name, as is each of its
-	 * `friends` that is one of them. A checkout's haxeon registry resolves its packages with this manifest too, so a project resolves
+	 * `friends`, `nativeFeatures` and `nativeVariants` that is one of them. A checkout's haxeon registry resolves its packages with this manifest too, so a project resolves
 	 * to the same graph either way.
 	 */
 	public static function publishedManifest(manifestPath:String, name:String, version:String,
@@ -111,6 +111,18 @@ class RegistryPublisher {
 				var name = renamed.get(friend);
 				name == null ? friend : name;
 			}]);
+		}
+		for (table in ["nativeFeatures", "nativeVariants"]) {
+			var settings:Dynamic = Reflect.field(raw, table);
+			if (settings == null)
+				continue;
+			var renamed = registryNames(registryPackages), published:Dynamic = {};
+			for (named in Reflect.fields(settings)) {
+				var registryName = renamed.get(named);
+				Reflect.setField(published, registryName == null ? named : registryName,
+					Reflect.field(settings, named));
+			}
+			Reflect.setField(raw, table, published);
 		}
 		return PackageManifest.toToml(raw);
 	}

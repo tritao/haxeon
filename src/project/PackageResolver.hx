@@ -388,10 +388,61 @@ class PackageResolver {
 				throw new InternalError('Resolved workspace package "$name" is missing from package graph');
 			include(member);
 		}
+		var used = selectNativeVariants([for (resolved in ordered) if (included.exists(resolved.name)) resolved],
+			rootManifest,
+			platform, requireNativeInputs);
+		for (resolved in used)
+			if (resolved.name == rootPackage.name)
+				rootPackage = resolved;
 		return new ResolvedProject(projectRoot, absoluteManifest, rootPackage.manifest, rootPackage,
-			new ResolvedPackageGraph([for (resolved in ordered) if (included.exists(resolved.name)) resolved]),
-			resolvedLockfile);
+			new ResolvedPackageGraph(used), resolvedLockfile);
 	}
+
+	/**
+	 * `packages`, the ones a build uses, each with the variant of its native libraries that has what all of them use of it
+	 * (`nativeFeatures`). A package that depends on another and does not say what it uses of it needs all of it, as does a
+	 * project where no package says. A variant the root project named (`nativeVariants`) is kept.
+	 */
+	function selectNativeVariants(packages:Array<ResolvedPackage>, rootManifest:PackageManifest, platform:String,
+			requireInputs:Bool):Array<ResolvedPackage>
+		return [for (resolved in packages) {
+			var libraries = resolved.manifest.native,
+				chosen:Null<String> = null;
+			if (libraries != null) {
+				var needed:Array<String> = [], stated = false, whole = false;
+				for (user in packages) {
+					var features = user.manifest.nativeFeatures.get(resolved.name);
+					if (features == null) {
+						if (user.dependencies.indexOf(resolved.name) >= 0)
+							whole = true;
+						continue;
+					}
+					stated = true;
+					for (feature in features) {
+						if (libraries.features.indexOf(feature) < 0)
+							throw new UsageError('Package "${user.name}" uses native feature "$feature" of package "${resolved.name}", which has '
+								+ (libraries.features.length == 0 ? "none" : "only "
+								+ [for (name in libraries.features) '"$name"'].join(", ")));
+						if (needed.indexOf(feature) < 0)
+							needed.push(feature);
+					}
+				}
+				if (stated && !whole && !rootManifest.nativeVariants.exists(resolved.name))
+					chosen = libraries.variantFor(needed, platform);
+			}
+			var variant = libraries == null || chosen == null ? null : libraries.variants.get(chosen);
+			if (libraries == null || variant == null)
+				resolved;
+			else {
+				if (requireInputs)
+					resolveDirectory(resolved.root, variant.cmake.source, "native CMake source directory",
+						resolved.name);
+				resolved.withNative(libraries.withVariant(variant), requireInputs ? [
+					for (input in variant.cmake.inputs)
+						resolveInput(resolved.root, input, "native CMake input", resolved.name)
+				] : resolveOptionalPaths(resolved.root, variant.cmake.inputs));
+			}
+		}];
 
 	function canonicalExistingFile(path:String, message:String):String {
 		var absolute = Path.normalize(Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));

@@ -6,7 +6,7 @@ import haxeon.http.HttpServer;
 import haxeon.http.HttpServerOptions;
 import haxeon.http.HttpServerRequest;
 import haxeon.http.HttpWebSocketOptions;
-import haxeon.platform.app.Runtime;
+import haxeon.platform.core.Runtime;
 import haxeon.platform.event.EventPump;
 import nativekit.ffi.NativeKitConstants;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;

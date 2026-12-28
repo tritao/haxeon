@@ -45,8 +45,8 @@ write_fragment() {
     rm -f "$out_dir/haxeon.cmake.new"
 
     local interfaces=(
-        "$root/packages/platform/bindings/nativekit.hxi"
-        "$root/packages/platform/bindings/nativekit-net.hxi"
+        "$root/packages/platform-core/bindings/nativekit.hxi"
+        "$root/packages/platform-core/bindings/nativekit-net.hxi"
         "$root/packages/gpu/bindings/nativekit-gpu.hxi"
         "$root/packages/canvas/bindings/nativekit-canvas.hxi"
         "$root/packages/ui/bindings/nativekit-ui.hxi"

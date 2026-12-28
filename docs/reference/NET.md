@@ -110,14 +110,40 @@ Failures are `NativeKitError`s. Everything open closes with the runtime.
 ## Programs without windows
 
 NativeKit links the system's desktop libraries: GTK, WebKit and what they need, on Linux. A program that uses only
-`haxeon-net`, `haxeon-http` and the parts of `haxeon-platform` without windows does without them when its manifest says so:
+`haxeon-net` and `haxeon-http` does without them, and says nothing for it:
 
 ```toml
-[nativeVariants]
-haxeon-nativekit = "headless"
+[dependencies]
+haxeon-http = { path = "../haxeon/packages/http" }
 ```
 
-The library is still called `libnativekit`, but holds only NativeKit's event queue, tasks, timers, resources, HTTP and
-sockets. Opening a window, or anything else it lacks, throws where the program does it. `haxeon-canvas`, `haxeon-audio` and
-`haxeon-credentials` build on the whole NativeKit, and refuse to with this variant. `ldd` on the program's `libnativekit.so`
-shows the difference.
+```haxe
+import haxeon.http.HttpServer;
+import haxeon.platform.core.Runtime;
+
+function main():Void {
+	scoped var runtime = Runtime.startHeadless();
+	final server = HttpServer.start(runtime.events).unwrap();
+	server.onRequest(request -> _ = request.respondText(200, "Hello"));
+	while (true) {
+		runtime.events.wait(Math.POSITIVE_INFINITY);
+		while (runtime.events.poll()) {}
+	}
+}
+```
+
+Both build on `haxeon-platform-core`: the runtime without windows, the event pump, tasks, resources, file watching and
+NativeKit's errors. `Window`, `WebView`, `App` and `Notification` are `haxeon-platform`'s, so a program that does not depend
+on it cannot name them. The generated bindings (`nativekit.ffi.NativeKit`) still have every function, and one that the
+library lacks throws where the program calls it.
+
+Each package says what it uses of NativeKit in its `nativeFeatures`, and a program gets the smallest NativeKit that has
+what all of its packages use ([MANIFEST.md](MANIFEST.md)). With `"io"` alone that is one without windows, still called
+`libnativekit`. A dependency on `haxeon-platform`, `haxeon-gpu`, `haxeon-canvas`, `haxeon-audio`, `haxeon-credentials` or
+`haxeon-ui` brings the whole one back, as does `nativeFeatures = { haxeon-nativekit = ["ui"] }` in the program's manifest.
+`nativeVariants = { haxeon-nativekit = "headless" }` still picks the small one whatever the packages say; those that build
+on the rest of NativeKit then refuse to build.
+
+`haxeon build --build-mode release` links it into the executable on Linux and macOS, so `build/<platform>/bin/` holds one
+file, which on Linux needs only the C library. The HTTP client is the exception: it loads the system's `libcurl` when a
+program first uses it. On Windows, `nativekit.dll` ships beside the executable.

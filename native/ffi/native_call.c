@@ -1,6 +1,7 @@
 #define HL_GC_WRITE_FAMILY "runtime/native_call"
 #include "../runtime/runtime.h"
 #include "native_call.h"
+#include "../runtime/static_library.h"
 #include <ffi.h>
 
 #define HAXEON_NATIVE_MAX_ARGUMENTS 16
@@ -136,7 +137,7 @@ static char *haxeon_native_string( const vbyte *bytes, int length ) {
 }
 
 #ifndef _WIN32
-/* `name` in the library `handle`, or null with the loader's message in `error`. */
+/* `name` in the library `handle` the loader opened, or null with the loader's message in `error`. */
 static void *haxeon_native_dlsym( void *handle, const char *name, const char **error ) {
 	dlerror();
 	void *symbol = dlsym(handle,name);
@@ -155,10 +156,21 @@ static void *haxeon_native_dlsym( void *handle, const char *name, const char **e
 }
 #endif
 
+/* `name` in the library `handle`, opened or linked in, or null. */
+static void *haxeon_native_symbol( void *handle, const char *name ) {
+	haxeon_native_static_library *linked = haxeon_native_static_handle(handle);
+	if( linked != NULL ) return haxeon_native_static_symbol_named(linked,name);
+#ifdef _WIN32
+	return (void *)GetProcAddress((HMODULE)handle,name);
+#else
+	return haxeon_native_dlsym(handle,name,NULL);
+#endif
+}
+
 static int haxeon_native_utf8_size( const char *value );
 
 static void haxeon_native_unload( void *handle ) {
-	if( handle == NULL ) return;
+	if( handle == NULL || haxeon_native_static_handle(handle) != NULL ) return;
 #ifdef _WIN32
 	FreeLibrary((HMODULE)handle);
 #else
@@ -575,6 +587,8 @@ static char *haxeon_native_library_path( const char *name ) {
 }
 
 void *haxeon_native_loaded_symbol( const char *library_name, const char *symbol ) {
+	haxeon_native_static_library *linked = haxeon_native_static_named(library_name);
+	if( linked != NULL ) return haxeon_native_static_symbol_named(linked,symbol);
 	char *path = haxeon_native_library_path(library_name);
 	if( path == NULL ) return NULL;
 	void *found = NULL;
@@ -608,13 +622,14 @@ HL_PRIM haxeon_native_library *HL_NAME(native_open)( vbyte *path_bytes, int path
 		haxeon_native_set_error("Invalid or out-of-memory library path");
 		return NULL;
 	}
-	char *path = haxeon_native_library_path(name);
+	void *handle = haxeon_native_static_named(name);
+	char *path = handle != NULL ? NULL : haxeon_native_library_path(name);
 	free(name);
-	if( path == NULL ) {
+	if( handle == NULL && path == NULL ) {
 		haxeon_native_set_error("Could not resolve native library name");
 		return NULL;
 	}
-	void *handle = NULL;
+	if( handle == NULL ) {
 #ifdef _WIN32
 	int wide_length = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
 	if( wide_length > 0 ) {
@@ -639,6 +654,7 @@ HL_PRIM haxeon_native_library *HL_NAME(native_open)( vbyte *path_bytes, int path
 	handle = dlopen(path,RTLD_NOW | RTLD_LOCAL);
 	if( handle == NULL ) haxeon_native_set_error(dlerror());
 #endif
+	}
 	free(path);
 	if( handle == NULL ) return NULL;
 	haxeon_native_control *control = (haxeon_native_control *)malloc(sizeof(haxeon_native_control));
@@ -681,6 +697,13 @@ HL_PRIM haxeon_native_function *HL_NAME(native_resolve)( haxeon_native_library *
 		return NULL;
 	}
 	void *symbol = NULL;
+	haxeon_native_static_library *linked = haxeon_native_static_handle(library->control->handle);
+	if( linked != NULL ) {
+		symbol = haxeon_native_static_symbol_named(linked,symbol_name);
+		if( symbol == NULL )
+			snprintf(haxeon_native_error,sizeof(haxeon_native_error),"The library %s linked into this program has no %s",
+				linked->name,symbol_name);
+	} else {
 #ifdef _WIN32
 	symbol = (void *)GetProcAddress((HMODULE)library->control->handle,symbol_name);
 	if( symbol == NULL ) haxeon_native_set_error("GetProcAddress failed");
@@ -692,6 +715,7 @@ HL_PRIM haxeon_native_function *HL_NAME(native_resolve)( haxeon_native_library *
 		symbol = NULL;
 	}
 #endif
+	}
 	free(symbol_name);
 	if( symbol == NULL ) return NULL;
 	haxeon_native_function *function = (haxeon_native_function *)hl_gc_alloc_finalizer(sizeof(haxeon_native_function));
@@ -1083,11 +1107,7 @@ static haxeon_native_pointer *haxeon_native_pointer_wrap_owned( void *value, hax
 	if( value == NULL || entry == NULL || release_name == NULL || release_name[0] == 0 )
 		hl_error("Owned ordinary C pointer has an invalid slot or release descriptor");
 	void (*release)(void *);
-#ifdef _WIN32
-	release = (void (*)(void *))GetProcAddress((HMODULE)entry->function->control->handle,release_name);
-#else
-	release = (void (*)(void *))haxeon_native_dlsym(entry->function->control->handle,release_name,NULL);
-#endif
+	release = (void (*)(void *))haxeon_native_symbol(entry->function->control->handle,release_name);
 	if( release == NULL ) hl_error("Could not resolve ordinary C pointer release symbol");
 	haxeon_native_pointer *pointer = (haxeon_native_pointer *)hl_gc_alloc_finalizer(sizeof(haxeon_native_pointer));
 	memset(pointer,0,sizeof(*pointer));
@@ -1520,11 +1540,7 @@ static vstring *haxeon_native_utf8_invoke( vbyte *library, vbyte *symbol, vbyte 
 		haxeon_native_cached_call *entry = haxeon_native_cached_resolve(library_name,symbol_name,signature_text);
 		free(library_name); free(symbol_name); free(signature_text);
 		void (*release_function)(void *);
-#ifdef _WIN32
-		release_function = (void (*)(void *))GetProcAddress((HMODULE)entry->function->control->handle,release_name);
-#else
-		release_function = (void (*)(void *))haxeon_native_dlsym(entry->function->control->handle,release_name,NULL);
-#endif
+		release_function = (void (*)(void *))haxeon_native_symbol(entry->function->control->handle,release_name);
 		if( release_function == NULL ) hl_error("Could not resolve ordinary C UTF-8 release symbol");
 		release_function(pointer);
 	} else if( strcmp(ownership_text,"borrowed") != 0 )

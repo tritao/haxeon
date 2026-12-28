@@ -33,8 +33,8 @@ jobs:
         run: |
           ./packages/credentials/tools/update-haxeon-hxi.sh --check
           ./packages/animation/native/tools/update-haxeon-hxi.sh --check
-          ./packages/platform/tools/update-haxeon-hxi.sh --check
-          ./packages/platform/tools/update-haxeon-net-hxi.sh --check
+          ./packages/platform-core/tools/update-haxeon-hxi.sh --check
+          ./packages/platform-core/tools/update-haxeon-net-hxi.sh --check
           ./packages/platform/tools/update-haxeon-vulkan-hxi.sh --check
           ./packages/net/tools/update-haxeon-io-hxi.sh --check
           ./packages/gpu/tools/update-haxeon-hxi.sh --check

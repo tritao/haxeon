@@ -13,7 +13,7 @@ cat > "$work/memory.json" <<'JSON'
 JSON
 # Each package's src, under the root package its manifest names.
 package_roots=()
-for name in ui editor platform gpu canvas; do
+for name in ui editor platform-core platform gpu canvas; do
     directory="$root/packages/$name"
     root_package=$(sed -n 's/^rootPackage = "\(.*\)"$/\1/p' "$directory/haxeon.toml")
     [[ -n $root_package ]] || { echo "$directory/haxeon.toml names no rootPackage" >&2; exit 1; }
@@ -36,10 +36,10 @@ for target in hl wasm32 wasm-gc; do
     artifact="$work/showcase-$target"
     if ! "$hl" "$compiler" "${options[@]}" --entry="$entry" --output="$artifact" \
             --root="$ui/examples/ui_showcase" "${package_roots[@]}" \
-            --ffi-interface="$root/packages/platform/bindings/nativekit.hxi" \
-            --ffi-projection="$root/packages/platform/bindings/nativekit.hxmap" \
-            --ffi-interface="$root/packages/platform/bindings/nativekit-net.hxi" \
-            --ffi-projection="$root/packages/platform/bindings/nativekit-net.hxmap" \
+            --ffi-interface="$root/packages/platform-core/bindings/nativekit.hxi" \
+            --ffi-projection="$root/packages/platform-core/bindings/nativekit.hxmap" \
+            --ffi-interface="$root/packages/platform-core/bindings/nativekit-net.hxi" \
+            --ffi-projection="$root/packages/platform-core/bindings/nativekit-net.hxmap" \
             --ffi-interface="$root/packages/canvas/bindings/nativekit-canvas.hxi" \
             --ffi-projection="$root/packages/canvas/bindings/nativekit-canvas.hxmap" \
             --ffi-interface="$ui/bindings/nativekit-ui.hxi" --ffi-projection="$ui/bindings/nativekit-ui.hxmap" \

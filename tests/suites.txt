@@ -96,6 +96,8 @@ project-verbs                    ci          -- scripts/haxeon tests/integration
 # haxeon.toml and haxeon.json: init writes TOML, migrate converts JSON, both in one directory are refused, add keeps comments.
 project-manifests                ci          -- scripts/haxeon tests/integration/test-project-manifests.hx
 console-release                  ci          -- bash tests/integration/test-console-release.sh
+# A server over haxeon-http: no windows in its scope, and a release of one file, copied to an empty directory and asked.
+headless-server                  ci          -- bash tests/integration/test-headless-server.sh
 # haxeon doc: a library's own public modules described without an entry, its internal package and dependency not.
 haxeon-doc                       ci          -- bash tests/integration/test-doc.sh
 # internal: a package's internal declarations serve its own modules; another package's use of one is E1031.

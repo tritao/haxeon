@@ -119,6 +119,9 @@ calling the same function, so a runner never carries start-up code an SDK update
   Building the C).
 - **A console program's release build** has no runner, so the build graph itself configures the SDK's `cmake/aot` in
   `build/<platform>/` and builds the executable into `build/<platform>/bin/`, the directory to ship (`ConsoleProgram`).
+  A package whose manifest names `staticTargets` (NativeKit without windows) is linked into it on Linux and macOS: `cmake/aot`
+  adds its CMake project, and generates the table of functions that calls by name find it through
+  (`native/runtime/static_library.h`).
   Its native packages are the ones the graph already built for the program; they are not built again in a second CMake
   graph, as an app's runner must so that it builds with `cmake` alone. One publish step copies their libraries beside the
   executable, which finds them through `$ORIGIN` (`@executable_path` on macOS, the executable's directory on Windows).

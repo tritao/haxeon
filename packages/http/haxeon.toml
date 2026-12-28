@@ -10,7 +10,10 @@ documentation = "required"
 friends = ["http-tests"]
 
 [dependencies]
-haxeon-platform = { path = "../platform" }
+haxeon-platform-core = { path = "../platform-core" }
+
+[nativeFeatures]
+haxeon-nativekit = ["io"]
 
 [lint]
 preset = "all"

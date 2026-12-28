@@ -135,6 +135,38 @@ expect_refused 'absent = "small"' 'absent'
 cp "$fixture/app/plain.toml" "$fixture/app/haxeon.toml"
 run_expected 44
 
+# Packages say what they use of the libraries, and the smallest variant that has all of it is built.
+cp "$fixture/tiny/haxeon.toml" "$fixture/tiny/plain.toml"
+perl -0pi -e 's/\[native\.cmake\]/[native]\nfeatures = ["io", "ui"]\n\n[native.cmake]/; s/\[native\.variants\.small\.cmake\]/[native.variants.small]\nfeatures = ["io"]\n\n[native.variants.small.cmake]/' \
+  "$fixture/tiny/haxeon.toml"
+run_expected 44
+mkdir -p "$fixture/server/src" "$fixture/window/src"
+for name in server window; do
+  feature=io
+  [[ $name == server ]] || feature=ui
+  printf 'version = 1\nsourceRoots = ["src"]\ntarget = "host"\n\n[package]\nname = "%s"\n\n[dependencies]\ntiny = { path = "../tiny" }\n\n[nativeFeatures]\ntiny = ["%s"]\n' \
+    "$name" "$feature" > "$fixture/$name/haxeon.toml"
+done
+depend_on() {
+  sed '/^tiny = /d' "$fixture/app/plain.toml" > "$fixture/app/haxeon.toml"
+  for name in "$@"; do echo "$name = { path = \"../$name\" }" >> "$fixture/app/haxeon.toml"; done
+}
+depend_on server
+run_expected 63
+depend_on server window
+run_expected 44
+depend_on server tiny
+run_expected 44
+depend_on server
+printf '\n[nativeFeatures]\ntiny = ["sound"]\n' >> "$fixture/app/haxeon.toml"
+if "$repo_dir/scripts/haxeon" build --project="$fixture/app/haxeon.toml" >"$fixture/feature.log" 2>&1; then
+  echo "expected an unknown native feature to be refused" >&2
+  exit 1
+fi
+grep -q 'sound' "$fixture/feature.log" || { cat "$fixture/feature.log" >&2; exit 1; }
+cp "$fixture/tiny/plain.toml" "$fixture/tiny/haxeon.toml"
+cp "$fixture/app/plain.toml" "$fixture/app/haxeon.toml"
+
 # A target that succeeds without producing a promised library is a failed build.
 # perl, not sed -i: macOS's sed takes the next argument as a backup suffix.
 perl -pi -e 's/"tiny_alpha", "tiny_beta"/"tiny_alpha", "tiny_beta", "never_built"/' "$fixture/tiny/haxeon.toml"
