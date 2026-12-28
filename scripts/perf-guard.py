@@ -9,7 +9,8 @@ compile server, and building a small project from a cold start.
     scripts/perf-guard.py --repin=REV=REASON       move both frozen inputs (input_revision, ui_input_revision) to REV, a commit
                                                    origin/main holds, and write the metrics measured on them that moved beyond
                                                    their tolerance either way, the higher ones with the move and REASON beside them
-    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, small-project, live, lsp or codegen)
+    scripts/perf-guard.py --only=incremental       only one part (self-compile, incremental, incremental-scenarios, small-project,
+                                                   live, lsp or codegen); `--only incremental` is the same
     scripts/perf-guard.py --quick                  only the edit-cost session, without its signature edit, and the edit-scaling
                                                    session (see below): a few minutes, for a change to the IR, the backends or
                                                    the typer
@@ -77,6 +78,18 @@ haxeon-aot when it is not current (`haxeon dev aot`), for this session and the s
 them measure on the VM (AotBuild), and removes it again at the end, so a checkout that had no current one is left without one,
 as the aot-compiler suite leaves it.
 
+The incremental-scenarios part (tests/perf/incremental-scenarios-baseline.json, measure_scenarios) drives the same compile server,
+on the VM and in development mode, on the compile-speed benchmark's generated program through what the other sessions leave out:
+  restarted_*        a server stopped and started again from the query store it wrote: a no-op, a body edit, and the resident set
+                     once its idle pause has written the store, compacted the heap and evicted the store's mapped segments
+  hlc_*              a body edit of the program as C (--target=hlc): the C files whose content it changes, and the time from the
+                     edit to the linked executable (compile, ninja, link)
+  wasm_gc_*          a body edit of the program as a Wasm-GC module
+  *_recovery_*       the build that follows one a syntax error or a type error failed, once the error is fixed
+  module_add_delete_ a module added with a call of it, then deleted: the functions both builds type, and, from the heap census over
+                     several such cycles, the live data the session keeps of the modules that are gone
+With --machine-independent it measures no times, so it builds no C and restarts once.
+
 The small-project part (tests/perf/small-project-baseline.json) runs the CLI built from the checkout (`haxeon build` and
 `haxeon check` of tests/perf/small-project) as a user does, from no compile server running: the CLI starts the project's
 server and asks it to compile. It reads instructions:u of every process the command starts, counted until the server leaves
@@ -124,12 +137,13 @@ import urllib.parse
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(ROOT, "tests", "perf", "self-compile-baseline.json")
 INCREMENTAL_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-baseline.json")
+SCENARIOS_BASELINE = os.path.join(ROOT, "tests", "perf", "incremental-scenarios-baseline.json")
 SMALL_PROJECT_BASELINE = os.path.join(ROOT, "tests", "perf", "small-project-baseline.json")
 LSP_BASELINE = os.path.join(ROOT, "tests", "perf", "lsp-baseline.json")
 CODEGEN_BASELINE = os.path.join(ROOT, "tests", "perf", "codegen-baseline.json")
 SMALL_PROJECT = os.path.join(ROOT, "tests", "perf", "small-project")
 CODEGEN_DIR = os.path.join(ROOT, "tests", "perf", "codegen")
-ALL_PARTS = ("self-compile", "incremental", "small-project", "live", "lsp", "codegen")
+ALL_PARTS = ("self-compile", "incremental", "incremental-scenarios", "small-project", "live", "lsp", "codegen")
 SOURCE_ROOTS = ["src", "lib/portable", "stdlib"]
 # What the frozen input pins: the program compiled, `src` and the libraries under `lib`. The standard library ships with the compiler,
 # which names its declarations (the runtime's ABI), so it comes from the checkout; a pinned copy would break with the first change
@@ -514,7 +528,8 @@ class CompileServer:
     leaves it; the runtime marks serially only with one mark thread (HL_GC_THREADS=1), which no session sets, so marking runs on
     the collector's mark threads, outside the main thread's counters."""
 
-    def __init__(self, command, tree, arguments, log_path, reports=True, serial_mark=True):
+    def __init__(self, command, tree, arguments, log_path, reports=True, serial_mark=True, environment=None):
+        # `environment`: variables the server gets beside the session's own.
         # `arguments`: what each build asks for (cli_request), with the query store the CLI gives a build its worker serves
         # (build.execution.CompilerClient.withQueryStore), empty at the start: a session measures from a cold build.
         # An explicit store belongs to the caller. Restart replay carries it between servers.
@@ -533,6 +548,7 @@ class CompileServer:
             # The census at the end of each build (`write-done`) collects first and reports the live data per size class only;
             # the explanation of each build's invalidation names what it retyped and regenerated.
             env.update(HAXEON_PEAK_CENSUS="write-done", HL_GC_CENSUS_PAGES_ONLY="1", HAXEON_EXPLAIN_INVALIDATION="1")
+        env.update(environment or {})
         self.log = open(log_path, "w")
         self.offset = 0
         self.process = subprocess.Popen(list(command) + [state], cwd=tree, env=env, stdin=subprocess.DEVNULL,
@@ -581,17 +597,25 @@ class CompileServer:
             log = source.read()
             self.offset = source.tell()
         if [response.get("status") for response in responses if "status" in response] != [0]:
-            sys.stderr.write("\n".join(messages)[-4000:] + "\n" + log[-2000:] + "\n")
+            diagnostics = "".join(response["diagnostics"] for response in responses if "diagnostics" in response)
+            sys.stderr.write("\n".join(messages)[-4000:] + "\n" + log[-2000:] + "\n" + diagnostics[-2000:] + "\n")
             raise SystemExit(f"perf-guard: the {label} build failed; server log: {self.log_path}")
         if peak is None:
             raise SystemExit(f"perf-guard: no peak RSS for the {label} build; server log: {self.log_path}")
-        line = next(message for message in messages if message.startswith("driver allocation phases:"))
-        fields = dict(field.split("=", 1) for field in line.split(":", 1)[1].split())
+        line = next((message for message in messages if message.startswith("driver allocation phases:")), None)
+        if line is None and "--target=hlc" not in self.arguments:
+            raise SystemExit(f"perf-guard: the {label} build reported no driver allocation phases; server log: {self.log_path}")
+        # A C build reports no allocation phases, only what the server allocated for the request (`worker allocations`).
+        fields = dict(field.split("=", 1) for field in line.split(":", 1)[1].split()) if line else {}
         build = {"label": label, "wall": wall, "peak_rss_bytes": peak,
                  "allocated_bytes": sum(int(value) for key, value in fields.items() if key.endswith("-bytes")),
                  "collections": sum(int(value) for key, value in fields.items() if key.endswith("-gcs")),
                  "collection_ms": sum(float(value) for key, value in fields.items() if key.endswith("-gc-ms"))}
         reuse = next((message for message in messages if message.startswith("compiler phases (reused: ")), "")
+        build["phases"] = reuse
+        worker = re.search(r"^worker allocations: bytes=(\d+)", "\n".join(messages), re.MULTILINE)
+        if worker:
+            build["worker_allocated_bytes"] = int(worker.group(1))
         build["reuse"] = reuse[len("compiler phases (reused: "):].split(", linked")[0].split(") (ms)")[0]
         # The functions the per-function IR stages made rather than took from their memos (IrStageMemos.rewrites).
         rewrites = re.search(r", stage rewrites: (\d+)", reuse)
@@ -612,6 +636,15 @@ class CompileServer:
         if missing and self.reports:
             raise SystemExit(f"perf-guard: the {label} build reported no {', '.join(missing)}; server log: {self.log_path}")
         return build
+
+    def refused(self, label, code):
+        """One build whose sources hold an error: it must fail with the diagnostic `code`."""
+        self.settle()
+        responses = self.request({"arguments": self.arguments})
+        diagnostics = "".join(response["diagnostics"] for response in responses if "diagnostics" in response)
+        if [response["status"] for response in responses if "status" in response] != [1] or f"[{code}]" not in diagnostics:
+            raise SystemExit(f"perf-guard: the {label} build should fail with {code}: {json.dumps(responses)[-2000:]}; "
+                             f"server log: {self.log_path}")
 
     def stop(self):
         if self.process.poll() is None:
@@ -637,8 +670,9 @@ def edit(tree, change, forward=True):
         target.write(text.replace(old, new))
 
 
+@functools.cache
 def build_server(hl, compiler, out):
-    """The compile server, built with `compiler` from the checkout's sources."""
+    """The compile server, built with `compiler` from the checkout's sources, once a run."""
     server = os.path.join(MEASURED, "compiler-server.hl")
     build_compiler(hl, compiler, os.path.join(out, "sources.txt"), server, SERVER_ENTRY, os.path.join(out, "server-build.log"))
     return server
@@ -949,6 +983,330 @@ def measure_edit_wall(executable, frozen, out):
     return {"aot_noop_wall_seconds": median([build["wall"] for build in noop]),
             "aot_body_edit_wall_seconds": median([build["wall"] for build in body]),
             "aot_signature_edit_wall_seconds": signature["wall"]}
+
+
+# The incremental-scenarios part's programs, in units of the compile-speed benchmark's generator. The restart runs the larger one,
+# whose mapped store is a fifth of the server's resident set, so that a pause that no longer evicts it shows.
+SCENARIO_UNITS = 300
+RESTART_UNITS = 1200
+# Times are the least of this many edits (and of restarts), which the machine's other work moves less than it moves a median.
+SCENARIO_TIMED_EDITS = 5
+RESTARTS = 3
+# The heap census reads what is kept of deleted modules over MODULE_CYCLES cycles, after MODULE_WARM_CYCLES. The session's live bytes
+# rise and fall with a period of six cycles, so the two ends are at the same point of it.
+MODULE_WARM_CYCLES = 2
+MODULE_CYCLES = 6
+# How long the server may take to pause: its ten idle seconds (CompilerServer.PAUSE_SECONDS) and the work it does then.
+PAUSE_TIMEOUT_SECONDS = 90
+
+
+def phase_count(build, name):
+    """The count `name` of the build's `compiler phases` report."""
+    found = re.search(rf", {re.escape(name)}: (\d+)", build["phases"])
+    if found is None:
+        raise SystemExit(f"perf-guard: the {build['label']} build reported no {name}")
+    return int(found.group(1))
+
+
+def unit_file(tree, unit):
+    """The source of the generated program's unit `unit` (gen.py's packages of 50)."""
+    return os.path.join(tree, "src", f"g{unit // 50}", f"U{unit}.hx")
+
+
+def edit_unit(tree, unit, declaration):
+    """Puts `declaration` in place of the `var k = ...;` in the unit's `run`: a body edit of that one file."""
+    with open(unit_file(tree, unit)) as source:
+        text = source.read()
+    edited, found = re.subn(r"\bvar k\b[^;\n]*;", lambda _: declaration, text)
+    if found != 1:
+        raise SystemExit(f"perf-guard: {unit_file(tree, unit)} no longer declares `k` once (benchmarks/compile-speed/gen.py)")
+    with open(unit_file(tree, unit), "w") as target:
+        target.write(edited)
+
+
+def body_literal(unit, edit):
+    """The declaration gen.py's `body:EDIT` gives the middle unit."""
+    return f"var k = {unit % 97 + edit};"
+
+
+def scenario_request(tree, target="hl"):
+    """The request for the generated program at `tree`, for the compiler's `target`."""
+    return [f"--target={target}" if argument == "--target=hl" else argument
+            for argument in generated_request(tree, measured_stdlib(), REPORTS)]
+
+
+def report_scenario(build):
+    print(f"perf-guard: {build['label']:32} wall {build['wall'] * 1000:6.0f} ms (not compared), "
+          f"allocated {build['worker_allocated_bytes']:>11}, retyped {phase_count(build, 'retyped functions'):>5}, "
+          f"stage rewrites {phase_count(build, 'stage rewrites'):>6}")
+    return build
+
+
+def resident_memory(pid):
+    """The process's resident set and the part of it backed by files, in bytes."""
+    with open(f"/proc/{pid}/status") as status:
+        rows = dict(row.split(":", 1) for row in status if ":" in row)
+    return int(rows["VmRSS"].split()[0]) * 1024, int(rows["RssFile"].split()[0]) * 1024
+
+
+def idle_memory(session):
+    """The server's resident memory (resident_memory) once it has paused: written its query store, compacted its heap and evicted
+    the store's mapped segments (CompilerServer). Any request, a ping too, would put the pause off, so the wait reads the server's
+    log, where HAXEON_PEAK_MARKS marks the compaction (`pause-done`); the ping after it is served once the eviction is done."""
+    deadline = time.monotonic() + PAUSE_TIMEOUT_SECONDS
+    while True:
+        with open(session.log_path) as source:
+            if "mark pause-done " in source.read():
+                break
+        if session.process.poll() is not None or time.monotonic() > deadline:
+            raise SystemExit(f"perf-guard: the restarted server did not pause; server log: {session.log_path}")
+        time.sleep(0.1)
+    session.settle()
+    return resident_memory(session.process.pid)
+
+
+def measure_restart(hl, server, logs, times):
+    """A compile server restarted from the query store the one before it wrote: its no-op, a body edit and its idle memory; with
+    `times`, further restarts for the edit's wall."""
+    unit = RESTART_UNITS // 2
+    tree = generated_program(RESTART_UNITS, os.path.join(MEASURED, "scenario-restart"))
+    request = scenario_request(tree) + ["--build-cache=" + os.path.join(tree, "build", ".haxeon", "queries")]
+
+    def start(index):
+        return CompileServer([hl, server], tree, request, os.path.join(logs, f"restart-{index}.log"), reports=False,
+                             environment={"HAXEON_PEAK_MARKS": "1"})
+
+    session = start(0)
+    try:
+        report_scenario(session.compile("restart cold"))
+    finally:
+        session.stop()
+    metrics, walls = {}, []
+    for index in range(1, 1 + (RESTARTS if times else 1)):
+        session = start(index)
+        try:
+            noop = report_scenario(session.compile(f"restarted no-op {index}"))
+            restored = re.search(r"stored modules restored: (\d+) of (\d+)", noop["phases"])
+            if restored is None or restored.group(1) != restored.group(2):
+                raise SystemExit("perf-guard: the restarted server did not restore every module from its query store: "
+                                 f"{noop['phases'][:400]}; server log: {session.log_path}")
+            edit_unit(tree, unit, body_literal(unit, index))
+            body = report_scenario(session.compile(f"restarted body edit {index}"))
+            walls.append(body["wall"])
+            if index == 1:
+                before, _ = resident_memory(session.process.pid)
+                resident, files = idle_memory(session)
+                print(f"perf-guard: restarted server resident {before / 1048576:.0f} MB after the edit, {resident / 1048576:.0f} MB "
+                      f"after its idle pause, {files / 1048576:.0f} MB of it files")
+                metrics.update(restarted_noop_allocated_bytes=noop["worker_allocated_bytes"],
+                               restarted_noop_retyped_functions=phase_count(noop, "retyped functions"),
+                               restarted_body_edit_allocated_bytes=body["worker_allocated_bytes"],
+                               restarted_body_edit_retyped_functions=phase_count(body, "retyped functions"),
+                               restarted_idle_rss_bytes=resident, restarted_idle_file_rss_bytes=files)
+        finally:
+            session.stop()
+    if times:
+        metrics["restarted_body_edit_ms"] = round(min(walls) * 1000)
+    return metrics
+
+
+def c_files(directory):
+    """The digest of each C source and header in `directory`, by name."""
+    digests = {}
+    for name in os.listdir(directory):
+        if name.endswith((".c", ".h")):
+            with open(os.path.join(directory, name), "rb") as source:
+                digests[name] = hashlib.sha256(source.read()).hexdigest()
+    return digests
+
+
+def expected_checksum(units, edit):
+    """What the generated program prints after its body edit `edit` (gen.py's `expected`)."""
+    script = "import runpy, sys; print(runpy.run_path(sys.argv[1])['expected'](int(sys.argv[2]), ('body', int(sys.argv[3]))))"
+    return run([sys.executable, "-c", script, GENERATOR, str(units), str(edit)]).strip()
+
+
+def measure_hlc_edit(hl, server, logs, times):
+    """Body edits of the program compiled to C: the C files the settled edit changes, added and removed ones too, and, with
+    `times`, the wall from the edit to the linked executable, whose output shows that the edit is in it."""
+    unit = SCENARIO_UNITS // 2
+    tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-hlc"))
+    sources, binary = os.path.join(tree, "build", "host", "main.hl.c"), os.path.join(tree, "native")
+    program = os.path.join(tree, "program")
+    environment = dict(os.environ, CCACHE_DISABLE="1")
+
+    def cmake(arguments):
+        log_path = os.path.join(logs, "hlc-native.log")
+        with open(log_path, "a") as log:
+            if subprocess.run(["cmake"] + arguments, cwd=ROOT, env=environment, stdout=log,
+                              stderr=subprocess.STDOUT).returncode != 0:
+                raise SystemExit(f"perf-guard: building the C of the hlc scenario failed; log: {log_path}")
+
+    session = CompileServer([hl, server], tree, scenario_request(tree, "hlc"), os.path.join(logs, "hlc.log"), reports=False)
+    walls = []
+    try:
+        report_scenario(session.compile("hlc cold"))
+        if times:
+            pinned = os.path.join(ROOT, ".tools", "ninja", "ninja")
+            cmake(["-S", os.path.join(ROOT, "cmake", "aot"), "-B", binary, "-G", "Ninja",
+                   f"-DHaxeon_DIR={os.path.join(ROOT, 'out', 'sdk', 'cmake')}", f"-DC_SOURCES={sources}", f"-DOUTPUT={program}",
+                   "-DDEVELOPMENT=ON"] + ([f"-DCMAKE_MAKE_PROGRAM={pinned}"] if os.path.exists(pinned) else []))
+            cmake(["--build", binary])
+        # The first edit also makes what the session has not made yet; the second is a user's next one, and is measured.
+        for edit_number in range(1, 1 + (SCENARIO_TIMED_EDITS if times else 2)):
+            before = c_files(sources)
+            session.settle()
+            started = time.monotonic()
+            edit_unit(tree, unit, body_literal(unit, edit_number))
+            build = session.compile(f"hlc body edit {edit_number}", settle=False)
+            if times:
+                cmake(["--build", binary])
+                walls.append(time.monotonic() - started)
+                printed, expected = run([program]).strip(), expected_checksum(SCENARIO_UNITS, edit_number)
+                if printed != expected:
+                    raise SystemExit(f"perf-guard: the program built after hlc body edit {edit_number} printed {printed!r}, "
+                                     f"not {expected}")
+            report_scenario(build)
+            if edit_number == 2:
+                after = c_files(sources)
+                changed = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+                body = build
+    finally:
+        session.stop()
+    print(f"perf-guard: hlc body edit changed {len(changed)} of {len(after)} C files: {', '.join(changed[:20])}")
+    metrics = {"hlc_body_edit_changed_c_files": len(changed), "hlc_body_edit_allocated_bytes": body["worker_allocated_bytes"]}
+    if times:
+        metrics["hlc_body_edit_compile_ms"] = round(min(walls) * 1000)
+    return metrics
+
+
+def measure_wasm_gc_edit(hl, server, logs, times):
+    """Body edits of the program compiled to a Wasm-GC module."""
+    unit = SCENARIO_UNITS // 2
+    tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-wasm-gc"))
+    session = CompileServer([hl, server], tree, scenario_request(tree, "wasm-gc"), os.path.join(logs, "wasm-gc.log"),
+                            reports=False)
+    try:
+        report_scenario(session.compile("wasm-gc cold"))
+        builds = []
+        for edit_number in range(1, 1 + (SCENARIO_TIMED_EDITS if times else 2)):
+            edit_unit(tree, unit, body_literal(unit, edit_number))
+            builds.append(report_scenario(session.compile(f"wasm-gc body edit {edit_number}")))
+    finally:
+        session.stop()
+    metrics = {"wasm_gc_body_edit_retyped_functions": phase_count(builds[1], "retyped functions"),
+               "wasm_gc_body_edit_allocated_bytes": builds[1]["worker_allocated_bytes"]}
+    if times:
+        metrics["wasm_gc_body_edit_ms"] = round(min(build["wall"] for build in builds) * 1000)
+    return metrics
+
+
+class ExtraModule:
+    """A module `g0.Extra<n>` the program gains and loses: unit 1 under other names, called by the last unit, a leaf."""
+
+    def __init__(self, tree):
+        self.tree, self.caller = tree, unit_file(tree, SCENARIO_UNITS - 1)
+        with open(unit_file(tree, 1)) as source:
+            self.unit = source.read()
+        with open(self.caller) as source:
+            self.original = source.read()
+        if self.original.count("return acc;") != 1:
+            raise SystemExit(f"perf-guard: {self.caller} no longer returns `acc` once (benchmarks/compile-speed/gen.py)")
+
+    def path(self, index):
+        return os.path.join(self.tree, "src", "g0", f"Extra{index}.hx")
+
+    def add(self, index):
+        text = re.sub(r"\bU1\b", f"Extra{index}", self.unit)
+        text = re.sub(r"\b(Shape|Rect|Circle|Expr|Lit|Add|Mul|Neg)1\b", rf"\g<1>Extra{index}", text)
+        with open(self.path(index), "w") as target:
+            target.write(text)
+        with open(self.caller, "w") as target:
+            target.write(self.original.replace("return acc;", f"return g0.Extra{index}.run(acc);"))
+
+    def delete(self, index):
+        os.remove(self.path(index))
+        with open(self.caller, "w") as target:
+            target.write(self.original)
+
+
+def measure_recovery(hl, server, logs):
+    """The build after a failed one, for a syntax error and for a type error in a leaf unit, each fixed with a small body change;
+    then a module added with a call of it and deleted again."""
+    unit = SCENARIO_UNITS - 1
+    tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-recovery"))
+    session = CompileServer([hl, server], tree, scenario_request(tree), os.path.join(logs, "recovery.log"), reports=False)
+    metrics = {}
+    try:
+        report_scenario(session.compile("recovery cold"))
+        edit_unit(tree, unit, "var k = 1000;")
+        report_scenario(session.compile("recovery body edit"))
+        for index, (prefix, code, broken) in enumerate((("syntax_error_recovery", "E0002", "var k = ;"),
+                                                        ("error_recovery", "E1002", 'var k:Int = "text";'))):
+            edit_unit(tree, unit, broken)
+            session.refused(prefix, code)
+            edit_unit(tree, unit, f"var k = {1001 + index};")
+            build = report_scenario(session.compile(prefix.replace("_", " ")))
+            metrics[f"{prefix}_retyped_functions"] = phase_count(build, "retyped functions")
+            metrics[f"{prefix}_allocated_bytes"] = build["worker_allocated_bytes"]
+        extra = ExtraModule(tree)
+        extra.add(0)
+        added = report_scenario(session.compile("module added"))
+        extra.delete(0)
+        deleted = report_scenario(session.compile("module deleted"))
+    finally:
+        session.stop()
+    for name, value in (("retyped_functions", lambda build: phase_count(build, "retyped functions")),
+                        ("allocated_bytes", lambda build: build["worker_allocated_bytes"])):
+        metrics[f"module_add_delete_{name}"] = value(added) + value(deleted)
+    return metrics
+
+
+def measure_module_retention(hl, server, logs):
+    """What a session keeps of modules that are gone: the growth of its live data over MODULE_CYCLES cycles that each add a module of
+    a new name and delete it, from a heap census once each build's request is done (`request-done`)."""
+    tree = generated_program(SCENARIO_UNITS, os.path.join(MEASURED, "scenario-modules"))
+    log_path = os.path.join(logs, "modules.log")
+    session = CompileServer([hl, server], tree, scenario_request(tree), log_path, reports=False,
+                            environment={"HAXEON_PEAK_CENSUS": "request-done", "HL_GC_CENSUS_PAGES_ONLY": "1"})
+    kept = []
+    try:
+        session.compile("modules cold")
+        extra = ExtraModule(tree)
+        for index in range(MODULE_WARM_CYCLES + MODULE_CYCLES):
+            extra.add(index)
+            session.compile(f"modules added {index}")
+            extra.delete(index)
+            session.compile(f"modules deleted {index}")
+            session.settle()
+            with open(log_path) as source:
+                census = re.findall(r"^census request-done total .* live ([\d.]+) MB .* live blocks (\d+)$", source.read(),
+                                    re.MULTILINE)
+            # One for the cold build and two a cycle.
+            if len(census) != 3 + 2 * index:
+                raise SystemExit(f"perf-guard: {len(census)} censuses after module cycle {index + 1}; server log: {log_path}")
+            kept.append((round(float(census[-1][0]) * 1048576), int(census[-1][1])))
+    finally:
+        session.stop()
+    print("perf-guard: live after each module added and deleted: "
+          + ", ".join(f"{size / 1048576:.1f} MB/{blocks}" for size, blocks in kept))
+    first, last = kept[MODULE_WARM_CYCLES - 1], kept[-1]
+    return {"module_add_delete_live_growth_bytes": last[0] - first[0],
+            "module_add_delete_live_growth_blocks": last[1] - first[1]}
+
+
+def measure_scenarios(hl, compiler, out, times):
+    """The incremental-scenarios part; without `times` its times are not measured, nor what only they need."""
+    server = build_server(hl, compiler, out)
+    logs = os.path.join(out, "incremental-scenarios")
+    shutil.rmtree(logs, ignore_errors=True)
+    os.makedirs(logs)
+    metrics = measure_restart(hl, server, logs, times)
+    metrics.update(measure_hlc_edit(hl, server, logs, times))
+    metrics.update(measure_wasm_gc_edit(hl, server, logs, times))
+    metrics.update(measure_recovery(hl, server, logs))
+    metrics.update(measure_module_retention(hl, server, logs))
+    return metrics
 
 
 # The small project's builds run the CLI as a user does, with the compile servers it starts kept in a session directory of the
@@ -2754,6 +3112,8 @@ PRIMARY = [(INCREMENTAL_BASELINE, "noop_instructions", "no-op"),
            (INCREMENTAL_BASELINE, "server_live_bytes", "server live")]
 REGRESSION_GUARDS = [(BASELINE, "main_thread_instructions", "self-compile"),
                      (BASELINE, "peak_rss_bytes", "self-compile peak"),
+                     (SCENARIOS_BASELINE, "restarted_idle_rss_bytes", "restarted server idle"),
+                     (SCENARIOS_BASELINE, "hlc_body_edit_changed_c_files", "C files a body edit changes"),
                      (LSP_BASELINE, "lsp_hx_live_bytes", "LSP .hx live"),
                      (LSP_BASELINE, "lsp_hxon_live_bytes", "LSP .hxon live"),
                      (LSP_BASELINE, "lsp_ui_server_live_bytes", "LSP UI check-session live"),
@@ -2864,7 +3224,7 @@ def compare(path, metrics, update, raises, compared, machine_independent=False, 
 def baseline_metrics():
     """The names of the metrics the baselines hold."""
     names = set()
-    for path in (BASELINE, INCREMENTAL_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE, LSP_BASELINE, CODEGEN_BASELINE):
+    for path in (BASELINE, INCREMENTAL_BASELINE, SCENARIOS_BASELINE, SMALL_PROJECT_BASELINE, LIVE_BASELINE, LSP_BASELINE, CODEGEN_BASELINE):
         with open(path) as source:
             names.update(json.load(source)["metrics"])
     return names
@@ -2934,6 +3294,9 @@ def main(arguments):
     owners = "--live-owners" in arguments
     use_cache = "--no-cache" not in arguments
     parts = list(ALL_PARTS)
+    if "--only" in arguments[:-1]:
+        index = arguments.index("--only")
+        arguments = arguments[:index] + ["--only=" + arguments[index + 1]] + arguments[index + 2:]
     raises = {}
     repin = None
     for argument in arguments:
@@ -3031,7 +3394,8 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         raised.extend(found[2])
         excused.extend(found[3])
 
-    if any(part in parts and part not in cached for part in ("self-compile", "incremental", "edit-cost")):
+    if any(part in parts and part not in cached for part in ("self-compile", "incremental", "incremental-scenarios",
+                                                                 "edit-cost")):
         started = time.monotonic()
         tool = os.environ.get("HAXEON_COMPILER_HL") or run([os.path.join(ROOT, "scripts", "haxeon"), "dev", "tool-path",
                                                             ENTRY]).strip()
@@ -3072,6 +3436,13 @@ def measure_parts(hl, out, parts, update, raises, machine_independent, owners=Fa
         gather(compare(INCREMENTAL_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if aot is not None:
         aot.ready()
+    if "incremental-scenarios" in parts:
+        # A run without times is not cached, so that one with them never misses them.
+        metrics, _ = timed("incremental-scenarios", lambda: (measure_scenarios(hl, compiler, out, not machine_independent), {},
+                                                             not machine_independent))
+        if machine_independent:
+            metrics = {name: value for name, value in metrics.items() if not machine_dependent(name)}
+        gather(compare(SCENARIOS_BASELINE, metrics, update, raises, compared, machine_independent, repin))
     if "small-project" in parts:
         metrics, _ = timed("small-project", lambda: (measure_small_project(hl, out), {}, True))
         gather(compare(SMALL_PROJECT_BASELINE, metrics, update, raises, compared, machine_independent, repin))

@@ -1,0 +1,110 @@
+{
+	"about": "scripts/perf-guard.py, incremental-scenarios part: the compile server built in release mode from the checkout, on the VM, on the compile-speed benchmark's generated program in development mode: restarted from its query store (1200 units), and, at 300 units, body edits compiled to C and to Wasm-GC, the builds after a syntax and a type error, and a module added and deleted. Measured on Linux x86-64; scripts/perf-guard.py --update writes the metrics that improved beyond their tolerance, --raise=METRIC=REASON one that is higher on purpose with its reason (raise_reason), in the commit that moves it. Tolerances are fractions of the value (tolerance) or amounts (tolerance_abs).",
+	"metrics": {
+		"restarted_noop_allocated_bytes": {
+			"value": 271388784,
+			"tolerance": 0.03,
+			"why": "What the server allocates for the first build after a restart from the query store, with nothing changed: it loads the store and restores every module. Deterministic to about half a percent; work that follows the program's size (a module parsed or a body decoded again) shows here."
+		},
+		"restarted_noop_retyped_functions": {
+			"value": 0,
+			"tolerance_abs": 0,
+			"why": "The store holds what typing made of each module, so a restart with nothing changed types nothing."
+		},
+		"restarted_body_edit_allocated_bytes": {
+			"value": 340715600,
+			"tolerance": 0.03,
+			"why": "What the server allocates for a one-file body edit that follows the restart's no-op: the stored bodies the edit reads are decoded here for the first time."
+		},
+		"restarted_body_edit_retyped_functions": {
+			"value": 5,
+			"tolerance_abs": 0,
+			"why": "The edited function and what is typed with it, as in a warm session: a restart must not widen an edit. Deterministic."
+		},
+		"restarted_idle_rss_bytes": {
+			"value": 409350144,
+			"tolerance": 0.08,
+			"why": "The restarted server's resident set once it has been idle for its pause: the store written, the heap compacted and the store's mapped segments evicted (MADV_DONTNEED). Those segments were about 95 MB of it before the pause, so a pause that keeps them fails; runs agree to about 2%."
+		},
+		"restarted_idle_file_rss_bytes": {
+			"value": 2740224,
+			"tolerance_abs": 16777216,
+			"why": "The part of that resident set backed by files (RssFile): the store's segments, about 95 MB before the pause, and the VM's own code. The slack covers which pages of the VM and its libraries a machine has touched."
+		},
+		"restarted_body_edit_ms": {
+			"value": 703,
+			"tolerance": 3.0,
+			"why": "Wall of the restarted body edit, the least of three restarts. Wall varies threefold with the machine's load, so only a stall or a restart that builds the program again fails it, and the counts and bytes above catch the rest; not measured under --machine-independent."
+		},
+		"hlc_body_edit_changed_c_files": {
+			"value": 2,
+			"tolerance_abs": 0,
+			"why": "The C files whose content a one-file body edit of the program as C changes, added and removed ones too: the edited module's and build_id.c, which holds the build's id. Each one more is a file the C compiler compiles again on every edit, so there is no slack."
+		},
+		"hlc_body_edit_allocated_bytes": {
+			"value": 220543456,
+			"tolerance": 0.03,
+			"why": "What the server allocates for that edit (its worker allocations), which emits the C of the whole program and writes what changed. Deterministic to about half a percent."
+		},
+		"hlc_body_edit_compile_ms": {
+			"value": 310,
+			"tolerance": 3.0,
+			"why": "Wall from the edit to the linked executable: the compile, then ninja's C compile and link (cmake/aot, a development build, without ccache), the least of five edits. Wall varies threefold with the machine's load, so only a stall or a C build of most of the program fails it; not measured under --machine-independent."
+		},
+		"wasm_gc_body_edit_retyped_functions": {
+			"value": 5,
+			"tolerance_abs": 0,
+			"why": "The edited function and what is typed with it: the target does not widen an edit. Deterministic."
+		},
+		"wasm_gc_body_edit_allocated_bytes": {
+			"value": 517290472,
+			"tolerance": 0.03,
+			"why": "What the server allocates for a one-file body edit of the program as a Wasm-GC module (its worker allocations). Deterministic to about half a percent."
+		},
+		"wasm_gc_body_edit_ms": {
+			"value": 476,
+			"tolerance": 3.0,
+			"why": "Wall of that edit, the least of five. Wall varies threefold with the machine's load, so only a stall fails it; not measured under --machine-independent."
+		},
+		"syntax_error_recovery_retyped_functions": {
+			"value": 5,
+			"tolerance_abs": 0,
+			"why": "The build after a syntax error in a leaf module failed one, the error fixed with a small body change: it types what that body edit alone would. Deterministic."
+		},
+		"syntax_error_recovery_allocated_bytes": {
+			"value": 11008888,
+			"tolerance": 0.04,
+			"why": "What the server allocates for that build, which a failed parse must not make dearer than a body edit."
+		},
+		"error_recovery_retyped_functions": {
+			"value": 5,
+			"tolerance_abs": 0,
+			"why": "As syntax_error_recovery_retyped_functions, after a type error, which fails the build in the middle of typing: the rolled back build must leave the other modules' results in place. Deterministic."
+		},
+		"error_recovery_allocated_bytes": {
+			"value": 30615152,
+			"tolerance": 0.04,
+			"why": "What the server allocates for the build after the type error is fixed. It is about three times what the build after a syntax error allocates."
+		},
+		"module_add_delete_retyped_functions": {
+			"value": 10,
+			"tolerance_abs": 0,
+			"why": "The functions two builds type together: one that adds a module and a call of it in a leaf module, and one that deletes both again. Deterministic."
+		},
+		"module_add_delete_allocated_bytes": {
+			"value": 318469552,
+			"tolerance": 0.03,
+			"why": "What the server allocates for those two builds."
+		},
+		"module_add_delete_live_growth_bytes": {
+			"value": 1258291,
+			"tolerance_abs": 524288,
+			"why": "Growth of the session's live data over six cycles that each add a module of a new name and delete it, from the heap census after each build's request. Six modules that stay in the program add about 2.4 MB, so keeping deleted ones whole fails. The live bytes rise and fall over about six cycles, which the slack absorbs."
+		},
+		"module_add_delete_live_growth_blocks": {
+			"value": 5672,
+			"tolerance": 0.1,
+			"why": "As module_add_delete_live_growth_bytes, in live blocks, which do not rise and fall: runs agree to about ten. It is not zero: a session keeps about 950 blocks of each deleted module, against about 2960 for one that stays in the program, and must not keep more."
+		}
+	}
+}
