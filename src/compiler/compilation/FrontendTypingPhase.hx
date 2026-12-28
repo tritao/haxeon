@@ -2989,7 +2989,12 @@ class FrontendTypingPhase {
 		var program = new SymbolMap<Bool>();
 		for (name in names)
 			program.set(SymbolTable.intern(name), true);
+		// The answer is the module's, whichever function calls it: each is looked at once.
+		var checked:Map<String, Bool> = [];
 		for (dependency in dependencies) {
+			if (checked.exists(dependency.target))
+				continue;
+			checked.set(dependency.target, true);
 			if (!compiler.runtime.RuntimeType.isTypedDependency(dependency.target))
 				throw new InternalError('Typing made "${dependency.functionName}" call "${dependency.target}", which RuntimeType does not declare, so the graph does not add it');
 			// Only targets without native dynamic objects (Wasm) call the stdlib's class; elsewhere the dependency is unused.

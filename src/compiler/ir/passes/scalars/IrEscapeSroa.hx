@@ -2290,7 +2290,7 @@ class IrBodyEscapeSroa {
 			return 1;
 		if (symId >= callAllocCache.length) {
 			var from = callAllocCache.length;
-			callAllocCache.resize(symId + 1);
+			callAllocCache.resize(symId + 1 + (symId >> 2));
 			for (i in from...callAllocCache.length)
 				callAllocCache[i] = 0;
 		}

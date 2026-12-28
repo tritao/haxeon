@@ -58,8 +58,10 @@ class IrFunctionValues<V> extends QueryKindBase {
 	/** By key, its first entry plus one, 0 for none. */
 	var heads = new NarrowColumn();
 
-	/** Entries a sweep freed, for the next values kept. */
-	var free:Array<Int> = [];
+	/**
+	 * The entry freed last (+ 1, 0 for none), which the next value kept takes: `next` of a free entry is the one freed before it.
+	 */
+	var freed = 0;
 
 	/** The last revision a value was asked for or kept: a sweep leaves a kind the build did not use alone. */
 	var usedAt = 0;
@@ -98,7 +100,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 			if (v != 0)
 				live++;
 		var bytes = from.bytes() + askedIn.bytes() + keptAt.bytes() + keys.bytes() + next.bytes() + heads.bytes()
-			+ lazyOffsets.bytes() + (free.length + lazySourceIds.length) * 4 + values.length * 8;
+			+ lazyOffsets.bytes() + lazySourceIds.length * 4 + values.length * 8;
 		return {
 			name: kindName,
 			memoryClass: memoryClass,
@@ -208,10 +210,10 @@ class IrFunctionValues<V> extends QueryKindBase {
 				var named = compiler.ir.IrSymbol.functionKeysGiven(), length = key + 1 > named ? key + 1 : named;
 				heads.extend(length + (length >> 4));
 			}
-			var freed = free.pop();
-			if (freed != null)
-				entry = freed;
-			else {
+			if (freed != 0) {
+				entry = freed - 1;
+				freed = next[entry];
+			} else {
 				entry = from.length;
 				values.push(null);
 				from.push(0);
@@ -295,7 +297,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		lazySources.push({reader: input, segment: table.currentSegment()});
 		var names = identity.names;
 		var pages = names != null ? input.resolvePages(names) : null;
-		if (from.length == 0 && free.length == 0 && sourceIdx == 0) {
+		if (from.length == 0 && freed == 0 && sourceIdx == 0) {
 			var named = compiler.ir.IrSymbol.functionKeysGiven();
 			if (named > heads.length)
 				heads.extend(named + (named >> 4));
@@ -381,7 +383,7 @@ class IrFunctionValues<V> extends QueryKindBase {
 		lazySources = [];
 		lazySourceIds = [];
 		heads = new NarrowColumn();
-		free = [];
+		freed = 0;
 		grown = false;
 	}
 
@@ -406,8 +408,8 @@ class IrFunctionValues<V> extends QueryKindBase {
 		from[entry] = 0;
 		values[entry] = null;
 		lazyOffsets[entry] = 0;
-		next[entry] = 0;
-		free.push(entry);
+		next[entry] = freed;
+		freed = entry + 1;
 	}
 
 	/** Frees the entries no build asked for since `since`, unlinking each from its key's chain. */

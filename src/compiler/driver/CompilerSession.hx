@@ -1065,14 +1065,20 @@ class CompilerSession {
 			return cached;
 		var known = sourceReads.get(key), text = settledText(resolved, known);
 		if (text == null) {
-			var read = FileVersion.readVersionedSource(resolved);
 			// The same text keeps the String the modules hold, which they then find unchanged without reading it.
-			var readText:String = known != null && known.text == read.text ? known.text : read.text;
+			var version = known == null ? null : FileVersion.versionOfText(resolved, known.text), readText:String;
+			if (known != null && version != null)
+				readText = known.text;
+			else {
+				var read = FileVersion.readVersionedSource(resolved);
+				version = read.version;
+				readText = known != null && known.text == read.text ? known.text : read.text;
+			}
 			text = readText;
 			sourceReads.set(key, {
-				version: read.version,
+				version: version,
 				text: readText,
-				settled: known != null && known.version.compare(read.version) == 0
+				settled: known != null && known.version.compare(version) == 0
 			});
 		}
 		requestSources.set(key, text);

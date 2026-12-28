@@ -61,6 +61,9 @@ class IrFunctionIndex {
 	}
 
 	function indexPositions(index:Array<Int>):Void {
+		// Asked for first, so that every number is given before the column is sized.
+		for (i in 0...inputCount)
+			functions[i].symbol.functionKey();
 		index.resize(IrSymbol.functionKeysGiven());
 		for (i in 0...inputCount) {
 			var key = functions[i].symbol.functionKey();
@@ -168,7 +171,8 @@ class IrFunctionColumn {
 	public function start():Int {
 		var count = IrSymbol.functionKeysGiven();
 		if (byKey.length < count)
-			byKey.resize(count);
+			// With room, as an edit gives a few new numbers: a column made as long as the count would be copied at each.
+			byKey.resize(count + (count >> 5));
 		if (fill > 0) {
 			var known = fills;
 			if (known == null)

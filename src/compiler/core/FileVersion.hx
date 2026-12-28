@@ -41,4 +41,52 @@ class FileVersion {
 		}
 		throw new InternalError('Source changed while being read: $path');
 	}
+
+	/**
+	 * The version of the source at `path` when the file held still at it while its bytes were `text`'s, or null when they are not or a
+	 * write overlapped the read: what `readVersionedSource` finds of a file that did not change, without making its text again.
+	 */
+	public static function versionOfText(path:String, text:String):Null<Bytes> {
+		#if haxeon
+		if (std.fs.FileObservation.isRecording())
+			return null;
+		var before = FileStamp.read(path);
+		if (before == null || !holds(path, portable.io.Utf8.bytesOf(text)))
+			return null;
+		var after = FileStamp.read(path);
+		return after != null && before.compare(after) == 0 ? before : null;
+		#else
+		return null;
+		#end
+	}
+
+	#if haxeon
+	/** What `holds` reads a file through, one per thread, kept so that a build that reads every source again allocates none. */
+	@:processWide("a scratch buffer per thread, which no read outlives")
+	static final buffers = new sys.thread.Tls<Null<Bytes>>();
+
+	/** Whether the file at `path` holds exactly `expected`; false when it cannot be read. */
+	static function holds(path:String, expected:Bytes):Bool {
+		var buffer = buffers.value;
+		if (buffer == null)
+			buffers.value = buffer = Bytes.alloc(65536);
+		scoped var file = switch std.fs.FileHandle.open(path, Read) {
+			case Ok(handle): handle;
+			case Err(_): return false;
+		};
+		var at = 0;
+		while (true) {
+			var count = switch file.read(buffer) {
+				case Ok(read): read;
+				case Err(_): return false;
+			};
+			if (count == 0)
+				return at == expected.length;
+			if (count > expected.length - at
+				|| Bytes.view(expected, at, count).compare(Bytes.view(buffer, 0, count)) != 0)
+				return false;
+			at += count;
+		}
+	}
+	#end
 }
