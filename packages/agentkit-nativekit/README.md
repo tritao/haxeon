@@ -25,8 +25,9 @@ describes the agent itself.
 
 ## Tests
 
-`tests/` checks that the transport compiles and links:
+`tests/` runs the transport against an `HttpServer` in the same process, on the loopback interface: an agent's turns with a tool call
+between them, streamed pieces, an error status, cancelling, and requests that cannot start. It reaches no other host.
 
 ```sh
-scripts/haxeon run --project packages/agentkit-nativekit/tests/haxeon.toml
+scripts/haxeon test --project packages/agentkit-nativekit
 ```

@@ -1,9 +1,12 @@
-name = "haxeon-agentkit-nativekit-check"
-entry = "NativeTransportCheck"
+name = "agentkit-nativekit-tests"
 scopeSourceRoots = false
+closureParameters = "escaping"
 
 [dependencies]
+haxeon-agentkit = { path = "../../agentkit" }
 haxeon-agentkit-nativekit = { path = ".." }
+haxeon-http = { path = "../../http" }
+haxeon-platform-core = { path = "../../platform-core" }
 
 [lint]
 preset = "default"
