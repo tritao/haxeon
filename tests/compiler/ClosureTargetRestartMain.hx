@@ -46,18 +46,16 @@ class ClosureTargetRestartMain {
 				// Without `Server`, the program's first boot part is another one of the same name.
 				replay("a module leaves after a restart", packageCode, checkReuse,
 					[{main: USES}, {main: LEAVES, restarts: true}]);
-				// `--check-reuse` finds that a module of the project's own that returns lacks a function nothing calls
-				// (`ProgramUnits.extended`), with or without a restart.
-				if (packageCode || !checkReuse) {
-					replay("a module leaves a running session and returns", packageCode, checkReuse,
-						[{main: USES}, {main: LEAVES}, {main: USES}]);
-					replay("a module leaves a restarted session and returns", packageCode, checkReuse, [
-						{main: USES},
-						{main: USES, restarts: true},
-						{main: LEAVES},
-						{main: USES}
-					]);
-				}
+				// Nothing types a returning module again, so `Other.thrice`, which nothing calls, is found by the module's return alone
+				// (`ProgramUnits.markReturned`).
+				replay("a module leaves a running session and returns", packageCode, checkReuse,
+					[{main: USES}, {main: LEAVES}, {main: USES}]);
+				replay("a module leaves a restarted session and returns", packageCode, checkReuse, [
+					{main: USES},
+					{main: USES, restarts: true},
+					{main: LEAVES},
+					{main: USES}
+				]);
 				for (edit in [
 					{from: "= Other.twice", to: "= Other.thrice"},
 					{from: "() -> 5", to: "() -> 6"},

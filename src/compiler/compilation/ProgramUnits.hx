@@ -435,6 +435,7 @@ class ProgramUnits {
 			else
 				added(name, marker.holderOf(name, null));
 		marker.markLastingRoots();
+		marker.markReturned(last);
 		// A record written in this build that gained a `Unit` read (or an edited field initializer) is followed though
 		// the last mark has its unit.
 		facts.forEachOpenWrite((id, before) -> {
@@ -857,6 +858,31 @@ class ProgramUnits {
 				live(name, null);
 		for (owner in build.currentSpecializedOwners.keys())
 			live(owner, null);
+	}
+
+	/**
+	 * The lasting roots of the modules `last` was built without. A module that left the program and returns kept what the session made
+	 * of it, so nothing types or records its units again, and a function of it that nothing calls is found only here.
+	 */
+	function markReturned(last:ProgramUnitsMark):Void {
+		if (baseBuiltSet == last.builtSet)
+			return;
+		var returned:Map<String, Bool> = [], any = false;
+		for (module in baseBuiltSet.keys())
+			if (!last.builtSet.exists(module)) {
+				returned.set(module, true);
+				any = true;
+			}
+		if (!any)
+			return;
+		for (id in 0...facts.resultLimit) {
+			var record = last.hasId(id) ? null : facts.unitRecord(id);
+			if (record == null || !returned.exists(record.module))
+				continue;
+			var name = facts.name(id), state = modules.get(record.module);
+			if (lastingRoot(name, state))
+				live(name, state);
+		}
 	}
 
 	/** Marks unit `name`, whose record `state` holds, when it is a root (`root`). */
